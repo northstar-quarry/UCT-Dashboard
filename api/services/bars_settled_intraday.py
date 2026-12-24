@@ -17,14 +17,22 @@ through E (`bars_live_store.proven_through_s`, read ONCE a boundary: past the gr
 covered ticker) and E + BARS_SETTLED_INTRADAY_GRACE_S (150 s: off the minute edge; the AM minute E+60..E+120 lands about
 E+121) has passed:
   * CANDIDATES (one statement per timeframe per CHUNK tickers, returning only the short ones): a covered ticker whose
-    NEWEST stored 15m / 30m / 60m that has closed by E (today, from 04:00 ET) is short of its stored 5m (a parent against
-    the 5m, so a short child under a full-looking parent is found too). The newest one, not only the bucket ending at E:
-    a boundary missed for any reason (a conflict, the cap, a failed read, a restart, an epoch reset) is recovered at the
-    next one, idempotently (`recovered`).
+    NEWEST stored 15m / 30m / 60m that has closed by E (today, from 04:00 ET) is short of its stored 5m (EVERY timeframe
+    against the 5m, so a short child under a full-looking parent is found too). Each row spans its REAL bucket
+    (`bars_fetch._bucket_end`: the 60m's 30-minute 09:00 stub and its half bar at the close, 15:30 or 12:30 on a half
+    day; a fixed hour would make every ticker look short at 10:00 / 10:15 and 16:30 / 16:45). The newest one, not only
+    the bucket ending at E: a boundary missed for any reason (a conflict, the cap, a failed read, a restart, an epoch
+    reset) is recovered at the next one, idempotently (`recovered`). A ticker whose every planned row was REFUSED is
+    held for the rest of the ET day while its candidate rows and their 5m (v / h / l and the 5m's sum / max / min) stay
+    the same (`held`): a refusal is not re-planned every boundary.
+    A recovered row more than MUTABLE_WINDOW_S behind its series' tail is held history: writing it moves `history_rev`,
+    and devices re-read that series' window (bounded by the candidates).
   * THE PLAN of a candidate: its target 15m slots (E-15 min and the start of each newest short row), and the 30m / 60m
     above each target that have ENDED by E. Every 15m slot under those parents is judged against its own 5m too, so a parent is built from the 15m AS
     THIS PLAN REBUILDS THEM (a short earlier child is rebuilt and written in the same plan); a slot the store does not hold
-    is made of its 5m for the parent (`from_5m`) and never inserted (the read path owns the series' tail).
+    is made of its 5m for the parent (`from_5m`) and never inserted (the read path owns the series' tail). A parent over
+    a child refused below (any reason but `same` / `no_growth`) is not written (`child_refused`): a parent is made of
+    the 5m's 15m or left as stored.
   * A ROW IS WRITTEN only when all of these hold (each refusal counted per timeframe): the store holds it (`absent`) and it
     is readable (`invalid`); the 5m series does not start inside it (`head`); not a half day's 13:00-16:00 (`halfday`);
     not a 15m the spike repair changed (`spike`); the same open (`basis`); it only GROWS: more shares than stored beyond
@@ -83,7 +91,7 @@ LAG_MAX_S = 1800
 TOP = 20
 TFS = ("15", "30", "60")
 COUNTS = ("planned", "same", "absent", "invalid", "from_5m", "head", "halfday", "spike", "basis", "no_growth",
-          "base_short", "narrow", "spike_rth", "spike_base", "thin_widen", "thin_narrow", "thin_rth")
+          "base_short", "narrow", "spike_rth", "spike_base", "thin_widen", "thin_narrow", "thin_rth", "child_refused")
 #: counted, never a refusal: `thin_rth` (a planned regular-hours row the derive rule's guard (c) would refuse), `from_5m`
 NOTES = ("thin_rth", "from_5m")
 _EPS = 0.5 * 10 ** -bf.PRICE_DP
@@ -139,32 +147,56 @@ def _day_floor(t: int) -> int:
 
 
 # ── which tickers are short: ONE statement per timeframe per CHUNK tickers, returning only the short ones ─────────────
-#: each ticker's NEWEST stored `tf` row in [:floor, :last] whose stored 5m in [ts, ts + :span) holds more shares, or a
-#: wider high / low, than it
-_NEWEST_SQL = ("SELECT s, t FROM (SELECT j.value AS s, f.ts AS t, f.h AS h, f.l AS l, f.v AS v, "
-               "(SELECT SUM(b.v) FROM ohlcv b WHERE b.ticker=j.value AND b.tf='5' AND b.ts>=f.ts AND b.ts<f.ts+:span) AS sv, "
-               "(SELECT MAX(b.h) FROM ohlcv b WHERE b.ticker=j.value AND b.tf='5' AND b.ts>=f.ts AND b.ts<f.ts+:span) AS mh, "
-               "(SELECT MIN(b.l) FROM ohlcv b WHERE b.ticker=j.value AND b.tf='5' AND b.ts>=f.ts AND b.ts<f.ts+:span) AS ml "
+#: each ticker's NEWEST stored `tf` row up to :last, when it starts a CLOSED bucket of :bk ([[start, end], ...], the
+#: real grid: `bars_fetch._bucket_end`, the 60m's 30-minute 09:00 stub and its half bar at the close), with its stored
+#: 5m in [start, end): the stored v / h / l and the 5m's SUM(v) / MAX(h) / MIN(l), only where the 5m is wider or larger
+_NEWEST_SQL = ("SELECT s, t, v, h, l, sv, mh, ml FROM (SELECT s, t, h, l, v, "
+               "(SELECT SUM(b.v) FROM ohlcv b WHERE b.ticker=s AND b.tf='5' AND b.ts>=t AND b.ts<fe) AS sv, "
+               "(SELECT MAX(b.h) FROM ohlcv b WHERE b.ticker=s AND b.tf='5' AND b.ts>=t AND b.ts<fe) AS mh, "
+               "(SELECT MIN(b.l) FROM ohlcv b WHERE b.ticker=s AND b.tf='5' AND b.ts>=t AND b.ts<fe) AS ml "
+               "FROM (SELECT j.value AS s, f.ts AS t, f.h AS h, f.l AS l, f.v AS v, "
+               "(SELECT json_extract(k.value, '$[1]') FROM json_each(:bk) k WHERE json_extract(k.value, '$[0]')=f.ts) AS fe "
                "FROM json_each(:syms) j CROSS JOIN ohlcv f WHERE f.ticker=j.value AND f.tf=:tf AND f.ts=("
-               "SELECT MAX(x.ts) FROM ohlcv x WHERE x.ticker=j.value AND x.tf=:tf AND x.ts>=:floor AND x.ts<=:last)) "
+               "SELECT MAX(x.ts) FROM ohlcv x WHERE x.ticker=j.value AND x.tf=:tf AND x.ts<=:last)) "
+               ") "
                "WHERE sv > v + :tol OR mh > h + :eps OR ml < l - :eps")
 
 
-def newest_short(c, syms: list, e: int, sleep=time.sleep) -> dict:
-    """{ticker: {starts}} of each ticker's NEWEST stored 15m / 30m / 60m that has closed by `e` (same ET day, from 04:00)
-    and is short of its stored 5m (a 30m / 60m of its 5m too: a short child under it is found with it). Reads only."""
+def closed_buckets(tf: str, e: int) -> list:
+    """[[start, end], ...] of the `tf` buckets of `e`'s ET day (from 04:00) that have ENDED by `e`, on the real grid."""
     out: dict = {}
-    floor = _day_floor(int(e) - 900)
-    for i, tf in enumerate(TFS):
-        span = int(tf) * 60
-        args = {"tf": tf, "span": span, "floor": floor, "last": int(e) - span,
+    for q in range(_day_floor(int(e) - 900), int(e) - 899, 900):
+        p = bf._derived_bucket_start(tf, q)
+        end = bf._bucket_end(tf, p, int(tf) * 60)
+        if end <= int(e):
+            out[p] = end
+    return [[p, out[p]] for p in sorted(out)]
+
+
+def _newest(c, syms: list, e: int, sleep=time.sleep) -> dict:
+    """{ticker: {(tf, start): (v, h, l, the 5m's sum v, max h, min l)}} of each ticker's NEWEST stored 15m / 30m / 60m
+    that has closed by `e` (same ET day, from 04:00) and is short of its stored 5m (every timeframe against the 5m, so a
+    short child under a parent is found with it). Reads only."""
+    out: dict = {}
+    n = 0
+    for tf in TFS:
+        bk = closed_buckets(tf, e)
+        if not bk:
+            continue
+        args = {"tf": tf, "bk": json.dumps(bk), "last": bk[-1][0],
                 "tol": bf.DERIVE_VOL_TOL_PER_MIN * int(tf), "eps": _EPS}
         for j in range(0, len(syms), CHUNK):
-            if i or j:
+            if n:
                 sleep(REST_S)
-            for sym, t in c.execute(_NEWEST_SQL, {**args, "syms": json.dumps(syms[j:j + CHUNK])}).fetchall():
-                out.setdefault(str(sym), set()).add(int(t))
+            n += 1
+            for sym, t, *sig in c.execute(_NEWEST_SQL, {**args, "syms": json.dumps(syms[j:j + CHUNK])}).fetchall():
+                out.setdefault(str(sym), {})[(tf, int(t))] = tuple(sig)
     return out
+
+
+def newest_short(c, syms: list, e: int, sleep=time.sleep) -> dict:
+    """{ticker: {starts}}: `_newest`'s rows by start. Reads only."""
+    return {s: {t for _tf, t in rows} for s, rows in _newest(c, syms, e, sleep).items()}
 
 
 def _parents(e: int) -> dict:
@@ -270,6 +302,7 @@ def plan(sym: str, got: dict, e: int, targets=None) -> tuple:
         for p, end in fam[tf].items():
             slots.update(range(p, end, 900))
     virtual: dict = {}
+    refused: set = set()
     for q in sorted(slots):
         k = counts["15"]
         parts = [near5[t] for t in keys5 if q <= t < q + 900]
@@ -286,7 +319,10 @@ def plan(sym: str, got: dict, e: int, targets=None) -> tuple:
                 virtual[q] = made[0]               # ... but under a parent it is made of its 5m
                 k["from_5m"] += 1
             continue
+        was = dict(k)
         new = _judge("15", q, q + 900, made[0], r, bf._derive_near(keys5, near5, q, q + 900), k) if made else None
+        if new is None and made and not (k["same"] > was["same"] or k["no_growth"] > was["no_growth"]):
+            refused.add(q)                         # a short child that stays as stored: no parent is built over it
         if new is not None:
             changes["15"].append((q, tuple(r[1:6]), new))
             after15[q] = new
@@ -297,6 +333,9 @@ def plan(sym: str, got: dict, e: int, targets=None) -> tuple:
         k = counts[tf]
         for b0, end in sorted(fam[tf].items()):
             if left(tf, b0, end):
+                continue
+            if refused & set(range(b0, end, 900)):
+                k["child_refused"] += 1
                 continue
             kids = [kids15[q] for q in range(b0, end, 900) if q in kids15]
             made = [b for b in bf._resample_derived(tf, kids) if int(b["t"]) == b0] if kids else []
@@ -313,7 +352,8 @@ def plan(sym: str, got: dict, e: int, targets=None) -> tuple:
 
 
 # ── ONE BOUNDARY ──────────────────────────────────────────────────────────────────────────────────────────────────────
-_state: dict = {"done_end": None, "passes": 0, "last": None, "thread": None, "rot": 0, "dry_seen": set(), "dry_day": None}
+_state: dict = {"done_end": None, "passes": 0, "last": None, "thread": None, "rot": 0, "dry_seen": set(), "day": None,
+                "held": {}}
 _lock = threading.Lock()
 
 
@@ -335,9 +375,9 @@ def _revs(c, sym: str) -> dict:
     return bf._sqlite._series_revs(c, sym, ("5", "15", "30", "60"))
 
 
-def _one(c, s: str, e: int, targets: list, how: str, out: dict, top: list) -> bool:
-    """Plan (and with "on" write) one ticker, re-read and re-planned on a compare-and-set conflict. False: the undo log
-    is full (stop the boundary)."""
+def _one(c, s: str, e: int, targets: list, how: str, out: dict, top: list) -> int | None:
+    """Plan (and with "on" write) one ticker, re-read and re-planned on a compare-and-set conflict. The rows planned by
+    its last plan; None: the undo log is full (stop the boundary)."""
     from api.services import rth_write_budget as _rth
     sp = spans_for(e, targets)
     _write_rate.take(3)
@@ -366,7 +406,7 @@ def _one(c, s: str, e: int, targets: list, how: str, out: dict, top: list) -> bo
             out["log_full"] += 1
             _log.error("[settled-intraday] the undo log is FULL (%s): NOTHING is written until BARS_SETTLED_INTRADAY_"
                        "LOG_MAX_MB allows it or the day turns", ex)
-            return False
+            return None
     for tf in TFS:
         for why, n in counts[tf].items():
             if n and why != "planned":
@@ -382,7 +422,7 @@ def _one(c, s: str, e: int, targets: list, how: str, out: dict, top: list) -> bo
             top.append({"sym": s, "tf": tf, "t": int(b0), "old": list(old),
                         "new": [new["o"], new["h"], new["l"], new["c"], new["v"]],
                         "dv": int(float(new["v"])) - int(float(old[4]))})
-    return True
+    return sum(len(changes[tf]) for tf in TFS)
 
 
 def run_boundary(e: int, *, syms: list | None = None, how: str | None = None, conn=None, sleep=time.sleep) -> dict:
@@ -390,7 +430,7 @@ def run_boundary(e: int, *, syms: list | None = None, how: str | None = None, co
     a dict. Never raises past a failed read (then {"error"})."""
     how = how or mode()
     t0, c0 = time.perf_counter(), time.process_time()
-    out = {"mode": how, "e": int(e), "tickers": 0, "candidates": 0, "recovered": 0, "capped": 0, "conflicts": 0,
+    out = {"mode": how, "e": int(e), "tickers": 0, "candidates": 0, "held": 0, "recovered": 0, "capped": 0, "conflicts": 0,
            "lost": 0, "would_conflict": 0, "again": 0, "log_full": 0, "failed": 0,
            "planned": dict.fromkeys(TFS, 0), "written": dict.fromkeys(TFS, 0), "notes": {},
            "skipped": {tf: {} for tf in TFS}, "top": []}
@@ -402,16 +442,24 @@ def run_boundary(e: int, *, syms: list | None = None, how: str | None = None, co
             out["unproven"] = True
             return out
     out["tickers"] = len(syms)
-    if how == "dry" and _state["dry_day"] != _ymd(e):
-        _state.update(dry_day=_ymd(e), dry_seen=set())
+    if _state["day"] != _ymd(e):
+        _state.update(day=_ymd(e), dry_seen=set())   # `held` needs no reset: its keys name today's rows
     c = conn if conn is not None else bf._sqlite._conn()
     try:
-        newest = newest_short(c, syms, e, sleep=sleep)
+        rows = _newest(c, syms, e, sleep=sleep)
     except Exception as ex:                # noqa: BLE001 — nothing written; the next boundary looks again
         out["error"] = type(ex).__name__
         _log.warning("[settled-intraday] boundary %s: read failed: %s", e, type(ex).__name__)
         return out
-    cand_l = sorted(newest)
+    held = _state["held"]
+    sigs = {s: frozenset(r.items()) for s, r in rows.items()}
+    newest = {s: {t for _tf, t in r} for s, r in rows.items()}
+    cand_l = []
+    for s in sorted(rows):
+        if held.get(s) == sigs[s]:
+            out["held"] += 1                   # refused before, its rows and their 5m unchanged since: not again today
+        else:
+            cand_l.append(s)
     cap = max_plan()
     if len(cand_l) > cap:                      # rotating: past the cap, a different slice each boundary
         with _lock:
@@ -427,8 +475,11 @@ def run_boundary(e: int, *, syms: list | None = None, how: str | None = None, co
         for s in cand_l:
             targets = sorted({int(e) - 900} | newest[s])
             try:
-                if not _one(c, s, int(e), targets, how, out, top):
+                n = _one(c, s, int(e), targets, how, out, top)
+                if n is None:
                     break                      # fail closed: the undo log is full
+                if not n:
+                    held[s] = sigs[s]          # every row refused: held while they and their 5m stay as they are
             except Exception as ex:            # noqa: BLE001 — one ticker's failure never stops the pass
                 out["failed"] += 1
                 _log.warning("[settled-intraday] %s: %s", s, type(ex).__name__)

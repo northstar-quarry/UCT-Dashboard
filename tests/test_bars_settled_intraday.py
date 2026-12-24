@@ -82,7 +82,7 @@ def sq(env, monkeypatch):
 
 
 def reset():
-    si._state.update(done_end=None, passes=0, last=None, thread=None, rot=0, dry_seen=set(), dry_day=None)
+    si._state.update(done_end=None, passes=0, last=None, thread=None, rot=0, dry_seen=set(), day=None, held={})
 
 
 def log():
@@ -551,3 +551,77 @@ def test_yesterdays_short_row_is_left_to_the_settle(sq):
     forming("AZO", t=t)                       # D0's last 15m short; nothing stored on D1 above the 5m
     assert t in si.newest_short(sq._conn(), ["AZO"], t + 900)["AZO"], "the control: found on its own day"
     assert si.newest_short(sq._conn(), ["AZO"], ts(9, 45)) == {}
+
+
+
+# ---- the real grid: the 60m's 09:00 stub and its half bar at the close (review round 2, F1) ---------------------------
+
+def _whole_day(sq, sym, day, lo=(8, 0), hi=(18, 0)):
+    """A complete, correct family from `lo` to `hi` ET: the 5m, and the 15m / 30m / 60m made of it on the real grid."""
+    t0, t1 = ts(*lo, day=day), ts(*hi, day=day)
+    rows = []
+    for i, t in enumerate(range(t0, t1, 300)):
+        p = round(50.0 + (i % 7) * 0.1, 4)
+        rows.append({"t": t, "o": p, "h": round(p + 0.2, 4), "l": round(p - 0.2, 4), "c": round(p + 0.1, 4), "v": 500 + i})
+    seed(sq, sym, rows)
+    return t0, t1
+
+
+def test_a_whole_extended_day_has_no_candidates_at_any_boundary(sq):
+    """A fixed hour compared the 09:00 stub and the 15:30 half bar with the next half hour's 5m too: every ticker was a
+    candidate at 10:00 / 10:15 and 16:30 / 16:45 ET."""
+    t0, t1 = _whole_day(sq, "CZO", D1)
+    assert bf._bucket_end("60", ts(9, 0), 3600) == ts(9, 30) and bf._bucket_end("60", ts(15, 30), 3600) == ts(16, 0)
+    for e in range(t0 + 900, t1 + 1, 900):
+        assert si.newest_short(sq._conn(), ["CZO"], e) == {}, e
+    for hm in ((10, 0), (10, 15), (16, 30), (16, 45)):
+        assert run(ts(*hm), "dry", syms=("CZO",))["candidates"] == 0
+
+
+def test_the_stub_and_the_half_bar_are_found_as_soon_as_they_close(sq):
+    _whole_day(sq, "CZO", D1)
+    for start, end in ((ts(9, 0), ts(9, 30)), (ts(15, 30), ts(16, 0))):
+        raw("UPDATE ohlcv SET v=v-400 WHERE ticker='CZO' AND tf='60' AND ts=?", start)
+        assert si.newest_short(sq._conn(), ["CZO"], end - 900) == {}, "not before it has ended"
+        assert si.newest_short(sq._conn(), ["CZO"], end) == {"CZO": {start}}
+        raw("UPDATE ohlcv SET v=v+400 WHERE ticker='CZO' AND tf='60' AND ts=?", start)
+
+
+def test_a_half_day_has_no_candidates_at_any_boundary(sq):
+    from api.services import rth_calendar as cal
+    day = (2026, 11, 27)                                                  # the day after Thanksgiving: 13:00 close
+    assert cal.rth_close_min(20261127) == cal.RTH_EARLY_CLOSE_MIN
+    t0, t1 = _whole_day(sq, "CZO", day, hi=(17, 0))
+    assert bf._bucket_end("60", ts(12, 30, day=day), 3600) == ts(13, 0, day=day)
+    for e in range(t0 + 900, t1 + 1, 900):
+        assert si.newest_short(sq._conn(), ["CZO"], e) == {}, e
+
+
+# ---- a refusal is not re-planned every boundary (review round 2, R2-L1) ----------------------------------------------
+
+def test_a_refused_ticker_is_held_while_its_rows_stay_the_same(sq):
+    _short_with(o=70.0)                                                   # refused: another open
+    first = run(E30, "on")                                               # the 15m and its 30m / 60m: all refused
+    assert first["candidates"] == 1 and first["written"] == dict.fromkeys(si.TFS, 0)
+    assert first["skipped"]["15"].get("basis") == 1
+    assert first["skipped"]["30"]["child_refused"] == 1 and first["skipped"]["60"] == {"child_refused": 1}
+    line = run(E30 + 900, "on")
+    assert line["held"] == 1 and line["candidates"] == 0
+    raw("UPDATE ohlcv SET v=v+50 WHERE ticker='AZO' AND tf='5' AND ts=?", X)   # its 5m moved: planned again
+    line = run(E30 + 1800, "on")
+    assert line["held"] == 0 and line["candidates"] == 1 and line["skipped"]["15"].get("basis") == 1
+
+
+def test_a_written_ticker_is_never_held(sq):
+    forming()
+    assert run(E15, "on")["written"]["15"] == 1 and si._state["held"] == {}
+
+
+
+def test_a_parent_over_a_child_that_only_differs_in_price_is_written(sq):
+    """A child refused for `no_growth` (its shares are its 5m's, a price is not) does not hold the parent back."""
+    forming()
+    want = made_of_5m()
+    raw_put("AZO", "15", X, *row({**want["15"][X], "c": want["15"][X]["c"] + 0.05}))
+    line = run(E30, "on")
+    assert line["skipped"]["15"].get("no_growth") == 1 and line["written"]["30"] == 1 and line["written"]["60"] == 1
