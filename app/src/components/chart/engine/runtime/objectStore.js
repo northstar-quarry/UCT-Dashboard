@@ -323,6 +323,11 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
   const dead = new Set()
 
   const withhold = (fam, why) => { if (!withheldFams.has(fam)) withheldFams.set(fam, why) }
+  /** ⭐ ENGINE 146: family → why this run does not know which of its drawings are left, so its list is not read either (`all`). A
+   *  family withheld for another reason keeps its list: labels held in an array are counted past the cap as TradingView counts them
+   *  (vw-forin-collections-2 S02, 636 bars), only which ones it draws is unread. */
+  const lostFams = new Map()
+  const lose = (fam, why) => { withhold(fam, why); if (!lostFams.has(fam)) lostFams.set(fam, why) }
   const stop = (why) => { if (!stopped) stopped = why }
 
   const idOf = (h) => (isDrawingHandle(h) && Number.isInteger(h.id) ? h.id : null)
@@ -475,7 +480,7 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
       // kind in an array, and any kind in a map, a matrix or a UDT field, is not
       // witnessed: the family is withheld (capture queue Q-C22-1).
       if (held.containers.has(inst.id) || (fam !== 'box' && held.arrays && held.arrays.has(inst.id))) {
-        withhold(fam, `TradingView's collector deletes the oldest ${fam}s past ${cap + 5}; one it reaches `
+        (held.containers.has(inst.id) ? lose : withhold)(fam, `TradingView's collector deletes the oldest ${fam}s past ${cap + 5}; one it reaches `
           + 'here is held in an array or a user type, and no capture shows whether such an object is spared')
       }
       reap(inst)
@@ -487,7 +492,7 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
     // 20 / 23 where it holds 22 / 25), so that family is withheld by name. Every other box family keeps
     // C7 above, the newest kept (rs-arm-label-last-bar-spy 503 / 503, sonarlab-order-blocks 24 / 24).
     // Said AFTER the walk, so a box held in a user type keeps that sentence.
-    if (COUNT_AT_CAP_FAMILIES.includes(fam) && historyHeld.has(fam)) withhold(fam, countAtCapReason(fam, cap))
+    if (COUNT_AT_CAP_FAMILIES.includes(fam) && historyHeld.has(fam)) lose(fam, countAtCapReason(fam, cap))
     // ⭐⭐ PARITY UNIT LF (2026-11-18, coordinator ruling) — THE LINE COLLECTOR REACHED A LINE A FILL SPANS.
     // A linefill dies with either of its lines (Pine's manual: "If any line of the two is deleted, the
     // linefill object is also deleted"), so once the collector deletes a filled line this run holds fewer
@@ -495,7 +500,7 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
     // 500) holds 289 linefills where this rule leaves 250. Which fills TradingView keeps once its line
     // collector has run is not measured, so the linefill family is withheld by name, as a box family is
     // (`objectPool.js::COUNT_AT_CAP_FAMILIES`). A run whose collector never reaches a filled line is untouched.
-    if (filledLineCollected) withhold('linefill', LINEFILL_COUNT_AT_CAP_REASON)
+    if (filledLineCollected) lose('linefill', LINEFILL_COUNT_AT_CAP_REASON)
   }
 
   function tablePos(props) {
@@ -520,14 +525,14 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
         }
       }
       if (counts.linefill >= fillCap) {
-        withhold('linefill', `more than ${fillCap} live linefills; Pine publishes no rule for which one goes`)
+        lose('linefill', `more than ${fillCap} live linefills; Pine publishes no rule for which one goes`)
       }
     }
     const props = assign(name, {}, spec.params, args, fam)
     if (fam === 'table') {
       const pos = tablePos(props)
       if (!pos) {
-        withhold('table', 'a table was made at a position this run could not read')
+        lose('table', 'a table was made at a position this run could not read')
       } else {
         // ⭐ one table per position, the newest wins (measured, `objectRuntime`'s
         // `replaceTableAt`: heat-map-seasons, ict-ipda-look-back, artemis).
@@ -535,7 +540,7 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
           if (inst.family === 'table' && tablePos(inst.props) === pos) { reap(inst); stats.replaced += 1; break }
         }
       }
-      if (counts.table >= tableCap) withhold('table', `more than ${tableCap} live tables`)
+      if (counts.table >= tableCap) lose('table', `more than ${tableCap} live tables`)
     }
     const id = nextId
     nextId += 1
@@ -599,6 +604,10 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
     switch (spec.kind) {
       case 'create': return create(name, spec, args, bar, heldNow, site)
       case 'all': {
+        // ⛔ ENGINE 146: `box.all.size()` past the cap answered 20 where TradingView held 26 (vw-draw-count-at-cap, bar 75).
+        if (lostFams.has(spec.family)) {
+          throw new ObjectRunError(`\`${name}\` is read, and which drawings that list holds here is not known: ${lostFams.get(spec.family)}`)
+        }
         const out = []
         for (const inst of live.values()) if (inst.family === spec.family) out.push(inst.handle)
         return out
@@ -777,6 +786,7 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
       counts: { ...counts },
       nextId,
       withheldFams: [...withheldFams.entries()],
+      lostFams: [...lostFams.entries()],
       stopped,
       undrawn: [...undrawn.entries()],
       stats: { ...stats },
@@ -794,6 +804,7 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
     Object.assign(counts, s.counts)
     nextId = s.nextId
     withheldFams.clear(); for (const [k, v] of s.withheldFams) withheldFams.set(k, v)
+    lostFams.clear(); for (const [k, v] of s.lostFams || []) lostFams.set(k, v)
     stopped = s.stopped
     undrawn.clear(); for (const [k, v] of s.undrawn) undrawn.set(k, v)
     Object.assign(stats, s.stats)

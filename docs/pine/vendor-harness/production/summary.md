@@ -2,9 +2,9 @@
 
 Directories: `tests/fixtures/vendor`
 
-Lane: **production**. LANE MEASURED: production (gate CLOSED, runtime lane reached 0, host refusals 710) · objects-only pane ARMED · runtime drew 0, declined 0 · strategy lane: broker gate off, 124 graded on their trades, 0 broker run(s)
+Lane: **production**. LANE MEASURED: production (gate CLOSED, runtime lane reached 0, host refusals 711) · objects-only pane ARMED · runtime drew 0, declined 0 · strategy lane: broker gate off, 124 graded on their trades, 0 broker run(s)
 
-Graded at script engine **145**.
+Graded at script engine **146**.
 
 ```
 capture                                      symbol/tf        plots  verdict           first divergence / reason
@@ -795,8 +795,8 @@ hist-check-113-rddt-1d-2026-12-23            NYSE:RDDT 1D     29     DIVERGE    
     a9                                       DIVERGE           cmp 693 ok 0 warm 0/0 steady 693/693 maxRel 0.00e+0 — 693 steady-state bars disagree; first at bar 0 (na: vendor 3 vs ours na) — persistent, last at bar 692
     b1                                       DIVERGE           cmp 693 ok 0 warm 0/0 steady 693/693 maxRel 0.00e+0 — 693 steady-state bars disagree; first at bar 0 (value: vendor 0 vs ours 1) — persistent, last at bar 692
     b2                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
-    b3                                       MATCH             cmp 693 ok 693 warm 0/250 steady 0/443 maxRel 0.00e+0
-    b4                                       MATCH             cmp 692 ok 692 warm 0/250 steady 0/442 maxRel 0.00e+0
+    b3                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    b4                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     b5                                       DIVERGE           cmp 693 ok 0 warm 0/0 steady 693/693 maxRel 0.00e+0 — 693 steady-state bars disagree; first at bar 0 (na: vendor 4 vs ours na) — persistent, last at bar 692
     b6                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     b7                                       DIVERGE           cmp 693 ok 0 warm 0/0 steady 693/693 maxRel 0.00e+0 — 693 steady-state bars disagree; first at bar 0 (na: vendor 3 vs ours na) — persistent, last at bar 692
@@ -826,8 +826,8 @@ hist-check-114-rddt-1d-2026-12-23            NYSE:RDDT 1D     29     DIVERGE    
     a9                                       DIVERGE           cmp 693 ok 0 warm 0/0 steady 693/693 maxRel 0.00e+0 — 693 steady-state bars disagree; first at bar 0 (na: vendor 3 vs ours na) — persistent, last at bar 692
     b1                                       DIVERGE           cmp 693 ok 0 warm 0/0 steady 693/693 maxRel 0.00e+0 — 693 steady-state bars disagree; first at bar 0 (value: vendor 0 vs ours 1) — persistent, last at bar 692
     b2                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
-    b3                                       MATCH             cmp 693 ok 693 warm 0/250 steady 0/443 maxRel 0.00e+0
-    b4                                       MATCH             cmp 692 ok 692 warm 0/250 steady 0/442 maxRel 0.00e+0
+    b3                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
+    b4                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     b5                                       DIVERGE           cmp 693 ok 0 warm 0/0 steady 693/693 maxRel 0.00e+0 — 693 steady-state bars disagree; first at bar 0 (na: vendor 4 vs ours na) — persistent, last at bar 692
     b6                                       MATCH             cmp 693 ok 693 warm 0/0 steady 0/693 maxRel 0.00e+0
     b7                                       DIVERGE           cmp 693 ok 0 warm 0/0 steady 693/693 maxRel 0.00e+0 — 693 steady-state bars disagree; first at bar 0 (na: vendor 3 vs ours na) — persistent, last at bar 692
@@ -933,6 +933,7 @@ hist-check-128-rddt-1d-2026-12-23            NYSE:RDDT 1D     0      INCONCLUSIV
 hist-check-129-rddt-1d-2026-12-23            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:block): a Pine block spans several statements and this engine stores a single expression — `r` reads the past of an expression inside a block that does not run on every bar, and that past counts only the bars its block runs on
 hist-check-130-rddt-1d-2026-12-23            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `m` builds on its own previous bar and this engine cannot tell that it ever forgets where it started, so folding it would draw a rolling window over the last 250 bars rather than a running total. THIS ENGINE DOES DECLARE A BOUNDED FORM: `cumFrom(<that value>, <anchor>, <bars>)` — the same running total with the starting instant STATED. Stating the window is what makes the answer the same tomorrow — an all-time value moves with however many bars were fetched.
 hist-check-131-rddt-1d-2026-12-23            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:builtin): this Pine built-in names something the engine grammar does not hold — `str.length`
+hist-check-132-rddt-1d-2026-12-23            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:drawing): a drawing object paints on a chart and answers with no number — `line.new`
 hist-check-15-rddt-1d-2026-12-22             NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `x[…]` reads what `x` held a changing number of bars ago, and this script reassigns it
 hist-check-16-rddt-1d-2026-12-22             NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `x[…]` reads what `x` held a changing number of bars ago, and this script reassigns it
 hist-check-17-rddt-1d-2026-12-22             NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `x[…]` reads what `x` held a changing number of bars ago, and this script reassigns it
@@ -6803,10 +6804,10 @@ w2-warmup-spy-12m-2026-09-22                 SPY 12M          14     MATCH      
     W14_sma1_DEGENERATE_WINDOW               MATCH             cmp 34 ok 34 warm 0/0 steady 0/34 maxRel 0.00e+0
 
 INDEX ROUNDING (4 captures; bars within one index tick through the ratio, |rel| <= 0.0101 / X(t), counted apart, never into a MATCH): rs-rating-fred6724-m-nvda-1m-2026-11-18 DIVERGE 41 rounding-equal bars (sub-tick 1); rs-rating-fred6724-nvda-1d-2026-11-15 DIVERGE 918 rounding-equal bars (sub-tick 14); rs-rating-fred6724-w-nvda-1w-2026-11-17 DIVERGE 192 rounding-equal bars (sub-tick 3); rs-rating-fred6724-w-nvda-1w-2026-11-21 DIVERGE 192 rounding-equal bars (sub-tick 3)
-TOTAL 1371 captures — MATCH 272 · DIVERGE 153 · INCONCLUSIVE 946
-WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 193 captures) — MATCH 272 · DIVERGE 153 · INCONCLUSIVE 946
+TOTAL 1372 captures — MATCH 272 · DIVERGE 153 · INCONCLUSIVE 947
+WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 193 captures) — MATCH 272 · DIVERGE 153 · INCONCLUSIVE 947
 CHANGED BY OBJECT COLOUR (0): none
-WITHOUT PAINTS (the verdict before B1; paints graded on 47 captures) — MATCH 282 · DIVERGE 153 · INCONCLUSIVE 936
+WITHOUT PAINTS (the verdict before B1; paints graded on 47 captures) — MATCH 282 · DIVERGE 153 · INCONCLUSIVE 937
 CHANGED BY PAINTS (10): supertrend-strategy-alab-1d-2026-11-17 MATCH → INCONCLUSIVE; supertrend-strategy-deep-aapl-1d-2026-11-19 MATCH → INCONCLUSIVE; supertrend-strategy-deep-spy-1d-2026-11-19 MATCH → INCONCLUSIVE; supertrend-strategy-is-rddt-1d-2026-11-18 MATCH → INCONCLUSIVE; supertrend-strategy-rddt-1d-2026-10-02 MATCH → INCONCLUSIVE; supertrend-strategy-rddt-1d-2026-11-17 MATCH → INCONCLUSIVE; supertrend-strategy-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-barcolor-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-state-rddt-1d-2026-12-11 MATCH → INCONCLUSIVE; vw-bgcolor-state-spy-1d-2026-12-11 MATCH → INCONCLUSIVE
 ```
 

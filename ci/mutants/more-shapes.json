@@ -1,0 +1,204 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Shapes the run still refused: lists of drawings, functions and names that take a drawing's price or a loop's value, drawings in one arm on some bars, lists out of an `if`, a matrix of enums, and a `var` written on every bar.",
+ "mutants": [
+  {
+   "id": "MS1",
+   "mutant": "a list of drawings is taken for a drawing",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (ty && ty !== NA_TY && isCollectionTy(ty)) return\n",
+   "to": "if (false) return\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "hist-check-238"
+  },
+  {
+   "id": "MS2",
+   "mutant": "a function that ends in a price read off a drawing ends in a drawing",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "return !(objectsInRun && Object.hasOwn(OBJECT_OPS, w) && /^(number|string)$/.test(OBJECT_OPS[w].returns))",
+   "to": "return true",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "hist-check-244"
+  },
+  {
+   "id": "MS3",
+   "mutant": "a drawing in an arm on a pass of a loop is refused",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (atObjectDoor || inRequestValue || armDepth > 0) return\n    if (!drawArmFamily",
+   "to": "if (atObjectDoor || loopDepth > 0 || inRequestValue || armDepth > 0) return\n    if (!drawArmFamily",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "hist-check-240"
+  },
+  {
+   "id": "MS4",
+   "mutant": "a walk runs without handing its value on",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    const loopSink = takeLoopSink()\n    // ⚰️ IMP-1",
+   "to": "    takeLoopSink()\n    const loopSink = null\n    // ⚰️ IMP-1",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "hist-check-246"
+  },
+  {
+   "id": "MS5",
+   "mutant": "`z = for …` is not read",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(rhsHead.value === 'for' || rhsHead.value === 'while')\n        && word !== 'var'",
+   "to": "false\n        && word !== 'var'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "hist-check-244"
+  },
+  {
+   "id": "MS6",
+   "mutant": "a matrix of enums has no first value",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "&& enumDecls.has(String(node.tok.typeArgs[0]))) return 'string'",
+   "to": "&& enumDecls.has(String(node.tok.typeArgs[0]))) return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
+   "expectRed": "237: a sized matrix"
+  },
+  {
+   "id": "MS7",
+   "mutant": "a list out of an `if` has no type",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": " || isCollectionTy(armsTy))) setSlotTy(",
+   "to": ")) setSlotTy(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
+   "expectRed": "reads and changes the list"
+  },
+  {
+   "id": "MS8",
+   "mutant": "a `var` written on every bar is blank on the first",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (!bound.stateRuns && !containsFreeSelfSeries(update, this.table)) return update\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
+   "expectRed": "on the first one too"
+  },
+  {
+   "id": "MS9",
+   "mutant": "a parameter that decides an arm is refused on a moving test",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (!drawArmRoots.has(node)) throw nameArmParam()",
+   "to": "throw nameArmParam()",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
+   "expectRed": "132: a drawing"
+  },
+  {
+   "id": "MS10",
+   "mutant": "an arm the jump cannot run does not name the parameter",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (nameArmParam && e && e.guard",
+   "to": "if (false && e && e.guard",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/a6ArmDrawFixedParam.test.js",
+   "expectRed": "a function with a memory"
+  },
+  {
+   "id": "MS11",
+   "mutant": "a yes/no out of a loop is served in Pine 6",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (ty && ty.kind === 'bool' && versionAt(first, pineVersion) >= 6) {\n            note('runtime:block-value')",
+   "to": "if (false) {\n            note('runtime:block-value')",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
+   "expectRed": "refused by name"
+  },
+  {
+   "id": "MS12",
+   "mutant": "the value of a loop has no type",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "return atObjectDoor ? null : loopTyIn(lines[h], scope, tenv)",
+   "to": "return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
+   "expectRed": "a record out of a walk"
+  },
+  {
+   "id": "MS13",
+   "mutant": "the name is there while its own loop runs",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "          const slot = newSlot(nameTok.value, false)\n          const sink = valueSinkOf(slot)",
+   "to": "          const slot = scope.declare(nameTok.value, newSlot(nameTok.value, false))\n          const sink = valueSinkOf(slot)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
+   "expectRed": "refused by name"
+  },
+  {
+   "id": "MS14",
+   "mutant": "a walk whose value is taken reads its list again",
+   "file": "app/src/components/chart/engine/ast/pineUnseenChange.js",
+   "from": "const again = line.loops.some((l) => !walks(l) && sees(l))",
+   "to": "const again = line.loops.some((l) => l.word !== 'for' && sees(l))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "hist-check-244"
+  },
+  {
+   "id": "MS15",
+   "mutant": "counting the drawings reads one",
+   "file": "app/src/components/chart/engine/ast/pineUnseenChange.js",
+   "from": " && !/^\\w+\\.all\\./.test(identOf(t))\n",
+   "to": "\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "hist-check-242"
+  },
+  {
+   "id": "MS16",
+   "mutant": "`label.all` is no list",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (!atObjectDoor && objectAllName({ type: 'name', name })) return makeTy('array'",
+   "to": "if (false) return makeTy('array'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "hist-check-242"
+  },
+  {
+   "id": "MS17",
+   "mutant": "a list named above and one made in the arm are two types",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        out = sameList(out, t)\n",
+   "to": "        out = null\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
+   "expectRed": "reads and changes the list"
+  },
+  {
+   "id": "MS18",
+   "mutant": "a number's past is written as a number and a list",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (node.args[0] && node.args[0].type === 'num') return `(${printFormula(node.args[0], 0)})[${printNumber(node.value)}]`\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
+   "expectRed": "a fixed number included"
+  },
+  {
+   "id": "MS19",
+   "mutant": "a list of drawings this run does not know is counted all the same",
+   "file": "app/src/components/chart/engine/runtime/objectStore.js",
+   "from": "        if (lostFams.has(spec.family)) {\n          throw new ObjectRunError(`\\`${name}\\` is read, and which",
+   "to": "        if (false) {\n          throw new ObjectRunError(`\\`${name}\\` is read, and which",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
+   "expectRed": "past the cap"
+  },
+  {
+   "id": "MS20",
+   "mutant": "labels held in an array past the cap are not counted",
+   "file": "app/src/components/chart/engine/runtime/objectStore.js",
+   "from": "(held.containers.has(inst.id) ? lose : withhold)(fam,",
+   "to": "lose(fam,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
+   "expectRed": "with labels held in an array"
+  },
+  {
+   "id": "MS21",
+   "mutant": "drawings held in a record past the cap are counted",
+   "file": "app/src/components/chart/engine/runtime/objectStore.js",
+   "from": "(held.containers.has(inst.id) ? lose : withhold)(fam,",
+   "to": "withhold(fam,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
+   "expectRed": "with labels held in an array"
+  },
+  {
+   "id": "MS22",
+   "mutant": "a resumed run forgets which lists it does not know",
+   "file": "app/src/components/chart/engine/runtime/objectStore.js",
+   "from": "    lostFams.clear(); for (const [k, v] of s.lostFams || []) lostFams.set(k, v)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
+   "expectRed": "resumed"
+  }
+ ]
+}
