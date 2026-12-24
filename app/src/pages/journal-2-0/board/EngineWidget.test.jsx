@@ -41,7 +41,7 @@ describe('privacy mode', () => {
   })
   it('CONTROL: with it off they are written, and nothing is masked', () => {
     const { container } = render(<EngineWidget card={{ payload: P }} />)
-    expect(words(container)).toMatch(/4,812/)
+    expect(words(container)).toMatch(/\+\$4,813/)              // a board rounds from $1,000 (4,812.50 here)
     expect(container.querySelector('[data-masked]')).toBeNull()
   })
 })
@@ -51,20 +51,28 @@ const AVG = { ...{ view: 'bar', sourceKey: 'closed_trades', scope: {}, measures:
   rows: [{ label: 'VCP', v1: 1.3, n1: 9, s1: 'small', n: 9 }, { label: 'Flag', v1: null, n1: 3, s1: 'hide', n: 3 }, { label: 'Pullback', v1: 0.5, n1: 40, s1: '', n: 40 }] }
 
 describe('small samples on a board', () => {
-  it('marks the figure with a ring and says what the ring means once, in the line that carries the notes', () => {
+  it('fades the figure and says what fading means once, in the line that carries the notes', () => {
     for (const view of ['bar', 'table']) {
       const { container, unmount } = render(<EngineWidget card={{ payload: { ...AVG, view } }} />)
       const keys = screen.getAllByTestId('small-key')
       expect(keys, view).toHaveLength(1)
-      expect(keys[0].textContent).toBe('Small sample')
+      expect(keys[0].textContent).toBe('Faded: small sample')
       expect(keys[0].parentElement.contains(screen.getByTestId('built-coverage')), view).toBe(true)
-      if (view === 'bar') expect(container.querySelectorAll('circle[data-ring]')).toHaveLength(1)
+      if (view === 'bar') {
+        expect(container.querySelectorAll('rect[data-small]')).toHaveLength(1)
+        expect(container.querySelectorAll('text[data-small]')).toHaveLength(1)
+      } else {
+        const faint = text => screen.getByText(text, { exact: false, selector: 'td' }).className
+        expect(faint('+1.3R')).toMatch(/faint/)
+        expect(faint('+0.5R')).not.toMatch(/faint/)
+        expect(container.querySelector('td [class*="altCaption"]').textContent).toBe(', small sample')   // a screen reader is told
+      }
       expect(container.textContent).toContain('Too few (3)')
       expect(container.textContent).not.toContain('Not enough trades yet')
       unmount()
     }
   })
-  it('CONTROL: says nothing about rings when no figure has one', () => {
+  it('CONTROL: says nothing about fading when no figure is faded', () => {
     render(<EngineWidget card={{ payload: { ...AVG, rows: [AVG.rows[2]] } }} />)
     expect(screen.queryByTestId('small-key')).toBeNull()
   })

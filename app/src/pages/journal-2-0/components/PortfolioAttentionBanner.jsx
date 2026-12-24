@@ -65,6 +65,7 @@ export default function PortfolioAttentionBanner() {
               to={`/journal-2-0/position/${encodeURIComponent(sym)}`}
               className={`${styles.card} ${entry.notable ? styles.cardNotable : ''}`}
               data-testid={`attention-card-${sym}`}
+              data-quiet={facts.length === 0 && (!entry.status || entry.status === 'ok') ? '' : undefined}
             >
               <div className={styles.symRow}>
                 <span>{sym}</span>

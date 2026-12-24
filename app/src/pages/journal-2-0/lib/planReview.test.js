@@ -33,7 +33,7 @@ describe('planReview', () => {
     const table = doc.content.find((n) => n.type === 'table')
     const rows = table.content.map(textOf)
     expect(rows[1]).toMatch(/Entry\s+Kept\s+Planned 100\.00 · filled 100\.50/)
-    expect(rows[2]).toMatch(/Stop\s+Honoured/)
+    expect(rows[2]).toMatch(/Stop\s+Honored/)
     expect(rows[3]).toMatch(/Size\s+—\s+No planned shares\./)
     expect(rows[4]).toMatch(/Target\s+Hit/)
     const link = JSON.stringify(doc).includes('"type":"noteLink","attrs":{"noteId":"plan-1"}')

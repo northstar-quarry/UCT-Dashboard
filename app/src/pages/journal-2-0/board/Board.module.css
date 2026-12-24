@@ -12,7 +12,7 @@
    SnapshotFrame.module.css). A note's widget stays on the Notebook's scale (styles/notebookTokens.lint.test.js);
    on a board the same views take the Signature sizes, and those are the board's to define: here, by value
    (fs = font size, r = corner radius, s = spacing, each named for its px). */
-.page { --jb-fs-11_5: 11.5px; --jb-fs-12_5: 12.5px; --jb-fs-16: 16px; --jb-fs-18: 18px; --jb-fs-22: 22px; --jb-fs-26: 26px; --jb-fs-34: 30px; --jb-fs-40: 34px; --jb-r-5: 5px; --jb-r-7: 7px; --jb-r-10: 10px; --jb-s-1: 1px; --jb-s-3: 3px; --jb-s-6: 6px; --jb-s-7: 7px; --jb-s-10: 10px; --jb-s-14: 14px; }
+.page { --jb-fs-11_5: 11.5px; --jb-fs-12_5: 12.5px; --jb-fs-16: 16px; --jb-fs-18: 18px; --jb-fs-22: 22px; --jb-fs-26: 26px; --jb-fs-28: 28px; --jb-fs-34: 30px; --jb-fs-40: 34px; --jb-r-5: 5px; --jb-r-7: 7px; --jb-r-10: 10px; --jb-s-1: 1px; --jb-s-3: 3px; --jb-s-6: 6px; --jb-s-7: 7px; --jb-s-10: 10px; --jb-s-14: 14px; }
 /* ── The one bar (WorkspaceBar.jsx): the Charts board's top row, 44px, edge to edge. ── */
 .shell { display: flex; flex-direction: column; min-width: 0; color: #ededed; }
 .head { margin: 0 calc(-1 * var(--page-pad-x, 12px)) 8px; padding: 0 var(--page-pad-x, 12px); border-bottom: 1px solid #1f2024; }
@@ -68,8 +68,9 @@
 /* The Charts page's rule for these corners forces its gold on every grid once its stylesheet has loaded: forced back here. */
 .cell.cell.cell > :global(.react-resizable-handle)::after { width: 7px !important; height: 7px !important; border-color: #a9a59b !important; }
 .cell:hover > :global(.react-resizable-handle), .board[data-edit] .cell > :global(.react-resizable-handle) { opacity: 1; }
-.stack { display: flex; flex-direction: column; gap: 10px; }
-.stackItem { display: flex; min-width: 0; }
+.stack { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.stackItem { display: flex; min-width: 0; grid-column: 1 / -1; }
+.stackItem[data-half] { grid-column: auto; }
 /* Not `height: 100%`, which means nothing under a height set only as a minimum and left a gap under a short widget. */
 .stackItem > .w { flex: 1; height: auto; }
 /* The grid's place while its code arrives (once a visit). */
@@ -93,7 +94,8 @@
 .wBar { cursor: grab; }
 .wBar:active { cursor: grabbing; }
 .wGrip { color: #7d7a72; font-size: 12px; letter-spacing: -2px; }
-.wTitle { margin: 0; font-size: 12.5px; font-weight: 600; letter-spacing: 0; line-height: 1; color: var(--jb-ink, #f8f7f3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* A title too long for a narrow card takes a second line: the header has the room, and "Drawdown to e..." says less. */
+.wTitle { margin: 0; font-size: 12.5px; font-weight: 600; letter-spacing: 0; line-height: 1.15; color: var(--jb-ink, #f8f7f3); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-width: 0; }
 /* The window controls, behind one hairline (the Charts header's .uctCtrl). Nothing in it: no hairline either. */
 .wCtrl { display: inline-flex; align-items: center; gap: 0; padding-left: 4px; margin-left: 2px; flex: none; }
 .wCtrl:empty { display: none; }
@@ -111,6 +113,17 @@
 .wBtn:hover { opacity: 1; background: color-mix(in srgb, var(--jb-ink, #f8f7f3) 8%, transparent); color: var(--jb-ink, #f8f7f3); }
 .wBtn[aria-label^='Remove']:hover { color: #e8665a; background: rgba(232, 102, 90, 0.14); }
 .wBody { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 12px; scrollbar-width: thin; scrollbar-color: #2c2e33 transparent; }
+/* A card with more below fades at its foot instead of cutting a row in half; at the end of it, or with nothing more, it
+   does not (a scroll timeline with nothing to scroll is not running, so nothing is masked). */
+@supports (animation-timeline: scroll(self)) {
+  .wBody { animation: jbFoot linear both; animation-timeline: scroll(self); }
+}
+@property --jb-foot { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@keyframes jbFoot {
+  from { --jb-foot: 30px; mask-image: linear-gradient(to top, transparent, #000 var(--jb-foot)); }
+  96% { --jb-foot: 30px; mask-image: linear-gradient(to top, transparent, #000 var(--jb-foot)); }
+  to { --jb-foot: 0px; mask-image: linear-gradient(to top, transparent, #000 var(--jb-foot)); }
+}
 /* A market widget (the Charts board's own) draws its own padding and rows: the card only frames it. */
 .wBody:has(> [data-market]) { padding: 0 4px 4px; }
 .wInner { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 100%; container-type: inline-size; }
@@ -129,24 +142,32 @@
   --border: #26282c; --border-accent: #383b41; --text-muted: #a9a59b;
   --radius-xl: 9px; --radius-lg: 7px; --radius-md: 6px;
   --gain: #3fbf9a; --loss: #e8665a; --success-ink: #3fbf9a; --danger-ink: #e8665a;
+  --jb-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23a9a59b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
 }
 /* Plain words, sentence case: no capitals-only or tracked-out labels inside a board widget. */
 :is(.part:not([data-market]), .pageHost[data-tone]) * { text-transform: none !important; letter-spacing: 0 !important; }
 :is(.part:not([data-market]), .pageHost[data-tone]) input[type='checkbox'], :is(.part:not([data-market]), .pageHost[data-tone]) input[type='radio'] { accent-color: #c9c6be; }
 :is(.part:not([data-market]), .pageHost[data-tone]) select, :is(.part:not([data-market]), .pageHost[data-tone]) input[type='text'], :is(.part:not([data-market]), .pageHost[data-tone]) input[type='search'], :is(.part:not([data-market]), .pageHost[data-tone]) input[type='date'], :is(.part:not([data-market]), .pageHost[data-tone]) input[type='number'] {
-  background: #0f1012; border-color: transparent; border-radius: 7px;
+  background-color: #0f1012; border-color: transparent; border-radius: 7px;
 }
+/* A choice wears the board's own small arrow, not the browser's. */
+:is(.part:not([data-market]), .pageHost[data-tone]) select { appearance: none; padding-right: 24px; background-image: var(--jb-chevron); background-repeat: no-repeat; background-position: right 8px center; }
 :is(.part:not([data-market]), .pageHost[data-tone]) select:hover, :is(.part:not([data-market]), .pageHost[data-tone]) input:hover { border-color: #26282c; }
 .part[data-market] {
   height: 100%; display: flex; flex-direction: column;
   /* The widget paints the card's own colour (no darker box inside the card), with the card's hairlines. */
-  --bg-surface: #1a1b1f; --widget-canvas: #1a1b1f; --border: #26282c;
+  --bg-surface: #1a1b1f; --bg-elevated: #222327; --widget-canvas: #1a1b1f; --border: #26282c;
 }
+/* Breadth's own default canvas is the Charts board's near-black; here it stands on the card like its neighbours. A canvas
+   the member picked for it is another colour, and stays. */
+.part[data-market] > [style*='--bw-bg: #0a0a0a'] { --bw-bg: #1a1b1f !important; }
 /* The card's title bar already names the widget: its own capitals-only title row is dropped, and the row itself
    goes when nothing else is on it (on the Charts board the same row carries its tools). */
 .part[data-market] [data-chrome='subrow'] > span:first-child { display: none; }
 .part[data-market] [data-chrome='subrow']:not(:has(button, [role='tab'], select, input)) { display: none; }
 .part[data-market] > * { flex: 1; min-height: 0; }
+/* Three index tiles to a row at most: the standard six fill two rows instead of leaving one alone on the second. */
+.part[data-market] [data-tiles] { grid-template-columns: repeat(auto-fit, minmax(max(110px, 30%), 1fr)); }
 /* The one primary action of a piece ("+ Add trade") is the soft primary button, never a gold fill. */
 :is(.part, .pageHost[data-tone]) :global(.btn-primary) { background: rgba(248, 247, 243, 0.08) !important; border-color: transparent !important; color: #f8f7f3 !important; box-shadow: none !important; }
 :is(.part, .pageHost[data-tone]) :global(.btn-primary):hover { background: rgba(248, 247, 243, 0.13) !important; }
@@ -178,7 +199,9 @@
 /* `.wInner.wInner`: over the shared view's own cell rule whatever order the two stylesheets load in. */
 .wInner.wInner th { padding: 3px 8px 6px; border-bottom: 1px solid var(--jb-line, #26282c); color: var(--jb-muted, #93939a); font-size: 11.5px; font-weight: 600; }
 /* No colour on a cell itself: a signed figure keeps its up or down tone, the rest inherit the table's. */
-.wInner.wInner td { padding: 5px 8px; border-bottom: 1px solid var(--jb-line, #26282c); transition: background 0.12s ease; }
+.wInner.wInner td { height: var(--jb-row, auto); padding: 5px 8px; border-bottom: 1px solid var(--jb-line, #26282c); transition: background 0.12s ease; }
+.wInner.wInner [data-shared] td { padding-top: 0; padding-bottom: 0; }
+@media (max-width: 1024px) { .wInner.wInner [data-shared] td { height: max(30px, var(--jb-row, 30px)); } }
 .wInner.wInner td:first-child { color: var(--jb-soft, #c9c6be); font-weight: 500; }
 .wInner.wInner tbody tr:last-child td { border-bottom: 0; }
 .wInner tbody tr:hover td { background: rgba(248, 247, 243, 0.04); }
@@ -254,15 +277,23 @@
 
 /* ── the day views (DayViews.jsx): upright columns and the calendar heat map ── */
 .cols { display: flex; flex-direction: column; gap: 6px; height: 100%; min-height: 120px; }
-.colsPlot { position: relative; flex: 1; display: flex; align-items: stretch; gap: 2px; min-height: 90px; }
-.colsZero { position: absolute; left: 0; right: 0; height: 1px; background: #383b41; pointer-events: none; }
+.colsPlot { position: relative; flex: 1; display: flex; align-items: stretch; min-height: 90px; margin: 7px var(--gutter, 0px) 0 0; }
+.colsRule, .colsZero { position: absolute; left: 0; right: 0; height: 1px; background: rgba(248, 247, 243, 0.055); pointer-events: none; }
+.colsZero { background: rgba(248, 247, 243, 0.2); }
+.colsRule i, .colsZero i { position: absolute; right: calc(-1 * var(--gutter, 0px)); top: -7px; color: #93939a; font-size: 11px; font-style: normal; line-height: 14px; font-variant-numeric: tabular-nums; }
 .col { position: relative; flex: 1; min-width: 3px; border-radius: 2px; cursor: default; outline: none; }
 .col[role='button'] { cursor: pointer; }
 .col[role='button']:hover { background: rgba(255, 255, 255, 0.05); }
 .col:focus-visible { box-shadow: 0 0 0 2px rgba(248, 247, 243, 0.5); }
-.colUp, .colDown { position: absolute; left: 50%; width: min(64%, 14px); transform: translateX(-50%); min-height: 2px; border-radius: 3px 3px 0 0; background: var(--info, #6ea8fe); }
+.colUp, .colDown { position: absolute; left: 50%; max-width: 86%; transform: translateX(-50%); min-height: 2px; border-radius: 3px 3px 0 0; opacity: 0.9; background: var(--info, #6ea8fe); }
 .colDown { border-radius: 0 0 3px 3px; background: var(--ind-warn, #e0a03c); }
-.colsEnds { display: flex; justify-content: space-between; color: #93939a; font-size: 11px; font-variant-numeric: tabular-nums; }
+.colsDays { position: relative; flex: none; height: 14px; margin-right: var(--gutter, 0px); color: #93939a; font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; }
+.colsDays > span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.colsDays > span[data-side='start'] { transform: none; }
+.colsDays > span[data-side='end'] { transform: translateX(-100%); }
+.colsTip { position: absolute; top: 0; z-index: 1; transform: translateX(-50%); padding: 4px 8px; border: 1px solid #383b41; border-radius: 7px; background: #111214; color: #c9c6be; font-size: 12px; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; }
+.colsTip[data-side='start'] { transform: none; }
+.colsTip[data-side='end'] { transform: translateX(-100%); }
 .heat { height: 100%; min-height: 120px; display: flex; flex-direction: column; gap: 6px; }
 .heatGrid { flex: 1; min-height: 0; display: grid; gap: 3px; align-items: stretch; }
 .heatHead, .heatSide { color: #a9a59b; font-size: 10px; line-height: 1; white-space: nowrap; }
@@ -322,9 +353,9 @@
 
 /* The column under the pointer or the keyboard, written between the chart's two end dates. */
 .colsAt { color: #ededed; white-space: nowrap; }
-.colsAt b { font-weight: 600; color: #f8f7f3; }
-.colsAt b[data-dir='up'] { color: var(--info, #3fbf9a); }
-.colsAt b[data-dir='down'] { color: var(--ind-warn, #e8665a); }
+:is(.colsAt, .colsTip) b { font-weight: 600; color: #f8f7f3; }
+:is(.colsAt, .colsTip) b[data-dir='up'] { color: var(--info, #3fbf9a); }
+:is(.colsAt, .colsTip) b[data-dir='down'] { color: var(--ind-warn, #e8665a); }
 .col[data-at] { background: rgba(248, 247, 243, 0.06); border-radius: 4px; }
 
 /* Under the calendar: the day under the pointer or the keyboard, or (at rest) the key to its shades. One fixed
@@ -335,6 +366,19 @@
 .heatKey i[data-dir='down'] { margin-left: 8px; }
 .heatCell[data-at] { box-shadow: 0 0 0 1px rgba(248, 247, 243, 0.55); }
 
+/* A narrow card's table, on any screen: the headings and names wrap, a figure never does, and no column is cut off. */
+@container (max-width: 420px) {
+  .wInner.wInner table { table-layout: auto; }
+  .wInner.wInner td:not(:first-child) { white-space: nowrap; padding-left: 4px; padding-right: 4px; }
+  .wInner.wInner th { white-space: normal; vertical-align: bottom; }
+  .wInner.wInner th:not(:first-child) { padding-left: 4px; padding-right: 4px; }
+  .wInner.wInner td:first-child { white-space: normal; line-height: 1.25; }
+}
+@container (max-width: 260px) {
+  .wInner.wInner :is(th, td) { padding-left: 3px !important; padding-right: 3px !important; font-size: 12px; }
+  .wInner.wInner th { font-size: 11px; }
+  .wInner.wInner :is(th, td):first-child { white-space: normal; overflow-wrap: normal; line-height: 1.25; padding-left: 0 !important; }
+}
 /* No pointer to hover with (a phone, a tablet): a widget's menu button is always shown. Without this a widget with
    its title off would have no visible way into its own settings on a tablet. */
 @media (hover: none) {
@@ -433,6 +477,14 @@
 @media (min-width: 641px) and (max-width: 1024px) {
   .wHead { height: 40px; min-height: 40px; flex-basis: 40px; }
   .wBtn { width: 40px; height: 40px; }
+}
+/* A small card's name needs the room its finger-sized buttons take: Settings moves into the "..." menu, the glyph goes. */
+@media (max-width: 1024px) {
+  .w[data-slim] .wIcon, .w[data-slim] .wCtrl > [title='Settings'] { display: none; }
+}
+/* The strip's buttons are always out on a tablet: its figures stop short of them. */
+@media (min-width: 641px) and (max-width: 1024px) {
+  .w[data-head='off'] .wBody:has(> [data-part='open-summary']) { padding-right: 92px; }
 }
 /* Below a wide desktop the bar is two rows: the boards, the account and the menu; then what can be done to the open
    board. The break is an empty full-width item between the two. */
