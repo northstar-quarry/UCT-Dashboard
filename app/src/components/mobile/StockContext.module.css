@@ -1,0 +1,31 @@
+/* "Your context" (StockContext.jsx). UCT Signature style: hairline rows, gold only on UCT's own marks. */
+.ctx { display: flex; flex-direction: column; gap: var(--space-sm); }
+.h { margin: 0; font-size: var(--text-base); font-weight: 600; color: var(--text-heading); }
+.group { display: flex; flex-direction: column; }
+.label { color: var(--text-muted); font-size: var(--text-xs, 12px); text-transform: none; padding: var(--space-xs, 4px) 0; }
+.row, .line {
+  display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-sm);
+  min-height: 44px; border-bottom: 1px solid var(--border);
+  font-size: var(--text-sm); color: var(--text-heading); font-variant-numeric: tabular-nums;
+}
+.line { align-items: center; flex-wrap: wrap; }
+.row {
+  width: 100%; padding: 0; background: transparent; border-top: 0; border-left: 0; border-right: 0;
+  text-align: left; cursor: pointer; align-items: center; -webkit-tap-highlight-color: transparent;
+}
+.row:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; }
+.rowMain { font-family: var(--font-mono); }
+.rowMeta { color: var(--text-muted); font-size: var(--text-sm); }
+.up { color: var(--m-up-ink, var(--success-ink)); font-family: var(--font-mono); }
+.down { color: var(--m-down-ink, var(--danger-ink)); font-family: var(--font-mono); }
+.flat { color: var(--text-muted); font-family: var(--font-mono); }
+.chips { display: flex; flex-wrap: wrap; gap: var(--space-xs, 6px); padding: var(--space-xs, 4px) 0; }
+.chip {
+  display: inline-flex; align-items: center; min-height: 28px; padding: 0 10px;
+  border: 1px solid var(--border); border-radius: 999px;
+  font-size: var(--text-sm); color: var(--text);
+}
+.chipGold { border-color: var(--ut-gold); color: var(--ut-gold); }
+@media (hover: hover) {
+  .row:hover { background: var(--bg-hover, rgba(255, 255, 255, 0.06)); }
+}

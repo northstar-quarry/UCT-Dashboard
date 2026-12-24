@@ -102,8 +102,8 @@ describe('PlaybookSection', () => {
     expect(screen.getByText('VCP')).toBeInTheDocument()
     expect(screen.getByText('Flag')).toBeInTheDocument()
     // Each card exposes the confidence-shaded stat labels.
-    expect(screen.getAllByText('Win Rate').length).toBe(2)
-    expect(screen.getAllByText('Profit Factor').length).toBe(2)
+    expect(screen.getAllByText('Win rate').length).toBe(2)
+    expect(screen.getAllByText('Profit factor').length).toBe(2)
     expect(screen.getAllByText('Expectancy').length).toBe(2)
   })
 
@@ -161,7 +161,7 @@ describe('PlaybookSection', () => {
     // Low coverage → the confident number is withheld; the exit-eff cell falls
     // back to the honest dim "—" state (so it can't contradict Exit Quality).
     expect(within(lowCard).queryByText('77%')).toBeNull()
-    const exitEffCell = within(lowCard).getByText('Exit Eff.').parentElement
+    const exitEffCell = within(lowCard).getByText('Exit eff.').parentElement
     expect(exitEffCell.querySelector('[class*="dim"]')).toBeTruthy()
   })
 
@@ -241,8 +241,8 @@ describe('PlaybookSection', () => {
     expect(screen.queryByText('Adherence')).toBeNull()
     expect(screen.queryByText(/Adhered exp/)).toBeNull()
     // The OTHER stat cells are untouched (adherence is the only gated one).
-    expect(screen.getAllByText('Win Rate').length).toBe(2)
-    expect(screen.getAllByText('Exit Eff.').length).toBe(2)
+    expect(screen.getAllByText('Win rate').length).toBe(2)
+    expect(screen.getAllByText('Exit eff.').length).toBe(2)
   })
 
   it('adherence uses a SAMPLE-SIZE gate only — shows at computed>=10 even when the coverage ratio is low', () => {

@@ -160,7 +160,8 @@ describe('MON — empty and failed', () => {
   it('a failed read is an error with Retry, never "no watchlists"', async () => {
     let n = 0
     serve({
-      [LISTS_URL]: () => (++n === 1 ? new Response('{}', { status: 500 }) : new Response(JSON.stringify(LISTS), { status: 200 })),
+      // Two reads fail: the shared one, and the panel's own second look (2026-12-23), which settles a single bad read by itself.
+      [LISTS_URL]: () => (++n <= 2 ? new Response('{}', { status: 500 }) : new Response(JSON.stringify(LISTS), { status: 200 })),
       [FLAGGED_URL]: 500,
     })
     renderPanel()

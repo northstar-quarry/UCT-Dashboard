@@ -20,9 +20,10 @@ const H = { hostGuard: 'pine:type', hostReason: '`upper.avg` is a user-defined t
 
 describe('through the door', () => {
   it('⭐ the correlation board\'s own case: an array\'s average is not blamed for another line', () => {
-    const r = refuse('upper = array.from(close, open)', 'float x = 0', 'for i = 0 to 1', '    x += upper.percentrank(i)', 'plot(upper.avg() + x)')
+    const r = refuse('upper = array.from(close, open)', 'float x = 0', 'for i = 0 to 1', '    x += upper.nope(i)', 'plot(upper.avg() + x)')
     expect(r.declined.code).toBe('runtime:array')
-    expect(r.reason).toContain('array.percentrank')
+    // (every list member Pine has is computed since engine 142, so the one that stops it is none of them)
+    expect(r.reason).toContain('array.nope')
     expect(r.reason).not.toContain('user-defined type')
     expect(r.reason).not.toContain('upper.avg')
     // the verdict is what it was: the formula lane's guard, and where the other lane stopped beside it

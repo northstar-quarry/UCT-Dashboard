@@ -631,7 +631,7 @@ export function snapshotCommand(kind, params) {
       // The insert, and final review M-2's writability check, run in the module the fetch loads (first-open
       // bytes). `pos` is read when it runs, so anything typed meanwhile is mapped through.
       // Review N-2: a throw inside the insert says the failed sentence (it replaces the busy toast, never strands it).
-      const landed = await widgetsFetch().then((m) => withInsertDoor(via, () => m.landSnapshot(editor, kind.id, { ...res.payload, ...params }, () => pos, kind.title)),
+      const landed = await widgetsFetch().then((m) => withInsertDoor(via, () => m.landSnapshot(editor, kind.as || kind.id, { ...res.payload, ...params }, () => pos, kind.title)),
         lost).catch(() => ({ ok: false, message: failed }))
       // Review m-3: the insert's chunk lost while offline is said as offline (lost() names no sentence for it).
       if (landed.reason) landed.message = offline
@@ -897,6 +897,8 @@ export function snapshotWidgetItems(query) {
     }
     const sym = rest.replace(/^\$/, '')
     if (!(kind.symbolRe || FACT_SYMBOL_RE).test(sym)) continue
+    // `/cot heat` is on its way to "COT heat map", not a market; no market's code is that long.
+    if (sym.length > 3 && CAPTURE_KINDS.some((k) => k !== kind && k.title.toLowerCase().startsWith(raw.toLowerCase()))) continue
     const symbol = sym.toUpperCase()
     out.push({ ...item, cmd, title: `${kind.title} — ${symbol}`, command: snapshotCommand(kind, { symbol }) })
   }

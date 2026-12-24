@@ -85,12 +85,12 @@ describe('⭐ ta.percentile_linear_interpolation is a declared, window, cross-la
   })
 
   it('⭐ linear interpolation lands BETWEEN two ranks — a hand-computable case where the answer is not one of the inputs', () => {
-    // window sorts to [1,2,3,4,5]; pos = (5-1)*60/100 = 2.4 -> between sorted
-    // rank 2 (value 3) and rank 3 (value 4): 3 + 0.4*(4-3) = 3.4, which is not
-    // one of the five source values.
+    // window sorts to [1,2,3,4,5]; pos = 5*60/100 - 0.5 = 2.5 -> halfway between sorted
+    // rank 2 (value 3) and rank 3 (value 4): 3.5, which is not one of the five source
+    // values. (`hist-check-121` to `-123` hold the rule to TradingView: exactDeviation.test.js)
     const series = [5, 3, 1, 4, 2]
     const out = FN.percentileLinearInterpolation(series, 5, 60)
-    expect(out[4]).toBeCloseTo(3.4, 9)
+    expect(out[4]).toBeCloseTo(3.5, 9)
   })
 
   it('⛔ na PROPAGATES — one na in the window blanks the whole answer, unlike sma/stdev/median beside it which SKIP', () => {

@@ -363,3 +363,60 @@ def test_min_abs_delta_keeps_the_wings_inside_the_band(monkeypatch):
     assert call_deltas[0] <= 0.10, "the 10-delta call is now reachable"
     assert call_deltas[0] >= 0.05, "nothing below the wing floor is added"
     assert all(75 <= c["strike"] <= 125 for c in wings["calls"] + wings["puts"])
+
+
+# ── yes/no contracts listed inside an ordinary chain (production, 2026-12-24) ──
+
+def _occ(occ, strike, side, bid, ask, exp="2027-01-29", price=394.0):
+    c = _contract(strike, side, exp=exp, price=price)
+    c["details"]["ticker"] = occ
+    c["last_quote"] = {"bid": bid, "ask": ask}
+    return c
+
+
+def test_only_the_symbol_that_says_so_is_refused():
+    for ok in ("O:TSLA270129C00395000", "O:BRKB1270115C00400000", "O:SPXW271231P09200000",
+               "O:F270115C00012000", "O:TST179C", "", None):
+        assert po.is_ordinary_contract(ok), ok
+    for no in ("O:B1SLA270129C00395000", "O:B1MU261224C00540000", "O:B1SPY261224P00520000",
+               "O:1SPY270115C00700000", "O:2TSLA270115C00400000"):
+        assert not po.is_ordinary_contract(no), no
+
+
+def test_a_chain_leaves_the_yes_no_contracts_out():
+    """TSLA's own shape: the yes/no pair sorts first at the same strike, so the at-the-money
+    straddle was $0.99 (a 0.25% earnings move) instead of $44."""
+    from api.services import implied_move as im
+    po._CACHE.clear()
+    rows = [_occ("O:B1SLA270129C00395000", 395, "call", 0.34, 0.65),
+            _occ("O:B1SLA270129P00395000", 395, "put", 0.35, 0.65),
+            _occ("O:TSLA270129C00395000", 395, "call", 21.35, 22.9),
+            _occ("O:TSLA270129P00395000", 395, "put", 21.8, 22.6)]
+    with patch.object(po, "_safe_get", side_effect=lambda url, params=None: {"results": rows}):
+        out = po.get_chain("TSLA", expiration="2027-01-29")
+    assert [c["contract"] for c in out["calls"] + out["puts"]] == ["O:TSLA270129C00395000", "O:TSLA270129P00395000"]
+    move = im.evaluate_straddle(out["calls"], out["puts"], out["spot"])
+    assert move["ok"] and 11 < move["move"]["pct"] < 12
+
+
+def test_a_chain_of_only_yes_no_contracts_is_no_chain():
+    po._CACHE.clear()
+    rows = [_occ("O:B1SLA270129C00395000", 395, "call", 0.34, 0.65)]
+    with patch.object(po, "_safe_get", side_effect=lambda url, params=None: {"results": rows}):
+        assert po.get_chain("TSLA", expiration="2027-01-29")["error"] == "no chain data"
+
+
+def test_expirations_skip_yes_no_contracts_and_the_walk_still_moves_on(monkeypatch):
+    po._CACHE.clear()
+    monkeypatch.setattr(po, "_spot_hint", lambda s: None)
+    page1 = [{"ticker": "O:B1SPY270115C00735000", "expiration_date": "2027-01-15"}] * 1000
+    page2 = [{"ticker": "O:SPY270122C00735000", "expiration_date": "2027-01-22"}]
+    seen = []
+
+    def fake(url, params=None):
+        seen.append(params.get("expiration_date.gt"))
+        return {"results": page2 if params.get("expiration_date.gt") == "2027-01-15" else page1}
+    monkeypatch.setattr(po, "_safe_get", fake)
+    out = po.list_expirations("SPY")
+    assert out["expirations"] == ["2027-01-22"] and "partial" not in out
+    assert len(seen) == 2

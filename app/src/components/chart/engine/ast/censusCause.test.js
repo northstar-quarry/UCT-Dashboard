@@ -21,10 +21,10 @@ describe('census cause codes', () => {
   })
 
   it('a timeframe this engine cannot resample: request:tf-unservable, the timeframe the subject', () => {
-    const r = requestRefusal(v6('plot(request.security(syminfo.tickerid, "2D", close))'))
+    const r = requestRefusal(v6('plot(request.security(syminfo.tickerid, "6D", close))'))
     expect(r).toBeTruthy()
     expect(r.cause).toBe('request:tf-unservable')
-    expect(r.subject).toBe('2D')
+    expect(r.subject).toBe('6D')
   })
 
   it('a computed timeframe: request:tf-computed', () => {
@@ -36,10 +36,10 @@ describe('census cause codes', () => {
 
   it('a v4 bare security() the door declines names why, as request.security does', () => {
     const v4 = (body) => `//@version=4\nstudy("t")\n${body}\n`
-    const tf = requestRefusal(v4('plot(security(tickerid, "2D", close))'))
+    const tf = requestRefusal(v4('plot(security(tickerid, "6D", close))'))
     expect(tf).toBeTruthy()
     expect(tf.cause).toBe('request:tf-unservable')
-    expect(tf.subject).toBe('2D')
+    expect(tf.subject).toBe('6D')
     const foreign = requestRefusal(v4('plot(security("QUANDL:CFTC/X", "D", close))'))
     expect(foreign.cause).toBe('request:symbol-unservable')
     const computed = requestRefusal(v4('s = close > open ? "SPY" : "QQQ"\nplot(security(s, "D", close))'))
@@ -67,8 +67,8 @@ describe('census cause codes', () => {
     expect(e.subject).toBe(null)
     expect(causeOf({ guard: 'pine:state', token: 'myVar', message: 'long prose' })).toEqual({ cause: 'pine:state', subject: 'myVar' })
     expect(causeOf({ guard: 'pine:state', token: 'not an id', message: 'x' })).toEqual({ cause: 'pine:state', subject: null })
-    expect(causeOf({ guard: 'pine:request', cause: 'request:tf-unservable', subject: '2D', token: 'request.security' }))
-      .toEqual({ cause: 'request:tf-unservable', subject: '2D' })
+    expect(causeOf({ guard: 'pine:request', cause: 'request:tf-unservable', subject: '6D', token: 'request.security' }))
+      .toEqual({ cause: 'request:tf-unservable', subject: '6D' })
   })
 
   it('a dropped text records a structured drop cause, identifiers only', () => {

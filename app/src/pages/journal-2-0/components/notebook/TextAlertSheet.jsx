@@ -83,12 +83,12 @@ export default function TextAlertSheet({ open, initial, onClose, onDone }) {
       if (choice.mode === 'close') {
         const now = await currentPrice(sym)
         if (now && (p > now * MAX_DISTANCE || p < now / MAX_DISTANCE)) {
-          setSaid(`${money(p)} is more than ${MAX_DISTANCE} times away from ${sym}'s price (${money(now)}), so it looks like a typo. Nothing was set.`)
+          setSaid(`${/* privacy: alert price levels */ money(p)} is more than ${MAX_DISTANCE} times away from ${sym}'s price (${money(now)}), so it looks like a typo. Nothing was set.`)
           return
         }
         const out = await createIndicatorAlert({ sym, indicator: 'close', condition: choice.direction, threshold: p, tf })
         if (!out.ok) { setSaid(out.error); return }
-        onDone(`Alert set: ${sym} closes ${choice.direction} ${money(p)} on the ${tf === 'W' ? 'weekly' : 'daily'} chart. It rings the bell, and sends email or Discord if you have those on.`)
+        onDone(`Alert set: ${sym} closes ${choice.direction} ${/* privacy: alert price levels */ money(p)} on the ${tf === 'W' ? 'weekly' : 'daily'} chart. It rings the bell, and sends email or Discord if you have those on.`)
       } else {
         const out = await setAlert({ sym, price: p, direction: choice.direction })
         onDone(out.text)

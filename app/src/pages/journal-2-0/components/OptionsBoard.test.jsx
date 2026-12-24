@@ -31,7 +31,8 @@ describe('OptionsBoard', () => {
     expect(screen.getByText('Options')).toBeInTheDocument()
     expect(screen.getByText(/2 contracts/)).toBeInTheDocument()
     expect(screen.getByText('$600.00')).toBeInTheDocument()
-    expect(screen.getByText(/\+\$200\.00 \(\+50\.0%\)/)).toBeInTheDocument()
+    expect(screen.getByText('+$200.00')).toHaveAttribute('data-private')
+    expect(screen.getByText('+$200.00').parentElement).toHaveTextContent('+$200.00 (+50.0%)')
     expect(screen.getByText('broker mark pending')).toBeInTheDocument()  // null-mark card
   })
 

@@ -194,6 +194,7 @@ app/src/agent/guide/actions.js -text
 app/src/agent/qa/chartsOutcome/widgetDoorRows.outcome.test.jsx -text
 docs/agent/program/evidence/988/whole-tree/attempt-1/head_fbd9.failing-tests.txt -text
 docs/pine/evidence/2026-11-04-w4-t8/EVIDENCE.md -text
+docs/pine/evidence/2026-11-16-draw1-drawing-objects/runs/report.json -text
 docs/runbooks/trade-exchange-news-retention.md -text
 
 # Economic data: agency payload fixtures are BYTE-FIDELITY artifacts (raw archive

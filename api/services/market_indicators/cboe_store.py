@@ -199,9 +199,10 @@ def bars(symbol: str, limit: int = 20000) -> list[dict]:
         return []
     try:
         with _conn() as c:
-            rows = c.execute(
-                "SELECT date, o, h, l, c FROM cboe_index_bars WHERE symbol=? "
-                "ORDER BY date ASC LIMIT ?", (sym, int(limit))).fetchall()
+            from api.sqlite_one_step import fetch_rows_one_step      # ~9,000 rows, one GIL hand-off
+            rows = fetch_rows_one_step(
+                c, "SELECT date, o, h, l, c FROM cboe_index_bars WHERE symbol=? "
+                "ORDER BY date ASC LIMIT ?", (sym, int(limit)), as_tuples=True)
     except Exception:
         return []
     return [{"t": r[0], "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": 0}

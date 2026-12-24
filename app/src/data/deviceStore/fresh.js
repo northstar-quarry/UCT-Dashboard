@@ -12,7 +12,8 @@
 //     carries that bar. (W and M come from the device only from a WHOLE D copy whose period in progress is known:
 //     resample.deriveServed, zero-network PR 3.3; their `through` is the D copy's.)
 //   * outside it: complete through the end of the last closed session (intraday: its regular close, 13:00
-//     on an NYSE early-close day; D/W/M: the end of that day, when its daily bar is whole).
+//     on an NYSE early-close day; D/W/M: the end of that day, when its daily bar is whole, or, on the evening of
+//     today's session, recent by the session's own D bound once past the close's settle: `dailyEveningFresh`).
 // Small on purpose: barStore/prefetch.js imports it.
 
 import { etDateLabel, etMinuteOfDay, fromChartTime } from '../../components/chart/barTime'
@@ -97,8 +98,39 @@ export function deviceCopyFresh(through, tf, nowMs, { extended = false } = {}) {
   }
   const last = sessionISO(today) && mod >= close ? today : prevSessionISO(today)
   if (!last) return false
-  const need = DATE_TFS.has(String(tf))
-    ? dayUnix(last) + 86400                                       // the whole day (the seed's own stamp)
-    : fromChartTime(dayUnix(last) + closeMinuteOf(last) * 60)     // the regular close of that session
-  return through >= need
+  const closeUnix = fromChartTime(dayUnix(last) + closeMinuteOf(last) * 60)   // the regular close of that session
+  if (!DATE_TFS.has(String(tf))) return through >= closeUnix
+  if (through >= dayUnix(last) + 86400) return true               // the whole day (the seed's own stamp)
+  return dailyEveningFresh(through, closeUnix, nowMs)
+}
+
+/**
+ * ⭐ (2026-12-23, boards brief B2: 28 normal-PC board misses a D/W/M member refused `not-fresh` at 18:39-19:04 ET) THE
+ * EVENING OF TODAY'S SESSION: A D / W / M COPY HOLDING THE SERVER'S OWN DAY ROW, AS RECENT AS THE SESSION'S OWN BOUND.
+ * After the close the device's D copy is the seed through the last session plus today's row from the minute frames (live.js:
+ * the server's own day row, `forming: 'D'` until the 20:00 end of the D bucket), complete through the newest frame. The
+ * whole-day rule above wants the stamp at the UTC midnight after the session: 19:00 ET in winter, 20:00 in summer, a
+ * timezone artifact, not a fact about the row. So from 16:00 until then every D / W / M switch to a name not opened today
+ * waited on the server, although the device held the very row /api/bars appends, while from 19:00 (winter) the SAME copy
+ * painted. In between it is fresh exactly as during the session (the D branch above): within the chart's own age bound for a
+ * today-dated daily bar (DAILY_TODAY_MAX_AGE_MS), and only once complete past the close + DAILY_CLOSE_SETTLE_MS (the
+ * closing cross: the settle every daily rule uses, savedWmBehind and marketSession.isDailyTodayCloseProvisionalForPaint).
+ * ⛔ NOTHING ELSE IS LOOSENED. A copy WITHOUT today's row (the seed alone, the overlay's rollup path, `noDayRow`) passes this
+ * clock rule as it does mid-session and is refused by the store's status rule (status.js: its tail is behind
+ * expectedDailyTailForPaintET, today once the session closed: PROVISIONAL), as before. A stalled feed (no frame for 90 s)
+ * or a page whose overlay is another day's fails here: the server's answer is waited for, as before. (Only today's
+ * evening can pass it: a copy as recent as the bound on a later day is past the whole-day stamp already.) ⛔ IT IS NOT A
+ * FINAL ROW, AND MUST NOT BE MADE ONE. It is the very row bars-api serves at that moment: the snapshot `day` row, which bars-api
+ * REWRITES on every poll from the open to 20:00 ET (after-hours prints move it, its volume above all: #6190 measured KO's
+ * volume 12% off the final and 94% of 200 tickers changed after the close), delivered in every frame's DAILY section and
+ * marked `forming: 'D'` until the 20:00 end of the D bucket (live.js). So the store files it as the DEVELOPING bar, exactly
+ * the mid-session contract: it may trail /api/bars by one poll plus one frame, and a later change reaches the chart through
+ * the answer and the live path, as any forming bar's (a live move, never a staged paint). The FINAL row is the vendor's
+ * grouped daily from ~20:10 ET, which only the nightly pack (or #6190's evening D) carries, under the whole-day rule above.
+ * (Half day: the frames stop at the 17:00 extended close, so this passes 13:05 to ~17:01 only; from then until 00:00 UTC
+ * the copy is refused again and the server answers, as before.)
+ */
+function dailyEveningFresh(through, closeUnix, nowMs) {
+  if (through * 1000 < closeUnix * 1000 + DAILY_CLOSE_SETTLE_MS) return false
+  return through * 1000 >= nowMs - Math.min(DEVICE_FRESH_MS, DAILY_TODAY_MAX_AGE_MS)
 }

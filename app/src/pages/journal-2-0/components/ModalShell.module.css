@@ -275,7 +275,7 @@
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
   border-radius: var(--radius-lg);
-  color: var(--danger-ink);
+  color: var(--error-ink);
   font-size: 12px;
 }
 
@@ -339,7 +339,7 @@
 
 .dangerBtn {
   padding: 9px 22px;
-  background: var(--loss);
+  background: var(--error);
   border: none;
   border-radius: var(--radius-lg);
   color: var(--bg);

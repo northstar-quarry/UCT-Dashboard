@@ -12,6 +12,8 @@ latest V1 value is >= 10x away from Massive's. Each outlier is classified:
   RECENT_PRODUCTION_SAME_STATE  production's comparator does not reach V1's last day (a frozen review baseline is
                            older than a fresh refresh), but on the LAST day both cover V1 equals production and V1's
                            share state has not changed since: the value is production's own, carried forward;
+  RECENT_DETECTOR_PRE_SPLIT  a split in the last 45 days, and Massive's share count is still on the basis BEFORE it: on
+                           one basis the two caps agree within 2x (IGC 2026-12-15 1-for-10: 116.7M against 11.7M);
   OLD_LAST_VALUE           V1's last value is older than 10 sessions (the security is HELD now) -- not comparable to a
                            current figure; reported with the reason now in force.
 
@@ -38,10 +40,30 @@ def _massive(data: str) -> dict:
     return out
 
 
+def _recent_splits(data: str, day: int) -> dict:
+    """{ticker: [ratio]} of the reference splits effective within 45 days up to `day`."""
+    from datetime import date, timedelta
+    hi = date(day // 10000, day // 100 % 100, day % 100)
+    out = {}
+    for line in open(f"{data}/ref.jsonl", encoding="utf-8"):
+        t, _d, s, _e = json.loads(line)
+        for ex, frm, to in s or []:
+            if frm and to and (hi - timedelta(days=45)).isoformat() <= str(ex)[:10] <= hi.isoformat():
+                out.setdefault(t, []).append(to / frm)
+    return out
+
+
+def detector_pre_split(ratio: float, splits: list) -> bool:
+    """`ratio` = V1 cap / Massive cap. A Massive count from before a split of factor r makes it exactly r."""
+    return any(abs(math.log(r)) >= math.log(2) and abs(math.log(ratio / r)) <= math.log(2) for r in splits)
+
+
 def scan(build: str, baseline: str, data: str) -> dict:
     B = sqlite3.connect(build)
     S = sqlite3.connect(baseline)
     M = _massive(data)
+    top = B.execute("SELECT MAX(d) FROM cap_daily").fetchone()[0]
+    recent_splits = _recent_splits(data, top) if top else {}
     rows = []
     hist = Counter()
     hist_secs = Counter()
@@ -87,6 +109,8 @@ def scan(build: str, baseline: str, data: str) -> dict:
             k = "RECENT_SHARES_AGREE_PRICE_BASIS"       # V1's share count == the detector's own count: the cap gap is price
         elif b and abs(math.log(last[1] / b)) < 0.05:
             k = "RECENT_PRODUCTION_SAME"
+        elif detector_pre_split(r, recent_splits.get(t, [])):
+            k = "RECENT_DETECTOR_PRE_SPLIT"
         elif same_state:
             k = "RECENT_PRODUCTION_SAME_STATE"
         else:

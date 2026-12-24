@@ -4,7 +4,7 @@
 TSDR_Trading, Braczyy, 1ChartMaster), filtered to one ET calendar day. The hourly
 slot captures the ET day of (slot − 1 h), so the 00:29 run completes yesterday.
 
-⛔ Never writes tweets.db and never calls TwitterAPI.io: a second poller would
+⛔ Never writes tweets.db and never calls SocialData: a second poller would
 move the shared since_id cursor and steal tweets from the live tape. The paid
 historical backfill is a separate reader (capture/x_backfill.py).
 """

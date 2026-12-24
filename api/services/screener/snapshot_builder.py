@@ -11,7 +11,7 @@ The ``_read_*`` wrappers reuse data we ALREADY store — NO yfinance:
   - RS       -> ``rs_ranking``'s warmed universe rankings (``rs_rank``/``rs_return``);
                 computes once on a cold cache — see ``_read_rs_map``
   - meta     -> ``ticker_meta`` cache (name/sector/industry)
-  - mkt cap  -> ``massive.get_market_cap`` (Massive ticker details)
+  - mkt cap  -> ``_market_cap``: Massive's share count x the row's own price
   - bulk fun -> ``fundamentals_bulk.fetch_bulk`` — the ten Group-A columns
                 (dividend_yield/pe_ttm/ps/pb/gross_margin/net_margin/roa/
                  debt_to_equity/current_ratio/beta) plus ``exchange``, from
@@ -286,6 +286,43 @@ def _asof_of(usable_bars_list):
         return None
     t = usable_bars_list[-1].get("t")
     return str(t) if t is not None else None
+
+
+def _market_cap(ticker, price):
+    """Market cap at the row's own price, or None.
+
+    The provider's `market_cap` is its all-class share count x a close, and when the nightly build
+    reads it that close is still the session BEFORE the row's (2026-12-23: NVDA stored $3.39T beside a
+    134.93 close, which is 24.0B shares x the 141.44 of the day before; the live tier then scales that
+    error by today's move). So the count is valued at the row's price here: the same number the
+    provider publishes once it catches up, matched on every stock sampled that day (dual-class, ADRs
+    and small caps included).
+
+    The provider's own figure is kept when it gives no all-class count (funds), or when the two differ
+    by more than 2x: a split one of them has not taken yet, not a day's move. No price (a stale row)
+    asks for the provider's current figure only.
+    """
+    from api.services import massive
+    if not price:
+        return massive.get_market_cap(ticker)
+    d = massive.get_ticker_details(ticker) or {}
+
+    def _pos(key):
+        try:
+            v = float(d.get(key) or 0)
+        except (TypeError, ValueError):
+            return None
+        return v if v > 0 else None
+
+    given, shares = _pos("market_cap"), _pos("weighted_shares_outstanding")
+    if shares:
+        cap = shares * float(price)
+        if given is None or 0.5 <= cap / given <= 2:
+            return cap
+    if given is not None:
+        return given
+    one_class = _pos("share_class_shares_outstanding")
+    return one_class * float(price) if one_class else None
 
 
 def anchor_asof(bars):
@@ -1291,8 +1328,7 @@ def _read_fundamentals(ticker, price=None, failures=None):
     except Exception as e:
         _note("ticker_meta", e)
     try:
-        from api.services.massive import get_market_cap
-        mc = get_market_cap(ticker, price=price)
+        mc = _market_cap(ticker, price)
         if mc is not None:
             out["market_cap"] = mc
         else:
@@ -2465,9 +2501,9 @@ def _run_build_locked(max_tickers=None, through_ymd=None) -> dict:
                     pass
             price = bars[-1].get("c")
             # 🔴 ONE NAME, ONE MEANING (accuracy audit 2026-08-23, #4).
-            # `massive.get_market_cap` prefers the provider's own `market_cap`
-            # field (a CURRENT figure) and falls back to
-            # `shares_outstanding × the price WE hand it`. On a stale row those
+            # `_market_cap` values the share count at the price WE hand it, and
+            # with no price answers the provider's own `market_cap` field (a
+            # CURRENT figure). On a stale row those
             # two paths publish different quantities under one column name —
             # one dated today, one dated a June bar — and nothing on the row
             # tells them apart. Handing it no price on a stale row collapses

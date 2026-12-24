@@ -36,6 +36,7 @@ import { SCOPE_VERSION } from '../../../../lib/journal-2-0/scope'
 import { playbookEnabled, PLAYBOOK_PATH } from '../../lib/myPlaybookLink'
 import { RouteLanding } from '../../lib/routeFocus'
 import styles from './PlaybookSection.module.css'
+import { fmtSignedDollar } from '../../lib/calendar'
 
 const CONF_MIN = 10
 
@@ -77,11 +78,7 @@ function adherenceConfident(coverage) {
 // ── stat formatters ──────────────────────────────────────────────────────────
 const fmtPct = (v) => `${(v * 100).toFixed(0)}%`
 const fmtPF = (v) => (v >= 5 ? '5.0+' : Number(v).toFixed(2))
-const fmtDollar = (v) => {
-  if (v === 0) return '$0'
-  const sign = v > 0 ? '+' : '-'
-  return `${sign}$${Math.abs(v).toFixed(2)}`
-}
+const fmtDollar = (v) => fmtSignedDollar(v || 0)
 const fmtR = (v) => {
   if (v === 0) return '0R'
   const sign = v > 0 ? '+' : ''
@@ -223,10 +220,10 @@ function SetupCard({ s, onOpen, adherenceOn }) {
 
       <div className={styles.stats}>
         <div className={styles.statCell}>
-          <ConfidenceStat value={s.winRate} n={n} min={CONF_MIN} format={fmtPct} label="Win Rate" />
+          <ConfidenceStat value={s.winRate} n={n} min={CONF_MIN} format={fmtPct} label="Win rate" />
         </div>
         <div className={styles.statCell}>
-          <ConfidenceStat value={s.profitFactor} n={n} min={CONF_MIN} format={fmtPF} label="Profit Factor" />
+          <ConfidenceStat value={s.profitFactor} n={n} min={CONF_MIN} format={fmtPF} label="Profit factor" />
         </div>
         <div className={styles.statCell}>
           <ConfidenceStat value={s.expectancy} n={n} min={CONF_MIN} format={fmtDollar} label="Expectancy" />
@@ -246,7 +243,7 @@ function SetupCard({ s, onOpen, adherenceOn }) {
             n={computed}
             min={CONF_MIN}
             format={fmtPct}
-            label="Exit Eff."
+            label="Exit eff."
           />
         </div>
         {adherenceOn && (
@@ -270,8 +267,8 @@ function SetupCard({ s, onOpen, adherenceOn }) {
 
       {adherenceOn && showSplit && (
         <div className={styles.adhSplit}>
-          Adhered exp {fmtDollar(adhered.expectancy)} (n={adhered.n}) &middot; Broke
-          rules {fmtDollar(broke.expectancy)} (n={broke.n})
+          Adhered exp <span data-private>{fmtDollar(adhered.expectancy)}</span> (n={adhered.n}) &middot; Broke
+          rules <span data-private>{fmtDollar(broke.expectancy)}</span> (n={broke.n})
         </div>
       )}
 

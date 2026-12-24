@@ -284,7 +284,8 @@ def observations(key: str, limit: int = 0) -> list:
             if limit:
                 sql += " LIMIT ?"
                 params.append(int(limit))
-            rows = c.execute(sql, params).fetchall()
+            from api.sqlite_one_step import fetch_rows_one_step      # one GIL hand-off, not one per reading
+            rows = fetch_rows_one_step(c, sql, params, as_tuples=True)
     except Exception:
         return []
     out = []

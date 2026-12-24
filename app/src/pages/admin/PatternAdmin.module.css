@@ -140,7 +140,7 @@
 .error {
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
-  color: var(--loss);
+  color: var(--error);
   padding: 12px 14px;
   border-radius: var(--radius-md, 6px);
   margin-bottom: 16px;

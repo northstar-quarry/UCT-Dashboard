@@ -176,9 +176,9 @@ describe('⭐⭐ a user function called as a statement, for its effect', () => {
     // A placement rail: the user-function branch sits AFTER the method-form
     // block, so `a.reverse()` must still be answered by the collection roster
     // rather than swallowed here.
-    const r = refusalOf('a = array.new_float(0)\na.percentrank(0)\nplot(array.size(a))\n')
+    const r = refusalOf('a = array.new_float(0)\na.nosuch(0)\nplot(array.size(a))\n')
     expect(r.guard).toBe('runtime:array')
-    expect(r.message).toContain('array.percentrank') // engine 130 serves `array.mode`, engine 135 `array.standardize`; this one (W6-A1) is not held
+    expect(r.message).toContain('array.nosuch') // every array method of Pine is held now
   })
 
   it('⭐ a helper that reads the past of a global bound once is served, and still changes nothing outside', () => {

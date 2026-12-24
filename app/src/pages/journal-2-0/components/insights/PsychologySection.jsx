@@ -44,6 +44,7 @@ import RapidTagFlow from '../psychology/RapidTagFlow'
 import MakeRuleButton from './MakeRuleButton'
 import MyRulesList from './MyRulesList'
 import styles from './PsychologySection.module.css'
+import { fmtSignedDollar } from '../../lib/calendar'
 
 // Notebook P2b Task 9: "Before / after this rule", its own chunk, only while Journal styles is on.
 // ⛔ `lazyLeaf` behind a boundary that renders nothing (pre-flight I9), never `lazyChunk`: a second
@@ -70,10 +71,7 @@ const TIMED_COVERAGE_MIN = 0.2
 
 // ── formatters (match RegimeSection/PlaybookSection so units read the same) ──
 const fmtPct = (v) => `${(v * 100).toFixed(0)}%`
-const fmtDollar = (v) => {
-  if (!v) return '$0'
-  return `${v > 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`
-}
+const fmtDollar = (v) => fmtSignedDollar(v || 0)
 
 // ── localStorage helpers for the dismissed-revenge pairKeys ──────────────────
 function loadDismissed() {
@@ -248,7 +246,7 @@ function EmotionRow({ e, maxAbs }) {
         </div>
 
         <div className={styles.emoStat}>
-          <ConfidenceStat value={winRate} n={n} min={CONF_MIN} format={fmtPct} label="Win Rate" />
+          <ConfidenceStat value={winRate} n={n} min={CONF_MIN} format={fmtPct} label="Win rate" />
         </div>
       </div>
 
@@ -256,7 +254,7 @@ function EmotionRow({ e, maxAbs }) {
         <span
           className={`${styles.emoAvg} ${avg === null ? '' : pos ? styles.emoAvgPos : styles.emoAvgNeg}`}
         >
-          Avg P&amp;L {avg !== null ? fmtDollar(avg) : '—'}
+          Avg P&amp;L <span data-private>{avg !== null ? fmtDollar(avg) : '—'}</span>
         </span>
         <span>
           {n} trade{n === 1 ? '' : 's'}
@@ -285,7 +283,7 @@ function CostPanel({ cost, accountId }) {
       ) : (
         <>
           <div className={styles.costHead}>
-            <span className={`${styles.costBig} ${bled ? styles.costBigNeg : styles.costBigPos}`}>
+            <span data-private className={`${styles.costBig} ${bled ? styles.costBigNeg : styles.costBigPos}`}>
               {fmtDollar(total)}
             </span>
             <span className={styles.costCaption}>
@@ -296,7 +294,7 @@ function CostPanel({ cost, accountId }) {
             {byMistake.map((m) => (
               <div key={m.mistake} className={styles.mistakeRow}>
                 <span className={styles.mistakeName}>{m.mistake}</span>
-                <span
+                <span data-private
                   className={`${styles.mistakeTotal} ${
                     (m.total || 0) >= 0 ? styles.mistakeTotalPos : ''
                   }`}

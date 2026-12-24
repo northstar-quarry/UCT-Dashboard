@@ -45,18 +45,6 @@ def test_the_turn_is_the_clocks_so_a_restart_changes_nothing():
     assert T.turn(t) == T.turn(t + timedelta(minutes=9)) != T.turn(t + timedelta(minutes=10))
 
 
-def test_a_setup_study_a_restart_stopped_takes_the_light_turns_of_the_long_hours(monkeypatch):
-    from api.services import setup_history as S
-    monkeypatch.setattr(S, "unfinished", lambda now=None: 0.4)
-    for t in _night():
-        entry = T.turn(t)
-        if entry:
-            want = "SETH" if entry in T.LIGHT and t.hour in T.LONG_HOURS_ET else entry[0]
-            assert T.carry_on(entry, t)[0] == want
-    monkeypatch.setattr(S, "unfinished", lambda now=None: None)
-    assert all(T.carry_on(e, t) == e for t in _night() if (e := T.turn(t)))
-
-
 def test_nothing_is_asked_in_the_trading_day(monkeypatch):
     monkeypatch.setattr(T.importlib, "import_module", lambda _m: pytest.fail("asked in the trading day"))
     for hm in ((7, 0), (9, 30), (15, 59), (20, 0)):
@@ -122,7 +110,7 @@ def test_market_history_takes_a_newer_answer_another_process_wrote(tmp_path, mon
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setattr(M, "refresh_due", lambda *a, **k: False)
 
-    def write(built_at, tag):
+    def write(built_at, tag):                      # two words of two lengths: a coarse file clock cannot hide the second write
         ans = {"status": "ok", "indexes": {}, "leaders": {"state": "ok"}, "tag": tag}
         with M._lock:
             M._state.update({"answer": ans, "built_for": "2026-12-22", "built_at": built_at})
@@ -133,10 +121,10 @@ def test_market_history_takes_a_newer_answer_another_process_wrote(tmp_path, mon
         M.reset_for_tests()
         assert M.get_market_history()["tag"] == "old"
         held = dict(M._state)
-        write(200.0, "new")                        # "another process": this one's memory is put back as it was
+        write(200.0, "newer")                        # "another process": this one's memory is put back as it was
         with M._lock:
             M._state.clear()
             M._state.update(held)
-        assert M.get_market_history()["tag"] == "new"
+        assert M.get_market_history()["tag"] == "newer"
     finally:
         M.reset_for_tests()

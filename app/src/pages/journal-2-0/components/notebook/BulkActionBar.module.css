@@ -68,7 +68,7 @@
 }
 .action:hover:not(:disabled) { border-color: var(--ut-gold); }
 .action:disabled { opacity: 0.5; cursor: default; }
-.danger { color: var(--danger-ink); }
+.danger { color: var(--error-ink); }
 .danger:hover:not(:disabled) { border-color: var(--color-danger); }
 .moveGroup {
   display: inline-flex;

@@ -93,10 +93,10 @@ describe('/market (Task 16)', () => {
     latchNotebookFlags(W4)
     localStorage.setItem(CAPTURE_FLAG_KEY, '0')
     expect(captureEnabled()).toBe(false)
-    expect(snapshotWidgetItems('market')).toEqual([])
+    expect(snapshotWidgetItems('market').filter((i) => i.title === 'Market context')).toEqual([])
     expect(snapshotWidgetItems('').some((i) => i.title === 'Market context')).toBe(false)
     localStorage.removeItem(CAPTURE_FLAG_KEY)                     // the shipped default is dark too
-    expect(snapshotWidgetItems('market')).toEqual([])
+    expect(snapshotWidgetItems('market').filter((i) => i.title === 'Market context')).toEqual([])
     localStorage.setItem(CAPTURE_FLAG_KEY, '1')                   // control: the switch releases it
     expect(item()).toBeTruthy()
   })

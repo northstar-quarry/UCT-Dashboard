@@ -1,0 +1,375 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Small gaps: pivots with no bars on one side, plots and names inside a fill, drawings and records out of a choice or a block, writes after a comma, the missing value a comparison keeps, and a global's past in a function's loop.",
+ "mutants": [
+  {
+   "id": "SG1",
+   "mutant": "no bar on either side of a pivot is read",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (Number(right.value) === 0 && left && left.type === 'num' && Number(left.value) === 0) {",
+   "to": "if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "no bars on either side"
+  },
+  {
+   "id": "SG2",
+   "mutant": "a pivot that names its counts keeps them in the order written",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "const at = nameOf(a) === null ? i : names.indexOf(nameOf(a))",
+   "to": "const at = i",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "106"
+  },
+  {
+   "id": "SG3",
+   "mutant": "the plots a fill holds stay inside it",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "  if (!tokens.some((t, k) => isI(t, 'fill') && isP(tokens[k + 1], '('))) return tokens\n",
+   "to": "  return tokens\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "holding its two plots"
+  },
+  {
+   "id": "SG4",
+   "mutant": "a fill that names its two lines keeps the names",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "const named = edges.length === 2 && edges.some((a) => nameOf(a) !== null)",
+   "to": "const named = false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "naming its two lines"
+  },
+  {
+   "id": "SG5",
+   "mutant": "a line wrapped inside a fill stays on its own line",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "x.line === t.line ? x : { ...x, line: t.line }",
+   "to": "x",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "holding them on two lines"
+  },
+  {
+   "id": "SG6",
+   "mutant": "a script's own `fill` is read as Pine's",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "  if (defines('fill')) return tokens\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "keeps its meaning"
+  },
+  {
+   "id": "SG7",
+   "mutant": "a drawing inside an inner choice is not one",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      const inner = drawArmFamily(n, scope, d + 1)\n",
+   "to": "      const inner = null\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "108"
+  },
+  {
+   "id": "SG8",
+   "mutant": "an arm hands on a name of any kind",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    return !!ty && ty.kind === 'drawing' && ty.name === family\n",
+   "to": "    return false\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "10"
+  },
+  {
+   "id": "SG9",
+   "mutant": "an arm that ends in a drawing leaves a value behind",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        noteValueless(vstate, 'drawing', label, at)\n        body.push(exprStmt(value, 0))\n        return body\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "an arm that ends in a drawing"
+  },
+  {
+   "id": "SG10",
+   "mutant": "a block handing on a record has no type",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (armsTy && !slotTy(slot) && (armsTy.kind === 'udt' || armsTy.kind === 'drawing')) setSlotTy(slot, plainTy(armsTy))",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "read by its field"
+  },
+  {
+   "id": "SG11",
+   "mutant": "a list of records handed to a parameter tells it nothing",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const RECORD_READ_GUARDS = new Set(['pine:builtin', 'pine:member', 'runtime:expression-statement', 'runtime:udt-field'])",
+   "to": "const RECORD_READ_GUARDS = new Set()",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "a parameter with no type"
+  },
+  {
+   "id": "SG12",
+   "mutant": "only the first write of a line is one",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "else if (depth === 0 && k > 1 && t.kind === 'punct' && isPunct(toks[k - 2], ',')",
+   "to": "else if (false && isPunct(toks[k - 2], ',')",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "a second write after a comma"
+  },
+  {
+   "id": "SG13",
+   "mutant": "the end of a line after its comma is a statement",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (start < t.length || atObjectDoor) parts.push(t.slice(start))",
+   "to": "parts.push(t.slice(start))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "a line that ends in a comma"
+  },
+  {
+   "id": "SG14",
+   "mutant": "Pine 4 `tostring` behind a name is a number",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (!atObjectDoor && node.name === 'tostring' && isRunTostring(node)) return true",
+   "to": "if (false) return true",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "behind a name"
+  },
+  {
+   "id": "SG15",
+   "mutant": "a field's past is not kept in a block a setting chooses",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (field && varSlot === null && loopDepth === 0 && r4Level() === 0 && (!objectsInRun || condDepth - rt5EveryBar <= 0)) {",
+   "to": "if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "a block a setting chooses"
+  },
+  {
+   "id": "SG16",
+   "mutant": "a list written `float[]` in a record is one number",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "type: list ? 'array' : typeTok.value,",
+   "to": "type: typeTok.value,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "written `float[]`"
+  },
+  {
+   "id": "SG17",
+   "mutant": "a choice on a line of its own always runs",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (i < list.length - 1) { note('runtime:discarded-value'); continue }",
+   "to": "if (false) { continue }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "108"
+  },
+  {
+   "id": "SG18",
+   "mutant": "the last choice of an `if` block never runs",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (drawArmRoots.has(choice)) { out.push(exprStmt(lowerExpr(choice, scope), 1)); continue }",
+   "to": "if (drawArmRoots.has(choice)) { continue }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "10"
+  },
+  {
+   "id": "SG19",
+   "mutant": "a comparison with a missing side is false under a name",
+   "file": "app/src/components/chart/engine/runtime/lowerIr.js",
+   "from": "const keepsNa = !!(ir && ir.keepBoolNa === true) && naFalse",
+   "to": "const keepsNa = false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "109"
+  },
+  {
+   "id": "SG20",
+   "mutant": "a test keeps the `na` of its comparison in an `and`",
+   "file": "app/src/components/chart/engine/runtime/lowerIr.js",
+   "from": "&& CMP_OPS.has(e.op) && asTest !== e)",
+   "to": "&& CMP_OPS.has(e.op))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "never in an `and`"
+  },
+  {
+   "id": "SG21",
+   "mutant": "a column that is a comparison loses its `na`",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "again.set(n.index, columnOfTree(kept, bad.site.at))",
+   "to": "again.set(n.index, n.index)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "109"
+  },
+  {
+   "id": "SG22",
+   "mutant": "off the listing the `na` is held too",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "!atObjectDoor && (columnInterpretOpts.historyFromListing === true ||",
+   "to": "!atObjectDoor && (true ||",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "off the listing"
+  },
+  {
+   "id": "SG23",
+   "mutant": "v6 holds it too",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "&& (pineVersion === 4 || pineVersion === 5) && islandFnVersion.size === 0",
+   "to": "&& pineVersion !== 4 && islandFnVersion.size === 0",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "in a value the run works out"
+  },
+  {
+   "id": "SG24",
+   "mutant": "every v5 script is given it",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "  if (keepBoolNa) ir.keepBoolNa = true\n",
+   "to": "  if (pineVersion === 5) ir.keepBoolNa = true\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "keeps the program it had"
+  },
+  {
+   "id": "SG25",
+   "mutant": "a comparison that is `na` prints false",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(shown.kind !== EXPR.COLUMN || pineVersion < 6)",
+   "to": "(shown.kind !== EXPR.COLUMN)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "109"
+  },
+  {
+   "id": "SG26",
+   "mutant": "a global's past in a function's loop is refused",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (loopDepth > 0 && atObjectDoor) r4Guard(",
+   "to": "if (loopDepth > 0) r4Guard(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "130"
+  },
+  {
+   "id": "SG27",
+   "mutant": "a fixed global's past at a counter is the chart's on a call that skips bars",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (perRunBody && own && own.kind === 'expr' && (own.owner === null || own.owner === undefined)) {",
+   "to": "if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "130"
+  },
+  {
+   "id": "SG28",
+   "mutant": "a called function that writes the record is not seen",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      return forInWrites(body, path.head) || forInHandsOn(body, path.head, rule) || calledWrites(body, seen)\n",
+   "to": "      return false\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "a called function writes it first"
+  },
+  {
+   "id": "SG29",
+   "mutant": "the Python lane asks a pivot for a bar on each side",
+   "file": "api/services/ast_interpret.py",
+   "from": "min_value = 0 if role in (\"occurrence\", \"leftPeriod\", \"rightPeriod\") else 1",
+   "to": "min_value = 0 if role == \"occurrence\" else 1",
+   "rail": "python -m pytest -q tests/test_ast_pivots.py",
+   "expectRed": "test_NO_BARS_on_one_side_leaves_nothing_to_beat_there"
+  },
+  {
+   "id": "SG30",
+   "mutant": "a crossing with a missing side is `na` only before its first pair",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "t.name.startsWith('cross') && !(Number(v) > 5) ?",
+   "to": "false ?",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "131"
+  },
+  {
+   "id": "SG31",
+   "mutant": "the run's own crossing is false over a gap in Pine 5",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "c.n = keepBoolNa ? 2 : 1",
+   "to": "c.n = 1",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "of a value the run holds"
+  },
+  {
+   "id": "SG32",
+   "mutant": "the first pair of a listing is not known yet",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "if (Number.isNaN(ap)) return listed ? 0 : NaN",
+   "to": "if (Number.isNaN(ap)) return NaN",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/crossingMemory.test.js",
+   "expectRed": "from the listing"
+  },
+  {
+   "id": "SG33",
+   "mutant": "`ta.cross` too",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "if (first) return listed ? 0 : NaN",
+   "to": "if (first) return NaN",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/crossingMemory.test.js",
+   "expectRed": "from the listing"
+  },
+  {
+   "id": "SG34",
+   "mutant": "a column of crossings opens on `na` at the listing",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "new Set(['crossOver', 'crossUnder', 'crossAny', 'rising', 'falling'])",
+   "to": "new Set(['rising', 'falling'])",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "131"
+  },
+  {
+   "id": "SG35",
+   "mutant": "the run's crossing is not known to be a bool",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "case EXPR.CARRIED2: return crossings.has(e)",
+   "to": "case EXPR.CARRIED2: return false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "of a value the run holds"
+  },
+  {
+   "id": "SG36",
+   "mutant": "a dropped last line leaves its block",
+   "file": "app/src/components/chart/engine/ast/pineUnread.js",
+   "from": "if (sub.length && found.has(last) && isBareChoice(sub[sub.length - 1])) sub.push(nothing(last))",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "108"
+  },
+  {
+   "id": "SG37",
+   "mutant": "a candle missing a price is graded as painted in no colour",
+   "file": "app/src/components/chart/engine/__tests__/vendorHarness/ourSide.js",
+   "from": "if (!p || !Number.isFinite(p.close)) return undefined",
+   "to": "if (!p || !Number.isFinite(p.close)) return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.candleBody.test.js",
+   "expectRed": "a candle missing one of its prices"
+  },
+  {
+   "id": "SG38",
+   "mutant": "an arm that opens a block of its own has no type",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "sub: arm.sub || [] }] : arm.sub || [], scope, new Map(tenv || [])))",
+   "to": "sub: [] }] : arm.sub || [], scope, new Map(tenv || [])))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "a `switch` and an `if` inside an arm"
+  },
+  {
+   "id": "SG39",
+   "mutant": "the look at an arm's type refuses the script",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    try { return read() } catch (e) {\n      if (!(e instanceof PineRefusal || e instanceof RuntimeRefusal) || e.guard === 'pine:timeout') throw e\n",
+   "to": "    try { return read() } catch (e) {\n      throw e\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "an arm the look at its type cannot read"
+  },
+  {
+   "id": "SG40",
+   "mutant": "a drawing in an arm given with `:=` in a function is made on a per-bar test, unread",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (owner === null) markDrawArmRoot(value, scope)",
+   "to": "markDrawArmRoot(value, scope)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/a6ArmDrawFixedParam.test.js",
+   "expectRed": "keeps the original refusal"
+  },
+  {
+   "id": "SG41",
+   "mutant": "a plot beside an hline is written out as a fill",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "if (edges.length < 2 || mixed || ",
+   "to": "if (edges.length < 2 || ",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/fillInlineSides.test.js",
+   "expectRed": "an inline plot beside an inline hline"
+  }
+ ]
+}

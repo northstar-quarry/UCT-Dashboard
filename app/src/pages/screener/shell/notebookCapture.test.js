@@ -52,6 +52,12 @@ describe('buildScreenerCapture', () => {
     expect(isReconstructable('screener', params)).toBe(true)
   })
 
+  it('part of a list says which part, after the rules of its screen', () => {
+    const c = buildScreenerCapture({ ...base, only: [{ text: 'Technology', filters: [] }, { text: 'RS rank 90 to 99', filters: [] }] })
+    expect(c.criteria).toEqual(['UCT Universe', 'Price: ≥ $10', 'Only Technology', 'Only RS rank 90 to 99'])
+    expect(buildScreenerCapture({ ...base, only: null }).criteria).toHaveLength(2)
+  })
+
   it(`caps the frozen rows at ${SCREENER_CAPTURE_ROW_CAP} and keeps the TOTAL honest`, () => {
     const many = Array.from({ length: 80 }, (_, i) => ({ ticker: `T${i}`, price: i }))
     const c = buildScreenerCapture({ ...base, displayRows: many, total: 3745 })

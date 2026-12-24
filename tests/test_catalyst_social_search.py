@@ -15,6 +15,8 @@ def _t(id_, text, likes=20, author=None, followers=5000, rts=0):
 @pytest.fixture(autouse=True)
 def _fresh(monkeypatch):
     monkeypatch.setattr(ss, "_cache", {})
+    monkeypatch.setattr(ss, "_FILE", None)
+    monkeypatch.setattr(ss, "_engine_may_pay", lambda: True)
     monkeypatch.setenv("SOCIALDATA_API_KEY", "k")
     monkeypatch.setenv("SOCIALDATA_PIECES", "search")
     monkeypatch.setenv("CATALYST_TWITTER_SEARCH_ENABLED", "1")
@@ -175,3 +177,71 @@ def test_small_accounts_are_not_suggested(store):
     for i, sym in enumerate(["AAA", "BBB", "CCC"]):
         store.record_found_authors([_found(i, "Tiny", followers=900)], sym)
     assert store.suggested_accounts() == []
+
+
+def _release(monkeypatch):
+    """What a new release starts with: empty memory, the same volume."""
+    monkeypatch.setattr(ss, "_cache", {})
+    monkeypatch.setattr(ss, "_member_asks", ["", 0])
+    monkeypatch.setattr(ss, "_file_read", False)
+
+
+def test_a_release_does_not_buy_the_same_searches_again(popular, monkeypatch, tmp_path):
+    calls, answers = popular
+    answers["why"] = [{**_t(1, "$HTZ squeeze"), "raw_json": "x" * 8000}]
+    monkeypatch.setattr(ss, "_FILE", str(tmp_path / "answers.json"))
+    _release(monkeypatch)
+    ss.popular("HTZ")
+    _release(monkeypatch)
+    assert ss.popular("HTZ")["posts"][0]["id"] == "1" and ss.posts_about("HTZ")[0]["id"] == "1"
+    assert len(calls) == 1 and ss._member_asks[1] == 1                    # the day's count survives as well
+    assert (tmp_path / "answers.json").stat().st_size < 1000
+    _release(monkeypatch)
+    monkeypatch.setattr(ss.time, "time", lambda t=ss.time.time(): t + ss.CACHE_S + 5)
+    ss.popular("HTZ")
+    assert len(calls) == 2                                                  # an old answer is not today's
+
+
+def test_a_damaged_file_costs_a_search_not_the_answer(popular, monkeypatch, tmp_path):
+    (tmp_path / "answers.json").write_text("{not json", encoding="utf-8")
+    monkeypatch.setattr(ss, "_FILE", str(tmp_path / "answers.json"))
+    _release(monkeypatch)
+    assert ss.popular("HTZ")["state"] == "ok" and len(popular[0]) == 1
+
+
+def test_the_engine_stops_paying_before_a_member_does(popular, monkeypatch):
+    popular[1].update(deal=[_t(1, "$HTZ in talks to be acquired", 9)], why=[_t(2, "$HTZ squeeze")])
+    monkeypatch.setattr(ss, "_engine_may_pay", lambda: False)
+    with pytest.raises(tio.TwitterApiPaymentRequired):
+        ss.posts_about("HTZ")
+    assert [t["id"] for t in ss.posts_about("HTZ", 9.0)] == ["1"]        # a jumping stock is still asked about deals
+    assert ss.popular("HTZ")["state"] == "ok"
+    assert [t["id"] for t in ss.posts_about("HTZ")] == ["2"]              # and the engine reads what the member paid for
+
+
+@pytest.mark.parametrize("spent, pays", [(0.49, True), (0.5, False), (0.71, False)])
+def test_the_engines_part_is_half_of_the_days_limit(monkeypatch, spent, pays):
+    from api.services import socialdata
+    monkeypatch.undo()
+
+    class Budget:
+        limit = 1.0
+
+        def spent(self):
+            return spent
+    monkeypatch.setattr(socialdata, "BUDGET", Budget())
+    assert ss._engine_may_pay() is pays
+    assert ss.ENGINE_SHARE < socialdata.BACKGROUND_SHARE
+
+
+def test_our_own_limit_is_told_as_a_limit(popular, monkeypatch):
+    monkeypatch.setattr(tio, "search_tweets", lambda **k: (_ for _ in ()).throw(
+        tio.TwitterApiPaymentRequired("out of credits: daily_cap: our own limit of $1.00 a day is reached")))
+    assert ss.popular("HTZ") == {"state": "limit", "posts": []}
+
+
+def test_a_share_class_is_matched_by_its_whole_symbol():
+    """The shared cashtag grammar reads $BRK.B as BRK, so the class letter is checked on the text itself."""
+    posts = [_t(1, "$BRK.B buys more", 9), _t(2, "$brk.b adds to its stake", 8, author="A2"), _t(3, "$BRK.A splits", 7, author="A3")]
+    assert ss.keep(posts, "BRK.B") == posts[:2]
+    assert ss.keep([_t(4, "$BRK.B buys more")], "BRK.A") == []

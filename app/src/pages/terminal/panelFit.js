@@ -28,8 +28,10 @@
 //            table with no `data-fold` folds only in a narrow panel.
 //   snug     the panel is at most SNUG_MAX wide. The cells of six tables may wrap.
 //   medium   the panel is at most MEDIUM_MAX wide. The same for RSS, the one table wider than that.
+//   large    wider than medium, at most LARGE_MAX: half of a big screen. Only the full pages (FRONT, PAGE,
+//            TOOLS: pages.module.css) read it, to put their cards two across. (2026-12-23)
 //   (none)   a wide panel: the attribute is absent and nothing changes.
-// Nothing is hidden by snug or medium.
+// Nothing is hidden by snug, medium or large.
 //
 // The widths are the PANEL's own (its border box), measured from the sweep, not screen breakpoints:
 //   * NARROW_MAX 460: every measured table that names no step fits a 461px panel with its cells
@@ -68,17 +70,19 @@ export const FOLD_STEPS = Object.freeze([590, 570, 550, 530, 510, 480])
 export const SNUG_MAX = 660
 /** A panel at most this wide is medium. */
 export const MEDIUM_MAX = 780
+/** A panel wider than medium and at most this wide is large. */
+export const LARGE_MAX = 1100
 /** The word a panel no wider than `step` carries. */
 export const foldWord = (step) => `fold${step}`
 /** Every word `data-fit` can carry. The rail holds each stylesheet to these. */
-export const PANEL_FIT_TIERS = Object.freeze(['narrow', ...FOLD_STEPS.map(foldWord), 'snug', 'medium'])
+export const PANEL_FIT_TIERS = Object.freeze(['narrow', ...FOLD_STEPS.map(foldWord), 'snug', 'medium', 'large'])
 
 const isPhoneScreen = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
   && !!window.matchMedia(MQ.phone).matches
 
 /**
  * The words of a panel `width` px wide, as the attribute's value: 'fold590 fold570 snug medium' at
- * 555px, 'medium' at 700px, '' for a wide panel. A phone SCREEN is 'narrow' and nothing else.
+ * 555px, 'medium' at 700px, 'large' at 900px, '' for a wide panel. A phone SCREEN is 'narrow' and nothing else.
  * `null` when the panel is not laid out (a phone keeps its unfocused panels mounted and hidden):
  * that is no answer, so the caller leaves what it had.
  */
@@ -90,6 +94,7 @@ export function panelFitFor(width, phoneScreen = false) {
   for (const step of FOLD_STEPS) if (width <= step) words.push(foldWord(step))
   if (width <= SNUG_MAX) words.push('snug')
   if (width <= MEDIUM_MAX) words.push('medium')
+  else if (width <= LARGE_MAX) words.push('large')
   return words.join(' ')
 }
 

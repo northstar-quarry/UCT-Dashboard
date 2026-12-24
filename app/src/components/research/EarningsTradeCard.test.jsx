@@ -53,36 +53,46 @@ describe('earningsTradeRead', () => {
 })
 
 describe('EarningsTradeCardForSym (EE)', () => {
-  it('reads the implied move without the grade fan-out and the past reactions from ERX', async () => {
+  const mount = (sym, answer) => {
     const urls = []
     vi.stubGlobal('fetch', vi.fn((url) => {
       urls.push(String(url))
-      const body = String(url).includes('/expected-move/') ? { live: { pct: 7.1 } }
-        : { state: 'ok', quarters: MOVES.map((m) => ({ reaction_pct: m })) }
-      return Promise.resolve({ ok: true, status: 200, json: async () => body, headers: new Headers() })
-    }))
-    render(
-      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-        <EarningsTradeCardForSym sym="nvda" />
-      </SWRConfig>,
-    )
-    const card = await screen.findByText(/Options price a ±7\.1% move; NVDA has moved ±5\.4%/)
-    expect(card).toBeInTheDocument()
-    expect(urls).toContain('/api/research/expected-move/NVDA?grade=0')
-    expect(urls).toContain('/api/research/earnings-reaction/NVDA')
-  })
-
-  it('a switched-off ERX read leaves the history side out, honestly', async () => {
-    vi.stubGlobal('fetch', vi.fn((url) => {
-      if (String(url).includes('/earnings-reaction/')) return Promise.resolve({ ok: false, status: 404, json: async () => ({}), headers: new Headers() })
-      return Promise.resolve({ ok: true, status: 200, json: async () => ({ live: { pct: 4.2 } }), headers: new Headers() })
+      const body = answer(String(url))
+      return Promise.resolve({ ok: !!body, status: body ? 200 : 404, json: async () => body || {}, headers: new Headers() })
     }))
     render(
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
-        <EarningsTradeCardForSym sym="AMD" />
+        <EarningsTradeCardForSym sym={sym} />
       </SWRConfig>,
     )
-    expect(await screen.findByText(/Options price a ±4\.2% move for AMD's next report; no past earnings reactions are on file/)).toBeInTheDocument()
+    return urls
+  }
+  const quarters = MOVES.map((m) => ({ reaction_pct: m }))
+
+  it('says what ERX says: both numbers from its one read', async () => {
+    const urls = mount('nvda', () => ({ state: 'ok', quarters, next_report_date: '2027-02-24', implied_move: { state: 'ok', pct: 7.1 } }))
+    expect(await screen.findByText(/Options price a ±7\.1% move; NVDA has moved ±5\.4%/)).toBeInTheDocument()
+    expect(urls).toEqual(['/api/research/earnings-reaction/NVDA'])
+  })
+
+  it('while ERX is still reading the chain, asks for the same report date', async () => {
+    const urls = mount('TSM', (url) => (url.includes('/expected-move/') ? { live: { pct: 8 } }
+      : { state: 'ok', quarters, next_report_date: '2027-01-14', implied_move: { state: 'pending' } }))
+    expect(await screen.findByText(/Options price a ±8\.0% move; TSM has moved/)).toBeInTheDocument()
+    expect(urls).toContain('/api/research/expected-move/TSM?grade=0&report_date=2027-01-14')
+  })
+
+  it('no report date: never the nearest expiry\'s move', async () => {
+    const urls = mount('AMD', (url) => (url.includes('/expected-move/') ? { live: { pct: 4.2 } }
+      : { state: 'ok', quarters, next_report_date: null, implied_move: { state: 'pending' } }))
+    expect(await screen.findByText(/No options read yet for AMD's next report/)).toBeInTheDocument()
+    expect(urls.some((u) => u.includes('/expected-move/'))).toBe(false)
+  })
+
+  it('a switched-off ERX read: no card, and no undated read', async () => {
+    const urls = mount('AMD', () => null)
+    await vi.waitFor(() => expect(urls).toEqual(['/api/research/earnings-reaction/AMD']))
+    expect(screen.queryByTestId('earnings-trade-card')).toBeNull()
   })
 })
 

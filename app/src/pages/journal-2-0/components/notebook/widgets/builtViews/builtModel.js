@@ -4,6 +4,7 @@
 // measure names, and its `measures` list says how each slot reads (`label`, `unit`, `kind`, `fmt`). Rows are
 // grouped with `Map` elsewhere, never plain objects, so a label like "__proto__" is an ordinary string here.
 import { money, moneySigned, percent, rMultiple } from '../../../../../../lib/journal-2-0/format'
+import { PRIVACY_MASK } from '../../../../../../lib/privacyMode'
 
 export const SLOTS = 3
 
@@ -88,12 +89,22 @@ export function cellSpeech(cell, measure) {
   return `${cell?.text ?? NO_DATA}${cell?.small ? `, ${SMALL_SAMPLE}` : ''}${from ? `, ${from}` : ''}`
 }
 
+/** A payload with the member's dollars taken out of its words (privacy mode, lib/privacyMode.js): every money figure
+ *  reads "••••" wherever a view writes it, the spoken labels and tooltips included. The payload is never changed, and
+ *  one with no money in it is returned as it is. Percents, R and counts stay. */
+export function withoutMoney(p) {
+  const ms = Array.isArray(p?.measures) ? p.measures : []
+  const own = x => x?.fmt === 'money' || x?.fmt === 'money_plain'
+  return ms.some(own) ? { ...p, measures: ms.map(x => (own(x) ? { ...x, fmt: 'private' } : x)) } : p
+}
+
 /** One value as text, by the measure's `fmt`. Never throws; a non-finite value is "no data". */
 export function fmtValue(v, fmt) {
   if (!finite(v)) return NO_DATA
   switch (fmt) {
     case 'money': return moneySigned(v)
     case 'money_plain': return money(v)
+    case 'private': return PRIVACY_MASK
     case 'pct': return percent(v, { isRatio: true, dp: 1 })
     case 'ratio': return v.toFixed(2)
     case 'pf': return v >= PF_CAP ? '5+' : v.toFixed(2)
@@ -123,6 +134,7 @@ export function compactValue(v, fmt) {
   }
   const signed = (x) => { const t = short(x); return t === null ? tiny() : `${sign}${t}` }
   switch (fmt) {
+    case 'private': return PRIVACY_MASK
     case 'money': return signed(a)
     case 'money_plain': return short(a) ?? '<0.01'   // unsigned by design
     case 'pct': { const r = Math.round(v * 100); return r === 0 && v !== 0 ? (v < 0 ? '>-1%' : '<1%') : `${r}%` }
@@ -405,9 +417,56 @@ export function boardModel(model) {
     rows: model.rows.map((r) => {
       const label = short(r.label)
       const label2 = short(r.label2)
-      if (label === r.label && label2 === r.label2) return r
+      if (label === r.label && label2 === r.label2 && ![...r.cells, ...(r.values || [])].some(c => tooFew(c) !== c)) return r
       // tableModelOf gives every row its cells; the first one is the row's own name
-      return { ...r, label, label2, cells: r.cells.map((c, i) => (i === 0 && c.text === r.label ? { ...c, text: label } : c)) }
+      return { ...r, label, label2, values: r.values?.map(tooFew), cells: r.cells.map((c, i) => (i === 0 && c.text === r.label ? { ...c, text: label } : tooFew(c))) }
     }),
   }
+}
+
+/** On a board "Not enough trades yet (3)" is "Too few (3)": the whole sentence in a cell pushed the columns after it
+ *  off the card. `full` keeps the sentence for the cell's tooltip. */
+const NOT_ENOUGH = /^Not enough .+ yet \((\d+)\)$/
+export function tooFew(c) {
+  const n = c?.hidden ? NOT_ENOUGH.exec(c.text) : null
+  return n ? { ...c, text: `Too few (${n[1]})`, full: c.text } : c
+}
+/** Whether anything a board view draws rests on a small sample (it then says what the mark means, once). */
+export const anySmall = model => model.rows.some(r => r.cells.some(c => c.small) || r.values?.some(c => c?.small))
+
+/** A board table says "small sample" once a row, not in every cell of it: the row's one count is what is small, and the
+ *  tag repeated pushed whole columns off a narrow card. It sits on the count (the "From" column) when the row has one,
+ *  else on the first figure it is true of. "Not enough yet" is said once a row for the same reason. */
+export function sayOnce(model) {
+  const at = model.columns.findIndex(c => /^n\d+$/.test(c.key))
+  return {
+    ...model,
+    rows: model.rows.map((r) => {
+      const small = r.cells.findIndex(c => c.small)
+      const hidden = r.cells.findIndex(c => c.hidden)
+      if (small < 0 && hidden < 0) return r
+      const on = small < 0 ? -1 : at >= 0 ? at : small
+      return { ...r, cells: r.cells.map((c, i) => ({ ...c, small: i === on, ...(c.hidden && i !== hidden ? { text: '—' } : {}) })) }
+    }),
+  }
+}
+
+/** A board table without the columns that only repeat a count. An average carries its count in a column beside it
+ *  (spec 5.2); when the table already has a Trades (or Days) column and the two agree on every row, that second
+ *  column says nothing. One that differs on any row stays, because there it does. Off a board nothing changes. */
+export function boardTable(model, p) {
+  const ms = measuresOf(p)
+  const keep = model.columns.map(() => true)
+  const at = key => model.columns.findIndex(c => c.key === key)
+  let known = null
+  ms.forEach((m, k) => { if (known === null && m.kind === 'count') known = r => r.values[k]?.value })
+  ms.forEach((m, k) => {
+    const i = at(`n${k + 1}`)
+    if (i < 0) return
+    if (known && model.rows.every(r => r.values[k]?.n === known(r))) keep[i] = false
+    else if (!known) known = r => r.values[k]?.n
+  })
+  if (keep.every(Boolean)) return model
+  const cut = list => list.filter((_, i) => keep[i])
+  return { ...model, columns: cut(model.columns), rows: model.rows.map(r => ({ ...r, cells: cut(r.cells) })) }
 }

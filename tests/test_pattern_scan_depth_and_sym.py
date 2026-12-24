@@ -48,6 +48,8 @@ _MR_ID = "uct_ma_reclaim"
 _LP4_ID = "uct_launch_pad_v4"
 _FT4_ID = "uct_flat_top_breakout_ftb4"
 _ID4_ID = "uct_inside_day_id4"
+_CLASSICAL = {"golden_cross": 253, "death_cross": 253, "pullback_to_200sma": 270, "pullback_to_50sma": 210}
+DEEPEST = max(_CLASSICAL.values())
 _DAY = 86_400
 
 
@@ -110,14 +112,17 @@ def test_the_pullback_detector_declares_its_history_and_nothing_else_does():
     # which leaves the deepest at 225.
     # uct_flat_top_breakout_ftb4 declares 222 (its new branch reads the 200 SMA
     # 20 sessions back on the marked session and the two prior trigger sessions).
-    assert declared == {_ID, _FT_ID, _FL_ID, _MR_ID, _LP4_ID, _FT4_ID, _ID4_ID}, declared
+    # The four classical moving-average detectors declare their own (the crosses 253, the pullbacks 270 and 210),
+    # so the deepest declaration, and the scan's fetch, is now 270.
+    assert declared == {_ID, _FT_ID, _FL_ID, _MR_ID, _LP4_ID, _FT4_ID, _ID4_ID, *_CLASSICAL}, declared
+    assert {p: registry.min_bars_for(p) for p in _CLASSICAL} == _CLASSICAL
     assert registry.min_bars_for(_FT_ID) == FT.MIN_BARS == 202
     assert registry.min_bars_for(_FL_ID) == FL.MIN_BARS == 222
     assert registry.min_bars_for(_MR_ID) == MR.MIN_BARS == 225
     assert registry.min_bars_for(_LP4_ID) == LP4.MIN_BARS == 222
     assert registry.min_bars_for(_FT4_ID) == FT4.MIN_BARS == 222
     assert registry.min_bars_for(_ID4_ID) == ID4.MIN_BARS == 202
-    assert registry.scan_depth(registry.SCAN_BASE_DEPTH) == 225
+    assert registry.scan_depth(registry.SCAN_BASE_DEPTH) == DEEPEST == 270
     assert registry.scan_depth(500) == 500
 
 
@@ -155,7 +160,7 @@ def test_undeclared_detectors_receive_byte_identical_bars_and_context(monkeypatc
         monkeypatch.setitem(registry._REGISTRY, pid, rec)
     _scan_patterns_daily(["DEPTHX"], set(), _Log())
 
-    assert calls == [("DEPTHX", "D", MR.MIN_BARS)], calls
+    assert calls == [("DEPTHX", "D", DEEPEST)], calls
     old_bars = [{"t": r[0], "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]}
                 for r in rows[-200:]]
     old_key = tuple(tuple(sorted(b.items())) for b in old_bars)

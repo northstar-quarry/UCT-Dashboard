@@ -1,0 +1,45 @@
+// A phone's column of cards: a card holds the room it took last time from the first paint, and the open book's card
+// starts at the least it ever takes, so the cards under it are not pushed down when the numbers arrive (2026-12-23).
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+
+vi.mock('react-grid-layout', () => ({ default: ({ children }) => <div>{children}</div>, WidthProvider: C => C }))
+vi.mock('react-grid-layout/css/styles.css', () => ({}))
+vi.mock('./PartWidget', () => ({ default: ({ part }) => <div data-testid="part-widget" data-part={part} />, BOUND_PARTS: [] }))
+import JournalBoard from './JournalBoard'
+import { boardFromPreset } from './boardModel'
+import { ROOM_KEY, forgetRooms, keepRoom } from './keptRoom'
+import { PRESETS } from './presets'
+import { TYPES } from './widgetRegistry'
+
+const VIEW = { range: { kind: 'all' }, accountId: 'acc-1', scope: null }
+const TODAY = boardFromPreset(PRESETS.find(p => p.id === 'today'), 'b-1', TYPES)
+const draw = (board = TODAY) => render(<MemoryRouter><JournalBoard board={board} cards={{}} view={VIEW} phone api={{}} onSettings={() => {}} /></MemoryRouter>)
+const rooms = () => [...screen.getByTestId('journal-board').children].map(e => e.style.minHeight)
+const at = (type) => [...TODAY.widgets].sort((a, b) => a.y - b.y || a.x - b.x).findIndex(w => w.type === type)
+
+beforeEach(() => { window.localStorage.removeItem(ROOM_KEY); forgetRooms() })
+
+describe('a phone column', () => {
+  it('first visit: the open book has its least height, a card that is as tall as what it says has none', () => {
+    draw()
+    expect(rooms()).toHaveLength(TODAY.widgets.length)
+    expect(rooms()[at('open-book')]).toBe('480px')
+    expect(rooms()[at('recent-trades')]).toBe('')
+  })
+  it('next visit: every card starts at the height it had, never under its least', () => {
+    const id = t => TODAY.widgets.find(w => w.type === t).id
+    keepRoom(`card:${id('open-book')}`, 900); keepRoom(`card:${id('recent-trades')}`, 854)
+    draw()
+    expect(rooms()[at('open-book')]).toBe('900px')
+    expect(rooms()[at('recent-trades')]).toBe('854px')
+  })
+  it('a card that shows another of its tabs takes that tab\'s room, not the open book\'s', () => {
+    const trades = boardFromPreset(PRESETS.find(p => p.id === 'trades'), 'b-2', TYPES)
+    const log = trades.widgets.find(w => w.type === 'trade-log')
+    const book = trades.widgets.find(w => w.type === 'open-book')
+    draw({ ...trades, widgets: trades.widgets.map(w => (w.id === book.id ? { ...w, opts: { ...w.opts, tab: log.id } } : w)) })
+    expect(rooms()[0]).toBe('')
+  })
+})

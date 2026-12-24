@@ -111,7 +111,9 @@ describe('drillWorkspaceValue — LIVE semantics (this host is not the frozen on
     expect(v.replayArmPick).toBe(false)
     expect(v.startMarker).toBeNull()
     expect(v.aiSearchBus.request('anything')).toBe(false)
-    for (const fn of ['floatNewWidget', 'applyThemeToAllCharts', 'applyThemeToAllWidgets', 'exitReplay', 'onPeriodSelected', 'onPeriodCancel', 'onReplayCutoffPicked', 'onReplayPickCancel']) {
+    // no board to add to and no other charts: null, so the chart draws no control that does nothing
+    for (const door of ['floatNewWidget', 'applyThemeToAllCharts', 'applyThemeToAllWidgets']) expect(v[door], door).toBeNull()
+    for (const fn of ['exitReplay', 'onPeriodSelected', 'onPeriodCancel', 'onReplayCutoffPicked', 'onReplayPickCancel']) {
       expect(typeof v[fn], `${fn} is callable`).toBe('function')
       expect(() => v[fn]('x', 'y')).not.toThrow()
     }
