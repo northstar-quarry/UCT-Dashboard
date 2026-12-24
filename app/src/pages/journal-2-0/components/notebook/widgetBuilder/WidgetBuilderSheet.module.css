@@ -347,8 +347,9 @@
   background: var(--bg-hover);
 }
 .tileOn {
-  border-color: var(--ut-gold);
-  box-shadow: inset 0 0 0 1px var(--ut-gold);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 .tileTitle {
   font-weight: 600;
@@ -430,7 +431,7 @@
 .check input {
   width: 18px;
   height: 18px;
-  accent-color: var(--ut-gold);
+  accent-color: var(--text-bright);
 }
 
 /* ── pickers (pushed in place) ── */
@@ -517,8 +518,9 @@
   background: var(--bg-hover);
 }
 .optionOn {
-  border-color: var(--ut-gold);
-  box-shadow: inset 3px 0 0 var(--ut-gold);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  box-shadow: inset 2px 0 0 var(--ut-gold);
 }
 .optionLabel {
   font-size: var(--text-sm);
@@ -596,9 +598,10 @@
   background: var(--bg-hover);
 }
 .thumbOn {
-  border-color: var(--ut-gold);
-  color: var(--ut-gold);
-  box-shadow: inset 0 0 0 1px var(--ut-gold);
+  color: var(--text-bright);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 /* Fix 1, I-11: a disabled view dims its drawing and its name only; its reason is read at full contrast. */
 .thumbOff {

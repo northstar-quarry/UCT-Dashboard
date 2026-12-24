@@ -1065,7 +1065,7 @@
   "icon-size 14px": 1
  },
  "pages/journal-2-0/components/notebook/styles/KindSection.module.css": {
-  "spacing 10px": 2,
+  "spacing 10px": 1,
   "spacing 6px": 1
  },
  "pages/journal-2-0/components/notebook/styles/LibraryDoor.jsx": {

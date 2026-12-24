@@ -137,7 +137,7 @@
   height: 30px;
   border-radius: 50%;
   border: 3px solid var(--border-accent);
-  border-top-color: var(--ut-gold);
+  border-top-color: var(--text-bright);
   animation: uctImportSpin 0.9s linear infinite;
 }
 @keyframes uctImportSpin { to { transform: rotate(360deg); } }

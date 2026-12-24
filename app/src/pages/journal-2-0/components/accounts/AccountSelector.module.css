@@ -84,8 +84,9 @@
 }
 
 .itemActive {
-  background: var(--bg-hover);
-  border: 1px solid var(--ut-gold);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  box-shadow: inset 2px 0 0 var(--ut-gold);
 }
 
 .itemName {

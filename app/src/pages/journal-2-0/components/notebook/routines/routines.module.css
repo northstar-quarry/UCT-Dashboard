@@ -437,7 +437,7 @@
   width: 20px;
   height: 20px;
   margin: 0;
-  accent-color: var(--ut-gold);
+  accent-color: var(--text-bright);
 }
 .radioRow input[aria-disabled='true'] + span {
   color: var(--text-muted);

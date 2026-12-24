@@ -42,3 +42,35 @@ describe('labels in the Journal are sentence case', () => {
     expect([...CAPITALS_ALLOWED].filter((f) => !found.includes(f))).toEqual([])
   })
 })
+
+// "Add Trade", "This Month", "Win Rate": Every Word Capitalised is the old look too. A name (UCT Intelligence, Model
+// Book, Google Keep, a note template's title) keeps its capitals, so the labels that were changed are named here.
+const OLD_LABELS = [
+  'A+ Risk Multiplier', 'Account Size', 'Account Value', 'Active Stop', 'Add Option Strategy', 'Add Position',
+  'Add Trade', 'All Accounts', 'All Time', 'Analyst Ratings', 'B/E Sell', 'Bar Low / High',
+  'Breakeven Stop', 'Brokerage Connections', 'Brokerage Sync is a premium feature.', 'Buying Power', 'By Setup', 'By Symbol',
+  'Close Notes', 'Community Sharing', 'Connected Apps', 'Credit vs Debit Structures', 'Day of Week', 'Days Held',
+  'Entry Date', 'Entry Price', 'Equity Curve', 'Equity vs Options', 'Exit Date', 'Exit Fees',
+  'Exit Price', 'Fees / Commissions', 'Full Trade Log', 'Generate Report', 'Go to Closed Trades', 'Go to Open Positions',
+  'Hourly Performance', 'Import Trades from CSV', 'Keyboard Shortcuts', 'Last Month', 'Log Trade', 'Long vs Short',
+  'Margin Used', 'Market Value', 'Max Drawdown', 'Max Risk', 'Net Credit', 'Net Debit',
+  'Net Deposits', 'Save Settings', 'Daily Loss Limit', 'Default Position Size', 'Shares to Close', 'Net Withdrawals', 'New Account', 'Note Connectors is a premium feature.', 'Open Portfolio Settings', 'Open Positions',
+  'Original Stop', 'P&L Distribution', 'P&L Histogram', 'P&L by Setup', 'P&L by Strategy Type', 'P&L by Symbol',
+  'Share to Floor', 'Stop Dist', 'Stop Price', 'Summary Stats', 'This Month', 'This Week',
+  'Toggle Filters panel', 'Total Trades', 'Trading Report', 'Undo Replace all', 'Win Rate', 'Win/Loss Streaks',
+  'Your First Edge Report', 'Your Position',
+]
+const withoutComments = src => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+const oldLabelsIn = src => OLD_LABELS.filter(l => new RegExp(`(?<![A-Za-z])${l.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}(?![A-Za-z])`).test(src))
+
+describe('labels are plain sentences', () => {
+  it('no page brings a Capitalised Label back', () => {
+    const pages = readdirSync(ROOT, { recursive: true }).map(f => String(f).replaceAll('\\', '/')).filter(f => /\.jsx?$/.test(f) && !/\.test\.|__|lib\/notebookTemplates\.js$/.test(f))
+    expect(pages.length).toBeGreaterThan(300)
+    expect(pages.flatMap(f => oldLabelsIn(withoutComments(readFileSync(join(ROOT, f), 'utf8'))).map(l => `${f}: ${l}`))).toEqual([])
+  })
+  it('CONTROL: one is seen when it is there', () => {
+    expect(oldLabelsIn('<h2>Add Trade</h2>')).toEqual(['Add Trade'])
+    expect(oldLabelsIn('<h2>Add trade</h2>')).toEqual([])
+  })
+})

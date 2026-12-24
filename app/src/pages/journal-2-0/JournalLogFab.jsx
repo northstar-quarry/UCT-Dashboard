@@ -5,7 +5,7 @@
  * as the header LogTradeButton (Log open position → AddPositionModal · Log
  * closed trade → AddTradeModal), reusing the existing modals + the same
  * POST /api/j2/positions | /api/j2/trades write path. On desktop the header
- * "+ Log Trade" button serves, so this FAB is CSS-hidden (`display:none`);
+ * "+ Log trade" button serves, so this FAB is CSS-hidden (`display:none`);
  * `@media (max-width:640px)` reveals it — NOT a JS `useIsPhone` branch
  * (first-paint-stale trap).
  *
@@ -16,7 +16,7 @@
  * menu opens UPWARD (the FAB sits at the screen bottom).
  *
  * Its own component (not a second <LogTradeButton/>): a duplicate LogTradeButton
- * would mount a second button with the same "Log Trade" accessible name +
+ * would mount a second button with the same "Log trade" accessible name +
  * a downward-opening menu that runs off-screen at the viewport bottom. This FAB
  * has a distinct label ("Log a trade"), an upward menu, and reuses the shared
  * modals + write path.

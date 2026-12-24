@@ -3177,7 +3177,7 @@ export default function NotebookTab() {
                 data-tour="view-switcher" onPointerEnter={preloadSavedViewsGroup} onFocus={preloadSavedViewsGroup}>
                 {/* the words ARE the name: "View: List" (a menu button, so a reader hears "menu"). On a phone "View:" is
                     read out but not drawn: with it, "Calendar" pushed ⋯ onto a line of its own. */}
-                <span><span className={styles.viewWord}>View:{' '}</span>{currentView.short}</span>
+                <span><span className={styles.viewWord}>View:</span>{' '}{currentView.short}</span>
                 <UIcon name="chevronDown" {...TOOLBAR_ICON} />
               </button>
               {viewMenu.open && (

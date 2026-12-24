@@ -106,7 +106,7 @@ export default function TraderDetail({ trader, trades, openPositions = [], onBac
       {/* Privacy note: $ cards (Total P&L, Largest Win, Largest Loss, Avg
           P&L/Trade) would render as $0 since shares and pnlDollar are
           server-stripped. We hide them explicitly below via CSS; the other
-          cards (Win Rate, Avg Win %, Avg Loss %, Profit Factor, Avg Hold,
+          cards (Win rate, Avg Win %, Avg Loss %, Profit Factor, Avg Hold,
           streaks) use scale-independent pnlPercent + result + holdDays
           fields which ARE shared. */}
       <div className={styles.statsWrap}>
@@ -135,8 +135,8 @@ export default function TraderDetail({ trader, trades, openPositions = [], onBac
                 <th className={styles.thLeft}>Symbol</th>
                 <th className={styles.thLeft}>Side</th>
                 <th className={styles.thRight}>Entry $</th>
-                <th className={styles.thLeft}>Entry Date</th>
-                <th className={styles.thRight}>Active Stop</th>
+                <th className={styles.thLeft}>Entry date</th>
+                <th className={styles.thRight}>Active stop</th>
                 <th className={styles.thRight}>Current $</th>
                 <th className={styles.thRight}>Unrealized %</th>
                 <th className={styles.thRight}>Days</th>
@@ -214,9 +214,9 @@ export default function TraderDetail({ trader, trades, openPositions = [], onBac
                 <th className={styles.thLeft}>Side</th>
                 <th className={styles.thLeft}>Result</th>
                 <th className={styles.thRight}>Entry $</th>
-                <th className={styles.thLeft}>Entry Date</th>
+                <th className={styles.thLeft}>Entry date</th>
                 <th className={styles.thRight}>Exit $</th>
-                <th className={styles.thLeft}>Exit Date</th>
+                <th className={styles.thLeft}>Exit date</th>
                 <th className={styles.thRight}>P&amp;L %</th>
                 <th className={styles.thRight}>R</th>
                 <th className={styles.thRight}>Hold</th>

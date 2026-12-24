@@ -6,7 +6,7 @@ import ImportCsvModal from './ImportCsvModal'
 describe('ImportCsvModal — step 1 (drop)', () => {
   it('mounts with title', () => {
     render(<ImportCsvModal onConfirmed={vi.fn()} onClose={vi.fn()} />)
-    expect(screen.getByRole('heading', { name: /Import Trades from CSV/ })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Import trades from CSV/ })).toBeInTheDocument()
   })
 
   it('renders the dropzone with instruction text', () => {

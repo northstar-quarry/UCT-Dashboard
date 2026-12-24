@@ -41,7 +41,7 @@
 }
 
 .tabActive {
-  color: var(--ut-gold);
+  color: var(--text-bright);
   border-bottom-color: var(--ut-gold);
 }
 

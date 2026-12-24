@@ -61,7 +61,7 @@
 .quote {
   margin: 0;
   padding: 8px 12px;
-  border-left: 2px solid var(--accent);
+  border-left: 2px solid var(--field-edge);
   background: var(--color-surface-2, rgba(255, 255, 255, 0.03));
   font-size: 13px;
   line-height: 1.6;

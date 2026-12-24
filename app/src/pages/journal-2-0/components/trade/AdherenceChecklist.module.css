@@ -59,7 +59,7 @@
 }
 
 .itemChecked {
-  border-color: var(--accent, #dcbb5e);
+  border-color: var(--border-accent);
 }
 
 .itemChecked .text {
@@ -79,7 +79,7 @@
 .checkbox {
   width: 16px;
   height: 16px;
-  accent-color: var(--accent, #dcbb5e);
+  accent-color: var(--text-bright);
   cursor: pointer;
   flex-shrink: 0;
 }

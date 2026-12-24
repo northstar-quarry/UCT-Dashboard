@@ -231,16 +231,16 @@ describe('PositionDetailPage', () => {
     // full-suite parallel load the Suspense fallback can still be up when the
     // default 1000ms findBy timeout fires, so give it real headroom.
     expect(await screen.findByTestId('chart', {}, { timeout: 8000 })).toHaveTextContent('AAPL:D')
-    expect(screen.getByText('Your Position')).toBeInTheDocument()
+    expect(screen.getByText('Your position')).toBeInTheDocument()
     expect(screen.getByText('About')).toBeInTheDocument()
     expect(screen.getByText('Stats')).toBeInTheDocument()
     expect(screen.getByText('News')).toBeInTheDocument()
-    expect(screen.getByText('Analyst Ratings')).toBeInTheDocument()
+    expect(screen.getByText('Analyst ratings')).toBeInTheDocument()
     expect(screen.getByText('Earnings')).toBeInTheDocument()
     expect(screen.getByText('History')).toBeInTheDocument()
   })
 
-  it('Your Position shows the six figures from the open AAPL position only', () => {
+  it('Your position shows the six figures from the open AAPL position only', () => {
     renderPage()
     expect(screen.getByText('Market value')).toBeInTheDocument()
     expect(screen.getByText('$1,100.00')).toBeInTheDocument()      // 10 × 110
@@ -395,7 +395,7 @@ describe('idsBySide (P1-19 fix)', () => {
   })
 
   it('never drops a second raw id on the same side (the exact regression this fixes)', () => {
-    // Two separate "Add Position" calls on the same symbol+side -- combinePositions
+    // Two separate "Add position" calls on the same symbol+side -- combinePositions
     // would merge these into one display block and keep only id 1, which is
     // exactly why the linked-notes lookup must read this, not that merged model.
     const map = idsBySide([

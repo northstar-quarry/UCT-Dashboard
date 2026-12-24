@@ -1037,7 +1037,7 @@ export default function TradeDetailPage() {
           <ReplayButton trade={trade} />
           <SaveToNotebookButton trade={trade} tf={tf} />
           <TradeCardActions trade={trade} />
-          <ShareToFloor card={{ kind: 'trade', tradeId: id }} label="Share to Floor" quiet />
+          <ShareToFloor card={{ kind: 'trade', tradeId: id }} label="Share to the Floor" quiet />
           <TradeResearchMenu symbol={trade.symbol} tradeId={trade.id} />
         </span>
       </header>

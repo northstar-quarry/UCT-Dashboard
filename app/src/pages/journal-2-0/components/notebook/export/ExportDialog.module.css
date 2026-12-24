@@ -51,7 +51,7 @@
 }
 .radio {
   margin: 3px 0 0;
-  accent-color: var(--ut-gold);
+  accent-color: var(--text-bright);
   flex: none;
 }
 .optionText {
@@ -100,7 +100,7 @@
   height: 30px;
   border-radius: 50%;
   border: 3px solid var(--border-accent);
-  border-top-color: var(--ut-gold);
+  border-top-color: var(--text-bright);
   animation: uctExportSpin 0.9s linear infinite;
 }
 @keyframes uctExportSpin { to { transform: rotate(360deg); } }

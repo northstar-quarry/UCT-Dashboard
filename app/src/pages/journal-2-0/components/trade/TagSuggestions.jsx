@@ -57,7 +57,7 @@ export default function TagSuggestions({
   return (
     <div className={styles.row} role="group" aria-label="Suggested tags">
       <span className={styles.label}>
-        <UIcon name="sparkle" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+        <UIcon name="sparkle" size={13} data-gold="" style={{ verticalAlign: '-2px', marginRight: 5 }} />
         Suggested
       </span>
       <div className={styles.chips}>

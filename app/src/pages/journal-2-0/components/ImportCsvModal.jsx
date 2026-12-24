@@ -218,7 +218,7 @@ export default function ImportCsvModal({ onConfirmed, onClose }) {
       >
         <div className={shellStyles.header}>
           <h2 id="import-csv-title" className={shellStyles.title}>
-            Import Trades from CSV
+            Import trades from CSV
           </h2>
           <button
             type="button"
@@ -352,8 +352,8 @@ export default function ImportCsvModal({ onConfirmed, onClose }) {
                         <th>Shares</th>
                         <th>Entry</th>
                         <th>Exit</th>
-                        <th>Entry Date</th>
-                        <th>Exit Date</th>
+                        <th>Entry date</th>
+                        <th>Exit date</th>
                       </tr>
                     </thead>
                     <tbody>

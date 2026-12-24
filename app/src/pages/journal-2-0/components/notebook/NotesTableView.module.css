@@ -105,7 +105,7 @@
   height: 24px;
   margin: 0;
   cursor: pointer;
-  accent-color: var(--ut-gold);
+  accent-color: var(--text-bright);
 }
 /* The phone's one row of sort and filter buttons, above the cards. */
 .phoneSorts {

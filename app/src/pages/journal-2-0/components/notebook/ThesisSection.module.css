@@ -292,7 +292,7 @@
   line-height: 1.45;
   font-style: italic;
   opacity: 0.86;
-  border-left: 2px solid var(--accent);
+  border-left: 2px solid var(--field-edge);
   padding-left: 8px;
 }
 .candidateAnnotation {

@@ -129,7 +129,7 @@ describe('CoachStrip — dismiss / snooze semantics', () => {
     expect(screen.getByText(/4 down today/i)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /snooze loss-streak nudge/i }))
     expect(screen.queryByText(/4 down today/i)).not.toBeInTheDocument()
-    // persisted so the Open Positions strip stays in sync
+    // persisted so the Open positions strip stays in sync
     expect(localStorage.getItem('uct.j2.nudges.dismissed.a1')).toContain('loss')
   })
 })

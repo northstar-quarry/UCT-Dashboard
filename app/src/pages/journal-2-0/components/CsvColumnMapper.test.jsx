@@ -21,10 +21,10 @@ describe('CsvColumnMapper', () => {
     expect(screen.getByText('Symbol')).toBeInTheDocument()
     expect(screen.getByText('Side (Long / Short)')).toBeInTheDocument()
     expect(screen.getByText('Shares')).toBeInTheDocument()
-    expect(screen.getByText('Entry Price')).toBeInTheDocument()
-    expect(screen.getByText('Entry Date (YYYY-MM-DD)')).toBeInTheDocument()
-    expect(screen.getByText('Exit Price')).toBeInTheDocument()
-    expect(screen.getByText('Exit Date (YYYY-MM-DD)')).toBeInTheDocument()
+    expect(screen.getByText('Entry price')).toBeInTheDocument()
+    expect(screen.getByText('Entry date (YYYY-MM-DD)')).toBeInTheDocument()
+    expect(screen.getByText('Exit price')).toBeInTheDocument()
+    expect(screen.getByText('Exit date (YYYY-MM-DD)')).toBeInTheDocument()
   })
 
   it('auto-guesses obvious mappings from header names', () => {

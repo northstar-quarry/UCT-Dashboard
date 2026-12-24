@@ -287,7 +287,7 @@
 
 .checkboxRow input[type="checkbox"] {
   margin-top: 3px;
-  accent-color: var(--ut-gold);
+  accent-color: var(--text-bright);
 }
 
 .checkboxBody {
