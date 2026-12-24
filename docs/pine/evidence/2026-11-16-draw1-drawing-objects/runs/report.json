@@ -1,9 +1,9 @@
 {
  "populations": {
   "capture": {
-   "scripts": 1522,
-   "admitted": 1348,
-   "runtimeLane": 718,
+   "scripts": 1526,
+   "admitted": 1352,
+   "runtimeLane": 722,
    "hostLane": 400,
    "refused": 230,
    "coreOnly": 79
@@ -34,7 +34,7 @@
   }
  },
  "populationSizes": {
-  "capture": 1522,
+  "capture": 1526,
   "committed": 266,
   "reference": 271,
   "builtin": 142
@@ -22007,6 +22007,50 @@
     "tuple-destructure",
     "var",
     "while"
+   ]
+  },
+  {
+   "capture": "hist-check-439-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-440-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-441-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-442-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
    ]
   }
  ],
