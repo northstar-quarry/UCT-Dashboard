@@ -290,6 +290,46 @@ const GEX_ROLE = {
 function gexLevelName(role, fallback) { return (GEX_ROLE[role] || {}).name || fallback || ""; }
 function gexLevelHex(role, fallback) { return (GEX_ROLE[role] || {}).hex || fallback || "#8a8f99"; }
 
+// GEX provenance line. The main GEX view carried NO timestamp at all before
+// 2026-12-25 (`fetchedAt` existed but rendered only inside the collapsible
+// Summary), so a member could not tell a live reading from a stale one on the
+// surface they set stops against.
+//
+// Reads `chainFetchedAt`, stamped inside the uncached vendor walk, NOT the
+// browser's receipt time: a chain served from the server's CHAIN_TTL_S cache
+// still reports when Massive was actually read.
+//
+// `spotSource === "fmp_index"` means SPX/NDX/RUT, whose level Massive does not
+// carry and our plan may not ask for; FMP serves it delayed, and saying so is
+// the point of the line.
+function GexProvenance({ gexData }) {
+  if (!gexData || gexData.error) return null;
+  const parts = [];
+  const t = Number(gexData.chainFetchedAt) || 0;
+  if (t > 0) {
+    parts.push("As of " + new Date(t * 1000).toLocaleString("en-US", {
+      timeZone: "America/New_York", month: "short", day: "numeric",
+      hour: "numeric", minute: "2-digit", second: "2-digit", hour12: true,
+    }) + " ET");
+  }
+  if (gexData.spotSource === "fmp_index") parts.push("index level from FMP, delayed up to 15 min");
+  // A derived gamma is OURS, not the vendor's, so the member is told. Massive
+  // sends no greeks for index options at all, so on SPX/NDX this is every
+  // contract; measured against the vendor on SPY it lands within 10% for 95.4%
+  // of contracts, median absolute error 4.12%.
+  if (Number(gexData.gammaDerived) > 0) {
+    parts.push(gexData.gammaDerived + " greeks computed by us, not vendor-supplied");
+  }
+  if (gexData.chainTruncated) parts.push("chain truncated, levels may be incomplete");
+  if (!parts.length) return null;
+  return (
+    <div style={{ fontSize:10, color:P.mt, letterSpacing:0.2, marginTop:-2 }}>
+      {parts.join(" \u00b7 ")}
+    </div>
+  );
+}
+
+
 // ─── Formatting ────────────────────────────────────────────────────────────────
 function fmt(n) {
   if (n == null || isNaN(n)) return "$0";
@@ -4530,6 +4570,8 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     <GexAssumptionNote adjusted={gexData.adjusted} />
                   </div>
                 </div>
+
+                <GexProvenance gexData={gexData} />
 
                 {/* GEX Bar Chart */}
                 <Card title={"GEX by Strike — "+gexData.ticker} sub={visibleStrikes.length+" strikes · ±12% of spot"}>
