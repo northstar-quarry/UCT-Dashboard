@@ -334,9 +334,10 @@ describe('⛔ refused BY NAME, with the import line', () => {
   })
 
   it('a library in another Pine version than the script', () => {
-    const t = translatePine(`${HEAD}import tester/modern/1 as m\nplot(m.one())\n`, { libraries: LIBS, mode: 'host' })
+    const old = fixtureLibraries({ 'tester/modern/1': { path: 'tester/modern/1', source: LIB_V6.replace('//@version=6', '//@version=4'), licence: 'MPL-2.0', attribution: 'old (test fixture)' } })
+    const t = translatePine(`${HEAD}import tester/modern/1 as m\nplot(m.one())\n`, { libraries: old, mode: 'host' })
     expect(t.refusal.guard).toBe('pine:module')
-    expect(t.refusal.message).toMatch(/written in Pine v6 and this script in v5/)
+    expect(t.refusal.message).toMatch(/written in Pine v4 and this script in v5/)
   })
 
   it('a block local with a top-level name, read again after the block', () => {

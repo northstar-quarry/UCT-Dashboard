@@ -347,17 +347,18 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
       }
       // ⭐⭐ U15 Phase B — A v5 LIBRARY IN A v6 SCRIPT IS LINKED, held to the v6 migration guide: at
       // emit, the code the script reaches must hold no construct whose meaning v6 changed
-      // (`crossVersionDifference`), or the import line is refused naming it. Every other pair (a v6
-      // library in a v5 script, any older version) stays refused: TradingView runs each at its own
-      // version and this engine compiles one program at one version.
-      const crossVersion = lib.version === 5 && mainVersion === 6
+      // (`crossVersionDifference`), or the import line is refused naming it. ENGINE 154: and a v6 library in a v5
+      // script, held to the same list read the other way: a construct the guide never changed means one thing in both.
+      // Any older version stays refused: TradingView runs each at its own version and this engine compiles one
+      // program at one version.
+      const crossVersion = (lib.version === 5 && mainVersion === 6) || (lib.version === 6 && mainVersion === 5)
       if (lib.version !== mainVersion && !crossVersion) {
         throw new LinkRefusal(`the library \`${imp.path}\` is written in Pine v${lib.version} and this script in v${mainVersion}; TradingView runs each at its own version and this engine compiles one program at one version`)
       }
       // ⭐⭐ U15 Phase B (coordinator ruling 2026-11-16) — and only for a version on the admission table
       // (`pineLibraryCrossVersion.json`; since 2026-12-23 every version the store serves)
       if (crossVersion && !crossVersionAdmitted(imp.path, admission)) {
-        throw new LinkRefusal(`the library \`${imp.path}\` is written in Pine v5 and this script in v6. TradingView runs a library at its own version and this engine compiles one program at one version, so a v5 library is linked into a v6 script only for a version graded against TradingView in v6 scripts, and \`${imp.path}\` has not been`, LIBRARY_VERSION)
+        throw new LinkRefusal(`the library \`${imp.path}\` is written in Pine v${lib.version} and this script in v${mainVersion}. TradingView runs a library at its own version and this engine compiles one program at one version, so a library of the other version is linked only where it was graded against TradingView in such a script, and \`${imp.path}\` has not been`, LIBRARY_VERSION)
       }
       const stmts = blockStatements(lib.tokens, lib.indents, 0)
       const defs = stmts.map((s) => ({ stmt: s, ...classify(s) }))
@@ -464,10 +465,10 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
   const emit = (unit) => {
     const kept = unit.defs.filter((d) => unit.keep.has(d))
     if (unit.crossVersion) {
-      const diff = crossVersionDifference(kept, unit.lib.indents, { skip: islandFamilies })
+      const diff = crossVersionDifference(kept, unit.lib.indents, { skip: islandFamilies, wroteV6: unit.lib.version === 6 })
       if (diff) {
         const at = diff.tok && Number.isFinite(diff.tok.line) ? `, line ${diff.tok.line}` : ''
-        throw new LinkRefusal(`the library \`${unit.imp.path}\` is written in Pine v5 and this script in v6, and the code this script uses holds ${diff.what}${at}: ${diff.why}. TradingView runs a library at its own version; this engine compiles one program at one version, so it links a v5 library only where the two versions mean the same thing`, LIBRARY_VERSION)
+        throw new LinkRefusal(`the library \`${unit.imp.path}\` is written in Pine v${unit.lib.version} and this script in v${mainVersion}, and the code this script uses holds ${diff.what}${at}: ${diff.why}. TradingView runs a library at its own version; this engine compiles one program at one version, so it links a library of the other version only where the two versions mean the same thing`, LIBRARY_VERSION)
       }
     }
     const values = new Map()

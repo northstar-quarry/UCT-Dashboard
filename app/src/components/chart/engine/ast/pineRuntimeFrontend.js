@@ -556,7 +556,7 @@ export const RUNTIME_REFUSALS = Object.freeze({
   'pine:library-no-sha': 'the imported library is not served without the sha256 of its own source',
   'pine:library-licence': 'the imported library is published under a non-commercial licence, so it is not served on this product',
   'pine:library-denied': 'this library version is withheld until its drawing is verified against TradingView',
-  'pine:library-version': 'the imported library is written in Pine v5 and uses something whose meaning changed in v6',
+  'pine:library-version': 'the imported library and this script are written in different Pine versions, and it uses something whose meaning changed between them',
   'runtime:no-output': 'a script with nothing to plot',
   // ⭐⭐ S1 — the strategy broker's build refusals (`strategyBroker.js`, docs/pine/strategy-broker-spec.md)
   'runtime:strategy-option': 'a strategy property or order argument this broker does not serve',
@@ -5070,8 +5070,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // ⭐⭐ the version island: the jump form is witnessed for a v6 `?:`; one inside a v5 library is judged as a v5
   // script's is (`versionAt` at the `?:`), never as the program's
   // ⭐⭐ 2026-12-12 — AND FOR A v5 `?:` (`vw-cond-builtins-v5`: every arm column equals its block column on every bar),
-  // and in the DRAWING build: what a call answers does not depend on whether the line also draws.
-  const lazyArmAt = (at) => { const v = versionAt(at && at.tok, pineVersion); return v !== null && v >= 4 && v === Number(pineVersion) }
+  // and in the DRAWING build: what a call answers does not depend on whether the line also draws. ENGINE 154: so a library's `?:`,
+  // of the one version or the other, is the same jump, whichever version the script is.
+  const lazyArmAt = (at) => { const v = versionAt(at && at.tok, pineVersion); return v !== null && v >= 4 }
   // ⭐⭐⭐ ENGINE 133 — anywhere a line runs once a bar: a block and a function's body too (`perRunCall`: one state per call
   // site, stepped when the arm runs, which is what an arm at the root is). A name bound to such a `?:` is still read
   // only where it was made (`armHistoryGuard`): read elsewhere its arm would step on the reader's runs.

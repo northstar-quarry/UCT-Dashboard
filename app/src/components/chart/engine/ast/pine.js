@@ -322,7 +322,7 @@ export const REFUSALS = Object.freeze({
     'this library version is withheld until its drawing is verified against TradingView',
   // ⭐⭐ U15 Phase B — a v5 library in a v6 script, where the code it reaches changed meaning in v6
   'pine:library-version':
-    'the imported library is written in Pine v5 and uses something whose meaning changed in v6',
+    'the imported library and this script are written in different Pine versions, and it uses something whose meaning changed between them',
   'pine:strategy-call':
     'a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy (orders, fills, positions), which this engine does not simulate',
   // ⚰️ IT SAID "another symbol or another timeframe is outside what one screened
