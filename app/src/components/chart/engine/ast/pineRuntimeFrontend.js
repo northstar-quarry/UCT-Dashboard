@@ -9974,10 +9974,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const settledDefEnvByName = new Map()
   /** name → its settled record (`settledRequestFunctionOf`, with its definition's scope), memoised. */
   const settledByName = new Map()
+  /** ⭐ ENGINE 154: may a function whose line was not reached yet be read? (`oneTimeframe`) */
+  let readingAhead = false
   /** ⭐⭐ (request unit PR 2) — `settledFunctions.get`: null for a name this script did not define with a kept body. */
   function settledFunctionNamed(name) {
     if (settledByName.has(name)) return settledByName.get(name)
-    const inl = inlineBodyByName.get(name)
+    const known = inlineBodyByName.get(name)
+    const inl = known || (readingAhead && requestChoicesMade ? requestChoicesMade.bodyNamed(name) : null)
     if (!inl) return null
     settledByName.set(name, { refused: 'it calls itself' })
     let s = settledRequestFunctionOf(inl)
@@ -9991,7 +9994,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       s = { ...s, lines: s.lines.map((l) => ({ ...l, node: fill(l.node) })), node: fill(s.node), env: settledDefEnvByName.get(name) || null,
         defaults: fnDefaultsByName.get(name) || null }
     }
-    settledByName.set(name, s)
+    // (read before its own line: what it reads of the script's may not be known yet, so it is read again)
+    if (known) settledByName.set(name, s)
+    else settledByName.delete(name)
     return s
   }
   /** ⭐⭐ ENGINE 138 — `node` with every name this lane holds per bar replaced by what it is on every bar
@@ -11143,6 +11148,35 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** ⭐⭐⭐ ENGINE 154 — A REQUEST WHOSE SYMBOL OR TIMEFRAME CHANGES AS THE SCRIPT RUNS (`for tf in tfs`) is one request for each text it can
    *  be, picked by the text (`requestChoices.js`, where the captures are). `null` where one of them cannot be read. The last needs no test:
    *  the set holds every text the script can hand over. */
+  // (the host's reader of whose bars and which period a request asks for: `admitRequest`'s `hostTarget`)
+  const makeTargetReader = () => {
+    // ⭐ RS RATING L12 PR 2 — this reader alone reads a daily read above an intraday chart (`above`)
+    const reader = new Resolver(env, TABLE, new Map(), { ...resolverOpts, basePeriod: lanePeriod, aboveDailyReads: true,
+      intradayHtfReads: intradayHtfAdmitted(),
+      aboveDailyExpressions: dailyExpressionAdmitted() })
+    // ⭐⭐ (2026-12-12) AT THE MEMBER'S SETTINGS, as every other resolver here (`makeResolver`). ⚰️ This reader alone was
+    // built without them, so a symbol or a timeframe the script CHOOSES by a setting (`tf = weekly ? "W" : "M"`) was
+    // requested at the author's default: a member who unticked "Weekly" kept the weekly values, with nothing said.
+    if (inputs && typeof inputs === 'object') reader.inputValues = inputs
+    return reader
+  }
+  /** The one timeframe a call of the script's own function gives for the whole run (`nextUp()`, an `if` chain on `timeframe.period`), as a
+   *  node, or null. Asked while an earlier function is read, so the function called may stand further down (`readingAhead`), and the place
+   *  read from is the call's. */
+  const oneTimeframe = (node) => {
+    const was = [owner, settledReadAt, readingAhead]
+    owner = null
+    readingAhead = true
+    settledReadAt = node && node.tok && Number.isFinite(node.tok.index) ? node.tok.index : -1
+    try {
+      if (!node || (node.args || []).some((a) => tfReachesSlot(argNode(a), root))) return null
+      const reader = makeTargetReader()
+      const reach = reader.requestTimeframeReach()
+      if (reader.ownTimeframeOf(node, 0, reach) !== null) return { type: 'name', name: 'timeframe.period', tok: node.tok }
+      const text = reader.timeframeLiteralOf(node, 0, reach)
+      return text === null ? null : { type: 'string', value: text, tok: node.tok }
+    } catch { return null } finally { [owner, settledReadAt, readingAhead] = was }
+  }
   let requestChoicesMade = null
   const requestAmong = (node, sym, tf, scope) => {
     const v = versionAt(node.tok, pineVersion)
@@ -11150,7 +11184,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (!requestChoicesMade) requestChoicesMade = makeRequestChoices({ stmts, parse: parseWholeExpression,
       fieldsOf: (type) => (udtTypes.has(type) ? (udtTypes.get(type).fields || []).map((f) => ({ name: f.name, otherwise: f.def })) : null),
       settled: (test) => { try { const t = settledTestOf(test, root, 0); return t === null ? null : t !== 0 } catch { return null } },
-      textOf: (n) => { try { const c = constantArgOf(n, root); return typeof c.text === 'string' ? c.text : null } catch { return null } } })
+      textOf: (n) => { try { const c = constantArgOf(n, root); return typeof c.text === 'string' ? c.text : null } catch { return null } },
+      answerOf: oneTimeframe })
     const { choicesOf, varies } = requestChoicesMade
     const picked = [sym, tf].map((n) => varies(n))
     if (!picked.some(Boolean)) return null
@@ -11173,18 +11208,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const node1 = positionaliseRequest(node0)
     settledReadAt = owner === null && node1.tok && Number.isFinite(node1.tok.index) ? node1.tok.index : -1
     let nth = -1
-    // (the host's reader of whose bars and which period: `hostTarget`'s, below)
-    const makeTargetReader = () => {
-      // ⭐ RS RATING L12 PR 2 — this reader alone reads a daily read above an intraday chart (`above`)
-      const reader = new Resolver(env, TABLE, new Map(), { ...resolverOpts, basePeriod: lanePeriod, aboveDailyReads: true,
-        intradayHtfReads: intradayHtfAdmitted(),
-        aboveDailyExpressions: dailyExpressionAdmitted() })
-      // ⭐⭐ (2026-12-12) AT THE MEMBER'S SETTINGS, as every other resolver here (`makeResolver`). ⚰️ This reader alone was
-      // built without them, so a symbol or a timeframe the script CHOOSES by a setting (`tf = weekly ? "W" : "M"`) was
-      // requested at the author's default: a member who unticked "Weekly" kept the weekly values, with nothing said.
-      if (inputs && typeof inputs === 'object') reader.inputValues = inputs
-      return reader
-    }
     const node2 = atObjectDoor || list ? node1 : { ...node1, args: node1.args.map((x) => {
       if (x && x.name) return x
       nth += 1
