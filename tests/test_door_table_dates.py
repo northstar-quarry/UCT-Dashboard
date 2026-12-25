@@ -66,13 +66,19 @@ def _record(source, bars=BARS, inputs=None):
     return run, sv.run_record(run["meta"], run["columns"], run["drawings"])
 
 
+def _tally(run):
+    """The run's table read: its table, values and blanks (other fields a read may carry are not this test's)."""
+    read = run["drawings"]["blank"]
+    return {k: read[k] for k in ("table", "values", "blank") if k in read}
+
+
 def _rerun(source, bars=BARS):
     return lambda on: ssl.run(source, bars, inputs=on)
 
 
 def test_THE_CASE_rows_dated_before_the_bars_are_not_a_mostly_blank_table():
     run, record = _record(EVENTS)
-    assert run["drawings"]["blank"] == {"table": "ev", "values": 2, "blank": 8}
+    assert _tally(run) == {"table": "ev", "values": 2, "blank": 8}
     assert [f.code for f in tb.mostly_blank(record)] == ["table-blank"]          # what the door sent back before
     out, fact = td.marked(record, run["meta"], BARS, "X", "D", _rerun(EVENTS), reach=lambda: "2000-01-03")
     assert fact == {"first": FIRST, "moved": 8, "blank": 8, "blank_moved": 0, "values_moved": 10}
@@ -182,8 +188,8 @@ DATED_SIZING = (SIZING.replace("__DATE__", ", entry: { type: 'date', default: '2
 
 def test_SIZING_a_dated_table_whose_size_cells_stay_na_with_the_date_moved_is_still_sent_back():
     run, record = _record(DATED_SIZING)
-    assert run["drawings"]["blank"] == {"table": "size", "values": 3, "blank": 12}
-    moved = _rerun(DATED_SIZING)({"entry": "2023-03-01"})["drawings"]["blank"]
+    assert _tally(run) == {"table": "size", "values": 3, "blank": 12}
+    moved = _tally(_rerun(DATED_SIZING)({"entry": "2023-03-01"}))
     assert moved == {"table": "size", "values": 9, "blank": 6}       # the move filled 6 cells; every size cell is n/a
     out, fact = td.marked(record, run["meta"], BARS, "X", "D", _rerun(DATED_SIZING), reach=lambda: "2000-01-03")
     assert (out, fact) == (record, None)
@@ -192,7 +198,7 @@ def test_SIZING_a_dated_table_whose_size_cells_stay_na_with_the_date_moved_is_st
 
 def test_SIZING_the_check_sends_back_a_sizing_table_read_na_dated_or_not_as_master_does(monkeypatch):
     monkeypatch.setattr(td, "chart_first_day", lambda sym, tf: "2000-01-03")    # the dated path is live
-    assert _record(UNDATED_SIZING)[0]["drawings"]["blank"] == {"table": "size", "values": 6, "blank": 6}
+    assert _tally(_record(UNDATED_SIZING)[0]) == {"table": "size", "values": 6, "blank": 6}
     for source in (UNDATED_SIZING, DATED_SIZING):
         v = sv._verify_js(source, "position size table for a long with the stop", {"sym": "AAPL", "tf": "D"},
                           bars=list(BARS))
