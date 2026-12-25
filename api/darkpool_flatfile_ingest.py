@@ -20,14 +20,22 @@ Design:
   card already FMP-enriches its top-N); enriching thousands of tickers at ingest
   would be prohibitive. v1 captures ticker / notional / price / size / time.
 
-Flat files are T+1 (published ~11 AM ET), so the scheduled job runs mid-morning
-and ingests the prior trading day; the per-ticker 19:20 nightly + the intraday
-poller stay as the real-time / same-day paths (there is no cheap real-time
-all-symbols source).
+- A BROKEN DOWNLOAD GOES ON FROM THE BYTE IT REACHED (`_ResumingBody`), and a day is
+  written in ONE transaction when its whole file was read: a day is in or it is not.
+- Every finished or failed day leaves a line in `darkpool_flatfile_days`
+  (`darkpool_db.note_flatfile_day`); `darkpool_flatfile_jobs` reads it to decide what
+  is still owed. WHERE and WHEN this runs live there: never in a process that answers
+  members (2026-12-25: a scan in web's leader read 14,000 rows a second, for over an
+  hour a day, and half of the 120 days we held had no all-symbols pass).
+
+Flat files are T+1 (published overnight, usually 00:00-03:30 ET); the per-ticker 19:20
+nightly + the intraday poller stay as the real-time / same-day paths (there is no cheap
+real-time all-symbols source).
 
 Gated by DARKPOOL_FLATFILE_ENABLED (default 0 — ships dark). Uses the same
 MASSIVE_S3_* creds as the OPRA gap-fill.
 """
+import csv
 import datetime
 import gzip
 import io
@@ -35,7 +43,7 @@ import logging
 import os
 import threading
 import time
-from typing import Optional
+from typing import Callable, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +59,7 @@ from api.darkpool_massive_ingest import (
     _print_to_row,
     _rows_to_csv,
 )
+from api.services.session_calendar import is_trading_day
 
 ENABLED = os.environ.get("DARKPOOL_FLATFILE_ENABLED", "0") == "1"
 
@@ -62,11 +71,11 @@ S3_SECRET = os.environ.get("MASSIVE_S3_SECRET", "").strip()
 # us_stocks_sip/trades_v1/YYYY/MM/YYYY-MM-DD.csv.gz  (verified 2026-08).
 S3_KEY_TEMPLATE = "us_stocks_sip/trades_v1/{yyyy}/{mm}/{yyyy}-{mm}-{dd}.csv.gz"
 
-# Insert kept rows in batches so a big day doesn't hold everything before the
-# first write (kept rows are few thousand, but this bounds worst-case memory and
-# lets a crash keep partial progress — dedup makes re-runs safe).
-INSERT_BATCH = int(os.environ.get("DARKPOOL_FLATFILE_INSERT_BATCH", "5000"))
 PROGRESS_EVERY = 10_000_000    # log every N scanned rows
+
+#: A download may break this many times in a row without one new byte, and this many times in all.
+RESUME_TRIES = 6
+RESUME_MAX = 60
 
 
 def _s3_key(d: datetime.date) -> str:
@@ -79,31 +88,79 @@ def _parse_mdyyyy(s: str) -> datetime.date:
 
 
 def _latest_trading_day(today: Optional[datetime.date] = None) -> datetime.date:
-    """Most recent weekday strictly before `today` (holidays not modelled — a
-    holiday just 404s the flat file and the run reports no_file, harmlessly)."""
+    """The last market session strictly before `today` (New York), holidays included."""
     d = (today or (datetime.datetime.now(ET).date() if ET else datetime.date.today()))
     d -= datetime.timedelta(days=1)
-    while d.weekday() >= 5:            # 5=Sat, 6=Sun
+    while not is_trading_day(d):
         d -= datetime.timedelta(days=1)
     return d
 
 
+def _mdyyyy(d: datetime.date) -> str:
+    """The unpadded form `darkpool_trades.date` holds."""
+    return f"{d.month}/{d.day}/{d.year}"
+
+
 def _last_n_trading_days(n: int, today: Optional[datetime.date] = None) -> list:
-    """The last `n` completed trading days, OLDEST first (so a backfill runs
-    forward). Weekday-only (holidays 404 harmlessly)."""
-    out = []
-    d = _latest_trading_day(today)
+    """The last `n` completed sessions, OLDEST first (so a backfill runs forward)."""
+    out, d = [], _latest_trading_day(today)
     for _ in range(max(1, n)):
-        out.append(f"{d.month}/{d.day}/{d.year}")
-        d -= datetime.timedelta(days=1)
-        while d.weekday() >= 5:
-            d -= datetime.timedelta(days=1)
+        out.append(_mdyyyy(d))
+        d = _latest_trading_day(d)
     return list(reversed(out))
 
 
+class _ResumingBody:
+    """An object's bytes, first to last, across broken connections.
+
+    `open_at(pos)` gives a readable body that starts at byte `pos`. A read that fails, or ends before `size`, opens
+    again at the byte reached. The caller sees one unbroken file, or the last error once it stops getting anywhere."""
+
+    def __init__(self, open_at: Callable, size: int, sleep: Callable = time.sleep):
+        self._open_at, self._size, self._sleep = open_at, size, sleep
+        self._body, self._at, self._in_a_row, self.resumed = None, 0, 0, 0
+
+    def read(self, n: int = 1 << 20) -> bytes:
+        while self._at < self._size:
+            try:
+                if self._body is None:
+                    self._body = self._open_at(self._at)
+                chunk = self._body.read(n)
+                if not chunk:
+                    raise EOFError(f"the connection ended at byte {self._at:,} of {self._size:,}")
+            except Exception as e:  # noqa: BLE001 - every kind of broken connection is answered the same way
+                self.close()
+                self._in_a_row += 1
+                self.resumed += 1
+                if _replaced(e) or self._in_a_row > RESUME_TRIES or self.resumed > RESUME_MAX:
+                    raise
+                logger.warning("[darkpool-ff] download broke at byte %d of %d (%s): going on from there",
+                               self._at, self._size, type(e).__name__)
+                self._sleep(min(30, 2 ** self._in_a_row))
+                continue
+            self._at += len(chunk)
+            self._in_a_row = 0
+            return chunk
+        return b""
+
+    def close(self) -> None:
+        body, self._body = self._body, None
+        try:
+            if body is not None:
+                body.close()
+        except Exception:  # noqa: BLE001 - it is already broken
+            pass
+
+
+def _replaced(e: Exception) -> bool:
+    """The object changed while it was read (If-Match refused): its halves must never be joined."""
+    code = str(((getattr(e, "response", None) or {}).get("Error") or {}).get("Code") or "")
+    return code in ("PreconditionFailed", "412")
+
+
 def _open_stream(d: datetime.date):
-    """Return a streaming, decompressed, text file-like over the day's flat file,
-    or None if the file isn't published (404/403 — T+1 not ready / weekend)."""
+    """(decompressed text lines of the day's flat file, its key), or (None, key) when the file isn't published
+    (404/403 — T+1 not ready / a day without a market)."""
     import boto3
     from botocore.config import Config
     from botocore.exceptions import ClientError
@@ -117,16 +174,55 @@ def _open_stream(d: datetime.date):
     )
     logger.info("[darkpool-ff] opening s3://%s/%s", S3_BUCKET, key)
     try:
-        resp = s3.get_object(Bucket=S3_BUCKET, Key=key)
+        head = s3.head_object(Bucket=S3_BUCKET, Key=key)
     except ClientError as e:
         code = e.response.get("Error", {}).get("Code", "")
-        if code in ("NoSuchKey", "404", "403", "AccessDenied", "Forbidden"):
+        if code in ("NoSuchKey", "NotFound", "404", "403", "AccessDenied", "Forbidden"):
             logger.info("[darkpool-ff] no flat file at %s yet (%s)", key, code)
             return None, key
         raise
-    body = resp["Body"]                       # botocore StreamingBody (.read)
-    gz = gzip.GzipFile(fileobj=body)          # incremental decompress
-    return io.TextIOWrapper(gz, encoding="utf-8", errors="replace"), key
+
+    def open_at(pos: int):
+        return s3.get_object(Bucket=S3_BUCKET, Key=key, IfMatch=head["ETag"], Range=f"bytes={pos}-")["Body"]
+
+    gz = gzip.GzipFile(fileobj=_ResumingBody(open_at, int(head["ContentLength"])))   # incremental decompress
+    return io.TextIOWrapper(gz, encoding="utf-8", errors="replace", newline=""), key
+
+
+_COLUMNS = ("ticker", "correction", "exchange", "participant_timestamp", "price", "sip_timestamp", "size")
+
+
+def _scan(lines, lo_ns: int, hi_ns: int, on_phase: Optional[Callable] = None) -> tuple:
+    """(rows read, [(ticker, ns, price, size)]) for every off-exchange print at or above the floor, inside the window,
+    neither corrected nor cancelled. The cheap tests that drop the most rows come first."""
+    reader = csv.reader(lines)
+    head = next(reader, None) or []
+    missing = [c for c in _COLUMNS if c not in head]
+    if missing:
+        raise ValueError(f"the file has no column {', '.join(missing)}")
+    i_tk, i_co, i_ex, i_par, i_px, i_sip, i_sz = (head.index(c) for c in _COLUMNS)
+    off = frozenset(str(x) for x in OFFEXCHANGE)
+    kept: list = []
+    scanned = 0
+    for r in reader:
+        scanned += 1
+        if scanned % PROGRESS_EVERY == 0 and on_phase:
+            on_phase(f"{scanned // 1_000_000}M scanned, {len(kept)} kept")
+        try:
+            if r[i_ex] not in off:
+                continue
+            px, sz = float(r[i_px]), float(r[i_sz])
+            if not (px > 0 and sz > 0 and px * sz >= MIN_NOTIONAL):
+                continue
+            if (r[i_co] or "0") != "0":                      # corrected / cancelled
+                continue
+            ts = int(r[i_sip] or r[i_par] or 0)
+            tk = r[i_tk].strip().upper()
+        except (ValueError, IndexError):
+            continue
+        if tk and lo_ns <= ts <= hi_ns:
+            kept.append((tk, ts, px, int(sz)))
+    return scanned, kept
 
 
 # ── background run-state (mirrors darkpool_massive_ingest) ────────────────────
@@ -141,93 +237,52 @@ def get_run_state() -> dict:
 
 
 def run_flatfile_ingest(date_mdyyyy: Optional[str] = None,
-                        dry_run: bool = False) -> dict:
+                        dry_run: bool = False,
+                        on_phase: Optional[Callable] = None) -> dict:
     """Scan the whole day's stocks flat file, keep every ticker's off-exchange
     prints >= $4M in the 07:00-19:00 ET window, and merge them into darkpool.db.
 
     ALL SYMBOLS — no universe. Safe to re-run (darkpool_db dedups). Returns a
-    summary dict; never raises out (errors captured in the return)."""
-    import csv as _csv
+    summary dict; never raises out (errors captured in the return).
+
+    ⛔ Minutes of pure Python over tens of millions of rows. Never call it in a process that
+    answers members: `darkpool_flatfile_jobs.run_in_child` is the door."""
     started = time.time()
     try:
         d = _parse_mdyyyy(date_mdyyyy) if date_mdyyyy else _latest_trading_day()
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, AttributeError):
         return {"ok": False, "error": "date must be M/D/YYYY"}
-    dstr = f"{d.month}/{d.day}/{d.year}"
-    lo_ns, hi_ns = _et_ns(dstr, WINDOW_START), _et_ns(dstr, WINDOW_END)
+    dstr = _mdyyyy(d)
+
+    def _failed(error: str, **more) -> dict:
+        _note(d, False, error, dry_run)
+        return {"ok": False, "date": dstr, "error": error, **more}
 
     try:
         stream, key = _open_stream(d)
     except Exception as e:  # noqa: BLE001
         logger.exception("[darkpool-ff] open failed")
-        return {"ok": False, "date": dstr, "error": f"open failed: {e}"}
+        return _failed(f"open failed: {e}")
     if stream is None:
+        _note(d, False, "no file yet", dry_run)
         return {"ok": True, "date": dstr, "status": "no_file",
                 "detail": "flat file not published yet (T+1)"}
 
-    rows: list = []
-    scanned = kept = inserted = duplicates = 0
-    tickers: set = set()
-    off = OFFEXCHANGE
-
-    def _flush():
-        nonlocal inserted, duplicates, rows
-        if not rows or dry_run:
-            rows = []
-            return
-        try:
-            from api.darkpool_db import insert_csv_rows
-        except Exception:
-            from darkpool_db import insert_csv_rows  # type: ignore
-        res = insert_csv_rows(_rows_to_csv(rows))
-        inserted += res.get("inserted", 0)
-        duplicates += res.get("duplicates", 0) + res.get("skipped", 0)
-        rows = []
-
     try:
-        reader = _csv.DictReader(stream)
-        for r in reader:
-            scanned += 1
-            if scanned % PROGRESS_EVERY == 0:
-                with _run_lock:
-                    _run_state["phase"] = f"{scanned//1_000_000}M scanned, {kept} kept"
-            # off-exchange (dark) only
-            ex = r.get("exchange")
-            try:
-                if int(ex) not in off:
-                    continue
-            except (TypeError, ValueError):
-                continue
-            if (r.get("correction") or "0") != "0":     # skip corrected/cancelled
-                continue
-            # session window
-            try:
-                ts = int(r.get("sip_timestamp") or r.get("participant_timestamp") or 0)
-            except (TypeError, ValueError):
-                continue
-            if ts < lo_ns or ts > hi_ns:
-                continue
-            # notional floor
-            try:
-                px = float(r["price"]); sz = float(r["size"])
-            except (TypeError, ValueError, KeyError):
-                continue
-            if px <= 0 or sz <= 0 or px * sz < MIN_NOTIONAL:
-                continue
-            tk = (r.get("ticker") or "").strip().upper()
-            if not tk:
-                continue
-            kept += 1
-            tickers.add(tk)
-            rows.append(_print_to_row(tk, dstr,
-                        {"sip_timestamp": ts, "price": px, "size": int(sz)}))
-            if len(rows) >= INSERT_BATCH:
-                _flush()
-        _flush()
+        scanned, prints = _scan(stream, _et_ns(dstr, WINDOW_START), _et_ns(dstr, WINDOW_END), on_phase)
+        if not prints:
+            raise ValueError(f"nothing kept from {scanned:,} rows")
+        res = {}
+        if not dry_run:
+            from api.darkpool_db import insert_csv_rows
+            res = insert_csv_rows(_rows_to_csv([
+                _print_to_row(tk, dstr, {"sip_timestamp": ts, "price": px, "size": sz})
+                for tk, ts, px, sz in prints]))
+            if res.get("errors"):
+                raise ValueError(f"{res['errors']} rows were refused by the store")
     except Exception as e:  # noqa: BLE001
-        logger.exception("[darkpool-ff] stream failed after %d scanned", scanned)
-        return {"ok": False, "date": dstr, "error": f"stream failed: {e}",
-                "scanned": scanned, "kept": kept, "inserted": inserted}
+        logger.exception("[darkpool-ff] %s failed", dstr)
+        return _failed(f"scan failed: {e}")
     finally:
         try:
             stream.close()
@@ -235,11 +290,23 @@ def run_flatfile_ingest(date_mdyyyy: Optional[str] = None,
             pass
 
     out = {"ok": True, "date": dstr, "key": key, "all_symbols": True,
-           "scanned": scanned, "kept": kept, "unique_tickers": len(tickers),
-           "inserted": inserted, "duplicates": duplicates, "dry_run": dry_run,
+           "scanned": scanned, "kept": len(prints), "unique_tickers": len({p[0] for p in prints}),
+           "inserted": res.get("inserted", 0), "duplicates": res.get("duplicates", 0), "dry_run": dry_run,
            "elapsed_sec": round(time.time() - started, 1)}
+    _note(d, True, f"{out['scanned']} scanned, {out['kept']} kept, {out['unique_tickers']} tickers, "
+                   f"{out['inserted']} new", dry_run)
     logger.info("[darkpool-ff] done: %s", out)
     return out
+
+
+def _note(d: datetime.date, ok: bool, note: str, dry_run: bool) -> None:
+    if dry_run:
+        return
+    try:
+        from api.darkpool_db import note_flatfile_day
+        note_flatfile_day(d.isoformat(), ok, note)
+    except Exception:  # noqa: BLE001 - without its line the day is only read again
+        logger.exception("[darkpool-ff] could not note %s", d)
 
 
 def run_flatfile_ingest_background(date_mdyyyy: Optional[str] = None,
@@ -251,8 +318,9 @@ def run_flatfile_ingest_background(date_mdyyyy: Optional[str] = None,
 
     `dates` (a list of M/D/YYYY) runs a MULTI-DAY backfill sequentially inside the
     ONE background job (the single run-lock forces sequential anyway); last_result
-    becomes the list of per-day summaries. Otherwise a single `date_mdyyyy` runs."""
-    plan = list(dates) if dates else [date_mdyyyy]
+    becomes the list of per-day summaries. Otherwise a single `date_mdyyyy` runs.
+    The scan itself is a child process: this thread only listens to it."""
+    plan = list(dates) if dates else [date_mdyyyy or _mdyyyy(_latest_trading_day())]
     with _run_lock:
         if _run_state["running"]:
             return {"started": False, "reason": "already running", "state": dict(_run_state)}
@@ -263,16 +331,21 @@ def run_flatfile_ingest_background(date_mdyyyy: Optional[str] = None,
 
     def _worker():
         try:
+            from api.darkpool_flatfile_jobs import run_in_child
             results = []
             multi = len(plan) > 1
-            for i, dstr in enumerate(plan, 1):
-                if multi:
-                    with _run_lock:
-                        _run_state["phase"] = f"day {i}/{len(plan)} ({dstr}) starting"
-                res = run_flatfile_ingest(date_mdyyyy=dstr, dry_run=dry_run)
-                results.append(res)
+
+            def _heard(kind, value):
                 with _run_lock:
-                    _run_state["last_result"] = results if multi else res
+                    if kind == "phase":
+                        _run_state["phase"] = value
+                    else:
+                        results.append(value)
+                        _run_state["last_result"] = list(results) if multi else value
+
+            code = run_in_child(plan, dry_run=dry_run, on_line=_heard)
+            if len(results) < len(plan):
+                raise RuntimeError(f"the scan ended early (exit {code}): {len(results)} of {len(plan)} days")
         except Exception as e:  # noqa: BLE001
             logger.exception("[darkpool-ff] background run failed")
             with _run_lock:
@@ -287,14 +360,3 @@ def run_flatfile_ingest_background(date_mdyyyy: Optional[str] = None,
     threading.Thread(target=_worker, daemon=True, name="darkpool-flatfile-ingest").start()
     return {"started": True, "days": len(plan),
             "poll": "GET /api/darkpool/flatfile-ingest/status"}
-
-
-def scheduled_run() -> None:
-    """Scheduler entry — ingest the prior trading day's flat file. No-op unless
-    DARKPOOL_FLATFILE_ENABLED=1. Runs on the scheduler thread (no HTTP timeout)."""
-    if not ENABLED:
-        return
-    try:
-        run_flatfile_ingest()          # defaults to latest completed trading day
-    except Exception:
-        logger.exception("[darkpool-ff] scheduled run failed")

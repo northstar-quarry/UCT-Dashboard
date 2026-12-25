@@ -133,6 +133,53 @@ def parse_date_to_sortable(date_str):
     return date_str
 
 
+# -- the all-symbols pass's own record: which session's file is in (darkpool_flatfile_ingest / _jobs) --
+
+_FLATFILE_DAYS = """CREATE TABLE IF NOT EXISTS darkpool_flatfile_days (
+    day   TEXT PRIMARY KEY,      -- YYYY-MM-DD
+    ok    INTEGER NOT NULL,      -- 1 = the whole file was read and stored
+    tries INTEGER NOT NULL,      -- runs that did not finish it
+    at    REAL NOT NULL,         -- epoch seconds of the last run
+    note  TEXT)"""
+
+
+def flatfile_days() -> dict:
+    """{YYYY-MM-DD: {ok, tries, at, note}} for every session a run of the all-symbols pass has answered."""
+    conn = get_conn()
+    try:
+        conn.execute(_FLATFILE_DAYS)
+        return {r["day"]: {"ok": bool(r["ok"]), "tries": r["tries"], "at": r["at"], "note": r["note"]}
+                for r in conn.execute("SELECT day, ok, tries, at, note FROM darkpool_flatfile_days")}
+    finally:
+        conn.close()
+
+
+def note_flatfile_day(day: str, ok: bool, note: str = "", at: float = None) -> None:
+    """One run's outcome. A day that is in stays in: a later failed run of it changes nothing."""
+    at = datetime.now().timestamp() if at is None else at
+    conn = get_conn()
+    try:
+        conn.execute(_FLATFILE_DAYS)
+        conn.execute(
+            "INSERT INTO darkpool_flatfile_days (day, ok, tries, at, note) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT(day) DO UPDATE SET ok = excluded.ok, tries = tries + excluded.tries, at = excluded.at, "
+            "note = excluded.note WHERE excluded.ok = 1 OR darkpool_flatfile_days.ok = 0",
+            (day, int(ok), 0 if ok else 1, at, str(note)[:300]))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def day_size(date_mdyyyy: str) -> tuple:
+    """(prints, tickers) stored for one session."""
+    conn = get_conn()
+    try:
+        return tuple(conn.execute(
+            "SELECT COUNT(*), COUNT(DISTINCT ticker) FROM darkpool_trades WHERE date = ?", (date_mdyyyy,)).fetchone())
+    finally:
+        conn.close()
+
+
 def _resolve_dates(conn, days):
     """Return date strings for the last N trading days, sorted newest first."""
     rows = conn.execute(
@@ -458,6 +505,8 @@ def clear_all():
     """Delete all data (admin use)."""
     conn = get_conn()
     conn.execute("DELETE FROM darkpool_trades")
+    conn.execute(_FLATFILE_DAYS)
+    conn.execute("DELETE FROM darkpool_flatfile_days")       # their prints are gone: the days are owed again
     conn.commit()
     conn.close()
     print("[darkpool_db] Cleared all data")

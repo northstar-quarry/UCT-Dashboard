@@ -124,7 +124,7 @@ api/main.py::cot_weekly_retry_2 | leader | registered in web's lifespan (api/mai
 api/main.py::d2_dual_compute_warm_reader | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::darkpool_eod | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::darkpool_eow | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
-api/main.py::darkpool_flatfile_ingest | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::darkpool_flatfile_ingest | jobs | web's jobs process under `darkpool_flatfile` (darkpool_flatfile_jobs.start_in_jobs, in a child process of its own); the leader's job skips while it is moved (jobs_split.leader_runs)
 api/main.py::darkpool_intraday_ingest | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::darkpool_intraday_roll | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::darkpool_intraday_scanner | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved

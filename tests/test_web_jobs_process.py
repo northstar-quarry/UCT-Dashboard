@@ -64,6 +64,7 @@ def test_movable_is_exactly_the_stage_2_and_stage_3_tasks():
                                "tweet_own_pages",                   # (2026-12-23) tweet store rows only, one shared spend
                                "support_digest",                    # (2026-12-23) auth.db rows + a Discord post and pushes
                                "split_read_scale",                  # (2026-12-24) one JSON file the read door looks at
+                               "darkpool_flatfile",                 # (2026-12-25) darkpool.db rows only
                                "j2_excursion_catchup"}              # (2026-12-09) j2_trade_excursions rows only
 
 
