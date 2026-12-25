@@ -387,3 +387,90 @@ def test_THE_COUNT_every_way_is_counted_by_name():
     pf.Ruling(True, 0, None, True, trace=trace).shipped({})
     pf.Ruling(True, 1, 1, True, trace=trace).shipped({})
     assert set(trace) == {"pine_followup_unchecked", "pine_followup_edit", "pine_followup_undrawn"}
+
+
+# ── (d) 2026-12-24: an edit whose own check did not run is not known to draw ─────────────────────────────────────────
+#: the follow-up the intent read takes for a new indicator (above), with Pine asked by name: no rewrite can be made
+ABOUT_ITS_TABLE_IN_PINE = f"{ABOUT_ITS_TABLE}, and keep it a Pine script"
+
+
+@pytest.mark.parametrize("before", [None, REFUSED, NOT_CHECKED])
+def test_D_a_follow_up_taken_from_the_intent_read_whose_edit_was_not_checked_is_handed_off(conv, clean_env, model,
+                                                                                         lane, chart_says, before):
+    """Master wrote this follow-up in JavaScript. An edit whose check did not run is not known to draw, whatever the
+    original's check would say (a pass, a refusal, not run): it is handed off as (b), said plainly, and the original
+    is never checked for it (its result could not change the outcome)."""
+    seen = chart_says({BOARD: before, BOARD_25: NOT_CHECKED})
+    client = model([pine_writes(BOARD_25), pine_writes(BOARD_25), js_writes(), js_writes(), js_writes()])
+    r = ask(conv, ABOUT_ITS_TABLE, script=carried(BOARD))
+    assert r["ok"] is True and r["turn"] == "js", (tools_called(client), r.get("reason"))
+    assert tools_called(client)[0] == sc.TOOL_NAME and sjs.TOOL_NAME in tools_called(client)
+    assert r["script"]["source"] == RANGE_JS and "pine" not in r["script"]
+    assert pf.CANNOT_RUN_UNKNOWN_LINE in r["reply"] and pf.CANNOT_RUN_UNKNOWN_LINE in r["envelope"]["reply"]
+    assert "cannot yet" not in r["reply"] and dsv.SELF_CHECK_UNFINISHED_LINE not in r["reply"]
+    assert {"pine_followup_read", "pine_followup_cannot_run", "withheld_to_js"} <= routes(r)
+    assert "pine_followup_unchecked" not in routes(r) and "pine_followup_edit" not in routes(r)
+    assert BOARD not in seen and BOARD_25 in seen
+
+
+def test_D_where_no_rewrite_is_made_the_pine_edit_never_ships_as_checked(conv, clean_env, model, lane, chart_says):
+    assert dcv.asks_for_pine(ABOUT_ITS_TABLE_IN_PINE)
+    assert pf.edits_it(ABOUT_ITS_TABLE_IN_PINE, prior_of(BOARD), CHART) == "its_drawing"
+    chart_says({BOARD_25: NOT_CHECKED})
+    client = model([pine_writes(BOARD_25, "Its corner and text size are settings now."), js_writes()])
+    r = ask(conv, ABOUT_ITS_TABLE_IN_PINE, script=carried(BOARD))
+    assert r["turn"] == "script" and r["script"]["pine"] == BOARD_25 and sjs.TOOL_NAME not in tools_called(client)
+    assert dsv.SELF_CHECK_UNFINISHED_LINE in r["reply"] and r["reply"] == r["envelope"]["reply"]
+    assert r["reply"].count(dsv.SELF_CHECK_UNFINISHED_LINE) == 1 and "verified" not in r
+    assert {"pine_followup_read", "pine_followup_unchecked"} <= routes(r)
+
+
+def test_D_CONTROL_a_follow_up_taken_from_the_intent_read_whose_edit_was_checked_and_draws_stays_pine(
+        conv, clean_env, model, lane, chart_says):
+    seen = chart_says({})
+    client = model([pine_writes(BOARD_25, "Its corner and text size are settings now."), js_writes(), js_writes()])
+    r = ask(conv, ABOUT_ITS_TABLE, script=carried(BOARD))
+    assert r["ok"] is True and r["turn"] == "script" and r["script"]["pine"] == BOARD_25, (tools_called(client),
+                                                                                         r.get("reason"))
+    assert set(tools_called(client)) == {sc.TOOL_NAME} and isinstance(r.get("verified"), dict)
+    assert {"pine_followup_read", "pine_followup_edit"} <= routes(r) and "pine_followup_cannot_run" not in routes(r)
+    assert dsv.SELF_CHECK_UNFINISHED_LINE not in r["reply"] and BOARD not in seen
+
+
+@pytest.mark.parametrize("switch", ["on", "off"])
+def test_D_CONTROL_a_plain_edit_whose_check_did_not_run_ships_as_on_master(conv, clean_env, model, lane, chart_says,
+                                                                          monkeypatch, switch):
+    """The intent read itself took it as an edit: the turn is master's, the reply too (nothing added, no rewrite)."""
+    monkeypatch.setenv(pf.ENV, switch)
+    seen = chart_says({BOARD_25: NOT_CHECKED})
+    client = model([pine_writes(BOARD_25, "The length is now 25."), js_writes(), js_writes()])
+    r = ask(conv, PLAIN_EDIT, script=carried(BOARD))
+    assert r["ok"] is True and r["turn"] == "script" and r["script"]["pine"] == BOARD_25, (tools_called(client),
+                                                                                         r.get("reason"))
+    assert set(tools_called(client)) == {sc.TOOL_NAME} and BOARD not in seen
+    assert dsv.SELF_CHECK_UNFINISHED_LINE not in r["reply"] and pf.CANNOT_RUN_UNKNOWN_LINE not in r["reply"]
+    assert "pine_followup_read" not in routes(r)
+
+
+def test_D_THE_KILL_SWITCH_the_follow_up_is_the_intent_reads_again(conv, clean_env, model, lane, chart_says,
+                                                                   monkeypatch):
+    monkeypatch.setenv(pf.ENV, "off")
+    chart_says({BOARD_25: NOT_CHECKED})
+    client = model([js_writes(), js_writes(), js_writes()])
+    r = ask(conv, ABOUT_ITS_TABLE, script=carried(BOARD))
+    assert sc.TOOL_NAME not in tools_called(client) and not any(k.startswith("pine_followup") for k in routes(r))
+    assert pf.CANNOT_RUN_UNKNOWN_LINE not in str(r.get("reply"))
+
+
+def test_D_THE_RULE_not_known_only_for_an_unchecked_edit_of_a_follow_up_the_intent_read_took(chart_says):
+    seen = chart_says({BOARD: REFUSED})
+    unchecked = {"ok": True, "script": {"pine": BOARD_25}, "reply": "x"}
+    checked = {**unchecked, "verified": {"ok": True, "findings": []}}
+    read, plain = {"pine_followup_read": True, "script": {}}, {"script": {}}
+    assert pf.ruling(prior_of(BOARD), unchecked, ABOUT_ITS_TABLE, CHART, "u1", read).not_known is True
+    assert pf.ruling(prior_of(BOARD), checked, ABOUT_ITS_TABLE, CHART, "u1", read).not_known is False
+    assert pf.ruling(prior_of(BOARD), unchecked, PLAIN_EDIT, CHART, "u1", plain).not_known is False
+    assert pf.ruling(prior_of(BOARD), unchecked, PLAIN_EDIT, CHART, "u1", None).not_known is False
+    assert seen == []
+    assert pf.untested({"reply": dsv.SELF_CHECK_UNFINISHED_LINE})["reply"] == dsv.SELF_CHECK_UNFINISHED_LINE
+    assert pf.untested(None) is None and pf.untested({"ok": True}) == {"ok": True}

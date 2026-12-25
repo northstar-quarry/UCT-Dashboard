@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "2026-12-22 a follow-up on the member's Pine script stays Pine only when the chart draws all of it (api/services/pine_followup.py): the two follow-ups the intent read took for a new indicator edit the script; an edit the chart draws ships; one it does not draw, of a script it never drew, is rewritten in JavaScript and says so; one that broke a script it drew is not applied. Every rule, broken once, must turn its rail red.",
+ "about": "2026-12-22 a follow-up on the member's Pine script stays Pine only when the chart draws all of it (api/services/pine_followup.py): the two follow-ups the intent read took for a new indicator edit the script; an edit the chart draws ships; one it does not draw, of a script it never drew, is rewritten in JavaScript and says so; one that broke a script it drew is not applied; (2026-12-24) an edit of a follow-up taken from the intent read whose own check did not run is not known to draw (handed off, or shipped with the could-not-test line), and a refusal on the check's data-fed run is a refusal. Every rule, broken once, must turn its rail red.",
  "mutants": [
   {
    "id": "PF-INTENT",
@@ -118,6 +118,78 @@
    "to": "sum(1 for r in _RESULTS if r.search(said)) >= 1:\n",
    "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_CONTROL_anything_else",
    "expectRed": "test_CONTROL_anything_else"
+  },
+  {
+   "id": "PF-D-UNKNOWN",
+   "mutant": "an edit whose check did not run, on a follow-up taken from the intent read, is taken to draw",
+   "file": "api/services/pine_followup.py",
+   "from": "            return Ruling(True, 0, None, checked, \"\", prior, tags, trace, unknown=read and not checked)\n",
+   "to": "            return Ruling(True, 0, None, checked, \"\", prior, tags, trace, unknown=False)\n",
+   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_D_a_follow_up_taken_from_the_intent_read",
+   "expectRed": "test_D_a_follow_up_taken_from_the_intent_read"
+  },
+  {
+   "id": "PF-D-CHECKED",
+   "mutant": "an edit that was checked and draws is still handed off",
+   "file": "api/services/pine_followup.py",
+   "from": "            return Ruling(True, 0, None, checked, \"\", prior, tags, trace, unknown=read and not checked)\n",
+   "to": "            return Ruling(True, 0, None, checked, \"\", prior, tags, trace, unknown=read)\n",
+   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_D_CONTROL_a_follow_up_taken_from_the_intent_read_whose_edit_was_checked",
+   "expectRed": "test_D_CONTROL_a_follow_up_taken_from_the_intent_read_whose_edit_was_checked"
+  },
+  {
+   "id": "PF-D-PLAIN",
+   "mutant": "a plain edit whose check did not run is handed off too (not master's turn)",
+   "file": "api/services/pine_followup.py",
+   "from": "            read = isinstance(trace, Mapping) and trace.get(\"pine_followup_read\") is True\n",
+   "to": "            read = True\n",
+   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_D_CONTROL_a_plain_edit",
+   "expectRed": "test_D_CONTROL_a_plain_edit"
+  },
+  {
+   "id": "PF-D-HANDOFF",
+   "mutant": "the door does not hand off an edit not known to draw",
+   "file": "api/services/definition_conversation.py",
+   "from": "                     or ruled.not_known)\n",
+   "to": "                     or False)\n",
+   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_D_a_follow_up_taken_from_the_intent_read",
+   "expectRed": "test_D_a_follow_up_taken_from_the_intent_read"
+  },
+  {
+   "id": "PF-D-SAID",
+   "mutant": "a Pine edit that was not checked ships without the could-not-test line",
+   "file": "api/services/pine_followup.py",
+   "from": "        if self.not_known:\n            return untested(edited)\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_D_where_no_rewrite_is_made",
+   "expectRed": "test_D_where_no_rewrite_is_made"
+  },
+  {
+   "id": "DV-RERUN-REFUSES",
+   "mutant": "the chart's refusal on the data-fed run is a skip again",
+   "file": "api/services/door_self_verify.py",
+   "from": "                if lane == \"pine\" and runtime_refusal(again.get(\"skip\")):\n",
+   "to": "                if False:\n",
+   "rail": "python -m pytest tests/test_door_verify_rerun_refusal.py -q -p no:cacheprovider -k test_THE_CASE_the_charts_refusal_on_the_data_fed_run",
+   "expectRed": "test_THE_CASE_the_charts_refusal_on_the_data_fed_run"
+  },
+  {
+   "id": "DV-RERUN-THREW",
+   "mutant": "a stop on the data-fed run is a skip again",
+   "file": "api/services/door_self_verify.py",
+   "from": "                if again.get(\"skip\") in COMPUTE_THREW or again.get(\"runtimeError\"):\n",
+   "to": "                if False:\n",
+   "rail": "python -m pytest tests/test_door_verify_rerun_refusal.py -q -p no:cacheprovider -k test_THE_CASE_a_stop_on_the_data_fed_run",
+   "expectRed": "test_THE_CASE_a_stop_on_the_data_fed_run"
+  },
+  {
+   "id": "DV-RERUN-NOT-A-REFUSAL",
+   "mutant": "any engine skip on the data-fed run is called the chart's refusal",
+   "file": "api/services/door_self_verify.py",
+   "from": "                if lane == \"pine\" and runtime_refusal(again.get(\"skip\")):\n",
+   "to": "                if lane == \"pine\" and again.get(\"skip\"):\n",
+   "rail": "python -m pytest tests/test_door_verify_rerun_refusal.py -q -p no:cacheprovider -k test_CONTROL_what_is_not_the_charts_refusal",
+   "expectRed": "test_CONTROL_what_is_not_the_charts_refusal"
   }
  ]
 }

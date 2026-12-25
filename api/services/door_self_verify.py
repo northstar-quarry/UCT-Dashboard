@@ -3799,6 +3799,12 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
                 exchanges = lookup.ask({}, exchanges_of, lane, supplied_keys)
                 answer = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(rows), "sym": sym, "tf": tf,
                                   "cut": 0, **({"otherBars": other, "exchanges": exchanges} if other else {}), **daily}) or answer
+                # (2026-12-24) a stop or the chart's own refusal on the data-fed run is the same finding as on the first
+                again = answer or {}
+                if again.get("skip") in COMPUTE_THREW or again.get("runtimeError"):
+                    return _threw(v, again.get("why"), started)
+                if lane == "pine" and runtime_refusal(again.get("skip")):
+                    return _refused(v, str(again.get("skip")), again.get("why"), started)
             else:
                 missing = [k for k in needs if k not in other] + [f"{k} daily" for k in days if k not in (daily.get("dailyBars") or {})]
                 return _skip(v, "supply-missing", ",".join(missing)[:120])

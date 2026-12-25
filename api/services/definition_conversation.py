@@ -16559,9 +16559,9 @@ def reset_conversation_usage() -> None:
 #: each route fires for members, to set beside what the recorded canary turns gave. Counts only: nothing reads them back.
 ROUTE_FLAGS = ("bench_to_js", "bench_to_pine", "withheld_to_js", "pine_declined_to_js", "named_pine_kept",
                "patch_lane_limit_rerouted", "unserved_stands", "no_room_for_script_lane", "no_second_lane_after_timeout",
-               "handed_off", "carried_new", "unplaced_kept_edit",
                "pine_followup_read", "pine_followup_edit", "pine_followup_cannot_run",
-               "pine_followup_edit_refused", "pine_followup_undrawn", "pine_followup_unchecked")
+               "pine_followup_edit_refused", "pine_followup_undrawn", "pine_followup_unchecked",
+               "handed_off", "carried_new", "unplaced_kept_edit")
 
 
 #: the JavaScript lane's step flags `routes_of` names when they fired (closed: a key is code, its value is never read out)
@@ -19405,12 +19405,14 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # the lane's own repair) is written by the JavaScript lane from that script; never when the words name Pine.
         edited = script()
         # ⭐⭐ (2026-12-22) the member's Pine is kept only when the chart draws all of it (`pine_followup.ruling`): an edit
-        # that broke a script the chart drew is not applied; a rewrite of one it never drew says what it is
+        # that broke a script the chart drew is not applied; a rewrite of one it never drew says what it is; (2026-12-24)
+        # an edit taken from the intent read whose check did not run is not known to draw (`ruled.not_known`)
         ruled = pine_followup.ruling(pine_prior, edited, words, chart, user_id, trace)
         if ruled.not_applied:
             return ruled.kept(edited, revision)
         if (js_open and edited.get("ok") and isinstance(edited.get("script"), Mapping) and not asks_for_pine(words)
-                and door_self_verify.chart_cannot_draw((trace.get("script") or {}).get("verify_findings"))
+                and (door_self_verify.chart_cannot_draw((trace.get("script") or {}).get("verify_findings"))
+                     or ruled.not_known)
                 and another_call_fits() and not (cancelled is not None and cancelled.is_set())):
             trace["withheld_to_js"] = True
             trace["handed_off"] = True

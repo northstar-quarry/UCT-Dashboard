@@ -36,6 +36,20 @@ What the door knows of the carried script is its source alone (`definition_conve
 rides with it), so "did it draw" is one run of the same check on that source (`door_self_verify.verify_pine`: an engine
 run, no model call), made only when the edited script does not draw. A check that did not run is "not known": (b).
 
+⭐⭐ (2026-12-24, offline replay of the rig drive of f764e6b1) AN EDIT WHOSE OWN CHECK DID NOT RUN IS NOT KNOWN TO DRAW.
+An empty findings list was read as "draws": three follow-ups shipped Pine whose check had stopped on another symbol's
+data, the chart drew none of it, and master had sent the same follow-ups to a JavaScript rewrite that drew. So:
+
+  (d) on a follow-up this module took from the intent read (``pine_followup_read``: master wrote those in JavaScript),
+      an edit whose check did not run (no ``verified`` on the answer) is handed to the JavaScript lane as (b), said with
+      `CANNOT_RUN_UNKNOWN_LINE` (`not_known`). The carried script is NOT checked for it: nothing a pass of the original
+      could show makes the edit drawable. The check ran on the original's source with the same chart, bars, store
+      and engine that could not run the edit, so the gap is the edit's own (a new symbol read, a form the check cannot
+      run), and the outcome cannot depend on that run, so it would cost an engine run for nothing. Where no rewrite
+      is made (Pine asked by name, no call left, the rewrite failed) the Pine edit ships with the lane's own "could not
+      test" line (`door_self_verify.SELF_CHECK_UNFINISHED_LINE`), never as checked (`pine_followup_unchecked`). A plain
+      edit (one the intent read itself took as an edit) is untouched: as on master, it ships as the lane wrote it.
+
 Kill switch: ``DOOR_PINE_FOLLOWUP=off`` (the routing and the replies exactly as before). ⛔ NEVER RAISES.
 """
 from __future__ import annotations
@@ -188,13 +202,18 @@ class Ruling:
     anything that is not a script answer, and on any error: every method then returns what it was given."""
 
     def __init__(self, live: bool = False, after: int = 0, before: Optional[int] = None, checked: bool = False,
-                 named: str = "", prior: Any = None, tags: Any = None, trace: Any = None) -> None:
+                 named: str = "", prior: Any = None, tags: Any = None, trace: Any = None, unknown: bool = False) -> None:
         self.live, self.after, self.before, self.checked, self.named = live, after, before, checked, named
-        self.prior, self.tags, self.trace = prior, list(tags or []), trace
+        self.prior, self.tags, self.trace, self.unknown = prior, list(tags or []), trace, unknown
 
     def _count(self, route: str) -> None:
         if isinstance(self.trace, dict):
             self.trace[route] = True
+
+    @property
+    def not_known(self) -> bool:
+        """(d) a follow-up taken from the intent read whose edit's check did not run: it is not known to draw."""
+        return self.live and self.unknown
 
     @property
     def not_applied(self) -> bool:
@@ -252,6 +271,24 @@ class Ruling:
         if self.live:
             self._count("pine_followup_undrawn" if self.after else
                         "pine_followup_edit" if self.checked else "pine_followup_unchecked")
+        if self.not_known:
+            return untested(edited)
+        return edited
+
+
+def untested(edited: Any) -> Any:
+    """(d) the Pine answer with the lane's own "could not test" line (`door_self_verify.SELF_CHECK_UNFINISHED_LINE`),
+    once. ``edited`` itself when it cannot be written. Never raises."""
+    try:
+        from api.services import door_self_verify as dsv
+        from api.services import script_conversation as sc
+        reply = edited.get("reply")
+        if not isinstance(reply, str) or dsv.SELF_CHECK_UNFINISHED_LINE in reply:
+            return edited
+        said = sc.said_with_line(reply, dsv.SELF_CHECK_UNFINISHED_LINE)
+        env = edited.get("envelope")
+        return {**edited, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+    except Exception:                              # noqa: BLE001 -- the answer as written
         return edited
 
 
@@ -272,7 +309,9 @@ def ruling(prior: Any, edited: Any, words: Any, chart: Any, user_id: Any = None,
         after = _level(tags)
         checked = isinstance(edited.get("verified"), Mapping)
         if not after:
-            return Ruling(True, 0, None, checked, "", prior, tags, trace)
+            # (d) no finding, and no check either, on a follow-up taken from the intent read: not known to draw
+            read = isinstance(trace, Mapping) and trace.get("pine_followup_read") is True
+            return Ruling(True, 0, None, checked, "", prior, tags, trace, unknown=read and not checked)
         verdict = door_self_verify.verify_pine(prior["source"], words, chart,
                                                runtime_permitted=runtime_definitions.pane_permitted(None, user_id))
         if not verdict.ran:
