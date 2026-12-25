@@ -1,8 +1,9 @@
 // Which bar the chart menu's report row means, and what is sent about it (Release 4 spec B3, C1, C2).
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const door = vi.hoisted(() => ({ openReport: vi.fn() }))
-vi.mock('../feedbackDoor', () => ({ openReport: door.openReport }))
+const door = vi.hoisted(() => ({ openReport: vi.fn(), mounted: true }))
+// the real door, with the one call this feature makes recorded and the "is a report panel mounted" answer this file's to give
+vi.mock('../feedbackDoor', async (importOriginal) => ({ ...(await importOriginal()), openReport: door.openReport, feedbackMenuMounted: () => door.mounted }))
 
 import { toChartTime } from './barTime'
 import { HELD_MEMORY_MS, buildBarReport, chartReportItem, markersCarryAmounts, pickReportBar, seriesItemToBar, withReportRow } from './barReport'
@@ -11,7 +12,7 @@ const utc = (iso) => Math.floor(Date.parse(iso) / 1000)
 const T_1030 = utc('2026-12-22T15:30:00Z')            // Dec 22 10:30 in New York
 const DAY = utc('2026-12-22T00:00:00Z')
 
-beforeEach(() => { door.openReport.mockClear() })
+beforeEach(() => { door.openReport.mockClear(); door.mounted = true })
 
 describe('seriesItemToBar: one drawn item, as the bar that is reported', () => {
   it('a number is intraday chart time (New York wall clock): it comes back as UTC seconds, winter and summer', () => {
@@ -88,15 +89,15 @@ describe('pickReportBar: which bar a press means (B3)', () => {
   it('1. the bar under the crosshair wins, from a right click and from the door alike', () => {
     const series = seriesOf(SLOTS)
     expect(pickReportBar({ hovered, held, heldAt: NOW - 1000, door: false, series, logical: 4, now: NOW }))
-      .toEqual({ bar: hovered, pick: 'pointed', newest: false })
+      .toEqual({ bar: hovered, pick: 'pointed', newest: false, ageMs: 0 })
     expect(pickReportBar({ hovered, held, heldAt: NOW - 1000, door: true, series, logical: 4, now: NOW }))
-      .toEqual({ bar: hovered, pick: 'pointed', newest: false })
+      .toEqual({ bar: hovered, pick: 'pointed', newest: false, ageMs: 0 })
   })
 
   it('2. from the door: the bar last held on, 30 seconds ago or less', () => {
     const series = seriesOf(SLOTS)
     expect(pickReportBar({ hovered: null, held, heldAt: NOW - 5000, door: true, series, now: NOW }))
-      .toEqual({ bar: held, pick: 'held', newest: false })
+      .toEqual({ bar: held, pick: 'held', newest: false, ageMs: 5000 })      // its values are as old as the hold
     expect(HELD_MEMORY_MS).toBe(30000)
     expect(pickReportBar({ held, heldAt: NOW - 30000, door: true, series, now: NOW }).pick).toBe('held')      // exactly 30 s: still held
   })
@@ -104,7 +105,7 @@ describe('pickReportBar: which bar a press means (B3)', () => {
   it('4. from the door, held too long ago: the newest drawn bar, past the empty slots at the right edge', () => {
     const series = seriesOf(SLOTS)
     const got = pickReportBar({ held, heldAt: NOW - 30001, door: true, series, now: NOW })
-    expect(got).toEqual({ bar: { t: secOf('2026-12-22'), o: 12, h: 14, l: 11, c: 13 }, pick: 'newest', newest: true })
+    expect(got).toEqual({ bar: { t: secOf('2026-12-22'), o: 12, h: 14, l: 11, c: 13 }, pick: 'newest', newest: true, ageMs: 0 })
     expect(series.calls).toContainEqual([1e9, -1])
   })
 
@@ -128,7 +129,7 @@ describe('pickReportBar: which bar a press means (B3)', () => {
 
   it('3. no crosshair yet: the drawn bar at the pointer, its logical index rounded', () => {
     const series = seriesOf(SLOTS)
-    expect(pickReportBar({ series, logical: 0.6, now: NOW })).toEqual({ bar: { t: secOf('2026-12-18'), o: 10, h: 12, l: 9, c: 11 }, pick: 'pointed', newest: false })
+    expect(pickReportBar({ series, logical: 0.6, now: NOW })).toEqual({ bar: { t: secOf('2026-12-18'), o: 10, h: 12, l: 9, c: 11 }, pick: 'pointed', newest: false, ageMs: 0 })
     expect(series.calls).toContainEqual([1, 0])
     expect(pickReportBar({ series: seriesOf(SLOTS), logical: 4.2, now: NOW })).toMatchObject({ pick: 'pointed', newest: true })
   })
@@ -147,7 +148,7 @@ describe('pickReportBar: which bar a press means (B3)', () => {
   it('a crosshair on a line chart has no close of its own: the series is read instead', () => {
     const line = seriesOf([{ time: '2026-12-21', value: 12 }, { time: '2026-12-22', value: 13 }])
     const got = pickReportBar({ hovered: { t: secOf('2026-12-21'), o: undefined, h: undefined, l: undefined, c: undefined }, series: line, logical: 0, now: NOW })
-    expect(got).toEqual({ bar: { t: secOf('2026-12-21'), o: undefined, h: undefined, l: undefined, c: 12 }, pick: 'pointed', newest: false })
+    expect(got).toEqual({ bar: { t: secOf('2026-12-21'), o: undefined, h: undefined, l: undefined, c: 12 }, pick: 'pointed', newest: false, ageMs: 0 })
   })
 
   describe('a line or area chart: the crosshair gives the time and no price, so the bar is read off the series by its time', () => {
@@ -158,34 +159,34 @@ describe('pickReportBar: which bar a press means (B3)', () => {
     it('under the crosshair: that bar, whatever the pointer index says', () => {
       // the index points at Dec 22; the crosshair is on Dec 18
       expect(pickReportBar({ hovered: bare('2026-12-18'), series: seriesOf(LINE), logical: 4, now: NOW }))
-        .toEqual({ bar: drawn('2026-12-18', 11), pick: 'pointed', newest: false })
+        .toEqual({ bar: drawn('2026-12-18', 11), pick: 'pointed', newest: false, ageMs: 0 })
       expect(pickReportBar({ hovered: bare('2026-12-22'), series: seriesOf(LINE), logical: 0, door: true, now: NOW }))
-        .toEqual({ bar: drawn('2026-12-22', 13), pick: 'pointed', newest: true })
+        .toEqual({ bar: drawn('2026-12-22', 13), pick: 'pointed', newest: true, ageMs: 0 })
     })
 
     it('from the door: the bar last held on is reported, not the newest', () => {
       expect(pickReportBar({ held: bare('2026-12-17'), heldAt: NOW - 4000, door: true, series: seriesOf(LINE), now: NOW }))
-        .toEqual({ bar: drawn('2026-12-17', 10), pick: 'held', newest: false })
+        .toEqual({ bar: drawn('2026-12-17', 10), pick: 'held', newest: false, ageMs: 0 })      // read off the series now, not when it was held
     })
 
     it('held too long ago: still the newest', () => {
       expect(pickReportBar({ held: bare('2026-12-17'), heldAt: NOW - HELD_MEMORY_MS - 1, door: true, series: seriesOf(LINE), now: NOW }))
-        .toEqual({ bar: drawn('2026-12-22', 13), pick: 'newest', newest: true })
+        .toEqual({ bar: drawn('2026-12-22', 13), pick: 'newest', newest: true, ageMs: 0 })
     })
 
     it('a time the series does not draw (an empty slot, a bar since gone): the next rule', () => {
       expect(pickReportBar({ held: bare('2026-12-19'), heldAt: NOW - 4000, door: true, series: seriesOf(LINE), now: NOW }))
-        .toEqual({ bar: drawn('2026-12-22', 13), pick: 'newest', newest: true })
+        .toEqual({ bar: drawn('2026-12-22', 13), pick: 'newest', newest: true, ageMs: 0 })
       expect(pickReportBar({ hovered: bare('2026-12-23'), series: seriesOf(LINE), logical: 3, now: NOW }))
-        .toEqual({ bar: drawn('2026-12-21', 12), pick: 'pointed', newest: false })
+        .toEqual({ bar: drawn('2026-12-21', 12), pick: 'pointed', newest: false, ageMs: 0 })
       expect(pickReportBar({ hovered: bare('2026-12-16'), series: seriesOf(LINE), logical: 0, now: NOW }))
-        .toEqual({ bar: drawn('2026-12-17', 10), pick: 'pointed', newest: false })
+        .toEqual({ bar: drawn('2026-12-17', 10), pick: 'pointed', newest: false, ageMs: 0 })
     })
 
     it('a series that cannot list its rows: the next rule, and nothing is thrown', () => {
       const broken = { ...seriesOf(LINE), data() { throw new Error('disposed') } }
       expect(pickReportBar({ held: bare('2026-12-17'), heldAt: NOW - 4000, door: true, series: broken, now: NOW }))
-        .toEqual({ bar: drawn('2026-12-22', 13), pick: 'newest', newest: true })
+        .toEqual({ bar: drawn('2026-12-22', 13), pick: 'newest', newest: true, ageMs: 0 })
       const none = { dataByIndex: seriesOf(LINE).dataByIndex }
       expect(pickReportBar({ held: bare('2026-12-17'), heldAt: NOW - 4000, door: true, series: none, now: NOW }).pick).toBe('newest')
     })
@@ -204,8 +205,8 @@ describe('pickReportBar: which bar a press means (B3)', () => {
     ['a series whose reads throw', { dataByIndex() { throw new Error('disposed') } }],
     ['a series without dataByIndex', {}],
   ])('the series gives nothing (%s): the menu\'s own bar, pick nearest', (_name, series) => {
-    expect(pickReportBar({ series, logical: 1, fallback: own, now: NOW })).toEqual({ bar: own, pick: 'nearest', newest: false })
-    expect(pickReportBar({ series, door: true, fallback: own, now: NOW })).toEqual({ bar: own, pick: 'nearest', newest: false })
+    expect(pickReportBar({ series, logical: 1, fallback: own, now: NOW })).toEqual({ bar: own, pick: 'nearest', newest: false, ageMs: 0 })
+    expect(pickReportBar({ series, door: true, fallback: own, now: NOW })).toEqual({ bar: own, pick: 'nearest', newest: false, ageMs: 0 })
   })
 
   it('the menu\'s own bar may carry its time as a date or an ISO instant', () => {
@@ -214,7 +215,7 @@ describe('pickReportBar: which bar a press means (B3)', () => {
   })
 
   it('no logical index (the chart has no scale yet): the menu\'s own bar', () => {
-    expect(pickReportBar({ series: seriesOf(SLOTS), logical: null, fallback: own, now: NOW })).toEqual({ bar: own, pick: 'nearest', newest: false })
+    expect(pickReportBar({ series: seriesOf(SLOTS), logical: null, fallback: own, now: NOW })).toEqual({ bar: own, pick: 'nearest', newest: false, ageMs: 0 })
     expect(pickReportBar({ series: seriesOf(SLOTS), logical: NaN, fallback: own, now: NOW }).pick).toBe('nearest')
   })
 
@@ -283,28 +284,47 @@ describe('buildBarReport: what is sent (C2)', () => {
     expect(buildBarReport({ ...base, volBars: [{ t: T_1030, v: 0 }] }).vol).toBe(0)                 // a real zero is kept
   })
 
-  it('forming, minutes: now is before the bar\'s end', () => {
-    expect(buildBarReport({ ...base, nowSec: T_1030 + 299 }).forming).toBe(true)
-    expect(buildBarReport({ ...base, nowSec: T_1030 + 300 }).forming).toBe(false)
-    expect(buildBarReport({ ...base, tf: '60', nowSec: T_1030 + 3599 }).forming).toBe(true)
-    expect(buildBarReport({ ...base, tf: '60', nowSec: T_1030 + 3600 }).forming).toBe(false)
-    expect(buildBarReport({ ...base, nowSec: undefined }).forming).toBe(false)
+  it('forming, minutes: the newest bar, and its period had not ended when its values were captured', () => {
+    const live = { ...base, newest: true }
+    expect(buildBarReport({ ...live, nowSec: T_1030 + 299 }).forming).toBe(true)
+    expect(buildBarReport({ ...live, nowSec: T_1030 + 300 }).forming).toBe(false)
+    expect(buildBarReport({ ...live, tf: '60', nowSec: T_1030 + 3599 }).forming).toBe(true)
+    expect(buildBarReport({ ...live, tf: '60', nowSec: T_1030 + 3600 }).forming).toBe(false)
+    expect(buildBarReport({ ...live, nowSec: undefined }).forming).toBe(false)
+    // not the newest drawn bar: never forming, whatever the clock says
+    expect(buildBarReport({ ...base, newest: false, nowSec: T_1030 + 10 }).forming).toBe(false)
   })
 
-  it('forming, daily: the bar\'s date is today in New York, or later', () => {
+  it('forming, daily: until 20:15 in New York on the bar\'s own date, and only the newest bar', () => {
     const day = { ...base, tf: 'D', bar: { ...bar, t: DAY }, newest: true }
     expect(buildBarReport({ ...day, nowSec: utc('2026-12-22T16:00:00Z') }).forming).toBe(true)      // 11:00 in New York that day
-    expect(buildBarReport({ ...day, nowSec: utc('2026-12-23T01:00:00Z') }).forming).toBe(true)      // 20:00 in New York, still Dec 22 there
-    expect(buildBarReport({ ...day, nowSec: utc('2026-12-23T16:00:00Z') }).forming).toBe(false)     // the next day
-    expect(buildBarReport({ ...day, newest: false, nowSec: utc('2026-12-22T16:00:00Z') }).forming).toBe(true)   // the date decides, not "newest"
+    expect(buildBarReport({ ...day, nowSec: utc('2026-12-23T01:14:59Z') }).forming).toBe(true)      // 20:14:59 in New York
+    expect(buildBarReport({ ...day, nowSec: utc('2026-12-23T01:15:00Z') }).forming).toBe(false)     // 20:15: the day's bar is finished
+    expect(buildBarReport({ ...day, nowSec: utc('2026-12-23T02:30:00Z') }).forming).toBe(false)     // 21:30 in New York, still Dec 22 there
+    expect(buildBarReport({ ...day, newest: false, nowSec: utc('2026-12-22T16:00:00Z') }).forming).toBe(false)
   })
 
-  it('forming, weeks and months and counted days: only the newest drawn bar', () => {
-    for (const tf of ['W', 'M', '2D', '3W']) {
-      const week = { ...base, tf, bar: { ...bar, t: DAY }, nowSec: utc('2026-12-22T16:00:00Z') }
-      expect(buildBarReport({ ...week, newest: true }).forming, tf).toBe(true)
-      expect(buildBarReport({ ...week, newest: false }).forming, tf).toBe(false)
-    }
+  it('forming, weeks and months and counted days: the clock, not "the newest drawn bar"', () => {
+    const at = (tf, date, now, newest = true) => buildBarReport({ ...base, tf, bar: { ...bar, t: secOf(date) }, nowSec: utc(now), newest }).forming
+    // the week of Dec 14 to 18 ends on Friday the 18th at 20:15 in New York
+    expect(at('W', '2026-12-14', '2026-12-18T20:00:00Z')).toBe(true)
+    expect(at('W', '2026-12-14', '2026-12-19T15:00:00Z')).toBe(false)       // Saturday: the newest weekly bar is a finished bar
+    expect(at('W', '2026-12-18', '2026-12-19T15:00:00Z')).toBe(false)       // the same week, dated by its Friday
+    // December ends on Thursday the 31st at 20:15
+    expect(at('M', '2026-12-01', '2026-12-31T20:00:00Z')).toBe(true)
+    expect(at('M', '2026-12-01', '2027-01-02T15:00:00Z')).toBe(false)       // Saturday January 2: December's bar is finished
+    // a 2 day bar from Monday the 21st ends on Tuesday at 20:15
+    expect(at('2D', '2026-12-21', '2026-12-22T16:00:00Z')).toBe(true)
+    expect(at('2D', '2026-12-21', '2026-12-23T01:15:00Z')).toBe(false)
+    for (const tf of ['W', 'M', '2D', '3W']) expect(at(tf, '2026-12-21', '2026-12-22T16:00:00Z', false), tf).toBe(false)
+  })
+
+  it('forming is judged when the values were captured, not at the press (a bar held on, then reported)', () => {
+    const live = { ...base, newest: true }
+    // held 20 seconds before the press, and the bar ended 10 seconds before the press: these are a forming bar's values
+    expect(buildBarReport({ ...live, nowSec: T_1030 + 310, capturedSec: T_1030 + 290 }).forming).toBe(true)
+    expect(buildBarReport({ ...live, nowSec: T_1030 + 310 }).forming).toBe(false)
+    expect(buildBarReport({ ...live, nowSec: T_1030 + 310, capturedSec: T_1030 + 300 }).forming).toBe(false)
   })
 
   it('the switches are real booleans; the style is one of the six or left out; an unknown pick is "pointed"', () => {
@@ -362,6 +382,34 @@ describe('chartReportItem: the row a menu draws', () => {
     }])
     expect(door.openReport.mock.calls[0][0].returnTo).toBe(returnTo)
     expect('prefill' in door.openReport.mock.calls[0][0]).toBe(false)           // no prefill (B4)
+  })
+
+  it('a held bar is as old as its hold: "still forming" is judged at that moment', () => {
+    const live = { bar: picked.bar, pick: 'held', newest: true, ageMs: 20000 }
+    chartReportItem({ ...args, picked: live, nowSec: T_1030 + 310 }).onSelect()
+    expect(door.openReport.mock.calls[0][0].context.bar.forming).toBe(true)
+    door.openReport.mockClear()
+    chartReportItem({ ...args, picked: { ...live, ageMs: 0 }, nowSec: T_1030 + 310 }).onSelect()
+    expect(door.openReport.mock.calls[0][0].context.bar.forming).toBe(false)
+  })
+
+  it('no report panel on the page (a route outside the app shell): no row, since a press would do nothing', () => {
+    door.mounted = false
+    expect(chartReportItem(args)).toBeNull()
+    door.mounted = true
+    expect(chartReportItem(args)).not.toBeNull()
+  })
+
+  it('a symbol a report cannot carry: no row. The rule is the report\'s own, held to it here', async () => {
+    const { collectReportContext } = await import('../help/reportContext')
+    const sent = { v: 1, tf: '5', start: '2026-12-22T15:30:00Z', o: 134.2, h: 134.8, l: 133.9, c: 134.55, forming: false, ha: false, ext: true, style: 'candles', pick: 'held' }
+    const syms = ['NVDA', 'BRK-B', 'BRK.B', '^GSPC', 'EURUSD=X', 'X:BTCUSD', 'SPY/QQQ', 'nvda', '$IDX:AI', 'MY:NAME_X', 'SECTOR:XLK@AAPL', 'NV DA', 'A'.repeat(24), 'A'.repeat(25)]
+    for (const sym of syms) {
+      // the row is offered exactly when the report's context would keep the bar under that symbol
+      const kept = collectReportContext({ symbol: sym, bar: { ...sent, sym } }).bar
+      expect(!!chartReportItem({ ...args, sym }), sym).toBe(!!kept && kept.sym === sym.trim().toUpperCase())
+    }
+    expect(syms.filter((sym) => chartReportItem({ ...args, sym }))).toEqual(['NVDA', 'BRK-B', 'BRK.B', '^GSPC', 'EURUSD=X', 'X:BTCUSD', 'SPY/QQQ', 'nvda', 'A'.repeat(24)])
   })
 
   it('no bar, no row', () => {
@@ -436,5 +484,22 @@ describe('markersCarryAmounts: which host markers are the member\'s amounts', ()
     expect(markersCarryAmounts(null)).toBe(false)
     expect(markersCarryAmounts(undefined)).toBe(false)
     expect(markersCarryAmounts('BUY 100')).toBe(false)
+  })
+
+  it('one array is read once: the chart asks on every render, and the answer is kept for that array', () => {
+    let reads = 0
+    const counted = (text) => ({ get text() { reads += 1; return text } })
+    const markers = [counted('BOUGHT'), counted('SELL Win')]
+    expect(markersCarryAmounts(markers)).toBe(false)
+    const first = reads
+    expect(first, 'NON-VACUITY: the markers were read').toBeGreaterThan(0)
+    expect(markersCarryAmounts(markers)).toBe(false)
+    expect(reads).toBe(first)
+    // another array with the same markers is read again
+    expect(markersCarryAmounts([...markers])).toBe(false)
+    expect(reads).toBe(first * 2)
+    // and so is the same array once a trade has been added to it
+    markers.push({ text: 'BUY 100' })
+    expect(markersCarryAmounts(markers)).toBe(true)
   })
 })

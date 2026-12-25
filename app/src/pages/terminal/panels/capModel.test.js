@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 // CAP's pure half: the URLs, the failures (the switched-off 404 told from "not held"), the line breaking at a gap
 // (never 0), the gap reasons in words, the structure, and the headline from /latest.
 import { describe, it, expect } from 'vitest'
@@ -83,5 +86,19 @@ describe('CAP reads the answer', () => {
       { start: '2031-03-01', end: '2031-03-02', reason: 'A', days: 2 },
     ])
     expect(g.map((x) => [x.reason, x.runs, x.days])).toEqual([['B', 1, 7], ['A', 2, 4]])
+  })
+})
+
+// 2026-12-25: `PTIV CAP` read "held back (REGISTERED_ISSUANCE_EXCEEDS_SHARE_STATE)". The server's own list is the list.
+describe('every reason the build can give has plain words', () => {
+  const py = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../../api/services/marketcap/reasons.py'), 'utf8')
+  const value = Object.fromEntries([...py.matchAll(/^([A-Z_]+) = "([A-Z_]+)"/gm)].map((m) => [m[1], m[2]]))
+  const codes = py.match(/REASON_CODES = \(([^)]*)\)/)[1].split(',').map((n) => n.trim()).filter(Boolean).map((n) => value[n])
+  it('reads the server list', () => {
+    expect(codes.length).toBeGreaterThan(25)
+    expect(codes.every(Boolean)).toBe(true)
+  })
+  it.each(codes)('%s', (code) => {
+    expect(gapWords(code)).not.toMatch(/[A-Z]{3,}_|^held back \(/)
   })
 })

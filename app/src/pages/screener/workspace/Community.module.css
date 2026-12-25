@@ -16,8 +16,10 @@
 .card .names { color: var(--scr-rest); }
 .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; padding-top: 9px; }
 .main, .quiet { flex: none; min-height: 30px; padding: 0 12px; border: 0; border-radius: 8px; font-weight: 600 !important; }
-.main { background: var(--scr-bright); color: var(--scr-menu); }
-.quiet { background: var(--scr-soft-hi); color: var(--scr-bright); }
+.main { background: var(--scr-soft-top-hi); color: var(--scr-bright); }
+.quiet { background: var(--scr-soft); color: var(--scr-text); }
+.main:not(:disabled):hover { background: var(--scr-selected); }
+.quiet:not(:disabled):hover { background: var(--scr-soft-hi); color: var(--scr-bright); }
 .link { min-height: 30px; padding: 0 4px; border: 0; background: none; color: var(--scr-dim); }
 .link:hover { color: var(--scr-bright); }
 .done { font-size: 12px; color: var(--scr-dim); }

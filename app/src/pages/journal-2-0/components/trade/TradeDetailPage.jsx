@@ -491,19 +491,21 @@ export default function TradeDetailPage() {
   // effect is. The ref (not the raw closed-over values) is required because
   // a cleanup registered with an empty dependency array only ever sees the
   // values captured at mount unless read through a ref kept current on every
-  // render. Deliberately scoped to true unmount only — the SEPARATE reseed
-  // effect above (keyed on `trade?.id`) already owns prev/next's per-trade
-  // draft reset and is not touched by this fix.
+  // render. It runs on unmount AND when `id` changes: Previous / Next reuse
+  // this page, the reseed effect above replaces the draft, and an iPhone keeps
+  // the box focused through a tap on a button, so no blur saves it first. A
+  // cleanup runs before the effect that updates the ref, so it still holds the
+  // trade being left. `id: null` while a trade loads: no draft belongs to it.
   const notesFlushRef = useRef({ draft: '', saved: '', id: null })
   useEffect(() => {
-    notesFlushRef.current = { draft: notesDraft, saved: trade?.notes || '', id }
+    notesFlushRef.current = { draft: notesDraft, saved: trade?.notes || '', id: trade ? id : null }
   })
   useEffect(() => () => {
     const { draft, saved, id: flushId } = notesFlushRef.current
     if (flushId && draft !== saved) {
       patchJson(`/api/j2/trades/${encodeURIComponent(flushId)}`, { notes: draft }).catch(() => {})
     }
-  }, [])
+  }, [id])
 
   const backTo = `/journal?j2tab=journal${location.search ? `&${location.search.slice(1)}` : ''}`
 

@@ -173,7 +173,7 @@ export default function PhoneWorkspace({ modeTabs = null }) {
   const addedNow = useRef(false)
   const adds = fn => (...a) => { addedNow.current = true; fn(...a) }
   const place = {
-    fits: type => TYPES.includes(type) && !!roomInColumn(board.widgets), newList: adds(opts => add(RESULTS, opts)), add: adds(add), formula: setFormula, newBoard: adds(openMade), roomForBoard: workspace.boards.length < MAX_BOARDS,
+    fits: type => TYPES.includes(type) && !!roomInColumn(board.widgets), newList: adds(opts => add(RESULTS, opts)), add: adds(add), formula: setFormula, newBoard: adds(openMade), say, roomForBoard: workspace.boards.length < MAX_BOARDS,
     done: () => { if (!addedNow.current) showList(); addedNow.current = false },
   }
   const openScan = scan => {

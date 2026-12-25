@@ -872,11 +872,16 @@ def _scan_clauses(f, clauses, params, scan_joins):
     # ONE batched read for every hash (the primitive's own contract: meta()
     # and this request path both run on the one shared loop — no N+1).
     covered = scan_store.latest_coverage_for(hashes, scan_store.SCAN_JOIN_TF)
+    own = {r.get("handle") for r in f.get("own") or [] if isinstance(r, dict)}
     for h in hashes:
         latest = (covered.get(h) or {}).get("as_of")
         if latest is None:
             # Never swept (withheld is indistinguishable at the store, by
             # design): INERT and disclosed, per spec §4(c).
+            # One of the member's own words (own_rules.py) is run when its list is opened: until then it has found nothing, and the
+            # list is empty, never the whole market.
+            if h in own:
+                clauses.append("0")
             if scan_joins is not None:
                 scan_joins.append({"def_hash": h, "as_of": None, "applied": False})
             continue

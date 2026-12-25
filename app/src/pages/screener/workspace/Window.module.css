@@ -1,0 +1,13 @@
+/* The frame of a window the board opens (Create, Community boards, the help pages): the shared Sheet in the Signature
+   window look, as Widget settings and Chart settings wear it. Colours: focus/FocusMenus.module.css. */
+.window[data-sheet-panel] { background: var(--scr-menu); border-color: var(--scr-outline); box-shadow: var(--scr-shadow-window); overflow: hidden; }
+.window [data-sheet-head] { border-bottom-color: var(--scr-line); }
+.window [data-sheet-head] > div { font: 600 15px/1.4 var(--font-sans); color: var(--scr-bright); }
+
+@media (min-width: 1025px) {
+  .window [data-sheet-head] { padding: 12px 14px 12px var(--space-lg); }
+  .window [data-sheet-head] > button { min-width: 28px; min-height: 28px; margin: 0; border-radius: 7px; background: var(--scr-soft); color: var(--scr-dim); font-size: 20px; }
+  .window [data-sheet-head] > button:hover { background: var(--scr-soft-hi); color: var(--scr-bright); }
+  /* Create fills in as it is read: its top stays where it opened, and only the bottom edge moves. */
+  .fromTop[data-sheet-panel] { align-self: flex-start; margin-top: 7vh; max-height: 82vh; }
+}

@@ -23,6 +23,12 @@ string and a fragment are cut first (search words, share and login tokens ride t
 ⛔ THE WORK NEVER GROWS WITH WHAT IS SENT. Every list is cut to its item count before an item is looked at,
 and every string is sliced before a pattern runs.
 
+⛔ A REPORTED BAR IS CLEANED HERE AND NOTHING ELSE HAPPENS TO IT (Release 4, "Report this bar"). `clean_bar`
+keeps one bar of one public symbol in the declared shape, or drops it whole: a bar that is off the shape never
+costs the member their report. It rides out of `clean_context` under "bar" and the store keeps it beside the
+context (report_context.payload_json), never in client_json. This module imports nothing from the bars, the
+providers or the audit, and a test holds it to that: storing a bar reads no price and asks nobody.
+
 Pure: this module opens no database and makes no network call of its own. `server_context` asks
 `client_errors.count_for_user`, which never raises, and reads the plan the caller resolved.
 """
@@ -32,6 +38,7 @@ import json
 import math
 import re
 import time
+from datetime import datetime
 from typing import Any
 
 from api.services import client_errors
@@ -66,6 +73,20 @@ _AT_MAX = 10 ** 13               # a clock in seconds or in milliseconds, with r
 #   unavailable  the browser cannot take one                 none         not offered, or not asked for
 # It says what the panel HELD when Send was pressed. Whether a picture was stored is report_context.attachment_id.
 SHOT_WORDS = ("page", "chosen", "removed", "slow", "unavailable", "none")
+
+# Release 4, `bar`: the one bar a member pointed at ("Report this bar"), as their chart drew it.
+#   {"v": 1, "sym": "NVDA", "tf": "5", "start": "2026-12-22T15:30:00Z", "o": 134.2, "h": 134.8, "l": 133.9,
+#    "c": 134.55, "vol": 1200000, "forming": false, "ha": false, "ext": true, "style": "candles", "pick": "pointed"}
+# `tf` is the chart's timeframe CODE: digits (minutes), or D, W, M with an optional count in front. `start` is UTC
+# to the second with Z for a code of digits only, and the drawn date for every other code.
+BAR_V = 1
+BAR_PRICE_MAX = 1e9                       # the absolute value of a price
+BAR_VOLUME_MAX = 1e13
+BAR_STYLES = ("candles", "hollow", "hlc", "bars", "line", "area")
+BAR_PICKS = ("pointed", "held", "nearest", "newest")
+BAR_YEARS = (1970, 2100)
+_BAR_TF = re.compile(r"\d{1,8}|\d{0,7}[DWM]", re.ASCII)
+_BAR_START = re.compile(r"\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}Z)?", re.ASCII)
 
 
 def _text(value: Any, cap: int) -> str:
@@ -185,22 +206,97 @@ def encoded(context: dict) -> str:
     return json.dumps(context, ensure_ascii=False, separators=(",", ":"))
 
 
+def _bar_number(value: Any, low: float, high: float):
+    """A number a chart sent: an int or a float (never a bool), finite, from `low` to `high`. None otherwise."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value if low <= value <= high else None
+
+
+def _bar_start(value: Any, intraday: bool) -> str:
+    """When the bar started, in the ONE form its timeframe has: UTC to the second with Z for a code of digits
+    only ("2026-12-22T15:30:00Z"), the drawn date for every other code ("2026-12-22"). It must be a real date
+    from 1970 to 2100. "" for anything else, the other code's form included."""
+    if not isinstance(value, str) or len(value) > 20:
+        return ""
+    form = _BAR_START.fullmatch(value)
+    if not form or bool(form.group(1)) != intraday:
+        return ""
+    try:
+        when = datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ" if intraday else "%Y-%m-%d")
+    except ValueError:
+        return ""
+    return value if BAR_YEARS[0] <= when.year <= BAR_YEARS[1] else ""
+
+
+def clean_bar(raw: Any) -> dict | None:
+    """The bar a member pointed at, in the declared shape (the note above BAR_V), or None. Never raises.
+
+    ⛔ ANYTHING OFF THE SHAPE DROPS THE WHOLE BAR, NEVER THE REPORT, and never a part of it that would then
+    read as another bar: a symbol that is not one, a timeframe that is not a code the chart has, a start in
+    the wrong form for its timeframe or that is no real date, a close that is not a finite number in range.
+    `o`, `h`, `l` are kept together or not at all (a line chart draws the close only). A bad `vol` is dropped
+    alone. `forming`, `ha` and `ext` are always present and true only for a JSON true. `style` is kept when it
+    is one of the six chart styles; `pick` is one of the four ways a bar is picked, else "pointed". Every other
+    key is dropped. What is kept is about 300 bytes at most: every string and number in it is capped."""
+    try:
+        if not isinstance(raw, dict):
+            return None
+        sym = _matching(raw.get("sym"), _SYMBOL, 24)
+        tf = _matching(raw.get("tf"), _BAR_TF, 8)
+        if not sym or not tf:
+            return None
+        start = _bar_start(raw.get("start"), tf.isdigit())
+        close = _bar_number(raw.get("c"), -BAR_PRICE_MAX, BAR_PRICE_MAX)
+        if not start or close is None:
+            return None
+        bar: dict[str, Any] = {"v": BAR_V, "sym": sym, "tf": tf, "start": start}
+        drawn = [_bar_number(raw.get(k), -BAR_PRICE_MAX, BAR_PRICE_MAX) for k in ("o", "h", "l")]
+        if all(n is not None for n in drawn):
+            bar.update(zip(("o", "h", "l"), drawn))
+        bar["c"] = close
+        vol = _bar_number(raw.get("vol"), 0, BAR_VOLUME_MAX)
+        if vol is not None:
+            bar["vol"] = vol
+        for flag in ("forming", "ha", "ext"):
+            bar[flag] = raw.get(flag) is True
+        style = raw.get("style")
+        if isinstance(style, str) and style in BAR_STYLES:
+            bar["style"] = style
+        pick = raw.get("pick")
+        bar["pick"] = pick if isinstance(pick, str) and pick in BAR_PICKS else BAR_PICKS[0]
+        return bar
+    except Exception:  # noqa: BLE001 -- a bar never refuses a report (module header)
+        return None
+
+
 def clean_context(raw: Any, route_of=None) -> dict:
     """The browser's context, cleaned to the declared shape (module header). Unknown keys are dropped, a value
     of the wrong kind is dropped, and a key with nothing left is left out. `{}` for anything that is not a dict,
-    and for a context still over 8192 bytes after its lists are gone. `route_of`: see failed_path."""
+    and for a context still over 8192 bytes after its lists are gone. `route_of`: see failed_path.
+
+    A reported bar (`clean_bar`) rides out under "bar", on whatever is left of the rest, the empty context
+    included. It does not count against the 8192 bytes: it is small by construction and the store keeps it in a
+    column of its own (auth_service.create_ticket takes it out before client_json is written)."""
     if not isinstance(raw, dict):
         return {}
+    bar = clean_bar(raw.get("bar"))
+    out: dict = {}
     try:
-        out = _cleaned(raw, route_of)
+        cleaned = _cleaned(raw, route_of)
         for droppable in (None, "trail", "failed", "indicators"):
             if droppable:
-                out.pop(droppable, None)
-            if len(encoded(out).encode("utf-8")) <= MAX_CLIENT_BYTES:
-                return out
+                cleaned.pop(droppable, None)
+            if len(encoded(cleaned).encode("utf-8")) <= MAX_CLIENT_BYTES:
+                out = cleaned
+                break
     except Exception:  # noqa: BLE001 -- context never refuses a report (module header)
-        pass
-    return {}
+        out = {}
+    if bar:
+        out["bar"] = bar
+    return out
 
 
 def _cleaned(raw: dict, route_of=None) -> dict:

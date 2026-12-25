@@ -1562,3 +1562,105 @@ describe('the hand-off panel in the drawer (Release 5)', () => {
     expect(within(d).getByRole('button', { name: 'Take back' })).toBeInTheDocument()
   })
 })
+
+// ── Release 4: a report about one chart bar ─────────────────────────────────
+describe('the reported bar in the drawer (Release 4)', () => {
+  const BAR = { v: 1, sym: 'NVDA', tf: '5', start: '2026-12-22T15:30:00Z', o: 134.2, h: 134.8, l: 133.9, c: 134.55, vol: 1200000, forming: false, ha: false, ext: true, style: 'candles', pick: 'pointed' }
+  const LINE = 'Bar: NVDA, 5 minute, Dec 22 10:30 ET. Open 134.20, High 134.80, Low 133.90, Close 134.55, Volume 1.2M.'
+  const plain = { page_path: '/charts', page_name: 'Charts', symbol: 'NVDA', timeframe: '5', client: { page: { path: '/charts', name: 'Charts' } }, server: { client: 'web', plan: 'pro', errors_24h: 0 } }
+  const withBar = { ...plain, bar: BAR, bar_line: LINE }
+  const values = { o: '134.20', h: '134.80', l: '133.90', c: '134.55', vol: '1.2M' }
+  // The answer as the server words it for this bar (api/services/bar_report_check.py; tests/test_bar_report.py pins
+  // the same sentences, and BarCheck.test.jsx quotes them the same way). No sentence here is one the server never sends.
+  const ANSWER = {
+    verdict: 'match', reason: '', small: false, headline: 'This bar matches the provider.', caption: 'NVDA, 5 minute, Dec 22 10:30 ET', basis: 'seen',
+    columns: [
+      { key: 'seen', title: 'Member saw', values, differs: [], empty: '' },
+      { key: 'stored', title: 'Stored now', values, differs: [], empty: '' },
+      { key: 'provider', title: 'Provider', values, differs: [], empty: '' },
+    ],
+    notes: ["Stored now is this web server's copy. The member's chart may have read another copy.", 'Extended hours were showing.'],
+    reply: 'This bar matches our data provider. We checked NVDA, 5 minute, Dec 22 10:30 ET: Open 134.20, High 134.80, Low 133.90, Close 134.55, Volume 1.2M. If it still looks off on your chart, reply here and tell us what you expected to see.',
+    check_again_at: null, fix_action: null, checked_at: 1798045205,
+  }
+  let barPosts
+  /** Open R-1042 with this context. The bar check's own route is answered here; every other request is the inbox's. */
+  async function openWith(ctx) {
+    tickets = [{ id: 't1', public_no: 1042, kind: 'problem', subject: 'Chart froze', status: 'open', updated_at: '2026-12-10 11:00:00', waiting_since: null, message_count: 2 }]
+    threads = { t1: { ...thread, context: ctx, ticket: { ...thread.ticket, public_no: 1042, kind: 'problem' }, handoff: handoffView() } }
+    barPosts = []
+    const inbox = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url, init) => {
+      if (String(url).endsWith('/bar-check')) {
+        barPosts.push({ url: String(url), method: init?.method, body: init?.body })
+        return { ok: true, status: 200, json: async () => ANSWER }
+      }
+      return inbox(url, init)
+    })
+    renderInbox({})
+    fireEvent.click(await screen.findByRole('button', { name: 'Open: R-1042 Chart froze' }))
+    const d = await screen.findByRole('dialog', { name: 'Conversation' })
+    await within(d).findByText('Try now')
+    return d
+  }
+  const fold = (d) => d.querySelector('[data-what-was-sent]')
+  const panel = (d) => d.querySelector('[data-bar-check]')
+  const developers = (d) => within(d).getByRole('region', { name: 'Developers' })
+  const follows = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+  const labels = (rows) => rows.map(r => r.label)
+
+  it('a report with no bar has no Bar row and no bar check', async () => {
+    const d = await openWith(plain)
+    expect(panel(d)).toBeNull()
+    expect(within(d).queryByRole('button', { name: 'Check this bar' })).toBeNull()
+    expect([...fold(d).querySelectorAll('dt')].map(dt => dt.textContent)).toEqual(['Page', 'Symbol', 'Timeframe', 'Client', 'Plan', 'Errors in 24 hours'])
+    expect(barPosts).toEqual([])
+  })
+
+  it('"What was sent" gains a Bar row under Timeframe: the sentence the member read', async () => {
+    const d = await openWith(withBar)
+    const rows = Object.fromEntries([...fold(d).querySelectorAll('dt')].map(dt => [dt.textContent, dt.nextElementSibling.textContent]))
+    expect(Object.keys(rows)).toEqual(['Page', 'Symbol', 'Timeframe', 'Bar', 'Client', 'Plan', 'Errors in 24 hours'])
+    expect(rows.Bar).toBe('NVDA, 5 minute, Dec 22 10:30 ET. Open 134.20, High 134.80, Low 133.90, Close 134.55, Volume 1.2M.')
+    // a line that is not text adds no row
+    expect(labels(sentRows({ ...withBar, bar_line: { sym: 'NVDA' } }))).not.toContain('Bar')
+    expect(labels(sentRows({ ...withBar, bar_line: '' }))).not.toContain('Bar')
+  })
+
+  it('the check sits directly under "What was sent", above the Developers block, and asks nothing until pressed', async () => {
+    const d = await openWith(withBar)
+    expect(fold(d).nextElementSibling).toBe(panel(d))
+    expect(follows(panel(d), developers(d))).toBe(true)
+    expect(within(panel(d)).getByText(LINE)).toBeInTheDocument()
+    expect(within(panel(d)).getByRole('button', { name: 'Check this bar' })).toBeInTheDocument()
+    expect(barPosts).toEqual([])
+  })
+
+  it('"Check this bar" asks about this report; "Use this reply" fills the reply box and sends nothing', async () => {
+    const d = await openWith(withBar)
+    fireEvent.click(within(panel(d)).getByRole('button', { name: 'Check this bar' }))
+    await within(panel(d)).findByText(ANSWER.headline)
+    expect(barPosts).toEqual([{ url: '/api/auth/admin/tickets/t1/bar-check', method: 'POST', body: '{}' }])
+    const box = within(d).getByLabelText('Reply to member')
+    expect(box.value).toBe('')
+    fireEvent.click(within(panel(d)).getByRole('button', { name: 'Use this reply' }))
+    expect(box.value).toBe(ANSWER.reply)
+    expect(document.activeElement).toBe(box)
+    // Nothing went to the member, to the thread or to the developers: the only request was the check itself.
+    expect(posts).toEqual([])
+    expect(barPosts).toHaveLength(1)
+  })
+
+  it('over a half-written internal note, "Use this reply" leaves the note alone and says what to do', async () => {
+    const d = await openWith(withBar)
+    fireEvent.click(within(d).getByRole('tab', { name: 'Internal note' }))
+    fireEvent.change(within(d).getByLabelText('Internal note'), { target: { value: 'Refund was already issued' } })
+    fireEvent.click(within(panel(d)).getByRole('button', { name: 'Check this bar' }))
+    await within(panel(d)).findByText(ANSWER.headline)
+    fireEvent.click(within(panel(d)).getByRole('button', { name: 'Use this reply' }))
+    expect(within(d).getByRole('tab', { name: 'Internal note', selected: true })).toBeInTheDocument()
+    expect(within(d).getByLabelText('Internal note').value).toBe('Refund was already issued')
+    expect(within(panel(d)).getByRole('alert').textContent).toBe('Send or clear your internal note first.')
+    expect(posts).toEqual([])
+  })
+})
