@@ -6017,11 +6017,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** A PURE parse subtree → a column index. ⭐ The one place the columnar lane
    *  is invoked, and the one place `interpret` runs, so the hybrid seam is a
    *  single function rather than a habit. */
-  /** Does a resolved tree read another symbol's bars (a `sym` node, at any depth)? */
+  /** Does a resolved tree read bars that are not this chart's (a `sym` or `ltf` node, at any depth)? */
   const readsOtherSymbol = (t, depth = 0) => {
     if (!t || typeof t !== 'object' || depth > 200) return false
     if (Array.isArray(t)) return t.some((x) => readsOtherSymbol(x, depth + 1))
-    if (t.type === 'sym' || t.runOnly === true) return true
+    // (engine 155: `ltf`, the bars inside a day, which this lane's columns are never handed either: `x = request.security(…, "60", low)`, then
+    // `x[2]`, came back `na` on every bar with nothing said)
+    if (t.type === 'sym' || t.type === 'ltf' || t.runOnly === true) return true
     for (const k of Object.keys(t)) {
       const v = t[k]
       if (v && typeof v === 'object' && readsOtherSymbol(v, depth + 1)) return true
@@ -9239,6 +9241,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
 
   /** A v1-v4 `security(…)`: the same request in the older spelling. */
   const bareRequest = (node) => node.type === 'call' && node.name === 'security' && ((pineVersion >= 1 && pineVersion <= 4) || pineV1)
+  /** ⭐⭐ (engine 155) The columnar lane's refusal of a read of the bars inside a day: this lane reads more of them than that one does, and
+   *  has its own words for the rest. ⚰️ `ta.sma(request.security("AMEX:SPY", "60", low), 5)` was refused where the read alone was not. */
+  const insideDayOf = (e) => e.guard === 'pine:request' && !atObjectDoor && lowerTfServingEnabled()
+    && /\blower-tf:|timeframe argument `(?:"\d+"` is|[^`]*` is `\d+`,) a timeframe this engine has no bars for/.test(String(e.message))
+  const insideDayHere = (node) => {
+    if (atObjectDoor || inRequestValue || node.type !== 'call' || (node.name !== 'request.security' && node.name !== 'security') || isUserFn(node.name)) return false
+    try { columnOf(node, locate(node.tok)); return false } catch (e) { return !!e && (e.guard === OTHER_SYMBOL_COLUMN || insideDayOf(e)) }
+  }
   const asksBareRequest = (node, seen = new Set()) => {
     if (!node || typeof node !== 'object' || seen.has(node)) return false
     seen.add(node)
@@ -11176,15 +11186,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const LIST_UNREAD = /^(request\.(?!security(_lower_tf)?$)|(ticker|chart|strategy)\.)|^session\.(?!isfirstbar$|isfirstbar_regular$|ismarket$)|^(last_bar_time|timenow|time_tradingday)$/
   /** The first such name the expression reads, through the names it stands on and the functions it calls, or null. ⛔ Asked of the
    *  script's own words, because a function's shared body may have folded one already (a request of the chart's own bars). */
-  const unreadInList = (node, seen = new Set()) => {
+  /** (what `session.ismarket` and its kind say of a bar outside the regular session is not worked out here) */
+  const SESSION_STATE = /^session\.is/
+  const unreadInList = (node, seen = new Set(), what = LIST_UNREAD) => {
     const ofName = (name) => {
       const n = String(name)
       const own = env.get(n)
       const src = fnSourceByName.get(n) || fnSourceByName.get(n.split('.').pop())
-      if (!own && !src && LIST_UNREAD.test(n)) return n
+      if (!own && !src && what.test(n)) return n
       if (seen.has(n)) return null
       seen.add(n)
-      if (own && own.kind === 'expr') return unreadInList(own.node, seen)
+      if (own && own.kind === 'expr') return unreadInList(own.node, seen, what)
       return src ? ofTokens(src.st ? allTokensOf(src.st) : src.toks) : null
     }
     const ofTokens = (toks) => {
@@ -11194,7 +11206,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (!node || typeof node !== 'object') return null
     if ((node.type === 'name' || node.type === 'call') && node.name) { const hit = ofName(node.name); if (hit) return hit }
     for (const [k, v] of Object.entries(node)) {
-      const hit = k !== 'tok' && v && typeof v === 'object' ? unreadInList(v, seen) : null
+      const hit = k !== 'tok' && v && typeof v === 'object' ? unreadInList(v, seen, what) : null
       if (hit) return hit
     }
     return null
@@ -11285,7 +11297,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const inside = at2.type === 'call' && at2.args && at2.args.length ? argNode(at2.args[0]) : null
       return at2.type !== 'call' ? name : inside ? builtBy(inside, depth + 1) : null
     }
-    const session = reads(() => builtBy(symNode))
     const pick = (callerOpts && callerOpts.pick) || null
     // (inside another request the bars around it are that request's: `hist-check-643`)
     const longAround = inRequestValue && regionPeriod !== null && !/^\d+$/.test(regionPeriod)
@@ -11304,11 +11315,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         stop(LOWER_TF_REFUSAL.OTHER_SYMBOLS, `this script reads the bars inside a day of more than ${LOWER_TF_OTHERS_MAX} other symbols, more than this chart loads at once`)
       }
     }
+    // ⭐⭐⭐ ENGINE 155 — THIS SYMBOL IN THE EXTENDED SESSION (`hist-check-659`, `-660`: pre-market and after hours, the bars that end inside the
+    // chart's day), or in the regular one, which is what it is without saying so (`-659` a5, a7)
+    const hours = base === 'D' && !inRequestValue && lowerTfListPlace(code, base) === 'below' && !tfReachesSlot(symNode, scope) ? reads(() => reader.ownSessionOf(symNode)) : null
+    // (built with nothing changed, `ticker.new(syminfo.prefix, syminfo.ticker)`, it is this symbol: `ownSymbol`)
+    const built = hours ? null : reads(() => builtBy(symNode))
+    const session = ownSymbol && ['ticker.modify', 'ticker.new', 'tickerid'].includes(built) ? null : built
     const no = (pick ? lowerTfRefusal : lowerTfListRefusal)({ code, base, ignoreInvalid, session,
-      other: ownSymbol || named ? null : (symNode.type === 'string' ? String(symNode.value) : 'this symbol') })
+      other: ownSymbol || named || hours ? null : (symNode.type === 'string' ? String(symNode.value) : 'this symbol') })
     if (no) stop(no.code, no.why, sent)
-    const unread = unreadInList(valueNode)
-    if (unread && pick) return null   // (the request's own refusal, below)
+    const unread = unreadInList(valueNode) || (hours === 'extended' ? unreadInList(valueNode, new Set(), SESSION_STATE) : null)
+    if (unread && pick && hours !== 'extended') return null   // (the request's own refusal, below)
     if (unread) stop(LOWER_TF_REFUSAL.EXPRESSION, `the expression reads \`${unread}\`, which has not been read on TradingView inside a list of intraday bars`)
     const parts = listCallTys(node, scope)
     // ⭐⭐ ENGINE 155 — and lists of texts, colours and records (`hist-check-636` d1-f2). One value of the bars (`pick`) is whatever any
@@ -11339,7 +11356,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     const call = { type: 'call', name: node.name, tok: node.tok, args: [symNode, tfNode, valueNode].map((value) => ({ name: null, value })) }
     return admitRequest(call, scope, { ...callerOpts, pick: null, list: { stop, own, code, pick,
-      target: { own: named ? null : true, other: named ? named.ticker : null, venue: named ? named.venue : null, code: own ? null : code, live: false } } })
+      target: { own: named ? null : true, other: named ? named.ticker : null, venue: named ? named.venue : null, code: own ? null : code, live: false, ...(hours === 'extended' ? { extended: true } : {}) } } })
   }
   /** ⛔ What a list's region reads, asked of the region AS BUILT, so a function's own lines count too. The same questions,
    *  in the same order, as a plain read below the chart (`pine.js::lowerTfChildRefusal`). */
@@ -11759,11 +11776,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const bare = gapped || counted ? { ...node, args: [...positional.slice(0, 3), ...node.args.filter((x) => x && x.name && x.name !== 'gaps' && x.name !== 'calc_bars_count')] } : node
       if (bare !== node) try { targetReader.requestTargetOf(bare) } catch { return null }
       const asked = targetReader.requestCodes ? targetReader.requestCodes.get(bare) : null
-      if (!asked || asked.code) return asked
+      // (this symbol through a ticker-building call that names a session: the host's reader has no request for it)
+      const hours = !asked && !tfReachesSlot(positional[0], scope) && targetReader.ownSessionOf(argOf(positional[0]))
+      if (!hours && (!asked || asked.code)) return asked
       // (any other whole number of minutes, `"45"`: a name the shared table of timeframes does not hold)
       let text = null
       try { text = targetReader.timeframeLiteralOf(argOf(positional[1]), 0, targetReader.requestTimeframeReach()) } catch { return null }
-      return /^[1-9][0-9]{0,3}$/.test(String(text).trim()) ? { ...asked, code: String(text).trim() } : null
+      const said = String(text).trim().toUpperCase()
+      return /^[1-9][0-9]{0,3}$/.test(said) ? { ...asked, code: said } : /^[1-9][0-9]?H$/.test(said) ? { ...asked, code: String(60 * parseInt(said, 10)) } : null
     })()
     if (below && below.code && isLowerTfRequest(below.code, lanePeriod)) {
       const on = aheadOf()
@@ -12109,6 +12129,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // (engine 155: when each bar opens and closes is what lines one up with the other: `vm.js::insideRequest`)
         ...(nested || nests ? { moments: 'time' } : {}), ...(nested ? { nested: true } : {}),
         // ⭐⭐ a list of the intraday bars inside each chart bar, and how many of them back its expression reads (null: all)
+        ...(list && list.target.extended ? { extended: true } : {}),
         ...(list ? { list: true, ...(list.pick ? { pick: list.pick } : {}) } : {}),
         // ⭐ RS RATING L12 PR 2 (U-DAILY) — a daily read above an intraday chart (`pine.js`): supplied from the
         // symbol's held daily rows, each chart bar reading the session it had completed (`requestSupply.js`)
@@ -12257,6 +12278,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const touchesText = (node, scope, depth = 0, textOnly = false) => {
     if (!node || typeof node !== 'object' || depth > 24) return false
     if (holdsText(node, scope)) return true
+    // ⭐⭐ ENGINE 155 — `na(tf)` ASKS A TEXT whether it is missing (`tf = input.timeframe("")`: true of the empty text too, `hist-check-48`).
+    // ⚰️ The columnar lane refused the setting it found behind the name, and nobody asked this lane.
+    if (!atObjectDoor && node.type === 'call' && node.name === 'na' && !fnByName.has('na') && (node.args || []).length === 1) {
+      const asked = node.args[0] && node.args[0].value !== undefined ? node.args[0].value : node.args[0]
+      if (holdsText(asked, scope)) return true
+    }
     // ⭐ P3 WS-B — A NAME BOUND TO A TEXT COMPARISON touches text too: the route
     // reaches `isOne` in `plot(isOne ? 1 : x)` as a bare name, the columnar lane
     // resolves it through its binding (`isOne = str.tostring(timeframe.period)
@@ -15045,7 +15072,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // that refusal, and only where the subtree touches a colour (`touchesColour`).
         const colourHere = !atObjectDoor && e && e.guard === 'pine:colour-value' && touchesColour(node, scope)
         // ⛔⛔ FTD — and a subtree reading another symbol (`columnOf` declines it: no `opts.symbols` on this lane)
-        const otherSymbolHere = e && e.guard === OTHER_SYMBOL_COLUMN
+        const otherSymbolHere = e && (e.guard === OTHER_SYMBOL_COLUMN || insideDayOf(e))
         // ⭐ ENGINE 135 — and one that names an enum's member (`m.get(Side.up)`): that lane holds no enum
         if (!(laneHasNoText && (touchesText(node, scope) || namesEnumMember(node))) && !clockHere && !colourHere && !otherSymbolHere) throw e
       }
@@ -15798,7 +15825,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         }
       case 'offset': {
         // ⭐⭐⭐ ENGINE 135 — `(up ? ta.sma(close, 5) : close)[1]`: the choice is a series of its own (`hist-check-10` `r_back`)
-        if (node.arg && node.arg.type !== 'name' && armSeries(node.arg, scope)) {
+        // ⭐⭐ ENGINE 155 — and so is a read of the bars inside a day that this lane alone does: `request.security(…, "60", low[…])[1]`
+        if (node.arg && node.arg.type !== 'name' && (armSeries(node.arg, scope) || insideDayHere(node.arg))) {
           const hoisted = hoistCommittedSeries(node.arg, scope, 'history')
           if (hoisted) {
             const at = locate(node.tok)
@@ -16083,8 +16111,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             slotHistoryGuard(slot, offAt)
             return boundedSlotOffset(slot, node.n, offAt, scope, new RuntimeRefusal('runtime:history-dynamic-offset', null, offAt))
           }
+          let held = null
+          try { held = columnOf(node.arg, offAt) } catch (e) {
+            // ⭐ ENGINE 155 — bars that are no column of this chart's (another symbol's, those inside a day): the value is kept on its own line
+            const hoisted = e && (e.guard === OTHER_SYMBOL_COLUMN || insideDayOf(e)) ? hoistCommittedSeries(node.arg, scope, 'history') : null
+            if (!hoisted) throw e
+            return boundedSlotOffset(hoisted.slot, node.n, offAt, scope, new RuntimeRefusal('runtime:history-dynamic-offset', null, offAt))
+          }
           openReads += 1
-          const hd = mbbDyn(histDyn(column(columnOf(node.arg, offAt)), lowerExpr(offExpr, scope)))
+          const hd = mbbDyn(histDyn(column(held), lowerExpr(offExpr, scope)))
           // ⭐ A1 — inside a copy that reads a parameter per bar (`frameSeries`), a column's dynamic read is STRICT
           // too (`src[n]` of a parameter passed `close`, `high[j]` in a loop to a per-bar bound): the VM stops a
           // negative or fractional offset by name there instead of answering `na` (`READ_HIST_DYN`, operand -1)
@@ -17161,7 +17196,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
                     { name: null, value: { type: 'number', value: len.value, tok: node.tok }, tok: node.tok }],
                 }, at))
               } catch (e) {
-                if (!(e && e.guard === OTHER_SYMBOL_COLUMN)) throw e
+                if (!(e && (e.guard === OTHER_SYMBOL_COLUMN || insideDayOf(e)))) throw e
               }
             }
             // ⛔ and a length only known while the bar runs over that source says
@@ -24728,6 +24763,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (rec.error && reads && typeof rec.error.frameName === 'string') {
       // a parameter sizes a window in this copy: the same call settles that too
       try { return simpleSpecialisation(node, scope, rec.error, false, colourParams.size ? colourParams : null) } catch { return null }
+    }
+    // ⭐⭐ ENGINE 155 — and so it does for a walk over a list the call hands in: `for l in lens` over `ta.percentile_nearest_rank(src, l, p)`
+    if (rec.error && !reads && typeof rec.error.frameName === 'string') {
+      const both = simpleSpecialisation(node, scope, rec.error)
+      if (both !== null) return both
     }
     if (rec.error && reads) return null
     if (rec.error) throw rec.error

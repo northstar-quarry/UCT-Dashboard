@@ -110,12 +110,15 @@ const SMALLER_BARS = Object.freeze({
   'lower-tf:other-symbol': (tf) => `it reads ${tf} of another symbol, and which one is not a symbol UCT can read there`,
 })
 /** (engine 155) What the formula lane cannot read of them and the bar-by-bar one can: what stops the script there is the run's own reason. */
-const THE_RUN_READS = new Set(['lower-tf:other-symbol', 'lower-tf:lookahead', 'lower-tf:intrabar-array', 'lower-tf:runtime-lane'])
+const THE_RUN_READS = new Set(['lower-tf:other-symbol', 'lower-tf:session', 'lower-tf:lookahead', 'lower-tf:intrabar-array', 'lower-tf:runtime-lane'])
 const smallerBars = (code, text) => {
   const m = /`"?(\d+)([SDWM]?)"?`/.exec(text)
   const tf = !m || m[2] ? 'bars smaller than the chart\'s own' : m[1] === '1' ? '1-minute bars inside each bar of the chart'
     : `${m[1]}-minute bars inside each bar of the chart`
   const say = Object.prototype.hasOwnProperty.call(SMALLER_BARS, code) ? SMALLER_BARS[code] : null
+  // (engine 155: these say what stops the script in words of their own)
+  const own = /^lower-tf:(?:expression|list-argument|not-served|above-chart)$/.test(code) ? String(text).replace(/^(?:lower-tf:[a-z-]+(?: — |: ))+/, '') : ''
+  if (own) return `it reads ${tf}, and ${own}`
   return say ? say(tf) : `it reads ${tf}. UCT is still checking its intraday bars against TradingView's, so it does not read them yet`
 }
 /** A sentence with a request's refusal in it, the refusal in a member's words: the codes and our own files' names are not theirs. */

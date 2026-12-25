@@ -105,7 +105,7 @@ import { yieldsOf, compileRules, SENTENCE_RULES, didYouMean } from './sentence.j
 import { FN, MAX_SELF_LAG, SEED_RESIDUAL_TOLERANCE, TF_RESAMPLABLE, TF_LADDER, BASE_TF, isIntradayTf, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal, sessionAnchoredIn, ambiguousVarSeed, switchedVarSeed, heldFalseSeed, naConditionIsFalse, periodFirstCondition, readingSeed, periodCloseNode, PERIOD_CLOSE_CODES, periodAnchorNode, dayAnchorNode, minuteBarOpenNode, dayClockGateNode, minuteBarCloseNode, dayCloseNode, halfDayNode, PERIOD_ANCHOR_WITNESSED_TF, PERIOD_CLOSE_WITNESSED_TF, requestBaseNode, requestBaseOf, treeReadsLowerTf, listingSeedIsUnpinned, isBarPriceTree, chartOwnTimeNode, OWN_TIME_WITNESSED_TF, chartSixtyTimeNode, sessionDayGateNode, sessionDayWindowNode, SIXTY_WITNESSED_TF } from './interpret.js'
 import { lowerTfSeriesUnproven } from '../lowerTfProven.js'
 import { isLowerTfRequest, lowerTfRefusal, LOWER_TF_REFUSAL, LOWER_TF_VOLUME_DEFINITION } from '../lowerTf.js'
-import { lowerTfVolumeUnproven } from '../lowerTfServing.js'
+import { lowerTfServingEnabled, lowerTfVolumeUnproven } from '../lowerTfServing.js'
 import { staticallyUnservable, spellingUnservable, staticOtherSymbolMessage, US_EQUITY_VENUES, witnessRowOf, SEED_SPELLING } from '../otherSymbols.js'
 // ⭐⭐ T4 E2 — `request.earnings` / `request.dividends` / `request.splits` (`eventAsSecurity`, `otherSymbolOf`)
 import { eventCallParts, eventOtherSymbolTicker, eventReadOf, EVENT_VENUE } from '../pineEvents.js'
@@ -16951,7 +16951,10 @@ export class Resolver {
       // ⛔ REQ — a symbol written through `ticker.modify(…)` now reads as the chart's own where
       // nothing is modified (`unmodifiedTickerArg`); BELOW the chart it keeps the refusal it had
       // (a ticker-building call names a session), so no lower read is newly served by that rule.
-      asked.session = call ? call.name : (asked.symbolNode ? this.tickerModifierIn(asked.symbolNode) : null)
+      // ⭐⭐ ENGINE 155 — `symbolNode` is there only where the call hands back the chart's own symbol with nothing changed (`ownSymbolNameOf`),
+      // the regular session named among them: `hist-check-659` a5 and a7 are what it is unnamed, on every bar
+      const name = call ? call.name : (asked.symbolNode ? this.tickerModifierIn(asked.symbolNode) : null)
+      asked.session = ['ticker.modify', 'ticker.new', 'tickerid'].includes(name) ? null : name
     }
     const shape = lowerTfRefusal({
       code,
@@ -17361,6 +17364,31 @@ export class Resolver {
     }
     if (!(Number.isFinite(box) && box > 0)) return null
     return { style, box }
+  }
+
+  /** ⭐⭐ ENGINE 155 — the trading session a ticker-building call asks for this chart's own symbol in: `'extended'`, `'regular'`, or null for
+   *  anything else. `ticker.modify(syminfo.tickerid, session.extended)`, `ticker.new(syminfo.prefix, syminfo.ticker, …)` and v4's
+   *  `tickerid(…)`, through a name, a helper and a setting that picks the session. ⛔ Nothing else modified (an adjustment is another series). */
+  ownSessionOf(node, depth = 0) {
+    if (!node || depth > 4) return null
+    const through = this.throughSettledSymbol(node, (n) => this.ownSessionOf(n, depth + 1))
+    if (through) return through
+    if (node.type === 'ternary') return this.ownSessionOf(this.constantBranchOf(node), depth + 1)
+    if (node.type === 'name') {
+      const bound = this.env && this.env.get(node.name)
+      return bound && bound.kind === 'expr' ? this.ownSessionOf(bound.node, depth + 1) : null
+    }
+    const parts = node.type !== 'call' ? null : node.name === 'ticker.modify' ? ['tickerid', 'session']
+      : node.name === 'ticker.new' || node.name === 'tickerid' ? ['prefix', 'ticker', 'session'] : null
+    const args = parts ? (node.args || []).filter(Boolean) : []
+    if (!parts || args.length !== parts.length || args.some((a) => a.name && !parts.includes(a.name))) return null
+    const at = (i) => { const a = args.find((x) => x.name === parts[i]) || (args[i] && !args[i].name ? args[i] : null); return a && a.value }
+    const word = (n) => (n ? this.settledWordOf(n) || this.builtinNameThrough(n) : null)
+    const own = parts.length === 2 ? this.ownSymbolNameOf(at(0)) !== null
+      : word(at(0)) === 'syminfo.prefix' && word(at(1)) === 'syminfo.ticker'
+    const said = word(at(parts.length - 1))
+    // (`syminfo.session`: a daily chart here is the regular session's)
+    return own && (said === 'session.extended' || said === 'session.regular') ? said.slice(8) : own && said === 'syminfo.session' && this.basePeriod === 'D' ? 'regular' : null
   }
 
   extendedOwnTickerOf(node) {
@@ -18060,7 +18088,10 @@ export class Resolver {
     if (this.objectPass) return false
     if (!this.chartAgnostic || !this.intradayHtfReads || !isIntradayHtfCode(code)) return false
     if (other !== null || own === null) return false
-    return this.lowerTfDeclineOf(node) !== null
+    const why = this.lowerTfDeclineOf(node)
+    // ⭐⭐ ENGINE 155 — and a look-ahead read below a daily chart is the bar-by-bar run's, which answers it on every chart: the first bar inside
+    // the day here, the hour a five-minute bar is in there. ⚰️ This lane's document answered the second and left the daily chart empty.
+    return why !== null && !(why.code === LOWER_TF_REFUSAL.LOOKAHEAD && lowerTfServingEnabled() && !isIntradayTf(this.basePeriod))
   }
 
   /** ⭐⭐ RS RATING L11 (Q-RS7, `rs-weekly-2026-11-17`) — A DAILY READ ON A WEEKLY CHART, look-ahead

@@ -678,7 +678,7 @@ function listRead(target, rows, ctx, where) {
   }
   const held = { get: (k) => (intraday ? intraday.get(theirs ? `${theirs.ticker}@${k}` : k) : undefined) }
   const got = resolveLowerTf({ meta: { lowerTf: [target.code] } }, { tf: ladderCode(ctx && ctx.tf), framed: !!(ctx && ctx.framed),
-    lowerTf: held }, { list: !target.pick, listedOn: theirs ? null : listingDayOf(rows, ctx) })
+    lowerTf: held }, { list: !target.pick, extended: target.extended === true, listedOn: theirs ? null : listingDayOf(rows, ctx) })
   const no = got && got.refused[0]
   const what = `\`request.security${target.pick ? '' : '_lower_tf'}\`${where} reads ${theirs ? `\`${theirs.ticker}\`'s` : "this symbol's"} \`${target.code}\`-minute bars`
   if (!got || no) {

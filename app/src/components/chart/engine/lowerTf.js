@@ -106,6 +106,8 @@ import { interpret, isoDay, tfBucket } from './ast/interpret.js'
 import { lowerTfServingEnabled, lowerTfCodeUnproven } from './lowerTfServing.js'
 import { boundAtInputs } from './knobBind.js'
 
+const EXTENDED_OPEN_MINUTE = 240
+
 /** Why a lower-timeframe request is not served — one code per sentence, so a
  *  rail and a surface can name the reason without matching prose. */
 export const LOWER_TF_REFUSAL = Object.freeze({
@@ -387,7 +389,9 @@ function ymdAddDays(ymd, k) {
  *
  *  ⭐⭐ `listedOn` (yyyymmdd, or absent) — THE SYMBOL'S FIRST TRADING DAY, where the caller knows it: a supply whose first day it is holds
  *  the whole history (`fromListing`). Trading may begin late that day (NYSE:RDDT, 2024-03-21: 4 bars of 60 minutes, `hist-check-407` d1). */
-export function intrabarSeries(storeBars, code, sourceCode = lowerTfSourceOf(code), listedOn = null) {
+export function intrabarSeries(storeBars, code, sourceCode = lowerTfSourceOf(code), listedOn = null, extended = false) {
+  // ⭐⭐ ENGINE 155 — THE EXTENDED SESSION (`hist-check-659`, `-660`, NYSE:RDDT 1D): bars counted from 04:00 to 20:00 (17:00 on a short day)
+  const open = extended ? EXTENDED_OPEN_MINUTE : SESSION_OPEN_MINUTE
   const codeMin = minutesOf(String(code))
   const srcMin = minutesOf(String(sourceCode))
   if (!codeMin || !srcMin || codeMin % srcMin !== 0) {
@@ -401,31 +405,32 @@ export function intrabarSeries(storeBars, code, sourceCode = lowerTfSourceOf(cod
     const ymd = ymdOf(p)
     const close = tradingViewCloseMinute(ymd)
     const m = p.h * 60 + p.min
-    if (close === null || m < SESSION_OPEN_MINUTE || m >= close) continue
+    if (close === null || m < open || m >= (extended ? close + 240 : close)) continue
     let day = days.get(ymd)
     if (!day) { day = { close, buckets: new Map() }; days.set(ymd, day) }
-    const k = Math.floor((m - SESSION_OPEN_MINUTE) / codeMin)
+    const k = Math.floor((m - open) / codeMin)
     const bk = day.buckets.get(k)
     if (!bk) day.buckets.set(k, [{ m, b }])
     else if (!bk.some((r) => r.m === m)) bk.push({ m, b }) // a duplicate slot is the same bar
   }
   const bars = []
   const closes = []   // when each of `bars` ends: its length on, or the session's close
+  const ends = []     // (extended: the minute of the day each ends)
   const sessions = new Map()
   let ymds = [...days.keys()].sort((a, b) => a - b)
   // ⛔ the supply may begin inside a longer bar: that one's open and volume would be those of a part of it, so the bars start with the next
   if (ymds.length && ymds[0] !== listedOn) {
     const { buckets } = days.get(ymds[0])
     const k = Math.min(...buckets.keys())
-    if (Math.min(...buckets.get(k).map((r) => r.m)) - SESSION_OPEN_MINUTE - k * codeMin >= srcMin) buckets.delete(k)
+    if (Math.min(...buckets.get(k).map((r) => r.m)) - open - k * codeMin >= srcMin) buckets.delete(k)
     if (!buckets.size) ymds = ymds.slice(1)
   }
   for (const ymd of ymds) {
     const { close, buckets } = days.get(ymd)
     const from = bars.length
     for (const k of [...buckets.keys()].sort((a, b) => a - b)) {
-      const start = SESSION_OPEN_MINUTE + k * codeMin
-      const end = Math.min(start + codeMin, close)
+      const start = open + k * codeMin
+      const end = Math.min(start + codeMin, extended ? close + 240 : close)
       const rows = buckets.get(k).sort((x, y) => x.m - y.m)
       const first = rows[0]
       let h = -Infinity; let l = Infinity; let v = 0
@@ -437,12 +442,13 @@ export function intrabarSeries(storeBars, code, sourceCode = lowerTfSourceOf(cod
       bars.push({ t: first.b.t - (first.m - start) * 60, o: first.b.o, h, l,
         c: rows[rows.length - 1].b.c, v, day: ymd })
       closes.push(first.b.t + (end - first.m) * 60)
+      if (extended) ends.push(end)
     }
     sessions.set(ymd, { from, to: bars.length, close })
   }
   const first = ymds.length ? ymds[0] : null
   return { bars, closes, sessions, first, last: ymds.length ? ymds[ymds.length - 1] : null,
-    fromListing: first !== null && first === listedOn, step: codeMin }
+    fromListing: first !== null && first === listedOn, step: codeMin, ...(extended ? { ends } : {}) }
 }
 
 /** The chart-period key a day belongs to on a `chartTf` chart. */
@@ -474,7 +480,8 @@ function insidePeriod(bar, tf, series) {
   const idx = []
   for (const d of days) {
     const s = series.sessions.get(d)
-    for (let j = s ? s.from : 0; s && j < s.to; j++) idx.push(j)
+    // (extended: the ones that END inside the regular session, the hour from 09:00 among them and the one from 16:00 not: `hist-check-660`)
+    for (let j = s ? s.from : 0; s && j < s.to; j++) if (!series.ends || (series.ends[j] > SESSION_OPEN_MINUTE && series.ends[j] <= s.close)) idx.push(j)
   }
   return idx
 }
@@ -525,7 +532,7 @@ export function intrabarPicks(groups, bars, first) {
     if (!g || !g.length) return -1
     if (!first) return g[g.length - 1]
     const p = etClockAt(bars[g[0]].t)
-    return p && p.h * 60 + p.min === SESSION_OPEN_MINUTE ? g[0] : g[0] - 1
+    return p && p.h * 60 + p.min <= SESSION_OPEN_MINUTE ? g[0] : g[0] - 1
   })
 }
 
@@ -672,11 +679,11 @@ export function lowerTfWindowsNeeded(instances, defOf, chartTf, chartBarCount) {
 /** One built series per (store bars, code, source) — the store entry's `bars`
  *  array is a stable object, so a paint that changes nothing rebuilds nothing. */
 const _seriesMemo = new WeakMap()
-function seriesFor(storeBars, code, sourceCode, listedOn = null) {
+function seriesFor(storeBars, code, sourceCode, listedOn = null, extended = false) {
   let byKey = _seriesMemo.get(storeBars)
   if (!byKey) { byKey = new Map(); _seriesMemo.set(storeBars, byKey) }
-  const key = `${code}|${sourceCode}|${listedOn}`
-  if (!byKey.has(key)) byKey.set(key, intrabarSeries(storeBars, code, sourceCode, listedOn))
+  const key = `${code}|${sourceCode}|${listedOn}|${extended}`
+  if (!byKey.has(key)) byKey.set(key, intrabarSeries(storeBars, code, sourceCode, listedOn, extended))
   return byKey.get(key)
 }
 
@@ -748,7 +755,7 @@ export function resolveLowerTf(def, ctx = {}, form = {}) {
     const sourceCode = entry.sourceCode ? String(entry.sourceCode) : lowerTfSourceOf(code)
     let series
     try {
-      series = seriesFor(bars, code, sourceCode, Number.isInteger(form.listedOn) ? form.listedOn : null)
+      series = seriesFor(bars, code, sourceCode, Number.isInteger(form.listedOn) ? form.listedOn : null, form.extended === true)
     } catch (err) {
       no(code, LOWER_TF_REFUSAL.NO_BARS, String((err && err.message) || err))
       continue
