@@ -319,7 +319,8 @@ def reply_check_on() -> bool:
     return (os.environ.get(REPLY_CHECK_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
 
 
-def _check_request(message: Any, code: str, draft: str, prior_code: Any, lane: str) -> List[Dict[str, Any]]:
+def _check_request(message: Any, code: str, draft: str, prior_code: Any, lane: str,
+                   notes: str = "") -> List[Dict[str, Any]]:
     what = "Pine Script" if lane == "pine" else "UCT JavaScript indicator program"
     before = str(prior_code or "").strip()
     parts = [f"The member asked:\n<request>\n{str(message or '')[:4000]}\n</request>"]
@@ -327,20 +328,23 @@ def _check_request(message: Any, code: str, draft: str, prior_code: Any, lane: s
         parts.append(f"The code BEFORE this turn:\n<previous_code>\n{before[:CODE_MAX_CHARS]}\n</previous_code>")
     parts.append(f"The {what} now on the chart:\n<code>\n{code[:CODE_MAX_CHARS]}\n</code>")
     parts.append(f"The draft reply:\n<draft>\n{draft}\n</draft>")
+    if notes:
+        parts.append(notes)
     return [{"role": "user", "content": "\n\n".join(parts)}]
 
 
 def checked_reply(message: Any, code: Any, draft: Any, lane: str, *, prior_code: Any = None, last_call_s: Any,
                   user_id: Any, market_date: Any, cap_usd: float, calls: List[Dict[str, Any]],
-                  trace: Optional[Dict[str, Any]] = None, cap_chars: int = 600) -> Dict[str, Any]:
-    """ONE reply-only call that checks the writer's ``draft`` against the ``code`` it ships with. Returns
+                  trace: Optional[Dict[str, Any]] = None, cap_chars: int = 600, notes: str = "") -> Dict[str, Any]:
+    """ONE reply-only call that checks the writer's ``draft`` against the ``code`` it ships with (``notes``: the
+    sentences the door flagged, `door_reply_wording.notes_block`, said after the draft; "" says nothing). Returns
     ``{"reply", "usd", "input", "output"}``; ``reply`` is "" when the check is off, was not made (no room, a spend
     cap), failed, or said nothing usable: the caller then says the draft as written. Never raises."""
     out: Dict[str, Any] = {"reply": "", "usd": 0.0, "input": 0, "output": 0}
     code, draft = str(code or ""), str(draft or "").strip()
     if not reply_check_on() or not code.strip() or not draft:
         return out
-    got = _reply_call(CHECK_SYSTEM, _check_request(message, code, draft, prior_code, lane), "reply_check",
+    got = _reply_call(CHECK_SYSTEM, _check_request(message, code, draft, prior_code, lane, notes), "reply_check",
                       last_call_s=last_call_s, user_id=user_id, market_date=market_date, cap_usd=cap_usd, calls=calls,
                       trace=trace, cap_chars=cap_chars, tagged=True)
     if len(got["reply"]) < CHECK_MIN_CHARS or "`" in got["reply"]:
