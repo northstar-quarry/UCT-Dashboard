@@ -769,3 +769,8 @@ and `validation_candidate.json` / `history_candidate.json` in the run folder for
 4,114 companies valued on 2026-12-23 (4,265 were on 2026-10-05); 0 accepted days removed; 3,771 accepted days of 79 companies
 changed, by at most 11%; 95% of the values within 10% of the vendor's figure of that day. Composing takes 14 s; the second suite and gates about as
 long as the first (6 to 11 minutes).
+
+**A document SEC does not serve (2026-12-25).** SEC answered 5xx for one of 67,494 cover pages for half a minute, and the first
+automatic run ended FAILED at `harvests`. The harvests (and the build's own `econ` evidence) now ask again after 2, 10 and 30 minutes
+inside the run (`HARVEST_RETRY_WAITS_S`, ledger event `harvest_retry`); every harvest skips what it already has. Still lacking after
+that = FAILED, as before. By hand: `refresh run --run-id <the failed run>` resumes at its first incomplete stage.
