@@ -1,7 +1,7 @@
 // THE PURE PARTS OF THE SWEEP (unit-tested in lib.test.mjs): New York time, the candle comparison, the staged-paint rule,
 // the verdict of one switch, the ledger, the PNG reader of the pixel check, and the tables.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { inflateSync } from 'node:zlib'
 
 export const GOAL_MS = 60
@@ -759,6 +759,96 @@ export function inkShare(img, rect) {
 }
 export const BLANK_INK = 0.0006
 
+// ── THE TIME BOX (2026-12-25). A mix of boards is shared out by WALL TIME, not by tickers: each round is `roundMs` of the clock,
+// each surface its fraction of it in turn (the last surface the rest), from one EPOCH both sides of a pair hold. Counted by
+// tickers (--share range=16,charts=100) a board took whatever its tickers took, a different time on each side, so the two sides
+// of a pair were on different boards at the same moment.
+/** `--box-share range=0.6` over `surfaces` in order: [{ s, from, to }] (fractions of a round, the last surface the rest) */
+export function boxPlan(surfaces, shares) {
+  const last = surfaces[surfaces.length - 1]
+  if (surfaces.length < 2 || new Set(surfaces).size !== surfaces.length) throw new Error('--timebox: two surfaces or more, each once (--surfaces range,charts)')
+  for (const k of Object.keys(shares)) if (!surfaces.includes(k) || k === last) throw new Error(`--box-share ${k}: one of ${surfaces.slice(0, -1).join(', ')} (the last surface, ${last}, takes the rest)`)
+  const out = []
+  let at = 0
+  for (const s of surfaces.slice(0, -1)) {
+    const f = shares[s]
+    if (!(f > 0 && f < 1)) throw new Error(`--box-share ${s}=F: F between 0 and 1, for every surface but the last (${last})`)
+    out.push({ s, from: at, to: at + f }); at += f
+  }
+  if (!(at < 1 - 1e-9)) throw new Error(`--box-share: the shares add up to ${at.toFixed(3)}; ${last} must be left some of the round`)
+  out.push({ s: last, from: at, to: 1 })
+  return out
+}
+/** the window of the box that the moment `now` (ms) falls in: { s, k (the round, from 0), start, end (ms) }. Before the epoch: the first. */
+export function boxWindow(plan, epoch, roundMs, now) {
+  const t = Math.max(0, now - epoch), k = Math.floor(t / roundMs), off = (t - k * roundMs) / roundMs
+  const w = plan.find((p) => off < p.to) || plan[plan.length - 1]
+  const at = (f) => epoch + k * roundMs + Math.round(f * roundMs)
+  return { s: w.s, k, start: at(w.from), end: at(w.to) }
+}
+/** The sides of a pair meet in `dir` before the box starts (pair.py --sync): each writes ready-<slot>.json once it is ready to
+ *  time (after its packs, which one side can wait 10 minutes longer for), and both take the same epoch, the later side's ready
+ *  moment plus `leadMs`, so both switch boards at the same moments. A side whose peer stopped before it was ready (gone-<slot>),
+ *  or ended, or was not ready in `waitMs`, is boxed alone (its pair has no rows of the other side to pair with anyway). */
+export async function meetPeers({ dir, slot, peers = 2, leadMs = 5000, waitMs, now = Date.now, sleep, stop = () => false }) {
+  const ready = now()
+  const tmp = join(dir, `.ready-${slot}.tmp`)
+  writeFileSync(tmp, JSON.stringify({ slot, at: ready })); renameSync(tmp, join(dir, `ready-${slot}.json`))
+  for (;;) {
+    const names = readdirSync(dir), at = []
+    for (const f of names) if (/^ready-\d+\.json$/.test(f)) { try { at.push(Number(JSON.parse(readFileSync(join(dir, f), 'utf8')).at)) } catch { /* the next look */ } }
+    // (gone first: a peer that went on alone after its own wait, and ended, left its ready file behind)
+    const gone = names.some((f) => /^gone-\d+$/.test(f) && f !== `gone-${slot}`), late = now() - ready > waitMs, stopped = stop()
+    if (!gone && at.length >= peers && at.every(Number.isFinite)) return { epoch: Math.max(...at) + leadMs, alone: false, waitedMs: now() - ready }
+    if (gone || late || stopped) return { epoch: now() + leadMs, alone: true, waitedMs: now() - ready, why: gone ? 'the other side stopped before it was ready' : stopped ? 'this run was stopped' : `the other side was not ready in ${Math.round(waitMs / 60000)} min` }
+    await sleep(1000)
+  }
+}
+/** a side that ends before it was ready says so, so its peer does not wait for it */
+export function goneFromSync(dir, slot) { try { writeFileSync(join(dir, `gone-${slot}`), '') } catch { /* the peer's own limit ends its wait */ } }
+
+// node lib.mjs --self-check: the time box's windows and the sides' meeting
+export async function boxSelfCheck({ plan: planOf = boxPlan, windowOf = boxWindow, meet = meetPeers, tmpDir }) {
+  const fails = []
+  const R = 600000, E = Date.UTC(2026, 11, 25, 19, 0, 0), P = planOf(['range', 'charts'], { range: 0.6 })
+  // (a) the windows: range for the first 360 s of every round, /charts for the 240 s after, round after round
+  const want = [[E - 5000, 'range', 0, E, E + 360000], [E, 'range', 0, E, E + 360000], [E + 359999, 'range', 0, E, E + 360000], [E + 360000, 'charts', 0, E + 360000, E + 600000],
+    [E + 599999, 'charts', 0, E + 360000, E + 600000], [E + 600000, 'range', 1, E + 600000, E + 960000], [E + 1199999, 'charts', 1, E + 960000, E + 1200000]]
+  for (const [t, s, k, a, b] of want) {
+    const w = windowOf(P, E, R, t)
+    if (w.s !== s || w.k !== k || w.start !== a || w.end !== b) fails.push(`the window at epoch${t - E >= 0 ? '+' : ''}${(t - E) / 1000} s: ${w.s} round ${w.k} ${(w.start - E) / 1000}-${(w.end - E) / 1000} s, wanted ${s} round ${k} ${(a - E) / 1000}-${(b - E) / 1000} s`)
+  }
+  // (b) a plan it cannot hold is refused: a share for the last surface, a share of 1, none for the first, one surface, an unknown one
+  for (const [what, ss, sh] of [['the last surface given a share', ['range', 'charts'], { range: 0.3, charts: 0.5 }], ['a share of 1', ['range', 'charts'], { range: 1 }], ['no share for the first', ['range', 'charts'], {}],
+    ['one surface', ['charts'], {}], ['an unknown surface', ['range', 'charts'], { range: 0.5, grid: 0.2 }]]) {
+    try { planOf(ss, sh); fails.push(`a box plan with ${what} was allowed`) } catch { /* refused, as it must be */ }
+  }
+  // (c) two sides ready 7 minutes apart (one waited for its packs) take ONE epoch, the later one's ready moment + the lead, so
+  // every window starts and ends at the same moment on both
+  const meetIn = (name) => { const d = join(tmpDir, name); mkdirSync(d, { recursive: true }); return d }
+  let clock = E
+  const tick = async (ms) => { clock += ms; await new Promise((r) => setImmediate(r)) }
+  const d1 = meetIn('c'), late = E + 420000
+  const one = meet({ dir: d1, slot: 1, waitMs: 30 * 60000, now: () => clock, sleep: tick })
+  const two = (async () => { while (clock < late) await tick(1000); return meet({ dir: d1, slot: 2, waitMs: 30 * 60000, now: () => clock, sleep: tick }) })()
+  const [m1, m2] = await Promise.all([one, two])
+  if (m1.alone || m2.alone || m1.epoch !== m2.epoch || m1.epoch < late + 5000 || m1.epoch > late + 7000) fails.push(`two sides ready 7 minutes apart: epochs ${(m1.epoch - E) / 1000} / ${(m2.epoch - E) / 1000} s (alone ${m1.alone}/${m2.alone}), wanted one epoch at the later side's ready + 5 s (${(late + 5000 - E) / 1000} s)`)
+  else for (const t of [m1.epoch, m1.epoch + 359999, m1.epoch + 360000, m1.epoch + 1000000]) { const a = windowOf(P, m1.epoch, R, t), b = windowOf(P, m2.epoch, R, t); if (a.s !== b.s || a.end !== b.end) fails.push(`the two sides on different boards at epoch+${(t - m1.epoch) / 1000} s: ${a.s} / ${b.s}`) }
+  // (d) a peer that stopped before it was ready: this side goes on alone at once, not after the whole wait
+  const d2 = meetIn('d'); goneFromSync(d2, 2); clock = E
+  const m3 = await meet({ dir: d2, slot: 1, waitMs: 30 * 60000, now: () => clock, sleep: tick })
+  if (!m3.alone || m3.waitedMs > 5000 || !/stopped before/.test(m3.why || '')) fails.push(`a peer gone before it was ready: ${JSON.stringify(m3)}, wanted alone within 5 s`)
+  // (d2) a peer that was ready, went on alone and ENDED (its ready file left behind): alone, not an epoch from a run that is over
+  const d4 = meetIn('d2'); writeFileSync(join(d4, 'ready-2.json'), JSON.stringify({ slot: 2, at: E - 1800000 })); goneFromSync(d4, 2); clock = E
+  const m5 = await meet({ dir: d4, slot: 1, waitMs: 30 * 60000, now: () => clock, sleep: tick })
+  if (!m5.alone) fails.push(`a peer whose run is over (ready and gone): paired on epoch ${(m5.epoch - E) / 1000} s, wanted alone`)
+  // (e) a peer never ready: alone after the wait, not before it, and not forever
+  const d3 = meetIn('e'); clock = E
+  const m4 = await meet({ dir: d3, slot: 1, waitMs: 120000, now: () => clock, sleep: tick })
+  if (!m4.alone || m4.waitedMs < 120000 || m4.waitedMs > 125000) fails.push(`a peer never ready: ${JSON.stringify(m4)}, wanted alone after 120-125 s`)
+  return fails
+}
+
 // node lib.mjs --self-check: the candle comparison's regular-hours window can be wrong both ways (2026-12-25)
 export function halfDaySelfCheck(compare = compareBars) {
   const fails = []
@@ -783,8 +873,11 @@ export function halfDaySelfCheck(compare = compareBars) {
   return fails
 }
 if (process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('/switch-rig/lib.mjs') && process.argv.includes('--self-check')) {
-  const fails = halfDaySelfCheck()
+  const { mkdtempSync, rmSync } = await import('node:fs'), { tmpdir } = await import('node:os')
+  const tmpDir = mkdtempSync(join(tmpdir(), 'rig-box-'))
+  let fails
+  try { fails = [...halfDaySelfCheck(), ...await boxSelfCheck({ tmpDir })] } finally { rmSync(tmpDir, { recursive: true, force: true }) }
   for (const f of fails) console.log('self-check FAILED:', f)
-  console.log(fails.length ? `${fails.length} failure(s)` : 'lib self-check: a half day drawn to 13:00 matches its post-market server, a stalled one is behind by 12, a full day closes at 16:00 both ways')
+  console.log(fails.length ? `${fails.length} failure(s)` : 'lib self-check: a half day drawn to 13:00 matches its post-market server, a stalled one is behind by 12, a full day closes at 16:00 both ways; the time box: its windows and refusals, two sides ready 7 minutes apart on one epoch, a gone or absent peer')
   process.exit(fails.length ? 1 : 0)
 }
