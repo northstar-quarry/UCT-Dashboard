@@ -75,14 +75,13 @@ def test_card_is_one_embed_with_overflow_and_suppression_notes():
     assert len(d) <= 4096
 
 
-def test_card_shows_where_and_window_from_context():
+def test_card_shows_where_and_the_close_tag_from_context():
     ranked, marginal, resets = dr.rank_records([_ev("ODFL", 977e6, 102e6)], 100e6, 1.15)
     ctx = {"ODFL": {"lo": 168.94, "hi": 168.94, "prints": 18,
                     "t0": 16 * 60, "t1": 16 * 60 + 32, "close_pct": 100.0}}
     d = dr._build_embed(ranked, marginal, resets, ctx,
                         "2026-12-18T20:10:00+00:00")["description"]
     assert "168.94 x18" in d          # 18 prints, one price: a rebalance cross
-    assert "16:00-16:32" in d
     assert "close" in d
 
 
@@ -96,17 +95,73 @@ def test_card_header_aligns_with_data_rows():
 
 def test_alert_posts_nothing_when_everything_is_suppressed(monkeypatch):
     posts = []
+    monkeypatch.setattr(dr, "_post_card", lambda p, c: posts.append(p) or True)
     monkeypatch.setattr(dr, "_post_embed", lambda e: posts.append(e) or True)
     monkeypatch.setattr(dr, "print_context", lambda *a, **k: {}, raising=False)
     assert dr._alert([_ev("ALL", 178e6, 176e6)]) == 0
     assert posts == []
 
 
-def test_alert_posts_exactly_one_embed(monkeypatch):
+def test_alert_posts_exactly_one_card(monkeypatch):
     posts = []
-    monkeypatch.setattr(dr, "_post_embed", lambda e: posts.append(e) or True)
+    monkeypatch.setattr(dr, "_post_card", lambda p, c: posts.append(p) or True)
     import api.darkpool_bigblock as bb
     monkeypatch.setattr(bb, "print_context", lambda *a, **k: {})
     events = [_ev(f"T{i:02d}", 1e9, 50e6) for i in range(25)]
     assert dr._alert(events) == 25
     assert len(posts) == 1            # was 25 separate messages
+    assert posts[0][:8] == b"\x89PNG\r\n\x1a\n"   # a real PNG, not an embed dict
+
+
+def test_alert_falls_back_to_the_embed_when_the_card_will_not_render(monkeypatch):
+    """A broken renderer must not silence the alert. PIL, a font or an asset can
+    fail in production; an ugly alert beats a missing one."""
+    embeds, cards = [], []
+    monkeypatch.setattr(dr, "build_card", lambda *a, **k: (_ for _ in ()).throw(
+        RuntimeError("no font")))
+    monkeypatch.setattr(dr, "_post_card", lambda p, c: cards.append(p) or True)
+    monkeypatch.setattr(dr, "_post_embed", lambda e: embeds.append(e) or True)
+    import api.darkpool_bigblock as bb
+    monkeypatch.setattr(bb, "print_context", lambda *a, **k: {})
+    assert dr._alert([_ev("LNG", 1.02e9, 84.7e6)]) == 1
+    assert cards == [] and len(embeds) == 1
+
+
+def _table_rows(desc):
+    inb, out = False, []
+    for line in desc.splitlines():
+        if line.startswith("```"):
+            inb = not inb
+            continue
+        if inb:
+            out.append(line)
+    return out
+
+
+def test_rows_fit_one_line_in_discord():
+    """REGRESSION, PR #5638 test post: at ~54 chars the trailing `close` wrapped
+    onto its own line in the embed, once per row. The budget is 46."""
+    events = [_ev("BRK.B", 2.55e9, 791e6), _ev("ODFL", 977e6, 102e6)]
+    ranked, _, _ = dr.rank_records(events, 100e6, 1.15)
+    ctx = {"BRK.B": {"lo": 566.62, "hi": 576.18, "prints": 9, "t0": 570,
+                     "t1": 1096, "close_pct": 100.0},
+           "ODFL": {"lo": 168.94, "hi": 168.94, "prints": 18, "t0": 960,
+                    "t1": 992, "close_pct": 100.0}}
+    d = dr._build_embed(ranked, [], [], ctx, "2026-12-18T20:10:00+00:00")["description"]
+    assert max(len(r) for r in _table_rows(d)) <= 46
+
+
+def test_dashboard_link_lands_on_the_dark_pool_tab():
+    """The site root dropped the reader on Stocks; the cards link to the tab."""
+    assert dr._dashboard_url().endswith("/options-flow?view=darkpool")
+
+
+def test_records_card_caption_carries_every_ticker_for_search():
+    """Same regression as the blocks card: a PNG is invisible to Discord search."""
+    events = [_ev("LNG", 1.02e9, 84.7e6), _ev("GM", 1.91e9, 165e6),
+              _ev("MDLN", 977e6, 86.7e6)]
+    ranked, marginal, resets = dr.rank_records(events, 100e6, 1.15)
+    _png, caption = dr.build_card(ranked, marginal, resets, {}, "12/18/2026")
+    assert _png[:8] == b"\x89PNG\r\n\x1a\n"
+    for t in ("LNG", "GM", "MDLN"):
+        assert t in caption, f"{t} is unsearchable: not in the message text"
