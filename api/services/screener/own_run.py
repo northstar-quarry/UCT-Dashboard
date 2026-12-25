@@ -4,7 +4,7 @@ A saved scan is run once a night (`scan_evaluator.run_sweep`), so a rule written
 This runs the same evaluator over the same stocks and files the answer in the same place under the same name, so a list reads
 it as it reads any scan, and tonight's sweep of the saved rule simply replaces it.
 
-⛔ NEVER IN THE WEB PROCESS. 11,220 stocks are 1 to 30 minutes of Python (production, 2026-12-25). Helper processes do them at low priority
+⛔ NEVER IN THE WEB PROCESS. 11,220 stocks are 1 to 60 minutes of Python (production, 2026-12-25). Helper processes do them at low priority
 (`own_run_child`), a second or two of work at a time; this module hands the work out, adds the answers up and says how far it is.
 
 ⛔ FILED ONLY WHEN WHOLE. A list reads a scan by its receipt (`scan_store.latest_coverage_for`), and a receipt for half the
@@ -33,8 +33,9 @@ HELPERS = 6
 FIRST_PIECE, LEAST_PIECE, PIECE, TURN_S = 15, 5, 120, 1.5
 PIECE_TIMEOUT_S = 90.0
 #: processor time one rule may take over every stock, all helpers together. Judged from its first pieces, so one that would take
-#: more says so within seconds. An ordinary rule takes 45 to 135 s there, one over 63 days since an event about 360.
-BUDGET_S, JUDGED_AT = 1800.0, 120
+#: more says so within seconds. An ordinary rule takes 45 to 135 s there, one over 63 days since an event about 360, one over a
+#: year since it about 1,600: that is a fair thing to ask, so the limit is well above it (ten minutes with every helper on it).
+BUDGET_S, JUDGED_AT = 3600.0, 120
 #: a helper with nothing to do goes away after this long
 IDLE_S = 90.0
 #: rules waiting or running for everybody, for one member, and new ones a member can run in a day
