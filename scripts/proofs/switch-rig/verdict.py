@@ -143,15 +143,12 @@ def is_stub(c):
     return any(x.get("why") == "forming" and x.get("tail") is None and x.get("dev") is not None for x in (c.get("join") or []))
 
 
-def metrics(rows, extra=()):
-    """One run's (or one pooled side's) numbers; None when a trigger has too few scored switches. `extra`: the other triggers
-    graded too (each where it has a scored switch)."""
+def metrics(rows):
+    """One run's (or one pooled side's) numbers; None when a trigger has too few scored switches."""
     out = {}
-    for t in (*TRIGGERS, *extra):
+    for t in TRIGGERS:
         ms = [r["ms"] for r in rows if scored(r) and r.get("trigger") == t]
         if not ms:
-            if t in extra:
-                continue
             return None
         out[t] = {"n": len(ms), "p50": pct(ms, 50), "p90": pct(ms, 90), "le60": 100.0 * sum(m <= 60 for m in ms) / len(ms)}
     C = charts_of(rows)
@@ -164,6 +161,18 @@ def metrics(rows, extra=()):
     out["rigError"] = sum(1 for r in sw if r.get("status") == "rig-error")
     out["void"] = sum(1 for r in sw if r.get("status") == "void")
     out["switches"] = len(sw)
+    return out
+
+
+def metrics_ext(rows, extra=()):
+    """metrics(), plus each of the other triggers `extra` where it has a scored switch (THE OTHER TRIGGERS)."""
+    out = metrics(rows)
+    if out is None:
+        return None
+    for t in extra:
+        ms = [r["ms"] for r in rows if scored(r) and r.get("trigger") == t]
+        if ms:
+            out[t] = {"n": len(ms), "p50": pct(ms, 50), "p90": pct(ms, 90), "le60": 100.0 * sum(m <= 60 for m in ms) / len(ms)}
     return out
 
 
@@ -239,7 +248,7 @@ def diffs_of(pairs, extra=()):
     """Per valid pair: cand - base of each run's own metric. {(trigger, metric): [d, ...], ('all', <count>): [...]}"""
     out = {}
     for p in pairs:
-        mb, mc = metrics(p["base"], extra), metrics(p["cand"], extra)
+        mb, mc = metrics_ext(p["base"], extra), metrics_ext(p["cand"], extra)
         if not mb or not mc:
             continue
         for t in (*TRIGGERS, *extra):
@@ -264,8 +273,8 @@ def sd(v):
 
 
 def pooled_diff(pairs, extra=()):
-    B = metrics([r for p in pairs for r in p["base"]], extra)
-    C = metrics([r for p in pairs for r in p["cand"]], extra)
+    B = metrics_ext([r for p in pairs for r in p["base"]], extra)
+    C = metrics_ext([r for p in pairs for r in p["cand"]], extra)
     return B, C
 
 
