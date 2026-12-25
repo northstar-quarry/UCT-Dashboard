@@ -3,9 +3,9 @@
   "capture": {
    "scripts": 1712,
    "admitted": 1540,
-   "runtimeLane": 867,
+   "runtimeLane": 868,
    "hostLane": 479,
-   "refused": 194,
+   "refused": 193,
    "coreOnly": 96
   },
   "committed": {
@@ -9948,20 +9948,6 @@
    ]
   },
   {
-   "capture": "hist-check-619-rddt-1d-2026-12-25",
-   "lane": null,
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "core",
-    "history-expr",
-    "realtime-state",
-    "request-other",
-    "ternary",
-    "tuple-destructure"
-   ]
-  },
-  {
    "capture": "hist-check-62-rddt-1d-2026-12-22",
    "lane": null,
    "runtimeOn": "INCONCLUSIVE",
@@ -10409,6 +10395,18 @@
    "production": "MATCH",
    "caps": [
     "core"
+   ]
+  },
+  {
+   "capture": "hist-check-86-rddt-1d-2026-12-22",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "obj:label",
+    "realtime-state"
    ]
   },
   {
@@ -35903,24 +35901,7 @@
    ]
   }
  ],
- "refusedByName": [
-  {
-   "capture": "hist-check-619-rddt-1d-2026-12-25",
-   "lane": null,
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "core",
-    "history-expr",
-    "realtime-state",
-    "request-other",
-    "ternary",
-    "tuple-destructure"
-   ],
-   "guard": "pine:known-divergence",
-   "slug": "hist-check-619"
-  }
- ],
+ "refusedByName": [],
  "matchToDiverge": [],
  "substitutedToDiverge": []
 }
