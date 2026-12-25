@@ -30,6 +30,11 @@ Two counts, never added together (`waiting_items`, `_shape`):
   in the inbox). Nobody is waiting on a thank-you note, so feedback is something to read: it is listed
   in the morning digest after the conversations, and it never raises the afternoon alarm.
 
+Release 5 adds a third thing to the MORNING digest only, after those two (`_handoff_blocks`): the fixes that
+are live with the reporter not told yet, and the hand-offs to the developers that are stuck
+(`support_handoff.digest_rows`). Same job, same window, same claim; the afternoon alarm is not changed. An
+admin's own report is never "waiting on us" (auth_service._NOT_AN_ADMINS_OWN): it shows here instead.
+
 ⛔ NO MEMBER EMAIL, ANYWHERE: a first name, what it is about, and a link into the admin console
 (`support_notices`). A feedback line says its kind and page, never the member's words.
 
@@ -48,7 +53,7 @@ from datetime import datetime, time, timedelta, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo
 
-from api.services import auth_service, support_notices
+from api.services import auth_service, support_handoff, support_notices
 from api.services.auth_db import get_connection
 
 log = logging.getLogger(__name__)
@@ -57,6 +62,7 @@ POST_OFF_ENV = "SUPPORT_DIGEST_POST"      # "off" silences the two scheduled sen
 BUSINESS_DAY_HOURS = 24
 FEEDBACK_WINDOW_DAYS = 30
 DIGEST_ITEMS = 10
+HANDOFF_ROWS = 5                          # each hand-off block lists this many, then "and 3 more"
 EMBED_TEXT_MAX = 3900                     # Discord refuses a description over 4096
 RUNS_RETAIN_DAYS = 90
 KIND_DIGEST, KIND_ALARM = "digest", "alarm"
@@ -171,10 +177,21 @@ def _shape(items: list[dict], now: datetime) -> dict:
     }
 
 
+def _handoff_rows(now: datetime) -> dict:
+    """Where the hand-offs to the developers stand (support_handoff.digest_rows). The digest never fails over
+    this part: when it cannot be read the digest says nothing about hand-offs, and the rest goes out."""
+    try:
+        return support_handoff.digest_rows(now)
+    except Exception:  # noqa: BLE001
+        log.exception("[support-digest] the hand-offs could not be read")
+        return {"queued": 0, "picked": 0, "merged": 0, "live_untold": [], "stuck": []}
+
+
 def build_digest(now: Optional[datetime] = None) -> dict:
-    """What is waiting on us right now: the admin GET, and what the morning post says."""
+    """What is waiting on us right now: the admin GET, and what the morning post says. `handoff` (Release 5)
+    is where the hand-offs to the developers stand."""
     now = _utc(now)
-    return _shape(waiting_items(now), now)
+    return {**_shape(waiting_items(now), now), "handoff": _handoff_rows(now)}
 
 
 # ─── what is said (pure, so a test reads the payload) ───────────────────────
@@ -234,17 +251,73 @@ def _inbox_line(base_url: str) -> str:
     return f"[Open the inbox]({base_url}{support_notices.support_path()})"
 
 
+def _open_link(item: dict, base_url: str) -> str:
+    return f"[Open]({base_url}{support_notices.support_path(item['id'])})"
+
+
+def _handoff_block(heading: str, items: list[dict], said, base_url: str) -> list[str]:
+    """One hand-off block of the morning post: its heading with the count, at most HANDOFF_ROWS rows, then how
+    many more. Nothing at all when it has no rows."""
+    if not items:
+        return []
+    lines = [f"{heading} ({len(items)})"]
+    lines += [f"{support_notices.md(said(i))} {_open_link(i, base_url)}" for i in items[:HANDOFF_ROWS]]
+    if len(items) > HANDOFF_ROWS:
+        lines.append(f"and {len(items) - HANDOFF_ROWS} more")
+    return lines
+
+
+def _live_said(item: dict) -> str:
+    """"R-1042 Pat: Chart froze (live 1 day)". The owner's own report reads "Yours" where the name would be."""
+    tag = support_notices.number_tag(item.get("no"))
+    who = "Yours" if item.get("self") else item["who"]
+    return f"{tag + ' ' if tag else ''}{who}: {item['subject'][:80]} ({item['why']})"
+
+
+def _stuck_said(item: dict) -> str:
+    """"R-1038 queued 4 business days"."""
+    return f"{support_notices.number_tag(item.get('no'))} {item['why']}".strip()
+
+
+def _handoff_blocks(handoff: dict, base_url: str) -> list[list[str]]:
+    """The two hand-off blocks (Release 5), each only when it has rows: the fixes that are live with the
+    reporter not told yet, then the hand-offs that are stuck with the developers."""
+    blocks = (_handoff_block("Fixed and live, reporter not told yet", handoff.get("live_untold") or [], _live_said, base_url),
+              _handoff_block("Stuck with the developers", handoff.get("stuck") or [], _stuck_said, base_url))
+    return [block for block in blocks if block]
+
+
+def _fitted(lines: list[str], blocks: list[list[str]], last: str) -> str:
+    """The description: who is waiting, then the hand-off blocks, then the closing line. Over EMBED_TEXT_MAX,
+    lines leave from the end of the last block, whole, until it fits (a block left with only its heading leaves
+    too). Who is waiting is never shortened to make room for a block, and the closing line is never dropped for
+    one. With no block left the text is cut the way it always was."""
+    blocks = [list(block) for block in blocks]
+
+    def text() -> str:
+        return "\n".join(lines + [line for block in blocks for line in block] + [last])
+
+    while len(text()) > EMBED_TEXT_MAX and blocks:
+        blocks[-1].pop()
+        if len(blocks[-1]) <= 1:                  # only its heading is left
+            blocks.pop()
+    return text()[:EMBED_TEXT_MAX]
+
+
 def digest_embed(d: dict, base_url: str) -> dict:
-    """The morning post. It says so when nothing waits: a quiet day still posts."""
-    if not d["waiting"] and not d["feedback"]:
+    """The morning post. It says so when nothing waits: a quiet day still posts. After who is waiting and the
+    new feedback come the hand-off blocks (_handoff_blocks), when the digest carries them."""
+    blocks = _handoff_blocks(d.get("handoff") or {}, base_url)
+    if not d["waiting"] and not d["feedback"] and not blocks:
         return {"title": _title(0, 0), "description": NOTHING_WAITING, "color": support_notices.GOLD}
     lines = [_line(i, base_url) for i in d["items"]]
     if d["more"]:
         lines.append(f"... and {d['more']} more")
     if d["overdue"]:
         lines.append(f"{d['overdue']} waiting more than a business day.")
-    lines.append(_inbox_line(base_url))
-    return {"title": _title(d["waiting"], d["feedback"]), "description": "\n".join(lines)[:EMBED_TEXT_MAX],
+    if not lines:                         # nobody is waiting, and a fix is live or a hand-off is stuck
+        lines.append(NOTHING_WAITING)
+    return {"title": _title(d["waiting"], d["feedback"]), "description": _fitted(lines, blocks, _inbox_line(base_url)),
             "color": support_notices.GOLD}
 
 
@@ -260,18 +333,24 @@ def alarm_embed(d: dict, base_url: str) -> dict:
             "description": "\n".join(lines)[:EMBED_TEXT_MAX], "color": support_notices.RED}
 
 
-def push_body(items: list[dict]) -> str:
+_MIDDLE_DOT = chr(0xB7)
+
+
+def push_body(items: list[dict], fixed: int = 0) -> str:
     """The push's second line: the longest wait and how many more are waiting, then how much feedback is new
     ("R-1042 Pat, 1 day, and 3 more"). With nobody waiting, the oldest new feedback and how many more.
-    Never a word the member typed (_pushed)."""
+    `fixed` (Release 5): how many fixes are live with the reporter not told yet; above zero the line ends
+    " · 2 fixed, tell the reporter". Never a word the member typed (_pushed)."""
+    told = f" {_MIDDLE_DOT} {fixed} fixed, tell the reporter" if fixed > 0 else ""
     if not items:
-        return NOTHING_WAITING
+        return NOTHING_WAITING + told
     waiting = _conversations(items)
     feedback = len(items) - len(waiting)
     if not waiting:
-        return _pushed(items[0]) + (f", and {feedback - 1} more" if feedback > 1 else "")
+        return _pushed(items[0]) + (f", and {feedback - 1} more" if feedback > 1 else "") + told
     rest = len(waiting) - 1
-    return _pushed(waiting[0]) + (f", and {rest} more" if rest else "") + (f". {feedback} new feedback" if feedback else "")
+    return (_pushed(waiting[0]) + (f", and {rest} more" if rest else "")
+            + (f". {feedback} new feedback" if feedback else "") + told)
 
 
 def push_url(items: list[dict]) -> str:
@@ -324,8 +403,9 @@ def _send(embed: dict, body: str, url: str, tag: str) -> dict:
 
 
 def _send_digest(items: list[dict], now: datetime) -> dict:
-    embed = digest_embed(_shape(items, now), support_notices.dashboard_url())
-    return _send(embed, push_body(items), push_url(items), "support-digest")
+    handoff = _handoff_rows(now)
+    embed = digest_embed({**_shape(items, now), "handoff": handoff}, support_notices.dashboard_url())
+    return _send(embed, push_body(items, fixed=len(handoff["live_untold"])), push_url(items), "support-digest")
 
 
 def run_morning_digest(now: Optional[datetime] = None) -> dict:

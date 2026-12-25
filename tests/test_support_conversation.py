@@ -552,7 +552,8 @@ def test_the_digest_doors_are_the_admins(env, monkeypatch):
 
     who.as_("admin")
     d = client.get("/api/auth/admin/support/digest").json()
-    assert set(d) == {"day", "waiting", "feedback", "overdue", "oldest_waiting_since", "items", "more"}
+    assert set(d) == {"day", "waiting", "feedback", "overdue", "oldest_waiting_since", "items", "more", "handoff"}
+    assert d["handoff"] == {"queued": 0, "picked": 0, "merged": 0, "live_untold": [], "stuck": []}   # Release 5
     assert (d["waiting"], d["feedback"], d["overdue"], d["more"], len(d["items"])) == (1, 0, 0, 0, 1)
     item = d["items"][0]
     assert set(item) == {"id", "kind", "no", "name", "subject", "waiting_since", "business_hours_waited", "overdue", "url"}
@@ -603,3 +604,32 @@ def test_a_screenshot_is_converted_off_the_event_loop_and_never_cached(env, monk
     served = client.get(r.json()["url"])
     assert served.status_code == 200 and served.headers["content-type"] == "image/webp"
     assert served.headers["cache-control"] == "private, no-store"
+
+
+# ── Release 5: a reply that is not "fixed" is what it always was ─────────────
+
+def test_an_ordinary_reply_is_emailed_the_way_it_always_was(env):
+    # Release 5 gave the reply email a "fixed" form, sent even inside the quiet ten minutes. Every other reply
+    # must reach the sender exactly as before. This file's sender takes no "fixed" at all: handed one by mistake,
+    # it would refuse the call and the email would be lost.
+    client, who, sent, pings = env
+    t = create_ticket(who.member["id"], "Chart froze", "It froze at the open", "bug")
+    who.as_("admin")
+    reply = lambda **body: client.post(f"/api/auth/admin/tickets/{t['id']}/reply", json=body)   # noqa: E731
+
+    assert reply(message="Which browser is it?").status_code == 200
+    assert [(m["text"], m["label"]) for m in sent] == [("Which browser is it?", "Report 1001")]
+    # Closing as answered a minute later, with words: still inside the quiet window, so no second email.
+    assert reply(message="Try it now.", outcome="answered").status_code == 200
+    assert [m["text"] for m in sent] == ["Which browser is it?"]
+    assert (_row(t["id"])["status"], _row(t["id"])["outcome"]) == ("resolved", "answered")
+
+    # None of that made a hand-off to the developers: only the owner's own tap does.
+    conn = get_connection()
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM report_context WHERE handoff_json IS NOT NULL").fetchone()[0] == 0
+    finally:
+        conn.close()
+    view = client.get(f"/api/auth/admin/tickets/{t['id']}").json()["handoff"]
+    assert (view["state"], view["can"]["send"], view["report_open"]) == ("none", True, False)   # a closed one can be sent
+    assert pings == []
