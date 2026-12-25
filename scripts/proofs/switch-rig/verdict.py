@@ -711,9 +711,6 @@ def run_ab(pairs, device, noise, min_pairs):
               f"| staged after a device-copy first frame (a rail, not in the rule) | {C['devStaged']} | {B['devStaged']} | - | - | - | - |",
               f"| hangs | {C['hang']} | {B['hang']} | - | - | - | - |",
               f"| rig errors / void switches | {C['rigError']} / {C['void']} | {B['rigError']} / {B['void']} | - | - | - | - |"]
-    for key, x in xcounts.items():
-        lines.append(f"| {key} on the OTHER switches (tf, date, range, the range board) | {x['cand']} | {x['base']} | {' '.join('%+d' % y for y in x['perPair'])} | "
-                     f"{'0 on cand' if key == 'stub' else f0(x['tol'])} | {swap_cell(x)} | {x['reading']} |")
     mt = matched(good)
     lines += ["", "matched switches (the same ticker by the same trigger on both sides of a pair; cand - base; never in the rule):", ""]
     lines += ["| trigger | n | median d ms | 90% interval | crossed to <=60 | crossed to >60 |", "|---|---|---|---|---|---|"]
@@ -724,6 +721,12 @@ def run_ab(pairs, device, noise, min_pairs):
     lines += ["", "per pair (cand - base, p50 ms / <=60 points): " + "; ".join(
         f"{p['n']}[{'cand' if (p['meta'].get('slots') or {}).get('cand') == 1 else 'base'} first] " + " ".join(
             f"{t[0]} {metrics_ext(p['cand'])[t]['p50'] - metrics_ext(p['base'])[t]['p50']:+.0f}/{metrics_ext(p['cand'])[t]['le60'] - metrics_ext(p['base'])[t]['le60']:+.0f}" for t in TRIGGERS) for p in good)]
+    if xcounts:  # (mix all) the same counts on the OTHER switches
+        lines += ["", "THE COUNTS on the other switches (tf, date, range, the range board's clicks; the same rule):", "",
+                  "| count (pooled) | cand | base | per pair cand - base | tol | swap p | reading |", "|---|---|---|---|---|---|---|"]
+        for key, x in xcounts.items():
+            lines.append(f"| {key} | {x['cand']} | {x['base']} | {' '.join('%+d' % y for y in x['perPair'])} | "
+                         f"{'0 on cand' if key == 'stub' else f0(x['tol'])} | {swap_cell(x)} | {x['reading']} |")
     v, code, why = decide(worse, unresolved, gain, wide, k, min_pairs)
     v_tol, _c, why_tol = decide(worse_tol, [], gain, wide, k, min_pairs)
     lines += ["", f"VERDICT: {v} ({why})"]
