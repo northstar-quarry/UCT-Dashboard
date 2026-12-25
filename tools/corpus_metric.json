@@ -123,11 +123,11 @@
       "host": false,
       "screener": true,
       "hostGuards": [
-        "pine:arity",
+        "pine:block",
         "pine:tuple"
       ],
       "screenerGuards": [
-        "pine:arity",
+        "pine:block",
         "pine:tuple"
       ]
     },

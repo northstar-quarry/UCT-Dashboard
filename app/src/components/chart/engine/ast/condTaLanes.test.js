@@ -93,7 +93,6 @@ const runtime = (src) => {
   } catch (e) { return { stop: e } }
   return { column: Array.from(r.outputs[0]) }
 }
-/** The build's refusal, else the run's stop (HIST-S3). */
 /** The member door + the bind over the capture's own bars (`vendorHarness.c48CallSite`'s). */
 function bind(source) {
   vi.stubEnv('VITE_PINE_OBJECTS_ONLY_PANE_ENABLED', '1')
