@@ -1,5 +1,5 @@
 {
-  "_doc": "One-off closures of federal executive departments that are NOT statutory holidays (timeutil models only the statutory calendar). Backfill placement (backfill_timing.py) treats each date as a NON-publication day, which can only move a placement LATER. Half-day executive orders and OPM emergency closures of DC federal offices are included for the same reason (late side), even though some releases went out on them (e.g. H.4.1 on 2003-12-26). Rows: [date, reason, citation]. Evidence: Federal Register executive orders (official) and the OPM status archive (secondary summary, possibly incomplete).",
+  "_doc": "One-off closures of federal executive departments that are NOT statutory holidays (timeutil models only the statutory calendar). Backfill placement (backfill_timing.py) treats each date as a NON-publication day, which can only move a placement LATER. Half-day executive orders and OPM emergency closures of DC federal offices are included for the same reason (late side), even though some releases went out on them (e.g. H.4.1 on 2003-12-26). The live calendar (calendar.py rule_events) moves the Federal Reserve releases past these dates too. Rows: [date, reason, citation]. Evidence: Federal Register executive orders (official) and the OPM status archive (secondary summary, possibly incomplete).",
   "id": "federal_closures",
   "imported_at": "2026-09-29",
   "closures": [
@@ -59,6 +59,7 @@
     ["2025-12-24", "Christmas Eve", "EO 14371, 90 FR 60545"],
     ["2025-12-26", "day after Christmas", "EO 14371, 90 FR 60545"],
     ["2026-01-26", "OPM emergency closure (snow)", "OPM status archive"],
-    ["2026-01-27", "OPM emergency closure (snow)", "OPM status archive"]
+    ["2026-01-27", "OPM emergency closure (snow)", "OPM status archive"],
+    ["2026-12-24", "Christmas Eve", "EO 14444, 91 FR 83711"]
   ]
 }
