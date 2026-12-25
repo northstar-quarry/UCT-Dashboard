@@ -5,7 +5,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { describe, expect, it } from 'vitest'
 import { parseTf } from '../components/chart/timeframes'
-import { BAR_COPY, barFoldValue, barNotes, barSentence, barWhen, fmtPrice, fmtVolume, tfWords } from './barWords'
+import { BAR_COPY, barEnd, barFoldValue, barNotes, barSentence, barWhen, fmtPrice, fmtVolume, reportSymbol, tfWords } from './barWords'
 
 function repoFile(...parts) {
   let dir = process.cwd()
@@ -71,6 +71,34 @@ describe('the words, row by row', () => {
 
   it.each(FIXTURE.tf_words)('timeframe %s reads %s', (code, words) => {
     expect(tfWords(code)).toBe(words)
+  })
+})
+
+describe('when a bar\'s period ends: the rule "still forming" is decided by, here and on the server', () => {
+  it('CONTROL: the fixture carries the cases, the unreadable ones included', () => {
+    expect(FIXTURE.ends.length).toBeGreaterThanOrEqual(20)
+    expect(FIXTURE.ends.filter((e) => e.end === null).length).toBeGreaterThanOrEqual(3)
+    for (const tf of ['5', '60', 'D', '2D', 'W', '3W', 'M', '6M']) expect(FIXTURE.ends.some((e) => e.tf === tf && e.end), tf).toBe(true)
+  })
+
+  it.each(FIXTURE.ends.map((e) => [`${e.tf} ${e.start}`, e]))('%s', (_name, e) => {
+    const end = barEnd({ tf: e.tf, start: e.start })
+    expect(end === null ? null : `${new Date(end * 1000).toISOString().slice(0, 19)}Z`).toBe(e.end)
+  })
+
+  it('what is not a bar has no end', () => {
+    expect([barEnd(null), barEnd({}), barEnd({ tf: '0', start: '2026-12-22T15:30:00Z' }), barEnd({ tf: '9999999D', start: '2026-12-22' })]).toEqual([null, null, null, null])
+  })
+})
+
+describe('the symbol a report can carry', () => {
+  it('upper-cased, 1 to 24 of the letters, the digits and . - : = ^ /', () => {
+    expect(['NVDA', 'brk-b', ' BRK.B ', '^GSPC', 'EURUSD=X', 'X:BTCUSD', 'SPY/QQQ', 'A'.repeat(24)].map(reportSymbol))
+      .toEqual(['NVDA', 'BRK-B', 'BRK.B', '^GSPC', 'EURUSD=X', 'X:BTCUSD', 'SPY/QQQ', 'A'.repeat(24)])
+  })
+
+  it('a theme index, a member\'s own series, a read with @, a space, too long, or not text: none', () => {
+    expect(['$IDX:AI', 'MY:NAME_X', 'SECTOR:XLK@AAPL', 'NV DA', '', 'A'.repeat(25), null, 5].map(reportSymbol)).toEqual(['', '', '', '', '', '', '', ''])
   })
 })
 

@@ -1577,13 +1577,18 @@ def create_ticket(user_id: str, subject: str, message: str, category: str = "gen
                 )
                 if context is not None or server is not None:
                     cleaned = report_context.clean_context(context, route_of=route_of)
+                    # Release 4: the bar a member pointed at is stored beside the context (payload_json), never
+                    # in client_json. ⛔ Storing it is ALL that happens: no bars are read, no provider is asked,
+                    # nothing is queued and no notice changes (tests/test_bar_report.py).
+                    bar = cleaned.pop("bar", None)
                     cols = report_context.columns(cleaned)
                     conn.execute(
                         "INSERT INTO report_context (ticket_id, schema_v, page_path, page_name, symbol, timeframe, build_id,"
-                        " client_json, server_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        " client_json, server_json, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (ticket_id, report_context.SCHEMA_V, cols["page_path"], cols["page_name"], cols["symbol"],
                          cols["timeframe"], cols["build_id"], report_context.encoded(cleaned),
-                         json.dumps(server if isinstance(server, dict) else {}, ensure_ascii=True, separators=(",", ":"))),
+                         json.dumps(server if isinstance(server, dict) else {}, ensure_ascii=True, separators=(",", ":")),
+                         report_context.encoded({"bar": bar}) if bar else None),
                     )
                 conn.commit()
                 break
@@ -1753,14 +1758,19 @@ def _report_picture_said(ticket_id: str, stored, flags: str) -> dict | None:
 
 def get_report_context(ticket_id: str) -> dict | None:
     """What was sent with a report (the admin's "What was sent"): the page, symbol, timeframe and build as their
-    own values, `client` (what the browser sent, cleaned), `server` (what we attached) and `picture`
-    (_report_picture_said). None for a conversation that has no context row (everything before Release 2, and
-    what the team opens itself)."""
+    own values, `client` (what the browser sent, cleaned), `server` (what we attached), `picture`
+    (_report_picture_said). A report on one chart bar (Release 4) also has `bar` (the bar as the member's chart
+    drew it, report_context.clean_bar) and `bar_line` (the sentence the member read above the text box,
+    bar_words.sentence); every other report has neither key. None for a conversation that has no context row
+    (everything before Release 2, and what the team opens itself).
+
+    ⛔ For the team only: the one caller is the admin's thread. A member's own thread is a whitelist
+    (member_thread) and carries no context at all."""
     conn = get_connection()
     try:
         row = conn.execute(
-            "SELECT page_path, page_name, symbol, timeframe, build_id, client_json, server_json, flags, attachment_id "
-            "FROM report_context WHERE ticket_id = ?", (ticket_id,)).fetchone()
+            "SELECT page_path, page_name, symbol, timeframe, build_id, client_json, server_json, flags, attachment_id, "
+            "payload_json FROM report_context WHERE ticket_id = ?", (ticket_id,)).fetchone()
         # A pointer whose row is gone (or is on another conversation) reads as no picture.
         stored = conn.execute(
             "SELECT id, filename, width, height, bytes FROM ticket_attachments WHERE id = ? AND ticket_id = ?",
@@ -1777,10 +1787,17 @@ def get_report_context(ticket_id: str) -> dict | None:
             return {}
         return value if isinstance(value, dict) else {}
 
-    return {"page_path": row["page_path"], "page_name": row["page_name"], "symbol": row["symbol"],
+    # The stored bar goes through the cleaner again on the way out: what the owner's screen and the check read
+    # is the declared shape whatever a row holds.
+    from api.services import bar_words, report_context
+    bar = report_context.clean_bar(_dict(row["payload_json"]).get("bar"))
+    said = {"page_path": row["page_path"], "page_name": row["page_name"], "symbol": row["symbol"],
             "timeframe": row["timeframe"], "build_id": row["build_id"],
             "client": _dict(row["client_json"]), "server": _dict(row["server_json"]), "flags": row["flags"] or "",
             "picture": _report_picture_said(ticket_id, stored, row["flags"] or "")}
+    if bar:
+        said.update(bar=bar, bar_line=bar_words.sentence(bar))
+    return said
 
 
 def mark_ticket_first_seen(ticket_id: str) -> None:
