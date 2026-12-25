@@ -11,8 +11,8 @@ What is pinned:
      its packs are the very bytes an uninterrupted step makes;
   H2 not held where nothing would be taken away: a NEW session's build, or a published build with no W / M of its own
      (each goes out as before); FFSEED_WM_HOLD=0 restores the old path;
-  H3 a held build is DROPPED, never published, once another build is out, its session is no longer the newest closed
-     one, or it is older than HELD_MAX_S; and it is never pruned while held;
+  H3 a held build is DROPPED only once another build is out; one that ENDS (held as long as it may, or its session no
+     longer the newest closed one) while devices hold the old build is PUBLISHED as it is (H3c); never pruned while held;
   R1 the W / M pass a kill cuts resumes from the journal: the packs are the same bytes, and only the tickers the journal
      lacks are computed again;
   R2 a journal of other inputs is never read, a torn last line is skipped, a ticker that failed is not journaled, and
@@ -31,6 +31,9 @@ The review of #6493 (FIX FIRST), each with its mutants in ci/mutants/ffseed-wm-h
   H7 its base is checked and its manifest put under `_MANIFEST_LOCK`;  H8 the proofs and the journal removal follow it;
   P2 the pre-warm never yields in a trading day's regular session, never imports the seed (bars-api), and has a switch;
   R3 a resumed step is never timed;  R4 a journal is removed only once the manifest naming its packs is out;
+  H9 a hold lasts at most max(2 x wm_need_s, 45 min) (round 2: a holiday or a weekend never keeps the old D for hours);
+  H10 a pending gated retry keeps its window: the hold ends HOLD_RETRY_ROOM_S before the gap closes, and the retry
+     runs once the held build is out;
   R5 the journal key carries a digest of the deciding code;  R6 two records of a ticker merge, a torn line never glues
      onto the next record, and FFSEED_WM_JOURNAL=0 turns the journal off.
 Synthetic data; the real bars.db (a private file), a stand-in bucket.
@@ -125,26 +128,34 @@ def test_h2_not_held_where_nothing_would_be_taken_away(night, monkeypatch, case)
     assert ffseed.held_build() is None
 
 
-@pytest.mark.parametrize("why", ["another-build", "later-session", "too-old"])
-def test_h3_a_held_build_is_dropped_never_published_once_it_is_stale(night, monkeypatch, why):
+def test_h3_a_held_build_is_dropped_only_once_another_build_is_out(night, monkeypatch):
     _export(["AAA"])
     _hold_published(night)
     _not_in_budget(monkeypatch)
     ffseed.build_and_publish(asof=WED)
     assert ffseed.held_build() == BUILD
-    now = AFTER
-    if why == "another-build":
-        other = _manifest(build="20261119T0200Z", tfs={"D": {"key": "x"}})
-        night["r2"][LATEST] = json.dumps(other).encode()
-    elif why == "later-session":
-        now = AFTER + timedelta(days=1)                          # Thu 22:00 ET: Thursday is the newest closed session
-    else:
-        monkeypatch.setattr(ffseed.time, "time", lambda: 4_000_000_000.0)
+    other = _manifest(build="20261119T0200Z", tfs={"D": {"key": "x"}})
+    night["r2"][LATEST] = json.dumps(other).encode()
     called = []
     monkeypatch.setattr(wx, "for_held", lambda *a, **k: called.append(a) or True)
-    ffseed.wm_step(now)
+    ffseed.wm_step(AFTER)
     assert called == [] and ffseed.held_build() is None
-    assert all(s[0]["build"] != BUILD for s in night["said"]), "the held build is never published"
+    assert all(s[0]["build"] != BUILD for s in night["said"]), "devices keep the newer build: the hold is dropped"
+
+
+@pytest.mark.parametrize("why", ["later-session", "held-too-long"])
+def test_h3c_a_hold_that_ends_while_the_old_build_is_out_is_published_never_dropped(night, monkeypatch, why):
+    """Round 2 of the review (R2-1): an expired hold, or one whose session is no longer the newest closed one, while
+    devices still hold the old build: its D is the fresher one, so it goes out as it is (master would have)."""
+    calls = _held_now(night, monkeypatch)
+    now = AFTER
+    if why == "later-session":
+        now = AFTER + timedelta(days=1)                          # Thu 22:00 ET: Thursday is the newest closed session
+    else:
+        _held_at(AFTER.timestamp() - 3 * 3600)                   # began 3 h before: past any cap
+    ffseed.wm_step(now)
+    assert calls == [], "it ends at once: no W / M build first"
+    _released(night)
 
 
 def test_h3b_a_held_build_is_never_pruned(night, monkeypatch, tmp_path):
@@ -454,6 +465,15 @@ def _held_now(night, monkeypatch, **kw):
     return calls
 
 
+def _held_at(ts, **manifest):
+    """The record of the hold in place, as if it began at `ts` (its manifest updated with `manifest`)."""
+    st = ffseed.read_held()
+    st["at"] = ts
+    st["manifest"].update(manifest)
+    with open(ffseed._held_path(), "w", encoding="ascii") as fh:
+        json.dump(st, fh)
+
+
 def _released(night):
     """The held manifest went out as it is; outside the session the same turn's step then adds its W / M (master's
     path: one more manifest, of the same build)."""
@@ -633,3 +653,45 @@ def test_r6_two_records_of_a_ticker_merge_a_torn_line_ends_and_the_switch(r2, mo
     monkeypatch.setenv(wx.JOURNAL_ENV, "0")
     tails, _dpack = _inputs()
     assert wx.journal_path(_manifest(), tails, frozenset(), None) is None, "FFSEED_WM_JOURNAL=0: no journal"
+
+
+# ---- H9-H10 (round 2 of the review): the hold is capped by the W / M need, and a pending retry keeps its window --------
+def test_h9_a_hold_lasts_at_most_twice_the_w_m_need_and_never_less_than_45_minutes(night, monkeypatch):
+    calls = _held_now(night, monkeypatch)
+    _held_at(AFTER.timestamp())
+    monkeypatch.setattr(ffseed, "wm_need_s", lambda: 35 * 60.0)
+    st = ffseed.read_held()
+    assert ffseed.hold_until(st) == AFTER.timestamp() + 70 * 60, "2 x the need (a holiday: not until the next session)"
+    monkeypatch.setattr(ffseed, "wm_need_s", lambda: 10 * 60.0)
+    assert ffseed.hold_until(st) == AFTER.timestamp() + ffseed.HOLD_MIN_S, "never less than 45 minutes"
+    ffseed.wm_step(AFTER + timedelta(minutes=5))
+    assert night["said"] == [] and len(calls) == 1, "inside the cap: held, its W / M being built"
+    assert abs(calls[0] - (time.monotonic() + 40 * 60)) < 60, "its W / M build stops at the cap"
+    ffseed.wm_step(AFTER + timedelta(minutes=45))
+    _released(night)
+    assert len(calls) == 1
+
+
+def test_h10_a_pending_gated_retry_keeps_its_window_and_runs_once_the_hold_is_out(night, monkeypatch):
+    from api.services import ffseed_intraday
+    calls = _held_now(night, monkeypatch)
+    gap = (AFTER + timedelta(hours=6)).timestamp()
+    monkeypatch.setattr(ffseed_intraday, "gap_end", lambda asof: gap)
+    monkeypatch.setattr(ffseed_intraday, "enabled", lambda: True)
+    monkeypatch.setattr(ffseed_intraday, "cannot_run", lambda asof, ts: None if ts < gap else "a later session")
+    monkeypatch.setattr(ffseed, "wm_need_s", lambda: 35 * 60.0)
+    _held_at(gap - 3600)                                         # a hold that would last to the gap's close
+    assert ffseed.hold_until(ffseed.read_held()) == gap, "no retry pending: until the gap closes"
+    # ...and one that would end 50 min before it; the held build refused the 5m too (what a retry is for)
+    _held_at(gap - 2 * 3600, refused={"5": {"reason": "the vendor's tail is short"}})
+    st = ffseed.read_held()
+    assert ffseed.hold_until(st) == gap - 50 * 60
+    ffseed._write_retry({"asof": WED.isoformat(), "tries": 0, "tfs": ["5"]})
+    assert ffseed.hold_until(st) == gap - ffseed.HOLD_RETRY_ROOM_S, "a retry pending: it keeps its room"
+    early = datetime.fromtimestamp(gap - 2 * 3600 + 60, ffseed.ET)
+    assert ffseed.gated_retry_due(early) is None, "the hold is building its W / M"
+    now = datetime.fromtimestamp(gap - ffseed.HOLD_RETRY_ROOM_S + 60, ffseed.ET)
+    ffseed.wm_step(now)
+    _released(night)
+    assert calls == []
+    assert ffseed.gated_retry_due(now) == WED, "the hold is out: the retry runs inside the gap"
