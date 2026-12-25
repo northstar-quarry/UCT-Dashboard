@@ -16582,6 +16582,7 @@ JS_STEP_FLAGS = (
     "blanket_settings_cut",                            # (2026-12-24) `reply_claims.blanket_settings_cut`
     "alpha_mended",
     "edit_propagated", "edit_unpropagated_said",
+    "rule_differs", "rule_reading", "rule_said",       # (2026-12-25) `reply_rule_notes`
     "threw_repair", "threw_kept_draft", "threw_said",
     "title_kept",
 )

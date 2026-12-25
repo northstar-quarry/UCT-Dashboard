@@ -1103,6 +1103,7 @@ DOOR_LINE = re.compile(
     r"I\s+couldn't\s+test\s+this\s+one\s+on\b|Settings\s+removed\s+by\s+this\s+change\b|"
     r"It\s+is\s+calculated\s+on\s+up\s+to\s+the\s+newest\b|"            # (2026-12-19) `SPAN_LINE`, below
     r"UCT\s+holds\s+[^.]*,\s+so\s+(?:that|those)\s+\w+\s+can\s+be\s+added\b|"   # (2026-12-19, dev ask M024) `data_catalogue.CHOICE_LINE`
+    r"Built\s+with\s+.{1,160}?\s+where\s+you\s+said\b|I\s+read\s+'[^']{1,120}'\s+as\b|"   # (2026-12-25) `reply_rule_notes`
     r"It\s+draws\s+from\s+the\s+latest\s+earnings\s+report\s+only\b)", re.I)   # (2026-12-12) `door_self_verify.SELF_CHECK_UNFINISHED_LINE`
 
 

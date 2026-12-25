@@ -224,6 +224,7 @@ def _reply_call(system: str, messages: Optional[List[Dict[str, Any]]], key: str,
                        if getattr(b, "type", None) == "text")
         cut_off = capped_call.is_cut(msg)
         if tagged:
+            out["raw"] = text                          # (2026-12-25) the whole answer: `reply_rule_notes.parse` reads its block
             inside = re.search(r"<reply>(.*?)</reply>", text, re.S)
             text, cut_off = (inside.group(1) if inside else ""), False
         out.update({"reply": _clean(text, cap_chars, cut_off), "usd": spent, "input": ins, "output": outs})
@@ -334,15 +335,18 @@ def checked_reply(message: Any, code: Any, draft: Any, lane: str, *, prior_code:
                   user_id: Any, market_date: Any, cap_usd: float, calls: List[Dict[str, Any]],
                   trace: Optional[Dict[str, Any]] = None, cap_chars: int = 600) -> Dict[str, Any]:
     """ONE reply-only call that checks the writer's ``draft`` against the ``code`` it ships with. Returns
-    ``{"reply", "usd", "input", "output"}``; ``reply`` is "" when the check is off, was not made (no room, a spend
+    ``{"reply", "usd", "input", "output", "rules"}`` (``rules``: `reply_rule_notes.parse` of the answer, [] for none);
+    ``reply`` is "" when the check is off, was not made (no room, a spend
     cap), failed, or said nothing usable: the caller then says the draft as written. Never raises."""
     out: Dict[str, Any] = {"reply": "", "usd": 0.0, "input": 0, "output": 0}
     code, draft = str(code or ""), str(draft or "").strip()
     if not reply_check_on() or not code.strip() or not draft:
         return out
-    got = _reply_call(CHECK_SYSTEM, _check_request(message, code, draft, prior_code, lane), "reply_check",
+    from api.services import reply_rule_notes      # (2026-12-25) where the code differs from the stated rule, same call
+    got = _reply_call(reply_rule_notes.system(CHECK_SYSTEM), _check_request(message, code, draft, prior_code, lane), "reply_check",
                       last_call_s=last_call_s, user_id=user_id, market_date=market_date, cap_usd=cap_usd, calls=calls,
                       trace=trace, cap_chars=cap_chars, tagged=True)
+    got["rules"] = reply_rule_notes.parse(got.pop("raw", ""))
     if len(got["reply"]) < CHECK_MIN_CHARS or "`" in got["reply"]:
         got["reply"] = ""
     from api.services import reply_voice_disclose
