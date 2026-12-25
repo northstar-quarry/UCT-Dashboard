@@ -734,11 +734,16 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
     return out
   }
   if (!out.supply) return out
+  const newest = isoDay(rows[rows.length - 1].t)
   for (let s = 0; s < out.supply.length; s += 1) {
     const [from, target] = [out.supply[s], requests[s].target]
     const code = target.code == null ? null : ladderCode(target.code)
     const count = requestCountOf(w.count, code, ladderCode(ctx.tf))
-    const drop = count === null ? 0 : from.runBars.length - count
+    // (counted back from the chart's newest bar: another symbol's bars may be held to a later day than this chart's,
+    // `vw-cbc-security-rddt-1d-2026-11-15` S05)
+    let end = from.runBars.length
+    while (end > 0 && isoDay(from.runBars[end - 1].t) > newest) end -= 1
+    const drop = count === null ? 0 : end - count
     if (count === null || (drop <= 0 && !w.listing && (from.inside !== true || target.fromListing === true))) {
       out.supply = null
       out.refusal = { guard: CALC_BARS_REQUEST_GUARD, message: `a request${at(requests[s])} reads the \`${target.code}\` timeframe in a script computed on its last `
@@ -747,10 +752,10 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
       return out
     }
     const keep = Math.max(0, drop)
-    out.supply[s] = { ...from, runBars: from.runBars.slice(keep),
+    out.supply[s] = { ...from, runBars: from.runBars.slice(keep, end),
       ...(from.index ? { index: Int32Array.from(from.index.slice(cut), (j) => (j >= keep ? j - keep : -1)) } : {}),
       ...(from.lists ? { lists: from.lists.slice(cut).map((l) => (l === null ? null : l.filter((j) => j >= keep).map((j) => j - keep))) } : {}),
-      ...(from.moments ? { moments: { open: from.moments.open.slice(keep), close: from.moments.close.slice(keep) } } : {}) }
+      ...(from.moments ? { moments: { open: from.moments.open.slice(keep, end), close: from.moments.close.slice(keep, end) } } : {}) }
   }
   return out
 }

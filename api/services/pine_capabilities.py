@@ -78,7 +78,7 @@ _COND_TA_BARE = ("sma|ema|rma|wma|vwma|swma|hma|alma|linreg|rsi|atr|tr|stdev|dev
                  "cross|valuewhen|barssince|pivothigh|pivotlow|rising|falling|correlation|percentrank|"
                  "percentile_linear_interpolation|percentile_nearest_rank|median|mode|range|stoch|cci|"
                  "mfi|cmo|tsi|bb|bbw|kc|kcw|macd|dmi|sar|supertrend|vwap|wpr|cog")
-_COND_TA_CALL_RX = re.compile(r"(?<![\w.])(?:ta\.\w+|(?:%s))\s*\(" % _COND_TA_BARE)
+_COND_TA_CALL_RX = re.compile(r"(?<![\w.])(?:ta\.\w+|math\.sum|(?:%s))\s*\(" % _COND_TA_BARE)
 #: A block header, matched at the START of one logical line (indentation removed).
 _COND_TA_HEADER_RX = re.compile(r"(?:[\w\[\], ]+=[ \t]*)?(?:if|for|while|switch)\b|else\b"
                                 r"|(?:export\s+)?(?:method\s+)?\w+\s*\([^()]*\)\s*=>")
