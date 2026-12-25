@@ -12,7 +12,7 @@
   "declined": 0,
   "gated": 0,
   "runtimeDrawn": 0,
-  "hostRefused": 970,
+  "hostRefused": 973,
   "reachedRuntime": 0,
   "declines": {},
   "strategy": {
@@ -126090,6 +126090,48 @@
     "refusedBy": "door",
     "refusal": "the member door refused the script, so nothing was run"
    },
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-666-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-666-rddt-1d-2026-12-25",
+   "script": "Hist Check 666",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:reassign): a name that is reassigned later cannot be folded into one expression — `fv` reads `v`, a variable written after `fv` is declared: Pine reads it where the function is called, and this engine where the function is declared",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-667-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-667-rddt-1d-2026-12-25",
+   "script": "Hist Check 667",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:window): a Pine length has to reach the engine as a plain whole number — argument 2 of `ta.sma`",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-668-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-668-rddt-1d-2026-12-25",
+   "script": "Hist Check 668",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:reassign): a name that is reassigned later cannot be folded into one expression — `fv` reads `v`, a variable written after `fv` is declared: Pine reads it where the function is called, and this engine where the function is declared",
    "ourNotes": []
   },
   {

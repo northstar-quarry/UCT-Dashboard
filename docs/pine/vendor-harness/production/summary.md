@@ -2,7 +2,7 @@
 
 Directories: `tests/fixtures/vendor`
 
-Lane: **production**. LANE MEASURED: production (gate CLOSED, runtime lane reached 0, host refusals 970) · objects-only pane ARMED · runtime drew 0, declined 0 · strategy lane: broker gate off, 180 graded on their trades, 0 broker run(s)
+Lane: **production**. LANE MEASURED: production (gate CLOSED, runtime lane reached 0, host refusals 973) · objects-only pane ARMED · runtime drew 0, declined 0 · strategy lane: broker gate off, 180 graded on their trades, 0 broker run(s)
 
 Graded at script engine **155**.
 
@@ -2490,6 +2490,9 @@ hist-check-661-rddt-1d-2026-12-25            NYSE:RDDT 1D     0      INCONCLUSIV
 hist-check-662-rddt-1d-2026-12-25            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: the symbol argument `+` is computed from the bars, so it is not one symbol for the whole chart
 hist-check-663-rddt-1d-2026-12-25            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: the symbol argument `+` is computed from the bars, so it is not one symbol for the whole chart
 hist-check-664-rddt-1d-2026-12-25            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:strategy-call): a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy (orders, fills, positions), which this engine does not simulate — `strategy.position_entry_name`; strategy EXPECTED-REFUSAL at step 1: refused by door
+hist-check-666-rddt-1d-2026-12-25            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:reassign): a name that is reassigned later cannot be folded into one expression — `fv` reads `v`, a variable written after `fv` is declared: Pine reads it where the function is called, and this engine where the function is declared
+hist-check-667-rddt-1d-2026-12-25            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:window): a Pine length has to reach the engine as a plain whole number — argument 2 of `ta.sma`
+hist-check-668-rddt-1d-2026-12-25            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:reassign): a name that is reassigned later cannot be folded into one expression — `fv` reads `v`, a variable written after `fv` is declared: Pine reads it where the function is called, and this engine where the function is declared
 hist-check-7-rddt-1d-2026-12-22              NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:block): a Pine block spans several statements and this engine stores a single expression — `r` calls `sma` inside a block that does not run on every bar, and that call sees only the bars its block runs on
 hist-check-70-rddt-1d-2026-12-22             NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:reassign): a name that is reassigned later cannot be folded into one expression — `q.o` — and the fold stopped before it, at line 20: a name that is reassigned later cannot be folded into one expression — `q.o`
 hist-check-72-rddt-15-2026-12-22             NYSE:RDDT 15     0      INCONCLUSIVE      refused on our side: member door refused (pine:function): this Pine function maps to nothing the engine grammar declares — `time(<timeframe>, <session>)`: the zone `"Europe/London"` keeps more than one offset (daylight saving, or a change since 1970) or is not one the time-zone database holds, and this translation reads a zone at ONE offset. It takes `"America/New_York"`, `syminfo.timezone`, `"UTC"`, a fixed UTC/GMT offset (`"GMT-4"`, `"UTC+05:30"`), or an IANA zone that keeps one offset ("Asia/Tokyo", "Asia/Kolkata").
@@ -8089,10 +8092,10 @@ w2-warmup-spy-12m-2026-09-22                 SPY 12M          14     MATCH      
     W14_sma1_DEGENERATE_WINDOW               MATCH             cmp 34 ok 34 warm 0/0 steady 0/34 maxRel 0.00e+0
 
 INDEX ROUNDING (4 captures; bars within one index tick through the ratio, |rel| <= 0.0101 / X(t), counted apart, never into a MATCH): rs-rating-fred6724-m-nvda-1m-2026-11-18 DIVERGE 41 rounding-equal bars (sub-tick 1); rs-rating-fred6724-nvda-1d-2026-11-15 DIVERGE 918 rounding-equal bars (sub-tick 14); rs-rating-fred6724-w-nvda-1w-2026-11-17 DIVERGE 192 rounding-equal bars (sub-tick 3); rs-rating-fred6724-w-nvda-1w-2026-11-21 DIVERGE 192 rounding-equal bars (sub-tick 3)
-TOTAL 1741 captures — MATCH 424 · DIVERGE 166 · INCONCLUSIVE 1151
-WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 215 captures) — MATCH 427 · DIVERGE 163 · INCONCLUSIVE 1151
+TOTAL 1744 captures — MATCH 424 · DIVERGE 166 · INCONCLUSIVE 1154
+WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 215 captures) — MATCH 427 · DIVERGE 163 · INCONCLUSIVE 1154
 CHANGED BY OBJECT COLOUR (3): hist-check-500-rddt-1d-2026-12-24b MATCH → DIVERGE; hist-check-502-rddt-1d-2026-12-24b MATCH → DIVERGE; hist-check-513-rddt-1d-2026-12-24b MATCH → DIVERGE
-WITHOUT PAINTS (the verdict before B1; paints graded on 53 captures) — MATCH 434 · DIVERGE 166 · INCONCLUSIVE 1141
+WITHOUT PAINTS (the verdict before B1; paints graded on 53 captures) — MATCH 434 · DIVERGE 166 · INCONCLUSIVE 1144
 CHANGED BY PAINTS (10): supertrend-strategy-alab-1d-2026-11-17 MATCH → INCONCLUSIVE; supertrend-strategy-deep-aapl-1d-2026-11-19 MATCH → INCONCLUSIVE; supertrend-strategy-deep-spy-1d-2026-11-19 MATCH → INCONCLUSIVE; supertrend-strategy-is-rddt-1d-2026-11-18 MATCH → INCONCLUSIVE; supertrend-strategy-rddt-1d-2026-10-02 MATCH → INCONCLUSIVE; supertrend-strategy-rddt-1d-2026-11-17 MATCH → INCONCLUSIVE; supertrend-strategy-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-barcolor-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-state-rddt-1d-2026-12-11 MATCH → INCONCLUSIVE; vw-bgcolor-state-spy-1d-2026-12-11 MATCH → INCONCLUSIVE
 ```
 
