@@ -33,6 +33,7 @@ import { mutate as swrMutate } from 'swr'
 import { SUPPORT_UNREAD_KEY } from '../hooks/useSupportUnread'
 import styles from './Support.module.css'
 import { canSellOnWeb } from '../lib/billingMode'
+import { SUPPORT_MESSAGE_MAX, SUPPORT_SUBJECT_MAX, refusalLine } from '../lib/supportLimits'
 
 const CONTACT_EMAIL = 'patrick@uctintelligence.com'   // one address everywhere: /help, Terms, Privacy (pages/Help.jsx CONTACT)
 const RESPONSE_TIME = 'We reply within one business day'
@@ -1200,8 +1201,9 @@ function Note({ tone = 'neutral', children, onDismiss }) {
   )
 }
 
-/** Where to reach a person: the reply time, the email address, and the form. */
-function ContactCard({ onNew, promise = RESPONSE_TIME }) {
+/** Where to reach a person: the reply time, the email address, and the form. `noPlan` leaves out The Floor's line
+ *  (a member without a plan has no Floor to report from). */
+function ContactCard({ onNew, promise = RESPONSE_TIME, noPlan = false }) {
   return (
     <section className={styles.sideCard} aria-labelledby="support-contact">
       <h2 id="support-contact" className={styles.sideTitle}>Talk to us</h2>
@@ -1214,10 +1216,12 @@ function ContactCard({ onNew, promise = RESPONSE_TIME }) {
         <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
       </div>
       {/* iOS PR-5 (App Store Guideline 1.2): the published contact for community content. */}
-      <div className={styles.contactRow}>
-        <UIcon name="flag" size={14} gold={false} />
-        <span>Something wrong on The Floor? Use Report on the post, or email us. A moderator reviews every report within 24 hours.</span>
-      </div>
+      {!noPlan && (
+        <div className={styles.contactRow}>
+          <UIcon name="flag" size={14} gold={false} />
+          <span>Something wrong on The Floor? Use Report on the post, or email us. A moderator reviews every report within 24 hours.</span>
+        </div>
+      )}
       <button type="button" className={`${styles.btnPrimary} ${styles.btnWide}`} onClick={onNew}>Write to support</button>
     </section>
   )
@@ -1409,11 +1413,12 @@ export function RatingCard({ ticketId, rating, onRated }) {
 }
 
 function PageHeader({ children }) {
+  const { isPaid } = useAuth()
   return (
     <div className={styles.header}>
       <div className={styles.headText}>
         <h1 className={styles.heading}>Support</h1>
-        <p className={styles.headLede}>Answers, walkthroughs and a direct line to the team.</p>
+        <p className={styles.headLede}>{isPaid === false ? 'A direct line to the team.' : 'Answers, walkthroughs and a direct line to the team.'}</p>
       </div>
       <div className={styles.headerRight}>
         <StatusPill />
@@ -1468,7 +1473,11 @@ export default function Support() {
 
   // ── Contextual FAQ + votes ──
   const location = useLocation()
-  const { user, plan } = useAuth()
+  const { user, plan, isPaid } = useAuth()
+  // A signed-in member WITHOUT a paid plan can open this page (AuthGuard, 2026-12-23) to read our replies and write to
+  // us. They get the line to the team and nothing else: the answers, tours, feature lists and Floor line describe paid
+  // pages, and their links would land on the upgrade screen. Only a definite "not paid" trims the page.
+  const noPlan = isPaid === false
   const sourceTopic = useMemo(() => inferSourceTopic(location), [location])
   // Gated articles are filtered at render: the flags latch from the auth payload, which can arrive after this page
   // first renders.
@@ -1618,7 +1627,13 @@ export default function Support() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ subject: finalSubject, message: diag ? withDiagnostics(message, diag) : message.trim(), category }),
       })
-      if (!res.ok) throw new Error(String(res.status))
+      if (!res.ok) {
+        // A limit the server set (too long, too many in an hour) is said as what it is, not as a connection problem.
+        const why = await refusalLine(res)
+        if (!why) throw new Error(String(res.status))
+        setFormError(`${why} What you wrote is still here.`)
+        return
+      }
       const body = await res.json().catch(() => ({}))
       const failed = body.id && body.message_id && pendingFiles.length ? await uploadAll(body.id, body.message_id, pendingFiles) : 0
       releaseAll(pendingFiles)
@@ -1650,7 +1665,11 @@ export default function Support() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: text }),
     })
-    if (!res.ok) throw new Error(String(res.status))
+    if (!res.ok) {
+      const refused = new Error(String(res.status))
+      refused.why = await refusalLine(res)
+      throw refused
+    }
     const body = await res.json().catch(() => ({}))
     return body.id && files.length ? uploadAll(activeTicketId, body.id, files) : 0
   }
@@ -1668,8 +1687,8 @@ export default function Support() {
       setReply('')
       if (failed) setReplyError(`${failed === 1 ? 'One screenshot' : `${failed} screenshots`} didn’t upload. Try adding ${failed === 1 ? 'it' : 'them'} again.`)
       await fetchThread(activeTicketId, { quiet: true })
-    } catch {
-      setReplyError('Your reply didn’t send. Try again; it is still in the box.')
+    } catch (e) {
+      setReplyError(e?.why ? `${e.why} Your reply is still in the box.` : 'Your reply didn’t send. Try again; it is still in the box.')
     } finally {
       setReplying(false)
     }
@@ -1719,18 +1738,20 @@ export default function Support() {
         <div className={styles.layout}>
           <div className={styles.main}>
             {haveTickets && ticketsCard}
-            <QuickAnswers faqs={orderedFaqs} votes={votes} onVote={handleVote} />
+            {!noPlan && <QuickAnswers faqs={orderedFaqs} votes={votes} onVote={handleVote} />}
             {!haveTickets && ticketsCard}
           </div>
           <aside className={styles.aside} aria-label="More ways to get help">
-            <ContactCard onNew={startNew} promise={promise} />
-            <div className={styles.sideCard} data-empty-hides="">
-              <WhatsNewSection />
-              <WalkthroughsSection />
-              <NotebookCapabilitiesSection />
-            </div>
+            <ContactCard onNew={startNew} promise={promise} noPlan={noPlan} />
+            {!noPlan && (
+              <div className={styles.sideCard} data-empty-hides="">
+                <WhatsNewSection />
+                <WalkthroughsSection />
+                <NotebookCapabilitiesSection />
+              </div>
+            )}
             {/* TERM-039: what is here today and what is on early for this account. */}
-            <div className={styles.featureWrap}><FeatureStatusStrip /></div>
+            {!noPlan && <div className={styles.featureWrap}><FeatureStatusStrip /></div>}
           </aside>
         </div>
       </div>
@@ -1765,10 +1786,10 @@ export default function Support() {
                   value={subject}
                   onChange={e => setSubject(e.target.value)}
                   placeholder="In a few words, what’s happening?"
-                  maxLength={200}
+                  maxLength={SUPPORT_SUBJECT_MAX}
                   autoComplete="off"
                 />
-                {!suggestionsDismissed && (
+                {!noPlan && !suggestionsDismissed && (
                   <ArticleSuggestions query={subject} faqs={faqs} onDismiss={() => setSuggestionsDismissed(true)} />
                 )}
               </div>
@@ -1780,6 +1801,7 @@ export default function Support() {
                   value={message}
                   onChange={e => setMessage(e.target.value)}
                   placeholder="What did you do, what did you expect, and what happened instead?"
+                  maxLength={SUPPORT_MESSAGE_MAX}
                 />
               </div>
               <div className={styles.field}>
@@ -1882,6 +1904,7 @@ export default function Support() {
                 value={reply}
                 onChange={e => setReply(e.target.value)}
                 placeholder="Write a reply"
+                maxLength={SUPPORT_MESSAGE_MAX}
                 onKeyDown={e => {
                   if (finePointer && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) {
                     e.preventDefault()

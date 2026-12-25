@@ -1,0 +1,432 @@
+"""Support: the owner's morning digest and the overdue alarm (Release 1, "Nobody waits").
+
+A conversation used to wait because nothing told the owner twice: one Discord embed when it was
+opened, fire-and-forget, and a count that showed only on /admin. This module says what is waiting
+on us, where the owner already looks:
+
+* 08:00 ET on weekdays (`run_morning_digest`): ONE Discord embed and a push to every admin.
+  ⛔ IT POSTS ON QUIET DAYS TOO ("Support: nothing waiting"), so a silent morning means the job is
+  broken, never that nobody wrote.
+* 16:30 ET on weekdays (`run_overdue_alarm`): the same two channels, only when a conversation has
+  waited more than a business day.
+* Each goes out once per ET day: the day is claimed in `support_digest_runs` (auth.db) BEFORE
+  anything is sent, so two processes, or a second run of the job, cannot both post.
+* ``SUPPORT_DIGEST_POST=off`` silences both jobs (read per call; its row is under `knobs` in
+  docs/feature_flags.json). The admin button (`send_digest_now`) is a person asking: it ignores
+  the claim, the switch and the weekday.
+* The two jobs keep their own clock ("the clock", at the end): a loop in web's jobs process, never
+  an APScheduler job beside member requests.
+
+Two counts, never added together (`waiting_items`, `_shape`):
+
+* WAITING ON US: every unresolved conversation where the member wrote last
+  (`auth_service.get_waiting_tickets`, the same test as the admin badge, so the digest's number is the
+  number on the inbox). Only a conversation can be overdue, and only these raise the alarm.
+* NEW FEEDBACK: feedback from the last 30 days that nobody has answered or put aside ("No reply needed"
+  in the inbox). Nobody is waiting on a thank-you note, so feedback is something to read: it is listed
+  in the morning digest after the conversations, and it never raises the afternoon alarm.
+
+⛔ NO MEMBER EMAIL, ANYWHERE: a first name, what it is about, and a link into the admin console
+(`support_notices`). A feedback line says its kind and page, never the member's words.
+
+"Business hours" skip Saturdays and Sundays in New York and nothing else. There is no holiday
+calendar here (the calendars in this repo answer "is the exchange open", which is another
+question), so a public holiday counts as a working day and an item can read overdue a day early.
+One business day is 24 business hours.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import threading
+import time as _time
+from datetime import datetime, time, timedelta, timezone
+from typing import Optional
+from zoneinfo import ZoneInfo
+
+from api.services import auth_service, support_notices
+from api.services.auth_db import get_connection
+
+log = logging.getLogger(__name__)
+
+POST_OFF_ENV = "SUPPORT_DIGEST_POST"      # "off" silences the two scheduled sends
+BUSINESS_DAY_HOURS = 24
+FEEDBACK_WINDOW_DAYS = 30
+DIGEST_ITEMS = 10
+EMBED_TEXT_MAX = 3900                     # Discord refuses a description over 4096
+RUNS_RETAIN_DAYS = 90
+KIND_DIGEST, KIND_ALARM = "digest", "alarm"
+CONVERSATION, FEEDBACK = "conversation", "feedback"   # an item's kind
+# The notification switch the admin's push answers to. There is no support category (the set is
+# closed: each one is a channel in the phone apps), so it rides "Account and security": on by
+# default, and the one category quiet hours never hold back.
+PUSH_CATEGORY = "account_security"
+_ET = ZoneInfo("America/New_York")
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS support_digest_runs (
+    day     TEXT,
+    kind    TEXT,
+    sent_at TEXT,
+    PRIMARY KEY (day, kind)
+)
+"""
+
+
+# ─── business time ──────────────────────────────────────────────────────────
+
+def _utc(t: Optional[datetime]) -> datetime:
+    """`t` in UTC (a naive time is UTC, as auth.db stores them); the current time when None."""
+    if t is None:
+        return datetime.now(timezone.utc)
+    return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+
+
+def business_hours_waited(since: datetime, now: datetime) -> float:
+    """Hours from `since` to `now`, not counting Saturdays and Sundays in New York. Pure.
+    Weekends only: there is no holiday calendar (module header)."""
+    since, now = _utc(since), _utc(now)
+    if now <= since:
+        return 0.0
+    seconds = 0.0
+    day, last = since.astimezone(_ET).date(), now.astimezone(_ET).date()
+    while day <= last:
+        if day.weekday() < 5:
+            start = datetime.combine(day, time.min, tzinfo=_ET).astimezone(timezone.utc)
+            end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=_ET).astimezone(timezone.utc)
+            lo, hi = max(since, start), min(now, end)
+            if hi > lo:
+                seconds += (hi - lo).total_seconds()
+        day += timedelta(days=1)
+    return seconds / 3600.0
+
+
+def _today_et(now: datetime) -> str:
+    return now.astimezone(_ET).strftime("%Y-%m-%d")
+
+
+def _is_weekday(now: datetime) -> bool:
+    return now.astimezone(_ET).weekday() < 5
+
+
+def _iso(t: datetime) -> str:
+    return t.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# ─── what is waiting ────────────────────────────────────────────────────────
+
+def _item(item_id, kind: str, display_name, subject: str, stamp, now: datetime, ticket_id=None) -> dict:
+    since = auth_service._parse_ts(stamp) or now
+    hours = business_hours_waited(since, now)
+    return {
+        "id": item_id,
+        "kind": kind,
+        "name": support_notices.first_name(display_name),
+        "subject": subject,
+        "waiting_since": _iso(since.astimezone(timezone.utc)),
+        "business_hours_waited": round(hours, 1),
+        "overdue": kind == CONVERSATION and hours > BUSINESS_DAY_HOURS,   # feedback is never overdue (header)
+        "url": support_notices.support_path(ticket_id),
+    }
+
+
+def waiting_items(now: Optional[datetime] = None) -> list[dict]:
+    """What the inbox owes a reply or a look: the conversations where the member wrote last (longest wait
+    first), THEN the new feedback from the last 30 days (oldest first). Conversations lead whatever their
+    age, so a cut list keeps them. Names are first names; no email (header)."""
+    now = _utc(now)
+    waiting = [_item(t["id"], CONVERSATION, t.get("display_name"), support_notices.plain(t.get("subject")),
+                     t.get("waiting_since"), now, ticket_id=t["id"])
+               for t in auth_service.get_waiting_tickets()]
+    feedback = [_item(f["id"], FEEDBACK, f.get("display_name"),
+                      support_notices.feedback_subject(f.get("kind"), f.get("page")), f.get("created_at"), now)
+                for f in auth_service.get_unanswered_feedback(FEEDBACK_WINDOW_DAYS, now)]
+    waiting.sort(key=lambda i: i["waiting_since"])
+    feedback.sort(key=lambda i: i["waiting_since"])
+    return waiting + feedback
+
+
+def _conversations(items: list[dict]) -> list[dict]:
+    return [i for i in items if i["kind"] == CONVERSATION]
+
+
+def _shape(items: list[dict], now: datetime) -> dict:
+    """`waiting` counts conversations and `feedback` counts new feedback; `items` lists both (conversations
+    first) and `more` is how many of either the list left out."""
+    waiting = _conversations(items)
+    return {
+        "day": _today_et(now),
+        "waiting": len(waiting),
+        "feedback": len(items) - len(waiting),
+        "overdue": sum(1 for i in waiting if i["overdue"]),
+        "oldest_waiting_since": waiting[0]["waiting_since"] if waiting else None,
+        "items": items[:DIGEST_ITEMS],
+        "more": max(0, len(items) - DIGEST_ITEMS),
+    }
+
+
+def build_digest(now: Optional[datetime] = None) -> dict:
+    """What is waiting on us right now: the admin GET, and what the morning post says."""
+    now = _utc(now)
+    return _shape(waiting_items(now), now)
+
+
+# ─── what is said (pure, so a test reads the payload) ───────────────────────
+
+NOTHING_WAITING = "Nobody is waiting on a reply, and there is no new feedback."
+
+
+def _age(hours: float) -> str:
+    """A wait in business time: "under 1h", "5h", "2d" (a day is 24 business hours)."""
+    if hours < 1:
+        return "under 1h"
+    if hours < BUSINESS_DAY_HOURS:
+        return f"{int(hours)}h"
+    return f"{int(hours // BUSINESS_DAY_HOURS)}d"
+
+
+def _said(item: dict) -> str:
+    who = item["name"] if item["kind"] == CONVERSATION else f"{item['name']}, feedback"
+    return f"{who}: {item['subject'][:80]} ({_age(item['business_hours_waited'])})"
+
+
+def _title(waiting: int, feedback: int) -> str:
+    """"Support: 2 waiting on us", "Support: 2 waiting on us, 1 new feedback", "Support: 1 new feedback"."""
+    parts = ([f"{waiting} waiting on us"] if waiting else []) + ([f"{feedback} new feedback"] if feedback else [])
+    return "Support: " + (", ".join(parts) or "nothing waiting")
+
+
+def _line(item: dict, base_url: str) -> str:
+    # md(): what the member typed must not draw a link of its own beside the real one.
+    return f"{support_notices.md(_said(item))} [Open]({base_url}{item['url']})"
+
+
+def _inbox_line(base_url: str) -> str:
+    return f"[Open the inbox]({base_url}{support_notices.support_path()})"
+
+
+def digest_embed(d: dict, base_url: str) -> dict:
+    """The morning post. It says so when nothing waits: a quiet day still posts."""
+    if not d["waiting"] and not d["feedback"]:
+        return {"title": _title(0, 0), "description": NOTHING_WAITING, "color": support_notices.GOLD}
+    lines = [_line(i, base_url) for i in d["items"]]
+    if d["more"]:
+        lines.append(f"... and {d['more']} more")
+    if d["overdue"]:
+        lines.append(f"{d['overdue']} waiting more than a business day.")
+    lines.append(_inbox_line(base_url))
+    return {"title": _title(d["waiting"], d["feedback"]), "description": "\n".join(lines)[:EMBED_TEXT_MAX],
+            "color": support_notices.GOLD}
+
+
+def alarm_embed(d: dict, base_url: str) -> dict:
+    """The afternoon alarm: only the conversations that have waited more than a business day (the
+    oldest, so the first of `items`)."""
+    late = [i for i in d["items"] if i["overdue"]]
+    lines = [_line(i, base_url) for i in late]
+    if d["overdue"] > len(late):
+        lines.append(f"... and {d['overdue'] - len(late)} more")
+    lines.append(_inbox_line(base_url))
+    return {"title": f"Support: {d['overdue']} waiting more than a business day",
+            "description": "\n".join(lines)[:EMBED_TEXT_MAX], "color": support_notices.RED}
+
+
+def push_body(items: list[dict]) -> str:
+    """The push's second line: the longest wait and how many more are waiting, then how much feedback is new.
+    With nobody waiting, the oldest new feedback and how many more."""
+    if not items:
+        return NOTHING_WAITING
+    waiting = _conversations(items)
+    feedback = len(items) - len(waiting)
+    if not waiting:
+        return _said(items[0]) + (f", and {feedback - 1} more" if feedback > 1 else "")
+    rest = len(waiting) - 1
+    return _said(waiting[0]) + (f", and {rest} more" if rest else "") + (f". {feedback} new feedback" if feedback else "")
+
+
+def push_url(items: list[dict]) -> str:
+    """Where the push opens: the inbox, or the conversation itself when exactly one waits."""
+    conversations = [i for i in items if i["kind"] == "conversation"]
+    return conversations[0]["url"] if len(conversations) == 1 else support_notices.support_path()
+
+
+# ─── sending ────────────────────────────────────────────────────────────────
+
+def post_enabled() -> bool:
+    return (os.environ.get(POST_OFF_ENV) or "").strip().lower() != "off"
+
+
+def _claim(day: str, kind: str, now: datetime) -> bool:
+    """Take today's one send of `kind`. False when it is already taken, here or in another process."""
+    cutoff = (now.astimezone(_ET).date() - timedelta(days=RUNS_RETAIN_DAYS)).isoformat()
+    conn = get_connection()
+    try:
+        conn.execute(_SCHEMA)
+        cur = conn.execute("INSERT OR IGNORE INTO support_digest_runs (day, kind, sent_at) VALUES (?, ?, ?)",
+                           (day, kind, _iso(now)))
+        claimed = (cur.rowcount or 0) == 1
+        conn.execute("DELETE FROM support_digest_runs WHERE day < ?", (cutoff,))
+        conn.commit()
+        return claimed
+    finally:
+        conn.close()
+
+
+def _send(embed: dict, body: str, url: str, tag: str) -> dict:
+    """ONE Discord embed and one push per admin (the push's title is the embed's). Each channel is on
+    its own: a failure in one never costs the other. `discord` and `pushed` mean handed over, not
+    delivered: both senders are fire-and-forget."""
+    discord, pushed = False, 0
+    try:
+        from api.services import discord_notify
+        discord_notify._send_webhook(embed)
+        discord = bool(discord_notify.DISCORD_ADMIN_WEBHOOK)
+    except Exception:  # noqa: BLE001
+        log.exception("[support-digest] Discord post failed")
+    try:
+        from api.services import push_fanout
+        for user_id in auth_service.get_admin_user_ids():
+            if push_fanout.dispatch(user_id, embed["title"], body, url, tag=tag, category=PUSH_CATEGORY):
+                pushed += 1
+    except Exception:  # noqa: BLE001
+        log.exception("[support-digest] push failed")
+    return {"discord": discord, "pushed": pushed}
+
+
+def _send_digest(items: list[dict], now: datetime) -> dict:
+    embed = digest_embed(_shape(items, now), support_notices.dashboard_url())
+    return _send(embed, push_body(items), push_url(items), "support-digest")
+
+
+def run_morning_digest(now: Optional[datetime] = None) -> dict:
+    """The 08:00 ET job: weekdays, once per ET day, quiet days included. Never raises."""
+    try:
+        now = _utc(now)
+        if not _is_weekday(now):
+            return {"ok": True, "sent": False, "reason": "weekend"}
+        if not post_enabled():
+            return {"ok": True, "sent": False, "reason": "post-off"}
+        items = waiting_items(now)
+        if not _claim(_today_et(now), KIND_DIGEST, now):
+            return {"ok": True, "sent": False, "reason": "already-sent"}
+        went = _send_digest(items, now)
+        log.info("[support-digest] morning digest: %d waiting, discord=%s, pushed=%d",
+                 len(items), went["discord"], went["pushed"])
+        return {"ok": True, "sent": True, **went}
+    except Exception:  # noqa: BLE001
+        log.exception("[support-digest] morning digest failed")
+        return {"ok": False, "sent": False}
+
+
+def run_overdue_alarm(now: Optional[datetime] = None) -> dict:
+    """The 16:30 ET job: weekdays, once per ET day, and only when a conversation has waited more than
+    a business day (new feedback never raises it). Never raises."""
+    try:
+        now = _utc(now)
+        if not _is_weekday(now):
+            return {"ok": True, "sent": False, "reason": "weekend"}
+        if not post_enabled():
+            return {"ok": True, "sent": False, "reason": "post-off"}
+        items = waiting_items(now)
+        late = [i for i in items if i["overdue"]]
+        if not late:
+            return {"ok": True, "sent": False, "reason": "nothing-overdue"}
+        if not _claim(_today_et(now), KIND_ALARM, now):
+            return {"ok": True, "sent": False, "reason": "already-sent"}
+        embed = alarm_embed(_shape(items, now), support_notices.dashboard_url())
+        went = _send(embed, push_body(late), push_url(late), "support-alarm")
+        log.info("[support-digest] overdue alarm: %d overdue, discord=%s, pushed=%d",
+                 len(late), went["discord"], went["pushed"])
+        return {"ok": True, "sent": True, **went}
+    except Exception:  # noqa: BLE001
+        log.exception("[support-digest] overdue alarm failed")
+        return {"ok": False, "sent": False}
+
+
+def send_digest_now(now: Optional[datetime] = None) -> dict:
+    """The admin's "Send today's digest now": the morning post, built live and sent whatever the
+    day's claim, the switch and the weekday say (a person asked). Raises when it cannot be built:
+    the route answers for that."""
+    now = _utc(now)
+    return {"ok": True, **_send_digest(waiting_items(now), now)}
+
+
+# ─── the clock ──────────────────────────────────────────────────────────────
+#
+# ⛔ NOT an APScheduler job on web's leader: new scheduled work does not go beside member requests
+# (tests/test_web_jobs_census.py). The two jobs run from a loop of their own in web's jobs process
+# (jobs_split "support_digest"); the leader runs the same loop only when no jobs process has the
+# task, or after a hand-back (api/main.py).
+
+JOB_NAME = "support_digest"
+TICK_S = 300
+# (kind, opens, closes) in New York. A window, not an instant: a deploy that restarts the process
+# across 08:00 does not cost the day its digest, and a run that failed is tried again at the next
+# tick. Once a job has answered for the day, later ticks do not ask it again.
+WINDOWS = (
+    (KIND_DIGEST, time(8, 0), time(10, 0)),
+    (KIND_ALARM, time(16, 30), time(18, 0)),
+)
+
+_started = False
+_start_lock = threading.Lock()
+
+
+def due(now: Optional[datetime] = None) -> list[str]:
+    """The jobs whose window `now` is inside. None on a Saturday or Sunday."""
+    now = _utc(now)
+    if not _is_weekday(now):
+        return []
+    clock = now.astimezone(_ET).time()
+    return [kind for kind, opens, closes in WINDOWS if opens <= clock < closes]
+
+
+def tick(now: Optional[datetime] = None, done: Optional[dict] = None) -> dict:
+    """One look at the clock: run each due job that has not answered today, and return what ran.
+    `done` (kind -> ET day) is the loop's memory. A job that answered (ok) is not asked again that
+    day, "nothing overdue" at 16:30 included; one that failed is left out and tried at the next tick."""
+    now = _utc(now)
+    done = {} if done is None else done
+    today, ran = _today_et(now), {}
+    for kind in due(now):
+        if done.get(kind) == today:
+            continue
+        ran[kind] = run_morning_digest(now) if kind == KIND_DIGEST else run_overdue_alarm(now)
+        if ran[kind].get("ok"):
+            done[kind] = today
+    return ran
+
+
+def _loop(sleep=None, passes: Optional[int] = None) -> None:
+    """Look at once (a process that starts inside a window sends), then on every five-minute mark of
+    the wall clock. `sleep` and `passes` are for tests."""
+    sleep = sleep or _time.sleep
+    done: dict = {}
+    looked = 0
+    while passes is None or looked < passes:
+        looked += 1
+        try:
+            tick(done=done)
+        except Exception:  # noqa: BLE001 - the loop outlives one bad look
+            log.exception("[support-digest] tick failed")
+        sleep(TICK_S - _time.time() % TICK_S + 1)
+
+
+def start_loop() -> bool:
+    """Start the clock in THIS process; False when it already runs here. The leader's door
+    (api/main.py: no jobs process has the task, or it was handed back)."""
+    global _started
+    with _start_lock:
+        if _started:
+            return False
+        _started = True
+    from api.services import bars_cpu_pin as _cpu_pin
+    threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="support-digest").start()
+    return True
+
+
+def start_in_jobs() -> bool:
+    """jobs_split starter (`support_digest`): the clock in web's jobs process. Everything the two
+    jobs read and write is auth.db on the shared volume, and no request path reads anything this
+    process holds (the admin's own digest is built live from the same tables)."""
+    return start_loop()
