@@ -16574,7 +16574,9 @@ JS_STEP_FLAGS = (
     "picture_repair_late", "picture_mismatch_said",     # (2026-12-22) `door_picture_facts`
     "picture_fit", "picture_fit_none",                 # (2026-12-22) `door_picture_fit`
     "in_view_repaired", "in_view_said",
+    "literal_names",                                   # (2026-12-24) `door_literal_names`
     "alpha_mended",
+    "edit_propagated", "edit_unpropagated_said",
     "reply_trade_book", "reply_why",                # (2026-12-22) `door_reply_facts.with_trade_book`, `script_reply.why_reply`
     "title_kept",
 )
