@@ -108,5 +108,6 @@ describe('sector-rotation — a coincidental count is not a match', () => {
     const ours = runOurSide(cap)
     expect(ours.objects.ok).toBe(true)
     expect(ours.objects.counts.lines).toBe(0)
-  })
+    // its other symbol's bars come from the committed captures, and finding them reads every one (about 28 s and growing)
+  }, 180000)
 })
