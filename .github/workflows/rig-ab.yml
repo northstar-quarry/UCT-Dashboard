@@ -96,6 +96,7 @@ on:
       - 'scripts/proofs/switch-rig/**'
       - '.github/workflows/rig-ab.yml'
       - 'tests/test_switch_rig_scrub.py'
+      - 'app/src/lib/marketClock/market_calendar.json'
 
 concurrency:
   group: rig-ab-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('tag-{0}', inputs.tag) }}
@@ -128,6 +129,7 @@ jobs:
             tools/secret_scrub.py
             scripts/proofs/speed-rig/
             tests/test_switch_rig_scrub.py
+            app/src/lib/marketClock/market_calendar.json
             .github/workflows/rig-ab.yml
       - uses: actions/setup-node@v4
         with:
@@ -144,6 +146,7 @@ jobs:
           for f in sweep.mjs isolate.mjs signout.mjs lib.mjs pace.mjs; do node --check "scripts/proofs/switch-rig/$f"; done
           node --check scripts/proofs/switch-rig/page-probe.js
           node scripts/proofs/switch-rig/isolate.mjs --self-check
+          node scripts/proofs/switch-rig/lib.mjs --self-check
           python3 -m pip install --quiet pytest pyyaml
           python3 -m pytest -q tests/test_switch_rig_scrub.py
 
@@ -282,6 +285,7 @@ jobs:
             scripts/proofs/switch-rig/
             tools/secret_scrub.py
             scripts/proofs/speed-rig/
+            app/src/lib/marketClock/market_calendar.json
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
