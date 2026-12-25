@@ -91,8 +91,7 @@ describe("UCT's count line", () => {
   })
   it('a name in backticks is shown as a name', () => {
     const t = { role: 'uct', kind: 'script-js', said: 'A choice for you: `Break` labels overlap. On the newest bar, `Stop` in the table is blank.', lines: [], jsScript: { runs: true } }
-    // (2026-12-22) ...and the offer's lead is not shown: the sentence itself (`dockText.ownLinesInMemberWords`)
-    expect(dockText(t, {}).text.join(' ')).toBe('Break labels overlap. On the newest bar, Stop in the table is blank.')
+    expect(dockText(t, {}).text.join(' ')).toBe('A choice for you: Break labels overlap. On the newest bar, Stop in the table is blank.')
   })
   it('the dock shows the reply without it', () => {
     const t = { role: 'uct', kind: 'script-js', said: `Blue arrows mark buys. ${COUNT}`, lines: [], jsScript: { runs: true } }

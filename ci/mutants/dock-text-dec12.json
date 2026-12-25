@@ -15,8 +15,8 @@
    "id": "DT-2",
    "mutant": "what follows the Not included sentence goes into the list",
    "file": "app/src/components/chart/builder/studio/plainWords.js",
-   "from": "    lead = `${m[1].trim()} ${(m[3] || '').trim()}`.trim()\n",
-   "to": "    lead = m[1].trim(); groups[groups.length - 1].push(m[3] || '')\n",
+   "from": "return { lead: `${m[1].trim()} ${(m[3] || '').trim()}`.trim(), doesNot: items }",
+   "to": "return { lead: m[1].trim(), doesNot: [...items, m[3] || ''] }",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.test.js",
    "expectRed": "created: UCT's check and the next step are never in the Not included list"
   },

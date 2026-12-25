@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "(2026-12-22, shortfall themes: the cheap wins) a first build that only draws reads its named values in the legend (door_legend_reading); three sentences of the writer's contract; the two offers about the look in a trader's words; one \"Not included\" list in the dock with each part once; the door's own leads said in the member's words in the dock.",
+ "about": "(2026-12-22, shortfall themes: the cheap wins) a first build that only draws reads its named values in the legend (door_legend_reading); two sentences of the writer's contract; the two offers about the look in a trader's words.",
  "mutants": [
   {
    "id": "PC-1",
@@ -120,69 +120,6 @@
    "expectRed": "test_the_light_colour_sentence_replaced_the_low_opacity_advice"
   },
   {
-   "id": "PC-14",
-   "mutant": "the tell-apart sentence is gone from the colour rule",
-   "file": "api/data/script_lane_contract.md",
-   "from": " In any pane, two things the member tells apart never share colour AND shape AND side.",
-   "to": "",
-   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
-   "expectRed": "test_the_tell_apart_sentence_is_in_the_colour_rule"
-  },
-  {
-   "id": "PC-15",
-   "mutant": "only the first \"Not included\" sentence is listed; the second stays in the text",
-   "file": "app/src/components/chart/builder/studio/plainWords.js",
-   "from": "  for (let n = 0; n < NOT_INCLUDED_MAX; n += 1) {",
-   "to": "  for (let n = 0; n < 1; n += 1) {",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/notIncludedOnce.test.js",
-   "expectRed": "keeps the wording that says more"
-  },
-  {
-   "id": "PC-16",
-   "mutant": "a part said twice is listed twice",
-   "file": "app/src/components/chart/builder/studio/plainWords.js",
-   "from": "doesNot: groups.length > 1 ? oncePerPart(groups) : (groups[0] || [])",
-   "to": "doesNot: groups.flat()",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/notIncludedOnce.test.js",
-   "expectRed": "keeps the wording that says more"
-  },
-  {
-   "id": "PC-17",
-   "mutant": "parts of one sentence are merged when they look alike",
-   "file": "app/src/components/chart/builder/studio/plainWords.js",
-   "from": "all.some((y, j) => j !== i && y.group !== x.group",
-   "to": "all.some((y, j) => j !== i",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/notIncludedOnce.test.js",
-   "expectRed": "parts of ONE sentence are never merged"
-  },
-  {
-   "id": "PC-18",
-   "mutant": "the dock shows the door's \"UCT's check on N bars:\" lead as sent",
-   "file": "app/src/components/chart/builder/studio/dockText.js",
-   "from": "  return text.replace(CHECK_ON, 'Tested on $1: ').replace(BARE_LEAD,",
-   "to": "  return text.replace(BARE_LEAD,",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/ownLinesMemberWords.test.js",
-   "expectRed": "a finding on named bars reads"
-  },
-  {
-   "id": "PC-19",
-   "mutant": "the dock shows the bare leads as sent",
-   "file": "app/src/components/chart/builder/studio/dockText.js",
-   "from": ".replace(BARE_LEAD, (whole, before, first) => before + first.toUpperCase())",
-   "to": "",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/ownLinesMemberWords.test.js",
-   "expectRed": "a bare lead goes and the sentence starts with its own capital"
-  },
-  {
-   "id": "PC-20",
-   "mutant": "the dock rewords the script lanes only, not a built or edited formula",
-   "file": "app/src/components/chart/builder/studio/dockText.js",
-   "from": "    const shown = shownLine(f.text, tableRows)\n    const own = ownLinesInMemberWords(lead) ||",
-   "to": "    const shown = withTableRead(f.text, tableRows)\n    const own = ownLinesInMemberWords(lead) ||",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/ownLinesMemberWords.test.js",
-   "expectRed": "the dock shows no internal lead"
-  },
-  {
    "id": "PC-21",
    "mutant": "a reading the program blanks outside the session is added and reads empty on after-hours bars",
    "file": "api/services/door_legend_reading.py",
@@ -217,6 +154,15 @@
    "to": "if True:",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_legend_reading_rework.py",
    "expectRed": "test_CONTROL_a_return_that_only_waits_for_its_data_keeps_the_reading"
+  },
+  {
+   "id": "PC-25",
+   "mutant": "the off-screen level loses the words the door's line rule knows it by, so it is said as an offer with the check's range",
+   "file": "api/services/door_finding_words.py",
+   "from": "({m.group(4)} to {m.group(5)}), so it \"\n            f\"is off the chart: zoom out, or {SCALE_SETTING_SAID}\")",
+   "to": "({m.group(4)} to {m.group(5)}), so you \"\n            f\"will not see it yet: zoom out, or {SCALE_SETTING_SAID}\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_THE_DOOR_LINE_the_level_off_screen_is_still_a_finding_said_without_the_checks_range"
   }
  ]
 }

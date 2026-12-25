@@ -15,7 +15,7 @@
       "id": "TR-2",
       "mutant": "the dock never passes the chart's rows to the reply",
       "file": "app/src/components/chart/builder/studio/dockText.js",
-      "from": "text: f.text ? [shownLine(f.text, tableRows)] : []",
+      "from": "text: f.text ? [withTableRead(f.text, tableRows)] : []",
       "to": "text: f.text ? [f.text] : []",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/tableReads.test.js",
       "expectRed": "the dock shows it for the build the rows belong to"

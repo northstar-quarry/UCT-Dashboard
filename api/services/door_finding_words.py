@@ -128,10 +128,12 @@ def past_changes(f: Any) -> str:
 #: LOOK, IN A TRADER'S WORDS. The checks' sentences (`door_self_verify.check_crowded`,
 #: `check_level_view`) are kept as written for the trace; these are what the member reads. Every fact stays: the name,
 #: the counts, the price and the range on screen, and what the member can do.
+#: (2026-12-24, after the master merge) the off-screen level keeps "(low to high), so it is off the chart": that is how
+#: `door_reply_lines` knows the sentence as a finding (`_FINDING_ADVICE_RX`) and drops the check's range (`_VIEW_RANGE`).
 _CROWDED = re.compile(r"^(`[^`]+`) marks (\d[\d,]*) of (\d[\d,]*) bars\b")
 CROWDED_GENERAL = ("it marks many bars in a row; if that looks crowded, ask me to mark only the first bar of each run")
 _OFF_VIEW = re.compile(r"^(`[^`]+`) at (\S+) sits (above|below) the bars in view \((\S+) to (\S+)\), ")
-OFF_VIEW_GENERAL = ("one of its levels is above or below the candles on screen, so you will not see it until you zoom out")
+OFF_VIEW_GENERAL = ("one of its levels is above or below the candles on screen, so it is off the chart until you zoom out")
 #: what the chart setting named in the sentence does (the setting's own description in Chart Settings)
 SCALE_SETTING_SAID = ("turn off \"Scale price chart only\" in Chart Settings, which makes the price scale fit this "
                       "indicator as well as the candles")
@@ -148,13 +150,13 @@ def marks_crowded(f: Any) -> str:
 
 
 def level_off_view(f: Any) -> str:
-    """"`Slow EMA` at 743.1 is above the candles on screen (701.2 to 711.4), so you will not see it yet: zoom out, or
-    turn off ...": the off-screen level said plainly, and the chart setting with what it does."""
+    """"`Slow EMA` at 743.1 is above the candles on screen (701.2 to 711.4), so it is off the chart: zoom out, or turn
+    off ...": the off-screen level said plainly, and the chart setting with what it does."""
     m = _OFF_VIEW.match(getattr(f, "sentence", None) or "") if isinstance(getattr(f, "sentence", None), str) else None
     if not m:
         return OFF_VIEW_GENERAL
-    return (f"{m.group(1)} at {m.group(2)} is {m.group(3)} the candles on screen ({m.group(4)} to {m.group(5)}), so you "
-            f"will not see it yet: zoom out, or {SCALE_SETTING_SAID}")
+    return (f"{m.group(1)} at {m.group(2)} is {m.group(3)} the candles on screen ({m.group(4)} to {m.group(5)}), so it "
+            f"is off the chart: zoom out, or {SCALE_SETTING_SAID}")
 
 
 #: code -> the member's words (`door_self_verify.MEMBER_FACTS`)

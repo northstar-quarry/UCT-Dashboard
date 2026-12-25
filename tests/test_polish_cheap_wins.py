@@ -2,8 +2,8 @@
 
 * A FIRST BUILD THAT ONLY DRAWS READS ITS NAMED NUMBERS IN THE LEGEND (`door_legend_reading`): the writer declared its
   levels as labelled `value` outputs and left out `legend: true`, so the legend showed a name and no number.
-* THREE SENTENCES OF THE WRITER'S CONTRACT: a composite skips a symbol with no bar, a "light" colour is a pale hue, and
-  two things a member tells apart never share colour and shape and side.
+* TWO SENTENCES OF THE WRITER'S CONTRACT: a composite skips a symbol with no bar, and a "light" colour is a pale hue.
+  (A third, on two things a member tells apart, was dropped: rule 33 on master already says it.)
 * THE TWO OFFERS ABOUT THE LOOK ARE SAID IN A TRADER'S WORDS (`door_finding_words`): crowded marks, a level off screen.
 
 Every program and sentence here is written for this file.
@@ -196,11 +196,10 @@ def test_CONTROL_THE_TURN_a_follow_up_keeps_what_the_writer_sent(model):
     assert "legend: true" not in r["script"]["source"] and legend.FLAG not in trace
 
 
-# ── 2. the writer's three sentences ──────────────────────────────────────────────────────────────────────────────────
+# ── 2. the writer's two sentences ────────────────────────────────────────────────────────────────────────────────────
 COMPOSITE = "A composite across symbols averages those with a value on that bar: one `null` never blanks it."
 LIGHT = ("A \"light\", \"pale\" or \"soft\" colour is a pale hue (`#93c5fd` light blue), `55` in fills: a strong hue at "
          "low opacity draws a dark wash.")
-APART = "In any pane, two things the member tells apart never share colour AND shape AND side."
 
 
 def _line_of(sentence):
@@ -223,12 +222,15 @@ def test_the_light_colour_sentence_replaced_the_low_opacity_advice():
     assert _line_of(LIGHT).endswith("Never a fill below `1A` (10%), which disappears.")
 
 
-def test_the_tell_apart_sentence_is_in_the_colour_rule():
-    assert _line_of(APART).startswith("33. THE CHART'S OWN AVERAGES KEEP THEIR COLOURS.")
+def test_CONTROL_rule_33_is_masters_and_says_no_second_tell_apart_sentence():
+    """The sentence this file once added at the end of rule 33 is master's own now, in its words: not said twice."""
+    rule = _line_of("33. THE CHART'S OWN AVERAGES KEEP THEIR COLOURS.")
+    assert rule.endswith("Two marks meaning different things never share both colour and side.")
+    assert "tells apart" not in CONTRACT
 
 
-def test_the_three_sentences_are_under_sixty_words_together():
-    assert sum(len(s.split()) for s in (COMPOSITE, LIGHT, APART)) < 60
+def test_the_two_sentences_are_under_fifty_words_together():
+    assert sum(len(s.split()) for s in (COMPOSITE, LIGHT)) < 50
 
 
 def _over(hex8, bg=(0x17, 0x18, 0x1a)):
@@ -286,11 +288,30 @@ def test_THE_CASE_crowded_marks_are_offered_in_a_traders_words_with_every_number
 
 def test_THE_CASE_a_level_off_screen_is_said_plainly_and_the_chart_setting_says_what_it_does():
     said = dsv.member_sentence(OFF_VIEW)
-    assert said.startswith("`Weekly pivot` at 512.4 is above the candles on screen (480.1 to 495.6), so you will not see it yet")
+    assert said.startswith("`Weekly pivot` at 512.4 is above the candles on screen (480.1 to 495.6), so it is off the chart: "
+                           "zoom out")
     assert "zoom out" in said and '"Scale price chart only" in Chart Settings, which makes the price scale fit' in said
     assert "bars in view" not in said
     below = dsv.Finding("level-off-view", "wk", OFF_VIEW.sentence.replace("sits above", "sits below"))
     assert "is below the candles on screen" in dsv.member_sentence(below)
+
+
+def test_THE_DOOR_LINE_the_level_off_screen_is_still_a_finding_said_without_the_checks_range():
+    """`door_reply_lines` knows the off-screen level as a finding by its words ("so it is off the chart") and drops the
+    check's range; the new wording keeps both working, with and without the verdict at hand."""
+    from api.services import door_reply_lines as drl
+    verdict = dsv.Verdict(ran=True, advice=[OFF_VIEW])
+    line = dsv.advice_line(verdict)
+    assert drl.kind_of(line) == (drl.KNOW, "finding")
+    assert drl.kind_of(line, (), drl._found_said(verdict)) == (drl.KNOW, "finding")
+    plain = drl.finding_plain(line)
+    assert plain.startswith("UCT's check: Weekly pivot at 512.4 is above the candles on screen, so it is off the chart:")
+    assert "(480.1 to 495.6)" not in plain and plain.endswith("as well as the candles.")
+
+
+def test_CONTROL_THE_DOOR_LINE_crowded_marks_stay_an_offer():
+    from api.services import door_reply_lines as drl
+    assert drl.kind_of(dsv.advice_line(dsv.Verdict(ran=True, advice=[CROWDED]))) == (drl.OFFER, "")
 
 
 def test_the_offer_line_carries_the_members_words():

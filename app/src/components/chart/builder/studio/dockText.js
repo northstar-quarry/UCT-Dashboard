@@ -106,21 +106,6 @@ export function withoutCountLine(text) {
   return out === text ? text : out.replace(/[ \t]{2,}/g, ' ').replace(/ +\n/g, '\n').trim()
 }
 
-/** ⭐⭐ (2026-12-22, shortfall themes: capability-N435, capability-N116, capability-N630, long_conversation-D004: the leads
- *  of UCT's own sentences were read as internal wording in the member's reply) UCT'S OWN LINES OPEN IN THE MEMBER'S
- *  WORDS. The door marks its own sentences with a lead, and that lead is how the door, the
- *  fold and every saved conversation know them, so it is kept on the wire and said plainly here, where the member reads:
- *  "UCT's check on 260 AAPL daily bars: x" is "Tested on 260 AAPL daily bars: x"; "UCT's check: x" and "A choice for
- *  you: x" are the sentence itself. Every fact of the sentence stays. */
-const CHECK_ON = /UCT['’]s check on ([^:\n]{1,80}?): /g
-const BARE_LEAD = /(^|[.!?)"”]\s+|\n\s*)(?:UCT['’]s check|A choice for you): +(\S)/g
-export function ownLinesInMemberWords(text) {
-  if (typeof text !== 'string' || !text) return text
-  return text.replace(CHECK_ON, 'Tested on $1: ').replace(BARE_LEAD, (whole, before, first) => before + first.toUpperCase())
-}
-/** A line of the reply as the dock shows it: the table's own numbers in, and UCT's own lines in the member's words. */
-const shownLine = (text, tableRows) => ownLinesInMemberWords(withTableRead(text, tableRows))
-
 function replyText(t, { current = false, words = '', tableRows = null } = {}) {
   // ...and a name in code-style backticks is a name: the dock sets no code, so the marks themselves were shown
   if (t && typeof t.said === 'string') t = { ...t, said: withoutCountLine(t.said).replace(/`([^`\n]{1,60})`/g, '$1') }
@@ -140,7 +125,7 @@ function replyText(t, { current = false, words = '', tableRows = null } = {}) {
     const head = (t.lines || [])[0] || ''
     const line = head === NOT_RUN_HEADLINE && uctRanIt(t) ? '' : plainText(head)
     const f = foldReply(lead, 0, words)
-    return { ...out, text: f.text ? [shownLine(f.text, tableRows)] : [], more: shownLine(f.more, tableRows), notIncluded: doesNot, notes: t.kind === 'script' || !runs ? [line].filter(Boolean) : [] }
+    return { ...out, text: f.text ? [withTableRead(f.text, tableRows)] : [], more: withTableRead(f.more, tableRows), notIncluded: doesNot, notes: t.kind === 'script' || !runs ? [line].filter(Boolean) : [] }
   }
   if (t.kind === 'answer') {
     const { lead, doesNot } = splitDoesNot((t.lines || []).join(' '))
@@ -151,9 +136,9 @@ function replyText(t, { current = false, words = '', tableRows = null } = {}) {
     const { lead, doesNot } = splitDoesNot(said)
     const { meaning, rest } = saidParts(said)
     const f = current ? foldReply(rest, meaning.length, words) : foldReply(lead, 0, words)
-    const shown = shownLine(f.text, tableRows)
-    const own = ownLinesInMemberWords(lead) || plainText((t.lines || [])[0] || 'Updated your indicator.')
-    return { ...out, meaning: current ? meaning : '', text: shown ? [shown] : (!current || !said) ? [own] : [], more: shownLine(f.more, tableRows), notIncluded: current ? doesNot : [], notes: doorNotes(t, said) }
+    const shown = withTableRead(f.text, tableRows)
+    const own = lead || plainText((t.lines || [])[0] || 'Updated your indicator.')
+    return { ...out, meaning: current ? meaning : '', text: shown ? [shown] : (!current || !said) ? [own] : [], more: withTableRead(f.more, tableRows), notIncluded: current ? doesNot : [], notes: doorNotes(t, said) }
   }
   // undo, offer settled, saved, flip, opened: the pipeline's own short lines
   return { ...out, text: plainLines(t.lines).slice(0, 3) }
