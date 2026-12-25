@@ -24359,7 +24359,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const n = b && b.kind === 'expr' ? b.node : arg
     return n.type === 'name' ? MEMBER_SOURCES.has(n.name) && !env.has(n.name) : n.type === 'call' && n.name === 'input.source'
   }
-  const requestSpecialisation = (node, scope, needed) => {
+  const requestSpecialisation = (node, scope, needed, colourful = false) => {
     if (atObjectDoor || inRequestValue || !Array.isArray(needed) || !needed.length) return null
     const src = fnSourceByName.get(node.name)
     if (!src || !Array.isArray(src.params)) return null
@@ -24454,7 +24454,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const params = src.params.filter((p) => !fixed.has(p) && !inRequest.has(p))
     const held = (t) => t.kind === 'udt' || (!!t.elem && (t.elem.kind === 'udt' || t.elem.kind === 'drawing'))
     const paramTys = new Map([...handedTypesAt(node, scope, src, src.params)].filter(([p, t]) => params.includes(p) && held(t)))
-    const key = `${node.name}|request:${keys.join(';')}${handedTypesKey(paramTys)}`
+    // ⭐ ENGINE 155 — and the colours, where the copy stopped on one (`levels(timeframe, len, color, style)`: `color.new(color, 80)`)
+    const colourParams = new Set(colourful ? [...colourParamsAt(node, scope, src, src.params)].filter((p) => !fixed.has(p)) : [])
+    if (colourful && !colourParams.size) return null
+    const key = `${node.name}|request:${keys.join(';')}${handedTypesKey(paramTys)}${colourful ? `|colour:${[...colourParams].join(',')}` : ''}`
     let rec = specialisations.get(key)
     if (!rec) {
       rec = { index: functions.length, fixed: new Set(fixed.keys()) }
@@ -24467,7 +24470,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         const own = withOwnNames(withRequestNames(src, inRequest), clash, fixed)
         if (own === null) return null
         const tys = new Map([...paramTys].map(([p, t]) => [clash.has(p) ? `${p}${OWN_NAME}` : p, t]))
-        defineFunction(own.st, own.toks, src.arrow, { fixed: own.fixed, ...(tys.size ? { paramTys: tys } : {}) })
+        const inked = new Set([...colourParams].map((p) => (clash.has(p) ? `${p}${OWN_NAME}` : p)))
+        defineFunction(own.st, own.toks, src.arrow, { fixed: own.fixed, ...(tys.size ? { paramTys: tys } : {}), ...(inked.size ? { colourParams: inked } : {}) })
       } catch (err) {
         if (err && typeof err.message === 'string') err.message = err.message.split(OWN_NAME).join('').split(IN_REQUEST).join('')
         rec.error = err
@@ -24493,7 +24497,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // ⭐⭐ ENGINE 152 — the copy got past one request and met another that reads a parameter the first did not (`m = security(sym, tf,
     // bar_index)` above `h = security(sym, tf, src)`): made again with that one written in too
     const more = rec.error && Array.isArray(rec.error.requestParams) ? rec.error.requestParams.filter((p) => src.params.includes(p) && !needed.includes(p)) : []
-    const again = more.length ? requestSpecialisation(node, scope, [...new Set([...needed, ...more])]) : null
+    const again = more.length ? requestSpecialisation(node, scope, [...new Set([...needed, ...more])], colourful)
+      : rec.error && rec.error.guard === 'runtime:colour' && !colourful ? requestSpecialisation(node, scope, needed, true) : null
     if (again) return again
     if (rec.error) throw rec.error
     diagnostics.specialisedCalls = (diagnostics.specialisedCalls || 0) + 1
