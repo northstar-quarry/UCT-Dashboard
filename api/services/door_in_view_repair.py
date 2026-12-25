@@ -25,7 +25,18 @@ still holds the fact, it ships with the honest sentence (#5987's, or `said_line`
 ⛔ THE MEMBER'S OWN WORDS WIN (`asked_removal`, `asked_all_time`, the scope words in one place): a member who asked
 for broken ones to go, or for an all-time level, gets neither finding.
 
-``DOOR_IN_VIEW_REPAIR=off``: no fact, no finding, no repair, no sentence: the door as #5987 left it."""
+``DOOR_IN_VIEW_REPAIR=off``: no fact, no finding, no repair, no sentence: the door as #5987 left it.
+
+⭐⭐ (2026-12-25, rig ask capability N346: falling trendlines made 50 to 62 times on 1,500 daily bars, none of them on
+the first view, on all 6 builds of that ask, each graded FAIL with "scroll back" said) A THIRD FINDING, with no cause
+read off the code: ``none-in-view-many-made``. The run made at least `MANY_MADE` drawings, spread so that at least
+`MANY_EXPECTED` of them would stand on the first view if they were spread evenly over the bars it read
+(``made * first / bars``), and none is there. A rule that fires that often and has drawn nothing for half a year is the
+program's doing (on N346 a line that price crossed while its swing was still being confirmed was thrown away, so nothing
+recent survived). The rare rule is still never repaired: on the saved builds of 2026-12-24/25, every other build with
+nothing in view made 16 drawings or fewer, at most 0.4 expected in view (a 1980s level made 8 or 16 times on 11,592 bars,
+five rare events on 1,500). ONE repair note, in the same one call as the others; a repaired build still empty in view
+keeps #5987's "scroll back" sentence. ``DOOR_NONE_IN_VIEW_REPAIR=off``: this finding only, as before."""
 from __future__ import annotations
 
 import logging
@@ -41,6 +52,15 @@ ENV = "DOOR_IN_VIEW_REPAIR"
 FACT = "in_view_check"
 REMOVED = "drawings-removed-on-break"
 LATCHED = "level-latched-at-start"
+MANY = "none-in-view-many-made"
+#: (2026-12-25) the switch of `MANY` alone
+MANY_ENV = "DOOR_NONE_IN_VIEW_REPAIR"
+#: ⭐ the many-made finding needs a run that made at least this many drawings (the saved builds: 50 to 62 on the
+#: failing ask, 16 at most on every other build with nothing in view)...
+MANY_MADE = 20
+#: ...that, spread evenly over the bars the run read, would put at least this many on the first view (the failing ask:
+#: 4.2 to 5.2; every other build with nothing in view: 0.42 at most)
+MANY_EXPECTED = 2.0
 #: the removal finding needs a run that made at least this many drawings...
 MADE_MIN = 3
 #: ...and fewer than this many of them on the chart's first view now
@@ -70,6 +90,20 @@ def on() -> bool:
         return (os.environ.get(ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
     except Exception:                                  # noqa: BLE001
         return True
+
+
+def many_on() -> bool:
+    try:
+        return on() and (os.environ.get(MANY_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+    except Exception:                                  # noqa: BLE001
+        return True
+
+
+def _many(got: Mapping[str, Any]) -> bool:
+    """Did the run make many drawings, often enough that some would be on the first view, and is none there?"""
+    made, bars, first = int(got.get("made") or 0), int(got.get("bars") or 0), int(got.get("first") or 0)
+    return (made >= MANY_MADE and int(got.get("in_view") or 0) == 0 and bars > 0 and first > 0
+            and made * first / bars >= MANY_EXPECTED)
 
 
 def _words(message: Any, earlier: Iterable[Any] = ()) -> str:
@@ -349,6 +383,8 @@ def findings(facts: Any, source: Any, message: Any, earlier: Iterable[Any] = ())
         if (int(got.get("made") or 0) >= MADE_MIN and int(got.get("in_view") or 0) < IN_VIEW_MIN
                 and removes_on_break(source) and not asked_removal(message, earlier)):
             out.append({"code": REMOVED, "made": int(got["made"]), "in_view": int(got.get("in_view") or 0)})
+        elif many_on() and _many(got) and not asked_removal(message, earlier):   # (2026-12-25) no cause in the code
+            out.append({"code": MANY, "made": int(got["made"])})
         if got.get("latched") and not asked_all_time(message, earlier):
             out.append({"code": LATCHED, "levels": list(got["latched"])})
         return out
@@ -378,6 +414,14 @@ def repair_note(facts: Any, found: Sequence[Mapping[str, Any]]) -> Optional[str]
                     "opens with nothing to see. End a broken line at its break bar and keep it there (draw it to that bar "
                     "and stop extending it; a dashed or grey style may mark it broken). Remove a drawing only if the member "
                     "asked for broken ones to disappear, or when the script replaces it.")
+            elif f.get("code") == MANY:
+                parts.append(
+                    f"The run on the chart's bars made {f['made']} drawings and none of them is on {_bars_words(got)}, "
+                    "so the chart opens with nothing to see, though the rule fires often. Find why nothing recent is "
+                    "kept: a line or a level that price already crossed while the point it starts from was still being "
+                    "confirmed must still be drawn (ending at the bar where price crossed it), never skipped or thrown "
+                    "away, so that the newest bars show the rule's newest drawings. Keep every rule and number the "
+                    "member gave, and change nothing else.")
             elif f.get("code") == LATCHED:
                 levels = "; ".join(f"its {lv['k']} at {div.price(float(lv['y']))} was taken on {lv['on']}"
                                    for lv in f.get("levels") or [])
@@ -429,6 +473,11 @@ def with_said(said: Any, verdict: Any, source: Any, message: Any, earlier: Itera
             return said
         facts = getattr(verdict, "facts", None) or {}
         found = findings(facts, source, message, earlier)
+        if isinstance(trace, dict):                    # (2026-12-25) the many-made finding's own tags
+            if any(f["code"] == MANY for f in found):
+                trace["none_in_view_said"] = True
+            elif MANY in (trace.get("in_view_repaired") or []):
+                trace["none_in_view_repaired"] = True
         if not found:
             return said
         from api.services import door_in_view as div
