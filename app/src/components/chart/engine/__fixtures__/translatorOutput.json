@@ -41,7 +41,7 @@
   "149": "e030133e5f781ee5",
   "150": "a3409f1523a4f3c0",
   "153": "44dea1ecdafb1ebd",
-  "154": "e6f7247d89822e18"
+  "154": "8fa24f8bc0e02364"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -81,7 +81,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/anchored-vwap-pinch-handoff-intervals-and-signals__2174489a80.pine": [
-   "refused:pine:arity",
+   "refused:pine:block",
    "012fe33065fcbc52"
   ],
   "committed/artemis-oscillator-pro__ea1097ca9e.pine": [
@@ -110,7 +110,7 @@
   ],
   "committed/atr-support-and-resistance__3e9ddb38c4.pine": [
    "57cbf7703e98daea",
-   "1c7b8d0f10d68e6d"
+   "07e682c60cc1c7a3"
   ],
   "committed/atr-trailing-stop-by-ceyhun__UMldb6tGLd.pine": [
    "58498ce3edb29ea0",
@@ -134,7 +134,7 @@
   ],
   "committed/auto-trendline-dojiemoji__c21f83602c.pine": [
    "a591a6062bb5cf6d",
-   "b52650a553ff0d1f"
+   "e30e434117677201"
   ],
   "committed/auto-trendlines-tradingfinder-support-resistance-signal-alerts__c78da9ac73.pine": [
    "refused:pine:module",
@@ -514,7 +514,7 @@
   ],
   "committed/machine-learning-knn-based-strategy__lj1Gjlbycb.pine": [
    "refused:pine:collection",
-   "67cc9cbfe9fe7c21"
+   "e0ba5df98c8cb540"
   ],
   "committed/machine-learning-logistic-regression-v3__TDlqz0q9TN.pine": [
    "refused:pine:tuple",
@@ -674,7 +674,7 @@
   ],
   "committed/order-block-finder__fVSb3j0I87.pine": [
    "refused:pine:reassign",
-   "8d6a9ddb3f287920"
+   "06391e9d9b0015a7"
   ],
   "committed/order-blocks__b324078711.pine": [
    "refused:pine:no-output",
@@ -802,7 +802,7 @@
   ],
   "committed/screener-mean-reversion-channel__nTK2sHWDlB.pine": [
    "refused:pine:no-output",
-   "408b591061aee692"
+   "a1b9f94bb1764e4e"
   ],
   "committed/sector-rotation__0fca060bf4.pine": [
    "d8d742ce13e8c520",

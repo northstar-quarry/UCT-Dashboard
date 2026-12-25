@@ -1,4 +1,6 @@
 import useSWR from 'swr'
+import { SAVED_SCREENS_URL, takeBootFor } from '../../../lib/bootFetch'
+import { prefsUser } from '../../../lib/prefsSession'
 import { withRsAlert } from '../focus/rsAlerts'
 
 // ⛔ K7: THROWS on a non-ok response, deliberately. A silent 402 renders as
@@ -7,14 +9,16 @@ import { withRsAlert } from '../focus/rsAlerts'
 // SWR only populates `error` when the fetcher rejects, so the throw is what
 // makes a refusal visible to the manager.
 const fetcher = async url => {
-  const r = await fetch(url)
+  // The first read takes the request the page started as it loaded (lib/bootFetch.js), and only when the sign-in check it
+  // started beside it named THIS member; anything else, or one that never arrived, asks as before.
+  const r = (await takeBootFor(url, prefsUser())) || await fetch(url)
   if (!r.ok) throw new Error(`saved-screens ${r.status}`)
   return r.json()
 }
 
 /** `enabled: false` → a null SWR key: nothing is fetched (the Agent's screener host for a non-admin). */
 export default function useSavedScreens({ enabled = true } = {}) {
-  const { data, error, mutate } = useSWR(enabled ? '/api/screener/saved-screens' : null, fetcher)
+  const { data, error, mutate } = useSWR(enabled ? SAVED_SCREENS_URL : null, fetcher)
 
   const create = async (name, spec, is_public = false) => {
     await fetch('/api/screener/saved-screens', {

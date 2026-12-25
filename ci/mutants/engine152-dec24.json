@@ -105,7 +105,7 @@
       "id": "SY-2",
       "mutant": "a symbol no reader can answer is put in the place of its name",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "!!reader.requestTargetOf(node2) && !reader.otherSymbolStaticDeclineOf(node2)",
+      "from": "!!reader.requestTargetOf(node) && !reader.otherSymbolStaticDeclineOf(node)",
       "to": "true",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
       "expectRed": "CONTROL: a symbol no reader can answer is still asked for by its name"

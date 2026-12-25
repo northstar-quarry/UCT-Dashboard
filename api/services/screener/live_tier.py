@@ -78,7 +78,7 @@ import sqlite3
 import time
 from datetime import date, timedelta
 
-from api.services.screener import (candle_catalog, contention_trace_temp, snapshot_db,
+from api.services.screener import (candle_catalog, contention_trace_temp, shared_state, snapshot_db,
                                    technicals, volume_curve)
 
 log = logging.getLogger(__name__)
@@ -286,6 +286,10 @@ def live_columns_effective() -> tuple:
     direction is deliberate — a column silently missing from the claim is a
     smaller lie than a nightly column wearing a live label, and it self-heals.
     """
+    if shared_state.on_follower():
+        said = (shared_state.get(SHARED_NAME) or {}).get("effective")
+        if said:
+            return tuple(said)
     if _EFFECTIVE_COLUMNS is not None:
         return _EFFECTIVE_COLUMNS
     return tuple(c for c in LIVE_COLUMNS
@@ -1470,8 +1474,18 @@ def _timed_touch(fn, *args, **kwargs) -> tuple:
 _LAST_RECEIPT: dict | None = None
 
 
+#: The leader's receipt and measured columns, for the web processes that never sweep (`shared_state`).
+SHARED_NAME = "live_sweep"
+
+
 def last_receipt() -> dict | None:
+    if shared_state.on_follower():
+        return dict((shared_state.get(SHARED_NAME) or {}).get("receipt") or {}) or None
     return dict(_LAST_RECEIPT) if _LAST_RECEIPT else None
+
+
+def _share() -> None:
+    shared_state.put(SHARED_NAME, {"receipt": _LAST_RECEIPT, "effective": _EFFECTIVE_COLUMNS})
 
 
 #: [(monotonic end, seconds of work)] of the last cycle that did work.
@@ -1539,10 +1553,12 @@ def sweep_job() -> dict:
         # tell — a status surface reading healthy through a total failure.
         _LAST_RECEIPT = _blank_receipt(skipped_reason="error",
                                        aborted=f"{type(exc).__name__}: {exc}")
+        _share()
         log.warning("[screener-live] cycle RAISED (%s: %s) — the overlay ages "
                     "out and the status endpoint now says so", type(exc).__name__, exc)
         raise
     _LAST_RECEIPT = receipt
+    _share()
     # Only a cycle that did work owes rest; an out-of-session no-op never does.
     if receipt["skipped_reason"] is None:
         _LAST_WORK[:] = [(time.monotonic(), receipt["duration_ms"] / 1000.0)]

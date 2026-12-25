@@ -184,9 +184,17 @@ describe('controls — every other drawing in an arm still refuses runtime:objec
     ['a family no witness covers (table)', 't = barstate.islast ? table.new(position.top_right, 1, 1) : na'],
     ['a `?:` that is not the whole value', 'label.delete(close > open ? label.new(bar_index, high) : na)'],
     ['inside a function body, a name of another kind beside it', 'f() =>\n    close > open ? label.new(bar_index, high) : line(na)\nt = f()'],
-    ['an argument that calls a user function (its body would run only on the taken bars)', 'f(x) =>\n    x * 2\nt = close > open ? label.new(bar_index, f(high)) : na'],
+    ['an argument that calls a user function with a memory (its body would run only on the taken bars)', 'f(x) =>\n    var n = 0.0\n    n += x\n    n\nt = close > open ? label.new(bar_index, f(high)) : na'],
   ])('%s', (_, body) => {
     expect(refusalOf(W(body))).toBe('runtime:object-op')
+  })
+  // ⭐ engine 154: a function that only works its argument out answers the same whichever bars it runs on (`hist-check-621` a1)
+  it('CONTROL (admitted): an argument that calls a function with no memory', () => {
+    const { fin } = runDrawing(W('f(x) =>\n    x * 2\nt = close > open ? label.new(bar_index, f(high)) : na'))
+    const want = BARS.filter((b) => b.c > b.o).map((b) => b.h * 2)
+    expect(want.length).toBeGreaterThan(3)
+    expect(labels(fin).map((l) => l.props.y)).toEqual(want.slice(-labels(fin).length))
+    expect(labels(fin).length).toBe(Math.min(want.length, 500))
   })
   // ⭐ engine 144: TradingView draws these (`hist-check-107`, `-108`; bar by bar in `smallGapsReadings.test.js`)
   it.each([

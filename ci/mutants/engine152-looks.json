@@ -87,7 +87,7 @@
    "id": "LK-10",
    "mutant": "v5 and v6 candles have no default colours",
    "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "Number.isInteger(version) && version >= 4 && Object.hasOwn(V4_CANDLE_DEFAULT_COLOURS",
+   "from": "version >= 3 && Object.hasOwn(V4_CANDLE_DEFAULT_COLOURS",
    "to": "version === 4 && Object.hasOwn(V4_CANDLE_DEFAULT_COLOURS",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/candleV4DefaultColours.test.js",
    "expectRed": "same three"
@@ -582,8 +582,8 @@
    "id": "SF-1",
    "mutant": "a function of the script is not read",
    "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
-   "from": "  if (fn) return version >= 4 && fn",
-   "to": "  if (fn) return false && fn",
+   "from": "if (fn) return version >= 3 && fn",
+   "to": "if (fn) return false && fn",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/taSar.test.js",
    "expectRed": "the captured script answers"
   },
@@ -600,7 +600,7 @@
    "id": "SF-4",
    "mutant": "an arm in the body counts as always run",
    "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
-   "from": "  if (!alwaysReached(tokens, line, at, version)) return false\n",
+   "from": "  if (!alwaysReached(tokens, line, at, version, settled)) return false\n",
    "to": "",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/taSar.test.js",
    "expectRed": "in an arm in a function"
