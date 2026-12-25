@@ -16576,6 +16576,7 @@ JS_STEP_FLAGS = (
     "in_view_repaired", "in_view_said",
     "literal_names",                                   # (2026-12-24) `door_literal_names`
     "alpha_mended",
+    "edit_propagated", "edit_unpropagated_said",
     "table_dates_kept",
     "title_kept",
 )
