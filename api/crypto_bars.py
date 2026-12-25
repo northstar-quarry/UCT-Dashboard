@@ -166,13 +166,16 @@ MAX_GAP_DAYS = 3
 #: hours are wrong on the same dates).
 #: The others are not on Coinbase or not that far back: WBTUSD's days at 80,000 to 109,000 dollars are Bitcoin's (the coin
 #: trades at 28), WUSD and IMXUSD have rows from before the coin existed (Wormhole 2024-04-03, Immutable 2021-11), and
-#: BTTUSD's before 2022-07-07 are the old BitTorrent token, worth 1,000 of today's.
+#: BTTUSD's before 2022-07-07 are the old BitTorrent token, worth 1,000 of today's. The 82 coins Coinbase does not list
+#: were compared with CoinGecko's year: QUBICUSD stood at a rounded 0.000001 for 14 days (0.00000048 to 0.0000007 on
+#: Gate). CKBUSD and XVSUSD differ there too, and theirs is the wrong one (KuCoin's closes of CKB are ours).
 #: ⛔ A LIST, NOT A RULE: BEAMUSD jumps 3.5x INTO its wrong days and slides out of them, so "keep what comes after the
 #: jump" would have kept the wrong month and dropped three right years.
 WRONG_DAYS: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "BEAMUSD": (("2026-10-13", "2026-11-27"),),
     "BTTUSD": (("", "2022-07-06"),),
     "IMXUSD": (("", "2021-11-05"),),
+    "QUBICUSD": (("2026-09-29", "2026-10-12"),),
     "WBTUSD": (("2025-01-24", "2025-02-07"), ("2025-04-08", "2025-04-08")),
     "WUSD": (("", "2024-04-02"),),
     "XCNUSD": (("", "2022-12-31"), ("2023-11-05", "2024-10-13"), ("2025-01-01", "2025-01-01"), ("2025-02-08", "2026-09-26")),
