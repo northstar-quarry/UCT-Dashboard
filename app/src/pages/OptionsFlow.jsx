@@ -49,6 +49,7 @@ const ASKED_NONE = Symbol("no-interaction-fetch-yet");
 import { planDelta, adoptVersion, snapshotKey, getErCache, setErCache, baseFetchUrl, shouldFetchVersion, inFlowMarketWindow, shouldRefetchRange, shouldSkipStaleParse, firstPassWaitMs, processedKey, shouldFetchTape, PREHYDRATE_FALLBACK_MS } from "./optionsFlow/flowLoadPolicy";
 import { fetchPrehydrate } from "./optionsFlow/flowPrehydrate";
 import { gexWindow, gexWindowLabel } from "./optionsFlow/gexWindow";
+import { buildLevelStrip, stripPosition, strikeCoverage } from "./optionsFlow/gexLevels";
 import { fetchPartsBundle, SERVER_TOPPICKS_PARTS, TOP_PICK_RAW_PARTS, INTERACTION_PARTS } from "./optionsFlow/flowParts";
 import { useTabLists } from "./optionsFlow/useTabLists";
 import TabListsNote from "./optionsFlow/TabListsNote";
@@ -639,6 +640,75 @@ function ContractHistoryChart(props) {
   );
 }
 const GexStrikesChartLazy = lazy(() => import("./optionsFlow/FlowCharts").then(m => ({ default: m.GexStrikesChart })));
+// The key-levels strip: spot placed in PRICE ORDER among the levels.
+//
+// The header used to be five unordered boxes (Spot, Flip Line, Ceiling, Floor,
+// Total GEX), so "where am I in the structure?" had to be assembled in the
+// reader's head. One price-ordered line answers it at a glance.
+//
+// The ordering rule and the derived "Large Gamma" levels live in
+// optionsFlow/gexLevels.js, pure and tested. Colour is resolved here, because
+// gexLevelHex is this file's vocabulary.
+function GexLevelStrip({ gexData }) {
+  const levels = buildLevelStrip(gexData, { maxGamma: 3 });
+  if (levels.length < 2) return null;            // a lone dot says nothing
+  const cov = strikeCoverage(gexData);
+  const hexFor = (lv) => lv.kind === "spot" ? P.wh
+    : lv.kind === "gamma" ? "#dcbb5e"
+    : gexLevelHex(lv.role, lv.pctFromSpot >= 0 ? P.be : P.bu);
+  return (
+    <div style={{ background:P.cd, border:"1px solid "+P.bd, borderRadius:8, padding:"12px 16px 14px" }}>
+      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", marginBottom:14 }}>
+        <span style={{ fontSize:11, fontWeight:700, color:P.dm, textTransform:"uppercase", letterSpacing:1.5 }}>
+          Key levels
+        </span>
+        {cov && (
+          <span style={{ fontSize:10, color:P.mt }} title="Strikes we could price, out of every strike in the chain window.">
+            {cov.priced} of {cov.total} strikes priced ({Math.round(cov.pct * 100)}%)
+          </span>
+        )}
+      </div>
+      {/* the track */}
+      <div style={{ position:"relative", height:18, margin:"0 6px 12px" }}>
+        <div style={{ position:"absolute", top:8, left:0, right:0, height:2, background:P.bd, borderRadius:1 }} />
+        {levels.map((lv) => {
+          const left = stripPosition(lv.strike, levels) * 100;
+          const isSpot = lv.kind === "spot";
+          return (
+            <div key={lv.key} title={lv.name + " $" + lv.strike}
+                 style={{ position:"absolute", left:"calc(" + left + "% - " + (isSpot ? 6 : 4) + "px)", top: isSpot ? 3 : 5,
+                          width:isSpot ? 12 : 8, height:isSpot ? 12 : 8, borderRadius:"50%",
+                          background:hexFor(lv), border: isSpot ? "2px solid "+P.cd : "none",
+                          boxShadow: isSpot ? "0 0 0 2px "+P.wh : "none" }} />
+          );
+        })}
+      </div>
+      {/* the cards, same order as the track */}
+      <div style={{ display:"flex", gap:6, flexWrap:"wrap" }}>
+        {levels.map((lv) => (
+          <div key={lv.key} style={{ flex:"1 1 110px", minWidth:102, background:P.bg || "transparent",
+                                     border:"1px solid "+P.bd, borderLeft:"3px solid "+hexFor(lv),
+                                     borderRadius:6, padding:"7px 9px" }}>
+            <div style={{ fontSize:9, color:P.dm, textTransform:"uppercase", letterSpacing:0.8,
+                          whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>
+              <span style={{ display:"inline-block", width:5, height:5, borderRadius:"50%",
+                             background:hexFor(lv), marginRight:5, verticalAlign:"middle" }} />
+              {lv.name}
+            </div>
+            <div style={{ fontSize:14, fontWeight:800, color:hexFor(lv), marginTop:2 }}>
+              ${lv.strike >= 100 ? Math.round(lv.strike) : lv.strike.toFixed(2)}
+            </div>
+            <div style={{ fontSize:9, color:P.dm, marginTop:1 }}>
+              {lv.kind === "spot" ? (gexData.ticker || "")
+                : (lv.pctFromSpot >= 0 ? "+" : "") + lv.pctFromSpot.toFixed(2) + "%"}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function GexStrikesChart(props) {
   return (
     <Suspense fallback={<div style={{ width:"100%", height:"100%" }} />}>
@@ -4555,6 +4625,8 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     </div>
                   );
                 })()}
+                <GexLevelStrip gexData={gexData} />
+
                 {/* Key Level Cards */}
                 <div style={{ display:"grid", gridTemplateColumns:"repeat(5, 1fr)", gap:8 }}>
                   <div style={{ background:P.cd, border:"1px solid "+P.bd, borderRadius:8, padding:14, borderLeft:"3px solid "+P.wh }}>
