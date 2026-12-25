@@ -94,10 +94,91 @@ describe('Admin console sections', () => {
     expect(screen.queryByText(/waiting for a reply/)).toBeNull()
   })
 
-  it('the open-ticket count shows on the Support inbox rail item', async () => {
+  // What the badge counts is who is WAITING ON US, never what is merely open (2026-12-23): five open tickets we
+  // already answered are nobody's wait.
+  function withTicketStats(stats, extra) {
+    const base = answer
+    vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
+      const u = String(url)
+      calls.push({ url: u, method: init.method || 'GET' })
+      const own = extra?.(u, init)
+      if (own) return own
+      return { ok: true, status: 200, json: async () => (u.includes('/admin/tickets/stats') ? stats : base(url, init)) }
+    }))
+  }
+
+  it('the Support rail badge counts who is waiting on us, not what is open', async () => {
+    withTicketStats({ open: 5, in_progress: 1, resolved: 1, waiting: 2, oldest_waiting_at: '2026-12-09 10:00:00' })
     open('/admin')
     const nav = screen.getByRole('navigation', { name: 'Admin sections' })
-    expect(await within(nav).findByLabelText('2 open')).toBeInTheDocument()
+    const badge = await within(nav).findByLabelText('2 waiting on us')
+    expect(badge).toHaveTextContent(/^2$/)
+    expect(within(nav).queryByLabelText(/open/)).toBeNull()
+    expect(within(nav).queryByText('5')).toBeNull()
+  })
+
+  it('no badge when nobody waits, however many tickets are open', async () => {
+    withTicketStats({ open: 5, in_progress: 0, resolved: 0, waiting: 0, oldest_waiting_at: null })
+    open('/admin')
+    const nav = screen.getByRole('navigation', { name: 'Admin sections' })
+    await waitFor(() => expect(asked('/admin/tickets/stats')).toBe(true))
+    await new Promise(r => setTimeout(r, 50))
+    expect(within(nav).queryByLabelText(/waiting on us/)).toBeNull()
+    expect(within(nav).queryByLabelText(/open/)).toBeNull()
+    expect(within(nav).getByRole('link', { name: 'Support inbox' })).toBeInTheDocument()
+  })
+
+  it('the phone section menu says the same count in words, and nothing at zero', async () => {
+    withTicketStats({ open: 5, in_progress: 0, resolved: 0, waiting: 2, oldest_waiting_at: '2026-12-09 10:00:00' })
+    const first = open('/admin')
+    await within(screen.getByRole('navigation', { name: 'Admin sections' })).findByLabelText('2 waiting on us')
+    fireEvent.click(screen.getByRole('button', { name: 'Admin section: Overview' }))
+    expect(screen.getByRole('option', { name: 'Support inbox (2 waiting on us)' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /open\)/ })).toBeNull()
+    first.unmount()
+
+    withTicketStats({ open: 5, in_progress: 0, resolved: 0, waiting: 0, oldest_waiting_at: null })
+    open('/admin')
+    await waitFor(() => expect(asked('/admin/tickets/stats')).toBe(true))
+    await new Promise(r => setTimeout(r, 50))
+    fireEvent.click(screen.getByRole('button', { name: 'Admin section: Overview' }))
+    expect(screen.getByRole('option', { name: 'Support inbox' })).toBeInTheDocument()
+  })
+
+  // /admin?section=support&t=<id> is the link the digest and the Discord notices carry.
+  const THREAD = {
+    ticket: { id: 't1', subject: 'Chart froze', status: 'open', priority: 'normal', user_display_name: 'Pat Member', created_at: '2026-12-10 10:00:00', user_id: 'u1' },
+    messages: [{ id: 'm1', sender_role: 'user', message: 'It froze', created_at: '2026-12-10 10:00:00' }],
+    member: null,
+  }
+  const oneThread = (u) => {
+    if (u.endsWith('/admin/tickets/t1')) return { ok: true, status: 200, json: async () => THREAD }
+    if (u.endsWith('/tickets/t1/attachments')) return { ok: true, status: 200, json: async () => ({ attachments: [] }) }
+    return null
+  }
+
+  it('a link to a conversation opens the Support inbox with that conversation', async () => {
+    withTicketStats({ open: 1, in_progress: 0, resolved: 0, waiting: 1, oldest_waiting_at: '2026-12-10 10:00:00' }, oneThread)
+    open('/admin?section=support&t=t1')
+    expect(screen.getByRole('heading', { level: 2, name: 'Support inbox' })).toBeInTheDocument()
+    const d = await screen.findByRole('dialog', { name: 'Conversation' })
+    expect(await within(d).findByRole('heading', { name: 'Chart froze' })).toBeInTheDocument()
+    expect(within(d).getByText('It froze')).toBeInTheDocument()
+  })
+
+  it('leaving the Support section drops the open conversation: coming back does not reopen it', async () => {
+    withTicketStats({ open: 1, in_progress: 0, resolved: 0, waiting: 1, oldest_waiting_at: '2026-12-10 10:00:00' }, oneThread)
+    open('/admin?section=support&t=t1')
+    await screen.findByRole('dialog', { name: 'Conversation' })
+    fireEvent.click(screen.getByRole('button', { name: /^Admin section: Support inbox/ }))
+    fireEvent.click(screen.getByRole('option', { name: 'Audit log' }))
+    expect(await screen.findByRole('heading', { level: 2, name: 'Audit log' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Conversation' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Admin section: Audit log' }))
+    fireEvent.click(screen.getByRole('option', { name: /^Support inbox/ }))
+    expect(await screen.findByRole('heading', { level: 2, name: 'Support inbox' })).toBeInTheDocument()
+    await new Promise(r => setTimeout(r, 50))
+    expect(screen.queryByRole('dialog', { name: 'Conversation' })).toBeNull()
   })
 
   it('Review tools links every dedicated admin page, including the two that were linked from nowhere', () => {
