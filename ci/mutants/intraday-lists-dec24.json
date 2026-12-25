@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "Lists of intraday bars (`request.security_lower_tf`) on the per-bar run: one mutant or more a rule of `intradayLists.test.js`.",
+  "about": "Lists of intraday bars (`request.security_lower_tf`) on the per-bar run: one mutant or more a rule of `intradayLists.test.js`. (R3-TEXT retired by engine 155: lists of texts are served, `insideVolume.test.js`.)",
   "mutants": [
     {
       "id": "GATE",
@@ -73,15 +73,6 @@
       "to": "Array.from(inside, (j) => series2[0][j])",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
       "expectRed": "oldest first"
-    },
-    {
-      "id": "R3-TEXT",
-      "mutant": "a list of text is not refused",
-      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "const notNumbers = parts.find((ty) => ty.elem && ty.elem.kind !== 'num' && ty.elem.kind !== 'bool')",
-      "to": "const notNumbers = null",
-      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
-      "expectRed": "text and records are refused"
     },
     {
       "id": "R4-OWN",
@@ -159,7 +150,7 @@
       "id": "R9-VOLUME",
       "mutant": "volume read by a function of the script is not refused",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "if (names.has('volume')) {",
+      "from": "if (names.has('volume') && lowerTfVolumeUnproven()) {",
       "to": "if (names.has('no volume')) {",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
       "expectRed": "is refused by the ruling's own name"

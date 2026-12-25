@@ -6,8 +6,8 @@
       "id": "RC-1",
       "mutant": "a requested timeframe of several periods has no facts",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "/^(\\d+|\\d*[DWM])$/.test(regionTf)",
-      "to": "/^(\\d+|[DWM])$/.test(regionTf)",
+      "from": "/^(\\d+|\\d*[DWM])$/.test(regionPeriod)",
+      "to": "/^(\\d+|[DWM])$/.test(regionPeriod)",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestContext.test.js",
       "expectRed": "hist-check-605"
     },
@@ -15,7 +15,7 @@
       "id": "RC-2",
       "mutant": "a requested bar is always one period long",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "return num(parseInt(regionTf, 10) || 1)",
+      "from": "return num(parseInt(regionPeriod, 10) || 1)",
       "to": "return num(1)",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestContext.test.js",
       "expectRed": "hist-check-605"
@@ -33,7 +33,7 @@
       "id": "RC-4",
       "mutant": "the length of a requested bar is the chart's",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "requestedSeconds(said === '' ? regionTf : PINE_TF_SPELLING[said] || said)",
+      "from": "requestedSeconds(said === '' ? regionPeriod : PINE_TF_SPELLING[said] || said)",
       "to": "requestedSeconds(said === '' ? lanePeriod : PINE_TF_SPELLING[said] || said)",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestContext.test.js",
       "expectRed": "hist-check-605"
