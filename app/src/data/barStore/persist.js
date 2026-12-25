@@ -825,6 +825,63 @@ export function createPersist({
   const _olderThanBuild = (at, built, server) => Number.isFinite(at) && at + _marginOf(server) < built
   const _savedBeforeBuild = (key, held, at, tf, server) => (tf === 'W' || tf === 'M') && !!held && held.deviceRows === true
     && !held.restSeen && _olderThanBuild(at, devBuilt.get(key), server)
+  /**
+   * ⭐⭐ (2026-12-24, lever L1: the grid D cell drawn at 5-48 ms and shown at 110-200 ms) A CURRENT DEVICE D COPY IS NOT
+   * OVERWRITTEN BY A SAVED ONE, the D twin of the W / M rule in `_hydrateDevice` (`overWm`). Measured (an evening electron
+   * trace of a grid D press, 2026-12-24 18:10Z, the app's own marks): the device copy held the key and painted at 9 ms
+   * (savedAt = its `through`, verdict 'ok'); 9 ms later the hydrate's saved copy (mem, then IndexedDB: one written that morning,
+   * 09:17Z) took the key from it AND gave the key its own save time. The chart's daily rule (useBarSnapshotBars
+   * `_dailyLocalRefused`) then read a copy saved before the close holding today's row ('provisional-close'), refused it, and
+   * the device copy could not take the key back (`_joinRefused` 'forming': the saved entry carries the device's local forming
+   * bar). The cell showed only the server's answer, ~100 ms later. In a session the same replacement can only draw the chart a
+   * second time (the rails: a copy saved after the close drew device -> mem -> idb). The device copy is the server's own rows
+   * (proven at the build, current by its own stamp: deviceCopyFresh), so the saved copy brings nothing it lacks, unless it
+   * reaches OLDER rows than the device copy holds: that one still lands as before (the depth is worth the join's rules).
+   * Never for a key the device does not hold, or a device copy that is no longer fresh.
+   * ⛔ (2026-12-24, review of #6420 F1-F4) "BRINGS NOTHING IT LACKS" IS CHECKED, ROW BY ROW, NEVER ASSUMED. The device copy is
+   * kept only when every CLOSED row of the saved copy (each row older than the device's newest: its forming day or, without
+   * one, its last row) is in the device copy with the very same open, high, low, close and volume:
+   *   - a saved copy reaching a NEWER row (F1: the seed alone, through yesterday, against a copy holding today's row) lands;
+   *   - a row on another price basis anywhere in it, the oldest included (F3: a late re-adjustment of an old split), lands;
+   *   - a corrected VOLUME in it (F4: a device row behind the server's, which the answer would redraw after the device's
+   *     paint, a staged chart) lands, as before, and the chart waits for the answer as it did before the rule;
+   *   - after the device kill switch (F2) nothing is kept: a kill makes every door prefer anything over the device's rows
+   *     (its DEVICE_KILLED clears the entry's stamp, not persist's `devThrough`, so freshness alone would not see it).
+   * Its own today row may differ (the device copy is the newer of the two by its stamp). (A key the server answered is not
+   * the device's, `source`; and there a local copy can only add older rows anyway: reducer `applyLocal`.)
+   */
+  const _rowEq = (a, b) => Number(a.o) === Number(b.o) && Number(a.h) === Number(b.h) && Number(a.l) === Number(b.l)
+    && Number(a.c) === Number(b.c) && (a.v == null ? null : Number(a.v)) === (b.v == null ? null : Number(b.v))
+  const _deviceDailyCurrent = (key, held, tf, savedRows) => {
+    if (tf !== 'D' || !held || held.source !== 'device' || held.deviceRows !== true || !held.bars.length || !savedRows?.length) return false
+    if (deviceStoreKillSeen()) return false
+    if (!deviceCopyFresh(devThrough.get(key) ?? null, 'D', now(), { extended: held.deviceExt === true })) return false
+    const hb = held.bars
+    const first = normT(savedRows[0].t, 'D')
+    if (!Number.isFinite(first)) return false
+    const newest = normT(held.developing?.t ?? hb[hb.length - 1].t, 'D')
+    if (!Number.isFinite(newest) || normT(savedRows[savedRows.length - 1].t, 'D') > newest) return false
+    // the first held row at or after the saved copy's first (binary search: the held rows are the store's sorted array)
+    let lo = 0, hi = hb.length
+    while (lo < hi) { const m = (lo + hi) >> 1; if (normT(hb[m].t, 'D') < first) lo = m + 1; else hi = m }
+    // (a saved row older than the device's first, or one the device lacks, finds no held row at its time: the saved copy's
+    // depth or its row is something the device copy lacks, and it lands as before)
+    let k = lo
+    for (const r of savedRows) {
+      const t = normT(r.t, 'D')
+      if (t >= newest) break
+      while (k < hb.length && normT(hb[k].t, 'D') < t) k++
+      if (k >= hb.length || normT(hb[k].t, 'D') !== t || !_rowEq(r, hb[k])) return false
+    }
+    return true
+  }
+  /** ...and the doors' word for it on the device trail (`kept:mem` / `kept:idb`, diagnostics only): a staged chart's trail
+   *  then says whether this rule held a saved copy off the key (the rig's attribution, review of #6420 F4) */
+  const _keepsDeviceD = (key, held, tf, savedRows, door) => {
+    const kept = _deviceDailyCurrent(key, held, tf, savedRows)
+    if (kept) _note(key, `kept:${door}`)
+    return kept
+  }
   /** ...and the other order (2026-12-23): a device W / M copy whose pack was built after the saved copy the entry holds was
    *  written (`savedAt` of the key: the saved copy's, read before the device copy's stamps are noted) supersedes it like
    *  one built after the saved copy's history (reducer `_deviceOverSaved` 'built', told by the payload's `built_after_save`). */
@@ -1207,7 +1264,11 @@ export function createPersist({
     // (`read`: the record `_hydrateMemAhead` read in this same task: the record is read once a hydrate, persist.warmQuiet R5)
     const m = read !== undefined ? read : IO.memPeekEntry(p.sym, p.cacheTf)
     let olderThanDevice = false
-    if (m?.bars?.length) {
+    // (2026-12-24) a current device D copy keeps the key and its own save time (`_deviceDailyCurrent`)
+    if (m?.bars?.length && _keepsDeviceD(key, registry.peek(key), p.tf, m.bars, 'mem')) {
+      olderThanDevice = true
+      registry.dispatch(key, { type: ACTION.MEM_HIT, key, gen, payload: { bars: [] } })   // (the registry's bookkeeping only)
+    } else if (m?.bars?.length) {
       // ⭐ (2026-11-25, next-row key task) A COPY THAT PROVABLY CHANGES NOTHING IS NOT DECODED. A chart's switch onto a
       // row the list warmed (the entry holds the server's answer) re-reads this record in the switch's own task
       // (index.js _start: the first subscriber hydrates), and there it can only add rows older than everything held.
@@ -1372,6 +1433,8 @@ export function createPersist({
         const overWm = (deviceHeld && (p.tf === 'W' || p.tf === 'M') && !savedWmBehind(savedAt.get(key) ?? null, now())
           && (!(tail.history_rev > held0.historyRev) || _wmEndsBefore(tail, held0, p.tf)))
           || olderThanBuild
+          // (2026-12-24) ...and a current device D copy is not overwritten by a saved one either (`_deviceDailyCurrent`)
+          || _keepsDeviceD(key, held0, p.tf, e.bars, 'idb')
         if (!overWm) {
           registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: _addsNothingEmpty(key, tail) })
           _noteReplaced(key, held0, 'idb')
