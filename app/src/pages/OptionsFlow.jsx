@@ -50,6 +50,7 @@ import { planDelta, adoptVersion, snapshotKey, getErCache, setErCache, baseFetch
 import { fetchPrehydrate } from "./optionsFlow/flowPrehydrate";
 import { gexWindow, gexWindowLabel } from "./optionsFlow/gexWindow";
 import { buildLevelStrip, stripPosition, strikeCoverage } from "./optionsFlow/gexLevels";
+import { matrixAbsMax, cellIntensity, formatGexShort, dteLabel, expiryLabel, spotRowIndex } from "./optionsFlow/gexHeatmap";
 import { fetchPartsBundle, SERVER_TOPPICKS_PARTS, TOP_PICK_RAW_PARTS, INTERACTION_PARTS } from "./optionsFlow/flowParts";
 import { useTabLists } from "./optionsFlow/useTabLists";
 import TabListsNote from "./optionsFlow/TabListsNote";
@@ -705,6 +706,105 @@ function GexLevelStrip({ gexData }) {
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+// GEX heatmap, strike x expiration.
+//
+// The bar chart sums every expiry together, so one 0DTE expiry and a level
+// that repeats across months look identical there. This is the only view in
+// the app that separates them. Scaling lives in optionsFlow/gexHeatmap.js.
+function GexHeatmap({ gexData }) {
+  const [open, setOpen] = useState(false);
+  const mx = gexData?.matrix;
+  const cells = mx?.cells;
+  if (!mx || !Array.isArray(cells) || !cells.length || !Array.isArray(mx.expiries) || !mx.expiries.length) {
+    return null;
+  }
+  const absMax = matrixAbsMax(cells);
+  // Rows come up from the backend ascending; draw them descending so the
+  // price axis runs the way it does on every chart on this page.
+  const order = cells.map((_, i) => i).reverse();
+  const spotRow = spotRowIndex(mx.strikes, gexData?.spot);
+  const nCols = mx.expiries.length;
+
+  const tint = (v) => {
+    const t = cellIntensity(v, absMax);
+    if (t === null) return { background: "transparent", color: P.dm };
+    const a = Math.abs(t);
+    if (a === 0) return { background: "rgba(255,255,255,0.03)", color: P.dm };
+    // Same convention as the GEX bars on this page: call gamma green (P.bu),
+    // put gamma red (P.be). NOT the level-role ramp, where a ceiling is red:
+    // this grid shows signed gamma, not a classified role.
+    const rgb = t > 0 ? "47,175,104" : "223,70,70";
+    return { background: "rgba(" + rgb + "," + (0.10 + a * 0.70).toFixed(3) + ")",
+             color: a > 0.45 ? "#fff" : P.tx };
+  };
+
+  return (
+    <div style={{ background:P.cd, border:"1px solid "+P.bd, borderRadius:8, padding:"12px 14px 14px" }}>
+      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:4 }}>
+        <span style={{ fontSize:11, fontWeight:700, color:P.dm, textTransform:"uppercase", letterSpacing:1.5 }}>
+          GEX by strike and expiration
+        </span>
+        <button onClick={() => setOpen(!open)}
+                style={{ background:"none", border:"1px solid "+P.bd, borderRadius:4, color:P.mt,
+                         fontSize:10, padding:"2px 8px", cursor:"pointer" }}>
+          {open ? "Hide" : "Show"}
+        </button>
+      </div>
+      <div style={{ fontSize:10, color:P.mt, marginBottom:open ? 10 : 0 }}>
+        A level that repeats across expiries is structural. One bright column is a single expiry.
+        {mx.truncated ? " Trimmed to the strikes and expiries carrying the gamma." : ""}
+      </div>
+      {open && (
+        <div style={{ overflowX:"auto" }}>
+          <table style={{ borderCollapse:"separate", borderSpacing:1, fontSize:10, minWidth:"100%" }}>
+            <thead>
+              <tr>
+                <th style={{ textAlign:"right", padding:"2px 6px", color:P.dm, fontWeight:600,
+                             position:"sticky", left:0, background:P.cd, whiteSpace:"nowrap" }}>Strike</th>
+                {mx.expiries.map((e, j) => (
+                  <th key={e} style={{ padding:"2px 4px", color:P.dm, fontWeight:600, whiteSpace:"nowrap",
+                                       minWidth:46, textAlign:"center" }}>
+                    <div>{expiryLabel(e)}</div>
+                    <div style={{ fontSize:8, color:P.mt }}>{dteLabel(mx.dtes?.[j])}</div>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {order.map((i) => {
+                const k = mx.strikes[i];
+                const isSpotRow = i === spotRow;
+                return (
+                  <tr key={k}>
+                    <td style={{ textAlign:"right", padding:"2px 6px", whiteSpace:"nowrap",
+                                 position:"sticky", left:0, background:P.cd,
+                                 color:isSpotRow ? P.wh : P.tx, fontWeight:isSpotRow ? 800 : 600,
+                                 borderTop:isSpotRow ? "1px solid "+P.wh : "none" }}>
+                      {isSpotRow ? "\u25b8 " : ""}{k >= 100 ? Math.round(k) : k}
+                    </td>
+                    {Array.from({ length: nCols }).map((_, j) => {
+                      const v = cells[i]?.[j];
+                      const st = tint(v);
+                      return (
+                        <td key={j} title={"$" + k + "  " + expiryLabel(mx.expiries[j]) + "  " + formatGexShort(v)}
+                            style={{ padding:"3px 4px", textAlign:"center", borderRadius:2,
+                                     background:st.background, color:st.color,
+                                     borderTop:isSpotRow ? "1px solid "+P.wh : "none" }}>
+                          {v == null ? "" : formatGexShort(v)}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
@@ -4626,6 +4726,8 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   );
                 })()}
                 <GexLevelStrip gexData={gexData} />
+
+                <GexHeatmap gexData={gexData} />
 
                 {/* Key Level Cards */}
                 <div style={{ display:"grid", gridTemplateColumns:"repeat(5, 1fr)", gap:8 }}>
