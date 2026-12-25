@@ -1,0 +1,127 @@
+/* The owner's "What's new" editor, the last card of the Support inbox (Release 6 spec B8), UCT Signature: the inbox's
+   own card, hairline rows. No gold and no green: publishing is said in words. The preview inside it is the Help
+   menu's graphite on every app theme, because that is what members see. Breakpoints: 640 and 1024. */
+.card {
+  display: flex; flex-direction: column; background: var(--set-card); border: 1px solid var(--set-edge); border-radius: 11px;
+  padding: 14px 16px; min-width: 0; scroll-margin-top: 72px;
+}
+.cardHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.cardTitle { margin: 0; font: 600 14px var(--font-sans); color: var(--set-bright); }
+.lede { margin: 0 0 12px; font-size: 12.5px; line-height: 1.5; color: var(--set-dim); }
+.empty { margin: 0 0 12px; font-size: 13px; color: var(--set-faint); }
+.subTitle { margin: 0 0 8px; font: 600 12.5px var(--font-sans); color: var(--set-bright); }
+.small { margin: 0; font-size: 12px; line-height: 1.5; color: var(--set-dim); overflow-wrap: anywhere; }
+
+/* a label beside its list: "Week", "Group" */
+.weekPick, .pick { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.pickLabel { font-size: 11.5px; color: var(--set-faint); white-space: nowrap; }
+.select {
+  min-height: 30px; min-width: 0; max-width: 100%; padding: 0 8px; border-radius: 8px; border: 1px solid var(--set-line);
+  background: var(--set-well); color: var(--set-text); font: 500 12.5px var(--font-sans);
+}
+.select:focus-visible, .addBox:focus-visible, .box:focus-visible { outline: none; border-color: var(--set-ring); }
+
+/* the list could not be read: the line and its way to try again */
+.failed { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0; font-size: 13px; color: var(--set-text); }
+/* the lines are on their way: three grey lines */
+.wait > span { display: flex; flex-direction: column; gap: 9px; padding: 6px 0; }
+.bar { display: block; height: 10px; border-radius: 5px; background: var(--set-soft-hi); }
+.bar:nth-child(1) { width: 34%; }
+.bar:nth-child(2) { width: 78%; }
+.bar:nth-child(3) { width: 57%; }
+
+/* the three groups */
+.groups { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.group { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.groupTitle { margin: 0; font: 600 12px var(--font-sans); color: var(--set-rest); }
+.lines { list-style: none; margin: 0; padding: 0; }
+.line { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; padding: 9px 0; min-width: 0; }
+.line + .line { border-top: 1px solid var(--set-line); }
+.line[data-wn-editing] { flex-direction: column; align-items: stretch; flex-wrap: nowrap; }
+.lineMain { display: flex; flex-direction: column; gap: 4px; flex: 1 1 280px; min-width: 0; }
+.lineText { margin: 0; font-size: 13px; line-height: 1.5; color: var(--set-text); overflow-wrap: anywhere; }
+.tags { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0; }
+.tag { font: 600 11px var(--font-sans); padding: 2px 8px; border-radius: 6px; background: var(--set-soft); color: var(--set-rest); white-space: nowrap; }
+/* the session's private note ("R-1042"): members never see it */
+.note { font: 500 11.5px var(--font-mono); color: var(--set-dim); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.controls { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; flex: 0 1 auto; min-width: 0; }
+.check { display: inline-flex; align-items: center; gap: 7px; min-height: 30px; font-size: 12.5px; color: var(--set-rest); cursor: pointer; }
+.checkBox { width: 15px; height: 15px; margin: 0; flex-shrink: 0; accent-color: var(--set-bright); cursor: pointer; }
+.checkBox:disabled { cursor: default; }
+.check:has(.checkBox:disabled) { color: var(--set-faint); cursor: default; }
+.checkBox:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
+
+/* the box a line becomes while it is edited, and the box that adds one */
+.box, .addBox {
+  width: 100%; box-sizing: border-box; border-radius: 8px; border: 1px solid var(--set-line); background: var(--set-well);
+  color: var(--set-text); font: 500 13px/1.5 var(--font-sans);
+}
+.box { min-height: 58px; padding: 8px 10px; resize: vertical; }
+.addBox { flex: 1 1 220px; min-width: 0; height: 32px; padding: 0 10px; }
+.box::placeholder, .addBox::placeholder { color: var(--set-faint); }
+.under { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.count { flex-shrink: 0; font-size: 11.5px; color: var(--set-dim); font-variant-numeric: tabular-nums; }
+.add { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; min-width: 0; }
+
+.buttons { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.btn, .btnPrimary, .quiet {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 0 12px; border-radius: 8px; border: 0;
+  font: 600 12.5px var(--font-sans); cursor: pointer; transition: background .14s, color .14s; white-space: nowrap;
+}
+.btn { background: var(--set-soft); color: var(--set-text); }
+.btn:hover:not([aria-disabled="true"]) { background: var(--set-soft-hi); color: var(--set-bright); }
+.btnPrimary { background: var(--set-soft-top-hi); color: var(--set-bright); }
+.btnPrimary:hover:not([aria-disabled="true"]) { background: var(--set-soft-hi); }
+.quiet { background: transparent; color: var(--set-dim); padding: 0 8px; }
+.quiet:hover:not([aria-disabled="true"]) { background: var(--set-soft); color: var(--set-bright); }
+.iconBtn {
+  display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; flex-shrink: 0; border: 0;
+  border-radius: 8px; background: transparent; color: var(--set-dim); cursor: pointer;
+}
+.iconBtn:hover:not([aria-disabled="true"]) { background: var(--set-bad-soft); color: var(--set-bad); }
+/* aria-disabled, never the disabled attribute: the button keeps focus while a call is out */
+.btn[aria-disabled="true"], .btnPrimary[aria-disabled="true"], .quiet[aria-disabled="true"], .iconBtn[aria-disabled="true"] { opacity: .45; cursor: default; }
+.btn:focus-visible, .btnPrimary:focus-visible, .quiet:focus-visible, .iconBtn:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
+
+/* what the last tap did. It is always in the page (a screen reader hears it change); empty, it takes no room. */
+.said { margin: 8px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--set-rest); overflow-wrap: anywhere; }
+.said:empty { margin: 0; }
+.saidBad { color: var(--set-bad); }
+
+/* "What members will see": the Help menu's panel, at the width the menu gives the list */
+.previewBlock { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--set-line); min-width: 0; }
+.preview {
+  box-sizing: border-box; width: 100%; max-width: 340px; padding: 14px 14px 16px; border-radius: 12px;
+  background: var(--signature-panel); border: 1px solid var(--signature-outline);
+}
+
+/* publishing: the Discord box, the button, the question in place, and what happened */
+.publish {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 16px; padding-top: 14px;
+  border-top: 1px solid var(--set-line); min-width: 0;
+}
+.publish:focus { outline: none; }
+.publish:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 4px; border-radius: 6px; }
+.publish .said { margin: 0; }
+.state { margin: 0; font-size: 13px; line-height: 1.5; color: var(--set-text); }
+.ask { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 8px 10px; border-radius: 9px; background: var(--set-soft); max-width: 100%; box-sizing: border-box; }
+.question { margin: 0; font: 600 13px/1.5 var(--font-sans); color: var(--set-bright); overflow-wrap: anywhere; }
+.question:focus { outline: none; }
+.question:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 3px; border-radius: 4px; }
+
+@media (max-width: 1024px) {
+  .btn, .btnPrimary, .quiet, .iconBtn, .check { min-height: var(--tap-min, 44px); }
+  .iconBtn { min-width: var(--tap-min, 44px); }
+  /* 16px in every box you type in or pick from: under that, an iPhone zooms the page on focus */
+  .select, .addBox { min-height: var(--tap-min, 44px); font-size: 16px; }
+  .box { font-size: 16px; }
+  .checkBox { width: 20px; height: 20px; }
+  .lineText { font-size: 14px; }
+}
+@media (max-width: 640px) {
+  .card { padding: 12px 12px; }
+  .weekPick { width: 100%; }
+  .weekPick .select { flex: 1 1 auto; }
+  .controls { width: 100%; }
+  .ask { flex-direction: column; align-items: flex-start; }
+}

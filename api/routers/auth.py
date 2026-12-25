@@ -4280,6 +4280,7 @@ _PREFERENCE_KEYS = {
     "watchlist_digest": _PREF_OPAQUE,
     "watchlist_settings": _PREF_OPAQUE,
     "watchlist_templates": _PREF_OPAQUE,
+    "whats_new_seen": _PREF_OPAQUE,
 }
 
 #: `joystick_hub` boolean fields. `coachMarkSeen` is NOT in the client's

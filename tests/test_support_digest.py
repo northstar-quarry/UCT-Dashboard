@@ -184,7 +184,8 @@ def test_the_digest_keeps_the_ten_longest_waits_and_counts_the_rest(db):
 
     d = support_digest.build_digest(TUESDAY_10_ET)
 
-    assert set(d) == {"day", "waiting", "feedback", "overdue", "oldest_waiting_since", "items", "more", "handoff"}
+    assert set(d) == {"day", "waiting", "feedback", "overdue", "oldest_waiting_since", "items", "more", "handoff",
+                      "discord", "whats_new"}
     assert (d["day"], d["waiting"], d["feedback"], d["overdue"], d["more"]) == ("2026-12-22", 12, 0, 12, 2)
     assert [i["id"] for i in d["items"]] == ids[:10]
     assert d["oldest_waiting_since"] == "2026-12-21T14:00:00Z"
@@ -196,7 +197,9 @@ def test_nothing_waiting_is_an_answer_too(db):
         "day": "2026-12-22", "waiting": 0, "feedback": 0, "overdue": 0, "oldest_waiting_since": None, "items": [],
         "more": 0,
         # Release 5: where the hand-offs to the developers stand. Nothing sent is an answer too.
-        "handoff": {"queued": 0, "picked": 0, "merged": 0, "live_untold": [], "stuck": []}}
+        "handoff": {"queued": 0, "picked": 0, "merged": 0, "live_untold": [], "stuck": []},
+        # Release 6: the Discord reports nobody has marked, and the week of "What's new" still in draft.
+        "discord": {"new": 0, "oldest": None}, "whats_new": None}
 
 
 def test_the_oldest_wait_is_never_cut_by_a_list_limit(db):
@@ -964,6 +967,19 @@ def test_stuck_rules(db):
     assert weekend in [i["no"] for i in support_handoff.digest_rows(utc(2026, 12, 23, 16, 0))["stuck"]]
 
 
+def test_the_phone_count_leaves_out_the_owners_own_fixed_reports(out):
+    # Release 5 fix round: "tell the reporter" about his own report would be telling himself. The room still lists it.
+    embeds, pushes = out
+    owner = _user("Owner Person", role="admin")
+    mine, mine_no = _handed(owner, "Digest posts twice", utc(2026, 12, 17, 15, 0))
+    _fix_live(mine_no, MONDAY_10_ET)
+
+    assert support_digest.run_morning_digest(TUESDAY_10_ET)["sent"] is True
+
+    assert "Fixed and live, reporter not told yet (1)" in embeds[0]["description"].split("\n")
+    assert [p["body"] for p in pushes] == [support_digest.NOTHING_WAITING]
+
+
 def _row(n, who="Pat", subject="Chart froze", own=False, why="live 1 day"):
     return {"id": f"t-{n}", "no": 1000 + n, "who": who, "subject": subject, "self": own,
             "since": "2026-12-21T15:00:00Z", "why": why}
@@ -1082,3 +1098,142 @@ def test_push_body_counts_fixed(out, monkeypatch):
     assert support_digest.build_digest(TUESDAY_10_ET)["handoff"] == NO_HANDOFF_NEWS
     assert support_digest.send_digest_now(TUESDAY_10_ET)["ok"] is True
     assert (embeds[-1]["title"], embeds[-1]["description"], pushes[-1]["body"]) == ("Support: nothing waiting", quiet, quiet)
+
+
+# ── Release 6: Discord reports and the week of "What's new" ──────────────────
+
+# A sentence nobody else would write: what a person typed in Discord must never be in a digest.
+DISCORD_WORDS = "The orange fox chart froze when I pressed the purple button"
+FRIDAY_8_ET = utc(2026, 12, 25, 13, 0)
+NO_DISCORD_NEWS = {"new": 0, "oldest": None}
+INBOX_LINE = f"[Open the inbox]({BASE}/admin?section=support)"
+
+
+def _discord_report(n, sent: datetime, status="new"):
+    from api.services import discord_reports
+    stored = discord_reports.store("problem", DISCORD_WORDS, user_id=f"40{n:02d}", name="Pat in the trading room",
+                                   guild_id="1", channel_id="2", interaction_id=f"90{n:02d}", now=sent)
+    if status != "new":
+        _sql("UPDATE discord_reports SET status = ?, marked_at = created_at WHERE public_no = ?", (status, stored["no"]))
+    return stored["no"]
+
+
+def test_digest_counts_unmarked_discord_reports(out):
+    embeds, pushes = out
+    _user("Owner Person", role="admin")
+    _discord_report(1, utc(2026, 12, 20, 15, 0))                    # a Sunday: two New York days before the Tuesday
+    _discord_report(2, utc(2026, 12, 22, 14, 0))
+    _discord_report(3, utc(2026, 12, 21, 15, 0))
+    _discord_report(4, utc(2026, 12, 1, 15, 0), status="handled")   # marked: not counted, however old
+
+    d = support_digest.build_digest(TUESDAY_10_ET)
+    assert d["discord"] == {"new": 3, "oldest": "2026-12-20T15:00:00Z"}
+    line = f"From Discord, not marked yet: 3 (oldest 2 days) [Open]({BASE}/admin?section=support#from-discord)"
+    post = support_digest.digest_embed(d, BASE)
+    # Not "waiting on us": the counts and the title are what they were, and the line sits before the inbox link.
+    assert (d["waiting"], d["feedback"], d["overdue"], post["title"]) == (0, 0, 0, "Support: nothing waiting")
+    assert post["description"].split("\n") == [support_digest.NOTHING_WAITING, line, INBOX_LINE]
+    # A count and an age: never what anybody typed, their name or their id.
+    told = json.dumps(d) + json.dumps(post)
+    assert DISCORD_WORDS not in told and "trading room" not in told and "4001" not in told
+
+    # Through the morning job, after who is waiting.
+    pat = _user("Pat Member")
+    _ticket(pat, "Where is my invoice", utc(2026, 12, 22, 14, 0))
+    assert support_digest.run_morning_digest(TUESDAY_10_ET)["sent"] is True
+    assert embeds[0]["title"] == "Support: 1 waiting on us"
+    assert embeds[0]["description"].split("\n")[-2:] == [line, INBOX_LINE]
+    assert DISCORD_WORDS not in json.dumps(embeds) + json.dumps(pushes)
+    assert "Discord" not in pushes[0]["body"]                       # the phone is told what it was always told
+
+    # The age in words, and no line at all once every report is marked.
+    said = lambda oldest, day: support_digest._discord_line({"day": day, "discord": {"new": 1, "oldest": oldest}}, BASE)   # noqa: E731
+    assert "1 (oldest today)" in said("2026-12-22T14:00:00Z", "2026-12-22")
+    assert "1 (oldest 1 day)" in said("2026-12-21T15:00:00Z", "2026-12-22")
+    assert "1 (oldest 1 day)" in said("2026-12-22T03:00:00Z", "2026-12-22")     # 22:00 on the 21st in New York
+    assert said(None, "2026-12-22").startswith("From Discord, not marked yet: 1 [Open]")
+    _sql("UPDATE discord_reports SET status = 'no_reply', marked_at = created_at")
+    quiet = support_digest.build_digest(TUESDAY_10_ET)
+    assert quiet["discord"] == NO_DISCORD_NEWS
+    assert "Discord" not in support_digest.digest_embed(quiet, BASE)["description"]
+
+
+def test_discord_reports_never_raise_the_alarm(out):
+    embeds, pushes = out
+    _user("Owner Person", role="admin")
+    for n in range(5):
+        _discord_report(n, utc(2026, 12, 1, 15, n))                 # three weeks old, and nobody marked them
+    d = support_digest.build_digest(TUESDAY_10_ET)
+    assert (d["discord"]["new"], d["waiting"], d["overdue"], d["items"]) == (5, 0, 0, [])
+    assert support_digest.waiting_items(TUESDAY_10_ET) == []
+    assert support_digest.run_overdue_alarm(TUESDAY_10_ET) == {"ok": True, "sent": False, "reason": "nothing-overdue"}
+    assert embeds == [] and pushes == []
+    # With a conversation that IS overdue the alarm says what it always said, and nothing about Discord.
+    pat = _user("Pat Member")
+    _ticket(pat, "Where is my invoice", utc(2026, 12, 17, 15, 0))
+    assert support_digest.run_overdue_alarm(TUESDAY_10_ET)["sent"] is True
+    assert embeds[0]["title"] == "Support: 1 waiting more than a business day"
+    assert "Discord" not in json.dumps(embeds) + json.dumps(pushes)
+
+
+def test_the_whats_new_line_shows_only_on_friday(out):
+    embeds, pushes = out
+    from api.services import whats_new
+    assert support_digest.build_digest(FRIDAY_8_ET)["whats_new"] is None        # nothing is drafted
+    for n in range(5):
+        whats_new.add_entry("2026-12-21", ("new", "improved", "fixed")[n % 3], f"Line number {n}", now=TUESDAY_10_ET)
+    whats_new.add_entry("2026-12-28", "new", "A line for next week", now=TUESDAY_10_ET)
+    waiting = {"week": "2026-12-21", "label": "Week of December 21", "lines": 5}
+    line = ("What's new: 5 lines drafted for the week of December 21, not published."
+            f" [Open]({BASE}/admin?section=support#whats-new-editor)")
+    for day in range(21, 28):                                       # Monday to Sunday
+        d = support_digest.build_digest(utc(2026, 12, day, 13, 0))
+        assert d["whats_new"] == waiting                            # the admin's own look says it any day
+        said = support_digest.digest_embed(d, BASE)["description"].split("\n")
+        assert (line in said) == (day == 25), day                   # the post says it on Friday only
+    friday = support_digest.digest_embed(support_digest.build_digest(FRIDAY_8_ET), BASE)
+    assert friday["title"] == "Support: nothing waiting"            # it is something to read, not somebody waiting
+    assert friday["description"].split("\n") == [support_digest.NOTHING_WAITING, line, INBOX_LINE]
+    # Friday in NEW YORK: 03:00 UTC on Saturday is still Friday evening there, and on Friday still Thursday.
+    assert line in support_digest.digest_embed(support_digest.build_digest(utc(2026, 12, 26, 3, 0)), BASE)["description"]
+    assert line not in support_digest.digest_embed(support_digest.build_digest(utc(2026, 12, 25, 3, 0)), BASE)["description"]
+
+    # One line is "1 line". A published week is no longer waiting: the next draft is, and then nothing.
+    whats_new.publish("2026-12-21", now=TUESDAY_10_ET)
+    d = support_digest.build_digest(FRIDAY_8_ET)
+    assert d["whats_new"] == {"week": "2026-12-28", "label": "Week of December 28", "lines": 1}
+    assert ("What's new: 1 line drafted for the week of December 28, not published."
+            in support_digest.digest_embed(d, BASE)["description"])
+    whats_new.publish("2026-12-28", now=TUESDAY_10_ET)
+    d = support_digest.build_digest(FRIDAY_8_ET)
+    assert d["whats_new"] is None and "What's new" not in support_digest.digest_embed(d, BASE)["description"]
+    assert embeds == [] and pushes == []                            # building a digest sends nothing
+
+
+def test_a_failing_read_leaves_its_line_out(out, monkeypatch, caplog):
+    embeds, pushes = out
+    from api.services import discord_reports, whats_new
+    _user("Owner Person", role="admin")
+    _discord_report(1, utc(2026, 12, 21, 15, 0))
+    whats_new.add_entry("2026-12-21", "fixed", "The chart keeps its place", now=TUESDAY_10_ET)
+    whole = support_digest.digest_embed(support_digest.build_digest(FRIDAY_8_ET), BASE)["description"]
+    assert "From Discord" in whole and "What's new" in whole        # the control: both lines are there
+
+    def away(now=None):
+        raise RuntimeError(f"the store is away: {DISCORD_WORDS}")   # an error that carries what it was handed
+    monkeypatch.setattr(discord_reports, "counts", away)
+    d = support_digest.build_digest(FRIDAY_8_ET)
+    said = support_digest.digest_embed(d, BASE)["description"]
+    assert d["discord"] == NO_DISCORD_NEWS and "From Discord" not in said and "What's new" in said
+    monkeypatch.setattr(whats_new, "draft_waiting", away)
+    d = support_digest.build_digest(FRIDAY_8_ET)
+    assert d["whats_new"] is None
+    assert support_digest.digest_embed(d, BASE)["description"] == support_digest.NOTHING_WAITING
+    # The digest still goes out, and the error's own text is not logged: only the kind of error.
+    assert support_digest.run_morning_digest(FRIDAY_8_ET) == {"ok": True, "sent": True, "discord": True, "pushed": 1}
+    assert embeds[0]["description"] == support_digest.NOTHING_WAITING
+    assert "RuntimeError" in caplog.text and DISCORD_WORDS not in caplog.text
+    # A digest built without the two keys reads as it always did.
+    assert support_digest.digest_embed(support_digest._shape([], FRIDAY_8_ET), BASE)["description"] == support_digest.NOTHING_WAITING
+    # ...and the Discord report sweep is not part of what a look at the clock returns.
+    assert list(support_digest.tick(utc(2026, 12, 26, 8, 0), {})) == ["sweep"]

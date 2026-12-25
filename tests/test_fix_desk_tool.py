@@ -16,7 +16,10 @@ What these hold:
 * "fixed" records only a commit that is on master, by its full id;
 * "live" marks a fix live only when the site serves it (the table) AND the site is what deploys it: a fix that
   changed a file another service deploys is named and needs --by-hand. It deletes the private brief only after
-  the server said yes.
+  the server said yes;
+* "news" (Release 6) only drafts lines for the weekly What's new: its calls go to the drafts door of the same
+  site and to no other path, no command publishes, a line's id is checked before it goes into a path, and what
+  the door sends back is printed only after it was checked, one cleaned line at a time.
 
 No test reaches the network: the door is an injected opener or a stub server on this machine, the site is a
 function, and git is a five-commit line held in memory (FakeRepo). A real "git fetch" is never run.
@@ -31,6 +34,7 @@ import shutil
 import socket
 import threading
 import urllib.error
+from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -199,6 +203,85 @@ class FakeDoor:
             brief.update(state="live", live_at="2026-12-24T18:00:00Z")
             return _Answer({"no": number, "state": "live", "live_at": brief["live_at"]})
         raise RuntimeError(f"the fake door has no route for {method} {path}")
+
+
+class FakeNews:
+    """The What's new drafts door (api/routers/whats_new.py, internal_router), held in memory and answering with
+    the server's shapes and sentences. Like FakeDoor it is the opener a client is given, so every call goes
+    through the real client. It has the door's three routes and no other: the owner publishes, and no route
+    behind the bearer does."""
+
+    def __init__(self, this_week="2026-12-21"):
+        self.this_week = this_week
+        self.published = set()  # the weeks the owner published
+        self.lines = []         # every line, in the order it came
+        self.calls = []         # (method, path, body)
+        self.urls = []
+        self.auth = []
+        self.answer = None      # when set: what every call is answered with, as it is
+        self.made = 0
+
+    def hold(self, week, grp, line, source="session", credit=False, ref=""):
+        """Put one line in a week, as the owner (source="owner") or an earlier session did."""
+        self.made += 1
+        entry = {"id": f"00000000-0000-4000-8000-{self.made:012d}", "week": week, "grp": grp, "line": line,
+                 "credit": credit, "source": source, "ref": ref}
+        self.lines.append(entry)
+        return entry
+
+    @staticmethod
+    def sent(entry):
+        return {name: entry[name] for name in ("id", "grp", "line", "credit", "source", "ref")}
+
+    def __call__(self, req, timeout=None):
+        url = req.full_url
+        self.urls.append(url)
+        self.auth.append(req.get_header("Authorization"))
+        path = url.split(client_mod.NEWS_PREFIX, 1)[1]
+        body = json.loads(req.data.decode("utf-8")) if req.data else None
+        method = req.get_method()
+        self.calls.append((method, path, body))
+        if self.answer is not None:
+            return _Answer(self.answer)
+        if (method, path) == ("GET", "/drafts"):
+            weeks = sorted({e["week"] for e in self.lines if e["week"] not in self.published}, reverse=True)
+            return _Answer({"this_week": self.this_week, "weeks": [
+                {"week": week, "status": "draft", "entries": [self.sent(e) for e in self.lines if e["week"] == week]}
+                for week in weeks]})
+        if (method, path) == ("POST", "/drafts"):
+            line = " ".join(str(body.get("line") or "").split())
+            if not 3 <= len(line) <= 160:
+                raise http_error(url, 400, "A line needs 3 to 160 characters")
+            if "http" in line.lower():
+                raise http_error(url, 400, "A drafted line cannot carry a link")
+            week, moved = body.get("week"), False
+            if week is None:
+                week = self.this_week
+                if week in self.published:      # this week is out: the line goes to the next one
+                    week, moved = (date.fromisoformat(week) + timedelta(days=7)).isoformat(), True
+            elif not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(week)):
+                raise http_error(url, 400, "Bad week")
+            if week in self.published:
+                raise http_error(url, 409, "That week is published")
+            same = [e for e in self.lines
+                    if (e["week"], e["grp"], e["line"].casefold()) == (week, body.get("grp"), line.casefold())]
+            entry = same[0] if same else self.hold(week, body.get("grp"), line, credit=body.get("credit") is True,
+                                                   ref=body.get("ref") or "")
+            return _Answer({"entry": self.sent(entry), "week": week, "created": not same, "moved": moved})
+        if method == "DELETE" and path.startswith("/drafts/"):
+            held = [e for e in self.lines if e["id"] == path[len("/drafts/"):]]
+            if not held:
+                raise http_error(url, 404, "Line not found")
+            if held[0]["source"] != "session" or held[0]["week"] in self.published:
+                raise http_error(url, 409, "Only a session's own draft in an unpublished week can be removed")
+            self.lines.remove(held[0])
+            return _Answer({"ok": True})
+        raise RuntimeError(f"the fake drafts door has no route for {method} {path}")
+
+
+def commands_of(parser):
+    """The commands a parser takes, by name."""
+    return [a for a in parser._actions if isinstance(getattr(a, "choices", None), dict)][0].choices
 
 
 FLOW_HEADER = '''"""flow-worker entry point.
@@ -1062,10 +1145,13 @@ def test_the_secret_never_reaches_output_or_an_error(tmp_path, capsys):
     run(capsys, door, "list")
     assert door.auth == [f"Bearer {OPAQUE}"]
     parser = desk._parser()
-    subs = [a for a in parser._actions if hasattr(a, "choices") and isinstance(a.choices, dict)][0].choices
-    flags = [flag for p in (parser, *subs.values()) for a in p._actions for flag in a.option_strings]
-    assert sorted(set(flags)) == ["--all", "--by-hand", "--commit", "--dir", "--help", "--no-fetch", "--pr", "--url", "-h"]
-    assert sorted(subs) == ["fixed", "list", "live", "picked", "pull"]
+    subs = commands_of(parser)
+    drafting = commands_of(subs["news"])
+    flags = [flag for p in (parser, *subs.values(), *drafting.values()) for a in p._actions for flag in a.option_strings]
+    assert sorted(set(flags)) == ["--all", "--by-hand", "--commit", "--credit", "--dir", "--group", "--help", "--line",
+                                  "--no-fetch", "--pr", "--ref", "--url", "--week", "-h"]
+    assert sorted(subs) == ["fixed", "list", "live", "news", "picked", "pull"]
+    assert sorted(drafting) == ["add", "list", "remove"]             # "news" drafts: nothing here publishes
 
 
 def test_a_shell_without_the_credential_is_told_to_ask_the_owner(capsys, monkeypatch):
@@ -1310,6 +1396,8 @@ HEAD = "R-1042: fix 3333333333 (pull request 6301)"
 MARKED = 'R-1042 is marked live. The owner sees "Fixed and live" and decides when the reporter is told.'
 BY_HAND = 'R-1042 is marked live by hand. The owner sees "Fixed and live" and decides when the reporter is told.'
 GONE = "Removed the private brief for R-1042."
+# after a fix is marked live, one hint: the session drafts a line for the weekly What's new
+HINT = "Draft a What's new line: python -m tools.fix_desk news add --group fixed --credit --ref R-1042 --line ..."
 NOT_YET = "R-1042 is not live yet. Nothing was changed."
 APP, API = "app/src/pages/Charts.jsx", "api/routers/bars.py"
 
@@ -1317,13 +1405,13 @@ LIVE_TABLE = [
     # name; the pages serve; the server serves; what the fix changed; --by-hand; exit; how it is posted; what is said
     ("both have it", C4, C5, [APP, API], "", 0, "served",
      [HEAD, "  pages  (web-front) serve 4444444444: has the fix", "  server (web)       serves 5555555555: has the fix",
-      MARKED, GONE]),
+      MARKED, GONE, HINT]),
     ("pages have it and server needs nothing", C4, C2, [APP], "", 0, "served",
      [HEAD, "  pages  (web-front) serve 4444444444: has the fix",
-      "  server (web)       serves 2222222222: needs nothing from this fix", MARKED, GONE]),
+      "  server (web)       serves 2222222222: needs nothing from this fix", MARKED, GONE, HINT]),
     ("server has it and pages need nothing", C2, C4, [API], "", 0, "served",
      [HEAD, "  pages  (web-front) serve 2222222222: needs nothing from this fix",
-      "  server (web)       serves 4444444444: has the fix", MARKED, GONE]),
+      "  server (web)       serves 4444444444: has the fix", MARKED, GONE, HINT]),
     ("pages not yet", C2, C4, [APP, API], "", 1, None,
      [HEAD, f"  pages  (web-front) serve 2222222222: not yet. Waits for {APP}",
       "  server (web)       serves 4444444444: has the fix", NOT_YET]),
@@ -1342,13 +1430,13 @@ LIVE_TABLE = [
     ("neither touched, and the session says why it is live", C2, C2, ["worker/jobs.py"], "A data repair on the worker", 0,
      "by_hand",
      [HEAD, "  pages  (web-front) serve 2222222222: needs nothing from this fix",
-      "  server (web)       serves 2222222222: needs nothing from this fix", BY_HAND, GONE]),
+      "  server (web)       serves 2222222222: needs nothing from this fix", BY_HAND, GONE, HINT]),
     ("--by-hand cannot wave through a service that still waits", C2, C4, [APP], "It is fine", 1, None,
      [HEAD, f"  pages  (web-front) serve 2222222222: not yet. Waits for {APP}",
       "  server (web)       serves 4444444444: has the fix", NOT_YET]),
     ("--by-hand is not needed when the fix is served: it is recorded as served", C4, C5, [APP], "It is fine", 0, "served",
      [HEAD, "  pages  (web-front) serve 4444444444: has the fix", "  server (web)       serves 5555555555: has the fix",
-      MARKED, GONE]),
+      MARKED, GONE, HINT]),
     ("site did not answer is exit 2", None, C5, [APP], "", 2, None, "Couldn't check: the pages did not answer.\n"),
     ("the server did not answer is exit 2", C4, None, [APP], "", 2, None, "Couldn't check: the server did not answer.\n"),
     ("unknown served commit is exit 2", ELSEWHERE, C5, [APP], "", 2, None,
@@ -1435,7 +1523,7 @@ def test_served_is_not_proof_for_a_file_another_service_deploys(name, changed, l
     # the session checked that service and says so: it is recorded as live by hand, with the reason
     code, out, err = run(capsys, door, "live", "R-1042", "--dir", str(root), "--by-hand", "Checked its deploy by hand")
     assert (code, err) == (0, "")
-    assert out.splitlines()[-2:] == [BY_HAND, GONE]
+    assert out.splitlines()[-3:] == [BY_HAND, GONE, HINT]
     assert door.calls[-1] == ("POST", "/briefs/1042/live", {"front_commit": C4, "server_commit": C5, "how": "by_hand",
                                                             "why": "Checked its deploy by hand"})
 
@@ -1446,7 +1534,7 @@ def test_served_is_proof_when_the_site_deploys_every_file_or_nothing_does(tmp_pa
                          ".github/workflows/gate.yml", "docs/api/routes.json"]
     door = FakeDoor(a_brief(1042, state="merged", pr=6301, commit=FIX))
     code, out, err = run(capsys, door, "live", "R-1042", "--dir", str(tmp_path / "private"))
-    assert (code, err) == (0, "") and out.splitlines()[-1] == MARKED
+    assert (code, err) == (0, "") and out.splitlines()[-2:] == [MARKED, HINT]
     assert door.calls[-1][2]["how"] == "served"
     # the fix's files are read against its first parent, once
     assert [call for call in repo.calls if call[0] == "diff" and call[2].endswith("^1")] == [
@@ -1551,7 +1639,8 @@ def test_live_asks_git_and_the_site_the_way_live_check_does(tmp_path, capsys, re
     # no private brief on this PC: nothing to remove, and it does not say it removed one
     door = FakeDoor(a_brief(1045, state="merged", pr=6302, commit=FIX))
     code, out, err = run(capsys, door, "live", "R-1045", "--no-fetch", "--dir", str(tmp_path / "private"))
-    assert code == 0 and out.splitlines()[-1].startswith("R-1045 is marked live.") and "Removed" not in out
+    assert code == 0 and out.splitlines()[-2].startswith("R-1045 is marked live.") and "Removed" not in out
+    assert out.splitlines()[-1] == HINT.replace("R-1042", "R-1045")             # the hint names the report it is for
     assert repo.fetches == 1                                                    # --no-fetch
 
 
@@ -1631,7 +1720,7 @@ def test_live_deletes_the_brief_only_after_the_server_said_yes(tmp_path, capsys,
     door.fail.clear()
     code, out, err = run(capsys, door, "live", "R-1042", "--dir", str(root))
     assert (code, err) == (0, "")
-    assert out.splitlines()[-2:] == [MARKED, GONE]
+    assert out.splitlines()[-3:] == [MARKED, GONE, HINT]
     assert not folder.exists()
     assert on_disk == [True, True, True]              # every time the server was asked, the brief was still there
     # a folder with that name that this tool did not make is not deleted, and nothing says it was
@@ -1649,7 +1738,10 @@ def test_live_on_his_own_report_says_he_closes_it(tmp_path, capsys, monkeypatch)
     door = FakeDoor(a_brief(1042, state="merged", pr=6301, commit=FIX, self=True))
     code, out, err = run(capsys, door, "live", "R-1042", "--dir", str(tmp_path / "private"))
     assert code == 0
-    assert out.splitlines()[-1] == 'R-1042 is marked live. The owner sees "Fixed and live" and closes it.'
+    # his own report is no member's: the hint leaves --credit out
+    assert out.splitlines()[-2:] == [
+        'R-1042 is marked live. The owner sees "Fixed and live" and closes it.',
+        "Draft a What's new line: python -m tools.fix_desk news add --group fixed --ref R-1042 --line ..."]
 
 
 def test_live_all_checks_every_merged_brief(tmp_path, capsys, repo, monkeypatch):
@@ -1665,7 +1757,7 @@ def test_live_all_checks_every_merged_brief(tmp_path, capsys, repo, monkeypatch)
     assert (code, err) == (2, "")                               # the worst of the three: one could not be checked
     assert out.splitlines() == [
         HEAD, "  pages  (web-front) serve 4444444444: has the fix", "  server (web)       serves 4444444444: has the fix",
-        MARKED, GONE,
+        MARKED, GONE, HINT,
         "R-1045: fix 5555555555 (pull request 6305)",
         f"  pages  (web-front) serve 4444444444: not yet. Waits for {APP}",
         "  server (web)       serves 4444444444: needs nothing from this fix",
@@ -1699,3 +1791,164 @@ def test_live_refuses_a_folder_that_is_not_private_before_it_asks_anything(tmp_p
     assert run(capsys, door, "live", "R-1042", "--dir", str(stand_in / "private-briefs")) == (
         2, "", briefs.INSIDE_REPO + "\n")
     assert door.calls == [] and asked == []
+
+
+# ─── news ───────────────────────────────────────────────────────────────────
+
+NEWS_LINE = "The 30 minute chart no longer shows yesterday's bars after the open."
+TAKE_BACK = "To take it back: python -m tools.fix_desk news remove "
+DRAFTS_URL = BASE + "/api/internal/whats-new/drafts"
+UNREADABLE = "The server's answer could not be read.\n"
+NOT_A_LINE = 'That is not a line\'s id. Copy it from "news list".\n'
+
+
+def test_news_add_prints_where_the_line_went(capsys):
+    door = FakeNews()
+    code, out, err = run(capsys, door, "news", "add", "--group", "fixed", "--line", NEWS_LINE, "--credit", "--ref", "R-1042")
+    first = door.lines[0]["id"] if door.lines else None
+    assert (code, err) == (0, "")
+    assert out.splitlines() == ["Drafted under Fixed for the week of December 21. The owner publishes it.",
+                                TAKE_BACK + str(first)]
+    # one call: to the drafts door of the same site, with the bearer, and the line as the session wrote it
+    assert door.calls == [("POST", "/drafts", {"grp": "fixed", "line": NEWS_LINE, "credit": True, "ref": "R-1042"})]
+    assert door.urls == [DRAFTS_URL] and door.auth == [f"Bearer {OPAQUE}"]
+    assert door.lines == [{"id": first, "week": "2026-12-21", "grp": "fixed", "line": NEWS_LINE, "credit": True,
+                           "source": "session", "ref": "R-1042"}]
+    # a week that is named is asked for; without --credit and --ref the line carries neither
+    code, out, err = run(capsys, door, "news", "add", "--group", "new", "--line", "Crypto charts open from the board.",
+                         "--week", "2026-12-14")
+    assert (code, err) == (0, "")
+    assert out.splitlines()[0] == "Drafted under New for the week of December 14. The owner publishes it."
+    assert door.calls[-1] == ("POST", "/drafts", {"grp": "new", "line": "Crypto charts open from the board.",
+                                                  "credit": False, "ref": "", "week": "2026-12-14"})
+    # the same line again, in other letters: the door says it is there, and the tool says nothing was added
+    assert run(capsys, door, "news", "add", "--group", "fixed", "--line", NEWS_LINE.upper()) == (
+        0, "That line is already under Fixed for the week of December 21. Nothing was added.\n", "")
+    # the door decides that: the tool sent the line as it was typed, and each command so far was one call
+    assert door.calls[-1] == ("POST", "/drafts", {"grp": "fixed", "line": NEWS_LINE.upper(), "credit": False, "ref": ""})
+    assert len(door.calls) == 3
+    # this week is published: the door puts the line in the next week, and the tool says where it went
+    door.published.add("2026-12-21")
+    code, out, err = run(capsys, door, "news", "add", "--group", "improved", "--line", "Charts load faster on a phone.")
+    assert (code, err) == (0, "")
+    assert out.splitlines() == ["That week is published, so the line went to the week of December 28.",
+                                "Drafted under Improved for the week of December 28. The owner publishes it.",
+                                TAKE_BACK + door.lines[-1]["id"]]
+    assert door.lines[-1]["week"] == "2026-12-28" and "week" not in door.calls[-1][2]
+    # the door's no comes back in the door's own sentence, exit 1. The tool asks once and does not try another way
+    asked = len(door.urls)
+    for argv, said in ((["--line", NEWS_LINE, "--week", "2026-12-21"], "That week is published."),
+                       (["--line", "No"], "A line needs 3 to 160 characters."),
+                       (["--line", "Read more at http://charts.test"], "A drafted line cannot carry a link."),
+                       (["--line", NEWS_LINE, "--week", "next week"], "Bad week.")):
+        assert run(capsys, door, "news", "add", "--group", "fixed", *argv) == (1, "", said + "\n"), argv
+    assert len(door.urls) == asked + 4
+    # every call of this test went to the one route that drafts
+    assert {(method, path) for method, path, _ in door.calls} == {("POST", "/drafts")}
+    assert set(door.urls) == {DRAFTS_URL}
+
+    # an answer that is not in the door's shape is never printed as it came
+    entry = {"id": first, "grp": "fixed", "line": NEWS_LINE}
+    for answer in ({"entry": entry, "week": "December"}, {"entry": entry, "week": "2026-13-41"}, {"entry": entry},
+                   {"entry": entry, "week": "20261221"},
+                   {"entry": {**entry, "id": "../weeks/2026-12-21/publish"}, "week": "2026-12-21"},
+                   {"entry": {**entry, "id": 7}, "week": "2026-12-21"},
+                   {"entry": {**entry, "grp": "fixed\nR-9 is marked live."}, "week": "2026-12-21"},
+                   {"entry": {**entry, "grp": ["fixed"]}, "week": "2026-12-21"},
+                   {"entry": {**entry, "line": None}, "week": "2026-12-21"},
+                   {"entry": None, "week": "2026-12-21"}, {"week": "2026-12-21"}):
+        door.answer = answer
+        assert run(capsys, door, "news", "add", "--group", "fixed", "--line", NEWS_LINE) == (2, "", UNREADABLE), answer
+
+    # the credential stays out of what is printed, here as everywhere
+    def says_it_in_a_sentence(req, timeout=None):
+        raise http_error(req.full_url, 409, f"That week is {OPAQUE}")
+    assert run(capsys, says_it_in_a_sentence, "news", "add", "--group", "fixed", "--line", NEWS_LINE) == (
+        1, "", "That week is [redacted].\n")
+    # ...and it goes only to the live site or this PC: another address is refused before a request is made
+    door = FakeNews()
+    for argv in (["news", "list"], ["news", "add", "--group", "fixed", "--line", NEWS_LINE], ["news", "remove", str(first)]):
+        capsys.readouterr()
+        code = desk.main(["--url", "https://uctintelligence.com.attacker.example", *argv], opener=door)
+        said = capsys.readouterr()
+        assert (code, said.out, said.err) == (2, "", NOT_OUR_HOST), argv
+    assert door.urls == []
+    # a group the door does not have is refused by the command line, before any call
+    try:
+        stopped = run(capsys, door, "news", "add", "--group", "everything", "--line", NEWS_LINE)[0]
+    except SystemExit as usage:
+        stopped = ("usage", usage.code)
+    assert stopped == ("usage", 2) and door.urls == []
+    capsys.readouterr()
+
+    # the tool only drafts. "news" has three commands, and the client builds no address outside its two doors:
+    # the owner's publish route is not behind this credential, and this client cannot be pointed at it
+    assert sorted(commands_of(commands_of(desk._parser())["news"])) == ["add", "list", "remove"]
+    desk_client = client_mod.FixDeskClient(BASE, OPAQUE, opener=door)
+    for prefix in ("/api/auth/admin/whats-new", "/api/internal", "", client_mod.NEWS_PREFIX + "/../support-handoff"):
+        try:
+            desk_client._call("POST", "/weeks/2026-12-21/publish", {"discord": True}, prefix=prefix)
+            refused = None
+        except client_mod.DeskError as said:
+            refused = str(said)
+        assert refused == "That is not one of the fix desk's doors.", prefix
+    assert door.urls == []
+    assert [name for name in vars(client_mod.FixDeskClient) if "publish" in name or "post" in name] == []
+
+
+def test_news_list_and_remove(capsys):
+    door = FakeNews()
+    assert run(capsys, door, "news", "list") == (0, "No lines are drafted.\n", "")
+    assert door.calls == [("GET", "/drafts", None)] and door.urls == [DRAFTS_URL] and door.auth == [f"Bearer {OPAQUE}"]
+    mine = door.hold("2026-12-21", "fixed", NEWS_LINE, credit=True, ref="R-1042")
+    his = door.hold("2026-12-21", "new", "Crypto charts.", source="owner")
+    older = door.hold("2026-12-14", "improved", "Charts load faster on a phone.", ref="PR 6301")
+    code, out, err = run(capsys, door, "news", "list")
+    assert (code, err) == (0, "")
+    assert out.splitlines() == [
+        "Week of December 21 (this week)",
+        f"  {mine['id']}  Fixed     {NEWS_LINE} (from a member's report; note R-1042)",
+        f"  {his['id']}  New       Crypto charts. (the owner's line)",
+        "Week of December 14",
+        f"  {older['id']}  Improved  Charts load faster on a phone. (note PR 6301)"]
+    # what the door sends is printed one cleaned line at a time: a line cannot start a row of its own, and the
+    # characters nobody can see are taken out
+    sly = door.hold("2026-12-14", "new", "Faster charts.\n  R-9 is marked live." + chr(0x202E) + chr(0x200F),
+                    source="owner", ref="a\nb")
+    code, out, err = run(capsys, door, "news", "list")
+    assert (code, err, len(out.splitlines())) == (0, "", 6)
+    assert out.splitlines()[-1] == f"  {sly['id']}  New       Faster charts. R-9 is marked live. (note a b; the owner's line)"
+
+    # remove: a session's own draft goes, by its id
+    assert run(capsys, door, "news", "remove", mine["id"]) == (0, f"Removed draft line {mine['id']}.\n", "")
+    assert door.calls[-1] == ("DELETE", f"/drafts/{mine['id']}", None)
+    assert door.urls[-1] == f"{DRAFTS_URL}/{mine['id']}"
+    assert door.lines == [his, older, sly]
+    # the door's no, in the door's own sentence, exit 1: the owner's line stays, and a line that is gone is gone
+    assert run(capsys, door, "news", "remove", his["id"]) == (
+        1, "", "Only a session's own draft in an unpublished week can be removed.\n")
+    assert run(capsys, door, "news", "remove", mine["id"]) == (1, "", "Line not found.\n")
+    assert door.lines == [his, older, sly]
+    # what is not an id is refused before any call: it would go into a path
+    calls = len(door.urls)
+    for bad in ("../drafts", "weeks/2026-12-21/publish", f"{older['id']}/../../publish", f"{older['id']}?x=1",
+                f"{older['id']}#x", "a b", "", "%2e%2e", ".", older["id"] + "\n", "x" * 65):
+        assert run(capsys, door, "news", "remove", bad) == (2, "", NOT_A_LINE), bad
+    assert len(door.urls) == calls and door.lines == [his, older, sly]
+
+    # an answer that is not in the door's shape is never printed as it came, and nothing of it is printed
+    good = {"week": "2026-12-21", "status": "draft", "entries": [door.sent(his)]}
+    for answer in ({"this_week": "2026-12-21", "weeks": "many"}, {"this_week": "2026-12-21", "weeks": None},
+                   {"weeks": [good, {"week": "2026-12-14", "entries": "many"}]},
+                   {"weeks": [good, {"week": "soon", "entries": []}]},
+                   {"weeks": [good, {"week": "2026-12-14", "entries": [{**door.sent(his), "id": "../x"}]}]},
+                   {"weeks": [good, {"week": "2026-12-14", "entries": [{**door.sent(his), "grp": "old"}]}]},
+                   {"weeks": [good, {"week": "2026-12-14", "entries": [{**door.sent(his), "line": ["A line."]}]}]},
+                   {"weeks": [good, "2026-12-14"]}):
+        door.answer = answer
+        assert run(capsys, door, "news", "list") == (2, "", UNREADABLE), answer
+    for answer in ({"ok": False}, {"ok": "yes"}, {}):
+        door.answer = answer
+        assert run(capsys, door, "news", "remove", older["id"]) == (2, "", UNREADABLE), answer
+    # every call of this test went to the drafts door: the list, and one line by its id
+    assert {(method, path.split("/")[1]) for method, path, _ in door.calls} == {("GET", "drafts"), ("DELETE", "drafts")}

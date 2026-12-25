@@ -13559,6 +13559,12 @@ app.include_router(indicator_support_router.internal_router)  # /api/internal/in
 from api.routers import support_handoff as support_handoff_router  # noqa: E402
 app.include_router(support_handoff_router.internal_router)  # /api/internal/support-handoff/*: Release 5, the developers' hand-off. The machine door, PUSH_SECRET bearer (the indicator-support door's own guard)
 app.include_router(support_handoff_router.admin_router)  # /api/auth/admin/tickets/{id}/handoff: Release 5, the owner sends a report to the developers and takes it back
+from api.routers import discord_reports as discord_reports_router  # noqa: E402
+app.include_router(discord_reports_router.admin_router)  # /api/auth/admin/discord-reports*: Release 6, the owner's list of what people sent with /report in Discord
+from api.routers import whats_new as whats_new_router  # noqa: E402
+app.include_router(whats_new_router.member_router)  # /api/auth/whats-new: Release 6, the published weeks of product news; session only, a member without a plan reads it too
+app.include_router(whats_new_router.admin_router)  # /api/auth/admin/whats-new*: Release 6, the owner writes, publishes and (only when he ticks the box) posts the week in Discord
+app.include_router(whats_new_router.internal_router)  # /api/internal/whats-new/drafts*: Release 6, a session drafts lines and nothing else. The machine door, PUSH_SECRET bearer
 from api.routers import pine_libraries as pine_libraries_router  # noqa: E402
 app.include_router(pine_libraries_router.router)  # /api/pine/libraries/* — L1: an imported Pine library's source + licence, from a data-dir store (never git)
 app.include_router(theme_index_router.router)

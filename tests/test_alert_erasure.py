@@ -517,6 +517,10 @@ KNOWN_UNPURGED = {
                            "(`jobs_store.ROW_RETENTION_S`)",
     "prefs": "NOT ACCOUNT: discord_chart_prefs.db, the Discord chart command's saved settings, keyed by a "
              "DISCORD user id that nothing links to a UCT account; removed on request by Discord username",
+    "discord_reports": "NOT ACCOUNT: what a person sent with the Discord /report command; `discord_user_id` is a "
+                       "DISCORD user id and no table links one to a UCT account. A row is deleted 180 days after "
+                       "it is marked, or 365 days after it was sent if nobody marks it "
+                       "(`discord_reports.sweep`, on the support clock)",
 }
 
 #: Every reason starts with its class, so a new entry cannot be a bare "not purged yet".

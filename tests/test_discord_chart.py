@@ -508,6 +508,106 @@ def test_tool_register_global_puts_to_the_application_commands_route():
     assert json.loads(seen[-1].content) == build_commands()
 
 
+# ── Release 6: list, add ONE command, and a register that cannot remove one by accident ──
+# Registering is a step a person takes. These drive the tool's own main() with a stand-in for Discord:
+# no test here reaches Discord.
+
+def _tool_and_discord(registered):
+    """The tool, every request it made, and a transport that stands in for Discord (a GET lists
+    the names in registered; anything else is echoed back)."""
+    import httpx
+    import importlib
+    tool = importlib.import_module("tools.discord_chart_commands")
+    seen = []
+
+    def handler(request: httpx.Request):
+        seen.append(request)
+        if request.method == "GET":
+            return httpx.Response(200, json=[{"id": str(n), "name": name} for n, name in enumerate(registered)])
+        return httpx.Response(200, json=json.loads(request.content) if request.content else {})
+    return tool, seen, httpx.MockTransport(handler)
+
+
+def _run_tool(tool, transport, monkeypatch, tmp_path, *argv):
+    monkeypatch.setenv("DISCORD_CHART_BOT_TOKEN", "bot-token")
+    monkeypatch.delenv("DISCORD_CHART_GUILD_ID", raising=False)
+    return tool.main(["--env-file", str(tmp_path / "no-such.env"), "--app-id", "999", *argv], transport=transport)
+
+
+def test_list_changes_nothing(monkeypatch, tmp_path, capsys):
+    tool, seen, transport = _tool_and_discord(["chart", "c", "launch"])
+    assert _run_tool(tool, transport, monkeypatch, tmp_path, "list", "--guild", "8822") == 0
+    assert [(r.method, str(r.url)) for r in seen] == [("GET", f"{tool.DISCORD_API}/applications/999/guilds/8822/commands")]
+    assert capsys.readouterr().out.splitlines() == ["3 command(s) registered in server 8822:", "/chart", "/c", "/launch"]
+    seen.clear()
+    assert _run_tool(tool, transport, monkeypatch, tmp_path, "list", "--global") == 0
+    assert [(r.method, str(r.url)) for r in seen] == [("GET", f"{tool.DISCORD_API}/applications/999/commands")]
+    assert capsys.readouterr().out.splitlines()[0] == "3 command(s) registered globally:"
+    # No place named: it says so and asks Discord nothing.
+    seen.clear()
+    assert _run_tool(tool, transport, monkeypatch, tmp_path, "list") == 2 and seen == []
+
+
+def test_add_posts_one_command(monkeypatch, tmp_path, capsys):
+    from api.services.discord_interactions import build_commands
+    tool, seen, transport = _tool_and_discord(["chart", "launch"])
+    assert _run_tool(tool, transport, monkeypatch, tmp_path, "add", "report", "--guild", UT_GUILD) == 0
+    [request] = seen                                                        # ONE request, and it is a POST
+    assert (request.method, str(request.url)) == (
+        "POST", f"{tool.DISCORD_API}/applications/999/guilds/{UT_GUILD}/commands")
+    assert json.loads(request.content) == next(c for c in build_commands() if c["name"] == "report")
+    assert capsys.readouterr().out.strip() == f"Added /report to server {UT_GUILD}. Nothing else was changed."
+    # Globally, with a leading slash, and one of the two optional commands.
+    seen.clear()
+    assert _run_tool(tool, transport, monkeypatch, tmp_path, "add", "/launch", "--global") == 0
+    assert [(r.method, str(r.url)) for r in seen] == [("POST", f"{tool.DISCORD_API}/applications/999/commands")]
+    assert json.loads(seen[0].content)["name"] == "launch"
+    assert capsys.readouterr().out.strip() == "Added /launch globally. Nothing else was changed."
+    # A name the app does not have: nothing is sent.
+    seen.clear()
+    assert _run_tool(tool, transport, monkeypatch, tmp_path, "add", "nonsense", "--guild", "8822") == 2
+    assert seen == [] and "Nothing was changed." in capsys.readouterr().err
+
+
+def test_register_refuses_to_remove_a_registered_command(monkeypatch, tmp_path, capsys):
+    import httpx
+    tool, seen, transport = _tool_and_discord(["chart", "launch", "report", "oldthing"])
+    assert _run_tool(tool, transport, monkeypatch, tmp_path, "register", "--guild", "8822") == 2
+    assert [r.method for r in seen] == ["GET"]                              # it read, and changed nothing
+    assert capsys.readouterr().err.strip() == (
+        "This would remove: launch, oldthing. Run it again with the flag that keeps it, or add --allow-remove.")
+    # With the flag that keeps launch, only the other one is named.
+    seen.clear()
+    assert _run_tool(tool, transport, monkeypatch, tmp_path, "register", "--guild", "8822", "--activity") == 2
+    assert [r.method for r in seen] == ["GET"] and "This would remove: oldthing." in capsys.readouterr().err
+    # Nothing would be removed: it registers.
+    tool, seen, transport = _tool_and_discord(["chart", "report"])
+    assert _run_tool(tool, transport, monkeypatch, tmp_path, "register", "--guild", "8822") == 0
+    assert [r.method for r in seen] == ["GET", "PUT"]
+    capsys.readouterr()
+    # What is registered cannot be read: nothing is changed.
+    asked = []
+
+    def down(request):
+        asked.append(request.method)
+        return httpx.Response(500, json={"message": "no"})
+    assert _run_tool(tool, httpx.MockTransport(down), monkeypatch, tmp_path, "register", "--guild", "8822") == 2
+    assert asked == ["GET"] and "nothing was changed" in capsys.readouterr().err
+
+
+def test_register_allows_it_when_told(monkeypatch, tmp_path, capsys):
+    from api.services.discord_interactions import build_commands
+    tool, seen, transport = _tool_and_discord(["chart", "launch", "oldthing"])
+    assert _run_tool(tool, transport, monkeypatch, tmp_path, "register", "--guild", "8822", "--allow-remove") == 0
+    assert [r.method for r in seen] == ["PUT"]                              # told to: it does not ask first
+    assert json.loads(seen[0].content) == build_commands()
+    assert "'report'" in capsys.readouterr().out
+    # --clear is what it was: the empty set, and nothing asked first.
+    seen.clear()
+    assert _run_tool(tool, transport, monkeypatch, tmp_path, "register", "--guild", "8822", "--clear") == 0
+    assert [(r.method, json.loads(r.content)) for r in seen] == [("PUT", [])]
+
+
 def test_to_datetime_treats_unix_daily_bars_as_utc_dates_when_tf_is_a_date_tf():
     # The index path (SPX/^GSPC) serves DAILY bars keyed at UTC midnight as unix
     # seconds: 1787616000 == 2026-08-25T00:00Z. Converting that to ET would date

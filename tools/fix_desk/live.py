@@ -29,7 +29,7 @@ import time
 from typing import Any, Callable, Optional
 
 from tools import flow_worker_watch_coverage, live_check
-from tools.fix_desk import briefs
+from tools.fix_desk import briefs, news
 from tools.fix_desk.client import DeskError, ref_of
 
 HAS, NOTHING, WAITS = "has", "nothing", "waits"
@@ -287,4 +287,5 @@ def run(client: Any, no: int, *, base: str, root: Any, door: str, by_hand: str =
     say(f'{ref} is marked live{" by hand" if how == "by_hand" else ""}. The owner sees "Fixed and live" and {then}.')
     if briefs.remove(root, ref, door):
         say(f"Removed the private brief for {ref}.")
+    say(news.hint(ref, own=brief.get("self") is True))      # a fix members can see is news: the session drafts a line
     return 0

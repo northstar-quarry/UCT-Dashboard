@@ -34,6 +34,7 @@ function rule(css, selector) {
 
 let posts
 let gets
+let cardReads
 let tickets
 let feedback
 let saved
@@ -63,6 +64,7 @@ const hoursAgo = (h) => new Date(Date.now() - h * 3.6e6).toISOString().slice(0, 
 beforeEach(() => {
   posts = []
   gets = []
+  cardReads = []
   tickets = [
     { id: 'a', subject: 'Answered', status: 'in_progress', updated_at: '2026-12-10 12:00:00', waiting_since: null, message_count: 2, email: 'a@x.dev' },
     { id: 'b', subject: 'Waiting a little', status: 'open', updated_at: '2026-12-10 11:00:00', waiting_since: '2026-12-10 11:00:00', message_count: 1, email: 'b@x.dev' },
@@ -89,6 +91,15 @@ beforeEach(() => {
       if (u.endsWith('/handoff')) return handoffAnswer(u, 'POST', JSON.parse(init.body))
       if (u === '/api/auth/admin/support/digest/send') return digestAnswer()
       return { ok: true, json: async () => (u.includes('/admin/feedback/') ? { ticket_id: 't1' } : { ok: true }) }
+    }
+    // Release 6's two cards read their own data. They are answered apart, so `gets` stays the inbox's own reads.
+    if (u.startsWith('/api/auth/admin/discord-reports')) {
+      cardReads.push(u)
+      return { ok: true, status: 200, json: async () => ({ new: 0, reports: [] }) }
+    }
+    if (u === '/api/auth/admin/whats-new') {
+      cardReads.push(u)
+      return { ok: true, status: 200, json: async () => ({ this_week: '2026-12-21', discord_ready: false, weeks: [] }) }
     }
     gets.push(u)
     const asked = /^\/api\/auth\/admin\/tickets\?no=(\d+)$/.exec(u)
@@ -128,6 +139,20 @@ function renderInbox(stats = {}, entries = ['/admin?section=support']) {
   )
 }
 const where = () => screen.getByTestId('where').textContent
+
+describe('Release 6: the two cards the inbox places', () => {
+  it('From Discord sits between Feedback and Saved replies, and the What\'s new editor after Saved replies', async () => {
+    const { container } = renderInbox()
+    await waitFor(() => expect(container.querySelector('#from-discord')).not.toBeNull())
+    await waitFor(() => expect(container.querySelector('#whats-new-editor')).not.toBeNull())
+    const cards = [...container.querySelector('#from-discord').parentElement.children].filter(el => el.tagName === 'SECTION')
+    expect(cards.map(el => el.id || el.getAttribute('aria-labelledby'))).toEqual(
+      ['inbox-title', 'fb-title', 'from-discord', 'saved-title', 'whats-new-editor'])
+    expect(cardReads.some(u => u.startsWith('/api/auth/admin/discord-reports?status='))).toBe(true)
+    expect(cardReads).toContain('/api/auth/admin/whats-new')
+    expect(gets.some(u => u.includes('discord-reports') || u.includes('whats-new'))).toBe(false)
+  })
+})
 
 describe('the list', () => {
   it('opens on "Waiting on us" when someone waits, longest wait first', async () => {

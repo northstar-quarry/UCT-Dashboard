@@ -25,7 +25,7 @@
  * was sent" (HandoffPanel: send, take back, the steps, "Tell the reporter"), a row carries a small mark while its
  * report is with them ("Dev: queued" ... and, in gold, "Fixed, tell them"), and the "With developers" tab lists those.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import UIcon from '../ui/UIcon'
 import Select from '../ui/Select'
@@ -35,6 +35,11 @@ import { parseServerTime, timeAgo } from '../../lib/serverTime'
 import HandoffPanel from './HandoffPanel'
 import { WITH_DEVELOPERS_LABEL, handoffMark, isWithDevelopers } from './handoffCopy'
 import s from './SupportInbox.module.css'
+
+// Release 6: two cards that read their own data, so the inbox only places them. Each is its own chunk and is
+// fetched after the inbox has painted, so neither is paid for by the list the owner came for.
+const DiscordReports = lazy(() => import('./DiscordReports'))
+const WhatsNewEditor = lazy(() => import('./WhatsNewEditor'))
 
 // One name for one thing: the status the server calls `resolved` reads "Closed" everywhere here (the tab, the pill,
 // the drawer's status box, "Closed by us.").
@@ -961,6 +966,8 @@ export default function SupportInbox({ stats, onStatsChanged }) {
         )}
       </section>
 
+      <Suspense fallback={null}><DiscordReports /></Suspense>
+
       <section className={s.card} aria-labelledby="saved-title">
         <details className={s.savedBox}>
           <summary className={s.cardTitle} id="saved-title">Saved replies ({savedReplies.length})</summary>
@@ -978,6 +985,8 @@ export default function SupportInbox({ stats, onStatsChanged }) {
           )}
         </details>
       </section>
+
+      <Suspense fallback={null}><WhatsNewEditor /></Suspense>
 
       {openId && (
         <TicketDrawer key={openId} ticketId={openId} onClose={() => setOpenId(null)} onChanged={refreshAll} onOpenTicket={setOpenId}
