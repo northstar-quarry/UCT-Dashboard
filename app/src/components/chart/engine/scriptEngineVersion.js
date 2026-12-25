@@ -967,12 +967,18 @@
  *  v5, the four styles of a date and of a time in `str.format`. Rail: runtime/__tests__/requestHelpers.test.js; faults: request-helpers-dec24.json.
  *  ⛔ DARK, behind the gate it had (`lowerTfServing.js`): bars inside the day as a list or as one value (`request.security` below the chart
  *  gives the last of them, the first open with look-ahead on), any whole number of minutes, records' fields, sums a script keeps there.
- *  Rail: runtime/__tests__/intradayLists.test.js; faults: intraday-lists-dec24.json. *  ⭐ And what a request hands back may be a text, a list, a matrix, a map or a record (`hist-check-564`, `-578` to `-581`): one for each requested
+ *  Rail: runtime/__tests__/intradayLists.test.js; faults: intraday-lists-dec24.json.
+ *
+ * 154 — what a request hands back may be a text, a list, a matrix, a map or a record (`hist-check-564`, `-578` to `-581`): one for each requested
  *  bar, changed by the script until the next. ⚰️ A list a `var` holds, read a bar back under another name, was this bar's: `f[1].size()`.
  *  `time(tf, timeframe_bars_back = n)` of a week, a month, a quarter or a year, behind or ahead (`-582`). Pivot levels inside a request or in a block
  *  a fixed parameter picks (`-579`). Rail: requestHelpers.test.js; faults: request-helpers-dec24.json.
+ *  ⚰️ In a script with an `import`, no running value could be handed to a request: a library's lines stand between two of the script's own
+ *  tokens, and only a whole-numbered place was taken for one. `ta.tr(true)` on the requested bars. Rail: requestAfterImport.test.js.
+ *  `varip` in a function: one value for each call, kept from tick to tick as the top level's is. Rail: varipInFunction.test.js. Faults of
+ *  both: import-requests-dec24.json. ⛔ Refused by name: one that may hold a drawing, and one asked for on a request's bars.
  */
-export const SCRIPT_ENGINE_VERSION = 153
+export const SCRIPT_ENGINE_VERSION = 154
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

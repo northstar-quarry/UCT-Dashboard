@@ -1958,9 +1958,15 @@ function realtimeDecision(e, bar, rows, forming, lastConfirmed) {
   if (seen) return { from: seen.start, record: null, isNew: seen.first === true }
   return { from: e.end, record: { confirmed: confirmedNow, first: false, sig }, isNew: false }
 }
-/** The run's `varip` slots (top-level persists declared `varip`). */
-const varipSlotsOf = (ir) => (ir.slots || []).filter((sl) => sl && sl.varip === true && sl.owner === null && sl.kind === SLOT.PERSIST)
-  .map((sl) => sl.index)
+/** The run's `varip` cells: the script's own, and (engine 154) one for each call of a function that declares one, each call keeping its
+ *  own as with `var` (`callPaths.js` gives every path of calls its block). */
+const varipSlotsOf = (ir) => {
+  const kept = (ir.slots || []).filter((sl) => sl && sl.varip === true && sl.kind === SLOT.PERSIST)
+  const own = kept.filter((sl) => sl.owner === null).map((sl) => sl.index)
+  if (own.length === kept.length) return own
+  const inCalls = (ir.callSites || []).flatMap((cs) => (cs.idle ? [] : kept.filter((sl) => sl.owner === cs.fn).map((sl) => cs.persistBase + sl.index)))
+  return [...new Set([...own, ...inCalls])]
+}
 /** ⭐ Does a run keep a realtime ledger: it declares a `varip` or reads `barstate.isnew`. ONE predicate, read by
  *  `realtimeRun` and by the facts resume (`factsSessionFor`), which never serves a run that keeps one. */
 const keepsLedger = (varip, source) => varip.length > 0 || readsIsNew(source)
