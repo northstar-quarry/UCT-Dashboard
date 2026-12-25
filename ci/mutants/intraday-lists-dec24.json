@@ -24,8 +24,8 @@
       "id": "R1-HOURS",
       "mutant": "bars after the close are in the list",
       "file": "app/src/components/chart/engine/lowerTf.js",
-      "from": "if (close === null || m < SESSION_OPEN_MINUTE || m >= close) continue",
-      "to": "if (close === null || m < SESSION_OPEN_MINUTE) continue",
+      "from": "if (close === null || m < open || m >= (extended ? close + 240 : close)) continue",
+      "to": "if (close === null || m < open) continue",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
       "expectRed": "on a daily chart"
     },

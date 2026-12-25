@@ -24,8 +24,8 @@
       "id": "LTO3",
       "mutant": "a run does not say which intraday bars its lists read",
       "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
-      "from": "  for (const r of asked) if (r.list === true && ",
-      "to": "  for (const r of asked) if (r.list === false && ",
+      "from": "    if (r.list !== true || r.code === null",
+      "to": "    if (r.list !== false || r.code === null",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/lowerTfOwnBars.test.js",
       "expectRed": "what a run reads"
     },

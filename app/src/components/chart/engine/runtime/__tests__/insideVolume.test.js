@@ -12,7 +12,6 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { computeRuntimeColumns, resetRuntimeSessions, resetRuntimeLedgers } from '../runtimeColumns.js'
-import { closeDoor, openDoor, paste, walk } from './memberDoorRun.js'
 
 const scope = vi.hoisted(() => ({ ours: false }))
 vi.mock('../../lowerTfProven.js', async (orig) => { const m = await orig(); return { ...m, lowerTfSeriesUnproven: (t) => (scope.ours ? m.lowerTfSeriesUnproven(t) : null) } })

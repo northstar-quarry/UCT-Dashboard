@@ -24,8 +24,8 @@
       "id": "IS-4",
       "mutant": "a moving offset into such a read is refused",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "const hoisted = e && (e.guard === OTHER_SYMBOL_COLUMN || insideDayOf(e)) ? hoist",
-      "to": "const hoisted = e && e.guard === 'never' ? hoist",
+      "from": "\n            const hoisted = e && (e.guard === OTHER_SYMBOL_COLUMN || insideDayOf(e)) ? hoist",
+      "to": "\n            const hoisted = e && e.guard === 'never' ? hoist",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayOtherSpellings.test.js",
       "expectRed": "its past, whatever the offset"
     },
