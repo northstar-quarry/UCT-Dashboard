@@ -2657,15 +2657,6 @@ def build_and_publish(**kw) -> dict:
     # `wm_reserve_s`, what the caller still owes) and for no longer than that budget. Otherwise, and on any failure, the
     # manifest goes out without them and `wm_step` adds them, as before. The line says which path ran.
     # `wm_first=False`: never.
-    if wm_first is not False and wm_exceptions_enabled() and "D" in built["manifest"]["tfs"]:
-        budget, why = wm_first_budget(asof, wm_reserve_s)
-        if budget > 0:
-            from api.services import ffseed_wm_exceptions
-            named = ffseed_wm_exceptions.before_publish(built["manifest"], *_wm_dailies(built["manifest"]),
-                                                        deadline=time.monotonic() + budget)
-            why = "" if named else "they could not be built in time or at all: see [ffseed-wm]"
-        log.warning("[ffseed] %s W / M path: %s", built["manifest"]["build"],
-                    "FIRST (named in the build's first manifest)" if not why else f"AFTER the manifest, by wm_step ({why})")
     # ⛔ THE BUILD DEVICES HOLD IS NEVER PRUNED BY THIS PUBLISH (2026-12-22): a build that died before its manifest left
     # a folder newer than it, and FFSEED_KEEP counts folders, so the next publish would delete the live build (and the
     # delta base of the session's later rebuilds with it)
@@ -2673,6 +2664,26 @@ def build_and_publish(**kw) -> dict:
     from api.services import ffseed_dfirst
     keep = [b["build"] for b in (first_base, published) if b]
     keep += sorted(set().union(*(ffseed_dfirst.held_builds(b) for b in (first_base, published) if b)) - set(keep))
+    if wm_first is not False and wm_exceptions_enabled() and "D" in built["manifest"]["tfs"]:
+        budget, why = wm_first_budget(asof, wm_reserve_s)
+        named = False
+        if budget > 0:
+            from api.services import ffseed_wm_exceptions
+            named = ffseed_wm_exceptions.before_publish(built["manifest"], *_wm_dailies(built["manifest"]),
+                                                        deadline=time.monotonic() + budget)
+        if not named:
+            why = why or "they could not be built in time or at all: see [ffseed-wm]"
+        # ⭐ (2026-12-25) A REBUILD NEVER TAKES W / M AWAY (`hold_due`): devices keep the published build of this
+        # session, D and W / M together, until this build's own W / M are ready (`wm_step` -> `_held_step`)
+        if not named and hold_due(rebuild, published):
+            log.warning("[ffseed] %s W / M path: HELD (%s). The manifest devices hold, %s of the same session, names "
+                        "its W / M: this build is published by wm_step once its own W / M are built, never without "
+                        "them", built["manifest"]["build"], why, published["build"])
+            _write_held(asof, built, published, keep)
+            _clear_pending()
+            return published
+        log.warning("[ffseed] %s W / M path: %s", built["manifest"]["build"],
+                    "FIRST (named in the build's first manifest)" if named else f"AFTER the manifest, by wm_step ({why})")
     m = _publish_manifest(built["manifest"], keep)
     _clear_pending()
     _prune_cache(m["build"])
@@ -2695,7 +2706,7 @@ def prune(keep: int, current: str, protect: Iterable[str] = ()) -> List[str]:
             parts = o["Key"].split("/")
             if len(parts) == 3 and len(parts[1]) == 14 and parts[1].endswith("Z"):
                 builds.add(parts[1])
-    protect = set(protect)
+    protect = set(protect) | set(filter(None, [held_build()]))   # (2026-12-25) a held build waits for its W / M
     gone = [b for b in sorted(builds, reverse=True)[max(1, keep):] if b != current and b not in protect]
     for b in gone:
         for page in cl.get_paginator("list_objects_v2").paginate(Bucket=bkt, Prefix=f"{PREFIX}/{b}/"):
@@ -3352,6 +3363,125 @@ def resume_pending(asof: date) -> Optional[dict]:
     return m
 
 
+# ---- (2026-12-25) a rebuild whose W / M are not ready is HELD: never published without them --------------------------------
+# WHY (2026-12-25, a market holiday). The pre-open re-read (ffseed_preopen) rebuilt the published session as build
+# 20261225T1302Z. Its W / M step ran out of its first-manifest budget (3,187 s; 3,119 tickers of the version 1 pass), so
+# the manifest went out naming the new D and NO W / M; `after_publish` began them again from zero and a worker redeploy
+# killed it. From ~14:45Z every device that read the manifest drew every weekly / monthly chart from the server.
+# What devices held before, build 20261225T0346Z, was the SAME session with its D and W / M together.
+# NAMING THAT BUILD'S W / M BESIDE THE NEW D IS NO ANSWER: a device composes W / M only beside a D copy of the pack's own
+# build (app resample.js composeExceptions, `wm-other-build`), and rightly: the exceptions were proven against THAT build's
+# D bytes, and a rebuild's D differs exactly where a late print moved a daily bar, which is where the device's own
+# resample would then draw a week or month the server does not serve. So the new manifest WAITS: a rebuild of the
+# published session whose W / M are not ready (past the budget, no room, bars-api's rows missing, a failure) is not
+# published; its manifest is recorded (`_HELD_FILE`) and `wm_step`, on this turn (the pre-open re-read's `wm_now`) or the
+# next, builds its W / M (resumed from the outcomes journal, ffseed_wm_exceptions `_Journal`) and publishes it with them.
+# Devices meanwhile keep the build they hold: the same session, D and W / M of one build, only without the late prints
+# the rebuild carries. BOUNDS: never in the regular session (wm_step's own gate), dropped (devices keep what they hold,
+# the next night's build carries the rows) once another build is out, the session is no longer the newest closed one,
+# or HELD_MAX_S has passed. A NEW session's build is not held (what devices hold is the session before): it goes out
+# as before and wm_step adds its W / M. Off: FFSEED_WM_HOLD=0 (a rebuild then goes out without them, as before).
+_HELD_FILE = ".ffseed_held.json"
+HELD_MAX_S = 12 * 3600
+WM_HOLD_ENV = "FFSEED_WM_HOLD"
+
+
+def wm_hold_enabled() -> bool:
+    return os.environ.get(WM_HOLD_ENV, "1").strip() != "0"
+
+
+def hold_due(rebuild: bool, published: Optional[dict]) -> bool:
+    """Is a build whose W / M are not ready HELD rather than published (see above)? Only a rebuild of the published
+    session, and only where the manifest devices hold names its W / M."""
+    return bool(rebuild and wm_hold_enabled() and wm_first_enabled() and published is not None and _wm_out(published))
+
+
+def _held_path() -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), _HELD_FILE)
+
+
+def _write_held(asof: date, built: dict, published: dict, keep: Iterable[str]) -> None:
+    """Never raises (without the record the held build is simply never published: devices keep what they hold)."""
+    try:
+        st = {"asof": asof.isoformat(), "at": time.time(), "manifest": built["manifest"], "base": published["build"],
+              "keep": list(keep), "basis": {sym: sorted(tfs) for sym, tfs in (built.get("basis") or {}).items()}}
+        with open(_held_path() + ".tmp", "w", encoding="ascii") as f:
+            json.dump(st, f, sort_keys=True, separators=(",", ":"))
+        os.replace(_held_path() + ".tmp", _held_path())
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed] could not record the held build %s (devices keep %s)", built["manifest"].get("build"),
+                      published.get("build"))
+
+
+def read_held() -> Optional[dict]:
+    try:
+        with open(_held_path(), encoding="ascii") as f:
+            st = json.load(f)
+        return st if isinstance(st, dict) and isinstance(st.get("manifest"), dict) else None
+    except Exception:  # noqa: BLE001 - no record
+        return None
+
+
+def held_build() -> Optional[str]:
+    st = read_held()
+    return str(st["manifest"].get("build") or "") or None if st else None
+
+
+def _clear_held() -> None:
+    try:
+        os.remove(_held_path())
+    except OSError:
+        pass
+
+
+def _held_step(now: datetime) -> Optional[bool]:
+    """The held build's turn (`wm_step`): None when there is none (or it was dropped: the step goes on as before), else
+    whether it is now published with its W / M (False: tried again next turn). Never raises past `wm_step`."""
+    st = read_held()
+    if st is None:
+        return None
+    m, iso = st["manifest"], str(st.get("asof") or "")
+    pub = _read_published_manifest()
+    why = ""
+    if not 0 <= time.time() - float(st.get("at") or 0) <= HELD_MAX_S:
+        why = f"held longer than {HELD_MAX_S} s"
+    elif pub is None or pub.get("build") != st.get("base"):
+        why = f"another build is out ({(pub or {}).get('build')})"
+    elif m.get("asof") != iso or last_closed_session(now, after_min=BUILD_AFTER_MIN).isoformat() != iso:
+        why = "its session is no longer the newest closed one"
+    if why:
+        log.warning("[ffseed] the held build %s as-of %s is dropped (%s): devices keep %s", m.get("build"), iso, why,
+                    (pub or {}).get("build"))
+        _clear_held()
+        return None
+    from api.services import ffseed_wm_exceptions
+    t0 = time.monotonic()
+    _building.set()
+    try:
+        if not ffseed_wm_exceptions.for_held(m, *_wm_dailies(m)):
+            return False
+    finally:
+        _building.clear()
+    now_pub = _read_published_manifest()               # (the build devices hold may have changed while they were built)
+    if (now_pub or {}).get("build") != st.get("base"):
+        log.warning("[ffseed] the held build %s is dropped: %s was published meanwhile", m["build"],
+                    (now_pub or {}).get("build"))
+        _clear_held()
+        return None
+    m = _publish_manifest(m, st.get("keep") or [st["base"]])
+    _clear_held()
+    log.warning("[ffseed] the held build %s as-of %s is published WITH its W / M (%.0f s after its turn began; devices "
+                "held %s, its D and W / M together, until now)", m["build"], iso, time.monotonic() - t0, st["base"])
+    _prune_cache(m["build"])
+    _prove_no_rows_after_publish()
+    try:
+        from api.services import ffseed_basis_reread
+        ffseed_basis_reread.note_build(m["build"], date.fromisoformat(iso), st.get("basis") or None)
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed] the held build's basis record failed (non-fatal)")
+    return True
+
+
 def _wm_dailies(m: dict) -> tuple:
     """(dailies, dailies_v2) for ffseed_wm_exceptions: the D packs of build `m`, main then ext, one at a time (this
     worker's local copy, else R2: `_base_pack`), and (DUAL-PUBLISH) the version 2 D packs, where `m` names any."""
@@ -3371,6 +3501,9 @@ def wm_step(now: Optional[datetime] = None) -> bool:
     now = now or datetime.now(ET)
     if not wm_exceptions_enabled() or (is_trading_day(now.date()) and RTH_OPEN_MIN <= now.hour * 60 + now.minute < BUILD_AFTER_MIN):
         return False
+    held = _held_step(now)             # (2026-12-25) a held rebuild first: its W / M, then its manifest
+    if held is not None:
+        return held
     m = _read_published_manifest()
     if (m is None or m.get("asof") != last_closed_session(now, after_min=BUILD_AFTER_MIN).isoformat()
             or "D" not in m["tfs"] or (m["tfs"].get("W") or {}).get("exceptions")):

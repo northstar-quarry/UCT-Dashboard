@@ -1,0 +1,349 @@
+"""A pack list never takes away the W / M a previous build had (2026-12-25), and a W / M step a restart cuts resumes.
+
+The incident (production, 2026-12-25, a market holiday): the pre-open re-read rebuilt the published session as build
+20261225T1302Z; its W / M step ran out of its first-manifest budget 3,119 tickers in, the manifest went out naming the new
+D and no W / M, `after_publish` began again from zero and a worker redeploy killed it. Every device then drew every
+weekly / monthly chart from the server. What devices held before was the SAME session, D and W / M of one build.
+
+What is pinned:
+  H1 a rebuild of the published session whose W / M are not ready is HELD: no manifest is published, devices keep the
+     build they hold; `wm_step` then builds its W / M and publishes ONE manifest naming D, W and M of the new build;
+     its packs are the very bytes an uninterrupted step makes;
+  H2 not held where nothing would be taken away: a NEW session's build, or a published build with no W / M of its own
+     (each goes out as before); FFSEED_WM_HOLD=0 restores the old path;
+  H3 a held build is DROPPED, never published, once another build is out, its session is no longer the newest closed
+     one, or it is older than HELD_MAX_S; and it is never pruned while held;
+  R1 the W / M pass a kill cuts resumes from the journal: the packs are the same bytes, and only the tickers the journal
+     lacks are computed again;
+  R2 a journal of other inputs is never read, a torn last line is skipped, a ticker that failed is not journaled, and
+     a build's journals are removed once its packs are up (another build's when a step begins);
+  P1 the bars pre-warm's refresh pass yields to a running seed build, for a bounded time;
+  S1 the switch rig stops at once, naming the server, when the server's main manifest names no W / M.
+Synthetic data; the real bars.db (a private file), a stand-in bucket.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from api.services import bars_prewarm, data_sync, ffseed, ffseed_format as fmt
+from api.services import ffseed_wm_exceptions as wx, wm_served
+from tests.test_ffseed_wm import WED, store  # noqa: F401 -- fixture
+from tests.test_ffseed_wm_exceptions import BUILD, TFS, _export, _manifest, _old, _pack, _seed, r2, _daily  # noqa: F401
+from tests.test_ffseed_wm_first_manifest import LATEST, night  # noqa: F401 -- fixture
+
+REPO = Path(__file__).resolve().parents[1]
+HELD = "20261119T0100Z"                        # the build devices hold: the same session (WED), with its W / M
+AFTER = datetime(2026, 11, 18, 22, tzinfo=ffseed.ET)
+
+
+def _hold_published(night, *, asof=WED.isoformat(), with_wm=True):
+    tfs = {"D": {"key": f"ffseed/{HELD}/D.ffs", "sha256": "0" * 64}}
+    if with_wm:
+        tfs.update({tf: {"key": f"ffseed/{HELD}/{tf}.ffs", "exceptions": True} for tf in TFS})
+    m = _manifest(build=HELD, asof=asof, tfs=tfs)
+    night["r2"][LATEST] = json.dumps(m).encode()
+    return m
+
+
+def _not_in_budget(monkeypatch):
+    """The first-manifest step runs out of its budget at its first ticker (its deadline already past)."""
+    real = wx.before_publish
+    monkeypatch.setattr(wx, "before_publish", lambda m, *a, **k: real(m, *a, **{**k, "deadline": 0.0}))
+
+
+def test_h1_a_rebuild_whose_w_m_are_not_ready_is_held_then_published_with_them(night, monkeypatch):
+    _export(["AAA"])
+    held = _hold_published(night)
+    _not_in_budget(monkeypatch)
+    m = ffseed.build_and_publish(asof=WED)
+    assert night["said"] == [], "no manifest without W / M while devices hold the session's W / M"
+    assert m == held and json.loads(night["r2"][LATEST]) == held, "devices keep the build they hold"
+    assert ffseed.held_build() == BUILD
+    # the step builds them and publishes ONE manifest: D, W and M of the new build together
+    assert ffseed.wm_step(AFTER) is True
+    assert len(night["said"]) == 1
+    out, up = night["said"][0]
+    assert out["build"] == BUILD and set(out["tfs"]) == {"D", "W", "M"}
+    assert all(out["tfs"][tf]["exceptions"] is True for tf in TFS)
+    assert {out["tfs"][tf]["key"] for tf in ("D", "W", "M")} <= set(up), "every pack is up before the manifest"
+    assert ffseed.held_build() is None and ffseed.wm_step(AFTER) is False, "published once"
+    keep = night["pruned"][-1][2]
+    assert HELD in keep, "the build devices held is protected from that publish's prune"
+    # the bytes are an uninterrupted step's (the first-manifest path of the same build)
+    want = {tf: night["r2"][out["tfs"][tf]["key"]] for tf in TFS}
+    monkeypatch.setattr(wx, "before_publish", _REAL_BEFORE)
+    night["said"].clear()
+    first = ffseed.build_and_publish(asof=WED)
+    assert set(first["tfs"]) == {"D", "W", "M"} and {tf: night["r2"][first["tfs"][tf]["key"]] for tf in TFS} == want
+
+
+def test_h1b_no_room_or_no_rows_from_bars_api_holds_too_and_the_step_waits_for_them(night, monkeypatch):
+    _hold_published(night)                                       # bars-api's rows of the session are NOT there yet
+    m = ffseed.build_and_publish(asof=WED)
+    assert night["said"] == [] and m["build"] == HELD and ffseed.held_build() == BUILD
+    assert ffseed.wm_step(AFTER) is False and night["said"] == [], "tried again: still held, nothing published"
+    _export(["AAA"])                                             # they arrive
+    assert ffseed.wm_step(AFTER) is True and set(night["said"][0][0]["tfs"]) == {"D", "W", "M"}
+
+
+@pytest.mark.parametrize("case", ["new-session", "published-has-no-wm", "switch-off"])
+def test_h2_not_held_where_nothing_would_be_taken_away(night, monkeypatch, case):
+    _export(["AAA"])
+    if case == "new-session":
+        _hold_published(night, asof="2026-11-17")
+    else:
+        _hold_published(night, with_wm=case != "published-has-no-wm")
+    if case == "switch-off":
+        monkeypatch.setenv(ffseed.WM_HOLD_ENV, "0")
+    _not_in_budget(monkeypatch)
+    m = ffseed.build_and_publish(asof=WED)
+    assert m["build"] == BUILD and set(m["tfs"]) == {"D"} and len(night["said"]) == 1, "out as before, W / M after"
+    assert ffseed.held_build() is None
+
+
+@pytest.mark.parametrize("why", ["another-build", "later-session", "too-old"])
+def test_h3_a_held_build_is_dropped_never_published_once_it_is_stale(night, monkeypatch, why):
+    _export(["AAA"])
+    _hold_published(night)
+    _not_in_budget(monkeypatch)
+    ffseed.build_and_publish(asof=WED)
+    assert ffseed.held_build() == BUILD
+    now = AFTER
+    if why == "another-build":
+        other = _manifest(build="20261119T0200Z", tfs={"D": {"key": "x"}})
+        night["r2"][LATEST] = json.dumps(other).encode()
+    elif why == "later-session":
+        now = AFTER + timedelta(days=1)                          # Thu 22:00 ET: Thursday is the newest closed session
+    else:
+        monkeypatch.setattr(ffseed.time, "time", lambda: 4_000_000_000.0)
+    called = []
+    monkeypatch.setattr(wx, "for_held", lambda *a, **k: called.append(a) or True)
+    ffseed.wm_step(now)
+    assert called == [] and ffseed.held_build() is None
+    assert all(s[0]["build"] != BUILD for s in night["said"]), "the held build is never published"
+
+
+def test_h3b_a_held_build_is_never_pruned(night, monkeypatch, tmp_path):
+    _export(["AAA"])
+    _hold_published(night)
+    _not_in_budget(monkeypatch)
+    ffseed.build_and_publish(asof=WED)
+    deleted = []
+
+    class Page:
+        def paginate(self, Bucket, Prefix):
+            if Prefix == f"{ffseed.PREFIX}/":
+                return [{"Contents": [{"Key": f"{ffseed.PREFIX}/{b}/D.ffs"} for b in (
+                    "20261101T0100Z", HELD, BUILD, "20261120T0100Z", "20261121T0100Z")]}]
+            return [{"Contents": [{"Key": Prefix + "D.ffs"}]}]
+
+    class Client:
+        def get_paginator(self, _):
+            return Page()
+
+        def delete_object(self, Bucket, Key):
+            deleted.append(Key.split("/")[1])
+    monkeypatch.setattr(data_sync, "_client", lambda: Client())
+    monkeypatch.setattr(data_sync, "_bucket", lambda: "b")
+    monkeypatch.setattr(ffseed, "prune", _REAL_PRUNE)          # (the night fixture stands one in)
+    # two newer folders (a dead build's, the current one) and FFSEED_KEEP 1: by count alone the held build would go
+    out = ffseed.prune(1, "20261121T0100Z", ())
+    assert BUILD not in out and BUILD not in deleted, "the held build is the folder its W / M wait beside"
+    assert {"20261101T0100Z", HELD, "20261120T0100Z"} <= set(deleted), "NON-VACUITY: the prune does delete"
+
+
+_REAL_PRUNE = ffseed.prune
+_REAL_BEFORE = wx.before_publish
+
+
+# ---- R: the journal -----------------------------------------------------------------------------------------------------
+NAMES = ["AAA", "BBB", "CCC", "DDD"]
+
+
+def _inputs():
+    for s in ("AAA", "DDD"):
+        _seed(s, spoil=_old)
+    _seed("BBB")
+    whole = _daily(160)
+    _seed("CCC", daily=whole[50:], stored_from=whole)
+    _export(NAMES)
+    tails = wx._tails(lambda tf: data_sync.get_bytes(wm_served.KEY.format(tf=tf)), WED.isoformat())
+    dpack = _pack(NAMES)
+    return tails, dpack
+
+
+def _counting(stop_after=None):
+    seen = []
+
+    def older(sym, tf, first):
+        if stop_after is not None and len(seen) >= stop_after:
+            raise SystemExit("the worker is redeployed")
+        seen.append((sym, tf))
+        return wx.older_rows(sym, tf, first)
+    return older, seen
+
+
+def test_r1_a_pass_a_kill_cuts_resumes_and_makes_the_same_bytes(r2, monkeypatch, tmp_path):  # noqa: F811
+    tails, dpack = _inputs()
+    m = _manifest()
+    clean = wx.build(m, lambda: iter([dpack]), tails, frozenset())
+    path = wx.journal_path(m, tails, frozenset(), None)
+    monkeypatch.setattr(wx, "JOURNAL_EVERY", 1)                  # every ticker flushed (a real kill keeps < 100)
+    older, seen = _counting(stop_after=5)                       # killed in the third ticker (2 tfs a ticker)
+    with pytest.raises(SystemExit):
+        wx.build(m, lambda: iter([dpack]), tails, frozenset(), older=older, journal=path)
+    assert len(open(path, encoding="ascii").read().splitlines()) == 2, "the two finished tickers are on disk"
+    older, seen = _counting()
+    again = wx.build(m, lambda: iter([dpack]), tails, frozenset(), older=older, journal=path)
+    assert {s for s, _ in seen} == {"CCC", "DDD"}, "only what the journal lacks is computed again"
+    for tf in TFS:
+        assert again[tf][0] == clean[tf][0], "the same bytes as one uninterrupted pass"
+        assert again[tf][1] == clean[tf][1]
+    # a third step replays everything and computes nothing
+    older, seen = _counting()
+    third = wx.build(m, lambda: iter([dpack]), tails, frozenset(), older=older, journal=path)
+    assert seen == [] and all(third[tf][0] == clean[tf][0] for tf in TFS)
+
+
+def test_r1b_past_the_budget_the_tickers_done_are_kept(r2, monkeypatch):  # noqa: F811
+    tails, dpack = _inputs()
+    m = _manifest()
+    path = wx.journal_path(m, tails, frozenset(), None)
+    clock = iter([0.0, 0.0, 0.0, 10.0, 10.0, 10.0, 10.0, 10.0])
+    monkeypatch.setattr(wx.time, "monotonic", lambda: next(clock, 10.0))
+    with pytest.raises(wx.OverBudget):
+        wx.build(m, lambda: iter([dpack]), tails, frozenset(), deadline=5.0, journal=path)
+    kept = [json.loads(x)["s"] for x in open(path, encoding="ascii").read().splitlines()]
+    assert kept and kept == NAMES[:len(kept)] and len(kept) < len(NAMES)
+
+
+def test_r2_other_inputs_a_torn_line_and_a_failed_ticker(r2, monkeypatch):  # noqa: F811
+    tails, dpack = _inputs()
+    m = _manifest()
+    path = wx.journal_path(m, tails, frozenset(), None)
+    assert wx.journal_path(m, tails, frozenset({"AAA"}), None) != path, "another split list: another journal"
+    assert wx.journal_path(m, tails, frozenset(), "1970-01-01") != path, "another floor: another journal"
+    assert wx.journal_path(_manifest(build="20261119T0200Z"), tails, frozenset(), None) != path
+    # a ticker that failed is never journaled (it is tried again)
+    real = wx.older_rows
+
+    def flaky(sym, tf, first):
+        if sym == "BBB":
+            raise OSError("database is locked")
+        return real(sym, tf, first)
+    got = wx.build(m, lambda: iter([dpack]), tails, frozenset(), older=flaky, journal=path)
+    assert got["W"][1]["why"].get("error-OSError") == 1
+    lines = open(path, encoding="ascii").read().splitlines()
+    assert sorted(json.loads(x)["s"] for x in lines) == ["AAA", "CCC", "DDD"], "a ticker that failed is not journaled"
+    # a torn last line (a kill mid-write) is skipped, the rest replayed
+    with open(path, "a", encoding="ascii") as f:
+        f.write('{"d":"x","s":"BB')
+    older, seen = _counting()
+    clean = wx.build(m, lambda: iter([dpack]), tails, frozenset())
+    again = wx.build(m, lambda: iter([dpack]), tails, frozenset(), older=older, journal=path)
+    assert {s for s, _ in seen} == {"BBB"} and all(again[tf][0] == clean[tf][0] for tf in TFS)
+    # a journal recorded against OTHER D bytes is not replayed (each record carries the D pack's sha256)
+    rec = json.loads(lines[0])
+    assert rec["d"] == hashlib.sha256(dpack).hexdigest()
+
+
+def test_r2b_journals_are_removed_once_the_packs_are_up(r2, tmp_path):  # noqa: F811
+    tails, dpack = _inputs()
+    jdir = tmp_path / wx.JOURNAL_DIR
+    jdir.mkdir()
+    (jdir / "20261101T0100Z.0123456789abcdef.jsonl").write_text("{}\n", encoding="ascii")
+    m = _manifest(tfs={"D": {"key": "x", "sha256": hashlib.sha256(dpack).hexdigest()}})
+    r2[LATEST] = json.dumps(m).encode()
+    wx.journals_drop(keep_build=BUILD)
+    assert os.listdir(jdir) == [], "another build's journal is removed when a step begins"
+    out = wx.after_publish(m, lambda: iter([dpack]))
+    assert set(out["tfs"]) == {"D", "W", "M"} and os.listdir(jdir) == [], "its own once its packs are up"
+
+
+def test_r2c_the_step_writes_its_journal_and_resumes_it(r2, monkeypatch, tmp_path):  # noqa: F811
+    tails, dpack = _inputs()
+    m = _manifest(tfs={"D": {"key": "x", "sha256": hashlib.sha256(dpack).hexdigest()}})
+    r2[LATEST] = json.dumps(m).encode()
+    monkeypatch.setattr(wx, "JOURNAL_EVERY", 1)
+    from api.services import bars_sqlite
+    real, n = bars_sqlite.get_first_ts, []                       # (read once per ticker and timeframe, in `older_rows`)
+
+    def killed(sym, tf):
+        if len(n) >= 3:
+            raise SystemExit("redeploy")
+        n.append(sym)
+        return real(sym, tf)
+    monkeypatch.setattr(bars_sqlite, "get_first_ts", killed)
+    with pytest.raises(SystemExit):
+        wx.after_publish(m, lambda: iter([dpack]))
+    assert os.listdir(tmp_path / wx.JOURNAL_DIR), "the step's journal is on disk"
+    seen = []
+    monkeypatch.setattr(bars_sqlite, "get_first_ts", lambda sym, tf: seen.append(sym) or real(sym, tf))
+    out = wx.after_publish(m, lambda: iter([dpack]))
+    assert set(out["tfs"]) == {"D", "W", "M"}
+    # the pass the kill cut (the version 1 one when both are built) resumes at BBB; AAA is read again only by a pass
+    # that had not begun (the version 2 one)
+    assert seen[:2] == ["BBB", "BBB"], seen
+    assert seen.count("AAA") == (2 if ffseed.dual_v1_enabled() else 0)
+
+
+# ---- P: the pre-warm yields ---------------------------------------------------------------------------------------------
+def test_p1_the_refresh_pass_yields_to_a_seed_build_for_a_bounded_time(capsys):
+    st, busy = {}, [True]
+    b = lambda: busy[0]                                         # noqa: E731
+    assert bars_prewarm.yield_to_seed_build(st, 0.0, b, limit=100) is True
+    assert bars_prewarm.yield_to_seed_build(st, 99.0, b, limit=100) is True
+    assert bars_prewarm.yield_to_seed_build(st, 100.0, b, limit=100) is False, "bounded: past it the pass runs"
+    assert bars_prewarm.yield_to_seed_build(st, 400.0, b, limit=100) is False
+    busy[0] = False
+    assert bars_prewarm.yield_to_seed_build(st, 500.0, b, limit=100) is False and st == {}
+    busy[0] = True
+    assert bars_prewarm.yield_to_seed_build(st, 600.0, b, limit=100) is True, "a new build: a new bound"
+    out = capsys.readouterr().out
+    assert out.count("waits for it") == 2 and out.count("refreshing anyway") == 1
+    # the loop asks it, and the seed's own flag is what it reads
+    src = Path(bars_prewarm.__file__).read_text(encoding="utf-8")
+    assert "if yield_to_seed_build(_seed_yield, _t.monotonic()):\n                continue" in src.replace("\r\n", "\n")
+    ffseed._building.set()
+    try:
+        assert bars_prewarm._seed_building() is True
+    finally:
+        ffseed._building.clear()
+    assert bars_prewarm._seed_building() is False
+
+
+# ---- S: the rig ---------------------------------------------------------------------------------------------------------
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_s1_the_rig_stops_at_once_when_the_server_names_no_w_m():
+    lib = (REPO / "scripts" / "proofs" / "switch-rig" / "lib.mjs").as_uri()
+    js = f"""
+import {{ serverLacks, serverLacksWhy }} from {json.dumps(lib)}
+const req = ['D', 'W', 'M', 'x5']
+const main = (tfs) => ({{ status: 200, build: '20261225T1302Z', tfs }})
+const out = {{
+  none: serverLacks(main({{ D: {{}}, '5': {{}} }}), req),
+  onlyW: serverLacks(main({{ D: {{}}, W: {{}} }}), req),
+  both: serverLacks(main({{ D: {{}}, W: {{}}, M: {{}} }}), req),
+  unread: serverLacks({{ status: 503 }}, req),
+  notAsked: serverLacks(main({{ D: {{}} }}), ['D', 'x5']),
+  why: serverLacksWhy(['W', 'M'], main({{}})),
+}}
+console.log(JSON.stringify(out))
+"""
+    got = json.loads(subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True,
+                                    check=True, timeout=60).stdout)
+    assert got == {"none": ["W", "M"], "onlyW": ["M"], "both": [], "unread": [], "notAsked": [],
+                   "why": "server names no W / M (build 20261225T1302Z)"}
+    src = (REPO / "scripts" / "proofs" / "switch-rig" / "sweep.mjs").read_text(encoding="utf-8").replace("\r\n", "\n")
+    body = src.split("async function waitForPacks() {", 1)[1].split("\n}\n", 1)[0]
+    stop = body.index("throw new Error(serverLacksWhy(lacks, want))")
+    assert stop < body.index("await seedBoard()") and stop < body.index("for (;;)"), "before any wait"

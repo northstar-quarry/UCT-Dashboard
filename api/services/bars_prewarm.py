@@ -233,6 +233,51 @@ def _in_active_data_window() -> bool:
     return in_active_data_window()
 
 
+# ── (2026-12-25) THE REFRESH PASS YIELDS TO A SEED BUILD ───────────────────────
+# WHY (production, 2026-12-25, a market holiday). The pre-open rebuild's W / M step (ffseed_wm_exceptions, one Python
+# thread reading every ticker's whole W / M history through the serve formatter) did 3,119 tickers in 3,187 s at
+# 13:52-14:45Z, against both passes over ~12,800 tickers in 1,179 s at 04:17-04:37Z: about 20x slower. The two windows'
+# worker logs differ in one thing: at 08:52 ET this loop was inside its active data window (weekdays 04:00-20:00 ET,
+# holidays included: `data_sync.in_active_data_window`) and its refresh pass refilled 14,471 of 34,406 entries (vendor
+# reads, W / M sanitizes, store writes): 448 `bars-write-lock` lines in 39 minutes (6 in the night window), lock holders
+# OFF CPU for seconds with nothing read from disk (`cpu=69ms ... off=3309ms read=0KB`: waiting for the GIL), 363 deep
+# history bumps (2). At 23:17 ET the window is closed and the loop sleeps. A seed build, a pre-open rebuild or a W / M
+# step sets `ffseed.building()`; the history pre-warm already waits for it. So does this pass now, for at most
+# SEED_YIELD_MAX_S at a time (past it the pass runs anyway, said once): the nightly build starts after 20:15 ET, outside
+# the window, so on a trading day this costs nothing; it holds back only a pre-open or holiday rebuild's competitor.
+SEED_YIELD_MAX_S = 2 * 3600
+
+
+def _seed_building() -> bool:
+    try:
+        from api.services import ffseed
+        return bool(ffseed.building())
+    except Exception:  # noqa: BLE001 - no seed module: nothing to yield to
+        return False
+
+
+def yield_to_seed_build(state: dict, now: float, building=_seed_building, limit: float = SEED_YIELD_MAX_S) -> bool:
+    """Should this refresh cycle be skipped for a running seed build? `state` is the loop's own ({} at its start). Never
+    raises."""
+    try:
+        if not building():
+            state.pop("since", None)
+            state.pop("told", None)
+            return False
+        since = state.setdefault("since", now)
+        if now - since < limit:
+            if not state.get("told"):
+                print("[prewarm] a seed build is running: the refresh pass waits for it")
+                state["told"] = "wait"
+            return True
+        if state.get("told") != "over":
+            print(f"[prewarm] the seed build still runs after {int(limit)} s: refreshing anyway")
+            state["told"] = "over"
+        return False
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _expected_session() -> int:
     """THE one authority on "which session should the newest bar be" — the same
     call the daily-freshness watchdog grades the store against."""
@@ -1177,6 +1222,7 @@ def run_prewarmer_forever():
     # re-runs and _scan_stale skips whatever is already fresh). See the sweep block
     # below and `_after_close_daily_sweep_due`.
     _daily_freshness = {"swept": 0}
+    _seed_yield: dict = {}
     while True:
         # Beat FIRST so liveness is proven every iteration; the whole body is then
         # GUARDED so a single stale-read / DB-locked raise can never kill warming
@@ -1220,6 +1266,8 @@ def run_prewarmer_forever():
                 _t.sleep(1800)
                 continue
             _t.sleep(300)
+            if yield_to_seed_build(_seed_yield, _t.monotonic()):
+                continue
             # Augment the static job list with intraday for the live hot-set —
             # the tickers users are actually flipping through. Without this,
             # anything outside ticker_list[:200] only ever refreshed when a
