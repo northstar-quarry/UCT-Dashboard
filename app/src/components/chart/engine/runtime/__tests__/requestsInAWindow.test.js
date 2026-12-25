@@ -59,6 +59,16 @@ describe('the count', () => {
     expect(requestCountOf(740, '12M', 'D')).toBeNull()
     expect(requestCountOf(20, 'M', 'D')).toBeNull()
   })
+  it('another symbol, held to later days than the chart: counted back from the chart\'s newest bar (`vw-cbc-security-rddt-1d-2026-11-15` S05)', () => {
+    const rows = walk(7, 300)
+    const other = walk(9, 330)
+    const got = runtimeRequestSupply([{ target: { ticker: 'SPY', venue: 'AMEX', code: null } }], rows.slice(-100), { tf: 'D', newestBarIsForming: false,
+      historyFromListing: true, symbol: SYMBOL, exchangeOf: () => 'NYSE Arca', secondary: new Map([['SPY', { status: 'available', bars: other }]]),
+      calcBarsOf: { rows, count: 100, listing: true } })
+    expect(got.refusal).toBeNull()
+    const { supply } = got
+    expect([supply[0].runBars.length, supply[0].runBars[0].t, supply[0].index[0], supply[0].index[99]]).toEqual([100, rows[200].t, 0, 99])
+  })
   it('off the listing: read as on it, for its weeks lie inside the bars we hold', () => {
     const src = '//@version=6\nindicator("t", calc_bars_count = 100)\nplot(request.security(syminfo.tickerid, "W", ta.cum(1)))'
     const [bars, at] = [walk(7, 300), (listing) => paste(src, { bars, listing })]

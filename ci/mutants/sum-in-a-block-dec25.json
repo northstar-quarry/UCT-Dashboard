@@ -1,0 +1,33 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "math.sum in a block (sumInABlock.test.js), and a request's window beside another symbol's later days.",
+  "mutants": [
+    {
+      "id": "SB-1",
+      "mutant": "`math.sum` in a block is the sum of every bar",
+      "file": "app/src/components/chart/engine/ast/objectFnInline.js",
+      "from": "  return s.startsWith('ta.') || s === MATH_SUM || (LEGACY",
+      "to": "  return s.startsWith('ta.') || (LEGACY",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/sumInABlock.test.js",
+      "expectRed": "a block"
+    },
+    {
+      "id": "SB-2",
+      "mutant": "on its one run it is refused, not missing",
+      "file": "app/src/components/chart/engine/ast/objectFnInline.js",
+      "from": "  'math.sum': Object.freeze({ helper: false, 2: 'len' }),",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/sumInABlock.test.js",
+      "expectRed": "on the one run"
+    },
+    {
+      "id": "SB-3",
+      "mutant": "a window of bars is counted back from another symbol's last held day",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "    while (end > 0 && isoDay(from.runBars[end - 1].t) > newest) end -= 1\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInAWindow.test.js",
+      "expectRed": "another symbol, held to later days"
+    }
+  ]
+}
