@@ -53,15 +53,63 @@ test('focus stays on the row the member picked, and Tab is not trapped in the pa
   expect(ev.defaultPrevented).toBe(false)
 })
 
-test('Escape closes it; a press on the page beside it does not; closing takes the html attribute away', async () => {
+test('Escape inside it closes it; a press on the page beside it does not; closing takes the html attribute away', async () => {
   const onClose = vi.fn()
   const { rerender } = render(<Page onClose={onClose} />)
   fireEvent.mouseDown(document.querySelector('[data-sheet-panel]').parentElement)
   expect(onClose).not.toHaveBeenCalled()
-  fireEvent.keyDown(document, { key: 'Escape' })
+  const inside = screen.getByText('inside')
+  inside.focus()
+  fireEvent.keyDown(inside, { key: 'Escape' })
   expect(onClose).toHaveBeenCalledTimes(1)
   rerender(<Page onClose={onClose} open={false} />)
   expect(document.documentElement.hasAttribute('data-sheet-docked')).toBe(false)
+})
+
+// (Help fix round, 2026-12-23) The page beside a docked panel is live, so its keys are its own. The panel used to take
+// every Escape in the document: Escape pressed in a search box or a menu of the page closed the panel instead, and the
+// page's own Escape never ran.
+test('⛔ docked: Escape pressed in the page is the page\'s own; the panel stays, and the key is not taken from it', () => {
+  const onClose = vi.fn()
+  const pageHeard = vi.fn()
+  render(<Page onClose={onClose} />)
+  const row = screen.getByText('a list row')
+  row.addEventListener('keydown', (e) => { if (e.key === 'Escape') pageHeard(e.defaultPrevented) })
+  row.focus()
+  const notPrevented = fireEvent.keyDown(row, { key: 'Escape' })
+  expect(onClose).not.toHaveBeenCalled()
+  expect(pageHeard).toHaveBeenCalledTimes(1)        // the page's own handler ran (the sheet listens in the capture phase)
+  expect(pageHeard).toHaveBeenCalledWith(false)
+  expect(notPrevented).toBe(true)
+  expect(document.querySelector('[data-sheet-panel]')).not.toBeNull()
+})
+
+test('docked: with focus nowhere (on the body) Escape is not the panel\'s either', () => {
+  const onClose = vi.fn()
+  render(<Page onClose={onClose} />)
+  expect(document.activeElement).toBe(document.body)
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(onClose).not.toHaveBeenCalled()
+})
+
+test('docked: focus on the panel itself, or on anything in it, is inside', () => {
+  const onClose = vi.fn()
+  render(<Page onClose={onClose} />)
+  const panel = document.querySelector('[data-sheet-panel]')
+  panel.focus()
+  fireEvent.keyDown(panel, { key: 'Escape' })
+  expect(onClose).toHaveBeenCalledTimes(1)
+  screen.getByRole('button', { name: 'Close' }).focus()
+  fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+  expect(onClose).toHaveBeenCalledTimes(2)
+})
+
+test.each(['bottom-sheet', 'modal', 'fullscreen'])('CONTROL: a %s still answers Escape wherever focus is (the page under it is inert)', (variant) => {
+  const onClose = vi.fn()
+  render(<Page variant={variant} onClose={onClose} />)
+  screen.getByText('a list row').focus()
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(onClose).toHaveBeenCalledTimes(1)
 })
 
 test('a sheet opened over the docked panel answers Escape first', () => {

@@ -3,6 +3,7 @@ Auth service — user creation, password verification, session management.
 Pure business logic, no HTTP concerns.
 """
 
+import json
 import sqlite3
 import uuid
 import time
@@ -1481,33 +1482,201 @@ def get_active_now(minutes: int = 5) -> dict:
 # anything else is stored as).
 TICKET_CATEGORIES = ("general", "question", "bug", "account", "feature", "other")
 
+# Release 2: what a conversation is to the member. A report is a problem, an idea or a question (the report
+# panel's three kinds); anything else (the Support form's other topics, old rows, what the team opened) is a
+# message. ⛔ ONE FACT IN TWO FILES: auth_db's backfill maps category to kind with a SQL CASE, and this is the same
+# map. tests/test_support_reports.py runs both over every category.
+REPORT_KINDS = ("problem", "idea", "question")
+TICKET_KINDS = REPORT_KINDS + ("message",)
+KIND_CATEGORY = {"problem": "bug", "idea": "feature", "question": "question"}    # how a report is filed
+_CATEGORY_KIND = {category: kind for kind, category in KIND_CATEGORY.items()}
+KIND_NOUN = {"problem": "Report", "idea": "Idea", "question": "Question", "message": "Message"}
+# How the team closed it. The last two are for ideas only, and are sent with a line of why.
+OUTCOMES = ("fixed", "answered", "planned", "not_planned")
+IDEA_OUTCOMES = ("planned", "not_planned")
+OUTCOME_REASON_MAX = 300
 
-def create_ticket(user_id: str, subject: str, message: str, category: str = "general") -> dict:
-    """Create a new support ticket with initial message. An unknown `category` is stored as 'general'."""
-    ticket_id = str(uuid.uuid4())
-    msg_id = str(uuid.uuid4())
+
+def kind_for_category(category) -> str:
+    return _CATEGORY_KIND.get(category, "message")
+
+
+def member_label(kind, public_no) -> str:
+    """What a member reads a conversation called: "Report 1042", "Idea 1042", "Question 1042", "Message 1042".
+    "" when it has no number (a row no migration has numbered yet)."""
+    return f"{KIND_NOUN.get(kind, KIND_NOUN['message'])} {public_no}" if public_no else ""
+
+
+def _ticket_by_token(conn, user_id: str, client_token: str) -> tuple[dict, tuple] | None:
+    """The conversation this member already opened with this draft token: (it, in create_ticket's own shape;
+    its words as they are stored, the subject and the first message)."""
+    row = conn.execute(
+        "SELECT id, subject, category, status, public_no, kind FROM support_tickets "
+        "WHERE user_id = ? AND client_token = ?", (user_id, client_token)).fetchone()
+    if not row:
+        return None
+    first = conn.execute(
+        "SELECT id, message FROM ticket_messages WHERE ticket_id = ? ORDER BY created_at ASC, rowid ASC LIMIT 1",
+        (row["id"],)).fetchone()
+    held = {"id": row["id"], "subject": row["subject"], "category": row["category"], "status": row["status"],
+            "message_id": first["id"] if first else None, "public_no": row["public_no"],
+            "kind": row["kind"] or kind_for_category(row["category"]), "created": False}
+    return held, (row["subject"], first["message"] if first else None)
+
+
+def create_ticket(user_id: str, subject: str, message: str, category: str = "general", *,
+                  kind: str | None = None, client_token: str | None = None,
+                  context=None, server: dict | None = None, route_of=None) -> dict:
+    """Create a new support ticket with its first message. An unknown `category` is stored as 'general'; `kind`
+    defaults to what the category means (kind_for_category).
+
+    It takes the next member-facing number (support_ticket_numbers: AUTOINCREMENT, so a number is never handed
+    out twice, whatever was deleted since), and with `context` or `server` it stores the report_context row.
+    `context` is cleaned HERE (report_context.clean_context, with the caller's `route_of`: see failed_path
+    there), so no caller can store what the browser sent as it came. So are the words: a lone surrogate in the
+    subject or the message is replaced (support_notices.clean_typed), or the row could not be written. One
+    connection, one commit: a conversation never exists without its number or its first message.
+
+    `client_token` makes the send idempotent. ⛔ A TOKEN STANDS FOR ONE EXACT TEXT:
+      * the same member, the same token and the same words (subject and message, as stored): the first
+        conversation comes back with `created` False and nothing is written (a double tap, a retry after a
+        timeout whose first try did arrive);
+      * the same token and DIFFERENT words: these words are a new conversation, stored WITHOUT the token (the
+        unique index on (user_id, client_token) keeps holding), `created` True. ⚰️ Until 2026-12-23 they got the
+        first conversation back and were stored nowhere: a member's words, dropped without a sound.
+    Two sends racing each other are settled by that index, then by the same comparison."""
+    from api.services import report_context
+    from api.services.auth_db import ensure_support_ready
+    from api.services.support_notices import clean_typed
+    ensure_support_ready()            # start-up could not migrate: do it now, or SupportNotReady (a 503)
+    subject, message = clean_typed(subject), clean_typed(message)
     category = category if category in TICKET_CATEGORIES else "general"
+    kind = kind if kind in TICKET_KINDS else kind_for_category(category)
+    token = client_token or None
     conn = get_connection()
     try:
-        conn.execute(
-            "INSERT INTO support_tickets (id, user_id, subject, category) VALUES (?, ?, ?, ?)",
-            (ticket_id, user_id, subject, category),
-        )
-        conn.execute(
-            "INSERT INTO ticket_messages (id, ticket_id, sender_id, sender_role, message) VALUES (?, ?, ?, 'user', ?)",
-            (msg_id, ticket_id, user_id, message),
-        )
-        conn.commit()
+        if token:
+            held = _ticket_by_token(conn, user_id, token)
+            if held and held[1] == (subject, message):
+                return held[0]
+            if held:
+                token = None          # the token already stands for other words: these are kept, without it
+        while True:
+            ticket_id = str(uuid.uuid4())
+            msg_id = str(uuid.uuid4())
+            try:
+                public_no = conn.execute("INSERT INTO support_ticket_numbers DEFAULT VALUES").lastrowid
+                conn.execute(
+                    "INSERT INTO support_tickets (id, user_id, subject, category, public_no, kind, client_token) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (ticket_id, user_id, subject, category, public_no, kind, token),
+                )
+                conn.execute(
+                    "INSERT INTO ticket_messages (id, ticket_id, sender_id, sender_role, message) VALUES (?, ?, ?, 'user', ?)",
+                    (msg_id, ticket_id, user_id, message),
+                )
+                if context is not None or server is not None:
+                    cleaned = report_context.clean_context(context, route_of=route_of)
+                    cols = report_context.columns(cleaned)
+                    conn.execute(
+                        "INSERT INTO report_context (ticket_id, schema_v, page_path, page_name, symbol, timeframe, build_id,"
+                        " client_json, server_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (ticket_id, report_context.SCHEMA_V, cols["page_path"], cols["page_name"], cols["symbol"],
+                         cols["timeframe"], cols["build_id"], report_context.encoded(cleaned),
+                         json.dumps(server if isinstance(server, dict) else {}, ensure_ascii=True, separators=(",", ":"))),
+                    )
+                conn.commit()
+                break
+            except sqlite3.IntegrityError:
+                # The same token, sent twice at once: the other send won the index. Ours is undone. The same
+                # words: theirs is the answer. Other words: ours goes in again without the token.
+                conn.rollback()
+                held = _ticket_by_token(conn, user_id, token) if token else None
+                if not held:
+                    raise
+                if held[1] == (subject, message):
+                    return held[0]
+                token = None
         # Return the message_id too — the frontend uses it as the target for
         # image attachment uploads on the new-ticket form.
         return {"id": ticket_id, "subject": subject, "category": category,
-                "status": "open", "message_id": msg_id}
+                "status": "open", "message_id": msg_id, "public_no": public_no, "kind": kind, "created": True}
     finally:
         conn.close()
 
 
+_CLOSED_WORD = {"fixed": "Fixed", "planned": "Planned", "not_planned": "Not planned"}
+
+
+def member_status_word(status, outcome, seen_at, last_sender, has_admin_reply) -> str:
+    """The ONE word a member reads for where their report stands. The first rule that matches wins. Pure.
+
+    ⛔ The server derives it and the pages print it: a page that mapped `status` to words itself would be a second
+    authority, and a member must never read "ticket", "resolved" or "in progress" from us."""
+    if status == "resolved":
+        return _CLOSED_WORD.get(outcome, "Answered")     # the member closed it, an old row, or closed as answered
+    if last_sender == "admin":
+        return "We replied"
+    if status == "in_progress" or has_admin_reply:
+        return "Looking into it"
+    if seen_at:
+        return "Seen"
+    return "Sent"
+
+
+# ⛔ WHAT A MEMBER'S OWN JSON CARRIES, KEY BY KEY. A whitelist: exactly what app/src/pages/Support.jsx (the only
+# reader; app/src/components/help reads the report route's own answer and the unread count) reads from each
+# shape, and nothing a later column or join adds. ⚰️ Until 2026-12-23 the row went out whole less two keys, so
+# the member's browser held seen_at, priority, user_id, the outcome's raw word, and the address of whichever
+# admin replied. tests/test_support_reports.py pins each set with ==, so a new key is a decision, not a leak.
+# (admin_seen_at and resolved_by ARE read: "Seen by support" under the member's last message, and "You marked
+# this solved". status_note is on the thread as well as the list because the four member fields are one contract
+# for both shapes (spec-r2, section D): the thread page does not print it today.)
+MEMBER_LIST_FIELDS = ("id", "subject", "status", "kind", "public_no", "status_word", "status_note", "updated_at",
+                      "unread", "last_sender", "last_message")
+MEMBER_TICKET_FIELDS = ("id", "subject", "category", "status", "kind", "public_no", "status_word", "status_note",
+                        "created_at", "updated_at", "resolved_by", "rating", "admin_seen_at")
+MEMBER_MESSAGE_FIELDS = ("id", "message", "sender_role", "display_name", "created_at")
+
+
+def _member_words(ticket: dict, last_sender, has_admin_reply) -> dict:
+    """The four member fields (kind, public_no, status_word, status_note) worked out on a support_tickets row, in
+    place. The row keeps its other columns: the routes read them. What is SENT is _for_member's."""
+    if ticket.get("kind") not in TICKET_KINDS:           # a row an older writer made since the last migration
+        ticket["kind"] = kind_for_category(ticket.get("category"))
+    ticket.setdefault("public_no", None)
+    ticket["status_word"] = member_status_word(
+        ticket.get("status"), ticket.get("outcome"), ticket.get("seen_at"), last_sender, bool(has_admin_reply))
+    closed_with_a_reason = ticket.get("status") == "resolved" and ticket.get("outcome") in IDEA_OUTCOMES
+    ticket["status_note"] = (ticket.get("outcome_reason") or None) if closed_with_a_reason else None
+    return ticket
+
+
+def _for_member(row: dict, fields: tuple) -> dict:
+    """A row as its member gets it: the listed keys and no other."""
+    return {key: row.get(key) for key in fields}
+
+
+def _message_for_member(message: dict) -> dict:
+    """One message of a member's own thread. Ours carries the name the page prints beside "UCT support" and
+    never an address: not the admin's email, and not a display name that is one (some people type theirs).
+    The member's own messages read "You" on the page, so they carry no name at all."""
+    out = _for_member(message, MEMBER_MESSAGE_FIELDS)
+    name = str(out.get("display_name") or "").strip()
+    out["display_name"] = name if (message.get("sender_role") == "admin" and name and "@" not in name) else None
+    return out
+
+
+def member_thread(thread: dict) -> dict:
+    """What a member's own thread route answers: get_ticket_thread(ticket_id, user_id=...) cut to the whitelist."""
+    return {"ticket": _for_member(thread["ticket"], MEMBER_TICKET_FIELDS),
+            "messages": [_message_for_member(m) for m in thread.get("messages") or []]}
+
+
 def get_user_tickets(user_id: str) -> list[dict]:
-    """Get all tickets for a user with last message preview and unread admin reply indicator."""
+    """A member's own conversations, newest first, as they are sent: MEMBER_LIST_FIELDS and no other key (the
+    member fields public_no, kind, status_word and status_note, the last message's preview and who wrote it,
+    and whether we wrote since they last looked)."""
     conn = get_connection()
     try:
         rows = conn.execute(
@@ -1518,18 +1687,25 @@ def get_user_tickets(user_id: str) -> list[dict]:
             "(SELECT message FROM ticket_messages WHERE ticket_id = t.id AND sender_role != 'note' ORDER BY created_at DESC, rowid DESC LIMIT 1) as last_message, "
             "(SELECT sender_role FROM ticket_messages WHERE ticket_id = t.id AND sender_role != 'note' ORDER BY created_at DESC, rowid DESC LIMIT 1) as last_sender, "
             "EXISTS (SELECT 1 FROM ticket_messages a WHERE a.ticket_id = t.id AND a.sender_role = 'admin' "
-            "        AND a.created_at > COALESCE(t.member_seen_at, '')) as unread "
+            "        AND a.created_at > COALESCE(t.member_seen_at, '')) as unread, "
+            # Have we ever answered: with last_sender it decides "We replied" and "Looking into it".
+            "EXISTS (SELECT 1 FROM ticket_messages r WHERE r.ticket_id = t.id AND r.sender_role = 'admin') as has_admin_reply "
             "FROM support_tickets t WHERE t.user_id = ? ORDER BY t.updated_at DESC",
             (user_id,),
         ).fetchall()
-        return [dict(r) for r in rows]
+        tickets = [dict(r) for r in rows]
+        return [_for_member(_member_words(t, t.get("last_sender"), t.get("has_admin_reply")), MEMBER_LIST_FIELDS)
+                for t in tickets]
     finally:
         conn.close()
 
 
 def get_ticket_thread(ticket_id: str, user_id: str = None) -> dict | None:
-    """Get a ticket with all messages. If user_id provided, verify ownership, and leave out the team's internal notes
-    (a member's view never carries them)."""
+    """Get a ticket with all messages. If user_id provided, verify ownership, leave out the team's internal notes
+    (a member's view never carries them), and work out the member's words on the ticket (_member_words).
+
+    ⛔ This is the ROUTES' read: whole rows, because they need columns a member is never sent (whose message a
+    picture hangs under, the last rating, the seen stamps). What a member is SENT is member_thread(this)."""
     conn = get_connection()
     try:
         ticket = conn.execute(
@@ -1548,7 +1724,75 @@ def get_ticket_thread(ticket_id: str, user_id: str = None) -> dict | None:
             "ORDER BY tm.created_at ASC, tm.rowid ASC",
             (ticket_id,),
         ).fetchall()
-        return {"ticket": dict(ticket), "messages": [dict(m) for m in messages]}
+        ticket, messages = dict(ticket), [dict(m) for m in messages]
+        if user_id:
+            roles = [m.get("sender_role") for m in messages]            # notes are already left out
+            _member_words(ticket, roles[-1] if roles else None, "admin" in roles)
+        return {"ticket": ticket, "messages": messages}
+    finally:
+        conn.close()
+
+
+def _report_picture_said(ticket_id: str, stored, flags: str) -> dict | None:
+    """`picture` in the admin's "What was sent" (Release 3). `stored` is the ticket_attachments row the report
+    points at, or None. Three answers:
+      * a stored picture: where it is, its size, whether the member's amounts were hidden in it
+        (`amounts_hidden`) and whether it is a picture of the page or one the member chose (`source`);
+      * {"expired": True, ...}: it was deleted 180 days after the conversation closed
+        (support_attachments.sweep_expired), and what it was is still said;
+      * None: the report never had one, or the member took it off again."""
+    words = {f for f in (flags or "").split(",") if f}
+    what = {"amounts_hidden": "redacted" in words, "source": "chosen" if "chosen" in words else "page"}
+    if stored:
+        return {"id": stored["id"], "url": f"/api/auth/tickets/{ticket_id}/attachments/{stored['filename']}",
+                "width": stored["width"], "height": stored["height"], "bytes": stored["bytes"], **what}
+    if "expired" in words:
+        return {"expired": True, **what}
+    return None
+
+
+def get_report_context(ticket_id: str) -> dict | None:
+    """What was sent with a report (the admin's "What was sent"): the page, symbol, timeframe and build as their
+    own values, `client` (what the browser sent, cleaned), `server` (what we attached) and `picture`
+    (_report_picture_said). None for a conversation that has no context row (everything before Release 2, and
+    what the team opens itself)."""
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT page_path, page_name, symbol, timeframe, build_id, client_json, server_json, flags, attachment_id "
+            "FROM report_context WHERE ticket_id = ?", (ticket_id,)).fetchone()
+        # A pointer whose row is gone (or is on another conversation) reads as no picture.
+        stored = conn.execute(
+            "SELECT id, filename, width, height, bytes FROM ticket_attachments WHERE id = ? AND ticket_id = ?",
+            (row["attachment_id"], ticket_id)).fetchone() if row and row["attachment_id"] else None
+    finally:
+        conn.close()
+    if not row:
+        return None
+
+    def _dict(text) -> dict:
+        try:
+            value = json.loads(text or "{}")
+        except (TypeError, ValueError):
+            return {}
+        return value if isinstance(value, dict) else {}
+
+    return {"page_path": row["page_path"], "page_name": row["page_name"], "symbol": row["symbol"],
+            "timeframe": row["timeframe"], "build_id": row["build_id"],
+            "client": _dict(row["client_json"]), "server": _dict(row["server_json"]), "flags": row["flags"] or "",
+            "picture": _report_picture_said(ticket_id, stored, row["flags"] or "")}
+
+
+def mark_ticket_first_seen(ticket_id: str) -> None:
+    """The first time a real admin opened the conversation: what the member's "Seen" is read from. Written once
+    and never moved (admin_seen_at is rewritten on every read), and `updated_at` stays put: being read is not
+    news. The caller keeps the smoke account away from it."""
+    from api.services.auth_db import ensure_support_ready
+    ensure_support_ready()            # seen_at is Release 2's column: see create_ticket
+    conn = get_connection()
+    try:
+        conn.execute("UPDATE support_tickets SET seen_at = CURRENT_TIMESTAMP WHERE id = ? AND seen_at IS NULL", (ticket_id,))
+        conn.commit()
     finally:
         conn.close()
 
@@ -1591,11 +1835,12 @@ def rate_ticket(ticket_id: str, rating: int, comment: str = "") -> dict:
     """The member's rating of how we handled a resolved conversation (3 great, 2 okay, 1 not good)."""
     if rating not in RATINGS:
         raise ValueError("rating must be 1, 2 or 3")
+    from api.services.support_notices import clean_typed
     conn = get_connection()
     try:
         conn.execute(
             "UPDATE support_tickets SET rating = ?, rating_comment = ?, rated_at = CURRENT_TIMESTAMP WHERE id = ?",
-            (rating, (comment or "").strip()[:2000] or None, ticket_id),
+            (rating, clean_typed(comment).strip()[:2000] or None, ticket_id),
         )
         conn.commit()
         return {"ok": True, "rating": rating}
@@ -1709,7 +1954,8 @@ def member_support_context(user_id: str, exclude_ticket: str | None = None) -> d
             "SELECT plan, status FROM subscriptions WHERE user_id = ? ORDER BY created_at DESC LIMIT 1", (user_id,)
         ).fetchone()
         others = conn.execute(
-            "SELECT id, subject, status, created_at, rating FROM support_tickets WHERE user_id = ? AND id != ? "
+            # public_no: the drawer names each one by the number its member quotes ("R-1042").
+            "SELECT id, subject, status, created_at, rating, public_no FROM support_tickets WHERE user_id = ? AND id != ? "
             "ORDER BY created_at DESC LIMIT 10",
             (user_id, exclude_ticket or ""),
         ).fetchall()
@@ -1734,6 +1980,8 @@ def list_saved_replies() -> list[dict]:
 
 
 def create_saved_reply(title: str, body: str, created_by: str) -> dict:
+    from api.services.support_notices import clean_typed
+    title, body = clean_typed(title), clean_typed(body)
     rid = str(uuid.uuid4())
     conn = get_connection()
     try:
@@ -1756,7 +2004,10 @@ def delete_saved_reply(reply_id: str) -> bool:
 
 
 def add_ticket_message(ticket_id: str, sender_id: str, message: str, sender_role: str = "user") -> dict:
-    """Add a message to a ticket thread and update ticket timestamp."""
+    """Add a message to a ticket thread and update ticket timestamp. The words are cleaned on the way in
+    (support_notices.clean_typed): a lone surrogate could not be written, or sent back."""
+    from api.services.support_notices import clean_typed
+    message = clean_typed(message)
     msg_id = str(uuid.uuid4())
     conn = get_connection()
     try:
@@ -1775,20 +2026,40 @@ def add_ticket_message(ticket_id: str, sender_id: str, message: str, sender_role
         conn.close()
 
 
-def update_ticket_status(ticket_id: str, status: str, priority: str = None, resolved_by: str = "admin") -> dict:
-    """Update ticket status and optionally priority. `resolved_by` records who closed it ('admin' or 'member')."""
+def update_ticket_status(ticket_id: str, status: str, priority: str = None, resolved_by: str = "admin", *,
+                         outcome: str | None = None, outcome_reason: str | None = None) -> dict:
+    """Update ticket status and optionally priority. `resolved_by` records who closed it ('admin' or 'member').
+
+    `outcome` (OUTCOMES) is how the team closed it, with `outcome_reason` for planned / not planned. Both live
+    only on a closed conversation: any status but 'resolved' clears them (a member's reply reopens it, and the
+    word they read must not stay "Fixed"). Closing again without naming an outcome keeps the one it has."""
+    from api.services.auth_db import ensure_support_ready
+    from api.services.support_notices import clean_typed
+    ensure_support_ready()            # outcome and outcome_reason are Release 2's columns: see create_ticket
+    outcome_reason = clean_typed(outcome_reason) if outcome_reason else outcome_reason
     who = resolved_by if status == "resolved" else None
     conn = get_connection()
     try:
+        if status != "resolved":
+            outcome = outcome_reason = None
+        elif outcome is None:
+            was = conn.execute("SELECT status, outcome, outcome_reason FROM support_tickets WHERE id = ?", (ticket_id,)).fetchone()
+            if was and was["status"] == "resolved":
+                outcome, outcome_reason = was["outcome"], was["outcome_reason"]
+        if outcome is None:
+            outcome_reason = None
+        reason = (outcome_reason or "")[:OUTCOME_REASON_MAX] or None
         if priority:
             conn.execute(
-                "UPDATE support_tickets SET status = ?, priority = ?, resolved_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                (status, priority, who, ticket_id),
+                "UPDATE support_tickets SET status = ?, priority = ?, resolved_by = ?, outcome = ?, outcome_reason = ?, "
+                "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (status, priority, who, outcome, reason, ticket_id),
             )
         else:
             conn.execute(
-                "UPDATE support_tickets SET status = ?, resolved_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                (status, who, ticket_id),
+                "UPDATE support_tickets SET status = ?, resolved_by = ?, outcome = ?, outcome_reason = ?, "
+                "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (status, who, outcome, reason, ticket_id),
             )
         conn.commit()
         return {"ok": True}
@@ -1805,44 +2076,75 @@ _WAITING_SINCE_SQL = (
     "    AND m.created_at > COALESCE((SELECT MAX(a.created_at) FROM ticket_messages a"
     "                                 WHERE a.ticket_id = t.id AND a.sender_role = 'admin'), ''))"
 )
+# Release 5: a report an admin account filed is never waiting on us. The owner's own reports go to the
+# developers' queue, and without this every one of them would sit in the digest and the overdue alarm for good.
+# The same test answered_within_business_day makes. It needs the reporter's row joined as `u`.
+_NOT_AN_ADMINS_OWN = "COALESCE(u.role, '') != 'admin'"
 
 
-def get_all_tickets(status_filter: str = None, limit: int = 200) -> list[dict]:
-    """Admin: get all tickets with user info."""
+def _with_handoff_marks(tickets: list[dict]) -> list[dict]:
+    """Release 5: each row of the admin list says where its hand-off to the developers stands: `handoff_state`
+    (None when it was never sent), `handoff_at` (that state's stamp) and `handoff_self` (an admin's own
+    report). The stored JSON is never sent. A hand-off store that cannot be read costs the marks, never the list."""
+    try:
+        from api.services import support_handoff       # it imports this module
+        marks = support_handoff.list_marks()
+    except Exception:  # noqa: BLE001
+        marks = {}
+    for ticket in tickets:
+        ticket.update(marks.get(ticket["id"]) or {"handoff_state": None, "handoff_at": None, "handoff_self": False})
+    return tickets
+
+
+def get_all_tickets(status_filter: str = None, limit: int = 200, public_no: int | None = None) -> list[dict]:
+    """Admin: get all tickets with user info.
+
+    `public_no`: the ONE conversation with that member-facing number, in the same row shape, or nothing. It looks
+    at every conversation, whatever its status and however old: a number a member quotes must find it, and the
+    list's newest `limit` is the first thing to have dropped it. `status_filter` and `limit` are not applied."""
+    if public_no is not None and not (isinstance(public_no, int) and not isinstance(public_no, bool)
+                                      and 0 < public_no < 2 ** 53):
+        return []                     # no conversation has it (and SQLite cannot take an integer past 64 bits)
     conn = get_connection()
     try:
         query = (
             "SELECT t.*, u.email, u.display_name, "
             "(SELECT COUNT(*) FROM ticket_messages WHERE ticket_id = t.id AND sender_role != 'note') as message_count, "
             "(SELECT sender_role FROM ticket_messages WHERE ticket_id = t.id AND sender_role != 'note' ORDER BY created_at DESC, rowid DESC LIMIT 1) as last_sender, "
-            "CASE WHEN t.status != 'resolved' THEN " + _WAITING_SINCE_SQL + " END as waiting_since "
+            "CASE WHEN t.status != 'resolved' AND " + _NOT_AN_ADMINS_OWN + " THEN " + _WAITING_SINCE_SQL + " END as waiting_since "
             # LEFT JOIN (not INNER) so a ticket whose user row is missing — e.g. a
             # deleted account that left an orphaned row — still surfaces in the admin
             # list instead of silently vanishing. Matches get_ticket_thread/get_user_tickets.
             "FROM support_tickets t LEFT JOIN users u ON t.user_id = u.id "
         )
         params = []
-        if status_filter:
+        if public_no is not None:
+            query += " WHERE t.public_no = ? "
+            params.append(public_no)
+        elif status_filter:
             query += " WHERE t.status = ? "
             params.append(status_filter)
         query += " ORDER BY t.updated_at DESC LIMIT ?"
-        params.append(limit)
+        params.append(1 if public_no is not None else limit)
         rows = conn.execute(query, params).fetchall()
-        return [dict(r) for r in rows]
+        tickets = [dict(r) for r in rows]
     finally:
         conn.close()
+    return _with_handoff_marks(tickets)
 
 
 def get_waiting_tickets() -> list[dict]:
     """Admin: every unresolved conversation that is waiting on us, longest wait first. The same test as
     get_ticket_stats' `waiting` (one SQL fragment), and no LIMIT: the oldest wait is the one that matters, and the
-    admin list's newest 200 would be the first to drop it. Carries the member's display name, never their email."""
+    admin list's newest 200 would be the first to drop it. Carries the member's display name, never their email.
+    An admin's own report is never waiting (_NOT_AN_ADMINS_OWN)."""
     conn = get_connection()
     try:
         rows = conn.execute(
             "SELECT * FROM ("
-            "  SELECT t.id, t.subject, t.category, u.display_name, " + _WAITING_SINCE_SQL + " AS waiting_since"
-            "  FROM support_tickets t LEFT JOIN users u ON t.user_id = u.id WHERE t.status != 'resolved'"
+            "  SELECT t.id, t.subject, t.category, t.public_no, t.kind, u.display_name, " + _WAITING_SINCE_SQL + " AS waiting_since"
+            "  FROM support_tickets t LEFT JOIN users u ON t.user_id = u.id"
+            "  WHERE t.status != 'resolved' AND " + _NOT_AN_ADMINS_OWN +
             ") WHERE waiting_since IS NOT NULL ORDER BY waiting_since ASC"
         ).fetchall()
         return [dict(r) for r in rows]
@@ -1871,10 +2173,12 @@ def get_ticket_stats() -> dict:
         # It has waited since the member's FIRST message after that reply, not their latest: a member who writes
         # twice has not waited less. This is the number that says how members are being treated; a count of
         # "open" tickets cannot (an open ticket we answered an hour ago is not waiting on us).
+        # An admin's own report is never waiting (_NOT_AN_ADMINS_OWN).
         waiting, oldest = conn.execute(
             "SELECT COUNT(ws), MIN(ws) FROM ("
             "  SELECT " + _WAITING_SINCE_SQL + " AS ws"
-            "  FROM support_tickets t WHERE t.status != 'resolved'"
+            "  FROM support_tickets t LEFT JOIN users u ON t.user_id = u.id"
+            "  WHERE t.status != 'resolved' AND " + _NOT_AN_ADMINS_OWN +
             ")"
         ).fetchone()
     finally:

@@ -125,6 +125,7 @@ import { planLayoutUndo, layoutUndoDecision } from './layoutUndo'
 import { CUSTOM_RESIZE_HANDLES, clampWidgetsToRows, resolveResize, useBoardResize } from './boardResize'
 import { createAheadWrites, createBoardGroupSymsView, createGroupSymsStore } from './groupSymsStore'
 import ChartsTitleSync from './ChartsTitleSync'
+import ChartsReportContext from './ChartsReportContext'
 import { createGroupTfStore } from './groupTfStore'
 import { applyTfPresses, createTfPressQueue } from './tfPressQueue'
 import { afterPaint } from '../../utils/afterPaint'
@@ -5016,6 +5017,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
             board's ChartsTitleSync, so "Pick up where you left off" on the member's other devices read "Charts", never
             "NVDA 1D chart" (lib/places.js reads the detail this publishes). Renders nothing. */}
         <ChartsTitleSync store={groupSymsStore} active={!boardHidden} tf={placeTf} />
+        <ChartsReportContext active={!boardHidden} board={layoutTitle} />
         {gridMode ? (
           <div className={styles.workspace} data-charts-theme={chartsTheme} style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
             {/* Phone toolbar: an exit control, kept as a safety net.
@@ -5398,6 +5400,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     <WidgetDockContext.Provider value={widgetDock}>
       {/* the page title names the linked symbol: "Charts · QQQ" (renders nothing) */}
       <ChartsTitleSync store={groupSymsStore} active={!boardHidden} tf={placeTf} />
+      <ChartsReportContext active={!boardHidden} board={layoutTitle} />
       <div className={styles.workspace} data-charts-theme={chartsTheme} {...densityDom} style={boardHidden ? BOARD_HIDDEN_STYLE : undefined}>
         {!boardHidden && (<>
         {/* Workspace-level capture-hotkey hint (fixed: it answers a keypress

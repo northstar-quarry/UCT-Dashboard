@@ -80,3 +80,60 @@ def test_the_batch_is_read_again_after_ten_seconds(monkeypatch, fmp, keyed, cloc
 
 def test_the_boards_band_is_the_live_feeds_own():
     assert __import__("api.crypto_bars", fromlist=["x"]).LIVE_MAX_JUMP == crypto_live.MAX_JUMP
+
+
+# ── the first board after a quiet spell (2026-12-25) ─────────────────────────────────────
+
+def recorded(monkeypatch, prices, source="FMP"):
+    """What the all-day record holds: {pair: (price, move, received_at)}."""
+    monkeypatch.setattr(crypto_live, "latest", lambda pair, *a, **k: (
+        {"price": prices[pair][0], "change_pct": prices[pair][1], "as_of": prices[pair][2],
+         "received_at": prices[pair][2], "source": source} if pair in prices else None))
+
+
+def test_the_first_board_shows_the_recorded_prices_not_the_daily_lists(monkeypatch, fmp, keyed, clock):
+    top(monkeypatch, fmp)
+    batch(monkeypatch, [])
+    recorded(monkeypatch, {"BTCUSD": (49801.0, 1.25, clock.now - 3), "ETHUSD": (1580.0, None, clock.now - 3)})
+    b = cb.board()
+    rows = {r["pair"]: r for r in b["rows"]}
+    assert (rows["BTCUSD"]["price"], rows["BTCUSD"]["change_today_pct"]) == (49801.0, pytest.approx(1.25, abs=1e-3))
+    assert rows["BTCUSD"]["price_source"] == "fmp_live"
+    assert rows["ETHUSD"]["price"] == 1580.0 and rows["ETHUSD"]["change_today_pct"] is None
+    assert rows["SOLUSD"]["price_source"] == "coingecko_list"      # not recorded: said plainly, as before
+    assert b["quotes_as_of"] is None                               # one row is still the list's
+    assert [n for n, _f in cb._spawned_jobs] == ["crypto-board-quotes"]
+
+
+def test_a_batch_hours_old_gives_way_to_the_record_even_after_a_big_move(monkeypatch, fmp, keyed, clock):
+    loaded(monkeypatch, fmp)                                       # BTC 44,000
+    clock.now += 3 * 3600
+    recorded(monkeypatch, {"BTCUSD": (52000.0, 15.0, clock.now - 2)})     # 18% on: past the live band, and real
+    row = cb.board()["rows"][0]
+    assert row["price"] == 52000.0 and row["change_today_pct"] == pytest.approx(15.0, abs=1e-3)
+
+
+def test_a_board_priced_whole_from_the_record_says_the_records_age(monkeypatch, fmp, keyed, clock):
+    top(monkeypatch, fmp)
+    batch(monkeypatch, [])
+    pairs = [r["pair"] for r in cb.board()["rows"]]
+    recorded(monkeypatch, {p: (5.0, 0.0, clock.now - i) for i, p in enumerate(pairs)})
+    b = cb.board()
+    assert b["quotes_as_of"] == clock.now - (len(pairs) - 1)
+    assert all(r["price_source"] == "fmp_live" for r in b["rows"])
+
+
+def test_CONTROL_a_fresh_batch_keeps_its_band_and_its_time(monkeypatch, fmp, keyed, clock):
+    loaded(monkeypatch, fmp)
+    at = clock.now
+    clock.now += cb.OLD_S
+    recorded(monkeypatch, {"BTCUSD": (60000.0, 0.0, clock.now)})          # 36% off a batch that is current
+    b = cb.board()
+    assert b["rows"][0]["price"] == 44000.0 and b["quotes_as_of"] == at
+
+
+def test_CONTROL_coingeckos_stream_never_stands_in_for_the_batch(monkeypatch, fmp, keyed, clock):
+    top(monkeypatch, fmp)
+    batch(monkeypatch, [])
+    recorded(monkeypatch, {"BTCUSD": (49801.0, 1.25, clock.now)}, source="CoinGecko")
+    assert cb.board()["rows"][0]["price_source"] == "coingecko_list"

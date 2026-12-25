@@ -11,7 +11,7 @@ export default function DayDetailDrawer({ ds, day, onClose, onSelect }) {
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
   }, [onClose])
-  // Lock body scroll while open (also hides the floating orb/feedback FABs).
+  // Lock body scroll while open (also hides the floating voice orb).
   // Only when there's actually a day to show (empty-day clicks render null).
   useEffect(() => {
     if (!day) return undefined

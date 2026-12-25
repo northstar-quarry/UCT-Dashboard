@@ -3,10 +3,13 @@ Auth database — completely separate from existing databases.
 Uses /data/auth.db on Railway (persistent volume) or local ./data/auth.db.
 """
 
+import logging
 import os
 import sqlite3
 import threading
 import time
+
+_log = logging.getLogger(__name__)
 
 _DB_PATH = os.environ.get("AUTH_DB_PATH", "/data/auth.db")
 
@@ -1038,7 +1041,7 @@ def init_db():
         _migrate_journal_v2(conn)
 
         # Support conversations: read receipts, a member's own "solved", their rating, saved replies, feedback replies
-        _migrate_support(conn)
+        _bring_support_up_to_date(conn)
 
         # Pattern Recognition tables moved to their own DB 2026-07-16
         # (api/services/pattern_engine/pattern_db.py — patterns.db). The hourly
@@ -1051,9 +1054,144 @@ def init_db():
         conn.close()
 
 
-def _migrate_support(conn):
+# ── Start-up, and what happens when it did not work ─────────────────────────
+#
+# ⚰️ Until 2026-12-23 start-up ran init_db() once inside `try / except: print(... non-fatal)`. One "database is
+# locked" while the jobs process was starting beside it, and the web process served for the rest of its life
+# without the support tables: every new report answered 500 ("no such table: support_ticket_numbers") and nobody
+# was told. Three things now stand between a bad start and a member:
+#   1. `init_db_at_startup` tries more than once and logs an ERROR that names what failed;
+#   2. `ensure_support_ready`, called by the support write paths, runs the (idempotent) support migration again
+#      when start-up never finished it. Once it has, the call is one comparison;
+#   3. when that fails too it raises `SupportNotReady`, which the app answers with a 503 a member can read.
+_STARTUP_TRIES = 3
+_STARTUP_WAITS_S = (1.0, 2.0)      # between tries: three seconds of waiting in all
+_STARTUP_BUDGET_S = 12.0           # no further try once start-up has spent this long: the boot is not held
+
+# The database file whose support tables are known to be up to date, or None. ⛔ The file, not a bare True: the
+# tests (and a restore) point _DB_PATH at another file, and "ready" must not travel with the process to it.
+_SUPPORT_READY_FOR = None
+_SUPPORT_HEAL_LOCK = threading.Lock()
+_SUPPORT_HEAL_WAIT_S = 10.0        # a request waits this long for the request ahead of it to finish the migration
+_SUPPORT_HEAL_GAP_S = 5.0          # after a failed try, how long before the next request may try again
+_support_heal_failed = None        # (database file, time.monotonic()) of the last try that failed
+
+
+class SupportNotReady(RuntimeError):
+    """The support tables are not up to date and could not be made so: nothing can be saved right now."""
+
+
+def _what_failed(e: BaseException) -> str:
+    """"OperationalError: database is locked (in _migrate_support_reports)": the error, and the last function
+    of this module it came through, which is the step that failed."""
+    where, tb = "", e.__traceback__
+    while tb is not None:
+        if tb.tb_frame.f_globals.get("__name__") == __name__:
+            where = tb.tb_frame.f_code.co_name
+        tb = tb.tb_next
+    return f"{type(e).__name__}: {e}" + (f" (in {where})" if where else "")
+
+
+def init_db_at_startup(sleep=time.sleep) -> bool:
+    """What start-up calls instead of a bare init_db(). Never raises: the process still has to come up, because
+    most of the app does not need what failed. True when the database is ready.
+
+    Up to three tries, one then two seconds apart, and none started once twelve seconds have gone (a locked
+    database is already waited for inside the migration: see _alter_with_retry and _migrate_support_reports).
+    Every failure is one ERROR line naming the error and the step."""
+    started = time.monotonic()
+    for attempt in range(1, _STARTUP_TRIES + 1):
+        try:
+            init_db()
+        except Exception as e:  # noqa: BLE001 -- start-up reports it and goes on
+            wait = _STARTUP_WAITS_S[min(attempt, len(_STARTUP_WAITS_S)) - 1]
+            again = attempt < _STARTUP_TRIES and time.monotonic() - started + wait <= _STARTUP_BUDGET_S
+            _log.error(
+                "[startup] auth database init FAILED (try %d of %d): %s. %s", attempt, _STARTUP_TRIES, _what_failed(e),
+                f"Trying again in {wait:g}s" if again else
+                "Giving up for this start. The app serves; a new report or conversation runs the support migration"
+                " again and answers 503 until it works")
+            if not again:
+                return False
+            sleep(wait)
+        else:
+            if attempt > 1:
+                _log.warning("[startup] auth database init worked on try %d", attempt)
+            return True
+    return False
+
+
+def support_ready() -> bool:
+    """True when the support tables of the database in use are known to be up to date."""
+    return _SUPPORT_READY_FOR == _DB_PATH
+
+
+def _bring_support_up_to_date(conn, sleep=time.sleep, tries=None) -> None:
+    """The support migration, and the note that it finished. The ONE place that note is written."""
+    global _SUPPORT_READY_FOR, _support_heal_failed
+    _migrate_support(conn, sleep, tries)
+    _SUPPORT_READY_FOR = _DB_PATH
+    _support_heal_failed = None
+
+
+def ensure_support_ready() -> None:
+    """Called first by everything that writes what the support migration made (a new report or conversation, an
+    outcome, the first "seen"). Ready: one comparison. Not ready (start-up could not migrate): run the migration
+    now, on this request, and go on. Still not possible: SupportNotReady, which the app answers with a 503.
+
+    One request migrates at a time; the others wait up to ten seconds for it, then find it done. A locked
+    database gets ONE try here (three seconds, get_connection's wait), not start-up's five, and after a failed
+    try the next five seconds of requests are refused without trying, so a stuck database is not also queued on."""
+    if _SUPPORT_READY_FOR == _DB_PATH:
+        return
+    global _support_heal_failed
+    if not _SUPPORT_HEAL_LOCK.acquire(timeout=_SUPPORT_HEAL_WAIT_S):
+        raise SupportNotReady("the support tables are still being brought up to date")
+    try:
+        if _SUPPORT_READY_FOR == _DB_PATH:                    # the request ahead of this one did it
+            return
+        failed = _support_heal_failed
+        if failed and failed[0] == _DB_PATH and time.monotonic() - failed[1] < _SUPPORT_HEAL_GAP_S:
+            raise SupportNotReady("the support tables could not be brought up to date a moment ago")
+        try:
+            conn = get_connection()
+            try:
+                _bring_support_up_to_date(conn, tries=1)
+            finally:
+                conn.close()
+        except Exception as e:  # noqa: BLE001 -- whatever it was, the answer is "not now", never a traceback
+            _support_heal_failed = (_DB_PATH, time.monotonic())
+            _log.error("[auth] support tables are NOT ready and a request could not migrate them: %s", _what_failed(e))
+            raise SupportNotReady(_what_failed(e)) from e
+        _log.warning("[auth] support tables migrated by a request: start-up had not finished it")
+    finally:
+        _SUPPORT_HEAL_LOCK.release()
+
+
+def _alter_with_retry(conn, statement: str, sleep=time.sleep, tries=None) -> None:
+    """One ADD COLUMN. A locked database is tried again the way the backfill below is (five tries, a second
+    apart, then the error); a column the other process added first is not an error."""
+    tries = _REPORTS_LOCK_TRIES if tries is None else tries
+    for attempt in range(tries):
+        try:
+            conn.execute(statement)
+            return
+        except sqlite3.OperationalError as e:
+            said = str(e).lower()
+            # The web and jobs processes start together: the other one added it between the look and the ALTER.
+            if "duplicate column name" in said:
+                return
+            if "locked" not in said or attempt == tries - 1:
+                raise
+            sleep(_REPORTS_LOCK_WAIT_S)
+
+
+def _migrate_support(conn, sleep=time.sleep, tries=None):
     """Additive columns and one table for the support conversation (2026-12-10). Every column is nullable or defaulted,
-    so an older writer still produces correct rows."""
+    so an older writer still produces correct rows. Release 2 (2026-12-23) adds what a report needs: a member-facing
+    number, a kind, an outcome, a write-once "seen", the draft's token, and the report_context table.
+
+    Safe to run any number of times (init_db runs it at every start, ensure_support_ready when start-up failed)."""
     adds = [
         ("support_tickets", "member_seen_at", "TIMESTAMP"),   # when the member last read the thread
         ("support_tickets", "admin_seen_at", "TIMESTAMP"),    # when the team last read it
@@ -1064,17 +1202,150 @@ def _migrate_support(conn):
         ("feedback", "kind", "TEXT"),                         # idea | bug | praise | other
         ("feedback", "status", "TEXT DEFAULT 'new'"),         # new | replied
         ("feedback", "ticket_id", "TEXT"),                    # the conversation a reply opened
+        ("support_tickets", "public_no", "INTEGER"),          # member-facing number, from 1001, never reused
+        ("support_tickets", "kind", "TEXT"),                  # problem | idea | question | message
+        ("support_tickets", "outcome", "TEXT"),               # fixed | answered | planned | not_planned
+        ("support_tickets", "outcome_reason", "TEXT"),        # the line sent with planned / not_planned (first 300 characters)
+        ("support_tickets", "seen_at", "TIMESTAMP"),          # first time a real admin opened it; written once
+        ("support_tickets", "client_token", "TEXT"),          # the draft's idempotency token
     ]
     for table, col, decl in adds:
         cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
         if col not in cols:
-            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+            _alter_with_retry(conn, f"ALTER TABLE {table} ADD COLUMN {col} {decl}", sleep, tries)
     conn.execute(
         "CREATE TABLE IF NOT EXISTS support_saved_replies ("
         " id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, created_by TEXT,"
         " created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"
     )
     conn.commit()
+    _migrate_support_reports(conn, sleep, tries)
+
+
+# Release 2 ("Report a problem, from the page it happened on"). What the browser sent with a report and what the
+# server attached, one row per conversation. ⛔ Declared ON DELETE CASCADE on the ticket: that key is what the
+# account deletion's walk follows (api/routers/auth.py, _delete_dependents), so the row leaves with its ticket.
+_REPORT_CONTEXT_DDL = """
+CREATE TABLE IF NOT EXISTS report_context (
+    ticket_id     TEXT PRIMARY KEY REFERENCES support_tickets(id) ON DELETE CASCADE,
+    schema_v      INTEGER NOT NULL DEFAULT 1,
+    page_path     TEXT NOT NULL DEFAULT '',
+    page_name     TEXT NOT NULL DEFAULT '',
+    symbol        TEXT NOT NULL DEFAULT '',
+    timeframe     TEXT NOT NULL DEFAULT '',
+    build_id      TEXT NOT NULL DEFAULT '',
+    client_json   TEXT NOT NULL DEFAULT '{}',   -- what the browser sent, cleaned (report_context.clean_context), at most 8192 bytes
+    server_json   TEXT NOT NULL DEFAULT '{}',   -- what the server attached (report_context.server_context)
+    attachment_id TEXT,                          -- R3: the picture (ticket_attachments.id)
+    flags         TEXT NOT NULL DEFAULT '',      -- R3: comma list, for example picture,redacted
+    payload_json  TEXT,                          -- R4: bar values
+    handoff_json  TEXT,                          -- R5: developer hand-off
+    created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+)
+"""
+
+# Release 6 (Discord /report and the weekly "What's new"). Three tables, made inside the same guarded transaction as
+# the report tables (_migrate_support_reports). Additive, and safe to run any number of times.
+# ⛔ discord_reports holds NO app account id and has no column named user_id: there is no link between a Discord
+# person and a member, so an account deletion cannot and does not touch it. Who marked a row is written to the
+# activity log, never to the table. Its rows are deleted by age (api/services/discord_reports.py, sweep).
+# whats_new_weeks and whats_new_entries hold product news and nothing about a member: kept.
+_RELEASE_6_DDL = (
+    """
+CREATE TABLE IF NOT EXISTS discord_reports (
+    id              TEXT PRIMARY KEY,
+    public_no       INTEGER NOT NULL UNIQUE,          -- from support_ticket_numbers, the same sequence as app reports
+    kind            TEXT NOT NULL DEFAULT 'problem',  -- problem | idea | question
+    words           TEXT NOT NULL,                    -- as typed, at most 1500 characters
+    discord_user_id TEXT NOT NULL,
+    discord_name    TEXT NOT NULL DEFAULT '',         -- the display name at the time, at most 80
+    guild_id        TEXT NOT NULL DEFAULT '',
+    channel_id      TEXT NOT NULL DEFAULT '',
+    interaction_id  TEXT UNIQUE,                      -- a repeat of the same submit stores nothing new
+    status          TEXT NOT NULL DEFAULT 'new',      -- new | no_reply | handled
+    marked_at       TIMESTAMP,
+    created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+)
+""",
+    "CREATE INDEX IF NOT EXISTS idx_discord_reports_user ON discord_reports(discord_user_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_discord_reports_status ON discord_reports(status, created_at)",
+    """
+CREATE TABLE IF NOT EXISTS whats_new_weeks (
+    week         TEXT PRIMARY KEY,                    -- the Monday of the week in Eastern time, YYYY-MM-DD
+    status       TEXT NOT NULL DEFAULT 'draft',       -- draft | published
+    published_at TIMESTAMP,
+    discord_at   TIMESTAMP,                           -- when the Discord post went out; at most once
+    created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+)
+""",
+    """
+CREATE TABLE IF NOT EXISTS whats_new_entries (
+    id         TEXT PRIMARY KEY,
+    week       TEXT NOT NULL REFERENCES whats_new_weeks(week) ON DELETE CASCADE,
+    grp        TEXT NOT NULL,                         -- new | improved | fixed
+    line       TEXT NOT NULL,                         -- one plain line, 3 to 160 characters
+    credit     INTEGER NOT NULL DEFAULT 0,            -- 1 shows "from a member's report"; never a name
+    source     TEXT NOT NULL DEFAULT 'owner',         -- owner | session
+    ref        TEXT NOT NULL DEFAULT '',              -- private note such as "R-1042" or "PR 6301"; never sent to members
+    position   INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+)
+""",
+    "CREATE INDEX IF NOT EXISTS idx_whats_new_entries_week ON whats_new_entries(week, grp, position)",
+)
+
+# The first number a member ever sees is 1001: the numbers table is seeded with 1000.
+TICKET_NUMBER_SEED = 1000
+_REPORTS_LOCK_TRIES = 5
+_REPORTS_LOCK_WAIT_S = 1.0
+
+
+def _migrate_support_reports(conn, sleep=time.sleep, tries=None):
+    """Numbers, kinds, "seen" and the context table for reports. Safe to run any number of times, and safe when the
+    web and jobs processes start together: everything runs inside ONE `BEGIN IMMEDIATE`, so the second process
+    waits for the first, then finds nothing left to do. get_connection waits 3 seconds for a lock; a "database is
+    locked" is tried again, up to five times a second apart (`tries`: a request that heals a failed start gets
+    one), then raised (a process must not serve reports without their tables: see ensure_support_ready).
+
+    ⛔ The numbers come from an AUTOINCREMENT table, never MAX(public_no) + 1: after an account deletion removes
+    the newest conversation, MAX + 1 would hand its number to somebody else. The table holds integers only.
+
+    ⛔ "Seen" is NOT backfilled from admin_seen_at. Before Release 2 the smoke-test robot stamped admin_seen_at
+    too, so a conversation only a robot ever opened would tell its member "Seen". An old row starts with seen_at
+    empty and reads "We replied" when we did, otherwise "Sent" (auth_service.member_status_word): both true."""
+    tries = _REPORTS_LOCK_TRIES if tries is None else tries
+    for attempt in range(tries):
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            break
+        except sqlite3.OperationalError as e:
+            if "locked" not in str(e).lower() or attempt == tries - 1:
+                raise
+            sleep(_REPORTS_LOCK_WAIT_S)
+    try:
+        conn.execute("CREATE TABLE IF NOT EXISTS support_ticket_numbers (no INTEGER PRIMARY KEY AUTOINCREMENT)")
+        conn.execute("INSERT OR IGNORE INTO support_ticket_numbers (no) VALUES (?)", (TICKET_NUMBER_SEED,))
+        conn.execute(_REPORT_CONTEXT_DDL)
+        # Backfill, oldest first, so the conversation a member opened first has the lowest number. Each statement
+        # finds nothing on a second run.
+        unnumbered = conn.execute(
+            "SELECT id FROM support_tickets WHERE public_no IS NULL ORDER BY created_at ASC, rowid ASC").fetchall()
+        for (ticket_id,) in unnumbered:
+            no = conn.execute("INSERT INTO support_ticket_numbers DEFAULT VALUES").lastrowid
+            conn.execute("UPDATE support_tickets SET public_no = ? WHERE id = ?", (no, ticket_id))
+        conn.execute(
+            "UPDATE support_tickets SET kind = CASE category WHEN 'bug' THEN 'problem' WHEN 'feature' THEN 'idea'"
+            " WHEN 'question' THEN 'question' ELSE 'message' END WHERE kind IS NULL")
+        # Indexes last: the backfill above is what makes the first one possible on an existing table.
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_public_no ON support_tickets(public_no)")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_client_token ON support_tickets(user_id, client_token)")
+        for statement in _RELEASE_6_DDL:          # Release 6: Discord reports and the weekly "What's new"
+            conn.execute(statement)
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
 
 
 def _migrate_journal_v2(conn):

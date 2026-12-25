@@ -509,12 +509,16 @@ def test_the_header_shows_the_newest_price_between_two_full_quotes(monkeypatch, 
 # ── the refresh stays cheap ─────────────────────────────────────────────────────────────────────────────────
 
 def _slow_trim(series):
-    """The guard as it was written first: every bar judged in full."""
+    """The guard in full: every bar judged. A neighbour's own impossible wick is no witness (its body is)."""
+    def reach(n):
+        top, low = max(n["o"], n["c"]), min(n["o"], n["c"])
+        return (top if n["h"] >= top * cb.LONE_PRINT_X else n["h"]), (low if n["l"] * cb.LONE_PRINT_X <= low else n["l"])
+
     out = [dict(b) for b in series]
     for i in range(1, len(series) - 1):
-        b, near = series[i], (series[i - 1], series[i + 1])
-        hi = max(b["o"], b["c"], *(n["h"] for n in near))
-        lo = min(b["o"], b["c"], *(n["l"] for n in near))
+        b, near = series[i], (reach(series[i - 1]), reach(series[i + 1]))
+        hi = max(b["o"], b["c"], *(n[0] for n in near))
+        lo = min(b["o"], b["c"], *(n[1] for n in near))
         if b["h"] >= hi * cb.LONE_PRINT_X:
             out[i]["h"] = hi
         if b["l"] * cb.LONE_PRINT_X <= lo:

@@ -36,3 +36,15 @@ describe('CalendarHeader choices are dropdowns', () => {
     expect(onModeChange).toHaveBeenCalledWith('r')
   })
 })
+
+describe('CalendarHeader when the calendar did not load', () => {
+  const figures = (c) => [...c.querySelectorAll('[class*=statValue]')].map((e) => e.textContent)
+  it('shows a dash for every figure: a 0 would say there were no trades', () => {
+    const { container } = render(<CalendarHeader {...base} unread />)
+    expect(figures(container)).toEqual(['—', '—', '—', '—', '—', '—'])
+  })
+  it('CONTROL: a month that was read and holds nothing still says 0', () => {
+    const { container } = render(<CalendarHeader {...base} />)
+    expect(figures(container).slice(1, 4)).toEqual(['0', '0', '0'])
+  })
+})

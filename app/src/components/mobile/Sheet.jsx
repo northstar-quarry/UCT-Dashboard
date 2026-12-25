@@ -232,6 +232,9 @@ export default function Sheet({
     const onKey = (e) => {
       if (e.key === 'Escape') {
         if (!isTopmost()) return
+        // Docked beside a live page: Escape belongs to whatever the member is in over there (a menu, a search box, a
+        // chart drawing). The pane closes on it only when focus is inside the pane.
+        if (dockedRef.current && !panelRef.current?.contains(document.activeElement)) return
         e.stopPropagation()
         onCloseRef.current?.()
         return

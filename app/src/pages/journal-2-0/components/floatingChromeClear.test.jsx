@@ -46,7 +46,7 @@ describe('P1 — the Notebook’s confirm dialogs lock the page while open', () 
 })
 
 describe('the lock is the signal the floating buttons already read', () => {
-  it('useScrollLocked (what FloatingOrb and FeedbackWidget hide on) turns true while a confirm is open', async () => {
+  it('useScrollLocked (what FloatingOrb hides on) turns true while a confirm is open', async () => {
     const { result } = renderHook(() => useScrollLocked())
     expect(result.current).toBe(false)
     let view
@@ -56,13 +56,13 @@ describe('the lock is the signal the floating buttons already read', () => {
     await waitFor(() => expect(result.current).toBe(false))
   })
 
-  it('both floating buttons really do hide on that hook (read from their source)', () => {
+  // Release 2 of Help (2026-12-23): the feedback "?" was the second floating button here. It is deleted
+  // (components/FeedbackWidget.jsx), so the orb is the one left to hide.
+  it('the floating orb really does hide on that hook (read from its source)', () => {
     const here = dirname(fileURLToPath(import.meta.url))
     const orb = readFileSync(resolve(here, '../../../components/voice/FloatingOrb.jsx'), 'utf8')
-    const fb = readFileSync(resolve(here, '../../../components/FeedbackWidget.jsx'), 'utf8')
     // the orb's own actions sheet (opened from the orb) stays up over the lock; the orb itself hides (01d7093b9a)
     expect(orb).toMatch(/if \(scrollLocked && !inSession\) return (?:null|actionsOpen \? actionsSheet : null)$/m)
-    expect(fb).toMatch(/if \(scrollLocked && !mode\) return null/)
   })
 })
 
