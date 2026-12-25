@@ -22,6 +22,17 @@ What is pinned:
      sets the next build's room: the 12-25 holiday step (5,593 s) would have set a 3 h first-manifest cap; the need is
      the median of the quiet steps, so the 12-26 night's cap is master's normal-night one (~53 min);
   S1 the switch rig stops at once, naming the server, when the server's main manifest names no W / M.
+The review of #6493 (FIX FIRST), each with its mutants in ci/mutants/ffseed-wm-hold.json:
+  H4 a hold never keeps the old D into the next session (owner's ruling: zero stale charts beats speed): at 09:25 ET or
+     the extended open, whichever is sooner, the held manifest goes out AS IT IS (D without W / M), released before the
+     regular session's gate; a turn whose next turn would be too late releases it now; its W / M build stops there;
+  H5 FFSEED_WM_HOLD=0 releases a hold in place and drops its prune protection;
+  H6 its publish records its refusals (`note_refused`); a gated retry never replaces a hold mid-W / M;
+  H7 its base is checked and its manifest put under `_MANIFEST_LOCK`;  H8 the proofs and the journal removal follow it;
+  P2 the pre-warm never yields in a trading day's regular session, never imports the seed (bars-api), and has a switch;
+  R3 a resumed step is never timed;  R4 a journal is removed only once the manifest naming its packs is out;
+  R5 the journal key carries a digest of the deciding code;  R6 two records of a ticker merge, a torn line never glues
+     onto the next record, and FFSEED_WM_JOURNAL=0 turns the journal off.
 Synthetic data; the real bars.db (a private file), a stand-in bucket.
 """
 from __future__ import annotations
@@ -69,7 +80,8 @@ def test_h1_a_rebuild_whose_w_m_are_not_ready_is_held_then_published_with_them(n
     _not_in_budget(monkeypatch)
     m = ffseed.build_and_publish(asof=WED)
     assert night["said"] == [], "no manifest without W / M while devices hold the session's W / M"
-    assert m == held and json.loads(night["r2"][LATEST]) == held, "devices keep the build they hold"
+    assert json.loads(night["r2"][LATEST]) == held, "devices keep the build they hold"
+    assert m == {**held, "held_build": BUILD}, "the caller is told what devices keep, and which build is held"
     assert ffseed.held_build() == BUILD
     # the step builds them and publishes ONE manifest: D, W and M of the new build together
     assert ffseed.wm_step(AFTER) is True
@@ -300,17 +312,22 @@ def test_r2c_the_step_writes_its_journal_and_resumes_it(r2, monkeypatch, tmp_pat
 
 
 # ---- P: the pre-warm yields ---------------------------------------------------------------------------------------------
-def test_p1_the_refresh_pass_yields_to_a_seed_build_for_a_bounded_time(capsys):
+HOLIDAY = datetime(2026, 12, 25, 9, 0, tzinfo=ffseed.ET).timestamp()       # inside the pre-warm's window, no session
+
+
+def test_p1_the_refresh_pass_yields_to_a_seed_build_for_a_bounded_time(capsys, monkeypatch):
+    monkeypatch.delenv(bars_prewarm.SEED_YIELD_ENV, raising=False)
     st, busy = {}, [True]
     b = lambda: busy[0]                                         # noqa: E731
-    assert bars_prewarm.yield_to_seed_build(st, 0.0, b, limit=100) is True
-    assert bars_prewarm.yield_to_seed_build(st, 99.0, b, limit=100) is True
-    assert bars_prewarm.yield_to_seed_build(st, 100.0, b, limit=100) is False, "bounded: past it the pass runs"
-    assert bars_prewarm.yield_to_seed_build(st, 400.0, b, limit=100) is False
+    y = lambda t: bars_prewarm.yield_to_seed_build(st, t, b, limit=100, wall=HOLIDAY)   # noqa: E731
+    assert y(0.0) is True
+    assert y(99.0) is True
+    assert y(100.0) is False, "bounded: past it the pass runs"
+    assert y(400.0) is False
     busy[0] = False
-    assert bars_prewarm.yield_to_seed_build(st, 500.0, b, limit=100) is False and st == {}
+    assert y(500.0) is False and st == {}
     busy[0] = True
-    assert bars_prewarm.yield_to_seed_build(st, 600.0, b, limit=100) is True, "a new build: a new bound"
+    assert y(600.0) is True, "a new build: a new bound"
     out = capsys.readouterr().out
     assert out.count("waits for it") == 2 and out.count("refreshing anyway") == 1
     # the loop asks it, and the seed's own flag is what it reads
@@ -395,3 +412,224 @@ console.log(JSON.stringify(out))
     body = src.split("async function waitForPacks() {", 1)[1].split("\n}\n", 1)[0]
     stop = body.index("throw new Error(serverLacksWhy(lacks, want))")
     assert stop < body.index("await seedBoard()") and stop < body.index("for (;;)"), "before any wait"
+
+
+def test_p2_never_in_the_regular_session_never_by_importing_the_seed_and_a_switch(monkeypatch):
+    import sys
+    monkeypatch.delenv(bars_prewarm.SEED_YIELD_ENV, raising=False)
+    busy = lambda: True                                         # noqa: E731
+    rth = datetime(2026, 12, 24, 10, 0, tzinfo=ffseed.ET).timestamp()      # a trading day's regular session
+    st = {}
+    assert bars_prewarm.yield_to_seed_build(st, 0.0, busy, wall=rth) is False, "members' bars come first"
+    assert st == {}
+    after = datetime(2026, 12, 24, 13, 30, tzinfo=ffseed.ET).timestamp()   # 12-24 is an early close (13:00)
+    assert bars_prewarm.yield_to_seed_build(st, 0.0, busy, wall=after) is True
+    monkeypatch.setattr(bars_prewarm._time, "time", lambda: rth)
+    assert bars_prewarm.yield_to_seed_build({}, 0.0, busy) is False, "the wall clock by default"
+    monkeypatch.setattr(bars_prewarm._time, "time", lambda: after)
+    assert bars_prewarm.yield_to_seed_build({}, 0.0, busy) is True
+    monkeypatch.setenv(bars_prewarm.SEED_YIELD_ENV, "0")
+    assert bars_prewarm.yield_to_seed_build({}, 0.0, busy, wall=HOLIDAY) is False, "PREWARM_SEED_YIELD=0: off"
+    # the seed module is read only where it is loaded already (bars-api never loads it): asked in a fresh interpreter
+    # that loaded the pre-warm alone, it answers "nothing is building" and the seed is still not loaded
+    js = ("import sys; from api.services import bars_prewarm as p; b = p._seed_building(); "
+          "print(b, 'api.services.ffseed' in sys.modules)")
+    got = subprocess.run([sys.executable, "-c", js], cwd=REPO, capture_output=True, text=True, timeout=120,
+                         env={**os.environ, "DATA_DIR": os.environ.get("DATA_DIR", "")})
+    assert got.stdout.strip().splitlines()[-1:] == ["False False"], (got.stdout[-500:], got.stderr[-2000:])
+
+
+# ---- H4-H8 (review of #6493): the hold never reaches the session; the switch releases it; its publish ---------------------
+THU = datetime(2026, 11, 19, tzinfo=ffseed.ET)
+
+
+def _held_now(night, monkeypatch, **kw):
+    _export(["AAA"])
+    _hold_published(night)
+    _not_in_budget(monkeypatch)
+    ffseed.build_and_publish(asof=WED)
+    assert ffseed.held_build() == BUILD and night["said"] == []
+    calls = []
+    monkeypatch.setattr(wx, "for_held", lambda m, *a, **k: calls.append(k.get("deadline")) or kw.get("done", False))
+    return calls
+
+
+def _released(night):
+    """The held manifest went out as it is; outside the session the same turn's step then adds its W / M (master's
+    path: one more manifest, of the same build)."""
+    assert night["said"], "published"
+    out = night["said"][0][0]
+    assert out["build"] == BUILD and set(out["tfs"]) == {"D"}, "AS IT IS: the new D, W / M from the server"
+    assert all(s[0]["build"] == BUILD for s in night["said"]) and len(night["said"]) <= 2
+    assert ffseed.read_held() is None
+    return out
+
+
+def test_h4_a_held_build_is_published_as_it_is_at_0925_even_in_the_regular_session(night, monkeypatch, caplog):
+    calls = _held_now(night, monkeypatch)
+    assert ffseed.wm_step(THU.replace(hour=8)) is False and night["said"] == [], "the next turn is before 09:25: held"
+    assert len(calls) == 1
+    # a worker that comes back at 09:40 (the regular session): released before the session's gate, its W / M not built
+    assert ffseed.wm_step(THU.replace(hour=9, minute=40)) is False
+    _released(night)
+    assert len(calls) == 1 and len(night["said"]) == 1, "no W / M build in the session"
+    assert "a hold never keeps the old D into it" in caplog.text
+
+
+def test_h4b_the_extended_open_is_the_release_when_it_is_sooner(night, monkeypatch):
+    from api.services import ffseed_intraday
+    calls = _held_now(night, monkeypatch)
+    monkeypatch.setattr(ffseed_intraday, "gap_end", lambda asof: THU.replace(hour=4).timestamp())
+    assert ffseed.release_at(WED) == THU.replace(hour=4).timestamp()
+    ffseed.wm_step(THU.replace(hour=2))
+    assert night["said"] == [] and len(calls) == 1
+    assert abs(calls[0] - (time.monotonic() + 2 * 3600)) < 60, "its W / M build stops at the release"
+    ffseed.wm_step(THU.replace(hour=4, minute=1))
+    _released(night)
+
+
+def test_h4c_a_turn_whose_next_turn_is_too_late_releases_it_now(night, monkeypatch):
+    from api.services import ffseed_intraday
+    _held_now(night, monkeypatch)
+    monkeypatch.setattr(ffseed_intraday, "gap_end", lambda asof: THU.replace(hour=4).timestamp())
+    ffseed.wm_step(THU.replace(hour=4) - timedelta(seconds=ffseed._SLEEP_SECONDS + 60))
+    assert night["said"] == []
+    ffseed.wm_step(THU.replace(hour=4) - timedelta(seconds=ffseed._SLEEP_SECONDS - 60))
+    _released(night)
+
+
+def test_h5_the_switch_off_releases_a_hold_in_place_and_its_prune_protection(night, monkeypatch):
+    calls = _held_now(night, monkeypatch)
+    monkeypatch.setenv(ffseed.WM_HOLD_ENV, "0")
+    assert ffseed.held_build() is None, "no prune protection with the switch off"
+    ffseed.wm_step(AFTER)
+    out = _released(night)
+    assert calls == [] and out["build"] == BUILD
+
+
+def test_h6_its_publish_records_its_refusals_and_a_gated_retry_waits_for_the_hold(night, monkeypatch):
+    from api.services import ffseed_intraday
+    calls = _held_now(night, monkeypatch, done=True)
+    monkeypatch.setattr(ffseed_intraday, "enabled", lambda: True)
+    monkeypatch.setattr(ffseed_intraday, "cannot_run", lambda asof, ts: None)
+    ffseed._write_retry({"asof": WED.isoformat(), "tries": 0, "tfs": ["5"]})
+    assert ffseed.gated_retry_due(AFTER) is None, "a retry would replace the hold mid-W / M"
+    noted = []
+    monkeypatch.setattr(ffseed, "note_refused", lambda asof, m, **k: noted.append((asof, m["build"])))
+    assert ffseed.wm_step(AFTER) is True and len(calls) == 1
+    assert noted == [(WED, BUILD)], "the held build's refusals are recorded once it is out"
+    assert ffseed.gated_retry_due(AFTER) == WED, "no hold: the retry is due again"
+
+
+def test_h7_the_held_publish_is_checked_and_uploaded_under_the_manifest_lock(night, monkeypatch):
+    _held_now(night, monkeypatch, done=True)
+    real_lock, inside, seen = ffseed._MANIFEST_LOCK, [False], []
+
+    class Lock:
+        def __enter__(self):
+            real_lock.acquire()
+            inside[0] = True
+
+        def __exit__(self, *a):
+            inside[0] = False
+            real_lock.release()
+    monkeypatch.setattr(ffseed, "_MANIFEST_LOCK", Lock())
+    put = data_sync.put_bytes
+    monkeypatch.setattr(data_sync, "put_bytes", lambda k, d, kind=None: (seen.append(inside[0]) if k == LATEST else 0)
+                        or put(k, d, kind))
+    real_read = ffseed._read_published_manifest
+    reads = []
+    monkeypatch.setattr(ffseed, "_read_published_manifest", lambda: reads.append(inside[0]) or real_read())
+    assert ffseed.wm_step(AFTER) is True
+    assert seen == [True] and True in reads, "the base is read and the manifest put inside the lock"
+
+
+def test_h8_the_proofs_and_the_journal_removal_follow_the_held_manifest(night, monkeypatch):
+    _held_now(night, monkeypatch, done=True)
+    at = {}
+    monkeypatch.setattr(ffseed, "_prove_no_rows_after_publish", lambda: at.setdefault("proofs", len(night["said"])))
+    real_drop = wx.journals_drop
+    monkeypatch.setattr(wx, "journals_drop", lambda **k: at.setdefault("drop", (len(night["said"]), k)) and None
+                        or real_drop(**k))
+    put = data_sync.put_bytes
+    monkeypatch.setattr(data_sync, "put_bytes", lambda k, d, kind=None: False if k == LATEST else put(k, d, kind))
+    assert ffseed.wm_step(AFTER) is False and at == {}, "an upload that fails: nothing after it runs, still held"
+    assert ffseed.held_build() == BUILD
+    monkeypatch.setattr(data_sync, "put_bytes", put)            # (the fixture's: it records each manifest in `said`)
+    assert ffseed.wm_step(AFTER) is True
+    assert at == {"proofs": 1, "drop": (1, {"only_build": BUILD})}
+
+
+# ---- R3-R6 (review of #6493): the journal ---------------------------------------------------------------------------------
+def test_r3_a_resumed_step_is_not_timed(r2, monkeypatch, tmp_path):  # noqa: F811
+    tails, dpack = _inputs()
+    m = _manifest(tfs={"D": {"key": "x", "sha256": hashlib.sha256(dpack).hexdigest()}})
+    r2[LATEST] = json.dumps(m).encode()
+    monkeypatch.setattr(wx, "JOURNAL_EVERY", 1)
+    noted = []
+    monkeypatch.setattr(ffseed, "note_wm_secs", lambda secs, build=None, **k: noted.append(build))
+    from api.services import bars_sqlite
+    real, n = bars_sqlite.get_first_ts, []
+
+    def killed(sym, tf):
+        if len(n) >= 3:
+            raise SystemExit("redeploy")
+        n.append(sym)
+        return real(sym, tf)
+    monkeypatch.setattr(bars_sqlite, "get_first_ts", killed)
+    with pytest.raises(SystemExit):
+        wx.after_publish(m, lambda: iter([dpack]))
+    monkeypatch.setattr(bars_sqlite, "get_first_ts", real)
+    assert set(wx.after_publish(m, lambda: iter([dpack]))["tfs"]) == {"D", "W", "M"}
+    assert noted == [], "a step that replayed an earlier attempt's outcomes is a fraction of a step: never a measure"
+    r2[LATEST] = json.dumps(m).encode()
+    wx.after_publish(m, lambda: iter([dpack]))                    # its journal is gone: a whole step, timed
+    assert noted == [BUILD]
+
+
+def test_r4_the_journal_is_kept_until_the_manifest_naming_its_packs_is_out(r2, monkeypatch, tmp_path):  # noqa: F811
+    tails, dpack = _inputs()
+    m = _manifest(tfs={"D": {"key": "x", "sha256": hashlib.sha256(dpack).hexdigest()}})
+    r2[LATEST] = json.dumps(m).encode()
+    put = data_sync.put_bytes
+    monkeypatch.setattr(data_sync, "put_bytes", lambda k, d, kind=None: False if k == LATEST else put(k, d, kind))
+    out = wx.after_publish(m, lambda: iter([dpack]))
+    assert set(out["tfs"]) == {"D"} and os.listdir(tmp_path / wx.JOURNAL_DIR), "the upload failed: the journal stays"
+    assert wx.for_held(dict(m), lambda: iter([dpack])) is True
+    assert os.listdir(tmp_path / wx.JOURNAL_DIR), "for_held names them; the caller removes it once the manifest is out"
+    src = Path(ffseed.__file__).read_text(encoding="utf-8").replace("\r\n", "\n")
+    tail = src.split("    m = _publish_manifest(built[\"manifest\"], keep)\n", 1)[1].split("\ndef prune(", 1)[0]
+    assert "journals_drop(only_build=m[\"build\"])" in tail, "build_and_publish removes it after its manifest"
+
+
+@pytest.mark.parametrize("fn", ["exceptions", "derive", "_rows", "split_window", "older_rows", "_seam_refuses"])
+def test_r5_the_journal_key_carries_the_deciding_code(r2, monkeypatch, fn):  # noqa: F811
+    tails, _dpack = _inputs()
+    m = _manifest()
+    monkeypatch.setattr(wx, "_CODE_KEY", [])
+    path = wx.journal_path(m, tails, frozenset(), None)
+    owner = ffseed if fn == "_seam_refuses" else wx
+    real = getattr(owner, fn)
+    monkeypatch.setattr(owner, fn, lambda *a, **k: real(*a, **k))   # other code
+    monkeypatch.setattr(wx, "_CODE_KEY", [])
+    assert wx.journal_path(m, tails, frozenset(), None) != path, f"a redeploy that changed {fn} replays nothing"
+    monkeypatch.setattr(owner, fn, real)
+    monkeypatch.setattr(wx, "_CODE_KEY", [])
+    assert wx.journal_path(m, tails, frozenset(), None) == path, "the same code: the same journal"
+
+
+def test_r6_two_records_of_a_ticker_merge_a_torn_line_ends_and_the_switch(r2, monkeypatch, tmp_path):  # noqa: F811
+    p = str(tmp_path / wx.JOURNAL_DIR / "b.k.jsonl")
+    os.makedirs(os.path.dirname(p))
+    with open(p, "w", encoding="ascii", newline="") as f:
+        f.write('{"d":"x","s":"AAA","o":{"W":["fresh",[]]}}\n{"d":"x","s":"AAA","o":{"M":["fresh",[]]}}\n{"d":"x","s":"BB')
+    jr = wx._Journal(p)
+    assert set(jr.get("x", "AAA")) == {"W", "M"}, "a ticker's timeframes decided by two steps are both replayed"
+    jr.put("x", "CCC", {"W": ["fresh", []]})
+    jr.close()
+    again = wx._Journal(p)
+    again.close()
+    assert again.get("x", "CCC") == {"W": ["fresh", []]}, "the record after a torn line is not glued onto it"
+    monkeypatch.setenv(wx.JOURNAL_ENV, "0")
+    tails, _dpack = _inputs()
+    assert wx.journal_path(_manifest(), tails, frozenset(), None) is None, "FFSEED_WM_JOURNAL=0: no journal"

@@ -245,21 +245,41 @@ def _in_active_data_window() -> bool:
 # step sets `ffseed.building()`; the history pre-warm already waits for it. So does this pass now, for at most
 # SEED_YIELD_MAX_S at a time (past it the pass runs anyway, said once): the nightly build starts after 20:15 ET, outside
 # the window, so on a trading day this costs nothing; it holds back only a pre-open or holiday rebuild's competitor.
+# ⛔ NEVER IN THE REGULAR SESSION of a trading day (`_in_rth`): members' bars come first there. ⛔ AND NEVER BY IMPORTING
+# ffseed: this module is in bars-api's import graph, and ffseed starts threads of its own (the bars-api spawn census,
+# tests/test_bars_spawns_leave_serving_cpu.py). It reads the seed module only where it is already loaded (the worker);
+# not loaded, nothing is building. Off: PREWARM_SEED_YIELD=0.
 SEED_YIELD_MAX_S = 2 * 3600
+SEED_YIELD_ENV = "PREWARM_SEED_YIELD"
 
 
 def _seed_building() -> bool:
+    import sys
     try:
-        from api.services import ffseed
-        return bool(ffseed.building())
-    except Exception:  # noqa: BLE001 - no seed module: nothing to yield to
+        m = sys.modules.get("api.services.ffseed")
+        return bool(m is not None and m.building())
+    except Exception:  # noqa: BLE001 - a seed module that cannot answer: nothing to yield to
         return False
 
 
-def yield_to_seed_build(state: dict, now: float, building=_seed_building, limit: float = SEED_YIELD_MAX_S) -> bool:
-    """Should this refresh cycle be skipped for a running seed build? `state` is the loop's own ({} at its start). Never
-    raises."""
+def _in_rth(now_ts: float) -> bool:
+    """Is `now_ts` (unix s) inside a trading day's regular session (rth_calendar: bars-api safe, no thread)?"""
+    from datetime import datetime
+    from api.services.rth_calendar import ET, RTH_OPEN_MIN, is_trading_day, rth_close_min
+    et = datetime.fromtimestamp(float(now_ts), ET)
+    mins = et.hour * 60 + et.minute
+    return is_trading_day(et.date()) and RTH_OPEN_MIN <= mins < rth_close_min(int(et.strftime("%Y%m%d")))
+
+
+def yield_to_seed_build(state: dict, now: float, building=_seed_building, limit: float = SEED_YIELD_MAX_S,
+                        wall: "float | None" = None) -> bool:
+    """Should this refresh cycle be skipped for a running seed build? `state` is the loop's own ({} at its start), `now`
+    a monotonic clock, `wall` the unix time (default now: the regular-session check). Never raises."""
     try:
+        if os.environ.get(SEED_YIELD_ENV, "1").strip() == "0" or _in_rth(_time.time() if wall is None else wall):
+            state.pop("since", None)
+            state.pop("told", None)
+            return False
         if not building():
             state.pop("since", None)
             state.pop("told", None)

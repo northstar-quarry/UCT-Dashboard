@@ -2681,7 +2681,8 @@ def build_and_publish(**kw) -> dict:
                         "them", built["manifest"]["build"], why, published["build"])
             _write_held(asof, built, published, keep)
             _clear_pending()
-            return published
+            # (the manifest devices hold, marked: a caller can tell that this build was HELD, not published)
+            return {**published, "held_build": built["manifest"]["build"]}
         log.warning("[ffseed] %s W / M path: %s", built["manifest"]["build"],
                     "FIRST (named in the build's first manifest)" if named else f"AFTER the manifest, by wm_step ({why})")
     m = _publish_manifest(built["manifest"], keep)
@@ -2691,6 +2692,9 @@ def build_and_publish(**kw) -> dict:
     # (2026-12-15) the symbols left out as `basis`, for the worker's vendor re-read (FFSEED_BASIS_REREAD; never raises)
     from api.services import ffseed_basis_reread
     ffseed_basis_reread.note_build(m["build"], asof, built.get("basis"))
+    if wm_exceptions_enabled():
+        from api.services import ffseed_wm_exceptions
+        ffseed_wm_exceptions.journals_drop(only_build=m["build"])    # (2026-12-25) its W / M journal, once it is out
     return m
 
 
@@ -2960,6 +2964,10 @@ def gated_retry_due(now: Optional[datetime] = None) -> Optional[date]:
     # session can be the newest closed one) the pass may not run, and that session's build owns it
     if intraday.cannot_run(asof, now.timestamp()) is not None:
         return None
+    # (2026-12-25) a hold of this session's rebuild is building its W / M: a retry would replace it and begin them again
+    # from zero. It waits; the held build's publish records ITS refusals (`_publish_held` -> `note_refused`)
+    if held_live(asof):
+        return None
     return asof
 
 
@@ -3123,6 +3131,9 @@ def _night_done(asof: date, m: dict, forced: bool) -> dict:
     """A night's last steps once its manifest `m` is out: the marker, the lines, the refusals' retries, the 1m retention."""
     from api.services import ffseed_onemin as onemin
     _write_marker(max(_read_marker(), int(asof.strftime("%Y%m%d"))))
+    if m.get("held_build"):
+        log.warning("[ffseed] as-of %s: build %s is HELD until its W / M are built (devices keep %s)", asof,
+                    m["held_build"], m["build"])
     log.info("[ffseed] published %s as-of %s: %s", m["build"], m["asof"],
              {tf: (e.get("symbols"), e.get("bytes")) for tf, e in m["tfs"].items()})
     if m.get("refused"):
@@ -3428,13 +3439,22 @@ def resume_pending(asof: date) -> Optional[dict]:
 # published; its manifest is recorded (`_HELD_FILE`) and `wm_step`, on this turn (the pre-open re-read's `wm_now`) or the
 # next, builds its W / M (resumed from the outcomes journal, ffseed_wm_exceptions `_Journal`) and publishes it with them.
 # Devices meanwhile keep the build they hold: the same session, D and W / M of one build, only without the late prints
-# the rebuild carries. BOUNDS: never in the regular session (wm_step's own gate), dropped (devices keep what they hold,
-# the next night's build carries the rows) once another build is out, the session is no longer the newest closed one,
-# or HELD_MAX_S has passed. A NEW session's build is not held (what devices hold is the session before): it goes out
-# as before and wm_step adds its W / M. Off: FFSEED_WM_HOLD=0 (a rebuild then goes out without them, as before).
+# the rebuild carries.
+# ⛔ THE HOLD NEVER REACHES THE NEXT SESSION (owner's ruling, 2026-12-25: zero stale charts beats speed). A held build's D
+# carries the late prints and corrections devices lack; W / M answered by the server are slower, never wrong. So at
+# `release_at` (the next session's extended open, `ffseed_intraday.gap_end`, and never later than 09:25 ET of that
+# session) the held manifest is PUBLISHED AS IT IS, D without W / M (master's path: `wm_step` adds them after the
+# regular session), and the line says so. The W / M build of a held step stops at that instant too (its deadline).
+# BOUNDS otherwise: dropped (devices keep what they hold; the next night's build carries the rows) once another build is
+# out, the session is no longer the newest closed one, or HELD_MAX_S has passed. A NEW session's build is never held
+# (what devices hold is the session before): it goes out as before and wm_step adds its W / M.
+# THE SWITCH: FFSEED_WM_HOLD=0. No rebuild is held, a hold in place is RELEASED (published as it is) at the next turn,
+# and the prune no longer protects it: master's behaviour, whole.
 _HELD_FILE = ".ffseed_held.json"
 HELD_MAX_S = 12 * 3600
 WM_HOLD_ENV = "FFSEED_WM_HOLD"
+#: the latest ET minute of the next session's day a hold may last to (09:25: five minutes before the regular open)
+HOLD_RELEASE_MIN = 9 * 60 + 25
 
 
 def wm_hold_enabled() -> bool:
@@ -3445,6 +3465,15 @@ def hold_due(rebuild: bool, published: Optional[dict]) -> bool:
     """Is a build whose W / M are not ready HELD rather than published (see above)? Only a rebuild of the published
     session, and only where the manifest devices hold names its W / M."""
     return bool(rebuild and wm_hold_enabled() and wm_first_enabled() and published is not None and _wm_out(published))
+
+
+def release_at(asof: date) -> float:
+    """The instant a hold of `asof`'s rebuild ends (see above, THE HOLD NEVER REACHES THE NEXT SESSION): the next
+    session's extended open, and never later than HOLD_RELEASE_MIN ET of that session's day."""
+    from api.services import ffseed_intraday
+    nxt = next_session(asof)
+    cap = datetime(nxt.year, nxt.month, nxt.day, HOLD_RELEASE_MIN // 60, HOLD_RELEASE_MIN % 60, tzinfo=ET).timestamp()
+    return min(float(ffseed_intraday.gap_end(asof)), cap)
 
 
 def _held_path() -> str:
@@ -3474,8 +3503,16 @@ def read_held() -> Optional[dict]:
 
 
 def held_build() -> Optional[str]:
+    """The build a hold keeps back (protected from the prune), or None; none at all with the switch off."""
+    st = read_held() if wm_hold_enabled() else None
+    return (str(st["manifest"].get("build") or "") or None) if st else None
+
+
+def held_live(asof: date) -> bool:
+    """Is a hold of `asof`'s rebuild in place (its W / M being built)? A gated retry waits for it rather than replace it."""
     st = read_held()
-    return str(st["manifest"].get("build") or "") or None if st else None
+    return bool(st and wm_hold_enabled() and st.get("asof") == asof.isoformat()
+                and 0 <= time.time() - float(st.get("at") or 0) <= HELD_MAX_S)
 
 
 def _clear_held() -> None:
@@ -3485,52 +3522,106 @@ def _clear_held() -> None:
         pass
 
 
-def _held_step(now: datetime) -> Optional[bool]:
-    """The held build's turn (`wm_step`): None when there is none (or it was dropped: the step goes on as before), else
-    whether it is now published with its W / M (False: tried again next turn). Never raises past `wm_step`."""
+def _held_stale(st: dict, now: datetime) -> str:
+    """Why the hold `st` is dropped (devices keep what they hold), or ""."""
+    m, iso = st["manifest"], str(st.get("asof") or "")
+    pub = _read_published_manifest()
+    if not 0 <= time.time() - float(st.get("at") or 0) <= HELD_MAX_S:
+        return f"held longer than {HELD_MAX_S} s"
+    if pub is None or pub.get("build") != st.get("base"):
+        return f"another build is out ({(pub or {}).get('build')})"
+    if m.get("asof") != iso or last_closed_session(now, after_min=BUILD_AFTER_MIN).isoformat() != iso:
+        return "its session is no longer the newest closed one"
+    return ""
+
+
+def _publish_held(st: dict, m: dict, how: str) -> bool:
+    """Publish the held manifest `m`: checked against the build devices hold and uploaded under `_MANIFEST_LOCK` (as
+    `after_publish`), carrying the published manifest's `wm_from_d` restated meanwhile (`restate_wm`); then the steps
+    `build_and_publish` takes after a manifest. Whether it is out: False (the hold dropped) when another build is out,
+    False (the hold kept: the next turn tries again) when the upload fails."""
+    from api.services import data_sync
+    with _MANIFEST_LOCK:
+        now_pub = _read_published_manifest()
+        if (now_pub or {}).get("build") != st.get("base"):
+            log.warning("[ffseed] the held build %s is dropped: %s was published meanwhile", m["build"],
+                        (now_pub or {}).get("build"))
+            _clear_held()
+            return False
+        if "wm_from_d" in now_pub:
+            m["wm_from_d"] = now_pub["wm_from_d"]
+        else:
+            m.pop("wm_from_d", None)
+        body = json.dumps(m, sort_keys=True, separators=(",", ":")).encode("ascii")
+        if not data_sync.put_bytes(f"{PREFIX}/latest.json", body, "application/json"):
+            log.warning("[ffseed] the held build %s: manifest upload failed (still held; the next turn tries again)",
+                        m["build"])
+            return False
+    _clear_held()
+    iso = str(st.get("asof") or "")
+    log.warning("[ffseed] the held build %s as-of %s is published %s (devices held %s until now)", m["build"], iso, how,
+                st["base"])
+    try:
+        prune(KEEP_BUILDS, m["build"], tuple(st.get("keep") or [st["base"]]))
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed] prune failed (non-fatal)")
+    asof = date.fromisoformat(iso)
+    _prune_cache(m["build"])
+    _prove_no_rows_after_publish()
+    note_refused(asof, m)              # (its refusals, not the held-back build's: a gated retry follows THIS build)
+    from api.services import ffseed_wm_exceptions
+    ffseed_wm_exceptions.journals_drop(only_build=m["build"])    # (only once the manifest is out)
+    try:
+        from api.services import ffseed_basis_reread
+        ffseed_basis_reread.note_build(m["build"], asof, st.get("basis") or None)
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed] the held build's basis record failed (non-fatal)")
+    return True
+
+
+def _held_release(now: datetime) -> Optional[bool]:
+    """A hold that must END now, whatever its W / M: the switch off, or `release_at` reached. Published as it is (D
+    without W / M: master's path) and True; None when there is no hold or it may go on. Runs before `wm_step`'s regular-
+    session gate, so a worker restarted in the session releases it at its first turn."""
     st = read_held()
     if st is None:
         return None
-    m, iso = st["manifest"], str(st.get("asof") or "")
-    pub = _read_published_manifest()
-    why = ""
-    if not 0 <= time.time() - float(st.get("at") or 0) <= HELD_MAX_S:
-        why = f"held longer than {HELD_MAX_S} s"
-    elif pub is None or pub.get("build") != st.get("base"):
-        why = f"another build is out ({(pub or {}).get('build')})"
-    elif m.get("asof") != iso or last_closed_session(now, after_min=BUILD_AFTER_MIN).isoformat() != iso:
-        why = "its session is no longer the newest closed one"
+    why = _held_stale(st, now)
     if why:
-        log.warning("[ffseed] the held build %s as-of %s is dropped (%s): devices keep %s", m.get("build"), iso, why,
-                    (pub or {}).get("build"))
+        log.warning("[ffseed] the held build %s as-of %s is dropped (%s): devices keep %s", st["manifest"].get("build"),
+                    st.get("asof"), why, st.get("base"))
         _clear_held()
         return None
+    if wm_hold_enabled() and now.timestamp() < release_at(date.fromisoformat(st["asof"])):
+        return None
+    how = (f"WITHOUT its W / M ({WM_HOLD_ENV}=0: the hold is released)" if not wm_hold_enabled() else
+           "WITHOUT its W / M: the next session opens (a hold never keeps the old D into it); wm_step adds them "
+           "after the regular session")
+    return _publish_held(st, st["manifest"], how)
+
+
+def _held_step(now: datetime) -> Optional[bool]:
+    """The held build's turn (`wm_step`, outside the regular session): None when there is none (or it was dropped: the
+    step goes on as before), else whether it is now published (False: tried again next turn). Its W / M build stops at
+    `release_at`; a turn that cannot finish before it (the next turn would be past it) releases the hold now."""
+    st = read_held()
+    if st is None or _held_stale(st, now):
+        return None                    # (`_held_release` has dropped it, or will at the next turn)
+    m = st["manifest"]
+    end = release_at(date.fromisoformat(st["asof"]))
     from api.services import ffseed_wm_exceptions
     t0 = time.monotonic()
     _building.set()
     try:
-        if not ffseed_wm_exceptions.for_held(m, *_wm_dailies(m)):
-            return False
+        done = ffseed_wm_exceptions.for_held(m, *_wm_dailies(m), deadline=time.monotonic() + (end - now.timestamp()))
     finally:
         _building.clear()
-    now_pub = _read_published_manifest()               # (the build devices hold may have changed while they were built)
-    if (now_pub or {}).get("build") != st.get("base"):
-        log.warning("[ffseed] the held build %s is dropped: %s was published meanwhile", m["build"],
-                    (now_pub or {}).get("build"))
-        _clear_held()
-        return None
-    m = _publish_manifest(m, st.get("keep") or [st["base"]])
-    _clear_held()
-    log.warning("[ffseed] the held build %s as-of %s is published WITH its W / M (%.0f s after its turn began; devices "
-                "held %s, its D and W / M together, until now)", m["build"], iso, time.monotonic() - t0, st["base"])
-    _prune_cache(m["build"])
-    _prove_no_rows_after_publish()
-    try:
-        from api.services import ffseed_basis_reread
-        ffseed_basis_reread.note_build(m["build"], date.fromisoformat(iso), st.get("basis") or None)
-    except Exception:  # noqa: BLE001
-        log.exception("[ffseed] the held build's basis record failed (non-fatal)")
-    return True
+    if done:
+        return _publish_held(st, m, f"WITH its W / M ({time.monotonic() - t0:.0f} s after its turn began)")
+    if now.timestamp() + _SLEEP_SECONDS >= end:         # the next turn comes too late: the session opens first
+        return _publish_held(st, st["manifest"], "WITHOUT its W / M: they are not built and the next session opens "
+                             "before the next turn; wm_step adds them after the regular session")
+    return False
 
 
 def _wm_dailies(m: dict) -> tuple:
@@ -3550,9 +3641,12 @@ def wm_step(now: Optional[datetime] = None) -> bool:
     nothing but this. Tried again each tick (bars-api's rows may come later; a gated retry is a new build), never in the
     regular session. Returns whether the manifest now names them."""
     now = now or datetime.now(ET)
-    if not wm_exceptions_enabled() or (is_trading_day(now.date()) and RTH_OPEN_MIN <= now.hour * 60 + now.minute < BUILD_AFTER_MIN):
+    if not wm_exceptions_enabled():
         return False
-    held = _held_step(now)             # (2026-12-25) a held rebuild first: its W / M, then its manifest
+    released = _held_release(now)      # (2026-12-25) a hold never reaches the next session: BEFORE the session's gate
+    if is_trading_day(now.date()) and RTH_OPEN_MIN <= now.hour * 60 + now.minute < BUILD_AFTER_MIN:
+        return False
+    held = None if released else _held_step(now)   # (a released build's W / M: the step below, as on master)             # (2026-12-25) a held rebuild first: its W / M, then its manifest
     if held is not None:
         return held
     m = _read_published_manifest()

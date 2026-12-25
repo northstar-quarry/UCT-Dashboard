@@ -1,0 +1,177 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A rebuild never publishes a manifest without the W / M the build devices hold names, and never keeps the old D into the next session; the W / M step resumes after a restart and a resumed step never sets the next build's room; the bars pre-warm yields to a seed build, never in the regular session and never by importing the seed. Each rule, broken once, must turn its rail red (PR #6493).",
+ "mutants": [
+  {
+   "id": "WMH-1",
+   "mutant": "hold never due",
+   "file": "api/services/ffseed.py",
+   "from": "    return bool(rebuild and wm_hold_enabled()",
+   "to": "    return False and bool(rebuild and wm_hold_enabled()",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h1_a",
+   "expectRed": "test_h1_a_rebuild_whose_w_m_are_not_ready_is_held_then_published_with_them"
+  },
+  {
+   "id": "WMH-3",
+   "mutant": "journal never replayed",
+   "file": "api/services/ffseed_wm_exceptions.py",
+   "from": "            held = jr.get(dsha, sym) if jr is not None else None",
+   "to": "            held = None",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k r1_a",
+   "expectRed": "test_r1_a_pass_a_kill_cuts_resumes_and_makes_the_same_bytes"
+  },
+  {
+   "id": "WMH-2",
+   "mutant": "prune forgets the held build",
+   "file": "api/services/ffseed.py",
+   "from": "    protect = set(protect) | set(filter(None, [held_build()]))",
+   "to": "    protect = set(protect)",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h3b",
+   "expectRed": "test_h3b_a_held_build_is_never_pruned"
+  },
+  {
+   "id": "WMH-18",
+   "mutant": "rig names nothing",
+   "file": "scripts/proofs/switch-rig/lib.mjs",
+   "from": "  return require.filter((k) => (k === 'W' || k === 'M') &&",
+   "to": "  return [].filter((k) => (k === 'W' || k === 'M') &&",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k s1",
+   "expectRed": "test_s1_the_rig_stops_at_once_when_the_server_names_no_w_m"
+  },
+  {
+   "id": "WMH-19",
+   "mutant": "need counts contended",
+   "file": "api/services/ffseed.py",
+   "from": "_wm_runs(json.load(f)) if not r.get(\"contended\")]",
+   "to": "_wm_runs(json.load(f))]",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k n1_a",
+   "expectRed": "test_n1_a_contended_step_never_sets_the_next_room"
+  },
+  {
+   "id": "WMH-4",
+   "mutant": "held copy skips the proofs",
+   "file": "api/services/ffseed.py",
+   "from": "    _prune_cache(m[\"build\"])\n    _prove_no_rows_after_publish()\n    note_refused(asof, m)",
+   "to": "    _prune_cache(m[\"build\"])\n    note_refused(asof, m)",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h8",
+   "expectRed": "test_h8_the_proofs_and_the_journal_removal_follow_the_held_manifest"
+  },
+  {
+   "id": "WMH-5",
+   "mutant": "prewarm imports the seed",
+   "file": "api/services/bars_prewarm.py",
+   "from": "        m = sys.modules.get(\"api.services.ffseed\")",
+   "to": "        from api.services import ffseed as m",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k p2",
+   "expectRed": "test_p2_never_in_the_regular_session_never_by_importing_the_seed_and_a_switch"
+  },
+  {
+   "id": "WMH-6",
+   "mutant": "resumed step timed",
+   "file": "api/services/ffseed_wm_exceptions.py",
+   "from": "    if sum(replayed):",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k r3",
+   "expectRed": "test_r3_a_resumed_step_is_not_timed"
+  },
+  {
+   "id": "WMH-7",
+   "mutant": "no 0925 cap",
+   "file": "api/services/ffseed.py",
+   "from": "    return min(float(ffseed_intraday.gap_end(asof)), cap)",
+   "to": "    return float(ffseed_intraday.gap_end(asof))",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h4_a",
+   "expectRed": "test_h4_a_held_build_is_published_as_it_is_at_0925_even_in_the_regular_session"
+  },
+  {
+   "id": "WMH-8",
+   "mutant": "release after the RTH gate",
+   "file": "api/services/ffseed.py",
+   "from": "    released = _held_release(now)      #",
+   "to": "    released = None      #",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h4_a",
+   "expectRed": "test_h4_a_held_build_is_published_as_it_is_at_0925_even_in_the_regular_session"
+  },
+  {
+   "id": "WMH-9",
+   "mutant": "switch off keeps the hold",
+   "file": "api/services/ffseed.py",
+   "from": "    if wm_hold_enabled() and now.timestamp() < release_at(",
+   "to": "    if now.timestamp() < release_at(",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h5",
+   "expectRed": "test_h5_the_switch_off_releases_a_hold_in_place_and_its_prune_protection"
+  },
+  {
+   "id": "WMH-10",
+   "mutant": "switch off keeps prune protection",
+   "file": "api/services/ffseed.py",
+   "from": "    st = read_held() if wm_hold_enabled() else None",
+   "to": "    st = read_held()",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h5",
+   "expectRed": "test_h5_the_switch_off_releases_a_hold_in_place_and_its_prune_protection"
+  },
+  {
+   "id": "WMH-11",
+   "mutant": "no note_refused",
+   "file": "api/services/ffseed.py",
+   "from": "    note_refused(asof, m)              #",
+   "to": "    pass              #",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h6",
+   "expectRed": "test_h6_its_publish_records_its_refusals_and_a_gated_retry_waits_for_the_hold"
+  },
+  {
+   "id": "WMH-12",
+   "mutant": "retry replaces the hold",
+   "file": "api/services/ffseed.py",
+   "from": "    if held_live(asof):\n        return None\n    return asof",
+   "to": "    return asof",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h6",
+   "expectRed": "test_h6_its_publish_records_its_refusals_and_a_gated_retry_waits_for_the_hold"
+  },
+  {
+   "id": "WMH-13",
+   "mutant": "no code key",
+   "file": "api/services/ffseed_wm_exceptions.py",
+   "from": "    key = json.dumps([JOURNAL_VERSION, code_key(), floor",
+   "to": "    key = json.dumps([JOURNAL_VERSION, floor",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k r5",
+   "expectRed": "test_r5_the_journal_key_carries_the_deciding_code"
+  },
+  {
+   "id": "WMH-14",
+   "mutant": "held put outside the lock",
+   "file": "api/services/ffseed.py",
+   "from": "    with _MANIFEST_LOCK:\n        now_pub = _read_published_manifest()",
+   "to": "    if True:\n        now_pub = _read_published_manifest()",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h7",
+   "expectRed": "test_h7_the_held_publish_is_checked_and_uploaded_under_the_manifest_lock"
+  },
+  {
+   "id": "WMH-15",
+   "mutant": "journal dropped in _packs",
+   "file": "api/services/ffseed_wm_exceptions.py",
+   "from": "        ffseed.note_wm_secs(time.monotonic() - t0, m.get(\"build\"))\n    return entries, over",
+   "to": "        ffseed.note_wm_secs(time.monotonic() - t0, m.get(\"build\"))\n    journals_drop(only_build=m[\"build\"])\n    return entries, over",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k r4",
+   "expectRed": "test_r4_the_journal_is_kept_until_the_manifest_naming_its_packs_is_out"
+  },
+  {
+   "id": "WMH-16",
+   "mutant": "held never drops its journal",
+   "file": "api/services/ffseed.py",
+   "from": "    ffseed_wm_exceptions.journals_drop(only_build=m[\"build\"])    # (only once the manifest is out)",
+   "to": "    pass",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h8",
+   "expectRed": "test_h8_the_proofs_and_the_journal_removal_follow_the_held_manifest"
+  },
+  {
+   "id": "WMH-17",
+   "mutant": "prewarm yields in RTH",
+   "file": "api/services/bars_prewarm.py",
+   "from": " or _in_rth(_time.time() if wall is None else wall):",
+   "to": ":",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k p2",
+   "expectRed": "test_p2_never_in_the_regular_session_never_by_importing_the_seed_and_a_switch"
+  }
+ ]
+}
