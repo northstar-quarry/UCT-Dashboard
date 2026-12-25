@@ -239,7 +239,7 @@ describe('D7: the strategy-backtest scorecard wording', () => {
     // + 6 (dated 2026-12-24, engine 150): B-PLACED-ORDER, B-CLOSE-FIFO, B-FUNDS-TURN, B-MARGIN-CALL-ONE, B-MARGIN-CALL-LAST,
     // B-MARGIN-CALL-LONG (hist-check-426 to -438)
     // + 11 (dated 2026-12-24, engine 153): a strategy's own figures and pyramided exits (hist-check-531 to -549)
-    expect(BROKER_RULE_IDS.length).toBe(107)
+    expect(BROKER_RULE_IDS.length).toBe(108)
   })
 
   it('counts a pin only when the ledger holds it, and only for a rule the broker names', () => {
