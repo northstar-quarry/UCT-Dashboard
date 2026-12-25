@@ -188,6 +188,72 @@ def test_methodology_drift_refuses_to_build(root, monkeypatch):
     assert res["state"] == "FAILED" and "methodology drift" in res["error"] and "build" not in root["state"]["calls"]
 
 
+@pytest.fixture
+def sec(root, monkeypatch):
+    """A run whose harvests and completeness counts are the real ones over a stub SEC: `lacks` = the documents still
+    missing after each pass (the last one stands)."""
+    state = {"lacks": [], "passes": 0, "slept": []}
+    r = RF.Refresh(root["root"], "run-20261225T111500Z")
+    os.makedirs(r.data, exist_ok=True)
+    for n in ("multiclass_ciks", "ipo_list", "adr_ciks"):
+        open(os.path.join(r.data, f"{n}.json"), "w").write("[]")
+
+    def cmd(args, log):
+        state["passes"] += args[2].endswith("offering_status") or "econ" in args
+        return {"rc": 0}
+    r.cmd = cmd
+    monkeypatch.setattr(RF.Q, "harvest_prosp_windowed", lambda *a, **k: {"todo": 0})
+    monkeypatch.setattr(RF.Q, "missing_after", lambda kind, *a: state["lacks"][min(state["passes"], len(state["lacks"])) - 1]
+                        if kind in ("covers", "econ") else 0)
+    monkeypatch.setattr(RF.time, "sleep", state["slept"].append)
+    return r, state
+
+
+def retries(r):
+    return [json.loads(d) for (d,) in r.ledger.db.execute("SELECT detail FROM event WHERE kind='harvest_retry'")]
+
+
+def test_a_page_sec_did_not_serve_is_asked_for_again_in_the_same_run(sec):
+    """2026-12-25: 5xx for one of 67,494 covers, for half a minute; the run was FAILED until the next night."""
+    r, state = sec
+    state["lacks"] = [1, 1, 0]
+    out = r._harvests()
+    assert out["missing"]["covers"] == 0 and "offering" in out and state["passes"] == 3
+    assert state["slept"] == list(RF.HARVEST_RETRY_WAITS_S[:2])
+    assert [(e["of"], e["missing"]["covers"], e["wait_s"]) for e in retries(r)] == [("harvests", 1, 120), ("harvests", 1, 600)]
+
+
+def test_a_complete_harvest_waits_for_nothing(sec):
+    r, state = sec
+    state["lacks"] = [0]
+    r._harvests()
+    assert state["passes"] == 1 and state["slept"] == [] and retries(r) == []
+
+
+def test_a_page_sec_never_serves_still_fails_the_run(sec):
+    r, state = sec
+    state["lacks"] = [1]
+    with pytest.raises(RuntimeError, match=r"evidence incomplete after harvest .*'covers': 1"):
+        r._harvests()
+    assert state["passes"] == 1 + len(RF.HARVEST_RETRY_WAITS_S) and state["slept"] == list(RF.HARVEST_RETRY_WAITS_S)
+
+
+@pytest.mark.parametrize("lacks,ok", [([2, 0], True), ([2], False)])
+def test_the_evidence_a_build_asks_for_is_asked_for_again_too(sec, monkeypatch, lacks, ok):
+    r, state = sec
+    state["lacks"] = lacks
+    monkeypatch.setattr(RF.Q, "econ_list", lambda p: [1])
+    monkeypatch.setattr(RF.Q, "split_candidates", lambda p: [])
+    monkeypatch.setattr(RF.Q, "evidence_ciks", lambda p: set())
+    monkeypatch.setattr(RF.Q, "evidence_counts", lambda p: {"rows": state["passes"]})
+    if ok:
+        out = r._dependent("build.db")
+        assert out["econ"]["missing"] == {"econ": 0} and out["changed"] is True and out["evidence_after"]["econ.db"] == {"rows": 2}
+    else:
+        with pytest.raises(RuntimeError, match="'econ': 2"):
+            r._dependent("build.db")
+
+
 def test_scheduler_is_dark_and_single_owner(tmp_path, monkeypatch):
     from api.services.marketcap import schedule as S
     S._reset_for_tests()

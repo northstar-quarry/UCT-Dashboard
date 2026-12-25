@@ -54,7 +54,9 @@ def test_CONTROL_words_that_take_away_are_obeyed():
 
 
 def test_THE_FINDING_an_edit_that_drops_a_setting_is_sent_back_once_naming_it(conv, clean_env, model, lane):
-    client = model([writes_js(DROPPED, reply="Added H labels."), writes_js(LABELLED, reply="Added H labels.")])
+    # (the tool's name is the program's own, as the working program's is: `door_one_name` leaves one name alone)
+    client = model([writes_js(DROPPED, reply="Added H labels.", name="Pivots"),
+                    writes_js(LABELLED, reply="Added H labels.", name="Pivots")])
     r = ask(conv, "add H labels on the pivot highs", accepts=ACCEPTS_JS, script=CARRIED)
     assert len(client.calls) == 2
     repair = client.calls[1]["messages"][-1]["content"][0]["content"]
@@ -63,7 +65,8 @@ def test_THE_FINDING_an_edit_that_drops_a_setting_is_sent_back_once_naming_it(co
 
 
 def test_a_writer_that_insists_ships_its_program(conv, clean_env, model, lane):
-    client = model([writes_js(DROPPED, reply="Added labels."), writes_js(DROPPED, reply="Added labels; the length is fixed.")])
+    client = model([writes_js(DROPPED, reply="Added labels.", name="Pivots"),
+                    writes_js(DROPPED, reply="Added labels; the length is fixed.", name="Pivots")])
     r = ask(conv, "add H labels on the pivot highs", accepts=ACCEPTS_JS, script=CARRIED)
     assert len(client.calls) == 2 and r["ok"] is True and r["script"]["source"] == DROPPED
 

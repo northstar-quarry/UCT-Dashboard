@@ -1,0 +1,87 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Rig shortfall rank class 12 (2026-12-24): UCT's 'Settings removed' line after an edit lists only what went, never a setting kept under an activeWhen, is left out when the reply already says each removal, and reads in the singular for one. Each rule, broken once, turns the rail red.",
+ "mutants": [
+  {
+   "id": "DD1",
+   "mutant": "an entry with a nested object is read as master read it (a greyed-out setting is listed as removed)",
+   "file": "api/services/door_dropped_settings.py",
+   "from": "_ENTRY = re.compile(r\"([A-Za-z_$][\\w$]*)\\s*:\\s*\\{((?:[^{}]|\\{[^{}]*\\})*)\\}\")",
+   "to": "_ENTRY = re.compile(r\"([A-Za-z_$][\\w$]*)\\s*:\\s*\\{([^{}]*)\\}\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_dropped_settings.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "DD2",
+   "mutant": "one setting is said in the plural",
+   "file": "api/services/door_dropped_settings.py",
+   "from": "    return (ONE_DROPPED_LINE if len(gone) == 1 else many_line).format(names=names)\n",
+   "to": "    return many_line.format(names=names)\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_dropped_settings.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "DD3",
+   "mutant": "a removal the reply states is said again",
+   "file": "api/services/door_dropped_settings.py",
+   "from": "    if not gone or said_gone(said, gone):\n",
+   "to": "    if not gone:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_dropped_settings.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "DD4",
+   "mutant": "a reply saying the setting stays counts as saying it went",
+   "file": "api/services/door_dropped_settings.py",
+   "from": "    sentences = [s for s in _SENTENCE.split(said) if _GONE.search(s) and not _STAYS.search(s)]\n",
+   "to": "    sentences = [s for s in _SENTENCE.split(said) if _GONE.search(s)]\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_dropped_settings.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "DD5",
+   "mutant": "one removed setting said is taken for all of them",
+   "file": "api/services/door_dropped_settings.py",
+   "from": "    return all(any(_named(lab, s) for s in sentences) for lab in labels)\n",
+   "to": "    return any(any(_named(lab, s) for s in sentences) for lab in labels)\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_dropped_settings.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "DD6",
+   "mutant": "the edited program's settings are read as master read them",
+   "file": "api/services/reply_claims.py",
+   "from": "        after = dds.js_setting_names(source) or after\n",
+   "to": "        after = after\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_dropped_settings.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "DD7",
+   "mutant": "the switch never turns it off",
+   "file": "api/services/door_dropped_settings.py",
+   "from": "    return os.environ.get(ENV, \"\").strip().lower() not in (\"off\", \"0\", \"false\", \"no\")\n",
+   "to": "    return True\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_dropped_settings.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "DD8",
+   "mutant": "the edit's reply is never handed to the line",
+   "file": "api/services/script_conversation.py",
+   "from": "dropped_settings_line(prior.get(\"source\"), new, said)   #",
+   "to": "dropped_settings_line(prior.get(\"source\"), new)   #",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_dropped_settings.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "DD9",
+   "mutant": "the step is traced under a name the telemetry store does not hold",
+   "file": "api/services/script_conversation.py",
+   "from": "        trace[\"dropped_line_clean\"] = True",
+   "to": "        trace[\"dropped_line_cleaned\"] = True",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_dropped_settings.py",
+   "expectRed": "failed"
+  }
+ ]
+}
