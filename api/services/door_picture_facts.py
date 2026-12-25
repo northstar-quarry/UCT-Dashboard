@@ -180,8 +180,9 @@ def facts_of(answer: Any) -> Optional[Dict[str, Any]]:
 
 
 def carried(answer: Any, earlier: Any) -> Dict[str, Any]:
-    """What a repaired answer says of the picture: its own `picture_reads` and `picture_facts`, or (one left out) the
-    turn's first, put on it. ``earlier``: what this returned for the answer before (None for the first)."""
+    """What a repaired answer says of the picture: its own `picture_reads` (each part it left out from the turn's
+    first: `picture_reads.merged`) and its own `picture_facts`, or (the field left out) the turn's first, put on it.
+    ``earlier``: what this returned for the answer before (None for the first)."""
     was = earlier if isinstance(earlier, Mapping) else {}
     reads = pr.carried(answer, was.get(pr.KEY))
     facts = was.get(KEY)
