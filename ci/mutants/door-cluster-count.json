@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "(2026-12-25) A distribution cluster is the count, in any market state (`door_cluster_count`): the member's words, the cluster output, the state gate without the count, the local followed, the number, the first build only, the repair's words, the turn's one repair and its sentence, the tags, the kill switch and the worked example. Every rule, broken once, must turn its rail red.",
+ "about": "(2026-12-25) A distribution cluster is the count, in any market state (`door_cluster_count`): the member's words, the cluster output, the state gate without the count, the local followed, the number, the first build only, the repair's words, the turn's one repair and its sentence, the tags, the kill switch the worked example and the helper's own words. Every rule, broken once, must turn its rail red.",
  "mutants": [
   {
    "id": "CC-1",
@@ -107,6 +107,15 @@
    "file": "api/data/js_capability_examples.json",
    "from": "a distribution CLUSTER is the count in ANY state",
    "to": "a distribution CLUSTER is the pressure state",
+   "rail": "python -m pytest tests/test_door_cluster_count.py -q -p no:cacheprovider -k \"worked_example_says\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CC-13",
+   "mutant": "the helper's own words say a cluster is the pressure state again",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": "A distribution cluster is m.distributionCount >= the member's number, in ANY state; 'pressure' is only that inside an uptrend;",
+   "to": "A distribution cluster is m.state === 'pressure' (or m.distributionCount >= the member's number);",
    "rail": "python -m pytest tests/test_door_cluster_count.py -q -p no:cacheprovider -k \"worked_example_says\"",
    "expectRed": "failed"
   }

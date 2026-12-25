@@ -128,6 +128,11 @@ def test_the_worked_example_says_a_cluster_is_the_count():
     assert "'pressure' is only that count inside an uptrend" in src
     assert "Distribution days for an uptrend under pressure" not in src
     assert dcc.found(src, ASK) == []
+    table = json.loads((Path(dcc.__file__).resolve().parents[2] / "app/src/components/chart/engine/jsLane/helperTable.json")
+                       .read_text("utf-8"))
+    say = table["gated"]["marketCycle"]["say"]
+    assert ("A distribution cluster is m.distributionCount >= the member's number, in ANY state; 'pressure' is only that "
+            "inside an uptrend;") in say and "A distribution cluster is m.state === 'pressure'" not in say
 
 
 # ── in the turn ──────────────────────────────────────────────────────────────────────────────────────────────────────
