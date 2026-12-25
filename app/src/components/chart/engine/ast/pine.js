@@ -18462,8 +18462,9 @@ export class Resolver {
     const stale = staleOuterStateRead(bound, callerEnv, everyBarOnly)
     if (!stale) return
     const fn = name ? `\`${name}\`` : 'a function'
+    const kept = (bound.outerStateReads || []).some((r) => r.name === stale)
     throw new PineRefusal('pine:reassign',
-      `${REFUSALS['pine:reassign']} — ${fn} reads \`${stale}\`, a variable written after ${fn} is declared: `
+      `${REFUSALS['pine:reassign']} — ${fn} reads \`${stale}\`, a ${kept ? '\`var\`' : 'variable'} written after ${fn} is declared: `
       + 'Pine reads it where the function is called, and this engine where the function is declared',
       tok ? locate(tok) : null)
   }
