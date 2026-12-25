@@ -1,0 +1,159 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Engine 154: a request whose symbol or timeframe a loop walks through: one mutant a rule.",
+  "mutants": [
+    {
+      "id": "LO-1",
+      "mutant": "a request a loop hands its timeframe is refused",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (!list && !hostTarget && !atObjectDoor && !inRequestValue) {\n      const among",
+      "to": "    if (false) {\n      const among",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInLoops.test.js",
+      "expectRed": "hist-check-596"
+    },
+    {
+      "id": "LO-2",
+      "mutant": "only the last of the texts is ever read",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "        if (no === null) return then\n",
+      "to": "        if (no === null || no) return no || then\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInLoops.test.js",
+      "expectRed": "hist-check-596"
+    },
+    {
+      "id": "LO-3",
+      "mutant": "a request that hands over several values cannot be picked",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "lazy: true, ...(arityOfLowered(then) > 1 ? { results: arityOfLowered(then) } : {}) }",
+      "to": "lazy: true }",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInLoops.test.js",
+      "expectRed": "hist-check-596"
+    },
+    {
+      "id": "LO-4",
+      "mutant": "a loop whose last line is a request has no value",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "return !atObjectDoor && !definedNames.has(h[0].value) && /^(request\\.security$|ta\\.|math\\.|str\\.|nz$)/.test(h[0].value)\n",
+      "to": "return false\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInLoops.test.js",
+      "expectRed": "hist-check-598"
+    },
+    {
+      "id": "LO-5",
+      "mutant": "what is added to a list is not seen",
+      "file": "app/src/components/chart/engine/ast/requestChoices.js",
+      "from": "        const args = (from) => {\n",
+      "to": "        if (t.value !== name) return\n        const args = (from) => {\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInLoops.test.js",
+      "expectRed": "hist-check-599"
+    },
+    {
+      "id": "LO-6",
+      "mutant": "what a helper adds to a list is not seen",
+      "file": "app/src/components/chart/engine/ast/requestChoices.js",
+      "from": "          parts.push(once(`added ${callee} ${nth}`, () => added(fn.params[nth].name, p, f)))\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInLoops.test.js",
+      "expectRed": "a list a helper adds one to"
+    },
+    {
+      "id": "LO-7",
+      "mutant": "what is added under a second name is not seen",
+      "file": "app/src/components/chart/engine/ast/requestChoices.js",
+      "from": "          parts.push(once(`added ${alias.from}`, () => added(String(h[eq - 1].value), alias, f)))\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInLoops.test.js",
+      "expectRed": "the same through a second name"
+    },
+    {
+      "id": "LO-8",
+      "mutant": "a second name for a list makes it unreadable",
+      "file": "app/src/components/chart/engine/ast/requestChoices.js",
+      "from": "        if (eq > 0 && eq < i && word(h[eq - 1])",
+      "to": "        if (false && word(h[eq - 1])",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInLoops.test.js",
+      "expectRed": "a second name that is added to"
+    },
+    {
+      "id": "LO-9",
+      "mutant": "a record whose field is written again keeps its first text",
+      "file": "app/src/components/chart/engine/ast/requestChoices.js",
+      "from": "      if (field.includes('.') || fieldWritten(field)) return null\n",
+      "to": "      if (field.includes('.')) return null\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInLoops.test.js",
+      "expectRed": "whose field is written again"
+    },
+    {
+      "id": "LO-10",
+      "mutant": "a record's default is not read",
+      "file": "app/src/components/chart/engine/ast/requestChoices.js",
+      "from": " : read(fields[i].otherwise)\n",
+      "to": " : null\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInLoops.test.js",
+      "expectRed": "one of them its default"
+    },
+    {
+      "id": "LO-11",
+      "mutant": "a list picked by a setting is both lists",
+      "file": "app/src/components/chart/engine/ast/requestChoices.js",
+      "from": "    return t === null ? union(",
+      "to": "    return true ? union(",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInLoops.test.js",
+      "expectRed": "a setting picks the list"
+    },
+    {
+      "id": "LO-12",
+      "mutant": "a part of a text is every part of it",
+      "file": "app/src/components/chart/engine/ast/requestChoices.js",
+      "from": "    if (cut) {\n",
+      "to": "    if (cut && false) {\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInLoops.test.js",
+      "expectRed": "a part of a symbol"
+    },
+    {
+      "id": "LO-13",
+      "mutant": "a list of any length is asked for",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "each.some((c) => c === null) || each[0].length * each[1].length > REQUEST_CHOICES_MAX",
+      "to": "each.some((c) => c === null)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInLoops.test.js",
+      "expectRed": "more of them than a script may ask for"
+    },
+    {
+      "id": "LO-14",
+      "mutant": "an element taken out in the request is taken once for each text",
+      "file": "app/src/components/chart/engine/ast/requestChoices.js",
+      "from": "    if (/\\.(pop|shift|remove)\"/.test(bare(node))) return null\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInLoops.test.js",
+      "expectRed": "is not taken twice"
+    },
+    {
+      "id": "LO-15",
+      "mutant": "one element of a list is no request",
+      "file": "app/src/components/chart/engine/ast/requestChoices.js",
+      "from": "(all.length > 1 || listed)",
+      "to": "all.length > 1",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInLoops.test.js",
+      "expectRed": "one element is one request"
+    },
+    {
+      "id": "LO-16",
+      "mutant": "a name written again keeps its first text",
+      "file": "app/src/components/chart/engine/ast/requestChoices.js",
+      "from": "          parts.push(punct(h[i + 1], ':=') ?",
+      "to": "          if (h) return\n          parts.push(punct(h[i + 1], ':=') ?",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInLoops.test.js",
+      "expectRed": "a name written again"
+    },
+    {
+      "id": "LO-17",
+      "mutant": "the arms of a helper's `if` after the first are not read",
+      "file": "app/src/components/chart/engine/ast/requestChoices.js",
+      "from": "arms.push(last(list[j].sub))",
+      "to": "arms.push([])",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInLoops.test.js",
+      "expectRed": "ends in an `if`"
+    }
+  ]
+}

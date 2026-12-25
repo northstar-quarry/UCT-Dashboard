@@ -28,6 +28,7 @@
 // cannot yet lower produces a NAMED refusal identifying the exact family, so the
 // next true dependency is exposed rather than hidden behind `pine:state`.
 
+import { makeRequestChoices, REQUEST_CHOICES_MAX } from './requestChoices.js'
 import {
   lexPine, blockStatements, refuseOffBlockIndent, parseWholeExpression as parsePineExpression, Resolver,
   findTop, isPunct, boundName, locate, PineRefusal, functionParams,
@@ -11134,6 +11135,34 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     return word
   }
+  /** ⭐⭐⭐ ENGINE 154 — A REQUEST WHOSE SYMBOL OR TIMEFRAME CHANGES AS THE SCRIPT RUNS (`for tf in tfs`) is one request for each text it can
+   *  be, picked by the text (`requestChoices.js`, where the captures are). `null` where one of them cannot be read. The last needs no test:
+   *  the set holds every text the script can hand over. */
+  let requestChoicesMade = null
+  const requestAmong = (node, sym, tf, scope) => {
+    const v = versionAt(node.tok, pineVersion)
+    if (!sym || !tf || v < 6) return null
+    if (!requestChoicesMade) requestChoicesMade = makeRequestChoices({ stmts, parse: parseWholeExpression,
+      fieldsOf: (type) => (udtTypes.has(type) ? (udtTypes.get(type).fields || []).map((f) => ({ name: f.name, otherwise: f.def })) : null),
+      settled: (test) => { try { const t = settledTestOf(test, root, 0); return t === null ? null : t !== 0 } catch { return null } },
+      textOf: (n) => { try { const c = constantArgOf(n, root); return typeof c.text === 'string' ? c.text : null } catch { return null } } })
+    const { choicesOf, varies } = requestChoicesMade
+    const picked = [sym, tf].map((n) => varies(n))
+    if (!picked.some(Boolean)) return null
+    const moving = [sym, tf].map((n, i) => picked[i] || tfReachesSlot(n, scope))
+    const each = [sym, tf].map((n, i) => (moving[i] ? choicesOf(n) : [n]))
+    if (each.some((c) => c === null) || each[0].length * each[1].length > REQUEST_CHOICES_MAX) return null
+    const slots = positionaliseSecurityArgs(node.args || [])
+    const argAt = [0, 1].map((k) => (node.args || []).findIndex((a) => (a && a.value !== undefined ? a.value : a) === slots[k]))
+    if (argAt.some((k) => k < 0)) return null
+    const same = (a, b) => ({ type: 'binary', op: '==', left: a, right: b, tok: node.tok })
+    const all = each[0].flatMap((s) => each[1].map((t) => [s, t]))
+    return all.map(([s, t]) => {
+      const tests = [moving[0] && each[0].length > 1 ? same(sym, s) : null, moving[1] && each[1].length > 1 ? same(tf, t) : null].filter(Boolean)
+      return { yes: { ...node, args: node.args.map((a, i) => (i === argAt[0] ? { ...a, value: s } : i === argAt[1] ? { ...a, value: t } : a)) },
+        test: tests.length > 1 ? { type: 'binary', op: 'and', left: tests[0], right: tests[1], tok: node.tok } : tests[0] }
+    })
+  }
   const admitRequest = (node0, scope, callerOpts) => {
     const list = (callerOpts && callerOpts.list) || null
     const node1 = positionaliseRequest(node0)
@@ -11269,6 +11298,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // whole reason it folds.
     if (identity) return requestValueIr(identity.positional[2], scope)
     if (list) hostTarget = list.target
+    if (!list && !hostTarget && !atObjectDoor && !inRequestValue) {
+      const among = requestAmong(node, argOf(positional[0]), argOf(positional[1]), scope)
+      if (among) return among.reduceRight((no, { test, yes }) => {
+        const then = admitRequest(yes, scope, callerOpts)
+        if (no === null) return then
+        // (`lazy`: the one picked is read and no other, which is what lets it hand over several values)
+        return { ...ternary(lowerExpr(test, scope), then, no), lazy: true, ...(arityOfLowered(then) > 1 ? { results: arityOfLowered(then) } : {}) }
+      }, null)
+    }
 
     // ⭐⭐ ENGINE 55 — AN OTHER-SYMBOL SPELLING NO BINDING CAN SERVE (a bare index, pair
     // or foreign spelling; punctuation that names no listing; review L5: a foreign
@@ -18382,6 +18420,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (!e) return 1
     if (e.kind === EXPR.TUPLE) return e.elements.length
     if (e.kind === EXPR.REQUEST) return e.results
+    if (e.kind === EXPR.TERNARY) return e.results || 1   // (one of several requests: `requestAmong`)
     if (e.kind === EXPR.CALL) return (functions[e.fn] && functions[e.fn].returns) || 1
     return 1
   }
@@ -18517,7 +18556,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const h = (last && last.header) || []
     if (!h.length || (last.sub && last.sub.length) || blockKeywordOf(last) === 'break' || blockKeywordOf(last) === 'continue') return false
     if (h[0].kind !== 'ident' && h[0].kind !== 'number' && !isPunct(h[0], '(')) return false
-    if (h[0].kind === 'ident' && isPunct(h[1], '(')) return false
+    // (engine 154: a call that is nothing but a value is one: `hist-check-598` A14, a request)
+    if (h[0].kind === 'ident' && isPunct(h[1], '(')) return !atObjectDoor && !definedNames.has(h[0].value) && /^(request\.security$|ta\.|math\.|str\.|nz$)/.test(h[0].value)
     return true
   }
   /** the sink the NEXT `for`/`while` statement lowered writes its body's value into */
@@ -21621,7 +21661,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // rather than padded with `na` — a padded name is a table column full
         // of blanks with no reason given.
         const lowered = lowerExpr(rhs, scope, { multi: true })
-        if (lowered && lowered.kind === EXPR.REQUEST) {
+        if (lowered && (lowered.kind === EXPR.REQUEST || lowered.kind === EXPR.TERNARY && lowered.results)) {
           // ⭐ A REQUEST KNOWS ITS OWN RESULT COUNT, recorded when its value
           // expression was lowered, so the same by-name mismatch refusal
           // applies to `[a, b] = request.security(…, [x, y])`.
