@@ -5359,6 +5359,18 @@
       "values": ["1 = every minute (a device then reads at most the one or two minute files published since)", "N = every Nth frame (5 = with today.bin's roll): one upload in N, and each mid-session open reads up to N minute files more (~145 KB each)"],
       "owner": "chart speed (zero-network switch)",
       "note": "How often the publisher writes the day snapshot while MINUTE_FRAMES_SNAPSHOT is on. The trade is stream-ingest's upload (8.5 MB a snapshot at 14:30 ET, ~8 GB a day at 1) against the minute files every page open has to read on top of the snapshot. Unreadable values read as 1. Rails: tests/test_minute_snapshot.py (S3)."
+    },
+    "SUPPORT_DIGEST_POST": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-23",
+      "read_at": "api/services/support_digest.py::post_enabled, read per run of each scheduled job (only the literal off disables)",
+      "kind": "kill-switch",
+      "status": "armed",
+      "where": [],
+      "default": "unset = on",
+      "values": ["unset / anything but off = the 08:00 ET support digest and the 16:30 ET overdue alarm are sent on weekdays", "off = neither scheduled job sends anything, and neither claims its day"],
+      "owner": "support (help and feedback, Release 1)",
+      "note": "The owner's support digest (api/services/support_digest.py: its own clock in web's jobs process, jobs_split 'support_digest'; web's leader runs the same loop only when no jobs process has it). On by default and set on no service: the morning digest posts on a quiet day too ('Support: nothing waiting'), so a silent weekday morning means the job is broken, and a default of off would make that silence the normal state. Each send is ONE embed to the admin Discord webhook and one push per admin; no member email is in either (first name, subject, a link into /admin?section=support). Set off to stop both scheduled sends without a deploy. It does not stop the member-event notices the auth router sends (new conversation, reply, bad rating, new feedback), and it does not stop the admin's own 'send today's digest now' button (POST /api/auth/admin/support/digest/send), which is a person asking. Rails: tests/test_support_digest.py."
     }
   }
 }

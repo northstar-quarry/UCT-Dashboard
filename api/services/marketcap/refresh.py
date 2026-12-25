@@ -289,6 +289,10 @@ def _sessions_back(last: int, n: int) -> int:
     return d.year * 10000 + d.month * 100 + d.day
 
 
+#: A document SEC did not serve is asked for again after these waits, inside the same run. 2026-12-25: SEC answered 5xx for
+#: one of 67,494 cover pages for half a minute; the run ended FAILED and members kept the older day until the next night.
+HARVEST_RETRY_WAITS_S = (120, 600, 1800)
+
 # an interrupted run younger than this is resumed (checkpoints); the schedule's own window is far shorter
 RESUME_HOURS = float(os.environ.get("MCAP_PIT_RESUME_HOURS", "20"))
 
@@ -883,7 +887,32 @@ class Refresh:
                                    os.path.join(self.data, "pred_econ.db"), "--arg", cpath, "--workers", 4), "pred.log")
         return out
 
+    def _complete(self, what: str, harvest, missing) -> dict:
+        """`harvest()` until `missing()` ({kind: documents still lacking}) is all 0: every harvest skips what it has, so a
+        repeat asks only for the documents SEC failed to serve. Still lacking after the last wait = the run fails, as ever."""
+        out, miss = harvest(), missing()
+        for wait in HARVEST_RETRY_WAITS_S:
+            if not any(miss.values()):
+                break
+            self.ledger.event(self.run_id, "harvest_retry", {"of": what, "missing": miss, "wait_s": wait})
+            time.sleep(wait)
+            out, miss = harvest(), missing()
+        if any(miss.values()):
+            raise RuntimeError(f"evidence incomplete after harvest (fetch failures): {miss}")
+        return {**out, "missing": miss}
+
     def _harvests(self):
+        return self._complete("harvests", self._harvest_pass, self._harvest_missing)
+
+    def _harvest_missing(self) -> dict:
+        d = self.data
+        return {"covers": Q.missing_after("covers", d, json.load(open(os.path.join(d, "multiclass_ciks.json")))),
+                "text": Q.missing_after("text", d),
+                "ipo": Q.missing_after("ipo", d, json.load(open(os.path.join(d, "ipo_list.json")))),
+                "adr": Q.missing_after("adr", d, json.load(open(os.path.join(d, "adr_ciks.json")))),
+                "prosp": Q.missing_after("prosp", d)}
+
+    def _harvest_pass(self) -> dict:
         d, w, inp = self.data, self.cfg.workers, os.path.join(self.data, "inputs.db")
         out = {}
         out["covers"] = self.cmd(mod("harvest_covers", "--inputs", inp, "--out", os.path.join(d, "covers.db"), "--workers", w), "harvest.log")
@@ -898,14 +927,6 @@ class Refresh:
         out["offering"] = self.cmd(mod("offering_status", "--inputs", inp, "--ipo", os.path.join(d, "ipo.db"),
                                        "--out", os.path.join(d, "offering.db"), "--workers", w,
                                        "--submissions", os.path.join(self.rdir, "sec", "submissions.zip")), "harvest.log")
-        miss = {"covers": Q.missing_after("covers", d, json.load(open(os.path.join(d, "multiclass_ciks.json")))),
-                "text": Q.missing_after("text", d),
-                "ipo": Q.missing_after("ipo", d, json.load(open(os.path.join(d, "ipo_list.json")))),
-                "adr": Q.missing_after("adr", d, json.load(open(os.path.join(d, "adr_ciks.json")))),
-                "prosp": Q.missing_after("prosp", d)}
-        out["missing"] = miss
-        if any(miss.values()):
-            raise RuntimeError(f"evidence incomplete after harvest (fetch failures): {miss}")
         return out
 
     def _build(self, log):
@@ -927,8 +948,10 @@ class Refresh:
         el = Q.econ_list(build_path)
         json.dump(el, open(os.path.join(d, "econ_list.json"), "w"))
         out = {"econ_requests": len(el)}
-        out["econ"] = self.cmd(mod("harvest_text", "--mode", "econ", "--inputs", inp, "--out", os.path.join(d, "econ.db"),
-                                   "--arg", os.path.join(d, "econ_list.json"), "--workers", 8), "dependent.log")
+        out["econ"] = self._complete("econ", lambda: self.cmd(
+            mod("harvest_text", "--mode", "econ", "--inputs", inp, "--out", os.path.join(d, "econ.db"),
+                "--arg", os.path.join(d, "econ_list.json"), "--workers", 8), "dependent.log"),
+            lambda: {"econ": Q.missing_after("econ", d, el)})
         cands = Q.split_candidates(build_path)
         cpath = os.path.join(self.rdir, "split_candidates.json")
         json.dump(cands, open(cpath, "w"))
@@ -944,9 +967,6 @@ class Refresh:
         after = {n: Q.evidence_counts(os.path.join(d, n)) for n in ("econ.db", "splitev.db")}
         out["changed"] = before != after
         out["evidence_before"], out["evidence_after"] = before, after
-        miss = Q.missing_after("econ", d, el)
-        if miss:
-            raise RuntimeError(f"econ evidence incomplete: {miss}")
         return out
 
     def _seal(self, bpath):

@@ -229,6 +229,14 @@ export default function AuthGuard() {
     return <Outlet />
   }
 
+  // Support opens for every signed-in member, paid or not (owner default 2026-12-23, provisional): someone whose plan
+  // lapsed, or whose card will not go through, can still read our reply and write to us. Without a plan the page is
+  // only the line to the team (pages/Support.jsx: no answers, tours or feature lists). It is a door, like the one
+  // above, not a free page: FREE_PAGES stays empty and the nav row stays a paid row.
+  if (location.pathname === '/support') {
+    return <Outlet />
+  }
+
   const isFreePage = FREE_PAGES.some(p => location.pathname.startsWith(p))
 
   // isPaid = admin OR pro/premium/lifetime (single source of truth in AuthContext)
