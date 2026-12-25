@@ -29,6 +29,7 @@ Licensed-first pass 2 (2026-11-28): Massive's ticker-details branding
 (`_massive_logo_bytes`, register T-07) is the first automated source, before
 logo.dev, Parqet, FMP's image CDN and Finnhub; Clearbit-via-Yahoo stays last.
 """
+import collections
 import io
 import json
 import logging
@@ -170,6 +171,7 @@ def _replace_coin_logo(sym: str):
         with open(tmp, "wb") as fh:
             fh.write(png)
         os.replace(tmp, _png_path(s))
+        forget_served(s)   # a held copy of the old bytes must not outlive the file
     except OSError as e:
         _logger.warning("coin logo write failed for %s: %s", s, e)
         _coin_tried[s] = time.time()
@@ -672,6 +674,7 @@ def resolve_and_cache(sym: str, name: str = None, alt: str = None, force: bool =
         with open(tmp, "wb") as fh:
             fh.write(png)
         os.replace(tmp, _png_path(s))
+        forget_served(s)   # a held copy of the old bytes must not outlive the file
     except OSError as e:
         _logger.warning("logo write failed for %s: %s", s, e)
         return None
@@ -716,6 +719,132 @@ def schedule_resolve(sym: str, name: str = None, alt: str = None) -> None:
 
 
 # ── Miss-retry pass: re-attempt .miss tickers via extended source chain ───────
+
+# ── Serving a logo without the shared thread pool (2026-12-25) ─────────────────
+# ⚰️ MEASURED 2026-12-25 16:48Z on the web leader: 379 `/api/ticker-logo` requests in one minute, 5.4 s each on
+# average, held all 64 tokens of the process's shared anyio pool with 185 tasks waiting, and the event loop went
+# 1.1 s and 2.2 s without running (the dev-Discord page). The handler was a sync `def` (one token per call) answering
+# with `FileResponse` (more pool hops: `os.stat`, `open_file`, the reads), and nearly every request was a MISS: the
+# 1x1 pixel, `no-store`, retried 7 times per mounted logo per browser. The route is now `async def`:
+#   * a hit held here is answered from memory (no I/O at all);
+#   * anything else reads the disk ONCE in `lookup`, on the route's own lane (`route_lanes` "logo"), never the
+#     shared pool that every other sync route and dependency needs;
+#   * a miss found in the last MISS_MEMO_S is answered from memory too: the retries of a burst do not touch the disk.
+#: Bytes of PNG held in memory, the least recently served let go first. A 256 px logo is ~5-30 KB, so ~1,000-4,000
+#: logos: the ones members are looking at.
+HIT_HOLD_MAX_BYTES = 24 * 1024 * 1024
+#: A held logo is read again after this long, so a replaced file (a hires pass, a coin's own picture) written by
+#: ANOTHER process is picked up within it. A write in this process drops its copy at once (`forget_served`).
+HIT_HOLD_S = 600.0
+#: How long "no logo on disk" is believed without looking again. A resolve in this process clears it at once.
+MISS_MEMO_S = 30.0
+_held: "collections.OrderedDict[str, tuple[float, bytes]]" = collections.OrderedDict()
+_held_bytes = [0]
+_miss_memo: dict = {}
+_serve_lock = threading.Lock()
+_clock = time.monotonic   # the hold and the memo's clock (a test moves it without moving asyncio's)
+
+
+def key(sym: str) -> str:
+    """The one spelling every cache here is keyed by (the same as the files on disk)."""
+    return _safe(sym)
+
+
+def held_logo(sym: str):
+    """The PNG bytes held for `sym` while fresh, else None. Memory only: safe on the event loop."""
+    s = _safe(sym)
+    with _serve_lock:
+        hit = _held.get(s)
+        if hit is None:
+            return None
+        if _clock() >= hit[0]:
+            _held_bytes[0] -= len(hit[1])
+            del _held[s]
+            return None
+        _held.move_to_end(s)
+        return hit[1]
+
+
+def _hold(s: str, data: bytes) -> None:
+    if not data or len(data) > HIT_HOLD_MAX_BYTES // 8:
+        return
+    with _serve_lock:
+        old = _held.pop(s, None)
+        if old is not None:
+            _held_bytes[0] -= len(old[1])
+        _held[s] = (_clock() + HIT_HOLD_S, data)
+        _held_bytes[0] += len(data)
+        while _held_bytes[0] > HIT_HOLD_MAX_BYTES and _held:
+            _k, (_t, d) = _held.popitem(last=False)
+            _held_bytes[0] -= len(d)
+        _miss_memo.pop(s, None)
+
+
+def recent_miss(sym: str) -> bool:
+    """Did `lookup` find no logo for `sym` within MISS_MEMO_S? Memory only: safe on the event loop."""
+    s = _safe(sym)
+    with _serve_lock:
+        t = _miss_memo.get(s)
+        if t is None:
+            return False
+        if _clock() >= t:
+            del _miss_memo[s]
+            return False
+        return True
+
+
+def forget_served(sym: str) -> None:
+    """Drop what this process holds for `sym` (its bytes and its miss memo): called right after a PNG is written."""
+    s = _safe(sym)
+    with _serve_lock:
+        old = _held.pop(s, None)
+        if old is not None:
+            _held_bytes[0] -= len(old[1])
+        _miss_memo.pop(s, None)
+
+
+def lookup(sym: str):
+    """The route's disk read, on a worker thread: ("hit", bytes), ("coin_held", bytes) or ("miss", None).
+
+    The same decisions the sync route made: a coin whose picture may be another coin's is "coin_held" while its
+    replacement failed in the last half hour (shown, never cached for long) and a miss otherwise (the resolve replaces
+    it). A hit is held for the next request; a miss is remembered for MISS_MEMO_S."""
+    s = _safe(sym)
+    if not s:
+        return "miss", None
+    path = get_logo_path(s)
+    on_disk = bool(path)
+    if path and coin_logo_stale(s):
+        if coin_logo_tried(s):
+            try:
+                with open(path, "rb") as f:
+                    return "coin_held", f.read()
+            except OSError:
+                pass
+        path = None
+    if path:
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+        except OSError:
+            data = b""
+        if data:
+            _hold(s, data)
+            return "hit", data
+    if not on_disk:
+        # Only "nothing on disk" is remembered. A coin's held picture awaiting its replacement is looked at again
+        # every time: `coin_logo_tried` turns it into "coin_held" the moment a replacement fails.
+        with _serve_lock:
+            _miss_memo[s] = _clock() + MISS_MEMO_S
+    return "miss", None
+
+
+def _reset_serving_for_tests() -> None:
+    with _serve_lock:
+        _held.clear()
+        _held_bytes[0] = 0
+        _miss_memo.clear()
+
 
 _MISS_RETRY_LOCK = threading.Lock()
 _HIRES_LOCK = threading.Lock()
@@ -786,6 +915,7 @@ def run_miss_retry() -> dict:
                 with open(tmp, "wb") as fh:
                     fh.write(png)
                 os.replace(tmp, _png_path(s))
+                forget_served(s)   # a held copy of the old bytes must not outlive the file
                 _write_source(s, source)
                 # Remove .miss sentinel
                 try:
@@ -854,6 +984,7 @@ def run_hires_upgrade(sleep_seconds: float = _MISS_RETRY_SLEEP) -> dict:
                 with open(tmp, "wb") as fh:
                     fh.write(png)
                 os.replace(tmp, _png_path(s))
+                forget_served(s)   # a held copy of the old bytes must not outlive the file
                 _write_source(s, source)
                 return True
             except Exception as e:
