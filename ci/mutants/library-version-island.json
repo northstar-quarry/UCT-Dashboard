@@ -217,6 +217,11 @@
    "to": "if (false) {",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pineLibraryVersion.test.js",
    "expectRed": "a bool compared with"
-  }
+  },
+  {"id": "V28", "name": "a v6 library in a v5 script is refused again", "file": "app/src/components/chart/engine/ast/pineLibraries.js", "from": " || (lib.version === 6 && mainVersion === 5)", "to": "", "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pineLibraryVersion.test.js", "expectRed": "a v6 library in a v5 script computes what it computes in a v6 script"},
+  {"id": "V29", "name": "a condition of a v6 library in a v5 script is asked to prove it is a bool", "file": "app/src/components/chart/engine/ast/pineLibraryVersion.js", "from": "(wroteV6 ? [ISLAND_FAMILY.IMPLICIT_CAST] : [])", "to": "[]", "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pineLibraryVersion.test.js", "expectRed": "a condition no word shows to be a bool"},
+  {"id": "V30", "name": "an arm of a v6 library in a v5 script waits for a proof that it runs on every bar", "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js", "from": "return v !== null && v >= 4 }\n  // ⭐⭐⭐ ENGINE 133", "to": "return v !== null && v >= 4 && v === Number(pineVersion) }\n  // ⭐⭐⭐ ENGINE 133", "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pineLibraryVersion.test.js", "expectRed": "lazy-and-or: the run computes the v6 library"},
+  {"id": "V31", "name": "the fetch tool takes another account's library of the same name", "file": "tools/pine_library/fetch_library.py", "from": "            if same_author(author, who):", "to": "            if who:", "rail": "python -m pytest tests/test_pine_library_store.py -q", "expectRed": "test_the_fetch_tool_never_takes_another_accounts_library_of_the_same_name"},
+  {"id": "V32", "name": "the fetch tool takes the first of two publications of one name", "file": "tools/pine_library/fetch_library.py", "from": "    if len(found) > 1:", "to": "    if False:", "rail": "python -m pytest tests/test_pine_library_store.py -q", "expectRed": "test_the_fetch_tool_does_not_choose_between_two_publications_of_one_name"}
  ]
 }

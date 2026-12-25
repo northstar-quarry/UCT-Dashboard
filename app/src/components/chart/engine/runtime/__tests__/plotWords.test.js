@@ -49,8 +49,14 @@ describe('a request handed a timeframe', () => {
     const plots = drawn('x = request.security(syminfo.tickerid, str.tostring(timeframe.period), close[1])\nplot(x + k, "A")')
     expect(plots[0][9]).toBeCloseTo(bars[8].c + 1, 9)
   })
-  it('⛔ by a function it cannot settle: refused, and the function is named', () => {
-    const r = run('f(x) =>\n    var string t = "D"\n    if x > 100\n        t := "W"\n    t\ny = request.security(syminfo.tickerid, f(close), close)\nplot(y + k, "A")')
+  it('by a function that picks one of two bar by bar: the one it picked', () => {
+    const at = (t) => `request.security(syminfo.tickerid, ${t}, close)`
+    const [a, b] = drawn(`f(x) =>\n    var string t = "D"\n    if x > 100\n        t := "W"\n    t\ny = ${at('f(close)')}\nd = ${at('"D"')}\nw = ${at('"W"')}\nvar past = false\nif close > 100\n    past := true\nplot(y + k, "A")\nplot((past ? w : d) + k, "B")`)
+    expect(a.map((v, i) => [i, v, b[i]]).filter(([, v, w]) => !Object.is(v, w))).toEqual([])
+    expect(a.some((v) => !Number.isNaN(v))).toBe(true)
+  })
+  it('⛔ by a function whose text nothing lists: refused, and the function is named', () => {
+    const r = run('f(x) =>\n    var string t = "D"\n    if x > 100\n        t := str.tostring(bar_index)\n    t\ny = request.security(syminfo.tickerid, f(close), close)\nplot(y + k, "A")')
     expect(r.ok).toBe(false)
     expect(r.reason).toMatch(/`?f/)
   })

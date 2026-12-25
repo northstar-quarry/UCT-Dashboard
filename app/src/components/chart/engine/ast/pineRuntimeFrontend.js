@@ -556,7 +556,7 @@ export const RUNTIME_REFUSALS = Object.freeze({
   'pine:library-no-sha': 'the imported library is not served without the sha256 of its own source',
   'pine:library-licence': 'the imported library is published under a non-commercial licence, so it is not served on this product',
   'pine:library-denied': 'this library version is withheld until its drawing is verified against TradingView',
-  'pine:library-version': 'the imported library is written in Pine v5 and uses something whose meaning changed in v6',
+  'pine:library-version': 'the imported library and this script are written in different Pine versions, and it uses something whose meaning changed between them',
   'runtime:no-output': 'a script with nothing to plot',
   // ⭐⭐ S1 — the strategy broker's build refusals (`strategyBroker.js`, docs/pine/strategy-broker-spec.md)
   'runtime:strategy-option': 'a strategy property or order argument this broker does not serve',
@@ -3218,6 +3218,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const requestSites = new Map()
   const requestKey = ({ target, ...rest }) => JSON.stringify([rest, { ...target, line: null }],
     (k, v) => (typeof v === 'number' && !Number.isFinite(v) ? String(v) : v))
+  /** Request -> every line it is asked on: what its newest bar reaches is traced from each of them (`requestNewestReachOf`). */
+  const requestLines = new Map()
   const sameRequest = (request, who) => {
     if (!requestSites.has(who)) requestSites.set(who, new Map())
     const at = requestSites.get(who).get(requestKey(request))
@@ -5068,8 +5070,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // ⭐⭐ the version island: the jump form is witnessed for a v6 `?:`; one inside a v5 library is judged as a v5
   // script's is (`versionAt` at the `?:`), never as the program's
   // ⭐⭐ 2026-12-12 — AND FOR A v5 `?:` (`vw-cond-builtins-v5`: every arm column equals its block column on every bar),
-  // and in the DRAWING build: what a call answers does not depend on whether the line also draws.
-  const lazyArmAt = (at) => { const v = versionAt(at && at.tok, pineVersion); return v !== null && v >= 4 && v === Number(pineVersion) }
+  // and in the DRAWING build: what a call answers does not depend on whether the line also draws. ENGINE 154: so a library's `?:`,
+  // of the one version or the other, is the same jump, whichever version the script is.
+  const lazyArmAt = (at) => { const v = versionAt(at && at.tok, pineVersion); return v !== null && v >= 4 }
   // ⭐⭐⭐ ENGINE 133 — anywhere a line runs once a bar: a block and a function's body too (`perRunCall`: one state per call
   // site, stepped when the arm runs, which is what an arm at the root is). A name bound to such a `?:` is still read
   // only where it was made (`armHistoryGuard`): read elsewhere its arm would step on the reader's runs.
@@ -11753,6 +11756,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (hostTarget && !hoisted.length && !(held && held.includes('object'))) {
       const shared = sameRequest(requests[site], requestOwners[site])
       if (shared >= 0 && shared < site) {
+        // ⚰️ only the first of them was traced, so a second name for the same week drew the unfinished week on the newest bar
+        requestLines.set(requests[shared], [...(requestLines.get(requests[shared]) || [requests[shared].target.line]), requests[site].target.line])
         requests.pop()
         requestOwners.pop()
         return handBack(requestCall(shared, symbolIr, results))
@@ -25132,7 +25137,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
 
   // ⭐⭐ HTF-NEWEST-NARROW (2026-11-19) — per request site, the outputs a run must withhold on its newest bar when that
   // site cannot know it (`runtimeColumns.js` reads it; `refused` keeps the whole-bar rule)
-  for (const r of requests) r.newestReach = requestNewestReachOf(sourceStmts, r.target ? r.target.line : null, outputs, outputLines)
+  for (const r of requests) r.newestReach = requestNewestReachOf(sourceStmts, requestLines.get(r) || [r.target ? r.target.line : null], outputs, outputLines)
 
   let ir
   try {

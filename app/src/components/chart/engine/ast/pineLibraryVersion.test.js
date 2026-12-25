@@ -367,15 +367,15 @@ const LIBS = fixtureLibraries({
 
 const same = (a, b) => a.length === b.length && a.every((x, i) => Object.is(x, b[i]))
 // the fixture versions this rail admits (the committed table admits none of them)
-const ADMIT = { admit: Object.keys(LIBS).map((path) => ({ path })) }
-function hostRun(src) {
-  const t = translatePine(src, { libraries: LIBS, libraryCrossVersion: ADMIT, mode: 'host' })
+const ADMIT = { admit: [...Object.keys(LIBS), 'tester/unshown/1'].map((path) => ({ path })) }
+function hostRun(src, libraries = LIBS) {
+  const t = translatePine(src, { libraries, libraryCrossVersion: ADMIT, mode: 'host' })
   const cols = (t.outputs || []).filter((o) => o && o.ast && o.kind !== 'alertcondition')
     .map((o) => Array.from(interpret(o.ast, BARS, {})))
   return { t, cols, why: t.refusal ? `${t.refusal.guard}: ${t.refusal.message}` : null }
 }
-function runtimeRun(src, listing = false) {
-  const b = buildRuntimeIr(src, { ...runtimeClockOpts(false), bars: BARS, inputs: {}, libraries: LIBS, libraryCrossVersion: ADMIT })
+function runtimeRun(src, listing = false, libraries = LIBS) {
+  const b = buildRuntimeIr(src, { ...runtimeClockOpts(false), bars: BARS, inputs: {}, libraries, libraryCrossVersion: ADMIT })
   if (!b.ok) return { b, cols: null, why: `${b.refusal.guard}: ${b.refusal.message}` }
   // `listing`: the chart holds the symbol's first bar, where the run applies the version's `na`-is-false rule (as a member's does)
   const p = lowerIrProgram(b.ir, listing ? { historyFromListing: true } : undefined)
@@ -455,12 +455,12 @@ describe('⭐⭐ a clean v5 library in a v6 script', () => {
     expect(t.t.ok, t.why).toBe(true)
   })
 
-  it('⛔ CONTROL — a v6 library in a v5 script is still refused (the guide reads v5 → v6 only)', () => {
-    const lib6 = fixtureLibraries({ 'tester/modern/1': { path: 'tester/modern/1', licence: 'MPL-2.0', attribution: 'm',
-      source: `${MPL}\n//@version=6\nlibrary("modern")\nexport one() => 1\n` } })
-    const t = translatePine(`${V5}import tester/modern/1 as m\nplot(m.one())\n`, { libraries: lib6, mode: 'host' })
+  it('⛔ CONTROL — a library of a version older than v5 is still refused', () => {
+    const lib4 = fixtureLibraries({ 'tester/old/1': { path: 'tester/old/1', licence: 'MPL-2.0', attribution: 'm',
+      source: `${MPL}\n//@version=4\nlibrary("old")\nexport one() => 1\n` } })
+    const t = translatePine(`${V5}import tester/old/1 as m\nplot(m.one())\n`, { libraries: lib4, mode: 'host' })
     expect(t.refusal.guard).toBe('pine:module')
-    expect(t.refusal.message).toMatch(/written in Pine v6 and this script in v5/)
+    expect(t.refusal.message).toMatch(/written in Pine v4 and this script in v5/)
   })
 })
 
@@ -472,7 +472,7 @@ describe('⭐⭐ the admission table (coordinator ruling 2026-11-16): only an ad
     const t = translatePine(src, { libraries: LIBS, libraryCrossVersion: none, mode: 'host' })
     expect(t.ok).toBe(false)
     expect(t.refusal.guard).toBe(LIBRARY_VERSION)
-    expect(t.refusal.message).toMatch(/only for a version graded against TradingView in v6 scripts/)
+    expect(t.refusal.message).toMatch(/linked only where it was graded against TradingView in such a script/)
     const b = buildRuntimeIr(src, { ...runtimeClockOpts(false), inputs: {}, libraries: LIBS, libraryCrossVersion: none })
     expect(b.ok).toBe(false)
     expect(b.refusal.guard).toBe(LIBRARY_VERSION)
@@ -705,7 +705,8 @@ describe('⭐⭐ the version island, family by family: a v5 library in a v6 scri
       return b.ok ? JSON.stringify(b.ir.requests, (k, v) => (['tok', 'line', 'column', 'index', 'name', 'word', 'slot', 'libPineVersion'].includes(k) ? undefined : v)) : b.refusal.guard
     }
     const imp = 'import tester/islandrequests/1 as ir\n'
-    const written = `${V6}${REQUESTING.slice(REQUESTING.indexOf('export')).replace(/^export /gm, '')}`
+    const body = REQUESTING.slice(REQUESTING.indexOf('export'), REQUESTING.indexOf('export moving'))
+    const written = `${V6}${body.replace(/^export /gm, '')}`
     const got = asks(`${V6}${imp}plot(ir.weekly(close, 3))`)
     expect(got).toContain('"timeframe":"W"')
     expect(got).toBe(asks(`${written}plot(weekly(close, 3))`))
@@ -733,6 +734,42 @@ describe('⭐⭐ the version island, family by family: a v5 library in a v6 scri
       const t = translatePine(`${V6}${imp}${uses}`, { libraries: LIBS, libraryCrossVersion: ADMIT, mode: 'host' })
       expect(t.ok).toBe(false)
       expect(t.refusal.guard).toBe(LIBRARY_VERSION)
+    })
+  }
+})
+
+// ─── ENGINE 154 — THE OTHER WAY ROUND: a v6 library in a v5 script
+describe('a v6 library in a v5 script computes what it computes in a v6 script', () => {
+  const at6 = (src) => src.replace('//@version=5', '//@version=6')
+  const SIX = fixtureLibraries({
+    ...Object.fromEntries(Object.keys(ISLAND).map((f) => [islandPath(f), {
+      path: islandPath(f), source: at6(islandSource(f)), licence: 'MPL-2.0', attribution: 'island (test fixture)' }])),
+    'tester/cleanlib/1': { path: 'tester/cleanlib/1', source: at6(CLEAN), licence: 'MPL-2.0', attribution: 'cleanlib (test fixture)' },
+  })
+  it('one whose code means the same in both, on both lanes', () => {
+    expectSameColumns(hostRun(`${V5}${USES}`, SIX), hostRun(`${V6}${USES}`, SIX))
+    expectSameColumns(hostRun(`${V5}${USES}`, SIX), hostRun(PASTED_V6))
+    expectSameColumns(runtimeRun(`${V5}${USES_LOOP}`, false, SIX), runtimeRun(`${V6}${USES_LOOP}`, false, SIX))
+  })
+  it('a condition no word shows to be a bool: one in v6 code, which would not have compiled otherwise; not shown in v5 code', () => {
+    const body = "library('unshown')\npick(c, x) => c ? x : 0.0\nexport f(float x) => pick(x > open, x)\n"
+    const libs = (v) => fixtureLibraries({ 'tester/unshown/1': { path: 'tester/unshown/1', source: `//@version=${v}\n${body}`, licence: 'MPL-2.0', attribution: 'unshown (test fixture)' } })
+    const uses = 'import tester/unshown/1 as un\nplot(un.f(close))\n'
+    expectSameColumns(hostRun(`${V5}${uses}`, libs(6)), hostRun(`${V6}${uses}`, libs(6)))
+    const t = translatePine(`${V6}${uses}`, { libraries: libs(5), libraryCrossVersion: ADMIT, mode: 'host' })
+    expect(t.refusal && t.refusal.guard).toBe(LIBRARY_VERSION)
+  })
+  for (const family of Object.keys(ISLAND)) {
+    it(`${family}: the run computes the v6 library's own answer, and the page refuses by name`, () => {
+      const { uses } = ISLAND[family]
+      const imp = `import ${islandPath(family)} as il\n`
+      const inV5 = runtimeRun(`${V5}${imp}${uses}`, false, SIX)
+      const inV6 = runtimeRun(`${V6}${imp}${uses}`, false, SIX)
+      if (inV6.cols === null) expect(inV5.why).toBe(inV6.why)
+      else expectSameColumns(inV5, inV6)
+      const t = translatePine(`${V5}${imp}${uses}`, { libraries: SIX, libraryCrossVersion: ADMIT, mode: 'host' })
+      expect(t.refusal && t.refusal.guard).toBe(LIBRARY_VERSION)
+      expect(t.refusal.message).toMatch(/written in Pine v6 and this script in v5/)
     })
   }
 })

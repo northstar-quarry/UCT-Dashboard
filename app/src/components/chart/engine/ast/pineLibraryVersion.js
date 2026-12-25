@@ -50,8 +50,10 @@
 // always series", "unique parameters cannot be na") never change a value v5
 // computes, so they need no check here.
 //
-// ⛔ A v6 library inside a v5 script stays refused (`pineLibraries.js`): the
-// guide describes v5 → v6, and nothing here reads the reverse.
+// ⭐⭐ ENGINE 154: the list is read the other way too, for a v6 library inside a v5 script (`pineLibraries.js`): a construct
+// the guide never changed means one thing in both. One entry falls away there: v6 code compiled at TradingView, so every
+// condition in it IS a bool (`wroteV6`). Read on TradingView: `hist-check-609`, a v5 script calling `TradingView/ta/11` (v6),
+// 16 plots of 694 bars.
 
 import ADMISSION from './pineLibraryCrossVersion.json'
 
@@ -275,9 +277,10 @@ function unwrap(toks) {
  *   the library's kept definitions (what the importing script reaches)
  * @param {number[]} indents the library's indent table (`lexPine(...).indents`)
  */
-export function crossVersionDifference(kept, indents, { skip } = {}) {
+export function crossVersionDifference(kept, indents, { skip, wroteV6 = false } = {}) {
   // ⭐⭐ the version island: a family the lane judges per token (`islandFamilies`) is not a difference there
-  const skipped = new Set(Array.isArray(skip) ? skip : [])
+  // ⭐ ENGINE 154: a v6 library (`wroteV6`) compiled at TradingView, so every condition in it IS a bool, shown here or not
+  const skipped = new Set([...(Array.isArray(skip) ? skip : []), ...(wroteV6 ? [ISLAND_FAMILY.IMPLICIT_CAST] : [])])
   const hit = (family, d) => (family && skipped.has(family) ? null : { ...d, family: family || null })
   // ── type evidence: names shown to be bools / numbers anywhere in the kept code ──
   const boolNames = new Set()
