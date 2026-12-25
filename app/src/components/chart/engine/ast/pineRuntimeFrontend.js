@@ -1941,6 +1941,62 @@ export function __namedRequestFollowOffForTests(off) { _namedRequestFollowOff = 
 let _otherSymbolColumnDeclineOff = false
 export function __otherSymbolColumnDeclineOffForTests(off) { _otherSymbolColumnDeclineOff = !!off }
 
+/** ⭐⭐⭐ ENGINE 155 — A FUNCTION THAT ASKS FOR OTHER BARS READS THE SCRIPT'S VARIABLES AS THEY STAND WHERE IT IS CALLED, as every function does
+ *  (`hist-check-667` b6: `q = open` / `f() => request.security(…, q)` / `q := high` / `f()` is the week's HIGH). The value of a request is put
+ *  together from the lines above it, and above a function's own place that was `q = open`, silently. So the function is read where it is first
+ *  called; a call below a later write has its own copy; a write and a call in one statement are refused by name. */
+const withRequestsReadAtTheCall = (list) => {
+  const isP = (t, v) => !!t && t.kind === 'punct' && t.value === v
+  const every = (st, f) => (st.header || []).some(f) || (st.sub || []).some((x) => every(x, f))
+  const asks = (t) => t.kind === 'ident' && /^(request\.|security$|security_lower_tf$)/.test(t.value)
+  const arrowOf = (st) => { const h = st.header || []; return h[0] && h[0].kind === 'ident' && isP(h[1], '(') ? h.findIndex((t) => isP(t, '=>')) : -1 }
+  const writes = (st, name) => {
+    const at = (toks) => (toks || []).some((t, i) => t.kind === 'ident' && t.value === name && toks[i + 1] && toks[i + 1].kind === 'punct' && /^(:=|[-+*/%]=)$/.test(toks[i + 1].value))
+    return at(st.header) || (st.sub || []).some((x) => writes(x, name))
+  }
+  let out = list
+  for (const def of list) {
+    const arrow = arrowOf(def)
+    if (arrow < 0 || !every(def, asks)) continue
+    const name = def.header[0].value
+    const own = new Set(def.header.slice(1, arrow).filter((t) => t.kind === 'ident').map((t) => t.value))
+    const reads = new Set()
+    every({ header: def.header.slice(arrow + 1), sub: def.sub }, (t) => { if (t.kind === 'ident' && !own.has(t.value)) reads.add(t.value); return false })
+    const from = out.indexOf(def)
+    // (a `var` is a value the run keeps; it is read there, or refused, by its own rule)
+    const plain = [...reads].filter((n) => out.slice(0, from).some((st) => (st.header || []).some((t, i) => i < 3 && t.kind === 'ident' && t.value === n && isP(st.header[i + 1], '='))
+      && !/^varip?$/.test(st.header[0].value)))
+    if (!plain.length || !out.slice(from + 1).some((st) => arrowOf(st) < 0 && plain.some((n) => writes(st, n)))) continue
+    const next = out.slice(0, from)
+    let pending = def
+    let called = name
+    let copies = 0
+    const renamed = (st) => ({ ...st, header: (st.header || []).map((t) => (t.kind === 'ident' && t.value === name ? { ...t, value: called } : t)),
+      sub: (st.sub || []).map(renamed), ...(st.body ? { body: st.body.map((t) => (t && t.kind === 'ident' && t.value === name ? { ...t, value: called } : t)) } : {}) })
+    // (its tokens stand just above the call, where the lines above a request are looked for by position)
+    const standing = (st, call) => {
+      const first = def.header[0].index
+      const at = (call.header || [])[0].index
+      const moved = (t) => (t && Number.isFinite(t.index) ? { ...t, index: at - 1 + (t.index - first + 1) / 1e6 } : t)
+      const all = (x) => ({ ...x, header: (x.header || []).map(moved), sub: (x.sub || []).map(all), ...(x.body ? { body: x.body.map(moved) } : {}) })
+      return all(called === name ? st : renamed(st))
+    }
+    for (const st of out.slice(from + 1)) {
+      const calls = every(st, (t) => t.kind === 'ident' && t.value === name)
+      const changes = arrowOf(st) < 0 && plain.some((n) => writes(st, n))
+      if (calls && changes && (st.sub || []).length) {
+        throw new RuntimeRefusal('runtime:request', `\`${name}\` asks for other bars with a variable that the same block writes`, locate(def.header[0]))
+      }
+      if (calls && pending) { next.push(standing(pending, st)); pending = null }
+      next.push(calls && called !== name ? renamed(st) : st)
+      if (changes && !pending) { pending = def; copies += 1; called = `${name} read again ${copies}` }
+    }
+    if (pending === def && called === name) next.push(def) // (nothing calls it)
+    out = next
+  }
+  return out
+}
+
 /** How many arguments a list's own member of this name takes, the list counted; null where another family has one of that name too. */
 const listMemberTakes = (name) => {
   const spec = Object.hasOwn(ARRAY_FNS, `array.${name}`) ? ARRAY_FNS[`array.${name}`] : null
@@ -2554,6 +2610,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   if (!atObjectDoor && !opts.exprTypeProbe) stmts = withoutUnread(stmts, version)
   // ⭐⭐ ENGINE 145 — nor is a change to a list that no later line reads made (`pineUnseenChange.js`)
   if (!atObjectDoor && !opts.exprTypeProbe) stmts = withoutUnseenChanges(stmts, version)
+  if (!atObjectDoor) try { stmts = withRequestsReadAtTheCall(stmts) } catch (e) { return fail(e, diagnostics) }
   /** Where each name is given a new value for the last time, down the page (`:=`, `+=` …): the token's place in the text. */
   const lastWriteAt = new Map()
   const noteWrites = (list) => {

@@ -224,11 +224,10 @@ describe('⛔ CONTROLS — what is not simple keeps its refusal', () => {
     smaIs(`${MODE}${X}len = 10\nif mode == "A"\n    len = 3\n    len := 4\nplot(ta.sma(x, len))\n`, 10)
   })
 
-  it('⛔ a function body reads a global at the CALL\'s moment, so it does not fold there', () => {
-    // Pine: `f` reads `len` when it is called (5 here on an intraday chart); the
-    // body's own text position would say 10. Nothing folds inside the body.
-    const b = build(`${X}len = 10\nf(s) => ta.sma(s, len)\nif timeframe.isintraday\n    len := 5\nplot(f(x))\n`, {}, { tf: '60' })
-    expect(b.ok).toBe(false)
+  it('⭐ a function body reads a global at the CALL\'s moment: 5 on an intraday chart, 10 on a daily one', () => {
+    // Pine: `f` reads `len` when it is called; the body's own text position would say 10 on both (refused until engine 155)
+    const src = `${X}len = 10\nf(s) => ta.sma(s, len)\nif timeframe.isintraday\n    len := 5\nplot(f(x))\n`
+    for (const [tf, len] of [['60', 5], ['D', 10]]) sameSeries(runPine(src, {}, { tf }).outs[0], pureLane(`ta.sma(close, ${len})`), tf)
   })
 
   it('⛔ a value that does not fold makes the name per-bar', () => {

@@ -122,15 +122,14 @@ describe('C41 — AMEX:SPY 1D: the probe\'s served rows against TradingView\'s o
   // before (2026-09-29, 2026-09-30, both before this chart's capturedAtUTC
   // 2026-10-01T03:09Z) are now held whole - and grade as TradingView's numbers
   // (`wrong` stays empty on L02, L03, L15 and L16). The evidence grew; no reading moved.
-  const SESSIONS_GRADED = 2952
+  // (engine 155) 2953 with 2017-11-24, a 13:00 half-day held short until then: its last 60m close is 260.12 here and on TradingView
+  const SESSIONS_GRADED = 2953
   it('⭐ (i) L02 — `request.security(own, "60", close)` is the day\'s LAST regular-session 60m close', () => {
     const ours = columnOf(run, 'L02')
     const g = grade(ours, vendorRow(SPY_1D, 'L02'))
     expect(g.wrong).toEqual([])
     expect(g.numberWhereVendorNa).toBe(0)
-    // every session the committed 60m capture (2015 →) holds whole: 2,950 of its 2,951
-    // days — the one held short is 2017-11-24, a half-day TradingView's session does
-    // not apply (5 of 7 buckets), withheld
+    // every session the committed 60m capture (2015 →) holds, half-days included
     expect(g.compared).toBe(SESSIONS_GRADED)
     // and it is NOT the chart's own close: the daily bar is not the intraday aggregate
     const bars = toProductBars(SPY_1D)
@@ -158,7 +157,8 @@ describe('C41 — AMEX:SPY 1D: the probe\'s served rows against TradingView\'s o
       minutes.set(k, (minutes.get(k) || 0) + 1)
     }
     // never 19:00 (an extended session's last bar), never the clock hour
-    expect([...minutes.keys()].sort()).toEqual(['12:30', '15:30'])
+    // (engine 155) 13:30 is 2017-11-24, a half-day with bars after its 13:00 close: TradingView answers the same
+    expect([...minutes.keys()].sort()).toEqual(['12:30', '13:30', '15:30'])
     expect(minutes.get('12:30')).toBeGreaterThan(5)
   })
 
@@ -224,10 +224,9 @@ describe('C41 — NYSE:RDDT 1D: the same rows on ema-ribbon\'s own symbol, from 
       const g = grade(columnOf(run, row), vendorRow(RDDT_1D, row))
       expect(g.wrong, row).toEqual([])
       expect(g.numberWhereVendorNa, row).toBe(0)
-      // every session but the listing day (trading began 13:15: its first buckets
-      // do not exist, so that session is not whole in the supply — withheld)
-      expect(g.compared, row).toBe(633)
-      expect(g.withheld, row).toBe(1)
+      // every session, the listing day included (trading began 13:15: engine 155 reads the bars it has, 50.31 as TradingView)
+      expect(g.compared, row).toBe(634)
+      expect(g.withheld, row).toBe(0)
     }
   })
 
@@ -330,8 +329,8 @@ describe('C41 — what stays refused, by name', () => {
       .toContain(R.LOOKAHEAD)
     expect(refusal('plot(request.security(ticker.modify(syminfo.tickerid, session.extended), "60", close))').message)
       .toContain(R.SESSION)
-    expect(refusal('plot(request.security(ticker.new(syminfo.prefix, syminfo.ticker, session.regular), "60", close))').message)
-      .toContain(R.SESSION)
+    // (engine 155) the regular session of the chart's own symbol is that symbol's own bars: served
+    expect(refusal('plot(request.security(ticker.new(syminfo.prefix, syminfo.ticker, session.regular), "60", close))')).toBe(null)
     expect(refusal('plot(request.security("AMEX:SPY", "60", close))').message).toContain(R.OTHER_SYMBOL)
     expect(refusal('plot(request.security_lower_tf(syminfo.tickerid, "60", close))').message)
       .toContain(R.INTRABAR_ARRAY)
@@ -358,11 +357,11 @@ describe('C41 — what stays refused, by name', () => {
   it('⛔ the whole probe is still refused at the door — by the next wall it holds', () => {
     // ⭐⭐ E105 (2026-11-28): its look-ahead row of minutes is now the intraday higher-timeframe read the door places per
     // chart (`pine.js::chartAgnosticIntradayRead`: refused by name on this daily chart when evaluated, drawn above an
-    // intraday one), so the door names the next thing the probe holds: an array nothing in it creates
+    // intraday one), so the door names the next thing the probe holds (engine 155: a request, no longer the array)
     let door
     try { door = enterMemberDoor(SPY_1D.source.text) } finally { registry.uninstallUserDefinition(HARNESS_DEF_ID) }
     expect(door.def).toBe(null)
-    expect(door.refusal).toContain('pine:collection')
+    expect(door.refusal).toContain('pine:request')
   })
 
   it('⛔ a chart whose symbol has no intraday bars in hand: not computable, named, an object withheld', () => {
