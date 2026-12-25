@@ -5663,10 +5663,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // ⭐ ENGINE 135 — `ta.vwap(source, anchor)`: the sums run over the call's own runs and start again when the anchor is true
       // ON a run (`hist-check-10` `b_vwk`: a week that starts on a skipped bar is not remembered; `na` before the first).
       // Without an anchor the day is the anchor, so on daily bars and above it is the bar's own source (`v_fn`, `b_vw`).
-      // ⛔ On an intraday chart nothing shows what a skipped first bar of the day does.
       case 'ta.vwap': {
         if (args === 2) return carried2Call(pushCarried2({ fn: 'vwapAnchorPine', n: 1, name: site }), val(given[1]), val(given[0]), chart('volume'))
-        if (args !== 1 || !['D', 'W', 'M'].includes(String(lanePeriod).replace(/^\d+/, ''))) return null
+        // ⭐⭐ ENGINE 154 — within the day the sums run over the call's own runs, and start again on its first run of a day, whether or not
+        // that is the day's first bar (`hist-check-602` A9, A10, NYSE:RDDT 60 minutes)
+        if (args === 1 && !['D', 'W', 'M'].includes(String(lanePeriod).replace(/^\d+/, ''))) {
+          const day = binary('+', binary('+', binary('*', clock('year'), num(10000)), binary('*', clock('month'), num(100))), clock('dayofmonth'))
+          return carried2Call(pushCarried2({ fn: 'vwapPine', n: 1, name: site }), day, val(given[0]), chart('volume'))
+        }
+        if (args !== 1) return null
         return binary('/', binary('*', val(given[0]), chart('volume')), chart('volume'))
       }
       case 'ta.cum': return args === 1 ? step('cumPine', 1, val(given[0])) : null
@@ -9864,25 +9869,54 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  block's runs). ⚰️ `if up` / `x := e[1]` kept `e` inside the `if`: 75 of 205 weeks read missing. */
   let bodyAt = null
   let bodyNext = false
-  const madeAtBody = (node, scope) => {
-    if (!node || node.type !== 'name' || scope.lookup(node.name) !== null) return false
+  /** …and the region's own: where a name of the script's top level is worked out, whichever function reads it. */
+  let regionAt = null
+  /** The place a name's line stands (`bodyAt` or `regionAt`), or null for a name bound in a block. */
+  const placeOf = (node, scope) => {
+    if (!node || node.type !== 'name' || scope.lookup(node.name) !== null) return null
     const b = env.get(node.name)
-    if (!b) return true
-    if (b.kind !== 'expr') return false
-    if (b.frame === true) return true
+    if (!b) return bodyAt
+    if (b.kind !== 'expr') return null
+    if (b.frame === true) return bodyAt
     const at = b.at && b.at.line
     const inBody = (list) => (list || []).some((st) => ((st.header || [])[0] && st.header[0].line === at) || inBody(st.sub))
     for (const f of inliningNow) {
       const body = (inlineBodyByName.get(f) || {}).body || []
-      if (inBody(body)) return body.some((st) => (st.header || [])[0] && st.header[0].line === at)
+      if (inBody(body)) return body.some((st) => (st.header || [])[0] && st.header[0].line === at) ? bodyAt : null
     }
-    return b.owner === null || b.owner === undefined
+    return b.owner === null || b.owner === undefined ? regionAt : null
   }
-  const atBody = (make) => {
-    if (!bodyAt || hoistSink === bodyAt.out) return make()
+  const atBody = (make, place = bodyAt) => {
+    if (!place || hoistSink === place.out) return make()
     const was = [hoistSink, condDepth, r4Cond, r4Region, loopDepth]
-    ;[hoistSink, condDepth, r4Cond, r4Region, loopDepth] = [bodyAt.out, ...bodyAt.depths]
+    ;[hoistSink, condDepth, r4Cond, r4Region, loopDepth] = [place.out, ...place.depths]
     try { return make() } finally { [hoistSink, condDepth, r4Cond, r4Region, loopDepth] = was }
+  }
+  /** ⭐⭐⭐ ENGINE 154 — ON THE REQUESTED BARS A NAME WHOSE VALUE KEEPS HISTORY IS WORKED OUT ON ITS OWN LINE, once a requested bar, whichever
+   *  block or arm reads it. ⚰️ LIVE FAULT: it was expanded at the read, so `e = ta.ema(close, 5)`, then `if c` / `v := e`, stepped the average on
+   *  the bars the block ran and no other (TradingView's own Volatility Stop MTF reset its stop by 11.10 for 17.28:
+   *  `volatility-stop-mtf-rddt-1d-2026-11-15`). Null: read where every bar passes, or a value with no past. */
+  const keptNames = new WeakMap()
+  // (a name it reads answers for itself, on its own line)
+  const keepsHistory = (n, d = 0) => {
+    if (!n || typeof n !== 'object' || d > 64) return false
+    if (Array.isArray(n)) return n.some((x) => keepsHistory(x, d + 1))
+    if (n.type === 'offset' || (n.type === 'call' && lexArmHistory({ ...n, args: [] }))) return true
+    return Object.keys(n).some((k) => k !== 'tok' && keepsHistory(n[k], d + 1))
+  }
+  const requestNameSlot = (node, bound, scope) => {
+    const place = !inRequestValue || atObjectDoor || !hoistSink ? null : placeOf(node, scope)
+    if (!place || (hoistSink === place.out && r4Level() <= 0 && condDepth === 0)) return null
+    if (!keepsHistory(bound.node)) return null
+    const had = keptNames.get(bound)
+    if (had && had.out === place.out) return had.slot
+    return atBody(() => {
+      const tmp = `${node.name} on its line r${regionHoistSeq++}`
+      const slot = scope.declare(tmp, newSlot(tmp, false))
+      hoistSink.push(declare(slot, lowerExpr(bound.node, scope)))
+      keptNames.set(bound, { out: place.out, slot })
+      return slot
+    }, place)
   }
   /** The slot, committed once a requested bar, whose past answers `node.arg[…]` there. */
   const requestPastSlot = (node, scope) => {
@@ -9893,7 +9927,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       return slot
     }
     // (an expression written in a loop has what the last pass of the bar before left, every pass alike: `hist-check-257` a1)
-    return madeAtBody(node.arg, scope) ? atBody(keep) : keep()
+    const place = placeOf(node.arg, scope)
+    return place ? atBody(keep, place) : keep()
   }
   /** ⭐⭐ RT3 — a `for` counter's proven range while its body is lowered: slot →
    *  `{lo, hi}` when both bounds fold before bar 0 and the body never assigns the
@@ -11486,6 +11521,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // its region is a statement sequence with its own entry point.
     const prevSink = hoistSink
     hoistSink = []
+    const prevBody = [bodyAt, regionAt]
     // ⭐⭐⭐ (engine 85) — AND SO IS EVERY COMMITTED SERIES THE VALUE NEEDS: the statement hoist sink is the
     // REGION's for the value's whole lowering (`hoistCommittedSeries`), never the statement the request sits on.
     // ⚰️ It was that statement's: `ta.change(close * 2)` here, `ta.change(pl)` of a root binding, and a helper's
@@ -11527,8 +11563,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // returns 5 values, so it can only be unpacked by a `[a, b] = …` line" —
       // about a line that IS one. The tuple machinery was already here; only the
       // permission to use it was missing.
+      bodyAt = regionAt = { out: hoistSink, depths: [condDepth, r4Cond, r4Region, loopDepth] }   // (a line of the script is a line of the region)
       valueIr = slice ? lowerRequestSlice(slice, inner, (sc) => requestValueIr(valueNode, sc)) : requestValueIr(valueNode, inner)
     } finally {
+      ;[bodyAt, regionAt] = prevBody
       inRequestValue = wasInRequest; stmtHoistSink = prevStmtSink; owner = prevRegionOwner
       ;[condDepth, r4Cond, r4Region, rt5EveryBar, everyBarArmNext, lastStmtTok, inSlice, sliceSink, loopDepth, regionOwn, regionTf, regionInside] = keep
     }
@@ -11670,16 +11708,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // and each use was a request of its own. ⚰️ `spy = request.security("SPY", …)` read by seventeen lines went past `REQUEST_COUNT`
     // and the whole script was stopped; TradingView counts the unique ones. The same bars, the same expression over them and no
     // statement of its own give the same series, which the VM works out whole at the first read (`requestCache`, by site and symbol).
+    const handBack = (ir) => (results === 1 && isDataRequest(node) && handsBackBool(node, scope) ? neverMissing(ir) : ir)
     if (hostTarget && !hoisted.length && !(held && held.includes('object'))) {
       const shared = sameRequest(requests[site], requestOwners[site])
       if (shared >= 0 && shared < site) {
         requests.pop()
         requestOwners.pop()
-        return requestCall(shared, symbolIr, results)
+        return handBack(requestCall(shared, symbolIr, results))
       }
       requestSites.get(requestOwners[site]).set(requestKey(requests[site]), site)
     }
-    return requestCall(site, symbolIr, results)
+    return handBack(requestCall(site, symbolIr, results))
   }
 
   /** A comparison whose OPERANDS are text.
@@ -13961,7 +14000,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (!(versionAt(node.tok, pineVersion) >= 6) || !Number.isInteger(back) || back < 1) return h
     let ty = null
     try { ty = exprTypeIn(node.arg, scope, null) } catch { ty = null }
-    if (!ty || ty === NA_TY || ty.kind !== 'bool') return h
+    if (ty ? ty === NA_TY || ty.kind !== 'bool' : atObjectDoor || !boolGiven(node.arg, curTypeScope())) return h
     return ternary(irBuiltin('na', [hist(series('close'), back)]), num(0), h)
   }
 
@@ -14821,7 +14860,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             }
           }
           const bound = env.get(node.name)
-          if (bound && bound.kind === 'expr') return lowerExpr(bound.node, scope)
+          if (bound && bound.kind === 'expr') {
+            const onItsLine = requestNameSlot(node, bound, scope)
+            return onItsLine !== null ? read(onItsLine) : lowerExpr(bound.node, scope)
+          }
           // ⭐ A PLOT ID IS NOT A NUMBER, and saying so is the whole point of
           // binding it. Falling through from here reached `runtime:unbound` —
           // *"this Pine name was never given a value"* — about a name the script
@@ -15954,6 +15996,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           }
           // vwap: the session is the ET calendar day (`computeVWAP`'s own bucket),
           // read from the clock fields so the kernel never does date arithmetic.
+          // ⭐⭐ ENGINE 154 — on daily bars and above a bar is a session, so the value is the bar's own source (`hist-check-601` A8). ⚰️ A daily
+          // bar has no clock field here: `f(x) => ta.vwap(x * 2)` drew nothing on any daily chart, with nothing said (`hist-check-566` A1)
+          if (['D', 'W', 'M'].includes(String(lanePeriod).replace(/^\d+/, ''))) {
+            return binary('/', binary('*', lowerExpr(given[0], scope), series('volume')), series('volume'))
+          }
           const key = binary('+', binary('+',
             binary('*', clock('year'), num(10000)), binary('*', clock('month'), num(100))), clock('dayofmonth'))
           const idx = pushCarried2({ fn: 'vwapPine', n: 1, name: `${node.name}(…)` })
@@ -19371,6 +19418,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const inner = (toks) => (toks && isPunct(toks[0], '[') && isPunct(toks[toks.length - 1], ']') ? partsOf(toks.slice(1, -1))[i] : null)
     if (inner(rhs)) return ask(nodeOfToks(inner(rhs)), sc)
     const n = nodeOfToks(rhs)
+    // ⭐⭐ ENGINE 154 — and a request hands back the parts of its value (`[c, up] = request.security(sym, "M", f())`: `hist-check-603` A5-A7)
+    if (isDataRequest(n)) {
+      const value = requestedValueOf(n)
+      if (value && value.type === 'collection' && Array.isArray(value.elements)) return ask(value.elements[i], sc)
+      return !!value && value.type === 'call' && resultsOf(String(value.name)).some((toks) => ask(nodeOfToks(inner(toks)), String(value.name)))
+    }
     return !!n && n.type === 'call' && resultsOf(String(n.name)).some((toks) => ask(nodeOfToks(inner(toks)), String(n.name)))
   }
   /** ⭐ ENGINE 135 — `nz(c[1])` of a colour not set yet is the FIRST colour the script gives `c` (`hist-check-34`: red on all four
@@ -19398,9 +19451,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     return walk(stmts)
   }
+  const requestedValueOf = (n) => (positionaliseSecurityArgs((n.args || []).filter((a) => a
+    && (!a.name || ['symbol', 'timeframe', 'expression'].includes(a.name))).slice(0, 3)) || [])[2]
+  /** ⭐⭐ ENGINE 154 — A YES/NO A v6 SCRIPT READS FROM ANOTHER TIMEFRAME IS NEVER MISSING: `false` before its first value and on the bars
+   *  `gaps_on` leaves empty (`hist-check-603`, NYSE:RDDT, 694 bars: A2, A9, A10). ⚰️ It was missing there, so `u == false` said no. */
+  const neverMissing = (ir) => ternary(irBuiltin('na', [ir]), num(0), ir)
+  const handsBackBool = (node, scope) => !atObjectDoor && versionAt(node.tok, pineVersion) >= 6 && boolGiven(node, curTypeScope())
   const boolGiven = (n, sc) => {
     if (!n) return false
     if (provablyBoolNode(n, sc)) return true
+    if (isDataRequest(n)) return boolGiven(requestedValueOf(n), sc)
     if (n.type === 'offset') return boolGiven(n.arg, sc)
     if (n.type === 'ternary') return boolGiven(n.yes, sc) || boolGiven(n.no, sc)
     const nm = String(n.name || '')
@@ -21627,6 +21687,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         }
         if (rhs.type === 'call' && isUserFn(rhs.name)) keepChosenLocals([st], nameToks.map((nt) => nt.value), slotsOut, scope)
         out.push(destructure(slotsOut, lowered))
+        if (!atObjectDoor && isDataRequest(rhs) && versionAt(rhs.tok, pineVersion) >= 6) {
+          const tupleToks = toks.slice(findTop(toks, (t) => isPunct(t, '=')) + 1)
+          slotsOut.forEach((s, k) => { if (tupleElement({ rhs: tupleToks, i: k }, curTypeScope(), boolGiven)) out.push(assign(s, neverMissing(read(s)))) })
+        }
         continue
       }
 

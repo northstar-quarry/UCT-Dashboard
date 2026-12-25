@@ -102,7 +102,7 @@ import { yieldsOf, compileRules, SENTENCE_RULES, didYouMean } from './sentence.j
 // 4 that would drift the day the interpreter moves. A translated body that
 // looked back further would build a tree that translates and then refuses at
 // evaluation time, which is a refusal at the wrong door.
-import { FN, MAX_SELF_LAG, SEED_RESIDUAL_TOLERANCE, TF_RESAMPLABLE, TF_LADDER, BASE_TF, isIntradayTf, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal, sessionAnchoredIn, ambiguousVarSeed, switchedVarSeed, heldFalseSeed, naConditionIsFalse, periodFirstCondition, readingSeed, periodCloseNode, PERIOD_CLOSE_CODES, periodAnchorNode, dayAnchorNode, minuteBarOpenNode, dayClockGateNode, minuteBarCloseNode, dayCloseNode, halfDayNode, PERIOD_ANCHOR_WITNESSED_TF, PERIOD_CLOSE_WITNESSED_TF, requestBaseNode, treeReadsLowerTf, listingSeedIsUnpinned, isBarPriceTree, chartOwnTimeNode, OWN_TIME_WITNESSED_TF, chartSixtyTimeNode, sessionDayGateNode, sessionDayWindowNode, SIXTY_WITNESSED_TF } from './interpret.js'
+import { FN, MAX_SELF_LAG, SEED_RESIDUAL_TOLERANCE, TF_RESAMPLABLE, TF_LADDER, BASE_TF, isIntradayTf, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal, sessionAnchoredIn, ambiguousVarSeed, switchedVarSeed, heldFalseSeed, naConditionIsFalse, periodFirstCondition, readingSeed, periodCloseNode, PERIOD_CLOSE_CODES, periodAnchorNode, dayAnchorNode, minuteBarOpenNode, dayClockGateNode, minuteBarCloseNode, dayCloseNode, halfDayNode, PERIOD_ANCHOR_WITNESSED_TF, PERIOD_CLOSE_WITNESSED_TF, requestBaseNode, requestBaseOf, treeReadsLowerTf, listingSeedIsUnpinned, isBarPriceTree, chartOwnTimeNode, OWN_TIME_WITNESSED_TF, chartSixtyTimeNode, sessionDayGateNode, sessionDayWindowNode, SIXTY_WITNESSED_TF } from './interpret.js'
 import { lowerTfSeriesUnproven } from '../lowerTfProven.js'
 import { isLowerTfRequest, lowerTfRefusal, LOWER_TF_REFUSAL, LOWER_TF_VOLUME_DEFINITION } from '../lowerTf.js'
 import { staticallyUnservable, spellingUnservable, staticOtherSymbolMessage, US_EQUITY_VENUES, witnessRowOf, SEED_SPELLING } from '../otherSymbols.js'
@@ -7982,7 +7982,10 @@ export const v6BoolHistoryServed = () => v6BoolHistoryOn
 function v6BoolHistory(tree, back, version) {
   if (!v6BoolHistoryOn) return tree
   if (!(Number(version) >= 6) || !Number.isInteger(back) || back < 1) return tree
-  if (!tree || typeof tree !== 'object' || tree.type === 'num' || !isBoolishTree(tree)) return tree
+  // (engine 154: on a pane a request stands behind the gate of the chart it was translated for, `requestBaseNode`; the value is behind it)
+  const read = tree && tree.type === 'offset' && Array.isArray(tree.args) ? tree.args[0] : tree
+  const value = requestBaseOf(read) !== null ? read.args[2] : read
+  if (!value || typeof value !== 'object' || value.type === 'num' || !isBoolishTree(value)) return tree
   return cOp('?:', [cCall('na', [{ type: 'offset', value: back, args: [cSeries('close')] }]), cNum(0), tree])
 }
 
@@ -17605,6 +17608,11 @@ export class Resolver {
       && !!code && isIntradayHtfCode(code)
     const gateBase = ihAgnostic ? null : (target.below === true || target.above === true) ? 'D'
       : this.strict ? (target.folded || (code ? this.basePeriod : null)) : null
+    // ⭐⭐ ENGINE 154 — A v6 YES/NO READ FROM ANOTHER TIMEFRAME IS `false` BEFORE ITS FIRST PERIOD CLOSES, never missing (`hist-check-603` A2, A4,
+    // A6, NYSE:RDDT from its listing). ⛔ This chart's own symbol alone: a bar another symbol's supply lacks is unknown, not a no.
+    if (!other && out && (out.type === 'tf_merge' || out.type === 'tf_live') && versionAt(node.tok, this.pineVersion) >= 6 && isBoolishTree(out)) {
+      out = cOp('?:', [cCall('na', [out]), cNum(0), out])
+    }
     if (gateBase && !other) out = requestBaseNode(gateBase, out)
     if (other) {
       out = { type: 'sym', value: other, args: [out] }
@@ -18446,19 +18454,14 @@ export class Resolver {
   /** ⭐⭐ e95 (unit 2) — PINE'S ANCHORED `ta.vwap(source, anchor)` (and, with `dev`, the standard deviation its
    *  `stdev_mult` bands are drawn from): `vwapAnchor(source, anchor, volume)` / `vwapAnchorDev(…)`, summed from
    *  each bar the anchor fires as TradingView sums them (`interpret.js::vwapAnchorAccumulate`), `na` before the
-   *  first. ⛔ The source is a price the bar itself holds (`isBarPriceSource`, the one-argument form's own rule):
-   *  a computed source can be `na`, and what TradingView's sums do with an `na` term is not measured, so it is
-   *  refused by name. */
+   *  first. ⭐⭐ ENGINE 154 — of any source: an `na` term blanks the sums until the anchor fires again (`hist-check-601` A6, A7, A16 and
+   *  `-602` A6: 0 of 694 and of 300 bars apart; holding the sum, or skipping the term, is wrong on 9 to 326). */
   anchoredVwapTree(args, dev, tok) {
     const val = (a) => (a && a.value !== undefined ? a.value : a)
     const src = this.resolve(val(args[0]))
-    if (!isBarPriceSource(src, this.table) || !own(this.table.functions, 'vwapAnchor')
-        || !own((this.table && this.table.series) || {}, 'volume')) {
+    if (!own(this.table.functions, 'vwapAnchor') || !own((this.table && this.table.series) || {}, 'volume')) {
       throw new PineRefusal('pine:arity',
-        REFUSALS['pine:arity'] + ' — `ta.vwap(source, anchor)` was given a source this engine cannot weigh: the '
-        + 'anchored VWAP is carried for a price the bar itself holds (`close`, `open`, `high`, `low`, `hl2`, '
-        + '`hlc3`, `ohlc4`, `hlcc4`). A computed source can be `na` on a bar, and what TradingView\'s sums do with '
-        + 'an `na` term has not been measured. TO UNBLOCK: weigh a bar price, e.g. `ta.vwap(hlc3, anchor)`',
+        REFUSALS['pine:arity'] + ' — `ta.vwap(source, anchor)`: this table carries no anchored VWAP',
         locate(tok))
     }
     const anchor = this.condition(this.resolve(val(args[1])), 'ta.vwap', tok)
@@ -19355,22 +19358,12 @@ export class Resolver {
           // `vw-clock-vwap-spy-5-ext-2026-09-28` on every 5-minute bar (sessions
           // reset across extended hours) and `N14 + N12` of the 1D group-B capture
           // (one bar, one session: the close itself) — `vendorHarness.h3VwapSource`.
-          // ⛔ ONLY A PRICE THE BAR ITSELF CARRIES: `open` / `high` / `low` / `close`
-          // or one of their means. A computed source can be `na`, and what Pine's
-          // session sum does with an `na` term is unwitnessed, so it keeps the
-          // refusal below rather than a guess.
-          // ⭐ W1 — asked of `isBarPriceSource`, the one place the question is answered
-          // (`ta.cmo` asks it too); `hlc3` itself never reaches here (it is `want`).
-          const barPrice = isBarPriceSource(got, this.table)
-          if (barPrice && own(this.table.functions, 'vwapOf')) return cCall('vwapOf', [got])
+          // ⭐⭐ ENGINE 154 — AND ANY COMPUTED SOURCE. An `na` term blanks the rest of its session and the next one starts clean
+          // (`computeVWAP`'s own rule): read on `hist-check-601` (1D) and `-602` (60 minutes), NYSE:RDDT, every bar.
+          if (own(this.table.functions, 'vwapOf')) return cCall('vwapOf', [got])
           throw new PineRefusal('pine:arity',
             REFUSALS['pine:arity'] + ' — ' + '`' + pineName + '`' + ' was given a '
-            + 'source this table cannot weigh: the session VWAP is carried for a price '
-            + 'the bar itself holds (`close`, `open`, `high`, `low`, `hl2`, `hlc3`, '
-            + '`ohlc4`, `hlcc4`) — ' + signatureOf(key, spec) + ' / vwapOf(series). '
-            + 'A computed source can be `na` on a bar, and what TradingView\'s session '
-            + 'sum does with an `na` term has not been measured. TO UNBLOCK: weigh a '
-            + 'bar price, e.g. `ta.vwap(close)`',
+            + 'source this table does not carry — ' + signatureOf(key, spec),
             locate(tok))
         }
         plan = []

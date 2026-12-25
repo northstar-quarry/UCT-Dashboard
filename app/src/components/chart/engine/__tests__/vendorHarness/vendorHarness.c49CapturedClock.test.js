@@ -216,7 +216,7 @@ describe('C49 · 1 — the rule, against the vendor\'s own numbers (no member do
     expect(TRADINGVIEW_CLOSURES_FROM > lastCalendar && TRADINGVIEW_CLOSURES_FROM <= barsAnswered[0]).toBe(true)
     // and from that boundary on, the only weeks the vendor answers from the calendar are the two it never closed
     expect(calendarAnswered.filter((d) => d >= '2000-01-01')).toEqual(['2001-09-14'])
-    expect(TRADINGVIEW_UNAPPLIED_CLOSURES.map((c) => c.date)).toEqual(['2001-09-11', '2001-09-12', '2001-09-13', '2001-09-14', '2012-10-29', '2012-10-30'])
+    expect(TRADINGVIEW_UNAPPLIED_CLOSURES.map((c) => c.date)).toEqual(['2001-09-11', '2001-09-12', '2001-09-13', '2001-09-14', '2012-10-29', '2012-10-30', '2018-12-05'])
   })
 
   it('`time_close("D")` on a weekly / monthly chart is the close of the bar\'s FIRST day, `time_close(timeframe.period)` its own close', () => {

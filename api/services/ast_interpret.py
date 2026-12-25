@@ -7654,7 +7654,9 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
                 def known(anchor: Any) -> List[float]:
                     got = interpret(anchor, bars, inputs, budget, scalars, dict(inner, withheldBarsSink=None))
                     return [NAN if v is None else v for v in got]
-                first = _first_anchor_bar(known(args[1]), n)
+                # engine 154 -- a source that needs bars of its own blanks the anchor its missing bars fall in
+                source_reach = max_lookback(args[0]) if name in ("vwapAnchor", "vwapAnchorDev") else 0
+                first = _first_anchor_bar(known(args[1]), n, source_reach)
                 if first < n and not hard and resets:
                     # the gap ends at each enclosing anchored call's own next known reset, where it starts fresh
                     for call, source in reversed(resets):

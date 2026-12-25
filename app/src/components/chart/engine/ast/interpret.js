@@ -9146,7 +9146,10 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
       // the chart's first bar (the built-in's `na(src[1])` restart, true on this chart's bar 0 and false on
       // TradingView's) or any other withheld read is NO KNOWN RESET, and the bars until the first known one are withheld
       const known = (tree) => toColumn(interpret(tree, bars, inputs, budget, scalars, { ...inner, withheldBarsSink: undefined }), n)
-      let first = nested || readsRecurrenceBinding(node) ? n : firstAnchorBar(known(args[1]), n)
+      // ⭐ ENGINE 154 — a source that needs bars of its own (`ta.vwap(ta.sma(close, 20), anchor)`) blanks the sums of the anchor its missing
+      // bars fall in, where TradingView, holding more history, has a number: known from the first anchor after them (`hist-check-604` A7)
+      const from = node.name === 'vwapAnchor' || node.name === 'vwapAnchorDev' ? maxLookback(args[0]) : 0
+      let first = nested || readsRecurrenceBinding(node) ? n : firstAnchorBar(known(args[1]), n, from)
       if (first < n && !hard && resets.length) {
         // `resetClears`: innermost call outwards, the first known reset at or after the bar its source is known from
         for (const { call, source } of [...resets].reverse()) {
