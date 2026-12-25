@@ -36,7 +36,11 @@ const FILL_COLOUR = { 1: '#3BB3E4', 2: '#3BB3E4', 3: '#3BB3E4', 4: '#2196F3', 5:
 const FILL_PAINTS = new Set(['color', 'top_value', 'bottom_value', 'top_color', 'bottom_color'])
 const FIELDS = new Set(['second', 'weekofyear'])
 const DAYS = new Set(['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'])
-const WORDS = new Set([...Object.keys(V4_CALLS), ...Object.keys(PARAMS), ...FIELDS, ...DAYS, 'offset', 'color', 'interval', 'isdwm', 'fill'])
+const WORDS = new Set([...Object.keys(V4_CALLS), ...Object.keys(PARAMS), ...FIELDS, ...DAYS, 'offset', 'color', 'interval', 'isdwm', 'fill', 'bid', 'ask'])
+/** ⭐⭐ (engine 155) THE BID AND THE ASK (v6) ARE THERE ON A CHART OF TICKS ONLY. Every bar of ours is a time of day or longer, and there both are
+ *  missing: on 694 of 694 daily bars, in a week, and of 60 minutes (`hist-check-634` a1-b2, `hist-check-576` A9). So the word is `float(na)`. */
+const QUOTES = new Set(['bid', 'ask'])
+const BEFORE_VALUE = new Set(['and', 'or', 'not', 'if', 'while', 'in', 'to', 'by', 'switch'])
 
 /** The arguments of the call whose `(` is at `at`: `{close, args: [[from, to), …]}`, or null when it does not close. */
 function argsOf(toks, at) {
@@ -71,6 +75,9 @@ function declaredWords(toks) {
     }
     if (t.kind !== 'ident') return
     const next = toks[k + 1]
+    // (`float bid`, a field of a record or a parameter: a word before it on its line is its type)
+    const typed = toks[k - 1]
+    if (QUOTES.has(t.value) && typed && typed.line === t.line && (typed.kind === 'ident' ? !BEFORE_VALUE.has(typed.value) : isP(typed, '>') && isI(toks[k - 3], 'array'))) own.add(t.value)
     if (isP(next, '(')) {
       const call = argsOf(toks, k + 1)
       if (call && isP(toks[call.close + 1], '=>')) {
@@ -202,8 +209,34 @@ export function pineSpellingTokens(written, version, v1Declared = false) {
   return tokens
 }
 
+/** ⭐⭐ (engine 155) AN ARM OF A `switch` FOR A CHART OF TICKS IS NOT THERE: no bar of ours is made of ticks, so `timeframe.isticks => …` is never the arm taken,
+ *  and what stands in it never runs (`hist-check-634` c2 and d1; `TradingView/ta/12` tests each new bar by such an arm, one that asks for other bars).
+ *  ⛔ Only an arm written whole on its line, with another arm of the same `switch` right below it. And `if timeframe.isticks` with an `else`: what the
+ *  `else` holds is what runs, on every bar (`if true`); with an `else if`, that is the first question asked. */
+function withoutTickArms(tokens) {
+  const drop = new Set()
+  const put = new Map()
+  tokens.forEach((t, k) => {
+    if (!isI(t, 'if') || !isI(tokens[k + 1], 'timeframe.isticks') || !tokens[k + 2] || tokens[k + 2].line === t.line || (k > 0 && tokens[k - 1].line === t.line)) return
+    let end = k + 2
+    while (end < tokens.length && tokens[end].column > t.column) end += 1
+    if (end === k + 2 || !isI(tokens[end], 'else') || tokens[end].column !== t.column) return
+    for (let j = k; j < end; j += 1) drop.add(j)
+    if (isI(tokens[end + 1], 'if') && tokens[end + 1].line === tokens[end].line) drop.add(end)
+    else put.set(end, [{ ...tokens[end], value: 'if' }, { ...tokens[end], value: 'true' }])
+  })
+  tokens.forEach((t, k) => {
+    if (!isI(t, 'timeframe.isticks') || !isP(tokens[k + 1], '=>') || (k > 0 && tokens[k - 1].line === t.line)) return
+    let end = k + 2
+    while (end < tokens.length && tokens[end].line === t.line) end += 1
+    if (end === k + 2 || !tokens[end] || tokens[end].line === t.line || tokens[end].column !== t.column) return
+    for (let j = k; j < end; j += 1) drop.add(j)
+  })
+  return drop.size ? tokens.flatMap((t, k) => (drop.has(k) ? [] : put.get(k) || [t])) : tokens
+}
+
 function respelled(written, version, v1Declared) {
-  const tokens = pivotsInOrder(linesBeforeFill(overloadsByCount(written)), version === null || version === undefined ? (v1Declared ? 1 : NaN) : Number(version))
+  const tokens = pivotsInOrder(linesBeforeFill(overloadsByCount(withoutTickArms(written))), version === null || version === undefined ? (v1Declared ? 1 : NaN) : Number(version))
   // (v1-v3 read the days by a bare name: `sunday` is `dayofweek.sunday` from v4, the migration guide)
   const v = version === null || version === undefined ? (v1Declared ? 1 : null) : Number(version)
   if (!tokens.some((t) => t.kind === 'ident' && WORDS.has(t.value))) return tokens
@@ -227,6 +260,12 @@ function respelled(written, version, v1Declared) {
     if (!isP(next, '(')) {
       if (v === null) return
       if (isP(next, '=')) return // a named argument
+      if (QUOTES.has(t.value)) {
+        if (v < 6) return
+        put.set(k, [as(t, 'float', 'ident'), as(t, '('), as(t, 'na', 'ident'), as(t, ')')])
+        any = true
+        return
+      }
       if (FIELDS.has(t.value) && !own.has('time')) put.set(k, [t, as(t, '('), as(t, 'time', 'ident'), ...pastAt(k + 1), as(t, ')')])
       else if (DAYS.has(t.value) && v <= 3) put.set(k, [as(t, `dayofweek.${t.value}`, 'ident')])
       else if (t.value === 'interval' && v <= 3) put.set(k, [as(t, 'timeframe.multiplier', 'ident')])

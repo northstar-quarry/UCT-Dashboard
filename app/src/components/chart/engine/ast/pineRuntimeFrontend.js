@@ -77,7 +77,7 @@ import { interpret, POINTWISE_FOR_PARITY, FINITE_WINDOW, CARRIED, TableRefusal, 
   VWAP_BEFORE_FIRST_ANCHOR, maxLookback } from './interpret.js'
 import { bindConstsFor, foldBound, foldScalar, NotFoldable, otherSymbolConsts, symbolConstsWithin } from './bind.js'
 import { LOWER_TF_REFUSAL, LOWER_TF_VOLUME_DEFINITION, isLowerTfRequest, lowerTfListPlace, lowerTfListRefusal, lowerTfRefusal } from '../lowerTf.js'
-import { lowerTfServingEnabled } from '../lowerTfServing.js'
+import { lowerTfServingEnabled, lowerTfVolumeUnproven } from '../lowerTfServing.js'
 import { lowerTfSeriesUnproven } from '../lowerTfProven.js'
 import {
   makeIrProgram, SLOT, EXPR, STMT, num, str, concat, series, column, read, hist, binary, unary, ternary,
@@ -10440,6 +10440,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             const res = parseWholeExpression(to >= 0 ? h.slice(to + 1) : h)
             return res && res.type === 'collection' ? res.elements.length : 0
           }
+          /** the name a statement with a block under it gives that block's value, or null */
+          const namedBlock = (st) => {
+            const h = st.header || []
+            const eq = st.sub && st.sub.length && !isPunct(h[0], '[') && !h.some((x) => isPunct(x, ':=')) ? findTop(h, (x) => isPunct(x, '=')) : -1
+            const t = eq > 0 && ['if', 'switch'].includes((h[eq + 1] || {}).value) ? boundName(h, eq) : null
+            return t ? t.value : null
+          }
           const parts = !(opts && opts.multi) ? 1 : key === 'if' || key === 'switch' ? countOf(all) : 0
           const chain = (key === 'if' || key === 'switch') && parts > 0 ? all.splice(from) : null
           if (chain) {
@@ -10452,6 +10459,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             for (const s of lowerStmts([...all, ...chain], bodyScope)) localSink.push(s)
             const got = made.map((t) => read(bodyScope.lookup(t.value)))
             value = opts && opts.multi ? tuple(got) : got[0]
+          } else if (!(opts && opts.multi) && namedBlock(all[from])) {
+            // ⭐ ENGINE 155 — a last line `x = switch …` or `x = if …` hands back `x` (Pine §16), as one written on its line does
+            bodyNext = true
+            for (const s of lowerStmts(all, bodyScope)) localSink.push(s)
+            value = read(bodyScope.lookup(namedBlock(all[from])))
           } else {
           bodyNext = true
           for (const s of lowerStmts(inl.body.slice(0, -1), bodyScope)) localSink.push(s)
@@ -11134,7 +11146,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (other) {
       list.stop(LOWER_TF_REFUSAL.EXPRESSION, `the expression of a list of \`${list.code}\` bars reads ${other}, which has not been read on TradingView there`)
     }
-    if (names.has('volume')) {
+    if (names.has('volume') && lowerTfVolumeUnproven()) {
       list.stop(LOWER_TF_REFUSAL.VOLUME_DEFINITION, `the expression of a list of \`${list.code}\` bars reads \`volume\` — ${LOWER_TF_VOLUME_DEFINITION}, `
         + 'so it is not TradingView\'s value')
     }
@@ -11242,7 +11254,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (!sym || !tf || v < 6) return null
     if (!requestChoicesMade) requestChoicesMade = makeRequestChoices({ stmts, parse: parseWholeExpression,
       fieldsOf: (type) => (udtTypes.has(type) ? (udtTypes.get(type).fields || []).map((f) => ({ name: f.name, otherwise: f.def })) : null),
-      settled: (test) => { try { const t = settledTestOf(test, root, 0); return t === null ? null : t !== 0 } catch { return null } },
+      // (a line of the script's, read as the script reads it, whichever function asks)
+      settled: (test) => {
+        const was = owner
+        owner = null
+        try { const t = settledTestOf(test, root, 0); return t === null ? null : t !== 0 } catch { return null } finally { owner = was }
+      },
       textOf: (n) => { try { const c = constantArgOf(n, root); return typeof c.text === 'string' ? c.text : null } catch { return null } },
       answerOf: oneTimeframe, elementOf: (n) => fixedElementOf(n, root) })
     const { choicesOf, varies } = requestChoicesMade
@@ -14229,7 +14246,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const asked = () => {
       if (!given[0]) return null
       if (given[0].type === 'name' && given[0].name === 'timeframe.period') return long ? regionTf : N
-      const text = fixedTextOf(given[0], scope)
+      // (engine 155: `timeframe.main_period` in there is the chart's own, `hist-check-606`: a new chart bar)
+      const main = given[0].type === 'name' && given[0].name === 'timeframe.main_period' && versionAt(given[0].tok, pineVersion) >= 6
+      const text = main ? String(lanePeriod) : fixedTextOf(given[0], scope)
       if (text === null) return null
       const said = text.trim().toUpperCase()
       return said === '' ? long ? regionTf : N : /^[1-9][0-9]{0,3}$/.test(said) ? Number(said) : { D: 'D', '1D': 'D', W: 'W', '1W': 'W', M: 'M', '1M': 'M' }[said] || null

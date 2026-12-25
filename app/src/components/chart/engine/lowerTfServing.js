@@ -52,3 +52,9 @@ export function lowerTfCodeUnproven(code) {
   if (!/^[0-9]*[05]$/.test(c)) return 'they have not been compared with TradingView\'s on enough symbols'
   return lowerTf5ServingEnabled() ? null : 'part of our 5-minute history is rounded to a whole cent'
 }
+
+/** ⭐ ENGINE 155 — may our own intraday VOLUME be read? Not until the owner says so (ruling of 2026-11-26: it holds odd lots, TradingView's does not).
+ *  Asked by both lanes, so that ruling is changed in one place, and a test that grades on TradingView's own bars can set it aside. */
+export function lowerTfVolumeUnproven() {
+  return true
+}
