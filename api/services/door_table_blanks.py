@@ -41,7 +41,8 @@ DETAIL = ("A table that reads n/a at its default settings shows the member nothi
           "the wrong side of price, a choice that has no value on this chart, a lookback longer than the bars loaded), "
           "choose the default that gives values here. If a value is read from bars the chart does not load, read it from "
           "the series that holds it. What the symbol truly does not have stays n/a: then write the reason in the table "
-          "in place of the blanks, and say it in `reply`. Keep every other read, setting and drawing exactly as written.")
+          "in place of the blanks, and say it in `reply`. Keep every other read, setting and drawing, and every row and "
+          "column of the table, exactly as written.")
 CODE = "table-blank"
 #: what the member reads when the build that ships still has the table
 SAID = "On this chart, at its default settings, {blank} of the {total} values in its table read n/a."
@@ -74,22 +75,173 @@ def blanks(drawings: Any, bars: Any = None) -> Optional[Dict[str, Any]]:
                 q = c.get("props") if isinstance(c, Mapping) and isinstance(c.get("props"), Mapping) else {}
                 if isinstance(c, Mapping) and isinstance(c.get("col"), int) and isinstance(q.get("text"), str):
                     rows.setdefault(c.get("row"), {})[c["col"]] = q["text"]
-            for cells in rows.values():
+            tally = tally_on()
+            head = header_row(rows) if tally else None
+            bar = _bar_minutes(bars) if tally else None
+            empty: List[Any] = []
+            below: List[Any] = []
+            cut = 0
+            for r, cells in rows.items():
+                if head is not None and r == head:
+                    continue                           # (2026-12-24) the header row names the columns: no value
                 old = door_false_findings.row_before([cells[k] for k in sorted(cells)], first)
+                # (2026-12-25) a value in words counts only in a row that also holds a number ("Above both" beside an
+                # RSI); a row of words alone is a label row or a note ("Side | Long", "Risk % | Shares", "stop on wrong side")
+                numbered = tally and any(_NUMBER.search(t) for col, t in cells.items() if col >= 1)
                 for col, text in cells.items():
                     if col < 1:
                         continue
                     if _BLANK.match(text.strip()):
                         blank += 1
                         unseen += 1 if old else 0
-                    elif _NUMBER.search(text) and not old:
+                    elif (_NUMBER.search(text) or (numbered and text.strip())) and not old:
                         values += 1
+                body = [t for col, t in cells.items() if col >= 1]
+                if tally and body and not old and all(_BLANK.match(t.strip()) for t in body):
+                    label = str(cells.get(0) or "").strip()
+                    empty.append((label, len(body)))
+                    if _below(label, bar):             # (2026-12-25) structural: never the finding (`_below`)
+                        below.append(label)
+                        blank -= len(body)
+                        cut += len(body)
             if best is None or blank - unseen > best["blank"] - best.get("unseen", 0):
                 best = {"table": str(d.get("id") or "table"), "values": values, "blank": blank,
-                        **({"unseen": unseen} if unseen else {})}
+                        **({"unseen": unseen} if unseen else {}),
+                        **({"below": cut, "below_rows": below} if below else {}),
+                        **_by_design(empty, blank - unseen + cut, bar)}
     except Exception:                                  # noqa: BLE001 -- nothing is read
         return None
     return best
+
+
+# ⭐⭐ (2026-12-24, rig set x challenge-X050: "8 of the 15 values in its table read n/a" under a 16-value table, 5 builds)
+# THE TALLY COUNTS THE TABLE'S VALUES. It counted a header cell with a digit ("Off 52w high", "RSI 14") as a value and a
+# value written in words ("Above both") as none. Now the header row is never values (`header_row`) and a body cell in
+# words is one when its row also holds a number; an empty cell is layout, neither. (2026-12-25, replay over the 72 h of
+# stored table builds: counting EVERY word cell took the finding off 5 capability-N042 sizing tables whose share rows all
+# read n/a, by counting "Long", "Stop on wrong side" and a second header row as values; and a two-column first row
+# "Status | Buy setup 2/9" was taken for a header.) Two more steps, on the same switch:
+#   * `quiet_by_design`: no line when every n/a cell is in rows that are all n/a and the reply already says why each
+#     is (it names the row under "Not included", or the row is a timeframe shorter than the chart's bars and a sentence
+#     of the reply that says so names it);
+#   * (2026-12-25, drive P6414x of this change: a repair note that asked for the reason "once, as one note row" was met
+#     by DELETING the member's 15 min and hourly rows in 3 of 3 repairs; master's note kept them in 1 of 1) A ROW THAT IS
+#     n/a THROUGHOUT AND IS A TIMEFRAME BELOW THE RUN'S OWN BARS IS STRUCTURAL: a daily chart has no 15-minute bars, and no
+#     default the writer picks gives them. Its cells are taken out of ``blank`` (kept as ``below``) so they never send a
+#     table to repair; they are only said to the member, by the same line and with the same quiet when the reply says
+#     why. The repair note stays master's, and its "keep every other read" now names every row and column too.
+# Kill switch: ``DOOR_TABLE_TALLY=off`` (the first count, every structural cell counted, every line said).
+TALLY_ENV = "DOOR_TABLE_TALLY"
+#: a cell that is a number as written (a value, never a column's name)
+_VALUE = re.compile(r"^[-+\u2212]?[$\u20ac\u00a3]?\d[\d,.]*\s*[%xKMBT]?$", re.I)
+_WORD = re.compile(r"[A-Za-z]{2}")
+#: a timeframe as a table row or a reply names it, in minutes
+_TF = (
+    (re.compile(r"\b(\d+)\s*-?\s*(?:m|mins?|minutes?)\b", re.I), 1),
+    (re.compile(r"\b(\d+)\s*-?\s*(?:h|hrs?|hours?)\b", re.I), 60),
+    (re.compile(r"\bhourly\b", re.I), 60),
+    (re.compile(r"\b(?:daily|1\s*d)\b", re.I), 1440),
+    (re.compile(r"\b(?:weekly|1\s*w)\b", re.I), 10080),
+    (re.compile(r"\bmonthly\b", re.I), 43200),
+)
+#: a sentence that says a row has no values here
+_UNREAD = re.compile(r"not included|\bn\s?/\s?a\b|unavailable|not available|\bcan(?:no|')t\b|not filled|"
+                     r"(?:below|under|shorter than|finer than|lower than) the chart|only (?:on|from) an?\b|"
+                     r"\bneeds? an? \w+(?:[ -]\w+)? chart", re.I)
+_NOT_INCLUDED = re.compile(r"not included", re.I)
+
+
+def tally_on() -> bool:
+    try:
+        return on() and (os.environ.get(TALLY_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+    except Exception:                                  # noqa: BLE001
+        return True
+
+
+def header_row(rows: Mapping[Any, Mapping[int, str]]) -> Any:
+    """The table's header row: its first row, when every cell right of its first column is a name (words, never a
+    number as written, never blank or empty) and there are at least two of them. None when the first row holds a value,
+    a blank or a gap, and for a two-column table ("Status | Buy setup 2/9" is a value)."""
+    try:
+        first = min(r for r in rows if isinstance(r, int))
+    except ValueError:
+        return None
+    right = [t.strip() for col, t in rows[first].items() if col >= 1]
+    if len(right) >= 2 and all(t and _WORD.search(t) and not _VALUE.match(t) and not _BLANK.match(t) for t in right):
+        return first
+    return None
+
+
+def minutes_of(text: Any) -> List[int]:
+    """Every timeframe ``text`` names, in minutes, in the order the patterns are written."""
+    out: List[int] = []
+    for rx, unit in _TF:
+        for m in rx.finditer(text if isinstance(text, str) else ""):
+            n = unit * (int(m.group(1)) if rx.groups else 1)
+            if n not in out:
+                out.append(n)
+    return out
+
+
+def _bar_minutes(bars: Any) -> Optional[int]:
+    """The length of the run's bars in minutes (the median step between them), or None."""
+    try:
+        ts = [b.get("t") for b in (bars or [])[-60:] if isinstance(b, Mapping)]
+        ts = [t for t in ts if isinstance(t, (int, float)) and not isinstance(t, bool)]
+        if len(ts) < 3:
+            return None
+        from datetime import date
+        if all(19000101 <= t <= 99991231 for t in ts):
+            days = [date(int(t) // 10000, int(t) // 100 % 100, int(t) % 100).toordinal() for t in ts]
+            steps = sorted((b - a) * 1440 for a, b in zip(days, days[1:]))
+        else:
+            unit = 60000.0 if ts[0] >= 1e11 else 60.0
+            steps = sorted((b - a) / unit for a, b in zip(ts, ts[1:]))
+        return int(round(steps[len(steps) // 2])) or None
+    except Exception:                                  # noqa: BLE001
+        return None
+
+
+def _below(label: str, bar: Optional[int]) -> bool:
+    """Does a row's label name ONE timeframe shorter than the run's bars (``bar``, minutes)?"""
+    tf = minutes_of(label)
+    return bool(bar and len(tf) == 1 and tf[0] < bar)
+
+
+def _by_design(empty: List[Any], counted: int, bar: Optional[int]) -> Dict[str, Any]:
+    """``{"rows_na": [{"label", "below"}]}`` when every n/a cell (``counted``, the structural ones included) is in a
+    row that is n/a throughout (``empty``: (first cell, cells)); ``below``: the row names a timeframe shorter than the
+    run's bars (`_below`). {} otherwise."""
+    if not empty or sum(n for _, n in empty) != counted:
+        return {}
+    return {"rows_na": [{"label": label, "below": _below(label, bar)} for label, _ in empty]}
+
+
+def _says(label: str, sentence: str) -> bool:
+    """Does the sentence name this row: by its timeframe, or by its words?"""
+    tf = minutes_of(label)
+    if len(tf) == 1:
+        return tf[0] in minutes_of(sentence)
+    return bool(label) and label.lower() in sentence.lower()
+
+
+def quiet_by_design(read: Any, said: Any) -> bool:
+    """(see the note above `TALLY_ENV`) Is every n/a cell in a row the reply already says has no value here? False
+    whenever it cannot tell."""
+    try:
+        rows = read.get("rows_na") if tally_on() and isinstance(read, Mapping) else None
+        if not rows or not isinstance(said, str):
+            return False
+        sentences = [s for s in re.split(r"(?<=[.!?])\s+|\n+", said) if s.strip()]
+        for row in rows:
+            label = str(row.get("label") or "")
+            told = any(_says(label, s) for s in sentences if _NOT_INCLUDED.search(s))
+            below = row.get("below") and any(_says(label, s) for s in sentences if _UNREAD.search(s))
+            if not (told or below):
+                return False
+        return True
+    except Exception:                                  # noqa: BLE001
+        return False
 
 
 def _counted(read: Mapping[str, Any]) -> Any:
@@ -119,6 +271,18 @@ def mostly_blank(record: Any) -> List[Any]:
         return []
 
 
+def _mostly_blank_as_shown(record: Any) -> bool:
+    """(2026-12-25) Is the table mostly n/a as the member sees it, its structural rows (``below``) counted back in? Only
+    the member's line reads this; the repair never does."""
+    try:
+        read = record["drawings"]["blank"]
+        below = int(read.get("below") or 0)
+        blank, values = _counted(read)
+        return on() and below > 0 and blank + below >= MIN_BLANK and blank + below >= values
+    except Exception:                              # noqa: BLE001
+        return False
+
+
 def whenever_fits(findings: Any) -> bool:
     """Is a mostly-n/a table among ``findings``? Its repair is started whenever a repair call fits the turn (the caller
     asks `definition_conversation.another_call_fits`), not only inside the hint budget. Never raises."""
@@ -132,12 +296,14 @@ def said_with(said: Any, record: Any) -> Any:
     """``said`` with the one sentence (`SAID`) when the shipped build's run (``record``) has a table that is mostly n/a;
     unchanged otherwise, and when it is already there. Never raises."""
     try:
-        found = mostly_blank(record)
-        if not found or not isinstance(said, str):
+        if not isinstance(said, str) or not (mostly_blank(record) or _mostly_blank_as_shown(record)):
             return said
         read = record["drawings"]["blank"]
         blank, values = _counted(read)
+        blank += int(read.get("below") or 0)           # (2026-12-25) the member is told of every n/a cell shown
         line = SAID.format(blank=blank, total=blank + values)
+        if quiet_by_design(read, said):                # (2026-12-24) the reply already says why each blank row is
+            return said
         return said if line in said else f"{said} {line}".strip()
     except Exception:                              # noqa: BLE001 -- the reply stands as written
         return said

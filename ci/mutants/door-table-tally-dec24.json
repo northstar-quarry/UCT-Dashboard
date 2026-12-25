@@ -1,0 +1,168 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-24) The table tally counts the table's values (`door_table_blanks`, DOOR_TABLE_TALLY): the header row is no value and a value in words is one; no line where every n/a cell is in rows the reply already says have no value here (named under Not included, or a timeframe below the chart's in a sentence that says so); (2026-12-25) a row n/a throughout that names a timeframe below the run's bars is structural: never the finding, still said to the member; the repair note keeps every row and column; the switch. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "TT-1",
+   "mutant": "the header row is counted as values",
+   "file": "api/services/door_table_blanks.py",
+   "from": "                if head is not None and r == head:",
+   "to": "                if False:",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"THE_CASE\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-2",
+   "mutant": "a value written in words is not counted",
+   "file": "api/services/door_table_blanks.py",
+   "from": "                    elif (_NUMBER.search(text) or (numbered and text.strip())) and not old:",
+   "to": "                    elif _NUMBER.search(text) and not old:",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"THE_CASE\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-3",
+   "mutant": "a first row with a value in it is taken for the header",
+   "file": "api/services/door_table_blanks.py",
+   "from": "    if len(right) >= 2 and all(t and _WORD.search(t) and not _VALUE.match(t) and not _BLANK.match(t) for t in right):",
+   "to": "    if len(right) >= 2 and all(t and not _BLANK.match(t) for t in right):",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"the_header_is_the_first_row\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-4",
+   "mutant": "the line is never held back",
+   "file": "api/services/door_table_blanks.py",
+   "from": "        if quiet_by_design(read, said):",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"QUIET_rows_named or QUIET_a_timeframe or QUIET_a_row_of_another\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-5",
+   "mutant": "a reply that names the rows without saying why holds the line back",
+   "file": "api/services/door_table_blanks.py",
+   "from": "            below = row.get(\"below\") and any(_says(label, s) for s in sentences if _UNREAD.search(s))",
+   "to": "            below = row.get(\"below\") and any(_says(label, s) for s in sentences)",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"QUIET_CONTROL_a_reply_that_does_not\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-6",
+   "mutant": "one row the reply names is enough to hold the line back",
+   "file": "api/services/door_table_blanks.py",
+   "from": "            if not (told or below):\n                return False\n        return True",
+   "to": "            if told or below:\n                return True\n        return False",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"QUIET_CONTROL_a_reply_that_does_not\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-7",
+   "mutant": "a blank outside the all-n/a rows still holds the line back",
+   "file": "api/services/door_table_blanks.py",
+   "from": "    if not empty or sum(n for _, n in empty) != counted:",
+   "to": "    if not empty:",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"QUIET_CONTROL_a_blank_outside\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-8",
+   "mutant": "a row above the chart's timeframe counts as below it",
+   "file": "api/services/door_table_blanks.py",
+   "from": "    return bool(bar and len(tf) == 1 and tf[0] < bar)",
+   "to": "    return bool(bar and len(tf) == 1)",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"QUIET_CONTROL_a_row_not_below or STRUCTURAL_CONTROL_a_row_above\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-9",
+   "mutant": "the repair note no longer names the table's rows and columns among what it keeps",
+   "file": "api/services/door_table_blanks.py",
+   "from": "\"in place of the blanks, and say it in `reply`. Keep every other read, setting and drawing, and every row and \"\n          \"column of the table, exactly as written.\")",
+   "to": "\"in place of the blanks, and say it in `reply`. Keep every other read, setting and drawing exactly as written.\")",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"THE_REPAIR\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-10",
+   "mutant": "the kill switch cannot turn it off",
+   "file": "api/services/door_table_blanks.py",
+   "from": "        return on() and (os.environ.get(TALLY_ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "        return on()",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"kill_switch or the_switch\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-11",
+   "mutant": "the bars' length is read wrong",
+   "file": "api/services/door_table_blanks.py",
+   "from": "        return int(round(steps[len(steps) // 2])) or None",
+   "to": "        return int(round(steps[0] * 2)) or None",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"the_bars_length\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-12",
+   "mutant": "a row below the run's bars is still counted toward the repair",
+   "file": "api/services/door_table_blanks.py",
+   "from": "                        blank -= len(body)\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"THE_CASE or STRUCTURAL_rows_below\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-13",
+   "mutant": "the member is not told of the structural cells",
+   "file": "api/services/door_table_blanks.py",
+   "from": "        blank += int(read.get(\"below\") or 0)",
+   "to": "        blank += 0",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"STRUCTURAL_rows_below\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-14",
+   "mutant": "a table mostly n/a only by its structural rows says no line to the member",
+   "file": "api/services/door_table_blanks.py",
+   "from": "        return on() and below > 0 and blank + below >= MIN_BLANK and blank + below >= values",
+   "to": "        return False",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"THE_CASE\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-15",
+   "mutant": "a row with one value in it is taken for structural",
+   "file": "api/services/door_table_blanks.py",
+   "from": "                if tally and body and not old and all(_BLANK.match(t.strip()) for t in body):",
+   "to": "                if tally and body and not old and any(_BLANK.match(t.strip()) for t in body):",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"STRUCTURAL_CONTROL_a_row_with_one_value\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-16",
+   "mutant": "the structural rows are read on any bars (the bar length is never read)",
+   "file": "api/services/door_table_blanks.py",
+   "from": "            bar = _bar_minutes(bars) if tally else None",
+   "to": "            bar = 10 ** 9 if tally else None",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"STRUCTURAL_CONTROL_on_intraday\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-17",
+   "mutant": "every word cell is a value, in a row with no number too",
+   "file": "api/services/door_table_blanks.py",
+   "from": "                numbered = tally and any(_NUMBER.search(t) for col, t in cells.items() if col >= 1)",
+   "to": "                numbered = tally",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"a_sizing_table_whose_share_rows\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TT-18",
+   "mutant": "a two-column first row is taken for the header",
+   "file": "api/services/door_table_blanks.py",
+   "from": "    if len(right) >= 2 and all(t and _WORD",
+   "to": "    if right and all(t and _WORD",
+   "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"a_two_column_first_row or the_header_is_the_first_row\"",
+   "expectRed": "failed"
+  }
+ ]
+}
