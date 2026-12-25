@@ -1,4 +1,5 @@
 // app/src/components/chart/engine/ast/pineRuntimeClock.js
+import { momentMsOf } from '../../indicators.js'
 //
 // ─── ⭐⭐ T4 — THE `newestBarIsForming` PRODUCER FOR THE RUNTIME LANE ────────
 //
@@ -78,6 +79,15 @@ export function newestBarUnconfirmedFrom(payload) {
   return UNCONFIRMED_KEYS.some((k) => payload[k] === true || (!!nested && typeof nested === 'object' && nested[k] === true))
 }
 
+/** The moment the caller computes at, UNIX milliseconds (Pine's `timenow`, `indicators.js::CLOCK_NOW`), or null where it says
+ *  none. One spelling, `momentMs`, read where the tri-state above is: on the payload, or in its `interpretOpts`. */
+export function momentMsFrom(payload) {
+  if (!payload || typeof payload !== 'object') return null
+  const own = momentMsOf(payload.momentMs)
+  const nested = payload.interpretOpts
+  return own !== null || !nested || typeof nested !== 'object' ? own : momentMsOf(nested.momentMs)
+}
+
 /** The options fragment `buildRuntimeIr` needs, built from ONE value.
  *
  *  ⛔⛔ IT SETS BOTH KEYS, AND THAT IS THE POINT OF THE FUNCTION. `buildRuntimeIr`
@@ -91,20 +101,21 @@ export function newestBarUnconfirmedFrom(payload) {
  *  @param {boolean|null} forming the tri-state
  *  @param {object} [extra] anything else the caller already passes to `interpret`
  *  @param {boolean} [unconfirmed] `newestBarUnconfirmedFrom`'s answer; written into both only when true
+ *  @param {number|null} [momentMs] `momentMsFrom`'s answer; written for the columns only, which are all that read it
  */
-export function runtimeClockOpts(forming, extra = {}, unconfirmed = false) {
+export function runtimeClockOpts(forming, extra = {}, unconfirmed = false, momentMs = null) {
   const value = forming === true || forming === false ? forming : null
   const evening = value === false && unconfirmed === true ? { newestBarUnconfirmed: true } : {}
   return {
     newestBarIsForming: value,
     ...evening,
-    interpretOpts: { ...extra, newestBarIsForming: value, ...evening },
+    interpretOpts: { ...extra, newestBarIsForming: value, ...evening, ...(momentMs !== null ? { momentMs } : {}) },
   }
 }
 
 /** The same, straight from a fetch payload — the one call a door should need. */
 export function runtimeClockOptsFrom(payload, extra = {}) {
-  return runtimeClockOpts(newestBarIsFormingFrom(payload), extra, newestBarUnconfirmedFrom(payload))
+  return runtimeClockOpts(newestBarIsFormingFrom(payload), extra, newestBarUnconfirmedFrom(payload), momentMsFrom(payload))
 }
 
 /** Which bars are still forming, one entry per bar.
@@ -144,9 +155,8 @@ export function formingByBar(bars, forming) {
  *
  *  ⛔ IT COMPUTES NOTHING FROM THE CLOCK, like the rest of this module: no `Date.now()`.
  *  Two runs over the same bars with the same ledger answer the same column.
- *  ⛔ NOT READ BY THE NAME: RULING-ISNEW-CLOSED (2026-12-11) serves `barstate.isnew` as the clock
- *  column (1 on history, the newest bar withheld), not from this ledger producer, because the
- *  newest bar's value on TradingView is not known to us (RULING-0927).
+ *  ⛔ NOT READ BY THE NAME: `barstate.isnew` is the clock column `isnew` (the bar's own `ishistory`,
+ *  engine 153), not this ledger producer. The two differ on a forming bar's first update alone.
  *
  *  @param {Array<{t: number}>} bars oldest first
  *  @param {{has: (t: number) => boolean}|null} executed the times already run (a Set or

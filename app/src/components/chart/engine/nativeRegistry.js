@@ -84,6 +84,7 @@ function scriptLaneUnavailable(def) {
   return withColumnErrors({}, errs)
 }
 import { withScriptReadings } from './jsLane/scriptReadings.js'
+import { ctxForMoment } from './clockMemo.js'
 import { breadthNotice, portReadsOf } from './jsLane/deepvueReads.js'
 import { withMeaningfulReadings } from './memberReadings.js'
 import {
@@ -190,6 +191,8 @@ import { HELD_DIVERGENCE_STAMP } from './heldWithholds'
 // ⭐⭐ ENGINE 54 — the run half's program binding, object rail (registered) and refusal telemetry
 import { runHalfProgramBound, runHalfProgramStamped } from './runHalfProgram.js'
 import { registeredRunHalfObjectRail, runHalfSettingsAdmitted } from './runHalfRailSeam.js'
+import { chartColoursIn } from './objectTheme.js'
+import { visibleBarsIn } from './visibleBars.js'
 // ⭐ SETTINGS PARITY (2c): the run half is handed the chart's own values (`runHalfInputs.js`)
 import { runHalfRunInputs, runHalfOnlySettingMoved } from './runHalfInputs.js'
 import { runtimeInputSpecsOf, awaitingPickOf, awaitingPickSentence } from './runtime/runtimeInputs.js'
@@ -3284,7 +3287,7 @@ function askRunHalf(def, bars, inputs, ctx, out = null) {
     // ⛔ HISTORY PARITY — never from TradingView's first bar: this document's lines are formulas over every bar the chart
     // holds, and the rails below compare the two, so its drawings answer as they did (`tvRunWindow.js`)
     const { tvRunStart: _start, ...own } = ctx
-    cols = _runtimeLane(runHalfDefOf(def, ro), bars, runIn.values, own)
+    cols = _runtimeLane(runHalfDefOf(def, ro), bars, { ...runIn.values, ...chartColoursIn(inputs), ...visibleBarsIn(inputs) }, own)
   } catch (err) {
     // ONE WITHHOLDING, ONE REASON (2026-11-16). A run waiting for another symbol's bars is a
     // run in flight, not a refusal: seen on production, the note under a chart read "the script
@@ -3336,6 +3339,7 @@ export function computeFor(def, bars, inputs, ctx) {
   // whole), and every part reads the same columns; only the part in the indicator's own pane carries the drawings
   const whole = wholeOfPart(def)
   if (whole) return partColumns(computeFor(whole, bars, inputs, ctx), def)
+  ctx = ctxForMoment(def, ctx)   // (2026-12-23) the moment of the calculation, for the documents that read it
   // ⭐⭐ HEADLESS (R6) — THE LANE IS DECIDED BY ONE ROUTER (`computeLane.js::computeLaneOf`), the
   // function the headless export (`headlessCompute.js`) asks too, so a definition is never computed
   // down one lane on the chart and another one headless.

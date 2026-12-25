@@ -1,0 +1,19 @@
+//@version=5
+indicator("Hist Check 555", overlay = false)
+f(bool x) => na(x) ? 2 : x ? 1 : 0
+up = close > open
+a = array.new_bool(0)
+array.push(a, up)
+array.push(a, na)
+b = array.new_bool(0)
+array.push(b, na)
+array.push(b, up)
+c = array.new_bool(3, na)
+array.set(c, 1, up)
+plot(f(array.every(a)), "A1")
+plot(f(array.some(a)), "A2")
+plot(f(array.every(b)), "A3")
+plot(f(array.some(b)), "A4")
+plot(f(array.every(c)), "A5")
+plot(f(array.some(c)), "A6")
+plot(up ? 1 : 0, "A7")

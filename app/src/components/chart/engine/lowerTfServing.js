@@ -47,7 +47,8 @@ export const LOWER_TF_PROVEN_CODES = Object.freeze(['15', '60', '240'])
 /** Why OUR bars at `code` are not served although the gate is on (the end of a sentence), or null when they are. */
 export function lowerTfCodeUnproven(code) {
   const c = String(code)
-  if (LOWER_TF_PROVEN_CODES.includes(c)) return null
-  if (c !== '5') return 'they have not been compared with TradingView\'s on enough symbols'
+  // (any other multiple of 15 is built from the same 15-minute bars, so its closes are some of theirs: `lowerTf.js::lowerTfSourceOf`)
+  if (LOWER_TF_PROVEN_CODES.includes(c) || (/^[0-9]+$/.test(c) && Number(c) > 0 && Number(c) % 15 === 0)) return null
+  if (!/^[0-9]*[05]$/.test(c)) return 'they have not been compared with TradingView\'s on enough symbols'
   return lowerTf5ServingEnabled() ? null : 'part of our 5-minute history is rounded to a whole cent'
 }

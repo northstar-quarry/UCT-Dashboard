@@ -314,8 +314,12 @@ export const SERIES_NAMES = Object.freeze(['open', 'high', 'low', 'close', 'volu
 /** ⭐⭐⭐ ENGINE 138 — and the two a REQUEST's region may read beside them: the moments a requested bar opens and closes, in
  *  milliseconds as Pine's `time` and `time_close` are (`requestPeriods.js`). Appended, so every number above keeps its place.
  *  ⛔ Only `vm.js::runRequest` hands them; the front end writes them in a request's value alone. */
-// ⭐ and after them `confirmed`: 1 on a requested bar whose period is over, 0 on the newest while it is not
-export const REQUEST_SERIES_NAMES = Object.freeze([...SERIES_NAMES, 'time', 'time_close', 'confirmed', 'newest', 'live'])
+export const REQUEST_SERIES_NAMES = Object.freeze([...SERIES_NAMES, 'time', 'time_close', 'bars after', 'unconfirmed', 'realtime', 'last confirmed'])
+/** ⭐⭐ ENGINE 149 — from here on, what a requested bar is among the bars there are now: how many come after it, the period
+ *  still forming counted (`barstate.islast`, `last_bar_index`), and its state (`isconfirmed`, `isrealtime`,
+ *  `islastconfirmedhistory`; `supply.state`). ⛔ These move when a bar is added, so a region that reads one is never
+ *  resumed (`vm.js::requestRegionCausal`). */
+export const BARS_AFTER_AT = REQUEST_SERIES_NAMES.indexOf('bars after')
 
 /** The ET clock fields the runtime lane serves, in the order it indexes them.
  *  ⛔ A wire fact like `SERIES_NAMES`: appending is safe, reordering re-points

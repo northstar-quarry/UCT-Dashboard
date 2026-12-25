@@ -1,0 +1,17 @@
+//@version=6
+indicator("Hist Check 341")
+// Asks: what do these built-ins answer on the first bars when their source starts blank for two bars?
+// The same source is given once as a plain expression and once through a name that is written again.
+plain = close + close[1] + close[2]
+again = close
+again := again + close[1] + close[2]
+plot(ta.percentrank(plain, 10), "a1", display = display.data_window)
+plot(ta.percentrank(again, 10), "a2", display = display.data_window)
+plot(ta.stoch(plain, plain, plain, 10), "a3", display = display.data_window)
+plot(ta.stoch(again, again, again, 10), "a4", display = display.data_window)
+plot(ta.stoch(close, plain, low, 10), "a5", display = display.data_window)
+plot(ta.highestbars(plain, 5), "a6", display = display.data_window)
+plot(ta.highestbars(again, 5), "a7", display = display.data_window)
+plot(ta.lowestbars(plain, 5), "a8", display = display.data_window)
+plot(ta.lowestbars(again, 5), "a9", display = display.data_window)
+plot(plain, "b1", display = display.data_window)

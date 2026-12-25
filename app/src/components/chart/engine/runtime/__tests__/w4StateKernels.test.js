@@ -50,8 +50,9 @@ const heads = {
   6: '//@version=6\nindicator("t")\n',
 }
 
+// (half-hour bars, and the build is told so: a chart always says its timeframe, and `ta.vwap` asks it whether a bar is a session of its own)
 function build(version, body, bars = BARS) {
-  return buildRuntimeIr(`${heads[version]}${body}`, { bars, inputs: {} })
+  return buildRuntimeIr(`${heads[version]}${body}`, { bars, inputs: {}, tf: '30', basePeriod: '30' })
 }
 function run(version, body, bars = BARS) {
   const built = build(version, body, bars)
@@ -145,8 +146,10 @@ plot(stoch(x, 1, 2, 3))
     expect(b[7]).toBe(BARS[7].c + 6)
   })
 
-  it('a named argument refuses by name', () => {
-    expect(refusalOf(5, `${state('x', 'close')}plot(ta.cum(source = x))\n`).guard).toBe('runtime:builtin-args')
+  it('⭐ ENGINE 150: by its argument\'s name it is the same total; a name it does not have refuses', () => {
+    const [named, plain] = run(5, `${state('x', 'close')}plot(ta.cum(source = x))\nplot(ta.cum(x))\n`)
+    same(named, plain, 'cum(source = x)')
+    expect(refusalOf(5, `${state('x', 'close')}plot(ta.cum(sauce = x))\n`).guard).toBe('runtime:builtin-args')
   })
 })
 
@@ -163,12 +166,11 @@ describe('⭐⭐ W4 T10 — ta.pivothigh / ta.pivotlow over a value the run comp
     expect(same(lo, wantLo, 'pivotlow')).toBeGreaterThan(2)
   })
 
-  it('asymmetric windows equal the columnar pivot; and one with no bars on a side (engine 144, `hist-check-106`); none on either refuses', () => {
-    for (const [L, R] of [[5, 2], [2, 5], [1, 1], [3, 0], [0, 3]]) {
+  it('asymmetric windows equal the columnar pivot; and one with no bars on a side (engine 144, `hist-check-106`) or on either (engine 152, `hist-check-456`)', () => {
+    for (const [L, R] of [[5, 2], [2, 5], [1, 1], [3, 0], [0, 3], [0, 0]]) {
       const [hi] = run(5, `${state('h', 'high')}plot(ta.pivothigh(h, ${L}, ${R}))\n`)
       expect(same(hi, PH(L, R), `pivothigh ${L},${R}`)).toBeGreaterThan(0)
     }
-    expect(refusalOf(5, `${state('h', 'high')}plot(ta.pivothigh(h, 0, 0))\n`).guard).toBe('runtime:builtin-args')
   })
 
   it('⛔ THE DELAY: a pivot appears `rightbars` bars AFTER its bar, never on it', () => {
@@ -195,13 +197,14 @@ plot(f(z))
     same(hi, PH(3, 3), 'pivothigh(3,3)')
   })
 
-  it('an na anywhere in the window makes the answer na (the columnar rule)', () => {
+  it('a missing value takes no place in the window (the columnar rule, engine 152)', () => {
     const X = '(bar_index == 30 ? na : high)'
     const [hi] = run(5, `${state('h', X)}plot(ta.pivothigh(h, 3, 3))\n`)
     const want = pureLane(5, `ta.pivothigh(${X}, 3, 3)`)
     same(hi, want, 'pivothigh na')
-    // non-vacuity: no pivot is reported within 3 bars either side of the hole
-    for (let t = 30; t <= 36; t += 1) expect(Number.isNaN(hi[t])).toBe(true)
+    // non-vacuity: a pivot within 3 bars of the hole, and none where the hole is the middle
+    expect(hi.slice(30, 37).some((v) => !Number.isNaN(v))).toBe(true)
+    expect(hi[33]).toBeNaN()
   })
 
   it('two call sites of one function keep two rings (the wall T7 recorded)', () => {
@@ -350,11 +353,14 @@ describe('⭐⭐ W4 T10 — ta.stoch over values the run computes', () => {
     same(b, a, 'scale invariance')
   })
 
-  it('v4 spells it bare `stoch(c, h, l, n)`; a length below 1 or a named argument refuses', () => {
+  it('v4 spells it bare `stoch(c, h, l, n)`; a length below 1 or a name it does not have refuses', () => {
     const [out] = run(4, `${state('c', 'close')}plot(stoch(c, high, low, 7))\n`)
     same(out, pureLane(5, 'ta.stoch(close, high, low, 7)'), 'v4 stoch')
     expect(refusalOf(5, `${state('c', 'close')}plot(ta.stoch(c, high, low, 0))\n`).guard).toBe('runtime:builtin-args')
-    expect(refusalOf(5, `${state('c', 'close')}plot(ta.stoch(c, high, low, length = 5))\n`).guard).toBe('runtime:builtin-args')
+    // ⭐ ENGINE 150: named, it is the same value
+    const [named] = run(5, `${state('c', 'close')}plot(ta.stoch(c, high, low, length = 7))\n`)
+    same(named, out, 'stoch(length = 7)')
+    expect(refusalOf(5, `${state('c', 'close')}plot(ta.stoch(c, high, low, len = 7))\n`).guard).toBe('runtime:builtin-args')
   })
 })
 
@@ -397,9 +403,9 @@ describe('⭐⭐ W4 T10 — ta.vwap(source) over a value the run computes', () =
     expect(Array.from(r.outputs[0]).every(Number.isNaN)).toBe(true)
   })
 
-  it('the anchored / banded forms stay refused, as does a bare `vwap(x)` call', () => {
+  it('the anchored / banded forms stay refused; the bare `vwap(x)` of v1-v4 is served (engine 153, `hist-check-566`)', () => {
     expect(refusalOf(5, `${state('p', 'close')}plot(ta.vwap(p, timeframe.change("D")))\n`)).not.toBeNull()
-    expect(refusalOf(4, `${state('p', 'close')}plot(vwap(p))\n`)).not.toBeNull()
+    expect(refusalOf(4, `${state('p', 'close')}plot(vwap(p))\n`)).toBeNull()
   })
 })
 
@@ -414,7 +420,7 @@ describe('⭐ W4 T10 — the table and the kernels', () => {
     }
     // e95 unit 2: and the anchored two-argument form (`CARRIED2.vwapAnchorPine`)
     expect(RUNTIME_STATE_KERNELS['ta.vwap'].arity).toEqual([1, 2])
-    expect(Object.keys(RUNTIME_STATE_KERNELS)).not.toContain('vwap')
+    expect(RUNTIME_STATE_KERNELS.vwap).toMatchObject({ kind: 'session-vwap', arity: [1], legacy: true })
   })
 
   it('the kernels are declared where the VM looks them up', () => {

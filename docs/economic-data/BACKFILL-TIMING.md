@@ -100,6 +100,8 @@ This table lists one-off executive-order closures, days of mourning (1994 Nixon,
 
 Evidence that closures matter: after Christmas-Friday closures, H.4.1 was released on the following Monday in 2008, 2009, 2014, 2020 and 2025. The EIA WPSR for the week ending 2025-12-19 came out Mon 12-29 at 17:00.
 
+The live calendar reads the same table (`calendar.py::rule_events`, since 2026-12-25): a Federal Reserve release due on one of these days is expected on the next working day. Without it, H.4.1 and H.8 were called late on 2026-12-25, after the 2026-12-24 closure. Add each new executive order here when it is signed.
+
 ## 3. Per-series audit (rule vs history, and what changed)
 
 Legend:

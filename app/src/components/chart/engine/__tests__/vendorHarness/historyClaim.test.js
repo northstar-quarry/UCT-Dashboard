@@ -13,6 +13,7 @@ import { parent, joinedFromListing } from './c38Joined'
 import {
   startsAtBar0Holds, startsAtBar0Refuted, barIndexControlRow,
 } from '../../../../../../../tools/vendor_harness/history_claim.mjs'
+import { LISTING_WITNESS, listingWitnessOf } from '../../../../../../../tools/vendor_harness/listing_witness.mjs'
 
 const fixture = (id) => loadCapture(path.join(REPO, 'tests', 'fixtures', 'vendor', `${id}.json`)).capture
 const INT_CAST = 'vw-int-cast-spy-1d-2026-09-27'              // claims bar 0; its own row reads 8172 on bar 0
@@ -38,6 +39,10 @@ describe('the claim as the graders read it', () => {
     const cap = JSON.parse(JSON.stringify(fixture(NVI_FULL)))
     cap.study.plots = cap.study.plots.filter((p) => !/bar_index/.test(p.title))
     expect(barIndexControlRow(cap)).toBeNull()
+    // (2026-12-24) its sentence is RDDT's, pasted on a SPY chart: with no row to prove it, that refutes it; the true sentence does not
+    expect(startsAtBar0Refuted(cap)).toMatch(/about NYSE:RDDT/)
+    cap.history.why = 'AMEX:SPY listed 1993-01-29; the first loaded bar is that day'
+    expect(startsAtBar0Refuted(cap)).toBeNull()
     expect(startsAtBar0Holds(cap)).toBe(true)
   })
   it('CONTROL: no claim, nothing to refute (a row that does not start at 0 is the ordinary case)', () => {
@@ -74,6 +79,63 @@ describe('the claim as the graders read it', () => {
     const at = cap.plotValues.fields.indexOf(barIndexControlRow(cap).id)
     cap.plotValues.rows[5][at] = 6
     expect(startsAtBar0Refuted(cap)).toBeNull()
+  })
+})
+
+describe('the sentence a claim is made in, held to the chart it stands on (2026-12-24)', () => {
+  it.each([
+    ['hist-check-304-rddt-15-2026-12-23', /its first bar is 2026-09-24/],
+    ['hist-check-304-rddt-15-ext-2026-12-23', /its first bar is 2026-11-11/],
+    ['hist-check-61-spy-1d-2026-12-22', /about NYSE:RDDT: the chart is AMEX:SPY/],
+  ])('⚰️ %s: a pasted sentence, refuted', (id, why) => {
+    const cap = fixture(`harness/${id}`)
+    expect(cap.history.startsAtBar0).toBe(true)
+    expect(startsAtBar0Refuted(cap)).toMatch(why)
+    expect(startsAtBar0Holds(cap)).toBe(false)
+  })
+  const at = (timeframe, day, why = 'NYSE:RDDT listed 2024-03-21; the first loaded bar is that day') => ({ history: { startsAtBar0: true, why },
+    symbol: { full_name: 'NYSE:RDDT', session: 'x' }, timeframe, bars: { rows: [[Date.parse(`${day}T13:30:00Z`) / 1000]] } })
+  it('a day opens on the listing day, a week and a month before it: true', () => {
+    for (const [tf, day] of [['1D', '2024-03-21'], ['1W', '2024-03-18'], ['1M', '2024-03-01']]) expect(startsAtBar0Holds(at(tf, day)), tf).toBe(true)
+  })
+  it('past it: refuted, on every timeframe; a sentence that names no day keeps its claim', () => {
+    for (const [tf, day] of [['1D', '2024-03-28'], ['1W', '2024-04-01'], ['1M', '2024-05-01'], ['15', '2024-04-01']]) expect(startsAtBar0Holds(at(tf, day)), tf).toBe(false)
+    expect(startsAtBar0Holds(at('1D', '2025-07-29', 'asserted by the capturer'))).toBe(true)
+  })
+})
+
+describe('a listing another capture of the same chart proved (listing_witness.mjs)', () => {
+  it.each(LISTING_WITNESS.map((w) => [`${w.symbol} ${w.timeframe}`, w]))('%s: its witness asserts the listing and counts 0 on that very bar', (_n, w) => {
+    const cap = fixture(`harness/${w.witness}`)
+    expect(cap.history.startsAtBar0).toBe(true)
+    expect([cap.symbol.full_name, cap.symbol.session, cap.timeframe, cap.bars.rows[0][0]]).toEqual([w.symbol, w.session, w.timeframe, w.firstBar])
+    const row = barIndexControlRow(cap)
+    expect([row.times[0], row.values[0]]).toEqual([w.firstBar, 0])
+    expect(['1D', '1W', '1M']).toContain(w.timeframe)
+  })
+  const UNSAID = 'harness/hist-check-100-rddt-1d-2026-12-23'      // opens on RDDT's listing bar, asserts nothing
+  it('a capture that asserts nothing and opens on that bar starts at the listing', () => {
+    const cap = fixture(UNSAID)
+    expect(cap.history.startsAtBar0).toBe(false)
+    expect(startsAtBar0Holds(cap)).toBe(true)
+  })
+  it.each([
+    ['one bar later', (c) => { c.bars.rows.shift() }],
+    ['another session', (c) => { c.symbol.session = '0400-2000' }],
+    ['another timeframe', (c) => { c.timeframe = '60' }],
+    ['another symbol', (c) => { c.symbol.full_name = 'NYSE:RDDTX' }],
+  ])('⛔ %s: not proved', (_n, edit) => {
+    const cap = JSON.parse(JSON.stringify(fixture(UNSAID)))
+    edit(cap)
+    expect(listingWitnessOf(cap)).toBeNull()
+    expect(startsAtBar0Holds(cap)).toBe(false)
+  })
+  it('⛔ a witness never outweighs the capture\'s own count', () => {
+    const cap = JSON.parse(JSON.stringify(fixture(`harness/${LISTING_WITNESS[0].witness}`)))
+    cap.history = { startsAtBar0: false, why: 'not asserted' }
+    expect(startsAtBar0Holds(cap)).toBe(true)
+    cap.plotValues.rows[0][cap.plotValues.fields.indexOf(barIndexControlRow(cap).id)] = 40
+    expect(startsAtBar0Holds(cap)).toBe(false)
   })
 })
 

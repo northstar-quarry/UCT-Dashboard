@@ -23,7 +23,7 @@
   padding: 4px 2px;
 }
 .backLink:hover {
-  color: var(--ut-gold);
+  color: var(--text-bright);
 }
 .header {
   display: flex;
@@ -49,9 +49,7 @@
 }
 .subtitle {
   font-size: 11px;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
-  color: var(--ut-gold);
+  color: var(--text-muted);
   margin-top: 6px;
 }
 /* The buttons WRAP (lane FIN-A11Y round 3). This was a no-wrap row that could not shrink, and
@@ -91,9 +89,7 @@
   margin: 0;
   font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.2px;
   color: var(--text-muted);
-  text-transform: uppercase;
 }
 .collapseToggle {
   display: inline-flex;
@@ -104,8 +100,6 @@
   color: var(--text-muted);
   font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.2px;
-  text-transform: uppercase;
   cursor: pointer;
   padding: 2px 0;
 }
@@ -117,7 +111,7 @@
   text-decoration: none;
 }
 .viewAll:hover {
-  color: var(--ut-gold);
+  color: var(--text-bright);
 }
 
 /* Touch tier (phone + tablet, <=1024px): `.backLink` and `.viewAll` are
@@ -156,7 +150,7 @@
   text-align: left;
 }
 .row:hover {
-  border-color: rgba(220, 187, 94, 0.4);
+  border-color: var(--border-accent);
   background: var(--bg-hover);
 }
 .rowTitle {
@@ -177,10 +171,8 @@
   color: var(--text-muted);
 }
 .chip {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.2px;
-  text-transform: uppercase;
   padding: 2px 7px;
   border-radius: 999px;
   color: var(--success-ink);
@@ -188,7 +180,7 @@
 }
 .factValue {
   font-size: 12px;
-  color: var(--ut-gold);
+  color: var(--text-bright);
 }
 .tradeSummary {
   display: flex;

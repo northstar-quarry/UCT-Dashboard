@@ -23,8 +23,8 @@
       "id": "AR4",
       "mutant": "a name bound to a choice is worked out where it is read",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "          || armSeries(value, scope))\n",
-      "to": ")\n",
+      "from": "          || armSeries(value, scope) || steppedHereSeries(value, scope))\n",
+      "to": "          || steppedHereSeries(value, scope))\n",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRunArms.test.js",
       "expectRed": "TradingView"
     },
@@ -50,8 +50,8 @@
       "id": "AR7",
       "mutant": "a session VWAP on an intraday chart is the bar's own source",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "        if (args !== 1 || !['D', 'W', 'M'].includes(String(lanePeriod).replace(/^\\d+/, ''))) return null\n",
-      "to": "        if (args !== 1) return null\n",
+      "from": "if (args === 1 && !['D', 'W', 'M'].includes(String(lanePeriod).replace(/^\\d+/, ''))) {",
+      "to": "if (false) {",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRunArms.test.js",
       "expectRed": "intraday"
     },

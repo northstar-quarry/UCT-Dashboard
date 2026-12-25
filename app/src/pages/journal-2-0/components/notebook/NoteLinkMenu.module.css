@@ -29,7 +29,7 @@
 /* G-064 — the Ask insert picker marks its rows aria-disabled while a create
    is in flight (the `[[` menu never does); a disabled row does not light up. */
 .item:not([aria-disabled='true']):hover, .itemActive:not([aria-disabled='true']) {
-  background: rgba(220, 187, 94, 0.15);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 .itemTitle {
   font-size: 13px;
@@ -41,7 +41,7 @@
 }
 .itemMeta {
   font-size: 11px;
-  color: var(--ut-gold);
+  color: var(--text-muted);
   margin-left: 8px;
   flex-shrink: 0;
 }

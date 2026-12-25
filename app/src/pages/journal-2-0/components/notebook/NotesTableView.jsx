@@ -1,4 +1,5 @@
 import ResponsiveTable from '../../../../components/mobile/ResponsiveTable'
+import { useIsPhone } from '../../../../hooks/useBreakpoint'
 import UIcon from '../../../../components/ui/UIcon'
 import BlockedBadge from './BlockedBadge'
 import LockedGlyph from './LockedGlyph'
@@ -80,6 +81,7 @@ export default function NotesTableView({
   propertyFilter = null,
   onComputedFilter = null,
 }) {
+  const phone = useIsPhone()
   const isBlocked = (id) => Boolean(blockedNoteIds && blockedNoteIds.has(id))
   const rowCheckbox = (n) => (
     <label className={styles.selectBox} onClick={(e) => e.stopPropagation()}>
@@ -194,11 +196,11 @@ export default function NotesTableView({
     // 2026-09-22. Not sortable (yet) -- sorting by ticker is a new server
     // capability, out of scope for surfacing the column itself.
     {
-      key: 'ticker', header: 'Ticker', secondary: true,
+      key: 'ticker', header: 'Ticker', secondary: true, cardHide: (n) => !n.ticker,
       render: (n) => (n.ticker ? <span className={styles.tickerCell}>${n.ticker}</span> : <span className={styles.emptyCell}>—</span>),
     },
     {
-      key: 'updated', header: updatedHeader, secondary: true,
+      key: 'updated', header: updatedHeader, cardLabel: 'Updated', secondary: true,
       ariaSort: updatedDir === 'asc' ? 'ascending' : updatedDir === 'desc' ? 'descending' : undefined,
       render: (n) => timeAgo(n.updatedAt),
     },
@@ -218,6 +220,7 @@ export default function NotesTableView({
           )}
         </span>
       ),
+      cardLabel: def.name,
       ariaSort: propertySort?.propertyId === def.id
         ? (propertySort.direction === 'desc' ? 'descending' : 'ascending') : undefined,
       secondary: true,
@@ -236,6 +239,7 @@ export default function NotesTableView({
           {sortIcon(propertySort?.propertyId === def.id, propertySort?.direction || 'asc')}
         </button>
       ),
+      cardLabel: def.name,
       secondary: true,
       render: (n) => {
         const raw = n.propertiesJson?.[def.id]
@@ -271,7 +275,18 @@ export default function NotesTableView({
     })),
   ]
 
+  // On a phone each note is a card, and a card names its values in plain words. The headers' sort and filter buttons
+  // stand once, above the cards (they used to be repeated inside every card).
+  const phoneSorts = phone && notes.length > 0 ? (
+    <div className={styles.phoneSorts} role="group" aria-label="Sort and filter the table">
+      {columns.filter((c) => c.key !== '__select' && typeof c.header !== 'string')
+        .map((c) => <span key={c.key}>{c.header}</span>)}
+    </div>
+  ) : null
+
   return (
+    <>
+    {phoneSorts}
     <ResponsiveTable
       columns={columns}
       rows={notes}
@@ -305,6 +320,7 @@ export default function NotesTableView({
       oneTabStop
       emptyText="No notes match this view."
     />
+    </>
   )
 }
 

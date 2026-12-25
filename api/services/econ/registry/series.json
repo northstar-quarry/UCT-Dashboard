@@ -11612,7 +11612,8 @@
       "params": {
         "release": "H15",
         "dataset": "H15",
-        "series": "RIFSPBLP_N.B"
+        "series": "RIFSPBLP_N.B",
+        "no_data_from": "RIFSPBLP_N.D"
       },
       "official_url": "https://www.federalreserve.gov/releases/h15/",
       "verified": true,
@@ -11681,6 +11682,12 @@
       "frequency": "D (business)",
       "seasonal_adjustment": "NSA",
       "typical_release_time_et": "~16:15"
+    },
+    "validation": {
+      "step_moves": {
+        "max_abs": 1.0,
+        "evidence": "banks move it with the target range: 0.25 to 1.00 point since 1981. Read from the stored history 2026-12-24; a larger move is still held for a person."
+      }
     }
   },
   {
@@ -11771,6 +11778,12 @@
       "frequency": "D (business)",
       "seasonal_adjustment": "NSA",
       "typical_release_time_et": "~16:15 (Board press release at decision)"
+    },
+    "validation": {
+      "step_moves": {
+        "max_abs": 1.0,
+        "evidence": "set by the Board with the target range: 0.25 to 0.75 point, once 1.50 (2020-03-16). Read from the stored history 2026-12-24; a larger move is still held for a person."
+      }
     }
   },
   {
@@ -15382,6 +15395,12 @@
       "frequency": "D (business)",
       "seasonal_adjustment": "NSA",
       "typical_release_time_et": "~09:00"
+    },
+    "validation": {
+      "step_moves": {
+        "max_abs": 1.0,
+        "evidence": "follows the FOMC's target range one for one: since 2016 its FOMC-day moves are 0.25 to 0.85 point (0.75 four times in 2022). Read from the stored history 2026-12-24; a larger move is still held for a person."
+      }
     }
   },
   {
@@ -15472,6 +15491,12 @@
       "frequency": "D (business)",
       "seasonal_adjustment": "NSA",
       "typical_release_time_et": "14:00 on FOMC days (Board statement)"
+    },
+    "validation": {
+      "step_moves": {
+        "max_abs": 1.0,
+        "evidence": "set by the FOMC in quarter-point steps: 0.25 to 1.00 point since 2008 (1.00 on 2020-03-16). Read from the stored history 2026-12-24; a larger move is still held for a person."
+      }
     }
   },
   {
@@ -15560,6 +15585,12 @@
       "frequency": "D (business)",
       "seasonal_adjustment": "NSA",
       "typical_release_time_et": "14:00 on FOMC days"
+    },
+    "validation": {
+      "step_moves": {
+        "max_abs": 1.0,
+        "evidence": "set by the FOMC in quarter-point steps: 0.25 to 1.00 point since 2008 (1.00 on 2020-03-16). Read from the stored history 2026-12-24; a larger move is still held for a person."
+      }
     }
   },
   {
@@ -15648,6 +15679,12 @@
       "frequency": "D (business)",
       "seasonal_adjustment": "NSA",
       "typical_release_time_et": "~08:00"
+    },
+    "validation": {
+      "step_moves": {
+        "max_abs": 1.0,
+        "evidence": "follows the FOMC's target range: 0.25 to 0.75 point on FOMC days (0.51 on 2024-09-19 would have been 36.7 sigma). Read from the stored history 2026-12-24; a larger move is still held for a person."
+      }
     }
   },
   {

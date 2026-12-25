@@ -17,7 +17,9 @@ import UIcon from '../../components/ui/UIcon'
 export const CREATE_INDICATOR_TOP_BAR_LABEL = 'Create indicator'
 export const CREATE_INDICATOR_TOP_BAR_HINT = 'Describe an indicator in plain words and build it on a chart'
 
-function CreateIndicatorTopBarButton({ className, onOpen }) {
+// `glyphClass` / `labelClass` (top-bar option E, owner 12-21): set when it is a row of the Tools menu, so its icon and
+// words line up with the menu's other rows (a grey glyph in the glyph column).
+function CreateIndicatorTopBarButton({ className, onOpen, glyphClass = null, labelClass = null }) {
   const allowed = useCreateIndicatorAccess(useAuth())
   if (!allowed) return null
   return (
@@ -29,7 +31,9 @@ function CreateIndicatorTopBarButton({ className, onOpen }) {
       title={CREATE_INDICATOR_TOP_BAR_HINT}
       onClick={onOpen}
     >
-      <UIcon name="sparkle" size={12} />{CREATE_INDICATOR_TOP_BAR_LABEL}
+      {glyphClass
+        ? <><span className={glyphClass} aria-hidden="true"><UIcon name="sparkle" size={15} gold={false} /></span><span className={labelClass}>{CREATE_INDICATOR_TOP_BAR_LABEL}</span></>
+        : <><UIcon name="sparkle" size={12} />{CREATE_INDICATOR_TOP_BAR_LABEL}</>}
     </button>
   )
 }

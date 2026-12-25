@@ -116,7 +116,7 @@ const DAYS = {
 }
 const barsOn = (days) => days.map((t, i) => ({ t, o: i + 0.5, h: i + 1.5, l: i, c: i + 1, v: 100 + i }))
 const CHART = { tf: 'D', newestBarIsForming: false }
-const served = (def, days) => Array.from(registry.computeFor(def, barsOn(days), {}, CHART).value || [])
+const served = (def, days, chart = CHART) => Array.from(registry.computeFor(def, barsOn(days), {}, chart).value || [])
   .map((v) => (Number.isFinite(v) ? v : null))
 
 const expectOf = (shape) => (shape.admit
@@ -187,11 +187,16 @@ describe('the VALUE rail, chart half: what the chart serves for each admitted sh
       for (const k of Object.keys(DAYS)) expect(c.served[k][DAYS[k].length - 1], k).not.toBe(null)
     })
   }
-  it('CONTROL: the Tuesday set is the hard case: the chart withholds x, and pivothigh(x, 2, 2)[2], on its newest bar', () => {
+  // (engine 151: a chart that knows its newest day is FINISHED reads the last completed week there, as TradingView shows it. What is
+  // withheld is a newest bar nobody says is finished or forming: all an alert is handed)
+  it('CONTROL: the Tuesday set is the hard case: x is withheld on a newest bar not known to be finished, and pivothigh(x, 2, 2)[2] with it', () => {
     const n = DAYS.tuesday.length
     const x = FIX.cases.find((c) => c.name.startsWith('x (a direct read)'))
     const piv = FIX.cases.find((c) => c.name.startsWith('pivothigh(x, 2, 2)[2]'))
-    expect(served(x.definition, DAYS.tuesday)[n - 1]).toBe(null)
+    const unsaid = { tf: 'D' }
+    expect(served(x.definition, DAYS.tuesday, unsaid)[n - 1]).toBe(null)
+    expect(served(x.definition, DAYS.tuesday, unsaid)[n - 2]).toBe(52)
+    expect(served(x.definition, DAYS.tuesday)[n - 1]).toBe(52)
     expect(served(x.definition, DAYS.tuesday)[n - 2]).not.toBe(null)
     // ⛔ the shape a bare "k >= 1" rule would admit: an offset of 2 over a window that reads 2 bars ahead
     expect(served(piv.definition, DAYS.tuesday)[n - 1]).toBe(null)

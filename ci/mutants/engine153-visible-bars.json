@@ -1,0 +1,168 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Engine 153: a script that reads which bars are on the screen (`visibleBars.js`, hist-check-550), and `array.every` / `array.some` in v5 (hist-check-551).",
+ "mutants": [
+  {
+   "id": "VB-1",
+   "mutant": "a bar cut by the left edge of the view is not counted",
+   "file": "app/src/components/chart/engine/visibleBars.js",
+   "from": "Math.floor(range.from)",
+   "to": "Math.ceil(range.from)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153VisibleBars.test.js",
+   "expectRed": "hist-check-550"
+  },
+  {
+   "id": "VB-2",
+   "mutant": "a bar cut by the right edge of the view is not counted",
+   "file": "app/src/components/chart/engine/visibleBars.js",
+   "from": "Math.ceil(range.to)",
+   "to": "Math.floor(range.to)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153VisibleBars.test.js",
+   "expectRed": "hist-check-550"
+  },
+  {
+   "id": "VB-3",
+   "mutant": "a view past the newest bar has no last bar",
+   "file": "app/src/components/chart/engine/visibleBars.js",
+   "from": "Math.min(n - 1, Math.max(0, i))",
+   "to": "i",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153VisibleBars.test.js",
+   "expectRed": "past the newest bar"
+  },
+  {
+   "id": "VB-4",
+   "mutant": "the chart hands no view",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "ctx.registry.getDefinition(i.defId), chartColours, visibleNow)",
+   "to": "ctx.registry.getDefinition(i.defId), chartColours, null)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153VisibleBars.test.js",
+   "expectRed": "says when the view has left them"
+  },
+  {
+   "id": "VB-5",
+   "mutant": "a moved view is not noticed",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "return !!now && JSON.stringify(now) !== JSON.stringify(lastView.times)",
+   "to": "return false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153VisibleBars.test.js",
+   "expectRed": "says when the view has left them"
+  },
+  {
+   "id": "VB-6",
+   "mutant": "every small move of the view is a new run",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "return !!now && JSON.stringify(now) !== JSON.stringify(lastView.times)",
+   "to": "return !!now && viewOf().from !== lastView.from",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153VisibleBars.test.js",
+   "expectRed": "says when the view has left them"
+  },
+  {
+   "id": "VB-7",
+   "mutant": "a row computed ahead is given the view of the chart it left",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "{ from: lastView.from + bars.length - lastView.n, to: lastView.to + bars.length - lastView.n }",
+   "to": "lastView",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153VisibleBars.test.js",
+   "expectRed": "computed ahead"
+  },
+  {
+   "id": "VB-8",
+   "mutant": "a chart with no such script asks for its view",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "    if (!ids.some((i) => i && i.hidden !== true && readsVisibleBars(ctx.registry.getDefinition(i.defId)))) return null\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153VisibleBars.test.js",
+   "expectRed": "never computed again"
+  },
+  {
+   "id": "VB-9",
+   "mutant": "the run is not told the view",
+   "file": "app/src/components/chart/engine/runtime/runtimeInputs.js",
+   "from": "chartColoursIn(given), visibleBarsIn(given))",
+   "to": "chartColoursIn(given))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153VisibleBars.test.js",
+   "expectRed": "over the bars in view"
+  },
+  {
+   "id": "VB-10",
+   "mutant": "a script with no view is given a made-up one",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(opts.symbolAtBind === true && !(opts.bars || []).length ? VIEW_BEFORE_A_CHART : null)",
+   "to": "VIEW_BEFORE_A_CHART",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153VisibleBars.test.js",
+   "expectRed": "with no view"
+  },
+  {
+   "id": "VB-11",
+   "mutant": "`array.every` of an empty v5 list is true",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "t.length > 0 && t.every(Boolean)",
+   "to": "t.every(Boolean)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153VisibleBars.test.js",
+   "expectRed": "hist-check-551"
+  },
+  {
+   "id": "VB-12",
+   "mutant": "a v5 list of nothing but na answers false",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "return arr.every((v) => v !== v) ? null : arr.map(",
+   "to": "return arr.map(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153VisibleBars.test.js",
+   "expectRed": "hist-check-551"
+  },
+  {
+   "id": "VB-13",
+   "mutant": "`bool[] xs` is read as one bool",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "? 'bool[]' : t[i].value)",
+   "to": "? 'bool' : t[i].value)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153VisibleBars.test.js",
+   "expectRed": "hist-check-551"
+  },
+  {
+   "id": "VB-14",
+   "mutant": "the remainder rounds its quotient first",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "(x % y) + 0 : NaN)",
+   "to": "x - y * Math.trunc(x / y) : NaN)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153VisibleBars.test.js",
+   "expectRed": "hist-check-560"
+  },
+  {
+   "id": "VB-15",
+   "mutant": "a worked-out `max_bars_back` is refused",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": ": plainBound(bound))",
+   "to": ": false)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153VisibleBars.test.js",
+   "expectRed": "hist-check-556"
+  },
+  {
+   "id": "VB-16",
+   "mutant": "v2: a name declared further down has no past",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "  if (!later.size) return lexed\n",
+   "to": "  return lexed\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153VisibleBars.test.js",
+   "expectRed": "at a length a setting holds"
+  },
+  {
+   "id": "VB-17",
+   "mutant": "a v5 list with an `na` in it stops",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "if (ruleVersion(budget) === 5 && arr.every(",
+   "to": "if (ruleVersion(budget) === 4 && arr.every(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153VisibleBars.test.js",
+   "expectRed": "hist-check-555"
+  },
+  {
+   "id": "VB-18",
+   "mutant": "a value past 1e100 is plotted",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "(scope || v < 1e100)",
+   "to": "(scope || v < 1e300)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153VisibleBars.test.js",
+   "expectRed": "hist-check-559"
+  }
+ ]
+}

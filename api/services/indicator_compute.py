@@ -1581,10 +1581,15 @@ CLOCK_REALTIME = ("isrealtime", "isconfirmed", "ishistory",
 CLOCK_LASTBAR_TIME = ("lastbartime", "lastbaryear", "lastbarmonth",
                       "lastbardayofmonth", "lastbarhour", "lastbarminute")
 
+#: The moment of the calculation (Pine's ``timenow``) and its calendar in New York time, the same value on every bar.
+#: Mirrors ``indicators.js::CLOCK_NOW``. Told by the caller (``moment_ms``), never read from the machine's clock here;
+#: where nobody hands one in, which is every caller in this process, each column is the newest bar's own.
+CLOCK_NOW = ("nowtime", "nowyear", "nowmonth", "nowdayofmonth", "nowhour", "nowminute")
+
 CLOCK_COLUMNS = CLOCK_TIME_DERIVED + ("barindex", "isintraday", "isdaily",
                                       "isweekly", "ismonthly",
                                       "periodseconds") \
-    + CLOCK_EXTENT + CLOCK_REALTIME + CLOCK_LASTBAR_TIME
+    + CLOCK_EXTENT + CLOCK_REALTIME + CLOCK_LASTBAR_TIME + CLOCK_NOW
 
 #: How long one bar of the chart's timeframe is, in seconds -- Pine's
 #: ``timeframe.in_seconds()`` for the chart's own period. Mirrors
@@ -1722,8 +1727,8 @@ def confirmation_instant(bars: List[dict], tf, holidays=None, early_closes=None,
                          ) -> Optional[float]:
     """WHEN THE NEWEST BAR'S CLOSING UPDATE IS EXPECTED, or ``None``.
 
-    ⭐ 20:00 ET IS MEASURED (2026-12-23: 0 at 19:59:41, 1 at 20:00:17); the early-close
-    day's 17:00 is not. Both come from ``nyse_calendar.EXTENDED_CLOSE_HOUR`` /
+    ⭐ 20:00 ET IS MEASURED (2026-12-23: 0 at 19:59:41, 1 at 20:00:17), and so is an early-close
+    day's bar being confirmed by 17:00 (2026-12-24: 1 at 17:00:35). Both come from ``nyse_calendar.EXTENDED_CLOSE_HOUR`` /
     ``EARLY_EXTENDED_CLOSE_HOUR``.
 
     ⛔ INTRADAY HAS NO SEPARATE CONFIRMATION INSTANT. A 5-minute bar's closing
@@ -2053,12 +2058,19 @@ def compute_period_calendar(bars: List[dict], tf: Optional[str] = None) -> Optio
     return out
 
 
+def _is_moment_ms(value) -> bool:
+    """A moment this engine reads: ``indicators.js::momentMsOf``."""
+    return (isinstance(value, (int, float)) and not isinstance(value, bool) and isfinite(value)
+            and value / 1000 >= VWAP_MIN_INSTANT)
+
+
 def compute_clock(bars: List[dict], tf: Optional[str] = None,
                   newest_bar_is_forming: Optional[bool] = None,
                   confirmed: Optional[bool] = None,
                   mode: str = BARSTATE_MODE_CALENDAR,
                   historical: Optional[bool] = None,
                   unconfirmed: bool = False,
+                  moment_ms: Optional[float] = None,
                   ) -> Dict[str, List[MaybeNum]]:
     """The clock columns for a bar series, aligned to ``bars``.
 
@@ -2090,6 +2102,9 @@ def compute_clock(bars: List[dict], tf: Optional[str] = None,
     ``unconfirmed`` -- the newest bar has closed but its evening confirmation has
     not come (D / W / M; ``newest_bar_is_forming`` False only, ignored otherwise).
     Screens, alerts, scans and backtests do not send it: they evaluate closed bars.
+
+    ``moment_ms`` -- the moment of the calculation, UNIX milliseconds (``CLOCK_NOW``). Absent, or not a number of a
+    moment from 1990 on: the newest bar's own time. The same callers do not send it.
     """
     n = len(bars)
     cols: Dict[str, List[MaybeNum]] = {name: [None] * n for name in CLOCK_COLUMNS}
@@ -2202,7 +2217,7 @@ def compute_clock(bars: List[dict], tf: Optional[str] = None,
             lch = last_i - 1 if live else last_i
             cols["islastconfirmedhistory"] = [1.0 if (lch >= 0 and i == lch) else 0.0
                                               for i in range(n)]
-            cols["isnew"] = [1.0 if i < last_i else None for i in range(n)]
+            cols["isnew"] = list(cols["ishistory"])
     elif newest_bar_is_forming is not None:
         forming = bool(newest_bar_is_forming)
         # ⭐ THE EVENING OF A CLOSED DAILY BAR (``barstate-evening-2026-12-23.json``):
@@ -2228,11 +2243,9 @@ def compute_clock(bars: List[dict], tf: Optional[str] = None,
         lch = last_i - 1 if (forming or evening) else last_i
         cols["islastconfirmedhistory"] = [1.0 if (lch >= 0 and i == lch) else 0.0
                                           for i in range(n)]
-        # ⭐⭐ RULING-ISNEW-CLOSED (2026-12-11): a fetched history bar runs once and
-        # that run is its first, so ``isnew`` is 1 there. The NEWEST bar stays BLANK,
-        # closed or forming: the vendor's value there is its own ``ishistory``, which
-        # our inputs cannot tell (RULING-0927, ``closedTable.json::_barstate``).
-        cols["isnew"] = [None if i == last_i else 1.0 for i in range(n)]
+        # ⭐⭐ ENGINE 153: ``isnew`` is the bar's own ``ishistory``, the newest bar's
+        # too (``closedTable.json::_barstate._isnew_ruling``). Mirrors ``computeClock``.
+        cols["isnew"] = list(cols["ishistory"])
 
     # THE UNIT GATE — before any accumulation, so the answer is all-or-nothing.
     # ⭐ A date-keyed DAILY bar passes it as its session's opening instant
@@ -2447,6 +2460,15 @@ def compute_clock(bars: List[dict], tf: Optional[str] = None,
     cols["lastbardayofmonth"] = [dom[-1]] * n
     cols["lastbarhour"] = [hour[-1]] * n
     cols["lastbarminute"] = [minute[-1]] * n
+    # The moment handed in, or the newest bar's own time where none was.
+    if _is_moment_ms(moment_ms):
+        at = _et_from_ts(moment_ms / 1000, zone)
+        now = (moment_ms / 1000, at.year, at.month, at.day, at.hour, at.minute)
+        for name, value in zip(CLOCK_NOW, now):
+            cols[name] = [float(value)] * n
+    else:
+        for name, own in zip(CLOCK_NOW, CLOCK_LASTBAR_TIME):
+            cols[name] = list(cols[own])
     return cols
 
 

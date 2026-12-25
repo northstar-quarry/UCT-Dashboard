@@ -28,6 +28,8 @@ import { splitCommaStatements } from '../../ast/objectFnInline.js'
 import { runtimeClockOpts } from '../../ast/pineRuntimeClock.js'
 import { lowerIrProgram } from '../../runtime/lowerIr.js'
 import { execute } from '../../runtime/vm.js'
+import { runtimeRequestSupply } from '../../runtime/requestSupply.js'
+import { requestNewestHeldOf } from '../../runtime/runtimeColumns.js'
 import { strategyRecordOf } from '../../runtime/strategyRecord.js'
 import { strategyReportOf } from '../../runtime/brokerReport.js'
 import { tradeMarkersOf, MARKER_RULE } from '../../runtime/tradeMarkers.js'
@@ -108,6 +110,10 @@ function buildAsTheDoorDoes(capture, bars, member = null) {
     ? { bars: member.bars, inputs: {}, symbol: symbolOf(capture), strategyBroker: true, basePeriod: member.tf, tf: member.tf,
       ...runtimeClockOpts(capture.newestBarIsForming, { tf: member.tf }) }
     : { bars, inputs: {}, symbol: symbolOf(capture), strategyBroker: true, ...runtimeClockOpts(capture.newestBarIsForming) }
+  // ⭐⭐ ENGINE 151 — the listing fact goes to the build too, as the member's does (`runtimeColumns.js::runtimeIrOptions`). ⚰️ It went to
+  // the lowering alone, so a weekly read built as a pure column was blank through the first listed week, on this grade only
+  // (`hist-check-423`: one trade short of TradingView, where the member's run has them all).
+  if (runsFromTradingViewsFirstBar(capture, bars)) opts.historyFromListing = true
   // the capture says whether its newest bar had finished; the build is told through the one producer
   // (`pineRuntimeFrontendGate`: no file reaches the runtime lane without it), unknown stays unknown
   const drawing = buildRuntimeIr(capture.source.text, { ...opts, objectsInRun: true })
@@ -189,10 +195,32 @@ export function runOurBroker(capture, { pins = ALL } = {}) {
   // row). ⚰️ The harness passed none, so every cash / percent-of-equity size refused Q-S1a here while a member's run
   // on the same listing sized: the grade judged a program no member runs.
   const minContract = minContractOf(symbolConstants(symbolOf(capture)))
+  // ⭐⭐ ENGINE 150 — A STRATEGY THAT READS WEEKS OR MONTHS is handed them as the member's run is (`runtimeColumns.js`): its own symbol's,
+  // built from its own bars. Another symbol's bars are not in the capture, so a read of one is an EXPECTED refusal here, by name (the
+  // vendor harness, which holds a store of them, grades that script whole)
+  let requests = null
+  let ordersUntil = null
+  let held = []
+  if ((program.requests || []).length) {
+    const rows = member ? member.bars : bars
+    const sup = runtimeRequestSupply(program.requests, rows, { tf: member ? member.tf : String(capture.timeframe || ''), symbol: symbolOf(capture),
+      newestBarIsForming: capture.newestBarIsForming, historyFromListing: runsFromTradingViewsFirstBar(capture, bars) })
+    if (sup.refusal || sup.pending || !sup.supply) {
+      const guard = (sup.refusal && sup.refusal.guard) || 'runtime:request-wait'
+      return { ok: false, refusal: { rule: guard, guard, expected: true, message: (sup.refusal && sup.refusal.message) || 'another symbol\'s bars are not in the capture' } }
+    }
+    requests = sup.supply
+    if (sup.newestWithheld) {
+      ordersUntil = bars.length - 1
+      const reached = requestNewestHeldOf(program.requests, sup.newestWithheldSites, Object.fromEntries((program.outputs || []).map((_o, i) => [i, i]))).keys
+      held = reached === null ? (program.outputs || []).map((_o, i) => i) : reached.map(Number)
+    }
+  }
   let res
   try {
-    res = execute(program, { bars: bars.length, series, columns: program.columns, confirmed, barTimes, historyWindowBars: windowBars,
-      minContract, ...(deepDepth !== null ? { listingDepthBars: deepDepth } : {}) }, undefined, { brokerPinned: pins })
+    res = execute(program, { ...(requests ? { requestSupply: requests } : {}),  bars: bars.length, series, columns: program.columns, confirmed, barTimes, historyWindowBars: windowBars,
+      minContract, ...(deepDepth !== null ? { listingDepthBars: deepDepth } : {}) }, undefined, { brokerPinned: pins, now: () => Date.parse(capture.capturedAtUTC),
+      ...(ordersUntil !== null ? { ordersUntil } : {}) })
   } catch (e) {
     const guard = (e && e.guard) || 'runtime:error'
     // ruling D12: a refusal about a SETTING the run would have to assume (`BrokerRefusal.setting`, raised at bind,
@@ -209,7 +237,7 @@ export function runOurBroker(capture, { pins = ALL } = {}) {
   const plots = []
   for (const [k, o] of (program.outputs || []).entries()) {
     if (!o || !VALUE_SLOT_CALLS.has(o.call) || !res.outputs[k]) continue
-    plots.push({ kind: o.call, points: Array.from(res.outputs[k], (value, i) => ({ time: barTimes[i], value: Number.isFinite(value) ? value : null })) })
+    plots.push({ kind: o.call, ...(held.includes(k) ? { withheldNewest: true } : {}), points: Array.from(res.outputs[k], (value, i) => ({ time: barTimes[i], value: Number.isFinite(value) ? value : null })) })
   }
   // the forming bar is neither side's evidence (TradingView's strategy did not run it, `newestBarNotRun`): its point
   // leaves our series ONLY when our run computed nothing there; a value of ours on it stays, and the grade reads it
@@ -487,11 +515,16 @@ export function valueSeriesOf(capture, ourPlots) {
     const s = values[missing]
     return { status: 'unpaired', reason: `our side carried no column for ${s.id} (${s.what}): ${ourPlots[missing].missing || 'no column'}` }
   }
+  // ⭐ ENGINE 150 — a newest bar our door withheld BY NAME on this plot (`request:htf-newest-unconfirmed`) is not compared, as the
+  // plot's own row does not compare it (`compare.mjs`, `withheldNewest`); every other bar is, and it is listed
+  const newest = pv.rows.length ? pv.rows[pv.rows.length - 1][0] : null
+  const but = (p, rows) => (p.withheldNewest === true ? rows.filter((r) => r.time !== newest) : rows)
   const series = values.map((s, k) => ({
     title: s.title,
     readsBroker: s.readsBroker,
-    reference: pv.rows.map((r) => ({ time: r[0], value: r[s.column] === undefined ? null : r[s.column] })),
-    ours: ourPlots[k].points,
+    reference: but(ourPlots[k], pv.rows.map((r) => ({ time: r[0], value: r[s.column] === undefined ? null : r[s.column] }))),
+    ours: but(ourPlots[k], ourPlots[k].points),
+    ...(ourPlots[k].withheldNewest === true ? { withheldNewest: newest } : {}),
   }))
   if (new Set(series.map((x) => x.title)).size !== series.length) return { status: 'unpaired', reason: 'two plots share one title' }
   return { status: 'ok', series, notCompared: slots.slots.filter((s) => !s.value).map((s) => ({ slot: s.id, what: s.what })) }

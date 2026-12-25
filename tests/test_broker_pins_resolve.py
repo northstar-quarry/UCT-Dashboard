@@ -262,8 +262,10 @@ def test_u14_rule_vocabulary_is_read_off_brokerRules():
     # B-IMMEDIATE-MISS, B-LEVEL-TICK, B-LIMIT-ENTRY, B-PAST-AT-ENTRY, B-QTY-COMM, B-QTY-LEVEL, B-QTY-OPEN, B-QTY-SLIP,
     # B-ROUND-ENTRY, B-ROUND-LIMIT, B-ROUND-LONG, B-ROUND-QTY, B-SLIP-PRICE, B-TICK-PRICES (named, 2026-12-21)
     # 87 since 2026-12-22 (engine 128, a percent size and a partial exit under costs): B-QTY-COST, B-QTY-PART, B-SAME-STOP,
-    # B-PART-COST; 89 with B-ENTER-CLOSE and B-CLOSE-PCT, of the same captures
-    assert len(BROKER_RULE_IDS) == 89 and "B-MARKET" in RULE_IDS and "MK-LOOK" in RULE_IDS
+    # B-PART-COST; 89 with B-ENTER-CLOSE and B-CLOSE-PCT, of the same captures; 90 with B-ORDER-TURN, 96 with B-PLACED-ORDER, B-CLOSE-FIFO,
+    # B-FUNDS-TURN and the three B-MARGIN-CALL-ONE / -LAST / -LONG (engine 150); 107 with the eleven of engine 153
+    # (Hist Check 531 to 549: a trade's extremes, averages, results per trade, exits of several trades, the liquidation price)
+    assert len(BROKER_RULE_IDS) == 107 and "B-MARKET" in RULE_IDS and "MK-LOOK" in RULE_IDS
     assert {"B-CLOSE-ENTER", "B-IMMEDIATE-MISS", "B-LEVEL-TICK", "B-LIMIT-ENTRY", "B-PAST-AT-ENTRY", "B-QTY-COMM",
             "B-QTY-LEVEL", "B-QTY-OPEN", "B-QTY-SLIP", "B-ROUND-ENTRY", "B-ROUND-LIMIT", "B-ROUND-LONG", "B-ROUND-QTY",
             "B-SLIP-PRICE", "B-TICK-PRICES"} <= set(RULE_IDS)

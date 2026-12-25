@@ -56,7 +56,7 @@ MAX_ROWS rows a pass; the quiet condition is checked before every session read a
 COST: no per-ticker read at all: the SESSIONS grouped answers (one vendor read a session a day for all three servers,
 the same R2 copies the phantom pass reads).
 
-ONE SWITCH: BARS_DAILY_SETTLE = "dry" (default: the same reads and comparison; ONE line `[daily-settle] dry ...` with the
+ONE SWITCH: BARS_DAILY_SETTLE = "dry" (default, on web only when set by name, `bars_daily_holes.wanted`: the same reads and comparison; ONE line `[daily-settle] dry ...` with the
 counts and the largest differences; the list kept in DATA_DIR/bars_daily_settle.json; writes nothing) | "1" | "undo"
 (every logged row put back, once a day) | "0" (off: no read).
 Knobs: BARS_DAILY_SETTLE_SESSIONS (10; at most MAX_SESSIONS), BARS_DAILY_SETTLE_ROWS (rows a pass).

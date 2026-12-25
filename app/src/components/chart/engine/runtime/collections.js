@@ -187,17 +187,23 @@ const at = (arr, i, what, budget) => {
  *     v6 value directly.
  *   · v5: `hist-check-90-rddt-1d-2026-12-23` (692 bars, the index `na` on every other one): `array.get` reads `na`,
  *     and `array.set` at that index CHANGES NOTHING, and the script runs on; v6 the same (`hist-check-110`).
- *  ⛔ Only an `na` index (a fraction or an index out of range keeps the stop); `array.set` only in v5 and v6, the
+ *  ⛔ Only an `na` index (an index out of range keeps the stop; a fraction is `cutIndex`'s); `array.set` only in v5 and v6, the
  *  versions witnessed; and never at the live C18 object door, which keeps master's stop (`doorKeepsMaster`). */
 const NA_INDEX_VERSIONS = Object.freeze(new Set([4, 5, 6]))
 const naIndexReadsNa = (i, budget) => typeof i === 'number' && Number.isNaN(i) && !!budget
   && NA_INDEX_VERSIONS.has(ruleVersion(budget)) && !doorKeepsMaster(budget)
 const NA_WRITE_VERSIONS = Object.freeze(new Set([5, 6]))
+/** ⭐ `array.get` AT A FRACTION READS THE ITEM BELOW IT (`(from + to) / 2` in Pine 6, whose `/` keeps the half). READ:
+ *  `support-and-resistance-logistic-regression-flux-charts` puts each label at the time held at the middle of its line, `array.get(times,
+ *  54.5)`: all 11 labels on NYSE:RDDT and all 33 on AMEX:SPY (captures of 2026-11-17) stand on the bar below, none stops the script.
+ *  ⛔ `array.get` of a v6 script, and a fraction above zero, as those are; any other keeps the stop. */
+const cutIndex = (i, budget) => (i > 0 && !Number.isInteger(i) && Number.isFinite(i) && !!budget && ruleVersion(budget) >= 6
+  && !doorKeepsMaster(budget) ? Math.floor(i) : i)
 
 /** What `array.new<T>(size)` holds with no initial value.
  *  ⭐⭐ ENGINE 145 — READ (`hist-check-217` a1 to a12, NYSE:RDDT 1D): `na` for a number, a colour, a text, a
  *  `chart.point`, a drawing and a type the script declares (an `na` text is `== ""` as well, and adds nothing to a text);
- *  `false` for a v6 `bool`. ⛔ A `bool` in an older script has a third state and was not read: see below.
+ *  `false` for a v6 `bool`. ⭐⭐ ENGINE 149 — and `na` for a `bool` before v6 (`hist-check-265`).
  *
  *  ⭐⭐ UIE PHASE 3 (M5) — A SIZED ARRAY WHOSE FILL IS UNMEASURED IS SERVED; READING THE
  *  FILL IS NOT.
@@ -236,7 +242,7 @@ const readUnfilled = (what, v) => {
  *  ⭐ Naming them here is what turns the refusal from the false *"the runtime
  *  has no collections yet"* into the true one, and it is the same move
  *  `bool`/`string` already make in `TYPED_NEW`. */
-const DRAWING_TYPES = Object.freeze(['box', 'line', 'label', 'linefill'])
+const DRAWING_TYPES = Object.freeze(['box', 'line', 'label', 'linefill', 'table'])
 
 /** Why a sized `array.new<T>` with no initial value cannot be served.
  *
@@ -808,10 +814,15 @@ const orderArg = (a, i, what) => {
 
 /** v6's `every` / `some`: zero is false and every other number true (the entry's remark). */
 const truthsOf = (a, budget, what) => {
-  if (!(ruleVersion(budget) >= 6)) throw unpinned(`${what} in a script older than v6 (it is a v6 member)`)
   const arr = a[0]
-  if (!arr.length) throw unpinned(`${what} of an empty array`)
+  // ⭐ hist-check-551, -554, -555: v5 has both members too, and of no element each is false. A v5 list can hold `na`: it counts
+  // as false beside any other element, and a list of nothing but `na` answers `na`.
+  if (!(ruleVersion(budget) >= 5)) throw unpinned(`${what} in a script older than v5`)
+  if (!arr.length) return []
   budget.charge('ARRAY_OPERATIONS', arr.length)
+  if (ruleVersion(budget) === 5 && arr.every((v) => typeof v === 'number')) {
+    return arr.every((v) => v !== v) ? null : arr.map((v) => v === v && v !== 0)
+  }
   return realsNoNa(arr, what).map((v) => v !== 0)
 }
 
@@ -1046,11 +1057,11 @@ const W6T5_MEMBERS = {
   },
   'array.every': {
     args: ['array'], returns: 'number',
-    fn: (a, budget) => (truthsOf(a, budget, 'array.every').every(Boolean) ? 1 : 0),
+    fn: (a, budget) => { const t = truthsOf(a, budget, 'array.every'); return t === null ? NaN : t.length > 0 && t.every(Boolean) ? 1 : 0 },
   },
   'array.some': {
     args: ['array'], returns: 'number',
-    fn: (a, budget) => (truthsOf(a, budget, 'array.some').some(Boolean) ? 1 : 0),
+    fn: (a, budget) => { const t = truthsOf(a, budget, 'array.some'); return t === null ? NaN : t.some(Boolean) ? 1 : 0 },
   },
 }
 
@@ -1103,7 +1114,8 @@ const ARRAY_NEW = {
     // spelling. This is checked BEFORE the default lookup, deliberately: after
     // it, the lookup's verdict decides a case it has no stake in.
     if (n === 0) return []
-    if (typeArg === 'bool') return filled(n, ruleVersion(budget) >= 6 ? 0 : unfilledOf(typeArg))
+    // ⭐ ENGINE 149 — missing before v6 (`hist-check-265`: its text is "NaN", `na()` is true, `includes(a, false)` is false)
+    if (typeArg === 'bool') return filled(n, ruleVersion(budget) >= 6 ? 0 : NaN)
     // ⭐⭐ UIE PHASE 3 (M5) — A RUN THAT HOLDS ITS OWN DRAWINGS (`budget.objectsInRun`, set by
     // the VM when it owns the object store) fills a sized drawing array with Pine's `na`
     // handle — the reference's default `initial_value` for `array.new_line` & co. The
@@ -1229,14 +1241,14 @@ const ARRAY_FNS_RAW = Object.freeze({
   'array.size': { args: ['array'], returns: 'number', fn: (a) => a[0].length },
   'array.get': {
     args: ['array', 'number'], returns: 'any',
-    fn: (a, budget) => (naIndexReadsNa(a[1], budget) ? NaN : a[0][at(a[0], a[1], 'array.get', budget)]),
+    fn: (a, budget) => (naIndexReadsNa(a[1], budget) ? NaN : a[0][at(a[0], cutIndex(a[1], budget), 'array.get', budget)]),
   },
   'array.set': {
     args: ['array', 'number', 'any'], returns: 'void',
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', 1)
       if (naIndexReadsNa(a[1], budget) && NA_WRITE_VERSIONS.has(ruleVersion(budget))) return
-      a[0][at(a[0], a[1], 'array.set', budget)] = a[2]
+      a[0][at(a[0], cutIndex(a[1], budget), 'array.set', budget)] = a[2]
     },
   },
   'array.push': {
@@ -1361,7 +1373,7 @@ const ARRAY_WRITES = Object.freeze({
   'array.set': 'elements',
   'array.new': 'none', 'array.new_float': 'none', 'array.new_int': 'none', 'array.new_bool': 'none',
   'array.new_string': 'none', 'array.new_color': 'none', 'array.new_box': 'none', 'array.new_line': 'none',
-  'array.new_label': 'none', 'array.new_linefill': 'none', 'array.from': 'none', 'str.split': 'none',
+  'array.new_label': 'none', 'array.new_linefill': 'none', 'array.new_table': 'none', 'array.from': 'none', 'str.split': 'none',
   'array.sort_indices': 'none', 'array.size': 'none', 'array.get': 'none', 'array.copy': 'none',
   'array.first': 'none', 'array.last': 'none', 'array.indexof': 'none', 'array.includes': 'none',
   'array.max': 'none', 'array.min': 'none', 'array.sum': 'none', 'array.avg': 'none',

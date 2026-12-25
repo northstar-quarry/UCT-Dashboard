@@ -103,17 +103,17 @@ describe('⭐⭐ A — `method f(T recv, …)` binds, and `recv.f(…)` calls it
     expect(out[0]).toEqual(closes.map((c) => (s += c)))
   })
 
-  it('⛔ AN OVERLOADED METHOD STILL REFUSES, BY NAME — Pine picks by the receiver\'s type', () => {
-    const r = build(
+  it('⭐ an overloaded method is picked by the receiver\'s type (`hist-check-613`; refused until engine 154)', () => {
+    const out = runPine(
       'method pick(array<float> a) =>\n'
       + '    a.size()\n'
       + 'method pick(array<int> a) =>\n'
       + '    a.size() * 10\n'
-      + 'var w = array.new_float(0)\n'
-      + 'plot(w.pick())\n')
-    expect(r.ok).toBe(false)
-    expect(r.refusal.guard).toBe('runtime:udt-method')
-    expect(r.refusal.message).toContain('pick')
+      + 'var w = array.new_float(3)\n'
+      + 'var n = array.new_int(3)\n'
+      + 'plot(w.pick())\n'
+      + 'plot(n.pick())\n')
+    expect(out.map((col) => col[col.length - 1])).toEqual([3, 30])
   })
 
   it('⛔ CONTROL — a PLAIN function is never called in the dotted form', () => {

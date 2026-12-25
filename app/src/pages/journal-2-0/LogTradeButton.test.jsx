@@ -1,7 +1,7 @@
 /**
  * LogTradeButton — P0-18 regression coverage.
  *
- * The header "+ Log Trade" button is the single most discoverable entry
+ * The header "+ Log trade" button is the single most discoverable entry
  * point to AddPositionModal in the whole product. Its handleCreatePosition
  * used to discard the position-creation response instead of returning it,
  * so AddPositionModal's own thesis-link step (which needs created.id) was

@@ -1,0 +1,21 @@
+//@version=6
+strategy("Hist Check 433", default_qty_type = strategy.percent_of_equity, default_qty_value = 50)
+k = bar_index % 20
+if k == 2
+    strategy.entry("L", strategy.long)
+if k == 6
+    strategy.close("L")
+    strategy.entry("L", strategy.long)
+if k == 10
+    strategy.close_all()
+    strategy.entry("S", strategy.short)
+if k == 14
+    strategy.entry("L", strategy.long)
+    strategy.close("S")
+if k == 18
+    strategy.close_all()
+plot(strategy.position_size, title="a1")
+plot(strategy.position_avg_price, title="a2")
+plot(strategy.netprofit, title="a3")
+plot(strategy.opentrades, title="a5")
+plot(strategy.closedtrades, title="a6")

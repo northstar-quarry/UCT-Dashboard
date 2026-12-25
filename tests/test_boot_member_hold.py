@@ -231,6 +231,8 @@ def test_daily_holes_takes_a_lane_turn_per_ticker(monkeypatch):
 def test_daily_holes_ticks_run_inside_the_lane():
     import inspect
     from api.services import bars_daily_holes as h
+    import re
     src = inspect.getsource(h.start)
-    assert "with _lane():\n                    bars_daily_phantom.tick(now)" in src.replace("\r\n", "\n")
-    assert "with _lane():\n                    bars_daily_settle.tick(now)" in src.replace("\r\n", "\n")
+    for job in ("bars_daily_phantom", "bars_daily_settle"):         # one call each, and that one directly in the lane
+        assert src.count(f"{job}.tick(now)") == 1
+        assert re.search(rf"^( +)with _lane\(\):\s*\n\1    {job}\.tick\(now\)", src, re.M), job

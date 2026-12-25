@@ -1304,9 +1304,9 @@ export default function BuilderSheet({
         // the row so the member's own controls stay the authority over it;
         // what the row cannot hold is carried by `preservePresentation` at save.
         ...restorableRowFields(p, def?.inputs),
-        // ⭐ 2026-09-26 — a saved leftward displacement survives an edit-and-resave;
+        // ⭐ 2026-09-26 — a saved displacement survives an edit-and-resave;
         // without this, reopening would quietly draw the plot late again.
-        ...(Number.isInteger(p.displace) && p.displace < 0 ? { displace: p.displace } : {}),
+        ...(Number.isInteger(p.displace) && p.displace !== 0 ? { displace: p.displace } : {}),
         ...(p.displaceFrom ? { displaceFrom: { ...p.displaceFrom } } : {}),
         // ⭐ A REOPENED FORMULA STARTS UNACKNOWLEDGED, ONE ROW AT A TIME. A
         // stored document carries no acknowledgement (it is a save-time gate,

@@ -6,7 +6,7 @@
    "id": "E148-1",
    "mutant": "the past in a loop reads the pass before instead of the bar before's last",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "const inLoop = inPasses() ? { loop: true } : {}",
+   "from": "const inLoop = inPasses() && !EVERY_PASS.has(name) ? { loop: true } : {}",
    "to": "const inLoop = {}",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
    "expectRed": "302-rddt-1d"
@@ -93,15 +93,6 @@
    "expectRed": "one chart after the other keeps its own answer"
   },
   {
-   "id": "E148-11",
-   "mutant": "a zone no line chose is New York's",
-   "file": "app/src/components/chart/engine/runtime/text.js",
-   "from": "const zone = given ? canonicalZone(text) : null",
-   "to": "const zone = given ? canonicalZone(text) : 'exchange'",
-   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
-   "expectRed": "a zone no line chose, or one not read here"
-  },
-  {
    "id": "E148-12",
    "mutant": "a missing timeframe never turns",
    "file": "app/src/components/chart/engine/ast/pine.js",
@@ -157,19 +148,19 @@
   },
   {
    "id": "E148-18",
-   "mutant": "sixteen bars ahead is read like fifteen",
+   "mutant": "a bar ahead with a day back is read like a day back",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "if (back < -15 || tfBack < 0",
-   "to": "if (back < -16 || tfBack < 0",
+   "from": "    if (back < 0) throw no('a number of days is counted from this bar or one before it, not from the next')\n",
+   "to": "",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
-   "expectRed": "was not read"
+   "expectRed": "a bar ahead with a day back says so"
   },
   {
    "id": "E148-19",
    "mutant": "an intraday chart is answered with days",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "if (!['', 'D', '1D'].includes(tf) || !/^1?D$/.test(String(lanePeriod)))",
-   "to": "if (!['', 'D', '1D'].includes(tf))",
+   "from": "if (!(long || ['', 'D'].includes(tf)) || !/^1?D$/.test(String(lanePeriod)))",
+   "to": "if (!(long || ['', 'D'].includes(tf)))",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
    "expectRed": "nor on a chart that is not daily"
   },
@@ -246,31 +237,13 @@
    "expectRed": "one two blocks declare"
   },
   {
-   "id": "E148-28",
-   "mutant": "the newest requested bar is the last one only when it is over",
-   "file": "app/src/components/chart/engine/ast/interpret.js",
-   "from": "when.newest = last(1)",
-   "to": "when.newest = when.confirmed",
-   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
-   "expectRed": "350: `barstate"
-  },
-  {
    "id": "E148-29",
    "mutant": "a requested bar that still trades is history",
-   "file": "app/src/components/chart/engine/ast/interpret.js",
-   "from": "last(o.newestBarIsForming ? 1 : 0)",
-   "to": "last(0)",
+   "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+   "from": "{ realtime: forming, unconfirmed",
+   "to": "{ realtime: false, unconfirmed",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
    "expectRed": "350: while the newest day still trades"
-  },
-  {
-   "id": "E148-30",
-   "mutant": "a quarter is not asked",
-   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": " || hostTarget.code === '3M')",
-   "to": ")",
-   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
-   "expectRed": "350: `barstate"
   },
   {
    "id": "E148-31",
@@ -285,8 +258,8 @@
    "id": "E148-32",
    "mutant": "a list's method as an offset is an unknown name",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "const dotted = (e.type === 'name' || e.type === 'call') && ",
-   "to": "const dotted = e.type === 'name' && ",
+   "from": "if (e.type === 'call' && held(String(e.name))) return String(e.name)",
+   "to": "if (e.type === 'cal' && held(String(e.name))) return String(e.name)",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
    "expectRed": "an offset a list"
   },

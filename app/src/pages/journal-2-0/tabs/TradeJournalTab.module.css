@@ -271,3 +271,7 @@
 :global([data-jboard-part]) .primaryBtn:hover:not(:disabled) {
   background: rgba(248, 247, 243, 0.13);
 }
+/* On a phone the board's own "Log Trade" is right above this row and opens the same form; a second one took a line. */
+@media (max-width: 640px) {
+  :global([data-jboard-part]) .addTrade { display: none; }
+}

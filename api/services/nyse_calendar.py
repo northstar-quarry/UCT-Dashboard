@@ -108,9 +108,10 @@ NYSE_CALENDAR_FROM_YYYYMMDD: int = _yyyymmdd(_calendar().coverage_start)
 #: **(19:22, 20:55) ET** and nothing narrower. See
 #: ``tests/fixtures/vendor/barstate-daily-timeline.json``.
 #:
-#: ⛔ 17:00 IS STILL A GUESS: the end of the extended-hours session, transposed onto a
-#: half-day (13:00 regular close + the same four hours). NOT OBSERVED, and the first
-#: thing to check on the next early-close day.
+#: ⭐ 17:00 ON AN EARLY-CLOSE DAY: on 2026-12-24 (a 13:00 close) the daily bar of
+#: NYSE:RDDT read confirmed, and as the last confirmed history bar, at 17:00:35 ET.
+#: ⚠️ ONE SIDE ONLY: no reading was taken between 13:00 and 17:00, so what is measured
+#: is "by 17:00", and the hour itself is the full day's four hours after the close.
 #:
 #: ⭐ READ BY A MEMBER'S CHART since 2026-12-23: ``/api/bars`` sends
 #: ``newest_bar_unconfirmed`` from the close until this hour
@@ -118,5 +119,5 @@ NYSE_CALENDAR_FROM_YYYYMMDD: int = _yyyymmdd(_calendar().coverage_start)
 #: follow it. ``vendor`` mode, which also reads it, is still switched off.
 EXTENDED_CLOSE_HOUR = 20
 
-#: The early-close day's hour. See above: a guess, not observed.
+#: The early-close day's hour. See above: confirmed by then, measured on 2026-12-24.
 EARLY_EXTENDED_CLOSE_HOUR = 17

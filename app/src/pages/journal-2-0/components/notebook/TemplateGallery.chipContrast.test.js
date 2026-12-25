@@ -9,13 +9,13 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { contrast, hexRgb } from '../../../../styles/__tests__/contrastMath'
+import { contrast } from '../../../../styles/__tests__/contrastMath'
+import { opaque, parseColor, resolveVars, SURFACES, themeVars } from '../../a11y/cssAudit'
 
 const read = (rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 const CSS = read('./TemplateGallery.module.css')
 // W11-R74 item 2: the template picker's category chips carry the same `.chip` / `.chipActive` pair.
 const SHEETS = { 'TemplateGallery.module.css': CSS, 'TemplatePicker.module.css': read('./TemplatePicker.module.css') }
-const TOKENS = read('../../../../styles/tokens.css')
 
 /** Top-level and @media-nested rules, in source order: [{selectors: [...], body}]. */
 function rules(css) {
@@ -42,12 +42,6 @@ function rules(css) {
   return out
 }
 
-function block(css, selector) {
-  const at = css.indexOf(`${selector} {`)
-  if (at < 0) throw new Error(`no ${selector}`)
-  const open = css.indexOf('{', at)
-  return css.slice(open + 1, css.indexOf('}', open))
-}
 const decl = (body, prop) => {
   const m = new RegExp(`(?:^|[;{\\s])${prop.replace(/-/g, '\\-')}\\s*:\\s*([^;]+);`).exec(body)
   return m ? m[1].trim() : null
@@ -81,30 +75,28 @@ function winner(prop, classes, state, css = CSS) {
   return best?.v ?? null
 }
 
-const ROOT = block(TOKENS, ':root')
-const THEMES = { dark: [ROOT], oled: [block(TOKENS, '[data-theme="oled"]'), ROOT], light: [block(TOKENS, '[data-theme="light"]'), ROOT] }
-function resolve(value, layers) {
-  let v = value
-  for (let n = 0; n < 10 && /^var\(/.test(v); n++) {
-    const name = /^var\((--[\w-]+)/.exec(v)[1]
-    v = layers.map((b) => decl(b, name)).find((x) => x != null)
-  }
-  return v
-}
+// The chosen chip is a see-through soft square (docs/uct-signature-style.md 2b), so its colour is worked out over
+// every surface a window can have, and the worst one counts.
+const VARS = themeVars()
+const paint = (value, vars, under) => opaque(parseColor(resolveVars(value, vars)), under)
 
 const ACTIVE = ['chip', 'chipActive']
 for (const [sheet, css] of Object.entries(SHEETS)) describe(`${sheet}: a chip a member has chosen keeps its words readable (R5)`, () => {
-  for (const [theme, layers] of Object.entries(THEMES)) {
+  for (const [theme, vars] of Object.entries(VARS)) {
     for (const state of ['rest', 'hover', 'focus-visible']) {
       it(`${theme}, ${state}: at least 4.5:1`, () => {
-        const fg = resolve(winner('color', ACTIVE, state, css), layers)
-        const bg = resolve(winner('background', ACTIVE, state, css), layers)
-        expect(fg).toMatch(/^#[0-9a-f]{6}$/i)
-        expect(bg).toMatch(/^#[0-9a-f]{6}$/i)
-        expect(contrast(hexRgb(fg), hexRgb(bg))).toBeGreaterThanOrEqual(4.5)
+        const worst = Math.min(...SURFACES.map((surface) => {
+          const bg = paint(winner('background', ACTIVE, state, css), vars, paint(`var(${surface})`, vars))
+          return contrast(paint(winner('color', ACTIVE, state, css), vars, bg), bg)
+        }))
+        expect(worst).toBeGreaterThanOrEqual(4.5)
       })
     }
   }
+  it('CONTROL: the first bug, light words on solid gold, is under the bar', () => {
+    const gold = paint('var(--ut-gold)', VARS.dark)
+    expect(contrast(paint('var(--text)', VARS.dark, gold), gold)).toBeLessThan(4.5)
+  })
   it('CONTROL: the matcher sees the hover rule (an inactive chip, hovered, takes --text)', () => {
     expect(winner('color', ['chip'], 'hover', css)).toBe('var(--text)')
     expect(winner('color', ['chip'], 'rest', css)).toBe('var(--text-muted)')

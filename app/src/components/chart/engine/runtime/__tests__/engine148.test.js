@@ -33,10 +33,17 @@ const go = (body, o = {}) => {
 const why = (body, o = {}) => { try { go(body, o) } catch (e) { return e.message } return null }
 
 describe('the captures, every item on every bar', () => {
-  it.each(['257-rddt-1d', '300-rddt-1d', '302-rddt-1d', '303-rddt-1d', '304-rddt-1d', '304-rddt-15', '304-rddt-15-ext', '305-rddt-1d',
+  it.each(['257-rddt-1d', '300-rddt-1d', '302-rddt-1d', '303-rddt-1d', '304-rddt-1d', '305-rddt-1d',
     '306-rddt-1d', '307-rddt-1d'])('%s', (id) => {
     const verdict = whole(id)
     expect(verdict.verdict, verdict.reason).toBe('MATCH')
+  }, 60000)
+  // ⛔ (engine 152) these two say they start at the listing, and a 15-minute chart of a 2024 listing does not: the claim is refused, and the
+  // script is not answered on a chart whose start is unknown. (`engine148`'s own `one chart after the other` reads the session on them.)
+  it.each(['304-rddt-15', '304-rddt-15-ext'])('%s: not answered, and nothing compared differs', (id) => {
+    const verdict = whole(id)
+    expect(verdict.verdict, verdict.reason).toBe('INCONCLUSIVE')
+    expect(verdict.plots.filter((x) => x.verdict === 'DIVERGE')).toEqual([])
   }, 60000)
 })
 
@@ -157,13 +164,17 @@ describe('the sessions either side of a bar', () => {
   })
   it('stops where the chart skips a day the calendar holds', () => {
     expect(() => sessionInstantFrom(at(2026, 11, 25), at(2026, 11, 23), -1, false)).toThrow('skip a day')
-    expect(why('plot(time("D", -1))', { bars: BARS.filter((_, i) => i !== 40) })).toContain('skip a day')
   })
-  it.each(['time("D", -16)', 'time("D", 0, 2)', 'time("D", -1, 1)', 'time("W", -1)', 'time("W", 0, 1)', 'time_close("60", -1)'])('%s was not read', (x) => {
-    expect(why(`plot(${x})`)).toMatch(/as far as it was read|for a day/)
+  // (a bar ahead of this one is `barAhead`'s, on any chart: `engine149.vendor.test.js`)
+  // (two of the timeframe's, and a week's, were read since: `hist-check-582`)
+  it.each(['time("2W", 0, 1)', 'time("D", -1, 1)', 'time_close("60", -1)'])('%s was not read', (x) => {
+    expect(why(`plot(${x})`)).toMatch(/as far as it was read|for a day|^pine:function/)
+  })
+  it('a bar ahead with a day back says so', () => {
+    expect(why('plot(time("D", -1, 1))')).toContain('from this bar or one before it')
   })
   it('nor on a chart that is not daily', () => {
-    expect(why('plot(time("D", -1))', { bars: toProductBars(capture('304-rddt-15')), tf: '15' })).toContain('on a daily chart')
+    expect(why('plot(time("D", 0, 1))', { bars: toProductBars(capture('304-rddt-15')), tf: '15' })).toContain('on a daily chart')
   })
 })
 
@@ -181,10 +192,10 @@ describe('the hours the chart shows', () => {
     const p = (id) => go(src, { bars: toProductBars(capture(id)), tf: '15' })[0]
     expect([p('304-rddt-15')[5], p('304-rddt-15-ext')[5], p('304-rddt-15')[5]]).toEqual([0, 1, 0])
   })
-  it('a zone no line chose, or one not read here, stops by name', () => {
+  it('a zone no line chose is the exchange\'s (`hist-check-134` a3); one not read here stops by name', () => {
     const src = (z) => `string z = na\nif close > open\n    z := ${z}\nplot(na(time(timeframe.period, "0930-1600", z)) ? 0 : 1)`
     const o = { bars: toProductBars(capture('304-rddt-15')), tf: '15' }
-    expect(why(src('"America/New_York"'), o)).toContain('no line chose')
+    expect(go(src('"America/New_York"'), o)[0].every((x) => x === 1)).toBe(true)
     expect(why(src('"Mars/Base"').replace('= na', '= "Mars/Base"'), o)).toContain('not read here')
   })
 })
@@ -217,19 +228,18 @@ describe('requests', () => {
       expect(eight.map(([t, v], k) => [t, wrongBars(p.plots[k], v, / off$/.test(t) && !/^D/.test(t) ? 692 : 693)])).toEqual(eight.map(([t]) => [t, []]))
     }
   })
-  it('350: while the newest day still trades, `isrealtime` is 1 there and `isconfirmed` 0; another symbol\'s stay refused', () => {
+  it('350: while the newest day still trades, `isrealtime` is 1 there and `isconfirmed` 0', () => {
     const ask = (x, s = 'syminfo.tickerid') => `plot(request.security(${s}, "W", barstate.${x} ? 1 : 0, lookahead = barmerge.lookahead_on))\n${HELD}`
     // (this chart's own newest bar is left empty while it trades, as every look-ahead read is: the running week is asked the day before)
     const last = (x) => go(ask(x), { forming: true })[0].at(-2)
     expect(['isrealtime', 'ishistory', 'isconfirmed', 'islast'].map(last)).toEqual([1, 0, 0, 1])
-    expect(why(`plot(request.security("NASDAQ:MSFT", "W", barstate.islast ? close : open))\n${HELD}`, { supply: { MSFT: BARS } })).toContain('own symbol')
   })
   it('351: `syminfo` in a value asked of another symbol is that symbol\'s', () => {
     const cap = capture('351-rddt-1d')
     const g = gradeCapture(cap, { objectColour: true, paints: true })
     const said = new Map(g.verdict.plots.map((p) => [p.title, p]))
     for (const t of ['sameName D', 'sameId D', 'tick D', 'branch D', 'name direct', 'other close', 'other open']) expect(said.get(t).reason, t).toBe('693 steady-state bars agree')
-    for (const t of ['sameName W', 'sameId W', 'tick W', 'branch W']) expect(said.get(t).reason, t).toMatch(/^692 (steady-state|compared) bars agree/)
+    for (const t of ['sameName W', 'sameId W', 'tick W', 'branch W']) expect(said.get(t).reason, t).toMatch(/^693 (steady-state|compared) bars agree/)
     expect(said.get('chart name').verdict).toBe('MATCH')
     for (const t of ['sameKind D', 'sameKind W']) expect(said.get(t).reason, t).toContain('bind-time-text')
     for (const t of ['number D', 'newest D', 'number W', 'newest W']) expect(said.get(t).reason, t).toContain('bar-index:window')

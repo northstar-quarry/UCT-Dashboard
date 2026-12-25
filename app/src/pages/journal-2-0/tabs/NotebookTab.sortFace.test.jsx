@@ -92,28 +92,28 @@ const decl = (body, prop) => {
   return m ? m[1].trim() : null
 }
 
-describe('the sort face, on the touch tier (stylesheet)', () => {
+describe('the sort face, at every width (stylesheet)', () => {
   const { inTouch, top } = rules(CSS)
 
   it('the select is a transparent layer over the whole face; the face draws and lets taps through', () => {
-    const layer = inTouch['.sortWrap > .sortSelect']
+    const layer = top['.sortWrap > .sortSelect']
     expect(decl(layer, 'opacity')).toBe('0')
     expect(decl(layer, 'position')).toBe('absolute')
     expect(decl(layer, 'inset')).toBe('0')
-    expect(decl(inTouch['.sortWrap'], 'position')).toBe('relative')
-    expect(decl(inTouch['.sortFace'], 'display')).toBe('inline-flex')
-    expect(decl(inTouch['.sortFace'], 'pointer-events')).toBe('none')
+    expect(decl(top['.sortWrap'], 'position')).toBe('relative')
+    expect(decl(top['.sortFace'], 'display')).toBe('inline-flex')
+    expect(decl(top['.sortFace'], 'pointer-events')).toBe('none')
   })
 
   it('fix round 1 (review 3): the ring is for KEYBOARD focus only, and never a bare :focus-within', () => {
-    const ring = inTouch['.sortWrap:has(> .sortSelect:focus-visible) > .sortFace']
+    const ring = top['.sortWrap:has(> .sortSelect:focus-visible) > .sortFace']
     expect(decl(ring, 'outline')).toMatch(/2px solid var\(--ut-gold\)/)
-    expect(Object.keys(inTouch).filter((s) => /sortWrap:focus-within|sortFace:focus\b/.test(s))).toEqual([])
+    expect([...Object.keys(top), ...Object.keys(inTouch)].filter((s) => /sortWrap:focus-within|sortFace:focus\b/.test(s))).toEqual([])
   })
 
   it('fix round 1 (review 3): hovering the sort lights the face exactly as View\'s btn-secondary hover does', () => {
-    // Fix round 3 (R3): only for a pointer that hovers (a tap must not leave the face lit), so the rule sits in a
-    // nested `@media (hover: hover)` inside the touch block, and nowhere outside it.
+    // Fix round 3 (R3): only for a pointer that hovers (a tap must not leave the face lit), so the rule sits in
+    // `@media (hover: hover)`, and nowhere outside it.
     const nested = /@media \(hover: hover\)\s*\{\s*\.sortWrap:hover > \.sortFace\s*\{([^}]*)\}/.exec(CSS)
     expect(nested, 'the hover rule inside @media (hover: hover)').toBeTruthy()
     expect(CSS.match(/\.sortWrap:hover > \.sortFace/g)).toHaveLength(1)
@@ -123,9 +123,9 @@ describe('the sort face, on the touch tier (stylesheet)', () => {
     expect(decl(hover, 'border-color')).toBe(decl(btn, 'border-color'))
   })
 
-  it('above the touch tier the face is not drawn and the select is laid out as before', () => {
-    expect(decl(top['.sortFace'], 'display')).toBe('none')
-    expect(decl(top['.sortWrap'], 'display')).toBe('contents')
+  it('no width takes the face away: a computer shows the same soft button, never a bare outlined select', () => {
+    expect(CSS).not.toMatch(/\.sortFace\s*\{[^}]*display:\s*none/)
+    expect(CSS).not.toMatch(/\.sortWrap\s*\{[^}]*display:\s*contents/)
   })
 
   it('iOS still never zooms: the touch-tier 16 px rule stands, and nothing here sets the select smaller', () => {

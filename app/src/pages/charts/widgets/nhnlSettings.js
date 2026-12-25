@@ -28,6 +28,9 @@ export function nhnlDefaultsForTheme(theme) {
   return theme === 'light' ? { ...NHNL_DEFAULTS, ...NHNL_LIGHT_OVERRIDES } : NHNL_DEFAULTS
 }
 
+/** Do these settings hold a background? A text size alone does not. */
+export const holdsCanvas = settings => !!settings && ['bgMode', 'bg', 'bgGradient'].some(k => k in settings)
+
 /** Deep-merge a saved (possibly partial/older) blob over the defaults. */
 export function mergeNhnlSettings(saved) {
   const s = (saved && typeof saved === 'object') ? { ...saved } : {}

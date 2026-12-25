@@ -1,4 +1,4 @@
-// Notebook P2a, Task 8 (IR-S7): the phone's quick-log FAB is the other Log Trade door. It must RESOLVE
+// Notebook P2a, Task 8 (IR-S7): the phone's quick-log FAB is the other Log trade door. It must RESOLVE
 // the row it created, or the dialog has no id to save the member's ticks under, and it asks its
 // dialogs for the pre-entry checklist. Both dialogs are stood in for by buttons that call the real
 // onSave the FAB hands them, so what it resolves is read directly.

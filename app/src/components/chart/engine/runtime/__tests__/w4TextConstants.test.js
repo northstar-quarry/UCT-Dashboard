@@ -233,28 +233,28 @@ plot(ta.sma(close, 3))
     const reads = (body, want) => expect(head(run5(`${HEAD5}${STATE}${G}${VAR}${body}`)[0])).toEqual(want)
     it('a tuple in an `if` block: the read there is the inner text, never the outer literal', () => {
       // Pine reads "0945-1000" there (0,0,0,1,1,1); the outer literal would read 1,1,1,1,1,1
-      const r = refused(`c = close > 0
+      // (engine 149: a text a tuple hands on is read where it is)
+      reads(`c = close > 0
 r = if c
     [SESS, k] = g()
     ${USE}
 plot(r + x * 0)
-`)
-      expect(r.message).toMatch(/a session has to reach the engine as a literal/)
+`, LATE)
     })
     it('a tuple in a `for` loop', () => {
-      refused(`acc = 0
+      reads(`acc = 0
 for i = 0 to 1
     [SESS, k] = g()
     acc += ${USE}
-plot(acc + x * 0)
-`)
+plot(acc / 2 + x * 0)
+`, LATE)
     })
     it('a tuple in a function body', () => {
-      refused(`f() =>
+      reads(`f() =>
     [SESS, k] = g()
     ${USE}
 plot(f() + x * 0)
-`)
+`, LATE)
     })
     it('a tuple in a block counts as a rebinding even when the read is OUTSIDE it (the outer text there)', () => {
       reads(`c = close > 0
@@ -271,6 +271,19 @@ r = if c
     ${USE}
 plot(r + x * 0)
 `, LATE)
+    })
+    // ⚰️ (engine 154) without `var` the outer value was read: a window's length, a window of time
+    it('and so for a name bound plainly: a length, an offset, a window', () => {
+      const plain = (outer, body) => head(run5(`${HEAD5}${STATE}${G.replace('"0945-1000:23456"', '3')}${outer}\n${body}`)[0])
+      const inner = (call) => `c = close > 0\nr = if c\n    [n, k] = g()\n    ${call}\nplot(r + x * 0)\n`
+      for (const call of ['ta.sma(close, n)', 'ta.highest(high, n)', 'math.sum(close, n)', 'ta.change(close, n)', 'close[n]']) {
+        const want = plain('m = 3', inner(call).replace('[n, k]', '[q, k]').replace(/\bn\)/, 'm)').replace('[n]', '[m]'))
+        expect(plain('n = 20', inner(call)), call).toEqual(want)
+        expect(want.some(Number.isFinite), call).toBe(true)
+      }
+      const r = refuse5(`${HEAD5}${STATE}${G.replace('"0945-1000:23456"', '3')}n = 20\n${inner('ta.rsi(close, n)')}`)
+      expect(r.guard).toBe('runtime:history-dynamic-offset')
+      expect(head(run5(`${HEAD5}${STATE}${G}SESS = "0930-1000:23456"\nc = close > 0\nr = if c\n    [SESS, k] = g()\n    ${USE}\nplot(r + x * 0)\n`)[0])).toEqual(LATE)
     })
     it('a same-name local in an `if` block, a loop and a function', () => {
       reads(`c = close > 0

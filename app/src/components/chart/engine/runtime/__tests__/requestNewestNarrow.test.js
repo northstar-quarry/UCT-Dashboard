@@ -15,6 +15,7 @@ import { computeRuntimeColumns, resetRuntimeSessions, resetRuntimeLedgers, RUNTI
   requestNewestHeldOf } from '../runtimeColumns.js'
 import { requestNewestReachOf, strategyTaintSinks } from '../../ast/strategyTaint.js'
 import { lexPine, blockStatements } from '../../ast/pine.js'
+import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 
 beforeEach(() => { resetRuntimeSessions(); resetRuntimeLedgers() })
 
@@ -81,6 +82,29 @@ describe('a finished Thursday: only the outputs the weekly request reaches on th
     const out = computeRuntimeColumns(doc(SHAPES, OUT), FRIDAY, ctx)
     for (const k of Object.keys(OUT)) expect(Number.isFinite(newestOf(out, k, FRIDAY)), k).toBe(true)
     expect(out[RUNTIME_REQUEST_WITHHELD_KEY]).toBeUndefined()
+  })
+})
+
+describe('one request asked on several lines is traced from every one of them (engine 152 asks it once)', () => {
+  const W = 'request.security(syminfo.tickerid, "W", close)'
+  const at = (body, outputs) => computeRuntimeColumns(doc(body, outputs), THURSDAY, ctx)
+  it('two names for the same week: both are withheld, and a plot of neither is drawn', () => {
+    const out = at(`a = ${W}\nb = ${W}\nplot(a)\nplot(b)\nplot(b + close)\nplot(close)\n`, { a: 0, b: 1, sum: 2, close: 3 })
+    expect(['a', 'b', 'sum', 'close'].map((k) => Number.isNaN(newestOf(out, k, THURSDAY)))).toEqual([true, true, true, false])
+    expect([...out[RUNTIME_REQUEST_WITHHELD_KEY].keys].sort()).toEqual(['a', 'b', 'sum'])
+  })
+  it('a drawing fed by the second name alone keeps the whole-bar rule', () => {
+    const built = buildRuntimeIr(`//@version=5\nindicator("t")\na = ${W}\nb = ${W}\nplot(a)\nplot(close)\nlabel.new(bar_index, nz(b), "b")\n`,
+      { bars: THURSDAY, inputs: {}, tf: 'D', basePeriod: 'D', pane: true, objectsInRun: true, symbol: ctx.symbol })
+    expect(built.ok).toBe(true)
+    expect(built.ir.requests.map((r) => r.newestReach.refused && r.newestReach.refused.why)).toEqual(['drawing'])
+  })
+  it('a line of several that cannot be found keeps it too', () => {
+    const { tokens, indents } = lexPine(`//@version=5\nindicator("t")\nw = ${W}\nplot(w)\n`)
+    const stmts = blockStatements(tokens, indents, 0)
+    expect(requestNewestReachOf(stmts, [3], [{ call: 'plot' }], [4]).refused).toBe(null)
+    expect(requestNewestReachOf(stmts, [3, 4], [{ call: 'plot' }], [4]).refused.why).toBe('unseeded')
+    expect(requestNewestReachOf(stmts, [3, null], [{ call: 'plot' }], [4]).refused.why).toBe('unplaced-site')
   })
 })
 

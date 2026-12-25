@@ -75,10 +75,21 @@ describe('A6 — a drawing in one arm of `?:` whose test the call site fixes', (
   })
   // …and one whose arguments call a function of the script's, which the jump will not run either
   const K = 'one(x) =>\n    var int n = 0\n    n += 1\n    x\n' + G.replace('ta.sma(y, 3)', 'one(y)')
-  it('⛔ the same for an arm that calls a function with a memory', () => {
-    const r = refusal(v6(`${K}plot(g(close > open, close))\n`))
+  it('⛔ the same for an arm that calls a function whose answer is a memory', () => {
+    const N = K.replace('    x\ng(', '    n\ng(')
+    const r = refusal(v6(`${N}plot(g(close > open, close))\n`))
     expect(r && r.message).toMatch(/`s` decides whether a drawing in one arm of `\?:` in `g` is made/)
-    expect(refusal(v6(`${K}plot(g(true, close))\n`))).toBeNull()
+    const { fin } = runDrawing(v6(`${N}plot(g(true, close))\n`))
+    expect(lines(fin).map((l) => l.props.y1).at(-1)).toBe(BARS.length)
+  })
+  // (engine 154: `hist-check-621` a1, `style = sty(s)` in an arm)
+  it('a function that keeps a count nothing reads answers the same whichever bars it runs on: served on a moving test', () => {
+    for (const [test, takes] of [['close > open', (b) => b.c > b.o], ['close <= open', (b) => b.c <= b.o]]) {
+      const { fin } = runDrawing(v6(`${K}plot(g(${test}, close))\n`))
+      const got = lines(fin).map((l) => l.props.y1)
+      expect(got.length).toBeGreaterThan(20)
+      expect(got, test).toEqual(BARS.filter(takes).map((b) => b.c).slice(-got.length))
+    }
   })
   it('a GETTER in an arm makes nothing: still served on a per-bar test (only a drawing that makes or changes is held)', () => {
     expect(refusal(v6('k(s) =>\n    var line ln = line.new(bar_index, 0, bar_index, 1)\n    s ? line.get_y2(ln) : 0.0\n'

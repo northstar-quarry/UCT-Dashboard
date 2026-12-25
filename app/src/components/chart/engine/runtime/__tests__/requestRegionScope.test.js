@@ -81,9 +81,10 @@ const SHAPES = {
   // its parameter), called from an inlined `v`. ⚰️ This was `v(x) => u(x) + ta.change(x)`, whose `ta.change` is inlined
   // into the region since e82 (#1952): it read the MAIN program's ring and drew `na` (e82-e84), and from the e85 fix
   // (`requestRegionStores.test.js`) it is the region's own ring, `site` null, so it has no call site's ring at all.
-  'functions calling functions (a call site\'s ring)': 'u(x) => ta.rsi(x, 5) + ta.change(x)\nv(x) => u(x) * 2\nplot(request.security("AMEX:SPY", timeframe.period, v(close)))',
+  // ⭐ ENGINE 153 — a script's helpers are written out in the region whole, so no region calls one: every ring is the region's own
+  'functions calling functions (a call site\'s ring)': 'u(x) =>\n    var float m = 0.0\n    m := nz(m[1]) + x\n    m\nv(x) => u(x) + u(x * 2)\nplot(request.security("AMEX:SPY", timeframe.period, v(close)))',
   'a main program with rings of its own beside the request': 'x = ta.ema(close, 9)\nplot(x[1])\nplot(request.security(syminfo.tickerid, "W", ta.atr(3)))',
-  'a call site\'s ring after the main program\'s own': 'z = ta.sma(close, 4) - open\nplot(z[2])\nplot(z[1])\nu(x) => ta.rsi(x, 5) + ta.change(x)\nv(x) => u(x) * 2\nplot(request.security("AMEX:SPY", timeframe.period, v(close)))',
+  'a call site\'s ring after the main program\'s own': 'z = ta.sma(close, 4) - open\nplot(z[2])\nplot(z[1])\nu(x) =>\n    var float m = 0.0\n    m := nz(m[1]) + x\n    m\nv(x) => u(x) + u(x * 2)\nplot(request.security("AMEX:SPY", timeframe.period, v(close)))',
 }
 
 const sha = (cols) => {
@@ -170,8 +171,8 @@ describe('the scoped sub-run equals the whole one, region by region, over the in
               || scoped.requested.join() !== whole.requested.join()) {
               diffs.push(`${key} @${tf} region ${site.entry} over ${name}`)
             }
-            // a real read, not two blanks agreeing
-            if (!whole.stop) expect(whole.finite, `${key} @${tf} over ${name}: draws`).toBeGreaterThan(0)
+            // a real read, not two blanks agreeing (a region that asks a bar's state or its clock may be blank here: this run is handed no supply)
+            if (!whole.stop && !(site.target && (site.target.barState || site.target.moments))) expect(whole.finite, `${key} @${tf} over ${name}: draws`).toBeGreaterThan(0)
           }
         }
       }
@@ -184,7 +185,7 @@ describe('the scoped sub-run equals the whole one, region by region, over the in
     expect(regions).toBeGreaterThanOrEqual(50)
     expect(scripts.size).toBeGreaterThanOrEqual(8)
     expect(withRings).toBeGreaterThanOrEqual(10)
-    expect(withFunctions).toBeGreaterThanOrEqual(2)
+    expect(withFunctions, 'a helper is written out in the region (engine 153)').toBe(0)
     expect(fewerRings).toBeGreaterThanOrEqual(15)
   }, 240000)
 })
@@ -260,14 +261,14 @@ describe('what a region can observe', () => {
     expect(Array.from(requestRegionScopeOf(tuple, tuple.requests[0].entry).outs)).toEqual([0, 1])
   })
 
-  it('a ring read inside a function is named at its CALL SITE\'s base, not the main frame\'s', () => {
+  it('a ring read inside a function is the region\'s own, and never one of the main program\'s calls', () => {
     for (const shape of ['functions calling functions (a call site\'s ring)', 'a call site\'s ring after the main program\'s own']) {
       const p = programOf(SHAPES[shape])
       const scope = requestRegionScopeOf(p, p.requests[0].entry)
       expect(scope.rings.length, shape).toBeGreaterThan(0)
-      for (const r of scope.rings) expect(p.history[r].site, `${shape}: a call site's ring`).not.toBe(null)
+      for (const r of scope.rings) expect(p.history[r].site, `${shape}: the region's ring`).toBe(null)
     }
-    // and in the second the call site's rings sit AFTER the main program's own, at a base above 0
+    // (the program does hold rings of call sites, after its own: the region names none of them)
     const p = programOf(SHAPES['a call site\'s ring after the main program\'s own'])
     expect(p.history.findIndex((h) => h.site !== null)).toBeGreaterThan(0)
   })

@@ -21,6 +21,8 @@ import styles from './ResponsiveTable.module.css'
  *   primary?  boolean         (card headline)
  *   secondary? boolean        (card label/value grid; default true if not primary)
  *   hideOnPhone? boolean      (dropped from card view)
+ *   cardLabel? node           (the field's name in card view, when `header` holds controls)
+ *   cardHide?  (row) => boolean (drop this field from a card that has nothing to show for it)
  *   align? 'left'|'right'|'center'
  *   className?                (applied to th/td)
  * }]
@@ -185,9 +187,9 @@ export default function ResponsiveTable({
           </div>
           {detailCols.length > 0 && (
             <div className={styles.cardGrid}>
-              {detailCols.map((col) => (
+              {detailCols.filter((col) => !col.cardHide?.(row)).map((col) => (
                 <div key={col.key} className={styles.cardField}>
-                  <span className={styles.cardLabel}>{col.header}</span>
+                  <span className={styles.cardLabel}>{col.cardLabel ?? col.header}</span>
                   <span
                     className={styles.cardVal}
                     style={{ textAlign: col.align || 'left' }}

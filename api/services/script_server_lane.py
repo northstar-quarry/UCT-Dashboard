@@ -619,11 +619,12 @@ def table_reads(drawings: Any, tables: int = 2, rows: int = 12) -> List[List[Lis
     return out
 
 
-def _table_blanks(drawings: Any) -> Any:
-    """(2026-12-21) how much of the run's table reads n/a (`door_table_blanks.blanks`); None when it cannot be read."""
+def _table_blanks(drawings: Any, bars: Any = None) -> Any:
+    """(2026-12-21) how much of the run's table reads n/a (`door_table_blanks.blanks`); None when it cannot be read.
+    ``bars`` (2026-12-22): the bars run, so a row dated before the first of them is told apart."""
     try:
         from api.services import door_table_blanks
-        return door_table_blanks.blanks(drawings)
+        return door_table_blanks.blanks(drawings, bars)
     except Exception:                                  # noqa: BLE001 -- nothing is read
         return None
 
@@ -666,6 +667,29 @@ def drawn_texts(drawings: Any, limit: int = 40) -> List[Dict[str, Any]]:
         elif d.get("kind") == "box":
             add("box", p.get("text"), p.get("text_color"), [p.get("bgcolor") or _DEFAULT_BOX_BODY])
     return list(out.values())
+
+
+#: the colour props of a label, a box and a line, as the prelude hands them over (``#RRGGBB`` or ``#RRGGBBAA``)
+_DRAWN_COLOUR_PROPS = {"label": ("color", "textcolor"), "box": ("border_color", "bgcolor", "text_color"),
+                       "line": ("color",)}
+
+
+def drawn_colors(drawings: Any) -> List[str]:
+    """⭐ (2026-12-25, rig set n N496) every colour a label, box or line the run left on the chart wears, upper-cased and
+    sorted. A label drawn with no body (``style: "none"``) wears no body colour. A table is not a mark on a bar: its
+    colours are not counted. Never raises."""
+    out = set()
+    try:
+        for d in drawings if isinstance(drawings, list) else []:
+            p = d.get("props") if isinstance(d, Mapping) and isinstance(d.get("props"), Mapping) else {}
+            for key in _DRAWN_COLOUR_PROPS.get(str(d.get("kind")) if isinstance(d, Mapping) else "", ()):
+                if key == "color" and d.get("kind") == "label" and p.get("style") == "none":
+                    continue
+                if isinstance(p.get(key), str) and p[key].strip():
+                    out.add(p[key].strip().upper())
+    except Exception:                                  # noqa: BLE001 -- no colours known
+        return []
+    return sorted(out)
 
 
 def newest_placed(drawings: Any) -> Optional[Dict[str, Any]]:
@@ -948,8 +972,9 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
             "drawings": {"count": len(drawings),
                          "kinds": sorted({str(d.get("kind")) for d in drawings if isinstance(d, dict)}),
                          "texts": drawn_texts(drawings),
+                         "colors": drawn_colors(drawings),
                          "tables": table_reads(drawings),
-                         "blank": _table_blanks(drawings),
+                         "blank": _table_blanks(drawings, rows),
                          "newest": newest_placed(drawings),
                          **_placed(drawings, len(rows), parsed.get("dropped")),
                          # (2026-12-22) where each stands, and what was drawn and taken off before the last bar

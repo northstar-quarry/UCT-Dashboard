@@ -2250,7 +2250,7 @@ def _nightly_shortfall(stats: dict):
     current = sb.get("current_rows")
     if sb.get("error"):
         return f"the settled bars for {sb.get('session')} could not be fetched ({sb['error']})"
-    if current is not None and built and current < built * NIGHTLY_CURRENT_SHARE:
+    if current is not None and built and current + _quiet_rows(sb) < built * NIGHTLY_CURRENT_SHARE:
         return (f"only {current:,} of {built:,} rows end on the last session "
                 f"({sb.get('session')}); the rest were built on older prices")
     return None
@@ -2260,6 +2260,20 @@ def _nightly_shortfall(stats: dict):
 #: delistings inside the stale window and names the grouped frame does not carry
 #: legitimately fall short; measured below 1% on 2026-10-16 once caught up.
 NIGHTLY_CURRENT_SHARE = 0.95
+#: The session's frame must be at least this share of the largest earlier one before a name it lacks counts as not traded.
+NIGHTLY_WHOLE_FRAME_SHARE = 0.9
+
+
+def _quiet_rows(sb: dict) -> int:
+    """Rows as current as they can be: their stored newest bar is the settled one, and no later frame holds a trade
+    (`catchup_outcome` "no_trades"). Christmas Eve 2026, a half day: 10,634 of 11,219 rows ended on the session (94.8%)
+    and 202 more had not traded, so a good build was called stale and the day's record was not kept. A cut-off frame lacks
+    names that did trade, so it proves nothing: 0 unless the session's frame is whole beside the earlier ones."""
+    caught = sb.get("catchup") or {}
+    sizes = [n for n in (caught.get("frames") or {}).values() if isinstance(n, int)]
+    if not sizes or (sb.get("fetched") or 0) < max(sizes) * NIGHTLY_WHOLE_FRAME_SHARE:
+        return 0
+    return int(caught.get("no_trades") or 0)
 
 
 def _alert_if_nightly_short(stats: dict) -> None:
@@ -2465,7 +2479,7 @@ def _run_snapshot_resume() -> None:
             # Caught up: the steps the nightly runs after a complete build.
             try:
                 from api.services.screener import distribution
-                distribution.distributions()
+                distribution.distributions(fresh=True)
             except Exception as e:  # noqa: BLE001
                 print(f"[scheduler] screener snapshot resume: distributions error: {e}")
             try:
@@ -3280,7 +3294,7 @@ def register_screener_jobs(scheduler):
                 # L9: a rebuilt snapshot is a new vintage, so the screener panel's
                 # bands go cold with it. Compute them here, not on the first open.
                 from api.services.screener import distribution
-                distribution.distributions()
+                distribution.distributions(fresh=True)
                 # The market-wide time-of-day volume curve behind the live
                 # `rvol_live` column ("volume vs usual by now"). Its own job never
                 # raises and keeps the previous curve on a thin night; this
@@ -3940,6 +3954,11 @@ def register_screener_jobs(scheduler):
     from api.services.screener import live_tier
 
     def _run_live_tier():
+        try:
+            from api.services.screener import query as _scr_query
+            _scr_query.refresh_what_was_asked_for()       # a note a web follower left (shared_state)
+        except Exception as e:
+            print(f"[scheduler] screener shared note error: {e}")
         try:
             live_tier.sweep_job()
         except Exception as e:
@@ -7673,6 +7692,15 @@ async def lifespan(app: FastAPI):
         _bars_corrections.start_background_sync()
     except Exception as e:  # noqa: BLE001
         print(f"[startup] bars-corrections sync start failed (non-fatal): {e}")
+    # This pod's stored days from before a split, read on today's scale (split_read_scale): the jobs process works the
+    # factors out; the leader only without one, or after a hand-back. BARS_SPLIT_READ=0 = off.
+    try:
+        from api.services import jobs_split as _js_srs, split_read_scale as _split_read_scale
+        _js_srs.on_handback(_split_read_scale.JOB, _split_read_scale.start_in_jobs)
+        if _js_srs.leader_runs(_split_read_scale.JOB):
+            _split_read_scale.start_in_jobs()
+    except Exception as e:  # noqa: BLE001
+        print(f"[startup] split read scale start failed (non-fatal): {e}")
 
     # Brain Pack: nightly uct-intelligence code+KB from R2 (flag-off by default)
     if os.environ.get("BRAIN_PACK_ENABLED", "0") == "1":
@@ -11918,6 +11946,20 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"[startup] indicator support digest job registration failed (non-fatal): {e}")
 
+        # Support: the owner's morning digest (08:00 ET) and the overdue alarm (16:30 ET), weekdays
+        # (api/services/support_digest.py). ⛔ Not an APScheduler job here: new scheduled work does not go
+        # beside member requests (tests/test_web_jobs_census.py). It runs on its own clock in web's jobs
+        # process (jobs_split "support_digest"); this leader runs the same loop only when no jobs process
+        # has it, and after a hand-back (registered below). SUPPORT_DIGEST_POST=off silences both.
+        _boot_mark("support-digest")
+        try:
+            from api.services import jobs_split as _js_sd, support_digest as _support_digest
+            if not _light_skip("support-digest"):        # a developer PC posts no digest
+                if _js_sd.leader_runs(_support_digest.JOB_NAME):
+                    _support_digest.start_loop()
+        except Exception as e:
+            print(f"[startup] support digest start failed (non-fatal): {e}")
+
         # Chart-data monitor dead-man (P0a): the worker-side synthetic monitor POSTs a heartbeat
         # here after every cycle; this job pages ops once when the beats stop (chart_monitor/deadman.py).
         _boot_mark("S10259")
@@ -11960,6 +12002,8 @@ async def lifespan(app: FastAPI):
             _js.on_handback(_js_mt.JOB_NAME, _js_mt.start_after_handback)
             from api.services import theme_index as _js_ti
             _js.on_handback(_js_ti.JOB_NAME, _js_ti.start_after_handback)
+            from api.services import support_digest as _js_sdg
+            _js.on_handback(_js_sdg.JOB_NAME, _js_sdg.start_loop)
             if _js.start_handback_watch():
                 print(f"[startup] jobs process tasks {_js.moved()}: the leader watches for a hand-back")
         except Exception as e:  # noqa: BLE001
@@ -12437,12 +12481,14 @@ async def lifespan(app: FastAPI):
         print(f"[shutdown] capability detector stop failed (non-fatal): {type(e).__name__}")
     # the beacon's housekeeping thread (started above): a thread this lifespan started is stopped by this lifespan
     try:
+        import asyncio as _pb_aio
         from api.services import perf_beacon as _perf_beacon_stop
-        _perf_beacon_stop.shutdown()
+        # off the loop: it waits up to 2 s for a thread that may itself be waiting for its lane turn (2026-12-24)
+        await _pb_aio.to_thread(_perf_beacon_stop.shutdown)
     except Exception as e:
         print(f"[shutdown] perf beacon housekeeping stop failed (non-fatal): {type(e).__name__}")
     try:
-        trade_exchange_news_router.stop_background()
+        await trade_exchange_news_router.stop_background()
     except Exception as e:
         print(f"[shutdown] trade-exchange-news stop failed (non-fatal): {type(e).__name__}")
     # -- Massive WS graceful stop (deploy-survival P1) ---------------------

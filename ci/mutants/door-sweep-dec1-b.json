@@ -6,8 +6,8 @@
    "id": "SB1",
    "mutant": "a journal ask is not recognised",
    "file": "api/services/definition_conversation.py",
-   "from": "    return isinstance(message, str) and bool(_OWN_DATA_ASK.search(message))",
-   "to": "    return False",
+   "from": "    if not (isinstance(message, str) and bool(_OWN_DATA_ASK.search(message))):\n        return False\n",
+   "to": "    if True:\n        return False\n",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_capability_sweep_dec1_b.py -k \"own_trades or FORMULA_lane_first or NEVER_pine or IS_readable\"",
    "expectRed": "failed"
   },

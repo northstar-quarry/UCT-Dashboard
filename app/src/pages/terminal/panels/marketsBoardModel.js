@@ -14,6 +14,8 @@
 // A leg the server could not price arrives as a dash, not a number. It is named in words; it is
 // never a 0.
 import { INDEX_LABELS, chgDirection, pickEntry } from '../../charts/widgets/indexesModel'
+import { formatNumber } from '../../../lib/presentation/presentationPrimitives'
+import { priceDecimalsFor } from '../../../lib/priceDecimals'
 import { bpText, dayText, yieldText } from './ratesModel'
 
 export const MKTS_CODE = 'MKTS'
@@ -33,6 +35,57 @@ export const MKTS_FUNDS = Object.freeze(['SPY', 'QQQ', 'IWM', 'DIA'])
 export const MKTS_RATE_KEYS = Object.freeze(['3m', '2y', '10y', '30y'])
 /** The pair the Bitcoin row links to when the quote route is switched on. `BTC` alone is a fund's ticker. */
 export const MKTS_PAIR = 'BTCUSD'
+
+/** The groups a member can hide (kept in the panel's view, saved with the board). */
+export const MKTS_GROUPS = Object.freeze([
+  { key: 'funds', label: 'Index funds' }, { key: 'vol', label: 'Volatility' },
+  { key: 'rates', label: 'Rates' }, { key: 'crypto', label: 'Crypto' },
+])
+/** A member's own rows: at most this many, and at most this much text (a saved view keeps 80 characters). */
+export const MKTS_MINE_MAX = 12
+export const MKTS_MINE_CHARS = 80
+/** One-click rows for the markets the board has no price of its own for: a fund that follows each. */
+export const MKTS_IDEAS = Object.freeze([
+  { sym: 'GLD', what: 'gold' }, { sym: 'USO', what: 'oil' }, { sym: 'UUP', what: 'the dollar' },
+  { sym: 'TLT', what: 'long Treasuries' }, { sym: 'ETHUSD', what: 'Ether' },
+])
+
+const symOf = (w) => {
+  const s = String(w).replace(/^\$/, '').toUpperCase().replace(/[./]/g, '-')
+  return /^[A-Z][A-Z0-9-]{0,9}$/.test(s) ? s : null
+}
+
+/** The saved text ("GLD,USO") -> the member's rows, in the order they were added. */
+export function mineOf(text) {
+  const syms = String(text || '').split(',').map(symOf).filter(Boolean)
+  return [...new Set(syms)].slice(0, MKTS_MINE_MAX)
+}
+
+/** Typed text added to the rows held -> `{ mine, bad, over, same }`: what is not a ticker, what did not fit
+ *  and what was already there are each NAMED, never dropped in silence. */
+export function addMine(mine, typed) {
+  const out = [...mine]
+  const bad = []
+  const over = []
+  const same = []
+  for (const w of String(typed || '').split(/[\s,;]+/).filter(Boolean)) {
+    const s = symOf(w)
+    if (!s) bad.push(w.slice(0, 12))
+    else if (out.includes(s)) same.push(s)
+    else if (out.length >= MKTS_MINE_MAX || [...out, s].join(',').length > MKTS_MINE_CHARS) over.push(s)
+    else out.push(s)
+  }
+  return { mine: out, bad, over, same }
+}
+
+/** What adding said, in words ('' when everything typed was added). */
+export function addedWords({ bad, over, same }) {
+  return [
+    bad.length ? `Not a ticker, left out: ${bad.slice(0, 5).join(', ')}.` : '',
+    same.length ? `Already on the board: ${same.slice(0, 5).join(', ')}.` : '',
+    over.length ? `The board is full, left out: ${over.slice(0, 5).join(', ')}. Remove a row first.` : '',
+  ].filter(Boolean).join(' ')
+}
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 const finite = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
@@ -71,6 +124,24 @@ export function snapshotRead(body) {
 }
 
 const listWords = (words) => (words.length <= 1 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`)
+
+/** A coin is written by the pair rule (small coins need the places); a stock in cents, or four places under $1. */
+const decimalsOf = (q, p) => (q.asset_class === 'crypto' ? priceDecimalsFor(p) : p < 1 ? 4 : 2)
+
+/** The member's rows from the shared quotes ({ SYM: { price, change_pct, source } }). A ticker with no quote keeps its
+ *  row with a null price: a missing price is named, never a 0 and never a missing row. */
+export function mineRows(mine, prices) {
+  return mine.map((sym) => {
+    const q = isObj(prices?.[sym]) ? prices[sym] : null
+    const p = finite(q?.price)
+    if (p == null || p <= 0) return { sym, price: null, chg: null, dir: null, source: null }
+    const n = finite(q.change_pct)
+    return {
+      sym, price: formatNumber(p, { decimals: decimalsOf(q, p) }), chg: pctText(n),
+      dir: n == null ? null : n > 0 ? 'up' : n < 0 ? 'down' : 'flat', source: q.source || null,
+    }
+  })
+}
 
 /** "No price for IWM and VIX in this read." ('' when every leg is priced). */
 export const missingLine = (missing) => (missing.length ? `No price for ${listWords(missing)} in this read. That is a missing price, not a zero.` : '')

@@ -1081,12 +1081,12 @@ describe('⭐⭐ run-owned drawings: the loss verdict is the bound run\'s', () =
   const DRAWS = `${H}var float acc = 0\nacc += close\nplot(acc)\nif bar_index % 50 == 0\n`
     + '    label.new(bar_index, close, str.tostring(acc, "#"))\n'
   // the same, with a box whose text size is a bare point size: the run's store holds the box family back by name
-  const HOLDS_BACK = `${DRAWS}if bar_index % 50 == 0\n    box.new(bar_index, high, bar_index + 1, low, text = str.tostring(acc, "#"), text_size = 7)\n`
+  const HOLDS_BACK = `${DRAWS}if bar_index % 50 == 0\n    box.new(bar_index, high, bar_index + 1, low, text = str.tostring(acc, "#"), text_size = 7.5)\n`
   // the same, stopped by the script itself on its last bar: the run draws nothing
   const STOPS = `${DRAWS}if barstate.islast\n    runtime.error("stopped")\n`
   // the run's store stops by name (`na()` of a deleted drawing, which no capture settles): it ends with no drawings
-  const STORE_STOPS = `${DRAWS}var line l = na\nif bar_index == 10\n    l := line.new(bar_index, close, bar_index + 1, close)\n`
-    + '    line.delete(l)\nif na(l)\n    label.new(bar_index, close, "n")\n'
+  // (⚰️ it read `na` of a deleted line until engine 149, which answers it as TradingView does: `hist-check-279`)
+  const STORE_STOPS = `${DRAWS}var a = array.new<line>()\nif bar_index == 10\n    line.set_x1(array.get(a, 3), bar_index)\n`
   // a label the host program DRAWS beside one it loses: the host program exists and the run-owned document does not carry it
   const HOST_PROGRAM_BESIDE = `${DRAWS}if bar_index % 50 == 0\n    label.new(bar_index, low, "x")\n`
   const on = () => {

@@ -57,7 +57,9 @@ beforeAll(async () => {
     return new Function('uctCanvas', `"use strict";${body}`)(canvas)
   }
   libs.shipped = load(SHIPPED)
-  libs.patched = load(patchLightweightCharts(SHIPPED))
+  // (an edit that changes what is drawn on purpose, `looks`, has its own rail: chartLibraryTagTicks.test.js)
+  const looks = PATCHES.filter((p) => p.looks).map((p) => p.name)
+  libs.patched = load(patchLightweightCharts(SHIPPED, looks))
   for (let i = 0; i < PATCHES.length; i++) libs[`without${i + 1}`] = load(patchLightweightCharts(SHIPPED, [PATCHES[i].name]))
 })
 

@@ -525,12 +525,14 @@ def test_A7_obj_box_is_admitted_with_the_count_at_cap_carve_out():
     # witnesses) — re-graded on the engine-68 tree (feat/pine-host-known-divergence), the grade no longer reads "boxes
     # count of boxes held — vendor 52, ours 50" (the engine-66 run that drew 50): our boxes are withheld by name, and
     # every other family's counts and texts agree
+    # ⭐ Engine 149: which drawings a script that reads a box variable's past keeps is measured (`hist-check-272` to `-280`),
+    # so the run now holds TradingView's own 52 boxes here, on every graded field; the guard stays for the shapes not measured
     r = _verdicts()[OBJ_BOX_COUNT_CAPTURE]
+    assert r["verdict"] == "MATCH" and r["objects"]["verdict"] == "MATCH", r.get("reason")
     o = r["objectsV2"]
-    assert "our boxes are withheld by name (objects:count-at-cap" in o["reason"], o["reason"]
-    assert "every other object family's counts and texts agree" in o["reason"], o["reason"]
+    assert o["verdictWithoutX"] == "MATCH" and o["reason"].startswith("every paired record agrees on 416 graded fields"), o["reason"]
     boxes = next(f for f in o["families"] if f["family"] == "boxes")
-    assert boxes["paired"] == 0 and boxes["differing"] == 0, boxes
+    assert boxes["paired"] == 52 and boxes["differing"] == 0, boxes
     cap = json.loads((ROOT / r["file"]).read_text(encoding="utf-8"))
     tv = [b["id"] for b in cap["objects"]["records"]["boxes"]]
     assert len(tv) == 52 and tv == list(range(107, 159)), tv[:3]
@@ -1207,15 +1209,14 @@ def test_RT1_the_trend_targets_kill_is_lifted_on_its_own_condition():
 DRAW1_NEW_OBJECT_FAMILIES = {"obj:box", "obj:table"}
 #: (contraction-box-doji-lines was the eighth: lifted on its own condition, below.)
 DRAW1_KILLED_SLUGS = {"heat-map-seasons", "multicator-table", "htf-candle-footprint-cartel-console",
-                      "sonarlab-order-blocks", "vw-object-gc-a", "vw-object-gc-b", "vw-object-gc-c",
+                      "sonarlab-order-blocks",   # (vw-object-gc-a, -b, -c lifted by engine 149: both lanes MATCH)
                       # engine 92 follow-up (coordinator ruling 2026-11-21, C): the probes the engine-92 regrade names
                       "vw-lastbar-forming", "vw-tf-format-date-rare", "vw-tf-format-date-styles",
                       "vw-tf-format-number-patterns", "vw-tf-tick-format-idiom", "vw-tf-tick-format-idiom-v4",
                       "vw-tf-tostring-built-fmt",
                       # E105 (2026-11-28): a table script its minute request no longer refuses at the door
-                      "advanced-custom-multi-ma-signals-emasmavwmavwap",
-                      # engine 138: the run draws it; one colour hangs on the day of `timenow`
-                      "mtf-key-levels-support-and-resistance"}
+                      # (mtf-key-levels-support-and-resistance lifted by engine 150: `timenow` is the moment of the reading)
+                      "advanced-custom-multi-ma-signals-emasmavwmavwap"}
 
 
 #: The contraction-box-doji-lines kill (DRAW-1: SPY daily held one line more than TradingView, 205 vs 204 and 201 vs
@@ -1375,7 +1376,9 @@ def test_DRAW1_every_newly_admitted_object_script_with_a_DIVERGE_capture_is_kill
 #: at engine 93; production stays DIVERGE, refused by name on the host lane). A community script here is a member-served
 #: change and needs its own ruling.
 #: Engine 135 adds vw-w3-str-repeat-length on the same terms (runtime-on MATCH, production refused by name on the host lane).
-DRAW1_HOST_EXEMPT_SLUGS = {"vw-w3-loop-helper-text", "vw-w3-str-repeat-length"}
+#: Engine 152 adds three more of our own (their polylines, which only the run draws: runtime-on MATCH, the host lane holds none).
+DRAW1_HOST_EXEMPT_SLUGS = {"vw-w3-loop-helper-text", "vw-w3-str-repeat-length",
+                           "hist-check-500", "hist-check-502", "hist-check-513"}
 
 
 def test_DRAW1_a_host_listed_source_the_runtime_lane_draws_MATCH_is_not_a_kill():
@@ -1410,9 +1413,8 @@ REQUEST_OTHER_KILLED_SLUGS = {"artemis-oscillator-pro",
                               # E105 (2026-11-28): the per-chart minute read lets these through the door; each grades DIVERGE
                               "advanced-custom-multi-ma-signals-emasmavwmavwap", "vw-request-htf-alignment",
                               # engine 135: the run draws it; it reads a week and a month still forming
-                              "vw-request-htf-forming",
-                              # engine 138: the run draws it; one colour hangs on the day of `timenow`
-                              "mtf-key-levels-support-and-resistance"}
+                              # (mtf-key-levels-support-and-resistance lifted by engine 150: both captures MATCH)
+                              "vw-request-htf-forming"}
 #: ⭐ T4 B2 (engine 95, e95): `vold-market-breadth` left this set, not the kill list. It reads a `USI:` spelling, so the
 #: detector (v4) declares `request-breadth` beside `request-other`, and `request-breadth` is pending: `request-other` alone no
 #: longer admits it, so the scan above cannot name it. Its kill stays (api/data/pine_runtime_killlist.json): the day

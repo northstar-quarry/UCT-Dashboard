@@ -158,7 +158,8 @@ describe('⭐ a pure expression\'s past inside a request is the requested bars\'
 })
 
 describe('⛔ the e78 guard stays the backstop for a shape the lowering does not serve', () => {
-  // a DYNAMIC offset over an expression keeps its column (the lowering serves static offsets only)
+  // an offset with no bound the build can see (a `var` set on every bar) keeps its column in the helper's own frame, and the line that
+  // calls the helper is the region's (engine 153 reads the bounded ones there: `requestHelpers.test.js`)
   const body = [
     'dyn () =>',
     '    var int k = 0',
@@ -166,7 +167,11 @@ describe('⛔ the e78 guard stays the backstop for a shape the lowering does not
     '    float x = 0.0',
     '    x := (close > open)[k] ? 1 : 0',
     '    x',
-    'plot(request.security(syminfo.tickerid, "W", dyn()))',
+    'outer () =>',
+    '    float y = 0.0',
+    '    y := y + dyn()',
+    '    y',
+    'plot(request.security(syminfo.tickerid, "W", outer()))',
   ].join('\n')
 
   it('refuses `runtime:request-hoisted-history` by name, with the sentence a member reads', () => {

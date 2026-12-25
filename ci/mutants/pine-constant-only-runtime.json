@@ -6,8 +6,8 @@
    "id": "CO-1",
    "mutant": "the door never asks the per-bar lane about a constant-only script (the heat row is refused as nothing to draw again)",
    "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
-   "from": "if (routed || runtimeFallbackOf(t) || runtimeConstantOf(t)) {",
-   "to": "if (routed || runtimeFallbackOf(t)) {",
+   "from": "|| runtimeConstantOf(t) || (gate.reason === NOTHING_TO_DRAW && (lostEveryDrawing(t) || drawsAConstant(t)))) {",
+   "to": "|| (gate.reason === NOTHING_TO_DRAW && lostEveryDrawing(t))) {",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/constantOnlyRuntime.test.js",
    "expectRed": "a heat row: 1 on every bar, green on the six up bars and red on the other six"
   },

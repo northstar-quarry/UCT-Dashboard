@@ -34,6 +34,7 @@ import {
   fmtSignedR,
   todayET,
 } from '../lib/calendar'
+import { prettyStrategyType } from '../lib/optionCalcs'
 import { money } from '../../../lib/journal-2-0'
 import usePrivacyOn from '../../../components/a11y/usePrivacyOn'
 import styles from './AnalyticsTab.module.css'
@@ -554,7 +555,7 @@ function PerformanceSection({ performance }) {
       <div className={styles.grid2}>
         <div className={styles.chartCard}>
           <div className={styles.chartHeader}>
-            <h4 className={styles.chartTitle}>P&L Histogram</h4>
+            <h4 className={styles.chartTitle}>P&L histogram</h4>
             <div className={styles.miniPills}>
               {[
                 ['byDay', 'D'], ['byWeek', 'W'],
@@ -576,7 +577,7 @@ function PerformanceSection({ performance }) {
           <div data-private-chart><ReactECharts option={hourlyOption} style={{ height: 220 }} /></div>
         </div>
         <div className={styles.chartCard}>
-          <h4 className={styles.chartTitle}>Day of Week</h4>
+          <h4 className={styles.chartTitle}>Day of week</h4>
           <div data-private-chart><ReactECharts option={dowOption} style={{ height: 220 }} /></div>
         </div>
       </div>
@@ -593,7 +594,7 @@ function DistributionSection({ distribution, rSources }) {
       ...baseChart,
       tooltip: { ...baseChart.tooltip, trigger: 'axis' },
       legend: { textStyle: { color: CHART_COLORS.text }, top: 0 },
-      xAxis: { ...categoryAxis, data: ['Total P&L', 'Win Rate %', 'Avg P&L', 'Trades'] },
+      xAxis: { ...categoryAxis, data: ['Total P&L', 'Win rate %', 'Avg P&L', 'Trades'] },
       yAxis: moneyAxis,
       series: [
         {
@@ -683,11 +684,11 @@ function DistributionSection({ distribution, rSources }) {
     <div className={styles.section}>
       <div className={styles.grid2}>
         <div className={styles.chartCard}>
-          <h4 className={styles.chartTitle}>Long vs Short</h4>
+          <h4 className={styles.chartTitle}>Long vs short</h4>
           <div data-private-chart><ReactECharts option={longShortOption} style={{ height: 240 }} /></div>
         </div>
         <div className={styles.chartCard}>
-          <h4 className={styles.chartTitle}>P&L Distribution</h4>
+          <h4 className={styles.chartTitle}>P&L distribution</h4>
           <div data-private-chart><ReactECharts option={pnlDistOption} style={{ height: 240 }} /></div>
         </div>
         <div className={styles.chartCard}>
@@ -702,7 +703,7 @@ function DistributionSection({ distribution, rSources }) {
           )}
         </div>
         <div className={styles.chartCard}>
-          <h4 className={styles.chartTitle}>Win/Loss Streaks</h4>
+          <h4 className={styles.chartTitle}>Win/loss streaks</h4>
           {streaksOption.series[0].data.length > 0 ? (
             <ReactECharts option={streaksOption} style={{ height: 220 }} />
           ) : (
@@ -759,7 +760,7 @@ function AttributionSection({ attribution }) {
       <div className={styles.grid2}>
         <div className={styles.chartCard}>
           <div className={styles.chartHeader}>
-            <h4 className={styles.chartTitle}>P&L by Setup</h4>
+            <h4 className={styles.chartTitle}>P&L by setup</h4>
             <SortPills active={setupSort} onChange={setSetupSort} />
           </div>
           {setupSorted.length === 0 ? (
@@ -770,7 +771,7 @@ function AttributionSection({ attribution }) {
         </div>
         <div className={styles.chartCard}>
           <div className={styles.chartHeader}>
-            <h4 className={styles.chartTitle}>P&L by Symbol</h4>
+            <h4 className={styles.chartTitle}>P&L by symbol</h4>
             <SortPills active={symbolSort} onChange={setSymbolSort} />
           </div>
           <div data-private-chart><ReactECharts option={symbolOption} style={{ height: 240 }} /></div>
@@ -913,7 +914,7 @@ function OptionsSection({ options }) {
 
   const byStrategyOption = useMemo(() => {
     if (!byStrategyType || byStrategyType.length === 0) return null
-    const labels = byStrategyType.map((e) => prettyType(e.strategyType))
+    const labels = byStrategyType.map((e) => prettyStrategyType(e.strategyType))
     const values = byStrategyType.map((e) => e.totalPnl)
     return {
       ...baseChart,
@@ -924,10 +925,10 @@ function OptionsSection({ options }) {
         axisPointer: { type: 'shadow' },
         formatter: (p) => {
           const e = byStrategyType[p[0].dataIndex]
-          return `<strong>${prettyType(e.strategyType)}</strong><br/>
+          return `<strong>${prettyStrategyType(e.strategyType)}</strong><br/>
                   Count: ${e.count}<br/>
                   P&L: ${/* privacy: chart tooltip; the chart is blurred, pointer-events off */ fmtSignedDollar(e.totalPnl)}<br/>
-                  Win Rate: ${e.winRate == null ? '—' : `${(e.winRate*100).toFixed(0)}%`}<br/>
+                  Win rate: ${e.winRate == null ? '—' : `${(e.winRate*100).toFixed(0)}%`}<br/>
                   Avg R: ${e.avgR == null ? '—' : e.avgR.toFixed(2) + 'R'}`
         },
       },
@@ -997,7 +998,7 @@ function OptionsSection({ options }) {
         trigger: 'item',
         formatter: (p) => {
           const d = p.data
-          return `<strong>${d[3]} ${prettyType(d[4])}</strong><br/>
+          return `<strong>${d[3]} ${prettyStrategyType(d[4])}</strong><br/>
                   Days held: ${d[0]}<br/>
                   R-Multiple: ${fmtSignedR(d[1])}<br/>
                   P&L: ${/* privacy: chart tooltip; the chart is blurred, pointer-events off */ fmtSignedDollar(d[2])}`
@@ -1005,7 +1006,7 @@ function OptionsSection({ options }) {
       },
       xAxis: {
         type: 'value',
-        name: 'Days Held',
+        name: 'Days held',
         nameLocation: 'middle',
         nameGap: 25,
         nameTextStyle: { color: CHART_COLORS.text, fontSize: 11 },
@@ -1045,18 +1046,18 @@ function OptionsSection({ options }) {
   return (
     <div className={styles.section}>
       <div className={styles.chartGrid}>
-        <ChartCard title="Equity vs Options">
+        <ChartCard title="Equity vs options">
           <div data-private-chart><ReactECharts option={byAssetOption} style={{ height: 260, width: '100%' }} /></div>
         </ChartCard>
 
         {byStrategyOption && (
-          <ChartCard title="P&L by Strategy Type">
+          <ChartCard title="P&L by strategy type">
             <div data-private-chart><ReactECharts option={byStrategyOption} style={{ height: Math.max(180, byStrategyType.length * 30 + 60), width: '100%' }} /></div>
           </ChartCard>
         )}
 
         {creditVsDebitOption && (
-          <ChartCard title="Credit vs Debit Structures">
+          <ChartCard title="Credit vs debit structures">
             <div data-private-chart><ReactECharts option={creditVsDebitOption} style={{ height: 260, width: '100%' }} /></div>
           </ChartCard>
         )}
@@ -1080,25 +1081,3 @@ function ChartCard({ title, children }) {
   )
 }
 
-function prettyType(t) {
-  const map = {
-    long_call: 'Long Call',
-    long_put: 'Long Put',
-    short_call: 'Short Call',
-    short_put: 'Short Put',
-    vertical_debit_call: 'Call Debit Spread',
-    vertical_credit_call: 'Call Credit Spread',
-    vertical_debit_put: 'Put Debit Spread',
-    vertical_credit_put: 'Put Credit Spread',
-    calendar: 'Calendar',
-    diagonal: 'Diagonal',
-    straddle: 'Straddle',
-    strangle: 'Strangle',
-    iron_condor: 'Iron Condor',
-    iron_butterfly: 'Iron Butterfly',
-    call_butterfly: 'Call Butterfly',
-    put_butterfly: 'Put Butterfly',
-    custom: 'Custom',
-  }
-  return map[t] || t
-}

@@ -12,7 +12,8 @@ import { headlessContextOf } from '../../engine/headlessCompute.js'
  *  `headlessContextOf` or listed here: a drawing that needs one of these is NOT CHECKED, never blank. Kept in this rail, not
  *  in the product: `barIndexFromFirstBar` is the harness's statement and no member surface may name it (C45). */
 // `newestBarUnconfirmed` (2026-12-23): the self-check runs over finished history, so its newest bar is always confirmed
-const READER_INPUTS_NOT_SUPPLIED = ['lowerTf', 'barIndexFromFirstBar', 'newestBarUnconfirmed']
+// `momentMs` (2026-12-23): nor is it computed at a member's moment: `timenow` is the newest bar's time here, as in a scan
+const READER_INPUTS_NOT_SUPPLIED = ['lowerTf', 'barIndexFromFirstBar', 'newestBarUnconfirmed', 'momentMs']
 
 const FLAG = fs.readFileSync(path.resolve(process.cwd(), 'src/components/chart/engine/objectsOnlyPaneGate.js'), 'utf8')
   .match(/(VITE_[A-Z0-9_]+)\s*===\s*'1'/)[1]

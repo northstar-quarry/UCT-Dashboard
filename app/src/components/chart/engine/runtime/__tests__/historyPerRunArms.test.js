@@ -108,16 +108,26 @@ describe('what no reading shows stays refused, by name', () => {
   const bars = barsOf(CAP)
   const HEAD = '//@version=6\nindicator("t")\nfloat y = na\n'
   it.each([
-    ['`ta.linreg` in a loop (it would be taken apart into averages that ARE shown)', 'for i = 1 to 3\n    y := ta.linreg(close * i, 5, 0)\nplot(y)', 'ta.linreg'],
-    ['`ta.cci` in a loop', 'for i = 1 to 3\n    y := ta.cci(close, 5)\nplot(y)', 'ta.cci'],
-    ['`ta.linreg` in a choice inside a loop', 'for i = 1 to 3\n    y := close > open ? ta.linreg(close, 5, 0) : 0\nplot(y)', ''],
+    // (`ta.linreg` and `ta.cci`, in a loop and in a choice inside one, stood here until `hist-check-390` read them: engine 149)
+    ['`ta.sar` in a loop', 'for i = 1 to 3\n    y := ta.sar(0.02, 0.02, 0.2)\nplot(y)', 'ta.sar'],
+    ['`ta.vwap` of a value a loop works out', 'for i = 1 to 3\n    y := ta.vwap(close * i)\nplot(y)', 'ta.vwap'],
   ])('⛔ %s', (_n, body, names) => {
     const r = run(HEAD + body, bars, false)
     expect(r.guard).toBe('runtime:conditional-history')
     expect(r.message).toContain(names)
   })
-  it('⛔ a session VWAP in a block, on an intraday chart: it stops at the first skip', () => {
-    expect(() => run(`${HEAD}if close > open\n    y := ta.vwap(close)\nplot(y)`, bars, false, { tf: '5', basePeriod: '5' })).toThrow(/ta\.vwap/)
+  it('CONTROL: not a session VWAP in a block on an intraday chart: the sums of the block\'s own runs, from its first of the day (`hist-check-604` A9)', () => {
+    const five = Array.from({ length: 234 }, (_, i) => ({ ...bars[i % bars.length], t: Date.UTC(2024, 0, 8 + Math.floor(i / 78), 14, 30) / 1000 + (i % 78) * 300 }))
+    const r = run(`${HEAD}if close > open\n    y := ta.vwap(close)\nplot(y)`, five, false, { tf: '5', basePeriod: '5' })
+    let [pv, v] = [0, 0]
+    const want = five.map((b, i) => {
+      if (i % 78 === 0) [pv, v] = [0, 0]
+      if (!(b.c > b.o)) return null
+      pv += b.c * b.v
+      v += b.v
+      return pv / v
+    })
+    expect(offOf(want, r.ys[0])).toEqual([])
   })
   it('a NAME\'s past in a block is every bar\'s, not the block\'s', () => {
     const r = run(`${HEAD}s = close * 2\nif close > open\n    y := s[1]\nplot(y)`, bars, false)

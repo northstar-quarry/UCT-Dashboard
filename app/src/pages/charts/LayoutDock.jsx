@@ -300,6 +300,30 @@ export default function LayoutDock({
     closePopovers()
   }, [dock, writeDock, closePopovers])
 
+  // Top-bar option E (owner 12-21): the library's eye shows or hides a layout's TAB without opening it. Hiding is a
+  // close (the layout stays in the library); the open layout always keeps its tab.
+  const pinIndexOf = useCallback((id) => dock.pins.findIndex(p => String(p) === String(id)), [dock.pins])
+  const toggleShown = useCallback((entry) => {
+    const i = pinIndexOf(entry.id)
+    if (i >= 0) { if (entry.id !== activeId) writeDock({ ...dock, pins: removePin(dock.pins, i) }) }
+    else writeDock({ ...dock, pins: addPin(dock.pins, entry.id) })
+  }, [dock, writeDock, pinIndexOf, activeId])
+  const eyeButton = (e) => {
+    const shown = pinIndexOf(e.id) >= 0
+    const locked = shown && e.id === activeId
+    return (
+      <button
+        type="button"
+        className={`${styles.libraryEye} ${shown ? styles.libraryEyeOn : ''}`}
+        aria-pressed={shown}
+        disabled={locked}
+        title={locked ? 'The open layout always shows in the toolbar' : shown ? `Hide ${e.name} from the toolbar` : `Show ${e.name} in the toolbar`}
+        aria-label={shown ? `Hide ${e.name} from the toolbar` : `Show ${e.name} in the toolbar`}
+        onClick={() => toggleShown(e)}
+      ><UIcon name={shown ? 'eye' : 'eyeOff'} size={14} gold={false} /></button>
+    )
+  }
+
   const addToBar = useCallback((entry) => {
     writeDock({ ...dock, pins: addPin(dock.pins, entry.id) })
     closePopovers()
@@ -493,7 +517,7 @@ export default function LayoutDock({
       {/* ── the layout library ──────────────────────────────────────────── */}
       {libraryOpen && (
         <div className={styles.library} role="menu" aria-label="Layout library" data-guide="workspace.layoutLibraryMenu">
-          <div className={styles.libraryHead}>Layout library</div>
+          <div className={styles.libraryHead}>Layout library<span className={styles.libraryHint}>Eye: show in toolbar</span></div>
           <button
             type="button" role="menuitem" className={styles.libraryNew}
             onClick={startCreate}
@@ -506,7 +530,8 @@ export default function LayoutDock({
                 type="button" role="menuitem" className={styles.libraryPick}
                 title={`Add ${e.name} to the bar`}
                 onClick={() => addToBar(e)}
-              ><span className={styles.pickName}>{e.name}</span>{e.id === activeId && <span className={styles.check} aria-hidden="true">✓</span>}</button>
+              ><span className={`${styles.pickName} ${pinIndexOf(e.id) < 0 ? styles.pickHidden : ''}`}>{e.name}</span>{e.id === activeId && <span className={styles.check} aria-hidden="true">✓</span>}</button>
+              {eyeButton(e)}
               {/* The library is the ONLY place a layout can be destroyed. */}
               {confirmDeleteId === e.id ? (
                 <button
@@ -534,7 +559,8 @@ export default function LayoutDock({
                   type="button" role="menuitem" className={styles.libraryPick}
                   title={`Add ${e.name} to the bar`}
                   onClick={() => addToBar(e)}
-                ><span className={styles.pickName}>{e.name}</span>{e.id === activeId && <span className={styles.check} aria-hidden="true">✓</span>}</button>
+                ><span className={`${styles.pickName} ${pinIndexOf(e.id) < 0 ? styles.pickHidden : ''}`}>{e.name}</span>{e.id === activeId && <span className={styles.check} aria-hidden="true">✓</span>}</button>
+                {eyeButton(e)}
               </div>
             ))}
           </>)}

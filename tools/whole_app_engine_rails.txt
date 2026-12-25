@@ -204,6 +204,7 @@ src/components/chart/engine/runtime/__tests__/brokerPinsLock.test.js
 src/components/chart/engine/runtime/__tests__/hostNeutralClosure.rail.test.js
 src/components/chart/engine/runtime/__tests__/i6aN4BlockIndent.test.js
 src/components/chart/engine/runtime/__tests__/minContractLock.test.js
+src/components/chart/engine/runtime/__tests__/plotWords.test.js
 src/components/chart/engine/runtime/__tests__/runtimeDoorBudget.rail.test.js
 src/components/chart/engine/runtime/__tests__/runtimeInputKinds.test.js
 src/components/chart/engine/runtime/__tests__/runtimeWorkerReady.test.js

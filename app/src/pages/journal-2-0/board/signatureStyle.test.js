@@ -53,8 +53,8 @@ describe('UCT Signature on the boards', () => {
 })
 
 // A piece of the old Journal drawn inside a board widget (PartWidget) wears a board-only skin: each piece's own
-// stylesheet ends with rules under `[data-jboard-part]`. Read off those rules: gold is never a fill there, and the
-// only gold left is the short line under today (spec 2b.1).
+// stylesheet ends with rules under `[data-jboard-part]`. Read off those rules: no gold there at all. The short line
+// under today (spec 2b.1) is the page's own rule, which a board keeps.
 const PIECE_SHEETS = [
   'tabs/TradeJournalTab.module.css', 'tabs/OpenPositionsTab.module.css', 'components/calendar/CalendarHeader.module.css',
   'components/calendar/DayRulesChecklist.module.css', 'components/calendar/DayCell.module.css',
@@ -76,9 +76,12 @@ describe('UCT Signature on the Journal pieces inside a board', () => {
   })
 
   it('the only gold on a piece is the short line under today', () => {
-    const gold = pieceRules.filter(goldAnywhere)
-    expect(gold.length).toBe(1)                               // the week strip's today; the month's keeps the page's own line
-    expect(gold.filter(r => !isTodayLine(r)).map(r => r.selector)).toEqual([])
+    // Written once, on the page's own rule, for the month and for the week strip; a board adds no gold of its own.
+    expect(pieceRules.filter(goldAnywhere).map(r => `${r.file} ${r.selector}`)).toEqual([])
+    for (const f of ['components/calendar/DayCell.module.css', 'surfaces/today/TodayWeekStrip.module.css']) {
+      const rules = rulesOf(readFileSync(resolve(process.cwd(), 'src/pages/journal-2-0', f), 'utf8'))
+      expect(rules.filter(isTodayLine).length, f).toBe(1)
+    }
   })
 
   it('the chosen segment and the primary action are restyled wherever the page fills them with gold', () => {

@@ -14,8 +14,10 @@ vi.mock('lightweight-charts', () => {
   }
   const ts = {
     applyOptions: () => {}, fitContent: () => {}, setVisibleLogicalRange: () => {}, getVisibleLogicalRange: () => lib.logical,
-    scrollToPosition: () => {}, subscribeVisibleLogicalRangeChange: () => {},
-    unsubscribeVisibleLogicalRangeChange: () => {}, timeToCoordinate: () => 0, coordinateToTime: () => null,
+    // ⭐ (2026-12-21) the logical-range subscribers fire with the time ones, as in the library: a chart on the grid's
+    // sync bus reports from there (exact pan sync), so the double must reach it.
+    scrollToPosition: () => {}, subscribeVisibleLogicalRangeChange: (h) => { lib.logicalHandlers.add(h) },
+    unsubscribeVisibleLogicalRangeChange: (h) => { lib.logicalHandlers.delete(h) }, timeToCoordinate: () => 0, coordinateToTime: () => null,
     resetTimeScale: () => {}, options: () => ({}), width: () => 600, coordinateToLogical: (x) => x / 10,
     getVisibleRange: () => lib.range,
     setVisibleRange: (r) => { lib.applied.push(r); lib.range = lib.snap ? lib.snap(r) : r; if (!lib.lateEcho) lib.fire() },
@@ -61,8 +63,8 @@ const R2 = { from: '2026-01-10', to: '2026-01-30' }
 const nextFrame = () => new Promise((r) => requestAnimationFrame(r))
 beforeEach(() => {
   cleanup()
-  lib = { handlers: new Set(), range: { from: '2026-01-01', to: '2026-02-09' }, logical: { from: 0, to: 39 }, applied: [], snap: null, lateEcho: false,
-    fire() { for (const h of [...lib.handlers]) h(lib.range) } }
+  lib = { handlers: new Set(), logicalHandlers: new Set(), range: { from: '2026-01-01', to: '2026-02-09' }, logical: { from: 0, to: 39 }, applied: [], snap: null, lateEcho: false,
+    fire() { for (const h of [...lib.handlers]) h(lib.range); for (const h of [...lib.logicalHandlers]) h(lib.logical) } }
   vi.stubGlobal('fetch', vi.fn((url) => Promise.resolve({
     ok: true,
     json: () => Promise.resolve(String(url).includes('/api/bars') ? { bars } : {}),
@@ -90,14 +92,16 @@ describe('StockChart time-range sync', () => {
     onRange.mockClear()
     act(() => { lib.range = R1; lib.fire() })
     expect(onRange).toHaveBeenCalledTimes(1)
-    expect(onRange.mock.calls[0][0]).toEqual({ ...R1, barsTo: R1.to })
+    expect(onRange.mock.calls[0][0]).toMatchObject({ ...R1, barsTo: R1.to })
+    // ⭐ exact pan sync (owner 12-21): the view in bars from the newest bar, its time and the timeframe
+    expect(onRange.mock.calls[0][0]).toMatchObject({ tf: 'D', anchor: bars[bars.length - 1].t, rel: { from: -39, to: 0 }, mostlyBars: true })
   })
   it('a view running past the newest bar says where its bars stop, and is still sent whole', async () => {
     const { onRange } = await mountFollower()
     onRange.mockClear()
     const past = { from: '2026-01-20', to: '2026-11-04' }
     act(() => { lib.range = past; lib.fire() })
-    expect(onRange.mock.calls[0][0]).toEqual({ ...past, barsTo: bars[bars.length - 1].t })
+    expect(onRange.mock.calls[0][0]).toMatchObject({ ...past, barsTo: bars[bars.length - 1].t })
   })
   it('a view whose bars fit is followed however far its right edge runs on the empty axis', async () => {
     const { b } = await mountFollower()
@@ -132,14 +136,18 @@ describe('StockChart time-range sync', () => {
     act(() => { lib.range = R1; lib.fire() })
     expect(onRange.mock.calls.at(-1)[1]).toEqual({ memberMoved: true })
   })
-  it('a view scrolled off the end of its history is not sent', async () => {
+  // ⭐ Owner 2026-12-21 ("anytime you move a chart … they all move together and copy that exact movement"): a view
+  // scrolled off the end of its history IS sent now, in bars, so a same-timeframe chart copies it exactly. It is marked
+  // not mostly bars, so a chart on ANOTHER timeframe still refuses it (the old rule, kept on the follower's side).
+  it('a view scrolled off the end of its history is sent as bars, marked not mostly bars', async () => {
     let nav = null
     const { onRange } = await mountFollower({ onDateNavApi: (a) => { nav = a } })
     await vi.waitFor(() => expect(nav).toBeTruthy())
     act(() => { nav.goToDate(Date.UTC(2026, 0, 20)) })
     onRange.mockClear()
     act(() => { lib.logical = { from: -120, to: 5 }; lib.range = { from: '2026-01-01', to: '2026-01-06' }; lib.fire() })
-    expect(onRange.mock.calls.at(-1)[1]).toEqual({ memberMoved: false })
+    expect(onRange.mock.calls.at(-1)[1]).toEqual({ memberMoved: true })
+    expect(onRange.mock.calls.at(-1)[0]).toMatchObject({ mostlyBars: false, rel: { from: -159, to: -34 } })
   })
   it('follows a daily range: a date range lands on the chart', async () => {
     const { b } = await mountFollower()
@@ -169,7 +177,7 @@ describe('StockChart time-range sync', () => {
     onRange.mockClear()
     act(() => { lib.range = R2; lib.fire() })
     act(() => { lib.range = R1; lib.fire() })
-    expect(onRange.mock.calls.map(c => c[0])).toEqual([{ ...R2, barsTo: R2.to }, { ...R1, barsTo: R1.to }])
+    expect(onRange.mock.calls.map(c => ({ from: c[0].from, to: c[0].to, barsTo: c[0].barsTo }))).toEqual([{ ...R2, barsTo: R2.to }, { ...R1, barsTo: R1.to }])
   })
   it('compares with what the chart shows now: a range applied before lands again after the member moved away', async () => {
     const { b } = await mountFollower()
@@ -203,5 +211,28 @@ describe('StockChart time-range sync', () => {
     const { b, out } = await mountFollower()
     out.unmount()
     expect(b.cb).toBe(null)
+  })
+})
+
+// ── Exact pan sync on the follower (owner 2026-12-21) ──
+describe('StockChart exact pan sync (same timeframe)', () => {
+  it('a same-timeframe follower lands on the sender\'s exact bar offsets, even past its newest bar', async () => {
+    const logicalApplied = []
+    const { b } = await mountFollower()
+    const ts = (await import('lightweight-charts')).createChart().timeScale()
+    const orig = ts.setVisibleLogicalRange
+    ts.setVisibleLogicalRange = (r) => { logicalApplied.push(r); lib.logical = r }
+    try {
+      act(() => b.cb({ ...R1, tf: 'D', anchor: bars[bars.length - 1].t, rel: { from: -10, to: 25 }, mostlyBars: false }))
+      expect(logicalApplied).toEqual([{ from: 29, to: 64 }])
+      expect(lib.applied).toEqual([])   // not the time path
+    } finally { ts.setVisibleLogicalRange = orig }
+  })
+  it('another timeframe matches by time, and refuses a view that is not mostly bars', async () => {
+    const { b } = await mountFollower()
+    act(() => b.cb({ ...R1, tf: 'W', anchor: bars[bars.length - 1].t, rel: { from: -10, to: 25 }, mostlyBars: false }))
+    expect(lib.applied).toEqual([])
+    act(() => b.cb({ ...R1, tf: 'W', anchor: bars[bars.length - 1].t, rel: { from: -10, to: 5 }, mostlyBars: true }))
+    expect(lib.applied).toEqual([R1])
   })
 })

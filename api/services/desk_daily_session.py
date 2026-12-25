@@ -570,11 +570,13 @@ def _notify_published(title: str, video_id: str, section: str = "Videos", *,
 
 
 def check_missing_session_alert(now: datetime | None = None, *, publish: bool = True) -> bool:
-    """Weekday EOD guard. Drains the queue once, then alerts the owner if today's
+    """Trading-day EOD guard (no session is expected on a weekend or a market
+    holiday). Drains the queue once, then alerts the owner if today's
     session still isn't in The Desk — distinguishing a stuck/errored queue from a
     genuinely-absent session. Returns True iff it alerted."""
+    from api.services.session_calendar import is_trading_day
     now = now or datetime.now(_ET)
-    if now.weekday() >= 5:
+    if not is_trading_day(now.date()):
         return False
     if publish:
         try:

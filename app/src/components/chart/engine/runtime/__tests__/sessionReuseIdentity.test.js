@@ -134,7 +134,8 @@ const keptOf = (tree, interpretOpts) => ({ ir: { columns: [] }, trees: [{ tree, 
 // first bars (a left edge off the listing)
 const osc = (flatAt = -1, holes = 0) => weekdays(300).map((t, i) => {
   const flat = i >= flatAt && i < flatAt + 10
-  const c = flat ? 100 : 100 + Math.sin(i / 3) * 5
+  // (the source off the flat level: infinite, `stochPineScan`)
+  const c = flat ? (flatAt > 0 ? 101 : 100) : 100 + Math.sin(i / 3) * 5
   return { t, o: c, h: i < holes ? NaN : (flat ? 100 : c + 3), l: flat ? 100 : c - 3, c, v: 1000 }
 })
 const SINK_CASES = [
@@ -150,6 +151,7 @@ const BLANK_CASES = [
   // (off the listing a stoch's warm-up is a left edge on any chart, so it has no quiet control)
   ['a blank stoch left edge', call('cum', call('stochPine', s('high'), s('low'), s('close'), num(5))), {}, null, osc(-1, 3), 'stoch:left-edge'],
   ['a blank rci left edge', call('cum', call('rci', s('high'), num(5))), {}, osc(), osc(-1, 3), 'rci:left-edge'],
+  ['a blank percentile left edge', call('cum', call('percentileNearestRank', s('high'), num(5), num(50))), {}, osc(), osc(-1, 3), 'percentile:left-edge'],
 ]
 
 describe('(2) the reuse path refuses what the build refuses: each code, one authority', () => {
@@ -244,6 +246,12 @@ describe('one authority: the reuse path holds no list of refusals of its own', (
       // PICK ON THE CHART: "are there bars at all" (the count's class `none`): a run waits for a `confirm = true` pick,
       // the door's compile check (no bars) stands the default in (`bindPickInput`)
       'if (bars.length > 0) throw awaitingPickRefusal(call, name, at)',
+      // engine 149: whether a clock read in the exchange's own zone is a column of the chart: "are there bars at all", with
+      // the symbol's timezone through `bindConsts`, as `exchangeZone` above
+      "if (!atObjectDoor && (bars.length === 0 || bindConsts['syminfo.timezone'] === 'America/New_York') && isExchangeZoneNode(n, scope)) {",
+      // engine 149: "are there bars at all": a build made before a chart chose the symbol holds no tick size yet (`syminfo.mintick`
+      // in a request): the count's class, `none`
+      'const symbolLater = opts.symbolAtBind === true && bars.length === 0',
     ]
     expect(reads.filter((r) => !KNOWN.includes(r))).toEqual([])
     for (const k of KNOWN) expect(reads, k).toContain(k)

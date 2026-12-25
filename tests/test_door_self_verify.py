@@ -321,7 +321,8 @@ def test_THE_TURN_a_finding_gets_one_targeted_repair_and_the_fix_ships_verified(
     r = _turn()
     assert r["ok"] and len(model["messages"]) == 2
     assert "[js:verify]" in model["messages"][1][-1]["content"][0]["content"]
-    assert r["script"]["source"] == SOMETIMES and r["verified"]["ok"] and "fired 5 times" in r["reply"]
+    assert r["script"]["source"] == SOMETIMES and r["verified"]["ok"] and "fired 5 times" in r["verified"]["line"]
+    assert "fired 5 times" not in r["reply"]           # (2026-12-23) a routine count rides on the answer only (`door_reply_lines`)
 
 
 @quickjs
@@ -333,7 +334,7 @@ def test_THE_TURN_without_room_it_ships_with_the_honest_line(model, monkeypatch)
     model["answers"].append({"disposition": "script", "name": "B", "source": NEVER, "reply": "Marks breakouts."})
     r = _turn()
     assert r["ok"] and len(model["messages"]) == 1
-    assert "UCT's check on 120 AAPL daily bars: `Buy` never fired." in r["reply"]
+    assert "UCT's check on the AAPL daily chart: Buy never fired." in r["reply"]   # (2026-12-23) plain: no backticks
     assert r["verified"]["findings"] == ["never-fires"]
 
 
@@ -436,10 +437,13 @@ def test_every_line_uct_adds_is_known_as_ucts_own(monkeypatch):
     ("D", [(1, 243)], "; scroll back on the chart to see it."), ("D", [(3, 126)], "; scroll back on the chart to see them."),
     ("D", [(3, 125)], None), ("60", [(4, 65)], "; scroll back on the chart to see them."), ("60", [(4, 64)], None),
     ("D", [(2, 200), (5, 3)], None),                                             # one of them is in view
-    ("D", [(2, 200), (0, None)], "; scroll back on the chart to see them."), ("240", [(1, 999)], None)])
+    # (2026-12-24, `door_said_once`) the mark that never fired is said after the one that did, and after the scroll-back
+    ("D", [(2, 200), (0, None)], "; scroll back on the chart to see them; `S1` has not fired."), ("240", [(1, 999)], None)])
 def test_a_signal_further_back_than_the_chart_first_shows_says_so(tf, backs, says):
     events = [{"label": f"S{i}", "count": n, "last": "1 Dec" if n else None, **({"back": b} if n else {})} for i, (n, b) in enumerate(backs)]
-    line = dsv.verified_line({"sym": "AAPL", "tf": tf, "bars": 1499, "events": events})
+    with pytest.MonkeyPatch.context() as mp:      # the line's own clause; a far kind beside one in view: `door_far_marks`
+        mp.setenv("DOOR_FAR_MARK_SAID", "off")
+        line = dsv.verified_line({"sym": "AAPL", "tf": tf, "bars": 1499, "events": events})
     assert (says in line) if says else ("croll back" not in line), line
 
 

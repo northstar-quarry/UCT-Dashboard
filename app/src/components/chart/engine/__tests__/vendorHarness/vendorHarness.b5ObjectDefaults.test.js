@@ -80,23 +80,20 @@ describe('⭐⭐ B5 — the witness: a v4 box with no border_color is v4\'s colo
     expect(rgb(d.text_color)).toBe(drawn[box.tc].color)
   })
 
-  // ⭐ DRAW-1 (2026-11-16, coordinator ruling) — this capture is the one whose box COUNT moved TradingView off
-  // the C7 collector (52 held where C7 holds 50), so the runtime lane now withholds its boxes by name
-  // (`objects:count-at-cap`, `objectPool.js` COUNT_AT_CAP_FAMILIES) and no border of it is drawn at all.
-  // The border colour this rail witnessed (all 50 paired borders TradingView's v4 blue by default, before
-  // the carve-out) stays witnessed by the defaults above; the runtime lane's border reading comes back
-  // when vw-draw-count-at-cap (queue Q-DRAW-CAP-1/2) settles the count and the carve-out lifts.
-  it('⭐⭐ the runtime lane (the lane that draws this script; the host lane refuses it `pine:reassign`): its boxes are withheld by name at the count, and no border is drawn in another colour', () => {
+  // ⭐ this capture holds 52 boxes where the older collector kept 50 (DRAW-1, 2026-11-16: withheld by name at the count since).
+  // ENGINE 149 reads which ones TradingView keeps (`hist-check-269` and on), so all 52 are drawn, each border in v4's blue.
+  it('⭐⭐ the runtime lane (the lane that draws this script; the host lane refuses it `pine:reassign`): it draws every box TradingView holds, and no border in another colour', () => {
     vi.stubEnv('VITE_PINE_RUNTIME_PANE_ENABLED', '1')
     try {
       const { ours } = gradeCapture(cap())
       expect(ours && ours.ok, JSON.stringify(ours && ours.refusal)).toBe(true)
       expect(ours.objects && ours.objects.lane).toBe('runtime')
-      expect(ours.objects.withheldGuards || []).toContain('objects:count-at-cap')
+      expect(ours.objects.withheldGuards || []).toEqual([])
+      expect(ours.objects.counts.boxes).toBe(cap().objects.counts.boxes)
       const row = censusOf(cap())
       const t = (row.objects && row.objects.tally['box.border_color']) || null
-      // nothing drawn, so nothing drawn wrong: no paired border differs or is carried another way
-      expect(t ? t.carriedDiffers + t.notCarried + t.vendorUndecodable : 0, JSON.stringify(t)).toBe(0)
+      expect(t, 'the borders are compared').not.toBeNull()
+      expect(t.carriedDiffers + t.notCarried + t.vendorUndecodable, JSON.stringify(t)).toBe(0)
     } finally { vi.stubEnv('VITE_PINE_RUNTIME_PANE_ENABLED', '') }
   }, 120000)
 })

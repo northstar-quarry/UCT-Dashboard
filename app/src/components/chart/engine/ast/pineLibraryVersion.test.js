@@ -90,8 +90,9 @@ const CASES = [
   ['box.new with bgcolor, without text_color', '    b = box.new(bar_index, x, bar_index + 1, x - 1, bgcolor = color.new(color.blue, 50))\n    x', /`box\.new` without `text_color`/, F.OBJECT_DEFAULTS],
   // ⚰️ 'table.cell without text_color' stood here until e93: a cell's unset text is `color.black` in v5 AND v6
   // (witnessed), so it is no longer a construct the versions draw differently (railed below: NOT held)
-  ['a const int division', '    int k = 5\n    x + k / 2', /division of two values that may be `const int`/, null],
-  ['a request', '    request.security(syminfo.tickerid, "D", x)', /`request\.security`/, null],
+  ['a const int division over a name', '    int k = 5\n    x + k / 2', /division of two values that may be `const int`/, null],
+  ['a division of two written whole numbers', '    x + 34 / 60', /division of two values that may be `const int`/, F.LITERAL_DIVISION],
+  ['a request', '    request.security(syminfo.tickerid, "D", x)', /`request\.security`/, F.REQUESTS],
   ['na() of a value not shown to be a number', '    b = x > 0\n    na(b) ? 1.0 : x', /`na\(\)` of a value not shown to be a number/, F.BOOL_NA],
   ['history of a bool', '    b = x > 0\n    b[1] ? 1.0 : x', /history of the bool `b`/, F.BOOL_NA],
   ['a condition not shown to be a bool', '    y = x * 2\n    y ? 1.0 : 0.0', /condition not shown to be a bool/, F.IMPLICIT_CAST],
@@ -140,6 +141,16 @@ export kept(float x) =>
     c == #FFEB3B or c == #FF5252 ? 1.0 : 0.0
 `,
     uses: 'plot(il.teal(close))\nplot(il.kept(close))\n',
+  },
+  // `34 / 60`: 0 at v5, 0.5666… at v6 (read: `lib-v5-in-v6-rddt-1d-2026-11-16`, `riset`)
+  [F.LITERAL_DIVISION]: {
+    lib: `export whole(float x) => x + -34 / 60
+export kept(float x) =>
+    var float n = 0.0
+    n := n + 7 / 2
+    n + x * 0
+`,
+    uses: 'plot(il.whole(close))\nplot(il.kept(close))\n',
   },
   // `str.tostring` of a numeric literal: in full at v5, ten decimals at v6 (`pineTextFormat.js::literalTostringText`)
   [F.TOSTRING_LITERAL]: {
@@ -198,7 +209,15 @@ export unmatchedeq(float x) =>
 // ⭐⭐ island PR 2 — the families whose per-token reading draws the SAME picture on the run's own path, so the
 // family-by-family rail below cannot tell them from the program version there; each has its own rail (the columnar
 // resolver over island tokens, where the two readings do differ).
-const SAME_PICTURE_FAMILIES = [F.IMPLICIT_CAST]
+const SAME_PICTURE_FAMILIES = [F.IMPLICIT_CAST, F.REQUESTS]
+const REQUESTING = `${MPL}
+//@version=5
+library("islandrequests")
+export weekly(float x, simple int len) =>
+    float w = request.security(syminfo.tickerid, "W", ta.sma(x, len) + high - low)
+    w
+export moving(float x) => request.security(syminfo.tickerid, x > open ? "W" : "M", close)
+`
 // ⭐⭐ island PR 3 — the families whose picture is the run's OBJECTS, railed on the rendered objects (below)
 const OBJECT_PICTURE_FAMILIES = [F.OBJECT_DEFAULTS]
 // ⭐⭐ island PR 3 — a v5 library that makes a label, a box and a table cell with their colours unset (and one named)
@@ -281,6 +300,15 @@ export blanks(float x) =>
 `
 // the island at RUN time: collection rules the VM decides by version (`runtime/collections.js` / `maps.js`), each
 // reached from bar 7 on, so a stop has a bar to name
+// a v5 list can hold `na`, which counts as false beside another element (`hist-check-555`); a v6 list cannot
+const AN_NA_IN_A_LIST = `${MPL}
+//@version=5
+library("islandna")
+export some(float x) =>
+    f = array.new_bool(2, na)
+    array.set(f, 0, x > 0)
+    array.some(f) ? 1.0 : 0.0
+`
 const AT_RUN_TIME = `${MPL}
 //@version=5
 library("islandruntime")
@@ -325,9 +353,11 @@ const LIBS = fixtureLibraries({
     path: islandPath(f), source: islandSource(f), licence: 'MPL-2.0', attribution: 'island (test fixture)',
   }])),
   'tester/islandboundary/1': { path: 'tester/islandboundary/1', source: BOUNDARY, licence: 'MPL-2.0', attribution: 'islandboundary (test fixture)' },
+  'tester/islandna/1': { path: 'tester/islandna/1', source: AN_NA_IN_A_LIST, licence: 'MPL-2.0', attribution: 'islandna (test fixture)' },
   'tester/islandruntime/1': { path: 'tester/islandruntime/1', source: AT_RUN_TIME, licence: 'MPL-2.0', attribution: 'islandruntime (test fixture)' },
   'tester/islandpr2/1': { path: 'tester/islandpr2/1', source: PR2, licence: 'MPL-2.0', attribution: 'islandpr2 (test fixture)' },
   'tester/islandobjects/1': { path: 'tester/islandobjects/1', source: ISLAND_OBJECTS, licence: 'MPL-2.0', attribution: 'islandobjects (test fixture)' },
+  'tester/islandrequests/1': { path: 'tester/islandrequests/1', source: REQUESTING, licence: 'MPL-2.0', attribution: 'islandrequests (test fixture)' },
   'tester/cleanlib/1': { path: 'tester/cleanlib/1', source: CLEAN, licence: 'MPL-2.0', attribution: 'cleanlib (test fixture)' },
   'tester/islandrefuses/1': { path: 'tester/islandrefuses/1', source: ISLAND_REFUSES, licence: 'MPL-2.0', attribution: 'islandrefuses (test fixture)' },
   ...Object.fromEntries(CASES.map(([, body], k) => [`tester/changed/${k + 1}`, {
@@ -337,15 +367,15 @@ const LIBS = fixtureLibraries({
 
 const same = (a, b) => a.length === b.length && a.every((x, i) => Object.is(x, b[i]))
 // the fixture versions this rail admits (the committed table admits none of them)
-const ADMIT = { admit: Object.keys(LIBS).map((path) => ({ path })) }
-function hostRun(src) {
-  const t = translatePine(src, { libraries: LIBS, libraryCrossVersion: ADMIT, mode: 'host' })
+const ADMIT = { admit: [...Object.keys(LIBS), 'tester/unshown/1'].map((path) => ({ path })) }
+function hostRun(src, libraries = LIBS) {
+  const t = translatePine(src, { libraries, libraryCrossVersion: ADMIT, mode: 'host' })
   const cols = (t.outputs || []).filter((o) => o && o.ast && o.kind !== 'alertcondition')
     .map((o) => Array.from(interpret(o.ast, BARS, {})))
   return { t, cols, why: t.refusal ? `${t.refusal.guard}: ${t.refusal.message}` : null }
 }
-function runtimeRun(src, listing = false) {
-  const b = buildRuntimeIr(src, { ...runtimeClockOpts(false), bars: BARS, inputs: {}, libraries: LIBS, libraryCrossVersion: ADMIT })
+function runtimeRun(src, listing = false, libraries = LIBS) {
+  const b = buildRuntimeIr(src, { ...runtimeClockOpts(false), bars: BARS, inputs: {}, libraries, libraryCrossVersion: ADMIT })
   if (!b.ok) return { b, cols: null, why: `${b.refusal.guard}: ${b.refusal.message}` }
   // `listing`: the chart holds the symbol's first bar, where the run applies the version's `na`-is-false rule (as a member's does)
   const p = lowerIrProgram(b.ir, listing ? { historyFromListing: true } : undefined)
@@ -425,12 +455,12 @@ describe('⭐⭐ a clean v5 library in a v6 script', () => {
     expect(t.t.ok, t.why).toBe(true)
   })
 
-  it('⛔ CONTROL — a v6 library in a v5 script is still refused (the guide reads v5 → v6 only)', () => {
-    const lib6 = fixtureLibraries({ 'tester/modern/1': { path: 'tester/modern/1', licence: 'MPL-2.0', attribution: 'm',
-      source: `${MPL}\n//@version=6\nlibrary("modern")\nexport one() => 1\n` } })
-    const t = translatePine(`${V5}import tester/modern/1 as m\nplot(m.one())\n`, { libraries: lib6, mode: 'host' })
+  it('⛔ CONTROL — a library of a version older than v5 is still refused', () => {
+    const lib4 = fixtureLibraries({ 'tester/old/1': { path: 'tester/old/1', licence: 'MPL-2.0', attribution: 'm',
+      source: `${MPL}\n//@version=4\nlibrary("old")\nexport one() => 1\n` } })
+    const t = translatePine(`${V5}import tester/old/1 as m\nplot(m.one())\n`, { libraries: lib4, mode: 'host' })
     expect(t.refusal.guard).toBe('pine:module')
-    expect(t.refusal.message).toMatch(/written in Pine v6 and this script in v5/)
+    expect(t.refusal.message).toMatch(/written in Pine v4 and this script in v5/)
   })
 })
 
@@ -442,7 +472,7 @@ describe('⭐⭐ the admission table (coordinator ruling 2026-11-16): only an ad
     const t = translatePine(src, { libraries: LIBS, libraryCrossVersion: none, mode: 'host' })
     expect(t.ok).toBe(false)
     expect(t.refusal.guard).toBe(LIBRARY_VERSION)
-    expect(t.refusal.message).toMatch(/only for a version graded against TradingView in v6 scripts/)
+    expect(t.refusal.message).toMatch(/linked only where it was graded against TradingView in such a script/)
     const b = buildRuntimeIr(src, { ...runtimeClockOpts(false), inputs: {}, libraries: LIBS, libraryCrossVersion: none })
     expect(b.ok).toBe(false)
     expect(b.refusal.guard).toBe(LIBRARY_VERSION)
@@ -669,6 +699,25 @@ describe('⭐⭐ the version island, family by family: a v5 library in a v6 scri
     expect([...names].filter((n) => series(LENGTH_QUALIFIERS.length, n)).length).toBeGreaterThan(5)
   })
 
+  it('requests: a v5 library asks for the same bars and the same value as those lines written in v6 (`hist-check-573`, 694 of 694 bars)', () => {
+    const asks = (src) => {
+      const b = buildRuntimeIr(src, { ...runtimeClockOpts(false), bars: BARS, inputs: {}, libraries: LIBS, libraryCrossVersion: ADMIT, basePeriod: 'D' })
+      return b.ok ? JSON.stringify(b.ir.requests, (k, v) => (['tok', 'line', 'column', 'index', 'name', 'word', 'slot', 'libPineVersion'].includes(k) ? undefined : v)) : b.refusal.guard
+    }
+    const imp = 'import tester/islandrequests/1 as ir\n'
+    const body = REQUESTING.slice(REQUESTING.indexOf('export'), REQUESTING.indexOf('export moving'))
+    const written = `${V6}${body.replace(/^export /gm, '')}`
+    const got = asks(`${V6}${imp}plot(ir.weekly(close, 3))`)
+    expect(got).toContain('"timeframe":"W"')
+    expect(got).toBe(asks(`${written}plot(weekly(close, 3))`))
+    expect(got).toBe(asks(`${V5}${imp}plot(ir.weekly(close, 3))`))
+    // ⛔ what v6 changed is a timeframe that varies from bar to bar: refused, whichever version writes it
+    expect(asks(`${V6}${imp}plot(ir.moving(close))`)).toBe('runtime:request')
+    expect(asks(`${V5}${imp}plot(ir.moving(close))`)).toBe('runtime:request')
+    const host = translatePine(`${V6}${imp}plot(ir.weekly(close, 3))`, { libraries: LIBS, libraryCrossVersion: ADMIT, mode: 'host' })
+    expect(host.refusal && host.refusal.guard).toBe(LIBRARY_VERSION)
+  })
+
   for (const family of Object.keys(ISLAND)) {
     it(`${family}: the runtime lane computes the v5 library's own answer inside a v6 script`, () => {
       const { uses } = ISLAND[family]
@@ -685,6 +734,42 @@ describe('⭐⭐ the version island, family by family: a v5 library in a v6 scri
       const t = translatePine(`${V6}${imp}${uses}`, { libraries: LIBS, libraryCrossVersion: ADMIT, mode: 'host' })
       expect(t.ok).toBe(false)
       expect(t.refusal.guard).toBe(LIBRARY_VERSION)
+    })
+  }
+})
+
+// ─── ENGINE 154 — THE OTHER WAY ROUND: a v6 library in a v5 script
+describe('a v6 library in a v5 script computes what it computes in a v6 script', () => {
+  const at6 = (src) => src.replace('//@version=5', '//@version=6')
+  const SIX = fixtureLibraries({
+    ...Object.fromEntries(Object.keys(ISLAND).map((f) => [islandPath(f), {
+      path: islandPath(f), source: at6(islandSource(f)), licence: 'MPL-2.0', attribution: 'island (test fixture)' }])),
+    'tester/cleanlib/1': { path: 'tester/cleanlib/1', source: at6(CLEAN), licence: 'MPL-2.0', attribution: 'cleanlib (test fixture)' },
+  })
+  it('one whose code means the same in both, on both lanes', () => {
+    expectSameColumns(hostRun(`${V5}${USES}`, SIX), hostRun(`${V6}${USES}`, SIX))
+    expectSameColumns(hostRun(`${V5}${USES}`, SIX), hostRun(PASTED_V6))
+    expectSameColumns(runtimeRun(`${V5}${USES_LOOP}`, false, SIX), runtimeRun(`${V6}${USES_LOOP}`, false, SIX))
+  })
+  it('a condition no word shows to be a bool: one in v6 code, which would not have compiled otherwise; not shown in v5 code', () => {
+    const body = "library('unshown')\npick(c, x) => c ? x : 0.0\nexport f(float x) => pick(x > open, x)\n"
+    const libs = (v) => fixtureLibraries({ 'tester/unshown/1': { path: 'tester/unshown/1', source: `//@version=${v}\n${body}`, licence: 'MPL-2.0', attribution: 'unshown (test fixture)' } })
+    const uses = 'import tester/unshown/1 as un\nplot(un.f(close))\n'
+    expectSameColumns(hostRun(`${V5}${uses}`, libs(6)), hostRun(`${V6}${uses}`, libs(6)))
+    const t = translatePine(`${V6}${uses}`, { libraries: libs(5), libraryCrossVersion: ADMIT, mode: 'host' })
+    expect(t.refusal && t.refusal.guard).toBe(LIBRARY_VERSION)
+  })
+  for (const family of Object.keys(ISLAND)) {
+    it(`${family}: the run computes the v6 library's own answer, and the page refuses by name`, () => {
+      const { uses } = ISLAND[family]
+      const imp = `import ${islandPath(family)} as il\n`
+      const inV5 = runtimeRun(`${V5}${imp}${uses}`, false, SIX)
+      const inV6 = runtimeRun(`${V6}${imp}${uses}`, false, SIX)
+      if (inV6.cols === null) expect(inV5.why).toBe(inV6.why)
+      else expectSameColumns(inV5, inV6)
+      const t = translatePine(`${V5}${imp}${uses}`, { libraries: SIX, libraryCrossVersion: ADMIT, mode: 'host' })
+      expect(t.refusal && t.refusal.guard).toBe(LIBRARY_VERSION)
+      expect(t.refusal.message).toMatch(/written in Pine v6 and this script in v5/)
     })
   }
 })
@@ -930,9 +1015,16 @@ describe('⭐⭐ the version island at run time: a v5 library\'s collection op i
     }
   })
 
-  it('`array.some`, a v6 member, stops in v5 library code as in a v5 script; pasted into the v6 script it answers', () => {
+  // ⚰️ it stopped in v5 ("a v6 member") until TradingView was read: `hist-check-551`
+  it('`array.some` answers in v5 library code as in a v5 script, and pasted into the v6 script', () => {
     const use = 'plot(ir.some(close))\n'
-    expectSameStop(runStop(`${V6}${imp}${use}`), runStop(`${V5}${imp}${use}`), /`?array\.some`? in a script older than v6/)
+    const [island, v5] = [runStop(`${V6}${imp}${use}`), runStop(`${V5}${imp}${use}`)]
+    expect(island.stop, island.why || (island.stop && island.stop.message)).toBe(null)
+    expect(island.cols).toEqual(v5.cols)
+    // judged under v5 where the script is v6: an `na` beside a true element is only false
+    const na = runStop(`${V6}import tester/islandna/1 as il\nplot(il.some(close))\n`)
+    expect(na.stop, na.why || (na.stop && na.stop.message)).toBe(null)
+    expect(na.cols[0].every((x) => x === 1)).toBe(true)
     const pasted = runStop(`${V6}${pastedLib}plot(some(close))\n`)
     expect(pasted.stop, pasted.why || (pasted.stop && pasted.stop.message)).toBe(null)
     expect(pasted.cols[0].some((x) => x === 1)).toBe(true)

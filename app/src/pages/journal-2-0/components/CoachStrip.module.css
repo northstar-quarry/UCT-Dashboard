@@ -48,6 +48,9 @@
   color: var(--text-bright);
 }
 
+/* The page lays the buttons out in the row itself; on a board (below) they move together. */
+.btns { display: contents; }
+
 /* deep-link + action buttons — shared shape, calm treatment */
 
 .openBtn,
@@ -73,8 +76,8 @@
 }
 
 .openBtn:hover {
-  border-color: var(--ut-gold, #dcbb5e);
-  color: var(--ut-gold, #dcbb5e);
+  border-color: var(--border-accent);
+  color: var(--text-bright);
 }
 
 .actionBtn {
@@ -131,11 +134,24 @@
 /* ── Inside a Journal board widget (UCT Signature, docs/uct-signature-style.md): headings and figures are bright
    text, never gold; a card is a slightly lighter tile, never an outlined box; hover is bright, never gold. The page
    itself is unchanged. ── */
+:global([data-jboard-part]) .strip { gap: 0; }
+/* Lines with a hairline between them. The buttons go under the message where the card is narrow, never beside a column
+   of single words. */
 :global([data-jboard-part]) .row {
-  border-color: transparent;
-  border-radius: 7px;
-  background: rgba(248, 247, 243, 0.035);
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 8px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
+:global([data-jboard-part]) .row + .row { border-top: 1px solid color-mix(in srgb, var(--text) 7%, transparent); }
+:global([data-jboard-part]) .icon { color: var(--text-muted); }
+:global([data-jboard-part]) .danger .icon { color: var(--error); }
+:global([data-jboard-part]) .body { flex: 1 1 min(230px, calc(100% - 26px)); }
+:global([data-jboard-part]) .label { font-size: 11px; font-weight: 500; }
+:global([data-jboard-part]) .btns { display: flex; flex-wrap: wrap; gap: 6px; }
+:global([data-jboard-part]) :is(.openBtn, .actionBtn) { flex: 0 0 auto; min-height: 28px; padding: 0 10px; font-size: 12px; font-weight: 500; }
 :global([data-jboard-part]) .openBtn,
 :global([data-jboard-part]) .actionBtn {
   border-color: transparent;
@@ -148,7 +164,6 @@
   color: #f8f7f3;
   background: rgba(248, 247, 243, 0.11);
 }
-:global([data-jboard-part]) .warning {
-  border-left-color: #a9a59b;
-  background: rgba(248, 247, 243, 0.035);
+@media (max-width: 1024px) {
+  :global([data-jboard-part]) :is(.openBtn, .actionBtn) { min-height: var(--tap-min, 44px); }
 }

@@ -1,0 +1,47 @@
+//@version=6
+indicator("Hist Check 260", overlay = false)
+// a window whose length is read per bar, inside a block that runs on some bars
+c = bar_index > 40 and bar_index % 3 == 0
+n = bar_index % 7 + 2
+var int since = 0
+if bar_index % 29 == 0
+    since := bar_index
+float a1 = na
+float a2 = na
+float a3 = na
+float a4 = na
+float a5 = na
+float a6 = na
+float a7 = na
+float a8 = na
+if c
+    a1 := ta.lowest(n)
+if c
+    a2 := ta.lowest(low, n)
+if c
+    a3 := ta.highest(high, n)
+if c
+    a4 := ta.lowest(4)
+if c and bar_index > since
+    a5 := ta.lowest(bar_index - since)
+if c
+    a6 := ta.highest(close - open, n)
+if c
+    a7 := ta.sma(close, n)
+if c
+    a8 := ta.lowestbars(n)
+f(int k) =>
+    float r = na
+    if c
+        r := ta.lowest(k)
+    r
+plot(a1, "a1 lowest per bar")
+plot(a2, "a2 lowest low per bar")
+plot(a3, "a3 highest high per bar")
+plot(a4, "a4 lowest 4")
+plot(a5, "a5 lowest since")
+plot(a6, "a6 highest expression")
+plot(a7, "a7 sma per bar")
+plot(a8, "a8 lowestbars per bar")
+plot(f(n), "b1 in a function")
+plot(low, "low")

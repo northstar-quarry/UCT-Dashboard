@@ -1,0 +1,86 @@
+//@version=6
+indicator("Hist Check 581", overlay = false)
+type cell
+    float p
+rec() => cell.new(close)
+bool on = bar_index % 10 == 2
+// changed, then kept; no past read
+a = request.security(syminfo.tickerid, "W", array.from(close, open))
+if not na(a)
+    a.push(bar_index)
+var array<float> ka = na
+if on
+    ka := a
+plot(na(a) ? -1 : a.size(), "A1")
+plot(na(ka) ? -1 : ka.size(), "A2")
+// kept, then changed; its past read
+b = request.security(syminfo.tickerid, "W", array.from(close, low))
+var array<float> kb = na
+if on
+    kb := b
+if not na(b)
+    b.push(bar_index)
+array<float> wb = b[1]
+plot(na(b) ? -1 : b.size(), "A3")
+plot(na(kb) ? -1 : kb.size(), "A4")
+plot(na(wb) ? -1 : wb.size(), "A5")
+// changed, then kept; its past read
+c = request.security(syminfo.tickerid, "W", array.from(close, high))
+if not na(c)
+    c.push(bar_index)
+array<float> wc = c[1]
+var array<float> kc = na
+if on
+    kc := c
+plot(na(c) ? -1 : c.size(), "A6")
+plot(na(kc) ? -1 : kc.size(), "A7")
+plot(na(wc) ? -1 : wc.size(), "A8")
+// the same with two bars back
+d = request.security(syminfo.tickerid, "W", array.from(open, high))
+if not na(d)
+    d.push(bar_index)
+array<float> wd = d[2]
+var array<float> kd = na
+if on
+    kd := d
+if not na(kd) and bar_index % 10 == 4
+    kd.push(1)
+plot(na(d) ? -1 : d.size(), "A9")
+plot(na(kd) ? -1 : kd.size(), "A10")
+plot(na(wd) ? -1 : wd.size(), "A11")
+// a record changed, then kept; its past read
+e = request.security(syminfo.tickerid, "W", rec())
+if not na(e)
+    e.p := e.p + 1
+cell we = e[1]
+var cell ke = na
+if on
+    ke := e
+plot(na(e) ? na : e.p, "A12")
+plot(na(ke) ? na : ke.p, "A13")
+plot(na(we) ? na : we.p, "A14")
+// no request: a list the script made on this bar, kept, its past read
+var array<float> own = na
+if bar_index % 5 == 0
+    own := array.from(close, open)
+f = own
+if not na(f)
+    f.push(bar_index)
+array<float> wf = f[1]
+var array<float> kf = na
+if on
+    kf := f
+plot(na(f) ? -1 : f.size(), "A15")
+plot(na(kf) ? -1 : kf.size(), "A16")
+plot(na(wf) ? -1 : wf.size(), "A17")
+// kept only once
+g = request.security(syminfo.tickerid, "W", array.from(low, high))
+if not na(g)
+    g.push(bar_index)
+array<float> wg = g[1]
+var array<float> kg = na
+if bar_index == 50 or bar_index == 53
+    kg := g
+plot(na(g) ? -1 : g.size(), "A18")
+plot(na(kg) ? -1 : kg.size(), "A19")
+plot(na(wg) ? -1 : wg.size(), "A20")

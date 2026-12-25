@@ -199,7 +199,7 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
   const look = lookOf(boards.settings)
   const jl = useJournalLook(boards.settings)
   const boardRef = useRef(null)
-  const logRef = useRef(null)      // opens the bar's own Log Trade form
+  const logRef = useRef(null)      // opens the bar's own Log trade form
   // The builder closes the picker's view of things, so what it added is said on the page itself.
   const [built, setBuilt] = useState('')
   const auth = useContext(AuthContext)           // read optionally: no account, no kept draft, still a builder

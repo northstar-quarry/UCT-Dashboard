@@ -20,7 +20,7 @@ import { useState } from 'react'
 import useSWR from 'swr'
 import UIcon from '../../../../components/ui/UIcon'
 import { timeAgo, formatET } from '../../../../utils/timeAgo'
-import { moneySigned, dateShort } from '../../../../lib/journal-2-0'
+import { moneySigned, dateWord } from '../../../../lib/journal-2-0'
 import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import useJ2Trades from '../../hooks/useJ2Trades'
 import useSyncTrust from '../../hooks/useSyncTrust'
@@ -329,7 +329,7 @@ function OrphanRow({ orphan, onReattach, trades }) {
               const pnl = t.pnlDollarNet ?? t.pnlDollar
               return (
                 <option data-private key={t.id} value={t.id}>
-                  {`${t.symbol} · ${dateShort(t.exitDate)} · ${moneySigned(pnl)}`}
+                  {`${t.symbol} · ${dateWord(t.exitDate)} · ${moneySigned(pnl)}`}
                 </option>
               )
             })}

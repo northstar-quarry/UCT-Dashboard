@@ -125,8 +125,11 @@ describe('a list at a place that is `na`', () => {
     expect(a2).toEqual(per(() => 30))
     expect(at).toEqual(per((_, i) => (i % 2 ? 7 : NaN)))
   })
-  it('⛔ a write past the end, at a fraction, or at `na` in Pine 4 still stops', () => {
-    for (const at of ['3', '0.5']) expect(() => run(`b = array.from(1.0, 2.0, 3.0)\narray.set(b, ${at}, 7.0)\nplot(array.get(b, 0))`)).toThrow(/array\.set: index/)
+  it('a write at a fraction is the item below it (engine 149, `hist-check-344`)', () => {
+    expect(run('b = array.from(1.0, 2.0, 3.0)\narray.set(b, 0.5, 7.0)\nplot(array.get(b, 0))\nplot(array.get(b, 1))').map((p) => p[3])).toEqual([7, 2])
+  })
+  it('⛔ a write past the end, or at `na` in Pine 4 still stops', () => {
+    expect(() => run('b = array.from(1.0, 2.0, 3.0)\narray.set(b, 3, 7.0)\nplot(array.get(b, 0))')).toThrow(/array\.set: index/)
     expect(() => run('b = array.from(1.0, 2.0)\nfloat none = na\narray.set(b, round(none), 7.0)\nplot(array.get(b, 0))', 4)).toThrow(/array\.set: index NaN/)
   })
 })

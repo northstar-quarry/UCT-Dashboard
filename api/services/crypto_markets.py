@@ -62,6 +62,13 @@ NEGLIGIBLE_USD = 1_000.0
 #: Fewer usable rows than this is a refusal or a stub, never the list.
 MIN_ROWS = 50
 FMP_TIMEOUT_S = 20
+#: A same-named pair is ANOTHER COIN when the two vendors' prices, read within `TOGETHER_S` of each other, are more than
+#: this many times apart, and the coin trades enough (`TRADED_USD` a day) for CoinGecko's price to be a current one.
+#: (2026-12-25, all 204 coins of the board checked: 200 within 1.5%. AUTOUSD is not "Hastra AUTO" (1.37 times apart) and
+#: CHEEMSUSD not "Cheems Token" (319 times); SWOP and VENOM differ because CoinGecko's price is days old, no volume.)
+OTHER_COIN_X = 1.25
+TOGETHER_S = 1800
+TRADED_USD = 10_000.0
 
 #: Pairs whose coin is known without matching names (the live feed's own table).
 #: (2026-12-05) USDC and LEO join it: the same coins under other names (FMP "USD Coin" / CoinGecko
@@ -285,16 +292,26 @@ def _list_key():
     return crypto_bars._list_state.get("saved_at"), len(crypto_bars._listed)
 
 
+def _another_coin(r: dict, act_row: Optional[dict]) -> bool:
+    """Do the two vendors price `r`'s coin and its same-named pair as different coins (see `OTHER_COIN_X`)?"""
+    ours, theirs = _num((act_row or {}).get("price")), _num(r.get("price"))
+    if not ours or not theirs or ours <= 0 or theirs <= 0 or (_num(r.get("volume_24h")) or 0.0) < TRADED_USD:
+        return False
+    return max(ours / theirs, theirs / ours) > OTHER_COIN_X
+
+
 def mapping() -> dict:
     """{"by_pair": {pair: row + {"pair"}}, "unmatched": [{rank, id, symbol, name, why}]} for the
     250 coins held (cached until either list changes). `why`: "no_fmp_pair" (FMP lists no such
-    USD pair, or the site has a stock with that symbol), "name_differs" (FMP's pair is another coin)."""
+    USD pair, or the site has a stock with that symbol), "name_differs" (FMP's pair is another coin),
+    "price_differs" (its name agrees and its price says it is another coin)."""
     from api import crypto_bars
     with _lock:
-        rows = _top["rows"]
-        key = (_top["saved_at"], _list_key())
+        rows, act = _top["rows"], _act["rows"] or {}
+        key = (_top["saved_at"], _act["saved_at"], _list_key())
         if _cache["map_key"] == key and _cache["map"] is not None:
             return _cache["map"]
+    together = None not in key[:2] and abs(float(key[0]) - float(key[1])) <= TOGETHER_S
     by_pair: Dict[str, dict] = {}
     unmatched: List[dict] = []
     for r in rows or []:
@@ -312,6 +329,8 @@ def mapping() -> dict:
             from api.services import crypto_live
             if not crypto_live.names_agree(info.get("name"), r["name"]):
                 why = "name_differs"
+            elif together and _another_coin(r, act.get(pair)):
+                why = "price_differs"
         if why:
             unmatched.append({"rank": r["rank"], "id": r["id"], "symbol": r["symbol"],
                               "name": r["name"], "why": why})

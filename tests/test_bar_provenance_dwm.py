@@ -157,7 +157,7 @@ def test_the_provenance_writer_normalises_instead_of_int_casting():
         "the provenance writer no longer normalises the bar's t at the boundary")
     assert "if _pt is not None:" in code, (
         "an un-keyable time must SKIP rather than be written as some guessed key")
-    assert "bar_provenance.record(ticker, tf, _pt, source)" in code, (
+    assert "recorded.append(_pt)" in code and "bar_provenance.record_many(ticker, tf, recorded, source)" in code, (
         "the normalised key is computed but not passed — the 'routing computed "
         "but never applied' failure this repo keeps rediscovering")
     assert 'int(bar.get("t") or 0)' not in code, (

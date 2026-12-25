@@ -6,8 +6,8 @@
    "id": "A6-1",
    "mutant": "the copy never folds the test with its fixed parameters",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "          if (fixedHere !== null) return lowerExpr(fixedHere ? node.yes : node.no, scope)",
-   "to": "          if (false) return lowerExpr(fixedHere ? node.yes : node.no, scope)",
+   "from": "if (fixedHere !== null) return leaveOutArm(",
+   "to": "if (false) return leaveOutArm(",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/a6ArmDrawFixedParam.test.js",
    "expectRed": "an arm that keeps history"
   },
@@ -42,8 +42,8 @@
    "id": "A6-5",
    "mutant": "a getter in an arm is held like a drawing that makes something",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "        && Object.prototype.hasOwnProperty.call(OBJECT_OPS, n.name) && !isArmSafeObjectOp(n.name)) return n.name",
-   "to": "        && Object.prototype.hasOwnProperty.call(OBJECT_OPS, n.name)) return n.name",
+   "from": "Object.prototype.hasOwnProperty.call(OBJECT_OPS, n.name) && !isArmSafeObjectOp(n.name)",
+   "to": "Object.prototype.hasOwnProperty.call(OBJECT_OPS, n.name)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/a6ArmDrawFixedParam.test.js",
    "expectRed": "a GETTER in an arm makes nothing"
   }

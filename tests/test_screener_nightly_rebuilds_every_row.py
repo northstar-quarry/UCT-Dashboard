@@ -77,6 +77,15 @@ def test_receipts_are_trimmed_to_the_newest_few(tmp_path, monkeypatch):
     assert n == db.BUILD_RUNS_KEEP
 
 
+def _christmas_eve(no_trades=202, fetched=12105, frames=None):
+    """The receipt of the build of 2026-12-25 03:35 ET."""
+    if frames is None:
+        frames = {"2026-12-21": 12516, "2026-12-22": 12250, "2026-12-23": 12263}
+    return {"targets": 11220, "built": 11219, "skipped": 1, "errors": 0, "settled_bars": {
+        "session": "2026-12-24", "fetched": fetched, "current_rows": 10634,
+        "catchup": {"too_far": 379, "absent": 4, "no_trades": no_trades, "frames": frames}}}
+
+
 @pytest.mark.parametrize("stats,why", [
     ({"targets": 100, "built": 95, "skipped": 5, "errors": 0}, None),
     ({"targets": 100, "built": 40, "skipped": 0, "errors": 0}, "stopped after 40 of 100"),
@@ -91,6 +100,13 @@ def test_receipts_are_trimmed_to_the_newest_few(tmp_path, monkeypatch):
       "settled_bars": {"session": "2026-10-15", "current_rows": 96}}, None),
     ({"targets": 100, "built": 100, "skipped": 0, "errors": 0,
       "settled_bars": {"session": "2026-10-15", "error": "429"}}, "could not be fetched"),
+    # 2026-12-25, for the half day before Christmas: 202 names had not traded, so nothing newer than their row exists.
+    (_christmas_eve(), None),
+    (_christmas_eve(no_trades=0), "only 10,634 of 11,219 rows end on the last session"),
+    # A cut-off frame of the session lacks names that did trade: it proves nothing about them.
+    (_christmas_eve(fetched=11_000), "only 10,634 of 11,219"),
+    (_christmas_eve(frames={}), "only 10,634 of 11,219"),
+    (_christmas_eve(frames={"2026-12-23": "429"}), "only 10,634 of 11,219"),
     # No count (an older receipt): silent, never a guess.
     ({"targets": 100, "built": 100, "skipped": 0, "errors": 0,
       "settled_bars": {"session": "2026-10-15"}}, None),
@@ -128,7 +144,7 @@ def _run_nightly(monkeypatch, stats):
     seen = []
     monkeypatch.setattr(chart_health_alerts, "emit", lambda key, sev, msg, meta=None: seen.append((key, sev, msg)) or True)
     monkeypatch.setattr(snapshot_builder, "run_build", lambda *a, **k: stats)
-    monkeypatch.setattr(distribution, "distributions", lambda: None)
+    monkeypatch.setattr(distribution, "distributions", lambda fresh=False: None)
     _nightly_job(monkeypatch)()
     return seen
 

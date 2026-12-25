@@ -4,7 +4,7 @@
 // They are put on the widget as the Screener's own colour names (--scr-*), so nothing inside it changes.
 import { readableInk } from '../../../components/chart/chartThemes'
 import { dividerFor } from '../../../utils/dividerColor'
-import { mergeNhnlSettings } from '../../charts/widgets/nhnlSettings'
+import { holdsCanvas, mergeNhnlSettings } from '../../charts/widgets/nhnlSettings'
 import { ROW_STYLES } from '../focus/board/boardModel'
 
 // How a list draws its rows: the scan board's styles, a table, and the stocks' charts.
@@ -26,7 +26,7 @@ export function lookStyle(saved) {
   if (!saved || typeof saved !== 'object') return undefined
   const s = mergeNhnlSettings(saved)
   const style = {}
-  const canvas = ['bgMode', 'bg', 'bgGradient'].some(k => k in saved)
+  const canvas = holdsCanvas(saved)
   const gradient = s.bgMode === 'gradient'
   const solid = gradient ? s.bgGradient.top : s.bg
   const ink = s.textColor || (canvas ? readableInk(solid) : '')

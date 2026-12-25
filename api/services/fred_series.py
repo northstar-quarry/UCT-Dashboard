@@ -108,7 +108,10 @@ def ask(series_id: str, now: Optional[float] = None) -> bool:
             _demand["n"] += 1
         _demand["at"][series_id] = now
     try:
-        ok = bool(F.record_demand(series_id, now))
+        # ⭐ (2026-12-24) a tier that READS the econ artifacts from the bucket leaves its ask in the same bucket. It went by
+        # ECON_PUBLISH_R2, the econ service's own publishing switch, which web never has: every ask reached no store
+        from api.services.econ import serving
+        ok = bool(F.record_demand(series_id, now, r2=True if serving.mode() == "r2" else None))
     except Exception:  # noqa: BLE001 -- a lost ask is asked again later
         log.exception("fred_series: demand for %s not written", series_id)
         ok = False

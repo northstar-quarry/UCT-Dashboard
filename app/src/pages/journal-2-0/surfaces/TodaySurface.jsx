@@ -183,7 +183,7 @@ export default function TodaySurface() {
 
   // ── First-Insight onboarding (P0) ───────────────────────────────────────────
   // Once the account crosses 10 closed trades and the report hasn't been seen,
-  // Today leads with "Your First Edge Report" INSTEAD of the normal lead — the
+  // Today leads with "Your first edge report" INSTEAD of the normal lead — the
   // funnel ends at a generated insight, not an empty dashboard. Evaluated AFTER
   // the loading gate so the closed-trade count has settled (no flash). A CSV
   // import / broker first-sync revalidates the comparison key, so crossing 10

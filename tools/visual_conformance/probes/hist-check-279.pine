@@ -1,0 +1,36 @@
+//@version=6
+indicator("Hist Check 279", overlay=true)
+type S
+    line one = na
+    label tag = na
+var line l = na
+var line k = na
+var array<line> a = array.new<line>()
+var S s = S.new()
+var float same = -1
+if bar_index == 5
+    l := line.new(bar_index, low, bar_index, high)
+    k := l
+    a.push(l)
+    s.one := l
+    s.tag := label.new(bar_index, high, "a")
+if bar_index == 10
+    line.delete(l)
+    same := na(l) ? 1 : 0
+if bar_index == 12
+    label.delete(s.tag)
+c = l
+plot(na(l) ? 1 : 0, "variable")
+plot(na(k) ? 1 : 0, "second name")
+plot(a.size() > 0 ? (na(a.get(0)) ? 1 : 0) : -1, "in a list")
+plot(na(s.one) ? 1 : 0, "in a record")
+plot(na(s.tag) ? 1 : 0, "label in a record")
+plot(na(c) ? 1 : 0, "plain copy")
+plot(na(l[1]) ? 1 : 0, "the bar before")
+plot(same, "right after")
+plot(line.get_x1(l), "its bar")
+plot(nz(line.get_y1(l), -5), "its price")
+plot(a.includes(l) ? 1 : 0, "list has it")
+if bar_index == 20 and na(l)
+    l := line.new(bar_index, low, bar_index, high)
+plot(line.all.size(), "alive")

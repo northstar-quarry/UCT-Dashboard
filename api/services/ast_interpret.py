@@ -803,19 +803,48 @@ def _htf_resampled(bars: List[dict], code: str):
     return iso, keys, at, order, htf
 
 
-def _tf_merge_reads(iso: List[Optional[str]], keys: List[Any], at: Dict[Any, int], code: str) -> List[int]:
+#: ⭐⭐ ENGINE 151 -- how many of the newest bars must all stand on the exchange's sessions (``interpret.js::CALENDAR_PROOF_BARS``).
+_CALENDAR_PROOF_BARS = 260
+
+
+def session_after_newest(bars: List[dict], opts: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """⭐⭐ ENGINE 151 -- the port of ``interpret.js::sessionAfterNewest`` (its note carries the reading, ``hist-check-423``): the
+    day of the session after a FINISHED newest daily bar, off the exchange's calendar, or ``None`` where it is not known: another
+    timeframe, a bar that may still be forming, a series with a bar on a day the exchange was closed, or past the calendar."""
+    o = opts or {}
+    if not bars or o.get("newest_bar_is_forming") is not False or o.get("tf") not in ("D", "1D"):
+        return None
+    from api.services.session_calendar import covers, is_trading_day          # noqa: PLC0415
+    day = None
+    for b in bars[-_CALENDAR_PROOF_BARS:]:
+        iso = _iso_day(b.get("t") if isinstance(b, Mapping) else None)
+        day = datetime.date.fromisoformat(iso) if iso else None
+        if day is None or not is_trading_day(day):
+            return None
+    for _ in range(10):
+        if not covers(day):
+            return None
+        day += datetime.timedelta(days=1)
+        if covers(day) and is_trading_day(day):
+            return day.isoformat()
+    return None
+
+
+def _tf_merge_reads(iso: List[Optional[str]], keys: List[Any], at: Dict[Any, int], code: str,
+                    next_session: Optional[str] = None) -> List[int]:
     """The port of ``interpret.js::tfMergeReads``, ONE authority (the ``tf_merge`` arm and
     ``_first_period_partial_read_mask`` read it): for each base bar, the index of the higher-timeframe bar a merge
     hands it, or -1. A bar that CLOSES its period (the next bar sits in another bucket) reads its own bucket ``b``,
     every other bar ``b - 1``; a bar with no readable day, or followed by one, reads nothing. ⭐⭐ U-HTF-CALENDAR: a
-    period a later weekday of which TradingView's session never closed closes on the NEXT bar."""
+    period a later weekday of which TradingView's session never closed closes on the NEXT bar. ⭐⭐ ENGINE 151:
+    ``next_session``, the day after the newest bar where it is known (``session_after_newest``)."""
     length = len(keys)
     out = [-1] * length
     for i, k in enumerate(keys):
         if k is None:
             continue
         b = at[k]
-        nxt = keys[i + 1] if i + 1 < length else None
+        nxt = keys[i + 1] if i + 1 < length else (_tf_bucket(next_session, code) if next_session else None)
         if i + 1 < length and nxt is None:
             continue
         if nxt is None or nxt != k:
@@ -1515,37 +1544,23 @@ def _pivot_col(series: Sequence[float], left: int, right: int,
     # anyway (the same mutation SURVIVED there, equivalently). Do not "simplify"
     # this one by analogy with the other.
     out = _nan_col(len(series))
+    span = left + right + 1
     for i in range(left, len(series) - right):
         v = series[i]
         if math.isnan(v):
             continue
+        # ⭐⭐⭐ ENGINE 152 -- the last ``left + right + 1`` values there WERE, up to the bar the pivot is known on: a
+        # missing one takes no place (``interpret.js::pivotCol``, hist-check-456 and -457, 693 of 693 bars).
         ok = True
-        for j in range(i - left, i + right + 1):
-            if j == i:
-                continue
+        held = 0
+        j = i + right
+        while ok and j >= 0 and held < span:
             w = series[j]
-            # ⭐ A HOLE ANYWHERE IN THE WINDOW MAKES THE ANSWER UNKNOWN -- the same
-            # rule `_window_extreme` states out loud.
-            #
-            # ⚠️ AND THE `isnan` HALF IS REDUNDANT BY CONSTRUCTION TODAY, WHICH IS
-            # MEASURED RATHER THAN GUESSED: deleting it is an EQUIVALENT MUTANT in
-            # both lanes (W2a.6 sweep, 0 differing bars on every fixture including
-            # a purpose-built holed one). `v` is finite by the check above and
-            # `finite > NaN` is False, so `not beats(v, w)` already blanks the bar.
-            # ⛔ IT IS KEPT, NOT DELETED, AND NOT BECAUSE IT GUARDS ANYTHING TODAY:
-            # it states the rule at the site, and it STOPS being redundant the
-            # moment `beats` is anything but a strict comparison. Labelled so
-            # nobody reads it as a live guard -- `lesson_gate_that_cannot_fail`.
-            # a tie on the LEFT still pivots (the plateau's last bar); one on the
-            # RIGHT does not
-            # ENGINE 56 (S4-1) -- an ``na`` on the LEFT is ignored, not a hole
-            # (``interpret.js::pivotCol`` carries the obv-macd-ao-pivdiv-3 witness); a
-            # right-side ``na`` still blanks the bar.
-            if j < i and math.isnan(w):
-                continue
-            if math.isnan(w) or not (beats(v, w) or (j < i and v == w)):
-                ok = False
-                break
+            if not math.isnan(w):
+                held += 1
+                # a tie on the LEFT still pivots; one on the RIGHT does not
+                ok = j == i or beats(v, w) or (j < i and v == w)
+            j -= 1
         if ok:
             out[i] = v
     return out
@@ -1643,52 +1658,65 @@ def _window_median(series: Sequence[float], lo: int, hi: int) -> float:
     return (a + b) / 2
 
 
-def _percentile_window(series: Sequence[float], lo: int, hi: int) -> Optional[List[float]]:
-    """The window's values for a percentile, lowest first, or None when one of them is ``na`` (what TradingView
-    answers there, and why it is not served: ``interpret.js::percentileWindow``)."""
-    vals = [series[i] for i in range(lo, hi + 1)]
-    if any(_isnan(v) for v in vals):
-        return None
-    return sorted(vals)
+def _percentile_col(series: Sequence[float], n: int, read: Callable[[List[float], int], float]) -> List[float]:
+    """⭐⭐⭐ ENGINE 152 -- a percentile over a source with missing values: ``interpret.js::percentileCol``, step for step.
+    TradingView keeps one sorted list of the last ``n`` (hist-check-456 B1, B2): a value goes in before the first one that
+    is not less than it, or last, a missing one last; then the one that left the window is taken out."""
+    out = _nan_col(len(series))
+    if not n >= 1:
+        return out
+    kept: List[float] = [NAN] * n
+    for i, v in enumerate(series):
+        missing = _isnan(v)
+        at = len(kept) if missing else next((k for k, x in enumerate(kept) if x >= v), len(kept))
+        kept.insert(at, v)
+        gone = series[i - n] if i >= n else NAN
+        kept.pop(next(k for k, x in enumerate(kept) if x == gone or (_isnan(gone) and _isnan(x))))
+        if i >= n - 1:
+            out[i] = read(kept, n)
+    return out
 
 
-def _window_percentile_linear(series: Sequence[float], lo: int, hi: int,
-                               percentage: float) -> float:
+def percentile_left_edge(series: Sequence[float], n: int) -> List[int]:
+    """``interpret.js::percentileLeftEdge`` -- off the listing, 1 on the bars before the first window with nothing missing."""
+    edge = [0] * len(series)
+    run = 0
+    for i, v in enumerate(series):
+        run = 0 if _isnan(v) else run + 1
+        if run >= n:
+            break
+        if i >= n - 1:
+            edge[i] = 1
+    return edge
+
+
+def _percentile_linear(percentage: float) -> Callable[[List[float], int], float]:
     """``ta.percentile_linear_interpolation(source, length, percentage)``.
 
     ⭐⭐⭐ (2026-12-23) The rank is ``length * percentage / 100 - 0.5``, held between the lowest and the highest
     value: measured in Pine v4, v5 and v6 (hist-check-121, -122, -123), every bar. It was the textbook's other
     definition, ``(length - 1) * percentage / 100``: the same at 50 percent and up to 3% away everywhere else.
-    At 50 it is ``_window_median``. JS twin: ``interpret.js::windowPercentileLinear``.
+    At 50 it is ``_window_median``. JS twin: ``interpret.js::percentileLinear``.
     """
-    vals = _percentile_window(series, lo, hi)
-    if vals is None:
-        return NAN
-    n = len(vals)
-    pos = n * percentage / 100 - 0.5
-    if _isnan(pos):
-        return NAN
-    if pos <= 0:
-        return vals[0]
-    if pos >= n - 1:
-        return vals[n - 1]
-    lower = math.floor(pos)
-    part = pos - lower
-    return vals[lower] if part == 0 else vals[lower] * (1 - part) + vals[lower + 1] * part
+    def read(vals: List[float], n: int) -> float:
+        pos = n * percentage / 100 - 0.5
+        if _isnan(pos):
+            return NAN
+        if pos <= 0:
+            return vals[0]
+        if pos >= n - 1:
+            return vals[n - 1]
+        lower = math.floor(pos)
+        part = pos - lower
+        return vals[lower] if part == 0 else vals[lower] * (1 - part) + vals[lower + 1] * part
+    return read
 
 
-def _window_percentile_nearest(series: Sequence[float], lo: int, hi: int,
-                               percentage: float) -> float:
+def _percentile_nearest(percentage: float) -> Callable[[List[float], int], float]:
     """``ta.percentile_nearest_rank(source, length, percentage)`` (Phase 1,
     2026-10-30): the value at ordinal rank ``ceil(percentage / 100 * n)``,
-    clamped into ``1..n``. ``na``: ``_percentile_window``. JS twin:
-    ``interpret.js::windowPercentileNearest``."""
-    vals = _percentile_window(series, lo, hi)
-    if vals is None:
-        return NAN
-    n = len(vals)
-    rank = min(n, max(1, math.ceil((percentage / 100) * n)))
-    return vals[rank - 1]
+    clamped into ``1..n``. JS twin: ``interpret.js::percentileNearest``."""
+    return lambda vals, n: vals[min(n, max(1, math.ceil((percentage / 100) * n))) - 1]
 
 
 #: ``interpret.js::STOCH_FLAT_WINDOW`` / ``STOCH_LEFT_EDGE`` / ``RCI_LEFT_EDGE`` (engine 57) --
@@ -1697,6 +1725,7 @@ def _window_percentile_nearest(series: Sequence[float], lo: int, hi: int,
 STOCH_FLAT_WINDOW = "stoch:flat-window"
 STOCH_LEFT_EDGE = "stoch:left-edge"
 RCI_LEFT_EDGE = "rci:left-edge"
+PERCENTILE_LEFT_EDGE = "percentile:left-edge"   # engine 152, ``percentile_left_edge``
 #: e95 (unit 2) -- ``interpret.js::VWAP_BEFORE_FIRST_ANCHOR``: off the listing, an anchored VWAP's bars before the
 #: first anchor inside the loaded history (``builtin_witness_mask``); the JS lane owns the sentence.
 VWAP_BEFORE_FIRST_ANCHOR = "vwap:before-first-anchor"
@@ -1810,7 +1839,9 @@ def _percentrank_at(series: Sequence[float], i: int, length: int,
     """
     cur = series[i]
     if _isnan(cur):
-        return NAN
+        # ENGINE 152 -- Pine's: a bar with no value has nothing at or below it, 0, where the window holds a value
+        # (``interpret.js::percentrankAt``, hist-check-457 A1)
+        return 0.0 if le is not None and any(not _isnan(series[i - k]) for k in range(1, length + 1)) else NAN
     count = 0
     for k in range(1, length + 1):
         v = series[i - k]
@@ -2405,7 +2436,9 @@ def _guarded_mod(x: float, y: float) -> float:
     quotient = x / y
     if not math.isfinite(quotient):
         return NAN
-    return x - y * float(int(quotient))
+    # ENGINE 153 - the exact remainder, as TradingView's `%` (hist-check-558 to -561): `x - y * int(x / y)` rounds the
+    # quotient first, so `1 % 0.1` read 0 where it is 0.09999999999999995. `+ 0.0`: never a negative zero.
+    return math.fmod(x, y) + 0.0
 
 
 def _guarded_idiv(x: float, y: float) -> float:
@@ -3048,21 +3081,13 @@ def _fn_stoch(h, l, c, n):  # noqa: E741
                          lambda bars: compute_stoch_raw(bars, n, 1)[0])
 
 
-def _stoch_flat_pinned(at_extreme, on_level):
-    """``interpret.js::stochFlatPinned`` -- the flat windows the captures pin: the source on the
-    window's level and a kept value of 0 (probe P2) or 100 (S10 ``vw-cs2-stoch-flat-window``), pinned
-    by PROVENANCE (computed with the source at the window's high or low), never by the number:
-    ``(100 * (hi - lo)) / (hi - lo)`` is not always the double 100 (review N2)."""
-    return bool(on_level) and bool(at_extreme)
-
-
 def _stoch_pine_scan(h, l, c, n, off_listing=False):  # noqa: E741
     """Pine's ``ta.stoch(source, high, low, n)`` (engine 57, MEASURED) --
     ``interpret.js::stochPineScan``, step for step: ``na`` before bar ``n - 1``; ``hi`` / ``lo``
     over the last ``n`` FINITE highs / lows (fewer while fewer exist); ``100 * (c - lo) / (hi - lo)``;
     where that has no number (an ``na`` source, a 0 range, no observation) the previous answer
-    is held. Returns ``(out, flags, edge)``: ``flags[i]`` is 1 on a flat window the captures do not
-    pin (``_stoch_flat_pinned``) and on every hold that keeps it (``stoch:flat-window``); off the listing ``edge[i]`` is 1
+    is held. Returns ``(out, flags, edge)``: ``flags[i]`` is 1 on a flat window with the source off its
+    level, an infinite answer (engine 152), and on every hold that keeps it (``stoch:flat-window``); off the listing ``edge[i]`` is 1
     on a window of fewer than ``n`` finite values and on a hold of nothing or of such a value
     (``stoch:left-edge``). Both withheld by ``builtin_witness_mask``."""
     length = len(c)
@@ -3076,7 +3101,6 @@ def _stoch_pine_scan(h, l, c, n, off_listing=False):  # noqa: E741
     prev = NAN
     prev_flag = 0
     prev_edge = 0
-    prev_at_extreme = False     # the kept value was computed with the source at the high / low (N2)
     for i in range(length):
         if _finite(h[i]):
             hs.append(h[i])
@@ -3089,25 +3113,20 @@ def _stoch_pine_scan(h, l, c, n, off_listing=False):  # noqa: E741
         if i < n - 1:
             continue
         v = NAN
-        flat = False
-        on_level = False
-        at_extreme = False
+        infinite = False
         if hs and ls and _finite(c[i]):
             hi = max(hs)
             lo = min(ls)
             if hi - lo == 0:
-                flat = True
-                on_level = c[i] == lo
+                infinite = c[i] != lo
             else:
                 v = (100 * (c[i] - lo)) / (hi - lo)
-                at_extreme = c[i] == hi or c[i] == lo
         if math.isfinite(v):
-            prev_at_extreme = at_extreme
             prev_flag = 0
             prev_edge = 1 if off_listing and (len(hs) < n or len(ls) < n) else 0
         else:
-            prev_flag = 1 if ((flat and math.isfinite(prev) and not _stoch_flat_pinned(prev_at_extreme, on_level))
-                              or (prev_flag == 1 and math.isfinite(prev))) else 0
+            if infinite:
+                prev_flag = 1
             prev_edge = 1 if off_listing and (not math.isfinite(prev) or prev_edge == 1) else 0
             v = prev
         flags[i] = prev_flag
@@ -3300,12 +3319,12 @@ FN: Dict[str, Callable[..., List[float]]] = {
     # constant across the column, not itself a series. Same shape as `bbw`
     # below: a bespoke lambda in this table rather than a generic window
     # helper that has no slot for a third argument.
-    "percentileLinearInterpolation": lambda series, n, percentage: _rolling(
-        series, n, lambda s, lo, hi: _window_percentile_linear(s, lo, hi, percentage), NA_PROPAGATE),
+    "percentileLinearInterpolation": lambda series, n, percentage: _percentile_col(
+        series, n, _percentile_linear(percentage)),
     # ⭐ PHASE 1 (2026-10-30) -- three window functions Pine names under ``ta.``,
     # bespoke for the same reason as the entry above. JS twins in ``interpret.js``.
-    "percentileNearestRank": lambda series, n, percentage: _rolling(
-        series, n, lambda s, lo, hi: _window_percentile_nearest(s, lo, hi, percentage), NA_PROPAGATE),
+    "percentileNearestRank": lambda series, n, percentage: _percentile_col(
+        series, n, _percentile_nearest(percentage)),
     # ENGINE 57 -- the measured Pearson-of-average-ranks form, first value on bar ``n``.
     "rci": lambda series, n: _rci_col(series, n),
     "alma": lambda series, n, offset, sigma: _alma_col(series, n, offset, sigma),
@@ -5756,7 +5775,7 @@ def _interpret_months_on_days(ast, bars, inputs, budget, scalars, opts) -> List[
     leaf_tree = _with_daily_leaves(ast, reads, None, _is_month_read, _reads_month_here)
     child_opts = {k: v for k, v in opts.items() if k not in (
         "monthDays", "symbols", "frames", DAILY_READ_COLUMNS, "historyFromListing", "listingStart", "barIndexAbsolute", "lowerTf",
-        "prefixProbe", "newest_bar_unconfirmed")}
+        "prefixProbe", "newest_bar_unconfirmed", "moment_ms")}
     child_opts.update(tf=DAILY_READ, newestBarIsForming=None, chartClockSink={})
     columns: Dict[str, List[float]] = {}
     for node, name in reads:
@@ -5797,7 +5816,8 @@ def _interpret_daily_reads(ast, bars, inputs, budget, scalars, opts) -> List[May
         child_bars = supply["bars"] if supply else (bars if isinstance(bars, list) else [])
         child_opts = dict(opts or {})
         for k in ("frames", DAILY_READ_COLUMNS, "historyFromListing", "listingStart", "barIndexAbsolute",
-                  "lowerTf", "prefixProbe", "chartClockSink", "newest_bar_unconfirmed"):
+                  "lowerTf", "prefixProbe", "chartClockSink", "newest_bar_unconfirmed",
+                  "moment_ms"):
             child_opts.pop(k, None)
         child_opts["tf"] = DAILY_READ
         child_opts["symbols"] = (supply.get("symbols") or None) if supply else None
@@ -5933,7 +5953,7 @@ def tf_merge_mask(tree: Any, bars: List[dict],
     bar on; every bar when one carries no readable day."""
     n = len(bars or [])
     found = []
-    stack = [(tree, False, None)]
+    stack = [(tree, None, None)]
     seen: set = set()
     while stack:
         node, under, sym = stack.pop()
@@ -5943,7 +5963,10 @@ def tf_merge_mask(tree: Any, bars: List[dict],
         kind = node.get("type")
         if kind == "tf_merge":
             found.append((under, sym, node.get("value")))
-        into = under or kind in _SCOPE_TYPES
+        # (``under``: "sym" where another symbol is the one request above it)
+        into = under
+        if kind in _SCOPE_TYPES:
+            into = "sym" if kind == "sym" and not under else "other"
         sym_here = str(node.get("value")).strip().upper() if kind == "sym" else sym
         args = node.get("args")
         if isinstance(args, list):
@@ -5956,11 +5979,22 @@ def tf_merge_mask(tree: Any, bars: List[dict],
         return [1] * n
     mask = [0] * n
     forming = (opts or {}).get("newest_bar_is_forming") is True
-    known = forming or _newest_closes_every_merge_period(bars, found, opts)
+    # ⭐⭐ ENGINE 151 -- or finished, with the exchange's next session known (``session_after_newest``); and another symbol's
+    # merge where that symbol's newest bar is this chart's own newest day, known the same way
+    known = (forming or session_after_newest(bars, opts) is not None
+             or _newest_closes_every_merge_period(bars, found, opts))
+    supplied = (opts or {}).get("symbols") or {}
+
+    def settled(under, sym):
+        series = supplied.get(sym) if under == "sym" else None
+        return (isinstance(series, (list, tuple)) and bool(series) and isinstance(series[-1], Mapping)
+                and series[-1].get("t") == bars[n - 1].get("t")
+                and session_after_newest(series, opts) is not None)
+
     # ⭐⭐ HTF-NEWEST-NARROW (2026-11-19) -- the port of ``interpret.js::tfMergeMask``'s narrowing: only a root
     # that reads the merge on its newest bar (``_newest_reads_merge``, engine 56's walk); a merge under
     # another request keeps the whole-tree rule.
-    if any(u for u, _s, _c in found):
+    if any(u and not settled(u, s) for u, s, _c in found):
         mask[n - 1] = 1
     elif not known and _newest_reads_merge(tree, bars, opts, inputs, budget, scalars):
         mask[n - 1] = 1
@@ -5968,9 +6002,8 @@ def tf_merge_mask(tree: Any, bars: List[dict],
     # first-period-partial bars are the MERGE's, and which root bars read one is engine 56's walk (``x[k]`` moves
     # them k bars later), never the root's own positions.
     first_mask = _first_period_partial_read_mask(tree, bars, opts, inputs, budget, scalars)
-    supplied = (opts or {}).get("symbols") or {}
-    for _u, sym, _c in found:
-        if not sym:
+    for u, sym, _c in found:
+        if not sym or settled(u, sym):
             continue
         series = supplied.get(sym)
         if not isinstance(series, (list, tuple)) or not series:
@@ -6083,7 +6116,7 @@ def _first_period_partial_read_mask(tree: Any, bars: List[dict], opts, inputs, b
             return first
         if u is None:
             return None
-        picks = _tf_merge_reads(iso, keys, at, code)
+        picks = _tf_merge_reads(iso, keys, at, code, session_after_newest(bars, opts))
         m = [1 if r >= 0 and u[r] else 0 for r in picks]
         return m if any(m) else None
 
@@ -6547,7 +6580,7 @@ def _request_before_first(node: Mapping[str, Any], bars: List[dict], inputs, bud
     code = str(node.get("value"))
     iso, keys, at, _order, htf = _htf_resampled(bars, code)
     u = _pre_chart_unknown(child, htf, inputs, budget, scalars, dict(opts or {}, tf=code), off) if htf else None
-    reads = _tf_merge_reads(iso, keys, at, code) if kind == "tf_merge" else None
+    reads = _tf_merge_reads(iso, keys, at, code, session_after_newest(bars, opts)) if kind == "tf_merge" else None
     for i, k in enumerate(keys):
         if k is None:
             continue
@@ -6722,6 +6755,37 @@ def sym_alignment_mask(tree: Any, bars: List[dict],
     return mask if hit else None
 
 
+def proved_history_count(node: Any, depth: int = 0) -> Optional[int]:
+    """``interpret.js::provedHistoryCount`` (engine 152) -- the largest count of a ``barsAgo`` read whose every count is proved to be
+    a whole number of bars, none negative, or ``None``: a whole literal, Pine's ``na`` (this bar), ``c ? a : b`` of proved arms, their
+    sum, and ``mod(barindex, n)``. Such a count is readable on any bars, the requested ones too."""
+    if not isinstance(node, dict) or depth > 32:
+        return None
+
+    def whole(x: Any) -> Optional[int]:
+        v = x.get("value") if isinstance(x, dict) and x.get("type") == "num" else None
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v != math.floor(v):
+            return None
+        return int(v)
+
+    kind, name = node.get("type"), node.get("name")
+    if kind == "num":
+        v = whole(node)
+        return v if v is not None and v >= 0 else None
+    a = node.get("args") if isinstance(node.get("args"), list) else []
+    if kind == "op" and name == "/" and len(a) == 2:
+        return 0 if all(whole(x) == 0 for x in a) else None
+    if kind == "call" and name == "mod" and len(a) == 2:
+        n = whole(a[1])
+        counts = isinstance(a[0], dict) and a[0].get("type") == "series" and a[0].get("name") == "barindex"
+        return n - 1 if counts and n is not None and n >= 1 else None
+    if kind != "op" or not ((name == "?:" and len(a) == 3) or (name == "+" and len(a) == 2)):
+        return None
+    x = proved_history_count(a[-2], depth + 1)
+    y = None if x is None else proved_history_count(a[-1], depth + 1)
+    return None if y is None else x + y if name == "+" else max(x, y)
+
+
 def history_read_mask(tree: Any, bars: List[dict],
                       inputs: Optional[Mapping[str, Any]] = None,
                       budget: Optional[Mapping[str, Any]] = None,
@@ -6742,18 +6806,24 @@ def history_read_mask(tree: Any, bars: List[dict],
     (``opts["historyFromListing"] is True``), and is not withheld then."""
     n = len(bars)
     reads: List[tuple] = []
-    stack = [(tree, False, False)]
-    seen = set()
+    # (a read's fourth: the one request of this chart's own symbol it stands in, None outside any, False in any other nesting)
+    stack: List[tuple] = [(tree, False, False, None)]
+    seen = set()  # by the request read in: one subtree can stand in two
     functions = TABLE[FUNCTIONS_SECTION]
     while stack:
-        node, nested, unbounded = stack.pop()
-        if not isinstance(node, dict) or id(node) in seen:
+        node, nested, unbounded, request = stack.pop()
+        here = (id(node), id(request) if request else request)
+        if not isinstance(node, dict) or here in seen:
             continue
-        seen.add(id(node))
+        seen.add(here)
         name = node.get("name")
         is_call = node.get("type") == "call" and isinstance(name, str)
         if is_call and name == "barsAgo":
-            reads.append((node, nested, unbounded))
+            reads.append((node, nested, unbounded, request))
+        if node.get("type") in ("tf", "tf_live", "tf_merge"):
+            within: Any = False if nested else node
+        else:
+            within = False if node.get("type") == "sym" else request
         into = nested or node.get("type") in ("tf", "tf_live", "tf_merge", "sym")
         spec = functions.get(name) if is_call else None
         opened = unbounded or bool(
@@ -6761,17 +6831,35 @@ def history_read_mask(tree: Any, bars: List[dict],
         args = node.get("args")
         if isinstance(args, list):
             for a in args:
-                stack.append((a, into, opened))
+                stack.append((a, into, opened, within))
     if not reads:
         return None
     mask = [0] * n
     held = False
     root_reach = max_lookback(tree)
     from_listing = (opts or {}).get("historyFromListing") is True
-    for node, nested, unbounded in reads:
+    for node, nested, unbounded, request in reads:
+        limit = _window_literal(node, 2)
+        # ENGINE 152 -- a count PROVED readable is read on the requested bars as anywhere (``interpret.js`` holds the note)
+        furthest = proved_history_count(node["args"][1]) if nested and request else None
+        if furthest is not None and furthest < limit:
+            if from_listing or furthest == 0:
+                continue
+            if unbounded:  # a memory with no end, in the request or over it, starts among the bars not known
+                return [1] * n
+            back_node = {"type": "offset", "value": furthest, "args": [{"type": "series", "name": "close"}]}
+            far = _interpret_column({**request, "args": [back_node]}, bars, inputs, budget, scalars, opts)
+            spread = max(0, root_reach - max_lookback(request))
+            last = -math.inf
+            for i in range(n):
+                if far[i] is None or not math.isfinite(far[i]):
+                    last = i
+                if last != -math.inf and i - last <= spread:
+                    mask[i] = 1
+                    held = True
+            continue
         if nested or _reads_recurrence_binding(node["args"][1]):
             return [1] * n
-        limit = _window_literal(node, 2)
         reach = max(0, root_reach - max_lookback(node))
         back = _interpret_column(node["args"][1], bars, inputs, budget, scalars, opts)
         last = -math.inf
@@ -7445,7 +7533,9 @@ from api.services.ast_bar_index_shift import (  # noqa: E402,F401
 
 #: ``interpret.js::BUILTIN_WITNESS_CODES`` (engine 57), and the anchored VWAP (e95, unit 2:
 #: ``ast_bar_index_shift.ANCHOR_RESET_CALLS``).
-_BUILTIN_WITNESS_CODES = {"rci": (RCI_LEFT_EDGE,), "stochPine": (STOCH_FLAT_WINDOW, STOCH_LEFT_EDGE),
+_BUILTIN_WITNESS_CODES = {"rci": (RCI_LEFT_EDGE,), "percentileNearestRank": (PERCENTILE_LEFT_EDGE,),
+                          "percentileLinearInterpolation": (PERCENTILE_LEFT_EDGE,),
+                          "stochPine": (STOCH_FLAT_WINDOW, STOCH_LEFT_EDGE),
                           **{name: (VWAP_BEFORE_FIRST_ANCHOR,) for name in _ANCHOR_RESET_CALLS}}
 
 
@@ -7546,6 +7636,7 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
         carried, outermost = forever, node
         name = node.get("name")
         is_rci = name == "rci"
+        ranked = _BUILTIN_WITNESS_CODES.get(node.get("name"), ("",))[0] == PERCENTILE_LEFT_EDGE
         # e95 (unit 2) -- an anchored VWAP, off the listing: unknown before the first bar its anchor fires on this
         # chart, exact from it on; fails closed (every bar) under another series' request or over a recurrence's
         # own value (``interpret.js::builtinWitnessMask``)
@@ -7563,7 +7654,9 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
                 def known(anchor: Any) -> List[float]:
                     got = interpret(anchor, bars, inputs, budget, scalars, dict(inner, withheldBarsSink=None))
                     return [NAN if v is None else v for v in got]
-                first = _first_anchor_bar(known(args[1]), n)
+                # engine 154 -- a source that needs bars of its own blanks the anchor its missing bars fall in
+                source_reach = max_lookback(args[0]) if name in ("vwapAnchor", "vwapAnchorDev") else 0
+                first = _first_anchor_bar(known(args[1]), n, source_reach)
                 if first < n and not hard and resets:
                     # the gap ends at each enclosing anchored call's own next known reset, where it starts fresh
                     for call, source in reversed(resets):
@@ -7576,10 +7669,10 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
             code_at = [VWAP_BEFORE_FIRST_ANCHOR if i < first else None for i in range(n)]
         elif _reads_recurrence_binding(node):
             continue      # never reached: a window over ``self`` is refused by the interpreter first
-        elif is_rci and not off_listing:
+        elif (is_rci or ranked) and not off_listing:
             continue
         else:
-            length = col_of(args[1] if is_rci else args[3])
+            length = col_of(args[1] if is_rci or ranked else args[3])
             w = length[-1] if length else NAN
             if not (_finite(w) and w >= 1 and w == int(w)):
                 continue
@@ -7587,6 +7680,9 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
             if is_rci:
                 e = rci_left_edge(col_of(args[0]), w)
                 code_at = [RCI_LEFT_EDGE if e[i] == 1 else None for i in range(n)]
+            elif ranked:
+                e = percentile_left_edge(col_of(args[0]), w)
+                code_at = [PERCENTILE_LEFT_EDGE if e[i] == 1 else None for i in range(n)]
             else:
                 _, flags, edge = _stoch_pine_scan(col_of(args[0]), col_of(args[1]), col_of(args[2]), w, off_listing)
                 code_at = [STOCH_FLAT_WINDOW if flags[i] == 1 else STOCH_LEFT_EDGE if edge[i] == 1 else None
@@ -8661,7 +8757,7 @@ WINDOW_EXTREME_LEFT_EDGE = "window-extreme:left-edge"
 #: reading one is withheld whole (``time-clock:weekend-session``).
 SESSION_CLOCK_LEAVES = ("time", "hour", "minute", "timeclose", "dayopentime",
                         "dayclosetime", "weekfirst", "monthfirst", "lastbartime",
-                        "lastbarhour", "lastbarminute",
+                        "lastbarhour", "lastbarminute", "nowtime", "nowhour", "nowminute",
                         # 2026-11-17 -- the regular session is a time of day
                         "regularhours", "regularfirst")
 CHART_CLOCK_WITHHELD_CODES = CHART_CLOCK_WHOLE + (
@@ -9780,7 +9876,8 @@ def _interpret_column(ast: Any, bars: List[dict],
         # ``newest_bar_unconfirmed``: the chart's own closed D / W / M bar before its evening confirmation (the twin of
         # ``newestBarUnconfirmed``). Screens, alerts, scans and backtests do not send it: they evaluate closed bars.
         evening = {"unconfirmed": True} if _o.get("newest_bar_unconfirmed") is True else {}
-        clock_cols = compute_clock(bars, _o.get("tf"), forming, **evening)
+        # ``moment_ms`` (the twin of ``momentMs``, Pine's ``timenow``) is not sent by them either: there it is the newest bar's time.
+        clock_cols = compute_clock(bars, _o.get("tf"), forming, moment_ms=_o.get("moment_ms"), **evening)
         for name in TABLE.get(CLOCK_SECTION) or {}:
             col = clock_cols.get(name)
             if col is None:
@@ -10084,7 +10181,7 @@ def _interpret_column(ast: Any, bars: List[dict],
             # HTF code so a nested clock or `tf` reads the right base.
             child = _to_column(
                 interpret(n["args"][0], htf, inputs=inputs, budget=budget,
-                          scalars=scalars, opts=dict(opts or {}, tf=code, newest_bar_unconfirmed=None)),
+                          scalars=scalars, opts=dict(opts or {}, tf=code, newest_bar_unconfirmed=None, moment_ms=None)),
                 len(htf))
 
             # \u26d4\u26d4 THE LAST *CLOSED* BAR, AND THIS LINE IS THE REPAINT STORY. A base
@@ -10120,7 +10217,7 @@ def _interpret_column(ast: Any, bars: List[dict],
             # forming. Read off the next bar, never a calendar.
             merge = (kind == "tf_merge")
             # the merge's pick, ONE authority (``_tf_merge_reads``, read by ``_first_period_partial_read_mask`` too)
-            reads = _tf_merge_reads(iso, keys, at, code) if merge else None
+            reads = _tf_merge_reads(iso, keys, at, code, session_after_newest(bars, opts)) if merge else None
             out = _nan_col(length)
             for i, k in enumerate(keys):
                 if k is None:
@@ -10160,7 +10257,7 @@ def _interpret_column(ast: Any, bars: List[dict],
             # its listing here and not in the chart lane.
             child = _to_column(
                 interpret(n["args"][0], series, inputs=inputs, budget=budget,
-                          scalars=scalars, opts=dict(opts or {}, historyFromListing=None, newest_bar_unconfirmed=None, **(
+                          scalars=scalars, opts=dict(opts or {}, historyFromListing=None, newest_bar_unconfirmed=None, moment_ms=None, **(
                               # the months of THIS symbol are its own days' (``_interpret_months_on_days``)
                               {"monthDays": {"bars": ((opts["monthDays"].get("symbols") or {}).get(ticker))}}
                               if (opts or {}).get("monthDays") else {}))),

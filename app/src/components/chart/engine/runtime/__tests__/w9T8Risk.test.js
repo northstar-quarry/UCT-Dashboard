@@ -277,8 +277,9 @@ describe('W9-T8 read at build: what a capture witnesses, and every other shape r
   it('a risk command inside a block refuses at build (the probes call it at the top level)', () => {
     expect(buildRefused(`${DECL()}if bar_index > 2\n    ${ALLOW('long')}${ENTER}${READS}`).message).toMatch(/inside a block/)
   })
-  it('a version other than 6, a second call, a non-literal and a bad argument refuse at build', () => {
-    expect(buildRefused(`${DECL().replace('@version=6', '@version=5')}${ALLOW('long')}${READS}`).message).toMatch(/Pine version 5/)
+  it('a version before 4, a version other than 6 but for `allow_entry_in`, a second call, a non-literal and a bad argument refuse at build', () => {
+    expect(buildRefused(`${DECL().replace('@version=6', '@version=5')}strategy.risk.max_drawdown(5, strategy.cash)\n${READS}`).message).toMatch(/Pine version 5/)
+    expect(buildRefused(`//@version=3\nstrategy("t")\n${ALLOW('long')}${READS}`).message).toMatch(/Pine version 3/)
     expect(buildRefused(`${DECL()}${ALLOW('long')}${ALLOW('short')}${READS}`).message).toMatch(/more than once/)
     expect(buildRefused(`${DECL()}x = input.float(10)\nstrategy.risk.max_drawdown(x, strategy.cash)\n${READS}`).message)
       .toMatch(/`value` is not a positive literal/)
@@ -347,8 +348,8 @@ describe('W9-T8 pin before serve (D1): nothing T8 adds serves without its own pi
       expect(err.message).toMatch(/is not pinned by a matching TradingView capture/)
     })
   }
-  it('the D7 scorecard stays derived: 80 of every named rule', () => {
+  it('the D7 scorecard stays derived: 98 of every named rule', () => {
     for (const r of T8_RULES) expect(BROKER_RULE_IDS).toContain(r)
-    expect(strategyScorecardWording()).toMatch(new RegExp(`^80 of ${BROKER_RULE_IDS.length} broker rules are pinned`))
+    expect(strategyScorecardWording()).toMatch(new RegExp(`^98 of ${BROKER_RULE_IDS.length} broker rules are pinned`))
   })
 })

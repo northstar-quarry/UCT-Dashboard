@@ -62,12 +62,15 @@ def test_percentrank_of_roc_answers_from_bar_100_on_rddt():
     assert abs(col[100] - want) < 1e-9
 
 
-def test_pivots_ignore_a_left_side_na():
-    hi = ast_interpret.FN["pivothigh"]([NAN, NAN, 3.0, 9.0, 2.0, 1.0, NAN, 8.0, 4.0, 5.0], 3, 2)
-    assert hi[3] == 9.0 and hi[7] == 8.0
+def test_a_missing_value_takes_no_place_in_a_pivots_window():
+    """Engine 152 (hist-check-456, -457): the window is the last left + right + 1 values there were."""
+    src = [NAN, NAN, 3.0, 9.0, 2.0, 1.0, NAN, 8.0, 4.0, 5.0]
+    hi = ast_interpret.FN["pivothigh"](src, 3, 2)
+    assert hi[3] == 9.0 and math.isnan(hi[7])       # past the missing one, bar 7's window reaches the 9
+    assert ast_interpret.FN["pivothigh"](src, 2, 2)[7] == 8.0
     lo = ast_interpret.FN["pivotlow"]([NAN, 5.0, 4.0, 1.0, 3.0, 6.0, NAN, 0.0], 2, 2)
     assert lo[3] == 1.0
-    assert math.isnan(ast_interpret.FN["pivothigh"]([1.0, 2.0, 9.0, NAN, 3.0], 1, 2)[2])
+    assert ast_interpret.FN["pivothigh"]([1.0, 2.0, 9.0, NAN, 3.0], 1, 2)[2] == 9.0
 
 
 def test_arg_extreme_newest_over_a_bar_price_on_rddt():

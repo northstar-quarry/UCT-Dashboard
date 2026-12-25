@@ -1,0 +1,27 @@
+//@version=5
+indicator("Hist Check 565", overlay = false)
+string anchor = input.string("Auto", "Anchor", options = ["Auto", "Week"])
+autoAnchor(string a) =>
+    string r = na
+    if a == "Auto"
+        r := timeframe.isintraday ? "D" : timeframe.isdaily ? "M" : "12M"
+    else
+        r := "W"
+    r
+f(float source, simple float stdev) =>
+    [v, upper, lower] = ta.vwap(source, timeframe.change(autoAnchor(anchor)), stdev)
+    [v, upper, lower]
+[v, u, l] = f(close, 2.0)
+[v2, u2, l2] = f(hl2 + open - close, 1.5)
+int k = dayofweek == dayofweek.monday ? 1 : 0
+int day0 = timestamp(year = year, month = month, day = dayofmonth - k, hour = 0, minute = 0, second = 0)
+int day1 = timestamp(month = 3, year = year, day = 1, hour = 9, minute = 30)
+int day2 = timestamp(timezone = "UTC", year = year, month = month, day = dayofmonth, hour = 1, minute = 2, second = 3)
+plot(v, "A1")
+plot(u, "A2")
+plot(l, "A3")
+plot(v2, "A4")
+plot(u2, "A5")
+plot((time - day0) / 1000, "A6")
+plot((time - day1) / 1000, "A7")
+plot((time - day2) / 1000, "A8")

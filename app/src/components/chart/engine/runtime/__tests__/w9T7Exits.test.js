@@ -300,8 +300,13 @@ describe('W9-T7 [B-ORDER] strategy.order (W9-X4)', () => {
       + 'if bar_index == 2\n    strategy.entry("L2", strategy.long, qty = 2)\nplot(strategy.position_size)\n')
     expect(cols[0].slice(2, 5)).toEqual([2, 2, 2])
   })
-  it('refuses by name (W9-X4): selling more than the position holds', () => {
-    unsettled(src(5), 'W9-X4')
+  it('selling more than the position holds turns it: the rest opens short in the same fill (`hist-check-405`, `-414`)', () => {
+    const { cols, trades, used } = served(src(5))
+    expect(cols[0].slice(1, 6)).toEqual([0, 2, 4, -1, -1])
+    expect([cols[1][4], cols[2][4]]).toEqual([12, 1])
+    expect(trades.map((t) => [t.id, t.qty, t.entry.price, t.exit ? t.exit.price : null]))
+      .toEqual([['L1', 2, 100, 103.5], ['L2', 2, 101, 103.5], ['X', 1, 103.5, null]])
+    expect(used).toContain('B-ORDER-TURN')
   })
   it('refuses by name (W9-X4): one id used by both strategy.entry and strategy.order', () => {
     unsettled(`${V5}if bar_index == 1\n    strategy.entry("L", strategy.long, qty = 1, limit = 90)\n`
@@ -455,8 +460,8 @@ describe('W9-T7 pin before serve (D1): nothing T7 adds serves without its own pi
       expect(err && err.rule, rule).toBe(rule)
     }
   })
-  it('the D7 scorecard stays derived: 80 of every named rule', () => {
+  it('the D7 scorecard stays derived: 98 of every named rule', () => {
     for (const r of T7_RULES) expect(BROKER_RULE_IDS).toContain(r)
-    expect(strategyScorecardWording()).toMatch(new RegExp(`^80 of ${BROKER_RULE_IDS.length} broker rules are pinned`))
+    expect(strategyScorecardWording()).toMatch(new RegExp(`^98 of ${BROKER_RULE_IDS.length} broker rules are pinned`))
   })
 })

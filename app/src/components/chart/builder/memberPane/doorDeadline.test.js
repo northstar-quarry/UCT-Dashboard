@@ -101,10 +101,10 @@ describe('the door deadline, on the wall clock', () => {
   }, 120000)
 })
 
-describe('the door deadline reaches the walk no translation budget bounded (a growing window fold)', () => {
+describe('a growing window fold is built well inside the door deadline', () => {
   // ⭐ a window an `unshift` fills and a `while ... pop` bounds, reduced, guarding a drawing (the object pass resolves
-  // the guard): its fold is built by copying, and the copy doubles each slot (the running value appears in both
-  // arms), so its time grows as 2^slots with no Resolver step and no budget in it (`pine.js::tokensTicking`).
+  // the guard). ⚰️ Until engine 152 its fold doubled each slot (the running value stood in both arms), so its time grew
+  // as 2^slots with no Resolver step and no budget in it; one copy a slot now, and the deadline is never near.
   // Measured on a public script: most of a door call of minutes. Measured on a GitHub runner at 18 slots, 400 ms
   // budget: 415 ms with the tick, 2,493 ms without it (the fold ran on, then a Resolver check stopped it); 19 slots
   // doubles the second and leaves the first where it is.
@@ -115,13 +115,11 @@ describe('the door deadline reaches the walk no translation budget bounded (a gr
     'if close - open > avg', '    label.new(bar_index, high, "x")',
   ].join(LF)
 
-  it('a doubling window fold is stopped at the deadline, by name, within the slack', () => {
+  it('the window of 20 that ran on to the deadline is built, and drawn, within it', () => {
     memberView()
     __setMemberDoorBudgetForTests(400)
     const { value: d, ms } = timed(() => memberPaneDefinition({ source: WINDOW, id: 'u_door-window' }))
-    expect(d.ok).toBe(false)
-    expect(d.guard).toBe('pine:timeout')
-    expect(d.reason).toBe(doorTimeoutSentence(400))
+    expect(d.ok, d.reason).toBe(true)
     expect(ms).toBeLessThan(400 + 1500)
   }, 180000)
 })

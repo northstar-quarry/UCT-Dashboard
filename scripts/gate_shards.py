@@ -461,6 +461,8 @@ GATE_READ_PATHS = (
     # the same reasoning the parity corpus above is declared under.
     "tools/visual_conformance/probes",
     "docs/pine/target-scripts.json",
+    # plotWords.test.js checks its list of plot words against the reference's own names (engine 152)
+    "docs/pine/language-coverage-2026-11-02.json",
     "docs/formulas/GRAMMAR.md",
     "docs/plans/joystick/surface-matrix.md",
     "docs/plans/joystick/glass-acceptance-steps.md",

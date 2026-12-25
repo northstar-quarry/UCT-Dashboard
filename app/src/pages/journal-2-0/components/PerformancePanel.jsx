@@ -94,9 +94,10 @@ export default function PerformancePanel({ accountId, account }) {
 
   const btn = (activeIt) => ({
     padding: '4px 10px', fontSize: 12, fontWeight: 600, borderRadius: 6, cursor: 'pointer',
-    border: activeIt ? `1px solid ${GOLD}` : '1px solid var(--border, #333)',
-    background: activeIt ? 'rgba(201,168,76,0.12)' : 'transparent',
-    color: activeIt ? GOLD : 'var(--text-muted)',
+    border: `1px solid ${activeIt ? 'transparent' : 'var(--border, #333)'}`,
+    background: activeIt ? 'color-mix(in srgb, var(--text) 14%, transparent)' : 'transparent',
+    boxShadow: activeIt ? 'inset 0 -2px 0 var(--ut-gold)' : 'none',
+    color: activeIt ? 'var(--text-bright)' : 'var(--text-muted)',
   })
 
   return (
@@ -134,8 +135,8 @@ export default function PerformancePanel({ accountId, account }) {
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 12 }}>
         <Stat isPrivate label="$ P&L" value={moneySigned(data.dollarPnl)} tone={data.dollarPnl >= 0 ? 'pos' : 'neg'} />
-        <Stat isPrivate label="Net Deposits" value={money(data.netDeposits)} />
-        <Stat isPrivate label="Net Withdrawals" value={money(Math.abs(data.netWithdrawals || 0))} />
+        <Stat isPrivate label="Net deposits" value={money(data.netDeposits)} />
+        <Stat isPrivate label="Net withdrawals" value={money(Math.abs(data.netWithdrawals || 0))} />
         <Stat isPrivate label="Dividends" value={money(data.dividends)} />
         <Stat isPrivate label="Interest" value={moneySigned(data.interest)} tone={data.interest < 0 ? 'neg' : undefined} />
         <Stat isPrivate label="Fees" value={moneySigned(data.fees)} tone={data.fees < 0 ? 'neg' : undefined} />
@@ -145,10 +146,10 @@ export default function PerformancePanel({ accountId, account }) {
         <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap',
                       paddingTop: 4, borderTop: '1px solid var(--border, #2a2a2a)' }}>
           {account.brokerBuyingPower != null && (
-            <Stat isPrivate label="Buying Power" value={money(account.brokerBuyingPower)} />
+            <Stat isPrivate label="Buying power" value={money(account.brokerBuyingPower)} />
           )}
           <Stat isPrivate
-            label="Margin Used"
+            label="Margin used"
             value={money(brokerCash < 0 ? -brokerCash : 0)}
             tone={brokerCash < 0 ? 'neg' : undefined}
           />

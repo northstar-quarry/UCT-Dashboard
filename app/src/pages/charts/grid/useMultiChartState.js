@@ -16,6 +16,7 @@ const PREF_KEYS = ['multichart_state']
 import { beginPrefsOp } from '../../../lib/prefsSession'
 import {
   sanitizeState, sanitizeCellSettings, makeDefaultState, parseLayoutId, reconcileCells, makeLayout,
+  sanitizePage, DECKS_MAX, DECK_STEPS_MAX, AUTO_ADVANCE,
 } from './gridLayouts'
 import { readScopedField, writeScopedField } from '../presentation/devicePresentation'
 
@@ -156,8 +157,13 @@ export default function useMultiChartState(deviceClass = 'desktop') {
 
   // Per-cell updates preserve the identity of every untouched cell so the
   // React.memo'd GridChartCells only re-render the edited one.
+  // Interval sync (option E, owner 12-21): a NEW timeframe on one cell is written to every cell in the same apply.
   const updateCellAt = useCallback((index, nextCell) => {
-    apply(prev => ({ ...prev, cells: prev.cells.map((c, i) => (i === index ? nextCell : c)) }))
+    apply(prev => {
+      const tfChanged = prev.syncInterval && nextCell?.tf && nextCell.tf !== prev.cells[index]?.tf
+      if (tfChanged) return { ...prev, cells: prev.cells.map((c, i) => (i === index ? nextCell : (c.tf === nextCell.tf ? c : { ...c, tf: nextCell.tf }))) }
+      return { ...prev, cells: prev.cells.map((c, i) => (i === index ? nextCell : c)) }
+    })
   }, [apply])
 
   // Bulk fill (Groups mode). ONE apply() — never a loop of updateCellAt (that
@@ -202,9 +208,125 @@ export default function useMultiChartState(deviceClass = 'desktop') {
           })
         }
       }
-      return writeScopedField({ ...prev, cells, group: group || prev.group || null }, deviceClass, 'mode', 'grid')
+      // A group fill (Peer fill) takes the grid over from paging (owner 2026-12-23: the two never fight over the cells).
+      const paging = group ? { page: null, deck: null } : {}
+      return writeScopedField({ ...prev, cells, group: group || prev.group || null, ...paging }, deviceClass, 'mode', 'grid')
     })
   }, [apply, deviceClass])
+
+  // ── Paging (owner 2026-12-23): flip the grid through any list ──
+  // ONE apply per page turn: the pinned positions keep their cell (id, ticker, look); every other position takes the
+  // page's next symbol, reusing a cell whose ticker matches (no remount) and otherwise inheriting the slot's timeframe and
+  // chart style, exactly as fillCells does. `layout` (a deck step) resizes the grid in the same write.
+  const fillPage = useCallback((syms, { at = 0, layout = null, page = null } = {}) => {
+    apply(prev => {
+      const lay = parseLayoutId(layout || prev.layout)
+      const base = reconcileCells(prev.cells, lay.cellCount)
+      const nextPage = sanitizePage({ ...(prev.page || {}), ...(page || {}), at }, lay.cellCount)
+      if (!nextPage) return prev
+      const pins = new Set(nextPage.pins)
+      const want = (Array.isArray(syms) ? syms : []).map(x => (typeof x === 'string' ? x.trim().toUpperCase() : null)).filter(Boolean)
+      const pool = new Map()
+      base.forEach((c, i) => { if (!pins.has(i) && c.sym && !pool.has(c.sym)) pool.set(c.sym, c) })
+      const used = new Set()
+      let k = 0
+      const cells = base.map((at0, i) => {
+        if (pins.has(i)) return at0
+        const sym = want[k++] || null
+        const match = sym ? pool.get(sym) : null
+        if (match && !used.has(match.id)) { used.add(match.id); return { ...match, sym } }
+        return { id: Math.random().toString(36).slice(2, 8), sym, tf: at0?.tf || 'D', chartType: at0?.chartType || null, ...withSettings(at0) }
+      })
+      return writeScopedField({ ...prev, layout: lay.id, cells, page: nextPage, groupsMode: false, group: null }, deviceClass, 'mode', 'grid')
+    })
+  }, [apply, deviceClass])
+
+  /** Start flipping through `src` (a new list starts at its first page; a deck run keeps going). */
+  const startPaging = useCallback((src, { sort = null, keepDeck = false } = {}) => {
+    apply(prev => {
+      const page = sanitizePage({ src, at: 0, sort: sort || prev.page?.sort || 'list', pins: prev.page?.pins || [], map: prev.page?.map }, parseLayoutId(prev.layout).cellCount)
+      return { ...prev, page, groupsMode: false, group: null, ...(keepDeck ? {} : { deck: null }) }
+    })
+  }, [apply])
+
+  const setPageField = useCallback((patch) => {
+    apply(prev => (prev.page ? { ...prev, page: sanitizePage({ ...prev.page, ...patch }, parseLayoutId(prev.layout).cellCount) } : prev))
+  }, [apply])
+
+  const stopPaging = useCallback(() => {
+    apply(prev => ({ ...prev, page: null, deck: null }))
+  }, [apply])
+
+  const togglePin = useCallback((index) => {
+    apply(prev => {
+      if (!prev.page) return prev
+      const pins = prev.page.pins.includes(index) ? prev.page.pins.filter(i => i !== index) : [...prev.page.pins, index]
+      return { ...prev, page: sanitizePage({ ...prev.page, pins }, parseLayoutId(prev.layout).cellCount) }
+    })
+  }, [apply])
+
+  // ── Decks: a saved routine of pages, each with its own list, grid size and sort ──
+  const stepOf = (prev) => (prev.page ? { src: prev.page.src, layout: prev.layout, sort: prev.page.sort } : null)
+  const saveDeck = useCallback((name) => {
+    const id = Math.random().toString(36).slice(2, 10)
+    apply(prev => {
+      const step = stepOf(prev)
+      if (!step || (prev.decks || []).length >= DECKS_MAX) return prev
+      const decks = [...(prev.decks || []), { id, name: (name || '').trim().slice(0, 60) || 'My deck', steps: [step] }]
+      return { ...prev, decks, deck: { id, step: 0, auto: 0 } }
+    })
+    return id
+  }, [apply])
+
+  const editDeck = useCallback((id, fn) => {
+    apply(prev => {
+      const decks = (prev.decks || []).map(d => (d.id === id ? fn(d, prev) : d)).filter(d => d && d.steps.length)
+      const run = prev.deck && decks.find(d => d.id === prev.deck.id)
+        ? { ...prev.deck, step: Math.min(prev.deck.step, decks.find(d => d.id === prev.deck.id).steps.length - 1) } : null
+      return { ...prev, decks, deck: run }
+    })
+  }, [apply])
+
+  // Adding the list on screen makes it the step the deck is on, so the deck carries on from there.
+  const addDeckStep = useCallback((id) => {
+    editDeck(id, (d, prev) => {
+      const step = stepOf(prev)
+      return step && d.steps.length < DECK_STEPS_MAX ? { ...d, steps: [...d.steps, step] } : d
+    })
+    apply(prev => {
+      const d = (prev.decks || []).find(x => x.id === id)
+      return d && prev.deck?.id === id ? { ...prev, deck: { ...prev.deck, step: d.steps.length - 1 } } : prev
+    })
+  }, [editDeck, apply])
+  const removeDeckStep = useCallback((id, i) => editDeck(id, d => ({ ...d, steps: d.steps.filter((_, j) => j !== i) })), [editDeck])
+  const moveDeckStep = useCallback((id, i, dir) => editDeck(id, d => {
+    const j = i + dir
+    if (j < 0 || j >= d.steps.length) return d
+    const steps = [...d.steps];[steps[i], steps[j]] = [steps[j], steps[i]]
+    return { ...d, steps }
+  }), [editDeck])
+  const renameDeck = useCallback((id, name) => editDeck(id, d => ({ ...d, name: (name || '').trim().slice(0, 60) || d.name })), [editDeck])
+  const deleteDeck = useCallback((id) => editDeck(id, () => null), [editDeck])
+
+  /** Run a deck from `step` (its list, grid size and sort). The grid fills when the pager has resolved the list. */
+  const runDeck = useCallback((id, step = 0) => {
+    apply(prev => {
+      const d = (prev.decks || []).find(x => x.id === id)
+      if (!d) return prev
+      const i = Math.max(0, Math.min(d.steps.length - 1, step))
+      const st = d.steps[i]
+      const lay = parseLayoutId(st.layout)
+      const page = sanitizePage({ src: st.src, at: 0, sort: st.sort, pins: [], map: prev.page?.map }, lay.cellCount)
+      return writeScopedField({
+        ...prev, layout: lay.id, cells: reconcileCells(prev.cells, lay.cellCount), page,
+        groupsMode: false, group: null, deck: { id, step: i, auto: prev.deck?.id === id ? prev.deck.auto : 0 },
+      }, deviceClass, 'mode', 'grid')
+    })
+  }, [apply, deviceClass])
+
+  const setDeckAuto = useCallback((sec) => {
+    apply(prev => (prev.deck ? { ...prev, deck: { ...prev.deck, auto: AUTO_ADVANCE.includes(sec) ? sec : 0 } } : prev))
+  }, [apply])
 
   // Verbatim board restore (Undo): unlike fillCells (which rebuilds cells from
   // bare syms — discarding per-cell tf + chart style), this reapplies the exact
@@ -251,11 +373,26 @@ export default function useMultiChartState(deviceClass = 'desktop') {
     apply(prev => ({ ...prev, syncTimeRange: !!on }))
   }, [apply])
 
+  // Turning interval sync ON lines every chart up on the first chart's timeframe at once.
+  const setSyncInterval = useCallback((on) => {
+    apply(prev => {
+      if (!on) return { ...prev, syncInterval: false }
+      const tf = prev.cells[0]?.tf
+      return { ...prev, syncInterval: true, cells: tf ? prev.cells.map(c => (c.tf === tf ? c : { ...c, tf })) : prev.cells }
+    })
+  }, [apply])
+
+  // Owner 2026-12-23: chart-settings sync. Turning it back ON adopts the worked chart's look for all (MultiChartGrid).
+  const setSyncSettings = useCallback((on) => {
+    apply(prev => ({ ...prev, syncSettings: !!on }))
+  }, [apply])
+
   const setGroupsMode = useCallback((on) => {
     // The toggle IS the scanning gate. Turning it OFF also clears the loaded
     // group so the heat header + badges drop and the grid becomes plain manual
     // (the charts themselves stay — you keep what you were looking at).
-    apply(prev => ({ ...prev, groupsMode: !!on, ...(!on ? { group: null } : {}) }))
+    // Peer fill ON takes the grid from paging (owner 2026-12-23): typing a ticker fills peers, not the next page.
+    apply(prev => ({ ...prev, groupsMode: !!on, ...(!on ? { group: null } : { page: null, deck: null }) }))
   }, [apply])
 
   // Apply a saved multichart template ({kind:'multichart', layout, cells}).
@@ -263,19 +400,25 @@ export default function useMultiChartState(deviceClass = 'desktop') {
     const l = tpl?.layout
     if (!l || l.kind !== 'multichart') return
     apply(prev => {
-      const s = sanitizeState({ layout: l.layout, cells: l.cells, syncCrosshair: prev.syncCrosshair, syncTimeRange: prev.syncTimeRange, group: l.group })
+      // A grid saved with its setup (option E) brings its sync choices back; an older save keeps the member's current ones.
+      const pick = (k) => (typeof l[k] === 'boolean' ? l[k] : prev[k])
+      const s = sanitizeState({ layout: l.layout, cells: l.cells, syncCrosshair: pick('syncCrosshair'), syncTimeRange: pick('syncTimeRange'), syncInterval: pick('syncInterval'), syncSettings: pick('syncSettings'), group: l.group })
       // A saved Group board comes back in scanning mode; a plain saved grid does not.
       // ⛔ `...prev` first: a template replaces the BOARD, never the device
       // scoping. Rebuilding from `{mode, ...s}` dropped `presentation`, which
       // would silently clear every other device's branch on apply.
-      return writeScopedField({ ...prev, ...s, groupsMode: !!s.group }, deviceClass, 'mode', 'grid')
+      // A saved grid that pages opens on its list's first page; one that does not stops paging.
+      const page = l.page?.src ? sanitizePage({ ...l.page, at: 0 }, parseLayoutId(s.layout).cellCount) : null
+      return writeScopedField({ ...prev, ...s, decks: prev.decks || [], page, deck: null, groupsMode: typeof l.groupsMode === 'boolean' ? (l.groupsMode || !!s.group) : !!s.group }, deviceClass, 'mode', 'grid')
     })
   }, [apply, deviceClass])
 
   return {
     state, hydrated,
     settingsOpen, setSettingsOpen, maxId, setMaxId,
-    enterGrid, exitGrid, applyCustomLayout, updateCellAt, setSyncCrosshair, setSyncTimeRange, setGroupsMode, applyGridTemplate,
+    enterGrid, exitGrid, applyCustomLayout, updateCellAt, setSyncCrosshair, setSyncTimeRange, setSyncInterval, setSyncSettings, setGroupsMode, applyGridTemplate,
     fillCells, restoreCells, setGroup, clearGroup, flushSave, snapshot, restoreSnapshot,
+    fillPage, startPaging, setPageField, stopPaging, togglePin,
+    saveDeck, addDeckStep, removeDeckStep, moveDeckStep, renameDeck, deleteDeck, runDeck, setDeckAuto,
   }
 }

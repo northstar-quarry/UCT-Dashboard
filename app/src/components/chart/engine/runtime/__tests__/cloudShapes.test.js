@@ -170,8 +170,11 @@ describe('lengths, looks back and loops', () => {
     expect(avg).toEqual(avgOf)
     expect(top).toEqual(topOf)
   })
-  it('… but not where the call runs on some bars only', () => {
-    expect(why(`${PICK}h() =>\n    [n, x] = pick()\n    if close > open\n        ta.pivothigh(high, n, n)\n    else\n        0\nplot(h())`)).toMatch(/runtime:history-dynamic-offset/)
+  it('… and where the call runs on some bars only it is the pivot of the runs of that size (engine 152)', () => {
+    const f = (n) => `${PICK}h() =>\n    [n, x] = pick()\n    if close > open\n        ta.pivothigh(high, ${n})\n    else\n        0\nplot(h())`
+    const [moving] = cols(f('n, n'))
+    expect(moving).toEqual(cols(f('2, 2'))[0])
+    expect(moving.some((v) => v > 0)).toBe(true)
   })
   it('`bar_index[n]` in a loop of a function is what the call saw n bars back', () => {
     const f = 'f() =>\n    r = 0.0\n    if bar_index > 3\n        for i = 0 to 2\n            r := r * 100 + bar_index[i]\n    r\n'
@@ -235,9 +238,10 @@ describe('time', () => {
     expect(c).toEqual(d)
     expect(a[5]).toBe(BARS[4].t * 1000)
   })
-  it('… sixteen bars to come, and two of the timeframe\'s, are not read', () => {
-    expect(why('plot(time("D", -16))')).toMatch(/as far as it was read/)
-    expect(why('plot(time("D", 1, 2))')).toMatch(/as far as it was read/)
+  it('… a bar to come is read (`engine149.vendor.test.js`), and one of the timeframe\'s beside it (`hist-check-582`, replayed in `requestHelpers.test.js`), of two weeks it is not', () => {
+    expect(why('plot(time("D", -1))')).toBeNull()
+    expect(why('plot(time("D", 1, 2))')).toBeNull()
+    expect(why('plot(time("2W", 1, 2))')).not.toBeNull()
   })
   it('a timeframe an `if` chose is that timeframe', () => {
     const [chosen, written] = cols('tf = if input.bool(true)\n    "W"\nelse\n    "M"\nplot(timeframe.change(tf) ? 1 : 0)\nplot(timeframe.change("W") ? 1 : 0)')

@@ -249,13 +249,16 @@ describe('⭐ v6 array.every / array.some — "zero values are considered false,
     expect(s1).toEqual(per(() => 1))
     expect(s0).toEqual(per(() => 0))
   })
-  it('⛔ an empty array and a pre-v6 script stop by name (W6-A1)', () => {
-    expect(() => runPine('array<bool> e = array.new_bool()\nplot(array.every(e) ? 1 : 0)')).toThrow(/array\.every of an empty array.*W6-A1/)
-    expect(() => runPine('array<bool> a = array.from(close > 0)\nplot(array.every(a) ? 1 : 0)', 5)).toThrow(/older than v6.*W6-A1/)
+  // ⚰️ both stopped by name (W6-A1) until TradingView was read: `hist-check-551` (v5), `hist-check-554` (v6)
+  it('of an empty array both are false, and a v5 script has them too', () => {
+    for (const v of [5, 6]) {
+      expect(runPine('array<bool> e = array.new_bool()\nplot(array.every(e) ? 1 : 0)\nplot(array.some(e) ? 1 : 0)', v)).toEqual([per(() => 0), per(() => 0)])
+      expect(runPine('array<bool> a = array.from(close > 0)\nplot(array.every(a) ? 1 : 0)', v)).toEqual([per(() => 1)])
+    }
   })
-  it('⛔ a sized bool array starts false (engine 145, `hist-check-217` a9); before v6 that fill is unmeasured and never read', () => {
+  it('a sized bool array starts false in v6 (engine 145, `hist-check-217` a9) and `na` before it (engine 149, `hist-check-265`)', () => {
     expect(runPine('array<bool> a = array.new_bool(3)\nplot(array.every(a) ? 1 : 0)')).toEqual([per(() => 0)])
-    expect(() => runPine('a = array.from(close)\nb = array.new_bool(1)\nplot(array.covariance(a, b))', 5)).toThrow(/array\.covariance reads an element/)
+    expect(runPine('a = array.new_bool(2)\nplot(na(array.get(a, 1)) ? 1 : 0)', 5)).toEqual([per(() => 1)])
   })
 })
 

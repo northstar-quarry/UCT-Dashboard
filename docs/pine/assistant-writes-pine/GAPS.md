@@ -10,13 +10,6 @@ what the engine said. A row leaves this file by itself the day the engine serves
 
 This file holds capabilities only: no member's request, no answer and no count from any live round.
 
-## What a script can show
-
-| a member cannot get | what the engine says | refused as | probe |
-|---|---|---|---|
-| Up and down arrows in their own colours (plotarrow) | this script is not drawn: TradingView draws a `plotarrow` as up and down arrows at its positive and negative values, which this chart does not draw yet, so it is not drawn as a line of its value | `pine:plotarrow-not-drawn` | `plotarrow-colours` |
-| Candles drawn from computed values (Heikin Ashi, plotcandle) | this script is not drawn: `Heikin Ashi` is not drawn: it does not write `wickcolor =`, and TradingView's default for it is not captured. Nothing is drawn for it rather than a guess. | `pine:candle-not-drawn` | `plotcandle` |
-
 ## Drawings
 
 | a member cannot get | what the engine says | refused as | probe |
@@ -38,7 +31,7 @@ This file holds capabilities only: no member's request, no answer and no count f
 
 ## Probes the engine serves today
 
-Asked the same way, and not a gap: `hline` (a horizontal level drawn with hline), `untitled-fill-anchor` (a shaded area between two plots that have no title), `plotbar` (bars in the chart's own prices, coloured by a rule (plotbar)), `plotbar-computed` (bars drawn from computed values (plotbar)), `vwap-deviation-bands` (vWAP with its own standard deviation bands), `regression-channel-deviation` (a regression channel whose bands are the deviation around the line), `schaff-trend-cycle` (the Schaff Trend Cycle in its published two-stage form), `rsi-divergence-pivots` (a divergence between price and an oscillator, read pivot to pivot), `regression-channel-residual` (a regression channel whose bands are the deviation of price around the line), `zigzag-lines` (a zigzag that joins swing highs and lows with lines), `volume-profile-boxes` (a volume profile: volume stacked by price level, drawn sideways), `zones-extended-right` (zones as boxes that start at a past bar and extend to the right), `linefill` (a shaded area between two drawn lines (linefill)), `polyline` (a free shape drawn through many points (polyline)), `matrix` (a calculation that needs a matrix), `map` (a calculation that needs a key-value map), `varip` (a value that updates inside the forming bar (varip)), `method-definition` (a user-defined method), `input-text-area` (a multi-line text setting (input.text_area)).
+Asked the same way, and not a gap: `hline` (a horizontal level drawn with hline), `untitled-fill-anchor` (a shaded area between two plots that have no title), `plotarrow-colours` (up and down arrows in their own colours (plotarrow)), `plotcandle` (candles drawn from computed values (Heikin Ashi, plotcandle)), `plotbar` (bars in the chart's own prices, coloured by a rule (plotbar)), `plotbar-computed` (bars drawn from computed values (plotbar)), `vwap-deviation-bands` (vWAP with its own standard deviation bands), `regression-channel-deviation` (a regression channel whose bands are the deviation around the line), `schaff-trend-cycle` (the Schaff Trend Cycle in its published two-stage form), `rsi-divergence-pivots` (a divergence between price and an oscillator, read pivot to pivot), `regression-channel-residual` (a regression channel whose bands are the deviation of price around the line), `zigzag-lines` (a zigzag that joins swing highs and lows with lines), `volume-profile-boxes` (a volume profile: volume stacked by price level, drawn sideways), `zones-extended-right` (zones as boxes that start at a past bar and extend to the right), `linefill` (a shaded area between two drawn lines (linefill)), `polyline` (a free shape drawn through many points (polyline)), `matrix` (a calculation that needs a matrix), `map` (a calculation that needs a key-value map), `varip` (a value that updates inside the forming bar (varip)), `method-definition` (a user-defined method), `input-text-area` (a multi-line text setting (input.text_area)).
 
 ## The probes
 

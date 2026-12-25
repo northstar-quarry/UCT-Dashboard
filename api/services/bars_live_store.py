@@ -4412,6 +4412,13 @@ def start() -> None:
     except Exception as e:  # noqa: BLE001
         _log.warning("[bars-live] derive peer start failed: %s", e)
     try:
+        # (2026-12-24, class D) a 15m / 30m / 60m stored while forming is rebuilt from its base once the stream proves
+        # the base complete: its own thread, started only when BARS_SETTLED_INTRADAY is not off
+        from api.services import bars_settled_intraday as _settled
+        _settled.start()
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-live] settled-intraday start failed: %s", e)
+    try:
         from api.services import pack_reconcile as _reconcile
         _reconcile.start_loop()                      # (2026-12-17) its own loop, never behind the settle loop's passes
     except Exception as e:  # noqa: BLE001

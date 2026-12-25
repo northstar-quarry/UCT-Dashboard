@@ -1,0 +1,114 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Engine 153: the past of a value wherever it is read, plot handles behind `var`, worked-out lengths, and the reason a member reads (hist-check-525, 526).",
+ "mutants": [
+  {
+   "id": "PA-1",
+   "mutant": "the past of a strategy value or a request read in a block is kept where the block is, which has no place for one",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (!rootLine.pasts.has(node.name)) {\n      const hoisted = aboveRootLine(() => hoistCommittedSeries(node, scope, label))\n",
+   "to": "    if (!rootLine.pasts.has(node.name)) {\n      const hoisted = hoistCommittedSeries(node, scope, label)\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153.test.js src/components/chart/engine/runtime/__tests__/brokerValueHistory.test.js",
+   "expectRed": "in an `if`"
+  },
+  {
+   "id": "PA-2",
+   "mutant": "a function that reads `strategy.position_size[1]` is refused",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "            ? { slot: frameBarIndexCopy(node.arg.tok || node.tok, node.arg.name, () => lowerExpr(node.arg, scope)) }\n",
+   "to": "            ? null\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/brokerValueHistory.test.js",
+   "expectRed": "in a function"
+  },
+  {
+   "id": "PA-3",
+   "mutant": "`strategy.equity` handed to an average is taken for a record field",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "srcNode.name.indexOf('.') > 0 && !brokerSeriesName(srcNode)\n",
+   "to": "srcNode.name.indexOf('.') > 0\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/brokerValueHistory.test.js",
+   "expectRed": "handed to an average"
+  },
+  {
+   "id": "PA-4",
+   "mutant": "a strategy value's past is read as any name of the run, without the rule for fills that land after the run",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        if (readsBesidesBroker(node.arg, scope)) {\n",
+   "to": "        if (readsSlot(node.arg, scope)) {\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/brokerValueHistory.test.js",
+   "expectRed": "fills can land after"
+  },
+  {
+   "id": "PA-5",
+   "mutant": "a block chosen by a setting has no place for the past of an expression",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(!atObjectDoor && (steadyBlock || perRunHere(",
+   "to": "(!atObjectDoor && (perRunHere(",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153.test.js",
+   "expectRed": "if true"
+  },
+  {
+   "id": "PA-6",
+   "mutant": "`var p = plot(...)` loses the plot",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    if (STATE_KEYWORDS.has(word) && !heldPlotHandle(toks)) {\n",
+   "to": "    if (STATE_KEYWORDS.has(word)) {\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153.test.js",
+   "expectRed": "its line and the band"
+  },
+  {
+   "id": "PA-7",
+   "mutant": "a script that draws is told it declares nothing a chart can draw",
+   "file": "app/src/components/chart/builder/memberPane/decisiveReason.js",
+   "from": "const saysNothing = (guard, reason) => guard === 'pine:no-output' || (!guard && reason === NOTHING_TO_DRAW)\n",
+   "to": "const saysNothing = (guard) => guard === 'pine:no-output'\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/decisiveReason.test.js",
+   "expectRed": "reads what stops its drawing"
+  },
+  {
+   "id": "PA-8",
+   "mutant": "the member reads the name of our own capture file",
+   "file": "app/src/components/chart/builder/memberPane/decisiveReason.js",
+   "from": "  if (/^lower-tf:/.test(code)) return smallerBars(code, s)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/decisiveReason.test.js",
+   "expectRed": "smaller bars"
+  },
+  {
+   "id": "PA-9",
+   "mutant": "a colour's past in a block",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(holdsText(value, scope) || holdsColour(value, scope) || enumOf(value, scope) !== null)",
+   "to": "(holdsText(value, scope) || enumOf(value, scope) !== null)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153.test.js",
+   "expectRed": "a colour in an"
+  },
+  {
+   "id": "PA-10",
+   "mutant": "`ta.mom(close, n - 1)` answers no line",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "(bare === 'vwma' || bare === 'mom' || bare === 'roc')",
+   "to": "(bare === 'vwma' || bare === 'roc')",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153.test.js",
+   "expectRed": "ta.mom"
+  },
+  {
+   "id": "PA-11",
+   "mutant": "a strategy value's past at a loop's counter is refused",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "brokerHistoryAt = offAt\n          let hb\n          try { hb = foldOffset(node.n, offAt, scope) } catch (err) {\n",
+   "to": "brokerHistoryAt = offAt\n          let hb\n          try { hb = foldOffset(node.n, offAt, scope) } catch (err) {\n            if (err) throw err\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/brokerValueHistory.test.js",
+   "expectRed": "loop's counter"
+  },
+  {
+   "id": "PA-12",
+   "mutant": "another symbol's past in a loop has no place to be kept",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const hoisted = rootNamePast(node.arg, scope, 'request history') || hoistCommittedSeries(",
+   "to": "const hoisted = hoistCommittedSeries(",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153.test.js",
+   "expectRed": "beside a list"
+  }
+ ]
+}

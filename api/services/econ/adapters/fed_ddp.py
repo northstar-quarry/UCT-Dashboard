@@ -42,6 +42,7 @@ Board is retiring the Data Download Program (DDP) -- see
               absent they are DERIVED from the registry ``units.raw`` (see
               ``expected_identity``).
   latest_n    periods returned in latest mode (default by frequency)
+  no_data_from  the every-day twin read when the Board stops filling this one
 
 IDENTITY VALIDATION (fail closed, MalformedPayload): the requested mnemonic must
 be present (in the requested dataset if given); unit, multiplier and currency
@@ -63,6 +64,12 @@ Non-daily ND rows stay ``None`` (a stated missing period). Keeping the holiday
 row placed a null at the prior business day's availability time, where it won
 the same-date collapse and masked the real value (481 UST10Y2Y points, 548
 breaks in the 2026-09-29 harness).
+
+THE BOARD CAN ALSO STOP FILLING A BUSINESS-DAY SERIES. ``RIFSPBLP_N.B`` (prime rate)
+reads ND for every day after 2026-12-14 while its every-day twin ``RIFSPBLP_N.D``, in
+the same file, and the H.15 page carry the value. ``params.no_data_from`` names the
+twin: see ``fill_tail``. The two agree on all 18,190 days they both state (file of
+2026-12-23).
 
 Periods come from the registry frequency: D -> the day; W -> the 7-day week
 ending on the stated date (H.4.1 Wednesday); M/Q/A -> the calendar period that
@@ -134,6 +141,16 @@ def mnemonic_of(spec: SeriesSpec) -> str:
     if not s:
         raise MalformedPayload(f"{spec.symbol}: fed_ddp params.series missing")
     return s
+
+
+def twin_of(spec: SeriesSpec) -> Optional[str]:
+    """``params.no_data_from``: the every-day series that states the same rate."""
+    return str(spec.params.get("no_data_from") or "").strip() or None
+
+
+def wanted_of(specs: Iterable[SeriesSpec]) -> set[str]:
+    """Every mnemonic a request reads, twins included."""
+    return {m for s in specs for m in (mnemonic_of(s), twin_of(s)) if m}
 
 
 def dataset_of(spec: SeriesSpec) -> Optional[str]:
@@ -434,6 +451,32 @@ def is_no_data(raw: Any, status: Optional[str] = None) -> bool:
     return status is None and str(raw if raw is not None else "").strip().upper() == NO_DATA
 
 
+def fill_tail(spec: SeriesSpec, series: dict, parsed: dict) -> dict:
+    """The business days the Board left ND after the series' last value, read from its twin (``params.no_data_from``).
+
+    Only when the twin is in the same payload, has the same identity and states the same last value; only two
+    business days or more (one alone can be Good Friday); never a row the Board filled, never an older gap.
+    """
+    mn = twin_of(spec)
+    twin = (parsed.get((series["meta"].get("dataset") or "", mn)) or parsed.get(mn)) if mn else None
+    if twin is None or check_identity(spec, twin["meta"]):
+        return series
+    rows = list(series["rows"])
+    held = {str(r[0]): r for r in twin["rows"] if parse_value(r[1], r[2] if len(r) > 2 else None) is not None}
+    last = max((i for i, r in enumerate(rows) if not is_no_data(r[1], r[2] if len(r) > 2 else None)), default=None)
+    if last is None:
+        return series
+    value = [parse_value(r[1], r[2] if len(r) > 2 else None) for r in (rows[last], held.get(str(rows[last][0]), ("", None)))]
+    if value[0] is None or value[0] != value[1]:
+        return series
+    gap = [i for i in range(last + 1, len(rows)) if timeutil.is_business_day(rows[i][0]) and str(rows[i][0]) in held]
+    if len(gap) < 2:
+        return series
+    for i in gap:
+        rows[i] = held[str(rows[i][0])]
+    return {**series, "rows": rows}
+
+
 def to_obs(spec: SeriesSpec, series: dict) -> list[RawObs]:
     out: dict[str, RawObs] = {}
     for row in series["rows"]:
@@ -619,7 +662,8 @@ class FedDdpAdapter(BaseAdapter):
     @staticmethod
     def request_key(transport: str, release: str, package: str, specs: list[SeriesSpec], mode: str,
                     start: Optional[date], end: Optional[date]) -> str:
-        mns = ",".join(sorted(mnemonic_of(s) for s in specs))
+        # the twins too: a file last read without them must be read again, not answered "unchanged"
+        mns = ",".join(sorted(wanted_of(specs)))
         span = "latest" if mode == "latest" else f"{start or ''}..{end or ''}"
         return f"fed_ddp:{transport}:{release}:{package or '-'}:{mns}:{span}"
 
@@ -686,10 +730,10 @@ class FedDdpAdapter(BaseAdapter):
             resp = self._get(http, self.url_for(transport, release), ckey)
             if resp.not_modified:
                 return self.make_result(rk, [], resp=resp)
-            parsed = parse_sdmx_zip(resp.content, {mnemonic_of(s) for s in specs})
+            parsed = parse_sdmx_zip(resp.content, wanted_of(specs))
         obs: list[RawObs] = []
         for s in specs:
-            rows = to_obs(s, select_series(parsed, s))
+            rows = to_obs(s, fill_tail(s, select_series(parsed, s), parsed))
             obs.extend(self._window(rows, mode, start, end, n if mode == "latest" else None))
         if ckey:
             # validators are stored only AFTER the payload parsed and every requested series
