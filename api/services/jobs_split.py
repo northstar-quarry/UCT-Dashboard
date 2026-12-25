@@ -150,12 +150,19 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "api.services.support_digest:start_in_jobs",
         "the support inbox's 08:00 ET digest and 16:30 ET overdue alarm: on a weekday, two auth.db reads, one Discord "
         "post and a push per admin, once per ET day by a row in auth.db (support_digest_runs); no request path reads "
-        "anything this process holds (the admin's own digest is built live from the same tables)"),
+        "anything this process holds (the admin's own digest is built live from the same tables); and the 03:00 ET "
+        "delete of report pictures 180 days after their conversation closed (rows in auth.db and files on the shared "
+        "volume, read by request paths on every call)"),
     # 2026-12-24: a NEW task, born here.
     "split_read_scale": (
         "api.services.split_read_scale:start_in_jobs",
         "the nightly proof of which stored days are on the scale of before a split: it reads bars.db and writes only "
         "<DATA_DIR>/split_read_scale.json (atomic), which the store's read door looks at once a minute in every process"),
+    # 2026-12-25: 10 million rows in 12 minutes on the leader, beside every member request, for over an hour a day.
+    "darkpool_flatfile": (
+        "api.darkpool_flatfile_jobs:start_in_jobs",
+        "every stock's dark-pool prints from the vendor's day file, in a child process of the jobs process: it writes "
+        "darkpool.db only (SQLite, WAL), which every reader reads on every call or on a change of its row count"),
 }
 
 #: Tasks that move BY CODE (2026-12-08): with the jobs process on (WEB_JOBS_PROCESS=1) each of these runs there as if
@@ -164,7 +171,7 @@ MOVABLE: dict[str, tuple[str, str]] = {
 MOVED_BY_DEFAULT: tuple[str, ...] = ("company_news_fmp", "market_tide_rth_warm", "theme_index_prewarm", "breadth_live_tip",
                                       "j2_excursion_catchup", "earnings_live",
                                       "earnings_pack", "scan_sweep", "tweet_own_pages", "support_digest",
-                                      "split_read_scale")
+                                      "split_read_scale", "darkpool_flatfile")
 
 #: True in the jobs process only (api/jobs_main.py sets it before any starter runs).
 in_jobs_process = False

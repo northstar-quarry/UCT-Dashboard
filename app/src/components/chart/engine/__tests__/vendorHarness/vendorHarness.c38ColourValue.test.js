@@ -46,23 +46,13 @@ describe('C38 — vw-gradient: a colour component is a column', () => {
     const { verdict, integrity } = gradeCapture(joinedFromListing(cap, { control: CONTROL }))
     expect(integrity.ok, (integrity.errors || []).join('; ')).toBe(true)
     const matched = verdict.plots.filter((p) => p.verdict === 'MATCH').map((p) => p.title)
-    // R-P (2026-10-01): the pane's ceiling is TradingView's 64, so every non-constant row is
-    // carried and graded - 17 MATCH (was the first 12 under the old ceiling).
-    expect(matched).toEqual(TITLES.filter((t) => !CONSTANT_ROWS.includes(t)))
-    expect(matched).toHaveLength(17)
+    // R-P (2026-10-01): the pane's ceiling is TradingView's 64, so every row is carried and graded: all 23 since engine 152
+    // draws the constant ones too (17 before, the first 12 under the old ceiling).
+    expect(matched).toEqual(TITLES)
+    expect(matched).toHaveLength(23)
     for (const t of matched) {
       expect(plotOf(verdict, t).stats.matching, t).toBe(300)
       expect(plotOf(verdict, t).warmupBars, t).toBe(0)
-    }
-    // the rest are not WRONG: a constant row is hidden by the pane's rule (its values still agree)
-    for (const p of verdict.plots.filter((x) => x.verdict !== 'MATCH')) {
-      expect(p.verdict, p.title).toBe('INCONCLUSIVE')
-      if (CONSTANT_ROWS.includes(p.title)) {
-        expect(p.reason, p.title).toMatch(/hidden \(constant\)/)
-        expect(p.stats.matching, p.title).toBe(300)
-      } else {
-        expect(p.reason, p.title).toMatch(/did not carry this output/)
-      }
     }
   })
 

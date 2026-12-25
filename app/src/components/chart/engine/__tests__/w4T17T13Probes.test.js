@@ -89,9 +89,9 @@ function d1Rows(file) {
 
 describe('W4-D1 baseline: ours today (the captures settle which of these are RIGHT)', () => {
   // ⭐ CAPTURED 2026-12-12: every division is cut to a whole number in v4, v5 and v6 alike, and every row but one builds
-  // (values: `runtime/__tests__/fracLength.test.js`). R02, `close[21 / 2 + 1]` written with bare numbers, is still refused.
+  // (values: `runtime/__tests__/fracLength.test.js`). R02, `close[21 / 2 + 1]` written with bare numbers, reads 11 bars back since engine 153.
   const FOLDS = {
-    R01: 'ok', R02: 'pine:offset-literal', R03: 'ok', R04: 'ok', R05: 'ok',
+    R01: 'ok', R02: 'ok', R03: 'ok', R04: 'ok', R05: 'ok',
     R06: 'ok', R07: 'ok', R08: 'ok', R09: 'ok', R10: 'ok',
   }
   it('v4 and v5 rows', () => {

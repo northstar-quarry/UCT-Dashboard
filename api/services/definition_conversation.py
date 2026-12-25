@@ -16577,10 +16577,12 @@ JS_STEP_FLAGS = (
     "in_view_repaired", "in_view_said",
     "dropped_line_clean",                              # (2026-12-24) `door_dropped_settings`
     "literal_names",                                   # (2026-12-24) `door_literal_names`
+    "sizing_repaired", "sizing_said",                  # (2026-12-25) `door_trade_sizing`
     "cluster_count_repaired", "cluster_count_said",    # (2026-12-25) `door_cluster_count`
     "blanket_settings_cut",                            # (2026-12-24) `reply_claims.blanket_settings_cut`
     "alpha_mended",
     "edit_propagated", "edit_unpropagated_said",
+    "threw_repair", "threw_kept_draft", "threw_said",
     "title_kept",
 )
 
@@ -16994,6 +16996,11 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
     picture_said = {k: trace[k] for k in PICTURE_TRACE_KEYS if k in trace}
     if picture_said and isinstance(result.get("usage"), dict):
         result["usage"]["picture"] = picture_said
+    # (2026-12-25, speed census) what started the turn's self-check repair and whether its program shipped: closed codes
+    from api.services import door_repair_record   # noqa: PLC0415 -- read where it is used
+    repair_said = door_repair_record.said(trace)
+    if repair_said and isinstance(result.get("usage"), dict):
+        result["usage"]["repair"] = repair_said
     logged = _record_turn(user_id, conversation_id, result, admin=admin, message=message,
                           latency_ms=latency_ms, learned=trace)
     data_gap_filed(result, logged)                                     # ⭐⭐ H3: the data request is that row
@@ -21112,7 +21119,8 @@ def _converse_kept(message: Any, **kwargs: Any) -> Dict[str, Any]:
     kept: List[Dict[str, Any]] = []
     token = _SPEC_KEPT.set(kept)
     try:
-        result = _converse_turn(message, **kwargs)
+        with door_self_verify.one_turn():          # (2026-12-25) a second timed-out check of the turn is not waited for
+            result = _converse_turn(message, **kwargs)
     finally:
         _SPEC_KEPT.reset(token)
     if kept and not (isinstance(result, Mapping) and result.get("ok")):

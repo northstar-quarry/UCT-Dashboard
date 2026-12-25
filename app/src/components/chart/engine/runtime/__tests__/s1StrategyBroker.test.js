@@ -243,7 +243,7 @@ describe('⭐⭐ version, declaration and `when` [B-DEFAULTS] [B-SIG] [B-WHEN] [
       // (w9T7Exits.test.js); an exit's `oca_name` (a reduce group across exit commands) still refuses
       ['strategy.exit("x", stop = 1, oca_name = "g")\n', 'runtime:strategy-option'],
       ['strategy.entry("L", strategy.long, qty_percent = 50)\n', 'runtime:strategy-option'],
-      ['plot(strategy.max_drawdown)\n', 'runtime:strategy-value'],
+      ['plot(strategy.account_size)\n', 'runtime:strategy-value'],
     ]
     for (const [line, guard] of cases) {
       const b = build(`${V5}${line}plot(strategy.position_size)\n`, QUIET)

@@ -8,7 +8,7 @@
 import { objectPriceHost } from './placement.js'
 
 const paneOf = (s) => { try { return s && s.getPane ? s.getPane() : null } catch { return null } }
-const paneIndexOf = (s) => { const p = paneOf(s); try { return p && p.paneIndex ? p.paneIndex() : 0 } catch { return 0 } }
+export const paneIndexOf = (s) => { const p = paneOf(s); try { return p && p.paneIndex ? p.paneIndex() : 0 } catch { return 0 } }
 const shown = (s) => { try { return s.options().visible !== false } catch { return false } }
 
 /** The series whose price scale places this instance's drawings: its own scale's, else its own pane's, else the candles. */

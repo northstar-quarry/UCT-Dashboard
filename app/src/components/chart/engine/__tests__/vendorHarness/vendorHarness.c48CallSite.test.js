@@ -298,8 +298,8 @@ describe('C48 — ONE execution: our object lane on the probe\'s own source', ()
   // the block, and adds `ta.wma` (T06 / B06): every row is a helper row now.
   it('⭐ every one-run row is witnessed inside a helper too (F1) — and the table says which', () => {
     expect(Object.entries(ONE_EXECUTION_TA).filter(([, s]) => !s.helper).map(([n]) => n).sort())
-      .toEqual([])
-    expect(Object.keys(ONE_EXECUTION_TA).sort()).toEqual(['ta.atr', 'ta.change', 'ta.cum', 'ta.ema', 'ta.highest',
+      .toEqual(['math.sum'])   // (engine 155) read in a block only (hist-check-648); inside a helper no capture asks it
+    expect(Object.keys(ONE_EXECUTION_TA).sort()).toEqual(['math.sum', 'ta.atr', 'ta.change', 'ta.cum', 'ta.ema', 'ta.highest',
       'ta.lowest', 'ta.rsi', 'ta.sma', 'ta.stdev', 'ta.wma'])
     expect(CHART_SERIES_WITNESSED.has('time_close') && CHART_SERIES_WITNESSED.has('hlcc4')).toBe(true)
     const cap = capture(RDDT)

@@ -50,33 +50,42 @@ def newest(tree, days, forming=False, sink=None):
     return None if v is None or v != v else v
 
 
+# name, tree, state unknown, forming, finished (ENGINE 151: a finished newest bar reads the last completed week)
 SHAPES = [
-    ("x", lambda: merge("W"), None, 12),
-    ("x[1]", lambda: off(1, merge("W")), 10, 10),
-    ("x[2]", lambda: off(2, merge("W")), 10, 10),
-    ("nz(x, 0)", lambda: call("nz", merge("W"), num(0)), None, 12),
-    ("na(x) ? x[1] : x", lambda: op("?:", call("na", merge("W")), off(1, merge("W")), merge("W")), None, 12),
-    ("sma(x, 3)", lambda: call("sma", merge("W"), num(3)), None, (10 + 10 + 12) / 3),
-    ("close", lambda: dict(CLOSE), 12, 12),
-    ("x[1] + close", lambda: op("+", off(1, merge("W")), dict(CLOSE)), 22, 22),
+    ("x", lambda: merge("W"), None, 12, 10),
+    ("x[1]", lambda: off(1, merge("W")), 10, 10, 10),
+    ("x[2]", lambda: off(2, merge("W")), 10, 10, 10),
+    ("nz(x, 0)", lambda: call("nz", merge("W"), num(0)), None, 12, 10),
+    ("na(x) ? x[1] : x", lambda: op("?:", call("na", merge("W")), off(1, merge("W")), merge("W")), None, 12, 10),
+    ("sma(x, 3)", lambda: call("sma", merge("W"), num(3)), None, (10 + 10 + 12) / 3, 10),
+    ("close", lambda: dict(CLOSE), 12, 12, 12),
+    ("x[1] + close", lambda: op("+", off(1, merge("W")), dict(CLOSE)), 22, 22, 22),
 ]
 
 
-@pytest.mark.parametrize("name,tree,finished,_forming", SHAPES, ids=[s[0] for s in SHAPES])
-def test_a_finished_newest_bar_withholds_only_a_root_that_reads_x_there(name, tree, finished, _forming):
-    assert newest(tree(), DAYS) == finished
+@pytest.mark.parametrize("name,tree,unknown,_forming,_finished", SHAPES, ids=[s[0] for s in SHAPES])
+def test_a_newest_bar_of_unknown_state_withholds_only_a_root_that_reads_x_there(name, tree, unknown, _forming, _finished):
+    assert newest(tree(), DAYS, forming=None) == unknown
+
+
+@pytest.mark.parametrize("name,tree,_unknown,_forming,finished",
+                         [*SHAPES, ("cum(x)", lambda: call("cum", merge("W")), None, 57, 55)], ids=[s[0] for s in SHAPES] + ["cum(x)"])
+def test_engine_151_a_finished_newest_bar_reads_the_last_completed_week(name, tree, _unknown, _forming, finished):
+    sink: dict = {}
+    assert newest(tree(), DAYS, sink=sink) == pytest.approx(finished, abs=1e-9)
+    assert ast_interpret.TF_MERGE_NEWEST_CODE not in sink
 
 
 def test_cum_of_x_is_withheld_a_running_value_carries_x():
-    assert newest(call("cum", merge("W")), DAYS) is None
+    assert newest(call("cum", merge("W")), DAYS, forming=None) is None
 
 
 def test_the_code_is_named_only_for_a_tree_that_withholds():
     named: dict = {}
-    newest(merge("W"), DAYS, sink=named)
+    newest(merge("W"), DAYS, forming=None, sink=named)
     assert ast_interpret.TF_MERGE_NEWEST_CODE in named
     quiet: dict = {}
-    newest(off(1, merge("W")), DAYS, sink=quiet)
+    newest(off(1, merge("W")), DAYS, forming=None, sink=quiet)
     assert ast_interpret.TF_MERGE_NEWEST_CODE not in quiet
 
 
@@ -98,8 +107,8 @@ def test_a_merge_under_another_merge_keeps_the_whole_tree_rule():
     assert newest(nested, long_days) is None
 
 
-@pytest.mark.parametrize("name,tree,_finished,forming", SHAPES, ids=[s[0] for s in SHAPES])
-def test_control_a_forming_newest_bar_draws_every_shape(name, tree, _finished, forming):
+@pytest.mark.parametrize("name,tree,_unknown,forming,_finished", SHAPES, ids=[s[0] for s in SHAPES])
+def test_control_a_forming_newest_bar_draws_every_shape(name, tree, _unknown, forming, _finished):
     assert newest(tree(), DAYS, forming=True) == pytest.approx(forming, abs=1e-9)
 
 

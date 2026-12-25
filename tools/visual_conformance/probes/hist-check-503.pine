@@ -1,0 +1,12 @@
+//@version=6
+indicator("Hist Check 503", overlay=false)
+r = ta.rsi(close, 14)
+p = plot(r, "R", color=color.purple)
+m = plot(50, "M", color=na)
+fill(p, m, 100, 50, top_color=color.new(color.green, 0), bottom_color=color.new(color.green, 100))
+fill(p, m, 50, 0, top_color=color.new(color.red, 100), bottom_color=color.new(color.red, 0))
+hline(70), hline(30)
+plotchar(ta.crossover(r, 60), "K", "★", location.top, color.orange, size=size.small)
+plotchar(ta.crossunder(r, 50), "L", "▼", location.bottom, color.red, size=size.tiny)
+plot(ta.sma(r, 5), "G", color=color.from_gradient(r, 30, 70, color.red, color.green), linewidth=3)
+bgcolor(r > 60 ? color.new(color.green, 90) : na)

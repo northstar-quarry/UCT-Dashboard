@@ -2360,11 +2360,9 @@
     9.5,
     9.5,
     14.5,
-    null
+    14.5
    ],
-   "codes": [
-    "request:htf-newest-unconfirmed"
-   ]
+   "codes": []
   },
   {
    "name": "CONTROL a daily series stamped at midnight UTC keeps its dates (a date, not an instant): the same weeks",
@@ -2421,11 +2419,9 @@
     9.5,
     9.5,
     14.5,
-    null
+    14.5
    ],
-   "codes": [
-    "request:htf-newest-unconfirmed"
-   ]
+   "codes": []
   },
   {
    "name": "CONTROL a read of the chart's own bars only (close) holds no week: nothing withheld on the Good Friday series",

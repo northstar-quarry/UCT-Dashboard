@@ -20,14 +20,6 @@
   min-width: 0;
 }
 
-/* Desktop: the app's Help button is fixed in the top right corner (24px wide, 14px in). Keep
-   "Edit board" out from under it. On touch shells that button docks at the bottom instead. */
-@media (min-width: 1025px) {
-  .top {
-    padding-right: calc(var(--space-md) + 34px);
-  }
-}
-
 /* ── the open boards ── */
 .tabsWrap {
   display: flex;

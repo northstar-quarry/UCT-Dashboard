@@ -1,0 +1,9 @@
+//@version=6
+indicator("Hist Check 500", overlay = false)
+if barstate.islast
+    for i = 1 to 4
+        box.new(bar_index - 30, 4 * i, bar_index - 10, 4 * i - 2, border_color = color.black, border_width = i, border_style = line.style_dashed, bgcolor = na)
+        box.new(bar_index - 30, 16 + 4 * i, bar_index - 10, 14 + 4 * i, border_color = color.black, border_width = i, border_style = line.style_dotted, bgcolor = na)
+        polyline.new(array.from(chart.point.from_index(bar_index - 8, 4 * i), chart.point.from_index(bar_index + 12, 4 * i)), line_color = color.black, line_width = i, line_style = line.style_dashed)
+        polyline.new(array.from(chart.point.from_index(bar_index - 8, 16 + 4 * i), chart.point.from_index(bar_index + 12, 16 + 4 * i)), line_color = color.black, line_width = i, line_style = line.style_dotted)
+plot(35, display = display.none)

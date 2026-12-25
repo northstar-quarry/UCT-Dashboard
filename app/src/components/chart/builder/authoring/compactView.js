@@ -105,6 +105,7 @@ function outputView(def, o, scope, gateCtx, chartVerdict, primary, helpers) {
       ...(plot.marker ? { marker: { shape: plot.marker.shape, position: plot.marker.position,
         // ⭐ BATCH 2 — so "make the up arrows bigger" can be answered from the view
         ...(Number.isFinite(plot.marker.size) ? { size: plot.marker.size } : {}),
+        ...(plot.marker.char ? { char: untrusted(plot.marker.char) } : {}),
         ...(plot.marker.text ? { text: untrusted(plot.marker.text) } : {}) } } : {}),
       // ⭐ P3 — only when the plot says so, so every other view is unchanged.
       ...(typeof plot.lineStyle === 'string' ? { lineStyle: plot.lineStyle } : {}),

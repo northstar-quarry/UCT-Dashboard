@@ -19,6 +19,7 @@
 
 import { handedMemo } from '../optionsCovered'
 import { withAlpha } from '../designTokens'
+import { xReader } from './aheadOfNewest'
 
 /** True for a colour that draws nothing: any fully transparent colour. Pine's
  *  `na` arrives as `rgba(0, 0, 0, 0)` (the palette's transparent entry). */
@@ -102,7 +103,7 @@ export function createBackgroundPrimitive(initial) {
         const { times, colors } = opts
         if (!times || !colors) return
         const ts = chart.timeScale()
-        const timeToX = (t) => { try { return ts.timeToCoordinate(t) } catch { return null } }
+        const timeToX = xReader(ts)
         let spacing = 6
         try { spacing = ts.options().barSpacing } catch { /* the default stands */ }
         const runs = backgroundRuns(times, colors, timeToX, spacing)

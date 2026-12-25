@@ -1,0 +1,96 @@
+/* The Help menu (Release 2 spec B6; mock-up 01). UCT Signature: a graphite panel, grey group labels in sentence
+   case, soft rows, and one quiet icon (the "What's new" row's, Release 6 spec B6). Wider than 1024 it is a popover beside the rail's Help row or under a page's own "?"; at
+   1024 and narrower the same rows sit in the house bottom sheet (.sheet, .inSheet). The graphite is fixed (the
+   --signature-* names, like the chart menus and the report panel), so it reads the same on every app theme.
+   Gold marks one thing: something not yet read (a reply, a published week). Breakpoints: 640 and 1024 only. */
+.menu {
+  position: fixed; z-index: var(--z-drawer); box-sizing: border-box;
+  width: 248px; max-width: calc(100vw - 16px); padding: 6px;
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  background: var(--signature-panel); border: 1px solid var(--signature-outline); border-radius: 12px;
+  box-shadow: var(--shadow-popover); color-scheme: dark;
+}
+.list { display: flex; flex-direction: column; font-family: var(--font-sans); color: var(--signature-text); }
+.list:focus { outline: none; }
+
+.group { display: flex; flex-direction: column; gap: 1px; }
+.groupLabel { padding: 7px 10px 4px; font: 600 11px var(--font-sans); color: var(--signature-faint); }
+.group + .group .groupLabel { padding-top: 11px; }
+/* "Your reports" stands apart under a hairline: its row is its label */
+.groupLast { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--signature-line); }
+
+.item {
+  display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-height: 32px; padding: 6px 10px;
+  border: 0; border-radius: 7px; background: none; cursor: pointer; text-align: left;
+  font: 500 13.5px var(--font-sans); color: var(--signature-text); white-space: nowrap;
+  transition: background .12s, color .12s;
+}
+.item:hover { background: var(--signature-card); color: var(--signature-bright); }
+/* the row the arrow keys are on reads like the row under the pointer, with a ring a keyboard can follow */
+.item:focus-visible { background: var(--signature-card); color: var(--signature-bright); outline: 2px solid var(--signature-dim); outline-offset: -2px; }
+.itemLabel { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* the row's own mark sits after its words, so every row's words still start on one line; quiet, never gold */
+.itemIcon { margin-left: 7px; vertical-align: -2px; color: var(--signature-dim); }
+.item:hover .itemIcon, .item:focus-visible .itemIcon { color: var(--signature-rest); }
+
+/* "Ctrl Shift U": a quiet key hint, where there is a keyboard to press it on */
+.hint {
+  flex: none; padding: 3px 6px; border-radius: 5px; background: var(--signature-raised);
+  font: 600 10.5px var(--font-sans); line-height: 1; color: var(--signature-dim);
+}
+/* "1 new reply": the gold dot is the mark, the words stay quiet. "What's new" carries the dot alone. */
+.unread { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--signature-rest); }
+.unread::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ut-gold); }
+
+/* ── "What's new": the list of weeks in place of the rows (WhatsNewView.jsx draws it) ──
+   The popover widens for lines of prose and stops scrolling as a whole: the list's head and foot stay put and the
+   weeks scroll between them, inside the same max-height the rows had. */
+.viewMenu { display: flex; flex-direction: column; width: 340px; padding: 0; overflow: hidden; }
+/* the same box in the bottom sheet: it fills the sheet's body, which stands still (.sheetBodyView) */
+.viewInSheet { flex: 1 1 auto; min-height: 0; }
+/* while the list's code is on its way (a moment, once) */
+.viewWait { min-height: 132px; }
+
+/* ── 1024 and narrower: the rows in the app's bottom sheet, each a full-width target for a thumb ──
+   The sheet takes the panel's graphite: its header, grip and close read the app theme's names, which are set here
+   (the same lines as the report panel's sheet, ReportPanel.module.css, so the menu and the panel it opens match). */
+.sheet.sheet {
+  --bg-surface: var(--signature-panel);
+  --border: var(--signature-line);
+  --border-accent: var(--signature-outline);
+  --text-heading: var(--signature-bright);
+  --text-bright: var(--signature-bright);
+  --text-muted: var(--signature-dim);
+  --bg-hover: var(--signature-card);
+  background: var(--signature-panel);
+  border-color: var(--signature-outline);
+  color: var(--signature-text);
+  color-scheme: dark;
+  font-family: var(--font-sans);
+}
+.sheetTitle { margin: 0; font: 700 17px/1.25 var(--font-sans); letter-spacing: -0.01em; color: var(--signature-bright); }
+/* the row's words line up under the title: 6 px of sheet + the row's own 10 px = the header's 16 px */
+.sheetBody.sheetBody { padding: 6px 6px 12px; }
+/* with the list open the body is a column that does not scroll: the list scrolls inside itself, under its own head */
+.sheetBodyView.sheetBodyView { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.inSheet .groupLabel { padding: 8px 10px 4px; font-size: 12px; }
+.inSheet .group + .group .groupLabel { padding-top: 14px; }
+.inSheet .groupLast { margin-top: 8px; padding-top: 8px; }
+/* a wide touch screen (a tablet on its side) gets the popover: its rows are still a finger's height. It sits above
+   the width rule on purpose: styles/tapFloor.test.js reads the LAST floor that applies at 390 and 820, and that must
+   be the width rule's own. */
+@media (pointer: coarse) {
+  .item { min-height: var(--tap-min); }
+}
+@media (max-width: 1024px) {
+  .item { min-height: var(--tap-min); padding: 10px; border-radius: 9px; font-size: 16px; }
+  .item:active { background: var(--signature-card); color: var(--signature-bright); }
+  .unread { font-size: 13.5px; }
+}
+@media (max-width: 640px) {
+  .sheetTitle { font-size: 18px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .item { transition: none; }
+}

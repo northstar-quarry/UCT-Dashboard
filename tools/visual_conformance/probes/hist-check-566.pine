@@ -1,0 +1,12 @@
+//@version=3
+study("Hist Check 566", overlay = false)
+f(_s) =>
+    range = max(tr, max(abs(high - close[1]), abs(low - close[1])))
+    obv = cum(change(_s) > 0 ? range : change(_s) < 0 ? -range : 0)
+    q = _s + obv / _s
+    ma = vwap(q)
+    ma
+plot(f(high), title = "A1")
+plot(f(close), title = "A2")
+plot(vwap(open), title = "A3")
+plot(vwap, title = "A4")

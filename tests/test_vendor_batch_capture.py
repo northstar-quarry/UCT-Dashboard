@@ -660,6 +660,23 @@ def test_control_genuine_bar0_claims_stand_and_a_request_bar_index_is_never_the_
     assert bc.starts_at_bar0_contradiction({"history": {"startsAtBar0": False}}, "AMEX:SPY") is None
 
 
+def test_a_bar0_claim_is_held_to_the_listing_day_its_own_sentence_names():
+    # ten captures of 2026-12-22 to 24 carried a pasted sentence on charts that open years later
+    first = {"hist-check-304-rddt-15-2026-12-23": "2026-09-24", "hist-check-304-rddt-15-ext-2026-12-23": "2026-11-11"}
+    for name, day in first.items():
+        c = json.loads((FX / "harness" / f"{name}.json").read_text(encoding="utf-8"))
+        assert day in bc.starts_at_bar0_contradiction(c, None), name
+    c = json.loads((FX / "harness" / "hist-check-61-spy-1d-2026-12-22.json").read_text(encoding="utf-8"))
+    assert "names NYSE:RDDT" in bc.starts_at_bar0_contradiction(c, None)
+    # a week's and a month's first bar open before the listing day, a day's on it
+    at = lambda tf, day: {"history": {"startsAtBar0": True, "why": "NYSE:RDDT listed 2024-03-21; x"}, "symbol": {"pro_name": "NYSE:RDDT"},
+                          "timeframe": tf, "bars": {"rows": [[int(bc._dt.datetime.fromisoformat(day + "T13:30:00+00:00").timestamp())]]}}
+    for tf, day in (("1D", "2024-03-21"), ("1W", "2024-03-18"), ("1M", "2024-03-01")):
+        assert bc.starts_at_bar0_contradiction(at(tf, day), None) is None, tf
+    for tf, day in (("1D", "2024-03-28"), ("1W", "2024-04-01"), ("1M", "2024-05-01"), ("15", "2024-04-01")):
+        assert "its first bar is" in bc.starts_at_bar0_contradiction(at(tf, day), None), tf
+
+
 def test_the_capture_path_refuses_a_refuted_claim_before_it_returns_the_capture():
     tree = ast.parse((REPO / "tools" / "vendor_harness" / "batch_capture.py").read_text(encoding="utf-8"))
     fn = next(f for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and f.name == "capture")

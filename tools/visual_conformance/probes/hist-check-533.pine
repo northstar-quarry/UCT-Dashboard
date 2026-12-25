@@ -1,0 +1,30 @@
+//@version=6
+strategy("Hist Check 533", overlay = false, initial_capital = 100000, default_qty_type = strategy.fixed, default_qty_value = 100)
+k = bar_index % 12
+if k == 2
+    strategy.entry("L", strategy.long)
+if k == 8
+    strategy.entry("S", strategy.short)
+strategy.exit("XL", "L", profit = 400, loss = 250)
+strategy.exit("XS", "S", profit = 400, loss = 250)
+n = strategy.opentrades
+c = strategy.closedtrades
+plot(strategy.max_drawdown, "A1")
+plot(strategy.max_runup, "A2")
+plot(strategy.opentrades.profit(0), "A3")
+plot(strategy.netprofit, "A4")
+plot(strategy.position_size, "A5")
+plot(strategy.opentrades.max_drawdown(0), "A6")
+plot(strategy.opentrades.max_runup(0), "A7")
+plot(strategy.closedtrades.max_drawdown(c - 1), "A8")
+plot(strategy.closedtrades.max_runup(c - 1), "A9")
+plot(strategy.closedtrades.profit(c - 1), "A10")
+plot(strategy.closedtrades.exit_price(c - 1), "A11")
+plot(strategy.closedtrades.entry_price(c - 1), "A12")
+plot(strategy.opentrades.entry_price(0), "A13")
+plot(c, "A14")
+plot(strategy.closedtrades.exit_bar_index(c - 1), "A15")
+plot(strategy.closedtrades.max_drawdown_percent(c - 1), "A16")
+plot(strategy.closedtrades.max_runup_percent(c - 1), "A17")
+plot(strategy.opentrades.max_drawdown_percent(0), "A18")
+plot(strategy.opentrades.max_runup_percent(0), "A19")

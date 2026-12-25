@@ -74,10 +74,28 @@ function renderSupport() {
   )
 }
 
-const section = () => screen.findByRole('region', { name: WHATS_NEW_COPY.heading }, { timeout: 3000 })
+// The heading is pinned here as the member reads it. It is Support.jsx's own: the Notebook's copy keeps its old word.
+const HEADING = 'New tours for you'
+const section = () => screen.findByRole('region', { name: HEADING }, { timeout: 3000 })
 const rows = (s) => within(s).getAllByRole('listitem').map((li) => li.firstChild.textContent)
 
 describe("Help > What's new", () => {
+  // Release 6 of Help & Feedback (spec B7): "What's new" is now the weekly list of changes in the Help menu, so this
+  // section of new tours is headed for what it holds. Its lead, its Start buttons, its id and what it does are as before.
+  it('is headed "New tours for you", and nothing on the page is headed "What\'s new" any more', async () => {
+    renderSupport()
+    const s = await screen.findByRole('region', { name: 'New tours for you' }, { timeout: 3000 })
+    const heading = within(s).getByRole('heading', { level: 2, name: 'New tours for you' })
+    expect(heading.id).toBe('support-whats-new')                                // the id other code points at stays
+    expect(s.getAttribute('aria-labelledby')).toBe('support-whats-new')
+    expect(s).toHaveTextContent("Switched on for you, and you haven't taken the tour yet.")
+    expect(within(s).getAllByRole('link').map((a) => a.textContent)).toEqual(['Start', 'Start'])
+    for (const old of ["What's new", 'What’s new']) {
+      expect(screen.queryByRole('heading', { name: old })).toBeNull()
+      expect(screen.queryByRole('region', { name: old })).toBeNull()
+    }
+  })
+
   it('lists every armed tour the member has never seen, in registry order, each with Start', async () => {
     renderSupport()
     const s = await section()
@@ -105,7 +123,7 @@ describe("Help > What's new", () => {
     }
     renderSupport()
     await screen.findByText('Walkthroughs', {}, { timeout: 3000 })               // the page did render
-    expect(screen.queryByRole('region', { name: WHATS_NEW_COPY.heading })).toBeNull()
+    expect(screen.queryByRole('region', { name: HEADING })).toBeNull()
   })
 
   it('Start carries the registry state that opens THAT tour', async () => {
@@ -182,9 +200,9 @@ describe('first paint', () => {
     server.prefs = { notebook_tours: JSON.stringify({ 'c2-a': { v: 1, state: 'done', step: 'x' } }) }
     renderSupport()
     await screen.findByText('Walkthroughs', {}, { timeout: 3000 })
-    expect(screen.queryByRole('region', { name: WHATS_NEW_COPY.heading })).toBeNull()
+    expect(screen.queryByRole('region', { name: HEADING })).toBeNull()
     release()
-    await waitFor(() => expect(rows(screen.getByRole('region', { name: WHATS_NEW_COPY.heading }))).toEqual(['Chart fingerprint']))
+    await waitFor(() => expect(rows(screen.getByRole('region', { name: HEADING }))).toEqual(['Chart fingerprint']))
   })
 })
 

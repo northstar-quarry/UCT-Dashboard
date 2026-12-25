@@ -213,8 +213,8 @@
    "id": "WL-2",
    "mutant": "a declared look-back shortens a line fitted over a window",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "pushCarried2({ fn: 'openWindow', n: MAX_BARS_BACK_CEILING,",
-   "to": "pushCarried2({ fn: 'openWindow', n: MBB_LIMIT,",
+   "from": "pushCarried2({ fn: 'openRun', n: MAX_BARS_BACK_CEILING, name: site, m: [kind,",
+   "to": "pushCarried2({ fn: 'openRun', n: MBB_LIMIT, name: site, m: [kind,",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/windowPastLookback.test.js",
    "expectRed": "hist-check-118"
   },
@@ -276,8 +276,8 @@
    "id": "BI-2",
    "mutant": "the run's percentile takes the textbook rank",
    "file": "app/src/components/chart/engine/runtime/condHistory.js",
-   "from": "    const at = n * m[1] / 100 - 0.5",
-   "to": "    const at = (n - 1) * m[1] / 100",
+   "from": "  const at = n * m[1] / 100 - 0.5\n  if (at <= 0) return st[list]\n",
+   "to": "  const at = (n - 1) * m[1] / 100\n  if (at <= 0) return st[list]\n",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
    "expectRed": "b6"
   },

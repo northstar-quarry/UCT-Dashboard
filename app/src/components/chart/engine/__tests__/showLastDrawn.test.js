@@ -223,10 +223,10 @@ describe('the translation reads it', () => {
     expect(chartOnly(t).filter((m) => m.includes('show_last')).length).toBe(2)
   })
 
-  it('a candle keeps its own rule: nothing is carried on its rows, and it is still named', () => {
+  it('a candle keeps its own rule: nothing is carried on its rows, and since engine 152 it is drawn, so no longer named', () => {
     const t = rowsOf(`${H}plotcandle(open, high, low, close, "K", show_last = 3)\n`)
     expect(t.outputs.every((o) => o.showLast === undefined)).toBe(true)
-    expect(chartOnly(t).some((m) => m.includes('show_last'))).toBe(true)
+    expect(chartOnly(t).some((m) => m.includes('show_last'))).toBe(false)
   })
 })
 

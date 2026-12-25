@@ -5,8 +5,8 @@
    "id": "PR1",
    "mutant": "the mean of a mean deviation divided by n + 1",
    "file": "app/src/components/chart/engine/runtime/condHistory.js",
-   "from": "  return exactSum(_runs, 0, n - 1) / n\n",
-   "to": "  return exactSum(_runs, 0, n - 1) / (n + 1)\n",
+   "from": "  return sumBarsBack(st, off, cur, bar, n, n, (v) => Math.abs(v - mean)) / n\n",
+   "to": "  return sumBarsBack(st, off, cur, bar, n, n, (v) => Math.abs(v - mean)) / (n + 1)\n",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
    "expectRed": "every column"
   },
@@ -14,8 +14,8 @@
    "id": "PR2",
    "mutant": "centre of gravity weighted by runs from 0",
    "file": "app/src/components/chart/engine/runtime/condHistory.js",
-   "from": "(v, q) => (q + 1) * v) / total",
-   "to": "(v, q) => q * v) / total",
+   "from": "(v, q) => (q + 1) * v) / runsTotal",
+   "to": "(v, q) => q * v) / runsTotal",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
    "expectRed": "every column"
   },
@@ -59,8 +59,8 @@
    "id": "PR7",
    "mutant": "a pivot answers where its own bar did not run",
    "file": "app/src/components/chart/engine/runtime/condHistory.js",
-   "from": "  if (at < 0) return NaN\n",
-   "to": "  if (at < 0) at = Math.min(m[0], count - 1)\n",
+   "from": "  if (at === count || bar < span - 1) return NaN\n",
+   "to": "  if (at === count) at = Math.min(right, count - 1)\n",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
    "expectRed": "every column"
   },
@@ -113,8 +113,8 @@
    "id": "PR13",
    "mutant": "a script whose calls sit in code that skips bars stays on the formula lane",
    "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
-   "from": "  if (!cost.over && !skips) return host",
-   "to": "  if (!cost.over) return host",
+   "from": "  if (!cost.over && !skips && !oversize) return host",
+   "to": "  if (!cost.over && !oversize) return host",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/routeByCost.test.js",
    "expectRed": "is drawn bar by bar, and says why"
   },

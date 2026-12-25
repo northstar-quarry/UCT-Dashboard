@@ -1,0 +1,49 @@
+//@version=6
+indicator("Hist Check 575", overlay = false)
+type bar
+    float o = open
+    float h = high
+    float l = low
+    float c = close
+b = bar.new()
+float up = 0.0
+if close > open
+    up := close - open
+var float acc = 0.0
+acc += up
+var int n = 0
+n += 1
+float top = high
+top := math.max(nz(top[1]), high)
+f() => acc * 2
+last(float[] a) => a.size() > 0 ? a.last() : na
+first(float[] a) => a.size() > 0 ? a.first() : na
+l1 = request.security_lower_tf(syminfo.tickerid, "60", acc)
+l2 = request.security_lower_tf(syminfo.tickerid, "60", up)
+l3 = request.security_lower_tf(syminfo.tickerid, "60", top)
+l4 = request.security_lower_tf(syminfo.tickerid, "60", f())
+l5 = request.security_lower_tf(syminfo.tickerid, "60", acc - acc[1])
+l6 = request.security_lower_tf(syminfo.tickerid, "60", ta.sma(up, 3))
+[l7, l8] = request.security_lower_tf(syminfo.tickerid, "60", [b.o, b.c])
+l9 = request.security_lower_tf(syminfo.tickerid, "60", b)
+l10 = request.security_lower_tf(syminfo.tickerid, "60", str.tostring(close, "#.##"))
+l11 = request.security_lower_tf(syminfo.tickerid, "60", close > open ? color.red : color.lime)
+l12 = request.security_lower_tf(syminfo.tickerid, "60", n * 1.0)
+plot(l1.size(), "A1")
+plot(last(l1), "A2")
+plot(first(l1), "A3")
+plot(last(l2), "A4")
+plot(l2.sum(), "A5")
+plot(last(l3), "A6")
+plot(last(l4), "A7")
+plot(last(l5), "A8")
+plot(last(l6), "A9")
+plot(first(l7), "A10")
+plot(last(l8), "A11")
+plot(l9.size(), "A12")
+plot(l9.size() > 0 ? l9.last().h : na, "A13")
+plot(l9.size() > 0 ? l9.first().o : na, "A14")
+plot(l10.size() > 0 ? str.tonumber(l10.last()) : na, "A15")
+plot(l11.size() > 0 ? color.r(l11.last()) : na, "A16")
+plot(last(l12), "A17")
+plot(first(l12), "A18")

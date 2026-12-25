@@ -60,9 +60,12 @@ test('moving a column', () => {
 
 test('a width of its own is kept; the rest share the room and grow with the text size', () => {
   const l = tableLayout([{ key: 'price', label: 'Price' }, { key: 'rs_rank', label: 'RS' }], { price: 200 }, { logos: true })
-  expect(l.cols).toBe('calc(104px * var(--scr-size, 1)) 200px minmax(calc(76px * var(--scr-size, 1)), 1fr)')
-  expect(l.min).toBe('calc(180px * var(--scr-size, 1) + 200px)')
+  expect(l.cols).toBe('calc(104px * var(--scr-size, 1)) 200px minmax(calc(48px * var(--scr-size, 1)), 1fr)')
+  expect(l.min).toBe('calc(152px * var(--scr-size, 1) + 200px)')
   expect(tableLayout([{ key: 'price', label: 'Price' }], { price: 9999 }).cols).toContain(' 480px')
+  // the setup's words, after the symbol, have twice a column's share until they are given a width
+  expect(tableLayout([{ key: 'price', label: 'Price' }], {}, { setup: true }).cols).toMatch(/^calc\(\d+px \* var\(--scr-size, 1\)\) minmax\(calc\(86px \* var\(--scr-size, 1\)\), 2fr\) minmax\(calc\(72px \* var\(--scr-size, 1\)\), 1fr\)$/)
+  expect(tableLayout([{ key: 'price', label: 'Price' }], { setup: 150 }, { setup: true }).cols).toContain(') 150px minmax(')
 })
 
 describe('what the chooser offers', () => {

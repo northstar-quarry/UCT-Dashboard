@@ -89,6 +89,14 @@ const COUNT_LINE = /On the last \d[\d,]* [a-z0-9-]+(?: [a-z0-9-]+)? bars,/g
  *  New / Last / First is said as "the latest <label> signal" (`door_self_verify.LABEL_OPENS_NEWEST` says the same). */
 const LABEL_OPENS_NEWEST = /^\s*(?:new|newest|latest|last|first)\b/i
 const newestOf = (label, first) => (label && LABEL_OPENS_NEWEST.test(label) ? `${first ? 'The' : 'the'} latest ${label} signal` : `${first ? 'The' : 'the'} newest ${label || 'signal'}`)
+/** ⭐⭐ (2026-12-24, shortfall rank MARK_OUT_OF_VIEW) one kind of mark in view and another far back: the door names the far
+ *  one in a clause of its own (`api/services/door_far_marks.py`, its FURTHER words). That clause is what the member is
+ *  shown; the counts beside it (kinds the chart shows at first sight) go, as before. */
+const FAR_CLAUSE = /; (the (?:newest|latest) `.+? further back than the chart first shows: scroll back on the chart to see (?:it|them))\.$/
+const farSaid = (sentence) => {
+  const m = sentence.match(FAR_CLAUSE)
+  return m ? `${m[1].charAt(0).toUpperCase()}${m[1].slice(1).replace(/`([^`]+)`/g, '$1')}.` : ''
+}
 export function withoutCountLine(text) {
   if (typeof text !== 'string' || !text.includes('On the last ')) return text
   let out = text
@@ -99,8 +107,9 @@ export function withoutCountLine(text) {
     if (!/\bfired (?:once|\d[\d,]* times)\b/.test(sentence) || /has not fired|the table reads/.test(sentence)) continue
     // where every one of them is further back than the chart first shows, the member is told WHERE the newest is, in a
     // trader's words: no window, no count, no code-style name
-    const back = /scroll back/.test(sentence) ? [...sentence.matchAll(/(?:`([^`]+)`|\bit) fired (?:once, on|\d[\d,]* times, most recently) ([^;.]+)/g)] : []
-    const said = back.length ? `${back.map((x, i) => `${newestOf(x[1], !i)} is on ${x[2].trim()}`).join('; ')}: scroll back on the chart to see ${back.length > 1 ? 'them' : 'it'}.` : ''
+    const far = farSaid(sentence)
+    const back = !far && /scroll back/.test(sentence) ? [...sentence.matchAll(/(?:`([^`]+)`|\bit) fired (?:once, on|\d[\d,]* times, most recently) ([^;.]+)/g)] : []
+    const said = far || back.length ? far || `${back.map((x, i) => `${newestOf(x[1], !i)} is on ${x[2].trim()}`).join('; ')}: scroll back on the chart to see ${back.length > 1 ? 'them' : 'it'}.` : ''
     out = out.replace(sentence, said)
   }
   return out === text ? text : out.replace(/[ \t]{2,}/g, ' ').replace(/ +\n/g, '\n').trim()

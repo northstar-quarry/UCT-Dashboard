@@ -1,0 +1,13 @@
+//@version=6
+indicator("Hist Check 554", overlay = false)
+a = array.from(close > open, high > high[1])
+array<bool> b = array.new<bool>(0)
+c = array.new<bool>(3, true)
+d = array.new<bool>(3, false)
+plot(array.every(a) ? 1 : 0, "A1")
+plot(array.some(a) ? 1 : 0, "A2")
+plot(array.every(b) ? 1 : 0, "A3")
+plot(array.some(b) ? 1 : 0, "A4")
+plot(c.every() ? 1 : 0, "A5")
+plot(d.some() ? 1 : 0, "A6")
+plot(close, "A7")

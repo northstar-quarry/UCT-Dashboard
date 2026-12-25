@@ -1,0 +1,58 @@
+//@version=6
+indicator("Hist Check 641")
+// how far back is only known on the bar, in functions a week and a day's hours run
+wk(x) => request.security(syminfo.tickerid, "W", x)
+swing(h, tm, n) =>
+    int nb = ta.highestbars(h, n)
+    var int hiT = na
+    if ta.rising(h, 1)
+        hiT := tm[math.max(0, -nz(nb))]
+    hiT
+a1 = request.security(syminfo.tickerid, "W", swing(high, time, 5))
+plot(a1 / 100000, "a1")
+since() =>
+    var int from = na
+    if ta.crossover(close, ta.sma(close, 10))
+        from := bar_index
+    int back = bar_index - from
+    [back, high[back], na(from) ? na : close[back], time[na(back) ? 0 : back]]
+[b, c, d, e] = request.security(syminfo.tickerid, "W", since())
+plot(b, "b1")
+plot(c, "b2")
+plot(d, "b3")
+plot(e / 100000, "b4")
+own() =>
+    float r = close * 2 - open
+    var int k = 0
+    k := close > open ? 0 : k + 1
+    [r[k], (high - low)[k], r[k / 2]]
+[f, g, h] = request.security(syminfo.tickerid, "W", own())
+plot(f, "c1")
+plot(g, "c2")
+plot(h, "c3")
+far() =>
+    int n = bar_index
+    [close[n], open[n - 1 < 0 ? 0 : n - 1], ta.highest(high, math.min(20, bar_index + 1)), ta.lowest(low, math.min(20, bar_index + 1))]
+[p, q, r, s] = request.security(syminfo.tickerid, "W", far())
+plot(p, "d1")
+plot(q, "d2")
+plot(r, "d3")
+plot(s, "d4")
+[t, u, v, w] = request.security_lower_tf(syminfo.tickerid, "60", since())
+plot(t.last(), "e1")
+plot(u.last(), "e2")
+plot(v.last(), "e3")
+plot(w.last() / 100000, "e4")
+bins(int back, int m) =>
+    int avail = math.min(back, bar_index + 1)
+    array<float> acc = array.new_float(m, 0.0)
+    float lo = ta.lowest(low, avail)
+    float hi = ta.highest(high, avail)
+    for i = 0 to avail - 1
+        int j = math.min(m - 1, int((close[i] - lo) / math.max(hi - lo, syminfo.mintick) * m))
+        acc.set(j, acc.get(j) + volume[i])
+    [acc.max(), acc.indexof(acc.max()), lo]
+[x, y, z] = request.security(syminfo.tickerid, "W", bins(15, 6))
+plot(x, "g1")
+plot(y, "g2")
+plot(z, "g3")

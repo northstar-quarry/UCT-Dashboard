@@ -1,0 +1,18 @@
+//@version=6
+indicator("Hist Check 471", overlay = true)
+m = ta.sma(close, 5)
+up = close > open
+// one line, its colour by bar, ahead 12 and 5, back 6
+a = plot(m + 12, "A", color = up ? color.green : color.red, linewidth = 2, offset = 12)
+b = plot(m + 8, "B", color = up ? color.green : color.red, linewidth = 2, offset = 5)
+c = plot(m + 4, "C", color = color.blue, offset = -6)
+d = plot(m, "D", color = color.gray)
+// a band whose edges stand on different bars: its colour changes on every bar
+fill(a, b, color = bar_index % 2 == 0 ? color.new(color.teal, 40) : color.new(color.orange, 40), title = "F1")
+fill(d, c, color = bar_index % 2 == 0 ? color.new(color.purple, 40) : color.new(color.yellow, 40), title = "F2")
+// other looks ahead of the newest bar
+plot(m - 6, "S", color = color.maroon, linewidth = 2, style = plot.style_stepline, offset = 8)
+plot(m - 10, "O", color = color.navy, linewidth = 3, style = plot.style_circles, offset = 8)
+plot(m - 14, "X", color = color.fuchsia, linewidth = 2, style = plot.style_cross, offset = 8)
+plotshape(bar_index % 4 == 0, "P", style = shape.triangleup, location = location.belowbar, color = color.lime, size = size.small, offset = 6)
+bgcolor(bar_index % 7 == 0 ? color.new(color.aqua, 80) : na, offset = 9)

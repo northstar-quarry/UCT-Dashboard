@@ -402,7 +402,10 @@ from api.routers.breadthpack_router import router as breadthpack_router
 from api.routers.earningspack_router import router as earningspack_router
 from api.routers.intradaypack_router import router as intradaypack_router
 from api.discord_watchlist import register_discord_routes
-from api.services.auth_db import init_db as _init_auth_db
+# ⛔ The start-up form, not a bare init_db: it tries again, logs an ERROR that names what failed, and never raises
+# (api/services/auth_db.py, "Start-up, and what happens when it did not work"). The name is kept: two rails read
+# the lifespan for a call to `_init_auth_db()`.
+from api.services.auth_db import init_db_at_startup as _init_auth_db
 from api.services.voice_audio_cache import purge_expired as _voice_cache_purge
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse as StarletteJSONResponse
@@ -5497,10 +5500,15 @@ async def lifespan(app: FastAPI):
         # a failed boot is not. This can never be fatal.
         print(f"[startup] cache snapshot restore failed (non-fatal, booting cold): {e}")
 
+    # ⚰️ This was `try: init_db() / except: print("... (non-fatal)")`: one locked database at start and the process
+    # served for the rest of its life without the support tables, with one stdout line to show for it. It now tries
+    # more than once and says so at ERROR; what still fails is healed (or answered 503) by the first request that
+    # needs it. The except is a belt: the call does not raise.
     try:
-        _init_auth_db()
-    except Exception as e:
-        print(f"[startup] Auth DB init error (non-fatal): {e}")
+        if not _init_auth_db():
+            logging.getLogger(__name__).error("[startup] auth database is NOT ready: see the lines above")
+    except Exception:
+        logging.getLogger(__name__).exception("[startup] auth database init raised")
 
     # Promote any ADMIN_EMAILS user already in the DB to role='admin' on boot,
     # so admin grants take effect immediately without requiring the user to
@@ -8378,22 +8386,19 @@ async def lifespan(app: FastAPI):
         # job scans the WHOLE prior-day US-stocks flat file (us_stocks_sip/
         # trades_v1, T+1, ~3.5GB, streamed) and captures EVERY ticker's
         # off-exchange >= $4M prints — dark pool matters most on off-radar names
-        # the universe can't see. Runs 11:45 ET (after the ~11:00 T+1 publish),
-        # WEB-side (owns darkpool.db). Self-gates on DARKPOOL_FLATFILE_ENABLED=1
-        # (ships DARK — a deploy alone does nothing). Dedup makes it safe beside
-        # the per-ticker pass.
+        # the universe can't see. ⛔ The scan is a CHILD PROCESS and web's jobs
+        # process starts it (jobs_split "darkpool_flatfile", api/darkpool_flatfile_jobs.py:
+        # what is owed, when, and the retries). This hourly look is the stand-in for when
+        # the jobs process is off or gave up: it steps aside at run time otherwise.
+        # Self-gates on DARKPOOL_FLATFILE_ENABLED=1.
         try:
-            from api.darkpool_flatfile_ingest import scheduled_run as _dp_ff_run
+            from api.darkpool_flatfile_jobs import leader_tick as _dp_ff_tick
             _scheduler.add_job(
-                _dp_ff_run,
-                # Mon-SAT (2026-08-29): Friday's T+1 flat file publishes on
-                # Saturday (verified 2026-08-29), so Saturday backfills Friday
-                # instead of waiting for Monday. Monday's run is the backstop if
-                # the file publishes after 11:45 ET.
-                trigger=CronTrigger(day_of_week="mon-sat", hour=11, minute=45, timezone=_ET),
+                _dp_ff_tick,
+                trigger=CronTrigger(minute=45, timezone=_ET),
                 id="darkpool_flatfile_ingest", max_instances=1, replace_existing=True,
-                misfire_grace_time=7200)
-            print("[startup] darkpool ALL-SYMBOLS flat-file ingest scheduled (Mon-Sat 11:45 ET, gated)")
+                misfire_grace_time=1800, coalesce=True)
+            print("[startup] darkpool ALL-SYMBOLS flat-file ingest: the jobs process runs it; stand-in look hourly")
         except Exception as _e_dpff:
             print(f"[startup] darkpool flat-file ingest job skip: {_e_dpff}")
 
@@ -12744,6 +12749,11 @@ from api.services.web_follower_proxy import WebRoleMiddleware as _WebRole  # noq
 app.add_middleware(_WebRole)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+# The support tables could not be migrated at start and the request that needed them could not do it either: a 503
+# with words a member can read, never a 500 ("no such table") or a traceback. Raised by auth_db.ensure_support_ready.
+from api.services.auth_db import SupportNotReady as _SupportNotReady  # noqa: E402
+from api.routers.auth import support_not_ready_response as _support_not_ready_response  # noqa: E402
+app.add_exception_handler(_SupportNotReady, _support_not_ready_response)
 # A custom-breadth store that cannot be used right now (damaged, being repaired, shutting down) answers 503 with a
 # rate-limited log line, never an ASGI traceback (incident 2026-12-12).
 from api.services import breadth_custom_recover as _bc_recover  # noqa: E402
@@ -13596,6 +13606,15 @@ app.include_router(pine_runtime_telemetry_router.router)  # /api/pine-runtime-te
 from api.routers import indicator_support as indicator_support_router  # noqa: E402
 app.include_router(indicator_support_router.router)  # /api/indicator-support/* — Pine support loop Phase A: gap counts + opt-in mismatch reports (docs/pine/support-loop/PHASE-A.md)
 app.include_router(indicator_support_router.internal_router)  # /api/internal/indicator-support/* — Phase B digest + triage door, PUSH_SECRET bearer (docs/pine/support-loop/PHASE-B.md)
+from api.routers import support_handoff as support_handoff_router  # noqa: E402
+app.include_router(support_handoff_router.internal_router)  # /api/internal/support-handoff/*: Release 5, the developers' hand-off. The machine door, PUSH_SECRET bearer (the indicator-support door's own guard)
+app.include_router(support_handoff_router.admin_router)  # /api/auth/admin/tickets/{id}/handoff: Release 5, the owner sends a report to the developers and takes it back
+from api.routers import discord_reports as discord_reports_router  # noqa: E402
+app.include_router(discord_reports_router.admin_router)  # /api/auth/admin/discord-reports*: Release 6, the owner's list of what people sent with /report in Discord
+from api.routers import whats_new as whats_new_router  # noqa: E402
+app.include_router(whats_new_router.member_router)  # /api/auth/whats-new: Release 6, the published weeks of product news; session only, a member without a plan reads it too
+app.include_router(whats_new_router.admin_router)  # /api/auth/admin/whats-new*: Release 6, the owner writes, publishes and (only when he ticks the box) posts the week in Discord
+app.include_router(whats_new_router.internal_router)  # /api/internal/whats-new/drafts*: Release 6, a session drafts lines and nothing else. The machine door, PUSH_SECRET bearer
 from api.routers import pine_libraries as pine_libraries_router  # noqa: E402
 app.include_router(pine_libraries_router.router)  # /api/pine/libraries/* — L1: an imported Pine library's source + licence, from a data-dir store (never git)
 app.include_router(theme_index_router.router)

@@ -36,6 +36,14 @@ export const TERMINAL_PATH = '/terminal'
 export const TERMINAL_CALENDAR_PATH = '/terminal/calendar'
 export const LEGACY_CALENDAR_PATH = '/calendar'
 
+/** Everything the Terminal holds on one stock (`NVDA PAGE`), as the link a ticker menu or popup opens; null for what has
+ *  no such page (a coin, a pair, an economic series, an index). `$` because a stock can share its symbol with a
+ *  function: DASH and FORM are stocks here, never the Dashboard or the formula reference. */
+export const stockPagePath = (sym) => {
+  const s = String(sym ?? '').toUpperCase()
+  return /^[A-Z]{1,5}([.-][A-Z]{1,2})?$/.test(s) ? `${TERMINAL_PATH}?cmd=${encodeURIComponent(`$${s} PAGE`)}` : null
+}
+
 /** Where `/calendar` sends a cohort member: the shell's Calendar section, with the
  *  query string and hash carried VERBATIM (`?earnings=`, `?esection=`, `?week=`,
  *  `?d=`, `?view=` are a URL contract shared in Discord and bookmarks — coexistence

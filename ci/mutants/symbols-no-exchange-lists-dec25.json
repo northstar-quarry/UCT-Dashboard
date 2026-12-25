@@ -1,0 +1,78 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Requests for symbols no exchange lists, ignored as the script asks (symbolsNoExchangeLists.test.js).",
+  "mutants": [
+    {
+      "id": "NX-1",
+      "mutant": "a coin pair on any venue at all is taken for one that does not exist",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "return pair ? COIN_VENUES.has(pair[1]) :",
+      "to": "return pair ? true :",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/symbolsNoExchangeLists.test.js",
+      "expectRed": "a venue nobody read"
+    },
+    {
+      "id": "NX-2",
+      "mutant": "a stock's name with any ending is taken for one that does not exist",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "_LSR|_TBV)$/.test(text)",
+      "to": "_LSR|_TBV)$/.test(text) || /\\u0001/.test(text)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/symbolsNoExchangeLists.test.js",
+      "expectRed": "no exchange written"
+    },
+    {
+      "id": "NX-3",
+      "mutant": "it is served without the script asking for it to be ignored",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (!asked || Number(asked.value) !== 1) return null",
+      "to": "if (!asked) return null",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/symbolsNoExchangeLists.test.js",
+      "expectRed": "does not ask to be ignored"
+    },
+    {
+      "id": "NX-4",
+      "mutant": "a yes or no is missing instead of false",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "Number(pineVersion) >= 6 ? num(0) : naValue()",
+      "to": "Number(pineVersion) >= 99 ? num(0) : naValue()",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/symbolsNoExchangeLists.test.js",
+      "expectRed": "every kind of value"
+    },
+    {
+      "id": "NX-5",
+      "mutant": "a fixed value is missing",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (n.type === 'string' || (fixed && fixed.value !== undefined)) return lowerExpr(n, scope)\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/symbolsNoExchangeLists.test.js",
+      "expectRed": "every kind of value"
+    },
+    {
+      "id": "NX-6",
+      "mutant": "a call handing over the base currency fixes nothing",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "? `chart text:${ofChart}`",
+      "to": "? null",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/symbolsNoExchangeLists.test.js",
+      "expectRed": "a pair with no coin"
+    },
+    {
+      "id": "NX-7",
+      "mutant": "a pattern is not read",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "parts[k] === undefined ? all : parts[k]",
+      "to": "all",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/symbolsNoExchangeLists.test.js",
+      "expectRed": "the name put together by a function"
+    },
+    {
+      "id": "NX-8",
+      "mutant": "a name of the first level is unknown inside a function",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "|| heldOutside(unresolved.split('.')[0]))",
+      "to": "|| false)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/symbolsNoExchangeLists.test.js",
+      "expectRed": "a bar number looked back on"
+    }
+  ]
+}

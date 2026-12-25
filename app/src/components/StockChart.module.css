@@ -1418,9 +1418,9 @@
 .goLivePill {
   position: absolute;
   right: 118px;
-  /* Above the FAB band: the phone shell raises the voice-orb cluster and the
-     feedback "?" over the chart toolbar (html[data-mobile-chart-shell]), and
-     their row sweeps the chart's bottom ~90px — a pill parked at bottom: 42px
+  /* Above the FAB band: the phone shell raises the voice-orb cluster over the
+     chart toolbar (html[data-mobile-chart-shell]), and its row sweeps the
+     chart's bottom ~90px — a pill parked at bottom: 42px
      was tap-intercepted by the orb cluster (caught by the touch rig, and a
      thumb would hit the same wall). 96px clears the band. */
   bottom: 96px;

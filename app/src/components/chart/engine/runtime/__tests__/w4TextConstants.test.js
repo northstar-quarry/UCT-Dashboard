@@ -272,6 +272,19 @@ r = if c
 plot(r + x * 0)
 `, LATE)
     })
+    // ⚰️ (engine 154) without `var` the outer value was read: a window's length, a window of time
+    it('and so for a name bound plainly: a length, an offset, a window', () => {
+      const plain = (outer, body) => head(run5(`${HEAD5}${STATE}${G.replace('"0945-1000:23456"', '3')}${outer}\n${body}`)[0])
+      const inner = (call) => `c = close > 0\nr = if c\n    [n, k] = g()\n    ${call}\nplot(r + x * 0)\n`
+      for (const call of ['ta.sma(close, n)', 'ta.highest(high, n)', 'math.sum(close, n)', 'ta.change(close, n)', 'close[n]']) {
+        const want = plain('m = 3', inner(call).replace('[n, k]', '[q, k]').replace(/\bn\)/, 'm)').replace('[n]', '[m]'))
+        expect(plain('n = 20', inner(call)), call).toEqual(want)
+        expect(want.some(Number.isFinite), call).toBe(true)
+      }
+      const r = refuse5(`${HEAD5}${STATE}${G.replace('"0945-1000:23456"', '3')}n = 20\n${inner('ta.rsi(close, n)')}`)
+      expect(r.guard).toBe('runtime:history-dynamic-offset')
+      expect(head(run5(`${HEAD5}${STATE}${G}SESS = "0930-1000:23456"\nc = close > 0\nr = if c\n    [SESS, k] = g()\n    ${USE}\nplot(r + x * 0)\n`)[0])).toEqual(LATE)
+    })
     it('a same-name local in an `if` block, a loop and a function', () => {
       reads(`c = close > 0
 r = if c

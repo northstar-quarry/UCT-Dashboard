@@ -260,6 +260,7 @@
     "machine-learning-rsi-bullvision-rddt-1d-2026-11-15": "host-only: refused by name (pine:tuple); with the runtime pane on, runtime:conditional-history",
     "smart-money-concept-tradingfinder-major-minor-ob-fvg-smc-rddt-1d-2026-11-15": "refused by name on both lanes (pine:module): the five TFlab library versions it also imports are not promoted",
     "vw-library-import-rddt-1d-2026-10-02": "host-only: refused by name (pine:function-def); with the runtime pane on it grades MATCH",
+    "hist-check-573-rddt-1d-2026-12-24": "refused by name on the host lane (pine:library-version: it asks for intraday bars inside a v5 library); with the runtime pane on, runtime:request-with-state",
     "relative-volume-at-time-rddt-1d-2026-11-15": "licence-held capture (local run s11-2026-11-15), a v6 built-in: refused by name on both lanes (pine:library-version), ta/7 is not on the cross-version admission table"
    },
    "gradedAtEngine": 84,
@@ -514,6 +515,7 @@
    "imports": [],
    "constructs": [
     "compound-assign",
+    "conditional-ta",
     "core",
     "fn-multi",
     "fn-single",
@@ -1422,14 +1424,26 @@
   },
   {
    "path": "HeWhoMustNotBeNamed/utils/1",
-   "sha256": "8f41ecb0c59e4fa3437b4f6ddc3e29ba625f0f1960a34c20a3abef33205de225",
+   "sha256": "0837deae458266e690b6114b0465a63f61850ecca5c42e7a6e0692f4be4f1367",
    "licence": "MPL-2.0",
    "licenceBasis": "header",
    "imports": [],
    "constructs": [
+    "collections:array",
     "core",
-    "method-def",
-    "ternary"
+    "fn-multi",
+    "fn-single",
+    "for",
+    "for-in",
+    "if-block",
+    "obj:delete",
+    "obj:getter",
+    "obj:line",
+    "realtime-state",
+    "reassign",
+    "ternary",
+    "typed-array",
+    "while"
    ],
    "admittedBy": "constructs"
   },
@@ -2880,6 +2894,7 @@
    "constructs": [
     "collections:array",
     "compound-assign",
+    "conditional-ta",
     "core",
     "fn-multi",
     "fn-single",
@@ -2910,6 +2925,7 @@
    "constructs": [
     "collections:array",
     "compound-assign",
+    "conditional-ta",
     "core",
     "fn-multi",
     "fn-single",
@@ -5812,7 +5828,7 @@
  },
  "constructRows": {
   "rule": "opened by its constructs: every part of Pine this code uses is admitted (tools/pine_library/construct_rows.py)",
-  "detectorVersion": 8,
+  "detectorVersion": 9,
   "waiting": {
    "ArunaReborn/MLMatrixLib/1": [
     "unreadable"

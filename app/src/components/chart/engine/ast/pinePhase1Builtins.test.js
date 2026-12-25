@@ -449,13 +449,17 @@ describe('ta.rci — REFERENCE: Pearson of time order (newest = 1) against avera
 })
 
 describe('ta.percentile_nearest_rank — REFERENCE: the value at rank ceil(p/100 · n)', () => {
-  const refPnr = (xs, n, p) => xs.map((_, i) => {
-    if (i < n - 1) return NaN
-    const w = xs.slice(i - n + 1, i + 1)
-    if (w.some((v) => !Number.isFinite(v))) return NaN
-    const s = [...w].sort((a, b) => a - b)
-    return s[Math.min(n, Math.max(1, Math.ceil((p / 100) * n))) - 1]
-  })
+  // ⭐ engine 152 (`hist-check-456` B1, `-457` A9): a missing value stays between the ones it was left between, so the window's order is
+  // worked out from the first bar on, one value at a time; with none missing it is the sorted window
+  const refPnr = (xs, n, p) => {
+    const order = []
+    return xs.map((x, i) => {
+      const above = order.findIndex((v) => v >= x)
+      order.splice(above < 0 ? order.length : above, 0, x)
+      if (i >= n) order.splice(order.findIndex((v) => Object.is(v, xs[i - n])), 1)
+      return i < n - 1 ? NaN : order[Math.min(n, Math.max(1, Math.ceil((p / 100) * n))) - 1]
+    })
+  }
   it.each([[3, 50], [20, 90], [10, 0], [10, 100], [7, 33]])('length %i, %i%% — every bar, holes included', (n, p) => {
     const ours = interpret(treeOf(V6(`plot(ta.percentile_nearest_rank(close, ${n}, ${p}))`)).tree, holedBars)
     expect(same(ours, refPnr(holedBars.map((b) => b.c), n, p), 0)).toBeGreaterThan(1100)

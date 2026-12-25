@@ -2,14 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import FilterRail from '../shell/FilterRail'
 import CriteriaBox from '../shell/CriteriaBox'
 import Menu, { MenuItem } from './Menu'
-import { focusChipLabel, plainMeta } from './plainWords'
-import { compactDigits } from './whyItsHere'
+import { plainMeta } from './plainWords'
 import useDescribe from './useDescribe'
 import Input from '../../../components/ui/Input'
 import FilterControl from '../shell/FilterControl'
 import styles from './FocusScreener.module.css'
 import own from './FiltersDrawer.module.css'
-import { COMMON_FILTERS, choicesOf, isLongEnum } from './drawerFilters'
+import { COMMON_FILTERS, choicesOf, filterPieces, isLongEnum } from './drawerFilters'
 
 // The app's select (FilterControl's `select` presentation, i.e. components/ui/Select) with
 // a components/ui/Input that narrows its choices. The chosen value is always kept in the
@@ -104,7 +103,7 @@ export default function FiltersDrawer({ open, onClose, meta: serverMeta, filters
   // Clear all removes the pill row's own button: focus goes to the panel, never to <body>, so
   // Tab keeps cycling the drawer and Escape still closes it.
   const clearAll = () => { onClear(); panel.current?.focus() }
-  const pills = Object.entries(filters).filter(([k, v]) => v && k !== 'universe' && k !== 'list')
+  const pills = Object.entries(filters).filter(([k, v]) => v && k !== 'universe' && k !== 'list').flatMap(([k, v]) => filterPieces(k, v, defs[k]))
   const setPool = choice => {
     if (choice === 'all') { onSetFilter('universe', null); onSetFilter('list', null) }
     else if (choice === 'uct') { onSetFilter('list', null); onSetFilter('universe', { op: 'eq', value: 'uct', label: 'UCT Universe' }) }
@@ -167,15 +166,12 @@ export default function FiltersDrawer({ open, onClose, meta: serverMeta, filters
               <MenuItem onSelect={() => setPool('uct')}>UCT Universe</MenuItem>
               {lists.map(l => <MenuItem key={l.value} onSelect={() => setPool(l)}>{l.label}</MenuItem>)}
             </Menu>
-            {pills.map(([k, v]) => {
-              const text = compactDigits(focusChipLabel(defs[k] || { key: k, label: k, presets: [] }, v) || k)
-              return (
-                <span key={k} className={styles.pill}>
-                  {text}
-                  <button type="button" className={styles.pillX} aria-label={`Remove ${text}`} onClick={() => onSetFilter(k, null)}>×</button>
-                </span>
-              )
-            })}
+            {pills.map(p => (
+              <span key={p.id} className={styles.pill}>
+                {p.label}
+                <button type="button" className={styles.pillX} aria-label={`Remove ${p.label}`} onClick={() => onSetFilter(p.key, p.left)}>×</button>
+              </span>
+            ))}
             {logic && (
               <span className={styles.pill}>Custom criteria
                 <button type="button" className={styles.pillX} aria-label="Remove Custom criteria" onClick={() => onSetLogic(null)}>×</button>

@@ -41,7 +41,8 @@ describe('a keyboard-only card on a phone', () => {
 })
 
 // Tier 2 fix round 1 (review minors 15 and 16). Settings is a page with many cards and reads; these are read from its
-// source (the rendered Help-host contract itself is railed in FeedbackWidget.test.jsx and JournalLayout.test.jsx).
+// source (the rendered Help menu is railed in components/help/HelpMenu.test.jsx and HelpHost.test.jsx, the Journal's
+// own "?" in JournalLayout.test.jsx).
 describe('Settings has ONE "?" and ONE "is this a Mac?"', () => {
   it('its "?" is THE Help button: it registers as the help host and the shortcuts host, and opens the one menu', async () => {
     const { readFileSync } = await import('node:fs')

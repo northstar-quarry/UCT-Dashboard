@@ -99,7 +99,7 @@ export function specializeNumbers(def, inputs) {
 
 /** A guide plot with the levels this instance changed (the same plot when none): same rule, a level must still read its old value. */
 export function withLevelNumbers(plot, inputs) {
-  if (!plot || plot.style !== 'hlines' || !Array.isArray(plot.levels) || !isObj(inputs)) return plot
+  if (!plot || plot.style !== 'hlines' || !Array.isArray(plot.levels) || plot.levelTree || !isObj(inputs)) return plot
   let levels = null
   for (const [k, v] of Object.entries(inputs)) {
     const m = LEVEL.exec(k)

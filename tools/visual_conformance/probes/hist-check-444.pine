@@ -1,0 +1,29 @@
+//@version=6
+indicator("Hist Check 444")
+T = syminfo.tickerid
+r = high - low
+q = ta.sma(r, 5)
+in1 = barstate.isrealtime ? 1 : 0
+ou1 = barstate.isrealtime ? 0 : 1
+f(s) => request.security(T, "W", s[barstate.isrealtime ? 1 : 0])[barstate.isrealtime ? 0 : 1]
+g(s) => request.security(T, "W", s)[barstate.isrealtime ? 0 : 1]
+h(s) => request.security(T, "W", s[barstate.isrealtime ? 1 : 0])
+plot(request.security(T, "W", close[barstate.isrealtime ? 1 : 0])[barstate.isrealtime ? 0 : 1], "a1")
+plot(request.security(T, "W", close[barstate.isrealtime ? 1 : 0]), "a2")
+plot(request.security(T, "W", close)[barstate.isrealtime ? 0 : 1], "a3")
+plot(request.security(T, "W", close[in1])[ou1], "a4")
+plot(request.security(T, "W", q[in1])[ou1], "b1")
+plot(request.security(T, "W", q[in1]), "b2")
+plot(request.security(T, "W", q)[ou1], "b3")
+plot(request.security(T, "W", ta.sma(r, 5)[in1])[ou1], "b4")
+plot(f(close), "c1")
+plot(g(close), "c2")
+plot(h(close), "c3")
+plot(f(ta.sma(r, 5)), "d1")
+plot(g(ta.sma(r, 5)), "d2")
+plot(h(ta.sma(r, 5)), "d3")
+plot(f(q), "d4")
+plot(f(high), "d5")
+plot(request.security(T, "D", close[in1])[ou1], "e1")
+plot(request.security(T, "M", hl2[in1])[ou1], "e2")
+plot(request.security(T, "W", ta.ema(close, 3)[bar_index % 2])[bar_index % 3], "e3")

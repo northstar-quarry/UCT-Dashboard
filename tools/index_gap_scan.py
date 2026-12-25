@@ -17,7 +17,7 @@ knows about yet.
     python tools/index_gap_scan.py --base http://localhost:8077 --symbols SPX --tfs 60
 
 Output: one summary line, then one line per unnamed hole. Exit 0 = no unnamed hole, 1 = unnamed holes
-(listed), 2 = a series could not be checked (a failed or empty read). Scheduled by
+(listed), 2 = a series could not be checked (its read failed or was empty `TRIES` times). Scheduled by
 `.github/workflows/index-gap-scan.yml`, whose run goes RED on 1 or 2: that red run is the alert.
 Rails: tests/test_index_gap_scan.py.
 """
@@ -44,6 +44,10 @@ BARS = {"60": 8000, "30": 5000, "15": 5000, "5": 6000, "1": 3000}
 #: A session is judged once it closed this long ago (`index_bars.REPAIR_SETTLE_S`, the same wait).
 SETTLE_S = 30 * 60
 TIMEOUT_S = 60
+#: A read that fails is made again, `RETRY_S` later. ⚰️ 2026-12-25 02:46Z: one read met the bars tier restarting, the
+#: edge handed it to the web pod, which asks a signed-out reader to sign in (401), and the whole night's scan went red.
+TRIES = 3
+RETRY_S = 45
 #: The site sits behind Cloudflare, which refuses a bare script User-Agent (tools/live_check.py).
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 _ET = ZoneInfo("America/New_York")
@@ -112,16 +116,29 @@ def _label(t: int) -> str:
     return datetime.fromtimestamp(t, _ET).strftime("%Y-%m-%d %H:%M ET")
 
 
-def run(base: str, symbols, tfs, *, now: float | None = None, fetcher=fetch) -> tuple[int, list[str]]:
+def _read(base: str, sym: str, tf: str, fetcher, sleep) -> dict:
+    """The answer for one series, asked up to `TRIES` times; the last failure is raised."""
+    for left in range(TRIES - 1, -1, -1):
+        try:
+            data = fetcher(base, sym, tf)
+            if not (data.get("bars") if isinstance(data, dict) else None):
+                raise ValueError("the answer has no bars")
+            return data
+        except Exception:  # noqa: BLE001 - the caller reports the last one by name
+            if not left:
+                raise
+            sleep(RETRY_S)
+
+
+def run(base: str, symbols, tfs, *, now: float | None = None, fetcher=fetch,
+        sleep=time.sleep) -> tuple[int, list[str]]:
     """(exit code, report lines). The first line is the summary."""
     rows, holes, failed = [], [], []
     for sym in symbols:
         for tf in tfs:
             try:
-                data = fetcher(base, sym, tf)
-                bars = data.get("bars") if isinstance(data, dict) else None
-                if not bars:
-                    raise ValueError("the answer has no bars")
+                data = _read(base, sym, tf, fetcher, sleep)
+                bars = data["bars"]
             except Exception as e:  # noqa: BLE001 - reported by name, exit 2
                 failed.append(f"{sym} {tf}: {type(e).__name__}: {e}")
                 continue

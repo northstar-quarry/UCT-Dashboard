@@ -26,6 +26,7 @@ import WeekView from '../components/calendar/WeekView'
 import { todayET, weekDays, weekOf } from '../lib/calendar'
 import { BoardPartContext } from '../lib/tabHotkey'
 import MenuButton from '../board/MenuButton'
+import LoadFailed from '../components/LoadFailed'
 import styles from './CalendarTab.module.css'
 
 const MODE_STORAGE_KEY = 'uct.j2.calendar.mode'
@@ -66,7 +67,7 @@ export default function CalendarTab() {
     return rest
   }, [apiParams])
 
-  const { days, totals, basis: serverBasis, isLoading, error } = useJ2Calendar({
+  const { days, totals, basis: serverBasis, isLoading, error, failed, refresh } = useJ2Calendar({
     view, year, month, week, basis: effectiveBasis, scopeParams: calendarScopeParams,
   })
   // The server downgrades account→closed when no broker snapshots exist. Cells
@@ -128,6 +129,7 @@ export default function CalendarTab() {
         month={month}
         week={week}
         totals={totals}
+        unread={failed}
         mode={mode}
         onViewChange={setView}
         onPeriodChange={setPeriod}
@@ -142,11 +144,7 @@ export default function CalendarTab() {
         <MonthCardActions year={year} month={month} days={days} totals={totals} />
       )}
 
-      {error && (
-        <div className={styles.errorBanner} role="alert">
-          Couldn't load calendar: {String(error.message || error)}
-        </div>
-      )}
+      <LoadFailed what="your calendar" error={error} onRetry={refresh} stale={!failed} />
 
       {showFirstRun && (
         <div className={styles.firstRun} role="status" data-testid="calendar-first-run">

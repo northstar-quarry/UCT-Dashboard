@@ -23,7 +23,8 @@ export default function FilterChips({ meta, activeFilters, onRemove, onClear, sc
             onRemoveHash={h => {
               const arr = (Array.isArray(spec.value) ? spec.value : [spec.value])
                 .filter(x => x !== h)
-              onReplace(key, arr.length ? { ...spec, value: arr } : null)
+              const own = (spec.own || []).filter(r => r.handle !== h) // the words of a rule go with it
+              onReplace(key, arr.length ? { ...spec, value: arr, ...(spec.own ? { own } : {}) } : null)
             }} />
         ) : (
           <span key={key} className={styles.chip}>

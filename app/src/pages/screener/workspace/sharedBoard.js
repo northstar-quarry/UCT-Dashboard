@@ -10,7 +10,7 @@ import { DAYS, GROUPS, HEAT, NUMBERS, PLOT, RESULTS, SCREENS, SPREAD, WHY, isScr
 
 export const SHARED_VERSION = 2
 const TRAVELS = {
-  [RESULTS]: ['rows', 'cols', 'widths', 'grid', ...SWITCHES.map(([k]) => k)],
+  [RESULTS]: ['rows', 'cols', 'widths', 'setup', 'lineWidths', 'grid', ...SWITCHES.map(([k]) => k)],
   [NUMBERS]: ['figures'],
   [GROUPS]: ['by', 'stat', 'field'],
   [SPREAD]: ['field'],

@@ -116,7 +116,9 @@ function realPane(def, columns) {
   const pane = chart.panes()[1]
   const inPane = pane.getSeries()
   const range = inPane[0].priceScale().getVisibleRange()
-  return { range, layers, inPane, candles, chart }
+  // engine 152: a Pine mark is painted by the glyph primitive, in its own plot's turn; what places it is its layer's host
+  const hosts = binder.bindings().filter((b) => b.markerLayer && b.markerLayer.attached).map((b) => b.markerLayer.host)
+  return { range, layers, hosts, inPane, candles, chart }
 }
 
 const COLS = { rs: RS, rsEma: RS_EMA }
@@ -192,8 +194,8 @@ describe('ruling on #1550 — Pine absolute bool keeps its y; authored inBar yes
     expect(isPineImport(def)).toBe(true)
     expect(def.plots.find((p) => p.key === k.mark).marker.position).toBe('inBar')
     const got = realPane(def, { [k.line]: RS, [k.mark]: FLAG })
-    expect(got.layers).toHaveLength(1)
-    expect(got.layers[0].series).not.toBe(got.inPane[0])
+    expect(got.hosts).toHaveLength(1)
+    expect(got.hosts[0]).not.toBe(got.inPane[0])
     expect(got.range.to).toBeGreaterThanOrEqual(1)
   })
 
@@ -205,8 +207,8 @@ describe('ruling on #1550 — Pine absolute bool keeps its y; authored inBar yes
     delete authored.meta.importedFrom
     expect(isPineImport(authored)).toBe(false)
     const got = realPane(authored, { [k.line]: RS, [k.mark]: FLAG })
-    expect(got.layers).toHaveLength(1)
-    expect(got.layers[0].series).toBe(got.inPane[0])
+    expect(got.hosts).toHaveLength(1)
+    expect(got.hosts[0]).toBe(got.inPane[0])
     expect(got.range.to).toBeLessThan(0.2)
   })
 })

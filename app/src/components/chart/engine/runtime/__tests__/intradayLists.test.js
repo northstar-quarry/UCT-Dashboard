@@ -11,7 +11,6 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { computeRuntimeColumns, resetRuntimeSessions, resetRuntimeLedgers } from '../runtimeColumns.js'
-import { intrabarGroups, intrabarSeries } from '../../lowerTf.js'
 
 const scope = vi.hoisted(() => ({ ours: false }))
 vi.mock('../../lowerTfProven.js', async (orig) => {
@@ -57,8 +56,8 @@ describe('the gate closed: refused as before, letter for letter', () => {
     vi.stubEnv('VITE_PINE_LOWER_TF_ENABLED', '')
     for (const tf of ['D', '60']) expect(refusal(pine(body), tf)).toMatchObject({ guard, message })
   })
-  it('CONTROL: the gate open, the same lines are served (but `volume`)', () => {
-    expect(Object.keys(CASES).map((b) => refusal(pine(b))?.guard ?? null)).toEqual([null, null, 'lower-tf:volume-definition', null, null, null])
+  it('CONTROL: the gate open, the same lines are served', () => {
+    expect(Object.keys(CASES).map((b) => refusal(pine(b))?.guard ?? null)).toEqual([null, null, null, null, null, null])
   })
 })
 
@@ -171,9 +170,11 @@ describe('3. several values, and true / false', () => {
   it('CONTROL: names and values that do not match in number are refused', () => {
     expect(refusal(pine(`[a, b] = ${LTF('60', '[open, high, low]')}\nplot(a.size())`)).guard).toBe('runtime:statement')
   })
-  it('text and records are refused by name: no reading holds a list of them', () => {
-    expect(refusal(pine(`a = ${LTF('60', 'str.tostring(close)')}\nplot(a.size())`)).guard).toBe('lower-tf:expression')
-    expect(refusal(pine(`type P\n    float x\na = ${LTF('60', 'P.new(close)')}\nplot(a.size())`)).guard).toBe('lower-tf:expression')
+  it('texts and records (engine 155, `hist-check-636`); ⛔ a list of lists is refused by name: Pine has none', () => {
+    const last = run(`a = ${LTF('60', 'close')}\nplot(a.last())`)
+    expect(run(`a = ${LTF('60', 'str.tostring(close)')}\nplot(str.tonumber(a.last()))`)).toEqual(last)
+    expect(run(`type P\n    float x\na = ${LTF('60', 'P.new(close)')}\nplot(a.last().x)`)).toEqual(last)
+    expect(refusal(pine(`a = ${LTF('60', 'array.from(close, open)')}\nplot(a.size())`)).guard).toBe('lower-tf:expression')
   })
 })
 
@@ -236,58 +237,44 @@ describe('7. a call in an arm of `?:` or in a block', () => {
   })
 })
 
-describe('8. where our supply does not reach, the bar is unknown: never an empty list, never `na`', () => {
+describe('8. where our intraday bars begin and end: empty before the first, waited for after the newest', () => {
   const since = (day) => new Map([['15', { bars: STORE[15].filter((b) => b.t >= utc(day, '04:00')), status: 'available' }]])
   const SIZE = `a = ${LTF('60', 'close')}\nplot(a.size())`
-  it('before the first bar held: withheld, and drawn from there on', () => {
-    expect(run(SIZE, { lowerTf: since('2024-07-03'), anyStart: true })[0]).toEqual([NA, NA, 4, 7, 7])
-    // (a member's document, which must start at the listing, keeps that rule's own refusal)
-    expect(stopOf(() => run(SIZE, { lowerTf: since('2024-07-03') })).guard).toBe('runtime:history-start')
+  it('before the first bar held: an empty list and `na`, and the run starts at the chart\'s first bar (`hist-check-647`)', () => {
+    const o = run(`a = ${LTF('60', 'close')}\nvar float n = 0\nn += a.size()\nplot(a.size())\nplot(n)\nplot(na(a) ? 1 : 0)\nplot(request.security(syminfo.tickerid, "60", close))\nplot(nz(request.security(syminfo.tickerid, "60", close), -1))`, { lowerTf: since('2024-07-03') })
+    expect(o[0]).toEqual([0, 0, 4, 7, 7])
+    expect(o[1]).toEqual([0, 0, 4, 11, 18])
+    expect(o[2]).toEqual([0, 0, 0, 0, 0])
+    expect(o[3].map(Number.isNaN)).toEqual([true, true, false, false, false])
+    expect(o[4].slice(0, 2)).toEqual([-1, -1])
   })
-  it('an expression that looks back is withheld until its bars are held too', () => {
-    expect(run(`a = ${LTF('60', 'close - close[4]')}\nplot(a.size())`, { lowerTf: since('2024-07-03'), anyStart: true })[0]).toEqual([NA, NA, NA, 7, 7])
+  it('an expression that looks back, counts or averages starts with the first bar held', () => {
+    const o = run(`a = ${LTF('60', 'close - close[4]')}\nb = ${LTF('60', 'bar_index')}\nc = 0\nfor x in a\n    c += na(x) ? 1 : 0\nplot(a.size())\nplot(c)\nplot(b.size() > 0 ? b.last() : -1)`, { lowerTf: since('2024-07-03') })
+    expect(o).toEqual([[0, 0, 4, 7, 7], [0, 0, 4, 0, 0], [-1, -1, 3, 10, 17]])
   })
-  it('one that reads back to the first bar there is asks for all of them', () => {
-    for (const expr of ['bar_index', 'ta.ema(close, 3)', 'ta.rsi(close, 3)']) {
-      const e = stopOf(() => run(`a = ${LTF('60', expr)}\nplot(a.last())`, { lowerTf: since('2024-07-02') }))
-      expect(e && e.guard, expr).toBe('lower-tf:no-bars')
-      expect(e.message).toContain('from the first one the symbol ever traded')
-    }
+  it('a missing bar in the middle is a minute in which nothing traded', () => {
+    const but = (f) => new Map([['15', { bars: STORE[15].filter(f), status: 'available' }]])
+    expect(run(SIZE, { lowerTf: but((b) => b.t !== utc('2024-07-03', '11:00')) })[0]).toEqual([4, 7, 4, 7, 7])
+    expect(run(SIZE, { lowerTf: but((b) => b.t < utc('2024-07-03', '10:30') || b.t >= utc('2024-07-03', '11:30')) })[0]).toEqual([4, 7, 3, 7, 7])
   })
-  it('a missing bar in the middle refuses the run by name', () => {
-    const holed = new Map([['15', { bars: STORE[15].filter((b) => b.t !== utc('2024-07-03', '11:00')), status: 'available' }]])
-    const e = stopOf(() => run(SIZE, { lowerTf: holed }))
-    expect(e.guard).toBe('lower-tf:no-bars')
-    expect(e.message).toContain('are missing')
-  })
-  it('the newest bar still forming is withheld, the rest are drawn', () => {
-    const forming = new Map([['15', { bars: STORE[15].filter((b) => b.t < utc('2024-07-08', '12:00')), status: 'available' }]])
-    expect(run(SIZE, { lowerTf: forming, newestBarIsForming: true })[0]).toEqual([4, 7, 4, 7, NA])
+  it('the newest day has the bars so far; one whose first has not arrived is waited for', () => {
+    const until = (hm) => new Map([['15', { bars: STORE[15].filter((b) => b.t < utc('2024-07-08', hm)), status: 'available' }]])
+    expect(run(SIZE, { lowerTf: until('12:00'), newestBarIsForming: true })[0]).toEqual([4, 7, 4, 7, 3])
+    expect(run(SIZE, { lowerTf: until('09:30'), newestBarIsForming: true })[0]).toEqual([4, 7, 4, 7, NA])
   })
   it('no bars in hand: waited for while they load, refused by name when there are none', () => {
     expect(stopOf(() => run(SIZE, { lowerTf: new Map([['15', { bars: [], status: 'loading' }]]) })).pending).toBe(true)
     expect(stopOf(() => run(SIZE, { lowerTf: null })).guard).toBe('lower-tf:no-bars')
   })
-  it('CONTROL: a late first bar is a gap on any day but the listing day', () => {
-    expect(run(SIZE, { historyFromListing: false, anyStart: true })[0]).toEqual([NA, 7, 4, 7, 7])
-    const late = STORE[15].filter((b) => b.t >= utc('2024-07-02', '10:30'))
-    const day = [DAILY[1], DAILY[2]]
-    expect(intrabarGroups(day, intrabarSeries(late, '60', '15'), 'D', 0).map((g) => g && g.length)).toEqual([null, 4])
-    expect(intrabarGroups(day, intrabarSeries(late, '60', '15', 20240702), 'D', Infinity).map((g) => g && g.length)).toEqual([6, 4])
-  })
 })
 
-describe('9. what holds of OUR bars: closes only, and never volume', () => {
+describe('9. OUR bars: every price, the volume and every length (the owner\'s ruling of 2026-12-25)', () => {
   const guardOf = (tf, expr) => refusal(pine(`g(x) => x * 2\nh() => volume + 1\na = ${LTF(tf, expr)}\nplot(a.size())`))?.guard ?? null
-  it('volume, and what is built from it, is refused by the ruling\'s own name, on TradingView\'s bars too', () => {
-    for (const expr of ['volume', 'ta.sma(volume, 3)', 'close * volume', 'h()', 'g(volume)', '[close, volume]']) expect(guardOf('60', expr), expr).toBe('lower-tf:volume-definition')
-    expect(refusal(pine(`a = ${LTF('60', 'volume')}\nplot(a.size())`)).message).toContain("our volume includes odd lots; TradingView's excludes them")
-  })
-  it('anything but `close` is `lower-tf:series-unproven`, and 5 minutes keeps its own switch', () => {
+  it('are read', () => {
     scope.ours = true
-    for (const expr of ['high', 'open', 'hl2', 'time', 'close > open', 'g(low)', '[close, high]']) expect(guardOf('60', expr), expr).toBe('lower-tf:series-unproven')
-    expect(guardOf('5', 'close')).toBe('lower-tf:store-unmeasured')
-    for (const expr of ['close', 'ta.sma(close, 5)', 'g(close)', 'close > close[1]', '[close, close[1]]']) expect(guardOf('15', expr), expr).toBe(null)
+    for (const expr of ['close', 'high', 'open', 'hl2', 'time', 'close > open', 'g(low)', '[close, high]', 'volume', 'ta.sma(volume, 3)', 'h()', '[close, volume]']) {
+      for (const tf of ['1', '5', '60']) expect(guardOf(tf, expr), `${expr} at ${tf}`).toBe(null)
+    }
   })
   it('CONTROL: the chart\'s own bars are the chart\'s: its high is read', () => {
     scope.ours = true
@@ -298,22 +285,33 @@ describe('9. what holds of OUR bars: closes only, and never volume', () => {
 describe('what no reading shows is refused by name', () => {
   const g = (call, tf = 'D', before = '') => refusal(pine(`${before}a = ${call}\nplot(array.size(a))`), tf)?.guard ?? null
   it('other timeframes, charts, symbols, sessions and options', () => {
-    for (const tf of ['1', '30', '240']) expect(g(LTF(tf, 'close')), tf).toBe('lower-tf:unwitnessed')
-    for (const tf of ['30S', '45']) expect(g(LTF(tf, 'close')), tf).toBe('lower-tf:not-served')
+    for (const tf of ['30S', '1441', '1.5']) expect(g(LTF(tf, 'close')), tf).toMatch(/^(lower-tf:not-served|lower-tf:above-chart|pine:request|runtime:request)$/)
     for (const [tf, on] of [['60', 'W'], ['5', '15'], ['30', '60']]) expect(g(LTF(tf, 'close'), on), `${tf} on ${on}`).toBe('lower-tf:unwitnessed')
     expect(g(LTF('D', 'close'), 'W')).toBe('lower-tf:not-served')
-    expect(g('request.security_lower_tf("AMEX:SPY", "60", close)')).toBe('lower-tf:other-symbol')
-    expect(g('request.security_lower_tf(ticker.new(syminfo.prefix, syminfo.ticker, session.extended), "60", close)')).toMatch(/^lower-tf:(session|other-symbol)$/)
-    expect(g(LTF('60', 'close', ', ignore_invalid_symbol = true'))).toBe('lower-tf:list-argument')
+    // (engine 155: another symbol's are read, `hist-check-658`; one this chart holds nothing of is not)
+    expect(g('request.security_lower_tf("AMEX:SPY", "60", close)')).toBe(null)
+    expect(g('request.security_lower_tf("BINANCE:BTCUSDT", "60", close)')).toBe('lower-tf:other-symbol')
+    // (this symbol's extended hours are read too, `hist-check-659`; another symbol's are not)
+    expect(g('request.security_lower_tf(ticker.new(syminfo.prefix, syminfo.ticker, session.extended), "60", close)')).toBe(null)
+    expect(g('request.security_lower_tf(ticker.new("AMEX", "SPY", session.extended), "60", close)')).toMatch(/^lower-tf:(session|other-symbol)$/)
+    expect(g(LTF('60', 'close', ', currency = currency.EUR'))).toBe('lower-tf:list-argument')
+    expect(g('request.security_lower_tf("BINANCE:BTCUSDT", "60", close, ignore_invalid_symbol = true)')).toBe('lower-tf:other-symbol')
     expect(g(LTF('60', 'close', ', true'))).toBe('lower-tf:list-argument')
   })
-  it('a timeframe that is not fixed before the first bar', () => {
-    expect(g('request.security_lower_tf(syminfo.tickerid, close > open ? "60" : "15", close)')).toBe('runtime:request')
+  it('a timeframe worked out while the bars run', () => {
+    // (engine 155: v6 picks among periods written out, `hist-check-640`; one that is worked out stays refused)
+    expect(g('request.security_lower_tf(syminfo.tickerid, close > open ? "60" : "15", close)')).toBe(null)
+    expect(g('request.security_lower_tf(syminfo.tickerid, str.tostring(close > open ? 60 : 15), close)')).toBe('runtime:request')
   })
-  it('an expression that reads the bar\'s state, another request, a clock field, or what the script builds up', () => {
-    for (const expr of ['barstate.islast ? 1 : 0', 'last_bar_index', 'request.security(syminfo.tickerid, "D", close)', 'time_close', 'hour']) expect(g(LTF('60', expr)), expr).toBe('lower-tf:expression')
-    expect(g(LTF('60', 'k()'), 'D', 'k() => request.security(syminfo.tickerid, "D", close)\n')).toBe('lower-tf:expression')
-    expect(g(LTF('60', 't'), 'D', 'var float t = 0.0\nt := t + close\n')).toBe('runtime:request-with-state')
+  it('CONTROL: an option that changes nothing for the chart\'s own symbol is read (`hist-check-576` A1-A6)', () => {
+    for (const more of [', ignore_invalid_symbol = true', ', currency = currency.USD', ', currency = syminfo.currency', ', currency = currency.NONE', ', currency = "USD"']) expect(g(LTF('60', 'close', more)), more).toBe(null)
+  })
+  it('an expression that reads the bar\'s state, another request or a clock field', () => {
+    for (const expr of ['timenow', 'last_bar_time', 'syminfo.session == session.regular ? 1 : 0', 'session.islastbar ? 1 : 0']) expect(g(LTF('60', expr)), expr).toBe('lower-tf:expression')
+    // (another request of this symbol's bars: `hist-check-642`, read since, `requestInsideRequest.test.js`)
+    expect(g(LTF('60', 'request.security(syminfo.tickerid, "D", close)'))).toBe(null)
+    expect(g(LTF('60', 'k()'), 'D', 'k() => request.security(syminfo.tickerid, "D", close)\n')).toBe(null)
+    expect(g(LTF('60', 't'), 'D', 'var float t = 0.0\nt := t + close\n')).toBe(null)   // (`hist-check-575`, read since)
   })
   it('CONTROL: a timeframe from a setting, a choice between settings, or a parameter each call fixes is read', () => {
     const before = 'tf = input.timeframe("60")\nfine = input.bool(true)\nf(t) => request.security_lower_tf(syminfo.tickerid, t, close)\n'
@@ -340,9 +338,11 @@ const replay = (id, { tf, rows, supply, drop, anyStart = false }) => {
   const d = load(id)
   const source = d.source.text.split('\n').filter((l) => !drop.test(l)).join('\n')
   const titles = [...source.matchAll(/^plot\(.*"([^"]+)"\)$/gm)].map((m) => m[1])
-  const lowerTf = new Map(Object.entries(supply).map(([code, bars]) => [`code:${code}`, { bars, status: 'available', sourceCode: code }]))
+  const lowerTf = new Map(Object.entries(supply).flatMap(([code, bars]) => [[`code:${code}`, { bars, status: 'available', sourceCode: code }], [code, { bars, status: 'available' }]]))
   const out = computeRuntimeColumns(doc(source, titles.length, anyStart), rows, ctxOf(tf, { lowerTf }))
   const at = new Map(rows.map((b, i) => [b.t, i]))
+  // (only chart bars the committed intraday bars reach: before them TradingView's own list has items)
+  const from = !anyStart ? -Infinity : Math.max(...Object.values(supply).map((b) => rows.find((r) => r.t >= b[0].t).t))
   const wrong = []
   const counts = {}
   titles.forEach((title, k) => {
@@ -350,7 +350,7 @@ const replay = (id, { tf, rows, supply, drop, anyStart = false }) => {
     expect(col, title).toBeGreaterThan(0)
     counts[title] = [0, 0]
     for (const row of d.plotValues.rows) {
-      const i = at.get(row[0])
+      const i = row[0] < from ? undefined : at.get(row[0])
       const ours = i === undefined ? undefined : out[`p${k}`][i]
       const theirs = row[col]
       if (ours === undefined || (Number.isNaN(ours) && theirs !== null)) { counts[title][1] += 1; continue }
@@ -385,5 +385,82 @@ describe('TradingView readings, replayed on its own intraday bars', () => {
       .toEqual(each(['a2 size', 'a4 last'], [260, 433]))
     expect(replay('hist-check-398-rddt-60-2026-12-24', { tf: '60', rows: upTo(M60()), supply: { 5: five }, drop: REST, anyStart: true }))
       .toEqual(each(['a2 size', 'a4 last'], [1234, 396]))
+  })
+  // ⭐⭐⭐ ENGINE 155: TradingView's one-minute bars begin on day 435, at 12:57. Ours are made up from that minute on; what is compared is
+  // where there is something and where there is not, and the totals of the days that have any.
+  it('hist-check-647, where the intraday history begins inside the chart: empty and `na` before it, and the script runs from the first bar', () => {
+    const d = load('hist-check-647-rddt-1d-2026-12-25')
+    const rows = barsOf('hist-check-647-rddt-1d-2026-12-25')
+    const column = (t) => d.plotValues.rows.map((r) => r[d.study.plots.findIndex((p) => p.title === t) + 1])
+    const begins = column('a1').findIndex((v) => v > 0)
+    expect([begins, rows.length, column('a2')[begins]]).toEqual([435, 694, 207])
+    const opens = column('a2').slice(begins)
+    const minutes = rows.slice(begins).flatMap((r, i) => [0, 1, 2].map((m) => ({ t: r.t + (opens[i] + m) * 60, o: 1, h: 1, l: 1, c: 1, v: 1 })))
+    const source = [...d.source.text.split('\n').filter((l) => /^\/\/@|^indicator|^(t1|s1) =|^missing|^ {4}|"(a[1-4]|c1)"/.test(l) && !/days|v5/.test(l)),
+      'var int days = 0', 'days += t1.size() > 0 ? 1 : 0', 'plot(days, "days")'].join('\n')
+    const out = computeRuntimeColumns(doc(source, 6), rows, ctxOf('D', { lowerTf: new Map([['1', { bars: minutes, status: 'available' }]]) }))
+    const has = (vs) => vs.map((v) => !(v === null || Number.isNaN(v) || v === 0))
+    expect(has(Array.from(out.p0))).toEqual(has(column('a1')))
+    expect(Array.from(out.p1)).toEqual(column('a2'))
+    expect(Array.from(out.p2).slice(0, begins)).toEqual(column('a3').slice(0, begins))
+    expect(Array.from(out.p3)).toEqual(column('a4'))   // an empty list is not `na`
+    expect(has(Array.from(out.p4))).toEqual(has(column('c1')))
+    expect(out.p5[693]).toBe(259)
+  })
+  // ⭐⭐⭐ ENGINE 153: any whole number of minutes, and one value of the bars inside (`request.security` below the chart)
+  const A = (...ns) => ns.map((n) => `A${n}`)
+  const to = (from, end) => Array.from({ length: end - from + 1 }, (_, i) => from + i)
+  const held = (id, bars) => barsOf(id).filter((b) => b.t <= bars.at(-1).t)
+  it('hist-check-568, 30 to 720 minutes on a daily chart: how many, when the first, second and last open, and the first close', () => {
+    const id = 'hist-check-568-rddt-1d-2026-12-24'
+    expect(replay(id, { tf: 'D', rows: held(id, M15()), supply: { 15: M15() }, drop: /^$/ })).toEqual(each(A(...to(1, 45)), [693, 1]))
+  })
+  it('hist-check-569, 540 and 1440 minutes from the listing, and 10 and 20 where the committed 5-minute bars reach', () => {
+    const id = 'hist-check-569-rddt-1d-2026-12-24'
+    const only = (...ns) => new RegExp(`^(?!//|indicator|t =|[xy][${ns.join('')}] =|plot\\([xy][${ns.join('')}]\\.)`)
+    expect(replay(id, { tf: 'D', rows: held(id, M15()), supply: { 15: M15() }, drop: only(8, 9) })).toEqual(each(A(...to(36, 45)), [693, 1]))
+    const five = replay(id, { tf: 'D', rows: held(id, M5()), supply: { 5: M5() }, drop: only(5, 6), anyStart: true })
+    expect(five).toEqual(each(A(...to(21, 30)), [260, 434]))
+  })
+  it('hist-check-567, one value against the list: the last inside, the first with look-ahead on, `gaps_on` too, 15 columns', () => {
+    const id = 'hist-check-567-rddt-1d-2026-12-24'
+    expect(replay(id, { tf: 'D', rows: held(id, M15()), supply: { 15: M15(), 60: M60() }, drop: /^v15|"A10"/ })).toEqual(each(A(...to(1, 9), ...to(11, 17)), [693, 1]))
+  })
+  it('hist-check-570: running values of the script, when a bar ends, the clock, true / false, several at once, the bar count', () => {
+    const id = 'hist-check-570-rddt-1d-2026-12-24'
+    expect(replay(id, { tf: 'D', rows: held(id, M15()), supply: { 15: M15(), 60: M60() }, drop: /^t[12] =|"A([1-5]|17|18|20)"/ })).toEqual(each(A(...to(6, 16), 19), [693, 1]))
+  })
+  it('hist-check-571: the timeframe, the state and the session an expression reads there are the intraday bar\'s own', () => {
+    const id = 'hist-check-571-rddt-1d-2026-12-24'
+    expect(replay(id, { tf: 'D', rows: held(id, M15()), supply: { 15: M15(), 60: M60() }, drop: /"A(5|10|14|16|24)"/ })).toEqual(each(A(1, 2, 3, 4, 6, 7, 8, 9, 11, 12, 13, 15, ...to(17, 23), 25), [693, 1]))
+  })
+  it('hist-check-574: a window holds the bars that open in it and counts them from its own start; periods are cut from 09:30', () => {
+    const id = 'hist-check-574-rddt-1d-2026-12-24'
+    expect(replay(id, { tf: 'D', rows: held(id, M15()), supply: { 15: M15(), 60: M60() }, drop: /"A(1[1-9]|2[678])"/ })).toEqual(each(A(...to(1, 10), ...to(20, 25)), [693, 1]))
+  })
+  it('hist-check-574, weeks and months: every one is in the regular hours, from its Monday or the first of the month', () => {
+    const id = 'hist-check-574-rddt-1d-2026-12-24'
+    const rows = barsOf(id)
+    const counts = replay(id, { tf: 'D', rows, supply: {}, drop: /^(?!\/\/|indicator|t =|in1|off|plot\(.*"A(11|12|13|15|17)")/ })
+    expect(counts).toEqual(each(A(11, 12, 13, 15, 17), [694, 0]))
+    expect(refusal(pine('plot(request.security(syminfo.tickerid, "W", na(time(timeframe.period, "1000-1100")) ? 0 : 1))')).message).toContain('only the regular hours')
+  })
+  it('hist-check-575: what the script builds up is built up on the intraday bars: a sum kept in a `var`, a value an `if` writes, a record\'s fields', () => {
+    const id = 'hist-check-575-rddt-1d-2026-12-24'
+    expect(replay(id, { tf: 'D', rows: held(id, M15()), supply: { 60: M60() }, drop: /^l(9|10|11) =|"A1[2-6]"/ })).toEqual(each(A(...to(1, 11), 17, 18), [693, 1]))
+  })
+  it('hist-check-577: and one value of it, look-ahead on and off, three timeframes', () => {
+    const id = 'hist-check-577-rddt-1d-2026-12-24'
+    expect(replay(id, { tf: 'D', rows: held(id, M15()), supply: { 15: M15(), 60: M60() }, drop: /"A(9|10)"/ })).toEqual(each(A(...to(1, 8), 11, 12), [693, 1]))
+    expect(replay(id, { tf: 'D', rows: barsOf(id), supply: {}, drop: /"A([1-8]|1[12])"|^\[p, q\]/ })).toEqual(each(A(9, 10), [694, 0]))
+  })
+  it('hist-check-576: the symbol and currency options, and what a period is inside a week', () => {
+    const id = 'hist-check-576-rddt-1d-2026-12-24'
+    expect(replay(id, { tf: 'D', rows: held(id, M15()), supply: { 60: M60() }, drop: /^l[678] =|"A([7-9]|1[0-8])"/ })).toEqual(each(A(...to(1, 6)), [693, 1]))
+    expect(replay(id, { tf: 'D', rows: barsOf(id), supply: {}, drop: /^l|"A([1-9]|10|14|17)"/ })).toEqual(each(A(11, 12, 13, 15, 16, 18), [694, 0]))
+  })
+  it('hist-check-572: `calc_bars_count` changes nothing', () => {
+    const id = 'hist-check-572-rddt-1d-2026-12-24'
+    expect(replay(id, { tf: 'D', rows: held(id, M15()), supply: { 15: M15(), 60: M60() }, drop: /"A([7-9]|1[0-7])"/ })).toEqual(each(A(...to(1, 6)), [693, 1]))
   })
 })

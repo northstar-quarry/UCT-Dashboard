@@ -65,7 +65,7 @@ describe('HubActionsButton — the WCAG 2.5.1 door (§5, §C2)', () => {
     expect(parseFloat(btn.style.minHeight)).toBeGreaterThanOrEqual(44)
   })
 
-  it('opens a sheet listing every action of the current mode, plus Feedback', () => {
+  it('opens a sheet listing every action of the current mode, plus Report a problem', () => {
     ran()
     render(<HubActionsButton mode={scanMode.label} actions={scanMode.fan} />)
     fireEvent.click(screen.getByRole('button', { name: `${scanMode.label} actions` }))
@@ -77,7 +77,8 @@ describe('HubActionsButton — the WCAG 2.5.1 door (§5, §C2)', () => {
     for (const action of scanMode.fan) {
       expect(within(list).getByText(action.label)).toBeInTheDocument()
     }
-    expect(within(list).getByText('Feedback')).toBeInTheDocument()
+    // Release 2 of Help (2026-12-23): the row is named for what it opens (the report panel, on "Report a problem")
+    expect(within(list).getByText('Report a problem')).toBeInTheDocument()
   })
 
   it('forces role="list"/"listitem" even though the list has no bullets (iOS VoiceOver gotcha, §C2)', () => {
@@ -122,12 +123,12 @@ describe('HubActionsButton — the WCAG 2.5.1 door (§5, §C2)', () => {
     expect(onAction).toHaveBeenCalledWith(enabledAction)
   })
 
-  it('calls onFeedback for the Feedback entry', () => {
+  it('calls onFeedback for the Report a problem entry', () => {
     ran()
     const onFeedback = vi.fn()
     render(<HubActionsButton mode={scanMode.label} actions={scanMode.fan} onFeedback={onFeedback} />)
     fireEvent.click(screen.getByRole('button', { name: `${scanMode.label} actions` }))
-    fireEvent.click(screen.getByText('Feedback').closest('button'))
+    fireEvent.click(within(screen.getByRole('list')).getByText('Report a problem').closest('button'))
     expect(onFeedback).toHaveBeenCalledTimes(1)
   })
 })

@@ -1,0 +1,26 @@
+//@version=4
+study("Hist Check 668")
+len = 10
+fval() => len
+fsma(s) => sma(s, len)
+len := 5
+c1 = fval()
+c2 = fsma(close)
+m = 1.5
+fm(s) => s * m
+if close > open
+    m := 2.0
+c3 = fm(1)
+h = close
+fh() => h[1]
+h := h + 1
+c4 = fh()
+var float v = 0.0
+fv() => v
+v := v + 1
+c5 = fv()
+plot(c1, "c1")
+plot(c2, "c2")
+plot(c3, "c3")
+plot(c4, "c4")
+plot(c5, "c5")

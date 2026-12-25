@@ -51,8 +51,11 @@ ALLOWED_AFTER = {
     ("auth.db", "account_tombstones"): "the deletion marker: the member's id and the time, nothing else; it is "
                                        "what makes a restored backup delete them again (stated on the page)",
 }
-#: Tables whose member column is a keyed hash, seeded by hand below instead of by the generic filler.
-_HAND_SEEDED = {"ai_search_log.db": {"ai_search_log", "ai_search_usage", "ai_search_feedback"}}
+#: Tables whose member column is a keyed hash, seeded by hand below instead of by the generic filler. And one the filler
+#: must not write at all: discord_reports' `discord_user_id` is a DISCORD id, never a member's (tests/test_alert_erasure.py
+#: KNOWN_UNPURGED says why and when its rows are deleted), so a member id written there would be a row no deletion owns.
+_HAND_SEEDED = {"ai_search_log.db": {"ai_search_log", "ai_search_usage", "ai_search_feedback"},
+                "auth.db": {"discord_reports"}}
 #: Tables the generic filler must not write: virtual tables and their shadow tables, SQLite's own.
 _SKIP_PREFIXES = ("sqlite_",)
 
@@ -500,7 +503,8 @@ MUST_BUILD = ("build:workspace_docs", "build:charts_layouts", "build:theme_sets"
 MUST_SEED = {
     "auth.db": {"sessions", "user_preferences", "watchlists", "watchlist_items", "j2_notes", "j2_trades",
                 "j2_broker_users", "j2_broker_accounts", "voice_sessions", "voice_transcripts",
-                "support_tickets", "ticket_messages", "ticket_attachments", "activity_log", "page_views",
+                "support_tickets", "ticket_messages", "ticket_attachments", "report_context", "activity_log",
+                "page_views",
                 "feedback", "waitlist", "ltr_call_requests", "ai_consent", "app_extension_tokens",
                 "app_share_receipts", "app_push_devices", "app_live_activities", "web_push_subscriptions",
                 "member_drafts",

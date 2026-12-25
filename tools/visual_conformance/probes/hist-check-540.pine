@@ -1,0 +1,40 @@
+//@version=6
+strategy("Hist Check 540", overlay = false, initial_capital = 1000000, default_qty_type = strategy.fixed, default_qty_value = 100, pyramiding = 5, commission_type = strategy.commission.percent, commission_value = 0.1)
+k = bar_index % 30
+if k == 1
+    strategy.close("C")
+    strategy.entry("A", strategy.short, qty = 100)
+if k == 6
+    strategy.close("D")
+    strategy.entry("B", strategy.short, qty = 40)
+if k == 13
+    strategy.close("A")
+if k == 14
+    strategy.entry("C", strategy.short, qty = 70)
+if k == 18
+    strategy.close("B")
+if k == 22
+    strategy.entry("D", strategy.short, qty = 25)
+n = strategy.opentrades
+c = strategy.closedtrades
+plot(strategy.max_drawdown, "A1")
+plot(strategy.max_runup, "A2")
+plot(strategy.max_drawdown_percent, "A3")
+plot(strategy.max_runup_percent, "A4")
+plot(strategy.netprofit, "A5")
+plot(strategy.openprofit, "A6")
+plot(strategy.position_size, "A7")
+plot(n, "A8")
+plot(c, "A9")
+plot(strategy.avg_trade, "A10")
+plot(strategy.avg_winning_trade, "A11")
+plot(strategy.avg_losing_trade, "A12")
+plot(strategy.max_contracts_held_all, "A13")
+plot(strategy.max_contracts_held_long, "A14")
+plot(strategy.max_contracts_held_short, "A15")
+plot(strategy.openprofit_percent, "A16")
+plot(strategy.grossprofit, "A17")
+plot(strategy.grossloss, "A18")
+plot(strategy.grossprofit_percent, "A19")
+plot(strategy.grossloss_percent, "A20")
+plot(strategy.netprofit_percent, "A21")

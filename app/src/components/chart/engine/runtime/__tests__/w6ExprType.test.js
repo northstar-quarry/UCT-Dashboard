@@ -173,12 +173,10 @@ describe('⭐ 5. method-call results', () => {
     expect(t('obs.get(0).label()')).toEqual(text)
     expect(t('obs.first().twice().b.s')).toEqual(text)
   })
-  it('⛔ an overloaded function answers null (T9 types overloads by argument type)', () => {
-    // An overloaded `method` refuses the whole build today (`runtime:udt-method`);
-    // a plain function written twice builds, and its result is not inferred.
+  it('⭐ a function written twice answers what the one its argument runs does (engine 153)', () => {
     const t = typer('g(float x) => Foo.new()\ng(string x) => "a"\none(float x) => Foo.new()')
     expect(t('one(1)')).toEqual(foo)
-    expect(t('g(1)')).toBe(null)
+    expect(t('g(1)')).toEqual(foo)
   })
 })
 

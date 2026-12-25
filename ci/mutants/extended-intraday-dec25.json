@@ -1,0 +1,78 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "This symbol's bars inside a day in the extended session (engine 155, hist-check-659 and -660).",
+  "mutants": [
+    {
+      "id": "EI-1",
+      "mutant": "the bars are counted from 09:30",
+      "file": "app/src/components/chart/engine/lowerTf.js",
+      "from": "const open = extended ? EXTENDED_OPEN_MINUTE : SESSION_OPEN_MINUTE",
+      "to": "const open = SESSION_OPEN_MINUTE",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/extendedIntraday.test.js",
+      "expectRed": "hours: every bar"
+    },
+    {
+      "id": "EI-2",
+      "mutant": "a bar that ends before the regular session is in the day",
+      "file": "app/src/components/chart/engine/lowerTf.js",
+      "from": "series.ends[j] > SESSION_OPEN_MINUTE && ",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/extendedIntraday.test.js",
+      "expectRed": "a bar is in the day its end is in"
+    },
+    {
+      "id": "EI-3",
+      "mutant": "a bar that ends after it is in the day",
+      "file": "app/src/components/chart/engine/lowerTf.js",
+      "from": " && series.ends[j] <= s.close",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/extendedIntraday.test.js",
+      "expectRed": "a bar is in the day its end is in"
+    },
+    {
+      "id": "EI-4",
+      "mutant": "with look-ahead, the bar that opened before 09:30 is not yet open",
+      "file": "app/src/components/chart/engine/lowerTf.js",
+      "from": "p.h * 60 + p.min <= SESSION_OPEN_MINUTE ?",
+      "to": "p.h * 60 + p.min === SESSION_OPEN_MINUTE ?",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/extendedIntraday.test.js",
+      "expectRed": "four hours"
+    },
+    {
+      "id": "EI-5",
+      "mutant": "a short day goes on to 20:00",
+      "file": "app/src/components/chart/engine/lowerTf.js",
+      "from": "m >= (extended ? close + 240 : close)",
+      "to": "m >= (extended ? 1200 : close)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/extendedIntraday.test.js",
+      "expectRed": "a bar is in the day its end is in"
+    },
+    {
+      "id": "EI-6",
+      "mutant": "the session is dropped on the way to the bars",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "...(hours === 'extended' ? { extended: true } : {}) } } })",
+      "to": "} } })",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/extendedIntraday.test.js",
+      "expectRed": "hours: every bar"
+    },
+    {
+      "id": "EI-7",
+      "mutant": "an adjustment beside the session is passed over",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "args.length !== parts.length || args.some",
+      "to": "args.some",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/extendedIntraday.test.js",
+      "expectRed": "refused by name"
+    },
+    {
+      "id": "EI-8",
+      "mutant": "the state of the session is answered as if it were regular",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "|| (hours === 'extended' ? unreadInList(valueNode, new Set(), SESSION_STATE) : null)",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/extendedIntraday.test.js",
+      "expectRed": "refused by name"
+    }
+  ]
+}

@@ -33,9 +33,13 @@ describe('bar.fmt writes a number as the table would', () => {
     expect(said(`[[4.031, 'pct'], [-0.004, 'pct'], [1234.5, 'price'], [1234567, 'big'], [41.6, 'shares'], [null, 'signedPct'], [NaN, 'pct']]`))
       .toEqual(['4.03%', '0.00%', '1,234.50', '1.23M', '42', 'n/a', 'n/a'])
   })
+  it('⭐ (2026-12-25) money: whole dollars from 1,000 up, cents below, the sign before the $', () => {
+    expect(said(`[[32010.4, 'money'], [-1250, 'money'], [1000, 'money'], [999.996, 'money'], [999.99, 'money'], [12.5, 'money'], [-0.5, 'money'], [-0.004, 'money'], [0, 'money'], [1234567, 'money'], [null, 'money'], [NaN, 'money']]`))
+      .toEqual(['$32,010', '-$1,250', '$1,000', '$1,000', '$999.99', '$12.50', '-$0.50', '$0.00', '$0.00', '$1,234,567', 'n/a', 'n/a'])
+  })
   it('CONTROL: an unknown format is refused by name, and a script\'s own `fmt` keeps its own', () => {
     let code = null
-    try { run(`indicator({ outputs: { x: { type: 'value' } }, compute(bar) { bar.fmt(1, 'money'); return { x: 1 } } })`) } catch (e) { code = e instanceof ScriptLaneError ? e.code : String(e) }
+    try { run(`indicator({ outputs: { x: { type: 'value' } }, compute(bar) { bar.fmt(1, 'dollars'); return { x: 1 } } })`) } catch (e) { code = e instanceof ScriptLaneError ? e.code : String(e) }
     expect(code).toBe('script:object')
     const own = run(`indicator({ outputs: { x: { type: 'value' } }, compute(bar) { bar.fmt = (v) => v * 2; return { x: bar.fmt(4) } } })`)
     expect(own.columns.x[0]).toBe(8)
