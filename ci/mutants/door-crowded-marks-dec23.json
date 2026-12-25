@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "(2026-12-23) An unasked shade or bar colour on most bars is a finding (`door_crowded_marks`): the types judged, the measured share, the member's words, the first build only, the bars needed, the repair's words, the kill switch, the run and the turn's tags; and (rework) that the repair keeps the state seen on the bars of its runs: the share kept, the signals kept as they were, the bars matched from the newest back, the turn's hold, the run's marks, the edge row. Every rule, broken once, must turn its rail red. (2026-12-24) The row is quiet: the smallest size, the colours named, the grey when its hue is taken, the switch; and a row in another mark's colour is held.",
+ "about": "(2026-12-23) An unasked shade or bar colour on most bars is a finding (`door_crowded_marks`): the types judged, the measured share, the member's words, the first build only, the bars needed, the repair's words, the kill switch, the run and the turn's tags; and (rework) that the repair keeps the state seen on the bars of its runs: the share kept, the signals kept as they were, the bars matched from the newest back, the turn's hold, the run's marks, the edge row. Every rule, broken once, must turn its rail red. (2026-12-24) The row is quiet: the smallest size, the colours named, the grey when its hue is taken, the switch; and a row in another mark's colour is held. (2026-12-24, rework) A colour the member named for the state outranks the clash: read from the clause that names the state or from the state's own colour said anywhere, asked for in the note (told apart by side and shape where another mark wears it), carried in the run's marks, and never held as a clash.",
  "mutants": [
   {
    "id": "CM-1",
@@ -60,7 +60,7 @@
    "id": "CM-7",
    "mutant": "the repair is not told the fix",
    "file": "api/services/door_crowded_marks.py",
-   "from": "                                   detail=repair(meta, columns, key, pct)))",
+   "from": "                                   detail=repair(meta, columns, key, pct, message, earlier)))",
    "to": "                                   detail=\"\"))",
    "rail": "python -m pytest tests/test_door_crowded_marks.py -q -p no:cacheprovider -k \"test_the_member_reads_the_fact_and_the_repair\"",
    "expectRed": "failed"
@@ -240,8 +240,8 @@
    "id": "CM-27",
    "mutant": "a row in another mark's colour is never held",
    "file": "api/services/door_crowded_marks.py",
-   "from": "                if any(colours & c for j, (c, _) in worn.items() if j != k):",
-   "to": "                if False:",
+   "from": "                shared = set().union(*[colours & c for j, (c, _) in worn.items() if j != k])",
+   "to": "                shared = set()",
    "rail": "python -m pytest tests/test_door_crowded_marks.py -q -p no:cacheprovider -k \"CLASH_a_row or a_repair_whose_row\"",
    "expectRed": "failed"
   },
@@ -270,6 +270,78 @@
    "from": "        was, now = _runs(was), _runs(now)\n",
    "to": "",
    "rail": "python -m pytest tests/test_door_crowded_marks.py -q -p no:cacheprovider -k \"CLASH_the_colours_entry\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CM-31",
+   "mutant": "a colour named in a clause about the state is never read",
+   "file": "api/services/door_crowded_marks.py",
+   "from": "                if found and stems and _about(clause, stems):",
+   "to": "                if False:",
+   "rail": "python -m pytest tests/test_door_crowded_marks.py -q -p no:cacheprovider -k \"test_NAMED_the_states_own_colour_named_anywhere\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CM-32",
+   "mutant": "the state's own colour said anywhere is never the member's",
+   "file": "api/services/door_crowded_marks.py",
+   "from": "        for pool in (about, [f for f in said if own and f[0] == own]):",
+   "to": "        for pool in (about,):",
+   "rail": "python -m pytest tests/test_door_crowded_marks.py -q -p no:cacheprovider -k \"test_NAMED_the_states_own_colour_named_anywhere\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CM-33",
+   "mutant": "the note never asks for the colour the member named",
+   "file": "api/services/door_crowded_marks.py",
+   "from": "    if named:\n        return _named_words(meta, columns, key, named)",
+   "to": "    if False:\n        return _named_words(meta, columns, key, named)",
+   "rail": "python -m pytest tests/test_door_crowded_marks.py -q -p no:cacheprovider -k \"NAMED_a_colour_named_for_the_state_with_a_clash or NAMED_a_colour_named_for_the_state_with_no_clash\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CM-34",
+   "mutant": "a mark sharing the member's hue is never told apart by side and shape",
+   "file": "api/services/door_crowded_marks.py",
+   "from": "    if sharing:\n        names = ",
+   "to": "    if False:\n        names = ",
+   "rail": "python -m pytest tests/test_door_crowded_marks.py -q -p no:cacheprovider -k \"NAMED_a_colour_named_for_the_state_with_a_clash\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CM-35",
+   "mutant": "a row sharing only the member's hue is held as a clash",
+   "file": "api/services/door_crowded_marks.py",
+   "from": "                    shared = {c for c in shared if chart_key.family(c) != asked_for[key]}",
+   "to": "                    shared = shared",
+   "rail": "python -m pytest tests/test_door_crowded_marks.py -q -p no:cacheprovider -k \"NAMED_CLASH_a_row_sharing_only\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CM-36",
+   "mutant": "the run's marks never carry the colour the member named",
+   "file": "api/services/door_crowded_marks.py",
+   "from": "                out[NAMED] = named",
+   "to": "                pass",
+   "rail": "python -m pytest tests/test_door_crowded_marks.py -q -p no:cacheprovider -k \"NAMED_marks_carry or NAMED_ON_A_RUN\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CM-37",
+   "mutant": "a colour the build does not wear is asked by no value",
+   "file": "api/services/door_crowded_marks.py",
+   "from": "                hue = dc.colour_words().get(word) or dc.colour_words().get(fam)",
+   "to": "                hue = None",
+   "rail": "python -m pytest tests/test_door_crowded_marks.py -q -p no:cacheprovider -k \"NAMED_a_colour_the_member_named_that_the_build_does_not_wear\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CM-38",
+   "mutant": "a colour named for a different part counts for the state",
+   "file": "api/services/door_crowded_marks.py",
+   "from": "                if found and stems and _about(clause, stems):",
+   "to": "                if found:",
+   "rail": "python -m pytest tests/test_door_crowded_marks.py -q -p no:cacheprovider -k \"NAMED_CONTROL_a_colour_named_for_a_different_part\"",
    "expectRed": "failed"
   }
  ]

@@ -485,3 +485,94 @@ def test_IN_THE_TURN_a_repair_whose_row_wears_a_signals_colour_ships_the_draft(m
     out = _turn(trace)
     assert out["script"]["source"] == SHADED and trace["js"]["crowded_marks_lost"] is True
     assert "is on 85% of the bars checked, so it tints most of the chart" in out["reply"]
+
+
+# ── (2026-12-24, the quiet row's rig drive) a colour the member named for the state outranks the clash ───────────────
+# Asked for "clusters in red", the quiet-row note sent the row to grey: the build lost the member's red and never said so.
+NAMED_ASK = "mark warning days above the bar and keep the warning state in red, then arrows on a cross"
+
+
+def test_NAMED_a_colour_named_for_the_state_with_a_clash_keeps_the_hue_and_asks_for_side_and_shape():
+    d = dcm.findings(_built(), COLS, NAMED_ASK)[0].detail
+    assert "The member asked for this state in red: draw the row in that red '#EF4444', the colour they named" in d
+    assert "`Warning day` also wears red: keep the member's red on this row all the same" in d
+    assert "tell the two apart by side and shape" in d and "never change a colour the member named on the other mark" in d
+    assert "neutral grey '" not in d and "muted version" not in d
+    assert "`size: 'tiny'`" in d and "ONE `marker` output" in d
+
+
+def test_NAMED_a_colour_named_for_the_state_with_no_clash_keeps_the_hue_and_says_nothing_of_another_mark():
+    d = dcm.findings(_built(state="#22d3ee33"), COLS, "show the warning state in cyan")[0].detail
+    assert "The member asked for this state in cyan: draw the row in that cyan '#22D3EE'" in d
+    assert "also wear" not in d and "side and shape" not in d and "grey '" not in d and "muted version" not in d
+
+
+def test_NAMED_the_states_own_colour_named_anywhere_counts_and_an_unsure_clause_is_named():
+    # "red" said in a clause that is not about the state, while the state's own colour is red: the member's hue
+    assert dcm.named_hue(_built(), COLS, "on", "a red average line, please") == ("red", "red")
+    # one clause about the state and another part (never split at "and"): unsure, so it is the member's colour
+    assert dcm.named_hue(_built(state="#22d3ee33"), COLS, "on", "warning days and the warning state in pink") == ("pink", "pink")
+    # an earlier turn's words count too
+    assert dcm.named_hue(_built(state="#22d3ee33"), COLS, "on", "make it smaller", ["the warning state in pink"]) == ("pink", "pink")
+
+
+def test_NAMED_a_colour_the_member_named_that_the_build_does_not_wear_is_asked_by_its_word_value():
+    d = dcm.findings(_built(), COLS, "keep the warning state in blue")[0].detail
+    assert "The member asked for this state in blue: draw the row in that blue '#2962FF'" in d
+    assert "`Average` also wears blue" in d
+
+
+def test_NAMED_CONTROL_no_colour_named_is_the_muted_hue_or_the_grey_as_before():
+    assert dcm.named_hue(_built(), COLS, "on", ASK) is None
+    assert "neutral grey '#787B86'" in dcm.findings(_built(), COLS, ASK)[0].detail
+    assert "muted version of the state's own hue" in dcm.findings(_built(state="#22d3ee33"), COLS, ASK)[0].detail
+
+
+def test_NAMED_CONTROL_a_colour_named_for_a_different_part_only_is_as_before():
+    ask = "mark the warning days, and draw the average as a blue line"
+    meta = _built(state="#22d3ee33")
+    assert dcm.named_hue(meta, COLS, "on", ask) is None
+    d = dcm.findings(meta, COLS, ask)[0].detail
+    assert "muted version of the state's own hue" in d and "asked for this state" not in d
+
+
+def test_NAMED_CONTROL_the_kill_switch_gives_the_first_words_and_holds_nothing(monkeypatch):
+    monkeypatch.setenv(dcm.QUIET_ENV, "off")
+    d = dcm.findings(_built(), COLS, NAMED_ASK)[0].detail
+    assert d == dcm.REPAIR.format(key="on", pct=85) and "asked for this state" not in d
+    m = dcm.marks(_built(), COLS, NAMED_ASK)
+    assert dcm.NAMED not in m and dcm.COLOURS not in m
+
+
+def test_NAMED_marks_carry_the_family_named_for_each_shade_and_never_read_it_as_an_output():
+    assert dcm.marks(_built(), COLS, NAMED_ASK)[dcm.NAMED] == {"on": "red"}
+    assert dcm.NAMED not in dcm.marks(_built(state="#22d3ee33"), COLS, ASK)
+    draft = _v({"on": (320, STATE), "ftd": (320, FTD), dcm.NAMED: {"on": "red"}}, dcm.CODE)
+    assert not dcm.state_lost(draft, _cv({"row": (320, STATE), "ftd": (320, FTD)}, {"row": (GREY, True)}))
+
+
+def test_NAMED_CLASH_a_row_sharing_only_the_members_hue_is_no_clash_and_another_shared_colour_still_is():
+    draft = _v({"on": (320, STATE), "ftd": (320, FTD), dcm.NAMED: {"on": "red"}}, dcm.CODE)
+    now = _cv({"row": (320, STATE), "ftd": (320, FTD)}, {"row": (RED, True), "ftd": (RED, False)})
+    assert not dcm.row_clash(draft, now) and not dcm.keep_draft(draft, now)
+    assert dcm.row_clash(DRAFT, now)                              # the same repair, no colour named: held, as before
+    both = frozenset({"#EF4444", "#787B86"})
+    now2 = _cv({"row": (320, STATE), "ftd": (320, FTD)}, {"row": (both, True), "ftd": (both, False)})
+    assert dcm.row_clash(draft, now2)                             # a grey shared as well is still a clash
+    blue = _v({"on": (320, STATE), "ftd": (320, FTD), dcm.NAMED: {"on": "blue"}}, dcm.CODE)
+    assert dcm.row_clash(blue, now)                               # the member named another hue: red is a clash
+
+
+def test_NAMED_ON_A_RUN_a_row_in_the_members_named_colour_is_kept():
+    ask = "mark follow-through days and keep the follow-through state in yellow"
+
+    def run(src):
+        return dsv.verify_js(src, ask, {"sym": "AAPL", "tf": "D"}, bars=list(BARS))
+    draft = run(RED_FTD)
+    if not draft.ran:
+        pytest.skip(f"the server lane did not run here: {draft.skipped}")
+    f = [x for x in draft.findings if x.code == dcm.CODE][0]
+    assert "The member asked for this state in yellow: draw the row in that yellow '#F5C542'" in f.detail
+    assert "`Follow-through day` also wears yellow" in f.detail and "neutral grey" not in f.detail
+    loud = run(LOUD)
+    assert not dcm.row_clash(draft, loud)

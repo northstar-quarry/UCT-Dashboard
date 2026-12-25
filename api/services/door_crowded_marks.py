@@ -33,6 +33,10 @@ shipped; the draft is, with its line said.
 the build wears (`REPAIR_QUIET`, `colour_words`); a repair whose row still wears one is held as one that lost the state
 (`row_clash`). Kill switch for that part alone: ``DOOR_CROWDED_ROW_QUIET=off``.
 
+⭐⭐ (2026-12-24, the rig drive of the quiet row) A COLOUR THE MEMBER NAMED FOR THE STATE OUTRANKS THE CLASH: asked for
+"clusters in red", the note sent the row to grey and the build no longer wore the member's red. Where the member's words
+name a colour for the state (`named_hue`), the note asks for that hue, and a row sharing it is no clash.
+
 Kill switch: ``DOOR_CROWDED_MARKS=off``. Route tags (`definition_conversation.JS_STEP_FLAGS`): ``crowded_marks_repaired``
 (the repair took the finding away), ``crowded_marks_said`` (the build ships with it said). Never raises.
 """
@@ -82,6 +86,117 @@ GREYS = ("#787B86", "#9598A1", "#5D606B")
 MAX_NAMED = 8
 #: `marks`' entry of each drawn output's colours: an output's name never holds `__` (the contract)
 COLOURS = "__colours__"
+#: (2026-12-24) `marks`' entry of the colour family the member's words name for each shade (`named_hue`)
+NAMED = "__named__"
+#: ⭐⭐ (2026-12-24, rig drive of the quiet row: "distribution days with clusters in red", 3 of 3 builds drew the row grey
+#: and never said so) A CLAUSE of the member's words: split at punctuation only, never at "and", so "clusters and
+#: distribution days in red" stays one clause and the colour counts for both (unsure is named: losing an asked colour
+#: is the worse error)
+_CLAUSES = re.compile(r"[.;:!?,()\[\]\n]+")
+_TOKEN = re.compile(r"[a-z0-9]+")
+#: the words of a label too common to say which part a clause is about
+_COMMON = frozenset(("bar", "bars", "day", "days", "line", "lines", "mark", "marks", "marker", "markers", "state",
+                     "states", "when", "while", "with", "from", "that", "this", "above", "below", "under", "over",
+                     "price", "shade", "background", "colour", "color", "row", "rows", "show", "shown", "signal",
+                     "signals", "active", "zone", "chart", "candle", "candles", "on", "off", "the"))
+#: the stems of an output's name or label shorter than this name nothing
+_MIN_STEM = 4
+
+
+def _colour_reader():
+    """``(regex, {word: family})``: the colour words a member may say (`reply_voice._COLOUR_WORDS`, and every fair word
+    of `chart_key.FAIR_WORDS`), each to the family `chart_key.family` names; a hex is read by `chart_key.family`."""
+    from api.services import chart_key, reply_voice     # noqa: PLC0415
+    fams: Dict[str, str] = {}
+    for fam, fair in chart_key.FAIR_WORDS.items():
+        for w in fair:
+            if w == fam or w not in fams:
+                fams[w] = fam
+    for w in reply_voice._COLOUR_WORDS:
+        fams.setdefault(w, {"gray": "grey", "silver": "grey", "cyan": "aqua", "lime": "green", "gold": "yellow",
+                            "violet": "purple", "magenta": "pink", "fuchsia": "pink", "navy": "blue"}.get(w, w))
+    rx = re.compile(r"#[0-9a-f]{6}\b|\b(?:" + "|".join(sorted(fams, key=len, reverse=True)) + r")\b", re.I)
+    return rx, fams
+
+
+def _stem(word: str) -> str:
+    return re.sub(r"(?:ing|ed|es|s)$", "", word) if len(word) > _MIN_STEM else word
+
+
+def _stems(text: str) -> List[str]:
+    """The stems of a name or label (``distCluster`` -> dist, cluster), the common words left out."""
+    words = _TOKEN.findall(re.sub(r"([a-z])([A-Z])", r"\1 \2", text).lower())
+    return [_stem(w) for w in words if w not in _COMMON and len(_stem(w)) >= _MIN_STEM]
+
+
+def _about(clause: str, stems: Sequence[str]) -> bool:
+    """Does a clause name the part (a stem of its name or label, either way a prefix of a word of the clause)?"""
+    for w in _TOKEN.findall(clause.lower()):
+        w = _stem(w)
+        if len(w) >= _MIN_STEM and any(w.startswith(s) or s.startswith(w) for s in stems):
+            return True
+    return False
+
+
+def named_hue(meta: Any, columns: Any, key: str, message: Any, earlier: Sequence[Any] = ()) -> Optional[tuple]:
+    """``(family, word)``: the colour the member's words (this turn's and earlier ones) name for the state `key`:
+    a colour word in a clause that names the state (its name or label), or, said anywhere, the family of the state's
+    own colour (its colour setting's default). A clause naming two colours for it gives the state's own one when it is
+    among them, else the first said. None when they name none for it, and whenever it cannot read them."""
+    try:
+        from api.services import chart_key, door_self_verify as dsv     # noqa: PLC0415
+        if not isinstance(meta, Mapping) or not isinstance(columns, Mapping):
+            return None
+        rx, fams = _colour_reader()
+        spec = dsv._outputs(meta).get(key, {})
+        stems = _stems(key) + _stems(str(spec.get("label") or ""))
+        hue = _hue(meta, columns, key)
+        own = chart_key.family(hue) if hue else ""
+        said: List[tuple] = []
+        about: List[tuple] = []
+        for text in (message, *(earlier or ())):
+            if not isinstance(text, str):
+                continue
+            for clause in _CLAUSES.split(text):
+                found = [(chart_key.family(m.group(0)) if m.group(0).startswith("#") else fams[m.group(0).lower()],
+                          m.group(0).lower()) for m in rx.finditer(clause)]
+                found = [f for f in found if f[0]]
+                said += found
+                if found and stems and _about(clause, stems):
+                    about += found
+        for pool in (about, [f for f in said if own and f[0] == own]):
+            if pool:
+                return next((f for f in pool if f[0] == own), pool[0])
+        return None
+    except Exception:                                  # noqa: BLE001
+        return None
+
+
+def _named_words(meta: Any, columns: Any, key: str, named: tuple) -> str:
+    """The note's sentence on the row's colour when the member named one for the state: that hue, never grey, and
+    where another mark wears it too, told apart by side and shape (`named_hue`)."""
+    from api.services import chart_key                 # noqa: PLC0415
+    fam, word = named
+    hue = _hue(meta, columns, key)
+    if not (hue and chart_key.family(hue) == fam):
+        hue = word.upper() if word.startswith("#") else None
+        if hue is None:
+            try:
+                from api.services import definition_conversation as dc     # noqa: PLC0415
+                hue = dc.colour_words().get(word) or dc.colour_words().get(fam)
+            except Exception:                          # noqa: BLE001
+                hue = None
+    value = f" '{hue}'" if hue else ""
+    pick = (f"The member asked for this state in {word}: draw the row in that {word}{value}, the colour they named, "
+            f"never a grey or a muted or other hue, as '#RRGGBB' with no opacity, in the row and in the default of its "
+            f"colour setting.")
+    sharing = [n for c, n in others(meta, columns, key) if chart_key.family(c) == fam]
+    if sharing:
+        names = ", ".join(f"`{n}`" for n in dict.fromkeys(sharing))
+        pick += (f" {names} also {'wears' if len(set(sharing)) == 1 else 'wear'} {word}: keep the member's {word} on "
+                 f"this row all the same, and tell the two apart by side and shape (this row is small squares along "
+                 f"the bottom edge of the pane); never change a colour the member named on the other mark either.")
+    return pick
 #: the outputs that draw nothing of their own colour, or that the row may replace
 _NOT_DRAWN = ("value", "background", "barcolor", "fill")
 _HEX = re.compile(r"#([0-9a-fA-F]{6})(?:[0-9a-fA-F]{2})?")
@@ -183,8 +298,12 @@ def _muted(hexed: str) -> str:
     return "#%02X%02X%02X" % tuple((x + y) // 2 for x, y in zip(a, g))
 
 
-def colour_words(meta: Any, columns: Any, key: str) -> str:
-    """The note's sentence on the row's colour: the colours taken, and the one to use."""
+def colour_words(meta: Any, columns: Any, key: str, message: Any = None, earlier: Sequence[Any] = ()) -> str:
+    """The note's sentence on the row's colour: the colours taken, and the one to use; (2026-12-24) the member's own
+    colour for the state, when their words name one (`named_hue`)."""
+    named = named_hue(meta, columns, key, message, earlier)
+    if named:
+        return _named_words(meta, columns, key, named)
     taken = others(meta, columns, key)
     used = {c for c, _ in taken}
     hue = _hue(meta, columns, key) if isinstance(meta, Mapping) and isinstance(columns, Mapping) else None
@@ -217,11 +336,11 @@ def _painted(col: Any) -> int:
     return sum(1 for v in col or [] if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v != 0)
 
 
-def repair(meta: Any, columns: Any, key: str, pct: int) -> str:
+def repair(meta: Any, columns: Any, key: str, pct: int, message: Any = None, earlier: Sequence[Any] = ()) -> str:
     """The repair note of one shade: the quiet row (`REPAIR_QUIET`), or the first words (`REPAIR`) with it switched off."""
     if not quiet_on():
         return REPAIR.format(key=key, pct=pct)
-    return REPAIR_QUIET.format(key=key, pct=pct, colour=colour_words(meta, columns, key))
+    return REPAIR_QUIET.format(key=key, pct=pct, colour=colour_words(meta, columns, key, message, earlier))
 
 
 def findings(meta: Any, columns: Any, message: Any, earlier: Sequence[Any] = ()) -> List[Any]:
@@ -244,7 +363,7 @@ def findings(meta: Any, columns: Any, message: Any, earlier: Sequence[Any] = ())
             what = "background" if spec.get("type") == "background" else "bar colour"
             out.append(dsv.Finding(CODE, key, f"the {what} `{dsv._label(key, spec)}` is on {pct}% of the bars checked, "
                                               "so it tints most of the chart",
-                                   detail=repair(meta, columns, key, pct)))
+                                   detail=repair(meta, columns, key, pct, message, earlier)))
         return out
     except Exception:                                  # noqa: BLE001 -- a check never fails a turn
         return []
@@ -271,6 +390,12 @@ def marks(meta: Any, columns: Any, message: Any, earlier: Sequence[Any] = ()) ->
             worn = {k: v for k, v in worn.items() if v[0]}
             if worn:
                 out[COLOURS] = worn
+            # (2026-12-24) the colour family the member's words name for each shade: a row in it is no clash
+            named = {key: n[0] for key, spec in dsv._outputs(meta).items()
+                     if spec.get("type") in PAINT_TYPES and not spec.get("hidden")
+                     for n in [named_hue(meta, columns, key, message, earlier)] if n}
+            if named:
+                out[NAMED] = named
         return out
     except Exception:                                  # noqa: BLE001
         return None
@@ -306,8 +431,8 @@ def state_lost(draft: Any, repaired: Any) -> bool:
 
 
 def _runs(marks: Mapping[str, Any]) -> Dict[str, Any]:
-    """`marks` less its colours entry: the bars of each output."""
-    return {k: v for k, v in marks.items() if k != COLOURS}
+    """`marks` less its colours and named entries: the bars of each output."""
+    return {k: v for k, v in marks.items() if k not in (COLOURS, NAMED)}
 
 
 def row_clash(draft: Any, repaired: Any) -> bool:
@@ -321,6 +446,7 @@ def row_clash(draft: Any, repaired: Any) -> bool:
         worn = now.get(COLOURS)
         if not isinstance(worn, Mapping):
             return False
+        asked_for = was.get(NAMED) if isinstance(was.get(NAMED), Mapping) else {}
         was, runs = _runs(was), _runs(now)
         for key in {f.key for f in getattr(draft, "findings", None) or [] if getattr(f, "code", None) == CODE}:
             if key not in was:
@@ -334,7 +460,12 @@ def row_clash(draft: Any, repaired: Any) -> bool:
                 drawn = {i - (n2 - n) for i in b2}
                 if not edge or sum(1 for i in later if i in drawn) < KEEP * len(later):
                     continue
-                if any(colours & c for j, (c, _) in worn.items() if j != k):
+                shared = set().union(*[colours & c for j, (c, _) in worn.items() if j != k])
+                if asked_for.get(key):
+                    # (2026-12-24) a colour the member named for the state is theirs to share: never a clash
+                    from api.services import chart_key     # noqa: PLC0415
+                    shared = {c for c in shared if chart_key.family(c) != asked_for[key]}
+                if shared:
                     return True
         return False
     except Exception:                                  # noqa: BLE001
