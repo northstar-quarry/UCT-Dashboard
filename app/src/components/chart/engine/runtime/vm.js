@@ -271,6 +271,9 @@ function runRequest(program, site, otherBars, ctx, budget, requested, requestCac
     return out
   }
   const pick = (k) => Float64Array.from(bars.map((b) => b[k]))
+  // (engine 155: copied only where a chart bar reads it. ⚰️ A list that grows by the hour was copied on all 4,831 of them for 694 days)
+  const heldAt = site.held ? new Uint8Array(n) : null
+  if (heldAt) for (let i = 0; i < ctx.bars; i += 1) if (supply.index[i] >= 0 && supply.index[i] < n) heldAt[supply.index[i]] = 1
   const sub = execute(program, {
     bars: n,
     series: [pick('o'), pick('h'), pick('l'), pick('c'), pick('v'), ...(moments || [after, after]), ...now3],
@@ -280,7 +283,7 @@ function runRequest(program, site, otherBars, ctx, budget, requested, requestCac
     barTimes: moments ? Array.from(moments[0], (ms) => ms / 1000) : bars.map((b) => b.t),
     requestBars: plain ? ctx.requestBars : undefined,
   }, undefined, {
-    entry: site.entry, budget, requested, requestCache, requestDepth, now, held: site.held,
+    entry: site.entry, budget, requested, requestCache, requestDepth, now, held: site.held, heldAt,
   })
 
   const aligned = []
@@ -527,6 +530,7 @@ export function execute(program, ctx, limits, opts) {
     for (let i = 0; i < nOut; i += 1) outputs.push(new Float64Array(ctx.bars).fill(NaN))
   }
   const heldOut = (opts && opts.held) || null
+  const heldAt = (opts && opts.heldAt) || null
   if (heldOut) heldOut.forEach((on, k) => { if (on) outputs[k] = new Array(ctx.bars).fill(NaN) })
   // the objects requests handed to THIS run (`handedCopy`)
   const handed = (program.requests || []).some((r) => r.held && r.held.includes('object')) ? new WeakSet() : null
@@ -1895,7 +1899,7 @@ export function execute(program, ctx, limits, opts) {
           // An Infinity that reached a screener comparison would win every `<`
           // test in the universe while meaning "we could not compute this".
           const v = stack[--sp]
-          if (heldOut !== null && heldOut[a]) { outputs[a][bar] = handedCopy(v, budget); break }
+          if (heldOut !== null && heldOut[a]) { if (heldAt === null || heldAt[bar]) outputs[a][bar] = handedCopy(v, budget); break }
           // ⛔⛔ AND SINCE A SLOT CAN NOW HOLD A STRING, THE KIND IS CHECKED
           // BEFORE THE FINITENESS IS. `Number.isFinite('abc')` is false, so the
           // laundering line below would have turned a string into `na` — the
@@ -2010,7 +2014,11 @@ export function execute(program, ctx, limits, opts) {
             if (!inside) throw new VmError(`request ${a}: the intraday bars inside bar ${bar} are not known`)
             budget.charge('ARRAY_OPERATIONS', Math.max(1, b * inside.length))
             budget.peak('ARRAY_ELEMENTS', inside.length)
-            for (let k = 0; k < b; k += 1) stack[sp++] = Array.from(inside, (j) => series2[k][j])
+            for (let k = 0; k < b; k += 1) {
+              const made = Array.from(inside, (j) => series2[k][j])
+              if (handed !== null) for (const v of made) if (typeof v === 'object') handed.add(v)
+              stack[sp++] = made
+            }
           } else {
             for (let k = 0; k < b; k += 1) {
               const v = series2[k][bar]

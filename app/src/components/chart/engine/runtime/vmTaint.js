@@ -75,6 +75,7 @@ export function executeTainted(program, ctx, limits, opts) {
     for (let i = 0; i < nOut; i += 1) outputs.push(new Float64Array(ctx.bars).fill(NaN))
   }
   const heldOut = (opts && opts.held) || null
+  const heldAt = (opts && opts.heldAt) || null
   if (heldOut) heldOut.forEach((on, k) => { if (on) outputs[k] = new Array(ctx.bars).fill(NaN) })
   const handed = (program.requests || []).some((r) => r.held && r.held.includes('object')) ? new WeakSet() : null
   /** ⭐⭐ ENGINE 153 — A LIST A `var` HOLDS, READ AT ANOTHER BAR (`hist-check-581`, NYSE:RDDT 1D; `-578` A3, A16). Three rules, at the end of a bar:
@@ -917,7 +918,7 @@ export function executeTainted(program, ctx, limits, opts) {
         }
         case 40 /* OP.EMIT */: outT[a][bar] = rTop > 0 ? 2 : ((ts[sp - 1] === 0 ? 0 : 2)); {
           const v = stack[--sp]
-          if (heldOut !== null && heldOut[a]) { outputs[a][bar] = handedCopy(v, budget); break }
+          if (heldOut !== null && heldOut[a]) { if (heldAt === null || heldAt[bar]) outputs[a][bar] = handedCopy(v, budget); break }
           if (typeof v !== 'number') {
             throw new VmError(
               `pc ${pc - 1}: output ${a} must carry a number, got ${typeof v} — `
@@ -997,7 +998,11 @@ export function executeTainted(program, ctx, limits, opts) {
             if (!inside) throw new VmError(`request ${a}: the intraday bars inside bar ${bar} are not known`)
             budget.charge('ARRAY_OPERATIONS', Math.max(1, b * inside.length))
             budget.peak('ARRAY_ELEMENTS', inside.length)
-            for (let k = 0; k < b; k += 1) stack[sp++] = Array.from(inside, (j) => series2[k][j])
+            for (let k = 0; k < b; k += 1) {
+              const made = Array.from(inside, (j) => series2[k][j])
+              if (handed !== null) for (const v of made) if (typeof v === 'object') handed.add(v)
+              stack[sp++] = made
+            }
           } else {
             for (let k = 0; k < b; k += 1) {
               const v = series2[k][bar]

@@ -11093,11 +11093,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (unread && pick) return null   // (the request's own refusal, below)
     if (unread) stop(LOWER_TF_REFUSAL.EXPRESSION, `the expression reads \`${unread}\`, which has not been read on TradingView inside a list of intraday bars`)
     const parts = listCallTys(node, scope)
-    const notNumbers = parts.find((ty) => ty.elem && ty.elem.kind !== 'num' && ty.elem.kind !== 'bool')
-    if (notNumbers) {
-      stop(LOWER_TF_REFUSAL.EXPRESSION, `the expression hands back a ${notNumbers.elem.kind === 'udt' ? 'record' : notNumbers.elem.kind}, `
-        + 'and only lists of numbers and of true / false have been read on TradingView')
-    }
+    // ⭐⭐ ENGINE 155 — and lists of texts, colours and records (`hist-check-636` d1-f2). One value of the bars (`pick`) is whatever any
+    // other request hands back: a list, a map, a matrix or a record, one of its own for every chart bar (`-636` a1-c4, `-637`)
+    const other = pick ? null : parts.find((ty) => ty.elem && !['num', 'bool', 'text', 'colour', 'udt'].includes(ty.elem.kind))
+    if (other) stop(LOWER_TF_REFUSAL.EXPRESSION, `the expression hands back a ${other.elem.kind}, and TradingView has no list of those`)
     // ⭐ above the chart: `na`, not an empty list (`hist-check-407` f3, -1 on 693 of 693 bars)
     if (lowerTfListPlace(code, lanePeriod) === 'above') {
       const many = callerOpts && callerOpts.multi
@@ -11796,7 +11795,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const ps = [positional[0], positional[1]].flatMap((x) => ownParamsIn(argOf(x), scope))
       if (ps.length) functions[owner].requestParams = [...new Set([...(functions[owner].requestParams || []), ...ps])]
     }
-    const heldTys = list ? [] : handedTysOf(node, results, scope)
+    const heldTys = handedTysOf(node, results, scope)
     const held = heldTys.some(Boolean) ? heldTys.map((ty) => (ty ? ty.kind === 'text' ? 'text' : 'object' : null)) : null
     const site = requests.length
     requestOwners.push(owner === null ? null : functions[owner])

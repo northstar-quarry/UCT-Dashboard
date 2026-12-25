@@ -118,6 +118,51 @@
    "to": "export function lowerTfVolumeUnproven() {\n  return false",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/insideVolume.test.js",
    "expectRed": "refused by name, until the owner"
+  },
+  {
+   "id": "NN-1",
+   "mutant": "one value of the hours may be only a number again",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const other = pick ? null : parts.find(",
+   "to": "const other = parts.find(",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/insideVolume.test.js",
+   "expectRed": "hist-check-636"
+  },
+  {
+   "id": "NN-2",
+   "mutant": "a list of lists is let through",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "!['num', 'bool', 'text', 'colour', 'udt'].includes(ty.elem.kind)",
+   "to": "false",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+   "expectRed": "a list of lists is refused by name"
+  },
+  {
+   "id": "NN-3",
+   "mutant": "what a list holds is taken for numbers",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const heldTys = handedTysOf(node, results, scope)",
+   "to": "const heldTys = list && !list.pick ? [] : handedTysOf(node, results, scope)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/insideVolume.test.js",
+   "expectRed": "hist-check-636"
+  },
+  {
+   "id": "NN-4",
+   "mutant": "every hour is copied, read or not",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "if (heldAt === null || heldAt[bar]) outputs",
+   "to": "outputs",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/insideVolume.test.js",
+   "expectRed": "hist-check-637"
+  },
+  {
+   "id": "NN-5",
+   "mutant": "an hour a day reads is not marked",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "heldAt[supply.index[i]] = 1",
+   "to": "heldAt[i] = 1",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/insideVolume.test.js",
+   "expectRed": "hist-check-637"
   }
  ]
 }

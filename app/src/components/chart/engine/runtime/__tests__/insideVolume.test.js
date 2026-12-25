@@ -90,36 +90,78 @@ const COLUMNS = { a1: 'u', a2: 'd', a3: 'x', b1: 'o1', b2: 'h1', b3: 'l1', b4: '
 const doc = (source, n) => ({ id: 'inside', meta: { runtimeHistory: 'listing' },
   compute: { kind: 'runtime', fn: 'runtime:inside', source, outputs: Object.fromEntries(Array.from({ length: n }, (_, k) => [`p${k}`, k])) } })
 
+const HOURS = barsOf('hist-check-253-rddt-60-2026-12-23')
+const DAYS = barsOf('hist-check-635-rddt-1d-2026-12-25').filter((b) => b.t <= HOURS.at(-1).t)
+/** `n` plotted columns of `source` over those days, their hours beside them. */
+const run = (source, n) => {
+  const out = computeRuntimeColumns(doc(source, n), DAYS, { tf: 'D', newestBarIsForming: false, historyFromListing: true, symbol: SYMBOL, secondary: new Map(),
+    exchangeOf: () => null, lowerTf: new Map([['60', { bars: HOURS, status: 'available' }], ['code:60', { bars: HOURS, status: 'available', sourceCode: '60' }]]) })
+  return Array.from({ length: n }, (_, k) => Array.from(out[`p${k}`]))
+}
+/** Every column of capture `id` named in `titles`, against ours, bar by bar by its time. */
+const graded = (id, titles, source) => {
+  const cap = load(id)
+  const out = run(source, titles.length)
+  const at = new Map(DAYS.map((b, i) => [b.t, i]))
+  const wrong = []
+  let compared = 0
+  titles.forEach((title, k) => {
+    const col = cap.study.plots.findIndex((p) => p.title === title) + 1
+    expect(col, title).toBeGreaterThan(0)
+    for (const row of cap.plotValues.rows) {
+      const i = at.get(row[0])
+      if (i === undefined) continue
+      compared += 1
+      const ours = out[k][i]
+      if (row[col] === null ? !Number.isNaN(ours) : !(Math.abs(ours - row[col]) <= 1e-9 * Math.max(1, Math.abs(row[col])))) wrong.push([title, i, row[col], ours])
+    }
+  })
+  expect(wrong.slice(0, 5)).toEqual([])
+  expect(DAYS.length).toBeGreaterThan(690)
+  expect(compared).toBe(titles.length * DAYS.length)
+}
+
 describe('up and down volume of the hours in a day', () => {
   it('hist-check-635: thirteen columns on every day the committed hourly bars reach', () => {
-    const cap = load('hist-check-635-rddt-1d-2026-12-25')
-    const hours = barsOf('hist-check-253-rddt-60-2026-12-23')
-    const days = barsOf('hist-check-635-rddt-1d-2026-12-25').filter((b) => b.t <= hours.at(-1).t)
-    expect(days.length).toBeGreaterThan(690)
     const titles = Object.keys(COLUMNS)
-    const source = `${HELPER}${TF}${PLAYED}${titles.map((t) => `plot(${COLUMNS[t]}, "${t}")`).join('\n')}\n`
-    const out = computeRuntimeColumns(doc(source, titles.length), days, { tf: 'D', newestBarIsForming: false, historyFromListing: true, symbol: SYMBOL, secondary: new Map(),
-      exchangeOf: () => null, lowerTf: new Map([['60', { bars: hours, status: 'available' }], ['code:60', { bars: hours, status: 'available', sourceCode: '60' }]]) })
-    const at = new Map(days.map((b, i) => [b.t, i]))
-    const wrong = []
-    let compared = 0
-    titles.forEach((title, k) => {
-      const col = cap.study.plots.findIndex((p) => p.title === title) + 1
-      for (const row of cap.plotValues.rows) {
-        const i = at.get(row[0])
-        if (i === undefined) continue
-        compared += 1
-        const ours = out[`p${k}`][i]
-        if (row[col] === null ? !Number.isNaN(ours) : !(Math.abs(ours - row[col]) <= 1e-9 * Math.max(1, Math.abs(row[col])))) wrong.push([title, i, row[col], ours])
-      }
-    })
-    expect(wrong.slice(0, 5)).toEqual([])
-    expect(compared).toBe(titles.length * days.length)
+    graded('hist-check-635-rddt-1d-2026-12-25', titles, `${HELPER}${TF}${PLAYED}${titles.map((t) => `plot(${COLUMNS[t]}, "${t}")`).join('\n')}\n`)
   })
   it('⛔ on our own bars: the volume inside a day is refused by name, until the owner rules on it', () => {
     scope.ours = true
     const b = buildRuntimeIr(`${HELPER}${TF}${PLAYED}plot(u)\n`, { bars: [], inputs: {}, objectsInRun: true, pane: true, basePeriod: 'D', symbol: SYMBOL })
     expect(b.ok).toBe(false)
     expect(b.refusal.guard).toBe('lower-tf:volume-definition')
+  })
+})
+
+describe('what is no number, out of the hours of a day', () => {
+  it.each([
+    ['636', 22, 'a list, a record, a text, a colour; and lists of records, texts and colours'],
+    ['637', 12, 'a list that grows by the hour and is changed on the chart, a map, a matrix, a list in a record; the first hour of a day'],
+  ])('hist-check-%s: %i columns on every day: %s', (id, n) => {
+    const { text } = load(`hist-check-${id}-rddt-1d-2026-12-25`).source
+    const titles = [...text.matchAll(/^plot\(.*"([a-z]\d)"\)$/gm)].map((m) => m[1])
+    expect(titles.length).toBe(n)
+    graded(`hist-check-${id}-rddt-1d-2026-12-25`, titles, text)
+  })
+  it('a record of the list is that hour\'s: changing it is seen through the same list, and by no other day', () => {
+    const src = `//@version=6
+indicator("t")
+type One
+    float c
+f() => One.new(close)
+xs = request.security_lower_tf(syminfo.tickerid, "60", f())
+was = xs.first().c
+head = xs.first()
+head.c := -5
+plot(was)
+plot(xs.first().c)
+plot(na(xs[1]) ? 0 : xs[1].first().c)
+`
+    const [was, now, before] = run(src, 3)
+    const first = DAYS.map((d) => HOURS.find((h) => h.t >= d.t).c)
+    expect(was).toEqual(first)
+    expect(now).toEqual(DAYS.map(() => -5))
+    expect(before.slice(1)).toEqual(DAYS.slice(1).map(() => -5))
   })
 })

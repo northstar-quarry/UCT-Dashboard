@@ -171,9 +171,11 @@ describe('3. several values, and true / false', () => {
   it('CONTROL: names and values that do not match in number are refused', () => {
     expect(refusal(pine(`[a, b] = ${LTF('60', '[open, high, low]')}\nplot(a.size())`)).guard).toBe('runtime:statement')
   })
-  it('text and records are refused by name: no reading holds a list of them', () => {
-    expect(refusal(pine(`a = ${LTF('60', 'str.tostring(close)')}\nplot(a.size())`)).guard).toBe('lower-tf:expression')
-    expect(refusal(pine(`type P\n    float x\na = ${LTF('60', 'P.new(close)')}\nplot(a.size())`)).guard).toBe('lower-tf:expression')
+  it('texts and records (engine 155, `hist-check-636`); ⛔ a list of lists is refused by name: Pine has none', () => {
+    const last = run(`a = ${LTF('60', 'close')}\nplot(a.last())`)
+    expect(run(`a = ${LTF('60', 'str.tostring(close)')}\nplot(str.tonumber(a.last()))`)).toEqual(last)
+    expect(run(`type P\n    float x\na = ${LTF('60', 'P.new(close)')}\nplot(a.last().x)`)).toEqual(last)
+    expect(refusal(pine(`a = ${LTF('60', 'array.from(close, open)')}\nplot(a.size())`)).guard).toBe('lower-tf:expression')
   })
 })
 
