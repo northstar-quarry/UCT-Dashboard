@@ -7,6 +7,7 @@ import useTerminalNext, { stockPagePath } from '../pages/terminal/terminalGate'
 export default function TerminalDoor({ sym, onLeave, children, ...button }) {
   const open = useTerminalNext()
   const navigate = useNavigate()
-  if (!open || !sym) return null
-  return <button type="button" {...button} onClick={() => { onLeave?.(); navigate(stockPagePath(sym)) }}>{children}</button>
+  const to = stockPagePath(sym)
+  if (!open || !to) return null
+  return <button type="button" {...button} onClick={() => { onLeave?.(); navigate(to) }}>{children}</button>
 }

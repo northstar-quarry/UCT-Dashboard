@@ -5193,7 +5193,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               data-menu-id="research"
               onClick={() => { navigate(`/research/${ctxMenu.sym}`); setCtxMenu(null) }}
             ><UIcon name="book" size={14} className={styles.ctxIcon} />Full Research</button>
-            {terminalNextOpen(cohorts) ? (
+            {terminalNextOpen(cohorts) && stockPagePath(ctxMenu.sym) ? (
               <button
                 className={styles.ctxItem}
                 data-menu-id="terminal"
