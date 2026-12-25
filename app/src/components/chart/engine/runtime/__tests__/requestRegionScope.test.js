@@ -172,8 +172,8 @@ describe('the scoped sub-run equals the whole one, region by region, over the in
               diffs.push(`${key} @${tf} region ${site.entry} over ${name}`)
             }
             // a real read, not two blanks agreeing (a region that asks a bar's state or its clock may be blank here: this run is handed no supply)
-            // (`hist-check-634` asks a week for `bid`: blank on every bar that is no tick)
-            if (!whole.stop && !(site.target && (site.target.barState || site.target.moments)) && !key.includes('hist-check-634-')) expect(whole.finite, `${key} @${tf} over ${name}: draws`).toBeGreaterThan(0)
+            // (`hist-check-634` asks a week for `bid`: blank on every bar that is no tick; 639's a4 is `na` on every bar on TradingView too)
+            if (!whole.stop && !(site.target && (site.target.barState || site.target.moments)) && !/hist-check-63[49]-/.test(key)) expect(whole.finite, `${key} @${tf} over ${name}: draws`).toBeGreaterThan(0)
           }
         }
       }

@@ -1,0 +1,168 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "ENGINE 155: what a request runs on its own bars: a function's names, the requested period, moving distances and lengths, a period picked bar by bar (hist-check-638 to -641).",
+  "mutants": [
+    {
+      "id": "RN-1",
+      "mutant": "a called function sees the caller's names",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "const frame = atObjectDoor ? scope : new Scope(scope)",
+      "to": "const frame = scope",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+      "expectRed": "each one"
+    },
+    {
+      "id": "RN-2",
+      "mutant": "a value made outside a function is read with the function's own names",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "          const put = (n, b) => env.set(n, b && b.kind === 'expr' && stale(b.node) ? { ...b, node: renamedReads(b.node, outside) } : b)\n",
+      "to": "          const put = (n, b) => env.set(n, b)\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+      "expectRed": "through a function between them"
+    },
+    {
+      "id": "RN-3",
+      "mutant": "`y = y + u` reads the function's own y",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "later.size ? renamedReads(ln.node, later) : ln.node",
+      "to": "ln.node",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+      "expectRed": "through a function between them"
+    },
+    {
+      "id": "RN-5",
+      "mutant": "a function that asks an unread period is called instead",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": " || (notThere && notThere.err.asksRequested === true)",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+      "expectRed": "str.length(timeframe.period)"
+    },
+    {
+      "id": "RN-6",
+      "mutant": "a request on Heikin-Ashi bars has no period of its own",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "regionPeriod = !hostTarget ? null",
+      "to": "regionPeriod = !hostTarget || hostTarget.chartType ? null",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+      "expectRed": "the period is the week"
+    },
+    {
+      "id": "RN-7",
+      "mutant": "`timeframe.period` of an unread period is the chart's",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "} else if (regionPeriod === null && /^timeframe",
+      "to": "} else if (false && /^timeframe",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+      "expectRed": "str.length(timeframe.period)"
+    },
+    {
+      "id": "RN-9",
+      "mutant": "a day of the week by name has no number there",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (day && scope.lookup(node.name) === null && !env.has(node.name)) return num(day().value)",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+      "expectRed": "a day of the week"
+    },
+    {
+      "id": "RN-10",
+      "mutant": "`f(c) => x = expr` hands back nothing",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "result: named ? named.node : parseWholeExpression(one), body: null",
+      "to": "result: parseWholeExpression(one), body: null",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+      "expectRed": "a function of one line"
+    },
+    {
+      "id": "RN-11",
+      "mutant": "`ta.roc` is not a hundred of the change",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "left: { type: 'number', value: 100, tok }, right: by",
+      "to": "left: { type: 'number', value: 1, tok }, right: by",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+      "expectRed": "of what a function is handed"
+    },
+    {
+      "id": "RN-12",
+      "mutant": "a past whose distance a function answers is refused",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "node.n.expr && asksOwnFunction(node.n.expr)",
+      "to": "false",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+      "expectRed": "a past whose distance"
+    },
+    {
+      "id": "RN-13",
+      "mutant": "a text is read with the caller's names",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "        return holdsText(fill(inl.result), scope, depth + 1)\n",
+      "to": "        return holdsText(inl.result, scope, depth + 1)\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+      "expectRed": "the caller's name for a text"
+    },
+    {
+      "id": "RN-14",
+      "mutant": "a moving distance on a request's bars is refused",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (strict && atObjectDoor) throw refusal",
+      "to": "if (strict && (atObjectDoor || inRequestValue)) throw refusal",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/insideVolume.test.js",
+      "expectRed": "hist-check-641"
+    },
+    {
+      "id": "RN-15",
+      "mutant": "a moving length on a request's bars is refused",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (atObjectDoor || version === null) return false\n    // ⭐ W4-T8 r1",
+      "to": "    if (atObjectDoor || inRequestValue || version === null) return false\n    // ⭐ W4-T8 r1",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/insideVolume.test.js",
+      "expectRed": "hist-check-641"
+    },
+    {
+      "id": "RN-16",
+      "mutant": "a window's end is the end of the whole session",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "two('+', two('-', since, inSpan), num1(length)), num1((e - s + 1440) % 1440 || 1440))",
+      "to": "two('+', since, num1(length)), num1((e - s + 1440) % 1440 || 1440))",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/insideVolume.test.js",
+      "expectRed": "hist-check-638"
+    },
+    {
+      "id": "RN-17",
+      "mutant": "v4's `tr` beside a kept value is refused",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "scope.lookup('tr') === null && !env.has('tr')) return lowerExpr",
+      "to": "scope.lookup('tr') === null && false) return lowerExpr",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/insideVolume.test.js",
+      "expectRed": "hist-check-639"
+    },
+    {
+      "id": "RN-18",
+      "mutant": "a period picked bar by bar is refused",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (!isOwn && typeof text !== 'string' && !atObjectDoor && !(callerOpts && callerOpts.pick)) {",
+      "to": "if (false) {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/insideVolume.test.js",
+      "expectRed": "hist-check-640"
+    },
+    {
+      "id": "RN-19",
+      "mutant": "a distance a line sets on every bar is refused",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (atObjectDoor && declaredBufferOf(varSlot) === null) throw refusal",
+      "to": "if ((atObjectDoor || inRequestValue) && declaredBufferOf(varSlot) === null) throw refusal",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/insideVolume.test.js",
+      "expectRed": "hist-check-641"
+    },
+    {
+      "id": "RN-20",
+      "mutant": "what a call is handed is read inside it",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "        if (!callsNamed(args[i], name) || holdsText(args[i], scope)) continue\n",
+      "to": "        continue\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+      "expectRed": "no function that calls itself"
+    }
+  ]
+}

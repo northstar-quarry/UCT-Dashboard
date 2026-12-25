@@ -95,7 +95,8 @@ const DAYS = barsOf('hist-check-635-rddt-1d-2026-12-25').filter((b) => b.t <= HO
 /** `n` plotted columns of `source` over those days, their hours beside them. */
 const run = (source, n) => {
   const out = computeRuntimeColumns(doc(source, n), DAYS, { tf: 'D', newestBarIsForming: false, historyFromListing: true, symbol: SYMBOL, secondary: new Map(),
-    exchangeOf: () => null, lowerTf: new Map([['60', { bars: HOURS, status: 'available' }], ['code:60', { bars: HOURS, status: 'available', sourceCode: '60' }]]) })
+    exchangeOf: () => null, lowerTf: new Map([['60', { bars: HOURS, status: 'available' }], ['code:60', { bars: HOURS, status: 'available', sourceCode: '60' }],
+      ['code:240', { bars: HOURS, status: 'available', sourceCode: '60' }]]) })
   return Array.from({ length: n }, (_, k) => Array.from(out[`p${k}`]))
 }
 /** Every column of capture `id` named in `titles`, against ours, bar by bar by its time. */
@@ -163,5 +164,45 @@ plot(na(xs[1]) ? 0 : xs[1].first().c)
     expect(was).toEqual(first)
     expect(now).toEqual(DAYS.map(() => -5))
     expect(before.slice(1)).toEqual(DAYS.slice(1).map(() => -5))
+  })
+})
+
+describe('engine 155: more of the language on a request\'s bars, column by column', () => {
+  /** the plots of capture `id` but those in `left`, whose lines are left out with them; each of those is refused by name */
+  const served = (id, left, said) => {
+    const { text } = load(`hist-check-${id}-rddt-1d-2026-12-25`).source
+    const lines = text.split('\n')
+    const title = (l) => (/^plot\(.*"([a-z]\d)"\)$/.exec(l) || [])[1]
+    const asks = (l) => (/^(\w+) = request/.exec(l) || [])[1]
+    const only = (keep) => {
+      const plots = lines.filter((l) => title(l) && keep(title(l)))
+      return lines.filter((l) => (title(l) ? plots.includes(l) : !asks(l) || plots.some((p) => new RegExp(`\\b${asks(l)}\\b`).test(p)))).join('\n')
+    }
+    const titles = lines.map(title).filter((t) => t && !left.includes(t))
+    graded(`hist-check-${id}-rddt-1d-2026-12-25`, titles, only((t) => !left.includes(t)))
+    for (const t of left) {
+      const b = buildRuntimeIr(only((x) => x === t), { bars: [], inputs: {}, objectsInRun: true, pane: true, basePeriod: 'D', symbol: SYMBOL })
+      expect(b.ok, t).toBe(false)
+      expect(b.refusal.guard, t).toBe('runtime:request')
+      expect(b.refusal.message, t).toMatch(said)
+    }
+    return titles.length
+  }
+  it('hist-check-638: when a session, an hour and a week end; ⛔ not when a longer timeframe does', () => {
+    expect(served('638', ['f1', 'f2', 'h1', 'h2', 'w2', 'w3', 'w4'], /reads when a/)).toBe(15)
+  })
+  it('hist-check-639: v4\'s `tr` beside a value the function keeps', () => {
+    expect(served('639', [], /./)).toBe(8)
+  })
+  it('hist-check-640: a period that changes from bar to bar; ⛔ not one that starts as `na` or is worked out from seconds', () => {
+    expect(served('640', ['c1', 'c2', 'g1'], /has to be fixed before the first bar/)).toBe(8)
+  })
+  it('hist-check-641: a distance and a length that change from bar to bar, on weeks and on hours', () => {
+    expect(served('641', [], /./)).toBe(19)
+  })
+  it('CONTROL: in v5 a period that changes is refused, as TradingView does', () => {
+    const b = buildRuntimeIr('//@version=5\nindicator("t")\nt1 = bar_index % 3 == 0 ? "60" : "240"\na = request.security_lower_tf(syminfo.tickerid, t1, close)\nplot(array.size(a))\n',
+      { bars: [], inputs: {}, objectsInRun: true, pane: true, basePeriod: 'D', symbol: SYMBOL })
+    expect(b.ok).toBe(false)
   })
 })

@@ -309,8 +309,10 @@ describe('what no reading shows is refused by name', () => {
     expect(g('request.security_lower_tf("AMEX:SPY", "60", close, ignore_invalid_symbol = true)')).toBe('lower-tf:other-symbol')
     expect(g(LTF('60', 'close', ', true'))).toBe('lower-tf:list-argument')
   })
-  it('a timeframe that is not fixed before the first bar', () => {
-    expect(g('request.security_lower_tf(syminfo.tickerid, close > open ? "60" : "15", close)')).toBe('runtime:request')
+  it('a timeframe worked out while the bars run', () => {
+    // (engine 155: v6 picks among periods written out, `hist-check-640`; one that is worked out stays refused)
+    expect(g('request.security_lower_tf(syminfo.tickerid, close > open ? "60" : "15", close)')).toBe(null)
+    expect(g('request.security_lower_tf(syminfo.tickerid, str.tostring(close > open ? 60 : 15), close)')).toBe('runtime:request')
   })
   it('CONTROL: an option that changes nothing for the chart\'s own symbol is read (`hist-check-576` A1-A6)', () => {
     for (const more of [', ignore_invalid_symbol = true', ', currency = currency.USD', ', currency = syminfo.currency', ', currency = currency.NONE', ', currency = "USD"']) expect(g(LTF('60', 'close', more)), more).toBe(null)
