@@ -14092,7 +14092,11 @@ export class Resolver {
       if (here && here.kind === 'expr' && this.finalBindings.get(name) !== here) return barOffsetNode(this.resolve(node.arg), node.n, this.table, node.tok, `${name}[${node.n}]`)
     }
     // (engine 156) a function's own variable is not the script's of that name, being built or not (`v := f()`, where `f` keeps a `var v` of its own)
-    if (this.buildingRecurrence === name && !this.stateBuilds.some((b) => b && b.plain === name && b.local) && this.isAnother(name)) return null
+    // ⛔ …unless it is the one the variable being built was written over (`f(x) =>`, `x = nz(x[1]) + 1`): that past is its own. A line
+    // of the script (`at`), and not an argument: `p` handed `nz(p[1], close)` of the caller's own `p` is no running value
+    const read = this.env.get(name)
+    const overThis = (b) => b && b.plain === name && (b.local || (read && read.kind === 'param' && b.of && b.of.at && b.of.env instanceof Map && b.of.env.get(name) === read))
+    if (this.buildingRecurrence === name && !this.stateBuilds.some(overThis) && this.isAnother(name)) return null
     if (this.buildingRecurrence === name) {
       // ⛔ SEED-BY-PRIOR-BINDING IS THE MUTABLE FORM'S ANSWER ONLY. A plain
       // self-reference states its seed in the `na` arm, and a same-named outer

@@ -145,6 +145,8 @@
       "to": "  const beyond = LISTING_UNKNOWN\n",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.wide.test.js",
       "expectRed": "script 1887"
-    }
+    },
+  {"id": "TW-17", "mutant": "a parameter written again is not its own past", "file": "app/src/components/chart/engine/ast/pine.js", "from": "!this.stateBuilds.some(overThis) && this.isAnother(name)", "to": "!this.stateBuilds.some((b) => b && b.plain === name && b.local) && this.isAnother(name)", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/v3SelfDeclaration.test.js", "expectRed": "param, pragma v5"},
+  {"id": "TW-18", "mutant": "an argument made of the caller's own parameter is a running value", "file": "app/src/components/chart/engine/ast/pine.js", "from": "b.of && b.of.at && b.of.env instanceof Map", "to": "b.of && b.of.env instanceof Map", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.test.js", "expectRed": "script 7718"}
   ]
 }
