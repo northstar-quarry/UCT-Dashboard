@@ -126,7 +126,7 @@
   background: transparent;
   cursor: pointer;
 }
-.switchOn { background: var(--accent); border-color: var(--accent); }
+.switchOn { background: var(--text-bright); border-color: var(--text-bright); }
 .switchKnob {
   position: absolute;
   top: 2px;
@@ -137,7 +137,7 @@
   background: var(--text-dim);
   transition: transform var(--duration-fast) var(--ease-out);
 }
-.switchOn .switchKnob { transform: translateX(12px); background: #111214; }
+.switchOn .switchKnob { transform: translateX(12px); background: var(--bg); }
 .switch:disabled { opacity: 0.5; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .switchKnob { transition: none; } }
 .switchState {

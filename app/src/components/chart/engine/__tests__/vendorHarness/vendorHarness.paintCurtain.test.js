@@ -31,7 +31,9 @@ vi.setConfig({ testTimeout: 300000 })
 const ROOT = path.resolve(process.cwd(), '..')
 const flagOf = (rel) => (fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8')
   .match(/source\.(VITE_[A-Z0-9_]+)\s*===\s*'1'/) || [])[1]
-const SPY = loadCapture(path.join(ROOT, 'tests/fixtures/vendor/harness/fvg-trend-spy-1d-2026-11-17.json')).capture
+const SPY_AS_TAKEN = loadCapture(path.join(ROOT, 'tests/fixtures/vendor/harness/fvg-trend-spy-1d-2026-11-17.json')).capture
+// (engine 149: a listing another capture proved is read from it, `listing_witness.mjs`, so the curtain is asked of a name no row has)
+const SPY = { ...SPY_AS_TAKEN, symbol: { ...SPY_AS_TAKEN.symbol, full_name: 'AMEX:SPY-unproved' } }
 const RDDT = loadCapture(path.join(ROOT, 'tests/fixtures/vendor/harness/fvg-trend-rddt-1d-2026-11-17.json')).capture
 
 let spy

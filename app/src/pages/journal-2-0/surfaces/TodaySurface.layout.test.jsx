@@ -307,9 +307,9 @@ describe('TodaySurface renders from the page layout', () => {
     expect(props.accountId).toBe('a1')
   })
 
-  // P4a final review m4: the checklist panel is shown on All Accounts (day notes belong to the member). This
+  // P4a final review m4: the checklist panel is shown on All accounts (day notes belong to the member). This
   // pins that Today hands it the null id; the panel's own test pins what it does with it.
-  it('All Accounts: Goal progress is absent (it needs one account) and the checklist gets a null id', () => {
+  it('All accounts: Goal progress is absent (it needs one account) and the checklist gets a null id', () => {
     account = null
     accountId = null
     flagRef.current = true

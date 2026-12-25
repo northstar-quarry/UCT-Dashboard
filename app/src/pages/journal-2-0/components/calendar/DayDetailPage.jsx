@@ -114,12 +114,8 @@ export default function DayDetailPage() {
         <Link to={back.to} className={styles.backLink}>← {back.label}</Link>
       </div>
 
+      {/* The day comes first, for a reader and in one column (tablet, phone); a wide page draws the month beside it, on the left. */}
       <div className={styles.layout}>
-        <aside className={styles.sidebar}>
-          <MiniMonthNav date={date} />
-          <TradesOnDay trades={trades} />
-        </aside>
-
         <main className={styles.main}>
           <div className={styles.titleRow}>
             <h1 className={styles.title}>{formatLongDate(date)}</h1>
@@ -192,6 +188,11 @@ export default function DayDetailPage() {
             saving={saving}
           />
         </main>
+
+        <aside className={styles.sidebar}>
+          <MiniMonthNav date={date} />
+          <TradesOnDay trades={trades} />
+        </aside>
       </div>
 
       <TradeDrawer
@@ -291,7 +292,7 @@ function DayMetricsRow({ metrics }) {
       <Stat label="Trades" value={metrics.tradeCount} />
       <Stat label="Winners" value={metrics.winners} />
       <Stat label="Losers" value={metrics.losers} />
-      <Stat label="Win Rate" value={winRatePct} />
+      <Stat label="Win rate" value={winRatePct} />
     </div>
     </>
   )

@@ -8,7 +8,7 @@ import WorkspaceShotButton from '../../charts/WorkspaceShotButton'
 import AccountSelector from '../components/accounts/AccountSelector'
 import LogTradeButton from '../LogTradeButton'
 import { AgentDockButton } from '../../../agent/AgentProvider'
-import { MAX_BOARDS, MAX_NAME, stripScroll } from './boardModel'
+import { MAX_BOARDS, MAX_NAME, stripMore, stripScroll } from './boardModel'
 import { RANGES } from './widgetRegistry'
 import { CLEARED, chosenFilters } from './filters'
 import MenuButton from './MenuButton'
@@ -61,6 +61,7 @@ function BoardTabs({ boards, openId, api, onPick }) {
   const [renaming, setRenaming] = useState(null)   // the board whose tab is a name field
   const [draft, setDraft] = useState('')
   const start = (id) => { setDraft(boards.boards.find(b => b.id === id)?.name || ''); setRenaming(id) }
+  const openName = boards.boards.find(b => b.id === openId)?.name     // a longer name needs the strip moved again
   const end = (save) => { if (save && renaming && draft.trim()) api.renameBoard(renaming, draft); setRenaming(null) }
   useEffect(() => {
     const el = strip.current
@@ -77,7 +78,29 @@ function BoardTabs({ boards, openId, api, onPick }) {
     const seen = new ResizeObserver(show)
     seen.observe(el)
     return () => seen.disconnect()
-  }, [openId, boards.boards.length])
+  }, [openId, boards.boards.length, openName, renaming])
+  // The end that hides a tab fades, and a mouse wheel moves the strip: its scroll bar is not shown, so a mouse had no way
+  // to a tab past the edge, and nothing said there was one.
+  useEffect(() => {
+    const el = strip.current
+    if (!el) return undefined
+    const mark = () => {
+      const more = stripMore(el.scrollLeft, el.clientWidth, el.scrollWidth)
+      if (more) el.dataset.more = more
+      else delete el.dataset.more
+    }
+    const wheel = (e) => {
+      if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY) || el.scrollWidth <= el.clientWidth) return
+      e.preventDefault()
+      el.scrollLeft += e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY     // 1: a mouse that counts lines, not pixels
+    }
+    mark()
+    el.addEventListener('scroll', mark, { passive: true })
+    el.addEventListener('wheel', wheel, { passive: false })
+    const sized = typeof ResizeObserver === 'function' ? new ResizeObserver(mark) : null
+    sized?.observe(el)
+    return () => { el.removeEventListener('scroll', mark); el.removeEventListener('wheel', wheel); sized?.disconnect() }
+  }, [boards.boards, renaming])
   const reach = openId || boards.boards[0].id      // the one tab the Tab key stops on
   return (
     <>

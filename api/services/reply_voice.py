@@ -42,8 +42,9 @@ PLAIN_WORDS_RULE = (
     "(ECON:, EV-, SCR:), and no words about how UCT runs it (engine, lane, door, bench, served, bar store, hidden plot) "
     "unless the member used them.")
 EDIT_SHORT_RULE = (
-    "For a change to an existing script, the reply says only what changed and its new value, in one or two sentences "
-    "(then the one offer); it does not restate the parts that stayed the same.")
+    "For a change to an existing script, the reply says only what changed and its new value, naming any setting the "
+    "change added, removed or left off, in one or two sentences (then the one offer); it does not restate the parts "
+    "that stayed the same.")
 #: the reply rules of both script lanes and the reply-only call, in one string
 #: ⭐⭐ (2026-12-11, REPORT-1200 communication) ...and the SHAPE every lane's reply takes (`reply_voice_shape`)
 from api.services.reply_voice_shape import REPLY_SHAPE_RULE  # noqa: E402 -- a pure constant, no import cycle

@@ -1390,7 +1390,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                "INFO", amd_level=S.get("amd_level"), amd_link=links.get("AMD"), shot=False)
     run("resurface", resurface)
 
-    # ── thesis chips on Open Positions ──────────────────────────────────────────────────
+    # ── thesis chips on Open positions ──────────────────────────────────────────────────
     # A chip is a level row of the member's note (j2_note_levels), written by the awareness
     # scan's projection (`note_levels.catch_up_all`). In a sandbox that projection runs in the
     # post-seed child ("child"/"resurface" above), so the check sits AFTER it. It used to run
@@ -1415,7 +1415,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                 opened = chips.first.locator('a[href*="note="]').count()
             except Exception as e:  # noqa: BLE001
                 opened = str(e)[:120]
-        C.step(pg, inst, "thesis chips", "Open Positions rows carry a chip for a stock the member wrote a thesis on",
+        C.step(pg, inst, "thesis chips", "Open positions rows carry a chip for a stock the member wrote a thesis on",
                "PASS" if has and on_nvda else "FAIL", chips=info, own_thesis_note=S.get("ibm_note"), sample_thesis_note=nvda_note,
                preview_link=opened,
                chips_api=str(C.api(ctx, inst, "POST", base, "/api/j2/thesis-chips", {"symbols": ["IBM", "NVDA", "AMD"]})[1])[:400],
@@ -1606,7 +1606,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
             ("trade page", f"/journal-2-0/trade/{S.get('amd_trade')}", ['[data-testid="plan-grade-card"]', '[data-testid="entry-context-card"]', '[data-testid="trade-before-after"]']),
             ("unplanned trade page", f"/journal-2-0/trade/{S.get('ibm_trade')}", ['[data-testid="plan-grade-card"]', '[data-testid="plan-grade-unplanned"]']),
             ("position page", "/journal-2-0/position/NVDA", ['[data-testid="entry-context-card"]']),
-            ("Open Positions rows", "/journal?j2tab=positions", ["[data-thesis-chip]"]),
+            ("Open positions rows", "/journal?j2tab=positions", ["[data-thesis-chip]"]),
             ("closed trades table", "/journal/trades?seg=closed", ['[data-testid="unplanned-chip"]']),
             ("Insights (the My Playbook door)", "/journal/insights", ['[data-testid="open-my-playbook"]']),
             ("Insights > Discipline", "/journal/insights?ins=discipline", ['[data-testid="discipline-record"]']),
@@ -3023,14 +3023,14 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
             for vp in ("1280", "390"):
                 p, i, c = at(vp)
                 try:
-                    # Notebook simplify Task 1 took the header tools (Log Trade, the settings gear) off the desktop
+                    # Notebook simplify Task 1 took the header tools (Log trade, the settings gear) off the desktop
                     # Notebook; they stay on every other Journal page, so the door is walked from Trades.
                     C.goto(p, base, "/journal/trades", wait="main")
-                    gear = p.get_by_role("button", name="Open Portfolio Settings", exact=True).filter(visible=True)
+                    gear = p.get_by_role("button", name="Open portfolio settings", exact=True).filter(visible=True)
                     if not C.vis_loc(gear, 8000):   # a phone may fold the header tools behind Trade journal tools (JournalLayout D2; pass 2 A9)
                         p.get_by_role("button", name="Trade journal tools", exact=True).click()
-                    p.get_by_role("button", name="Open Portfolio Settings", exact=True).filter(visible=True).first.click()
-                    sel = p.get_by_role("combobox", name="Pre-entry checklist in Log Trade", exact=True)
+                    p.get_by_role("button", name="Open portfolio settings", exact=True).filter(visible=True).first.click()
+                    sel = p.get_by_role("combobox", name="Pre-entry checklist in Log trade", exact=True)
                     C.vis_loc(sel, 15000)
 
                     def choose(value):
@@ -3045,15 +3045,15 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                     choose("on")
                     p.get_by_role("dialog").filter(has=sel).get_by_role("button", name="Close", exact=True).first.click()
                     sel.wait_for(state="detached", timeout=10000)
-                    p.get_by_role("button", name="Log Trade", exact=True).click()
+                    p.get_by_role("button", name="Log trade", exact=True).click()
                     p.get_by_role("menuitem", name="Log closed trade", exact=True).click()
-                    add = p.get_by_role("button", name="Add Trade", exact=True)
+                    add = p.get_by_role("button", name="Add trade", exact=True)
                     C.vis_loc(add, 15000)
                     form = p.get_by_role("dialog").filter(has=add)
                     form.get_by_role("combobox", name="Symbol").fill("NVDA")
                     form.get_by_label("Shares").fill("10")
-                    form.get_by_label("Entry Price").fill("100")
-                    form.get_by_label("Exit Price").fill("110")
+                    form.get_by_label("Entry price").fill("100")
+                    form.get_by_label("Exit price").fill("110")
                     form.locator("label").filter(has=p.get_by_text("Setup", exact=True)).locator("select").select_option("VCP")
                     group = form.get_by_role("group", name="Pre-entry checklist", exact=True)
                     shown = C.vis_loc(group, 15000)
@@ -3068,7 +3068,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                     rec = adh.json() if adh.status == 200 else None
                     ok = shown and (rec or {}).get("checkedRuleIds") == ["s1"]
                     C.step(p, i, "blocks.log-trade-checklist",
-                           f"Log Trade with the checklist on: VCP's checklist shows, one tick lands on the trade ({vp})",
+                           f"Log trade with the checklist on: VCP's checklist shows, one tick lands on the trade ({vp})",
                            "PASS" if ok else "FAIL", pref_was=was, checklist=shown, trade_status=made.value.status,
                            tick_put_status=ticks.value.status, trade_id=trade_id, adherence_status=adh.status, adherence=rec)
                 finally:
@@ -3398,14 +3398,14 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                     if c is not None:
                         c.close()
 
-        # blocks.review-pack (1280 and 390): Log Trade -> Log open position with the checklist on, one item of
+        # blocks.review-pack (1280 and 390): Log trade -> Log open position with the checklist on, one item of
         #   two ticked (the rule; VCP's own item left); the position closed (POST /api/j2/positions/{id}/close,
         #   with a mistake and an emotion tag); New note -> Post-trade review; the trade picked; the card, the
         #   tags lines and "Not ticked before entry: <VCP's item>" show.
         def review_pack():
             rule = ensure_rule(inst)
             # One item of two: VCP's own item and this rule. Every OTHER rule comes off "before entry" (the
-            # my-rules row made one per viewport), and the member's Log Trade opt-in is set to "on".
+            # my-rules row made one per viewport), and the member's Log trade opt-in is set to "on".
             listing = M.get(base + rules_url).json()
             for x in listing if isinstance(listing, list) else []:
                 if x.get("id") != rule["id"] and x.get("beforeEntry"):
@@ -3419,19 +3419,19 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
             for vp in ("1280", "390"):
                 p, i, c = at(vp)
                 try:
-                    C.goto(p, base, "/journal/trades", wait="main")   # Log Trade left the desktop Notebook's header (simplify Task 1)
-                    log_btn = p.get_by_role("button", name="Log Trade", exact=True).filter(visible=True)
+                    C.goto(p, base, "/journal/trades", wait="main")   # Log trade left the desktop Notebook's header (simplify Task 1)
+                    log_btn = p.get_by_role("button", name="Log trade", exact=True).filter(visible=True)
                     if not C.vis_loc(log_btn, 8000):          # the phone folds the header tools (JournalLayout D2)
                         p.get_by_role("button", name="Trade journal tools", exact=True).click()
                         C.vis_loc(log_btn, 10000)
                     log_btn.first.click()
                     p.get_by_role("menuitem", name="Log open position", exact=True).click()
-                    add = p.get_by_role("button", name="Add Position", exact=True)
+                    add = p.get_by_role("button", name="Add position", exact=True)
                     C.vis_loc(add, 15000)
                     form = p.get_by_role("dialog").filter(has=add)
                     form.get_by_role("combobox", name="Symbol").fill("MSFT")
                     form.get_by_label("Shares").fill("10")
-                    form.get_by_label("Entry Price").fill("100")
+                    form.get_by_label("Entry price").fill("100")
                     form.locator("label").filter(has=p.get_by_text("Setup", exact=True)).locator("select").select_option("VCP")
                     checklist = form.get_by_role("group", name="Pre-entry checklist", exact=True)
                     rule_box = checklist.get_by_role("checkbox", name=rule["label"], exact=True)
@@ -5130,7 +5130,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
         pg.wait_for_timeout(4000)
         nvda_note = (S.get("sample_by_ticker") or {}).get("NVDA")
         chip = pg.locator(f'[data-thesis-chip="{nvda_note}"]').count()
-        C.step(pg, inst, "remove sample", "Open Positions: the NVDA chip (it came from the sample thesis) is gone",
+        C.step(pg, inst, "remove sample", "Open positions: the NVDA chip (it came from the sample thesis) is gone",
                "PASS" if not chip else "FAIL", chip=chip, any_chips=pg.locator("[data-thesis-chip]").count())
         C.goto(pg, base, "/journal/notebook/setups")
         pg.wait_for_timeout(5000)

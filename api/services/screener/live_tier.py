@@ -78,7 +78,7 @@ import sqlite3
 import time
 from datetime import date, timedelta
 
-from api.services.screener import (candle_catalog, contention_trace_temp, snapshot_db,
+from api.services.screener import (candle_catalog, contention_trace_temp, shared_state, snapshot_db,
                                    technicals, volume_curve)
 
 log = logging.getLogger(__name__)
@@ -286,6 +286,10 @@ def live_columns_effective() -> tuple:
     direction is deliberate — a column silently missing from the claim is a
     smaller lie than a nightly column wearing a live label, and it self-heals.
     """
+    if shared_state.on_follower():
+        said = (shared_state.get(SHARED_NAME) or {}).get("effective")
+        if said:
+            return tuple(said)
     if _EFFECTIVE_COLUMNS is not None:
         return _EFFECTIVE_COLUMNS
     return tuple(c for c in LIVE_COLUMNS
@@ -543,6 +547,25 @@ def _recover_level(p0: float, d):
     return level if math.isfinite(level) and level > 0 else None
 
 
+def _ytd_level(p0: float, anchor_row: dict, ymd: int):
+    """The close today's year to date is measured from: the last one of the year before.
+
+    The stored `chg_pct_ytd` is measured inside the ANCHOR's year. On the first session of a new year the anchor is still a
+    December bar, so the level it gives back is the end of the year before THAT one, and every live row would carry last
+    year's whole gain. There the base is the anchor's own close, when that bar is the old year's last session; an anchor
+    older than that does not hold the close, and None keeps the nightly value."""
+    d0, d1 = _to_date(anchor_row.get("bars_asof")), _to_date(ymd)
+    if d0 is None or d1 is None or d0.year == d1.year:
+        return _recover_level(p0, anchor_row.get("chg_pct_ytd"))
+    if d0.year != d1.year - 1:
+        return None
+    from api.services.session_calendar import is_trading_day
+    last = date(d0.year, 12, 31)
+    while not is_trading_day(last):
+        last -= timedelta(days=1)
+    return p0 if d0 == last else None
+
+
 def _recover_pattern_level(p0: float, d):
     """``E = P₀ · (1 + d/100)`` — the pattern pair's INVERTED form.
 
@@ -693,7 +716,7 @@ def derive_row(anchor_row: dict, quote, ymd: int, live_asof: float,
     s50 = _recover_level(p0, anchor_row.get("pct_vs_sma50"))
     s200 = _recover_level(p0, anchor_row.get("pct_vs_sma200"))
     e20 = _recover_level(p0, anchor_row.get("pct_vs_ema20"))
-    ytd_base = _recover_level(p0, anchor_row.get("chg_pct_ytd"))
+    ytd_base = _ytd_level(p0, anchor_row, ymd)
     h52 = _recover_level(p0, anchor_row.get("dist_52w_high_pct"))
     l52 = _recover_level(p0, anchor_row.get("dist_52w_low_pct"))
     h20 = _recover_level(p0, anchor_row.get("dist_20d_high_pct"))
@@ -1451,8 +1474,18 @@ def _timed_touch(fn, *args, **kwargs) -> tuple:
 _LAST_RECEIPT: dict | None = None
 
 
+#: The leader's receipt and measured columns, for the web processes that never sweep (`shared_state`).
+SHARED_NAME = "live_sweep"
+
+
 def last_receipt() -> dict | None:
+    if shared_state.on_follower():
+        return dict((shared_state.get(SHARED_NAME) or {}).get("receipt") or {}) or None
     return dict(_LAST_RECEIPT) if _LAST_RECEIPT else None
+
+
+def _share() -> None:
+    shared_state.put(SHARED_NAME, {"receipt": _LAST_RECEIPT, "effective": _EFFECTIVE_COLUMNS})
 
 
 #: [(monotonic end, seconds of work)] of the last cycle that did work.
@@ -1520,10 +1553,12 @@ def sweep_job() -> dict:
         # tell — a status surface reading healthy through a total failure.
         _LAST_RECEIPT = _blank_receipt(skipped_reason="error",
                                        aborted=f"{type(exc).__name__}: {exc}")
+        _share()
         log.warning("[screener-live] cycle RAISED (%s: %s) — the overlay ages "
                     "out and the status endpoint now says so", type(exc).__name__, exc)
         raise
     _LAST_RECEIPT = receipt
+    _share()
     # Only a cycle that did work owes rest; an out-of-session no-op never does.
     if receipt["skipped_reason"] is None:
         _LAST_WORK[:] = [(time.monotonic(), receipt["duration_ms"] / 1000.0)]

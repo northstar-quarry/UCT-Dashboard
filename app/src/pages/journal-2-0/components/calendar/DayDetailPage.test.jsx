@@ -1,6 +1,8 @@
 import { cleanup, render, screen, fireEvent } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
+import fs from 'node:fs'
+import path from 'node:path'
 
 const mockNavigate = vi.fn()
 vi.mock('react-router-dom', async () => {
@@ -186,5 +188,27 @@ describe('DayDetailPage back link', () => {
     cleanup()
     at(undefined)
     expect(screen.getByRole('link', { name: /Calendar/ }).getAttribute('href')).toBe('/journal?j2tab=calendar')
+  })
+})
+
+describe('the day comes first', () => {
+  it('the date and its figures stand before the month picker, so one column opens on the day', () => {
+    const { container } = renderAt('2026-06-02')
+    const day = container.querySelector('main')
+    const month = container.querySelector('aside')
+    expect(day.querySelector('h1')).toHaveTextContent('June 2, 2026')
+    expect(day.compareDocumentPosition(month) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('a wide page still draws the month on the left, and in one column nothing is placed or said twice', () => {
+    const css = fs.readFileSync(path.resolve(globalThis.process.cwd(), 'src/pages/journal-2-0/components/calendar/DayDetailPage.module.css'), 'utf8').replace(/\r/g, '')
+    const at = css.indexOf('@media (max-width: 1024px)')
+    const wide = css.slice(0, at)
+    const touch = css.slice(at, css.indexOf('\n}', at))
+    expect(wide).toMatch(/\.sidebar \{\s*grid-column: 1;\s*grid-row: 1;/)
+    expect(wide).toMatch(/\.main \{\s*grid-column: 2;\s*grid-row: 1;/)
+    expect(touch).toMatch(/\.sidebar, \.main \{ grid-column: auto; grid-row: auto; \}/)
+    expect(touch).toMatch(/\.tradesList \{ display: none; \}/)
+    expect(touch).toMatch(/\.metricsRow > :first-child \{ grid-column: span 2; \}/)
   })
 })

@@ -33,7 +33,8 @@
 // ⭐ THE ONE AUTHORITY ON WHEN A DATE-KEYED DAILY BAR OPENED, and the New York
 // calendar it is read in. The clock columns read the same two, so an `xloc.bar_time`
 // coordinate built from `time` and the bar that `time` came from cannot disagree.
-import { barDateKey, barOpenInstant, etClockAt, keepsMidnightInstants } from '../indicators.js'
+import { barDateKey, barOpenInstant, etClockAt, etWallInstant, keepsMidnightInstants } from '../indicators.js'
+import { PERIOD_SECONDS, buildFutureWhitespace } from '../futureWhitespace.js'
 import { isSessionDayISO } from '../../../utils/marketSession.js'
 // ⭐ C37 — `chart.fg_color` / `chart.bg_color` are resolved HERE, against the
 // chart the objects are about to be drawn on (`objectTheme.js`).
@@ -310,6 +311,54 @@ export function makeBarClock(bars, tf) {
     }
     return undefined
   }
+  /** ⭐⭐ (2026-12-23) AN INSTANT PAST THE NEWEST BAR THAT IS NOT ON THE BARS' OWN GRID: Pine's `timenow` is the moment of the
+   *  calculation, 14:37:12 on a 5-minute chart, and the chart holds slots, not moments. It is placed by the rule above, the first
+   *  bar that opens at or after it, on a chart whose bars to come are not here yet.
+   *  ⭐ INTRADAY, THE BARS TO COME ARE THOSE OF THE SERIES' OWN SESSION (`vw-p2-bar-time-span-rddt-60`, 04:00 to 20:00, read
+   *  Friday 08:00: `time_close` is 1 slot on, and three days and two hours on, Monday 10:00, is 18 slots on: 11 more bars on
+   *  Friday, none at the weekend, Monday's 04:00 to 10:00). The session is read off the loaded bars: the New York minutes they
+   *  open at, on the weekdays they trade, holidays left out as the chart's axis leaves them out. The answer is the chart's own
+   *  slot that many on (`futureWhitespace.js`: evenly spaced, whatever the hour).
+   *  ⛔ AN INSTANT ON THE GRID (`time + 5 * bar length`) is answered as it always was, untouched. Undefined: none within reach. */
+  const FUTURE_SLOTS = 260
+  let toCome = null
+  /** The opens of the bars to come, oldest first (worked out once: every drawing at `timenow` asks). */
+  const barsToCome = () => {
+    if (toCome) return toCome
+    toCome = []
+    const last = epoch[n - 1]
+    const minutes = new Set()
+    const days = new Set()
+    for (let i = Math.max(0, n - 5000); i < n; i += 1) {
+      const p = etClockAt(epoch[i])
+      if (p) { minutes.add(p.h * 60 + p.min); days.add(p.dow - 1) }
+    }
+    const at = etClockAt(last)
+    const ordered = [...minutes].sort((x, y) => x - y)
+    for (let d = 0; at && d <= FUTURE_SLOTS && toCome.length < FUTURE_SLOTS; d += 1) {
+      const day = new Date(Date.UTC(at.y, at.m - 1, at.d + d))
+      if (d > 0 && !isSessionDayISO(day.toISOString(), days)) continue
+      const ymd = day.getUTCFullYear() * 10000 + (day.getUTCMonth() + 1) * 100 + day.getUTCDate()
+      for (const minute of ordered) {
+        const open = etWallInstant(ymd, minute)
+        if (open !== null && open > last) toCome.push(open)
+      }
+    }
+    return toCome
+  }
+  const offGridAfter = (sec) => {
+    const last = epoch[n - 1]
+    const slot = PERIOD_SECONDS[tf] || 300
+    if ((sec - last) % slot === 0) return undefined
+    const j = step >= DAY ? Math.ceil((sec - last) / step) : barsToCome().findIndex((open) => open >= sec) + 1
+    return j >= 1 && j <= FUTURE_SLOTS ? last + j * slot : undefined
+  }
+  /** The same for a series keyed by date that trades every day (a coin): its next slot on the chart's axis. */
+  const everyDayAfter = (sec) => {
+    if (sessionWise || tf !== 'D' || barOpenInstant(new Date(sec * 1000).toISOString().slice(0, 10), tf) === sec) return undefined
+    const hit = buildFutureWhitespace(raw[n - 1], tf, FUTURE_SESSIONS).find((s) => barOpenInstant(s.time, tf) >= sec)
+    return hit ? hit.time : undefined
+  }
   return {
     count: n,
     step,
@@ -361,6 +410,8 @@ export function makeBarClock(bars, tf) {
       if (k === n) {
         const ahead = futureAtOrAfter(sec)
         if (ahead !== undefined) return ahead
+        const off = stringly ? everyDayAfter(sec) : dated ? undefined : offGridAfter(sec)
+        if (off !== undefined) return off
       }
       // ⭐ A SERIES KEYED BY INSTANTS IS ALREADY IN THIS UNIT: the instant IS the
       // time, in range or not, and the chart decides whether it holds a slot there.

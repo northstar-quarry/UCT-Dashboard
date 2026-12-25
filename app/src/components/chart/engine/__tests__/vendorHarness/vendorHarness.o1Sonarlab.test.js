@@ -29,7 +29,7 @@ const SCRIPT = path.join(REPO, 'corpus/committed/sonarlab-order-blocks__0df0d45e
 const CAPTURES = [
   'adx-and-di-for-v4-rddt-1d-2026-09-27.json', // NYSE:RDDT 1D, from the listing
   'vw-deadband-ticks-aapl-1d-2026-09-28.json', // AAPL 1D, from the listing, 11k bars
-  'vw-deadband-ticks-brk-a-1d-2026-09-28.json', // BRK.A 1D, NOT from the listing
+  'vw-deadband-ticks-brk-a-1d-2026-09-28.json', // BRK.A 1D, from 1979-07-03, which its listing witness proves is TradingView's first bar
 ]
 
 afterEach(() => { vi.unstubAllEnvs() })
@@ -75,22 +75,33 @@ function sonarlab(cap) {
 describe('O1 G2a + G2b — sonarlab-order-blocks holds the boxes its Pine semantics keep', () => {
   const source = fs.readFileSync(SCRIPT, 'utf8')
 
+  const read = (name) => JSON.parse(fs.readFileSync(path.join(REPO, 'tests/fixtures/vendor/harness', name), 'utf8'))
+  const oursOf = (cap) => {
+    vi.stubEnv('VITE_PINE_OBJECTS_ONLY_PANE_ENABLED', '1')
+    const ours = runOurSide({ ...cap, source: { ...cap.source, text: source } })
+    registry.uninstallUserDefinition(HARNESS_DEF_ID)
+    expect(ours.ok, ours.refusal).toBe(true)
+    return ours
+  }
+
+  // ⭐ F1 — off the listing the boxes live in a `var` list whose earlier contents
+  // this chart cannot know: withheld whole, by name (`objectRuntime.js`), never
+  // drawn as a subset. CAP round 4 measured why: SPY / AAPL / BRK.A 1D hold
+  // 24 / 17 / 24 boxes on TradingView, many made before the first loaded bar.
+  // ⚰️ (engine 149) This was asked of BRK.A as captured. Its first bar is TradingView's own (the listing witness), so it is
+  // held to the script's semantics below; the same bars under a symbol no witness row has are off the listing.
+  it('off the listing (BRK.A\'s bars, their start unproved) the boxes are withheld whole, by name', () => {
+    const cap = read('vw-deadband-ticks-brk-a-1d-2026-09-28.json')
+    expect(cap.history.startsAtBar0).toBe(false)
+    const ours = oursOf({ ...cap, symbol: { ...cap.symbol, full_name: 'NYSE:BRK.A-unproved' } })
+    expect(ours.objects.drawsObjects).toBe(false)
+    expect(ours.objects.withheld).toBe('objects:off-listing')
+  })
+
   for (const name of CAPTURES) {
     it(name, () => {
-      const cap = JSON.parse(fs.readFileSync(path.join(REPO, 'tests/fixtures/vendor/harness', name), 'utf8'))
-      vi.stubEnv('VITE_PINE_OBJECTS_ONLY_PANE_ENABLED', '1')
-      const ours = runOurSide({ ...cap, source: { ...cap.source, text: source } })
-      registry.uninstallUserDefinition(HARNESS_DEF_ID)
-      expect(ours.ok, ours.refusal).toBe(true)
-      // ⭐ F1 — off the listing the boxes live in a `var` list whose earlier contents
-      // this chart cannot know: withheld whole, by name (`objectRuntime.js`), never
-      // drawn as a subset. CAP round 4 measured why: SPY / AAPL / BRK.A 1D hold
-      // 24 / 17 / 24 boxes on TradingView, many made before the first loaded bar.
-      if (cap.history && cap.history.startsAtBar0 === false) {
-        expect(ours.objects.drawsObjects).toBe(false)
-        expect(ours.objects.withheld).toBe('objects:off-listing')
-        return
-      }
+      const cap = read(name)
+      const ours = oursOf(cap)
       const held = ours.objects.held.filter((x) => x.family === 'box')
       const alive = sonarlab(cap)
       expect(held.length, 'non-vacuity: boxes are drawn').toBeGreaterThan(0)

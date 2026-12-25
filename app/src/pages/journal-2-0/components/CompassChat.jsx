@@ -140,7 +140,7 @@ export default function CompassChat({ accountId, fill = false }) {
 
   const hasContent = messages.length > 0 || isStreaming
   // On a board the main button is the board's soft one; gold there marks only what is chosen.
-  const solid = fill ? { background: 'color-mix(in srgb, var(--text) 12%, transparent)', color: 'var(--text-bright)' } : { background: 'var(--ut-gold, #c9a84c)', color: '#000' }
+  const solid = { background: 'color-mix(in srgb, var(--text) 12%, transparent)', color: 'var(--text-bright)' }
 
   return (
     <section aria-label={fill ? 'Compass chat' : undefined} style={fill ? { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } : {
@@ -152,7 +152,7 @@ export default function CompassChat({ accountId, fill = false }) {
         display: 'flex', justifyContent: 'space-between', alignItems: 'center',
         ...(fill ? { flex: 'none', minHeight: 0 } : { marginBottom: 6, paddingBottom: 6, borderBottom: '1px solid var(--border)' }),
       }}>
-        <div style={{ fontSize: 14, fontWeight: 600, color: fill ? 'var(--text-muted)' : 'var(--ut-gold, #c9a84c)' }}>
+        <div style={{ fontSize: 14, fontWeight: 600, color: fill ? 'var(--text-muted)' : 'var(--text-bright)' }}>
           {fill && !isOnboarding ? null : <><UIcon name="compass" size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />{isOnboarding ? 'Onboarding interview' : 'Talk to Compass'}</>}
         </div>
         <div style={{ position: 'relative' }}>
@@ -417,9 +417,10 @@ function TalkToCompassButton({ inVoiceSession, disabled, quiet = false }) {
         : 'Open a full voice conversation with Compass'}
       style={{
         padding: '4px 10px', fontSize: 11, fontWeight: 600,
-        background: inVoiceSession ? 'var(--ut-gold, #c9a84c)' : 'transparent',
-        color: inVoiceSession ? '#000' : quiet ? 'var(--text-bright)' : 'var(--ut-gold, #c9a84c)',
-        border: `1px solid ${quiet && !inVoiceSession ? 'var(--border)' : 'var(--ut-gold, #c9a84c)'}`,
+        background: inVoiceSession ? 'color-mix(in srgb, var(--text) 14%, transparent)' : 'transparent',
+        boxShadow: inVoiceSession ? 'inset 0 -2px 0 var(--ut-gold)' : 'none',
+        color: 'var(--text-bright)',
+        border: `1px solid ${inVoiceSession ? 'transparent' : 'var(--border)'}`,
         borderRadius: 4,
         cursor: disabled ? 'not-allowed' : 'pointer',
         opacity: disabled ? 0.4 : 1,

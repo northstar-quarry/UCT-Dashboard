@@ -55,8 +55,27 @@ describe('DRAW-1 GC — the box count at the cap', () => {
     expect(c7(20, 223)).toBe(25)
   })
 
-  it('a box family whose handle the script reads at a past offset is withheld once its collector runs, by name', () => {
-    const f = boxes({ box: 3, historyHeld: ['box'] }, collectsAbove(3) + 4)
+  it('⭐ ENGINE 149: a box whose variable the script reads in the past: none goes before bar 243, then the box of the bar before is kept too', () => {
+    // `hist-check-273` (cap 20, a box a bar): 243 alive on bar 242, 21 on bar 243, 25 on 247, 21 on 248
+    for (const [made, alive] of [[243, 243], [244, 21], [248, 25], [249, 21], [391, 23]]) {
+      expect(boxes({ box: 20, historyHeld: ['box'] }, made).live.length, `${made} made`).toBe(alive)
+    }
+    // …and every third bar (`-272`): the two November readings nobody could explain, AMEX:SPY 2836 made and NYSE:RDDT 223 made
+    const thirds = (n) => {
+      const s = makeObjectStore({ pineVersion: 6, caps: { box: 20, historyHeld: ['box'] } })
+      for (let k = 0; k < n; k += 1) s.call('box.new', [k * 3, 2, k * 3 + 1, 1], k * 3, held)
+      return s.finish().live.length
+    }
+    expect([thirds(2836), thirds(223), thirds(81)]).toEqual([20, 23, 81])
+  })
+
+  it('…on a chart that does not begin at the listing, and shorter than that, the family is withheld by name', () => {
+    expect(boxes({ box: 3, historyHeld: ['box'], offListing: true }, 100).live).toEqual([])
+    expect(boxes({ box: 3, historyHeld: ['box'], offListing: true }, 300).live.length).toBeGreaterThan(3)
+  })
+
+  it('a box family read at a past offset is withheld by name where no capture shows the collection: two boxes a bar, or a stated history', () => {
+    const f = boxes({ box: 3, historyHeld: ['box'], historyDeclared: true }, collectsAbove(3) + 4)
     expect(String(f.withheld.box || '')).toMatch(new RegExp(`^${COUNT_AT_CAP_PREFIX}`))
     expect(f.live.filter((r) => r.family === 'box')).toEqual([])
     expect(f.withheldCounts.box).toBeGreaterThan(0)
@@ -76,7 +95,7 @@ describe('DRAW-1 GC — the box count at the cap', () => {
   })
 
   it('the reason maps to its own member sentence, never the generic one', () => {
-    const f = boxes({ box: 3, historyHeld: ['box'] }, collectsAbove(3) + 1)
+    const f = boxes({ box: 3, historyHeld: ['box'], historyDeclared: true }, collectsAbove(3) + 1)
     expect(runtimeWithheldCause(f.withheld.box, 'box')).toBe(NOT_SHOWN.COUNT_AT_CAP)
     expect(NOT_SHOWN.COUNT_AT_CAP).toBe(COUNT_AT_CAP_GUARD)
     expect(runtimeWithheldWhy(f.withheld).box).toMatch(/approximate/)
@@ -102,6 +121,7 @@ describe('DRAW-1 GC — which scripts read a box handle at a past offset (`histo
     expect(historyHeldOf('var box b = na\nb := box.new(0, 1, 1, 0)\nbox.set_right(b[1], 2)')).toEqual({ historyHeld: ['box'] })
     expect(historyHeldOf('b = box.new(0, 1, 1, 0)\nx = b[2]')).toEqual({ historyHeld: ['box'] })
     expect(historyHeldOf('var box b = na\nb := box.new(0, 1, 1, 0)\nbox.set_right(b, 2)')).toEqual({})
+    expect(historyHeldOf('indicator("a", max_bars_back = 50)\nb = box.new(0, 1, 1, 0)\nx = b[2]')).toEqual({ historyHeld: ['box'], historyDeclared: true })
     expect(historyHeldOf('var box[] bs = array.new_box()\ny = bs[1]')).toEqual({})
     expect(historyHeldOf(strippedForScan('// box b = na\n// b[1]\nplot(close)'))).toEqual({})
   })

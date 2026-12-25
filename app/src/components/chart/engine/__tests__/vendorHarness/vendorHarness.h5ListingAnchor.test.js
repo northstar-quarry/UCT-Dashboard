@@ -44,7 +44,8 @@ function graded(history) {
   vi.stubEnv('VITE_PINE_OBJECTS_ONLY_PANE_ENABLED', '1')
   vi.stubEnv('VITE_PINE_RUNTIME_PANE_ENABLED', '')
   const cap = sealCapture({ ...LIB, source: { ...LIB.source, text: TEXT, sha256: sha256Hex(TEXT) },
-    ...(history ? { history: { ...LIB.history, ...history } } : {}) })
+    // (engine 149: a listing another capture proved is read from it, `listing_witness.mjs`: a name no row has)
+    ...(history ? { symbol: { ...LIB.symbol, full_name: 'NYSE:RDDT-unproved' }, history: { ...LIB.history, ...history } } : {}) })
   return gradeCapture(cap)
 }
 const item = (v, title) => v.plots.find((p) => p.title === title)

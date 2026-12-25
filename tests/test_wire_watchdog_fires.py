@@ -190,3 +190,34 @@ def test_the_docstring_and_the_schedule_AGREE():
         f"the docstring says it runs at {claim.group(1)} ET but the trigger is set "
         f"to {stamp} ET. A reader believes the docstring — and a docstring that "
         f"disagreed with the comparison is half of how the 09:05 defect survived.")
+
+
+# ── Market holidays (2026-12-24): no wire runs on one, so none can be missed ────
+
+def test_a_holiday_expects_the_last_trading_days_wire():
+    """Thanksgiving 2026-11-26 paged "MISSED its run" for a run that was never due."""
+    from api.services.engine import expected_wire_date, wire_freshness
+
+    hour, minute = _scheduled_hour_minute()
+    with _frozen_et(2026, 11, 26, hour, minute):
+        assert expected_wire_date().isoformat() == "2026-11-25"
+        assert wire_freshness("2026-11-25") == "fresh"
+        assert wire_freshness("2026-11-24") == "stale"     # a run really missed still says so
+
+
+def test_the_first_hours_after_a_holiday_expect_the_day_before_it():
+    from api.services.engine import expected_wire_date
+
+    with _frozen_et(2026, 11, 27, 6, 0):
+        assert expected_wire_date().isoformat() == "2026-11-25"
+    hour, minute = _scheduled_hour_minute()
+    with _frozen_et(2026, 11, 27, hour, minute):           # an early close is a wire day
+        assert expected_wire_date().isoformat() == "2026-11-27"
+
+
+def test_a_holiday_joined_to_a_weekend_rolls_back_over_both():
+    from api.services.engine import expected_wire_date
+
+    for day in (25, 26, 27):                               # Christmas Friday, then the weekend
+        with _frozen_et(2026, 12, day, 9, 35):
+            assert expected_wire_date().isoformat() == "2026-12-24"

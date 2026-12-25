@@ -1,0 +1,70 @@
+//@version=6
+indicator("Hist Check 292", overlay = false)
+// every other built-in that keeps history, asked three times a bar from one place in a loop
+float a = 0
+float b = 0
+float c = 0
+float d = 0
+float e = 0
+float f = 0
+float g = 0
+float h = 0
+float k = 0
+float l = 0
+float m = 0
+float n = 0
+float o = 0
+float p = 0
+float q = 0
+float r = 0
+float s = 0
+float t = 0
+float u = 0
+float v = 0
+float w = 0
+for i = 0 to 2
+    x = close[i]
+    a := a * 3 + nz(ta.rsi(x, 5))
+    b := b * 3 + nz(ta.stdev(x, 5))
+    c := c * 3 + nz(ta.linreg(x, 5, 1))
+    d := d * 3 + nz(ta.cci(x, 5))
+    e := e * 3 + nz(ta.percentrank(x, 5))
+    f := f * 3 + nz(ta.stoch(x, high, low, 5))
+    g := g * 3 + nz(ta.median(x, 5))
+    h := h * 3 + nz(ta.variance(x, 5))
+    k := k * 3 + nz(ta.range(x, 5))
+    l := l * 3 + nz(ta.swma(x))
+    m := m * 3 + nz(ta.alma(x, 5, 0.85, 6))
+    n := n * 3 + nz(ta.cog(x, 5))
+    o := o * 3 + (ta.rising(x, 2) ? 1 : 0)
+    p := p * 3 + (ta.falling(x, 2) ? 1 : 0)
+    q := q * 3 + nz(ta.cmo(x, 5))
+    r := r * 3 + nz(ta.tsi(x, 3, 5))
+    [m1, m2, m3] = ta.macd(x, 3, 6, 4)
+    s := s * 3 + nz(m2)
+    [b1, b2, b3] = ta.bb(x, 5, 2)
+    t := t * 3 + nz(b2)
+    u := u * 3 + nz(ta.percentile_linear_interpolation(x, 5, 40))
+    v := v * 3 + nz(ta.mfi(x, 5))
+    w := w * 3 + nz(ta.dev(x, 5))
+plot(a, "a rsi")
+plot(b, "b stdev")
+plot(c, "c linreg")
+plot(d, "d cci")
+plot(e, "e percentrank")
+plot(f, "f stoch")
+plot(g, "g median")
+plot(h, "h variance")
+plot(k, "k range")
+plot(l, "l swma")
+plot(m, "m alma")
+plot(n, "n cog")
+plot(o, "o rising")
+plot(p, "p falling")
+plot(q, "q cmo")
+plot(r, "r tsi")
+plot(s, "s macd")
+plot(t, "t bb")
+plot(u, "u percentile")
+plot(v, "v mfi")
+plot(w, "w dev")

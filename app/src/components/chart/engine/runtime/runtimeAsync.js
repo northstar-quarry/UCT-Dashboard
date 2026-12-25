@@ -467,6 +467,7 @@ function messageOf(id, def, rows, ctx) {
     tf: ctx && ctx.tf,
     newestBarIsForming: ctx ? ctx.newestBarIsForming : undefined,
     ...(ctx && ctx.newestBarUnconfirmed === true ? { newestBarUnconfirmed: true } : {}),
+    ...(ctx && ctx.momentMs !== undefined ? { momentMs: ctx.momentMs } : {}),
     historyFromListing: !!(ctx && ctx.historyFromListing === true),
     // ⭐⭐ (2026-11-20) the listing FACT where it holds and is not served (W / M): the run's withhold says it truthfully
     ...(ctx && ctx.listingStart === true ? { listingStart: true } : {}),

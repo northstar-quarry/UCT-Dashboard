@@ -239,8 +239,9 @@ def test_THE_TURN_a_writer_that_insists_ships_with_the_difference_said(conv, cle
     r = picture_turn(conv)
     assert len(client.calls) == 2 and r["ok"] is True and r["script"]["source"] == LOOSE
     # (2026-12-22, `door_picture_facts.mismatch_said`) both figures and the one setting the marker is computed from
-    assert ("Your picture shows `Volume spike` once on these bars and mine marks it 6 times: changing "
-            "`Volume multiple` (2) in the settings moves it.") in r["reply"]
+    # (2026-12-23) and the door's one line is said in plain words, with no code-style backticks (`door_reply_lines`)
+    assert ("Your picture shows Volume spike once on these bars and mine marks it 6 times: changing "
+            "Volume multiple (2) in the settings moves it.") in r["reply"]
 
 
 def test_CONTROL_THE_TURN_a_build_that_agrees_with_the_picture_is_one_call_and_says_nothing(

@@ -2,7 +2,7 @@ import SymbolSearch from '../SymbolSearch'
 import { StaticSymbolBadge } from '../SymbolLabel'
 import ChartDayGain from '../../../pages/charts/widgets/ChartDayGain'
 import FixedFigures, { SizerText } from '../../../pages/charts/widgets/FixedFigures'
-import { stickyShape } from '../../../pages/charts/widgets/fixedFiguresShape'
+import { rememberedShape, stickyShape } from '../../../pages/charts/widgets/fixedFiguresShape'
 import ChartMarketClock from '../../../pages/charts/widgets/ChartMarketClock'
 
 /** The chart's session switch (Regular / Extended hours). Rendered by the identity row,
@@ -84,8 +84,8 @@ export default function ChartIdentityRow({
   dayGain = null,
   dayGainColors = {},
   delistedDate = null,
-  // A currency pair's header readout, `{ text, title }`: its price with the source and that
-  // source's own time, in place of the stock day-change (which reads the stock price pool).
+  // `{ text, title }`: whose numbers these are, in the header's quiet ink, after the day change. A currency pair's
+  // (its price, the source and that source's own time) and a provisional breadth series'.
   sourceNote = null,
   session = null,
   showClock = true,
@@ -121,17 +121,21 @@ export default function ChartIdentityRow({
     const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
     return `${MON[Math.max(0, Math.min(11, parseInt(m[2], 10) - 1))]} ${m[1]}`
   })()
+  const gainDigits = dayGain?.digits ?? 2   // a coin's move is written in its price's own decimals
   // The day change / after-hours readout (or the Delisted badge in its place).
-  const changeEl = (
-    sourceNote ? (
-          <span className={styles.chartDayGain} data-source-note="" data-testid="chart-source-note"
-            // Longer than a day change, so unlike it this may shrink and clip on a narrow
-            // header (the text is whole for a screen reader, and the hover text has it too).
-            style={{ fontWeight: 500, opacity: 0.85, display: 'block', flexShrink: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}
-            title={sourceNote.title || sourceNote.text}>
-            {sourceNote.text}
-          </span>
-        ) : delistedLabel ? (
+  // (its ink is ChartsWorkspace.module.css `[data-source-note]`: without one it took the page's text colour, white on a
+  // light chart header)
+  const noteEl = sourceNote ? (
+    <span className={styles.chartDayGain} data-source-note="" data-testid="chart-source-note"
+      // Longer than a day change, so unlike it this may shrink and clip on a narrow
+      // header (the text is whole for a screen reader, and the hover text has it too).
+      style={{ display: 'block', flexShrink: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}
+      title={sourceNote.title || sourceNote.text}>
+      {sourceNote.text}
+    </span>
+  ) : null
+  const gainEl = (
+        delistedLabel ? (
           // Dead ticker: a static badge in place of the (nonexistent) live day-change.
           <span
             className={styles.chartDayGain}
@@ -151,17 +155,23 @@ export default function ChartIdentityRow({
           >
             Delisted {delistedLabel}
           </span>
-        ) : showChange && (dayGain ? (
-          <span className={styles.chartDayGain} data-day-gain={dayGain.up ? 'up' : 'down'} style={{ color: dayGain.up ? dayGainColors.up : dayGainColors.down }}>
+        ) : showChange && (dayGain?.pending ? (
+          // the room its figures last took, held while the first quote is on its way, so nothing beside it moves when they land
+          <span className={styles.chartDayGain} data-day-gain-pending="" aria-hidden="true">
+            <FixedFigures sizer={<SizerText t={`+${rememberedShape(`${sym}|idxAbs`)} (+${rememberedShape(`${sym}|idxPct`)}%)`} />}>{null}</FixedFigures>
+          </span>
+        ) : dayGain ? (
+          <span className={styles.chartDayGain} data-day-gain={dayGain.up ? 'up' : 'down'} title={dayGain.title} style={{ color: dayGain.up ? dayGainColors.up : dayGainColors.down }}>
             {/* (2026-11-29, zero shifts) in its reserved width, like ChartDayGain's (widgets/FixedFigures.jsx) */}
-            <FixedFigures sizer={<SizerText t={`+${stickyShape(`${sym}|idxAbs`, dayGain.abs)} (+${stickyShape(`${sym}|idxPct`, dayGain.pct)}%)`} />}>
-              {dayGain.up ? '+' : ''}{dayGain.abs.toFixed(2)} ({dayGain.up ? '+' : ''}{dayGain.pct.toFixed(2)}%)
+            <FixedFigures sizer={<SizerText t={`+${stickyShape(`${sym}|idxAbs`, dayGain.abs.toFixed(gainDigits))} (+${stickyShape(`${sym}|idxPct`, dayGain.pct)}%)`} />}>
+              {dayGain.up ? '+' : ''}{dayGain.abs.toFixed(gainDigits)} ({dayGain.up ? '+' : ''}{dayGain.pct.toFixed(2)}%)
             </FixedFigures>
           </span>
         ) : (
           <ChartDayGain sym={sym} upOverride={dayGainColors.up || null} downOverride={dayGainColors.down || null} splitPct={!!dragHandleClass} />
         ))
   )
+  const changeEl = noteEl ? <>{gainEl}{noteEl}</> : gainEl
   const hasRight = changeInRight || session?.mode === 'dwm' || session?.mode === 'intraday' || !!showClock
     || (rightSlot !== null && rightSlot !== undefined && rightSlot !== false)
   return (

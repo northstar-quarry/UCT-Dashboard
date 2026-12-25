@@ -1,0 +1,23 @@
+//@version=6
+indicator("Hist Check 262", overlay = false)
+// a true/false field left out when a record is made
+type S
+    float x
+    bool ex
+    bool ey = true
+var S a = S.new(1.0)
+S b = S.new(1.0)
+S c = S.new()
+f(bool p) => p ? 1 : 0
+plot(a.ex ? 1 : 0, "a1 choice")
+plot(not a.ex ? 1 : 0, "a2 not")
+plot(a.ex == false ? 1 : 0, "a3 is false")
+plot(f(b.ex), "a4 parameter")
+plot(str.length(str.tostring(a.ex)), "a5 length of its text")
+plot(c.ey ? 1 : 0, "a6 default true")
+plot(a.ex or close > open ? 1 : 0, "a7 or")
+plot(array.new<bool>(2).get(0) ? 1 : 0, "a8 list of two")
+var bool v = false
+if bar_index % 2 == 0
+    v := a.ex
+plot(v ? 1 : 0, "a9 assigned")

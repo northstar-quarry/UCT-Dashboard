@@ -1,5 +1,5 @@
 /**
- * Strategy templates — scaffolds the Add Option Strategy modal prefills
+ * Strategy templates — scaffolds the Add option strategy modal prefills
  * a list of leg slots with the right side/contract_type, leaving strike,
  * expiration, qty, and entry_price for the user to fill in.
  *

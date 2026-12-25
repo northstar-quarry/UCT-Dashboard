@@ -57,7 +57,7 @@ export default function RegimeSection({ analytics }) {
         <div className={styles.headMain}>
           {/* PACKET-W CP1 (fingerprint 425778f2c): rendered copy only -- the
               `regime`/`byRegime` fields and REGIME_META keys are unchanged. */}
-          <h4 className={styles.title}>Win rate by Exposure Backdrop</h4>
+          <h4 className={styles.title}>Win rate by exposure backdrop</h4>
           <button
             type="button"
             className={styles.helpBtn}
@@ -65,7 +65,7 @@ export default function RegimeSection({ analytics }) {
             onClick={() => setHelpOpen((v) => !v)}
           >
             <UIcon name="compass" size={13} />
-            What is Exposure Backdrop?
+            What is exposure backdrop?
           </button>
         </div>
         <p className={styles.sub}>
@@ -78,7 +78,7 @@ export default function RegimeSection({ analytics }) {
       {helpOpen && (
         <div className={styles.help} role="note">
           <p className={styles.helpLede}>
-            A trade's <strong>Exposure Backdrop</strong> is how friendly market
+            A trade's <strong>exposure backdrop</strong> is how friendly market
             conditions were for taking risk the day you entered.
           </p>
           <ul className={styles.helpList}>
@@ -97,8 +97,8 @@ export default function RegimeSection({ analytics }) {
         <div className={styles.empty}>
           <UIcon name="compass" size={24} className={styles.emptyGlyph} />
           <p className={styles.emptyText}>
-            Not enough Exposure-Backdrop-tagged trades yet. As you log trades on
-            days with a market read, your win rate by Exposure Backdrop fills in
+            Not enough trades with an exposure backdrop yet. As you log trades on
+            days with a market read, your win rate by exposure backdrop fills in
             here.
           </p>
         </div>
@@ -112,8 +112,8 @@ export default function RegimeSection({ analytics }) {
 
       {unknownCount > 0 && (
         <p className={styles.footnote}>
-          {unknownCount} trade{unknownCount === 1 ? '' : 's'} without an Exposure
-          Backdrop tag — imported or logged before Exposure Backdrop tracking.
+          {unknownCount} trade{unknownCount === 1 ? '' : 's'} without an exposure
+          backdrop tag, imported or logged before we tracked it.
           Not counted in any bar.
         </p>
       )}

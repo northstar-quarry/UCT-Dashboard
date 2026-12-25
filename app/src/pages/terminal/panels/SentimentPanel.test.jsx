@@ -8,14 +8,16 @@
 //   * a failed sentiment read is an error with Retry, never empty data; a 402 says paid plan;
 //   * the registry: `SENT` resolves to this panel, market-only.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, cleanup, within } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react'
 import { SWRConfig } from 'swr'
 
 vi.mock('../../../utils/jsonFetcher', () => ({ default: vi.fn() }))
 import jsonFetcher from '../../../utils/jsonFetcher'
 import SentimentPanel, {
-  ECON_CATALOG, SENTIMENT_URL, changeSince, fearGreedBand, sentimentRows, seriesPoints, SENTIMENT_SERIES,
+  ECON_BACKED_URL, ECON_CATALOG, SENTIMENT_URL, changeSince, fearGreedBand, sentimentRows, seriesPoints, SENTIMENT_SERIES,
 } from './SentimentPanel'
+import { withBackup } from './economyModel'
+import { readEconomicSeries } from '../../../components/chart/engine/economicSeries'
 import { BY_CODE, variantFor } from '../functions'
 import { PANEL_IMPORTERS } from '../panels'
 import parseCommand from '../parseCommand'
@@ -110,6 +112,25 @@ describe('SENT panel', () => {
     expect(ten.textContent).toContain('+0.15 pp')
     expect(await screen.findByTestId('terminal-sent-econ-none-USUNRATE')).toBeTruthy()
     expect(screen.queryByText('Not on the list')).toBeNull()
+  })
+
+  it('claims whose agency feed is behind read the St. Louis Fed copy for the newer weeks, and say so', async () => {
+    const claims = { symbol: 'USICSA', short_name: 'Jobless claims', frequency: 'W', units: { display: 'Number', fmt: 'int', scale: 1 } }
+    const own = { symbol: 'USICSA', columns: ['t', 'v', 'ps', 'pe', 'pit'], meta: claims, points: [pt('2026-11-27', 191, '2026-11-15'), pt('2026-12-03', 181, '2026-11-22')] }
+    const row = { symbol: 'USICSA', points: own.points, standin: { source: 'FRED', notice: 'This product uses the FRED API.', points: [pt('2026-12-03', 999, '2026-11-22'), pt('2026-12-24', 188, '2026-12-13')] } }
+    expect(withBackup(readEconomicSeries(own).points, row).points.map((p) => p.v)).toEqual([191, 181, 188])
+    expect(withBackup(readEconomicSeries(own).points, { symbol: 'USICSA' })).toEqual({ points: readEconomicSeries(own).points, notice: null })
+    const answers = { [SENTIMENT_URL]: { rows: ROWS }, [ECON_CATALOG]: { series: [claims] }, [ECON_BACKED_URL]: { series: [row] } }
+    jsonFetcher.mockImplementation(async (url) => answers[url] ?? own)
+    renderPanel()
+    expect((await screen.findByTestId('terminal-sent-econ-copy-USICSA')).textContent).toContain("St. Louis Fed's copy")
+    expect(screen.getByTestId('terminal-sent-econ-USICSA').textContent).toContain('188')
+    expect(screen.getByTestId('terminal-sent-econ-notice').textContent).toContain('FRED API')
+    cleanup()
+    jsonFetcher.mockImplementation(async (url) => { if (url === ECON_BACKED_URL) throw err(503); return answers[url] ?? own })
+    renderPanel()
+    expect((await screen.findByTestId('terminal-sent-econ-USICSA')).textContent).not.toContain('copy')
+    await waitFor(() => expect(screen.getByTestId('terminal-sent-econ-USICSA').textContent).toContain('181'))
   })
 
   it('a dark economy catalog says it is not switched on; a failed series read offers Retry', async () => {

@@ -16,8 +16,10 @@ const MINUS = Object.freeze({ avg_loss: { money_plain: 'money', money_plain_whol
 /** A ratio or a share that goes below zero on any row says which side of zero every row is on. */
 const EITHER_SIDE = Object.freeze({ ratio: 'ratio_signed', pct: 'pct_signed' })
 const own = (table, key, fmt) => (Object.hasOwn(table, key ?? '') && Object.hasOwn(table[key], fmt ?? '') ? table[key][fmt] : null)
-/** "Chance of a losing 100 trades" in a widget already named for the next 100 trades. */
-const shortLabel = (m, title) => (m.key === 'sim_loss_chance' && /\b100 trades\b/i.test(title || '') ? 'Chance of a loss' : null)
+/** Shorter names in a widget already named for the next 100 trades: its three figures sit side by side, the two
+ *  drawdowns next to each other, and a name that wraps pushes the line under them out of the card. */
+const NEXT_100 = Object.freeze({ sim_loss_chance: 'Chance of a loss', sim_drawdown_bad: 'In a bad stretch' })
+const shortLabel = (m, title) => (/\b100 trades\b/i.test(title || '') && Object.hasOwn(NEXT_100, m.key ?? '') ? NEXT_100[m.key] : null)
 
 export function boardFormats(p, title = null) {
   if (!Array.isArray(p?.measures)) return p
