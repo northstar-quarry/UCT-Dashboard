@@ -422,6 +422,176 @@ def with_closed_day_truth(said: Any, source: Any, chart: Any) -> str:
         return str(said or "")
 
 
+# ── 8. the reply and the run's own trade book ───────────────────────────────────────────────────────────────────────────
+#: ⭐⭐ (2026-12-22, rig strategy-D004 x5, challenge-X034) A REPLY SAID THE BACKTEST TAKES ONLY ITS FIRST TRADE, two
+#: sentences before the door's own line naming a table of dozens. The program tests `bar.trade.last` before it enters;
+#: the engine sets that only on the bar a trade closes (`prelude.js`, `step`: cleared at each bar's start), and the
+#: reply check was never told so (`script_reply.CHECK_TRADE_FACT` tells it now). The door holds the proof without a
+#: model: the run's trade book (`script_server_lane.run`, ``trades``). With two or more closed trades in it, a sentence
+#: that says one trade only is replaced by what the run did. A limit that is true beside many trades (one at a time,
+#: one a day, the first of each session) is never read as that claim. Kill switch: DOOR_REPLY_TRADE_BOOK=off.
+TRADE_BOOK_ENV = "DOOR_REPLY_TRADE_BOOK"
+#: the book holds the newest this many closed trades (`script_server_lane.run`): at the cap the count is "at least"
+BOOK_CAP = 500
+TRADES_COUNTED = "The run took {n} trades on this chart's history."
+#: where the run did not read every bar the chart calculates (or the build's own table counts another way), its count
+#: would be a second total beside the table's: only the fact that settles the sentence is said
+TRADES_MANY = "The run took more than one trade on this chart."
+_ONE_TRADE = re.compile(
+    r"\bonly\s+the\s+first\s+(?:such\s+)?trade\b|"
+    r"\b(?:takes?|took|taking|makes?|made|places?|placed|enters?|entered|opens?|opened)\s+(?:only|just)\s+"
+    r"(?:one|1|a\s+single|the\s+first(?:\s+such)?)\s+trade\b|"
+    r"\b(?:only|just)\s+(?:one|1|a\s+single)\s+trade\s+(?:is|was|gets|will\s+be)\s+(?:ever\s+)?"
+    r"(?:taken|made|placed|entered|opened)\b", re.I)
+#: words that make "one trade" a limit that holds beside many trades, or take the claim back
+_TRADE_LIMIT = re.compile(
+    r"\b(?:at\s+a\s+time|at\s+once|at\s+any\s+time|per|each|every|a\s+(?:day|session|week|month)|"
+    r"of\s+the\s+(?:day|session|week|month)|open|held|running|until|while|unless|if|when|whenever|once|daily|same|"
+    r"not)\b|n't\b", re.I)
+#: a later sentence that leans on the false one ("... counts that one trade again")
+_THAT_ONE_TRADE = re.compile(r"\b(?:that|the)\s+one\s+trade\b", re.I)
+_TRADES_ROW = ("trades", "total trades", "trade count", "number of trades", "closed trades")
+
+
+def _says_one_trade(sentence: str) -> bool:
+    s = sentence.strip()
+    return bool(s) and not s.endswith("?") and bool(_ONE_TRADE.search(s)) and not _TRADE_LIMIT.search(s)
+
+
+def claims_one_trade(reply: Any) -> bool:
+    """Does a sentence of ``reply`` say the build takes one trade only, with no limit beside it? Never raises."""
+    try:
+        from api.services import reply_voice           # noqa: PLC0415 -- read where it is used
+        return any(_says_one_trade(s) for s in reply_voice.sentences(str(reply or "")))
+    except Exception:                                  # noqa: BLE001
+        return False
+
+
+def closed_trades(book: Any) -> Optional[int]:
+    """How many closed trades the run's book holds; None when the run handed over no book."""
+    if not isinstance(book, Mapping) or not isinstance(book.get("closed"), list):
+        return None
+    return len(book["closed"])
+
+
+def trades_fact(n: int, bars: Any, facts: Any) -> str:
+    """The sentence the run's book gives. Its count is said only where it is the chart's own: under the book's cap, from
+    the run the facts are of, a run that read every bar the chart calculates (`door_self_verify.read_whole_history`),
+    and equal to the build's own Trades row where its table has one. Never raises."""
+    try:
+        from api.services import door_self_verify      # noqa: PLC0415 -- read where it is used
+        facts = facts if isinstance(facts, Mapping) else {}
+        tabled = [str(row[1]).strip() for row in facts.get("results") or []
+                  if isinstance(row, (list, tuple)) and len(row) == 2 and str(row[0]).strip().lower() in _TRADES_ROW]
+        if (n < BOOK_CAP and isinstance(bars, int) and bars > 0 and facts.get("bars") == bars and facts.get("tf")
+                and door_self_verify.read_whole_history(facts["tf"], bars) and all(t == str(n) for t in tabled)):
+            return TRADES_COUNTED.format(n=n)
+    except Exception:                                  # noqa: BLE001
+        pass
+    return TRADES_MANY
+
+
+def with_trade_book(reply: Any, verdict: Any, trace: Optional[Dict[str, Any]] = None) -> Any:
+    """``reply`` with a sentence that says one trade only replaced by the run's fact, where the run's book (``verdict.
+    trade_book``) holds two or more closed trades. No book, a book of fewer, no such sentence, or the switch off:
+    ``reply`` as given. Never raises."""
+    try:
+        if not on(TRADE_BOOK_ENV) or not isinstance(reply, str) or not claims_one_trade(reply):
+            return reply
+        held = getattr(verdict, "trade_book", None)
+        book, bars = held if isinstance(held, tuple) and len(held) == 2 else (None, None)
+        n = closed_trades(book)
+        if n is None or n < 2:
+            return reply
+        from api.services import reply_voice           # noqa: PLC0415 -- read where it is used
+        fact = trades_fact(n, bars, getattr(verdict, "facts", None))
+        out, at, said = [], 0, False
+        for s in reply_voice.sentences(reply):
+            start = reply.find(s, at)
+            if start < 0:
+                return reply
+            out.append(reply[at:start])
+            at = start + len(s)
+            leans = bool(_THAT_ONE_TRADE.search(s)) and not s.strip().endswith("?")
+            if not (_says_one_trade(s) or leans):
+                out.append(s)
+            elif not said:                             # the fact once, where the first such sentence stood
+                said = True
+                out.append(s[:len(s) - len(s.lstrip())] + fact + s[len(s.rstrip()):])
+        out.append(reply[at:])
+        if trace is not None:
+            trace["reply_check"] = "trade_book"
+            trace["reply_trade_book"] = True
+        return re.sub(r"[ \t]{2,}", " ", "".join(out)).strip()
+    except Exception:                                  # noqa: BLE001
+        return reply
+
+
+# ── 9. a member who asked why is told why ───────────────────────────────────────────────────────────────────────────────
+#: ⭐⭐ (2026-12-22, rig pine_edit-D002 x3) A MEMBER ASKED WHY A LINE WAS WRONG AND WAS TOLD ONLY WHAT WAS CHANGED. Every
+#: saved reply to that ask that named a cause passed; the three that named none were marked down for it. Two tests, both
+#: on words alone: the member's message asks for a reason (`asked_why`), and the reply about to ship gives none
+#: (`has_reason`). Then the reply, never the build, is asked for once more (`script_reply.why_reply`).
+#: An ask for a build that happens to hold the word (a label reading "Why?", a tooltip that explains each signal, a
+#: script that should "say why") is not such a message. Kill switch: DOOR_REPLY_WHY=off.
+WHY_ENV = "DOOR_REPLY_WHY"
+#: a line of pasted code, and a quoted string: neither is the member asking
+_PASTED_LINE = re.compile(r"//|:=|@version|[{};]|(?<![<>!=])=(?!=)|\b\w+\.\w+\(|"
+                          r"^\s*(?:indicator|strategy|study|plot\w*|input)\s*\(")
+_QUOTED = re.compile(r"\"[^\"\n]*\"|“[^”\n]*”|`[^`\n]*`|(?<![\w])'[^'\n]*'(?![\w])|(?<![\w])‘[^’\n]*’(?![\w])")
+_AUX = (r"(?:is|are|was|were|am|do|does|did|has|have|had|would|will|can|could|should|might|isn't|aren't|wasn't|"
+        r"weren't|doesn't|didn't|won't|can't|couldn't|hasn't|haven't|isnt|doesnt|didnt|don't(?!\s+(?:you|we|i)\b))")
+#: where a sentence or clause of the member's begins, and the small words it may begin with
+_OPENS = r"(?:^|[.!?\n]\s*|[,;]\s*)(?:(?:and|but|so|then|ok|okay|also|hmm|wait|first|now)[,\s]+)*"
+_WHY_ASK = re.compile(
+    _OPENS + r"why\s*\?|"                                                   # "... on some bars. Why?"
+    + _OPENS + r"why\s+" + _AUX + r"\b|"                                    # "why did it not fire"
+    r"\bwhy\s+" + _AUX + r"\b[^.!?\n]*\?|"                                  # "... and why is that?"
+    + _OPENS + r"how\s+come\b|"
+    + _OPENS + r"(?:(?:can|could|would|will)\s+you\s+|please\s+)*(?:explain|tell\s+me)\s+(?:to\s+me\s+)?"
+    r"(?:why|how\s+come|what(?:'s|\s+is|\s+was|\s+went)\s+wrong|what\s+(?:caused|causes|is\s+causing|happened|broke)|"
+    r"the\s+(?:reason|cause|bug|problem))\b|"
+    r"\b(?:don't|do\s+not|can't|cannot|couldn't)\s+(?:understand|see|get|tell|figure\s+out|work\s+out)\s+why\b|"
+    r"\b(?:any\s+idea|do\s+you\s+know|wondering|no\s+idea|not\s+sure)\s+why\b|"
+    + _OPENS + r"what(?:'s|\s+is|\s+was)\s+(?:the\s+(?:reason|cause)|causing)\b", re.I)
+#: the words just before "why" that make it the BUILD's to say ("a label that says why it fired?")
+_BUILD_SAYS = re.compile(r"\b(?:says?|saying|shows?|showing|explains?|explaining|states?|stating|displays?|notes?|"
+                         r"tells?|telling|prints?|labels?|reads?)\s+(?:\w+\s+)?$", re.I)
+_REASON = re.compile(
+    r"\bbecause\b|\bsince\b|\bso\s+that\b|\bthe\s+reason\b|\b(?:that|which)\s+is\s+why\b|\bthat's\s+why\b|"
+    r"\bcaus(?:e|es|ed|ing)\b|\bdue\s+to\b|\bas\s+a\s+result\b|\bwhich\s+(?:made|makes|meant|means)\b|"
+    r"\bc(?:a|o)mes?\s+from\b|\bthe\s+(?:problem|bug|fault|mistake|error|issue)\s+(?:was|is)\b|,\s+so\s+\w", re.I)
+
+
+def member_words(message: Any) -> str:
+    """``message`` less its pasted code lines and its quoted strings."""
+    kept = [line for line in str(message or "").splitlines() if not _PASTED_LINE.search(_QUOTED.sub(" ", line))]
+    return _QUOTED.sub(" ", "\n".join(kept))
+
+
+def asked_why(message: Any) -> bool:
+    """Does the member's message ask for a REASON (why, how come, explain why, what is causing)? Never raises."""
+    try:
+        words = member_words(message)
+        for m in _WHY_ASK.finditer(words):
+            asks = m.group(0).lstrip(" \t\n.,;!?")
+            if asks.lower().startswith("why") and _BUILD_SAYS.search(words[:m.end() - len(asks)]):
+                continue
+            return True
+        return False
+    except Exception:                                  # noqa: BLE001
+        return False
+
+
+def has_reason(reply: Any) -> bool:
+    """Does ``reply`` give a reason anywhere but its closing question? Never raises (True: nothing is asked again)."""
+    try:
+        from api.services import reply_voice           # noqa: PLC0415 -- read where it is used
+        return any(_REASON.search(s) for s in reply_voice.sentences(str(reply or "")) if not s.strip().endswith("?"))
+    except Exception:                                  # noqa: BLE001
+        return True
+
+
 # ── 7. a part left out by choice is not left out for want of data UCT holds ────────────────────────────────────────
 #: "..., since that rating is not available on this chart": a reason clause that ends an item and denies the data
 _DENIED_REASON = re.compile(

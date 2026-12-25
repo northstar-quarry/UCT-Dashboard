@@ -237,6 +237,9 @@ class Verdict:
     #: (2026-12-23) the bars each shown background, bar colour and marker drew (`door_crowded_marks.marks`; None: not
     #: read), so a repair of `shading-most-bars` can be held to keeping its state seen (`door_crowded_marks.keep_draft`)
     marks: Optional[Dict[str, Any]] = None
+    #: (2026-12-22) the run's bar.trade book and the number of bars that run read, ``(book, bars)``, for the reply
+    #: (`door_reply_facts.with_trade_book`); None when no JavaScript run is behind this verdict
+    trade_book: Optional[tuple] = None
 
     @property
     def ok(self) -> bool:
@@ -3603,6 +3606,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                    "drawn": drawn_fact(full.get("drawings"), rows)}
         # (2026-12-22) is anything it draws on the bars a member sees on open?
         v.facts = door_in_view.with_fact(v.facts, tf, rows, meta, cols, full.get("drawings"))
+        v.trade_book = (full.get("trades"), len(rows))
         v.facts.update(last_values(meta, cols, rows))   # ⭐⭐ (2026-12-19, dev ask M034) each plot's newest value
         v.record = run_record(meta, cols, full.get("drawings"))
         reached = (meta, cols)                         # (2026-12-19) the run the facts are of: the longer one where made
@@ -3632,6 +3636,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                                "results": result_rows(full2.get("drawings")),
                                "drawn": drawn_fact(full2.get("drawings"), longer)}
                     v.facts = door_in_view.with_fact(v.facts, tf, longer, meta2, cols2, full2.get("drawings"))
+                    v.trade_book = (full2.get("trades"), len(longer))
                     v.facts.update(last_values(meta2, cols2, longer))
                     v.record = run_record(meta2, cols2, full2.get("drawings"))
                     reached = (meta2, cols2)

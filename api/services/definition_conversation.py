@@ -16577,6 +16577,7 @@ JS_STEP_FLAGS = (
     "literal_names",                                   # (2026-12-24) `door_literal_names`
     "alpha_mended",
     "edit_propagated", "edit_unpropagated_said",
+    "reply_trade_book", "reply_why",                # (2026-12-22) `door_reply_facts.with_trade_book`, `script_reply.why_reply`
     "title_kept",
 )
 

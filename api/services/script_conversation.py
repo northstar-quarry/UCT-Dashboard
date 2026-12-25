@@ -1167,6 +1167,18 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             tokens["input"] += got["input"]
             tokens["output"] += got["output"]
             reply = got["reply"]
+        # (2026-12-22) a member who asked why and whose reply gives no reason: the REPLY is asked for once more
+        # (`script_reply.why_reply`); the script is never touched. DOOR_REPLY_WHY=off
+        elif reply and pine and not held:
+            got = script_reply.why_reply(message, pine, reply, "pine", prior_code=(prior or {}).get("source"),
+                                         run_line=lambda: door_self_verify.line_for(verified(pine)),
+                                         last_call_s=reply_state["last_call_s"], user_id=user_id,
+                                         market_date=market_date, cap_usd=cap_usd, calls=calls,
+                                         trace=trace["script"], cap_chars=pine_authoring.REPLY_MAX_CHARS)
+            cost_usd += got["usd"]
+            tokens["input"] += got["input"]
+            tokens["output"] += got["output"]
+            reply = got["reply"] or reply
         # ⭐⭐ (2026-12-09, communication audit D6) the commonest internal words swapped for a trader's
         reply = reply_voice.plain_words(reply, message)
         said = reply or described_script(pine, name, edited=bool(prior))
