@@ -129,6 +129,24 @@ def is_stub(c):
     return any(x.get("why") == "forming" and x.get("tail") is None and x.get("dev") is not None for x in (c.get("join") or []))
 
 
+def wrong_kinds(sw):
+    """{kind: switches} of the wrong-bar switches (checks.c false): each kind of difference lib.mjs compareBars names (its
+    digits read as N), a wrong session, or "not recorded"; a switch counts once per kind, so the kinds can add up to more
+    than wrongBar. (2026-12-25: c-r3n's 1274 were 1270 of one rig kind, "behind the server", on a half day.)"""
+    out = {}
+    for r in sw:
+        if (r.get("checks") or {}).get("c") is not False:
+            continue
+        ks = set()
+        for ch in r.get("charts") or []:
+            if ch.get("wrongSession"):
+                ks.add("wrong session")
+            ks.update(k for k, n in ((ch.get("mism") or {}).get("kinds") or {}).items() if k != "rounding" and n)
+        for k in ks or {"not recorded"}:
+            out[k] = out.get(k, 0) + 1
+    return dict(sorted(out.items(), key=lambda kv: (-kv[1], kv[0])))
+
+
 def metrics(rows):
     """One run's (or one pooled side's) numbers; None when a trigger has too few scored switches."""
     out = {}
@@ -144,6 +162,7 @@ def metrics(rows):
     sw = [r for r in rows if r.get("surface") == "charts" and r.get("trigger") in TRIGGERS]
     out["hang"] = sum(1 for r in sw if r.get("status") == "hang" or any(c.get("hang") for c in (r.get("charts") or [])))
     out["wrongBar"] = sum(1 for r in sw if (r.get("checks") or {}).get("c") is False)
+    out["wrongKinds"] = wrong_kinds(sw)
     out["rigError"] = sum(1 for r in sw if r.get("status") == "rig-error")
     out["void"] = sum(1 for r in sw if r.get("status") == "void")
     out["switches"] = len(sw)
@@ -541,6 +560,9 @@ def run_ab(pairs, device, noise, min_pairs):
               f"| staged after a device-copy first frame (a rail, not in the rule) | {C['devStaged']} | {B['devStaged']} | - | - | - | - |",
               f"| hangs | {C['hang']} | {B['hang']} | - | - | - | - |",
               f"| rig errors / void switches | {C['rigError']} / {C['void']} | {B['rigError']} / {B['void']} | - | - | - | - |"]
+    kinds_cell = lambda X: "; ".join(f"{k} {n}" for k, n in X.get("wrongKinds", {}).items()) or "none"  # noqa: E731
+    lines += ["", "wrong bars by kind (switches; one switch can carry more than one kind): "
+              f"cand {kinds_cell(C)} | base {kinds_cell(B)}"]
     mt = matched(good)
     lines += ["", "matched switches (the same ticker by the same trigger on both sides of a pair; cand - base; never in the rule):", ""]
     lines += ["| trigger | n | median d ms | 90% interval | crossed to <=60 | crossed to >60 |", "|---|---|---|---|---|---|"]
@@ -658,6 +680,13 @@ def self_check() -> int:
     _c, _l, o = run_ab(w1, "slow", noise, 4)
     if o["counts"]["wrongBar"]["reading"] != "unresolved" or o["verdict"] != "MORE":
         fails.append(f"six wrong bars more in one pair: {o['counts']['wrongBar']['reading']}, {o['verdict']}, wanted unresolved, MORE")
+    kk = mk(0.0, k=2)  # the wrong bars' kinds: tallied per switch, once per kind, rounding never one
+    kk[0]["cand"][0]["checks"] = {"c": False}
+    kk[0]["cand"][0]["charts"] = [{"mism": {"kinds": {"behind the server by N bar(s)": 1, "rounding": 2}}}, {"mism": {"kinds": {"behind the server by N bar(s)": 1, "volume": 3}}}]
+    kk[1]["cand"][1]["checks"] = {"c": False}
+    _c, lk, o = run_ab(kk, "slow", noise, 4)
+    if o["pooled"]["cand"]["wrongKinds"] != {"behind the server by N bar(s)": 1, "not recorded": 1, "volume": 1} or not any("wrong bars by kind" in x and "volume 1" in x for x in lk):
+        fails.append(f"the wrong bars by kind: {o['pooled']['cand'].get('wrongKinds')}")
     bad = mk(-30.0)
     bad[0]["ok"] = False
     bad[0]["why"] = ["cand: ended by error"]
@@ -666,7 +695,7 @@ def self_check() -> int:
         fails.append("a pair that is not valid was counted")
     for f in fails:
         print("self-check FAILED:", f)
-    print("verdict self-check: A/A noise, ARM, NO-ARM (slower), NO-ARM (stub), MORE (2 pairs), tail: one pair unresolved / every pair worse, wrong bars: every pair worse / one pair unresolved, no-noise fallback, invalid pair dropped" if not fails else f"{len(fails)} failure(s)")
+    print("verdict self-check: A/A noise, ARM, NO-ARM (slower), NO-ARM (stub), MORE (2 pairs), tail: one pair unresolved / every pair worse, wrong bars: every pair worse / one pair unresolved / tallied by kind, no-noise fallback, invalid pair dropped" if not fails else f"{len(fails)} failure(s)")
     return 1 if fails else 0
 
 
