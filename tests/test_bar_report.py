@@ -115,7 +115,8 @@ def nothing_real(monkeypatch):
     monkeypatch.setattr(massive._http, "get", refused)
     bar_report_check.forget_kept()
     from api.limiter import limiter
-    limiter.reset()
+    from tests._support_limits import fresh
+    fresh(limiter)
     yield
     bar_report_check.forget_kept()
     limiter.reset()
