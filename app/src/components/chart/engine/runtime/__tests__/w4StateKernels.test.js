@@ -50,8 +50,9 @@ const heads = {
   6: '//@version=6\nindicator("t")\n',
 }
 
+// (half-hour bars, and the build is told so: a chart always says its timeframe, and `ta.vwap` asks it whether a bar is a session of its own)
 function build(version, body, bars = BARS) {
-  return buildRuntimeIr(`${heads[version]}${body}`, { bars, inputs: {} })
+  return buildRuntimeIr(`${heads[version]}${body}`, { bars, inputs: {}, tf: '30', basePeriod: '30' })
 }
 function run(version, body, bars = BARS) {
   const built = build(version, body, bars)

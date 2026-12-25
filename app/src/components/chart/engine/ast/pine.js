@@ -878,6 +878,10 @@ const monthsSeconds = (text) => {
   return n >= 1 && n <= 12 ? n * TF_SECONDS_DAILY_AND_ABOVE.M : null
 }
 
+/** ⭐⭐ ENGINE 154 — how long a bar of a requested timeframe is, in seconds (`hist-check-605` A12, A13: `timeframe.in_seconds()` in a request is
+ *  the REQUESTED bars'); null: a length nothing here has read. */
+export const requestedSeconds = (code) => timeframeSeconds(code) ?? monthsSeconds(code)
+
 /** `timeframe.multiplier` for a code, or `null` when this engine does not hold
  *  the code at all.
  *
@@ -3794,7 +3798,7 @@ function wordNamedValue(tokens, version) {
 const SYMBOL_ALIASES = Object.freeze({ 'syminfo.main_tickerid': 'syminfo.tickerid', 'syminfo.current_contract': 'na' })
 function symbolAliasTokens(tokens) {
   const is = (t) => t.kind === 'ident' && Object.prototype.hasOwnProperty.call(SYMBOL_ALIASES, t.value)
-  return tokens.some(is) ? tokens.map((t) => (is(t) ? { ...t, value: SYMBOL_ALIASES[t.value] } : t)) : tokens
+  return tokens.some(is) ? tokens.map((t) => (is(t) ? { ...t, value: SYMBOL_ALIASES[t.value], ofChart: true } : t)) : tokens
 }
 
 export function legacyBarIndexTokens(tokens, version, v1Declared = false, was = 'n', is = 'bar_index') {
@@ -10739,7 +10743,7 @@ export class Resolver {
           this.frames.push(bound.args.map((a) => ({ kind: 'expr', node: a.value, env: bound.env })))
           const innerEnv = this.env
           this.env = part.env || innerEnv
-          try { return this.resolve(part.node) } finally { this.frames.pop(); this.env = innerEnv }
+          try { this.askedNumber = this.numberWritten(part.node); return this.resolve(part.node) } finally { this.frames.pop(); this.env = innerEnv }
         })
         if (!out) {
           // ⭐ C27 — a tuple element of a request below the chart names why.
@@ -11443,6 +11447,33 @@ export class Resolver {
     }
   }
 
+  /** ⭐⭐ ENGINE 154 — IS THIS VALUE WRITTEN AS A NUMBER? `x = close > open ? 1 : 0` comes to the same tree as the yes/no `close > open`, and is
+   *  none: before the listing `x[1]` is missing (`hist-check-605` A18 on a request; `vw-v6-bool-history-bar0`), where a yes/no is false.
+   *  ⚰️ `nz(x[1], 5)` was 0 on the first bar. A name, a function's result and a request's value are read through; `false`: not shown to be one. */
+  numberWritten(node, depth = 0) {
+    if (!node || typeof node !== 'object' || depth > 32) return false
+    const next = (n) => this.numberWritten(n && n.value !== undefined && n.type === undefined ? n.value : n, depth + 1)
+    if (node.type === 'number') return !(node.tok && node.tok.kind === 'ident')
+    if (node.type === 'unary') return node.op !== 'not'
+    if (node.type === 'binary') return ['+', '-', '*', '/', '%'].includes(node.op)
+    if (node.type === 'ternary') return next(node.yes) || next(node.no)
+    if (node.type === 'offset') return next(node.arg)
+    const through = (b) => (b && b.kind === 'expr' && b.node ? this.numberWritten(b.node, depth + 1) : false)
+    if (node.type === 'bound') return this.throughBinding(node.binding, through) === true
+    if (node.type === 'name') return this.env.has(node.name) && this.throughBinding(this.env.get(node.name), through) === true
+    if (node.type !== 'call') return false
+    const fn = this.env.get(node.name)
+    if (fn && fn.kind === 'fn') {
+      if (!fn.value || fn.value.kind !== 'expr' || !fn.value.node || this.frames.length >= MAX_CALL_DEPTH) return false
+      const callerEnv = this.env
+      this.frames.push((node.args || []).map((a) => ({ kind: 'expr', node: a.value, env: callerEnv })))
+      this.env = fn.value.env || callerEnv
+      try { return this.numberWritten(fn.value.node, depth + 1) } finally { this.frames.pop(); this.env = callerEnv }
+    }
+    if (node.name === 'request.security') return next((node.args || [])[2])
+    return node.name === 'nz' && next((node.args || [])[0])
+  }
+
   /** Walk into a binding the way `resolveBinding` does, but for a QUESTION about
    *  it rather than a translation of it — used by `stringValueOf`. Returns null
    *  wherever `resolveBinding` would refuse, because a question has no caret. */
@@ -12122,6 +12153,17 @@ export class Resolver {
     return out
   }
 
+  /** ⭐⭐ ENGINE 154 — the chart's own symbol, read where another symbol is asked for (`syminfo.main_tickerid`, `hist-check-606` A9: the
+   *  chart's there too). The binding folds a `symtext` under a request as the REQUESTED symbol's (`bind.js::symbolConstsWithin`), so it is
+   *  not said here; the run holds the two apart. ⚰️ It was the other symbol's name. */
+  symText(name, tok) {
+    if (tok && tok.ofChart && this.requestOther) {
+      throw new PineRefusal('pine:request', `${REFUSALS['pine:request']} — \`syminfo.main_tickerid\` in a request for \`${this.requestOther.ticker}\` is `
+        + 'the chart\'s own symbol, and this reading of the script holds one symbol at a time', locate(tok)).withCause('request:symbol-in-context', name)
+    }
+    return { type: 'symtext', name: BUILTIN_SYMBOL_SCOPED[name] }
+  }
+
   /** A node as the SYMBOL's text — a `symtext` — reached through names and
    *  parameters only, else null. `stringValueOf`'s walk, for the one kind of
    *  text that is settled at bind time rather than here. ⛔ The binding is
@@ -12137,7 +12179,7 @@ export class Resolver {
     const bound = this.env.get(node.name)
     if (bound) return this.throughBinding(bound, (b) => this.symTextOf(b.node, depth + 1))
     return own(BUILTIN_SYMBOL_SCOPED, node.name)
-      ? { type: 'symtext', name: BUILTIN_SYMBOL_SCOPED[node.name] } : null
+      ? this.symText(node.name, node.tok) : null
   }
 
   /** A node as BIND-TIME TEXT: a `string` node for something already known, or a
@@ -12179,7 +12221,7 @@ export class Resolver {
       // namespace guards for a name already decided, so a member who had written
       // `syminfo = 5` would get a confusing refusal from inside a text predicate.
       // The map is the authority; ask it directly.
-      return { type: 'symtext', name: BUILTIN_SYMBOL_SCOPED[node.name] }
+      return this.symText(node.name, node.tok)
     }
     return null
   }
@@ -13786,7 +13828,8 @@ export class Resolver {
         // reach the seam the same way and nesting needs no special case.
         const child = this.resolve(node.arg)
         const wrote = node.arg.type === 'name' ? `${node.arg.name}[${node.n}]` : null
-        return v6BoolHistory(barOffsetNode(child, node.n, this.table, node.tok, wrote), node.n, histVersion)
+        const past = barOffsetNode(child, node.n, this.table, node.tok, wrote)
+        return this.numberWritten(node.arg) ? past : v6BoolHistory(past, node.n, histVersion)
       }
       case 'name': return this.resolveName(node)
       case 'call': return this.resolveCall(node)
@@ -14480,7 +14523,7 @@ export class Resolver {
       // the moment a symbol is chosen; without a symbol it does not fold and the
       // check downstream refuses NAMING the operand.
       if (own(BUILTIN_SYMBOL_SCOPED, name)) {
-        return { type: 'symtext', name: BUILTIN_SYMBOL_SCOPED[name] }
+        return this.symText(name, node.tok)
       }
       // ⭐⭐ (2026-09-28) A NUMBER A SYMBOL SETTLES — `syminfo.mintick`. See
       // `BUILTIN_SYMBOL_NUMERIC`: same bind-time channel as `ticker`, one
@@ -17561,11 +17604,19 @@ export class Resolver {
     // `requestPeriod`. The identity (`code` null) leaves the context unchanged.
     const outerPeriod = this.requestPeriod
     if (code) this.requestPeriod = code
+    const outerNumber = this.askedNumber
+    const outerOther = this.requestOther
+    if (other) this.requestOther = other
+    let isNumber = false
     let out
     try {
+      if (!resolveInner) this.askedNumber = this.numberWritten(positional[2])
       out = resolveInner ? resolveInner() : this.resolve(positional[2])
     } finally {
       this.requestPeriod = outerPeriod
+      isNumber = this.askedNumber === true
+      this.askedNumber = outerNumber
+      this.requestOther = outerOther
     }
     if (code && target.lower === true) {
       // ⭐⭐ C41 — THE READ BELOW THE CHART: the child, resolved in the requested
@@ -17617,7 +17668,7 @@ export class Resolver {
       : this.strict ? (target.folded || (code ? this.basePeriod : null)) : null
     // ⭐⭐ ENGINE 154 — A v6 YES/NO READ FROM ANOTHER TIMEFRAME IS `false` BEFORE ITS FIRST PERIOD CLOSES, never missing (`hist-check-603` A2, A4,
     // A6, NYSE:RDDT from its listing). ⛔ This chart's own symbol alone: a bar another symbol's supply lacks is unknown, not a no.
-    if (!other && out && (out.type === 'tf_merge' || out.type === 'tf_live') && versionAt(node.tok, this.pineVersion) >= 6 && isBoolishTree(out)) {
+    if (!other && out && (out.type === 'tf_merge' || out.type === 'tf_live') && versionAt(node.tok, this.pineVersion) >= 6 && !isNumber && isBoolishTree(out)) {
       out = cOp('?:', [cCall('na', [out]), cNum(0), out])
     }
     if (gateBase && !other) out = requestBaseNode(gateBase, out)

@@ -50,7 +50,7 @@ import {
   takesTwoSeries,
   rsiOfTwoSeries,
   constantValueOf,
-  minutesOfTf, SESSION_CONSTANTS, PINE_TF_SPELLING,
+  minutesOfTf, requestedSeconds, SESSION_CONSTANTS, PINE_TF_SPELLING,
 } from './pine.js'
 import { CLOCK_REALTIME } from '../../indicators.js'
 import { clockColumnsOf } from '../clockMemo.js'
@@ -75,7 +75,7 @@ import { compileMessagePattern, literalTostringText, LITERAL_TOSTRING_SENTENCE, 
 import { interpret, POINTWISE_FOR_PARITY, FINITE_WINDOW, CARRIED, TableRefusal, hullWindows, pineNaConditionIsFalse, listingSeedIsUnpinned,
   STOCH_FLAT_WINDOW, STOCH_LEFT_EDGE, RCI_LEFT_EDGE, PERCENTILE_LEFT_EDGE, BOOL_NA_UNWITNESSED, TIE_UNWITNESSED, TF_RESAMPLABLE, isPineIntradayHtfCode as isIntradayHtfCode,
   VWAP_BEFORE_FIRST_ANCHOR, maxLookback } from './interpret.js'
-import { bindConstsFor, foldBound, foldScalar, NotFoldable } from './bind.js'
+import { bindConstsFor, foldBound, foldScalar, NotFoldable, otherSymbolConsts, symbolConstsWithin } from './bind.js'
 import { LOWER_TF_REFUSAL, LOWER_TF_VOLUME_DEFINITION, isLowerTfRequest, lowerTfListPlace, lowerTfListRefusal, lowerTfRefusal } from '../lowerTf.js'
 import { lowerTfServingEnabled } from '../lowerTfServing.js'
 import { lowerTfSeriesUnproven } from '../lowerTfProven.js'
@@ -5516,7 +5516,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const OPEN_LENGTH_AT = Object.freeze({ 'ta.correlation': 2, 'ta.stoch': 3, 'ta.wpr': 0, ...Object.fromEntries(['ta.cci', 'ta.percentrank', 'ta.vwma', 'ta.linreg',
     'ta.change', 'ta.mom', 'ta.roc', 'ta.pivothigh', 'ta.pivotlow', 'ta.percentile_linear_interpolation', 'ta.percentile_nearest_rank',
     'ta.dev', 'ta.cog', 'ta.mode', 'ta.range', 'ta.alma', 'ta.bbw',
-    'ta.rising', 'ta.falling' /* engine 154: `hist-check-585`, 5 columns, 694 bars */].map((name) => [name, 1])) })
+    'ta.rising', 'ta.falling' /* engine 154: `hist-check-585`, 5 columns, 694 of 694 */].map((name) => [name, 1])) })
   const openLengthOf = (node, scope) => {
     if (!node || node.type !== 'call' || atObjectDoor || inRequestValue || loopDepth > 0 || inRuns() || r4Level() > 0) return false
     const key = perRunKey(node)
@@ -8497,6 +8497,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (slot !== null && slot !== undefined) return slotTy(slot)
     // ⭐ ENGINE 146 — `label.all` is a list of labels, so its members are a list's (`label.all.size()`, `hist-check-242` a20)
     if (!atObjectDoor && objectAllName({ type: 'name', name })) return makeTy('array', { elem: makeTy('drawing', { name: String(name).split('.')[0] }) })
+    // ⭐ ENGINE 154 — a symbol's name and a timeframe's are texts, so a request that hands one out hands out a text (`hist-check-606` A17)
+    if (!atObjectDoor && (SYMINFO_TEXT_FIELDS.has(name) || name === 'timeframe.period' || name === 'timeframe.main_period') && !env.has(name)) return makeTy('text')
     const parts = String(name).split('.')
     if (parts.length > 1) {
       let ty = nameTyIn(parts[0], scope, tenv, depth + 1)
@@ -11587,7 +11589,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     let valueIr
     // ⭐⭐⭐ ENGINE 135 — the region runs once on every requested bar, whatever block the request is written in, and a block in
     // it (of a function the value calls, or of the lines that build it) runs on some of them, as one of this chart's does
-    const keep = [condDepth, r4Cond, r4Region, rt5EveryBar, everyBarArmNext, lastStmtTok, inSlice, sliceSink, loopDepth, regionOwn, regionTf, regionInside]
+    const keep = [condDepth, r4Cond, r4Region, rt5EveryBar, everyBarArmNext, lastStmtTok, inSlice, sliceSink, loopDepth, regionOwn, regionTf, regionInside, regionWho]
+    regionWho = requestedFacts(hostTarget)
     regionInside = list && !list.own ? Number(list.code) : null
     regionCounts = false; regionOwn = !!hostTarget && hostTarget.own !== null && !hostTarget.chartType; loopDepth = 0; regionTf = !hostTarget || hostTarget.chartType || hostTarget.chartParam ? null : hostTarget.code === null ? lanePeriod : hostTarget.code; condDepth = 0; r4Cond = 0; r4Region = 0; rt5EveryBar = 0; everyBarArmNext = false; inSlice = true; sliceSink = hoistSink
     try {
@@ -11606,7 +11609,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     } finally {
       ;[bodyAt, regionAt] = prevBody
       inRequestValue = wasInRequest; stmtHoistSink = prevStmtSink; owner = prevRegionOwner
-      ;[condDepth, r4Cond, r4Region, rt5EveryBar, everyBarArmNext, lastStmtTok, inSlice, sliceSink, loopDepth, regionOwn, regionTf, regionInside] = keep
+      ;[condDepth, r4Cond, r4Region, rt5EveryBar, everyBarArmNext, lastStmtTok, inSlice, sliceSink, loopDepth, regionOwn, regionTf, regionInside, regionWho] = keep
     }
     const hoisted = hoistSink
     hoistSink = prevSink
@@ -14052,6 +14055,19 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   let regionCount = null
   /** Is the request being built one of the chart's own symbol, and does its value count bars from the listing? */
   let regionOwn = false
+  /** ⭐⭐ ENGINE 154 — what is known of the symbol a request asks for (`syminfo.ticker`, `prefix`, `tickerid`, its tick…: `hist-check-606`), or null
+   *  for the chart's own. The same facts the page's binding folds a request with (`bind.js::symbolConstsWithin`); the rest is refused by name. */
+  let regionWho = null
+  const requestedFacts = (target) => {
+    if (target && target.own !== null && !target.chartType) return null
+    if (!target || target.chartType || !target.other) return {}
+    return symbolConstsWithin(otherSymbolConsts([{ ticker: target.other, spellings: target.venue ? [target.venue] : [] }]), target.other)
+  }
+  /** a fact of the symbol whose bars this line runs on, as text; null: not held */
+  const symbolFactOf = (node) => {
+    const said = (regionWho && !(node.tok && node.tok.ofChart) ? regionWho : bindConsts)[node.name]
+    return typeof said === 'string' ? said : null
+  }
   /** …and which timeframe are its bars, where the host reads it? */
   let regionTf = null
   /** ⭐⭐ ENGINE 153 — the minutes of the intraday bars the region being lowered runs on (`request.security_lower_tf`, and one value of them). */
@@ -14242,6 +14258,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     const inside = insideAst(node, scope)
     if (inside !== null) return lowerExpr(inside, scope, opts)
+    // ⭐⭐ ENGINE 154 — a length of time asked for in a request: with no timeframe named, the REQUESTED bars' (`hist-check-605` A12, A13)
+    if (inRequestValue && regionInside === null && node.type === 'call' && node.name === 'timeframe.in_seconds' && !isUserFn(node.name) && node.args.length <= 1) {
+      const g = node.args.length ? argNode(node.args[0]) : null
+      const c = g ? constantArgOf(g, scope) : { ownTf: 'timeframe.period' }
+      const said = typeof c.ownTf === 'string' ? '' : typeof c.text === 'string' ? c.text.trim().toUpperCase() : null
+      const secs = said === null ? null : requestedSeconds(said === '' ? regionTf : PINE_TF_SPELLING[said] || said)
+      if (secs !== null) return num(secs)
+    }
     // ⭐ ENGINE 154 — `ta.tr(true)` on the bars a request asks for, as `ta.tr` is read there: with it the first bar's is its high less its
     // low, without it that bar has none. ⚰️ The name alone was read, and the call was "not declared at all".
     if (inRequestValue && node.type === 'call' && perRunKey(node) === 'ta.tr' && !isUserFn(node.name) && !env.has(node.name) && scope.lookup(node.name) === null && node.args.length <= 1) {
@@ -14654,23 +14678,29 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           if (node.name === 'barstate.isrealtime') return binary('!=', series('realtime'), num(0))
           if (node.name === 'barstate.ishistory') return binary('==', series('realtime'), num(0))
           if (node.name === 'barstate.islastconfirmedhistory') return binary('!=', series('last confirmed'), num(0))
-          if (regionTf !== null && /^(\d+|[DWM])$/.test(regionTf)) {
-            const long = { D: 'isdaily', W: 'isweekly', M: 'ismonthly' }[regionTf] || 'isintraday'
+          // (and of several days, weeks or months at once: `hist-check-605`, "3D", "2W", "3M", "12M")
+          if (regionTf !== null && /^(\d+|\d*[DWM])$/.test(regionTf)) {
+            const long = { D: 'isdaily', W: 'isweekly', M: 'ismonthly' }[regionTf.slice(-1)] || 'isintraday'
             const asked = node.name.startsWith('timeframe.') ? node.name.slice('timeframe.'.length) : null
             if (['isdaily', 'isweekly', 'ismonthly', 'isintraday'].includes(asked)) return binary(asked === long ? '==' : '!=', num(0), num(0))
             if (asked === 'isdwm') return binary(long === 'isintraday' ? '!=' : '==', num(0), num(0))
-            if (asked === 'multiplier') return num(long === 'isintraday' ? Number(regionTf) : 1)
+            if (asked === 'isminutes') return binary(long === 'isintraday' ? '==' : '!=', num(0), num(0))
+            if (asked === 'isseconds' || asked === 'isticks') return binary('!=', num(0), num(0))
+            if (asked === 'multiplier') return num(parseInt(regionTf, 10) || 1)
             if (asked === 'period' && regionTf !== lanePeriod) {
               const said = versionAt(tok, pineVersion)
               notePeriodRead('timeframe.period', said)
               return str(periodTextOf(regionTf, said))
             }
           }
-          if (regionOwn && ['syminfo.mintick', 'syminfo.pointvalue', 'syminfo.pricescale', 'syminfo.minmove'].includes(node.name)) {
-            // (a build over no bars, before a chart has chosen the symbol, holds no number yet)
-            if (symbolLater) return naValue()
-            const said = Number(typeof bindConsts[node.name] === 'string' ? bindConsts[node.name] : NaN)
-            if (Number.isFinite(said)) return num(said)
+          if (['syminfo.mintick', 'syminfo.pointvalue', 'syminfo.pricescale', 'syminfo.minmove'].includes(node.name) || SYMINFO_TEXT_FIELDS.has(node.name)) {
+            const ofText = SYMINFO_TEXT_FIELDS.has(node.name)
+            const said = symbolFactOf(node)
+            if (said !== null && (ofText || Number.isFinite(Number(said)))) return ofText ? str(said) : num(Number(said))
+            // (a build over no bars, before a chart has chosen the symbol, holds nothing of it yet)
+            if (symbolLater && (!regionWho || tok.ofChart)) return ofText ? str('') : naValue()
+            note('runtime:request')
+            throw new RuntimeRefusal('runtime:request', `\`${node.name}\` of ${regionWho ? 'the symbol asked for' : 'this symbol'} is not held here`, locate(tok))
           }
           if (node.name === 'last_bar_index' && regionOwn) {
             regionCounts = true
@@ -17476,7 +17506,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // A builtin whose ARGUMENT is mutable state — and WHICH KIND matters.
         const g = builtinStateFamily(node.name)
         note(g)
-        throw new RuntimeRefusal(g, `\`${node.name}\``, locate(node.tok))
+        const undeclared = new RuntimeRefusal(g, `\`${node.name}\``, locate(node.tok))
+        // ⭐ ENGINE 154 — a ticker a function makes from what it is handed (`t = ticker.modify(sym, session.regular)` above `request.security(t, …)`,
+        // `hist-check-607` A5, A6) is settled at each call, as the symbol itself is
+        if (!atObjectDoor && !inRequestValue && /^(?:ticker\.\w+|tickerid|heikinashi|renko)$/.test(node.name) && !definedNames.has(node.name)) {
+          const handed = ownParamsIn(node, scope)
+          if (handed.length) undeclared.requestParams = handed
+        }
+        throw undeclared
       }
       // ⛔⛔ NO `case 'member'` / `case 'method'` HERE, AND THAT IS MEASURED.
       // One was written — "both lanes should answer a postfix member alike" —
@@ -19002,7 +19039,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** The text of the chart's symbol this name is (`syminfo.ticker`, or a name bound to it and never reassigned), else null. */
   const symbolTextOf = (node, scope, depth = 0) => {
     if (!node || node.type !== 'name' || depth > 32) return null
-    if (SYMINFO_TEXT_FIELDS.has(node.name)) return typeof bindConsts[node.name] === 'string' ? bindConsts[node.name] : null
+    if (SYMINFO_TEXT_FIELDS.has(node.name)) return symbolFactOf(node)
     if (atObjectDoor || !scope || lookupReadable(node.name, scope) !== null) return null
     const bound = env.get(node.name)
     return bound && bound.kind === 'expr' ? symbolTextOf(bound.node, scope, depth + 1) : null
@@ -23722,7 +23759,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         const renko = quiet(() => reader.renkoOwnTickerOf(arg))
         return renko ? `renko:${renko.style}:${renko.box}` : null
       }
-      const is = typeof c.text === 'string' ? `text:${c.text}`
+      // ⭐ ENGINE 154 — one of Pine's own words (`g(session.regular, "M")`, `hist-check-607` A3, A4)
+      const word = quiet(() => reader.settledWordOf(arg))
+      const is = typeof word === 'string' && /^(?:session|adjustment|barmerge)\.\w+$/.test(word) ? `word:${word}`
+        : typeof c.text === 'string' ? `text:${c.text}`
         : quiet(() => reader.ownSymbolNameOf(arg)) !== null ? 'chart'
           : other ? `symbol:${other.venue}:${other.ticker}`
             : quiet(() => reader.ownTimeframeOf(arg)) !== null || typeof c.ownTf === 'string' ? 'timeframe'

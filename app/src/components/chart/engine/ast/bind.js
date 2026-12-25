@@ -798,16 +798,16 @@ export function symbolConstsWithin(consts, value) {
   return Object.assign(out, consts[`sym:${who}`] || (/^[A-Z0-9]+$/.test(who) ? { 'syminfo.ticker': who } : {}))
 }
 /** `meta.otherSymbols`' rows (`{ticker: 'AAPL', spellings: ['NASDAQ']}`) → `{'sym:AAPL': {…}}`, for a symbol the script spells with one venue this table holds a witness for. */
-function otherSymbolConsts(others) {
+export function otherSymbolConsts(others) {
   const out = {}
   for (const row of Array.isArray(others) ? others : []) {
     const venues = [...new Set((row && row.spellings) || [])]
     const ticker = String((row && row.ticker) || '').trim().toUpperCase()
     if (venues.length !== 1 || !/^[A-Z0-9]+$/.test(ticker)) continue
-    // (AMEX is two of our store's exchanges: read where both settle the same)
+    // (AMEX is two of our store's exchanges: what both settle the same is known, the rest is not)
     const facts = Object.keys(SYMBOL_EXCHANGE_CONFIRMED).filter((k) => SYMBOL_EXCHANGE_CONFIRMED[k] === venues[0])
       .map((exchange) => symbolConstants({ ticker, exchange }))
-    if (facts.length && facts.every((f) => JSON.stringify(f) === JSON.stringify(facts[0]))) out[`sym:${ticker}`] = facts[0]
+    if (facts.length) out[`sym:${ticker}`] = Object.fromEntries(Object.entries(facts[0]).filter(([k, v]) => facts.every((f) => f[k] === v)))
   }
   return out
 }

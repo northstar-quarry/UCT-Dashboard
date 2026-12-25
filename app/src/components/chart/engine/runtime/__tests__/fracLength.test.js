@@ -109,8 +109,14 @@ describe('⛔ what no capture proves still refuses', () => {
     return [host !== null || !(t.outputs || []).length, !b.ok]
   }
   it.each([
-    [6, 'ta.sma(close, len * 0.5)'], [6, 'ta.sma(close, 4.5)'], [6, 'ta.sma(close, 1 / len)'], [6, 'ta.wma(close, math.sqrt(len + 1) / 1)'],
+    [6, 'ta.sma(close, len * 0.5)'], [6, 'ta.sma(close, 4.5)'], [6, 'ta.wma(close, math.sqrt(len + 1) / 1)'],
   ])('Pine v%s: %s', (version, call) => { expect(guard(version, call)).toEqual([true, true]) })
+  // (`hist-check-583`: a length cut to 0 stops the script where the call runs, "Invalid value of the 'length' argument (0)")
+  it('Pine v6: ta.sma(close, 1 / len) runs and stops at the call', () => {
+    const TEN = Array.from({ length: 10 }, (_, i) => ({ t: 1700000000 + i * 86400, o: 10, h: 12, l: 9, c: 11, v: 5 }))
+    expect(guard(6, 'ta.sma(close, 1 / len)')).toEqual([true, false])
+    expect(() => runLane('//@version=6\nindicator("t")\nlen = input(9)\nvar float x = 0.0\nx := nz(x[1]) + close\nplot(ta.sma(x, 1 / len))\n', TEN)).toThrow(/length/)
+  })
   it.each([[6, 'ta.sma(close, len / 2)'], [6, 'ta.stdev(close, len / 2)'], [6, 'ta.sma(close, len / 2 * 3)'], [4, 'rma(close, len / 2)'], [2, 'lowest(close, len / 2)'], [3, 'sma(close, len / 2)'], [4, 'close[len / 2 + 1]']])('CONTROL: Pine v%s: %s is served', (version, call) => {
     expect(guard(version, call)).toEqual([false, false])
   })

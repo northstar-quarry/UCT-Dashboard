@@ -123,10 +123,11 @@ describe('texts', () => {
     expect(run(pine(5, ['plot(str.length(string(syminfo.currency)))'])).at(-1)).toBe(3)
     expect(refusal(pine(5, [...COUNT, 'plot(str.length(string(close * k)))']))).toMatch(/casts a text or `na`/)
   })
-  it('a list of choices none of which is a session is a choice of text', () => {
+  it('a default that is no session is a choice of text, with a list or without one (`hist-check-587`, `-589`)', () => {
     const pick = (d, more = '') => pine(5, [`s = input.session("${d}"${more})`, 'plot(s == "Top Right" ? close : 0)'])
     expect(run(pick('Top Right', ', options = ["Top Right", "Middle Right"]'))).toEqual(CHART.map((b) => b.c))
-    expect(refusal(pick('Top Right')), 'with no list it asks for a session').toMatch(/not a session/)
+    expect(run(pick('Top Right'))).toEqual(CHART.map((b) => b.c))
+    expect(run(pick('0930-1600'))).toEqual(CHART.map(() => 0))
   })
 })
 
