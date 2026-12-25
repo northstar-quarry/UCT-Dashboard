@@ -6,7 +6,7 @@
    "id": "FR-1",
    "mutant": "what is folded is lost",
    "file": "app/src/components/chart/builder/studio/dockText.js",
-   "from": "more: withTableRead(f.more, tableRows), notIncluded: doesNot, notes: t.kind === 'script'",
+   "from": "more: shownLine(f.more, tableRows), notIncluded: doesNot, notes: t.kind === 'script'",
    "to": "more: '', notIncluded: doesNot, notes: t.kind === 'script'",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/foldReply.test.js",
    "expectRed": "every build kind folds it"

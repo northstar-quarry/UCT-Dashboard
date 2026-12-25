@@ -16570,11 +16570,16 @@ JS_STEP_FLAGS = (
     "mended_no_output", "benchmark_setting", "blank_on_probe", "stops_first", "repaint_repaired", "false_claim",
     "false_limit", "salvaged", "rewrite_fallback", "cut_at_cap", "no_room_for_repair", "ttm_quarter_soft",
     "later_mended",
+    "short_line_repaired", "short_line_said",        # (2026-12-24) `door_short_line`
     "mended_shape",
     "picture_repair_late", "picture_mismatch_said",     # (2026-12-22) `door_picture_facts`
     "picture_fit", "picture_fit_none",                 # (2026-12-22) `door_picture_fit`
     "in_view_repaired", "in_view_said",
+    "dropped_line_clean",                              # (2026-12-24) `door_dropped_settings`
+    "literal_names",                                   # (2026-12-24) `door_literal_names`
+    "cluster_count_repaired", "cluster_count_said",    # (2026-12-25) `door_cluster_count`
     "alpha_mended",
+    "edit_propagated", "edit_unpropagated_said",
     "title_kept",
 )
 

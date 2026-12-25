@@ -852,13 +852,21 @@ def setting_names(source: Any) -> Dict[str, str]:
     return out
 
 
-def dropped_settings_line(prior_source: Any, source: Any) -> str:
+def dropped_settings_line(prior_source: Any, source: Any, said: Any = None, master: bool = False) -> str:
     """UCT's line naming each setting the working script had and the edited one no longer declares, or "" (none
-    dropped). Read off the two programs, never the reply."""
+    dropped). Read off the two programs; ``said`` (the reply) only to leave out a removal it already states
+    (`door_dropped_settings`; ``master``: the line as it was before it, for the trace)."""
     before, after = setting_names(prior_source), setting_names(source)
     if not before or not isinstance(source, str) or not source.strip():
         return ""
+    from api.services import door_dropped_settings as dds   # (2026-12-24) kept-and-greyed, said twice, one setting
+    clean = dds.on() and not master
+    if clean:
+        before = dds.js_setting_names(prior_source) or before
+        after = dds.js_setting_names(source) or after
     gone = [name for key, name in before.items() if key not in after and name not in after.values()]
+    if clean:
+        return dds.line(gone, said, DROPPED_SETTINGS_LINE)
     return DROPPED_SETTINGS_LINE.format(names=", ".join(f"`{n}`" for n in gone[:6])) if gone else ""
 #: ⭐ (2026-12-20, drives DV5502 + HL1220: pine_edit-D003/D004, three grader notes) "labels show the close to two decimals"
 #: over `str.tostring(close, '#.##')`: a `#` decimal is dropped when it is zero, so a round close reads "340", not "340.00".
