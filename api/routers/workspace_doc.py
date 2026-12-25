@@ -12,6 +12,10 @@ is ONE document write first, then the same values into ``user_preferences`` unde
   * APPLY (a template apply, New Layout, UCT Default) appends every key of the board change as
     ONE version, compare-and-set on the head the client read. A 409 changes nothing.
 
+SUPERSEDE writes the document only, and never changes the board: a window whose pending save was refused because
+another window REPLACED the board keeps its board in the history (a ``superseded`` version, then a copy of the head),
+so Version History can bring it back (review-6504 #10). ``user_preferences`` is untouched: the head is unchanged.
+
 Each of those versions carries a ``pending`` row in the write-back ledger from the instant it is
 appended, and a ``done`` row once every ``user_preferences`` write succeeded — so a crash in
 between leaves the document complete and read-new serving it. A key the version does not carry
@@ -66,6 +70,12 @@ class ApplyRequest(BaseModel):
     base_version: int
     prefs: dict[str, Optional[str]] = Field(default_factory=dict)
     board: str = wds.BOARD_CHARTS
+
+
+class SupersedeRequest(BaseModel):
+    key: str
+    value: str
+    base_version: int
 
 
 def _write_back(uid: str, values: dict) -> tuple[list, list, list]:
@@ -200,6 +210,28 @@ def apply(req: ApplyRequest, user: dict = Depends(get_current_user)):
         "prefs_failed": failed,
         "complete": not failed,
     }
+
+
+@router.post("/supersede", dependencies=[Depends(_armed)])
+def supersede(req: SupersedeRequest, user: dict = Depends(get_current_user)):
+    """Keep a board a window could not save (its board was replaced in another window) in the HISTORY only.
+
+    The board itself is not changed: the version after the kept one is a copy of the head
+    (``workspace_doc_store.keep_superseded``). Compare-and-set on ``base_version``: a stale base is 409 and nothing is
+    written. The same per-key schema and board-size bound as every other board write."""
+    from api.routers.auth import _validate_preference, enforce_board_bound
+
+    if wds.board_for_key(req.key) is None:
+        raise HTTPException(status_code=400, detail=f"{req.key!r} is not a board key.")
+    _validate_preference(req.key, req.value)
+    enforce_board_bound(user["id"], req.key, req.value)
+    try:
+        res = wds.keep_superseded(user["id"], req.key, req.value, base_version=req.base_version)
+    except wds.VersionConflict as exc:
+        raise _conflict(exc)
+    except wds.InvalidDocument as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"board": wds.board_for_key(req.key), **res}
 
 
 @router.delete("", dependencies=[Depends(_armed)])

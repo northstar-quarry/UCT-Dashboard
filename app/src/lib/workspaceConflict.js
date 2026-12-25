@@ -29,5 +29,27 @@ export function hasWorkspaceConflict(keys) {
   return (keys || []).some(k => conflicted.has(k))
 }
 
+// ─── A BOARD REPLACED ELSEWHERE, ADOPTED (review-6504 #10; lib/boardRebase.js) ──────────────────────────────────
+// `usePreferences` refused to re-apply a stale save onto a board another window REPLACED, and kept the refused one in
+// Version History. The Charts workspace listens, re-reads and re-seeds its board from the server's copy. With nobody
+// listening (a page without the board) `usePreferences` re-reads by itself.
+const adoptListeners = new Set()
+
+/** Subscribe; returns an unsubscribe. The listener gets `{ key, kept }` (`kept`: the refused board is in the history). */
+export function onWorkspaceAdopt(fn) {
+  adoptListeners.add(fn)
+  return () => { adoptListeners.delete(fn) }
+}
+
+/** Tell every listener; returns how many there were. A listener that throws never breaks the save path. */
+export function emitWorkspaceAdopt(event) {
+  let n = 0
+  for (const fn of adoptListeners) {
+    n += 1
+    try { fn(event) } catch { /* a listener never breaks a save */ }
+  }
+  return n
+}
+
 /** Tests only. */
 export function __resetWorkspaceConflictsForTests() { conflicted.clear() }

@@ -15,7 +15,7 @@ import syncWidthProvider from './grid/syncWidthProvider'
 import 'react-grid-layout/css/styles.css'
 import usePreferences, { parsePref, refreshPreferences, mergeIntoPreferenceCache, settlePreferenceWrites } from '../../hooks/usePreferences'
 import { beginPrefsOp, onPrefsUserChange, prefsUser } from '../../lib/prefsSession'
-import { onWorkspaceConflict, hasWorkspaceConflict } from '../../lib/workspaceConflict'
+import { onWorkspaceConflict, hasWorkspaceConflict, onWorkspaceAdopt } from '../../lib/workspaceConflict'
 import { registerMainChartWriter } from '../../components/chart/pane/mainChartWriter'
 import { markDeskHidden } from './deskKeyGate'
 import { whenWritesSettle } from '../../hooks/usePreferences'
@@ -3861,6 +3861,38 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       showWorkspaceNotice(`Restored version ${v}. Your board now matches it.`)
     }
   }, [showWorkspaceNotice, suppressAutoSave, setGroupSymsState, switchLayout, dropPendingGroupsSave])
+  // ⛔ (review-6504 #10) THE BOARD WAS REPLACED IN ANOTHER WINDOW OR DEVICE (a template applied, a layout opened there)
+  // while a save of this window's board was pending. That save was refused and NOT merged onto the new board
+  // (usePreferences `adoptReplacedBoard`, lib/boardRebase.js); this window now shows the server's board, re-seeded
+  // exactly as a version restore re-seeds it. The refused board is in Version History (`kept`).
+  const adoptServerBoard = useCallback(async ({ kept }) => {
+    settleTfPresses()   // (N2) a waiting press belongs to the replaced board: written now, so no late write arms a save
+    if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null }
+    dropPendingGroupsSave()
+    userRemovedRef.current = false
+    suppressAutoSave()
+    const fresh = await refreshPreferences()
+    if (!fresh) {
+      showWorkspaceNotice('Your board was changed in another window or device, and this window could not load it. Reload to see the current board.',
+        { persistent: true, action: { label: 'Reload', run: () => window.location.reload() } })
+      return
+    }
+    const current = parseLayout(fresh.charts_workspace_layout)
+    if (current) {
+      boardOriginRef.current = parsePref(fresh.charts_active_template, null)?.id ?? null
+      switchLayout(current)
+      loadedFromPrefsRef.current = true
+    }
+    const g = parsePref(fresh.charts_workspace_groups, null)
+    if (g && typeof g === 'object') {
+      setGroupSymsState({ A: null, B: null, C: null, D: null, ...g })
+      groupsLoadedFromPrefsRef.current = true
+    }
+    showWorkspaceNotice(kept
+      ? 'Your board was changed in another window or device, so this window now shows that board. Your last change here is kept in Version History.'
+      : 'Your board was changed in another window or device, so this window now shows that board.')
+  }, [showWorkspaceNotice, suppressAutoSave, setGroupSymsState, switchLayout, dropPendingGroupsSave, settleTfPresses])
+  useEffect(() => onWorkspaceAdopt((e) => { adoptServerBoard(e || {}) }), [adoptServerBoard])
   const historyAvailableForNotice = useVersionHistoryAvailable(storedLayoutUnreadable && !isMobile)
   // (Flyout grace-timer machinery removed: Multi Chart is now its own header
   // button with a plain click-toggled dropdown — the hover flyout it guarded

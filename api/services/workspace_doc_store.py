@@ -31,6 +31,11 @@ WHAT THIS SLICE IS: the destination store and its document model, running as a S
     read-modify-write (the head is read inside the write transaction), so concurrent board
     writes can no longer race each other out of the document. ``user_preferences`` keeps being
     written on every path, so disarming is a flag flip with no data migration.
+    ⚠️ That mirror is last-writer-wins only for a write that names NO base (a bundle from before revisions). A
+    revision-aware client names one, and the board keys are compare-and-set per key (REVISION SAFETY,
+    ``write_pref_checked``): a window's stale save of a key another window changed is refused (409).
+    A refused save of a board REPLACED elsewhere is adopted by the client, not merged into, and kept in the history only
+    (``keep_superseded``, review-6504 #10).
   * READ-NEW (the read-new phase): while armed, ``GET /api/auth/preferences`` reads the board's
     keys from the document HEAD through the shim (``read_prefs``) — same keys, same bytes — and
     falls back to ``user_preferences`` when the document is absent, tombstoned or unreadable,
@@ -166,7 +171,9 @@ PLAIN_TEXT_KEYS = frozenset({"charts_theme", "charts_vol_pane_pct"})
 #: a document over it is refused and the refusal is counted, never truncated.
 MAX_DOC_BYTES = 4 * 1024 * 1024
 
-SOURCES = ("migration", "mirror", "write", "restore", "delete")
+#: ``superseded``: a board a window saved over a board REPLACED elsewhere (``keep_superseded``): kept in the
+#: history so the member can restore it, never put on the board.
+SOURCES = ("migration", "mirror", "write", "restore", "delete", "superseded")
 
 #: RETENTION — owner decision (delegated). Per (user, board) a version survives if it was created
 #: in the last ``RETAIN_DAYS`` days OR is among the newest ``RETAIN_NEWEST`` versions: EITHER rule
@@ -868,6 +875,58 @@ def write_pref_checked(user_id: str, key: str, value: Optional[str], *, base_ver
     if _prune_due(new_v):
         _schedule_prune(user_id, board_id)
     return {"appended": True, "version": new_v, "board": board_id}
+
+
+# ── A REFUSED BOARD, KEPT IN THE HISTORY (review-6504 #10) ──────────────────
+#
+# A window whose board was REPLACED in another window or device (a template applied, a layout opened, a version
+# restored there) holds a board the member is no longer on. Its pending save was refused (409, ``write_pref_checked``)
+# and a per-widget merge onto a different board would graft its old widgets onto the new one, so the window ADOPTS
+# the server's board instead (``app/src/lib/boardRebase.js``). What it had on screen — its last few seconds of
+# changes included — is not thrown away: this appends it as a version (``superseded``) and then a copy of the head
+# (``restore``), so the board stays exactly the board the other window chose and Version History can bring the
+# refused one back.
+#
+# ⛔ Compare-and-set on the head the window just re-read: if anything moved since, nothing is written (409; the
+# window has already adopted, and only the history entry is skipped). A value the head already holds is no entry.
+# ``user_preferences`` already holds the head (the copy is byte-identical), so there is nothing to write back.
+
+def keep_superseded(user_id: str, key: str, value: Optional[str], *, base_version: int) -> dict:
+    """Keep ``value`` of board key ``key`` in the history without changing the board → ``{"kept", "version",
+    "kept_version"?}``; ``VersionConflict`` when the head is no longer ``base_version``."""
+    board_id = board_for_key(key)
+    if board_id is None:
+        raise ValueError(f"{key!r} is not a board key")
+    validate_doc({"schema_version": SCHEMA_VERSION, "board": board_id, "prefs": {key: value}}, board_id)
+    base = int(base_version)
+    with _WRITE_LOCK, contextlib.closing(_connect()) as c:
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            hr = _head_row(c, user_id, board_id)
+            head_v = hr["version"] if hr else 0
+            if hr is None or hr["tombstone"]:
+                c.execute("ROLLBACK")
+                return {"kept": False, "version": head_v}
+            if base != head_v:
+                raise VersionConflict(base, head_v)
+            head_doc = validate_doc(json.loads(hr["doc_json"]), board_id)
+            cur = prefs_from_doc(head_doc)
+            if key in cur and cur[key] == value:
+                c.execute("ROLLBACK")
+                return {"kept": False, "version": head_v}
+            kept = {"schema_version": SCHEMA_VERSION, "board": board_id, "prefs": {**cur, key: value}}
+            validate_doc(kept, board_id)
+            _append(c, user_id, board_id, head_v + 1, doc=kept, source="superseded")
+            _record_failures(c, user_id, board_id, head_v + 1, {key: value})
+            _append(c, user_id, board_id, head_v + 2, doc=head_doc, source="restore", restored_from=head_v)
+            c.execute("COMMIT")
+        except BaseException:
+            if c.in_transaction:
+                c.execute("ROLLBACK")
+            raise
+    if _prune_due(head_v + 1) or _prune_due(head_v + 2):
+        _schedule_prune(user_id, board_id)
+    return {"kept": True, "version": head_v + 2, "kept_version": head_v + 1}
 
 
 def _write_checked_txn(c, user_id: str, board_id: str, key: str, value, base: int):

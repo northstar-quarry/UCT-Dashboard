@@ -64,6 +64,8 @@ export function sourceLabel(v) {
     case 'write': return 'Board saved'
     case 'restore': return v.restored_from != null ? `Restored from version ${v.restored_from}` : 'Restored'
     case 'delete': return 'Board history cleared'
+    // (review-6504 #10) a window's board that was not saved because another window had replaced the board
+    case 'superseded': return 'Not saved: changed in another window'
     default: return 'Saved'
   }
 }

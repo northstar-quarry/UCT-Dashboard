@@ -5,13 +5,14 @@ import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'r
 import { resolveThemePrefs, useDeviceIsLight, SYSTEM_THEME } from '../lib/theme/systemTheme'
 import { mergeSettingsOverride } from '../components/chart/instanceShape'
 import { noteWorkspaceDocResponse, noteWorkspaceDocVersion } from '../lib/workspaceDoc'
-import { emitWorkspaceConflict } from '../lib/workspaceConflict'
+import { emitWorkspaceConflict, emitWorkspaceAdopt } from '../lib/workspaceConflict'
+import { boardReplacedElsewhere } from '../lib/boardRebase'
 import { onPrefsUserChange, prefsUser, beginPrefsOp } from '../lib/prefsSession'
 import { takeBootPreferences } from '../lib/bootFetch'
 import { startBootChartBars } from '../lib/bootChartBars'
 import { provisionalBoardPrefs, boardSnapshotHoldsKey } from '../lib/boardSnapshot'
 
-export { onWorkspaceConflict } from '../lib/workspaceConflict'
+export { onWorkspaceConflict, onWorkspaceAdopt } from '../lib/workspaceConflict'
 
 // ─── ONE MEMBER PER OPERATION ────────────────────────────────────────────────
 //
@@ -380,6 +381,16 @@ const _baseVals = new Map()        // key -> serialized value this window's stat
 let _baseTaken = false             // the first read's values are recorded once (a background re-read does not move them)
 const _serverVals = new Map()      // key -> serialized value the server holds after this window's last MERGED save
 const REBASE_TRIES = 3
+// ─── (review-6504 #10) A BOARD REPLACED IN ANOTHER WINDOW IS ADOPTED, NOT MERGED INTO ──────────────────────────────────
+// The merge above is right for an EDIT of the board this window started from. When the other window REPLACED the board
+// (a template applied, a layout opened: lib/boardRebase.js), a per-widget merge grafts this window's old widgets onto
+// the new board. Then this window keeps its refused board in Version History (`SUPERSEDE_URL`), sends nothing more of
+// the key until it has re-read the server's copy (`_adopting`; `refreshPreferences` lifts it), and the Charts board
+// re-seeds from that copy (`onWorkspaceAdopt`). A single window never gets a 409, so it never reaches any of this.
+const BOARD_LAYOUT_KEY = 'charts_workspace_layout'
+const BOARD_POINTER_KEY = 'charts_active_template'
+const SUPERSEDE_URL = '/api/workspace/doc/supersede'
+const _adopting = new Set()        // keys whose board was replaced elsewhere: no write until the server's copy is read
 const serOf = (v) => (v === undefined ? undefined : typeof v === 'string' ? v : JSON.stringify(v))
 function takeBaseValues(data) {
   _baseVals.clear(); _serverVals.clear()
@@ -490,7 +501,7 @@ export function whenWritesSettle(keys) {
 /** Clear every piece of module state this hook keeps (not the SWR cache: see setPreferencesUser). */
 export function resetPreferencesState() {
   _revBaseline = null; _keyRev.clear(); _conflicted.clear(); _writeChains.clear(); _lastReadOk = null
-  _baseVals.clear(); _serverVals.clear(); _baseTaken = false
+  _baseVals.clear(); _serverVals.clear(); _baseTaken = false; _adopting.clear()
   _failedWrites.clear(); _inflightRead = null; _lastGoodAnswer = null
   if (_rereadTimer) clearTimeout(_rereadTimer)
   _rereadTimer = null; _rereadAttempts = 0; _rereadTotal = 0; _pendingMerges.length = 0
@@ -537,6 +548,10 @@ async function rebaseRefused(key, serialized, op) {
     const v = revisionOf(res)
     if (v === undefined || !data || typeof data !== 'object') return null
     const theirs = serOf(data[key])
+    if (key === BOARD_LAYOUT_KEY && theirs !== undefined && boardReplacedElsewhere({
+      baseLayout: _baseVals.get(key), theirsLayout: theirs,
+      basePointer: _baseVals.get(BOARD_POINTER_KEY), theirsPointer: serOf(data[BOARD_POINTER_KEY]),
+    })) return adoptReplacedBoard(key, serialized, v, op)
     const sendSer = theirs === undefined ? serialized : mergedSer(_baseVals.get(key), serialized, theirs)
     let w
     try {
@@ -566,11 +581,36 @@ async function rebaseRefused(key, serialized, op) {
   return null
 }
 
+// (review-6504 #10) The other window REPLACED the board: keep this window's refused one in the history (best effort: a
+// 409 there means the head moved again, and the board is adopted all the same), stop writing the key, and hand the
+// re-seed to the board (or re-read here when no board is listening). → `{ ok: false, adopted: true, kept }`.
+async function adoptReplacedBoard(key, serialized, v, op) {
+  _adopting.add(key)
+  _localWrites.delete(key)          // this window's value is not the server's: no read may hold it over the answer
+  _serverVals.delete(key)
+  _failedWrites.delete(key)
+  dropPendingFor(key)
+  let kept = false
+  try {
+    const w = await fetch(SUPERSEDE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key, value: serialized, base_version: v }) })
+    if (op.stale()) return { ok: false, stale: true }
+    kept = !!(w && w.ok)
+  } catch {
+    if (op.stale()) return { ok: false, stale: true }
+    kept = false
+  }
+  if (emitWorkspaceAdopt({ key, kept }) === 0) refreshPreferences()
+  return { ok: false, adopted: true, kept }
+}
+
 // THE one POST. Runs inside the per-key queue, so the revision is read at SEND time — after this
 // tab's previous write of the key has answered — and a tab's rapid edits never refuse each other.
 async function postPref(key, serialized, op = beginPrefsOp()) {
   if (op.stale()) return { ok: false, stale: true }     // made for another member: never sent
   if (_conflicted.has(key)) return { ok: false, conflict: true }
+  // (review-6504 #10) made on a board that was replaced elsewhere and not yet re-read: never sent, never held over the read
+  if (_adopting.has(key)) { _localWrites.delete(key); return { ok: false, adopted: true } }
   // Resolves (never throws) so a held write keeps the optimistic value and does NOT take the
   // throw path's re-read — the re-read is what re-arms the loop this guard exists to break.
   if (backoffHolds(key, serialized)) return { ok: false, backoff: true }
@@ -733,9 +773,12 @@ export async function refreshPreferences({ signal } = {}) {
   _lastGoodAnswer = data
   if (_revBaseline !== null) takeBaseValues(data)
   noteServerBase()
+  // (review-6504 #10) the keys whose board this answer adopts: writable again once it has landed
+  const adopted = [..._adopting]
   const landed = landRead(data, startSeq)
   await mutateGlobal(PREFS_URL, tagServer(landed), { revalidate: false })
   if (op.stale()) return null
+  for (const k of adopted) _adopting.delete(k)
   return resolveThemePrefs({ ...DEFAULTS, ...landed })
 }
 
