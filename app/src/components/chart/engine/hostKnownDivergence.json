@@ -522,6 +522,27 @@
    "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-59-btcusd-60-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
   },
   {
+   "slug": "hist-check-619",
+   "sha256": "742f277c2f88dc345631ff281c8454e8ee008f57a571f18ae0bfeb2bdfdd3f39",
+   "title": "Hist Check 619",
+   "source": "tools/visual_conformance/probes/hist-check-619.pine",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-619-rddt-1d-2026-12-25) it draws something that differs from TradingView: plot `b1`: 1 steady-state bars disagree; first at bar 693 (na: vendor 0 vs ours na); persistent, last at bar 693",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-619-rddt-1d-2026-12-25",
+      "symbol": "NYSE:RDDT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "plot `b1`: 1 steady-state bars disagree; first at bar 693 (na: vendor 0 vs ours na) — persistent, last at bar 693"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-619-rddt-1d-2026-12-25 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
    "slug": "hist-check-996",
    "sha256": "19467caeda7d5f2b375259e7fea94884700edebe3706950d86c670a61ca5a066",
    "title": "Hist Check 996",
