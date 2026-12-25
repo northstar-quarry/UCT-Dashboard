@@ -20,7 +20,7 @@
  * next tick or add would write that list over the day's real rules.
  *
  * Day notes belong to the member, not to an account (j2_day_notes is keyed on user and date), so the checklist
- * is shown on All Accounts too, as the day page shows it. The account only picks the basis the day is read on.
+ * is shown on All accounts too, as the day page shows it. The account only picks the basis the day is read on.
  *
  * Lazy-only: this file is reached through the Today route's lazy chunk and must not be imported by an eager file.
  */

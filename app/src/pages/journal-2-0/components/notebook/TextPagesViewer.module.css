@@ -45,7 +45,7 @@
   cursor: pointer;
 }
 .pageBtn:hover:not(:disabled),
-.retry:hover { color: var(--ut-gold); }
+.retry:hover { color: var(--text-bright); }
 .pageBtn:disabled {
   opacity: 0.4;
   cursor: default;

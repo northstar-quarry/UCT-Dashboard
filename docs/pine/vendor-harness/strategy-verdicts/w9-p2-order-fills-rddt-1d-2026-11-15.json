@@ -8,9 +8,9 @@
  "symbol": "NYSE:RDDT",
  "timeframe": "1D",
  "gradeMethod": "a",
- "verdict": "DIVERGE",
+ "verdict": "EXPECTED-REFUSAL",
  "step": 1,
- "reason": "our run refused (runtime:varip) against a TradingView value",
+ "reason": "refused by runtime:strategy-repaint",
  "first": null,
  "graded": {
   "trades": false,

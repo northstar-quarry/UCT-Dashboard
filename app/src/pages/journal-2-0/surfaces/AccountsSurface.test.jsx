@@ -46,7 +46,7 @@ vi.mock('../hooks/useJ2SelectedAccount', () => ({
 
 // ── heavy leaf children → simple stubs (assert they mount) ───────────────────
 vi.mock('../components/BrokerConnectionsCard', () => ({
-  default: () => <div data-testid="broker-connections">Brokerage Connections</div>,
+  default: () => <div data-testid="broker-connections">Brokerage connections</div>,
 }))
 vi.mock('../components/accounts/ComparisonGrid', () => ({
   default: () => <div data-testid="comparison-grid">comparison</div>,

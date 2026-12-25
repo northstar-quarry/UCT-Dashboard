@@ -68,14 +68,14 @@ vi.mock('../components/GenerateReportModal', () => ({ default: () => null }))
 vi.mock('../components/ShortcutCheatSheet', () => ({ default: () => null }))
 vi.mock('../components/AddPositionModal', () => ({
   default: ({ onClose }) => (
-    <div data-testid="add-position-modal" role="dialog" aria-label="Add Position">
+    <div data-testid="add-position-modal" role="dialog" aria-label="Add position">
       <button type="button" onClick={onClose}>close-position</button>
     </div>
   ),
 }))
 vi.mock('../components/AddTradeModal', () => ({
   default: ({ onClose }) => (
-    <div data-testid="add-trade-modal" role="dialog" aria-label="Add Trade">
+    <div data-testid="add-trade-modal" role="dialog" aria-label="Add trade">
       <button type="button" onClick={onClose}>close-trade</button>
     </div>
   ),

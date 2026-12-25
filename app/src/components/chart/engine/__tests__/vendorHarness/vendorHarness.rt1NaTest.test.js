@@ -120,7 +120,8 @@ describe('CAP round 4 — Q-NA, the member door against it', () => {
     // The same capture, its listing fact withdrawn: a `NaN` test there may be a
     // value TradingView holds behind the curtain, so `TERNARY`'s `na` stands.
     const cap = CAPS.v5
-    const off = { ...cap, history: { ...cap.history, startsAtBar0: false } }
+    // (engine 149: a listing another capture proved is read from it, `listing_witness.mjs`: a name no row has)
+    const off = { ...cap, symbol: { ...cap.symbol, full_name: 'NYSE:RDDT-unproved' }, history: { ...cap.history, startsAtBar0: false } }
     const saved = CAPS.v5
     CAPS.v5 = off
     try {

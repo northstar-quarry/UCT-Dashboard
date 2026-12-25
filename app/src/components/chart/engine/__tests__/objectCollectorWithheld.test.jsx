@@ -366,11 +366,9 @@ describe('⭐ the vendor harness grades a family withheld by name as a gap, neve
 })
 
 // ─── ⭐ r5 (N-g) — a COLLECTION-held object the collector reaches: BOTH lanes withhold the family WHOLE ───
-// objectPool.js C7: whether TradingView's collector spares an object held only in an
-// array is unmeasured. The runtime lane withholds the family when its collector
-// reaches one (`runtime/objectStore.js::collect`); the host lane now does the same,
-// under `withheldBy['objects:collector-all']` (the whole-family sentence).
-describe('⭐ r5/r6 (N-g) — a `var` array of lines pushed past the cap: the line family is withheld WHOLE on BOTH lanes (not witnessed, Q-C22-1); boxes are witnessed', () => {
+// ⭐ ENGINE 149 — read (`hist-check-269`..`-271`): nothing but a variable spares a drawing, so both lanes
+// collect a line in an array like any other and draw what is left.
+describe('⭐ r5/r6 (N-g) — a `var` array of lines pushed past the cap: both lanes keep the newest, as for boxes', () => {
   const NB = 300
   const days = Array.from({ length: NB }, (_, i) => new Date(Date.UTC(2021, 0, 4) + i * 86400000))
   const px = (i) => 100 + i * 0.05
@@ -393,11 +391,14 @@ describe('⭐ r5/r6 (N-g) — a `var` array of lines pushed past the cap: the li
     return execute(p, { bars: NB, series: SERIES, columns: p.columns, confirmed: true, barTimes: RT_BARS.map((x) => x.t) }).objects.finish()
   }
 
-  it('held in an array: the host lane withholds lines WHOLE (collector-all), the runtime lane withholds them too', () => {
+  it('held in an array: both lanes draw the lines the same script draws without the array', () => {
+    const xs = (r) => r.live.filter((o) => o.family === 'line').map((o) => o.props.x1)
     const host = hostLane(true)
-    expect(host.withheldBy).toEqual({ 'objects:collector-all': ['line'] })
-    expect(host.live.filter((o) => o.family === 'line')).toEqual([])
-    expect(runtimeLane(true).withheld.line).toMatch(/held in an array or a user type/)
+    expect(host.withheldBy).toBeUndefined()
+    expect(xs(host).length).toBeGreaterThanOrEqual(5)
+    expect(xs(host)).toEqual(xs(hostLane(false)))
+    expect(runtimeLane(true).withheld.line).toBeUndefined()
+    expect(xs(runtimeLane(true))).toEqual(xs(host))
   })
 
   // ⭐ DRAW-1 GC (2026-11-17) — boxes held in arrays keep the collector on both lanes: the count-at-cap
@@ -417,6 +418,22 @@ describe('⭐ r5/r6 (N-g) — a `var` array of lines pushed past the cap: the li
     const fin = execute(p2, { bars: NB, series: SERIES, columns: p2.columns, confirmed: true, barTimes: RT_BARS.map((x) => x.t) }).objects.finish()
     expect(fin.withheld.box).toBeUndefined()
     expect(fin.live.filter((o) => o.family === 'box').length).toBeGreaterThanOrEqual(5)
+  })
+
+  it('⭐ ENGINE 149 — a box whose variable is read in the past: nothing goes before bar 243, and the box of the bar before stays (Hist Check 273)', () => {
+    const PAST = ['//@version=6', 'indicator("t", overlay = true, max_boxes_count = 5)', 'var box b = na',
+      'if close > open', '    b := box.new(bar_index, high, bar_index + 1, low)', 'box.set_right(b[1], bar_index)', ''].join(LF)
+    const t = translatePine(PAST)
+    expect(t.objects, 'the host lane carries the program').toBeTruthy()
+    const heldAfterBars = (n, ctx = {}) => {
+      const reader = objectReaderFor({ objects: t.objects }, PRODUCT.slice(0, n), { tf: 'D', newestBarIsForming: false })
+      return evaluateObjects(reader.program, { barCount: n, readNode: reader.readNode, readTime: reader.readTime, readUnknown: reader.readUnknown, ...ctx })
+    }
+    // a box a bar, five at most: 243 on bar 242, 6 on bar 243, 10 on 247, 6 on 248, 7 on the last
+    expect([243, 244, 248, 249, 300].map((n) => heldAfterBars(n).live.length)).toEqual([243, 6, 10, 6, 7])
+    // on a chart that begins after the listing TradingView may have collected long before
+    expect(heldAfterBars(100, { offListing: true }).live).toEqual([])
+    expect(heldAfterBars(300, { offListing: true }).live).toHaveLength(7)
   })
 
   it('⛔ CONTROL: the same lines held by nothing — the collector is measured, both lanes draw and name nothing', () => {

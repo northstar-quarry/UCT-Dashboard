@@ -1,5 +1,5 @@
 /**
- * Portfolio attention banner — Journal 2.0 Open Positions (Portfolio/Position
+ * Portfolio attention banner — Journal 2.0 Open positions (Portfolio/Position
  * Intelligence Convergence V1, Part B3; click-through added by Attention
  * Signal Propagation V1).
  *

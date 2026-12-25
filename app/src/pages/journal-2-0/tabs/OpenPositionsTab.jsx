@@ -1,5 +1,5 @@
 /**
- * Open Positions tab — Journal 2.0.
+ * Open positions tab — Journal 2.0.
  * Spec §7.
  *
  * Stats header + positions table + columns picker + Add position
@@ -154,7 +154,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
   })
 
   const handleCreate = useCallback(async (payload) => {
-    // Stamp accountId from selector. If All Accounts is selected, use the
+    // Stamp accountId from selector. If All accounts is selected, use the
     // first account so the write has a valid target (user can pick a
     // specific account first if they want precision).
     const acctId = payload.accountId

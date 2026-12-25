@@ -59,7 +59,7 @@ export default function CompassOverview({ overview, onScrollToProfile, quiet = f
         display: 'flex', justifyContent: 'space-between', alignItems: 'center',
         marginBottom: 8, paddingBottom: 6, borderBottom: '1px solid var(--border)',
       }}>
-        <div style={{ fontSize: 12, fontWeight: 600, color: quiet ? 'var(--text-muted)' : 'var(--ut-gold, #c9a84c)' }}>
+        <div style={{ fontSize: 12, fontWeight: 600, color: quiet ? 'var(--text-muted)' : 'var(--text-bright)' }}>
           <UIcon name="compass" size={12} gold={!quiet} style={{ verticalAlign: '-1px', marginRight: 5 }} />Compass overview
         </div>
         <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', gap: 12 }}>
@@ -73,7 +73,7 @@ export default function CompassOverview({ overview, onScrollToProfile, quiet = f
             </span>
           )}
           {pending_profile_suggestions_count > 0 && (
-            <span style={{ color: quiet ? 'var(--text)' : 'var(--ut-gold, #c9a84c)' }}>
+            <span style={{ color: 'var(--text)' }}>
               {pending_profile_suggestions_count} suggestion{pending_profile_suggestions_count === 1 ? '' : 's'}
             </span>
           )}
@@ -88,7 +88,7 @@ export default function CompassOverview({ overview, onScrollToProfile, quiet = f
         {/* Profile */}
         <div>
           <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 3 }}>
-            Profile {!onboarded && <span style={{ color: quiet ? undefined : 'var(--ut-gold, #c9a84c)' }}>· not set up yet</span>}
+            Profile {!onboarded && <span>· not set up yet</span>}
           </div>
           <div style={{ fontSize: 11, lineHeight: 1.45, color: 'var(--text-bright)', maxHeight: 60, overflow: 'hidden' }}>
             {renderInlineMarkdown(profile_excerpt) || <em style={{ color: 'var(--text-muted)' }}>No profile yet. Compass builds one as you talk.</em>}

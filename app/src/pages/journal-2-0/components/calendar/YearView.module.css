@@ -66,7 +66,7 @@
 }
 
 .cell:hover {
-  outline: 1px solid var(--ut-gold);
+  outline: 1px solid var(--border-accent);
   outline-offset: 1px;
 }
 

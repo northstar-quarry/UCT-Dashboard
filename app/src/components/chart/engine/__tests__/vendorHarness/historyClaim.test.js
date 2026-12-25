@@ -13,6 +13,7 @@ import { parent, joinedFromListing } from './c38Joined'
 import {
   startsAtBar0Holds, startsAtBar0Refuted, barIndexControlRow,
 } from '../../../../../../../tools/vendor_harness/history_claim.mjs'
+import { LISTING_WITNESS, listingWitnessOf } from '../../../../../../../tools/vendor_harness/listing_witness.mjs'
 
 const fixture = (id) => loadCapture(path.join(REPO, 'tests', 'fixtures', 'vendor', `${id}.json`)).capture
 const INT_CAST = 'vw-int-cast-spy-1d-2026-09-27'              // claims bar 0; its own row reads 8172 on bar 0
@@ -74,6 +75,41 @@ describe('the claim as the graders read it', () => {
     const at = cap.plotValues.fields.indexOf(barIndexControlRow(cap).id)
     cap.plotValues.rows[5][at] = 6
     expect(startsAtBar0Refuted(cap)).toBeNull()
+  })
+})
+
+describe('a listing another capture of the same chart proved (listing_witness.mjs)', () => {
+  it.each(LISTING_WITNESS.map((w) => [`${w.symbol} ${w.timeframe}`, w]))('%s: its witness asserts the listing and counts 0 on that very bar', (_n, w) => {
+    const cap = fixture(`harness/${w.witness}`)
+    expect(cap.history.startsAtBar0).toBe(true)
+    expect([cap.symbol.full_name, cap.symbol.session, cap.timeframe, cap.bars.rows[0][0]]).toEqual([w.symbol, w.session, w.timeframe, w.firstBar])
+    const row = barIndexControlRow(cap)
+    expect([row.times[0], row.values[0]]).toEqual([w.firstBar, 0])
+    expect(['1D', '1W', '1M']).toContain(w.timeframe)
+  })
+  const UNSAID = 'harness/hist-check-100-rddt-1d-2026-12-23'      // opens on RDDT's listing bar, asserts nothing
+  it('a capture that asserts nothing and opens on that bar starts at the listing', () => {
+    const cap = fixture(UNSAID)
+    expect(cap.history.startsAtBar0).toBe(false)
+    expect(startsAtBar0Holds(cap)).toBe(true)
+  })
+  it.each([
+    ['one bar later', (c) => { c.bars.rows.shift() }],
+    ['another session', (c) => { c.symbol.session = '0400-2000' }],
+    ['another timeframe', (c) => { c.timeframe = '60' }],
+    ['another symbol', (c) => { c.symbol.full_name = 'NYSE:RDDTX' }],
+  ])('⛔ %s: not proved', (_n, edit) => {
+    const cap = JSON.parse(JSON.stringify(fixture(UNSAID)))
+    edit(cap)
+    expect(listingWitnessOf(cap)).toBeNull()
+    expect(startsAtBar0Holds(cap)).toBe(false)
+  })
+  it('⛔ a witness never outweighs the capture\'s own count', () => {
+    const cap = JSON.parse(JSON.stringify(fixture(`harness/${LISTING_WITNESS[0].witness}`)))
+    cap.history = { startsAtBar0: false, why: 'not asserted' }
+    expect(startsAtBar0Holds(cap)).toBe(true)
+    cap.plotValues.rows[0][cap.plotValues.fields.indexOf(barIndexControlRow(cap).id)] = 40
+    expect(startsAtBar0Holds(cap)).toBe(false)
   })
 })
 

@@ -359,10 +359,13 @@ def next_parts(result: Dict[str, Any], answer: Any, with_line: Any, asked: Any =
     ⭐⭐ (2026-12-13) A big ask whose writer listed nothing left out says the parts its program names nowhere
     (`unbuilt_parts`), on the same line and the same press."""
     parts = later_parts(answer)
+    own = bool(parts)                              # the writer's own list, or the door's by name
     if not parts and isinstance(answer, Mapping) and not answer.get("not_built"):
         from api.services import door_reply_facts      # noqa: PLC0415 -- (2026-12-22) the writer's own words count too
         parts = unbuilt_parts(asked, answer.get("source"), door_reply_facts.said_of_parts(result.get("reply"), answer))
         parts = door_reply_facts.named_parts_only(parts, asked)   # never a fragment of pasted code, nor half of a pair
+    from api.services import door_deferred_parts       # noqa: PLC0415 -- (2026-12-22) never a part the build has
+    parts = door_deferred_parts.mended(parts, answer, asked, own)
     if not parts:
         return result
     extra = len(parts) - UNBUILT_MAX

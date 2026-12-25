@@ -222,7 +222,8 @@ def test_a_series_that_is_not_in_SECONDS_refuses_the_TIME_columns_and_only_those
     # `dayopentime`, all read the SAME `t` the original eight do, so a fetch
     # that fails their unit gate fails these too.
     # (2026-11-17) 15 -> 17: `regularhours` and `regularfirst` read the same `t`.
-    assert len(time_derived) == 17, sorted(time_derived)
+    # (2026-12-23) 17 -> 23: `timenow`'s six, the newest bar's own time where no moment is handed in.
+    assert len(time_derived) == 23, sorted(time_derived)
     for name in sorted(exp):
         # ⭐ `False` EXPLICITLY — the same reasoning as the JS twin. Omit it and
         # the four realtime columns blank for want of a tri-state, which is the
@@ -624,13 +625,13 @@ def test_the_wiring_guard_runs_WITHOUT_paying_for_the_lazy_seed(monkeypatch):
     seen = []
     real = compute_clock
 
-    def counted(passed, tf=None, newest_bar_is_forming=None):
+    def counted(passed, tf=None, newest_bar_is_forming=None, moment_ms=None):
         # ⛔ THE STUB'S SIGNATURE TRACKS THE REAL ONE. It shadowed a two-argument
         # `compute_clock`; the tri-state made it three, and a stub that silently
         # dropped the new parameter would raise TypeError from inside the very
         # seam this test is measuring — reading as a regression in the guard.
         seen.append(len(passed))
-        return real(passed, tf, newest_bar_is_forming)
+        return real(passed, tf, newest_bar_is_forming, moment_ms=moment_ms)
 
     monkeypatch.setattr(ai, "compute_clock", counted)
 

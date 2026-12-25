@@ -140,6 +140,20 @@
     ]
    },
    {
+    "name": "line.set_first_point",
+    "params": [
+     "id",
+     "point"
+    ]
+   },
+   {
+    "name": "line.set_second_point",
+    "params": [
+     "id",
+     "point"
+    ]
+   },
+   {
     "name": "line.set_style",
     "params": [
      "id",
@@ -266,6 +280,13 @@
     "params": [
      "id",
      "color"
+    ]
+   },
+   {
+    "name": "label.set_point",
+    "params": [
+     "id",
+     "point"
     ]
    },
    {
@@ -463,6 +484,13 @@
     ]
    },
    {
+    "name": "box.set_bottom_right_point",
+    "params": [
+     "id",
+     "point"
+    ]
+   },
+   {
     "name": "box.set_extend",
     "params": [
      "id",
@@ -560,6 +588,13 @@
     "params": [
      "id",
      "top"
+    ]
+   },
+   {
+    "name": "box.set_top_left_point",
+    "params": [
+     "id",
+     "point"
     ]
    },
    {

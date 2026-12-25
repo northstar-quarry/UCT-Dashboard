@@ -58,7 +58,7 @@ export default function DeleteAllModal({ tradeCount, onConfirm, onClose }) {
           <div className={styles.errorBanner}>
             <strong>This cannot be undone.</strong> You will permanently delete{' '}
             <strong>{tradeCount}</strong> trade{tradeCount === 1 ? '' : 's'} from
-            your Journal 2.0. Open Positions are not affected.
+            your Journal 2.0. Open positions are not affected.
           </div>
 
           <label className={styles.field}>

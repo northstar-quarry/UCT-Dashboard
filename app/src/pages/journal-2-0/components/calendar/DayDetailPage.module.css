@@ -14,22 +14,14 @@
 .backLink {
   display: inline-flex;
   align-items: center;
-  padding: 6px 12px;
-  background: var(--bg-hover);
-  border: 1px solid var(--border-accent);
-  border-radius: var(--radius-md);
-  color: var(--text-bright);
-  font-size: 12px;
-  font-weight: 500;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
   text-decoration: none;
   font-family: inherit;
 }
 
-.backLink:hover {
-  background: var(--bg-hover);
-  border-color: var(--ut-gold);
-  color: var(--ut-gold);
-}
+.backLink:hover { color: var(--text); }
 
 .layout {
   display: grid;
@@ -39,12 +31,17 @@
 }
 
 .sidebar {
+  grid-column: 1;
+  grid-row: 1;
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
 .main {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -194,7 +191,6 @@
 .tradesList {
   display: flex;
   flex-direction: column;
-  gap: 6px;
   padding: 12px 14px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
@@ -205,7 +201,7 @@
   font-size: 11px;
   font-weight: 700;
   color: var(--text-muted);
-  margin-bottom: 4px;
+  margin-bottom: 8px;
 }
 
 .tradesEmpty {
@@ -219,10 +215,8 @@
   grid-template-columns: 1fr auto auto;
   align-items: center;
   gap: 8px;
-  padding: 6px 8px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  padding: 7px 0;
+  border-top: 1px solid var(--border);
   font-size: 12px;
 }
 
@@ -310,7 +304,11 @@
 
 @media (max-width: 1024px) {
   .layout { grid-template-columns: minmax(0, 1fr); }
-  .metricsRow { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sidebar, .main { grid-column: auto; grid-row: auto; }
+  .tradesList { display: none; }   /* the table just above names the same trades */
+  /* Seven figures: the first takes two places, so no row ends with one box alone. */
+  .metricsRow { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .metricsRow > :first-child { grid-column: span 2; }
 }
 
 @media (max-width: 640px) {
@@ -339,14 +337,15 @@
 .dayCardBtn {
   padding: 6px 12px;
   font-size: 12.5px;
-  border: 1px solid var(--border, #2a2a2e);
+  font-weight: 600;
+  border: 0;
   border-radius: var(--radius-lg);
-  background: var(--surface-1, #101013);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text, #e8e6e1);
   cursor: pointer;
 }
 
-.dayCardBtn:hover { border-color: #dcbb5e; color: var(--accent); }
+.dayCardBtn:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
 .dayCardBtn:disabled { opacity: 0.5; cursor: default; }
 
 .dayCardErr {
@@ -362,7 +361,8 @@
    LAYOUT (padding, font-size, flex, overflow) deliberately does not
    travel. Rail: app/src/styles/tapFloor.test.js. */
 @media (max-width: 1024px) {
-  .backLink {
+  .backLink,
+  .dayCardBtn {
     min-height: var(--tap-min, 44px);
   }
 }

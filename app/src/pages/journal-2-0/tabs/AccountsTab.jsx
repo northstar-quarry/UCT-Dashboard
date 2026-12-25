@@ -16,7 +16,6 @@ import OutOfCard from '../components/OutOfCard'
 import GoalProgress from '../components/accounts/GoalProgress'
 import Milestones from '../components/accounts/Milestones'
 import BrokerConnectionsCard from '../components/BrokerConnectionsCard'
-import { TileCardSkin } from '../../../components/TileCard'
 import { colorHex } from '../lib/accountColors'
 import { BoardPartContext } from '../lib/tabHotkey'
 import { money } from '../../../lib/journal-2-0'
@@ -177,11 +176,11 @@ export default function AccountsTab({ onNewAccount }) {
 
       {/* Brokerage Connection — the canonical broker connect/disconnect + dup
           review home (B6). Self-titled via its own TileCard (UIcon "link" +
-          "Brokerage Connections"), so it stands as its own section without a
+          "Brokerage connections"), so it stands as its own section without a
           redundant stacked header. Self-contained SWR; also rendered in global
           Settings (safe to appear in both). */}
-      {/* On a board the brokerage card is one more card of this page: no gold icon, no coloured edge, no second box. */}
-      <TileCardSkin.Provider value={onBoard ? 'signature' : 'tile'}><BrokerConnectionsCard /></TileCardSkin.Provider>
+      {/* It wears the Journal's own card (JournalLayout's TileCardSkin): no gold icon, no coloured edge, no small caps. */}
+      <BrokerConnectionsCard />
 
       {(accountId != null && account) && (
         <>
@@ -208,7 +207,7 @@ export default function AccountsTab({ onNewAccount }) {
           <li>
             <strong>Switch accounts</strong> with the account button at the top
             of the Journal. Every board follows the one you choose.
-            All Accounts adds them together.
+            All accounts adds them together.
           </li>
           <li>
             <strong>New trades and positions</strong> go to the account you have

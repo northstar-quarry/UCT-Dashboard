@@ -58,7 +58,7 @@ function LayerSwr({ vis, children }) {
   return <SWRConfig value={value}>{children}</SWRConfig>
 }
 
-/** Is `sym` a coin, and its name once the server has said it. By its shape at once; a two-letter one (OPUSD) reads like a
+/** Is `sym` a coin, and its name once the server has said it. By its shape at once; a one-letter one (WUSD) reads like a
  *  stock's ticker, so it is one when the server says so. A stock asks nothing (useCryptoPair). */
 function useCoin(sym) {
   const pair = useCryptoPair(sym)

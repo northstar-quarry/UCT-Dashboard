@@ -242,9 +242,13 @@ def test_CONTROL_admission_is_a_door_not_a_pin(monkeypatch):
     # withheld by `request-other` alone, until 2026-11-19: #2016 admitted `request-other` (closed-bar history), so the
     # server admits pmax-explorer by capability, and the kill list (by source hash, DRAW-1 rule) keeps it off the runtime
     # lane: the host lane draws it and its backtest is refused by name (the census's REQUEST_OTHER_ADMITS).
-    key, missing = ("trailing-take-profit-trailing-stop-loss__41jwaH1ikz",
-                    ["import", "library:jason5480/chrono_utils/7"])
-    assert verdicts[key] == (False, missing), verdicts[key]
-    assert key not in _census_server_admits()
+    # ⚰️ This was trailing-take-profit (`chrono_utils/7`) until engine 149 gave that version its row, and with it every committed
+    # strategy: the control is now one of them importing a version nobody published.
+    from api.services import runtime_definitions as rd
+    src = dict(_committed_strategies())["trailing-take-profit-trailing-stop-loss__41jwaH1ikz"]
+    assert src.count("jason5480/chrono_utils/7") == 1
+    missing = ["import", "library:jason5480/chrono_utils/9999"]
+    got = rd.capability_admitted(src.replace("jason5480/chrono_utils/7", "jason5480/chrono_utils/9999"), persist=False, wait=120.0)
+    assert (got[0], got[1]) == (False, missing), got
     registry = json.loads((ROOT / "api" / "data" / "pine_runtime_allowlist.json").read_text(encoding="utf-8"))
     assert not set(missing) & set(registry["capabilities"]), "a control capability now has a registry row"

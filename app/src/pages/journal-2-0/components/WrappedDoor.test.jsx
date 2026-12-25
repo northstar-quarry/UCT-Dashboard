@@ -4,7 +4,7 @@
 //  5. The current year's door shows from December 1 ET and not in October (the clock is pinned),
 //     and the earlier-years picker comes from GET /api/j2/wrapped/years for the report's account.
 //  6. Every link has an accessible name, and the picker is labelled.
-//  R-T3-T8-R2: every link carries the account the report shows (`_all_` for All Accounts), and the
+//  R-T3-T8-R2: every link carries the account the report shows (`_all_` for All accounts), and the
 //     page it opens reads THAT account, not the Journal's stored pick.
 //
 // The door is mounted through the REAL Report page, so a door that is built but never placed reds.
@@ -72,7 +72,7 @@ describe('the Report page door to Your <year> in trading', () => {
     latchNotebookFlags({ journal_tier3_enabled: false })
     pin('2026-12-15T16:00:00Z')
     renderReport()
-    expect(await screen.findByRole('heading', { name: 'Trading Report' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Trading report' })).toBeTruthy()
     await settle()
     expect(screen.queryByRole('navigation', { name: 'Your trading year' })).toBeNull()
     expect(screen.queryByText(/in trading/)).toBeNull()
@@ -123,13 +123,13 @@ describe('the Report page door to Your <year> in trading', () => {
     years = [2026]
     pin('2026-10-17T16:00:00Z')
     renderReport('')
-    await screen.findByRole('heading', { name: 'Trading Report' })
+    await screen.findByRole('heading', { name: 'Trading report' })
     await settle()
-    expect(yearsCalls()).toEqual(['/api/j2/wrapped/years'])        // All Accounts: no account_id
+    expect(yearsCalls()).toEqual(['/api/j2/wrapped/years'])        // All accounts: no account_id
     expect(screen.queryByRole('navigation', { name: 'Your trading year' })).toBeNull()
   })
 
-  it('an All Accounts report writes `_all_` on every link', async () => {
+  it('an All accounts report writes `_all_` on every link', async () => {
     years = [2026, 2025]
     pin('2026-12-15T16:00:00Z')
     renderReport('?period=ytd')

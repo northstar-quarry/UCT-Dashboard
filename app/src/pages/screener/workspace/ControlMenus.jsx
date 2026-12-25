@@ -6,14 +6,18 @@ import { activeOption, isChanged } from '../focus/rsScreens'
 import focus from '../focus/FocusScreener.module.css'
 import css from './Widgets.module.css'
 
-export default function ControlMenus({ controls, filters, sort, rank = null, onChoose, onReset }) {
+// "Min RS Rating" is "Min RS" where the row is narrow: the word that says no more goes, and only by CSS.
+const labelled = label => { const cut = label.search(/ Rating$/); return cut < 1 ? `${label}:` : <span>{label.slice(0, cut)}<span className={css.spare}>{label.slice(cut)}</span>:</span> }
+
+/** `lastClass`: put on the last one, for what stands beside it. */
+export default function ControlMenus({ controls, filters, sort, rank = null, onChoose, onReset, lastClass = '' }) {
   const spec = { filters, sort, rank }
-  return controls.map(c => {
+  return controls.map((c, i) => {
     const now = activeOption(c, spec)
     const changed = isChanged(c, spec)
     return (
       <Menu key={c.id} label={`${c.label}: ${now?.label || 'Custom'}${changed ? ', changed' : ''}`} width={210} testId={`control-${c.id}`}
-        triggerClassName={`${focus.linkBtn} ${css.pick}`} trigger={<>{c.label}: <b data-changed={changed ? '' : undefined}>{now?.label || 'Custom'}</b></>}>
+        triggerClassName={`${focus.linkBtn} ${css.pick}${lastClass && i === controls.length - 1 ? ` ${lastClass}` : ''}`} trigger={<>{labelled(c.label)} <b data-changed={changed ? '' : undefined}>{now?.label || 'Custom'}</b></>}>
         {c.options.map(o => <MenuItem key={o.id} hint={o.id === now?.id ? '✓' : undefined} onSelect={() => { if (o.id !== now?.id) onChoose(c, o) }}>{o.label}</MenuItem>)}
         {changed && <><MenuDivider /><MenuItem onSelect={onReset}>Reset</MenuItem></>}
       </Menu>

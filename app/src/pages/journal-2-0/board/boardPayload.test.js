@@ -28,6 +28,9 @@ describe('how a figure is written', () => {
     const p = P([['sim_loss_chance', 'pct', 'Chance of a losing 100 trades']], { value: { v1: 0.007, n1: 236, s1: '' } })
     expect(boardFormats(p, 'The next 100 trades').measures[0].label).toBe('Chance of a loss')
     expect(boardFormats(p, 'Odds').measures[0].label).toBe('Chance of a losing 100 trades')
+    const bad = P([['sim_drawdown_bad', 'money', 'Drawdown in a bad stretch']], { value: { v1: -14328, n1: 236, s1: '' } })
+    expect(boardFormats(bad, 'The next 100 trades').measures[0].label).toBe('In a bad stretch')
+    expect(boardFormats(bad, 'Odds').measures[0].label).toBe('Drawdown in a bad stretch')
   })
 })
 

@@ -1,0 +1,12 @@
+//@version=6
+indicator("Hist Check 274", overlay=true, max_boxes_count=20)
+var box b = na
+if bar_index % 3 == 0
+    b := box.new(bar_index, high, bar_index + 1, low)
+if not na(b[3])
+    box.set_right(b[3], bar_index)
+plot(box.all.size(), "boxes alive")
+plot(box.all.size() > 0 ? box.all.first().get_left() : -1, "oldest box bar")
+plot(na(b) ? -1 : b.get_left(), "held box bar")
+plot(na(b[1]) ? -1 : 1, "box held the bar before")
+plot(box.get_left(b[1]), "its bar")

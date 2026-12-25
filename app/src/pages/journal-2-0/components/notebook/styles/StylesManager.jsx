@@ -1,6 +1,6 @@
 // The Journal styles manager (Notebook P1, spec P1.4): Notebook > Styles, and the Settings door.
 // Lists styles by kind; create, edit, duplicate, rename, set as default, soft-delete with Undo; add,
-// rename and delete your own kinds; the one-shot "set Note type from Research Type" offer.
+// rename and delete your own kinds; the one-shot "set Note type from Research type" offer.
 // ⛔ Everything here is a CREATING door: it renders nothing while journalStylesEnabled() is off, and the
 // hook fails closed on the same gate. A note that already holds a style's blocks is never affected.
 // ⛔ Offline (the list came from the saved copy): reading works, every write control is disabled.
@@ -157,7 +157,7 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
   const starter = useStarterPackOffer(open ? data : undefined, open)
   // Round 2, B2: opened at the Plain templates group (`show` 'plain' or 'daily'), its heading is brought into view once
   // everything drawn ABOVE it has arrived: the note-type lists, their "Used in" lines, the starter-pack card and the
-  // Research Type offer. The group's own focus landing scrolls when ITS list answers, which can be before those, and a
+  // Research type offer. The group's own focus landing scrolls when ITS list answers, which can be before those, and a
   // list arriving above then pushed the heading out of view (1530 px down a 844 px phone screen). Once per ask, and
   // not at all when focus has already left the group (the member moved on). scrollIntoView scrolls every scrolling
   // ancestor: the sheet's body on a phone, the dialog's on a desktop.
@@ -191,7 +191,7 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
   const [renaming, setRenaming] = useState(null)        // { id, name }
   const [confirmKind, setConfirmKind] = useState(null)  // id of the kind a Delete is waiting on
   // Focus ENTERS the dialog through its first tabbable control (the Sheet's Close button, as the
-  // Keyboard Shortcuts dialog does), so NVDA says "Journal styles dialog": focused on the Sheet's panel
+  // Keyboard shortcuts dialog does), so NVDA says "Journal styles dialog": focused on the Sheet's panel
   // itself it spoke the name with no role (NVDA row 28, 2026-10-14, production). NOT the title heading:
   // a tabIndex=-1 element is outside useFocusTrap's list, so a first Shift+Tab escaped the modal. The
   // Sheet only focuses its panel when nothing inside already has focus, so this wins its frame.
@@ -573,8 +573,8 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
         )}
 
         {showOffer && (
-          <section className={styles.notice} aria-label="Set Note type from Research Type">
-            <span>{`You have ${plural(offer.total, 'note', 'notes')} with a Research Type. Set their Note type to match?`}</span>
+          <section className={styles.notice} aria-label="Set Note type from Research type">
+            <span>{`You have ${plural(offer.total, 'note', 'notes')} with a Research type. Set their Note type to match?`}</span>
             <button type="button" className={styles.btn} onClick={applyOffer} disabled={locked}>Set note types</button>
             <button type="button" className={styles.btn} onClick={notNow}>Not now</button>
           </section>

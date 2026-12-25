@@ -1037,6 +1037,40 @@ def test_a_follower_never_runs_it(env, monkeypatch, role, runs):
     assert len(started) == runs
 
 
+@pytest.mark.parametrize("server, raw, runs", [
+    ("web", None, False), ("web", "", False),                       # the default there: no report nobody reads
+    ("web", "dry", True), ("web", "1", True),                       # asked for by name, or it writes
+    ("bars-api", None, True), ("worker", None, True)])
+def test_on_web_a_report_only_pass_runs_only_when_asked_for(env, monkeypatch, server, raw, runs):
+    """2026-12-24: web's report-only passes took half a core for 24 minutes after each morning release, in one turn of
+    the background lane. The LOOP is run here, one round of it, so the answer is what is started, not what `wanted` says."""
+    from api.services import bars_api_roles, bars_cpu_pin, bars_daily_phantom, bars_daily_settle, bars_late_volume
+    ran, loop = [], []
+    for job in (bars_daily_phantom, bars_daily_settle):
+        monkeypatch.delenv(job.ENV, raising=False)
+        if raw is not None:
+            monkeypatch.setenv(job.ENV, raw)
+        monkeypatch.setattr(job, "tick", lambda now, n=job.__name__: ran.append(n.rsplit(".", 1)[-1]))
+    monkeypatch.setattr(bars_late_volume, "tick", lambda now: None)
+    monkeypatch.setattr(dh, "due", lambda now: False)
+    monkeypatch.setattr(bars_api_roles, "role", lambda: "leader")
+    monkeypatch.setattr(bars_cpu_pin, "background_thread",
+                        lambda f, name: type("T", (), {"start": lambda self: loop.append(f)})())
+    monkeypatch.setitem(dh._server, "building", None)
+
+    class Stop(BaseException):
+        pass
+
+    def nap(s):
+        if s == 60:
+            raise Stop                                              # the end of one round
+    monkeypatch.setattr(dh.time, "sleep", nap)
+    dh.start(server)
+    with pytest.raises(Stop):
+        loop[0]()
+    assert ran == (["bars_daily_phantom", "bars_daily_settle"] if runs else [])
+
+
 def test_the_status_names_it():
     assert bls.status()["daily_holes"]["mode"] in ("off", "dry", "on")
 

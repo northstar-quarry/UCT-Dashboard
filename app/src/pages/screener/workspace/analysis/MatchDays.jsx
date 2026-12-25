@@ -88,7 +88,7 @@ function Timeline({ about, days: all, live, moves, size }) {
   const keys = e => {
     const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]
     const next = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : by ? (at < 0 ? all.length - 1 : Math.max(0, Math.min(all.length - 1, at + by))) : null
-    if (next !== null) { e.preventDefault(); setOver(all[next].d) } else if (e.key === 'Enter' && seen) { e.preventDefault(); go(seen) }
+    if (next !== null) { e.preventDefault(); e.stopPropagation(); setOver(all[next].d) } else if (e.key === 'Enter' && seen) { e.preventDefault(); go(seen) }
   }
   const bar = (d, i, v, kind) => v > 0 && (
     <path key={`${d.d}${kind}`} data-day={d.d} className={css.stick} data-kind={kind} data-on={i === mine ? '' : undefined} data-over={i === at ? '' : undefined}

@@ -352,6 +352,151 @@ def _attach_context(source: str, date: str | None, events: list) -> None:
         c.close()
 
 
+# ── the PNG card ──────────────────────────────────────────────────────────
+# Owner call 2026-12-20, after three Discord test posts: the monospace code block
+# is the wrong container. ~40 usable characters, 8 ANSI colours that cannot reach
+# the product gold, and a grey box around every section. This card renders through
+# darkpool_eod.render_card, so BOTH dark-pool surfaces share one design language,
+# one palette and one font stack. Fewer rows on purpose: a Discord card is a
+# glance, and the dashboard holds the rest.
+# ⛔ SIZED FOR DISCORD, NOT FOR DISK. Discord shows an inline attachment at 550px
+# wide, so the 1150-wide first cut landed as an illegible strip: a few rows deep,
+# downscaled 0.48, 15pt type reading as 7pt. Narrower card + bigger type survives
+# that. WINDOW is the column that paid for it; `at/after close` already carries
+# the timing that matters and the dashboard holds the exact span.
+_CARD_W, _CARD_FS = 820, 1.3
+# An ALERT shows a handful of names; the dashboard holds the session.
+_CARD_SINGLES, _CARD_ETFS, _CARD_MAX = 4, 3, 6
+_CARD_COLS = [
+    ("ticker", "TICKER", 62, "l"), ("notional", "NOTIONAL", 240, "r"),
+    ("pctadv", "% ADV", 318, "r"), ("where", "WHERE", 516, "r"),
+    ("prints", "PRINTS", 600, "r"), ("mech", "MECHANISM", 618, "l"),
+]
+_CARD_EXC, _CARD_HVY, _CARD_ETF = 6, 5, 3
+
+
+def _card_rows(events: list[dict]) -> list[dict]:
+    out = []
+    for e in events:
+        out.append({
+            "t": e.get("ticker"), "n": e.get("notional"),
+            "pctADV": e.get("pct_adv") or 0, "isRecord": bool(e.get("_star")),
+            "where": _fmt_where(e), "prints": e.get("prints") or 0,
+            "window": _fmt_window(e),
+            "mech": "at/after close" if e.get("_close") else "",
+        })
+    return out
+
+
+def build_card(events: list[dict], records: dict) -> tuple:
+    """(png_bytes, caption) for the intraday alert.
+
+    ⛔ NO RESTATEMENT IN THE CAPTION, owner call 2026-12-24. Discord already
+    prints "UCT Intelligence · Dark Pool" above the attachment, so a caption
+    headed "Unusual dark blocks — intraday" followed by "1 broad ETF/index block
+    · $660M" said the same thing a THIRD time before a single number. The caption
+    now carries only what a PNG cannot: the link, and the searchable ticker line.
+    """
+    from api.darkpool_alert_card import render_alert_card
+    from api.darkpool_eod import _fmt_n, ticker_search_line
+    close_floor = _close_pct_floor()
+    for e in events:
+        rec = records.get((e.get("ticker") or "").upper())
+        e["_star"] = bool(rec and (e.get("notional") or 0) >= rec)
+        e["_close"] = (e.get("close_pct") or 0) >= close_floor
+
+    by_pct = lambda x: x.get("pct_adv") or 0  # noqa: E731
+    singles = sorted([e for e in events if not e.get("is_etf")], key=by_pct, reverse=True)
+    etfs = sorted([e for e in events if e.get("is_etf")], key=by_pct, reverse=True)
+    loud = [e for e in singles if by_pct(e) >= _HEAVY_PCT]
+    notable = [e for e in singles if by_pct(e) < _HEAVY_PCT]
+
+    shown = (loud[:_CARD_SINGLES] + etfs[:_CARD_ETFS])[:_CARD_MAX]
+    entries = []
+    for e in shown:
+        n = e.get("prints") or 0
+        entries.append({
+            "ticker": e.get("ticker"), "notional": e.get("notional"),
+            "pct_adv": by_pct(e), "star": e.get("_star"),
+            "tier_label": "BROAD ETF" if e.get("is_etf") else None,
+            "where": _fmt_where(e),
+            "prints": f"{n} print{'' if n == 1 else 's'}" if n else "",
+            "mech": "at/after close" if e.get("_close") else "intraday",
+        })
+
+    closed = [e for e in events if e.get("_close")]
+    flat = [e for e in events
+            if (e.get("prints") or 0) > 1 and e.get("lo") is not None
+            and e.get("hi") is not None and abs(e["hi"] - e["lo"]) < 0.005]
+    total = sum((e.get("notional") or 0) for e in events)
+    n_close = sum((e.get("notional") or 0) for e in closed)
+
+    note = ""
+    if events and len(closed) * 2 >= len(events) and len(closed) >= 3:
+        note = (f"{len(closed)} of {len(events)} names put \u2265{close_floor:.0f}% of "
+                f"their size through at/after the close")
+        if flat:
+            note += f", {len(flat)} at one price"
+        note += ". Index rebalance, not accumulation."
+
+    tail = []
+    hidden = len(loud) - len(loud[:_CARD_SINGLES]) + len(etfs) - len(etfs[:_CARD_ETFS])
+    if hidden > 0:
+        tail.append(f"+{hidden} more at or above {_HEAVY_PCT:.0f}% ADV")
+    if notable:
+        tail.append(f"+{len(notable)} below {_HEAVY_PCT:.0f}% ADV "
+                    f"\u00b7 {_fmt_n(sum((e.get('notional') or 0) for e in notable))}")
+
+    png = render_alert_card(entries, _card_date(events), note=note,
+                            split=(n_close, total),
+                            footer_note="   \u00b7   ".join(tail), kind="BLOCKS")
+
+    # ⛔ NO URL, owner call 2026-12-24. The caption is now ONLY the
+    # searchable ticker line, which exists because Discord search
+    # cannot read a PNG. Everything else was restatement.
+    line = ticker_search_line([e["ticker"] for e in (loud + etfs + notable)])
+    caption = line if line else ""
+    return png, caption
+
+
+def _card_date(events: list[dict]) -> str:
+    """`December 18, 2026 · blocks through 16:32 ET` — the session and how far the
+    tape runs, from the events themselves so a backfill card dates itself right."""
+    # ⚠️ COMPACT ON PURPOSE. Title + subtitle + date share one line and the card
+    # is 820 wide, so "December 23, 2026" ran off the edge. Mon-name + day fits.
+    from datetime import datetime
+    day = next((e.get("date") for e in events if e.get("date")), "")
+    txt = ""
+    if day:
+        try:
+            txt = datetime.strptime(str(day).strip(), "%m/%d/%Y").strftime("%b %-d")
+        except (ValueError, TypeError):
+            try:
+                txt = datetime.strptime(str(day).strip(), "%m/%d/%Y").strftime("%b %d")
+            except (ValueError, TypeError):
+                txt = str(day)
+    # ⛔ DATE ONLY, no time. Measured at 820 wide: the title band leaves ~110px
+    # after "UCT Intelligence · Blocks", which is about eight characters. The
+    # session's last print time goes in the CAPTION, where text is free.
+    return txt
+
+
+def _post_card(png: bytes, caption: str) -> bool:
+    """Post the rendered card. The embed stays behind this as a FALLBACK: a card is
+    the nicer surface but PIL, a font or an asset can fail, and an alert that does
+    not fire is worse than an ugly one."""
+    from api.darkpool_eod import _webhook, _post_discord_image
+    wh = _webhook()
+    if not wh:
+        return False
+    try:
+        ok, _ = _post_discord_image(wh, png, caption, filename="dark_pool_blocks.png")
+        return bool(ok)
+    except Exception as e:  # noqa: BLE001
+        log.warning("[darkpool-bigblock] card post failed: %s", e)
+        return False
+
+
 def _post_embed(embed: dict) -> bool:
     from api.darkpool_eod import _webhook
     wh = _webhook()
@@ -464,22 +609,23 @@ def _heavy_cap() -> int:
 
 def _dashboard_url() -> str:
     return os.getenv("DARKPOOL_ALERT_DASHBOARD_URL",
-                     "https://uctintelligence.com").rstrip("/")
+                     "https://uctintelligence.com/options-flow?view=darkpool").rstrip("/")
 
 
 def _fmt_where(e: dict) -> str:
     """Where the block printed: one price, or lo-hi when the prints spread.
-    `N.NN xK` means K prints crossed at a SINGLE price — the rebalance fingerprint."""
+    `$N.NN xK` means K prints crossed at a SINGLE price — the rebalance fingerprint.
+    Both ends of a zone carry the $, matching the EOD card's PRICE ZONE column."""
     lo, hi, n = e.get("lo"), e.get("hi"), e.get("prints") or 0
     if lo is None or hi is None:
         px = e.get("price")
         try:
-            return f"{float(px):,.2f}"
+            return f"${float(px):,.2f}"
         except (TypeError, ValueError):
             return ""
     if abs(hi - lo) < 0.005:
-        return f"{lo:,.2f}" + (f" x{n}" if n > 1 else "")
-    return f"{lo:,.2f}-{hi:,.2f}"
+        return f"${lo:,.2f}" + (f" x{n}" if n > 1 else "")
+    return f"${lo:,.2f}-${hi:,.2f}"
 
 
 def _fmt_window(e: dict) -> str:
@@ -491,23 +637,26 @@ def _fmt_window(e: dict) -> str:
     return f"{t0 // 60:02d}:{t0 % 60:02d}-{t1 // 60:02d}:{t1 % 60:02d}"
 
 
+# A row MUST fit one line in the Discord embed or the tail wraps onto the next,
+# which is what the first PR #5638 test post did: at ~54 chars the ★ and `close`
+# fell through. Budget is ~40. WINDOW was cut to buy it: `close` already carries
+# the timing story and the full first-to-last window lives on the dashboard.
 def _rows_block(rows: list[dict], widths: tuple) -> str:
-    """A monospace code block: %ADV TICKER NOTIONAL WHERE WINDOW [close] [★].
+    """A monospace code block: %ADV TICKER SIZE WHERE [close] [★], about 40 chars.
     %ADV leads because it is the sort and tier key. Code block = fixed-width
     alignment (the scannability win) at the cost of inline links, which is why the
     ticker isn't a hyperlink here. No colour is possible inside a code block, so
     the at/after-close tag is the plain word `close`."""
     tw, nw, ww = widths
-    head = (f"{'%ADV':>5} {'TICKER':<{tw}} {'NOTIONAL':>{nw}}  "
-            f"{'WHERE':<{ww}}  {'WINDOW':<11}").rstrip()
+    head = f"{'%ADV':>5} {'TICKER':<{tw}} {'SIZE':>{nw}} {'WHERE':<{ww}}".rstrip()
     lines = [head]
     for r in rows:
         tail = " close" if r.get("_close") else ""
         if r.get("_star"):
             tail += " ★"
         lines.append(
-            (f"{(r.get('pct_adv') or 0):>4.0f}% {r['ticker']:<{tw}} {r['_ntl']:>{nw}}  "
-             f"{r['_where']:<{ww}}  {r['_win']:<11}{tail}").rstrip())
+            (f"{(r.get('pct_adv') or 0):>4.0f}% {r['ticker']:<{tw}} "
+             f"{r['_ntl']:>{nw}} {r['_where']:<{ww}}{tail}").rstrip())
     return "```\n" + "\n".join(lines) + "\n```"
 
 
@@ -540,7 +689,7 @@ def _build_embed(events: list[dict], records: dict, now_iso: str) -> dict:
     # with the data rows underneath it.
     widths = (
         max([len("TICKER")] + [len(e["ticker"]) for e in rendered]),
-        max([len("NOTIONAL")] + [len(e["_ntl"]) for e in rendered]),
+        max([len("SIZE")] + [len(e["_ntl"]) for e in rendered]),
         max([len("WHERE")] + [len(e["_where"]) for e in rendered]),
     )
 
@@ -659,8 +808,15 @@ def _flush_due(force: bool = False) -> int:
                 records = record_notionals([e["ticker"] for e in events])
             except Exception:  # noqa: BLE001
                 records = {}
-            embed = _build_embed(events, records, datetime.now(timezone.utc).isoformat())
-            if not _post_embed(embed):
+            png = caption = None
+            try:
+                png, caption = build_card(events, records)
+            except Exception:  # noqa: BLE001
+                log.warning("[darkpool-bigblock] card render failed, posting the "
+                            "text embed instead", exc_info=True)
+            posted = _post_card(png, caption) if png else _post_embed(
+                _build_embed(events, records, datetime.now(timezone.utc).isoformat()))
+            if not posted:
                 return 0               # post failed → leave rows pending, retry next poll
             now = datetime.now(timezone.utc).isoformat()
             c.executemany(

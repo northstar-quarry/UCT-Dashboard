@@ -1,0 +1,11 @@
+//@version=6
+indicator("Hist Check 286", overlay = false)
+// a variable called `timeframe` beside the built-in namespace of that name
+timeframe = input.timeframe("W", "Period")
+string other = timeframe.isintraday ? "1D" : timeframe.period
+plot(request.security(syminfo.tickerid, timeframe, high), "a1")
+plot(timeframe.change(timeframe) ? 1 : 0, "a2")
+plot(timeframe.in_seconds(timeframe), "a3")
+plot(timeframe.multiplier + (other == "1D" ? 10 : 0), "a4")
+f(string timeframe) => (timeframe.isdaily ? 10 : 0) + str.length(timeframe)
+plot(f("AB"), "a5")
