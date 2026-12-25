@@ -98,9 +98,9 @@ describe('the typical-price adapters', () => {
     // (vendor-measured identical, `groupb-round-max-vwap-spy-1d-2026-09-10.json`).
     // ⭐ 2026-10-02 (H3): another BAR PRICE is `vwapOf(source)` — the same
     // accumulator, graded on `vw-clock-vwap-spy-5-ext-2026-09-28`
-    // (`vendorHarness.h3VwapSource`). A COMPUTED source still refuses.
+    // (`vendorHarness.h3VwapSource`), and since engine 154 a computed source (`hist-check-603`).
     expect(formulaOf(screen('close > ta.vwap(hlc3)'))).toBe('close > vwap() ? 1 : 0')
     expect(formulaOf(screen('close > ta.vwap(close)'))).toBe('close > vwapOf(close) ? 1 : 0')
-    expect(screen('close > ta.vwap(ta.sma(close, 5))').ok).toBe(false)
+    expect(formulaOf(screen('close > ta.vwap(ta.sma(close, 5))'))).toBe('close > vwapOf(sma(close, 5)) ? 1 : 0')
   })
 })

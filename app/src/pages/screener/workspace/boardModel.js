@@ -18,6 +18,7 @@ import { planPlacement } from '../../charts/placement/place'
 import { fillGaps } from '../../charts/placement/arrange'
 import { BASE_GROUPS, EXTRA_GROUPS, NOT_LINKED } from '../../charts/colorGroups'
 import { closeWidgetTab } from '../../charts/widgetTabs'
+import { redrawn } from './presets'
 
 export const WORKSPACE_PREF = 'screener_workspace'
 // A tablet keeps boards of its own: arranging the tablet must never disturb the desktop.
@@ -145,7 +146,7 @@ const widgetIds = board => new Set(board.widgets.map(w => w.id))
 function cleanBoard(b, types) {
   if (!isObj(b) || !idOk(b.id, 'b-')) return null
   const name = text(b.name, MAX_NAME)
-  return name ? { id: b.id, name, preset: typeOk(b.preset) ? b.preset : null, changed: b.changed === true, widgets: cleanWidgets(b.widgets, types) } : null
+  return name ? redrawn({ id: b.id, name, preset: typeOk(b.preset) ? b.preset : null, changed: b.changed === true, widgets: cleanWidgets(b.widgets, types) }) : null
 }
 
 // A preset as a board: `{ id, name, widgets: [{ type, x, y, w, h, color?, title?, opts? }] }`.

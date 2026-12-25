@@ -212,6 +212,8 @@ export function probeRuntimeProgram(source, { objectsInRun = false } = {}) {
     // member door can prove every host create site has the same call in the run.
     objectSites: (program.objectOps || []).filter((o) => typeof o.site === 'string')
       .map((o) => ({ site: o.site, fn: o.fn })),
+    // ⭐ ENGINE 152 — …and those in an arm a settled test leaves out: calls the run read and never makes
+    ...((built.diagnostics || {}).objectSitesLeftOut ? { objectSitesLeftOut: built.diagnostics.objectSitesLeftOut } : {}),
     // ⭐⭐ W9-T11 — the program holds a strategy broker (only when the broker gate is on:
     // `buildRuntimeIr` retries into broker mode only then), so the member door stamps the
     // document `STRATEGY_WINDOW_HISTORY`.
@@ -476,7 +478,7 @@ function runKey(def, ctx, withSupply = true) {
 function requestSupplyKey(compute, ctx) {
   const plain = requestSeriesKey(compute, ctx)
   // ⭐⭐ and a script that reads lists of intraday bars: those bars (`requestSupply.js::listRead`)
-  if (!lowerTfServingEnabled() || !/\brequest\.security_lower_tf\b/.test(String((compute && compute.source) || ''))) return plain
+  if (!lowerTfServingEnabled() || !/\bsecurity(?:_lower_tf)?\b/.test(String((compute && compute.source) || ''))) return plain
   return `${plain}|ltf${lowerTfSignature({ meta: { lowerTf: Object.keys(LOWER_TF_SOURCE) } }, ctx && ctx.lowerTf)}`
 }
 function requestSeriesKey(compute, ctx) {
@@ -1539,6 +1541,8 @@ function factsSessionFor(factsKey, sessionKey, ir, source) {
  *  requests), only across a supply that agrees (`acrossSupplyBlocked`). */
 export function resumableFrom(prev, rows, program, supply = null) {
   if (!prev || !prev.checkpoint) return { why: 'no checkpoint' }
+  // (a list a request handed back may have been changed since: the requested bar's own copy is no part of a checkpoint)
+  if ((program.requests || []).some((r) => r.held && r.held.includes('object'))) return { why: 'a request that hands back a list' }
   const cp = prev.checkpoint
   if (cp.bar >= rows.length) return { why: 'fewer bars than the checkpoint' }
   if (!sameRowsTo(prev.rows, rows, cp.bar)) return { why: 'the bars before the checkpoint changed' }
@@ -1954,9 +1958,15 @@ function realtimeDecision(e, bar, rows, forming, lastConfirmed) {
   if (seen) return { from: seen.start, record: null, isNew: seen.first === true }
   return { from: e.end, record: { confirmed: confirmedNow, first: false, sig }, isNew: false }
 }
-/** The run's `varip` slots (top-level persists declared `varip`). */
-const varipSlotsOf = (ir) => (ir.slots || []).filter((sl) => sl && sl.varip === true && sl.owner === null && sl.kind === SLOT.PERSIST)
-  .map((sl) => sl.index)
+/** The run's `varip` cells: the script's own, and (engine 154) one for each call of a function that declares one, each call keeping its
+ *  own as with `var` (`callPaths.js` gives every path of calls its block). */
+const varipSlotsOf = (ir) => {
+  const kept = (ir.slots || []).filter((sl) => sl && sl.varip === true && sl.kind === SLOT.PERSIST)
+  const own = kept.filter((sl) => sl.owner === null).map((sl) => sl.index)
+  if (own.length === kept.length) return own
+  const inCalls = (ir.callSites || []).flatMap((cs) => (cs.idle ? [] : kept.filter((sl) => sl.owner === cs.fn).map((sl) => cs.persistBase + sl.index)))
+  return [...new Set([...own, ...inCalls])]
+}
 /** ⭐ Does a run keep a realtime ledger: it declares a `varip` or reads `barstate.isnew`. ONE predicate, read by
  *  `realtimeRun` and by the facts resume (`factsSessionFor`), which never serves a run that keeps one. */
 const keepsLedger = (varip, source) => varip.length > 0 || readsIsNew(source)
@@ -2587,19 +2597,6 @@ function computeRuntimeColumnsOnce(def, rows, ctx, opts = {}) {
       value: Object.freeze({ bar: rows.length - 1, codes: [...reqSupply.codes], sentences: [...reqSupply.sentences],
         keys: newestHeld.keys === null ? null : Object.freeze([...newestHeld.keys]) }) })
   }
-  // ⭐⭐ RULING-ISNEW-CLOSED (2026-12-11) — `barstate.isnew` is the clock column `isnew`: 1 on history, BLANK on the
-  // newest bar (RULING-0927's reason: there the vendor's value is its own `ishistory`, which our inputs cannot tell).
-  // ⛔ A blank bool reads FALSE in a condition on this lane, so the column alone would answer the newest bar as 0 —
-  // a guess. So a run that reads it withholds its WHOLE newest bar, by name: every column and every drawing.
-  const isnewHeld = rows.length > 0 && readsIsNew(compute.source)
-  if (isnewHeld) {
-    for (const k of Object.keys(out)) if (out[k] && out[k].length === rows.length) out[k][rows.length - 1] = NaN
-    const prior = out[RUNTIME_REQUEST_WITHHELD_KEY] || null
-    Object.defineProperty(out, RUNTIME_REQUEST_WITHHELD_KEY, { enumerable: false, configurable: true,
-      value: Object.freeze({ bar: rows.length - 1,
-        codes: [...(prior ? prior.codes : []), RUNTIME_ISNEW_NEWEST_CODE],
-        sentences: [...(prior ? prior.sentences : []), RUNTIME_ISNEW_NEWEST_SENTENCE], keys: null }) })
-  }
   Object.defineProperty(out, RUNTIME_INCREMENTAL_KEY, { enumerable: false, configurable: true,
     value: { resumedFrom: Number.isInteger(res.resumedFrom) ? res.resumedFrom : null,
       why: resumeFrom ? null : resumable.why, ranBars: rows.length - (resumeFrom ? resumeFrom.bar + 1 : 0),
@@ -2630,8 +2627,7 @@ function computeRuntimeColumnsOnce(def, rows, ctx, opts = {}) {
     // drawing (a last-bar label would carry that read), and says why
     const held = newestHeld && newestHeld.keys === null
       ? { status: 'WITHHELD', guard: reqSupply.codes[0] || 'runtime:request', reason: reqSupply.sentences[0] || '' }
-      : isnewHeld ? { status: 'WITHHELD', guard: RUNTIME_ISNEW_NEWEST_CODE, reason: RUNTIME_ISNEW_NEWEST_SENTENCE }
-        : null
+      : null
     withRuntimeObjects(out, held || { ...fin, pineVersion: Number.isFinite(program.version) ? program.version : null })
   }
   return out
@@ -2650,11 +2646,6 @@ export function brokerBarTimes(rows, tf) {
 /** ⭐ RS RATING L5 — where a run's newest-bar request withholding rides (non-enumerable): `{bar, codes, sentences,
  *  keys}`, `keys` the plot keys blanked on that bar, or `null` when every column (and every drawing) was. */
 export const RUNTIME_REQUEST_WITHHELD_KEY = '__runtimeRequestWithheld'
-/** ⭐⭐ RULING-ISNEW-CLOSED — the code and sentence a run reading `barstate.isnew` withholds its newest bar under. */
-export const RUNTIME_ISNEW_NEWEST_CODE = 'runtime:isnew-newest'
-export const RUNTIME_ISNEW_NEWEST_SENTENCE = '`barstate.isnew` on the newest bar is not known: TradingView answers it '
-  + 'from whether it still holds that bar live, which this chart is not told (RULING-0927), so that bar is left blank'
-
 /** ⭐⭐ HTF-NEWEST-NARROW (2026-11-19) — which outputs a run blanks on its newest bar for the request sites that
  *  cannot know it: `{keys: [plot keys]}` (the union of each site's `newestReach.withheld`), or `{keys: null}` (every
  *  column and every drawing) when any such site carries no reach or a refused one. `outputs` is plot key -> index. */

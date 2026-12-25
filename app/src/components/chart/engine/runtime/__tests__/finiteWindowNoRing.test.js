@@ -31,6 +31,8 @@ function run(src) {
   return { out: Array.from(r.outputs[0], (v) => (Number.isNaN(v) ? null : v === 0 ? 0 : v)), program }
 }
 const HEAD = '//@version=6\nindicator("t")\nshow = input.bool(true)\nvar int k = 0\nk := k % 4 + 1\n'
+// (engine 153 keeps a history for a call in a block of the main program; inside a function it is still in place, with none)
+const inFunction = (call) => `${HEAD}f(s, k) =>\n    r = 0.0\n    if show\n        r := ${call}\n    r\nplot(f(low, k))\n`
 const inPlace = (call) => `${HEAD}float x = na\nif show\n    x := ${call}\nplot(x)\n`
 const atRoot = (call) => `${HEAD}x = ${call}\nplot(x)\n`
 const VAR_LOW = 'var float y = 0.0\ny := low\n'
@@ -38,10 +40,14 @@ const VAR_HIGH = 'var float y = 0.0\ny := high\n'
 const K = Array.from({ length: N }, (_, i) => (i % 4) + 1)
 
 describe('the in-place window holds no ring, so these programs have none at all (the shape this rail is about)', () => {
-  it('ta.lowest(low * 1, k) in an `if` arm: no history slot, one per-bar window', () => {
-    const { program } = run(inPlace('ta.lowest(low * 1, k)'))
+  it('ta.lowest(s * 1, k) in the `if` arm of a function: no history slot, one per-bar window', () => {
+    const { program, out } = run(inFunction('ta.lowest(s * 1, k)'))
     expect(program.history.length).toBe(0)
     expect(program.windows.map((w) => w.dynamic === true)).toEqual([true])
+    expect(out).toEqual(run(atRoot('ta.lowest(low * 1, k)')).out)
+    const fixed = run(inFunction('ta.lowest(s * 1, 3)'))
+    expect(fixed.program.history.length).toBe(0)
+    expect(fixed.out).toEqual([null, null, 93, 92, 91, 90, 89, 88, 87, 86, 85, 84])
   })
 })
 
@@ -64,8 +70,7 @@ describe('the libraries agent\'s repro: a per-bar length', () => {
 
 describe('a FIXED length through the VM (an in-place source over a variable): it read `na` on every bar', () => {
   it('ta.lowest(y * 1, 3): `na` on bars 0 and 1, then the 3-bar low', () => {
-    const { out, program } = run(VAR_LOW.replace(/^/, HEAD) + 'float x = na\nif show\n    x := ta.lowest(y * 1, 3)\nplot(x)\n')
-    expect(program.history.length).toBe(0)
+    const { out } = run(VAR_LOW.replace(/^/, HEAD) + 'float x = na\nif show\n    x := ta.lowest(y * 1, 3)\nplot(x)\n')
     expect(out).toEqual([null, null, 93, 92, 91, 90, 89, 88, 87, 86, 85, 84])
   })
   it('ta.highestbars(y * 1, 3): counts back in bars from the live bar', () => {

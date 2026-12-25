@@ -56,12 +56,13 @@ MAX_SCRIPT_CALLS = 2
 #: ⭐⭐ (2026-12-11) what a Pine decline is told when the member named Pine (`definition_conversation.asks_for_pine`)
 NAMED_PINE_REPAIR = (
     "The member asked for this IN PINE, so do not decline it for a feature this document does not list: write it in "
-    "Pine with what the document lists. A matrix is one array of rows * columns values, the cell (r, c) at index "
-    "r * columns + c; a map is two arrays, keys and values, kept in step (array.indexof on the keys finds a value); a "
-    "type the member names is your own `type` with its fields, when the document lists types, else parallel arrays. Say "
-    "in `reply`, in one sentence, how the script holds what was named (\"the 5x12 grid is kept as one array of 60 "
-    "cells\"). Answer `unsupported` again only if NO Pine script here can compute what was asked, naming the one part "
-    "that cannot be written.")
+    "Pine with what the document lists. A matrix is written as a Pine matrix (`matrix.new<float>(rows, columns, "
+    "value)` and the functions listed under MATRICES); a map is not in this document, so it is two arrays, keys and values, "
+    "kept in step (array.indexof on the keys finds a value); a type the member names is your own `type` with its "
+    "fields, when the document lists types, else parallel arrays. Say in `reply`, in one sentence, how the script holds "
+    "what was named when it is not the named kind (\"the counts by weekday are kept as two arrays, days and counts\"). "
+    "Answer `unsupported` again only if NO Pine script here can compute what was asked, naming the one part that "
+    "cannot be written.")
 #: The most repair rounds a browser may ask for on one request (the engine's refusal sent back).
 MAX_REPAIR_ROUNDS = 2
 REFUSAL_MAX_ERRORS, REFUSAL_MAX_CHARS = 6, 300
@@ -769,7 +770,10 @@ def edit_text(prior: Optional[Mapping[str, Any]], lane: str, version: str = "5")
     problem = prior.get("problem")
     fix = (f" The script as it stands has this problem, which the changed script must not keep: {problem}."
            if isinstance(problem, str) and problem else "")
-    return f"\n\n<current_script>{dc.escape_json(data)}</current_script> {EDIT_TASK}{tail}{fix}"
+    # (2026-12-22, class 7) a rule over all the lines reaches the line an edit adds (`door_edit_propagation`; JS lane)
+    from api.services import door_edit_propagation as _dep   # noqa: PLC0415
+    fact = f" {_dep.EDIT_FACT}" if lane == "js" and _dep.on() else ""
+    return f"\n\n<current_script>{dc.escape_json(data)}</current_script> {EDIT_TASK}{fact}{tail}{fix}"
 
 
 def kept_text(kept: Optional[str]) -> str:
@@ -850,7 +854,9 @@ def with_kept_line(said: Any, prior: Optional[Mapping[str, Any]], new: Any, trac
     if not prior:
         return str(said or "")
     from api.services import reply_claims
-    dropped = reply_claims.dropped_settings_line(prior.get("source"), new)   # (2026-12-13) a setting lost is said
+    dropped = reply_claims.dropped_settings_line(prior.get("source"), new, said)   # (2026-12-13) a setting lost is said
+    if isinstance(trace, dict) and dropped != reply_claims.dropped_settings_line(prior.get("source"), new, None, master=True):
+        trace["dropped_line_clean"] = True        # (2026-12-24) `door_dropped_settings` changed the line
     if dropped and dropped not in str(said or ""):
         said = said_with_line(said, dropped, cap)
     kept, total = kept_lines(prior.get("source"), new)
@@ -1466,8 +1472,9 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if declined:
             # ⭐⭐ (2026-12-11, 600-idea dev set A, lane L "lane not honoured": lane_specific-003/-005/-006/-008) A MEMBER
             # WHO NAMES PINE GETS PINE WHEREVER THIS ENGINE CAN HOLD IT. "Build it in Pine with a matrix ..." and "use a
-            # map in Pine ..." were declined here (the assistant's Pine document lists no matrix or map: matrices run for a member's own
-            # pasted script since engine 133, `pine_authoring.NOT_FOR_THE_ASSISTANT`, maps not yet) and answered in JavaScript.
+            # map in Pine ..." were declined here (the assistant's Pine document listed no matrix or map; it lists matrices since
+            # engine 133; maps run for a member's own pasted script since engine 145 and are not in it yet) and answered in
+            # JavaScript.
             # One repair, inside this turn's call limit: the member named Pine, so build it with what the document
             # lists (`NAMED_PINE_REPAIR`); a second decline stands and is handed on as before.
             from api.services import data_catalogue

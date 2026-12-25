@@ -1,0 +1,45 @@
+//@version=5
+indicator("Hist Check 610", overlay = false, max_lines_count = 100, max_labels_count = 100)
+gone(line[] a) => line.delete(array.pop(a))
+gone(label[] a) => label.delete(array.pop(a))
+gone(int[] a) => array.pop(a)
+gone(float[] a) => array.pop(a)
+gone(string[] a) => array.pop(a)
+add(arr, val, most) =>
+    array.unshift(arr, val)
+    if array.size(arr) > most
+        gone(arr)
+    arr
+var ls = array.new_line()
+var lb = array.new<label>()
+var fs = array.new_float()
+var ns = array.new_int()
+var ts = array.new_string()
+if bar_index % 50 == 0
+    add(ls, line.new(bar_index, low, bar_index + 5, low), 3)
+if bar_index % 40 == 0
+    add(lb, label.new(bar_index, high, "x"), 4)
+add(fs, close, 5)
+add(ns, bar_index, 6)
+add(ts, str.tostring(bar_index), 7)
+plot(array.size(line.all), "b1")
+plot(array.size(label.all), "b2")
+plot(array.size(fs) * 100 + array.size(ns) * 10 + array.size(ts), "b3")
+plot(array.get(fs, array.size(fs) - 1), "b4")
+plot(array.get(ns, array.size(ns) - 1), "b5")
+plot(str.tonumber(array.get(ts, array.size(ts) - 1)), "b6")
+s(float v) => 1
+s(int v) => 2
+s(bool v) => 3
+plot(s(close) + s(bar_index) * 10 + s(close > open) * 100, "c1")
+w(int[] a) => 1
+w(float[] a) => 2
+plot(w(array.new_int(1, 1)) + w(array.new_float(1, 1)) * 10 + w(array.from(1, 2)) * 100 + w(array.from(1, 2.5)) * 1000, "c2")
+type box1
+    float top
+    string nm
+p(box1 b) => b.top
+p(float b) => b * 2
+var box1 bx = box1.new(5.0, "n")
+bx.top := close
+plot(p(bx) + p(bx.top), "d1")

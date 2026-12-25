@@ -8,8 +8,14 @@
  *     "Seen by member", and "Send and resolve" in one step;
  *   - the measured first-reply time and what members rated us;
  *   - feedback that can be answered: a reply opens a conversation in the member's Support page and emails them.
+ *
+ * 2026-12-23: the open conversation lives in the URL (/admin?section=support&t=<ticket id>), so the morning digest and
+ * the Discord notices can link straight to it; the card leads with who is waiting on us and the share of conversations
+ * answered within one business day; and "Send today's digest now" posts the digest by hand. Feedback that needs no
+ * answer (a thank-you, a note) is put aside with "No reply needed": until then it counts as new, here and in the digest.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import UIcon from '../ui/UIcon'
 import Select from '../ui/Select'
 import Textarea from '../ui/Textarea'
@@ -30,10 +36,16 @@ const FILTERS = [
   { key: 'resolved', label: 'Resolved' },
 ]
 
-/** "12m", "3h", "2d": how long since a server stamp. */
+// Ticket ids are UUIDs. `?t=` comes from a link, so anything else is treated as a conversation that does not exist.
+const TICKET_ID = /^[A-Za-z0-9-]{1,64}$/
+const DIGEST_FAILED = 'It didn’t send. Try again.'
+const NOT_FOUND = Symbol('no such conversation')
+
+/** "12m", "3h", "2d": how long since a server stamp. Nothing for no stamp or one that does not parse. */
 export function waitedFor(stamp, now = Date.now()) {
-  const t = parseServerTime(stamp)
-  if (t == null || Number.isNaN(t)) return ''
+  if (!stamp) return ''
+  const t = parseServerTime(stamp).getTime()
+  if (Number.isNaN(t)) return ''
   const min = Math.max(1, Math.round((now - t) / 60000))
   if (min < 60) return `${min}m`
   if (min < 48 * 60) return `${Math.round(min / 60)}h`
@@ -42,8 +54,27 @@ export function waitedFor(stamp, now = Date.now()) {
 
 /** A wait past a day reads late (the same line the Admin overview draws). */
 export function isLongWait(stamp, now = Date.now()) {
-  const t = parseServerTime(stamp)
-  return t != null && now - t > 24 * 3600e3
+  if (!stamp) return false
+  const t = parseServerTime(stamp).getTime()
+  return !Number.isNaN(t) && now - t > 24 * 3600e3
+}
+
+/** "Answered within one business day: 62% (8 of 13, last 90 days)". Nothing when the server has no number to give. */
+export function onTimeLine(onTime) {
+  if (!onTime || !onTime.total) return ''
+  return `Answered within one business day: ${onTime.pct}% (${onTime.answered_in_time} of ${onTime.total}, last 90 days)`
+}
+
+/** What a sent digest says: only where it really went. Nothing when it reached neither place. */
+export function digestResultLine(result) {
+  const discord = Boolean(result?.discord)
+  const phone = Number(result?.pushed) > 0
+  // The server knows a notification was handed to the push service, not that a phone showed it: an admin with
+  // notifications off gets none, so the line does not promise "your phone".
+  if (discord && phone) return 'Posted to Discord, and sent as a notification to admin devices that have them on.'
+  if (discord) return 'Posted to Discord. No notification went out.'
+  if (phone) return 'Sent as a notification to admin devices that have them on. Not posted to Discord.'
+  return ''
 }
 
 /** Median minutes as a sentence-sized number: "under an hour", "about 3 hours", "about 2 days". */
@@ -79,9 +110,9 @@ async function postJSON(url, body) {
 
 // ── One conversation ─────────────────────────────────────────────────────────
 
-export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, savedReplies, onSavedRepliesChanged }) {
+export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMissing, savedReplies, onSavedRepliesChanged }) {
   const [thread, setThread] = useState(null)
-  const [state, setState] = useState('loading')   // loading | ready | missing
+  const [state, setState] = useState('loading')   // loading | ready | missing (no such conversation) | failed (the read failed)
   const [attachments, setAttachments] = useState({})
   const [mode, setMode] = useState('reply')       // reply | note
   const [text, setText] = useState('')
@@ -91,21 +122,30 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, saved
   const endRef = useRef(null)
   const threadRef = useRef(null)
   useEffect(() => { threadRef.current = thread }, [thread])
+  const onMissingRef = useRef(onMissing)
+  useEffect(() => { onMissingRef.current = onMissing }, [onMissing])
+  // An answer that lands after the drawer closed (or moved to another conversation) is dropped.
+  const aliveRef = useRef(true)
+  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false } }, [])
 
+  // A 404 is a conversation that does not exist (a link to a deleted one): the inbox says so. Any other failed read is
+  // a failed read, said in the drawer with a way to try again; a quiet refresh that fails leaves the thread on screen.
   const load = useCallback((quiet = false) => {
     if (!ticketId) return Promise.resolve()
     if (!quiet) setState('loading')
     return Promise.all([
-      fetch(`/api/auth/admin/tickets/${ticketId}`).then(r => (r.ok ? r.json() : null)),
+      fetch(`/api/auth/admin/tickets/${ticketId}`).then(r => (r.ok ? r.json() : r.status === 404 ? NOT_FOUND : null)),
       fetch(`/api/auth/tickets/${ticketId}/attachments`).then(r => (r.ok ? r.json() : { attachments: [] })).catch(() => ({ attachments: [] })),
     ]).then(([t, atts]) => {
-      if (!t) { setState('missing'); return }
+      if (!aliveRef.current) return
+      if (t === NOT_FOUND) { setState('missing'); onMissingRef.current?.(); return }
+      if (!t) { if (!quiet) setState('failed'); return }
       setThread(t)
       setState('ready')
       const map = {}
       for (const a of atts?.attachments || []) (map[a.message_id] ||= []).push(a)
       setAttachments(map)
-    }).catch(() => { if (!quiet) setState('missing') })
+    }).catch(() => { if (!quiet && aliveRef.current) setState('failed') })
   }, [ticketId])
 
   useEffect(() => { setText(''); setError(''); setMode('reply'); setSavingAs(null); load() }, [load])
@@ -184,9 +224,14 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, saved
           <button type="button" className={s.iconBtn} onClick={onClose} aria-label="Close"><UIcon name="x" size={14} gold={false} /></button>
         </div>
         {state === 'loading' && !thread ? (
-          <p className={s.empty}>Loading the conversation…</p>
+          <p className={s.drawerNote}>Loading the conversation…</p>
         ) : state === 'missing' ? (
-          <p className={s.empty}>We couldn’t find that conversation.</p>
+          <p className={s.drawerNote}>We couldn’t find that conversation.</p>
+        ) : state === 'failed' || !thread ? (
+          <div className={s.drawerNote} role="alert">
+            <span>That conversation didn’t load.</span>
+            <button type="button" className={s.btn} onClick={() => load()}>Try again</button>
+          </div>
         ) : (
           <div className={s.drawerBody}>
             <h2 className={s.subject}>{t.subject}</h2>
@@ -316,11 +361,24 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, saved
 
 // ── Feedback that can be answered ────────────────────────────────────────────
 
-function FeedbackItem({ fb, onReplied, onOpenTicket }) {
+function FeedbackItem({ fb, onReplied, onRead, onOpenTicket }) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
+  const [aside, setAside] = useState('')   // '' | 'saving' | 'failed': the "No reply needed" button
+  const isNew = (fb.status || 'new') === 'new'
+  // Read, and nothing to answer: it leaves New (and the morning digest) without a reply. Without this the only way
+  // out of New was to write back, so a thank-you note stayed "new" for a month.
+  async function putAside() {
+    if (aside === 'saving') return
+    setAside('saving')
+    try {
+      await postJSON(`/api/auth/admin/feedback/${fb.id}/read`, {})
+      setAside('')
+      onRead?.()
+    } catch { setAside('failed') }
+  }
   async function reply() {
     if (!text.trim() || sending) return
     setSending(true)
@@ -348,9 +406,18 @@ function FeedbackItem({ fb, onReplied, onOpenTicket }) {
             <span className={s.good}>Replied</span>
             <button type="button" className={s.quiet} onClick={() => onOpenTicket(fb.ticket_id)}>Open the conversation</button>
           </>
-        ) : !open && fb.user_id ? (
-          <button type="button" className={s.quiet} onClick={() => setOpen(true)}>Reply</button>
-        ) : null}
+        ) : (
+          <>
+            {fb.status === 'read' && <span className={s.faint}>Read, no reply needed</span>}
+            {!open && fb.user_id && <button type="button" className={s.quiet} onClick={() => setOpen(true)}>Reply</button>}
+            {!open && isNew && (
+              <button type="button" className={s.quiet} onClick={putAside} disabled={aside === 'saving'}>
+                {aside === 'saving' ? 'Saving…' : 'No reply needed'}
+              </button>
+            )}
+            {aside === 'failed' && <span className={s.bad} role="alert">That didn’t save. Try again.</span>}
+          </>
+        )}
       </div>
       {open && (
         <div className={s.fbReply}>
@@ -374,10 +441,44 @@ export default function SupportInbox({ stats, onStatsChanged }) {
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState(null)   // null until the first load decides: waiting if anyone waits, else all
   const [q, setQ] = useState('')
-  const [openId, setOpenId] = useState(null)
   const [feedback, setFeedback] = useState([])
   const [feedbackFilter, setFeedbackFilter] = useState('new')
   const [savedReplies, setSavedReplies] = useState([])
+  const [notFound, setNotFound] = useState(false)
+  const [digest, setDigest] = useState({ state: 'idle', line: '' })   // idle | sending | sent | failed
+
+  // The open conversation is `?t=` in the URL, so a link (the digest, a Discord notice) opens it and a refresh keeps
+  // it. Opening and closing REPLACE the entry: Back leaves the inbox, it never walks through closed conversations.
+  const [params, setParams] = useSearchParams()
+  const tParam = params.get('t')
+  const openId = tParam && TICKET_ID.test(tParam) ? tParam : null
+  const writeT = useCallback((id) => {
+    setParams(prev => {
+      const next = new URLSearchParams(prev)
+      if (id) next.set('t', id); else next.delete('t')
+      return next
+    }, { replace: true })
+  }, [setParams])
+  const setOpenId = useCallback((id) => { if (id) setNotFound(false); writeT(id) }, [writeT])
+  const conversationMissing = useCallback(() => { setNotFound(true); writeT(null) }, [writeT])
+  // A `t` that cannot be a ticket id never reaches the server: it is a conversation that does not exist. The line
+  // is said on this render (state adjusted while rendering, as AuthGuard does); the effect only tidies the address.
+  const badLink = Boolean(tParam) && !openId
+  if (badLink && !notFound) setNotFound(true)
+  useEffect(() => { if (badLink) writeT(null) }, [badLink, writeT])
+
+  // Closing the drawer puts focus back on the row that opened it (the card's title when that row is not in view).
+  const inboxRef = useRef(null)
+  const titleRef = useRef(null)
+  const lastOpenRef = useRef(null)
+  useEffect(() => {
+    if (openId) { lastOpenRef.current = openId; return }
+    const id = lastOpenRef.current
+    if (!id) return
+    lastOpenRef.current = null
+    const row = [...(inboxRef.current?.querySelectorAll('button[data-ticket]') || [])].find(b => b.dataset.ticket === id)
+    ;(row || titleRef.current)?.focus?.()
+  }, [openId])
 
   const loadTickets = useCallback(() => {
     setLoading(true)
@@ -398,6 +499,9 @@ export default function SupportInbox({ stats, onStatsChanged }) {
     fetch('/api/auth/admin/support/saved-replies').then(r => (r.ok ? r.json() : null)).then(d => setSavedReplies(d?.replies || [])).catch(() => {})
   }, [])
   useEffect(() => { loadTickets(); loadFeedback(); loadSaved() }, [loadTickets, loadFeedback, loadSaved])
+  // The lead line's count comes from the Admin page, which read it when IT opened. Ask again as the inbox opens, so
+  // the line and the list under it start from the same moment.
+  useEffect(() => { onStatsChanged?.() }, [onStatsChanged])
 
   const refreshAll = useCallback(() => { loadTickets(); onStatsChanged?.() }, [loadTickets, onStatsChanged])
 
@@ -418,22 +522,65 @@ export default function SupportInbox({ stats, onStatsChanged }) {
     loadSaved()
   }
 
+  // The digest goes out by itself each weekday morning; this sends it now. It says where it really went.
+  async function sendDigest() {
+    if (digest.state === 'sending') return
+    setDigest({ state: 'sending', line: '' })
+    try {
+      const line = digestResultLine(await postJSON('/api/auth/admin/support/digest/send', {}))
+      setDigest(line ? { state: 'sent', line } : { state: 'failed', line: DIGEST_FAILED })
+    } catch { setDigest({ state: 'failed', line: DIGEST_FAILED }) }
+  }
+
+  // The server's count is the one the Admin rail badge shows, so the two always agree; the list stands in when the
+  // stats have not arrived. Nothing is said until one of them has an answer.
+  const listReady = !(loading && tickets.length === 0)
+  const waitingNow = stats?.waiting ?? (listReady ? waitingCount : null)
+  const oldestWaitAt = stats?.waiting != null
+    ? stats.oldest_waiting_at
+    : sortForInbox(tickets).find(t => t.waiting_since)?.waiting_since
+  const oldestWait = waitingNow ? waitedFor(oldestWaitAt) : ''
+  const onTime = onTimeLine(stats?.on_time)
+
   const fr = stats?.first_reply
   const sat = stats?.satisfaction
-  const newFeedback = feedback.filter(f => (f.status || 'new') !== 'replied')
+  const newFeedback = feedback.filter(f => (f.status || 'new') === 'new')   // not answered, not put aside
   const feedbackShown = feedbackFilter === 'new' ? newFeedback : feedback
 
   return (
-    <div className={s.inbox}>
+    <div className={s.inbox} ref={inboxRef}>
       <section className={s.card} aria-labelledby="inbox-title">
         <div className={s.cardHead}>
-          <h2 id="inbox-title" className={s.cardTitle}>Conversations</h2>
-          <button type="button" className={s.quiet} onClick={refreshAll} disabled={loading}>
+          <h2 id="inbox-title" ref={titleRef} tabIndex={-1} className={s.cardTitle}>Conversations</h2>
+          <button type="button" className={s.quiet} onClick={() => { setNotFound(false); refreshAll() }} disabled={loading}>
             <UIcon name="refresh" size={12} gold={false} /> {loading ? 'Loading…' : 'Refresh'}
           </button>
         </div>
+        {notFound && <p className={s.notice} role="status">That conversation was not found.</p>}
+        <div className={s.lead}>
+          <div className={s.leadText}>
+            {waitingNow != null && (
+              <p className={s.leadLine} data-testid="inbox-waiting">
+                {waitingNow ? <>{waitingNow} waiting on us</> : 'Nobody is waiting on us.'}
+                {oldestWait && <>, <span className={isLongWait(oldestWaitAt) ? s.leadLate : s.leadWait}>oldest {oldestWait}</span></>}
+              </p>
+            )}
+            {onTime && <p className={s.leadSub}>{onTime}</p>}
+          </div>
+          <div className={s.digest}>
+            {digest.state === 'sent' ? (
+              <span className={s.digestLine} role="status">{digest.line}</span>
+            ) : (
+              <>
+                {digest.state === 'failed' && <span className={`${s.digestLine} ${s.digestBad}`} role="alert">{digest.line}</span>}
+                <button type="button" className={`${s.quiet} ${s.digestBtn}`} onClick={sendDigest} disabled={digest.state === 'sending'}>
+                  {digest.state === 'sending' ? 'Sending…' : 'Send today’s digest now'}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
         <div className={s.stats}>
-          <div className={`${s.stat} ${waitingCount ? s.statLate : ''}`}><span className={s.statVal}>{waitingCount}</span><span className={s.statLabel}>Waiting on us</span></div>
           <div className={s.stat}><span className={s.statVal}>{stats?.open ?? '—'}</span><span className={s.statLabel}>Open</span></div>
           <div className={s.stat}><span className={s.statVal}>{stats?.in_progress ?? '—'}</span><span className={s.statLabel}>In progress</span></div>
           <div className={s.stat}>
@@ -464,7 +611,7 @@ export default function SupportInbox({ stats, onStatsChanged }) {
           <ul className={s.list}>
             {shown.map(t => (
               <li key={t.id}>
-                <button type="button" className={s.row} onClick={() => setOpenId(t.id)} aria-label={`Open: ${t.subject}`}>
+                <button type="button" className={s.row} data-ticket={t.id} onClick={() => setOpenId(t.id)} aria-label={`Open: ${t.subject}`}>
                   <span className={s.rowMain}>
                     <span className={s.rowSubject}>{t.subject}</span>
                     <span className={s.rowSub}>
@@ -496,17 +643,17 @@ export default function SupportInbox({ stats, onStatsChanged }) {
         <div className={s.cardHead}>
           <h2 id="fb-title" className={s.cardTitle}>Feedback</h2>
           <div className={s.filters} role="tablist" aria-label="Show feedback">
-            <button type="button" role="tab" aria-selected={feedbackFilter === 'new'} className={`${s.filter} ${feedbackFilter === 'new' ? s.filterOn : ''}`} onClick={() => setFeedbackFilter('new')}>Not replied ({newFeedback.length})</button>
+            <button type="button" role="tab" aria-selected={feedbackFilter === 'new'} className={`${s.filter} ${feedbackFilter === 'new' ? s.filterOn : ''}`} onClick={() => setFeedbackFilter('new')}>New ({newFeedback.length})</button>
             <button type="button" role="tab" aria-selected={feedbackFilter === 'all'} className={`${s.filter} ${feedbackFilter === 'all' ? s.filterOn : ''}`} onClick={() => setFeedbackFilter('all')}>All feedback</button>
           </div>
         </div>
-        <p className={s.lede}>From the Help menu’s Send feedback. A reply opens a conversation in the member’s Support page and emails them.</p>
+        <p className={s.lede}>From the Help menu’s Send feedback. A reply opens a conversation in the member’s Support page and emails them. No reply needed puts it aside without one.</p>
         {feedbackShown.length === 0 ? (
-          <p className={s.empty}>{feedbackFilter === 'new' ? 'Every piece of feedback has an answer.' : 'No feedback yet.'}</p>
+          <p className={s.empty}>{feedbackFilter === 'new' ? 'No new feedback.' : 'No feedback yet.'}</p>
         ) : (
           <ul className={s.fbList}>
             {feedbackShown.map(fb => (
-              <FeedbackItem key={fb.id} fb={fb} onOpenTicket={setOpenId}
+              <FeedbackItem key={fb.id} fb={fb} onOpenTicket={setOpenId} onRead={loadFeedback}
                 onReplied={(tid) => { loadFeedback(); refreshAll(); if (tid) setOpenId(tid) }} />
             ))}
           </ul>
@@ -532,8 +679,8 @@ export default function SupportInbox({ stats, onStatsChanged }) {
       </section>
 
       {openId && (
-        <TicketDrawer ticketId={openId} onClose={() => setOpenId(null)} onChanged={refreshAll} onOpenTicket={setOpenId}
-          savedReplies={savedReplies} onSavedRepliesChanged={loadSaved} />
+        <TicketDrawer key={openId} ticketId={openId} onClose={() => setOpenId(null)} onChanged={refreshAll} onOpenTicket={setOpenId}
+          onMissing={conversationMissing} savedReplies={savedReplies} onSavedRepliesChanged={loadSaved} />
       )}
     </div>
   )

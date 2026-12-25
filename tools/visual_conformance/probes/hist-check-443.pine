@@ -1,0 +1,82 @@
+//@version=6
+indicator("Hist Check 443", max_labels_count = 5)
+typ = input.string("EMA", "Kind", options = ["SMA", "EMA"])
+n = input.int(5, "Length")
+T = syminfo.tickerid
+var string S = chart.is_standard ? syminfo.tickerid : ticker.standard(syminfo.tickerid)
+tfs = array.from("W", "M")
+r = high - low
+p = ta.pivothigh(high, 3, 3)
+var float z = 0.0
+z := nz(z[1]) * 0.5 + close
+
+ask(tf, e) =>
+    x = request.security(T, tf, e[1])
+    x
+lvl(tf, len) =>
+    ph = ta.pivothigh(high, len, len)
+    float q = ask(tf, not na(ph) ? high[len] : na)
+    q
+avg(tf, len) =>
+    float q = ask(tf, ta.sma(close, len))
+    q
+rq(tf, e) => request.security(T, tf, e[1], lookahead = barmerge.lookahead_on)
+kind(tf, type, len) =>
+    e = switch type
+        "SMA" => ta.sma(close, len)
+        "EMA" => ta.ema(close, len)
+    float m = rq(tf, e)
+    m
+both(a, b, tf) =>
+    x = a
+    y = b
+    if timeframe.in_seconds("") != timeframe.in_seconds(tf)
+        [k, l] = request.security(T, tf, [a, b])
+        x := k
+        y := l
+    [x, y, a - b]
+gap(tf, src, warm) =>
+    m = request.security(T, tf, bar_index)
+    h = request.security(T, tf, src, barmerge.gaps_on)
+    [h, m > warm ? 1 : 0]
+back(src) => request.security(T, "W", src[barstate.isrealtime ? 1 : 0])[barstate.isrealtime ? 0 : 1]
+held(tf, e) =>
+    b = barstate.isrealtime ? 0 : 1
+    x = request.security(T, tf, e)[b]
+    x
+pair(tf) => [request.security(T, tf, high[1]), request.security(T, tf, low)]
+rate(tf, on, a, b) =>
+    if on
+        request.security(T, tf, [a > b ? 1 : 0, b])
+    else
+        [0, 0.0]
+
+plot(lvl("W", 2), "a1")
+plot(avg("W", 3), "a2")
+plot(kind("W", typ, 4), "a3")
+[b1, b2, b3] = both(ta.ema(close, 5), z, "W")
+plot(b1, "b1")
+plot(b2, "b2")
+plot(b3, "b3")
+[c1, c2] = gap("W", open, 3)
+plot(c1, "c1")
+plot(c2, "c2")
+plot(back(ta.variance(r, n)), "d1")
+plot(back(ta.sma(r, n)), "d2")
+plot(back(z), "d3")
+plot(held("W", p), "e1")
+plot(held("M", z), "e2")
+[f1, f2] = pair("M")
+plot(f1, "f1")
+plot(f2, "f2")
+plot(ask(tfs.get(0), high), "g1")
+plot(request.security(T, array.get(tfs, 1), low), "g2")
+h1 = float(na)
+if n > 1
+    h1 := request.security(S, "W", close[1], lookahead = barmerge.lookahead_on)
+plot(h1, "h1")
+[i1, i2] = rate("W", true, ta.sma(close, 3), z)
+[i3, i4] = rate("M", false, ta.sma(close, 3), z)
+plot(i1, "i1")
+plot(i2, "i2")
+plot(i3 + i4, "i3")

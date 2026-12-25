@@ -100,9 +100,8 @@ export function exitIdOf(row) {
  *   - a trade `strategy.close_all()` closed: `Close position order` (8 captures, among them s1-broker-core,
  *     w9-x3-oca, w9-x5-cancel, w9-q-s1j-stop-limit);
  *   - a trade a `strategy.entry` fill closed (a reversal, or an allow_entry_in close): that entry's id
- *     (5 captures: s1-broker-core, w9-q-s1b-defaults-v5 and -v6, w9-r1-risk-allow, w9-r1-risk-ddown). ⛔ Every
- *     witnessing entry was placed WITHOUT a comment; one that carries a comment is not witnessed and stays
- *     refused (capture row W9-V1, `EXIT_LABEL_ROW`: one row for the report, the markers and the read).
+ *     (5 captures: s1-broker-core, w9-q-s1b-defaults-v5 and -v6, w9-r1-risk-allow, w9-r1-risk-ddown). Every
+ *     one of those was placed WITHOUT a comment; one that carries a comment gives its id as well (hist-check-535).
  *  Each is served by `broker.js` behind the rule named here, which is pinned only by its own MATCHing captures.
  *   - ⭐ (2026-11-17) a trade a MARGIN CALL closed (`broker.js` [B-MARGIN-CALL]): `Close position order`, the
  *     close-all's id, with the exit COMMENT `Margin call` (the order row's own comment): 13 labels
@@ -121,31 +120,27 @@ export function witnessedExitIdOf(row) {
   if (row.kind === 'close' && typeof row.from === 'string') return { text: `Close entry(s) order ${row.from}`, rule: WITNESSED_EXIT_ID_RULES.close }
   if (row.kind === 'close_all') return { text: 'Close position order', rule: WITNESSED_EXIT_ID_RULES.close_all }
   if (row.kind === 'margin_call') return { text: 'Close position order', rule: WITNESSED_EXIT_ID_RULES.margin_call }
-  if (row.kind === 'entry' && typeof row.id === 'string' && row.comment === null && row.commentRecorded === true) {
-    return { text: row.id, rule: WITNESSED_EXIT_ID_RULES.entry }
+  if (row.kind === 'entry' && typeof row.id === 'string') {
+    // ⭐ ENGINE 153 — its id too when it carries a comment (`hist-check-535`: `Sho`, placed with `in`, closes `Lo2` under the id `Sho`)
+    return { text: row.id, rule: row.comment === null && row.commentRecorded === true ? WITNESSED_EXIT_ID_RULES.entry : 'B-TXT-ENTRY-CLOSE-COMMENT' }
   }
   return null
 }
-/** ⭐⭐ W9-T7-F1 r1 (review N1, one fact two answers) — ONE AUTHORITY: the exit of a REVERSED trade is the
- *  reversing ENTRY's fill, and whether that entry's comment (or id) is what the closed trade's exit shows is not
- *  stated (R6 `strategy.entry` speaks of "the filled order" and of an ENTRY id only). Refused by name (W9-V1) on
- *  every surface until W9-V1 witnesses it: `strategy.closedtrades.exit_comment` (`broker.js`), the report's exit
- *  signal and the marker's label (`orderLabelOf`). */
+/** The capture row of an exit whose label is not known. */
 export const EXIT_LABEL_ROW = 'W9-V1'
-export function exitLabelUnstated(order, role) {
-  return role === 'exit' && !!order && order.kind === 'entry'
-}
 /** ⭐⭐ ONE AUTHORITY: the text the Strategy Tester and the chart show for an order's fill. R6, every order
  *  command's `comment`: "If the value is not an empty string, the Strategy Tester and the chart show this text
  *  for the order instead of" its id (for `strategy.close`, "instead of the automatically generated exit
  *  identifier"). `role` is the fill's: 'entry' (the order's own id) or 'exit' (`exitIdOf`). `null` when the
- *  record does not know it: a comment the script computes (`commentRecorded` false, never evaluated), or no
- *  comment on an exit TradingView names itself. The markers (T12) and the report's trade list (T13a) read it. */
+ *  record does not know it: a comment the script computes (`commentRecorded` false, never evaluated).
+ *  ⭐⭐ ENGINE 153 — one fact, one answer on every surface: the exits TradingView names itself (`witnessedExitIdOf`) and a trade a reversing
+ *  entry closed (its comment, or its id) read here as `strategy.closedtrades.exit_comment` does. WITNESSED by the tester's own list of
+ *  trades: `Close position order`, `Close entry(s) order B`, `S` (hist-check-534, -549) and `in` (hist-check-535).
+ *  The markers (T12) and the report's trade list (T13a) read it. */
 export function orderLabelOf(order, role) {
   if (!order || order.commentRecorded !== true) return null
-  if (exitLabelUnstated(order, role)) return null
   if (typeof order.comment === 'string') return order.comment
-  const id = role === 'entry' ? order.id : exitIdOf(order)
+  const id = role === 'entry' ? order.id : exitIdOf(order) ?? (witnessedExitIdOf(order) || {}).text
   return typeof id === 'string' ? id : null
 }
 

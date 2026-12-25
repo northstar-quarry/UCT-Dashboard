@@ -142,6 +142,10 @@ export default function CellChartHeader({
     deferMeasure: true,
     deferKey: `${sym}|${titleMode}`,
     measureKey: `${sym}|${titleMode}|${tf}`,
+    // ⚡ (2026-12-23, R2a) every read a commit made in a task owes is taken in the next frame (the slow-device traces: this
+    // read forced 28 ms of layout over 18 grid switches inside their commits); the row is the frame-phase net's target
+    // (useRowLadder): a commit made inside a frame is read on its ResizeObserver delivery, before that frame's paint
+    fitEl: () => identityRef.current,
     startLevelFor: fitKey ? (w) => lastFits.get(fitName(w)) ?? null : null,
     onSettled: fitKey ? (l) => { if (lastFits.size > 200) lastFits.clear(); lastFits.set(fitName(fitWidth), l) } : null,
     isClipped: () => {

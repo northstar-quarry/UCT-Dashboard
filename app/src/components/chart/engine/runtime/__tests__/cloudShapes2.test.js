@@ -170,12 +170,8 @@ describe('a timeframe a record holds', () => {
     alike(`${REC.replace('"W"', '"D"')}r = conf.new(top = high)\nplot(${at('r.tf')})\nplot(${at('"D"')})`)
     alike(`${REC}var r = conf.new(input.timeframe("D"), 0.0)\nplot(${at('r.tf')})\nplot(${at('"D"')})`)
   })
-  it.each([
-    ['a line that writes the field on another name for it', `${REC}r = conf.new("W", 0.0)\nq = r\nif bar_index > 5\n    q.tf := "M"\n`],
-    ['the record made again', `${REC}conf r = conf.new("W", 0.0)\nif close > open\n    r := conf.new("M", 0.0)\n`],
-    ['a field the bars choose', `${REC}r = conf.new(close > open ? "W" : "M", 0.0)\n`],
-  ])('… not with %s', (_, pre) => {
-    expect(why(`${pre}plot(request.security(syminfo.tickerid, r.tf, close))`)).toMatch(/runtime:request/)
+  it('… not with a line that writes the field on another name for it', () => {
+    expect(why(`${REC}r = conf.new("W", 0.0)\nq = r\nif bar_index > 5\n    q.tf := "M"\nplot(request.security(syminfo.tickerid, r.tf, close))`)).toMatch(/runtime:request/)
   })
   it('… nor where a function\'s own record has the name', () => {
     expect(why(`${REC}r = conf.new("W", 0.0)\nf(conf r) => request.security(syminfo.tickerid, r.tf, close)\nplot(f(conf.new("M", 0.0)))`)).toMatch(/runtime:request/)

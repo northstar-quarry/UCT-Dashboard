@@ -239,7 +239,7 @@ def test_the_plan_drops_a_foreign_id_a_trashed_note_a_wrong_type_and_a_disallowe
             {"note": foreign["id"], "op": "add_tag", "tag": "earnings-nvda"},             # foreign id
             {"note": trashed["id"], "op": "add_tag", "tag": "earnings-nvda"},             # trashed
             {"note": k, "op": "set_property", "property": "Confidence", "value": 7},      # wrong type
-            {"note": k, "op": "set_property", "property": "Thesis Status", "value": "Sideways"},  # not an option
+            {"note": k, "op": "set_property", "property": "Thesis status", "value": "Sideways"},  # not an option
             {"note": k, "op": "delete_note"},                                             # disallowed
             {"note": k, "op": "rewrite", "text": "new words"},                            # disallowed
             {"note": k, "op": "share"},                                                   # disallowed
@@ -252,7 +252,7 @@ def test_the_plan_drops_a_foreign_id_a_trashed_note_a_wrong_type_and_a_disallowe
     assert reasons.count(ai.TRASHED_REASON) == 1
     assert reasons.count(ai.DISALLOWED_REASON) == 3
     assert sum("doesn't fit Confidence" in r for r in reasons) == 1
-    assert sum("doesn't fit Thesis Status" in r for r in reasons) == 1
+    assert sum("doesn't fit Thesis status" in r for r in reasons) == 1
     assert cs["skippedCount"] == 7
     # …and the foreign note's title never reached the member's plan.
     assert "Their NVDA note" not in json.dumps(cs)
@@ -312,7 +312,7 @@ def test_NOTHING_is_written_to_a_note_while_planning(app, client, gate_on, stub,
     _note("u1", "2024 review", "trade review 2024")
     stub["client"] = _StubClient(lambda kw: {"changes": [
         {"note": key_of(kw, "NVDA thesis"), "op": "add_tag", "tag": "earnings-nvda"},
-        {"note": key_of(kw, "NVDA thesis"), "op": "set_property", "property": "Thesis Status", "value": "Closed"},
+        {"note": key_of(kw, "NVDA thesis"), "op": "set_property", "property": "Thesis status", "value": "Closed"},
         {"note": key_of(kw, "2024 review"), "op": "move", "folder": "2024 Reviews", "create_folder": True},
         {"note": key_of(kw, "NVDA thesis"), "op": "append", "kind": "text", "text": "Next earnings: soon"},
         {"note": key_of(kw, "NVDA thesis"), "op": "append", "kind": "task", "text": "Check the print"},
@@ -346,7 +346,7 @@ def test_apply_goes_through_each_member_write_path(app, client, gate_on, stub, d
     stub["client"] = _StubClient(lambda kw: {"changes": [
         {"note": key_of(kw, "NVDA thesis"), "op": "add_tag", "tag": "earnings-nvda"},
         {"note": key_of(kw, "NVDA thesis"), "op": "remove_tag", "tag": "old"},
-        {"note": key_of(kw, "NVDA thesis"), "op": "set_property", "property": "Thesis Status", "value": "Closed"},
+        {"note": key_of(kw, "NVDA thesis"), "op": "set_property", "property": "Thesis status", "value": "Closed"},
         {"note": key_of(kw, "2024 review"), "op": "move", "folder": "2024 Reviews", "create_folder": True},
         {"note": key_of(kw, "NVDA thesis"), "op": "append", "kind": "text", "text": "Next earnings: Nov 19"},
         {"note": key_of(kw, "2024 review"), "op": "append", "kind": "task", "text": "Re-read the review"},
@@ -486,7 +486,7 @@ def test_undo_reverses_the_whole_set_through_the_same_paths(app, client, gate_on
     stub["client"] = _StubClient(lambda kw: {"changes": [
         {"note": key_of(kw, "NVDA thesis"), "op": "add_tag", "tag": "earnings-nvda"},
         {"note": key_of(kw, "NVDA thesis"), "op": "remove_tag", "tag": "old"},
-        {"note": key_of(kw, "NVDA thesis"), "op": "set_property", "property": "Thesis Status", "value": "Closed"},
+        {"note": key_of(kw, "NVDA thesis"), "op": "set_property", "property": "Thesis status", "value": "Closed"},
         {"note": key_of(kw, "2024 review"), "op": "move", "folder": "2024 Reviews", "create_folder": True},
         {"note": key_of(kw, "NVDA thesis"), "op": "append", "kind": "text", "text": "AI line"},
         {"note": key_of(kw, "NVDA thesis"), "op": "append", "kind": "fact", "ticker": "NVDA", "fact": "price"},

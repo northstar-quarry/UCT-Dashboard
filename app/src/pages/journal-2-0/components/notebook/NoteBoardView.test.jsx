@@ -21,7 +21,7 @@ import { WRITE_FAILED_MESSAGE } from '../../lib/useOptimisticNoteProperty'
 
 const STATUS = {
   id: 'builtin:thesis_status',
-  name: 'Thesis Status',
+  name: 'Thesis status',
   type: 'select',
   source: 'user_set',
   options: [

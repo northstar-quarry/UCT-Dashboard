@@ -1,0 +1,18 @@
+//@version=6
+indicator("Hist Check 499", overlay = false)
+hline(1, linestyle = hline.style_dashed, linewidth = 1, color = color.black)
+hline(2, linestyle = hline.style_dashed, linewidth = 2, color = color.black)
+hline(3, linestyle = hline.style_dashed, linewidth = 3, color = color.black)
+hline(4, linestyle = hline.style_dashed, linewidth = 4, color = color.black)
+hline(5, linestyle = hline.style_dotted, linewidth = 1, color = color.black)
+hline(6, linestyle = hline.style_dotted, linewidth = 2, color = color.black)
+hline(7, linestyle = hline.style_dotted, linewidth = 3, color = color.black)
+hline(8, linestyle = hline.style_dotted, linewidth = 4, color = color.black)
+if barstate.islast
+    for i = 1 to 4
+        line.new(bar_index - 30, 8 + i, bar_index, 8 + i, color = color.black, style = line.style_dashed, width = i)
+        line.new(bar_index - 30, 12 + i, bar_index, 12 + i, color = color.black, style = line.style_dotted, width = i)
+plot(8.5, "dashed", color.black, 1, linestyle = plot.linestyle_dashed)
+plot(8.7, "dotted", color.black, 1, linestyle = plot.linestyle_dotted)
+plot(17, "dashed 3", color.black, 3, linestyle = plot.linestyle_dashed)
+plot(18, "dotted 3", color.black, 3, linestyle = plot.linestyle_dotted)

@@ -40,10 +40,10 @@ describe('the translation reads every `hline` as the level its text states', () 
     expect(lv.value).toBe(70)
     expect(lv.input).toMatchObject({ name: 'ob', call: 'input.int', title: 'Overbought' })
   })
-  it('⛔ a price computed from two settings, or from a series, is withheld by name, never drawn', () => {
-    const t = translatePine(v(5, 'a = input.int(70)\nb = input.int(5)\nplot(close)\nhline(a + b)\nhline(close)'), { strict: true })
-    expect(t.presentation.levels).toEqual([])
-    expect(t.presentation.levelsWithheld.map((w) => w.ordinal)).toEqual([0, 1])
+  it('a price that is a sum of settings is that sum (engine 153); a function of one, or a series, is withheld by name, never drawn', () => {
+    const t = translatePine(v(5, 'a = input.int(70)\nb = input.int(5)\nplot(close)\nhline(a + b)\nhline(math.pow(a, b))\nhline(close)'), { strict: true })
+    expect(t.presentation.levels.map((l) => [l.ordinal, l.value, l.tree.name])).toEqual([[0, 75, '+']])
+    expect(t.presentation.levelsWithheld.map((w) => w.ordinal)).toEqual([1, 2])
     expect(t.presentation.levelsWithheld[0].reason).toMatch(/computed from settings \(`a`, `b`\)/)
   })
   it('linestyle, display and a positional colour are read; display.none is the author hiding it', () => {
@@ -52,9 +52,11 @@ describe('the translation reads every `hline` as the level its text states', () 
     expect(ls[1]).toMatchObject({ value: 20, hidden: true })
     expect(ls[2]).toMatchObject({ value: 30, lineStyle: 'solid' })
   })
-  it('a style written in a form this door cannot read is listed as unread, never guessed', () => {
+  it('a style its settings choose is the one they open with (engine 152); one no reader can settle is listed as unread, never guessed', () => {
     const [lv] = levelsOf(v(5, 's = input.string("Dotted")\nplot(close)\nhline(10, linestyle = s == "Dotted" ? hline.style_dotted : hline.style_solid)'))
-    expect(lv.unread).toEqual(['lineStyle'])
+    expect([lv.lineStyle, lv.unread]).toEqual(['dotted', undefined])
+    const [bar] = levelsOf(v(5, 'plot(close)\nhline(10, linestyle = close > open ? hline.style_dotted : hline.style_solid)'))
+    expect(bar.unread).toEqual(['lineStyle'])
   })
   it('⛔ reading a price mints no parameter and leaves no note behind', () => {
     const base = translatePine(v(5, 'len = input.int(14)\nplot(ta.rsi(close, len))'), { strict: true, paramManifest: true })
@@ -72,22 +74,24 @@ describe('the guides: the author\'s style where written, a witnessed default, el
     expect(guides).toEqual([{ key: 'hline5', label: 'H5', style: 'hlines', levels: [140.25], color: '#808080', width: 1, lineStyle: 'dashed' }])
     expect(notReproduced).toEqual([])
   })
-  it('v1-v3: a written colour opaque, dashed, 1 (the S1 bands); the default colour of v1-v2 is not captured', () => {
+  it('v1-v3: a written colour opaque, dashed, 1 (the S1 bands); and in v1-v2 the same grey with nothing written (`hist-check-497`, `-498`)', () => {
     const s1 = JSON.parse(fs.readFileSync(path.join(REPO, 'tests/fixtures/vendor/transparency-defaults-by-version-rddt-1d-2026-11-14.json'), 'utf8'))
     for (const ver of [1, 2, 3]) {
       const band = s1.versions[String(ver)].state.bands[0]
       const { guides } = hlineGuides([{ value: 100, ordinal: 0, color: '#800080' }], opts(ver))
       expect(guides[0]).toMatchObject({ color: band.color, lineStyle: ['solid', 'dotted', 'dashed'][band.linestyle], width: band.linewidth })
     }
-    const unstyled = hlineGuides([{ value: 100, ordinal: 0 }], opts(2))
-    expect(unstyled.guides[0]).toMatchObject({ color: 'INK', lineStyle: 'solid', width: 1 })
-    expect(unstyled.notReproduced[0].fields).toEqual(['color'])
+    for (const ver of [null, 1, 2]) {
+      const unstyled = hlineGuides([{ value: 100, ordinal: 0 }], opts(ver))
+      expect(unstyled.guides[0]).toMatchObject({ color: '#808080', lineStyle: 'dashed', width: 1 })
+      expect(unstyled.notReproduced).toEqual([])
+    }
   })
-  it('v2 with nothing written: drawn at its exact level in the neutral ink, its unwitnessed colour named', () => {
-    const { guides, notReproduced } = hlineGuides([{ value: 70, ordinal: 0, title: 'OB' }], opts(2))
+  it('a colour this door cannot read: drawn at its exact level in the neutral ink, and named', () => {
+    const { guides, notReproduced } = hlineGuides([{ value: 70, ordinal: 0, title: 'OB', unread: ['color'] }], opts(2))
     expect(guides[0]).toMatchObject({ levels: [70], color: 'INK', lineStyle: 'solid', width: 1 })
     expect(notReproduced[0]).toMatchObject({ title: 'OB', fields: ['color'] })
-    expect(notReproduced[0].reason).toMatch(/default colour for a v2 `hline` is not captured/)
+    expect(notReproduced[0].reason).toMatch(/its colour is written in a form this door cannot read/)
   })
   // ⭐ e96 (Q-HLINE-3, #2596): each version's defaults are ITS OWN capture's `bandState` for the unstyled `D0_nothing`
   // (`bandDefaults` null) and for the colour D3 leaves out: one claim per version, one rail case each.
@@ -156,8 +160,8 @@ describe('the member door draws them, on both doors', () => {
   })
   it('the neutral ink is the CHART\'s text colour, resolved where the guide is planned (`pool.planBindings`)', () => {
     withPanes()
-    // a v2 level: its default colour is not witnessed, so it is drawn in the neutral ink
-    const d = memberPaneDefinition({ source: v(2, 'plot(rsi(close, 14), "RSI")\nhline(70, "Overbought")', 'study("t")'), id: 'u_e96_h3t', name: 't' })
+    // a colour this door cannot read, so it is drawn in the neutral ink
+    const d = memberPaneDefinition({ source: v(5, 'plot(ta.rsi(close, 14), "RSI")\nhline(70, "Overbought", color = close > open ? color.red : color.green)'), id: 'u_e96_h3t', name: 't' })
     const { installed } = registry.installUserDefinitions([d.definition])
     try {
       const reg = { getDefinition: (id) => (id === installed[0].id ? installed[0] : null) }
@@ -168,11 +172,11 @@ describe('the member door draws them, on both doors', () => {
       registry.uninstallUserDefinition(installed[0].id)
     }
   })
-  it('a v2 unstyled level is drawn in the neutral ink, and the door says so by name', () => {
+  it('a level whose colour cannot be read is drawn in the neutral ink, and the door says so by name', () => {
     withPanes()
-    const d = memberPaneDefinition({ source: v(2, 'plot(rsi(close, 14), "RSI")\nhline(70, "Overbought")', 'study("t")'), id: 'u_e96_h3', name: 't' })
+    const d = memberPaneDefinition({ source: v(5, 'plot(ta.rsi(close, 14), "RSI")\nhline(70, "Overbought", color = close > open ? color.red : color.green)'), id: 'u_e96_h3', name: 't' })
     expect(guidesOf(d)).toEqual([{ key: 'hline1', label: 'Overbought', style: 'hlines', levels: [70], color: WITHHELD_COLOUR_INK, width: 1, lineStyle: 'solid' }])
-    expect(d.notes.find((n) => n.name === 'Overbought').note).toMatch(/^`Overbought`: style not reproduced: TradingView's default colour for a v2 `hline` is not captured/)
+    expect(d.notes.find((n) => n.name === 'Overbought').note).toMatch(/^`Overbought`: style not reproduced: its colour is written in a form this door cannot read/)
   })
   it('⭐ a v5 unstyled level is drawn in TradingView\'s witnessed default (#808080, dashed, 1), with no note', () => {
     withPanes()
@@ -180,11 +184,11 @@ describe('the member door draws them, on both doors', () => {
     expect(guidesOf(d)).toEqual([{ key: 'hline1', label: 'Overbought', style: 'hlines', levels: [70], color: '#808080', width: 1, lineStyle: 'dashed' }])
     expect(d.notes.find((n) => n.name === 'Overbought')).toBeUndefined()
   })
-  it('⭐ the editor\'s status lists a style not reproduced as a WITHHELD part (a v2 level: its default colour is not captured)', async () => {
+  it('⭐ the editor\'s status lists a style not reproduced as a WITHHELD part (a colour it cannot read)', async () => {
     withPanes()
     const { inspectSource } = await import('../../builder/PineBox')
     const { editorStatus } = await import('../../builder/editorStatus')
-    const source = v(2, 'plot(rsi(close, 14), "RSI")\nhline(70, "Overbought")', 'study("t")')
+    const source = v(5, 'plot(ta.rsi(close, 14), "RSI")\nhline(70, "Overbought", color = close > open ? color.red : color.green)')
     const pane = memberPaneDefinition({ source, id: 'u_e96_h3s', name: 't' })
     const status = editorStatus({ report: inspectSource(source, 'pine'), pane, savedRow: null, inspectedSource: source })
     expect(status.state).toBe('runs-withheld')
@@ -301,6 +305,15 @@ describe('the band grade', () => {
     expect(compareBands(cap([S(70)]), [O(0, 69, { neutral: true })]).verdict).toBe('DIVERGE')
   })
   it('counts and hiding: a missing or extra band DIVERGEs; a band neither side draws is not graded', () => {
+    // (engine 153, hist-check-518 to -521) no value or no colour on TradingView's side is not drawn: hidden on ours agrees, drawn on ours does not
+    const beside = (v, o) => compareBands(cap([S(70), v]), [O(0, 70), o]).verdict
+    const hidden = { ordinal: 1, hidden: true }
+    expect([beside(S(null), hidden), beside(S(5, { color: 'rgba(0,0,0,0)' }), hidden), beside(S(5), hidden)]).toEqual(['MATCH', 'MATCH', 'DIVERGE'])
+    expect([beside(S(null), O(1, 5)), beside(S(5, { color: 'rgba(0,0,0,0)' }), O(1, 5))]).toEqual(['DIVERGE', 'DIVERGE'])
+    // a level TradingView holds as text is compared with nothing; the chart's own colour is graded on its transparency
+    expect(beside(S('(/ n 2)'), O(1, 5))).toBe('INCONCLUSIVE')
+    expect(['chart.fg_color@50', 'chart.fg_color@40', 'chart.fg_color'].map((color) => beside(S(5, { color: 'rgba(0,0,0,0.5)' }), O(1, 5, { color }))))
+      .toEqual(['MATCH', 'DIVERGE', 'DIVERGE'])
     expect(compareBands(cap([S(70), S(30)]), [O(0, 70)]).verdict).toBe('DIVERGE')
     expect(compareBands(cap([S(70)]), [O(0, 70), O(1, 30)]).verdict).toBe('DIVERGE')
     expect(compareBands(cap([S(70, { visible: false })]), [{ ordinal: 0, hidden: true }])).toBe(null)

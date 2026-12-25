@@ -35,8 +35,9 @@
 //     capture Q-T1 (`vw-chart-theme.pine` under a solid light, a solid dark and
 //     a gradient background).
 //   · a channel READ of a theme colour (`color.r(chart.bg_color)`) or a
-//     comparison against one (`chart.bg_color == color.white`): the answer is
-//     the chart's, not known at translation — refused where it already was.
+//     comparison against one (`chart.bg_color == color.white`) where the values
+//     are not computed FOR a chart (a scan, an alert). On a chart the run is
+//     handed the chart's two colours (`withChartColours`, engine 153).
 //
 // One authority: the translator (`pine.js`), the object runtime
 // (`objectProgram.js::withObjectTransparency`), the render state and the plot
@@ -50,6 +51,46 @@ export const THEME_BG = 'chart.bg_color'
 export const THEME_NAMES = Object.freeze([THEME_FG, THEME_BG])
 
 const TOKEN = /^chart\.(fg|bg)_color(?:@(\d{1,3}))?$/
+
+// ─── ⭐⭐ ENGINE 153 — A SCRIPT THAT COMPUTES WITH THE CHART'S COLOURS ────────────────────────────
+//
+// `dark = color.r(chart.bg_color) < 128`, `chart.bg_color == color.white`, a gradient that ends in the background: the answer is this
+// chart's, so the run is computed for it. The binder joins the chart's two colours to such an instance's settings under their own Pine
+// names (after validation, as `numberSettings.withNumbers` joins a changed length): every memo, worker and prepared switch already keys
+// on the settings, so a member who changes theme gets the script computed again. ⛔ A gradient background has no one colour (Q-T1): none
+// is handed, and the read stops by name as it did.
+
+const VALUE_READ = /\bcolor\.(?:[rgbt]|from_gradient)\s*\(|\bna\s*\(\s*chart\.(?:bg|fg)_color|\bchart\.(?:bg|fg)_color\s*[=!]=|[=!]=\s*chart\.(?:bg|fg)_color|=\s*chart\.(?:bg|fg)_color\s*(?:\/\/.*)?$/m
+/** Does this Pine compute with one of the two (rather than only paint with them)? Never too narrow; too wide costs a run on a theme change. */
+export const readsThemeValue = (source) => typeof source === 'string' && /\bchart\.(?:bg|fg)_color\b/.test(source) && VALUE_READ.test(source)
+
+/** The chart's colours among `inputs`: `{[Pine name]: '#RRGGBB'}`, or null. */
+export function chartColoursIn(inputs) {
+  const own = inputs && typeof inputs === 'object' ? THEME_NAMES.filter((n) => typeof inputs[n] === 'string' && HEX6.test(inputs[n])) : []
+  return own.length ? Object.fromEntries(own.map((n) => [n, inputs[n]])) : null
+}
+
+const _computesWithTheme = new WeakMap()
+const _joined = new WeakMap()
+/** The instance as the engine reads it on a chart of these colours: the SAME object unless its script computes with them. */
+export function withChartColours(inst, def, theme) {
+  if (!inst || !def || typeof def !== 'object' || !theme) return inst
+  let reads = _computesWithTheme.get(def)
+  if (reads === undefined) {
+    const c = def.compute || {}
+    reads = readsThemeValue(c.source) || readsThemeValue(c.runtimeObjects && c.runtimeObjects.source)
+    _computesWithTheme.set(def, reads)
+  }
+  if (!reads) return inst
+  const own = chartColoursIn({ [THEME_FG]: theme.fg, [THEME_BG]: theme.bg })
+  if (!own) return inst
+  const sig = JSON.stringify(own)
+  const hit = _joined.get(inst)
+  if (hit && hit.sig === sig) return hit.out
+  const out = { ...inst, inputs: { ...(inst.inputs || {}), ...own } }
+  _joined.set(inst, { sig, out })
+  return out
+}
 
 /** Is this colour string a theme reference (with or without a transparency)? */
 export function isThemeColour(c) {

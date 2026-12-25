@@ -188,6 +188,8 @@ const AUDIT = {
     'uct.floor.avatarNudge.dismissed', 'uct.floor.lastChannel', 'uct.j2.analytics.section.*', 'uct.j2.nb.sidebarOpen',
     'uct.nb.inboundEmail.gateSeen', 'uct.nb.personalApi.gateSeen', 'uct.notebook.noteDetails.open',
     'uct.notebook.sidebar.moreOpen', 'uct.notebook.sidebar.tagsOpen', 'uct.notebook.tickersOpen', 'uct.rslane.tfs',
+    // the market's state a note was read for ('caution'), no member content
+    'uct.screener.marketNoteRead',
     'uct.screener.drawer.*', 'uct.screener.rail.*', 'uct.terminal.focusPanel', 'voice.dictation.hintSeen',
     'voice.orb.coachmarkSeen', 'voice.orb.minimized',
     // Lane Y4: a time only (the newest Pick up place dismissed here), no member content

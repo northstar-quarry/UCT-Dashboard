@@ -1,0 +1,12 @@
+//@version=2
+study("Hist Check 517", overlay=false)
+plot(close, title="C", color=blue)
+hline(10, title="a line", color=green, linestyle=line)
+hline(20, title="b dashed", color=green, linestyle=dashed)
+hline(30, title="c dotted", color=green, linestyle=dotted)
+hline(40, title="d solid", color=green, linestyle=solid)
+hline(50, title="e circles", color=green, linestyle=circles)
+hline(60, title="f cross", color=green, linestyle=cross)
+hline(70, title="g histogram", color=green, linestyle=histogram)
+hline(80, title="h area", color=green, linestyle=area)
+hline(5/2, title="i half", color=red)

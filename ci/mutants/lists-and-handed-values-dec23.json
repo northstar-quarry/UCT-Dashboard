@@ -132,8 +132,8 @@
    "id": "CH-1",
    "mutant": "`ta.change` takes its past from the bar's end",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "          if (!atObjectDoor && (lastWriteAt.get(srcNode.name) ?? -1) > (node.tok && Number.isInteger(node.tok.index) ? node.tok.index : Infinity)) {",
-   "to": "          if (false) {",
+   "from": "if (!atObjectDoor && (lastWriteAt.get(srcNode.name) ?? -1) > (node.tok && Number.isFinite(node.tok.index) ? node.tok.index : Infinity)) {",
+   "to": "if (false) {",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
    "expectRed": "version 6: a name written again further down is read as it stood at the call"
   },
@@ -348,8 +348,8 @@
    "id": "WD-2",
    "mutant": "a polyline of width 0 is not drawn",
    "file": "app/src/components/chart/engine/objectCanvas.js",
-   "from": "    if (pl.line_color) {\n      ctx.strokeStyle",
-   "to": "    if (pl.line_width > 0 && pl.line_color) {\n      ctx.strokeStyle",
+   "from": "      if (pl.line_color) {\n        ctx.strokeStyle",
+   "to": "      if (pl.line_width > 0 && pl.line_color) {\n        ctx.strokeStyle",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/polylineRun.test.js",
    "expectRed": "a line and a polyline are still drawn, thin; a box has an edge only where its width is above 0"
   }

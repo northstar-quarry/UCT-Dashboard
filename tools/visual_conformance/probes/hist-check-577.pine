@@ -1,0 +1,38 @@
+//@version=6
+indicator("Hist Check 577", overlay = false)
+type bar
+    float o = open
+    float c = close
+b = bar.new()
+float up = 0.0
+if close > open
+    up := close - open
+var float acc = 0.0
+acc += up
+var float ext = na
+if ta.change(time("D")) != 0 or na(ext)
+    ext := high
+else
+    ext := math.max(ext, high)
+day() =>
+    nd = ta.change(time("D")) != 0
+    var float lo = na
+    if nd
+        lo := low
+    else
+        lo := math.min(lo, low)
+    close - lo
+r(x) => ta.change(x) > 0 ? 1 : 0
+plot(request.security(syminfo.tickerid, "60", acc), "A1")
+plot(request.security(syminfo.tickerid, "60", up), "A2")
+plot(request.security(syminfo.tickerid, "15", ext), "A3")
+plot(request.security(syminfo.tickerid, "60", day()), "A4")
+plot(request.security(syminfo.tickerid, "60", b.c - b.o), "A5")
+plot(request.security(syminfo.tickerid, "60", acc, lookahead = barmerge.lookahead_on), "A6")
+plot(request.security(syminfo.tickerid, "60", r(close)), "A7")
+plot(request.security(syminfo.tickerid, "60", ta.change(close)), "A8")
+plot(request.security(syminfo.tickerid, "W", acc), "A9")
+plot(request.security(syminfo.tickerid, "W", day()), "A10")
+[p, q] = request.security(syminfo.tickerid, "30", [acc, ext])
+plot(p, "A11")
+plot(q, "A12")

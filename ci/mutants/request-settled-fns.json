@@ -15,8 +15,8 @@
    "id": "SF2",
    "mutant": "the runtime lane does not hand its resolvers the script's functions",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "  const settledFunctions = { get: (name) => settledFunctionNamed(name), alias: (name) => settledAliasNamed(name), fromSeconds: timeframeText }",
-   "to": "  const settledFunctions = { get: () => null, alias: () => null, fromSeconds: timeframeText }",
+   "from": "const settledFunctions = { get: (name) => settledFunctionNamed(name), alias: (name) => settledAliasNamed(name), fromSeconds: timeframeText,",
+   "to": "const settledFunctions = { get: () => null, alias: () => null, fromSeconds: timeframeText,",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledFunctions.test.js",
    "expectRed": "Saty ATR Levels"
   },

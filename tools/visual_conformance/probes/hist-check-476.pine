@@ -1,0 +1,10 @@
+//@version=6
+indicator("Hist Check 476", overlay = false)
+o = open + 0
+plotcandle(o, high, low, close, "last", color = close > open ? color.green : color.red, show_last = 12)
+plotbar(o - 40, high - 40, low - 40, close - 40, "bars")
+plotbar(o - 80, high - 80, low - 80, close - 80, "bars last", color = color.orange, show_last = 9)
+plotcandle(o + 60, high + 60, low + 60, close + 60, "na colour", color = close > open ? color.green : na)
+plotcandle(o + 120, high + 120, low + 120, close + 120, "na wick", color = color.green, wickcolor = close > open ? color.red : na, bordercolor = close > open ? color.red : na)
+plot(close - 120, "line last", show_last = 20)
+plotshape(close > open, "shape last", style = shape.circle, location = location.top, show_last = 10)

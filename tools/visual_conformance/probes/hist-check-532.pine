@@ -1,0 +1,40 @@
+//@version=5
+strategy("Hist Check 532", overlay = false, initial_capital = 100000, default_qty_type = strategy.fixed, default_qty_value = 100, pyramiding = 2, commission_type = strategy.commission.percent, commission_value = 0.1)
+k = bar_index % 40
+if k == 3
+    strategy.entry("L", strategy.long)
+if k == 9
+    strategy.entry("L2", strategy.long, qty = 50)
+if k == 17
+    strategy.close("L")
+if k == 23
+    strategy.entry("S", strategy.short, qty = 70)
+if k == 35
+    strategy.close_all()
+sumOpen() =>
+    s = 0.0
+    for i = 0 to strategy.opentrades - 1
+        s += strategy.opentrades.profit(i)
+    s
+n = strategy.opentrades
+c = strategy.closedtrades
+plot(strategy.max_drawdown, "A1")
+plot(strategy.max_runup, "A2")
+plot(strategy.max_drawdown_percent, "A3")
+plot(strategy.max_runup_percent, "A4")
+plot(strategy.opentrades.profit(0), "A5")
+plot(strategy.opentrades.profit(n - 1), "A6")
+plot(sumOpen(), "A7")
+plot(strategy.openprofit, "A8")
+plot(strategy.netprofit, "A9")
+plot(strategy.equity, "A10")
+plot(strategy.position_size, "A11")
+plot(strategy.opentrades.max_drawdown(0), "A12")
+plot(strategy.opentrades.max_runup(0), "A13")
+plot(strategy.closedtrades.max_drawdown(c - 1), "A14")
+plot(strategy.closedtrades.max_runup(c - 1), "A15")
+plot(strategy.opentrades.profit_percent(0), "A16")
+plot(strategy.closedtrades.profit_percent(c - 1), "A17")
+plot(strategy.closedtrades.profit(c - 1), "A18")
+plot(n, "A19")
+plot(strategy.opentrades.entry_price(0), "A20")

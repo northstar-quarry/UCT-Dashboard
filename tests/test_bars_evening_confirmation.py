@@ -45,9 +45,9 @@ def test_the_confirmation_hour_is_the_one_read_on_tradingview(monkeypatch):
     rows = json.loads((ROOT / "tests/fixtures/vendor/barstate-evening-2026-12-23.json").read_text(encoding="utf-8"))["rows"]
     seen = []
     for r in [r for r in rows if r["tf"] == "1D"]:
-        now = datetime.datetime.fromisoformat(r["instantUTC"].replace("Z", "+00:00")).timestamp()
-        monkeypatch.setattr(rb._time, "time", lambda now=now: now)
-        assert _states("2026-12-23", "D") == (False, not r["newestBar"]["isconfirmed"]), r
+        at = datetime.datetime.fromisoformat(r["instantUTC"].replace("Z", "+00:00"))
+        monkeypatch.setattr(rb._time, "time", lambda now=at.timestamp(): now)
+        assert _states(at.astimezone(ET).date().isoformat(), "D") == (False, not r["newestBar"]["isconfirmed"]), r
         seen.append(r["newestBar"]["isconfirmed"])
     assert min(seen.count(0), seen.count(1)) >= 5
 

@@ -295,3 +295,38 @@ describe('the help menu closes on a change of page', () => {
   })
 })
 
+describe('Send feedback says when it did not send (2026-12-23)', () => {
+  // It used to fail without a word: the box stayed as it was, and the member could not tell.
+  const realFetch = globalThis.fetch
+  afterEach(() => { globalThis.fetch = realFetch })
+
+  function writeAndSend(text) {
+    const { trigger } = mount()
+    fireEvent.click(trigger)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Send feedback' }))
+    const box = screen.getByLabelText('Feedback message')
+    fireEvent.change(box, { target: { value: text } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    return box
+  }
+
+  it('too many in an hour: the reason, and the words stay in the box', async () => {
+    globalThis.fetch = vi.fn(async () => ({ ok: false, status: 429, json: async () => ({ error: 'Rate limit exceeded: 10 per 1 hour' }) }))
+    const box = writeAndSend('The chart froze')
+    expect(await screen.findByRole('alert')).toHaveTextContent('You’ve sent a lot in the last hour. Give it a little while, then try again.')
+    expect(box.value).toBe('The chart froze')
+    expect(box).toHaveAttribute('maxlength', '5000')
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('the server unreachable, or an error: it says it did not send', async () => {
+    globalThis.fetch = vi.fn(async () => { throw new TypeError('Failed to fetch') })
+    const box = writeAndSend('The chart froze')
+    expect(await screen.findByRole('alert')).toHaveTextContent('That didn’t send. Try again; what you wrote is still here.')
+    expect(box.value).toBe('The chart froze')
+    cleanup()
+    globalThis.fetch = vi.fn(async () => ({ ok: false, status: 500, json: async () => ({ detail: 'Internal Server Error' }) }))
+    writeAndSend('Again')
+    expect(await screen.findByRole('alert')).toHaveTextContent('That didn’t send. Try again; what you wrote is still here.')
+  })
+})

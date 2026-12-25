@@ -396,6 +396,7 @@
        "shape": "labelUp",
        "pineShape": "shape.labelup",
        "position": "belowBar",
+       "pine": "small",
        "size": 0.8
       },
       "forward": 0
@@ -414,6 +415,7 @@
        "shape": "labelDown",
        "pineShape": "shape.labeldown",
        "position": "aboveBar",
+       "pine": "small",
        "size": 0.8
       },
       "forward": 0
@@ -432,6 +434,7 @@
        "shape": "xcross",
        "pineShape": "shape.xcross",
        "position": "aboveBar",
+       "pine": "tiny",
        "size": 0.5
       },
       "forward": 0
@@ -450,6 +453,7 @@
        "shape": "xcross",
        "pineShape": "shape.xcross",
        "position": "belowBar",
+       "pine": "tiny",
        "size": 0.5
       },
       "forward": 0
@@ -764,7 +768,8 @@
        "decimals": 2
       },
       "marker": {
-       "text": "❌",
+       "pine": "auto",
+       "char": "❌",
        "position": "aboveBar",
        "shape": "circle",
        "pineShape": null,
@@ -783,7 +788,8 @@
        "decimals": 2
       },
       "marker": {
-       "text": "📌",
+       "pine": "auto",
+       "char": "📌",
        "position": "aboveBar",
        "shape": "circle",
        "pineShape": null,
@@ -1157,8 +1163,10 @@
        "shape": "triangleUp",
        "pineShape": "shape.triangleup",
        "position": "belowBar",
+       "pine": "tiny",
        "size": 0.5,
-       "text": "Breakout"
+       "text": "Breakout",
+       "textColor": "#4CAF50"
       },
       "forward": 0
      },
@@ -1176,8 +1184,10 @@
        "shape": "triangleDown",
        "pineShape": "shape.triangledown",
        "position": "aboveBar",
+       "pine": "tiny",
        "size": 0.5,
-       "text": "Breakdown"
+       "text": "Breakdown",
+       "textColor": "#FF5252"
       },
       "forward": 0
      },
@@ -11772,8 +11782,9 @@
       },
       "marker": {
        "position": "belowBar",
+       "pine": "tiny",
        "size": 0.5,
-       "text": "▲",
+       "char": "▲",
        "shape": "circle",
        "pineShape": null,
        "shapeApprox": true
@@ -11792,8 +11803,9 @@
       },
       "marker": {
        "position": "aboveBar",
+       "pine": "tiny",
        "size": 0.5,
-       "text": "▼",
+       "char": "▼",
        "shape": "circle",
        "pineShape": null,
        "shapeApprox": true
@@ -11833,6 +11845,7 @@
        "shape": "labelUp",
        "pineShape": "shape.labelup",
        "position": "inBar",
+       "pine": "small",
        "size": 0.8
       },
       "forward": 0
@@ -11851,6 +11864,7 @@
        "shape": "labelDown",
        "pineShape": "shape.labeldown",
        "position": "inBar",
+       "pine": "small",
        "size": 0.8
       },
       "forward": 0
@@ -12221,8 +12235,10 @@
        "shape": "triangleUp",
        "pineShape": "shape.triangleup",
        "position": "belowBar",
+       "pine": "tiny",
        "size": 0.5,
-       "text": "SC"
+       "text": "SC",
+       "textColor": "#FFFFFF"
       },
       "displace": -5,
       "forward": 0
@@ -12241,8 +12257,10 @@
        "shape": "triangleDown",
        "pineShape": "shape.triangledown",
        "position": "aboveBar",
+       "pine": "tiny",
        "size": 0.5,
-       "text": "AR"
+       "text": "AR",
+       "textColor": "#FFFFFF"
       },
       "displace": -5,
       "forward": 0
@@ -12261,8 +12279,10 @@
        "shape": "triangleUp",
        "pineShape": "shape.triangleup",
        "position": "belowBar",
+       "pine": "tiny",
        "size": 0.5,
-       "text": "ST"
+       "text": "ST",
+       "textColor": "#FFFFFF"
       },
       "displace": -5,
       "forward": 0
@@ -12281,8 +12301,10 @@
        "shape": "triangleDown",
        "pineShape": "shape.triangledown",
        "position": "aboveBar",
+       "pine": "tiny",
        "size": 0.5,
-       "text": "BC"
+       "text": "BC",
+       "textColor": "#FFFFFF"
       },
       "displace": -5,
       "forward": 0
@@ -12301,8 +12323,10 @@
        "shape": "triangleUp",
        "pineShape": "shape.triangleup",
        "position": "belowBar",
+       "pine": "tiny",
        "size": 0.5,
-       "text": "AR"
+       "text": "AR",
+       "textColor": "#FFFFFF"
       },
       "displace": -5,
       "forward": 0
@@ -12321,8 +12345,10 @@
        "shape": "triangleDown",
        "pineShape": "shape.triangledown",
        "position": "aboveBar",
+       "pine": "tiny",
        "size": 0.5,
-       "text": "ST"
+       "text": "ST",
+       "textColor": "#FFFFFF"
       },
       "displace": -5,
       "forward": 0
@@ -12341,6 +12367,7 @@
        "shape": "triangleUp",
        "pineShape": "shape.triangleup",
        "position": "belowBar",
+       "pine": "auto",
        "size": 1
       },
       "displace": -5,
@@ -12360,6 +12387,7 @@
        "shape": "triangleDown",
        "pineShape": "shape.triangledown",
        "position": "aboveBar",
+       "pine": "auto",
        "size": 1
       },
       "displace": -5,

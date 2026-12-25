@@ -184,8 +184,13 @@ export function compileMessagePattern(pattern, argCount, opts) {
   return { ok: true, parts }
 }
 
-/** `{0,date}`, `{0,time}` and `{0,date,short}` as the patterns they are (`hist-check-40` rows 45-47). */
-const DATE_STYLES = Object.freeze({ date: 'MMM d, yyyy', time: 'h:mm:ss\u202fa', /* a narrow no-break space, as TradingView prints it */ 'date:short': 'M/d/yy' })
+/** `{0,date}`, `{0,time}` and their four styles as the patterns they are (`hist-check-40` rows 45-47, `hist-check-562`). */
+const DATE_STYLES = Object.freeze({
+  date: 'MMM d, yyyy', 'date:short': 'M/d/yy', 'date:medium': 'MMM d, yyyy', 'date:long': 'MMMM d, yyyy', 'date:full': 'EEEE, MMMM d, yyyy',
+  // (a narrow no-break space before AM / PM, as TradingView prints it; the zone is always UTC)
+  time: 'h:mm:ss\u202fa', 'time:short': 'h:mm\u202fa', 'time:medium': 'h:mm:ss\u202fa', 'time:long': 'h:mm:ss\u202fa z',
+  'time:full': "h:mm:ss\u202fa 'Coordinated Universal Time'",
+})
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const two = (v) => String(v).padStart(2, '0')
@@ -212,10 +217,12 @@ export function compileDatePattern(fmt) {
   }
   return out
 }
-/** `{0,date,…}` of a time in milliseconds: always UTC (`hist-check-40` row 48 prints the zone). `null` for a blank time. */
+/** `{0,date,…}` of a time in milliseconds: always UTC (`hist-check-40` row 48 prints the zone). `null` where no date holds it. */
 export function messageDateText(ms, fmt) {
-  if (typeof ms !== 'number' || !Number.isFinite(ms) || Math.abs(ms) > 8.64e15) return null
-  const t = new Date(ms)
+  // (a missing time prints the first of January 1970: `hist-check-562` k14)
+  const at = Number.isNaN(ms) ? 0 : ms
+  if (typeof at !== 'number' || !Number.isFinite(at) || Math.abs(at) > 8.64e15) return null
+  const t = new Date(at)
   const c = { year: t.getUTCFullYear(), month: t.getUTCMonth() + 1, day: t.getUTCDate(), dow: t.getUTCDay(),
     hour: t.getUTCHours(), minute: t.getUTCMinutes(), second: t.getUTCSeconds(), zone: 'UTC' }
   const parts = compileDatePattern(fmt)

@@ -63,6 +63,53 @@ _STATS = {
 _COLOUR_FAMILY = {"gray": {"grey", "gray", "silver"}, "grey": {"grey", "gray", "silver"}, "green": {"lime"},
                   "red": {"maroon"}, "blue": {"navy"}, "purple": {"fuchsia", "violet"}}
 
+# ⭐⭐ (2026-12-23, set d pine_edit-D002) A CANDLE'S COLOUR IS NOT A COLOUR THE SCRIPT DRAWS. "Worked out only on green
+# bars, so it skipped every red bar" means up and down candles (the script's close > open); read as "the script draws
+# green and red", it cut the very sentence that answered the member's "why". A "<colour> bar" phrase is a drawn-colour
+# claim only when the script paints bars itself (barcolor, candles, a histogram or columns), or its clause says
+# something colours, paints, tints, shades, draws, plots or turns them, and the bar is not a condition ("on / after /
+# every red bar"). An unbacked adjective colour ("a red line") loses its WORD, not its clause.
+#: kill switch: ``DOOR_CANDLE_COLOUR_WORDS=off`` reads every "<colour> bar" as a drawn colour, and cuts an unbacked
+#: adjective colour by its clause, as before
+CANDLE_COLOUR_WORDS_ENV = "DOOR_CANDLE_COLOUR_WORDS"
+#: a script that colours bars itself: then a bar's colour IS a colour it draws
+_PAINTS_BARS_CODE = re.compile(r"barcolou?r|plotcandle|plotbar|histogram|columns|['\"`]candles?['\"`]", re.I)
+_PAINT_VERB = re.compile(r"\b(?:barcolou?r|colou?r(?:s|ed|ing)|paint(?:s|ed|ing)?|tint(?:s|ed|ing)?|shad(?:es|ed|ing)|"
+                         r"draw(?:s|n|ing)?|plot(?:s|ted|ting)?|highlight(?:s|ed|ing)?|turn(?:s|ed|ing)?)\b", re.I)
+#: the word before a bar that makes it a condition or a subject: "only on green bars", "after a red bar"
+_BAR_CONDITION = re.compile(r"^(?:on|after|before|during|following|every|each|between|than|of|for|over|at|from|across|"
+                            r"skips?|skipped|skipping|ignores?|ignored|ignoring|all|any|consecutive|prior|previous|last|"
+                            r"next|first|only|two|three|four|five|\d+)$", re.I)
+_DETERMINER = re.compile(r"^(?:the|a|an|its|their|those|these|that|this)$", re.I)
+
+
+def _candle_colour_words_on() -> bool:
+    import os                                                     # noqa: PLC0415
+    return (os.environ.get(CANDLE_COLOUR_WORDS_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+
+
+def _is_candle_colour(sentence: str, start: int, end: int, code: str) -> bool:
+    """Is the colour phrase at ``sentence[start:end]`` a candle's colour (an up or down bar), not one the script draws?
+    Only a phrase naming bars ("green bars", "bars that are red", "in red bars"); never when the script paints bars."""
+    if not _candle_colour_words_on():
+        return False
+    phrase = sentence[start:end]
+    if not (re.search(r"\bbars?\b", phrase, re.I) or re.match(r"\s+bars?\b", sentence[end:], re.I)):
+        return False
+    if _PAINTS_BARS_CODE.search(code) or re.search(r"\bbarcolou?r\b", sentence, re.I):
+        return False
+    if re.match(r"\s+(?:fill|shade|shading|background|lines?|arrows?|markers?|zones?|boxes?)\b", sentence[end:], re.I):
+        return False                                      # "on every bar a green line": the colour is the line's
+    words = re.findall(r"[\w']+", sentence[:start])
+    while words and _DETERMINER.match(words[-1]):
+        words.pop()
+    if words and _BAR_CONDITION.match(words[-1]):
+        return True                                       # "only on green bars", "skipped every red bar"
+    clause = re.split(r"[;:()]|,\s|\s[\u2014-]\s", sentence[:start])[-1] + phrase
+    after = re.match(r"\s+(?:are|is|get|gets|go|goes)\s+(?:\w+\s+)?(?:painted|coloured|colored|drawn|plotted|tinted|"
+                     r"shaded|highlighted)\b", sentence[end:], re.I)
+    return not (_PAINT_VERB.search(clause) or after)
+
 
 def _sentences(text: str) -> List[str]:
     return [s for s in re.split(r"(?<=[.!?])(?<!\d\.)\s+|(?<=\d\.)\s+(?!\d)|\n+", text) if s.strip()]
@@ -94,6 +141,8 @@ def unbacked_claims(reply: Any, source: Any) -> List[Dict[str, str]]:
             for m in _COLOUR_CLAIM.finditer(sentence):
                 word = (m.group(1) or m.group(2) or "").lower()
                 names = {word} | _COLOUR_FAMILY.get(word, set())
+                if _is_candle_colour(sentence, m.start(), m.end(), code):
+                    continue                                # an up or down bar, not a colour drawn
                 if _said(sentence, m.start()) and not any(re.search(r"\b" + n + r"\b", code, re.I) for n in names):
                     whys.append(f"sets no {word} colour")
         for m in _START.finditer(sentence):
@@ -803,13 +852,21 @@ def setting_names(source: Any) -> Dict[str, str]:
     return out
 
 
-def dropped_settings_line(prior_source: Any, source: Any) -> str:
+def dropped_settings_line(prior_source: Any, source: Any, said: Any = None, master: bool = False) -> str:
     """UCT's line naming each setting the working script had and the edited one no longer declares, or "" (none
-    dropped). Read off the two programs, never the reply."""
+    dropped). Read off the two programs; ``said`` (the reply) only to leave out a removal it already states
+    (`door_dropped_settings`; ``master``: the line as it was before it, for the trace)."""
     before, after = setting_names(prior_source), setting_names(source)
     if not before or not isinstance(source, str) or not source.strip():
         return ""
+    from api.services import door_dropped_settings as dds   # (2026-12-24) kept-and-greyed, said twice, one setting
+    clean = dds.on() and not master
+    if clean:
+        before = dds.js_setting_names(prior_source) or before
+        after = dds.js_setting_names(source) or after
     gone = [name for key, name in before.items() if key not in after and name not in after.values()]
+    if clean:
+        return dds.line(gone, said, DROPPED_SETTINGS_LINE)
     return DROPPED_SETTINGS_LINE.format(names=", ".join(f"`{n}`" for n in gone[:6])) if gone else ""
 #: ⭐ (2026-12-20, drives DV5502 + HL1220: pine_edit-D003/D004, three grader notes) "labels show the close to two decimals"
 #: over `str.tostring(close, '#.##')`: a `#` decimal is dropped when it is zero, so a round close reads "340", not "340.00".
@@ -1478,6 +1535,8 @@ def _code_claim_spans(sentence: str, code: str) -> List[int]:
         for m in _COLOUR_CLAIM.finditer(sentence):
             word = (m.group(1) or m.group(2) or "").lower()
             names = {word} | _COLOUR_FAMILY.get(word, set())
+            if _is_candle_colour(sentence, m.start(), m.end(), code):
+                continue
             if _said(sentence, m.start()) and not any(re.search(r"\b" + n + r"\b", code, re.I) for n in names):
                 starts.append(m.start())
     for m in _START.finditer(sentence):
@@ -1488,6 +1547,42 @@ def _code_claim_spans(sentence: str, code: str) -> List[int]:
         if m and _said(sentence, m.start()) and not code_rx.search(code):
             starts.append(m.start())
     return starts
+
+
+_COLOUR_LIST_BEFORE = re.compile(r"(?:\b(?:" + "|".join(_COLOURS) + r")\s*(?:,\s*|\s+and\s+|\s+or\s+|/)\s*)+$", re.I)
+
+
+def _colour_word_rewrites(sentence: str, code: str) -> List[Tuple[int, int, str]]:
+    """``[(start, end, words)]``: each unbacked colour said as an adjective ("a red line", "green and red arrows")
+    loses its colour words and keeps its sentence ("a line", "arrows"); the article and a capital follow. (2026-12-23,
+    set d pine_edit-D002: a whole explanatory sentence was cut for one colour word.) A colour said as a verb's
+    complement ("turns red") is still cut by its clause (`_code_claim_spans`)."""
+    edits: List[Tuple[int, int, str]] = []
+    if not _candle_colour_words_on() or _UNREADABLE_COLOUR.search(code):
+        return edits
+    for m in _COLOUR_CLAIM.finditer(sentence):
+        if not m.group(2) or re.search(r"\bbars?$", m.group(0), re.I):
+            continue                                        # "paints bars" over a script that paints none: cut
+        word = m.group(2).lower()
+        names = {word} | _COLOUR_FAMILY.get(word, set())
+        if (_is_candle_colour(sentence, m.start(), m.end(), code) or not _said(sentence, m.start())
+                or any(re.search(r"\b" + n + r"\b", code, re.I) for n in names)):
+            continue
+        a, b = m.start(2), m.end(2) + 1                     # the word and the space after it
+        lst = _COLOUR_LIST_BEFORE.search(sentence[:a])
+        if lst:
+            a = lst.start()
+        noun = sentence[b:]
+        art = re.search(r"\b(an?)\s+$", sentence[:a], re.I)
+        words = ""
+        if art:
+            a = art.start()
+            new = "an" if noun[:1].lower() in "aeiou" else "a"
+            words = (new.capitalize() if art.group(1)[:1].isupper() else new) + " "
+        elif a == 0 and noun:
+            words, b = noun[:1].upper(), b + 1
+        edits.append((a, b, words))
+    return edits
 
 
 def corrected(reply: Any, code: Any, drawn: Optional[str] = None, script: bool = True) -> Any:
@@ -1511,6 +1606,9 @@ def corrected(reply: Any, code: Any, drawn: Optional[str] = None, script: bool =
                 out.append(s)
                 continue
             edits = _boundary_rewrites(s, bounds) + _count_rewrites(s, most) + _style_rewrites(s, styles)
+            if script:
+                edits += [e for e in _colour_word_rewrites(s, clean)
+                          if not any(e[0] < b and a < e[1] for a, b, _ in edits)]
             for a, b, words in sorted(edits, reverse=True):
                 s = (s[:a] + words + s[b:]).replace("  ", " ")
             if script:
@@ -1932,6 +2030,7 @@ def colour_claims(reply: Any, built: Any) -> List[Dict[str, Any]]:
         colours = build_colours(built)
         if not colours:
             return out
+        text = re.sub(r"//[^\n]*", "", str(built or ""))
         from api.services import reply_voice              # noqa: PLC0415
         for sentence in reply_voice.sentences(reply):
             s = sentence.strip()
@@ -1940,7 +2039,7 @@ def colour_claims(reply: Any, built: Any) -> List[Dict[str, Any]]:
             for m in _CLAIMED_COLOUR.finditer(s):
                 word = (m.group(1) or m.group(2)).lower()
                 at = m.start(1) if m.group(1) else m.start(2)
-                if not _claim_said(s, at):
+                if not _claim_said(s, at) or _is_candle_colour(s, m.start(), m.end(), text):
                     continue
                 refs = [_lab(h) for h in COLOUR_FAMILIES[word]]
                 best = min(colours, key=lambda c: min(_delta(c, r) for r in refs if r))
@@ -2069,3 +2168,257 @@ def _undrawn_in_legend(reply: str, built: Any, seen: "set[str]") -> List[Dict[st
             found.append({"sentence": s, "start": m.start(), "kind": "legend",
                           "why": f"names `{hit[0]}`, a value that is never drawn, so the legend does not show it"})
     return found
+
+
+# ------------------------------------------------------------------------------------- "every threshold is a setting"
+#: ⭐⭐ (2026-12-24, shortfall rank REPLYWRONG: capability-N458 / N436, challenge-X050) a reply that says EVERY length,
+#: threshold or number is a setting over a program that compares a value with a bare number (`rsi >= 60 ? 1 : ...`,
+#: `ratio < 1`) or calls a helper with a bare length: the member is told a number can be changed that cannot. The claim
+#: goes and one line names the numbers fixed in the script. A list the reply names ("the 9, 4 and 13 are all settings",
+#: "all of these") is not a blanket claim and is never read.
+#: ``DOOR_BLANKET_SETTINGS=off``: the reply as written.
+BLANKET_SETTINGS_ENV = "DOOR_BLANKET_SETTINGS"
+FIXED_NUMBERS_LINE = "Not every number is a setting: {what} {verb} fixed in the script. Ask if you want any of them as a setting."
+#: at most this many numbers are named
+FIXED_NUMBERS_MAX = 4
+#: a sentence of the reply that already says a number is fixed (the door's own hardcoded-length line)
+_TOLD_FIXED = re.compile(r"\bfixed\b|\bnot\s+(?:a\s+)?settings?\b|\bhard-?coded\b", re.I)
+_BLANKET_NUM = r"(?:thresholds?|cut-?offs?|numbers?|limits?)"
+_BLANKET_LEN = r"(?:lengths?|lookbacks?|periods?|numbers?)"
+_BLANKET_NOUN = (r"(?:thresholds?|cut-?offs?|numbers?|limits?|lengths?|lookbacks?|periods?|colou?rs?|settings?|rows?|"
+                 r"switch(?:es)?|levels?|values?|parameters?|inputs?|multiples?)")
+#: a universal word, then a list of category nouns with nothing between them but commas, "and", "the" or a count word
+_BLANKET = re.compile(rf"\b(?:every|all(?:\s+the)?|each)\s+(?P<list>{_BLANKET_NOUN}(?:\s*(?:,|\band\b|\bthe\b|\btwo\b|"
+                      rf"\bthree\b|\bfour\b|\bboth\b)\s*{_BLANKET_NOUN})*)\b", re.I)
+_BLANKET_SAID = re.compile(r"\b(?:(?:is|are)\s+(?:a\s+|all\s+)?settings?|(?:is|are)\s+(?:all\s+)?in\s+the\s+settings|"
+                           r"can\s+(?:all\s+)?be\s+(?:changed|adjusted|edited|set)|"
+                           r"(?:is|are)\s+(?:all\s+)?(?:adjustable|changeable|editable))\b", re.I)
+#: "every number you named": the member's own numbers, which `door_lints.hardcoded_asked` already checks
+_BLANKET_MINE = re.compile(r"\b(?:you|your)\b", re.I)
+_BLANKET_NOT = re.compile(r"\b(?:not|never|would|could|if|unless)\b|n't\b", re.I)
+_FIX_CMP = re.compile(r"(?<![=!<>])(>=|<=|>|<)(?![=<>])")
+#: the number alone on its side (`x > 60`), never a term of a sum or a product (`pos >= 100 - q`, `dep > 2 * max`)
+_FIX_NUM_RIGHT = re.compile(r"\s*\(?\s*(-?\d+(?:\.\d+)?)(?![\w.])(?!\s*[-+*/%])")
+_FIX_NUM_LEFT = re.compile(r"(?<![\w.$])(?<![-+*/%]\s)(?<![-+*/%])(-?\d+(?:\.\d+)?)\s*\)?\s*$")
+#: an operand that counts or indexes (a list's length, a bar index, a counter) is a structure test, not a cut-off
+_FIX_COUNTS = re.compile(r"\.length\b|\b(?:index|count|cnt|idx|n|i|j|k|bars|age|since|len|size|input)\b|"
+                         r"(?-i:[a-z0-9](?:Count|Cnt|Idx|Len|Bars|Age|Since)\b)", re.I)
+#: ...and a local set from one (`m = bar.index - start.index + 1`)
+_FIX_COUNTED = re.compile(r"\.length\b|\bindex\b|\bcount\b")
+#: a test on the clock or on the gap between bars (which timeframe the chart is) is not a cut-off a member tunes
+_FIX_TIME = re.compile(r"\bbar\s*\.\s*(?:time|tf)\b|\btime\w*|864e5|8\.64e7|86400|3600|60000|\bgap\w*|\bminutes?\b|"
+                       r"\bmins?\b|\btimeframe|\btf\b|\b(?:1440|10080|43200|390)\b|\bhours?\b|\bdow\b|\bsession|\bdays?\b",
+                       re.I)
+#: a test that formats a colour or text (a hex digit's padding, an opacity) is not a cut-off either
+_FIX_FORMAT = re.compile(r"toString\s*\(\s*16|padStart|\b255\b|\bhex\w*|\balpha\b|\bopacity\b|\btransp\w*", re.I)
+#: a small whole number tested against the program's own state (`s.stage >= 2`) is a step of a state machine
+_FIX_STEP_MAX = 5
+_FIX_ALIAS = re.compile(r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*=(?![=>])\s*([^;\n,]+)")
+
+
+def blanket_settings_on() -> bool:
+    try:
+        import os                                      # noqa: PLC0415
+        return (os.environ.get(BLANKET_SETTINGS_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+    except Exception:                                  # noqa: BLE001
+        return True
+
+
+def _fix_body(source: str) -> str:
+    m = re.search(r"\bcompute\s*\(", source)
+    body = re.sub(r"/\*.*?\*/|//[^\n]*", " ", source[m.start():] if m else "", flags=re.S)
+    return re.sub(r"`(?:\\.|[^`\\])*`|'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"", "''", body)
+
+
+def _operand(text: str, backward: bool) -> str:
+    """The operand beside a comparison, to the nearest delimiter at its own depth of brackets."""
+    seq = range(len(text) - 1, -1, -1) if backward else range(len(text))
+    opens, closes = ("(", ")") if not backward else (")", "(")
+    depth, stop = 0, (0 if backward else len(text))
+    for i in seq:
+        c = text[i]
+        if c == opens:
+            depth += 1
+        elif c == closes:
+            if depth == 0:
+                stop = i + 1 if backward else i
+                break
+            depth -= 1
+        elif depth == 0 and c in ",;?:{}=!&|\n":
+            stop = i + 1 if backward else i
+            break
+    return text[stop:] if backward else text[:stop]
+
+
+def _expanded(expr: str, aliases: Mapping[str, str], depth: int = 2) -> str:
+    if depth <= 0:
+        return expr
+    return " ".join([expr] + [_expanded(aliases[n], aliases, depth - 1)
+                              for n in re.findall(r"[A-Za-z_$][\w$]*", expr) if n in aliases])
+
+
+def fixed_cutoffs(source: Any) -> List[str]:
+    """The bare numbers a JavaScript program's compute compares a value with (`rsi >= 60`, `1 > ratio`), as written, in
+    order: never 0 or -1 (a sign or a not-found test), a loop's bounds, a count or an index, or a test on the clock or
+    the timeframe. [] on any failure."""
+    out: List[str] = []
+    for num, _where in _fixed_cutoff_sites(source):
+        if num not in out:
+            out.append(num)
+    return out
+
+
+def _fixed_cutoff_sites(source: Any) -> List[Tuple[str, str]]:
+    """`fixed_cutoffs` with the code around each comparison. [] on any failure."""
+    try:
+        if not isinstance(source, str):
+            return []
+        body = _fix_body(source)
+        aliases: Dict[str, str] = {}
+        for a in _FIX_ALIAS.finditer(body):
+            aliases.setdefault(a.group(1), a.group(2))
+        loops = [(m.start(), m.end()) for m in re.finditer(r"\bfor\s*\([^)]*\)", body)]
+        out: List[Tuple[str, str]] = []
+        for m in _FIX_CMP.finditer(body):
+            if any(a <= m.start() < b for a, b in loops):
+                continue
+            right, left = body[m.end():m.end() + 80], body[max(0, m.start() - 80):m.start()]
+            num = _FIX_NUM_RIGHT.match(right)
+            if num:
+                other = _operand(left, backward=True)
+            else:
+                num = _FIX_NUM_LEFT.search(left)
+                other = _operand(right, backward=False) if num else ""
+            if not num or not re.search(r"[A-Za-z_$]", other) or _FIX_COUNTS.search(other):
+                continue
+            v = float(num.group(1))
+            if v in (0.0, -1.0):
+                continue
+            # its own statement (a minified program is one line)
+            start = max(body.rfind(c, 0, m.start()) for c in ";{}\n") + 1
+            ends = [e for e in (body.find(c, m.end()) for c in ";{}\n") if e >= 0]
+            line, wide = body[start:min(ends) if ends else len(body)], _expanded(other, aliases)
+            if any(p.search(line) or p.search(wide) for p in (_FIX_TIME, _FIX_FORMAT)) or _FIX_COUNTED.search(wide):
+                continue
+            root = re.match(r"\s*\(?\s*([A-Za-z_$][\w$]*)\s*\.", other)
+            if (v.is_integer() and v <= _FIX_STEP_MAX and root
+                    and re.search(r"\bbar\s*\.\s*state\b", root.group(1) + " " + aliases.get(root.group(1), ""))):
+                continue
+            out.append((num.group(1), body[max(0, m.start() - 40):m.end() + 12]))
+        return out
+    except Exception:                                  # noqa: BLE001
+        return []
+
+
+def fixed_lengths(source: Any) -> List[str]:
+    """The bare lengths `door_lints.hardcoded_lengths` finds (`bar.ta.rsi('close', 14)` gives "14"). [] on any failure."""
+    try:
+        from api.services import door_lints            # noqa: PLC0415
+        out: List[str] = []
+        for call in door_lints.hardcoded_lengths("js", source):
+            m = door_lints._HARD_CALL.search(call.strip("`"))
+            at = door_lints._LEN_AT.get(m.group("fn")) if m else None
+            args = [a.strip() for a in m.group("args").split(",")] if m else []
+            if at is not None and len(args) > at and args[at] not in out:
+                out.append(args[at])
+        return out
+    except Exception:                                  # noqa: BLE001
+        return []
+
+
+def blanket_settings_claims(reply: Any) -> List[Dict[str, Any]]:
+    """Each sentence of ``reply`` that says every length, threshold or number is a setting: ``{"sentence", "start",
+    "end", "kinds"}`` (``kinds`` of "cutoff" / "length"; ``start``..``end`` the claim's own clause). [] on any failure."""
+    try:
+        if not isinstance(reply, str):
+            return []
+        out: List[Dict[str, Any]] = []
+        for sentence in _sentences(reply):
+            s = sentence.strip()
+            if s.endswith("?"):
+                continue
+            for m in _BLANKET.finditer(s):
+                said = _BLANKET_SAID.search(s, m.end(), min(len(s), m.end() + 120))
+                between = s[m.end():said.start()] if said else ""
+                if (not said or re.search(r"[,;:]|\b(?:is|are|was|were)\b", between) or _BLANKET_MINE.search(between)
+                        or _BLANKET_NOT.search(re.split(r"[;,:]\s", s[:m.start()])[-1] + between)):
+                    continue
+                kinds = {k for k, pat in (("cutoff", _BLANKET_NUM), ("length", _BLANKET_LEN))
+                         if re.search(rf"\b{pat}\b", m.group("list"), re.I)}
+                if not kinds:
+                    continue
+                stop = re.search(r"[,;]\s|[.!]?$", s[said.end():])
+                out.append({"sentence": s, "start": m.start(), "end": said.end() + stop.start(), "kinds": kinds})
+                break
+        return out
+    except Exception:                                  # noqa: BLE001
+        return []
+
+
+def _without_clause(sentence: str, start: int, end: int) -> str:
+    """``sentence`` without the clause ``start``..``end``: a clause after ", and" / "; " / " and " (or opening the
+    sentence) goes alone; a claim inside a list takes the whole sentence ("")."""
+    head, tail = sentence[:start], sentence[end:]
+    tail_s = tail.strip()
+    joiner = re.search(r"(?:,\s*and|;|\band)\s*$", head)
+    if not head.strip():
+        rest = re.sub(r"^[,;]\s*(?:and\s+)?", "", tail_s).strip()
+        rest = "" if re.fullmatch(r"[.!]?", rest) else rest
+        return (rest[:1].upper() + rest[1:]) if rest else ""
+    if not joiner:
+        return ""
+    kept = head[:joiner.start()].rstrip(" ,;")
+    if re.fullmatch(r"[.!]?", tail_s):
+        return kept + (tail_s or ".")
+    return kept + tail
+
+
+def _numbers_said(nums: List[str]) -> str:
+    return nums[0] if len(nums) == 1 else ", ".join(nums[:-1]) + " and " + nums[-1]
+
+
+def fixed_numbers_line(cutoffs: List[str], lengths: List[str]) -> str:
+    """`FIXED_NUMBERS_LINE` for these cut-offs and lengths (`FIXED_NUMBERS_MAX` in all), or "" for none."""
+    cutoffs = list(cutoffs)[:FIXED_NUMBERS_MAX]
+    lengths = [n for n in lengths if n not in cutoffs][:FIXED_NUMBERS_MAX - len(cutoffs)]
+    parts = ([("the cut-off at " if len(cutoffs) == 1 else "the cut-offs at ") + _numbers_said(cutoffs)] if cutoffs else [])
+    parts += [("the length " if len(lengths) == 1 else "the lengths ") + _numbers_said(lengths)] if lengths else []
+    if not parts:
+        return ""
+    many = len(cutoffs) + len(lengths) > 1
+    return FIXED_NUMBERS_LINE.format(what=" and ".join(parts), verb="are" if many else "is")
+
+
+def blanket_settings_cut(reply: Any, source: Any, trace: Any = None) -> Any:
+    """⭐⭐ ``reply`` with each blanket "every threshold / length is a setting" claim that the program contradicts taken
+    out (`blanket_settings_claims` against `fixed_cutoffs` / `fixed_lengths`), and `FIXED_NUMBERS_LINE` naming the fixed
+    numbers (four at most) after it. ``trace["blanket_settings_cut"]`` when it changed. ``reply`` as given when switched
+    off, for no claim, or on any failure."""
+    try:
+        if not blanket_settings_on() or not isinstance(reply, str) or not isinstance(source, str):
+            return reply
+        claims = blanket_settings_claims(reply)
+        if not claims:
+            return reply
+        cut, lens = fixed_cutoffs(source), fixed_lengths(source)
+        out, cuts, lengths = reply, [], []
+        for c in claims:
+            mine = (cut if "cutoff" in c["kinds"] else [], lens if "length" in c["kinds"] else [])
+            if not (mine[0] or mine[1]) or c["sentence"] not in out:
+                continue
+            cuts += [n for n in mine[0] if n not in cuts]
+            lengths += [n for n in mine[1] if n not in lengths]
+            out = out.replace(c["sentence"], _without_clause(c["sentence"], c["start"], c["end"]), 1)
+        if out == reply:
+            return reply
+        # a number the reply already says is fixed is not said twice
+        told = " ".join(x for x in _sentences(out) if _TOLD_FIXED.search(x))
+        new = lambda nums: [n for n in nums if not re.search(rf"(?<![\w.]){re.escape(n)}(?![\w]|\.\d)", told)]  # noqa: E731
+        line = fixed_numbers_line(new(cuts), new(lengths))
+        out = re.sub(r"[ \t]{2,}", " ", out).strip()
+        out = f"{out} {line}".strip() if line else out
+        if isinstance(trace, dict):
+            trace["blanket_settings_cut"] = True
+        return out
+    except Exception:                                  # noqa: BLE001
+        return reply

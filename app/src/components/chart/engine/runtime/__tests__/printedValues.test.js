@@ -123,7 +123,7 @@ describe('⭐⭐ a bool prints true / false, wherever it comes from', () => {
 
 describe('⭐⭐ library shapes', () => {
   it('an error message this lane cannot print does not stop a script that never reaches it, and stops it where it does', () => {
-    const body = (at) => `if close > ${at}\n    runtime.error(str.format("{0,date,long}", close))\nplot(1)`
+    const body = (at) => `if close > ${at}\n    runtime.error(str.format("{0,choice,0#a|1#b}", close))\nplot(1)`
     expect(run(body(1000))[0].every((x) => x === 1)).toBe(true)
     expect(() => run(body(0))).toThrow(/the script stopped itself here/)
   })

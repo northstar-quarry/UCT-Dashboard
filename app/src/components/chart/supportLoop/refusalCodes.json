@@ -282,6 +282,7 @@
   "request:period-over",
   "request:session",
   "request:symbol-computed",
+  "request:symbol-in-context",
   "request:symbol-unservable",
   "request:tf-computed",
   "request:tf-daily-on-period",

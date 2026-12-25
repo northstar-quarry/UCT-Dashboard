@@ -101,10 +101,8 @@ describe('displacedColumn — the re-indexing, and only that', () => {
     expect(displacedColumn(col, -1)).toBe(displacedColumn(col, -1))
   })
 
-  it('⛔⛔ a POSITIVE displace on a plot is never applied — it is already in the tree', () => {
-    // The translator turns `offset = +N` into `x[N]`. A renderer that also read a
-    // positive `displace` would shift it twice as far. The schema refuses one too.
-    expect(drawShiftOf({ displace: 3 })).toBe(0)
+  it('⭐ either side is a shift of the drawing, a whole number of bars (engine 152: a later one too)', () => {
+    expect(drawShiftOf({ displace: 3 })).toBe(3)
     expect(drawShiftOf({ displace: -3 })).toBe(-3)
     expect(drawShiftOf({ displace: 1.5 })).toBe(0)
     expect(drawShiftOf({})).toBe(0)
@@ -199,9 +197,8 @@ describe('the schema says what `displace` may be', () => {
   const errs = (plot) => (validateDefinition(doc(plot)).errors || []).filter((e) => /displace/.test(e))
 
   it('⭐ a negative whole number is accepted', () => { expect(errs({ displace: -5 })).toEqual([]) })
-  it('⛔ a positive one is refused, and the sentence says why', () => {
-    expect(errs({ displace: 5 }).join(' ')).toMatch(/rightward displacement belongs in the tree/)
-  })
+  it('⭐ a positive one too: drawn later, past the newest bar (engine 152)', () => { expect(errs({ displace: 5 })).toEqual([]) })
+  it('⛔ zero is refused: no shift is written as no key', () => { expect(errs({ displace: 0 }).length).toBe(1) })
   it('⛔ a fraction is refused', () => { expect(errs({ displace: -1.5 }).length).toBe(1) })
   it('⛔ a malformed displaceFrom is refused', () => {
     expect(errs({ displace: -2, displaceFrom: { param: 'p', scale: 2, add: 0 } }).length).toBe(1)
@@ -223,12 +220,19 @@ describe('the member pane carries it onto the saved definition', () => {
     expect(validateDefinition(d.definition).ok).toBe(true)
   })
 
-  it('⛔⛔ a RIGHTWARD offset is NOT carried on the plot — it is in the tree once', () => {
+  it('⭐⭐ a RIGHTWARD offset is carried on the plot too, and the tree stays unshifted (engine 152)', () => {
     const d = memberPaneDefinition({ source: src('plot(close, "c", offset = 3)'), id: 'u_mp' })
     expect(d.ok, d.reason).toBe(true)
     const p = d.definition.plots.find((x) => x.key === 'value')
-    expect(p.displace).toBeUndefined()
-    expect(d.definition.compute.ast).toEqual({ type: 'offset', value: 3, args: [{ type: 'series', name: 'close' }] })
+    expect(p.displace).toBe(3)
+    expect(d.definition.compute.ast).toEqual({ type: 'series', name: 'close' })
+    expect(validateDefinition(d.definition).ok).toBe(true)
+  })
+
+  it('⛔ CONTROL: every other reader of the translation keeps the tree\'s own `close[3]`', () => {
+    const row = translatePine(src('plot(close, "c", offset = 3)'), { strict: true }).outputs[0]
+    expect(row.formula).toBe('close[3]')
+    expect(row.displace).toBe(0)
   })
 
   it('⭐⭐ a pivot whose `rightbars` is an input: an edit moves pivot, shift AND drawing', () => {
@@ -249,14 +253,18 @@ describe('the member pane carries it onto the saved definition', () => {
     expect(r.definition.compute.ast.args[0].args[2]).toEqual({ type: 'num', value: 5 })
   })
 
-  it('⛔ an edit that would turn the drawing rightward is refused whole', () => {
+  it('⭐ an edit moves the drawing across the newest bar and back', () => {
     const d = memberPaneDefinition({ id: 'u_pv2', source: src(
       'n = input.int(3, "N", minval = 1)\n'
       + 'plot(ta.sma(close, n), "s", offset = -n + 4)') })
     expect(d.ok, d.reason).toBe(true)
     const plot = d.definition.plots.find((x) => x.key === 'value')
-    // `-n + 4` at n = 3 is +1 → rightward, in the tree; nothing on the plot.
-    expect(plot.displace).toBeUndefined()
+    expect(plot.displace).toBe(1)
+    expect(plot.displaceFrom).toMatchObject({ scale: -1, add: 4 })
+    const at = (v) => { const r = applyParamEdit(d.definition, plot.displaceFrom.param, v); expect(r.ok, r.error).toBe(true); return r.definition.plots.find((x) => x.key === 'value').displace }
+    expect(at(6)).toBe(-2)
+    expect(at(2)).toBe(2)
+    expect(at(4)).toBeUndefined()
   })
 
   it('⛔⛔ a displacement read NON-affinely withholds its parameter, and says so', () => {
@@ -272,12 +280,12 @@ describe('the member pane carries it onto the saved definition', () => {
     expect(d.notes.map((x) => x.note).join(' ')).toMatch(/also sets where a plot is drawn/)
   })
 
-  it('⛔⛔ a band between plots displaced DIFFERENTLY is refused by name', () => {
+  it('⭐ a band between plots displaced DIFFERENTLY is drawn, each edge where its own plot is (hist-check-471, 472)', () => {
     const d = memberPaneDefinition({ id: 'u_f', source: src(
       'a = plot(high, "a", offset = -2)\nb = plot(low, "b", offset = -3)\nfill(a, b)') })
-    expect(d.ok).toBe(false)
-    expect(d.guard).toBe('pine:plot-offset')
-    expect(d.reason).toMatch(/different displacements \(-2 and -3 bars\)/)
+    expect(d.ok, d.reason).toBe(true)
+    expect(d.definition.plots.map((p) => p.displace)).toEqual([-2, -3])
+    expect(d.definition.plots.some((p) => p.fill)).toBe(true)
   })
 
   it('⛔ CONTROL — a band between plots displaced the SAME attaches', () => {
@@ -363,12 +371,13 @@ describe('buildDefinition — the one writer both doors use', () => {
     expect(validateDefinition(doc).ok).toBe(true)
   })
 
-  it('⛔⛔ a POSITIVE displace on a row is never written — it would be applied twice', async () => {
+  it('⭐ either side is written, and none as no key (engine 152)', async () => {
     const { buildDefinition } = await import('../../builder/BuilderSheet.jsx')
-    const doc = buildDefinition({
+    const written = (displace) => buildDefinition({
       defId: 'u_bd2', name: 'bd', source: 'close', ast: { type: 'series', name: 'close' },
-      mode: 'non-repainting', plots: [row({ displace: 3 })],
-    })
-    expect(doc.plots[0].displace).toBeUndefined()
+      mode: 'non-repainting', plots: [row({ displace })],
+    }).plots[0]
+    expect(written(3).displace).toBe(3)
+    expect('displace' in written(0)).toBe(false)
   })
 })

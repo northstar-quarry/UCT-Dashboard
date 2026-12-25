@@ -33,10 +33,17 @@ const go = (body, o = {}) => {
 const why = (body, o = {}) => { try { go(body, o) } catch (e) { return e.message } return null }
 
 describe('the captures, every item on every bar', () => {
-  it.each(['257-rddt-1d', '300-rddt-1d', '302-rddt-1d', '303-rddt-1d', '304-rddt-1d', '304-rddt-15', '304-rddt-15-ext', '305-rddt-1d',
+  it.each(['257-rddt-1d', '300-rddt-1d', '302-rddt-1d', '303-rddt-1d', '304-rddt-1d', '305-rddt-1d',
     '306-rddt-1d', '307-rddt-1d'])('%s', (id) => {
     const verdict = whole(id)
     expect(verdict.verdict, verdict.reason).toBe('MATCH')
+  }, 60000)
+  // ⛔ (engine 152) these two say they start at the listing, and a 15-minute chart of a 2024 listing does not: the claim is refused, and the
+  // script is not answered on a chart whose start is unknown. (`engine148`'s own `one chart after the other` reads the session on them.)
+  it.each(['304-rddt-15', '304-rddt-15-ext'])('%s: not answered, and nothing compared differs', (id) => {
+    const verdict = whole(id)
+    expect(verdict.verdict, verdict.reason).toBe('INCONCLUSIVE')
+    expect(verdict.plots.filter((x) => x.verdict === 'DIVERGE')).toEqual([])
   }, 60000)
 })
 
@@ -159,7 +166,8 @@ describe('the sessions either side of a bar', () => {
     expect(() => sessionInstantFrom(at(2026, 11, 25), at(2026, 11, 23), -1, false)).toThrow('skip a day')
   })
   // (a bar ahead of this one is `barAhead`'s, on any chart: `engine149.vendor.test.js`)
-  it.each(['time("D", 0, 2)', 'time("D", -1, 1)', 'time("W", 0, 1)', 'time_close("60", -1)'])('%s was not read', (x) => {
+  // (two of the timeframe's, and a week's, were read since: `hist-check-582`)
+  it.each(['time("2W", 0, 1)', 'time("D", -1, 1)', 'time_close("60", -1)'])('%s was not read', (x) => {
     expect(why(`plot(${x})`)).toMatch(/as far as it was read|for a day|^pine:function/)
   })
   it('a bar ahead with a day back says so', () => {
@@ -231,7 +239,7 @@ describe('requests', () => {
     const g = gradeCapture(cap, { objectColour: true, paints: true })
     const said = new Map(g.verdict.plots.map((p) => [p.title, p]))
     for (const t of ['sameName D', 'sameId D', 'tick D', 'branch D', 'name direct', 'other close', 'other open']) expect(said.get(t).reason, t).toBe('693 steady-state bars agree')
-    for (const t of ['sameName W', 'sameId W', 'tick W', 'branch W']) expect(said.get(t).reason, t).toMatch(/^692 (steady-state|compared) bars agree/)
+    for (const t of ['sameName W', 'sameId W', 'tick W', 'branch W']) expect(said.get(t).reason, t).toMatch(/^693 (steady-state|compared) bars agree/)
     expect(said.get('chart name').verdict).toBe('MATCH')
     for (const t of ['sameKind D', 'sameKind W']) expect(said.get(t).reason, t).toContain('bind-time-text')
     for (const t of ['number D', 'newest D', 'number W', 'newest W']) expect(said.get(t).reason, t).toContain('bar-index:window')

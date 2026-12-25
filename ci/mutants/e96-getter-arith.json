@@ -136,12 +136,12 @@
     },
     {
       "id": "W2",
-      "mutant": "the gate's sentence stops naming the refused shape",
+      "mutant": "the gate's sentence stops naming the skipping block",
       "file": "app/src/components/chart/engine/blockRuns.js",
-      "from": "  + '`input.string`). A block that skips a bar and runs again later, as an `if` on a price condition such as '",
-      "to": "  + '`input.string`). A block, as an `if` on a price condition such as '",
+      "from": "  + 'that skips a bar and runs again later, as `if close > close[1]` does, counts its call over its own runs, as '",
+      "to": "  + 'such as `if close > close[1]` counts its call as '",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/e96BlockRunsWords.test.js",
-      "expectRed": "skips a bar and runs again later"
+      "expectRed": "what a skipping block draws"
     },
     {
       "id": "W3",

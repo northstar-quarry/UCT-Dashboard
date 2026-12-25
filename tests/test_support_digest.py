@@ -1,0 +1,735 @@
+"""Support, Release 1 ("Nobody waits"): the owner's digest, the overdue alarm and the honest number.
+
+Pinned here, service side (the routes are in tests/test_support_conversation.py):
+- business hours skip Saturday and Sunday in New York, and one business day is 24 of them;
+- what counts as waiting on us: a conversation whose last word is the member's; the oldest wait first, and never
+  cut by a list limit;
+- new feedback (the last 30 days, not answered, not put aside) is counted BESIDE who is waiting and never as
+  waiting: it is listed after the conversations, is never overdue, and never raises the alarm;
+- the morning digest goes out once per ET day, on weekdays, AND on a quiet day ("nothing waiting"), so a
+  silent morning means the job is broken;
+- the alarm goes out only when something has waited more than a business day, once per ET day, on its own claim;
+- SUPPORT_DIGEST_POST=off silences both jobs and nothing else;
+- the two jobs keep their own clock (08:00 and 16:30 New York, weekdays), in web's jobs process and never as a
+  scheduled job beside member requests;
+- no embed and no push carries a member's email, whatever the member typed into their name or subject;
+- "answered within one business day" counts a conversation nobody answered as a miss;
+- a screenshot over 40 megapixels is refused before it is decoded, and a stored one carries no EXIF or GPS.
+
+Every value here is synthetic (example.com addresses, made-up names).
+"""
+
+import io
+import json
+import pathlib
+import re
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from api.services import auth_db, support_attachments, support_digest, support_notices
+from api.services.auth_db import get_connection
+from api.services.auth_service import (
+    add_ticket_message, answered_within_business_day, create_ticket, create_user, get_ticket_stats,
+    mark_feedback_read, mark_feedback_replied, submit_feedback, update_ticket_status,
+)
+
+
+def utc(*parts):
+    return datetime(*parts, tzinfo=timezone.utc)
+
+
+# New York is UTC-5 in December. 2026-12-18 is a Friday, 12-21 a Monday, 12-22 a Tuesday.
+TUESDAY_10_ET = utc(2026, 12, 22, 15, 0)
+SATURDAY_10_ET = utc(2026, 12, 19, 15, 0)
+BASE = "https://dash.test"
+
+
+@pytest.fixture()
+def db(tmp_path, monkeypatch):
+    monkeypatch.setattr(auth_db, "_DB_PATH", str(tmp_path / "auth_test.db"))
+    auth_db.init_db()
+    monkeypatch.setenv("DASHBOARD_URL", BASE)
+    monkeypatch.delenv("SUPPORT_DIGEST_POST", raising=False)
+
+
+@pytest.fixture()
+def out(db, monkeypatch):
+    """What left the building: the Discord embeds and the pushes, captured instead of sent."""
+    from api.services import discord_notify, push_fanout
+    embeds, pushes = [], []
+    monkeypatch.setattr(discord_notify, "_send_webhook", lambda embed: embeds.append(embed))
+    monkeypatch.setattr(discord_notify, "DISCORD_ADMIN_WEBHOOK", "https://discord.test/hook")
+    monkeypatch.setattr(push_fanout, "dispatch", lambda user_id, title, body, url=None, **kw: pushes.append(
+        dict(user_id=user_id, title=title, body=body, url=url, **kw)) or True)
+    return embeds, pushes
+
+
+def _sql(statement, args=()):
+    conn = get_connection()
+    try:
+        conn.execute(statement, args)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _user(name=None, role="member"):
+    u = create_user(f"{role}-{uuid.uuid4().hex[:8]}@example.com", "pw12345", display_name=name)
+    if role != "member":
+        _sql("UPDATE users SET role = ? WHERE id = ?", (role, u["id"]))
+    return u
+
+
+def _stamp(t: datetime) -> str:
+    return t.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _ticket(user, subject, opened: datetime, *later, category="question"):
+    """A conversation opened at `opened`, then one message per (role, when) in `later`."""
+    t = create_ticket(user["id"], subject, "first message", category)
+    _sql("UPDATE support_tickets SET created_at = ?, updated_at = ? WHERE id = ?", (_stamp(opened), _stamp(opened), t["id"]))
+    _sql("UPDATE ticket_messages SET created_at = ? WHERE id = ?", (_stamp(opened), t["message_id"]))
+    for role, when in later:
+        m = add_ticket_message(t["id"], user["id"], "text", sender_role=role)
+        _sql("UPDATE ticket_messages SET created_at = ? WHERE id = ?", (_stamp(when), m["id"]))
+    return t["id"]
+
+
+def _feedback(user, kind, page, sent: datetime, message="the member's own words"):
+    fb = submit_feedback(user["id"], user["email"], page, message, kind=kind)
+    _sql("UPDATE feedback SET created_at = ? WHERE id = ?", (_stamp(sent), fb["id"]))
+    return fb["id"]
+
+
+def _runs():
+    conn = get_connection()
+    try:
+        return sorted(tuple(r) for r in conn.execute("SELECT day, kind FROM support_digest_runs").fetchall())
+    except Exception:       # the table is made at the first claim
+        return []
+    finally:
+        conn.close()
+
+
+# ── Business hours ───────────────────────────────────────────────────────────
+
+def test_business_hours_skip_the_weekend():
+    friday_3pm, monday_10am = utc(2026, 12, 18, 20, 0), utc(2026, 12, 21, 15, 0)
+    assert support_digest.business_hours_waited(friday_3pm, monday_10am) == 19.0      # 9 on Friday + 10 on Monday
+    assert support_digest.business_hours_waited(utc(2026, 12, 19, 12, 0), utc(2026, 12, 20, 12, 0)) == 0.0   # Sat to Sun
+    assert support_digest.business_hours_waited(utc(2026, 12, 22, 14, 0), utc(2026, 12, 22, 16, 30)) == 2.5
+    assert support_digest.business_hours_waited(monday_10am, friday_3pm) == 0.0       # never negative
+
+
+def test_one_business_day_is_24_business_hours_and_new_york_decides_the_weekend():
+    # Friday noon to Monday noon is one business day, not three days.
+    assert support_digest.business_hours_waited(utc(2026, 12, 18, 17, 0), utc(2026, 12, 21, 17, 0)) == 24.0
+    # 02:00 UTC on a Saturday is still Friday evening in New York: that hour counts.
+    assert support_digest.business_hours_waited(utc(2026, 12, 19, 2, 0), utc(2026, 12, 19, 3, 0)) == 1.0
+    # A stamp with no zone is UTC, the way auth.db writes them.
+    assert support_digest.business_hours_waited(datetime(2026, 12, 22, 14, 0), utc(2026, 12, 22, 15, 0)) == 1.0
+
+
+# ── What is waiting on us ────────────────────────────────────────────────────
+
+def test_what_is_waiting_is_the_members_last_word_and_unanswered_feedback(db):
+    pat, nameless, admin = _user("Pat Member"), _user(None), _user("Owner Person", role="admin")
+    froze = _ticket(pat, "Chart froze", utc(2026, 12, 18, 20, 0))                              # Friday 15:00 ET
+    billing = _ticket(nameless, "Billing question", utc(2026, 12, 22, 13, 0))                  # today 08:00 ET
+    _ticket(pat, "Answered", utc(2026, 12, 21, 14, 0), ("admin", utc(2026, 12, 21, 15, 0)))    # our word is last
+    again = _ticket(pat, "Wrote again", utc(2026, 12, 17, 14, 0), ("admin", utc(2026, 12, 17, 15, 0)),
+                    ("user", utc(2026, 12, 21, 20, 0)))                                        # waits since Monday 15:00 ET
+    noted = _ticket(pat, "Only a note", utc(2026, 12, 21, 21, 0), ("note", utc(2026, 12, 21, 22, 0)))
+    closed = _ticket(pat, "Closed", utc(2026, 12, 15, 14, 0))
+    update_ticket_status(closed, "resolved")
+    bug = _feedback(pat, "bug", "/charts?sym=NVDA", utc(2026, 12, 18, 14, 0))                  # Friday 09:00 ET: the oldest stamp here
+    answered = _feedback(pat, "idea", "/screener", utc(2026, 12, 21, 14, 0))
+    mark_feedback_replied(answered, again)
+    aside = _feedback(pat, "praise", "/charts", utc(2026, 12, 21, 15, 0))
+    assert mark_feedback_read(aside) is True                                                   # "No reply needed"
+    _feedback(pat, "idea", "/breadth", TUESDAY_10_ET - timedelta(days=31))                     # past the 30 days
+
+    items = support_digest.waiting_items(TUESDAY_10_ET)
+
+    # Who is waiting comes first (the longest wait on top), then the new feedback, whatever its age.
+    assert [i["id"] for i in items] == [froze, again, noted, billing, bug]
+    by_id = {i["id"]: i for i in items}
+    assert by_id[froze] == {
+        "id": froze, "kind": "conversation", "name": "Pat", "subject": "Chart froze",
+        "waiting_since": "2026-12-18T20:00:00Z", "business_hours_waited": 43.0, "overdue": True,
+        "url": f"/admin?section=support&t={froze}",
+    }
+    assert by_id[again]["waiting_since"] == "2026-12-21T20:00:00Z"                             # since they wrote again
+    assert (by_id[again]["business_hours_waited"], by_id[again]["overdue"]) == (19.0, False)
+    assert by_id[noted]["waiting_since"] == "2026-12-21T21:00:00Z"                             # a note is not an answer
+    assert (by_id[billing]["name"], by_id[billing]["overdue"]) == ("A member", False)
+    assert by_id[bug] == {
+        "id": bug, "kind": "feedback", "name": "Pat", "subject": "Bug on /charts",
+        "waiting_since": "2026-12-18T14:00:00Z", "business_hours_waited": 49.0, "overdue": False,   # never overdue
+        "url": "/admin?section=support",
+    }
+    told = json.dumps(items)
+    assert "@" not in told and "the member's own words" not in told and admin["email"] not in told
+
+
+def test_the_digest_keeps_the_ten_longest_waits_and_counts_the_rest(db):
+    pat = _user("Pat Member")
+    ids = [_ticket(pat, f"Question {n}", utc(2026, 12, 21, 14, n)) for n in range(12)]
+
+    d = support_digest.build_digest(TUESDAY_10_ET)
+
+    assert set(d) == {"day", "waiting", "feedback", "overdue", "oldest_waiting_since", "items", "more"}
+    assert (d["day"], d["waiting"], d["feedback"], d["overdue"], d["more"]) == ("2026-12-22", 12, 0, 12, 2)
+    assert [i["id"] for i in d["items"]] == ids[:10]
+    assert d["oldest_waiting_since"] == "2026-12-21T14:00:00Z"
+    assert support_digest.build_digest(TUESDAY_10_ET - timedelta(days=30))["oldest_waiting_since"] is not None
+
+
+def test_nothing_waiting_is_an_answer_too(db):
+    assert support_digest.build_digest(TUESDAY_10_ET) == {
+        "day": "2026-12-22", "waiting": 0, "feedback": 0, "overdue": 0, "oldest_waiting_since": None, "items": [],
+        "more": 0}
+
+
+def test_the_oldest_wait_is_never_cut_by_a_list_limit(db):
+    # The admin list keeps the newest 200; the digest must not, or the conversation that has waited longest is
+    # the first one it stops mentioning.
+    pat = _user("Pat Member")
+    oldest = _ticket(pat, "The forgotten one", utc(2026, 12, 1, 14, 0))
+    conn = get_connection()
+    try:
+        for n in range(201):                                        # one transaction: 201 newer waits
+            conn.execute("INSERT INTO support_tickets (id, user_id, subject, category, created_at, updated_at)"
+                         " VALUES (?, ?, ?, 'question', '2026-12-21 14:00:00', '2026-12-21 14:00:00')",
+                         (f"newer-{n}", pat["id"], f"Newer {n}"))
+            conn.execute("INSERT INTO ticket_messages (id, ticket_id, sender_id, sender_role, message, created_at)"
+                         " VALUES (?, ?, ?, 'user', 'x', '2026-12-21 14:00:00')", (f"newer-msg-{n}", f"newer-{n}", pat["id"]))
+        conn.commit()
+    finally:
+        conn.close()
+
+    d = support_digest.build_digest(TUESDAY_10_ET)
+
+    assert (d["waiting"], d["more"]) == (202, 192)
+    assert d["items"][0]["id"] == oldest and d["oldest_waiting_since"] == "2026-12-01T14:00:00Z"
+
+
+# ── The morning digest ──────────────────────────────────────────────────────
+
+def test_the_morning_digest_goes_out_once_a_day(out):
+    embeds, pushes = out
+    pat, owner, second = _user("Pat Member"), _user("Owner Person", role="admin"), _user(None, role="admin")
+    froze = _ticket(pat, "Chart froze", utc(2026, 12, 18, 20, 0))
+    _ticket(pat, "Second thing", utc(2026, 12, 22, 14, 0))
+
+    first = support_digest.run_morning_digest(TUESDAY_10_ET)
+
+    assert first == {"ok": True, "sent": True, "discord": True, "pushed": 2}
+    assert len(embeds) == 1                                                       # ONE embed, not one per item
+    assert embeds[0]["title"] == "Support: 2 waiting on us"
+    lines = embeds[0]["description"].split("\n")
+    assert lines[0] == f"Pat: Chart froze (1d) [Open]({BASE}/admin?section=support&t={froze})"
+    assert lines[1].startswith("Pat: Second thing (1h) [Open](")
+    assert lines[2:] == ["1 waiting more than a business day.", f"[Open the inbox]({BASE}/admin?section=support)"]
+    assert sorted(p["user_id"] for p in pushes) == sorted([owner["id"], second["id"]])    # every admin, no member
+    assert {(p["title"], p["body"], p["url"]) for p in pushes} == {
+        ("Support: 2 waiting on us", "Pat: Chart froze (1d), and 1 more", "/admin?section=support")}
+
+    again = support_digest.run_morning_digest(TUESDAY_10_ET + timedelta(hours=1))
+
+    assert again == {"ok": True, "sent": False, "reason": "already-sent"}
+    assert len(embeds) == 1 and len(pushes) == 2                                  # the second call sent nothing
+    assert support_digest.run_morning_digest(TUESDAY_10_ET + timedelta(days=1))["sent"] is True   # a new ET day
+    assert len(embeds) == 2
+
+
+def test_a_quiet_day_still_posts(out):
+    embeds, pushes = out
+    owner = _user("Owner Person", role="admin")
+
+    result = support_digest.run_morning_digest(TUESDAY_10_ET)
+
+    assert result == {"ok": True, "sent": True, "discord": True, "pushed": 1}
+    assert [e["title"] for e in embeds] == ["Support: nothing waiting"]
+    assert [(p["user_id"], p["title"], p["url"]) for p in pushes] == [
+        (owner["id"], "Support: nothing waiting", "/admin?section=support")]
+
+
+def test_neither_job_runs_on_a_weekend(out):
+    embeds, pushes = out
+    _user("Owner Person", role="admin")
+    _ticket(_user("Pat Member"), "Chart froze", utc(2026, 12, 14, 14, 0))             # long overdue
+
+    assert support_digest.run_morning_digest(SATURDAY_10_ET) == {"ok": True, "sent": False, "reason": "weekend"}
+    assert support_digest.run_overdue_alarm(SATURDAY_10_ET) == {"ok": True, "sent": False, "reason": "weekend"}
+    assert embeds == [] and pushes == [] and _runs() == []
+
+
+def test_the_push_opens_the_one_conversation_that_waits(out):
+    _, pushes = out
+    pat = _user("Pat Member")
+    _user("Owner Person", role="admin")
+    only = _ticket(pat, "Chart froze", utc(2026, 12, 22, 14, 0))
+    _feedback(pat, "idea", "/screener", utc(2026, 12, 22, 14, 30))                    # feedback is not a conversation
+
+    support_digest.run_morning_digest(TUESDAY_10_ET)
+    assert pushes[-1]["url"] == f"/admin?section=support&t={only}"
+
+    _ticket(pat, "A second one", utc(2026, 12, 23, 14, 0))
+    support_digest.run_morning_digest(TUESDAY_10_ET + timedelta(days=1))
+    assert pushes[-1]["url"] == "/admin?section=support"                              # two wait: the inbox
+
+
+def test_new_feedback_is_counted_beside_who_is_waiting_and_never_as_waiting(out):
+    # Nobody is waiting on a thank-you note. Feedback is something to read: its own count, listed after the
+    # conversations, never overdue, and gone from the digest once it is answered or put aside.
+    embeds, pushes = out
+    pat = _user("Pat Member")
+    _user("Owner Person", role="admin")
+    praise = _feedback(pat, "praise", "/charts", utc(2026, 12, 14, 14, 0))            # last Monday: six business days
+    bug = _feedback(pat, "bug", "/screener?x=1", utc(2026, 12, 22, 14, 0))
+
+    d = support_digest.build_digest(TUESDAY_10_ET)
+    assert (d["waiting"], d["feedback"], d["overdue"], d["oldest_waiting_since"]) == (0, 2, 0, None)
+    assert support_digest.run_overdue_alarm(TUESDAY_10_ET) == {"ok": True, "sent": False, "reason": "nothing-overdue"}
+    assert embeds == [] and pushes == []                                              # week-old feedback is no alarm
+
+    support_digest.send_digest_now(TUESDAY_10_ET)
+    assert embeds[-1]["title"] == "Support: 2 new feedback"
+    assert embeds[-1]["description"].split("\n") == [
+        f"Pat, feedback: Praise on /charts (6d) [Open]({BASE}/admin?section=support)",
+        f"Pat, feedback: Bug on /screener (1h) [Open]({BASE}/admin?section=support)",
+        f"[Open the inbox]({BASE}/admin?section=support)"]
+    assert (pushes[-1]["title"], pushes[-1]["body"], pushes[-1]["url"]) == (
+        "Support: 2 new feedback", "Pat, feedback: Praise on /charts (6d), and 1 more", "/admin?section=support")
+
+    froze = _ticket(pat, "Chart froze", utc(2026, 12, 22, 14, 0))
+    support_digest.send_digest_now(TUESDAY_10_ET)
+    assert embeds[-1]["title"] == "Support: 1 waiting on us, 2 new feedback"
+    lines = embeds[-1]["description"].split("\n")
+    assert lines[0] == f"Pat: Chart froze (1h) [Open]({BASE}/admin?section=support&t={froze})"    # who waits leads
+    assert "waiting more than a business day" not in embeds[-1]["description"]        # the old praise is not late
+    assert (pushes[-1]["body"], pushes[-1]["url"]) == (
+        "Pat: Chart froze (1h). 2 new feedback", f"/admin?section=support&t={froze}")
+
+    assert mark_feedback_read(praise) is True                                         # "No reply needed"
+    mark_feedback_replied(bug, froze)                                                 # answered
+    update_ticket_status(froze, "resolved")
+    support_digest.send_digest_now(TUESDAY_10_ET)
+    assert (embeds[-1]["title"], embeds[-1]["description"]) == ("Support: nothing waiting", support_digest.NOTHING_WAITING)
+
+
+def test_putting_feedback_aside_only_changes_new_feedback(db):
+    pat = _user("Pat Member")
+    answered = _feedback(pat, "idea", "/screener", utc(2026, 12, 21, 14, 0))
+    mark_feedback_replied(answered, "a-ticket")
+
+    assert mark_feedback_read(answered) is True                                       # it exists...
+    conn = get_connection()
+    try:
+        assert conn.execute("SELECT status, ticket_id FROM feedback WHERE id = ?", (answered,)).fetchone()[:] == (
+            "replied", "a-ticket")                                                    # ...and stays answered
+    finally:
+        conn.close()
+    assert mark_feedback_read("no-such-feedback") is False
+
+
+# ── The overdue alarm ───────────────────────────────────────────────────────
+
+def test_the_alarm_only_goes_out_when_something_is_overdue(out):
+    embeds, pushes = out
+    pat = _user("Pat Member")
+    _user("Owner Person", role="admin")
+    fresh = _ticket(pat, "Asked this morning", utc(2026, 12, 22, 14, 0))
+
+    assert support_digest.run_overdue_alarm(TUESDAY_10_ET) == {"ok": True, "sent": False, "reason": "nothing-overdue"}
+    assert embeds == [] and pushes == [] and _runs() == []                            # and the day is not used up
+
+    late = _ticket(pat, "Chart froze", utc(2026, 12, 18, 20, 0))
+    result = support_digest.run_overdue_alarm(TUESDAY_10_ET)
+
+    assert result == {"ok": True, "sent": True, "discord": True, "pushed": 1}
+    assert [e["title"] for e in embeds] == ["Support: 1 waiting more than a business day"]
+    assert f"t={late})" in embeds[0]["description"] and fresh not in embeds[0]["description"]   # only what is late
+    assert (pushes[0]["title"], pushes[0]["url"]) == (
+        "Support: 1 waiting more than a business day", f"/admin?section=support&t={late}")
+    assert support_digest.run_overdue_alarm(TUESDAY_10_ET)["reason"] == "already-sent"
+    assert len(embeds) == 1 and len(pushes) == 1
+
+
+def test_the_digest_and_the_alarm_each_have_their_own_day(out):
+    embeds, _ = out
+    _user("Owner Person", role="admin")
+    _ticket(_user("Pat Member"), "Chart froze", utc(2026, 12, 18, 20, 0))
+
+    assert support_digest.run_morning_digest(TUESDAY_10_ET)["sent"] is True
+    assert support_digest.run_overdue_alarm(TUESDAY_10_ET)["sent"] is True            # the morning's claim is not its claim
+    assert [e["title"] for e in embeds] == ["Support: 1 waiting on us", "Support: 1 waiting more than a business day"]
+    assert _runs() == [("2026-12-22", "alarm"), ("2026-12-22", "digest")]
+
+
+# ── The switch, and the button that ignores it ──────────────────────────────
+
+def test_off_silences_both_jobs_and_uses_up_neither_day(out, monkeypatch):
+    embeds, pushes = out
+    _user("Owner Person", role="admin")
+    _ticket(_user("Pat Member"), "Chart froze", utc(2026, 12, 18, 20, 0))
+
+    monkeypatch.setenv("SUPPORT_DIGEST_POST", " OFF ")
+    assert support_digest.run_morning_digest(TUESDAY_10_ET) == {"ok": True, "sent": False, "reason": "post-off"}
+    assert support_digest.run_overdue_alarm(TUESDAY_10_ET) == {"ok": True, "sent": False, "reason": "post-off"}
+    assert embeds == [] and pushes == [] and _runs() == []
+
+    monkeypatch.setenv("SUPPORT_DIGEST_POST", "0")                                    # only the word off is off
+    assert support_digest.run_morning_digest(TUESDAY_10_ET)["sent"] is True
+    assert support_digest.run_overdue_alarm(TUESDAY_10_ET)["sent"] is True
+    assert len(embeds) == 2
+
+
+def test_send_now_is_a_person_asking(out, monkeypatch):
+    embeds, pushes = out
+    _user("Owner Person", role="admin")
+    _ticket(_user("Pat Member"), "Chart froze", utc(2026, 12, 18, 20, 0))
+    monkeypatch.setenv("SUPPORT_DIGEST_POST", "off")
+    support_digest._claim("2026-12-19", support_digest.KIND_DIGEST, SATURDAY_10_ET)   # "already sent today"
+
+    result = support_digest.send_digest_now(SATURDAY_10_ET)                           # a Saturday, switched off, claimed
+
+    assert result == {"ok": True, "discord": True, "pushed": 1}
+    assert [e["title"] for e in embeds] == ["Support: 1 waiting on us"] and len(pushes) == 1
+
+
+def test_the_result_says_only_where_it_really_went(out, monkeypatch):
+    from api.services import discord_notify, push_fanout
+    _user("Owner Person", role="admin")
+    monkeypatch.setattr(discord_notify, "DISCORD_ADMIN_WEBHOOK", "")                  # no webhook set
+    monkeypatch.setattr(push_fanout, "dispatch", lambda *a, **k: False)               # no device takes pushes
+
+    assert support_digest.send_digest_now(TUESDAY_10_ET) == {"ok": True, "discord": False, "pushed": 0}
+
+
+def test_one_channel_failing_does_not_cost_the_other(out, monkeypatch):
+    from api.services import discord_notify, push_fanout
+    embeds, pushes = out
+    _user("Owner Person", role="admin")
+
+    def broken(*a, **k):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(discord_notify, "_send_webhook", broken)
+    assert support_digest.send_digest_now(TUESDAY_10_ET) == {"ok": True, "discord": False, "pushed": 1}
+    assert len(pushes) == 1
+
+    monkeypatch.setattr(discord_notify, "_send_webhook", lambda embed: embeds.append(embed))
+    monkeypatch.setattr(push_fanout, "dispatch", broken)
+    assert support_digest.send_digest_now(TUESDAY_10_ET) == {"ok": True, "discord": True, "pushed": 0}
+    assert len(embeds) == 1
+
+
+def test_a_job_never_raises_into_the_clock(out, monkeypatch):
+    def broken(now=None):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(support_digest, "waiting_items", broken)
+    assert support_digest.run_morning_digest(TUESDAY_10_ET) == {"ok": False, "sent": False}
+    assert support_digest.run_overdue_alarm(TUESDAY_10_ET) == {"ok": False, "sent": False}
+    assert _runs() == []                                                              # a failed build keeps the day
+
+
+# ── The clock ───────────────────────────────────────────────────────────────
+
+def test_the_windows_open_at_eight_and_at_half_past_four_new_york_on_weekdays():
+    def at(hour, minute, day=22):                                     # December: New York is UTC-5
+        return utc(2026, 12, day, hour, minute)
+
+    assert support_digest.due(at(12, 59)) == []                       # 07:59
+    assert support_digest.due(at(13, 0)) == ["digest"]                # 08:00
+    assert support_digest.due(at(14, 59)) == ["digest"]               # 09:59: a late start still sends
+    assert support_digest.due(at(15, 0)) == []                        # 10:00: the morning is over
+    assert support_digest.due(at(21, 29)) == []                       # 16:29
+    assert support_digest.due(at(21, 30)) == ["alarm"]                # 16:30
+    assert support_digest.due(at(22, 59)) == ["alarm"]
+    assert support_digest.due(at(23, 0)) == []                        # 18:00
+    assert support_digest.due(at(13, 0, day=19)) == []                # a Saturday
+    assert support_digest.due(utc(2026, 7, 7, 12, 0)) == ["digest"]   # a Tuesday in July: 08:00 there is 12:00 UTC
+
+
+def test_a_tick_asks_each_job_once_a_day_and_asks_again_after_a_failure(out, monkeypatch):
+    embeds, _ = out
+    _user("Owner Person", role="admin")
+    done = {}
+    eight = utc(2026, 12, 22, 13, 0)
+
+    assert support_digest.tick(eight - timedelta(minutes=5), done) == {} and embeds == []        # 07:55
+    assert support_digest.tick(eight, done)["digest"]["sent"] is True and len(embeds) == 1       # 08:00: the real job
+
+    asked = []
+    monkeypatch.setattr(support_digest, "run_morning_digest", lambda now=None: asked.append(now) or {"ok": True, "sent": False})
+    assert support_digest.tick(eight + timedelta(minutes=5), done) == {} and asked == []         # it answered today
+
+    # The next morning it is asked again. A run that failed is not remembered: the next tick tries it again.
+    monkeypatch.setattr(support_digest, "run_morning_digest", lambda now=None: asked.append(now) or {"ok": False, "sent": False})
+    tomorrow = eight + timedelta(days=1)
+    support_digest.tick(tomorrow, done)
+    support_digest.tick(tomorrow + timedelta(minutes=5), done)
+    assert asked == [tomorrow, tomorrow + timedelta(minutes=5)]
+
+    looked = []
+    monkeypatch.setattr(support_digest, "run_overdue_alarm",
+                        lambda now=None: looked.append(now) or {"ok": True, "sent": False, "reason": "nothing-overdue"})
+    half_past_four = utc(2026, 12, 23, 21, 30)
+    assert list(support_digest.tick(half_past_four, done)) == ["alarm"]                          # the alarm's turn only
+    support_digest.tick(half_past_four + timedelta(minutes=5), done)
+    assert looked == [half_past_four]                                 # "nothing overdue" at 16:30 is the day's answer
+
+
+def test_the_clock_starts_once_in_a_process_and_outlives_a_bad_look(monkeypatch):
+    looks, naps = [], []
+
+    def bad_then_fine(now=None, done=None):
+        looks.append(done)
+        if len(looks) == 1:
+            raise RuntimeError("database is locked")
+        return {}
+
+    monkeypatch.setattr(support_digest, "tick", bad_then_fine)
+    support_digest._loop(sleep=naps.append, passes=3)
+    assert len(looks) == 3 and looks[0] is looks[1] is looks[2] and looks[0] == {}    # one memory for the loop's life
+    assert len(naps) == 3 and all(0 < nap <= support_digest.TICK_S + 1 for nap in naps)
+
+    started = []
+
+    class Thread:
+        def __init__(self, target=None, daemon=None, name=None):
+            started.append((target, daemon, name))
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(support_digest.threading, "Thread", Thread)
+    monkeypatch.setattr(support_digest, "_started", False)
+    assert support_digest.start_in_jobs() is True and support_digest.start_loop() is False
+    assert started == [(support_digest._loop, True, "support-digest")]
+
+
+def test_the_clock_is_a_jobs_process_task_and_the_leader_only_stands_in():
+    # A new scheduled job does not go beside member requests (tests/test_web_jobs_census.py): the clock is a
+    # jobs-process task, and web's leader runs the same loop only when no jobs process has it.
+    from api.services import jobs_split
+    assert jobs_split.starter(support_digest.JOB_NAME) is support_digest.start_in_jobs
+    assert support_digest.JOB_NAME in jobs_split.MOVED_BY_DEFAULT
+    main = (pathlib.Path(support_digest.__file__).parents[1] / "main.py").read_text(encoding="utf-8")
+    assert "if _js_sd.leader_runs(_support_digest.JOB_NAME):" in main
+    assert "_js.on_handback(_js_sdg.JOB_NAME, _js_sdg.start_loop)" in main
+    assert "run_morning_digest" not in main and "run_overdue_alarm" not in main      # never an add_job on the leader
+
+
+# ── No email, anywhere ──────────────────────────────────────────────────────
+
+def test_no_embed_or_push_carries_an_email_whatever_the_member_typed(out):
+    embeds, pushes = out
+    typed_an_address = _user("pat.member@example.com")                # a display name that is itself an address
+    _user("Owner Person", role="admin")
+    tid = _ticket(typed_an_address, "Write to me at pat.member@example.com please", utc(2026, 12, 18, 20, 0))
+    _feedback(typed_an_address, "bug", "/charts?email=pat.member@example.com", utc(2026, 12, 18, 21, 0))
+
+    built = [
+        support_notices.new_ticket_embed("pat.member@example.com", "Mail pat.member@example.com", "bug", tid, BASE),
+        support_notices.reply_embed("pat.member@example.com", "Mail pat.member@example.com", "bug", tid, BASE),
+        support_notices.reply_embed("Pat Member", "Re: @pat", None, tid, BASE, reopened=True),
+        support_notices.bad_rating_embed("Pat Member", "Slow", "answer me: pat.member@example.com", tid, BASE),
+        support_notices.feedback_embed("pat.member@example.com", "bug", "/charts?email=pat.member@example.com", BASE),
+    ]
+    support_digest.run_morning_digest(TUESDAY_10_ET)
+    support_digest.run_overdue_alarm(TUESDAY_10_ET)
+
+    assert len(embeds) == 2 and len(pushes) == 2
+    for payload in built + embeds + pushes:
+        assert "@" not in json.dumps(payload), payload
+    assert embeds[0]["description"].startswith("A member: Write to me at (email) please (1d) [Open](")
+    # ...and what a notice is FOR is still there: who (a first name), what about, and the way in.
+    assert built[3]["description"] == "**Pat** on: Slow\n> answer me: (email)"
+    assert built[0]["description"] == "**A member** submitted: Mail (email)"
+    assert built[0]["fields"] == [
+        {"name": "Category", "value": "bug", "inline": True},
+        {"name": "Open", "value": f"{BASE}/admin?section=support&t={tid}", "inline": False}]
+    assert {f["name"]: f["value"] for f in built[4]["fields"]} == {
+        "Kind": "Bug", "Page": "/charts", "Open": f"{BASE}/admin?section=support"}
+
+
+def test_a_first_name_is_the_first_word_or_a_member():
+    assert support_notices.first_name("Pat Member") == "Pat"
+    assert support_notices.first_name("  Pat  ") == "Pat"
+    for no_name in (None, "", "   ", "pat.member@example.com", "pat@example.com Member"):
+        assert support_notices.first_name(no_name) == "A member"
+
+
+def test_what_a_member_typed_never_becomes_a_link_in_discord(out):
+    # Every notice carries a real link into the admin console. A name or subject typed as a link must not draw a
+    # second one beside it for the owner to click.
+    embeds, pushes = out
+    lure = "[Open](https://elsewhere.example/admin)"
+    member = _user(lure + " Member")
+    _user("Owner Person", role="admin")
+    tid = _ticket(member, lure + " here", utc(2026, 12, 22, 14, 0))
+    support_digest.run_morning_digest(TUESDAY_10_ET)
+    built = embeds + [
+        support_notices.new_ticket_embed(lure, lure, lure, tid, BASE),
+        support_notices.reply_embed(lure, lure, lure, tid, BASE),
+        support_notices.bad_rating_embed(lure, lure, lure, tid, BASE),
+        support_notices.feedback_embed(lure, "bug", "/" + lure, BASE),
+    ]
+    assert len(built) == 5
+    for embed in built:
+        text = "\n".join([embed["description"]] + [f["value"] for f in embed.get("fields", [])])
+        links = re.findall(r"(?<!\\)\[[^\]]*\]\(([^)\s]+)\)", text)                # an unescaped [label](url)
+        assert all(u.startswith(BASE + "/admin?section=support") for u in links), text
+        # ...and no bare web address either: Discord makes a link of one by itself.
+        assert all(u.startswith(BASE) for u in re.findall(r"[A-Za-z]+://\S+", text)), text
+        assert "elsewhere.example" in text                                         # shown as typed, just not as a link
+    assert embeds[0]["description"].count("[Open](") == 1                          # the one real way in
+    assert pushes[0]["body"] == f"{lure}: {lure} here (1h)"                        # a phone shows text raw: no backslashes
+
+
+def test_masking_an_address_does_not_slow_down_with_what_a_member_pastes():
+    # An unbounded address pattern over 80,000 characters with no space in them held the web process for ten
+    # seconds, and a rating comment had no limit: one request from any member.
+    import time
+    pasted = "x" * 40_000
+    started = time.perf_counter()
+    assert support_notices.plain(pasted, 300) == "x" * 300
+    support_notices.bad_rating_embed("Pat Member", "Slow", pasted, "t1", BASE)
+    support_notices.feedback_embed("Pat Member", "bug", "/" + pasted, BASE)
+    support_notices.new_ticket_embed(pasted, pasted, pasted, "t1", BASE)
+    assert time.perf_counter() - started < 0.5
+    # ...and an address is still masked, however long its first half is.
+    assert support_notices.plain("write to pat.member@example.com today") == "write to (email) today"
+    assert "@" not in support_notices.plain("write to " + "a" * 90 + "@example.com today")
+
+
+def test_every_feedback_kind_has_a_label():
+    from api.services.auth_service import FEEDBACK_KINDS
+    assert set(support_notices.FEEDBACK_KIND_LABEL) == set(FEEDBACK_KINDS)
+
+
+# ── The honest number ───────────────────────────────────────────────────────
+
+def test_on_time_counts_a_conversation_nobody_answered_as_a_miss(db):
+    pat, admin = _user("Pat Member"), _user("Owner Person", role="admin")
+    _ticket(pat, "Answered in two hours", utc(2026, 12, 21, 14, 0), ("admin", utc(2026, 12, 21, 16, 0)))      # in time
+    _ticket(pat, "Nobody answered", utc(2026, 12, 17, 15, 0))                                                # a MISS
+    _ticket(pat, "Asked an hour ago", utc(2026, 12, 22, 14, 0))                                              # left out
+    _ticket(pat, "Friday 3pm, Monday 10am", utc(2026, 12, 18, 20, 0), ("admin", utc(2026, 12, 21, 15, 0)))   # in time
+    _ticket(pat, "Answered two days on", utc(2026, 12, 14, 15, 0), ("admin", utc(2026, 12, 16, 15, 0)))      # late
+    _ticket(admin, "The owner testing", utc(2026, 12, 10, 15, 0))                                            # not a member
+    _ticket(pat, "Last summer", TUESDAY_10_ET - timedelta(days=100))                                         # past 90 days
+    withdrawn = _ticket(pat, "Never mind", utc(2026, 12, 17, 16, 0))                                         # last Thursday
+    update_ticket_status(withdrawn, "resolved", resolved_by="member")
+    _sql("UPDATE support_tickets SET updated_at = ? WHERE id = ?", ("2026-12-17 18:00:00", withdrawn))       # closed it 2h on
+    from_feedback = _ticket(pat, "Your feedback: nice", utc(2026, 12, 21, 15, 0), ("admin", utc(2026, 12, 21, 15, 0)))
+    mark_feedback_replied(_feedback(pat, "praise", "/", utc(2026, 12, 20, 15, 0)), from_feedback)            # born answered
+
+    assert answered_within_business_day(now=TUESDAY_10_ET) == {"pct": 50, "answered_in_time": 2, "total": 4}
+
+
+def test_on_time_is_in_the_stats_and_null_when_nothing_counts(db):
+    pat, admin = _user("Pat Member"), _user("Owner Person", role="admin")
+    assert get_ticket_stats()["on_time"] is None
+    t = create_ticket(pat["id"], "Just asked", "hello", "question")
+    assert get_ticket_stats()["on_time"] is None                      # still inside its first business day
+    add_ticket_message(t["id"], admin["id"], "On it.", sender_role="admin")
+    assert get_ticket_stats()["on_time"] == {"pct": 100, "answered_in_time": 1, "total": 1}
+
+
+# ── Pictures ────────────────────────────────────────────────────────────────
+
+@pytest.fixture()
+def message(db, tmp_path, monkeypatch):
+    """A member's message that a picture can be attached to, with the files under tmp_path."""
+    monkeypatch.setattr(support_attachments, "ATTACH_DIR", tmp_path / "attachments")
+    user = _user("Pat Member")
+    t = create_ticket(user["id"], "Chart froze", "see the picture", "bug")
+    return user["id"], t["id"], t["message_id"], tmp_path / "attachments"
+
+
+def test_a_picture_over_40_megapixels_is_refused_before_it_is_decoded(message, monkeypatch):
+    from PIL import Image, ImageFile
+    user_id, ticket_id, message_id, folder = message
+    huge = io.BytesIO()
+    Image.new("1", (8000, 5001)).save(huge, format="PNG")             # 40,008,000 pixels in a few kilobytes
+    assert len(huge.getvalue()) < support_attachments.MAX_SOURCE_BYTES     # the byte cap does not see it
+    decoded = []
+    load = ImageFile.ImageFile.load
+    monkeypatch.setattr(ImageFile.ImageFile, "load", lambda self, *a, **k: decoded.append(self.size) or load(self, *a, **k))
+
+    with pytest.raises(ValueError) as refused:
+        support_attachments.save_attachment(user_id, ticket_id, message_id, huge.getvalue())
+
+    assert str(refused.value) == "Image must be under 40 megapixels"
+    assert decoded == []                                               # refused from the header alone
+    assert list(folder.glob("*.webp")) == []
+    assert support_attachments.get_attachments_for_ticket(ticket_id) == []
+
+
+def test_a_stored_picture_carries_no_exif_or_gps(message):
+    from PIL import Image
+    user_id, ticket_id, message_id, folder = message
+    exif = Image.Exif()
+    exif[0x010F] = "SyntheticCam"                                      # Make
+    gps = exif.get_ifd(0x8825)
+    gps[1], gps[2] = "N", (41.0, 30.0, 0.0)                            # a made-up latitude
+    photo = io.BytesIO()
+    Image.new("RGB", (64, 48), (200, 30, 30)).save(photo, format="JPEG", exif=exif)
+    sent = Image.open(io.BytesIO(photo.getvalue()))
+    assert sent.getexif().get_ifd(0x8825)[2] == (41.0, 30.0, 0.0)      # control: what was sent does carry it
+
+    row = support_attachments.save_attachment(user_id, ticket_id, message_id, photo.getvalue())
+
+    stored = (folder / row["filename"]).read_bytes()
+    kept = Image.open(io.BytesIO(stored))
+    assert (kept.format, kept.size) == ("WEBP", (64, 48))
+    assert dict(kept.getexif()) == {} and dict(kept.getexif().get_ifd(0x8825)) == {}
+    assert b"EXIF" not in stored and b"SyntheticCam" not in stored and b"XMP " not in stored and b"ICCP" not in stored
+
+
+def test_a_sideways_phone_photo_is_stored_upright(message):
+    # A phone keeps a portrait photo on its side and says which way is up in EXIF. The EXIF is dropped (above), so
+    # the pixels are turned first.
+    from PIL import Image
+    user_id, ticket_id, message_id, folder = message
+    sideways = Image.new("RGB", (64, 48), (200, 30, 30))                # red...
+    sideways.paste((30, 30, 200), (32, 0, 64, 48))                     # ...with a blue right half
+    exif = Image.Exif()
+    exif[0x0112] = 6                                                   # Orientation: a quarter turn clockwise to view
+    photo = io.BytesIO()
+    sideways.save(photo, format="JPEG", exif=exif, quality=95)
+
+    row = support_attachments.save_attachment(user_id, ticket_id, message_id, photo.getvalue())
+
+    kept = Image.open(folder / row["filename"]).convert("RGB")
+    assert (row["width"], row["height"]) == kept.size == (48, 64)       # turned, not left on its side
+    top, bottom = kept.getpixel((24, 8)), kept.getpixel((24, 56))
+    assert top[0] > top[2] and bottom[2] > bottom[0]                   # the red half is the top now
+
+
+def test_only_the_four_picture_formats_are_ever_decoded(message):
+    # Pillow picks a decoder from the file's own bytes, whatever type the browser claimed, and it knows dozens.
+    from PIL import Image
+    user_id, ticket_id, message_id, folder = message
+    for fmt in ("BMP", "TIFF"):
+        other = io.BytesIO()
+        Image.new("RGB", (40, 30), (200, 30, 30)).save(other, format=fmt)
+        assert Image.open(io.BytesIO(other.getvalue())).size == (40, 30)    # control: Pillow itself reads it
+        with pytest.raises(ValueError) as refused:
+            support_attachments.save_attachment(user_id, ticket_id, message_id, other.getvalue())
+        assert str(refused.value) == support_attachments.UNREADABLE_SENTENCE
+    with pytest.raises(ValueError) as refused:
+        support_attachments.save_attachment(user_id, ticket_id, message_id, b"not a picture at all")
+    assert str(refused.value) == "That image could not be read. Send a PNG, JPEG, WebP or GIF."   # a sentence, no trace
+    assert list(folder.glob("*.webp")) == []
+    for fmt in support_attachments.ALLOWED_FORMATS:
+        allowed = io.BytesIO()
+        Image.new("RGB", (40, 30), (200, 30, 30)).save(allowed, format=fmt)
+        assert support_attachments.save_attachment(user_id, ticket_id, message_id, allowed.getvalue())["width"] == 40

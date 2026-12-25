@@ -11,7 +11,8 @@ TWO SOURCES, NEITHER NEW:
     short rows `{symbol, price, change, volume}`, ONE call for all of them), held in memory for `HOLD_S`
     and read again in the BACKGROUND when a board is asked for after that. FMP's `change` is
     measured from the pair's 00:00 UTC open, so `change_today_pct` is "since 00:00 UTC", never
-    "24h". Until FMP has answered once, a row shows the top list's own price
+    "24h". A board nobody had open answers from the prices recorded all day (`crypto_recorder`, seconds
+    old) while that read runs. Only a coin with neither shows the top list's own price
     (`price_source: "coingecko_list"`, as of `list_as_of`) and no today's move.
 
 ⛔ NEVER A VENDOR WAIT ON A REQUEST THREAD: the request reads what is held and, when it is old,
@@ -31,6 +32,8 @@ logger = logging.getLogger(__name__)
 #: A held FMP batch is served without a new read for this long. (2026-12-06, owner: "slow pricing": at 60 s held and a
 #: 60 s browser poll a row could show a price two minutes old. One batch call every 10 s while a board is open.)
 HOLD_S = 10
+#: A held batch older than this (nobody had the board open) prices no row the all-day record can price.
+OLD_S = 30
 #: After a failed FMP read, the next is not started before this.
 RETRY_S = 30
 #: An answer pricing fewer than this share of the pairs asked for (and always: none of them) is a refusal or a
@@ -149,6 +152,12 @@ def _list_as_of() -> Optional[float]:
     return None if at is None else float(at)
 
 
+def _day_open(pair: str, price, pct) -> Optional[float]:
+    """The 00:00 UTC price behind `pct`; the day's own open when FMP measured the last 24 hours (`crypto_days`)."""
+    from api.services import crypto_days
+    return crypto_days.open_of(pair, None if pct is None or pct <= -100 else price / (1.0 + pct / 100.0))
+
+
 def _live_price(pair: str, q: dict):
     """(price, move since 00:00 UTC, whose) for a coin with a live price RIGHT NOW (`crypto_bars.live_now`, the same
     price its chart and header show), else None. `whose` is "fmp_live" (FMP's own quote feed, `crypto_fmp_live`) or
@@ -162,10 +171,22 @@ def _live_price(pair: str, q: dict):
     if not p or not fmp or abs(p - fmp) / fmp > crypto_bars.LIVE_MAX_JUMP:
         return None
     pct = _num(q.get("change_pct"))
-    opened = None if pct is None or pct <= -100 else fmp / (1.0 + pct / 100.0)
+    opened = _day_open(pair, fmp, pct)
     # whose live price: FMP's own quote feed (`crypto_fmp_live`, the first source), or CoinGecko's stream
     src = "coingecko_live" if row.get("source", "CoinGecko") == "CoinGecko" else "fmp_live"
     return p, (round((p - opened) / opened * 100.0, 4) if opened else None), src
+
+
+def _recorded(pair: str) -> Optional[dict]:
+    """`pair`'s newest recorded price as a quote (`{price, change_pct, at}`), or None. FMP's own feed only.
+    (2026-12-25, seen on production) The first board after a quiet spell showed the coin list's prices, 20 hours old,
+    with no move, though every one of these coins is priced every 5 seconds (`crypto_recorder`)."""
+    from api import crypto_bars
+    row = crypto_bars.live_now(pair) or {}
+    price = _num(row.get("price"))
+    if not price or row.get("source") != "FMP":
+        return None
+    return {"price": price, "change_pct": _num(row.get("change_pct")), "at": _num(row.get("received_at"))}
 
 
 def _ensure_pair_list() -> None:
@@ -192,20 +213,31 @@ def board() -> dict:
     by_pair = cm.mapping()["by_pair"]
     with _lock:
         quotes, q_at = _held["quotes"] or {}, _held["at"]
-    rows = []
+    old = q_at is None or now - float(q_at) > OLD_S
+    rows, recorded_at = [], []
     for r in sorted(by_pair.values(), key=lambda x: x["rank"]):
         q = quotes.get(r["pair"])
+        rec = _recorded(r["pair"]) if old or q is None else None
+        if rec:
+            q = rec
+            recorded_at.append(rec["at"])
         live = _live_price(r["pair"], q) if q else None
         if live:
             price, pct, src = live
         elif q:
             price, pct, src = q["price"], q["change_pct"], "fmp"
+            vendor = None if pct is None or pct <= -100 else price / (1.0 + pct / 100.0)
+            opened = _day_open(r["pair"], price, pct)
+            if opened and opened != vendor:
+                pct = round((price - opened) / opened * 100.0, 4)
         else:
             price, pct, src = r.get("price"), None, ("coingecko_list" if r.get("price") is not None else None)
         rows.append({"rank": r["rank"], "pair": r["pair"], "symbol": r["symbol"], "name": r.get("name") or "",
                      "image": r.get("image"), "market_cap": r.get("market_cap"),
                      "volume_24h": r.get("volume_24h"), "price": price, "change_today_pct": pct,
                      "price_source": src})
+    if old and rows and len(recorded_at) == len(rows) and None not in recorded_at:
+        q_at = min(recorded_at)                   # every row is the record's: say its age, not the old batch's
     return {"rows": rows, "count": len(rows), "list_as_of": _list_as_of(),
             "quotes_as_of": None if q_at is None else float(q_at), "sources": SOURCES}
 

@@ -22,8 +22,8 @@ Boundaries, ET, DST-aware via ``zoneinfo``: pre 04:00, RTH 09:30 to 16:00
 (13:00 on a half-day), post to 20:00 -- on a half-day too, which is the
 convention ``marketClock.js`` (``EXT_END_MIN``) and
 ``voice_temporal_awareness._session_state`` already ship.
-``nyse_calendar.EARLY_EXTENDED_CLOSE_HOUR = 17`` is a labelled, unconfirmed
-vendor-bar hypothesis that nothing member-facing reads; it is not followed here.
+``nyse_calendar.EARLY_EXTENDED_CLOSE_HOUR = 17`` is when TradingView confirms the
+daily bar of such a day, not when its evening trading ends; it is not followed here.
 
 Outside ``[coverage_start, horizon]`` the answer degrades to weekday + hours,
 the same "no throw, no guess about holidays" convention ``marketClock.js`` pins.

@@ -2431,24 +2431,24 @@ def derive_hook_log_max_bytes() -> int:
     return max(0, int(mb * 1024 * 1024))
 
 
-def _derive_log(sym: str, changes: dict) -> int:
-    """Append every planned row of `changes` to the rule's undo log (block above); raises DeriveLogFull past its cap.
-    The lines appended."""
+def _derive_log(sym: str, changes: dict, path: str | None = None, max_bytes: int | None = None) -> int:
+    """Append every planned row of `changes` to the rule's undo log (block above; `path`: another log of the same shape,
+    `bars_settled_intraday`'s, under its own cap `max_bytes`); raises DeriveLogFull past its cap. The lines appended."""
     lines = [_json.dumps([sym.upper(), tf, int(t), list(old) if old is not None else None,
                           list(_sqlite.stored_image(n))])
              for tf in _DERIVE_TFS for t, old, n in changes.get(tf) or ()]
     if not lines:
         return 0
     data = ("\n".join(lines) + "\n").encode("utf-8")
-    path = derive_hook_log_path()
+    path = path or derive_hook_log_path()
     with _derive_log_lock:
         try:
             size = _os.path.getsize(path)
         except OSError:
             size = 0
-        cap = derive_hook_log_max_bytes()
+        cap = derive_hook_log_max_bytes() if max_bytes is None else max(0, int(max_bytes))
         if size + len(data) > cap:
-            raise DeriveLogFull(f"{DERIVE_HOOK_LOG} {size} + {len(data)} bytes > {cap}")
+            raise DeriveLogFull(f"{_os.path.basename(path)} {size} + {len(data)} bytes > {cap}")
         with open(path, "ab") as f:
             f.write(data)
     return len(lines)
@@ -2456,7 +2456,7 @@ def _derive_log(sym: str, changes: dict) -> int:
 
 def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
                     log_reason: str | None = None, expect: dict | None = None, written: dict | None = None,
-                    paced: bool = False) -> dict:
+                    paced: bool = False, undo_path: str | None = None, undo_max_bytes: int | None = None) -> dict:
     """Write a plan, the 15m first, DERIVE_WRITE_ROWS rows a transaction (each a short hold of the store write lock;
     the timeframe's history bumped ONCE, `bump_history_once`); `log_reason`: each row undo-logged first
     (reseal_backfill's log, as the settle's re-heal does). {tf: rows written} (into `written` as it goes).
@@ -2465,13 +2465,14 @@ def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
     `expect` ({"5": rev, "15": rev}, the plan's `revs_out`): each write is a compare-and-set on the base series the
     plan read (`bars_sqlite.put_bars(expect_revs=)`; each 15m slice moves the 15m rev the next ones expect);
     `RevConflict`: a base moved since the plan, nothing more is written (what was written is re-planned).
+    `undo_path` / `undo_max_bytes`: the undo log to append to and its cap (default the rule's own, DERIVE_HOOK_LOG).
     `paced` (the hook queue's thread): before each slice the write gives way to a live push in flight
     (`_derive_yield`) and waits for the write rate (BARS_DERIVE_WRITE_RATE, block above `DERIVE_WRITE_ROWS`).
     (2026-12-18) On the queue's thread inside a pass (`_derive_ctx.drain`, block above `_derive_flush`): every slice
     folds its history step into the pass's ONE accumulator and nothing is bumped here; the pass bumps each series once
     at its end (`_derive_flush`), each series marked as owing it before its first write of the pass."""
     written = {} if written is None else written
-    _derive_log(sym, changes)                    # (e) every row logged BEFORE any write; full: raises, nothing written
+    _derive_log(sym, changes, undo_path, undo_max_bytes)   # (e) every row logged BEFORE any write; full: raises, nothing written
     exp = {str(k): v for k, v in expect.items()} if expect else None
     drain = getattr(_derive_ctx, "drain", None) if paced else None
     if drain is not None:
@@ -9809,9 +9810,16 @@ def warm_bars_async(tickers: list[str], tf: str = "D", bars: int = 8000) -> None
     thread pool and returns immediately. Errors are silenced (best-effort).
 
     Caller should pass a SHORT list (≤30) to avoid swamping the upstream API.
+
+    Only tickers THIS pod serves are warmed (as `warm_universe`). ⚰️ Every movers, earnings, themes, leadership and
+    watchlist answer kept building 8,000 daily bars per name on web long after bars-api served every chart: nobody
+    read them, and these threads were in 32 of the 56 loop stalls captured on 2026-12-24.
     """
     if not tickers:
         return
+    # The router itself, not its `bars_routed` wrapper: bars-api can run this function, and the wrapper would add a
+    # file to what it runs and watches (`railway.bars.json`, tests/test_bars_api_closure.py).
+    from api.routers import bars as bars_router
 
     def _warm_one(t: str) -> None:
         set_background_caller(True)       # warm share of the D/W/M pool (N1)
@@ -9827,6 +9835,8 @@ def warm_bars_async(tickers: list[str], tf: str = "D", bars: int = 8000) -> None
         if not t or t in seen:
             continue
         seen.add(t)
+        if not bars_router._served_here(t):
+            continue
         try:
             _bars_warm_pool.submit(_warm_one, t)
         except RuntimeError:

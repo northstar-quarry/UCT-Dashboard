@@ -24,7 +24,7 @@
      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/renderRail/renderCompare.test.js", "expectRed": "failed"},
     {"id": "MG-5", "mutant": "binder no longer hands the layer its glyph capability (the eight shapes vanish on the chart)",
      "file": "app/src/components/chart/engine/binder.js",
-     "from": "(prim) => markerHost.attachPrimitive(prim),",
+     "from": "(prim) => (inTurn ? series : markerHost).attachPrimitive(prim),",
      "to": "undefined,",
      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerHost.test.js", "expectRed": "failed"},
     {"id": "MG-6", "mutant": "every mark of an edge row is far enough from the last (a mark on every bar is one solid band again)",

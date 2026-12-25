@@ -228,7 +228,7 @@
 }
 
 /* ⛔⛔ WAVE P5 — THE TOUCH FLOOR, AND IT IS ≤1024 NOT ≤640.
-   Measured on the P5 mobile flagship at 390x844: setting Research Type is a
+   Measured on the P5 mobile flagship at 390x844: setting Research type is a
    REQUIRED step of the thesis journey (it is what grows the evidence section
    at all), and its control was 32px — under `--tap-min`. Every control in this
    panel was below the floor: the property picker rows at 36, "+ Add property"

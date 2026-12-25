@@ -93,20 +93,23 @@ describe('the host door draws a candle or bar as ONE row, never four lines', () 
 describe('the one rule withholds by name, never silently', () => {
   it('⭐⭐ F2 — a passthrough candle beside a plot that writes no wick colour is NAMED, and the plot still drawn', () => {
     const src = '//@version=5\nindicator("p", overlay=true)\nm = ta.sma(close, 20)\nplot(m, "SMA")\n'
-      + 'plotcandle(open, high, low, close, "PT", color = close > m ? color.green : color.red)\n'
+      + 'plotcandle(open, high, low, close, "PT", color = close > m ? color.green : color.red, show_last = bar_index)\n'
     const d = door(src, 'u_e96_c3')
     expect(d.ok).toBe(true)
     expect(d.definition.plots.filter((p) => !p.hidden).map((p) => p.label)).toEqual(['SMA'])
-    expect(d.notes.find((n) => n.name === 'PT').note).toMatch(/^`PT` is not drawn: it does not write `wickcolor =`, and TradingView's default for it is not captured/)
+    expect(d.notes.find((n) => n.name === 'PT').note).toMatch(/^`PT` is not drawn: its `show_last` is not a number this door can read/)
+    // ⭐ (engine 152) and one that only leaves its wick and border to their defaults is drawn in them (`hist-check-473`)
+    const plain = door(src.replace(', show_last = bar_index', ''), 'u_e96_c3b')
+    expect(plain.definition.plots.filter((p) => !p.hidden).map((p) => [p.label, p.style])).toEqual([['SMA', 'line'], ['PT', 'candles']])
   })
   it('a script whose only drawing is a candle the rule withholds is REFUSED by name (it drew four lines on master)', () => {
-    // ⭐ (2026-12-11) v4's defaults are captured (`vw-candle-v4-colours`), so the v4 spelling of this candle is drawn in
-    // them; a v5 candle's defaults are not captured, so it is withheld for the colour it leaves to its default
-    const src = '//@version=5\nindicator("v5")\nplotcandle(open[1], high, low, close, "C", color.green)\n'
+    // ⭐ (2026-12-11; engine 152 for v5 and v6) the defaults are captured, so a colour left to its default is drawn in it;
+    // what is still withheld is a `show_last` this door cannot read
+    const src = '//@version=5\nindicator("v5")\nplotcandle(open[1], high, low, close, "C", color.green, show_last = bar_index)\n'
     const d = door(src, 'u_e96_c4')
     expect(d.ok).toBe(false)
     expect(d.guard).toBe('pine:candle-not-drawn')
-    expect(d.reason).toMatch(/`C` is not drawn: it does not write `wickcolor =`, and TradingView's default for it is not captured/)
+    expect(d.reason).toMatch(/`C` is not drawn: its `show_last` is not a number this door can read/)
     const v4 = door('//@version=4\nstudy("v4")\nplotcandle(open[1], high, low, close, "C", color.green)\n', 'u_e96_c4b')
     expect(v4.ok, v4.reason).toBe(true)
     const row = v4.definition.plots.find((p) => OHLC.has(p.style))

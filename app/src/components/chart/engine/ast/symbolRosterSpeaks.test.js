@@ -107,8 +107,9 @@ describe('(h) — three syminfo fields retire by name, from the roster', () => {
     expect(Object.keys(SYMBOL_SCOPE.pending_measurement).filter((k) => !k.startsWith('_')).sort())
       // ⭐ RS Rating L3 (2026-11-15): `industry` / `sector` joined, refused here when a symbol
       // carries no classification at all (`classification` serves a witnessed or substituted one)
-      .toEqual(['basecurrency', 'currency', 'industry', 'mincontract', 'mintick', 'pointvalue', 'prefix', 'root',
-        'sector', 'session', 'tickerid', 'timezone', 'type'])
+      // ⭐ engine 152: the four of hist-check-462
+      .toEqual(['basecurrency', 'country', 'currency', 'industry', 'mincontract', 'minmove', 'mintick', 'pointvalue', 'prefix', 'pricescale', 'root',
+        'sector', 'session', 'tickerid', 'timezone', 'type', 'volumetype'])
     expect(Object.keys(BUILTIN_SYMBOL_UNSERVED)).not.toContain('syminfo.mintick')
   })
 
