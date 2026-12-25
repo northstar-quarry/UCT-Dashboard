@@ -1,0 +1,105 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-25) A table the build drew is always said (`door_table_said`): one plain line with the table's own row names when the reply names no table and the table is new on this turn, the title row left out, a numbered table said by its row count, kept in view by the dock, the kill switch, and the JavaScript lane wired. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "TS-1",
+   "mutant": "a reply that already names its table gains the line too",
+   "file": "api/services/door_table_said.py",
+   "from": "if not on() or not isinstance(said, str) or not said.strip() or SAYS_TABLE.search(said):",
+   "to": "if not on() or not isinstance(said, str) or not said.strip():",
+   "rail": "python -m pytest tests/test_door_table_said.py -q -p no:cacheprovider -k \"names_the_table\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TS-2",
+   "mutant": "an edit of a build that already drew the table says it again",
+   "file": "api/services/door_table_said.py",
+   "from": "        if prior_source and DRAWS_TABLE.search(str(prior_source)):",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_door_table_said.py -q -p no:cacheprovider -k \"new_on_this_turn\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TS-3",
+   "mutant": "the title row is named as a row",
+   "file": "api/services/door_table_said.py",
+   "from": "                rows = rows[1:]",
+   "to": "                rows = rows[0:]",
+   "rail": "python -m pytest tests/test_door_table_said.py -q -p no:cacheprovider -k \"title_row\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TS-4",
+   "mutant": "every row name is said, however many",
+   "file": "api/services/door_table_said.py",
+   "from": "        listed = \", \".join(shown) + f\", and {more} more\"",
+   "to": "        listed = \", \".join(names)",
+   "rail": "python -m pytest tests/test_door_table_said.py -q -p no:cacheprovider -k \"THE_CASE\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TS-5",
+   "mutant": "a table of dates is said by its dates",
+   "file": "api/services/door_table_said.py",
+   "from": "if sum(1 for n in names if _NUMBERED.match(n)) * 2 > len(names)",
+   "to": "if sum(1 for n in names if _NUMBERED.match(n)) * 2 > 10 * len(names)",
+   "rail": "python -m pytest tests/test_door_table_said.py -q -p no:cacheprovider -k \"dates_or_numbers\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TS-6",
+   "mutant": "the kill switch does nothing",
+   "file": "api/services/door_table_said.py",
+   "from": "        return (os.environ.get(ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "        return True",
+   "rail": "python -m pytest tests/test_door_table_said.py -q -p no:cacheprovider -k \"SWITCH_OFF\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TS-7",
+   "mutant": "the run hands over no row names",
+   "file": "api/services/script_server_lane.py",
+   "from": "                         \"tables_listed\": _tables_listed(drawings),   # (2026-12-25) `door_table_said`",
+   "to": "                         \"tables_listed\": [],",
+   "rail": "python -m pytest tests/test_door_table_said.py -q -p no:cacheprovider -k \"THE_CASE\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TS-8",
+   "mutant": "the run's record drops the row names",
+   "file": "api/services/door_self_verify.py",
+   "from": "                draw[\"tables_listed\"] = drawings[\"tables_listed\"]   # (2026-12-25) each table's row names: `door_table_said`",
+   "to": "                pass",
+   "rail": "python -m pytest tests/test_door_table_said.py -q -p no:cacheprovider -k \"run_record_keeps\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TS-9",
+   "mutant": "the JavaScript lane never says the table",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            said = door_table_said.said_with(said, getattr(verdict, \"record\", None), (prior or {}).get(\"source\"),",
+   "to": "            _unsaid = door_table_said.said_with(said, getattr(verdict, \"record\", None), (prior or {}).get(\"source\"),",
+   "rail": "python -m pytest tests/test_door_table_said.py -q -p no:cacheprovider -k \"IN_THE_TURN_the_table\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TS-10",
+   "mutant": "the table line folds away under a long reply",
+   "file": "app/src/components/chart/builder/studio/foldReply.js",
+   "from": "|On the chart: (?:the table (?:gives|reads)|a table (?:lists|of)))/",
+   "to": "|On the chart: the table (?:gives|reads))/",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/foldReplyTableSaid.test.js",
+   "expectRed": "stays in view"
+  },
+  {
+   "id": "TS-11",
+   "mutant": "\"two closes in a row\" is read as a word for the table",
+   "file": "api/services/door_table_said.py",
+   "from": "|(?<!\\bin a )\\brows?\\b\", re.I)",
+   "to": "|\\brows?\\b\", re.I)",
+   "rail": "python -m pytest tests/test_door_table_said.py -q -p no:cacheprovider -k \"in_a_row\"",
+   "expectRed": "failed"
+  }
+ ]
+}

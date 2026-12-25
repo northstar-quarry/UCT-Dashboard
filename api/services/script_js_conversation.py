@@ -2807,6 +2807,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 ("check", checked), ("data", started), ("moved", moved), ("picture", told),
                 ("blanks", door_table_blanks.said_with("", getattr(verdict, "record", None)))],
                 REPLY_MAX_CHARS, verdict, trace["js"])
+            # (2026-12-25) a table new on this turn that the reply names nowhere: one plain line (`door_table_said`)
+            from api.services import door_table_said   # noqa: PLC0415
+            said = door_table_said.said_with(said, getattr(verdict, "record", None), (prior or {}).get("source"),
+                                             REPLY_MAX_CHARS, trace["js"])
             # ⭐⭐ (2026-12-19, dev asks M030 / M012) no sentence twice in one reply, and no closing offer the member
             # already left behind on an earlier turn (`reply_says_once`; DOOR_REPLY_SAYS_ONCE=off: as written)
             said = reply_voice.offer_last(said, offer)

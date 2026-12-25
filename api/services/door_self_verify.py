@@ -1591,6 +1591,8 @@ def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: An
         draw = dict(drawings) if isinstance(drawings, Mapping) else None
         if draw is not None:
             draw = {k: v for k, v in draw.items() if k in ("live", "ops", "lost", "count", "kinds", "notChecked", "blank", "placed")}
+            if isinstance(drawings.get("tables_listed"), list):
+                draw["tables_listed"] = drawings["tables_listed"]   # (2026-12-25) each table's row names: `door_table_said`
         return {"pane": meta.get("pane") if isinstance(meta, Mapping) else None, "outputs": outs, "drawings": draw}
     except Exception:                                  # noqa: BLE001
         return {"outputs": outs, "drawings": None}

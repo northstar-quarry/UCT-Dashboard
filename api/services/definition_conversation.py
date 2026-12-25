@@ -16578,6 +16578,7 @@ JS_STEP_FLAGS = (
     "dropped_line_clean",                              # (2026-12-24) `door_dropped_settings`
     "literal_names",                                   # (2026-12-24) `door_literal_names`
     "cluster_count_repaired", "cluster_count_said",    # (2026-12-25) `door_cluster_count`
+    "table_said",                                      # (2026-12-25) `door_table_said`
     "alpha_mended",
     "edit_propagated", "edit_unpropagated_said",
     "title_kept",

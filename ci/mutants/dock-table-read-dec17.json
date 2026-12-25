@@ -42,7 +42,7 @@
       "id": "TR-5",
       "mutant": "the table line folds away like any other sentence",
       "file": "app/src/components/chart/builder/studio/foldReply.js",
-      "from": "|Checked on|On the chart: the table (?:gives|reads))/",
+      "from": "|Checked on|On the chart: (?:the table (?:gives|reads)|a table (?:lists|of)))/",
       "to": "|Checked on)/",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/tableReads.test.js",
       "expectRed": "after a long reply it is still in view"
