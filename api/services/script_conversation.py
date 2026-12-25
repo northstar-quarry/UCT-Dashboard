@@ -853,7 +853,9 @@ def with_kept_line(said: Any, prior: Optional[Mapping[str, Any]], new: Any, trac
     if not prior:
         return str(said or "")
     from api.services import reply_claims
-    dropped = reply_claims.dropped_settings_line(prior.get("source"), new)   # (2026-12-13) a setting lost is said
+    dropped = reply_claims.dropped_settings_line(prior.get("source"), new, said)   # (2026-12-13) a setting lost is said
+    if isinstance(trace, dict) and dropped != reply_claims.dropped_settings_line(prior.get("source"), new, None, master=True):
+        trace["dropped_line_clean"] = True        # (2026-12-24) `door_dropped_settings` changed the line
     if dropped and dropped not in str(said or ""):
         said = said_with_line(said, dropped, cap)
     kept, total = kept_lines(prior.get("source"), new)
