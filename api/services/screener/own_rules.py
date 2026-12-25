@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import ast
 import datetime
+import functools
 import re
 from typing import Any, Callable, Optional
 
@@ -752,6 +753,16 @@ def handle(doc: dict) -> str:
     """The name its answers are filed under."""
     from api.services import scan_definition
     return scan_definition.def_hash(doc)
+
+
+@functools.lru_cache(maxsize=1024)
+def handle_now(text: str) -> Optional[str]:
+    """The handle these words are filed under today, or None when they can no longer be read. A saved list holds the handle of the
+    day it was made; a rule read better since then is filed under another."""
+    try:
+        return handle(definition(text))
+    except RuleError:
+        return None
 
 
 # ── when it happened, on one stock ────────────────────────────────────────────────────────────────────
