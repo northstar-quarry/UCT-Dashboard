@@ -1331,7 +1331,8 @@ DRAWINGS_REPAIR_HINT = (
     "Draw it in a form this chart carries: plotshape() or plotchar() with text= for a mark on the bars where something "
     "happens; or label.new / line.new / box.new under a condition built from numbers (to detect a change of state, "
     "compare a number such as a state code `s != s[1]`, never the history of a string); or one `var label` moved with "
-    "label.set_xy and label.set_text. If no drawing can be carried, leave it out and do not describe it in the reply.")
+    "label.set_xy and label.set_text. If a drawing cannot be carried, keep the rest and name in the reply the part "
+    "that is not drawn.")
 
 
 #: ⭐⭐ (2026-12-12, lane V, dev set A: 23 table builds in near-black on a dark panel) the chart a member starts with

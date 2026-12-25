@@ -130,7 +130,8 @@ LATEST_EVENT_REPAIR = (
 _JS_INPUT = re.compile(r"(?m)^\s*['\"]?(\w+)['\"]?\s*:\s*\{\s*type\s*:\s*['\"]")
 _PINE_INPUT = re.compile(r"(?m)^\s*(?:(?:var|const|simple|series|int|float|bool|string|color)\s+)*(\w+)\s*=\s*input(?:\.\w+)?\s*\(")
 INERT_SETTING_REPAIR = (
-    "Every setting must change what is drawn: read each input where the rule uses it, or remove it. A symbol is not a "
+    "Every setting must change what is drawn: read each input where the rule uses it. Remove one only if the member "
+    "did not ask for it; a setting the member asked for is wired into the rule. A symbol is not a "
     "setting on the JavaScript lane (its `symbols` list is fixed): name the symbol in the reply as fixed instead.")
 
 

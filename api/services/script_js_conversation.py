@@ -3362,6 +3362,23 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         verified(fallback[2]).findings, verdict.findings)):
                     trace["js"]["verify_repair_worse"] = list(door_repair_choice.codes_said(verdict.findings))
                     return ship(*fallback)
+                # ⭐⭐ (2026-12-25, drive P6414x: 3 of 3 repairs deleted the member's asked table rows) A REPAIR THAT TOOK
+                # OUT A ROW, AN OUTPUT, A KIND OF DRAWING OR THE ALERT THE DRAFT HAD is not shipped: the draft is, with its
+                # honest line; a draft that shows nothing or does not run is no answer, so the repair ships and says
+                # what it leaves out (`door_repair_keeps`)
+                from api.services import door_repair_keeps   # noqa: PLC0415
+                if verify_repaired and fallback is not None:
+                    drafted_v = verified(fallback[2])
+                    gone = door_repair_keeps.check(fallback[2], source, drafted_v, door_repair_keeps.last_note(messages))
+                    if gone:
+                        trace["js"][door_repair_keeps.TRACE] = [f"{p['kind']}:{p['label']}" for p in gone][:6]
+                        if door_repair_keeps.draft_ships(drafted_v.findings):
+                            trace["js"][door_repair_keeps.KEPT_DRAFT] = True
+                            return ship(*fallback)
+                        line = door_repair_keeps.said_line(gone)
+                        if line:
+                            trace["js"][door_repair_keeps.LOSS_SAID] = True
+                            reply = f"{reply} {line}".strip() if isinstance(reply, str) else line
                 return ship(answer, reply, source)
             trace["js"]["shape"] = problem
             door_repair_log.came_back("js", answer, problem, TOOL["input_schema"])

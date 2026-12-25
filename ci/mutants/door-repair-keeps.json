@@ -1,0 +1,168 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-25) A self-check repair may not take out a table row, an output, a kind of drawing or the alert the draft had (`door_repair_keeps`, DOOR_REPAIR_KEEPS): the rows by their written labels, the same row under another count or with its source added, note rows and placeholders never; the turn ships the draft, or the repair with the loss said when the draft shows nothing; a follow-up's gone row (`door_followup_kept`); the two reworded repair notes. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "RK-1",
+   "mutant": "a row the repair took out is not reported",
+   "file": "api/services/door_repair_keeps.py",
+   "from": "                    out.append({\"kind\": \"row\", \"label\": label})",
+   "to": "                    pass",
+   "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"THE_CASE\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RK-2",
+   "mutant": "a row whose label the draft never wrote is judged",
+   "file": "api/services/door_repair_keeps.py",
+   "from": "                if label in text and row_gone(label, now_rows)",
+   "to": "                if row_gone(label, now_rows)",
+   "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"never_wrote\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RK-3",
+   "mutant": "the same words with another count are another row",
+   "file": "api/services/door_repair_keeps.py",
+   "from": "o == low or _skeleton(other) == skel or",
+   "to": "o == low or",
+   "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"same_row_or_no_row\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RK-4",
+   "mutant": "a label with what it is read from added is another row",
+   "file": "api/services/door_repair_keeps.py",
+   "from": "(o.startswith(low) and o[len(low):len(low) + 2].strip()[:1] in \"(:-\")",
+   "to": "False",
+   "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"same_row_or_no_row\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RK-5",
+   "mutant": "a note row is a row",
+   "file": "api/services/door_repair_keeps.py",
+   "from": " or len(label.split()) > LABEL_WORDS:",
+   "to": ":",
+   "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"same_row_or_no_row\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RK-6",
+   "mutant": "a row the note says to leave out is still a loss",
+   "file": "api/services/door_repair_keeps.py",
+   "from": "row_gone(label, now_rows) and not _exempt(label, note):",
+   "to": "row_gone(label, now_rows):",
+   "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"exempt\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RK-7",
+   "mutant": "an output the repair took out is not reported",
+   "file": "api/services/door_repair_keeps.py",
+   "from": "            out.append({\"kind\": \"output\", \"key\": key, \"label\": label})",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"an_output\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RK-8",
+   "mutant": "the unlabelled placeholder is a part",
+   "file": "api/services/door_repair_keeps.py",
+   "from": "named.lower() in (\"\", key.lower())",
+   "to": "named.lower() in (\"\",)",
+   "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"placeholder\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RK-9",
+   "mutant": "the alert the repair took out is not reported",
+   "file": "api/services/door_repair_keeps.py",
+   "from": "if _fired(draft) and not _fired(repaired)",
+   "to": "if False",
+   "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"an_output\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RK-10",
+   "mutant": "a kind of drawing the repair took out is not reported",
+   "file": "api/services/door_repair_keeps.py",
+   "from": "for kind in sorted(was_kinds - now_kinds):",
+   "to": "for kind in []:",
+   "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"an_output\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RK-11",
+   "mutant": "a draft that shows nothing still ships",
+   "file": "api/services/door_repair_keeps.py",
+   "from": "in door_repair_choice.SHOWS_NOTHING for f in",
+   "to": "in () for f in",
+   "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"said_line_and or shows_nothing_is_no_answer\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RK-12",
+   "mutant": "the switch cannot turn it off",
+   "file": "api/services/door_repair_keeps.py",
+   "from": "        return (os.environ.get(ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "        return True",
+   "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"switch\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RK-13",
+   "mutant": "the turn ships the repair that lost rows",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                        if door_repair_keeps.draft_ships(drafted_v.findings):",
+   "to": "                        if False:",
+   "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"IN_THE_TURN_a_repair_that_took\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RK-14",
+   "mutant": "the loss is not said when the repair ships",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                            reply = f\"{reply} {line}\".strip() if isinstance(reply, str) else line",
+   "to": "                            pass",
+   "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"shows_nothing_is_no_answer\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RK-15",
+   "mutant": "a follow-up's gone row is not reported",
+   "file": "api/services/door_followup_kept.py",
+   "from": "        for label in gone_rows(old, new):",
+   "to": "        for label in []:",
+   "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"FOLLOWUP_a_row\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RK-16",
+   "mutant": "a table gone altogether also lists its rows",
+   "file": "api/services/door_followup_kept.py",
+   "from": "        if not now:\n            return []\n        return [label",
+   "to": "        return [label",
+   "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"FOLLOWUP_CONTROL\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RK-17",
+   "mutant": "the inert-setting note removes an asked setting again",
+   "file": "api/services/door_lints.py",
+   "from": "read each input where the rule uses it. Remove one only if the member \"\n    \"did not ask for it; a setting the member asked for is wired into the rule. A symbol",
+   "to": "read each input where the rule uses it, or remove it. A symbol",
+   "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"the_inert\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RK-18",
+   "mutant": "the drawings note leaves a part out unsaid again",
+   "file": "api/services/door_self_verify.py",
+   "from": "If a drawing cannot be carried, keep the rest and name in the reply the part \"\n    \"that is not drawn.\")",
+   "to": "If no drawing can be carried, leave it out and do not describe it in the reply.\")",
+   "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"the_drawings_note\"",
+   "expectRed": "failed"
+  }
+ ]
+}

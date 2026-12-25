@@ -162,6 +162,29 @@ def _rows(run: Mapping[str, Any]) -> Dict[str, str]:
     return out
 
 
+def _row_names(run: Mapping[str, Any]) -> List[str]:
+    """The first cell of every table row a run drew: off the drawings when the run kept them (any number of columns),
+    else the two-column tables' labels (`_rows`)."""
+    from api.services import door_repair_keeps
+    raw = run.get("drawings_raw")
+    return door_repair_keeps.row_labels(raw) if isinstance(raw, list) else list(_rows(run))
+
+
+def gone_rows(old: Any, new: Any) -> List[str]:
+    """(2026-12-25) The table rows ``old`` drew that ``new`` does not, by their first cell, while ``new`` still draws a
+    table (a table gone altogether is the drawing that is gone), read as `door_repair_keeps.row_gone` reads it."""
+    from api.services import door_repair_keeps
+    try:
+        if not isinstance(old, Mapping) or not isinstance(new, Mapping):
+            return []
+        now = _row_names(new)
+        if not now:
+            return []
+        return [label for label in dict.fromkeys(_row_names(old)) if door_repair_keeps.row_gone(label, now)]
+    except Exception:                              # noqa: BLE001
+        return []
+
+
 def _cell_differs(was: float, cell: str) -> Optional[bool]:
     """Is a table cell another number than ``was``? Read at the cell's own precision, as a percent of a fraction too.
     None when the cell holds no one number (nothing is said of it)."""
@@ -249,6 +272,8 @@ def kept_changes(new: Any, old: Any, n_bars: int) -> List[Dict[str, Any]]:
             if label in now_rows and now_rows[label].strip() != cell.strip():
                 out.append({"key": "__row", "label": label, "kind": "row", "status": "changed",
                             "was": cell.strip(), "now": now_rows[label].strip()})
+        for label in gone_rows(old, new):          # (2026-12-25) a row the previous turn drew and this one does not
+            out.append({"key": "__row", "label": label, "kind": "row", "status": "gone"})
         was_drawn, now_drawn = old.get("drawings") or {}, new.get("drawings") or {}
         for family in was_drawn.get("kinds") or []:
             if int(was_drawn.get("count") or 0) and family not in (now_drawn.get("kinds") or []):
@@ -299,7 +324,8 @@ def _what_moved(part: Mapping[str, Any]) -> str:
     name, kind = _tick(str(part.get("label") or part.get("key") or "")), part.get("kind")
     if part.get("status") == "gone":
         return (f"the {part.get('label')} the working script drew are no longer drawn" if kind == "drawing"
-                else "the alert no longer fires" if kind == "alert" else f"{name} is gone")
+                else "the alert no longer fires" if kind == "alert"
+                else f"the table row {name} is no longer drawn" if kind == "row" else f"{name} is gone")
     if kind == "event":
         return f"{name} was on {part.get('was')} bars and is now on {part.get('now')}"
     if kind == "alert":
