@@ -763,9 +763,9 @@ price entered the price input (2026-12-24), its proven step of 2025-12-12 to 202
 than the build's, a served step without proof, a missing step context, or more issuers: refused, as before. The cause stays in
 `step_records.py`, a sealed methodology file: giving it the joined history is a methodology change with a human cutover.
 
-**Who was held on 2026-12-25: 67, 17 more than the day before, none released.** Two causes:
+**Who was held on 2026-12-25: 67, 17 more than the day before, none released.** 14 renames, FE, TVGN and NIVF:
 
-- 16 of the 17 are renames or late symbols from the eleven weeks without a release. The append of 2026-12-24 covered 57 sessions at
+- The 14 are renames from the eleven weeks without a release. The append of 2026-12-24 covered 57 sessions at
   once; the official aggregate names a renamed stock by its OLD symbol until the rename, so its new symbol was `NOT_FINAL` on the
   first session and, by the no-hole-then-resume rule, on all 57 (TRLN, SLTE, OPHI, PTIV ...), or upstream had no rows for it yet.
   Its prices between 2026-10-05 and 2026-12-24 are not in the price authority, and an append never inserts them: that takes a
@@ -773,6 +773,7 @@ than the build's, a served step without proof, a missing step context, or more i
 - FE: newly read covers of 2011-2012 state the share counts of FirstEnergy AND of its subsidiaries (7, 60, 740905 ... 418216437).
   They are read as a conflict, 256 accepted days would go, and the issuer is held although its other 4,179 days are identical. A
   hold also stops the new days, so any such reading of an old filing freezes a company from that night on.
+- TVGN: 35 accepted days of 2026 are now an unresolved share-count scale (gate HISTORY). NIVF: its first valued day fails gate B.
 
 **A refused hold is asked again on resume.** `refresh run --run-id <run>` repeats `hold_back` when it composed nothing.
 
