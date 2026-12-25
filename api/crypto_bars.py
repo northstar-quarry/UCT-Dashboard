@@ -379,7 +379,7 @@ def _refresh_list() -> bool:
         _list_state["failed_at"] = None
     try:
         os.makedirs(_DISK_DIR, exist_ok=True)
-        tmp = _list_path() + ".tmp"
+        tmp = _part(_list_path())
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump({"saved_at": now, "pairs": rows}, fh, separators=(",", ":"))
         os.replace(tmp, _list_path())
@@ -887,15 +887,23 @@ def _packed_path(key: str) -> str:
     return _key_path(key)[:-len(".json")] + ".pack"
 
 
+def _part(path: str) -> str:
+    """The name a file is written under before it takes its own. ⛔ ONE PER PROCESS (2026-12-25): bars-api answers coins
+    from many processes while web restarts (`routers/crypto.standin_answer`), and two saving one coin under one name mix
+    their bytes or take the file away from each other."""
+    return "%s.%d.tmp" % (path, os.getpid())
+
+
 def _save_packed_file(key: str, got: tuple, json_at: int) -> None:
     """The packed rows of the JSON whose time is `json_at` (ns). A failure costs speed only."""
     meta, flat, whole = got
     path = _packed_path(key)
     try:
-        with open(path + ".tmp", "wb") as fh:
+        tmp = _part(path)
+        with open(tmp, "wb") as fh:
             fh.write(json.dumps([PACKED_FORMAT, json_at, len(flat), whole, meta], separators=(",", ":")).encode() + b"\n")
             fh.write(flat.tobytes())
-        os.replace(path + ".tmp", path)
+        os.replace(tmp, path)
     except Exception as e:                        # noqa: BLE001 - the JSON answers
         logger.warning("[crypto_bars] packed save failed %s: %s", key, type(e).__name__)
 
@@ -999,7 +1007,7 @@ def _save_disk_key(key: str, entry: dict) -> None:
     got = _pack(key, entry)
     try:
         os.makedirs(_DISK_DIR, exist_ok=True)
-        tmp = _key_path(key) + ".tmp"
+        tmp = _part(_key_path(key))
         with open(tmp, "w", encoding="utf-8") as fh:
             # dumps, not dump: `json.dump` always walks the rows in Python (43 ms of the GIL for a 1-minute copy
             # against 12, on every refresh and every preload job); the bytes are the same.
