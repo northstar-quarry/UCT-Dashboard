@@ -37,7 +37,8 @@
 //     --surfaces L    charts (default) and/or range: the PC rig's range board (2026-12-24, rig-ab.yml `mix: all`): a list
 //                     click, two range presets (trigger `range`), then a date typed into the go-to-date box (trigger `date`)
 //                     and every pane SEEN back at the present before the next click (`click-wide`); every other one a
-//                     timeframe press. Its code is the PC rig's (rig-coverage sweep.mjs STAGE.range), line for line.
+//                     timeframe press. Its code is the PC rig's (rig-coverage sweep.mjs STAGE.range), its draws keyed by step;
+//                     every row it writes carries `board: 'range'` (verdict.py keeps its clicks and tf presses off the core).
 //     --share K=N[,K=N]  tickers a surface takes per round (default charts 320, range 10): the surfaces take turns
 //   A file named STOP in --out, or SIGTERM / Ctrl-C, stops it cleanly.
 // Sign-in: BENCH_EMAIL / BENCH_PASSWORD from the environment (speed-rig/launch.mjs: never printed, the session signed out
@@ -124,7 +125,10 @@ const GRACE_MIN = num('settle-grace-min', process.env.SETTLE_GRACE_MIN != null &
 if (GRACE_MIN < 0 || GRACE_MIN > 60) { console.log(`--settle-grace-min must be 0-60, not ${GRACE_MIN}`); process.exit(2) }
 const GRACE_SEC = Math.round(GRACE_MIN * 60), RULES = [...STAGED_RULES, `settling-${GRACE_MIN}m`, 'ref-at-end-overlap']
 const SEED = num('seed', Math.floor(Math.random() * 4294967296)) >>> 0, rnd = rng(SEED)
-const dateRnd = rng((SEED ^ 0x5eed0da7) >>> 0)   // the range board's dates: their own draw, so one seed = the same dates on both sides
+// the range board's draws, KEYED by what they are for and the step (as the PC rig's stepRng): one seed = the same row pick and the
+// same date at the same step on both sides, whatever else either side did before it
+const tagHash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0 }
+const keyedRnd = (tag, i) => rng((SEED ^ tagHash(tag) ^ Math.imul(i + 1, 0x9e3779b1)) >>> 0)
 const PORT = 9340 + SLOT                         // slot N: its own DevTools port, so two sweeps run on one machine
 const PREF_KEYS = ['multichart_state', 'breadth_drill_board', 'terminal_layout', 'chart_settings']
 const A = 'sw-chart-a', B = 'sw-chart-b', W = 'sw-watch'
@@ -303,7 +307,7 @@ async function doSwitch({ ctx, sym, held, trigger, kind, charts, fire, view = nu
       }
     } catch (e) { c.answers = { error: String(e.message).slice(0, 160) } }
   }
-  const rec = { run: stamp, i: seq, at: new Date().toISOString(), switchAt: Math.round(switchSec * 1000) / 1000, graceMin: GRACE_MIN, surface: ctx.surface, trigger, watch, sym: raw.sym, asked: raw.asked || undefined, dbx: raw.dbx || undefined, dateWindow: raw.dateWindow || undefined, held, pack: packSlots.size ? packOf(raw.sym, charts.map((c) => c.tf), packSlots) : null, ...v, accRetry: accRetry || undefined, dec: raw.dec, ...(v.checks.a === false ? { long: raw.long, input: raw.input } : {}), load, visible: raw.visible, probeErr: raw.probeErr || undefined, ...(prof ? { prof, long: raw.long, input: raw.input } : {}), ...(trace ? { trace: { ...trace, t0: raw.t0 }, long: raw.long, input: raw.input } : {}), sinceOpen: APP_T0 ? Math.round((Date.now() - APP_T0) / 1000) : undefined, ...extra }
+  const rec = { run: stamp, i: seq, at: new Date().toISOString(), switchAt: Math.round(switchSec * 1000) / 1000, graceMin: GRACE_MIN, surface: ctx.surface, board: ctx.board || undefined, trigger, watch, sym: raw.sym, asked: raw.asked || undefined, dbx: raw.dbx || undefined, dateWindow: raw.dateWindow || undefined, held, pack: packSlots.size ? packOf(raw.sym, charts.map((c) => c.tf), packSlots) : null, ...v, accRetry: accRetry || undefined, dec: raw.dec, ...(v.checks.a === false ? { long: raw.long, input: raw.input } : {}), load, visible: raw.visible, probeErr: raw.probeErr || undefined, ...(prof ? { prof, long: raw.long, input: raw.input } : {}), ...(trace ? { trace: { ...trace, t0: raw.t0 }, long: raw.long, input: raw.input } : {}), sinceOpen: APP_T0 ? Math.round((Date.now() - APP_T0) / 1000) : undefined, ...extra }
   recs.push({ ...rec, charts: rec.charts.slice(), ...(net?.requests ? { net: { requests: net.requests } } : {}) })
   const full = v.pass ? rec : { ...rec, charts: rec.charts.map((c) => { const rc = raw.charts.find((x) => x.id === c.id); return rc ? { ...c, trace: { first: rc.first, log: rc.log, snaps: rc.snaps, passes: rc.passes } } : c }) }
   writeResult(net ? { ...full, net } : full)
@@ -603,7 +607,7 @@ async function walk(ctx, { listed = null, held = new Map(), typed = [], limit = 
   return n
 }
 function rigError(ctx, sym, trig, e) {
-  const rec = { run: stamp, i: seq, at: new Date().toISOString(), surface: ctx.surface, trigger: trig, sym: sym || '?', status: 'rig-error', charts: [], checks: {}, why: [String(e.message).slice(0, 200)], pass: false, load }
+  const rec = { run: stamp, i: seq, at: new Date().toISOString(), surface: ctx.surface, board: ctx.board || undefined, trigger: trig, sym: sym || '?', status: 'rig-error', charts: [], checks: {}, why: [String(e.message).slice(0, 200)], pass: false, load }
   recs.push(rec); writeResult(rec); appendFileSync(failFile, failLines(rec) + '\n'); say(`  RIG ERROR ${rec.surface} ${rec.sym} ${trig}: ${rec.why[0]}`)
   if (app.exited()) { stopWhy = stopWhy || 'the browser is gone'; throw new Error('the browser is gone') }
 }
@@ -642,15 +646,16 @@ const STAGE = {
   // /charts: two linked charts, the list, typed, timeframes
   async charts(n) { if (opt['typed-only']) await walkBoard(pairCtx('charts'), take(n, (p) => typable(p.sym)), pairWidgets, { share: 1, pattern: ['typed'] }); else await walkBoard(pairCtx('charts'), take(n), pairWidgets) },
   // range presets and go-to-date, on the same board (its views are left wide, so it is a board of its own): the PC rig's
-  // STAGE.range, with this copy's one seeded draw (rnd) for the row clicked and its own (dateRnd) for the date
+  // STAGE.range, its draws keyed by step (keyedRnd). Every row it writes says `board: 'range'` (verdict.py never times its clicks
+  // and timeframe presses with the /charts board's)
   async range(n) {
     const ps = take(n)
-    await walkBoard(pairCtx('charts'), ps, (o) => [chartW(A, 'A', 0, 0, 13, 14, '5'), chartW(B, 'A', 13, 0, 11, 14, '60'), listW(W, 'A', 0, 14, 9, 6, o)], { share: 0, after: async (ctx, { listed }) => {
-      const mine = new Set(listed.map((p) => p.sym)); let i = 0
+    await walkBoard({ ...pairCtx('charts'), board: 'range' }, ps, (o) => [chartW(A, 'A', 0, 0, 13, 14, '5'), chartW(B, 'A', 13, 0, 11, 14, '60'), listW(W, 'A', 0, 14, 9, 6, o)], { share: 0, after: async (ctx, { listed }) => {
+      const mine = new Set(listed.map((p) => p.sym)); let i = 0, step = 0
       const clickNext = async (trigger) => {
         for (let w = 0; w < 30; w++) {
           const rows = await rowsNow(ctx), pool = rows.filter((r) => r.in && mine.has(r.sym) && !used.has(r.sym))
-          if (pool.length) { const p = pool[Math.floor(rnd() * pool.length)]; used.add(p.sym); return doSwitch({ ctx, sym: p.sym, held: heldSet.size ? heldSet.has(p.sym) : null, trigger, kind: 'click', charts: await chartsNow(ctx), fire: () => clickAt(p.x, p.y) }) }
+          if (pool.length) { const p = pool[Math.floor(keyedRnd('range-row', step++)() * pool.length)]; used.add(p.sym); return doSwitch({ ctx, sym: p.sym, held: heldSet.size ? heldSet.has(p.sym) : null, trigger, kind: 'click', charts: await chartsNow(ctx), fire: () => clickAt(p.x, p.y) }) }
           const vis = rows.filter((r) => r.in); if (!vis.length || !rows.some((r) => mine.has(r.sym) && !used.has(r.sym))) return null
           await mouse('mouseWheel', vis[0].x, vis[0].y, { deltaX: 0, deltaY: (vis[vis.length - 1].y - vis[0].y) * 0.6 }); await sleep(220)
         }
@@ -664,11 +669,11 @@ const STAGE = {
           const at = i % 2 ? B : A
           for (const r of [RANGES[i % RANGES.length], RANGES[(i + 3) % RANGES.length]]) { if (stopping()) return; await rangePress(ctx, at, r); await sleep(300) }
           if (stopping()) return
-          if (await dateJump(ctx, at, [2016 + Math.floor(dateRnd() * 10), 1 + Math.floor(dateRnd() * 12), 1 + Math.floor(dateRnd() * 28)])) await toPresent(ctx)   // both panes, before the next scored switch
+          const dr = keyedRnd('range-date', i)
+          if (await dateJump(ctx, at, [2016 + Math.floor(dr() * 10), 1 + Math.floor(dr() * 12), 1 + Math.floor(dr() * 28)])) await toPresent(ctx)   // both panes, before the next scored switch
           i++; errs = 0
         } catch (e) { errs++; i++; rigError(ctx, null, 'range', e); await sleep(1500); if (paneDate.size) await toPresent(ctx) }
       }
-      if (errs >= 5) throw new Error('5 errors in a row')
     } })
   },
 }

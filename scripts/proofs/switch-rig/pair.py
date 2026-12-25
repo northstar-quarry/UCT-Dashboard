@@ -52,7 +52,9 @@ TIERS = {"slow": SLOW, "slow-soft": [*SLOW, "--chrome-flag=--disable-gpu"], "nor
 # date). all = the PC rig's range board too, FIRST in each round (so a short run reaches it): range presets and a date typed into
 # the go-to-date box, each followed by the way back to the present. Its shares: per round 16 tickers of the range board (one
 # date jump and two range presses each, ~15 s) and 100 of /charts (~2.3 s a switch), so a 12-minute side makes ~25 date jumps,
-# ~50 range presses, and still >= 15 of each of typed, click and arrow (verdict.py's MIN_PER_TRIGGER).
+# ~50 range presses, and still >= 15 of each of typed, click and arrow (verdict.py's MIN_PER_TRIGGER). The range board's rows
+# carry `board: range` (its clicks and tf presses are never timed with the core's). A mix-all A/B needs 8 pairs (plan_ab.py) and
+# reads only a mix-all A/A's noise (noise.json `device.<device>/all`; verdict.py's self-check holds these two tables to its own).
 MIXES = {"core": ["--surfaces", "charts"], "all": ["--surfaces", "range,charts", "--share", "range=16,charts=100"]}
 #: the triggers each mix asks verdict.py to grade beyond typed / click / arrow (recorded in pair.json)
 MIX_TRIGGERS = {"core": ["tf"], "all": ["tf", "date", "range"]}

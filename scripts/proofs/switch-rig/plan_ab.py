@@ -64,6 +64,8 @@ def plan(inp: dict) -> dict:
     mix = str(inp.get("mix") or "core").strip()
     if mix not in ("core", "all"):
         raise Refused("mix: core or all")
+    if mix == "all" and pairs < 8:  # (verdict.py MIN_PAIRS_ALL: the date and range rows are too coarse to read with fewer)
+        raise Refused("pairs: 8 or more with mix all")
     return {"tag": tag, "base_sha": base, "cand_sha": base if aa else cand, "aa": aa, "branch": "" if aa else branches["branch"],
             "base_branch": branches["base_branch"], "pairs": list(range(1, pairs + 1)), "parallel": min(pairs, number(inp, "parallel", 4, 1, 8)),
             "minutes": minutes, "seed": number(inp, "seed", 1797480000, 0, 4294967295), "device": device, "mix": mix, "timeout": minutes + OVERHEAD_MIN}
@@ -144,13 +146,13 @@ def self_check() -> int:
         q = plan({**ok, **change})
         if not q["aa"] or q["cand_sha"] != "a" * 40 or q["branch"]:
             fails.append(f"{name} is not an A/A of the base")
-    if p["mix"] != "core" or plan({**ok, "mix": "all"})["mix"] != "all":
+    if p["mix"] != "core" or plan({**ok, "mix": "all"})["mix"] != "all" or plan({**ok, "pairs": "4"})["mix"] != "core":
         fails.append("the trigger mix: core by default, all when asked")
     if plan({**ok, "pairs": "2", "parallel": "8"})["parallel"] != 2:
         fails.append("more pairs at once than there are pairs")
     for name, change in (("a short sha", {"base_sha": "abc123"}), ("a shell in the tag", {"tag": "x;rm -rf ~"}), ("a shell in the sha", {"cand_sha": "$(id)" + "a" * 35}),
                          ("a branch that climbs", {"branch": "a/../b"}), ("a branch with a space", {"branch": "a b"}), ("17 pairs", {"pairs": "17"}),
-                         ("9 at once", {"parallel": "9"}), ("2 minutes", {"minutes": "2"}), ("a negative seed", {"seed": "-1"}), ("another device", {"device": "fast"}), ("another mix", {"mix": "dates;id"}),
+                         ("9 at once", {"parallel": "9"}), ("2 minutes", {"minutes": "2"}), ("a negative seed", {"seed": "-1"}), ("another device", {"device": "fast"}), ("another mix", {"mix": "dates;id"}), ("mix all with 6 pairs", {"mix": "all", "pairs": "6"}),
                          ("pairs as words", {"pairs": "8; echo"}), ("no tag", {"tag": ""})):
         try:
             plan({**ok, **change})
@@ -159,7 +161,7 @@ def self_check() -> int:
             pass
     for f in fails:
         print("self-check FAILED:", f)
-    print("plan_ab self-check: an A/B, both A/A spellings, the parallel cap, the trigger mix and 13 refused inputs" if not fails else f"{len(fails)} failure(s)")
+    print("plan_ab self-check: an A/B, both A/A spellings, the parallel cap, the trigger mix and 14 refused inputs" if not fails else f"{len(fails)} failure(s)")
     return 1 if fails else 0
 
 

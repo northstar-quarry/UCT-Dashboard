@@ -92,7 +92,7 @@ on:
         options: [slow, normal, slow-soft]
         default: slow
       mix:
-        description: "the switches timed: core = /charts clicks, arrows, typed tickers, timeframe presses (every A/B before 2026-12-24; comparable with them); all = core plus the range board's range presets and go-to-date jumps (graded as their own trigger rows)"
+        description: "the switches timed: core = /charts clicks, arrows, typed tickers, timeframe presses (every A/B before 2026-12-24; comparable with them); all = core plus the range board's range presets and go-to-date jumps (graded as their own trigger rows; 8 pairs or more; its noise is its own A/A's)"
         required: false
         type: choice
         options: [core, all]
