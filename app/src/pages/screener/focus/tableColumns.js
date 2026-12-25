@@ -4,6 +4,7 @@
 // given, else the ones that fit the screen: what it ranks and sorts by and the numbers its rules read.
 import { COLUMN_DEFS } from '../columnDefs'
 import { DEFAULT_VIEW } from '../shell/specUrl'
+import { plainColumnLabel } from './plainWords'
 import { columnTypes } from './sortKeys'
 
 export const MAX_COLUMNS = 30
@@ -83,15 +84,16 @@ export function moveColumn(keys, key, to) {
 }
 
 /** The columns a member can add, under the filters' own group names. Offered: what this member's filters and the
- *  ready-made sets name (the server leaves out what is not for them), never what it asks to keep off the list. */
+ *  ready-made sets name (the server leaves out what is not for them), never what it asks to keep off the list.
+ *  Named as in the Sort menu beside it; `also` is what the filters and the table's own header call it, for the search. */
 export function columnGroups(meta, chosen = []) {
   const hidden = new Set((meta?.picker_hidden || []).filter(k => !chosen.includes(k)))
   const seen = new Set()
   const take = key => { const k = shownAs(key); if (!k || seen.has(k) || hidden.has(k)) return []; seen.add(k); return [k] }
   const names = new Map((meta?.filters || []).map(f => [shownAs(f.key), f.label]))
-  const label = k => names.get(k) || COLUMN_DEFS[k].label
+  const named = k => ({ key: k, label: plainColumnLabel(k) || names.get(k) || COLUMN_DEFS[k].label, also: [names.get(k), COLUMN_DEFS[k].label].filter(Boolean).join(' ') })
   const byCat = (meta?.categories || []).map(c => ({ key: c.key, label: c.label,
-    columns: (meta.filters || []).filter(f => f.category === c.key).flatMap(f => take(f.key)).map(k => ({ key: k, label: label(k) })) }))
-  const rest = ['company', ...(meta?.views || []).flatMap(v => v.columns), ...chosen].flatMap(take).map(k => ({ key: k, label: label(k) }))
+    columns: (meta.filters || []).filter(f => f.category === c.key).flatMap(f => take(f.key)).map(named) }))
+  const rest = ['company', ...(meta?.views || []).flatMap(v => v.columns), ...chosen].flatMap(take).map(named)
   return [...byCat, { key: 'more', label: 'More', columns: rest }].filter(g => g.columns.length)
 }

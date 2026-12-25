@@ -64,6 +64,14 @@ describe('what Compass wrote, on a board', () => {
     expect(screen.queryByText(WORDS.weekNone, { exact: false })).toBeNull()
   })
 
+  it('with nothing written, the sentence and its button stand together, with no empty row above them', () => {
+    week.value = hook('reviews', [], { generate: vi.fn() })
+    draw(<WeekReview accountId="acc-1" />)
+    const none = screen.getByText(WORDS.weekNone).parentElement
+    expect(none.children).toHaveLength(2)
+    expect(none.contains(screen.getByRole('button', { name: WORDS.writeWeek }))).toBe(true)
+  })
+
   it('the day recap is the latest recap, with its own empty sentence', () => {
     day.value = hook('recaps', [{ id: 'd2' }, { id: 'd1' }])
     const a = draw(<DayRecap accountId="acc-9" />)

@@ -1,0 +1,11 @@
+//@version=5
+strategy("Hist Check 415", pyramiding=3, default_qty_type=strategy.percent_of_equity, default_qty_value=10, initial_capital=100000)
+if ta.crossover(close, ta.sma(close,10))
+    strategy.order("o", strategy.long)
+if ta.crossunder(close, ta.sma(close,10))
+    strategy.order("p", strategy.short)
+plot(strategy.position_size, title="a1")
+plot(strategy.position_avg_price, title="a2")
+plot(strategy.netprofit, title="a3")
+plot(strategy.opentrades, title="a5")
+plot(strategy.closedtrades, title="a6")

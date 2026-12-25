@@ -1,5 +1,5 @@
 // Notebook P2a, Task 7 fix round 1 (M-3): two ADDITIVE keys on useJ2SelectedAccount, so a reader can
-// tell "All Accounts is selected" apart from "no account picked yet" and "accounts failed to load".
+// tell "All accounts is selected" apart from "no account picked yet" and "accounts failed to load".
 // `accountId` is null in all three; only this hook owns the stored selection that tells them apart.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
@@ -13,7 +13,7 @@ const KEY = 'uct.j2.selectedAccountId'
 afterEach(() => { localStorage.removeItem(KEY); ACCOUNTS_RET = { accounts: [], isLoading: true } })
 
 describe('useJ2SelectedAccount: isAllAccounts and accountsError', () => {
-  it('All Accounts stored: accountId null and isAllAccounts true', () => {
+  it('All accounts stored: accountId null and isAllAccounts true', () => {
     localStorage.setItem(KEY, '_all_')
     ACCOUNTS_RET = { accounts: [{ id: 'a1' }], isLoading: false }
     const { result } = renderHook(() => useJ2SelectedAccount())
@@ -34,15 +34,15 @@ describe('useJ2SelectedAccount: isAllAccounts and accountsError', () => {
     expect(result.current.isAllAccounts).toBe(false)
   })
   // R-T7-3 N-1: isAllAccounts is hook STATE, never a live storage read, so it can never disagree
-  // with accountId. Tab A on All Accounts; tab B picks a2 (storage changes in tab A, no in-tab event).
-  it('N-1 tab A / tab B: until the storage event lands, tab A stays consistently on All Accounts', () => {
+  // with accountId. Tab A on All accounts; tab B picks a2 (storage changes in tab A, no in-tab event).
+  it('N-1 tab A / tab B: until the storage event lands, tab A stays consistently on All accounts', () => {
     localStorage.setItem(KEY, '_all_')
     ACCOUNTS_RET = { accounts: [{ id: 'a1' }, { id: 'a2' }], isLoading: false }
     const { result, rerender } = renderHook(() => useJ2SelectedAccount())
     localStorage.setItem(KEY, 'a2')                          // tab B's write, seen by tab A's storage
     rerender()
     expect(result.current.accountId).toBeNull()
-    expect(result.current.isAllAccounts).toBe(true)          // never "null and not All Accounts"
+    expect(result.current.isAllAccounts).toBe(true)          // never "null and not All accounts"
   })
   // R-T7-4: no cross-tab live sync. A selection made in another tab does NOT move this tab (the
   // behaviour every caller had before P2a); this tab keeps its own, consistent selection.
@@ -55,7 +55,7 @@ describe('useJ2SelectedAccount: isAllAccounts and accountsError', () => {
     expect(result.current.accountId).toBeNull()
     expect(result.current.isAllAccounts).toBe(true)
   })
-  it('in-tab: setAccount(null) in another hook instance means All Accounts in this one', () => {
+  it('in-tab: setAccount(null) in another hook instance means All accounts in this one', () => {
     localStorage.setItem(KEY, 'a1')
     ACCOUNTS_RET = { accounts: [{ id: 'a1' }], isLoading: false }
     const a = renderHook(() => useJ2SelectedAccount())

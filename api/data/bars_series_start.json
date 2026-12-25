@@ -1,12 +1,12 @@
 {
-"version":4,
+"version":5,
 "rolled_back":[],
 "generated":"2026-12-23",
 "how":"tools/history_lake/series_start.py table over the lake's indexes, the vendor's ticker events and prior_holders.json: the first day of each symbol's current company, for the symbols an EARLIER company's bars sit under (identity.py: the events name the other company, or the symbol was dark 150 days before the run, or a prior-holder record names another company). Keyed by day, the vendor's spelling (BRK.B), symbols space-separated. Read by api/services/bars_series_start.py.",
 "counts":{
 "events":52,
 "holder":862,
-"dark":485
+"dark":483
 },
 "start":{
 "2004-06-21":"NEU",
@@ -53,7 +53,6 @@
 "2007-07-26":"VEA",
 "2007-08-02":"G",
 "2007-08-03":"THM",
-"2007-08-22":"AGX",
 "2007-10-05":"MAIN",
 "2007-10-11":"PZA",
 "2007-10-15":"SHM",
@@ -465,7 +464,6 @@
 "2021-03-19":"TIL",
 "2021-03-22":"FMAR QMAR",
 "2021-03-23":"JPMpK MOVE UPC",
-"2021-03-24":"DRS",
 "2021-03-29":"DIVS",
 "2021-04-05":"FOA",
 "2021-04-14":"COIN",
@@ -1055,5 +1053,5 @@
 "2022-09-26":"SBC",
 "2024-11-05":"FFR"
 },
-"retired":"ACFN ADT AMBO BFAM BJ DELL DOW GM GPOR HCA JILL KMI LAUR MBLY NECB PFGC POCI QQQ RJET SAIL SDRL SNDK TBLU TRMD WMG"
+"retired":"ACFN ADT AGX AMBO BFAM BJ DELL DOW DRS GM GPOR HCA JILL KMI LAUR MBLY NECB PFGC POCI QQQ RJET SAIL SDRL SNDK TBLU TRMD WMG"
 }

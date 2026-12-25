@@ -2578,6 +2578,18 @@ def daily_note_endpoint(
     return out
 
 
+@router.get("/notes/daily")
+def daily_note_glance_endpoint(date: str = Query(...), user: dict = Depends(get_current_user)) -> dict[str, Any]:
+    """`?date=YYYY-MM-DD` (the client sends `todayET()`): the first lines of that day's note for the Journal's "Today's
+    note" card, `{note: {id, title, lines, updatedAt} | null}`. It reads; only the POST above makes a note.
+    ⛔ Declared above every `/notes/{note_id}` route, like the POST."""
+    from api.services.journal_two import note_daily
+    try:
+        return {"note": note_daily.daily_note_glance(user["id"], date)}
+    except note_daily.DailyNoteError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @router.get("/notes/today")
 def notes_today_endpoint(
     make: int = Query(default=1, ge=0, le=1),

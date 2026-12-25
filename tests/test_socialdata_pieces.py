@@ -14,7 +14,6 @@ def _env(monkeypatch):
     monkeypatch.setenv("SOCIALDATA_API_KEY", "sd-key")
     monkeypatch.delenv("SOCIALDATA_OFF", raising=False)
     monkeypatch.delenv("SOCIALDATA_PIECES", raising=False)
-    monkeypatch.setenv("TWITTERAPI_IO_API_KEY", "old-key")
     monkeypatch.setattr(socialdata, "BUDGET", socialdata.Budget(1.0))
 
 
@@ -26,7 +25,7 @@ def sd_calls(monkeypatch):
         calls.append({"path": path, "params": params, "background": background, "timeout": timeout})
         return socialdata.Response(200, {"tweets": [], "status": "success", "data": {}})
     monkeypatch.setattr(socialdata, "get", get)
-    monkeypatch.setattr("requests.get", lambda *a, **k: pytest.fail("reached the dead vendor"))
+    monkeypatch.setattr("requests.get", lambda *a, **k: pytest.fail("went around socialdata"))
     return calls
 
 

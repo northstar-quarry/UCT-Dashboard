@@ -40,6 +40,9 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  /* the label wraps, the keys never do: a "+" had dropped under its own key */
+  flex: none;
+  white-space: nowrap;
 }
 
 .kbd {

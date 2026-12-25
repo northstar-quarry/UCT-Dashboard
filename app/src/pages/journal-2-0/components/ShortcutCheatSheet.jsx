@@ -15,8 +15,8 @@ import styles from './ShortcutCheatSheet.module.css'
 const NAVIGATION_SHORTCUTS = [
   { keys: ['Ctrl', 'Alt', 'J'], label: 'Capture the hovered chart to your Notebook inbox' },
   { keys: ['g', 'o'], sequence: true, label: 'Go to Today' },
-  { keys: ['g', 'p'], sequence: true, label: 'Go to Open Positions' },
-  { keys: ['g', 'j'], sequence: true, label: 'Go to Closed Trades' },
+  { keys: ['g', 'p'], sequence: true, label: 'Go to open positions' },
+  { keys: ['g', 'j'], sequence: true, label: 'Go to closed trades' },
   { keys: ['g', 'a'], sequence: true, label: 'Go to Calendar' },
   { keys: ['g', 'n'], sequence: true, label: 'Go to Notebook' },
   { keys: ['g', 'y'], sequence: true, label: 'Go to Insights' },
@@ -31,13 +31,13 @@ const GENERAL_SHORTCUTS = [
 ]
 
 const POSITIONS_SHORTCUTS = [
-  { keys: ['a'], label: 'Add Position' },
+  { keys: ['a'], label: 'Add position' },
   { keys: ['c'], label: 'Open Columns picker' },
 ]
 
 const JOURNAL_SHORTCUTS = [
-  { keys: ['t'], label: 'Add Trade' },
-  { keys: ['f'], label: 'Toggle Filters panel' },
+  { keys: ['t'], label: 'Add trade' },
+  { keys: ['f'], label: 'Toggle the Filters panel' },
   { keys: ['c'], label: 'Open Columns picker' },
   { keys: ['/'], label: 'Focus symbol filter' },
 ]
@@ -92,7 +92,7 @@ function notebookShortcuts() {
 export const SECTIONS = Object.freeze([
   { id: 'navigation', title: 'Navigation', shortcuts: () => NAVIGATION_SHORTCUTS },
   { id: 'general', title: 'General', shortcuts: () => GENERAL_SHORTCUTS },
-  { id: 'positions', title: 'Open Positions', shortcuts: () => POSITIONS_SHORTCUTS },
+  { id: 'positions', title: 'Open positions', shortcuts: () => POSITIONS_SHORTCUTS },
   { id: 'journal', title: 'Trade Journal', shortcuts: () => JOURNAL_SHORTCUTS },
   { id: 'notebook', title: 'Notebook', shortcuts: notebookShortcuts },
 ])
@@ -196,7 +196,7 @@ export default function ShortcutCheatSheet({ open, onClose, page = null }) {
         aria-labelledby={titleId}
       >
         <div className={shellStyles.header}>
-          <h2 id={titleId} className={shellStyles.title}>Keyboard Shortcuts</h2>
+          <h2 id={titleId} className={shellStyles.title}>Keyboard shortcuts</h2>
           <button
             ref={closeBtnRef}
             type="button"

@@ -7,8 +7,13 @@ through each of them, a different thread every time.
 
 Two parts:
 
-* ``gc.callbacks`` times every collection. Counters are on ``/api/watchdog/status`` (``gc``); one that held the process
-  for ``GC_LOG_MS`` (200) or longer is a ``[gc]`` log line naming the thread it struck.
+* ``gc.callbacks`` times every collection by the thread's own CPU, which is what it takes from everyone else. Counters
+  are on ``/api/watchdog/status`` (``gc``); one that took ``GC_LOG_MS`` (200) or longer is a ``[gc]`` log line naming the
+  thread it struck, with the clock time beside it.
+
+  ⛔ The clock is not the hold. A pass runs the finalizers of what it frees, and one that closes a file or a database
+  gives the GIL up and waits in line for it. Live 2026-12-23, 19:10-20:12Z: ten passes read 1.5 to 9.5 s by the clock
+  and seven of them had no freeze of the loop beside them; young passes read 200 to 400 ms.
 * Relief (``GC_RELIEF``, default on): Python no longer starts a full collection by itself. This module's thread runs
   one every ``GC_FULL_EVERY_S`` (120) seconds and sets the survivors aside with ``gc.freeze()``, so the next one walks
   only what was made since. Nothing is freed or kept by that: an object is still released the moment nothing refers to
@@ -36,8 +41,8 @@ from zoneinfo import ZoneInfo
 
 _lock = threading.Lock()
 _started = False
-_t0 = 0.0
-_slow: collections.deque = collections.deque(maxlen=64)      # (epoch, generation, ms, thread name)
+_t0 = (0.0, 0.0)                         # (this thread's CPU, the clock) as the collection began
+_slow: collections.deque = collections.deque(maxlen=64)      # (epoch, generation, CPU ms, clock ms, thread name)
 _stats = {"passes": [0, 0, 0], "ms": [0.0, 0.0, 0.0], "max_ms": [0.0, 0.0, 0.0], "freezes": 0, "deep": 0, "cycles_freed": 0}
 _ET = ZoneInfo("America/New_York")
 #: (young, middle, full): the last is "never by itself"; a young pass over 10,000 objects is a millisecond or two.
@@ -61,16 +66,16 @@ def relief_on() -> bool:
 def _note(phase: str, info: dict) -> None:
     global _t0
     if phase == "start":
-        _t0 = time.perf_counter()
+        _t0 = (time.thread_time(), time.perf_counter())
         return
-    ms = (time.perf_counter() - _t0) * 1000.0
+    ms = (time.thread_time() - _t0[0]) * 1000.0
     g = info.get("generation", 2)
     _stats["passes"][g] += 1
     _stats["ms"][g] += ms
     if ms > _stats["max_ms"][g]:
         _stats["max_ms"][g] = ms
     if ms >= _LOG_MS:
-        _slow.append((time.time(), g, ms, threading.current_thread().name))
+        _slow.append((time.time(), g, ms, (time.perf_counter() - _t0[1]) * 1000.0, threading.current_thread().name))
     if g == 2:
         _stats["cycles_freed"] += info.get("collected", 0)
 
@@ -109,8 +114,8 @@ def _tick(now: float) -> list:
     """Run the full collection that is due, log the slow ones noted. Returns the lines printed (tests)."""
     lines = _full(now) if relief_on() else []
     while _slow:
-        at, g, ms, name = _slow.popleft()
-        lines.append(f"[gc] generation {g} held the process {ms:.0f} ms at "
+        at, g, ms, clock_ms, name = _slow.popleft()
+        lines.append(f"[gc] generation {g} held the process {ms:.0f} ms (by the clock {clock_ms:.0f}) at "
                      f"{time.strftime('%H:%M:%S', time.gmtime(at))}Z (struck thread {name})")
     for ln in lines:
         print(ln, flush=True)

@@ -1261,8 +1261,8 @@ def main(argv=None) -> int:
                 if _dom("[role=dialog]") <= 0:            # browse mode may have kept the key: say so, then try in focus mode
                     press("insert", "space"); time.sleep(1); press("shift", "slash"); time.sleep(1.5)
                     first += f"; after Insert+Space and ? again: keydowns {page.evaluate('() => window.__keys')!r}, dialogs x{_dom('[role=dialog]')}"
-                PROBE["txt"] = f"DOM: {first}, 'Keyboard Shortcuts' text x{_dom('text=Keyboard Shortcuts')}"
-            row(27, "? (Shift+/ as a real key) anywhere in the Journal", ["Keyboard Shortcuts", "dialog"], _help)
+                PROBE["txt"] = f"DOM: {first}, 'Keyboard shortcuts' text x{_dom('text=Keyboard shortcuts')}"
+            row(27, "? (Shift+/ as a real key) anywhere in the Journal", ["Keyboard shortcuts", "dialog"], _help)
 
             # ── Rows 28-38 (2026-10-13): Journal styles (P1) and the trader blocks (P2) ─────────
             # ⛔ Every row opens its own page and makes its own fixtures (lazily, through p2_row's

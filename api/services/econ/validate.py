@@ -172,8 +172,20 @@ def check_duplicates(obs: Iterable[RawObs]) -> list[str]:
     return out
 
 
-def check_ordering(obs: Iterable[RawObs], now: Optional[float] = None) -> list[str]:
+def published_inside_period(spec) -> bool:
+    """True for a MONTHLY series whose own lag rule releases it before its month ends (the Empire State survey: the
+    month's figure comes out around the 15th and carries the month's last day)."""
+    rule = _g(_g(spec, "release", {}), "lag_rule", {})
+    days = _g(rule, "days")
+    return (_freq(spec) == "M" and _g(rule, "kind") == "period_start_plus_days"
+            and isinstance(days, int) and not isinstance(days, bool) and 0 <= days < 28)
+
+
+def check_ordering(obs: Iterable[RawObs], now: Optional[float] = None, spec=None) -> list[str]:
+    """No period from the future. A period still RUNNING is refused too, except for a series that is published inside
+    its own period. (2026-12-24: the Empire survey was refused from its release until its month ended, every month.)"""
     today = _today(now)
+    running_ok = published_inside_period(spec)
     out = []
     for o in obs:
         ps, pe = _parse(o.period_start), _parse(o.period_end)
@@ -181,7 +193,7 @@ def check_ordering(obs: Iterable[RawObs], now: Optional[float] = None) -> list[s
             continue
         if ps > today:
             out.append(f"ordering: period {ps} starts after the fetch time")
-        elif pe > today + FUTURE_GRACE:
+        elif pe > today + FUTURE_GRACE and not running_ok:
             out.append(f"ordering: period {ps} ends in the future ({pe})")
     return out
 
@@ -426,11 +438,27 @@ def check_rebase(spec, stored: dict, mode: str, start: Optional[str], end: Optio
             f"the full history would mix the two bases; the series waits for its full-history re-acquisition"]
 
 
-def plausibility_split(obs: list[RawObs], stored: dict, exempt: Optional[set] = None
+def step_limit(spec) -> float:
+    """The largest ordinary step of a series that moves in STEPS (the registry's `validation.step_moves` =
+    {"max_abs", "evidence"}), else 0.0. An entry without evidence, or without a positive number, allows nothing.
+
+    A rate the Fed sets stands still for months, then moves a quarter point. Its last 240 daily moves are nearly all
+    zero, so their standard deviation says how long ago the last step was and nothing about the size of the next:
+    after a year with one step, ANY quarter point is sqrt(240) = 15.5 sigma. Measured 2026-12-24: the quarter point
+    effective 2026-12-10 was quarantined on every poll, and the funds rate, its target range, the discount rate and
+    the prime rate stood at the old value for two weeks."""
+    st = _g(_g(spec, "validation", {}), "step_moves", {})
+    if not isinstance(st, dict) or not st.get("evidence"):
+        return 0.0
+    return max(0.0, _num(st.get("max_abs")) or 0.0)
+
+
+def plausibility_split(obs: list[RawObs], stored: dict, exempt: Optional[set] = None, step: float = 0.0
                        ) -> tuple[list[tuple[str, float]], list[tuple[str, float]]]:
     """(new_bad, revised_bad): periods whose value is beyond PLAUSIBILITY_SIGMA, as (period, sigma).
 
-    A NEW period is judged by its move from the previous period against the series' own history of moves.
+    A NEW period is judged by its move from the previous period against the series' own history of moves; for a
+    series that moves in steps, a move of at most `step` (`step_limit`) is ordinary whatever that history says.
 
     A REVISED period (the store already holds a value for it) is judged differently. The agency published the
     prior vintage too: when that vintage ALREADY showed an extreme move at this period (the April-2020 COVID
@@ -478,7 +506,8 @@ def plausibility_split(obs: list[RawObs], stored: dict, exempt: Optional[set] = 
         if z <= PLAUSIBILITY_SIGMA:
             continue
         if old.get(p) is None:
-            new_bad.append((p, z))
+            if abs(merged[p] - merged[q]) > step + 1e-9:
+                new_bad.append((p, z))
             continue
         j = old_idx.get(p)
         z_old = abs(old[p] - old[old_order[j - 1]] - mu) / sd if j else 0.0
@@ -488,9 +517,9 @@ def plausibility_split(obs: list[RawObs], stored: dict, exempt: Optional[set] = 
     return new_bad, revised_bad
 
 
-def check_plausibility(obs: list[RawObs], stored: dict, exempt: Optional[set] = None) -> list[str]:
+def check_plausibility(obs: list[RawObs], stored: dict, exempt: Optional[set] = None, step: float = 0.0) -> list[str]:
     """A NEW value beyond 12 sigma of the series' history of moves -> the payload is quarantined."""
-    bad, _ = plausibility_split(obs, stored, exempt)
+    bad, _ = plausibility_split(obs, stored, exempt, step)
     if bad:
         worst = max(bad, key=lambda x: x[1])
         return [f"plausibility: {len(bad)} change(s) beyond {PLAUSIBILITY_SIGMA:g} sigma "
@@ -554,7 +583,7 @@ def assess_fetch(spec, fetch_result, store, *, now: Optional[float] = None, mode
     reasons += check_schema(spec, obs)
     reasons += check_numeric(obs)
     reasons += check_duplicates(obs)
-    reasons += check_ordering(obs, now)
+    reasons += check_ordering(obs, now, spec)
     if reasons:                       # row-level garbage: don't reason about history with it
         return Assessment([], _dedupe(reasons))
     uniq: dict = {}
@@ -584,7 +613,7 @@ def assess_fetch(spec, fetch_result, store, *, now: Optional[float] = None, mode
     # rule; every other period of the series is still checked.
     _val = (spec.get("validation") if isinstance(spec, dict) else getattr(spec, "raw", {}).get("validation")) or {}
     _ex = {e.get("period") for e in (_val.get("plausibility_exempt") or []) if isinstance(e, dict) and e.get("evidence")}
-    reasons += check_plausibility(obs, stored, exempt=_ex)
+    reasons += check_plausibility(obs, stored, exempt=_ex, step=step_limit(spec))
     _, revised_bad = plausibility_split(obs, stored, exempt=_ex)
     for p, z in revised_bad:
         held.setdefault(p, f"revised move of {z:.1f} sigma")

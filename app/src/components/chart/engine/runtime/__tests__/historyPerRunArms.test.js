@@ -108,9 +108,9 @@ describe('what no reading shows stays refused, by name', () => {
   const bars = barsOf(CAP)
   const HEAD = '//@version=6\nindicator("t")\nfloat y = na\n'
   it.each([
-    ['`ta.linreg` in a loop (it would be taken apart into averages that ARE shown)', 'for i = 1 to 3\n    y := ta.linreg(close * i, 5, 0)\nplot(y)', 'ta.linreg'],
-    ['`ta.cci` in a loop', 'for i = 1 to 3\n    y := ta.cci(close, 5)\nplot(y)', 'ta.cci'],
-    ['`ta.linreg` in a choice inside a loop', 'for i = 1 to 3\n    y := close > open ? ta.linreg(close, 5, 0) : 0\nplot(y)', ''],
+    // (`ta.linreg` and `ta.cci`, in a loop and in a choice inside one, stood here until `hist-check-390` read them: engine 149)
+    ['`ta.sar` in a loop', 'for i = 1 to 3\n    y := ta.sar(0.02, 0.02, 0.2)\nplot(y)', 'ta.sar'],
+    ['`ta.vwap` of a value a loop works out', 'for i = 1 to 3\n    y := ta.vwap(close * i)\nplot(y)', 'ta.vwap'],
   ])('⛔ %s', (_n, body, names) => {
     const r = run(HEAD + body, bars, false)
     expect(r.guard).toBe('runtime:conditional-history')

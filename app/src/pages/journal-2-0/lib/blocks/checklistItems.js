@@ -1,13 +1,13 @@
 // The pre-entry checklist's items (spec §P2 item 1): the setup's checklist (settings.setupRules,
 // "{setupName: [{id, label}]}") plus the account's ACTIVE rules marked "before entry" (part b sets
-// `beforeEntry`). Read-only over server data; the block and Log Trade store only ticked ids.
-// ⛔ The ONE copy of toggle and of the "not ticked" sentence: the block (Task 7) and Log Trade (Task 8)
+// `beforeEntry`). Read-only over server data; the block and Log trade store only ticked ids.
+// ⛔ The ONE copy of toggle and of the "not ticked" sentence: the block (Task 7) and Log trade (Task 8)
 // both import them (pre-flight S18).
 // ⛔ A checklist is the member's own discipline record: only CURRENT item ids ever count as ticked,
 // and a row with no id is not an item (it could never be ticked, so it could never be honest).
 
 /** Why no checklist is listed when no SPECIFIC account is selected (R-M2-1 c, C-1: the settings served
- *  then are the legacy row, not the member's setups). The ONE copy: the block and Log Trade both show
+ *  then are the legacy row, not the member's setups). The ONE copy: the block and Log trade both show
  *  these, keyed by useChecklistSources' account states. */
 export const CHECKLIST_ACCOUNT_LINES = Object.freeze({
   'no-account': 'Your pre-entry checklist shows here when one account is selected.',
@@ -17,7 +17,7 @@ export const CHECKLIST_ACCOUNT_LINES = Object.freeze({
 
 const hasId = (v) => v !== undefined && v !== null && v !== ''
 
-/** The ONE spelling of a rule's item id (`rule:<id>`): Log Trade stores it, and the Trade page's
+/** The ONE spelling of a rule's item id (`rule:<id>`): Log trade stores it, and the Trade page's
  *  adherence card keeps a stored one it does not list (P2b Task 8, R-T8-1 I-3). */
 export const RULE_PREFIX = 'rule:'
 

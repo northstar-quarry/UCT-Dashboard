@@ -39,7 +39,7 @@
 }
 
 .header:hover .chevron {
-  color: var(--ut-gold);
+  color: var(--text-bright);
 }
 
 .title {

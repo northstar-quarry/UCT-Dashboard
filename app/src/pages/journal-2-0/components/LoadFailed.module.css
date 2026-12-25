@@ -37,7 +37,7 @@
 }
 
 .retry:hover:not(:disabled) {
-  border-color: var(--ut-gold);
+  border-color: var(--border-accent);
 }
 
 .retry:disabled {

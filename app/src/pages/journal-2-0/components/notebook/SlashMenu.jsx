@@ -897,6 +897,8 @@ export function snapshotWidgetItems(query) {
     }
     const sym = rest.replace(/^\$/, '')
     if (!(kind.symbolRe || FACT_SYMBOL_RE).test(sym)) continue
+    // `/cot heat` is on its way to "COT heat map", not a market; no market's code is that long.
+    if (sym.length > 3 && CAPTURE_KINDS.some((k) => k !== kind && k.title.toLowerCase().startsWith(raw.toLowerCase()))) continue
     const symbol = sym.toUpperCase()
     out.push({ ...item, cmd, title: `${kind.title} — ${symbol}`, command: snapshotCommand(kind, { symbol }) })
   }

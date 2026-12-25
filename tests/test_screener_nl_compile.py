@@ -125,3 +125,26 @@ def test_a_provider_failure_is_a_503_sentence(client, monkeypatch, caplog):
     assert "TimeoutError" not in r.json()["detail"]
     assert any("TimeoutError" in rec.getMessage() for rec in caplog.records)
     assert daily_counters.value("2026-10-02", nl_compile.SCOPE, "nl-u1") == 0
+
+
+def test_within_x_of_a_high_is_never_a_limit_every_stock_passes():
+    """0 at the high, negative below it: `<= 2` read as "within 2%" lets the whole market through."""
+    c = replies({"criteria": "price > 5 and dist_52w_high_pct <= 2", "assumptions": []},
+                {"criteria": "price > 5 and dist_52w_high_pct >= -2", "assumptions": []})
+    out = nl_compile.compile_english("within 2% of its high", caller=c)
+    assert "negative below it" in c.calls[1][-1]["content"]
+    assert out["logic"]["all"][1] == {"key": "dist_52w_high_pct", "op": "gte", "min": -2}
+    lines = {line.split(" | ")[0]: line for line in nl_compile.field_table().splitlines()}
+    assert all("negative below it" in lines[k] for k in nl_compile.BELOW_A_HIGH) and "negative below it" not in lines["dist_52w_low_pct"]
+
+
+@pytest.mark.parametrize("text, wrong", [
+    ("dist_ath_pct between 0 and 5", True), ("not dist_20d_high_pct > 3", True), ("price > 5 or (rs_rank > 80 and dist_ath_pct < 1)", True),
+    ("dist_ath_pct between -5 and 0", False), ("dist_52w_high_pct <= -20", False), ("dist_52w_low_pct <= 10", False)])
+def test_a_limit_above_zero_is_found_wherever_it_stands(text, wrong):
+    from api.services.screener import grammar
+    if wrong:
+        with pytest.raises(ValueError, match="never positive"):
+            nl_compile.check_sides(grammar.parse(text))
+    else:
+        nl_compile.check_sides(grammar.parse(text))

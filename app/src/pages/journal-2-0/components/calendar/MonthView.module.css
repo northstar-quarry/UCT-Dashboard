@@ -6,7 +6,7 @@
 
 .dowRow {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
   padding: 0 4px;
 }
@@ -21,7 +21,7 @@
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
 }
 
@@ -35,3 +35,11 @@
   .dowRow { gap: 3px; }
   .grid > * { min-height: 50px; }
 }
+
+/* On a board the month fills the card, its weeks sharing the height (tabs/CalendarTab.module.css gives it the room). */
+:global([data-jboard-part]) .wrap { flex: 1; }
+:global([data-jboard-part]) .grid { flex: 1; grid-auto-rows: minmax(0, 1fr); }
+:global([data-jboard-part]) .grid > * { min-height: 58px; }
+:global([data-jboard-part]) .wrap:not([data-weekends]) :is(.grid, .dowRow) { grid-template-columns: minmax(30px, 0.32fr) repeat(5, minmax(0, 1fr)) minmax(30px, 0.32fr); }
+:global([data-jboard-part]) .dowRow { padding: 0; }
+:global([data-jboard-part]) .dowLabel { font-size: 11.5px; font-weight: 500; }

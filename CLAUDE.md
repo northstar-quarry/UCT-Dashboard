@@ -718,7 +718,7 @@ trades (`imported:true` flag + `coach_prompts.py` rule).
   `POST .../dismiss`), in-process only, so a second process doubles it, and since Import a tweet
   `notebook-tweet-resolve` (30/minute, keyed on the member, `TWEET_RESOLVE_RATE` in
   `api/routers/notebook_tweet_capture.py`, `POST /api/j2/research-capture/tweets/resolve`, dark behind
-  `NOTEBOOK_TWEET_IMPORT_ENABLED`), in-process only, so a second process doubles it, and `notebook-tweet-save` (20/minute, keyed on the member, `TWEET_SAVE_RATE` in the same file, `POST /api/j2/research-capture/tweets/save`, dark behind the same flag), in-process only, so a second process doubles it, and since community scan-board layouts (2026-11-17, dark behind `SCREENER_LAYOUT_GALLERY_ENABLED`) three scopes on `api/routers/screener_layout_gallery.py`, keyed on the member: `screener-layout-publish` (10/hour, plus a DURABLE 10/day in `daily_usage_counters`, so a second process doubles only the hourly half), `screener-layout-report` (30/hour) and `screener-layout-use` (60/hour), both in-process only, so a second process doubles both · `notebook_tweet_capture._SAVE_INFLIGHT` under `_SAVE_INFLIGHT_LOCK` (one tweet save running per member, one more answers 429): a second process allows one per process · `tweet_price._FETCH_POOL` (`FETCH_POOL_WORKERS` = 4 bars reads for tweet imports at once; a read past its import's time limit is abandoned, and its thread finishes on its own): a second process doubles it · the `notebook-media-fetch` door's in-flight caps `journal_two._MEDIA_FETCH_SEM`
+  `NOTEBOOK_TWEET_IMPORT_ENABLED`), in-process only, so a second process doubles it, and `notebook-tweet-save` (20/minute, keyed on the member, `TWEET_SAVE_RATE` in the same file, `POST /api/j2/research-capture/tweets/save`, dark behind the same flag), in-process only, so a second process doubles it, and since community scan-board layouts (2026-11-17, dark behind `SCREENER_LAYOUT_GALLERY_ENABLED`) three scopes on `api/routers/screener_layout_gallery.py`, keyed on the member: `screener-layout-publish` (10/hour, plus a DURABLE 10/day in `daily_usage_counters`, so a second process doubles only the hourly half), `screener-layout-report` (30/hour) and `screener-layout-use` (60/hour), both in-process only, so a second process doubles both · the Screener's past-day counts `screener/match_days.py` (2026-12-23): `_JOBS` (the days being counted), `_THREAD` (one counting thread, which keeps ONE child process), `_KEPT` (answers read off disk) and `_FAILED` (a count that failed waits before it is tried again): a second process counts the same days again beside the first (the files in `screener_days/` are written whole and are the same either way) and doubles the one-child bound on CPU · `notebook_tweet_capture._SAVE_INFLIGHT` under `_SAVE_INFLIGHT_LOCK` (one tweet save running per member, one more answers 429): a second process allows one per process · `tweet_price._FETCH_POOL` (`FETCH_POOL_WORKERS` = 4 bars reads for tweet imports at once; a read past its import's time limit is abandoned, and its thread finishes on its own): a second process doubles it · the `notebook-media-fetch` door's in-flight caps `journal_two._MEDIA_FETCH_SEM`
   (`MEDIA_FETCH_GLOBAL_INFLIGHT` = 8 downloads at once) and `journal_two._media_fetch_inflight`
   (`MEDIA_FETCH_PER_MEMBER_INFLIGHT` = 2 per member, one more answers 429): a second process
   doubles both · since the connector fidelity Plan A final review (I3), the editor upload doors'
@@ -785,11 +785,16 @@ trades (`imported:true` flag + `coach_prompts.py` rule).
   multi-instance.
   ⭐ **`WEB_WORKERS` > 1 (dark, 2026-11-29, `api/services/web_roles.py`):** several web processes, ONE leader.
   Every item on this list stays correct because only the LEADER serves the routes that hold it: a follower answers
-  only `web_follower_proxy.FOLLOWER_ROUTES` (each entry with its reason, census-railed) and streams everything else
-  to the leader. The RATE_LIMIT_POLICY family counters, which the allowlisted GETs spend, live in ONE container-wide
+  only `web_follower_proxy.FOLLOWER_ROUTES` and, for a POST that only reads (a Screener scan), `READ_POSTS` (each entry
+  with its reason, census-railed) and streams everything else to the leader. What a scan needs of the leader's memory
+  crosses over in `screener/shared_state.py`; a missing fact hands the request to the leader. The RATE_LIMIT_POLICY family counters, which the allowlisted GETs spend, live in ONE container-wide
   table every process maps (`api/services/shared_rate_store.py`, an mmap'd file under /dev/shm with an flock), so a
   member's budget is the same with N processes. A new item on this list is safe by default; a new FOLLOWER_ROUTES
-  entry must prove its handler touches none of them. `web_roles.MULTIPROCESS_READY` is the code gate: it is True only
+  entry must prove its handler touches none of them. ⭐ **A coin's bars and quote are answered by followers too
+  (2026-12-23, `api/services/crypto_mirror.py`):** the leader alone reads the vendor and refreshes; it writes each live
+  read to RAM (`/dev/shm/uct-crypto-live`), a follower reads those lines into the same stores before it answers, and names
+  what its viewers want in `want-<pid>.json`. ⛔ Anything new in `crypto_bars` / `crypto_fmp_live` that starts a vendor
+  read, a job or a thread must do nothing on a follower, and any doubt hands the request to the leader. `web_roles.MULTIPROCESS_READY` is the code gate: it is True only
   while all three parts are in the tree (`tests/test_web_roles.py` holds it to that).
 
 ## Journal 2.0 — Table & Analytics polish (2026-06-24)
@@ -5581,11 +5586,13 @@ The member-facing Discord charts and `/flow` cards. **Runbook and evidence:**
   and the single bars gate queues (13 s seen). Do NOT shrink below `PAGE_BARS` to fix it — measured
   worse (blank charts) on 2026-08-26; needs its own session.
 
-## Discord `/buzz` — ticker-mention board (LIVE in #main-chat, 2026-09-02)
+## Discord `/buzz` — ticker-mention board (ON DEMAND ONLY since 2026-12-24)
 
 Counts ticker mentions in `#main-chat` and reports which names the room is
-actually talking about — on demand via `/buzz`, and on a schedule as a rendered
-board image. **Live: seven posts a session, mon-fri**, into a ~750-member room.
+actually talking about — on demand via `/buzz`. ⛔ **The scheduled posts are OFF**
+(owner, 2026-12-24: "I still want it to be called upon for folks whenever they
+want. Just not auto sent"). Do not re-arm them without the owner asking. The
+schedule notes below describe the switched-off path.
 
 - **Source:** `api/services/buzz_{store,extract,universe,boards,image,reply,ingest}.py`
   + `api/services/discord_buzz_digest.py`; board page
@@ -5595,12 +5602,12 @@ board image. **Live: seven posts a session, mon-fri**, into a ~750-member room.
   message text** — `message_id` + `channel_id` reconstruct a jump link, which
   stays true when a member edits or deletes; a stored copy would not. The
   composite PK makes re-ingesting an overlapping window a no-op.
-- **Schedule:** `DEFAULT_TIMES` in `discord_buzz_digest.py` — 10:00, 10:30,
+- **Schedule (OFF since 2026-12-24):** `DEFAULT_TIMES` in `discord_buzz_digest.py` — 10:00, 10:30,
   11:30, 12:30, 14:00, 16:15, 17:30 ET. ⛔ **Read it there.** `BUZZ_DIGEST_TIMES`
   is deliberately UNSET in production so the schedule has ONE authority.
   One `add_job` per slot: a CronTrigger with a list of times fires the cross
   product, which is seven jobs' worth of posts per slot.
-- **Env (web):** `BUZZ_DIGEST_ENABLED=1` · `BUZZ_DIGEST_CHANNEL` (bot token, not
+- **Env (web):** `BUZZ_DIGEST_ENABLED=0` (`1` turns the posts back on) · `BUZZ_DIGEST_CHANNEL` (bot token, not
   a webhook) · `BUZZ_CHANNELS`. Rollback is the flag alone. The **ingest poller
   and `/buzz` are NOT gated on it** — turning posting off never stops counting.
 
@@ -5760,7 +5767,7 @@ HTML (NOT React components)** via a `useEffect` + one delegated click handler in
 
 ## Twitter News Ingestion (built 2026-05-25)
 
-Single-stock catalyst news from a curated set of TwitterAPI.io accounts, surfaced inline on MoversSidebar (🐦 icon per row, via `useTickerTweets`). Designed for morning watchlist building from overnight + pre-market catalysts.
+Single-stock catalyst news from a curated set of X accounts, surfaced inline on MoversSidebar (🐦 icon per row, via `useTickerTweets`). Designed for morning watchlist building from overnight + pre-market catalysts.
 
 ⚰️ **Two of the three surfaces this section claimed do not exist — and the third
 MOVED.** There is **no "ON THE TAPE" section** on `MoversSidebar.jsx` (`3dc5036a`
@@ -5775,8 +5782,8 @@ pipeline below (poller, store, cleanup, admin panel) is real and running. See
 
 ### Architecture
 - **Database:** SQLite at `/data/tweets.db` (web service Railway volume, WAL mode). 7-day rolling retention.
-- **Source:** TwitterAPI.io REST. Single `x-api-key` header, `$0.15 / 1K tweets` pay-as-you-go pricing, `since_id` pagination minimizes spend.
-- **Scheduler:** APScheduler in `api/main.py` next to COT — burst (every 2min Mon–Fri 4–9:30am ET + 3:30–7pm ET), regular (every 15min 10am–3:15pm), slow safety-net (every hour always), cleanup (3am ET daily). All gated by `TWITTERAPI_IO_ENABLED=1`.
+- **Source:** SocialData (socialdata.tools) since 2026-12-22; TwitterAPI.io shut down 2026-12-19. `api/services/socialdata.py` answers in the old vendor's shape, so `twitterapi_io.py` and its callers kept their names. $0.20 / 1K tweets, a daily limit shared across processes (`SharedBudget`), `since_id` pagination minimizes spend.
+- **Scheduler:** APScheduler in `api/main.py` next to COT — one roster search a minute (Mon–Fri 4 AM–8 PM ET), an hourly safety net (always), our own accounts' pages every 3 hours (6 AM–9 PM ET), cleanup (3am ET daily, runs even when polling is off).
 - **No worker/R2 bridge** — bars uses one because of write-side cost; tweets are small enough to run inline on the web service.
 
 ### Files
@@ -5792,12 +5799,11 @@ pipeline below (poller, store, cleanup, admin panel) is real and running. See
 - `app/src/components/admin/TwitterAccountsPanel.jsx` — admin-only panel on `/admin` page (slotted between Section 6b Admin Tools and Section 7 System Health).
 - `app/src/utils/timeAgo.js` — shared relative-time helper (extracted from `AlertBell.jsx`; AlertBell now imports `timeAgoShort` for backward-compatible "now/5m/2h" output).
 - `app/src/hooks/{useTickerTweets,useTweetFeed,useBatchTweetCounts}.js` — SWR fetchers. `useTweetFeed` (`/api/tweets/feed`) is what the Dashboard `TapeFeed` tile reads. ⚰️ `useTapeFeed.js` was listed here and is **deleted**: it had zero importers and was the only caller of `GET /api/tweets/tape` in the whole codebase. That route is still mounted and now serves nobody — the catalyst engine uses `tweet_store.tape()` **in-process**, not the HTTP route, so nothing server-side keeps it alive either. Retiring it is a follow-up, one deploy cycle behind this deletion so cached bundles do not 404.
-- `tools/twitterapi_io_smoke_test.py` — pre-flight key validation script (manual run).
 - `tools/seed_twitter_accounts.py` — one-shot to insert the initial curated list.
 
 ### Env vars
-- `TWITTERAPI_IO_API_KEY` — required for polling.
-- `TWITTERAPI_IO_ENABLED=1` — master switch for the scheduler block AND the lifespan DB-init. Set to enable polling.
+- `SOCIALDATA_API_KEY` — required for polling. (`TWITTERAPI_IO_API_KEY` is gone: nothing reads it.)
+- `TWITTERAPI_IO_ENABLED` — keeps the old vendor's name: `0` turns the poll jobs off; unset = on when `SOCIALDATA_API_KEY` is set.
 - `VITE_TWITTER_UI_ENABLED=1` — frontend kill-switch (default ON; "0" hides the 🐦 icons. ⚰️ It was documented as also hiding "ON THE TAPE + EarningsModal tweets section" — neither surface is reachable, so today the flag gates the icons alone).
 - `TWEET_RETENTION_DAYS=7` (default 7).
 - `TWEET_POLL_TIMEOUT_SECONDS=10` (default 10).

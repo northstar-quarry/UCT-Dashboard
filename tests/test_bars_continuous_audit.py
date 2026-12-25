@@ -1,6 +1,8 @@
 import time
 import threading
+from datetime import datetime
 from unittest.mock import patch, MagicMock
+from zoneinfo import ZoneInfo
 from api.services import bars_continuous_audit as bca
 
 
@@ -67,18 +69,30 @@ def test_run_universe_sweep_handles_missing_file():
 # ── the hot set is judged by what members are served (2026-12-22) ────────────
 
 VIEWED = ["NVDA", "AAPL", "MSFT", "AMZN", "META"]
+_ET = ZoneInfo("America/New_York")
 
 
-def _run_hot_check(monkeypatch, *, read_here, served):
-    from api.services import bars_fetch, bars_prewarm, bars_sqlite, chart_health_alerts, bars_routed, jobs_split
+def _provider(days, frm, to):
+    """What `massive.get_agg_bars_minute` answers for a ticker that traded on `days`: one late bar a day."""
+    return [{"t": _bar(d, "19:00") * 1000, "v": 100} for d in days if frm <= d <= to]
+
+
+def _bar(day, hhmm="15:55"):
+    return int(datetime.fromisoformat(f"{day}T{hhmm}").replace(tzinfo=_ET).timestamp())
+
+
+def _run_hot_check(monkeypatch, *, read_here, served, traded=lambda t: [], cold=lambda tf, ts, now=None: ts < 1000):
+    from api.services import (bars_fetch, bars_prewarm, bars_sqlite, chart_health_alerts, bars_routed, jobs_split,
+                              massive)
     pages, asked = [], []
+    monkeypatch.setattr(massive, "get_agg_bars_minute", lambda t, mult, frm, to: _provider(traded(t), frm, to))
     monkeypatch.setattr(jobs_split, "in_jobs_process", False)
     monkeypatch.setattr(bars_sqlite, "store_health", lambda: {"ok": True})
     monkeypatch.setattr(bars_prewarm, "daily_freshness_report", lambda: {"stale": False})
     monkeypatch.setattr(bars_fetch, "get_hot_intraday_tickers", lambda n: list(VIEWED))
     monkeypatch.setattr(bars_sqlite, "get_last_ts", lambda t, tf: 100)                  # stale in this store
     monkeypatch.setattr(bars_sqlite, "get_all_tickers", lambda: [])
-    monkeypatch.setattr(bars_fetch, "_is_cold_stale_intraday", lambda tf, ts, now=None: ts < 1000)
+    monkeypatch.setattr(bars_fetch, "_is_cold_stale_intraday", cold)
     monkeypatch.setattr(bars_routed, "read_here", lambda t: read_here)
     monkeypatch.setattr(bca, "SERVED_REASK_S", 0)
     monkeypatch.setattr(bca, "_served_last_ts", lambda t, tf: asked.append((t, tf)) or (
@@ -119,6 +133,47 @@ def test_a_chart_still_stale_at_the_second_ask_pages_by_name(monkeypatch):
     assert len(asked) - len(set(asked)) == 5                                 # only the stale ones are asked again
 
 
+def _stale_at(monkeypatch, bars, traded, spy=("2026-12-18", "2026-12-21")):
+    """The check with every served chart a session behind (`bars(t, tf)`: its last bar), and what the provider saw."""
+    return _run_hot_check(monkeypatch, read_here=False, served=lambda n, t, tf: bars(t, tf),
+                          traded=lambda t: spy if t == "SPY" else traded(t), cold=lambda tf, ts, now=None: True)
+
+
+def test_a_stock_that_has_not_traded_since_its_last_bar_is_not_behind(monkeypatch):
+    """2026-12-24: SCATR's last trade was 12-18, its five charts ended there, and they were 20% of the viewed set."""
+    pages, _ = _stale_at(monkeypatch, lambda t, tf: _bar("2026-12-18"), lambda t: ["2026-12-17", "2026-12-18"])
+    assert pages == []
+
+
+def test_a_stock_that_traded_after_its_last_bar_is_behind(monkeypatch):
+    pages, _ = _stale_at(monkeypatch, lambda t, tf: _bar("2026-12-18"), lambda t: ["2026-12-18", "2026-12-21"])
+    assert [k for k, _, _ in pages] == ["intraday_hotset_stale"] and "15 stale" in pages[0][2]
+
+
+def test_a_provider_that_names_no_day_proves_nothing(monkeypatch):
+    """A failed request and an unknown ticker both answer []: the charts stay stale."""
+    pages, _ = _stale_at(monkeypatch, lambda t, tf: _bar("2026-12-18"), lambda t: [])
+    assert "15 stale" in pages[0][2]
+    pages, _ = _stale_at(monkeypatch, lambda t, tf: _bar("2026-12-18"), lambda t: 1 / 0)
+    assert "15 stale" in pages[0][2]
+
+
+def test_a_feed_that_stopped_for_everyone_is_not_a_quiet_stock(monkeypatch):
+    """The provider has nothing after 12-18 for any stock, SPY included: that is the outage this check is for."""
+    for spy in (("2026-12-18",), ()):
+        pages, _ = _stale_at(monkeypatch, lambda t, tf: _bar("2026-12-18"), lambda t: ["2026-12-18"], spy=spy)
+        assert "15 stale" in pages[0][2] and "Not traded" not in pages[0][2]
+
+
+def test_each_chart_answers_for_its_own_last_bar(monkeypatch):
+    """The 60m a week behind the other four is still behind, though the stock has not traded since theirs."""
+    pages, _ = _stale_at(monkeypatch, lambda t, tf: _bar("2026-12-11" if tf == "60" else "2026-12-18"),
+                         lambda t: ["2026-12-10", "2026-12-11", "2026-12-18"])
+    assert [k for k, _, _ in pages] == ["intraday_hotset_stale"]
+    assert "3 stale" in pages[0][2] and "NVDA 60" in pages[0][2] and "NVDA 5" not in pages[0][2]
+    assert "Not traded since their last bar, so not counted: " in pages[0][2]
+
+
 def test_charts_read_from_this_store_are_judged_by_it(monkeypatch):
     pages, asked = _run_hot_check(monkeypatch, read_here=True, served=5000)
     assert asked == [] and [k for k, _, _ in pages] == ["intraday_hotset_stale"]
@@ -129,3 +184,39 @@ def test_one_viewed_ticker_is_no_verdict_on_the_pipeline(monkeypatch):
     monkeypatch.setitem(globals(), "VIEWED", ["NVDA"])
     pages, _ = _run_hot_check(monkeypatch, read_here=True, served=100)
     assert pages == []
+
+
+def _http(monkeypatch, answers):
+    """`answers(url)` -> a payload, or an int status to raise. Records (url, headers)."""
+    import io
+    import json
+    import urllib.error
+    import urllib.request
+    asked = []
+
+    def urlopen(req, timeout=None):
+        asked.append((req.full_url, {k.lower(): v for k, v in req.header_items()}))
+        got = answers(req.full_url)
+        if isinstance(got, int):
+            raise urllib.error.HTTPError(req.full_url, got, "", {}, io.BytesIO(b"{}"))
+        return io.BytesIO(json.dumps(got).encode())
+    monkeypatch.setenv("BARS_ORIGIN_URL", "http://tier")
+    monkeypatch.setenv("PORT", "8123")
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    return asked
+
+
+def test_a_symbol_the_tier_hands_to_web_is_judged_by_webs_answer(monkeypatch):
+    """FUSD, an ETF shaped like a currency pair: 501 from the tier, a complete chart from web."""
+    asked = _http(monkeypatch, lambda url: 501 if url.startswith("http://tier") else {"bars": [{"t": 5000}]})
+    assert bca._served_last_ts("FUSD", "5") == 5000
+    assert [u.split("/api")[0] for u, _ in asked] == ["http://tier", "http://127.0.0.1:8123"]
+    assert asked[1][1]["x-bars-edge-fallback"] == "1"            # web serves it itself, never back to the tier
+
+
+def test_a_failing_tier_is_still_no_answer_and_web_is_not_asked(monkeypatch):
+    for status in (500, 503, 401):
+        asked = _http(monkeypatch, lambda url, s=status: s)
+        assert bca._served_last_ts("NVDA", "5") is None and len(asked) == 1, status
+    asked = _http(monkeypatch, lambda url: 501)
+    assert bca._served_last_ts("FUSD", "5") is None and len(asked) == 2

@@ -1,4 +1,4 @@
-// The Journal header's action cluster (Log Trade / ? / account / report /
+// The Journal header's action cluster (Log trade / ? / account / report /
 // settings / More) must FIT a phone: every control on screen, and both header
 // menus usable.
 //
@@ -7,7 +7,7 @@
 // walk row B9d (tools/notebook_wave10b_walk.py): at 390 and 820 px, on the
 // Notebook, Today, Trades, Calendar, Insights and Compass tabs, every header
 // control wholly inside the viewport, the document and the app's <main>
-// scroller no wider than themselves, and at 390 the More and Log Trade menus
+// scroller no wider than themselves, and at 390 the More and Log trade menus
 // opened with a finger -- every item on screen and what a finger at its centre
 // lands on. This file asserts the CSS that makes that true exists, in the media
 // block that actually applies at the width that broke, with controls proving
@@ -122,7 +122,7 @@ describe('the Journal header action cluster fits a phone (structural rail; B9d i
   it('anchors the More menu to the whole row on a phone (the row relative, .moreWrap static)', () => {
     expect(declaresProp(phoneCss, '.headerRight', 'position', /relative/)).toBe(true)
     expect(declaresProp(phoneCss, '.moreWrap', 'position', /static/)).toBe(true)
-    // ...while the Log Trade split keeps its own anchor, the first control in the row
+    // ...while the Log trade split keeps its own anchor, the first control in the row
     expect(declaresProp(phoneCss, '.logTradeWrap', 'position', /static/)).toBe(false)
   })
 

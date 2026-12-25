@@ -106,7 +106,7 @@ def test_disabled_after_publish_is_refused_at_the_door(mode, monkeypatch):
 def test_catalog_and_no_internals(mode):
     st, body, tag = serving.catalog()
     assert st == 200 and set(body) == {"series", "attributions"}
-    assert len(body["series"]) == 136     # 42 cohort + 94 launch (readiness)
+    assert len(body["series"]) == 138     # 42 cohort + 96 launch (readiness)
     assert_no_internals(body)
     assert_no_internals(serving.series("USCPI")[1])
 

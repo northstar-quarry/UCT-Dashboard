@@ -194,6 +194,26 @@ def too_large(size: int, cap: int) -> ValueError:
         f"hold at most {cap}. Nothing was saved.")
 
 
+def check_size(stored: dict, size: int) -> None:
+    """(engine 147) Refuse a document over its cap. A host document that carries a RUN HALF
+    (`compute.runtimeObjects`) holds the whole script, so it may take what a run document may
+    (`runtime_definitions.RUNTIME_MAX_DEFINITION_BYTES`); its host part alone must still fit
+    `MAX_DEFINITION_BYTES`. `storedBytes.js::storeCapOf` / `hostPartBytesOf` ask the same."""
+    from api.services import runtime_definitions
+    compute = stored.get("compute") if isinstance(stored, dict) else None
+    if not (isinstance(compute, dict) and isinstance(compute.get("runtimeObjects"), dict)):
+        if size > MAX_DEFINITION_BYTES:
+            raise too_large(size, MAX_DEFINITION_BYTES)
+        return
+    if size > runtime_definitions.RUNTIME_MAX_DEFINITION_BYTES:
+        raise too_large(size, runtime_definitions.RUNTIME_MAX_DEFINITION_BYTES)
+    if size > MAX_DEFINITION_BYTES:
+        host = {**stored, "compute": {k: v for k, v in compute.items() if k != "runtimeObjects"}}
+        part = len(json.dumps(host, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+        if part > MAX_DEFINITION_BYTES:
+            raise too_large(part, MAX_DEFINITION_BYTES)
+
+
 #: Live (non-tombstoned) definitions per user.
 MAX_DEFINITIONS_PER_USER = 50
 
@@ -3751,8 +3771,7 @@ def save(user_id: Any, def_id: str, definition: dict,
     blob = json.dumps(stored, sort_keys=True, separators=(",", ":"),
                       ensure_ascii=False)
     size = len(blob.encode("utf-8"))
-    if size > MAX_DEFINITION_BYTES:
-        raise too_large(size, MAX_DEFINITION_BYTES)
+    check_size(stored, size)
 
     verdict = lint_verdict(definition)
     repaint = json.dumps(verdict, sort_keys=True, separators=(",", ":"))
@@ -3846,8 +3865,7 @@ def save(user_id: Any, def_id: str, definition: dict,
             blob = json.dumps(_with_semantics(stored, semantics), sort_keys=True,
                               separators=(",", ":"), ensure_ascii=False)
             size = len(blob.encode("utf-8"))
-            if size > MAX_DEFINITION_BYTES:
-                raise too_large(size, MAX_DEFINITION_BYTES)
+            check_size(_with_semantics(stored, semantics), size)
 
         if prev is None:
             prev_version = prior_rev = None

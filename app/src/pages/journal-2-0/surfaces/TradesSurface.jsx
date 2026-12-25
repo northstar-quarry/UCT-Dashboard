@@ -1,5 +1,5 @@
 /**
- * Trades surface — groups the existing Open Positions + Trade Journal tabs as
+ * Trades surface — groups the existing Open positions + Trade Journal tabs as
  * two segments of ONE surface (spec §2, "nav moves once"). The two tabs are
  * NOT merged — the segment toggle just picks which existing tab renders. The
  * unified single-table + server pagination is P5.

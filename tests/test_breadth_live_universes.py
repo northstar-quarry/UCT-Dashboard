@@ -393,6 +393,42 @@ def test_a_saved_payload_is_judged_by_its_own_data_time(tmp_path, monkeypatch, n
     assert (days[-1] == "2026-12-22") is drawn
 
 
+def _recomputed(monkeypatch, as_of, rows):
+    """The payload a refresh leaves behind, then the one a further new process reads from disk."""
+    p = {"ok": True, "as_of": as_of, "data_as_of": None, "L": "2026-12-22",
+         "universes": {u: {"ok": True, "rows": rows} for u in blu.UNIVERSES}}
+    monkeypatch.setattr(blu, "compute", lambda force=False: p)
+    monkeypatch.setattr(blu, "_record_intraday", lambda p: None)
+    monkeypatch.setattr(blu, "_record_intraday_samples", lambda p: None)
+    kept = blu.refresh()
+    monkeypatch.setattr(blu, "_last_good", {})
+    monkeypatch.setattr(blu, "_payload", {})
+    return kept, blu.payload()
+
+
+def test_an_evening_recompute_without_today_never_replaces_the_close(tmp_path, monkeypatch):
+    """2026-12-23 21:55 ET: the vendor had emptied the day (volume 0 on every name), the recompute said ok with no
+    rows and was saved over the close: 81 series ended at the day before again, one day after the first-read fix."""
+    _saved(tmp_path, monkeypatch, now="2026-12-23T21:55:18-05:00", as_of="2026-12-23T16:59:02-05:00",
+           data_as_of="2026-12-23T16:58:40-05:00", saved_ago_s=17760, date="2026-12-23")
+    for p in _recomputed(monkeypatch, "2026-12-23T21:55:18-05:00", []):
+        assert p["carried"] and p["universes"]["us"]["rows"][0]["date"] == "2026-12-23"
+
+
+@pytest.mark.parametrize("now,as_of,data_as_of,ago,rows", [
+    # the session is in bars.db: its completed row replaces the saved close
+    ("2026-12-23T21:55:00-05:00", "2026-12-23T16:59:00-05:00", "2026-12-23T16:58:00-05:00", 17760,
+     [{"date": "2026-12-23", "final": True, "metrics": {"pct_above_50sma": 33.9}}]),
+    # intraday, and an evening whose saved data never saw the close: nothing worth keeping
+    ("2026-12-23T11:01:00-05:00", "2026-12-23T11:00:00-05:00", "2026-12-23T11:00:00-05:00", 60, []),
+    ("2026-12-23T18:00:00-05:00", "2026-12-23T15:40:00-05:00", "2026-12-23T15:40:00-05:00", 8400, []),
+])
+def test_any_other_recompute_replaces_the_saved_payload(tmp_path, monkeypatch, now, as_of, data_as_of, ago, rows):
+    _saved(tmp_path, monkeypatch, now=now, as_of=as_of, data_as_of=data_as_of, saved_ago_s=ago, date="2026-12-23")
+    kept, read = _recomputed(monkeypatch, now, rows)
+    assert not kept.get("carried") and kept["universes"]["us"]["rows"] == read["universes"]["us"]["rows"] == rows
+
+
 def test_last_good_payload_is_carried_through_a_restart(tmp_path, monkeypatch):
     """A fresh process inside its boot grace serves the previous process's good payload."""
     from datetime import datetime

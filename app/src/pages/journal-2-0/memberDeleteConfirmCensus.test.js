@@ -42,9 +42,9 @@ const LEDGER = {
   'tabs/TradeJournalTab.jsx': { sites: 1, confirm: [/<DeleteAllModal\b/] },
   'components/trade/TradeScreenshots.jsx': { sites: 1, confirm: [/pendingDelete/] },
   'components/PersonalApiCard.jsx': { sites: 1, confirm: [/confirmId/] },
-  // ⚠️ window.confirm: it asks, but a native dialog (recorded gap: the native shells forbid window.alert, and this
-  // should move to ConfirmModal). Counted as a confirmation because nothing is sent without the member's OK.
-  'components/BrokerConnectionsCard.jsx': { sites: 1, confirm: [/window\.confirm\(/] },
+  // Disconnect (and its opt-in "also delete imported trades") asks in ConfirmModal; it used window.confirm until
+  // 2026-12-23, which the native shells cannot show.
+  'components/BrokerConnectionsCard.jsx': { sites: 1, confirm: [/<ConfirmModal\b/, /onConfirm=\{disconnect\}/] },
 
   'components/analytics/TrackRecordShareCard.jsx': { sites: 1, notDeletion: 'turns off a public track-record link; the trades stay' },
   'components/BrowserCaptureCard.jsx': { sites: 1, notDeletion: 'disconnects a browser-capture device; captured notes stay' },
@@ -130,6 +130,14 @@ describe('member-data DELETE census (journal-2-0 components)', () => {
       .filter(([f, row]) => { const src = fs.readFileSync(path.join(ROOT, f), 'utf8'); return !row.confirm.every((re) => re.test(src)) })
       .map(([f]) => f)
     expect(missing).toEqual([])
+  })
+
+  it('no confirmation is a native window.confirm (the phone shells cannot show one): it is an in-page dialog', () => {
+    const native = Object.entries(LEDGER)
+      .filter(([f, row]) => row.confirm && (row.confirm.some((re) => /window/.test(re.source))
+        || /window\.confirm\(/.test(fs.readFileSync(path.join(ROOT, f), 'utf8'))))
+      .map(([f]) => f)
+    expect(native).toEqual([])
   })
 
   it("the Accounts tab sends no DELETE of its own: Del opens the Delete Account confirmation", () => {

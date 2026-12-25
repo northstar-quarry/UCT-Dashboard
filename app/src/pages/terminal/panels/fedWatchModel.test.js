@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest'
 import {
   BOARD_CITE, FED_CODE, FED_URL, boardMissingWords, chanceText, daysToGoWords, fedRead, headlineCutWords, holdsToday,
   meetingWords, projectionText, rangeText, rateMissingWords, rateText, redlineAlt, redlineParagraphs, redlineSummary,
-  shownBuckets, showsRedline, surveyLine, surveyRate, weekdayText,
+  shownBuckets, showsRedline, surveyLine, surveyRate, weekdayText, rateLateWords, statedRange, withStandin, withStatement,
 } from './fedWatchModel'
 
 const B = 'https://www.federalreserve.gov'
@@ -131,5 +131,48 @@ describe('words', () => {
     expect(boardMissingWords('unavailable', 'the statement')).toContain('did not let the server read the statement')
     expect(boardMissingWords('unreadable', 'the projections')).toBe("The projections could not be read from the Board's page.")
     expect(boardMissingWords('failed', 'the speeches')).toBe('The speeches could not be read just now.')
+  })
+})
+
+describe('a rate that stopped updating', () => {
+  const at = (date) => ({ upper: { value: 4, date }, lower: { value: 3.75, date }, effective: { value: 3.89, date } })
+
+  it('is said once newer readings must exist, and not over a long weekend', () => {
+    expect(rateLateWords(at('2026-12-09'), new Date('2026-12-24T13:00:00Z'))).toMatch(/^These rates are from Dec 9, 2026\. Newer readings have not arrived/)
+    expect(rateLateWords(at('2026-12-23'), new Date('2026-12-28T13:00:00Z'))).toBeNull()     // Christmas, then a weekend
+    expect(rateLateWords(at('2026-12-22'), new Date('2026-12-24T03:00:00Z'))).toBeNull()
+    expect(rateLateWords(at(null), new Date('2026-12-24T13:00:00Z'))).toBeNull()
+  })
+})
+
+describe('the range the Fed itself states', () => {
+  const said = (t) => statedRange([`The Committee decided to ${t} percent, in support of its goals.`])
+  const held = (date) => ({ state: 'ok', upper: { value: 4, date }, lower: { value: 3.75, date }, effective: { value: 3.89, date } })
+  const RISE = ['The Committee decided to raise the target range for the federal funds rate by 1/4 percentage point to 4 to 4-1/4 percent, in support.']
+
+  it('reads a rise, a hold and a cut, whole numbers and fractions', () => {
+    expect(said('raise the target range for the federal funds rate by 1/4 percentage point to 4 to 4-1/4')).toEqual({ lower: 4, upper: 4.25 })
+    expect(said('maintain the target range for the federal funds rate at 3-3/4 to 4')).toEqual({ lower: 3.75, upper: 4 })
+    expect(said('lower the target range for the federal funds rate to 0 to 1/4')).toEqual({ lower: 0, upper: 0.25 })
+    expect(said('keep its balance sheet at 4 to 4-1/4')).toBeNull()
+    expect(said('maintain the target range for the federal funds rate at 4 to 9')).toBeNull()
+    expect(statedRange(null)).toBeNull()
+  })
+
+  it('stands in while the daily figure is no newer than the statement, and not after', () => {
+    const now = withStatement(held('2026-12-09'), { date: '2026-12-09' }, RISE)
+    expect([now.lower.value, now.upper.value, now.fromStatement]).toEqual([4, 4.25, '2026-12-09'])
+    expect(rateLateWords(now, new Date('2026-12-24T13:00:00Z'))).toMatch(/^The effective rate is from Dec 9, 2026/)
+    expect(withStatement(held('2026-12-10'), { date: '2026-12-09' }, RISE).fromStatement).toBeUndefined()
+    expect(withStatement(held('2026-12-09'), { date: null }, RISE).fromStatement).toBeUndefined()
+  })
+
+  it("takes the St. Louis Fed's effective rate only when it is newer", () => {
+    const body = (d) => ({ series: [{ symbol: 'USEFFR', standin: { source: 'S', notice: 'N', points: [[1, 4.14, d, d, 'U']] } }] })
+    const r = withStandin(held('2026-12-09'), body('2026-12-22'))
+    expect(r.effective).toEqual({ value: 4.14, date: '2026-12-22', reason: null })
+    expect(r.standin).toEqual({ source: 'S', notice: 'N' })
+    expect(withStandin(held('2026-12-09'), body('2026-12-08')).standin).toBeUndefined()
+    expect(withStandin(held('2026-12-09'), null).standin).toBeUndefined()
   })
 })

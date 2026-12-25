@@ -181,17 +181,24 @@ describe('controls — every other drawing in an arm still refuses runtime:objec
   // `l4dArmShapes.test.js`); the pairs no capture shows keep the refusal.
   // ⭐ engine 117: a line and a box in the ELSE arm are witnessed too (vw-else-arm-draw, `vendorHarness.elseArmDraw.test.js`)
   it.each([
-    ['a drawing in both arms', 't = close > open ? label.new(bar_index, high) : label.new(bar_index, low)'],
-    ['an ELSE arm that is not `na`', 'var label k = na\nt = close > open ? label.new(bar_index, high) : k'],
-    ['a THEN arm that is not `na` around an ELSE label', 'var label k = na\nt = close > open ? k : label.new(bar_index, high)'],
     ['a family no witness covers (table)', 't = barstate.islast ? table.new(position.top_right, 1, 1) : na'],
-    ['a `?:` inside another arm', 't = close > open ? (high > low ? label.new(bar_index, high) : na) : na'],
     ['a `?:` that is not the whole value', 'label.delete(close > open ? label.new(bar_index, high) : na)'],
-    ['inside an `if` block', 'if bar_index % 2 == 0\n    t = close > open ? label.new(bar_index, high) : na'],
-    ['inside a function body', 'f() =>\n    close > open ? label.new(bar_index, high) : na\nt = f()'],
+    ['inside a function body, a name of another kind beside it', 'f() =>\n    close > open ? label.new(bar_index, high) : line(na)\nt = f()'],
     ['an argument that calls a user function (its body would run only on the taken bars)', 'f(x) =>\n    x * 2\nt = close > open ? label.new(bar_index, f(high)) : na'],
   ])('%s', (_, body) => {
     expect(refusalOf(W(body))).toBe('runtime:object-op')
+  })
+  // ⭐ engine 144: TradingView draws these (`hist-check-107`, `-108`; bar by bar in `smallGapsReadings.test.js`)
+  it.each([
+    ['a drawing in both arms', 't = close > open ? label.new(bar_index, high) : label.new(bar_index, low)'],
+    ['an arm that hands on a name of that kind', 'var label k = na\nt = close > open ? label.new(bar_index, high) : k'],
+    ['a `?:` inside another arm', 't = close > open ? (high > low ? label.new(bar_index, high) : na) : na'],
+    ['inside an `if` block', 'if bar_index % 2 == 0\n    t = close > open ? label.new(bar_index, high) : na'],
+  ])('CONTROL (admitted): %s', (_, body) => {
+    expect(refusalOf(W(body))).toBe(null)
+  })
+  it('an arm that hands on a name of another kind', () => {
+    expect(refusalOf(W('var line k = na', 't = close > open ? label.new(bar_index, high) : k'))).toBe('runtime:object-op')
   })
   it('an argument that keeps state (`ta.sma` would step only on the taken bars): history in an arm, by name', () => {
     // (2026-12-12, feat/own-functions-in-a-branch) still refused by name, now by the drawing-in-an-arm sentence (`refuseObject`), which runs first

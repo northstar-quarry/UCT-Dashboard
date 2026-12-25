@@ -71,6 +71,12 @@
 /* S11 (audit 2026-11-05): the notes list's toolbar menus (View, New, More) run the same engine and rows.
    A checked row is the View menu's current mode; a separator sets "Save view" apart from the modes. */
 .itemChecked {
+  font-weight: 600;
+}
+.tick {
+  display: inline-flex;
+  margin-left: auto;
+  padding-left: var(--space-md);
   color: var(--ut-gold);
 }
 .separator {

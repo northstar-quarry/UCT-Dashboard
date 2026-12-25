@@ -215,7 +215,7 @@ def _build_estimates(sym):
 #
 # The revisions card used to read ONLY Yahoo (`eps_trend` / `eps_revisions`, register T-73, class X):
 # FMP publishes no revision history on this plan. But since 2026-10-04 `estimate_history` has
-# snapshotted FMP's quarterly consensus every weekday evening (S&P 500 plus every symbol viewed),
+# snapshotted FMP's quarterly consensus every weekday evening (S&P 500, the most-traded companies, every symbol viewed),
 # so for those symbols the 30-day-ago (and, once 90 days are held, the 90-day-ago) consensus is a
 # number WE recorded from a licensed source. That comes first; Yahoo stays the fallback, labelled.
 #

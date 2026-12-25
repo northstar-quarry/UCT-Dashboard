@@ -94,11 +94,14 @@ def _overlay_row(ticker, *, session_ymd=_LIVE_YMD, asof=None,
 @pytest.fixture
 def served(tmp_path, monkeypatch):
     """A screener.db with the three nightly rows, an armed tier, and overlay
-    rows for two of the three. `_session` is pinned to `regular` so the
-    in-session freshness half of the predicate is the one under test."""
+    rows for two of the three. `_session` is pinned to `regular`, and the
+    calendar beside it to `rth` (it says `post` from 16:00 to 20:00 ET, whatever
+    `_session` says), so the in-session freshness half of the predicate is the
+    one under test at any hour."""
     monkeypatch.setenv("SCREENER_DB_PATH", str(tmp_path / "readpath.db"))
     monkeypatch.setenv("SCREENER_LIVE_TIER_ENABLED", "1")
     monkeypatch.setattr(live_tier, "_session", lambda: "regular")
+    monkeypatch.setattr(live_tier, "_calendar_session", lambda now=None: "rth")
     snapshot_db.init_db()
     snapshot_db.upsert_rows(_nightly_rows())
     snapshot_db.upsert_live_rows([
@@ -461,7 +464,7 @@ def test_the_CONTROL_the_armed_run_scan_DOES_execute_the_join(served, monkeypatc
     # read that keeps that answer between rebuilds is the same kind of fact.
     executed = [s for c in seen for s in c.sql
                 if s.lstrip().upper().startswith("SELECT")
-                and "sqlite_master" not in s
+                and "sqlite_master" not in s and "pragma_table_info" not in s  # the catalog
                 and not s.startswith('SELECT MAX(CAST("bars_asof"')
                 and not s.startswith('SELECT COUNT(*), MAX(rowid), MAX(built_at)')]
     assert len(executed) == 2

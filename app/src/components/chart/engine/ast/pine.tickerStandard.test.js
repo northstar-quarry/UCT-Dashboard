@@ -93,3 +93,38 @@ describe('e97 U2 — ticker.standard folds to its symbol', () => {
     expect(a.refused).toBe(bare('"1D"', '', '5').refused)
   })
 })
+
+// ⭐⭐ ENGINE 150 — READ ON TRADINGVIEW (`hist-check-425`, NYSE:RDDT 1D, ten plots on 693 bars, both lanes equal): the regular session, or
+// the chart's own, modifies nothing, and `ticker.inherit(<this chart>, X)` is X.
+describe('ENGINE 150 — the ticker forms that modify nothing', () => {
+  const read = (symbol, tf = '"D"') => outputsOf(`plot(request.security(${symbol}, ${tf}, close))`)[0]
+  it.each([
+    'ticker.modify(syminfo.tickerid, session.regular)',
+    'ticker.modify(syminfo.tickerid, session = session.regular)',
+    'ticker.modify(syminfo.tickerid, syminfo.session)',
+    'ticker.modify(syminfo.tickerid, session.regular, adjustment.splits)',
+    'ticker.modify(session = session.regular, tickerid = syminfo.tickerid)',
+    'ticker.new(syminfo.prefix, syminfo.ticker, syminfo.session)',
+    'ticker.inherit(syminfo.tickerid, syminfo.tickerid)',
+  ])('%s is this chart\'s own symbol, by day and by week', (symbol) => {
+    expect(read(symbol).refused).toBeUndefined()
+    expect(read(symbol)).toEqual(read('syminfo.tickerid'))
+    expect(read(symbol, '"W"')).toEqual(read('syminfo.tickerid', '"W"'))
+  })
+  it('`ticker.inherit(<this chart>, "AMEX:SPY")` is SPY, by place and by name', () => {
+    const spy = read('"AMEX:SPY"')
+    expect(spy.refused).toBeUndefined()
+    expect(read('ticker.inherit(syminfo.tickerid, "AMEX:SPY")')).toEqual(spy)
+    expect(read('ticker.inherit(symbol = "AMEX:SPY", from_tickerid = syminfo.tickerid)')).toEqual(spy)
+  })
+  it.each([
+    ['an extended session', 'ticker.modify(syminfo.tickerid, session.extended)'],
+    ['an adjustment our bars have not', 'ticker.modify(syminfo.tickerid, session.regular, adjustment.dividends)'],
+    ['a back-adjustment', 'ticker.modify(syminfo.tickerid, session.regular, backadjustment = backadjustment.on)'],
+    ['a session given twice', 'ticker.modify(syminfo.tickerid, session.regular, session = session.regular)'],
+    ['modifiers inherited from an extended session', 'ticker.inherit(ticker.new(syminfo.prefix, syminfo.ticker, session.extended), "AMEX:SPY")'],
+    ['modifiers inherited from a chart type', 'ticker.inherit(ticker.heikinashi(syminfo.tickerid), "AMEX:SPY")'],
+  ])('CONTROL: %s keeps its refusal', (_n, symbol) => {
+    expect(read(symbol).refused).toBeDefined()
+  })
+})

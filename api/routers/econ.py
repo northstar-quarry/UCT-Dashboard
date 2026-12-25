@@ -111,6 +111,9 @@ def econ_latest(request: Request,
     if len(wanted) > serving.LATEST_MAX_SYMBOLS:
         raise HTTPException(status_code=422, detail=f"at most {serving.LATEST_MAX_SYMBOLS} symbols")
     status, body, etag = serving.latest(wanted)
+    from api.services import econ_standin
+    if econ_standin.with_standins(body, serving.LATEST_POINTS):
+        etag = serving._etag(body)
     return _answer(request, status, body, etag, _CACHE)
 
 

@@ -1,0 +1,573 @@
+{
+ "board": {
+  "v": 2,
+  "for": "wide",
+  "widgets": [
+   {
+    "type": "chart",
+    "color": "A",
+    "x": 0,
+    "y": 0,
+    "w": 17,
+    "h": 20
+   },
+   {
+    "type": "screenResults",
+    "color": "A",
+    "opts": {
+     "rows": "line"
+    },
+    "x": 17,
+    "y": 0,
+    "w": 7,
+    "h": 13
+   },
+   {
+    "type": "screenWhy",
+    "color": "A",
+    "x": 17,
+    "y": 13,
+    "w": 7,
+    "h": 7
+   }
+  ]
+ },
+ "compare": {
+  "v": 2,
+  "for": "wide",
+  "widgets": [
+   {
+    "type": "screenResults",
+    "color": "A",
+    "opts": {
+     "rows": "line"
+    },
+    "x": 0,
+    "y": 0,
+    "w": 5,
+    "h": 20
+   },
+   {
+    "type": "chart",
+    "color": "A",
+    "x": 5,
+    "y": 0,
+    "w": 14,
+    "h": 10
+   },
+   {
+    "type": "screenResults",
+    "color": "B",
+    "opts": {
+     "rows": "line",
+     "nth": 1
+    },
+    "x": 19,
+    "y": 0,
+    "w": 5,
+    "h": 20
+   },
+   {
+    "type": "chart",
+    "color": "B",
+    "x": 5,
+    "y": 10,
+    "w": 14,
+    "h": 10
+   }
+  ]
+ },
+ "three": {
+  "v": 2,
+  "for": "wide",
+  "widgets": [
+   {
+    "type": "screenList",
+    "color": "A",
+    "x": 0,
+    "y": 0,
+    "w": 4,
+    "h": 20
+   },
+   {
+    "type": "screenResults",
+    "color": "A",
+    "opts": {
+     "rows": "line"
+    },
+    "x": 4,
+    "y": 0,
+    "w": 7,
+    "h": 20
+   },
+   {
+    "type": "chart",
+    "color": "A",
+    "x": 11,
+    "y": 0,
+    "w": 13,
+    "h": 15
+   },
+   {
+    "type": "news",
+    "color": "A",
+    "x": 11,
+    "y": 15,
+    "w": 13,
+    "h": 5
+   }
+  ]
+ },
+ "list": {
+  "v": 2,
+  "for": "wide",
+  "widgets": [
+   {
+    "type": "screenResults",
+    "color": "A",
+    "opts": {
+     "rows": "two"
+    },
+    "x": 0,
+    "y": 0,
+    "w": 9,
+    "h": 20
+   },
+   {
+    "type": "chart",
+    "color": "A",
+    "x": 9,
+    "y": 0,
+    "w": 15,
+    "h": 13
+   },
+   {
+    "type": "screenWhy",
+    "color": "A",
+    "x": 9,
+    "y": 13,
+    "w": 15,
+    "h": 7
+   }
+  ]
+ },
+ "groups": {
+  "v": 2,
+  "for": "wide",
+  "widgets": [
+   {
+    "type": "screenGroups",
+    "color": "A",
+    "opts": {
+     "by": "theme"
+    },
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 20
+   },
+   {
+    "type": "screenResults",
+    "color": "A",
+    "opts": {
+     "rows": "line"
+    },
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 20
+   },
+   {
+    "type": "chart",
+    "color": "A",
+    "x": 12,
+    "y": 0,
+    "w": 12,
+    "h": 13
+   },
+   {
+    "type": "screenWhy",
+    "color": "A",
+    "x": 12,
+    "y": 13,
+    "w": 12,
+    "h": 7
+   }
+  ]
+ },
+ "inside": {
+  "v": 2,
+  "for": "wide",
+  "widgets": [
+   {
+    "type": "screenResults",
+    "color": "A",
+    "opts": {
+     "rows": "line"
+    },
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 20
+   },
+   {
+    "type": "screenNumber",
+    "color": "A",
+    "x": 6,
+    "y": 0,
+    "w": 18,
+    "h": 4
+   },
+   {
+    "type": "screenGroups",
+    "color": "A",
+    "x": 6,
+    "y": 4,
+    "w": 8,
+    "h": 8
+   },
+   {
+    "type": "screenPlot",
+    "color": "A",
+    "x": 14,
+    "y": 4,
+    "w": 10,
+    "h": 8
+   },
+   {
+    "type": "screenSpread",
+    "color": "A",
+    "opts": {
+     "field": "adr_pct"
+    },
+    "x": 6,
+    "y": 12,
+    "w": 8,
+    "h": 8
+   },
+   {
+    "type": "chart",
+    "color": "A",
+    "x": 14,
+    "y": 12,
+    "w": 10,
+    "h": 8
+   }
+  ]
+ },
+ "days": {
+  "v": 2,
+  "for": "wide",
+  "widgets": [
+   {
+    "type": "screenResults",
+    "color": "A",
+    "opts": {
+     "rows": "line"
+    },
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 20
+   },
+   {
+    "type": "screenDays",
+    "color": "A",
+    "x": 6,
+    "y": 0,
+    "w": 18,
+    "h": 8
+   },
+   {
+    "type": "chart",
+    "color": "A",
+    "x": 6,
+    "y": 8,
+    "w": 18,
+    "h": 12
+   }
+  ]
+ },
+ "side": {
+  "v": 2,
+  "for": "wide",
+  "widgets": [
+   {
+    "type": "screenResults",
+    "color": "A",
+    "opts": {
+     "rows": "line"
+    },
+    "x": 0,
+    "y": 0,
+    "w": 9,
+    "h": 20
+   },
+   {
+    "type": "chart",
+    "color": "A",
+    "x": 9,
+    "y": 0,
+    "w": 15,
+    "h": 13
+   },
+   {
+    "type": "screenWhy",
+    "color": "A",
+    "x": 9,
+    "y": 13,
+    "w": 15,
+    "h": 7
+   }
+  ]
+ },
+ "stack": {
+  "v": 2,
+  "for": "wide",
+  "widgets": [
+   {
+    "type": "chart",
+    "color": "A",
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 10
+   },
+   {
+    "type": "screenResults",
+    "color": "A",
+    "opts": {
+     "rows": "line"
+    },
+    "x": 0,
+    "y": 10,
+    "w": 24,
+    "h": 10
+   }
+  ]
+ },
+ "top": {
+  "v": 2,
+  "for": "wide",
+  "widgets": [
+   {
+    "type": "chart",
+    "color": "A",
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 9
+   },
+   {
+    "type": "screenResults",
+    "color": "A",
+    "opts": {
+     "rows": "two"
+    },
+    "x": 0,
+    "y": 9,
+    "w": 13,
+    "h": 11
+   },
+   {
+    "type": "screenWhy",
+    "color": "A",
+    "x": 13,
+    "y": 9,
+    "w": 11,
+    "h": 11
+   }
+  ]
+ },
+ "side-inside": {
+  "v": 2,
+  "for": "wide",
+  "widgets": [
+   {
+    "type": "screenResults",
+    "color": "A",
+    "opts": {
+     "rows": "line"
+    },
+    "x": 0,
+    "y": 0,
+    "w": 9,
+    "h": 20
+   },
+   {
+    "type": "screenNumber",
+    "color": "A",
+    "x": 9,
+    "y": 0,
+    "w": 15,
+    "h": 5
+   },
+   {
+    "type": "screenGroups",
+    "color": "A",
+    "x": 9,
+    "y": 5,
+    "w": 15,
+    "h": 8
+   },
+   {
+    "type": "screenSpread",
+    "color": "A",
+    "opts": {
+     "field": "adr_pct"
+    },
+    "x": 9,
+    "y": 13,
+    "w": 15,
+    "h": 7
+   }
+  ]
+ },
+ "top-days": {
+  "v": 2,
+  "for": "wide",
+  "widgets": [
+   {
+    "type": "screenDays",
+    "color": "A",
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 7
+   },
+   {
+    "type": "screenResults",
+    "color": "A",
+    "opts": {
+     "rows": "line"
+    },
+    "x": 0,
+    "y": 7,
+    "w": 10,
+    "h": 13
+   },
+   {
+    "type": "chart",
+    "color": "A",
+    "x": 10,
+    "y": 7,
+    "w": 14,
+    "h": 13
+   }
+  ]
+ },
+ "phone": {
+  "v": 2,
+  "for": "phone",
+  "widgets": [
+   {
+    "type": "screenResults",
+    "color": "A",
+    "opts": {
+     "rows": "two"
+    },
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 1
+   },
+   {
+    "type": "screenGroups",
+    "color": "A",
+    "x": 0,
+    "y": 1,
+    "w": 24,
+    "h": 1
+   },
+   {
+    "type": "screenDays",
+    "color": "A",
+    "x": 0,
+    "y": 2,
+    "w": 24,
+    "h": 1
+   }
+  ]
+ },
+ "phone-two": {
+  "v": 2,
+  "for": "phone",
+  "widgets": [
+   {
+    "type": "screenResults",
+    "color": "A",
+    "opts": {
+     "rows": "two"
+    },
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 1
+   },
+   {
+    "type": "screenResults",
+    "color": "A",
+    "opts": {
+     "rows": "two",
+     "nth": 1
+    },
+    "x": 0,
+    "y": 1,
+    "w": 24,
+    "h": 1
+   },
+   {
+    "type": "screenList",
+    "color": "A",
+    "x": 0,
+    "y": 2,
+    "w": 24,
+    "h": 1
+   }
+  ]
+ },
+ "phone-numbers": {
+  "v": 2,
+  "for": "phone",
+  "widgets": [
+   {
+    "type": "screenResults",
+    "color": "A",
+    "opts": {
+     "rows": "two"
+    },
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 1
+   },
+   {
+    "type": "screenNumber",
+    "color": "A",
+    "x": 0,
+    "y": 1,
+    "w": 24,
+    "h": 1
+   },
+   {
+    "type": "screenGroups",
+    "color": "A",
+    "x": 0,
+    "y": 2,
+    "w": 24,
+    "h": 1
+   },
+   {
+    "type": "screenSpread",
+    "color": "A",
+    "opts": {
+     "field": "adr_pct"
+    },
+    "x": 0,
+    "y": 3,
+    "w": 24,
+    "h": 1
+   }
+  ]
+ }
+}

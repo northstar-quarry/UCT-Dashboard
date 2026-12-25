@@ -1,6 +1,6 @@
 // One choice: a button that says it, and a list to search with everything it could be. For the fields, groups and
 // screens a widget is set to, of which there are too many for a plain menu.
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import Input from '../../../../components/ui/Input'
 import UIcon from '../../../../components/ui/UIcon'
@@ -33,7 +33,7 @@ function Panel({ label, value, groups, onPick, head, foot, note, find, button, c
   const [q, setQ] = useState('')
   const root = useRef(null), search = useRef(null), id = useId()
   const closer = useRef(close)
-  useEffect(() => { closer.current = close })
+  useLayoutEffect(() => { closer.current = close })
   useEffect(() => {
     (search.current || root.current).focus()
     const doc = root.current.ownerDocument

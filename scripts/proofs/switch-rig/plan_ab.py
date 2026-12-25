@@ -61,9 +61,14 @@ def plan(inp: dict) -> dict:
     device = str(inp.get("device") or "slow").strip()
     if device not in ("slow", "normal", "slow-soft"):
         raise Refused("device: slow, normal or slow-soft")
+    mix = str(inp.get("mix") or "core").strip()
+    if mix not in ("core", "all"):
+        raise Refused("mix: core or all")
+    if mix == "all" and pairs < 8:  # (verdict.py MIN_PAIRS_ALL: the date and range rows are too coarse to read with fewer)
+        raise Refused("pairs: 8 or more with mix all")
     return {"tag": tag, "base_sha": base, "cand_sha": base if aa else cand, "aa": aa, "branch": "" if aa else branches["branch"],
             "base_branch": branches["base_branch"], "pairs": list(range(1, pairs + 1)), "parallel": min(pairs, number(inp, "parallel", 4, 1, 8)),
-            "minutes": minutes, "seed": number(inp, "seed", 1797480000, 0, 4294967295), "device": device, "timeout": minutes + OVERHEAD_MIN}
+            "minutes": minutes, "seed": number(inp, "seed", 1797480000, 0, 4294967295), "device": device, "mix": mix, "timeout": minutes + OVERHEAD_MIN}
 
 
 def inputs() -> dict:
@@ -78,13 +83,13 @@ def cmd_plan() -> int:
         print(f"::error::{e}")
         return 1
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
-        for k in ("tag", "base_sha", "cand_sha", "parallel", "minutes", "seed", "device", "timeout"):
+        for k in ("tag", "base_sha", "cand_sha", "parallel", "minutes", "seed", "device", "mix", "timeout"):
             f.write(f"{k}={p[k]}\n")
         f.write(f"aa={'true' if p['aa'] else 'false'}\n")
         f.write(f"pairs={json.dumps(p['pairs'])}\n")
     odd = " (an odd number: the slot order does not cancel)" if len(p["pairs"]) % 2 else ""
     print(f"{'A/A' if p['aa'] else 'A/B'} {p['tag']}: base {p['base_sha'][:10]}, candidate {p['cand_sha'][:10]}, {len(p['pairs'])} pairs{odd}, "
-          f"{p['parallel']} at once ({2 * p['parallel']} signed-in browsers), {p['minutes']} min a side, seed {p['seed']}, {p['device']} device")
+          f"{p['parallel']} at once ({2 * p['parallel']} signed-in browsers), {p['minutes']} min a side, seed {p['seed']}, {p['device']} device, {p['mix']} trigger mix")
     return 0
 
 
@@ -115,12 +120,12 @@ def cmd_stamp(d: str, rc: int) -> int:
     try:
         p = plan(inputs())
     except (Refused, KeyError, OSError) as e:
-        p = {"tag": "?", "base_sha": "?", "cand_sha": "?", "aa": False, "pairs": [], "minutes": "?", "device": "?", "seed": "?", "note": str(e)[:80]}
+        p = {"tag": "?", "base_sha": "?", "cand_sha": "?", "aa": False, "pairs": [], "minutes": "?", "device": "?", "seed": "?", "mix": "?", "note": str(e)[:80]}
     run = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{os.environ.get('GITHUB_REPOSITORY', '')}/actions/runs/{os.environ.get('GITHUB_RUN_ID', '')}"
-    v.update({"tag": p["tag"], "base_sha": p["base_sha"], "cand_sha": p["cand_sha"], "aa": p["aa"], "pairsAsked": len(p["pairs"]), "seed": p["seed"],
+    v.update({"tag": p["tag"], "base_sha": p["base_sha"], "cand_sha": p["cand_sha"], "aa": p["aa"], "pairsAsked": len(p["pairs"]), "seed": p["seed"], "mix": p["mix"],
               "exit": rc, "run": os.environ.get("GITHUB_RUN_ID"), "runUrl": run, "rigCommit": os.environ.get("GITHUB_SHA")})
     head = [f"# cloud {'A/A' if p['aa'] else 'A/B'} `{p['tag']}`: {v.get('verdict')}" + (f" ({v.get('why')})" if v.get("why") else ""), "",
-            f"base `{p['base_sha']}`" + ("" if p["aa"] else f", candidate `{p['cand_sha']}`") + f"; {len(p['pairs'])} pairs asked, {p['minutes']} min a side, seed {p['seed']}, {p['device']} device; [run]({run})",
+            f"base `{p['base_sha']}`" + ("" if p["aa"] else f", candidate `{p['cand_sha']}`") + f"; {len(p['pairs'])} pairs asked, {p['minutes']} min a side, seed {p['seed']}, {p['device']} device, {p['mix']} trigger mix; [run]({run})",
             "", "Cloud numbers are not PC numbers: only base against candidate of this run is read.", ""]
     with open(os.path.join(d, "summary.md"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(head) + table)
@@ -141,11 +146,13 @@ def self_check() -> int:
         q = plan({**ok, **change})
         if not q["aa"] or q["cand_sha"] != "a" * 40 or q["branch"]:
             fails.append(f"{name} is not an A/A of the base")
+    if p["mix"] != "core" or plan({**ok, "mix": "all"})["mix"] != "all" or plan({**ok, "pairs": "4"})["mix"] != "core":
+        fails.append("the trigger mix: core by default, all when asked")
     if plan({**ok, "pairs": "2", "parallel": "8"})["parallel"] != 2:
         fails.append("more pairs at once than there are pairs")
     for name, change in (("a short sha", {"base_sha": "abc123"}), ("a shell in the tag", {"tag": "x;rm -rf ~"}), ("a shell in the sha", {"cand_sha": "$(id)" + "a" * 35}),
                          ("a branch that climbs", {"branch": "a/../b"}), ("a branch with a space", {"branch": "a b"}), ("17 pairs", {"pairs": "17"}),
-                         ("9 at once", {"parallel": "9"}), ("2 minutes", {"minutes": "2"}), ("a negative seed", {"seed": "-1"}), ("another device", {"device": "fast"}),
+                         ("9 at once", {"parallel": "9"}), ("2 minutes", {"minutes": "2"}), ("a negative seed", {"seed": "-1"}), ("another device", {"device": "fast"}), ("another mix", {"mix": "dates;id"}), ("mix all with 6 pairs", {"mix": "all", "pairs": "6"}),
                          ("pairs as words", {"pairs": "8; echo"}), ("no tag", {"tag": ""})):
         try:
             plan({**ok, **change})
@@ -154,7 +161,7 @@ def self_check() -> int:
             pass
     for f in fails:
         print("self-check FAILED:", f)
-    print("plan_ab self-check: an A/B, both A/A spellings, the parallel cap and 12 refused inputs" if not fails else f"{len(fails)} failure(s)")
+    print("plan_ab self-check: an A/B, both A/A spellings, the parallel cap, the trigger mix and 14 refused inputs" if not fails else f"{len(fails)} failure(s)")
     return 1 if fails else 0
 
 

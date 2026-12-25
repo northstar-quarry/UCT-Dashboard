@@ -10,10 +10,10 @@ const W = (type, x, y, w, h, more) => ({ type, x, y, w, h, ...(more || {}) })
 const tiles = (...types) => types.map((t, i) => W(t, i * (12 / types.length), 0, 12 / types.length, 3))
 
 export const PRESETS = Object.freeze([
-  { id: 'today', name: 'Today', starter: true, section: true, session: 'market', blurb: 'What you hold and what it risks, with your note, your checklist and your last trades beside it.',
+  { id: 'today', name: 'Today', starter: true, section: true, session: 'market', blurb: 'What you hold and what it risks, your week and your curve, with your note, your checklist and your last trades beside them.',
     widgets: [
-      W('open-book', 0, 0, 8, 12), W('week-strip', 0, 12, 8, 4),
-      W('today-note', 8, 0, 4, 5), W('checklist-today', 8, 5, 4, 5), W('recent-trades', 8, 10, 4, 6),
+      W('open-book', 0, 0, 8, 8), W('week-strip', 0, 8, 8, 3), W('equity-curve', 0, 11, 8, 5),
+      W('today-note', 8, 0, 4, 4), W('checklist-today', 8, 4, 4, 4), W('recent-trades', 8, 8, 4, 8),
     ] },
   { id: 'trades', name: 'Trades', starter: true, section: true, blurb: 'Your open book and every closed trade over your own chart. Click one and the chart shows it.',
     widgets: [
@@ -41,27 +41,27 @@ export const PRESETS = Object.freeze([
   { id: 'edge', name: 'Edge', starter: true, blurb: 'Where your edge is: by setup, symbol, side, time of day and hold time.',
     widgets: [
       W('setup-table', 0, 0, 8, 6), W('setup-expectancy', 8, 0, 4, 6),
-      W('hour-net', 0, 6, 4, 5), W('weekday-net', 4, 6, 4, 5), W('hold-expectancy', 8, 6, 4, 5),
-      W('symbol-net', 0, 11, 4, 5), W('long-short', 4, 11, 4, 5), W('r-distribution', 8, 11, 4, 5),
+      W('weekday-net', 0, 6, 4, 4), W('hold-expectancy', 4, 6, 4, 4), W('long-short', 8, 6, 4, 4),
+      W('symbol-net', 0, 10, 4, 6), W('hour-net', 4, 10, 4, 6), W('r-distribution', 8, 10, 4, 6),
     ] },
   { id: 'risk', name: 'Risk', starter: true, blurb: 'What you risk on each trade, how deep the drawdowns ran and what could come next.',
     widgets: [
-      W('open-summary', 0, 0, 12, 3),
-      W('max-drawdown', 0, 3, 3, 3), W('streaks', 3, 3, 4, 3), W('next-100', 7, 3, 5, 3),
-      W('drawdown-months', 0, 6, 4, 5), W('size-net', 4, 6, 4, 5), W('stop-table', 8, 6, 4, 5),
-      W('worst-day-table', 0, 11, 4, 5), W('risk-setup', 4, 11, 4, 5), W('stop-use', 8, 11, 4, 5),
+      W('open-summary', 0, 0, 12, 2, { opts: { head: false } }),
+      W('max-drawdown', 0, 2, 3, 3), W('streaks', 3, 2, 4, 3), W('next-100', 7, 2, 5, 3),
+      W('drawdown-months', 0, 5, 4, 5), W('size-net', 4, 5, 4, 5), W('r-distribution', 8, 5, 4, 5),
+      W('worst-day-table', 0, 10, 4, 6), W('risk-setup', 4, 10, 4, 6), W('stop-table', 8, 10, 4, 3), W('stop-use', 8, 13, 4, 3),
     ] },
   { id: 'premarket', name: 'Before the open', session: 'premarket', blurb: 'Get ready: the market, your rules, your checklist and what you already hold.',
     widgets: [
-      W('open-summary', 0, 0, 12, 3),
-      W('regime', 0, 3, 4, 5), W('notices', 4, 3, 4, 5), W('goals', 8, 3, 4, 5),
-      W('checklist-today', 0, 8, 4, 8), W('my-rules', 4, 8, 4, 8), W('today-note', 8, 8, 4, 8),
+      W('open-summary', 0, 0, 12, 2, { opts: { head: false } }),
+      W('market-context', 0, 2, 4, 6), W('market-indexes', 4, 2, 4, 6), W('today-note', 8, 2, 4, 6),
+      W('checklist-today', 0, 8, 4, 8), W('my-rules', 4, 8, 4, 8), W('goals', 8, 8, 4, 5), W('notices', 8, 13, 4, 3),
     ] },
   { id: 'after-close', name: 'After the close', session: 'postclose', blurb: 'Review the day: what you made, the trades behind it and your note.',
     widgets: [
-      W('week-strip', 0, 0, 12, 4),
-      W('recent-trades', 0, 4, 4, 6), W('daily-pnl', 0, 10, 4, 6),
-      W('day-recap', 4, 4, 4, 12), W('today-note', 8, 4, 4, 6), W('mistake-cost', 8, 10, 4, 6),
+      W('week-strip', 0, 0, 12, 3),
+      W('recent-trades', 0, 3, 4, 7), W('daily-pnl', 0, 10, 4, 6),
+      W('day-recap', 4, 3, 4, 7), W('emotion-net', 4, 10, 4, 6), W('today-note', 8, 3, 4, 7), W('mistake-cost', 8, 10, 4, 6),
     ] },
   { id: 'review', name: 'Review', blurb: 'This period against the last, month by month, with your best and worst trades.',
     widgets: [
@@ -71,6 +71,8 @@ export const PRESETS = Object.freeze([
     ] },
   // The market and the trading side by side: the Breadth page's heat map and the Charts board's market widgets beside
   // how you trade in each kind of market. One board ties the three sections together.
+  { id: 'insights', name: 'Insights', blurb: 'The whole Insights page as a board: edge score, playbook, exits, taxes and your track record.',
+    widgets: [W('insights-page', 0, 0, 12, 16)] },
   { id: 'market', name: 'Market and my trading', blurb: 'The tape you traded in: breadth, the regime and the indexes, beside how you do in each kind of market.',
     widgets: [
       W('market-breadth', 0, 0, 12, 5),
@@ -79,20 +81,21 @@ export const PRESETS = Object.freeze([
     ] },
   { id: 'psychology', name: 'Psychology', blurb: 'What mistakes and feelings cost, and whether planned trades do better.',
     widgets: [
-      W('plan-linked', 0, 0, 4, 4), W('result-split', 4, 0, 4, 4), W('routine-consistency', 8, 0, 4, 4),
-      W('mistake-cost', 0, 4, 4, 6), W('emotion-net', 4, 4, 4, 6), W('after-result', 8, 4, 4, 6),
-      W('day-load', 0, 10, 4, 6), W('first-vs-later', 4, 10, 4, 6), W('my-rules', 8, 10, 4, 6),
+      W('mistake-cost', 0, 0, 4, 8), W('emotion-net', 4, 0, 4, 8),
+      W('after-result', 8, 0, 4, 4), W('day-load', 8, 4, 4, 4),
+      W('plan-linked', 0, 8, 4, 4), W('result-split', 4, 8, 4, 4), W('first-vs-later', 8, 8, 4, 4),
+      W('routine-consistency', 0, 12, 6, 4), W('my-rules', 6, 12, 6, 4),
     ] },
   { id: 'swing', name: 'Swing trader', blurb: 'Multi-day holds: your book over the chart, with hold time, setups and the month.',
     widgets: [
       W('open-book', 0, 0, 8, 7), W('chart', 0, 7, 8, 9),
-      W('hold-expectancy', 8, 0, 4, 5), W('setup-expectancy', 8, 5, 4, 5), W('monthly-pnl', 8, 10, 4, 6),
+      W('hold-expectancy', 8, 0, 4, 5), W('setup-expectancy', 8, 5, 4, 6), W('monthly-pnl', 8, 11, 4, 5),
     ] },
   { id: 'day', name: 'Day trader', blurb: 'Built around the session: time of day, first trades and the day itself.',
     widgets: [
       ...tiles('net-pnl', 'win-rate', 'expectancy-r', 'payoff'),
-      W('trade-log', 0, 3, 8, 8), W('hour-expectancy', 8, 3, 4, 8),
-      W('daily-pnl', 0, 11, 4, 5), W('hour-trades', 4, 11, 4, 5), W('first-vs-later', 8, 11, 4, 5),
+      W('trade-log', 0, 3, 8, 8), W('hour-expectancy', 8, 3, 4, 6),
+      W('daily-pnl', 0, 11, 4, 5), W('hour-trades', 4, 11, 4, 5), W('first-vs-later', 8, 9, 4, 3), W('day-load', 8, 12, 4, 4),
     ] },
   { id: 'options', name: 'Options trader', blurb: 'Strategy, direction and the names your options money comes from.',
     widgets: [
@@ -110,7 +113,7 @@ export const PRESETS = Object.freeze([
     widgets: [
       ...tiles('max-drawdown', 'best-worst', 'avg-day', 'win-rate-needed'),
       W('mistake-cost', 0, 3, 4, 6), W('symbol-losers', 4, 3, 4, 6), W('worst-day-table', 8, 3, 4, 6),
-      W('worst-trades', 0, 9, 4, 7), W('stop-table', 4, 9, 4, 7), W('weekday-expectancy', 8, 9, 4, 7),
+      W('worst-trades', 0, 9, 4, 7), W('stop-table', 4, 9, 4, 3), W('after-result', 4, 12, 4, 4), W('weekday-expectancy', 8, 9, 4, 7),
     ] },
   { id: 'edge-real', name: 'Is my edge real?', blurb: 'Honest numbers: whether the edge is holding, and what the next hundred trades could look like.',
     widgets: [

@@ -16,7 +16,8 @@
 //     narrow   a phone screen, or a panel at most 460px wide: EVERY table folds, as on a phone;
 //     foldNNN  the panel is no wider than that step of the FOLD LADDER (FOLD_STEPS);
 //     snug     a panel at most 660px wide: the cells of six tables may wrap;
-//     medium   a panel at most 780px wide: the same for RSS, the one table wider than a snug panel.
+//     medium   a panel at most 780px wide: the same for RSS, the one table wider than a snug panel;
+//     large    a panel of 781 to 1100px: the full pages put their cards two across.
 //
 // THE FOLD LADDER (the integrator's rule, 2026-11-18): folding a column loses information and
 // wrapping does not, so on a screen wider than a phone a table folds only where it would overflow
@@ -158,7 +159,9 @@ describe('the one mechanism: the shell marks each panel body, the stylesheets ke
       expect([path.basename(f), /data-fit|data-fold/.test(outside)]).toEqual([path.basename(f), false])
     }
     // + 12 (2026-11-20, part 4): the snug cells rules, six selectors in marketPanels and six in myNamesPanel
-    expect(seen).toBe(48 * (FOLD_STEPS.length + 1) + 22)
+    // + 2 fold rules and 28 words (2026-12-23): the full pages (pages.module.css), one or two cards across
+    // + 2 words (2026-12-23): a company name in a page's table gives way at medium and large
+    expect(seen).toBe(50 * (FOLD_STEPS.length + 1) + 52)
   })
 
   it('no fit rule is left on the SCREEN, and there is no second mechanism (one rule serves a phone and a narrow panel)', () => {
@@ -220,6 +223,9 @@ const MEASURED = [
   // COINS, measured 2026-12-22 on production at 525px (199 coins, live prices): 467.7px with the snug cells on, 515.7
   // without, where the 24h volume was cut 15px short (467.7 + 29). Below the step Market value and 24h volume fold.
   ['CryptoBoardPanel.jsx', 'COINS', [497], [510]],
+  // PAGE's peers, measured 2026-12-23 at 660 to 461px (six peers, real rows) with the snug headers wrapped. Below the step
+  // RS rank, Forward P/E and Sales growth fold, as on a phone; PEER has them all.
+  ['StockPagePanel.jsx', 'PAGE (its peers)', [525], [550]],
 ]
 /** RSS draws five screens in one table, each with its own columns: every screen names its own step (rsScreensModel.js). */
 const RSS_MEASURED = { starter_rs_leaders: [552, 570], starter_rs_nh_before_price: [513, 530], starter_rs_new_high: [511, 530],
@@ -230,6 +236,7 @@ const BOX_STEP = /className=\{styles\.tableBox\} data-fold=(?:"\d+"|\{paired \? 
  *  (RSL, SCTR, HILO, H52, WIRE and HELP fit a 341px panel and are not listed.) CEOS needed 515px until its
  *  two wrap columns gave back their floor (snugTight): wrapping instead of folding. */
 const FITS_THE_BOTTOM = [
+  ['FrontPanel.jsx', 'FRONT (its movers)', 394],   // measured 2026-12-23 with the snug headers wrapped
   ['ThemeRotationPanel.jsx', 'TROT', 448], ['CheckPanel.jsx', 'CHK', 444], ['LevelsPanel.jsx', 'LVL', 440],
   ['CallThemesPanel.jsx', 'CEOS', 418], ['LongRunPanel.jsx', 'LEAD', 418], ['PeriodChangePanel.jsx', 'PCHG', 418],
   ['CallSearchPanel.jsx', 'TSRC', 346],
@@ -363,7 +370,7 @@ describe('the fold ladder: a table folds only from its own step down', () => {
       expect([code, need, step, step - need >= 5]).toEqual([code, need, step, true])
       expect([code, need, step, step - need <= 30]).toEqual([code, need, step, true])
     }
-    expect(pairs.length).toBe(28)   // 28 since COINS (2026-12-22); 27 since COT's board took its funds column (2026-11-22; 26 since MKTH, 25 since INS)
+    expect(pairs.length).toBe(29)   // 29 since PAGE's peers (2026-12-23); 28 since COINS (2026-12-22); 27 since COT's board took its funds column (2026-11-22; 26 since MKTH, 25 since INS)
   })
 
   it('RSS: each of its five screens names its own step, and a screen nobody measured names none', () => {

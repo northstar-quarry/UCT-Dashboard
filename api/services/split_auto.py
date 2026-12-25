@@ -25,6 +25,7 @@ THE PROOF. ⛔ A split is NEVER inferred from a price step: no listed split, not
     at. Before the first trade since the split there is no jump to judge: it is applied, and the evening judges it. What
     was written by then stands (after a wild first day it may be right) and the alert says so, unless the price jumped by
     the split's WHOLE factor (`NOT_MADE`): then the split was not made that day, and what was written for it is put back.
+    CALLED OFF after it was applied, and out of the vendor's list: put back too (`take_back_called_off`).
     (IRE's 1-for-30, listed for 2026-12-22 and made on 12-23: the rows rescaled for the 22nd stood, the 22nd itself was
     on the old scale, and on the 23rd /api/bars multiplied them all by 30 once more. 17.77 was drawn as 533.)
   * ALL OF A TICKER OR NOTHING: one timeframe refused and nothing of it is written, or its chart would change scale from
@@ -39,7 +40,8 @@ THE PROOF. ⛔ A split is NEVER inferred from a price step: no listed split, not
   * A DAILY OLDER THAN THE VENDOR'S (`older`): a company that changed its ticker, or a ticker that was another company's.
     The proof is asked of the days the vendor holds. The days before them take, one by one and backwards, the factor that
     continues the day after; where that breaks (a gap of more than GAP_DAYS, or ODD_RUN days in a row that fit none)
-    that day and all before it are left as stored.
+    that day and all before it are left as stored. (2026-12-23) FIRST they are asked of a second source, whose days are
+    joined to the vendor's on one proven ratio (`_older_days`): a violent day is no longer taken for a split.
 It changes SCALE only (prices / factor, volume x factor), only before the split. No row is added, removed or re-read.
 W and M are judged by the repaired daily (periods older than it as a daily older than the vendor's: `older`); what
 cannot be repaired is refused BY NAME, never skipped in silence.
@@ -85,6 +87,8 @@ BREAKER = 10
 PACK_WAIT_S = 1500.0
 #: a stored close over the vendor's is a factor, to this much
 TOL = 0.02
+#: ...and to this much in a COARSE stretch (`_intraday_plan`), where the factors are at least COARSE_APART times apart
+COARSE, COARSE_APART = 0.15, 1.5
 PROVEN_OF_HELD, PROVEN_OF_ALL = 0.75, 0.5
 #: continuity with the proven rows beside it: the best factor within this log distance, and this much better than the next
 NEAR, CLEAR = 0.35, 0.2
@@ -93,10 +97,17 @@ UNRESOLVED_SHARE = 0.01
 STEP_TOL = 0.1
 #: how far, in days, the proven rows on the two sides of a guessed one may be and still prove it (`_bracketed`)
 BRACKET_DAYS = 7
+#: a ticker still wrong for the same reason is named again after this many days, not every night
+TELL_AGAIN_DAYS = 7
+#: how far back the last day before a split is looked for: a company is often HALTED for the two weeks before its reverse
+#: split. At 12 days AZTR (13 days), DDC (14) and ITP (13) were refused every night, "the vendor has no bar before its
+#: split", and their dailies stayed 8 to 40x too low in the store (2026-12-23). Also:
 #: the days older than the vendor's: where their chain back from its first day breaks, and how far a day may be from the
 #: day after it where no other factor comes within as much again (an 8-for-1 is never a day's move; a 2-for-1 can be)
 GAP_DAYS, ODD_RUN, WILD = 45, 5, 1.0
 INTRADAY = ("1", "5", "15", "30", "60")
+#: how far, in log, a price of a bar may be outside its own day's range (`_mixed`: hours outside the session count too)
+MIXED_ROOM = 0.25
 #: calendar days of one vendor read, about one 50k-row page
 _SPAN = {"1": 25, "5": 120, "15": 360}
 _FILE = "split_auto.json"
@@ -224,7 +235,7 @@ def require_applied(sym: str, events: Sequence, today: date) -> None:
     ex, ratio = date.fromisoformat(events[-1][0]), events[-1][1]
     if (today - ex).days > 4:
         return
-    frm, to = (ex - timedelta(days=12)).isoformat(), (ex - timedelta(days=1)).isoformat()
+    frm, to = (ex - timedelta(days=GAP_DAYS)).isoformat(), (ex - timedelta(days=1)).isoformat()
     raw, adj = _daily(sym, frm, to, False), _daily(sym, frm, to, True)
     both = sorted(set(raw) & set(adj))
     if not both or abs(raw[both[-1]] / adj[both[-1]] / ratio - 1.0) > TOL:
@@ -249,7 +260,7 @@ def never_made(sym: str, events: Sequence, today: date) -> Optional[tuple]:
     recent = [e for e in events if e[0] >= first]
     if not recent:
         return None
-    close = _daily(sym, (date.fromisoformat(recent[0][0]) - timedelta(days=12)).isoformat(), today.isoformat())
+    close = _daily(sym, (date.fromisoformat(recent[0][0]) - timedelta(days=GAP_DAYS)).isoformat(), today.isoformat())
     for ex, ratio in recent:
         k = int(ex.replace("-", ""))
         before, after = [d for d in close if d < k], [d for d in close if d >= k]
@@ -289,7 +300,7 @@ def _bracketed(rows: Sequence, out: Sequence, seen: set, cands: Sequence, todo: 
     return sum(1 for n in sides.values() if n == 2)
 
 
-def judge(rows: Sequence, vendor: dict, events: Sequence) -> tuple:
+def judge(rows: Sequence, vendor: dict, events: Sequence, tol: float = TOL) -> tuple:
     """([factor of each row], rows the vendor proved, rows inferred). `rows` = [(session iso, key, close)], oldest first;
     `vendor` = {key: adjusted close}. Raises ValueError when the proof is not good enough to write anything."""
     from api.services import split_heal_rows as shr
@@ -308,7 +319,7 @@ def judge(rows: Sequence, vendor: dict, events: Sequence) -> tuple:
             continue
         v = vendor.get(k)
         held += 1 if v else 0
-        hit = [f for f in cands[i] if abs(c / v / f - 1.0) <= TOL] if v else []
+        hit = [f for f in cands[i] if abs(c / v / f - 1.0) <= tol] if v else []
         if len(hit) == 1:
             out[i] = hit[0]
     old = [i for i in range(n) if cands[i] != [1.0]]
@@ -368,7 +379,12 @@ def older(rows: Sequence, after: tuple, events: Sequence, wide_only: bool = Fals
         d = sorted((abs(math.log(c / f / ref)), f) for f in {float(f"{f:.10g}") for f in shr.candidates(s, events)})
         apart = d[1][0] - d[0][0]                          # (always two: these days are before a split)
         wide = d[0][0] <= WILD <= apart
-        if wide or (not wide_only and d[0][0] <= NEAR and apart >= CLEAR):
+        if odd and d[0][1] != last and not _stepped([r[2] for r in rows[i:i + odd + 1]] + [
+                rows[i + odd + 1][2] if i + odd + 1 < len(rows) else after[1]], d[0][1] / last):
+            wide = False                                   # days apart, and no day of them moved by it: one more odd one
+        elif not wide_only and d[0][0] <= NEAR and apart >= CLEAR:
+            wide = True
+        if wide:
             out[i] = last = d[0][1]
             ref, odd = c / last, 0
             continue
@@ -380,6 +396,27 @@ def older(rows: Sequence, after: tuple, events: Sequence, wide_only: bool = Fals
             break
         out[i] = last                                      # a stray one: the day after's
     return out
+
+
+def _stepped(closes: Sequence, change: float) -> bool:
+    """Whether one day of the consecutive `closes` moves by about `change`: nearer to it, in log, than to no move.
+
+    ⛔ WHY (2026-12-24). `older` measures a day against the last one it placed, and passes over up to ODD_RUN days that fit
+    nothing. BRTX fell 184, 56, 40, 24 over 2020-08-07..04: real days, the first two "odd", and 24 against 184 (days
+    apart) fitted its 1-for-20 of 2026. 148 days of a right daily were multiplied by 20 on both servers."""
+    want = math.log(change)
+    moves = [math.log(a / b) for a, b in zip(closes, closes[1:]) if a > 0 and b > 0]
+    return any(abs(m - want) < abs(m) for m in moves)
+
+
+def _far_apart(rows: Sequence, events: Sequence) -> bool:
+    """Every two factors a row of `rows` could be on are COARSE_APART times apart: COARSE cannot take one for another."""
+    from api.services import split_heal_rows as shr
+    for s in {r[0] for r in rows}:
+        c = sorted({float(f"{f:.10g}") for f in shr.candidates(s, events)})
+        if any(b / a < COARSE_APART for a, b in zip(c, c[1:])):
+            return False
+    return True
 
 
 def spans(rows: Sequence, factors: Sequence) -> list:
@@ -465,7 +502,13 @@ def _session(ts: int) -> str:
 
 
 def _intraday_plan(sym: str, tf: str, events: Sequence, vendor: _Vendor) -> tuple:
-    """(the series' rev when read, its spans, its _Facts)."""
+    """(the series' rev when read, its spans, its _Facts).
+
+    A COARSE STRETCH (2026-12-23). The oldest rows of a series can come from another source (whole cents, no volume, a few
+    percent beside the vendor's bar of the same minute). At TOL they prove nothing, and that one stretch refused the whole
+    series every night: INVZ's 1m (26% of the rows of its first stretch within 2%, 90% within 15%) and MDXH's 5m stood 20x
+    too low for good. A stretch refused at TOL is judged once more at COARSE, by the same rules, and ONLY where the factors
+    are so far apart that COARSE cannot take one for another and the stretch right AFTER it is proven at TOL."""
     from api.services import bars_sqlite
     rev = int(bars_sqlite.series_meta(sym, tf)["rev"])
     cut = datetime.fromisoformat(events[-1][0]).replace(tzinfo=_ET).timestamp()
@@ -475,10 +518,26 @@ def _intraday_plan(sym: str, tf: str, events: Sequence, vendor: _Vendor) -> tupl
     facts = _Facts()
     at, memo = None, {}
 
+    refused: list = []                                    # the stretch just refused at TOL: (rows, vendor's, why)
+
     def flush() -> None:
-        f, proven, inferred = judge(window, vendor.closes(tf, at), events)
-        out.extend(spans(window, f))
-        facts.add(window, f, proven, inferred)
+        held = vendor.closes(tf, at)
+        try:
+            got = [(window, judge(window, held, events))]
+        except ValueError as e:
+            if refused or not _far_apart(window, events):
+                raise refused[0][2] if refused else e
+            refused.append((window, held, e))
+            return
+        if refused:
+            old, theirs, why = refused.pop()
+            try:
+                got.insert(0, (old, judge(old, theirs, events, COARSE)))
+            except ValueError:
+                raise why from None
+        for w, (f, proven, inferred) in got:
+            out.extend(spans(w, f))
+            facts.add(w, f, proven, inferred)
     for ts, c in bars_sqlite.iter_ts_close(sym, tf):
         if not c or c <= 0:
             continue
@@ -494,6 +553,8 @@ def _intraday_plan(sym: str, tf: str, events: Sequence, vendor: _Vendor) -> tupl
         window.append((day, int(ts), float(c)))
     if window:
         flush()
+    if refused:
+        raise refused[0][2]
     return rev, out, facts
 
 
@@ -505,6 +566,42 @@ def _rows_of(sym: str, tf: str) -> list:
 def _scaled(rows: list, factors: Sequence) -> list:
     from api.services import bars_sanitize
     return [bars_sanitize.scale_bar(dict(b), f) for b, f in zip(rows, factors) if abs(f - 1.0) >= 1e-9]
+
+
+def _second_source(sym: str, before: int) -> dict:
+    """{YYYYMMDD: close} of `sym`'s days older than the vendor's first (`before`), on the vendor's scale: the app's own
+    deep history, where the second source joins the vendor's on ONE proven ratio (`bars_fetch._yf_join_factor`). Its
+    `AddOnlyBar`s are not taken: an unproven join, or days older than a split it misses (`bars_fetch._miss_a_split`).
+    {} when there is none or it cannot be read: `older` judges alone."""
+    from api.services import bars_fetch, bars_sqlite
+    try:
+        _take()
+        full = bars_fetch._fetch_daily(sym, 12500, deep=True)
+        return {k: float(b["c"]) for b in full for k in [int(str(b["t"]).replace("-", ""))]
+                if k < before and b.get("c") and not isinstance(b, bars_sqlite.AddOnlyBar)}
+    except Exception as e:  # noqa: BLE001 - a second opinion: without it the check is what it was
+        _log.info("[split-auto] %s: no second source for its older days: %s", sym, type(e).__name__)
+        return {}
+
+
+def _older_days(sym: str, rows: Sequence, after: tuple, events: Sequence) -> tuple:
+    """([the factor of each day older than the vendor's first], how many of them are proven).
+
+    BY A SECOND SOURCE (2026-12-23). `older` alone goes back day by day and cannot tell a violent day from a split: at
+    OPNW's -73% of 2010-05-21, ZNB's -68% of 2025-08-13 and eight more it stopped, and everything before that day was
+    left on the old scale under a daily written as repaired: a jump by the split's factor in the middle of the chart, and
+    a right W or M refused night after night for not agreeing with it. The second source holds those very days, on the
+    vendor's scale: they are judged by it exactly as the others are by the vendor. Not proven by it, or older than what
+    it holds whole: `older`, as before."""
+    theirs = _second_source(sym, rows[-1][1] + 1)
+    n = next((i for i, r in enumerate(rows) if r[1] in theirs), len(rows))
+    if n < len(rows):
+        try:
+            f, proven, _inferred = judge(rows[n:], theirs, events)
+            return older(rows[:n], (rows[n][0], rows[n][2], f[0]), events) + f, proven
+        except ValueError as e:
+            _log.info("[split-auto] %s: the second source does not prove its older days: %s", sym, e)
+    return older(rows, after, events), 0
 
 
 def _daily_plan(sym: str, events: Sequence) -> tuple:
@@ -524,8 +621,8 @@ def _daily_plan(sym: str, events: Sequence) -> tuple:
     n = next((i for i, r in enumerate(rows) if r[1] in vendor), 0)      # the vendor's first day of ours
     f, proven, inferred = judge(rows[n:], vendor, events)
     if n:
-        early = older(rows[:n], (rows[n][0], rows[n][2], f[0]), events)
-        inferred += n
+        early, sure = _older_days(sym, rows[:n], (rows[n][0], rows[n][2], f[0]), events)
+        proven, inferred = proven + sure, inferred + n - sure
         f = early + f
     facts.add(rows, f, proven, inferred)
     fixed = _scaled(old, f)
@@ -634,9 +731,81 @@ def _steps(sym: str, tf: str, events: Sequence, since: str) -> int:
     return n
 
 
+def _mixed(sym: str, tf: str, events: Sequence, days: dict) -> list:
+    """The bars of one intraday series that are on TWO scales inside, as the vendor has them.
+
+    ⛔ WHY (2026-12-23). A 30m or 60m bar made of smaller bars while only some of those were converted opens on one scale
+    and closes on the other (BOLD 12-21 19:45: 0.4112, 12.54, 0.411, 12.54). The check judges closes, so it moved such a
+    bar whole or called it right: 1,200 bars of 49 tickers on the chart server showed a wick to a tenth of the price.
+    A bar is one when its close is in its own day's range (`days`, the proven daily) and another of its prices is not,
+    but would be on a listed split's factor; and it is replaced only by a vendor's bar of that minute with the SAME CLOSE
+    whose every price is in the range. A real spike is the vendor's too, and stays."""
+    from api.services import bars_fetch, bars_sqlite
+    wide = [f for f in {r for _d, r in events} | {math.prod(r for _d, r in events[i:]) for i in range(len(events))}
+            if abs(math.log(f)) > MIXED_ROOM * 1.5]
+    if not wide:
+        return []
+    ex = date.fromisoformat(events[-1][0])
+    lo, hi = (datetime(d.year, d.month, d.day, tzinfo=_ET).timestamp()
+              for d in (ex - timedelta(days=WINDOW_DAYS), ex + timedelta(days=1)))
+
+    def within(p: float, day: dict) -> bool:
+        return math.log(day["l"]) - MIXED_ROOM <= math.log(p) <= math.log(day["h"]) + MIXED_ROOM
+    found: dict = {}
+    for ts, *px, _v in bars_sqlite._conn().execute(
+            "SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND ts<? AND l>0 AND h>l*1.25",
+            (sym.upper(), tf, int(lo), int(hi))).fetchall():
+        day = days.get(_session(ts))
+        if day and within(px[3], day):
+            off = [p for p in px[:3] if not within(p, day)]
+            if off and all(any(within(p * f, day) or within(p / f, day) for f in wide) for p in off):
+                found[int(ts)] = (_session(ts), px[3])
+    base = tf if tf in ("1", "5") else "15"
+    out, left = [], sorted({d for d, _c in found.values()})
+    while left:
+        end = (date.fromisoformat(left[0]) + timedelta(days=_SPAN[base])).isoformat()
+        some, left = [d for d in left if d < end], [d for d in left if d >= end]
+        got = _minutes(sym, base, some[0], some[-1])
+        for b in got if tf == base else bars_fetch._resample_derived(tf, got) if got else ():
+            day, close = found.get(int(b["t"]), (None, None))
+            if day and abs(float(b["c"]) / close - 1.0) <= TOL and all(within(float(b[k]), days[day]) for k in "ohl"):
+                out.append(b)
+    return out
+
+
+def _unmix(sym: str, today: date, res: dict, *, write: bool, stop=None) -> None:
+    """`_mixed` over every intraday series of a ticker whose daily is proven, after its rows were put on one scale."""
+    from api.services import bars_sqlite
+    from api.services import intraday_split_heal as ish
+    events = _events(sym, today)
+    if not events or any(x in res["refused"] for x in ("D", *_NEVER_ALONE)) or (res["refused"] and alone() != "on"):
+        return
+    days = {_iso(b["t"]): b for b in _rows_of(sym, "D") if b["l"] and b["l"] > 0}
+    for tf in (x for x in INTRADAY if x not in res["refused"]):
+        for _attempt in range(4):
+            rev = int(bars_sqlite.series_meta(sym, tf)["rev"])
+            rows = _mixed(sym, tf, events, days)
+            if not rows:
+                break
+            if write and stop is not None and stop():
+                raise OutOfTime(sym)
+            got = {"status": "applied"} if not write else bars_sqlite.apply_split_basis(
+                sym, {tf: {"rev": rev, "adj_events": None, "rows": rows}})["by_tf"][tf]
+            if got["status"] != "applied":
+                continue                                   # a bar landed meanwhile: judged again
+            if write:
+                _logged(sym, tf, got["at_ms"], got["rows"])
+                ish._invalidate_served_caches(sym, [tf])
+            res["rows"][tf] = res["rows"].get(tf, 0) + len(rows)
+            said = f"{len(rows)} bars held two scales, now the vendor's"
+            res["facts"][tf] = f"{res['facts'][tf]}; {said}" if tf in res["facts"] else said
+            break
+
+
 def check(sym: str, today: date, *, write: bool, room: int = MAX_ROWS, stop=None) -> dict:
-    """`_check`, and for a refused ticker "steps": {tf: how many times it still moves by a split's factor}."""
+    """`_check`, then `_unmix`, and for a refused ticker "steps": {tf: how many times it still moves by a split's factor}."""
     res = _check(sym, today, write=write, room=room, stop=stop)
+    _unmix(sym, today, res, write=write, stop=stop)
     if res["refused"]:
         held = [tf for tf in ("D", "W", "M") + INTRADAY
                 if tf in res["refused"] or any(x in res["refused"] for x in _NEVER_ALONE)]
@@ -855,6 +1024,59 @@ def _put_back(rows: Sequence) -> dict:
     return out
 
 
+def _written_for(sym: str) -> Optional[tuple]:
+    """(date, ratio) of the split the newest D, W or M write of `sym` that still stands was made for, or None."""
+    from api.services import bars_sqlite
+    r = bars_sqlite._conn().execute(
+        "SELECT l.boundaries FROM split_repair_log l JOIN split_auto_log a ON a.ticker=l.ticker AND a.tf=l.tf AND "
+        "a.at_ms=l.at_ms WHERE a.ticker=? AND a.undone IS NULL AND l.reverted_at_ms IS NULL ORDER BY l.at_ms DESC LIMIT 1",
+        (sym,)).fetchone()
+    b = json.loads(r[0]) if r and r[0] else []
+    return (str(b[-1][0]), float(b[-1][1])) if b else None
+
+
+def _off_the_list(named: dict, today: date) -> list:
+    """The tickers rescaled in the last RECHECK_AGAIN days for a split that is not the one `named` gives them, and is young
+    enough to be listed still. Reads the store only."""
+    from api.services import bars_sqlite
+    ms = int((time.time() - RECHECK_AGAIN * 86400.0) * 1000)
+    try:
+        syms = [r[0] for r in bars_sqlite._conn().execute(
+            "SELECT DISTINCT ticker FROM split_auto_log WHERE undone IS NULL AND at_ms>=?", (ms,)).fetchall()]
+    except Exception:  # noqa: BLE001 - no table yet: it never wrote
+        return []
+    mine, first = {_norm(s): d for s, d in named.items()}, (today - timedelta(days=WINDOW_DAYS)).isoformat()
+    skip, names = left_alone(), only()
+    out = []
+    for s in syms:
+        if _norm(s) in skip or (names and _norm(s) not in names):
+            continue
+        w = _written_for(s)
+        if w and w[0] > first and mine.get(_norm(s)) != w[0]:
+            out.append((s, *w))
+    return sorted(out)
+
+
+def take_back_called_off(sym: str, ex: str, ratio: float, today: date) -> Optional[dict]:
+    """Put back what was written for the split of `ex` when the vendor no longer lists it, or None: it does, or the stored
+    daily is not off by exactly that split.
+
+    ⛔ WHY (2026-12-24). JZ's 1-for-15 was listed for 12-24, applied at 00:05 that morning, and called off: the vendor took
+    it out of its list. `never_made` asks only of a split that IS listed, and a ticker off the list was forgotten, so
+    15 times the price stood on every timeframe before that day and nothing would ever have looked again.
+    THE PROOF: no listed split of that date, and the stored closes before it are the vendor's over the ratio."""
+    if any(d == ex for d, _r in _events(sym, today)):
+        return None
+    day = date.fromisoformat(ex)
+    theirs = _daily(sym, (day - timedelta(days=GAP_DAYS)).isoformat(), (day - timedelta(days=1)).isoformat())
+    ours = {int(b["t"]): float(b["c"]) for b in _rows_of(sym, "D")}
+    both = [k for k in theirs if ours.get(k) and theirs[k]]
+    off = sum(1 for k in both if abs(ours[k] * ratio / theirs[k] - 1.0) <= TOL)
+    if not both or off < PROVEN_OF_HELD * len(both):
+        return None
+    return _put_back(_log_rows(sym, ex))
+
+
 # ---- the night ---------------------------------------------------------------------------------------------------
 
 def _path() -> str:
@@ -982,7 +1204,21 @@ def run(now: Optional[datetime] = None, *, splits=None, one=None, clock=None) ->
 
     def stop() -> bool:
         return not _quiet(clock())
-    for vsym in _wanted(st, named, today, how):
+    for sym, ex, ratio in _off_the_list(named, today) if named and how == "on" else ():
+        if stop():
+            ended = "out of time"
+            break
+        try:
+            got = take_back_called_off(sym, ex, ratio, today)
+        except Exception as e:  # noqa: BLE001 - nothing is concluded: asked again
+            open_ = True
+            _log.warning("[split-auto] %s: is the split of %s still listed? not answered: %s", sym, ex, type(e).__name__)
+            continue
+        if got:
+            _log.warning("[split-auto] %s: the split of %s (x%g) is no longer listed: %d rows rescaled for it were put "
+                         "back, %d written since are as they were%s", sym, ex, ratio, got["restored"], got["kept"],
+                         f", NOT PUT BACK: {got['failed']}" if got["failed"] else "")
+    for vsym in _wanted(st, named, today, how) if ended == "done" else ():
         if stop():
             ended = "out of time"
             break
@@ -1042,18 +1278,30 @@ def summary(st: Optional[dict] = None) -> dict:
 
 def _alert(st: dict, now: datetime, ended: str) -> None:
     """One alert a night, when the pass is done or in its last hour: the tickers still wrong (in the morning a vendor
-    still waited for is not), those found wrong late, or an unreadable list. Dry mode's is a warning, which pages nobody."""
+    still waited for is not), those found wrong late, or an unreadable list. Dry mode's is a warning, which pages nobody.
+
+    A ticker still wrong for the SAME reason is no news for TELL_AGAIN_DAYS (`known`): a split stays in the window for
+    WINDOW_DAYS, and the same red names every night for four months hid the new one among them. Any news names them all."""
     hour = now.astimezone(_ET).hour
     s = summary(st)
     wrong = sorted(s["unrepaired"] + (s["waiting"] if hour >= 20 else []))
     unread = ["(the split list)"] if ended == "no split list" else []
-    news = sorted({*wrong, *s["late"], *unread} - set(st["told"]))
+
+    def why(x):
+        t = st["tickers"][x]
+        return [t.get("ex"), t["state"], sorted(t.get("refused") or {})]
+    known = st["known"] = {x: k for x, k in (st.get("known") or {}).items()
+                           if x in st["tickers"] and k["why"] == why(x)}
+    fresh = [x for x in wrong if x not in known or now.timestamp() - known[x]["at"] >= TELL_AGAIN_DAYS * 86400 - 3600]
+    news = sorted({*fresh, *s["late"], *unread} - set(st["told"]))
     if not news or not (st["done"] or hour in (23, 3)):
         return
 
     def names(xs):
         return f"{len(xs)} ({', '.join(xs[:12])}{', ...' if len(xs) > 12 else ''})"
     parts = [f"still on the old scale: {names(wrong)}"] if wrong else []
+    if fresh and len(fresh) < len(wrong):
+        parts.append(f"new or due again: {names(fresh)}")
     if wrong and s["unproven"]:
         parts.append(f"no jump on the chart but not provable: {len(s['unproven'])}")
     if s["late"]:
@@ -1066,6 +1314,7 @@ def _alert(st: dict, now: datetime, ended: str) -> None:
         from api.services import chart_health_alerts
         chart_health_alerts.emit(f"split_auto:{st['pass'][0]}", "critical" if mode() == "on" else "warning", msg, s)
         st["told"] = sorted({*st["told"], *news})
+        known.update({x: {"why": why(x), "at": now.timestamp()} for x in wrong})
     except Exception as e:  # noqa: BLE001
         _log.warning("[split-auto] the alert could not be raised: %s", type(e).__name__)
 

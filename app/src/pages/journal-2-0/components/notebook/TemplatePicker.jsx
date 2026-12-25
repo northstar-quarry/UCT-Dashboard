@@ -86,7 +86,7 @@
 // catalog has arrived the picker renders TemplatePickerSkeleton (the same box, holding
 // the tour's gallery-door anchor); everything below the loader is the picker exactly as
 // it was, handed the catalog module as a prop.
-import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { cloneElement, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { loadTemplates, loadedTemplates } from '../../lib/templatesLoader'
 import TemplatePickerSkeleton from './TemplatePickerSkeleton'
@@ -381,7 +381,8 @@ function TemplatePickerBody({ onPick, onPickMember, onLandNote, onManageTemplate
   return (
     // The keys are handled for the card buttons inside (see onGalleryKeyDown).
     <div className={styles.wrap} ref={wrapRef} id={`${uid}cards`} onKeyDown={onGalleryKeyDown} data-template-gallery="">
-      {kindSection}
+      {/* One way into the Template library per window: this picker's own, so the section above brings none. */}
+      {kindSection && cloneElement(kindSection, { door: !galleryOn })}
       <div className={styles.toolbar}>
         <div className={styles.searchField}>
           <UIcon name="search" size={14} gold={false} className={styles.searchIcon} />

@@ -119,6 +119,15 @@ describe('OverviewTab analyst view (DES)', () => {
     expect(screen.getByTestId('analyst-missing').textContent).toMatch(/^Not applicable to funds/)
   })
 
+  it('a fund draws no company card that could only hold dashes', () => {
+    render(<OverviewTab {...base} sym="SPY" reportState="not_applicable" reportReason="SPY is a fund" analystMissing
+      statsState="ok" stats={{ market_cap: '$756.82B', week52_low: 566.4, week52_high: 780.1 }} />)
+    expect(screen.queryByRole('table', { name: 'Latest report' })).toBeNull()
+    expect(screen.queryByText('AI snapshot')).toBeNull()
+    expect(screen.queryByText('Fwd P/E')).toBeNull()
+    expect(screen.getByText('$756.82B')).toBeTruthy()
+  })
+
   it('a mean wins over the median and carries no label', () => {
     expect(targetMid({ targetMean: 231.5, targetMedian: 240 })).toEqual({ value: '$231.50', label: null })
     expect(targetMid({})).toEqual({ value: '—', label: null })

@@ -543,7 +543,8 @@ def _cap_universe() -> set:
         if os.path.exists(p):
             with open(p) as fh:
                 data = json.load(fh)
-            return {t.upper() for t in data if isinstance(t, str)}
+            from api.services.screener import listed_companies   # and the companies that listed or were renamed since
+            return listed_companies.with_listed({t.upper() for t in data if isinstance(t, str)})
     return set()
 
 

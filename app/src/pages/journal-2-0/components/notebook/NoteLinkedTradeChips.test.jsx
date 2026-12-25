@@ -46,7 +46,7 @@ describe('NoteLinkedTradeChips (Wave 3, Thesis-Trade Link)', () => {
     expect(navigateMock).toHaveBeenCalledWith('/journal?j2tab=journal&openTrade=s1')
   })
 
-  it('a still-open position link navigates to Open Positions (no standalone position detail page exists)', async () => {
+  it('a still-open position link navigates to Open positions (no standalone position detail page exists)', async () => {
     mockLinks([{ tradeRef: 'p1', tradeRefType: 'position', resolution: { kind: 'position', id: 'p1', symbol: 'NVDA' } }])
     const user = userEvent.setup()
     render(<MemoryRouter><NoteLinkedTradeChips noteId="n1" /></MemoryRouter>)

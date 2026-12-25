@@ -1,6 +1,6 @@
 /**
  * Unified Compass mode sentinel. Mirrors api.services.journal_two.coach_scope:
- * when the J2 header selector is on "All Accounts" (accountId === null), every
+ * when the J2 header selector is on "All accounts" (accountId === null), every
  * Compass hook passes this value to the backend so the routes resolve to the
  * unified coach that aggregates across all compass_enabled accounts.
  */

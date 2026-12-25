@@ -231,8 +231,8 @@ COLUMNS = [
     "rs_quicksand_bars_ago", "rs_dead_break_bars_ago",
     # ⭐ UCT RS SCREENS (unit U1, 2026-11-14). ONE writer, `rs_post_pass.run`, and it is
     # NOT the build loop: the pass runs at the end of every build and again after the
-    # 04:15 ET rating job, because the build's INSERT OR REPLACE writes these NULL on
-    # every row it rebuilds (`POST_PASS_COLUMNS` below). Dark behind RS_SCREENS_ENABLED:
+    # 04:15 ET rating job, because the build does not compute them: a row it rebuilds
+    # keeps the last pass's, or NULL where its ratings moved (`POST_PASS_COLUMNS` below). Dark behind RS_SCREENS_ENABLED:
     # NULL on every row until it is armed. `rs_rating_session` TEXT is the stored rating
     # session the row's `rs_rating_*` columns describe; `rs_rating_score` REAL is the
     # unrounded score behind `rs_rating_ibd` (`rs_rating_history.score`); the rest are
@@ -279,8 +279,8 @@ COLUMNS = [
     # writer, `rs_leaders_list.run`, inside `rs_post_pass.run` (`POST_PASS_COLUMNS`),
     # dark behind RS_SCREENS_ENABLED. `rs_leaders_member` INTEGER: 1 on the list, 0 for
     # every other row the pass answered. `rs_leaders_days` INTEGER: consecutive stored
-    # sessions on the list counting today, NULL off it. Both NULL on a row the build
-    # has rewritten until the pass runs, and when the pass could not compute the list.
+    # sessions on the list counting today, NULL off it. Both NULL when the pass
+    # could not compute the list, and until the pass on a rebuilt row whose ratings moved.
     "rs_leaders_member", "rs_leaders_days",
     # ⭐ FUNDAMENTAL TRENDS (2026-11-21), from SEC filings through the point-in-time
     # fundamentals store, never a vendor. ONE writer, `fund_trends.read_fields`, a

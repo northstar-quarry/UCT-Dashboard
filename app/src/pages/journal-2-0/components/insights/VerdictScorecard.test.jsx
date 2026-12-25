@@ -39,7 +39,7 @@ describe('VerdictScorecard', () => {
     expect(screen.getByText('HOLD')).toBeInTheDocument()
     expect(screen.getByText('SKIP')).toBeInTheDocument()
     // Each row exposes the confidence-shaded win-rate stat.
-    expect(screen.getAllByText('Win Rate').length).toBe(3)
+    expect(screen.getAllByText('Win rate').length).toBe(3)
     // Win-rate values render.
     expect(screen.getByText('62%')).toBeInTheDocument()
     expect(screen.getByText('25%')).toBeInTheDocument()
@@ -90,7 +90,7 @@ describe('VerdictScorecard', () => {
     expect(screen.getByText(/this scorecard comes alive/i)).toBeInTheDocument()
     // No fake 0% and no verdict rows / footnote.
     expect(screen.queryByText('0%')).not.toBeInTheDocument()
-    expect(screen.queryByText('Win Rate')).not.toBeInTheDocument()
+    expect(screen.queryByText('Win rate')).not.toBeInTheDocument()
     expect(screen.queryByText(/Scored from/i)).not.toBeInTheDocument()
   })
 
@@ -98,7 +98,7 @@ describe('VerdictScorecard', () => {
     mockResult = { data: null, isLoading: false, error: null, allAccounts: true }
     render(<VerdictScorecard accountId={null} apiParams={{}} />)
     expect(screen.getByText(/Select a single account/i)).toBeInTheDocument()
-    expect(screen.queryByText('Win Rate')).not.toBeInTheDocument()
+    expect(screen.queryByText('Win rate')).not.toBeInTheDocument()
   })
 
   it('renders no emoji (all iconography via UIcon)', () => {

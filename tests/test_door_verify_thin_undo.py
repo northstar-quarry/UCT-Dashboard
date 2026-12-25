@@ -42,8 +42,9 @@ def test_THE_FINDING_a_repairable_chart_refusal_is_a_finding_with_its_hint(stub)
     assert not w.ran and w.skipped == "engine:pine-refused"
 
 
+# (2026-12-24) engine 148 lets a look-back reach 5,000 bars (was 4,600), so the refused case asks for more than that
 HVE = ('//@version=5\nindicator("Highest volume markers", overlay=true, max_bars_back=5000)\n'
-       'eLen = input.int(5000, "Bars for ever", minval=100, maxval=5000)\nhe = ta.highest(volume, eLen)\n'
+       'eLen = input.int(6000, "Bars for ever", minval=100, maxval=6000)\nhe = ta.highest(volume, eLen)\n'
        'hve = not na(he) and volume >= he\n'
        'plotshape(hve, "HVE", shape.labeldown, location.abovebar, color.red, text="HVE")\n')
 HVE_RUNNING = ('//@version=5\nindicator("Highest volume markers", overlay=true)\nvar float m = na\n'

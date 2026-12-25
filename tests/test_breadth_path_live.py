@@ -12,6 +12,7 @@ import zlib
 
 import pytest
 
+from api import services
 from api.services import breadth_minute_history as bmh
 from api.services import breadth_path_grind as bpg
 from api.services import breadth_path_live as bpl
@@ -61,6 +62,9 @@ def _engine(monkeypatch, drift=False):
     for name, mod in (("breadth_corrected_pass", cp), ("breadth_live", bl), ("breadth_wick_recon", wr),
                       ("breadth_calendar", bcal), ("breadth_session", bsess)):
         monkeypatch.setitem(sys.modules, "api.services." + name, mod)
+        # `from api.services import x` reads the PACKAGE's attribute first: once an earlier test imported the real
+        # module, the stand-in in sys.modules alone was never reached.
+        monkeypatch.setattr(services, name, mod, raising=False)
     return cp
 
 

@@ -254,6 +254,13 @@ describe('a board that fills the screen', () => {
     expect(m.fitRowHeight(0, 16, 7)).toBe(m.ROW_H)
     expect(m.fitRowHeight(900, 0, 7)).toBe(m.ROW_H)
   })
+  it('on a tablet the rows only grow: a tall screen is filled, a short one keeps the row a finger needs', () => {
+    const tall = m.fitRowHeight(910, 16, 7, m.ROW_H)
+    expect(tall).toBeGreaterThan(m.ROW_H)
+    expect(16 * tall + 15 * 7).toBeCloseTo(910)
+    expect(m.fitRowHeight(700, 16, 7)).toBeLessThan(m.ROW_H)            // a desktop window closes up
+    expect(m.fitRowHeight(700, 16, 7, m.ROW_H)).toBe(m.ROW_H)           // a tablet does not
+  })
 })
 
 describe('the grid', () => {
@@ -308,6 +315,17 @@ describe('a board for a part of the trading day', () => {
     s = m.addPresetBoard(s, preset, 'b', TYPES)
     expect(s.boards.map(b => b.session || null)).toEqual([null, 'premarket', null])
     expect(m.duplicateBoard(s, s.boards[1].id, 'c').boards.at(-1).session).toBeUndefined()
+  })
+})
+
+describe('stripMore: which ends of the tab strip hide a tab', () => {
+  it('says left, right, both or neither, and lets a part of a pixel pass', async () => {
+    const { stripMore } = await import('./boardModel')
+    expect(stripMore(0, 600, 600)).toBe('')
+    expect(stripMore(0.5, 600, 601)).toBe('')
+    expect(stripMore(0, 600, 700)).toBe('right')
+    expect(stripMore(50, 600, 700)).toBe('both')
+    expect(stripMore(100, 600, 700)).toBe('left')
   })
 })
 
