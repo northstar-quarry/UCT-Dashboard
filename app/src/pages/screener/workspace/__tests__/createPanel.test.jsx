@@ -404,6 +404,24 @@ describe('the other kinds of answer', () => {
     const made = (await kept()).filter(w => w.type === RESULTS).find(w => w.id !== 'w-r')
     expect([made.opts.spec.filters[0].value, made.opts.screen.name]).toEqual(['h1', 'Crossed'])
   })
+  test('a saved formula whose filters could not be read again is not called one without a list', async () => {
+    answer = { kind: 'formula', name: '', notes: [], columns: [], rows: null, formula: 'crossed the 50-day' }
+    const plan = await start('crossed the 50 day lately')
+    fireEvent.click(plan.getByRole('button', { name: 'Build the formula' }))
+    const save = await screen.findByRole('button', { name: /^save formula/ })
+    const was = globalThis.fetch
+    globalThis.fetch = vi.fn(async (u, o) => (String(u).startsWith('/api/screener/meta') ? { ok: false, status: 503, json: async () => ({}) } : was(u, o)))
+    fireEvent.click(save)
+    expect(await screen.findByText('Your formula is saved, but its list could not be opened just now.')).toBeInTheDocument()
+    expect(lists()).toHaveLength(1)
+  })
+  test('one with no yes or no is saved and opens no list', async () => {
+    answer = { kind: 'formula', name: '', notes: [], columns: [], rows: null, formula: 'distance from the 50-day' }
+    const plan = await start('how far from the 50 day')
+    fireEvent.click(plan.getByRole('button', { name: 'Build the formula' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^save formula/ }))
+    expect(await screen.findByText(/^Your formula is saved. It has no yes or no for each stock/)).toBeInTheDocument()
+  })
   test('what it cannot do is said, with nothing to press', async () => {
     answer = { kind: 'cannot', name: '', notes: [], columns: [], rows: null, say: 'Alerts are set from the list\'s bell.' }
     const plan = await start('alert me')

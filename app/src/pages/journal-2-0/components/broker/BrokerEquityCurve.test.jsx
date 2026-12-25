@@ -24,7 +24,7 @@ describe('BrokerEquityCurve', () => {
   it('renders the chart + signed change from first to last point', async () => {
     render(<BrokerEquityCurve />)
     expect(await screen.findByTestId('chart')).toBeInTheDocument()
-    expect(screen.getByText('Account Value')).toBeInTheDocument()
+    expect(screen.getByText('Account value')).toBeInTheDocument()
     expect(screen.getByText(/\+\$100/)).toBeInTheDocument()   // 10100 - 10000
     expect(screen.getByText(/1\.0%/)).toBeInTheDocument()
   })

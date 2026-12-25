@@ -49,9 +49,9 @@
   cursor: pointer;
 }
 .primary {
-  border: 1px solid var(--ut-gold);
-  background: var(--ut-gold);
-  color: var(--bg);
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text-bright);
 }
 .secondary {
   border: 1px solid var(--border);

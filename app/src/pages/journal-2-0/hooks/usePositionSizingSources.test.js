@@ -39,13 +39,13 @@ describe('usePositionSizingSources', () => {
   })
   // C-1: the legacy row is never handed on when no specific account is selected, whatever the reason.
   it.each([
-    ['All Accounts', { accountId: null, isAllAccounts: true }, 'all'],
+    ['All accounts', { accountId: null, isAllAccounts: true }, 'all'],
     ['the first pick not made yet', { accountId: null, isAllAccounts: false }, 'pending'],
     ['accounts still loading', { accountId: null, isLoading: true, accounts: [] }, 'pending'],
     ['accounts failed', { accountId: null, accounts: [], accountsError: new Error('500') }, 'accounts-error'],
     ['no accounts at all', { accountId: null, accounts: [] }, 'no-accounts'],
-    ['All Accounts stored, but no accounts at all', { accountId: null, isAllAccounts: true, accounts: [] }, 'no-accounts'],
-    ['All Accounts, a failed re-poll, accounts on hand', { accountId: null, isAllAccounts: true, accountsError: new Error('500') }, 'all'],
+    ['All accounts stored, but no accounts at all', { accountId: null, isAllAccounts: true, accounts: [] }, 'no-accounts'],
+    ['All accounts, a failed re-poll, accounts on hand', { accountId: null, isAllAccounts: true, accountsError: new Error('500') }, 'all'],
   ])('C-1 %s: no settings, settingsState off, accountState %s', (_name, account, state) => {
     ACCOUNT_RET = account
     const { result } = renderHook(() => usePositionSizingSources())

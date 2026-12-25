@@ -1,6 +1,6 @@
 // Final polish (the live scorecard after Tiers 3b and 4, master ae5c1e9d15): the phone Journal page measured CLS 0.1036,
 // one shift at ~1.08 s. Attributed on production at 390x844 (scratchpad ux/visual/hdrprobe.py): the account pill read
-// "All Accounts" (132 px) until the account read landed and named the account ("Default", 99 px). The Journal header's
+// "All accounts" (132 px) until the account read landed and named the account ("Default", 99 px). The Journal header's
 // row wraps, so a narrower pill pulled "Generate report" up a row, Settings and More moved, and the Today cards dropped
 // with the header. On a phone the pill now has ONE width whatever it says. jsdom lays nothing out, so this reads the
 // stylesheet; the walk that measured it is the probe above.
@@ -35,7 +35,7 @@ const decl = (b, prop) => {
 }
 
 describe('the account pill holds one width on a phone', () => {
-  it('the wrap is a fixed width (the "All Accounts" width it first paints at), and the pill fills it', () => {
+  it('the wrap is a fixed width (the "All accounts" width it first paints at), and the pill fills it', () => {
     expect(decl(phoneRule('.wrap'), 'width')).toBe('132px')
     expect(decl(phoneRule('.pill'), 'width')).toBe('100%')
   })

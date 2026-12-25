@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 
 let store
-vi.mock('../../../../hooks/usePreferences', () => ({ default: () => store, parsePref: v => v }))
+vi.mock('../../../../hooks/usePreferences', () => ({ default: () => store, parsePref: v => v, beginPrefsOp: () => ({ stale: () => false }) }))
 import useScreenerWorkspace, { SAVE_MS, UNDO_DEPTH } from '../useScreenerWorkspace'
 import { WORKSPACE_PREF, WORKSPACE_PREF_TABLET, serialize, MAX_TEXT } from '../boardModel'
 import * as old from '../../focus/board/boardModel'

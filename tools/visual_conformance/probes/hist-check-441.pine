@@ -1,0 +1,29 @@
+//@version=6
+strategy("Hist Check 441", pyramiding = 2)
+k = bar_index % 30
+if k == 2
+    strategy.entry("A", strategy.short, qty = 2)
+if k == 5
+    strategy.entry("A", strategy.short, qty = 3)
+    strategy.close("A")
+if k == 9
+    strategy.close_all()
+if k == 11
+    strategy.entry("A", strategy.short, qty = 2)
+if k == 14
+    strategy.close("A")
+    strategy.entry("A", strategy.short, qty = 3)
+if k == 17
+    strategy.close_all()
+if k == 19
+    strategy.entry("A", strategy.short, qty = 2)
+if k == 22
+    strategy.entry("B", strategy.short, qty = 4)
+    strategy.close("A")
+if k == 26
+    strategy.close_all()
+plot(strategy.position_size, title="a1")
+plot(strategy.position_avg_price, title="a2")
+plot(strategy.netprofit, title="a3")
+plot(strategy.opentrades, title="a5")
+plot(strategy.closedtrades, title="a6")

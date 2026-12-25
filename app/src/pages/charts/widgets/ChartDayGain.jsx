@@ -6,7 +6,7 @@ import styles from '../ChartsWorkspace.module.css'
 import FixedFigures, { SizerText } from './FixedFigures'
 import { rememberedShape, stickyShape } from './fixedFiguresShape'
 import { isRatioSymbol } from '../../../lib/ratioSymbol'
-import { priceDecimalsFor } from '../../../lib/priceDecimals'
+import { pairPriceDigits } from '../../../lib/cryptoPairs'
 import { sessionState } from '../../../lib/marketClock/marketClock'
 
 /**
@@ -88,7 +88,7 @@ function ChartDayGain({ sym, upOverride = null, downOverride = null, splitPct = 
     }
   }
 
-  const digits = isRatioSymbol(sym) ? priceDecimalsFor(q.price) : 2   // (QQQ/SPY near 0.93 moves in its fourth decimal)
+  const digits = pairPriceDigits(sym, q.price)   // (cents, but QQQ/SPY near 0.93 moves in its fourth decimal and a small coin far below a cent)
   const hasReg = regAbs != null && regPct != null
   const hasExt = extAbs != null && extPct != null
   const regUp = (regPct ?? 0) >= 0

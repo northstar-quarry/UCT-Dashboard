@@ -1,4 +1,5 @@
 import calendar
+import datetime
 
 import pytest
 
@@ -243,3 +244,76 @@ def test_usmfgnfp_exemption_is_the_only_one_and_is_evidenced():
           if (e.get("validation") or {}).get("plausibility_exempt")}
     assert list(ex) == ["USMFGNFP"]
     assert [x["period"] for x in ex["USMFGNFP"]] == ["1945-09-01"] and "BLS" in ex["USMFGNFP"][0]["evidence"]
+
+
+# ── a rate that moves in steps; a survey published inside its own month (2026-12-24) ──
+
+def _entry(sym):
+    from api.services.econ import registry
+    return next(e for e in registry.load_registry() if e["symbol"] == sym)
+
+
+def _days(sym, value, n, first="2026-01-02"):
+    d, out = datetime.date.fromisoformat(first), []
+    while len(out) < n:
+        if d.weekday() < 5:
+            out.append(RawObs(sym, d.isoformat(), d.isoformat(), value))
+        d += datetime.timedelta(days=1)
+    return out
+
+
+def _quiet_year(sym, old=3.75, new=4.0):
+    """The stored rate as it stood on 2026-12-09: 250 business days with ONE quarter-point step, on 2026-09-17."""
+    return [RawObs(sym, o.period_start, o.period_end, new if o.period_start >= "2026-09-17" else old)
+            for o in _days(sym, old, 400, "2025-12-15") if o.period_start <= "2026-12-09"]
+
+
+DEC24 = 1_798_113_600          # 2026-12-24 12:00Z
+
+
+@pytest.mark.parametrize("sym", ["USEFFR", "USFEDFUNDSU", "USFEDFUNDSL", "USDISCRATE", "USPRIME", "USSOFR"])
+def test_the_feds_next_quarter_point_lands_after_a_quiet_year(s, sym):
+    """The real case: the step effective 2026-12-10 was 15.5 sigma of a year with one earlier step."""
+    e = _entry(sym)
+    store_obs(s, _quiet_year(sym), sym=sym)
+    pay = [RawObs(sym, o.period_start, o.period_end, 4.25) for o in _days(sym, 0, 9, "2026-12-10")]
+    acc, reasons = va.validate_fetch(e, fr(pay), s, now=DEC24)
+    assert reasons == [] and len(acc) == 9
+    bare = {k: v for k, v in e.items() if k != "validation"}               # without the declaration: the bug
+    r = va.validate_fetch(bare, fr(pay), s, now=DEC24)[1]
+    assert r and r[0].startswith("plausibility: 1 change(s)") and "2026-12-10 at 15." in r[0]
+
+
+def test_a_step_larger_than_the_declared_one_is_still_held(s):
+    e = _entry("USFEDFUNDSU")
+    store_obs(s, _quiet_year("USFEDFUNDSU"), sym="USFEDFUNDSU")
+    big = [RawObs("USFEDFUNDSU", "2026-12-10", "2026-12-10", 5.25)]
+    assert va.validate_fetch(e, fr(big), s, now=DEC24)[1][0].startswith("plausibility:")
+    edge = [RawObs("USFEDFUNDSU", "2026-12-10", "2026-12-10", 5.0)]
+    assert va.validate_fetch(e, fr(edge), s, now=DEC24)[1] == []
+
+
+@pytest.mark.parametrize("bad", [{"max_abs": 1.0}, {"evidence": "x"}, {"max_abs": "1", "evidence": "x"},
+                                 {"max_abs": -1.0, "evidence": "x"}, {"max_abs": True, "evidence": "x"}, "1.0", None])
+def test_a_step_without_a_number_or_evidence_allows_nothing(s, bad):
+    assert va.step_limit(spec(validation={"step_moves": bad})) == 0.0
+
+
+def test_the_step_allowance_is_declared_for_the_feds_rates_only():
+    from api.services.econ import registry
+    got = {e["symbol"]: va.step_limit(e) for e in registry.load_registry() if va.step_limit(e)}
+    assert got == {k: 1.0 for k in ("USEFFR", "USFEDFUNDSU", "USFEDFUNDSL", "USDISCRATE", "USPRIME", "USSOFR")}
+
+
+def test_the_empire_survey_lands_on_its_release_day_and_no_other_running_month_does(s):
+    dec15 = 1_797_341_460                                                     # 2026-12-15 13:31Z, its release
+    e = _entry("USEMPIRE")
+    dec = RawObs("USEMPIRE", "2026-12-01", "2026-12-31", 7.0)
+    assert va.validate_fetch(e, fr([dec]), s, now=dec15)[1] == []
+    jan = RawObs("USEMPIRE", "2027-01-01", "2027-01-31", 7.0)                 # a month that has not begun
+    assert "starts after the fetch time" in va.validate_fetch(e, fr([jan]), s, now=dec15)[1][0]
+    from api.services.econ import registry
+    assert [x["symbol"] for x in registry.load_registry() if va.published_inside_period(x)] == ["USEMPIRE"]
+    cpi = _entry("USCPI")
+    r = va.validate_fetch(cpi, fr([RawObs("USCPI", "2026-12-01", "2026-12-31", 330.0)]), s, now=dec15)[1]
+    assert "ends in the future" in r[0]

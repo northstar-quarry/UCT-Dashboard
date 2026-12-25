@@ -5,7 +5,7 @@
  * renders the backend `edgeScore` composite
  *   { score, components: { winRate, profitFactor, rConsistency, tradeCount } }
  * (from `analytics.py::_edge_score`) — a big hero number, the
- * `= Win Rate × Profit Factor × R-Consistency` formula, and the 4 components,
+ * `= Win rate × Profit Factor × R-Consistency` formula, and the 4 components,
  * each through `<ConfidenceStat>` so any stat behind n<10 trades reads dimmed
  * with the "n=X, need 10" affordance (Global Constraint: confidence = 10).
  *
@@ -204,7 +204,7 @@ export default function EdgeScoreCard({ edge }) {
             —
           </span>
         )}
-        {/* One text node so the formula's "Win Rate"/"Profit Factor" wording
+        {/* One text node so the formula's "Win rate"/"Profit Factor" wording
             never collides with the ConfidenceStat component labels below. */}
         <p className={styles.formula}>
           <span className={styles.formulaEq}>=</span> Win rate × profit factor ×

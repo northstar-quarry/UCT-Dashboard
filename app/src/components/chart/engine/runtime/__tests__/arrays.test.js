@@ -190,15 +190,10 @@ describe('typed arrays in the runtime lane', () => {
       + 'plot(array.size(a) == 2 and na(array.get(a, 0)) ? 1 : 0)\n')).toEqual(all(1))
   })
 
-  it('…and for a bool before v6 the array is served, but READING its unmeasured fill stops by name', () => {
-    // ⛔ What TradingView fills a sized `bool` array with in an older script has not
-    // been measured on a chart, and a guess there is a wrong value in a
-    // member's table with nothing to catch it. ⭐ UIE PHASE 3 (M5) — so no guess is
-    // made: the elements hold `UNFILLED` (`collections.js`) and READING one stops.
-    // (⭐ ENGINE 145: a text's fill and a v6 bool's are measured, `engine145.test.js`.)
+  it('…and a bool before v6 is filled with `na` (Hist Check 265)', () => {
+    // (⭐ ENGINE 145: a text's fill and a v6 bool's, `engine145.test.js`.)
     expect(runPine('a = array.new<bool>(2)\nplot(array.size(a))\n', undefined, 5)).toEqual(all(2))
-    expect(() => runPine('a = array.new<bool>(2)\nplot(array.get(a, 0) ? 1 : 0)\n', undefined, 5))
-      .toThrow(/has not been measured/)
+    expect(runPine('a = array.new<bool>(2)\nplot(na(array.get(a, 0)) ? 2 : array.get(a, 0) ? 1 : 0)\n', undefined, 5)).toEqual(all(2))
   })
 
   it('a non-array operand is refused BY NAME AND POSITION, at the VM', () => {
@@ -213,15 +208,14 @@ describe('typed arrays in the runtime lane', () => {
     // ⛔⛔ `array.new<float>` and `array.new<int>` are the same NAME and
     // different programs. Interning the op table by name alone gives the second
     // one the FIRST one's element type — found by a mutation run, and invisible
-    // to every other case here because none used two types at once. The sized
-    // `<bool>` fill must still refuse its READ even though a `<float>` one preceded
-    // it, whose `na` fill is read freely.
+    // to every other case here because none used two types at once. A sized v6
+    // `<bool>` list holds false even though a `<float>` one, which holds `na`, came before it.
     expect(runPine('a = array.new<float>(1)\nb = array.new<bool>(1)\n'
       + 'plot(na(array.get(a, 0)) ? array.size(a) + array.size(b) : 0)\n')).toEqual(all(2))
-    expect(() => runPine(
+    expect(runPine(
       'a = array.new<float>(1)\n'
       + 'b = array.new<bool>(1)\n'
-      + 'plot(array.get(b, 0) ? 1 : 0)\n', undefined, 5)).toThrow(/has not been measured/)
+      + 'plot(na(array.get(a, 0)) ? array.includes(b, false) ? 1 : 0 : -1)\n')).toEqual(all(1))
   })
 
   it('CONTROL: a void call cannot be used as a VALUE', () => {

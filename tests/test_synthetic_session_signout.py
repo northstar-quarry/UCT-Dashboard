@@ -50,6 +50,10 @@ ENV_HYDRATION_ONLY = {
     "scripts/proofs/switch-rig/pair.py": "hands each sweep.mjs it starts ONE bench account's login in that child's environment; "
                                          "never signs in (the sweep signs in and out through speed-rig/launch.mjs, and pair.py "
                                          "signs out, from its profile, any session a dead sweep left: signout.mjs)",
+    "scripts/proofs/speed-rig/lane.py": "names the credentials only to take their values OUT of a run's files (the scrub and "
+                                        "its self-check); never signs in",
+    "scripts/proofs/speed-rig/rig.mjs": "names the credentials only to take their values OUT of what it prints and writes; "
+                                        "signs in and out through speed-rig/launch.mjs",
 }
 
 _SANDBOX = "signs in only as a throwaway @local.dev account on a loopback sandbox it (or its launcher) owns"
@@ -307,7 +311,8 @@ def test_NON_VACUITY_the_scan_sees_the_tools_it_governs():
     must_see = {"tools/hub_nav_smoke.py", "tools/smoke_reset.py", "tools/smoke_login_link.py",
                 "tools/notebook_personal_api_walk.py", "tools/flow_cold_paint_rig.py",
                 "tools/t12_smoke_runner.py", "tools/resolve_client_error.mjs",
-                "scripts/rth-preflight.ps1"}
+                "scripts/rth-preflight.ps1", "scripts/proofs/speed-rig/launch.mjs",
+                "scripts/proofs/speed-rig/whoami.py"}
     assert must_see <= set(triggered), sorted(must_see - set(triggered))
     assert len(triggered) >= 70, len(triggered)
 

@@ -1,0 +1,44 @@
+//@version=6
+indicator("Hist Check 378", overlay = true)
+// a plain name given a label on every bar, and two more labels a bar
+l = label.new(bar_index, close, "a")
+label.new(bar_index, high, "b")
+label.new(bar_index, low, "c")
+int c0 = array.size(label.all)
+if bar_index == last_bar_index
+    label.new(bar_index, low - 1, "x")
+int c1 = array.size(label.all)
+if bar_index == last_bar_index
+    label.new(bar_index, low - 2, "x")
+int c2 = array.size(label.all)
+if bar_index == last_bar_index
+    label.new(bar_index, low - 3, "x")
+int c3 = array.size(label.all)
+if bar_index == last_bar_index
+    label.new(bar_index, low - 4, "x")
+int c4 = array.size(label.all)
+if bar_index == last_bar_index
+    label.new(bar_index, low - 5, "x")
+int c5 = array.size(label.all)
+if bar_index == last_bar_index
+    label.new(bar_index, low - 6, "x")
+int c6 = array.size(label.all)
+if bar_index == last_bar_index
+    label.new(bar_index, low - 7, "x")
+int c7 = array.size(label.all)
+if bar_index == last_bar_index
+    label.new(bar_index, low - 8, "x")
+int c8 = array.size(label.all)
+if bar_index == last_bar_index
+    label.new(bar_index, low - 9, "x")
+int c9 = array.size(label.all)
+plot(c0, "a after 0")
+plot(c1, "b after 1")
+plot(c2, "c after 2")
+plot(c3, "d after 3")
+plot(c4, "e after 4")
+plot(c5, "f after 5")
+plot(c6, "g after 6")
+plot(c7, "h after 7")
+plot(c8, "i after 8")
+plot(c9, "j after 9")

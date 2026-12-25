@@ -19,7 +19,7 @@ describe('a board widget with nothing to show', () => {
     rerender(<EngineWidget card={card()} asked={{ sides: ['Short'] }} />)
     expect(screen.getByText(/Widen the range/)).toBeInTheDocument()
     rerender(<EngineWidget card={card({ sourceKey: 'notes', empty: 'No notes match.', scope: { symbol: 'NVDA' } })} asked={{ symbol: 'NVDA' }} />)
-    expect(screen.getByText('No notes match.')).toBeInTheDocument()
+    expect(screen.getByText('No notes here yet.')).toBeInTheDocument()
   })
 })
 

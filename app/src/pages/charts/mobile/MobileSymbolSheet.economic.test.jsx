@@ -39,7 +39,7 @@ describe.each([404, 401, 403])('catalogue %i', (status) => {
     render(<MobileSymbolSheet open onClose={() => {}} onPick={() => {}} economic />)
     await waitFor(() => expect(urls.some((u) => u.startsWith('/api/econ/catalog'))).toBe(true))
     await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
-    expect(chipNames()).toEqual(['All', 'Stocks', 'ETFs', 'Indices', 'Breadth', 'Ratios'])
+    expect(chipNames()).toEqual(['All', 'Stocks', 'ETFs', 'Indices', 'Crypto', 'Breadth', 'Ratios'])
     fireEvent.change(screen.getByLabelText('Search symbol'), { target: { value: 'CPI' } })
     await waitFor(() => expect(urls.some((u) => u.startsWith('/api/ticker-search'))).toBe(true))
     expect(urls.filter((u) => u.startsWith('/api/ticker-search')).every((u) => !u.includes('economic'))).toBe(true)

@@ -1,0 +1,19 @@
+//@version=6
+indicator("Hist Check 287", overlay = false)
+// a colour chosen by built-ins that keep history, in an arm or on the right of `and`
+a = ta.sma(close, 3)
+b = ta.sma(close, 8)
+c1 = ta.crossover(a, b) ? color.rgb(10, 0, 0) : ta.crossunder(a, b) ? color.rgb(20, 0, 0) : color.rgb(30, 0, 0)
+plot(color.r(c1), "a1 crossings")
+c2 = close > open ? (ta.sma(close, 3) > close ? color.rgb(1, 0, 0) : color.rgb(2, 0, 0)) : (ta.ema(close, 4) > close ? color.rgb(3, 0, 0) : color.rgb(4, 0, 0))
+plot(color.r(c2), "a2 averages in arms")
+c3 = close > open and ta.change(close) > 3 ? color.rgb(5, 0, 0) : ta.change(close, 2) > 0 and close < open ? color.rgb(6, 0, 0) : color.rgb(7, 0, 0)
+plot(color.r(c3), "a3 change")
+g() => ta.highest(close, 4) == close ? color.rgb(8, 0, 0) : color.rgb(9, 0, 0)
+c4 = close > open ? g() : color.rgb(11, 0, 0)
+plot(color.r(c4), "a4 function in an arm")
+c5 = close > open ? color.rgb(int(math.min(ta.barssince(ta.crossover(a, b)), 200)), 0, 0) : color.rgb(12, 0, 0)
+plot(color.r(c5), "a5 barssince")
+c6 = ta.crossover(a, b) ? color.red : na
+plot(na(c6) ? 1 : 0, "a6 na")
+bgcolor(ta.crossover(a, b) ? color.new(color.blue, 80) : ta.crossunder(a, b) ? color.new(color.orange, 80) : na)

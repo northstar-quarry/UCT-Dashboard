@@ -468,7 +468,7 @@ export const OUTSIDE_POPULATION_SURFACES = Object.freeze({
   // (the card alone, and the real gate offering into a first-run slot).
   'components/notebook/onboarding/TourOfferPrompt.jsx': { recipe: 'tour-offer-prompt', railFile: 'a11y/tourOffer.a11y.test.jsx' },
   'components/notebook/onboarding/TourOfferGate.jsx': { recipe: 'tour-offer-in-slot', railFile: 'a11y/tourOffer.a11y.test.jsx' },
-  // Notebook P2a: Log Trade's pre-entry checklist (dark behind the journal styles switch and the member's
+  // Notebook P2a: Log trade's pre-entry checklist (dark behind the journal styles switch and the member's
   // opt-in); rail a11y/logTradeChecklist.a11y.test.jsx.
   'components/LogTradeChecklist.jsx': { recipe: 'log-trade-checklist', railFile: 'a11y/logTradeChecklist.a11y.test.jsx' },
   // Notebook P4a: page layouts (dark behind journal_page_layouts_enabled). The Customize editor (one recipe per

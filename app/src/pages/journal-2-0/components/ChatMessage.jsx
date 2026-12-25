@@ -9,6 +9,7 @@
 import { renderMarkdown } from '../lib/coachMarkdown'
 import ChatToolChip from './ChatToolChip'
 import UIcon from '../../../components/ui/UIcon'
+import styles from './CoachWriting.module.css'
 
 import { cardText } from '../lib/compassCardText'
 
@@ -27,23 +28,15 @@ export default function ChatMessage({ message, toolResults = {}, toolSummaries =
     )
   }
 
-  const alignment = role === 'user' ? 'flex-end' : 'flex-start'
-  const bg = role === 'user' ? 'rgba(255,255,255,0.04)' : 'rgba(201,168,76,0.05)'
+  const mine = role === 'user'
   const flagged = message.metadata?.audit_passed === false
   return (
-    <div style={{ display: 'flex', justifyContent: alignment, margin: '8px 0' }}>
-      <div style={{
-        maxWidth: '80%',
-        padding: '10px 14px',
-        background: bg,
-        border: `1px solid ${role === 'user' ? 'var(--border)' : 'rgba(201,168,76,0.3)'}`,
-        borderRadius: 8,
-        lineHeight: 1.55,
-        fontSize: 13,
-      }}>
+    <div className={mine ? styles.mine : styles.theirs}>
+      <div className={styles.bubble}>
         {role === 'assistant' && (
-          <div style={{ fontSize: 10, color: 'var(--ut-gold, #c9a84c)', marginBottom: 4 }}>
-            <UIcon name="compass" size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />Compass {flagged && <span title="Some claims unverified" style={{ color: 'var(--loss, #ef4444)' }}><UIcon name="warning" size={12} style={{ verticalAlign: '-2px' }} /></span>}
+          <div className={styles.from}>
+            <UIcon name="compass" size={12} gold={false} />Compass
+            {flagged && <span className={styles.unsure}>Some claims unverified</span>}
           </div>
         )}
         {message.content && (

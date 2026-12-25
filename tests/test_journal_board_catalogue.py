@@ -97,3 +97,11 @@ def test_the_boards_range_and_filter_bar_reach_every_widget_that_follows_them(co
         else:                                   # a source with no side says nothing was applied
             assert "scope" not in p, c["key"]
     assert {"closed_trades", "trading_days"} <= seen           # both branches above were taken
+
+
+def test_the_name_of_an_empty_group_fits_a_narrow_card():
+    """A bar chart on a tablet gives a row's name about 117 px: "No mistake tagged" (17 letters) is the longest that is
+    drawn whole. "No regime recorded" was cut on three cards of the Market board, under a title that says regime."""
+    labels = {f.none_label for s in wsources.SOURCES.values() for f in s.fields.values() if f.none_label}
+    assert "No regime" in labels
+    assert [t for t in sorted(labels) if len(t) > 17] == []

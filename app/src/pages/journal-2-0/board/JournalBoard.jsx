@@ -93,7 +93,8 @@ function WidgetFrame({ w, card, hush = false, view, edit, movable = false, api, 
   // The frame's own look (widgetLook.js). While moving on a tablet the title bar is always there: it is the drag handle.
   const frame = lookOf(def?.part ? 'part' : 'number', w.opts)
   const tabbed = slot && slot.tabs.length > 1
-  const bare = frame.head === false && !edit && !tabbed && !floating
+  // On a phone its buttons are always out and there is no spare room beside the content: they lay over the figures.
+  const bare = frame.head === false && !edit && !tabbed && !floating && !phone
   // Its own colours and layout (widgetColours.js): CSS variables on the card, data-dn-* for the shared look sheet.
   const ownLook = frameLook(w.opts)
   const grip = movable && !phone && !floating
@@ -229,7 +230,11 @@ function useRowHeight(ref, fit, rows, gap, boardId) {
     const measure = () => {
       if (tall && document.documentElement.hasAttribute('data-keyboard-open')) return
       const bar = tall ? document.querySelector('[data-app-tabbar]')?.offsetHeight || 0 : 0
-      setHeight(fitRowHeight(window.innerHeight - bar - topOf(el) - gap, rows, gap, tall ? ROW_H : 0))
+      // The page keeps a gutter of its own under the board: leaving less made every full-screen board a few px too tall,
+      // so the wheel nudged the whole page.
+      const page = el.closest('[data-boards]')
+      const foot = Math.max(gap, (page && parseFloat(getComputedStyle(page).paddingBottom)) || 0)
+      setHeight(fitRowHeight(window.innerHeight - bar - topOf(el) - foot, rows, gap, tall ? ROW_H : 0))
     }
     measure()
     window.addEventListener('resize', measure)

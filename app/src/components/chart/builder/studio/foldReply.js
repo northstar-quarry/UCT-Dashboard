@@ -32,6 +32,18 @@ const ALWAYS = /\?\s*$|^(?:On the (?:last|newest)|UCT['’]s (?:check|data)|Chec
  *  view said why. A sentence that says the newest one's date, that nothing is in view, or to scroll back is shown like
  *  UCT's own lines. */
 const WHERE = /\b(?:newest|latest|most recent|last)\b[^.]{0,90}\b(?:is|are|was|were|came|fired|falls?|sits?) (?:on|in|from|at|back in) (?:\d{1,2} |(?:early |late |mid-?)?(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)|(?:19|20)\d\d)|\bscroll(?:ing)? (?:back|left)\b|\b(?:nothing|none|no \w+(?: \w+)?) (?:(?:is|are|shows?|appears?|falls?) )?(?:in|on) (?:view|screen|the (?:current|visible|default) (?:view|window|range))\b|\boff[- ]screen\b|\b(?:out of|outside|off|beyond|below|above) the (?:visible|current) (?:view|price (?:range|scale)|range|scale)\b/i
+/** ⭐⭐ (2026-12-23, capability N288, three samples of one candidate: graded every time) WHAT THE BUILD SHIPS WITH IS NEVER ONE
+ *  PRESS AWAY. "The 2022, 2024 and 2026 election weeks come preloaded as events 1 to 3" and "Slots 4 to 10 stay off until
+ *  named" stood under "More about this", so the reply in view never said what was preloaded, nor that the member enters
+ *  their own. A sentence that says what the build comes preloaded / prefilled with, or where the member's own values go
+ *  ("for your own events", "until you type your own", "stays off until named"), is shown like UCT's own lines.
+ *  ⛔ Narrow: those words only (not "preset" alone, not "with your own trend read"), one sentence and not a list, and at
+ *  most `SHIPS_LONG` characters; it counts against the room like any sentence the writer wrote. Over 35,830 stored first
+ *  replies it names 21 sentences: 19 say what an event planner was preloaded with or which slots wait for the member, one
+ *  says a default stands until the member types their own, and one is a question (shown anyway). It changes the fold of 2. */
+const SHIPS_WITH = /\b(?:pre-?loaded|pre-?filled|pre-?populated)\b|\bpre-?set (?:with|to)\b|\bfills? (?:slots?|rows?|events?) \d|\b(?:enter|add|type|put|set|name|for) your own\b|\b(?:stays?|are|is|remains?) (?:off|empty|blank|unused) until (?:you )?(?:name|fill|enter|set|give|type)/i
+const SHIPS_LONG = 240
+export const shipsWith = (s) => SHIPS_WITH.test(s) && s.trim().length <= SHIPS_LONG && oneSentence(s)
 /** What the member must know: what was chosen for them, what stands in for what, and where it does not work. */
 const MUST_KNOW = /\bI (?:read|used|assumed|chose|took|set|counted|kept|left|can['’]t|could)\b|\byou (?:didn['’]t|did not|gave)\b|\b(?:does not|doesn['’]t) (?:show|hold|include|work)\b|\bmay (?:not match|differ)\b|\bstands? in for\b|\bestimated?\b|\bworks? (?:only )?on\b|\bonly (?:on|the newest|works|while|when)\b|\bnot (?:a live|drawn|available|the)\b|\bin the settings\b|\bcan change until\b/i
 
@@ -235,6 +247,8 @@ export function foldReply(reply, above = 0, ask = '') {
   // and the check's line in view (some 400 characters), the sentence saying what the arrows and boxes mean was folded
   // (dev ask K031), and "only in the folded text" is the largest complaint about replies.
   parts.forEach((s, i) => { if (ALWAYS.test(s.trim()) || WHERE.test(s)) keep.add(i) })
+  // (2026-12-23) ... and what the build ships with, or where the member's own values go (`SHIPS_WITH`), in its room
+  parts.forEach((s, i) => { if (shipsWith(s)) take(i) })
   const fixed = new Set(keep)
   // ⭐⭐ (2026-12-16) WHAT WAS ASKED FOR COMES FIRST: while a named thing is in no shown sentence, the sentence that names the most of
   // them is shown (the first, between equals), up to `ASKED_ROOM`

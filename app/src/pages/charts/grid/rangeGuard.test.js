@@ -89,3 +89,38 @@ describe('viewMostlyBars', () => {
     expect(viewMostlyBars({ from: 1, to: 2 }, 0)).toBe(false)
   })
 })
+
+// ── Exact pan sync (owner 2026-12-21) ──
+import { relativeView, anchorIndex, followLogical, sameLogical } from './rangeGuard'
+
+describe('exact pan sync: same-timeframe charts copy the exact movement', () => {
+  const days = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18']
+  const timeAt = (i) => days[i]
+
+  it('a view is sent as bars from the newest bar, including the empty axis past it', () => {
+    expect(relativeView({ from: 2, to: 9 }, 5)).toEqual({ from: -2, to: 5 })
+    expect(relativeView(null, 5)).toBeNull()
+    expect(relativeView({ from: 0, to: 3 }, 0)).toBeNull()
+  })
+
+  it('a follower lands on the same offsets from its own bar at the sender\'s newest bar time', () => {
+    expect(followLogical({ anchor: '2026-12-18', rel: { from: -2, to: 5 } }, 5, timeAt)).toEqual({ from: 2, to: 9 })
+    // the follower's newest bar is a day older: the anchor still lands on the same DATE
+    expect(followLogical({ anchor: '2026-12-17', rel: { from: -3, to: 1 } }, 5, timeAt)).toEqual({ from: 0, to: 4 })
+    // the anchor falls after the follower's last bar: it is placed on its last bar at or before it
+    expect(anchorIndex('2026-12-25', 5, timeAt)).toBe(4)
+  })
+
+  it('a follower that cannot place the anchor keeps its own view', () => {
+    expect(anchorIndex('2026-01-01', 5, timeAt)).toBe(-1)
+    expect(followLogical({ anchor: '2026-01-01', rel: { from: -2, to: 5 } }, 5, timeAt)).toBeNull()
+    expect(followLogical({ anchor: '2026-12-18', rel: null }, 5, timeAt)).toBeNull()
+    expect(followLogical({ anchor: '2026-12-18', rel: { from: 3, to: 3 } }, 5, timeAt)).toBeNull()
+  })
+
+  it('a view it just landed on is recognised as its own (no echo)', () => {
+    expect(sameLogical({ from: 1, to: 2 }, { from: 1.004, to: 2 })).toBe(true)
+    expect(sameLogical({ from: 1, to: 2 }, { from: 1.5, to: 2 })).toBe(false)
+    expect(sameLogical(null, { from: 1, to: 2 })).toBe(false)
+  })
+})

@@ -198,7 +198,7 @@ export function ensureTickerUniverse({ fetchImpl } = {}) {
 // typed BTCUSD was "no ticker": nothing was asked before Enter, and every coin's first chart waited out the whole trip
 // (82 ms of network under a 3 ms answer). Its shape says it whole (lib/cryptoPairs isPairShaped, restated so this module
 // pulls in no price reader): no list needed, and none of its prefixes match.
-const PAIR = /^[A-Z0-9]{3,20}USD$/
+const PAIR = /^[A-Z0-9]{2,20}USD$/
 
 /** Is `text` a ticker of the universe, or a coin's pair? true / false, or null while no list is held (the caller decides as
  *  before). */

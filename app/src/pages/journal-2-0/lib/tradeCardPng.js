@@ -15,7 +15,7 @@
 // the shared Journal 2.0 formatters, which render "—" for null/NaN, so a trade
 // missing pnl / setup / dates never throws or draws "undefined".
 
-import { money, moneySigned, percent, rMultiple, dateShort } from '../../../lib/journal-2-0'
+import { money, moneySigned, percent, rMultiple, dateWord } from '../../../lib/journal-2-0'
 
 // Shareable OG-ish 1200×630.
 const W = 1200
@@ -94,7 +94,7 @@ function drawCard(ctx, trade) {
     font: `700 22px ${FACE}`,
     color: GOLD,
   })
-  drawText(ctx, `Closed ${dateShort(t.exitDate)}`, W - PAD, 50, {
+  drawText(ctx, `Closed ${dateWord(t.exitDate, null)}`, W - PAD, 50, {
     font: `500 18px ${FACE}`,
     color: MUTED,
     align: 'right',

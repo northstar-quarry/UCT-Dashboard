@@ -145,8 +145,10 @@ plot(stoch(x, 1, 2, 3))
     expect(b[7]).toBe(BARS[7].c + 6)
   })
 
-  it('a named argument refuses by name', () => {
-    expect(refusalOf(5, `${state('x', 'close')}plot(ta.cum(source = x))\n`).guard).toBe('runtime:builtin-args')
+  it('⭐ ENGINE 150: by its argument\'s name it is the same total; a name it does not have refuses', () => {
+    const [named, plain] = run(5, `${state('x', 'close')}plot(ta.cum(source = x))\nplot(ta.cum(x))\n`)
+    same(named, plain, 'cum(source = x)')
+    expect(refusalOf(5, `${state('x', 'close')}plot(ta.cum(sauce = x))\n`).guard).toBe('runtime:builtin-args')
   })
 })
 
@@ -350,11 +352,14 @@ describe('⭐⭐ W4 T10 — ta.stoch over values the run computes', () => {
     same(b, a, 'scale invariance')
   })
 
-  it('v4 spells it bare `stoch(c, h, l, n)`; a length below 1 or a named argument refuses', () => {
+  it('v4 spells it bare `stoch(c, h, l, n)`; a length below 1 or a name it does not have refuses', () => {
     const [out] = run(4, `${state('c', 'close')}plot(stoch(c, high, low, 7))\n`)
     same(out, pureLane(5, 'ta.stoch(close, high, low, 7)'), 'v4 stoch')
     expect(refusalOf(5, `${state('c', 'close')}plot(ta.stoch(c, high, low, 0))\n`).guard).toBe('runtime:builtin-args')
-    expect(refusalOf(5, `${state('c', 'close')}plot(ta.stoch(c, high, low, length = 5))\n`).guard).toBe('runtime:builtin-args')
+    // ⭐ ENGINE 150: named, it is the same value
+    const [named] = run(5, `${state('c', 'close')}plot(ta.stoch(c, high, low, length = 7))\n`)
+    same(named, out, 'stoch(length = 7)')
+    expect(refusalOf(5, `${state('c', 'close')}plot(ta.stoch(c, high, low, len = 7))\n`).guard).toBe('runtime:builtin-args')
   })
 })
 

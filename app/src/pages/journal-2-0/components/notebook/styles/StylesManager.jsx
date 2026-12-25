@@ -191,7 +191,7 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
   const [renaming, setRenaming] = useState(null)        // { id, name }
   const [confirmKind, setConfirmKind] = useState(null)  // id of the kind a Delete is waiting on
   // Focus ENTERS the dialog through its first tabbable control (the Sheet's Close button, as the
-  // Keyboard Shortcuts dialog does), so NVDA says "Journal styles dialog": focused on the Sheet's panel
+  // Keyboard shortcuts dialog does), so NVDA says "Journal styles dialog": focused on the Sheet's panel
   // itself it spoke the name with no role (NVDA row 28, 2026-10-14, production). NOT the title heading:
   // a tabIndex=-1 element is outside useFocusTrap's list, so a first Shift+Tab escaped the modal. The
   // Sheet only focuses its panel when nothing inside already has focus, so this wins its frame.

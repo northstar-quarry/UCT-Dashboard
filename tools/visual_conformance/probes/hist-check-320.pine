@@ -1,0 +1,14 @@
+//@version=6
+indicator("Hist Check 320", overlay = false)
+// What `timenow` reads inside a request, beside the chart's own reading of it (a1). In seconds, on every bar.
+//   b1, b2  another timeframe of this symbol: the last finished week, and the week in progress
+//   b3      another symbol, the chart's timeframe
+//   b4      a shorter timeframe of this symbol
+// The question: the same instant as a1 on every bar, or the time of the newest bar that is read?
+plot(timenow / 1000, "a1 chart")
+plot(request.security(syminfo.tickerid, "W", timenow) / 1000, "b1 week")
+plot(request.security(syminfo.tickerid, "W", timenow, lookahead = barmerge.lookahead_on) / 1000, "b2 week, ahead")
+plot(request.security("AMEX:SPY", timeframe.period, timenow) / 1000, "b3 other symbol")
+s = request.security_lower_tf(syminfo.tickerid, "60", timenow)
+plot(array.size(s) > 0 ? array.last(s) / 1000 : na, "b4 hours")
+plot(last_bar_time / 1000, "c1 last_bar_time")

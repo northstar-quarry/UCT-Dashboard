@@ -42,10 +42,11 @@ import { useFeatureFlag } from '../featureFlags'
 // hidden (ruling P4a-T9-R2): one builder, one renderer, so the two can never read differently.
 import CoachRows from './CoachRows'
 import { lockItems, COMPASS_ROUTE } from './coachLock'
+import { dateWord } from '../../../lib/journal-2-0'
 import styles from './CoachStrip.module.css'
 
 // Nudge snooze — SHARE the exact localStorage key family NudgesBanner uses so a
-// snooze on Today also silences the Open Positions strip (and vice-versa).
+// snooze on Today also silences the Open positions strip (and vice-versa).
 const SNOOZE_MS = 60 * 60 * 1000 // 1 hour
 const NUDGE_SNOOZE_PREFIX = 'uct.j2.nudges.dismissed.'
 
@@ -205,7 +206,7 @@ export default function CoachStrip({ accountId: accountIdProp }) {
         sev: 'warning',
         icon: 'warning',
         label: 'Broker connection',
-        message: `Your ${brokenBroker} connection needs re-auth — trades may be stale.`,
+        message: `Your ${brokenBroker} connection needs re-auth. Trades may be out of date.`,
         to: ACCOUNTS,
         openLabel: 'Reconnect',
       })
@@ -219,7 +220,7 @@ export default function CoachStrip({ accountId: accountIdProp }) {
         sev: 'warning',
         icon: 'edit',
         label: 'Needs a setup tag',
-        message: `${reviewTotal} broker-imported ${reviewTotal === 1 ? 'item needs' : 'items need'} a setup tag — add one to start journaling ${reviewTotal === 1 ? 'it' : 'them'}.`,
+        message: `${reviewTotal} broker-imported ${reviewTotal === 1 ? 'item needs' : 'items need'} a setup tag. Add one to start journaling ${reviewTotal === 1 ? 'it' : 'them'}.`,
         to: TRADES_CLOSED,
         openLabel: 'Tag in Trade Journal',
         action: {
@@ -261,7 +262,7 @@ export default function CoachStrip({ accountId: accountIdProp }) {
           kind: 'nudge',
           sev: 'warning',
           icon: 'clock',
-          message: `${staleCount} position${staleCount === 1 ? '' : 's'} held ${T.staleDays}+ days with no notes — review these.`,
+          message: `${staleCount} position${staleCount === 1 ? '' : 's'} held ${T.staleDays}+ days with no notes. Review these.`,
           to: TRADES_OPEN,
           openLabel: 'Review positions',
           action: { label: 'Snooze 1h', ariaLabel: 'Snooze stale-positions nudge', onClick: () => snoozeNudge('stale') },
@@ -279,7 +280,7 @@ export default function CoachStrip({ accountId: accountIdProp }) {
         sev: 'info',
         icon: 'compass',
         label: 'Compass recap',
-        message: day ? `Compass wrapped the ${day} session — read it.` : 'Compass wrapped your last session — read it.',
+        message: day ? `Compass wrote up ${dateWord(day)}.` : 'Compass wrote up your last session.',
         to: COMPASS,
         openLabel: 'Read recap',
         onOpen: markThisViewed,

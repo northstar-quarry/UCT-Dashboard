@@ -75,6 +75,7 @@
 // would be a fabrication, and it is the kind a competitor can disprove in one
 // screenshot.
 
+import { CLOCK_NOW } from '../../indicators.js'
 import { CALL_EXPANSIONS } from './callExpansions.js'
 import { roundToMintickTree } from './tickRound.js'
 import { TABLE, NODE_TYPES, parseFormula, astHash, sameCanonicalTree, isPointwise, TICKER_SHAPE, BAR_READERS, barReadersOf, RECURRENCES , hostAdmissible } from './parse.js'
@@ -729,7 +730,7 @@ const DAILY_EXPRESSION_STATEFUL = new Set(['ta.ema', 'ema', 'ta.rma', 'rma', 'ta
   'ta.obv', 'ta.valuewhen', 'valuewhen', 'ta.barssince', 'barssince', 'fixnan'])
 /** The long periods a daily chart's requests may name too, said beside `servableTimeframesText`. */
 const LONG_PERIODS_TEXT = ` (and ${REQUEST_LONG_PERIODS.map((c) => `\`${c}\``).join(', ')})`
-const PINE_TF_SPELLING = Object.freeze({
+export const PINE_TF_SPELLING = Object.freeze({
   '1': '1', '1M': 'M', '1W': 'W', '5': '5', '15': '15', '30': '30',
   '60': '60', '1H': '60', '240': '240', '4H': '240',
   D: 'D', '1D': 'D', W: 'W', M: 'M',
@@ -808,7 +809,8 @@ export const barsBackOf = (node) => {
   if (!node || node.type !== 'call' || (node.name !== 'time' && node.name !== 'time_close')) return null
   const named = (node.args || []).findIndex((a) => a && a.name === 'bars_back')
   // Pine's reference lists `time(timeframe, bars_back, timeframe_bars_back)` beside the session form, so a number standing second
-  // is the bars back (a session is a text). A third argument asks for bars of the other timeframe: not read.
+  // is the bars back (a session is a text). A third argument asks for bars of the other timeframe
+  // (`pineRuntimeFrontend.js::barsBackPlanOf`).
   const second = named < 0 && node.args && node.args.length === 2 && node.args[1] && !node.args[1].name ? node.args[1].value : null
   const at = second && second.type === 'number' ? 1 : named
   const v = at < 0 ? null : node.args[at].value
@@ -917,6 +919,11 @@ export function timeframeIsSeconds(code) {
 export function timeframeIsDwm(code) {
   if (!TF_CODES.has(code)) return null
   return isMinuteCode(code) || isSecondsCode(code) ? 0 : 1
+}
+
+/** ⭐ ENGINE 149 — `timeframe.isticks`: false on every timeframe this engine holds (none is made of ticks; `hist-check-396` b2). */
+export function timeframeIsTicks(code) {
+  return TF_CODES.has(code) ? 0 : null
 }
 
 /** `timeframe.in_seconds(<code>)`, or `null` when the code is not one this engine
@@ -1089,6 +1096,20 @@ const TICKER_CHART_TYPES = Object.freeze({
 
 /** ⭐ e97 U1 — `ticker.modify`'s positional parameters, Pine's reference order. */
 const REQUEST_TICKER_MODIFY_ARGS = Object.freeze(['tickerid', 'session', 'adjustment', 'backadjustment', 'settlement_as_close'])
+
+/** The sessions our bars are: the regular one, and the chart's own (this engine's charts are the regular session's). */
+const REGULAR_SESSIONS = new Set(['session.regular', 'syminfo.session'])
+
+/** A `ticker.*` call's arguments by their names in `order`, or null where one has no place there (or two have the same). */
+const tickerArgsOf = (node, order) => {
+  const out = {}
+  for (const [i, a] of (node.args || []).entries()) {
+    const name = a && (a.name || order[i])
+    if (!name || !order.includes(name) || own(out, name) || a.value === undefined) return null
+    out[name] = a.value
+  }
+  return out
+}
 
 /** ⭐ e97 U1 — WHAT A `request.*` CALL THAT IS NOT `request.security` READS, naming its own arguments, for the
  *  refusal of one this door holds no node for (`request.economic`, `request.quandl`, `request.currency_rate`,
@@ -2195,6 +2216,7 @@ export const BUILTIN_TIMEFRAME_SCALAR = Object.freeze({
   'timeframe.isminutes': timeframeIsMinutes,
   'timeframe.isseconds': timeframeIsSeconds,
   'timeframe.isdwm': timeframeIsDwm,
+  'timeframe.isticks': timeframeIsTicks,
 })
 
 /** The `timeframe.*` names that arrive as CALLS. Their arity and their argument
@@ -2690,7 +2712,7 @@ function pivotAtConfirmation(name, args) {
 /** The sole argument of `year(timenow)` and its four siblings, resolved to an
  *  AST node: `true` only when it is the bare identifier `timenow` — which
  *  `PINE_TO_CLOCK_SPELLING` has already rewritten to `{type:'series',
- *  name:'lastbartime'}` by the time this door sees it, since argument
+ *  name:'nowtime'}` by the time this door sees it, since argument
  *  resolution runs before `BUILTIN_CALL_TREE` dispatch.
  *  ⚰️ This said `year(time)` "can never arrive here at all" because bare `time`
  *  refuses at `PINE_CLOCK_MISMATCH`. That stopped being true on 2026-09-23, when
@@ -2698,18 +2720,21 @@ function pivotAtConfirmation(name, args) {
  *  (`PINE_CLOCK_TRANSFORM`) — `year(time)` then arrived and refused as "that
  *  argument". It is now its own identity: see `isPineBarTime` below. */
 // (in a script that declares a version it arrives in Pine's milliseconds, as `time` does: asked of the transform, as `isPineBarTime` is)
-const isLastBarTime = (node) => !!node && ((node.type === 'series' && node.name === 'lastbartime')
-  || JSON.stringify(node) === JSON.stringify(PINE_CLOCK_TRANSFORM.timenow()))
+// `last_bar_time` is the newest bar's own time, `timenow` the moment of the calculation: each has its five calendar columns.
+const isClockInstant = (leaf, pineName) => (node) => !!node && ((node.type === 'series' && node.name === leaf)
+  || JSON.stringify(node) === JSON.stringify(PINE_CLOCK_TRANSFORM[pineName]()))
+const isLastBarTime = isClockInstant('lastbartime', 'last_bar_time')
+const isTimenow = isClockInstant('nowtime', 'timenow')
 
 /** The five clock fields Pine spells both as a bare global and as a
  *  one-argument function of a timestamp, for the ONE timestamp this door
- *  resolves — `timenow` — see `isLastBarTime` and the `BUILTIN_CALL_TREE`
+ *  resolves — `timenow` — see `isTimenow` and the `BUILTIN_CALL_TREE`
  *  entries below. Consulted a second time in `resolveTableCall` to name the
  *  declined argument shapes specifically (`time[1]`, `time`, a computed
  *  timestamp), rather than falling through to the generic "maps to nothing"
  *  refusal. `dayofweek` is deliberately absent: measured against the real
  *  committed corpus 2026-09-20, no script calls `dayofweek(timenow)`, and the
- *  table has no `lastbardayofweek` column. (Its `(time)` form IS served — see
+ *  table has no `nowdayofweek` column. (Its `(time)` form IS served — see
  *  `BAR_TIME_IDENTITY_FIELDS` below.) */
 const CLOCK_IDENTITY_FIELDS = new Set(['year', 'month', 'dayofmonth', 'hour', 'minute'])
 
@@ -2739,12 +2764,13 @@ const BAR_TIME_IDENTITY_FIELDS = new Set(['year', 'month', 'dayofmonth', 'dayofw
 const isPineBarTime = (node) => !!node
   && JSON.stringify(node) === JSON.stringify(PINE_CLOCK_TRANSFORM.time())
 
-/** The one-argument clock-field call, resolved: `timenow` → the `lastbar*`
- *  field (five fields; `dayofweek` has no `lastbar` column), the bar's own
+/** The one-argument clock-field call, resolved: `timenow` → the `now*` field and
+ *  `last_bar_time` → the `lastbar*` field (five fields each; `dayofweek` has no such column), the bar's own
  *  `time` → the bare field (six), anything else → `null`, which the caller's
  *  named refusal turns into a sentence rather than a guess. */
 const clockFieldAt = (field, a) => {
   if (a.length !== 1) return null
+  if (CLOCK_IDENTITY_FIELDS.has(field) && isTimenow(a[0])) return cSeries(`now${field}`)
   if (CLOCK_IDENTITY_FIELDS.has(field) && isLastBarTime(a[0])) return cSeries(`lastbar${field}`)
   if (BAR_TIME_IDENTITY_FIELDS.has(field) && isPineBarTime(a[0])) return cSeries(field)
   return null
@@ -3014,9 +3040,9 @@ export const BUILTIN_CALL_TREE = Object.freeze({
   // five calendar values two ways: a bare global (`year`) reads THIS bar's
   // own value, and a one-argument function form (`year(timestamp)`) reads
   // the value AT a named instant. When that instant is `timenow` — already
-  // rewritten to `lastbartime` by the time this door sees it — the call is
-  // an IDENTITY onto the `lastbarYYY` clock field this table already
-  // declares (`indicators.js::CLOCK_LASTBAR_TIME`), exactly as `tr(false)`
+  // rewritten to `nowtime` by the time this door sees it — the call is
+  // an IDENTITY onto the `nowYYY` clock field this table already
+  // declares (`indicators.js::CLOCK_NOW`), exactly as `tr(false)`
   // above is an identity onto `BUILTIN_SERIES_TREE.tr()`.
   // ⛔ ANY OTHER ARGUMENT DECLINES TO `null` RATHER THAN BEING GUESSED AT —
   // `resolveTableCall`'s own `CLOCK_IDENTITY_FIELDS` block names the
@@ -3741,11 +3767,18 @@ export function legacyCarryStatements(stmts, version) {
   })
 }
 
-export function legacyBarIndexTokens(tokens, version, v1Declared = false) {
+/** ⭐⭐ ENGINE 150 — THE NAMES PINE 1 TO 3 HAD FOR `bar_index`, `syminfo.ticker` AND `syminfo.tickerid` (Pine's own migration guide to v4). A script
+ *  that gives such a name a value of its own keeps it, everywhere it stands. (`tickerid(prefix, ticker)` is a call, and stays one.) */
+const LEGACY_NAMES = Object.freeze([['n', 'bar_index'], ['ticker', 'syminfo.ticker'], ['tickerid', 'syminfo.tickerid']])
+export function legacyNameTokens(tokens, version, v1Declared = false) {
+  return LEGACY_NAMES.reduce((toks, [was, is]) => legacyBarIndexTokens(toks, version, v1Declared, was, is), tokens)
+}
+
+export function legacyBarIndexTokens(tokens, version, v1Declared = false, was = 'n', is = 'bar_index') {
   // ⛔ A SOURCE WITH NO PRAGMA is v1 Pine only when it declares itself (`study(`): otherwise it is the
   // formula box, whose vocabulary has no `n` (`pineV1Declared`)
   if (version !== null && version !== undefined ? version > 3 : !v1Declared) return tokens
-  const isN = (t) => !!t && t.kind === 'ident' && t.value === 'n'
+  const isN = (t) => !!t && t.kind === 'ident' && t.value === was
   const isP = (t, v) => !!t && t.kind === 'punct' && t.value === v
   const closesThen = (k, open, close, then) => {
     let depth = 0
@@ -3771,7 +3804,7 @@ export function legacyBarIndexTokens(tokens, version, v1Declared = false) {
     if ((isP(next, ',') || isP(next, ']')) && closesThen(k, '[', ']', ['=', ':='])) return tokens
   }
   if (!any) return tokens
-  return tokens.map((t) => (isN(t) ? { ...t, value: 'bar_index', legacyName: 'n' } : t))
+  return tokens.map((t, k) => (isN(t) && !(was !== 'n' && isP(tokens[k + 1], '(')) ? { ...t, value: is, legacyName: was } : t))
 }
 
 export function lexPine(src) {
@@ -4032,7 +4065,7 @@ export function lexPine(src) {
   // either lane's parser.
   const typed = stripTypeArguments(tokens)
   const v1Declared = pineV1Declared(typed, version)
-  return { tokens: pineSpellingTokens(legacyBarIndexTokens(typed, version, v1Declared), version, v1Declared), indents, version, v1Declared, lines, rawOffsetMap }
+  return { tokens: pineSpellingTokens(legacyNameTokens(typed, version, v1Declared), version, v1Declared), indents, version, v1Declared, lines, rawOffsetMap }
 }
 
 // --------------------------------------------------------------------------- //
@@ -6132,7 +6165,8 @@ export function pineConstIntValue(node, lookup, ctx, depth = 0) {
       else if (node.op === '*') v = a * b
       else if (b === 0) return null
       else if (node.op === '%') v = a - b * Math.trunc(a / b)
-      else if (!constIntDivisionTruncates(version)) return null
+      // ⭐ ENGINE 149 — judged at the `/` itself: a v5 library's `34 / 60` is 0 inside a v6 script too (`versionAt`)
+      else if (!constIntDivisionTruncates(versionAt(node.tok, version))) return null
       else v = Math.trunc(a / b)
       return Number.isSafeInteger(v) ? v + 0 : null
     }
@@ -6374,7 +6408,7 @@ function lowerTfCodesHeld(t) {
  *  never restated, so a new volume function is withheld the day it is added. Over-declares, never under. */
 const readsVolume = (name) => own(TABLE.functions, name) && /\bvolume\b/i.test(JSON.stringify(TABLE.functions[name]))
 const LOWER_TF_EXTENT_LEAVES = new Set(['barindex', 'lastbarindex', 'lastbartime', 'lastbaryear',
-  'lastbarmonth', 'lastbardayofmonth', 'lastbarhour', 'lastbarminute', 'islast', 'isfirst',
+  'lastbarmonth', 'lastbardayofmonth', 'lastbarhour', 'lastbarminute', ...CLOCK_NOW, 'islast', 'isfirst',
   'isrealtime', 'isconfirmed', 'ishistory', 'islastconfirmedhistory', 'isnew'])
 
 /** ⭐⭐ C29 — THE CHART-PERIOD VALUES A TRANSLATION FOLDED. The door translates
@@ -11955,6 +11989,8 @@ export class Resolver {
     if (!node || typeof node !== 'object') return null
     const lit = this.stringValueOf(node)
     if (lit !== null) return { type: 'str', value: lit }
+    // ⭐ ENGINE 148 — `syminfo.session == session.regular`: the texts `regular` and `extended` (`hist-check-304`)
+    if (node.type === 'name' && SESSION_CONSTANTS[node.name] && !this.env.get(node.name)) return { type: 'str', value: node.name.slice(8) }
     // ⚰️ THIS RETURNED NULL FOR AN UNSERVED FIELD AND THE MEMBER GOT THE WRONG
     // SENTENCE. `str.length(syminfo.mintick)` fell out of the text branch, hit
     // the `str` namespace guard, and refused *"`str.length`"* — naming the one
@@ -11999,6 +12035,9 @@ export class Resolver {
     // `vw-type-word-names-spy-1d-2026-10-02`: the dotted name is Pine's namespace, the bare name the variable. Every
     // bindable type word is read the same way (`box.new` beside `box = hl2`); a type the script DECLARED is still one.
     if (!this.types.has(head) && TYPE_WORDS_BINDABLE.has(head)) return null
+    // ⭐ ENGINE 149 — and `timeframe = input.timeframe(…)` beside `timeframe.period`: nine published scripts are written so
+    // (TradingView's own `Open Interest` and `Technical Ratings` among them), and `hist-check-286` draws one.
+    if (!this.types.has(head) && head === 'timeframe' && TIMEFRAME_MEMBERS.has(name.slice(dot + 1))) return null
     return new PineRefusal('pine:type',
       `${REFUSALS['pine:type']} — \`${name}\``,
       this.types.get(head) || locate(tok))
@@ -14211,6 +14250,11 @@ export class Resolver {
         if (settled === 0 || settled === 1) return cNum(settled)
         return { type: 'series', name: BUILTIN_TIMEFRAME_ALIAS[name] }
       }
+      // ⭐ ENGINE 148 — before the open and after the close: false on every bar of a daily chart (`vw-bi-session-isfirstbar-spy-1d`,
+      // `vw-req-extended-own-{rddt,spy}-1d`; the manual: "on "1D" and above, this variable is always `false`"). ⛔ On an intraday
+      // chart it follows the market's own hours, which no column here holds: refused by name below.
+      if ((name === 'session.ispremarket' || name === 'session.ispostmarket') && this.chartConsts && !this.requestPeriod
+          && this.chartConsts().isdaily === 1) return cNum(0)
       // ⭐ 2026-11-17 — and the regular session's two (`BUILTIN_SESSION_ALIAS`), the same way
       if (own(BUILTIN_SESSION_ALIAS, name)) {
         return { type: 'series', name: BUILTIN_SESSION_ALIAS[name] }
@@ -15491,11 +15535,13 @@ export class Resolver {
       }
       // ⭐⭐ ENGINE 139 — a number of minutes: the bar that begins the next bar of that length (`hist-check-57` c1 to c8: 5 to 1440
       // minutes on 15-minute, hourly and extended-hours bars); a length the chart's bars reach begins one on every bar
-      const own = this.ownTimeframeOf(raw) !== null || lit === ''
+      // ⭐ ENGINE 148 — a missing timeframe is the chart's own (`hist-check-300` a3)
+      const own = this.ownTimeframeOf(raw) !== null || lit === '' || (lit === null && this.missingTextOf(raw))
       const mins = own || lit === null ? null : minutesOfTf(lit)
       if (this.strict && (own || (mins !== null && mins < 1440))) {
         // (the first bar loaded has no bar before it: TradingView answers there whether the length began after the bar before would have)
-        if (own) return cNum(1)
+        // ⭐ ENGINE 148 — the first bar loaded: false on days (`hist-check-300` a3, a4), true on minutes and hours (`hist-check-57` c8)
+        if (own) return cOp('?:', [clockLeaf('isfirst'), cOp('<', [clockLeaf('periodseconds'), cNum(86400)]), cNum(1)])
         const began = cOp('<', [cOp('-', [cSeries('time'), minuteBarOpenNode(mins)]), clockLeaf('periodseconds')])
         return cOp('?:', [clockLeaf('isfirst'), began,
           cOp('!=', [minuteBarOpenNode(mins), { type: 'offset', value: 1, args: [minuteBarOpenNode(mins)] }])])
@@ -16038,6 +16084,13 @@ export class Resolver {
     try { return fn(s.node) } finally { this.frames.pop(); this.env = callerEnv; this.stack.delete(s) }
   }
 
+  /** ⭐ ENGINE 148 — a name the script gave no text (`string none = na`). */
+  missingTextOf(node, depth = 0) {
+    if (!node || node.type !== 'name' || depth > 8) return false
+    const bound = this.env.get(node.name)
+    return bound ? this.throughBinding(bound, (b) => this.missingTextOf(b.node, depth + 1)) === true : node.name === 'na'
+  }
+
   timeframeLiteralOf(node, depth = 0, reach = undefined) {
     if (!node || depth > (reach ? reach.hops : (this.objectPass ? TF_READ_HOPS : 4))) return null
     if (node.type === 'string') return node.value
@@ -16303,6 +16356,14 @@ export class Resolver {
     const spelled = this.otherSymbolSpellingDeclineOf(node)
     if (spelled) return { cause: 'request:symbol-unservable', subject: spelled.code, why: spelled.why, message: spelled.message }
 
+    // ⭐ whether the period the bar is inside is over (`securityAsNode`): the run's to answer
+    // (the target is read only for a value that asks: reading it again here would take the words of the refusals below)
+    const read = !this.requestPeriodReads && this.asksPeriodOver(positional[2], 'W', true) ? this.requestWordsQuietly(() => this.requestTargetOf(node), null) : null
+    if (read && this.asksPeriodOver(positional[2], read.code, read.live)) {
+      return { cause: 'request:period-over', why: '`barstate.isconfirmed` asks whether the week or month this request reads is over, '
+        + 'which only a script run bar by bar answers' }
+    }
+
     // 1. THE SESSION. `ticker.new(prefix, sym, session.extended)` asks for pre- and
     //    post-market prints; `sym` serves the regular session. The rewrite keeps
     //    the symbol and states the session this engine can actually answer for.
@@ -16319,7 +16380,8 @@ export class Resolver {
         const isSession = a.name === 'session' || (!a.name && i === 2)
         if (!isSession) continue
         const spelled = a.value && a.value.type === 'name' ? a.value.name : null
-        if (spelled && spelled !== 'session.regular') {
+        // (`isess = session.regular` names the regular session: `tickerCallArg` reads the call so)
+        if (spelled && this.builtinNameThrough(a.value) !== 'session.regular') {
           return {
             cause: 'request:session',
             subject: spelled,
@@ -16568,13 +16630,13 @@ export class Resolver {
       const a = args[i]
       if (!a || !(a.name === 'session' || (!a.name && i === sessionAt))) continue
       const spelled = this.builtinNameThrough(a.value) || requestArgSpelling(a.value)
-      if (spelled !== 'session.regular') {
+      if (!REGULAR_SESSIONS.has(spelled)) {
         return `names the session \`${spelled}\`: it asks for pre- and post-market prints and this engine serves the `
           + 'REGULAR session, so folding it would answer a real but DIFFERENT number on every bar'
       }
     }
     if (name === 'ticker.modify') {
-      const changed = args.map((a, i) => (a ? a.name || REQUEST_TICKER_MODIFY_ARGS[i] : null)).filter((n, i) => i > 0 && n)
+      const changed = args.map((a, i) => (a ? a.name || REQUEST_TICKER_MODIFY_ARGS[i] : null)).filter((n, i) => i > 0 && n && n !== 'session')
       if (changed.length) {
         return `changes ${changed.map((n) => `\`${n}\``).join(' and ')}: that names a different series from the chart's own, `
           + 'and this door folds `ticker.modify` only when it changes nothing'
@@ -16752,7 +16814,7 @@ export class Resolver {
       // ⭐ REQ — the constant may be written through a plain binding (`isess = session.regular`,
       // then `session = isess`): `builtinNameThrough` follows it, and nothing else.
       const spelled = this.builtinNameThrough(a.value)
-      if (spelled !== 'session.regular') return null
+      if (!REGULAR_SESSIONS.has(spelled)) return null
     }
     // ⛔⛔ e97 U4 — THE ADJUSTMENT IS READ, NEVER IGNORED. It was: `ticker.new(prefix, sym, session.regular,
     // adjustment.dividends)` folded onto the plain symbol, a real and DIFFERENT number on every bar before an
@@ -16790,8 +16852,10 @@ export class Resolver {
    *  plain request for the symbol reads on every chart this engine draws (`sym` serves the regular
    *  session, the chart's own; see `tickerCallArg` on why a NON-default session refuses).
    *  It is the built-in "Correlation coefficient"'s own spelling: `ticker.modify(input.symbol(…))`.
-   *  ⛔ ANY SECOND ARGUMENT (a session, an adjustment, …) IS A DIFFERENT SERIES and is not read here:
-   *  the call then keeps the refusal it had.
+   *  ⛔ ANY OTHER SECOND ARGUMENT (an extended session, an adjustment, …) IS A DIFFERENT SERIES and is not read
+   *  here: the call then keeps the refusal it had.
+   *  ⭐⭐ ENGINE 150 — the regular session (`session.regular`, or the chart's own `syminfo.session`) modifies nothing
+   *  (`hist-check-425` a1, a4, b1: every bar equal to the plain request).
    *  ⭐ e97 U4 — ONE EXCEPTION, BY MEASUREMENT: `adjustment = adjustment.splits` names the basis our bars
    *  ARE (`requestAdjustmentDecline`), so it modifies nothing here and the call is still the symbol.
    *
@@ -16813,14 +16877,19 @@ export class Resolver {
       if (sargs.length !== 1 || (sargs[0].name && sargs[0].name !== 'symbol')) return null
       return sargs[0].value !== undefined ? sargs[0].value : null
     }
-    if (!node || node.type !== 'call' || node.name !== 'ticker.modify') return null
-    const args = (node.args || []).filter(Boolean)
-    const rest = args.slice(1)
-    if (!args.length || rest.some((r) => r.name !== 'adjustment')) return null
-    if (rest.length && this.requestAdjustmentDecline(node)) return null
-    const a = args[0]
-    if (a.name && a.name !== 'tickerid') return null
-    return a.value !== undefined ? a.value : null
+    if (!node || node.type !== 'call') return null
+    // ⭐⭐ ENGINE 150 — `ticker.inherit(from_tickerid, symbol)` is `symbol` with what `from_tickerid` modifies: where that is this chart's
+    // own symbol with nothing modified, the symbol itself (`hist-check-425` a3, b3)
+    if (node.name === 'ticker.inherit') {
+      const given = tickerArgsOf(node, ['from_tickerid', 'symbol'])
+      return given && given.from_tickerid && given.symbol && this.ownSymbolNameOf(given.from_tickerid) !== null ? given.symbol : null
+    }
+    if (node.name !== 'ticker.modify') return null
+    const given = tickerArgsOf(node, REQUEST_TICKER_MODIFY_ARGS)
+    if (!given || !given.tickerid || given.backadjustment || given.settlement_as_close) return null
+    if (given.session && !REGULAR_SESSIONS.has(this.builtinNameThrough(given.session))) return null
+    if (given.adjustment && this.requestAdjustmentDecline(node)) return null
+    return given.tickerid
   }
 
   /** ⭐⭐ e97 U4 — WHY A `ticker.new` / `tickerid` / `ticker.modify` CALL'S `adjustment` IS NOT THE BASIS OUR
@@ -17203,6 +17272,8 @@ export class Resolver {
   securityAsNode(node, resolveInner) {
     const target = this.requestTargetOf(node)
     if (!target) return null
+    // ⛔ whether the week or month the bar is inside is over: the run's alone (`asksPeriodOver`)
+    if (!this.requestPeriodReads && this.asksPeriodOver(target.positional[2], target.code, target.live)) return null
     // ⛔ HA-OWN — a transformed series of the chart's own bars is the run's alone: the host holds no such series
     if (target.chartType) return null
     const { other, code, live } = target
@@ -17609,7 +17680,7 @@ export class Resolver {
     if (renkoOwn) return { own, other, venue, code, live, positional, folded, chartType: 'renko', chartParam: renkoOwn }
     // ⭐⭐⭐ ENGINE 138 — `gaps = barmerge.gaps_on` on another period: read by the run's reader alone (`requestArgsDecline`)
     const gapsOn = code !== null && this.requestGapsOf(placed[REQUEST_SECURITY_ARGS.indexOf('gaps')]) === 'on'
-    return { own, other, venue, code, live, positional, folded, ...(gapsOn ? { gapsOn: true } : {}), ...(gapsOn || long ? { runOnly: true } : {}) }
+    return { own, other, venue, code, live, positional, folded, ...(gapsOn ? { gapsOn: true } : {}), ...(gapsOn || long || this.asksPeriodOver(positional[2], code, live) ? { runOnly: true } : {}) }
   }
 
   /** ⭐⭐ E105 — is this request, on a resolver not told the chart, an intraday HIGHER-timeframe read rather than a
@@ -17776,6 +17847,25 @@ export class Resolver {
       && this.requestLookaheadOf(args, placed) === true
   }
 
+  /** ⭐⭐ Does a look-ahead read of a higher period ask `barstate.isconfirmed`? There it answers for the REQUESTED bar, so on a
+   *  chart at rest it is still 0 on the unfinished week or month (`interpret.js::periodsOver`, captured). A column of this lane
+   *  answers the chart's own newest bar, 1. ⚰️ That was drawn: the unfinished period read as a finished one. On a pane only;
+   *  with look-ahead off the period read is always over, and both agree. */
+  asksPeriodOver(node, code, live) {
+    if (!this.strict || !live || code === null) return false
+    const asks = (n, depth, seen) => {
+      if (!n || typeof n !== 'object' || depth > 64) return false
+      if (Array.isArray(n)) return n.some((x) => asks(x, depth + 1, seen))
+      if (n.type === 'name' || n.type === 'call') {
+        if (n.name === 'barstate.isconfirmed') return true
+        const bound = !seen.has(n.name) && this.env ? this.env.get(n.name) : null
+        if (bound && bound.kind === 'expr' && asks(bound.node, depth + 1, new Set([...seen, n.name]))) return true
+      }
+      return Object.entries(n).some(([k, v]) => k !== 'tok' && v && typeof v === 'object' && asks(v, depth + 1, seen))
+    }
+    return asks(node, 0, new Set())
+  }
+
   /** ⭐ C27 — THE `lookahead` A REQUEST ASKS FOR: true (on), false (off), or null
    *  for a spelling this door cannot read (the whole call then declines). Split
    *  out of `requestTargetOf`, never copied, so `securityDeclineReason` names a
@@ -17825,11 +17915,13 @@ export class Resolver {
       // `ilookaehad = barmerge.gaps_on`; v4 types all four constants `const bool` and states no
       // value for any of them) — is not a look-ahead value this door can read, and still declines.
       // ⛔ RULED (coordinator, 2026-11-16): served only if exactly one reading MATCHes that script's own
-      // captures. Neither can be graded there (its next wall, `pine:offset-literal`, refuses first), so it
-      // stays refused; Q-REQ2 (`capture-queue-2026-11-16-request-security.md`) is the probe that parts them.
+      // captures. ⭐⭐ GRADED (2026-12-23): `barmerge.gaps_on` there is look-ahead ON in v4. Its weekly and monthly plots
+      // read the period the bar is inside (RDDT 1D 647 of 647 bars, SPY 1D 8,488); off misses 249 and 3,505 of the
+      // weekly highs. `barmerge.gaps_off` there is in no capture, and v5 types the two apart: both still decline.
       const through = a.name === 'lookahead' ? this.builtinNameThrough(v) : null
       if (through === 'barmerge.lookahead_on') { live = true; continue }
       if (through === 'barmerge.lookahead_off') { live = false; continue }
+      if (this.pineVersion === 4 && through === 'barmerge.gaps_on') { live = true; continue }
 
       // ⛔ ANYTHING ELSE STILL DECLINES THE WHOLE CALL. This admits the two
       // declared constants and the two keywords Pine spells them with — never
@@ -18215,9 +18307,20 @@ export class Resolver {
       if (flag && flag.type === 'num' && Number(flag.value) === 0) {
         return this.resolveTableCall(pineName, base, args.slice(0, 4), tok)
       }
+      // ⭐ ENGINE 150 — a written `true` rounds the weights' centre, `offset * (length - 1)`, down to a whole bar: the same average at the
+      // offset whose centre is that bar (`hist-check-418` g4: 693 of 693)
+      if (flag && flag.type === 'num' && Number(flag.value) === 1) {
+        const at = (a) => constantValueOf(this.resolve(a && a.value !== undefined ? a.value : a))
+        const n = at(args[1])
+        const offset = at(args[2])
+        if (Number.isInteger(n) && n >= 1 && Number.isFinite(offset)) {
+          const value = n === 1 ? 0 : Math.floor(offset * (n - 1)) / (n - 1)
+          return this.resolveTableCall(pineName, base, [args[0], args[1], { name: null, value: { type: 'number', value, tok } }, args[3]], tok)
+        }
+      }
       throw new PineRefusal('pine:arity',
         `\`${pineName}\` with \`floor = true\` rounds the weights' centre down to a whole bar, `
-        + 'and this engine carries only the unrounded weighting — TO UNBLOCK: drop the fifth '
+        + 'and here its length and offset are not two numbers known before the first bar — TO UNBLOCK: drop the fifth '
         + 'argument, or write it as `false`', locate(tok))
     }
     // ⭐ (2026-12-08) — `ta.stdev`'s optional third argument, `biased`. A written
@@ -18462,12 +18565,12 @@ export class Resolver {
       // ⭐ 2026-09-27: `${bare}(time)` — the bar's own time — now translates as
       // well (an identity onto the bare field; see `BAR_TIME_IDENTITY_FIELDS`),
       // so the sentence names both forms that work. `dayofweek` joins the gate
-      // for its `(time)` form only; it has no `lastbar` column, so its
+      // for its `(time)` form only; it has no `now` column, so its
       // `(timenow)` form is not offered.
       if (BAR_TIME_IDENTITY_FIELDS.has(bare) && clockFieldAt(bare, built) === null) {
         const nowForm = CLOCK_IDENTITY_FIELDS.has(bare)
-          ? `\`${bare}(timenow)\` -- this engine's answer for Pine's live wall `
-            + `clock, the newest fetched bar's own value -- translates, and so `
+          ? `\`${bare}(timenow)\` -- the moment the chart is computed, in New `
+            + `York time -- translates, and so `
             + `does \`${bare}(time)\`, which is this bar's own value. `
           : `\`${bare}(time)\` -- this bar's own value -- translates. `
         throw new PineRefusal('pine:builtin',
@@ -18477,7 +18580,7 @@ export class Resolver {
           + 'computed timestamp are all real Pine and all currently refused as a '
           + 'function argument. '
           + `TO UNBLOCK: read the bare \`${bare}\` (or \`${bare}(time)\`) for this `
-          + `bar's own value${CLOCK_IDENTITY_FIELDS.has(bare) ? `, or \`${bare}(timenow)\` for the newest fetched bar's` : ''}.`,
+          + `bar's own value${CLOCK_IDENTITY_FIELDS.has(bare) ? `, or \`${bare}(timenow)\` for the moment the chart is computed` : ''}.`,
           locate(tok))
       }
       return BUILTIN_CALL_TREE[bare](built)
@@ -19781,18 +19884,15 @@ const PINE_TO_CLOCK_SPELLING = Object.freeze({
   // ⭐⭐ `timenow` (2026-09-20) IS A DIFFERENT KIND OF ENTRY FROM THE TWO ABOVE,
   // AND IT IS WORTH SAYING SO. `bar_index`/`last_bar_index` are pure SPELLING:
   // the Pine name and ours mean the identical thing under two conventions.
-  // `timenow` is Pine's LIVE wall clock, which a static translator over an
-  // already-fetched bar array has no instant for — so `lastbartime` is not a
-  // renamed IDENTITY, it is this engine's CHOSEN SUBSTITUTE: the newest
-  // fetched bar's own timestamp, exactly the `lastbarindex` precedent
-  // (`indicators.js::CLOCK_LASTBAR_TIME`) applied to a calendar instead of a
-  // bar position. The divergence from genuine "now" is real and disclosed
-  // there, not silently absorbed here — this map only decides WHICH column a
-  // member's `timenow` reaches, not whether reaching it is exact.
+  // `timenow` is Pine's moment of the calculation, which no bar holds: the chart
+  // hands it in (`chartMoment.js`) and `nowtime` broadcasts it to every bar
+  // (`indicators.js::CLOCK_NOW`). Where nobody hands one in (alerts, scans,
+  // backtests) `nowtime` is the newest bar's own time.
+  // ⚰️ It bound to `lastbartime` everywhere until 2026-12-23.
   // ⚰️ `PINE_CLOCK_MISMATCH`'s own comment used to list `timenow` among the
   // names "our clock does not declare... so this map could never be
   // consulted" for it. It can be now.
-  timenow: 'lastbartime',
+  timenow: 'nowtime',
   // ⭐⭐ `time_close` (2026-09-28, C8) — the bar's period END, at the session
   // close as TradingView's calendar applies it (`indicators.js::CLOCK_TIME_DERIVED`,
   // the `timeclose` note), measured against the vendor on 1D / 60m / W. A DIFFERENT UNIT from Pine's, so
@@ -19839,11 +19939,11 @@ const PINE_TO_CLOCK_SPELLING = Object.freeze({
  *  ⚰️ (2026-09-30, C33) `time_close` (C8) and `last_bar_time` bind now too, each
  *  with its unit named in this map; `time_tradingday` is the one still unheld.
  *  ⚰️ `timenow` IS NO LONGER ONE OF THE THREE (2026-09-20) — it now BINDS,
- *  via `PINE_TO_CLOCK_SPELLING.timenow`, to `lastbartime`. That is not a
+ *  via `PINE_TO_CLOCK_SPELLING.timenow`, to `nowtime`. That is not a
  *  reason to list it here: this map is for a name we hold under the SAME
  *  spelling with a DIFFERENT meaning, and `timenow` is neither — it reaches
  *  our clock under a DIFFERENT spelling, with its meaning-difference
- *  disclosed at the binding (`indicators.js::CLOCK_LASTBAR_TIME`), not at a
+ *  disclosed at the binding (`indicators.js::CLOCK_NOW`), not at a
  *  refusal.
  *  `time` remains the only Pine clock name we hold under the same spelling
  *  and a different meaning, so it is the only one that needs saying here. */
@@ -19903,8 +20003,8 @@ const PINE_CLOCK_TRANSFORM = Object.freeze({
   time_close: () => cOp('*', [cSeries('timeclose'), cNum(1000)]),
   last_bar_time: () => cOp('*', [cSeries('lastbartime'), cNum(1000)]),
   // `timenow` is milliseconds too (`hist-check-88`, `now`). ⚰️ Handed on in seconds, so `time > timenow - 100 * 86400000` was true on
-  // every bar. The instant itself stays the newest bar's (`PINE_TO_CLOCK_SPELLING`).
-  timenow: () => cOp('*', [cSeries('lastbartime'), cNum(1000)]),
+  // every bar. The product is the millisecond count exactly (`indicators.js::CLOCK_NOW`).
+  timenow: () => cOp('*', [cSeries('nowtime'), cNum(1000)]),
 })
 
 /** The reconciliation decision, in ONE place because there are TWO doors.
@@ -20148,6 +20248,8 @@ function reassignedNames(tokens) {
  *  word (`box.new`, `line.new`, `color.new` beside `color`, W10) is one dotted identifier, so it stays the
  *  namespace. Rail: `vendorHarness.c45TypeWordNames.test.js`.
  *  ⛔ ONLY what a witness shows: `array`, `polyline`, `linefill` as a name keep refusing. */
+const TIMEFRAME_MEMBERS = Object.freeze(new Set(['period', 'main_period', 'multiplier', 'isdaily', 'isweekly', 'ismonthly', 'isdwm',
+  'isintraday', 'isminutes', 'isseconds', 'isticks', 'in_seconds', 'from_seconds', 'change']))
 const TYPE_WORDS_BINDABLE = Object.freeze(new Set(['color', 'float', 'int', 'bool', 'string', 'line', 'label', 'box', 'table',
   // ⭐ small built-ins — and three more that published scripts bind (`int[] map = …`, `string matrix = …`, v4 `input = input(…)`):
   // TradingView publishes a script only once it compiles. `array`, `polyline` and `linefill` have no such witness.
@@ -20797,7 +20899,7 @@ function ifBranches(stmts, i) {
  *  assignment, a tuple, a `varip`) leaves `{type: 'unsettled', why}` in the name, which no reader reads.
  *  @returns {{value: object|null, names: Map<string, object>}} the last statement's value, and the names at the end */
 const SETTLED_NODE_CAP = 6000
-export function settledStatementsOf(stmts, tracked = null, fields = null) {
+export function settledStatementsOf(stmts, tracked = null, fields = null, tupleOf = null) {
   let size = 0
   const unsettled = (why, tok = null) => ({ type: 'unsettled', why, tok })
   const naNode = (tok) => ({ type: 'name', name: 'na', tok })
@@ -20903,12 +21005,22 @@ export function settledStatementsOf(stmts, tracked = null, fields = null) {
       } else if (isWord(h[0], 'for') || isWord(h[0], 'while')) lost('a loop writes it')
       else if (eq < 0) value = st.sub && st.sub.length ? unsettled('a block it is read from is not followed', h[0]) : read(h, names)
       else if (isPunct(h[0], '[')) {
-        for (const n of writtenIn([{ header: h }])) {
-          if (!holds(n)) continue
-          if (own) own.add(n)
-          names.set(n, unsettled('it is one of the values a call returns', h[0]))
+        // ⭐ `[a, b] = switch k` / `[a, b] = if c`, every arm a written bracket list (or a call `tupleOf` takes apart): each name is
+        // its own place of the list the arm taken writes
+        const opens = h[eq + 1]
+        value = null
+        if (isWord(opens, 'if') || isWord(opens, 'switch')) {
+          const b = block(list, i, eq + 1, names)
+          value = b.value
+          next = b.next
+        } else if (!(st.sub && st.sub.length)) value = read(h.slice(eq + 1), names)
+        let place = 0
+        for (const t of h.slice(1, h.findIndex((x) => isPunct(x, ']')))) {
+          if (t.kind !== 'ident') { if (isPunct(t, ',')) place += 1; continue }
+          if (!holds(t.value)) continue
+          if (own) own.add(t.value)
+          names.set(t.value, tuplePartOf(value, place, tupleOf) || unsettled('it is one of the values a call returns', h[0]))
         }
-        value = unsettled('it is one of the values a call returns', h[0])
       } else {
         const nameTok = boundName(h, eq)
         const name = nameTok ? nameTok.value : null
@@ -20937,6 +21049,20 @@ export function settledStatementsOf(stmts, tracked = null, fields = null) {
   const names = new Map((fields || []).map((f) => [f, unsettled(`nothing has written \`${f}\` yet`)]))
   const value = run(stmts || [], names, null)
   return { value, names }
+}
+
+/** The `k`-th value of a bracket list, through the choices it stands behind, or null where a side is no list that is written out.
+ *  `tupleOf(call)` answers the list a call of the script's own function hands back, or null. */
+function tuplePartOf(node, k, tupleOf, depth = 0) {
+  if (!node || depth > 64) return null
+  if (node.type === 'collection') return node.elements[k] || null
+  if (node.type === 'name' && node.name === 'na') return node   // (no arm taken: every name is `na`)
+  if (node.type === 'ternary') {
+    const yes = tuplePartOf(node.yes, k, tupleOf, depth + 1)
+    const no = yes && tuplePartOf(node.no, k, tupleOf, depth + 1)
+    return no ? { ...node, yes, no } : null
+  }
+  return node.type === 'call' && tupleOf ? tuplePartOf(tupleOf(node), k, tupleOf, depth + 1) : null
 }
 
 /** ⭐⭐ (request unit PR 2, engine 90) — A SCRIPT FUNCTION'S RESULT AS ONE EXPRESSION, for the runtime lane's
@@ -34306,6 +34432,9 @@ function translatePineResult(source, opts = {}) {
             // never carried `hidden`, so the runtime document drew a plot
             // TradingView does not draw (nadaraya-watson's `Alert Stream`).
             Object.defineProperty(row, '_authorHidden', { value: outputHidden(pargs), enumerable: false })
+            // ⭐ and its `show_last`, by the reader a translated row's comes from (an input's value too: `show_last = bars`)
+            const lastBars = outputShowLast(pargs, out.kind, resolver)
+            if (lastBars && Number.isInteger(lastBars.value)) row.showLast = lastBars.value
             // ⭐ e98 E1 — and its `linestyle`, by the one reader (`outputLineStyleOf`): the runtime lane draws this row
             // from these fields, never solid where the author asked for a dashed or dotted line
             if (out.kind === 'plot') {

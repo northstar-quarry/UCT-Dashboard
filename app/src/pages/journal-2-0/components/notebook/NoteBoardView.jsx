@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import UIcon from '../../../../components/ui/UIcon'
+import { TOOLBAR_ICON } from '../../lib/notebookIcons'
 import BlockedBadge from './BlockedBadge'
 import LockedGlyph from './LockedGlyph'
 import { ComputedChips } from './ComputedValue'
@@ -215,6 +216,17 @@ export default function NoteBoardView({
     return out
   }, [notes, columns, def, overrideFor])
 
+  // Nothing sorted yet (every note sits in "No value"): that column comes FIRST, so the board opens on the notes and
+  // not on a row of empty columns with the notes past the right edge. Decided once per grouping, when its notes are
+  // first known: moving a card must never make a column jump.
+  const [lead, setLead] = useState(null)
+  if (def && notes?.length && lead?.id !== def.id) {
+    setLead({ id: def.id, unset: notes.every((n) => columnIdFor(n, def) === NO_VALUE) })
+  }
+  const shown = lead?.unset && lead.id === def?.id
+    ? [...columns.filter((c) => c.isUnset), ...columns.filter((c) => !c.isUnset)]
+    : columns
+
   const movable = membersCanSet(def)
 
   const move = useCallback((note, toColumnId) => {
@@ -268,6 +280,7 @@ export default function NoteBoardView({
     <div className={styles.wrap} ref={wrapRef}>
       <div className={styles.toolbar}>
         <label className={styles.groupLabel} htmlFor="board-group-by">Group by</label>
+        <span className={styles.pick}>
         <select
           ref={groupSelectRef}
           id="board-group-by"
@@ -277,6 +290,8 @@ export default function NoteBoardView({
         >
           {defs.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
+        <UIcon name="chevronDown" {...TOOLBAR_ICON} />
+        </span>
         {!movable ? (
           <span className={styles.readOnlyNote}>
             {`${def?.name || 'This property'} is recorded when a note is written, so notes can't be moved between these columns.`}
@@ -299,7 +314,7 @@ export default function NoteBoardView({
         data-board-scroll-more={moreRight ? 'true' : 'false'}
         className={styles.columns}
       >
-        {columns.map((col) => {
+        {shown.map((col) => {
           const cards = byColumn[col.id] || []
           return (
             <section
@@ -351,7 +366,7 @@ export default function NoteBoardView({
                         /* The non-drag door. See the header: touch never fires
                            HTML5 drag events, and drag-only fails WCAG 2.1.1.
                            ⛔ R-W0-3: absent when the grouping is not member-settable. */
-                        <label className={styles.moveWrap}>
+                        <label className={`${styles.moveWrap} ${styles.pick}`}>
                           <span className={styles.srOnly}>{`Move ${n.title || 'Untitled'} to`}</span>
                           <select
                             className={styles.move}
@@ -363,7 +378,7 @@ export default function NoteBoardView({
                               <option key={c.id} value={c.id}>{c.label}</option>
                             ))}
                           </select>
-                          <UIcon name="chevronDown" size={12} gold={false} />
+                          <UIcon name="chevronDown" {...TOOLBAR_ICON} />
                         </label>
                       )}
                     </article>

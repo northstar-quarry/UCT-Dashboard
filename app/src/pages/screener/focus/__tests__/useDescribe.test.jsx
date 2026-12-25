@@ -6,7 +6,7 @@ vi.mock('../../shell/criteriaApi', () => ({
   compileAvailable: vi.fn(async () => true),
 }))
 import * as api from '../../shell/criteriaApi'
-import useDescribe, { __resetDescribeSession, describeFailure, DESCRIBE_DOWN, DESCRIBE_BUSY } from '../useDescribe'
+import useDescribe, { __resetDescribeSession, describeFailure, DESCRIBE_DOWN, DESCRIBE_BUSY, DESCRIBE_NOT_ALLOWED } from '../useDescribe'
 import { AuthContext } from '../../../../context/AuthContext'
 
 const withStatus = (msg, status) => Object.assign(new Error(msg), { status })
@@ -74,6 +74,11 @@ test('B11: no exception name or raw "Not Found" is ever shown; plain copy instea
   for (const e of [new Error('Compile failed (RuntimeError)'), new Error('compile 503'), new Error('Not Found'), withStatus('Not Found', 404)]) {
     expect(describeFailure(e).text).not.toMatch(/Error|compile \d|Not Found|paid plan/)
   }
+})
+
+test('"Not now" to the AI question (428) is never called unreadable words: nothing was sent, and the box stays', () => {
+  for (const said of ['compile 428', '[object Object]']) expect(describeFailure(withStatus(said, 428))).toEqual({ hard: false, text: DESCRIBE_NOT_ALLOWED })
+  expect(DESCRIBE_NOT_ALLOWED).toMatch(/nothing was sent.*Allow.*Settings > Privacy & data/)
 })
 
 test('a transient 503 "try again shortly" is SOFT: its own sentence is shown, nothing is hidden', () => {

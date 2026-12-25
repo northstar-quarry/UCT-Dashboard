@@ -1,5 +1,5 @@
 /**
- * FirstEdgeReport — "Your First Edge Report" (P0 First-Insight onboarding).
+ * FirstEdgeReport — "Your first edge report" (P0 First-Insight onboarding).
  *
  * The new-user funnel ends at a GENERATED INSIGHT, not an empty dashboard. Once
  * a user has ≥10 closed trades (via CSV import, broker first-sync, or manual
@@ -149,14 +149,14 @@ export default function FirstEdgeReport({ accountId, onDismiss }) {
     <section
       className={styles.report}
       data-testid="first-edge-report"
-      aria-label="Your First Edge Report"
+      aria-label="Your first edge report"
     >
       <header className={styles.hero}>
         <span className={styles.brandMark} aria-hidden="true">
           <UIcon name="compass" size={20} />
         </span>
         <span className={styles.eyebrow}>UCT Intelligence</span>
-        <h2 className={styles.title}>Your First Edge Report</h2>
+        <h2 className={styles.title}>Your first edge report</h2>
         <p className={styles.lede}>
           Here’s what your trades already say about how you trade.
         </p>

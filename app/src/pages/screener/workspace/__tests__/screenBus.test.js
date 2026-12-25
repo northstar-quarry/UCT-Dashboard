@@ -24,6 +24,22 @@ it('a list that goes, or changes colour, stops leading', () => {
   bus.use('b'); bus.drop('b')
   expect([bus.lead('B'), bus.main(), bus.get('b')]).toEqual(['c', 'a', null])
 })
+it('a list behind another tab still leads its colour when no list there is in front, and no screen is opened in it', () => {
+  const bus = two()
+  bus.use('b'); bus.hide('b')
+  expect([bus.lead('A'), bus.main(), bus.get('b').name]).toEqual(['a', 'a', 'second'])
+  bus.hide('c')
+  expect([bus.lead('B'), bus.get(bus.lead('B')).name, bus.drives('c')]).toEqual(['c', 'other', false])
+  bus.hide('a')
+  expect([bus.lead('A'), bus.main()]).toEqual(['b', null])
+  bus.say('a', { color: 'A', name: 'first' }) // in front again
+  expect([bus.lead('A'), bus.main()]).toEqual(['a', 'a'])
+})
+it('a list that left the board is forgotten; one whose tab was never opened is known to be there', () => {
+  const bus = two()
+  bus.arrange(['a', 'c', 'd'], ['A'], ['a', 'c', 'd'], { a: 'A', c: 'B', d: 'D' })
+  expect([bus.get('b'), bus.lead('A'), bus.unopened('D'), bus.unopened('A'), bus.unopened('E')]).toEqual([null, 'a', 'd', null, null])
+})
 it('only the leading list of a colour that has a chart is fetched ahead', () => {
   const bus = two()
   expect(['a', 'b', 'c'].map(bus.drives)).toEqual([true, false, false])

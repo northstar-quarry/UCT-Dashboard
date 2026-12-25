@@ -1,0 +1,312 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Engine 148 (2026-12-23): the past of what a loop works out, drawings made in one arm, sessions and zones, timeframes chosen or missing, the sessions either side of a bar, and what a requested bar says of itself. Each rule broken once must turn its rail red.",
+ "mutants": [
+  {
+   "id": "E148-1",
+   "mutant": "the past in a loop reads the pass before instead of the bar before's last",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const inLoop = inPasses() && !EVERY_PASS.has(name) ? { loop: true } : {}",
+   "to": "const inLoop = {}",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "302-rddt-1d"
+  },
+  {
+   "id": "E148-2",
+   "mutant": "an expression's past in a loop is asked of the chart's bars",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "node.arg.type === 'name' || !(perRunHere(node.tok) || loopPastHere(node.tok))) return null",
+   "to": "node.arg.type === 'name' || !perRunHere(node.tok)) return null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "257-rddt-1d"
+  },
+  {
+   "id": "E148-3",
+   "mutant": "a loop's counter is given a past",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (counter) loopVarPast(counter, locate(node.tok))\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "a name a loop counts or walks with has none"
+  },
+  {
+   "id": "E148-4",
+   "mutant": "a walked name is given a past",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (loopVars.has(slot) && !atObjectDoor) loopVarPast(slots[slot].name, at)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "a name a loop counts or walks with has none"
+  },
+  {
+   "id": "E148-5",
+   "mutant": "a function that keeps a past, called in a loop, shares the chart's own copy",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "perRunNext = inPasses() ? 'loop' : true",
+   "to": "perRunNext = true",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "302-rddt-1d"
+  },
+  {
+   "id": "E148-6",
+   "mutant": "a line on both sides of a test is not made",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (none !== 'na' && none !== `${made}(na)` && madeBy(no) !== made) return lines",
+   "to": "if (none !== 'na' && none !== `${made}(na)`) return lines",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "303-rddt-1d"
+  },
+  {
+   "id": "E148-7",
+   "mutant": "`line(na)` is not the missing line",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (none !== 'na' && none !== `${made}(na)` && madeBy(no) !== made) return lines",
+   "to": "if (none !== 'na' && madeBy(no) !== made) return lines",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "303-rddt-1d"
+  },
+  {
+   "id": "E148-8",
+   "mutant": "no chart shows extended hours",
+   "file": "app/src/components/chart/engine/ast/bind.js",
+   "from": "if (out['syminfo.session'] === 'regular' && showsExtendedHours(bars, tf))",
+   "to": "if (false)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "304-rddt-15-ext"
+  },
+  {
+   "id": "E148-9",
+   "mutant": "a bar that ends inside the session counts as extended",
+   "file": "app/src/components/chart/engine/ast/bind.js",
+   "from": "return minute + length <= 570 || minute >= 960",
+   "to": "return minute < 570 || minute >= 960",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "are extended where a bar lies wholly outside"
+  },
+  {
+   "id": "E148-10",
+   "mutant": "a session kept from a regular chart answers an extended one",
+   "file": "app/src/components/chart/engine/runtime/runtimeColumns.js",
+   "from": "showsExtendedHours(rows, ctx && ctx.tf) ? '|xh' : ''",
+   "to": "showsExtendedHours(rows, ctx && ctx.tf) ? '' : ''",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "one chart after the other keeps its own answer"
+  },
+  {
+   "id": "E148-12",
+   "mutant": "a missing timeframe never turns",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (own) return cOp('?:', [clockLeaf('isfirst'), cOp('<', [clockLeaf('periodseconds'), cNum(86400)]), cNum(1)])",
+   "to": "if (own) return cOp('?:', [clockLeaf('isfirst'), cOp('<', [clockLeaf('periodseconds'), cNum(86400)]), cNum(0)])",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "300-rddt-1d"
+  },
+  {
+   "id": "E148-13",
+   "mutant": "a timeframe that turns is asked against its own bar before",
+   "file": "app/src/components/chart/engine/runtime/text.js",
+   "from": "return now !== then ? 1 : 0",
+   "to": "return same",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "one that turns from"
+  },
+  {
+   "id": "E148-14",
+   "mutant": "a missing timeframe is the chart's own to `time` too",
+   "file": "app/src/components/chart/engine/runtime/text.js",
+   "from": "if (name === 'timeframe.change') return ''",
+   "to": "if (name === 'timeframe.change' || name === 'time') return ''",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "`time` of a missing one is not known"
+  },
+  {
+   "id": "E148-15",
+   "mutant": "the next session is the next weekday, holidays or not",
+   "file": "app/src/components/chart/engine/runtime/clockFns.js",
+   "from": "while (closeOf(x) === null) x += by; return x",
+   "to": "while ([0, 6].includes(new Date(x * 86400000).getUTCDay())) x += by; return x",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "steps over a weekend and a holiday"
+  },
+  {
+   "id": "E148-16",
+   "mutant": "a half day closes at 16:00",
+   "file": "app/src/components/chart/engine/runtime/clockFns.js",
+   "from": "closing ? closeOf(at) : SESSION_OPEN_MINUTE",
+   "to": "closing ? 960 : SESSION_OPEN_MINUTE",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "steps over a weekend and a holiday"
+  },
+  {
+   "id": "E148-17",
+   "mutant": "a chart that skips a day is answered all the same",
+   "file": "app/src/components/chart/engine/runtime/clockFns.js",
+   "from": "if (closeOf(today) === null || (!Number.isNaN(before) && next(today, -1) !== day(before)))",
+   "to": "if (closeOf(today) === null)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "stops where the chart skips a day"
+  },
+  {
+   "id": "E148-18",
+   "mutant": "a bar ahead with a day back is read like a day back",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (back < 0 || tfBack !== 1)",
+   "to": "if (tfBack !== 1)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "a bar ahead with a day back says so"
+  },
+  {
+   "id": "E148-19",
+   "mutant": "an intraday chart is answered with days",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (!['', 'D', '1D'].includes(tf) || !/^1?D$/.test(String(lanePeriod)))",
+   "to": "if (!['', 'D', '1D'].includes(tf))",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "nor on a chart that is not daily"
+  },
+  {
+   "id": "E148-20",
+   "mutant": "a list ignores the format it is handed",
+   "file": "app/src/components/chart/engine/runtime/text.js",
+   "from": "        return listText(v, f, 0)\n",
+   "to": "        return listText(v, '#.##########', 0)\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "306-rddt-1d"
+  },
+  {
+   "id": "E148-21",
+   "mutant": "a date with a day of one digit is not read",
+   "file": "app/src/components/chart/engine/runtime/runtimeInputs.js",
+   "from": "new RegExp(`^${MONTH_WORD} \\\\d{1,2} ",
+   "to": "new RegExp(`^${MONTH_WORD} \\\\d{2} ",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "307-rddt-1d"
+  },
+  {
+   "id": "E148-22",
+   "mutant": "inside a request of another symbol `syminfo` is the chart's",
+   "file": "app/src/components/chart/engine/ast/bind.js",
+   "from": "      if (inside !== consts) return { ...node, args: node.args.map((arg) => foldBound(arg, inside)) }\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "351: `syminfo` in a value asked of another symbol"
+  },
+  {
+   "id": "E148-23",
+   "mutant": "a symbol whose exchange is not known takes a guessed one",
+   "file": "app/src/components/chart/engine/ast/bind.js",
+   "from": "consts[`sym:${who}`] || (/^[A-Z0-9]+$/",
+   "to": "consts[`sym:${who}`] || (/^[A-Z0-9-]+$/",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "351: what is not known of the other symbol"
+  },
+  {
+   "id": "E148-24",
+   "mutant": "what a requested function reads outside itself is not worked out there",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        queue.push(...r.globals)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "352: a requested function reads"
+  },
+  {
+   "id": "E148-25",
+   "mutant": "a name two functions share is mixed up",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      if (other !== name && q.own.has(g)) return noSlice(",
+   "to": "      if (false) return noSlice(",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "352: a name two functions both use"
+  },
+  {
+   "id": "E148-26",
+   "mutant": "a request in a block counts only the bars the block ran",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      if (inRuns() && !atObjectDoor && deadArms === 0 && writtenInBlock(node.tok) && looksBackInBlock(t.positional[2], scope)) return null\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "258: "
+  },
+  {
+   "id": "E148-27",
+   "mutant": "a name declared by two blocks is taken from the first",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (declared.has(n) && declared.get(n).size > 1) return noSlice(",
+   "to": "if (false) return noSlice(",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "one two blocks declare"
+  },
+  {
+   "id": "E148-29",
+   "mutant": "a requested bar that still trades is history",
+   "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+   "from": "{ realtime: forming, unconfirmed",
+   "to": "{ realtime: false, unconfirmed",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "350: while the newest day still trades"
+  },
+  {
+   "id": "E148-31",
+   "mutant": "a loop's name called as a function is its own past",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "String(x.value) === nameTok.value\n          && !isPunct(toks[i - 1], '.') && isPunct(toks[i + 1], '[')",
+   "to": "String(x.value) === nameTok.value\n          && !isPunct(toks[i - 1], '.')",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "called as a namespace, a function or an outer name"
+  },
+  {
+   "id": "E148-32",
+   "mutant": "a list's method as an offset is an unknown name",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (e.type === 'call' && held(String(e.name))) return String(e.name)",
+   "to": "if (e.type === 'cal' && held(String(e.name))) return String(e.name)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "an offset a list"
+  },
+  {
+   "id": "E148-33",
+   "mutant": "every chart is asked for its hours",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "\n          && this.chartConsts().isdaily === 1) return cNum(0)",
+   "to": ") return cNum(0)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "before the open and after the close"
+  },
+  {
+   "id": "E148-34",
+   "mutant": "the exchange's zone is not fixed for a call",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      else if (c.exchangeZone === true) consts.set(p, { exchangeZone: true })\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "the exchange's zone, handed"
+  },
+  {
+   "id": "E148-35",
+   "mutant": "a daily bar's date is asked of the clock it has not",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "          && (atObjectDoor || inRequestValue || chartConsts().isintraday !== 0)) return clock(name)",
+   "to": ") return clock(name)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "the exchange's zone, handed"
+  },
+  {
+   "id": "E148-36",
+   "mutant": "an arm never taken stops the script",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    const never = neverTaken(t, scope) ? 1 : 0\n",
+   "to": "    const never = 0\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
+   "expectRed": "an arm the settings never take"
+  },
+  {
+   "id": "E148-37",
+   "mutant": "the Python twin folds another symbol with the chart's",
+   "file": "api/services/ast_bind.py",
+   "from": "            if inside is not consts:\n",
+   "to": "            if False:\n",
+   "rail": "python -m pytest tests/test_ast_bind_fold.py -q -p no:cacheprovider",
+   "expectRed": "test_a_value_asked_of_another_symbol_is_folded_with_that_symbols_own_facts"
+  }
+ ]
+}

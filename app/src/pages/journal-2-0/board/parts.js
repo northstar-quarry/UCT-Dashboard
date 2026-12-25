@@ -32,7 +32,7 @@ export const PARTS = Object.freeze([
     blurb: 'Nudges, reviews waiting for you and anything your coach has flagged.' },
   { id: 'week-strip', name: 'This week', group: PARTS_GROUP, part: 'week-strip', ownRange: true, unfiltered: true, w: 12, h: 4, minW: 6, minH: 3,
     blurb: 'The week so far, day by day.' },
-  { id: 'goals', name: 'Goals', group: PARTS_GROUP, part: 'goals', ownRange: true, w: 6, h: 6, minW: 4, minH: 3,
+  { id: 'goals', name: 'Goals', group: PARTS_GROUP, part: 'goals', ownRange: true, w: 6, h: 6, minW: 4, minH: 4,
     blurb: 'Progress toward the goals set on this account.' },
   { id: 'checklist-today', name: 'Today\'s checklist', group: PARTS_GROUP, part: 'checklist-today', ownRange: true, w: 6, h: 6, minW: 4, minH: 3,
     blurb: 'Your routine for the day, ticked off as you go.' },

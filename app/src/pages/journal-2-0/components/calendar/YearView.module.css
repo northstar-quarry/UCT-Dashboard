@@ -16,7 +16,7 @@
   font-size: 10px;
   color: var(--text-muted);
   font-weight: 600;
-  min-width: 700px;
+  min-width: 668px; /* the grid's, which stands after 32px of weekday names */
 }
 
 .monthLabel {
@@ -66,7 +66,7 @@
 }
 
 .cell:hover {
-  outline: 1px solid var(--ut-gold);
+  outline: 1px solid var(--border-accent);
   outline-offset: 1px;
 }
 
@@ -97,6 +97,10 @@
   gap: 4px;
   margin-top: 8px;
   margin-left: 32px;
+  /* it stays while the months scroll under a narrow card */
+  position: sticky;
+  left: 0;
+  align-self: flex-start;
   font-size: 10px;
   color: var(--text-muted);
 }
