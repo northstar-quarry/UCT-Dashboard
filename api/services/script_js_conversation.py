@@ -2662,10 +2662,18 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             name = re.sub(r"\s+", " ", name).strip()[:NAME_MAX_CHARS] if isinstance(name, str) else ""
             # ⭐⭐ (2026-12-06, Deepvue h2h item 6) the title follows the edit: a moved setting, or a changed set of lines
             from api.services import reply_claims
+            written = source
             if prior:
                 source, name = reply_claims.synced_title_js(prior.get("source"), prior.get("name"), source, name,
                                                             message=message, earlier=asked_before, trace=trace["js"])
                 name = name[:NAME_MAX_CHARS]
+            # ⭐⭐ (2026-12-22, set n N070: "the indicator is now called MA Cross" under a legend reading another name) ONE
+            # NAME: the tool's name (the legend, the settings panel) and the program's own are made the same
+            # (`door_one_name`; DOOR_ONE_NAME=off: as written)
+            from api.services import door_one_name   # noqa: PLC0415 -- read where it is used
+            source, name, one_name = door_one_name.one(prior, written, source, name, NAME_MAX_CHARS)
+            if one_name:
+                trace["js"]["one_name"] = one_name
             # ⭐⭐ (frontier F040) a reply the DOOR writes says what the program draws (never a bare canned line); the
             # build's estimates and what it does not do follow it like any reply's (`with_not_built`)
             # ⭐⭐ (2026-12-07, empty-reply class) ONE cheap reply-only call while the turn has room (`script_reply`);
