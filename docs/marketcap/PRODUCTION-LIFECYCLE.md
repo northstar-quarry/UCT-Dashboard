@@ -757,11 +757,22 @@ exactly what members read. Methodology files are untouched, so `METHODOLOGY` and
 (section 8) stand as they were.
 
 **Gate N, when it names issuers (2026-12-25).** The build joins a renamed company's price history; the second calculation of its
-10x cap steps (`step_records.py`) reads the bars of the current symbol only. PAPL became PTIV on 2026-12-24, its proven step of
-2025-12-12 to 2026-04-14 was not found again, and gate N refused the release for everyone. Up to 5 (`MAX_PARITY`) issuers named in
+10x cap steps (`step_records.py`) reads the bars of the current symbol only. PAPL became PTIV on 2026-10-26; when its first PTIV
+price entered the price input (2026-12-24), its proven step of 2025-12-12 to 2026-04-14 was not found again, and gate N refused the release for everyone. Up to 5 (`MAX_PARITY`) issuers named in
 `reports/cap_steps/parity_disagreements.json` are held like the others, and the composed build must pass N itself. Another step rule
 than the build's, a served step without proof, a missing step context, or more issuers: refused, as before. The cause stays in
 `step_records.py`, a sealed methodology file: giving it the joined history is a methodology change with a human cutover.
+
+**Who was held on 2026-12-25: 67, 17 more than the day before, none released.** Two causes:
+
+- 16 of the 17 are renames or late symbols from the eleven weeks without a release. The append of 2026-12-24 covered 57 sessions at
+  once; the official aggregate names a renamed stock by its OLD symbol until the rename, so its new symbol was `NOT_FINAL` on the
+  first session and, by the no-hole-then-resume rule, on all 57 (TRLN, SLTE, OPHI, PTIV ...), or upstream had no rows for it yet.
+  Its prices between 2026-10-05 and 2026-12-24 are not in the price authority, and an append never inserts them: that takes a
+  `HISTORICAL_CORRECTION` a person approves. A nightly append covers one session and does not build this up.
+- FE: newly read covers of 2011-2012 state the share counts of FirstEnergy AND of its subsidiaries (7, 60, 740905 ... 418216437).
+  They are read as a conflict, 256 accepted days would go, and the issuer is held although its other 4,179 days are identical. A
+  hold also stops the new days, so any such reading of an old filing freezes a company from that night on.
 
 **A refused hold is asked again on resume.** `refresh run --run-id <run>` repeats `hold_back` when it composed nothing.
 
