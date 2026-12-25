@@ -34,8 +34,9 @@ const at = (n) => (n && n.tok && Number.isFinite(n.tok.index) ? n.tok.index : nu
 
 /** `stmts`: the script's lines (`{header, sub}`); `parse`: the tokens of one expression as a node (it may throw); `fieldsOf`: the fields of a
  *  type of the script's, in order, as `{name, otherwise}` (the default's tokens), or null; `settled`: a test settled before
- *  the first bar as true / false, else null; `textOf`: the text a node is on every bar, or null. */
-export function makeRequestChoices({ stmts, parse, fieldsOf, settled = () => null, textOf = () => null }) {
+ *  the first bar as true / false, else null; `textOf`: the text a node is on every bar, or null; `answerOf`: the
+ *  one text a call of the script's own function gives for the whole run (`nextUp()`, an `if` chain on `timeframe.period`), as a node, or null. */
+export function makeRequestChoices({ stmts, parse, fieldsOf, settled = () => null, textOf = () => null, answerOf = () => null }) {
   const read = (toks) => { try { return toks && toks.length ? parse(toks) : null } catch { return null } }
   const topOf = (h, test) => {
     let depth = 0
@@ -300,7 +301,8 @@ export function makeRequestChoices({ stmts, parse, fieldsOf, settled = () => nul
     const own = /^(.+)\.(get|first|last|pop|shift|remove)$/.exec(name)
     if (own && !functions.has(name)) return itemsOf({ type: 'name', name: own[1], tok: node.tok }, valuesOf)
     const fn = functions.get(name)
-    return fn ? once(`${name}()`, () => functionValues(fn, valuesOf)) : null
+    const one = fn ? answerOf(node) : null
+    return one ? [one] : fn ? once(`${name}()`, () => functionValues(fn, valuesOf)) : null
   }
 
   /** `str.split(x, y)`: the parts of each text it can be handed */
@@ -425,5 +427,11 @@ export function makeRequestChoices({ stmts, parse, fieldsOf, settled = () => nul
     const all = choicesOf(node)
     return all !== null && (all.length > 1 || listed)
   }
-  return { choicesOf, varies }
+  /** a function of the script's as the reader of a settled body takes one (`settledRequestFunctionOf`), whether its line was reached or not */
+  const bodyNamed = (name) => {
+    const fn = functions.get(name)
+    return fn && !fn.params.some((p) => p.otherwise) ? { params: fn.params.map((p) => p.name), lines: null, result: null,
+      body: fn.value.length ? [{ header: fn.value, sub: fn.st.sub || [] }] : fn.st.sub || [] } : null
+  }
+  return { choicesOf, varies, bodyNamed }
 }

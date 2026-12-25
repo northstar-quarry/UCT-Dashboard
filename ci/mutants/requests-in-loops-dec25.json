@@ -154,6 +154,8 @@
       "to": "arms.push([])",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInLoops.test.js",
       "expectRed": "ends in an `if`"
-    }
-  ]
+    },
+  {"id": "LO-18", "mutant": "a helper's answer for the whole run is not asked for", "file": "app/src/components/chart/engine/ast/requestChoices.js", "from": "const one = fn ? answerOf(node) : null", "to": "const one = null", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInLoops.test.js", "expectRed": "goes by the chart's own timeframe"},
+  {"id": "LO-19", "mutant": "a function whose line was not reached yet is not read", "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js", "from": "const inl = known || (readingAhead && requestChoicesMade ? requestChoicesMade.bodyNamed(name) : null)", "to": "const inl = known", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInLoops.test.js", "expectRed": "goes by the chart's own timeframe"}
+ ]
 }

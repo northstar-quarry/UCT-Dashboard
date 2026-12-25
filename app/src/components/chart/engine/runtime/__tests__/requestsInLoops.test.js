@@ -77,6 +77,22 @@ describe('where the texts come from', () => {
     same(body)
   }, 60000)
 
+  it('a helper that goes by the chart\'s own timeframe is one text, wherever its line stands', () => {
+    // (the texts it cannot be, "3" and "60", ask for bars inside the day: with them the whole script was refused)
+    const NEXT = (kept) => `next() =>\n    ${kept}string t = ""\n    if timeframe.period == "1"\n        t := "3"\n    else if timeframe.period == "15"\n        t := "60"\n`
+      + '    else if timeframe.isdaily\n        t := "W"\n    else\n        t := "M"\n    t\n'
+    const ASK = 'ask(tf) => request.security(T, tf, close)\n'
+    const [want] = go('plot(request.security(T, "W", close))')
+    expect(new Set(want).size).toBeGreaterThan(50)
+    const ways = ['plot(ask(next()))', 'one = next()\nplot(ask(one))', 'one = input.bool(true) ? next() : "60"\nplot(ask(one))']
+    for (const kept of ['', 'var ']) for (const above of [true, false]) for (const use of ways) {
+      const [got] = go(`${above ? ASK + NEXT(kept) : NEXT(kept) + ASK}${use}`)
+      expect(got.findIndex((v, i) => !near(v, want[i])), `${kept}${above} ${use}`).toBe(-1)
+    }
+    // CONTROL: one that goes by the bar is each of its texts
+    const p = open(`${ASK}${NEXT('').replace('timeframe.isdaily', 'close > open')}plot(ask(next()))`)
+    expect(p.ok).toBe(false)
+  }, 60000)
   it('a part of a symbol\'s text, in capitals', () => {
     const p = open('z = 0.0\nfor s in array.from("nasdaq:qqq", "amex:spy")\n    z += request.security(str.upper(array.get(str.split(s, ":"), 1)), "D", close)\nplot(z)',
       { supply: { SPY: DAILY, QQQ: DAILY } })
