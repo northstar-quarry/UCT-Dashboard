@@ -215,3 +215,27 @@ async def test_CONTROL_tier_unreachable_daily_and_index_reads_keep_the_local_fal
     assert r.status_code == 200 and local.get("hit") == ("RDDT", "D")  # daily: its own catch-up rules apply
     r = await bars.get_bars("SPX", tf="5", bars=4, since="", to="", warm=0)
     assert r.status_code == 200 and local.get("hit") == ("SPX", "5")   # an index is not in bars.db
+
+
+async def test_a_symbol_the_tier_hands_back_is_served_here_even_with_a_cold_local_tail(monkeypatch):
+    """FUSD, an ETF shaped like a currency pair (2026-12-24): the tier answers 501 "web serves this". That was handed on
+    as the member's answer, and the tier-down path would have answered 503: the tier is up, and the symbol is web's."""
+    import httpx
+    _clear(monkeypatch)
+    monkeypatch.setenv("BARS_PROXY_ENABLED", "1")
+    monkeypatch.setenv("BARS_PROXY_PCT", "100")
+    monkeypatch.setenv("BARS_ORIGIN_URL", "http://bars-api.internal:8080")
+    status = {"tier": 501}
+    monkeypatch.setattr(bars, "_bars_proxy_client", httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda req: httpx.Response(status["tier"], json={"src": "tier", "bars": []}))))
+    monkeypatch.setattr(bars, "serve_bars", lambda *a, **k: JSONResponse({"src": "local"}))
+    monkeypatch.setattr(bars, "_tier_down_cold_tail",
+                        lambda *a: JSONResponse({"src": "tier-down"}, status_code=503))
+    r = await bars.get_bars("FUSD", tf="5", bars=200, since="", to="", warm=0)
+    assert (r.status_code, json.loads(r.body)["src"]) == (200, "local")
+    status["tier"] = 200                                                     # control: an answer is handed on as it is
+    r = await bars.get_bars("FUSD", tf="5", bars=200, since="", to="", warm=0)
+    assert json.loads(r.body)["src"] == "tier"
+    status["tier"] = 401                                                     # control: a tier that failed keeps its path
+    r = await bars.get_bars("FUSD", tf="5", bars=200, since="", to="", warm=0)
+    assert json.loads(r.body)["src"] == "tier-down"

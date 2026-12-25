@@ -1524,5 +1524,47 @@
   "old": "1993-04-01",
   "new": "1997-09-30",
   "evidence": "fiscaldata debt_to_penny debt_held_public_amt is null (provider-stated) for every day before 1997-09-30; first valued day 1997-09-30 (local DB 2026-09-30). Rows before 2005-04-04 are PIT L (BACKCAST_BEFORE, 'daily figures only from April 4, 2005')"
+ },
+ {
+  "symbol": "USNATGASSTOR",
+  "field_path": "status",
+  "old": "unverified",
+  "new": "enabled",
+  "evidence": "Live keyed EIA v2 2026-12-23: 886 weeks 2010-01-01..2026-12-18 (all Fridays, none missing), described by the EIA as 'Weekly Lower 48 States Natural Gas Working Underground Storage (Billion Cubic Feet)'; 12/11 3,756 and 12/04 3,811 == the published reports (AGA 2026-12-17, oilandgas360 12-04)"
+ },
+ {
+  "symbol": "USNATGASSTOR",
+  "field_path": "source.verified",
+  "old": false,
+  "new": true,
+  "evidence": "Live keyed EIA v2 2026-12-23: 886 weeks 2010-01-01..2026-12-18 (all Fridays, none missing), described by the EIA as 'Weekly Lower 48 States Natural Gas Working Underground Storage (Billion Cubic Feet)'; 12/11 3,756 and 12/04 3,811 == the published reports (AGA 2026-12-17, oilandgas360 12-04)"
+ },
+ {
+  "symbol": "USNATGASCHG",
+  "field_path": "status",
+  "old": "unverified",
+  "new": "enabled",
+  "evidence": "all inputs verified: USNATGASSTOR"
+ },
+ {
+  "symbol": "USNATGASCHG",
+  "field_path": "source.verified",
+  "old": false,
+  "new": true,
+  "evidence": "all inputs verified: USNATGASSTOR"
+ },
+ {
+  "symbol": "USNATGASSTOR",
+  "field_path": "source.verified_evidence",
+  "old": "catalog_notes.md lists this provider id as unverified",
+  "new": "Live keyed EIA v2 2026-12-23: 886 weeks 2010-01-01..2026-12-18 (all Fridays, none missing), described by the EIA as 'Weekly Lower 48 States Natural Gas Working Underground Storage (Billion Cubic Feet)'; 12/11 3,756 and 12/04 3,811 == the published reports (AGA 2026-12-17, oilandgas360 12-04)",
+  "evidence": "eia keyed"
+ },
+ {
+  "symbol": "USNATGASCHG",
+  "field_path": "source.verified_evidence",
+  "old": "input(s) unverified: USNATGASSTOR",
+  "new": "all inputs verified: USNATGASSTOR",
+  "evidence": "eia keyed"
  }
 ]

@@ -114,6 +114,22 @@ export function seriesAnswer(sym, url) {
   }
 }
 
+/** The statements of an invented company abroad (Meridian Foundry, ticker ZQXT): 9 quarters, in Taiwan dollars. */
+export const T_ENDS = ['2024-09-30', '2024-12-31', '2025-03-31', '2025-06-30', '2025-09-30', '2025-12-31', '2026-03-31', '2026-06-30', '2026-09-30']
+export function statementsAnswer(sym = 'ZQXT', over = {}) {
+  const col = (f) => T_ENDS.map((_, i) => f(i))
+  return {
+    sym, period: 'quarter', currency: 'TWD', dates: T_ENDS,
+    periods: T_ENDS.map((d) => `Q${+d.slice(5, 7) / 3} ${d.slice(0, 4)}`),
+    series: {
+      revenue: col((i) => (100 + 10 * i) * 1e9), net_income: col((i) => (40 + 4 * i) * 1e9), eps_diluted: col((i) => 8 + i), gross_profit: col((i) => (50 + 5 * i) * 1e9),
+      operating_income: col((i) => (45 + 4.5 * i) * 1e9), operating_cash_flow: col(() => 60e9), free_cash_flow: col(() => 20e9), total_assets: col(() => 2e12),
+      total_liabilities: col(() => 8e11), total_equity: col(() => 1.2e12), cash_and_equivalents: col(() => 3e11), shares_diluted: col(() => 5e9),
+    },
+    ...over,
+  }
+}
+
 /** Every Friday from Jan 6, 2023 to Nov 20, 2026. */
 export const FRIDAYS = (() => {
   const out = []
@@ -144,6 +160,12 @@ export function fundRouter(over = {}) {
       const sym = decodeURIComponent(m[1])
       if (over.series && sym in over.series) return settle(over.series[sym])
       return COMPANIES[sym] ? settle(seriesAnswer(sym, u)) : Promise.reject(fail(404))
+    }
+    m = /^\/api\/research\/financial-history\/([^?]+)\?period=quarter$/.exec(u)
+    if (m) {
+      const sym = decodeURIComponent(m[1])
+      if (over.statements && sym in over.statements) return settle(over.statements[sym])
+      return settle({ sym, period: 'quarter', periods: [], dates: [], series: {} })
     }
     m = /^\/api\/bars\/([^?]+)\?tf=W&bars=600$/.exec(u)
     if (m) {

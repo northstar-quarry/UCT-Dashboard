@@ -99,6 +99,8 @@ describe('the stylesheets: phone-only, and the five floating buttons give way on
     expect(fab).toMatch(/^\.fab \{\s*display: none;\s*\}/m)
     expect(fab).toMatch(/@media \(max-width: 640px\) \{\s*\.fab \{\s*position: fixed;/)
     expect(fab).toMatch(/:global\(html\[data-orb-in-session\]\) \.fab \{\s*bottom: calc\(100px/)
+    // the joystick's corner: while it is on screen (HubRoot writes data-hub-engaged) the "+" stands beside it
+    expect(fab).toMatch(/:global\(html\[data-hub-engaged\]\) \.fab \{\s*right: 170px/)
     expect(fab).not.toMatch(/:has\(/)   // fix round 2 (N6): no document-wide :has()
   })
   it('the orb cluster gives way on the phone Notebook unless a call is live or failing', () => {

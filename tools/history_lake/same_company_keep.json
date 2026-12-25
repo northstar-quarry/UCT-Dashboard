@@ -1,5 +1,5 @@
 {
- "version": 7,
+ "version": 8,
  "generated": "2026-12-23",
  "policy": "IDENTITY FOLLOWS THE BUSINESS, NOT THE CIK (owner decision 2026-12-22, review of #6041). A same-company return keeps its intraday history however long it was away and whatever its ids became (HTZ, DG, LAUR, SSNC, HLT, JRVR); a new CIK alone never proves a reuse. A different business behind the same symbol is cut, even under the same CIK (CAPS, a reverse-merger shell). The daily chart's listing_break cut is NOT matched on intraday. Every same-name return under a CIK not shown to be the same, after 150+ dark days, needs a verdict here before a table ships (series_start.py table refuses and lists them), and a cut already in the shipped table leaves it only by a reviewed keep entry here, never on a doubt alone.",
  "how": "The reviewed returns after 150+ days with no bars, each with its evidence: the prior-holder record (tools/history_lake/prior_holders.json, as of the last bar before the run, `asof`) and the current record. An entry KEEPS the symbol's history (identity.plan never cuts it by HOLDER or DARK while its record is of the listed `asof` day; series_coverage.py counts it as kept); an entry with \"verdict\": \"cut\" CUTS it at its run (a different business the ids cannot tell apart). An entry whose `asof` no longer matches (a new gap, a new holder read) stops applying. The rule itself leaves every same-name record it cannot prove as DOUBT (never cut, named every night by the coverage check) until it is reviewed here. Add an entry only with its evidence, in a reviewed PR. A cut entry may carry `since`: the vendor's own event day INSIDE the run, where the current company begins with no gap (an acquirer that took the name: CZR); the cut is then at that day, and only at that day.",
@@ -1714,6 +1714,17 @@
    "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: PRICE COMMUNICATNS CP VTG(COMM before the 5852-day gap, Permian Resources Corporation after",
    "verdict": "cut"
   },
+  "PRAY": {
+   "asof": "2022-05-25",
+   "back": "2022-06-27",
+   "dark_days": 33,
+   "holder": "FIS Biblically Responsible Risk Managed ETF",
+   "holder_cik": null,
+   "holder_type": "ETF",
+   "current": "FIS Christian Stock Fund",
+   "current_cik": "1848758",
+   "basis": "unknown-CIK gate (2026-12-23, after #6233): one CIK unknown, another FIGI, 33 dark days; FIS Biblically Responsible Risk Managed ETF renamed FIS Christian Stock Fund (the same fund, moved into another trust: a new FIGI): KEEP, as the rule already kept it"
+  },
   "PSIX": {
    "asof": "2017-04-18",
    "back": "2024-12-26",
@@ -2131,6 +2142,17 @@
    "current_cik": "0001758766",
    "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: StemCells Inc. before, STEM INC now",
    "verdict": "cut"
+  },
+  "STNC": {
+   "asof": "2022-05-25",
+   "back": "2022-06-16",
+   "dark_days": 22,
+   "holder": "Stance Equity ESG Large Cap Core ETF",
+   "holder_cik": null,
+   "holder_type": "ETF",
+   "current": "Hennessy Funds Trust Hennessy Sustainable ETF",
+   "current_cik": "891944",
+   "basis": "unknown-CIK gate (2026-12-23, after #6233): one CIK unknown, another FIGI, 22 dark days; Stance Equity ESG Large Cap Core ETF reorganised into Hennessy Funds Trust as Hennessy Sustainable ETF (the same fund, adviser change: a new FIGI): KEEP, as the rule already kept it"
   },
   "SUN": {
    "asof": "2012-10-04",

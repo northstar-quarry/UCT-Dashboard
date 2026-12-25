@@ -14,3 +14,8 @@ no container exemption either way, so both lanes withhold the family where the c
 | id | probe | chart | question | engine today |
 |---|---|---|---|---|
 | Q-C22-1 | `tools/visual_conformance/probes/vw-c22-array-gc.pine` rows A00-A02 | AMEX:SPY 1D | whether TradingView's collector spares lines and labels held only in a `var` array (the end state of `line.all` / `label.all` at cap 5) | the host object lane and the runtime lane withhold the line / label family by name where the collector reaches an array-held object (`withheldBy['objects:collector-all']`; the runtime store's "held in an array or a user type") |
+
+**Q-C22-1 IS ANSWERED (2026-12-23, engine 149).** `hist-check-269`, `-270` and `-271` (NYSE:CRCL 1D from its first bar): only a
+VARIABLE that holds a drawing spares it from the clean-up. A list, a record, a map and a matrix do not. `hist-check-272` to `-280` and
+`-360` to `-394` read what a past read of a variable adds and how many are left on the last bar. The run draws these now
+(`runtime/objectStore.js`, `objectPool.js`); a shape none of them shows keeps the refusal by name.

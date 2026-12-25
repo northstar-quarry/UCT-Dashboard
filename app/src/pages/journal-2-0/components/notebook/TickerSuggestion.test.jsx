@@ -49,6 +49,13 @@ describe('TickerSuggestion', () => {
     expect(offer).toHaveTextContent('Link this note to $NVDA?')
   })
 
+  // A put-away editor throws when asked for its text, and the throw took the whole note page (2026-12-24, a development run).
+  it('an editor that was put away is never read, at first or later', () => {
+    const gone = { ...fakeEditor(''), isDestroyed: true, getText() { throw new TypeError("Cannot read properties of null (reading 'nodes')") } }
+    expect(() => mount(gone)).not.toThrow()
+    expect(screen.queryByRole('group', { name: 'Ticker suggestion' })).toBeNull()
+  })
+
   it('Link sets the ticker through the given door', () => {
     const onLink = vi.fn(() => Promise.resolve())
     mount(fakeEditor('$NVDA and $NVDA'), { onLink })

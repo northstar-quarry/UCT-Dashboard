@@ -51,14 +51,22 @@ export default function BoardTabs({ boards, openId, api, onPick, naming, setNami
   const press = useLongPressBinder()
   const rename = id => setNaming({ id, text: boards.find(b => b.id === id)?.name || '' })
   const endName = save => { if (save && naming.text.trim()) api.renameBoard(naming.id, naming.text); setNaming(null) }
-  // The open board's tab is always in view; only the strip scrolls, never the page.
+  // The open board's tab is always in view, in a window made smaller too; only the strip scrolls, never the page.
   useEffect(() => {
-    const el = strip.current, tab = el?.querySelector('[aria-selected="true"]')
-    if (!tab) return
-    const left = tab.offsetLeft - el.offsetLeft
-    if (left < el.scrollLeft) el.scrollLeft = left
-    // one wider than the strip shows how its name starts
-    else if (left + tab.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = Math.min(left, left + tab.offsetWidth - el.clientWidth)
+    const el = strip.current
+    const show = () => {
+      const tab = el?.querySelector('[aria-selected="true"]')
+      if (!tab) return
+      const left = tab.offsetLeft - el.offsetLeft
+      if (left < el.scrollLeft) el.scrollLeft = left
+      // one wider than the strip shows how its name starts
+      else if (left + tab.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = Math.min(left, left + tab.offsetWidth - el.clientWidth)
+    }
+    show()
+    if (!el || typeof ResizeObserver === 'undefined') return undefined
+    const sized = new ResizeObserver(show)
+    sized.observe(el)
+    return () => sized.disconnect()
   }, [openId, boards.length])
   const onKeyDown = i => e => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return

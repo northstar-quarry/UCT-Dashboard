@@ -52,7 +52,8 @@ MAX_PERIODS = 4                              # estimate_history.MAX_PERIODS
 MAX_GAPS = 5
 POINT_FIELDS = ("snap_date", "eps_avg", "eps_low", "eps_high", "n_eps", "rev_avg", "rev_low", "rev_high", "n_rev")
 MOVE_FIELDS = ("state", "reason", "pct", "from", "to", "from_date", "to_date")
-ORIGIN_WORDS = {"sp500": "the S&P 500 list UCT's daily job seeds", "viewed": "a member opened EEH for it"}
+ORIGIN_WORDS = {"sp500": "the S&P 500 list UCT's daily job seeds", "viewed": "a member opened EEH for it",
+                "traded": "one of the most-traded companies, which the daily job follows"}
 
 NOTE_WHAT = ("{symbol}'s estimate history as UCT holds it for the EEH panel: its own daily snapshots of the analysts' "
              "consensus EPS and revenue estimate for each upcoming fiscal quarter (at most {periods}), {first} to {last}, "
@@ -69,7 +70,7 @@ NOTE_BEHIND = ("{symbol}'s newest snapshot ({last}) is older than the store's ne
                "answered for it since")
 NOTE_NO_PERIODS = "{reason}: no upcoming quarter is held, so no estimate is stated. That is not the same as no estimates"
 NOTE_LEFT_OUT = "every snapshot point of each quarter is not in this read, only the newest: the EEH panel shows them"
-NOTE_NOT_TRACKED = ("{symbol} is not in the population UCT snapshots (the S&P 500 list and the stocks members opened EEH "
+NOTE_NOT_TRACKED = ("{symbol} is not in the population UCT snapshots (the S&P 500 list, the most-traded companies and the stocks members opened EEH "
                     "for, at most {cap}), so no estimate history is held for it. That is not the same as no estimates. "
                     "Opening EEH for {symbol} in UCT adds it when there is room; its history begins with the next snapshot")
 NOTE_COLLECTING = ("{symbol} is tracked but has no snapshot yet: the daily job adds one each weekday evening and its "

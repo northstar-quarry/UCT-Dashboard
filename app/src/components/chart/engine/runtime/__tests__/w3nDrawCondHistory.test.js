@@ -139,11 +139,15 @@ describe('W3W4-D1 - the other kinds, and the shapes around them', () => {
     expect(offBars(perRun(text, UP, bars), ys, UP.map((u, i) => u && i >= ys.firstKept)).slice(0, 3)).toEqual([])
   })
   it.each([
-    ['a built-in in a loop body that no column shows', ['for i = 0 to 1', '    if close > open', '        label.new(bar_index, ta.linreg(close, 3, 0) + i, "x")'], R4],
+    ['a built-in in a loop body that no column shows', ['for i = 0 to 1', '    if close > open', '        label.new(bar_index, ta.sar(0.02, 0.02, 0.2) + i, "x")'], R4],
     // a name made in ONE block is not there in ANOTHER: Pine does not compile it
     ['a series bound in another branch', ['if close > open', '    s = ta.sma(close, 3)', 'if bar_index % 2 == 0', '    label.new(bar_index, s, "x")'], 'pine:undefined'],
   ])('⛔ %s', (_n, body, guard) => {
     expect(refusal(bars, body)).toBe(guard)
+  })
+  it('… and one a loop was read holding is that call\'s own runs, the same on every pass (engine 149, `hist-check-390`)', () => {
+    const ys = drawn(bars, SRC('for i = 0 to 1', '    if close > open', '        label.new(bar_index, ta.linreg(close, 3, 0), "x")'))
+    expect(offBars(perRun('ta.linreg(close, 3, 0)', UP, bars), ys, UP.map((u, i) => u && i >= ys.firstKept)).slice(0, 3)).toEqual([])
   })
   it('control: the same sma on EVERY bar builds (the refusal is the block, not the call)', () => {
     expect(refusal(bars, ['v = ta.sma(close, 3)', 'if close > open', '    label.new(bar_index, v, "x")'])).toBeNull()

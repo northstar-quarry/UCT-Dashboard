@@ -806,7 +806,7 @@ export default function HubRoot() {
           inside HubShell: the fan is the thing under test and a Report control inside it would
           compete for the very real estate the owner says is overcrowded, and would be unreachable
           in the state where reporting matters most. */}
-      {isAdmin ? <HubReportButton onFiled={setToastMsg} /> : null}
+      {isAdmin ? <HubReportButton mirrored={mirrored} onFiled={setToastMsg} /> : null}
       <HubToastHost msg={toastMsg} mirrored={mirrored} />
     </>
   )

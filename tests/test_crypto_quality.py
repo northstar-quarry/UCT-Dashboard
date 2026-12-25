@@ -186,12 +186,13 @@ def test_the_preload_walks_the_top_pairs_biggest_first_one_job_per_step(monkeypa
     monkeypatch.setattr(cp, "run_job", lambda p, tf: ran.append((p, tf)) or "done")
     monkeypatch.setattr(cp, "_headroom_ok", lambda: True)
     monkeypatch.setattr(crypto_bars, "disk_saved_at", lambda p, tf: None)
-    for _ in range(8):
+    for _ in range(12):
         assert cp.step() == "done"
-    assert ran == [("BTCUSD", tf) for tf in cp.TFS] + [("ETHUSD", "D"), ("ETHUSD", "1")]
+    five = ["BTCUSD", "ETHUSD", "SOLUSD", "DOGEUSD", "1INCHUSD"]
+    assert ran == [(p, "D") for p in five] + [("BTCUSD", tf) for tf in cp.TFS[1:]] + [("ETHUSD", "1"), ("ETHUSD", "5")]
     st = cp.status()
     assert st["source"] == "coingecko" and st["pairs"] == 5 and st["jobs_in_cycle"] == 30
-    assert st["position"] == 8 and st["done"] == 8
+    assert st["position"] == 12 and st["done"] == 12
 
 
 def test_a_fresh_or_viewed_series_is_skipped_and_a_full_pass_starts_the_next_cycle(monkeypatch, fmp, keyed, clock):
@@ -199,7 +200,8 @@ def test_a_fresh_or_viewed_series_is_skipped_and_a_full_pass_starts_the_next_cyc
     ran = []
     monkeypatch.setattr(cp, "run_job", lambda p, tf: ran.append((p, tf)) or "done")
     monkeypatch.setattr(cp, "_headroom_ok", lambda: True)
-    fresh_disk = {("BTCUSD", "D"), ("BTCUSD", "1"), ("ETHUSD", "D")}
+    # "just stored", in a clock that has not passed the day's own cut-off since (`_day_final` reads the same clock)
+    fresh_disk = {(p, "D") for p in cp.pairs()[0]} | {("BTCUSD", "1")}
     monkeypatch.setattr(crypto_bars, "disk_saved_at",
                         lambda p, tf: clock.now - 5 if (p, tf) in fresh_disk else None)
     crypto_bars._held[crypto_bars._ikey("BTCUSD", "5")] = {"saved_at": clock.now, "series": [{"t": 1}]}

@@ -21,7 +21,7 @@ const et = (day, hm = '10:30') => Math.floor(Date.parse(`${day}T${hm}:00-04:00`)
 const EIA = 'U.S. Energy Information Administration'
 const units = (display, fmt, scale = 1) => ({ display, fmt, scale })
 
-function meta(symbol, { name, u, anchor = 'FRI', op = null }) {
+function meta(symbol, { name, u, anchor = 'FRI', op = null, gas = false }) {
   return {
     symbol, id: `ECON:${symbol}`, name, short_name: name, description: `${name} (invented).`, category: 'Energy', subcategory: 'Invented',
     frequency: 'W', week_anchor: anchor, units: u, seasonal_adjustment: 'NSA', presentation: { style: op ? 'histogram' : 'line' },
@@ -29,7 +29,7 @@ function meta(symbol, { name, u, anchor = 'FRI', op = null }) {
       agency: op ? 'UCT (derived from EIA)' : EIA, dataset: op ? 'derived' : 'PET', provider_series_id: null, official_url: null,
       attribution_key: 'eia', line: op ? 'UCT calculation from EIA data' : `Source: ${EIA}`,
     },
-    derivation: op ? { op, inputs: ['USCRUDEINV'] } : null,
+    derivation: op ? { op, inputs: [gas ? 'USNATGASSTOR' : 'USCRUDEINV'] } : null,
     aliases: [], synonyms: [], history_start: '1990-01-05', max_age_days: 13,
   }
 }
@@ -42,6 +42,8 @@ const SPECS = {
   USSPR: { name: 'Strategic Petroleum Reserve Stocks', u: units('bbl', 'mbbl', 1000) },
   USCRUDEPROD: { name: 'U.S. Crude Oil Field Production (weekly)', u: units('bbl/d', 'num0', 1000) },
   USREFUTIL: { name: 'Refinery Utilization (% of operable capacity)', u: units('%', 'pct1') },
+  USNATGASSTOR: { name: 'Natural Gas Working Gas in Storage (Lower 48)', u: units('Bcf', 'bcf', 1e9), gas: true },
+  USNATGASCHG: { name: 'Natural Gas Storage Weekly Change', u: units('Bcf', 'bcf', 1e9), op: 'diff', gas: true },
   USGASPRICE: { name: 'Retail Gasoline Price, Regular (U.S. average)', u: units('USD/gal', 'usd3'), anchor: 'MON' },
   USDIESELPRICE: { name: 'Retail Diesel Price (U.S. average)', u: units('USD/gal', 'usd3'), anchor: 'MON' },
 }
@@ -69,6 +71,8 @@ const LEVELS = {
   USSPR: [402615, 402180, 395900, 399000],
   USCRUDEPROD: [13812, 13790, 13520, 13650],
   USREFUTIL: [88.4, 87.6, 86.1, 87],
+  USNATGASSTOR: [1722, 1784, 1690, 1800],
+  USNATGASCHG: [-62, -41, 9, -30],
   USGASPRICE: [3.284, 3.312, 3.517, 3.4],
   USDIESELPRICE: [3.957, 3.941, null, 3.9],
 }
@@ -110,8 +114,9 @@ export function oilHistories({ week = '2031-03-14', pumpWeek = '2031-03-17' } = 
         if (yearAgo == null) continue
         v = yearAgo
       }
-      // a pump survey (Monday) is out the next day; the weekly report (week to Friday) the Wednesday after
-      pts.push([pump ? et(addDays(pe, 1), '13:00') : et(addDays(pe, 5)), Math.round(v * 1000) / 1000, pump ? pe : addDays(pe, -6), pe, 'V'])
+      // a pump survey (Monday) is out the next day; the weekly report (week to Friday) the Wednesday after,
+      // natural gas storage the Thursday after
+      pts.push([pump ? et(addDays(pe, 1), '13:00') : et(addDays(pe, SPECS[s].gas ? 6 : 5)), Math.round(v * 1000) / 1000, pump ? pe : addDays(pe, -6), pe, 'V'])
     }
     out[s] = pts
   }
@@ -124,6 +129,7 @@ const at = (date, time, precision = 'exact') => ({ date, time, tz: 'America/New_
 export function oilLatest({ week = '2031-03-14', pumpWeek = '2031-03-17', bySymbol = {}, over = {} } = {}) {
   const hist = oilHistories({ week, pumpWeek })
   const wpsr = at(addDays(week, 12), '10:30')            // the Wednesday after next
+  const gasNext = at(addDays(week, 13), '10:30')          // the Thursday after next
   const pumpNext = at(addDays(pumpWeek, 8), '17:00', 'rule')
   const series = FIXTURE_SYMBOLS.map((s) => {
     if (Object.prototype.hasOwnProperty.call(bySymbol, s)) return bySymbol[s]
@@ -134,7 +140,7 @@ export function oilLatest({ week = '2031-03-14', pumpWeek = '2031-03-17', bySymb
       state: pts.length ? 'ok' : 'no_data',
       meta: meta(s, spec),
       points: pts,
-      currentness: { state: 'CURRENT', latest_period: pts.length ? pts[pts.length - 1][2] : null, expected_period: null, next_release: spec.anchor === 'MON' ? pumpNext : wpsr },
+      currentness: { state: 'CURRENT', latest_period: pts.length ? pts[pts.length - 1][2] : null, expected_period: null, next_release: spec.anchor === 'MON' ? pumpNext : spec.gas ? gasNext : wpsr },
       retrieved_at: spec.op ? null : et(addDays(week, 5), '10:41'),
     }
   }).filter(Boolean)

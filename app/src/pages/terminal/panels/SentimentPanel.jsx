@@ -8,6 +8,8 @@
 //     window the server warms at boot, so this read is a cache hit.
 //   * `GET /api/econ/catalog` + `/api/econ/series/<SYM>` (bars entitlement): UCT's published
 //     economic series. Dark by default (ECON_ENABLED): a 404 catalog says so, it is not an error.
+//   * `GET /api/econ/latest` for the two series below the St. Louis Fed also holds: when the agency's own
+//     feed is behind, its copy fills the newer periods, and the table says whose numbers they are.
 //
 // ⛔ NEVER AN INVENTED VALUE. A series with no reading in the window says "No data"; a change
 // needs a real earlier reading; the date shown is the series' own date, never "today".
@@ -17,6 +19,7 @@ import { formatNumber, formatPercent, formatTimeEt } from '../../../lib/presenta
 import { readEconomicSeries } from '../../../components/chart/engine/economicSeries'
 import { observationReadout, shortDate } from '../../../components/chart/economic/econUi'
 import { canRetry, failureText, useMarketRead } from './marketRead'
+import { STANDIN_NOTE, withBackup } from './economyModel'
 import styles from './marketPanels.module.css'
 
 export const SENTIMENT_URL = '/api/breadth-monitor?days=90'
@@ -39,6 +42,10 @@ export const SENTIMENT_SERIES = Object.freeze([
 export const ECON_SYMBOLS = Object.freeze([
   'USFEDFUNDSU', 'UST2Y', 'UST10Y', 'UST10Y2Y', 'USCPIYOY', 'USCORECPIYOY', 'USCOREPCEYOY', 'USUNRATE', 'USICSA',
 ])
+
+/** The ones of those the server can answer from the St. Louis Fed's copy while the agency's feed is behind. */
+export const ECON_BACKED = Object.freeze(['USFEDFUNDSU', 'USICSA'])
+export const ECON_BACKED_URL = `/api/econ/latest?symbols=${ECON_BACKED.join(',')}`
 
 const num = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v))
 const isoDay = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null)
@@ -190,11 +197,11 @@ function yearAgo() {
   return d.toISOString().slice(0, 10)
 }
 
-function EconRow({ sym, meta, start }) {
+function EconRow({ sym, meta, start, backup }) {
   const read = useMarketRead(`/api/econ/series/${encodeURIComponent(sym)}?start=${start}`, { refreshInterval: POLL_MS })
   const name = meta?.short_name || meta?.name || sym
   const series = useMemo(() => (read.body ? readEconomicSeries(read.body) : null), [read.body])
-  const valued = (series?.points || []).filter((p) => Number.isFinite(p.v))
+  const { points: valued, notice } = withBackup((series?.points || []).filter((p) => Number.isFinite(p.v)), backup)
   const last = valued[valued.length - 1] || null
   const prev = valued[valued.length - 2] || null
   const out = last ? observationReadout(last, prev, series.meta && Object.keys(series.meta).length ? series.meta : meta) : null
@@ -212,7 +219,9 @@ function EconRow({ sym, meta, start }) {
     body = (
       <>
         <td>{out.value}</td>
-        <td className={styles.phoneWrap}>{out.period}{out.released ? <span className={styles.muted}> {out.released}</span> : null}</td>
+        <td className={styles.phoneWrap}>{out.period}{out.released ? <span className={styles.muted}> {out.released}</span> : null}
+          {notice === null ? null : <span className={styles.muted} data-testid={`terminal-sent-econ-copy-${sym}`}> {STANDIN_NOTE}.</span>}
+        </td>
         <td>{out.change ? out.change.replace('−', '-') : 'n/a'}</td>
         <td className={styles.phoneHide}><Spark values={valued.slice(-13).map((p) => p.v)} label={`${name}, recent prints`} /></td>
       </>
@@ -232,6 +241,10 @@ function EconTable() {
   const metaBy = useMemo(() => new Map((Array.isArray(cat.body?.series) ? cat.body.series : [])
     .filter((r) => r && r.symbol).map((r) => [String(r.symbol).toUpperCase(), r])), [cat.body])
   const shown = ECON_SYMBOLS.filter((s) => metaBy.has(s))
+  // a failed read here only means the agency's own last value stays on the row
+  const backed = useMarketRead(cat.body && ECON_BACKED.some((s) => metaBy.has(s)) ? ECON_BACKED_URL : null, { refreshInterval: POLL_MS })
+  const backupBy = new Map((Array.isArray(backed.body?.series) ? backed.body.series : []).map((r) => [r?.symbol, r]))
+  const notice = [...backupBy.values()].map((r) => r?.standin?.notice).find(Boolean)
 
   if (cat.loading) return <p className={styles.muted}>Loading economic series.</p>
   if (cat.error && !cat.body) {
@@ -257,9 +270,10 @@ function EconTable() {
           </tr>
         </thead>
         <tbody>
-          {shown.map((s) => <EconRow key={s} sym={s} meta={metaBy.get(s)} start={start} />)}
+          {shown.map((s) => <EconRow key={s} sym={s} meta={metaBy.get(s)} start={start} backup={backupBy.get(s)} />)}
         </tbody>
       </table>
+      {notice ? <p className={styles.muted} data-testid="terminal-sent-econ-notice">{notice}</p> : null}
     </div>
   )
 }

@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Writer shortfalls 9c (2026-12-23): a colour setting's opacity cut off and rewritten in code is moved into a colour setting, with no call. Each rule, broken once, turns the rail red: a setting read only with one alpha takes it in its default, any other gets a fill setting of its own, what cannot be rewritten safely is left alone, an edit never moves a setting the program had, and the mend stands only when the run looks the same.",
+ "mutants": [
+  {
+   "id": "AM1",
+   "mutant": "a setting also read plain takes the alpha in its own default (its plain use fades)",
+   "file": "api/services/door_alpha_mend.py",
+   "from": "        if len(aas) == 1 and rest_uses[key] == cut_reads[key]:\n",
+   "to": "        if len(aas) == 1:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_alpha_mend.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "AM2",
+   "mutant": "a default that is not a six-digit literal is rewritten too",
+   "file": "api/services/door_alpha_mend.py",
+   "from": "_HEX6_DEFAULT = re.compile(r\"\\bdefault\\s*:\\s*(?P<q>['\\\"])(?P<hex>#[0-9a-fA-F]{6})(?P=q)\")",
+   "to": "_HEX6_DEFAULT = re.compile(r\"\\bdefault\\s*:\\s*(?P<q>['\\\"])(?P<hex>#[0-9a-fA-F]{6})\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_alpha_mend.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "AM3",
+   "mutant": "a key worked out in code does not stop the mend",
+   "file": "api/services/door_alpha_mend.py",
+   "from": "    if readers is None:\n        return None\n    own =",
+   "to": "    if readers is None:\n        readers = ('bar', ['input', 'i'])\n    own =",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_alpha_mend.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "AM4",
+   "mutant": "an edit moves a setting the program already had",
+   "file": "api/services/door_alpha_mend.py",
+   "from": "    eligible = {k for k in settings if k not in before}\n",
+   "to": "    eligible = set(settings)\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_alpha_mend.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "AM5",
+   "mutant": "the mend is kept without proving the look is the same",
+   "file": "api/services/door_alpha_mend.py",
+   "from": "        return out if out is not None and same_look(source, out) else source\n",
+   "to": "        return out if out is not None else source\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_alpha_mend.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "AM6",
+   "mutant": "the switch off is ignored",
+   "file": "api/services/door_alpha_mend.py",
+   "from": "        if not on():\n            return source\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_alpha_mend.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "AM7",
+   "mutant": "the turn never calls the mend",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                alpha = door_alpha_mend.mended(source, (prior or {}).get(\"source\") if prior else None)\n",
+   "to": "                alpha = source\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_alpha_mend.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "AM8",
+   "mutant": "a cut inside a comment is not told apart",
+   "file": "api/services/door_alpha_mend.py",
+   "from": "    if len(sites) != len(_sites(rest, own, readers[0])):\n",
+   "to": "    if False:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_alpha_mend.py",
+   "expectRed": "failed"
+  }
+ ]
+}

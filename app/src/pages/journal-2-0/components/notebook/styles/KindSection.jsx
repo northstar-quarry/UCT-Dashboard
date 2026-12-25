@@ -22,6 +22,7 @@ import { styleLibraryEnabled } from '../../../lib/styleLibraryFlag'
 import LibraryDoor from './LibraryDoor'
 import StarterPackOffer, { useStarterPackOffer } from './StarterPackOffer'
 import { reportError } from './styleErrors'
+import { TOOLBAR_ICON } from '../../../lib/notebookIcons'
 import styles from './KindSection.module.css'
 
 const iconOf = (k) => (UICON_NAMES.includes(kindIcon(k)) ? kindIcon(k) : 'document')
@@ -57,12 +58,12 @@ const labelled = (n, names = {}) => {
 }
 
 /** The loading state, at the settled section's shape (see KindSection). Inert: nothing to press until it loads. */
-function KindSectionLoading({ headingId }) {
+function KindSectionLoading({ headingId, door }) {
   return (
     <section className={styles.wrap} aria-labelledby={headingId} aria-busy="true" data-kind-section-loading="">
       <p className="sr-only" role="status">Loading note types…</p>
       <h3 id={headingId} className={styles.h}>Start from a template</h3>
-      {styleLibraryEnabled() && (
+      {door && styleLibraryEnabled() && (
         <button type="button" className={styles.libraryDoor} disabled tabIndex={-1} aria-hidden="true" style={{ visibility: 'hidden' }}>
           <UIcon name="community" size={14} gold={false} /><span>Browse the Template library</span>
         </button>
@@ -77,7 +78,7 @@ function KindSectionLoading({ headingId }) {
               <span className={styles.kindStyle}>…</span>
             </button>
             <button type="button" className={styles.another} disabled tabIndex={-1} style={{ visibility: 'hidden' }}>
-              Choose another template
+              <UIcon name="chevronDown" {...TOOLBAR_ICON} />
             </button>
           </div>
         ))}
@@ -86,7 +87,15 @@ function KindSectionLoading({ headingId }) {
   )
 }
 
-export default function KindSection({ onCreate, busy = false, autoFocusFirst = false, noNotes = true }) {
+/** The line under a note type: the template it starts from, or whose it is when the two share a name. */
+function startsFrom(kind, def) {
+  if (!def) return 'No template yet'
+  if (def.name !== kind.name) return def.name
+  return def.builtin ? 'Built-in template' : 'Your template'
+}
+
+/** `door`: false where the window already has its own way into the Template library. */
+export default function KindSection({ onCreate, busy = false, autoFocusFirst = false, noNotes = true, door = true }) {
   const headingId = useId()
   const focusedRef = useRef(false)
   const { data, error, isLoading } = useJournalStyles()
@@ -99,7 +108,7 @@ export default function KindSection({ onCreate, busy = false, autoFocusFirst = f
   // is drawn at its SETTLED shape -- its heading, the library door, and one card per BUILT-IN kind (a code constant,
   // lib/noteKinds.js, the same list the server starts every member's kinds with), inert -- so arriving moves nothing.
   // Only a member's own extra kinds can still add rows. Rail: KindSection.loadingShape.test.jsx.
-  if (isLoading) return <KindSectionLoading headingId={headingId} />
+  if (isLoading) return <KindSectionLoading headingId={headingId} door={door} />
   if (error || !data) return <p className={styles.status} role="alert">Couldn't load your templates.</p>
 
   const showPreview = async (style) => {
@@ -121,7 +130,7 @@ export default function KindSection({ onCreate, busy = false, autoFocusFirst = f
       {/* Notebook simplify: asked only of an account with truly zero notes, never above a filtered-empty list. */}
       {offer.show && noNotes && <StarterPackOffer onClose={offer.close} offline={offline} />}
       <h3 id={headingId} className={styles.h}>Start from a template</h3>
-      {styleLibraryEnabled() && <LibraryDoor label="Browse the Template library" className={styles.libraryDoor} />}
+      {door && styleLibraryEnabled() && <LibraryDoor label="Browse the Template library" className={styles.libraryDoor} />}
       {offline && <p className={styles.status} role="status">You're offline. These are your saved templates; a new note needs a connection.</p>}
       <div role="group" aria-label="Start from a template" className={styles.grid}>
         {data.kinds.map((k, i) => {
@@ -133,12 +142,12 @@ export default function KindSection({ onCreate, busy = false, autoFocusFirst = f
                 onClick={() => onCreate({ kindId: k.id })}>
                 <UIcon name={iconOf(k)} size={16} gold={false} />
                 <span className={styles.kindName}>{k.name}</span>
-                <span className={styles.kindStyle}>{def ? def.name : 'No template yet'}</span>
+                <span className={styles.kindStyle}>{startsFrom(k, def)}</span>
               </button>
               <button type="button" className={styles.another} aria-expanded={openKind === k.id}
-                aria-label={`Choose another template for ${k.name}`}
+                aria-label={`Choose another template for ${k.name}`} title="Choose another template"
                 onClick={() => setOpenKind(openKind === k.id ? null : k.id)}>
-                Choose another template
+                <UIcon name="chevronDown" {...TOOLBAR_ICON} />
               </button>
               {openKind === k.id && (
                 stylesOfKind(data, k.id).length === 0 ? (

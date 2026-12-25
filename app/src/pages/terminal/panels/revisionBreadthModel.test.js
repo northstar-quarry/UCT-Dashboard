@@ -50,7 +50,7 @@ describe('the answer', () => {
     const v = readRevisionBreadth(EPS_30)
     expect(v.state).toBe('ok')
     expect([v.metric, v.window, v.asof, v.coversFrom, v.tolerancePct, v.minCounted]).toEqual(['eps', 30, '2031-03-14', '2031-01-05', 0.5, 5])
-    expect(v.tracked).toEqual({ n: 23, cap: 600, sp500: 18, viewed: 5, noSector: 2 })
+    expect(v.tracked).toEqual({ n: 23, cap: 600, sp500: 18, traded: 0, viewed: 5, noSector: 2 })
     expect(v.sectors.map((s) => s.name)).toEqual(['Technology', 'Healthcare', 'Energy', 'Utilities', 'Sector not on file'])
     const [tech, , energy, util, none] = v.sectors
     expect([tech.members, tech.counted, tech.up, tech.down, tech.held, tech.net]).toEqual([7, 6, 4, 1, 1, 50])
@@ -93,6 +93,7 @@ describe('what a member reads', () => {
   it('⭐ the header says first that it is only the stocks UCT tracks, with N, the window and the newest snapshot', () => {
     expect(trackedLine(v)).toBe('Among the 23 stocks UCT tracks (the S&P 500 list and stocks members have looked at), not the whole market.')
     expect(trackedLine({ tracked: { n: 4, sp500: 0, viewed: 4 } })).toBe('Among the 4 stocks UCT tracks (stocks members have looked at), not the whole market.')
+    expect(trackedLine({ tracked: { n: 1400, sp500: 510, traded: 884, viewed: 6 } })).toContain('(the S&P 500 list, the most-traded other companies and stocks members have looked at)')
     expect(trackedLine({ tracked: { n: 1, sp500: 1, viewed: 0 } })).toBe('Among the 1 stock UCT tracks (the S&P 500 list), not the whole market.')
     expect(windowLine(v, 'eps', 30)).toBe('Next-quarter EPS estimates, the change over 30 days to Mar 14, 2031 (the newest snapshot).')
     expect(windowLine(readRevisionBreadth(REV_7), 'revenue', 7)).toBe('Next-quarter revenue estimates, the change over 7 days to Mar 14, 2031 (the newest snapshot).')

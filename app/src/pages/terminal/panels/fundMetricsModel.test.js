@@ -260,6 +260,9 @@ describe('rows in words', () => {
   it('a series the company does not have, a split history not verified, prices not read', () => {
     const b = company('ZQXB')
     expect(rowWords(m('fcf_margin'), b, null)).toBe('Not reported in its filings.')
+    // a new listing: two quarters filed cannot make a twelve-month figure, and that is not a figure it left out
+    const young = { ...b, quarters: { ...b.quarters, byBucket: new Map([...b.quarters.byBucket].slice(0, 2)) } }
+    expect(rowWords(m('fcf_margin'), young, null)).toBe('ZQXB has only 2 quarters on file here: a twelve-month figure needs four.')
     const c = company('ZQXC')
     expect(rowWords(m('eps_ttm'), c, null)).toBe('Withheld for ZQXC: its split history could not be verified, so per-share and share-count figures are not shown.')
     expect(rowWords(m('revenue_ttm'), c, null)).toBeNull()

@@ -60,12 +60,24 @@ describe('VoiceInputButton hintInFlow -- the hint takes its own place', () => {
     expect(h.style.maxWidth, 'never wider than the row').toBe('100%')
   })
 
-  it('the wrapper wraps, so the mic and its hint share the row without widening it', () => {
+  it('while it shows, the mic and the hint are items of the HOST\'s row: the hint takes a whole line, the mic keeps its place', () => {
     render(<VoiceInputButton onTranscript={() => {}} hintInFlow />)
     const wrap = mic().parentElement
     expect(wrap.contains(hint())).toBe(true)
+    expect(wrap.style.display).toBe('contents')
+    expect(hint().style.flex).toBe('1 0 100%')
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss tip' }))
+    expect(wrap.style.display).toBe('inline-flex')     // on its own again, it wraps and never widens the row
     expect(wrap.style.flexWrap).toBe('wrap')
     expect(wrap.style.maxWidth).toBe('100%')
+  })
+  it('every host that asks for it wraps its row, or the whole-line hint would push the row wider', () => {
+    for (const host of ['AddPositionModal.jsx', 'CompassChat.jsx']) {
+      const src = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components', host), 'utf8')
+      const at = src.search(/<VoiceInputButton\s/)
+      expect(at, host).toBeGreaterThan(-1)
+      expect(src.slice(at - 260, at), host).toMatch(/flexWrap: 'wrap'/)
+    }
   })
 
   it('its dismiss is a box of the hint too -- nothing hangs outside it', () => {
@@ -123,7 +135,7 @@ describe('the Notebook editor opts in', () => {
   })
 })
 
-describe('Add Position opts in (the P2b checklist sits above its Notes mic)', () => {
+describe('Add position opts in (the P2b checklist sits above its Notes mic)', () => {
   // The floating hint hung over the pre-entry checklist's second item and took the click
   // (c2 walk at e1b1540e22, blocks.review-pack). The prop must lead the tag: the arrow
   // in onTranscript holds a `>` that ends this tag pattern early.

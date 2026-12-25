@@ -94,10 +94,13 @@ export const OBJECT_KINDS = Object.freeze(Object.keys(POOL_LIMITS))
  * it is collected like any other box (not spared). `sonarlab-order-blocks-spy-1d`
  * keeps every box in a `var array<box>` (`max_boxes_count = 20`): TradingView holds
  * 24, this collector (array members not spared) gives 24/24, and sparing them would
- * give 36. ⛔ NOT witnessed: lines, labels and polylines in an array, and any
- * family in a map, a matrix or a UDT field — where the collector reaches one, both
- * lanes withhold the family (`objectRuntime.js`, `runtime/objectStore.js`), queued
- * as Q-C22-1 (`docs/pine/capture-queue-2026-11-10-c22-array-gc.md`).
+ * give 36.
+ *
+ * ⭐⭐ ENGINE 149 — NOTHING BUT A VARIABLE SPARES ANYTHING (Q-C22-1, read 2026-12-23, NYSE:CRCL 1D from its listing,
+ * 391 bars, `line.all` / `label.all` / `box.all` / `polyline.all` counted per bar): lines in an array, labels in an
+ * array inside a record, a box in a record's field inside an array (`hist-check-269`); labels in a map, boxes in an
+ * array inside a record, a line in the field of a record a `var` holds (`-270`); lines in a matrix, polylines in an
+ * array (`-271`). All eight are collected by the rule above, on the bar it says.
  *
  * The live count therefore saw-tooths between `capacity` and
  * `capacity + GC_BATCH` (`label.all` read per bar: 5,6,…,10 then 5 at cap 5).
@@ -110,6 +113,16 @@ export const OBJECT_KINDS = Object.freeze(Object.keys(POOL_LIMITS))
  * offset: offsets 0–11 were scanned and only 5 fits all 24.
  * `objectRuntime`'s create is the one collector that implements it. */
 export const GC_BATCH = 5
+
+/** ⭐⭐ ENGINE 149 — ON THE CHART'S LAST BAR THE COUNT IS SHORT BY THE DRAWINGS THE SCRIPT DELETED ITSELF, MODULO FIVE (`hist-check-360`..`-394`,
+ *  NYSE:CRCL 1D from its listing, cap 50, `line.all.size()` after each of up to ten lines made on that bar). With none deleted the last bar is
+ *  collected like any other: 55, then 50. One deleted line: 56, then 51; three: 58, then 53; nine: 59, then 54 (4); seven: 57, then 52 (2);
+ *  335: 55, then 50 (0); 726: 56, then 51 (1). So both the trigger and what is left move by the remainder. Only a delete that found a
+ *  live drawing counts (`-393`), each family by itself (`-394`), one made on the last bar does not (`-392`), and no earlier bar is moved.
+ *  `deletesBefore`: the family's own deletes on the bars before the last one. */
+export function lastBarShift(deletesBefore) {
+  return deletesBefore % GC_BATCH
+}
 
 /** The live count above which a create triggers a collection — see `GC_BATCH`. */
 export function collectsAbove(capacity) {
@@ -148,6 +161,14 @@ export const COUNT_AT_CAP_FAMILIES = Object.freeze(['box'])
  *  So a box family is withheld only when its collector runs AND the script reads a past value of a
  *  variable holding a box (`historyHeldOf`); every other box family keeps C7: the oldest dropped, the
  *  newest kept. */
+/** ⭐⭐ ENGINE 149 — THAT SHAPE, READ PER BAR (`hist-check-272`..`-277`, NYSE:CRCL 1D from its listing, cap 20, `box.all.size()`
+ *  on 391 bars). TradingView settles how much history a script keeps over its first 244 bars, and until then keeps every value of
+ *  the variable, so every box it ever held: nothing is collected before bar 243. From there the collector is the one above, and a
+ *  box made on the bar BEFORE the running one is kept on top of the capacity: a box a bar 21, 22 … 25, 21 (`b[1]` set, `b[5]` set
+ *  and `b[1]` only asked for `na` alike); one every second or third bar 20 … 25, 20. It gives the counts the first captures of this
+ *  shape left unexplained: one box every third bar, 2836 made (AMEX:SPY) 20, 223 made (NYSE:RDDT) 23.
+ *  ⛔ Boxes only: a line read the same way (`hist-check-278`) is collected from the start, by the plain rule. */
+export const HISTORY_SETTLES_AT = 243
 export const COUNT_AT_CAP_GUARD = 'objects:count-at-cap'
 export const COUNT_AT_CAP_PREFIX = 'The script held more '
 /** The store's reason for a family withheld because its collector ran. */
@@ -174,7 +195,9 @@ export function historyHeldOf(stripped) {
       if (new RegExp(`\\b${n}\\s*\\[\\s*\\d+\\s*\\]`).test(s)) { out.push(fam); break }
     }
   }
-  return out.length ? { historyHeld: out } : {}
+  if (!out.length) return {}
+  // (a script that says itself how much history it keeps was not read past the cap)
+  return /\bmax_bars_back\b/.test(s) ? { historyHeld: out, historyDeclared: true } : { historyHeld: out }
 }
 
 /** The lowest Pine version with any drawing object at all. */

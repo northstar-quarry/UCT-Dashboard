@@ -108,6 +108,18 @@ export const dateShort = (d) => {
   return day ? `${day[1]}/${day[2]}/${day[0].slice(-2)}` : DASH
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/**
+ * A day in words, as the Journal's boards write it: "Dec 21", with the year only when it is not this one.
+ * @param {string|Date|null|undefined} d
+ * @param {number} [thisYear]
+ */
+export const dateWord = (d, thisYear = new Date().getFullYear()) => {
+  const day = d ? dayParts(d) : null
+  if (!day) return DASH
+  return `${MONTHS[Number(day[1]) - 1]} ${Number(day[2])}${Number(day[0]) === thisYear ? '' : `, ${day[0]}`}`
+}
+
 /**
  * Date for modal/form inputs: MM/DD/YYYY. The same day as dateShort.
  * @param {string|Date|null|undefined} d

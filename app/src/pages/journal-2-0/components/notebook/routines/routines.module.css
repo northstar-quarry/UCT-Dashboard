@@ -199,13 +199,13 @@
   background: var(--bg-hover);
 }
 .btnPrimary {
-  background: var(--ut-gold);
-  border-color: var(--ut-gold);
-  color: var(--bg-base);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  border-color: transparent;
+  color: var(--text-bright);
   font-weight: 600;
 }
 .btnPrimary:hover:not([aria-disabled='true']) {
-  background: var(--ut-gold-bright, var(--ut-gold));
+  background: color-mix(in srgb, var(--text) 16%, transparent);
 }
 .btnDanger {
   border-color: var(--error-ink, var(--color-danger));
@@ -265,9 +265,9 @@
 }
 .chip[aria-pressed='true'],
 .day[aria-pressed='true'] {
-  background: var(--ut-gold);
-  border-color: var(--ut-gold);
-  color: var(--bg-base);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  border-color: var(--border-accent);
+  color: var(--text-bright);
   font-weight: 600;
 }
 
@@ -395,8 +395,8 @@
   background: var(--bg-base);
 }
 .switchOn::before {
-  background: var(--ut-gold);
-  border-color: var(--ut-gold);
+  background: var(--text-bright);
+  border-color: var(--text-bright);
 }
 .knob {
   position: absolute;
@@ -437,7 +437,7 @@
   width: 20px;
   height: 20px;
   margin: 0;
-  accent-color: var(--ut-gold);
+  accent-color: var(--text-bright);
 }
 .radioRow input[aria-disabled='true'] + span {
   color: var(--text-muted);

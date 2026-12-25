@@ -1,0 +1,23 @@
+//@version=6
+indicator("Hist Check 254", overlay = true)
+// a drawing's past value in brackets, an alert as a function's last line, values on lines of their own
+var l1 = line.new(na, na, na, na)
+l1 := line.new(bar_index, high, bar_index + 1, high)
+(l1[1]).delete()
+lb = label.new(bar_index, low, "z")
+(lb[2]).delete()
+say(float x, string m) =>
+    if x > high[1]
+        alert(m, alert.freq_once_per_bar)
+say(close, "up")
+note(string m) => alert(m)
+if close > open
+    note("green")
+plot(array.size(line.all), "a1")
+plot(array.size(label.all), "a2")
+f(x) =>
+    if x > 0
+        -1
+    x > 0 ? 5 : 7
+    x * 2
+plot(f(close), "a3")

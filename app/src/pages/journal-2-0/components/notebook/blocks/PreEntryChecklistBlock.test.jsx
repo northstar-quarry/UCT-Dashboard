@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 
 // R-M2-1 (c), C-1: with no SPECIFIC account selected the settings served are the frozen legacy row, not
-// the member's setups, so the block lists nothing and says why (Log Trade's own sentences).
+// the member's setups, so the block lists nothing and says why (Log trade's own sentences).
 const ALL_ACCOUNTS_LINE = 'Your pre-entry checklist shows here when one account is selected.'
 
 const SETUPS_FIXTURE = { setups: ['VCP'], setupRules: { VCP: [{ id: 's1', label: 'Volume dry-up' }, { id: 's2', label: 'Tight closes' }] } }
@@ -114,7 +114,7 @@ describe('PreEntryChecklistBlock', () => {
     expect(screen.queryByText(/No rules are marked "before entry" yet/)).toBeNull()
     expect(screen.getByText("Your rules couldn't load, so none are listed here.")).toBeTruthy()
   })
-  it('All Accounts selected: no setup, item or count from the legacy row; says one account is needed (C-1)', () => {
+  it('All accounts selected: no setup, item or count from the legacy row; says one account is needed (C-1)', () => {
     ACCOUNT_EXTRA = { accountId: null, isLoading: false, isAllAccounts: true, accounts: [{ id: 'a1' }] }
     const setParams = vi.fn(() => true)       // R-M2-2 M-4: the member's ticks and setup are left exactly as they are
     for (const includeRules of ['yes', 'no']) {
@@ -132,7 +132,7 @@ describe('PreEntryChecklistBlock', () => {
     expect(screen.getByText(ALL_ACCOUNTS_LINE)).toBeTruthy()
     expect(setParams).not.toHaveBeenCalled()
   })
-  // M-3: the All Accounts sentence is true only for All Accounts. Each other "no account yet" state
+  // M-3: the All accounts sentence is true only for All accounts. Each other "no account yet" state
   // reads its own honest line, and (C-1) none lists the legacy row's items.
   it.each([
     ['accounts still loading', { accountId: null, isLoading: true, isAllAccounts: false, accounts: [] }, 'Loading…'],
@@ -141,7 +141,7 @@ describe('PreEntryChecklistBlock', () => {
       "Your accounts couldn't load, so your pre-entry checklist isn't shown."],
     ['no accounts at all', { accountId: null, isLoading: false, isAllAccounts: false, accounts: [] },
       'Your pre-entry checklist shows here once you have a Journal account.'],
-  ])('M-3 %s: its own line, never the All Accounts sentence', (_name, account, line) => {
+  ])('M-3 %s: its own line, never the All accounts sentence', (_name, account, line) => {
     ACCOUNT_EXTRA = account
     render(<PreEntryChecklistBlock params={base} setParams={vi.fn()} editable />)
     expect(screen.getByText(line)).toBeTruthy()
@@ -149,7 +149,7 @@ describe('PreEntryChecklistBlock', () => {
     expect(screen.queryByRole('checkbox')).toBeNull()
     expect(screen.queryByText(/No rules are marked "before entry" yet/)).toBeNull()
   })
-  it('N-2: All Accounts with a failed re-poll but accounts on hand reads the All Accounts line, not "couldn\'t load"', () => {
+  it('N-2: All accounts with a failed re-poll but accounts on hand reads the All accounts line, not "couldn\'t load"', () => {
     ACCOUNT_EXTRA = { accountId: null, isLoading: false, isAllAccounts: true, accounts: [{ id: 'a1' }], accountsError: new Error('500') }
     render(<PreEntryChecklistBlock params={base} setParams={vi.fn()} editable />)
     expect(screen.getByText(ALL_ACCOUNTS_LINE)).toBeTruthy()

@@ -45,6 +45,12 @@ Per binding, per bar. `N` is the number of bars delivered by the fetch; bar 0 is
 | `barstate.isfirst` | true on **bar 0** of the delivered fetch | **yes** |
 | `barstate.isnew` | ⛔ **refused** — see below | — |
 
+**The evening of a daily, weekly or monthly bar (2026-12-23), on a member's chart only.** From the session close until the
+evening confirmation (20:00 ET, measured that evening to within 36 seconds; 17:00 on an early-close day, not observed)
+`isconfirmed` is false on the newest bar and `islastconfirmedhistory` is true on the bar before it, as TradingView reads
+them (`tests/fixtures/vendor/barstate-evening-2026-12-23.json`). `/api/bars` says so with `newest_bar_unconfirmed`;
+`isrealtime` and `ishistory` do not move. Screens, alerts, scans and backtests keep the table above.
+
 **Only the newest bar can ever be realtime.** Every other bar is `isrealtime=false`,
 `isconfirmed=true`, `ishistory=true`.
 
@@ -140,6 +146,20 @@ newestBarIsForming  :=  bar_close_state(bars, tf, now, holidays, early_closes)
 computed where the calendar already lives, and handed to the runtime. Every flag above is then a
 pure function of `(bar index, N, newestBarIsForming)` — no clock and no calendar inside the
 runtime at all.
+
+### `timenow` is the moment the chart is computed
+
+`timenow` reads the clock column `nowtime`, and the calendar functions over it read `nowyear` to `nowminute`. The chart
+hands ONE moment in per computation (`app/src/components/chart/chartMoment.js`): the same value on every bar, taken when
+the bars array changes (new data or a new tick), never per repaint. `last_bar_time` keeps `lastbartime`.
+
+- **Nobody hands one in** (alerts, scans, backtests, a document computed offline, a replay or fixed-range view): `timenow`
+  is the newest bar's own time, as it was before 2026-12-23.
+- **Inside a request** (another symbol or timeframe) it is still that bar set's newest bar: no capture shows what
+  TradingView reads there. `hist-check-320.pine` asks.
+- **After a tick**, a script whose history reads `timenow` runs again from bar 0, so one run never holds two moments.
+  TradingView keeps the load moment on its history and moves only the forming bar (`hist-check-88-rddt-30-ext`), which
+  this does not reproduce.
 
 ### ⭐⭐ The seam carries a TRI-STATE, and `null` is not `false`
 
@@ -384,6 +404,9 @@ READ-BACK; it must not be the stored shape.
 ⛔⛔ **AND HOST MODE KEEPS REFUSING `barstate.*` UNTIL REALTIME IS TESTED ON THIS
 ENGINE.** Not blank, not a plausible value — a named refusal. The screener keeps its
 `isconfirmed` fold, which is exact on closed bars and has no viewer to disagree with.
+
+**Instant A was measured on 2026-12-23: 20:00 ET** (0 at 19:59:41, 1 at 20:00:17; an early-close day is still unread).
+Before that:
 
 **Status: DARK. Not built 2026-09-11.** What it waits on is one measurement, not a
 design: **instant A, to the minute** — a single row between 19:30 and 20:30 ET closes

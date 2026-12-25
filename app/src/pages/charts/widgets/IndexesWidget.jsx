@@ -152,7 +152,7 @@ export default function IndexesWidget({
       )}
 
       {rows.length > 0 && (
-        <div className={styles.grid}>
+        <div className={styles.grid} data-tiles="">
           {rows.map((r) => {
             const dir = chgDirection(r.chg)
             return (

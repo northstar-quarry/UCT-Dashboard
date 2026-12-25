@@ -13,7 +13,8 @@ export const TODAY_WIDGETS = Object.freeze([
   // Lane AL (top-tier audit round 3, #3): My alerts opens the alert center and Movers the Screener; neither had a door.
   { id: 'alerts', title: 'My alerts', icon: 'bell', to: '/alerts', open: 'All alerts' },
   { id: 'breadth', title: 'Breadth and exposure', icon: 'breadth', to: '/breadth', open: 'Breadth' },
-  { id: 'watchlist', title: 'My watchlist', icon: 'flag', to: '/charts', open: 'Charts' },
+  // Lane FU (2026-12-23): "Open" goes to the list the card shows (Today.jsx watchlistHref); /charts until it is known.
+  { id: 'watchlist', title: 'My watchlist', icon: 'flag', to: '/charts', open: 'Open' },
   { id: 'uct20', title: 'UCT 20', icon: 'star', to: '/uct-20', open: 'Full list' },
   { id: 'movers', title: 'Movers', icon: 'flame', to: '/screener', open: 'Screener' },
   { id: 'catalysts', title: 'Catalysts', icon: 'calendar', to: '/calendar', open: 'Calendar' },

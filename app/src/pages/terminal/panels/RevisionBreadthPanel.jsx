@@ -10,7 +10,7 @@
 // that could not be counted, by reason.
 //
 // WHY A NEW CODE, NOT A VIEW OF GRPS OR OF EEH: GRPS's views are column sets over one held table of UCT's whole stock
-// universe (about 3,500 stocks, no switch, sectors or industries); this is a different population (at most 600 tracked
+// universe (about 3,500 stocks, no switch, sectors or industries); this is a different population (at most 1,500 tracked
 // stocks), a different source behind a different switch, its own window and estimate, and rows that open in place.
 // EEH is one stock's history inside the Research page; a bare EEH on a panel that follows a group's stock shows that
 // stock, so a market variant would need a word to reach it there. EEHSC: EEH for every sector.

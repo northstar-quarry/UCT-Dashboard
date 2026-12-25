@@ -5,7 +5,7 @@ import { CHART_THEME_BY_ID } from '../../../../components/chart/chartThemes'
 import { widgetOwnChrome } from '../../../charts/widgetChrome'
 import { HAS_OWN_SETTINGS, isOwnLook } from '../../../charts/density/WidgetSettingsWindow'
 import { settingsAreOwn } from '../../../charts/density/widgetDefaults'
-import { boardColors, dress, undress, withValues } from '../boardColors'
+import { boardColors, dress, rejoin, undress, withValues } from '../boardColors'
 import { RESULTS, SCREENER_WIDGETS } from '../widgetTypes'
 
 const CHART = { background: '#102030', bgMode: 'solid' }
@@ -31,6 +31,15 @@ test('every widget of the Screener is one the Charts frame, themes and settings 
     expect(HAS_OWN_SETTINGS.has(type) && settingsAreOwn(type), type).toBe(true)
     expect(isOwnLook(w, 'default', true), type).toBe(false)
   }
+})
+
+test('a theme for the whole board takes in a widget with colours of its own, and its tabs; the rest of its settings stay', () => {
+  const own = { ownLook: true, rows: 'line', settings: { bg: '#334455', textColor: '#ff0000', fontSize: 13 } }
+  const w = W(RESULTS, own, { wtabs: [{ id: 't', type: 'screenWhy', opts: { ownLook: true, settings: { bg: '#334455' } } }, { id: 'u', type: 'chart' }] })
+  const back = rejoin(w)
+  expect(back.opts).toEqual({ rows: 'line', settings: { fontSize: 13 } })
+  expect(back.wtabs.map(t => t.opts)).toEqual([{}, undefined])
+  expect(rejoin(back)).toBe(back)
 })
 
 describe('what a widget writes back', () => {

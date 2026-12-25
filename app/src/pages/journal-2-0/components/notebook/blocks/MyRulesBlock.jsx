@@ -37,7 +37,8 @@ const EMPTY = 'You have no rules yet. Turn a recurring mistake into a rule from 
 const focusKey = (kind, id) => `${kind}:${id}`
 
 // `emptyText`: a place that lets the member write a rule right there says so, instead of pointing at Insights.
-export default function MyRulesBlock({ params, editable, emptyText = EMPTY }) {
+// `plain`: a read-only list (a board's My rules card). A switch nobody can turn is left out, and what it says is in words.
+export default function MyRulesBlock({ params, editable, emptyText = EMPTY, plain = false }) {
   const which = setting(params, 'which')
   const { rules, rulesState, refresh, showSaved } = useMyRulesSources({ which })
   const [editing, setEditing] = useState(null)   // { id, label, evidence, note } of the open form
@@ -136,8 +137,12 @@ export default function MyRulesBlock({ params, editable, emptyText = EMPTY }) {
                 <>
                   <p className={css.label} data-rule-label="">{rule.label}</p>
                   {rule.evidence && <p className={styles.muted}>{rule.evidence}</p>}
-                  <p className={styles.muted}>{dismissed ? `Dismissed · ${versionLine(rule)}` : versionLine(rule)}</p>
-                  {!dismissed && (
+                  {plain ? (rule.beforeEntry === true || dismissed || Number(rule.version) > 1) && (
+                    <p className={styles.muted}>
+                      {[dismissed && 'Dismissed', rule.beforeEntry === true && 'Checked before entry', Number(rule.version) > 1 && versionLine(rule)].filter(Boolean).join(' · ')}
+                    </p>
+                  ) : <p className={styles.muted}>{dismissed ? `Dismissed · ${versionLine(rule)}` : versionLine(rule)}</p>}
+                  {!dismissed && !plain && (
                     <div className={css.controls}>
                       <label className={styles.row}>
                         <Switch checked={rule.beforeEntry === true} aria-label={`Check ${name} before entry`}

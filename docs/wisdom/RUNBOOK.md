@@ -69,7 +69,7 @@ the job's own kill switch → the trading-day check → the durable claim
 | Page key | Meaning |
 |---|---|
 | `wisdom_job_failed:<job_id>` | the run raised (for a chain: at least one step failed, after every step ran) |
-| `wisdom_job_missed:<job_id>` | an ENABLED job has not succeeded for 2 × `expected_every_s` (non-trading days excluded for trading-day jobs) — **or for ONE period measured from pod boot if it has no success on record at all**; once per episode, cleared by the next ok |
+| `wisdom_job_missed:<job_id>` | an ENABLED job has not succeeded for 2 × `expected_every_s` (non-trading days excluded for trading-day jobs) — **or for ONE period measured from pod boot if it has no success on record at all**; then once a day while that lasts, cleared by the next ok |
 | `wisdom_capture_p1:<dataset>` | a dataset captured `zero` / `missing` rows on a trading day (S-A) |
 
 **Catch-up:** `wisdom_core_catchup` runs every 300 s and re-runs a cron slot the in-memory

@@ -85,6 +85,10 @@ describe('the market on a board: the Charts board\'s own widgets', () => {
       expect(el.getAttribute('data-door')).toBe('false')
       expect(screen.getByTestId('part-widget').hasAttribute('data-market')).toBe(true)
     })
+  it('the open book in one strip waits as one line, the open book itself as a page part', () => {
+    const wait = part => { const v = render(<MemoryRouter><PartWidget part={part} /></MemoryRouter>); const k = v.queryByRole('status')?.getAttribute('data-kind'); v.unmount(); return k }
+    expect([wait('open-summary'), wait('trade-log')]).toEqual(['line', 'part'])
+  })
   it('a Journal piece is not marked as a market widget', async () => {
     render(<MemoryRouter><PartWidget part="insights-page" /></MemoryRouter>)
     await screen.findByText('insights page')

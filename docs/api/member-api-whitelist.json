@@ -2075,6 +2075,22 @@
     {
       "limit": "600/minute",
       "method": "GET",
+      "params": "",
+      "path": "/api/groups/taxonomy",
+      "rate_limit_family": "market-analytics",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "kind (required), name (required), n=150",
+      "path": "/api/groups/taxonomy/members",
+      "rate_limit_family": "market-analytics",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
       "params": "{group_id}, n=9, by=today",
       "path": "/api/groups/{group_id}/top",
       "rate_limit_family": "market-analytics",
@@ -2869,6 +2885,14 @@
       "method": "GET",
       "params": "tradeRef (required), tradeRefType (required)",
       "path": "/api/j2/notes/by-trade-ref",
+      "rate_limit_family": "member-workspace",
+      "tier": "member"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "date (required)",
+      "path": "/api/j2/notes/daily",
       "rate_limit_family": "member-workspace",
       "tier": "member"
     },
@@ -5699,7 +5723,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "",
+      "params": "boards=False",
       "path": "/api/screener/layout-gallery",
       "rate_limit_family": "screener",
       "tier": "paid"

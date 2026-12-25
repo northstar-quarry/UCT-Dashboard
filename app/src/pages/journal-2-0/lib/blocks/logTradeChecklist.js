@@ -1,4 +1,4 @@
-// Log Trade's pre-entry checklist (Notebook P2a, Task 8; spec §P2 item 1, §7.5 soft warning only;
+// Log trade's pre-entry checklist (Notebook P2a, Task 8; spec §P2 item 1, §7.5 soft warning only;
 // R-P2-7). It writes the ADHERENCE store, never a note: lib/blocks/blockDoors.test.js names each
 // method+URL below in WRITE_EXCEPTIONS, and nothing else in this file may write.
 // ⛔ Each fetch keeps a literal URL template and an inline { method: 'PUT' } so the rail can match it.
@@ -11,7 +11,7 @@ import { untickedLine } from './checklistItems'
 /** The member's opt-in, written by PortfolioSettingsModal ('off' default | 'on' | 'on-warn'). */
 export const LOG_TRADE_CHECKLIST_PREF = 'notebook_log_trade_checklist'
 
-/** IR-S8: 'on-warn' is requireAll in Log Trade. A value this code does not know is off. */
+/** IR-S8: 'on-warn' is requireAll in Log trade. A value this code does not know is off. */
 export function checklistMode(prefs) {
   const v = prefs?.[LOG_TRADE_CHECKLIST_PREF]
   return { show: v === 'on' || v === 'on-warn', requireAll: v === 'on-warn' ? 'yes' : 'no' }

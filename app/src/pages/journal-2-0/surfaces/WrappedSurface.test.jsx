@@ -14,7 +14,7 @@
 //     reveal, as a too-few setup's expectancy is.
 //  6. Every heading, link and region has an accessible name, and every state carries a landing named
 //     by the page's title (M1).
-//  R-T3-T8-R2: the page reads the account its URL names (`_all_` = All Accounts), else the Journal pick,
+//  R-T3-T8-R2: the page reads the account its URL names (`_all_` = All accounts), else the Journal pick,
 //     and names it in the header.
 //  M8: a year that is not a year, or one the route refuses, shows the plain sentence and no retry.
 //
@@ -131,11 +131,11 @@ describe('Your <year> in trading (P2 Tier 3, Task 8)', () => {
     expect((await screen.findByText(/^Roth IRA/)).textContent).toBe('Roth IRA · 63 closed trades')
   })
 
-  it('`_all_` on the URL is All Accounts: no account is sent, and the header says so', async () => {
+  it('`_all_` on the URL is All accounts: no account is sent, and the header says so', async () => {
     renderPage('2025', '?account_id=_all_')
     await screen.findByRole('region', { name: 'Best setups' })
     expect(wrappedCalls()).toEqual(['/api/j2/wrapped/2025'])
-    expect(screen.getByTestId('wrapped-scope').textContent).toBe('All Accounts · 63 closed trades')
+    expect(screen.getByTestId('wrapped-scope').textContent).toBe('All accounts · 63 closed trades')
   })
 
   it('renders all four sections, by their text', async () => {
@@ -147,18 +147,18 @@ describe('Your <year> in trading (P2 Tier 3, Task 8)', () => {
     const vcp = row('VCP')
     expect(within(vcp).getByText('25')).toBeTruthy()                 // trades
     expect(within(vcp).getByText('+1.20R')).toBeTruthy()
-    expect(within(vcp).getByText('n=25')).toBeTruthy()
+    expect(within(vcp).getByText('from 25')).toBeTruthy()
     expect(vcp.textContent).not.toMatch(/thin sample|too few|Too few/)   // normal: shown plainly
     const thin = row('Breakout')
     expect(within(thin).getByText('18')).toBeTruthy()                // trades = tradeCount, own column
-    expect(within(thin).getByText('n=12')).toBeTruthy()              // n = sampleN, never tradeCount
-    expect(thin.textContent).not.toContain('n=18')
+    expect(within(thin).getByText('from 12')).toBeTruthy()              // n = sampleN, never tradeCount
+    expect(thin.textContent).not.toContain('from 18')
     expect(within(thin).getByText(WORDING.thin)).toBeTruthy()
     expect(within(thin).getByText('+0.85R')).toBeTruthy()
     expect(thin.textContent).not.toContain('Too few trades to rank')
     const few = row('EP')
-    expect(within(few).getByText('n=2')).toBeTruthy()
-    expect(few.textContent).not.toContain('n=30')
+    expect(within(few).getByText('from 2')).toBeTruthy()
+    expect(few.textContent).not.toContain('from 30')
     expect(within(few).getByText('Too few trades to rank')).toBeTruthy()   // R-T3-9, verbatim
     const summary = within(few).getByText(WORDING.too_few)
     expect(summary.tagName).toBe('SUMMARY')                          // the number is behind the reveal
@@ -228,14 +228,12 @@ describe('Your <year> in trading (P2 Tier 3, Task 8)', () => {
     expect(march.querySelector('[aria-hidden="true"] > span').style.width).toBe('0%')
   })
 
-  it('a year with no adherence record says so above twelve "—" months (Review Focus 6)', async () => {
+  it('a year with no adherence record says so, and draws no empty months under it (Review Focus 6)', async () => {
     answer = () => json({ ...PAYLOAD, discipline: PAYLOAD.discipline.map((d) => ({ ...d, adherence: null })) })
     renderPage()
     const disc = await screen.findByRole('region', { name: 'Discipline trend' })
     expect(within(disc).getByText('No adherence recorded this year.')).toBeTruthy()
-    const items = within(disc).getAllByRole('listitem')
-    expect(items).toHaveLength(12)
-    for (const li of items) expect(within(li).getByText('—')).toBeTruthy()
+    expect(within(disc).queryAllByRole('listitem')).toHaveLength(0)
   })
 
   it('not ready comes from the payload\'s reason, even with this clock in December', async () => {

@@ -42,7 +42,7 @@
 }
 .add:hover,
 .chipOpen:hover:not(:disabled) {
-  color: var(--ut-gold);
+  color: var(--text-bright);
 }
 .picker {
   position: relative;

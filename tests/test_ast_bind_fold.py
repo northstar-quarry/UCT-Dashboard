@@ -223,3 +223,17 @@ def test_the_int_slots_are_READ_OFF_the_table_so_a_new_entry_is_covered():
     # non-vacuity: SOMETHING in the shipped table takes an int
     takers = [n for n in ast_table.TABLE["functions"] if B.int_slots(n)]
     assert len(takers) > 10, f"only {len(takers)} int-taking entries — probe broken"
+
+
+def test_a_value_asked_of_another_symbol_is_folded_with_that_symbols_own_facts():
+    """ENGINE 148 (``hist-check-351``): ``syminfo.ticker`` inside a request for AAPL is "AAPL". The twin of ``bind.js::symbolConstsWithin``."""
+    def ask(who, name, text):
+        tree = {"type": "sym", "value": who, "args": [
+            {"type": "textop", "name": "eq", "args": [{"type": "symtext", "name": name}, {"type": "str", "value": text}]}]}
+        return B.fold_bound(tree, {"syminfo.ticker": "RDDT", "syminfo.prefix": "NYSE", "sym:MSFT": {"syminfo.ticker": "MSFT", "syminfo.prefix": "NASDAQ"}})["args"][0]
+    assert ask("AAPL", "ticker", "AAPL") == {"type": "num", "value": 1}
+    assert ask("RDDT", "ticker", "RDDT") == {"type": "num", "value": 1}
+    assert ask("MSFT", "prefix", "NASDAQ") == {"type": "num", "value": 1}
+    # not known of AAPL, nor what the chart calls a ticker with a dash: left unsettled, never the chart's own
+    assert ask("AAPL", "prefix", "NYSE")["type"] == "textop"
+    assert ask("BRK-B", "ticker", "BRK-B")["type"] == "textop"

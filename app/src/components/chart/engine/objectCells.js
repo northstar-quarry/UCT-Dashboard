@@ -16,24 +16,14 @@
 // So a `table.cell` is a REPLACE (an argument it does not pass takes its default
 // again) and a `table.cell_set_*` is a PATCH of one property.
 //
-// ⛔⛔ WHAT THE REFERENCE DOES NOT SAY, WITHHELD BY NAME: what a `table.cell` does to a
-// cell `table.merge_cells` made the HEAD of a merge. The span is not one of the
-// properties `table.cell` lists, the `table.merge_cells` remarks say nothing about a
-// later `table.cell`, and no capture records it. Keeping the span and dropping it are
-// both guesses, so the table is not drawn: `MERGED_HEAD_REWRITE`, with a member
-// sentence. The probes that settle it are queued: `docs/pine/capture-queue-2026-11-09-div3-merged-head.md`
-// (`tools/visual_conformance/probes/vw-div3-merged-head-rewrite.pine`, `vw-div3-merged-head-every-bar.pine`).
+// ⭐⭐ ENGINE 145 — A REPLACE KEEPS THE MERGE, READ on TradingView (`hist-check-220`, `-221`, NYSE:RDDT 1D, each cell off
+// the chart's own model): `table.cell` on the head of a merge gives the head the new text, takes its other properties
+// back to their defaults (the blue background is gone) and leaves the span as it was, across columns (M01) and rows
+// (M05), and when the merge came first (M02); the same cells merged again on every bar stay merged (221). The table
+// was withheld by name until then (DIV-3 r1).
 //
 // ⭐ The span a merge writes goes through `spanned` here too, so the shape a head
 // cell carries is written in one place.
-
-/** The guard a merged head's rewrite is withheld under. */
-export const MERGED_HEAD_REWRITE = 'table:merged-head-rewrite'
-
-/** What the member reads. */
-export const MERGED_HEAD_REWRITE_SENTENCE = 'This table is not shown: the script writes a new value '
-  + 'into a cell it had already merged with its neighbours, and how TradingView draws that merged '
-  + 'cell afterwards has not been measured yet.'
 
 /** The two ways a script writes a cell. */
 export const CELL_WRITE = Object.freeze({ REPLACE: 'cell', PATCH: 'cellpatch' })
@@ -49,17 +39,16 @@ export const isMergedHead = (cell) => !!cell && (cell.colspan !== undefined || c
  * @param {(base: object) => object} write  the lane's own property writer: it puts
  *   this call's arguments onto `base` (resolving and normalising them its own way)
  *   and returns it. It is handed a FRESH object; `prior` is never mutated.
- * @returns {{cell: object, withhold: string|null}} the new cell, and the guard the
- *   table must be withheld under (or null)
+ * @returns {object} the new cell
  */
 export function writeCell(prior, kind, write) {
   const p = prior || {}
-  if (kind === CELL_WRITE.PATCH) return { cell: write({ ...p }), withhold: null }
+  if (kind === CELL_WRITE.PATCH) return write({ ...p })
   if (kind !== CELL_WRITE.REPLACE) throw new Error(`writeCell: unknown kind ${JSON.stringify(kind)}`)
   // a REPLACE starts from nothing: every argument the call does not pass is absent,
   // and the render state applies its default, exactly as on a first write
   const cell = write({})
-  return { cell, withhold: isMergedHead(p) ? MERGED_HEAD_REWRITE : null }
+  return isMergedHead(p) ? spanned(cell, p.colspan, p.rowspan) : cell
 }
 
 /** The head cell of a merge: its own properties, plus the span. */

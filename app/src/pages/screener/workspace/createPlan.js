@@ -27,6 +27,10 @@ function joined(was, add) {
  *  its best few is that screen too, and the added rules pick from those few (`only`): "UCT 50, but only tech" is the
  *  technology stocks of the fifty, never the best fifty technology stocks. */
 export function onNamed(plan, find) {
+  if (plan.more?.length) { // a board's other lists: each is a plan like this one
+    const more = plan.more.map(m => onNamed(m, find)), own = onNamed({ ...plan, more: [] }, find)
+    return [own, ...more].find(p => p.kind === 'cannot') || { ...own, more }
+  }
   const named = (plan.screens || []).map(n => find(n) || null)
   const lost = named.indexOf(null)
   if (lost >= 0) return { kind: 'cannot', name: '', notes: [], say: `There is no screen called ${plan.screens[lost]} any more.` }
@@ -45,7 +49,7 @@ export function onNamed(plan, find) {
     sort: add.sort || (add.rank ? null : was.sort) || null, rank: add.rank || was.rank || null } }
 }
 const ruled = s => partsOf(s.spec.logic).map(() => ({ text: `A rule of ${s.name}`, sub: [] }))
-const wholeOf = s => ({ filters: s.filters || [], logic: s.logic || null, sort: s.sort || null, rank: s.rank || null })
+export const wholeOf = s => ({ filters: s.filters || [], logic: s.logic || null, sort: s.sort || null, rank: s.rank || null })
 // What picks from a list already cut: what did before, and what was said now, which goes where both are about one field.
 // "The whole market" cannot add to such a list.
 const ofThose = (had, more) => [...had.filter(f => !more.some(m => m.key === f.key)), ...more].filter(f => !(f.key === 'universe' && f.value === 'all'))
@@ -74,8 +78,8 @@ export function afterCut(plan, open, had = []) {
 }
 /** The rules of `only` still ticked. */
 export const onlyOf = (plan, out = new Set()) => (plan?.only || []).filter((_, i) => !out.has(`o${i}`))
-/** Is the plan still the named screen itself? What picks from it does not change it. */
-export const isItself = (plan, out = new Set()) => !!plan?.item && ![...out].some(id => id[0] !== 'o')
+/** Is the plan still the named screen itself? What picks from it does not change it, nor does a widget taken off its board. */
+export const isItself = (plan, out = new Set()) => !!plan?.item && ![...out].some(id => !/^[ow]\d/.test(id))
 
 /** What a plan is about, once parts were taken out of it: the named screen when it is still that one, else a new one. */
 export const aboutPlan = (plan, spec, name, out = new Set()) => (!spec ? null : isItself(plan, out) ? plan.item : { ...screenItem(name), spec })
@@ -131,12 +135,17 @@ export function partOf(plan, meta, out) {
   const filters = onlyOf(plan, out)
   return filters.length ? { text: filters.map(f => thoseWords(f, plan, meta)).join(', '), filters } : null
 }
-/** The plan as a Results widget's options: a screen of its own, and a table when numbers were asked for. */
-export function listOptions(plan, item, asTable, meta = null, out = undefined) {
-  const part = partOf(plan, meta, out)
-  const columns = asTable ? cleanColumns(plan.columns) : null
+/** What is left of a plan once the parts in `out` are gone, as a plan. */
+export const leftOf = (plan, out) => { const spec = planSpec(plan, out); return { ...plan, spec: spec && wholeOf(spec), rules: (plan.rules || []).filter((_, i) => !out.has(`l${i}`)), only: onlyOf(plan, out), item: isItself(plan, out) ? plan.item : undefined, ...(plan.board ? { board: plan.board.filter((_, i) => !out.has(`w${i}`)) } : {}) } }
+/** "Show short interest too", "as charts", "as it was on December 1", said of a plan on show: that plan, shown so. */
+export const shownSo = (plan, how) => ({ ...plan, columns: cleanColumns([...(plan.columns || []), ...(how.columns || [])]) || [], rows: how.rows || (how.columns?.length ? 'table' : plan.rows), day: how.day || plan.day, notes: how.notes || [] })
+
+/** The plan as a Results widget's options: a screen of its own, how its rows are drawn (`rows`), and the past `day` it is on. */
+export function listOptions(plan, item, { rows = null, day = null } = {}, meta = null, out = undefined) {
+  const part = day ? null : partOf(plan, meta, out) // a past day is shown whole
+  const columns = rows === 'table' ? cleanColumns(plan.columns) : null
   const whole = columns ? { ...item.spec, columns } : item.spec
-  return { spec: whole, screen: { ...item, spec: item.kind === 'made' ? whole : item.spec }, ...(columns ? { rows: 'table', cols: columns } : {}), ...(part ? { part } : {}) }
+  return { spec: whole, screen: { ...item, spec: item.kind === 'made' ? whole : item.spec }, ...(columns ? { rows, cols: columns } : rows === 'charts' ? { rows } : {}), ...(day ? { asOf: day } : {}), ...(part ? { part } : {}) }
 }
 /** A screen nobody saved yet: it has a name, and Save offers it. */
 export const screenItem = name => ({ id: `made-${name}`, name, kind: 'made' })

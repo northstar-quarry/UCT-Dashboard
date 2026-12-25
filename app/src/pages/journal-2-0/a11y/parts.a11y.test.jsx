@@ -39,6 +39,7 @@ import * as boardPlots from '../components/notebook/boardPlots'
 import { buildWidgetEmbedAttrs } from '../lib/widgetEmbedCore'
 import VisualEmbed from '../components/notebook/VisualEmbed'
 import { buildRibbon, buildTide, buildToday, buildWeek } from '../../charts/widgets/captures/visualCapture'
+import { buildCotMap, buildCrowded, buildHistoryMap, buildIndexTiles, buildSimilar } from '../../charts/widgets/captures/visualStudies'
 import { sessionOpenEpoch } from '../../breadth/today/intradayPanels'
 
 if (!Range.prototype.getClientRects) Range.prototype.getClientRects = () => []
@@ -132,6 +133,15 @@ const EMBEDS = [
     minutes: ['09:30', '09:31', '09:32'].map((t, i) => ({ t, cum_net_call_premium: i * 2e6, cum_net_put_premium: -i * 1e6 })) }))],
   ['embed-visual-week', VisualEmbed, embed('visual', buildWeek({ days: { [VIS_DAY]: { bmo: [{ sym: 'NVDA', mc_b: 4100 }], amc: [], tbd: [],
     econ: [{ time: '8:30 AM', event: 'GDP', is_key: true, estimate: '2.1%' }], fed: [] } } }))],
+  ['embed-visual-cotmap', VisualEmbed, embed('visual', buildCotMap({ cot_markets: [{ symbol: 'ES', name: 'S&P 500 E-Mini', date: VIS_DAY,
+    groups: [['commercials', 34], ['large_specs', 92], ['small_specs', 4]].map(([key, index]) => ({ key, index })) }] }, {}))],
+  ['embed-visual-crowded', VisualEmbed, embed('visual', buildCrowded({ gauges: [{ key: 'naaim', label: 'NAAIM exposure', note: 'Managers', value: 47, position: 9,
+    percentile: 9, lean: 'extreme fear', date: VIS_DAY }] }, { naaim: { points: [1, 2, 3, 4, 5, 6].map((v) => ({ t: `2026-09-0${v}`, v })) } }, {}))],
+  ['embed-visual-map', VisualEmbed, embed('visual', buildHistoryMap({ dates: [...Array(300)].map((_, i) => new Date(Date.UTC(2008, 0, 2 + i)).toISOString().slice(0, 10)),
+    series: { pct_above_200sma: [...Array(300)].map((_, i) => 50 + 40 * Math.sin(i)), sp500_close: [...Array(300)].map((_, i) => 1400 + 50 * Math.sin(i / 9)) } }))],
+  ['embed-visual-similar', VisualEmbed, embed('visual', buildSimilar({ reference_date: VIS_DAY, summary: { horizons: { fwd_20d: { n: 1, higher: 1, median: 2, worst: 2, best: 2 } } },
+    closest: [{ date: '2018-11-29', forward_returns: { fwd_20d: 2 } }] }))],
+  ['embed-visual-indexes', VisualEmbed, embed('visual', buildIndexTiles({ etfs: { SPY: { price: '732.61', chg: '+0.53%' } }, futures: { BTC: { price: '46,958.00', chg: '-3.9%', source: 'CoinGecko' } } }, {}))],
   ['embed-nhnl', boardLists.nhnl, embed('nhnl', { label: 'UCT Universe', window: 'rth', asof: AT, highs_total: 214, lows_total: 31,
     highs: [{ sym: 'NVDA', count: 12 }], lows: [{ sym: 'INTC', count: 3 }] })],
   ['embed-nhnl-pulse', boardPlots.nhnlPulse, embed('nhnlPulse', { window: 'rth', asof: AT, series: [[1789000000000, 2, 1], [1789000005000, 3, 1]],

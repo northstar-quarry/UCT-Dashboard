@@ -345,10 +345,36 @@ def scan_stock(bars: Sequence[Mapping[str, Any]], frm: str, to: str,
     return out
 
 
+#: An open or a close this many times the close before it (or that close this many times it) is not a day's trading. The stored
+#: history has a few: one stray print (ASTH 2013-11-07 at 100.10 between two closes of 5.40), a reverse split the source never
+#: applied (ALM 2013-06-28, 0.23 to 2.34), a ticker that changed hands. One made the study's best 20-day result +11,966.7%.
+BREAK_TIMES = 8.0
+
+
+def price_breaks(bars: Sequence[Mapping[str, Any]]) -> List[bool]:
+    """Per bar: the price breaks off from the session before by `BREAK_TIMES` or more, up or down. Pure."""
+    out, prev = [], None
+    for b in bars:
+        hit = False
+        if prev is not None and prev > 0:
+            for x in (b.get("o"), b.get("c")):
+                if x is not None and x > 0 and not (1 / BREAK_TIMES < x / prev < BREAK_TIMES):
+                    hit = True
+        out.append(hit)
+        c = b.get("c")
+        prev = c if c is not None and c > 0 else prev
+    return out
+
+
 def forward_returns(bars: Sequence[Mapping[str, Any]], horizons: Sequence[int] = HORIZONS) -> List[List[Optional[float]]]:
-    """Per horizon, per bar: the backtester's `_forward_return` (next open to the open `h` sessions later)."""
+    """Per horizon, per bar: the backtester's `_forward_return` (next open to the open `h` sessions later), or None when a
+    `price_breaks` session lies between the two: what was measured there is a bad price, not the stock."""
     n = len(bars)
-    return [[bt._forward_return(bars, i, h) for i in range(n)] for h in horizons]
+    broken = [0] * (n + 1)                          # broken[k]: how many break sessions there are before bar k
+    for i, b in enumerate(price_breaks(bars)):
+        broken[i + 1] = broken[i] + b
+    return [[None if broken[min(n, i + 2 + h)] > broken[min(n, i + 1)] else bt._forward_return(bars, i, h) for i in range(n)]
+            for h in horizons]
 
 
 # ── the universe study ─────────────────────────────────────────────────────────────────────────

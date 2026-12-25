@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "2026-12-24: going back a script version (undo, answered in the browser with no call) says, by their labels, which settings came back, which went away and which defaults went back (settingsBack.js, read from the JavaScript declaration or the Pine translator's own input reader). Nothing readable or nothing different keeps the fixed line. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "UB-1",
+   "mutant": "the went-back line never says what came back",
+   "file": "app/src/components/chart/builder/authoring/workingScript.js",
+   "from": "    const line = what ? `${WENT_BACK_LINE} ${what}` : WENT_BACK_LINE\n",
+   "to": "    const line = WENT_BACK_LINE\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/settingsBack.test.js",
+   "expectRed": "a JavaScript undo says what came back"
+  },
+  {
+   "id": "UB-2",
+   "mutant": "settings that are back are never named",
+   "file": "app/src/components/chart/builder/authoring/settingsBack.js",
+   "from": "  if (returned.length) out.push(",
+   "to": "  if (false) out.push(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/settingsBack.test.js",
+   "expectRed": "names settings back"
+  },
+  {
+   "id": "UB-3",
+   "mutant": "settings that are gone are never named",
+   "file": "app/src/components/chart/builder/authoring/settingsBack.js",
+   "from": "  if (gone.length) out.push(",
+   "to": "  if (false) out.push(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/settingsBack.test.js",
+   "expectRed": "names settings back"
+  },
+  {
+   "id": "UB-4",
+   "mutant": "a changed default is never named",
+   "file": "app/src/components/chart/builder/authoring/settingsBack.js",
+   "from": "    return was && s.default !== undefined && was.default !== undefined && s.default !== was.default\n",
+   "to": "    return false\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/settingsBack.test.js",
+   "expectRed": "names settings back"
+  },
+  {
+   "id": "UB-5",
+   "mutant": "an unchanged default is named as put back",
+   "file": "app/src/components/chart/builder/authoring/settingsBack.js",
+   "from": "    return was && s.default !== undefined && was.default !== undefined && s.default !== was.default\n",
+   "to": "    return was && s.default !== undefined\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/settingsBack.test.js",
+   "expectRed": "identical settings"
+  },
+  {
+   "id": "UB-6",
+   "mutant": "the list is never capped",
+   "file": "app/src/components/chart/builder/authoring/settingsBack.js",
+   "from": "const LIST_MAX = 3\n",
+   "to": "const LIST_MAX = 99\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/settingsBack.test.js",
+   "expectRed": "caps a long list"
+  },
+  {
+   "id": "UB-7",
+   "mutant": "a setting holding a nested object (activeWhen) stops the declaration being read",
+   "file": "app/src/components/chart/builder/authoring/settingsBack.js",
+   "from": "      const r = valueAt(toks, i + 2, depth + 1)\n",
+   "to": "      const r = depth > 0 && toks[i + 2] && toks[i + 2].v === '{' ? null : valueAt(toks, i + 2, depth + 1)\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/settingsBack.test.js",
+   "expectRed": "stepping over a nested activeWhen"
+  },
+  {
+   "id": "UB-8",
+   "mutant": "a declaration built in code is read as having no settings",
+   "file": "app/src/components/chart/builder/authoring/settingsBack.js",
+   "from": "    if (!colon || colon.v !== ':' || !open || (open.v !== '{' && open.v !== '[')) return null\n",
+   "to": "    if (!colon || colon.v !== ':' || !open || (open.v !== '{' && open.v !== '[')) continue\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/settingsBack.test.js",
+   "expectRed": "declaration built in code"
+  },
+  {
+   "id": "UB-9",
+   "mutant": "Pine inputs are never read",
+   "file": "app/src/components/chart/builder/authoring/settingsBack.js",
+   "from": "  if (script.lane === 'pine') return pineSettingsOf(script.source)\n",
+   "to": "  if (script.lane === 'pine') return null\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/settingsBack.test.js",
+   "expectRed": "a Pine undo names its inputs"
+  },
+  {
+   "id": "UB-10",
+   "mutant": "backticks reach the line",
+   "file": "app/src/components/chart/builder/authoring/settingsBack.js",
+   "from": "  const t = String(s).replace(/`/g, '').replace(/\\s+/g, ' ').trim()\n",
+   "to": "  const t = String(s).replace(/\\s+/g, ' ').trim()\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/settingsBack.test.js",
+   "expectRed": "no backticks reach the line"
+  }
+ ]
+}

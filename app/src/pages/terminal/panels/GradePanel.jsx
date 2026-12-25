@@ -17,6 +17,7 @@ import { PanelSkeleton, PanelState, usePanelFreshness, panelAsOf } from '../../.
 import { formatCurrency, formatDateTimeEt, formatPercent } from '../../../lib/presentation/presentationPrimitives'
 import styles from '../TerminalShell.module.css'
 import GradeLevels from './GradeLevels'
+import { sourceWords } from './gradeModel'
 
 /** What each verdict means, in plain words (the word itself is always shown — never colour alone). */
 export const VERDICT_TEXT = {
@@ -66,7 +67,7 @@ export default function GradePanel({ sym }) {
   // The server stamps when the verdict was computed (cached up to a minute); that instant is the
   // honest "as of". Nothing is reported until a verdict has actually landed.
   usePanelFreshness(graded && Number.isFinite(Number(d.as_of))
-    ? panelAsOf('Compass grade_ticker', Number(d.as_of))
+    ? panelAsOf('Compass grade', Number(d.as_of))
     : null)
 
   const retry = <button type="button" onClick={() => setAttempt((n) => n + 1)}>Retry</button>
@@ -150,7 +151,7 @@ export default function GradePanel({ sym }) {
 
       <h3 className={styles.helpGroup}>Sources</h3>
       <ul className={styles.helpRule} style={PLAIN_LIST} data-testid="terminal-grade-sources">
-        {sources.map((s) => <li key={s}>{s}</li>)}
+        {sources.map((s) => <li key={s}>{sourceWords(s)}</li>)}
       </ul>
       <p className={styles.helpScope} data-testid="terminal-grade-footnote">
         The same computed verdict Compass gives{asOf ? `, as of ${asOf}` : ''}. A rules-based read, not advice.

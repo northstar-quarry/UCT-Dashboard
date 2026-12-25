@@ -20,6 +20,8 @@ import { fileURLToPath } from 'node:url'
 
 vi.mock('../../../utils/jsonFetcher', () => ({ default: vi.fn() }))
 vi.mock('../../calendar/earningsModalRow', async (orig) => ({ ...(await orig()), todayIso: () => '2026-11-17' }))
+const strip = vi.hoisted(() => ({ read: async () => ({}) }))
+vi.mock('../../../components/terminal/headlineSnapshot', async (orig) => ({ ...(await orig()), snapshotFetcher: (...a) => strip.read(...a) }))
 import jsonFetcher from '../../../utils/jsonFetcher'
 import { PanelFreshnessContext, PanelListContext, TerminalPanelContext } from '../../../components/terminal'
 import ExpectedMovePanel, {
@@ -91,7 +93,7 @@ function renderPanel(props = { sym: 'aaa' }, { run = vi.fn(), setFreshness = vi.
 const rowsOf = () => within(screen.getByTestId('terminal-exmv-table')).getAllByRole('row').slice(1)
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 
-beforeEach(() => { jsonFetcher.mockReset() })
+beforeEach(() => { jsonFetcher.mockReset(); strip.read = async () => ({}) })
 afterEach(cleanup)
 
 describe('EXMV reads', () => {
@@ -118,6 +120,21 @@ describe('EXMV reads', () => {
     expect(M_URL).toBe('/api/research/expected-move/AAA?grade=0&report_date=2026-11-19')
     expect(asked()).toContain(M_URL)
     expect(asked()).not.toContain(M_NODATE)
+  })
+
+  it('prices the report day the line above the panel names, so one screen never names two; a past day there is ignored', async () => {
+    const other = expectedMoveUrl('AAA', '2026-11-24')
+    strip.read = async () => ({ AAA: { next_earnings: '2026-11-24' } })
+    serve({ [E_URL]: EARN, [other]: MOVE, [M_URL]: MOVE })
+    renderPanel()
+    expect((await screen.findByTestId('terminal-exmv-headline')).textContent).toContain('The next report is 2026-11-24')
+    expect(asked()).toEqual([E_URL, other])
+    cleanup()
+    jsonFetcher.mockClear()
+    strip.read = async () => ({ AAA: { next_earnings: '2026-08-20' } })
+    renderPanel()
+    await screen.findByTestId('terminal-exmv-table')
+    expect(asked()).toEqual([E_URL, M_URL])
   })
 
   it('a failed move read (500) is an error with Retry, never "no expected move"', async () => {

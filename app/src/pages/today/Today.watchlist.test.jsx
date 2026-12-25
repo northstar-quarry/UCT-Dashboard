@@ -2,7 +2,7 @@
 // so the App Review account (a "Large Caps" list of 8, nothing flagged) saw an empty card telling it to flag a ticker.
 import { waitFor, fireEvent, screen } from '@testing-library/react'
 import { renderWithProviders } from '../../test-utils'
-import Today, { primaryWatchlist, pickWatchlist, watchlistOptions } from './Today'
+import Today, { primaryWatchlist, pickWatchlist, watchlistOptions, watchlistHref } from './Today'
 import { normalizeTodayLayout, setTodayWatchlist, DEFAULT_TODAY_LAYOUT } from './todayLayout'
 
 vi.mock('../../components/tiles/MarketBreadth', () => ({ default: () => <div /> }))
@@ -107,5 +107,37 @@ describe('Today "My watchlist" switcher', () => {
     expect(normalizeTodayLayout(JSON.stringify({ ...DEFAULT_TODAY_LAYOUT, watchlist: 'wl1' })).watchlist).toBe('wl1')
     expect('watchlist' in normalizeTodayLayout(JSON.stringify({ ...DEFAULT_TODAY_LAYOUT, watchlist: { x: 1 } }))).toBe(false)
     expect('watchlist' in setTodayWatchlist({ ...DEFAULT_TODAY_LAYOUT, watchlist: 'wl1' }, null)).toBe(false)
+  })
+})
+
+// Lane FU (2026-12-23): the card's header "Open" goes to the list it shows (it went to bare /charts, "Charts").
+describe('Today "My watchlist" Open link', () => {
+  const openLink = () => card().querySelector('header a')
+  test('follows the list on screen: the chosen list, then Flagged when switched back', async () => {
+    globalThis.__todayFlagged = ['TSLA']
+    lists = [LARGE_CAPS]
+    renderWithProviders(<Today />)
+    await waitFor(() => expect(openLink()?.getAttribute('href')).toBe('/charts?openWatchlist=flagged&ensure=watchlist'))
+    expect(openLink().textContent).toBe('Open')
+    expect(openLink()).toHaveAccessibleName('Open Flagged')
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Watchlist to show' }), { target: { value: 'wl1' } })
+    await waitFor(() => expect(openLink().getAttribute('href')).toBe('/charts?openWatchlist=user:wl1&ensure=watchlist'))
+    expect(openLink()).toHaveAccessibleName('Open Large Caps')
+    expect(openLink().textContent).toBe('Open')
+  })
+
+  test('nothing to show yet, or no list at all: Open still goes to Charts (the text never changes, so nothing moves)', async () => {
+    renderWithProviders(<Today />)
+    await waitFor(() => expect(card()?.textContent).toMatch(/Flag a ticker/))
+    expect(openLink().getAttribute('href')).toBe('/charts')
+    expect(openLink().textContent).toBe('Open')
+  })
+
+  test('watchlistHref: the Charts ?openWatchlist= door shape', () => {
+    expect(watchlistHref(null)).toBe('/charts')
+    expect(watchlistHref('flagged')).toBe('/charts?openWatchlist=flagged&ensure=watchlist')
+    expect(watchlistHref(9)).toBe('/charts?openWatchlist=user:9&ensure=watchlist')
+    // the key the door accepts (ChartsWorkspace WATCH_KEY_RE)
+    expect(/^(flagged|user:[A-Za-z0-9_-]+)$/.test(new URL(watchlistHref('ab_1-x'), 'http://x').searchParams.get('openWatchlist'))).toBe(true)
   })
 })

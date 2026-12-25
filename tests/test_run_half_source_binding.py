@@ -133,3 +133,38 @@ def test_the_count_is_the_saves_own(which):
     svc.save(OWNER, d["id"], d, pine_source=FIX["source"])
     # the save door's 64 KiB check counts `stored`; the blob written is that text exactly
     assert stored_blob_bytes(d["id"]) == svc.stored_bytes_for_new(json.loads(json.dumps(FIX[which])))
+
+
+# -- 3. the cap (engine 147) ---------------------------------------------------------------------
+
+def long_script(n):
+    """The fixture's document with a comment of `n` bytes at the end of its script."""
+    source = FIX["source"] + "\n// " + "x" * n + "\n"
+    return sent(source=source, stamp=hashlib.sha256(source.encode("utf-8")).hexdigest()), source
+
+
+def test_a_document_with_a_run_half_may_take_what_a_run_document_may():
+    d, source = long_script(70_000)
+    svc.save(OWNER, d["id"], d, pine_source=source)
+    assert svc.MAX_DEFINITION_BYTES < stored_blob_bytes(d["id"]) <= rt.RUNTIME_MAX_DEFINITION_BYTES
+    assert svc.get(OWNER, d["id"])["definition"]["compute"]["runtimeObjects"]["source"] == source
+
+
+def test_past_that_cap_it_is_refused_in_the_members_words():
+    d, source = long_script(rt.RUNTIME_MAX_DEFINITION_BYTES)
+    with pytest.raises(ValueError, match=f"may hold at most {rt.RUNTIME_MAX_DEFINITION_BYTES}"):
+        svc.save(OWNER, d["id"], d, pine_source=source)
+
+
+def test_its_host_part_alone_keeps_the_formula_cap():
+    d, source = long_script(10)
+    d["meta"]["description"] = "x" * (svc.MAX_DEFINITION_BYTES + 100)
+    with pytest.raises(ValueError, match=f"may hold at most {svc.MAX_DEFINITION_BYTES}"):
+        svc.save(OWNER, d["id"], d, pine_source=source)
+
+
+def test_CONTROL_a_document_without_a_run_half_keeps_the_formula_cap():
+    d = rt.without_run_reads(sent())
+    svc.check_size(d, svc.MAX_DEFINITION_BYTES)
+    with pytest.raises(ValueError, match=f"may hold at most {svc.MAX_DEFINITION_BYTES}"):
+        svc.check_size(d, svc.MAX_DEFINITION_BYTES + 1)

@@ -26,6 +26,7 @@ import { TYPES, typeName } from './widgetTypes'
 import { isArrow, nudge, saidOf } from './boardKeys'
 import css from './Workspace.module.css'
 
+const NONE = []
 const minWFor = type => TYPES[type]?.minW || 2
 const minHFor = type => TYPES[type]?.minH || 3
 
@@ -63,7 +64,9 @@ export const BoardWidget = memo(function BoardWidget({ widget: w, acts, ...frame
   )
 })
 
-export default function ScreenerBoard({ widgets: stored, api, acts, gap, merged, body, onAdd, pending = null, setPending, onPlace }) {
+/** `widgets`: every widget of the board. `away`: the ids of those in windows of their own: not drawn here, and their places
+ *  are kept, so a widget resized beside one still makes a whole board. */
+export default function ScreenerBoard({ widgets: stored, away = NONE, api, acts, gap, merged, body, onAdd, onDescribe = null, pending = null, setPending, onPlace }) {
   // Measured before the first paint, so the board is drawn once, at its size. `body` is the element that
   // holds the board, handed in once it exists: a parent's ref is still empty when this effect first runs.
   const [size, setSize] = useState(null)
@@ -91,11 +94,12 @@ export default function ScreenerBoard({ widgets: stored, api, acts, gap, merged,
   // The grid compares the layout it is given by value: a drop that changed nothing needs a new one, or
   // the widget stays where it was let go.
   const [nonce, setNonce] = useState(0)
-  const layout = useMemo(() => widgets.map(w => {
+  const drawn = useMemo(() => (away.length ? widgets.filter(w => !away.includes(w.id)) : widgets), [widgets, away])
+  const layout = useMemo(() => drawn.map(w => {
     const free = seams && freeEdges(seams, w)
     return { i: w.id, x: w.x, y: w.y, w: w.w, h: w.h, minW: minWFor(w.type), minH: minHFor(w.type), n: nonce,
       ...(free && free.n && free.e && free.s && free.w ? { isDraggable: true } : {}) }
-  }), [widgets, seams, nonce])
+  }), [drawn, seams, nonce])
   const onDrop = (_layout, _was, item) => {
     if (item && !api.dropWidget(item.i, { x: item.x, y: item.y, w: item.w, h: item.h })) setNonce(n => n + 1)
   }
@@ -119,7 +123,7 @@ export default function ScreenerBoard({ widgets: stored, api, acts, gap, merged,
           margin={[merged ? 0 : gap, merged ? 0 : gap]} isBounded={false} compactType={null} preventCollision={false} allowOverlap useCSSTransforms={false}
           isDraggable={!merged} isResizable={false} onDragStop={onDrop}
           draggableHandle=".charts-widget-drag-handle" draggableCancel="button, input, textarea, a, select, [role=tab], .charts-no-drag">
-          {widgets.map(w => {
+          {drawn.map(w => {
             const free = seams && freeEdges(seams, w)
             return (
               <div key={w.id} data-widget-id={w.id} data-widget-type={w.type}>
@@ -140,11 +144,18 @@ export default function ScreenerBoard({ widgets: stored, api, acts, gap, merged,
           onResize={(next, done) => { if (done) { api.acceptBoxes(next); setSeam(null) } else setSeam(next) }} />
       )}
       {pending && size && <AddGhost widgets={stored} pending={pending} setPending={setPending} onPlace={onPlace} body={body} gap={merged ? 0 : gap} rowHeight={size.rowHeight} />}
+      {stored.length > 0 && drawn.length === 0 && (
+        <div className={styles.emptyBoard} data-testid="all-away">
+          <div className={styles.emptyBoardTitle}>{stored.length > 1 ? 'Every widget here is in a window of its own' : 'The widget here is in a window of its own'}</div>
+          <div className={styles.emptyBoardHint}>Close its window to put a widget back in its place.</div>
+        </div>
+      )}
       {stored.length === 0 && (
         <div className={styles.emptyBoard} data-testid="empty-board">
           <div className={styles.emptyBoardTitle}>This board is empty</div>
           <button type="button" className={styles.emptyBoardBtn} onClick={onAdd}><UIcon name="plus" size={14} gold />Add widget</button>
-          <div className={styles.emptyBoardHint}>Start with Results and a chart.</div>
+          {onDescribe && <button type="button" className={styles.emptyBoardBtn} onClick={onDescribe}><UIcon name="sparkle" size={14} gold />Describe the board</button>}
+          <div className={styles.emptyBoardHint}>{onDescribe ? 'Add widgets one by one, or say in your own words what the board is for.' : 'Start with Results and a chart.'}</div>
         </div>
       )}
     </>
