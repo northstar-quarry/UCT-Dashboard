@@ -58,9 +58,27 @@ export function getDraft(kind) {
   return d ? { text: d.text, line: d.line } : null
 }
 
-/** Keep the member's words as they type. */
-export function setDraft(kind, text) {
-  entry(kind).text = typeof text === 'string' ? text : ''
+/** Keep the member's words as they type. `prefill` is what the panel was opened with (startText reads it back). */
+export function setDraft(kind, text, prefill) {
+  const d = entry(kind)
+  d.text = typeof text === 'string' ? text : ''
+  if (typeof prefill === 'string') d.prefill = prefill
+}
+
+/**
+ * What the box holds when the panel opens. A draft is the member's own words and is never dropped. A prefill says what
+ * this panel was opened about (a Discord report's number, what Create Indicator was asked) and is not dropped either:
+ * when the draft was written under a DIFFERENT prefill and does not already begin with this one, this prefill leads
+ * and the draft follows after a blank line. Opened again from the same door, the draft is as the member left it, even
+ * if they took the prefill out.
+ */
+export function startText(kind, prefill) {
+  const p = typeof prefill === 'string' ? prefill : ''
+  const d = drafts.get(kind)
+  const words = d && typeof d.text === 'string' ? d.text : ''
+  if (!words) return p
+  if (!p || d.prefill === p || words.startsWith(p.trimEnd())) return words
+  return p.trimEnd() + '\n\n' + words
 }
 
 /** The member took the automatic picture off this kind's report (Release 3 spec B3): for as long as the draft lives,

@@ -1061,6 +1061,21 @@ def _build_app() -> FastAPI:
             return await _bars_router.serve_bars_history_origin(ticker, tf, bars, v, d, accept_encoding)
         return await _history_here_or_by_leader(ticker, tf, bars, v, d, accept_encoding)
 
+    # A coin while web restarts (2026-12-25): the edge Worker alone, by its secret; anyone else is answered 404
+    # (api/routers/crypto.py `standin_answer`). The public routes above keep handing a pair to web.
+    @app.get("/internal/coin/{kind}/{ticker}")
+    async def coin_standin_route(
+        kind: str,
+        ticker: str,
+        request: Request,
+        tf: str = "D",
+        bars: int = Query(default=200, ge=1, le=60000),
+        since: str = "",
+        to: str = "",
+    ):
+        from api.routers import crypto as _crypto
+        return await _crypto.standin_answer(request.headers, kind, ticker, tf, bars, since, to)
+
     return app
 
 

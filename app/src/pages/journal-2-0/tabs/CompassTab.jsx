@@ -30,6 +30,7 @@ import UIcon from '../../../components/ui/UIcon'
 import UnlimitedBadge from '../components/UnlimitedBadge'
 import { lastClosedWeek } from '../lib/coachWeek'
 import { todayET } from '../lib/calendar'
+import LoadFailed from '../components/LoadFailed'
 
 export default function CompassTab() {
   const { accountId } = useJ2SelectedAccount()
@@ -40,7 +41,7 @@ export default function CompassTab() {
   const { interventions, dismiss: dismissIntervention } = useInterventions(accountId)
   const { suggestions: profileSuggestions, dismiss: dismissSuggestion } = useProfileSuggestions(accountId)
   const { settings } = useJ2Settings()
-  const { reviews, isLoading, error, generate, regenerate, feedback, forget } = useJ2CoachReviews(accountId)
+  const { reviews, isLoading, error, refresh: refreshReviews, generate, regenerate, feedback, forget } = useJ2CoachReviews(accountId)
   const {
     recaps: eodRecaps,
     isLoading: eodLoading,
@@ -298,11 +299,7 @@ export default function CompassTab() {
         <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Loading reviews…</p>
       )}
 
-      {error && (
-        <p role="alert" style={{ color: 'var(--loss, #ef4444)', fontSize: 13 }}>
-          Couldn't load reviews: {String(error.message || error)}
-        </p>
-      )}
+      <LoadFailed what="your weekly reviews" error={error} onRetry={refreshReviews} stale={reviews.length > 0} />
 
       {reviews.map((r) => (
         <CompassReview

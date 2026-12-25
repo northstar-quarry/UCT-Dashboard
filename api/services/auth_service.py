@@ -1577,13 +1577,18 @@ def create_ticket(user_id: str, subject: str, message: str, category: str = "gen
                 )
                 if context is not None or server is not None:
                     cleaned = report_context.clean_context(context, route_of=route_of)
+                    # Release 4: the bar a member pointed at is stored beside the context (payload_json), never
+                    # in client_json. ⛔ Storing it is ALL that happens: no bars are read, no provider is asked,
+                    # nothing is queued and no notice changes (tests/test_bar_report.py).
+                    bar = cleaned.pop("bar", None)
                     cols = report_context.columns(cleaned)
                     conn.execute(
                         "INSERT INTO report_context (ticket_id, schema_v, page_path, page_name, symbol, timeframe, build_id,"
-                        " client_json, server_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        " client_json, server_json, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (ticket_id, report_context.SCHEMA_V, cols["page_path"], cols["page_name"], cols["symbol"],
                          cols["timeframe"], cols["build_id"], report_context.encoded(cleaned),
-                         json.dumps(server if isinstance(server, dict) else {}, ensure_ascii=True, separators=(",", ":"))),
+                         json.dumps(server if isinstance(server, dict) else {}, ensure_ascii=True, separators=(",", ":")),
+                         report_context.encoded({"bar": bar}) if bar else None),
                     )
                 conn.commit()
                 break
@@ -1753,14 +1758,19 @@ def _report_picture_said(ticket_id: str, stored, flags: str) -> dict | None:
 
 def get_report_context(ticket_id: str) -> dict | None:
     """What was sent with a report (the admin's "What was sent"): the page, symbol, timeframe and build as their
-    own values, `client` (what the browser sent, cleaned), `server` (what we attached) and `picture`
-    (_report_picture_said). None for a conversation that has no context row (everything before Release 2, and
-    what the team opens itself)."""
+    own values, `client` (what the browser sent, cleaned), `server` (what we attached), `picture`
+    (_report_picture_said). A report on one chart bar (Release 4) also has `bar` (the bar as the member's chart
+    drew it, report_context.clean_bar) and `bar_line` (the sentence the member read above the text box,
+    bar_words.sentence); every other report has neither key. None for a conversation that has no context row
+    (everything before Release 2, and what the team opens itself).
+
+    ⛔ For the team only: the one caller is the admin's thread. A member's own thread is a whitelist
+    (member_thread) and carries no context at all."""
     conn = get_connection()
     try:
         row = conn.execute(
-            "SELECT page_path, page_name, symbol, timeframe, build_id, client_json, server_json, flags, attachment_id "
-            "FROM report_context WHERE ticket_id = ?", (ticket_id,)).fetchone()
+            "SELECT page_path, page_name, symbol, timeframe, build_id, client_json, server_json, flags, attachment_id, "
+            "payload_json FROM report_context WHERE ticket_id = ?", (ticket_id,)).fetchone()
         # A pointer whose row is gone (or is on another conversation) reads as no picture.
         stored = conn.execute(
             "SELECT id, filename, width, height, bytes FROM ticket_attachments WHERE id = ? AND ticket_id = ?",
@@ -1777,10 +1787,17 @@ def get_report_context(ticket_id: str) -> dict | None:
             return {}
         return value if isinstance(value, dict) else {}
 
-    return {"page_path": row["page_path"], "page_name": row["page_name"], "symbol": row["symbol"],
+    # The stored bar goes through the cleaner again on the way out: what the owner's screen and the check read
+    # is the declared shape whatever a row holds.
+    from api.services import bar_words, report_context
+    bar = report_context.clean_bar(_dict(row["payload_json"]).get("bar"))
+    said = {"page_path": row["page_path"], "page_name": row["page_name"], "symbol": row["symbol"],
             "timeframe": row["timeframe"], "build_id": row["build_id"],
             "client": _dict(row["client_json"]), "server": _dict(row["server_json"]), "flags": row["flags"] or "",
             "picture": _report_picture_said(ticket_id, stored, row["flags"] or "")}
+    if bar:
+        said.update(bar=bar, bar_line=bar_words.sentence(bar))
+    return said
 
 
 def mark_ticket_first_seen(ticket_id: str) -> None:
@@ -2076,6 +2093,24 @@ _WAITING_SINCE_SQL = (
     "    AND m.created_at > COALESCE((SELECT MAX(a.created_at) FROM ticket_messages a"
     "                                 WHERE a.ticket_id = t.id AND a.sender_role = 'admin'), ''))"
 )
+# Release 5: a report an admin account filed is never waiting on us. The owner's own reports go to the
+# developers' queue, and without this every one of them would sit in the digest and the overdue alarm for good.
+# The same test answered_within_business_day makes. It needs the reporter's row joined as `u`.
+_NOT_AN_ADMINS_OWN = "COALESCE(u.role, '') != 'admin'"
+
+
+def _with_handoff_marks(tickets: list[dict]) -> list[dict]:
+    """Release 5: each row of the admin list says where its hand-off to the developers stands: `handoff_state`
+    (None when it was never sent), `handoff_at` (that state's stamp) and `handoff_self` (an admin's own
+    report). The stored JSON is never sent. A hand-off store that cannot be read costs the marks, never the list."""
+    try:
+        from api.services import support_handoff       # it imports this module
+        marks = support_handoff.list_marks()
+    except Exception:  # noqa: BLE001
+        marks = {}
+    for ticket in tickets:
+        ticket.update(marks.get(ticket["id"]) or {"handoff_state": None, "handoff_at": None, "handoff_self": False})
+    return tickets
 
 
 def get_all_tickets(status_filter: str = None, limit: int = 200, public_no: int | None = None) -> list[dict]:
@@ -2093,7 +2128,7 @@ def get_all_tickets(status_filter: str = None, limit: int = 200, public_no: int 
             "SELECT t.*, u.email, u.display_name, "
             "(SELECT COUNT(*) FROM ticket_messages WHERE ticket_id = t.id AND sender_role != 'note') as message_count, "
             "(SELECT sender_role FROM ticket_messages WHERE ticket_id = t.id AND sender_role != 'note' ORDER BY created_at DESC, rowid DESC LIMIT 1) as last_sender, "
-            "CASE WHEN t.status != 'resolved' THEN " + _WAITING_SINCE_SQL + " END as waiting_since "
+            "CASE WHEN t.status != 'resolved' AND " + _NOT_AN_ADMINS_OWN + " THEN " + _WAITING_SINCE_SQL + " END as waiting_since "
             # LEFT JOIN (not INNER) so a ticket whose user row is missing — e.g. a
             # deleted account that left an orphaned row — still surfaces in the admin
             # list instead of silently vanishing. Matches get_ticket_thread/get_user_tickets.
@@ -2109,21 +2144,24 @@ def get_all_tickets(status_filter: str = None, limit: int = 200, public_no: int 
         query += " ORDER BY t.updated_at DESC LIMIT ?"
         params.append(1 if public_no is not None else limit)
         rows = conn.execute(query, params).fetchall()
-        return [dict(r) for r in rows]
+        tickets = [dict(r) for r in rows]
     finally:
         conn.close()
+    return _with_handoff_marks(tickets)
 
 
 def get_waiting_tickets() -> list[dict]:
     """Admin: every unresolved conversation that is waiting on us, longest wait first. The same test as
     get_ticket_stats' `waiting` (one SQL fragment), and no LIMIT: the oldest wait is the one that matters, and the
-    admin list's newest 200 would be the first to drop it. Carries the member's display name, never their email."""
+    admin list's newest 200 would be the first to drop it. Carries the member's display name, never their email.
+    An admin's own report is never waiting (_NOT_AN_ADMINS_OWN)."""
     conn = get_connection()
     try:
         rows = conn.execute(
             "SELECT * FROM ("
             "  SELECT t.id, t.subject, t.category, t.public_no, t.kind, u.display_name, " + _WAITING_SINCE_SQL + " AS waiting_since"
-            "  FROM support_tickets t LEFT JOIN users u ON t.user_id = u.id WHERE t.status != 'resolved'"
+            "  FROM support_tickets t LEFT JOIN users u ON t.user_id = u.id"
+            "  WHERE t.status != 'resolved' AND " + _NOT_AN_ADMINS_OWN +
             ") WHERE waiting_since IS NOT NULL ORDER BY waiting_since ASC"
         ).fetchall()
         return [dict(r) for r in rows]
@@ -2152,10 +2190,12 @@ def get_ticket_stats() -> dict:
         # It has waited since the member's FIRST message after that reply, not their latest: a member who writes
         # twice has not waited less. This is the number that says how members are being treated; a count of
         # "open" tickets cannot (an open ticket we answered an hour ago is not waiting on us).
+        # An admin's own report is never waiting (_NOT_AN_ADMINS_OWN).
         waiting, oldest = conn.execute(
             "SELECT COUNT(ws), MIN(ws) FROM ("
             "  SELECT " + _WAITING_SINCE_SQL + " AS ws"
-            "  FROM support_tickets t WHERE t.status != 'resolved'"
+            "  FROM support_tickets t LEFT JOIN users u ON t.user_id = u.id"
+            "  WHERE t.status != 'resolved' AND " + _NOT_AN_ADMINS_OWN +
             ")"
         ).fetchone()
     finally:

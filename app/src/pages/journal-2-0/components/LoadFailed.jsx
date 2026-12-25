@@ -21,6 +21,8 @@
  *   · the browser is offline          "You're offline, so your folders didn't load."
  *   · the request never reached us     "Couldn't reach the server to load your folders."
  *   · the server answered with a fault "Couldn't load your folders."
+ * `stale: true` on a failure = an earlier good read is still on screen (a refresh failed), so nothing is missing:
+ *   "Couldn't refresh your open positions. What you see is from the last time it loaded."
  * Rail: LoadFailed.test.jsx (the rendered sentence, and Try again asks again).
  */
 import { useState } from 'react'
@@ -45,13 +47,14 @@ export function loadFailedSentence(failures) {
   const failed = (failures || []).filter((f) => f && f.error)
   if (!failed.length) return ''
   const what = joinWhat(failed.map((f) => f.what))
+  if (failed.every((f) => f.stale)) return `Couldn't refresh ${what}. What you see is from the last time it loaded.`
   if (isOffline()) return `You're offline, so ${what} didn't load.`
   if (failed.every((f) => isNetworkFailure(f.error))) return `Couldn't reach the server to load ${what}.`
   return `Couldn't load ${what}.`
 }
 
-export default function LoadFailed({ failures, what, error, onRetry, compact = false, className = '' }) {
-  const list = failures || [{ what, error, retry: onRetry }]
+export default function LoadFailed({ failures, what, error, onRetry, stale = false, compact = false, className = '' }) {
+  const list = failures || [{ what, error, retry: onRetry, stale }]
   const failed = list.filter((f) => f && f.error)
   const [asking, setAsking] = useState(false)
   if (!failed.length) return null

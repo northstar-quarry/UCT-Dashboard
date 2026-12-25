@@ -742,6 +742,12 @@ LONE_PRINT_X = 10.0
 _REAL_CRASH_DAYS = frozenset(("2017-06-21", "2025-10-10"))
 
 
+def _reach(b: dict) -> Tuple[float, float]:
+    """(high, low) of a bar as a witness for its neighbour: a wick that is itself impossible vouches for nothing."""
+    hi, lo = max(b["o"], b["c"]), min(b["o"], b["c"])
+    return (b["h"] if b["h"] < hi * LONE_PRINT_X else hi), (b["l"] if b["l"] * LONE_PRINT_X > lo else lo)
+
+
 def _trim_lone_prints(series: List[dict]) -> List[dict]:
     """The series with a lone impossible wick cut back to its neighbours. The body is never touched, nor the first
     or the newest bar (a neighbour is missing, and the newest may still be moving).
@@ -749,7 +755,9 @@ def _trim_lone_prints(series: List[dict]) -> List[dict]:
     ⭐ (2026-12-23) Stocks have this guard (`bars_sanitize._clamp_wicks`); coins had none, and one candle flattened the
     whole chart: ONEUSD's 2026-11-18 high is 55 times its body, YGGUSD's 2026-02-10 low a 54th.
     ⛔ NOT the stock guard's 1.4: on coins those wicks are mostly real (INJ 14.75, KNC, IOTX, KAVA, TRB: the same high
-    on Coinbase). Measured over 127 coins' whole history: 10 trims 7 candles, none of them one Coinbase shows."""
+    on Coinbase). Measured over 127 coins' whole history: 10 trims 7 candles, none of them one Coinbase shows.
+    ⭐ (2026-12-25) A run of them is cut too: JUPUSD's hours of 2026-12-08 had four lows in a row at a 1,500th of the
+    price, and each one vouched for the next."""
     out = None
     # (a bar whose high is under LONE_PRINT_X times its low cannot have such a wick: one comparison a bar, 3.4 ms -> 0.3)
     for i in [i for i, b in enumerate(series) if b["h"] >= b["l"] * LONE_PRINT_X]:
@@ -759,7 +767,8 @@ def _trim_lone_prints(series: List[dict]) -> List[dict]:
         hi, lo = max(b["o"], b["c"]), min(b["o"], b["c"])
         if b["h"] < hi * LONE_PRINT_X and b["l"] * LONE_PRINT_X > lo:
             continue
-        hi, lo = max(hi, series[i - 1]["h"], series[i + 1]["h"]), min(lo, series[i - 1]["l"], series[i + 1]["l"])
+        near = _reach(series[i - 1]), _reach(series[i + 1])
+        hi, lo = max(hi, near[0][0], near[1][0]), min(lo, near[0][1], near[1][1])
         fix = {}
         if b["h"] >= hi * LONE_PRINT_X:
             fix["h"] = hi
@@ -769,6 +778,73 @@ def _trim_lone_prints(series: List[dict]) -> List[dict]:
             out = out if out is not None else list(series)
             out[i] = {**b, **fix}
     return series if out is None else out
+
+
+#: An intraday candle this many times outside the range of its own FINISHED day is not this coin's.
+OFF_DAY_X = 1.15
+#: Two daily closes in a row further apart than this: the daily rows changed coin there, and judge nothing before it.
+DAY_JUMP_X = 2.5
+
+
+def _day_ranges(pair: str, since: float) -> Dict[int, Tuple[float, float]]:
+    """{UTC midnight: (low, high)} of `pair`'s final daily rows from `since` on, from the copy held (memory or its packed
+    file; no vendor call). A row is final one day after its day ended (`crypto_days`)."""
+    rows = max(3, int((_now() - since) // DAY_S) + 3)
+    got = _unpack(pair, rows)
+    if got is None and _load_packed_file(pair):
+        got = _unpack(pair, rows)
+    saved = _num((got or {}).get("saved_at"))
+    if saved is None:
+        return {}
+    out: Dict[int, Tuple[float, float]] = {}
+    after = None
+    for b in reversed(got["series"]):
+        if after is not None and not (after / DAY_JUMP_X < b["c"] < after * DAY_JUMP_X):
+            break
+        after = b["c"]
+        if b["t"] + 2 * DAY_S <= saved:
+            out[int(b["t"])] = (b["l"], b["h"])
+    return out
+
+
+def _drop_other_coins(pair: str, series: List[dict]) -> List[dict]:
+    """Intraday `series` without the candles that are not `pair`'s: one whose open or close is outside its finished day's
+    range by `OFF_DAY_X` is DROPPED, one with only a wick out there has the wick cut to its body. The newest bar stays.
+
+    ⭐ (2026-12-25, all 203 coins of the board measured on production) FMP's intraday rows of two coins with one ticker
+    are mixed: BEAMUSD's hours of 9 to 13 December jump 35% up and down between Beam and the other BEAM, KAGUSD's before
+    mid-November are mostly another KAG's, and MWCUSD has two hours at a 55th of its price. The daily rows held the right
+    coin. Four coins had such candles, the other 199 none. Of the 8 coin-days this far apart that Coinbase lists, its
+    range was the daily row's on 7, the hours' on none.
+    ⛔ NOT nearer than 15%: at 5 to 10% the hours are right as often (ZROUSD's low of 2026-12-04 is missing in its daily
+    row). A day under way, or whose row is not final yet, is not judged."""
+    if len(series) < 2:
+        return series
+    days = _day_ranges(pair, series[0]["t"])
+    if not days:
+        return series
+    lim = {t: (l / OFF_DAY_X, h * OFF_DAY_X) for t, (l, h) in days.items()
+           if _date_of(t).isoformat() not in _REAL_CRASH_DAYS}
+    out, changed = [], False
+    for b in series[:-1]:
+        d = lim.get(int(b["t"]) // DAY_S * DAY_S)
+        if d is not None and (b["l"] < d[0] or b["h"] > d[1]):
+            changed = True
+            hi, lo = max(b["o"], b["c"]), min(b["o"], b["c"])
+            if hi > d[1] or lo < d[0]:
+                continue
+            b = {**b, "h": hi if b["h"] > d[1] else b["h"], "l": lo if b["l"] < d[0] else b["l"]}
+        out.append(b)
+    return out + series[-1:] if changed else series
+
+
+def _clean_intraday(pair: str, series: List[dict]) -> List[dict]:
+    """What a held intraday copy is kept as."""
+    try:
+        series = _drop_other_coins(pair, series)
+    except Exception as e:                        # noqa: BLE001 - the vendor's rows stand
+        logger.warning("[crypto_bars] day check failed %s: %s", pair, type(e).__name__)
+    return _trim_lone_prints(series)
 
 
 _FIELDS = ("t", "o", "h", "l", "c", "v")
@@ -1152,7 +1228,7 @@ def _ientry(pair: str, tf: str) -> Optional[dict]:
 
 
 def _istore(key: str, entry: dict) -> None:
-    entry["series"] = _trim_lone_prints(entry["series"])
+    entry["series"] = _clean_intraday(key.partition("@")[0], entry["series"])
     with _lock:
         _held[key] = entry
         _note_use(key)
@@ -1230,6 +1306,9 @@ def _deep_intraday(pair: str, tf: str, before_t: int) -> bool:
         return False
     oldest = series[0]["t"]
     older = {t: b for t, b in got.items() if t < oldest}
+    if older:                                     # another coin's candles are not older history: they would be dropped
+        kept = _clean_intraday(pair, [older[t] for t in sorted(older)] + series[:1])      # at every store, and read again
+        older = {b["t"]: b for b in kept if b["t"] < oldest}
     if not older:
         _deep_floor[key] = oldest
         return True
@@ -1429,7 +1508,7 @@ def preload_intraday(pair: str, tf: str) -> str:
             return "failed"
         # when the default depth was last read is kept (a top-up is not one): a member's refresh knows when it is due
         entry = {"saved_at": now, "deep_at": now if frm is None else (held or {}).get("deep_at"),
-                 "series": _trim_lone_prints(merged)}
+                 "series": _clean_intraday(pair, merged)}
         _save_disk_key(key, entry)
         with _lock:
             if key in _held:

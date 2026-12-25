@@ -20,12 +20,13 @@ import { colorHex } from '../lib/accountColors'
 import { BoardPartContext } from '../lib/tabHotkey'
 import { money } from '../../../lib/journal-2-0'
 import UIcon from '../../../components/ui/UIcon'
+import LoadFailed from '../components/LoadFailed'
 import styles from './AccountsTab.module.css'
 
 export default function AccountsTab({ onNewAccount }) {
   const onBoard = useContext(BoardPartContext)
-  const { accounts, isLoading, error, refresh } = useJ2Accounts()
-  const { accounts: comparison, isLoading: cmpLoading } = useJ2AccountComparison()
+  const { accounts, isLoading, error, failed, refresh } = useJ2Accounts()
+  const { accounts: comparison, isLoading: cmpLoading, error: cmpError, failed: cmpFailed, refresh: refreshComparison } = useJ2AccountComparison()
   const { accountId, account, setAccount } = useJ2SelectedAccount()
   const currentComparison = comparison.find((c) => c.id === accountId) || comparison[0]
 
@@ -86,18 +87,18 @@ export default function AccountsTab({ onNewAccount }) {
         </button>
       </div>
 
-      {error && (
-        <div className={styles.errorBanner} role="alert">
-          Couldn't load accounts: {String(error.message || error)}
-        </div>
-      )}
+      <LoadFailed failures={[
+        { what: 'your accounts', error, retry: refresh, stale: !failed },
+        { what: 'your account comparison', error: cmpError, retry: refreshComparison, stale: !cmpFailed },
+      ]} />
       {renameError && (
         <div className={styles.errorBanner} role="alert">
           {renameError}
         </div>
       )}
 
-      <section className={styles.section}>
+      {/* A list that did not load is not an empty list: its section waits for a good read. */}
+      {!failed && <section className={styles.section}>
         <h3 className={styles.sectionHeader}><UIcon name="user" size={13} gold={false} /> Your accounts</h3>
         {isLoading && accounts.length === 0 ? (
           <p className={styles.hint}>Loading…</p>
@@ -172,7 +173,7 @@ export default function AccountsTab({ onNewAccount }) {
             ))}
           </div>
         )}
-      </section>
+      </section>}
 
       {/* Brokerage Connection — the canonical broker connect/disconnect + dup
           review home (B6). Self-titled via its own TileCard (UIcon "link" +
@@ -191,10 +192,10 @@ export default function AccountsTab({ onNewAccount }) {
         </>
       )}
 
-      <section className={styles.section}>
+      {!cmpFailed && <section className={styles.section}>
         <h3 className={styles.sectionHeader}><UIcon name="chart" size={13} gold={false} /> Account comparison</h3>
         <ComparisonGrid accounts={comparison} isLoading={cmpLoading} />
-      </section>
+      </section>}
 
       <section className={`${styles.section} ${styles.helpSection}`}>
         <h3 className={styles.sectionHeader}><UIcon name="book" size={13} gold={false} /> How accounts work</h3>

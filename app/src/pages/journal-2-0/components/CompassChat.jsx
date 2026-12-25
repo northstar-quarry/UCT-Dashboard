@@ -8,6 +8,7 @@
 import { useState, useRef, useEffect, useMemo, useContext } from 'react'
 import UIcon from '../../../components/ui/UIcon'
 import useJ2CoachChat from '../hooks/useJ2CoachChat'
+import LoadFailed from './LoadFailed'
 import ChatMessage from './ChatMessage'
 import { isEmptyOldCard } from '../lib/compassCardText'
 import ChatActionCard from './ChatActionCard'
@@ -34,7 +35,7 @@ export const CHAT_OFF = 'Compass is turned off for this account. Turn it on in t
 export default function CompassChat({ accountId, fill = false }) {
   const {
     messages, status, isStreaming, streamingTokens, pendingAction,
-    error, send, confirm, cancel, forgetAll,
+    error, loadError, refresh, send, confirm, cancel, forgetAll,
     isOnboarding, needsOnboarding,
     startOnboarding, skipOnboarding, redoOnboarding,
   } = useJ2CoachChat(accountId)
@@ -314,6 +315,7 @@ export default function CompassChat({ accountId, fill = false }) {
         )}
       </div>
 
+      <LoadFailed compact what="your earlier messages" error={loadError} onRetry={refresh} stale={messages.length > 0} />
       {error && (
         <div role="alert" style={{
           margin: '6px 0', padding: '6px 10px', fontSize: 11,

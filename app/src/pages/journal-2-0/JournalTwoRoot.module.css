@@ -97,15 +97,6 @@
   font-weight: 600;
 }
 
-.errorBanner {
-  margin-bottom: 14px;
-  padding: 10px 12px;
-  background: var(--loss-bg);
-  border: 1px solid var(--loss-border);
-  border-radius: var(--radius-lg);
-  color: var(--error);
-  font-size: 12px;
-}
 
 .nestedTabBar {
   display: flex;

@@ -1,9 +1,9 @@
 // What a picture of the page must not show (Release 3 spec C5, and the Release 3 fix): shot/shotMask.js, on a COPY of
 // the page.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { CHART_HIDDEN } from '../reportCopy'
+import { CHART_HIDDEN, CHART_HIDDEN_TRADES } from '../reportCopy'
 import {
-  ALWAYS_MASKED, BOOK_MARK, CANVAS_MARK, CHART_BLOCK_MARK, CHART_PLOT, HIDDEN_AMOUNT, NEUTRAL, NUMBER_BLANK_PATHS, PRIVATE_MARK,
+  ALWAYS_MASKED, AMOUNTS_MARK, BOOK_MARK, CANVAS_MARK, CHART_BLOCK_MARK, CHART_PLOT, HIDDEN_AMOUNT, NEUTRAL, NUMBER_BLANK_PATHS, PRIVATE_MARK,
   PRIVATE_PANEL_CODES, isColoured, maskCopy,
 } from './shotMask'
 
@@ -559,6 +559,136 @@ describe('⛔ rule 3f: the chart behind an open position tool', () => {
     expect(page.innerHTML).toBe(before)
     expect(CHART_HIDDEN).not.toMatch(/—|\.\.\./)
     expect(CHART_PLOT).toBe('[data-guide="chart.plot"]')
+  })
+})
+
+describe('⛔ rule 3g: a chart that draws the member\'s own trades on its canvas (Release 4)', () => {
+  // chartJ: a StockChart whose canvas carries the Journal's markers ("L 100 @ $12.34"): its own container says so.
+  // chartK: a chart with no trades on it. chartT: one with a position tool open and no trades.
+  const CHARTS = `
+    <div id="chartJ" data-report-amounts="" data-live-badge="live">
+      <div id="legendJ">NVDA 131.25</div>
+      <div id="plotJ" data-guide="chart.plot" style="width: 640px; height: 360px"><table><tr><td><canvas id="cJ1"></canvas><img id="cJ2" data-shot-canvas=""></td></tr></table></div>
+      <canvas id="overlayJ"></canvas>
+    </div>
+    <div id="chartK" data-live-badge="live"><div id="legendK">AAPL 272.88</div><div id="plotK" data-guide="chart.plot"><canvas id="cK"></canvas></div><canvas id="overlayK"></canvas></div>
+    <div id="chartT">
+      <div id="plotT" data-guide="chart.plot"><canvas id="cT"></canvas></div>
+      <div id="toolT" data-report-private><span id="toolT-risk">Risk $1,250</span></div>
+    </div>
+  `
+  let page
+  let twin
+  beforeEach(() => {
+    page = document.createElement('div')
+    page.innerHTML = CHARTS
+    twin = page.cloneNode(true)
+  })
+  const q = (id) => twin.querySelector('#' + id)
+
+  it('its plot is emptied in the copy and says, in the picture, that the chart shows the member\'s trades', () => {
+    const done = maskCopy(twin, { hideAmounts: true })
+    const plot = q('plotJ')
+    expect(plot.querySelector('canvas')).toBeNull()                       // the pixels that held "L 100 @ $12.34" are gone
+    expect(plot.querySelector('[' + CANVAS_MARK + ']')).toBeNull()
+    expect(plot.children).toHaveLength(1)
+    const block = plot.firstElementChild
+    expect(block.hasAttribute(CHART_BLOCK_MARK)).toBe(true)
+    expect(block.textContent).toBe('Chart hidden: it shows your trades')
+    expect(block.textContent).toBe(CHART_HIDDEN_TRADES)
+    // the same block as the position tool's: the neutral ink, the plot's whole room, the words from the left edge
+    expect(is(block.style.getPropertyValue('color'), NEUTRAL.ink)).toBe(true)
+    expect(is(block.style.getPropertyValue('background-color'), NEUTRAL.block)).toBe(true)
+    expect(block.style.getPropertyValue('height')).toBe('100%')
+    expect(block.style.getPropertyValue('justify-content')).toBe('flex-start')
+    expect(block.style.getPropertyValue('text-align')).toBe('left')
+    expect(plot.style.getPropertyValue('height')).toBe('360px')           // the plot keeps its room
+    expect(q('overlayJ').style.getPropertyValue('visibility')).toBe('hidden')   // a drawing layer beside the plot
+    expect(done.amounts).toBeGreaterThan(0)
+  })
+
+  it('only that chart: one with no trades on it is kept, and the public price beside the hidden one stays', () => {
+    maskCopy(twin, { hideAmounts: true })
+    expect(q('plotK').querySelector('#cK')).toBeTruthy()
+    expect(q('plotK').querySelector('[' + CHART_BLOCK_MARK + ']')).toBeNull()
+    expect(q('cK').style.getPropertyValue('visibility')).toBe('')
+    expect(q('overlayK').style.getPropertyValue('visibility')).toBe('')
+    expect(q('legendJ').textContent).toBe('NVDA 131.25')
+    expect(q('legendK').textContent).toBe('AAPL 272.88')
+  })
+
+  it('the switch off: the chart is kept as it was', () => {
+    const done = maskCopy(twin, { hideAmounts: false })
+    expect(q('plotJ').querySelector('#cJ1')).toBeTruthy()
+    expect(q('plotJ').querySelector('#cJ2')).toBeTruthy()
+    expect(twin.querySelector('[' + CHART_BLOCK_MARK + ']')).toBeNull()
+    expect(q('overlayJ').style.getPropertyValue('visibility')).toBe('')
+    expect(done.amounts).toBe(0)
+  })
+
+  it('the app\'s privacy mode hides it whatever the switch says', () => {
+    maskCopy(twin, { hideAmounts: false, privacyOn: true })
+    expect(q('plotJ').firstElementChild.textContent).toBe(CHART_HIDDEN_TRADES)
+    expect(q('plotJ').querySelector('canvas')).toBeNull()
+  })
+
+  it('a chart that has lost the mark (its trades are no longer drawn) is kept', () => {
+    q('chartJ').removeAttribute('data-report-amounts')
+    maskCopy(twin, { hideAmounts: true })
+    expect(q('plotJ').querySelector('#cJ1')).toBeTruthy()
+    expect(q('plotJ').querySelector('[' + CHART_BLOCK_MARK + ']')).toBeNull()
+    expect(q('overlayJ').style.getPropertyValue('visibility')).toBe('')
+  })
+
+  it('each chart says its own reason: trades on one, a position tool open on another', () => {
+    maskCopy(twin, { hideAmounts: true })
+    expect(q('plotJ').firstElementChild.textContent).toBe(CHART_HIDDEN_TRADES)
+    expect(q('plotT').firstElementChild.textContent).toBe(CHART_HIDDEN)
+    expect(twin.querySelectorAll('[' + CHART_BLOCK_MARK + ']')).toHaveLength(2)
+    expect(q('toolT-risk').textContent).toBe(`Risk ${M}`)
+  })
+
+  it('a chart that is both (trades drawn, and its position tool open) is replaced once, by one block', () => {
+    const both = document.createElement('div')
+    both.innerHTML = `
+      <section id="cell">
+        <div id="chart" data-report-amounts=""><div id="plot" data-guide="chart.plot"><canvas></canvas></div><canvas id="layer"></canvas></div>
+        <div data-report-private><span>Risk $1,250</span></div>
+      </section>`
+    maskCopy(both, { hideAmounts: true })
+    const plot = both.querySelector('#plot')
+    expect(plot.children).toHaveLength(1)
+    expect(both.querySelectorAll('[' + CHART_BLOCK_MARK + ']')).toHaveLength(1)
+    expect([CHART_HIDDEN, CHART_HIDDEN_TRADES]).toContain(plot.firstElementChild.textContent)
+    expect(plot.firstElementChild.textContent).toBe(CHART_HIDDEN)         // the first rule's sentence stays
+    expect(both.querySelector('#layer').style.getPropertyValue('visibility')).toBe('hidden')
+  })
+
+  it('every plot under the marked container goes, and a marked container whose chart has not drawn yet changes nothing else', () => {
+    const two = masked('<div data-report-amounts=""><div id="p1" data-guide="chart.plot"><canvas></canvas></div><div id="p2" data-guide="chart.plot"><canvas></canvas></div></div><p id="other">NVDA 131.25</p>')
+    expect([...two.querySelectorAll('[' + CHART_BLOCK_MARK + ']')].map((b) => b.parentElement.id)).toEqual(['p1', 'p2'])
+    expect(two.querySelector('canvas')).toBeNull()
+    const none = masked('<div id="c" data-report-amounts=""><span id="load">Loading NVDA</span></div><p id="other">NVDA 131.25</p>')
+    expect(none.querySelector('[' + CHART_BLOCK_MARK + ']')).toBeNull()
+    expect(none.querySelector('#load').textContent).toBe('Loading NVDA')
+    expect(none.querySelector('#other').textContent).toBe('NVDA 131.25')
+  })
+
+  it('the copy handed over IS the marked chart: it is still found', () => {
+    const chart = document.createElement('div')
+    chart.setAttribute('data-report-amounts', '')
+    chart.innerHTML = '<div id="p" data-guide="chart.plot"><canvas></canvas></div>'
+    maskCopy(chart, { hideAmounts: true })
+    expect(chart.querySelector('#p').firstElementChild.textContent).toBe(CHART_HIDDEN_TRADES)
+  })
+
+  it('the live page is not touched; the mark and the words are the ones the chart and the copy file hold', () => {
+    const before = page.innerHTML
+    maskCopy(twin, { hideAmounts: true })
+    expect(page.innerHTML).toBe(before)
+    expect(AMOUNTS_MARK).toBe('data-report-amounts')
+    expect(CHART_HIDDEN_TRADES).not.toMatch(/—|\.\.\./)
+    expect(CHART_HIDDEN_TRADES).not.toBe(CHART_HIDDEN)
   })
 })
 

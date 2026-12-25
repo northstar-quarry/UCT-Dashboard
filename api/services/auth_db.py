@@ -1244,6 +1244,57 @@ CREATE TABLE IF NOT EXISTS report_context (
 )
 """
 
+# Release 6 (Discord /report and the weekly "What's new"). Three tables, made inside the same guarded transaction as
+# the report tables (_migrate_support_reports). Additive, and safe to run any number of times.
+# ⛔ discord_reports holds NO app account id and has no column named user_id: there is no link between a Discord
+# person and a member, so an account deletion cannot and does not touch it. Who marked a row is written to the
+# activity log, never to the table. Its rows are deleted by age (api/services/discord_reports.py, sweep).
+# whats_new_weeks and whats_new_entries hold product news and nothing about a member: kept.
+_RELEASE_6_DDL = (
+    """
+CREATE TABLE IF NOT EXISTS discord_reports (
+    id              TEXT PRIMARY KEY,
+    public_no       INTEGER NOT NULL UNIQUE,          -- from support_ticket_numbers, the same sequence as app reports
+    kind            TEXT NOT NULL DEFAULT 'problem',  -- problem | idea | question
+    words           TEXT NOT NULL,                    -- as typed, at most 1500 characters
+    discord_user_id TEXT NOT NULL,
+    discord_name    TEXT NOT NULL DEFAULT '',         -- the display name at the time, at most 80
+    guild_id        TEXT NOT NULL DEFAULT '',
+    channel_id      TEXT NOT NULL DEFAULT '',
+    interaction_id  TEXT UNIQUE,                      -- a repeat of the same submit stores nothing new
+    status          TEXT NOT NULL DEFAULT 'new',      -- new | no_reply | handled
+    marked_at       TIMESTAMP,
+    created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+)
+""",
+    "CREATE INDEX IF NOT EXISTS idx_discord_reports_user ON discord_reports(discord_user_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_discord_reports_status ON discord_reports(status, created_at)",
+    """
+CREATE TABLE IF NOT EXISTS whats_new_weeks (
+    week         TEXT PRIMARY KEY,                    -- the Monday of the week in Eastern time, YYYY-MM-DD
+    status       TEXT NOT NULL DEFAULT 'draft',       -- draft | published
+    published_at TIMESTAMP,
+    discord_at   TIMESTAMP,                           -- when the Discord post went out; at most once
+    created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+)
+""",
+    """
+CREATE TABLE IF NOT EXISTS whats_new_entries (
+    id         TEXT PRIMARY KEY,
+    week       TEXT NOT NULL REFERENCES whats_new_weeks(week) ON DELETE CASCADE,
+    grp        TEXT NOT NULL,                         -- new | improved | fixed
+    line       TEXT NOT NULL,                         -- one plain line, 3 to 160 characters
+    credit     INTEGER NOT NULL DEFAULT 0,            -- 1 shows "from a member's report"; never a name
+    source     TEXT NOT NULL DEFAULT 'owner',         -- owner | session
+    ref        TEXT NOT NULL DEFAULT '',              -- private note such as "R-1042" or "PR 6301"; never sent to members
+    position   INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+)
+""",
+    "CREATE INDEX IF NOT EXISTS idx_whats_new_entries_week ON whats_new_entries(week, grp, position)",
+)
+
 # The first number a member ever sees is 1001: the numbers table is seeded with 1000.
 TICKET_NUMBER_SEED = 1000
 _REPORTS_LOCK_TRIES = 5
@@ -1289,6 +1340,8 @@ def _migrate_support_reports(conn, sleep=time.sleep, tries=None):
         # Indexes last: the backfill above is what makes the first one possible on an existing table.
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_public_no ON support_tickets(public_no)")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_client_token ON support_tickets(user_id, client_token)")
+        for statement in _RELEASE_6_DDL:          # Release 6: Discord reports and the weekly "What's new"
+            conn.execute(statement)
         conn.commit()
     except BaseException:
         conn.rollback()
