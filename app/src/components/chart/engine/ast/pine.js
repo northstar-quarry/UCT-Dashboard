@@ -17618,6 +17618,14 @@ export class Resolver {
     if (target.chartType) return null
     const { other, code, live } = target
     const positional = target.positional
+    // ⭐⭐⭐ ENGINE 155 — INSIDE ANOTHER REQUEST'S VALUE the same period is the same bars, and any other one is lined up with the bars of the
+    // request around it (`hist-check-642`), which the run does and this lane has no column for. ⚰️ A day inside a week drew nothing, unsaid.
+    if (this.requestPeriod) {
+      const asOwn = this.ownTimeframeOf(positional[1]) !== null || this.timeframeLiteralOf(positional[1]) === ''
+      if (!asOwn && (code || this.basePeriod || 'D') !== this.requestPeriod) return null
+      if (other || this.requestOther) return null
+      return resolveInner ? resolveInner() : this.resolve(positional[2])
+    }
 
     // 4. compose, innermost first.
     // ⭐ THE ONE SUBSTITUTION POINT. A TUPLE request resolves element k of its

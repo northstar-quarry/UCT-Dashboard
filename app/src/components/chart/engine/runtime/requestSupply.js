@@ -916,7 +916,11 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
     } else if (code === null) {
       // the chart's own bars at the chart's own period: the identity (the lowering folds it)
       if (target.barState && stateOf(true) === null) return refuse(stateUnknown(site))
-      supply.push({ runBars: rows, index: Int32Array.from({ length: n }, (_, i) => i), ...(target.barState ? { state: stateOf(true) } : {}) })
+      // (engine 155: asked for inside another request, whose bars it is lined up with by when each opens and closes)
+      const own = target.moments ? requestAlignment({ chartBars: rows, srcBars: rows, code: null, other: null, live: false, moments: chartCode === 'D',
+        opts: { tf: ctx && ctx.tf } }).moments : null
+      if (target.moments && !own && !clocked(target, rows)) return refuse(momentsUnknown(site))
+      supply.push({ runBars: rows, index: Int32Array.from({ length: n }, (_, i) => i), ...(own ? { moments: own } : {}), ...(target.barState ? { state: stateOf(true) } : {}) })
       continue
     }
     if (long && !longPeriodPlaces(barDays(srcBars), code)) {
