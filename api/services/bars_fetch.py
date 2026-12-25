@@ -9810,9 +9810,16 @@ def warm_bars_async(tickers: list[str], tf: str = "D", bars: int = 8000) -> None
     thread pool and returns immediately. Errors are silenced (best-effort).
 
     Caller should pass a SHORT list (≤30) to avoid swamping the upstream API.
+
+    Only tickers THIS pod serves are warmed (as `warm_universe`). ⚰️ Every movers, earnings, themes, leadership and
+    watchlist answer kept building 8,000 daily bars per name on web long after bars-api served every chart: nobody
+    read them, and these threads were in 32 of the 56 loop stalls captured on 2026-12-24.
     """
     if not tickers:
         return
+    # The router itself, not its `bars_routed` wrapper: bars-api can run this function, and the wrapper would add a
+    # file to what it runs and watches (`railway.bars.json`, tests/test_bars_api_closure.py).
+    from api.routers import bars as bars_router
 
     def _warm_one(t: str) -> None:
         set_background_caller(True)       # warm share of the D/W/M pool (N1)
@@ -9828,6 +9835,8 @@ def warm_bars_async(tickers: list[str], tf: str = "D", bars: int = 8000) -> None
         if not t or t in seen:
             continue
         seen.add(t)
+        if not bars_router._served_here(t):
+            continue
         try:
             _bars_warm_pool.submit(_warm_one, t)
         except RuntimeError:

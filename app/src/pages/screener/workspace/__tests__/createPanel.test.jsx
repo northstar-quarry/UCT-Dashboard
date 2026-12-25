@@ -465,3 +465,59 @@ test('an example that could not be read stays in the box, and is gone from it on
   await screen.findByRole('region', { name: 'The plan' })
   expect(p.getByRole('textbox', { name: 'What do you want to see?' })).toHaveValue('')
 })
+
+describe('a whole board', () => {
+  const on = (widget, more = {}) => ({ widget, fields: [], measures: [], past_days: 0, changes: false, of_list: 1, ...more })
+  const BOARD = { ...PLAN, kind: 'board', name: 'Cheap board', columns: [], more: [], board: [on(RESULTS), on('chart'), on('screenGroups', { fields: ['rs_rank'] }), on('news')] }
+  const boards = async () => { await waitFor(() => expect(prefPosts(WORKSPACE_PREF).length).toBeGreaterThan(0), { timeout: 3000 }); await settle(600); return prefPosts(WORKSPACE_PREF).at(-1) }
+  const onIt = plan => within(plan.getByRole('list', { name: 'On the board' })).getAllByRole('checkbox')
+  beforeEach(() => { answer = BOARD })
+  test('is shown before it is made: its widgets, its list and what that finds; the page says it can make one', async () => {
+    const plan = await start('a board of cheap leaders with a chart, sectors and news')
+    expect(sent[0]).toMatchObject({ boards: true, board: null })
+    expect(onIt(plan).map(c => c.closest('label').textContent.split(' ')[0])).toEqual(['Results', 'Chart', 'Breakdown', 'News'])
+    expect(plan.getByRole('heading', { name: 'Cheap' })).toBeInTheDocument()
+    expect(await plan.findByText('2')).toBeInTheDocument()
+    await settle(700)
+    expect(prefPosts(WORKSPACE_PREF)).toEqual([])
+  })
+  test('is made as a new board under the name given, without what was taken out, and the board that was open stays', async () => {
+    const plan = await start('a cheap board')
+    fireEvent.click(onIt(plan)[3])
+    fireEvent.change(plan.getByRole('textbox', { name: 'Name' }), { target: { value: 'Bargains' } })
+    fireEvent.click(plan.getByRole('button', { name: 'Make this board' }))
+    expect(await screen.findByTestId('focus-row-F')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Create' })).toBeNull()
+    const now = await boards(), [mine, made] = now.boards
+    expect([now.boards.length, now.boardId]).toEqual([2, made.id])
+    expect(mine.widgets.map(w => w.id)).toEqual(['w-r', 'w-c'])
+    expect(made.name).toBe('Bargains')
+    expect(made.widgets.map(w => w.type).sort()).toEqual([RESULTS, 'chart', 'screenGroups'].sort())
+    expect(made.widgets.find(w => w.type === RESULTS).opts).toMatchObject({ spec: { filters: PLAN.spec.filters }, screen: { name: 'Bargains', kind: 'made' } })
+  })
+  test('the next sentence is about that plan: it is sent with it, and what it adds joins the board', async () => {
+    const plan = await start('a cheap board')
+    fireEvent.click(onIt(plan)[2])
+    answer = { kind: 'widget', name: '', notes: [], ...on('screenHeat'), named: [], screens: [] }
+    await say('add a heat map')
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent[1].board.widgets.map(w => w.widget)).toEqual([RESULTS, 'chart', 'news'])
+    expect(sent[1].screen.filters).toEqual(PLAN.spec.filters)
+    const next = within(await screen.findByRole('region', { name: 'The plan' }))
+    await waitFor(() => expect(onIt(next)).toHaveLength(4))
+    expect(next.getByRole('button', { name: 'Make this board' })).toBeEnabled()
+    expect(next.getByRole('list', { name: 'On the board' })).toHaveTextContent('Heat map')
+  })
+  test('nothing left on it is said, and there is nothing to make', async () => {
+    const plan = await start('a cheap board')
+    onIt(plan).forEach(c => fireEvent.click(c))
+    expect(plan.getByText('Keep at least one widget.')).toBeInTheDocument()
+    expect(plan.getByRole('button', { name: 'Make this board' })).toBeDisabled()
+  })
+  test('an empty board offers to be described', async () => {
+    net.prefs = board([])
+    render(<MemoryRouter><AuthContext.Provider value={{ user: { id: 'member-a' } }}><SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><ScreenerWorkspace /></SWRConfig></AuthContext.Provider></MemoryRouter>)
+    fireEvent.click(await screen.findByRole('button', { name: 'Describe the board' }))
+    expect(await panel()).toBeInTheDocument()
+  })
+})
