@@ -43,7 +43,7 @@ export function CompareDoorPlaceholder({ sym, onPress = null, focusRef = null })
 }
 
 // the real door, once its chunk has landed: carries out a press made on the placeholder, and takes over its focus
-function LoadedDoor({ intentRef, focusRef, ...props }) {
+function LoadedDoor({ intentRef, focusRef, openAtOnce = false, ...props }) {
   const Door = door.Component
   const doorRef = useRef(null)
   const boxRef = useRef(null)
@@ -58,7 +58,7 @@ function LoadedDoor({ intentRef, focusRef, ...props }) {
     const a = typeof document !== 'undefined' ? document.activeElement : null
     const trap = a && a !== document.body && boxRef.current && a.contains(boxRef.current)
       && (a.getAttribute('role') === 'dialog' || a.getAttribute('aria-modal') === 'true')
-    if (a && a !== document.body && !trap) return
+    if (a && a !== document.body && !trap && !openAtOnce) return
     if (pressed) {
       try { doorRef.current?.openWith?.('') } catch { /* the door's own */ }
     } else if (hadFocus) {
@@ -68,8 +68,9 @@ function LoadedDoor({ intentRef, focusRef, ...props }) {
   return <span ref={boxRef} style={{ display: 'contents' }}><Door ref={doorRef} {...props} /></span>
 }
 
+// `openAtOnce`: the press was made on the caller's own button, which is what the member sees; this draws only the search.
 export default function CompareSymbolSearchLazy(props) {
-  const intentRef = useRef(false)   // a press on the placeholder, waiting for the door to land
+  const intentRef = useRef(!!props.openAtOnce)   // a press on the placeholder, waiting for the door to land
   const focusRef = useRef(false)    // the placeholder holds the focus
   const press = (retry) => () => {
     intentRef.current = true
