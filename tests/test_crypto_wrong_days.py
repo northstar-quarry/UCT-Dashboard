@@ -62,6 +62,12 @@ def test_any_other_hole_still_ends_the_history():
     assert served("BEAMUSD", days("2024-01-01", skip=near))[0] == "2026-11-28"
 
 
+def test_a_price_rounded_to_one_digit_is_no_price():
+    got = served("QUBICUSD", days("2026-07-13"))
+    assert got[0] == "2026-07-13" and {"2026-09-28", "2026-10-13"} <= set(got)
+    assert not [d for d in got if "2026-09-29" <= d <= "2026-10-12"]
+
+
 def test_another_coin_loses_no_day():
     assert len(served("BTCUSD", days("2017-01-01"))) == len(days("2017-01-01"))
 
