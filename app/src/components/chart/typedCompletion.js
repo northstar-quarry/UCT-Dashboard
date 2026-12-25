@@ -9,7 +9,8 @@
 import { hasLongerCompletion, isKnownTicker, rankedCompletions, uniqueCompletion } from '../../lib/tickerUniverse'
 import { isPairShaped } from '../../lib/cryptoPairs'
 
-const PAIR_BEGUN = /^[A-Z0-9]{3,17}US?$/
+// (a two-letter coin only at its S, OPUS: two letters and a U begin too many words)
+const PAIR_BEGUN = /^(?:[A-Z0-9]{3,17}US?|[A-Z0-9]{2}US)$/
 
 /** The pair `text` has begun, or null: another shape, a ticker or the start of one, or no list held to rule those out. */
 function pairBegun(text) {

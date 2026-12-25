@@ -6,8 +6,8 @@
    "id": "D1",
    "mutant": "the check never runs a clean build at the chart's depth",
    "file": "api/services/door_self_verify.py",
-   "from": "        if longer_affordable and not v.findings and not supplied and not empty:\n",
-   "to": "        if False and not v.findings and not supplied and not empty:\n",
+   "from": "        if ((longer_affordable or door_chart_depth.affordable(clocks, confirm_cap(tf), bars is None))\n",
+   "to": "        if ((False)\n",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_depth.py",
    "expectRed": "test_THE_FINDING_a_running_extreme_is_located_on_the_charts_history"
   },

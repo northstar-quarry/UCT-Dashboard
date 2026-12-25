@@ -1,4 +1,4 @@
-// "The Research Type offer was applied" must outlive the Notebook route (spec P1.2: a one-shot offer). The server
+// "The Research type offer was applied" must outlive the Notebook route (spec P1.2: a one-shot offer). The server
 // keeps counting the notes it skipped (locked, unsent), so without this the offer would be asked again on the next
 // visit, e.g. when the member arrives from Settings (?styles=1) and the whole tab remounts.
 // Kept per member in sessionStorage (every read and write wrapped: private mode and blocked storage throw), with a

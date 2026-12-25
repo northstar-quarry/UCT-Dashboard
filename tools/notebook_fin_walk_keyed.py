@@ -703,7 +703,7 @@ def run(C, browser, admin, base, fs, data_dir, only) -> None:
                 p_.wait_for_timeout(500)
                 opts = [o.strip() for o in p_.get_by_role("menuitem").all_inner_texts()] or [o.strip()[:40] for o in p_.locator('[role="menu"] button, [role="listbox"] [role="option"]').all_inner_texts()]
                 facts["add_property_options"] = opts[:14]
-                pick = p_.get_by_role("button", name=re.compile(r"Thesis Status|Conviction|Setup", re.I)).filter(visible=True)
+                pick = p_.get_by_role("button", name=re.compile(r"Thesis status|Conviction|Setup", re.I)).filter(visible=True)
                 if pick.count():
                     pick.first.click()
                     p_.wait_for_timeout(900)

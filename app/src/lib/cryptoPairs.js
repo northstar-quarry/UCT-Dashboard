@@ -25,8 +25,9 @@ import { isRatioSymbol } from './ratioSymbol'
 export const PAIR_CANDIDATES = Object.freeze(['BTCUSD'])
 /** A symbol that may be a pair: letters and digits, then USD (the shape of FMP's list). */
 export const PAIR_SHAPE = /^[A-Z0-9]{1,20}USD$/
-/** Reads as a currency pair by its shape alone (BTCUSD), for a ratio's leg: no lookup. */
-export const isPairShaped = (s) => s.length > 5 && PAIR_SHAPE.test(s)
+/** Reads as a currency pair by its shape alone (BTCUSD): no lookup. Two letters of coin or more (2026-12-24: OPUSD, ZKUSD and
+ *  IDUSD were judged stocks); no listed ticker is five letters ending in USD. One letter (WUSD) is a ticker's shape. */
+export const isPairShaped = (s) => s.length > 4 && PAIR_SHAPE.test(s)
 /** Every leg trades around the clock (BTCUSD/ETHUSD): the ratio has no session either. */
 export const ratioRoundTheClock = (ratio) => ratio.legs.every(isPairShaped)
 export const PAIRS_URL = '/api/crypto/pairs'

@@ -269,3 +269,298 @@ def test_the_heals_own_undo_log_is_untouched_by_the_repairs(store):
     res = ht.run("2026-12-18", "2026-12-18", "apply", ["CIRC"], clock=lambda: QUIET)
     assert ip.undo(res["run"]) == {"restored": 0, "kept": 0}
     assert _held("CIRC", "5")[T0] == (0.2634, 0.2634, 0.2623, 0.2623, 8075)
+
+
+# ── 5. the follow-ups of the review (2026-12-24) ──────────────────────────────────────────────────────────────────
+
+import os                                                           # noqa: E402
+import time                                                         # noqa: E402
+
+from api.services import intraday_precision_heal as ip, intraday_split_heal as ish   # noqa: E402
+
+
+def _record(name, st, age=0.0):
+    p = os.path.join(os.environ["DATA_DIR"], name)
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(__import__("json").dumps(st))
+    t = time.time() - age
+    os.utime(p, (t, t))
+    return p
+
+
+def test_it_refuses_while_the_night_has_no_settle_recorded_and_reads_the_servers_marker(store, monkeypatch):
+    """The operator's process starts with no settle in memory: bars.db's marker decides, absent = refused."""
+    monkeypatch.setitem(bls._settle, "done_ymd", None)
+    res = ht.run("2026-12-18", "2026-12-18", "dry", ["CIRC"], clock=lambda: QUIET)
+    assert "refused" in res and store["calls"] == []
+    bls._save_settle_marker(int(QUIET.strftime("%Y%m%d")))
+    monkeypatch.setitem(bls._settle, "done_ymd", None)
+    res = ht.run("2026-12-18", "2026-12-18", "dry", ["CIRC"], clock=lambda: QUIET)
+    assert "refused" not in res and res["total"]["rows"] == 3
+
+
+_ENTRIES = [pytest.param(e, id=f"{e[1]}.{e[2]}") for e in ht._RECORDS]
+
+
+def _one_file(mod, attr):
+    """A concrete file name of the entry (a past day's for a per-day pattern)."""
+    return ht.record_names(mod, attr)[0].replace("*", "20261208")
+
+
+@pytest.mark.parametrize("entry", _ENTRIES)
+def test_every_record_entry_resolves_to_file_names(entry):
+    """A renamed module or attribute fails HERE, loudly (and refuses the run: below), never a vacuous check."""
+    _label, mod, attr, _vendor = entry
+    names = ht.record_names(mod, attr)
+    assert names and all(n.endswith((".json", ".txt")) and "/" not in n and "\\" not in n for n in names)
+
+
+@pytest.mark.parametrize("entry", _ENTRIES)
+def test_it_refuses_while_a_server_pass_has_just_written_its_record(store, entry):
+    """M1: the server's passes run in ANOTHER process; what they save on disk is what this one can see."""
+    label, mod, attr, _vendor = entry
+    _record(_one_file(mod, attr), {"mode": "on", "done": False})
+    res = ht.run("2026-12-18", "2026-12-18", "apply", ["CIRC"], clock=lambda: QUIET)
+    assert res.get("refused", "").startswith(f"the {label} wrote its record") and store["calls"] == []
+    assert _held("CIRC", "5")[T0] == S
+
+
+@pytest.mark.parametrize("entry", _ENTRIES)
+def test_a_dry_record_is_busy_only_for_a_pass_that_reads_the_vendor(store, entry):
+    """A dry run of a vendor-reading pass reads as much as an armed one: it shares the budget all the same."""
+    _label, mod, attr, vendor = entry
+    _record(_one_file(mod, attr), {"mode": "dry", "done": False})
+    assert (ht.server_busy(QUIET) is not None) is vendor
+
+
+def test_an_entry_that_no_longer_resolves_refuses_the_run(store, monkeypatch):
+    monkeypatch.setattr(ht, "_RECORDS", ht._RECORDS + (("renamed pass", "bars_night_fill", "_GONE_FILE", True),))
+    res = ht.run("2026-12-18", "2026-12-18", "dry", ["CIRC"], clock=lambda: QUIET)
+    assert "does not resolve" in res["refused"] and "out of date" in res["refused"] and store["calls"] == []
+    monkeypatch.setattr(ht, "_RECORDS", (("gone module", "no_such_module_here", "X", True),))
+    assert "does not resolve" in ht.server_busy(QUIET)
+
+
+def test_an_old_or_dry_record_does_not_refuse(store):
+    _record("live_night_fill.json", {"mode": "on", "done": True}, age=ht.RECENT_S + 60)
+    _record("bars_regrain.json", {"mode": "dry", "done": False})      # reads no vendor: a dry record is idle
+    _record("split_auto.json", {"pass": ["2026-12-10 evening", "off", []]})
+    res = ht.run("2026-12-18", "2026-12-18", "dry", ["CIRC"], clock=lambda: QUIET)
+    assert "refused" not in res and res["total"]["rows"] == 3
+
+
+def test_it_refuses_while_the_night_fill_or_vendor_check_has_not_logged_its_end(store, monkeypatch):
+    night = int(QUIET.strftime("%Y%m%d"))
+    monkeypatch.setenv("BARS_NIGHT_FILL", "1")
+    assert ht.server_busy(QUIET) == f"the night fill has not logged its end of {night}"
+    _record("live_night_fill.json", {"night": night, "mode": "on", "done": False, "attempts": nf.MAX_ATTEMPTS,
+                                     "inserted": 0, "last_at": 0.0, "finished": []}, age=ht.RECENT_S + 60)
+    assert ht.server_busy(QUIET) is None                     # spent its attempts: ended
+    _record("live_night_fill.json", {"night": night, "mode": "on", "done": True, "attempts": 1, "inserted": 0,
+                                     "last_at": 0.0, "finished": []}, age=ht.RECENT_S + 60)
+    assert ht.server_busy(QUIET) is None
+    monkeypatch.setenv("BARS_VENDOR_CHECK", "1")
+    assert ht.server_busy(QUIET) == f"the vendor check has not logged its end of {night}"
+    _record("bars_vendor_check.json", {"night": night, "mode": "on", "done": True, "attempts": 1},
+            age=ht.RECENT_S + 60)
+    assert ht.server_busy(QUIET) is None
+    res = ht.run("2026-12-18", "2026-12-18", "dry", ["CIRC"], clock=lambda: QUIET)
+    assert "refused" not in res
+
+
+def test_a_pass_that_starts_mid_run_stops_it_at_the_next_ticker(store):
+    _raw("PTIV", "5", {T0: (0.3263, 0.3263, 0.3263, 0.3263, 10)})
+    store["5"]["PTIV"] = [{"t": T0, "o": 0.3264, "h": 0.3264, "l": 0.3264, "c": 0.3264, "v": 10}]
+    real = nf.read_proven
+
+    def read(sym, lo, hi, minutes=5, take=None):
+        _record("bars_regrain.json", {"mode": "on"})       # the server's regrain starts while CIRC is read
+        return real(sym, lo, hi, minutes=minutes, take=take)
+    res = ht.run("2026-12-18", "2026-12-18", "apply", ["CIRC", "PTIV"], clock=lambda: QUIET, read=read)
+    assert res["ended"].startswith("stopped: the regrain") and res["total"]["tickers"] == 1
+    assert _held("PTIV", "5")[T0] == (0.3263, 0.3263, 0.3263, 0.3263, 10)
+
+
+def test_a_row_written_between_the_plan_and_the_write_is_raced_and_kept(store):
+    real = nf.read_proven
+    theirs = (0.2633, 0.2635, 0.2620, 0.2630, 9000)
+
+    def read(sym, lo, hi, minutes=5, take=None):
+        _raw("CIRC", "5", {T0: theirs})                     # the store moves after the tool read it
+        return real(sym, lo, hi, minutes=minutes, take=take)
+    res = ht.run("2026-12-18", "2026-12-18", "apply", ["CIRC"], clock=lambda: QUIET, read=read)
+    assert res["total"]["raced"] == 1 and res["total"]["written"] == 2
+    assert _held("CIRC", "5")[T0] == theirs
+
+
+def test_undo_keeps_a_row_written_since_and_reports_it(store):
+    res = ht.run("2026-12-18", "2026-12-18", "apply", ["CIRC"], clock=lambda: QUIET)
+    later = (0.27, 0.28, 0.26, 0.275, 1)
+    _raw("CIRC", "5", {T0: later})
+    assert ht.undo(res["run"]) == {"restored": 2, "kept": 1}
+    assert _held("CIRC", "5")[T0] == later
+    assert _held("CIRC", "5")[T0 + 300] == (0.2622, 0.2648, 0.2622, 0.2643, 5235)
+
+
+def test_undo_of_an_unknown_run_is_refused_loudly(store, capsys):
+    with pytest.raises(ht.UnknownRun):
+        ht.undo(202612180000)                                # no table yet
+    res = ht.run("2026-12-18", "2026-12-18", "apply", ["CIRC"], clock=lambda: QUIET)
+    with pytest.raises(ht.UnknownRun, match=str(res["run"])):
+        ht.undo(res["run"] + 1)                              # the runs it holds are named
+    assert ht.main(["undo", str(res["run"] + 1)]) == 2
+    assert "REFUSED" in capsys.readouterr().err
+    assert _held("CIRC", "5")[T0] == (0.2634, 0.2634, 0.2623, 0.2623, 8075)
+
+
+def test_a_1m_series_is_repaired_from_the_vendors_1m(store):
+    _raw("CIRC", "1", {T0: (0.2633, 0.2633, 0.2633, 0.2633, 100), T0 + 60: (0.2627, 0.2633, 0.2627, 0.2633, 50)})
+    store["1"]["CIRC"] = [{"t": T0, "o": 0.2634, "h": 0.2634, "l": 0.2634, "c": 0.2634, "v": 999},
+                          {"t": T0 + 60, "o": 0.2628, "h": 0.2634, "l": 0.2628, "c": 0.2634, "v": 50}]
+    rev = bs.series_meta("CIRC", "1")["history_rev"]
+    res = ht.run("2026-12-18", "2026-12-18", "apply", ["CIRC"], clock=lambda: QUIET)
+    assert res["per_tf"]["1"] == 2 and (("CIRC", 1) in store["calls"])
+    assert _held("CIRC", "1") == {T0: (0.2634, 0.2634, 0.2634, 0.2634, 100),
+                                  T0 + 60: (0.2628, 0.2634, 0.2628, 0.2634, 50)}
+    assert bs.series_meta("CIRC", "1")["history_rev"] > rev
+    assert ht.undo(res["run"])["restored"] == 5
+
+
+def test_a_series_written_in_parts_moves_its_history_once_even_when_a_later_part_fails(store, monkeypatch):
+    """L2: BATCH rows a transaction; a part that raises leaves the parts before it written AND re-read by devices."""
+    monkeypatch.setattr(ip, "BATCH", 1)
+    rev = bs.series_meta("CIRC", "5")["history_rev"]
+    real, n = bs._track, [0]
+
+    def track(pairs):
+        real(pairs)
+        n[0] += 1
+        if n[0] == 1:
+            raise RuntimeError("database is locked")         # after part 1 committed
+    monkeypatch.setattr(bs, "_track", track)
+    dropped = []
+    monkeypatch.setattr(ish, "_invalidate_served_caches", lambda sym, tfs: dropped.append((sym, list(tfs))))
+    res = ht.run("2026-12-18", "2026-12-18", "apply", ["CIRC"], clock=lambda: QUIET)
+    assert res["total"]["failed"] == 1 and res["failed"] == ["CIRC"]
+    assert res["total"]["written"] == 1                                         # what the cut series committed
+    assert _held("CIRC", "5")[T0] == (0.2634, 0.2634, 0.2623, 0.2623, 8075)      # part 1, committed
+    assert _held("CIRC", "5")[T0 + 300][3] == 0.2643                           # part 2 never ran
+    assert bs.series_meta("CIRC", "5")["history_rev"] > rev
+    assert dropped == [("CIRC", ["5"])]
+    assert ht.undo(res["run"]) == {"restored": 1, "kept": 0}
+
+
+def test_multi_part_series_write_whole(store, monkeypatch):
+    monkeypatch.setattr(ip, "BATCH", 1)
+    res = ht.run("2026-12-18", "2026-12-18", "apply", ["CIRC"], clock=lambda: QUIET)
+    assert res["total"]["written"] == 3 and _held("CIRC", "5")[T0 + 300][3] == 0.2644
+    assert ht.undo(res["run"]) == {"restored": 3, "kept": 0}
+
+
+def test_a_failure_after_a_series_was_written_still_drops_its_caches_and_counts_it(store, monkeypatch):
+    real = ip.apply_series
+
+    def apply_series(sym, tf, night, rows, table=ip.UNDO_TABLE):
+        if tf == "15":
+            raise RuntimeError("database is locked")
+        return real(sym, tf, night, rows, table=table)
+    monkeypatch.setattr(ip, "apply_series", apply_series)
+    dropped = []
+    monkeypatch.setattr(ish, "_invalidate_served_caches", lambda sym, tfs: dropped.append((sym, list(tfs))))
+    res = ht.run("2026-12-18", "2026-12-18", "apply", ["CIRC"], clock=lambda: QUIET)
+    assert res["total"]["written"] == 2 and res["total"]["failed"] == 1 and res["per_tf"] == {
+        "1": 0, "5": 2, "15": 0, "30": 0, "60": 0}
+    assert dropped == [("CIRC", ["5", "15"])]
+
+
+def test_top_is_the_largest_share_first(store):
+    for sym, p in (("BAK", 0.5569), ("PTIV", 0.3263)):
+        _raw(sym, "5", {T0: (p, p, p, p, 10)})
+        q = round(p + 0.0001, 4)
+        store["5"][sym] = [{"t": T0, "o": q, "h": q, "l": q, "c": q, "v": 10}]
+    res = ht.run("2026-12-18", "2026-12-18", "dry", ["BAK", "CIRC", "PTIV"], clock=lambda: QUIET)
+    assert [x["sym"] for x in res["top"]][:1] == ["CIRC"] and res["top"][-1]["sym"] == "BAK"
+    assert [x["pct"] for x in res["top"]] == sorted((x["pct"] for x in res["top"]), reverse=True)
+
+
+def test_pick_takes_the_cheapest_names_with_a_row_in_the_span(store):
+    _raw("BIG", "5", {T0: (5.0, 5.0, 5.0, 5.0, 10)})
+    _raw("ONEM", "1", {T0: (0.1, 0.1, 0.1, 0.1, 10)})
+    _raw("OLD", "5", {T0 - 30 * 86400: (0.2, 0.2, 0.2, 0.2, 10)})
+    lo, hi = ht.span("2026-12-18", "2026-12-18")
+    assert ht.pick(lo, hi, 1.0, 200) == ["ONEM", "CIRC"]
+    assert ht.pick(lo, hi, 1.0, 1) == ["ONEM"]
+    assert ht.pick(lo, hi, 0.05, 200) == []
+
+# ── 6. what server_busy sees, completed (round 2 of the review, 2026-12-24) ─────────────────────────────────────────
+
+from api.services import halfday_gap, pass_beat, reseal_backfill, reseal_cleanup, spike_repair   # noqa: E402
+
+
+def test_a_dry_night_fill_or_vendor_check_without_its_end_is_busy(store, monkeypatch):
+    night = int(QUIET.strftime("%Y%m%d"))
+    monkeypatch.setenv("BARS_NIGHT_FILL", "dry")
+    assert ht.server_busy(QUIET) == f"the night fill has not logged its end of {night}"
+    monkeypatch.setenv("BARS_NIGHT_FILL", "0")
+    monkeypatch.setenv("BARS_VENDOR_CHECK", "dry")
+    assert ht.server_busy(QUIET) == f"the vendor check has not logged its end of {night}"
+    _record("bars_vendor_check.json", {"night": night, "mode": "dry", "done": True, "attempts": 1},
+            age=ht.RECENT_S + 60)
+    assert ht.server_busy(QUIET) is None
+
+
+def test_a_cut_past_day_waiting_to_resume_is_busy(store):
+    p = _record("live_settle_progress_20261208.txt", {}, age=ht.RECENT_S + 60)
+    assert ht.server_busy(QUIET) == "the settle of the cut day 20261208 is waiting to resume"
+    _record("live_settle_resume_20261208.json", {"attempts": bls.RESUME_MAX_ATTEMPTS}, age=ht.RECENT_S + 60)
+    assert ht.server_busy(QUIET) is None                     # needs a human: the loop leaves it alone
+    _record("live_settle_resume_20261208.json", {"dead": True}, age=ht.RECENT_S + 60)
+    assert ht.server_busy(QUIET) is None
+    os.remove(p)
+    _record("live_settle_resume_20261208.json", {}, age=ht.RECENT_S + 60)
+    assert ht.server_busy(QUIET) is None                     # no progress file: nothing to resume
+
+
+def test_a_beat_is_written_at_most_every_EVERY_S(env):
+    pass_beat._reset_for_tests()
+    f = pass_beat.file("test_pass")
+    assert pass_beat.beat(f, now=1000.0) and os.path.exists(pass_beat.path(f))
+    assert not pass_beat.beat(f, now=1000.0 + pass_beat.EVERY_S - 1)
+    assert pass_beat.beat(f, now=1000.0 + pass_beat.EVERY_S)
+    pass_beat._reset_for_tests()
+
+
+def test_the_half_day_and_spike_backfills_beat_while_they_work(store, monkeypatch):
+    """They record nothing until their end in bars.db: the beat is what another process sees of them at work."""
+    pass_beat._reset_for_tests()
+    monkeypatch.setattr(halfday_gap, "rebuild", lambda *a, **k: {"written": {}})
+    monkeypatch.setattr(halfday_gap, "mark_done", lambda *a, **k: None)
+    halfday_gap.run_day(datetime(2026, 12, 8).date(), ["AAA"], lambda: None)
+    assert ht.server_busy(QUIET).startswith("the half-day backfill wrote its record")
+    os.remove(pass_beat.path(halfday_gap.BEAT_FILE))
+    monkeypatch.setattr(spike_repair, "repair_day", lambda *a, **k: {"flagged": 0, "replaced": 0})
+    monkeypatch.setattr(spike_repair, "mark_done", lambda *a, **k: None)
+    spike_repair.run_day(datetime(2026, 12, 8).date(), ["AAA"], lambda: None)
+    assert ht.server_busy(QUIET).startswith("the spike backfill wrote its record")
+    pass_beat._reset_for_tests()
+
+
+@pytest.mark.parametrize("fn", [reseal_backfill.run, reseal_cleanup.run], ids=["reseal_backfill", "reseal_cleanup"])
+def test_the_reseal_runs_beat_once_per_series(fn):
+    """Operator-started, threaded, bars.db-bound: their per-series loop carries the beat (`_record` then the beat)."""
+    import inspect
+    src = inspect.getsource(fn)
+    assert src.count("pass_beat.beat(BEAT_FILE)") == 1
+    assert src.index("pass_beat.beat(BEAT_FILE)") > src.index("_record(sym")
+
+
+def test_the_night_passes_the_review_found_are_all_listed():
+    """Round 2 of the #6416 review: every bars-api pass that writes 1m-60m rows or reads the vendor in the quiet hours."""
+    have = {(m, a) for _l, m, a, _v in ht._RECORDS}
+    assert {("pack_reconcile", "_PROGRESS_FILE"), ("pack_reconcile", "_APPLIED_FILE"), ("pack_reconcile", "_DONE_FILE"),
+            ("bars_live_store", "_progress_path"), ("bars_live_store", "_resume_path"), ("one_writer", "_INSTALL_FILE"),
+            ("halfday_gap", "BEAT_FILE"), ("spike_repair", "BEAT_FILE"), ("reseal_backfill", "BEAT_FILE"),
+            ("reseal_cleanup", "BEAT_FILE"), ("daily_precision_heal", "STATE_FILE"),
+            ("bars_live_store", "_RETAIN1_FILE")} <= have
+    vendor = {m for _l, m, _a, v in ht._RECORDS if v}
+    assert {"bars_vendor_check", "bars_junk_remove", "daily_precision_heal", "pack_reconcile", "bars_night_fill"} <= vendor

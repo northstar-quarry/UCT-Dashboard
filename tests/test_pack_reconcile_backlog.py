@@ -224,7 +224,7 @@ def test_chunk_the_run_publishes_exactly_what_the_per_session_reads_published(sq
     assert obj_on["tickers"] == obj_off["tickers"] and obj_on["tickers"], "the same rows, the same instants"
     a_off, a_on = off["arbitration"], on["arbitration"]
     assert a_on["calls"] < a_off["calls"], (a_on["calls"], a_off["calls"])
-    skip = {"calls", "arb_plan", "never_read", "arb_recorded"}
+    skip = {"calls", "arb_plan", "never_read", "arb_recorded", "tried", "tier0_tried"}
     assert {k: v for k, v in a_on.items() if k not in skip} == {k: v for k, v in a_off.items() if k not in skip}
     assert a_on["arb_plan"] == 1 and a_on["never_read"] == a_on["symbols"]
 
@@ -350,3 +350,57 @@ def test_review_a_record_that_is_not_a_mapping_reads_as_never_read(sq, plan):
     _rows, done, st = pr.arbitrate([_flag("DIA", MON, 10, 0, 9_000, w["DIA"][MON])], cap=10 ** 6,
                                    vendor_days=_days_of(_vendor(w)))
     assert len(done) == 1 and st["never_read"] == 1
+
+
+# -- review round 2 of #6415 (R2-M1) -----------------------------------------------------------------------------------
+
+def test_review2_a_chronically_short_never_read_symbol_yields_to_a_small_one_on_night_2(sq, plan, monkeypatch):
+    """N=1. SHORT is never decided (the vendor answers fewer 5m than bars-api stores, every night) and has the largest
+    |dv|; SMALL was never read. Night 1 reads SHORT (never tried, largest |dv|); night 2 reads SMALL, not SHORT again."""
+    monkeypatch.setenv("PACK_RECONCILE_ARBITRATE_N", "1")
+    w = _world(sq, {"SHORT": [MON], "SMALL": [MON]})
+    flags = [_flag("SHORT", MON, 10, 0, 9_000_000, w["SHORT"][MON]), _flag("SMALL", MON, 10, 0, 150, w["SMALL"][MON])]
+    vendor = {"SHORT": {MON: w["SHORT"][MON][:100]}, "SMALL": w["SMALL"]}
+    days = _days_of(_vendor(vendor))
+    _r, _d, st1 = pr.arbitrate(flags, cap=10 ** 6, vendor_days=days)
+    _r, _d, st2 = pr.arbitrate(flags, cap=10 ** 6, vendor_days=days)
+    assert [c[0] for c in days.calls] == ["SHORT", "SMALL"]
+    assert st1["vendor_partial"] == 1 and st2["vendor_partial"] == 0
+    f = pr._read_json(pr._ARBITRATED_FILE)
+    assert "SHORT" in f["tried"] and "SHORT" not in f["syms"] and "SMALL" in f["syms"] and "SMALL" not in f["tried"]
+    _r, _d, _st = pr.arbitrate(flags, cap=10 ** 6, vendor_days=days)
+    assert days.calls[-1][0] == "SHORT", "night 3: only SHORT is left in tier 0, its try the oldest"
+
+
+def test_review2_tier_0_never_tried_first_then_the_oldest_try():
+    by = {"T_OLD": [{"t": 1, "dv": 5}], "T_NEW": [{"t": 1, "dv": 9_000}], "NEVER": [{"t": 1, "dv": 1}],
+          "READ": [{"t": 1, "dv": 99_999}]}
+    order = pr._arb_order(by, set(), {"READ": 50.0}, {"T_NEW": 0}, {"T_OLD": 10.0, "T_NEW": 20.0})
+    assert order == ["NEVER", "T_OLD", "T_NEW", "READ"]
+
+
+def test_review2_a_decided_symbol_leaves_tried(sq, plan):
+    pr._write_json(pr._ARBITRATED_FILE, {"syms": {}, "tried": {"DIA": 1e12}})
+    w = _world(sq, {"DIA": [MON]})
+    pr.arbitrate([_flag("DIA", MON, 10, 0, 9_000, w["DIA"][MON])], cap=10 ** 6, vendor_days=_days_of(_vendor(w)))
+    f = pr._read_json(pr._ARBITRATED_FILE)
+    assert "DIA" in f["syms"] and "DIA" not in f["tried"]
+
+
+# -- review round 3 of #6415 (R3-L1, counts) ----------------------------------------------------------------------------
+
+def test_review3_a_decided_then_undecided_symbol_ages_by_its_latest_try():
+    """DONE was decided at 100 and undecided (tried) at 300; PEER was decided at 200. Both re-flagged (tier 1) and both
+    quiet (tier 2): PEER's read is the older attempt, so PEER goes first; without the try DONE (100) would lead."""
+    for t in (1000, 1):                                 # tier 1 (a bar newer than both reads), then tier 2
+        by = {"DONE": [{"t": t, "dv": 9_000}], "PEER": [{"t": t, "dv": 1}]}
+        assert pr._arb_order(by, set(), {"DONE": 100.0, "PEER": 200.0}, {}, {"DONE": 300.0}) == ["PEER", "DONE"]
+        assert pr._arb_order(by, set(), {"DONE": 100.0, "PEER": 200.0}, {}, {}) == ["DONE", "PEER"]
+
+
+def test_review3_the_tried_counts_are_published(sq, plan):
+    pr._write_json(pr._ARBITRATED_FILE, {"syms": {"OLD": 1e12}, "tried": {"OLD": 1e12, "NEW": 1e12, "GONE": 1e12}})
+    w = _world(sq, {"OLD": [MON], "NEW": [MON], "NEVER": [MON]})
+    flags = [_flag(x, MON, 10, 0, 9_000, w[x][MON]) for x in ("OLD", "NEW", "NEVER")]
+    _r, _d, st = pr.arbitrate(flags, cap=10 ** 6, vendor_days=_days_of(_vendor(w)))
+    assert st["tried"] == 2 and st["tier0_tried"] == 1 and st["never_read"] == 2

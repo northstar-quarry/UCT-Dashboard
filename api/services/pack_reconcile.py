@@ -1319,9 +1319,12 @@ def arbitrate_n() -> Tuple[int, int]:
 #:     read; then the rest; the oldest read first in each tier; among equals the members' recorded hot set
 #:     (`bars_boot_warm.hot_tickers`, the leader's `.bars-hotset.json`), then the largest |dv|. The record
 #:     (`_ARBITRATED_FILE`, {sym: read instant}) is written as the arbitration goes; a symbol not decided whole
-#:     (`UNDECIDED_COUNTS`: a capped flag, a failed read, a short vendor session) is not recorded: it stays in front.
+#:     (`UNDECIDED_COUNTS`: a capped flag, a failed read, a short vendor session) is not recorded as decided.
 #:     The 30-day expiry (ARBITRATED_KEEP_S) holds while a cycle over the flagged symbols takes under 30 nights
-#:     (~4,746 symbols: at least ~160 symbols a night).
+#:     (~4,746 symbols: at least ~160 symbols a night). A symbol read but not decided whole is stamped `tried` in the
+#:     same file and goes behind every never-tried one in tier 0 (review R2-M1: one vendor-short for ever otherwise led
+#:     every night). ⛔ The order is STRICT PRIORITY, not a fairness guarantee: a later tier is read only when the
+#:     earlier ones hold fewer than PACK_RECONCILE_ARBITRATE_N symbols that night; the 30-day expiry is its bound.
 #:   * ONE READ A CHUNK (`_vendor_days`): a symbol's flagged sessions are read from the vendor together, every
 #:     ARB_CHUNK_DAYS calendar days in one 5m read and one native 15m read (the same `_fetch_intraday_range` call as a
 #:     day's, over a wider window; an answer not read to its end (`facts["complete"]`) decides nothing), then split
@@ -1346,10 +1349,10 @@ def arb_plan() -> bool:
     return os.environ.get(ARB_PLAN_ENV, "0").strip() == "1"
 
 
-def _arbitrated(now: float) -> Dict[str, float]:
-    """(THE BACKLOG) {sym: the instant its arbitration last read the vendor}, records older than ARBITRATED_KEEP_S
-    dropped."""
-    got = _read_json(_ARBITRATED_FILE).get("syms")
+def _arbitrated(now: float, key: str = "syms") -> Dict[str, float]:
+    """(THE BACKLOG) {sym: the instant its arbitration last read the vendor} (`key` "syms": decided whole; "tried": read
+    but NOT decided whole, `UNDECIDED_COUNTS`), records older than ARBITRATED_KEEP_S dropped."""
+    got = _read_json(_ARBITRATED_FILE).get(key)
     if not isinstance(got, dict):                       # (review L4 of #6415) anything else: as never read
         return {}
     out = {}
@@ -1371,19 +1374,30 @@ def _hot_rank() -> Dict[str, int]:
         return {}
 
 
-def _arb_order(by: Dict[str, List[dict]], refused: set, last: Dict[str, float], hot: Dict[str, int]) -> List[str]:
-    """(THE BACKLOG) the symbols in the round-robin order: refused-only last (as before); then three tiers: never read
-    (0), read before and RE-FLAGGED on a bar newer than that read (1), read before with nothing newer (2); within a
-    read tier the oldest read first; then the hot set's rank; then the largest |dv|.
+def _arb_order(by: Dict[str, List[dict]], refused: set, last: Dict[str, float], hot: Dict[str, int],
+               tried: Optional[Dict[str, float]] = None) -> List[str]:
+    """(THE BACKLOG) the symbols in priority order: refused-only last (as before); then three tiers: never decided (0),
+    decided before and RE-FLAGGED on a bar newer than that read (1), decided before with nothing newer (2); within tier
+    0 the never-TRIED first, then the oldest try (`tried`: read but not decided whole); within tiers 1 / 2 the oldest
+    read first; then the hot set's rank; then the largest |dv|.
+    ⛔ (review R2-M1 of #6415) a symbol undecided every night (a vendor short of bars-api's 5m for ever, #4709's shape;
+    a read that always fails) is never in `last`; without `tried` it sat in front of tier 0 on |dv| every night.
+    ⛔ STRICT PRIORITY, NOT A FAIRNESS GUARANTEE (review R2-L1): tier 1 is read only when tier 0 has fewer than
+    PACK_RECONCILE_ARBITRATE_N symbols left that night, tier 2 only when tiers 0 and 1 together do. The bound is the
+    record's expiry (ARBITRATED_KEEP_S, 30 days): an expired symbol is never decided again, so it returns to tier 0
+    behind every one never tried.
     ⛔ (review M1 of #6415) a re-flagged symbol is NEVER ranked with the never-read: the chronic ones (AMOD: `missing`
     flags the vendor lacks, re-flagged on each new session: 12-21, 12-22, 12-23) would otherwise tie with them every
     night and win on |dv|, the defect this order exists to end."""
     def since(s: str) -> Tuple[int, float]:
         at = last.get(s)
         if at is None:
-            return 0, 0.0
+            return 0, (tried or {}).get(s, 0.0)             # never tried first, then the oldest try
         newest = max(int(f["t"]) for f in by[s])
-        return (1 if newest > at else 2), at                # a bar newer than that read: new information, after tier 0
+        # (review R3-L1 of #6415) the age is the LATEST attempt: a symbol decided once and undecided since keeps its
+        # old decided instant in `last`, and would lead its tier every night until that record expired
+        age = max(at, (tried or {}).get(s, 0.0))
+        return (1 if newest > at else 2), age               # a bar newer than that read: new information, after tier 0
     return sorted(by, key=lambda s: (all(_refused_flag(f, refused) for f in by[s]), since(s), hot.get(s, len(hot)),
                                      -max(abs(f["dv"]) for f in by[s]), s))
 
@@ -1510,26 +1524,30 @@ def arbitrate(flags: List[dict], *, conn=None, refused: Optional[set] = None, wr
         by.setdefault(f["sym"], []).append(f)
     plan = arb_plan()
     last: Optional[Dict[str, float]] = None
+    tried: Dict[str, float] = {}
     if plan:                                            # (THE BACKLOG) round robin, one read a chunk
         last = _arbitrated(time.time())
-        order = _arb_order(by, refused, last, _hot_rank())
+        tried = _arbitrated(time.time(), "tried")
+        order = _arb_order(by, refused, last, _hot_rank(), tried)
         st["arb_plan"] = 1
         st["never_read"] = sum(1 for s in by if s not in last)
+        st["tried"] = sum(1 for s in by if s in tried)              # flagged symbols last read undecided
+        st["tier0_tried"] = sum(1 for s in by if s in tried and s not in last)
     else:
         order = sorted(by, key=lambda s: (all(_refused_flag(f, refused) for f in by[s]),
                                           -max(abs(f["dv"]) for f in by[s]), s))
     try:
         _arbitrate_symbols(order, skip, by, st, n_syms, max_calls, stop, c, vendor_day,
                            (vendor_days or _vendor_days) if plan else None, rows, done, finished, checkpoint, cap,
-                           write, amode, cases, last)
+                           write, amode, cases, last, tried)
     finally:
         if last is not None:
-            _write_json(_ARBITRATED_FILE, {"syms": last})
+            _write_json(_ARBITRATED_FILE, {"syms": last, "tried": tried})
     return rows, done, st
 
 
 def _arbitrate_symbols(order, skip, by, st, n_syms, max_calls, stop, c, vendor_day, vendor_days, rows, done, finished,
-                       checkpoint, cap, write, amode, cases, last) -> None:
+                       checkpoint, cap, write, amode, cases, last, tried=None) -> None:
     """`arbitrate`'s walk over its symbols, in `order` (`vendor_days` and `last` given: THE BACKLOG's chunked reads
     and its record)."""
     from api.services import spike_share
@@ -1689,11 +1707,16 @@ def _arbitrate_symbols(order, skip, by, st, n_syms, max_calls, stop, c, vendor_d
                     st["absent_failed"] += 1
                     log.warning("[pack-reconcile] inserting into bars-api's %s failed: %s", sym, type(e).__name__)
         finished.append(sym)
-        if last is not None and _undecided(st) == undecided0:
-            last[sym] = time.time()                     # (THE BACKLOG) decided whole: behind the ones not read since
+        if last is not None:
+            if _undecided(st) == undecided0:
+                last[sym] = time.time()                 # (THE BACKLOG) decided whole: behind the ones not read since
+                if tried is not None:
+                    tried.pop(sym, None)
+            elif tried is not None:
+                tried[sym] = time.time()                # (R2-M1) undecided: behind the never-tried in tier 0
             st["arb_recorded"] = st.get("arb_recorded", 0) + 1
             if st["arb_recorded"] % ARB_RECORD_EVERY == 0:  # a run a deploy kills keeps most of its record
-                _write_json(_ARBITRATED_FILE, {"syms": last})
+                _write_json(_ARBITRATED_FILE, {"syms": last, "tried": tried or {}})
         if checkpoint:
             checkpoint(rows, done, st, finished)
 

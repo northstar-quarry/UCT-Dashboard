@@ -69,7 +69,7 @@ ROLE_NONE = "none"          # the note yields nothing; the row only holds its wa
 DATE_ROLES = ("review_date", "catalyst_date")
 PRICE_ROLES = ("entry", "stop", "target")
 
-#: The built-in Review Date property (note_properties.BUILTIN_PROPERTY_DEFS).
+#: The built-in Review date property (note_properties.BUILTIN_PROPERTY_DEFS).
 REVIEW_DATE_PROP = "builtin:review_date"
 #: A member's own DATE property whose name says catalyst, event or earnings is a catalyst date.
 _CATALYST_NAME = re.compile(r"\b(catalyst|event|earnings)\b", re.IGNORECASE)
@@ -132,7 +132,7 @@ def _clean_symbol(v: Any) -> str | None:
 # ── reading ONE note (pure apart from the reader it calls) ────────────────────
 
 def _date_rows(properties_json: Any, prop_defs: Iterable[dict] | None) -> list[dict]:
-    """The note's dates: its Review Date, and any of the member's own date properties whose
+    """The note's dates: its Review date, and any of the member's own date properties whose
     name says catalyst / event / earnings. Values, never prose."""
     values = properties_json
     if isinstance(values, (str, bytes)):

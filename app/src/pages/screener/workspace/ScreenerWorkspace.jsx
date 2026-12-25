@@ -31,7 +31,7 @@ import { handToBuilder } from './arrival'
 import { themeAllChartWidgets } from '../../../components/chart/chartThemes'
 import { boardColors, dress, rejoin, undress, withValues } from './boardColors'
 import BoardTabs from './BoardTabs'
-import { MAX_TABS, MAX_WIDGETS, roomBeside, roomFor } from './boardModel'
+import { MAX_BOARDS, MAX_TABS, MAX_WIDGETS, roomBeside, roomFor } from './boardModel'
 import { createPlan } from './createApi'
 import { screenItem } from './createPlan'
 import useBoardLook from './boardLook'
@@ -170,7 +170,8 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
 
   const [naming, setNaming] = useState(null) // the board whose name is being typed in its tab: { id, text }
   const nameBoard = id => setNaming({ id, text: boards.find(b => b.id === id)?.name || '' })
-  const [community, communityDialog] = useCommunity({ workspace, onUse: made => { leave(); return api.addPresetBoard(made) } })
+  const openMade = made => { leave(); setNote(null); return api.addPresetBoard(made) }
+  const [community, communityDialog] = useCommunity({ workspace, onUse: openMade })
   const newBoard = () => { const made = api.addBoard('New board'); if (made) setNaming({ id: made.id, text: made.name }) }
   const [adding, setAdding] = useState(false)
   const [builder, setBuilder] = useState(null) // { sent }: the scan builder is open (ScanBuilder.jsx)
@@ -253,7 +254,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                   <LayoutsMenu workspace={workspace} api={api} presets={presetsFor(tier)} onPick={pickBoard} onRename={nameBoard} onNew={newBoard} community={community} />
                   <span className={styles.tbSep} aria-hidden="true" />
                   <AddWidgetMenu widgets={board.widgets} onAdd={type => addWidget(type)} open={adding} setOpen={setAdding} />
-                  {door.available && <button type="button" className={styles.tbSoft} aria-haspopup="dialog" aria-expanded={!!creating} data-guide="screener.create" title="Describe a list, a column or a widget in your own words" onClick={() => setCreating(true)}><UIcon name="sparkle" size={13} gold={false} />Create</button>}
+                  {door.available && <button type="button" className={styles.tbSoft} aria-haspopup="dialog" aria-expanded={!!creating} data-guide="screener.create" title="Describe a board, a list, a column or a widget in your own words" onClick={() => setCreating(true)}><UIcon name="sparkle" size={13} gold={false} />Create</button>}
                   <button type="button" className={styles.tbSoft} aria-haspopup="dialog" aria-expanded={!!page} aria-label="Widget settings" title="Widget settings" onClick={() => setPage(p => (p ? null : 'looks'))}><UIcon name="sliders" size={13} gold={false} /><span className={css.wideOnly}>Widget settings</span></button>
                   <ToolsMenu items={[
                     ['screener', 'Scan builder', () => setBuilder({ sent: handToBuilder(bus.get(bus.main())?.acts.screenNow()) })],
@@ -281,7 +282,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                   <div className={styles.workspaceMainCol}>
                     <main ref={setBody} className={`${styles.workspaceBody} ${merged ? styles.workspaceBodyMerged : ''}`}>
                       {waiting ? <div className={css.waiting}><SkeletonTable rows={12} cols={6} /></div>
-                        : body && <ScreenerBoard key={board.id} widgets={widgets} away={away} api={api} acts={acts} gap={gap} merged={merged} body={body} onAdd={() => setAdding(true)}
+                        : body && <ScreenerBoard key={board.id} widgets={widgets} away={away} api={api} acts={acts} gap={gap} merged={merged} body={body} onAdd={() => setAdding(true)} onDescribe={door.available ? () => setCreating(true) : null}
                           pending={pending?.board === board.id && pending.at === boxesOf(board.widgets) ? pending : null} setPending={setPending} onPlace={placePending} />}
                     </main>
                   </div>
@@ -309,8 +310,8 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                 {communityDialog}
                 {creating !== null && (
                   <Suspense fallback={null}>
-                    <CreatePanel key={asked.n} start={asked.words} open={creating} onClose={() => setCreating(false)} bus={bus} door={door}
-                      place={{ fits, newList: opts => addWidget(RESULTS, opts), add: addWidget, formula: setFormula }} />
+                    <CreatePanel key={asked.n} start={asked.words} open={creating} onClose={() => setCreating(false)} bus={bus} door={door} tier={tier}
+                      place={{ fits, newList: opts => addWidget(RESULTS, opts), add: addWidget, formula: setFormula, newBoard: openMade, roomForBoard: boards.length < MAX_BOARDS }} />
                   </Suspense>
                 )}
                 {formula && <Suspense fallback={null}><FormulaDoor words={formula} onClose={() => setFormula(null)} onScan={openScan} /></Suspense>}
