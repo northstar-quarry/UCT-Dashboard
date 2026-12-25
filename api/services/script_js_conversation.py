@@ -3266,7 +3266,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         trace["js"]["verify_must_repair"] = True
                     if late:
                         trace["js"]["picture_repair_late"] = True
-                    if any(f.code == door_trade_sizing.CODE for f in found):
+                    if any(f.code in (door_trade_sizing.CODE, door_trade_sizing.SCALE_CODE) for f in found):
                         trace["js"]["sizing_repaired"] = True
                     note = door_self_verify.repair_note(verdict.facts, found)
                     also = door_in_view_repair.repair_note(verdict.facts, in_view)

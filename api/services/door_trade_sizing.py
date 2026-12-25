@@ -18,7 +18,10 @@ program's text alone (no model call):
 * `findings`: a `door_self_verify.Finding` for the lane's one self-check repair round when the program works out a
   risk-based share count, enters with no size, and reads results the size changes (total return, drawdown, average
   trade, profit factor, the equity curve). Win rate and trade counts alone do not depend on the size: no finding;
-* `said_line` / `with_said`: the plain sentence for a build that still ships that way, unless the reply says it.
+* `said_line` / `with_said`: the plain sentence for a build that still ships that way, unless the reply says it;
+* `scale_out_unsized` (2026-12-25, its rig drive on X036): a build that DOES pass the size and then scales out with a
+  pct that is not that size's share (``pct: 50`` sells the whole of a trade entered at 40) gets `SCALE_CODE` in the same
+  repair round, and `SCALE_SAID` when it still ships so.
 
 Anything it cannot read plainly says nothing: an entry whose options are a variable, a size given as a number other
 than 100, no results read. ``DOOR_SIZING_NOT_APPLIED_SAID=off``: no line, no finding, no sentence. Never raises."""
@@ -44,7 +47,9 @@ CONTRACT_LINE = (
     "A size worked out from risk (shares from an account, a risk percent and the stop) reaches the results only as "
     "the trade's size, a percent of the account at that trade: bar.trade.enter(side, { stop, size: Math.min("
     f"{SIZE_MAX}, 100 * shares * fill / (account * bar.trade.equity / 100)) }}), fill the entry's price, entering only "
-    "when shares > 0; above 100 the account cannot buy the shares, and the reply says when that holds a trade back. A "
+    "when shares > 0; above 100 the account cannot buy the shares, and the reply says when that holds a trade back. "
+    "Keep that size in bar.state when the entry is taken: a part exit's pct is a percent of a FULL position, so half "
+    "of this trade is bar.trade.exit({ pct: bar.state.size / 2 }) (pct: 50 sells all of it). A "
     "share count that is only shown leaves every result at the whole account in each trade.")
 
 REPAIR = (
@@ -181,6 +186,92 @@ def unapplied(source: Any) -> List[str]:
         return []
 
 
+# ------------------------------------------------------------------------------- a scale-out on a sized trade
+#: ⭐⭐ (2026-12-25, rig drive of this module on set x X036: all three builds passed the size, then sold "half" with
+#: ``bar.trade.exit({ pct: 50 })`` and said the rest was moved to breakeven and trailed) A PART EXIT'S ``pct`` IS A PERCENT
+#: OF A FULL POSITION (`prelude.js` ``__trades``: ``part = pct / 100`` against ``left = size / 100``), never a share of what
+#: is held: on a trade entered at a size under 50, ``pct: 50`` closes ALL of it and nothing is left to manage.
+SCALE_CODE = "trade-size-scale-out"
+SCALE_REPAIR = (
+    "THE SCALE-OUT SELLS THE WHOLE SIZED POSITION. bar.trade.exit's pct is a percent of a FULL position, not of what is "
+    "held, and this trade is entered with a size under a full position, so exit({ pct: 50 }) closes all of it and nothing "
+    "is left to move the stop on or trail. Keep the entry's size where the exit can read it (bar.state.size = size when "
+    "the entry is taken) and scale out that share of it: half is bar.trade.exit({ pct: bar.state.size / 2 }); a plain "
+    "bar.trade.exit() still closes the rest. Change nothing else.")
+SCALE_SAID = ("Not included in the results: a part held after the scale-out, which sells the whole sized position, so "
+              "no part is kept to move the stop on or trail.")
+_ENGINE_SHARE = re.compile(r"\.\s*(?:size|left)\b")      # the open trade's own size / what is still held
+
+
+def _entry_size(compute: str) -> Optional[tuple]:
+    """``(True, name)`` when an entry passes a size it works out (``name`` the variable holding it, or None when it is
+    written inline); None when no entry passes one."""
+    for m in re.finditer(r"\.\s*enter\s*(\()", compute):
+        args = _args(compute, m.start(1))
+        parts = _top_split(args) if args is not None else []
+        opts = parts[1] if len(parts) >= 2 else ""
+        if not opts.startswith("{") or "..." in opts:
+            continue
+        size = re.search(r"(?:^|[{,])\s*size\s*(?::\s*([^,}]+))?\s*(?=[,}])", opts)
+        if not size:
+            continue
+        value = (size.group(1) or "size").strip()
+        if re.fullmatch(r"\d+(?:\.\d*)?", value):
+            continue                                   # a fixed size: not one worked out
+        return True, (value if re.fullmatch(r"[A-Za-z_$][\w$]*", value) else None)
+    return None
+
+
+def _derived_names(compute: str, name: str) -> set:
+    """``name`` and what is assigned from it, one hop (``st.size = size``, ``const half = size / 2``)."""
+    out = {name}
+    for target, rhs in re.findall(r"([A-Za-z_$][\w$.]*)\s*=(?!=)\s*([^;\n]+)", compute):
+        if re.search(r"(?<![\w$.])" + re.escape(name) + r"(?![\w$])", rhs):
+            out.add(target.split(".")[-1])
+    return out
+
+
+def scale_out_unsized(source: Any) -> bool:
+    """Does a program that enters with a risk size it works out scale out with a pct that is not that size's share:
+    a number under 100, a setting, or (where the size is kept in a variable) anything not worked out from it? False when
+    off, unread, no partial exit, no size passed, or the pct reads the size (or the open trade's own size or holding)."""
+    try:
+        if not on() or not isinstance(source, str) or "exit" not in source:
+            return False
+        compute = _compute(_plain(source))
+        if not compute or not risk_sized(compute):
+            return False
+        sized = _entry_size(compute)
+        if not sized:
+            return False
+        derived = _derived_names(compute, sized[1]) if sized[1] else set()
+        inputs = set(re.findall(r"\b([A-Za-z_$][\w$]*)\s*=\s*bar\s*\.\s*input\b", compute)) | {"bar.input"}
+        for m in re.finditer(r"\.\s*exit\s*(\()", compute):
+            args = _args(compute, m.start(1))
+            opts = (args or "").strip()
+            if not opts.startswith("{") or "..." in opts:
+                continue
+            pct = re.search(r"(?:^|[{,])\s*pct\s*:\s*([^,}]+)", opts)
+            if not pct:
+                continue                               # a plain exit: the rest
+            value = pct.group(1).strip()
+            if re.fullmatch(r"\d+(?:\.\d*)?", value):
+                if 0 < float(value) < 100:
+                    return True
+                continue
+            if _ENGINE_SHARE.search(value):
+                continue
+            words = {w.split(".")[-1] for w in re.findall(r"[A-Za-z_$][\w$.]*", value)}
+            if derived and words & derived:
+                continue
+            setting = re.fullmatch(r"(?:" + "|".join(re.escape(a) for a in inputs) + r")\s*\.\s*[\w$]+", value)
+            if derived or setting:
+                return True
+        return False
+    except Exception:                                  # noqa: BLE001 -- a lint never breaks a turn
+        return False
+
+
 # -------------------------------------------------------------------------------------------------- the writer
 _ASK_BACKTEST = re.compile(r"backtest|strateg|\btrades?\b|win.?rate|drawdown|total return|profit factor|equity curve")
 _ASK_RISK = re.compile(r"\brisk")
@@ -201,13 +292,16 @@ def contract_lines(keys: Any, named: Any) -> List[str]:
 
 
 def findings(source: Any) -> List[Any]:
-    """At most one `door_self_verify.Finding` (code `CODE`) for the JavaScript lane's one self-check repair round; the
+    """At most one `door_self_verify.Finding` (code `CODE`, or `SCALE_CODE` for a sized scale-out) for the JavaScript lane's one self-check repair round; the
     repair alone is told. Never raises."""
     try:
         words = unapplied(source)
+        from api.services.door_self_verify import Finding
+        if not words and scale_out_unsized(source):    # (2026-12-25) a sized trade's scale-out that sells all of it
+            return [Finding(SCALE_CODE, "size", "its scale-out sells the whole sized position, so no part is kept",
+                            detail=SCALE_REPAIR)]
         if not words:
             return []
-        from api.services.door_self_verify import Finding
         said = ("it works out a share size from the risk but enters every trade with no size, so "
                 + _joined(words) + " put the whole account into each trade")
         return [Finding(CODE, "size", said, detail=REPAIR)]
@@ -235,6 +329,11 @@ def reply_says(reply: Any) -> bool:
     return isinstance(reply, str) and bool(_REPLY_SAYS.search(reply))
 
 
+#: a reply that already says its scale-out closes the whole trade
+_SAYS_WHOLE = re.compile(r"(?i)\b(?:sells?|clos(?:es|e)|exits?)\b[^.!?]{0,60}\b(?:whole|entire|all of the)\b[^.!?]{0,20}"
+                         r"\bposition\b")
+
+
 def said_line(source: Any) -> Optional[str]:
     words = unapplied(source)
     if not words:
@@ -247,7 +346,10 @@ def with_said(said: Any, source: Any, trace: Any = None) -> Any:
     """``said`` with `said_line` after it, unless it already says so. ``sizing_said`` in the trace. Never raises."""
     try:
         line = said_line(source)
-        if not line or not isinstance(said, str) or line in said or reply_says(said):
+        if not line and isinstance(said, str) and SCALE_SAID not in said and not _SAYS_WHOLE.search(said) \
+                and scale_out_unsized(source):
+            line = SCALE_SAID                           # (2026-12-25) the scale-out on a sized trade, still shipped
+        elif not line or not isinstance(said, str) or line in said or reply_says(said):
             return said
         if isinstance(trace, dict):
             trace["sizing_said"] = True
