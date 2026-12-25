@@ -46,6 +46,7 @@ from api.services import reply_voice
 from api.services import own_data_units
 from api.services import style_capabilities
 from api.services import door_repair_choice
+from api.services import door_repair_record   # (2026-12-25) what started a repair, and what shipped
 from api.services import door_repair_carry
 from api.services import door_threw                         # (2026-12-24) a build that stops with an error
 
@@ -2661,6 +2662,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         def ship(answer: Any, reply: str, source: str, held: bool = False) -> Dict[str, Any]:
             """The program the member is answered with (a new one, or the changed working program). ``held`` (`kept_build`):
             the same answer written with no further model call."""
+            if verify_repaired and fallback is not None:   # (2026-12-25) counted only (`door_repair_record`)
+                trace["js"][door_repair_record.KEPT_KEY] = "original" if answer is fallback[0] else "repair"
             name = answer.get("name")
             name = re.sub(r"\s+", " ", name).strip()[:NAME_MAX_CHARS] if isinstance(name, str) else ""
             # ⭐⭐ (2026-12-06, Deepvue h2h item 6) the title follows the edit: a moved setting, or a changed set of lines
