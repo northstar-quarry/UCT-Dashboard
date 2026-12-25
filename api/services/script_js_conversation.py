@@ -2139,6 +2139,8 @@ def _request_text(message: str, chart: Any) -> str:
     data += dconv.unserved_named_script_facts(message)        # (2026-12-05) a named series not served now
     data += dconv.named_read_script_facts(message)            # (2026-12-05) a series named by its catalogue name
     data += js_simulation_facts(message)                      # (2026-12-05) a backtest follows the one simulation rule
+    from api.services import door_intraday_facts   # noqa: PLC0415 -- (2026-12-25) intraday only: hours, newest bar
+    data += door_intraday_facts.text(chart)
     return (f"<member_request>{dc.escape_json(message)}</member_request>{on}{data} "
             f"Write the indicator with the {TOOL_NAME} tool." + cookbook.facts(message, "js"))   # (2026-12-07) cookbook
 
