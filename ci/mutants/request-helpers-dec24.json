@@ -6,7 +6,7 @@
    "id": "PAST-NAME",
    "mutant": "the past of a name read in a block is kept in the block",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "return madeAtBody(node.arg, scope) ? atBody(keep) : keep()",
+   "from": "return place ? atBody(keep, place) : keep()",
    "to": "return keep()",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
    "expectRed": "past read inside a block"
@@ -15,8 +15,8 @@
    "id": "PAST-EXPR",
    "mutant": "the past of an expression written in a block is kept on every bar",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "return madeAtBody(node.arg, scope) ? atBody(keep) : keep()",
-   "to": "return atBody(keep)",
+   "from": "return place ? atBody(keep, place) : keep()",
+   "to": "return atBody(keep, bodyAt)",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
    "expectRed": "what the bar before left"
   },

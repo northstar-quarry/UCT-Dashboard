@@ -51,7 +51,7 @@
       "id": "PF-6",
       "mutant": "a rise over a length that changes is not read",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "    'ta.rising', 'ta.falling' /* engine 154: `hist-check-585`, 5 columns, 694 bars */].map(",
+      "from": "    'ta.rising', 'ta.falling' /* engine 154: `hist-check-585`, 5 columns, 694 of 694 */].map(",
       "to": "    ].map(",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/pastInFunctions.test.js",
       "expectRed": "hist-check-585"

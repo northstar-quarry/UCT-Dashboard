@@ -82,7 +82,8 @@ describe('1. a helper on the requested bars is its lines written out', () => {
       [`g = high + low\n${block('f()', '', 'g[1]')}`, 'f()', 'high[1] + low[1]'],
       [block('f()', `${T}    e = t * 2\n`, 'e[1]'), 'f()', 'ta.cum(close)[1] * 2'],
       [block('f()', T, 't[1]'), 'f()', 'ta.cum(close)[1]'],
-    ]) same(before, call, `close > open ? ${is} : na`)
+    // (the value beside the test, not in its arm: an average written in an arm steps when the arm runs)
+    ]) same(before, call, `(close > open ? 0 : na) + ${is}`)
     same(block('f()', E, 'e[1]', 'for i = 0 to 2'), 'f()', 'ta.ema(close, 3)[1]')
     same(block('f()', E, 'e[i]', 'for i = 0 to 2'), 'f()', 'ta.ema(close, 3)[2]')
   })

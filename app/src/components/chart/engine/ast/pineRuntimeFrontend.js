@@ -5667,7 +5667,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       case 'ta.vwap': {
         if (args === 2) return carried2Call(pushCarried2({ fn: 'vwapAnchorPine', n: 1, name: site }), val(given[1]), val(given[0]), chart('volume'))
         // ⭐⭐ ENGINE 154 — within the day the sums run over the call's own runs, and start again on its first run of a day, whether or not
-        // that is the day's first bar (`hist-check-602` A9, A10, NYSE:RDDT 60 minutes)
+        // that is the day's first bar (`hist-check-604` A9, A10, NYSE:RDDT 60 minutes)
         if (args === 1 && !['D', 'W', 'M'].includes(String(lanePeriod).replace(/^\d+/, ''))) {
           const day = binary('+', binary('+', binary('*', clock('year'), num(10000)), binary('*', clock('month'), num(100))), clock('dayofmonth'))
           return carried2Call(pushCarried2({ fn: 'vwapPine', n: 1, name: site }), day, val(given[0]), chart('volume'))
