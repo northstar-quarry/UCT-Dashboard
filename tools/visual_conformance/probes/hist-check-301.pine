@@ -1,0 +1,42 @@
+//@version=6
+indicator("Hist Check 301")
+// the past of an expression and of a name written in a loop
+bool up = close > open
+a = array.from(close, open, high)
+float r1 = 0
+float r2 = 0
+float r3 = na
+for i = 0 to 2
+    r1 := r1 * 2 + nz((array.get(a, i))[1])
+    x = array.get(a, i)
+    r2 := r2 * 2 + nz(x[1])
+    if i == 0
+        r3 := (close + i)[1]
+float r4 = 0
+float r5 = 0
+if up
+    for i = 0 to 2
+        r4 := r4 * 2 + nz((array.get(a, i))[1])
+        y = array.get(a, i)
+        r5 := r5 * 2 + nz(y[1])
+f(float[] q) =>
+    float s = 0
+    for i = 0 to 2
+        s := s * 2 + nz((array.get(q, i))[1])
+    s
+g(float[] q) =>
+    float s = 0
+    if close > open
+        for i = 0 to 2
+            s := s * 2 + nz((array.get(q, i))[1])
+    s
+float r8 = up ? f(a) : 0
+plot(r1, "a1 past of an expression, three passes", display = display.data_window)
+plot(r2, "a2 past of a name of the loop, three passes", display = display.data_window)
+plot(r3, "a3 past of an expression only the first pass reads", display = display.data_window)
+plot(r4, "a4 as a1 in an if", display = display.data_window)
+plot(r5, "a5 as a2 in an if", display = display.data_window)
+plot(f(a), "a6 as a1 in a function", display = display.data_window)
+plot(g(a), "a7 as a4 in a function", display = display.data_window)
+plot(r8, "a8 as a6 called on some bars", display = display.data_window)
+plot(up ? 1 : 0, "a9 the if ran", display = display.data_window)

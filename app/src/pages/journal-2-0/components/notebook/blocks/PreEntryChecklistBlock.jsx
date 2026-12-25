@@ -5,7 +5,7 @@
 // ⛔ A checklist is the member's own discipline record: no tick, count or "you have none" appears that
 // the member's data does not say, and none the member gave is erased: changing setup writes `setup`
 // only, so switching back shows that setup's ticks again (R-T7-2). Loading and failed reads say so in
-// words of their own. With no SPECIFIC account selected it lists nothing (C-1, as Log Trade does).
+// words of their own. With no SPECIFIC account selected it lists nothing (C-1, as Log trade does).
 // It reads through hooks/useChecklistSources (data only; the hooks behind it also write) and the ONE
 // copy of the item / toggle / "not ticked" logic in lib/blocks/checklistItems.
 import { useId } from 'react'
@@ -75,7 +75,7 @@ export default function PreEntryChecklistBlock({ params, setParams, editable }) 
   const items = checklistItems({ settings, rules, setup, includeRules })
   const checked = Array.isArray(params?.checked) ? params.checked : []
   // ⛔ R-T7-2 I-2: an id this block cannot resolve RIGHT NOW is not a stale id. The rules may be
-  // loading, failed or not listed (All Accounts, includeRules no); another setup's ticks wait for that
+  // loading, failed or not listed (All accounts, includeRules no); another setup's ticks wait for that
   // setup; another account's ids wait for that account. Such ids are never shown and never counted
   // (checklistSummary reads current items only), and a tick never erases them. The shared
   // toggleChecked keeps its contract (Task 8 sends one position's ticks); the block adds them back.

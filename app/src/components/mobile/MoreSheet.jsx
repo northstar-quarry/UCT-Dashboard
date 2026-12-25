@@ -238,6 +238,7 @@ export default function MoreSheet({ open, onClose }) {
                     className={`${styles.item} ${isActive(l.to) ? styles.active : ''} ${locked ? styles.locked : ''}`}
                     aria-current={isActive(l.to) ? 'page' : undefined}
                     aria-label={locked ? `${l.label} — ${lockNote}` : undefined}
+                    data-prefetch-route={locked ? undefined : l.to /* the press warms the page's code (routePrefetch.js) */}
                     onClick={() => go(locked ? '/subscribe' : l.to === TERMINAL_PATH ? terminalNavPath : `${l.to}${l.search || ''}`)}
                   >
                     {lead(l.icon)}

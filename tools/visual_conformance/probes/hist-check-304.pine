@@ -1,0 +1,14 @@
+//@version=6
+indicator("Hist Check 304")
+// the session a chart shows, and a session read in a zone the symbol decides (15 minute chart, regular hours, then extended hours)
+string zone = syminfo.type == "stock" ? "Etc/UTC" : syminfo.timezone
+string chosen = if syminfo.type == "stock"
+    "Etc/UTC"
+else
+    syminfo.timezone
+plot(syminfo.session == session.regular ? 1 : 0, "a1 the chart shows regular hours", display = display.data_window)
+plot(syminfo.session == session.extended ? 1 : 0, "a2 the chart shows extended hours", display = display.data_window)
+plot(na(time("1440", "1400-1700:1234567", zone)) ? 0 : 1, "a3 in the session, zone by a choice", display = display.data_window)
+plot(na(time("1440", "1400-1700:1234567", chosen)) ? 0 : 1, "a4 in the session, zone by an if", display = display.data_window)
+plot(na(time("1440", "1400-1700:1234567", "Etc/UTC")) ? 0 : 1, "a5 in the session, zone written", display = display.data_window)
+plot(time("1440", "1400-1700:1234567", zone), "a6 the time itself", display = display.data_window)

@@ -1,0 +1,16 @@
+//@version=6
+indicator("Hist Check 321", overlay = true)
+// Where a drawing at `timenow` stands, on an intraday chart (5 and 60 minutes, regular hours): once while the market is open,
+// once after 16:00 and once at the
+// weekend; and on a daily chart after 16:00 on a weekday (is a day on one bar past the newest, or two?). Each label has an anchor by bar number beside it; two that share an x share a bar.
+//   T0  timenow                    T1  timenow + 1 bar             T2  timenow + 1 day
+//   A0..A3  the newest bar and the 3 after it
+if barstate.islast
+    label.new(timenow, high, "T0", xloc = xloc.bar_time, style = label.style_label_up)
+    label.new(timenow + timeframe.in_seconds() * 1000, high, "T1", xloc = xloc.bar_time, style = label.style_label_up)
+    label.new(timenow + 86400000, high, "T2", xloc = xloc.bar_time, style = label.style_label_up)
+    label.new(bar_index, low, "A0", style = label.style_label_down)
+    label.new(bar_index + 1, low, "A1", style = label.style_label_down)
+    label.new(bar_index + 2, low, "A2", style = label.style_label_down)
+    label.new(bar_index + 3, low, "A3", style = label.style_label_down)
+plot(timenow / 1000, "b1 timenow", display = display.data_window)

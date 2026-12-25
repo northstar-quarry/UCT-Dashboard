@@ -10,7 +10,8 @@ export default function OpenBookStats({ aggregates, noPrices, loading = false })
   if (loading) {
     return (
       <div className={styles.statGroup} aria-busy="true">
-        {['Positions', 'Value', 'Invested', 'Risk', 'Heat', 'Unrealized'].map(l => <StatPill key={l} label={l} value="—" />)}
+        {/* Risk and Heat carry a second figure, on a line of its own in a narrow card: its line is there from the start. */}
+        {['Positions', 'Value', 'Invested', 'Risk', 'Heat', 'Unrealized'].map(l => <StatPill key={l} label={l} value={l === 'Risk' || l === 'Heat' ? <>—<span className={styles.statSub}>&nbsp;</span></> : '—'} />)}
       </div>
     )
   }

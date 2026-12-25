@@ -262,10 +262,10 @@ def run_live(C, browser, admin, base, fs, vp: str) -> None:
                note="a synthetic mouse drag; a FAIL here needs the product's own answer before it is called a defect")
     run("chart block", chart_block)
 
-    # ── the two Log Trade dialogs open on the first click ───────────────────────────────
+    # ── the two Log trade dialogs open on the first click ───────────────────────────────
     def log_trade():
         C.goto(pg, base, "/journal/trades")
-        btn = pg.get_by_role("button", name="Log Trade").filter(visible=True)
+        btn = pg.get_by_role("button", name="Log trade").filter(visible=True)
         if not C.vis_loc(btn, 20000) and touch:
             more = pg.get_by_role("button", name="More", exact=True).filter(visible=True)
             if more.count():
@@ -278,7 +278,7 @@ def run_live(C, browser, admin, base, fs, vp: str) -> None:
         if not pg.locator("[role=dialog]").filter(visible=True).count() and items:
             for i in range(min(2, len(items))):
                 if i:
-                    press(pg.get_by_role("button", name="Log Trade").filter(visible=True).first)
+                    press(pg.get_by_role("button", name="Log trade").filter(visible=True).first)
                     pg.wait_for_timeout(400)
                 t0 = time.time()
                 press(pg.locator("[role=menuitem], [role=menu] button").nth(i))
@@ -291,12 +291,12 @@ def run_live(C, browser, admin, base, fs, vp: str) -> None:
         else:
             d = pg.locator("[role=dialog]").filter(visible=True)
             ok = C.vis_loc(d, 15000)
-            opened.append({"item": "Log Trade", "opened_on_first_click": ok, "ms": int((time.time() - t0) * 1000),
+            opened.append({"item": "Log trade", "opened_on_first_click": ok, "ms": int((time.time() - t0) * 1000),
                            "title": (d.first.inner_text()[:60].replace("\n", " ") if ok else None)})
             pg.keyboard.press("Escape")
-        C.step(pg, inst, "live: Log Trade", "each Log Trade dialog opens on the first click", "PASS" if opened and all(o["opened_on_first_click"] for o in opened) else "FAIL",
+        C.step(pg, inst, "live: Log trade", "each Log trade dialog opens on the first click", "PASS" if opened and all(o["opened_on_first_click"] for o in opened) else "FAIL",
                menu_items=items, dialogs=opened)
-    run("Log Trade", log_trade)
+    run("Log trade", log_trade)
 
     # ── upload size limits answer with a human sentence ─────────────────────────────────
     def uploads():

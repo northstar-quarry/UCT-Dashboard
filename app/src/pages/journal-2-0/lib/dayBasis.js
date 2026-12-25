@@ -4,7 +4,7 @@ import { parsePref } from '../../../hooks/usePreferences'
  * True for a broker-synced account: it has a balance source and that source is not 'manual'.
  * The one test for "is this account a broker account" on the calendar and day doors.
  *
- * @param {{ balanceSource?: string }|null|undefined} account  the selected account (null for All Accounts)
+ * @param {{ balanceSource?: string }|null|undefined} account  the selected account (null for All accounts)
  * @returns {boolean}
  */
 export function isBrokerAccount(account) {
@@ -20,7 +20,7 @@ export function isBrokerAccount(account) {
  * ⛔ Two copies of this would read two different cache entries for the same day (the basis is part of the SWR
  * key), and a tick on one door would not reach the other.
  *
- * @param {{ balanceSource?: string }|null|undefined} account  the selected account (null for All Accounts)
+ * @param {{ balanceSource?: string }|null|undefined} account  the selected account (null for All accounts)
  * @param {Record<string, unknown>|null|undefined} prefs        usePreferences().prefs
  * @returns {'account'|'closed'|string}
  */

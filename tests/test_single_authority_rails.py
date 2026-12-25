@@ -714,6 +714,9 @@ NOT_RS_LOOKBACK_TABLES = {
     # 2026-11-28 (d2d3241d78, past-date "As of" scans): FORWARD = 1w/1m/3m/6m forward-return horizons
     # measured AFTER a past match (5, 21, 63, 126 bars). No weights, nothing renormalised or substituted.
     "api/services/screener/asof_scan.py": "forward-return horizons after a past-date match",
+    # 2026-12-23 (6a0dcf912f, matches by day): LOOKS = how far back a member may look, in sessions
+    # (21, 63, 126, 252), checked as a choice only. No weights, no returns, nothing renormalised or substituted.
+    "api/services/screener/match_days.py": "how far back a matches-by-day screen may look",
 }
 
 

@@ -160,7 +160,7 @@ describe('MyRulesBlock', () => {
     expect(mutate).toHaveBeenCalledTimes(1)
   })
   it.each([
-    ['All Accounts', { accountId: null, isAllAccounts: true, accounts: [{ id: 'a1' }] }, 'Your rules show here when one account is selected.'],
+    ['All accounts', { accountId: null, isAllAccounts: true, accounts: [{ id: 'a1' }] }, 'Your rules show here when one account is selected.'],
     ['no accounts', { accountId: null, accounts: [] }, 'Your rules show here once you have a Journal account.'],
     ['accounts failed', { accountId: null, accounts: [], accountsError: new Error('500') }, "Your accounts couldn't load, so your rules aren't shown."],
   ])('C-1, %s: its own sentence, never "You have no rules yet"', (_name, account, line) => {

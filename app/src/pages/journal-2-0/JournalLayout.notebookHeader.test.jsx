@@ -60,7 +60,7 @@ function renderAt(route) {
 
 const LOG = () => screen.queryByRole('button', { name: /log trade/i })
 const REPORT = () => screen.queryByRole('button', { name: 'Generate report' })
-const GEAR = () => screen.queryByRole('button', { name: 'Open Portfolio Settings' })
+const GEAR = () => screen.queryByRole('button', { name: 'Open portfolio settings' })
 const MORE = () => screen.queryByRole('button', { name: 'More' })
 const HELP = () => screen.queryByRole('button', { name: 'Help' })
 const ACCOUNT = () => screen.queryByTestId('account-selector')

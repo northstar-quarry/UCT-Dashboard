@@ -65,7 +65,7 @@ describe('Your <year> in trading reads the recorded GET /api/j2/wrapped/{year}',
     await screen.findByRole('region', { name: 'Best setups' })
     expect(calls.filter((u) => u.startsWith('/api/j2/wrapped'))).toEqual(['/api/j2/wrapped/2025'])
     expect(screen.getByRole('heading', { level: 1, name: 'Your 2025 in trading' })).toBeInTheDocument()
-    expect(screen.getByTestId('wrapped-scope').textContent).toBe('All Accounts · 43 closed trades')
+    expect(screen.getByTestId('wrapped-scope').textContent).toBe('All accounts · 43 closed trades')
   })
 
   it('best setups: each row prints its n from sampleN, its trades in their own column', async () => {
@@ -77,18 +77,18 @@ describe('Your <year> in trading reads the recorded GET /api/j2/wrapped/{year}',
     const vcp = row('VCP')
     expect(within(vcp).getByText('26')).toBeInTheDocument()
     expect(within(vcp).getByText('+0.96R')).toBeInTheDocument()
-    expect(within(vcp).getByText('n=26')).toBeInTheDocument()
+    expect(within(vcp).getByText('from 26')).toBeInTheDocument()
     expect(vcp.textContent).not.toMatch(/thin sample|too few|Too few/)
 
     const breakout = row('Breakout')
     expect(within(breakout).getByText('14')).toBeInTheDocument()            // tradeCount
-    expect(within(breakout).getByText('n=12')).toBeInTheDocument()          // sampleN: the R-bearing trades
-    expect(breakout.textContent).not.toContain('n=14')
+    expect(within(breakout).getByText('from 12')).toBeInTheDocument()          // sampleN: the R-bearing trades
+    expect(breakout.textContent).not.toContain('from 14')
     expect(within(breakout).getByText(WORDING.thin)).toBeInTheDocument()
     expect(within(breakout).getByText('+0.25R')).toBeInTheDocument()
 
     const ep = row('EP')
-    expect(within(ep).getByText('n=3')).toBeInTheDocument()
+    expect(within(ep).getByText('from 3')).toBeInTheDocument()
     expect(within(ep).getByText('Too few trades to rank')).toBeInTheDocument()
     expect(within(ep).getByText(WORDING.too_few).tagName).toBe('SUMMARY')  // the +4.00R is behind the reveal
   })

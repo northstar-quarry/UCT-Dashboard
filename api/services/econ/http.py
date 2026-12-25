@@ -327,6 +327,8 @@ class HttpClient:
         host = _host(url)
         h = {"User-Agent": self.user_agent, "Accept-Encoding": "gzip, deflate"}
         h.update(headers or {})
+        if h.get("User-Agent") is None:      # the caller asked for no name of ours: the library sends its own
+            h.pop("User-Agent", None)
         if conditional_key and self.validator_store is not None:
             v = self.validator_store.get(conditional_key)
             if v:

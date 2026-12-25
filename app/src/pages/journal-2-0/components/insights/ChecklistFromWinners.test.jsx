@@ -103,7 +103,7 @@ describe('ChecklistFromWinners — reading', () => {
     expect(globalThis.fetch.mock.calls.some(([u]) => u === `${SUGG}?account_id=acc1`)).toBe(true)
   })
 
-  it('an ok book with no suggestions says so, and All Accounts lists them without an add door', async () => {
+  it('an ok book with no suggestions says so, and All accounts lists them without an add door', async () => {
     globalThis.fetch = fakeFetch({ suggestions: { ...OK, suggestions: [] } })
     const { unmount } = renderPanel()
     expect(await screen.findByText(NONE_TEXT)).toBeInTheDocument()

@@ -1,5 +1,5 @@
 /**
- * Single Compass review render — markdown body + action bar.
+ * One weekly review: which week, the text (lib/coachMarkdown), and what can be done with it.
  *
  * Props:
  *   review: { id, body, summary, metadata, feedback, created_at, week_start }
@@ -8,9 +8,7 @@
  *   onForget(): void
  *   accountId: the J2 selected account (or null for unified) — wave 13 lane 13F's
  *     "Draft weekly review note" door reads the same week this review covers
- *
- * Markdown rendering: minimal naive parser (headings + bullets + bold +
- * paragraphs). Avoids adding a heavy markdown lib for v1.
+ *   alone: drawn alone in a board card, which is its frame (no box of its own)
  */
 
 import { useMemo, useState } from 'react'
@@ -18,12 +16,17 @@ import { useNavigate } from 'react-router-dom'
 import UIcon from '../../../components/ui/UIcon'
 import { renderMarkdown } from '../lib/coachMarkdown'
 import CompassAssistButton from '../../../components/voice/CompassAssistButton'
-import { formatETFull } from '../../../utils/timeAgo'
+import { formatETDate, formatETFull } from '../../../utils/timeAgo'
+import { dateWord } from '../../../lib/journal-2-0'
 import { reviewDraftsEnabled, draftWeeklyReview } from '../lib/reviewDrafts'
 import { compassScope } from '../hooks/compassScope'
+import styles from './CoachWriting.module.css'
 
-export default function CompassReview({ review, onFeedback, onRegenerate, onForget, accountId }) {
-  const body = useMemo(() => renderMarkdown(review?.body), [review?.body])
+// The text opens with its own title ("# Week of 2026-12-07 — Compass's Review"); the line above it already says the week.
+const withoutTitle = (body) => String(body || '').replace(/^\s*# Week of [^\n]*\n*/, '')
+
+export default function CompassReview({ review, onFeedback, onRegenerate, onForget, accountId, alone = false }) {
+  const body = useMemo(() => renderMarkdown(withoutTitle(review?.body)), [review?.body])
   const navigate = useNavigate()
   const [drafting, setDrafting] = useState(false)
   const [draftError, setDraftError] = useState(null)
@@ -38,7 +41,7 @@ export default function CompassReview({ review, onFeedback, onRegenerate, onForg
       const { note } = await draftWeeklyReview({ accountId: compassScope(accountId), weekStart })
       navigate(`/journal/notebook?note=${encodeURIComponent(note.id)}`)
     } catch {
-      setDraftError('Could not draft this week’s review note — try again.')
+      setDraftError('This week’s review note could not be drafted. Try again.')
     } finally {
       setDrafting(false)
     }
@@ -47,92 +50,33 @@ export default function CompassReview({ review, onFeedback, onRegenerate, onForg
   const feedback = review.feedback
 
   return (
-    <article
-      style={{
-        background: 'var(--bg-elevated, rgba(255,255,255,0.02))',
-        border: '1px solid var(--border)',
-        borderRadius: 8,
-        padding: '16px 20px',
-        margin: '12px 0',
-      }}
-    >
-      <header
-        style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          gap: 10, marginBottom: 8, paddingBottom: 8,
-          borderBottom: '1px solid var(--border)',
-        }}
-      >
-        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-          Week of <strong>{review.week_start || review.metadata?.week_start || '—'}</strong>
-          {review.created_at && (
-            <> · written {formatETFull(review.created_at)}</>
-          )}
-        </div>
-        <div style={{ display: 'flex', gap: 6 }}>
-          <button
-            type="button"
-            aria-label="helpful"
-            onClick={() => onFeedback('helpful')}
-            style={chipStyle(feedback === 'helpful', '#22c55e')}
-          ><UIcon name="thumbsUp" size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />Helpful</button>
-          <button
-            type="button"
-            aria-label="thumbs down"
-            onClick={() => onFeedback('unhelpful')}
-            style={chipStyle(feedback === 'unhelpful', '#ef4444')}
-          ><UIcon name="thumbsDown" size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />Unhelpful</button>
-          <button type="button" onClick={onRegenerate} style={ghostBtn()}>Regenerate</button>
-          <button type="button" onClick={onForget} style={ghostBtn()}>Forget</button>
-          {reviewDraftsEnabled() && (
-            <button
-              type="button"
-              className="touchTarget"
-              onClick={handleDraft}
-              disabled={drafting}
-              style={ghostBtn()}
-            >
-              {drafting ? 'Drafting…' : 'Draft weekly review note'}
-            </button>
-          )}
-          <CompassAssistButton
-            pageHint={`Weekly Review · week of ${
-              review.week_start || review.metadata?.week_start || 'unknown'
-            }`}
-            label={<><UIcon name="mic" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Discuss</>}
-          />
-        </div>
+    <article className={styles.card} data-alone={alone ? '' : undefined}>
+      <header className={styles.when}>
+        Week of {weekStart ? dateWord(weekStart) : '—'}
+        {review.created_at && <span title={formatETFull(review.created_at)}> · written {formatETDate(review.created_at)}</span>}
       </header>
-      {draftError && (
-        <p role="alert" style={{ color: 'var(--danger-ink)', fontSize: 11, margin: '0 0 8px' }}>
-          {draftError}
-        </p>
-      )}
-      <div>{body}</div>
+      <div className={styles.body}>{body}</div>
+      {draftError && <p role="alert" className={styles.said}>{draftError}</p>}
+      <footer className={styles.foot}>
+        <CompassAssistButton
+          className={styles.act}
+          pageHint={`Weekly Review · week of ${weekStart || 'unknown'}`}
+          label={<><UIcon name="mic" size={13} gold={false} />Discuss</>}
+        />
+        {reviewDraftsEnabled() && (
+          <button type="button" className={styles.act} onClick={handleDraft} disabled={drafting}>
+            {drafting ? 'Drafting…' : 'Draft weekly review note'}
+          </button>
+        )}
+        <button type="button" className={styles.act} onClick={onRegenerate}>Regenerate</button>
+        <button type="button" className={styles.act} onClick={onForget}>Forget</button>
+        <div className={styles.thumbs}>
+          <button type="button" className={styles.act} aria-label="helpful" title="Helpful" aria-pressed={feedback === 'helpful'}
+            onClick={() => onFeedback('helpful')}><UIcon name="thumbsUp" size={14} gold={false} /></button>
+          <button type="button" className={styles.act} aria-label="thumbs down" title="Not helpful" aria-pressed={feedback === 'unhelpful'}
+            onClick={() => onFeedback('unhelpful')}><UIcon name="thumbsDown" size={14} gold={false} /></button>
+        </div>
+      </footer>
     </article>
   )
-}
-
-function chipStyle(active, color) {
-  return {
-    padding: '4px 10px',
-    fontSize: 11,
-    background: active ? color : 'transparent',
-    color: active ? '#000' : 'var(--text-bright)',
-    border: `1px solid ${active ? color : 'var(--border)'}`,
-    borderRadius: 999,
-    cursor: 'pointer',
-  }
-}
-
-function ghostBtn() {
-  return {
-    padding: '4px 10px',
-    fontSize: 11,
-    background: 'transparent',
-    color: 'var(--text-muted)',
-    border: '1px solid var(--border)',
-    borderRadius: 6,
-    cursor: 'pointer',
-  }
 }

@@ -215,7 +215,10 @@ def test_D4_the_env_override_still_decides_the_span_for_fmp(fmp, monkeypatch):
 def test_D4_the_env_override_still_decides_the_span_for_the_fallback(monkeypatch):
     monkeypatch.setenv("INDEX_FMP_LOOKBACK_DAYS", "30")
     old = (dt.date.today() - dt.timedelta(days=60)).isoformat()
-    new = (dt.date.today() - dt.timedelta(days=5)).isoformat()
+    new_day = dt.date.today() - dt.timedelta(days=5)
+    while new_day.weekday() >= 5:                       # a weekend row is dropped (`_weekday_rows`): run on a Thursday
+        new_day -= dt.timedelta(days=1)                 # or a Friday, "5 days ago" was one, and this test went red
+    new = new_day.isoformat()
     monkeypatch.setattr(index_bars, "_fetch_fmp_daily", lambda *a, **k: [])
     monkeypatch.setattr(index_bars, "_fetch_yf", lambda *a: [
         {"t": _utc(d), "o": 1, "h": 1, "l": 1, "c": 1, "v": 0} for d in (old, new)])

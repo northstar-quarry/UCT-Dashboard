@@ -18,7 +18,15 @@ from api.services import tweet_poller, tweet_store, twitterapi_io
 
 @pytest.fixture(autouse=True)
 def _key(monkeypatch):
-    monkeypatch.setenv("TWITTERAPI_IO_API_KEY", "test-key-xyz")
+    monkeypatch.setenv("SOCIALDATA_API_KEY", "test-key-xyz")
+    monkeypatch.delenv("SOCIALDATA_OFF", raising=False)
+    monkeypatch.setenv("SOCIALDATA_PIECES", "none")      # TWEET_POLL_MODE is read only while the tape is off
+
+
+@pytest.fixture
+def live(monkeypatch):
+    monkeypatch.setenv("SOCIALDATA_PIECES", "tape")
+    monkeypatch.setattr(twitterapi_io.time, "sleep", lambda s: None)      # the page retries
 
 
 @pytest.fixture
@@ -83,23 +91,23 @@ def test_long_roster_splits_under_the_cap_and_loses_no_handle(monkeypatch):
 
 # ---- fetching -------------------------------------------------------------------
 
-def test_paginates_and_dedupes_newest_first():
+def test_paginates_and_dedupes_newest_first(live):
     pages = [
         _resp(200, {"tweets": [_raw("105", "DeItaone"), _raw("104", "FirstSquawk")],
                     "has_next_page": True, "next_cursor": "c1"}),
         _resp(200, {"tweets": [_raw("104", "FirstSquawk"), _raw("103", "DeItaone")],
                     "has_next_page": False}),
     ]
-    with patch("requests.get", side_effect=pages) as g:
+    with patch("api.services.socialdata.get", side_effect=pages) as g:
         tweets, complete = twitterapi_io.search_roster_since(["DeItaone", "FirstSquawk"], since_id="100")
     assert [t["id"] for t in tweets] == ["105", "104", "103"]
     assert complete is True
-    assert g.call_args_list[1].kwargs["params"]["cursor"] == "c1"
+    assert g.call_args_list[1][0][1]["cursor"] == "c1"
 
 
-def test_page_cap_reports_incomplete():
+def test_page_cap_reports_incomplete(live):
     page = _resp(200, {"tweets": [_raw("5", "DeItaone")], "has_next_page": True, "next_cursor": "c"})
-    with patch("requests.get", return_value=page) as g:
+    with patch("api.services.socialdata.get", return_value=page) as g:
         _, complete = twitterapi_io.search_roster_since(["DeItaone"], since_id="1", max_pages=3)
     assert complete is False and g.call_count == 3
 
@@ -110,8 +118,8 @@ def test_page_cap_reports_incomplete():
     (429, twitterapi_io.TwitterApiRateLimited),
     (503, twitterapi_io.TwitterApiTransientError),
 ])
-def test_errors_raise_the_shared_taxonomy(status, exc):
-    with patch("requests.get", return_value=_resp(status, {})):
+def test_errors_raise_the_shared_taxonomy(live, status, exc):
+    with patch("api.services.socialdata.get", return_value=_resp(status, {})):
         with pytest.raises(exc):
             twitterapi_io.search_roster_since(["DeItaone"], since_id="1")
 

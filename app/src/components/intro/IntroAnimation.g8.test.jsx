@@ -112,6 +112,9 @@ describe('G8: the 3D mark intro', () => {
     expect(animate.mock.calls.some(([kf]) => kf.at(-1).opacity === 0)).toBe(true)
     // the overlay stops catching presses once the app is showing (review minor 2)
     expect(screen.getByRole('dialog', { name: 'Welcome' }).style.pointerEvents).toBe('none')
+    // ... nor keys: the first Space typed into a note was swallowed here (2026-12-23)
+    expect(fireEvent.keyDown(document.body, { key: ' ', code: 'Space' })).toBe(true)
+    expect(film()).not.toBeNull()
   })
 
   it('skipped before three.js arrives: the live mark is never built', async () => {

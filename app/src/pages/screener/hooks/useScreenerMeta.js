@@ -21,5 +21,5 @@ export default function useScreenerMeta() {
     revalidateOnFocus: false,
     dedupingInterval: 6 * 3600 * 1000,
   })
-  return { meta: data, isLoading, error, retry: () => mutate() }
+  return { meta: data, isLoading, error, retry: () => mutate(), reread: () => mutate(fetcher(META_KEY), { revalidate: false }) }
 }

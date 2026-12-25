@@ -26,7 +26,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { getBarStore } from '../../data/barStore/index'
 import { BARSTORE } from './barStoreSwitch'
-import { legacyBars, newestBarIsFormingOf } from '../../data/barStore/adapter'
+import { legacyBars, newestBarIsFormingOf, newestBarUnconfirmedOf } from '../../data/barStore/adapter'
 import { STATUS } from '../../data/barStore/types'
 import { chartKeyFor } from './useBarSnapshotBars'
 import { sessionBarsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, highestVolumeBar, volExtremesFromHve } from './chartDerived'
@@ -239,7 +239,8 @@ export function* prepareRow(sym, rank, c, tfAt = null) {
   nfCount('barsPrepared')
   const binder = c.engineRef.current ? c.engineRef.current.binder : null
   if (binder && typeof binder.prepare === 'function') {
-    yield* binder.prepare({ bars: filtered, sym, newestBarIsForming: newestBarIsFormingOf(snap), points: rank < POINTS_RANKS })
+    yield* binder.prepare({ bars: filtered, sym, newestBarIsForming: newestBarIsFormingOf(snap),
+      newestBarUnconfirmed: newestBarUnconfirmedOf(snap), points: rank < POINTS_RANKS })
   }
 }
 

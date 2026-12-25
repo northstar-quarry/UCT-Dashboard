@@ -10,6 +10,9 @@ for a test on the input itself (C47). fibonacci-retracement-mtflog writes `ln :=
 with `s` an `input.bool`. A test that changes every bar keeps the refusal, now naming the parameter: what TradingView draws
 from an arm on a per-bar test inside a function is row Q-A6-1.
 
+Answered 2026-12-23 by `hist-check-132` (`capture-queue-2026-12-23-small-gaps.md`): made only on the bars the arm is taken. Served in
+engine 146; an arm that keeps history or has an effect of its own is still refused. The rows below need no run.
+
 Probe runs with its inputs at their defaults, on the chart's own symbol, from the listing. A line that does not compile
 is a reading: record the error text and the line. Not live. Read after the close.
 

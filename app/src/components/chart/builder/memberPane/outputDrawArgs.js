@@ -83,13 +83,14 @@ export function outputDrawArgsOf(source) {
     if (ch === '\n') { line += 1; lineStart = i + 1; i += 1; continue }
     if (ch === '/' && source[i + 1] === '/') { while (i < n && source[i] !== '\n') i += 1; continue }
     if (ch === '"' || ch === "'") {
-      let j = i + 1
-      while (j < n && source[j] !== ch) {
+      const quote = source.startsWith(ch + ch + ch, i) ? ch + ch + ch : ch // triple quotes: Pine v6
+      let j = i + quote.length
+      while (j < n && !source.startsWith(quote, j)) {
         if (source[j] === '\\') j += 1
         else if (source[j] === '\n') { line += 1; lineStart = j + 1 }
         j += 1
       }
-      i = j + 1
+      i = j + quote.length
       prev = ch
       continue
     }

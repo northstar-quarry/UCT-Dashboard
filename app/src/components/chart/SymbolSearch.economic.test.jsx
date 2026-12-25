@@ -48,7 +48,7 @@ function open(props = {}) {
   return { onSymbolChange, dialog: screen.getByRole('dialog') }
 }
 const chipLabels = (dialog) => within(dialog).getAllByRole('button')
-  .map((b) => b.textContent).filter((t) => ['All', 'Stocks', 'ETFs', 'Indices', 'Breadth', 'Ratios', 'Economic'].includes(t))
+  .map((b) => b.textContent).filter((t) => ['All', 'Stocks', 'ETFs', 'Indices', 'Crypto', 'Breadth', 'Ratios', 'Economic'].includes(t))
 
 async function typeQuery(dialog, q) {
   const input = within(dialog).getByPlaceholderText(/Search symbol/)
@@ -118,7 +118,7 @@ describe('entitled + enabled (catalogue 200)', () => {
     const { dialog, onSymbolChange } = open({ economic: true })
     await within(dialog).findByRole('button', { name: 'Economic' })
     const input = within(dialog).getByPlaceholderText(/Search symbol/)
-    for (let i = 0; i < 6; i++) fireEvent.keyDown(input, { key: 'Tab' })
+    for (let i = 0; i < CHIPS.length; i++) fireEvent.keyDown(input, { key: 'Tab' })
     expect(within(dialog).getByRole('button', { name: 'Economic' }).className).toMatch(/chipActive/)
     fireEvent.keyDown(input, { key: 'Tab' })
     expect(within(dialog).getByRole('button', { name: 'All' }).className).toMatch(/chipActive/)

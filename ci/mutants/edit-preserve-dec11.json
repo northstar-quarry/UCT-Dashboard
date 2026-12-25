@@ -24,7 +24,7 @@
       "id": "EP-3",
       "mutant": "words that take away are read as an add",
       "file": "api/services/edit_preserve.py",
-      "from": "    return isinstance(message, str) and bool(ADDS.search(message)) and not TAKES_AWAY.search(message)",
+      "from": "    return isinstance(message, str) and bool(ADDS.search(message)) and not takes_away(message)",
       "to": "    return isinstance(message, str) and bool(ADDS.search(message))",
       "rail": "python -m pytest tests/test_edit_preserve_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_words_that_take_away\"",
       "expectRed": "test_CONTROL_words_that_take_away"

@@ -97,6 +97,14 @@ export function settled(reportDay, today) {
   return !!next && !!t && next < t
 }
 
+/** Pure: the earnings read with the next report day the line above the panel shows, when it shows one. The two vendors'
+ *  estimates differ for about one stock in eight until the company confirms (TSM: Jan 14 above, Jan 21 here,
+ *  production 2026-12-24), and the day picks which option expiry is priced. */
+export function withHeadlineDate(earn, headlineDay, today) {
+  const [day, t] = [dayOf(headlineDay), dayOf(today)]
+  return earn.state === 'ok' && day && t && day >= t ? { ...earn, nextReport: day } : earn
+}
+
 /**
  * Pure: the earnings read as this panel needs it.
  *   state       'ok' | 'fund' (funds do not report earnings; `reason` is the server's sentence) |

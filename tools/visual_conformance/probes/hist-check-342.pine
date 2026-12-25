@@ -1,0 +1,18 @@
+//@version=6
+indicator("Hist Check 342")
+// Asks: the pivot levels of the period still being built (`developing = true`), and a type out of a setting.
+week = timeframe.change("W")
+a = ta.pivot_point_levels("Traditional", week, true)
+b = ta.pivot_point_levels("Classic", week, true)
+c = ta.pivot_point_levels("Camarilla", week, true)
+d = ta.pivot_point_levels("DM", week, true)
+e = ta.pivot_point_levels(input.string("Fibonacci", "Kind", options = ["Fibonacci", "Traditional"]), week)
+plot(array.get(a, 0), "a1", display = display.data_window)
+plot(array.get(a, 1), "a2", display = display.data_window)
+plot(array.get(a, 10), "a3", display = display.data_window)
+plot(array.get(b, 5), "b1", display = display.data_window)
+plot(array.get(c, 9), "c1", display = display.data_window)
+plot(array.get(d, 0), "d1", display = display.data_window)
+plot(array.get(e, 3), "e1", display = display.data_window)
+plot(array.size(d), "s1", display = display.data_window)
+plot(week ? 1 : 0, "w1", display = display.data_window)

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { gradeChecks } from './gradeModel'
+import { gradeChecks, sourceWords } from './gradeModel'
 
 const PLAN = {
   status: 'trigger', trigger: { price: 110, state: 'waiting' }, room: { price: 121, vs_stop: 3.14 }, room_note: null, stop_note: null,
@@ -35,5 +35,14 @@ describe('gradeChecks', () => {
     expect(state(at({}, null), 'market')).toBeUndefined()
     expect(gradeChecks({ context: {} }, 'GREEN')).toBeNull()
     expect(gradeChecks(null, 'GREEN')).toBeNull()
+  })
+})
+
+describe('sourceWords', () => {
+  it('names no function of ours, and shows a source it does not know as sent', () => {
+    expect(['regime classifier (YELLOW)', 'pattern engine: VCP (conf 85)', 'playbook: Kicker', 'size_a_trade (regime-scaled, 2% cap)',
+      'team archive (labelled; does not change the verdict)', 'deal status (pending acquisition)'].map(sourceWords)).toEqual([
+      'Market regime: YELLOW', 'Chart pattern: VCP (confidence 85 of 100)', 'Playbook: Kicker', 'Position size: smaller in a weak market, at most 2% of the account at risk',
+      'Team archive (it does not change the verdict)', 'deal status (pending acquisition)'])
   })
 })

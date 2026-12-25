@@ -6,7 +6,7 @@
 // can arrive), with Try again and Close -- never a silent no-op, never a page reload.
 // The static-import half of the rail is components/notebook/RefusedCopyOffer.lazy.test.js.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, within, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, within, cleanup, waitFor } from '@testing-library/react'
 import { captureDestination } from '../../lib/capture'
 
 const DEST = captureDestination({ noteId: 'n1', ticker: 'NVDA', source: 'palette' })
@@ -110,7 +110,7 @@ describe('CaptureDialogDoor -- the dialog loads on its first open', () => {
     expect(onShown).not.toHaveBeenCalled()
     release()
     await screen.findByRole('dialog')
-    expect(onShown).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(onShown).toHaveBeenCalledTimes(1)) // an effect of the commit that shows the dialog
     cleanup()
     mod.captureDialogLoaders.dialog = () => Promise.reject(new Error('offline'))
     vi.resetModules()

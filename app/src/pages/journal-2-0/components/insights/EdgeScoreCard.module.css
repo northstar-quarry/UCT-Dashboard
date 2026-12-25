@@ -41,8 +41,10 @@
 
 /* ── Header ─────────────────────────────────────────────────────────────────── */
 
+/* On a narrow card the buttons go under the title, never over it. */
 .header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
 }
@@ -63,15 +65,13 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
-  flex: 1 1 auto;
+  flex: 1 1 140px;
   min-width: 0;
 }
 
 .eyebrow {
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 1.4px;
-  text-transform: uppercase;
   color: var(--accent);
 }
 
@@ -87,9 +87,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   flex-wrap: wrap;
-  justify-content: flex-end;
 }
 
 .copyBtn {
@@ -100,9 +99,9 @@
   padding: 7px 12px;
   min-height: 34px;
   border-radius: 9px;
-  border: 1px solid rgba(220, 187, 94, 0.4);
-  background: rgba(220, 187, 94, 0.1);
-  color: #e6cd8a;
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text-bright);
   font-family: inherit;
   font-size: 12px;
   font-weight: 700;
@@ -111,9 +110,9 @@
 }
 
 .copyBtn:hover {
-  background: rgba(220, 187, 94, 0.18);
-  border-color: var(--accent);
-  color: #f0dca0;
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  border-color: var(--border-accent);
+  color: var(--text-bright);
 }
 
 .copyBtn:active {
@@ -162,7 +161,7 @@
 }
 
 .formulaEq {
-  color: var(--accent);
+  color: var(--text-bright);
   font-weight: 800;
 }
 
@@ -204,7 +203,7 @@
   font-size: 11px;
   font-style: italic;
   letter-spacing: 0.2px;
-  color: var(--accent);
+  color: var(--text-muted);
 }
 
 .copyFail {

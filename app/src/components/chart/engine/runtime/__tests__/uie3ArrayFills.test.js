@@ -28,10 +28,10 @@ describe('⭐ an unmeasured fill is held unread', () => {
     const out = run(`${LR}float s = 0.0\nfor i = 0 to 2\n    s += close[i]\nplot(s, color = array.get(colors, close > open ? 1 : 0))\nplot(array.size(colors))\n`)
     expect(out.v.slice(2).every((x) => Number.isFinite(x))).toBe(true)   // a 3-bar sum, so from bar 2
   })
-  it('⛔ reading the fill stops by name — get, first/last, compare, reduce', () => {
-    for (const read of ['array.get(colors, 3)', 'array.last(colors)', 'array.indexof(colors, color.red)']) {
-      expect(() => run(`${LR}c = ${read}\nfloat s = 0.0\nfor i = 0 to 2\n    s += close[i]\nplot(s, color = c == color.red ? color.red : color.blue)\n`),
-        read).toThrow(/has not been measured/)
+  it('the fill of a colour list reads as no colour (`hist-check-217`)', () => {
+    for (const read of ['array.get(colors, 3)', 'array.last(colors)']) {
+      const cols = run(`${LR}float s = 0.0\nfor i = 0 to 2\n    s += close[i]\nplot(na(${read}) ? 1 : 0)\nplot(s)\n`)
+      expect(cols.v.every((x) => x === 1), read).toBe(true)
     }
   })
 })

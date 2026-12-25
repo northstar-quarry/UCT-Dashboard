@@ -1,0 +1,168 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Request shapes and the look-back limit (2026-12-23): what a requested week or month says of itself, a value a function builds in its own names, small spellings, and 5,000 bars of look-back for a column that only looks back. Each rule broken once must turn its rail red.",
+ "mutants": [
+  {
+   "id": "RQ-1",
+   "mutant": "the unfinished week or month reads as finished",
+   "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+   "from": "{ realtime: forming, unconfirmed: forming || !closes || newestBarUnconfirmedFrom(ctx) }",
+   "to": "{ realtime: forming, unconfirmed: forming || newestBarUnconfirmedFrom(ctx) }",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudRequestsDec23.test.js",
+   "expectRed": "the published script, every item on every bar"
+  },
+  {
+   "id": "RQ-2",
+   "mutant": "a period ended by a bar that still moves reads as over",
+   "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+   "from": "{ realtime: forming, unconfirmed: forming || !closes || newestBarUnconfirmedFrom(ctx) }",
+   "to": "{ realtime: forming, unconfirmed: !closes }",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudRequestsDec23.test.js",
+   "expectRed": "the same Friday while its bar still moves"
+  },
+  {
+   "id": "RQ-3",
+   "mutant": "a chart that cannot say its newest bar is finished is answered anyway",
+   "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+   "from": "return forming === null ? null : { realtime",
+   "to": "return { realtime",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudRequestsDec23.test.js",
+   "expectRed": "says nothing when the chart cannot say its newest bar is finished"
+  },
+  {
+   "id": "RQ-5",
+   "mutant": "v4 `lookahead = barmerge.gaps_on` reads as look-ahead off",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (this.pineVersion === 4 && through === 'barmerge.gaps_on') { live = true; continue }",
+   "to": "if (this.pineVersion === 4 && through === 'barmerge.gaps_on') { live = false; continue }",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudRequestsDec23.test.js",
+   "expectRed": "reads the period the bar is inside"
+  },
+  {
+   "id": "RQ-6",
+   "mutant": "the v4 reading is taken in v5 too",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (this.pineVersion === 4 && through === 'barmerge.gaps_on')",
+   "to": "if (through === 'barmerge.gaps_on')",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudRequestsDec23.test.js",
+   "expectRed": "refused by name: the spellings and the requested bars no capture answers"
+  },
+  {
+   "id": "RQ-7",
+   "mutant": "a value a function builds in its own names is not built on the requested bars",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "|| (owner === null ? null : requestLocalSlice(argOf(positional[2]), scope)) : null",
+   "to": "|| null : null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudRequestsDec23.test.js",
+   "expectRed": "is built on the requested weeks, for each call its own source, length and branch"
+  },
+  {
+   "id": "RQ-8",
+   "mutant": "what a call hands to the lines that build the value is not written in",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (params.size) { sliceParams = [...params]; return",
+   "to": "    if (params.size) { return",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudRequestsDec23.test.js",
+   "expectRed": "and where the lines that build it alone read what the call hands in"
+  },
+  {
+   "id": "RQ-10",
+   "mutant": "a function whose last line is `x := …` hands nothing to a request",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "          if (isPunct(lt[1], ':=')) return null   // `x := …` hands back `x`: the body form (`lowerInlineCall`)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudRequestsDec23.test.js",
+   "expectRed": "a list of one, a helper that ends in"
+  },
+  {
+   "id": "RQ-11",
+   "mutant": "a list of one is refused",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      if (valueNode && valueNode.type === 'collection' && Array.isArray(valueNode.elements) && valueNode.elements.length === 1\n",
+   "to": "      if (valueNode && valueNode.type === 'collection' && Array.isArray(valueNode.elements) && valueNode.elements.length === -1\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudRequestsDec23.test.js",
+   "expectRed": "a list of one, a helper that ends in"
+  },
+  {
+   "id": "RQ-12",
+   "mutant": "`math.pi` in a request is refused",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        if (inRequestValue && Object.hasOwn(PINE_MATH_CONSTANTS, node.name)) return num(PINE_MATH_CONSTANTS[node.name]().value)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudRequestsDec23.test.js",
+   "expectRed": "a list of one, a helper that ends in"
+  },
+  {
+   "id": "RQ-13",
+   "mutant": "an offset that changes in a request is refused",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "          const hoisted = open ? hoistCommittedSeries(node.arg, scope, 'history') : null\n",
+   "to": "          const hoisted = null\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudRequestsDec23.test.js",
+   "expectRed": "the published script, every item on every bar"
+  },
+  {
+   "id": "RQ-14",
+   "mutant": "`show_last` of a plot the run draws is dropped",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "            if (lastBars && Number.isInteger(lastBars.value)) row.showLast = lastBars.value\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudRequestsDec23.test.js",
+   "expectRed": "a label size taken from a v4 input"
+  },
+  {
+   "id": "LB-1",
+   "mutant": "a column of the run keeps 960 bars whatever it does",
+   "file": "app/src/components/chart/engine/ast/budget.js",
+   "from": "workCallsIn(ast).every((n) => RUNTIME_KEPT_IN_ORDER.includes(n)) ? RUNTIME_REACH_BUDGET : DEFAULT_BUDGET",
+   "to": "workCallsIn(ast).every((n) => RUNTIME_KEPT_IN_ORDER.includes(n)) ? DEFAULT_BUDGET : DEFAULT_BUDGET",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/runtimeLookback.test.js",
+   "expectRed": "a script that looks back 1,292 bars"
+  },
+  {
+   "id": "LB-2",
+   "mutant": "a column that costs its window squared may look back 5,000 bars too",
+   "file": "app/src/components/chart/engine/ast/budget.js",
+   "from": "workCallsIn(ast).every((n) => RUNTIME_KEPT_IN_ORDER.includes(n)) ? RUNTIME_REACH_BUDGET : DEFAULT_BUDGET",
+   "to": "workCallsIn(ast).every((n) => RUNTIME_KEPT_IN_ORDER.includes(n)) ? RUNTIME_REACH_BUDGET : RUNTIME_REACH_BUDGET",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/runtimeLookback.test.js",
+   "expectRed": "a column that costs its window squared keeps 960 bars"
+  },
+  {
+   "id": "LB-3",
+   "mutant": "the oldest value never leaves the sorted window",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "        const gone = placeOf(ring[pos])\n",
+   "to": "        const gone = 0\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/runtimeLookback.test.js",
+   "expectRed": "the median of 1,000 volumes marks the bars TradingView marked"
+  },
+  {
+   "id": "RQ-15",
+   "mutant": "a v4 input that defaults to a named text is not a text input",
+   "file": "app/src/components/chart/engine/runtime/runtimeInputs.js",
+   "from": "(d.type === 'string' || (d.type === 'name' && typeof objectEnumValue(d.name) === 'string'))",
+   "to": "d.type === 'string'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudRequestsDec23.test.js",
+   "expectRed": "a label size taken from a v4 input"
+  },
+  {
+   "id": "RQ-16",
+   "mutant": "a function stopped first by a window length gets no copy for its request",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "            if (!err || !Array.isArray(err.requestParams) || !err.requestParams.length || atObjectDoor || inRequestValue) throw err\n",
+   "to": "            throw err\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudRequestsDec23.test.js",
+   "expectRed": "is built on the requested weeks, for each call its own source, length and branch"
+  },
+  {
+   "id": "RQ-17",
+   "mutant": "the question is answered off the run, where the unfinished period reads as over",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    if (!this.strict || !live || code === null) return false\n    const asks",
+   "to": "    if (code !== undefined) return false\n    const asks",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudRequestsDec23.test.js",
+   "expectRed": "a script nothing else sends to the run is sent there for this question"
+  }
+ ]
+}

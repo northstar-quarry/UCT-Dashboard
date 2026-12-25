@@ -105,6 +105,10 @@ def encode_session(session: int, rows: dict, source: str) -> bytes:
 class Session:
     """One archived session, decoded lazily (a column is decompressed the first time it is asked for)."""
 
+    copy_of = 0.0       # which published copy this is (`published_at` when it was read), 0.0 when a newer one could not be had
+    asked_for = 0.0     # the published copy that read was after
+    read_at = 0.0       # time.monotonic() of the read
+
     def __init__(self, data: bytes):
         if not data or data[:5] != FORMAT:
             raise ValueError("not a screener history file")
@@ -325,23 +329,29 @@ def _note_local_save() -> None:
 _LOADED: dict = {}          # session → Session (a small LRU: the sessions a scan and its forward returns read)
 _LOADED_MAX = 48
 _LOAD_LOCK = threading.Lock()
+#: A newer copy that could not be read is asked for again this much later.
+_NEWER_RETRY_S = 60.0
 
 
 def load(session: int):
-    """The archived session (local copy first, then R2, saved locally), or None when it is not archived."""
+    """The archived session (local copy first, then R2, saved locally), or None when it is not archived.
+
+    ⛔ A COPY HELD IN MEMORY GIVES WAY TO A NEWER ONE (2026-12-23). The nightly publishes a session at ~03:00 ET and again
+    after the ratings pass; one opened in between stayed in memory with the day before's ratings."""
     s = int(session)
+    published = published_at(s)
     with _LOAD_LOCK:
         hit = _LOADED.get(s)
-        if hit is not None:
+        if hit is not None and (hit.copy_of >= published or
+                                (hit.asked_for >= published and time.monotonic() - hit.read_at < _NEWER_RETRY_S)):
             _LOADED.pop(s)
             _LOADED[s] = hit
             return hit
     path = os.path.join(cache_dir(), f"{s}.bin")
-    data = None
-    published = _AVAIL.get("at_map", {}).get(s)
+    data, newest = None, True
     try:
         # a copy published after the local one was saved (a --force backfill) is fetched again
-        if published and os.path.getmtime(path) < float(published):
+        if published and os.path.getmtime(path) < published:
             raise FileNotFoundError(path)
         with open(path, "rb") as f:
             data = f.read()
@@ -349,6 +359,7 @@ def load(session: int):
         data = _r2_get(session_key(s))
         if not data and os.path.exists(path):
             # R2 had nothing newer (or could not be read): the local copy still stands
+            newest = not published
             with open(path, "rb") as f:
                 data = f.read()
         elif data:
@@ -364,11 +375,29 @@ def load(session: int):
     except Exception:                                                  # noqa: BLE001
         log.warning("[history] unreadable session file %s", s, exc_info=True)
         return None
+    sess.copy_of, sess.asked_for, sess.read_at = published if newest else 0.0, published, time.monotonic()
     with _LOAD_LOCK:
         _LOADED[s] = sess
         while len(_LOADED) > _LOADED_MAX:
             _LOADED.pop(next(iter(_LOADED)))
     return sess
+
+
+def published_at(session: int) -> float:
+    """When the archive's current copy of a session was published (unix seconds; 0.0 when no index says). As fresh as
+    the last `available_sessions()`."""
+    return float(_AVAIL.get("at_map", {}).get(int(session)) or 0.0)
+
+
+def view() -> dict:
+    """What this process knows of the archive, for another to go by (`follow`)."""
+    return {"sessions": available_sessions(), "at_map": _AVAIL.get("at_map", {}), "at": _AVAIL["at"]}
+
+
+def follow(seen: dict) -> None:
+    """Go by another process's `view` of the archive instead of reading the indexes here."""
+    _AVAIL.update(sessions=[int(s) for s in seen["sessions"]], at_map={int(k): float(v) for k, v in seen["at_map"].items()},
+                  at=float("inf"))
 
 
 def forget(session: int) -> None:

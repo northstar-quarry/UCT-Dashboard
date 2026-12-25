@@ -9,6 +9,7 @@ import useMarketOpen from '../../../hooks/useMarketOpen'
 import { quoteSessionLine } from '../../../lib/quoteSession'
 import { useOpenMoreSheet } from '../../../components/mobile/MoreSheetContext'
 import { tfLabel } from '../../../components/chart/timeframes'
+import { COINGECKO_CREDIT, pairPriceDigits, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
 import { quoteMove, quotePrice } from '../../../lib/presentation/quoteFormat'
 import { scrubQuote } from './scrubReadout'
 import ScrubAnnouncer from '../../../components/chart/ScrubAnnouncer'
@@ -18,7 +19,7 @@ const NO_SCRUB = { subscribe: () => () => {}, get: () => null }
 
 // Every number here comes from lib/presentation/quoteFormat, the one formatter every phone screen writes a quote with:
 // "1,234.56" / "0.0045", "+1.23 (+0.45%)", the true minus sign, and grey (never green) for a move that rounds to 0.
-const fmtPrice = (p) => quotePrice(p)
+const fmtPrice = (p, opts) => quotePrice(p, opts)
 const CHG_TONE = { up: styles.chgUp, down: styles.chgDown, flat: styles.chgFlat, none: styles.chgFlat }
 
 /* The tappable identity row above the phone chart: logo + ticker + company name
@@ -85,8 +86,11 @@ export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpen
   const synthetic = isThemeIdx || !!breadthRec
 
   const meta = useTickerMeta(synthetic ? null : sym)
-  const { prices } = useRealtimePrices(synthetic ? [] : [sym])
-  const q = prices?.[sym]
+  // A coin's name and price are its own quote's, the one its candle follows (the list row rounds a $2 coin to cents).
+  const pair = useCryptoPair(synthetic ? null : sym)
+  const { quote: pairQuote } = useCryptoQuote(sym, !!pair)
+  const { prices } = useRealtimePrices(synthetic || pair ? [] : [sym])
+  const q = pair ? pairQuote : prices?.[sym]
   // Outside the regular session: the session's name, and in pre-market / after hours / overnight its own price and
   // change as a quieter line under the regular quote (lib/quoteSession.js). Never the chart's hidden LIVE/STALE pill.
   const market = useMarketOpen()
@@ -99,7 +103,9 @@ export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpen
     return sym
   }, [sym, isThemeIdx])
 
-  const name = isThemeIdx ? 'Theme Index' : breadthRec ? breadthRec.name : (meta?.name || '')
+  const name = isThemeIdx ? 'Theme Index' : breadthRec ? breadthRec.name
+    : pair ? (q?.source === 'CoinGecko' ? `${pair.name} · ${COINGECKO_CREDIT}` : pair.name)
+    : (meta?.name || '')
 
   const price = Number.isFinite(q?.price) ? q.price : null
   const chg = Number.isFinite(q?.change_pct) ? q.change_pct : null
@@ -176,7 +182,7 @@ export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpen
           <span
             key={tick.dir ? tick.seq : 'static'}
             className={`${styles.price} ${tick.dir === 'up' ? styles.priceFlashUp : tick.dir === 'down' ? styles.priceFlashDown : ''}`}
-          >{fmtPrice(price)}</span>
+          >{fmtPrice(price, pair ? { decimals: pairPriceDigits(sym, price) } : undefined)}</span>
           {move && <span className={`${styles.chg} ${CHG_TONE[move.tone]}`}>{move.text}</span>}
           {session && (
             <span className={styles.sessLine} data-testid="quote-session" data-session={session.key}>

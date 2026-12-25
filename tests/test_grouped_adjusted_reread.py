@@ -78,6 +78,23 @@ def test_a_copy_written_before_the_split_is_read_again(world):
     assert len(world["calls"]) == 2                # written this window: not asked for a third time
 
 
+def test_an_old_day_carried_across_a_deploy_is_not_read(world, tmp_path):
+    """The memory snapshot brings entries back with their old deadline: the older code's week-long day is not used."""
+    from api.services import cache_snapshot
+    assert world["read"]() == BEFORE
+    _age(world)
+    _forget()
+    for kind, row in (("close", BEFORE), ("ohlcv", {"o": 1.0, "h": 1.0, "l": 1.0, "c": BEFORE, "v": 5})):
+        cache.set(f"grouped_{kind}_{DAY}_1", {"BLNK": row}, ttl=604800)      # what the older code left in memory
+    path = str(tmp_path / "snap.json")
+    cache_snapshot.save(cache, path)
+    _forget()
+    cache_snapshot.restore(cache, path)
+    assert cache.get(f"grouped_close_{DAY}_1") == {"BLNK": BEFORE}           # it really did come back
+    world["close"] = AFTER
+    assert world["read"]() == AFTER
+
+
 def test_a_raw_copy_is_still_kept_for_ever(world):
     assert world["read"](adjusted=False) == BEFORE
     _age(world, adjusted=False, days=400)

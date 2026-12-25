@@ -71,9 +71,9 @@ describe('EdgeScoreCard', () => {
     render(<EdgeScoreCard edge={EDGE} />)
     expect(screen.getByText('1.234')).toBeInTheDocument()
     // The 4 component labels.
-    expect(screen.getByText('Win Rate')).toBeInTheDocument()
-    expect(screen.getByText('Profit Factor')).toBeInTheDocument()
-    expect(screen.getByText('R Consistency')).toBeInTheDocument()
+    expect(screen.getByText('Win rate')).toBeInTheDocument()
+    expect(screen.getByText('Profit factor')).toBeInTheDocument()
+    expect(screen.getByText('R consistency')).toBeInTheDocument()
     expect(screen.getByText('Trades')).toBeInTheDocument()
     // At least one component value renders (win rate).
     expect(screen.getByText('55.0%')).toBeInTheDocument()

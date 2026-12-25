@@ -83,8 +83,13 @@ def unchecked_line(verdict: Any, source: Any) -> Optional[str]:
         if not reads_data(source):
             return None
         if not getattr(verdict, "ran", False):
-            return UNCHECKED_LINE if getattr(verdict, "skipped", "") in NOT_HELD_SKIPS else None
-        facts = getattr(verdict, "facts", None) or {}
-        return UNCHECKED_LINE if facts.get("unread") and not getattr(verdict, "findings", None) else None
+            held = getattr(verdict, "skipped", "") not in NOT_HELD_SKIPS
+        else:
+            facts = getattr(verdict, "facts", None) or {}
+            held = not facts.get("unread") or bool(getattr(verdict, "findings", None))
+        if held:
+            return None
+        from api.services import door_breadth_reads   # (2026-12-23) market breadth not in hand: named, in plain words
+        return door_breadth_reads.unchecked_said(verdict, source) or UNCHECKED_LINE
     except Exception:                                  # noqa: BLE001 -- a note is never a failure
         return None

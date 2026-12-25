@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import TradeDetailPage from './TradeDetailPage'
+import { MQ } from '../../../../styles/breakpoints'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
 import { preloadLazyChunks } from '../../../../testing/lazyChunks'
 
@@ -49,8 +50,12 @@ const FAKE_BLOB = new Blob(['png'], { type: 'image/png' })
 // bare StockChart. ChartPane is lazy + imports the very same StockChart module,
 // so stubbing it here still covers the pane's inner chart — the sym/tf the
 // pane forwards through stockChartProps land on this stub unchanged.
+// `data-markers` = the arrows the page hands the chart ("TEXT@time", in order), for the date-only rails below.
 vi.mock('../../../../components/StockChart', () => ({
-  default: ({ sym, tf }) => <div data-testid="chart">{sym}:{tf}</div>,
+  default: ({ sym, tf, markers, ...rest }) => (
+    <div data-testid="chart" data-markers={(markers || []).map((m) => `${m.text}@${m.time}`).join('|')}
+      data-cover={['hideWatermark', 'hideLegend', 'hideScaleToggle'].filter((k) => rest[k]).concat(rest.showRangeSelector === false ? 'noRange' : []).concat(rest.priceScaleTopMargin > 0.35 ? 'topRoom' : []).join(' ')}>{sym}:{tf}</div>
+  ),
 }))
 vi.mock('../TradeReviewCard', () => ({ default: () => <div data-testid="review" /> }))
 // Wave 13 lane 13A: the plan-grade card is its own lazy chunk with its own rails
@@ -153,6 +158,16 @@ const swrData = {
       barResolution: '5', dataQuality: 'underlying',
     },
   },
+  // Saved with a date and no time: the server stores exactly midnight UTC (trades.py), so the stamp has a 'T'.
+  '/api/j2/trades/tstored': {
+    trade: { ...T1, id: 'tstored', entryDate: '2026-05-01T00:00:00+00:00', exitDate: '2026-05-04T00:00:00+00:00' },
+    brokerActivities: [],
+  },
+  // Saved with execution times: 10:31 and 14:02 New York (UTC-4).
+  '/api/j2/trades/ttimed': {
+    trade: { ...T1, id: 'ttimed', entryDate: '2026-05-01T14:31:00+00:00', exitDate: '2026-05-04T18:02:00+00:00' },
+    brokerActivities: [],
+  },
   '/api/j2/trades/missing': null,
 }
 
@@ -196,7 +211,7 @@ describe('TradeDetailPage', () => {
   it('renders the outcome header from the fixture trade', async () => {
     renderPage()
     expect(screen.getByRole('heading', { name: 'NVDA' })).toBeInTheDocument()
-    expect(screen.getByText('LONG')).toBeInTheDocument()
+    expect(screen.getByText('Long')).toBeInTheDocument()
     expect(screen.getByText('Win')).toBeInTheDocument()
     expect(screen.getByText('+$588.00')).toBeInTheDocument()   // pnlDollarNet, not gross
     expect(screen.getByText('+12.00%')).toBeInTheDocument()    // fraction convention
@@ -289,6 +304,60 @@ describe('TradeDetailPage', () => {
   })
 })
 
+// What the page takes off its chart: the big faded name at every size, and on a phone also the averages, the scale
+// buttons and the range buttons, which stood on top of the arrows (2026-12-24, 390px).
+describe('TradeDetailPage — nothing stands on the arrows', () => {
+  const cover = async () => (await screen.findByTestId('chart', {}, { timeout: 8000 })).getAttribute('data-cover')
+  afterEach(() => vi.restoreAllMocks())
+
+  it('computer and tablet: no faded name, the rest stays, with room over the candles for the arrows\' words', async () => {
+    renderPage()
+    expect(await cover()).toBe('hideWatermark topRoom')
+  })
+
+  it('phone: the averages, the scale buttons and the range buttons leave too', async () => {
+    const real = window.matchMedia
+    vi.spyOn(window, 'matchMedia').mockImplementation((q) => ({ ...real(q), matches: q === MQ.phone, addEventListener() {}, removeEventListener() {} }))
+    renderPage()
+    expect(await cover()).toBe('hideWatermark hideLegend hideScaleToggle noRange')
+  })
+})
+
+// A trade saved with a date and no time: its arrows belong to its own dates on the daily chart and to no bar of
+// an intraday chart, and the chart card says why. The caption used to test the stamp for a missing 'T', which a
+// SAVED stamp always has, so it never showed; and the arrow was drawn on the first intraday bar of the entry day.
+describe('TradeDetailPage — a trade logged with a date and no time', () => {
+  const CAPTION = /No execution times logged, so the arrows show on daily and weekly charts\./
+  const chart = () => screen.findByTestId('chart', {}, { timeout: 8000 })
+
+  it('daily chart: the arrows sit on the trade\'s own dates, and the caption shows', async () => {
+    renderPage('tstored')
+    expect(await chart()).toHaveAttribute('data-markers', 'BUY 100@2026-05-01|SELL Win@2026-05-04')
+    expect(screen.getByText(CAPTION)).toBeInTheDocument()
+  })
+
+  it('intraday chart: no arrow is drawn, and the caption still shows', async () => {
+    renderPage('tstored')
+    await chart()
+    fireEvent.click(screen.getByRole('button', { name: '5m' }))
+    await waitFor(() => expect(screen.getByTestId('chart')).toHaveTextContent('NVDA:5'))
+    expect(screen.getByTestId('chart')).toHaveAttribute('data-markers', '')
+    expect(screen.getByText(CAPTION)).toBeInTheDocument()
+  })
+
+  it('NON-VACUITY: a trade with execution times keeps its intraday arrows and shows no caption', async () => {
+    renderPage('ttimed')
+    await chart()
+    expect(screen.queryByText(CAPTION)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '5m' }))
+    await waitFor(() => expect(screen.getByTestId('chart')).toHaveTextContent('NVDA:5'))
+    expect(screen.getByTestId('chart')).toHaveAttribute(
+      'data-markers',
+      `BUY 100@${Date.UTC(2026, 4, 1, 10, 30) / 1000}|SELL Win@${Date.UTC(2026, 4, 4, 14, 0) / 1000}`,
+    )
+  })
+})
+
 describe('TradeDetailPage — Save to Notebook (Wave 1, P1-1: tradeRef)', () => {
   it('captures this trade\'s chart, framed to the holding window, tagged with tradeRef', async () => {
     renderPage()
@@ -326,7 +395,7 @@ describe('TradeDetailPage — Research trigger (Full Research / Ask AI / Compare
     // The pre-existing CTA elements are untouched (ShareToFloor renders null
     // under this file's SWR stub — /api/community/status resolves to null —
     // same as every other test in this file, so it's not asserted here).
-    expect(screen.getByRole('button', { name: '▶ Replay' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Replay' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /save to notebook/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /save image/i })).toBeInTheDocument()
   })

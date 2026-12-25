@@ -321,7 +321,8 @@ def test_THE_TURN_a_finding_gets_one_targeted_repair_and_the_fix_ships_verified(
     r = _turn()
     assert r["ok"] and len(model["messages"]) == 2
     assert "[js:verify]" in model["messages"][1][-1]["content"][0]["content"]
-    assert r["script"]["source"] == SOMETIMES and r["verified"]["ok"] and "fired 5 times" in r["reply"]
+    assert r["script"]["source"] == SOMETIMES and r["verified"]["ok"] and "fired 5 times" in r["verified"]["line"]
+    assert "fired 5 times" not in r["reply"]           # (2026-12-23) a routine count rides on the answer only (`door_reply_lines`)
 
 
 @quickjs
@@ -333,7 +334,7 @@ def test_THE_TURN_without_room_it_ships_with_the_honest_line(model, monkeypatch)
     model["answers"].append({"disposition": "script", "name": "B", "source": NEVER, "reply": "Marks breakouts."})
     r = _turn()
     assert r["ok"] and len(model["messages"]) == 1
-    assert "UCT's check on 120 AAPL daily bars: `Buy` never fired." in r["reply"]
+    assert "UCT's check on the AAPL daily chart: Buy never fired." in r["reply"]   # (2026-12-23) plain: no backticks
     assert r["verified"]["findings"] == ["never-fires"]
 
 

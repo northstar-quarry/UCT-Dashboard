@@ -1,6 +1,6 @@
 // A plan as the Create panel shows it: a line for each part, and the screen without the parts taken out.
 import { describe, expect, test } from 'vitest'
-import { aboutPlan, afterCut, listOptions, onList, onNamed, openScreen, planParts, planSpec, screenItem } from '../createPlan'
+import { aboutPlan, afterCut, leftOf, listOptions, onList, onNamed, openScreen, planParts, planSpec, screenItem, shownSo } from '../createPlan'
 
 const meta = { filters: [
   { key: 'rs_rank', label: 'RS Rank', type: 'range', column: 'rs_rank', presets: [{ label: 'Any' }] },
@@ -47,9 +47,25 @@ describe('taking a part out', () => {
 
 test('a plan becomes a widget: its columns only when a table was asked for', () => {
   const spec = { filters: [] }
-  expect(listOptions(plan, { ...screenItem('Mine'), spec }, false)).toEqual({ spec, screen: { id: 'made-Mine', name: 'Mine', kind: 'made', spec } })
-  const table = listOptions(plan, { ...screenItem('Mine'), spec }, true)
+  expect(listOptions(plan, { ...screenItem('Mine'), spec })).toEqual({ spec, screen: { id: 'made-Mine', name: 'Mine', kind: 'made', spec } })
+  const table = listOptions(plan, { ...screenItem('Mine'), spec }, { rows: 'table' })
   expect([table.rows, table.cols, table.spec.columns]).toEqual(['table', ['short_ratio'], ['short_ratio']])
+})
+test('as charts, and on a past day, where nothing is only part of it', () => {
+  const spec = planSpec(plan), item = { ...screenItem('Mine'), spec }
+  expect(listOptions(plan, item, { rows: 'charts', day: '2026-12-01' })).toEqual({ spec, screen: item, rows: 'charts', asOf: '2026-12-01' })
+  expect(listOptions(plan, item, { rows: 'list' })).toEqual({ spec, screen: item }) // what a new list is anyway
+  expect(listOptions({ ...plan, only: [{ key: 'sector', op: 'in', values: ['Technology'] }] }, item, { day: '2026-12-01' }, meta)).not.toHaveProperty('part')
+})
+test('a plan on show, shown another way, is that plan without the parts taken out of it', () => {
+  const left = leftOf(plan, new Set(['f0', 'l0']))
+  expect(left.spec).toEqual({ filters: plan.spec.filters.slice(1), logic: { all: [LOGIC.all[1]] }, sort: plan.spec.sort, rank: plan.spec.rank })
+  expect(left.rules).toEqual([plan.rules[1]])
+  expect(leftOf({ ...plan, item: { name: 'X' } }, new Set(['f0'])).item).toBeUndefined()
+  expect(leftOf({ ...plan, item: { name: 'X' } }, new Set()).item).toEqual({ name: 'X' })
+  expect(shownSo(left, { columns: ['price', 'short_ratio'], rows: null, day: null, notes: ['n'] })).toEqual({ ...left, columns: ['short_ratio', 'price'], rows: 'table', day: undefined, notes: ['n'] })
+  expect(shownSo({ ...left, rows: 'table' }, { columns: [], rows: 'charts', day: '2026-12-01' })).toMatchObject({ columns: ['short_ratio'], rows: 'charts', day: '2026-12-01' })
+  expect(shownSo({ ...left, rows: 'charts', day: '2026-12-01' }, { columns: [], rows: null, day: null })).toMatchObject({ rows: 'charts', day: '2026-12-01' })
 })
 test('the open screen as the server reads it', () => {
   expect(openScreen('X', { filters: [{ key: 'price' }] }, ['price', 'gone'])).toEqual({ name: 'X', filters: [{ key: 'price' }], logic: null, sort: null, rank: null, columns: ['price'] })
@@ -67,7 +83,7 @@ describe('a plan about screens by name', () => {
     const p = onNamed(said(), find), spec = planSpec(p)
     expect([p.item, p.name]).toEqual([GAPS, 'Gap Movers'])
     expect(aboutPlan(p, spec, 'x')).toBe(GAPS)
-    expect(listOptions(p, aboutPlan(p, spec, 'x'), false)).toEqual({ spec: GAPS.spec, screen: GAPS })
+    expect(listOptions(p, aboutPlan(p, spec, 'x'))).toEqual({ spec: GAPS.spec, screen: GAPS })
     // A part taken out of it makes it another screen.
     const less = aboutPlan(p, planSpec(p, new Set(['f1'])), 'Mine', new Set(['f1']))
     expect([less.kind, less.name, less.spec.filters]).toEqual(['made', 'Mine', [GAPS.spec.filters[0]]])
@@ -113,12 +129,12 @@ describe('a plan about screens by name', () => {
       expect(p.only).toEqual([TECH, { key: 'price', op: 'lte', max: 20 }])
       expect(planParts(p, meta).map(x => x.text)).toEqual([expect.stringMatching(/^price/i), 'The top 50 by RS Rank', 'Of those, only Sector: Technology', expect.stringMatching(/^Of those, only price/i)])
       expect(aboutPlan(p, planSpec(p), 'x')).toBe(BEST)
-      expect(listOptions(p, BEST, false, meta)).toMatchObject({ screen: BEST, part: { text: expect.stringContaining('Sector: Technology'), filters: p.only } })
+      expect(listOptions(p, BEST, {}, meta)).toMatchObject({ screen: BEST, part: { text: expect.stringContaining('Sector: Technology'), filters: p.only } })
     })
     test('one of those can be taken out; the screen is still that screen', () => {
       const p = add({ filters: [TECH] }), out = new Set(['o0'])
       expect(aboutPlan(p, planSpec(p, out), 'x', out)).toBe(BEST)
-      expect(listOptions(p, BEST, false, meta, out)).not.toHaveProperty('part')
+      expect(listOptions(p, BEST, {}, meta, out)).not.toHaveProperty('part')
       expect(aboutPlan(p, planSpec(p, new Set(['rank'])), 'Mine', new Set(['rank'])).kind).toBe('made')
     })
     test('where that cannot be said it says what it does instead', () => {

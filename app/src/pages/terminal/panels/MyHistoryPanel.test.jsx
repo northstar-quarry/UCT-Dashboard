@@ -279,7 +279,7 @@ describe('MYH: no stop logged, no fake date, no invented result', () => {
     const row = screen.getByTestId('terminal-myh-holding-row')
     expect(row.getAttribute('data-kind')).toBe('option')
     expect(row.textContent).toContain(optionClosedToRow(OPEN_CALL).symbol)
-    expect(row.textContent).toContain('Long Call, 2 contracts')
+    expect(row.textContent).toContain('Long call, 2 contracts')
     expect(row.textContent).toContain('Entry premium $4.20')
     expect(row.textContent).not.toMatch(/Unrealized/)
     expect(screen.getByTestId('terminal-myh-options-result').textContent).toContain('its current result is on the Journal\'s Open Positions tab')

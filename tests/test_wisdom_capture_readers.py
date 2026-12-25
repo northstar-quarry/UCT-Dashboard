@@ -18,6 +18,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import os
 import sqlite3
 import time
 
@@ -223,11 +224,66 @@ def test_rs_reads_the_cache_only_and_never_recomputes(monkeypatch):
     monkeypatch.setattr(rs_ranking, "compute_rs_scores",
                         lambda *a, **k: pytest.fail("capture must never run the RS rebuild"))
     monkeypatch.setattr(rs_ranking, "cached_rank_map", lambda: {})
+    monkeypatch.setattr(rs_ranking, "_SNAPSHOT_PATH", os.devnull)
     cold = _shape(f_rs.read(as_of=None, now_et=MONDAY_EOD, state={}), "rs")
     assert cold["payload"] is None and "cache_cold" in cold["gaps"]
     monkeypatch.setattr(rs_ranking, "cached_rank_map", lambda: {"BBB": {"rs_rank": 50}, "AAA": {"rs_rank": 99}})
     warm = f_rs.read(as_of=None, now_et=MONDAY_EOD, state={})
     assert warm["rows"] == 2 and list(warm["payload"]) == ["AAA", "BBB"] and warm["as_of"] == "2026-09-14"
+    assert "from_saved_copy" not in warm["gaps"]
+
+
+@pytest.mark.parametrize("computed,now,usable", [
+    ((2026, 12, 24, 15, 47), (2026, 12, 24, 18, 50), True),      # the lost capture: a 13:00 close, a deploy at 18:43
+    ((2026, 12, 24, 12, 59), (2026, 12, 24, 18, 50), False),     # before the bell: not that session's closes
+    ((2026, 12, 23, 17, 0), (2026, 12, 24, 18, 50), False),      # the session before
+    ((2026, 12, 28, 8, 0), (2026, 12, 28, 8, 5), True),          # pre-open Monday: still Thursday's closes
+    ((2026, 12, 28, 10, 0), (2026, 12, 28, 10, 5), False),       # inside Monday's session, which has not closed
+    ((2026, 12, 24, 19, 0), (2026, 12, 24, 18, 50), False),      # a clock ahead of this one
+])
+def test_rs_uses_the_saved_copy_of_that_sessions_close_when_memory_is_cold(monkeypatch, tmp_path, computed, now, usable):
+    from api.services import rs_ranking
+
+    monkeypatch.setattr(rs_ranking, "compute_rs_scores",
+                        lambda *a, **k: pytest.fail("capture must never run the RS rebuild"))
+    monkeypatch.setattr(rs_ranking, "rs_rank_ibd_enabled", lambda: False)
+    monkeypatch.setattr(rs_ranking, "cached_rank_map", lambda: {})
+    path = tmp_path / "rs.json"
+    path.write_text(json.dumps({"computed_at": dt.datetime(*computed, tzinfo=ET).timestamp(),
+                                "rankings": [{"ticker": "bbb", "rs_rank": 50}, {"ticker": "AAA", "rs_rank": 99}]}))
+    monkeypatch.setattr(rs_ranking, "_SNAPSHOT_PATH", str(path))
+    out = _shape(f_rs.read(as_of=None, now_et=dt.datetime(*now, tzinfo=ET), state={}), "rs")
+    assert (out["rows"] == 2 and list(out["payload"]) == ["AAA", "BBB"]) is usable
+    assert ("from_saved_copy" in out["gaps"]) is usable and ("cache_cold" in out["gaps"]) is not usable
+    if usable:
+        assert "%04d-%02d-%02dT%02d:%02d" % computed in out["gaps"]["from_saved_copy"]
+
+
+def test_an_older_session_is_never_answered_from_a_newer_saved_copy(monkeypatch, tmp_path):
+    from api.services import rs_ranking
+
+    monkeypatch.setattr(rs_ranking, "rs_rank_ibd_enabled", lambda: False)
+    monkeypatch.setattr(rs_ranking, "cached_rank_map", lambda: {})
+    path = tmp_path / "rs.json"
+    path.write_text(json.dumps({"computed_at": dt.datetime(2026, 12, 24, 15, 47, tzinfo=ET).timestamp(),
+                                "rankings": [{"ticker": "AAA", "rs_rank": 99}]}))
+    monkeypatch.setattr(rs_ranking, "_SNAPSHOT_PATH", str(path))
+    now = dt.datetime(2026, 12, 24, 18, 50, tzinfo=ET)
+    assert f_rs.read(as_of="2026-12-24", now_et=now, state={})["rows"] == 1
+    assert "cache_cold" in f_rs.read(as_of="2026-12-23", now_et=now, state={})["gaps"]
+
+
+def test_the_saved_rankings_carry_the_nightly_rating_as_the_live_ones_do(monkeypatch, tmp_path):
+    from api.services import rs_ranking
+
+    rows = [{"ticker": "AAA", "rs_rank": 99}]
+    path = tmp_path / "rs.json"
+    path.write_text(json.dumps({"computed_at": 1000.0, "rankings": rows}))
+    monkeypatch.setattr(rs_ranking, "_SNAPSHOT_PATH", str(path))
+    monkeypatch.setattr(rs_ranking, "rs_rank_ibd_enabled", lambda: True)
+    monkeypatch.setattr(rs_ranking, "_unify", lambda items: [{**i, "rs_rank": 7} for i in items])
+    assert rs_ranking.saved_rank_map(1000.0, 1001.0) == ({"AAA": {"ticker": "AAA", "rs_rank": 7}}, 1000.0)
+    assert rs_ranking.saved_rank_map(1000.5, 1001.0) == ({}, None)
 
 
 def test_gex_is_a_named_gap_that_carries_the_costed_alternative():

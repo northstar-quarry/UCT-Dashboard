@@ -122,3 +122,16 @@ class TestSnapshotCachePolicy:
         assert seen.get("ttl") == snap._FAIL_TTL
         assert seen.get("ttl") < snap._CACHE_TTL
         assert "TEST" not in persisted
+
+
+def test_the_route_marks_a_fund_and_leaves_a_company_alone(monkeypatch):
+    """The ratings route already answered `not_applicable` for a fund; the snapshot beside it drew
+    the same fund a composite and three groups of dashes."""
+    from api.routers import research
+    from api.services import ticker_search_index as tsi
+    monkeypatch.setattr(tsi, "is_fund", lambda s: s == "SPY")
+    held = {"sym": "SPY", "name": "SPDR S&P 500", "sector": None, "composite": 53, "metrics": {}}
+    got = research.research_snapshot("SPY", _get=lambda s: held)
+    assert got["not_applicable"] == "fund" and got["reason"].startswith("SPY is a fund")
+    assert "not_applicable" not in held, "the cached snapshot is never edited"
+    assert "not_applicable" not in research.research_snapshot("NVDA", _get=lambda s: {**held, "sym": "NVDA"})

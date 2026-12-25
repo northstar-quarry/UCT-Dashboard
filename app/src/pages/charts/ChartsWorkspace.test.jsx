@@ -236,8 +236,10 @@ test('every workspace action a member needs is still reachable from the toolbar'
   ]) {
     expect(toolbarButton(name), `the toolbar no longer reaches ${name}`).toBeTruthy()
   }
-  // Multi chart moved out of the menus onto the dock as a permanent tab (owner 12-04).
-  expect(dockButton('Multi chart'), 'the toolbar no longer reaches Multi chart').toBeTruthy()
+  // Multi Chart is a MODE in the top bar's title menu (top-bar option E, owner 12-21; it was the dock's permanent tab
+  // from 12-04 until then).
+  act(() => { screen.getByRole('button', { name: /^Mode: / }).click() })
+  expect(screen.queryByRole('menuitemradio', { name: /^Multi Chart/ }), 'the toolbar no longer reaches Multi Chart').toBeTruthy()
 })
 
 // Open the anchored WIDGETS quick-add menu and return its widget CHIPS — the buttons the
@@ -785,16 +787,16 @@ test('New Layout wipes the board to empty and persists the blank state', () => {
   )
 })
 
-test('Multi chart is a permanent dock tab; in the grid, the grid-size button opens the MultiChartMenu (owner 12-04)', () => {
+test('Multi Chart is a mode in the title menu, not a dock tab; in the grid, the grid-size button opens the MultiChartMenu (option E, owner 12-21)', () => {
   renderWS()
   expect(screen.queryByTestId('multichart-menu')).not.toBeInTheDocument()
-  // no longer a Layouts-menu dropdown
-  expect(toolbarButton(/multi chart/i), 'Multi Chart is still offered in the Layouts menu').toBeNull()
-  const tab = dockButton('Multi chart')
-  expect(tab, 'the dock has no permanent Multi chart tab').toBeTruthy()
-  act(() => { tab.click() })
+  // the dock's permanent "Multi chart" tab (owner 12-04) gave way to the mode title (option E)
+  expect(dockButton('Multi chart'), 'the dock still has the old permanent Multi chart tab').toBeNull()
+  const mode = screen.getByRole('button', { name: 'Mode: Workspace' })
+  act(() => { mode.click() })
+  act(() => { screen.getByRole('menuitemradio', { name: /^Multi Chart/ }).click() })
   expect(screen.getByTestId('multichart-grid')).toBeInTheDocument()
-  expect(dockButton('Multi chart')).toHaveAttribute('aria-current', 'true')
+  expect(screen.getByRole('button', { name: 'Mode: Multi Chart' })).toBeInTheDocument()
   act(() => { screen.getByRole('button', { name: /^Grid size:/ }).click() })
   expect(screen.getByTestId('multichart-menu')).toBeInTheDocument()
 })
@@ -809,11 +811,14 @@ test('grid mode renders MultiChartGrid when multichart_state has mode:"grid"', (
   // the only way the absence means what it says now that things nest.
   expect(toolbarButton(/add widget/i), 'Add Widget is still offered in grid mode').toBeNull()
   expect(toolbarButton(/save layout/i), 'Save Layout is still offered in grid mode').toBeNull()
-  expect(screen.getByRole('button', { name: 'Workspace' })).toBeInTheDocument()
-  // Open layout stays available in grid mode; the grid's own control is the grid-size button
-  // (Multi chart itself is the dock's permanent tab, owner 12-04).
-  expect(toolbarButton(/open layout/i)).toBeTruthy()
+  // Option E (owner 12-21): the way back is the mode title; the layouts menu belongs to Workspace mode, and the grid's
+  // own controls (size, Peer fill, Sync, saved-grid tabs) take its place.
+  expect(screen.getByRole('button', { name: 'Mode: Multi Chart' })).toBeInTheDocument()
+  expect(toolbarButton(/open layout/i), 'Open layout is still offered in grid mode').toBeNull()
   expect(toolbarButton(/^Grid size:/)).toBeTruthy()
+  expect(toolbarButton(/^Peer fill/)).toBeTruthy()
+  expect(toolbarButton(/^Sync/)).toBeTruthy()
+  expect(screen.getByRole('toolbar', { name: 'Saved grids' })).toBeInTheDocument()
 })
 
 // ── Pop-out ────────────────────────────────────────────────────────────────
@@ -1356,14 +1361,14 @@ test('the layout tabs sit in the top row, FIRST (browser-style, owner 11-16 opti
   expect(within(bar).getByRole('button', { name: 'New layout' })).toBeTruthy()
 })
 
-test('the Layouts menu offers "Layout library…" (workspace.layoutLibrary), and it opens the library', () => {
+test('the Layouts menu offers "Manage layouts…" (workspace.layoutLibrary), and it opens the library', () => {
   tabsSetup()
   renderWS()
   expect(document.querySelector('[data-guide="workspace.layoutLibrary"]')).toBeNull()
   act(() => { document.querySelector('[data-guide="workspace.layoutsMenuBtn"]').click() })
   const row = document.querySelector('[data-guide="workspace.layoutsMenu"] [data-guide="workspace.layoutLibrary"]')
   expect(row).toBeTruthy()
-  expect(row.textContent).toMatch(/Layout library…/)
+  expect(row.textContent).toMatch(/Manage layouts…/)
   act(() => { row.click() })
   const lib = screen.getByRole('menu', { name: 'Layout library' })
   expect(lib).toHaveAttribute('data-guide', 'workspace.layoutLibraryMenu')

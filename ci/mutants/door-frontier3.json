@@ -24,8 +24,8 @@
       "id": "F3-3",
       "mutant": "an unclosed string is not named",
       "file": "api/services/pine_authoring.py",
-      "from": "            if j >= n:\n                return None",
-      "to": "            if False:\n                return None",
+      "from": "    if not pine_texts.closed(src):\n        return None",
+      "to": "    if False:\n        return None",
       "rail": "python -m pytest tests/test_door_frontier3.py -q -p no:cacheprovider -k \"test_THE_CHECK_F025\"",
       "expectRed": "test_THE_CHECK_F025"
     },

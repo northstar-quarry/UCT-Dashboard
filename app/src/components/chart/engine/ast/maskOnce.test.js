@@ -58,7 +58,7 @@ describe.each(CASES)('%s', (_name, maskOf, tree, code) => {
     const opts = pass()
     ask(opts)
     expect(() => ask(opts, NOTHING, BARS.slice())).toThrow(/node/)
-    for (const more of [{ tf: 'W' }, { newestBarIsForming: true }, { varOriginOnly: undefined }, { barIndexAbsolute: undefined }, { barIndexUse: 'position' },
+    for (const more of [{ tf: 'W' }, { newestBarIsForming: true }, { newestBarUnconfirmed: true }, { varOriginOnly: undefined }, { barIndexAbsolute: undefined }, { barIndexUse: 'position' },
       { prefixProbe: 1e6 }, { siteOverride: new Map() }, { lostOnly: tree }]) {
       expect(() => ask({ ...opts, ...more }, NOTHING), JSON.stringify(more)).toThrow(/node/)
     }

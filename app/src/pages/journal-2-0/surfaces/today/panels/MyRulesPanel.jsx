@@ -13,14 +13,15 @@
  * ⛔ lazyLeaf, never lazyChunk: a second chunk failure under lazyChunk reloads the page, which on Today would
  * throw away whatever the member was in the middle of.
  */
-import { Component, Suspense, useState } from 'react'
+import { Component, Suspense, useContext, useState } from 'react'
 import TileCard from '../../../../../components/TileCard'
 import { lazyLeaf } from '../../../lib/lazyChunk'
 import useJournalRules from '../../../hooks/useJournalRules'
+import { BoardPartContext } from '../../../lib/tabHotkey'
 import styles from './panels.module.css'
 
-// R-P4-9: shown while All Accounts is selected (the rules belong to an account). panels.test.jsx pins it.
-// The checklist panel no longer says it: day notes belong to the member, so it shows on All Accounts.
+// R-P4-9: shown while All accounts is selected (the rules belong to an account). panels.test.jsx pins it.
+// The checklist panel no longer says it: day notes belong to the member, so it shows on All accounts.
 const PICK_AN_ACCOUNT = 'Pick an account to see its rules.'
 
 // The block's own boundary, declared here: NotebookTab.lazyViews.test.js (D-I2) requires a lazyLeaf's file to
@@ -64,12 +65,13 @@ function AddRule({ accountId }) {
 }
 
 export default function MyRulesPanel({ accountId }) {
+  const onBoard = useContext(BoardPartContext)
   return (
     <TileCard title="My rules" icon="shield">
       {accountId ? (<>
         <Quiet fallback={<p className={styles.muted}>Your rules aren&apos;t available right now.</p>}>
           <Suspense fallback={<p className={styles.muted}>Loading your rules…</p>}>
-            <MyRulesBlock params={ACTIVE_RULES} editable={false} emptyText={NO_RULES} />
+            <MyRulesBlock params={ACTIVE_RULES} editable={false} emptyText={NO_RULES} plain={onBoard} />
           </Suspense>
         </Quiet>
         <AddRule accountId={accountId} />

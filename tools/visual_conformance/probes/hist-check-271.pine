@@ -1,0 +1,21 @@
+//@version=6
+indicator("Hist Check 271", overlay=true)
+var matrix<line> m = matrix.new<line>(1, 140)
+var array<polyline> polys = array.new<polyline>()
+var array<label> tags = array.new<label>()
+var array<label> spare = array.new<label>()
+if bar_index < 130
+    m.set(0, bar_index, line.new(bar_index, low, bar_index, high))
+    polys.push(polyline.new(array.from(chart.point.from_index(bar_index, low), chart.point.from_index(bar_index + 1, high))))
+    tags.push(label.new(bar_index, high, str.tostring(bar_index)))
+if bar_index == 200
+    spare.push(tags.first().copy())
+    tags.first().set_text("moved")
+    tags.first().delete()
+plot(line.all.size(), "lines alive")
+plot(polyline.all.size(), "polylines alive")
+plot(label.all.size(), "labels alive")
+plot(tags.size() > 0 and na(tags.first()) ? 1 : 0, "first label is missing")
+plot(na(m.get(0, 0)) ? 1 : 0, "first line is missing")
+plot(tags.size() > 0 ? tags.first().get_x() : -1, "first label bar")
+plot(line.all.size() > 0 ? line.all.first().get_x1() : -1, "oldest line bar")

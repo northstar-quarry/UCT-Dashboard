@@ -33,7 +33,7 @@
 .btn:hover:not(:disabled) { background: var(--bg-hover); }
 .btn:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
 .btn:disabled { opacity: 0.4; cursor: default; }
-.btnOn { border-color: var(--ut-gold); color: var(--accent); }
+.btnOn { color: var(--text-bright); border-color: transparent; background: color-mix(in srgb, var(--text) 14%, transparent); box-shadow: inset 0 -2px 0 var(--ut-gold); }
 .danger { color: var(--error-ink); }
 .label { line-height: 1.2; }
 .divider {
