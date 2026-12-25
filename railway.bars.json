@@ -169,6 +169,7 @@
       "api/services/contract_stamp.py",
       "api/services/cot_service.py",
       "api/services/crypto_board.py",
+      "api/services/crypto_days.py",
       "api/services/crypto_fmp_live.py",
       "api/services/crypto_live.py",
       "api/services/crypto_markets.py",

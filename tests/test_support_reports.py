@@ -96,7 +96,8 @@ def fresh_rate_limits():
     """New conversations are limited by member and, far more loosely, by address; every TestClient request comes
     from one address."""
     from api.limiter import limiter
-    limiter.reset()
+    from tests._support_limits import fresh
+    fresh(limiter)
     yield
     limiter.reset()
 
@@ -1550,8 +1551,16 @@ def test_a_start_that_never_migrates_gives_up_without_raising_and_says_so(db, mo
 
 def test_main_starts_the_database_that_way_and_answers_not_ready_with_a_503():
     import api.main as main
-    assert main._init_auth_db is auth_db.init_db_at_startup         # what the lifespan calls (two rails read that call)
-    assert app.exception_handlers[auth_db.SupportNotReady] is auth_router.support_not_ready_response
+
+    # By NAME, not by identity: a test file that ran earlier in the process may have run api/routers/auth.py or
+    # auth_db again (importlib.reload), which makes new function and class objects under the same names while the
+    # app keeps the ones it was built with. The same function and the same class are what this pins.
+    def named(obj):
+        return (obj.__module__, obj.__qualname__)
+
+    assert named(main._init_auth_db) == (auth_db.__name__, "init_db_at_startup")     # what the lifespan calls
+    handlers = {named(cls): fn for cls, fn in app.exception_handlers.items() if isinstance(cls, type)}
+    assert named(handlers[(auth_db.__name__, "SupportNotReady")]) == (auth_router.__name__, "support_not_ready_response")
 
 
 def test_the_first_report_after_a_failed_start_migrates_and_is_stored(env, monkeypatch, caplog):

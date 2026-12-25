@@ -11,7 +11,7 @@ vi.mock('../../hooks/useMarketOpen', () => ({ default: () => market }))
 // snapshot request, so the curve hook is stubbed (RVOL reads blank).
 vi.mock('../../hooks/useVolumeCurve', () => ({ default: () => null }))
 
-import SecurityHeadline, { closeClause, etClock } from './SecurityHeadline'
+import SecurityHeadline, { closeClause, etClock, sessionClause } from './SecurityHeadline'
 
 let fetchMock
 let presence
@@ -31,7 +31,7 @@ beforeEach(() => {
   })
   globalThis.fetch = fetchMock
 })
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks() })
 
 const fresh = (ui) => render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 60000 }}>{ui}</SWRConfig>)
 const ET_CLOSE = (y, m, d, h = 16) => Date.UTC(y, m - 1, d, h + 4) / 1000   // EDT (UTC-4)
@@ -55,10 +55,28 @@ describe('SecurityHeadline — the closed-market time (wave 4 #3)', () => {
   })
 
   it('an extended-hours print names its own ET time', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 9, 9, 23) })
     Object.assign(market, { isExtended: true })
     live.prices = { NVDA: { price: 180, change_pct: 1, ext_session: 'afterhours', ext_price: 181.5, observed_at: Date.UTC(2026, 9, 9, 22, 42) / 1000 } }
     fresh(<SecurityHeadline sym="NVDA" />)
     expect(screen.getByTestId('security-headline-session').textContent).toBe('after hours 181.50 at 6:42 PM ET')
+  })
+
+  it('last evening\'s print is never called pre-market: a holiday, or a name with no print yet today (2026-12-25)', () => {
+    const closed = { isOpen: false, isPremarket: false, isExtended: false }
+    const pre = { ...closed, isPremarket: true }
+    const old = { ext_session: 'pre_market', ext_price: 140.86, ext_fresh: false }
+    expect(sessionClause(old, closed)).toBe('after hours')
+    expect(sessionClause(old, pre)).toBe('after hours')
+    expect(sessionClause({ ...old, ext_price: null }, closed)).toBe('at last close')
+    expect(sessionClause({ ...old, ext_price: null }, pre)).toBe('pre-market')
+    expect(sessionClause({ ...old, ext_fresh: true }, pre)).toBe('pre-market')
+
+    const eve = Date.UTC(2026, 11, 24, 22) / 1000
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 25, 13, 20) })
+    live.prices = { NVDA: { price: 141.83, change_pct: 0.72, ...old, observed_at: eve } }
+    fresh(<SecurityHeadline sym="NVDA" />)
+    expect(screen.getByTestId('security-headline-session').textContent).toBe('after hours 140.86 at Thu 5:00 PM ET')
   })
 
   it('etClock refuses junk', () => {

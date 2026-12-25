@@ -1151,7 +1151,7 @@ const FUNCTION_WORDS = {
     'breadth analogues'],
     note: 'Past sessions with similar breadth and what the S&P 500 did after each. A record, not a forecast.' },
   MKTS: { example: 'MKTS', keywords: ['markets', 'cross asset', 'indexes', 'vix', 'bitcoin', 'markets board'],
-    note: 'Index funds, VIX, Treasury yields and Bitcoin, each with its own source and time. No futures or commodity prices.' },
+    note: 'Index funds, VIX, Treasury yields and Bitcoin, each with its own source and time. Customize hides a group or adds rows of your own (GLD, NVDA, ETHUSD).' },
   IPO: { example: 'IPO', keywords: ['ipo', 'ipos', 'ipo calendar', 'new issues', 'upcoming ipos', 'priced ipos', 'lockup', 'lockups',
     'ipo lockup', 'ipo lockups'],
     note: 'Deals from last week to next week, day by day. IPO LOCKUP: lockups ending in the next 30 days, each an estimate (180 days after listing). Stocks listed in the last year are on LEAD IPO.' },
