@@ -245,7 +245,7 @@ def check(tf: Any, bars: Sequence[Mapping[str, Any]], meta: Any, drawings: Any) 
         for r in placed:
             _newest, span = div._reach(r, first, last + div.RIGHT_PAD_BARS)
             reach.append((r, span))
-        band = div.price_band(view, [s for _r, s in reach if s and (on_price or _r.get("p"))])
+        band = div.price_band(view, [(*s, _r.get("k")) for _r, s in reach if s and (on_price or _r.get("p"))])
         if band is None:
             return None
         low, high, band_lo, band_hi = band

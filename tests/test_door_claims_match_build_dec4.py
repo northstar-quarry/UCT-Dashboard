@@ -73,6 +73,8 @@ def test_THE_RULES_every_lane_reads_every_build_rule(lane, rule):
     if rule in rules.OWN_IN.get(lane, ()):
         assert rule not in LANES[lane]()                          # its own instructions say it: never twice
         return
+    if rule is rules.NUMBER_FORMAT_RULE:
+        rule = rules.number_format_rule(lane)                   # (2026-12-25) the JavaScript lane's own: format 'money'
     assert rule in LANES[lane]()
 
 
