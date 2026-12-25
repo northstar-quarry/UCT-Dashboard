@@ -2320,6 +2320,7 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
             # ⭐⭐ (2026-12-19, dev ask L016) ...unless every one of them recurs each session (`EACH_SESSION_SHARE`)
             away = away and not all(e.get("each_session") for e in marked)
             see = "; scroll back on the chart to see " + ("it" if sum(e["count"] for e in marked) == 1 else "them") if away else ""
+            see = see or door_far_marks.said(named, first)  # (2026-12-24) one kind in view, another far back: named
             # (a mark that never fired comes after "scroll back ... to see them": there is nothing of it to scroll back for)
             tail = door_said_once.quiet_tail(said, len(silent))
             quiet = parts[len(parts) - tail:] if tail else []
@@ -2356,6 +2357,7 @@ REFUSED_SAID = "the chart cannot draw this script as it is written, so none of i
 
 
 from api.services import door_finding_words  # noqa: E402 -- the member's words for a finding whose sentence holds code
+from api.services import door_far_marks  # noqa: E402 -- (2026-12-24) a far kind of mark named beside one in view
 
 #: ⭐⭐ (2026-12-12, canary BATCH multi_part-008: "... or leave it out and say so in `reply` and `not_built`" was shown to a
 #: member) THE ONE DOOR FROM A CHECK TO A MEMBER. A finding's ``sentence`` is a plain FACT about the chart; what the assistant

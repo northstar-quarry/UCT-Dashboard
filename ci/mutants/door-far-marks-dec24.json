@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-24, shortfall rank MARK_OUT_OF_VIEW) one kind of mark in view and another further back than the chart first shows: the check line names the far kind and its newest date, and the dock keeps that clause while it drops the counts beside it. Each rule, broken once, turns its rail red: the line calls the rule, with its own timeframe's first view, only where a kind that fired is in view, from exactly the first view back, two named then a count, never for a signal that recurs each session or an alert, the switch restores the line, and the dock keeps the clause alone.",
+ "mutants": [
+  {
+   "id": "FM1",
+   "mutant": "the line never calls the rule",
+   "file": "api/services/door_self_verify.py",
+   "from": "            see = see or door_far_marks.said(named, first)  # (2026-12-24) one kind in view, another far back: named\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_far_marks.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "FM2",
+   "mutant": "a daily first view is used on every timeframe",
+   "file": "api/services/door_self_verify.py",
+   "from": "see = see or door_far_marks.said(named, first)",
+   "to": "see = see or door_far_marks.said(named, 126)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_far_marks.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "FM3",
+   "mutant": "a far kind is named with no kind that fired in view",
+   "file": "api/services/door_far_marks.py",
+   "from": "        if not far or not any(_back(e) < first or e.get(\"each_session\") for e in shown):\n",
+   "to": "        if not far:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_far_marks.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "FM4",
+   "mutant": "a mark exactly the first view back is not far",
+   "file": "api/services/door_far_marks.py",
+   "from": "far = [e for e in shown if _back(e) >= first",
+   "to": "far = [e for e in shown if _back(e) > first",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_far_marks.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "FM5",
+   "mutant": "every far kind is named, uncapped",
+   "file": "api/services/door_far_marks.py",
+   "from": "MAX_NAMED = 2\n",
+   "to": "MAX_NAMED = 9\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_far_marks.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "FM6",
+   "mutant": "a signal that comes back every session is sent back for",
+   "file": "api/services/door_far_marks.py",
+   "from": " and not e.get(\"each_session\") and e.get(\"last\")]",
+   "to": " and e.get(\"last\")]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_far_marks.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "FM7",
+   "mutant": "an alert, which draws nothing, is sent back for",
+   "file": "api/services/door_far_marks.py",
+   "from": "if e.get(\"count\") and not e.get(\"unmarked\") and _back(e)",
+   "to": "if e.get(\"count\") and _back(e)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_far_marks.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "FM8",
+   "mutant": "the switch does not switch it off",
+   "file": "api/services/door_far_marks.py",
+   "from": "        if not on() or not isinstance(first, int)",
+   "to": "        if not isinstance(first, int)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_far_marks.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "FM9",
+   "mutant": "the dock drops the clause with the counts",
+   "file": "app/src/components/chart/builder/studio/dockText.js",
+   "from": "    const far = farSaid(sentence)\n",
+   "to": "    const far = ''\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.farMark.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "FM10",
+   "mutant": "the dock shows the whole count sentence for the clause",
+   "file": "app/src/components/chart/builder/studio/dockText.js",
+   "from": "return m ? `${m[1].charAt(0).toUpperCase()}${m[1].slice(1)",
+   "to": "return m ? `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockText.farMark.test.js",
+   "expectRed": "failed"
+  }
+ ]
+}
