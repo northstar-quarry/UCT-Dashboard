@@ -149,7 +149,7 @@ describe('the surfaces carry the mark', () => {
     const src = read('pages', 'journal-2-0', 'components', 'BrokerAccountHero.jsx')
     expect(src).toMatch(/<div className=\{styles\.value\} data-private>\{money\(shownValue\)\}<\/div>/)
     expect((src.match(/^.*\$\{styles\.change\}.*data-private>$/gm) || []).length).toBe(3)
-    for (const label of ['Open P&L', 'Cash', 'Buying Power', 'Margin Used']) {
+    for (const label of ['Open P&L', 'Cash', 'Buying power', 'Margin used']) {
       expect(src).toMatch(new RegExp(`<Metric label="${label}"[^\\n]*money\\b`))
     }
     expect(src).toMatch(/<PrivacyToggle \/>/)

@@ -356,7 +356,7 @@ export default function AskPanel({
           aria-label={spec.toggle || `Ask a question about ${spec.label.toLowerCase()}`}
           data-ask-toggle
         >
-          <UIcon name="sparkle" size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+          <UIcon name="sparkle" size={13} data-gold="" style={{ verticalAlign: '-2px', marginRight: 4 }} />
           {spec.toggle || 'Ask'}
         </button>
       )}

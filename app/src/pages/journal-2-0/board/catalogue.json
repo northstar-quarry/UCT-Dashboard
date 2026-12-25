@@ -529,7 +529,7 @@
    "w": 6,
    "h": 4,
    "minW": 4,
-   "minH": 3,
+   "minH": 4,
    "plan": {
     "v": 1,
     "source": "closed_trades",
@@ -586,6 +586,7 @@
   },
   {
    "id": "best-trades",
+   "keep": "gains",
    "name": "Best trades",
    "group": "Performance",
    "blurb": "Your ten largest winners.",
@@ -619,6 +620,7 @@
   },
   {
    "id": "worst-trades",
+   "keep": "losses",
    "name": "Worst trades",
    "group": "Performance",
    "blurb": "Your ten largest losers.",
@@ -658,7 +660,7 @@
    "w": 4,
    "h": 4,
    "minW": 3,
-   "minH": 2,
+   "minH": 4,
    "plan": {
     "v": 1,
     "source": "closed_trades",
@@ -832,6 +834,7 @@
   },
   {
    "id": "symbol-losers",
+   "keep": "losses",
    "name": "Symbols that cost the most",
    "group": "Edge",
    "blurb": "The ten symbols you lost the most on.",
@@ -910,7 +913,7 @@
    "w": 6,
    "h": 4,
    "minW": 4,
-   "minH": 3,
+   "minH": 4,
    "plan": {
     "v": 1,
     "source": "closed_trades",
@@ -1286,7 +1289,7 @@
    "w": 6,
    "h": 7,
    "minW": 4,
-   "minH": 4,
+   "minH": 5,
    "plan": {
     "v": 1,
     "source": "closed_trades",
@@ -1478,6 +1481,11 @@
     },
     "view": {
      "type": "bar"
+    },
+    "sort": {
+     "measure": 0,
+     "dir": "asc",
+     "top": 10
     }
    }
   },
@@ -1662,7 +1670,7 @@
    "blurb": "What you made before costs, what costs took, and what was left.",
    "w": 6,
    "h": 3,
-   "minW": 2,
+   "minW": 4,
    "minH": 2,
    "plan": {
     "v": 1,
@@ -1693,7 +1701,7 @@
    "blurb": "Days you traded, and how many of them made money.",
    "w": 4,
    "h": 3,
-   "minW": 2,
+   "minW": 3,
    "minH": 2,
    "plan": {
     "v": 1,
@@ -2124,7 +2132,7 @@
    "w": 6,
    "h": 4,
    "minW": 4,
-   "minH": 4,
+   "minH": 3,
    "plan": {
     "v": 1,
     "source": "closed_trades",
@@ -2152,7 +2160,7 @@
   },
   {
    "id": "worst-day-table",
-   "name": "Losses by weekday",
+   "name": "Worst trade by weekday",
    "group": "Risk",
    "blurb": "Your worst trade and average loss on each weekday.",
    "w": 6,
@@ -2402,7 +2410,7 @@
    "blurb": "How steadily you keep your routines.",
    "w": 4,
    "h": 3,
-   "minW": 2,
+   "minW": 3,
    "minH": 2,
    "plan": {
     "v": 1,
@@ -2464,7 +2472,7 @@
    "blurb": "Net result of your options strategies, and how many.",
    "w": 4,
    "h": 3,
-   "minW": 2,
+   "minW": 3,
    "minH": 2,
    "plan": {
     "v": 1,
@@ -2517,7 +2525,7 @@
    "blurb": "Dollars won per dollar lost, and the average strategy.",
    "w": 5,
    "h": 3,
-   "minW": 2,
+   "minW": 3,
    "minH": 2,
    "plan": {
     "v": 1,
@@ -2785,7 +2793,7 @@
    "blurb": "How far the average trade ran for you and against you, in R.",
    "w": 6,
    "h": 3,
-   "minW": 2,
+   "minW": 3,
    "minH": 2,
    "plan": {
     "v": 1,
@@ -2981,7 +2989,7 @@
    "blurb": "Average money at risk to the stop, and how much results vary in R.",
    "w": 6,
    "h": 3,
-   "minW": 2,
+   "minW": 3,
    "minH": 2,
    "plan": {
     "v": 1,
@@ -3115,7 +3123,7 @@
    "blurb": "Your win rate against the one your payoff needs to break even.",
    "w": 6,
    "h": 3,
-   "minW": 2,
+   "minW": 3,
    "minH": 2,
    "plan": {
     "v": 1,
@@ -3284,7 +3292,7 @@
    "w": 6,
    "h": 4,
    "minW": 4,
-   "minH": 4,
+   "minH": 3,
    "plan": {
     "v": 1,
     "source": "closed_trades",
@@ -3547,8 +3555,8 @@
    "blurb": "How sure your average trade is: the low end, the average and the high end.",
    "w": 6,
    "h": 3,
-   "minW": 2,
-   "minH": 2,
+   "minW": 5,
+   "minH": 3,
    "plan": {
     "v": 1,
     "source": "closed_trades",
@@ -3798,8 +3806,8 @@
    "blurb": "Your own trades replayed at random: the chance of a losing 100, and the drawdown to be ready for.",
    "w": 6,
    "h": 3,
-   "minW": 2,
-   "minH": 2,
+   "minW": 5,
+   "minH": 3,
    "plan": {
     "v": 1,
     "source": "closed_trades",
@@ -3830,8 +3838,8 @@
    "blurb": "The drop a typical 100 trades holds, and the one a bad stretch holds, replaying your own trades.",
    "w": 4,
    "h": 3,
-   "minW": 2,
-   "minH": 2,
+   "minW": 3,
+   "minH": 3,
    "plan": {
     "v": 1,
     "source": "closed_trades",

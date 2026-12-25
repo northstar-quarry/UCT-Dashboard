@@ -84,6 +84,7 @@ function scriptLaneUnavailable(def) {
   return withColumnErrors({}, errs)
 }
 import { withScriptReadings } from './jsLane/scriptReadings.js'
+import { ctxForMoment } from './clockMemo.js'
 import { breadthNotice, portReadsOf } from './jsLane/deepvueReads.js'
 import { withMeaningfulReadings } from './memberReadings.js'
 import {
@@ -2656,7 +2657,7 @@ function closedBarsOf(bars) {
   return prefix
 }
 function closedBarsAnswer(def, bars, inputs, ctx, sentence) {
-  const cols = _runtimeLane(def, closedBarsOf(bars), inputs, { ...(ctx || {}), newestBarIsForming: false })
+  const cols = _runtimeLane(def, closedBarsOf(bars), inputs, { ...(ctx || {}), newestBarIsForming: false, newestBarUnconfirmed: undefined })
   // an off-thread run in flight answers `{}` (nothing at all): left as it is, the chart repaints when it lands
   if (!cols || typeof cols !== 'object' || Object.getOwnPropertyNames(cols).length === 0) return cols
   return withOvernightTail(cols, bars.length, bars.length - 1, [], { code: RUNTIME_FORMING_GUARD, reason: sentence })
@@ -2982,6 +2983,7 @@ function withRuntimeColours(def, out, bars, inputs, ctx) {
       tf: ctx && ctx.tf,
       symbol: ctx && ctx.symbol,
       newestBarIsForming: ctx && ctx.newestBarIsForming,
+      newestBarUnconfirmed: !!ctx && ctx.newestBarUnconfirmed === true,
       fromListing: historyFromListingFor(def, ctx),
       atDefaults: runtimeColoursAtDefaults(def, inputs),
     })
@@ -3335,6 +3337,7 @@ export function computeFor(def, bars, inputs, ctx) {
   // whole), and every part reads the same columns; only the part in the indicator's own pane carries the drawings
   const whole = wholeOfPart(def)
   if (whole) return partColumns(computeFor(whole, bars, inputs, ctx), def)
+  ctx = ctxForMoment(def, ctx)   // (2026-12-23) the moment of the calculation, for the documents that read it
   // ⭐⭐ HEADLESS (R6) — THE LANE IS DECIDED BY ONE ROUTER (`computeLane.js::computeLaneOf`), the
   // function the headless export (`headlessCompute.js`) asks too, so a definition is never computed
   // down one lane on the chart and another one headless.
@@ -3756,6 +3759,9 @@ export function validateAstLane(def) {
   const scope = { inputs: declaredInputs(def) }
   const verdicts = []
   const freshnesses = []
+  // one answer for the document (its class is read off every tree of it), so asked once, not once per plot
+  let docBudget = null
+  const budgetOfDocument = () => { if (!docBudget) docBudget = { is: documentBudget(def.compute) }; return docBudget.is }
   for (const [key, ast] of lanes) {
     // The FIELD PATH the member reads: `compute.ast` on a tree-less document,
     // the tree's own path on a multi-tree one. A member reads WHERE to look.
@@ -3766,7 +3772,7 @@ export function validateAstLane(def) {
       // knob does not pick at its default is measured when a binding picks it (the compute-time budget)
       // ⭐⭐ E1b — under the DOCUMENT's budget (`documentBudget`): a document holding a running value anywhere
       // keeps the recurrence class's lookback cap on every tree, exactly today's install verdict
-      budget = checkBudget(budgetTreeOf(key), documentBudget(def.compute))
+      budget = checkBudget(budgetTreeOf(key), budgetOfDocument())
     } catch (err) {
       errors.push(
         `${treePath}: refused at registration by ${JSON.stringify(err && err.guard ? err.guard : 'an unnamed guard')} ` +

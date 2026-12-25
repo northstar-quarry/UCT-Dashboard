@@ -3,6 +3,7 @@ import { MINUS } from '../../../../lib/presentation/quoteCore'
 import { ABSENT, formatCompact, formatNumber, formatNumberMax, formatPercent } from '../../../../lib/presentation/presentationPrimitives'
 import { valueWord } from '../../chipLabel'
 import { COLUMN_DEFS } from '../../columnDefs'
+import { sessionCloseLabel } from '../../focus/dates'
 import { plainColumnLabel, sentenceCase } from '../../focus/plainWords'
 
 const KINDS = ['range', 'bool', 'enum']
@@ -66,3 +67,12 @@ export function sayTick(field, value, step = 1) {
   const n = formatNumber(Math.abs(value), { decimals: places(step) })
   return `${value < 0 && Number(n) !== 0 ? MINUS : ''}${pre}${n}${post}`
 }
+/** "Dec 23 close" when a field with "today" in its name is still the last session's: until the open the server has no
+ *  other, while the list beside it shows the move since. Null once prices are live. */
+export function lastClose(answer, fields, keys) {
+  if (answer?.snapshot?.live?.state !== 'nightly') return null
+  const key = keys.find(k => k && /\btoday\b/i.test(labelOf(fields.of(k) || { key: k })))
+  const day = key && sessionCloseLabel(answer.snapshot_date)
+  return day ? { day, text: `${labelOf(fields.of(key) || { key })} is as of the ${day}` } : null
+}
+export const stocks = n => `${formatNumber(n)} ${n === 1 ? 'stock' : 'stocks'}`

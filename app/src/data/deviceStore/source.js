@@ -25,6 +25,7 @@ import { composeServed, deriveServed, sessionBegunSince } from './resample'
 import { deviceFilesMayExist, deviceFilesStaleConfirmed, removeDeviceFiles, whenIdle } from './residue'
 import { afterFirstChartPaint } from '../../lib/firstChartPaint'
 import { serverNow } from '../../lib/serverClock'
+import { batchPhase } from './readSchedule'
 
 const _TFS = new Set(SERVED_TFS)
 const _PACK = new Set(PACK_TFS)
@@ -196,26 +197,37 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
       } catch { return null }
     },
     // `newerThan`: a copy no newer than this `through` is not the answer (client.getBars; review of #2558, P4-L2)
-    read(sym, tf, { urgent = false, newerThan = null } = {}) {
+    // (2026-12-23, readSchedule) `handNow`: the caller wants the client's cache filled, nothing more (prefetch.deviceAhead): its
+    // answer is handed over the moment it lands, never held for an idle page (client.getBars). Not said: the asks as before.
+    read(sym, tf, { urgent = false, newerThan = null, handNow = false } = {}) {
+      const HN = handNow === true ? { handNow: true } : null
       if (sym && wmNamedTf(String(tf)) && !tfs.has(String(tf))) {
         const c = current()
         if (!_named(c, sym)) return Promise.resolve(null)
-        const o = { ...(urgent === true ? { urgent: true } : {}), ...(Number.isFinite(newerThan) ? { newerThan } : {}) }
+        const o = { ...(urgent === true ? { urgent: true } : {}), ...(Number.isFinite(newerThan) ? { newerThan } : {}), ...HN }
         return Promise.resolve().then(() => c.getBars(sym, 'D', o)).then((d) => _hit(_derive(d, String(tf)))).catch(_readFailed)
       }
       const eth = isEthSlot(String(tf))
       if (!sym || !(eth || tfs.has(String(tf)))) return Promise.resolve(null)
       const newer = Number.isFinite(newerThan)
-      const opts = urgent === true ? (newer ? { urgent: true, newerThan } : { urgent: true }) : (newer ? { newerThan } : null)
+      const opts0 = urgent === true ? (newer ? { urgent: true, newerThan } : { urgent: true }) : (newer ? { newerThan } : null)
+      const opts = HN ? { ...(opts0 || {}), ...HN } : opts0
       const T = String(tf)
       if (!packTfs.has(T)) {
+        // (review of #6215) inside a board's batch's synchronous phase a client already running is asked IN THIS CALL (the read
+        // goes in the batch's own message, posted in this task); everywhere else, and a client not loaded yet, as before
+        let c0 = null
+        try { c0 = batchPhase() === 'sync' ? current() : null } catch { c0 = null }
+        if (c0) {
+          try { return Promise.resolve(opts ? c0.getBars(sym, T, opts) : c0.getBars(sym, T)).then((cols) => _hit(cols, eth), () => null) } catch { return Promise.resolve(null) }
+        }
         return Promise.resolve(current() || load())
           .then((c) => (c ? (opts ? c.getBars(sym, T, opts) : c.getBars(sym, T)) : null))
           .then((cols) => _hit(cols, eth), () => null)
       }
       // W / M: the pack copy (it does not move within a build: never asked `newerThan`), then the D copy only when a
       // session has begun since the pack's as-of session; `newerThan` is held against the JOIN's own `through`
-      const lane = urgent === true ? { urgent: true } : null
+      const lane = urgent === true ? { urgent: true, ...HN } : HN
       return Promise.resolve(current() || load())
         .then(async (c) => {
           if (!c) return null

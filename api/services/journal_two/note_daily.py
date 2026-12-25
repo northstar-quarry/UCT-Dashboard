@@ -28,6 +28,7 @@ rails (doorEnumeration) read notes.py, and this keeps every write where they loo
 """
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from datetime import date
@@ -117,6 +118,66 @@ def daily_note_exists(user_id: str, raw_date: Any) -> bool:
         return notes_service.find_daily_note_id(user_id, iso, conn) is not None
     finally:
         conn.close()
+
+
+#: How much of the day's note a glance reads: enough for a card, never the note.
+GLANCE_LINES = 12
+GLANCE_CHARS = 240
+_LINE_TYPES = frozenset({"paragraph", "heading"})
+
+
+def _glance_lines(body: Any) -> list[dict[str, Any]]:
+    """The first written lines of a stored body, in reading order: `{text, kind}` with kind `heading`, `task` (plus
+    `done`) or `text`. An explicit stack, so no depth of nesting can overflow; a body of any other shape reads as
+    nothing."""
+    from api.services.journal_two import notes as notes_service
+
+    out: list[dict[str, Any]] = []
+    stack: list[tuple[Any, dict[str, Any] | None]] = [(body, None)]
+    while stack and len(out) < GLANCE_LINES:
+        node, task = stack.pop()
+        if not isinstance(node, dict):
+            continue
+        kind = node.get("type")
+        attrs = node.get("attrs") if isinstance(node.get("attrs"), dict) else {}
+        if isinstance(kind, str) and kind in _LINE_TYPES:
+            line = " ".join(notes_service.extract_plain_text({"type": "doc", "content": [node]}).split())
+            if line:
+                said: dict[str, Any] = {"text": line[:GLANCE_CHARS], "kind": "heading" if kind == "heading" else "text"}
+                if task is not None:
+                    said = {**said, **task}
+                out.append(said)
+            continue
+        if kind == "taskItem":
+            task = {"kind": "task", "done": attrs.get("checked") is True}
+        children = node.get("content")
+        if isinstance(children, list):
+            stack.extend((child, task) for child in reversed(children))
+    return out
+
+
+def daily_note_glance(user_id: str, raw_date: Any) -> dict[str, Any] | None:
+    """The day's note as a card shows it: `{id, title, lines, updatedAt}`, or None when there is none. A plain read: it
+    never makes the note, its folder or anything else. A bad day raises DailyNoteError, as the door itself would."""
+    from api.services.journal_two import notes as notes_service
+
+    iso = parse_day(raw_date).isoformat()
+    conn = get_connection()
+    try:
+        note_id = notes_service.find_daily_note_id(user_id, iso, conn)
+        if note_id is None:
+            return None
+        row = conn.execute("SELECT title, body_json, updated_at FROM j2_notes WHERE id = ? AND user_id = ?",
+                           (note_id, user_id)).fetchone()
+    finally:
+        conn.close()
+    if row is None:
+        return None
+    try:
+        body = json.loads(row["body_json"] or "null")
+    except (TypeError, ValueError, RecursionError):
+        body = None
+    return {"id": note_id, "title": row["title"], "lines": _glance_lines(body), "updatedAt": row["updated_at"]}
 
 
 def _answer(user_id: str, note_id: str, conn: sqlite3.Connection, *, created: bool, missing: bool) -> dict[str, Any]:

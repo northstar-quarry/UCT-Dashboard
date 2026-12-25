@@ -3,6 +3,8 @@ import { render, screen, fireEvent, act } from '@testing-library/react'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import CompanyLogo from './CompanyLogo'
 
+vi.mock('../lib/whiteMark', () => ({ imageIsWhiteMark: () => true }))
+
 describe('CompanyLogo', () => {
   afterEach(() => vi.useRealTimers())
 
@@ -11,6 +13,17 @@ describe('CompanyLogo', () => {
     const img = screen.getByAltText('NVDA logo')
     // URL carries a LOGO_ASSET_VERSION cache-bust param (e.g. ?v=2); match robustly.
     expect(img.getAttribute('src')).toMatch(/^\/api\/ticker-logo\/NVDA\?v=\d+/)
+  })
+
+  it("a coin's white mark sits on the dark circle, and no stock logo is ever asked", () => {
+    render(<div><CompanyLogo sym="XRPUSD" /><CompanyLogo sym="NVDA" /></div>)
+    for (const s of ['XRPUSD', 'NVDA']) {
+      const img = screen.getByAltText(`${s} logo`)
+      Object.defineProperty(img, 'naturalWidth', { value: 256, configurable: true })
+      fireEvent.load(img)
+    }
+    expect(screen.getByAltText('XRPUSD logo').className).toMatch(/whiteMark/)
+    expect(screen.getByAltText('NVDA logo').className).not.toMatch(/whiteMark/)
   })
 
   it('ALWAYS shows the monogram as a base — never an empty box', () => {

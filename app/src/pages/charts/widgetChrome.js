@@ -15,7 +15,7 @@ import { mergeProfileWidgetSettings } from './widgets/profileWidgetSettings'
 import { mergeAlertsWidgetSettings } from './widgets/alertsWidgetSettings'
 import { mergeCalendarWidgetSettings } from './widgets/calendarWidgetSettings'
 import { mergeOptionsFlowWidgetSettings } from './widgets/optionsFlowWidgetSettings'
-import { mergeNhnlSettings } from './widgets/nhnlSettings'
+import { holdsCanvas, mergeNhnlSettings } from './widgets/nhnlSettings'
 import { mergeTxnWidgetSettings } from './widgets/tradeExchangeNewsSettings'
 import { sanitizeChartTabs } from './chartTabs'
 import { resolveActiveTab } from './widgetTabs'
@@ -69,7 +69,7 @@ function watchlistOwnCanvas(widget) {
 }
 
 // the Screener boards' own widgets (screener/workspace/widgetLook.js)
-const SCREENER_OWN = new Set(['screenResults', 'screenWhy', 'screenList', 'screenNumber', 'screenGroups', 'screenSpread', 'screenPlot', 'screenHeat', 'screenCompare'])
+const SCREENER_OWN = new Set(['screenResults', 'screenWhy', 'screenList', 'screenNumber', 'screenGroups', 'screenSpread', 'screenPlot', 'screenHeat', 'screenDays', 'screenCompare'])
 
 // Build a per-widget chrome entry for a widget that has diverged from the global
 // default, or null if it hasn't (caller uses the type default). Handles the
@@ -99,6 +99,8 @@ export function widgetOwnChrome(widget, chartsTheme) {
           : surrogate.type === 'calendar' ? mergeCalendarWidgetSettings
             : surrogate.type === 'optionsflow' ? mergeOptionsFlowWidgetSettings
               : (surrogate.type === 'nhnl' || surrogate.type === 'nhnlPulse' || surrogate.type === 'volumescan' || surrogate.type === 'scatter' || surrogate.type === 'indexes' || surrogate.type === 'marketcontext' || SCREENER_OWN.has(surrogate.type)) ? mergeNhnlSettings : mergeProfileWidgetSettings
+    // The Screener's own put on only what was set (screener/workspace/widgetLook.js): with no background, the page's stays.
+    if (SCREENER_OWN.has(surrogate.type) && !holdsCanvas(surrogate.opts?.settings)) return null
     const own = simpleOwnCanvas(surrogate.opts?.settings, mergeFn)
     if (!own) return null
     const entry = canvasEntry(own.canvas)

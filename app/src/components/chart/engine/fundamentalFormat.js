@@ -129,8 +129,8 @@ export function formatFundamentalValue(v, key) {
     // barrels: 426,398 thousand bbl (scale 1000) -> 426.4M bbl. The M suffix is
     // decided by the shared primitive (TERM-066 census: no hand-rolled K/M/B/T).
     case 'mbbl': return `${formatCompact(x, { tiers: MBBL_TIERS })} bbl`
-    // natural gas storage, already in Bcf
-    case 'bcf': return `${grouped(x, 0)} Bcf`
+    // natural gas storage: with a scale (1e9) x is cubic feet, without one it is already in Bcf
+    case 'bcf': return `${grouped(scale === 1 ? x : x / 1e9, 0)} Bcf`
     default: return x.toFixed(2)
   }
 }

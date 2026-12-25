@@ -1,7 +1,7 @@
 // Lane SP: a return to the app refreshes Today, the lists and quotes IN PLACE, once, only when what is on screen is
 // a minute old or more; offline it waits for the network.
 import { describe, expect, it, vi } from 'vitest'
-import { createResumeRevalidator, isResumeKey, RESUME_DELAY_MS, STALE_AFTER_MS } from './resumeRevalidate'
+import { createResumeRevalidator, isResumeKey, RESUME_DELAY_MS, REFRESH_AFTER_MS } from './resumeRevalidate'
 
 function rig({ online = true } = {}) {
   let t = 1_000_000
@@ -43,7 +43,7 @@ describe('isResumeKey', () => {
 describe('createResumeRevalidator', () => {
   it('back after a minute: refreshes once, after the network settles, and asks the quote store too', () => {
     const r = rig()
-    r.hide(); r.advance(STALE_AFTER_MS + 5_000); r.show()
+    r.hide(); r.advance(REFRESH_AFTER_MS + 5_000); r.show()
     expect(r.revalidate).not.toHaveBeenCalled()      // not in the first instant of the resume
     expect(r.timers[0].ms).toBe(RESUME_DELAY_MS)
     r.flush()
@@ -59,7 +59,7 @@ describe('createResumeRevalidator', () => {
 
   it('the browser AND the shell reporting the same return refresh once', () => {
     const r = rig()
-    r.hide(); r.advance(STALE_AFTER_MS * 2); r.show(); r.nativeResume()
+    r.hide(); r.advance(REFRESH_AFTER_MS * 2); r.show(); r.nativeResume()
     r.win.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
     r.flush(); r.nativeResume(); r.flush()
     expect(r.revalidate).toHaveBeenCalledTimes(1)
@@ -67,13 +67,13 @@ describe('createResumeRevalidator', () => {
 
   it('a native resume alone (no visibilitychange) still refreshes stale data', () => {
     const r = rig()
-    r.advance(STALE_AFTER_MS + 1); r.nativeResume(); r.flush()
+    r.advance(REFRESH_AFTER_MS + 1); r.nativeResume(); r.flush()
     expect(r.revalidate).toHaveBeenCalledTimes(1)
   })
 
   it('offline: waits for the network, then refreshes', () => {
     const r = rig({ online: false })
-    r.advance(STALE_AFTER_MS + 1); r.nativeResume(); r.flush()
+    r.advance(REFRESH_AFTER_MS + 1); r.nativeResume(); r.flush()
     expect(r.revalidate).not.toHaveBeenCalled()
     r.net.online = true
     r.win.dispatchEvent(new Event('online')); r.flush()
@@ -82,7 +82,7 @@ describe('createResumeRevalidator', () => {
 
   it('stopped: never refreshes', () => {
     const r = rig()
-    r.stop(); r.advance(STALE_AFTER_MS * 3); r.show(); r.nativeResume(); r.flush()
+    r.stop(); r.advance(REFRESH_AFTER_MS * 3); r.show(); r.nativeResume(); r.flush()
     expect(r.revalidate).not.toHaveBeenCalled()
   })
 })

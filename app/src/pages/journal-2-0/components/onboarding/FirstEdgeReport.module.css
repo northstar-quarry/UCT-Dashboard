@@ -40,8 +40,6 @@
 .eyebrow {
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 1px;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
@@ -91,8 +89,6 @@
 .statLabel {
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
@@ -100,7 +96,7 @@
   font-size: 22px;
   font-weight: 700;
   line-height: 1.15;
-  color: var(--ut-gold, #dcbb5e);
+  color: var(--text-bright);
   font-variant-numeric: tabular-nums;
   word-break: break-word;
 }
@@ -183,14 +179,14 @@
 }
 
 .ctaPrimary {
-  background: var(--ut-gold-dim, rgba(220, 187, 94, 0.14));
-  border: 1px solid var(--ut-gold-glow, rgba(220, 187, 94, 0.5));
-  color: var(--ut-gold, #dcbb5e);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  border: 1px solid transparent;
+  color: var(--text-bright);
 }
 
 .ctaPrimary:hover {
-  background: var(--ut-gold-glow, rgba(220, 187, 94, 0.22));
-  border-color: var(--ut-gold, #dcbb5e);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  border-color: var(--border-accent);
 }
 
 .ctaGhost {
@@ -200,7 +196,7 @@
 }
 
 .ctaGhost:hover {
-  border-color: var(--ut-gold, #dcbb5e);
+  border-color: var(--border-accent);
   color: var(--text-bright);
 }
 

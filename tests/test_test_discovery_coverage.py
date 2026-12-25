@@ -62,8 +62,6 @@ NOT_A_SUITE = {
         "frozen EVIDENCE from the same rollback rehearsal; kept as the record, never collected",
     "tools/snaptrade_smoke_test.py":
         "manual smoke test against the live SnapTrade production account",
-    "tools/twitterapi_io_smoke_test.py":
-        "manual smoke test that spends real TwitterAPI.io credit",
 }
 
 

@@ -172,10 +172,10 @@ function FilingChanges({ sym, form }) {
   // both filings is the older spelling a still-cached snapshot may carry.
   const sectionsMissing = data.state === 'sections_unlocated' || (data.state === 'not_found' && !!data.newer)
   if (!sectionsMissing && (data.state === 'not_found' || data.state === 'unavailable')) {
-    const why = data.state === 'not_found' ? `No comparison for ${s}: ${memberText(data.detail) || 'no SEC filer matched'}.`
-      : `SEC EDGAR could not be read for ${s} right now.`
+    // `not_found` is a fact with its own reason (one 10-K so far, a foreign filer, a fund); only a failed read is a gap.
     return <div className={styles.note} data-testid="blackline-unread">
-      {why} That is a gap in what we could read, not a finding that nothing changed.
+      {data.state === 'not_found' ? `No comparison for ${s}: ${memberText(data.detail) || 'no SEC filer matched'}.`
+        : `SEC EDGAR could not be read for ${s} right now. That is a gap in what we could read, not a finding that nothing changed.`}
     </div>
   }
 

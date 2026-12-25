@@ -226,13 +226,13 @@ describe('MYH: the closed-trade rows', () => {
   it('an option trade is named the way the Journal names it; several legs never show one leg\'s prices', () => {
     const one = tradeRows(journalRows({ closedStrategies: [CLOSED_CALL] }), [CLOSED_CALL])[0]
     expect(one).toMatchObject({
-      isOption: true, name: optionClosedToRow(CLOSED_CALL).symbol, side: 'Long Call', size: 3, sizeUnit: 'contract', entry: 2.0, exit: 3.0,
+      isOption: true, name: optionClosedToRow(CLOSED_CALL).symbol, side: 'Long call', size: 3, sizeUnit: 'contract', entry: 2.0, exit: 3.0,
       result: 297.4, r: 0.4957, rWhy: null, setup: 'Earnings gap', several: false,
     })
     const spread = { ...OPEN_SPREAD, id: 's-spread-closed', status: 'closed', closedAt: '2026-11-01T16:00:00+00:00', pnlDollar: 120.0, rMultiple: null, result: 'Win' }
     const row = tradeRows(journalRows({ closedStrategies: [spread] }), [spread])[0]
     expect(row).toMatchObject({ several: true, entry: null, exit: null, side: 'Short', result: 120, r: null, rWhy: 'no-risk' })
-    expect(row.name).toMatch(/^NVDA 150\/155 Call Credit Spread/)
+    expect(row.name).toMatch(/^NVDA 150\/155 call credit spread/)
     // a fractional share count is flagged so it prints as the Journal prints it
     expect(tradeRows([trade('f', { shares: 0.5 })])[0]).toMatchObject({ size: 0.5, fractional: true })
   })
@@ -273,9 +273,9 @@ describe('MYH: what is held now', () => {
 
   it('an open option position shows contracts and entry, and never a result', () => {
     const [call, spread] = holdingRows({ openStrategies: [OPEN_CALL, OPEN_SPREAD] })
-    expect(call).toMatchObject({ kind: 'option', name: optionClosedToRow(OPEN_CALL).symbol, side: 'Long Call', contracts: 2, entry: 4.2, net: null })
+    expect(call).toMatchObject({ kind: 'option', name: optionClosedToRow(OPEN_CALL).symbol, side: 'Long call', contracts: 2, entry: 4.2, net: null })
     expect(spread).toMatchObject({ kind: 'option', side: 'Short', contracts: 1, entry: null, net: { kind: 'credit', amount: 220 } })
-    expect(spread.name).toMatch(/^NVDA 150\/155 Call Credit Spread/)
+    expect(spread.name).toMatch(/^NVDA 150\/155 call credit spread/)
     for (const h of [call, spread]) expect(h).not.toHaveProperty('result')
     expect(holdingRows()).toEqual([])
   })

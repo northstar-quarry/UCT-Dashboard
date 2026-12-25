@@ -110,7 +110,7 @@ function sectionOf(raw, rowsKey, rowOf) {
  * Pure: the route's answer as the panel draws it.
  *   state     'ok' | 'computing' | 'unavailable' | 'bad-symbol' | 'failed' (a failed build, or not this route's answer)
  *   ok:       sym, settlementDate, publicationEstimate, readAt, refreshing,
- *             interest { state, httpStatus, reason, rows (newest first), latest, cut, firstDate, maxShort },
+ *             interest { state, httpStatus, reason, rows (newest first), latest, cut, firstDate, tickerSince, maxShort },
  *             volume   { state, httpStatus, reason, rows (newest first), windowDays },
  *             float    { shares, pct, withheld, state }
  *   unavailable: reason, httpStatus (of the short interest read)
@@ -142,6 +142,7 @@ export function shortDataRead(body) {
       latest: interest.rows[0] || null,
       cut: src.cut === true,
       firstDate: interest.rows.length ? interest.rows[interest.rows.length - 1].date : null,
+      tickerSince: typeof src.ticker_since === 'string' ? src.ticker_since : null,
       maxShort: interest.rows.reduce((m, r) => Math.max(m, r.short), 0),
     },
     volume: { ...volume, windowDays: num(isObj(body.volume) ? body.volume.window_days : null) },

@@ -32,8 +32,8 @@
    "id": "U4-A4",
    "mutant": "ticker.modify(t, adjustment = adjustment.splits) refused again (any second argument refuses)",
    "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "    if (!args.length || rest.some((r) => r.name !== 'adjustment')) return null",
-   "to": "    if (args.length !== 1) return null",
+   "from": "    if (!given || !given.tickerid || given.backadjustment || given.settlement_as_close) return null",
+   "to": "    if (!given || !given.tickerid || Object.keys(given).length !== 1) return null",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.tickerAdjustment.test.js",
    "expectRed": "ticker.modify, named"
   },
@@ -41,7 +41,7 @@
    "id": "U4-A5",
    "mutant": "ticker.modify's adjustment accepted unread (dividends served)",
    "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "    if (rest.length && this.requestAdjustmentDecline(node)) return null",
+   "from": "    if (given.adjustment && this.requestAdjustmentDecline(node)) return null",
    "to": "    if (false) return null",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.tickerAdjustment.test.js",
    "expectRed": "adjustment.dividends: splits AND dividends"

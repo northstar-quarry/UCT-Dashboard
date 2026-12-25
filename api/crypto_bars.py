@@ -75,6 +75,7 @@ import os
 import re
 import threading
 import time
+from array import array
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -133,6 +134,18 @@ FIRST_ANSWER_WAIT_S = 0.9
 #: A held copy younger than this is not "behind" (a viewed pair is re-read every `INTRADAY_TTL_S`, and its live
 #: prices carry the bars since): only a copy nobody kept fresh is worth a wait.
 BEHIND_S = 60
+#: ⭐⭐ (2026-12-23, owner: every chart under 100 ms) THE NEWEST ROWS OF EVERY PRELOADED SERIES STAY IN MEMORY, packed
+#: (six doubles a row), so a first open parses no file: 10-45 ms of JSON for one chart, on the serving CPU. 1,200 rows
+#: cover any first page a chart asks for (`barsBackfill.FIRST_PAINT_MAX` = 1,199); a daily series is kept whole (weeks
+#: and months are sums of it). About 65 MB for 150 coins. A longer read, or a scroll-back, takes the file as before.
+PACKED_ROWS = 1200
+PACKED_DAILY_ROWS = 6000
+PACKED_MAX = 1200
+#: The layout of the packed file. A file of another layout is not read (the JSON answers and the next save rewrites it).
+PACKED_FORMAT = 1
+#: A refresh that replaced a copy which was behind may have replaced bars a chart already drew from recorded prices:
+#: for this long, a `since=` read is sent them again from where the old copy ended.
+CAUGHT_UP_RESEND_S = 180
 #: The listed pairs are read again this often, and not sooner than `LIST_RETRY_S` after a miss.
 LIST_TTL_S = 86400
 LIST_RETRY_S = 600
@@ -330,7 +343,7 @@ def _parse_list(raw) -> Dict[str, dict]:
     return out
 
 
-def _load_list_disk() -> None:
+def _load_list_disk(again: bool = False) -> None:
     try:
         with open(_list_path(), "r", encoding="utf-8") as fh:
             entry = json.load(fh)
@@ -341,7 +354,7 @@ def _load_list_disk() -> None:
         return
     if isinstance(entry, dict) and isinstance(entry.get("pairs"), dict) and entry["pairs"]:
         with _lock:
-            if not _listed:
+            if again or not _listed:
                 _listed.update(entry["pairs"])
                 _list_state["saved_at"] = entry.get("saved_at")
 
@@ -390,6 +403,11 @@ def _ensure_list() -> None:
         return
     failed = st["failed_at"]
     if failed is not None and now - failed < LIST_RETRY_S:
+        return
+    from api.services import crypto_mirror
+    if crypto_mirror.on_follower():
+        st["failed_at"] = now                     # the leader reads FMP's list; its file is looked at again in a while
+        _load_list_disk(again=True)
         return
     with _lock:
         if st["inflight"]:
@@ -733,7 +751,10 @@ def _trim_lone_prints(series: List[dict]) -> List[dict]:
     ⛔ NOT the stock guard's 1.4: on coins those wicks are mostly real (INJ 14.75, KNC, IOTX, KAVA, TRB: the same high
     on Coinbase). Measured over 127 coins' whole history: 10 trims 7 candles, none of them one Coinbase shows."""
     out = None
-    for i in range(1, len(series) - 1):
+    # (a bar whose high is under LONE_PRINT_X times its low cannot have such a wick: one comparison a bar, 3.4 ms -> 0.3)
+    for i in [i for i, b in enumerate(series) if b["h"] >= b["l"] * LONE_PRINT_X]:
+        if not 0 < i < len(series) - 1:
+            continue
         b = series[i]
         hi, lo = max(b["o"], b["c"]), min(b["o"], b["c"])
         if b["h"] < hi * LONE_PRINT_X and b["l"] * LONE_PRINT_X > lo:
@@ -750,7 +771,131 @@ def _trim_lone_prints(series: List[dict]) -> List[dict]:
     return series if out is None else out
 
 
+_FIELDS = ("t", "o", "h", "l", "c", "v")
+_packed: Dict[str, tuple] = {}        # key -> (the entry without its rows, the newest rows packed, are they all of them)
+
+
+def _pack(key: str, entry: dict) -> Optional[tuple]:
+    """Keep the newest rows of `entry` packed. A row that does not fit six numbers: nothing is kept (the file serves).
+    Returns what was packed."""
+    keep = PACKED_ROWS if "@" in key else PACKED_DAILY_ROWS
+    try:
+        series = entry.get("series") or []
+        # (one row more than is kept: the oldest packed bar is judged against its neighbour, as in the whole series)
+        rows = _trim_lone_prints(series[-keep - 1:])[-keep:]
+        flat = array("d", [b[f] for b in rows for f in _FIELDS])
+    except (KeyError, TypeError):
+        with _lock:
+            _packed.pop(key, None)
+        return None
+    got = ({k: v for k, v in entry.items() if k != "series"}, flat, len(rows) == len(series))
+    _keep_packed(key, got)
+    return got
+
+
+def _keep_packed(key: str, got: tuple) -> bool:
+    with _lock:
+        if key in _packed or len(_packed) < PACKED_MAX:
+            _packed[key] = got
+            return True
+    return False
+
+
+# ⭐⭐ (2026-12-23) THE PACKED ROWS ARE A FILE TOO, beside the whole one. The memory above belongs to one process: every
+# web follower, and every process after a deploy, parsed the whole JSON (up to 950 KB) the first time it met a coin, and
+# again each time the leader rewrote it. Measured over 200 real copies: 9.3 ms (33 at worst) against 0.3 (1.0).
+# ⛔ It names the JSON it was packed from (that file's time) and answers only for that one, so a write that stopped
+# between the two, or an older version of this code that writes the JSON alone, leaves the JSON in charge.
+
+def _packed_path(key: str) -> str:
+    return _key_path(key)[:-len(".json")] + ".pack"
+
+
+def _save_packed_file(key: str, got: tuple, json_at: int) -> None:
+    """The packed rows of the JSON whose time is `json_at` (ns). A failure costs speed only."""
+    meta, flat, whole = got
+    path = _packed_path(key)
+    try:
+        with open(path + ".tmp", "wb") as fh:
+            fh.write(json.dumps([PACKED_FORMAT, json_at, len(flat), whole, meta], separators=(",", ":")).encode() + b"\n")
+            fh.write(flat.tobytes())
+        os.replace(path + ".tmp", path)
+    except Exception as e:                        # noqa: BLE001 - the JSON answers
+        logger.warning("[crypto_bars] packed save failed %s: %s", key, type(e).__name__)
+
+
+def _load_packed_file(key: str) -> bool:
+    """The packed rows of `key` from their file into memory. False: no file, one packed from another JSON, or a damaged one."""
+    try:
+        json_at = os.stat(_key_path(key)).st_mtime_ns
+        with open(_packed_path(key), "rb") as fh:
+            raw = fh.read()
+        head = raw.index(b"\n")
+        fmt, of, n, whole, meta = json.loads(raw[:head])
+        flat = array("d")
+        flat.frombytes(raw[head + 1:])
+        if fmt != PACKED_FORMAT or of != json_at or n != len(flat) or not n or n % len(_FIELDS) or not isinstance(meta, dict):
+            return False
+    except FileNotFoundError:
+        return False
+    except Exception as e:                        # noqa: BLE001 - the JSON answers
+        logger.warning("[crypto_bars] packed load failed %s: %s", key, type(e).__name__)
+        return False
+    return _keep_packed(key, (meta, flat, bool(whole)))
+
+
+def _unpack(key: str, rows: Optional[int] = None) -> Optional[dict]:
+    """The entry of `key` from its packed rows: the newest `rows` of them (None: only when they are the whole
+    series). None when they cannot answer."""
+    with _lock:
+        got = _packed.get(key)
+    if not got:
+        return None
+    meta, flat, whole = got
+    n = len(flat) // 6
+    if not n or not (whole or (rows is not None and rows <= n)):
+        return None
+    if rows is not None and rows < n:
+        flat = flat[-6 * rows:]
+    it = iter(flat)
+    return {**meta, "series": [{"t": int(t), "o": o, "h": h, "l": l, "c": c, "v": v}
+                               for t, o, h, l, c, v in zip(it, it, it, it, it, it)]}
+
+
+def warm_packed(pair: str, tf: str) -> bool:
+    """Pack `pair` on `tf` from its file when it is not packed yet (the preload, after a restart). True when it read one."""
+    key = pair if tf == "D" else _ikey(pair, tf)
+    with _lock:
+        if key in _packed:
+            return False
+    if _load_packed_file(key):
+        return True
+    try:
+        json_at = os.stat(_key_path(key)).st_mtime_ns              # before the read: rewritten meanwhile, it is not that one
+    except OSError:
+        return False
+    entry = _read_disk_key(key)
+    if entry is None:
+        return False
+    got = _pack(key, entry)
+    if got:
+        _save_packed_file(key, got, json_at)      # a copy saved before the packed files: the followers read this one
+    return True
+
+
 def _load_disk_key(key: str) -> Optional[dict]:
+    e = _unpack(key)
+    if e is None and _load_packed_file(key):
+        e = _unpack(key)
+    if e is not None:
+        return e
+    e = _read_disk_key(key)
+    if e is not None:
+        _pack(key, e)
+    return e
+
+
+def _read_disk_key(key: str) -> Optional[dict]:
     pair = key
     try:
         with open(_key_path(key), "r", encoding="utf-8") as fh:
@@ -775,6 +920,7 @@ def _save_disk(pair: str, entry: dict) -> None:
 
 def _save_disk_key(key: str, entry: dict) -> None:
     pair = key
+    got = _pack(key, entry)
     try:
         os.makedirs(_DISK_DIR, exist_ok=True)
         tmp = _key_path(key) + ".tmp"
@@ -782,9 +928,13 @@ def _save_disk_key(key: str, entry: dict) -> None:
             # dumps, not dump: `json.dump` always walks the rows in Python (43 ms of the GIL for a 1-minute copy
             # against 12, on every refresh and every preload job); the bytes are the same.
             fh.write(json.dumps(entry, separators=(",", ":")))
+        json_at = os.stat(tmp).st_mtime_ns        # the rename keeps it
         os.replace(tmp, _key_path(key))
     except Exception as e:                        # noqa: BLE001 - memory still holds it
         logger.warning("[crypto_bars] disk save failed %s: %s", pair, type(e).__name__)
+        return
+    if got:
+        _save_packed_file(key, got, json_at)
 
 
 def _entry(pair: str) -> Optional[dict]:
@@ -823,8 +973,31 @@ def _refresh(pair: str) -> bool:
     return True
 
 
+def _asks_the_leader(key: str) -> bool:
+    """On a web follower the refresh of `key` is the leader's to make (`crypto_mirror`): named to it, never started here."""
+    from api.services import crypto_mirror
+    if not crypto_mirror.on_follower():
+        return False
+    crypto_mirror.want(key)
+    return True
+
+
+def refresh_if_due(key: str) -> bool:
+    """Start the refresh of `key` (`BTCUSD`, `BTCUSD@5`) when its copy is due, as an answer from it would. True if
+    started. (`crypto_mirror`: a follower answered from the copy.)"""
+    pair, _, tf = key.partition("@")
+    if not is_pair(pair) or (tf and tf not in INTRADAY):
+        return False
+    entry = _newest_entry(pair, tf, 1) if tf else _entry(pair)
+    if not _refresh_due(key, (entry or {}).get("saved_at"), _now(), INTRADAY_TTL_S if tf else TTL_S):
+        return False
+    return _kick_job(key, lambda: _refresh_intraday(pair, tf)) if tf else _kick(pair)
+
+
 def _kick(pair: str) -> bool:
     """Start the ONE background refresh for `pair` unless one is running. True if started."""
+    if _asks_the_leader(pair):
+        return False
     with _lock:
         if pair in _inflight:
             return False
@@ -949,6 +1122,19 @@ def _note_use(key: str) -> None:
         _held.pop(_intra_lru.pop(0), None)
 
 
+def _newest_entry(pair: str, tf: str, rows: int) -> Optional[dict]:
+    """At least the newest `rows` of the copy held, without parsing a file when memory has them."""
+    key = _ikey(pair, tf)
+    with _lock:
+        if key in _held:
+            _note_use(key)
+            return _held[key]
+    got = _unpack(key, rows)
+    if got is None and _load_packed_file(key):
+        got = _unpack(key, rows)
+    return got or _ientry(pair, tf)
+
+
 def _ientry(pair: str, tf: str) -> Optional[dict]:
     key = _ikey(pair, tf)
     with _lock:
@@ -1015,7 +1201,13 @@ def _refresh_intraday(pair: str, tf: str) -> bool:
         _failed_at[key] = now
         logger.warning("[crypto_bars] refresh FAILED %s: FMP gave no usable bars", key)
         return False
-    _istore(key, {"saved_at": now, "deep_at": deep_at, "series": series})
+    entry = {"saved_at": now, "deep_at": deep_at, "series": series}
+    was = (held or {}).get("series") or []
+    if behind and was:
+        entry["caught_up"] = {"from": was[-1]["t"], "at": now}
+    elif held and held.get("caught_up"):
+        entry["caught_up"] = held["caught_up"]
+    _istore(key, entry)
     _failed_at.pop(key, None)
     return True
 
@@ -1054,6 +1246,8 @@ def _deep_intraday(pair: str, tf: str, before_t: int) -> bool:
 
 def _kick_job(key: str, fn) -> bool:
     """Start the ONE background job for `key` unless one is running. True if started."""
+    if _asks_the_leader(key):
+        return False
     with _lock:
         if key in _inflight:
             return False
@@ -1103,7 +1297,12 @@ def _serve_intraday(pair: str, tf: str, bars, since, to) -> Tuple[int, dict]:
     step = INTRADAY[tf][1]
     head = {"ticker": pair, "tf": tf}
     now = _now()
-    entry = _ientry(pair, tf)
+    try:
+        limit = max(1, int(bars))
+    except (TypeError, ValueError):
+        limit = 200
+    # one row more than asked: the newest may be withheld below
+    entry = _newest_entry(pair, tf, limit + 1) if _ny_day_end(to) is None else _ientry(pair, tf)
     saved_at = entry.get("saved_at") if entry else None
     if _refresh_due(key, saved_at, now, INTRADAY_TTL_S):
         _kick_job(key, lambda: _refresh_intraday(pair, tf))
@@ -1130,10 +1329,6 @@ def _serve_intraday(pair: str, tf: str, bars, since, to) -> Tuple[int, dict]:
     # rebuilt is kept: its close is the newest live price)
     elif series and saved_at is not None and float(saved_at) < series[-1]["t"] + step <= now:
         series = series[:-1]
-    try:
-        limit = max(1, int(bars))
-    except (TypeError, ValueError):
-        limit = 200
     body_extra = {}
     if to_s is not None:
         series = [b for b in series if b["t"] < to_s]
@@ -1155,6 +1350,9 @@ def _serve_intraday(pair: str, tf: str, bars, since, to) -> Tuple[int, dict]:
         if live:
             # re-send the recent bars: FMP's real bar replaces a provisional one the chart holds
             floor = min(since_t, int(now) - step - LIVE_RESEND_S)
+            caught = entry.get("caught_up") or {}
+            if caught and now - float(caught["at"]) <= CAUGHT_UP_RESEND_S:
+                floor = min(floor, int(caught["from"]))
         out = [b for b in out if b["t"] >= floor]
     forming = bool(newest and newest["t"] <= now < newest["t"] + step)
     body = {**head, "bars": [dict(b) for b in out], "source": SOURCE,
@@ -1313,6 +1511,16 @@ def health() -> dict:
         out["preload"] = crypto_preload.status()
     except Exception as e:                        # noqa: BLE001
         out["preload"] = {"error": type(e).__name__}
+    try:
+        from api.services import crypto_mirror
+        out["mirror"] = crypto_mirror.status()
+    except Exception as e:                        # noqa: BLE001
+        out["mirror"] = {"error": type(e).__name__}
+    try:
+        from api.services import crypto_recorder
+        out["recorder"] = {**crypto_recorder.status(), "packed_series": len(_packed)}
+    except Exception as e:                        # noqa: BLE001
+        out["recorder"] = {"error": type(e).__name__}
     d = diverged_pairs(now)
     out["price_check"] = {"threshold_pct": DIVERGE_PCT, "diverged_count": len(d), "diverged": d}
     return out
@@ -1520,6 +1728,19 @@ def serve_bars(symbol, tf="D", bars=200, since=None, to=None) -> Tuple[int, dict
     return 200, body
 
 
+#: FMP's own bars lag about two minutes: a copy stored at `saved_at` is complete up to this long before it.
+VENDOR_LAG_S = 150
+
+
+def _recorded_since(pair: str, series: List[dict], saved_at: float, step: int) -> bool:
+    """Were `pair`'s prices recorded without a hole since the held copy's data ends (`crypto_recorder`)? Then the bars
+    since were built from them (`_live_fold_intraday`) and the answer is complete. A hole a bar can hide in is one
+    shorter than the bar: 45 s on the 1-minute chart, four fifths of a bar above it."""
+    from api.services import crypto_recorder
+    since = min(float(series[-1]["t"]) + step, saved_at - VENDOR_LAG_S)
+    return crypto_recorder.covered(pair, since, max_hole_s=max(45.0, 0.8 * step))
+
+
 def catching_up(symbol, tf, to=None) -> bool:
     """Is a better answer than the one just served about to land? True while this pair's refresh runs and the copy
     held is BEHIND (none at all, or older than `BEHIND_S` with a bar ended since it was stored), or while the pair's
@@ -1538,11 +1759,13 @@ def catching_up(symbol, tf, to=None) -> bool:
         with _lock:
             running = key in _inflight
             entry = _held.get(key)
+        if entry is None and tf in INTRADAY:
+            entry = _unpack(key, 1)
         if entry is None:
             return running
         saved = _num(entry.get("saved_at"))
         if running and (saved is None or (now - saved > BEHIND_S and int(saved) // step < int(now) // step)):
-            return True
+            return not (tf in INTRADAY and saved is not None and _recorded_since(pair, entry["series"], saved, step))
         from api.services import crypto_fmp_live
         return crypto_fmp_live.first_price_due(pair)
     except Exception:                             # noqa: BLE001 - no wait, the answer already served stands
@@ -1573,9 +1796,13 @@ def _live_watch(pair: str) -> Optional[str]:
     """Mark `pair` as viewed by the live feeds; a truthy name when one will price it, else None (no key, switch
     off, no coin). Never raises: a feed problem leaves the answer exactly as it was.
     ⭐ (2026-12-07) FMP's own quote first (`crypto_fmp_live`: 1-2 s old, every pair, no day allowance). CoinGecko's
-    stream is asked only while FMP's feed is not healthy, so its day allowance is kept for the day it is needed."""
+    stream is asked only while FMP's feed is not healthy, so its day allowance is kept for the day it is needed.
+    On a web follower the leader's feed is told, and its prices are here already (`crypto_mirror`)."""
     try:
-        from api.services import crypto_fmp_live, crypto_live
+        from api.services import crypto_fmp_live, crypto_live, crypto_mirror
+        if crypto_mirror.on_follower():
+            crypto_mirror.view(pair)
+            return crypto_fmp_live.SOURCE if crypto_fmp_live.latest(pair) else None
         armed = crypto_fmp_live.watch(pair)
         if armed and crypto_fmp_live.healthy():
             return crypto_fmp_live.SOURCE
@@ -1620,6 +1847,8 @@ def _live_fold_intraday(pair, series, step, saved_at, now):
 
 #: A held quote read longer ago than this does not describe today's candle any more.
 LIVE_DAY_MAX_AGE_S = 60
+#: A recorded pair's full quote is read every two minutes (`crypto_recorder.FULL_EVERY_S`), its prices every four seconds.
+RECORDED_DAY_MAX_AGE_S = 240
 #: For this long after 00:00 UTC the quote's day fields may still be yesterday's: not used.
 DAY_ROLL_GRACE_S = 120
 
@@ -1646,8 +1875,13 @@ def _live_day(pair: str, series: List[dict], now: float) -> Optional[dict]:
         return None
     at = _num(q.get("fetched_at"))
     today = int(now) - int(now) % DAY_S
-    if at is None or now - at > LIVE_DAY_MAX_AGE_S or at < today + DAY_ROLL_GRACE_S:
+    if at is None or at < today + DAY_ROLL_GRACE_S:
         return None
+    if now - at > LIVE_DAY_MAX_AGE_S:
+        # older, but every price since was recorded: the day's high and low since then are in the ticks
+        from api.services import crypto_recorder
+        if now - at > RECORDED_DAY_MAX_AGE_S or not crypto_recorder.covered(pair, at):
+            return None
     o, h, l, c = (_num(q.get(k)) for k in ("open", "day_high", "day_low", "price"))
     if None in (o, h, l, c) or min(o, h, l, c) <= 0 or h < l or not (l <= o <= h):
         return None
@@ -1749,10 +1983,10 @@ def _live_fields(body: dict, pair: str, prov_from, daily: bool, fmp_close=None) 
     if row is not None:
         body["live_price"] = row["price"]
         body["live_as_of"] = row.get("as_of")
-        body["live_poll_ms"] = crypto_live.LIVE_POLL_DAILY_MS if daily else crypto_live.LIVE_POLL_MS
+        body["live_poll_ms"] = crypto_live.live_poll_ms(daily)
     elif crypto_live.connecting(pair):
         # (2026-12-05) the first price is seconds away: ask again at the live cadence, not in 30 s
-        body["live_poll_ms"] = crypto_live.LIVE_POLL_DAILY_MS if daily else crypto_live.LIVE_POLL_MS
+        body["live_poll_ms"] = crypto_live.live_poll_ms(daily)
         body["live_state"] = "connecting"
 
 
@@ -1832,6 +2066,12 @@ def _spawn(job) -> None:
 
 def _kick_quote(pair: str) -> threading.Event:
     """Start the one background quote read for `pair` unless one runs; the event it sets."""
+    from api.services import crypto_mirror
+    if crypto_mirror.on_follower():
+        crypto_mirror.view(pair)                  # the leader reads a viewed pair's quote every few seconds
+        none = threading.Event()                  # the quotes here are the leader's (`crypto_mirror.sync`)
+        none.set()
+        return none
     with _lock:
         ev = _quote_inflight.get(pair)
         if ev is not None:
@@ -1869,7 +2109,11 @@ def quote(symbol) -> dict:
     not landed yet). `as_of` is the vendor's own time for the price, never this server's."""
     pair = normalize(symbol)
     _live_watch(pair)
-    return _with_live_price(pair, _fmp_quote(pair))
+    q = _with_live_price(pair, _fmp_quote(pair))
+    if live_now(pair):
+        from api.services import crypto_live
+        q = {**q, "live_poll_ms": crypto_live.live_poll_ms()}      # the header moves on its charts' beat
+    return q
 
 
 def _with_live_price(pair: str, q: dict) -> dict:
@@ -1884,9 +2128,20 @@ def _with_live_price(pair: str, q: dict) -> dict:
     if not row:
         return q
     if row.get("source", coingecko.SOURCE) != coingecko.SOURCE:
-        # (2026-12-07) FMP's own live price: the feed already made it the held quote (`accept_quote`), so `q`
-        # carries it with FMP's time for it. Nothing is laid over and no credit is owed.
-        return q
+        # (2026-12-07) FMP's own live price: the feed made it the held quote (`accept_quote`), no credit is owed.
+        # (2026-12-23) Between two full rows the feed reads short ones (price and volume): the newest price is laid over.
+        at, price = _num(row.get("received_at")), row["price"]
+        if at is None or _num(q.get("price")) is None or at <= float(q.get("fetched_at") or 0):
+            return q
+        out = {**q, "price": price, "as_of": row.get("as_of"), "state": "fresh"}
+        prev, high, low = _num(q.get("prev_close")), _num(q.get("day_high")), _num(q.get("day_low"))
+        if prev:
+            out["change"], out["change_pct"] = price - prev, (price - prev) / prev * 100.0
+        # (a quote from before 00:00 UTC describes the day that ended: its high and low are not today's)
+        if int(float(q.get("fetched_at") or 0)) // DAY_S == int(at) // DAY_S:
+            out["day_high"] = None if high is None else max(high, price)
+            out["day_low"] = None if low is None else min(low, price)
+        return out
     ref = _num(q.get("price"))
     check = price_check(pair, ref, row.get("price"))
     if check:
@@ -2001,6 +2256,7 @@ def _reset_for_tests() -> None:
         _intra_lru.clear()
         _list_state.update({"saved_at": None, "loaded": False, "failed_at": None, "inflight": False})
         _held.clear()
+        _packed.clear()
         _inflight.clear()
         _quotes.clear()
         _quote_inflight.clear()

@@ -1503,7 +1503,9 @@ export const ONE_EXECUTION_TA = Object.freeze({
   'ta.wma': Object.freeze({ helper: true, 2: 'len' }),
 })
 
-/** ⭐ ENGINE 139 — the states of a bar that hold on every bar but the one still forming. */
+/** ⭐ ENGINE 139 — the states of a bar that hold on every bar but, at most, the newest: the one still forming, or (2026-12-23)
+ *  for `isconfirmed` a closed D / W / M bar before its evening confirmation. Either way the guard fails on the newest bar
+ *  alone, so what it guards ran on every bar before it. */
 export const HOLDS_TO_THE_LAST_BAR = new Set(['barstate.isconfirmed', 'barstate.ishistory'])
 /** …and is a guard one of them, joined by `and` with nothing but tests that never change (`names`)? */
 export function guardHoldsToTheLastBar(toks, names) {

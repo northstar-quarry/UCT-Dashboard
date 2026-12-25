@@ -3,7 +3,8 @@
 import lazy from '../../../utils/lazyWithRetry'
 import ResultsWidget from './ResultsWidget'
 import { ScreensWidget, WhyWidget } from './ReadersWidgets'
-import { COMPARE, GROUPS, HEAT, MENU_TYPES, NUMBERS, PLOT, RESULTS, SCREENER_WIDGETS, SCREENS, SPREAD, WHY } from './widgetTypes'
+import { MAX_TABS } from './boardModel'
+import { COMPARE, DAYS, GROUPS, HEAT, MENU_TYPES, NUMBERS, PLOT, RESULTS, SCREENER_WIDGETS, SCREENS, SPREAD, WHY } from './widgetTypes'
 
 // The ones that draw a list come together, when the first of them is on a board.
 const drawn = name => lazy(() => import('./analysis/widgets').then(m => ({ default: m[name] })))
@@ -18,9 +19,11 @@ const parts = {
   [SPREAD]: about('Spread'),
   [PLOT]: about('ListScatter'),
   [HEAT]: about('HeatMap'),
+  [DAYS]: about('MatchDays'),
   [COMPARE]: about('CompareScreens'),
 }
 export const SCREENER_HOST = Object.freeze({
   types: Object.freeze(Object.fromEntries(Object.entries(parts).map(([type, p]) => [type, Object.freeze({ ...p, label: SCREENER_WIDGETS[type].label, icon: SCREENER_WIDGETS[type].icon })]))),
   tabTypes: MENU_TYPES,
+  maxTabs: MAX_TABS,
 })

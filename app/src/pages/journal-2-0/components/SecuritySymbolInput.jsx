@@ -175,7 +175,10 @@ export default function SecuritySymbolInput({
   const activeOptionId = activeIdx >= 0 ? `${listboxId}-opt-${activeIdx}` : undefined
 
   return (
-    <div ref={wrapRef} className={styles.wrap}>
+    // Moving on to another field (Tab, or "next" on a phone keyboard) closes the list: it lay over the field below. A blur to
+    // nowhere is left alone, since a tap on a suggestion can be one (Safari).
+    <div ref={wrapRef} className={styles.wrap}
+      onBlur={(e) => { if (e.relatedTarget && !wrapRef.current?.contains(e.relatedTarget)) { setOpen(false); setActiveIdx(-1) } }}>
       <Input aria-label={ariaLabel}
         ref={inputRef}
         id={inputId}

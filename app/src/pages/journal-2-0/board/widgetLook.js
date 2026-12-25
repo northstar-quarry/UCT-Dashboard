@@ -19,7 +19,7 @@ const ROWS = ['bar', 'table', 'list']
 
 export const LOOK_OPTIONS = Object.freeze([
   // the frame: every widget
-  tick('head', 'Frame', 'Show the title', 'Off, the widget is its content alone. Its menu stays in the corner.', KINDS),
+  tick('head', 'Frame', 'Show the title', 'Off, the widget is its content alone. Its menu stays in the corner. A phone always shows the title.', KINDS),
   choice('card', 'Frame', 'Card', 'How this widget sits on the board.',
     [['board', 'Same as the board'], ['filled', 'Filled'], ['outlined', 'Outlined'], ['bare', 'No card']], KINDS),
   // figures

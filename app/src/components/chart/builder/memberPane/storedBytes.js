@@ -17,7 +17,7 @@
 //      1e-4 is `1e-05`, not `0.00001`; an escape is the one Python writes).
 // The server's own count of the same sent document is `user_definitions.stored_bytes_for_new`;
 // one fixture both suites read holds the two equal (`tests/fixtures/run_half_stored_bytes.json`).
-import { reduceIfOversized } from '../../engine/ast/graphDocument'
+import { reduceIfOversized, DOCUMENT_BYTE_BUDGET } from '../../engine/ast/graphDocument'
 import { withEngineStamp } from '../../engine/scriptEngineVersion'
 import { reconcileParams, CONFLICTED } from '../paramEdit'
 
@@ -128,3 +128,22 @@ export function storeBytes(sent, paramState = serverParamState(sent)) {
 
 /** The bytes the store will count for `definition` saved from the script door. */
 export const storedBytesOf = (definition) => storeBytes(sentDocument(definition), serverParamState(definition))
+
+/** Mirrors `api/services/runtime_definitions.RUNTIME_MAX_DEFINITION_BYTES` (the cap of a document that holds a whole
+ *  script; `oversizeKeep.test.jsx` reads the server's line and holds the two equal). */
+export const RUNTIME_DOCUMENT_BYTE_BUDGET = 128 * 1024
+
+/** (engine 147) The cap the store asks of `definition` (`user_definitions.check_size`): a host document that carries a
+ *  run half holds the whole script, so it is allowed what a run document is; every other one 64 KiB. Its host part alone
+ *  must still fit 64 KiB (`hostPartBytesOf`). */
+export const storeCapOf = (definition) => (definition && definition.compute && definition.compute.runtimeObjects
+  ? RUNTIME_DOCUMENT_BYTE_BUDGET : DOCUMENT_BYTE_BUDGET)
+
+/** The bytes the store counts for the document less its run half. */
+export function hostPartBytesOf(definition) {
+  const sent = sentDocument(definition)
+  if (!isObj(sent) || !isObj(sent.compute) || !('runtimeObjects' in sent.compute)) return storedBytesOf(definition)
+  const compute = { ...sent.compute }
+  delete compute.runtimeObjects
+  return storeBytes({ ...sent, compute }, serverParamState(definition))
+}

@@ -1574,7 +1574,7 @@ def _spell_sentence_number(value: Any, path: str) -> str:
 
 #: P0 0M -- the roles whose domain includes 0, by NAME, exactly as
 #: ``interpret.js::windowLiteral`` and ``sentence.js::spellWindow`` rule.
-_ZERO_IS_IN_DOMAIN = frozenset({"occurrence", "percentage"})
+_ZERO_IS_IN_DOMAIN = frozenset({"occurrence", "percentage", "leftPeriod", "rightPeriod"})
 
 
 def _spell_window(node: Any, fn_name: str, index: int, path: str,

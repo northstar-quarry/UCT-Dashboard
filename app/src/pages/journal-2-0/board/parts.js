@@ -22,7 +22,7 @@ export const BUILD_HREF = '/journal/notebook'
 export const PARTS = Object.freeze([
   { id: 'trade-log', name: 'Trade log', group: PARTS_GROUP, part: 'trade-log', follows: true, w: 12, h: 12, minW: 6, minH: 6,
     blurb: 'Every closed trade, sortable, with its setup, tags and review.' },
-  { id: 'open-book', name: 'Open book', group: PARTS_GROUP, part: 'open-book', ownRange: true, follows: true, openNow: true, w: 12, h: 10, minW: 6, minH: 6,
+  { id: 'open-book', name: 'Open book', group: PARTS_GROUP, part: 'open-book', ownRange: true, follows: true, openNow: true, phoneLeast: 480, w: 12, h: 10, minW: 6, minH: 6,
     blurb: 'Your open positions with live prices, stops, risk and the account.' },
   { id: 'open-summary', name: 'Open book summary', group: PARTS_GROUP, part: 'open-summary', ownRange: true, follows: true, openNow: true, w: 12, h: 3, minW: 4, minH: 2,
     blurb: 'What is open now in one strip: positions, value, risk to your stops, heat and open P&L.' },
@@ -32,7 +32,7 @@ export const PARTS = Object.freeze([
     blurb: 'Nudges, reviews waiting for you and anything your coach has flagged.' },
   { id: 'week-strip', name: 'This week', group: PARTS_GROUP, part: 'week-strip', ownRange: true, unfiltered: true, w: 12, h: 4, minW: 6, minH: 3,
     blurb: 'The week so far, day by day.' },
-  { id: 'goals', name: 'Goals', group: PARTS_GROUP, part: 'goals', ownRange: true, w: 6, h: 6, minW: 4, minH: 3,
+  { id: 'goals', name: 'Goals', group: PARTS_GROUP, part: 'goals', ownRange: true, w: 6, h: 6, minW: 4, minH: 4,
     blurb: 'Progress toward the goals set on this account.' },
   { id: 'checklist-today', name: 'Today\'s checklist', group: PARTS_GROUP, part: 'checklist-today', ownRange: true, w: 6, h: 6, minW: 4, minH: 3,
     blurb: 'Your routine for the day, ticked off as you go.' },

@@ -3,12 +3,12 @@
  * J2.0 read hook to scope queries.
  *
  * Returns `{ accountId, account, accounts, setAccount, isLoading, isAllAccounts, accountsError }`:
- *   - accountId: string | null. null is "All Accounts", but ALSO "no pick yet" and "accounts
- *     failed"; `isAllAccounts` is the one that means All Accounts. This hook is the ONE owner of
+ *   - accountId: string | null. null is "All accounts", but ALSO "no pick yet" and "accounts
+ *     failed"; `isAllAccounts` is the one that means All accounts. This hook is the ONE owner of
  *     that name (R-M2-1 b): useJ2Settings says `noSpecificAccount` for accountId == null instead.
  *   - account: full account object | null when accountId is null
- *   - setAccount(id | null): updates selection + persists (null = All Accounts)
- *   - isAllAccounts: the selection is the "All Accounts" sentinel. Derived from this tab's hook STATE
+ *   - setAccount(id | null): updates selection + persists (null = All accounts)
+ *   - isAllAccounts: the selection is the "All accounts" sentinel. Derived from this tab's hook STATE
  *     (the raw selection), so it always agrees with accountId. A selection made in another tab does
  *     not move this tab (no cross-tab sync).
  *   - accountsError: useJ2Accounts' read error, passed through
@@ -38,7 +38,7 @@ export default function useJ2SelectedAccount(enabled = true) {
   const accountId = selection === ALL_ACCOUNTS ? null : selection
 
   // Subscribe to in-tab change events fired by any other hook instance (an id of null is
-  // setAccount(null), All Accounts). No cross-tab sync (R-T7-4): another tab's pick never moves this one.
+  // setAccount(null), All accounts). No cross-tab sync (R-T7-4): another tab's pick never moves this one.
   useEffect(() => {
     const handler = (e) => setSelection(e.detail?.id == null ? ALL_ACCOUNTS : e.detail.id)
     window.addEventListener(CHANGE_EVENT, handler)

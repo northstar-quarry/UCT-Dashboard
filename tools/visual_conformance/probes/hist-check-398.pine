@@ -1,0 +1,24 @@
+//@version=5
+indicator("Hist Check 398")
+g(x) =>
+    y = x - x[1]
+    [y, ta.ema(x, 3)]
+a = request.security_lower_tf(syminfo.tickerid, "15", close)
+b = request.security_lower_tf(syminfo.tickerid, "5", close)
+[p, q] = request.security_lower_tf(syminfo.tickerid, "15", g(close))
+x = close > open ? request.security_lower_tf(syminfo.tickerid, "15", high) : request.security_lower_tf(syminfo.tickerid, "15", low)
+var float[] all = array.new<float>()
+if array.size(a) > 0
+    for z in a
+        array.push(all, z)
+plot(array.size(a), "a1 size")
+plot(array.size(b), "a2 size")
+plot(array.size(a) > 0 ? array.get(a, 0) : na, "a3 first")
+plot(array.size(b) > 0 ? array.get(b, array.size(b) - 1) : na, "a4 last")
+plot(array.sum(p), "b1 moves")
+plot(array.size(q) > 0 ? array.get(q, array.size(q) - 1) : na, "b2 ema")
+plot(array.size(p) > 0 ? array.get(p, 0) : na, "b3 first move")
+plot(array.size(x), "c1 arm")
+plot(array.size(x) > 0 ? array.max(x) : na, "c2 arm")
+plot(array.size(all), "d1 kept")
+plot(array.stdev(a), "e1 stdev")

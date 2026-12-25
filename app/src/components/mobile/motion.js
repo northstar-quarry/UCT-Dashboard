@@ -71,6 +71,8 @@ export function sheetExit(backdrop, key) {
     el.removeAttribute('data-sheet-panel')
     el.removeAttribute('data-sheet-body')
   }
+  // Radio circles of one name are one group: a named copy would take the choice away from the real ones.
+  for (const el of copy.querySelectorAll('input[type="radio"][name]')) el.removeAttribute('name')
   backdrop.after(copy)
   // A copy is a fresh DOM: scroll positions and canvas pixels are not part of it.
   const to = copy.querySelectorAll('*')

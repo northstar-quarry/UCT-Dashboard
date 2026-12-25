@@ -256,6 +256,22 @@ class TestFetch:
         assert snap["state"] == "not_found" and "two are needed" in snap["detail"]
         assert "sections" not in snap
 
+    @pytest.mark.parametrize("forms, words", [
+        (["6-K", "20-F", "6-K"], "on a 20-F once a year"),
+        (["NPORT-P", "497", "N-CSR"], "it is a fund"),
+        (["6-K", "10-K405", "8-K"], "0 original 10-K on file"),     # nothing here says why: the plain count
+        (["20-F", "10-Q"], "0 original 10-K on file"),              # a company that has moved to US forms
+    ])
+    def test_a_filer_with_no_10k_at_all_says_which_report_it_does_file(self, monkeypatch, forms, words):
+        import json
+        sub = {"filings": {"recent": {"form": forms, "accessionNumber": ["a%d" % i for i in range(len(forms))],
+                                      "filingDate": ["2026-04-01"] * len(forms), "reportDate": ["2025-12-31"] * len(forms),
+                                      "primaryDocument": ["x.htm"] * len(forms)}, "files": []}}
+        monkeypatch.setattr(fb, "_sec_get", lambda url: json.dumps(sub).encode())
+        monkeypatch.setattr(fb, "_resolve_cik", lambda s: AAPL_CIK)
+        snap = fb._refresh("TSM")
+        assert snap["state"] == "not_found" and words in snap["detail"]
+
     def test_sec_down_is_unavailable_not_empty(self, monkeypatch):
         def down(url):
             raise SecError(url, 503, "down")

@@ -77,6 +77,7 @@ import { getSnapshot as livePriceSnapshot } from '../../hooks/livePriceStore'
 import { deviceCopyFresh, inRegularSession, savedWmBehind } from '../deviceStore/fresh'
 import { deviceTfOf, noteChartSession } from '../deviceStore/extHours'
 import { deviceSource } from '../deviceStore/source'
+import { batchPhase } from '../deviceStore/readSchedule'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { isAppVisible } from '../../lib/deskVisibility'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
@@ -2321,6 +2322,15 @@ export function createPrefetch(o = {}) {
         else _hydrate(key, URGENT)
       }
     } catch { /* a store with no registry: the read below still leaves */ }
+    // ⭐ (review of #6215, deviceStore/readSchedule) INSIDE A BOARD'S BATCH, THE READ LEAVES IN THE BATCH'S OWN TASK: the same
+    // key's device read, into the client's cache (deviceAhead: no entry, nothing held), asked synchronously here, so it is in
+    // the batch's one message posted at the end of its `fn`, before any microtask (a React render) queued meanwhile. The
+    // store's own read below reaches the client a hop later and JOINS it (client.getBars: one read per key in flight).
+    if (!background && !viewWindow) {
+      let ph = null
+      try { ph = batchPhase() } catch { ph = null }
+      if (ph === 'sync') { try { deviceAhead(sym, tf, { showExtended, urgent: true }) } catch { /* the store's read still leaves */ } }
+    }
     let moved
     try { moved = Promise.resolve(st.persist?.refreshDevice?.(key, lane)).catch(() => false) } catch { moved = Promise.resolve(false) }
     if (made) Promise.allSettled([read, moved]).then(() => { try { st.registry?.setDwell?.(key, true) } catch { /* ordinary */ } })
@@ -2338,6 +2348,8 @@ export function createPrefetch(o = {}) {
    * (Never a key the device does not serve, a window at a date, or with the store off or killed.) `o.deviceSource`: tests.
    */
   // (2026-12-17) `urgent`: on the device client's URGENT lane (the typed text's own reads: the member's typing), else background
+  // (2026-12-23, deviceStore/readSchedule) ...and its answer is handed over the moment it lands (`handNow`): a cache fill has no
+  // continuation to put off, and the typed lane's guess slot (one guess at a time) waits for it
   function deviceAhead(sym, tf, { showExtended, urgent = false } = {}) {
     const key = keyFor(sym, tf, { showExtended })
     const p = key ? parseKey(key) : null
@@ -2346,7 +2358,7 @@ export function createPrefetch(o = {}) {
     let src = null
     try { src = (o.deviceSource ?? deviceSource)() } catch { src = null }
     if (!src) return Promise.resolve(false)
-    try { return Promise.resolve(urgent === true ? src.read(p.sym, dtf, { urgent: true }) : src.read(p.sym, dtf)).then((c) => !!c, () => false) } catch { return Promise.resolve(false) }
+    try { return Promise.resolve(urgent === true ? src.read(p.sym, dtf, { urgent: true, handNow: true }) : src.read(p.sym, dtf)).then((c) => !!c, () => false) } catch { return Promise.resolve(false) }
   }
 
   /**

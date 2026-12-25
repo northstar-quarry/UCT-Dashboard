@@ -40,8 +40,8 @@
    "id": "RV4",
    "mutant": "B-ENTRY-ORDER takes the entries of one opening tick in REVERSE placement order",
    "file": "app/src/components/chart/engine/runtime/broker.js",
-   "from": "      for (const [k, m] of markets.entries()) {",
-   "to": "      for (const [k, m] of markets.slice().reverse().entries()) {",
+   "from": "].sort((a, b) => a.placed - b.placed)) {\n      const before",
+   "to": "].sort((a, b) => b.placed - a.placed)) {\n      const before",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyGrading.test.js -t \"w9-q-s1b-defaults-v6\"",
    "expectRed": "w9-q-s1b-defaults-v6"
   },

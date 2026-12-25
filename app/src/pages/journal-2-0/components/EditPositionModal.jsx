@@ -127,7 +127,7 @@ export default function EditPositionModal({ position, settings, onSave, onClose 
               </div>
             </label>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Entry Date *</span>
+              <span className={styles.fieldLabel}>Entry date *</span>
               <input
                 type="date"
                 value={entryDate}
@@ -150,7 +150,7 @@ export default function EditPositionModal({ position, settings, onSave, onClose 
               />
             </label>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Entry Price *</span>
+              <span className={styles.fieldLabel}>Entry price *</span>
               <div className={styles.prefixInput}>
                 <span className={styles.prefix}>$</span>
                 <input
@@ -166,7 +166,7 @@ export default function EditPositionModal({ position, settings, onSave, onClose 
           </div>
 
           <label className={styles.field}>
-            <span className={styles.fieldLabel}>Stop Price</span>
+            <span className={styles.fieldLabel}>Stop price</span>
             <div className={styles.prefixInput}>
               <span className={styles.prefix}>$</span>
               <input
@@ -199,7 +199,7 @@ export default function EditPositionModal({ position, settings, onSave, onClose 
               {raiseToBe && (
                 <div className={styles.subInput}>
                   <label className={styles.field}>
-                    <span className={styles.fieldLabel}>Breakeven Stop</span>
+                    <span className={styles.fieldLabel}>Breakeven stop</span>
                     <div className={styles.prefixInput}>
                       <span className={styles.prefix}>$</span>
                       <input

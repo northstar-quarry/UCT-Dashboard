@@ -3,7 +3,7 @@ import { render, screen, fireEvent, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import PortfolioSettingsModal from './PortfolioSettingsModal'
 
-// Notebook P2a, Task 8: the Log Trade checklist's opt-in lives here, behind the journal styles switch.
+// Notebook P2a, Task 8: the Log trade checklist's opt-in lives here, behind the journal styles switch.
 // The cases that predate it run with the switch off (its default), so they never see the control.
 const p2a = vi.hoisted(() => ({ styles: false, pref: undefined, setPref: null }))
 vi.mock('../lib/journalStylesFlag', async (orig) => ({ ...(await orig()), journalStylesEnabled: () => p2a.styles }))
@@ -40,7 +40,7 @@ describe('PortfolioSettingsModal', () => {
   // R-M2-2 M-2: the banner's sentence is chosen by WHY no account is selected (`noAccountReason`, from
   // useJ2Settings), and it never claims to show "the Default account's settings" (they are the legacy row).
   it.each([
-    ['all', 'All Accounts is selected. Settings belong to one account: switch to a single account in the header selector to edit them.'],
+    ['all', 'All accounts is selected. Settings belong to one account: switch to a single account in the header selector to edit them.'],
     ['pending', 'Your accounts are still loading. Settings can be saved once one account is selected.'],
     ['accounts-error', "Your accounts couldn't load, so these settings can't be saved right now."],
     ['no-accounts', "You don't have a Journal account yet, so these settings can't be saved."],
@@ -52,7 +52,7 @@ describe('PortfolioSettingsModal', () => {
     )
     expect(screen.getByRole('status').textContent).toBe(sentence)
     expect(screen.queryByText(/Default account/)).toBeNull()
-    expect(screen.getByRole('button', { name: 'Save Settings' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Save settings' })).toBeDisabled()
   })
   it('with one account selected: no banner, and Save is enabled', () => {
     render(
@@ -60,7 +60,7 @@ describe('PortfolioSettingsModal', () => {
         noAccountReason={null} />,
     )
     expect(screen.queryByRole('status')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Save Settings' })).not.toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Save settings' })).not.toBeDisabled()
   })
 
   // Round B fix 1: an unset size is shown as unset, and saving the field says so to the server.
@@ -75,7 +75,7 @@ describe('PortfolioSettingsModal', () => {
       const user = userEvent.setup({ delay: null })
       const onSave = vi.fn().mockResolvedValue({})
       render(<PortfolioSettingsModal settings={unset} onSave={onSave} onClose={vi.fn()} />)
-      await user.click(screen.getByRole('button', { name: 'Save Settings' }))
+      await user.click(screen.getByRole('button', { name: 'Save settings' }))
       expect(onSave.mock.calls[0][0]).toMatchObject({ accountSize: 100_000, accountSizeTouched: false })
     })
     it('typed exactly the default: sent as touched, so it counts as theirs', async () => {
@@ -84,7 +84,7 @@ describe('PortfolioSettingsModal', () => {
       render(<PortfolioSettingsModal settings={unset} onSave={onSave} onClose={vi.fn()} />)
       await user.type(screen.getByPlaceholderText('Not set'), '100000')
       expect(screen.queryByText(/Not set — using a default/)).toBeNull()
-      await user.click(screen.getByRole('button', { name: 'Save Settings' }))
+      await user.click(screen.getByRole('button', { name: 'Save settings' }))
       expect(onSave.mock.calls[0][0]).toMatchObject({ accountSize: 100_000, accountSizeTouched: true })
     })
     it('a member-set size is pre-filled and has no hint', () => {
@@ -111,14 +111,14 @@ describe('PortfolioSettingsModal', () => {
     expect(screen.getAllByText('Breakout').length).toBeGreaterThan(0)
   })
 
-  it('calls onSave with canonical payload on Save Settings click', async () => {
+  it('calls onSave with canonical payload on Save settings click', async () => {
     const user = userEvent.setup({ delay: null })
     const onSave = vi.fn().mockResolvedValue({})
     const onClose = vi.fn()
     render(
       <PortfolioSettingsModal settings={baseSettings} onSave={onSave} onClose={onClose} />,
     )
-    await user.click(screen.getByRole('button', { name: 'Save Settings' }))
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
     expect(onSave).toHaveBeenCalledTimes(1)
     const payload = onSave.mock.calls[0][0]
     expect(payload.accountSize).toBe(100_000)
@@ -138,7 +138,7 @@ describe('PortfolioSettingsModal', () => {
     const toggle = screen.getByRole('checkbox', { name: /Share my closed trades with the community/i })
     expect(toggle).not.toBeChecked()
     await user.click(toggle)
-    await user.click(screen.getByRole('button', { name: 'Save Settings' }))
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
     const payload = onSave.mock.calls[0][0]
     expect(payload.shareJournalData).toBe(true)
   })
@@ -181,7 +181,7 @@ describe('PortfolioSettingsModal', () => {
     // 'Pullback' appears in both TRADE SETUPS chips and SETUP-AWARE COACHING toggles
     expect(screen.getAllByText('Pullback').length).toBeGreaterThan(0)
 
-    await user.click(screen.getByRole('button', { name: 'Save Settings' }))
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
     const payload = onSave.mock.calls[0][0]
     expect(payload.setups).toEqual(['Breakout', 'Pullback'])
   })
@@ -240,9 +240,9 @@ describe('PortfolioSettingsModal', () => {
       <PortfolioSettingsModal settings={baseSettings} onSave={onSave} onClose={vi.fn()} />,
     )
 
-    const sizeInput = screen.getByLabelText(/Default Position Size/i)
+    const sizeInput = screen.getByLabelText(/Default position size/i)
     const rInput = screen.getByLabelText(/Default Target \(R multiple\)/i)
-    const capInput = screen.getByLabelText(/Max Risk Per Trade/i)
+    const capInput = screen.getByLabelText(/Max risk per trade/i)
 
     await user.clear(sizeInput)
     await user.type(sizeInput, '5')
@@ -251,7 +251,7 @@ describe('PortfolioSettingsModal', () => {
     await user.clear(capInput)
     await user.type(capInput, '1')
 
-    await user.click(screen.getByRole('button', { name: 'Save Settings' }))
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
 
     expect(onSave).toHaveBeenCalledTimes(1)
     const payload = onSave.mock.calls[0][0]
@@ -267,8 +267,8 @@ describe('PortfolioSettingsModal', () => {
       <PortfolioSettingsModal settings={baseSettings} onSave={onSave} onClose={vi.fn()} />,
     )
 
-    const lossInput = screen.getByLabelText(/Daily Loss Limit/i)
-    const coolInput = screen.getByLabelText(/Cooling-Off After Loss/i)
+    const lossInput = screen.getByLabelText(/Daily loss limit/i)
+    const coolInput = screen.getByLabelText(/Cooling-off after loss/i)
 
     await user.clear(lossInput); await user.type(lossInput, '2')
     await user.clear(coolInput); await user.type(coolInput, '15')
@@ -280,7 +280,7 @@ describe('PortfolioSettingsModal', () => {
     await user.type(startInput, '11:30')
     await user.type(endInput, '13:30')
 
-    await user.click(screen.getByRole('button', { name: 'Save Settings' }))
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
 
     expect(onSave).toHaveBeenCalledTimes(1)
     const payload = onSave.mock.calls[0][0]
@@ -309,7 +309,7 @@ describe('PortfolioSettingsModal', () => {
     await user.clear(multInput)
     await user.type(multInput, '1.5')
 
-    await user.click(screen.getByRole('button', { name: 'Save Settings' }))
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
 
     expect(onSave).toHaveBeenCalledTimes(1)
     const payload = onSave.mock.calls[0][0]
@@ -338,7 +338,7 @@ describe('PortfolioSettingsModal', () => {
     await user.clear(yellowInputEl)
     await user.type(yellowInputEl, '0.75')
 
-    await user.click(screen.getByRole('button', { name: 'Save Settings' }))
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
 
     expect(onSave).toHaveBeenCalledTimes(1)
     const payload = onSave.mock.calls[0][0]
@@ -354,7 +354,7 @@ describe('PortfolioSettingsModal', () => {
 
     // Click the "Seed standard 17" button in the MISTAKES TAXONOMY section
     await user.click(screen.getByRole('button', { name: /Seed standard 17 mistakes/i }))
-    await user.click(screen.getByRole('button', { name: 'Save Settings' }))
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
 
     expect(onSave).toHaveBeenCalledTimes(1)
     const payload = onSave.mock.calls[0][0]
@@ -374,15 +374,15 @@ describe('PortfolioSettingsModal', () => {
       <PortfolioSettingsModal settings={baseSettings} onSave={onSave} onClose={vi.fn()} />,
     )
 
-    const lossInput = screen.getByLabelText(/Loss Streak Trigger/i)
-    const winInput = screen.getByLabelText(/Win Streak Trigger/i)
-    const staleInput = screen.getByLabelText(/Stale Hold Threshold/i)
+    const lossInput = screen.getByLabelText(/Loss streak trigger/i)
+    const winInput = screen.getByLabelText(/Win streak trigger/i)
+    const staleInput = screen.getByLabelText(/Stale hold threshold/i)
 
     await user.clear(lossInput); await user.type(lossInput, '4')
     await user.clear(winInput); await user.type(winInput, '7')
     await user.clear(staleInput); await user.type(staleInput, '45')
 
-    await user.click(screen.getByRole('button', { name: 'Save Settings' }))
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
 
     const payload = onSave.mock.calls[0][0]
     expect(payload.lossStreakThreshold).toBe(4)
@@ -405,7 +405,7 @@ describe('PortfolioSettingsModal', () => {
     // The rule appears in the setup's rules list.
     expect(screen.getByText('Above prior day high')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Save Settings' }))
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
     const payload = onSave.mock.calls[0][0]
     expect(payload.setupRules.Breakout).toHaveLength(1)
     expect(payload.setupRules.Breakout[0].label).toBe('Above prior day high')
@@ -423,7 +423,7 @@ describe('PortfolioSettingsModal', () => {
     render(
       <PortfolioSettingsModal settings={withRules} onSave={onSave} onClose={vi.fn()} />,
     )
-    await user.click(screen.getByRole('button', { name: 'Save Settings' }))
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
     const payload = onSave.mock.calls[0][0]
     expect(payload.setupRules).toEqual({ Breakout: [{ id: 'r1', label: 'Existing rule' }] })
   })
@@ -439,7 +439,7 @@ describe('PortfolioSettingsModal', () => {
       <PortfolioSettingsModal settings={withRules} onSave={onSave} onClose={vi.fn()} />,
     )
     await user.click(screen.getByRole('button', { name: 'Remove Breakout' }))
-    await user.click(screen.getByRole('button', { name: 'Save Settings' }))
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
     const payload = onSave.mock.calls[0][0]
     expect(payload.setups).toEqual([])
     expect(payload.setupRules).toEqual({})
@@ -460,15 +460,15 @@ describe('PortfolioSettingsModal', () => {
     await user.click(screen.getByRole('button', { name: 'Remove rule Existing rule' }))
     expect(screen.queryByText('Existing rule')).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Save Settings' }))
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
     const payload = onSave.mock.calls[0][0]
     expect(payload.setupRules).toEqual({})
   })
 })
 
-// ── Notebook P2a, Task 8: "Pre-entry checklist in Log Trade" ─────────────────────────────────────
-describe('PortfolioSettingsModal: the Log Trade checklist opt-in (P2a)', () => {
-  const NAME = 'Pre-entry checklist in Log Trade'
+// ── Notebook P2a, Task 8: "Pre-entry checklist in Log trade" ─────────────────────────────────────
+describe('PortfolioSettingsModal: the Log trade checklist opt-in (P2a)', () => {
+  const NAME = 'Pre-entry checklist in Log trade'
   afterEach(() => { p2a.styles = false; p2a.pref = undefined; p2a.setPref = null })
 
   it('is absent with the journal styles switch off', () => {

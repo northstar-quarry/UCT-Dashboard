@@ -26,8 +26,8 @@
 }
 
 .action:hover {
-  border-color: var(--ut-gold);
-  color: var(--ut-gold);
+  border-color: var(--border-accent);
+  color: var(--text-bright);
 }
 
 @media (max-width: 640px) {

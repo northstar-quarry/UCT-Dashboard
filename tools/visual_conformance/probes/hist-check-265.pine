@@ -1,0 +1,20 @@
+//@version=5
+indicator("Hist Check 265", overlay = false)
+// what a sized list of true/false values starts with
+a = array.new<bool>(2)
+b = array.new_bool(2)
+bool u = na
+type S
+    bool e
+S s = S.new()
+plot(str.length(str.tostring(a.get(0))), "a1 length of the text")
+plot(str.length(str.tostring(b.get(1))), "a2 length of the text")
+plot(na(a.get(0)) ? 1 : 0, "a3 missing")
+plot(na(b.get(1)) ? 1 : 0, "a4 missing")
+plot(na(u) ? 1 : 0, "a5 a name given na")
+plot(str.length(str.tostring(u)), "a6 its text")
+plot(na(s.e) ? 1 : 0, "a7 a field left out")
+plot(na(S.new(na).e) ? 1 : 0, "a8 a field given na")
+plot(array.includes(a, false) ? 1 : 0, "a9 holds a false")
+plot(not a.get(0) ? 1 : 0, "b1 not")
+plot(a.get(0) == false ? 1 : 0, "b2 is false")

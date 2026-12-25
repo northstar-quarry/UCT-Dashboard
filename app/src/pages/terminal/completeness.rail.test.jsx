@@ -118,6 +118,7 @@ const NO_PANEL_TEST = {}
  */
 const NO_FAILED_READ_TEST = {
   'pages/terminal/panels/HelpPanel.jsx': 'no-read: the function list and key help are registry text the shell owns',
+  'pages/terminal/panels/ToolsPanel.jsx': 'no-read: every tool in plain words is registry text (toolsModel.js); the panel asks for nothing',
   'pages/terminal/panels/ChartPanel.jsx': 'no-read: an adapter; StockChart owns the bar fetch (components/chart/**, another lane)',
   'pages/terminal/panels/MyResearchPanel.jsx': 'no-read: an adapter; TickerResearchWorkspace (journal-2-0, another lane) owns the fetch',
   'pages/terminal/panels/DepthPanel.jsx': 'no-read: an adapter; each depth panel it stacks owns (and tests) its own failure',

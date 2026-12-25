@@ -366,7 +366,7 @@ describe('⭐ a map in a run\'s state: encoded by key type and pairs in order, c
 // ⭐ The C7 collector (`objectStore.js::collect`) WITHHOLDS a family when it would reach an
 // object held only in a collection (unmeasured). A drawing held as a map VALUE is held in a
 // collection: `vm.js::heldNow` walks map values for it.
-describe('⭐ a drawing held as a map value counts as held in a collection (the C7 collector withholds)', () => {
+describe('⭐ a drawing held as a map value is collected like any other (Hist Check 270)', () => {
   const NB = 300
   const BB = Array.from({ length: NB }, (_, i) => { const c = 100 + i * 0.05; return { t: 1700000000 + i * 86400, o: c - 0.5, h: c + 1, l: c - 1, c, v: 1000 } })
   const SB = ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(BB.map((b) => b[k])))
@@ -378,13 +378,15 @@ describe('⭐ a drawing held as a map value counts as held in a collection (the 
     const p = lowerIrProgram(b.ir)
     return execute(p, { bars: NB, series: SB, columns: p.columns, confirmed: true, barTimes: BB.map((x) => x.t) }).objects.finish()
   }
-  it('held in a map: the label family is withheld by name', () => {
+  it('held in a map: gone with the oldest', () => {
     const fin = finOf('var m = map.new<string, label>()\nif bar_index == 0\n    m.put("k", label.new(bar_index, close, "held"))\n')
-    expect(fin.withheld.label).toMatch(/held in an array or a user type/)
-  })
-  it('CONTROL: the same map holding no label leaves the collector free', () => {
-    const fin = finOf('var m = map.new<string, label>()\nif bar_index == 0\n    label.new(bar_index, close, "free")\n')
     expect(fin.withheld.label).toBeUndefined()
+    expect(fin.live.map((o) => o.props.text)).not.toContain('held')
+    expect(fin.live.length).toBeGreaterThanOrEqual(5)
+  })
+  it('CONTROL: held by a variable, it stays', () => {
+    const fin = finOf('var label keep = na\nif bar_index == 0\n    keep := label.new(bar_index, close, "held")\n')
+    expect(fin.live.map((o) => o.props.text)).toContain('held')
   })
 })
 

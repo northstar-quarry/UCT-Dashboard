@@ -5955,6 +5955,124 @@
       }
     },
     {
+      "id": "pine_timenow_moment_year_month_dayofmonth",
+      "source": "year == nowyear && month == nowmonth && dayofmonth == nowdayofmonth",
+      "why": "Pine's `year == year(timenow) and month == month(timenow) and dayofmonth == dayofmonth(timenow)` as it translates since 2026-12-23: `timenow` is the moment of the calculation (`nowtime` and its calendar). No moment is handed to this corpus, so each reads the newest bar's own value, as in an alert or a scan; the case above keeps the same idiom over `last_bar_time`.",
+      "ast": {
+        "type": "op",
+        "name": "&&",
+        "args": [
+          {
+            "type": "op",
+            "name": "&&",
+            "args": [
+              {
+                "type": "op",
+                "name": "==",
+                "args": [
+                  {
+                    "type": "series",
+                    "name": "year"
+                  },
+                  {
+                    "type": "series",
+                    "name": "nowyear"
+                  }
+                ]
+              },
+              {
+                "type": "op",
+                "name": "==",
+                "args": [
+                  {
+                    "type": "series",
+                    "name": "month"
+                  },
+                  {
+                    "type": "series",
+                    "name": "nowmonth"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "op",
+            "name": "==",
+            "args": [
+              {
+                "type": "series",
+                "name": "dayofmonth"
+              },
+              {
+                "type": "series",
+                "name": "nowdayofmonth"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "pine_timenow_moment_time_hour_and_minute",
+      "source": "time == nowtime && hour == nowhour && minute == nowminute",
+      "why": "The hour, the minute and the instant of the same moment. The moment itself, handed in, is held in both lanes by `tests/fixtures/ast/clock_moment_parity.json`.",
+      "ast": {
+        "type": "op",
+        "name": "&&",
+        "args": [
+          {
+            "type": "op",
+            "name": "&&",
+            "args": [
+              {
+                "type": "op",
+                "name": "==",
+                "args": [
+                  {
+                    "type": "series",
+                    "name": "time"
+                  },
+                  {
+                    "type": "series",
+                    "name": "nowtime"
+                  }
+                ]
+              },
+              {
+                "type": "op",
+                "name": "==",
+                "args": [
+                  {
+                    "type": "series",
+                    "name": "hour"
+                  },
+                  {
+                    "type": "series",
+                    "name": "nowhour"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "op",
+            "name": "==",
+            "args": [
+              {
+                "type": "series",
+                "name": "minute"
+              },
+              {
+                "type": "series",
+                "name": "nowminute"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "falling_close_3",
       "source": "falling(close, 3)",
       "why": "Vendor-Backed Unserved Builtins, Batch 1 -- covers falling, resolved by an INDEPENDENT real TradingView capture (not assumed by symmetry with rising) to strict monotone DECREASE over length+1 samples (closedTable.json::_functions_vendor_parity_resolutions.falling_resolution).",

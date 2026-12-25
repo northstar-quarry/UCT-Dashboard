@@ -641,8 +641,9 @@ def expected_wire_date():
     """The most recent ET trading day whose wire run should have landed.
 
     The wire lands ~7:35 AM ET on weekdays; give it until 9:30 AM ET before
-    expecting today's run. Weekends expect Friday's. (Holiday-naive: a market
-    holiday reads as one calendar day of 'stale' — acceptable.)
+    expecting today's run. Weekends and market holidays expect the last trading
+    day's: no wire runs on a holiday, so on Thanksgiving 2026 the watchdog paged
+    "MISSED its run" and members read 'stale' for a run that was never due.
 
     🔑 MOVED HERE FROM `engine_data._expected_wire_date` SO THERE IS ONE COPY.
     `/api/leadership` already judged staleness with this rule; the breadth and
@@ -652,11 +653,12 @@ def expected_wire_date():
     """
     from datetime import datetime as _dt, timedelta
     from zoneinfo import ZoneInfo
+    from api.services.session_calendar import is_trading_day
     now = _dt.now(ZoneInfo("America/New_York"))
     d = now.date()
     if now.weekday() < 5 and (now.hour, now.minute) < (9, 30):
         d = d - timedelta(days=1)
-    while d.weekday() >= 5:          # roll weekend back to Friday
+    while not is_trading_day(d):     # roll weekends and holidays back
         d = d - timedelta(days=1)
     return d
 

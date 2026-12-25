@@ -6,5 +6,5 @@
 .rowLabel { font-size: 12px; font-weight: 600; color: var(--text-muted); }
 .choices { display: flex; flex-wrap: wrap; gap: 6px; }
 .choice { min-width: var(--tap-min); padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; font: inherit; font-size: 13px; }
-.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); font-weight: 600; }
+.on { border-color: transparent; background: color-mix(in srgb, var(--text) 14%, transparent); font-weight: 600; box-shadow: inset 0 -2px 0 var(--ut-gold); }
 .words { margin: 0; font-size: 13px; }

@@ -21,6 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import coverage_map as cm  # noqa: E402  (the one authority for inventory, usage and data-limited items)
 import run_census  # noqa: E402  (the one authority for which reference examples are whole scripts)
+from api.services import pine_texts  # noqa: E402  (where a script's texts are, Pine v6 triple quotes too; cm put ROOT on the path)
 
 
 def write_json(path, obj):
@@ -474,51 +475,42 @@ def capture_source(path):
     return None
 
 
-def _split_args(text):
-    """Top-level comma split of one call's argument text."""
-    out, depth, cur, quote = [], 0, [], None
-    for ch in text:
-        if quote:
-            cur.append(ch)
-            if ch == quote:
-                quote = None
-            continue
-        if ch in "\"'":
-            quote = ch
-            cur.append(ch)
-        elif ch in "([":
+def _split_args(text, blanked):
+    """Top-level comma split of one call's argument text, read where it is code (``blanked``: ``text`` with its texts
+    blanked, the same length) and cut as written."""
+    out, depth, cur = [], 0, 0
+    for i, ch in enumerate(blanked):
+        if ch in "([":
             depth += 1
-            cur.append(ch)
         elif ch in ")]":
             depth -= 1
-            cur.append(ch)
         elif ch == "," and depth == 0:
-            out.append("".join(cur).strip())
-            cur = []
-        else:
-            cur.append(ch)
-    if "".join(cur).strip():
-        out.append("".join(cur).strip())
+            out.append(text[cur:i].strip())
+            cur = i + 1
+    if text[cur:].strip():
+        out.append(text[cur:].strip())
     return out
 
 
 def _plots_of(src):
-    """[(title, expression)] for every `plot(expr, title = "t")` / `plot(expr, "t")` call in a script."""
-    code, _strings = cm.strip_code(src)
+    """[(title, expression)] for every `plot(expr, title = "t")` / `plot(expr, "t")` call in a script: a call in a
+    comment or inside a text (a Pine v6 triple-quoted one over lines too) is not one."""
+    code = pine_texts.without_comments(src)
+    blanked = pine_texts.texts_blanked(code)
     out = []
-    for m in re.finditer(r"(?<![\w.])plot\s*\(", src):
+    for m in re.finditer(r"(?<![\w.])plot\s*\(", blanked):
         i, depth = m.end(), 1
-        while i < len(src) and depth:
-            depth += {"(": 1, ")": -1}.get(src[i], 0)
+        while i < len(blanked) and depth:
+            depth += {"(": 1, ")": -1}.get(blanked[i], 0)
             i += 1
-        args = _split_args(src[m.end():i - 1])
+        args = _split_args(code[m.end():i - 1], blanked[m.end():i - 1])
         if not args:
             continue
         title = None
         for a in args[1:]:
-            t = re.fullmatch(r"(?:title\s*=\s*)?[\"']([^\"']*)[\"']", a)
-            if t:
-                title = t.group(1)
+            t = pine_texts.text_value(re.sub(r"^\s*title\s*=\s*", "", a))
+            if t is not None and not re.search(r"[\"']", t):
+                title = t
                 break
         out.append((title, args[0]))
     return out
@@ -530,15 +522,17 @@ def compared_plot_items(src, uncompared_titles, inv, untitled_ok=False):
     plot with no readable title cannot be told apart from an uncompared one, so it credits nothing, unless the
     caller knows NO plot went uncompared (`untitled_ok`: a native capture with an empty `notCompared`)."""
     binds = {}
-    for line in src.splitlines():
-        t = re.match(r"^\s*\[([\w\s,]+)\]\s*=\s*(.+)$", line)
+    code = pine_texts.without_comments(src.replace("\r\n", "\n").replace("\r", "\n"))
+    # a line is read where it is code (a line inside a text is blank there) and its value cut as written
+    for line, blank in zip(code.split("\n"), pine_texts.texts_blanked(code).split("\n")):
+        t = re.match(r"^\s*\[([\w\s,]+)\]\s*=\s*(.+)$", blank)
         if t:
             for nm in re.findall(r"\w+", t.group(1)):
-                binds[nm] = t.group(2)
+                binds[nm] = line[t.start(2):t.end(2)]
             continue
-        b = re.match(r"^\s*(?:var\s+|varip\s+)?(?:(?:float|int|bool|string|color)\s+)?([A-Za-z_]\w*)\s*=(?!=)\s*(.+)$", line)
+        b = re.match(r"^\s*(?:var\s+|varip\s+)?(?:(?:float|int|bool|string|color)\s+)?([A-Za-z_]\w*)\s*=(?!=)\s*(.+)$", blank)
         if b:
-            binds[b.group(1)] = b.group(2)
+            binds[b.group(1)] = line[b.start(2):b.end(2)]
     texts = []
     for title, expr in _plots_of(src):
         if (title is None and not untitled_ok) or title in uncompared_titles:

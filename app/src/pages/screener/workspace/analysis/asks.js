@@ -1,13 +1,16 @@
 // What each analysis widget asks about its list, what it is set to, and what a press in one leaves on the list.
 // Pure: options in, plain objects out. The server's side of it is api/services/screener/analysis.py.
 import { bothEnds, ruleOf } from '../ranges'
-import { COMPARE, GROUPS, HEAT, NUMBERS, PLOT, SPREAD } from '../widgetTypes'
+import { COMPARE, DAYS, GROUPS, HEAT, NUMBERS, PLOT, SPREAD } from '../widgetTypes'
 import { isList, labelOf, midLabel, sayTick, sayValue, wordOf } from './fields'
 
 // Most traded first, for the pictures that hold only so many.
 export const EVERY_STOCK = Object.freeze({ filters: Object.freeze([]), sort: Object.freeze({ key: 'dollar_vol_30d', dir: 'desc' }) })
 export const STATS = Object.freeze([['count', 'How many'], ['avg', 'Average'], ['median', 'Median'], ['share', 'Share that are'], ['max', 'Highest'], ['min', 'Lowest'], ['sum', 'Total']])
 export const MAX_FIGURES = 6
+// How far back the days go, in sessions: the server's own (match_days.LOOKS), held together by tests/test_screener_match_days.py.
+export const LOOKS = Object.freeze([[21, '1 month'], [63, '3 months'], [126, '6 months'], [252, '1 year']])
+export const DAY_SHOWS = Object.freeze([['found', 'Stocks found'], ['moves', 'New and gone']])
 const MEASURES = STATS.map(([k]) => k)
 /** The kind of field a statistic is about; null for a count, which is about none. */
 export const typeFor = stat => (stat === 'count' || stat === 'of_all' ? null : stat === 'share' ? 'bool' : 'range')
@@ -21,6 +24,7 @@ export const DEFAULTS = Object.freeze({
   [PLOT]: { x: 'dist_52w_high_pct', y: 'rs_rank', size: null },
   [COMPARE]: { with: null },
   [HEAT]: { by: 'sector', size: 'market_cap', tint: 'chg_pct_1d' },
+  [DAYS]: { look: 63 },
 })
 
 const text = v => (typeof v === 'string' && v ? v : null)
@@ -30,6 +34,7 @@ const measure = m => {
   return typeFor(stat) && !field ? { stat: 'count', field: null } : { stat, field: field || null }
 }
 const DO = Object.fromEntries(STATS)
+export const wordIn = (pairs, key) => pairs.find(([k]) => k === key)?.[1]
 export const nameIn = (fields, key) => labelOf(fields.of(key) || { key })
 /** "Average change today", "Above 50-day avg" (a share says its own yes), "Stocks". */
 export const sayMeasure = (fields, { stat, field }) => (stat === 'count' ? 'Stocks' : stat === 'of_all' ? 'Share of the group' : stat === 'share' ? nameIn(fields, field) : `${DO[stat]} ${midLabel(nameIn(fields, field))}`)
@@ -42,6 +47,7 @@ export function sayWidget(type, opts, fields) {
     [SPREAD]: () => nameIn(fields, o.field),
     [PLOT]: () => `${nameIn(fields, o.x)} across, ${mid(o.y)} up${o.size ? `, sized by ${mid(o.size)}` : ''}`,
     [HEAT]: () => `${o.by ? `By ${mid(o.by)}` : 'In one group'}, ${o.size ? `sized by ${mid(o.size)}` : 'all the same size'}, colored by ${mid(o.tint)}`,
+    [DAYS]: () => `${o.show === 'moves' ? 'The stocks new and gone' : 'How many stocks it found'} each day, ${wordIn(LOOKS, o.look)} back`,
     [COMPARE]: () => (o.with ? `Next to ${o.with.name}` : 'The second screen is chosen on the widget'),
   }[type]?.() || null
 }
@@ -56,6 +62,8 @@ export function shownBy(type, opts) {
   if (type === SPREAD) return { field: text(o.field) || d.field }
   if (type === PLOT) return { x: text(o.x) || d.x, y: text(o.y) || d.y, size: text(o.size) }
   if (type === HEAT) return { by: o.by === 'none' ? null : text(o.by) || d.by, size: o.size === 'none' ? null : text(o.size) || d.size, tint: text(o.tint) || d.tint }
+  // Without a choice of its own it shows what the screen can tell: one cut to its best 50 finds 50 every day.
+  if (type === DAYS) return { look: LOOKS.some(([n]) => n === o.look) ? o.look : d.look, show: DAY_SHOWS.some(([k]) => k === o.show) ? o.show : null }
   return { with: o.with && typeof o.with === 'object' ? o.with : null }
 }
 
@@ -74,6 +82,8 @@ export const askSpread = (spec, { field }, bins) => ({ kind: 'spread', spec, fie
 export const MOST_DOTS = 600, MOST_TILES = 300
 /** `size`: the field that sets how big each one is drawn. When not all fit, the largest are the ones drawn. */
 export const askPoints = (spec, fields, limit, size = null) => ({ kind: 'points', spec, fields, limit, ...(size ? { largest: size } : {}) })
+/** A day is of the whole screen, as the list on that day is: not of what is on show of it. Its order does not change which stocks it finds, so another order asks nothing. */
+export const askDays = ({ filters, logic, rank }, look) => ({ kind: 'days', spec: { filters, ...(logic ? { logic } : {}), ...(rank ? { rank } : {}) }, days: look })
 export const askCompare = (spec, other) => ({ kind: 'compare', spec, other })
 
 /** colour -> the fields its Spread widgets read off the selected stock, as text: the list on that colour reads them
@@ -157,6 +167,8 @@ export function optionsFrom(type, plan, about, fields) {
     [PLOT]: () => (numbers.length > 1 ? { x: numbers[0], y: numbers[1], ...(numbers[2] ? { size: numbers[2] } : {}) } : numbers.length ? { y: numbers[0] } : {}),
     // Named in the order of its description: the size, then the color. One alone is a size when it is an amount of money.
     [HEAT]: () => { const [size, tint] = numbers.length > 1 || fields.of(numbers[0])?.unit === '$' ? numbers : [null, numbers[0]]; return { ...by, ...(size ? { size } : {}), ...(tint ? { tint } : {}) } },
+    // The length that holds as many days as were asked for, give or take a holiday.
+    [DAYS]: () => ({ ...(plan.past_days ? { look: (LOOKS.find(([n]) => n >= plan.past_days * 0.95) || LOOKS.at(-1))[0] } : {}), ...(plan.changes ? { show: 'moves' } : {}) }),
     // Two names: the first next to the second. One, or stocks in words: next to the list in use.
     [COMPARE]: () => (plan.named?.length > 1 ? { of: plan.named[0], with: plan.named[1] } : about ? { with: about } : {}),
   }[type]

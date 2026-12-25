@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, act, waitFor } from '@testing-library/react'
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
+import { fireEvent, render, screen, act, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import CompassChat from './CompassChat'
 
@@ -153,7 +153,7 @@ describe('CompassChat', () => {
     try {
       window.matchMedia = at(false)
       const { unmount } = render(<CompassChat accountId="acc1" />)
-      expect(screen.getByLabelText('Message Compass').getAttribute('placeholder')).toBe('Type to Compass… (Cmd+Enter to send)')
+      expect(screen.getByLabelText('Message Compass').getAttribute('placeholder')).toBe('Type to Compass… (Ctrl+Enter to send)')
       unmount()
       window.matchMedia = at(true)
       render(<CompassChat accountId="acc1" />)
@@ -176,10 +176,58 @@ describe('CompassChat', () => {
       expect(screen.getByLabelText('Message Compass').getAttribute('placeholder')).toBe('Type to Compass…')
       await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true })) })
       // The hook reads <html data-hw-keyboard> through a MutationObserver (its records arrive as a microtask).
-      await waitFor(() => expect(screen.getByLabelText('Message Compass').getAttribute('placeholder')).toBe('Type to Compass… (Cmd+Enter to send)'))
+      await waitFor(() => expect(screen.getByLabelText('Message Compass').getAttribute('placeholder')).toBe('Type to Compass… (Ctrl+Enter to send)'))
     } finally {
       window.matchMedia = real
       __resetHardwareKeyboardForTest()
     }
+  })
+})
+
+describe('the end of the conversation stays in view', () => {
+  // jsdom lays nothing out: the box is 300 tall and its content as tall as `tall` says.
+  let tall = 900
+  const box = (c) => [...c.querySelectorAll('div')].find((n) => n.style.overflowY === 'auto')
+  const say = (over) => useJ2CoachChat.mockReturnValue(_hookReturn(over))
+  const m = (n) => Array.from({ length: n }, (_, i) => ({ id: `m${i}`, role: i % 2 ? 'assistant' : 'user', content: `line ${i}` }))
+  beforeEach(() => {
+    tall = 900
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => tall)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => 300)
+  })
+  afterEach(() => vi.restoreAllMocks())
+  const scrollTo = (el, y) => { el.scrollTop = y; fireEvent.scroll(el) }
+
+  it('opens on the newest message, and a long answer is followed', () => {
+    say({ messages: m(4) })
+    const { container, rerender } = render(<CompassChat accountId="acc1" />)
+    expect(box(container).scrollTop).toBe(900)
+    scrollTo(box(container), 600); tall = 1600; say({ messages: m(5) }); rerender(<CompassChat accountId="acc1" />)
+    expect(box(container).scrollTop).toBe(1600)
+  })
+  it('a member reading further up is left there, until they send something', async () => {
+    say({ messages: m(4) })
+    const { container, rerender } = render(<CompassChat accountId="acc1" />)
+    scrollTo(box(container), 100); tall = 1200; say({ messages: m(5) }); rerender(<CompassChat accountId="acc1" />)
+    expect(box(container).scrollTop).toBe(100)
+    const user = userEvent.setup()
+    await user.type(screen.getByRole('textbox'), 'And tomorrow?'); await user.click(screen.getByRole('button', { name: /^Send$/ }))
+    tall = 1300; say({ messages: m(6) }); rerender(<CompassChat accountId="acc1" />)
+    expect(box(container).scrollTop).toBe(1300)
+  })
+  it('a question that needs an answer is always brought into view, with its buttons', () => {
+    say({ messages: m(4) })
+    const { container, rerender } = render(<CompassChat accountId="acc1" />)
+    scrollTo(box(container), 100); tall = 1100
+    say({ messages: m(4), pendingAction: { message_id: 'm', tool_call_id: 't', name: 'x', preview: { narration: 'Raise the limit', confirm_label: 'Raise it', elevated: true } } })
+    rerender(<CompassChat accountId="acc1" />)
+    expect(box(container).scrollTop).toBe(1100)
+    expect(screen.getByRole('button', { name: 'Raise it' })).toHaveAttribute('data-main', 'danger')
+    expect(screen.getByRole('button', { name: 'Not now' })).toBeInTheDocument()
+  })
+  it('the starter questions are not scrolled past', () => {
+    say({})
+    const { container } = render(<CompassChat accountId="acc1" />)
+    expect(box(container).scrollTop).toBe(0)
   })
 })

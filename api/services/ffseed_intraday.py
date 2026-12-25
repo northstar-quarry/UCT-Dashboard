@@ -677,6 +677,27 @@ def spans_enabled() -> bool:
     return os.environ.get("FFSEED_INTRADAY_SPANS", "0").strip() == "1"
 
 
+#: ---- THIN HOLES (2026-12-24, FFSEED_SPAN_THIN_HOLES=1; dark by default) ------------------------------------------------
+#: WHY. The hole rule above (`traded_gap_end`) reads EVERY day the store's daily shows volume on as traded. Measured on the
+#: worker for build 20261224T0754Z (the first night of SPANS): of the ext packs' short copies with no whole-series name, 1,168
+#: of 1,175 at 5m, 1,169 of 1,460 at 15m and ~1,100 of 1,636 at 60m were still CUT, nearly all with a span that starts AT the
+#: cut (span_hole: 958 of the 3,000 re-asks at 5m, 573 at 15m). Sampled (129 / 132 / 135 of them): 81-97 a timeframe hold
+#: no hole but days whose daily shows UNDER the thin-day limit (`thin_day_shares`, 1,000 shares: odd lots, prints the
+#: vendor's intraday aggregates do not carry; AAEQ 5m: 9-, 10-, 12-share days), and only 4-11 a heavier one. The same limit
+#: already proves a session quiet (A THIN DAY, `thin_day`): a day under it with no intraday bar is the vendor's normal
+#: answer, not a failure to aggregate. The server's own full fetch notes its span with no hole rule at all
+#: (`bars_fetch._note_fetch_span`), so such a copy, uncut, is what the server's chart already shows.
+#: WHAT. Armed, a gap whose traded days are ALL under the thin-day limit is not a hole: the span stands as asked. A gap
+#: holding one day at or over the limit is a hole exactly as before. `span_thin` counts the spans this rule let stand
+#: further back than the old rule would have. Nothing here names a copy whole: an uncut copy is named only by the
+#: existing proofs (`whole_series`: REACH / LISTING, `bars_fetch.series_from`), and a copy holding 600 rows needs none.
+#: A thin-day limit of 0 (FFSEED_THIN_DAY_SHARES=0) turns this off too. Rollback: unset it; the spans it let stand are
+#: provider facts, dropped with BARS_PROVEN_SPAN_IGNORE_TFS=5,15,30,60 if ever needed.
+def span_thin_holes_enabled() -> bool:
+    """THIN HOLES (above): dark unless FFSEED_SPAN_THIN_HOLES=1."""
+    return os.environ.get("FFSEED_SPAN_THIN_HOLES", "0").strip() == "1"
+
+
 def span_asks_per_night() -> int:
     """The span re-asks a pass makes per provider timeframe (FFSEED_INTRADAY_SPAN_ASKS, default 3000; 0: none)."""
     return max(0, _int_env("FFSEED_INTRADAY_SPAN_ASKS", 3000))
@@ -731,12 +752,14 @@ def covered(spans: Iterable[Tuple[int, int]], lo: int, hi: int) -> bool:
     return any(int(a) <= int(lo) and int(hi) <= int(b) for a, b in spans or ())
 
 
-def _daily_traded(sym: str, a: date, b: date) -> list:
-    """The ET days in [a, b] on which the store's DAILY of `sym` has a bar with volume (the vendor's own daily)."""
+def _daily_traded(sym: str, a: date, b: date, min_shares: int = 0) -> list:
+    """The ET days in [a, b] on which the store's DAILY of `sym` has a bar with volume (the vendor's own daily); with
+    `min_shares`, only the days of at least that many shares (THIN HOLES)."""
     from api.services import bars_sqlite
     lo, hi = int(a.strftime("%Y%m%d")), int(b.strftime("%Y%m%d"))
     return [date(int(t) // 10000, int(t) // 100 % 100, int(t) % 100) for (t,) in bars_sqlite._conn().execute(
-        "SELECT ts FROM ohlcv WHERE ticker=? AND tf='D' AND ts>=? AND ts<=? AND v>0", (str(sym).upper(), lo, hi))]
+        "SELECT ts FROM ohlcv WHERE ticker=? AND tf='D' AND ts>=? AND ts<=? AND v>0 AND v>=?",
+        (str(sym).upper(), lo, hi, max(0, int(min_shares))))]
 
 
 def traded_gap_end(lo: int, hi: int, held: Iterable[int], traded: Iterable[date]) -> Optional[int]:
@@ -913,7 +936,9 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                      proven: Callable[[str, str], list] = None,
                      note_span: Callable[[str, str, int, int], None] = None,
                      split_listed: Callable[[str, date, date], bool] = None,
-                     daily_traded: Callable[[str, date, date], list] = None) -> dict:
+                     daily_traded: Callable[[str, date, date], list] = None,
+                     thin_holes: Optional[bool] = None,
+                     daily_heavy: Callable[[str, date, date], list] = None) -> dict:
     """Bring every universe symbol's 5m / 15m / 30m / 60m for `asof` to completeness and record the proof.
     Never raises for a symbol. Returns the pass's stats; `requests` is the provider calls made, and
     `skipped` (with nothing fetched and nothing proved) says why the pass could not run now.
@@ -922,7 +947,9 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     `reask`: symbols whose as-of session is asked again though this pass already proved it (the pre-open re-read,
     `ffseed_preopen`: late prints reported after the night's read; `reask` counts them). Proven by the same rules; an
     answer the rules turn down writes nothing, so the proof the series had stands.
-    `spans` (default `spans_enabled()`): SPANS, above (the other new arguments are its reads and its write, for tests)."""
+    `spans` (default `spans_enabled()`): SPANS, above (the other new arguments are its reads and its write, for tests).
+    `thin_holes` (default `span_thin_holes_enabled()`): THIN HOLES, above; `daily_heavy` its read (the daily's days at or
+    over the thin-day limit), for tests."""
     fetch, derive, store = fetch or _fetch, derive or _derive, store or _store
     rev, last_ts, day_tail = rev or _store_rev, last_ts or _stored_last_ts, day_tail or _stored_day_tail
     seal_checked = seal_checked or _seal_checked
@@ -951,6 +978,11 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     spans_on = spans_enabled() if spans is None else bool(spans)
     if spans_on:
         counters += ("span_ask", "span_budget", "span_basis", "spanned", "span_unproven", "span_incomplete", "span_hole")
+    # THIN HOLES (above): only with SPANS, and only while the thin-day limit is on
+    thin_cap = thin_day_shares()
+    thin_holes_on = spans_on and thin_cap > 0 and (span_thin_holes_enabled() if thin_holes is None else bool(thin_holes))
+    if thin_holes_on:
+        counters += ("span_thin",)
     span_floor = span_floor or span_floor_ts
     held_keys = held_keys or _held_keys
     first_ts = first_ts or _first_ts
@@ -958,6 +990,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     note_span = note_span or _note_span
     split_listed = split_listed or (lambda s, a, b: split_in_window(s, a, b, on_error=True))
     daily_traded = daily_traded or _daily_traded
+    daily_heavy = daily_heavy or (lambda s, a, b: _daily_traded(s, a, b, min_shares=thin_cap))
     if reread is None:
         from api.services import ffseed_eth
         reread = ffseed_eth.reread_symbols(asof)
@@ -1111,6 +1144,12 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 bump(tf, "span_unproven")
                 return None
             cut = traded_gap_end(lo, hi, held, daily_traded(sym, _et_day(lo), _et_day(hi)))
+            if cut is not None and thin_holes_on:
+                # THIN HOLES (above): a gap only days under the thin-day limit traded in is no hole
+                thin_cut = traded_gap_end(lo, hi, held, daily_heavy(sym, _et_day(lo), _et_day(hi)))
+                if thin_cut != cut:
+                    bump(tf, "span_thin")
+                    cut = thin_cut
             if cut is not None:
                 bump(tf, "span_hole")
                 lo = cut

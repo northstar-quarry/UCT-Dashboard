@@ -113,8 +113,10 @@ export const FAMILIES = Object.freeze([
     exact: ['pine:declaration-strategy'],
     prefix: ['pine:strategy-', 'runtime:strategy-'],
     label: 'Strategy orders and backtests',
-    why: 'Strategy orders, fills and the backtest do not run here yet. The plots in a strategy can '
-      + 'still be drawn.',
+    // (2026-12-24) a member's own strategy is backtested here (`strategy-decl` is admitted; engine 150 runs strategies
+    // that read weeks, months, `barstate.*`, `timenow` and `varip`), so the family names the part, never the whole backtest
+    why: 'This strategy uses an order, a broker setting or a part of its trade report that the backtest here does not '
+      + 'run exactly as TradingView does yet, so that part is withheld. The plots in a strategy can still be drawn.',
   },
   {
     id: 'shape',
@@ -180,7 +182,9 @@ export const FAMILIES = Object.freeze([
       'runtime:tuple', 'runtime:prop'],
     prefix: ['pine:vector', 'runtime:udt'],
     label: 'Arrays, maps and custom types',
-    why: 'Collections and custom types are not computed here yet.',
+    // (2026-12-24) arrays, matrices (engine 133) and maps (engine 145) are computed for a member's own script: the
+    // family names the one operation left, as `memberPane/decisiveReason.js` does for `runtime:array`
+    why: 'This uses an array, matrix, map or custom-type operation that is not computed here yet.',
   },
   {
     id: 'function',

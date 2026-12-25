@@ -68,7 +68,7 @@
       "guard": "api/services/split_auto.py::_alert::<computed>::<computed>",
       "in_population": true,
       "audit_rows": [],
-      "what_the_guard_decides": "Whether the split check (bars-api and worker, 2026-12-10) raises its one operator alert a night: a stored series still on a split's old scale, one found wrong after its first day, or an unreadable split list; only once the pass is done or in its last hour, and only for a name not already told that night. `critical` while it writes, `warning` (no page) in dry mode.",
+      "what_the_guard_decides": "Whether the split check (bars-api and worker, 2026-12-10) raises its one operator alert a night: a stored series still on a split's old scale, one found wrong after its first day, or an unreadable split list; only once the pass is done or in its last hour, and only for a name not already told that night nor, for the same split and reason, in the last 7 days (TELL_AGAIN_DAYS, 2026-12-24). `critical` while it writes, `warning` (no page) in dry mode.",
       "predicate": {
         "file": "api/services/split_auto.py",
         "scope": "_alert",
@@ -77,7 +77,7 @@
       },
       "observed_by": [
         "tests/test_split_auto.py::test_a_missed_split_repaired_late_raises_one_alert",
-        "tests/test_split_auto.py::test_a_split_it_cannot_apply_raises_one_alert_a_night",
+        "tests/test_split_auto.py::test_a_split_it_cannot_apply_raises_one_alert_and_again_after_a_week",
         "tests/test_split_auto.py::test_a_split_repaired_on_its_own_day_is_not_an_alert"
       ],
       "proof": {

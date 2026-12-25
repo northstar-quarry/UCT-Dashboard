@@ -3,7 +3,7 @@
  *
  * The trust surface's smallest unit: it tells you how fresh the broker data is
  * and lets you force a re-sync in one tap. Reads the SAME `/api/j2/broker/status`
- * data the Sync Trust Center + Open Positions bar already use (no new poller —
+ * data the Sync Trust Center + Open positions bar already use (no new poller —
  * SWR dedups the shared key), and fires the SAME manual-sync call.
  *
  * Broker accounts ONLY: self-hides (renders null) when there is no broker
