@@ -2250,7 +2250,7 @@ def _nightly_shortfall(stats: dict):
     current = sb.get("current_rows")
     if sb.get("error"):
         return f"the settled bars for {sb.get('session')} could not be fetched ({sb['error']})"
-    if current is not None and built and current < built * NIGHTLY_CURRENT_SHARE:
+    if current is not None and built and current + _quiet_rows(sb) < built * NIGHTLY_CURRENT_SHARE:
         return (f"only {current:,} of {built:,} rows end on the last session "
                 f"({sb.get('session')}); the rest were built on older prices")
     return None
@@ -2260,6 +2260,20 @@ def _nightly_shortfall(stats: dict):
 #: delistings inside the stale window and names the grouped frame does not carry
 #: legitimately fall short; measured below 1% on 2026-10-16 once caught up.
 NIGHTLY_CURRENT_SHARE = 0.95
+#: The session's frame must be at least this share of the largest earlier one before a name it lacks counts as not traded.
+NIGHTLY_WHOLE_FRAME_SHARE = 0.9
+
+
+def _quiet_rows(sb: dict) -> int:
+    """Rows as current as they can be: their stored newest bar is the settled one, and no later frame holds a trade
+    (`catchup_outcome` "no_trades"). Christmas Eve 2026, a half day: 10,634 of 11,219 rows ended on the session (94.8%)
+    and 202 more had not traded, so a good build was called stale and the day's record was not kept. A cut-off frame lacks
+    names that did trade, so it proves nothing: 0 unless the session's frame is whole beside the earlier ones."""
+    caught = sb.get("catchup") or {}
+    sizes = [n for n in (caught.get("frames") or {}).values() if isinstance(n, int)]
+    if not sizes or (sb.get("fetched") or 0) < max(sizes) * NIGHTLY_WHOLE_FRAME_SHARE:
+        return 0
+    return int(caught.get("no_trades") or 0)
 
 
 def _alert_if_nightly_short(stats: dict) -> None:
