@@ -241,7 +241,8 @@ jobs:
     needs: app-src-plan
     if: needs.app-src-plan.outputs.count != '0'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # (all 440 rails, as when this file changes, took 12 to over 20 minutes a shard on 2026-12-25)
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
