@@ -1802,7 +1802,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   const otherSymbolRows = runHalf && runHalf.runtimeObjects ? runHalf.otherSymbols
     : (Array.isArray(t.otherSymbols) ? t.otherSymbols : [])
   // ⭐⭐ ENGINE 155 — and the intraday bars either half reads (`lowerTfOfRun`)
-  const lowerTfRows = runHalf && runHalf.runtimeObjects ? { lowerTf: runHalf.lowerTf, lowerTfBySetting: runHalf.lowerTfBySetting } : { lowerTf: t.lowerTf }
+  const lowerTfRows = runHalf && runHalf.runtimeObjects ? { lowerTf: runHalf.lowerTf, lowerTfOther: runHalf.lowerTfOther, lowerTfBySetting: runHalf.lowerTfBySetting } : { lowerTf: t.lowerTf }
   if (runHalf && runHalf.runtimeObjects) {
     definition.compute = { ...definition.compute, runtimeObjects: runHalf.runtimeObjects }
     // the document's own script, by hash: what the bind and the store check the run half against
@@ -2029,6 +2029,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     // for every script that reads none, so no other document changes and no
     // other chart fetches anything.
     ...(Array.isArray(lowerTfRows.lowerTf) && lowerTfRows.lowerTf.length ? { lowerTf: lowerTfRows.lowerTf } : {}),
+    ...(lowerTfRows.lowerTfOther ? { lowerTfOther: lowerTfRows.lowerTfOther } : {}),
     ...(lowerTfRows.lowerTfBySetting ? { lowerTfBySetting: true } : {}),
     // ⭐⭐ e95 unit 2b — the knob arms the translation refused (`pine.js::Resolver.refusedArmLeaf`), each quoted by the
     // bind when a member's setting picks it (`engine/knobBind.js::armRefusalOfTree`): a `refusedArm(k)` leaf is entry
@@ -2600,6 +2601,7 @@ function withoutRunHalf(definition, t) {
   if (Array.isArray(t.lowerTf) && t.lowerTf.length) meta.lowerTf = t.lowerTf
   else delete meta.lowerTf
   delete meta.lowerTfBySetting
+  delete meta.lowerTfOther
   return { ...definition, compute, meta }
 }
 /** ⭐ ENGINE 130 — keeps every note but the ones naming a symbol only the run half reads. */
@@ -3224,12 +3226,18 @@ function otherSymbolsOfRun(t, targets) {
 
 /** ⭐⭐ ENGINE 155 — THE INTRADAY BARS A RUN READS, for the chart to fetch (`engine/lowerTf.js::lowerTfWindowsNeeded`): the host translation's
  *  own codes, and each list of lower bars or read below the chart the run lowered (`requestTargets`). `lowerTfBySetting`: the run asks
- *  for a timeframe and the script has settings, so a member's own choice of one may name other bars. Both absent otherwise. */
+ *  for a timeframe and the script has settings, so a member's own choice of one may name other bars. `lowerTfOther`: another symbol's,
+ *  `"SPY@60"` each. All absent otherwise. */
 export function lowerTfOfRun(t, targets) {
   const codes = new Set((Array.isArray(t && t.lowerTf) ? t.lowerTf : []).map(String))
   const asked = (targets || []).filter(Boolean)
-  for (const r of asked) if (r.list === true && r.code !== null && r.code !== undefined && lowerTfSourceOf(String(r.code))) codes.add(String(r.code))
-  return { ...(codes.size ? { lowerTf: [...codes].sort((a, b) => Number(a) - Number(b)) } : {}), ...(asked.length && lowerTfServingEnabled() ? { lowerTfBySetting: true } : {}) }
+  const others = new Set()
+  for (const r of asked) {
+    if (r.list !== true || r.code === null || r.code === undefined || !lowerTfSourceOf(String(r.code))) continue
+    if (r.ticker) others.add(`${String(r.ticker).trim().toUpperCase()}@${r.code}`)
+    else codes.add(String(r.code))
+  }
+  return { ...(others.size ? { lowerTfOther: [...others].sort() } : {}), ...(codes.size ? { lowerTf: [...codes].sort((a, b) => Number(a) - Number(b)) } : {}), ...(asked.length && lowerTfServingEnabled() ? { lowerTfBySetting: true } : {}) }
 }
 
 function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null, routed = true, no, drawnBecause = null, ignoreHeld = false }) {

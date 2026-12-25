@@ -75,7 +75,7 @@ import { interpret, POINTWISE_FOR_PARITY, FINITE_WINDOW, CARRIED, TableRefusal, 
   STOCH_FLAT_WINDOW, STOCH_LEFT_EDGE, RCI_LEFT_EDGE, PERCENTILE_LEFT_EDGE, BOOL_NA_UNWITNESSED, TIE_UNWITNESSED, TF_RESAMPLABLE, isPineIntradayHtfCode as isIntradayHtfCode,
   VWAP_BEFORE_FIRST_ANCHOR } from './interpret.js'
 import { bindConstsFor, foldBound, foldScalar, NotFoldable, otherSymbolConsts, symbolConstsWithin } from './bind.js'
-import { LOWER_TF_REFUSAL, LOWER_TF_VOLUME_DEFINITION, isLowerTfRequest, lowerTfListPlace, lowerTfListRefusal, lowerTfRefusal } from '../lowerTf.js'
+import { LOWER_TF_REFUSAL, LOWER_TF_VOLUME_DEFINITION, isLowerTfRequest, LOWER_TF_OTHERS_MAX, lowerTfListPlace, lowerTfListRefusal, lowerTfRefusal } from '../lowerTf.js'
 import { lowerTfServingEnabled, lowerTfVolumeUnproven } from '../lowerTfServing.js'
 import { lowerTfSeriesUnproven } from '../lowerTfProven.js'
 import {
@@ -11201,6 +11201,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   /** The most values one such call may hand back, as a tuple request's (Pine's own limit is 127). */
   const LIST_MAX_PARTS = 127
+  /** The other symbols whose intraday bars the script reads. */
+  const intradayOthers = new Set()
   const admitListRequest = (node, scope, callerOpts) => {
     const at = locate(node.tok)
     const stop = (code, why, params = []) => {
@@ -11283,7 +11285,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const inside = at2.type === 'call' && at2.args && at2.args.length ? argNode(at2.args[0]) : null
       return at2.type !== 'call' ? name : inside ? builtBy(inside, depth + 1) : null
     }
-    const session = ownSymbol ? reads(() => builtBy(symNode)) : null
+    const session = reads(() => builtBy(symNode))
     const pick = (callerOpts && callerOpts.pick) || null
     // (inside another request the bars around it are that request's: `hist-check-643`)
     const longAround = inRequestValue && regionPeriod !== null && !/^\d+$/.test(regionPeriod)
@@ -11292,8 +11294,18 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       stop(LOWER_TF_REFUSAL.EXPRESSION, `a list of ${code === regionPeriod || isOwn ? 'the bars of the request it is asked for in, one by one,' : `\`${code}\` bars inside another request`
       } has not been read on TradingView`)
     }
+    // ⭐⭐⭐ ENGINE 155 — ANOTHER SYMBOL'S BARS INSIDE A DAY, by the rules of this one's (`hist-check-657`, `-658`: AMEX:SPY's hours and four
+    // hours on NYSE:RDDT 1D, every one of 694 days)
+    const named = ownSymbol || base !== 'D' || inRequestValue || lowerTfListPlace(code, base) !== 'below' || tfReachesSlot(symNode, scope) ? null
+      : reads(() => reader.otherSymbolOf(symNode))
+    if (named) {
+      intradayOthers.add(named.ticker)
+      if (intradayOthers.size > LOWER_TF_OTHERS_MAX) {
+        stop(LOWER_TF_REFUSAL.OTHER_SYMBOLS, `this script reads the bars inside a day of more than ${LOWER_TF_OTHERS_MAX} other symbols, more than this chart loads at once`)
+      }
+    }
     const no = (pick ? lowerTfRefusal : lowerTfListRefusal)({ code, base, ignoreInvalid, session,
-      other: ownSymbol ? null : (symNode.type === 'string' ? String(symNode.value) : 'this symbol') })
+      other: ownSymbol || named ? null : (symNode.type === 'string' ? String(symNode.value) : 'this symbol') })
     if (no) stop(no.code, no.why, sent)
     const unread = unreadInList(valueNode)
     if (unread && pick) return null   // (the request's own refusal, below)
@@ -11327,7 +11339,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     const call = { type: 'call', name: node.name, tok: node.tok, args: [symNode, tfNode, valueNode].map((value) => ({ name: null, value })) }
     return admitRequest(call, scope, { ...callerOpts, pick: null, list: { stop, own, code, pick,
-      target: { own: true, other: null, venue: null, code: own ? null : code, live: false } } })
+      target: { own: named ? null : true, other: named ? named.ticker : null, venue: named ? named.venue : null, code: own ? null : code, live: false } } })
   }
   /** ⛔ What a list's region reads, asked of the region AS BUILT, so a function's own lines count too. The same questions,
    *  in the same order, as a plain read below the chart (`pine.js::lowerTfChildRefusal`). */
@@ -11637,8 +11649,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const aheadOf = () => {
       const ahead = node.args.find((x) => x && x.name === 'lookahead') || (positional.length > 4 ? { value: argOf(positional[4]) } : null)
       const read = ahead ? constValueOf(argOf(ahead), scope) : { value: pineV1 || pineVersion === 1 || pineVersion === 2 ? 1 : 0 }
-      const named = ahead && argOf(ahead) && argOf(ahead).type === 'name' ? { 'barmerge.lookahead_on': 1, 'barmerge.lookahead_off': 0 }[argOf(ahead).name] : undefined
-      return named !== undefined ? named : read ? read.value : null
+      const words = { 'barmerge.lookahead_on': 1, 'barmerge.lookahead_off': 0 }
+      const named = (n) => (n && n.type === 'name' && Object.hasOwn(words, n.name) ? words[n.name] : null)
+      const said = ahead ? named(argOf(ahead)) : null
+      if (said !== null || read) return said !== null ? said : read.value
+      // ⭐⭐ ENGINE 155 — or a name for one of the two, chosen by a setting or handed to this function: `lh = live ? barmerge.lookahead_on : …`
+      return named(settledArg(settledRequestWord(argOf(ahead), scope, true), scope))
     }
     // (the chart's own period inside another: the host's reading says nothing of look-ahead there, where it changes nothing)
     const nestedAhead = nested && !list ? aheadOf() : 0
@@ -11749,11 +11765,18 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       try { text = targetReader.timeframeLiteralOf(argOf(positional[1]), 0, targetReader.requestTimeframeReach()) } catch { return null }
       return /^[1-9][0-9]{0,3}$/.test(String(text).trim()) ? { ...asked, code: String(text).trim() } : null
     })()
-    if (below && below.code && !below.other && isLowerTfRequest(below.code, lanePeriod)) {
+    if (below && below.code && isLowerTfRequest(below.code, lanePeriod)) {
       const on = aheadOf()
       if (on === 0 || (on === 1 && (!gapped || gapsOff))) {
         const one = admitListRequest({ ...node, args: positional.slice(0, 3) }, scope, { ...callerOpts, pick: on ? 'first' : 'last' })
         if (one !== null) return one
+      }
+      // (a function of the script's that is handed the choice: one of its own for each call, as for the symbol and the timeframe)
+      const handed = [3, 4].flatMap((k) => (positional[k] ? ownParamsIn(argOf(positional[k]), scope) : []))
+      if (handed.length) {
+        const err = new RuntimeRefusal(LOWER_TF_REFUSAL.LOOKAHEAD, 'whether this read of the bars inside a day looks ahead has to be fixed before the first bar', at)
+        err.requestParams = handed
+        throw err
       }
     }
     if (lowerDecline) {

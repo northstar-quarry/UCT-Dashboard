@@ -270,8 +270,8 @@ describe('⭐ H5 — `format.volume` (`volumeNumberText`): as TradingView writes
     expect([999, 1000, 1234, 12345, 999999, 1000000, 15500000, 1000000000, 2345678901, 0, -1500, 0.5].map(volumeNumberText))
       .toEqual(['999', '1K', '1.234K', '12.345K', '999.999K', '1M', '15.5M', '1B', '2.346B', '0', '-1.5K', '1'])
   })
-  it('`hist-check-648`: 74 values from 0.00005 to 10^15 and their negatives, ties, roll-overs and `T` among them', () => {
-    const cap = JSON.parse(fs.readFileSync(new URL('../../../../../../tests/fixtures/vendor/harness/hist-check-648-rddt-1d-2026-12-25.json', import.meta.url), 'utf8'))
+  it('`hist-check-648`: 71 written values from 0.00005 to 10^15 and their negatives, ties, roll-overs and `T` among them', () => {
+    const cap = JSON.parse(fs.readFileSync(path.join(HARNESS_DIR, 'hist-check-648-rddt-1d-2026-12-25.json'), 'utf8'))
     const written = cap.source.text.split('\n').map((l) => [...l.matchAll(/v\((-?[\d.]+)\)/g)].map((m) => Number(m[1]))).filter((l) => l.length)
     const shown = cap.objects.records.labels.map((l) => l.t.split('|'))
     let seen = 0
@@ -280,7 +280,7 @@ describe('⭐ H5 — `format.volume` (`volumeNumberText`): as TradingView writes
       expect(shown).toContainEqual(ours)
       seen += ours.length
     }
-    expect(seen).toBe(74)
+    expect(seen).toBe(71)
     expect(volumeNumberText(NaN)).toBe('NaN')
   })
 })

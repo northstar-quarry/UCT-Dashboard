@@ -113,6 +113,7 @@ export const LOWER_TF_REFUSAL = Object.freeze({
   NOT_SERVED: 'lower-tf:not-served',
   LOOKAHEAD: 'lower-tf:lookahead',
   OTHER_SYMBOL: 'lower-tf:other-symbol',
+  OTHER_SYMBOLS: 'lower-tf:other-symbols',
   INTRADAY_CHART: 'lower-tf:intraday-chart',
   INTRABAR_ARRAY: 'lower-tf:intrabar-array',
   SESSION: 'lower-tf:session',
@@ -607,21 +608,43 @@ const sessionsPerChartBar = (chartTf) => (chartTf === 'W' ? 5 : 1)
  *  The reach is a fixed allowance (`LOWER_TF_REACH_ALLOWANCE` intrabars): the
  *  plan is a fetch depth, and a deeper expression is simply unknown further back. */
 export const LOWER_TF_REACH_ALLOWANCE = 500
+/** ⭐⭐ ENGINE 155 — ANOTHER SYMBOL'S INTRADAY BARS: which a document reads, `"SPY@60"` each (`meta.lowerTfOther`, `memberPaneDefinition.js::
+ *  lowerTfOfRun`), and the ones a setting of this instance names instead of the author's timeframe. The rules are the chart symbol's own
+ *  (`hist-check-657`, `-658`: AMEX:SPY's hours and four hours on NYSE:RDDT 1D, 694 days). The bar-by-bar run alone reads them. */
+export function lowerTfOthersFor(def, inputs = null) {
+  const said = def && def.meta && Array.isArray(def.meta.lowerTfOther) ? def.meta.lowerTfOther.map(String) : []
+  if (!said.length || def.meta.lowerTfBySetting !== true) return said
+  const picked = lowerTfCodesFor({ meta: { lowerTfBySetting: true } }, inputs)
+  return [...new Set([...said, ...said.map((s) => s.slice(0, s.indexOf('@'))).flatMap((t) => picked.map((c) => `${t}@${c}`))])]
+}
+/** The most other symbols one script reads intraday bars of: each is as many bars as the chart symbol's own. */
+export const LOWER_TF_OTHERS_MAX = 12
+
 export function lowerTfWindowsOf(def, chartTf, chartBarCount, inputs = null) {
   const tf = String(chartTf)
   // ⛔ nothing is fetched for a read the gate does not serve (`lowerTfGate.js`)
   if (!lowerTfServingEnabled()) return []
   if (!own(LOWER_TF_CHART_WITNESS, tf) || !LOWER_TF_CHART_WITNESS[tf]) return []
   const best = new Map()
-  for (const code of lowerTfCodesFor(def, inputs)) {
+  for (const read of [...lowerTfCodesFor(def, inputs), ...(tf === 'D' ? lowerTfOthersFor(def, inputs) : [])]) {
+    const at = read.lastIndexOf('@')
+    const code = read.slice(at + 1)
     if (lowerTfCodeUnproven(code)) continue
     const plan = lowerTfFetchPlan(code, Math.max(0, chartBarCount || 0) * sessionsPerChartBar(tf),
       LOWER_TF_REACH_ALLOWANCE)
     if (!plan) continue
-    if (!best.has(plan.tf) || best.get(plan.tf) < plan.bars) best.set(plan.tf, plan.bars)
+    const key = read.slice(0, at + 1) + plan.tf
+    if (!best.has(key) || best.get(key) < plan.bars) best.set(key, plan.bars)
   }
-  return [...best.entries()].sort(([a], [b]) => Number(a) - Number(b)).map(([t, bars]) => ({ tf: t, bars }))
+  return windowsOf(best)
 }
+/** The windows by key (`"15"`: this symbol's; `"SPY@15"`), this symbol's first. */
+const windowsOf = (best) => [...best.entries()].map(([key, bars]) => {
+  const at = key.lastIndexOf('@')
+  return { tf: key.slice(at + 1), bars, ...(at > 0 ? { symbol: key.slice(0, at) } : {}) }
+}).sort((a, b) => (a.symbol || '').localeCompare(b.symbol || '') || Number(a.tf) - Number(b.tf))
+/** The name a window's bars are handed over by (`ctx.lowerTf`). */
+export const lowerTfKeyOf = (w) => (w.symbol ? `${w.symbol}@${w.tf}` : w.tf)
 
 /** ⭐ EVERY WINDOW A CHART'S INSTANCES NEED, in one pass: the union of
  *  `lowerTfWindowsOf` over the (visible) instances' definitions, the deepest plan
@@ -636,12 +659,14 @@ export function lowerTfWindowsNeeded(instances, defOf, chartTf, chartBarCount) {
     // ⭐ (train e95, the 2b bind audit) as THIS instance's settings make the document: an unpicked knob arm's lower
     // timeframe is not fetched for (`knobBind.boundDocument` narrows `meta.lowerTf` with the pruned arms)
     const def = saved ? boundAtInputs(saved, inst.inputs) : null
-    if (!def || !def.meta || !(def.meta.lowerTfBySetting === true || (Array.isArray(def.meta.lowerTf) && def.meta.lowerTf.length))) continue
+    if (!def || !def.meta || !(def.meta.lowerTfBySetting === true || (Array.isArray(def.meta.lowerTfOther) && def.meta.lowerTfOther.length)
+      || (Array.isArray(def.meta.lowerTf) && def.meta.lowerTf.length))) continue
     for (const w of lowerTfWindowsOf(def, chartTf, chartBarCount, inst.inputs)) {
-      if (!best.has(w.tf) || best.get(w.tf) < w.bars) best.set(w.tf, w.bars)
+      const key = lowerTfKeyOf(w)
+      if (!best.has(key) || best.get(key) < w.bars) best.set(key, w.bars)
     }
   }
-  return [...best.entries()].sort(([a], [b]) => Number(a) - Number(b)).map(([tf, bars]) => ({ tf, bars }))
+  return windowsOf(best)
 }
 
 /** One built series per (store bars, code, source) — the store entry's `bars`
@@ -741,13 +766,14 @@ export function resolveLowerTf(def, ctx = {}, form = {}) {
  *  that must recompute when an intraday window lands. '' when none is read. */
 export function lowerTfSignature(def, lowerTf) {
   // (ENGINE 155: a run may read whichever of the bars in hand the member's settings name)
-  const codes = [...lowerTfCodesOf(def), ...(def && def.meta && def.meta.lowerTfBySetting === true && lowerTf && typeof lowerTf.keys === 'function'
+  const others = lowerTf && typeof lowerTf.keys === 'function' ? [...lowerTf.keys()].map(String).filter((k) => k.includes('@')).sort() : []
+  const codes = [...others, ...lowerTfCodesOf(def), ...(def && def.meta && def.meta.lowerTfBySetting === true && lowerTf && typeof lowerTf.keys === 'function'
     ? [...lowerTf.keys()].map(String).filter((c) => lowerTfSourceOf(c)) : [])]
   if (!codes.length) return ''
   const seen = new Set()
   const parts = []
   for (const code of codes) {
-    const src = lowerTfSourceOf(code)
+    const src = code.includes('@') ? code : lowerTfSourceOf(code)
     if (seen.has(src)) continue
     seen.add(src)
     const e = lowerTf && typeof lowerTf.get === 'function' ? lowerTf.get(src) : null

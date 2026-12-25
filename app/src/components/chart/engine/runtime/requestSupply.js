@@ -24,7 +24,7 @@
 // run by name; the newest bar alone is withheld by the caller (its outputs `NaN`,
 // its drawings not drawn), as the host withholds that bar.
 
-import { requestAlignment, tfBucket, barDays, TF_RESAMPLABLE, TF_LADDER, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal } from '../ast/interpret.js'
+import { isoDay, requestAlignment, tfBucket, barDays, TF_RESAMPLABLE, TF_LADDER, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal } from '../ast/interpret.js'
 import { resolveOtherSymbols, otherSymbolPending, periodSampleOf, belowChartSeriesOf, withChartNewestDay,
   OWN_DAILY_KEY, SERIES_NEWEST_FORMING, etSessionDayOf, sessionCloseOf, sessionKeyedRowsOf, WITNESS_PERIOD_READS,
   SERIES_PAGE_FILLED, BARS_ASK_MAX, otherSymbolLabel } from '../otherSymbols.js'
@@ -32,7 +32,7 @@ import { newestBarIsFormingFrom, newestBarUnconfirmedFrom } from '../ast/pineRun
 import { isRequestLongPeriod, longPeriodPlaces } from '../requestPeriods.js'
 import { isTradingDay, covers } from '../../../../lib/marketClock/sessionCalendar.js'
 import { etClockAt } from '../../indicators.js'
-import { LOWER_TF_REFUSAL, intrabarPicks, resolveLowerTf } from '../lowerTf.js'
+import { LOWER_TF_REFUSAL, intrabarPicks, lowerTfSourceOf, resolveLowerTf } from '../lowerTf.js'
 import { requestCountOf, CALC_BARS_REQUEST_GUARD } from '../calcBarsWindow.js'
 import { overnightTailFrom, overnightSentence, REQUEST_OVERNIGHT_GUARD } from './overnightTail.js'
 // ⭐⭐ T4 E2 — a corporate-events read's depth is UCT's record of the family (its own words, its own per-bar code)
@@ -646,19 +646,44 @@ function listingDayOf(rows, ctx) {
  *  ⭐⭐⭐ ENGINE 155: before our first intraday bar the lists are empty and a single value is `na`, and the run starts at the chart's first bar
  *  all the same, as TradingView's does where its own intraday history begins (`hist-check-647`).
  *  @returns {{refusal: object}|{pending: true}|{supply: object}} */
+/** A day the other symbol did not trade reads its last bar before it, as every other request does; one it did, whose intraday bars we lack, `na`. */
+function heldOver(index, lists, rows, days) {
+  let last = -1
+  return index.map((at, i) => {
+    const g = lists[i]
+    if (g && g.length) { last = g[g.length - 1]; return at }
+    return days.has(isoDay(rows[i].t)) ? -1 : last
+  })
+}
 function listRead(target, rows, ctx, where) {
   const n = rows.length
   if (target.code === null) {
     // the chart's own timeframe: one item, the chart bar's own value (`hist-check-407` f1, f2)
     return { supply: { runBars: rows, lists: Array.from({ length: n }, (_, i) => [i]) } }
   }
+  const intraday = ctx && ctx.lowerTf && typeof ctx.lowerTf.get === 'function' ? ctx.lowerTf : null
+  // ⭐⭐ ENGINE 155 — another symbol's (`hist-check-657`, `-658`): first whether we hold it and it is the listing the script names, which is
+  // every other request's question, then its intraday bars
+  let theirs = null
+  if (target.ticker) {
+    if (ctx && ctx.otherSymbolSupply === false) {
+      return { refusal: { guard: REQUEST_GUARD, message: `This indicator reads \`${target.ticker}\`${where}, and this run is not handed another symbol's bars `
+        + '(a server run holds only the chart symbol\'s own), so nothing is drawn rather than a blank line' } }
+    }
+    const { ticker, decision } = decideOther({ ticker: target.ticker, venue: target.venue }, ctx)
+    const hit = (decision.refused || [])[0]
+    if (hit && otherSymbolPending(hit)) return { pending: true }
+    if (hit) return { refusal: { guard: REQUEST_GUARD, message: `This indicator reads ${otherSymbolLabel(hit.ticker)}: ${hit.code} — ${hit.reason}` } }
+    theirs = { ticker, days: new Set(decision.symbols[ticker].map((b) => isoDay(b.t))) }
+  }
+  const held = { get: (k) => (intraday ? intraday.get(theirs ? `${theirs.ticker}@${k}` : k) : undefined) }
   const got = resolveLowerTf({ meta: { lowerTf: [target.code] } }, { tf: ladderCode(ctx && ctx.tf), framed: !!(ctx && ctx.framed),
-    lowerTf: ctx && ctx.lowerTf }, { list: !target.pick, listedOn: listingDayOf(rows, ctx) })
+    lowerTf: held }, { list: !target.pick, listedOn: theirs ? null : listingDayOf(rows, ctx) })
   const no = got && got.refused[0]
-  const what = `\`request.security${target.pick ? '' : '_lower_tf'}\`${where} reads this symbol's \`${target.code}\`-minute bars`
+  const what = `\`request.security${target.pick ? '' : '_lower_tf'}\`${where} reads ${theirs ? `\`${theirs.ticker}\`'s` : "this symbol's"} \`${target.code}\`-minute bars`
   if (!got || no) {
-    const e = ctx && ctx.lowerTf && typeof ctx.lowerTf.values === 'function' ? [...ctx.lowerTf.values()] : []
-    if (no && no.refusal === LOWER_TF_REFUSAL.NO_BARS && e.some((x) => x && x.status === 'loading')) return { pending: true }
+    const e = held.get(`code:${target.code}`) || held.get(lowerTfSourceOf(target.code))
+    if (no && no.refusal === LOWER_TF_REFUSAL.NO_BARS && e && e.status === 'loading') return { pending: true }
     return { refusal: { guard: no ? no.refusal : LOWER_TF_REFUSAL.NO_BARS, message: `${what}: ${no ? no.reason : 'they are not in hand'}` } }
   }
   const { bars, closes, groups } = got.supply[target.code]
@@ -678,7 +703,7 @@ function listRead(target, rows, ctx, where) {
   const moments = target.moments === undefined ? null
     : { open: Float64Array.from(bars, (b) => b.t * 1000), close: Float64Array.from(closes, (t) => t * 1000) }
   // ⭐⭐ ENGINE 153 — one value of them, not the list (`request.security` below the chart): lined up with the chart as any other request's
-  return { supply: { runBars: bars, inside: true, ...(target.pick ? { index: intrabarPicks(lists, bars, target.pick === 'first') } : { lists }), ...(moments ? { moments } : {}) } }
+  return { supply: { runBars: bars, inside: true, ...(target.pick ? { index: theirs ? heldOver(intrabarPicks(lists, bars, target.pick === 'first'), lists, rows, theirs.days) : intrabarPicks(lists, bars, target.pick === 'first') } : { lists }), ...(moments ? { moments } : {}) } }
 }
 
 /**

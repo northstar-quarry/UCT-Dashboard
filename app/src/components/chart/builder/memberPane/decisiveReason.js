@@ -106,8 +106,11 @@ const SMALLER_BARS = Object.freeze({
   'lower-tf:lookahead': (tf) => `it reads ${tf} with look-ahead on, which gives a bar the first price inside it before that bar is over, and UCT does not read that`,
   'lower-tf:session': (tf) => `it chooses a trading session for ${tf}, and which of them that covers is not settled yet, so UCT does not read them`,
   'lower-tf:volume-definition': (tf) => `it reads the volume of ${tf}: UCT's volume includes odd lots and TradingView's leaves them out, so the numbers would differ`,
-  'lower-tf:other-symbol': (tf) => `it reads ${tf} of another symbol, which UCT does not read yet`,
+  'lower-tf:other-symbols': (tf) => `it reads ${tf} of more other symbols than one chart loads at once`,
+  'lower-tf:other-symbol': (tf) => `it reads ${tf} of another symbol, and which one is not a symbol UCT can read there`,
 })
+/** (engine 155) What the formula lane cannot read of them and the bar-by-bar one can: what stops the script there is the run's own reason. */
+const THE_RUN_READS = new Set(['lower-tf:other-symbol', 'lower-tf:lookahead', 'lower-tf:intrabar-array', 'lower-tf:runtime-lane'])
 const smallerBars = (code, text) => {
   const m = /`"?(\d+)([SDWM]?)"?`/.exec(text)
   const tf = !m || m[2] ? 'bars smaller than the chart\'s own' : m[1] === '1' ? '1-minute bars inside each bar of the chart'
@@ -157,7 +160,8 @@ export function decisiveReasonOf({ hostGuard, hostReason, code, why, line = null
   if (code === 'runtime:not-yet-graded' && hostReason && limit && missing && missing.length) {
     return { guard: code, line: null, replaces: true, reason: waitingFor(missing) }
   }
-  const nothing = saysNothing(hostGuard, hostReason)
+  const lower = (/\blower-tf:[a-z-]+/.exec(hostReason || '') || [hostGuard])[0]
+  const nothing = saysNothing(hostGuard, hostReason) || (THE_RUN_READS.has(lower) && code !== lower)
   if (!hostReason || (!hostGuard && !nothing) || !why || !(nothing ? /^[a-z-]+:/ : /^(?:runtime|pine):/).test(String(code)) 
     || (NOT_THE_SCRIPT.has(code) && !(nothing && code === 'runtime:object-op'))) return null
   if (HELD.has(hostGuard)) return null
