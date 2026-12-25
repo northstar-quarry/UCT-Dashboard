@@ -100,7 +100,8 @@ const run = (source, n) => {
   return Array.from({ length: n }, (_, k) => Array.from(out[`p${k}`]))
 }
 /** Every column of capture `id` named in `titles`, against ours, bar by bar by its time. */
-const graded = (id, titles, source) => {
+/** `ahead`: columns that read a week to its end; the day after the last committed hour ends the newest one, so its days are left out */
+const graded = (id, titles, source, ahead = []) => {
   const cap = load(id)
   const out = run(source, titles.length)
   const at = new Map(DAYS.map((b, i) => [b.t, i]))
@@ -111,7 +112,7 @@ const graded = (id, titles, source) => {
     expect(col, title).toBeGreaterThan(0)
     for (const row of cap.plotValues.rows) {
       const i = at.get(row[0])
-      if (i === undefined) continue
+      if (i === undefined || (ahead.includes(title) && i >= DAYS.length - 3)) continue
       compared += 1
       const ours = out[k][i]
       if (row[col] === null ? !Number.isNaN(ours) : !(Math.abs(ours - row[col]) <= 1e-9 * Math.max(1, Math.abs(row[col])))) wrong.push([title, i, row[col], ours])
@@ -119,7 +120,7 @@ const graded = (id, titles, source) => {
   })
   expect(wrong.slice(0, 5)).toEqual([])
   expect(DAYS.length).toBeGreaterThan(690)
-  expect(compared).toBe(titles.length * DAYS.length)
+  expect(compared).toBe(titles.length * DAYS.length - 3 * ahead.length)
 }
 
 describe('up and down volume of the hours in a day', () => {
@@ -169,7 +170,7 @@ plot(na(xs[1]) ? 0 : xs[1].first().c)
 
 describe('engine 155: more of the language on a request\'s bars, column by column', () => {
   /** the plots of capture `id` but those in `left`, whose lines are left out with them; each of those is refused by name */
-  const served = (id, left, said) => {
+  const served = (id, left, said, ahead = []) => {
     const { text } = load(`hist-check-${id}-rddt-1d-2026-12-25`).source
     const lines = text.split('\n')
     const title = (l) => (/^plot\(.*"([a-z]\d)"\)$/.exec(l) || [])[1]
@@ -179,7 +180,7 @@ describe('engine 155: more of the language on a request\'s bars, column by colum
       return lines.filter((l) => (title(l) ? plots.includes(l) : !asks(l) || plots.some((p) => new RegExp(`\\b${asks(l)}\\b`).test(p)))).join('\n')
     }
     const titles = lines.map(title).filter((t) => t && !left.includes(t))
-    graded(`hist-check-${id}-rddt-1d-2026-12-25`, titles, only((t) => !left.includes(t)))
+    graded(`hist-check-${id}-rddt-1d-2026-12-25`, titles, only((t) => !left.includes(t)), ahead)
     for (const t of left) {
       const b = buildRuntimeIr(only((x) => x === t), { bars: [], inputs: {}, objectsInRun: true, pane: true, basePeriod: 'D', symbol: SYMBOL })
       expect(b.ok, t).toBe(false)
@@ -199,6 +200,12 @@ describe('engine 155: more of the language on a request\'s bars, column by colum
   })
   it('hist-check-641: a distance and a length that change from bar to bar, on weeks and on hours', () => {
     expect(served('641', [], /./)).toBe(19)
+  })
+  it('hist-check-645: v2, a name of a function that reads its own past, alone, in weeks, in months and in hours', () => {
+    expect(served('645', [], /./, ['b2', 'b4'])).toBe(18)
+  })
+  it('hist-check-646: v2, … and one read above its own line', () => {
+    expect(served('646', [], /./)).toBe(5)
   })
   it('CONTROL: in v5 a period that changes is refused, as TradingView does', () => {
     const b = buildRuntimeIr('//@version=5\nindicator("t")\nt1 = bar_index % 3 == 0 ? "60" : "240"\na = request.security_lower_tf(syminfo.tickerid, t1, close)\nplot(array.size(a))\n',

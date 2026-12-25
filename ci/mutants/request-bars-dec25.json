@@ -163,6 +163,15 @@
       "to": "        continue\n",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
       "expectRed": "no function that calls itself"
+    },
+    {
+      "id": "RN-21",
+      "mutant": "a function of v1 and v2 keeps its self past on the folded lane",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      if (sub !== was.sub) { st = { ...was, sub }; changed = true }\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/insideVolume.test.js",
+      "expectRed": "hist-check-645"
     }
   ]
 }

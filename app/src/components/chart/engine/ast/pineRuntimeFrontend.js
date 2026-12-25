@@ -1432,7 +1432,7 @@ export function naSeededSelfDeclaration(value, name) {
  *  ⛔ Top-level, single-line definitions of a name nothing else declares or
  *  reassigns; v1 (no pragma) and v2 only (v3 removed self-reference). The C18
  *  object door never calls this (master's answer stands there). */
-export function v2SelfReferenceStatements(stmts, version) {
+export function v2SelfReferenceStatements(stmts, version, fns = null) {
   if (!Array.isArray(stmts) || (version != null && version > 2)) return stmts
   const mut = scanMutability(stmts)
   const declared = new Map()
@@ -1484,7 +1484,7 @@ export function v2SelfReferenceStatements(stmts, version) {
    *  TradingView, whose `pos` persists from bar 0, painted 160 of them red or green (licence-held RDDT 1D capture). */
   /** ⛔ REVIEW N1 — a definition that CALLS a function this script defines (`f(a) => …`) keeps master's answer: the
    *  callee's body is out of this token scan's sight, and no census has measured the rewrite through one. */
-  const scriptFns = new Set()
+  const scriptFns = new Set(fns || [])
   for (const st of stmts) {
     const toks = st.header || []
     if (isIdent(toks[0]) && isPunct(toks[1], '(') && findTop(toks, (t) => isPunct(t, '=>')) > 0) scriptFns.add(toks[0].value)
@@ -1522,8 +1522,16 @@ export function v2SelfReferenceStatements(stmts, version) {
     above.set(first, [...(above.get(first) || []), nameTok])
     early.add(nameTok.value)
   })
-  for (const [at, st] of stmts.entries()) {
-    const toks = st.header || []
+  for (const [at, was] of stmts.entries()) {
+    const toks = was.header || []
+    let st = was
+    // ⭐⭐ ENGINE 155 — AND IN A FUNCTION'S BODY, line by line as here (`hist-check-645`, `-646`, v2, NYSE:RDDT from the listing, 23 rows: alone,
+    // and on a request's weeks, months and hours). ⚰️ `r = u[1] ? 1 : nz(r[1])` in one was folded over a bounded window: blank on the first
+    // bars, and refused in every request.
+    if (!fns && toks.length && isPunct(toks[toks.length - 1], '=>') && was.sub && was.sub.length) {
+      const sub = v2SelfReferenceStatements(was.sub, version, scriptFns)
+      if (sub !== was.sub) { st = { ...was, sub }; changed = true }
+    }
     for (const t of above.get(at) || []) {
       const eqTok = { ...t, kind: 'punct', value: '=' }
       out.push({ ...st, header: [t, eqTok, { ...t, kind: 'ident', value: 'na' }], body: [], sub: [] })
