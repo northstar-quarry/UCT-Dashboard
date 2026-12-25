@@ -11,13 +11,15 @@ import json
 import re
 import sqlite3
 from datetime import datetime, timezone
-from typing import Literal, Optional
+import functools
+from typing import Annotated, Any, Literal, Optional
 import uuid
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, Depends, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from api.services import request_body_cap as body_cap
-from fastapi.responses import StreamingResponse, FileResponse
-from pydantic import BaseModel, EmailStr, StrictBool
+from fastapi.responses import JSONResponse, StreamingResponse, FileResponse
+from pydantic import BaseModel, BeforeValidator, EmailStr, StrictBool
+from starlette.routing import Route as _HttpRoute
 
 from api import chart_edge_token
 from api.limiter import limiter
@@ -38,8 +40,9 @@ from api.services import rollout_gate
 from api.services import workspace_doc_store
 from api.services import board_bound
 from api.services import save_timing
-from api.services import support_digest, support_notices
+from api.services import report_context, support_digest, support_notices
 from api.services.request_ip import client_ip
+from api.services.auth_db import SupportNotReady as _SupportNotReady
 from api.services.auth_service import (
     create_user,
     verify_password,
@@ -90,6 +93,14 @@ from api.services.auth_service import (
     get_all_tickets,
     get_ticket_stats,
     mark_ticket_seen,
+    mark_ticket_first_seen,
+    get_report_context,
+    member_label,
+    member_thread,
+    REPORT_KINDS,
+    KIND_CATEGORY,
+    OUTCOMES,
+    IDEA_OUTCOMES,
     count_unread_tickets,
     rate_ticket,
     response_time_summary,
@@ -1862,9 +1873,31 @@ _SUBJECT_TOO_LONG = "Subject must be 1-200 characters"
 _MESSAGE_TOO_LONG = "Message must be 1-5000 characters"
 
 
+def _typed(value):
+    return support_notices.clean_typed(value) if isinstance(value, str) else value
+
+
+# ⛔ EVERY FIELD A MEMBER OR THE TEAM TYPES INTO A SUPPORT DOOR IS THIS TYPE, not a bare str. JSON can spell half of
+# a UTF-16 pair by itself (a backslash-u escape of a lone surrogate), Python keeps it in the str, and UTF-8 cannot
+# encode it: the INSERT raised UnicodeEncodeError and the member got a 500 for a character nobody can see. Cleaned
+# as the request is read (each becomes U+FFFD), so every line below it, the store, the Discord notice and the
+# email handle text that can be written. The services clean again at the door of the table (create_ticket,
+# add_ticket_message, update_ticket_status, rate_ticket), for a caller that is not one of these routes.
+TypedText = Annotated[str, BeforeValidator(_typed)]
+
+# What the support write routes answer when the support tables were not migrated at start and could not be
+# migrated by the request either (auth_db.ensure_support_ready raises SupportNotReady; api/main.py registers
+# the handler). A 503 a member can read, never a 500 or a traceback. Its words are the pages' to print as they come.
+SUPPORT_NOT_SAVED = "We couldn’t save that just now. Try again in a minute."
+
+
+def support_not_ready_response(request: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse({"error": SUPPORT_NOT_SAVED}, status_code=503)
+
+
 class FeedbackRequest(BaseModel):
-    message: str
-    page: str = ""
+    message: TypedText
+    page: TypedText = ""
     rating: int = None
     kind: str = None   # idea | bug | praise | other
 
@@ -2368,6 +2401,7 @@ def _cascade_delete_user(conn, user_id: str) -> None:
         for orphan_sql in (
             "DELETE FROM ticket_messages    WHERE ticket_id    NOT IN (SELECT id FROM support_tickets)",
             "DELETE FROM ticket_attachments WHERE ticket_id    NOT IN (SELECT id FROM support_tickets)",
+            "DELETE FROM report_context     WHERE ticket_id    NOT IN (SELECT id FROM support_tickets)",
             "DELETE FROM watchlist_items    WHERE watchlist_id NOT IN (SELECT id FROM watchlists)",
         ):
             try:
@@ -2694,9 +2728,14 @@ def admin_active_now(user: dict = Depends(get_current_user)):
 # ── Support ticket endpoints (user) ─────────────────────────────────────────
 
 class CreateTicketRequest(BaseModel):
-    subject: str
-    message: str
+    subject: TypedText
+    message: TypedText
     category: str = "general"
+    # Release 2: the Support form sends what the report panel sends. ⛔ `context` is ANY JSON, never a declared
+    # shape: a shape would make the server refuse a member's message over a field we added (report_context cleans
+    # it or drops it). `token` is the draft's idempotency token; a client from before Release 2 sends neither.
+    context: Optional[Any] = None
+    token: Optional[str] = None
 
 
 # What the Support form adds to what the member typed (Support.jsx): "[URGENT] " in front of a subject marked
@@ -2707,8 +2746,82 @@ _DIAGNOSTICS_FENCE = "\n\n```diagnostics\n"
 _DIAGNOSTICS_MAX = 2000
 
 
+# ── How many new conversations: ten an hour for a MEMBER, across both doors ──
+#
+# ⚰️ Until 2026-12-23 each door had its own `@limiter.limit("10/hour")`, and the limiter's key is the caller's
+# address: one member on an office or a phone carrier's shared address could lock every other member there out
+# of reporting, and the two doors were two buckets, so one member's real cap was twenty.
+#   * NEW_PER_MEMBER: ONE bucket for POST /reports and POST /tickets together, keyed on the signed-in member.
+#   * NEW_PER_ADDRESS: the backstop, far looser, keyed on the address as before, so one address (many accounts,
+#     or one script) cannot flood the inbox.
+# ⛔ ORDER: slowapi checks a route's limits in the order the decorators were APPLIED (the bottom one first) and
+# stops at the first one that refuses. The member's limit is the bottom decorator on both routes, so a member
+# who is over their own ten is refused there and never spends the address's sixty for everybody else.
+# There was no per-member key function to reuse: app_extensions._token_key keys on a bearer token's digest, and
+# rate_limit_policy.principal_key is async with its own session read. This one costs no read at all: the route's
+# own `get_current_user` has already resolved the member when slowapi asks.
+NEW_PER_MEMBER = "10/hour"
+NEW_PER_ADDRESS = "60/hour"
+_NEW_SCOPE_MEMBER = "support-new"
+_NEW_SCOPE_ADDRESS = "support-new-address"
+
+
+def _member_key(request: Request) -> str:
+    """The bucket a new conversation counts against: the signed-in member (`_keyed_on_member` noted who the
+    route's own dependency resolved), else the address."""
+    member = getattr(request.state, "support_member_id", None)
+    return f"member:{member}" if member else client_ip(request)
+
+
+def _keyed_on_member(endpoint):
+    """Above the limiter's decorators: note the member FastAPI already resolved for this route (its `user`
+    argument) on the request, where `_member_key` reads it. No second session read, and by construction the
+    same member the route itself acts for."""
+    @functools.wraps(endpoint)
+    def noted(*args, **kwargs):
+        request, user = kwargs.get("request"), kwargs.get("user")
+        if isinstance(request, Request) and isinstance(user, dict) and user.get("id"):
+            request.state.support_member_id = user["id"]
+        return endpoint(*args, **kwargs)
+    return noted
+
+
+def _route_templates(app) -> list:
+    """(pattern, template) for each HTTP route of the app, in the order the app tries them. Built once and kept
+    on the app until its route count changes. A catch-all whose template starts with a parameter (the page
+    shell's "/{path}") is left out: it matches every path and names none."""
+    routes = app.router.routes
+    kept = getattr(app.state, "report_route_templates", None)
+    if kept is None or kept[0] != len(routes):
+        pairs = [(r.path_regex, r.path) for r in routes
+                 if isinstance(r, _HttpRoute) and isinstance(r.path, str) and not r.path.startswith("/{")]
+        kept = (len(routes), pairs)
+        app.state.report_route_templates = kept
+    return kept[1]
+
+
+def _route_of(request: Request):
+    """The resolver report_context.failed_path asks: a request path -> the template of the route of ours that
+    answers it ("/api/terminal/aliases/{name}"), or None. Built from the app's own routes, so the service that
+    cleans a report's context imports no app. None when the routes cannot be read (the cleaner then stores every
+    failed path the way it stores one that matches nothing)."""
+    try:
+        pairs = _route_templates(request.app)
+    except Exception:  # noqa: BLE001 -- context never refuses a report
+        return None
+
+    def route_of(path: str):
+        for pattern, template in pairs:
+            if pattern.match(path):
+                return template
+        return None
+    return route_of
+
+
 @router.post("/tickets")
-@limiter.limit("10/hour")
+@_keyed_on_member
+@limiter.shared_limit(NEW_PER_ADDRESS, scope=_NEW_SCOPE_ADDRESS)
+@limiter.shared_limit(NEW_PER_MEMBER, scope=_NEW_SCOPE_MEMBER, key_func=_member_key)
 def post_create_ticket(request: Request, req: CreateTicketRequest, user: dict = Depends(get_current_user)):
     """Create a new support ticket."""
     subject, message = req.subject.strip(), req.message.strip()
@@ -2720,18 +2833,100 @@ def post_create_ticket(request: Request, req: CreateTicketRequest, user: dict = 
     typed, _, diagnostics = message.partition(_DIAGNOSTICS_FENCE)
     if len(typed) > SUPPORT_MESSAGE_MAX or len(diagnostics) > _DIAGNOSTICS_MAX:
         raise HTTPException(400, _MESSAGE_TOO_LONG)
-    result = create_ticket(user["id"], subject, message, req.category)   # an unknown category is stored as 'general'
+    # A token that is not a token's shape is left out, never refused: this door took messages before it took tokens.
+    token = req.token if isinstance(req.token, str) and _REPORT_TOKEN.fullmatch(req.token) else None
+    # ⛔ What the server attaches by itself (browser, plan, client, error count) goes ONLY with a context the member
+    # sent. The form's "Include diagnostic info" unticked sends none, and until 2026-12-23 all four were stored anyway.
+    server = _report_server_context(user, request) if req.context is not None else None
+    result = create_ticket(user["id"], subject, message, req.category,   # an unknown category is stored as 'general'
+                           client_token=token, context=req.context, server=server, route_of=_route_of(request))
+    if result["created"]:      # the same token and the same words again is the same conversation: the team is told once
+        _notify_new_conversation(user, result)
+    return result
 
-    # Discord notification: a first name and a link into the console, never the member's email
-    # (support_notices says why).
+
+# ── Reports (Release 2): a problem, an idea or a question, sent from the page it happened on ──
+#
+# A report IS a support conversation (same tables, same inbox, same thread on /support) with three things added:
+# a number the member can quote (`public_no`, from 1001), what the page knew when they pressed Send
+# (report_context), and a token that makes a second send of the same draft a no-op.
+
+REPORT_MESSAGE_MIN = 3                 # non-space characters; the panel keeps Send off until then
+REPORT_SUBJECT_MAX = 80
+_REPORT_TOKEN = re.compile(r"[A-Za-z0-9_-]{16,64}")
+
+
+class ReportRequest(BaseModel):
+    kind: str                          # problem | idea | question
+    message: TypedText
+    token: str
+    context: Optional[Any] = None      # ⛔ any JSON at all: see CreateTicketRequest
+
+
+def _report_subject(message: str) -> str:
+    """A report has no subject box: its subject is the first line of what was typed, on one line, at most 80
+    characters, cut at a space and marked with an ellipsis when it is cut (support_notices.subject_from_words,
+    the ONE helper every subject made from words goes through)."""
+    return support_notices.subject_from_words(message, REPORT_SUBJECT_MAX) or "Report"
+
+
+def _report_server_context(user: dict, request: Request) -> dict:
+    """What the server attaches to a report by itself (report_context.server_context). It never refuses one: a
+    plan that cannot be read is left blank."""
+    try:
+        plan = get_user_plan(user["id"])
+    except Exception:  # noqa: BLE001
+        plan = ""
+    return report_context.server_context({**user, "plan": plan}, request)
+
+
+def _notify_new_conversation(user: dict, result: dict) -> None:
+    """Discord: a first name, the number and a link into the console, never the member's email (support_notices
+    says why)."""
     try:
         from api.services.discord_notify import _send_webhook
         _send_webhook(support_notices.new_ticket_embed(
-            user.get("display_name"), subject, result["category"], result["id"], DASHBOARD_URL))
+            user.get("display_name"), result["subject"], result["category"], result["id"], DASHBOARD_URL,
+            public_no=result.get("public_no"), kind=result.get("kind")))
     except Exception:
         pass
 
-    return result
+
+@router.post("/reports")
+@_keyed_on_member
+@limiter.shared_limit(NEW_PER_ADDRESS, scope=_NEW_SCOPE_ADDRESS)
+@limiter.shared_limit(NEW_PER_MEMBER, scope=_NEW_SCOPE_MEMBER, key_func=_member_key)
+def post_report(request: Request, req: ReportRequest, user: dict = Depends(get_current_user)):
+    """Send a report. A session is all it needs (a member without a plan can report too).
+
+    The same member sending the same token and the same words again gets the first report back with `created`
+    false, and the team is not told twice. The same token with other words is a new report (create_ticket).
+    Context never refuses a report: it is cleaned or dropped."""
+    if req.kind not in REPORT_KINDS:
+        raise HTTPException(400, "Unknown kind")
+    message = req.message.strip()
+    if len("".join(message.split())) < REPORT_MESSAGE_MIN:
+        raise HTTPException(400, "Message is required")
+    if len(message) > SUPPORT_MESSAGE_MAX:
+        raise HTTPException(400, _MESSAGE_TOO_LONG)
+    if not _REPORT_TOKEN.fullmatch(req.token):
+        raise HTTPException(400, "Bad token")
+    result = create_ticket(user["id"], _report_subject(message), message, KIND_CATEGORY[req.kind], kind=req.kind,
+                           client_token=req.token, context=req.context,
+                           server=_report_server_context(user, request), route_of=_route_of(request))
+    word = "Sent"
+    if result["created"]:
+        _notify_new_conversation(user, result)
+    else:                              # where the first one stands now, in the member's word
+        thread = get_ticket_thread(result["id"], user_id=user["id"])
+        word = thread["ticket"]["status_word"] if thread else word
+    return {"id": result["id"], "public_no": result["public_no"], "kind": result["kind"],
+            "status_word": word, "created": result["created"]}
+
+
+# What a member's own routes answer for a conversation that is not theirs or not there. ⛔ A member never reads
+# "ticket" (or "resolved", or "in progress") from us, a refusal's words included: the pages print a 400's detail.
+_REPORT_NOT_FOUND = "Report not found"
 
 
 @router.get("/tickets")
@@ -2768,13 +2963,13 @@ def get_my_ticket_thread(ticket_id: str, user: dict = Depends(get_current_user))
     """Return a ticket thread, verifying ownership. Reading it is what marks our replies seen (on every device)."""
     thread = get_ticket_thread(ticket_id, user_id=user["id"])
     if not thread:
-        raise HTTPException(404, "Ticket not found")
+        raise HTTPException(404, _REPORT_NOT_FOUND)
     if _needs_seen_stamp(thread, "member_seen_at"):
         try:
             mark_ticket_seen(ticket_id, "member")
         except Exception as e:  # a read receipt never fails the read
             print(f"[support] seen stamp for {ticket_id} failed: {e}", file=sys.stderr)
-    return thread
+    return member_thread(thread)     # the whitelist: what the page reads, and nothing else the row holds
 
 
 @router.post("/tickets/{ticket_id}/resolve")
@@ -2782,7 +2977,7 @@ def post_resolve_my_ticket(ticket_id: str, user: dict = Depends(get_current_user
     """The member says it is solved. Closes the conversation (they can reopen it by replying)."""
     thread = get_ticket_thread(ticket_id, user_id=user["id"])
     if not thread:
-        raise HTTPException(404, "Ticket not found")
+        raise HTTPException(404, _REPORT_NOT_FOUND)
     if thread["ticket"]["status"] != "resolved":
         update_ticket_status(ticket_id, "resolved", resolved_by="member")
     return {"ok": True, "status": "resolved"}
@@ -2790,7 +2985,7 @@ def post_resolve_my_ticket(ticket_id: str, user: dict = Depends(get_current_user
 
 class TicketRatingRequest(BaseModel):
     rating: int          # 3 great, 2 okay, 1 not good
-    comment: str = ""
+    comment: TypedText = ""
 
 
 SUPPORT_RATING_COMMENT_MAX = 2000     # the rating form's own limit (Support.jsx)
@@ -2805,9 +3000,9 @@ def post_rate_my_ticket(request: Request, ticket_id: str, req: TicketRatingReque
         raise HTTPException(400, "Comment must be 2000 characters or fewer")
     thread = get_ticket_thread(ticket_id, user_id=user["id"])
     if not thread:
-        raise HTTPException(404, "Ticket not found")
+        raise HTTPException(404, _REPORT_NOT_FOUND)
     if thread["ticket"]["status"] != "resolved":
-        raise HTTPException(400, "Rate a conversation once it is resolved")
+        raise HTTPException(400, "Rate a conversation once it is closed")
     try:
         result = rate_ticket(ticket_id, req.rating, comment)
     except ValueError:
@@ -2826,7 +3021,7 @@ def post_rate_my_ticket(request: Request, ticket_id: str, req: TicketRatingReque
 
 
 class TicketMessageRequest(BaseModel):
-    message: str
+    message: TypedText
 
 
 # ⛔ shared_limit, not limit: the limiter's default bucket is the caller's address AND the URL, so on a route with
@@ -2842,10 +3037,11 @@ def post_ticket_message(request: Request, ticket_id: str, req: TicketMessageRequ
     # Verify ownership
     thread = get_ticket_thread(ticket_id, user_id=user["id"])
     if not thread:
-        raise HTTPException(404, "Ticket not found")
+        raise HTTPException(404, _REPORT_NOT_FOUND)
 
     # A user replying to a resolved ticket reopens it, otherwise the reply is
     # invisible to admins (their open/in-progress filters never resurface it).
+    # Reopening also clears how it was closed (update_ticket_status): the member's word must not stay "Fixed".
     reopened = thread["ticket"]["status"] == "resolved"
     if reopened:
         update_ticket_status(ticket_id, "open")
@@ -2859,7 +3055,8 @@ def post_ticket_message(request: Request, ticket_id: str, req: TicketMessageRequ
         from api.services.discord_notify import _send_webhook
         _send_webhook(support_notices.reply_embed(
             user.get("display_name"), thread["ticket"]["subject"], thread["ticket"].get("category"), ticket_id,
-            DASHBOARD_URL, reopened=reopened))
+            DASHBOARD_URL, reopened=reopened,
+            public_no=thread["ticket"].get("public_no"), kind=thread["ticket"].get("kind")))
     except Exception:
         pass
 
@@ -2938,9 +3135,9 @@ async def upload_ticket_attachment(
     # wrote in it (a member's picture never hangs under the team's reply).
     thread = await run_in_threadpool(get_ticket_thread, ticket_id, user_id=user["id"])
     if not thread:
-        raise HTTPException(404, "Ticket not found")
+        raise HTTPException(404, _REPORT_NOT_FOUND)
     if not any(m["id"] == message_id and m.get("sender_id") == user["id"] for m in thread["messages"]):
-        raise HTTPException(404, "Message not found on this ticket")
+        raise HTTPException(404, "Message not found")
 
     if file.content_type not in att.ALLOWED_TYPES:
         raise HTTPException(400, "Only JPEG, PNG, WebP, and GIF images are allowed")
@@ -3010,7 +3207,7 @@ def delete_ticket_attachment(attachment_id: str, user: dict = Depends(get_curren
 
 class DeletionRequest(BaseModel):
     password: str
-    reason: str = ""
+    reason: TypedText = ""           # it becomes a support conversation's words: see TypedText
     confirmation: str  # user must type "delete my account" to enable the submit
 
 
@@ -3274,10 +3471,15 @@ def admin_ticket_stats(user: dict = Depends(get_current_user)):
 
 
 @router.get("/admin/tickets")
-def admin_tickets(user: dict = Depends(get_current_user), status: str = None, limit: int = 50):
-    """Admin-only: list all tickets with optional status filter."""
+def admin_tickets(user: dict = Depends(get_current_user), status: str = None, limit: int = 50,
+                  no: Optional[int] = None):
+    """Admin-only: list all tickets with optional status filter.
+
+    `?no=1042`: the list holding the ONE conversation with that member-facing number (the same row shape), or an
+    empty list. It looks at every conversation, not the newest `limit`, and whatever its status: it is how the
+    team finds what a member quotes. Same guard as the list."""
     _require_admin(user)
-    return get_all_tickets(status_filter=status, limit=limit)
+    return get_all_tickets(status_filter=status, limit=limit, public_no=no)
 
 
 @router.get("/admin/tickets/{ticket_id}")
@@ -3287,22 +3489,42 @@ def admin_ticket_thread(ticket_id: str, user: dict = Depends(get_current_user)):
     thread = get_ticket_thread(ticket_id)
     if not thread:
         raise HTTPException(404, "Ticket not found")
-    if _needs_seen_stamp(thread, "admin_seen_at"):
+    # ⛔ The synthetic smoke account opens threads on production (it is an admin), and its look is not the team's:
+    # it stamps neither receipt. Before Release 2 it stamped admin_seen_at, and a member read "Seen by support"
+    # from a robot. `seen_at` is what the member's "Seen" comes from: written once, by a real admin.
+    if _is_real_admin(user):
         try:
-            mark_ticket_seen(ticket_id, "admin")
+            if _needs_seen_stamp(thread, "admin_seen_at"):
+                mark_ticket_seen(ticket_id, "admin")
+            if not thread["ticket"].get("seen_at"):
+                mark_ticket_first_seen(ticket_id)
+        except _SupportNotReady:
+            raise       # not a stamp that failed: the support tables are missing. A 503, and the log says why
         except Exception as e:
             print(f"[support] admin seen stamp for {ticket_id} failed: {e}", file=sys.stderr)
     try:
         thread["member"] = member_support_context(thread["ticket"]["user_id"], exclude_ticket=ticket_id)
     except Exception:
         thread["member"] = None
+    try:
+        thread["context"] = get_report_context(ticket_id)       # "What was sent"; null before Release 2
+    except Exception:
+        thread["context"] = None
     return thread
 
 
+def _is_real_admin(user: dict) -> bool:
+    """False for the one synthetic account automation signs in as (`_smoke_user_id`, the smoke-login allow-list)."""
+    return user.get("id") != _smoke_user_id()
+
+
 class AdminReplyRequest(BaseModel):
-    message: str
+    message: TypedText = ""
     note: bool = False      # an internal note: the team sees it, the member never does, nothing is emailed
     resolve: bool = False   # reply and mark resolved in one step
+    # Release 2: how the team closes it (auth_service.OUTCOMES). Any outcome closes the conversation. Fixed and
+    # answered may go with no message; planned and not planned are for ideas and are sent with one line of why.
+    outcome: Optional[str] = None
 
 
 # A member hears about a reply by email: without it a reply sat unread until they happened to open Support again.
@@ -3329,65 +3551,111 @@ def _should_email_reply(messages: list[dict], now: datetime | None = None) -> bo
     return (now - stamp).total_seconds() >= REPLY_EMAIL_QUIET_S
 
 
-def _email_support_reply(email: str | None, display_name: str | None, subject: str | None, text: str, ticket_id: str) -> None:
+def _email_support_reply(email: str | None, display_name: str | None, subject: str | None, text: str, ticket_id: str,
+                         label: str = "") -> None:
+    """`label` is what the member's pages call the conversation ("Report 1042"): the email says the same."""
     if not email:
         return
     try:
-        send_support_reply_email(email, display_name or "", subject or "", text, f"{DASHBOARD_URL}/support?t={ticket_id}")
+        send_support_reply_email(email, display_name or "", subject or "", text, f"{DASHBOARD_URL}/support?t={ticket_id}",
+                                 label=label)
     except Exception as e:  # never let a mail hiccup surface as a failed reply
         print(f"[support] reply email for {ticket_id} failed: {e}", file=sys.stderr)
 
 
+def _checked_outcome(outcome: str | None) -> str | None:
+    """The outcome a request named, or None for none ("Leave open" may arrive as null or as an empty string)."""
+    if outcome is None or outcome == "":
+        return None
+    if outcome not in OUTCOMES:
+        raise HTTPException(400, "Unknown outcome")
+    return outcome
+
+
 @router.post("/admin/tickets/{ticket_id}/reply")
 def admin_ticket_reply(ticket_id: str, req: AdminReplyRequest, background: BackgroundTasks, user: dict = Depends(get_current_user)):
-    """Admin-only: add an admin reply to a ticket, and email the member that we replied."""
+    """Admin-only: add an admin reply to a ticket, and email the member that we replied. With `outcome` it also
+    closes the conversation as that outcome; closing as fixed or answered with an empty box adds no message and
+    sends no email (only the member's word changes)."""
     _require_admin(user)
-    if not req.message.strip():
-        raise HTTPException(400, "Message is required")
-    # Auto-set status to in_progress if currently open
+    text = req.message.strip()
+    outcome = None if req.note else _checked_outcome(req.outcome)      # a note ignores outcome
+    if not text and outcome not in ("fixed", "answered"):
+        raise HTTPException(400, "Add one line for the member" if outcome else "Message is required")
     thread = get_ticket_thread(ticket_id)
     if not thread:
         raise HTTPException(404, "Ticket not found")
+    t = thread["ticket"]
     if req.note:
-        result = add_ticket_message(ticket_id, user["id"], req.message.strip(), sender_role="note")
+        result = add_ticket_message(ticket_id, user["id"], text, sender_role="note")
         log_activity(user["id"], "ticket_note_added", details=f"{ticket_id[:8]}")
         return result
-    if req.resolve:
+    if outcome in IDEA_OUTCOMES and t.get("kind") != "idea":
+        raise HTTPException(400, "That outcome is for ideas")
+    if outcome:
+        update_ticket_status(ticket_id, "resolved", resolved_by="admin", outcome=outcome,
+                             outcome_reason=text if outcome in IDEA_OUTCOMES else None)
+    elif req.resolve:
         update_ticket_status(ticket_id, "resolved", resolved_by="admin")
-    elif thread["ticket"]["status"] == "open":
+    elif t["status"] == "open":
         update_ticket_status(ticket_id, "in_progress")
-    result = add_ticket_message(ticket_id, user["id"], req.message.strip(), sender_role="admin")
-    log_activity(user["id"], "ticket_replied", details=f"{ticket_id[:8]}: {(thread['ticket'].get('subject') or '')[:80]}")
+    # Answering it is having seen it: the member's "Seen" never trails a reply. Not for the smoke account.
+    if not t.get("seen_at") and _is_real_admin(user):
+        try:
+            mark_ticket_first_seen(ticket_id)
+        except _SupportNotReady:
+            raise
+        except Exception as e:
+            print(f"[support] first-seen stamp for {ticket_id} failed: {e}", file=sys.stderr)
+    if not text:
+        # Closed as fixed or answered with nothing to add: no message in the thread, no email.
+        log_activity(user["id"], "ticket_closed", details=f"{ticket_id[:8]} as {outcome}")
+        return {"ok": True, "status": "resolved", "outcome": outcome}
+    result = add_ticket_message(ticket_id, user["id"], text, sender_role="admin")
+    # ⛔ The NUMBER, never the subject: a report's subject is the member's own first words, and account deletion
+    # does not remove the team's activity lines. Without a number (a row no migration has numbered), its id.
+    log_activity(user["id"], "ticket_replied", details=support_notices.number_tag(t.get("public_no")) or ticket_id)
     if _should_email_reply(thread.get("messages") or []):
-        t = thread["ticket"]
         background.add_task(_email_support_reply, t.get("email"), t.get("user_display_name"), t.get("subject"),
-                            req.message.strip(), ticket_id)
+                            text, ticket_id, member_label(t.get("kind"), t.get("public_no")))
     return result
 
 
 class TicketStatusRequest(BaseModel):
     status: str
     priority: str = None
+    outcome: Optional[str] = None      # with status 'resolved': how it was closed (see AdminReplyRequest)
 
 
 @router.post("/admin/tickets/{ticket_id}/status")
 def admin_ticket_status(ticket_id: str, req: TicketStatusRequest, user: dict = Depends(get_current_user)):
-    """Admin-only: update ticket status and optionally priority."""
+    """Admin-only: update ticket status and optionally priority. `outcome` follows the reply route's rules; this
+    door sends no message, so the two outcomes that need a line for the member are the reply route's alone.
+    Leaving 'resolved' clears the outcome."""
     _require_admin(user)
     if req.status not in ("open", "in_progress", "resolved"):
         raise HTTPException(400, "Invalid status")
     if req.priority and req.priority not in ("low", "normal", "high", "urgent"):
         raise HTTPException(400, "Invalid priority")
-    result = update_ticket_status(ticket_id, req.status, req.priority)
-    log_activity(user["id"], "ticket_status_changed", details=f"{ticket_id[:8]} -> {req.status}" + (f", {req.priority}" if req.priority else ""))
+    outcome = _checked_outcome(req.outcome)
+    if outcome and req.status != "resolved":
+        raise HTTPException(400, "An outcome closes the report: send status resolved with it")
+    if outcome in IDEA_OUTCOMES:
+        thread = get_ticket_thread(ticket_id)
+        if thread and thread["ticket"].get("kind") != "idea":
+            raise HTTPException(400, "That outcome is for ideas")
+        raise HTTPException(400, "Add one line for the member")
+    result = update_ticket_status(ticket_id, req.status, req.priority, outcome=outcome)
+    log_activity(user["id"], "ticket_status_changed", details=f"{ticket_id[:8]} -> {req.status}"
+                 + (f" as {outcome}" if outcome else "") + (f", {req.priority}" if req.priority else ""))
     return result
 
 
 # ── Saved replies (shared by every admin) ────────────────────────────────────
 
 class SavedReplyRequest(BaseModel):
-    title: str
-    body: str
+    title: TypedText
+    body: TypedText
 
 
 @router.get("/admin/support/saved-replies")
@@ -3451,7 +3719,7 @@ _FEEDBACK_CATEGORY = {"bug": "bug", "idea": "feature", "praise": "other", "other
 
 
 class FeedbackReplyRequest(BaseModel):
-    message: str
+    message: TypedText
 
 
 @router.post("/admin/feedback/{feedback_id}/reply")
@@ -3471,8 +3739,7 @@ def admin_reply_to_feedback(feedback_id: str, req: FeedbackReplyRequest, backgro
         raise HTTPException(400, "This feedback has no member to reply to")
     ticket_id = fb.get("ticket_id")
     if not ticket_id or not get_ticket_thread(ticket_id):
-        snippet = " ".join(fb["message"].split())
-        subject = "Your feedback: " + (snippet[:60] + ("…" if len(snippet) > 60 else ""))
+        subject = "Your feedback: " + support_notices.subject_from_words(fb["message"], 60)
         first = fb["message"] + (f"\n\n(Sent with Send feedback from {fb['page']})" if fb.get("page") else "")
         created = create_ticket(fb["user_id"], subject, first, _FEEDBACK_CATEGORY.get(fb.get("kind") or "", "other"))
         ticket_id = created["id"]
@@ -3485,7 +3752,7 @@ def admin_reply_to_feedback(feedback_id: str, req: FeedbackReplyRequest, backgro
     if _should_email_reply(thread.get("messages") or []):
         t = thread["ticket"]
         background.add_task(_email_support_reply, t.get("email"), t.get("user_display_name"), t.get("subject"),
-                            text, ticket_id)
+                            text, ticket_id, member_label(t.get("kind"), t.get("public_no")))
     return {**result, "ticket_id": ticket_id}
 
 

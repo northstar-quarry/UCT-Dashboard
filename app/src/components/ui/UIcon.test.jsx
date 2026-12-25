@@ -1,3 +1,4 @@
+import { expect, test, vi } from 'vitest'
 import { render } from '@testing-library/react'
 import UIcon, { UICON_NAMES } from './UIcon'
 
@@ -26,6 +27,21 @@ test('an unknown icon name warns and renders nothing (control)', () => {
   expect(container.querySelector('svg')).toBeNull()
   expect(warn).toHaveBeenCalledWith(expect.stringContaining('not-a-real-icon-xyz'))
   warn.mockRestore()
+})
+
+// Release 2 of Help (2026-12-23): the Help doors' glyph (the rail's Help row, the More sheet's Help button, the command
+// bar's Help rows). The registry had no question mark, so those doors drew `info`.
+test('help is in the set: a question mark in the ring info draws, its own drawing, stroked like its neighbours', () => {
+  expect(UICON_NAMES).toContain('help')
+  const svg = (name) => render(<UIcon name={name} gold={false} />).container.querySelector('svg')
+  const help = svg('help')
+  const info = svg('info')
+  // the same ring as info, so the two read as one family side by side
+  expect(help.querySelector('circle').outerHTML).toBe(info.querySelector('circle').outerHTML)
+  expect(help.innerHTML).not.toBe(info.innerHTML)
+  // a hook and a dot, both strokes: nothing filled, no weight of its own
+  expect(help.querySelectorAll('path')).toHaveLength(2)
+  expect(help.innerHTML).not.toMatch(/fill=|stroke-width=/)
 })
 
 test('xWordmark is distinct from the existing generic "x" close-icon', () => {

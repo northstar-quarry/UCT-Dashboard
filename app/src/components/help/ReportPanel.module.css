@@ -1,0 +1,348 @@
+/* The report panel (Release 2 spec B4), UCT Signature (docs/uct-signature-style.md): a quiet graphite panel, one soft
+   card for the fold, near-white text in two greys, sentence case, soft buttons. No gold here: nothing in the panel is
+   "current or chosen". The graphite is fixed (the --signature-* tokens, like the chart menus), so the panel reads the
+   same on every app theme.
+
+   Breakpoints: 640 and 1024 only. At 1024 or narrower every control is at least var(--tap-min) (styles/tapFloor.test.js)
+   and the text box is 16 px, so iOS does not zoom the page when it takes focus. */
+
+/* ── The desktop card: bottom right, 16 px in, as tall as its content ─────────────────────────────────────────── */
+.card {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: var(--z-drawer);
+  box-sizing: border-box;
+  --report-w: 400px;
+  width: var(--report-w);
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--signature-panel);
+  border: 1px solid var(--signature-outline);
+  border-radius: 12px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  color: var(--signature-text);
+  color-scheme: dark;
+  font-family: var(--font-sans);
+  animation: reportIn 140ms var(--ease-out) 1;
+}
+@keyframes reportIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+/* The card can hold focus itself (ReportFrame.jsx: a press on its padding must not drop focus to the page's body).
+   It is not a control and no key reaches it by Tab, so it shows no ring. */
+.card:focus { outline: none; }
+
+.cardHead {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 18px 12px 0 20px;
+}
+.headText { flex: 1; min-width: 0; padding-top: 2px; }
+.title, .sheetTitle {
+  margin: 0;
+  font: 700 17px/1.25 var(--font-sans);
+  letter-spacing: -0.01em;
+  color: var(--signature-bright);
+  overflow-wrap: anywhere;
+}
+.context {
+  margin: 3px 0 0;
+  font: 500 13px/1.4 var(--font-sans);
+  color: var(--signature-dim);
+  overflow-wrap: anywhere;
+}
+.close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--signature-dim);
+  cursor: pointer;
+}
+.close:hover { background: var(--signature-card); color: var(--signature-bright); }
+
+.cardBody { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+
+/* The card's form: the words and the fold scroll when the window is short; Send and the promise never move. */
+.form { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* A thin scrollbar says there is more when the content scrolls. It lives in the right-hand padding: the lines
+     keep their width (set below), so one appearing as the fold opens re-wraps nothing. */
+  scrollbar-width: thin;
+  scrollbar-color: var(--signature-outline) transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 20px 2px;
+  /* What has scrolled up under the card's head fades out instead of being cut against it. The fade is over the
+     scroller's own top padding, which is empty until something scrolls. */
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 8px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 8px);
+}
+/* the card's inner width: its 400 less the 1 px edge and the 20 px padding on each side (two classes, so it wins
+   over the text box's own width: 100%, which is for the sheets) */
+.scroll > .text, .scroll > .fold { flex: none; box-sizing: border-box; width: calc(var(--report-w) - 42px); }
+.foot { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 12px 20px 18px; }
+
+/* A sheet's body is the Sheet's own scroller: one column, the same gaps. */
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.stack > .context { margin: 0; }
+
+/* ── The text box ─────────────────────────────────────────────────────────────────────────────────────────────── */
+.text {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 116px;
+  margin: 0;
+  padding: 11px 13px;
+  resize: none;
+  background: var(--signature-well);
+  /* The edge of an input is how it is found: at least 3:1 against the panel around it and the well inside it
+     (WCAG 1.4.11). --signature-outline is 1.67:1 there and Signature has no stronger edge, so the edge is mixed from
+     two of its tokens: 65% of --signature-faint into the panel is 3.28:1 on the panel and 3.33:1 on the well
+     (ReportPanel.a11y.test.jsx works it out from tokens.css). The graphite is fixed, so it is the same on every app
+     theme. An engine with no color-mix() draws the unmixed grey (6.1:1). */
+  border: 1px solid var(--signature-faint);
+  border-radius: 10px;
+  font: 500 14px/1.5 var(--font-sans);
+  color: var(--signature-bright);
+  overflow-wrap: anywhere;
+}
+@supports (color: color-mix(in srgb, red, blue)) {
+  .text { border-color: color-mix(in srgb, var(--signature-faint) 65%, var(--signature-panel)); }
+  .scroll { scrollbar-color: color-mix(in srgb, var(--signature-faint) 65%, var(--signature-panel)) transparent; }
+}
+.text::placeholder { color: var(--signature-faint); opacity: 1; }
+.text:read-only { color: var(--signature-rest); }
+
+/* ── "What we send": a real disclosure. The row keeps its height and its title's place open or closed. ─────────
+   In the document the button comes first and the region it opens second, always. Where the panel is anchored to the
+   bottom of the screen (the card, the phone sheet: data-opens="up") the two are DRAWN the other way round, so the
+   rows open above the row that was pressed and it stays under the finger. The docked pane hangs from the top and
+   opens downward. The chevron turns to point at the rows. */
+.fold { display: flex; flex-direction: column; min-width: 0; }
+.fold[data-opens="up"] { flex-direction: column-reverse; }
+.foldSummary {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  margin: 0;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--signature-card);
+  font: 600 13px/1.3 var(--font-sans);
+  color: var(--signature-bright);
+  text-align: left;
+  cursor: pointer;
+}
+.foldSummary:hover { background: var(--signature-raised); }
+.fold[data-open] .foldSummary { border-radius: 9px 9px 0 0; }
+.fold[data-opens="up"][data-open] .foldSummary { border-radius: 0 0 9px 9px; }
+.foldChevron { flex: none; color: var(--signature-dim); transition: transform 120ms var(--ease-out); }
+.fold[data-open] .foldChevron { transform: rotate(90deg); }
+.fold[data-opens="up"][data-open] .foldChevron { transform: rotate(-90deg); }
+.foldTitle { flex: none; }
+/* the list of what is behind the fold: it wraps onto a second line where the row is narrow, and is never cut */
+.foldList {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: right;
+  text-wrap: balance;
+  font-weight: 500;
+  font-size: 12.5px;
+  color: var(--signature-faint);
+}
+.foldList[data-hidden] { visibility: hidden; }
+/* Opening takes 160 ms: the region grows from nothing to its own height (a grid row from 0fr to 1fr), from the edge
+   that touches the row. Closing is immediate. */
+.foldRegion { display: grid; grid-template-rows: 1fr; animation: foldOpen 160ms ease 1; }
+.foldRegion[hidden] { display: none; }
+@keyframes foldOpen { from { grid-template-rows: 0fr; opacity: 0; } to { grid-template-rows: 1fr; opacity: 1; } }
+.foldInner { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.fold[data-opens="up"] .foldInner { flex-direction: column-reverse; }
+.rows { margin: 0; padding: 0; background: var(--signature-card); border-radius: 0 0 9px 9px; }
+.fold[data-opens="up"] .rows { border-radius: 9px 9px 0 0; }
+.row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--signature-row);
+  font: 500 13px/1.4 var(--font-sans);
+}
+.fold[data-opens="up"] .row { border-top: 0; border-bottom: 1px solid var(--signature-row); }
+.rowLabel { flex: none; color: var(--signature-dim); }
+.rowValue { margin: 0; min-width: 0; text-align: right; color: var(--signature-text); overflow-wrap: anywhere; }
+.rowNote { display: block; margin-top: 2px; font-size: 11.5px; color: var(--signature-faint); }
+.never { margin: 10px 0 0; font: 500 12.5px/1.4 var(--font-sans); color: var(--signature-dim); }
+.fold[data-opens="up"] .never { margin: 0 0 10px; }
+.never strong { font-weight: 600; color: var(--signature-text); }
+
+/* ── Send ─────────────────────────────────────────────────────────────────────────────────────────────────────── */
+.problem { margin: 0; font: 500 13px/1.4 var(--font-sans); color: var(--signature-down); overflow-wrap: anywhere; }
+/* "Write a few words first." once the words are there: gone from sight, its room kept, so nothing moves mid-typing */
+.problem[data-spent] { visibility: hidden; }
+.sendRow { display: flex; align-items: center; gap: 12px; }
+.send, .btn, .btnBright {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 38px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  font: 600 13.5px/1 var(--font-sans);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.send { flex: 1 1 auto; }
+/* the primary: a soft button one step brighter, soft white words (Signature: never a solid white pill) */
+.send, .btnBright { background: var(--signature-raised); color: var(--signature-bright); }
+.send:hover:not([aria-disabled="true"]), .btnBright:hover { background: var(--signature-sel); }
+.btn { background: var(--signature-card); color: var(--signature-text); }
+.btn:hover { background: var(--signature-raised); color: var(--signature-bright); }
+/* Send with nothing to send yet, or sending: dim, and still focusable (never `disabled`: ReportPanel.jsx) */
+.send[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+.hint { flex: none; font: 500 12px/1 var(--font-sans); color: var(--signature-faint); white-space: nowrap; }
+.promise { margin: 0; font: 500 12.5px/1.4 var(--font-sans); color: var(--signature-dim); }
+
+.srOnly {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* ── The receipt: takes the form's place at the form's height, and stays until closed ───────────────────────── */
+.receipt { box-sizing: border-box; display: flex; flex-direction: column; align-items: stretch; }
+.cardBody > .receipt { padding: 16px 20px 20px; }
+.sentMark {
+  align-self: flex-start;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--signature-raised);
+  border: 1px solid var(--signature-outline);
+  color: var(--signature-bright);
+}
+.receiptHeading {
+  margin: 14px 0 0;
+  font: 700 18px/1.25 var(--font-sans);
+  letter-spacing: -0.01em;
+  color: var(--signature-bright);
+  overflow-wrap: anywhere;
+}
+/* focused by the panel so it is read out; it is a heading, not a control */
+.receiptHeading:focus { outline: none; }
+.receiptPromise { margin: 6px 0 0; font: 500 13px/1.4 var(--font-sans); color: var(--signature-dim); }
+.quiet { margin-top: 16px; padding: 12px 14px; border-radius: 9px; background: var(--signature-card); }
+.sentWord {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--signature-raised);
+  font: 600 12px/1 var(--font-sans);
+  color: var(--signature-text);
+}
+.sentWord::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--signature-faint); }
+/* the member's own first words: at most four lines, the cut marked with an ellipsis; a word longer than the line
+   wraps */
+.quietWords {
+  margin: 8px 0 0;
+  font: 500 13.5px/1.45 var(--font-sans);
+  color: var(--signature-bright);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+}
+.receiptActions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
+
+/* ── Focus: every control shows a ring to the keyboard ────────────────────────────────────────────────────────── */
+.close:focus-visible, .foldSummary:focus-visible, .send:focus-visible, .btn:focus-visible, .btnBright:focus-visible {
+  outline: 2px solid rgba(248, 247, 243, 0.55);
+  outline-offset: 2px;
+}
+.text:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.45); outline-offset: 1px; }
+
+/* ── In the app's Sheet (1024 or narrower, or over another dialog): the same graphite, the Sheet's own chrome ─── */
+.sheet.sheet {
+  /* the Sheet's header, grip and close read the app theme's tokens: here they are the panel's */
+  --bg-surface: var(--signature-panel);
+  --border: var(--signature-line);
+  --border-accent: var(--signature-outline);
+  --text-heading: var(--signature-bright);
+  --text-bright: var(--signature-bright);
+  --text-muted: var(--signature-dim);
+  --bg-hover: var(--signature-card);
+  background: var(--signature-panel);
+  border-color: var(--signature-outline);
+  color: var(--signature-text);
+  color-scheme: dark;
+  font-family: var(--font-sans);
+}
+.sheetBody.sheetBody { padding: 14px 16px 18px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .card { animation: none; }
+  .foldRegion { animation: none; }
+  .foldChevron { transition: none; }
+}
+
+/* A touch screen wider than 1024 (a large tablet on its side, a touch laptop) gets the card: its controls are still a
+   finger's height. Above the width rule on purpose, as in HelpMenu.module.css: styles/tapFloor.test.js reads the LAST
+   floor that applies at 390 and 820, and that must be the width rule's own. */
+@media (pointer: coarse) {
+  .send, .btn, .btnBright, .foldSummary, .close { min-height: var(--tap-min); }
+  .close { min-width: var(--tap-min); }
+}
+@media (max-width: 1024px) {
+  /* The keyboard (useKeyboardInset.js): never taller than the visual viewport, and lifted above the keyboard on iOS,
+     so Send is never under it. */
+  .sheet.sheet.sheetBottom {
+    max-height: min(92dvh, var(--vvh, 100dvh));
+    margin-bottom: var(--vv-inset, 0px);
+  }
+  .text { font-size: 16px; }
+  .send, .btn, .btnBright, .foldSummary, .close { min-height: var(--tap-min); }
+  .close { min-width: var(--tap-min); }
+  .send, .btn, .btnBright { font-size: 15px; }
+  .foldSummary, .row { font-size: 14px; }
+  .foldList { font-size: 13px; }
+  .context, .promise, .receiptPromise, .never { font-size: 13.5px; }
+  .hint { display: none; }
+}
+@media (max-width: 640px) {
+  .sheetTitle { font-size: 18px; }
+  .receiptActions { gap: 10px; }
+}

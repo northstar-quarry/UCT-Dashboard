@@ -59,6 +59,8 @@
   background: var(--set-well); color: var(--set-text); font: 500 12.5px var(--font-sans);
 }
 .search:focus-visible { outline: none; border-color: var(--set-ring); }
+/* a number the server was asked for and the answer did not come: the line and its way to try again */
+.lookupFailed { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 4px; font-size: 13px; color: var(--set-text); }
 
 /* list */
 .list { list-style: none; margin: 0; padding: 0; }
@@ -76,6 +78,10 @@
 .waitLate { color: var(--set-bad); }
 .pill { font: 600 11px var(--font-sans); padding: 2px 8px; border-radius: 6px; background: var(--set-soft); color: var(--set-rest); white-space: nowrap; }
 .pill_resolved { color: var(--set-good); }
+/* "R-1042" before a subject (the list, the drawer's head, a member's other conversations): the number the member
+   reads as "Report 1042". Quiet, so the subject still leads. */
+.no { margin-right: 8px; font: 600 11.5px var(--font-mono); color: var(--set-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.subject .no { font-size: 13px; }
 .prio { font: 600 11px var(--font-sans); color: var(--set-dim); white-space: nowrap; }
 .prio_high { color: var(--set-warn); }
 .prio_urgent { color: var(--set-bad); }
@@ -130,6 +136,14 @@
 .others li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .linkBtn { border: 0; background: none; padding: 0; color: var(--set-text); font: 500 12.5px var(--font-sans); cursor: pointer; text-align: left; overflow-wrap: anywhere; text-decoration: underline; text-decoration-color: var(--set-line); }
 .linkBtn:hover { color: var(--set-bright); }
+/* "What was sent": what the report carried besides the member's words. Folded; label and value side by side, and a
+   long value (a path, a browser string) wraps inside the drawer instead of widening it. */
+.sent summary { cursor: pointer; font-size: 12px; color: var(--set-dim); }
+.sentList { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 5px 14px; margin: 8px 0 2px; }
+.sentRow { display: contents; }
+.sentRow dt { font-size: 11.5px; line-height: 1.5; color: var(--set-faint); }
+.sentRow dd { margin: 0; min-width: 0; font-size: 12.5px; line-height: 1.5; color: var(--set-text); overflow-wrap: anywhere; }
+.sentRow ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .controls { display: flex; gap: 10px; flex-wrap: wrap; }
 .control { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--set-faint); min-width: 140px; }
 
@@ -167,6 +181,15 @@
 .inputNote { border-color: rgba(224, 168, 78, .4) !important; }
 .actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
 .hint { margin-right: auto; font-size: 11px; color: var(--set-faint); }
+/* "Close as" beside Send: how this conversation ends, chosen with the reply that ends it. */
+.closeAs { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 11.5px; color: var(--set-faint); white-space: nowrap; }
+.closeAs .select { min-width: 0; max-width: 100%; }
+/* The button beside it changes its words with the choice (Send reply, Send and close, Close). It keeps the width of the
+   longest, so the list you just chose from does not slide sideways under your hand. */
+.closeAs + .btnPrimary { min-width: 9.25em; justify-content: center; }
+/* The line under the row ("Add one line. It is sent as your reply."). It keeps its height with no words in it, so the
+   row above stays put when the words come and go; it sits partly in the composer's own bottom padding. */
+.closeHint { margin: -2px 0 -8px; min-height: 1.5em; font-size: 12px; line-height: 1.5; color: var(--set-dim); text-align: right; }
 .saveAs { display: inline-flex; align-items: center; gap: 4px; }
 .saveAsInput {
   height: 28px; width: 150px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--set-line);
@@ -181,7 +204,7 @@
   .input { font-size: 16px; }
   .hint { display: none; }
   /* the two fold-open lines are tap targets too; padding (not flex) keeps the summary's own marker */
-  .others summary { line-height: 1.4; padding-block: calc((var(--tap-min, 44px) - 1.4em) / 2); }
+  .others summary, .sent summary { line-height: 1.4; padding-block: calc((var(--tap-min, 44px) - 1.4em) / 2); }
   .savedBox summary { min-height: var(--tap-min, 44px); }
   /* The drawer runs under the status bar and the home indicator (viewport-fit=cover): its head and its composer keep
      clear of both, and of the notch when the device is on its side. */
@@ -199,9 +222,20 @@
   .digest { justify-content: flex-start; margin-left: 0; }
   .digestBtn { margin: 0 0 0 -8px; }
   .search { width: 100%; }
+  /* The tabs are ONE row that scrolls sideways (five do not fit across a phone, and a wrap left one alone on a second
+     row). The 3 px of padding is room for a tab's focus ring, which the scroll box would otherwise cut. */
+  .filters {
+    flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+    box-sizing: border-box; min-width: 0; max-width: calc(100% + 6px); margin: -3px; padding: 3px;
+  }
+  .filters::-webkit-scrollbar { display: none; }
+  .filter { flex: 0 0 auto; white-space: nowrap; }
   .row { flex-direction: column; align-items: stretch; gap: 6px; }
   .rowSide { justify-content: flex-start; flex-wrap: wrap; }
   .drawer { width: 100vw; border-left: 0; padding-left: env(safe-area-inset-left, 0px); }
+  /* a phone: the label column never takes more than a third, so a value always has room to wrap */
+  .sentList { grid-template-columns: minmax(0, 34%) minmax(0, 1fr); gap: 5px 10px; }
+  .sentRow dt { overflow-wrap: anywhere; }
   .msg { max-width: 94%; }
   .savedList li { grid-template-columns: minmax(0, 1fr) auto; }
   .savedBody { grid-column: 1 / -1; }
