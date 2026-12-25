@@ -668,7 +668,7 @@ function RevenueChart({ data }) {
 export const ADMIN_ACTIONS = new Set([
   'comp_granted', 'comp_revoked', 'force_verified', 'user_deleted', 'password_set_by_admin', 'password_reset_sent',
   'announcement_sent', 'maintenance_toggled', 'tag_added', 'tag_removed', 'ticket_replied', 'ticket_status_changed',
-  'ticket_note_added', 'feedback_replied', 'support_digest_sent',
+  'ticket_note_added', 'ticket_closed', 'feedback_replied', 'support_digest_sent',
 ])
 
 function AuditLogSection({ activity }) {
