@@ -3217,16 +3217,20 @@ def market_read(did: Any) -> bool:
         return False
 
 
-def market_columns(ids: Sequence[str], sym: str, tf: str) -> Any:
+def market_columns(ids: Sequence[str], sym: str, tf: str, fields: Optional[Mapping[str, Sequence[str]]] = None) -> Any:
     """⭐⭐ (2026-12-19; 7 of the 26 checks skipped in the master readings of 2026-12-18: every JavaScript build reading a
     market's breadth) A MARKET-WIDE SERIES A SCRIPT DECLARES IS READ AS THE CHART READS IT. On the chart each declared
     read is the formula `sym(<id>, close)` (`scriptColumns.js::dataColumns`) over the series the chart is served; the
     alert lane holds none, so the build was never run before it was shown. Here the same formula is run by the chart's
     own engine (`door_verify_engine`) over the series this server HOLDS (`read_other`: held data only, within the
     lookup's limit). ``rows -> {id: one value or None per bar}``; ``door_chart_reads.NotSupplied`` when a series is not
-    held or the engine does not answer (the check is then skipped by name, as before)."""
+    held or the engine does not answer (the check is then skipped by name, as before). (2026-12-23) ``fields``: the
+    prices a ported program reads of a series besides its close (`door_breadth_reads.port_fields`), each under the
+    key the chart hands it (`script_server_lane.data_field_key`)."""
     from api.services import door_chart_reads as der
     from api.services import door_verify_engine as dve
+    from api.services import script_server_lane as ssl
+    plan = [(did, f) for did in ids for f in ((fields or {}).get(did) or ("close",))]
     held: Dict[str, Any] = {}
     done: Dict[tuple, Dict[str, list]] = {}
 
@@ -3245,11 +3249,11 @@ def market_columns(ids: Sequence[str], sym: str, tf: str) -> Any:
                 if len(got) < 30:
                     raise der.NotSupplied(f"{did} is not held")
                 held[did] = got
-        got = engine_columns([{"type": "sym", "value": did, "args": [{"type": "series", "name": "close"}]} for did in ids],
+        got = engine_columns([{"type": "sym", "value": did, "args": [{"type": "series", "name": f}]} for did, f in plan],
                              rows, sym, tf, {did: dve.chart_bars(series) for did, series in held.items()})
         if got is None:
             raise der.NotSupplied(f"{','.join(ids)[:80]}: the engine did not answer")
-        out = dict(zip(ids, got))
+        out = {ssl.data_field_key(did, f): col for (did, f), col in zip(plan, got)}
         done[key] = out
         return out
     return columns
@@ -3352,7 +3356,11 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     # ⭐⭐ (2026-12-19) a market's breadth series: the chart's own read of it, over the series this server holds
     market = [d for d in data_ids if market_read(d)] if tf == "D" and market_reads_on() else []
     data_ids = [d for d in data_ids if d not in market]
-    market_cols = market_columns(market, sym, tf) if market else None
+    from api.services import door_breadth_reads as dbr   # (2026-12-23) every price a port reads; the breadth door's reads
+    market_cols = market_columns(market, sym, tf, dbr.port_fields(source, market)) if market else None
+    usi = dbr.usi_reads(data_ids) if tf == "D" and market_reads_on() else []
+    data_ids = [d for d in data_ids if d not in usi]
+    usi_cols = dbr.usi_columns(usi, sym, tf) if usi else None
     try:
         from api.services import alert_user_series as aus
         definition = {"compute": {"symbols": syms, "timeframes": tfs, "data": data_ids}}
@@ -3375,6 +3383,8 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
             out["data_columns"] = {**(out.get("data_columns") or {}), **der.supply(charted, list(rows), sym)}
         if market_cols is not None:
             out["data_columns"] = {**(out.get("data_columns") or {}), **market_cols(list(rows))}
+        if usi_cols is not None:
+            out["data_columns"] = {**(out.get("data_columns") or {}), **usi_cols(list(rows))}
         return out
     return kwargs
 
@@ -3527,6 +3537,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                 return _threw(v, refused.sentence, started)   # another of the prelude's refusals of a program mistake
             return _skip(v, "engine:refused")          # the sandbox's own named refusal is said by its own door
         first_s = time.monotonic() - started
+        clocks = [(len(rows), run_s)]                  # (2026-12-23) each run's own time: `door_chart_depth.affordable`
         work: Optional[Finding] = None
         kept_newest = None                             # (2026-12-22) `door_dropped_drawings.fact`, of the longer run
         from api.services import door_verify_reuse     # (2026-12-22) the longer run is made once, not twice
@@ -3557,6 +3568,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                     long_started = time.perf_counter()
                     long_full = ssl.run(source, longer, **given_longer)
                     long_s = time.perf_counter() - long_started
+                    clocks.append((len(longer), long_s))
                     long_made = door_verify_reuse.made(source, longer, given_longer, long_full)
                     kept_newest = door_dropped_drawings.fact(long_full, len(longer))
                     work = work_finding(timed, len(rows), run_s, longer, long_s) if work_estimate_on() else None
@@ -3606,9 +3618,12 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                     given2 = supply(longer)
                     # (2026-12-22) the same program on the same bars with the same reads is the run already made
                     # (`door_verify_reuse.same`: a copy of its result, or None and it is run)
+                    again_started = time.perf_counter()
                     full2, carried2 = door_run_probe.run_carrying(
                         source, message, lambda src: (door_verify_reuse.same(long_made, src, longer, given2)
                                                       or ssl.run(src, longer, **given2)))
+                    if long_made is None:                  # (a reused copy of the run above took no time of its own)
+                        clocks.append((len(longer), time.perf_counter() - again_started))
                     meta2, cols2 = full2.get("meta") or {}, full2.get("columns") or {}
                     again = js_checks(source, meta2, cols2, longer, intent_of(message), None, full2.get("drawings"),
                                       full2.get("trades"))
@@ -3629,10 +3644,13 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             v.findings = with_long_rearms(v.findings, again)
             v.findings = with_long_hand_kept(v.findings, again)
             quiet_signals(v)
-        if longer_affordable and not v.findings and not supplied and not empty:
+        from api.services import door_chart_depth
+        # ⭐⭐ (2026-12-23, rig set m capability-M001) a check whose first run waited on its own setup (a cold engine, reads
+        # gathered) is judged on its runs' own times, not denied the chart's depth (`door_chart_depth.affordable`)
+        if ((longer_affordable or door_chart_depth.affordable(clocks, confirm_cap(tf), bars is None))
+                and not v.findings and not supplied and not empty):
             # ⭐⭐ (2026-12-22, rig sets x / d / m) the member's chart runs every bar it loads: where a run that deep reads
             # the newest bars differently, the facts are that run's (`door_chart_depth`); an agreeing run changes nothing
-            from api.services import door_chart_depth
             deep = door_chart_depth.at_depth(source=source, sym=sym, tf=tf, rows=probed[0], columns=reached[1],
                                              facts=v.facts, supply=supply, spent=time.monotonic() - started,
                                              history=history)

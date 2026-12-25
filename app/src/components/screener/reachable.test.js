@@ -942,8 +942,6 @@ const AWAITING_A_DECISION = {
     'NOT dead: the bundle entry of scripts/build-pine-translate-proof.mjs (stdin request, stdout answer), run by pine_translate.py.',
   'app/src/components/chart/builder/pineTranslate/pineTranslateProof.js':
     'NOT dead: the proof itself (output by output, against the engine), imported by pineTranslateProcess.js.',
-  'app/src/components/chart/builder/pineTranslate/pineSourceFacts.js':
-    'NOT dead: which outputs a peel can reach (the taint), imported by pineTranslateProof.js and pineTranslateProcess.js.',
   // ── BREADTH TODAY REDESIGN LEFTOVERS — OWNED BY BREADTH, 62d083b5f8 (2026-12-03) ──
   // 62d083b5f8 (Breadth: Today redesign) left these 7 modules with no route that reaches them. They belong to the
   // breadth session, so they are recorded here instead of deleted by a fix lane (master-red5, 2026-12-08). ⏳ The

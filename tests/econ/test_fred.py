@@ -266,6 +266,23 @@ def test_an_ask_that_reaches_no_store_is_never_said_to_be_asked(env, monkeypatch
     assert "DGS10" not in FS._demand["at"]                       # forgotten: the next read asks again
 
 
+def test_the_web_tiers_ask_lands_in_the_bucket_it_reads(env, monkeypatch):
+    """(2026-12-24) web reads the econ artifacts from the bucket and never has ECON_PUBLISH_R2, the econ service's own
+    publishing switch: its ask must land in that bucket all the same, where the econ service lists it."""
+    from api.services import data_sync
+    kept: dict = {}
+    monkeypatch.setattr(data_sync, "put_bytes", lambda k, b, ct: kept.update({k: b}) or True)
+    monkeypatch.setattr(data_sync, "get_bytes", lambda k: kept.get(k))
+    monkeypatch.setattr(data_sync, "list_keys", lambda prefix, limit=1000: [k for k in kept if k.startswith(prefix)])
+    monkeypatch.delenv("ECON_PUBLISH_R2", raising=False)
+    monkeypatch.delenv("ECON_ARTIFACT_DIR", raising=False)
+    monkeypatch.setenv("ECON_SERVING_SOURCE", "r2")
+    FS._demand.update({"day": None, "n": 0, "at": {}})
+    assert FS.ask("DGS10", NOW) is True
+    assert list(kept) == [F.demand_key("DGS10")]
+    assert F.demanded(None, True, NOW) == {"DGS10": NOW}
+
+
 def test_a_pass_is_bounded(env, monkeypatch):
     state = F.State(None)
     wanted = {f"S{i:03d}": NOW for i in range(100)}

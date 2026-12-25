@@ -66,7 +66,7 @@ export const BoardWidget = memo(function BoardWidget({ widget: w, acts, ...frame
 
 /** `widgets`: every widget of the board. `away`: the ids of those in windows of their own: not drawn here, and their places
  *  are kept, so a widget resized beside one still makes a whole board. */
-export default function ScreenerBoard({ widgets: stored, away = NONE, api, acts, gap, merged, body, onAdd, pending = null, setPending, onPlace }) {
+export default function ScreenerBoard({ widgets: stored, away = NONE, api, acts, gap, merged, body, onAdd, onDescribe = null, pending = null, setPending, onPlace }) {
   // Measured before the first paint, so the board is drawn once, at its size. `body` is the element that
   // holds the board, handed in once it exists: a parent's ref is still empty when this effect first runs.
   const [size, setSize] = useState(null)
@@ -154,7 +154,8 @@ export default function ScreenerBoard({ widgets: stored, away = NONE, api, acts,
         <div className={styles.emptyBoard} data-testid="empty-board">
           <div className={styles.emptyBoardTitle}>This board is empty</div>
           <button type="button" className={styles.emptyBoardBtn} onClick={onAdd}><UIcon name="plus" size={14} gold />Add widget</button>
-          <div className={styles.emptyBoardHint}>Start with Results and a chart.</div>
+          {onDescribe && <button type="button" className={styles.emptyBoardBtn} onClick={onDescribe}><UIcon name="sparkle" size={14} gold />Describe the board</button>}
+          <div className={styles.emptyBoardHint}>{onDescribe ? 'Add widgets one by one, or say in your own words what the board is for.' : 'Start with Results and a chart.'}</div>
         </div>
       )}
     </>

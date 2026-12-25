@@ -104,11 +104,16 @@ const describeEl = (el) =>
  * An element pinned to both edges is SPANNING (a full-bleed overlay), not anchored, and is
  * excluded — but reported separately, so a component that starts spanning by accident cannot
  * disappear from this rail's view instead of failing it.
+ *
+ * ⛔ ONE ELEMENT IS NOT PART OF THE UNIT, BY NAME: the admin's Report tab. It is scaffolding beside the hub
+ * (HubReportButton.jsx), and it stands on the edge the hub is NOT on. Its own rule is below: always opposite.
  */
+const NOT_THE_HUB = '[data-testid="hub-report-button"]'
 function anchors(root) {
   const anchored = []
   const spanning = []
   root.querySelectorAll('*').forEach((el) => {
+    if (el.matches(NOT_THE_HUB)) return
     const l = el.style?.left
     const r = el.style?.right
     const hasL = !!l && l !== 'auto'
@@ -170,6 +175,16 @@ describe('mirroring moves the hub as a unit (§C2:769)', () => {
     expect(left.anchored.every((a) => a.side === 'left')).toBe(true)
     expect(left.anchored.length, 'the two renders anchor different numbers of elements, so they '
       + 'are not the same hub and the comparison proves nothing').toBe(right.anchored.length)
+  })
+
+  it('⛔ the Report tab is on the OTHER edge in both hands, so it never lies on the pad', () => {
+    // Right-handed it keeps the stylesheet's `left: 0` and says nothing inline; left-handed it releases that side.
+    const tab = c => c.querySelector(NOT_THE_HUB).style
+    const right = tab(renderHanded('right').container)
+    expect([right.left, right.right]).toEqual(['', ''])
+    const left = tab(renderHanded('left').container)
+    expect([left.left, left.right]).toEqual(['auto', '0px'])
+    expect(readFileSync(path.join(HUB, 'hub.module.css'), 'utf8')).toMatch(/\.reportButton \{\s*position: fixed;\s*left: 0;/)
   })
 
   it('nothing in the hub spans both edges unnoticed', () => {

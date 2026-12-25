@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  BOOT_MAX_AGE_MS, MAINTENANCE_URL, ME_URL, PREFS_URL, SIGNED_IN_HINT, __resetBootFetchForTests, noteBootUser,
+  BOOT_MAX_AGE_MS, MAINTENANCE_URL, ME_URL, PREFS_URL, SAVED_SCREENS_URL, SIGNED_IN_HINT, __resetBootFetchForTests, noteBootUser,
   setSignedInHint, startBootFetches, takeBootMaintenance, takeBootMe, takeBootPreferences,
 } from './bootFetch'
 
@@ -41,6 +41,21 @@ describe('boot fetches: the sign-in check and the member preferences start as th
     startBootFetches({ fetchImpl: h, storage: memStorage(), path: '/Charts/' })
     await Promise.resolve(); await Promise.resolve()
     expect(h.mock.calls.map((c) => c[0])).toEqual([ME_URL, PREFS_URL])
+  })
+
+  // (2026-12-24, a new browser's first open) the Screener's first list waits for the member's screens
+  it('the Screener asks for the settings and the saved screens with /me, with or without the mark, and no other page does', async () => {
+    const asked = async (path, init) => {
+      __resetBootFetchForTests()
+      const f = vi.fn((u) => Promise.resolve(res(u)))
+      startBootFetches({ fetchImpl: f, storage: memStorage(init), path })
+      await Promise.resolve(); await Promise.resolve()
+      return f.mock.calls.map((c) => c[0])
+    }
+    expect(await asked('/screener')).toEqual([ME_URL, PREFS_URL, SAVED_SCREENS_URL])
+    expect(await asked('/Screener/', { [SIGNED_IN_HINT]: '1' })).toEqual([ME_URL, PREFS_URL, SAVED_SCREENS_URL, MAINTENANCE_URL])
+    expect(await asked('/charts', { [SIGNED_IN_HINT]: '1' })).not.toContain(SAVED_SCREENS_URL)
+    expect(await asked('/screener/shared/abc')).toEqual([ME_URL])
   })
 
   it('without the mark, a signed-out visit costs one 401 and its answer is never handed out', async () => {

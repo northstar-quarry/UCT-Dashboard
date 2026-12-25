@@ -192,6 +192,22 @@ def _apply(prints: list[tuple]) -> list[dict]:
 
 
 # ── Discord alert (text ping, hand-rolled over stdlib urllib) ───────────────
+def _post_card(png: bytes, caption: str) -> bool:
+    """Post the rendered card. The embed stays behind this as a FALLBACK: a card is
+    the nicer surface but PIL, a font or an asset can fail, and an alert that does
+    not fire is worse than an ugly one."""
+    from api.darkpool_eod import _webhook, _post_discord_image
+    wh = _webhook()
+    if not wh:
+        return False
+    try:
+        ok, _ = _post_discord_image(wh, png, caption, filename="dark_pool_records.png")
+        return bool(ok)
+    except Exception as e:  # noqa: BLE001
+        log.warning("[darkpool-records] card post failed: %s", e)
+        return False
+
+
 def _post_embed(embed: dict) -> bool:
     """One rich embed, same channel as the EOD card."""
     from api.darkpool_eod import _webhook
@@ -212,6 +228,78 @@ def _post_embed(embed: dict) -> bool:
     except Exception as e:  # noqa: BLE001
         log.warning("[darkpool-records] alert post failed: %s", e)
         return False
+
+
+# ── the PNG card ──────────────────────────────────────────────────────────
+# Owner call 2026-12-20: the monospace embed is out. Rendered through the shared
+# darkpool_eod.render_card so the records card, the intraday block card and the
+# EOD card are one family.
+# Sized for Discord's 550px inline width — see darkpool_bigblock._CARD_COLS.
+_CARD_W, _CARD_FS = 820, 1.3
+_CARD_COLS = [
+    ("mult", "BEAT BY", 108, "r"), ("ticker", "TICKER", 134, "l"),
+    ("notional", "NEW", 320, "r"), ("prior", "PRIOR", 410, "r"),
+    ("where", "WHERE", 580, "r"), ("mech", "MECHANISM", 606, "l"),
+]
+_CARD_ROWS = 10
+
+
+def build_card(ranked: list[dict], marginal: list[dict], resets: list[dict],
+               ctx: dict, date_mdyyyy: str = "") -> tuple:
+    """(png_bytes, caption) for the records alert. Caption carries no restatement
+    of the card — see darkpool_bigblock.build_card."""
+    from api.darkpool_alert_card import render_alert_card
+    from api.darkpool_eod import _fmt_n, ticker_search_line
+    shown = ranked[:_CARD_ROWS]
+    entries, n_close, total = [], 0.0, 0.0
+    for e in shown:
+        tk = (e.get("ticker") or "").upper()
+        d = ctx.get(tk) or {}
+        n = d.get("prints") or 0
+        closed = (d.get("close_pct") or 0) >= 90
+        total += e.get("notional") or 0
+        if closed:
+            n_close += e.get("notional") or 0
+        mult = e.get("multiple")
+        entries.append({
+            "ticker": tk, "notional": e.get("notional"),
+            "pct_adv": 0, "star": True,
+            "lead": f"{mult:.1f}x prior" if mult else "first ever",
+            "tier_label": (f"was {_fmt_n(e.get('prev_notional'))}"
+                           if e.get("prev_notional") else "no prior"),
+            "where": _fmt_where_rec(d, e.get("price")),
+            "prints": f"{n} print{'' if n == 1 else 's'}" if n else "",
+            "mech": "at/after close" if closed else "intraday",
+        })
+
+    tail = []
+    extra = len(ranked) - len(shown)
+    if extra > 0:
+        tail.append(f"+{extra} more above {_min_multiple():.2f}x")
+    if marginal:
+        tail.append(f"{len(marginal)} marginal (<{_min_multiple():.2f}x) suppressed: "
+                    + ", ".join((e.get("ticker") or "") for e in marginal[:8]))
+    if resets:
+        tail.append(f"{len(resets)} same-session re-record"
+                    f"{'s' if len(resets) != 1 else ''} suppressed: "
+                    + ", ".join(sorted({(e.get("ticker") or "") for e in resets})[:8]))
+
+    _d = ""
+    if date_mdyyyy:
+        try:
+            from datetime import datetime as _dt
+            _d = _dt.strptime(str(date_mdyyyy).strip(), "%m/%d/%Y").strftime("%b %d")
+        except (ValueError, TypeError):
+            _d = str(date_mdyyyy)
+
+    png = render_alert_card(entries, _d, split=(n_close, total),
+                            footer_note="   \u00b7   ".join(tail), kind="RECORDS")
+    # ⛔ NO URL, owner call 2026-12-24. The caption is now ONLY the
+    # searchable ticker line, which exists because Discord search
+    # cannot read a PNG. Everything else was restatement.
+    line = ticker_search_line([e.get("ticker") for e in ranked])
+    caption = line if line else ""
+    return png, caption
 
 
 def rank_records(events: list[dict], floor: float, min_mult: float) -> tuple:
@@ -260,18 +348,19 @@ def _build_embed(ranked: list[dict], marginal: list[dict], resets: list[dict],
         rows.append(e)
 
     # Floor each width at its HEADER label (see darkpool_bigblock._build_embed).
+    # ~39 chars so the row never wraps (see darkpool_bigblock._rows_block).
+    # PRIOR is dropped because MULT already encodes it (prior = new / mult), and
+    # WINDOW because `close` carries the timing; both stay on the dashboard.
     tw = max([len("TICKER")] + [len(r["ticker"]) for r in rows])
-    nw = max([len("NEW")] + [len(r["_new"]) for r in rows])
-    pw = max([len("PRIOR")] + [len(r["_prev"]) for r in rows])
+    nw = max([len("SIZE")] + [len(r["_new"]) for r in rows])
     ww = max([len("WHERE")] + [len(r["_where"]) for r in rows])
-    head = (f"{'MULT':>6} {'TICKER':<{tw}} {'NEW':>{nw}} {'PRIOR':>{pw}}  "
-            f"{'WHERE':<{ww}}  {'WINDOW':<11}").rstrip()
+    head = (f"{'MULT':>6} {'TICKER':<{tw}} {'SIZE':>{nw}} "
+            f"{'WHERE':<{ww}}").rstrip()
     lines = [head]
     for r in rows:
         tail = " close" if r["_close"] else ""
         lines.append((f"{r['_mult']:>6} {r['ticker']:<{tw}} {r['_new']:>{nw}} "
-                      f"{r['_prev']:>{pw}}  {r['_where']:<{ww}}  "
-                      f"{r['_win']:<11}{tail}").rstrip())
+                      f"{r['_where']:<{ww}}{tail}").rstrip())
 
     n = len(ranked)
     parts = [f"**{n} ticker{'s' if n != 1 else ''} set an all-time dark-pool record.** "
@@ -304,12 +393,12 @@ def _fmt_where_rec(d: dict, price) -> str:
     lo, hi, n = d.get("lo"), d.get("hi"), d.get("prints") or 0
     if lo is None or hi is None:
         try:
-            return f"{float(price):,.2f}"
+            return f"${float(price):,.2f}"
         except (TypeError, ValueError):
             return ""
     if abs(hi - lo) < 0.005:
-        return f"{lo:,.2f}" + (f" x{n}" if n > 1 else "")
-    return f"{lo:,.2f}-{hi:,.2f}"
+        return f"${lo:,.2f}" + (f" x{n}" if n > 1 else "")
+    return f"${lo:,.2f}-${hi:,.2f}"
 
 
 def _fmt_window_rec(d: dict) -> str:
@@ -321,7 +410,7 @@ def _fmt_window_rec(d: dict) -> str:
 
 def _dashboard_url() -> str:
     return os.getenv("DARKPOOL_ALERT_DASHBOARD_URL",
-                     "https://uctintelligence.com").rstrip("/")
+                     "https://uctintelligence.com/options-flow?view=darkpool").rstrip("/")
 
 
 def _alert(events: list[dict], source: str = "darkpool_today",
@@ -339,9 +428,18 @@ def _alert(events: list[dict], source: str = "darkpool_today",
     except Exception:  # noqa: BLE001
         log.warning("[darkpool-records] print context unavailable", exc_info=True)
         ctx = {}
-    embed = _build_embed(ranked, marginal, resets, ctx,
-                         datetime.now(timezone.utc).isoformat())
-    return len(ranked) if _post_embed(embed) else 0
+    png = caption = None
+    try:
+        png, caption = build_card(ranked, marginal, resets, ctx,
+                                  date or next((e.get("date") for e in ranked
+                                                if e.get("date")), ""))
+    except Exception:  # noqa: BLE001
+        log.warning("[darkpool-records] card render failed, posting the text embed "
+                    "instead", exc_info=True)
+    posted = _post_card(png, caption) if png else _post_embed(
+        _build_embed(ranked, marginal, resets, ctx,
+                     datetime.now(timezone.utc).isoformat()))
+    return len(ranked) if posted else 0
 
 
 # ── entry points (called from the ingest paths; fail-soft) ──────────────────

@@ -307,10 +307,43 @@ def _reopen_the_bars_seed_pool_a_lifespan_test_stopped():
         if warm is not None and getattr(warm, "_bars_warm_closed", False):
             warm._bars_warm_closed = False
             warm._bars_warm_pool = warm._new_bars_warm_pool()
+        # (2026-12-24) and the cold-preload pool the same lifespan stops (cold_start_guard.shutdown): created at import
+        # too. Seen: four tests of test_boot_pace on "cannot schedule new futures after shutdown", every nightly.
+        cold = sys.modules.get("api.services.discord_render.cold_start_guard")
+        if cold is not None and getattr(cold._executor, "_shutdown", False):
+            import concurrent.futures
+            cold._executor = concurrent.futures.ThreadPoolExecutor(
+                max_workers=cold._MAX_PRELOAD_WORKERS, thread_name_prefix="cold-preload")
 
     _reopen()
     yield
     _reopen()
+
+
+@pytest.fixture(autouse=True)
+def _no_test_leaks_a_server_process_setting():
+    """Two settings a server's own start makes for its whole process, put back after each test (2026-12-24 nightly):
+
+      tempfile.tempdir       `jobs_main.run` points it at `<tmp>/uct-web-jobs`; test_wisdom_ingest_persisted_run, 100
+                             files later, was then refused its own tmp_path ("--db must resolve under ...").
+      the `uvicorn` logger   a uvicorn started in the test process (test_serve_dual) sets `propagate` off, so a later
+                             test's caplog never sees a line logged on `uvicorn.error` (test_shared_rate_store read '').
+
+    Restored to what they were BEFORE the test, never to a constant; nothing is imported or created for it."""
+    import logging
+    import tempfile
+    names = ("uvicorn", "uvicorn.error", "uvicorn.access")
+    known = logging.Logger.manager.loggerDict
+    logs = {n: (known[n].propagate, known[n].disabled, known[n].level, list(known[n].handlers)) if isinstance(
+        known.get(n), logging.Logger) else (True, False, logging.NOTSET, []) for n in names}
+    tmp = tempfile.tempdir
+    yield
+    tempfile.tempdir = tmp
+    for n, (propagate, disabled, level, handlers) in logs.items():
+        lg = known.get(n)
+        if isinstance(lg, logging.Logger):
+            lg.propagate, lg.disabled, lg.handlers = propagate, disabled, handlers
+            lg.setLevel(level)
 
 
 @pytest.fixture(autouse=True)

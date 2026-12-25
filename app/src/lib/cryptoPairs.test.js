@@ -16,7 +16,7 @@ import { SWRConfig } from 'swr'
 vi.mock('../utils/jsonFetcher', () => ({ default: vi.fn() }))
 import jsonFetcher from '../utils/jsonFetcher'
 import {
-  PAIR_CANDIDATES, PAIR_QUOTE_POLL_MS, PAIR_TFS, PAIRS_URL, admittedPair, pairAsOfText, pairCandidate, pairDayGain, pairDirection,
+  PAIR_CANDIDATES, PAIR_QUOTE_POLL_MS, PAIR_TFS, PAIRS_URL, admittedPair, isPairShaped, pairAsOfText, pairCandidate, pairDayGain, pairDirection,
   pairPct, pairPrice, pairPriceDigits, pairQuoteKey, pairQuoteUrl, pairQuoteView, pairSourceLine, pairSourceTitle, pairsKey, useCryptoPair, useCryptoQuote,
 } from './cryptoPairs'
 
@@ -57,6 +57,12 @@ describe('which symbols are asked about', () => {
     for (const not of ['BTC', 'NVDA', 'USD', 'BTC-USD', 'BTCUSDT', 'X:BTCUSD', 'BTC.USD', '', null, undefined, 7, {}]) expect(pairCandidate(not), String(not)).toBe(null)
     // every native timeframe: intraday is charted for a pair since 2026-12-04
     expect([...PAIR_TFS]).toEqual(['1', '5', '15', '30', '60', 'D', 'W', 'M'])
+  })
+
+  // Mutation proof (local): the length back at > 5 -> red (OPUSD); at > 3 -> red (WUSD).
+  it('by its shape alone, a coin of two letters or more; one letter is a ticker\'s shape', () => {
+    expect(['BTCUSD', 'OPUSD', '0GUSD', '1000SATSUSD'].map(isPairShaped)).toEqual([true, true, true, true])
+    expect(['WUSD', 'USD', 'BTC', 'OPUSDT', 'OPUS'].map(isPairShaped)).toEqual([false, false, false, false, false])
   })
 
   it('a stock, the fund BTC and an empty symbol have no key at all, for the list or the quote', () => {

@@ -25,7 +25,7 @@ const STATUS = {
   id: 'st', name: 'Status', type: 'select', source: 'user_set',
   options: [{ id: 'w', label: 'Watching' }, { id: 'a', label: 'Active' }],
 }
-const REVIEW = { id: 'rd', name: 'Review Date', type: 'date', source: 'user_set' }
+const REVIEW = { id: 'rd', name: 'Review date', type: 'date', source: 'user_set' }
 const note = (id, props = {}, extra = {}) => ({ id, title: `Note ${id}`, propertiesJson: props, updatedAt: new Date().toISOString(), ...extra })
 const columnNames = () => screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))
 
