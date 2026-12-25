@@ -27,6 +27,18 @@ const why = (body, more = {}) => { const b = buildRuntimeIr(`//@version=5\nindic
 
 beforeEach(() => { resetRuntimeSessions(); resetRuntimeLedgers() })
 
+describe('`varip` holding a grid or a map that says what it holds (engine 155)', () => {
+  it('counts every update, as a plain counter does', () => {
+    const seen = life('varip m = matrix.new<float>(1, 2, 0.0)\nvarip p = map.new<string, int>()\nvarip int t = 0\nt += 1\nm.set(0, 1, m.get(0, 1) + 1)\np.put("n", nz(p.get("n")) + 1)\nplot(m.get(0, 1))\nplot(p.get("n"))\nplot(t)\n')
+    expect(seen.map((o) => last(o, 'c'))).toEqual([40, 41, 42, 43, 45, 46])
+    for (const o of seen) { expect(o.a).toEqual(o.c); expect(o.b).toEqual(o.c) }
+  })
+  it('⛔ of drawings, or saying nothing: refused by name', () => {
+    expect(why('varip m = matrix.new<line>(1, 2)\nplot(m.rows())')).toMatch(/holding drawings/)
+    expect(why('var n = matrix.new<float>(1, 2)\nvarip m = matrix.copy(n)\nplot(m.rows())')).toMatch(/does not check for drawings/)
+  })
+})
+
 describe('`varip` in a function', () => {
   const COUNT = 'f(by) =>\n    varip int n = 0\n    n += by\n    n\n'
   it('counts every update, as the same line at the top level does, while `var` rolls back', () => {

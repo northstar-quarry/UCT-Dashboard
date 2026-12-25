@@ -1863,7 +1863,7 @@ function snapBytes(snap) {
     if (seen.has(x)) continue
     seen.add(x)
     if (ArrayBuffer.isView(x)) { bytes += 8 * x.length; continue }
-    const vals = Array.isArray(x) ? x : Object.values(x)
+    const vals = Array.isArray(x) ? x : x instanceof Map ? [...x.keys(), ...x.values()] : Object.values(x)
     bytes += 16 * vals.length
     for (const v of vals) stack.push(v)
   }

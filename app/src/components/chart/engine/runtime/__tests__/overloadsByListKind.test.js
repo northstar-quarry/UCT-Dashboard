@@ -50,7 +50,7 @@ describe('what settles a call', () => {
   })
 
   it('a value of no known kind keeps the refusal, by the name the script wrote', () => {
-    const say = refusal(`k(int[] x) => 1\nk(float[] x) => 2\n[a, b] = request.security(syminfo.tickerid, "W", [close, open])\n${out('k(array.from(a, b))')}`)
+    const say = refusal(`k(int[] x) => 1\nk(float[] x) => 2\n${out('k(array.from(na, na))')}`)
     expect(say).toMatch(/`k` is defined twice/)
     expect(say).not.toMatch(/__/)
     // …and where the one that is run cannot be: it is named as written too

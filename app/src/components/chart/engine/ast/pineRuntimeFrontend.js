@@ -119,6 +119,7 @@ import { ARRAY_FNS, producesArray, producesMap, isVoid, argKind, DOOR_GATED_ARRA
 import { MAP_TYPE_SEP, MAP_ANSWER_READ } from '../runtime/maps.js'
 import { COLLECTION_RESULT } from '../runtime/collectionResults.js'
 import { withBlockWrites } from './pineBlockWrites.js'
+import { linesBeforeBars } from './pineBeforeBars.js'
 import { asWritten, overloadsByKind, ownMethodsBesideBuiltins } from './pineOverloads.js'
 import { withoutFixedVars } from './pineFixedVars.js'
 import { withSplitLines } from './pineStatementSplits'
@@ -7569,7 +7570,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const v = String(t.value)
       if (/^(line|label|box|table|linefill|polyline)(\.|$)/.test(v)) return `\`varip\` holding a drawing (\`${v}\`)`
       if (/^array\.new_(line|label|box|table|linefill|polyline)$/.test(v)) return `\`varip\` holding an array of drawings (\`${v}\`)`
-      if (/^(matrix|map)(\.|$)/.test(v)) return `\`varip\` holding a \`${v.split('.')[0]}\`, whose element type this lane does not check for drawings`
+      // (engine 155: `matrix.new<float>(…)`, `map.new<string, int>()` say what they hold; the ledger's copy keeps both)
+      if (/^(matrix|map)(\.|$)/.test(v) && !(/^(matrix|map)\.new$/.test(v) && Array.isArray(t.typeArgs) && t.typeArgs.length)) return `\`varip\` holding a \`${v.split('.')[0]}\`, whose element type this lane does not check for drawings`
       if (Array.isArray(t.typeArgs) && typeHoldsHandle(null, t.typeArgs)) return `\`varip\` holding drawings (\`${v}<${t.typeArgs.join(', ')}>\`)`
       const ctor = /^(\w+)\.(new|copy)$/.exec(v)
       if (ctor && udtTypes.has(ctor[1]) && typeHoldsHandle(ctor[1])) return `\`varip\` holding a \`${ctor[1]}\`, a type with a drawing field`
@@ -11252,7 +11254,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       return word && word.type === 'string' ? word.value : word && word.type === 'name' && word.name === 'timeframe.period' ? '' : null
     }
     const written0 = !tfFixed || isOwn ? null : reads(() => reader.timeframeLiteralOf(tfNode, 0, tfReach))
-    const text = isOwn ? null : typeof written0 === 'string' ? written0 : reads(settledText)
+    const read0 = isOwn ? null : typeof written0 === 'string' ? written0 : reads(settledText)
+    const text = isOwn || typeof read0 === 'string' ? read0 : textBeforeBars(tfNode, scope)
     // ⭐⭐⭐ ENGINE 155 — A PERIOD PICKED BAR BY BAR (v6) among some written out is a pick among as many requests, each over all of its own
     // bars (`hist-check-640`: a count kept in the hours goes on counting on the days that read four-hour bars), as one above the chart is
     if (!isOwn && typeof text !== 'string' && !atObjectDoor && !(callerOpts && callerOpts.pick)) {
@@ -24387,17 +24390,48 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   /** ⭐⭐ ENGINE 138 — a call's argument that is a text settled before the first bar though this lane holds it per bar (`tf =
    *  switch pick` handed to `prev(tf)`), as that text (or the chart's own timeframe): what the request's reader reads there. */
+  /** ⭐⭐ ENGINE 155 — a request's timeframe or symbol that the script's lines work out before the first bar (an `if` chain on the chart's
+   *  own seconds, a loop that stops at the first that fits): the text they give, by running them (`pineBeforeBars.js`), or null. */
+  let beforeBars = null
+  const textBeforeBars = (node, scope) => {
+    if (atObjectDoor || inRequestValue || !node || !node.tok || !Number.isFinite(node.tok.index)) return null
+    // (what a line holds as an expression already is read by the readers above)
+    // (a name of the function's own that its lines above do not give is what the call hands it; any other is the script's, read as the script reads it)
+    const leaf = (n) => {
+      const slot = n.type === 'name' && owner !== null && scope ? scope.lookup(n.name) : null
+      const own = slot !== null && !!slots[slot] && slots[slot].owner === owner
+      const at = own ? scope : root
+      const was = owner
+      if (!own) owner = null
+      try {
+        const text = fixedTextOf(n, at)
+        if (typeof text === 'string') return text
+        const v = constValueOf(n, at)
+        return v && typeof v.value === 'number' ? v.value : undefined
+      } catch { return undefined } finally { owner = was }
+    }
+    if (!beforeBars) beforeBars = { leaf: null, read: null }
+    if (!beforeBars.read) {
+      beforeBars.read = linesBeforeBars({ stmts, parse: parseWholeExpression, split: splitStatementCommas, leaf: (n) => beforeBars.leaf(n), sixth: pineVersion >= 6 })
+    }
+    beforeBars.leaf = leaf
+    const lines = owner === null ? null : fnLines && fnLines.owner === owner ? fnLines.list : []
+    const v = beforeBars.read(node, node.tok.index, lines)
+    return typeof v === 'string' ? v : null
+  }
   const settledTextArg = (arg, scope, call) => {
     const was = settledReadAt
     settledReadAt = owner === null && call.tok && Number.isFinite(call.tok.index) ? call.tok.index : -1
     try {
-      if (tfReachesSlot(arg, scope)) return null
+      if (tfReachesSlot(arg, scope)) throw new Error('a name kept from bar to bar')
       const reader = makeResolver()
       const reach = reader.requestTimeframeReach()
       if (reader.ownTimeframeOf(arg, 0, reach) !== null) return { type: 'name', name: 'timeframe.period', tok: call.tok }
       const text = reader.timeframeLiteralOf(arg, 0, reach)
-      return text === null ? null : { type: 'string', value: text, tok: call.tok }
-    } catch { return null } finally { settledReadAt = was }
+      if (text !== null) return { type: 'string', value: text, tok: call.tok }
+    } catch { /* read by its lines, below */ } finally { settledReadAt = was }
+    const worked = textBeforeBars(arg, scope)
+    return worked === null ? null : { type: 'string', value: worked, tok: call.tok }
   }
   /** ⭐⭐ ENGINE 152 — a function's source with each parameter of `names` under a second name wherever it stands inside the brackets of a
    *  request (`readOutsideRequests`' own reading of where that is): the copy holds the argument there, and the parameter elsewhere. */

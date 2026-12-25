@@ -138,3 +138,11 @@ describe('a label picked by a `switch` over a timeframe', () => {
       + `var S s1 = S.new()\nup(s1, true, lb(r1), r1)\n${out('s1.n * 10 + str.length(s1.lab)')}`,
     `var n = 0\nvar k = 0\nif close > open\n    n += 1\n    k := 3 + str.length(timeframe.period)\n${out('n * 10 + k')}`]])
 })
+
+const PICK = 'pick() =>\n    r = "D"\n    for x in array.from("D", "W", "M")\n        if timeframe.in_seconds(x) > timeframe.in_seconds(timeframe.period)\n            r := x\n            break\n    r\n'
+describe('a timeframe the script works out by lines', () => {
+  same([
+    ['a loop that stops at the first that fits, handed to a function', 6, `${PICK}g(tf) => request.security(syminfo.tickerid, tf, close)\n${out('g(pick())')}`, out(WEEK('close'))],
+    ['an `if` chain on the seconds of the chart', 6, `t = "D"\nif timeframe.in_seconds() >= 86400\n    t := "W"\ng(tf) => request.security(syminfo.tickerid, tf, close)\n${out('g(t)')}`, out(WEEK('close'))],
+  ])
+})
