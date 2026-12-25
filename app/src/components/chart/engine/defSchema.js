@@ -74,6 +74,7 @@
 // `compute.ast` is not expressible without a parser, and D-A1 rules that there is
 // exactly ONE. A second comparison written here by hand would be a second
 // grammar, which is the thing that ruling exists to prevent.
+import { levelTreeProblem } from './levelTree.js'
 import { FORMULA_DATA_READS, formulaDataReadOf, OWN_DATA_READ_TICKER } from './ast/parse.js'
 import { astHash, sameCanonicalTree, KEY_RE } from './ast/parse'
 // ⭐ THE THIRD IMPORT, ADDED WITH THE TC2000 READER, AND IT REPLACES A DIRECT
@@ -158,6 +159,7 @@ import { isOptionsSource, OPTIONS_SOURCES, optionLabelFor, humanizeOptionValue }
 // ⭐ The line-end label (`plots[].endLabel`, UCT RS split U2): grammar beside its
 // reader, `endLabel.js`, which imports nothing of this module.
 import { validateEndLabel } from './endLabel'
+import { PINE_MARK_WORDS } from './pineMarks.js'
 // ⭐⭐ (2026-12-12, plan V1) the panes one output may name (`plots[].pane`, `paints[].pane`)
 import { PANE_PARTS, plotPartOf } from './paneParts'
 // ⭐ The client-derived column (`plots[].derive`, same round): grammar beside its
@@ -321,6 +323,16 @@ function validateMarker(plot, path, errors) {
   if (m.px !== undefined && !(typeof m.px === 'number' && Number.isFinite(m.px) && m.px > 0 && m.px <= 64)) {
     errors.push(`${path}.marker.px: a Deepvue size in pixels, above 0 and at most 64, got ${fmt(m.px)}`)
   }
+  // ⭐⭐ ENGINE 152: a script's own mark (`pineMarks.js`): its `size.*` word, its character and its words' colour
+  if (m.pine !== undefined && !PINE_MARK_WORDS.includes(m.pine)) {
+    errors.push(`${path}.marker.pine: expected one of ${PINE_MARK_WORDS.join(', ')}, got ${fmt(m.pine)}`)
+  }
+  if (m.char !== undefined && !(typeof m.char === 'string' && m.char && m.char.length <= 8 && m.pine !== undefined)) {
+    errors.push(`${path}.marker.char: one character on a marker with \`pine\`, got ${fmt(m.char)}`)
+  }
+  if (m.textColor !== undefined && !(typeof m.textColor === 'string' && /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(m.textColor) && m.pine !== undefined)) {
+    errors.push(`${path}.marker.textColor: a #RRGGBB colour on a marker with \`pine\`, got ${fmt(m.textColor)}`)
+  }
   if (m.text !== undefined && typeof m.text !== 'string') {
     errors.push(`${path}.marker.text: expected a string, got ${fmt(m.text)}`)
   }
@@ -342,7 +354,9 @@ function validateMarker(plot, path, errors) {
   if (m.arrow !== undefined) {
     const a = m.arrow
     const px = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 1 && v <= 400
-    if (!isPlainObject(a) || !(typeof a.of === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(a.of)) || !px(a.min) || !px(a.max)
+    // (engine 152) `down`: a script's own `plotarrow`, one output both ways: this colour under zero, its lengths against itself
+    const both = isPlainObject(a) && typeof a.down === 'string' && /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(a.down) && a.of === undefined
+    if (!isPlainObject(a) || !(both || (a.down === undefined && typeof a.of === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(a.of))) || !px(a.min) || !px(a.max)
       || a.min > a.max || !['arrowUp', 'arrowDown'].includes(m.shape)) {
       errors.push(`${path}.marker.arrow: { of: <output key>, min, max } (px, 1 to 400, min <= max) on an arrowUp / arrowDown marker, got ${fmt(a)}`)
     }
@@ -2300,6 +2314,9 @@ function validatePlacement(placement, errors) {
       `when the indicator is on the price pane), got ${fmt(placement.ownScale)}`,
     )
   }
+  if (placement.inFront !== undefined && typeof placement.inFront !== 'boolean') {
+    errors.push(`placement.inFront: expected a boolean (true draws a script in front of the candles, Pine's behind_chart = false), got ${fmt(placement.inFront)}`)
+  }
   // PRICE-SCALE JOIN (2026-11-16): `joinPriceScale`, stamped on a Pine translation that
   // declares `overlay = true` (`memberPaneDefinition.joinsPriceScale`). Behavioural, so only
   // a real boolean is admitted, for the reason `ownScale` gives above.
@@ -3095,16 +3112,11 @@ function validatePlot(plot, index, seenKeys, inputsByKey, errors, presentationKe
   // Pine's `plot(x, offset = -N)` draws bar i's value at bar i - N. The binder
   // applies it at draw time; the column (scan, alerts, `source` references) keeps
   // the value on the bar that computed it.
-  // ⛔ NEGATIVE ONLY. A rightward displacement is an exact identity with a bar offset
-  // in the TREE (`x[N]`), which is where the translator puts it; a positive value
-  // here would shift a column that has already been shifted.
-  if (plot.displace !== undefined
-      && !(Number.isInteger(plot.displace) && plot.displace < 0)) {
-    errors.push(
-      `${path}.displace: expected a negative whole number of bars (a leftward displacement), got ` +
-      `${fmt(plot.displace)}. A rightward displacement belongs in the tree as a bar offset ` +
-      `(\`x[N]\`), never here — carrying it on the plot too would draw it twice as far.`,
-    )
+  // ⭐ ENGINE 152 — EITHER SIDE: above zero the drawing stands later, and its newest values past the newest bar
+  // (`aheadOfNewest.js`). ⛔ A column whose tree already holds the shift (`x[N]`) carries none here: it would move twice.
+  if (plot.displace !== undefined && !(Number.isInteger(plot.displace) && plot.displace !== 0)) {
+    errors.push(`${path}.displace: expected a whole number of bars other than 0 (negative: drawn that many bars earlier, `
+      + `positive: later), got ${fmt(plot.displace)}`)
   }
   // ⭐ (pine/show-last-drawn) `plots[].showLast`: HOW MANY of the newest bars are drawn (Pine `show_last = N`), never
   // what a bar's value is. The binder blanks the drawing before the last N bars of the loaded series; the column keeps
@@ -3229,6 +3241,15 @@ function validatePlot(plot, index, seenKeys, inputsByKey, errors, presentationKe
   // it registers, renders nothing, and the author never learns why.
   if (styleOk && plot.style === 'hlines' && !(Array.isArray(plot.levels) && plot.levels.length > 0)) {
     errors.push(`${path}.levels: style "hlines" requires a non-empty levels array, got ${fmt(plot.levels)}`)
+  }
+  // ⭐ ENGINE 153 — `plots[].levelTree`: the one level of a guide as a sum of settings and numbers (`levelTree.js`, whose checker
+  // this asks), beside its value at the defaults. Mirrored by `presentation_schema.py::level_tree_problem`.
+  if (plot.levelTree !== undefined) {
+    const numbers = new Set([...inputsByKey.values()].filter((i) => i && (i.type === 'int' || i.type === 'float')).map((i) => i.key))
+    const why = plot.style !== 'hlines' ? 'only a level (`style: "hlines"`) carries one'
+      : !(Array.isArray(plot.levels) && plot.levels.length === 1) ? 'a level worked out from settings is one level'
+        : levelTreeProblem(plot.levelTree, numbers)
+    if (why) errors.push(`${path}.levelTree: ${why}`)
   }
 
   // ─ the two colours `colorMode: 'sign'` and `'column:<key>'` need ─
@@ -3485,6 +3506,10 @@ function validatePlot(plot, index, seenKeys, inputsByKey, errors, presentationKe
     const why = hiddenWhenProblem(plot.fill.hiddenWhen)
     if (why) errors.push(`${path}.fill.hiddenWhen: ${why}`)
   }
+  // ⭐ ENGINE 152 — `fill.across`: a band between two levels, drawn across the whole pane (`fillPrimitive.js`)
+  if (isPlainObject(plot.fill) && plot.fill.across !== undefined && plot.fill.across !== true) {
+    errors.push(`${path}.fill.across: only true (a band between two levels, drawn across the whole pane), got ${fmt(plot.fill.across)}`)
+  }
   // ⭐⭐ visual step 4 (2026-12-08) — `fill.gradient`: Pine's gradient fill, a vertical gradient from `topColor` at the
   // price `topValue` to `bottomColor` at `bottomValue` (`fillPrimitive.gradientFillStyle` draws it)
   if (isPlainObject(plot.fill) && plot.fill.gradient !== undefined) {
@@ -3504,6 +3529,22 @@ function validatePlot(plot, index, seenKeys, inputsByKey, errors, presentationKe
   // instance always kept, so a hidden one can still be shown).
   if (plot.sparse !== undefined && typeof plot.sparse !== 'boolean') {
     errors.push(`${path}.sparse: expected true or false (a plot blank by design on some bars), got ${fmt(plot.sparse)}`)
+  }
+  // ⭐⭐ ENGINE 152: the ink of three Pine plot styles (`pointInkPrimitive.js`), each only on the shape that draws it
+  if (plot.dot !== undefined && !((plot.dot === 'cross' && plot.style === 'markers') || (plot.dot === 'diamond' && plot.style === 'stepline'))) {
+    errors.push(`${path}.dot: "cross" on a "markers" plot or "diamond" on a "stepline" one, got ${fmt(plot.dot)} on ${fmt(plot.style)}`)
+  }
+  if (plot.stepAt !== undefined && !(plot.stepAt === 'mid' && plot.style === 'stepline')) {
+    errors.push(`${path}.stepAt: only "mid" (the level changes half way between two bars), on a "stepline" plot, got ${fmt(plot.stepAt)}`)
+  }
+  if (plot.bars !== undefined && !(plot.bars === 'width' && plot.style === 'histogram')) {
+    errors.push(`${path}.bars: only "width" (each bar as wide as the plot's width in pixels), on a "histogram" plot, got ${fmt(plot.bars)}`)
+  }
+  if (plot.fillTo !== undefined && !(plot.fillTo === 'base' && plot.style === 'area')) {
+    errors.push(`${path}.fillTo: only "base" (one flat colour down to the plot's base), on an "area" plot, got ${fmt(plot.fillTo)}`)
+  }
+  if (plot.join !== undefined && !(typeof plot.join === 'boolean' && plot.style === 'markers')) {
+    errors.push(`${path}.join: true or false (a thin line through the marks), on a "markers" plot, got ${fmt(plot.join)}`)
   }
   if (plot.hidden !== undefined && typeof plot.hidden !== 'boolean') {
     errors.push(

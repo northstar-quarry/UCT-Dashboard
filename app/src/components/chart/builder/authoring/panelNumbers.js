@@ -219,7 +219,7 @@ export function panelNumbers(def) {
     })
   }
   for (const p of def.plots) {
-    if (!p || p.style !== 'hlines' || !Array.isArray(p.levels) || (p.$refs && p.$refs.levels)) continue
+    if (!p || p.style !== 'hlines' || !Array.isArray(p.levels) || p.levelTree || (p.$refs && p.$refs.levels)) continue
     const shown = p.levels.map((v, i) => [v, i]).filter(([v]) => typeof v === 'number' && Number.isFinite(v) && v !== 0)
     shown.forEach(([v, i], n) => {
       const key = levelKey(p.key, i, v)

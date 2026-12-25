@@ -82,3 +82,41 @@ def test_a_symbol_typed_with_no_coin_named_by_it_keeps_its_place(listed_more):
     # "leo" names LEO's coin symbol; no listed coin is named just "leo"
     assert crypto_bars.search_pairs("leo")[0][1]["ticker"] == "LEOUSD"
     assert crypto_bars.search_pairs("leo")[0][0] == 0
+
+
+# ── the same name, another coin (2026-12-25) ─────────────────────────────────────────────
+
+def priced(monkeypatch, listed_more, clock, pair_price, volume=500_000.0, apart=5, listed_price=1.0):
+    """"Hastra AUTO" at `listed_price` on CoinGecko and FMP's AUTOUSD ("Auto") at `pair_price`, read `apart` s apart."""
+    listed_more.list_value = list(LIST) + EXTRA + [{"symbol": "AUTOUSD", "name": "Auto USD", "exchange": "CCC"}]
+    assert crypto_bars._refresh_list() is True
+    auto = {**coin(300, "hastra-auto", "auto", "Hastra AUTO"), "current_price": listed_price, "total_volume": volume}
+    markets(monkeypatch, TOP + [auto])
+    monkeypatch.setattr(cl, "names_agree", lambda a, b: "auto" in str(a).lower() and "auto" in str(b).lower())
+    assert cm.refresh_top() is True
+    cm._act.update({"rows": {"AUTOUSD": {"price": pair_price, "volume": 1e6}}, "saved_at": clock.now + apart})
+    return "AUTOUSD" in cm.mapping()["by_pair"]
+
+
+@pytest.mark.parametrize("price", [1.37, 0.0031, 319.0])
+def test_a_same_named_pair_at_another_price_is_another_coin(monkeypatch, listed_more, keyed, clock, price):
+    assert priced(monkeypatch, listed_more, clock, price) is False
+    assert [u["why"] for u in cm.mapping()["unmatched"] if u["symbol"] == "AUTO"] == ["price_differs"]
+    assert "AUTOUSD" not in cm.top_pairs() and cm.info("AUTOUSD") is None and "AUTOUSD" not in cm.images()
+
+
+@pytest.mark.parametrize("why,kw", [
+    ("the same coin on a fast day", {"pair_price": 1.2}),
+    ("CoinGecko's price is old: nothing trades there", {"pair_price": 1.42, "volume": 0.0}),
+    ("the prices are from different hours", {"pair_price": 1.42, "apart": cm.TOGETHER_S + 1}),
+    ("FMP has no price", {"pair_price": None}),
+    ("CoinGecko has no price", {"pair_price": 1.42, "listed_price": None}),
+])
+def test_CONTROL_any_doubt_keeps_the_match(monkeypatch, listed_more, keyed, clock, why, kw):
+    assert priced(monkeypatch, listed_more, clock, **kw) is True, why
+
+
+def test_the_answer_changes_when_the_other_vendors_prices_land(monkeypatch, listed_more, keyed, clock):
+    assert priced(monkeypatch, listed_more, clock, 1.0) is True
+    cm._act.update({"rows": {"AUTOUSD": {"price": 9.0, "volume": 1e6}}, "saved_at": clock.now + 60})
+    assert "AUTOUSD" not in cm.mapping()["by_pair"]

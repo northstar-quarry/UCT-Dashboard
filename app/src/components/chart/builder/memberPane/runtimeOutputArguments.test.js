@@ -60,17 +60,15 @@ function answer(source) {
   }
 }
 
-/** Read by neither lane and named by neither. Not harmless: each is a difference from TradingView's picture. */
-const UNREAD_BOTH = {
-  join: 'TradingView joins the points of a circles / cross style with a line (on a line style it does nothing); both lanes draw the points only',
-  textcolor: 'TradingView colours a marker\'s text with it; both lanes draw the text in the marker\'s own colour',
-  force_overlay: 'TradingView draws the plot over the main chart; both lanes draw it in the script\'s own pane',
-}
+/** Read by neither lane and named by neither: each would be a difference from TradingView's picture.
+ *  ⭐ ENGINE 152: none is left. `join`, `textcolor` and `force_overlay` were here; all three are drawn (`pointInk.test.js`, `pineMarks.test.js`). */
+const UNREAD_BOTH = {}
 
 const HARMLESS = {
   editable: 'whether TradingView lets the style be edited in its Settings dialog: no part of the picture',
   format: 'how TradingView prints the number in its status line and scale: the plot is the same',
   precision: 'how many decimals TradingView prints: the plot is the same',
+  join: 'the line through a circles / cross style\'s points; on the line style asked here it draws nothing (carried on circles: pinned below)',
   histbase: 'the base of a histogram / columns / area style; on the line style asked here it draws nothing (carried on a histogram: pinned below)',
 }
 
@@ -83,14 +81,14 @@ const TABLE = {
     trackprice: ['true', 'named'],
     histbase: ['2', 'harmless'],
     offset: ['-2', 'carried'],
-    join: ['true', 'unread-both'],
+    join: ['true', 'harmless'],
     editable: ['false', 'harmless'],
     show_last: ['3', 'carried'],
     display: ['display.data_window', 'carried'],
     // a plot's `format.percent` is carried on both lanes (the row's readout and scale print a percent); on a marker it prints nothing
     format: ['format.percent', 'carried'],
     precision: ['1', 'harmless'],
-    force_overlay: ['true', 'unread-both'],
+    force_overlay: ['true', 'carried'],
     linestyle: ['plot.linestyle_dashed', 'carried'],
   }],
   plotshape: ['plotshape(close > open, "S"', 'S', {
@@ -99,14 +97,14 @@ const TABLE = {
     color: ['color.red', 'carried'],
     offset: ['-2', 'carried'],
     text: ['"x"', 'carried'],
-    textcolor: ['color.blue', 'unread-both'],
+    textcolor: ['color.blue', 'carried'],
     editable: ['false', 'harmless'],
     size: ['size.large', 'carried'],
     show_last: ['3', 'carried'],
     display: ['display.none', 'carried'],
     format: ['format.percent', 'harmless'],
     precision: ['1', 'harmless'],
-    force_overlay: ['true', 'unread-both'],
+    force_overlay: ['true', 'carried'],
   }],
   plotchar: ['plotchar(close > open, "C"', 'C', {
     char: ['"x"', 'carried'],
@@ -114,14 +112,14 @@ const TABLE = {
     color: ['color.red', 'carried'],
     offset: ['-2', 'carried'],
     text: ['"x"', 'carried'],
-    textcolor: ['color.blue', 'unread-both'],
+    textcolor: ['color.blue', 'carried'],
     editable: ['false', 'harmless'],
     size: ['size.large', 'carried'],
     show_last: ['3', 'carried'],
     display: ['display.none', 'carried'],
     format: ['format.percent', 'harmless'],
     precision: ['1', 'harmless'],
-    force_overlay: ['true', 'unread-both'],
+    force_overlay: ['true', 'carried'],
   }],
   hline: ['plot(close, "P")\nhline(50, "H"', 'P', {
     color: ['color.red', 'carried'],
@@ -153,7 +151,7 @@ describe('every argument of every output call has a class, and the door keeps to
     expect(all.length).toBe(56)
     // (engine 125) no argument of the table is withheld with a value this lane reads: a `show_last` window that folds is
     // carried. The withheld class is pinned below, on a window that does not fold.
-    for (const cls of ['carried', 'named', 'harmless', 'unread-both']) expect(all.filter(([, [, c]]) => c === cls).length).toBeGreaterThan(0)
+    for (const cls of ['carried', 'named', 'harmless']) expect(all.filter(([, [, c]]) => c === cls).length).toBeGreaterThan(0)
     for (const [arg, [, cls]] of all) if (cls === 'unread-both') expect(UNREAD_BOTH[arg], `${arg} has no reason`).toBeTruthy()
     for (const [, [, cls]] of all) expect(['carried', 'named', 'withheld', 'harmless', 'unread-both']).toContain(cls)
     for (const [arg, [, cls]] of all) if (cls === 'harmless') expect(HARMLESS[arg], `${arg} is called harmless with no reason`).toBeTruthy()
@@ -258,10 +256,10 @@ describe('the rows beside a withheld one are still drawn, and the withheld one i
     expect(new Set(said).size).toBe(2)
   })
 
-  it('`join` on a circles style, where TradingView draws the joining line: the same document, and no word (unread by both)', () => {
+  it('`join` is carried where it draws: on a circles style', () => {
     const a = answer(`${H}plot(close, "P", style = plot.style_circles)\n`)
     const b = answer(`${H}plot(close, "P", style = plot.style_circles, join = true)\n`)
-    expect(b.doc).toBe(a.doc)
+    expect(b.doc).not.toBe(a.doc)
     expect(b.notes).toEqual(a.notes)
   })
 

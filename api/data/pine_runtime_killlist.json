@@ -486,20 +486,6 @@
       "addedBy": "engine 135 (2026-12-23): the REACH stop rule and the admit:request-other rule, drawn by the runtime lane under admission"
     },
     {
-      "slug": "machine-learning-logistic-regression-v3",
-      "sha256": "326c5e1f865634cc9482878efb63c42e0164319e9ede301339200ec4e505c1db",
-      "source": "corpus/committed/machine-learning-logistic-regression-v3__TDlqz0q9TN.pine",
-      "reason": "its label prints how much of the newest bar's time has passed (`timenow`); the engine answers `timenow` with the newest bar's time, so the label reads \"Bar Time: 72.9%\" where TradingView's reads 211.4% (RDDT daily). Its lines, shapes and every other word of the label agree",
-      "evidence": {
-        "capture": "machine-learning-logistic-regression-v3-rddt-1d-2026-11-14",
-        "verdict": "INCONCLUSIVE",
-        "production": "INCONCLUSIVE",
-        "lanes": "engine 150: the label's words agree now (`timenow` is the moment of the reading) and nothing compared differs, but 4 of 7 items could not be compared on RDDT and none on SPY; the host lane INCONCLUSIVE"
-      },
-      "liftWhen": "a runtime-on re-grade to MATCH (engine 150: `timenow` is answered with the moment of the reading; four items are still not comparable)",
-      "addedBy": "engine 147 (2026-12-23): the DRAW-1 rule, drawn by the runtime lane under admission"
-    },
-    {
       "slug": "hist-check-52",
       "sha256": "3c71e8cb9499ebefd2e558607208d96c5493a15467552fc30d7ccd52658f9432",
       "source": "tools/visual_conformance/probes/hist-check-52.pine",
@@ -584,18 +570,6 @@
       "addedBy": "engine 139 (2026-12-23): the REACH stop rule, drawn by the runtime lane under admission"
     },
     {
-      "slug": "hist-check-86",
-      "sha256": "bdc6eea1df360def4ed9d2bd7874add7bfe9fa30562f764a96e3c5dd34927510",
-      "source": "tools/visual_conformance/probes/hist-check-86.pine",
-      "reason": "a probe script: one of its 25 labels prints the opening time of the leftmost bar on screen (`chart.left_visible_bar_time`), which this chart does not hold, so none of its labels is drawn where TradingView draws all 25",
-      "evidence": {
-        "capture": "hist-check-86-rddt-1d-2026-12-22",
-        "verdict": "DIVERGE"
-      },
-      "liftWhen": "the run holds the visible range, or keeps the labels that do not read it, then a runtime-on re-grade to MATCH on hist-check-86-rddt-1d-2026-12-22",
-      "addedBy": "engine 142 (2026-12-23): a newly graded capture the RUNTIME lane draws under capability admission grades DIVERGE (the REACH stop rule)"
-    },
-    {
       "slug": "hist-check-113",
       "sha256": "5f1a69b3afd3f8c6b6d764fb184e31d9a41b80157c9b3959132f03b98d2f3947",
       "source": "tools/visual_conformance/probes/hist-check-113.pine",
@@ -630,18 +604,6 @@
       },
       "liftWhen": "the reason TradingView answers this script otherwise is found and built, then a runtime-on re-grade to MATCH on hist-check-213-rddt-1d-2026-12-23",
       "addedBy": "engine 144 (2026-12-23): a newly graded capture the RUNTIME lane draws under capability admission grades DIVERGE (the REACH stop rule)"
-    },
-    {
-      "slug": "hist-check-249",
-      "sha256": "50b84696aada0b84325c0489869b0f3229b801298bf6c2da9b90b53ea50d2ee0",
-      "source": "tools/visual_conformance/probes/hist-check-249.pine",
-      "reason": "a check script of our own that prints the clock (`timenow`) and the newest bar's states, taken at 17:16 New York, between the close and 20:00, when TradingView still holds the day open. The clock is another number on every load, so no later chart repeats the capture",
-      "evidence": {
-        "capture": "hist-check-249-rddt-1d-2026-12-23",
-        "verdict": "DIVERGE"
-      },
-      "liftWhen": "the harness hands the run the instant a capture was taken, for `timenow` and for the newest bar's states, then a runtime-on re-grade to MATCH on hist-check-249-rddt-1d-2026-12-23",
-      "addedBy": "engine 147 (2026-12-23): a newly graded capture the RUNTIME lane draws under capability admission grades DIVERGE (the REACH stop rule)"
     },
     {
       "slug": "multicator-table",
@@ -745,12 +707,14 @@
       "slug": "hist-check-124",
       "sha256": "ac4a3bafa6d1bf21eebe8d0a8951d27b679dca4a771824509116a9c771955e2e",
       "source": "tools/visual_conformance/probes/hist-check-124.pine",
-      "reason": "a check script of our own: a percentile over a window with a missing value in it is missing here and a number on TradingView",
+      "reason": "a check script of our own: every value compared agrees since engine 152 (a percentile over a window with a missing value in it is a number, as on TradingView), and one of its 49 rows could not be compared",
       "evidence": {
         "capture": "hist-check-124-rddt-1d-2026-12-23",
-        "verdict": "DIVERGE"
+        "verdict": "INCONCLUSIVE",
+        "production": "INCONCLUSIVE",
+        "lanes": "the member's runtime lane INCONCLUSIVE (48 of 49 agree, one not comparable); the host lane INCONCLUSIVE"
       },
-      "liftWhen": "it is built, then a runtime-on re-grade to MATCH on hist-check-124-rddt-1d-2026-12-23",
+      "liftWhen": "a runtime-on re-grade to MATCH on hist-check-124-rddt-1d-2026-12-23",
       "addedBy": "engine 149 (2026-12-24): a capture the RUNTIME lane draws for the first time grades DIVERGE (the REACH stop rule)"
     },
     {
@@ -830,6 +794,34 @@
       },
       "liftWhen": "the EURUSD capture grades MATCH on the runtime-on lane, or its production lane grades MATCH on vw-tf-tick-format-idiom-v4-spy-1d-2026-11-20",
       "addedBy": "engine-92 snapshot regen (coordinator ruling 2026-11-21, pre-approved): a source newly admitted by obj:table with a committed capture grading DIVERGE (the DRAW-1 rule) is killed by source hash"
+    },
+    {
+      "slug": "hist-check-456",
+      "sha256": "1ede4048f91d468776840542deee0b82415644485dcaaa7bcae6918b64dc98cf",
+      "source": "tools/visual_conformance/probes/hist-check-456.pine",
+      "reason": "a check script of our own: one percentile call in a loop, whose length jumps from pass to pass. On the chart's fourth bar TradingView has no value yet and this engine has one (NYSE:RDDT daily); every later bar and the script's 37 other columns agree",
+      "evidence": {
+        "capture": "hist-check-456-rddt-1d-2026-12-24",
+        "verdict": "DIVERGE",
+        "production": "INCONCLUSIVE",
+        "lanes": "the member's runtime lane DIVERGE on bar 3 alone (row A3); the host lane INCONCLUSIVE"
+      },
+      "liftWhen": "a runtime-on re-grade to MATCH",
+      "addedBy": "engine 152 (2026-12-24): the REACH stop rule, drawn by the runtime lane under admission"
+    },
+    {
+      "slug": "hist-check-619",
+      "sha256": "742f277c2f88dc345631ff281c8454e8ee008f57a571f18ae0bfeb2bdfdd3f39",
+      "source": "tools/visual_conformance/probes/hist-check-619.pine",
+      "reason": "a check script of our own: whether a bar is the first one, asked of another symbol. On the newest bar TradingView answers 0 and this engine, which does not hold that symbol's newest day, answers nothing; every earlier bar agrees",
+      "evidence": {
+        "capture": "hist-check-619-rddt-1d-2026-12-25",
+        "verdict": "DIVERGE",
+        "production": "DIVERGE",
+        "lanes": "both lanes DIVERGE on bar 693 alone (row b1)"
+      },
+      "liftWhen": "a runtime-on re-grade to MATCH",
+      "addedBy": "engine 154 (2026-12-25): the request-other rule, a newly graded script that reads another symbol"
     }
   ]
 }

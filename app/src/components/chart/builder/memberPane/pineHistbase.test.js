@@ -1,10 +1,11 @@
 // ⭐⭐ (2026-12-14, set d picture-D005) Pine's `histbase`: a histogram centred on 50 grows from 50, not from zero. Read
 // by `pine.js::outputPresentation` (`pres.base`) and carried onto the plot by both lanes' projections here; the pool
-// gives it to the series (`seriesOptionsForPlot` -> `base`).
+// gives it to the series (`seriesOptionsForPlot` -> `base`). ⭐ Engine 152: a Pine histogram is drawn by its own layer,
+// bars `linewidth` pixels wide (`pointInkPrimitive.js`), which asks `inkBaseOf` where they grow from.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { memberPaneDefinition, __forceRuntimeLaneForTests } from './memberPaneDefinition'
 import { validateDefinition } from '../../engine/defSchema'
-import { seriesOptionsForPlot } from '../../engine/pool'
+import { pointInkOf, inkBaseOf, inkScalesBase } from '../../engine/pointInkPrimitive'
 import { resetRuntimeSessions, resetRuntimeLedgers } from '../../engine/runtime/runtimeColumns.js'
 import { __ignoreHeldWithholdsForTests } from '../../engine/heldWithholds'
 
@@ -29,13 +30,13 @@ describe('a Pine histogram grows from its histbase', () => {
     it(`THE CASE (${runtime ? 'runtime' : 'formula'} lane): histbase = 50 reaches the series`, () => {
       const { plot, def } = histOf(', histbase = 50', runtime)
       expect(plot.base).toBe(50)
-      expect(seriesOptionsForPlot(plot, {}).base).toBe(50)
+      expect([pointInkOf(plot), inkBaseOf(plot), inkScalesBase(plot)]).toEqual(['sticks', 50, true])
       expect(validateDefinition(def).errors || []).toEqual([])
     })
     it(`CONTROL (${runtime ? 'runtime' : 'formula'} lane): no histbase grows from zero`, () => {
       const { plot } = histOf('', runtime)
       expect(plot.base).toBeUndefined()
-      expect(seriesOptionsForPlot(plot, {}).base).toBe(0)
+      expect([pointInkOf(plot), inkBaseOf(plot), inkScalesBase(plot)]).toEqual(['sticks', 0, true])
     })
   }
 })

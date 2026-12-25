@@ -1,0 +1,38 @@
+//@version=6
+indicator("Hist Check 567", overlay = false)
+t = syminfo.tickerid
+run(float x) =>
+    var float s = 0.0
+    var int n = 0
+    s += x
+    n += 1
+    s / n
+same(float a, array<float> l, bool first) =>
+    float b = l.size() == 0 ? na : first ? l.first() : l.last()
+    na(a) and na(b) ? 2 : na(a) or na(b) ? -1 : a == b ? 1 : 0
+c60 = request.security_lower_tf(t, "60", close)
+h60 = request.security_lower_tf(t, "60", high)
+o60 = request.security_lower_tf(t, "60", open)
+e60 = request.security_lower_tf(t, "60", ta.ema(close, 9))
+r60 = request.security_lower_tf(t, "60", run(close))
+p60 = request.security_lower_tf(t, "60", close[1])
+v15 = request.security_lower_tf(t, "15", volume)
+c15 = request.security_lower_tf(t, "15", close)
+plot(same(request.security(t, "60", close), c60, false), "A1")
+plot(same(request.security(t, "60", high), h60, false), "A2")
+plot(same(request.security(t, "60", ta.ema(close, 9)), e60, false), "A3")
+plot(same(request.security(t, "60", run(close)), r60, false), "A4")
+plot(same(request.security(t, "60", close[1]), p60, false), "A5")
+plot(same(request.security(t, "60", open, lookahead = barmerge.lookahead_on), o60, true), "A6")
+plot(same(request.security(t, "60", close, lookahead = barmerge.lookahead_on), c60, true), "A7")
+plot(same(request.security(t, "60", run(close), lookahead = barmerge.lookahead_on), r60, true), "A8")
+plot(same(request.security(t, "60", close[1], lookahead = barmerge.lookahead_on), p60, true), "A9")
+plot(same(request.security(t, "15", volume), v15, false), "A10")
+plot(same(request.security(t, "15", close, lookahead = barmerge.lookahead_on), c15, true), "A11")
+plot(same(request.security(t, "60", close, gaps = barmerge.gaps_on), c60, false), "A12")
+plot(c60.size(), "A13")
+plot(c15.size(), "A14")
+plot(request.security(t, "60", close, lookahead = barmerge.lookahead_on), "A15")
+[qa, qb] = request.security(t, "60", [open, time])
+plot(o60.size() == 0 ? na : qa - o60.last(), "A16")
+plot((qb - time) / 60000, "A17")

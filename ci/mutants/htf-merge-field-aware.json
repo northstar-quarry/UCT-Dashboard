@@ -24,7 +24,7 @@
    "id": "M3",
    "mutant": "JS: the look-ahead pick in place of the merge's",
    "file": "app/src/components/chart/engine/ast/interpret.js",
-   "from": "    const reads = tfMergeReads(isos, code, at)",
+   "from": "    const reads = tfMergeReads(isos, code, at, sessionAfterNewest(bars, opts))",
    "to": "    const reads = tfLiveReads(isos, code, at)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/htfMergeFieldAware.test.js",
    "expectRed": "merge(high) (bars 2-5"
@@ -78,7 +78,7 @@
    "id": "PM3",
    "mutant": "Python: the look-ahead pick in place of the merge's",
    "file": "api/services/ast_interpret.py",
-   "from": "        picks = _tf_merge_reads(iso, keys, at, code)",
+   "from": "        picks = _tf_merge_reads(iso, keys, at, code, session_after_newest(bars, opts))",
    "to": "        picks = [at[k] if k is not None else -1 for k in keys]",
    "rail": "python -m pytest tests/test_pine_htf_merge_field_aware.py -q -p no:cacheprovider",
    "expectRed": "merge(high) (bars 2-5"

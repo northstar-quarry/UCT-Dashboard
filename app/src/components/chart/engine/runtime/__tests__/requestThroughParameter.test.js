@@ -108,13 +108,19 @@ describe('⛔ what is not one symbol for the whole chart stays refused', () => {
     ['a symbol held in a variable', [F, 'var string s = "SPY"', 'if close > open', '    s := "QQQ"', 'plot(f(s))']],
     ['a symbol chosen on each pass of a loop, though another call is fixed', [F, 'float t = 0', 'for i = 0 to 1',
       '    t += f(i == 0 ? "SPY" : "QQQ")', 'plot(t)', 'plot(f("SPY"))']],
-    ['a value the function also reads on this chart', ['f(sym, src) => request.security(sym, timeframe.period, src) - src', 'var float x = 0', 'x := x + close', 'plot(f("SPY", x))']],
     ['a function that changes the parameter', ['f(sym) =>', '    s = sym', '    if close > open', '        s := "QQQ"',
       '    request.security(s, timeframe.period, close)', 'plot(f("SPY"))']],
   ])('%s', (_name, lines) => {
     const r = run(pine(...lines))
     expect(r.ok).toBe(false)
     expect(r.declined.code).toMatch(/^runtime:request/)
+  })
+  it('(engine 152) a value the function also reads on this chart: the requested symbol\'s own in the request, this chart\'s outside it', () => {
+    const X = ['var float x = 0', 'x := x * 0.5 + close']
+    const r = run(pine('f(sym, src) => request.security(sym, timeframe.period, src) - src', ...X, 'plot(f("SPY", x))'))
+    expect(r.ok, r.reason).toBe(true)
+    const kept = (rows) => { let v = 0; return rows.map((b) => (v = v * 0.5 + b.c)) }
+    near(r.plots[0], kept(SPY).map((v, k) => v - kept(CHART)[k]))
   })
   it('and the member is told which call, when the call is the reason', () => {
     const r = run(pine(F, 'float t = 0', 'for i = 0 to 1', '    t += f(i == 0 ? "SPY" : "QQQ")', 'plot(t)', 'plot(f("SPY"))'))

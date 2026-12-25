@@ -1,0 +1,57 @@
+//@version=5
+indicator("Hist Check 621", overlay = true, max_lines_count = 500, max_labels_count = 500)
+// a helper called for a drawing made in one arm, a past read at a place a list holds, lists of tables, a pair out of a block
+s = input.string("dotted", "style", options = ["solid", "dotted"])
+sty(x) => x == "dotted" ? line.style_dotted : line.style_solid
+shade(v) => v > 0 ? color.new(color.green, 40) : color.new(color.red, 40)
+var ls = array.new_line()
+if bar_index % 9 == 0
+    array.push(ls, close > open ? line.new(bar_index, low, bar_index + 5, low, style = sty(s), color = shade(close - close[1])) : na)
+plot(array.size(ls), "a1")
+plot(array.size(line.all), "a2")
+var spots = array.new_int(4, 2)
+array.set(spots, 1, bar_index % 6)
+array.set(spots, 2, 5)
+avg = ta.sma(close, 5)
+s1 = 0.0
+for y = 0 to 3
+    v = close > open ? avg[array.get(spots, y)] : high[array.get(spots, y)]
+    s1 += nz(v)
+plot(s1, "a3")
+s2 = 0.0
+for y = 0 to 3
+    if array.get(spots, y) > 1
+        s2 += nz(avg[array.get(spots, y)] - low[array.get(spots, y)])
+plot(s2, "a4")
+if bar_index % 10 == 0
+    for y = 0 to 3
+        ln = close > open ? line.new(x1 = bar_index - array.get(spots, y), y1 = close > 1 ? avg[array.get(spots, y)] : 0, x2 = bar_index, y2 = close) : na
+        if not na(ln)
+            line.set_width(ln, 2)
+plot(array.size(line.all), "a5")
+f(b) =>
+    if b
+        [color.red, color.blue]
+    else
+        [color.green, color.gray]
+[u, d] = f(close > open)
+if bar_index % 12 == 0
+    label.new(bar_index, high, "x", color = u, textcolor = d)
+g(b) =>
+    b ? high - low : low - high
+plot(g(close > open), "b1")
+tab = array.new_table()
+array.push(tab, table.new(position.bottom_right, 4, 4, bgcolor = color.black, border_color = color.white, border_width = 2))
+var table[] kept = array.new_table()
+col = array.from(color.red, color.blue)
+cell(t, int r, txt) =>
+    for i = 0 to 1
+        table.cell(array.get(t, 0), i, r, txt, bgcolor = array.get(col, i), text_color = color.white)
+if barstate.islast
+    table.cell(array.get(tab, 0), 0, 0, "wide")
+    table.merge_cells(array.get(tab, 0), 0, 0, 1, 0)
+    array.push(kept, table.new(position.top_left, 3, 3))
+    cell(kept, 0, "one")
+    cell(kept, 1, "two")
+plot(array.size(tab), "b2")
+plot(array.size(kept), "b3")

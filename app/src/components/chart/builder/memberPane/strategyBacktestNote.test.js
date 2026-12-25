@@ -103,7 +103,10 @@ describe('serve or refuse by name: the strategy-backtest disclosure', () => {
 
   it('S3 (gate on): a runtime document without its broker carries the broker build\'s own refusal', () => {
     ON(true)
-    const d = memberPaneDefinition({ source: corpus(FLAWLESS), id: 'u_s3note', name: 's3' })
+    // (engine 153: the script's own dollars are served on a share quoted in them; another currency is still refused)
+    const euros = corpus(FLAWLESS).replace("currency = 'USD'", "currency = 'EUR'")
+    expect(euros).not.toBe(corpus(FLAWLESS))
+    const d = memberPaneDefinition({ source: euros, id: 'u_s3note', name: 's3' })
     expect(d.ok).toBe(true)
     expect(d.lane).toBe('runtime')
     expect(isStrategyWindowDefinition(d.definition)).toBe(false)

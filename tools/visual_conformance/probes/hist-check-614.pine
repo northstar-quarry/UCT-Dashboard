@@ -1,0 +1,46 @@
+//@version=5
+indicator("Hist Check 614", overlay = false)
+method sh(array<float> a, float v) =>
+    a.unshift(v)
+    if a.size() > 4
+        a.pop()
+    a.get(a.size() - 1) * 2
+method sh(array<int> a, int v) =>
+    a.unshift(v)
+    if a.size() > 3
+        a.pop()
+    a.get(a.size() - 1) * 1000
+method sh(array<string> a, string v) =>
+    a.unshift(v)
+    a.size() * 1.0
+var fs = array.new<float>()
+var ns = array.new<int>()
+var ts = array.new<string>()
+plot(fs.sh(close), "a1")
+plot(ns.sh(bar_index), "a2")
+plot(ts.sh("a"), "a3")
+plot(sh(ns, 7), "a4")
+method push(array<float> a, float v, int most) =>
+    a.push(v)
+    if a.size() > most
+        a.shift()
+    a.size() + a.get(0)
+method push(array<int> a, int v, int most) =>
+    a.push(v)
+    if a.size() > most
+        a.shift()
+    a.size() * 10
+var f = array.new<float>()
+var g = array.new<int>()
+var h = array.new<float>()
+var k = array.new<string>()
+h.push(close)
+k.push("a")
+plot(f.push(close, 4), "b1")
+plot(g.push(bar_index, 3), "b2")
+plot(h.size() + k.size(), "b3")
+method word(int x) => x * 0 + 1.0
+method word(int x, int y) => x * y * 0 + 2.0
+method word(float x) => x * 0 + 3.0
+method word(float x, int y) => x * y * 0 + 4.0
+plot(bar_index.word() + bar_index.word(1) * 10 + close.word() * 100 + close.word(1) * 1000, "c1")

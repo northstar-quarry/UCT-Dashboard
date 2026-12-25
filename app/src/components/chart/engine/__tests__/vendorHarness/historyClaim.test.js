@@ -39,6 +39,10 @@ describe('the claim as the graders read it', () => {
     const cap = JSON.parse(JSON.stringify(fixture(NVI_FULL)))
     cap.study.plots = cap.study.plots.filter((p) => !/bar_index/.test(p.title))
     expect(barIndexControlRow(cap)).toBeNull()
+    // (2026-12-24) its sentence is RDDT's, pasted on a SPY chart: with no row to prove it, that refutes it; the true sentence does not
+    expect(startsAtBar0Refuted(cap)).toMatch(/about NYSE:RDDT/)
+    cap.history.why = 'AMEX:SPY listed 1993-01-29; the first loaded bar is that day'
+    expect(startsAtBar0Refuted(cap)).toBeNull()
     expect(startsAtBar0Holds(cap)).toBe(true)
   })
   it('CONTROL: no claim, nothing to refute (a row that does not start at 0 is the ordinary case)', () => {
@@ -75,6 +79,28 @@ describe('the claim as the graders read it', () => {
     const at = cap.plotValues.fields.indexOf(barIndexControlRow(cap).id)
     cap.plotValues.rows[5][at] = 6
     expect(startsAtBar0Refuted(cap)).toBeNull()
+  })
+})
+
+describe('the sentence a claim is made in, held to the chart it stands on (2026-12-24)', () => {
+  it.each([
+    ['hist-check-304-rddt-15-2026-12-23', /its first bar is 2026-09-24/],
+    ['hist-check-304-rddt-15-ext-2026-12-23', /its first bar is 2026-11-11/],
+    ['hist-check-61-spy-1d-2026-12-22', /about NYSE:RDDT: the chart is AMEX:SPY/],
+  ])('⚰️ %s: a pasted sentence, refuted', (id, why) => {
+    const cap = fixture(`harness/${id}`)
+    expect(cap.history.startsAtBar0).toBe(true)
+    expect(startsAtBar0Refuted(cap)).toMatch(why)
+    expect(startsAtBar0Holds(cap)).toBe(false)
+  })
+  const at = (timeframe, day, why = 'NYSE:RDDT listed 2024-03-21; the first loaded bar is that day') => ({ history: { startsAtBar0: true, why },
+    symbol: { full_name: 'NYSE:RDDT', session: 'x' }, timeframe, bars: { rows: [[Date.parse(`${day}T13:30:00Z`) / 1000]] } })
+  it('a day opens on the listing day, a week and a month before it: true', () => {
+    for (const [tf, day] of [['1D', '2024-03-21'], ['1W', '2024-03-18'], ['1M', '2024-03-01']]) expect(startsAtBar0Holds(at(tf, day)), tf).toBe(true)
+  })
+  it('past it: refuted, on every timeframe; a sentence that names no day keeps its claim', () => {
+    for (const [tf, day] of [['1D', '2024-03-28'], ['1W', '2024-04-01'], ['1M', '2024-05-01'], ['15', '2024-04-01']]) expect(startsAtBar0Holds(at(tf, day)), tf).toBe(false)
+    expect(startsAtBar0Holds(at('1D', '2025-07-29', 'asserted by the capturer'))).toBe(true)
   })
 })
 

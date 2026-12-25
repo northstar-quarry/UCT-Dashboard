@@ -146,7 +146,8 @@ describe('RENKO-OWN — refused by name: everything the capture does not grade',
     expect(got.slice(0, -2).every((v, i) => same(v, want[i]))).toBe(true)
   })
   it.each([
-    ['high over the bricks', 'plot(request.security(ticker.renko(syminfo.tickerid, "Traditional", 5), timeframe.period, high))'],
+    // ⚰️ high and low over the bricks: the brick's two ends (`hist-check-449`), graded since engine 152
+    ['volume over the bricks', 'plot(request.security(ticker.renko(syminfo.tickerid, "Traditional", 5), timeframe.period, volume))'],
     ['an expression over the bricks', 'plot(request.security(ticker.renko(syminfo.tickerid, "Traditional", 5), timeframe.period, ta.ema(close, 9)))'],
     ['a weekly read', 'plot(request.security(ticker.renko(syminfo.tickerid, "Traditional", 5), "W", close))'],
     ['request_wicks = true', 'plot(request.security(ticker.renko(syminfo.tickerid, "Traditional", 5, request_wicks = true), timeframe.period, close))'],

@@ -142,9 +142,10 @@ describe('a request timeframe read through a name bound once to such a call (Teh
   it('the call written in the request reads the same', () => {
     expect(run(alignedSource('getAlignedTimeframe()'), { a: 0, b: 1 })).toEqual(run(alignedSource('"M"'), { a: 0, b: 1 }))
   })
-  it('⛔ CONTROL: a name the script reassigns is not that call, and stays refused', () => {
+  it('⛔ CONTROL: a name the script reassigns is not that call: each text it can be is asked for (engine 154)', () => {
     const p = probe(alignedSource('alignedTF', ['if close > open', '    alignedTF := "W"']))
-    expect(p.ok).toBe(false)
+    expect(p.ok, JSON.stringify(p.refusal)).toBe(true)
+    expect(codes(p).sort()).toEqual(['M', 'W'])
   })
   it('⛔ CONTROL: a frame that declares the same name shadows it (never read as the top-level call)', () => {
     // `g(alignedTF)`'s own parameter is the caller's "W", held in the frame: never the top-level call's "M"

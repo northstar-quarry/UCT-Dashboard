@@ -1,0 +1,4 @@
+//@version=6
+indicator("Hist Check 487", overlay = true)
+plot(close * 0.5, "h base", color = color.new(color.red, 50), style = plot.style_histogram, histbase = 90, linewidth = 4)
+plot(close * 0.8, "c", color = color.new(color.orange, 50), style = plot.style_columns)

@@ -6,7 +6,9 @@ CLOCKS
            nightly bulk files appear ~00:30 ET (measured 2026-10-03: submissions.zip 04:35Z, companyfacts.zip 04:27Z),
            the refresh starts after them and a full rebuild finishes well inside that window (Phase 6 measurement).
   filing   filing_knowledge_cutoff (newest filing public instant the build knew) vs the expected session's close:
-           a build that values D must have considered every filing public by D 16:00 ET.
+           a build that values D must have considered every filing public by D 16:00 ET. On a session the SEC is closed
+           (Columbus Day, Veterans Day, a one-off closure like 2026-12-24) nothing is filed: the clock is then measured
+           at the close of the last day it was open.
 
 STATES
   CURRENT                 both clocks at the expected session.
@@ -72,6 +74,17 @@ def _close(d: date) -> datetime:
     return S.close_time(d) or datetime.combine(d, dtime(16, 0), ET)
 
 
+def _filed_through(session: date) -> datetime:
+    """The instant a build valuing `session` must know the filings of: the close of the last day, up to that session, on
+    which the SEC took any. 2026-12-24: the exchange traded, the SEC was closed and rebuilt its bulk file byte for byte;
+    measured at that day's own close, a complete build read as STALE until the next filing."""
+    from api.services.econ.calendar import federal_closed
+    d = session
+    while federal_closed(d):
+        d -= timedelta(days=1)
+    return _close(d)
+
+
 def _parse_dt(s: str) -> datetime:
     return datetime.fromisoformat(s.replace("Z", "+00:00"))
 
@@ -97,7 +110,7 @@ def evaluate(manifest: dict, *, heartbeat: dict | None = None, now: datetime | N
     exp = expected_session(now)
     lag = sessions_between(latest, exp) if exp > latest else 0
     cutoff = _parse_dt(k["filing_knowledge_cutoff"])
-    filing_ok = cutoff >= _close(exp) if lag == 0 else cutoff >= _close(latest)
+    filing_ok = cutoff >= _filed_through(exp if lag == 0 else latest)
     reasons = []
     hb = heartbeat or {}
     last = hb.get("last_run") or {}

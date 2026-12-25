@@ -1,0 +1,13 @@
+//@version=6
+indicator("Hist Check 480", overlay = false)
+v = 0.2 + (bar_index % 6) * 0.12
+s = (bar_index % 6) * 0.2 - 0.5
+g = bar_index % 7 == 3 ? na : v
+plot(9 + g, "a gap", color = color.new(color.blue, 60), style = plot.style_area, histbase = 9)
+plot(8 + g, "abr gap", color = color.new(color.red, 60), style = plot.style_areabr, histbase = 8)
+plot(7.5 + s, "a sign", color = s > 0 ? color.green : color.red, style = plot.style_area, histbase = 7.5)
+plot(6 + v, "a w3", color = color.new(color.teal, 50), style = plot.style_area, histbase = 6, linewidth = 3)
+plot(5 + v, "a solid", color = color.orange, style = plot.style_area, histbase = 5)
+plot(4 + v, "a pal", color = bar_index % 6 < 3 ? color.new(color.purple, 0) : color.new(color.lime, 70), style = plot.style_area, histbase = 4)
+plot(3 + v, "a last", color = color.gray, style = plot.style_area, histbase = 3, show_last = 15)
+plot(2 + v, "a off", color = color.maroon, style = plot.style_area, histbase = 2, offset = 4)

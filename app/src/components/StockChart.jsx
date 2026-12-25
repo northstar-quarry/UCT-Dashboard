@@ -166,7 +166,7 @@ import { createScaleWatch } from './chart/priceScaleWatch.js'
 import { drawingMaps } from './chart/engine/objectPriceMap.js'
 import { tableMarksOf } from './chart/engine/objectTableMarks.js'
 import { tablePaneBinding } from './chart/engine/objectTablePane.js'
-import { makeRoomForLabels } from './chart/labelRoom'
+import { makeRoomForLabels, AHEAD_ROOM_BARS } from './chart/labelRoom'
 import { resolvePlacement, resolvePreset } from './chart/engine/placement'
 import { registerManifestChart } from './chart/engine/paneLayout'
 // ⚠️ `engineOwnedDefIds` is NOT imported here any more (B5 Task 4). It is not
@@ -2116,6 +2116,7 @@ import { useRestedSWR } from '../lib/symbolPace'
 import { useLegacyChartBars, compareBarsRequest } from './chart/useLegacyChartBars'
 import { resampleForSpec } from '../utils/resampleBars'
 import { momentOfBars } from './chart/chartMoment'
+import { VISIBLE_SETTLE_MS } from './chart/engine/visibleBars'
 import { useBarSnapshotBars, viewWindowOfDate } from './chart/useBarSnapshotBars'
 import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, holdsWholeSeries as storeHoldsWholeSeries, settledRows as storeSettledRows, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
 import { getBarStore } from '../data/barStore'
@@ -10091,6 +10092,8 @@ function StockChartBody({
   // again. ⚰️ 2026-11-17: without it RS Rating's label and dots never drew after a reload
   // (`useRuntimeLists.js`). Same dependency array as `serverColumnsGeneration`, same reason.
   const runtimeListsGeneration = useRuntimeLists()
+  // ⭐⭐ ENGINE 153 — a script that reads which bars are on the screen is computed again once the view has settled (`engine/visibleBars.js`)
+  const [visibleBarsGeneration, setVisibleBarsGeneration] = useState(0)
   // ⚡ THE LANE IS TOLD WHAT THIS CHART IS ON (serverCompute `chartShows`), so the ask of a chart
   // being raced through a list is held and, if the chart has moved on, never sent: the chart the
   // member lands on is not queued behind requests for the ones they passed (measured: 7.0 s).
@@ -15470,12 +15473,24 @@ function StockChartBody({
         // ⭐⭐ B1 — Pine `bgcolor` on an overlay script that binds no series of its
         // own is drawn on the price pane, through the candles' series.
         priceSeries: () => candleSeriesRef.current,
+        candlesOnTop,
         // ⭐⭐ BATCH 2 — THE GLYPH CAPABILITY THE BINDER HAS ALWAYS ASKED FOR. `binder`
         // draws `plots[].marker` (plotshape / plotchar, and the authoring door's
         // `set_marker`) only through an injected `createSeriesMarkers`, and nothing
         // injected it: every marker was planned, computed and never drawn on a live
         // chart (measured 10-09, sandbox — the unit tests use a fake).
         createSeriesMarkers,
+        // ⭐⭐ ENGINE 152 — a cloud or a line drawn N bars past the newest bar gets the room a label at the newest bar gets
+        // (`chart/labelRoom.js`: the newest bar moves left, never past its cap), once per symbol and reach.
+        onDrawnPastNewest: (n) => {
+          requestAnimationFrame(() => {
+            try {
+              const ts = chart.timeScale()
+              const spacing = ts.options().barSpacing
+              makeRoomForLabels(ts, (Math.min(n, AHEAD_ROOM_BARS) - ts.scrollPosition()) * spacing)
+            } catch { /* chart mid-teardown */ }
+          })
+        },
         legendInk: legendInkRef.current,
         // ⭐⭐ B1 — Pine `barcolor`: the binder hands the overrides here only when
         // they CHANGE; the candles are re-applied from their own remembered data
@@ -16655,7 +16670,7 @@ function StockChartBody({
     // reasoning is at the `useInstalledUserDefinitions` call site above.
     // ⭐ (2026-11-18) `data?.newest_bar_is_forming` is read into every run's context (the binder sync above), so it
     // is named here: a flag that lands with the same bars re-syncs, and the binder's memo (keyed on it) recomputes.
-  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, data?.newest_bar_unconfirmed, chartMoment, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, watermarkCompact, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, _storeLive, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, tvRunStart, listingOutOfReach, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint, fitAxis, axisTextMax])
+  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, data?.newest_bar_unconfirmed, chartMoment, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, watermarkCompact, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, _storeLive, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, tvRunStart, listingOutOfReach, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, visibleBarsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint, fitAxis, axisTextMax])
 
   // Effect: update chart when data or settings change (NO cleanup — chart persists)
   // ⚡ ONE PASS PER SWITCH (2026-11-19): on a symbol / timeframe switch the layout effect below already ran
@@ -17210,6 +17225,8 @@ function StockChartBody({
       // ⭐ …and the averages that are INSTANCES now (`maAdoption.js`) get the same
       // last word: an overlapping one moves to the top after the candle.
       applyAverageZOrder(engineInstancesRef.current, 'top')
+      // …and a Pine script that says `behind_chart = false`, whole (`binder.stackScripts`); every other stays behind
+      if (engineRef.current) engineRef.current.binder.stackScripts(cndl)
     } catch { /* older LWC */ }
   }, [updateChart, candlesOnTop, resolvedOverlays, applyAverageZOrder])
 
@@ -18563,6 +18580,15 @@ function StockChartBody({
   }, [onTimeRangeChange, subscribeTimeRange, chartReady, chartGen])   // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { syncTfRef.current = tf }, [tf])
+
+  // ⭐⭐ ENGINE 153 — see `visibleBarsGeneration`. A chart with no such script asks one question a moment after a move, and stops there.
+  useEffect(() => {
+    if (!chartRef.current) return undefined
+    let timer = null
+    const settled = () => { if (engineRef.current?.binder?.visibleBarsMoved?.()) setVisibleBarsGeneration((g) => g + 1) }
+    const off = onVisibleLogicalRange(chartRef.current, () => { clearTimeout(timer); timer = setTimeout(settled, VISIBLE_SETTLE_MS) })
+    return () => { clearTimeout(timer); off() }
+  }, [chartReady, chartGen])
 
   // ── Multi-chart sync: follow another chart's time range (Task 5 Step 4) ──
   // Off the sync bus, imperatively (see subscribeCrosshair). Compared against what

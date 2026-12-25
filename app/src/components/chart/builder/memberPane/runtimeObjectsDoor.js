@@ -147,6 +147,7 @@ export function runtimeOwnObjectsOf({ source, t }) {
       probe: null,
       guard: r.guard || 'runtime',
       why: `${r.guard || 'runtime'}${r.message ? ` — ${r.message}` : ''}`,
+      ...(Number.isInteger(r.line) ? { line: r.line } : {}),
       ...(valueProbe ? { valueProbe } : {}),
     }
   }

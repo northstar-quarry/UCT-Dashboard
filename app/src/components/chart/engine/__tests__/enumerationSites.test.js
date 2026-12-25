@@ -855,12 +855,12 @@ const LEDGER = [
   { file: 'app/src/components/chart/pineExport/pineExport.js',
     region: 'CALL_TABLE — each formula function the Pine export writes, with its Pine form',
     anchor: 'export const CALL_TABLE = Object.freeze({', fate: 'keep' },
-  // ⭐ ENGINE 135 (2026-12-23) — `ast/pineRuntimeFrontend.js::OPEN_KINDS`: the built-ins whose length may move from bar to bar, each
+  // ⭐ ENGINE 135 (2026-12-23) — `ast/pineRuntimeFrontend.js::OPEN_LENGTH_AT`: the built-ins whose length may move from bar to bar, each
   // with the step that works it out (`ta.cci` -> `cci`). ⛔ NOTHING CAN DERIVE IT: which calls TradingView answers with a moving length,
   // and how, was read there (`hist-check-41`). It names Pine calls, not our definitions. `keep`: the table is the vocabulary.
   { file: 'app/src/components/chart/engine/ast/pineRuntimeFrontend.js',
-    region: 'OPEN_KINDS — the built-ins whose length may move, each with its step',
-    anchor: 'const OPEN_KINDS = Object.freeze({', fate: 'keep' },
+    region: 'OPEN_LENGTH_AT — the built-ins whose length may move, each with where its length stands',
+    anchor: 'const OPEN_LENGTH_AT = Object.freeze({', fate: 'keep' },
 ]
 
 /** What Task 12 RETIRED OUTRIGHT — kept in the file because a retired site that
@@ -1417,7 +1417,7 @@ const RETIRED_BY_B4_ALERTS = [
 // trader says it; ledgered `keep`, see its row.
 // ⭐ 32 -> 33 AT ASK PART EVIDENCE (2026-12-22, #6025): `ask_part_evidence.py::FAMILIES`, what a part of an ask names that
 // a program declares, studies by name included; ledgered `keep`, see its row.
-// ⭐ 33 -> 34 AT ENGINE 135 (2026-12-23): `pineRuntimeFrontend.js::OPEN_KINDS`, the built-ins whose length may move from bar to bar.
+// ⭐ 33 -> 34 AT ENGINE 135 (2026-12-23): `pineRuntimeFrontend.js::OPEN_LENGTH_AT`, the built-ins whose length may move from bar to bar.
 // ⭐ 34 -> 35 AT RULES IN A MEMBER'S OWN WORDS (2026-12-25, #6479): `screener/own_rules.py::VALUES`; ledgered `keep`, see its row.
 const SITE_COUNT = 35  // 27 -> 28 (2026-11-29): the script lane's TA helpers (jsLane/prelude.js)
 
@@ -1604,7 +1604,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
     // server-side rows above, every one `keep`.
     // ⭐ `{keep: 20}` -> `{keep: 21}` AT FIX LANE F1 (2026-11-10): the public RS
     // glossary's `RS_INDICATORS` table joins as a `keep`. See its LEDGER row.
-    expect(counts).toEqual({ keep: 35 })  // 34 -> 35: a member's own rules' VALUES (screener/own_rules.py); 33 -> 34: engine 135's OPEN_KINDS (pineRuntimeFrontend.js); 32 -> 33: ask part evidence's FAMILIES (ask_part_evidence.py); 31 -> 32: the finding words' HELPER_SAID (door_finding_words.py); 30 -> 31: the house lines (houseLines.js); 29 -> 30: H14's own-data PRICE_CALLS (own_data_units.py); 28 -> 29: G13's Pine export CALL_TABLE (pineExport.js); 23 -> 24: COND-TA's Pine v1-v4 bare-name roster (legacyTaNames.js); 24 -> 25: header custom stats' QUICK_PICKS (CustomStatBuilder.jsx); 25 -> 26: the function words' CALL_WORDS (derivedName.js); 26 -> 27: the compare family's NOT_TICKERS (comparePhrases.js)
+    expect(counts).toEqual({ keep: 35 })  // 34 -> 35: a member's own rules' VALUES (screener/own_rules.py); 33 -> 34: engine 135's OPEN_LENGTH_AT (pineRuntimeFrontend.js); 32 -> 33: ask part evidence's FAMILIES (ask_part_evidence.py); 31 -> 32: the finding words' HELPER_SAID (door_finding_words.py); 30 -> 31: the house lines (houseLines.js); 29 -> 30: H14's own-data PRICE_CALLS (own_data_units.py); 28 -> 29: G13's Pine export CALL_TABLE (pineExport.js); 23 -> 24: COND-TA's Pine v1-v4 bare-name roster (legacyTaNames.js); 24 -> 25: header custom stats' QUICK_PICKS (CustomStatBuilder.jsx); 25 -> 26: the function words' CALL_WORDS (derivedName.js); 26 -> 27: the compare family's NOT_TICKERS (comparePhrases.js)
     // …and by NAME, because a histogram cannot tell an absent bucket from a
     // bucket somebody renamed.
     expect(LEDGER.filter(s2 => s2.fate === 'phase'),
@@ -1718,7 +1718,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       ["app/src/components/chart/engine/ast/legacyTaNames.js::LEGACY_TA_NAMES — the bare names Pine v1-v4 gave its ta.* calls","keep"],
       ["app/src/components/chart/engine/ast/pcf.js::PCF_FUSED / PCF_CALLS — TC2000 spellings bound to table function NAMES, resolved at run time","keep"],
       ["app/src/components/chart/engine/ast/pine.js::PINE_ARG_NAMES — the parameter names Pine gives each function, each row carrying its evidence","keep"],
-      ["app/src/components/chart/engine/ast/pineRuntimeFrontend.js::OPEN_KINDS — the built-ins whose length may move, each with its step","keep"],
+      ["app/src/components/chart/engine/ast/pineRuntimeFrontend.js::OPEN_LENGTH_AT — the built-ins whose length may move, each with where its length stands","keep"],
       ["app/src/components/chart/engine/instances.js::FROZEN_SHIPPED_STACK_ORDER — the retired PANES stacking order, 9 + 5 overlays","keep"],
       ["app/src/components/chart/engine/jsLane/prelude.js::PRELUDE __ta — the TA helpers the sandbox gives a JavaScript indicator","keep"],
       ["app/src/components/chart/engine/nativeRegistry.js::RAW_DEFS — THE ONE THAT SHOULD SURVIVE","keep"],
@@ -2461,7 +2461,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       'app/src/components/chart/engine/ast/legacyTaNames.js',
       'app/src/components/chart/engine/ast/pcf.js',
       'app/src/components/chart/engine/ast/pine.js',
-      // ⭐ ENGINE 135 — OPEN_KINDS, the built-ins whose length may move. Ledgered; see its row.
+      // ⭐ ENGINE 135 — OPEN_LENGTH_AT, the built-ins whose length may move. Ledgered; see its row.
       'app/src/components/chart/engine/ast/pineRuntimeFrontend.js',
       'app/src/components/chart/engine/instances.js',
       'app/src/components/chart/engine/jsLane/prelude.js',
@@ -2579,7 +2579,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
         'app/src/components/chart/engine/ast/legacyTaNames.js',
         'app/src/components/chart/engine/ast/pcf.js',
         'app/src/components/chart/engine/ast/pine.js',
-        // ⭐ ENGINE 135 — OPEN_KINDS, the built-ins whose length may move. Ledgered; see its row.
+        // ⭐ ENGINE 135 — OPEN_LENGTH_AT, the built-ins whose length may move. Ledgered; see its row.
         'app/src/components/chart/engine/ast/pineRuntimeFrontend.js',
         'app/src/components/chart/engine/instances.js',
         'app/src/components/chart/engine/jsLane/prelude.js',

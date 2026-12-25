@@ -317,5 +317,14 @@
     },
     "howToTestIt": "On the next early-close date, take rows every ~5 min through 16:30-17:30 ET (instant A's window) and every ~15 min through 17:30-21:00 ET, on AMEX:SPY 1D with the chart session read off the page. Then compare against this block WITHOUT editing it.",
     "_recorded": "2026-09-11, in the same session that measured instant B for the first time (timeline rows 7 and 8)."
+  },
+  "_outcome_early_close": {
+    "_": "What was read, beside the prediction above and without editing it. Not on 2026-11-27 (nobody read that day) but on the next early close, 2026-12-24.",
+    "readAtET": "17:00:35",
+    "symbol": "NYSE:RDDT",
+    "tf": "1D",
+    "isconfirmed": 1,
+    "verdict": "NOT FALSIFIED: confirmed after 17:00. The other half (that it was still 0 just before) was not read.",
+    "source": "tests/fixtures/vendor/harness/hist-check-249-rddt-1d-2026-12-24e.json"
   }
 }

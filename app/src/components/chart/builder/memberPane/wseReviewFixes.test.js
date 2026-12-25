@@ -196,12 +196,13 @@ describe('WS-E review L1-L3 — fills', () => {
 
 describe('WS-E review L2 — an `offset` reading a reassigned setting', () => {
   const H = '//@version=6\nindicator("t", overlay = true)\n'
-  it('⛔ `len := len + 1` then `offset = -len` is withheld, never drawn at the default\'s -2', () => {
+  it('⭐ `len := len + 1` then `offset = -len` is drawn at -3, what the script leaves in it, never at the default\'s -2 (engine 152)', () => {
     flags()
     const d = door(`${H}len = input.int(2, "len")\nlen := len + 1\n${ACC}plot(acc * 2, "sh", offset = -len)\n`)
     expect(d.ok, d.reason || (d.runtimeDeclined && d.runtimeDeclined.why)).toBe(true)
-    expect(d.withheld).toContain('sh')
-    expect((d.definition.plots.find((p) => p.label === 'sh') || {}).displace).toBeUndefined()
+    expect(d.definition.plots.find((p) => p.label === 'sh').displace).toBe(-3)
+    // …and the setting behind it is fixed at its default: the drawing would not follow it
+    expect((d.definition.inputs || []).map((i) => i.key)).not.toContain('len')
   })
 
   it('⭐ CONTROL — the same setting never reassigned is read: displace -2', () => {

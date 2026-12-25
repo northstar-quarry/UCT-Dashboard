@@ -25,6 +25,7 @@ import { shownPlotLabel } from '../labelText'
 import { applyTurn, newAuthoringState, openAuthoringState } from '../../builder/authoring/authoringState.js'
 import { memberPaneDefinition } from '../../builder/memberPane/memberPaneDefinition.js'
 import { computeHeadless } from '../headlessCompute.js'
+import { isPineMark, PINE_MARK_INK } from '../pineMarks.js'
 import { computeLaneOf, COMPUTE_LANE } from '../computeLane.js'
 
 export const DOOR_VERIFY_ID = 'u_door-verify'
@@ -112,7 +113,8 @@ export function metaOf(def) {
     // (`markerTextRows.js`), and the door's advice counts only an overlap the chart still shows
     if (mk && (out.text || out.textFrom) && typeof mk.shape === 'string' && mk.shape) out.shape = mk.shape
     // (2026-12-12) its text is drawn in the mark's own colour (`door_self_verify.check_mark_contrast`)
-    if (out.text && typeof p.color === 'string') out.textColor = p.color
+    // (engine 152) …a script's own mark in the colour the script gives them, blue without one (`pineMarks.js`)
+    if (out.text && typeof p.color === 'string') out.textColor = isPineMark(mk) ? (mk.textColor || PINE_MARK_INK) : p.color
     outputs[p.key] = out
   }
   for (const e of Array.isArray(def.events) ? def.events : []) {

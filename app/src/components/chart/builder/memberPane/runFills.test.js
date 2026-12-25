@@ -109,8 +109,9 @@ describe('a band of a script drawn bar by bar', () => {
     expect(bands(last).length).toBe(0)
     expect(note(last, '`fill` (line 7)')).toMatch(/`show_last`/)
     const apart = door('p = plot(acc, offset = -3)\nq = plot(acc + 1)\nfill(p, q, color.red)\n')
-    expect(bands(apart).length).toBe(0)
-    expect(note(apart, '`fill` (line 7)')).toMatch(/different displacements \(-3 and 0 bars\)/)
+    // (engine 152) two plots moved by different amounts: the band is drawn, each edge where its own plot is (`hist-check-472`)
+    expect(bands(apart).length).toBe(1)
+    expect(note(apart, '`fill` (line 7)')).toBeUndefined()
   })
 
   it('a gradient is still named as not drawn', () => {

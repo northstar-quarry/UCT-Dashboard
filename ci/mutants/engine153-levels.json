@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Engine 153: horizontal levels worked out from settings (hist-check-517 to 521). Each fault takes one rule out.",
+ "mutants": [
+  {
+   "id": "LV-1",
+   "mutant": "a whole-number division keeps its fraction before v6",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "n.op === '/' && whole && constIntDivisionTruncates(version) ? 'idiv'",
+   "to": "n.op === '/' && whole && false ? 'idiv'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/levelTree.test.js",
+   "expectRed": "hist-check-520"
+  },
+  {
+   "id": "LV-2",
+   "mutant": "a whole-number division drops its fraction in v6 too",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "n.op === '/' && whole && constIntDivisionTruncates(version) ? 'idiv'",
+   "to": "n.op === '/' && whole ? 'idiv'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/levelTree.test.js",
+   "expectRed": "hist-check-519"
+  },
+  {
+   "id": "LV-3",
+   "mutant": "a band keeps to a level that is na",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "      if (g.naWhen) ast = ",
+   "to": "      if (g.naWhen && false) ast = ",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/levelTree.test.js",
+   "expectRed": "its band stands at 0"
+  },
+  {
+   "id": "LV-4",
+   "mutant": "a hidden level carries no band",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "const ga = levelPlan.edges.get(f.a)",
+   "to": "const ga = levelPlan.guides.map((g) => [hlineOrdinalOf(g.key), levelPlan.edges.get(hlineOrdinalOf(g.key))]).filter(([o]) => o === f.a).map(([, g]) => g)[0]",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/levelTree.test.js",
+   "expectRed": "a band to a hidden level"
+  },
+  {
+   "id": "LV-5",
+   "mutant": "a level chosen by a setting is always there",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    hiddenWhen = hiddenWhen ? knobOr(hiddenWhen, hides) : hides\n    inputs.push",
+   "to": "    inputs.push",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/levelTree.test.js",
+   "expectRed": "hist-check-518"
+  },
+  {
+   "id": "LV-6",
+   "mutant": "the level stays where the settings opened",
+   "file": "app/src/components/chart/engine/pool.js",
+   "from": "withLevelNumbers(withLevelTree(rawPlot, inputs), inputs)",
+   "to": "withLevelNumbers(rawPlot, inputs)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/levelTree.test.js",
+   "expectRed": "the level moves with the plot"
+  },
+  {
+   "id": "LV-7",
+   "mutant": "an RSI length edit is written to a tree named null",
+   "file": "app/src/components/chart/builder/paramEdit.js",
+   "from": "const loc = scanKey !== null && ",
+   "to": "const loc = scanKey === undefined && ",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/levelTree.test.js",
+   "expectRed": "moves the plot"
+  },
+  {
+   "id": "LV-8",
+   "mutant": "`linestyle = line` is unread",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": ", line: 'solid' })",
+   "to": " })",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/levelTree.test.js",
+   "expectRed": "hist-check-517"
+  }
+ ]
+}
