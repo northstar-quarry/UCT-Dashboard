@@ -6406,6 +6406,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** v1..v4's own `iff(cond, then, else)`, all three given by place. */
   const isOldIff = (node) => !atObjectDoor && !!node && node.type === 'call' && node.name === 'iff' && (pineVersion === null || pineVersion < 5)
     && !definedNames.has('iff') && !isUserFn('iff') && (node.args || []).length === 3 && !node.args.some((a) => a && a.name)
+  /** (engine 155) a strategy value that is a text: `strategy.position_entry_name` (`hist-check-664`), a trade's ids and comments */
+  const brokerText = (name) => brokerMode && typeof name === 'string' && name.startsWith('strategy.') && !!BROKER_OPS[name] && BROKER_OPS[name].returns === 'string'
   const holdsText = (node, scope, depth = 0) => {
     if (!node || typeof node !== 'object' || depth > 24) return false
     if (node.type === 'string') return true
@@ -6427,6 +6429,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // same reason `ownTimeframeOf` consults one first: `period = "60"` is a
       // legal v2/v3 line and means hourly.
       if (node.name === 'timeframe.main_period') return true
+      if (brokerText(node.name)) return true
       if (!atObjectDoor && isNamedFormat(node, scope)) return true // `format.volume` is the text "volume"
       return OWN_TF_NAMES.has(node.name) && !legacyPeriodUndeclared(node.name, pineVersion)
     }
@@ -6435,6 +6438,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // a slot as text — `int n = str.length(s)` is an int, and calling it text
     // would route `n + 1` to `CONCAT` and refuse a correct script.
     if (isDataRequest(node)) return handedTysOf(node, 1, scope).some(isTextTy)
+    if (node.type === 'call' && brokerText(node.name) && !definedNames.has(node.name)) return true
     if (node.type === 'call' && (producesText(node.name) || (node.name === 'str.format' && !atObjectDoor))) return true
     if (isSymbolTickerCall(node) || isTextCast(node)) return true
     if (!atObjectDoor && node.type === 'call' && node.name === 'ticker.standard') return true // (engine 144) as `exprTypeIn` says
@@ -15343,7 +15347,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // broker; the two directions are the numbers the broker reads ([B-DIR]).
         if (brokerMode && node.name.startsWith('strategy.')
             && scope.lookup(node.name) === null && !env.has(node.name)) {
-          if (BROKER_VALUE_NAMES.includes(node.name)) return brokerCall(node.name, [], 'number')
+          if (BROKER_VALUE_NAMES.includes(node.name)) return brokerCall(node.name, [], BROKER_OPS[node.name].returns)
           if (node.name === 'strategy.long') return num(1)
           if (node.name === 'strategy.short') return num(-1)
           // ⭐ W9-T7 [B-OCA] the OCA types, as the texts `broker.js` \`ocaOf\` reads
