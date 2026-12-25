@@ -24,8 +24,10 @@ E+121) has passed:
     the bucket ending at E: a boundary missed for any reason (a conflict, the cap, a failed read, a restart, an epoch
     reset) is recovered at the next one, idempotently (`recovered`). A ticker whose every planned row was REFUSED is
     held for the rest of the ET day while its candidate rows and their 5m (v / h / l and the 5m's sum / max / min) stay
-    the same (`held`), but only when every refusal is one that signature decides (HOLDS); a spike / thin / basis /
-    spike-repair refusal is planned again each boundary (later 5m can un-isolate a breakout).
+    the same (`held`), but only when every refusal is one that signature decides (HOLDS; `basis` on a row of it, whose
+    open and first 5m open it holds; `spike_rth` / `spike_base` on a row of it once its bucket ended DERIVE_NEAR_S
+    before the boundary, when the neighbours have all arrived: SETTLES). Any other refusal is planned again at each
+    boundary (`replanned`; later 5m can un-isolate a breakout).
     A recovered row more than MUTABLE_WINDOW_S behind its series' tail is held history: writing it moves `history_rev`,
     and devices re-read that series' window (bounded by the candidates).
   * THE PLAN of a candidate: its target 15m slots (E-15 min and the start of each newest short row), and the 30m / 60m
@@ -96,10 +98,13 @@ COUNTS = ("planned", "same", "absent", "invalid", "from_5m", "head", "halfday", 
 #: a 15m refused for these is not short (`same` / `no_growth`: its 5m's shares; `base_short` / `narrow`: MORE than its 5m,
 #: e.g. a native bar with a late print): it stands as stored and a parent is built over it
 STANDS = ("same", "no_growth", "base_short", "narrow")
-#: the refusals the hold signature (the rows' v / h / l and their own 5m's sum / max / min) fully decides; any other
-#: (spike_rth / spike_base / thin_*: the neighbours within DERIVE_NEAR_S, which arrive after the bucket; basis: the
-#: first 5m's open; spike: the repair's keys; invalid; child_refused) is planned again at the next boundary
-HOLDS = ("same", "no_growth", "base_short", "narrow", "absent", "head", "halfday")
+#: the refusals the hold signature (the rows' o / v / h / l and their own 5m's first open / sum / max / min) fully
+#: decides (`thin_*`: the volumes and extremes; refusals, so never STANDS); `basis` too, on a row of the signature
+HOLDS = ("same", "no_growth", "base_short", "narrow", "absent", "head", "halfday", "thin_widen", "thin_narrow")
+#: decided only once the neighbours within DERIVE_NEAR_S have all arrived: on a row of the signature whose bucket ended
+#: at least DERIVE_NEAR_S before the boundary. Any other refusal (spike: the repair's keys; invalid; child_refused; a
+#: settling spike) is planned again at the next boundary (`replanned`).
+SETTLES = ("spike_rth", "spike_base")
 #: counted, never a refusal: `thin_rth` (a planned regular-hours row the derive rule's guard (c) would refuse), `from_5m`
 NOTES = ("thin_rth", "from_5m")
 _EPS = 0.5 * 10 ** -bf.PRICE_DP
@@ -158,11 +163,12 @@ def _day_floor(t: int) -> int:
 #: each ticker's NEWEST stored `tf` row in [:floor, :last] (:last the newest CLOSED start), with its stored 5m in
 #: [start, end): end = start + :span on the regular 15m / 30m grid; the 60m's (:span 0) from :bk ([[start, end], ...],
 #: `bars_fetch._bucket_end`: its 30-minute 09:00 stub and half bar at the close; a start not on it is never returned): the stored v / h / l and the 5m's SUM(v) / MAX(h) / MIN(l), only where the 5m is wider or larger
-_NEWEST_SQL = ("SELECT s, t, v, h, l, sv, mh, ml FROM (SELECT s, t, h, l, v, "
+_NEWEST_SQL = ("SELECT s, t, o, v, h, l, fo, sv, mh, ml FROM (SELECT s, t, o, h, l, v, "
+               "(SELECT b.o FROM ohlcv b WHERE b.ticker=s AND b.tf='5' AND b.ts>=t AND b.ts<fe ORDER BY b.ts LIMIT 1) AS fo, "
                "(SELECT SUM(b.v) FROM ohlcv b WHERE b.ticker=s AND b.tf='5' AND b.ts>=t AND b.ts<fe) AS sv, "
                "(SELECT MAX(b.h) FROM ohlcv b WHERE b.ticker=s AND b.tf='5' AND b.ts>=t AND b.ts<fe) AS mh, "
                "(SELECT MIN(b.l) FROM ohlcv b WHERE b.ticker=s AND b.tf='5' AND b.ts>=t AND b.ts<fe) AS ml "
-               "FROM (SELECT j.value AS s, f.ts AS t, f.h AS h, f.l AS l, f.v AS v, "
+               "FROM (SELECT j.value AS s, f.ts AS t, f.o AS o, f.h AS h, f.l AS l, f.v AS v, "
                "CASE WHEN :span > 0 THEN f.ts + :span ELSE (SELECT json_extract(k.value, '$[1]') FROM json_each(:bk) k "
                "WHERE json_extract(k.value, '$[0]')=f.ts) END AS fe "
                "FROM json_each(:syms) j CROSS JOIN ohlcv f WHERE f.ticker=j.value AND f.tf=:tf AND f.ts=("
@@ -286,9 +292,14 @@ def _judge(tf: str, b0: int, end: int, made: dict, r, near: list, k: dict, whole
     return new
 
 
-def plan(sym: str, got: dict, e: int, targets=None) -> tuple:
+def plan(sym: str, got: dict, e: int, targets=None, refusals: list | None = None) -> tuple:
     """READS NOTHING. ({tf: [(start, the stored (o, h, l, c, v), the bar to write)]}, {tf: counts}) for the family of
-    `targets` (default: the 15m ending at `e`; module doc), from `got` (`bars_fetch._derive_read` over `spans_for`)."""
+    `targets` (default: the 15m ending at `e`; module doc), from `got` (`bars_fetch._derive_read` over `spans_for`).
+    `refusals`: each row `_judge` refused appended as (tf, start, end, why)."""
+    refusals = [] if refusals is None else refusals
+
+    def judged(tf, b0, end, was, k):
+        refusals.extend((tf, int(b0), int(end), w) for w in k if k[w] > was[w])
     changes = {tf: [] for tf in TFS}
     counts = {tf: dict.fromkeys(COUNTS, 0) for tf in TFS}
     fam = family(targets if targets is not None else [int(e) - 900], e)
@@ -332,6 +343,8 @@ def plan(sym: str, got: dict, e: int, targets=None) -> tuple:
             continue
         was = dict(k)
         new = _judge("15", q, q + 900, made[0], r, bf._derive_near(keys5, near5, q, q + 900), k) if made else None
+        if new is None and made:
+            judged("15", q, q + 900, was, k)
         if new is None and made and not any(k[w] > was[w] for w in STANDS):
             refused.add(q)                         # a short or suspect child: no parent is built over it
         if new is not None:
@@ -355,7 +368,10 @@ def plan(sym: str, got: dict, e: int, targets=None) -> tuple:
                 continue
             whole = {int(b["t"]) for b in kids} == set(range(b0, end, 900))
             r = rows[tf].get(b0)
+            was = dict(k)
             new = _judge(tf, b0, end, made[0], r, bf._derive_near(keys15, kids15, b0, end), k, whole)
+            if new is None:
+                judged(tf, b0, end, was, k)
             if new is not None:
                 changes[tf].append((b0, tuple(r[1:6]), new))
                 k["planned"] += 1
@@ -364,7 +380,7 @@ def plan(sym: str, got: dict, e: int, targets=None) -> tuple:
 
 # ── ONE BOUNDARY ──────────────────────────────────────────────────────────────────────────────────────────────────────
 _state: dict = {"done_end": None, "passes": 0, "last": None, "thread": None, "rot": 0, "dry_seen": set(), "day": None,
-                "held": {}}
+                "held": {}, "refused": set()}
 _lock = threading.Lock()
 
 
@@ -386,19 +402,20 @@ def _revs(c, sym: str) -> dict:
     return bf._sqlite._series_revs(c, sym, ("5", "15", "30", "60"))
 
 
-def _one(c, s: str, e: int, targets: list, how: str, out: dict, top: list) -> tuple | None:
+def _one(c, s: str, e: int, targets: list, how: str, out: dict, top: list, sig=frozenset()) -> tuple | None:
     """Plan (and with "on" write) one ticker, re-read and re-planned on a compare-and-set conflict. (the rows planned by
     its last plan, whether every refusal of it is one the hold signature decides: HOLDS); None: the undo log is full
     (stop the boundary)."""
     from api.services import rth_write_budget as _rth
     sp = spans_for(e, targets)
     _write_rate.take(3)
-    changes, counts = {}, {}
+    changes, counts, refusals = {}, {}, []
     for attempt in range(bf.DERIVE_CAS_TRIES):
         _rth.give_way_to_push("settled", bf.DERIVE_YIELD_MAX_S)   # a push in flight lands BEFORE the read
         revs = _revs(c, s)                     # before the rows: a write in between can only make the check fail
         got = bf._derive_read(c, s, sp)
-        changes, counts = plan(s, got, e, targets)
+        refusals: list = []
+        changes, counts = plan(s, got, e, targets, refusals)
         if not any(changes.values()):
             break
         if how == "dry":
@@ -434,8 +451,13 @@ def _one(c, s: str, e: int, targets: list, how: str, out: dict, top: list) -> tu
             top.append({"sym": s, "tf": tf, "t": int(b0), "old": list(old),
                         "new": [new["o"], new["h"], new["l"], new["c"], new["v"]],
                         "dv": int(float(new["v"])) - int(float(old[4]))})
-    decided = all(not n or why in HOLDS or why in NOTES or why == "planned"
-                  for tf in TFS for why, n in counts[tf].items())
+    keys = set(sig)                            # `child_refused`: decided when the children it names are (each one is
+                                               # a refusal of `refusals`)
+    settled = int(e) - bf.DERIVE_NEAR_S
+    decided = all(not n or why in HOLDS or why in NOTES or why == "planned" or why == "basis" or why in SETTLES
+                  or why == "child_refused" for tf in TFS for why, n in counts[tf].items()) and all(
+        why in HOLDS or ((tf, t) in keys and (why == "basis" or (why in SETTLES and end <= settled)))
+        for tf, t, end, why in refusals)
     return sum(len(changes[tf]) for tf in TFS), decided
 
 
@@ -444,7 +466,7 @@ def run_boundary(e: int, *, syms: list | None = None, how: str | None = None, co
     a dict. Never raises past a failed read (then {"error"})."""
     how = how or mode()
     t0, c0 = time.perf_counter(), time.process_time()
-    out = {"mode": how, "e": int(e), "tickers": 0, "candidates": 0, "held": 0, "recovered": 0, "capped": 0, "conflicts": 0,
+    out = {"mode": how, "e": int(e), "tickers": 0, "candidates": 0, "held": 0, "replanned": 0, "recovered": 0, "capped": 0, "conflicts": 0,
            "lost": 0, "would_conflict": 0, "again": 0, "log_full": 0, "failed": 0,
            "planned": dict.fromkeys(TFS, 0), "written": dict.fromkeys(TFS, 0), "notes": {},
            "skipped": {tf: {} for tf in TFS}, "top": []}
@@ -457,7 +479,7 @@ def run_boundary(e: int, *, syms: list | None = None, how: str | None = None, co
             return out
     out["tickers"] = len(syms)
     if _state["day"] != _ymd(e):
-        _state.update(day=_ymd(e), dry_seen=set())   # `held` needs no reset: its keys name today's rows
+        _state.update(day=_ymd(e), dry_seen=set(), refused=set())   # `held` needs none: its keys name today's rows
     c = conn if conn is not None else bf._sqlite._conn()
     try:
         rows = _newest(c, syms, e, sleep=sleep)
@@ -489,11 +511,16 @@ def run_boundary(e: int, *, syms: list | None = None, how: str | None = None, co
         for s in cand_l:
             targets = sorted({int(e) - 900} | newest[s])
             try:
-                got = _one(c, s, int(e), targets, how, out, top)
+                if s in _state["refused"]:
+                    out["replanned"] += 1      # refused at an earlier boundary today and not held: planned again
+                got = _one(c, s, int(e), targets, how, out, top, rows[s])
                 if got is None:
                     break                      # fail closed: the undo log is full
+                _state["refused"].discard(s)
                 if got == (0, True):
                     held[s] = sigs[s]          # every row refused, by the signature: held while it stays the same
+                elif got[0] == 0:
+                    _state["refused"].add(s)
             except Exception as ex:            # noqa: BLE001 — one ticker's failure never stops the pass
                 out["failed"] += 1
                 _log.warning("[settled-intraday] %s: %s", s, type(ex).__name__)

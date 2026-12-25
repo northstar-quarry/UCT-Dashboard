@@ -599,15 +599,61 @@ def test_a_half_day_has_no_candidates_at_any_boundary(sq):
 
 # ---- a refusal is not re-planned every boundary (review round 2, R2-L1) ----------------------------------------------
 
-def test_a_basis_refusal_and_its_parents_are_not_held(sq):
-    """`basis` turns on the first 5m's open, which the hold signature leaves out: planned again every boundary."""
+def test_a_basis_refusal_and_its_parents_are_held_until_an_open_moves(sq):
+    """`basis` turns on the stored open and the first 5m's open, both in the hold signature (review round 4, L1)."""
     _short_with(o=70.0)                                                   # refused: another open
     first = run(E30, "on")                                               # the 15m and its 30m / 60m: all refused
     assert first["candidates"] == 1 and first["written"] == dict.fromkeys(si.TFS, 0)
     assert first["skipped"]["15"].get("basis") == 1
     assert first["skipped"]["30"]["child_refused"] == 1 and first["skipped"]["60"] == {"child_refused": 1}
     line = run(E30 + 900, "on")
-    assert line["held"] == 0 and line["candidates"] == 1 and si._state["held"] == {}
+    assert line["held"] == 1 and line["candidates"] == 0
+    raw("UPDATE ohlcv SET o=l+0.01 WHERE ticker='AZO' AND tf='5' AND ts=?", X)   # the first 5m's open moved
+    line = run(E30 + 1800, "on")
+    assert line["held"] == 0 and line["skipped"]["15"].get("basis") == 1
+    assert run(E30 + 2700, "on")["held"] == 1
+    o5 = stored(sq, "AZO", "5")[X][0]
+    raw("UPDATE ohlcv SET o=? WHERE ticker='AZO' AND tf='15' AND ts=?", o5, X)  # the stored open moved: written
+    line = run(E30 + 3600, "on")
+    assert line["held"] == 0 and line["written"]["15"] == 1
+
+
+def test_a_basis_refusal_off_the_signature_is_not_held(sq, monkeypatch):
+    """A row the signature does not hold (its open is not in it) refused for `basis` is planned again."""
+    _short_with(o=70.0)
+    monkeypatch.setattr(si, "_one", _one_with_sig(frozenset()))
+    run(E30, "on")
+    assert si._state["held"] == {} and run(E30 + 900, "on")["replanned"] == 1
+
+
+def _one_with_sig(sig):
+    real = si._one
+    return lambda c, s, e, targets, how, out, top, _sig=None: real(c, s, e, targets, how, out, top, sig)
+
+
+def test_an_extended_hours_thin_refusal_is_held(sq):
+    """`thin_widen` turns on the volumes and extremes, all in the signature (review round 4, M1)."""
+    t = _eth_thin(sq)
+    assert run(t + 900, "on")["skipped"]["15"] == {"thin_widen": 1} and "AZO" in si._state["held"]
+    line = run(t + 1800, "on")
+    assert line["held"] == 1 and line["candidates"] == 0
+    raw_put("AZO", "5", t + 600, 78.0, 78.3, 77.9, 78.0, 101)            # its 5m moved: planned again
+    assert run(t + 2700, "on")["held"] == 0
+
+
+def test_a_spike_that_stays_isolated_is_held_once_its_neighbours_are_in(sq):
+    """`spike_rth` is decided once the bucket ended DERIVE_NEAR_S before the boundary; until then it is `replanned`."""
+    forming()
+    raw("UPDATE ohlcv SET h=107.06 WHERE ticker='AZO' AND tf='5' AND ts=?", X + 300)
+    assert run(E15, "on")["skipped"]["15"] == {"spike_rth": 1} and si._state["held"] == {}
+    line = run(E15 + 900, "on")
+    assert line["replanned"] == 1 and si._state["held"] == {}
+    assert run(E15 + bf.DERIVE_NEAR_S - 900, "on")["replanned"] == 1 and si._state["held"] == {}
+    run(E15 + bf.DERIVE_NEAR_S, "on")
+    assert "AZO" in si._state["held"]
+    line = run(E15 + bf.DERIVE_NEAR_S + 900, "on")
+    assert line["held"] == 1 and line["replanned"] == 0
+    assert stored(sq, "AZO", "15")[X][1] < 100
 
 
 def test_a_refusal_the_signature_decides_is_held_while_its_rows_stay_the_same(sq):
@@ -636,7 +682,9 @@ def test_a_breakout_the_later_5m_un_isolate_is_written_at_a_later_boundary(sq):
     for i, t in enumerate(range(X + 900, X + 3600, 300)):                 # it trades at the breakout's level
         raw_put("AZO", "5", t, 80.9, 81.0 + 0.05 * (i % 3), 80.7, 80.9, 1500)
     line = run(E15 + 900, "on")
-    assert line["written"]["15"] == 1 and stored(sq, "AZO", "15")[X][1] == 81.0
+    assert line["written"]["15"] == 1 and stored(sq, "AZO", "15")[X][1] == 81.0 and line["replanned"] == 1
+    forming(t=X + 900)                                                    # a new short row: a first plan, not a re-plan
+    assert run(E15 + 1800, "on")["replanned"] == 0
 
 
 def test_a_parent_over_a_native_child_with_a_late_print_is_written(sq):
@@ -680,3 +728,21 @@ def test_a_note_does_not_stop_a_hold(sq):
     assert first["notes"].get("from_5m") == 1 and first["planned"] == dict.fromkeys(si.TFS, 0)
     assert first["skipped"]["30"] == {"base_short": 1} and "AZO" in si._state["held"]
     assert run(E30 + 900, "on")["held"] == 1
+
+
+def test_a_parents_own_unsettled_spike_refusal_is_not_held(sq):
+    """A 30m / 60m refused `spike_rth` (its children are their 5m) is decided only once its own neighbours are in."""
+    forming()
+    want = made_of_5m()
+    raw_put("AZO", "15", X, *row(want["15"][X]))
+    raw("UPDATE ohlcv SET h=107.06 WHERE ticker='AZO' AND tf='5' AND ts=?", X + 1200)
+    raw_put("AZO", "15", X + 900, *row(made_of_5m()["15"][X + 900]))      # the stray print, its own 5m's: `same`
+    line = run(E30, "on")
+    assert line["planned"] == dict.fromkeys(si.TFS, 0) and line["skipped"]["30"].get("spike_rth") == 1
+    assert si._state["held"] == {} and run(E30 + 900, "on")["replanned"] == 1
+
+
+def test_yesterdays_refusals_are_not_todays_replans(sq):
+    si._state.update(day=si._ymd(ts(12, 0, D0)), refused={"AZO"})
+    forming()
+    assert run(E15, "on")["replanned"] == 0
