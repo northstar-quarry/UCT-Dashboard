@@ -156,7 +156,7 @@ describe('checkDetail: planned against actual, in the member\'s units', () => {
 
   it('explains a check that was not graded instead of printing empty numbers', () => {
     expect(checkDetail('entry', { state: 'none' })).toBe('No planned entry with a stop.')
-    expect(checkDetail('stop', { state: 'none' })).toBe('No planned stop with a stop.')
+    expect(checkDetail('stop', { state: 'none' })).toBe('No planned stop.')
     expect(checkDetail('size', { state: 'none' })).toBe('No planned shares.')
     expect(checkDetail('target', { state: 'none' })).toBe('No planned target.')
     expect(checkDetail('entry', null)).toBe('No planned entry with a stop.')

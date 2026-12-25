@@ -373,19 +373,50 @@ export function consolidatedNotes(reply, notes, { gate = null } = {}) {
   })
 }
 
+/** ⭐⭐ (2026-12-22, shortfall themes "the same thing said twice": capability-M012, challenge-X044, challenge-X032,
+ *  impossible_refuse-D002) ONE "Not included" LIST, EACH PART ONCE. The door can send the line twice in one reply: the
+ *  writer's own short one ("Not included: an order book.") and UCT's, with its reason ("Not included: order book
+ *  depth: UCT holds no order book."). The first was listed and the second stayed in the text under it, so the member
+ *  read the same left-out part twice. Every such sentence is taken into the one list, and a
+ *  part a LATER sentence says again is said once, in the words that say more (its reason).
+ *  ⛔ Parts of ONE sentence are never merged: its author listed them as different things. */
+const NOT_INCLUDED_MAX = 4
+const SMALL_WORDS = new Set(['the', 'and', 'for', 'not', 'any', 'your', 'you', 'its', 'this', 'that', 'these', 'those', 'only', 'with', 'from', 'each', 'every', 'all', 'are', 'can', 'has', 'have'])
+const partWords = (x) => new Set((x.toLowerCase().match(/[a-z0-9%&]{3,}/g) || []).map((w) => w.replace(/s$/, '')).filter((w) => !SMALL_WORDS.has(w)))
+/** Does `longer` say what `shorter` says? Most of the shorter part's own words are in it. */
+function saysAgain(shorter, longer) {
+  const a = partWords(shorter)
+  const b = partWords(longer)
+  if (!a.size) return shorter.trim().toLowerCase() === longer.trim().toLowerCase()
+  let shared = 0
+  a.forEach((w) => { if (b.has(w)) shared += 1 })
+  return shared / a.size >= 0.6
+}
+function oncePerPart(groups) {
+  const all = groups.flatMap((items, group) => items.map((text) => ({ text, group })))
+  // a part goes when a part of ANOTHER sentence says it again in more words (or in as many, earlier)
+  return all.filter((x, i) => !all.some((y, j) => j !== i && y.group !== x.group
+    && (y.text.length > x.text.length || (y.text.length === x.text.length && j < i)) && saysAgain(x.text, y.text)))
+    .map((x) => x.text)
+}
+
 /** "Not included: a; b; c." (or the older "This does not: ...") at the end of an answer -> {lead, doesNot: [a, b, c]}.
  * ⭐⭐ (2026-12-09, communication audit D5) shown under "Not included:", so an item never opens with "No" (a double
  * negative: "Not included: No stop-loss price"). */
 export function splitDoesNot(text) {
-  const t = plainParagraphs(text)
+  let lead = plainParagraphs(text)
+  const groups = []
   // ⭐⭐ (2026-12-12, 13 of 433 saved answers) the list is ONE sentence that OPENS with its label and a colon. "A total line is
   // not included yet. Want ...?" was read as a list, and whatever followed a real one (the question, UCT's check) went into it.
   // ⛔ It ends at its full stop, never at a capital: "the percent counted over S&P 500 members only" was torn in two at the S.
-  const m = t.match(/^((?:[\s\S]*?[.!?]\s+)?)(?:This does not|Not included)(?:\s*\/\s*approximated)?:\s*([^\n]+?)(?:\.(?:\s+(?=[A-Z`"“])([\s\S]*))?)?$/)
-  if (!m) return { lead: t, doesNot: [] }
-  const items = m[2].replace(/[.]\s*$/, '').split(/\s*;\s*/).map((x) => x.replace(/^(?:no|not|without)\s+(?:any\s+)?/i, '').trim()).filter(Boolean)
-    .map((x) => x.charAt(0).toUpperCase() + x.slice(1))
-  return { lead: `${m[1].trim()} ${(m[3] || '').trim()}`.trim(), doesNot: items }
+  for (let n = 0; n < NOT_INCLUDED_MAX; n += 1) {
+    const m = lead.match(/^((?:[\s\S]*?[.!?]\s+)?)(?:This does not|Not included)(?:\s*\/\s*approximated)?:\s*([^\n]+?)(?:\.(?:\s+(?=[A-Z`"“])([\s\S]*))?)?$/)
+    if (!m) break
+    groups.push(m[2].replace(/[.]\s*$/, '').split(/\s*;\s*/).map((x) => x.replace(/^(?:no|not|without)\s+(?:any\s+)?/i, '').trim()).filter(Boolean)
+      .map((x) => x.charAt(0).toUpperCase() + x.slice(1)))
+    lead = `${m[1].trim()} ${(m[3] || '').trim()}`.trim()
+  }
+  return { lead, doesNot: groups.length > 1 ? oncePerPart(groups) : (groups[0] || []) }
 }
 
 /** A message that is a pasted script from another platform (Pine, thinkScript), not a description. */

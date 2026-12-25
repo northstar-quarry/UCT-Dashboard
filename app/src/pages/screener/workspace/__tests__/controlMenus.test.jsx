@@ -15,3 +15,9 @@ test('with nothing beside them, none does', () => {
   draw()
   expect(screen.getAllByRole('button').some(b => /beside|undefined/.test(b.className))).toBe(false)
 })
+test('a rating is named in full, with the word a narrow list can do without in a part of its own', () => {
+  draw()
+  const button = screen.getByRole('button', { name: /^Min RS/ })
+  expect(button).toHaveTextContent('Min RS Rating: All')
+  expect([...button.querySelectorAll('span')].map(s => s.textContent)).toContain(' Rating')
+})

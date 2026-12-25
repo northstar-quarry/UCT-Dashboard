@@ -1,0 +1,105 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "reply_claims.blanket_settings_cut (2026-12-24): a reply saying every length, threshold or number is a setting, over a program that compares a value with a bare number or calls a helper with a bare length, loses that claim and names the fixed numbers; a named list, a true claim, and numbers that count, index, tell the time or format are left alone.",
+ "mutants": [
+  {
+   "id": "BSC-1",
+   "mutant": "the claim is kept: only the line is added",
+   "file": "api/services/reply_claims.py",
+   "from": "            out = out.replace(c[\"sentence\"], _without_clause(c[\"sentence\"], c[\"start\"], c[\"end\"]), 1)\n",
+   "to": "            out = out.replace(c[\"sentence\"], c[\"sentence\"] + \" \", 1)\n",
+   "rail": "python -m pytest tests/test_reply_claims_blanket_settings.py -q -x -p no:cacheprovider",
+   "expectRed": "test_a_blanket_claim_over_fixed_cut_offs_goes_and_the_numbers_are_said"
+  },
+  {
+   "id": "BSC-2",
+   "mutant": "a count, an index or a list's length counts as a cut-off",
+   "file": "api/services/reply_claims.py",
+   "from": "            if not num or not re.search(r\"[A-Za-z_$]\", other) or _FIX_COUNTS.search(other):\n",
+   "to": "            if not num or not re.search(r\"[A-Za-z_$]\", other):\n",
+   "rail": "python -m pytest tests/test_reply_claims_blanket_settings.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_numbers_that_count_index_tell_the_time_or_format_are_no_cut_off"
+  },
+  {
+   "id": "BSC-3",
+   "mutant": "a test on the clock or a colour's format counts as a cut-off",
+   "file": "api/services/reply_claims.py",
+   "from": "            if any(p.search(line) or p.search(wide) for p in (_FIX_TIME, _FIX_FORMAT)) or _FIX_COUNTED.search(wide):\n",
+   "to": "            if _FIX_COUNTED.search(wide):\n",
+   "rail": "python -m pytest tests/test_reply_claims_blanket_settings.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_numbers_that_count_index_tell_the_time_or_format_are_no_cut_off"
+  },
+  {
+   "id": "BSC-4",
+   "mutant": "a state machine's step counts as a cut-off",
+   "file": "api/services/reply_claims.py",
+   "from": "            if (v.is_integer() and v <= _FIX_STEP_MAX and root\n",
+   "to": "            if (False and root\n",
+   "rail": "python -m pytest tests/test_reply_claims_blanket_settings.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_numbers_that_count_index_tell_the_time_or_format_are_no_cut_off"
+  },
+  {
+   "id": "BSC-5",
+   "mutant": "a number in a sum or a product counts as a cut-off",
+   "file": "api/services/reply_claims.py",
+   "from": "_FIX_NUM_RIGHT = re.compile(r\"\\s*\\(?\\s*(-?\\d+(?:\\.\\d+)?)(?![\\w.])(?!\\s*[-+*/%])\")\n",
+   "to": "_FIX_NUM_RIGHT = re.compile(r\"\\s*\\(?\\s*(-?\\d+(?:\\.\\d+)?)(?![\\w.])\")\n",
+   "rail": "python -m pytest tests/test_reply_claims_blanket_settings.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_numbers_that_count_index_tell_the_time_or_format_are_no_cut_off"
+  },
+  {
+   "id": "BSC-6",
+   "mutant": "a list the reply names, or the member's own numbers, read as a blanket claim",
+   "file": "api/services/reply_claims.py",
+   "from": "                if (not said or re.search(r\"[,;:]|\\b(?:is|are|was|were)\\b\", between) or _BLANKET_MINE.search(between)\n",
+   "to": "                if (not said\n",
+   "rail": "python -m pytest tests/test_reply_claims_blanket_settings.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_what_is_no_blanket_number_claim_is_left_alone"
+  },
+  {
+   "id": "BSC-7",
+   "mutant": "a denial is read as a claim",
+   "file": "api/services/reply_claims.py",
+   "from": "                        or _BLANKET_NOT.search(re.split(r\"[;,:]\\s\", s[:m.start()])[-1] + between)):\n",
+   "to": "                        or False):\n",
+   "rail": "python -m pytest tests/test_reply_claims_blanket_settings.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_what_is_no_blanket_number_claim_is_left_alone"
+  },
+  {
+   "id": "BSC-8",
+   "mutant": "the kill switch does nothing",
+   "file": "api/services/reply_claims.py",
+   "from": "        return (os.environ.get(BLANKET_SETTINGS_ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")\n",
+   "to": "        return True\n",
+   "rail": "python -m pytest tests/test_reply_claims_blanket_settings.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_switched_off_the_reply_is_as_written"
+  },
+  {
+   "id": "BSC-9",
+   "mutant": "a bare length no longer contradicts a length claim",
+   "file": "api/services/reply_claims.py",
+   "from": "            mine = (cut if \"cutoff\" in c[\"kinds\"] else [], lens if \"length\" in c[\"kinds\"] else [])\n",
+   "to": "            mine = (cut if \"cutoff\" in c[\"kinds\"] else [], [])\n",
+   "rail": "python -m pytest tests/test_reply_claims_blanket_settings.py -q -x -p no:cacheprovider",
+   "expectRed": "test_a_blanket_length_claim_over_a_bare_length"
+  },
+  {
+   "id": "BSC-10",
+   "mutant": "the turn never runs the cut",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            said = reply_claims.blanket_settings_cut(said, source, trace[\"js\"])   # (2026-12-24) \"every threshold is a setting\"\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest tests/test_reply_claims_blanket_settings.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_TURN_the_shipped_reply_is_cut_and_the_offer_stays_last"
+  },
+  {
+   "id": "BSC-11",
+   "mutant": "a number the reply already says is fixed is said again",
+   "file": "api/services/reply_claims.py",
+   "from": "        line = fixed_numbers_line(new(cuts), new(lengths))\n",
+   "to": "        line = fixed_numbers_line(cuts, lengths)\n",
+   "rail": "python -m pytest tests/test_reply_claims_blanket_settings.py -q -x -p no:cacheprovider",
+   "expectRed": "test_a_number_the_reply_already_says_is_fixed_is_not_said_twice"
+  }
+ ]
+}

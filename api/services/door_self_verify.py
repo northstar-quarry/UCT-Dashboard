@@ -42,6 +42,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from api.services import bars_window, door_run_probe, held_only
 from api.services import door_dropped_drawings  # (2026-12-22) more drawings of a kind than the chart keeps: said
+from api.services import door_said_once  # (2026-12-24) one state said once; a mark that fired before one that did not
 
 logger = logging.getLogger(__name__)
 
@@ -2228,6 +2229,7 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
     else:
         events = [e for e in facts.get("events") or [] if not (bars and e.get("on", e["count"]) > STATE_SHARE * bars)]
         named = [e for e in events if not _RAW_NAME.search(str(e["label"]))]
+        named = door_said_once.ordered(named)          # (2026-12-24) one state, one date; a mark that fired first
         said = named[:2] or (events[:1] if len(events) == 1 else [])
         # ⭐⭐ (2026-12-21, shortfall triage #9: capability-N118, N496, strategy-D004) A MARK THAT NEVER FIRED IS SAID, wherever
         # it sits in the build's list. The reply describes every mark the build declares ("yellow flags mark follow-through
@@ -2287,7 +2289,8 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
             see = "; scroll back on the chart to see " + ("it" if sum(e["count"] for e in marked) == 1 else "them") if away else ""
             see = see or door_far_marks.said(named, first)  # (2026-12-24) one kind in view, another far back: named
             # (a mark that never fired comes after "scroll back ... to see them": there is nothing of it to scroll back for)
-            quiet = parts[len(parts) - len(silent):] if silent else []
+            tail = door_said_once.quiet_tail(said, len(silent))
+            quiet = parts[len(parts) - tail:] if tail else []
             out.append(_checked_on(facts) + "; ".join(parts[:len(parts) - len(quiet)]) + see
                        + "".join("; " + q for q in quiet) + ".")
         elif isinstance(facts.get("drawn"), Mapping) and bars and facts.get("tf"):
@@ -3022,6 +3025,7 @@ def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[s
             # ⭐⭐ (2026-12-19, dev ask L016) an intraday signal that fires in nearly every session read (`EACH_SESSION_SHARE`)
             if last and str(tf).upper() not in ("D", "W", "M") and each_session(fired, bars):
                 events[-1]["each_session"] = True
+    door_said_once.mark_same(events, outs, columns)    # (2026-12-24) a background showing a marker's state: `same_as`
     said = _alert_event(alerts, bars)
     if said:
         events.append(said)
@@ -3539,6 +3543,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                 return _threw(v, refused.sentence, started)   # another of the prelude's refusals of a program mistake
             return _skip(v, "engine:refused")          # the sandbox's own named refusal is said by its own door
         first_s = time.monotonic() - started
+        clocks = [(len(rows), run_s)]                  # (2026-12-23) each run's own time: `door_chart_depth.affordable`
         work: Optional[Finding] = None
         kept_newest = None                             # (2026-12-22) `door_dropped_drawings.fact`, of the longer run
         from api.services import door_verify_reuse     # (2026-12-22) the longer run is made once, not twice
@@ -3569,6 +3574,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                     long_started = time.perf_counter()
                     long_full = ssl.run(source, longer, **given_longer)
                     long_s = time.perf_counter() - long_started
+                    clocks.append((len(longer), long_s))
                     long_made = door_verify_reuse.made(source, longer, given_longer, long_full)
                     kept_newest = door_dropped_drawings.fact(long_full, len(longer))
                     work = work_finding(timed, len(rows), run_s, longer, long_s) if work_estimate_on() else None
@@ -3618,9 +3624,12 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                     given2 = supply(longer)
                     # (2026-12-22) the same program on the same bars with the same reads is the run already made
                     # (`door_verify_reuse.same`: a copy of its result, or None and it is run)
+                    again_started = time.perf_counter()
                     full2, carried2 = door_run_probe.run_carrying(
                         source, message, lambda src: (door_verify_reuse.same(long_made, src, longer, given2)
                                                       or ssl.run(src, longer, **given2)))
+                    if long_made is None:                  # (a reused copy of the run above took no time of its own)
+                        clocks.append((len(longer), time.perf_counter() - again_started))
                     meta2, cols2 = full2.get("meta") or {}, full2.get("columns") or {}
                     again = js_checks(source, meta2, cols2, longer, intent_of(message), None, full2.get("drawings"),
                                       full2.get("trades"))
@@ -3641,10 +3650,13 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             v.findings = with_long_rearms(v.findings, again)
             v.findings = with_long_hand_kept(v.findings, again)
             quiet_signals(v)
-        if longer_affordable and not v.findings and not supplied and not empty:
+        from api.services import door_chart_depth
+        # ⭐⭐ (2026-12-23, rig set m capability-M001) a check whose first run waited on its own setup (a cold engine, reads
+        # gathered) is judged on its runs' own times, not denied the chart's depth (`door_chart_depth.affordable`)
+        if ((longer_affordable or door_chart_depth.affordable(clocks, confirm_cap(tf), bars is None))
+                and not v.findings and not supplied and not empty):
             # ⭐⭐ (2026-12-22, rig sets x / d / m) the member's chart runs every bar it loads: where a run that deep reads
             # the newest bars differently, the facts are that run's (`door_chart_depth`); an agreeing run changes nothing
-            from api.services import door_chart_depth
             deep = door_chart_depth.at_depth(source=source, sym=sym, tf=tf, rows=probed[0], columns=reached[1],
                                              facts=v.facts, supply=supply, spent=time.monotonic() - started,
                                              history=history)

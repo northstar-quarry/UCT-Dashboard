@@ -111,7 +111,8 @@ STOP_RESTART_RULE = (
     "multiple), even when that is LOWER than the running stop. Keeping the higher of the two is a ratchet, not a "
     "restart. Say which value a max or a min keeps, as built: max(stop, new) keeps the HIGHER one (for a long stop the "
     "tighter one, nearer price), min keeps the lower one (for a long stop the wider one). Never call a max \"the wider "
-    "of\" for a long stop.")
+    "of\" for a long stop. Between restarts a TRAILING stop never loosens: each bar keeps the tighter of the running "
+    "stop and the new level.")
 
 #: ⭐⭐ (2026-12-10, owner principle: lift the class) AN ORDERED SEQUENCE IS A STATE MACHINE. The 60-idea slice's weakest
 #: categories were state_machine and drawing_set: state_machine-028 was built four times as independent conditions (a
@@ -194,13 +195,17 @@ NAMED_STATES_RULE = (
     "its own, so that two hold on one bar or a later one fires with no earlier one before it.")
 
 #: ⭐⭐ (2026-12-11, slice 9e23a7: relative_strength-007, alerts-014) a question asked where a trader's default exists
-#: built nothing; relative_strength-009 / lane_specific-016 built one named part and offered the rest
+#: built nothing; relative_strength-009 / lane_specific-016 built one named part and offered the rest. (2026-12-24, rig
+#: grades on sizing and stop asks) a default of 0 equity, or a stop on the wrong side of price, showed the asked output
+#: as 0 or n/a on the member's own chart: a default shows the output working
 DEFAULT_FIRST_RULE = (
     "BUILD WITH THE DEFAULT, THEN OFFER THE OTHER CHOICE, never a question, when an unstated choice has one a trader "
     "assumes: the index is SPY; a high or low with no length is the 52-week one; a breakout day is the most recent close "
     "above the prior 20-day high; a pullback from a high is measured from the 52-week high. Make the default a setting, "
     "name it in the reply, and offer the other choice in one sentence. Ask only when no default exists and any build "
-    "would be wrong.")
+    "would be wrong. A DEFAULT SHOWS THE ASKED OUTPUT on the newest bar of an ordinary chart: account size and risk "
+    "percent start at a sample (100,000 and 1%), never 0; a stop that can sit on the wrong side of price (an earlier "
+    "low under a falling price) is not the default: use one always valid (today's low for a long) and say so.")
 EVERY_PART_RULE = (
     "EVERY PART THE MEMBER NAMES IS BUILT IN THIS TURN (a ratio AND its 50-day average; a line AND its markers AND its "
     "table; a Pine and a JavaScript version when both are asked): never build one part and offer another as a next "

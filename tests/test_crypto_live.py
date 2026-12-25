@@ -488,5 +488,6 @@ def test_only_the_pair_module_and_the_adapter_import_the_live_feed():
                 if any(n.endswith("crypto_live") for n in names):
                     importers.append(os.path.relpath(path, REPO).replace(os.sep, "/"))
     # crypto_markets (2026-12-05) borrows the live feed's name rule and its coin names list
+    # crypto_days (2026-12-25) reads the recorded prices of the UTC day under way
     assert sorted(set(importers)) == ["api/crypto_bars.py", "api/services/coingecko.py",
-                                      "api/services/crypto_markets.py"]
+                                      "api/services/crypto_days.py", "api/services/crypto_markets.py"]

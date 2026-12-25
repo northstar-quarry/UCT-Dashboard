@@ -184,3 +184,39 @@ def test_one_viewed_ticker_is_no_verdict_on_the_pipeline(monkeypatch):
     monkeypatch.setitem(globals(), "VIEWED", ["NVDA"])
     pages, _ = _run_hot_check(monkeypatch, read_here=True, served=100)
     assert pages == []
+
+
+def _http(monkeypatch, answers):
+    """`answers(url)` -> a payload, or an int status to raise. Records (url, headers)."""
+    import io
+    import json
+    import urllib.error
+    import urllib.request
+    asked = []
+
+    def urlopen(req, timeout=None):
+        asked.append((req.full_url, {k.lower(): v for k, v in req.header_items()}))
+        got = answers(req.full_url)
+        if isinstance(got, int):
+            raise urllib.error.HTTPError(req.full_url, got, "", {}, io.BytesIO(b"{}"))
+        return io.BytesIO(json.dumps(got).encode())
+    monkeypatch.setenv("BARS_ORIGIN_URL", "http://tier")
+    monkeypatch.setenv("PORT", "8123")
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    return asked
+
+
+def test_a_symbol_the_tier_hands_to_web_is_judged_by_webs_answer(monkeypatch):
+    """FUSD, an ETF shaped like a currency pair: 501 from the tier, a complete chart from web."""
+    asked = _http(monkeypatch, lambda url: 501 if url.startswith("http://tier") else {"bars": [{"t": 5000}]})
+    assert bca._served_last_ts("FUSD", "5") == 5000
+    assert [u.split("/api")[0] for u, _ in asked] == ["http://tier", "http://127.0.0.1:8123"]
+    assert asked[1][1]["x-bars-edge-fallback"] == "1"            # web serves it itself, never back to the tier
+
+
+def test_a_failing_tier_is_still_no_answer_and_web_is_not_asked(monkeypatch):
+    for status in (500, 503, 401):
+        asked = _http(monkeypatch, lambda url, s=status: s)
+        assert bca._served_last_ts("NVDA", "5") is None and len(asked) == 1, status
+    asked = _http(monkeypatch, lambda url: 501)
+    assert bca._served_last_ts("FUSD", "5") is None and len(asked) == 2

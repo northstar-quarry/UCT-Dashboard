@@ -119,8 +119,11 @@ ROOT_BUCKETS = 12
 #: ⛔ The interim when no timing file can be read: pure file count, at twice the buckets, so
 #: a missing timing file degrades to "more, smaller shards", never to the cancelled shape.
 ROOT_BUCKETS_NO_TIMINGS = 24
-#: the most root buckets the planner may use (a ceiling on runner fan-out).
-ROOT_BUCKETS_MAX = 40
+#: the most root buckets the planner may use. The jobs that run at once are bounded by the workflow's `max-parallel`,
+#: not here, so this only has to be out of the way. ⚰️ 40 → 80 (2026-12-24): at ~18,000 recorded seconds the suite
+#: already needs over 30, and with half the timings missing 40 buckets no longer held every shard under the rail, so
+#: a lost timing file would have refused the whole nightly again (11-16, 11-17).
+ROOT_BUCKETS_MAX = 80
 #: aim for each root bucket at this much RECORDED time; the planner adds buckets until the
 #: largest one is at or under it.
 ROOT_BUCKET_TARGET_S = 600.0

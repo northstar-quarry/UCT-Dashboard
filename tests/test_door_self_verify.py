@@ -437,7 +437,8 @@ def test_every_line_uct_adds_is_known_as_ucts_own(monkeypatch):
     ("D", [(1, 243)], "; scroll back on the chart to see it."), ("D", [(3, 126)], "; scroll back on the chart to see them."),
     ("D", [(3, 125)], None), ("60", [(4, 65)], "; scroll back on the chart to see them."), ("60", [(4, 64)], None),
     ("D", [(2, 200), (5, 3)], None),                                             # one of them is in view
-    ("D", [(2, 200), (0, None)], "; scroll back on the chart to see them."), ("240", [(1, 999)], None)])
+    # (2026-12-24, `door_said_once`) the mark that never fired is said after the one that did, and after the scroll-back
+    ("D", [(2, 200), (0, None)], "; scroll back on the chart to see them; `S1` has not fired."), ("240", [(1, 999)], None)])
 def test_a_signal_further_back_than_the_chart_first_shows_says_so(tf, backs, says):
     events = [{"label": f"S{i}", "count": n, "last": "1 Dec" if n else None, **({"back": b} if n else {})} for i, (n, b) in enumerate(backs)]
     with pytest.MonkeyPatch.context() as mp:      # the line's own clause; a far kind beside one in view: `door_far_marks`

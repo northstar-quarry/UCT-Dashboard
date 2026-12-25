@@ -177,9 +177,20 @@ function SavedViewsMenuGroup(props) {
 
 // `fallback`: undefined draws the loading line; an element (or null) is drawn as is; a component gets the view's props
 // (the Daily brief's, so its focus landing exists while its chunk is on the way).
+function ViewLoading({ label }) {
+  return <div role="status" aria-label={`Loading ${label}`}><SkeletonLine width="40%" height={13} /></div>
+}
+
+/** Does this view draw from the property list? A timeline does only when its saved axis is a property. */
+function viewNeedsProperties(mode, savedView) {
+  if (mode === 'board' || mode === 'calendar') return true
+  const by = mode === 'timeline' ? savedView?.spec?.timeline?.timeBy : null
+  return Boolean(by) && by !== 'created' && by !== 'updated'
+}
+
 function lazyView(load, label, fallback) {
   const Chunk = lazyChunk(load)
-  const loading = <div role="status" aria-label={`Loading ${label}`}><SkeletonLine width="40%" height={13} /></div>
+  const loading = <ViewLoading label={label} />
   function LazyNotebookView(props) {
     const Fallback = typeof fallback === 'function' ? fallback : null
     return (
@@ -617,7 +628,9 @@ export default function NotebookTab() {
       setSavedViewError("Couldn't delete that view. Nothing was removed.")
     }
   }
-  const { propertyDefs, error: propertyDefsError, refresh: refreshPropertyDefs } = useJ2PropertyDefs()
+  const {
+    propertyDefs, error: propertyDefsError, isLoading: propertyDefsLoading, refresh: refreshPropertyDefs,
+  } = useJ2PropertyDefs()
   const [creating, setCreating] = useState(false)
   // App focus (= charts Group A) seeds a new entry's ticker.
   // false | true | 'kinds' (Notebook P1: "From a template" opens the sheet with focus on the first kind, not the search box)
@@ -3519,7 +3532,17 @@ export default function NotebookTab() {
               ⚰️ This comment used to justify the exclusion by saying the
               calendar was read-only. It was, for one commit.
             */}
-            {viewMode === 'timeline' && !isShelfView ? (
+            {/* An empty list of properties is not an answer until the read has landed: the board and the calendar said
+                "this notebook has none yet" over it, and a saved timeline laid out by a property fell back to its
+                default. Hold the view while it loads; if it failed, say that (the line above has "Try again"). */}
+            {!isShelfView && !propertyDefs?.length && (propertyDefsLoading || propertyDefsError)
+              && viewNeedsProperties(viewMode, activeView) ? (
+                propertyDefsLoading ? <ViewLoading label={viewMode} /> : (
+                  <div className={styles.empty} data-empty="properties-unread">
+                    <p>The {viewMode} needs your note properties, and they did not load.</p>
+                  </div>
+                )
+              ) : viewMode === 'timeline' && !isShelfView ? (
               /* ⛔ THE RESTORE BRANCH: keyed by the saved view, so opening one
                  remounts the timeline with THAT view's settings (a stale
                  instance would keep drawing the previous view's axis). */

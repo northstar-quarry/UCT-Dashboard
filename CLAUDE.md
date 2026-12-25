@@ -785,8 +785,9 @@ trades (`imported:true` flag + `coach_prompts.py` rule).
   multi-instance.
   ⭐ **`WEB_WORKERS` > 1 (dark, 2026-11-29, `api/services/web_roles.py`):** several web processes, ONE leader.
   Every item on this list stays correct because only the LEADER serves the routes that hold it: a follower answers
-  only `web_follower_proxy.FOLLOWER_ROUTES` (each entry with its reason, census-railed) and streams everything else
-  to the leader. The RATE_LIMIT_POLICY family counters, which the allowlisted GETs spend, live in ONE container-wide
+  only `web_follower_proxy.FOLLOWER_ROUTES` and, for a POST that only reads (a Screener scan), `READ_POSTS` (each entry
+  with its reason, census-railed) and streams everything else to the leader. What a scan needs of the leader's memory
+  crosses over in `screener/shared_state.py`; a missing fact hands the request to the leader. The RATE_LIMIT_POLICY family counters, which the allowlisted GETs spend, live in ONE container-wide
   table every process maps (`api/services/shared_rate_store.py`, an mmap'd file under /dev/shm with an flock), so a
   member's budget is the same with N processes. A new item on this list is safe by default; a new FOLLOWER_ROUTES
   entry must prove its handler touches none of them. ⭐ **A coin's bars and quote are answered by followers too
