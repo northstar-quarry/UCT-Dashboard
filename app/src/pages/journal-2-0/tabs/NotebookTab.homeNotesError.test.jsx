@@ -27,6 +27,7 @@ describe('the bare Notebook after a failed note-count read', () => {
       expect(pane.querySelector('[role="status"][aria-label="Loading…"]')).toBeNull()
       // ⛔ A read that failed is not an empty notebook: it said both, one under the other.
       expect(screen.getByText('Nothing was changed or deleted.')).toBeTruthy()
+      expect(document.body.textContent).not.toMatch(/All notes0/)
       expect(pane.textContent).not.toMatch(/notebook is empty|Start from a template|No notes match/)
     })
   }

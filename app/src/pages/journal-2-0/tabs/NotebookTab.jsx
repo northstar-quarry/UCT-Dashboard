@@ -2763,7 +2763,7 @@ export default function NotebookTab() {
   // One FolderSidebar's props, for the panel and for the phone note's folders sheet (fix round 1, Important 6).
   const folderSidebarProps = {
     notes: allNotes,
-    notesTotal: allNotesTotal,
+    notesTotal: notesKnown ? allNotesTotal : null,   // null = not read (yet, or it failed): the row draws no number, never a 0
     activeFolderId: folderId,
     onSelectFolder: handleSelectFolder,
     activeTag: tag,
