@@ -47,7 +47,8 @@ def fresh_rate_limits():
     """The member's support posts are rate limited by address, and every TestClient request comes from one:
     without this, what another test already sent counts against these."""
     from api.limiter import limiter
-    limiter.reset()
+    from tests._support_limits import fresh
+    fresh(limiter)
     yield
     limiter.reset()
 

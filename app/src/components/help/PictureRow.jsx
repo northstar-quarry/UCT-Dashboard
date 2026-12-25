@@ -149,7 +149,9 @@ const PictureRow = forwardRef(function PictureRow(
   const firstRef = useRef(null)
   const cancelRef = useRef(null)
   const viewRef = useRef(null)
-  const switchRef = useRef(null)
+  // the "Hide amounts" row's label: the switch inside it is found from here, since <Switch> takes no ref
+  // (components/ui/Switch.rowMode.test.jsx lists every prop a site may pass it)
+  const hideRowRef = useRef(null)
   const fileRef = useRef(null)
   const inRow = useRef(false)         // focus is in the row (or was, when its control left the page)
   const focusOn = useRef('')          // which control takes focus after the member's own press
@@ -375,7 +377,8 @@ const PictureRow = forwardRef(function PictureRow(
     const want = focusOn.current
     // a retake passes through "taking" (focus on Cancel) on its way back to the switch: the wish is kept until then
     if (state !== 'taking') focusOn.current = ''
-    const target = (want === 'switch' && switchRef.current && !switchRef.current.disabled ? switchRef.current : null)
+    const hideSwitch = hideRowRef.current ? hideRowRef.current.querySelector('button[role="switch"]') : null
+    const target = (want === 'switch' && hideSwitch && !hideSwitch.disabled ? hideSwitch : null)
       || (state === 'ready' ? viewRef.current : state === 'taking' ? cancelRef.current : state === 'menu' ? firstRef.current : addRef.current)
     target?.focus?.({ preventScroll: true })
   }, [state, viewing])
@@ -538,8 +541,8 @@ const PictureRow = forwardRef(function PictureRow(
           </div>
           {pic.source === 'page' && !locked ? (
             <>
-              <label className={css.hide} data-locked={privacyOn ? '' : undefined}>
-                <Switch ref={switchRef} checked={privacyOn || pic.hidden} disabled={privacyOn} className={css.switch}
+              <label ref={hideRowRef} className={css.hide} data-locked={privacyOn ? '' : undefined}>
+                <Switch checked={privacyOn || pic.hidden} disabled={privacyOn} className={css.switch}
                   checkedClassName={css.switchOn} knobClassName={css.knob} onClick={toggleHide} />
                 <span className={css.hideWords}>{HIDE_AMOUNTS}</span>
               </label>

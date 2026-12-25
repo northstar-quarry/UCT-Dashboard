@@ -55,7 +55,8 @@ INTRADAY_EVERY_S = 10 * 60
 INTRADAY_RECORDED_EVERY_S = 40 * 60
 #: ... and only this old when the record is running but has a hole a bar of it can hide in (a restart that took long).
 INTRADAY_HOLE_EVERY_S = 3 * 60
-#: Yesterday's daily bar is final this long after 00:00 UTC: a daily copy from before then is read again.
+#: Yesterday's daily bar is worth a read this long after 00:00 UTC: a daily copy from before then is read again. (FMP's row
+#: is NOT final yet, 2026-12-25: until the next day `crypto_days.ended` answers for it.)
 DAY_FINAL_AFTER_S = 10 * 60
 #: A series held in memory saved within this long is being viewed: the member path owns it.
 VIEWED_FRESH_S = 120
