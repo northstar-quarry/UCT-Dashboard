@@ -2665,9 +2665,23 @@ def build_and_publish(**kw) -> dict:
     keep = [b["build"] for b in (first_base, published) if b]
     keep += sorted(set().union(*(ffseed_dfirst.held_builds(b) for b in (first_base, published) if b)) - set(keep))
     d_ready = time.time()              # (2026-12-25) the new D is ready: D_STALE_MAX_S counts from here
+    named = False                      # (does the first manifest name this build's W / M?)
     if wm_first is not False and wm_exceptions_enabled() and "D" in built["manifest"]["tfs"]:
         budget, why = wm_first_budget(asof, wm_reserve_s)
-        named = False
+        # ⛔ (2026-12-25, round 4) THE 70 MINUTES RUN UNTIL MEMBERS HAVE THE NEW D: what the caller still spends before
+        # its next manifest (`wm_reserve_s`: the pre-open's eth publish) comes out of the wait
+        left = D_STALE_MAX_S - float(wm_reserve_s or 0) - (time.time() - d_ready)
+        if budget > left:
+            budget = max(0.0, left)
+            why = why or (f"the {D_STALE_MAX_S:.0f} s a new D may wait for members, less {float(wm_reserve_s or 0):.0f} s "
+                          f"still owed, leave {left:.0f} s")
+        # (2026-12-25, round 4) a rebuild that would be HELD is recorded BEFORE the wait, with `d_ready_at`: a restart in
+        # the wait then finds the hold, and its first turn resumes or releases it (otherwise the rebuild was lost, devices
+        # keeping the old D until a later build). Same thread as the step (`tick` -> the pre-open), so nothing else can
+        # take it meanwhile. Cleared below unless the build is held after all.
+        prewritten = budget > 0 and hold_due(rebuild, published)
+        if prewritten:
+            _write_held(asof, built, published, keep, d_ready)
         if budget > 0:
             from api.services import ffseed_wm_exceptions
             named = ffseed_wm_exceptions.before_publish(built["manifest"], *_wm_dailies(built["manifest"]),
@@ -2676,7 +2690,12 @@ def build_and_publish(**kw) -> dict:
             why = why or "they could not be built in time or at all: see [ffseed-wm]"
         # ⭐ (2026-12-25) A REBUILD NEVER TAKES W / M AWAY (`hold_due`): devices keep the published build of this
         # session, D and W / M together, until this build's own W / M are ready (`wm_step` -> `_held_step`)
-        if not named and hold_due(rebuild, published):
+        # ...and a hold that could not end before that (what is left of the 70 minutes is under what is still owed) is
+        # not taken: published as it is, as master does
+        spent = d_ready + D_STALE_MAX_S - time.time() <= float(wm_reserve_s or 0)
+        if not named and hold_due(rebuild, published) and spent:
+            why = f"{why}; not held: the {D_STALE_MAX_S:.0f} s a new D may wait for members are spent"
+        elif not named and hold_due(rebuild, published):
             log.warning("[ffseed] %s W / M path: HELD (%s). The manifest devices hold, %s of the same session, names "
                         "its W / M: this build is published by wm_step once its own W / M are built, never without "
                         "them", built["manifest"]["build"], why, published["build"])
@@ -2684,6 +2703,8 @@ def build_and_publish(**kw) -> dict:
             _clear_pending()
             # (the manifest devices hold, marked: a caller can tell that this build was HELD, not published)
             return {**published, "held_build": built["manifest"]["build"]}
+        if prewritten:
+            _clear_held()              # (not held after all: named, or the 70 minutes are spent)
         log.warning("[ffseed] %s W / M path: %s", built["manifest"]["build"],
                     "FIRST (named in the build's first manifest)" if named else f"AFTER the manifest, by wm_step ({why})")
     m = _publish_manifest(built["manifest"], keep)
@@ -2693,9 +2714,11 @@ def build_and_publish(**kw) -> dict:
     # (2026-12-15) the symbols left out as `basis`, for the worker's vendor re-read (FFSEED_BASIS_REREAD; never raises)
     from api.services import ffseed_basis_reread
     ffseed_basis_reread.note_build(m["build"], asof, built.get("basis"))
-    if wm_exceptions_enabled():
+    if named:
+        # (2026-12-25) its W / M journal, once the manifest naming them is out. ⛔ NEVER on a manifest WITHOUT them
+        # (round 4): `after_publish` resumes from it, and removes it once it has named them
         from api.services import ffseed_wm_exceptions
-        ffseed_wm_exceptions.journals_drop(only_build=m["build"])    # (2026-12-25) its W / M journal, once it is out
+        ffseed_wm_exceptions.journals_drop(only_build=m["build"])
     return m
 
 
@@ -3260,7 +3283,8 @@ WM_DEFAULT_S = 35 * 60
 #: left before the next session's 04:00 ET open after the step and everything still owed
 WM_MARGIN_S = 12 * 60
 #: ⛔ (2026-12-25, coordinator's ruling) THE LONGEST MEMBERS KEEP AN OLD D AFTER A NEW D IS READY: the whole time, the
-#: first-manifest wait (`wm_first_budget`) and a hold (`hold_until`, from the record's `d_ready_at`) together
+#: first-manifest wait (`wm_first_budget`) and a hold (`hold_until`, from the record's `d_ready_at`) together, and what
+#: the caller still spends before its next manifest (`wm_reserve_s`: the pre-open's eth publish) included
 D_STALE_MAX_S = 70 * 60
 _WM_SECS_FILE = ".ffseed_wm_secs.json"
 
@@ -3362,6 +3386,10 @@ def wm_first_budget(asof: date, reserve_s: float = 0.0, now: Optional[float] = N
         cap = float(os.environ.get(WM_BUDGET_ENV, "") or 0) or max(2 * need, 45 * 60.0)
     except ValueError:
         cap = max(2 * need, 45 * 60.0)
+    if os.environ.get(WM_BUDGET_ENV, "").strip() and cap > D_STALE_MAX_S:
+        log.warning("[ffseed] %s=%s is above D_STALE_MAX_S (%.0f s, the longest members keep an old D): the first "
+                    "manifest waits %.0f s at most", WM_BUDGET_ENV, os.environ.get(WM_BUDGET_ENV), D_STALE_MAX_S,
+                    min(room, D_STALE_MAX_S))
     return min(cap, room, D_STALE_MAX_S), ""
 
 
@@ -3579,7 +3607,7 @@ def _held_ends(st: dict, now: datetime) -> str:
     return ""
 
 
-def _publish_held(st: dict, m: dict, how: str) -> bool:
+def _publish_held(st: dict, m: dict, how: str, named: bool = False) -> bool:
     """Publish the held manifest `m`: checked against the build devices hold and uploaded under `_MANIFEST_LOCK` (as
     `after_publish`), carrying the published manifest's `wm_from_d` restated meanwhile (`restate_wm`); then the steps
     `build_and_publish` takes after a manifest. Whether it is out: False (the hold dropped) when another build is out,
@@ -3614,7 +3642,8 @@ def _publish_held(st: dict, m: dict, how: str) -> bool:
     _prove_no_rows_after_publish()
     note_refused(asof, m)              # (its refusals, not the held-back build's: a gated retry follows THIS build)
     from api.services import ffseed_wm_exceptions
-    ffseed_wm_exceptions.journals_drop(only_build=m["build"])    # (only once the manifest is out)
+    if named:                          # (only once the manifest naming its W / M is out: never on a release as it is,
+        ffseed_wm_exceptions.journals_drop(only_build=m["build"])    # whose W / M `after_publish` resumes from it)
     try:
         from api.services import ffseed_basis_reread
         ffseed_basis_reread.note_build(m["build"], asof, st.get("basis") or None)
@@ -3660,7 +3689,7 @@ def _held_step(now: datetime) -> Optional[bool]:
     finally:
         _building.clear()
     if done:
-        return _publish_held(st, m, f"WITH its W / M ({time.monotonic() - t0:.0f} s after its turn began)")
+        return _publish_held(st, m, f"WITH its W / M ({time.monotonic() - t0:.0f} s after its turn began)", named=True)
     if now.timestamp() + (time.monotonic() - t0) + _SLEEP_SECONDS >= end:    # the next turn comes too late
         return _publish_held(st, st["manifest"], "WITHOUT its W / M: they are not built and the hold ends before the "
                              "next turn; wm_step's own step adds them, in this turn when it is outside the regular session")

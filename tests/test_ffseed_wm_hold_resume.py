@@ -37,6 +37,11 @@ The review of #6493 (FIX FIRST), each with its mutants in ci/mutants/ffseed-wm-h
   H11 (round 3, coordinator's ruling) members never keep an old D more than D_STALE_MAX_S (70 min) after the new D is
      ready: the hold ends at `d_ready_at` + 70 min whatever the W / M need, the first-manifest wait is capped at 70 min,
      and the record's `d_ready_at` is taken BEFORE that wait, so the two together are the 70 minutes;
+  Round 4: R7 a manifest WITHOUT W / M (a missed budget, a hold released as it is) keeps the build's journal, so the
+     step resumes; R3 a resumed step is timed as its attempts together (each attempt's span is kept beside the journal);
+     H12 the pre-open's eth reserve comes out of the 70 minutes (the wait is capped at 70 min less it, and a hold that
+     could not end in time is not taken); H13 a budget variable above the cap is said; H14 a rebuild that would be held
+     is recorded before the wait, so a restart in it resumes the hold (and a named one leaves no record);
   R5 the journal key carries a digest of the deciding code;  R6 two records of a ticker merge, a torn line never glues
      onto the next record, and FFSEED_WM_JOURNAL=0 turns the journal off.
 Synthetic data; the real bars.db (a private file), a stand-in bucket.
@@ -586,13 +591,17 @@ def test_h8_the_proofs_and_the_journal_removal_follow_the_held_manifest(night, m
 
 
 # ---- R3-R6 (review of #6493): the journal ---------------------------------------------------------------------------------
-def test_r3_a_resumed_step_is_not_timed(r2, monkeypatch, tmp_path):  # noqa: F811
+def test_r3_a_resumed_step_is_timed_as_its_attempts_together(r2, monkeypatch, tmp_path):  # noqa: F811
+    """Round 4 (R4-4): neither its own fraction (it would shrink the room) nor nothing (the need would freeze at an old
+    figure, every night overrunning its budget and resuming): the attempts' SUM, contended if any part was."""
     tails, dpack = _inputs()
     m = _manifest(tfs={"D": {"key": "x", "sha256": hashlib.sha256(dpack).hexdigest()}})
     r2[LATEST] = json.dumps(m).encode()
     monkeypatch.setattr(wx, "JOURNAL_EVERY", 1)
     noted = []
-    monkeypatch.setattr(ffseed, "note_wm_secs", lambda secs, build=None, **k: noted.append(build))
+    monkeypatch.setattr(ffseed, "note_wm_secs", lambda secs, build=None, **k: noted.append((build, secs,
+                                                                                            k.get("contended"))))
+    monkeypatch.setattr(ffseed, "_wm_contended", lambda a, e: a == 1000.0)     # (the earlier attempt's span below)
     from api.services import bars_sqlite
     real, n = bars_sqlite.get_first_ts, []
 
@@ -604,12 +613,25 @@ def test_r3_a_resumed_step_is_not_timed(r2, monkeypatch, tmp_path):  # noqa: F81
     monkeypatch.setattr(bars_sqlite, "get_first_ts", killed)
     with pytest.raises(SystemExit):
         wx.after_publish(m, lambda: iter([dpack]))
+    jdir = tmp_path / wx.JOURNAL_DIR
+    spans = sorted(p for p in os.listdir(jdir) if p.endswith(".t"))
+    assert spans, "the killed attempt left its span beside its journal"
+    for p in spans:
+        a, e = json.loads((jdir / p).read_text(encoding="ascii").splitlines()[-1])
+        assert 0 <= e - a < 60 and abs(e - time.time()) < 60, "its [start, last flush], wall clock"
+    for p in spans:                                              # say it ran 600 s, inside the pre-warm's window
+        with open(jdir / p, "w", encoding="ascii") as fh:
+            fh.write("[1000.0, 1600.0]\n")
     monkeypatch.setattr(bars_sqlite, "get_first_ts", real)
     assert set(wx.after_publish(m, lambda: iter([dpack]))["tfs"]) == {"D", "W", "M"}
-    assert noted == [], "a step that replayed an earlier attempt's outcomes is a fraction of a step: never a measure"
+    assert len(noted) == 1 and noted[0][0] == BUILD
+    used = 1 if not ffseed.dual_v1_enabled() else len(spans)     # (the passes that replayed something)
+    assert 600 * used <= noted[0][1] < 600 * len(spans) + 60, noted
+    assert noted[0][2] is True, "contended where any part was"
     r2[LATEST] = json.dumps(m).encode()
-    wx.after_publish(m, lambda: iter([dpack]))                    # its journal is gone: a whole step, timed
-    assert noted == [BUILD]
+    noted.clear()
+    wx.after_publish(m, lambda: iter([dpack]))                    # its journal is gone: a whole step, its own time
+    assert len(noted) == 1 and noted[0][1] < 60 and noted[0][2] is None
 
 
 def test_r4_the_journal_is_kept_until_the_manifest_naming_its_packs_is_out(r2, monkeypatch, tmp_path):  # noqa: F811
@@ -746,3 +768,100 @@ def test_h11c_the_wait_and_the_hold_count_from_one_instant_the_d_ready(night, mo
     st = ffseed.read_held()
     assert st["at"] - st["d_ready_at"] >= 50 * 60 - 5, "the D was ready before the wait"
     assert ffseed.hold_until(st) <= st["d_ready_at"] + ffseed.D_STALE_MAX_S <= st["at"] + 20 * 60 + 5
+
+
+# ---- Round 4 of the review: the journal outlives a manifest WITHOUT W / M; the eth reserve is part of the 70 minutes ----
+def _journal_of(build):
+    d = os.path.join(os.environ["DATA_DIR"], wx.JOURNAL_DIR)
+    os.makedirs(d, exist_ok=True)
+    p = os.path.join(d, f"{build}.0123456789abcdef.jsonl")
+    with open(p, "w", encoding="ascii") as fh:
+        fh.write('{"d":"x","s":"AAA","o":{"W":["fresh",[]]}}\n')
+    return p
+
+
+def test_r7_a_manifest_without_w_m_keeps_the_journal_after_publish_resumes_from(night, monkeypatch):
+    """R4-1: a missed budget (published without W / M) and a hold released as it is both leave the build's journal, so
+    `after_publish` resumes the step instead of beginning again at the first ticker."""
+    _export(["AAA"])
+    _hold_published(night, asof="2026-11-17")                      # a NEW session: published at once, W / M after
+    _not_in_budget(monkeypatch)
+    p = _journal_of(BUILD)
+    m = ffseed.build_and_publish(asof=WED)
+    assert set(m["tfs"]) == {"D"} and os.path.exists(p), "the missed budget's journal is kept"
+
+
+def test_r7b_a_hold_released_as_it_is_keeps_the_journal(night, monkeypatch):
+    _held_now(night, monkeypatch)
+    p = _journal_of(BUILD)
+    monkeypatch.setenv(ffseed.WM_HOLD_ENV, "0")                    # released as it is at the next turn
+    monkeypatch.setattr(wx, "after_publish", lambda m, *a, **k: m)   # (the step that would resume it: not here)
+    ffseed.wm_step(AFTER)
+    _released(night)
+    assert os.path.exists(p), "released without W / M: the journal stays for the step"
+
+
+def test_h12_the_pre_open_eth_reserve_comes_out_of_the_70_minutes(night, monkeypatch):
+    """R4-2: the 70 minutes run until members HAVE the new D: the pre-open publishes its eth packs (`wm_reserve_s`) after
+    the wait and before its release, so the wait is capped at 70 min less that, and a hold that could not end in time
+    is not taken (published as it is)."""
+    _export(["AAA"])
+    _hold_published(night)
+    monkeypatch.setattr(ffseed, "wm_need_s", lambda: 90 * 60.0)
+    reserve = 8 * 60.0
+    seen, real_time, skew = [], time.time, [0.0]
+    monkeypatch.setattr(ffseed.time, "time", lambda: real_time() + skew[0])
+
+    def waits(m, *a, deadline=None, **k):                          # the wait spends all it is given, then gives up
+        seen.append(deadline - time.monotonic())
+        skew[0] += seen[-1]
+        return False
+    monkeypatch.setattr(wx, "before_publish", waits)
+    m = ffseed.build_and_publish(asof=WED, wm_reserve_s=reserve)
+    assert len(seen) == 1 and ffseed.D_STALE_MAX_S - reserve - 5 <= seen[0] <= ffseed.D_STALE_MAX_S - reserve
+    assert ffseed.read_held() is None and m["build"] == BUILD and set(m["tfs"]) == {"D"}, "not held: out as it is"
+    assert night["said"][0][0]["build"] == BUILD
+
+
+def test_h12b_a_hold_with_time_left_after_the_reserve_is_still_taken(night, monkeypatch):
+    _export(["AAA"])
+    _hold_published(night)
+    _not_in_budget(monkeypatch)
+    m = ffseed.build_and_publish(asof=WED, wm_reserve_s=8 * 60.0)
+    assert m.get("held_build") == BUILD and night["said"] == []
+
+
+def test_h13_a_budget_variable_above_the_cap_is_said(monkeypatch, caplog):
+    from api.services import ffseed_intraday
+    monkeypatch.setattr(ffseed_intraday, "gap_end", lambda asof: time.time() + 12 * 3600)
+    monkeypatch.delenv(ffseed.WM_FIRST_ENV, raising=False)
+    monkeypatch.setenv(ffseed.WM_BUDGET_ENV, str(3 * 3600))
+    assert ffseed.wm_first_budget(WED)[0] == ffseed.D_STALE_MAX_S
+    assert f"{ffseed.WM_BUDGET_ENV}=10800 is above D_STALE_MAX_S" in caplog.text
+    caplog.clear()
+    monkeypatch.setenv(ffseed.WM_BUDGET_ENV, str(30 * 60))
+    assert ffseed.wm_first_budget(WED)[0] == 30 * 60 and "is above D_STALE_MAX_S" not in caplog.text
+
+
+def test_h14_a_restart_in_the_first_manifest_wait_finds_the_hold(night, monkeypatch):
+    """R4-3: a rebuild that would be held is recorded BEFORE the wait (with `d_ready_at`), so a worker killed in the wait
+    resumes it at its first turn; one that is then named (or not held) leaves no record."""
+    _export(["AAA"])
+    _hold_published(night)
+
+    def killed(m, *a, **k):
+        assert ffseed.held_build() == BUILD and ffseed.read_held()["d_ready_at"] <= time.time()
+        raise SystemExit("redeploy")
+    monkeypatch.setattr(wx, "before_publish", killed)
+    with pytest.raises(SystemExit):
+        ffseed.build_and_publish(asof=WED)
+    assert night["said"] == [] and ffseed.held_build() == BUILD, "the restart finds the hold"
+    monkeypatch.setattr(wx, "for_held", lambda m, *a, **k: True)
+    assert ffseed.wm_step(AFTER) is True and night["said"][0][0]["build"] == BUILD
+    # named in the wait: published with them, no record left behind
+    ffseed._clear_held()
+    night["said"].clear()
+    _hold_published(night)
+    monkeypatch.setattr(wx, "before_publish", _REAL_BEFORE)
+    m = ffseed.build_and_publish(asof=WED)
+    assert set(m["tfs"]) == {"D", "W", "M"} and ffseed.read_held() is None

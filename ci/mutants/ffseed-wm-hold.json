@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "A rebuild never publishes a manifest without the W / M the build devices hold names, and never keeps the old D into the next session nor for hours, nor more than 70 minutes after its new D is ready (the first-manifest wait included), and is published as it is (never dropped) when it ends while the old build is out; the W / M step resumes after a restart and a resumed step never sets the next build's room; the bars pre-warm yields to a seed build, never in the regular session and never by importing the seed. Each rule, broken once, must turn its rail red (PR #6493).",
+ "about": "A rebuild never publishes a manifest without the W / M the build devices hold names, and never keeps the old D into the next session nor for hours, nor more than 70 minutes after its new D is ready (the first-manifest wait included), and is published as it is (never dropped) when it ends while the old build is out; the W / M step resumes after a restart or a manifest without them, timed as its attempts together and a resumed step never sets the next build's room; the bars pre-warm yields to a seed build, never in the regular session and never by importing the seed. Each rule, broken once, must turn its rail red (PR #6493).",
  "mutants": [
   {
    "id": "WMH-1",
@@ -49,12 +49,12 @@
   },
   {
    "id": "WMH-6",
-   "mutant": "resumed step timed",
+   "mutant": "resumed step never timed",
    "file": "api/services/ffseed_wm_exceptions.py",
-   "from": "    if sum(replayed):",
-   "to": "    if False:",
+   "from": "    if used:\n        prior",
+   "to": "    if False:\n        prior",
    "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k r3",
-   "expectRed": "test_r3_a_resumed_step_is_not_timed"
+   "expectRed": "test_r3_a_resumed_step_is_timed_as_its_attempts_together"
   },
   {
    "id": "WMH-7",
@@ -132,8 +132,8 @@
    "id": "WMH-15",
    "mutant": "journal dropped in _packs",
    "file": "api/services/ffseed_wm_exceptions.py",
-   "from": "        ffseed.note_wm_secs(time.monotonic() - t0, m.get(\"build\"))\n    return entries, over",
-   "to": "        ffseed.note_wm_secs(time.monotonic() - t0, m.get(\"build\"))\n    journals_drop(only_build=m[\"build\"])\n    return entries, over",
+   "from": "        ffseed.note_wm_secs(secs, m.get(\"build\"))\n    return entries, over",
+   "to": "        ffseed.note_wm_secs(secs, m.get(\"build\"))\n    journals_drop(only_build=m[\"build\"])\n    return entries, over",
    "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k r4",
    "expectRed": "test_r4_the_journal_is_kept_until_the_manifest_naming_its_packs_is_out"
   },
@@ -141,8 +141,8 @@
    "id": "WMH-16",
    "mutant": "held never drops its journal",
    "file": "api/services/ffseed.py",
-   "from": "    ffseed_wm_exceptions.journals_drop(only_build=m[\"build\"])    # (only once the manifest is out)",
-   "to": "    pass",
+   "from": "        ffseed_wm_exceptions.journals_drop(only_build=m[\"build\"])    # whose W / M",
+   "to": "        pass    # whose W / M",
    "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h8",
    "expectRed": "test_h8_the_proofs_and_the_journal_removal_follow_the_held_manifest"
   },
@@ -240,10 +240,91 @@
    "id": "WMH-27",
    "mutant": "d_ready not passed",
    "file": "api/services/ffseed.py",
-   "from": "_write_held(asof, built, published, keep, d_ready)",
-   "to": "_write_held(asof, built, published, keep)",
+   "from": "            _write_held(asof, built, published, keep, d_ready)\n            _clear_pending()",
+   "to": "            _write_held(asof, built, published, keep)\n            _clear_pending()",
    "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h11c",
    "expectRed": "test_h11c_the_wait_and_the_hold_count_from_one_instant_the_d_ready"
+  },
+  {
+   "id": "WMH-28",
+   "mutant": "publish drops the journal always",
+   "file": "api/services/ffseed.py",
+   "from": "    if named:\n        # (2026-12-25) its W / M journal",
+   "to": "    if True:\n        # (2026-12-25) its W / M journal",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k r7_a",
+   "expectRed": "test_r7_a_manifest_without_w_m_keeps_the_journal_after_publish_resumes_from"
+  },
+  {
+   "id": "WMH-29",
+   "mutant": "held release drops the journal",
+   "file": "api/services/ffseed.py",
+   "from": "    if named:                          # (only once",
+   "to": "    if True:                          # (only once",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k r7b",
+   "expectRed": "test_r7b_a_hold_released_as_it_is_keeps_the_journal"
+  },
+  {
+   "id": "WMH-30",
+   "mutant": "resumed step timed as its own fraction",
+   "file": "api/services/ffseed_wm_exceptions.py",
+   "from": "        ffseed.note_wm_secs(secs + prior,",
+   "to": "        ffseed.note_wm_secs(secs,",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k r3",
+   "expectRed": "test_r3_a_resumed_step_is_timed_as_its_attempts_together"
+  },
+  {
+   "id": "WMH-31",
+   "mutant": "no span written",
+   "file": "api/services/ffseed_wm_exceptions.py",
+   "from": "                f.write(json.dumps([self.start, time.time()]) + \"\\n\")",
+   "to": "                pass",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k r3",
+   "expectRed": "test_r3_a_resumed_step_is_timed_as_its_attempts_together"
+  },
+  {
+   "id": "WMH-32",
+   "mutant": "reserve not out of the wait",
+   "file": "api/services/ffseed.py",
+   "from": "    left = D_STALE_MAX_S - float(wm_reserve_s or 0) - (time.time() - d_ready)",
+   "to": "    left = D_STALE_MAX_S - (time.time() - d_ready)",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h12_the",
+   "expectRed": "test_h12_the_pre_open_eth_reserve_comes_out_of_the_70_minutes"
+  },
+  {
+   "id": "WMH-33",
+   "mutant": "hold taken with the 70 min spent",
+   "file": "api/services/ffseed.py",
+   "from": "        if not named and hold_due(rebuild, published) and spent:",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h12_the",
+   "expectRed": "test_h12_the_pre_open_eth_reserve_comes_out_of_the_70_minutes"
+  },
+  {
+   "id": "WMH-34",
+   "mutant": "no warning above the cap",
+   "file": "api/services/ffseed.py",
+   "from": "    if os.environ.get(WM_BUDGET_ENV, \"\").strip() and cap > D_STALE_MAX_S:",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h13",
+   "expectRed": "test_h13_a_budget_variable_above_the_cap_is_said"
+  },
+  {
+   "id": "WMH-35",
+   "mutant": "no hold record before the wait",
+   "file": "api/services/ffseed.py",
+   "from": "        if prewritten:\n            _write_held(",
+   "to": "        if False:\n            _write_held(",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h14",
+   "expectRed": "test_h14_a_restart_in_the_first_manifest_wait_finds_the_hold"
+  },
+  {
+   "id": "WMH-36",
+   "mutant": "a named rebuild leaves the record",
+   "file": "api/services/ffseed.py",
+   "from": "        if prewritten:\n            _clear_held()",
+   "to": "        if False:\n            _clear_held()",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h14",
+   "expectRed": "test_h14_a_restart_in_the_first_manifest_wait_finds_the_hold"
   }
  ]
 }

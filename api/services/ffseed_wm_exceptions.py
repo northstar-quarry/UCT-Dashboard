@@ -60,7 +60,9 @@ worker's disk as it is made, one file per build and pass (`<DATA_DIR>/ffseed_wm_
 the split list and the floor; each record by the D pack's sha256: a pass with other inputs reads none of it). A step
 begun again (past the budget, after a restart, at the next tick) replays the tickers the journal holds and computes only
 the rest: the packs are the same bytes as one uninterrupted step's, as long as this worker's sealed W / M history
-(`older_rows`) did not change between the attempts. A step that replayed anything is not timed (`ffseed.wm_need_s`).
+(`older_rows`) did not change between the attempts. Each attempt's span (its start and its last flush) is kept beside the
+journal (`<journal>.t`), so a step that replayed an earlier attempt's outcomes is timed as the SUM of the attempts
+(`ffseed.wm_need_s` keeps learning: a step that always resumes never freezes the need at an old figure).
 The key carries a digest of the deciding code (`code_key`), so a redeploy that changed it replays nothing. A timeframe that failed (`error-*`) is never
 journaled (it is tried again). A build's journals are removed once the manifest naming its packs is out, and every other build's
 when a step begins. Off: FFSEED_WM_JOURNAL=0.
@@ -305,6 +307,19 @@ class _Journal:
 
     def __init__(self, path: str):
         self.path, self.held, self._buf, self._f, self.replayed = path, {}, [], None, 0
+        self.start, self.spans = time.time(), []          # (this attempt's start; the earlier attempts' [start, end])
+        try:
+            ends: Dict[float, float] = {}
+            with open(path + ".t", encoding="ascii") as f:
+                for line in f:
+                    try:
+                        a, e = json.loads(line)
+                        ends[float(a)] = max(float(e), ends.get(float(a), float(a)))
+                    except Exception:  # noqa: BLE001 - a torn line
+                        continue
+            self.spans = sorted(ends.items())
+        except OSError:
+            pass
         torn = False
         try:
             with open(path, encoding="ascii") as f:
@@ -336,6 +351,10 @@ class _Journal:
         if len(self._buf) >= JOURNAL_EVERY:
             self.flush()
 
+    def prior_s(self) -> float:
+        """The time the earlier attempts of this pass spent (their spans)."""
+        return sum(max(0.0, e - a) for a, e in self.spans)
+
     def flush(self) -> None:
         if self._f is None or not self._buf:
             return
@@ -345,9 +364,19 @@ class _Journal:
         except Exception:  # noqa: BLE001
             pass
         self._buf = []
+        self._span()
+
+    def _span(self) -> None:
+        try:
+            with open(self.path + ".t", "a", encoding="ascii") as f:
+                f.write(json.dumps([self.start, time.time()]) + "\n")
+        except Exception:  # noqa: BLE001
+            pass
 
     def close(self) -> None:
         self.flush()
+        if self._f is not None:
+            self._span()
         try:
             if self._f is not None:
                 self._f.close()
@@ -378,7 +407,8 @@ def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: froz
     (`_main_shas`); where the manifest states no sha256, the first of `dailies()`. `left`: {tf: {ticker: why bars-api
     published no rows of it}} (`_left_out`), told beside `not-served`. `journal`: the path of this pass's outcomes journal
     (`journal_path`; see the header, A STEP A RESTART CUTS RESUMES): the tickers it holds are replayed, the rest computed
-    and appended. `replayed`: a list the count of tickers replayed from it is appended to."""
+    and appended. `replayed`: a list {"n": tickers replayed, "prior_s": the earlier attempts' time, "spans": theirs}
+    is appended to."""
     pbs = {tf: fmt.PackBuilder(tf, asof=m["asof"], build=m["build"], depth=ffseed.depth_for(tf)) for tf in ffseed.WM_TFS}
     bound = {tf: _label(tf, tails[tf][1]["asof"]) for tf in pbs}
     span_from = fmt._day_seconds((date.fromisoformat(m["asof"]) - timedelta(days=ffseed.WM_SPLIT_SPAN_DAYS)).isoformat())
@@ -392,7 +422,7 @@ def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: froz
         if jr is not None:
             jr.close()                                     # (past the budget, or failing: what was decided is kept)
             if replayed is not None:
-                replayed.append(jr.replayed)
+                replayed.append({"n": jr.replayed, "prior_s": jr.prior_s(), "spans": jr.spans})
 
 
 def _build(m, dailies, tails, splits, older, floor, left, deadline, jr, pbs, bound, span_from, stats, shas) -> dict:
@@ -511,7 +541,7 @@ def _packs(m: dict, dailies: Callable[[], List[bytes]], dailies_v2: Optional[Cal
     dual = ffseed.dual_v1_enabled()
     left = _left_out(data_sync.get_bytes, m["asof"])
     journals_drop(keep_build=m["build"])                   # (another build's outcomes are never replayed)
-    replayed: List[int] = []
+    replayed: List[dict] = []
     v1: Dict[str, Tuple[bytes, dict]] = {}
     if dual:
         v1 = build(m, dailies, tails, splits, floor=ffseed.V1_FLOOR_ISO, left=left, deadline=deadline,
@@ -536,14 +566,23 @@ def _packs(m: dict, dailies: Callable[[], List[bytes]], dailies_v2: Optional[Cal
             ffseed._upload_pack(over[tf], v2[tf][0])
         entries[tf] = _entry(m, tf, *(v1 if dual else v2)[tf])
         ffseed._upload_pack(entries[tf], (v1 if dual else v2)[tf][0])
-    # ⛔ (2026-12-25) A RESUMED STEP IS NO MEASURE: the tickers an earlier attempt decided cost it nothing, so its time is a
-    # fraction of the step's, and noted it would shrink the next build's room (`ffseed.wm_need_s`). Only a step that
-    # replayed nothing is timed. (Its journal is removed by the caller, once the manifest naming these packs is out.)
-    if sum(replayed):
-        log.warning("[ffseed-wm] %s: %d ticker outcomes replayed from an earlier attempt: this step is not timed",
-                    m.get("build"), sum(replayed))
+    # ⛔ (2026-12-25) A RESUMED STEP IS TIMED AS ITS ATTEMPTS TOGETHER: the tickers an earlier attempt decided cost this one
+    # nothing, so its own time alone is a fraction of the step's and would shrink the next build's room; not noting it
+    # at all would freeze `ffseed.wm_need_s` (every night overrunning its budget and resuming, the room never learning
+    # the step grew). So: this attempt plus the earlier attempts of each pass that replayed them, contended if any part
+    # was. (Its journal is removed by the caller, once the manifest naming these packs is out.)
+    secs, end = time.monotonic() - t0, time.time()
+    used = [r for r in replayed if r["n"]]
+    if used:
+        prior = sum(r["prior_s"] for r in used)
+        spans = [s for r in used for s in r["spans"]]
+        contended = ffseed._wm_contended(end - secs, end) or any(ffseed._wm_contended(a, e) for a, e in spans)
+        log.warning("[ffseed-wm] %s: %d ticker outcomes replayed from %d earlier attempt span(s): timed as %.0f s (this "
+                    "attempt %.0f s + %.0f s before)", m.get("build"), sum(r["n"] for r in used), len(spans),
+                    secs + prior, secs, prior)
+        ffseed.note_wm_secs(secs + prior, m.get("build"), at=end, contended=contended)
     else:
-        ffseed.note_wm_secs(time.monotonic() - t0, m.get("build"))
+        ffseed.note_wm_secs(secs, m.get("build"))
     return entries, over
 
 
