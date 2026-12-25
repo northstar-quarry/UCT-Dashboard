@@ -3218,6 +3218,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const requestSites = new Map()
   const requestKey = ({ target, ...rest }) => JSON.stringify([rest, { ...target, line: null }],
     (k, v) => (typeof v === 'number' && !Number.isFinite(v) ? String(v) : v))
+  /** Request -> every line it is asked on: what its newest bar reaches is traced from each of them (`requestNewestReachOf`). */
+  const requestLines = new Map()
   const sameRequest = (request, who) => {
     if (!requestSites.has(who)) requestSites.set(who, new Map())
     const at = requestSites.get(who).get(requestKey(request))
@@ -11753,6 +11755,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (hostTarget && !hoisted.length && !(held && held.includes('object'))) {
       const shared = sameRequest(requests[site], requestOwners[site])
       if (shared >= 0 && shared < site) {
+        // ⚰️ only the first of them was traced, so a second name for the same week drew the unfinished week on the newest bar
+        requestLines.set(requests[shared], [...(requestLines.get(requests[shared]) || [requests[shared].target.line]), requests[site].target.line])
         requests.pop()
         requestOwners.pop()
         return handBack(requestCall(shared, symbolIr, results))
@@ -25132,7 +25136,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
 
   // ⭐⭐ HTF-NEWEST-NARROW (2026-11-19) — per request site, the outputs a run must withhold on its newest bar when that
   // site cannot know it (`runtimeColumns.js` reads it; `refused` keeps the whole-bar rule)
-  for (const r of requests) r.newestReach = requestNewestReachOf(sourceStmts, r.target ? r.target.line : null, outputs, outputLines)
+  for (const r of requests) r.newestReach = requestNewestReachOf(sourceStmts, requestLines.get(r) || [r.target ? r.target.line : null], outputs, outputLines)
 
   let ir
   try {

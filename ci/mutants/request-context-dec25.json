@@ -163,6 +163,24 @@
       "to": "\"witnesses\": [],\n      \"captured\": \"2026-12-25\",\n      \"how\": \"plot A1",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/syminfoMintick.test.js",
       "expectRed": "witnessed exchanges answer"
+    },
+    {
+      "id": "RC-19",
+      "mutant": "a request asked on two lines is traced from the first",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "requestLines.get(r) || [r.target ? r.target.line : null]",
+      "to": "[r.target ? r.target.line : null]",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestNewestNarrow.test.js",
+      "expectRed": "two names for the same week"
+    },
+    {
+      "id": "RC-20",
+      "mutant": "one line found stands for all",
+      "file": "app/src/components/chart/engine/ast/strategyTaint.js",
+      "from": "if (seeded.size !== at.size) return",
+      "to": "if (!seeded.size) return",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestNewestNarrow.test.js",
+      "expectRed": "cannot be found"
     }
   ]
 }
