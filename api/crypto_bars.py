@@ -1616,6 +1616,31 @@ def _withhold_ended_partial(series: List[dict], saved_at, now: float) -> List[di
     return series
 
 
+def _own_yesterday(pair: str, series: List[dict], now: float) -> List[dict]:
+    """`series` with the UTC day that ended last added up from the held intraday candles (`crypto_days.ended`): FMP's
+    row for it is not final for hours. Its volume is never less than FMP's (an older day's is the larger of the two).
+    Unchanged when the candles do not cover the whole day. Input never mutated."""
+    start = int(now) - int(now) % DAY_S - DAY_S
+    if not series or series[-1]["t"] < start - DAY_S:
+        return series
+    try:
+        from api.services import crypto_days
+        own = crypto_days.ended(pair, start)
+    except Exception as e:                        # noqa: BLE001 - FMP's row stands
+        logger.warning("[crypto_bars] own day failed: %s", type(e).__name__)
+        own = None
+    if own is None:
+        return series
+    i = len(series)
+    while i > 0 and series[i - 1]["t"] >= start:
+        i -= 1
+    tail = series[i:]
+    if tail and tail[0]["t"] == start:
+        own["v"] = max(own["v"], float(tail[0].get("v") or 0.0))
+        tail = tail[1:]
+    return series[:i] + [own] + tail
+
+
 def _parse_since(since) -> Optional[str]:
     """`since=` as a bar key to compare served keys against, else None. The chart sends the
     key of the newest bar it holds ('YYYY-MM-DD'); a unix time (seconds or milliseconds) is
@@ -1692,7 +1717,7 @@ def serve_bars(symbol, tf="D", bars=200, since=None, to=None) -> Tuple[int, dict
             return 200, {**head, "bars": [], "no_data": True, "reason": "no_provider_data",
                          "source": SOURCE, "refreshed_at": None, "refresh_state": "failed"}
         saved_at = entry.get("saved_at")
-    daily = _withhold_ended_partial(entry["series"], saved_at, now)
+    daily = _own_yesterday(pair, _withhold_ended_partial(entry["series"], saved_at, now), now)
     to_s = _parse_to(to)
     live = _live_watch(pair) if to_s is None else None
     prov_from = None
@@ -1895,12 +1920,28 @@ def _live_day(pair: str, series: List[dict], now: float) -> Optional[dict]:
     return out
 
 
+#: A viewed daily chart whose day cannot be added up reads the hourly candles again at most this often.
+OWN_HOURS_S = 300
+
+
+def _want_hours(pair: str, now: float) -> None:
+    key = _ikey(pair, "60")
+    if _refresh_due(key, disk_saved_at(pair, "60"), now, OWN_HOURS_S):
+        _kick_job(key, lambda: _refresh_intraday(pair, "60"))
+
+
 def _live_fold_daily(pair, series, now):
     try:
-        from api.services import crypto_live
+        from api.services import crypto_days, crypto_live
+        day, own = _live_day(pair, series, now), crypto_days.today(pair, now)
+        if own and (day is None or crypto_days.rolling(own, day["o"], day["h"], day["l"])):
+            # the quote's range is the last 24 hours' (or not today's yet): the day's own candles, and FMP's row for
+            # today, made of the same numbers, is not merged in
+            day, series = own, [b for b in series if b["t"] < int(now) - int(now) % DAY_S]
+        elif own is None:
+            _want_hours(pair, now)
         # FMP's live quote when held; else the overlay measures against the newest daily close with the wide band
-        return crypto_live.overlay_daily(pair, series, now, DAY_S, ref=_live_ref(pair, now),
-                                         day=_live_day(pair, series, now))
+        return crypto_live.overlay_daily(pair, series, now, DAY_S, ref=_live_ref(pair, now), day=day)
     except Exception as e:                        # noqa: BLE001
         logger.warning("[crypto_bars] live fold failed: %s", type(e).__name__)
         return series, None
@@ -2110,10 +2151,16 @@ def quote(symbol) -> dict:
     pair = normalize(symbol)
     _live_watch(pair)
     q = _with_live_price(pair, _fmp_quote(pair))
+    q = _utc_day(pair, q)
     if live_now(pair):
         from api.services import crypto_live
         q = {**q, "live_poll_ms": crypto_live.live_poll_ms()}      # the header moves on its charts' beat
     return q
+
+
+def _utc_day(pair: str, q: dict) -> dict:
+    from api.services import crypto_days
+    return crypto_days.quote_day(pair, q)
 
 
 def _with_live_price(pair: str, q: dict) -> dict:
@@ -2181,10 +2228,10 @@ def list_quote(symbol) -> dict:
     streaming right now still gives its live price."""
     pair = normalize(symbol)
     if not _list_watch([pair]):
-        return _with_live_price(pair, _fmp_quote(pair, wait=False))
+        return _utc_day(pair, _with_live_price(pair, _fmp_quote(pair, wait=False)))
     # (2026-12-07) the live feed prices every list pair in ONE call every few seconds and holds the answer
     # (`accept_quote`); this row's own read is started only while the feed has not delivered one
-    return _with_live_price(pair, _fmp_quote(pair, wait=False, kick=_quote_missing(pair)))
+    return _utc_day(pair, _with_live_price(pair, _fmp_quote(pair, wait=False, kick=_quote_missing(pair))))
 
 
 def _list_watch(pairs) -> bool:

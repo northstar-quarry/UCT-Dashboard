@@ -149,6 +149,12 @@ def _list_as_of() -> Optional[float]:
     return None if at is None else float(at)
 
 
+def _day_open(pair: str, price, pct) -> Optional[float]:
+    """The 00:00 UTC price behind `pct`; the day's own open when FMP measured the last 24 hours (`crypto_days`)."""
+    from api.services import crypto_days
+    return crypto_days.open_of(pair, None if pct is None or pct <= -100 else price / (1.0 + pct / 100.0))
+
+
 def _live_price(pair: str, q: dict):
     """(price, move since 00:00 UTC, whose) for a coin with a live price RIGHT NOW (`crypto_bars.live_now`, the same
     price its chart and header show), else None. `whose` is "fmp_live" (FMP's own quote feed, `crypto_fmp_live`) or
@@ -162,7 +168,7 @@ def _live_price(pair: str, q: dict):
     if not p or not fmp or abs(p - fmp) / fmp > crypto_bars.LIVE_MAX_JUMP:
         return None
     pct = _num(q.get("change_pct"))
-    opened = None if pct is None or pct <= -100 else fmp / (1.0 + pct / 100.0)
+    opened = _day_open(pair, fmp, pct)
     # whose live price: FMP's own quote feed (`crypto_fmp_live`, the first source), or CoinGecko's stream
     src = "coingecko_live" if row.get("source", "CoinGecko") == "CoinGecko" else "fmp_live"
     return p, (round((p - opened) / opened * 100.0, 4) if opened else None), src
@@ -200,6 +206,10 @@ def board() -> dict:
             price, pct, src = live
         elif q:
             price, pct, src = q["price"], q["change_pct"], "fmp"
+            vendor = None if pct is None or pct <= -100 else price / (1.0 + pct / 100.0)
+            opened = _day_open(r["pair"], price, pct)
+            if opened and opened != vendor:
+                pct = round((price - opened) / opened * 100.0, 4)
         else:
             price, pct, src = r.get("price"), None, ("coingecko_list" if r.get("price") is not None else None)
         rows.append({"rank": r["rank"], "pair": r["pair"], "symbol": r["symbol"], "name": r.get("name") or "",
