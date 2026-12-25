@@ -38522,10 +38522,11 @@ function packedColourTreeOf(pres) {
  *  #2962FF, wick #737375, border #000000; opaque). ⭐ ENGINE 152: v5 and v6 give the SAME three (`hist-check-473` v6,
  *  `hist-check-479` v5, `hist-check-474` v4: `study.ohlcPlotState`, and the pictures). ⚰️ They were captured for v4 only,
  *  so a v5 / v6 `plotcandle(o, h, l, c, color = c)` with no wick or border colour (most of them) was not drawn at all.
+ *  ⭐ ENGINE 154: and v3 (`hist-check-629`).
  *  ONE table, read by both lanes (the host's `candleFactsOf`, the run's candle lowering). */
 export const V4_CANDLE_DEFAULT_COLOURS = Object.freeze({ color: '#2962FF', wickcolor: '#737375', bordercolor: '#000000' })
 export const candleDefaultColourOf = (version, param) => (
-  Number.isInteger(version) && version >= 4 && Object.hasOwn(V4_CANDLE_DEFAULT_COLOURS, param) ? V4_CANDLE_DEFAULT_COLOURS[param] : null)
+  Number.isInteger(version) && version >= 3 && Object.hasOwn(V4_CANDLE_DEFAULT_COLOURS, param) ? V4_CANDLE_DEFAULT_COLOURS[param] : null)
 
 function candleFactsOf(args, kind, ctx) {
   const byName = new Map()

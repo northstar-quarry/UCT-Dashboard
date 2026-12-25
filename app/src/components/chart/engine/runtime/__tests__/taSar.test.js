@@ -103,13 +103,17 @@ describe('⛔ where no capture says what it answers, or the answer is neither si
     ['after an and', `c = close > open and ${S} > close\nplot(c ? 1 : 0)`],
     ['one such call leaves the others too', `plot(${S})\nplot(close > open ? ${S} : na)`],
   ])('%s', (_, body) => { expect(guard(6, body)).toBe('pine:function') })
-  it('Pine v2, which was not captured', () => { expect(guard(2, `plot(${S.slice(3)})`)).toBe('pine:function') })
+  it('Pine v1 and v2 in a function, which was not captured', () => {
+    for (const v of [1, 2]) expect(guard(v, `f(x) => ${S.slice(3)} + x\nplot(f(1))`)).toBe('pine:function')
+  })
   it.each([4, 5])('Pine v%i in an arm and in an if', (v) => {
     const c = v > 4 ? S : S.slice(3)
     expect(guard(v, `plot(close > open ? ${c} : na)`)).toBe('pine:function')
     expect(guard(v, `float x = na\nif close > open\n    x := ${c}\nplot(x)`)).toBe('pine:function')
   })
-  it.each([1, 3])('Pine v%i after an and', (v) => { expect(guard(v, `c = close > open and ${S.slice(3)} > close\nplot(c ? 1 : 0)`)).toBe('pine:function') })
+  it.each([1, 3, 4, 5])('CONTROL: Pine v%i after an and, both sides of which run on every bar before v6 (`hist-check-630`, `-631`, `-633`)', (v) => {
+    expect(guard(v, `c = close > open and ${v > 4 ? S : S.slice(3)} > close\nplot(c ? 1 : 0)`)).toBe('ok')
+  })
   it.each([
     ['named arguments', 'plot(ta.sar(start = 0.02, inc = 0.02, max = 0.2))'], ['inputs', `s = input.float(0.02)\nplot(ta.sar(s, s, 0.2))`],
     ['an if reads its value', `p = ${S}\nif p > close\n    label.new(bar_index, p, "x")\nplot(p)`],

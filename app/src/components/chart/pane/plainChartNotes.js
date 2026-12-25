@@ -240,6 +240,7 @@ export const PLAIN_NOTES = Object.freeze([
   E('depends:extreme', LIMITED, { name: 'extreme_dependent', has: ['highest or lowest value since the first bar that was loaded'] }, (t) => `Its high or low covers only the history loaded${bars(t)}.`),
   E('tables:scaled', LIMITED, { name: 'Tables', has: ['Tables are scaled to fit this screen width'] }, 'Tables are scaled to fit this screen, so text is not the original size.'),
   E('source:classification', LIMITED, { has: ['it uses UCT data for it', 'classification may differ'] }, 'Sector or industry comes from UCT data and may differ from TradingView\'s.'),
+  E('source:random', LIMITED, { has: ['draws random numbers and gives them no seed'] }, 'It draws random numbers, so it looks different on TradingView every time.'),
   E('source:company', LIMITED, { has: ['It uses UCT data (company filings)'] }, 'Company figures come from filings, so they can differ from TradingView\'s.'),
   E('source:events', LIMITED, { has: ['It uses UCT', 'each event is placed on the chart'] }, (t) => `${first(/It uses (UCT \w+ data)/, t)} is used, so some values can differ from TradingView's.`),
   E('source:breadth', LIMITED, { name: /^USI:/, has: ['UCT'] }, 'It uses UCT\'s own breadth counts, which differ from TradingView\'s.'),
