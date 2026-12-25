@@ -1003,7 +1003,17 @@
  *  ⚰️ A name refused on its own line inside a request was asked again by every reader above it: twenty averages of averages never ended
  *  (refusedOnce.test.js).
  */
-export const SCRIPT_ENGINE_VERSION = 155
+/** 156 = A SCRIPT DRAWS THE SAME WHICHEVER OF THE TWO ENGINES DRAWS IT, compared over 14,000 scripts written from the grammar. Every difference found
+ *  was a silent one, and TradingView settled which side was wrong (hist-check-669 to -674, -676, -678, -679). Rails: twoEnginesAgree.test.js,
+ *  twoEnginesAgree.wide.test.js; faults: two-engines-dec25.json.
+ *  ⚰️ A VALUE OF A PAIR WRITTEN AGAIN (`[macd, signal, hist] = …`, then `hist := …`) kept its first value in every line that held it: the same for a
+ *  value of a `switch` and of a request for a pair.
+ *  ⚰️ `ta.barssince(buy) > 10` READ TRUE BEFORE THE FIRST BUY: something that never happened is missing, and a comparison with it is false.
+ *  ⚰️ A `var` read above its own last write, or by a function, was blank for up to 250 bars from the listing; `if x > x[1]` / `x := …` was blank for
+ *  good; `x := ta.change(x)` was blank in the run; two running values that read each other's past could take one's for the other's.
+ *  ⚰️ Two that read each other through a function never finished building.
+ */
+export const SCRIPT_ENGINE_VERSION = 156
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

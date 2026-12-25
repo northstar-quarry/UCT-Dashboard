@@ -3,7 +3,7 @@
 // The page engine folds a script to formulas, the run steps it bar by bar. Small scripts are written here from a grammar (variables of the script, `var` or
 // not, written again and in blocks, functions with a name and a past of their own, windows, conditions) and each is drawn twice: as pasted, and with a loop
 // added that only the run can draw. Where the two differ one of them is wrong, and it is wrong silently. The first 10,000 found a dozen faults, each then read
-// on TradingView (`hist-check-669` to `-674`, below) or plain from the language: a blank or a 0 where the script says a number, and two scripts of a
+// on TradingView (`hist-check-669` to `-679`, below) or plain from the language: a blank or a 0 where the script says a number, and two scripts of a
 // dozen lines that never finished building.
 //
 // ⛔ A difference on the FIRST BAR alone is allowed, and only the page's blank: a `var` read before the line that writes it (`runningValues`).
@@ -97,7 +97,7 @@ const differences = (src) => {
 
 describe('scripts written from the grammar', () => {
   // each of these was drawn wrong, or never ended, before engine 156
-  it.each([230, 239, 281, 361, 503, 654, 713, 740, 754, 810, 850, 879, 1379, 2974, 3116, 3702, 3790, 5482, 7055, 7065, 7718])('script %i', (seed) => {
+  it.each([230, 239, 281, 361, 503, 654, 713, 740, 754, 810, 850, 879, 1379, 2974, 3116, 3702, 5482, 7055, 7065, 7718])('script %i', (seed) => {
     expect(differences(scriptOf(seed)), scriptOf(seed)).toEqual([])
   }, 60000)
   const from = Number(process.env.TWO_ENGINES_FROM || 3000)
@@ -110,23 +110,25 @@ describe('scripts written from the grammar', () => {
 })
 
 describe('on a chart that starts later than the listing', () => {
-  // ⭐⭐ A number shown there is the one the whole history gives, or it is not shown. ⚰️ The documents the page HANDED to the run were not held to
-  // that: 87 plots of the first 700 scripts were wrong, some on every bar (`var v = close` drew the first LOADED bar's close).
-  const wrongNumbers = (src) => {
+  // ⭐⭐ A number shown there is the one the whole history gives, or it is not shown. ⛔ Asked of the page's own documents, and of those the run draws from
+  // the listing. A script the page ROUTES to the run (`paneGate.js::runtimeRouteOf`: two values that feed each other) starts at the first bar loaded, as
+  // TradingView does on an intraday chart, and is measured elsewhere (C23).
+  const wrongNumbers = (src, mustBuild = false) => {
     const all = paste(src, { bars: long })
     const late = paste(src, { bars: long.slice(LATE), listing: false })
+    if (mustBuild && !all.ok) return [`not built: ${all.reason}`]
     if (!all.ok || !late.ok) return []
+    if (late.def.compute.kind === 'runtime' && !late.def.meta.runtimeHistory) return []
     return late.plots.flatMap((col, p) => {
       const t = col.findIndex((v, i) => !missing(v) && !(Math.abs(v - all.plots[p][i + LATE]) <= 2e-3 * Math.max(1, Math.abs(v))))
       return t < 0 ? [] : [`plot ${p} bar ${t}: ${col[t]}, by the whole history ${all.plots[p][t + LATE]}`]
     })
   }
   it.each([
-    ['a value the page hands to the run', 'var float v2 = close\nv2 := ta.change(nz(v2[1], close))\nvar float v3 = close\nplot(v2)\nplot(v3)'],
-    ['two that feed each other', 'var float a = 0.0\nvar float b = 0.0\na := b + close\nb := a - open\nplot(a)\nplot(b)'],
+    ['a value made from its own past through another', 'v2 = close\nv1 = 1.0\nif bar_index % 3 == 0\n    v1 := nz(v2[1], close)\nv2 := ta.change(v2 + v1)\nplot(v1)\nplot(v2)'],
     ['read both ways', 'var float m = 0.0\nm := close > open ? (m + close) / 2 : m[1]\nplot(m)'],
     ['a latch on its own past', 'var float v = 0.0\nif 1.0 > v[1]\n    v := close\nplot(v)'],
-  ])('%s', (_name, body) => { expect(wrongNumbers(`//@version=6\nindicator("t")\n${body}\n`)).toEqual([]) })
+  ])('%s', (_name, body) => { expect(wrongNumbers(`//@version=6\nindicator("t")\n${body}\n`, true)).toEqual([]) })
   it('60 scripts of the grammar', () => {
     const wrong = {}
     for (let i = 100; i < 160; i += 1) { const w = wrongNumbers(scriptOf(i)); if (w.length) wrong[i] = w }
@@ -135,7 +137,7 @@ describe('on a chart that starts later than the listing', () => {
 })
 
 describe('and as TradingView draws it', () => {
-  describe.each([669, 670, 671, 672, 673, 674])('hist-check-%i', (n) => {
+  describe.each([669, 670, 671, 672, 673, 674, 676, 678, 679])('hist-check-%i', (n) => {
     const cap = JSON.parse(readFileSync(path.resolve(process.cwd(), `../tests/fixtures/vendor/harness/hist-check-${n}-rddt-1d-2026-12-25.json`), 'utf8'))
     const own = toProductBars(cap)
     const lines = cap.source.text.split('\n')

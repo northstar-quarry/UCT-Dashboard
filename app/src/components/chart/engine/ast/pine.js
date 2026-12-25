@@ -5917,9 +5917,9 @@ export const locate = (tok) => (tok
 // DEFAULT window would be the silent cap the ruling rightly refuses.
 //
 //   barssince(c) <  K   ==  barssince(c, K)   <  K      (K bars: offsets 0..K-1)
-//   barssince(c) >= K   ==  barssince(c, K)   >= K      (the sentinel IS >= K)
+//   barssince(c) >= K   ==  barssince(c, K)   >= K      (the sentinel IS >= K; ⛔ once `c` has been true: `neverIsRead`)
 //   barssince(c) <= K   ==  barssince(c, K+1) <= K
-//   barssince(c) >  K   ==  barssince(c, K+1) >  K
+//   barssince(c) >  K   ==  barssince(c, K+1) >  K      (⛔ the same)
 //   obv > obv[k]        ==  obvN(k) > 0                 (seed cancels)
 //   obv - obv[k]        ==  obvN(k)
 //
@@ -6602,6 +6602,12 @@ function nzSentinelSound(op, sentinel, k) {
   return actual === impliedTrue
 }
 
+/** ⛔⛔ "NEVER YET TRUE" IS `na` IN PINE, AND A COMPARISON WITH `na` IS FALSE (engine 156). The capped count answers `n` there, so `> K` and `>= K` read
+ *  TRUE on every bar before the first hit (`ta.barssince(buy) > 10` before the first buy) where TradingView's are false; `<` and `<=` are false either
+ *  way. On a chart those two are therefore asked of the exact count (`barindex - valuewhenOccurrence(…)`, blank until the first hit). A screen has no
+ *  whole history to say "never" from and keeps the capped form. `nz(…, S)` goes with them: the capped count is blank for its first bars, where Pine reads `S`. */
+const neverIsRead = (op) => op === '>' || op === '>='
+
 const FLIP = Object.freeze({ '<': '>', '>': '<', '<=': '>=', '>=': '<=' })
 
 /**
@@ -6615,7 +6621,7 @@ const FLIP = Object.freeze({ '<': '>', '>': '<', '<=': '>=', '>=': '<=' })
  * line number at all. The caller emits ENGINE-GRAMMAR nodes (`cOp`/`cCall`/`cNum`)
  * instead, which have no tokens and no source positions to get wrong.
  */
-function contextBoundedPlan(node) {
+function contextBoundedPlan(node, exactNever = false) {
   if (!node || node.type !== 'binary') return null
   let { op, left, right } = node
 
@@ -6630,7 +6636,7 @@ function contextBoundedPlan(node) {
   const k = litInt(right)
   if (k !== null && own(FLIP, op)) {
     const cond = oneArgBarssince(left)
-    if (cond) {
+    if (cond && !(exactNever && neverIsRead(op))) {
       // `< K` and `>= K` split at K, so K bars of window put the sentinel
       // exactly on the boundary; `<= K` and `> K` split at K+1 and need one
       // bar more.
@@ -6641,7 +6647,7 @@ function contextBoundedPlan(node) {
     // member wrote both halves in one expression). Sound ONLY when `S` agrees
     // with the capped window's own answer — see `nzSentinelSound`.
     const wrapped = nzWrappedBarssince(left)
-    if (wrapped) {
+    if (wrapped && !(exactNever && neverIsRead(op))) {
       const s = litInt(wrapped.sentinel)
       if (s !== null && nzSentinelSound(op, s, k)) {
         const window = (op === '<' || op === '>=') ? k : k + 1
@@ -10183,7 +10189,9 @@ export class Resolver {
         try { start = this.resolve(bound.seed) } finally { this.env = prevEnv }
         if (!isNaNLiteral(start)) entering = cOp('?:', [cCall('na', [{ type: 'offset', value: 1, args: [cSeries('close')] }]), start, { type: 'offset', value: 1, args: [column] }])
       }
-      tree = previousBarOf(update, column, this.table, entering)
+      tree = previousBarOf(update, column, this.table)
+      // ⛔ …and never where it would make a large formula larger (`pastReadsStated`)
+      if (entering && termsOf(tree) <= PAST_READS_STATED_MAX_TERMS) tree = previousBarOf(update, column, this.table, entering)
     } catch (error) {
       if (cacheable && error instanceof PineRefusal && error.guard !== 'pine:timeout') {
         this.partialReadCache.set(bound, { error })
@@ -10484,7 +10492,9 @@ export class Resolver {
    *  (`staleLastWord`); a parameter or a local that shares the name is not in
    *  the historic set and is untouched. */
   staleSnapshotRead(bound, name) {
-    if (!name || bound.kind !== 'expr') return
+    // ⛔ EVERY KIND BUT A `var` (engine 156): asked of plain values only, `[a, b] = f()`, `b := …`, `if up` / `x := b` drew the FUNCTION's `b`, with no
+    // word, because a value of a tuple (or of a request's) is not a plain one. The set below is by identity, so nothing else is reached.
+    if (!name || bound.kind === 'state') return
     const fin = this.finalBindings.get(name)
     if (!fin || fin.kind !== 'opaque' || !fin.stale || !fin.stale.bindings.has(bound)) return
     if (this.frames.length === 0 && Number.isFinite(this.readAt) && this.readAt < fin.stale.cut) return
@@ -10531,7 +10541,8 @@ export class Resolver {
       // ⭐⭐ (engine 156) A RUNNING VALUE THAT IS BEING BUILT IS NOT BUILT AGAIN INSIDE ITSELF: two that read each other (`v := f()`, where a
       // `var` of `f` starts at `v[1]` and `f` reads `v[1]` beside it) each asked for the other until the depth limit, at every read: a
       // script of 13 lines never ended. One running value holds one past, so the bar-by-bar run draws it (`partialStateRead`'s `coupled`).
-      if (this.finalBindings.get(name) === bound && this.stateBuilds.includes(bound.seed)) {
+      // ⛔ At the SECOND time: the first re-entry is `partialStateRead`'s own case (`a := b + close`, `b := a - open`), which it answers or names.
+      if (this.finalBindings.get(name) === bound && this.stateBuilds.filter((b) => b === bound.seed).length > 1) {
         const coupled = new PineRefusal('pine:state',
           `${REFUSALS['pine:state']} — \`${name}\` and another running value of this script are each made from the other's past, and one accumulator holds only one`,
           bound.at || locate(tok))
@@ -10902,7 +10913,7 @@ export class Resolver {
     // inline its partial update there (`partialStateRead`).
     const buildMarker = (isFinalOfMutable || isSelfRef) ? { plain: name, of: bound, local: isLocalFinal } : null
     // (engine 156) …and one that is being built is not built again inside itself, as a `var` is not (`coupled`, above)
-    if (isFinalOfMutable && !isLocalFinal && this.stateBuilds.some((b) => b && b.plain === name && b.of === bound)) {
+    if (isFinalOfMutable && !isLocalFinal && this.stateBuilds.filter((b) => b && b.plain === name && b.of === bound).length > 1) {
       const coupled = new PineRefusal('pine:state',
         `${REFUSALS['pine:state']} — \`${name}\` and another running value of this script are each made from the other's past, and one accumulator holds only one`,
         bound.at || locate(tok))
@@ -11227,6 +11238,7 @@ export class Resolver {
     if (!tableOp || !own(this.table.operators, tableOp)) return null
 
     return this.throughBinding(binding, (b) => {
+      if (this.strict && neverIsRead(op)) return null
       const cond = oneArgBarssince(b.node)
       if (cond) {
         return cOp(tableOp, [
@@ -13448,7 +13460,7 @@ export class Resolver {
         // because resolving `ta.obv` or a one-argument `ta.barssince` IS the
         // refusal this is deciding not to need. See `contextBoundedPlan` for why
         // each rewrite is an identity rather than a convenience.
-        const bounded = contextBoundedPlan(node)
+        const bounded = contextBoundedPlan(node, this.strict)
         if (bounded) {
           const boundedOp = PINE_OP_TO_TABLE[bounded.op]
           if (boundedOp && own(this.table.operators, boundedOp)) {
@@ -14090,6 +14102,15 @@ export class Resolver {
       if (bound && !this.recurrenceSeeds.has(name)) {
         this.recurrenceSeeds.set(name, bound)
         this.recurrenceSeedAt.set(name, locate(tok))
+      }
+      // ⭐⭐ (engine 156) …AND ONLY ITS OWN BUILD MAY WRITE ITS `self`. A held value made from this one's past (`v1 := v2[1]`, then `v1[1]` inside `v2`'s
+      // update) is an accumulator nested in this one, and a `self` written there is the nested one's own: `v1` read its own past for `v2`'s and
+      // never moved. Two carried values, so the bar-by-bar run draws it.
+      const building = this.stateBuilds[this.stateBuilds.length - 1]
+      if (building && building.plain !== name) {
+        const nested = new PineRefusal('pine:state',
+          `${REFUSALS['pine:state']} — \`${name}\` is read a bar back by another running value inside its own update, and one accumulator holds only one`, locate(tok))
+        throw nested
       }
       const base = cSeries(spec.recurrence.binds)
       return node.n === 1 ? base : { type: 'offset', value: node.n - 1, args: [base] }
@@ -21295,6 +21316,8 @@ const SELF_PAST_READS = new WeakMap()
  *  The update says it instead: `x[k]` is `na(close[k]) ? na : …` (`v6BoolHistory`'s test for "no such bar"), and the start is the
  *  declared value ON THE FIRST BAR (`na(close[1]) ? S : na`). ⛔ Only there: a window that starts later starts missing, as it always did,
  *  or `x` would hold `S` hundreds of bars after TradingView's `x` had left it. Null where there is nothing to say (one kind of read, a start that is missing anyway, a screen, which has no first bar). */
+const PAST_READS_STATED_MAX_TERMS = 40
+const termsOf = (n) => (!n || typeof n !== 'object' ? 0 : 1 + (Array.isArray(n.args) ? n.args.reduce((s, a) => s + termsOf(a), 0) : 0))
 function pastReadsStated(update, seed, reads, resolver) {
   if (resolver.screen || !reads || !(reads.history + reads.guarded > 0) || !(reads.bare > 0) || isStaticNa(seed)) return null
   let stated = 0
@@ -21310,7 +21333,8 @@ function pastReadsStated(update, seed, reads, resolver) {
     return args.every((a, i) => a === n.args[i]) ? n : carryArmRuns(n, { ...n, args })
   }
   const tree = walk(update)
-  if (stated === 0) return null
+  // ⛔ a large formula is left as it was: each statement is seven terms, and one past the node budget is withheld whole (`trend-duration-forecast`)
+  if (stated === 0 || termsOf(tree) > PAST_READS_STATED_MAX_TERMS) return null
   // read through `nz(…)` alone, the start was the declared value already (`varSeedOf`)
   return { update: tree, seed: reads.history > 0 ? cOp('?:', [cCall('na', [{ type: 'offset', value: 1, args: [cSeries('close')] }]), seed, ambiguousVarSeed()]) : seed }
 }

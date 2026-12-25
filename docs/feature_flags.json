@@ -4186,14 +4186,18 @@
       "flip_precondition": "DONE 2026-11-17 by the build session on the live site (three scripts, desktop). Reversal: `railway variable delete VITE_PINE_EDITOR_STATUS --service web-front` and the same for web, then `railway redeploy --service web-front --yes` (a delete does not rebuild by itself); it is a build constant, so the panel leaves with the next build."
     },
     "VITE_PINE_LOWER_TF_ENABLED": {
-      "status": "dark",
-      "where": [],
+      "status": "armed",
+      "where": [
+        "web",
+        "web-front",
+        "pine-runtime"
+      ],
       "owner": "pine parity programme",
       "owner_decision": "TAKEN 2026-12-25: serve our own intraday bars, volume included, without a note",
-      "railway_value": "UNSET on every service",
-      "baked_value": "undefined (never set)",
-      "baked_measured_on": "2026-10-01, from Dockerfile.web's ARG list (declared in the same commit that added the read)",
-      "last_changed": "2026-12-25T00:00:00Z",
+      "railway_value": "1 on web, web-front and pine-runtime (set 2026-12-25 before the build of engine 155)",
+      "baked_value": "'1', read in six chunks of the served bundle",
+      "baked_measured_on": "2026-12-25 15:40 CT, engine 155 live",
+      "last_changed": "2026-12-25T21:31:00Z",
       "note": "A read BELOW a daily or weekly chart's own timeframe (`request.security` and `request.security_lower_tf` at any whole number of minutes) is served from OUR intraday bars: every price, the volume and every length (owner ruling 2026-12-25, engine 155; no note is shown). Read in ONE place, app/src/components/chart/engine/lowerTfGate.js::lowerTfServingEnabled, as `=== '1'`; a build with no import.meta.env fails CLOSED. Off, the read is refused by name (`lower-tf:store-unmeasured`), nothing is stamped or fetched. What is known to differ from TradingView's bars: docs/pine/evidence/lower-tf-closes-only-2026-12-22.md. Set it on web, web-front and the pine-runtime service together, once engine 155 is live; rollback is the variable on all of them, then a redeploy. Declared as a build ARG in Dockerfile.web."
     },
     "VITE_PINE_MEMBER_PANE_ENABLED": {

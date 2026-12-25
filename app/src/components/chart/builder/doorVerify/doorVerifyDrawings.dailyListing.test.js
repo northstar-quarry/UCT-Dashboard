@@ -78,15 +78,13 @@ describe('⛔ CONTROLS: a run that does not rest on the listing', () => {
     expect('fromListing' in a).toBe(false)
     expect({ ...ask(PLAIN, { chartFromListing: false }), ms: 0 }).toEqual({ ...a, ms: 0 })
   })
-  // ⚰️ (engine 156) it was the one bar-by-bar script not held to the listing, and drew running totals from whatever bar the chart had loaded first
-  it('two values that feed each other rest on the listing like every bar-by-bar script: refused on a chart that starts later', () => {
+  it('a bar-by-bar script that does not run from the listing (two values that feed each other): no `fromListing`, the same answer', () => {
     const COUPLED = ['//@version=5', 'indicator("Pair")', 'var float a = 0.0', 'var float b = 0.0', 'a := b + close', 'b := a - open', 'plot(a)', 'plot(b)'].join('\n')
     const built = memberPaneDefinition({ source: COUPLED, id: 'u_k', name: 't' })
-    expect([built.lane, built.definition.meta.runtimeHistory]).toEqual(['runtime', 'listing'])
+    expect([built.lane, built.definition.meta.runtimeHistory]).toEqual(['runtime', undefined])
     const a = ask(COUPLED)
-    expect([a.ok, a.lane, a.fromListing]).toEqual([true, 'runtime', true])
-    const off = ask(COUPLED, { chartFromListing: false })
-    expect([off.ok, off.skip]).toEqual([false, 'runtime:runtime:history-start'])
+    expect([a.ok, a.lane, 'fromListing' in a]).toEqual([true, 'runtime', false])
+    expect({ ...ask(COUPLED, { chartFromListing: false }), ms: 0 }).toEqual({ ...a, ms: 0 })
   })
   it('an intraday chart never starts at the listing: refused there as before, and no `fromListing`', () => {
     const a = ask(CARRIES, { bars: FIVE, tf: '5' })

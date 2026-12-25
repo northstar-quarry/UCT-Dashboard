@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "A script draws the same whichever engine draws it, and as TradingView does (twoEnginesAgree.test.js; hist-check-669 to -674). The two guards against a build that never ends have no planted fault: without them the rail does not end either.",
+  "about": "A script draws the same whichever engine draws it, and as TradingView does (twoEnginesAgree.test.js; hist-check-669 to -679). The two guards against a build that never ends have no planted fault: without them the rail does not end either.",
   "mutants": [
     {
       "id": "TW-1",
@@ -112,12 +112,39 @@
     },
     {
       "id": "TW-13",
-      "mutant": "a script the page hands to the run is drawn from any bar",
-      "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
-      "from": ": { runtimeHistory: 'listing' }),",
-      "to": ": routed ? {} : { runtimeHistory: 'listing' }),",
-      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.test.js",
-      "expectRed": "a value the page hands to the run"
+      "mutant": "a held value built inside another's update takes that one's past for its own",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "      if (building && building.plain !== name) {\n",
+      "to": "      if (false) {\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.wide.test.js",
+      "expectRed": "script 528"
+    },
+    {
+      "id": "TW-14",
+      "mutant": "a value of a pair or a switch keeps its first value after it is written again",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "    if (!name || bound.kind === 'state') return\n",
+      "to": "    if (!name || bound.kind !== 'expr') return\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.wide.test.js",
+      "expectRed": "a value of a pair, written again"
+    },
+    {
+      "id": "TW-15",
+      "mutant": "a count of something that never happened reads as a long one",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "const neverIsRead = (op) => op === '>' || op === '>='\n",
+      "to": "const neverIsRead = () => false\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.wide.test.js",
+      "expectRed": "a count of something that never happened"
+    },
+    {
+      "id": "TW-16",
+      "mutant": "a held value's bars before the first are unknown rather than missing",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "  const beyond = runsUpdate && !ambiguousSeed && Number.isNaN(s0) ? NaN : LISTING_UNKNOWN\n",
+      "to": "  const beyond = LISTING_UNKNOWN\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.wide.test.js",
+      "expectRed": "script 1887"
     }
   ]
 }
