@@ -384,9 +384,10 @@ class Refresh:
         return adopted
 
     # one stage: skipped if already DONE in this run (checkpoint), recorded either way
-    def stage(self, name, fn):
+    def stage(self, name, fn, again=lambda prev: False):
+        """`again(prev)`: true for a recorded result that a resumed run asks for once more."""
         prev = self.ledger.stage_done(self.run_id, name)
-        if prev is not None:
+        if prev is not None and not again(prev):
             return prev
         started = now_iso()
         self.heartbeat(stage=name)
@@ -760,7 +761,8 @@ class Refresh:
             val = self.stage("gates", lambda: self._gates(bpath))
             result.update(build_id=final["build_id"], gates=val["status"], failed=val.get("failed"))
             if val["status"] != "PASS":           # hold_back.py: single issuers the gates name keep their accepted rows
-                hb = self.stage("hold_back", lambda: self._hold_back(bpath, final))
+                # a refusal composed nothing: a run resumed under a later rule asks again (2026-12-25, gate N)
+                hb = self.stage("hold_back", lambda: self._hold_back(bpath, final), again=lambda p: not p.get("build_path"))
                 result["held_back"] = hb
                 if hb.get("build_path"):
                     final, bpath = hb, hb["build_path"]
