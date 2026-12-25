@@ -3,11 +3,13 @@
 
 Calls ONLY /api/internal/support-handoff/* (api/routers/support_handoff.py, internal_router): the list, one
 brief, and the three moves (picked, fixed, live). check_url and redact are the support loop's own
-(tools/support_loop/client.py), imported and never copied: the bearer goes only to https or to this machine.
+(tools/support_loop/client.py), imported and never copied: the bearer goes only to https://uctintelligence.com
+or to this machine, and any other --url is refused before a request is made.
 
 The secret is read once, put in one header, and never printed, logged or put in an exception. Every sentence a
-DeskError carries has passed through redact. A redirect is never followed: urllib would carry the Authorization
-header on to wherever the redirect points.
+DeskError carries has passed through redact, and redact runs BEFORE a long text is cut (a cut through the middle
+of the credential would leave a piece of it that redact no longer recognises). A redirect is never followed:
+urllib would carry the Authorization header on to wherever the redirect points.
 """
 from __future__ import annotations
 
@@ -52,6 +54,13 @@ def number_of(ref: Any) -> int:
 
 def ref_of(no: int) -> str:
     return f"R-{int(no)}"
+
+
+def host_of(base: str) -> str:
+    """The door a checked address names: "uctintelligence.com", "127.0.0.1:8000". It is what a brief folder's
+    marker carries, and what the private folder is split by."""
+    m = re.fullmatch(r"https?://([^/]+)(?:/.*)?", check_url(str(base).rstrip("/")))
+    return m.group(1) if m else ""
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -110,8 +119,9 @@ class FixDeskClient:
         except urllib.error.HTTPError as e:
             failure = DeskError(redact(_why(e), self._secret), e.code)
         except Exception as e:  # noqa: BLE001
-            failure = DeskError(redact(f"Couldn't reach the server ({type(e).__name__}: {str(e)[:120]}).",
-                                       self._secret))
+            # redact first, cut second: a cut that lands inside the credential would leave a piece of it
+            why = redact(str(e), self._secret)[:120]
+            failure = DeskError(redact(f"Couldn't reach the server ({type(e).__name__}: {why}).", self._secret))
         if failure is not None:
             # Raised out here, not inside the handler: the original (which may name the header) is not kept on it.
             raise failure

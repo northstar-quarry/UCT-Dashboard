@@ -109,6 +109,18 @@ def md(text) -> str:
     return _SCHEME.sub(lambda m: m.group(1) + ":" + _ZERO_WIDTH_SPACE + "//", escaped)
 
 
+# What Discord reads as formatting in a line of text: bold and italic (* and _), strikethrough (~), a spoiler
+# (|), code (the backtick), and, at the start of a line, a heading (#), a quote (>) and a list (-).
+_MD_FORMAT_CHARS = re.compile("([*_~|" + chr(0x60) + "#>-])")
+
+
+def md_title(text) -> str:
+    """A report's title for a Discord embed, shown exactly as it was typed: md() (no link, no web address),
+    and a backslash before every mark Discord would read as formatting, so a title cannot make itself bold,
+    italic, struck, a spoiler, code, a heading, a quote or a list item. For embeds only."""
+    return _MD_FORMAT_CHARS.sub(r"\\\1", md(text))
+
+
 def feedback_page(page) -> str:
     """The page feedback was sent from: its path only (a query string can carry anything)."""
     return plain(str(page or "")[:480].split("?")[0].split("#")[0], 120)
@@ -200,10 +212,11 @@ FIX_LIVE_TEXT_OWN = "Yours. One tap closes it."
 def fix_live_embed(public_no, subject, ticket_id, self_filed, base_url=None) -> dict:
     """A fix went live (Release 5): the owner is told once, in the admin room, that one tap now tells the
     reporter (his own report: that one tap closes it). The title is the number. The report's first line is a
-    field of its own, masked and escaped like every subject here, and the link opens that report in the admin
+    field of its own, masked like every subject here and escaped as a title (md_title: no link, no mention, and
+    no bold, italic, spoiler, heading, quote or code either), and the link opens that report in the admin
     console. `base_url`: the site's address; `dashboard_url()` when it is not given."""
     fields = []
-    said = md(plain(subject))
+    said = md_title(plain(subject))
     if said:
         fields.append({"name": "Report", "value": said, "inline": False})
     fields.append(_open_field(dashboard_url() if base_url is None else base_url, ticket_id))

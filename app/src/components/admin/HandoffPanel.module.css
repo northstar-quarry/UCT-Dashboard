@@ -17,6 +17,12 @@
 /* Whose words go, said before the tap. The case that asks something of the owner reads a step brighter. */
 .words, .wordsWithheld { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--set-dim); overflow-wrap: anywhere; }
 .wordsWithheld { color: var(--set-bright); }
+/* Above the block: this member has asked to delete their account. One quiet line, the same hairline as the block. */
+.deletion {
+  display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 8px 12px; border: 1px solid var(--set-edge);
+  border-radius: 9px; font-size: 12.5px; line-height: 1.5; color: var(--set-bright); overflow-wrap: anywhere;
+}
+.deletion svg { flex-shrink: 0; margin-top: 3px; color: var(--set-dim); }
 
 /* the steps: five across, each a bar, its label and how long ago. Label and time sit on shared rows, so a label that
    wraps does not push its own time out of line with the others. */
@@ -35,6 +41,9 @@
 .stepNow { border-top-color: var(--set-bright); }
 .stepNow .stepLabel { color: var(--set-bright); }
 .stepNow .stepAt { color: var(--set-dim); }
+/* An earlier step the server never stamped: it did not happen. Grey, a broken bar, and the word "skipped". */
+.stepSkipped { border-top-style: dashed; }
+.stepSkipped .stepAt { font-style: italic; }
 
 /* the ready line: what "Tell the reporter" sends, as the server wrote it */
 .ready {
@@ -64,6 +73,8 @@
 .btnPrimary { background: var(--set-soft-top-hi); color: var(--set-bright); }
 .btnPrimary:hover:not([aria-disabled="true"]) { background: var(--set-soft-hi); }
 .quiet { background: transparent; color: var(--set-dim); padding: 0 8px; }
+/* "Already told them" starts its row: its words line up with the lines above it, its hover box reaches into the gutter */
+.toldRow .quiet { margin-left: -8px; }
 .quiet:hover:not([aria-disabled="true"]) { background: var(--set-soft); color: var(--set-bright); }
 /* aria-disabled, never the disabled attribute: the button keeps focus while a call is out, and a press on it can say why */
 .btn[aria-disabled="true"], .btnPrimary[aria-disabled="true"], .quiet[aria-disabled="true"] { opacity: .45; cursor: default; }
@@ -88,5 +99,6 @@
   }
   .stepDone { border-left-color: var(--set-dim); }
   .stepNow { border-left-color: var(--set-bright); }
+  .stepSkipped { border-left-style: dashed; }
   .stepAt { min-height: 0; flex-shrink: 0; }
 }

@@ -1082,6 +1082,8 @@ describe('the count on the lead line', () => {
 
 const HANDOFF_INCLUDED = 'Their words are included: this member has agreed to AI features.'
 const HANDOFF_PREFILL = "We can see the problem and have passed it to our developers. We'll tell you here when it is fixed."
+const HANDOFF_PREFILL_IDEA = "We have passed your idea to our developers. We'll tell you here when there is news."
+const HANDOFF_NO_TAP = { send: false, take_back: false, tell: false, mark_told: false, close_self: false }
 const HANDOFF_LINE = 'Fixed: The 30 minute chart shows yesterday\'s bars. Tell us if it is still wrong.'
 const handoffSteps = (stamps = {}, own = false) => [
   { key: 'queued', label: 'Sent to developers', at: stamps.queued || null },
@@ -1094,16 +1096,17 @@ const handoffSteps = (stamps = {}, own = false) => [
 const handoffView = (over = {}) => ({
   state: 'none', self: false, round: 0, note: '', pr: null, commit: null, report_open: true, steps: handoffSteps(),
   live_how: null, live_why: '', fixed_line: HANDOFF_LINE, member_words: 'included', note_required: false,
-  words_line: HANDOFF_INCLUDED, can: { send: true, take_back: false, tell: false, close_self: false }, ...over,
+  words_line: HANDOFF_INCLUDED, told_how: null, deletion_line: '', note_gone_line: '', again_line: '',
+  can: { ...HANDOFF_NO_TAP, send: true }, ...over,
 })
 const handoffQueued = (over = {}) => handoffView({
   state: 'queued', round: 1, steps: handoffSteps({ queued: '2026-12-24T09:00:00Z' }),
-  can: { send: false, take_back: true, tell: false, close_self: false }, ...over,
+  can: { ...HANDOFF_NO_TAP, take_back: true }, ...over,
 })
 const handoffLive = (over = {}) => handoffView({
   state: 'live', round: 1, pr: 6301, commit: '4f2a91c8d0', live_how: 'served',
   steps: handoffSteps({ queued: '2026-12-24T09:00:00Z', picked: '2026-12-24T09:05:00Z', merged: '2026-12-24T10:00:00Z', live: '2026-12-24T10:30:00Z' }),
-  can: { send: true, take_back: false, tell: true, close_self: false }, ...over,
+  can: { ...HANDOFF_NO_TAP, send: true, tell: true, mark_told: true }, ...over,
 })
 
 describe('the hand-off mark on a row (Release 5)', () => {
@@ -1322,6 +1325,25 @@ describe('the hand-off panel in the drawer (Release 5)', () => {
     expect(replyBox(d).value).toBe('')
   })
 
+  it('an idea gets its own holding reply: "We have passed your idea to our developers."', async () => {
+    handoffAnswer = () => { serverNow(handoffQueued()); return { ok: true, status: 200, json: async () => ({ handoff: handoffQueued() }) } }
+    const d = await openReport(handoffView(), { ticket: { kind: 'idea' } })
+    fireEvent.click(within(d).getByRole('button', { name: 'Send to developers' }))
+    fireEvent.click(within(d).getByRole('button', { name: 'Send to developers' }))
+    await within(d).findByText('Sent to developers.')
+    await waitFor(() => expect(replyBox(d).value).toBe(HANDOFF_PREFILL_IDEA))
+    expect(posts.map(p => p.url)).toEqual(['/api/auth/admin/tickets/t1/handoff'])
+  })
+
+  it('a row from before kinds reads its category: a feature request is an idea', async () => {
+    handoffAnswer = () => { serverNow(handoffQueued()); return { ok: true, status: 200, json: async () => ({ handoff: handoffQueued() }) } }
+    const d = await openReport(handoffView(), { ticket: { kind: null, category: 'feature' } })
+    fireEvent.click(within(d).getByRole('button', { name: 'Send to developers' }))
+    fireEvent.click(within(d).getByRole('button', { name: 'Send to developers' }))
+    await within(d).findByText('Sent to developers.')
+    await waitFor(() => expect(replyBox(d).value).toBe(HANDOFF_PREFILL_IDEA))
+  })
+
   it('his own report gets no holding reply', async () => {
     const mine = { self: true, fixed_line: '', words_line: 'Your words are included: this is your own report.' }
     handoffAnswer = () => { serverNow(handoffQueued(mine)); return { ok: true, status: 200, json: async () => ({ handoff: handoffQueued(mine) }) } }
@@ -1335,7 +1357,6 @@ describe('the hand-off panel in the drawer (Release 5)', () => {
 
   it('"Edit first" puts the ready line in the reply box, sets "Close as" to Fixed, and sends nothing', async () => {
     const d = await openReport(handoffLive(), { ticket: { status: 'in_progress' } })
-    fireEvent.change(replyBox(d), { target: { value: 'half a thought' } })
     fireEvent.click(within(d).getByRole('button', { name: 'Edit first' }))
     expect(replyBox(d).value).toBe(HANDOFF_LINE)
     expect(within(d).getByLabelText('Close as').value).toBe('fixed')
@@ -1349,13 +1370,61 @@ describe('the hand-off panel in the drawer (Release 5)', () => {
     expect(posts[0]).toEqual({ url: '/api/auth/admin/tickets/t1/reply', body: { message: `${HANDOFF_LINE} Thanks for telling us.`, note: false, resolve: false, outcome: 'fixed' } })
   })
 
-  it('"Edit first" while an internal note is open goes to the reply, never into the note', async () => {
+  it('"Edit first" never replaces a draft he has typed: the line is added under it, a blank line between', async () => {
+    const d = await openReport(handoffLive(), { ticket: { status: 'in_progress' } })
+    fireEvent.change(replyBox(d), { target: { value: 'Thanks for your patience, Pat.' } })
+    fireEvent.click(within(d).getByRole('button', { name: 'Edit first' }))
+    expect(replyBox(d).value).toBe(`Thanks for your patience, Pat.\n\n${HANDOFF_LINE}`)
+    expect(within(d).getByLabelText('Close as').value).toBe('fixed')
+    expect(document.activeElement).toBe(replyBox(d))
+    expect(posts).toEqual([])
+    // pressed again it is not added a second time
+    fireEvent.click(within(d).getByRole('button', { name: 'Edit first' }))
+    expect(replyBox(d).value).toBe(`Thanks for your patience, Pat.\n\n${HANDOFF_LINE}`)
+    // and what he sends is his words and the line, once
+    fireEvent.click(within(d).getByRole('button', { name: 'Send and close' }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0].body.message).toBe(`Thanks for your patience, Pat.\n\n${HANDOFF_LINE}`)
+  })
+
+  it('"Edit first" under a draft that ends in blank lines still leaves exactly one between', async () => {
+    const d = await openReport(handoffLive(), { ticket: { status: 'in_progress' } })
+    fireEvent.change(replyBox(d), { target: { value: 'Sorry about that.\n\n\n  ' } })
+    fireEvent.click(within(d).getByRole('button', { name: 'Edit first' }))
+    expect(replyBox(d).value).toBe(`Sorry about that.\n\n${HANDOFF_LINE}`)
+  })
+
+  it('a box with only spaces in it is an empty box: the line goes in alone', async () => {
+    const d = await openReport(handoffLive(), { ticket: { status: 'in_progress' } })
+    fireEvent.change(replyBox(d), { target: { value: '   \n ' } })
+    fireEvent.click(within(d).getByRole('button', { name: 'Edit first' }))
+    expect(replyBox(d).value).toBe(HANDOFF_LINE)
+  })
+
+  it('"Edit first" while an empty internal note is open goes to the reply, never into the note', async () => {
     const d = await openReport(handoffLive(), { ticket: { status: 'in_progress' } })
     fireEvent.click(within(d).getByRole('tab', { name: 'Internal note' }))
     fireEvent.click(within(d).getByRole('button', { name: 'Edit first' }))
     expect(within(d).getByRole('tab', { name: 'Reply to member', selected: true })).toBeInTheDocument()
     expect(replyBox(d).value).toBe(HANDOFF_LINE)
     expect(within(d).getByRole('button', { name: 'Send and close' })).toBeInTheDocument()
+  })
+
+  it('"Edit first" over a half-written internal note leaves the note alone and says what to do', async () => {
+    const d = await openReport(handoffLive(), { ticket: { status: 'in_progress' } })
+    fireEvent.click(within(d).getByRole('tab', { name: 'Internal note' }))
+    fireEvent.change(within(d).getByLabelText('Internal note'), { target: { value: 'Refund was already issued' } })
+    fireEvent.click(within(d).getByRole('button', { name: 'Edit first' }))
+    // the note is not replaced, not added to, and not turned into a reply to the member
+    expect(within(d).getByRole('tab', { name: 'Internal note', selected: true })).toBeInTheDocument()
+    expect(within(d).getByLabelText('Internal note').value).toBe('Refund was already issued')
+    expect(within(region(d)).getByRole('status').textContent).toBe('Send or clear your internal note first.')
+    expect(posts).toEqual([])
+    // cleared, the same press works
+    fireEvent.change(within(d).getByLabelText('Internal note'), { target: { value: '' } })
+    fireEvent.click(within(d).getByRole('button', { name: 'Edit first' }))
+    expect(replyBox(d).value).toBe(HANDOFF_LINE)
+    expect(within(region(d)).getByRole('status').textContent).toBe('')
   })
 
   it('"Tell the reporter" sends the server\'s line as his reply, closed as Fixed, and the drawer shows it', async () => {
@@ -1365,9 +1434,10 @@ describe('the hand-off panel in the drawer (Release 5)', () => {
     fireEvent.click(within(d).getByRole('button', { name: 'Tell the reporter' }))
     // the server stores the reply before the drawer reads again
     threads = { t1: { ...threads.t1, ticket: { ...threads.t1.ticket, status: 'resolved', outcome: 'fixed' }, messages: [...thread.messages, sent],
-      handoff: handoffLive({ state: 'told', report_open: false, steps: handoffSteps({ queued: '2026-12-24T09:00:00Z', live: '2026-12-24T10:30:00Z', told: new Date().toISOString() }), can: { send: false, take_back: false, tell: false, close_self: false } }) } }
+      handoff: handoffLive({ state: 'told', told_how: 'reply', report_open: false, steps: handoffSteps({ queued: '2026-12-24T09:00:00Z', live: '2026-12-24T10:30:00Z', told: new Date().toISOString() }), can: HANDOFF_NO_TAP }) } }
     expect(await within(d).findByText('Told. Closed as Fixed.')).toBeInTheDocument()
-    expect(posts).toEqual([{ url: '/api/auth/admin/tickets/t1/reply', body: { message: HANDOFF_LINE, outcome: 'fixed' } }])
+    // the round goes with the press, so a second press is answered with the first result and nothing is sent twice
+    expect(posts).toEqual([{ url: '/api/auth/admin/tickets/t1/reply', body: { message: HANDOFF_LINE, outcome: 'fixed', handoff_round: 1 } }])
     expect(await within(d).findByText('Reporter told just now.')).toBeInTheDocument()
     expect(within(within(d).getByRole('list', { name: 'Messages' })).getByText(HANDOFF_LINE)).toBeInTheDocument()
     expect(within(d).queryByRole('button', { name: 'Tell the reporter' })).toBeNull()
@@ -1412,5 +1482,58 @@ describe('the hand-off panel in the drawer (Release 5)', () => {
     await act(async () => { looks.at(-1)(); await Promise.resolve() })
     expect(await within(d).findByText(HANDOFF_INCLUDED)).toBeInTheDocument()
     expect(within(d).queryByText(withheldLine)).toBeNull()
+  })
+
+  it('"Already told them" marks it told through its own route: no reply is sent, and the drawer shows it', async () => {
+    const d = await openReport(handoffLive(), { ticket: { status: 'in_progress' } })
+    const threadBefore = threadReads()
+    fireEvent.click(within(d).getByRole('button', { name: 'Already told them' }))
+    // the server marks the hand-off told and leaves the report as it is
+    serverNow(handoffLive({ state: 'told', told_how: 'by_hand', steps: handoffSteps({ queued: '2026-12-24T09:00:00Z', picked: '2026-12-24T09:05:00Z', merged: '2026-12-24T10:00:00Z', live: '2026-12-24T10:30:00Z', told: new Date().toISOString() }), can: { ...HANDOFF_NO_TAP, send: true } }))
+    expect(await within(d).findByText('Marked as told. Nothing was sent.')).toBeInTheDocument()
+    expect(posts).toEqual([{ url: '/api/auth/admin/tickets/t1/handoff/told', body: { round: 1 } }])
+    expect(await within(d).findByText('Marked as told just now.')).toBeInTheDocument()
+    // nothing went to the member: no reply was posted, the thread has no new message, the box is as it was
+    expect(within(within(d).getByRole('list', { name: 'Messages' })).queryByText(HANDOFF_LINE)).toBeNull()
+    expect(replyBox(d).value).toBe('')
+    expect(within(d).getByLabelText('Ticket status').value).toBe('in_progress')
+    expect(threadReads()).toBe(threadBefore + 1)
+  })
+
+  it('what the server says about the member is watched too: a member who asks to delete their account while the drawer is open', async () => {
+    const looks = []
+    const realSet = globalThis.setInterval
+    vi.spyOn(globalThis, 'setInterval').mockImplementation((fn, ms, ...rest) => {
+      if (ms === 4000) { looks.push(fn); return 0 }
+      return realSet(fn, ms, ...rest)
+    })
+    // as shipped their words are withheld before and after: only the server's line about them changes
+    const before = handoffQueued({ member_words: 'withheld', note_required: true, words_line: 'Their words are not included.', note: 'Look at the legend' })
+    const d = await openReport(before)
+    expect(d.querySelector('[data-deletion-line]')).toBeNull()
+    serverNow({ ...before, deletion_line: 'This member has asked to delete their account.' })
+    await act(async () => { looks.at(-1)(); await Promise.resolve() })
+    const line = await within(d).findByText('This member has asked to delete their account.')
+    // above the Developers block, under "What was sent"
+    expect(follows(line, region(d))).toBe(true)
+    expect(region(d).contains(line)).toBe(false)
+    expect(follows(within(d).getByText('What was sent').closest('details'), line)).toBe(true)
+  })
+
+  it('a brief that lost its words after sending is watched too', async () => {
+    const looks = []
+    const realSet = globalThis.setInterval
+    vi.spyOn(globalThis, 'setInterval').mockImplementation((fn, ms, ...rest) => {
+      if (ms === 4000) { looks.push(fn); return 0 }
+      return realSet(fn, ms, ...rest)
+    })
+    const gone = 'There is no note either, so the developers have nothing to work from. Take it back, then send it again with a note.'
+    const before = handoffQueued({ member_words: 'withheld', note_required: true, words_line: 'Their words are not included.' })
+    const d = await openReport(before)
+    expect(within(d).queryByText(gone)).toBeNull()
+    serverNow({ ...before, note_gone_line: gone })
+    await act(async () => { looks.at(-1)(); await Promise.resolve() })
+    expect(await within(d).findByText(gone)).toBeInTheDocument()
+    expect(within(d).getByRole('button', { name: 'Take back' })).toBeInTheDocument()
   })
 })

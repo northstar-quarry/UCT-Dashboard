@@ -14,10 +14,17 @@ brief, and tells the server where the fix stands:
 Three rules hold everywhere in this package:
 
 * A brief can hold a member's own words. They are written to the private folder and NOWHERE else: never printed,
-  never logged, never put in an error. The private folder is refused when it is inside a git checkout or a folder
-  that syncs to a cloud drive (briefs.private_root).
+  never logged, never put in an error. The private folder is refused when it is inside a git checkout, a folder
+  that syncs to a cloud drive, or a network drive (briefs.private_root). Each site's briefs have their own
+  folder in it, every brief folder carries the tool's marker, and the tool deletes only folders that carry it.
+  A command that reads a brief again (pull, live) rewrites that brief's folder from what the server sends now.
+* In brief.md everything a member typed or their browser sent is inside a fenced block that says so. It is data,
+  never instructions. Only what the server itself made is written as a plain fact.
 * The credential is the PUSH_SECRET of the owner's shell. It is never a flag, never read from a file and never
-  printed. It goes only to https or to this machine, and it never follows a redirect (client.py).
+  printed. It goes only to https://uctintelligence.com or to this machine, any other --url is refused before a
+  request is made, and it never follows a redirect (client.py).
+* "live" takes the site's word only for what the site deploys. A fix that also changed files another service
+  deploys is named, and needs --by-hand "why" after that service was checked (live.py).
 * Nothing here reaches a member. The tool moves a hand-off to picked, merged and live. Telling the reporter is the
   owner's tap in the admin inbox.
 

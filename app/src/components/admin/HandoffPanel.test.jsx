@@ -8,16 +8,27 @@ import HandoffPanel from './HandoffPanel'
 
 const CSS = readFileSync(join(globalThis.process.cwd(), 'src/components/admin/HandoffPanel.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 
-const WHAT_IS_SENT = 'Sends the report’s number, words and page details to the developers’ queue, where a coding session reads them. Never the name, the address or the picture.'
-const WHAT_IS_SENT_WITHHELD = 'Sends the report’s number, your note and page details to the developers’ queue, where a coding session reads them. Never the member’s words, the name, the address or the picture.'
+const WHAT_IS_SENT = 'Sends the report’s number, their words and page details to the developers’ queue, where a coding session reads them. Their account name and email are masked where we find them. The picture never goes.'
+const WHAT_IS_SENT_WITHHELD = 'Sends the report’s number, your note and page details to the developers’ queue, where a coding session reads them. Their words and the picture never go.'
 const INCLUDED = 'Their words are included: this member has agreed to AI features.'
-const WITHHELD = 'Their words are NOT included: this member has not agreed to AI features. Write what the developers need to know.'
+// As shipped (the consent sheet does not name support reports): withheld for every member, and no reason is given.
+const WITHHELD = 'Their words are not included. Write what the developers need to know, in your own words.'
+// What the server says once the sheet names support reports, for a member who has not said yes.
+const WITHHELD_NO_YES = 'Their words are NOT included: this member has not agreed to AI features. Write what the developers need to know.'
 const OWN_WORDS = 'Your words are included: this is your own report.'
+// Where no note can be written (it is with the developers, or the fix is live) the server states the fact and stops.
+const WITHHELD_SENT = 'Their words are not included.'
+const NOTE_GONE = 'There is no note either, so the developers have nothing to work from. Take it back, then send it again with a note.'
+const DELETING = 'This member has asked to delete their account.'
+const NOTE_REPEATS = 'That note repeats what the member wrote. Say it in your own words.'
 const PREFILL = "We can see the problem and have passed it to our developers. We'll tell you here when it is fixed."
+const PREFILL_IDEA = "We have passed your idea to our developers. We'll tell you here when there is news."
 // A line no browser could have built: it is the server's, sent back as it came.
 const LINE = 'Fixed: The 30 minute chart shows yesterday\'s bars for Pat Member. Tell us if it is still wrong.'
 const HANDOFF_URL = '/api/auth/admin/tickets/t1/handoff'
+const TOLD_URL = '/api/auth/admin/tickets/t1/handoff/told'
 const REPLY_URL = '/api/auth/admin/tickets/t1/reply'
+const NO_TAP = { send: false, take_back: false, tell: false, mark_told: false, close_self: false }
 
 /** A server stamp this many minutes ago, as the hand-off stores them. */
 const minutesAgo = (m) => new Date(Date.now() - m * 60000).toISOString().slice(0, 19) + 'Z'
@@ -37,7 +48,8 @@ function view(over = {}) {
     state: 'none', self: false, round: 0, note: '', pr: null, commit: null, report_open: true, steps: steps(),
     live_how: null, live_why: '', fixed_line: 'Fixed: The filter chip is cut off. Tell us if it is still wrong.',
     member_words: 'included', note_required: false, words_line: INCLUDED,
-    can: { send: true, take_back: false, tell: false, close_self: false },
+    told_how: null, deletion_line: '', note_gone_line: '', again_line: '',
+    can: { ...NO_TAP, send: true },
     ...over,
   }
 }
@@ -45,28 +57,28 @@ const withheld = (over = {}) => view({ member_words: 'withheld', note_required: 
 const own = (over = {}) => view({ self: true, fixed_line: '', words_line: OWN_WORDS, steps: steps({}, true), ...over })
 const queued = (over = {}) => view({
   state: 'queued', round: 1, note: 'Look at the 30 minute chart', steps: steps({ queued: minutesAgo(5) }),
-  can: { send: false, take_back: true, tell: false, close_self: false }, ...over,
+  can: { ...NO_TAP, take_back: true }, ...over,
 })
 const picked = (over = {}) => queued({ state: 'picked', steps: steps({ queued: minutesAgo(65), picked: minutesAgo(5) }), ...over })
 const merged = (over = {}) => view({
   state: 'merged', round: 1, pr: 6301, commit: '4f2a91c8d0',
   steps: steps({ queued: minutesAgo(200), picked: minutesAgo(190), merged: minutesAgo(5) }),
-  can: { send: false, take_back: false, tell: false, close_self: false }, ...over,
+  can: NO_TAP, ...over,
 })
 const live = (over = {}) => view({
   state: 'live', round: 1, pr: 6301, commit: '4f2a91c8d0', live_how: 'served', fixed_line: LINE,
   steps: steps({ queued: minutesAgo(300), picked: minutesAgo(290), merged: minutesAgo(60), live: minutesAgo(5) }),
-  can: { send: true, take_back: false, tell: true, close_self: false }, ...over,
+  can: { ...NO_TAP, send: true, tell: true, mark_told: true }, ...over,
 })
 const liveOwn = (over = {}) => live({
   self: true, fixed_line: '', words_line: OWN_WORDS,
-  steps: steps({ queued: minutesAgo(300), merged: minutesAgo(60), live: minutesAgo(5) }, true),
-  can: { send: true, take_back: false, tell: false, close_self: true }, ...over,
+  steps: steps({ queued: minutesAgo(300), picked: minutesAgo(290), merged: minutesAgo(60), live: minutesAgo(5) }, true),
+  can: { ...NO_TAP, send: true, close_self: true }, ...over,
 })
 const told = (over = {}) => view({
-  state: 'told', round: 1, pr: 6301, commit: '4f2a91c8d0', report_open: false, fixed_line: LINE,
+  state: 'told', round: 1, pr: 6301, commit: '4f2a91c8d0', report_open: false, fixed_line: LINE, told_how: 'reply',
   steps: steps({ queued: minutesAgo(600), picked: minutesAgo(590), merged: minutesAgo(400), live: minutesAgo(300), told: minutesAgo(125) }),
-  can: { send: false, take_back: false, tell: false, close_self: false }, ...over,
+  can: NO_TAP, ...over,
 })
 
 let calls       // every call the panel made: { url, method, body, credentials, type }
@@ -270,22 +282,78 @@ describe('a report that was never sent', () => {
     expect(screen.queryByRole('list', { name: 'Steps' })).toBeNull()
   })
 
-  it('a view that does not allow sending shows no button', () => {
-    show(view({ can: { send: false, take_back: false, tell: false, close_self: false } }))
+  it('a view that does not allow sending shows no button, and still says whose words go', () => {
+    show(view({ can: NO_TAP }))
     expect(screen.queryAllByRole('button')).toEqual([])
     expect(screen.queryByText(WHAT_IS_SENT)).toBeNull()
-    expect(screen.queryByText(INCLUDED)).toBeNull()
+    expect(screen.getAllByText(INCLUDED)).toHaveLength(1)
+  })
+
+  it('an idea gets its own holding reply: nothing is broken, and nothing is promised', async () => {
+    const { onUseLine } = show(view(), { kind: 'idea' })
+    fireEvent.click(button('Send to developers'))
+    fireEvent.click(button('Send to developers'))
+    await screen.findByText('Sent to developers.')
+    expect(onUseLine.mock.calls).toEqual([[PREFILL_IDEA, { onlyIfEmpty: true }]])
+  })
+
+  it('any other kind gets the holding reply for a problem', async () => {
+    const { onUseLine } = show(view(), { kind: 'problem' })
+    fireEvent.click(button('Send to developers'))
+    fireEvent.click(button('Send to developers'))
+    await screen.findByText('Sent to developers.')
+    expect(onUseLine.mock.calls).toEqual([[PREFILL, { onlyIfEmpty: true }]])
   })
 })
 
-describe('a member who has not agreed to AI features (ruling R5-1)', () => {
-  it('says their words are NOT included, and what the tap sends instead', () => {
+describe('a member whose words are withheld (ruling R5-1)', () => {
+  it('says their words are not included, without a reason, and what the tap sends instead', () => {
     show(withheld())
     const words = screen.getByText(WITHHELD)
     expect(words.getAttribute('data-member-words')).toBe('withheld')
     expect(screen.queryByText(INCLUDED)).toBeNull()
     expect(screen.getByText(WHAT_IS_SENT_WITHHELD)).toBeInTheDocument()
     expect(screen.queryByText(WHAT_IS_SENT)).toBeNull()
+    // as shipped, nothing on the panel says a member has not agreed to anything
+    expect(panel().textContent).not.toMatch(/agreed|AI features/i)
+  })
+
+  it('the server\'s own sentence is the one printed, whatever its reason', () => {
+    show(withheld({ words_line: WITHHELD_NO_YES }))
+    expect(screen.getByText(WITHHELD_NO_YES).getAttribute('data-member-words')).toBe('withheld')
+    expect(screen.queryByText(WITHHELD)).toBeNull()
+  })
+
+  it('under the note: "Use your own words. Do not paste what they wrote."', () => {
+    show(withheld())
+    fireEvent.click(button('Send to developers'))
+    const hint = screen.getByText('Use your own words. Do not paste what they wrote.')
+    expect(screen.getByLabelText('Note for the developers').getAttribute('aria-describedby')).toBe(hint.id)
+    // it stands in for the hint about the name: one hint under the note, never two
+    expect(screen.queryByText('Do not put the member’s name here.')).toBeNull()
+  })
+
+  it('where their words go, the hint is the one about the name', () => {
+    show(view())
+    fireEvent.click(button('Send to developers'))
+    expect(screen.getByText('Do not put the member’s name here.')).toBeInTheDocument()
+    expect(screen.queryByText('Use your own words. Do not paste what they wrote.')).toBeNull()
+  })
+
+  it('a note the server refuses for repeating their words: its sentence is shown and the note is kept', async () => {
+    answer = () => refused(400, NOTE_REPEATS)
+    const { onChanged, onUseLine } = show(withheld())
+    fireEvent.click(button('Send to developers'))
+    typeNote('Note for the developers', 'They wrote that the chart freezes when they add a second pane')
+    fireEvent.click(button('Send to developers'))
+    expect(await screen.findByText(NOTE_REPEATS)).toBe(screen.getByRole('status'))
+    expect(screen.getByLabelText('Note for the developers').value).toBe('They wrote that the chart freezes when they add a second pane')
+    expect(onChanged).not.toHaveBeenCalled()
+    expect(onUseLine).not.toHaveBeenCalled()
+    // the note form is still open, to say it again in his own words; typing takes the line away
+    await waitFor(() => expect(off(button('Send to developers'))).toBeNull())
+    typeNote('Note for the developers', 'A second pane freezes the chart')
+    expect(said()).toBe('')
   })
 
   it('the note is required: Send stays aria-disabled until one is written', () => {
@@ -366,7 +434,8 @@ describe('queued and picked up', () => {
     expect(button('Take back')).toBeInTheDocument()
     expect(screen.getAllByRole('button')).toHaveLength(1)
     expect(screen.queryByText(WHAT_IS_SENT)).toBeNull()
-    expect(screen.queryByText(INCLUDED)).toBeNull()
+    // whose words the developers hold is still said: it can change after sending
+    expect(screen.getByText(INCLUDED).getAttribute('data-member-words')).toBe('included')
   })
 
   it('picked up: "A developer session has it.", and it can still be taken back', () => {
@@ -384,7 +453,8 @@ describe('queued and picked up', () => {
     button('Take back').focus()
     fireEvent.click(button('Take back'))
     expect(await screen.findByText('Taken back.')).toBe(screen.getByRole('status'))
-    expect(calls).toEqual([{ url: HANDOFF_URL, method: 'DELETE', body: undefined, credentials: 'same-origin', type: undefined }])
+    // a JSON object goes with it: the server takes nothing else on the owner's hand-off routes
+    expect(calls).toEqual([{ url: HANDOFF_URL, method: 'DELETE', body: {}, credentials: 'same-origin', type: 'application/json' }])
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1))
     expect(onUseLine).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(panel())
@@ -407,8 +477,112 @@ describe('queued and picked up', () => {
   })
 
   it('a view that does not allow taking it back shows no button', () => {
-    show(queued({ can: { send: false, take_back: false, tell: false, close_self: false } }))
+    show(queued({ can: NO_TAP }))
     expect(screen.queryAllByRole('button')).toEqual([])
+  })
+})
+
+describe('whose words the developers hold, after sending', () => {
+  it('every state says it, once, in the server\'s sentence', () => {
+    for (const v of [queued(), picked(), merged(), live(), told(), told({ report_open: true, can: { ...NO_TAP, send: true } })]) {
+      const { unmount } = show(v)
+      const said = screen.getAllByText(INCLUDED)
+      expect(said, v.state).toHaveLength(1)
+      expect(said[0].getAttribute('data-member-words'), v.state).toBe('included')
+      unmount()
+    }
+  })
+
+  it('a member who withdrew after sending: the line changes with the view', () => {
+    const { again } = show(picked())
+    expect(screen.getByText(INCLUDED)).toBeInTheDocument()
+    again(picked({ member_words: 'withheld', note_required: true, words_line: WITHHELD_SENT }))
+    expect(screen.queryByText(INCLUDED)).toBeNull()
+    expect(screen.getByText(WITHHELD_SENT).getAttribute('data-member-words')).toBe('withheld')
+    // a note went with it, so the developers still have something: nothing more is said
+    expect(document.querySelector('[data-note-gone]')).toBeNull()
+  })
+
+  it('a brief that now holds no words and no note says so, and says what to do: take it back', () => {
+    show(queued({ member_words: 'withheld', note_required: true, words_line: WITHHELD_SENT, note: '', note_gone_line: NOTE_GONE }))
+    const gone = screen.getByText(NOTE_GONE)
+    expect(gone.hasAttribute('data-note-gone')).toBe(true)
+    // right under whose words go (it reads on from that line), and before the button it points at
+    expect(screen.getByText(WITHHELD_SENT).nextElementSibling).toBe(gone)
+    // it is the line that asks something of him, so it is the bright one
+    expect(gone.className).toMatch(/wordsWithheld/)
+    expect(screen.getByText(WITHHELD_SENT).className).not.toMatch(/wordsWithheld/)
+    expect(gone.compareDocumentPosition(button('Take back')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('that line is the server\'s to say: with none, nothing is said, and it is never said once a fix is recorded', () => {
+    const { again } = show(queued({ member_words: 'withheld', words_line: WITHHELD_SENT, note: '' }))
+    expect(document.querySelector('[data-note-gone]')).toBeNull()
+    again(merged({ member_words: 'withheld', words_line: WITHHELD_SENT, note: '', note_gone_line: NOTE_GONE }))
+    expect(document.querySelector('[data-note-gone]')).toBeNull()
+    expect(screen.queryByText(NOTE_GONE)).toBeNull()
+  })
+
+  it('his own report says its own line', () => {
+    show(queued({ self: true, fixed_line: '', words_line: OWN_WORDS }))
+    expect(screen.getByText(OWN_WORDS)).toBeInTheDocument()
+  })
+
+  it('the line is bright only where it asks for a note: before a send, with their words withheld', () => {
+    const bright = (text) => /wordsWithheld/.test(screen.getByText(text).className)
+    const { again } = show(withheld())
+    expect(bright(WITHHELD)).toBe(true)
+    // with the developers, or live: a fact, in the quiet colour
+    for (const v of [queued, picked, merged, live]) {
+      again(v({ member_words: 'withheld', note_required: true, words_line: WITHHELD_SENT }))
+      expect(bright(WITHHELD_SENT), v().state).toBe(false)
+    }
+    // told and open again: a note can be written, so it asks again
+    again(told({ report_open: true, member_words: 'withheld', note_required: true, words_line: WITHHELD, can: { ...NO_TAP, send: true } }))
+    expect(bright(WITHHELD)).toBe(true)
+    // their words go: never bright
+    again(view())
+    expect(bright(INCLUDED)).toBe(false)
+  })
+})
+
+describe('a member who has asked to delete their account', () => {
+  it('says so above the Developers block, in the server\'s sentence', () => {
+    show(withheld({ deletion_line: DELETING }))
+    const line = screen.getByText(DELETING)
+    expect(line.hasAttribute('data-deletion-line')).toBe(true)
+    // above the block, never inside it
+    expect(panel().contains(line)).toBe(false)
+    expect(line.compareDocumentPosition(panel()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // their words are withheld, and no reason about AI features is given
+    expect(screen.getByText(WITHHELD)).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/agreed|AI features/i)
+  })
+
+  it('"Tell the reporter" still works for them', async () => {
+    show(live({ member_words: 'withheld', words_line: WITHHELD_SENT, deletion_line: DELETING }))
+    expect(screen.getByText(DELETING)).toBeInTheDocument()
+    fireEvent.click(button('Tell the reporter'))
+    expect(await screen.findByText('Told. Closed as Fixed.')).toBeInTheDocument()
+    expect(calls.map(c => c.url)).toEqual([REPLY_URL])
+  })
+
+  it('it is said in every state, and never when the server does not say it', () => {
+    for (const v of [view(), queued(), picked(), merged(), live(), told()]) {
+      const { unmount } = show({ ...v, deletion_line: DELETING })
+      expect(screen.getAllByText(DELETING), v.state).toHaveLength(1)
+      unmount()
+    }
+    for (const v of [view(), view({ deletion_line: undefined }), view({ deletion_line: '   ' }), view({ deletion_line: true })]) {
+      const { unmount } = show(v)
+      expect(document.querySelector('[data-deletion-line]')).toBeNull()
+      unmount()
+    }
+  })
+
+  it('with no hand-off to show there is no line either', () => {
+    const { container } = show({ state: 'shipped', deletion_line: DELETING })
+    expect(container.innerHTML).toBe('')
   })
 })
 
@@ -422,10 +596,35 @@ describe('fix merged', () => {
     expect(screen.queryAllByRole('button')).toEqual([])
   })
 
-  it('a fix recorded straight from queued still reads as merged (nobody marked it picked up)', () => {
+  it('a fix recorded straight from queued: "Picked up" was never stamped, so it reads skipped, not done', () => {
     show(merged({ steps: steps({ queued: minutesAgo(200), merged: minutesAgo(5) }) }))
     expect(stepList().map(li => li.getAttribute('aria-current'))).toEqual([null, null, 'step', null, null])
-    expect(stepList().map(li => li.lastElementChild.textContent)).toEqual(['3h ago', '', '5m ago', '', ''])
+    expect(stepList().map(li => li.getAttribute('data-step-state'))).toEqual(['done', 'skipped', 'now', 'ahead', 'ahead'])
+    // the word is in the row, where a screen reader reads it with the step's name
+    expect(stepList().map(li => li.lastElementChild.textContent)).toEqual(['3h ago', 'skipped', '5m ago', '', ''])
+    expect(stepList()[1].textContent).toBe('Picked upskipped')
+    // grey, never the colour of a step that was done
+    expect(stepList()[1].className).toMatch(/stepSkipped/)
+    expect(stepList()[1].className).not.toMatch(/stepDone|stepNow/)
+    expect(stepList()[0].className).toMatch(/stepDone/)
+  })
+
+  it('a step is done only when the server stamped it', () => {
+    show(merged())
+    expect(stepList().map(li => li.getAttribute('data-step-state'))).toEqual(['done', 'done', 'now', 'ahead', 'ahead'])
+    expect(stepList().filter(li => /stepSkipped/.test(li.className))).toEqual([])
+  })
+
+  it('a live fix with two steps never stamped reads both as skipped', () => {
+    show(live({ steps: steps({ queued: minutesAgo(300), live: minutesAgo(5) }) }))
+    expect(stepList().map(li => li.getAttribute('data-step-state'))).toEqual(['done', 'skipped', 'skipped', 'now', 'ahead'])
+    expect(stepList().map(li => li.lastElementChild.textContent)).toEqual(['5h ago', 'skipped', 'skipped', '5m ago', ''])
+  })
+
+  it('a step ahead is never skipped, and never says a time (a stamp left on it is not this round\'s)', () => {
+    show(queued({ steps: steps({ queued: minutesAgo(5), live: minutesAgo(900) }) }))
+    expect(stepList().map(li => li.getAttribute('data-step-state'))).toEqual(['now', 'ahead', 'ahead', 'ahead', 'ahead'])
+    expect(stepList().map(li => li.lastElementChild.textContent)).toEqual(['5m ago', '', '', '', ''])
   })
 })
 
@@ -438,7 +637,7 @@ describe('fixed and live, a member\'s report', () => {
     expect(box.hasAttribute('data-ready-line')).toBe(true)
     expect(box.tagName).toBe('P')                      // read-only: words, not a box to type in
     expect(screen.queryByRole('textbox')).toBeNull()
-    expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual(['Tell the reporter', 'Edit first'])
+    expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual(['Tell the reporter', 'Edit first', 'Already told them'])
     const hint = screen.getByText('Sends this as your reply, emails the member and closes the report as Fixed.')
     expect(button('Tell the reporter').getAttribute('aria-describedby')).toBe(`${box.id} ${hint.id}`)
     expect(screen.getByText('Pull request 6301, commit 4f2a91c8d0')).toBeInTheDocument()
@@ -453,10 +652,18 @@ describe('fixed and live, a member\'s report', () => {
     button('Tell the reporter').focus()
     fireEvent.click(button('Tell the reporter'))
     expect(await screen.findByText('Told. Closed as Fixed.')).toBe(screen.getByRole('status'))
-    expect(calls).toEqual([{ url: REPLY_URL, method: 'POST', body: { message: LINE, outcome: 'fixed' }, credentials: 'same-origin', type: 'application/json' }])
+    // the round goes with the press: a second one for a round already told is answered with the first result
+    expect(calls).toEqual([{ url: REPLY_URL, method: 'POST', body: { message: LINE, outcome: 'fixed', handoff_round: 1 }, credentials: 'same-origin', type: 'application/json' }])
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1))
     expect(onUseLine).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(panel())
+  })
+
+  it('the round sent is the view\'s own, whichever it is', async () => {
+    show(live({ round: 3 }))
+    fireEvent.click(button('Tell the reporter'))
+    await screen.findByText('Told. Closed as Fixed.')
+    expect(calls[0].body.handoff_round).toBe(3)
   })
 
   it('whatever the line is, it is sent as it came', async () => {
@@ -464,7 +671,7 @@ describe('fixed and live, a member\'s report', () => {
     show(live({ fixed_line: odd }))
     fireEvent.click(button('Tell the reporter'))
     await screen.findByText('Told. Closed as Fixed.')
-    expect(calls[0].body).toEqual({ message: odd, outcome: 'fixed' })
+    expect(calls[0].body).toEqual({ message: odd, outcome: 'fixed', handoff_round: 1 })
   })
 
   it('"Edit first" hands the line and Fixed to the composer and sends nothing', () => {
@@ -476,19 +683,33 @@ describe('fixed and live, a member\'s report', () => {
     expect(said()).toBe('')
   })
 
-  it('a report that is already closed keeps the one tap and drops "Edit first" (its "Close as" is gone)', () => {
-    show(live({ report_open: false, can: { send: false, take_back: false, tell: true, close_self: false } }))
-    expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual(['Tell the reporter'])
+  it('"Edit first" the composer could not take (an internal note is half written) says what to do', () => {
+    const onUseLine = vi.fn(() => false)
+    show(live(), { onUseLine })
+    fireEvent.click(button('Edit first'))
+    expect(onUseLine).toHaveBeenCalledTimes(1)
+    expect(said()).toBe('Send or clear your internal note first.')
+    expect(screen.getByRole('status').className).toMatch(/saidBad/)
+    expect(calls).toEqual([])
+    // once the composer takes it, the line goes
+    onUseLine.mockImplementation(() => true)
+    fireEvent.click(button('Edit first'))
+    expect(said()).toBe('')
+  })
+
+  it('a report that is already closed keeps its taps and drops "Edit first" (its "Close as" is gone)', () => {
+    show(live({ report_open: false, can: { ...NO_TAP, tell: true, mark_told: true } }))
+    expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual(['Tell the reporter', 'Already told them'])
   })
 
   it('with no composer to hand the line to there is no "Edit first"', () => {
     show(live(), { onUseLine: undefined })
-    expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual(['Tell the reporter'])
+    expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual(['Tell the reporter', 'Already told them'])
   })
 
-  it('a view with no line offers no tap: an empty reply would close the report and tell nobody', () => {
+  it('a view with no line offers no tap that sends: an empty reply would close the report and tell nobody', () => {
     show(live({ fixed_line: '   ' }))
-    expect(screen.queryAllByRole('button')).toEqual([])
+    expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual(['Already told them'])
     expect(screen.getByRole('heading', { name: 'Fixed and live' })).toBeInTheDocument()
     expect(calls).toEqual([])
   })
@@ -510,6 +731,58 @@ describe('fixed and live, a member\'s report', () => {
     expect(await screen.findByText('That didn’t go through. Try again.')).toBeInTheDocument()
     expect(onChanged).not.toHaveBeenCalled()
     await waitFor(() => expect(off(button('Tell the reporter'))).toBeNull())
+  })
+})
+
+describe('"Already told them"', () => {
+  it('is a text button under the two, with its hint: "Marks this as told. Sends nothing."', () => {
+    show(live())
+    const told = button('Already told them')
+    expect(told.className).toMatch(/quiet/)
+    expect(told.className).not.toMatch(/btnPrimary/)
+    const hint = screen.getByText('Marks this as told. Sends nothing.')
+    expect(told.getAttribute('aria-describedby')).toBe(hint.id)
+    expect(button('Edit first').compareDocumentPosition(told) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('marks the round told and sends nothing: no reply, no line to the composer', async () => {
+    answer = () => ok({ handoff: told({ told_how: 'by_hand' }) })
+    const { onChanged, onUseLine } = show(live())
+    button('Already told them').focus()
+    fireEvent.click(button('Already told them'))
+    expect(await screen.findByText('Marked as told. Nothing was sent.')).toBe(screen.getByRole('status'))
+    expect(calls).toEqual([{ url: TOLD_URL, method: 'POST', body: { round: 1 }, credentials: 'same-origin', type: 'application/json' }])
+    expect(calls.filter(c => c.url === REPLY_URL)).toEqual([])
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1))
+    expect(onUseLine).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(panel())
+  })
+
+  it('a report that has moved on (409) shows the server\'s sentence', async () => {
+    answer = () => refused(409, 'This report has moved on. Reload it.')
+    const { onChanged } = show(live())
+    fireEvent.click(button('Already told them'))
+    expect(await screen.findByText('This report has moved on. Reload it.')).toBe(screen.getByRole('status'))
+    expect(onChanged).not.toHaveBeenCalled()
+  })
+
+  it('is offered only where the server allows it, and never on his own report', () => {
+    const { again } = show(live({ can: { ...NO_TAP, send: true, tell: true } }))
+    expect(noButton('Already told them')).toBeNull()
+    expect(screen.queryByText('Marks this as told. Sends nothing.')).toBeNull()
+    again(liveOwn({ can: { ...NO_TAP, send: true, close_self: true, mark_told: true } }))
+    expect(noButton('Already told them')).toBeNull()
+    again(merged({ can: { ...NO_TAP, mark_told: true } }))
+    expect(noButton('Already told them')).toBeNull()
+  })
+
+  it('afterwards the panel says it was marked, not that a reply went', () => {
+    show(told({ told_how: 'by_hand', report_open: true, can: { ...NO_TAP, send: true }, again_line: '' }))
+    expect(screen.getByText('Marked as told 2 hours ago.')).toBeInTheDocument()
+    expect(screen.queryByText(/Reporter told \d/)).toBeNull()
+    // it never closed the report, so nothing "is open again" and nobody "wrote back"
+    expect(document.querySelector('[data-again-line]')).toBeNull()
+    expect(button('Send to developers again')).toBeInTheDocument()
   })
 })
 
@@ -551,9 +824,9 @@ describe('reporter told', () => {
     expect(screen.queryByRole('heading')).toBeNull()
   })
 
-  it('open again: "They wrote back after the fix." and "Send to developers again"', async () => {
-    const { onChanged } = show(told({ report_open: true, can: { send: true, take_back: false, tell: false, close_self: false } }))
-    expect(screen.getByText('They wrote back after the fix.')).toBeInTheDocument()
+  it('open again because the member wrote: "They wrote back after the fix." and "Send to developers again"', async () => {
+    const { onChanged } = show(told({ report_open: true, again_line: 'They wrote back after the fix.', can: { ...NO_TAP, send: true } }))
+    expect(screen.getByText('They wrote back after the fix.').hasAttribute('data-again-line')).toBe(true)
     expect(screen.getByText(INCLUDED)).toBeInTheDocument()
     expect(screen.getAllByRole('button').map(b => b.textContent.trim())).toEqual(['Send to developers again'])
     fireEvent.click(button('Send to developers again'))
@@ -565,12 +838,33 @@ describe('reporter told', () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1))
   })
 
+  it('open again because the owner opened it: "It is open again.", never "They wrote back"', () => {
+    show(told({ report_open: true, again_line: 'It is open again.', can: { ...NO_TAP, send: true } }))
+    expect(screen.getByText('It is open again.').hasAttribute('data-again-line')).toBe(true)
+    expect(screen.queryByText('They wrote back after the fix.')).toBeNull()
+    expect(button('Send to developers again')).toBeInTheDocument()
+  })
+
+  it('which of the two it is, is the server\'s to say: a view with no line never claims the member wrote', () => {
+    const open = told({ report_open: true, can: { ...NO_TAP, send: true } })
+    delete open.again_line
+    const { again } = show(open)
+    expect(screen.getByText('It is open again.')).toBeInTheDocument()
+    expect(screen.queryByText('They wrote back after the fix.')).toBeNull()
+    // a line the server left empty on purpose says nothing
+    again({ ...open, again_line: '' })
+    expect(document.querySelector('[data-again-line]')).toBeNull()
+    // and a closed report says neither, whatever the line
+    again(told({ again_line: 'They wrote back after the fix.' }))
+    expect(document.querySelector('[data-again-line]')).toBeNull()
+  })
+
   it('his own report: "Closed as fixed 2 hours ago."; open again it says only that', () => {
-    const closed = told({ self: true, fixed_line: '', words_line: OWN_WORDS, steps: steps({ queued: minutesAgo(600), live: minutesAgo(300), told: minutesAgo(125) }, true) })
+    const closed = told({ self: true, fixed_line: '', words_line: OWN_WORDS, steps: steps({ queued: minutesAgo(600), picked: minutesAgo(590), merged: minutesAgo(400), live: minutesAgo(300), told: minutesAgo(125) }, true) })
     const { again } = show(closed)
     expect(screen.queryByText(/Reporter told/)).toBeNull()
     expect(screen.getByText('Closed as fixed 2 hours ago.')).toBeInTheDocument()
-    again({ ...closed, report_open: true, can: { send: true, take_back: false, tell: false, close_self: false } })
+    again({ ...closed, report_open: true, again_line: 'It is open again.', can: { ...NO_TAP, send: true } })
     expect(screen.queryByText('They wrote back after the fix.')).toBeNull()
     expect(screen.getByText('It is open again.')).toBeInTheDocument()
     expect(button('Send to developers again')).toBeInTheDocument()
@@ -584,15 +878,17 @@ describe('while a call is out', () => {
     const { onChanged } = show(live())
     fireEvent.click(button('Tell the reporter'))
     await waitFor(() => expect(calls).toHaveLength(1))
-    expect(screen.getAllByRole('button').map(off)).toEqual(['true', 'true'])
-    expect(screen.getAllByRole('button').map(b => b.disabled)).toEqual([false, false])
+    expect(screen.getAllByRole('button').map(off)).toEqual(['true', 'true', 'true'])
+    expect(screen.getAllByRole('button').map(b => b.disabled)).toEqual([false, false, false])
     expect(panel().getAttribute('aria-busy')).toBe('true')
+    // a second press, on any of them, posts nothing: the reporter is told once
     fireEvent.click(button('Tell the reporter'))
     fireEvent.click(button('Edit first'))
+    fireEvent.click(button('Already told them'))
     expect(calls).toHaveLength(1)
     await act(async () => { gate.resolve(ok({ ok: true })) })
     expect(await screen.findByText('Told. Closed as Fixed.')).toBeInTheDocument()
-    await waitFor(() => expect(screen.getAllByRole('button').map(off)).toEqual([null, null]))
+    await waitFor(() => expect(screen.getAllByRole('button').map(off)).toEqual([null, null, null]))
     expect(panel().getAttribute('aria-busy')).toBeNull()
     expect(onChanged).toHaveBeenCalledTimes(1)
   })
@@ -713,7 +1009,7 @@ describe('what a screen reader and a keyboard get', () => {
   })
 
   it('no button is ever natively disabled, in any state', () => {
-    for (const v of [view(), withheld(), own(), queued(), picked(), merged(), live(), liveOwn(), told({ report_open: true, can: { send: true } })]) {
+    for (const v of [view(), withheld(), own(), queued(), picked(), merged(), live(), liveOwn(), told({ report_open: true, can: { send: true } }), withheld({ deletion_line: DELETING })]) {
       const { unmount } = show(v)
       expect(screen.queryAllByRole('button').filter(b => b.disabled), v.state).toEqual([])
       expect(screen.queryAllByRole('button').filter(b => b.getAttribute('type') !== 'button'), v.state).toEqual([])
@@ -760,6 +1056,19 @@ describe('the stylesheet', () => {
 
   it('colours come from the Signature tokens: no colour is written out', () => {
     expect(CSS).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/)
+  })
+
+  it('a skipped step is grey with a broken bar: never the colour of a step that was done', () => {
+    expect(rule(CSS, '.stepSkipped')).toBe('border-top-style: dashed;')
+    expect(rule(mediaBlock('(max-width: 640px)'), '.stepSkipped')).toBe('border-left-style: dashed;')
+    // it sets no colour of its own: the label and the bar keep the grey of a step that was not reached
+    expect(CSS.match(/\.stepSkipped[^{]*\{[^}]*\}/g).join(' ')).not.toMatch(/(?:^|[;{\s])color:|border-(?:top|left)-color/)
+    expect(rule(CSS, '.stepLabel')).toMatch(/color: var\(--set-faint\)/)
+  })
+
+  it('the line above the block is a quiet hairline box, in tokens', () => {
+    expect(rule(CSS, '.deletion')).toMatch(/border: 1px solid var\(--set-edge\)/)
+    expect(rule(CSS, '.deletion')).toMatch(/color: var\(--set-bright\)/)
   })
 
   it('on a phone the steps run down the panel instead of across', () => {

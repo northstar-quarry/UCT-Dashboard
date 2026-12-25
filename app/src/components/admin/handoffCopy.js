@@ -65,6 +65,9 @@ export const NOTE_LABEL_OPTIONAL = 'Note for the developers (optional)'
 export const NOTE_LABEL = 'Note for the developers'
 export const NOTE_PLACEHOLDER = 'What to look at first'
 export const NOTE_HINT = 'Do not put the member’s name here.'
+/** Under the note whenever the member's words are withheld: the note must not carry them either. The server refuses
+ *  a note that repeats a run of what they wrote, and says so in its own sentence. */
+export const NOTE_HINT_WITHHELD = 'Use your own words. Do not paste what they wrote.'
 export const NOTE_MAX = 300
 /** From this many characters on, the form says how many of the 300 are used. */
 export const NOTE_COUNT_FROM = 250
@@ -72,14 +75,16 @@ export const noteCount = (length) => `${length} of ${NOTE_MAX}`
 /** A press on Send with no note, when one is required. */
 export const NOTE_NEEDED = 'Write what the developers need to know first.'
 
-/** Under the button, always: what the tap sends, and what it never does. */
-export const WHAT_IS_SENT = 'Sends the report’s number, words and page details to the developers’ queue, where a coding session reads them. Never the name, the address or the picture.'
-/** The same line for a member who has not agreed to AI features: their words stay here. */
-export const WHAT_IS_SENT_WITHHELD = 'Sends the report’s number, your note and page details to the developers’ queue, where a coding session reads them. Never the member’s words, the name, the address or the picture.'
+/** Under the button, always: what the tap sends, and what it never does. Masking is best effort, and it says so. */
+export const WHAT_IS_SENT = 'Sends the report’s number, their words and page details to the developers’ queue, where a coding session reads them. Their account name and email are masked where we find them. The picture never goes.'
+/** The same line when their words are withheld: they stay here. */
+export const WHAT_IS_SENT_WITHHELD = 'Sends the report’s number, your note and page details to the developers’ queue, where a coding session reads them. Their words and the picture never go.'
 
-/** Whose words go, said before the tap. The server writes the sentence; these stand in when a view names only the case. */
+/** Whose words go, said in every state (it can change after sending). The server writes the sentence; these stand in
+ *  when a view names only the case. The stand-in for "withheld" gives no reason: only the server knows why, and it
+ *  must never be said of a member that they have not agreed to something when that is not the reason. */
 export const WORDS_INCLUDED = 'Their words are included: this member has agreed to AI features.'
-export const WORDS_WITHHELD = 'Their words are NOT included: this member has not agreed to AI features. Write what the developers need to know.'
+export const WORDS_WITHHELD = 'Their words are not included. Write what the developers need to know, in your own words.'
 export function wordsLine(handoff) {
   const said = typeof handoff?.words_line === 'string' ? handoff.words_line.trim() : ''
   if (said) return said
@@ -100,10 +105,27 @@ export const FIXED_AND_LIVE = 'Fixed and live'
 export const TELL = 'Tell the reporter'
 export const EDIT_FIRST = 'Edit first'
 export const TELL_HINT = 'Sends this as your reply, emails the member and closes the report as Fixed.'
+/** The owner told them some other way (a call, a message elsewhere): mark it, send nothing. */
+export const ALREADY_TOLD = 'Already told them'
+export const ALREADY_TOLD_HINT = 'Marks this as told. Sends nothing.'
 export const CLOSE_SELF = 'Close as fixed'
-export const WROTE_BACK = 'They wrote back after the fix.'
-/** The owner's own report, open again after it was closed as fixed: nobody "wrote back". */
-export const OPEN_AGAIN_OWN = 'It is open again.'
+/** "Edit first" with an internal note half written in the box: the ready line is for the member and never joins a note. */
+export const EDIT_FIRST_NOTE_OPEN = 'Send or clear your internal note first.'
+/** A told report that is open again. The server says which it is (a view's again_line): "They wrote back after the
+ *  fix." only when the member wrote. This stands in when a view carries no line of its own, and claims nothing. */
+export const OPEN_AGAIN = 'It is open again.'
+export function againLine(handoff) {
+  if (typeof handoff?.again_line === 'string') return handoff.again_line.trim()
+  return OPEN_AGAIN
+}
+/** In the steps strip: an earlier step the server never stamped (a fix recorded on a brief nobody marked picked up). */
+export const SKIPPED = 'skipped'
+/** Where a step stands: 'now', 'done' (the server stamped it), 'skipped' (earlier, never stamped) or 'ahead'. */
+export function stepState(index, now, at) {
+  if (index === now) return 'now'
+  if (now < 0 || index > now) return 'ahead'
+  return at ? 'done' : 'skipped'
+}
 
 /** "Pull request 6301, commit 4f2a91c8d0". Whatever part is known; '' when neither is. */
 export function fixDetail(pr, commit) {
@@ -137,10 +159,11 @@ export function agoWords(stamp, now = Date.now()) {
   return said(Math.floor(hours / 24), 'day')
 }
 
-/** "Reporter told 2 hours ago." For the owner's own report: "Closed as fixed 2 hours ago." */
-export function toldLine(self, stamp, now = Date.now()) {
+/** "Reporter told 2 hours ago." For the owner's own report: "Closed as fixed 2 hours ago." Marked by hand with
+ *  "Already told them": "Marked as told 2 hours ago." (nothing was sent from here). */
+export function toldLine(self, stamp, now = Date.now(), how = '') {
   const ago = agoWords(stamp, now)
-  const lead = self === true ? 'Closed as fixed' : 'Reporter told'
+  const lead = self === true ? 'Closed as fixed' : how === 'by_hand' ? 'Marked as told' : 'Reporter told'
   return ago ? `${lead} ${ago}.` : `${lead}.`
 }
 
@@ -150,6 +173,7 @@ export const SAID = {
   sent: 'Sent to developers.',
   takenBack: 'Taken back.',
   told: 'Told. Closed as Fixed.',
+  markedTold: 'Marked as told. Nothing was sent.',
   closed: 'Closed as fixed.',
 }
 export const FAILED = 'That didn’t go through. Try again.'
@@ -159,3 +183,6 @@ export const FAILED = 'That didn’t go through. Try again.'
  * owner sends it, edits it or clears it. A member reads this, so it names no hand-off word but "our developers".
  */
 export const PREFILL = "We can see the problem and have passed it to our developers. We'll tell you here when it is fixed."
+/** The same for an idea: nothing is broken, and nothing is promised. */
+export const PREFILL_IDEA = "We have passed your idea to our developers. We'll tell you here when there is news."
+export const prefillFor = (kind) => (kind === 'idea' ? PREFILL_IDEA : PREFILL)

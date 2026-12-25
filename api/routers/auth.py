@@ -12,6 +12,7 @@ import re
 import sqlite3
 from datetime import datetime, timezone
 import functools
+import threading
 from typing import Annotated, Any, Literal, Optional
 import uuid
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, Depends, UploadFile
@@ -3599,9 +3600,10 @@ def admin_ticket_thread(ticket_id: str, user: dict = Depends(get_current_user)):
         thread["context"] = None
     # Release 5: where the hand-off to the developers stands, as the drawer prints it. A report that was never
     # sent has one too (state "none"): it says whose words would go, before the tap. Null only when it could
-    # not be read. The stored JSON is never sent.
+    # not be read. The stored JSON is never sent. ⛔ Not for the synthetic smoke account: it reads no hand-off
+    # view (and the hand-off's own routes answer it 403).
     try:
-        thread["handoff"] = support_handoff.view_for(ticket_id)
+        thread["handoff"] = support_handoff.view_for(ticket_id) if _is_real_admin(user) else None
     except Exception:
         thread["handoff"] = None
     return thread
@@ -3625,6 +3627,9 @@ class AdminReplyRequest(BaseModel):
     # Release 2: how the team closes it (auth_service.OUTCOMES). Any outcome closes the conversation. Fixed and
     # answered may go with no message; planned and not planned are for ideas and are sent with one line of why.
     outcome: Optional[str] = None
+    # Release 5 fix round: "Tell the reporter" sends the round of the hand-off the owner was looking at. With it,
+    # a reply that closes the report as fixed with words is sent ONCE for that round (_claim_told).
+    handoff_round: Optional[int] = None
 
 
 # A member hears about a reply by email: without it a reply sat unread until they happened to open Support again.
@@ -3684,6 +3689,63 @@ def _checked_outcome(outcome: str | None) -> str | None:
     return outcome
 
 
+# Release 5 fix round: one press that arrived twice (a double tap, a retry after a slow answer) is stored and
+# sent once. The same admin posting the same words on the same report within REPLY_REPEAT_S is answered with
+# the first message. The lock makes "look, then store" one step for two presses that land together; it is one
+# process's lock, which is what the web service is (the single-process note in CLAUDE.md).
+REPLY_REPEAT_S = 30
+_REPLY_STORE_LOCK = threading.Lock()
+
+
+def _same_reply_again(messages: list[dict], sender_id: str, text: str, role: str,
+                      now: datetime | None = None) -> dict | None:
+    """The message a press would store a second time, or None. A reply: the thread's newest message that is
+    not an internal note, when THIS admin sent it as a reply, it says the same words and it is under
+    REPLY_REPEAT_S old (a member who wrote in between makes the next reply a new one). A note: this admin's
+    newest note, on the same terms. The answer has the shape add_ticket_message gives."""
+    if role == "note":
+        seen = [m for m in messages if m.get("sender_role") == "note" and m.get("sender_id") == sender_id]
+    else:
+        seen = [m for m in messages if m.get("sender_role") != "note"]
+    last = seen[-1] if seen else None
+    if (not last or last.get("sender_role") != role or last.get("sender_id") != sender_id
+            or (last.get("message") or "") != support_notices.clean_typed(text)):
+        return None
+    try:
+        stamp = datetime.fromisoformat(str(last.get("created_at")).replace(" ", "T"))
+    except (TypeError, ValueError):
+        return None
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    age = ((now or datetime.now(timezone.utc)) - stamp).total_seconds()
+    if not -5 <= age < REPLY_REPEAT_S:
+        return None
+    return {"id": last.get("id"), "message": last.get("message"), "sender_role": role}
+
+
+def _claim_told(ticket_id: str, round_no: int, messages: list[dict], text: str, claim: dict) -> dict | None:
+    """The press on "Tell the reporter", for the round the owner pressed on. The hand-off is moved to told
+    FIRST, in one transaction (support_handoff.tell), so of two presses only one goes on to store the words
+    and send the email. None: this press is the one; claim["told_at"] is its stamp, which the route gives back
+    (support_handoff.untell) if the words cannot be stored after all. A dict: that round was told already,
+    and this is the first press's answer (its stored message when it is there): nothing is stored or sent.
+    409 when the hand-off is not live in that round any more."""
+    try:
+        handoff, moved = support_handoff.tell(ticket_id, round_no)
+    except support_handoff.HandoffConflict as refused:
+        raise HTTPException(409, refused.sentence)
+    except support_handoff.NotFound:
+        raise HTTPException(404, "Ticket not found")
+    if moved:
+        claim["told_at"] = (handoff or {}).get("told_at")
+        return None
+    said = support_notices.clean_typed(text)
+    for m in reversed(messages):
+        if m.get("sender_role") == "admin" and (m.get("message") or "") == said:
+            return {"id": m.get("id"), "message": m.get("message"), "sender_role": "admin"}
+    return {"ok": True, "status": "resolved", "outcome": "fixed"}
+
+
 @router.post("/admin/tickets/{ticket_id}/reply")
 def admin_ticket_reply(ticket_id: str, req: AdminReplyRequest, background: BackgroundTasks, user: dict = Depends(get_current_user)):
     """Admin-only: add an admin reply to a ticket, and email the member that we replied. With `outcome` it also
@@ -3693,8 +3755,28 @@ def admin_ticket_reply(ticket_id: str, req: AdminReplyRequest, background: Backg
     Release 5: this is the owner's "Tell the reporter". A reply that closes the report as fixed WITH words is
     always emailed, inside the ten minute quiet window too, and the email says Fixed (otherwise "on it" followed
     by "fixed" a few minutes later would email nothing). It also moves the report's hand-off to the developers
-    to "told" (_note_handoff_reply). This route stays the only place where an outcome becomes fixed with words."""
+    to "told" (_note_handoff_reply). This route stays the only place where an outcome becomes fixed with words.
+
+    Fix round: a press that arrives twice is stored and sent once (_same_reply_again for any reply or note;
+    _claim_told for "Tell the reporter", which names the hand-off's round)."""
     _require_admin(user)
+    claim: dict = {}
+    with _REPLY_STORE_LOCK:
+        try:
+            return _store_admin_reply(ticket_id, req, background, user, claim)
+        except BaseException:
+            # "Tell the reporter" had marked the hand-off told and the words were not stored: give it back, so
+            # the owner can press again. Once the words are stored the claim is cleared and this does nothing.
+            if claim.get("told_at"):
+                try:
+                    support_handoff.untell(ticket_id, claim["told_at"])
+                except Exception as e:  # noqa: BLE001
+                    print(f"[support] hand-off of {ticket_id[:8]} was not given back: {e}", file=sys.stderr)
+            raise
+
+
+def _store_admin_reply(ticket_id: str, req: AdminReplyRequest, background: BackgroundTasks, user: dict, claim: dict):
+    """admin_ticket_reply's work, run under its lock."""
     text = req.message.strip()
     outcome = None if req.note else _checked_outcome(req.outcome)      # a note ignores outcome
     if not text and outcome not in ("fixed", "answered"):
@@ -3703,12 +3785,20 @@ def admin_ticket_reply(ticket_id: str, req: AdminReplyRequest, background: Backg
     if not thread:
         raise HTTPException(404, "Ticket not found")
     t = thread["ticket"]
+    messages = thread.get("messages") or []
+    again = _same_reply_again(messages, user["id"], text, "note" if req.note else "admin") if text else None
+    if again:
+        return again            # the same words from the same admin a moment ago: nothing is stored or sent
     if req.note:
         result = add_ticket_message(ticket_id, user["id"], text, sender_role="note")
         log_activity(user["id"], "ticket_note_added", details=f"{ticket_id[:8]}")
         return result
     if outcome in IDEA_OUTCOMES and t.get("kind") != "idea":
         raise HTTPException(400, "That outcome is for ideas")
+    if req.handoff_round is not None and outcome == "fixed" and text:
+        first = _claim_told(ticket_id, req.handoff_round, messages, text, claim)
+        if first is not None:
+            return first        # that round was told already: the first press's answer, and nothing more
     if outcome:
         update_ticket_status(ticket_id, "resolved", resolved_by="admin", outcome=outcome,
                              outcome_reason=text if outcome in IDEA_OUTCOMES else None)
@@ -3730,6 +3820,7 @@ def admin_ticket_reply(ticket_id: str, req: AdminReplyRequest, background: Backg
         log_activity(user["id"], "ticket_closed", details=f"{ticket_id[:8]} as {outcome}")
         return {"ok": True, "status": "resolved", "outcome": outcome}
     result = add_ticket_message(ticket_id, user["id"], text, sender_role="admin")
+    claim.clear()               # the words are stored: the hand-off stays told whatever happens next
     # ⛔ The NUMBER, never the subject: a report's subject is the member's own first words, and account deletion
     # does not remove the team's activity lines. Without a number (a row no migration has numbered), its id.
     log_activity(user["id"], "ticket_replied", details=support_notices.number_tag(t.get("public_no")) or ticket_id)

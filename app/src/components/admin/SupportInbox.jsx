@@ -242,8 +242,11 @@ export function fillSavedReply(body, displayName) {
   return body.replace(/\{name\}/g, first)
 }
 
-/** What the open drawer watches a hand-off for: its state, its round, and whose words would go. */
-const handoffStamp = (h) => (h ? `${h.state}|${h.round}|${h.member_words}` : '')
+/** What the open drawer watches a hand-off for: its state, its round, whose words go, and each line the server says
+ *  about that (they change when a member withdraws, asks to delete their account, or writes back). */
+const handoffStamp = (h) => (h
+  ? [h.state, h.round, h.member_words, h.words_line, h.deletion_line, h.note_gone_line, h.again_line, h.told_how].join('|')
+  : '')
 
 async function postJSON(url, body) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -321,21 +324,29 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
   // A line the hand-off panel hands to the reply box.
   //   onlyIfEmpty   after "Send to developers": the holding reply, and only into an EMPTY reply box. Words the owner
   //                 is writing stay, and so does an internal note (the line is for the member, never for a note).
-  //   outcome       "Edit first": the ready line replaces the box and "Close as" is set, so "Send and close" sends it.
-  // Nothing is sent here: the owner sends it, edits it or clears it.
+  //   outcome       "Edit first": the ready line goes into the box and "Close as" is set, so "Send and close" sends it.
+  //                 A draft the owner has typed is NEVER replaced: the line is added under it, a blank line between
+  //                 (and not a second time if it is already there). An internal note that is half written is left
+  //                 alone and the answer is false: the line is for the member and must never join a note.
+  // Nothing is sent here: the owner sends it, edits it or clears it. Returns false when the box did not take it.
   const replyRef = useRef(null)
   const modeRef = useRef(mode)
   useEffect(() => { modeRef.current = mode }, [mode])
+  const textRef = useRef(text)
+  useEffect(() => { textRef.current = text }, [text])
   const takeLine = useCallback((line, { outcome: closeAs, onlyIfEmpty } = {}) => {
     if (!line) return
     if (onlyIfEmpty) {
       if (modeRef.current === 'reply') setText(prev => (prev.trim() ? prev : line))
       return
     }
+    const draft = textRef.current
+    if (modeRef.current !== 'reply' && draft.trim()) return false
     setMode('reply')
-    setText(line)
+    setText(!draft.trim() ? line : draft.includes(line) ? draft : `${draft.replace(/\s+$/, '')}\n\n${line}`)
     if (closeAs) setOutcome(closeAs)
     replyRef.current?.focus()
+    return true
   }, [])
   // After a hand-off tap that worked: this conversation is read again, then the list and its counts.
   const handoffChanged = useCallback(() => load(true).then(() => { onChanged?.() }), [load, onChanged])
@@ -465,7 +476,8 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
                 </dl>
               </details>
             )}
-            <HandoffPanel ticketId={ticketId} handoff={thread.handoff} onChanged={handoffChanged} onUseLine={takeLine} />
+            <HandoffPanel ticketId={ticketId} handoff={thread.handoff} kind={isIdea ? 'idea' : 'problem'}
+              onChanged={handoffChanged} onUseLine={takeLine} />
 
             <div className={s.controls}>
               <label className={s.control}>

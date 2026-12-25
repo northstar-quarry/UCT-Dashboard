@@ -3,8 +3,8 @@
 import { describe, it, expect } from 'vitest'
 import * as copy from './handoffCopy'
 import {
-  HANDOFF_STEPS, LAST_STEP_OWN, NOTE_COUNT_FROM, NOTE_MAX, SAID, STATE_LINE, WITH_DEVELOPERS_LABEL, agoWords, byHandLine,
-  fixDetail, handoffMark, isWithDevelopers, noteCount, stepsOf, toldLine, wordsLine,
+  HANDOFF_STEPS, LAST_STEP_OWN, NOTE_COUNT_FROM, NOTE_MAX, SAID, STATE_LINE, WITH_DEVELOPERS_LABEL, againLine, agoWords,
+  byHandLine, fixDetail, handoffMark, isWithDevelopers, noteCount, prefillFor, stepState, stepsOf, toldLine, wordsLine,
 } from './handoffCopy'
 
 const NOW = Date.parse('2026-12-24T12:00:00Z')
@@ -106,12 +106,34 @@ describe('the steps', () => {
     expect(stepsOf(null).map(st => st.at)).toEqual([null, null, null, null, null])
     expect(stepsOf(undefined).map(st => st.key)).toEqual(['queued', 'picked', 'merged', 'live', 'told'])
   })
+
+  it('a step is done only when the server stamped it: an earlier one with no stamp was skipped', () => {
+    const at = '2026-12-24T09:00:00Z'
+    // standing on the third step (index 2)
+    expect(stepState(2, 2, at)).toBe('now')
+    expect(stepState(2, 2, null)).toBe('now')
+    expect(stepState(0, 2, at)).toBe('done')
+    expect(stepState(1, 2, null)).toBe('skipped')
+    expect(stepState(1, 2, '')).toBe('skipped')
+    expect(stepState(1, 2, undefined)).toBe('skipped')
+    expect(stepState(3, 2, null)).toBe('ahead')
+    // a later step is ahead even if a stamp from an earlier round is still on it
+    expect(stepState(4, 2, at)).toBe('ahead')
+    // a state that is not one of the steps: nothing is done, nothing is skipped
+    expect([0, 1, 2, 3, 4].map(i => stepState(i, -1, i === 0 ? at : null))).toEqual(['ahead', 'ahead', 'ahead', 'ahead', 'ahead'])
+    expect(copy.SKIPPED).toBe('skipped')
+  })
 })
 
 describe('whose words go, said before the tap', () => {
   it('the two sentences, letter for letter', () => {
     expect(copy.WORDS_INCLUDED).toBe('Their words are included: this member has agreed to AI features.')
-    expect(copy.WORDS_WITHHELD).toBe('Their words are NOT included: this member has not agreed to AI features. Write what the developers need to know.')
+    expect(copy.WORDS_WITHHELD).toBe('Their words are not included. Write what the developers need to know, in your own words.')
+  })
+
+  it('the stand-in for withheld never gives a reason: only the server knows why', () => {
+    expect(copy.WORDS_WITHHELD).not.toMatch(/agreed|AI features/i)
+    expect(wordsLine({ member_words: 'withheld' })).not.toMatch(/agreed|AI features/i)
   })
 
   it('the server\'s own sentence is the one printed', () => {
@@ -143,13 +165,23 @@ describe('the panel\'s sentences', () => {
     expect(copy.NOTE_LABEL).toBe('Note for the developers')
     expect(copy.NOTE_PLACEHOLDER).toBe('What to look at first')
     expect(copy.NOTE_HINT).toBe('Do not put the member’s name here.')
+    expect(copy.NOTE_HINT_WITHHELD).toBe('Use your own words. Do not paste what they wrote.')
     expect(copy.NOTE_NEEDED).toBe('Write what the developers need to know first.')
     expect(NOTE_MAX).toBe(300)
   })
 
   it('what the tap sends: the words when they go, the note when they do not', () => {
-    expect(copy.WHAT_IS_SENT).toBe('Sends the report’s number, words and page details to the developers’ queue, where a coding session reads them. Never the name, the address or the picture.')
-    expect(copy.WHAT_IS_SENT_WITHHELD).toBe('Sends the report’s number, your note and page details to the developers’ queue, where a coding session reads them. Never the member’s words, the name, the address or the picture.')
+    expect(copy.WHAT_IS_SENT).toBe('Sends the report’s number, their words and page details to the developers’ queue, where a coding session reads them. Their account name and email are masked where we find them. The picture never goes.')
+    expect(copy.WHAT_IS_SENT_WITHHELD).toBe('Sends the report’s number, your note and page details to the developers’ queue, where a coding session reads them. Their words and the picture never go.')
+  })
+
+  it('neither sentence promises that a name or an address never goes: masking is best effort', () => {
+    for (const text of [copy.WHAT_IS_SENT, copy.WHAT_IS_SENT_WITHHELD]) {
+      expect(text, text).not.toMatch(/never the name|the address/i)
+    }
+    expect(copy.WHAT_IS_SENT).toMatch(/masked where we find them/)
+    // with the words withheld nothing of theirs goes, so nothing is said about masking
+    expect(copy.WHAT_IS_SENT_WITHHELD).not.toMatch(/masked/)
   })
 
   it('the count under the note starts near the limit', () => {
@@ -169,17 +201,40 @@ describe('the panel\'s sentences', () => {
     expect(copy.EDIT_FIRST).toBe('Edit first')
     expect(copy.TELL_HINT).toBe('Sends this as your reply, emails the member and closes the report as Fixed.')
     expect(copy.CLOSE_SELF).toBe('Close as fixed')
-    expect(copy.WROTE_BACK).toBe('They wrote back after the fix.')
-    expect(copy.OPEN_AGAIN_OWN).toBe('It is open again.')
+    expect(copy.ALREADY_TOLD).toBe('Already told them')
+    expect(copy.ALREADY_TOLD_HINT).toBe('Marks this as told. Sends nothing.')
+    expect(copy.EDIT_FIRST_NOTE_OPEN).toBe('Send or clear your internal note first.')
+    expect(copy.OPEN_AGAIN).toBe('It is open again.')
+  })
+
+  it('a told report that is open again: the server says whether the member wrote back', () => {
+    expect(againLine({ again_line: 'They wrote back after the fix.' })).toBe('They wrote back after the fix.')
+    expect(againLine({ again_line: ' It is open again. ' })).toBe('It is open again.')
+    // the server said nothing on purpose (marked told by hand, never closed): nothing is said
+    expect(againLine({ again_line: '' })).toBe('')
+    // a view with no line of its own: the sentence that claims nothing. "They wrote back" is never guessed here.
+    expect(againLine({})).toBe('It is open again.')
+    expect(againLine({ again_line: 7, self: false })).toBe('It is open again.')
+    expect(againLine(null)).toBe('It is open again.')
+    expect(Object.values(copy).filter(v => typeof v === 'string' && /wrote back/i.test(v))).toEqual([])
   })
 
   it('what each tap says when it worked, and the one line for a tap that did not', () => {
-    expect(SAID).toEqual({ sent: 'Sent to developers.', takenBack: 'Taken back.', told: 'Told. Closed as Fixed.', closed: 'Closed as fixed.' })
+    expect(SAID).toEqual({
+      sent: 'Sent to developers.', takenBack: 'Taken back.', told: 'Told. Closed as Fixed.',
+      markedTold: 'Marked as told. Nothing was sent.', closed: 'Closed as fixed.',
+    })
     expect(copy.FAILED).toBe('That didn’t go through. Try again.')
   })
 
-  it('the holding reply that fills an empty reply box', () => {
+  it('the holding reply that fills an empty reply box, and its own for an idea', () => {
     expect(copy.PREFILL).toBe("We can see the problem and have passed it to our developers. We'll tell you here when it is fixed.")
+    expect(copy.PREFILL_IDEA).toBe("We have passed your idea to our developers. We'll tell you here when there is news.")
+    expect(prefillFor('idea')).toBe(copy.PREFILL_IDEA)
+    expect(prefillFor('problem')).toBe(copy.PREFILL)
+    expect(prefillFor(undefined)).toBe(copy.PREFILL)
+    // an idea is not a problem, and nothing is promised about it
+    expect(copy.PREFILL_IDEA).not.toMatch(/problem|fixed/i)
   })
 
   it('no sentence has a dash for a pause, an emoji, or a word the support screens do not use', () => {
@@ -191,7 +246,8 @@ describe('the panel\'s sentences', () => {
     }
     Object.values(copy).forEach(walk)
     ;['queued', 'picked', 'merged', 'live'].forEach(st => [true, false].forEach(own => strings.push(handoffMark(st, own).text)))
-    strings.push(fixDetail(6301, '4f2a91c8d0'), byHandLine('by_hand', 'a data repair'), byHandLine('by_hand', ''), toldLine(false, '2026-12-24T10:00:00Z', NOW), toldLine(true, null, NOW))
+    strings.push(fixDetail(6301, '4f2a91c8d0'), byHandLine('by_hand', 'a data repair'), byHandLine('by_hand', ''), toldLine(false, '2026-12-24T10:00:00Z', NOW), toldLine(true, null, NOW),
+      toldLine(false, '2026-12-24T10:00:00Z', NOW, 'by_hand'))
     expect(strings.length).toBeGreaterThan(40)
     for (const text of strings) {
       expect(text, text).not.toMatch(DASH)
@@ -258,5 +314,13 @@ describe('how long ago, in whole words', () => {
   it('with no stamp it still says what happened', () => {
     expect(toldLine(false, null, NOW)).toBe('Reporter told.')
     expect(toldLine(true, undefined, NOW)).toBe('Closed as fixed.')
+  })
+
+  it('marked told by hand it says so: nothing was sent from here', () => {
+    expect(toldLine(false, '2026-12-24T10:00:00Z', NOW, 'by_hand')).toBe('Marked as told 2 hours ago.')
+    expect(toldLine(false, null, NOW, 'by_hand')).toBe('Marked as told.')
+    expect(toldLine(false, '2026-12-24T10:00:00Z', NOW, 'reply')).toBe('Reporter told 2 hours ago.')
+    // his own report is closed, never "told", however it was marked
+    expect(toldLine(true, '2026-12-24T10:00:00Z', NOW, 'by_hand')).toBe('Closed as fixed 2 hours ago.')
   })
 })

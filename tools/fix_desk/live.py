@@ -11,6 +11,15 @@ each of its two services is serving. A fix is live when every service that needs
 git and the site are asked through tools/live_check.py (git, is_ancestor, has_commit, touches, http_get), the
 same helpers the "is everything live?" report uses. Nothing here sends the credential anywhere: the two site
 questions are public pages.
+
+The site answers for TWO services, the pages and the web server. A fix can also change files that another
+service deploys (flow-worker, bars-api, the stream edge, the worker and so on), and nothing here can ask those
+what they run. So "served" is accepted as proof only when every file the fix changed is on the pages' or the web
+server's deploy list and on no other service's, or is a test or a doc (elsewhere()). Anything else is named,
+the tool exits 2, and the session checks that service and says why with --by-hand. The deploy lists are read
+from the repository at the fix commit: each service's manifest (build.watchPatterns), and for flow-worker the
+header of its entry file, the list tools/flow_worker_watch_coverage.py reads. A list that cannot be read is a
+refusal, never a guess.
 """
 from __future__ import annotations
 
@@ -19,9 +28,9 @@ import re
 import time
 from typing import Any, Callable, Optional
 
-from tools import live_check
+from tools import flow_worker_watch_coverage, live_check
 from tools.fix_desk import briefs
-from tools.fix_desk.client import ref_of
+from tools.fix_desk.client import DeskError, ref_of
 
 HAS, NOTHING, WAITS = "has", "nothing", "waits"
 #: key, the Railway service, its manifest (where its watch patterns live), and the verb that goes with the key.
@@ -29,6 +38,27 @@ SERVICES = (
     ("pages", "web-front", "front/service.json", "serve"),
     ("server", "web", "railway.web.json", "serves"),
 )
+#: The other services whose manifest records a deploy list (build.watchPatterns): (service, manifest).
+LISTED = (
+    ("bars-api", "railway.bars.json"),
+    ("edge", "railway.edge.json"),
+    ("stream-ingest", "railway.ingest.json"),
+    ("pine-runtime", "services/pine_runtime/railway.json"),
+    ("trade-exchange-news-receiver", "services/trade_exchange_news_receiver/railway.json"),
+)
+#: flow-worker deploys by hand; its list is the header of its entry file.
+FLOW_WORKER = "flow-worker"
+#: Services whose manifest records no list (they deploy by hand, or are built from their own folder). The
+#: repository says nothing about which shared files they run, so only their own files count as theirs.
+UNLISTED = (
+    ("worker", ("api/worker_main.py", "railway.json")),
+    ("econ-ingest", ("api/econ_main.py", "railway.econ.json")),
+    ("chart-renderer", ("services/chart_renderer/**",)),
+    ("trade-exchange-news-staging-web", ("services/trade_exchange_news_staging_web/**",)),
+)
+#: Files that deploy nowhere: tests and docs.
+NOWHERE = ("tests/**", "docs/**", ".github/**", "**/*.md")
+NO_LIST = ""                # the "service" of a file that is on nobody's list and is not a test or a doc
 NOT_ON_MASTER = "That commit is not on master yet. Record the fix after the pull request is merged."
 FILES_SHOWN = 6
 _SHA = re.compile(r"[0-9a-f]{7,40}")
@@ -121,6 +151,59 @@ def check(commit: str, site: dict) -> list[dict]:
     return rows
 
 
+def changed_by(commit: str) -> list[str]:
+    """Every file the fix commit changed, against its first parent (a squash merge and a merge commit both read
+    right that way)."""
+    try:
+        listed = live_check.git("diff", "--name-only", commit + "^1", commit)
+    except live_check.SourceError:
+        raise CantCheck(f"git could not list the files commit {live_check.short(commit)} changed") from None
+    return [name.strip() for name in listed.splitlines() if name.strip()]
+
+
+def flow_worker_list(commit: str) -> list[str]:
+    """flow-worker's deploy list as it was at the fix commit: the header of its entry file."""
+    entry = flow_worker_watch_coverage.ENTRY
+    try:
+        source = live_check.git("show", f"{commit}:{entry}")
+    except live_check.SourceError:
+        raise CantCheck(f"{entry} could not be read at commit {live_check.short(commit)}") from None
+    found = flow_worker_watch_coverage._WATCH_RE.search(source)
+    names = [name.strip() for name in found.group(1).split(",") if name.strip()] if found else []
+    if not names:
+        raise CantCheck(f"flow-worker's deploy list could not be read from {entry} at commit "
+                        f"{live_check.short(commit)}")
+    return [f"api/{name}.py" for name in names] + list(flow_worker_watch_coverage._EXTRA_WATCHED)
+
+
+def elsewhere(commit: str, files: list[str]) -> list[tuple[str, list[str]]]:
+    """The files of the fix that the pages and the web server cannot prove: [(service, its files)], in the order
+    the services are listed here, and last (NO_LIST, files) for a file that is on nobody's list and is not a
+    test or a doc. Empty when "served" is proof enough. Raises CantCheck when a list cannot be read."""
+    ours: set = set()
+    for _key, _service, manifest, _verb in SERVICES:
+        ours.update(live_check.touches(files, patterns_at(commit, manifest)))
+    out, theirs = [], set()
+    lists = [(service, patterns_at(commit, manifest)) for service, manifest in LISTED]
+    lists.append((FLOW_WORKER, flow_worker_list(commit)))
+    lists += [(service, list(own)) for service, own in UNLISTED]
+    for service, patterns in lists:
+        hits = live_check.touches(files, patterns)
+        if hits:
+            out.append((service, hits))
+            theirs.update(hits)
+    nowhere = set(live_check.touches(files, list(NOWHERE)))
+    unknown = [name for name in files if name not in ours and name not in theirs and name not in nowhere]
+    if unknown:
+        out.append((NO_LIST, unknown))
+    return out
+
+
+def _named(files: list[str]) -> str:
+    more = f" (and {len(files) - FILES_SHOWN} more)" if len(files) > FILES_SHOWN else ""
+    return ", ".join(files[:FILES_SHOWN]) + more
+
+
 def outcome(rows: list[dict]) -> str:
     """"live" when every service has the fix or needs nothing and at least one has it; "neither" when no
     service needs it (it cannot be proved here); "not yet" otherwise."""
@@ -142,16 +225,27 @@ def line(row: dict) -> str:
     return head + "not yet. Waits for " + ", ".join(files[:FILES_SHOWN]) + more
 
 
-def run(client: Any, no: int, *, base: str, root: Any, by_hand: str = "", do_fetch: bool = True,
+def run(client: Any, no: int, *, base: str, root: Any, door: str, by_hand: str = "", do_fetch: bool = True,
         say: Callable[[str], None] = print) -> int:
     """Prove one fix is live, mark it, and delete its private brief. 0 marked live · 1 not live (nothing was
-    changed) · 2 could not be checked."""
+    changed) · 2 could not be checked, or the pages and the server cannot prove it. root is this site's folder
+    in the private folder and door is the site's name in a folder's marker."""
     ref = ref_of(no)
-    brief = client.brief(no)
+    try:
+        brief = client.brief(no)
+    except DeskError as gone:
+        if gone.status == 404 and briefs.remove(root, ref, door):      # the server no longer sends this brief
+            say(f"Removed the private brief for {ref}: it is no longer with the developers.")
+        raise
     state = brief.get("state")
     if state != "merged":
         say(f"{ref} is {_STATE_WORDS.get(state, 'not merged')}, not merged. Nothing was changed.")
+        if state in ("queued", "picked"):
+            briefs.refresh(root, door, no, brief)       # what this PC holds is what the server sends now
+        elif briefs.remove(root, ref, door):
+            say(f"Removed the private brief for {ref}.")
         return 1
+    briefs.refresh(root, door, no, brief)
     commit = _sha(brief.get("commit"))
     if not commit:
         raise CantCheck(f"{ref} has no fix commit recorded")
@@ -175,11 +269,22 @@ def run(client: Any, no: int, *, base: str, root: Any, by_hand: str = "", do_fet
         say(f'If it is live another way (another service, a data repair), run: live {ref} --by-hand "why".')
         say("Nothing was changed.")
         return 1
-    how = "served" if result == "live" else "by_hand"
+    # The pages and the server have it. That proves the fix only when they are the ones that deploy it.
+    others = elsewhere(commit, changed_by(commit)) if result == "live" else []
+    if others and not why:
+        say(f"{ref}: this fix also changed files the pages and the server do not prove:")
+        for service, files in others:
+            say(f"  {service or 'on no deploy list'}: {_named(files)}")
+        services = [service for service, _files in others if service]
+        where = briefs._and(services) if services else "where those files run"
+        say(f'Check {where} by hand, then run: live {ref} --by-hand "why".')
+        say("Nothing was changed.")
+        return 2
+    how = "served" if result == "live" and not others else "by_hand"
     client.live(no, site["pages"], site["server"], how, why if how == "by_hand" else "")
     # Only now, with the server's yes in hand, does the private brief go.
     then = "closes it" if brief.get("self") is True else "decides when the reporter is told"
     say(f'{ref} is marked live{" by hand" if how == "by_hand" else ""}. The owner sees "Fixed and live" and {then}.')
-    if briefs.remove(root, ref):
+    if briefs.remove(root, ref, door):
         say(f"Removed the private brief for {ref}.")
     return 0
