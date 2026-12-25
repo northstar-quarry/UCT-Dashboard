@@ -367,6 +367,9 @@ GATE_READ_PATHS = (
     # FAMILIES, what a part of an ask names that a program declares (studies by name included): a change here CAN
     # change a suite result. Exact path.
     "api/services/ask_part_evidence.py",
+    # READ BY app/src/components/chart/engine/__tests__/enumerationSites.test.js (#6479, 2026-12-25), which reads
+    # VALUES, the words of a Screener rule in a member's own words: a change here CAN change a suite result. Exact path.
+    "api/services/screener/own_rules.py",
     # READ BY app/src/components/chart/engine/jsLaneRankedTable.test.js and jsLaneChartPatterns.test.js (2026-12-16),
     # which run the worked examples the writer is handed: a change to an example CAN change a suite result. Exact path.
     "api/data/js_capability_examples.json",
