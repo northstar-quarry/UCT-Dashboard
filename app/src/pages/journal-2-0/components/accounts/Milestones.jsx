@@ -1,7 +1,7 @@
 /**
  * Milestones — return-percentage badges. Derived from current vs
  * starting balance; no storage. The badge for the next-unhit milestone
- * shows progress; hit milestones are gold; future milestones are dim.
+ * shows progress; hit milestones are filled; future milestones are dim.
  */
 
 import UIcon from '../../../../components/ui/UIcon'
@@ -14,7 +14,7 @@ export default function Milestones({ totalReturn = 0 }) {
   return (
     <section className={styles.section}>
       <div className={styles.header}>
-        <span className={styles.dot}><UIcon name="star-fill" size={14} /></span>
+        <span className={styles.dot}><UIcon name="star-fill" size={14} gold={false} /></span>
         <h3 className={styles.title}>Milestones</h3>
         <span className={styles.current}>
           Current: <strong>{pct >= 0 ? '+' : ''}{pct.toFixed(1)}%</strong>
@@ -35,7 +35,7 @@ export default function Milestones({ totalReturn = 0 }) {
               className={`${styles.tier} ${hit ? styles.tierHit : ''} ${nextUnhit ? styles.tierActive : ''}`}
             >
               <span className={styles.badge}>
-                {hit ? <UIcon name="check" size={13} /> : `${tier}%`}
+                {hit ? <UIcon name="check" size={13} gold={false} /> : `${tier}%`}
               </span>
               <span className={styles.tierLabel}>
                 {tier}% return

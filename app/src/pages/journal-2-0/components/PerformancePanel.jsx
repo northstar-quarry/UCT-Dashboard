@@ -30,12 +30,12 @@ function fmtPct(v) {
   return `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`
 }
 
-function Stat({ label, value, tone }) {
+function Stat({ label, value, tone, isPrivate }) {
   const color = tone === 'pos' ? GREEN : tone === 'neg' ? RED : 'var(--text-bright)'
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.5 }}>{label}</span>
-      <span style={{ fontSize: 14, fontWeight: 600, color }}>{value}</span>
+      <span style={{ fontSize: 14, fontWeight: 600, color }} data-private={isPrivate || undefined}>{value}</span>
     </div>
   )
 }
@@ -63,7 +63,7 @@ export default function PerformancePanel({ accountId, account }) {
   if (isLoading || !data) return <div style={{ opacity: 0.6, padding: 16 }}>Loading performance…</div>
 
   const headVal = data[active.field]
-  const headline = active.kind === 'money' ? moneySigned(headVal) : fmtPct(headVal)
+  const headline = active.kind === 'money' ? /* privacy: headline renders in a data-private element */ moneySigned(headVal) : fmtPct(headVal)
   const headColor = (headVal ?? 0) >= 0 ? GREEN : RED
 
   const series = data.equitySeries || []
@@ -81,8 +81,8 @@ export default function PerformancePanel({ accountId, account }) {
     grid: { left: 56, right: 16, top: 16, bottom: 28 },
     textStyle: { fontFamily: CHART_FONT_FAMILY },
     xAxis: { type: 'category', data: series.map((p) => p.date), boundaryGap: false },
-    yAxis: { type: 'value', scale: true, axisLabel: { formatter: (v) => money(v) } },
-    tooltip: { trigger: 'axis', valueFormatter: (v) => money(v) },
+    yAxis: { type: 'value', scale: true, axisLabel: { formatter: (v) => /* privacy: chart axis; the chart is blurred (data-private-chart) */ money(v) } },
+    tooltip: { trigger: 'axis', valueFormatter: (v) => /* privacy: chart tooltip; the chart is blurred, pointer-events off */ money(v) },
     series: [{
       type: 'line', smooth: true, showSymbol: false,
       data: series.map((p) => p.value),
@@ -94,9 +94,10 @@ export default function PerformancePanel({ accountId, account }) {
 
   const btn = (activeIt) => ({
     padding: '4px 10px', fontSize: 12, fontWeight: 600, borderRadius: 6, cursor: 'pointer',
-    border: activeIt ? `1px solid ${GOLD}` : '1px solid var(--border, #333)',
-    background: activeIt ? 'rgba(201,168,76,0.12)' : 'transparent',
-    color: activeIt ? GOLD : 'var(--text-muted)',
+    border: `1px solid ${activeIt ? 'transparent' : 'var(--border, #333)'}`,
+    background: activeIt ? 'color-mix(in srgb, var(--text) 14%, transparent)' : 'transparent',
+    boxShadow: activeIt ? 'inset 0 -2px 0 var(--ut-gold)' : 'none',
+    color: activeIt ? 'var(--text-bright)' : 'var(--text-muted)',
   })
 
   return (
@@ -128,34 +129,34 @@ export default function PerformancePanel({ accountId, account }) {
       </div>
 
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
-        <span style={{ fontSize: 30, fontWeight: 700, color: headColor }}>{headline}</span>
+        <span style={{ fontSize: 30, fontWeight: 700, color: headColor }} data-private={active.kind === 'money' || undefined}>{headline}</span>
         <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{active.label} · {period}</span>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 12 }}>
-        <Stat label="$ P&L" value={moneySigned(data.dollarPnl)} tone={data.dollarPnl >= 0 ? 'pos' : 'neg'} />
-        <Stat label="Net Deposits" value={money(data.netDeposits)} />
-        <Stat label="Net Withdrawals" value={money(Math.abs(data.netWithdrawals || 0))} />
-        <Stat label="Dividends" value={money(data.dividends)} />
-        <Stat label="Interest" value={moneySigned(data.interest)} tone={data.interest < 0 ? 'neg' : undefined} />
-        <Stat label="Fees" value={moneySigned(data.fees)} tone={data.fees < 0 ? 'neg' : undefined} />
+        <Stat isPrivate label="$ P&L" value={moneySigned(data.dollarPnl)} tone={data.dollarPnl >= 0 ? 'pos' : 'neg'} />
+        <Stat isPrivate label="Net deposits" value={money(data.netDeposits)} />
+        <Stat isPrivate label="Net withdrawals" value={money(Math.abs(data.netWithdrawals || 0))} />
+        <Stat isPrivate label="Dividends" value={money(data.dividends)} />
+        <Stat isPrivate label="Interest" value={moneySigned(data.interest)} tone={data.interest < 0 ? 'neg' : undefined} />
+        <Stat isPrivate label="Fees" value={moneySigned(data.fees)} tone={data.fees < 0 ? 'neg' : undefined} />
       </div>
 
       {account && (account.brokerBuyingPower != null || brokerCash != null) && (
         <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap',
                       paddingTop: 4, borderTop: '1px solid var(--border, #2a2a2a)' }}>
           {account.brokerBuyingPower != null && (
-            <Stat label="Buying Power" value={money(account.brokerBuyingPower)} />
+            <Stat isPrivate label="Buying power" value={money(account.brokerBuyingPower)} />
           )}
-          <Stat
-            label="Margin Used"
+          <Stat isPrivate
+            label="Margin used"
             value={money(brokerCash < 0 ? -brokerCash : 0)}
             tone={brokerCash < 0 ? 'neg' : undefined}
           />
         </div>
       )}
 
-      <ReactECharts option={option} style={{ height: 240 }} />
+      <div data-private-chart><ReactECharts option={option} style={{ height: 240 }} /></div>
 
       <div>
         {(data.flows || []).length === 0 ? (
@@ -192,7 +193,7 @@ export default function PerformancePanel({ accountId, account }) {
                     <tr key={i} style={{ borderTop: '1px solid var(--border, #2a2a2a)' }}>
                       <td style={{ padding: '5px 8px', color: 'var(--text-muted)' }}>{f.date}</td>
                       <td style={{ padding: '5px 8px', textTransform: 'capitalize' }}>{f.type}</td>
-                      <td style={{ padding: '5px 8px', textAlign: 'right', color: f.amount >= 0 ? GREEN : RED }}>
+                      <td data-private style={{ padding: '5px 8px', textAlign: 'right', color: f.amount >= 0 ? GREEN : RED }}>
                         {moneySigned(f.amount)}
                       </td>
                     </tr>

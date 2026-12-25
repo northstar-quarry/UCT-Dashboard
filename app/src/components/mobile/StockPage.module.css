@@ -12,6 +12,8 @@
 .sessionPrice { font-family: var(--font-mono); color: var(--text-heading); }
 .up { color: var(--m-up-ink, var(--success-ink)); }
 .down { color: var(--m-down-ink, var(--danger-ink)); }
+/* Unchanged (it rounds to 0.00): grey, never green (quoteFormat.quoteTone). */
+.flat { color: var(--text-muted); }
 
 .ranges {
   display: grid; grid-template-columns: repeat(8, minmax(0, 1fr));

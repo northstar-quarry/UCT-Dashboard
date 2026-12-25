@@ -3,8 +3,8 @@
 // ⭐⭐ W6-U1 CAPTURED (#4836): the three receiver probes graded on every bar with the runtime pane on.
 // get-float U03 and get-int U04 (the script's `get` beats the built-in) MATCH. pick-int U08 (an `array<int>` runs the
 // `array<float>` overload) is pinned in `runtime/__tests__/w6U1Receivers.test.js` where the receiver is typed; on the
-// probe's own spelling (`ai = array.from(1, 2)`, two overloads) this lane does not yet type the slot's elements, so it
-// stays refused by name (`runtime:udt-method`) and is graded INCONCLUSIVE, never a wrong value.
+// probe's own spelling (`ai = array.from(1, 2)`, two overloads) the run types the slot's elements since engine 135,
+// and every bar matches too.
 import { describe, it, expect, vi, beforeAll } from 'vitest'
 import path from 'node:path'
 
@@ -17,7 +17,7 @@ const { __allowEveryRuntimeScriptForTests } = await import('../../runtimeKill')
 
 describe('W6-U1 receivers, every bar', () => {
   beforeAll(() => { __permitRuntimePaneForTests(); __allowEveryRuntimeScriptForTests() })
-  for (const [f, want] of [['get-float', 'MATCH'], ['get-int', 'MATCH'], ['pick-int', 'INCONCLUSIVE']]) {
+  for (const [f, want] of [['get-float', 'MATCH'], ['get-int', 'MATCH'], ['pick-int', 'MATCH']]) {
     it(`vw-w6-receivers-${f}: ${want}`, () => {
       const run = runHarness([path.join(REPO, `tests/fixtures/vendor/harness/vw-w6-receivers-${f}-spy-1d-2026-12-11.json`)])
       const r = run.results[0]

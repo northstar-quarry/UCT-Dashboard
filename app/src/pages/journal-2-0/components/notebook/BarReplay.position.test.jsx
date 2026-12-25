@@ -11,28 +11,16 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import BarReplay from './BarReplay'
 
-const data = vi.hoisted(() => ({ setData: [] }))
-vi.mock('lightweight-charts', () => ({
-  createChart: () => ({
-    addSeries: () => ({
-      setData: (rows) => data.setData.push(rows.length), update: () => {},
-      createPriceLine: () => ({}), removePriceLine: () => {},
-    }),
-    timeScale: () => ({ setVisibleRange: () => {} }),
-    remove: () => {},
-  }),
-  createSeriesMarkers: () => ({ setMarkers: () => {} }),
-  CandlestickSeries: {},
-  LineStyle: { Dashed: 2 },
-  ColorType: { Solid: 'solid' },
-}))
+// The chart (the member's main chart, ReplayChart.jsx) as a stand-in that keeps what it is handed.
+const chart = vi.hoisted(() => ({ props: null, all: [] }))
+vi.mock('./ReplayChart', () => ({ default: (props) => { chart.props = props; chart.all.push(props); return <div data-testid="replay-chart" /> } }))
 
 const day = (t, c) => ({ t, o: c, h: c + 1, l: c - 1, c })
 const BARS = [day('2026-03-10', 100), day('2026-03-11', 101), day('2026-03-12', 102), day('2026-03-13', 96), day('2026-03-16', 98)]
 const START = 3
 
 beforeEach(() => {
-  data.setData.length = 0
+  chart.props = null
   global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ bars: BARS }) }))
 })
 
@@ -45,8 +33,10 @@ describe('the replay position', () => {
     expect(await screen.findByText(`at ${START}`)).toBeInTheDocument()
     expect(seen.length).toBeGreaterThan(0)              // control: the caller's status was asked at all
     expect(seen.filter((i) => i !== START)).toEqual([])  // never at 0 (or anywhere else) before positioned
-    expect(data.setData.at(-1)).toBe(START)              // the chart shows the revealed bars, not a blank
+    await screen.findByTestId('replay-chart')
+    expect(chart.props.bars).toEqual(BARS.slice(0, START))   // the chart shows the revealed bars, not a blank
     fireEvent.click(screen.getByRole('button', { name: 'Step forward one bar' }))
     expect(await screen.findByText(`at ${START + 1}`)).toBeInTheDocument()
+    expect(chart.props.bars).toEqual(BARS.slice(0, START + 1))
   })
 })

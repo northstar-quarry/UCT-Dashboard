@@ -166,12 +166,14 @@ def ingest_all(*, limit: int = 500, dry_run: bool = False,
     dry_run writes nothing (no wisdom.db rows), mirroring every other source's contract."""
     from api.services.wisdom.core import store
 
-    tweets = official_tweets(limit=limit)
+    # `limit` bounds the NEW tweets of one run. It used to cut the whole list, oldest first: with 628 stored, every run
+    # looked at the same 500 old ones and never at the newest 128 (2026-12-23).
+    found = official_tweets()
+    with store.read() as conn:
+        tracked = {r[0] for r in conn.execute("SELECT tweet_id FROM wisdom_twitter_tweets WHERE segment_id IS NOT NULL")}
+    tweets = [t for t in found if str(t["id"]) not in tracked][:limit]
     if dry_run:
-        with store.read() as conn:
-            tracked = {r[0] for r in conn.execute("SELECT tweet_id FROM wisdom_twitter_tweets")}
-        new = [t for t in tweets if str(t["id"]) not in tracked]
-        return {"seen": len(tweets), "would_write": len(new), "dry_run": True}
+        return {"seen": len(found), "would_write": len(tweets), "dry_run": True}
     now_iso = timeutil.iso_et(timeutil.now_et())
     written = 0
     errors: list[dict] = []
@@ -186,4 +188,4 @@ def ingest_all(*, limit: int = 500, dry_run: bool = False,
                 written += 1
                 if log:
                     log(f"twitter {tweet['author_handle']} {tweet['id']} written")
-    return {"seen": len(tweets), "written": written, "errors": errors, "dry_run": False}
+    return {"seen": len(found), "written": written, "errors": errors, "dry_run": False}

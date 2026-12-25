@@ -38,10 +38,13 @@ describe('a name declared in a block that skips bars, read at a loop counter', (
   it.each([['fed by a mutable', 'a = x * 1'], ['a plain formula', 'a = close * 2 - open'], ['a typed formula', 'float a = close * 2 - open']])('%s: right, or refused by name', (_, first) => {
     for (const opts of [{}, { objectsInRun: true }]) rightOrRefused(answer(block(first), opts), held(third, 0, () => 2))
   })
-  it.each([['fed by a mutable', 'a = x * 1'], ['a plain formula', 'a = close * 2 - open']])('declared inside the loop itself, %s: refused by name', (_, first) => {
+  it.each([['fed by a mutable', 'a = x * 1'], ['a plain formula', 'a = close * 2 - open']])('declared inside the loop itself, %s: right (engine 149, `hist-check-299`), or refused by name', (_, first) => {
     for (const opts of [{}, { objectsInRun: true }]) {
-      expect(answer(`if bar_index % 3 == 0\n    for k = 0 to 2\n        ${first}\n        s := s + nz(a[k])\n`, opts)).toMatch(/^runtime:/)
+      rightOrRefused(answer(`if bar_index % 3 == 0\n    for k = 0 to 2\n        ${first}\n        s := s + nz(a[k])\n`, opts), held(third, 0, () => 2))
     }
+  })
+  it('… and the one fed by a mutable is right', () => {
+    expect(answer('if bar_index % 3 == 0\n    for k = 0 to 2\n        a = x * 1\n        s := s + nz(a[k])\n', { objectsInRun: true })).toEqual(held(third, 0, () => 2))
   })
   it.each([['fed by a mutable', 'x * 1'], ['a plain formula', 'close * 2 - open']])('in a function the block calls, %s: right, or refused by name', (_, value) => {
     const fn = `f(v) =>\n    a = v * 1\n    t = 0.0\n    for k = 0 to 2\n        t := t + nz(a[k])\n    t\nif bar_index % 3 == 0\n    s := f(${value})\n`

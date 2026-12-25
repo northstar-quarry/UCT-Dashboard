@@ -1,7 +1,7 @@
 /**
  * LogTradeButton — P0-18 regression coverage.
  *
- * The header "+ Log Trade" button is the single most discoverable entry
+ * The header "+ Log trade" button is the single most discoverable entry
  * point to AddPositionModal in the whole product. Its handleCreatePosition
  * used to discard the position-creation response instead of returning it,
  * so AddPositionModal's own thesis-link step (which needs created.id) was
@@ -90,5 +90,15 @@ describe('LogTradeButton — handleCreatePosition (P0-18 fix)', () => {
     await waitFor(() => expect(mutateSpy).toHaveBeenCalled())
     await waitFor(() => expect(navigateSpy).toHaveBeenCalledWith('/journal/trades?seg=open'))
     expect(await screen.findByText(/Logged NVDA long position/i)).toBeInTheDocument()
+  })
+
+  it('on a board it stays where the member is, and refreshes every number on it', async () => {
+    render(<MemoryRouter><LogTradeButton stay /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: /log trade/i }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /open position/i }))
+    fireEvent.click(await screen.findByTestId('stub-save-position'))
+    await waitFor(() => expect(mutateSpy).toHaveBeenCalled())
+    expect(mutateSpy.mock.calls.some(([match]) => typeof match === 'function' && match(['/api/j2/analytics/board', '[]']))).toBe(true)
+    expect(navigateSpy).not.toHaveBeenCalled()
   })
 })

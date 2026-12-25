@@ -1,0 +1,59 @@
+/* Top-bar option E (owner 2026-12-21): the mode title and its two-row menu. Colours come from the
+   same Signature / menu tokens as the rest of the top row. */
+.root { position: relative; display: inline-flex; align-items: center; flex: 0 0 auto; }
+
+.title {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: 26px; padding: 0 6px; border: none; border-radius: 6px; background: transparent;
+  font: 600 14px var(--font-sans);
+  color: var(--signature-page-bright, var(--signature-bright));
+  cursor: pointer; white-space: nowrap;
+}
+.title > svg { color: var(--signature-page-dim, var(--signature-dim)); }
+.title:hover, .title[aria-expanded='true'] { background: color-mix(in srgb, var(--signature-page-bright, var(--signature-bright)) 6%, transparent); }
+.title:focus-visible { outline: 2px solid color-mix(in srgb, var(--signature-page-bright, var(--signature-bright)) 40%, transparent); outline-offset: 1px; }
+.titleText { white-space: nowrap; }
+
+.menu {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 60;
+  width: 320px; padding: 6px;
+  display: flex; flex-direction: column; gap: 2px;
+  border-radius: 10px;
+  background: var(--menu-bg, #1b1c20);
+  border: 1px solid var(--menu-border, #383b41);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+  font-family: var(--font-sans);
+  outline: none;
+}
+
+.opt {
+  display: flex; align-items: flex-start; gap: 12px;
+  width: 100%; padding: 10px; border: none; border-radius: 8px; background: transparent;
+  text-align: left; cursor: pointer; font-family: inherit;
+}
+.opt:hover, .opt:focus-visible { background: var(--menu-hover, color-mix(in srgb, var(--text-bright) 7%, transparent)); outline: none; }
+
+.optIcon {
+  flex: 0 0 auto; width: 30px; height: 30px; border-radius: 7px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--menu-border, #383b41);
+  color: var(--menu-text-muted, var(--text-muted));
+}
+.optOn .optIcon { border-color: color-mix(in srgb, var(--menu-text-strong, var(--text-bright)) 22%, transparent); color: var(--menu-text-strong, var(--text-bright)); } /* Quiet Pro: no gold */
+
+.optText { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.optName { font-size: 13px; font-weight: 600; color: var(--menu-text-strong, var(--text-bright)); }
+.optDesc { font-size: 12px; line-height: 1.4; color: var(--menu-text-muted, var(--text-muted)); }
+.optCheck { flex: 0 0 auto; align-self: center; color: var(--menu-text, var(--text)); }
+.titleIcon { display: inline-flex; color: var(--signature-page-dim, var(--signature-dim)); } /* Quiet Pro: grey, never gold */
+
+/* Owner 2026-12-23 ("maybe we can make this menu smaller? it feels huge"): a compact two-row menu like the bar's other
+   menus. One 32 px line per mode: plain icon (no boxed tile), name, a short dim hint, the ✓. */
+.menu { width: 236px; padding: 4px; gap: 1px; border-radius: 9px; }
+.opt { align-items: center; gap: 9px; height: 32px; padding: 0 10px; border-radius: 6px; }
+.optIcon { width: 16px; height: 16px; border: 0; border-radius: 0; }
+.optOn .optIcon { color: var(--menu-text-strong, var(--text-bright)); }
+.optName { flex: 0 0 auto; font-size: 13px; font-weight: 500; }
+.optOn .optName { font-weight: 600; }
+.optDesc { flex: 1 1 auto; min-width: 0; font-size: 12px; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.optCheck { color: var(--ut-green-bright, #34d17c); }

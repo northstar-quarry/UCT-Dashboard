@@ -186,9 +186,16 @@ export default function AnalystRatingsTab({ sym }) {
           <div className={styles.ct} data-testid="pt-title">Price target (USD)</div>
           <div className={styles.statRow}>
             <div>
-              <div className={styles.muted}>Consensus</div>
+              <div className={styles.muted}>{pt.consensus != null ? 'Average' : 'Middle target'}</div>
               <div className={styles.statBig}>{fmtUsd(ptMid)}</div>
             </div>
+            {/* One stray target moves an average: O read $77 with a $187 among its targets and $62 in the middle (2026-12-24). */}
+            {pt.median != null && pt.consensus != null && (
+              <div>
+                <div className={styles.muted}>Middle target</div>
+                <div>{fmtUsd(pt.median)}</div>
+              </div>
+            )}
             <div>
               <div className={styles.muted}>Range</div>
               <div>{fmtUsd(pt.low)} – {fmtUsd(pt.high)}</div>

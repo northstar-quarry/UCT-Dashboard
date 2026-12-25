@@ -24,6 +24,7 @@ import UIcon from '../../../../components/ui/UIcon'
 import ConfidenceStat from '../analytics/ConfidenceStat'
 import useVerdictScorecard from '../../hooks/useVerdictScorecard'
 import styles from './VerdictScorecard.module.css'
+import { fmtSignedDollar } from '../../lib/calendar'
 
 const CONF_MIN = 10
 
@@ -38,10 +39,7 @@ const VERDICT_META = {
 // Match the sibling insights sections' formatters so units read consistently.
 const fmtPct = (v) => `${(v * 100).toFixed(0)}%`
 const fmtR = (v) => (v === 0 ? '0R' : `${v > 0 ? '+' : ''}${v.toFixed(2)}R`)
-const fmtDollar = (v) => {
-  if (v === 0) return '$0'
-  return `${v > 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`
-}
+const fmtDollar = (v) => fmtSignedDollar(v || 0)
 
 // GO/HOLD carry `taken`; SKIP carries `overridden` ("took it anyway").
 function bucketFor(row) {
@@ -84,7 +82,7 @@ export default function VerdictScorecard({ accountId, apiParams }) {
         <UIcon name="scale" size={26} className={styles.pitchGlyph} />
         <h4 className={styles.pitchTitle}>See if you listen to Compass</h4>
         <p className={styles.pitchText}>
-          Run a pre-trade verdict on Add Position and this scorecard comes alive —
+          Run a pre-trade verdict on Add position and this scorecard comes alive —
           it tracks how your GO, HOLD, and SKIP calls actually played out, and
           catches the SKIPs you overrode and lost on.
         </p>
@@ -108,7 +106,7 @@ export default function VerdictScorecard({ accountId, apiParams }) {
           <UIcon name="warning" size={16} className={styles.headlineGlyph} />
           <span className={styles.headlineText}>
             You overrode Compass's SKIP {headline.n} time{headline.n === 1 ? '' : 's'} — and
-            lost {headline.losses || 0} of the {headline.decisive || 0} you took to a decision ({fmtDollar(headline.netPnl || 0)}).
+            lost {headline.losses || 0} of the {headline.decisive || 0} you took to a decision (<span data-private>{fmtDollar(headline.netPnl || 0)}</span>).
           </span>
         </div>
       )}
@@ -155,7 +153,7 @@ function VerdictRow({ row }) {
         </div>
 
         <div className={styles.rowStat}>
-          <ConfidenceStat value={wr} n={n} min={CONF_MIN} format={fmtPct} label="Win Rate" />
+          <ConfidenceStat value={wr} n={n} min={CONF_MIN} format={fmtPct} label="Win rate" />
         </div>
       </div>
 
@@ -165,7 +163,7 @@ function VerdictRow({ row }) {
         </span>
         <span className={styles.secStat}>Avg R {b.avgR != null ? fmtR(b.avgR) : '—'}</span>
         <span className={styles.secStat}>
-          Net P&amp;L {b.netPnl != null ? fmtDollar(b.netPnl) : '—'}
+          Net P&amp;L <span data-private>{b.netPnl != null ? fmtDollar(b.netPnl) : '—'}</span>
         </span>
         {isSkip && (row.obeyed || 0) > 0 && (
           <span className={styles.obeyed}>

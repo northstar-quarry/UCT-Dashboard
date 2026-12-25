@@ -148,7 +148,7 @@ const rowsFor = (k) => {
 }
 // ⛔ A FRESH SYMBOL PER RUN: SWR is not re-evaluated by `vi.resetModules` (a node_modules dependency), so a read a
 // previous run left out (never answered) would be JOINED by the next run's reader under the same key, not asked.
-const BARS = { AAA: rowsFor(1), BBB: rowsFor(2), CCC: rowsFor(2), DDD: rowsFor(2), EEE: rowsFor(2), FFF: rowsFor(2), GGG: rowsFor(2) }
+const BARS = { AAA: rowsFor(1), BBB: rowsFor(2), CCC: rowsFor(2), HHH: rowsFor(2), DDD: rowsFor(2), EEE: rowsFor(2), FFF: rowsFor(2), GGG: rowsFor(2) }
 const FIRST_BAR = BARS.BBB[0].t   // 2021-01-04
 // The owner's layout (2026-11-20): four moving averages and volume, the default IPO marker, earnings on, news on,
 // the watermark's company / sector / industry / theme lines and its logo.
@@ -339,6 +339,24 @@ describe('the pane\'s next-earnings date (StableStockChart) rides a channel', ()
     const sc1 = S.scRenders
     await act(async () => { view.rerender(<M.StableStockChart sym="GGG" tf="D" backgroundWarm={false} settingsOverride={SETTINGS} onSettingsPersist={noop} alwaysShowLegend={false} nextEarningsHint="2026-12-03" />) })
     expect(S.scRenders - sc1).toBeGreaterThan(0)
+    cleanup()
+  }, 60000)
+})
+
+describe('a host\'s own name for the symbol (a coin, a delisted company)', () => {
+  it('that changes after the chart was drawn is on the watermark at once, not at the next full pass', async () => {
+    S.hold = false
+    S.draw = { wm: null, badges: {}, nextEarn: undefined, markers: null, logo: undefined }
+    stubNetwork({})
+    const M = await loadChart()
+    const SETTINGS = settings()
+    const el = (name) => <M.StockChart sym="HHH" tf="D" backgroundWarm={false} settingsOverride={SETTINGS} onSettingsPersist={noop} alwaysShowLegend watermarkName={name} />
+    const view = render(el('Coin One'))
+    await wait(1500)
+    expect(S.draw.wm).toContain('Coin One')
+    await act(async () => { view.rerender(el('Coin Two')) })
+    expect(S.draw.wm).toContain('Coin Two')
+    expect(S.draw.wm).not.toContain('Coin One')
     cleanup()
   }, 60000)
 })

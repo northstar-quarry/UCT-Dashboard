@@ -1,0 +1,30 @@
+//@version=6
+indicator("Hist Check 66")
+type R
+    int id
+    float v
+line_(array<R> a) =>
+    float n = 0
+    for r in a
+        n := n * 10 + r.id
+    n
+make() =>
+    array<R> a = array.new<R>()
+    a.push(R.new(1, 5))
+    a.push(R.new(2, 3))
+    a.push(R.new(3, 5))
+    a.push(R.new(4, na))
+    a.push(R.new(5, 3))
+    a.push(R.new(6, 9))
+    a.push(R.new(7, na))
+    a.push(R.new(8, 5))
+    a
+x = make()
+x.sort(order.ascending, sort_field = "v")
+plot(line_(x), "a1")
+y = make()
+y.sort(order.descending, sort_field = "v")
+plot(line_(y), "a2")
+z = make()
+z.sort(sort_field = "v")
+plot(line_(z), "a3")

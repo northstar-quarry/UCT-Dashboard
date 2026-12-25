@@ -321,7 +321,7 @@ describe('member-facing column descriptions', () => {
     for (const key of ['next_ex_div_date', 'days_to_ex_div']) expect(descFor(key), key).toMatch(/never no dividend|never that the stock pays no dividend/)
     for (const key of ['eps_rev_up_30d', 'eps_rev_down_30d', 'eps_rev_net_30d']) {
       expect(descFor(key), key).toMatch(/as EEHSC counts it/)
-      expect(descFor(key), key).toMatch(/S&P 500 plus any stock a member opened EEH for/)
+      expect(descFor(key), key).toMatch(/S&P 500, the most-traded companies and any stock a member opened EEH for/)
     }
     expect(COLUMN_DEFS.iv_rank.fmt(87.4)).toBe('87')
     expect(COLUMN_DEFS.iv_percentile.fmt(null)).toBe('—')

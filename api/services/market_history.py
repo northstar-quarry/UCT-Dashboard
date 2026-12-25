@@ -94,6 +94,7 @@ def _blank_state() -> dict:
         "first_stage": None,  # set once the running build has published its first stage (or ended)
         "lag": None,          # (evening, tries) while the closes stop short of the evening they were built for
         "loaded": False,
+        "disk_seen": None,    # (mtime_ns, size) of the disk copy last read or written here (another process may write one)
         "last_build": None,   # {started, seconds, outcome, symbols_read, ...} for the log and the debug read
     }
 
@@ -420,6 +421,8 @@ def _save_disk() -> None:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fh.write(blob)
             os.replace(tmp, path)
+            with _lock:
+                _state["disk_seen"] = _disk_sig()
         except Exception:
             try:
                 os.remove(tmp)
@@ -454,15 +457,44 @@ def _load_disk() -> Optional[dict]:
     return {"answer": ans, "built_for": built_for, "built_at": min(float(doc.get("built_at") or 0.0), time.time())}
 
 
+def _disk_sig() -> Optional[tuple[int, int]]:
+    path = _disk_path()
+    try:
+        st = os.stat(path) if path else None
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size) if st else None
+
+
+def _reread_if_changed() -> None:
+    """Take the answer another web process built (`WEB_WORKERS`; the rule of `held_build._reread_if_changed`):
+    one `os.stat`, and only an answer built LATER than the one held here replaces it. Never raises."""
+    sig = _disk_sig()                    # taken BEFORE the read: a write during it is seen next time
+    with _lock:
+        if sig is None or sig == _state["disk_seen"]:
+            return
+    doc = _load_disk()
+    with _lock:
+        _state["disk_seen"] = sig
+        held = _state["answer"]
+        if doc and (held is None or held.get("status") != "ok" or doc["built_at"] > (_state["built_at"] or 0.0)):
+            _state.update(doc)
+            _state.update({"lag": None, "retry_at": 0.0})
+
+
 def _ensure_loaded() -> None:
     with _lock:
-        if _state["loaded"]:
-            return
+        loaded = _state["loaded"]
+    if loaded:
+        _reread_if_changed()
+        return
+    sig = _disk_sig()
     doc = _load_disk()
     with _lock:
         if _state["loaded"]:
             return
         _state["loaded"] = True
+        _state["disk_seen"] = sig
         if doc and _state["answer"] is None:
             _state.update(doc)
 

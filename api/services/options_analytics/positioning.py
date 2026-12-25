@@ -393,7 +393,7 @@ def _atm_iv(sym: str, expiration: str = "") -> Optional[dict]:
     none is named): mean of the call and put IV at the strike closest to spot, from the member
     chain (`polygon_options.get_chain`)."""
     from api.services import polygon_options
-    c = polygon_options.get_chain(sym, expiration=expiration, strikes_around_spot=2)
+    c = polygon_options.standard_chain(sym, expiration=expiration, strikes_around_spot=2)
     if not isinstance(c, dict) or c.get("error") or not c.get("spot"):
         return None
     spot = float(c["spot"])

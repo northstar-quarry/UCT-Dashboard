@@ -961,11 +961,20 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       return false
     },
     /** (2026-12-09) The newest as-of session ('YYYY-MM-DD') any held MAIN timeframe file holds, or null (none held):
-     *  what the leader compares with the build it expects (successor.js). */
+     *  what the leader compares with the build it expects (successor.js). ⭐ (2026-12-23, review of #6190 F2) D counts
+     *  only when no other main file is held: an evening D (api/services/ffseed_dfirst.py) is as of the session while
+     *  every other pack is of the session before, and counting it would end the 3-minute look for the night's build at
+     *  the evening D. (Not the oldest file: a timeframe the newest build refused stays held, older, and the look would
+     *  then never end.) */
     heldAsof() {
       let m = null
-      for (const [slot, L] of live) if (!isSideSlot(slot) && L.asofMax && (m == null || L.asofMax > m)) m = L.asofMax
-      return m
+      let d = null
+      for (const [slot, L] of live) {
+        if (isSideSlot(slot) || !L.asofMax) continue
+        if (slot === 'D') d = L.asofMax
+        else if (m == null || L.asofMax > m) m = L.asofMax
+      }
+      return m ?? d
     },
     /**
      * Is a generation of `slot` held that NO LONGER passes the split guard today (every read of it answers 'split')?
@@ -1068,7 +1077,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         if (x && !ext) continue
         const e = x ? manifest?.ext?.[tfOfSlot(slot)] : manifest?.tfs?.[slot]
         if (!e || (x && !manifest?.tfs?.[tfOfSlot(slot)])) continue
-        if (!_isCurrent(live.get(slot), { ...e, build: manifest.build })) out.push(slot)
+        // (2026-12-23) an entry naming its OWN build (an evening D, api/services/ffseed_dfirst.py) is judged at it, as
+        // `_entryAt` hands it to the ingest: never "due" forever beside a manifest of the build before
+        if (!_isCurrent(live.get(slot), { build: manifest.build, ...e })) out.push(slot)
       }
       return out
     },
@@ -1253,7 +1264,14 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     // A manifest with no `splits` field at all leaves it undefined: its packs stay on the engine's list, as before.
     // (DUAL-PUBLISH) a version 1 entry kept beside a version 2 one (v2Overlay): its urls against the manifest's too
     const v1 = e.v1 && typeof e.v1 === 'object' ? _entryAt(manifest, e.v1, tf, base) : undefined
-    return { build: manifest.build, ...e, tf, url, delta, splits: manifest?.splits, v1 }
+    // (2026-12-23) THE CHAIN (`_chainStep`): its steps' urls against the manifest's too, each step its own build
+    const chain = Array.isArray(e.chain)
+      ? e.chain.filter((s) => s && typeof s === 'object' && !Array.isArray(s.chain)).map((s) => _entryAt(manifest, s, tf, base))
+      : undefined
+    // (2026-12-23) an entry naming its OWN build may carry its own split list (an evening D: the next session's list,
+    // while the manifest's is the held build's); otherwise the manifest's, as before
+    const splits = e.build !== undefined && e.build !== manifest?.build && Object.prototype.hasOwnProperty.call(e, 'splits') ? e.splits : manifest?.splits
+    return { build: manifest.build, ...e, tf, url, delta, splits, v1, chain }
   }
   /** What an ingest answers, as a caller reads it: an ext slot's result names its timeframe and says `ext`. */
   const _pub = (r) => (r && isExtSlot(r.tf) ? { ...r, tf: tfOfSlot(r.tf), ext: true } : r)
@@ -1329,6 +1347,19 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     if (!cur) return 'no-base'
     // exactly the build it applies to, by the marker AND by the file's own trailer
     if (cur.build !== d.base || (cur.index.build != null && cur.index.build !== d.base)) return 'other-base'
+    return null
+  }
+
+  /** THE CHAIN's step for `entry` on the held generation `cur` (see _ingestOnce), or null: only when the entry's own delta
+   *  is refused as 'other-base', and a step of the SAME timeframe, of exactly the build that delta is from, offers a delta
+   *  this engine can apply to `cur` (_deltaRefusal null). A step carries no chain of its own (one hop). */
+  function _chainStep(entry, cur) {
+    if (!cur || !Array.isArray(entry?.chain) || !entry.delta || _deltaRefusal(entry, cur) !== 'other-base') return null
+    for (const s of entry.chain) {
+      if (!s || typeof s !== 'object' || s.chain != null || String(s.tf) !== String(entry.tf)) continue
+      if (s.build !== entry.delta.base || s.build === entry.build || s.delta == null) continue
+      if (_deltaRefusal(s, cur) === null) return s
+    }
     return null
   }
 
@@ -1513,6 +1544,17 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     await api.open()
     const cur = live.get(tf)
     if (_isCurrent(cur, entry)) { await _noteProven(tf, cur, entry); await _noteSplits(tf, cur, entry); return { tf, status: 'current', build: cur.build, via: cur.via ?? 'full' } }
+    // ⭐ (2026-12-23) THE CHAIN: the night's D delta is from the EVENING build (api/services/ffseed_dfirst.py); a device still on
+    // the build before takes the evening entry first, by ITS delta, then this one by its own. One step, never a full pack
+    // of the step: a step whose delta cannot apply here is not taken, and the entry goes on as before (its full pack).
+    const step = _chainStep(entry, cur)
+    if (step) {
+      const s = await _ingestOnce(step, { ...opts, deltaOnly: true })
+      if (s?.status === 'ingested' && live.get(tf)?.build === step.build) {
+        const r = await _ingestOnce({ ...entry, chain: undefined }, opts)
+        return r?.status === 'ingested' ? { ...r, chain: step.build } : r
+      }
+    }
     // ⛔ AN EXT PACK ONLY BESIDE ITS TIMEFRAME'S MAIN PACK OF THE SAME BUILD: never before it, never instead of it
     if (isExtSlot(tf) && live.get(tfOfSlot(tf))?.build !== entry.build) return { tf, status: 'waits-main', build: entry.build }
     if (api.ingestBlocked(tf)) await _recheckRoom()    // P5: a record whose room is back goes
@@ -1559,6 +1601,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         }
       }
     }
+    // (2026-12-23) a CHAIN step (_ingestOnce) is taken by its delta or not at all: never its full pack
+    if (opts.deltaOnly) return { tf, status: 'not-taken', delta: why ?? 'no-delta' }
     let r
     try { r = await _ingest(entry, opts) } catch (e) {
       // a quota refusal anywhere in the download (its .prog / .ok files included) is "no room" too, never a loop

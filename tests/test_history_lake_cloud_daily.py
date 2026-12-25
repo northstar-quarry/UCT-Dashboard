@@ -554,3 +554,30 @@ def test_put_digests_counts_missing_and_refused_digests_and_never_raises(tmp_pat
     assert st.put_digests(tmp_path, ["2026-12-17", "2026-12-18", "2026-12-21"], log=lines.append) == 1
     assert lines == ["[lake-digest] 1 day digests sent, 2 missing or failed"]
     assert list(s3.objects) == [f"{PREFIX}state/digests/2026-12-18.json.gz"]
+
+
+def test_the_runner_applies_the_pcs_proven_plan_from_its_identity_reference(world, monkeypatch):
+    """(review of #6233, F5) run() cuts what the PC's publish cuts: publish.proven_plans with the mode and liquid
+    ranking of the PC's identity reference (cloud_daily.identity_plans), never the events' plan alone."""
+    tmp_path, raw, r2, vend = world
+    seen = []
+    real = CD.identity_plans
+    monkeypatch.setattr(CD, "identity_plans", lambda *a, **k: seen.append(a[2]) or real(*a, **k))
+    assert _run(tmp_path, r2, vend) == CD.EXIT_OK
+    assert len(seen) == 1 and seen[0] is not None
+
+
+def test_a_proven_reference_from_other_holder_or_keep_files_skips_the_run_and_writes_nothing(world):
+    """(review of #6291, F2) A PROVEN identity reference whose holder / keep hashes are not this checkout's (or that
+    has none: a PC on #6233's code) publishes NOTHING: no pack, no index, no ledger. A matching one publishes."""
+    tmp_path, raw, r2, vend = world
+    st = CD.lake_state.LakeState(r2, "bkt", PREFIX)
+    st.put_ref(CD.publish.IDENTITY_REF, json.dumps({"mode": "1", "liquid": {}}).encode(), "pc")
+    before = dict(r2.objects)
+    code = _run(tmp_path, r2, vend)
+    assert code in (CD.EXIT_OK, CD.EXIT_BEHIND)                 # the lag check's answer, never a publish
+    written = {k for k in r2.objects if r2.objects.get(k) != before.get(k)} - {f"{PREFIX}state/lease.json"}
+    assert written == set(), sorted(written)[:5]
+    st.put_ref(CD.publish.IDENTITY_REF, CD.publish.identity_ref("1", {}), "pc")
+    assert _run(tmp_path, r2, vend) == CD.EXIT_OK
+    assert any("/v1/index/" in k and r2.objects.get(k) != before.get(k) for k in r2.objects)

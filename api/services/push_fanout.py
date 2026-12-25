@@ -7,8 +7,9 @@ iOS app program PR-8 (website-build-spec section 2). Every alert producer that u
 
 BEHAVIOUR
 =========
-* `APP_PUSH_ENABLED` unset, or neither APNs nor FCM configured: EXACTLY today's path. The call is handed to
-  `web_push.dispatch` with the same arguments, so nothing changes for browser members.
+* `APP_PUSH_ENABLED` unset, or neither APNs nor FCM configured: the call is handed to `web_push.dispatch` with
+  the same arguments and the category, so browser push answers to the member's switch for that kind
+  (`app_push.category_on`; every kind but Community is on until the member turns it off).
 * Armed and configured: one job on `app_push`'s executor that
     1. loads the member's phones and sends through APNs (iPhone) or FCM (Android)
        (`app_push.send_to_user`: platform, category, quiet hours and Time Sensitive decided there);
@@ -62,7 +63,8 @@ def _job(user_id, title, body, url, tag, category, apns_cfg, fcm_cfg=None, actio
                 report["deduped"] = fresh
                 payload = web_push.build_payload(title, body, url, tag)
                 report["web"] = web_push.send_to_user(
-                    user_id, payload, vcfg, exclude=is_apple_web_push if fresh else None)
+                    user_id, payload, vcfg, exclude=is_apple_web_push if fresh else None,
+                    category=app_push.category_of(category))
     except Exception as e:
         _logger.warning("push fan-out: web leg failed (%s)", type(e).__name__)
     return report
@@ -79,13 +81,16 @@ def dispatch(user_id, title: str, body: str, url: Optional[str] = None,
     web push is exactly what it was. None (every caller before lane N) = no buttons."""
     try:
         from api.services import app_push, web_push
+        # The member's switch for this kind (`category`) holds browser push too (Lane E2): one set of switches,
+        # Settings > Notifications on every surface, decides every push leg.
+        cat = app_push.category_of(category)
         if not app_push.is_enabled():
-            return web_push.dispatch(user_id, title, body, url=url, tag=tag)
+            return web_push.dispatch(user_id, title, body, url=url, tag=tag, category=cat)
         if not user_id:
             return False
         cfg, fcm_cfg = app_push.senders()
         if cfg is None and fcm_cfg is None:
-            return web_push.dispatch(user_id, title, body, url=url, tag=tag)
+            return web_push.dispatch(user_id, title, body, url=url, tag=tag, category=cat)
         app_push._get_executor().submit(_job, user_id, title, body, url, tag, category, cfg, fcm_cfg, actions)
         return True
     except Exception as e:

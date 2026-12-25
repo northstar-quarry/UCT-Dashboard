@@ -44,8 +44,8 @@ const BAR_COORDS = new Set(BAR_COORD_PROPS)
 // (fallback 50, ceiling 500, per family) with tests since R0.2 and was imported
 // by nothing — parked on the reachability allowlist with an expiry that had
 // passed. This is the seam it was built for.
-import { POOL_LIMITS, resolveCapacity, collectsAbove } from './objectPool'
-import { writeCell, spanned, MERGED_HEAD_REWRITE, MERGED_HEAD_REWRITE_SENTENCE } from './objectCells.js'
+import { POOL_LIMITS, resolveCapacity, collectsAbove, lastBarShift, COUNT_AT_CAP_FAMILIES, HISTORY_SETTLES_AT } from './objectPool'
+import { writeCell, spanned } from './objectCells.js'
 import { NOT_SHOWN, notShownSentence, partlyNotComputableSentence, stoppedRunSentence, STOPPED_KEY, RUNTIME_UNKNOWN_KEY } from './ast/objectLoss.js'
 // ⭐ A GUARD THAT READS OBJECT STATE (`{v:'bool'|'cmp'|'cross'|'get'|'size'}`, see
 // `LIVE_GUARD_KINDS`) is combined with `interpret`'s OWN operator table and its
@@ -164,7 +164,7 @@ export function formatNumberWhy(n, fmt) {
  * is WITHHELD (`pineTextFormat.js::formatPatternedNumber`, F3).
  */
 export function formatNumber(n, fmt) {
-  if (!Number.isFinite(n)) return 'NaN'
+  if (!Number.isFinite(n)) return fmt === 'percent' ? 'NaN%' : 'NaN' // (`hist-check-40` row 2)
   if (typeof fmt !== 'string' || !fmt) {
     // ⭐⭐ C43 — Pine's default is TEN DECIMALS, trailing zeros trimmed
     // (`#.##########`), MEASURED on `vw-int-array-avg-spy-1d-2026-09-30` and
@@ -347,9 +347,6 @@ export function beginObjects(program, ctx) {
   const live = new Map()
   /** table instanceId → Map<"col,row", props> — cells are addressed, not listed */
   const cells = new Map()
-  /** ⭐ DIV-3 r1 — the guards a cell write named (`objectCells.writeCell`); each
-   *  withholds the table family whole at the end, by name. */
-  const cellGuards = new Set()
   const regs = new Map((program.regs || []).map((r) => [r.id, null]))
   /** ⭐ C14 — scalars only getters write (`program.nums`), written in op order.
    *  ⛔ Where a getter can be answered exactly is the CONVERTER's ruling
@@ -366,6 +363,8 @@ export function beginObjects(program, ctx) {
   // (`slots`; `vw-forin-collections` Z01: `array.size(array.new_label(3))` is 3).
   const colls = new Map((program.colls || []).map((c) => [c.id, Array(c.slots || 0).fill(null)]))
   const collCap = new Map((program.colls || []).map((c) => [c.id, c.cap]))
+  /** ⭐ PERF — how many more slots each list can be given before its LIVE objects could reach the cap (`push`). */
+  const collRoom = new Map()
 
   /** ⭐⭐ C17 — REGISTER TAINT: WHAT A WITHHELD OP WOULD HAVE WRITTEN IS UNKNOWN.
    *
@@ -466,8 +465,13 @@ export function beginObjects(program, ctx) {
    *  `na` whatever the collector did). */
   const unknownCreates = Object.fromEntries(OBJECT_FAMILIES.map((f) => [f, 0]))
   const collectorUnknown = new Set()
-  /** ⭐ r5 (N-g) — families whose collector reached an object a collection held. */
-  const collectorInCollection = new Set()
+  /** ⭐ ENGINE 149 — the families whose variable the program reads in the past, of those that has a rule of its own
+   *  (`objectPool.js::HISTORY_SETTLES_AT`); those past their trigger while TradingView still keeps every one; those two of which
+   *  were made on one bar there, which no capture shows. */
+  const pastRead = new Set((program.regs || []).filter((r) => COUNT_AT_CAP_FAMILIES.includes(r.family)
+    && histDepth > 0 && regsReadBack(program.ops).has(r.id)).map((r) => r.family))
+  const unsettled = new Set()
+  const unreadCollector = new Set()
   /** Per family: this run's creates so far (an object's `seq` is its place in it). */
   const familySeq = Object.fromEntries(OBJECT_FAMILIES.map((f) => [f, 0]))
   /** Per family: at each create Pine MAY have made, how many this run had made
@@ -566,6 +570,8 @@ export function beginObjects(program, ctx) {
   const numOf = (x) => (typeof x === 'number' ? x : x === true ? 1 : x === false ? 0 : NaN)
   let nextId = 1
   let created = 0; let updated = 0; let deleted = 0; let evicted = 0
+  /** ⭐ ENGINE 149 — family → live drawings the script deleted on the bars before the last (`lastBarShift`) */
+  const deletedBefore = {}
   let writesToDeleted = 0; let opsExecuted = 0; let maxOpsInABar = 0
   /** Tables removed because a newer one was created at the same position — see
    *  `replaceTableAt`. Counted apart from `deleted`, which the SCRIPT did. */
@@ -847,30 +853,29 @@ export function beginObjects(program, ctx) {
    *
    * ⚠️ "HOLDS" MEANS A REGISTER — a drawing variable's current value. An object
    * reachable only through a collection (`array.push(arr, box.new(…))`) or a
-   * register's HISTORY (`l[1]`) is not spared: history is measured (probe C's
-   * `cl[1]` labels are collected), collections are not (probe D's array-held
-   * boxes never reach their trigger, so they cannot tell).
+   * register's HISTORY (`l[1]`) is not spared (probe C's `cl[1]` labels;
+   * `hist-check-269`..`-271` for every kind of collection). ⭐ ENGINE 149: a BOX
+   * register read in the past has its own rule (`objectPool.js::HISTORY_SETTLES_AT`).
    *
    * ⚰️ UNTIL 2026-09-28 this was "evict the oldest before a create at the cap",
    * which kept exactly `capacity` and fitted three of six corpus rows.
    */
   function collect(family, bar) {
-    const cap = limits[family]
+    let cap = limits[family]
+    if (bar === barCount - 1) cap += lastBarShift(deletedBefore[family] || 0)
     if (counts[family] <= collectsAbove(cap)) return
+    if (pastRead.has(family)) {
+      let before = 0
+      for (const inst of live.values()) if (inst.family === family && inst.createdBar === bar - 1) before += 1
+      if (before > 1) unreadCollector.add(family)      // (two on one bar was not read)
+      else if (bar < HISTORY_SETTLES_AT) { unsettled.add(family); return }
+      else { unsettled.delete(family); cap += before }
+    }
     const held = new Set()
     for (const id of regs.values()) if (id !== null && id !== undefined) held.add(id)
     for (const inst of live.values()) {
       if (counts[family] <= cap) break
       if (inst.family !== family || inst.createdBar === bar || held.has(inst.id)) continue
-      // ⭐ W-C22-DEL r5 (N-g) — an object held only in a COLLECTION is the case no
-      // capture separates (C7: "unmeasured"): the collector reaching one makes the
-      // family's held set unknown, so it is withheld WHOLE (`finish`), as the runtime
-      // lane's collector already does (`runtime/objectStore.js::collect`).
-      // ⭐ r6 — a BOX in a list is WITNESSED collected like any other (objectPool.js
-      // C7, sonarlab-order-blocks-spy-1d): no fallback for boxes.
-      if (family !== 'box' && !collectorInCollection.has(family)) {
-        for (const list of colls.values()) if (list.includes(inst.id)) { collectorInCollection.add(family); break }
-      }
       reap(inst)
       evicted += 1
       collectedBy[family] += 1
@@ -1353,6 +1358,8 @@ export function beginObjects(program, ctx) {
         if ((readUnknown || taintSeen) && (valueUnknown(node.args[0]) || valueUnknown(node.args[1]))) {
           taintSeen = true
           crossTaintUntil.set(node, bar + 1)
+        } else if ((Number.isNaN(a) || Number.isNaN(b)) && (crossTaintUntil.get(node) ?? -1) >= bar) {
+          crossTaintUntil.set(node, bar + 1) // (2026-12-23) a missing pair is not remembered: the unknown one still is
         }
       }
     }
@@ -1992,9 +1999,7 @@ export function beginObjects(program, ctx) {
         // too (reference: `table.cell` remarks[1], quoted there). ⚰️ This lane
         // merged both kinds and carried a merge's span; the runtime lane replaced
         // and dropped it: one script, two tables.
-        // ⛔ A `table.cell` on a MERGED HEAD is what the reference does not settle:
-        // the table family is withheld under `MERGED_HEAD_REWRITE` (`withheldBy`),
-        // never drawn with a guessed span. Railed in `tableCellReplace.test.js`.
+        // ⭐ ENGINE 145 — on a MERGED HEAD the merge stays (`hist-check-220`). Railed in `tableCellReplace.test.js`.
         //
         // ⚠️ A PATCH TO A CELL NEVER WRITTEN CREATES IT, and the reference does
         // not say whether TradingView agrees — `docs/pine/lwc5-capability-map.md:858`
@@ -2016,8 +2021,7 @@ export function beginObjects(program, ctx) {
           const wrote = writeCell(map.get(key), op.k, (base) => resolveProps(op.props, base))
           // ⭐ e95 — a `table.cell` replaces the whole cell: a write without text clears the mark too
           markFmt(`${inst.id}|${key}`, op.k === 'cell' && !lastTextWrite.written ? { written: true, fmt: null } : lastTextWrite)
-          if (wrote.withhold) cellGuards.add(wrote.withhold)
-          map.set(key, wrote.cell)
+          map.set(key, wrote)
           // ⭐ C17 — a cell written from a tainted value is unknown; a whole
           // `table.cell` written clean is known again (a patch is only part of it).
           const um = unmeasuredProps(op)
@@ -2159,6 +2163,7 @@ export function beginObjects(program, ctx) {
           // reasons an object can stop existing cannot drift apart.
           reap(inst)
           deleted += 1
+          if (bar < barCount - 1) deletedBefore[inst.family] = (deletedBefore[inst.family] || 0) + 1
           if (ctx.trace) events.push({ bar, k: 'delete', id: inst.id })
           break
         }
@@ -2185,10 +2190,19 @@ export function beginObjects(program, ctx) {
           // a dead or `na` slot holds no object (C16 keeps deleted handles in
           // their arrays, above), and counting them would refuse a script whose
           // drawing never holds more than a handful of boxes at a time.
-          if (arr.length >= collCap.get(op.coll)
-            && arr.filter((id) => id !== null && live.has(id)).length >= collCap.get(op.coll)) {
-            fail(`collection ${op.coll} exceeded its cap of ${collCap.get(op.coll)} (bar ${bar})`)
-            break
+          // ⭐ PERF — COUNTED ONLY WHERE THE ANSWER CAN BE YES. One slot written adds at most one live object, so a count
+          // of `held` settles the next `cap - held - 1` writes too. ⚰️ `trend-targets-algoalpha` puts two fills a bar in a
+          // list it never empties and draws ten things: every push counted up to 17,000 slots, 3 of its 3.6 seconds.
+          if (arr.length < collCap.get(op.coll)) collRoom.delete(op.coll)
+          else if (collRoom.get(op.coll) > 0) collRoom.set(op.coll, collRoom.get(op.coll) - 1)
+          else {
+            let held = 0
+            for (const id of arr) if (id !== null && live.has(id)) held += 1
+            if (held >= collCap.get(op.coll)) {
+              fail(`collection ${op.coll} exceeded its cap of ${collCap.get(op.coll)} (bar ${bar})`)
+              break
+            }
+            collRoom.set(op.coll, collCap.get(op.coll) - held - 1)
           }
           // ⛔ PINE'S OWN CEILING ON AN ARRAY'S LENGTH — past it Pine stops the
           // script with a runtime error, so this stops too rather than growing.
@@ -2212,6 +2226,7 @@ export function beginObjects(program, ctx) {
           // ⭐ C16 — `array.set(bs, i, na)` stores `na`, exactly as `push` above.
           if (arr && Number.isInteger(i) && i >= 0 && i < arr.length) {
             arr[i] = inst
+            if (collRoom.has(op.coll)) collRoom.set(op.coll, collRoom.get(op.coll) - 1)   // a slot written, as a push
             collSlotTaint.get(op.coll)[i] = taintSeen && refTainted(op.value)
           }
           break
@@ -2293,16 +2308,10 @@ export function beginObjects(program, ctx) {
   for (const fam of Object.keys(POOL_LIMITS)) {
     if (collectedBy[fam] > 0 && (lost.has(fam) || lost.has('*'))) withheldFams.add(fam)
   }
-  // ⭐⭐ W-C22-DEL r5 (N-g) — AND WHOLE where a COLLECTION may hold the family:
-  // either this run's collector reached a collection-held object, or TradingView's
-  // collector may have been further on (C33) while a list of the family exists —
-  // whether it spares a list member is unmeasured (C7), so no rank bound holds.
-  // ⛔ A list whose family the converter could not name counts for every family.
-  {
-    const listFams = new Set((program.colls || []).map((c) => (c && c.family) || '*'))
-    for (const fam of collectorInCollection) withheldFams.add(fam)
-    for (const fam of collectorUnknown) if (fam !== 'box' && (listFams.has(fam) || listFams.has('*'))) withheldFams.add(fam)
-  }
+  // ⭐ ENGINE 149 — and whole where a box read in the past met a collection no capture shows, or one TradingView has not begun
+  // on these bars while its own chart, begun earlier, has (`pastRead`)
+  for (const fam of unreadCollector) withheldFams.add(fam)
+  if (ctx.offListing === true) for (const fam of unsettled) withheldFams.add(fam)
   // ⭐⭐ W-C22-DEL — the lost-create rule above withholds a family WHOLE (how many
   // creates it lost is not counted, so no object's rank is bounded:
   // `withheldBy['objects:collector-all']`); the C33 rule below withholds per object
@@ -2366,8 +2375,6 @@ export function beginObjects(program, ctx) {
     }
   }
   for (const fam of offListingFams) withheldFams.add(fam)
-  // ⭐ DIV-3 r1 — a `table.cell` rewrote a merged head (`objectCells.js`).
-  if (cellGuards.size) withheldFams.add('table')
   if (withheldFams.has('line')) withheldFams.add('linefill')
   if (collectorWhole.has('line')) collectorWhole.add('linefill')
   const withheld = {}
@@ -2436,6 +2443,14 @@ export function beginObjects(program, ctx) {
   // shown (a partly drawn family keeps the translation's "incomplete" note). A
   // family already withheld by name above keeps its own sentence.
   const drawnFams = new Set(ordered.map((o) => o.family))
+  // ⭐⭐ (engine 134) A TABLE WITH NOT ONE CELL IN IT, because whether the script writes them is itself unknown (`if
+  // g.size() > 0` over a list begun before this chart's bars), IS NO TABLE TO THE MEMBER: an empty frame was drawn and
+  // nothing was said. ⛔ Only when no cell of any table is shown, and never beside the sentence that counts its cells.
+  const tables = ordered.filter((o) => o.family === 'table')
+  const cellsUnknown = (o) => { const ct = cellTaint.get(o.id); return ct && ct !== '*' ? [...ct].map((k) => `${o.id}|${k}`) : [] }
+  const tablesEmpty = taintOtherSeen && tables.length > 0 && tables.every((o) => !cellsHeld(o.id).length)
+    && tables.some((o) => cellsUnknown(o).length) && !tables.some((o) => cellsUnknown(o).some((k) => cellWriteWithheld.has(k)))
+  if (tablesEmpty) drawnFams.delete('table')
   // ⭐⭐ OZ r3 (review N-1) — A PER-OBJECT COLLECTOR FAMILY OF WHICH NOTHING IS DRAWN IS SAID
   // WHOLE. C22's per-object sentence ends "The newest ones are drawn.", which is false when
   // none is (measured: five `var line` anchors under `max_lines_count=5` leave 0 lines drawn,
@@ -2455,7 +2470,7 @@ export function beginObjects(program, ctx) {
       // in `withheldFams` and never reaches here.)
       if (collectorNoneDrawn.includes(fam)) continue
       if (lost.has(fam)) notShown[NOT_SHOWN.NOT_CARRIED].push(fam)
-      else if (famUnknownOther.has(fam) || taintFams.has(fam)) notShown[NOT_SHOWN.NOT_COMPUTABLE].push(fam)
+      else if (famUnknownOther.has(fam) || taintFams.has(fam) || (fam === 'table' && tablesEmpty)) notShown[NOT_SHOWN.NOT_COMPUTABLE].push(fam)
     }
   }
   // ⭐⭐ ENGINE 55 — A FAMILY PARTLY DRAWN, SOME OF WHOSE OPS THIS RUN WITHHELD FOR A VALUE
@@ -2530,20 +2545,17 @@ export function beginObjects(program, ctx) {
     ...(fmtWhy ? { [FORMAT_WITHHELD_KEY]: fmtWhy } : {}),
     ...notShownWhy,
     ...(runtimeWhy ? { [RUNTIME_UNKNOWN_KEY]: runtimeWhy } : {}),
-    ...(cellGuards.has(MERGED_HEAD_REWRITE) && !stopped ? { table: MERGED_HEAD_REWRITE_SENTENCE } : {}),
   }
 
   return {
     status,
     reason,
     ...(withheldFams.size || taintHeld.size || collectorHeld.size ? { withheld } : {}),
-    ...(offListingFams.size || ((collectorPartOut.length || collectorWholeOut.length) && !stopped) || cellGuards.size || Object.keys(notShownBy).length ? { withheldBy: {
+    ...(offListingFams.size || ((collectorPartOut.length || collectorWholeOut.length) && !stopped) || Object.keys(notShownBy).length ? { withheldBy: {
       ...(offListingFams.size ? { 'objects:off-listing': [...offListingFams] } : {}),
       // ⛔ only a family that held something here: an empty one hides nothing
       ...(collectorPartOut.length && !stopped ? { 'objects:collector': collectorPartOut } : {}),
       ...(collectorWholeOut.length && !stopped ? { 'objects:collector-all': collectorWholeOut } : {}),
-      // ⭐ DIV-3 r1 — a `table.cell` rewrote a merged head (`objectCells.js`)
-      ...Object.fromEntries([...cellGuards].map((g) => [g, ['table']])),
       // ⭐ OZ — a family drawn as none for an engine-side cause (`notShown` above)
       ...notShownBy,
     } } : {}),
@@ -2704,6 +2716,18 @@ export function evaluateObjects(program, ctx) {
 
 /** The deepest register-history read anywhere in these ops (loop bodies and
  *  object-valued props included), 0 when none. */
+/** The registers a program reads in the past, wherever the reference stands. */
+function regsReadBack(ops) {
+  const out = new Set()
+  const see = (x, depth) => {
+    if (!x || typeof x !== 'object' || depth > 64) return
+    if (x.r === 'reg' && Number.isInteger(x.back) && x.back > 0) out.add(x.id)
+    for (const v of Array.isArray(x) ? x : Object.values(x)) see(v, depth + 1)
+  }
+  see(ops || [], 0)
+  return out
+}
+
 function deepestBack(ops) {
   let deepest = 0
   // ⭐ C48 — EVERY register reference, wherever it stands: a getter's target is a

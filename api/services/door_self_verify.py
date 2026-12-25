@@ -234,6 +234,9 @@ class Verdict:
     advice: List[Finding] = field(default_factory=list)
     #: (2026-12-12, live check LC03) the outputs a table shows that are blank outside regular hours (`off_hours_cells`)
     off_hours: List[str] = field(default_factory=list)
+    #: (2026-12-23) the bars each shown background, bar colour and marker drew (`door_crowded_marks.marks`; None: not
+    #: read), so a repair of `shading-most-bars` can be held to keeping its state seen (`door_crowded_marks.keep_draft`)
+    marks: Optional[Dict[str, Any]] = None
     #: (2026-12-22) the run's bar.trade book and the number of bars that run read, ``(book, bars)``, for the reply
     #: (`door_reply_facts.with_trade_book`); None when no JavaScript run is behind this verdict
     trade_book: Optional[tuple] = None
@@ -883,10 +886,16 @@ def member_level_every_bar(source: Any, meta: Mapping[str, Any], bars: Sequence[
     source = door_repair_choice.settings_spelled_out(source)
     found = [(f, op, k) for f, op, k in _FIELD_VS_SETTING_RX.findall(source)]
     found += [(f, _FLIPPED[op], k) for k, op, f in _SETTING_VS_FIELD_RX.findall(source)]
+    # ⭐⭐ (2026-12-22, rig FV2 set n, ask N041 a third time) a setting in millions is the same level: the draft wrote
+    # `bar.volume > bar.input.volM * 1e6` with a default of 9, the 9 was not the member's 9,000,000, and the build was
+    # sent back and came back narrower than the ask. ``scale``: one unit of the setting in the field's units
+    from api.services import door_false_findings
     out: List[Tuple[str, str, str, float, float]] = []
-    for field_, op, key in found:
+    for field_, op, key, scale in door_false_findings.with_scaled(source, found):
         spec = inputs.get(key)
         level = spec.get("default") if isinstance(spec, Mapping) else None
+        if isinstance(level, (int, float)) and not isinstance(level, bool):
+            level = level * scale
         if (not isinstance(level, (int, float)) or isinstance(level, bool) or not math.isfinite(level)
                 or not any(math.isclose(level, n, rel_tol=1e-6) for n in numbers)):
             continue
@@ -894,7 +903,7 @@ def member_level_every_bar(source: Any, meta: Mapping[str, Any], bars: Sequence[
         if len(vals) < EVERY_BAR_MIN or sum(1 for x in vals if _past(x, op, level)) < EVERY_BAR_SHARE * len(vals):
             continue
         moved = max(vals) * 2 + 1 if op.startswith(">") else min(vals) - abs(min(vals)) - 1
-        out.append((field_, op, key, float(level), moved))
+        out.append((field_, op, key, float(level), moved / scale))
     return out
 
 
@@ -936,7 +945,9 @@ def check_crowded(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: I
         return []
     out: List[Finding] = []
     for key, spec in _outputs(meta).items():
-        if spec.get("type") != "marker" or spec.get("hidden"):
+        # (2026-12-23) a row along the pane's edge stands off the candles: a state shown there on every bar of its run is
+        # the quiet form `door_crowded_marks` asks for, never "mark only the first bar of each run"
+        if spec.get("type") != "marker" or spec.get("hidden") or spec.get("position") in ("top", "bottom"):
             continue
         col = columns.get(key) or []
         defined = sum(1 for v in col if isinstance(v, (int, float)) and math.isfinite(v))
@@ -1528,6 +1539,9 @@ def check_js_drawings(source: Any, drawings: Any) -> List[Finding]:
     the chart (the Pine lane's ``check_drawings``, which the JavaScript lane never had). Judged on the longer history before
     it is said (``drawings-none`` is a silence code)."""
     families = js_drawing_families(source)
+    from api.services import door_in_view   # (2026-12-22) drawn on earlier bars and taken off since is not "draws nothing"
+    if door_in_view.drew_before(drawings):
+        return []
     if families and _drawn_count(drawings) == 0:
         return [Finding("drawings-none", "", f"its {_family_words(families)} draw nothing on any of these bars")]
     return []
@@ -2328,6 +2342,7 @@ MEMBER_FACTS: Dict[str, Any] = {
         "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest", "day-from-one-bar", "candle-handwritten", "pane-empty",
         "state-rearms",                                # (2026-12-19, dev asks M035, M036) `check_rearms`
         "trade-hand-kept",                             # (2026-12-21, capability N535) `check_hand_kept_position`
+        "shading-most-bars",                           # (2026-12-23) `door_crowded_marks`: an unasked shade on most bars
         # advice: the look the member may choose to change
         "marks-crowded", "raw-digits", "level-off-view", "labels-overlap", "candle-colours", TEXT_UNREADABLE,
         LEVEL_EVERY_BAR)},
@@ -2387,7 +2402,9 @@ HELD_HISTORY_HINT = ("Only {n} sessions were checked and the member's chart can 
 
 def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str = "js") -> str:
     said = "; ".join(f.sentence for f in findings[:3])
-    hint = f" {DRAWINGS_REPAIR_HINT}" if any(f.code in DRAWING_CODES for f in findings) else ""
+    from api.services import door_false_findings   # (2026-12-22) each lane is told to draw in its own calls
+    hint = (f" {door_false_findings.drawings_hint(lane, DRAWINGS_REPAIR_HINT)}"
+            if any(f.code in DRAWING_CODES for f in findings) else "")
     if any(f.code == "plots-flat" and re.search(r"\((?:0|100)\)", f.sentence) for f in findings):
         # ⭐ (2026-12-11, flip study stats_table-023: a hold rate of 100 on every bar, the touch bar's own close) a rate
         # stuck at 0 or 100 is an outcome read on its own event bar
@@ -2659,17 +2676,19 @@ def chart_off_listing(answer: Any, sym: str, tf: str, lookup: Any) -> bool:
     return known is False
 
 
-def daily_supply(lookup: Any, sym: str, keys: Sequence[Any], rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+def daily_supply(lookup: Any, sym: str, keys: Sequence[Any], rows: Sequence[Mapping[str, Any]], tf: str = "") -> Dict[str, Any]:
     """⭐⭐ (2026-12-12) The DAILY bars a build reads on an intraday chart (``keys``: the chart's symbol first, then any other),
     as the chart fetches them beside its own, and whether the newest of them is a finished day: it is when the chart's
-    newest bar is of a later New York day. A symbol not held is left out: the caller then checks nothing, by name."""
+    newest bar is of a later New York day. A symbol not held is left out: the caller then checks nothing, by name.
+    (2026-12-22) On a weekly chart, the days inside every week the longest check reads (a formula's months)."""
     from api.services import door_verify_engine as dve
     bars: Dict[str, Any] = {}
     newest = None
+    deep = 5 * confirm_cap("W") + 60 if tf == "W" else confirm_cap("D")
     for key in keys:
         if not isinstance(key, str):
             continue
-        got = read_history(key, "D", confirm_cap("D")) if key == sym else lookup.ask([], read_other, key, "D", confirm_cap("D"))
+        got = read_history(key, "D", deep) if key == sym else lookup.ask([], read_other, key, "D", deep)
         if len(got) >= 30:
             bars[key] = dve.chart_bars(got)
             newest = newest or bar_date(got[-1].get("t"))
@@ -3201,16 +3220,20 @@ def market_read(did: Any) -> bool:
         return False
 
 
-def market_columns(ids: Sequence[str], sym: str, tf: str) -> Any:
+def market_columns(ids: Sequence[str], sym: str, tf: str, fields: Optional[Mapping[str, Sequence[str]]] = None) -> Any:
     """⭐⭐ (2026-12-19; 7 of the 26 checks skipped in the master readings of 2026-12-18: every JavaScript build reading a
     market's breadth) A MARKET-WIDE SERIES A SCRIPT DECLARES IS READ AS THE CHART READS IT. On the chart each declared
     read is the formula `sym(<id>, close)` (`scriptColumns.js::dataColumns`) over the series the chart is served; the
     alert lane holds none, so the build was never run before it was shown. Here the same formula is run by the chart's
     own engine (`door_verify_engine`) over the series this server HOLDS (`read_other`: held data only, within the
     lookup's limit). ``rows -> {id: one value or None per bar}``; ``door_chart_reads.NotSupplied`` when a series is not
-    held or the engine does not answer (the check is then skipped by name, as before)."""
+    held or the engine does not answer (the check is then skipped by name, as before). (2026-12-23) ``fields``: the
+    prices a ported program reads of a series besides its close (`door_breadth_reads.port_fields`), each under the
+    key the chart hands it (`script_server_lane.data_field_key`)."""
     from api.services import door_chart_reads as der
     from api.services import door_verify_engine as dve
+    from api.services import script_server_lane as ssl
+    plan = [(did, f) for did in ids for f in ((fields or {}).get(did) or ("close",))]
     held: Dict[str, Any] = {}
     done: Dict[tuple, Dict[str, list]] = {}
 
@@ -3229,11 +3252,11 @@ def market_columns(ids: Sequence[str], sym: str, tf: str) -> Any:
                 if len(got) < 30:
                     raise der.NotSupplied(f"{did} is not held")
                 held[did] = got
-        got = engine_columns([{"type": "sym", "value": did, "args": [{"type": "series", "name": "close"}]} for did in ids],
+        got = engine_columns([{"type": "sym", "value": did, "args": [{"type": "series", "name": f}]} for did, f in plan],
                              rows, sym, tf, {did: dve.chart_bars(series) for did, series in held.items()})
         if got is None:
             raise der.NotSupplied(f"{','.join(ids)[:80]}: the engine did not answer")
-        out = dict(zip(ids, got))
+        out = {ssl.data_field_key(did, f): col for (did, f), col in zip(plan, got)}
         done[key] = out
         return out
     return columns
@@ -3336,7 +3359,11 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     # ⭐⭐ (2026-12-19) a market's breadth series: the chart's own read of it, over the series this server holds
     market = [d for d in data_ids if market_read(d)] if tf == "D" and market_reads_on() else []
     data_ids = [d for d in data_ids if d not in market]
-    market_cols = market_columns(market, sym, tf) if market else None
+    from api.services import door_breadth_reads as dbr   # (2026-12-23) every price a port reads; the breadth door's reads
+    market_cols = market_columns(market, sym, tf, dbr.port_fields(source, market)) if market else None
+    usi = dbr.usi_reads(data_ids) if tf == "D" and market_reads_on() else []
+    data_ids = [d for d in data_ids if d not in usi]
+    usi_cols = dbr.usi_columns(usi, sym, tf) if usi else None
     try:
         from api.services import alert_user_series as aus
         definition = {"compute": {"symbols": syms, "timeframes": tfs, "data": data_ids}}
@@ -3348,7 +3375,9 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
 
     def kwargs(rows: List[Mapping[str, Any]]) -> Dict[str, Any]:
         out: Dict[str, Any] = {}
-        reads = aus._script_reads_supply(definition, read_fns, list(rows), tf) if read_fns else None
+        # (2026-12-22) a monthly read on a weekly chart is computed on the days inside each week, as the chart computes it
+        days = lambda s: read_history(s or sym, "D", len(rows) * _DAYS_PER["W"] + 40)   # noqa: E731
+        reads = aus._script_reads_supply(definition, read_fns, list(rows), tf, days=days) if read_fns else None
         if reads:
             out["reads"] = reads
         if data_fns:
@@ -3357,6 +3386,8 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
             out["data_columns"] = {**(out.get("data_columns") or {}), **der.supply(charted, list(rows), sym)}
         if market_cols is not None:
             out["data_columns"] = {**(out.get("data_columns") or {}), **market_cols(list(rows))}
+        if usi_cols is not None:
+            out["data_columns"] = {**(out.get("data_columns") or {}), **usi_cols(list(rows))}
         return out
     return kwargs
 
@@ -3466,6 +3497,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         from api.services import script_server_lane as ssl
         from api.services import script_js_conversation as sjs
         from api.services import door_chart_reads as der
+        from api.services import door_in_view
+        door_in_view.watch()                           # (2026-12-22) this check's runs keep where their drawings stood
         # ⭐⭐ (2026-12-20, set N N116: `data: ids`, a list built in code, read 27 earnings ids the chart supplied and drew)
         # a read list this check cannot read off the source is not supplied here: the run would read nothing and call
         # the member's working histogram empty. Not run, nothing said.
@@ -3507,6 +3540,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                 return _threw(v, refused.sentence, started)   # another of the prelude's refusals of a program mistake
             return _skip(v, "engine:refused")          # the sandbox's own named refusal is said by its own door
         first_s = time.monotonic() - started
+        clocks = [(len(rows), run_s)]                  # (2026-12-23) each run's own time: `door_chart_depth.affordable`
         work: Optional[Finding] = None
         kept_newest = None                             # (2026-12-22) `door_dropped_drawings.fact`, of the longer run
         from api.services import door_verify_reuse     # (2026-12-22) the longer run is made once, not twice
@@ -3537,6 +3571,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                     long_started = time.perf_counter()
                     long_full = ssl.run(source, longer, **given_longer)
                     long_s = time.perf_counter() - long_started
+                    clocks.append((len(longer), long_s))
                     long_made = door_verify_reuse.made(source, longer, given_longer, long_full)
                     kept_newest = door_dropped_drawings.fact(long_full, len(longer))
                     work = work_finding(timed, len(rows), run_s, longer, long_s) if work_estimate_on() else None
@@ -3569,6 +3604,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         v.advice = run_advice(meta, cols, intent_of(message), rows) + check_text_contrast(full.get("drawings"), meta)
         v.facts = {**_facts(sym, tf, rows, meta, cols, prefix is not None, full.get("alerts")), "results": result_rows(full.get("drawings")),
                    "drawn": drawn_fact(full.get("drawings"), rows)}
+        # (2026-12-22) is anything it draws on the bars a member sees on open?
+        v.facts = door_in_view.with_fact(v.facts, tf, rows, meta, cols, full.get("drawings"))
         v.trade_book = (full.get("trades"), len(rows))
         v.facts.update(last_values(meta, cols, rows))   # ⭐⭐ (2026-12-19, dev ask M034) each plot's newest value
         v.record = run_record(meta, cols, full.get("drawings"))
@@ -3576,7 +3613,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         probed = (rows, given, carried)                # (2026-12-21) its bars and reads, for `door_run_probe`
         if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states
                              or counted_short(v.facts, meta, cols) or v.facts.get("results")
-                             or alert_uncounted(v.facts, source)):
+                             or alert_uncounted(v.facts, source) or door_in_view.unconfirmed(v.facts)):
             # ⭐⭐ (2026-12-11) a silence is confirmed on the chart's longer history before it is said
             longer = history()
             again = None
@@ -3585,9 +3622,12 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                     given2 = supply(longer)
                     # (2026-12-22) the same program on the same bars with the same reads is the run already made
                     # (`door_verify_reuse.same`: a copy of its result, or None and it is run)
+                    again_started = time.perf_counter()
                     full2, carried2 = door_run_probe.run_carrying(
                         source, message, lambda src: (door_verify_reuse.same(long_made, src, longer, given2)
                                                       or ssl.run(src, longer, **given2)))
+                    if long_made is None:                  # (a reused copy of the run above took no time of its own)
+                        clocks.append((len(longer), time.perf_counter() - again_started))
                     meta2, cols2 = full2.get("meta") or {}, full2.get("columns") or {}
                     again = js_checks(source, meta2, cols2, longer, intent_of(message), None, full2.get("drawings"),
                                       full2.get("trades"))
@@ -3595,6 +3635,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                                "lookahead_checked": v.facts.get("lookahead_checked", False),
                                "results": result_rows(full2.get("drawings")),
                                "drawn": drawn_fact(full2.get("drawings"), longer)}
+                    v.facts = door_in_view.with_fact(v.facts, tf, longer, meta2, cols2, full2.get("drawings"))
                     v.trade_book = (full2.get("trades"), len(longer))
                     v.facts.update(last_values(meta2, cols2, longer))
                     v.record = run_record(meta2, cols2, full2.get("drawings"))
@@ -3608,10 +3649,13 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             v.findings = with_long_rearms(v.findings, again)
             v.findings = with_long_hand_kept(v.findings, again)
             quiet_signals(v)
-        if longer_affordable and not v.findings and not supplied and not empty:
+        from api.services import door_chart_depth
+        # ⭐⭐ (2026-12-23, rig set m capability-M001) a check whose first run waited on its own setup (a cold engine, reads
+        # gathered) is judged on its runs' own times, not denied the chart's depth (`door_chart_depth.affordable`)
+        if ((longer_affordable or door_chart_depth.affordable(clocks, confirm_cap(tf), bars is None))
+                and not v.findings and not supplied and not empty):
             # ⭐⭐ (2026-12-22, rig sets x / d / m) the member's chart runs every bar it loads: where a run that deep reads
             # the newest bars differently, the facts are that run's (`door_chart_depth`); an agreeing run changes nothing
-            from api.services import door_chart_depth
             deep = door_chart_depth.at_depth(source=source, sym=sym, tf=tf, rows=probed[0], columns=reached[1],
                                              facts=v.facts, supply=supply, spent=time.monotonic() - started,
                                              history=history)
@@ -3620,11 +3664,16 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             if deep:
                 v.facts, v.record = door_chart_depth.adopted(v.facts, deep["facts"]), deep["record"]
                 reached, probed = (deep["meta"], deep["columns"]), (deep["rows"], deep["given"], None)
+                from api.services import door_in_view_repair   # (2026-12-23) what is in view is the deep run's too
+                v.facts = door_in_view_repair.at_depth(v.facts, tf, deep)
         # ⭐⭐ (2026-12-19, dev asks M035, M036) a state that never showed on the run the line names (`unseen_states`)
         reach = unseen_states(reached[0], reached[1], message)
         if reach:
             v.facts = {**v.facts, "unseen": reach["unseen"], "seen_states": reach["seen"]}
         v.facts = with_alert_said(v.facts, source, message)   # (2026-12-21) the program's alert: counted, and said
+        from api.services import door_crowded_marks   # (2026-12-23) a shade or bar colour nobody asked for, on most bars
+        v.findings += door_crowded_marks.findings(reached[0], reached[1], message, earlier)
+        v.marks = door_crowded_marks.marks(reached[0], reached[1], message, earlier)
         v.findings = off_by_setting(v.findings, full.get("meta"), lambda on: ssl.run(source, rows, inputs=on, **given))
         # ⭐⭐ (2026-12-21) a mark on every bar that is the member's own level holding on every bar: advice, not a repair
         v.findings, held_level = held_member_level(v.findings, source, meta, cols, rows,
@@ -3655,6 +3704,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             v.record = run_record(meta3, cols3, sampled["run"].get("drawings"))
             if tried["drew"] == "as-is":               # the build as the member's chart runs it: its facts are that run's
                 v.facts = {**v.facts, "drawn": drawn_fact(sampled["run"].get("drawings"), rows)}
+                v.facts = door_in_view.with_fact(v.facts, tf, rows, meta3, cols3, sampled["run"].get("drawings"))
                 v.facts.update(last_values(meta3, cols3, rows))
         if tried:
             v.facts = {**v.facts, "sample_run": {"typed": dict(list((tried.get("typed") or {}).items())[:12]),
@@ -3748,7 +3798,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
                 got = lookup.ask([], read_other, key, tf, len(rows) + SUPPLY_LEAD) if isinstance(key, str) else []
                 if len(got) >= 30:
                     other[key] = dve.chart_bars(got)
-            daily = daily_supply(lookup, sym, days, rows) if days else {}
+            daily = daily_supply(lookup, sym, days, rows, tf) if days else {}
             if len(other) == len(needs) and len(daily.get("dailyBars") or {}) == len(days):
                 supplied_keys = list(other)
                 exchanges = lookup.ask({}, exchanges_of, lane, supplied_keys)

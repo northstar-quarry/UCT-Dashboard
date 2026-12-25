@@ -15,10 +15,10 @@ import styles from './FocusScreener.module.css'
 // so the list hands each row PRIMITIVES (its live price and change) plus stable references (the
 // row object, `onSelect`, the hub cursor's constant prop objects). A tick for one ticker then
 // re-renders that ticker's row only, not every loaded row.
-const ResultRow = memo(function ResultRow({ r, i, sel, price, chg, onRadar, onSelect, hubProps, showCompany, structures, spark, isNew = false }) {
+const ResultRow = memo(function ResultRow({ r, i, sel, price, chg, onRadar, onSelect, hubProps, showCompany, structures, spark, isNew = false, idBase = 'focus' }) {
   const s = setupLine({ ...r, price }, structures)
   return (
-    <div id={`focus-opt-${r.ticker}`} role="option" aria-selected={sel}
+    <div id={`${idBase}-opt-${r.ticker}`} role="option" aria-selected={sel}
       data-index={i} data-testid={`focus-row-${r.ticker}`}
       className={`${styles.row} ${sel ? styles.rowSel : ''} ${s.quiet ? styles.rowQuiet : ''}`}
       onClick={() => onSelect(i)} {...(hubProps || {})}>
@@ -56,7 +56,7 @@ const phonePage = list => {
 }
 
 const ResultList = forwardRef(function ResultList(
-  { rows, index, onSelect, onKeyDown, livePrices = {}, radar = new Set(), sortLabel, onSort, total, hasMore, onLoadMore, isLoading, itemProps, showCompany = false, sortMenu, pending = false, structures = NO_STRUCTURES, headExtra = null, newSet = null, rsRow = null, themes = null, headBelow = null, board = null, title = null },
+  { rows, index, onSelect, onKeyDown, idBase = 'focus', livePrices = {}, radar = new Set(), sortLabel, onSort, total, hasMore, onLoadMore, isLoading, itemProps, showCompany = false, sortMenu, pending = false, structures = NO_STRUCTURES, headExtra = null, newSet = null, rsRow = null, themes = null, headBelow = null, board = null, title = null },
   ref,
 ) {
   const listRef = useRef(null)
@@ -65,6 +65,9 @@ const ResultList = forwardRef(function ResultList(
   // then renders the list as it always was.
   const labMode = board ? board.rows : null
   const custom = !!labMode && labMode !== 'two'
+  // The Table row style (a Screener widget's, workspace/TableRows.jsx) brings its own header and rows: { head, Row,
+  // columns, style, className }. They scroll together, so the header is inside the list and the list is a grid.
+  const table = labMode === 'table' ? board.table : null
   const [seen, setSeen] = useState(() => new Set())
   const curTicker = rows[index]?.ticker
   const seenOn = !!board?.seen
@@ -124,6 +127,10 @@ const ResultList = forwardRef(function ResultList(
     }
     const sel = off(el)
     const want = { top: off(above).top, bottom: off(below).bottom }
+    // a header that stays at the top covers that much of the list
+    const covered = list.querySelector('[data-list-head]')?.offsetHeight || 0
+    want.top -= covered
+    sel.top -= covered
     let next = list.scrollTop
     if (want.top < next) next = want.top
     else if (want.bottom > next + list.clientHeight) next = want.bottom - list.clientHeight
@@ -178,7 +185,8 @@ const ResultList = forwardRef(function ResultList(
     // `pending`: these rows answer the previous screen while the new one is on its way.
     <div className={`${styles.listWrap} ${board ? `${boardStyles.widget} ` : ''}${pending ? styles.listPending : ''}`} data-pending={pending ? '' : undefined}
       data-board-rows={labMode || undefined} data-roomy={board?.roomy ? '' : undefined}>
-      {board ? (
+      {/* `head: false` (the Screener workspace): the widget's own frame carries the name, the count and the sort. */}
+      {board?.head === false ? null : board ? (
         <div className={boardStyles.wHead}>
           <span className={boardStyles.wTitle}>{title || 'Results'}</span>
           <span className={boardStyles.wCount}>{rows.length ? `${(total ?? rows.length).toLocaleString('en-US')} stocks` : ''}</span>
@@ -201,9 +209,10 @@ const ResultList = forwardRef(function ResultList(
           so the list's own keys are not heard while a ticker is typed. Nothing on any other screen. */}
       {!board && headBelow}
       {custom && <BoardCols mode={labMode} hasPlace={!!rsRow?.place} logos={!!board.logos} spark={!!board.spark} />}
-      <div ref={listRef} id="focus-results" role="listbox" aria-label="Screen results" tabIndex={0} aria-busy={pending}
-        aria-activedescendant={rows[index] ? `focus-opt-${rows[index].ticker}` : undefined}
-        className={labMode === 'chips' ? `${styles.list} ${boardStyles.chipsList}` : styles.list} data-focus-list="" data-dir={labMode === 'chips' ? 'x' : undefined}
+      <div ref={listRef} id={`${idBase}-results`} role={table ? 'grid' : 'listbox'} aria-label="Screen results" tabIndex={0} aria-busy={pending}
+        aria-activedescendant={rows[index] ? `${idBase}-opt-${rows[index].ticker}` : undefined}
+        className={labMode === 'chips' ? `${styles.list} ${boardStyles.chipsList}` : table ? `${styles.list} ${table.className}` : styles.list} style={table?.style}
+        onScroll={table ? e => e.currentTarget.toggleAttribute('data-scrolled', e.currentTarget.scrollLeft > 0) : undefined} data-focus-list="" data-dir={labMode === 'chips' ? 'x' : undefined}
         // Keyboard mode: while the member steps with the keys, hover paints nothing, so the
         // row under a resting pointer never looks more selected than the selection. Set on
         // the DOM directly: a state change here would re-render every row.
@@ -215,6 +224,7 @@ const ResultList = forwardRef(function ResultList(
         }}
         onPointerMove={e => { if (e.currentTarget.hasAttribute('data-kbd')) e.currentTarget.removeAttribute('data-kbd') }}
         onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.removeAttribute('data-kbd') }}>
+        {table?.head}
         {rows.map((r, i) => {
           const { price, chg } = livePriceOf(r, livePrices[r.ticker])
           const spark = sparks.get(r.ticker)
@@ -223,12 +233,13 @@ const ResultList = forwardRef(function ResultList(
             const d = rsView ? rsView[i] : null
             let caption = d ? d.caption : null
             const tag = d ? d.tag : (newSet && newSet.has(r.ticker) ? 'New' : null)
-            if (!d) { const sl = setupLine({ ...r, price }, structures); caption = `${sl.text}${sl.detail ? ` · ${sl.detail}` : ''}` }
-            const lead = leadOf(r)
+            if (!d && !table) { const sl = setupLine({ ...r, price }, structures); caption = `${sl.text}${sl.detail ? ` · ${sl.detail}` : ''}` }
+            const lead = table ? null : leadOf(r)
+            const Row = table ? table.Row : BoardRow
             const gh = labels && (i === 0 || labels[i] !== labels[i - 1])
               ? <div key={`g-${i}`} className={boardStyles.groupHead} role="presentation">{labels[i]}<span className={boardStyles.groupN}>{groupCounts[labels[i]]}</span></div> : null
             const rowEl = (
-              <BoardRow key={r.ticker} r={r} i={i} sel={i === index} price={price} chg={chg} mode={labMode}
+              <Row key={r.ticker} columns={table?.columns} idBase={idBase} r={r} i={i} sel={i === index} price={price} chg={chg} mode={labMode}
                 onRadar={radar.has(r.ticker)} onSelect={onSelect} hubProps={itemProps ? itemProps(i) : undefined}
                 caption={caption} tag={tag} place={d ? d.place : null} hasPlace={!!rsRow?.place} leadValue={lead ? lead.value : null} leadTop={!!lead?.top}
                 spark={spark} logos={!!board.logos} showSpark={!!board.spark} seen={seenOn && seen.has(r.ticker)} />
@@ -238,13 +249,13 @@ const ResultList = forwardRef(function ResultList(
           if (rsView) {
             const d = rsView[i]
             return (
-              <RsResultRow key={r.ticker} r={r} i={i} sel={i === index} price={price} chg={chg}
+              <RsResultRow key={r.ticker} idBase={idBase} r={r} i={i} sel={i === index} price={price} chg={chg}
                 onRadar={radar.has(r.ticker)} onSelect={onSelect} hubProps={itemProps ? itemProps(i) : undefined}
                 showCompany={showCompany} spark={spark} hasPlace={!!rsRow.place} place={d.place} caption={d.caption} tag={d.tag} />
             )
           }
           return (
-            <ResultRow key={r.ticker} r={r} i={i} sel={i === index} price={price} chg={chg}
+            <ResultRow key={r.ticker} idBase={idBase} r={r} i={i} sel={i === index} price={price} chg={chg}
               onRadar={radar.has(r.ticker)} onSelect={onSelect} hubProps={itemProps ? itemProps(i) : undefined}
               showCompany={showCompany} structures={structures} spark={spark} isNew={!!newSet && newSet.has(r.ticker)} />
           )

@@ -3,6 +3,7 @@ import { WorkspaceContext } from '../../../charts/WorkspaceContext'
 import CalendarWidget from '../../../charts/widgets/CalendarWidget'
 import { frozenWorkspaceValue } from './frozenWorkspace'
 import { embedAutoCaption } from '../../lib/widgetEmbedCore'
+import useBoardWidgetLook from './useBoardWidgetLook'
 
 /**
  * The calendar's journal-embed renderer: the REAL CalendarWidget (one
@@ -21,6 +22,7 @@ import { embedAutoCaption } from '../../lib/widgetEmbedCore'
  */
 export default function CalendarEmbed({ attrs, height = 320 }) {
   const params = attrs?.params || {}
+  const look = useBoardWidgetLook('calendar')
   const value = useMemo(
     () => frozenWorkspaceValue({ symbol: params.selectedSym || null }),
     [params.selectedSym],
@@ -28,8 +30,8 @@ export default function CalendarEmbed({ attrs, height = 320 }) {
   const opts = useMemo(() => ({
     date: params.date,
     ...(Number.isFinite(params.econStars) ? { econStars: params.econStars } : {}),
-    settings: params.settings || null,
-  }), [params.date, params.econStars, params.settings])
+    settings: look,
+  }), [params.date, params.econStars, look])
   return (
     // Wave 8 (8A): a figure named by the embed's own caption -- the same
     // words its archived image uses for alt (embedAutoCaption).

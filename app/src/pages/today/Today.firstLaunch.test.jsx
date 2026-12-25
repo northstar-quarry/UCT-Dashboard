@@ -51,7 +51,7 @@ test('a device with nothing remembered keeps the widgets unseen until the Pick u
   await waitFor(() => expect(placesAsked).toBe(1))
   expect(grid().style.visibility).toBe('hidden')
   expect(grid().hasAttribute('data-today-settling')).toBe(true)
-  expect(document.querySelectorAll('[data-today-widget]').length, 'laid out (and fetching) while unseen').toBe(7)
+  expect(document.querySelectorAll('[data-today-widget]').length, 'laid out (and fetching) while unseen').toBe(8)
   await act(async () => { releasePlaces() })
   await waitFor(() => expect(pickUp()).toBeTruthy())
   await waitFor(() => expect(grid().style.visibility).toBe(''))

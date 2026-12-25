@@ -14,7 +14,18 @@ vi.mock('../../lib/embedArchive', async (orig) => ({
   storeFallbackImage: vi.fn(async () => ({ url: '/x.png' })),
   kickSnapshotWarm: vi.fn(),
 }))
-vi.mock('./ChartEmbed', () => ({ default: () => <div data-testid="chart-embed-stub" /> }))
+// The chart, as a stub that keeps the doors the frame hands its header and answers a typed key.
+const chart = vi.hoisted(() => ({ props: null, typed: [] }))
+vi.mock('./ChartEmbed', async () => {
+  const { forwardRef: fwd, useImperativeHandle: handle } = await import('react')
+  return { default: fwd(function ChartStub(props, ref) {
+    chart.props = props
+    handle(ref, () => ({ openSettings: () => {}, openSymbolSearch: (t) => { chart.typed.push(t); return true } }))
+    return <div data-testid="chart-embed-stub" />
+  }) }
+})
+const touch = vi.hoisted(() => ({ on: false }))
+vi.mock('../../../../hooks/useBreakpoint', async (orig) => ({ ...(await orig()), useIsTouch: () => touch.on }))
 vi.mock('./ChartPlanPanel', () => ({ default: () => <div data-testid="plan-panel-stub" /> }))
 // The Charts page's SymbolSearch, as a stub that shows what `openWith` was asked and can pick.
 const opened = vi.hoisted(() => ({ with: [] }))
@@ -44,7 +55,7 @@ beforeAll(() => {
   }
 })
 afterAll(() => { globalThis.IntersectionObserver = RealIO })
-beforeEach(() => { __resetNotebookFlags(); latchNotebookFlags({ notebook_chart_plan_enabled: true }); opened.with = [] })
+beforeEach(() => { __resetNotebookFlags(); latchNotebookFlags({ notebook_chart_plan_enabled: true }); opened.with = []; chart.typed = []; touch.on = false })
 afterEach(() => __resetNotebookFlags())
 
 async function mount(attrs = chartAttrs()) {
@@ -55,7 +66,45 @@ async function mount(attrs = chartAttrs()) {
 }
 
 describe('S3: the chart header', () => {
-  it('has a ticker button that changes the ticker through the chart params, clearing the old archive', async () => {
+  it('on a computer the chart\'s own header changes the ticker and timeframe; the toolbar repeats neither', async () => {
+    const { updateAttributes } = await mount()
+    expect(screen.queryByRole('button', { name: /Chart ticker/ })).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Embed timeframe' })).toBeNull()
+    act(() => chart.props.onSymbolChange('AMD'))
+    expect(updateAttributes.mock.calls[0][0]).toMatchObject({ params: { symbol: 'AMD', tf: 'D' }, fallback: null })
+    act(() => chart.props.onTfChange('W'))
+    expect(updateAttributes.mock.calls[1][0]).toMatchObject({ params: { symbol: 'NVDA', tf: 'W' }, fallback: null })
+  })
+
+  it('a custom timeframe favourite is refused in words, and nothing is written', async () => {
+    const { updateAttributes } = await mount()
+    act(() => chart.props.onTfChange(null))     // ChartEmbed's word for a custom one
+    expect(updateAttributes).not.toHaveBeenCalled()
+    expect(screen.getByText('A note chart uses the standard timeframes, 1m to 1M.')).toBeInTheDocument()
+  })
+
+  it('the timeframes a note takes are exactly the chart\'s native ones (a list of its own, for the first-open budget)', async () => {
+    const { NATIVE_TFS } = await vi.importActual('../../../../components/chart/timeframes')
+    touch.on = true
+    await mount()
+    const list = screen.getByRole('combobox', { name: 'Embed timeframe' })
+    expect([...list.options].map((o) => o.value).sort()).toEqual([...NATIVE_TFS].sort())
+  })
+
+  it('a frozen chart\'s header offers no switch', async () => {
+    await mount(chartAttrs({ frozen: true }))
+    expect(chart.props).toMatchObject({ onSymbolChange: null, onTfChange: null })
+  })
+
+  it('a settings edit made on the chart clears its stale image once, and stores no settings in the note', async () => {
+    const { updateAttributes } = await mount(chartAttrs({ fallback: { url: '/old.png' } }))
+    act(() => chart.props.onLookEdited())
+    expect(updateAttributes.mock.calls).toEqual([[{ fallback: null }]])
+    expect(chart.props).not.toHaveProperty('onStoreSettings')
+  })
+
+  it('on the touch tier the toolbar has a ticker button that changes the ticker, clearing the old archive', async () => {
+    touch.on = true
     const { updateAttributes } = await mount()
     fireEvent.click(await screen.findByRole('button', { name: 'Chart ticker, NVDA. Change it' }))
     expect(updateAttributes).toHaveBeenCalledTimes(1)
@@ -67,7 +116,7 @@ describe('S3: the chart header', () => {
 
   it('a chart with drawings is never moved to another ticker, and says why', async () => {
     const { updateAttributes } = await mount(chartAttrs({ annotations: [{ id: 'l1', role: 'stop', price: 196 }] }))
-    fireEvent.click(await screen.findByRole('button', { name: /Chart ticker/ }))
+    act(() => chart.props.onSymbolChange('AMD'))
     expect(updateAttributes).not.toHaveBeenCalled()
     expect(screen.getByText('This chart has drawings on NVDA. Insert a new chart for AMD.')).toBeInTheDocument()
   })
@@ -81,6 +130,13 @@ describe('S3: the chart header', () => {
   })
 
   it('a key typed over the selected chart opens the ticker search with that key', async () => {
+    const { root } = await mount()
+    act(() => { root.dispatchEvent(new CustomEvent(CHART_EMBED_TYPE_EVENT, { bubbles: true, detail: { text: 'A' } })) })
+    await waitFor(() => expect(chart.typed).toEqual(['A']))
+  })
+
+  it('...and on the touch tier it opens the toolbar\'s search', async () => {
+    touch.on = true
     const { root } = await mount()
     await screen.findByRole('button', { name: /Chart ticker/ })
     act(() => { root.dispatchEvent(new CustomEvent(CHART_EMBED_TYPE_EVENT, { bubbles: true, detail: { text: 'A' } })) })

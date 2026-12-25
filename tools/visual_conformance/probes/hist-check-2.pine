@@ -1,0 +1,155 @@
+//@version=5
+indicator("Hist Check 2", overlay = false)
+up = close > open
+d = close - open
+var float G = 0
+G := G + 1
+s = close * 2
+
+f1(float x) =>
+    float r = na
+    if x > 0
+        r := x[1]
+    r
+f2(float x) =>
+    y = x * 2
+    float r = na
+    if x > 0
+        r := y[1]
+    r
+f3(float x) =>
+    float r = na
+    if x > 0
+        z = x + 1
+        r := z[1]
+    r
+f4(float x) =>
+    var int c = 0
+    c += 1
+    float r = na
+    if x > 0
+        r := c[1]
+    r
+f5(float x) => x[1]
+f6(float x) =>
+    y = x * 2
+    y[2]
+f7() => close[1]
+f8() => bar_index[1]
+f9() => G[1]
+f10(float x) =>
+    float r = na
+    if x > 0
+        r := G[1]
+    r
+f11(float x) =>
+    var float v = 0
+    if x > 0
+        v := v + 1
+    v[1]
+f12(float x) =>
+    var float v = 0
+    if x > 0
+        v := v[1] + 1
+    v
+f13(float x) =>
+    float r = na
+    if x > 0
+        var float w = 0
+        w := w + 1
+        r := w[1]
+    r
+f14(float x) =>
+    float r = na
+    if x > 0
+        r := ta.change(x)
+    r
+
+// every bar
+e1 = f1(d)
+e2 = f2(d)
+e3 = f3(d)
+e4 = f4(d)
+e10 = f10(d)
+e11 = f11(d)
+e12 = f12(d)
+e13 = f13(d)
+e14 = f14(d)
+
+// on some bars only
+float c1 = na
+float c2 = na
+float c3 = na
+float c4 = na
+float c5 = na
+float c5b = na
+float c6 = na
+float c7 = na
+float c8 = na
+float c9 = na
+float c11 = na
+float c12 = na
+float g1 = na
+float g2 = na
+float g3 = na
+float g4 = na
+if up
+    c1 := f1(high - close - 0.5)
+    c2 := f2(high - close - 0.5)
+    c3 := f3(high - close - 0.5)
+    c4 := f4(high - close - 0.5)
+    c5 := f5(close)
+    c5b := f5(open)
+    c6 := f6(close)
+    c7 := f7()
+    c8 := f8()
+    c9 := f9()
+    c11 := f11(high - close - 0.5)
+    c12 := f12(high - close - 0.5)
+    g1 := s[1]
+    g2 := G[1]
+    var float bv = 0
+    bv := bv + 1
+    g3 := bv[1]
+    g4 := close[1]
+
+t5 = up ? f5(close) : na
+float k5 = na
+for i = 0 to 2
+    k5 := f5(close + i)
+float cf = na
+if barstate.isconfirmed
+    cf := ta.sma(close, 5)
+float la = -1
+if barstate.islast
+    la := nz(f5(close), -2)
+
+plot(e1, "E1")
+plot(e2, "E2")
+plot(e3, "E3")
+plot(e4, "E4")
+plot(e10, "E10")
+plot(e11, "E11")
+plot(e12, "E12")
+plot(e13, "E13")
+plot(e14, "E14")
+plot(c1, "C1")
+plot(c2, "C2")
+plot(c3, "C3")
+plot(c4, "C4")
+plot(c5, "C5")
+plot(c5b, "C5B")
+plot(c6, "C6")
+plot(c7, "C7")
+plot(c8, "C8")
+plot(c9, "C9")
+plot(c11, "C11")
+plot(c12, "C12")
+plot(g1, "G1")
+plot(g2, "G2")
+plot(g3, "G3")
+plot(g4, "G4")
+plot(t5, "T5")
+plot(k5, "K5")
+plot(cf, "CF")
+plot(la, "LA")

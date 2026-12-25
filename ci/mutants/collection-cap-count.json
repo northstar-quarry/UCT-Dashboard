@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "a list's cap counts its live objects, and the count is made only where it can be reached: the stop comes on the same bar.",
+ "mutants": [
+  {
+   "id": "LCC-1",
+   "mutant": "the count after a list passes the cap's length is made one write too late",
+   "file": "app/src/components/chart/engine/objectRuntime.js",
+   "from": "            collRoom.set(op.coll, collCap.get(op.coll) - held - 1)\n",
+   "to": "            collRoom.set(op.coll, collCap.get(op.coll) - held)\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/collectionCapCount.test.js",
+   "expectRed": "a full count would"
+  },
+  {
+   "id": "LCC-2",
+   "mutant": "a slot replaced by a live object is not a write",
+   "file": "app/src/components/chart/engine/objectRuntime.js",
+   "from": "            if (collRoom.has(op.coll)) collRoom.set(op.coll, collRoom.get(op.coll) - 1)   // a slot written, as a push\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/collectionCapCount.test.js",
+   "expectRed": "a full count would"
+  },
+  {
+   "id": "LCC-3",
+   "mutant": "a list that fell under the cap's length keeps its old room",
+   "file": "app/src/components/chart/engine/objectRuntime.js",
+   "from": "          if (arr.length < collCap.get(op.coll)) collRoom.delete(op.coll)\n",
+   "to": "          if (arr.length < collCap.get(op.coll)) { /* kept */ }\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/collectionCapCount.test.js",
+   "expectRed": "a full count would"
+  },
+  {
+   "id": "LCC-4",
+   "mutant": "every push counts the whole list again",
+   "file": "app/src/components/chart/engine/objectRuntime.js",
+   "from": "          else if (collRoom.get(op.coll) > 0) collRoom.set(op.coll, collRoom.get(op.coll) - 1)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/collectionCapCount.test.js",
+   "expectRed": "not counted again on every push"
+  }
+ ]
+}

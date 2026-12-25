@@ -55,7 +55,8 @@ describe('C29 — bar counters, from the listing, are TradingView\'s on every ba
   })
 
   it('behind the listing (history not asserted), every counter is withheld — never a window count', () => {
-    const ours = runOurSide({ ...cap, history: { startsAtBar0: false, why: 'test: not asserted' } })
+    // (engine 149: a listing another capture proved is read from it, `listing_witness.mjs`: a name no row has)
+    const ours = runOurSide({ ...cap, symbol: { ...cap.symbol, full_name: 'NYSE:RDDT-unproved' }, history: { startsAtBar0: false, why: 'test: not asserted' } })
     expect(ours.ok, ours.refusal).toBe(true)
     for (const p of ours.plots) {
       // ⚠️ `ta.cum(1)` is not asserted on THIS capture: its control row reads

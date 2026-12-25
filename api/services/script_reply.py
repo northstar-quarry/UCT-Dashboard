@@ -241,6 +241,13 @@ def _reply_call(system: str, messages: Optional[List[Dict[str, Any]]], key: str,
 #: lose about 12 points of communication. Three changes to the WRITER's own instructions all cost build quality (a
 #: prompt change moves the build too). This is a second, reply-only call AFTER the build: it cannot change the code.
 #: Kill switch: DOOR_REPLY_CHECK=off (default on).
+#: ⭐⭐ (2026-12-22, rig challenge-X045, capability-N041, picture-D004, challenge-X051) THE CHECK LEFT THE REPLY LESS TRUE
+#: THAN THE DRAFT. Its text said the legend shows only the indicator's name, so a true "the legend shows the average" (a
+#: `value` output with `legend: true`) became "not drawn on the chart yet", and a marker printing a value was said to be
+#: labelled with the output's key; and "if you cannot tell, remove it" took out what no code can settle: that the rest
+#: were assumed defaults, how a weekly chart is read. Two sentences changed: what the legend and a marker's text really
+#: show, and a sentence is changed only when the code contradicts it. `dropped_legend_reading` is the one such loss the
+#: door can prove without a model.
 REPLY_CHECK_ENV = "DOOR_REPLY_CHECK"
 CHECK_SYSTEM = (
     "You check one reply before a trading-platform member reads it. A writer built a chart indicator (the code is "
@@ -252,15 +259,18 @@ CHECK_SYSTEM = (
     "- `barColor: true` on a line, step, histogram or marker means THAT plot changes its own colour bar by bar. It "
     "does not colour candles. Candles are recoloured only by an output declared with `type: 'barcolor'`. Never say "
     "candles or bars are coloured, tinted or painted unless such an output exists.\n"
-    "- The chart's legend shows the indicator's name. Do not say a value or count is shown in the legend or on the "
-    "chart unless the code draws it in a table or a label.\n"
+    "- The chart's legend shows the indicator's name, each line's or histogram's value, and each `value` output "
+    "declared with `legend: true`, under its label. Do not say any other value or count is shown in the legend or on "
+    "the chart unless the code draws it in a table or a label, or a marker's `text: '<key>'` prints that output's "
+    "number on the marker.\n"
     "- Only what the code draws with a declared output or a drawing call (line, box, label, table, fill, marker) is on "
     "the chart. A value the code only computes is not visible.\n\n"
     "Check the draft against the code, sentence by sentence:\n"
     "- Everything it says is drawn, coloured, counted, marked, tabled or adjustable must be in the code exactly as "
     "described. A setting it names must exist as an input; use that input's own label. If the draft says something can "
-    "be changed for each line or part, the code must have a separate input for each. Correct a wrong statement to what "
-    "the code does; if you cannot tell, remove it.\n"
+    "be changed for each line or part, the code must have a separate input for each. Correct a statement the code "
+    "contradicts to what the code does. A statement the code can neither confirm nor contradict (what a picture "
+    "shows, what was assumed, how a timeframe is read) stays as written.\n"
     "- \"Every time\", \"whenever\", \"always\", \"each\" must hold in the code's logic, including its limits (a cap "
     "on how many it keeps, a minimum size, a confirmation delay). State the limit instead of the absolute.\n"
     "- It must not point the member to something that may not be visible, or promise uses (alerts, scans) the code "
@@ -283,6 +293,25 @@ CHECK_SYSTEM = (
     "Output the reply between <reply> and </reply> and nothing else: no working, no notes, no list of what you changed.")
 #: a checked reply shorter than this, or one carrying code styling, is not used: the draft is said as written
 CHECK_MIN_CHARS = 40
+
+
+#: a `value` output the legend reads, as the program declares it (either order of the two fields)
+_LEGEND_VALUE = re.compile(r"\{(?=[^{}]*\btype\s*:\s*['\"]value['\"])(?=[^{}]*\blegend\s*:\s*true\b)[^{}]*\}")
+_LEGEND_WORD = re.compile(r"\blegend\b", re.I)
+_DENIED = re.compile(r"\b(?:not|no|never|nothing|without)\b|n't\b", re.I)
+
+
+def dropped_legend_reading(draft: Any, checked: Any, code: Any) -> bool:
+    """The draft says the legend shows a reading, the program declares one the legend reads (`legend: true`), and the
+    checked reply no longer names the legend at all: the check took out a true sentence. A draft sentence that denies
+    it or only asks is no claim. Never raises."""
+    try:
+        if not _LEGEND_VALUE.search(str(code or "")) or _LEGEND_WORD.search(str(checked or "")):
+            return False
+        return any(_LEGEND_WORD.search(s) and not _DENIED.search(s) and not s.strip().endswith("?")
+                   for s in reply_voice.sentences(str(draft or "")))
+    except Exception:                              # noqa: BLE001
+        return False
 
 
 def reply_check_on() -> bool:
@@ -388,4 +417,9 @@ def checked_reply(message: Any, code: Any, draft: Any, lane: str, *, prior_code:
                       trace=trace, cap_chars=cap_chars, tagged=True)
     if len(got["reply"]) < CHECK_MIN_CHARS or "`" in got["reply"]:
         got["reply"] = ""
+    from api.services import reply_voice_disclose
+    if got["reply"] and reply_voice_disclose.keeps_true_on() and dropped_legend_reading(draft, got["reply"], code):
+        got["reply"] = ""                              # the draft is said as written
+        if trace is not None:
+            trace["reply_check"] = "legend_kept"
     return got

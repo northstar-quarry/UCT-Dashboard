@@ -100,11 +100,14 @@ bgcolor(close > open ? color.green : na, transp = 90)
   })
 })
 
-describe('RT6 — an `na` operand is `na`, never transparent black', () => {
-  it('`color.new(na, t)`, `color.new(c, na)` and `color.rgb(na, …)` are na; a real colour is unchanged', () => {
-    expect(Number.isNaN(COLOUR_FNS['color.new'].fn([NaN, 40]))).toBe(true)
-    expect(Number.isNaN(COLOUR_FNS['color.new'].fn([hexToPacked('#ff0000'), NaN]))).toBe(true)
-    expect(Number.isNaN(COLOUR_FNS['color.rgb'].fn([NaN, 0, 0]))).toBe(true)
+describe('RT6 — what an `na` operand makes, as TradingView answers it', () => {
+  // ⭐ ENGINE 144 — `hist-check-100` (a4-a7), `-102` (b3, b4) and `-104`. ⚰️ Each was pinned as `na`, which no capture showed.
+  it('`color.new(na, t)` is black at `t`, `color.new(c, na)` is `c` at 100, a `na` channel is 0', () => {
+    expect(COLOUR_FNS['color.new'].fn([NaN, 40])).toBe(hexToPacked('#000000', 40))
+    expect(COLOUR_FNS['color.new'].fn([hexToPacked('#ff0000'), NaN])).toBe(hexToPacked('#ff0000', 100))
+    expect(COLOUR_FNS['color.new'].fn([NaN, NaN])).toBe(hexToPacked('#000000', 100))
+    expect(COLOUR_FNS['color.rgb'].fn([NaN, 20, 30])).toBe(hexToPacked('#00141e'))
+    expect(COLOUR_FNS['color.rgb'].fn([10, 20, 30, NaN])).toBe(hexToPacked('#0a141e', 100))
     expect(COLOUR_FNS['color.new'].fn([hexToPacked('#ff0000'), 40])).toBe(hexToPacked('#ff0000', 40))
   })
 })

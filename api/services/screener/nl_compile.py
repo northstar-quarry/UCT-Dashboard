@@ -76,11 +76,30 @@ def _et_day() -> str:
     return et_today()
 
 
+#: How far a price is below a high: 0 at the high, negative under it, never above. Read as a plain distance, "within 2% of
+#: its high" came out as `<= 2`, which every stock passes (2026-12-24).
+BELOW_A_HIGH = ("dist_52w_high_pct", "dist_20d_high_pct", "dist_ath_pct")
+
+
+def about(key: str) -> str:
+    """What the table adds about a field whose sign is not in its name."""
+    return " | 0 at the high, negative below it, never positive: within 5% of it is >= -5" if key in BELOW_A_HIGH else ""
+
+
+def check_sides(node: dict) -> None:
+    """ValueError for a limit above zero on a field that never is: it holds for every stock or for none."""
+    if node.get("key") in BELOW_A_HIGH and any(isinstance(node.get(k), (int, float)) and node[k] > 0 for k in ("min", "max")):
+        raise ValueError(f"{node['key']} is 0 at the high and negative below it, never positive: within 5% of it is {node['key']} >= -5")
+    for k in ("all", "any", "none", "not"):
+        for n in node.get(k) if isinstance(node.get(k), list) else [node[k]] if isinstance(node.get(k), dict) else []:
+            check_sides(n)
+
+
 def field_table() -> str:
     lines = []
     for k, f in filters.FILTERS.items():
         unit = f.get("unit")
-        lines.append(f"{k} | {f['label']} | {f['type']}{(' | ' + unit) if unit else ''}")
+        lines.append(f"{k} | {f['label']} | {f['type']}{(' | ' + unit) if unit else ''}{about(k)}")
     return "\n".join(lines)
 
 
@@ -140,6 +159,7 @@ def _call(messages: list[dict]) -> dict:
 def _parse(text: str) -> dict:
     node = grammar.parse(text)
     logic.validate(node)
+    check_sides(node)
     return node
 
 

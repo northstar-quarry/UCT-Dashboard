@@ -17,6 +17,8 @@
 // vw-int-cast / vw-nvi-pvi-truncated graded DIVERGE on every lane over an engine that is right (re-graded with the
 // claim refuted: 12/12 and 9/9 MATCH). A capture with no control row keeps its claim: there is nothing to refute it.
 
+import { listingWitnessOf } from './listing_witness.mjs'
+
 /** The bar_index control row's title (`I00_bar_index_CONTROL`, `M00_bar_index_CONTROL`, `P00_bar_index`, …). */
 export const BAR_INDEX_CONTROL = /^[A-Za-z]\d\d_bar_index(_CONTROL)?$/
 
@@ -39,6 +41,10 @@ export function barIndexControlRow(capture) {
  *  bar 8172, which is exactly right. (First version compared each value to its ROW number and refuted those.) */
 export function startsAtBar0Refuted(capture) {
   if (!(capture && capture.history && capture.history.startsAtBar0 === true)) return null
+  return contradictedByItsRow(capture)
+}
+
+function contradictedByItsRow(capture) {
   const row = barIndexControlRow(capture)
   if (!row) return null
   const bars = (capture.bars && Array.isArray(capture.bars.rows)) ? capture.bars.rows : []
@@ -60,7 +66,9 @@ export function startsAtBar0Refuted(capture) {
   return null
 }
 
-/** ⭐ The claim as every grader must read it: asserted, and not refuted by the capture's own numbers. */
+/** ⭐ The claim as every grader must read it: asserted, or proved for this very first bar by another capture of the same
+ *  chart (`listing_witness.mjs`); and in either case not contradicted by the capture's own numbers. */
 export function startsAtBar0Holds(capture) {
-  return !!(capture && capture.history && capture.history.startsAtBar0 === true) && !startsAtBar0Refuted(capture)
+  const asserted = !!(capture && capture.history && capture.history.startsAtBar0 === true)
+  return (asserted || !!listingWitnessOf(capture)) && !contradictedByItsRow(capture)
 }

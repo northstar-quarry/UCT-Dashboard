@@ -1,0 +1,78 @@
+//@version=5
+indicator("Hist Check 11", overlay = false)
+up = close > open
+var float x = 0.0
+x := x + close
+var int k = 0
+k := up ? 0 : k + 1
+int m = up ? na : k
+len = input.int(5, "Len")
+f_at(float s, int n) =>
+    z = s * 2
+    z[n]
+f_own(float s) =>
+    int j = 0
+    for q = 0 to 5
+        if close > open
+            j := q
+    s[j]
+f_walk(float s) =>
+    int j = 0
+    while j < 4 and nz(s[j]) > 500
+        j += 1
+    s[j]
+o_root = x[k]
+o_col = close[k]
+o_na = x[m]
+o_past = x[k + 50]
+o_grow = x[bar_index > 300 ? 250 : 1]
+o_all = x[bar_index]
+o_expr = (x + 1)[k]
+o_fnp = f_at(x, k)
+o_own = f_own(x)
+o_walk = f_walk(x)
+float o_loop = 0.0
+for i = 0 to k
+    o_loop := o_loop + nz(x[i])
+float o_blk = na
+float o_bnm = na
+float o_bex = na
+if up
+    b = close * 2
+    w = bar_index % 4
+    o_blk := x[w]
+    o_bnm := b[w]
+    o_bex := (close + open)[w]
+d_con = 5 / 2
+d_inp = len / 2
+d_ser = bar_index / 2
+r_con = math.round(5 / 2)
+r_inp = math.round(len / 2)
+r_ser = math.round(bar_index / 2)
+c_inp = math.ceil(len / 2)
+o_rnd = x[math.round(k / 2)]
+o_cut = x[int(k / 2)]
+plot(o_root, "o_root")
+plot(o_col, "o_col")
+plot(o_na, "o_na")
+plot(o_past, "o_past")
+plot(o_grow, "o_grow")
+plot(o_all, "o_all")
+plot(o_expr, "o_expr")
+plot(o_fnp, "o_fnp")
+plot(o_own, "o_own")
+plot(o_walk, "o_walk")
+plot(d_con, "d_con")
+plot(d_inp, "d_inp")
+plot(d_ser, "d_ser")
+plot(r_con, "r_con")
+plot(r_inp, "r_inp")
+plot(r_ser, "r_ser")
+plot(c_inp, "c_inp")
+plot(o_rnd, "o_rnd")
+plot(o_cut, "o_cut")
+plot(o_loop, "o_loop")
+plot(o_blk, "o_blk")
+plot(o_bnm, "o_bnm")
+plot(o_bex, "o_bex")
+plot(bar_index, "n_CONTROL")

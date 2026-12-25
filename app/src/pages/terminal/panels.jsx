@@ -108,9 +108,16 @@ export const PANEL_IMPORTERS = {
   // data wave 2 (2026-11-17)
   Highs52: () => import('./panels/Highs52Panel'),
   RsScreens: () => import('./panels/RsScreensPanel'),
+  // TABLE (2026-12-23): build your own table, saved as a screen, over the Screener's scan route.
+  BuildTable: () => import('./panels/BuildTablePanel'),
   Learn: () => import('./panels/LearnPanel'),
   // data wave 3 (2026-11-17)
   Performance: () => import('./panels/PerformancePanel'),
+  WhatIf: () => import('./panels/WhatIfPanel'),
+  Front: () => import('./panels/FrontPanel'),
+  StockPage: () => import('./panels/StockPagePanel'),
+  Tools: () => import('./panels/ToolsPanel'),
+  Since: () => import('./panels/SincePanel'),
   FlowLists: () => import('./panels/FlowListsPanel'),
   // data wave 4 (2026-11-17)
   Confluence: () => import('./panels/ConfluencePanel'),
@@ -167,6 +174,8 @@ export const PANEL_IMPORTERS = {
   Oil: () => import('./panels/OilPanel'),
   // FUND (2026-11-21): one company's metrics over time from its SEC filings, up to three more beside it
   FundMetrics: () => import('./panels/FundMetricsPanel'),
+  // METR (2026-12-23): one Screener metric over time, up to four more stocks and the group's median beside it
+  MetricHistory: () => import('./panels/MetricHistoryPanel'),
   // MKTH (2026-11-21): every correction and bear market of the S&P 500 or the Nasdaq-100, the rally after each low, its leaders
   MarketHistory: () => import('./panels/MarketHistoryPanel'),
   // GRPS (2026-11-21): every sector or industry, one row each: median growth, margins, valuation and breadth
@@ -230,7 +239,9 @@ export function panelNameFor(variant) {
 
 // A CURRENCY PAIR (BTCUSD; dark behind the server switch CRYPTO_BARS_ENABLED). A pair is not a
 // company, so when a panel's security is a pair the server admits this member to, the panel is
-// handed to CurrencyPairPanel: the chart for GP, the price for DES, one sentence for the rest.
+// handed to CurrencyPairPanel: the price for DES, one sentence for the rest.
+// ⛔ NEVER GP (2026-12-23): ChartPanel draws a coin itself. Swapping components on the server's answer threw the chart
+// away on every coin picked, and nothing done ahead of the pick could reach the new one.
 // `useCryptoPair` sends NOTHING for any other symbol (and nothing while a panel has no
 // security), and answers null while the switch is off, so every other panel renders its own
 // component with its own props, exactly as before.
@@ -239,7 +250,7 @@ const PairPanel = lazy(() => import('./panels/CurrencyPairPanel'))
 function pairAware(name, Panel) {
   function PairAwarePanel(props) {
     const pair = useCryptoPair(props.sym)
-    return pair ? createElement(PairPanel, { ...props, panel: name, pair, Panel }) : createElement(Panel, props)
+    return pair ? createElement(PairPanel, { ...props, panel: name, pair }) : createElement(Panel, props)
   }
   PairAwarePanel.displayName = `PairAware(${name})`
   return PairAwarePanel
@@ -251,7 +262,7 @@ const cache = new Map()
 export function panelComponent(name) {
   if (!cache.has(name)) {
     const importer = PANEL_IMPORTERS[name] || SURFACE_IMPORTERS_BY_ID[name]
-    cache.set(name, importer ? pairAware(name, lazy(importer)) : null)
+    cache.set(name, !importer ? null : name === 'Chart' ? lazy(importer) : pairAware(name, lazy(importer)))
   }
   return cache.get(name)
 }

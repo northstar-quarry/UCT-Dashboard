@@ -4,7 +4,7 @@
 //
 // Spike (the three sole-blocked drawing scripts, read from corpus/committed):
 //   correlation-matrix                         `correlation(a, b, n)` (v1 spelling)  -> SERVED here
-//   previous-day-high-and-low-separators-...   `ta.pivot_point_levels(...)`          -> real missing builtin
+//   previous-day-high-and-low-separators-...   `ta.pivot_point_levels(...)`          -> served since (`cloudShapes2.test.js`), not while developing
 //   volume-profile-auto-line-v2                `time(timeframe)` (function form)     -> real missing builtin
 // and `ta.correlation` (heat-map-seasons, v5) is the same name in its v5 spelling.
 //
@@ -30,6 +30,7 @@
 import { describe, it, expect } from 'vitest'
 
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
+import { closeDoor, openDoor, paste, walk } from './memberDoorRun.js'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
 
@@ -149,16 +150,20 @@ describe('the na-free columnar path is untouched, and every served value obeys |
   })
 })
 
-describe('the other two sole-blocked names stay refused as undeclared, by name', () => {
-  it('`ta.pivot_point_levels` (a real missing builtin, for W1 list)', () => {
-    const r = refusalOf(5, 'p = ta.pivot_point_levels("Traditional", x > 0)\nplot(array.get(p, 0))\n')
-    expect(r.guard).toBe('runtime:call-undeclared-builtin-state')
-    expect(r.token).toBe('ta.pivot_point_levels')
-  })
-  it('`time(timeframe)` (a real missing builtin: needs a timeframe calendar)', () => {
-    const r = refusalOf(5, 'plot(ta.change(time(x > 0 ? "D" : "W")))\n')
-    expect(r.guard).toBe('runtime:call-undeclared-builtin-state')
-    expect(r.token).toBe('time')
+describe('the other two sole-blocked names are served now', () => {
+  // (`ta.pivot_point_levels`, refused as undeclared until engine 149: `cloudShapes2.test.js` grades it)
+  // ⚰️ (engine 139) refused as `time` undeclared: a timeframe chosen on each bar is read on that bar
+  it('`time(timeframe)` with a timeframe chosen bar by bar answers what the chosen one written out answers', () => {
+    openDoor()
+    try {
+      const bars = walk(3, 200)
+      const of = (body) => { const r = paste(`//@version=5\nindicator("t")\n${LOOPED}${body}\n`, { bars }); expect(r.ok, r.reason).toBe(true); return r.plots.map((p) => Array.from(p)) }
+      const LOOPED = 'k = 0.0\nfor i = 0 to 1\n    k += i\n'
+      const [picked] = of('plot(time(close * k > open ? "D" : "W"))')
+      const [day, week] = of('plot(time("D") * k)\nplot(time("W") * k)')
+      expect(picked).toEqual(bars.map((b, i) => (b.c > b.o ? day[i] : week[i])))
+      expect(new Set(bars.map((b) => b.c > b.o)).size).toBe(2)
+    } finally { closeDoor() }
   })
   it('control: the `time` variable is unaffected', () => {
     expect(() => run(5, 'plot(time - time[1])\n')).not.toThrow()

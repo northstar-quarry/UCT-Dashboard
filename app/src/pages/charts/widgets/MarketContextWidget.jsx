@@ -111,7 +111,7 @@ export default function MarketContextWidget({
   useWidgetDoor(() => ({ capture: () => (journalDoor && !readOnly && readings ? { kind: 'marketcontext', capture: buildCapture(), label: 'Market context' } : null) }))
 
   return (
-    <div className={styles.root} style={frozen ? undefined : basicLookStyle(opts?.settings) || undefined}>
+    <div className={styles.root} style={basicLookStyle(opts?.settings) || undefined}>
       {!frozen && <BasicLookSettings widgetType="marketcontext" title="Market context settings" opts={opts} onOptsChange={onOptsChange} />}
       <div className={styles.bar} data-chrome="subrow">
         <span className={styles.title}>Market Context</span>

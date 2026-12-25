@@ -2,7 +2,7 @@
  * Journal 2.0 — settings hook (per-account, post-Phase-2).
  *
  * Reads + writes settings for the currently-selected account via
- * /api/j2/accounts/{id}/settings. When "All Accounts" is selected,
+ * /api/j2/accounts/{id}/settings. When "All accounts" is selected,
  * the server auto-resolves to the user's Default account so reads
  * always return a usable settings object — but the Settings modal
  * disables the Save action and shows a banner explaining writes only
@@ -26,7 +26,7 @@ const fetcher = (url) =>
 // before a member is actually signed in.
 /** WHY accountId is null, or null when an account is selected. SWR keeps the last accounts when a
  *  re-poll fails, so the error decides only when none are on hand (AccountSelector.jsx's precedent);
- *  "All Accounts" of no accounts at all is not a choice, so no accounts wins over it. */
+ *  "All accounts" of no accounts at all is not a choice, so no accounts wins over it. */
 function noAccountReason({ accountId, accountsLoading, isAllAccounts, accountsError, accounts }) {
   if (accountId != null) return null
   const list = Array.isArray(accounts) ? accounts : []
@@ -59,7 +59,7 @@ export default function useJ2Settings(enabled = true) {
     async (payload) => {
       if (!accountId) {
         throw new Error(
-          'Select a single account to save settings (currently in All Accounts mode).',
+          'Select a single account to save settings (currently in All accounts mode).',
         )
       }
       const res = await fetch(`/api/j2/accounts/${accountId}/settings`, {
@@ -99,11 +99,11 @@ export default function useJ2Settings(enabled = true) {
     refresh: () => mutate(),
     accountId,
     accountName: account?.name,
-    // R-M2-1 (b): no SPECIFIC account is selected (All Accounts, no pick yet, or accounts failing).
+    // R-M2-1 (b): no SPECIFIC account is selected (All accounts, no pick yet, or accounts failing).
     // Not "is all accounts": that name belongs to useJ2SelectedAccount alone.
     noSpecificAccount: accountId == null,
     // R-M2-2 M-2: WHY no specific account is selected (null when one is), so a screen can say the true
-    // reason: 'all' (the member chose All Accounts), 'pending' (accounts loading, or the first pick not
+    // reason: 'all' (the member chose All accounts), 'pending' (accounts loading, or the first pick not
     // made yet), 'accounts-error' (failed, none on hand), 'no-accounts'. The sizing seam's order.
     noAccountReason: noAccountReason({ accountId, accountsLoading, isAllAccounts, accountsError, accounts }),
   }

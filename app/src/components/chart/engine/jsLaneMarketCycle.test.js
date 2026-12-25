@@ -272,6 +272,60 @@ describe("bar.ta.marketCycle: the signal's low, and the new count under a signal
   })
 })
 
+// ⭐⭐ (2026-12-22) `on` and `off`: nine of nine written programs misread the fields above. Each path is asked with both exits, and
+// both must answer the same.
+describe('bar.ta.marketCycle: on and off, the same whatever the exit is', () => {
+  const said = (bars, extra = {}, more = '', head = '') => {
+    const [any, held] = ["'any'", "'rallyLow'"].map((e) => {
+      const r = runScript(Q, `indicator({ ${head} outputs: { x: { type: 'value' } }, compute(bar) { const m = bar.ta.marketCycle({ exit: ${e}${more} }); bar.alert(JSON.stringify([m.on, m.off, m.failed, m.ftd])); return { x: 1 } } })`, { bars, inputs: {}, ...extra })
+      const m = bars.map((_, i) => JSON.parse(r.alerts[i].join('')))
+      expect(m.every((x) => x.every((v) => typeof v === 'boolean'))).toBe(true)
+      return Object.fromEntries(['on', 'off', 'failed', 'ftd'].map((k, j) => [k, m.flatMap((x, i) => (x[j] ? [i] : []))]))
+    })
+    expect([any.on, any.off]).toEqual([held.on, held.off])
+    return { ...any, heldFailed: held.failed }
+  }
+  const from = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i)
+  // path A to bar 21 (follow-through day 18, rally low 90.5 undercut on bar 21), day 1 again on bar 22 with the low 89.5, then 91,
+  // 91.5 and 93 (bar 25, day 4, +1.64% on volume 200: a follow-through day), 92, and 89 (bar 27, low 88.5: undercut again)
+  const AGAIN = [...A, 91, 91.5, 93, 92, 89], AGAIN_VOL = { ...A_VOL, 25: 200 }
+  const LATER = [...A.slice(0, 19), 98, 101, 104, 107, 110, 105, 101, 102]   // a new 8% decline on bar 25 (low 100.5), day 1 on bar 26
+
+  it('⭐ on from the follow-through day until its rally low is undercut, off on that bar only, and on again at the next one', () => {
+    const m = said(make(AGAIN, AGAIN_VOL))
+    expect([m.ftd, m.on, m.off]).toEqual([[18, 25], [...from(18, 20), 25, 26], [21, 27]])
+  })
+  it('a low AT the rally low is not under it', () => {
+    const m = said(make([...A.slice(0, 19), 91, 90.9], A_VOL))                              // lows 90.5 (at it) and 90.4 (under it)
+    expect([m.on, m.off]).toEqual([[18, 19], [20]])
+  })
+  it('⭐ a later correction that has not undercut it leaves it on, and the undercut after it is the off', () => {
+    const m = said(make([...LATER, 95, 90], A_VOL))                                         // bar 27 low 94.5: the new attempt fails; bar 28 low 89.5
+    expect([m.on, m.off]).toEqual([from(18, 27), [28]])
+    expect([m.failed, m.heldFailed]).toEqual([[27], [28]])                                  // `failed` is about the count, and moves with `exit`
+  })
+  it("⭐ the later correction's own follow-through day takes it over: the new low ends it, the old one untouched", () => {
+    const m = said(make([...LATER, 103, 104, 106, 108, 100], { ...A_VOL, 29: 200 }))        // follow-through day 29; bar 31 low 99.5 under 100.5
+    expect([m.ftd, m.on, m.off]).toEqual([[18, 29], from(18, 30), [31]])
+    // CONTROL: bar 29 on no more volume is no follow-through day, so the first low (90.5) still holds it on
+    const same = said(make([...LATER, 103, 104, 106, 108, 100], A_VOL))
+    expect([same.ftd, same.on, same.off]).toEqual([[18], from(18, 31), []])
+  })
+  it('CONTROL: a rally attempt that fails, or a recovery with no follow-through day, is neither', () => {
+    const fails = said(make([...A.slice(0, 17), 90], A_VOL))                                // bar 17 low 89.5 under the attempt's low 90.5
+    expect([fails.failed, fails.on, fails.off]).toEqual([[17], [], []])
+    const recovers = said(make([100, 100, 100, ...Array.from({ length: 13 }, (_, k) => 90 + 0.5 * k)], {}, { up: 0.2 }), {}, ', highLen: 10')
+    expect([recovers.on, recovers.off]).toEqual([[], []])
+  })
+  it('a bar the named symbol has no bar for changes neither, and never repeats an off', () => {
+    const bars = make(AGAIN, AGAIN_VOL), gap = [20, 22]                                     // the undercut of bar 21 stands between them
+    const FIELD = { o: 'o', h: 'h', l: 'l', c: 'c', v: 'v' }
+    const reads = { symbols: ['SPY'], timeframes: [], read: (key) => { const [t, , f] = String(key).split('|'); return { v: t === 'SPY' ? bars.map((b, i) => (gap.includes(i) ? null : b[FIELD[f[0]]])) : [] } } }
+    const m = said(make(AGAIN.map(() => 50)), { reads }, ", symbol: 'SPY'", "symbols: ['SPY'],")
+    expect([m.on.slice(0, 3), m.off[0], m.on.includes(20), m.off.includes(22)]).toEqual([[18, 19, 20], 21, true, false])
+  })
+})
+
 describe('bar.ta.marketCycle: distribution days and an uptrend under pressure', () => {
   // PATH F. Bar 0 = 100. Odd bars 1, 3, .. 11 close 0.5% down on volume 200 (the bar before: 100): six distribution days.
   // Even bars close flat on volume 100. The sixth (bar 11) puts the uptrend UNDER PRESSURE; flat on volume 100 from there.

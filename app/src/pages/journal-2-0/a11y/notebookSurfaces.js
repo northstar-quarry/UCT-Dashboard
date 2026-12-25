@@ -201,6 +201,7 @@ export const SURFACES = Object.freeze({
   // tour explainer and other surfaces, never a surface of its own.
   'components/notebook/PoliteStatus.jsx': { exempt: 'a hidden live region with no markup of its own to audit; each surface that renders it is audited with it in place' },
   'components/notebook/BarReplay.jsx': { recipe: 'bar-replay' },
+  'components/notebook/ReplayChart.jsx': { exempt: 'hands its props to the shared ChartPane; no markup or control of its own (the dialog around it is audited as bar-replay)' },
   'components/notebook/FundamentalsEmbed.jsx': { recipe: 'embed-fundamentals' },
   'components/notebook/IndexesEmbed.jsx': { recipe: 'embed-indexes' },
   'components/notebook/MarketContextEmbed.jsx': { recipe: 'embed-market-context' },
@@ -209,6 +210,13 @@ export const SURFACES = Object.freeze({
   'components/notebook/ThemesEmbed.jsx': { recipe: 'embed-themes' },
   'components/notebook/WatchlistEmbed.jsx': { recipe: 'embed-watchlist' },
   'components/notebook/FrozenList.jsx': { recipe: 'frozen-list' },
+  // 2026-12-23: the rest of the Charts page. One host draws six kinds (boardLists.js, boardPlots.js); each has its own recipe
+  // (embed-nhnl, embed-nhnl-pulse, embed-volume-surge, embed-options-flow, embed-market-map, embed-profile).
+  'components/notebook/FrozenBoardWidget.jsx': { recipe: 'embed-nhnl' },
+  'components/notebook/PeriodSortEmbed.jsx': { recipe: 'embed-period-sort' },
+  // One host draws the four picture cards; each view has its own recipe (embed-visual, -today, -tide, -week).
+  'components/notebook/VisualEmbed.jsx': { recipe: 'embed-visual' },
+  'components/notebook/VisualStudies.jsx': { recipe: 'embed-visual-cotmap' },
   // G-040 (wave 10, lane CX): the three capture-only kinds.
   'components/notebook/ScreenerEmbed.jsx': { recipe: 'embed-screener' },
   'components/notebook/CotEmbed.jsx': { recipe: 'embed-cot' },
@@ -460,7 +468,7 @@ export const OUTSIDE_POPULATION_SURFACES = Object.freeze({
   // (the card alone, and the real gate offering into a first-run slot).
   'components/notebook/onboarding/TourOfferPrompt.jsx': { recipe: 'tour-offer-prompt', railFile: 'a11y/tourOffer.a11y.test.jsx' },
   'components/notebook/onboarding/TourOfferGate.jsx': { recipe: 'tour-offer-in-slot', railFile: 'a11y/tourOffer.a11y.test.jsx' },
-  // Notebook P2a: Log Trade's pre-entry checklist (dark behind the journal styles switch and the member's
+  // Notebook P2a: Log trade's pre-entry checklist (dark behind the journal styles switch and the member's
   // opt-in); rail a11y/logTradeChecklist.a11y.test.jsx.
   'components/LogTradeChecklist.jsx': { recipe: 'log-trade-checklist', railFile: 'a11y/logTradeChecklist.a11y.test.jsx' },
   // Notebook P4a: page layouts (dark behind journal_page_layouts_enabled). The Customize editor (one recipe per

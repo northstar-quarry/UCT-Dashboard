@@ -79,7 +79,7 @@
 .linkError {
   margin: 8px 0 0;
   font-size: 12px;
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 .filters {
   display: flex;
@@ -104,9 +104,10 @@
 }
 .chipOn,
 .chipOn:hover {
-  background: var(--ut-gold);
-  border-color: var(--ut-gold);
-  color: var(--bg);
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  border-color: transparent;
+  color: var(--text-bright);
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 .search {
   margin-left: auto;
@@ -166,8 +167,8 @@
   background: var(--bg-hover);
 }
 .ticked {
-  background: var(--ut-gold-dim);
-  border-color: var(--ut-gold);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  border-color: var(--border-accent);
 }
 .already {
   opacity: 0.6;
@@ -219,7 +220,7 @@
   overflow-wrap: anywhere;
 }
 .cash {
-  color: var(--ut-gold);
+  color: var(--text-bright);
   font-weight: 500;
 }
 .postImage {
@@ -248,8 +249,8 @@
   border-radius: 4px;
 }
 .ticked .check {
-  background: var(--ut-gold);
-  border-color: var(--ut-gold);
+  background: var(--text-bright);
+  border-color: var(--text-bright);
   color: var(--bg);
 }
 .none {
@@ -283,7 +284,7 @@
 .error {
   margin: 0;
   font-size: 13px;
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 .result {
   display: flex;
@@ -352,15 +353,15 @@
   padding: 0 16px;
   border: 0;
   border-radius: var(--radius-md, 6px);
-  background: var(--ut-gold);
-  color: var(--bg);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text-bright);
   font: inherit;
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
 }
 .go:hover:not(:disabled) {
-  background: var(--ut-gold-bright);
+  background: color-mix(in srgb, var(--text) 16%, transparent);
 }
 .go:disabled {
   background: var(--bg-hover);

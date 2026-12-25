@@ -89,6 +89,21 @@ bars-api `[series-start] (dry)` lines.
 - **Never set the switch in a pod shell** (`railway ssh`, a one-off): any read there writes that service's
   high-water for good. The probe above is safe: it only speaks HTTP to the running server.
 - Never lower or delete a high-water file by hand.
+- **Never take the witness check for an identity check** (2026-12-23, QQQ). `publish.refuse_lost_history` compares
+  only five witnesses (SPY, QQQ, AAPL, MSFT, META). The identity net is the LIQUID-NAME RULE (identity.py, under
+  `LAKE_IDENTITY_PROVEN=1`): a HOLDER / DARK cut of a top-1,000 symbol by dollar volume (the newest 5 raw minute
+  files) without a reviewed `"verdict": "cut"` OF ITS GAP (the keep entry's `asof` = the last bar before the run) in
+  `tools/history_lake/same_company_keep.json` is SKIPPED: the symbol keeps its history, the rest publishes, and the
+  log names it on one line (`identity: N unreviewed cut(s) of liquid symbols ... SKIPPED`). Review it, add the
+  verdict (or a KEEP), ship. The table (`series_start.py table --liquid-raw D:/uct-history/raw`) leaves the same
+  symbols out. Below the top 1,000, read the `identity: N symbols ...` line against the table.
+- **Both lake writers apply ONE plan** (review of #6233, F5): the PC's daily.py writes its mode and liquid ranking to
+  `ref/identity.json` and to lake_state (`state/identity.json`); `cloud_daily.py` applies `publish.proven_plans` from
+  that reference (its own environment never chooses; no reference = dry). Never arm PROVEN on a PC running code older
+  than this, or the cloud runner would publish the dry plan over it.
+- **Never regenerate the table over a local index a refused PROVEN publish wrote** (2026-12-23 11:20 CT). The table
+  now REFUSES an index carrying a HOLDER / DARK cut a KEEP of an earlier gap releases, or a liquid cut no verdict
+  covers. Regenerate after the next clean daily run.
 - **The recovery knob `BARS_SERIES_START_HW_MIN` is a ratchet.** It is for a lost or new volume only: set it to the
   highest `series_start_term` any service answered, **read from a probe or a contract, never typed from memory**.
   The term served from it is written to the file for good: removing the knob does not undo it. The code holds the

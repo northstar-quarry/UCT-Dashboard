@@ -66,12 +66,20 @@ describe('the held record', () => {
     expect(cactRead({ status: 'not_held' }).reason).toBe('')
   })
 
+  it('says a small stock dividend as one, and two paid on one day once (TSM, 2009)', () => {
+    const view = cactRead(held({ splits: { total: 4, rows: [
+      { date: '2009-07-15', ratio: '1.0:1', to_factor: 1.0029998 }, { date: '2009-07-15', ratio: '1.0:1', to_factor: 1.0019999 },
+      { date: '2004-06-14', ratio: '1.14:1', to_factor: 1.140866889 }, { date: '2001-01-02', ratio: '5:4', to_factor: 1.25 }] } }))
+    expect(view.splits.rows.map((r) => splitWords(r.ratio, r.factor))).toEqual(['0.5% stock dividend', '14.09% stock dividend', '5 for 4'])
+    expect(view.splits.total).toBe(3)
+  })
+
   it('reads the splits and the dividends as held, with their totals, windows and the time the record was written', () => {
     const view = cactRead(held())
     expect(view.state).toBe('ok')
     expect(view.heldAt).toBe('2026-11-17T14:02:11+00:00')
     expect(view.empty).toBe(false)
-    expect(view.splits).toEqual({ rows: [{ date: '2024-06-10', ratio: '10:1' }, { date: '2021-07-20', ratio: '4:1' }], total: 2, cut: false, years: 45 })
+    expect(view.splits).toEqual({ rows: [{ date: '2024-06-10', ratio: '10:1', factor: 10 }, { date: '2021-07-20', ratio: '4:1', factor: 4 }], total: 2, cut: false, years: 45 })
     expect(view.dividends).toEqual({ rows: [{ date: '2026-09-10', amount: 0.0125 }, { date: '2026-06-11', amount: 0.01 }], total: 2, cut: false, years: 5 })
   })
 

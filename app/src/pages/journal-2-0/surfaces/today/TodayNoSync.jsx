@@ -31,7 +31,7 @@ export default function TodayNoSync({
       <header className={styles.manualHead}>
         <div>
           <div className={styles.cardEyebrow}>Today’s realized P&amp;L</div>
-          <div className={`${styles.bigNumber} ${tone}`}>
+          <div className={`${styles.bigNumber} ${tone}`} data-private>
             {pnl == null ? '—' : moneySigned(pnl)}
           </div>
           <div className={styles.cardSub}>

@@ -42,7 +42,6 @@ import { TOOLBAR_ICON } from '../../lib/notebookIcons'
 import { openJournalTools, registerJournalToolsDoor } from '../../lib/journalToolsDoor'
 import ContextPopover from '../../../../components/mobile/ContextPopover'
 import { SkipLinkPortal } from '../../../../components/skipLinks'
-import usePreferences from '../../../../hooks/usePreferences'
 import { useAuth } from '../../../../context/AuthContext'
 import { ownerIs } from '../../../../lib/persistence/memberOwner'
 import {
@@ -59,7 +58,6 @@ import {
   appendedServerNodes, missingServerNodes, nodeKeyOf, classifyServerChange, METADATA_ONLY,
 } from '../../lib/offline/serverChange'
 import { ownerReconcilePlan, LANDED, FORK } from '../../lib/offline/ownerReconcile'
-import { stampChartSettings } from '../../lib/widgetEmbedCore'
 // Wave 8 seam S8-3: the share controls (lane 8B) and the export group (lane 8C)
 // live in their own files so neither lane edits this one.
 import NoteShareControls from './NoteShareControls'
@@ -709,7 +707,7 @@ export function CaptureInboxTray({ editor, onPlaced }) {
       border: '1px solid var(--border, #2a2a2a)', background: 'var(--panel, #101010)',
       fontSize: 12,
     }}>
-      <span style={{ color: 'var(--ut-gold, #c9a84c)', fontWeight: 700 }}>
+      <span style={{ color: 'var(--text-bright)', fontWeight: 700 }}>
         Notebook inbox ({captures.length})
       </span>
       {captures.map((cap) => {
@@ -733,7 +731,7 @@ export function CaptureInboxTray({ editor, onPlaced }) {
               onClick={() => discard(cap)}
               aria-label={confirmId === cap.id ? 'Confirm discard' : 'Discard capture'}
               style={confirmId === cap.id
-                ? { background: 'none', border: '1px solid var(--ut-gold, #c9a84c)', borderRadius: 6, color: 'var(--ut-gold, #c9a84c)', padding: '2px 7px', cursor: 'pointer', font: 'inherit', fontSize: 11 }
+                ? { background: 'none', border: '1px solid var(--border-accent)', borderRadius: 6, color: 'var(--text-bright)', padding: '2px 7px', cursor: 'pointer', font: 'inherit', fontSize: 11 }
                 : { background: 'none', border: 'none', color: 'var(--text-dim, #777)', cursor: 'pointer', font: 'inherit' }}
             >
               {confirmId === cap.id ? 'Discard?' : <UIcon name="x" size={12} gold={false} />}
@@ -801,7 +799,7 @@ export function NoteLinkedTradeChips({ noteId }) {
         }
         if (res.kind === 'position') {
           // Still open (never graduated to a closed trade -- see
-          // note_trade_links.py's resolve_trade_ref) -- Open Positions is
+          // note_trade_links.py's resolve_trade_ref) -- Open positions is
           // the one always-reachable destination; TradeDetailPage doesn't
           // exist for a position that hasn't closed.
           const label = res.symbol ? `${res.symbol} · open position` : 'Linked position'
@@ -811,7 +809,7 @@ export function NoteLinkedTradeChips({ noteId }) {
               type="button"
               className={styles.linkedTradeChip}
               onClick={() => navigate('/journal?j2tab=positions')}
-              title="Open Positions — this position hasn't closed into a trade yet"
+              title="Open positions — this position hasn't closed into a trade yet"
             >
               <UIcon name="link" size={12} gold={false} />
               {label}
@@ -3834,27 +3832,6 @@ export default function NoteEditorPage({
   // editor was already created with this content via useEditor's `content`
   // option, so a swallowed first attempt still shows the note.
 
-  // The user's RESOLVED own-chart settings ride editor storage so the SLASH
-  // paths can freeze them at insert (the door captures always did — only
-  // typed inserts drifted; panel finding). Re-stamped whenever prefs
-  // land/change: onCreate alone raced the prefs fetch. The stamp lives in
-  // widgetEmbedCore (one authority) and resolves the workspace WIDGET
-  // settings, not the bare chart_settings seed — stamping the seed here was
-  // how journal charts lost the user's MAs/legend/colors (chart-parity round).
-  // ⛔ Gate on !loading: stamping while the SWR fetch is pending would freeze
-  // pure DEFAULTS as "the user's chart" — an insert/Sync in that window ships
-  // the exact defect this stamp exists to fix (review finding). And key the
-  // effect on the RAW pref values, not the prefs object: usePreferences hands
-  // back a new object every render, and this page re-renders per keystroke —
-  // an object dep re-parses the whole multi-KB workspace layout on every
-  // caret move (review finding).
-  const { prefs, loading: prefsLoading } = usePreferences()
-  useEffect(() => {
-    if (prefsLoading) return
-    stampChartSettings(editor, prefs)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editor, prefsLoading, prefs.charts_workspace_layout, prefs.charts_default_chart_widget, prefs.chart_settings])
-
   useEffect(() => {
     if (!editor || editor.isDestroyed || !note?.bodyJson || editor.isFocused) return
     try {
@@ -5505,7 +5482,7 @@ export default function NoteEditorPage({
             aria-label={isFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
             title={isFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
           >
-            <UIcon name={isFavorite ? 'star-fill' : 'star'} {...TOOLBAR_ICON} gold={isFavorite} />
+            <UIcon name={isFavorite ? 'star-fill' : 'star'} {...TOOLBAR_ICON} gold={isFavorite} data-gold="" />
           </button>
           {/* S10 (M4): the AI control -- Ask and Writing help, one group. */}
           <div className={styles.aiGroup} role="group" aria-label="AI" data-header-control="ai">
@@ -6008,7 +5985,7 @@ export default function NoteEditorPage({
             {tweetImportEnabled() && (
               <ToolButton
                 onClick={() => editor.view.dom.dispatchEvent(new CustomEvent(TWEET_EVENT, { bubbles: true }))}
-                label={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--ut-gold)' }}><UIcon name="xLogo" {...TOOLBAR_ICON} />Import a tweet</span>}
+                label={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><UIcon name="xLogo" {...TOOLBAR_ICON} />Import a tweet</span>}
                 title="Import a tweet"
                 disabled={!editor.isEditable}
               />
@@ -6030,7 +6007,7 @@ export default function NoteEditorPage({
                 the tip back gets the in-flow placement. */}
             {isPaid === true && (
               <Suspense fallback={null}>
-                <VoiceInputButton ref={micRef} onTranscript={insertDictated} disabled={!editor.isEditable} holdOnFailure hintInFlow hintDeferred />
+                <VoiceInputButton ref={micRef} className={styles.toolBtn} onTranscript={insertDictated} disabled={!editor.isEditable} holdOnFailure hintInFlow hintDeferred />
               </Suspense>
             )}
             {/* Wave 7 lane H2: writing help — the draft opens in a PREVIEW and

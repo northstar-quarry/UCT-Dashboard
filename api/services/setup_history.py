@@ -13,13 +13,11 @@ WHERE THE NUMBERS COME FROM (all already stored on this server; NOTHING HERE ASK
   the maths `setup_history_calc` (pure), which calls the screen backtester (`screener/backtest.py`)
             and the Screener's evaluator (`ast_interpret.interpret`) for every number.
 
-HOW OFTEN (the house pattern of `market_history` and `scan_period`): a request NEVER builds. The universe
-study is built ONCE A WEEK: from Saturday (New York time) the first request finds the held answer due and
-starts the ONE background build (`held_build.HeldBuild`), answering at once from what it holds. A build
-starts only inside `scan_period`'s quiet span (weekends, and weekdays from 20:15 to 07:00 New York time)
-with at least `BUILD_MARGIN_S` of it left; with nothing held outside that span the answer is `waiting`
-(never a build in the trading day). The answer is held in this module and on disk
-(`<DATA_DIR>/setup_history/`), so a restart serves the last one at once. Never the shared cache.
+WHERE IT IS BUILT (2026-12-23): on the background worker, in a process of its own (`setup_history_worker`), once a week
+from Saturday (New York time), and published to R2. This website only fetches it (`fetch_study`): it was restarted so
+often that the weekly build never reached its end here (the study served on 12-23 was of 11-24), even going on from its
+checkpoints. A held answer is kept in this module and on disk (`<DATA_DIR>/setup_history/`), so a restart serves it at
+once, and it stands until a newer one is published. Never the shared cache.
 
 BOUNDS: one stock's bars at a time, dropped before the next is read (`_scan_one` returns nothing that
 holds them; `tests/test_setup_history.py` fails if two are alive at once); the build sleeps after every
@@ -48,23 +46,31 @@ answer with its universe lines (`universe_lines` over the held study) is kept pe
 stock answer and the same study build are held, with its bytes (`held_bytes`); the stock's background build prepares it
 when a study is held, so the request neither walks the study nor turns 60 KB into JSON on the event loop. Same answer.
 
-WINDOW, set by the integrator (2026-11-22): 8 years, not the 3 the builder measured against a 20-minute bound.
-The owner asked how setups acted in other corrections and rallies; 3 years held only a couple, 8 years hold
-the 2018 fourth-quarter decline's end, the 2020 crash, the 2022 bear market and the 2025 decline. The cost is
-about 42 minutes of one core once a week in the quiet span (2,370 bars read a stock), about 1.2 million
-signals (about 36 MB held, under 60 MB at the summaries' peak, inside the 150 MB budget; the largest setup,
-the pocket pivot, about 400,000, under `MAX_SIGNALS_PER_SETUP`), so `BUILD_MARGIN_S` is 90 minutes. The
-phase rows rest on the corrections inside those 8 years, and every row says how many signals it rests on.
+WINDOW: `HISTORY_YEARS` = 36, from the first day MKTH's S&P 500 declines cover (1990), so the phase rows rest on every
+correction since: 1998, 2000-02, 2007-09, 2011, 2015-16, 2018, 2020, 2022, 2025. It was 8 years while the website built it.
+On the worker about 1.5 to 2.5 hours of one core once a week, and about 4 million signals (29 bytes each).
+⛔ THE FURTHER BACK, THE MORE THE LIST LEANS TO SURVIVORS: it is today's companies (`bt._universe_block`'s caveat).
+
+RESTARTS (2026-12-23). Measured on production that night: a build was still reading after 34 minutes when a deploy
+ended the process, and each later one started again from the first stock, so the study stayed a month old. A running
+build now writes where it stands every `CHECKPOINT_S` (`PARTIAL`, beside the answer), and the next build of the SAME week
+goes on from there: same stocks, same session, same index declines, same order, so the answer is the one an unbroken
+build gives (`tests/test_setup_history.py` holds the two equal). A checkpoint of another week, library, or version of
+the two files that do the sums (`_engine`) is not used. The Screener's evaluator is NOT in that fingerprint: it changes
+several times a day for reasons that do not touch these seven screens, and counting it would restart the build again.
 """
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import logging
+import os
 import threading
 import time
 from collections import OrderedDict
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
 from typing import Callable, Optional
 
 from api.services import held_build, held_bytes, held_reads
@@ -79,12 +85,14 @@ INDEX_KEY = "SPX"
 INDEX_NAME = "S&P 500"
 
 # ── defaults (each one is the builder's, not an owner ruling) ────────────────────────────────
-HISTORY_YEARS = 8               # the study's window: the newest 8 years (integrator, 2026-11-22; see MEASURED)
+HISTORY_YEARS = 36              # the study's window: from 1990, where MKTH's index declines begin (see WINDOW)
 MAX_SYMBOLS = 8000              # the universe read never exceeds this many symbols (MKTH's cap)
-MAX_SIGNALS_PER_SETUP = 600_000  # signals one setup may store (about 17 MB); past it its numbers are withheld
+MAX_SIGNALS_PER_SETUP = 3_000_000  # signals one setup may store (about 87 MB); past it its numbers are withheld
+CHECKPOINT_S = 600.0            # a running build writes down where it stands this often (see RESTARTS)
 YIELD_S = 0.005                 # the build sleeps this long after every stock, in the quiet span
 YIELD_BUSY_S = 0.05             # and this long should it run on past the quiet span
-BUILD_MARGIN_S = 90 * 60        # a build starts only with at least this much of the quiet span left
+FETCH_S = 1800.0                # a website holding an older study looks for a newer one this often
+R2_KEY = "setup_history/study_v1.json.gz"
 MKTH_WAIT_S = 5.0               # the longest the build waits for MKTH's first stage (the index declines)
 NOT_HELD_RETRY_S = 1800.0       # with no index declines held, the build is tried again after this
 STOCK_SLOTS = 2                 # one-stock reads worked out at once, whatever the number of members
@@ -97,6 +105,8 @@ STOCK_MAX_ROWS = 300            # signals one stock's answer lists (the newest; 
 LAG_RECHECK_S = 1800.0          # a stock whose bars stop short of the session is read again after this
 DISK = ("setup_history", "setup_history_v1.json")
 DISK_VERSION = 1
+PARTIAL = ("setup_history", "setup_history_partial_v1.bin")
+PARTIAL_VERSION = 1
 
 #: what one build cost on invented bars (the dev PC, not production); see the module docstring
 MEASURED = ("dev PC, invented bars: about 0.28 ms of CPU per stored bar per stock for the seven setups plus "
@@ -111,8 +121,6 @@ ONE_PER_RUN = ("One signal per run: a setup true on several sessions in a row co
                "is not counted.")
 OBSERVATIONS = ("One observation per run. Runs close together still overlap their forward windows, so nearby "
                 "observations are correlated and the count overstates independent evidence.")
-
-_building = threading.Event()
 
 
 # ── the clock (MKTH's) ───────────────────────────────────────────────────────────────────────
@@ -140,11 +148,6 @@ def week_key(now: datetime) -> str:
     return (d - timedelta(days=(d.weekday() - 5) % 7)).isoformat()
 
 
-def build_window_open(now: datetime) -> bool:
-    """Pure: a build may start now (inside the quiet span, with `BUILD_MARGIN_S` of it left)."""
-    return quiet(now) and quiet(now + timedelta(seconds=BUILD_MARGIN_S))
-
-
 def window_start(key: str, years: Optional[int] = None) -> str:
     """The first day of the study's window: the same calendar day `years` years before `key`."""
     from api.services.session_calendar import add_months
@@ -159,11 +162,11 @@ def read_sessions(years: Optional[int] = None) -> int:
     return years * 262 + max(s.warmup for s in C.LIBRARY) + 20
 
 
-def library_version() -> str:
+def library_version(years: Optional[int] = None) -> str:
     """A fingerprint of what the study means (the trees, the horizons, the window, the floor): a held
     answer built under another is not served as if it were this one."""
     doc = json.dumps({"setups": [[s.id, s.tree] for s in C.LIBRARY], "horizons": list(C.HORIZONS),
-                      "years": HISTORY_YEARS, "min": C.MIN_SIGNALS, "after_low_months": C.AFTER_LOW_MONTHS},
+                      "years": HISTORY_YEARS if years is None else years, "min": C.MIN_SIGNALS, "after_low_months": C.AFTER_LOW_MONTHS},
                      sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(doc.encode("utf-8")).hexdigest()[:16]
 
@@ -203,7 +206,92 @@ def phase_source(market: dict) -> Optional[dict]:
     info = {"index": INDEX_NAME, "first": block.get("first"), "last": block.get("last"), "episodes": len(eps),
             "built_at": market.get("built_at"), "definition": (market.get("definition") or {}).get("text"),
             "words": dict(C.PHASE_WORDS), "after_low_months": C.AFTER_LOW_MONTHS, "hindsight": HINDSIGHT}
-    return {"map": C.PhaseMap(eps, block.get("first"), block.get("last")), "info": info}
+    raw = {"episodes": [{"peak": {"date": (e.get("peak") or {}).get("date")},
+                         "trough": {"date": (e.get("trough") or {}).get("date")}} for e in eps],
+           "first": block.get("first"), "last": block.get("last")}
+    return {"map": C.PhaseMap(eps, block.get("first"), block.get("last")), "info": info, "raw": raw}
+
+
+# ── where a build stands, kept across a restart ──────────────────────────────────────────────
+
+def _partial_path() -> Optional[str]:
+    base = os.environ.get("DATA_DIR", "/data")
+    return os.path.join(base, *PARTIAL) if os.path.isdir(base) else None
+
+
+@lru_cache(maxsize=1)
+def _engine() -> str:
+    """A fingerprint of the two files that do the study's sums."""
+    h = hashlib.sha256()
+    for mod in (C, bt):
+        with open(mod.__file__, "rb") as fh:
+            h.update(fh.read().replace(b"\r\n", b"\n"))
+    return h.hexdigest()[:16]
+
+
+def _partial_head(week: str) -> Optional[dict]:
+    """The first line of the checkpoint when it belongs to `week` and to this code, else None. Never raises."""
+    path = _partial_path()
+    try:
+        with open(path, "rb") as fh:
+            head = json.loads(fh.readline().decode("utf-8"))
+        ok = (head["v"], head["week"], head["library"], head["engine"]) == (PARTIAL_VERSION, week, library_version(), _engine())
+        return head if ok and 0 < head["done"] <= len(head["symbols"]) else None
+    except (OSError, TypeError, ValueError, KeyError, AttributeError):
+        return None
+
+
+def _load_partial(week: str) -> Optional[tuple]:
+    """`(head, study)` to go on from, or None. A torn or foreign file is no checkpoint, never an error."""
+    if _partial_head(week) is None:
+        return None
+    try:
+        with open(_partial_path(), "rb") as fh:
+            head = json.loads(fh.readline().decode("utf-8"))
+            ph = head["phases"]
+            study = C.Study.load(fh, C.PhaseMap(ph["episodes"], ph["first"], ph["last"]))
+        return head, study
+    except (OSError, EOFError, TypeError, ValueError, KeyError, IndexError):
+        return None
+
+
+def _save_partial(head: dict, study: C.Study) -> None:
+    """Write where the build stands. A failure costs the checkpoint, never the build. Another process's build of the
+    same week that has read MORE is left alone."""
+    path = _partial_path()
+    if not path:
+        return
+    other = _partial_head(head["week"])
+    if other is not None and other["done"] > head["done"]:
+        return
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(tmp, "wb") as fh:
+            fh.write(json.dumps(head, separators=(",", ":")).encode("utf-8") + b"\n")
+            study.dump(fh)
+        os.replace(tmp, path)
+    except Exception as exc:  # noqa: BLE001
+        _log.warning("[setup-history] where the build stands could not be written (%s)", type(exc).__name__)
+        _remove(tmp)
+
+
+def _remove(path: Optional[str]) -> None:
+    try:
+        if path:
+            os.remove(path)
+    except OSError:
+        pass
+
+
+def unfinished(now: Optional[datetime] = None) -> Optional[float]:
+    """READ ONLY: the share (0 to 1) of this week's study a stopped build had read, or None when there is none."""
+    head = _partial_head(week_key(now or now_et()))
+    return head["done"] / len(head["symbols"]) if head else None
+
+
+def forget_partial() -> None:
+    _remove(_partial_path())
 
 
 # ── the universe study (part 1) ──────────────────────────────────────────────────────────────
@@ -225,90 +313,145 @@ def _scan_one(study: C.Study, sym: str, key: str, max_bars: int) -> str:
 
 
 def build_study(previous: Optional[dict] = None, *, now: Optional[datetime] = None,
-                symbols: Optional[list] = None, pause: Callable[[float], None] = time.sleep) -> tuple:
-    """The whole study on the calling (background) thread: `(answer, log words)`. Raises
+                symbols: Optional[list] = None, pause: Callable[[float], None] = time.sleep,
+                keep_partial: bool = False) -> tuple:
+    """The whole study on the calling thread: `(answer, log words)`. `keep_partial`: the caller publishes the answer, then
+    forgets the checkpoint itself (`forget_partial`), so a failed upload repeats only the summaries. Raises
     `held_build.Stop` when MKTH holds no S&P 500 declines (the build is tried again later)."""
-    _building.set()
     started, cpu0 = time.time(), time.thread_time()
-    try:
-        now = now or now_et()
-        key, wk = evening_key(now), week_key(now)
+    now = now or now_et()
+    wk = week_key(now)
+    got = _load_partial(wk)
+    if got is not None:
+        head, study = got                       # the same stocks, session and declines the stopped build had
+        _log.info("[setup-history] going on from stock %d of %d", head["done"], len(head["symbols"]))
+    else:
         src = phase_source(_market(MKTH_WAIT_S))
         if src is None:
             raise held_build.Stop("unavailable", "index_not_held", hold=NOT_HELD_RETRY_S,
                                   note="the S&P 500 declines are not held yet")
-        frm = window_start(key)
-        want = read_sessions()
-        syms = list(symbols if symbols is not None else _universe())[:MAX_SYMBOLS]
-        study = C.Study(src["map"], frm, key, max_signals=MAX_SIGNALS_PER_SETUP)
-        tally = {"read": 0, "not_held": 0, "failed": 0}
-        for sym in syms:
-            tally[_scan_one(study, sym, key, want)] += 1
-            pause(YIELD_S if quiet(now_et()) else YIELD_BUSY_S)
-        setups = study.result()
-        cpu = time.thread_time() - cpu0
-        method = bt._method_block(warmup=max(s.warmup for s in C.LIBRARY), min_signals=C.MIN_SIGNALS,
-                                  horizons=C.HORIZONS)
-        method.update({"observations": OBSERVATIONS, "one_signal_per_run": ONE_PER_RUN, "phase": HINDSIGHT,
-                       "window": (f"The newest {HISTORY_YEARS} years of each stock's stored daily bars (signals from "
-                                  f"{frm}); older bars are read only as warm-up. Cut from the whole history to keep "
-                                  "the weekly build to about 40 minutes of one processor, so the phase rows rest on "
-                                  "the corrections inside these years.")})
-        universe = bt._universe_block(syms, "current")
-        universe.update({"name": UNIVERSE_NAME, "symbols_read": tally["read"], "symbols_not_held": tally["not_held"],
-                         "symbols_failed": tally["failed"], "symbols_scanned": study.symbols_scanned})
-        answer = {
-            "status": "ok",
-            "built_for": wk,
-            "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "session": key,
-            "data_through": study.last_day,
-            "library": library_version(),
-            "window": {"from": frm, "to": key, "first_day": study.first_day, "years": HISTORY_YEARS},
-            "source": SOURCE,
-            "universe": universe,
-            "method": method,
-            "phases": src["info"],
-            "horizons": list(C.HORIZONS),
-            "min_signals": C.MIN_SIGNALS,
-            "setups": setups,
-            "dropped": [dict(d) for d in C.DROPPED],
-            "build": {"seconds": round(time.time() - started, 1), "cpu_seconds": round(cpu, 1),
-                      "signals_stored": study.signal_count()},
-        }
-        note = (f"symbols={len(syms)} read={tally['read']} not_held={tally['not_held']} failed={tally['failed']} "
-                f"signals={study.signal_count()} cpu_s={cpu:.0f}")
-        return answer, note
-    finally:
-        _building.clear()
+        key = evening_key(now)
+        study = C.Study(src["map"], window_start(key), key, max_signals=MAX_SIGNALS_PER_SETUP)
+        head = {"v": PARTIAL_VERSION, "week": wk, "library": library_version(), "engine": _engine(), "key": key,
+                "symbols": list(symbols if symbols is not None else _universe())[:MAX_SYMBOLS], "done": 0,
+                "tally": {"read": 0, "not_held": 0, "failed": 0}, "seconds": 0.0, "cpu": 0.0, "restarts": -1,
+                "phases": {**src["raw"], "info": src["info"]}}
+    head["restarts"] += 1
+    key, frm, syms, tally, info = head["key"], study.frm, head["symbols"], head["tally"], head["phases"]["info"]
+    before_s, before_cpu = head["seconds"], head["cpu"]
+    want = read_sessions()
 
+    def stand(done: int) -> None:
+        head.update({"done": done, "seconds": before_s + time.time() - started,
+                     "cpu": before_cpu + time.thread_time() - cpu0})
+        _save_partial(head, study)
+
+    saved = time.monotonic()
+    for i in range(head["done"], len(syms)):
+        tally[_scan_one(study, syms[i], key, want)] += 1
+        pause(YIELD_S if quiet(now_et()) else YIELD_BUSY_S)
+        if time.monotonic() - saved >= CHECKPOINT_S:
+            stand(i + 1)
+            saved = time.monotonic()
+    stand(len(syms))                             # the summaries take a while too: a restart here only repeats them
+    setups = study.result()
+    cpu = before_cpu + time.thread_time() - cpu0
+    method = bt._method_block(warmup=max(s.warmup for s in C.LIBRARY), min_signals=C.MIN_SIGNALS,
+                              horizons=C.HORIZONS)
+    method.update({"observations": OBSERVATIONS, "one_signal_per_run": ONE_PER_RUN, "phase": HINDSIGHT,
+                   "window": (f"The newest {HISTORY_YEARS} years of each stock's stored daily bars, or all of them for a younger "
+                             f"stock (signals from {frm}); older bars are read only as warm-up. The stocks are today's, so "
+                             "the further back, the more the companies that failed are missing. A result measured across a "
+                             f"price that jumps {C.BREAK_TIMES:g} times or more in one session is left out: it is a bad print or a "
+                             "split the history does not show.")})
+    universe = bt._universe_block(syms, "current")
+    universe.update({"name": UNIVERSE_NAME, "symbols_read": tally["read"], "symbols_not_held": tally["not_held"],
+                     "symbols_failed": tally["failed"], "symbols_scanned": study.symbols_scanned})
+    answer = {
+        "status": "ok",
+        "built_for": wk,
+        "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "session": key,
+        "data_through": study.last_day,
+        "library": library_version(),
+        "window": {"from": frm, "to": key, "first_day": study.first_day, "years": HISTORY_YEARS},
+        "source": SOURCE,
+        "universe": universe,
+        "method": method,
+        "phases": info,
+        "horizons": list(C.HORIZONS),
+        "min_signals": C.MIN_SIGNALS,
+        "setups": setups,
+        "dropped": [dict(d) for d in C.DROPPED],
+        "build": {"seconds": round(before_s + time.time() - started, 1), "cpu_seconds": round(cpu, 1),
+                  "signals_stored": study.signal_count(), "restarts": head["restarts"]},
+    }
+    note = (f"symbols={len(syms)} read={tally['read']} not_held={tally['not_held']} failed={tally['failed']} "
+            f"signals={study.signal_count()} cpu_s={cpu:.0f} restarts={head['restarts']}")
+    if not keep_partial:
+        forget_partial()
+    return answer, note
+
+
+# ── the study, from the worker ───────────────────────────────────────────────────────────────
 
 def _valid_study(answer: dict) -> bool:
+    """This library's answer, whatever number of years it covers (a study of the window before stands until the next)."""
     return (isinstance(answer, dict) and answer.get("status") == "ok" and isinstance(answer.get("setups"), list)
-            and answer.get("library") == library_version())
+            and answer.get("library") == library_version((answer.get("window") or {}).get("years")))
+
+
+def current(answer: Optional[dict], now: Optional[datetime] = None) -> bool:
+    """Pure: `answer` is this week's study, by this library and window."""
+    return (_valid_study(answer or {}) and answer["library"] == library_version()
+            and (answer.get("built_for") or "") >= week_key(now or now_et()))
+
+
+def published() -> Optional[dict]:
+    """The study in R2, or None when there is none. Raises `held_build.Stop` when R2 cannot be read."""
+    from api.services.screener import asof_archive
+    raw, ok = asof_archive._r2_get_checked(R2_KEY)
+    if not ok:
+        raise held_build.Stop("unavailable", "store_unreadable", hold=600.0, note="the published study could not be read")
+    return json.loads(gzip.decompress(raw).decode("utf-8")) if raw else None
+
+
+def published_is_current(now: Optional[datetime] = None) -> bool:
+    return current(published(), now)
+
+
+def publish(answer: dict) -> bool:
+    from api.services.screener import asof_archive
+    data = gzip.compress(json.dumps(answer, separators=(",", ":"), allow_nan=False).encode("utf-8"), 6)
+    return asof_archive._r2_put_retrying(R2_KEY, data, "application/gzip")
+
+
+def fetch_study(previous: Optional[dict] = None) -> tuple:
+    """`(answer, log words)`: the published study when it is newer than the one held, else the one held."""
+    got = published()
+    if got is None or not _valid_study(got):
+        raise held_build.Stop("unavailable", "not_built", hold=FETCH_S, note="no study is published yet")
+    if previous is not None and (got.get("built_at") or "") <= (previous.get("built_at") or ""):
+        return {k: v for k, v in previous.items() if k != "check"}, "no newer study yet"
+    return got, f"fetched the study of {got.get('built_for')}"
 
 
 def _study_due(answer: dict, checked: float) -> bool:
-    now = now_et()
-    return (answer.get("built_for") or "") < week_key(now) and build_window_open(now)
+    return not current(answer) and time.time() >= checked + FETCH_S
 
 
-_STUDY = held_build.HeldBuild("setup-history", lambda previous: build_study(previous), _study_due,
+_STUDY = held_build.HeldBuild("setup-history", lambda previous: fetch_study(previous), _study_due,
                               disk=DISK, version=DISK_VERSION, wait_s=0.0, valid=_valid_study)
 
-WAITING_DETAIL = ("The study of every setup is worked out once a week, outside trading hours. The first one starts "
-                  "after 20:15 New York time on a weekday, or at any time at the weekend.")
+WAITING_DETAIL = "The study of every setup is worked out once a week, from Saturday. The first one is not ready yet."
 
 
 def get_study(now: Optional[datetime] = None) -> dict:
-    """The universe study (see the module docstring). NEVER builds on the caller's thread."""
-    now = now or now_et()
-    if _STUDY.peek() is None and not _building.is_set() and not build_window_open(now):
-        return {"status": "waiting", "detail": WAITING_DETAIL}
+    """The universe study (see the module docstring). NEVER builds, and never fetches on the caller's thread."""
     ans = _STUDY.get(wait_s=0.0)
     if ans.get("status") == "ok":
-        return {**ans, "refreshing": _building.is_set()}
-    return ans
+        return {**ans, "refreshing": not current(ans, now)}
+    return ans if ans.get("status") == "computing" else {"status": "waiting", "detail": WAITING_DETAIL}
 
 
 def held_study() -> Optional[dict]:
@@ -472,5 +615,4 @@ def reset_for_tests() -> None:
         for _ans, _mark, out in _served.values():
             held_bytes.forget(out)
         _served.clear()
-    _building.clear()
     _slots = threading.BoundedSemaphore(STOCK_SLOTS)

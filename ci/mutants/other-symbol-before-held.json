@@ -51,8 +51,8 @@
    "id": "OB6",
    "mutant": "the other-symbol record drops the before-held facts (nothing for the strip, on either thread)",
    "file": "app/src/components/chart/engine/astColumns.js",
-   "from": "        ...(beforeHeld.length ? { beforeHeld } : {}) }),",
-   "to": "        }),",
+   "from": "        ...(beforeHeld.length ? { beforeHeld } : {}), ...(notes.length ? { notes } : {}) }),",
+   "to": "        ...(notes.length ? { notes } : {}) }),",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/otherSymbolBeforeHeld.test.js",
    "expectRed": "through the host worker"
   }

@@ -1,0 +1,45 @@
+//@version=6
+indicator("Hist Check 997")
+// what a crossing remembers over missing bars
+w = close + 5 * math.sin(bar_index * 0.7)
+h1 = bar_index % 5 == 0 ? na : w
+h2 = bar_index % 5 < 2 ? na : w
+h4 = bar_index % 7 < 4 ? na : w
+tie = bar_index % 6 == 0 ? close : bar_index % 6 == 1 ? na : bar_index % 6 == 2 ? close : w
+xx = bar_index % 6 == 3 ? na : close
+r1 = math.round(close)
+r2 = math.round(open)
+plot(w, "w")
+plot(ta.crossover(close, h1) ? 1 : 0, "a1")
+plot(ta.crossunder(close, h1) ? 1 : 0, "a2")
+plot(ta.cross(close, h1) ? 1 : 0, "a3")
+plot(ta.crossover(close, h2) ? 1 : 0, "a4")
+plot(ta.crossunder(close, h2) ? 1 : 0, "a5")
+plot(ta.cross(close, h2) ? 1 : 0, "a6")
+plot(ta.crossover(close, h4) ? 1 : 0, "a7")
+plot(ta.crossunder(close, h4) ? 1 : 0, "a8")
+plot(ta.cross(close, h4) ? 1 : 0, "a9")
+plot(ta.crossover(close, tie) ? 1 : 0, "b1")
+plot(ta.crossunder(close, tie) ? 1 : 0, "b2")
+plot(ta.cross(close, tie) ? 1 : 0, "b3")
+plot(ta.crossover(xx, h1) ? 1 : 0, "b4")
+plot(ta.crossunder(xx, h1) ? 1 : 0, "b5")
+plot(ta.crossover(r1, r2) ? 1 : 0, "b6")
+plot(ta.crossunder(r1, r2) ? 1 : 0, "b7")
+plot(ta.cross(r1, r2) ? 1 : 0, "b8")
+plot(r1 - r2, "b9")
+bool c1 = false
+if bar_index % 3 != 0
+    c1 := ta.crossover(close, w)
+plot(c1 ? 1 : 0, "c1")
+bool c2 = false
+if bar_index % 3 != 0
+    c2 := ta.crossover(r1, r2)
+plot(c2 ? 1 : 0, "c2")
+plot(ta.crossover(close, w) ? 1 : 0, "c3")
+plot(ta.crossover(h1, 100) ? 1 : 0, "c4")
+plot(ta.crossunder(h1, 100) ? 1 : 0, "c5")
+u = close / (close - close)
+plot(ta.crossover(close, bar_index % 4 == 0 ? u : close - 1) ? 1 : 0, "c6")
+plot(ta.crossover(r1, bar_index % 4 == 0 ? na : r2) ? 1 : 0, "c7")
+plot(ta.crossunder(r1, bar_index % 4 == 0 ? na : r2) ? 1 : 0, "c8")

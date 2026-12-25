@@ -20,9 +20,10 @@ const H = { hostGuard: 'pine:type', hostReason: '`upper.avg` is a user-defined t
 
 describe('through the door', () => {
   it('⭐ the correlation board\'s own case: an array\'s average is not blamed for another line', () => {
-    const r = refuse('upper = array.from(close, open)', 'float x = 0', 'for i = 0 to 1', '    x += upper.percentrank(i)', 'plot(upper.avg() + x)')
+    const r = refuse('upper = array.from(close, open)', 'float x = 0', 'for i = 0 to 1', '    x += upper.nope(i)', 'plot(upper.avg() + x)')
     expect(r.declined.code).toBe('runtime:array')
-    expect(r.reason).toContain('array.percentrank')
+    // (every list member Pine has is computed since engine 142, so the one that stops it is none of them)
+    expect(r.reason).toContain('array.nope')
     expect(r.reason).not.toContain('user-defined type')
     expect(r.reason).not.toContain('upper.avg')
     // the verdict is what it was: the formula lane's guard, and where the other lane stopped beside it
@@ -99,6 +100,16 @@ describe('the rule', () => {
     const d = decisiveReasonOf({ ...H, hostGuard: 'pine:unknown-builtin', hostReason: 'It ends here.',
       why: "it stops; the host lane's drawing of this script lost some of the drawings it makes, so it is not drawn in their place" })
     expect(d.reason).toBe('It ends here. Run bar by bar, it also stops here: it stops (line 9)')
+  })
+  // ENGINE 135 (#6128): a request of a value the script builds up is run on the requested bars (`requestBuiltUp.test.js`), so the
+  // code is left only where that cannot be done, and the member is told that, never that such a request is refused as such
+  it('a request of a value worked out bar by bar is refused only where UCT cannot work it out on those bars', () => {
+    const d = decisiveReasonOf({ ...H, code: 'runtime:request-with-state',
+      why: 'runtime:request-with-state — a data request whose argument is a mutable value — `request.security`: a list among its lines' })
+    expect(d.reason).toMatch(/: it asks for another symbol’s or timeframe’s data with a value it works out bar by bar, in a way UCT cannot yet work out on those bars — `request\.security`: a list among its lines/)
+    // CONTROL: a code with no plain sentence keeps the lane's own
+    const c = decisiveReasonOf({ ...H, code: 'runtime:request-other-thing', why: 'runtime:request-other-thing — its own words — `request.security`' })
+    expect(c.reason).not.toContain('in a way UCT cannot yet work out on those bars')
   })
   it('a work-note reference never reaches the member', () => {
     expect(decisiveReasonOf({ ...H, why: 'a walk over `m` is not yet captured (W6-F1) in this lane' }).reason).not.toMatch(/W6-F1|this lane/)

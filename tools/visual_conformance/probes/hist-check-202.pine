@@ -1,0 +1,100 @@
+//@version=6
+indicator("Hist Check 202", max_lines_count = 50, max_labels_count = 50)
+type P
+    float px
+    int n = 0
+    bool off = false
+    array<float> hist
+type Q
+    P p
+    float w
+var array<P> a = array.new<P>()
+var array<P> b = array.new<P>()
+var array<float> f = array.new<float>()
+var array<Q> q = array.new<Q>()
+if bar_index % 7 == 0
+    P x = P.new(close, 0, false, array.new<float>())
+    a.push(x)
+    if bar_index % 14 == 0
+        b.push(x)
+    f.push(close)
+    q.push(Q.new(x, 1.0))
+if a.size() > 6
+    a.shift()
+    f.shift()
+    q.shift()
+// 1: a field of the item
+for z in a
+    if not z.off
+        z.n += 1
+        z.px := math.min(z.px, low)
+        if z.n > 20
+            z.off := true
+s1 = 0.0
+for z in a
+    s1 += z.n * 100 + (z.off ? 1 : 0) + z.px
+plot(s1, "a1 field of the item", display = display.data_window)
+s2 = 0.0
+for z in b
+    s2 += z.n
+plot(s2, "a2 the same item in another list", display = display.data_window)
+// 3: with an index
+s4 = 0.0
+for [i, z] in a
+    z.px := z.px + i
+    s4 += z.px
+plot(s4, "c1 with an index", display = display.data_window)
+s7 = 0.0
+for z in a
+    s7 += z.n
+plot(s7, "d1 the counts after", display = display.data_window)
+// 5: a list in the item, an object in the item
+for z in a
+    z.hist.push(close)
+    if z.hist.size() > 3
+        z.hist.shift()
+s8 = 0.0
+for z in a
+    s8 += z.hist.sum()
+plot(s8, "e1 a list in the item", display = display.data_window)
+for k in q
+    k.p.n += 1
+    k.w += 0.5
+s9 = 0.0
+for k in q
+    s9 += k.p.n * k.w
+plot(s9, "e2 an object in the item", display = display.data_window)
+// 6: through a function and a method
+bump(P r, float d) =>
+    r.px += d
+    r.px
+method hit(P this) =>
+    this.n += 10
+    this.n
+s10 = 0.0
+for z in a
+    s10 += bump(z, 0.25)
+    s10 += z.hit()
+plot(s10, "f1 through a function and a method", display = display.data_window)
+s11 = 0.0
+for z in a
+    s11 += z.px + z.n
+plot(s11, "f2 after them", display = display.data_window)
+// 7: inside a branch, with break and continue
+s12 = 0.0
+if close > open
+    for z in a
+        if z.off
+            continue
+        z.px += 1
+        if z.n > 15
+            break
+        s12 += z.px
+plot(s12, "g1 in a branch", display = display.data_window)
+// 8: a loop in a loop over the same list
+s13 = 0.0
+for z in a
+    for y in a
+        y.px += 0.125
+    s13 += z.px
+plot(s13, "h1 a loop in a loop", display = display.data_window)

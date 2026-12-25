@@ -311,6 +311,15 @@ export const OP_NAME = Object.freeze(
  *  is a wire fact: it is baked into every lowered program, so appending is safe
  *  and reordering silently re-points every saved artifact. */
 export const SERIES_NAMES = Object.freeze(['open', 'high', 'low', 'close', 'volume'])
+/** ⭐⭐⭐ ENGINE 138 — and the two a REQUEST's region may read beside them: the moments a requested bar opens and closes, in
+ *  milliseconds as Pine's `time` and `time_close` are (`requestPeriods.js`). Appended, so every number above keeps its place.
+ *  ⛔ Only `vm.js::runRequest` hands them; the front end writes them in a request's value alone. */
+export const REQUEST_SERIES_NAMES = Object.freeze([...SERIES_NAMES, 'time', 'time_close', 'bars after', 'unconfirmed', 'realtime', 'last confirmed'])
+/** ⭐⭐ ENGINE 149 — from here on, what a requested bar is among the bars there are now: how many come after it, the period
+ *  still forming counted (`barstate.islast`, `last_bar_index`), and its state (`isconfirmed`, `isrealtime`,
+ *  `islastconfirmedhistory`; `supply.state`). ⛔ These move when a bar is added, so a region that reads one is never
+ *  resumed (`vm.js::requestRegionCausal`). */
+export const BARS_AFTER_AT = REQUEST_SERIES_NAMES.indexOf('bars after')
 
 /** The ET clock fields the runtime lane serves, in the order it indexes them.
  *  ⛔ A wire fact like `SERIES_NAMES`: appending is safe, reordering re-points
@@ -598,11 +607,11 @@ export function validateProgram(p) {
     if (op === OP.CONST && (a < 0 || a >= p.consts.length)) {
       throw new ProgramError(`pc ${pc}: CONST ${a} outside ${p.consts.length} consts`)
     }
-    if (op === OP.READ_SERIES_HIST && (a < 0 || a >= SERIES_NAMES.length)) {
-      throw new ProgramError(`pc ${pc}: READ_SERIES_HIST ${a} outside ${SERIES_NAMES.length} series`)
+    if (op === OP.READ_SERIES_HIST && (a < 0 || a >= REQUEST_SERIES_NAMES.length)) {
+      throw new ProgramError(`pc ${pc}: READ_SERIES_HIST ${a} outside ${REQUEST_SERIES_NAMES.length} series`)
     }
-    if (op === OP.READ_SERIES && (a < 0 || a >= SERIES_NAMES.length)) {
-      throw new ProgramError(`pc ${pc}: READ_SERIES ${a} outside ${SERIES_NAMES.length} series`)
+    if (op === OP.READ_SERIES && (a < 0 || a >= REQUEST_SERIES_NAMES.length)) {
+      throw new ProgramError(`pc ${pc}: READ_SERIES ${a} outside ${REQUEST_SERIES_NAMES.length} series`)
     }
     if ((op === OP.READ_COLUMN || op === OP.READ_HIST) && (a < 0 || a >= p.columns.length)) {
       throw new ProgramError(`pc ${pc}: ${OP_NAME[op]} ${a} outside ${p.columns.length} columns`)
@@ -772,7 +781,7 @@ export function validateProgram(p) {
       const fn = ownerOf(pc)
       const entries = fn === null
         ? [p.history[a]]
-        : (p.callSites || []).filter((c) => c.fn === fn).map((c) => p.history[(c.historyBase || 0) + a])
+        : (p.callSites || []).filter((c) => c.fn === fn && !c.idle).map((c) => p.history[(c.historyBase || 0) + a])
       for (const entry of entries) {
         if (!entry) {
           throw new ProgramError(`pc ${pc}: READ_HIST_SLOT ${a} of \`${p.functions[fn].name}\` has no ring at one `
@@ -804,6 +813,15 @@ export function validateProgram(p) {
         throw new ProgramError(
           `pc ${pc}: CALL names function ${a} but site ${site} was allocated for function `
           + `${p.callSites[site].fn} — its persistent state belongs to a different function`)
+      }
+      // ⭐ and so must the entry every OTHER path to this call uses (`callPaths.js`)
+      const inside = ownerOf(pc)
+      for (const c of inside === null ? [] : p.callSites) {
+        const own = c.fn === inside && c.callBase ? p.callSites[c.callBase + site] : null
+        if (own !== null && (!own || own.idle || own.fn !== a)) {
+          throw new ProgramError(`pc ${pc}: CALL site ${site} has no entry of its own on a path through `
+            + `\`${p.functions[inside].name}\``)
+        }
       }
     }
     // ⛔ A JUMP TARGET IS VALIDATED HERE, not discovered by running off the end.

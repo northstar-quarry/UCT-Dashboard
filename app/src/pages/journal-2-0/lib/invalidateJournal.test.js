@@ -28,9 +28,7 @@ describe('invalidateJournal', () => {
     const mutate = vi.fn()
     invalidateJournal(mutate)
     expect(mutate).toHaveBeenCalledTimes(1)
-    const [filter, data, opts] = mutate.mock.calls[0]
-    expect(filter).toBe(isJournalDataKey)
-    expect(data).toBeUndefined()
-    expect(opts).toEqual({ revalidate: true })
+    // the filter ALONE: a second argument, even `undefined`, is written over what the views hold (LogTradeButton.saved.test.jsx)
+    expect(mutate.mock.calls[0]).toEqual([isJournalDataKey])
   })
 })

@@ -145,7 +145,7 @@ describe('MYH: the record on one stock', () => {
     expect(screen.getByTestId('terminal-myh-r-coverage').textContent).toBe('R is known for 4 of 5 trades. 1 stock trade has no stop logged (a broker import carries none), so it has no R and is left out of the average, never counted as zero.')
 
     // the trades, newest close first: the dates, the trade with its entry and exit, result, R, setup
-    expect(screen.getByTestId('terminal-myh-trades-table').getAttribute('aria-label')).toBe('Your closed trades on NVDA, newest close first, 5 trades')
+    expect(screen.getByTestId('terminal-myh-trades-table').getAttribute('aria-label')).toBe('Your closed trades on NVDA, 5 trades')
     expect(tradeCells()).toEqual([
       ['11/12/26opened 11/08/26', 'Long, 40 shares$160.00 to $171.00', '+$440.00', 'No stop logged', 'No setup tag'],
       ['11/06/26opened 11/05/26', 'Long, 60 shares$150.00 to $150.00', '$0.00', '0.0R', 'No setup tag'],
@@ -279,7 +279,7 @@ describe('MYH: no stop logged, no fake date, no invented result', () => {
     const row = screen.getByTestId('terminal-myh-holding-row')
     expect(row.getAttribute('data-kind')).toBe('option')
     expect(row.textContent).toContain(optionClosedToRow(OPEN_CALL).symbol)
-    expect(row.textContent).toContain('Long Call, 2 contracts')
+    expect(row.textContent).toContain('Long call, 2 contracts')
     expect(row.textContent).toContain('Entry premium $4.20')
     expect(row.textContent).not.toMatch(/Unrealized/)
     expect(screen.getByTestId('terminal-myh-options-result').textContent).toContain('its current result is on the Journal\'s Open Positions tab')

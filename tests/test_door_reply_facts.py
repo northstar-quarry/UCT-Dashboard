@@ -157,7 +157,10 @@ REBUILT = ("indicator({ name: 'Dip buyer', pane: 'price', inputs: { fastLen: { t
 
 
 def test_THE_CASE_a_pasted_study_has_no_parts_cut_at_its_semicolons(monkeypatch):
-    """The paste reads as a big ask (its `;` and `and` are separators) and the program spells `dipped[1]` its own way."""
+    """The paste reads as a big ask (its `;` and `and` are separators) and the program spells `dipped[1]` its own way.
+    (Read with `code_paste.FOREIGN_ENV` off: the paste is then words, as it was when this case was written.)"""
+    from api.services import code_paste
+    monkeypatch.setenv(code_paste.FOREIGN_ENV, "off")
     assert output_budget.big_ask(PASTED) and facts.holds_code(PASTED)
     shipped = {"reply": "A marker shows each bought dip and a line shows the base."}
     step = lambda reply, line: f"{reply} {line}"   # noqa: E731
@@ -165,6 +168,20 @@ def test_THE_CASE_a_pasted_study_has_no_parts_cut_at_its_semicolons(monkeypatch)
     monkeypatch.setenv(facts.PROVABLE_ENV, "off")                # as it was: a line of the paste, said to be left out
     said = output_budget.next_parts(shipped, {"source": REBUILT}, step, PASTED)["reply"]
     assert "Not added yet: " in said and "[1]" in said
+
+
+def test_THE_CASE_a_pasted_study_read_as_another_platforms_script_is_never_cut_into_parts(monkeypatch):
+    """With `code_paste.FOREIGN_ENV` on (the default) the same paste is a thinkorswim script: pasted CODE, ported whole,
+    never a big ask, so no piece of it is cut at a semicolon at all, even with the named-parts filter off."""
+    from api.services import code_paste
+    monkeypatch.delenv(code_paste.FOREIGN_ENV, raising=False)
+    assert code_paste.kind_of(PASTED) == code_paste.FOREIGN and code_paste.foreign_language(PASTED) == "thinkscript"
+    assert output_budget.pasted_code(PASTED) and not output_budget.big_ask(PASTED) and facts.holds_code(PASTED)
+    shipped = {"reply": "A marker shows each bought dip and a line shows the base."}
+    step = lambda reply, line: f"{reply} {line}"   # noqa: E731
+    monkeypatch.setenv(facts.PROVABLE_ENV, "off")                # the filter that spared it before is not what spares it now
+    assert output_budget.unbuilt_parts(PASTED, REBUILT) == []
+    assert output_budget.next_parts(shipped, {"source": REBUILT}, step, PASTED) == shipped
 
 
 def test_the_named_parts_alone(monkeypatch):

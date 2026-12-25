@@ -8,6 +8,9 @@
  */
 
 /** Source classes, most trusted first. Mirrors the backend registry. */
+import { etDate, etDateTime, etDayLabel } from '../../../lib/presentation/marketTime'
+import { ageDays, relativeTime } from '../../../lib/presentation/relativeTime'
+
 export const SOURCE_CLASS = {
   primary: { label: 'Primary', rank: 0 },
   wire: { label: 'Wire', rank: 1 },
@@ -29,23 +32,14 @@ export function categoryLabel(cat) {
 }
 
 /**
- * Relative age, wire-style. Minutes for the first hour, then hours, then the
- * clock time for today and a date beyond that — a trader reads "12m" far
- * faster than a timestamp, but a three-day-old story wants its date.
+ * Relative age: "just now", "12m ago", "5h ago", "2d ago" (lib/presentation/relativeTime, the one style every phone
+ * and desktop screen writes), then the ET date from a week on: a three-day-old story reads its age, an older one
+ * wants its date.
  */
 export function relTime(iso, now = Date.now()) {
   const t = Date.parse(iso || '')
   if (!Number.isFinite(t)) return ''
-  const secs = Math.max(0, (now - t) / 1000)
-  if (secs < 60) return 'now'
-  const mins = Math.floor(secs / 60)
-  if (mins < 60) return `${mins}m`
-  const hrs = Math.floor(mins / 60)
-  if (hrs < 24) return `${hrs}h`
-  const days = Math.floor(hrs / 24)
-  if (days < 7) return `${days}d`
-  const d = new Date(t)
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  return ageDays(t, now) < 7 ? relativeTime(t, now) : etDate(t, { now })
 }
 
 /**
@@ -65,35 +59,20 @@ export function rowTime(iso, now = Date.now()) {
   return relTime(iso, now)
 }
 
-/** Exact publication time for the expanded row. */
+/** Exact publication time for the expanded row: "Sep 7, 2026, 4:12 PM ET" (lib/presentation/marketTime: US form,
+ *  New York time, whatever the phone's region and zone). */
 export function exactTime(iso) {
   const t = Date.parse(iso || '')
   if (!Number.isFinite(t)) return ''
-  return new Date(t).toLocaleString(undefined, {
-    month: 'short', day: 'numeric', year: 'numeric',
-    hour: 'numeric', minute: '2-digit',
-  })
+  return etDateTime(t, { year: 'always' })
 }
 
-function startOfDay(ms) {
-  const d = new Date(ms)
-  d.setHours(0, 0, 0, 0)
-  return d.getTime()
-}
-
-/** TODAY / YESTERDAY / SEP 5 — the separator label for a story's date. */
+/** TODAY / YESTERDAY / SEP 5 — the separator label for a story's date, by the MARKET's calendar day (ET): a phone in
+ *  California no longer files a 10 PM ET story under the next "Today". */
 export function dayLabel(iso, now = Date.now()) {
   const t = Date.parse(iso || '')
   if (!Number.isFinite(t)) return ''
-  const today = startOfDay(now)
-  const day = startOfDay(t)
-  if (day === today) return 'Today'
-  if (day === today - 86400000) return 'Yesterday'
-  const d = new Date(t)
-  const sameYear = d.getFullYear() === new Date(now).getFullYear()
-  return d.toLocaleDateString(undefined, sameYear
-    ? { month: 'short', day: 'numeric' }
-    : { month: 'short', day: 'numeric', year: 'numeric' })
+  return etDayLabel(t, now)
 }
 
 /**

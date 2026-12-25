@@ -122,6 +122,39 @@ function readRates(raw) {
   return { state: stateOf(r.state), effective: point(r.effective), upper: point(r.upper), lower: point(r.lower), notice: str(r.notice) }
 }
 
+const FRACTION = '\\d+(?:-\\d+/\\d+)?|\\d+/\\d+'
+const RANGE_RE = new RegExp(`target range for the federal funds rate (?:by [^.]*?)?(?:at|to) (${FRACTION}) to (${FRACTION}) percent`, 'i')
+const mixed = (t) => t.split('-').reduce((sum, part) => { const [a, b] = part.split('/').map(Number); return sum + (b ? a / b : a) }, 0)
+
+/** The range the Committee's own statement sets ("... to 4 to 4-1/4 percent"): `{ lower, upper }`, or null when no sentence
+ *  says one or what it says is no range (a quarter to one point wide). */
+export function statedRange(paragraphs) {
+  const m = RANGE_RE.exec(list(paragraphs).filter((p) => typeof p === 'string').join(' ').replace(/\s+/g, ' '))
+  if (!m) return null
+  const [lower, upper] = [mixed(m[1]), mixed(m[2])]
+  const wide = upper - lower
+  return Number.isFinite(wide) && wide >= 0.125 && wide <= 1 ? { lower, upper } : null
+}
+
+/** The rates, with the target range read from the Fed's latest statement while the New York Fed's daily figure is no newer
+ *  than it: the day after a decision, and for as long as that feed is behind (it stood still from 2026-12-09 to 12-24). */
+export function withStatement(rates, statement, paragraphs) {
+  const said = statement.date ? statedRange(paragraphs) : null
+  const held = [rates.upper.date, rates.lower.date].filter(Boolean).sort().pop()
+  if (!said || (held && held > statement.date)) return rates
+  const at = (value) => ({ value, date: statement.date, reason: null })
+  return { ...rates, state: 'ok', upper: at(said.upper), lower: at(said.lower), fromStatement: statement.date }
+}
+
+/** The effective rate from the St. Louis Fed's copy (`/api/econ/latest`'s `standin`), when it is newer than the one held. */
+export const EFFR_URL = '/api/econ/latest?symbols=USEFFR'
+export function withStandin(rates, body) {
+  const st = list(isObj(body) ? body.series : null).find((r) => isObj(r) && r.symbol === 'USEFFR')?.standin
+  const p = isObj(st) ? list(st.points).filter((x) => Array.isArray(x) && num(x[1]) != null && day(x[2])).pop() : null
+  if (!p || (rates.effective.date && p[2] <= rates.effective.date)) return rates
+  return { ...rates, effective: { value: p[1], date: p[2], reason: null }, standin: { source: str(st.source), notice: str(st.notice) } }
+}
+
 function readProjections(raw) {
   const p = isObj(raw) ? raw : {}
   return {
@@ -174,7 +207,7 @@ export function fedRead(body) {
     speeches: readSpeeches(body.speeches),
     headlines: readHeadlines(body.headlines),
     calendar: readCalendar(body.calendar),
-    rates: readRates(body.rates),
+    rates: withStatement(readRates(body.rates), readStatement(body.statement), isObj(body.statement) ? body.statement.paragraphs : null),
     projections: readProjections(body.projections),
     survey: readSurvey(body.survey),
     boardCite: str(body.board_cite) || BOARD_CITE,
@@ -201,6 +234,21 @@ export function rangeText(rates) {
   if (hi != null) return `up to ${formatPercent(hi, { decimals: 2 })} (the lower end is not held)`
   if (lo != null) return `from ${formatPercent(lo, { decimals: 2 })} (the upper end is not held)`
   return null
+}
+
+/** The New York Fed publishes a day's rate the next business day, so the newest one is at most five calendar days old (a long
+ *  weekend, before the morning's release). Older than that, newer readings are missing and the rate may have changed since:
+ *  the page read 3.75% to 4.00% for two weeks after the Fed had raised it. Null while the rate is as new as it can be. */
+const RATE_DAYS = 5
+export function rateLateWords(rates, now = new Date()) {
+  // a range read from the statement stands until the next decision: only the daily effective rate can then be old
+  const day = rates.fromStatement ? rates.effective.date : [rates.upper.date, rates.lower.date, rates.effective.date].filter(Boolean).sort().pop()
+  const today = etDayOf(now.toISOString())
+  if (!day || !today) return null
+  const age = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day.slice(0, 10)}T00:00:00Z`)) / 86400000)
+  if (!(age > RATE_DAYS)) return null
+  if (rates.fromStatement) return `The effective rate is from ${dayText(day.slice(0, 10))}, before the Fed's latest decision took effect. Newer readings have not arrived.`
+  return `These rates are from ${dayText(day.slice(0, 10))}. Newer readings have not arrived, so the Fed may have changed its range since: the latest statement below says what it decided.`
 }
 
 /** Why a rate is missing, in words. */

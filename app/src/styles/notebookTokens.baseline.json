@@ -92,7 +92,7 @@
  "pages/journal-2-0/components/notebook/AskPanel.module.css": {
   "border-radius 10px": 1,
   "border-radius 5px": 1,
-  "font-size 10.5px": 2,
+  "font-size 10.5px": 1,
   "font-size 10px": 1,
   "font-size 11.5px": 2,
   "font-size 16px": 2,
@@ -176,7 +176,6 @@
   "icon-size 13px": 2
  },
  "pages/journal-2-0/components/notebook/CapturedSourceSheet.module.css": {
-  "font-size 10px": 1,
   "spacing 10px": 2,
   "spacing 14px": 1,
   "spacing 5px": 1,
@@ -375,15 +374,11 @@
  "pages/journal-2-0/components/notebook/NoteBacklinksSection.module.css": {
   "spacing 6px": 1
  },
- "pages/journal-2-0/components/notebook/NoteBoardView.jsx": {
-  "icon-size 12px": 1
- },
  "pages/journal-2-0/components/notebook/NoteBoardView.module.css": {
   "font-size 10px": 1,
   "spacing -1px": 1,
   "spacing 10px": 4,
   "spacing 1px": 1,
-  "spacing 5px": 1,
   "spacing 6px": 1,
   "spacing 7px": 1,
   "spacing 9px": 1
@@ -392,10 +387,10 @@
   "icon-size 14px": 2
  },
  "pages/journal-2-0/components/notebook/NoteCalendarView.module.css": {
-  "font-size 10px": 2,
+  "font-size 10px": 1,
   "spacing 10px": 3,
   "spacing 3px": 3,
-  "spacing 5px": 2,
+  "spacing 5px": 1,
   "spacing 6px": 4
  },
  "pages/journal-2-0/components/notebook/NoteCard.module.css": {
@@ -497,7 +492,6 @@
  },
  "pages/journal-2-0/components/notebook/NoteLinkView.module.css": {
   "border-radius 3px": 1,
-  "font-size 10px": 1,
   "spacing 1px": 2,
   "spacing 5px": 1
  },
@@ -702,7 +696,7 @@
   "spacing 6px": 3
  },
  "pages/journal-2-0/components/notebook/SlashMenu.module.css": {
-  "font-size 10px": 2,
+  "font-size 10px": 1,
   "spacing -1px": 1,
   "spacing 10px": 3,
   "spacing 6px": 2
@@ -781,7 +775,6 @@
   "spacing 20px": 1
  },
  "pages/journal-2-0/components/notebook/ThesisChip.module.css": {
-  "font-size 10.5px": 1,
   "font-size 12.5px": 1,
   "spacing 10px": 4,
   "spacing 1px": 1,
@@ -793,7 +786,6 @@
   "icon-size 11px": 1
  },
  "pages/journal-2-0/components/notebook/ThesisReviewSection.module.css": {
-  "font-size 10px": 2,
   "spacing -1px": 1,
   "spacing 10px": 6,
   "spacing 3px": 1,
@@ -805,8 +797,6 @@
  },
  "pages/journal-2-0/components/notebook/ThesisSection.module.css": {
   "border-radius 3px": 1,
-  "font-size 10px": 1,
-  "font-size 9px": 1,
   "spacing -1px": 1,
   "spacing 10px": 5,
   "spacing 20px": 1,
@@ -821,7 +811,6 @@
   "spacing 6px": 1
  },
  "pages/journal-2-0/components/notebook/TickerResearchWorkspace.module.css": {
-  "font-size 10px": 1,
   "font-size 13.5px": 1,
   "font-size 22px": 1,
   "spacing -11px": 1,
@@ -1076,7 +1065,7 @@
   "icon-size 14px": 1
  },
  "pages/journal-2-0/components/notebook/styles/KindSection.module.css": {
-  "spacing 10px": 2,
+  "spacing 10px": 1,
   "spacing 6px": 1
  },
  "pages/journal-2-0/components/notebook/styles/LibraryDoor.jsx": {
@@ -1127,7 +1116,6 @@
   "icon-size 14px": 1
  },
  "pages/journal-2-0/components/notebook/widgetBuilder/WidgetBuilderSheet.module.css": {
-  "font-size 10px": 1,
   "font-size var(--text-xs)": 11,
   "spacing -1px": 1,
   "spacing 10px": 3,

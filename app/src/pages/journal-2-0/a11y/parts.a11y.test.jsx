@@ -34,7 +34,13 @@ import ScreenerEmbed from '../components/notebook/ScreenerEmbed'
 import CotEmbed from '../components/notebook/CotEmbed'
 import ModelBookEmbed from '../components/notebook/ModelBookEmbed'
 import NewsHeadlineEmbed from '../components/notebook/NewsHeadlineEmbed'
+import * as boardLists from '../components/notebook/boardLists'
+import * as boardPlots from '../components/notebook/boardPlots'
 import { buildWidgetEmbedAttrs } from '../lib/widgetEmbedCore'
+import VisualEmbed from '../components/notebook/VisualEmbed'
+import { buildRibbon, buildTide, buildToday, buildWeek } from '../../charts/widgets/captures/visualCapture'
+import { buildCotMap, buildCrowded, buildHistoryMap, buildIndexTiles, buildSimilar } from '../../charts/widgets/captures/visualStudies'
+import { sessionOpenEpoch } from '../../breadth/today/intradayPanels'
 
 if (!Range.prototype.getClientRects) Range.prototype.getClientRects = () => []
 if (!Range.prototype.getBoundingClientRect) {
@@ -115,7 +121,41 @@ const STAMP = {
   vix: { value: null, source: null, asOf: null, missing: 'VIX unavailable' },
 }
 
+const AT = '2026-09-18T17:26:00+00:00'
+// The picture cards, from the builders the / menu runs.
+const VIS_DAY = '2026-09-18'
+const VIS_ROWS = [{ date: VIS_DAY, breadth_score: 62, pct_above_50sma: 41, vix: 17 }, { date: '2026-09-17', breadth_score: 48, pct_above_50sma: 39, vix: 19 }]
+const VIS_LINE = [0, 1, 2].map((i) => [sessionOpenEpoch(VIS_DAY) + i * 3600, 39 + i])
 const EMBEDS = [
+  ['embed-visual', VisualEmbed, embed('visual', buildRibbon(VIS_ROWS, null))],
+  ['embed-visual-today', VisualEmbed, embed('visual', buildToday(VIS_ROWS, VIS_DAY, { pct_above_50sma: VIS_LINE }))],
+  ['embed-visual-tide', VisualEmbed, embed('visual', buildTide({ session: VIS_DAY, totals: { net_call_premium: 4e6, net_put_premium: -2e6, net_premium: 6e6 },
+    minutes: ['09:30', '09:31', '09:32'].map((t, i) => ({ t, cum_net_call_premium: i * 2e6, cum_net_put_premium: -i * 1e6 })) }))],
+  ['embed-visual-week', VisualEmbed, embed('visual', buildWeek({ days: { [VIS_DAY]: { bmo: [{ sym: 'NVDA', mc_b: 4100 }], amc: [], tbd: [],
+    econ: [{ time: '8:30 AM', event: 'GDP', is_key: true, estimate: '2.1%' }], fed: [] } } }))],
+  ['embed-visual-cotmap', VisualEmbed, embed('visual', buildCotMap({ cot_markets: [{ symbol: 'ES', name: 'S&P 500 E-Mini', date: VIS_DAY,
+    groups: [['commercials', 34], ['large_specs', 92], ['small_specs', 4]].map(([key, index]) => ({ key, index })) }] }, {}))],
+  ['embed-visual-crowded', VisualEmbed, embed('visual', buildCrowded({ gauges: [{ key: 'naaim', label: 'NAAIM exposure', note: 'Managers', value: 47, position: 9,
+    percentile: 9, lean: 'extreme fear', date: VIS_DAY }] }, { naaim: { points: [1, 2, 3, 4, 5, 6].map((v) => ({ t: `2026-09-0${v}`, v })) } }, {}))],
+  ['embed-visual-map', VisualEmbed, embed('visual', buildHistoryMap({ dates: [...Array(300)].map((_, i) => new Date(Date.UTC(2008, 0, 2 + i)).toISOString().slice(0, 10)),
+    series: { pct_above_200sma: [...Array(300)].map((_, i) => 50 + 40 * Math.sin(i)), sp500_close: [...Array(300)].map((_, i) => 1400 + 50 * Math.sin(i / 9)) } }))],
+  ['embed-visual-similar', VisualEmbed, embed('visual', buildSimilar({ reference_date: VIS_DAY, summary: { horizons: { fwd_20d: { n: 1, higher: 1, median: 2, worst: 2, best: 2 } } },
+    closest: [{ date: '2018-11-29', forward_returns: { fwd_20d: 2 } }] }))],
+  ['embed-visual-indexes', VisualEmbed, embed('visual', buildIndexTiles({ etfs: { SPY: { price: '732.61', chg: '+0.53%' } }, futures: { BTC: { price: '46,958.00', chg: '-3.9%', source: 'CoinGecko' } } }, {}))],
+  ['embed-nhnl', boardLists.nhnl, embed('nhnl', { label: 'UCT Universe', window: 'rth', asof: AT, highs_total: 214, lows_total: 31,
+    highs: [{ sym: 'NVDA', count: 12 }], lows: [{ sym: 'INTC', count: 3 }] })],
+  ['embed-nhnl-pulse', boardPlots.nhnlPulse, embed('nhnlPulse', { window: 'rth', asof: AT, series: [[1789000000000, 2, 1], [1789000005000, 3, 1]],
+    stats: { hi: 2.5, lo: 1, peakHi: 3, peakLo: 1 } })],
+  ['embed-volume-surge', boardLists.volumescan, embed('volumescan', { window: 'rth', asof: AT, listName: 'Top 1,000', total: 2,
+    rows: [{ sym: 'NVDA', tier: 5, lit: true }, { sym: 'AMD', tier: 1, lit: false }] })],
+  ['embed-options-flow', boardLists.optionsflow, embed('optionsflow', { lead: 'tape', scope: 'market', filters: {}, asof: AT,
+    rows: [{ id: 1, ticker: 'TSLA', cp: 'C', strike: 400, exp: '1/16/27', dte: 24, premium: 1250000, type: 'SWEEP', dir: 'BULL', ts: 1789000000 }] })],
+  ['embed-market-map', boardPlots.scatter, embed('scatter', { label: 'S&P 500', xKey: 'rvol', yKey: 'chg_today', asof: AT, total: 2, labelMode: 'spotlight',
+    xMeta: { label: 'Relative volume', unit: 'x' }, yMeta: { label: 'Change today', unit: 'pct' }, points: [['AMD', 2.5, 3.1, null, 1], ['BA', 0.7, -1.2, null, 0]] })],
+  ['embed-profile', boardLists.profile, embed('profile', { symbol: 'NVDA', company: 'Fixture Chips', statYear: 2026, asof: AT, peers: ['AMD'],
+    stats: { ytd_gain_pct: 41.5, range_dir: 'up', range_pct: 80, avg_dollar_vol: 2e10 }, profile: { company_desc: 'Makes fixture chips.' }, fund: { market_cap: '$4.1T' },
+    earnings: [{ year: 2026, quarter: 3, eps_actual: 1.3, eps_surprise_pct: 5, revenue_actual: 5e10, revenue_surprise_pct: 2 }] })],
+  ['embed-period-sort', boardLists.periodsort, embed('periodsort', { start: 20260801, end: 20260918, asof: AT, total: 2, rows: ROWS })],
   ['embed-ai-search', AiSearchEmbed, embed('aisearch', { thread: [{ role: 'user', text: 'What is leading?' }, { role: 'assistant', text: 'Semis are leading.' }] })],
   ['embed-alerts', AlertsEmbed, embed('alerts', { alerts: [{ id: 'a1', sym: 'NVDA', direction: 'above', target_price: 150, levelAtCapture: 150, priceAtCapture: 142 }] })],
   ['embed-breadth', BreadthEmbed, embed('breadth', { row: { date: '2026-09-18', breadth_score: 62 }, series: {} })],

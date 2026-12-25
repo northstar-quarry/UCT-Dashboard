@@ -1,6 +1,9 @@
 # Activating `/buzz` — the ticker-mention board
 
-> ✅ **ALL FIVE GATES ARE OPEN. This ran on 2026-09-02 and the feature is LIVE**
+> ⛔ **2026-12-24 (owner): the scheduled posts are OFF** — `BUZZ_DIGEST_ENABLED=0` on
+> `web`, so Step 5's gate is closed on purpose. Counting and `/buzz` stay on.
+>
+> ✅ **ALL FIVE GATES WERE OPENED on 2026-09-02 and the feature is LIVE**
 > — seven boards posted into `#main-chat` that session (10:00 · 10:30 · 11:30 ·
 > 12:30 · 14:00 · 16:15 · 17:30 ET), 7/7. Keep reading as the **rebuild and
 > rollback** procedure, not as a to-do list: every step still describes how to

@@ -20,9 +20,9 @@
 
 .title {
   margin: 0;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text-muted);
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--text-bright);
 }
 
 .acct {
@@ -48,7 +48,7 @@
 }
 
 .nudge:hover {
-  border-color: var(--ut-gold);
+  border-color: var(--border-accent);
   color: var(--text-bright);
 }
 
@@ -58,7 +58,7 @@
 
 .nudgeCta {
   font-weight: 700;
-  color: var(--ut-gold);
+  color: var(--text-bright);
   white-space: nowrap;
 }
 
@@ -115,7 +115,7 @@
 }
 
 .editBtn:hover {
-  color: var(--ut-gold);
+  color: var(--text-bright);
 }
 
 .editCtrls {
@@ -134,7 +134,7 @@
   width: 70px;
   padding: 2px 6px;
   background: var(--bg-elevated);
-  border: 1px solid var(--ut-gold);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius-sm);
   color: var(--text-bright);
   font-family: var(--font-mono);
@@ -234,12 +234,31 @@
   background: rgba(248, 247, 243, 0.06);
 }
 
-/* The widget's frame already says "Goals": the section's own icon and heading are not drawn twice (the account
-   name stays, on the right). */
+/* The widget's frame already says "Goals", and the bar names the account: the section's own heading is not drawn. */
 :global([data-jboard-part]) .header .dot,
 :global([data-jboard-part]) .header .title {
   display: none;
 }
 :global([data-jboard-part]) .header {
-  justify-content: flex-end;
+  display: none;
+}
+/* The card may be a third of the board: as many goals across as fit, never four squeezed over each other. */
+:global([data-jboard-part]) .section {
+  gap: 8px;
+}
+:global([data-jboard-part]) .grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+@container (min-width: 860px) {
+  :global([data-jboard-part]) .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@container (max-width: 300px) {
+  :global([data-jboard-part]) .grid { grid-template-columns: minmax(0, 1fr); }
+}
+:global([data-jboard-part]) .card {
+  padding: 8px 10px;
+}
+:global([data-jboard-part]) .cardFoot {
+  flex-wrap: wrap;
 }

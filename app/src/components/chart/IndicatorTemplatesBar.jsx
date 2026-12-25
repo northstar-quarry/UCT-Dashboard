@@ -20,16 +20,10 @@
 // the write). So "Saved" / "Deleted" are said only on `{ok: true}`; anything else says
 // the write did not land (pre-arm review, 2026-10-11).
 
-import { useEffect, useMemo, useRef, useState } from 'react'
-import usePreferences from '../../hooks/usePreferences'
-// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
-// every save of any preference (the board saves its layout and linked tickers while the member works)
-const PREF_KEYS = ['indicator_templates']
-import {
-  indicatorTemplatesEnabled, captureIndicatorTemplate, applyIndicatorTemplate,
-  parseIndicatorTemplates, planTemplateSave, withoutTemplate, applySummary,
-  TEMPLATE_NAME_MAX, MAX_INDICATOR_TEMPLATES, MAX_TEMPLATE_INDICATORS,
-} from './builder/indicatorTemplates'
+import { useEffect, useRef, useState } from 'react'
+import { indicatorTemplatesEnabled, TEMPLATE_NAME_MAX } from './builder/indicatorTemplates'
+// The save / apply / delete and their sentences live in ONE hook the phone's ƒx sheet shares (ROUND-3 #7, lane CH).
+import useIndicatorTemplateActions from './useIndicatorTemplateActions'
 import styles from './ChartSettingsModal.module.css'
 
 export default function IndicatorTemplatesBar(props) {
@@ -37,76 +31,21 @@ export default function IndicatorTemplatesBar(props) {
   return <IndicatorTemplatesBarInner {...props} />
 }
 
-const landed = (answer) => !!answer && answer.ok === true
-
 function IndicatorTemplatesBarInner({ settings, onChange, registry }) {
-  const { prefs, setPrefMerged } = usePreferences(true, { keys: PREF_KEYS })
-  // keyed on the stored STRING: `prefs` is a fresh object every render
-  const raw = prefs?.indicator_templates
-  const templates = useMemo(() => parseIndicatorTemplates(raw), [raw])
+  const { templates, status, setStatus, save: saveAs, apply: applyTpl, remove: removeTpl } =
+    useIndicatorTemplateActions({ settings, onChange, registry })
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [name, setName] = useState('')
-  const [status, setStatus] = useState(null)
   const [confirmId, setConfirmId] = useState(null)
   const inputRef = useRef(null)
   useEffect(() => { if (saving && inputRef.current) inputRef.current.focus() }, [saving])
 
   const save = async () => {
-    const res = captureIndicatorTemplate(settings, registry, { name })
-    if (!res.ok) {
-      setStatus(res.reason === 'empty'
-        ? 'There are no indicators on this chart to save.'
-        : 'Give the template a name first.')
-      return
-    }
-    const tpl = res.template
-    // The ceilings are judged INSIDE the merge, against the list as it stands at that
-    // instant (another tab may have saved a second ago); a refusal abandons the write.
-    let plan = null
-    try {
-      const answer = await setPrefMerged('indicator_templates', (current) => {
-        plan = planTemplateSave(current, tpl)
-        return plan.ok ? plan.list : undefined
-      })
-      if (plan && !plan.ok) {
-        setStatus(plan.reason === 'full'
-          ? `You have ${MAX_INDICATOR_TEMPLATES} indicator templates, the most there can be. Delete one to save “${tpl.name}”.`
-          : `“${tpl.name}” is too large to save with your other templates. Delete a template, or save fewer indicators.`)
-        return
-      }
-      if (!landed(answer)) {
-        setStatus(`Couldn’t save “${tpl.name}”. Nothing was changed; try again.`)
-        return
-      }
-      const n = tpl.instances.length
-      const what = `${n} indicator${n === 1 ? '' : 's'}`
-      const cut = res.omitted > 0 ? ` Only the first ${MAX_TEMPLATE_INDICATORS} were saved; ${res.omitted} more were left out.` : ''
-      setStatus(plan && plan.replaced
-        ? `Replaced “${tpl.name}” with this chart’s ${what}.${cut}`
-        : `Saved “${tpl.name}” (${what}).${cut}`)
-      setSaving(false); setName('')
-    } catch {
-      setStatus(`Couldn’t save “${tpl.name}”. Nothing was changed; try again.`)
-    }
+    if (await saveAs(name)) { setSaving(false); setName('') }
   }
-
-  const apply = (tpl) => {
-    setConfirmId(null)
-    const res = applyIndicatorTemplate(settings, tpl, registry)
-    if (res.ok && res.changed) onChange?.(res.cs)
-    setStatus(applySummary(tpl.name, res))
-  }
-
-  const remove = async (tpl) => {
-    setConfirmId(null)
-    try {
-      const answer = await setPrefMerged('indicator_templates', (current) => withoutTemplate(current, tpl.id))
-      setStatus(landed(answer) ? `Deleted “${tpl.name}”.` : `Couldn’t delete “${tpl.name}”. Try again.`)
-    } catch {
-      setStatus(`Couldn’t delete “${tpl.name}”. Try again.`)
-    }
-  }
+  const apply = (tpl) => { setConfirmId(null); applyTpl(tpl) }
+  const remove = (tpl) => { setConfirmId(null); return removeTpl(tpl) }
 
   const cancelNaming = () => { setSaving(false); setName('') }
 

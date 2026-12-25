@@ -68,12 +68,12 @@
 }
 
 .error {
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 
 .previewValue {
   font-variant-numeric: tabular-nums;
-  color: var(--ut-gold);
+  color: var(--text-bright);
 }
 
 .createMissing {
@@ -129,7 +129,7 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.starter[aria-pressed='true'] { border-color: var(--ut-gold); }
+.starter[aria-pressed='true'] { border-color: transparent; background: color-mix(in srgb, var(--text) 14%, transparent); box-shadow: inset 0 -2px 0 var(--ut-gold); }
 .starterName { font-size: 13px; font-weight: 600; }
 .starterHint { font-size: 11px; line-height: 1.4; color: var(--text-muted); }
 .ownToggle {

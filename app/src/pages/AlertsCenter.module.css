@@ -1,8 +1,29 @@
 /* X7 — /alerts. One column list; 44 px rows on touch (canonical breakpoints only: 1024). */
 .page { box-sizing: border-box; max-width: 760px; margin: 0 auto; padding: 20px 24px 40px; color: var(--text-bright, #e8e6df); }
 .title { margin: 0 0 4px; font-size: 20px; font-weight: 700; }
+/* Lane AL (round 3, #3): the title row carries "New alert" on the right; it wraps under the title on a narrow phone. */
+.head { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin: 0 0 4px; }
+.head .title { margin: 0; }
+.newAlert {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--ut-gold, #c9a84c) 55%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ut-gold, #c9a84c) 12%, transparent);
+  color: var(--text-bright, #e8e6df);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.newAlertSearch { flex: 0 0 auto; display: inline-flex; min-height: 36px; align-items: center; }
+@media (max-width: 1024px) { .newAlert { min-height: var(--tap-min, 44px); } }
 .sub { margin: 0 0 16px; color: var(--text-muted, #9a9890); font-size: 13px; }
-.note { margin: 0 0 12px; color: var(--loss, #f87171); font-size: 13px; }
+.note { margin: 0 0 12px; color: var(--danger-ink, #f87171); font-size: 13px; }
 .empty { padding: 24px 0; color: var(--text, #c9c7bf); font-size: 14px; }
 .h2 { margin: 20px 0 8px; font-size: 12px; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; color: var(--text-muted, #9a9890); }
 .list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border, #2a3340); }
@@ -48,6 +69,10 @@
 .renew:disabled { opacity: 0.5; cursor: default; }
 /* Edit (two panes only) is a link styled as the Delete button beside it. */
 a.del { display: inline-flex; align-items: center; text-decoration: none; }
+/* Lane AL (round 3, #3): indicator alerts. An "On" switch wears the gold of what is current; an off alert says so. */
+.onOn { border-color: color-mix(in srgb, var(--ut-gold, #c9a84c) 55%, transparent); color: var(--text-bright, #e8e6df); }
+.offTag { color: var(--text-muted, #9a9890); }
+.fault { display: block; margin-top: 2px; font-size: 12px; color: var(--danger-ink, #f87171); }
 
 /* The row the docked stock page shows (two panes, lane R2): a gold edge, the house "current" mark. */
 .shown { background: var(--bg-hover, rgba(255, 255, 255, 0.04)); box-shadow: inset 3px 0 0 var(--ut-gold, #c9a84c); }

@@ -58,6 +58,38 @@ menu shows three, drop one. A long list never turns gold (that is why ticks stay
 Chart header (owner 11-16): with no saved colour the ticker title is white (`#ededed`) and the day change uses the chart's own candle up/down colours — never gold (`pane/headerDefaultColors.js`).
 Approval board with the five recipes we compared: https://claude.ai/artifact/QfJN6erpTCMEzdubY5H42W
 
+## 2c. Quiet Pro — bars, tabs and buttons (owner-approved 2026-12-21) — part of UCT Signature, always
+
+Owner 12-21: "Anytime UCT signature style is used, it uses this Quiet Pro style." Approval board:
+https://claude.ai/artifact/FRFUmVP1EWZSEfrJffDttB (page "Visual style", board 1). Reference build: the /charts top
+row (`pages/charts/ChartsWorkspace.module.css`, `LayoutDock.module.css`, `grid/GridTabs.module.css`, `ModeMenu.module.css`,
+each in its "Quiet Pro" block).
+
+**Where §2b and this disagree, this wins.** In particular the open tab is **no longer a gold underline**.
+1. **Bar buttons are ghosts.** No fill and no border at rest; on hover a 7% bright fill. 26px tall in a 38px bar
+   (owner 12-23: "concerned about how large these look"), radius 6, 12.5px / weight 500 (never 600–700 on a bar), label in the text grey, icon in the dim grey. One "+ Add …" may
+   lead the row, and it is a ghost too.
+2. **Tabs (layouts, saved grids, any tab row in a bar):** 26px, centred in the row. **The open tab is TEXT ONLY**
+   (owner 12-23, replacing the 12-21 soft pill): bright text at weight 600; the other tabs ~55% dim, brightening on
+   hover. No pill, no underline, no segmented track, no dot, never gold. (Rejected in turn: the soft pill, a short
+   underline, a green dot, a segmented track.)
+3. **A toggle that is ON** (Peer fill, a running mode): a faint green tint (`--ut-green-bright` 8%), a 1px green
+   ring at 24%, and its icon in `--ut-green-bright`. The label stays bright white. Green = "on"; nothing else on a bar
+   is coloured. An icon toggle that is on gets the 9% fill only.
+4. **Counts** (Sync 2, filters 3): a small neutral tag — 18px, radius 5, 10% bright fill, text grey, 11px/600,
+   tabular numbers. Never a gold or coloured circle.
+5. **Status dots** (unsaved changes): a 5px dot in the text grey. Not gold.
+6. **Mode / page title:** 14–15px/600 bright text, a dim-grey icon before it, a chevron after. Not gold.
+7. **Separators:** 1px × 18px at 10% bright. **Icon buttons:** 32×30, radius 6, ghost.
+8. **Menus opened from the bar** keep §3's floating menu and §2b's ✓ / highlighted-row rules; the bar itself
+   shows no gold. Keep them compact: one 32px line per choice, the long explanation in the tooltip (owner 12-23:
+   the mode menu "feels huge").
+9. **No grey boxes on chart headers** (owner 12-23): the chosen timeframe and session (1D, RTH) are the bright bold
+   word, the rest dimmer; the date field has no outline until hover; the A / L scale letters are plain, the one in
+   use bright on a faint fill, sized to fit inside the corner under the price axis.
+10. **Related controls may share one hairline capsule** (1px at 10%, radius 7) with hairline dividers inside, e.g.
+   Multi Chart's Scan: list · pager · sort, instead of four loose buttons.
+
 ## 2. Tokens (dark — the default; exact values)
 
 | Token | Value | Use |

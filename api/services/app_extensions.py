@@ -7,6 +7,10 @@ scoped credential instead:
   POST   /api/app/extensions/token   cookie + UCTApp UA   -> {token, expires_at, scopes}
   DELETE /api/app/extensions/token   bearer (itself)      -> 204
   GET    /api/app/widget/summary     bearer, widget scope -> the compact widget payload
+  GET    /api/app/widget/lists       bearer, widget scope -> the member's lists (names + ids) for the
+                                     watchlist widget's list picker (lane WG, bridge v12)
+  GET    /api/app/widget/quotes      bearer, widget scope -> one list's quotes (?list=<id>, else the
+                                     default), formatted by the website's quote rules (lane WG)
   POST   /api/app/share              bearer, share scope  -> a Notebook note from a shared URL/text
   POST   /api/app/alerts/action      bearer, alerts scope -> a notification's Dismiss / Snooze button
                                      (lane N; rules in api/services/app_alert_actions.py)
@@ -14,6 +18,7 @@ scoped credential instead:
 WHAT THE TOKEN IS WORTH (the security claim, stated once):
   * It is NOT a session. `get_current_user` never reads it; only the three routes above resolve it
     (`resolve`), and each demands its own scope. It cannot read notes, change settings or sign in.
+    The widget scope only READS market data for the member's own lists (no balances, no positions).
     The alerts scope can do two things, to the member's own alerts only: mark a bell row read, and
     snooze one of their indicator alerts.
   * It is BOUND TO THE SESSION THAT MINTED IT and dies with it: `resolve` re-validates that session
@@ -386,6 +391,28 @@ def _exposure(user: dict) -> dict[str, Any]:
             "word": word, "as_of": r.get("asOf")}
 
 
+# The member's up/down colours (Settings > Appearance, the `updown_colors` preference, lane A #6111 + A2 #6160): the
+# widgets tint a change the way the site does. The website's palette ids verbatim, never a second spelling; the set is
+# pinned equal to the preference's closed values (api/routers/auth.py _CLOSED_VALUES) by tests/test_app_extensions.py.
+UPDOWN_COLORS = ("green-red", "blue-orange", "red-green")
+UPDOWN_DEFAULT = "green-red"
+
+
+def updown_colors(user_id: str) -> str:
+    """'green-red' (unset, unknown or unreadable: the standard pair) / 'blue-orange' / 'red-green' (red is UP)."""
+    try:
+        conn = auth_db.get_connection()
+        try:
+            row = conn.execute("SELECT pref_value FROM user_preferences WHERE user_id = ? AND pref_key = 'updown_colors'",
+                               (str(user_id),)).fetchone()
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001 -- a widget never fails over a colour
+        return UPDOWN_DEFAULT
+    v = row[0] if row else None
+    return v if v in UPDOWN_COLORS else UPDOWN_DEFAULT
+
+
 def summary(user: dict, *, now: Optional[float] = None) -> dict[str, Any]:
     """The compact widget payload (a few hundred bytes). Cached per member for 30 s."""
     from api.services.cache import cache
@@ -411,9 +438,210 @@ def summary(user: dict, *, now: Optional[float] = None) -> dict[str, Any]:
             "indices": [_row(s, quotes.get(s)) for s in INDEX_SYMBOLS],
             "url": "/today",
         },
+        "colors": updown_colors(uid),
     }
     if now is None:
         cache.set(key, out, ttl=SUMMARY_CACHE_SECONDS)
+    return out
+
+
+# ── the configurable watchlist widget (uct-ios lane WG, bridge v12) ───────────────────────────
+#
+#   GET /api/app/widget/lists            bearer, widget scope -> the member's own lists (the widget's picker)
+#   GET /api/app/widget/quotes?list=<id> bearer, widget scope, PAID -> up to 8 rows of one list
+#
+# Market data only (last price, % change, the session); never a balance, a position or a note. The list is read
+# READ ONLY and only the member's own (WHERE user_id = ?: an id from another member's list answers the default list,
+# exactly as an unknown id does). The text the widgets draw is written here with the website's quote rules
+# (app/src/lib/presentation/quoteCore.js), so iOS, Android and the site print one number one way.
+
+QUOTE_ROWS = 8
+LISTS_MAX = 50
+QUOTES_CACHE_SECONDS = 30
+_LIST_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+MINUS = "\u2212"  # quoteCore.MINUS: the width of "+", read as "minus" by VoiceOver / TalkBack
+SESSION_LABELS = {"rth": "Market open", "pre": "Pre-market", "post": "After hours", "closed": "Market closed"}
+NOT_INCLUDED = "Watchlist quotes aren't included in this account."
+
+
+def _paid(user: dict) -> bool:
+    from api.middleware.auth_middleware import is_paid_user
+    from api.services.auth_service import get_user_plan
+    try:
+        return bool(is_paid_user({**user, "plan": get_user_plan(user["id"])}))
+    except Exception:  # noqa: BLE001 -- any doubt = not paid
+        return False
+
+
+def _price_digits(a: float) -> tuple[int, int]:
+    """quoteCore.priceDigits with the default precision: 2 decimals from $1 up, four significant digits below."""
+    import math
+    if 0 < a < 1:
+        return 2, max(2, min(12, 3 - math.floor(math.log10(a))))
+    return 2, 2
+
+
+def _grouped(a: float, lo: int, hi: int) -> str:
+    """Intl.NumberFormat('en-US', {min/max fraction digits}): grouped, trailing zeros trimmed down to `lo`."""
+    s = f"{a:,.{hi}f}"
+    if hi > lo and "." in s:
+        whole, frac = s.split(".", 1)
+        frac = frac.rstrip("0")
+        frac = frac + "0" * max(0, lo - len(frac))
+        s = whole + ("." + frac if frac else "")
+    return s
+
+
+def _signed(n: float, body: str, plus: bool) -> str:
+    if not re.search(r"[1-9]", body):
+        return body  # zero is neutral: no sign, grey
+    return (MINUS if n < 0 else "+" if plus else "") + body
+
+
+def price_text(v: Any) -> Optional[str]:
+    """"1,234.56" · "0.4512" · "0.0045" · None (absent: the widget draws its own dash, never a zero)."""
+    n = _num(v)
+    if n is None:
+        return None
+    a = abs(n)
+    return _signed(n, _grouped(a, *_price_digits(a)), False)
+
+
+def percent_text(v: Any) -> Optional[str]:
+    """"+1.23%" · "−0.45%" · "0.00%" · None."""
+    n = _num(v)
+    return None if n is None else _signed(n, _grouped(abs(n), 2, 2), True) + "%"
+
+
+def tone(v: Any) -> str:
+    """quoteCore.quoteTone: 'up' / 'down' / 'flat' (rounds to 0.00: grey, never green) / 'none'."""
+    n = _num(v)
+    if n is None:
+        return "none"
+    if not re.search(r"[1-9]", _grouped(abs(n), 2, 2)):
+        return "flat"
+    return "up" if n > 0 else "down"
+
+
+def as_of_text(as_of: Optional[float], now: float) -> Optional[str]:
+    """"as of 3:58 PM ET" (today, New York), "as of Fri 4:00 PM ET" (this week), "as of Dec 12, 4:00 PM ET"."""
+    if not as_of:
+        return None
+    t = datetime.fromtimestamp(float(as_of), tz=ET)
+    n = datetime.fromtimestamp(float(now), tz=ET)
+    clock = t.strftime("%I:%M %p").lstrip("0")
+    if t.date() == n.date():
+        return f"as of {clock} ET"
+    if 0 < (n.date() - t.date()).days < 7:
+        return f"as of {t.strftime('%a')} {clock} ET"
+    return f"as of {t.strftime('%b')} {t.day}, {clock} ET"
+
+
+def _own_lists(conn, user_id: str) -> list[dict[str, Any]]:
+    """The Flagged list first, then the member's own lists, most recently edited first. Never the prebuilt index
+    lists (they belong to the admin account and are not a member's attention), never another member's."""
+    flagged = conn.execute(
+        "SELECT id, name, 1 AS flagged FROM watchlists WHERE user_id = ? AND is_flagged_list = 1 LIMIT 1",
+        (user_id,)).fetchall()
+    own = conn.execute(
+        "SELECT id, name, 0 AS flagged FROM watchlists WHERE user_id = ? AND (is_flagged_list = 0 OR is_flagged_list IS NULL) "
+        "AND (is_prebuilt = 0 OR is_prebuilt IS NULL) ORDER BY updated_at DESC LIMIT ?", (user_id, LISTS_MAX)).fetchall()
+    out = []
+    for r in list(flagged) + list(own):
+        count = conn.execute("SELECT COUNT(*) FROM watchlist_items WHERE watchlist_id = ?", (r["id"],)).fetchone()[0]
+        out.append({"id": str(r["id"]), "name": (r["name"] or ("Flagged" if r["flagged"] else "Watchlist"))[:80],
+                    "source": "flagged" if r["flagged"] else "list", "count": int(count or 0)})
+    return out[:LISTS_MAX]
+
+
+def _default_list(lists: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """What Today shows: Flagged when it holds symbols, else the most recently edited list that does, else the first."""
+    for wl in lists:
+        if wl["count"] > 0:
+            return wl
+    return lists[0] if lists else None
+
+
+def _list_symbols(conn, wl_id: str, limit: int) -> list[str]:
+    rows = conn.execute(
+        "SELECT sym FROM watchlist_items WHERE watchlist_id = ? ORDER BY sort_order ASC, added_at DESC LIMIT 60",
+        (wl_id,)).fetchall()
+    out: list[str] = []
+    for r in rows:
+        s = str(r[0] or "").strip().upper()
+        if _SYMBOL.match(s) and s not in out:
+            out.append(s)
+        if len(out) == limit:
+            break
+    return out
+
+
+def widget_lists(user: dict) -> dict[str, Any]:
+    """The widget's list picker (iOS configuration intent, Android configuration screen). Names and counts only."""
+    if not _paid(user):
+        raise ExtensionError(402, NOT_INCLUDED)
+    conn = auth_db.get_connection()
+    try:
+        lists = _own_lists(conn, str(user["id"]))
+    finally:
+        conn.close()
+    d = _default_list(lists)
+    return {"v": 1, "lists": lists, "default_id": d["id"] if d else None}
+
+
+def _quote_row(sym: str, q: Optional[dict[str, Any]]) -> dict[str, Any]:
+    row = _row(sym, q)
+    row["url"] = view_urls.hub_url(sym) or "/today"  # a row opens the phone's ticker hub over Today
+    row["price_text"] = price_text(row["last"])
+    row["chg_text"] = percent_text(row["chg_pct"])
+    row["tone"] = tone(row["chg_pct"])
+    return row
+
+
+def widget_quotes(user: dict, list_id: Optional[str] = None, *, now: Optional[float] = None) -> dict[str, Any]:
+    """One list's rows for the watchlist widget. `list_id` absent, malformed, deleted or not the member's own = the
+    default list, with `list.fallback: true` when an id was asked for and not found (the widget says so). Paid only,
+    like the watchlist quotes on the site. Cached per (member, list) for 30 s."""
+    from api.services.cache import cache
+    if not _paid(user):
+        raise ExtensionError(402, NOT_INCLUDED)
+    uid = str(user["id"])
+    asked = (list_id or "").strip()
+    asked = asked if _LIST_ID.match(asked) else ""
+    key = f"app_widget_quotes:{uid}:{asked}"
+    hit = cache.get(key)
+    if hit is not None and now is None:
+        return hit
+    t = float(now if now is not None else time.time())
+    conn = auth_db.get_connection()
+    try:
+        lists = _own_lists(conn, uid)
+        chosen = next((wl for wl in lists if wl["id"] == asked), None) if asked else None
+        fallback = bool(asked) and chosen is None
+        chosen = chosen or _default_list(lists)
+        syms = _list_symbols(conn, chosen["id"], QUOTE_ROWS) if chosen else []
+    finally:
+        conn.close()
+    quotes = _quotes(syms)
+    rows = [_quote_row(s, quotes.get(s)) for s in syms]
+    stamps = [r["as_of"] for r in rows if r["as_of"]]
+    clock = market_clock(t)
+    as_of = min(stamps) if stamps else None
+    out = {
+        "v": 1,
+        "generated_at": int(t),
+        **clock,
+        "session_label": SESSION_LABELS.get(clock["session"], "Market closed"),
+        "list": ({"id": chosen["id"], "name": chosen["name"], "source": chosen["source"], "fallback": fallback}
+                 if chosen else None),
+        "rows": rows,
+        "as_of": as_of,
+        "as_of_text": as_of_text(as_of, t),
+        "url": "/today",
+        "colors": updown_colors(uid),
+    }
+    if now is None:
+        cache.set(key, out, ttl=QUOTES_CACHE_SECONDS)
     return out
 
 

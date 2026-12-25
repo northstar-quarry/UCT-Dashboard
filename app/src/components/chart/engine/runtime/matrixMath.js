@@ -4,7 +4,7 @@
 //
 // Plain arrays of rows in, plain arrays out; no Pine rule lives here (`matrices.js` has them).
 // Each algorithm is the one whose doubles equal TradingView's on all 692 bars of
-// `grid-check-2-rddt-1d-2026-12-22` (det, inv, pinv, eigenvalues, eigenvectors: bit for bit).
+// `grid-2-rddt-1d-2026-12-22` (det, inv, pinv, eigenvalues, eigenvectors: bit for bit).
 // A textbook formula is equal only to the 16th digit, so do not "simplify" one.
 // ⛔ Only + - * / and Math.sqrt / Math.abs: those round alike on every host (host-parity rail).
 

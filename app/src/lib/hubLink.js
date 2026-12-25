@@ -3,6 +3,8 @@
 // The door that applies it: components/mobile/TickerHubUrlDoor.jsx. The server's copy: api/services/view_urls.py
 // (HUB_PARAM, HUB_HOME, hub_url), railed equal by tests/test_alert_opens_hub.py.
 
+import { MQ } from '../styles/breakpoints'
+
 export const HUB_PARAM = 'hub'
 /** Where a hub link names when it has no page of its own (a push, an email): Today. Server: view_urls.HUB_HOME. */
 export const HUB_HOME = '/today'
@@ -26,9 +28,15 @@ export function stripHubParam(search) {
  * Lane Y4 (2026-12-20): a catalyst, news or filing alert's link is `/today?hub=SYM` (api/services/view_urls.py
  * `hub_url`): a push has no "current page". Inside the app (the bell, Today, a browser notification) the member IS on
  * a page, so the hub opens over THAT page instead of moving them to Today. Any other link is returned unchanged.
- * `here` = { pathname, search, hash } (a router location). Pure.
+ * `here` = { pathname, search, hash } (a router location).
+ *
+ * Lane P (top-tier audit ROUND-2 §4): on a touch screen an alert's plain `/research/SYM` (calendar, awareness, AI
+ * briefing, screen and rating-change alerts) opens the ticker hub too, the phone's stock page, so which stock page a
+ * member gets no longer depends on which alert fired. `touch` defaults to the touch tier (`isTouchTier`); a desktop
+ * window keeps the research page. Pure given `touch`.
  */
-export function hubLinkHere(path, here) {
+export function hubLinkHere(path, here, { touch = isTouchTier() } = {}) {
+  if (touch) path = researchToHub(path)
   if (typeof path !== 'string' || !here || typeof here.pathname !== 'string') return path
   let u
   try { u = new URL(path, 'https://uct.invalid') } catch { return path }
@@ -38,4 +46,27 @@ export function hubLinkHere(path, here) {
   const p = new URLSearchParams(String(here.search || ''))
   p.set(HUB_PARAM, sym)
   return `${here.pathname}?${p.toString()}${here.hash || ''}`
+}
+
+// Lane SH: the price alert a phone shortcut asked for, from the hub door to the hub sheet. The hub door (lazy) installs
+// the reader (lib/hubAlert.js hubAlertReader): only these two lines are paid on first open.
+export let takeHubAlert = () => null
+export const setHubAlertReader = (f) => { takeHubAlert = f }
+
+const RESEARCH_PATH_RE = /^\/research\/([^/?#]+)\/?$/
+
+/** True on the touch tier (styles/breakpoints.js MQ.tabletDown: phone and tablet, the phone apps always). */
+export function isTouchTier(win = typeof window === 'undefined' ? undefined : window) {
+  try { return !!(win && typeof win.matchMedia === 'function' && win.matchMedia(MQ.tabletDown).matches) } catch { return false }
+}
+
+/** `/research/SYM` exactly (no section, no query, no compare) as the hub link `/today?hub=SYM`; anything else as it
+ *  is. Every in-app "Research" button opens a deeper path or navigates directly, so only an alert's link changes. Pure. */
+export function researchToHub(path) {
+  if (typeof path !== 'string') return path
+  const m = RESEARCH_PATH_RE.exec(path)
+  if (!m) return path
+  let sym
+  try { sym = decodeURIComponent(m[1]).trim().toUpperCase() } catch { return path }
+  return TICKER_RE.test(sym) ? `${HUB_HOME}?${new URLSearchParams({ [HUB_PARAM]: sym }).toString()}` : path
 }

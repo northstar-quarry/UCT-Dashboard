@@ -546,6 +546,9 @@ Report-only: every refresh compares the accepted lineage with the upstream sourc
 Root 693 MB once; an APPEND delta ~218 KB/session (655 KB for 3) -> ~55 MB/year; versions are immutable base + deltas.
 Materialization cache: 2 x ~700 MB (pruned). Runs: ~3.4 GB data + ~2.9 GB SEC bulk each -> retention keeps the last 2
 successful runs + the authority's run (without it a daily refresh fills the 77 GB free volume in < 2 weeks).
+SEC versions: each APPEND's divergence.json is 0.67 GB (2.2 M rows, the SEC's shifted timestamps); after the run
+`refresh.compact_divergences` keeps it as divergence.json.gz (~45 MB, read back and hashed before the original goes).
+Until 2026-12-23 it did not: 55 files, 34.7 GB, the worker's disk warning. Read one with `zcat`.
 Measured: SEC companyfacts 04:23Z, submissions 04:31Z (2026-10-06); official grouped daily for D available by D+1
 03:53Z at the latest; reference pull 1-3.5 h; build + harvests 30-75 min. A session is appendable only once due
 (MCAP_PIT_DUE_ET, 06:00 ET), so the former 01:15 ET cron could never append the session that just closed (now 06:15 ET; `test_schedule_due.py`).
@@ -674,3 +677,95 @@ GAP_REASON_CHANGED, EVIDENCE_CITATION_CHANGED (listed). The ONLY authorization: 
 correction attached to the candidate (a reference correction in its lineage the authority lacks; an
 IDENTITY_HISTORICAL_CORRECTION named by id in review.history_corrections). A correction's own impact run fails if
 anything outside its issuers changes. Reason codes authorize nothing.
+
+## 19. A share field is judged by its own time (2026-12-22) -- methodology MCAP_V1-M3.2
+Every refresh from 2026-10-07 on failed gates R / HISTORY. The largest cause (59 of the 92 issuers that would lose
+more than 60 valued days in run-20261222T111500Z): section 18.2 gives each reference version's share fields their own
+period, but the multi-class detector still compared them with the NEWEST filed count. MNST: accepted 2026-09-30 fields
+979,525,882 / 1,959,051,764, own count then 979,525,882 (one class); the next 10-Q said 1,957.5M, and 5,256 accepted days
+became MULTI_CLASS_UNRESOLVED. Also FMC, MLM, PSA, RHP, BANR, MVIS.
+RULE (build.py `share_fields_diverge`): the count that can clear a suspicion is the latest one public by the session the
+fields were pulled for. The ROOT entry of `ref_current_history.json` carries that session as a 4th item (its as_of + 1).
+No count public by then: the suspicion stands (as before). Checked against the served build: of 309 issuers with values
+whose ROOT fields disagree with each other, 128 match their own-time count and stay single-class.
+NOT covered: the other failing causes (TICKER_REUSE_DIFFERENT_ISSUER, HISTORICAL_SPLIT_EVIDENCE_UNRESOLVED,
+LEDGER_SPLIT_UNRESOLVED, the gate B / C outliers, the gate G split case KUST). Every gate still decides; nothing publishes
+while one fails.
+
+## 20. Shares follow a split the prices were re-based for (2026-12-23) -- methodology MCAP_V1-M3.3
+A ticker's stored rows end where one of them is not confirmed as final (277 symbols in run-20261222T111500Z). The price
+authority still re-bases them for every later reference split, but the builder took splits only up to the ticker's last
+row, so its share count stayed behind: JOB, TOVX and KALA 30x, BTOC 16x, CDT 1,600x over their whole history. Gates B and
+C refused every refresh, correctly.
+- `price_authority.materialize` writes `basis_applied(ticker, effective, factor)` into the build input (outside
+  `content_sha`, which covers rows only); `build.rebased_for` reads it. A renamed symbol's old rows follow a split under
+  the new symbol (`stitched_closes`).
+- A row stored before a split is confirmed with the rounding its factor carries (JOB 6.45 against 6.4485 at x30).
+- Two different reference splits on one day hold the TICKER; before, they stopped the refresh (run-20261106).
+Measured on run-20261222T111500Z's own inputs (30 issuers named by gates B, C, G and R): ten of the twelve gate C blocks
+clear or shrink; HOST, OFAL and RBNE stay (a listed split their own counts contradict).
+
+### 20.1 A company keeps its own history (also M3.3)
+Measured on run-20261222T111500Z's inputs, valued days before -> after:
+- SUPN 652 -> 3,628 and NAVI 716 -> 3,119. The succession boundary came from Indivior's first own filing (2014) and from a
+  Form 25 for one class of Navient's notes (2017). A termination now counts only when no periodic report follows it by more
+  than 180 days, and a successor that reported for itself for over a year before it says nothing about the symbol.
+- OPNW 36 -> 2,346 and AXNX 0 -> 138: `handover_date` reads the rename from the two records' list_dates.
+- EFTY has a coverage row again, held as SUCCESSOR_ISSUER_RELATIONSHIP_UNRESOLVED (8-K12B, 2026-10-19).
+The other pairs in that run (MF, DTSS, CLBK, UROY, GORO, CBAT, XRPN, DRK, HOST) did not move.
+
+## 21. The real price decides between a split and new shares (2026-12-23) -- methodology MCAP_V1-M3.4
+A full trial on run-20261223T111500Z's inputs with the first M3.4 commit still removed 154,856 accepted days, nearly all from
+about 57 issuers, and passed every gate except B and R. Causes and rules, each measured on the 129 issuers that lost or moved:
+- 46 issuers (BIRK, IONQ, TWST, APH ...): section 19 dates a reference's share fields only where they CHANGED later. A field
+  that never changed had no date and was judged by the newest count. `current_history` now lists every ticker.
+- EQR/VMRK, ATER, KPLT, NFE, FTFT, GIPR: the next count is a multiple of the last because shares were issued. From the session
+  after the price root (2026-09-29) rows are official closes, so a session that fell by the factor would show.
+  `price_shows_no_split` lifts the hold when none fell by even its square root. Windows that begin before the root were read
+  by hand from the unadjusted closes (`RAW_FALLS_READ`). A count that FELL is never lifted.
+- VMAR (2026-06-17, 08-26) and SUGP (08-06): splits proven by unadjusted closes (`PRICE_PROVEN_SPLITS`).
+- SUPN: Indivior (INDV) took the symbol SUPN on 2026-11-03. One CIK and one share-class FIGI on both records: SUPN's rows before
+  that day are cut (they are Supernus Pharmaceuticals'), then the rename stitch joins.
+- OPNW: the 1-for-10 of 2026-09-29 moved the price (0.99 -> 8.14), the counts read 13.17M and 13.47M (a merger two days later).
+  Days from the split to the next count are withheld. Its accepted history before the split is 10 times too LOW: the root's
+  rows are not adjusted for that split, the accepted shares were.
+- BMGL: its 424B4 (0001493152-26-046355) states 1,582,111 shares before and 7,582,111 after: `ISSUANCE_READ`.
+- AMRO: gate B adjudication, V1 is right and the reference figure is the Australian count from before the listing.
+Result against the accepted build MCAP_V1-20261006T204044Z for those 129: 983 days removed (INHD 562, ZCMD 250, FTFT 103,
+ATER 35, SUGP 33), 3,541 moved. The moves are OPNW (2,290 days, x10) and 26 issuers whose July 2026 10-Q the accepted build had
+missed (CTO +11%, MNRO +4%, the rest under 5%).
+STILL FOR A PERSON: gate HISTORY needs an approved historical correction for these, gate R an attestation for OLOX (its covers
+said SGBX until 2025-11-14) and AXNX (its 2026 annual report states a second class with no established ratio), and a new
+methodology is never advanced automatically.
+
+## 22. One unresolved company no longer holds the others back (owner decision 2026-12-24) -- `hold_back.py`
+
+**Why.** From 2026-10-06 to 2026-12-24 no refresh was released: about 50 of 5,605 issuers (renames, a merger, new share classes)
+failed gates B, R and HISTORY, so every ticker stayed on 2026-10-05.
+
+**Rule.** When the only failed gates are ones that name issuers (B, C, R, HISTORY), the refresh composes a second build:
+
+- an issuer no gate names: the candidate's rows, untouched;
+- a named ("held") issuer: the current authority's rows, row for row, and every later session it trades in is a gap with reason
+  `QUARANTINED` (members read "held back after a check failed");
+- a held issuer the authority never valued: all its days are `QUARANTINED`;
+- an issuer this build gives a held issuer's accepted symbol to is held too.
+
+The composed build runs the same suite and the same gates again (stages `hold_back`, `held_seal`, `held_suite`, `held_gates`), none of
+them told about the hold, and is released only when all pass. It is then the authority's build DB, so the next night compares with
+exactly what members read. Methodology files are untouched, so `METHODOLOGY` and the human cutover for a methodology change
+(section 8) stand as they were.
+
+**Fails closed.** Any other failed gate, a failure that names nobody, more than `MCAP_PIT_MAX_HELD` (150) issuers, or no local copy of
+the authority's build: `GATES_FAILED`, nothing published, as before.
+
+**Coming back.** Each night judges a held issuer again against its accepted rows. It returns by itself when it no longer
+contradicts them; otherwise a person approves its correction (section 18.4). Nothing here approves a change of accepted history.
+
+**Where to look.** `held_back` in the release manifest (issuer, gates, accepted through), in `status.json` for the current authority,
+and `validation_candidate.json` / `history_candidate.json` in the run folder for the candidate's own verdict.
+
+**Measured on production's run of 2026-12-24 (dark, nothing published).** 50 of 5,605 held; every gate passes on the composed build;
+4,114 companies valued on 2026-12-23 (4,265 were on 2026-10-05); 0 accepted days removed; 3,771 accepted days of 79 companies
+changed, by at most 11%; 95% of the values within 10% of the vendor's figure of that day. Composing takes 14 s; the second suite and gates about as
+long as the first (6 to 11 minutes).

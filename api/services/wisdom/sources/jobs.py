@@ -5,7 +5,7 @@ quarter-hour, expected every 900 s, so the core watchdog pages after two missed
 beats. The daily chain and the weekly chain call the public step functions in
 api/services/wisdom/sources/__init__.py; they are not jobs here.
 
-wisdom_sources_twitter_listener (2026-09-19) — interval every 6 hours, comfortably
+wisdom_sources_twitter_listener (2026-09-19) — every 6 hours on the clock, comfortably
 inside the tweets.db 7-day retention window (tweet_cleanup.py) without needing
 Discord's minute-level tightness: it reads an existing local cache rather than an
 external, rate-limited API, so there is no "missed page" class of failure to guard
@@ -66,7 +66,9 @@ JOBS = [
     registry.JobSpec(
         job_id="wisdom_sources_twitter_listener",
         fn=_twitter_listener,
-        trigger={"kind": "interval", "hours": 6},
+        # ⛔ Clock times, never an interval: an interval counts from process start, and a site that is updated more often
+        # than every 6 h never gets there (last run 2026-12-16, found 12-23). Catch-up also only knows cron slots.
+        trigger={"kind": "cron", "hour": "0,6,12,18", "minute": 34},
         enabled=flags.twitter_listener_enabled,
         expected_every_s=6 * 3600,
         catch_up_grace_s=24 * 3600,

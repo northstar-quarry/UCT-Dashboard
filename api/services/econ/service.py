@@ -158,6 +158,16 @@ class EconService:
                 log.info("econ.service: re-classed %s", json.dumps(moved, sort_keys=True))
         except Exception as e:  # noqa: BLE001 -- a class correction never keeps the service down
             log.warning("econ.service: backfill re-class failed: %s", secrets.safe_exc(e))
+        try:
+            # a period our own checks held back is placed where its refused payload was first seen (append-only,
+            # idempotent)
+            placed = ingest.place_all_first_sightings(self.store, now, self.scheduler.adapter_for,
+                                                      entries=self._entries, publisher=self.publisher,
+                                                      publish=self.publish)
+            if placed:
+                log.info("econ.service: first sightings placed %s", json.dumps(placed, sort_keys=True))
+        except Exception as e:  # noqa: BLE001 -- a placement never keeps the service down
+            log.warning("econ.service: first sightings failed: %s", secrets.safe_exc(e))
         self._refresh_calendars(now)
         self._refresh_states(now)
         self._publish_meta(now, catalog=True)

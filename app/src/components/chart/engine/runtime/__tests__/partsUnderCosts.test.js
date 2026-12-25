@@ -242,12 +242,8 @@ describe('[B-ENTER-CLOSE] an opposite entry placed before the close of the trade
     expect(r.cols[0].slice(2, 5)).toEqual([10, -4, -4])
     expect(r.orders.filter((o) => o.status === 'filled').map((o) => o.id)).toEqual(['L', 'S'])
   })
-  it('refused still: a partial close, a second open trade, and either cost', () => {
-    stops(decl(N(10)) + LONG + 'if bar_index == 2\n    strategy.entry("L", strategy.long)\nif bar_index == 4\n    strategy.entry("S", strategy.short, qty = 4)\n    strategy.close("L")\n' + SIZE,
-      { bars: B() }, 'Q-S1d', /2 orders fill on the same opening tick/)
+  it('refused still: a partial close (a second open trade and either cost: [B-PLACED-ORDER], ordersInTurn.test.js)', () => {
     stops(decl(N(10)) + both('strategy.close("L", qty_percent = 50)'), { bars: B() }, 'Q-S1d', /2 orders fill on the same opening tick/)
-    stops(decl(N(10), FEE) + both('strategy.close("L")'), { bars: B() }, 'Q-S1d', /2 orders fill on the same opening tick/)
-    stops(decl(N(10), SLIP) + both('strategy.close("L")'), { bars: B() }, 'Q-S1d', /2 orders fill on the same opening tick/)
   })
 })
 

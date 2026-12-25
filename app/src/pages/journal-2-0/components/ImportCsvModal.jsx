@@ -18,7 +18,7 @@ import {
   downloadPreMatchedTemplate,
   downloadRawExecutionsTemplate,
 } from '../lib/csvTemplates'
-import { money, moneySigned, rMultiple as fmtR, dateShort } from '../../../lib/journal-2-0'
+import { money, moneySigned, rMultiple as fmtR, dateWord } from '../../../lib/journal-2-0'
 import shellStyles from './ModalShell.module.css'
 import styles from './ImportCsvModal.module.css'
 import Input from '../../../components/ui/Input'
@@ -218,7 +218,7 @@ export default function ImportCsvModal({ onConfirmed, onClose }) {
       >
         <div className={shellStyles.header}>
           <h2 id="import-csv-title" className={shellStyles.title}>
-            Import Trades from CSV
+            Import trades from CSV
           </h2>
           <button
             type="button"
@@ -272,14 +272,14 @@ export default function ImportCsvModal({ onConfirmed, onClose }) {
               <div className={styles.formats}>
                 <div className={styles.formatsTitle}>Supported formats</div>
                 <ul className={styles.formatList}>
-                  <li><strong>Pre-matched</strong> — canonical format, required columns: symbol, side, shares, entry_price, entry_date, exit_price, exit_date. ISO dates.</li>
+                  <li><strong>Pre-matched</strong> — one row for each trade. Columns: symbol, side, shares, entry_price, entry_date, exit_price, exit_date. Dates like 2026-12-24.</li>
                   <li><strong>TradeZella</strong> — trade-log CSV export. Auto-detected.</li>
                   <li><strong>Tradervue</strong> — generic / fill-level export. Auto-detected.</li>
                   <li><strong>TraderSync</strong> — trade CSV export. Auto-detected.</li>
                   <li><strong>Schwab</strong> — web-export Brokerage transactions download. Auto-detected.</li>
                   <li><strong>IBKR</strong> — Trade Confirmation Report, stocks only. Auto-detected.</li>
                   <li><strong>E*Trade</strong> — Portfolio download, Bought/Sold rows only. Auto-detected.</li>
-                  <li><strong>Unknown</strong> — map columns manually via wizard.</li>
+                  <li><strong>Anything else</strong> — you say which column is which.</li>
                 </ul>
               </div>
 
@@ -352,8 +352,8 @@ export default function ImportCsvModal({ onConfirmed, onClose }) {
                         <th>Shares</th>
                         <th>Entry</th>
                         <th>Exit</th>
-                        <th>Entry Date</th>
-                        <th>Exit Date</th>
+                        <th>Entry date</th>
+                        <th>Exit date</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -362,10 +362,10 @@ export default function ImportCsvModal({ onConfirmed, onClose }) {
                           <td>{t.symbol}</td>
                           <td>{t.side}</td>
                           <td>{t.shares}</td>
-                          <td>{money(t.entryPrice)}</td>
-                          <td>{money(t.exitPrice)}</td>
-                          <td>{dateShort(t.entryDate)}</td>
-                          <td>{dateShort(t.exitDate)}</td>
+                          <td>{/* privacy: price */ money(t.entryPrice)}</td>
+                          <td>{/* privacy: price */ money(t.exitPrice)}</td>
+                          <td>{dateWord(t.entryDate)}</td>
+                          <td>{dateWord(t.exitDate)}</td>
                         </tr>
                       ))}
                     </tbody>

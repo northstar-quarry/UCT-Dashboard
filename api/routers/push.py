@@ -15,7 +15,7 @@ try:
 except Exception:  # pragma: no cover
     chart_health_alerts = None
 
-router = APIRouter()
+router = APIRouter()
 
 def _bearer_ok(secret: str, authorization) -> bool:
     """`Authorization: Bearer <PUSH_SECRET>`, compared in constant time. A blank
@@ -177,6 +177,14 @@ def push_wire_data(
             record_composition(holdings, date_str=payload.get("date"))
     except Exception:
         pass
+
+    # Lane P: "Morning Wire published" (one per wire date) and "UCT 20 changes" (one per change set), to each paid
+    # member whose switch is on: bell + desktop toast + phone push. Queued, never blocks the push.
+    try:
+        from api.services import push_senders
+        push_senders.on_wire_push(payload)
+    except Exception:
+        logger.exception("[push] member notifications failed (push unaffected)")
 
     # Trigger theme performance recompute in background (UCT20 holdings may have changed)
     try:
