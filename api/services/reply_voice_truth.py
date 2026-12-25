@@ -120,7 +120,8 @@ def truthful(result: Mapping[str, Any], message: Any, *, view: Any = None, worki
         if lane is not None:
             visuals = reply_claims.build_visuals(lane, built, base)
             drawn = reply_claims.run_drawn(record) if lane in ("pine", "js") else {}
-            claims = reply_claims.drawn_claims(said, visuals, drawn)
+            ran = reply_claims.run_kinds(record) if lane in ("pine", "js") else frozenset()   # (2026-12-25)
+            claims = reply_claims.drawn_claims(said, visuals, drawn, ran)
             # (dishonest claims) a rename never made, a live update over session data, a TradingView match unbacked
             claims += reply_claims.build_fact_claims(said, lane, built, out.get("script"))
             # (2026-12-19, dev ask K004) a mark said to show on every bar that the run drew on a few
