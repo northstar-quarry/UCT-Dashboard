@@ -88,8 +88,9 @@ def _build_ticket(monkeypatch, tmp_path, authed):
     from api.routers import auth as auth_router
     from api.services import support_attachments as att
     calls = _calls()
+    # The message is the caller's own: a member attaches only to what they wrote (2026-12-23).
     monkeypatch.setattr(auth_router, "get_ticket_thread",
-                        lambda tid, user_id=None: {"messages": [{"id": "m1"}]})
+                        lambda tid, user_id=None: {"messages": [{"id": "m1", "sender_id": user_id}]})
 
     def save(user_id, ticket_id, message_id, raw):
         calls["n"] += 1

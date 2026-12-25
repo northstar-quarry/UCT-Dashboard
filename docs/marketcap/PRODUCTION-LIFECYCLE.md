@@ -743,7 +743,7 @@ methodology is never advanced automatically.
 **Why.** From 2026-10-06 to 2026-12-24 no refresh was released: about 50 of 5,605 issuers (renames, a merger, new share classes)
 failed gates B, R and HISTORY, so every ticker stayed on 2026-10-05.
 
-**Rule.** When the only failed gates are ones that name issuers (B, C, R, HISTORY), the refresh composes a second build:
+**Rule.** When the only failed gates are ones that name issuers (B, C, N, R, HISTORY), the refresh composes a second build:
 
 - an issuer no gate names: the candidate's rows, untouched;
 - a named ("held") issuer: the current authority's rows, row for row, and every later session it trades in is a gap with reason
@@ -755,6 +755,15 @@ The composed build runs the same suite and the same gates again (stages `hold_ba
 them told about the hold, and is released only when all pass. It is then the authority's build DB, so the next night compares with
 exactly what members read. Methodology files are untouched, so `METHODOLOGY` and the human cutover for a methodology change
 (section 8) stand as they were.
+
+**Gate N, when it names issuers (2026-12-25).** The build joins a renamed company's price history; the second calculation of its
+10x cap steps (`step_records.py`) reads the bars of the current symbol only. PAPL became PTIV on 2026-12-24, its proven step of
+2025-12-12 to 2026-04-14 was not found again, and gate N refused the release for everyone. Up to 5 (`MAX_PARITY`) issuers named in
+`reports/cap_steps/parity_disagreements.json` are held like the others, and the composed build must pass N itself. Another step rule
+than the build's, a served step without proof, a missing step context, or more issuers: refused, as before. The cause stays in
+`step_records.py`, a sealed methodology file: giving it the joined history is a methodology change with a human cutover.
+
+**A refused hold is asked again on resume.** `refresh run --run-id <run>` repeats `hold_back` when it composed nothing.
 
 **Fails closed.** Any other failed gate, a failure that names nobody, more than `MCAP_PIT_MAX_HELD` (150) issuers, or no local copy of
 the authority's build: `GATES_FAILED`, nothing published, as before.
@@ -769,3 +778,8 @@ and `validation_candidate.json` / `history_candidate.json` in the run folder for
 4,114 companies valued on 2026-12-23 (4,265 were on 2026-10-05); 0 accepted days removed; 3,771 accepted days of 79 companies
 changed, by at most 11%; 95% of the values within 10% of the vendor's figure of that day. Composing takes 14 s; the second suite and gates about as
 long as the first (6 to 11 minutes).
+
+**A document SEC does not serve (2026-12-25).** SEC answered 5xx for one of 67,494 cover pages for half a minute, and the first
+automatic run ended FAILED at `harvests`. The harvests (and the build's own `econ` evidence) now ask again after 2, 10 and 30 minutes
+inside the run (`HARVEST_RETRY_WAITS_S`, ledger event `harvest_retry`); every harvest skips what it already has. Still lacking after
+that = FAILED, as before. By hand: `refresh run --run-id <the failed run>` resumes at its first incomplete stage.
