@@ -238,9 +238,10 @@ describe('time', () => {
     expect(c).toEqual(d)
     expect(a[5]).toBe(BARS[4].t * 1000)
   })
-  it('… a bar to come is read (`engine149.vendor.test.js`), two of the timeframe\'s are not', () => {
+  it('… a bar to come is read (`engine149.vendor.test.js`), and one of the timeframe\'s beside it (`hist-check-582`, replayed in `requestHelpers.test.js`), of two weeks it is not', () => {
     expect(why('plot(time("D", -1))')).toBeNull()
-    expect(why('plot(time("D", 1, 2))')).not.toBeNull()
+    expect(why('plot(time("D", 1, 2))')).toBeNull()
+    expect(why('plot(time("2W", 1, 2))')).not.toBeNull()
   })
   it('a timeframe an `if` chose is that timeframe', () => {
     const [chosen, written] = cols('tf = if input.bool(true)\n    "W"\nelse\n    "M"\nplot(timeframe.change(tf) ? 1 : 0)\nplot(timeframe.change("W") ? 1 : 0)')

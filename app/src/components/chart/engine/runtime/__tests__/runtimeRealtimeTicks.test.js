@@ -195,12 +195,7 @@ describe('⭐ `barstate.isnew` — the producer and the ledger (the name reads t
 })
 
 describe('⛔ `varip` the ledger cannot carry is refused by name', () => {
-  it('inside a function body', () => {
-    let err = null
-    try { run(doc('f() =>\n    varip int n = 0\n    n += 1\n    n\nplot(f())\nplot(close)\n'), mk(10)) } catch (e) { err = e }
-    expect(err && err.guard).toBe('runtime:varip')
-    expect(String(err.message)).toMatch(/inside a function/)
-  })
+  // (inside a function it is carried since engine 154: `varipInFunction.test.js`)
   it('holding a drawing', () => {
     const src = '//@version=5\nindicator("t")\nvarip line l = na\nif na(l)\n    l := line.new(bar_index, close, bar_index + 1, close)\nplot(close)\n'
     const built = buildRuntimeIr(src, { bars: mk(10), objectsInRun: true, pane: true, realtimeLedger: true })

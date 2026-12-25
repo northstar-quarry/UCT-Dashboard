@@ -166,7 +166,8 @@ describe('the sessions either side of a bar', () => {
     expect(() => sessionInstantFrom(at(2026, 11, 25), at(2026, 11, 23), -1, false)).toThrow('skip a day')
   })
   // (a bar ahead of this one is `barAhead`'s, on any chart: `engine149.vendor.test.js`)
-  it.each(['time("D", 0, 2)', 'time("D", -1, 1)', 'time("W", 0, 1)', 'time_close("60", -1)'])('%s was not read', (x) => {
+  // (two of the timeframe's, and a week's, were read since: `hist-check-582`)
+  it.each(['time("2W", 0, 1)', 'time("D", -1, 1)', 'time_close("60", -1)'])('%s was not read', (x) => {
     expect(why(`plot(${x})`)).toMatch(/as far as it was read|for a day|^pine:function/)
   })
   it('a bar ahead with a day back says so', () => {

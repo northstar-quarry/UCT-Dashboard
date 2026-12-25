@@ -17008,8 +17008,7 @@ export class Resolver {
       if (!isSession) continue
       // ⭐ REQ — the constant may be written through a plain binding (`isess = session.regular`,
       // then `session = isess`): `builtinNameThrough` follows it, and nothing else.
-      const spelled = this.builtinNameThrough(a.value)
-      if (!REGULAR_SESSIONS.has(spelled)) return null
+      if (!REGULAR_SESSIONS.has(this.sessionWordOf(a.value))) return null
     }
     // ⛔⛔ e97 U4 — THE ADJUSTMENT IS READ, NEVER IGNORED. It was: `ticker.new(prefix, sym, session.regular,
     // adjustment.dividends)` folded onto the plain symbol, a real and DIFFERENT number on every bar before an
@@ -17084,7 +17083,7 @@ export class Resolver {
     // (engine 153: a settlement is a future's; a share's close is its close, `hist-check-579` A11 against A12 on 694 of 694 bars, and no
     // future's bars are read here)
     if (!given || !given.tickerid || given.backadjustment || (given.settlement_as_close && !SETTLEMENT_WORDS.has(this.builtinNameThrough(given.settlement_as_close)))) return null
-    if (given.session && !REGULAR_SESSIONS.has(this.builtinNameThrough(given.session))) return null
+    if (given.session && !REGULAR_SESSIONS.has(this.sessionWordOf(given.session))) return null
     if (given.adjustment && this.requestAdjustmentDecline(node)) return null
     return given.tickerid
   }
@@ -17181,6 +17180,11 @@ export class Resolver {
     return aliased ? this.settledWordOf(aliased, depth + 1) : bound ? null : node.name
   }
 
+  /** ⭐ ENGINE 154 — the session a ticker call names; in the run lane the one a setting picks too (`rth ? session.regular : syminfo.session`). */
+  sessionWordOf(node) {
+    return this.builtinNameThrough(node) || (this.requestSettledFunctions ? this.settledWordOf(node) : null)
+  }
+
   builtinNameThrough(node, depth = 0) {
     if (!node || node.type !== 'name' || depth > 4) return null
     const bound = this.env && this.env.get(node.name)
@@ -17207,6 +17211,14 @@ export class Resolver {
    *  week and month, on an RDDT chart), or null for any other node. */
   heikinAshiSymbolOf(node, depth = 0) {
     if (!node || depth > 4) return null
+    // (what it is made of is handed on by name: a helper's parameter is a name of the helper's)
+    const through = this.throughSettledSymbol(node, (n) => {
+      const of = this.heikinAshiSymbolOf(n, depth + 1)
+      if (!of || this.ownSymbolNameOf(of) !== null) return of && { type: 'name', name: 'syminfo.tickerid', tok: node.tok }
+      const other = this.otherSymbolOf(of)
+      return other && /^[A-Z]*$/.test(other.venue) ? { type: 'string', value: other.venue ? `${other.venue}:${other.ticker}` : other.ticker, tok: node.tok } : null
+    })
+    if (through) return through
     if (node.type === 'name') {
       const bound = this.env && this.env.get(node.name)
       return bound && bound.kind === 'expr' ? this.heikinAshiSymbolOf(bound.node, depth + 1) : null
@@ -17226,6 +17238,8 @@ export class Resolver {
    *  another symbol, a style or a box this cannot fold: null. Read only where `runtimeRenkoOwnDaily` is set. */
   renkoOwnTickerOf(node, depth = 0) {
     if (!node || depth > 4) return null
+    const through = this.throughSettledSymbol(node, (n) => this.renkoOwnTickerOf(n, depth + 1))
+    if (through) return through
     if (node.type === 'name') {
       const bound = this.env && this.env.get(node.name)
       return bound && bound.kind === 'expr' ? this.renkoOwnTickerOf(bound.node, depth + 1) : null
@@ -17283,8 +17297,24 @@ export class Resolver {
       && builtin(slotOf('session', 2)) === 'session.extended'
   }
 
+  /** ⭐⭐ ENGINE 154 — what `fn` reads in the symbol a request's argument settles to, in the run lane: the arm a setting picks
+   *  (`useHA ? ticker.heikinashi(syminfo.tickerid) : syminfo.tickerid`), what a helper of the script's hands back (`getTicker()`), and what
+   *  that helper was handed. The timeframe beside it was read so since 145. Null for any other node, and wherever a bar decides. */
+  throughSettledSymbol(node, fn) {
+    if (!this.requestSettledFunctions) return null
+    if (node.type === 'ternary') {
+      const taken = this.settledBranchOf(node)
+      return taken ? fn(taken) : null
+    }
+    if (node.type === 'call') return this.throughSettledCall(node, fn)
+    const bound = node.type === 'name' && this.frames.length && this.env ? this.env.get(node.name) : null
+    return bound && bound.kind === 'param' ? this.throughBinding(bound, (b) => fn(b.node)) : null
+  }
+
   ownSymbolNameOf(node, depth = 0) {
     if (!node || depth > 4) return null
+    const through = this.throughSettledSymbol(node, (n) => this.ownSymbolNameOf(n, depth + 1))
+    if (through) return through
     // ⭐ A CONSTANT-CONDITION TERNARY PICKS ITS BRANCH — the idiom `ownTimeframeOf`
     // and `timeframeLiteralOf` have carried all along, applied to the other axis.
     // A test that does NOT fold returns null and the request refuses: a symbol that
@@ -17359,6 +17389,8 @@ export class Resolver {
    *  ticker is a fact about the store (`engine/otherSymbols.js`). */
   otherSymbolOf(node, depth = 0) {
     if (!node || depth > 4) return null
+    const through = this.throughSettledSymbol(node, (n) => this.otherSymbolOf(n, depth + 1))
+    if (through) return through
     // ⭐ THE SAME TWO SHAPES, ON THE OTHER SIDE OF THE QUESTION.
     // `26-spy-to-es` writes `t = is_spy ? ticker.new('AMEX','SPY',…) :
     // ticker.new('NASDAQ','QQQ',…)` with `is_spy` an `input.bool` defaulting true,

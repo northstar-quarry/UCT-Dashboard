@@ -9352,7 +9352,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  script's own function the request reader reads settled (`settledFunctions`: not refused) is not a slot read in
    *  itself: what it reads is its arguments (checked here, as any argument is) and the names bound before it, which
    *  are this `env`'s pure bindings (a name the script reassigns never enters `env`, so a body reading one is not
-   *  settled by the reader). ⛔ Every other shape answers exactly as `reachesSlotThroughEnv`. */
+   *  settled by the reader). ⛔ Every other shape answers exactly as `reachesSlotThroughEnv`.
+   *  ⭐ ENGINE 154 — and its SYMBOL, read as far (`pine.js::throughSettledSymbol`): `getTicker()`, a Heikin-Ashi helper. */
   const tfReachesSlot = (node, scope) => {
     // a name this lane holds per bar and `settledNameOf` reads: the TOP-LEVEL name only (a block or a frame here that
     // declares the same name shadows it, and that is a slot read)
@@ -10956,7 +10957,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         + 'chosen by a setting, or worked out from those): it decides which bars are read', sent)
     }
     const code = isOwn || text.trim() === '' ? String(lanePeriod) : (PINE_TF_SPELLING[text.trim().toUpperCase()] || text.trim().toUpperCase())
-    const ownSymbol = !reachesSlotThroughEnv(symNode, scope) && reads(() => reader.ownSymbolNameOf(symNode)) !== null
+    const ownSymbol = !tfReachesSlot(symNode, scope) && reads(() => reader.ownSymbolNameOf(symNode)) !== null
     const builtBy = (n, depth = 0) => {
       const c = reader.tickerCallIn(n)
       const name = c ? c.name : reader.tickerModifierIn(n)
@@ -11215,13 +11216,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         targetReader = makeTargetReader()
         t = targetReader.requestTargetOf(node)
       } catch { return null } // a refusal on the way is "not the identity": the path below names it
-      if (t && t.lower !== true && !reachesSlotThroughEnv(t.positional[0], scope)
+      if (t && t.lower !== true && !tfReachesSlot(t.positional[0], scope)
         && !tfReachesSlot(t.positional[1], scope)) hostTarget = t
       // ⛔ HA-OWN — a chart-type ticker (`chartType`) is the chart's own bars TRANSFORMED: never the identity
       if (!t || t.own === null || t.other !== null || t.code !== null || t.chartType) return null
       // ⭐⭐⭐ ENGINE 148 — in a block that skips bars it is one: what looks back there counts every bar, not the block's (`hist-check-258`)
       if (inRuns() && !atObjectDoor && deadArms === 0 && writtenInBlock(node.tok) && looksBackInBlock(t.positional[2], scope)) return null
-      return reachesSlotThroughEnv(t.positional[0], scope) || tfReachesSlot(t.positional[1], scope)
+      return tfReachesSlot(t.positional[0], scope) || tfReachesSlot(t.positional[1], scope)
         ? null : t
     })()
     // ⛔ IN THE CALLER'S SCOPE, and `inRequestValue` stays false: at this
@@ -11241,7 +11242,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // only those plots (review M1, the C41 pattern).
     // ⛔ FAILS CLOSED (review L5): a throw while asking is a refusal by name, never a read.
     const hopeless = (() => {
-      if (!targetReader || (positional[0] && reachesSlotThroughEnv(argOf(positional[0]), scope))) return null
+      if (!targetReader || (positional[0] && tfReachesSlot(argOf(positional[0]), scope))) return null
       try { return targetReader.otherSymbolStaticDeclineOf(node) } catch (err) {
         return { message: `${REFUSALS['pine:request']} — \`${node.name}\`: the symbol this request names `
           + `could not be read (${String((err && err.message) || err)}), so the request is refused rather than read` }
@@ -11263,7 +11264,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const parts = []
       const whose = (n) => (ownParamsIn(n, scope).length ? 'is not the same fixed value at a call of the function this request is in'
         : loopDepth > 0 ? 'is picked inside a loop' : 'is not settled before the first bar')
-      if (reachesSlotThroughEnv(sym, scope)) parts.push(`its symbol ${held(sym)} ${whose(sym)}`)
+      if (tfReachesSlot(sym, scope)) parts.push(`its symbol ${held(sym)} ${whose(sym)}`)
       if (tfReachesSlot(tf, scope)) parts.push(fnWhy || `its timeframe ${held(tf)} ${whose(tf)}`)
       if (parts.length) return `which bars this request reads has to be known before the run: ${parts.join('; and ')}`
       const reach = targetReader ? targetReader.requestTimeframeReach() : undefined
@@ -11451,7 +11452,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // `interpret:bind-time-text` on the SYMBOL, about a read whose real gap is the TIMEFRAME.
     // The read is recorded as the chart's own and `unread`, and the supply refuses it by the
     // timeframe (`requestSupply.js`): never drawn, never blamed on the symbol.
-    const ownUnread = !hostTarget && !!targetReader && !reachesSlotThroughEnv(argOf(positional[0]), scope)
+    const ownUnread = !hostTarget && !!targetReader && !tfReachesSlot(argOf(positional[0]), scope)
       && (() => { try { return targetReader.ownSymbolNameOf(argOf(positional[0])) !== null } catch { return false } })()
     const symbolIr = (hostTarget && hostTarget.own !== null && hostTarget.other === null) || ownUnread
       // (engine 152: another symbol's Heikin-Ashi bars; the text only keys the run's own cache, and names no plain series)
