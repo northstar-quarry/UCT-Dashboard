@@ -6744,13 +6744,11 @@ export function treeReadsLowerTf(tree) {
  *  CANNOT MAKE, as a 0/1 column (1 = withheld), or null when the tree holds no
  *  `ltf` node.
  *
- *  A chart bar's `ltf` read is unknown when the supply does not cover it WHOLE
- *  (`lowerTf.js::intrabarGroups`: a session of its period incomplete, an
- *  intrabar missing within the child's reach, the reach running off the front of
- *  our intraday history) or when no supply was given at all. TradingView holds a
- *  value there — or `na`, where ITS intraday history ends, which is not ours to
- *  know — so a `NaN` would read downstream as Pine's `na` (`nz` → 0, `na(x)` →
- *  true): a confident wrong value. Those bars are UNKNOWN, and so is every root
+ *  A chart bar's `ltf` read is unknown when it comes after the newest intraday bar
+ *  in hand (`lowerTf.js::intrabarGroups`: null) or when no supply was given at all;
+ *  before the first one held it is Pine's own `na`, as TradingView's is (engine 155,
+ *  `hist-check-647`). TradingView holds a value on an unknown bar, so a `NaN` would
+ *  read downstream as Pine's `na` (`nz` → 0, `na(x)` → true): a confident wrong value. Those bars are UNKNOWN, and so is every root
  *  bar within the tree's reach of one (`maxLookback` is a tree sum — the C12s
  *  argument, `symAlignmentMask`'s rule).
  *
@@ -6779,11 +6777,11 @@ export function lowerTfMask(tree, bars, opts) {
     if (!sup) { mask.fill(1); return mask }
     let reach = Math.max(0, rootReach - maxLookback(a))
     if (!Number.isFinite(reach)) reach = n
-    const groups = sup.groups(bars, maxLookback(a.args[0]))
+    const groups = sup.groups(bars)
     let last = -Infinity
     for (let i = 0; i < n; i++) {
       const g = groups[i]
-      if (!g || !g.length) last = i
+      if (!g) last = i
       if (i - last <= reach) mask[i] = 1
     }
   }
@@ -11788,9 +11786,9 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         // ⛔ THE INTERPRETER DOES NOT FETCH AND DOES NOT BUCKET — THE CALLER
         // SUPPLIES (`opts.lowerTf[code] = {bars, groups}`, built per binding by
         // `lowerTf.js::resolveLowerTf`). An unsupplied code is NOT COMPUTABLE on
-        // every bar, and a chart bar the supply does not cover WHOLE (`groups`
+        // every bar, and a chart bar whose intraday bars have not arrived (`groups`
         // answers null for it) is not computable either: both are WITHHELD by
-        // `lowerTfMask` — never read as Pine's `na`.
+        // `lowerTfMask` — never read as Pine's `na`. An empty group IS Pine's `na`.
         const code = String(n.value)
         assertLowerCode(code, refuse)
         const sup = lowerSupplyOf(opts, n)
@@ -11800,7 +11798,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
             { ...(opts || {}), tf: code, crossMemo: scopedCrossMemo(`ltf\u0001${code}`), probeBase: undefined,
               historyFromListing: undefined, newestBarIsForming: null, newestBarUnconfirmed: undefined, momentMs: undefined, symbols: undefined, lowerTf: undefined, withheldBarsSink: undefined }),
           sup.bars.length)
-        const groups = sup.groups(bars, maxLookback(n.args[0]))
+        const groups = sup.groups(bars)
         const out = nan(length)
         for (let i = 0; i < length; i++) {
           const g = groups[i]

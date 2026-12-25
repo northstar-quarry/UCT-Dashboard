@@ -49,7 +49,7 @@ import { symbolConstants, minContractOf } from '../ast/bind.js'
 // ⭐ RS RATING L3 — the symbol fields the fold reads, from the one list that names them.
 import { bindSymbolOf, bindConstsFor, showsExtendedHours } from '../ast/bind.js'
 import { strategyBrokerGateOn } from '../strategyBrokerGateRegistry.js'
-import { Budget, RuntimeLimitError, DEFAULT_LIMITS, LIMIT_PLAIN, runBarCapCut, RUN_BAR_CAP_CODE, runBarCapSentence } from './limits.js'
+import { Budget, RuntimeLimitError, insideBarsOf, DEFAULT_LIMITS, LIMIT_PLAIN, runBarCapCut, RUN_BAR_CAP_CODE, runBarCapSentence } from './limits.js'
 import { MAX_COLLECTION_CAP as ITER_SLOTS, rtLoopId } from '../ast/objectProgram.js'
 // ⭐ W5-T2 — through the leaf seam, never `objectColumns.js` (which reaches the registry)
 import { registerObjectRuntimeValues } from '../objectRuntimeSeam.js'
@@ -70,8 +70,7 @@ export { RUNTIME_FRONTEND_LANGUAGE, RUNTIME_FRONTEND_VERSION }
 // ⭐⭐ CBC-FMT — `calc_bars_count`: ONE window for both lanes (`engine/calcBarsWindow.js`), read
 // off the document's own stamp (`meta.calcBarsCount`, `pine.js::declarationCalcBars`).
 import { rememberRuntimeBudgetStop, askRuntimeBudgetStop, runtimeBudgetGeneration, onRuntimeBudgetStopsChange, resetRuntimeBudgetStops } from '../runtimeBudgetStops.js'
-import { calcBarsWindowOf, widenToChart, windowContext, withCalcBarsRecord,
-  CALC_BARS_REQUEST_GUARD, CALC_BARS_REQUEST_SOURCE, calcBarsRequestSentence } from '../calcBarsWindow.js'
+import { calcBarsWindowOf, calcBarsCountOf, widenToChart, windowContext, withCalcBarsRecord, CALC_BARS_REQUEST_SOURCE } from '../calcBarsWindow.js'
 import { strippedForScan, withTranslateClock } from '../ast/pine.js'
 import { withAmbientRunClock } from './vm.js'
 import { dailyExpressionAdmitted } from '../dailyExpressionGate.js'
@@ -379,8 +378,8 @@ export function runtimePaneBudgetFor(bars, floorMs = RUNTIME_PANE_TIME_BUDGET_MS
 }
 /** The budget this run is held to: scaled by the bars it covers when its caller asked (`budgetScales`), else as
  *  passed. Read where the run's rows are final, once: the curtain hands its two runs fixed numbers. */
-const budgetFor = (opts, bars) => (opts && opts.budgetScales === true && Number.isFinite(opts.budgetMs)
-  ? runtimePaneBudgetFor(bars, opts.budgetMs) : (opts ? opts.budgetMs : undefined))
+const budgetFor = (opts, bars, inside = 0) => (opts && opts.budgetScales === true && Number.isFinite(opts.budgetMs)
+  ? runtimePaneBudgetFor(bars + inside, opts.budgetMs) : (opts ? opts.budgetMs : undefined))
 /** ⭐⭐ (engine 86, option A2) — THE LIMITS A RUN HANDS THE VM. In the worker (a run whose budget scales,
  *  `budgetScales`, and the curtain's two runs of one, `wallFollowsBudget`) the VM's `WALL_TIME` is the run's budget
  *  where that is the larger, or a budget above 5,000 ms would be stopped at 5,000 by the VM first. Every other caller
@@ -953,18 +952,17 @@ function computeRuntimeColumnsAll(def, rows, ctx, opts = {}) {
   // ⭐⭐ CBC-FMT — `bar_index` on the window's first bar is WITNESSED (0, `vw-cs1-calc-bars`),
   // so the second run that probed for a dependence on its base is gone (review D3):
   // `plot(bar_index)` is drawn, as are `last_bar_index` and `barstate.isfirst` (the window's
-  // own, S10). What a window still does not witness is refused by name BEFORE the run: any
-  // request of other bars.
+  // own, S10). ⭐⭐ ENGINE 155: what it requests is handed the whole chart to line up with (`requestSupply.js`), and a count
+  // longer than the chart limits it as well.
   const win = calcBarsWindowOf(def, rows)
+  const count = calcBarsCountOf(def)
+  const asks = count !== null && CALC_BARS_REQUEST_SOURCE.test(strippedForScan(String(((def && def.compute) || {}).source || '')))
+  if (asks && !win && !(ctx && ctx.calcBarsOf)) ctx = { ...(ctx || {}), calcBarsOf: { rows, count, listing: !!(ctx && ctx.historyFromListing === true) } }
   if (win) {
-    const stripped = strippedForScan(String(((def && def.compute) || {}).source || ''))
-    if (CALC_BARS_REQUEST_SOURCE.test(stripped)) {
-      throw refusal(CALC_BARS_REQUEST_GUARD, calcBarsRequestSentence(win.count))
-    }
     let cols
     try {
       // ⛔ P3 WS-F — the window slides: a `varip` is refused by name
-      cols = computeRuntimeColumns(def, win.rows, windowContext(ctx), { ...opts, slidingWindow: true })
+      cols = computeRuntimeColumns(def, win.rows, windowContext(ctx, asks ? { rows, count } : null), { ...opts, slidingWindow: true })
     } catch (err) {
       if (err && Number.isInteger(err.bar)) err.bar += win.cut
       throw err
@@ -1863,7 +1861,7 @@ function snapBytes(snap) {
     if (seen.has(x)) continue
     seen.add(x)
     if (ArrayBuffer.isView(x)) { bytes += 8 * x.length; continue }
-    const vals = Array.isArray(x) ? x : Object.values(x)
+    const vals = Array.isArray(x) ? x : x instanceof Map ? [...x.keys(), ...x.values()] : Object.values(x)
     bytes += 16 * vals.length
     for (const v of vals) stack.push(v)
   }
@@ -2223,11 +2221,10 @@ function computeRuntimeColumnsOnce(def, rows, ctx, opts = {}) {
   // by the host's rules: the host's reading of the request, the host bind's decision over the
   // chart's own other-symbol cache, the host evaluator's alignment. ⚰️ It was refused here
   // whatever the request ("handed only the chart's own bars").
-  // ⛔ EXCEPT OVER A WINDOW THAT SLIDES (a `calc_bars_count` window or a framed instance):
-  // where its first bar lands is not where a merge's first period does. Out of scope; it
-  // keeps the refusal it had.
+  // ⛔ EXCEPT OVER A FRAMED INSTANCE: where its first bar lands is not where a merge's first period does. (ENGINE 155: a
+  // `calc_bars_count` window hands its requests the whole chart, `ctx.calcBarsOf`.)
   const requestSites = built.ir.requests || []
-  if (requestSites.length && slides) {
+  if (requestSites.length && slides && !(ctx && ctx.calcBarsOf && ctx.framed !== true)) {
     throw refusal('runtime:request', 'this script requests another symbol or timeframe, and this run is over a '
       + 'window that slides with each new bar, so its requested bars are not aligned here; nothing is drawn '
       + 'rather than a blank line')
@@ -2384,7 +2381,8 @@ function computeRuntimeColumnsOnce(def, rows, ctx, opts = {}) {
   // ⭐⭐ RT1 — THE TIME BUDGET, checked at the end of every bar through the VM's
   // own per-bar hook (no VM change): past it the run stops by name.
   // ⭐⭐ (coordinator ruling 2026-11-19) scaled by the bars this run covers when its caller asked (`budgetFor`)
-  const budgetMs = Number.isFinite(opts.budgetMs) ? budgetFor(opts, rows.length) : null
+  // ⭐⭐ ENGINE 155: and by the intraday bars its requests run on, each request's own (`limits.js::insideBarsOf`)
+  const budgetMs = Number.isFinite(opts.budgetMs) ? budgetFor(opts, rows.length, insideBarsOf(reqSupply && reqSupply.supply)) : null
   // ⭐⭐ (engine 86) in the worker the VM's `WALL_TIME` follows this budget (`runLimitsOf`); elsewhere `opts.limits` as passed
   const runLimits = runLimitsOf(opts, budgetMs)
   const now = clockOf(opts)

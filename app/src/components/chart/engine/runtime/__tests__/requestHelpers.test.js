@@ -138,19 +138,20 @@ describe('2. a timeframe worked out before the first bar', () => {
     expect(asked(chain, 'tf')).toBe('60')
     expect(asked('var string tf = "5"\nif barstate.isfirst\n    int cs = timeframe.in_seconds()\n    tf := cs >= 14400 ? "60" : "15"', 'tf')).toBe('60')
   })
-  it('CONTROL: one that is another text on a later bar is refused', () => {
-    expect(asked('var string tf = "5"\nif barstate.isfirst\n    tf := "60"\nelse\n    tf := "30"', 'tf')).toBe('runtime:request')
-    expect(asked('var string tf = "5"\ntf := tf == "5" ? "60" : "5"', 'tf')).toBe('runtime:request')
-    expect(asked('var string a = "15"\nb = a\na := "60"', 'b')).toBe('runtime:request')
+  // (engine 155: v6 lets the text change from bar to bar, `hist-check-640`: every period it can be is read, and the bar picks)
+  it('one that is another text on a later bar asks for every text it can be', () => {
+    expect(asked('var string tf = "5"\nif barstate.isfirst\n    tf := "60"\nelse\n    tf := "30"', 'tf')).toBe('30,60,5')
+    expect(asked('var string tf = "5"\ntf := tf == "5" ? "60" : "5"', 'tf')).toBe('60,5')
+    expect(asked('var string a = "15"\nb = a\na := "60"', 'b')).toBe('60,15')
   })
-  it('CONTROL: a name read before a line of a later bar changes it', () => {
-    expect(asked('var string a = "15"\nstring b = ""\nif close > open\n    b := a\nelse\n    b := a\na := "60"', 'b')).toBe('runtime:request')
+  it('a name read before a line of a later bar changes it', () => {
+    expect(asked('var string a = "15"\nstring b = ""\nif close > open\n    b := a\nelse\n    b := a\na := "60"', 'b')).toBe('60,15,')
   })
   it('under a name of its own beside `timeframe.isseconds`, and with one side of `and` / `or` decided', () => {
     expect(asked('int f = timeframe.in_seconds() / 60\nstring timeframe = str.tostring(math.round(f / 10))\ntimeframe := timeframe.isseconds and f <= 0.2 ? "1S" : timeframe', 'timeframe')).toBe('144')
     const pick = 'pick(bool on) =>\n    tf = "60"\n    if on and timeframe.isweekly\n        tf := "240"\n    if on or timeframe.isdaily\n        tf := "30"\n    tf'
     expect(asked(pick, 'pick(close > open)')).toBe('30')
-    expect(asked('pick(bool on) =>\n    tf = "60"\n    if on and timeframe.isdaily\n        tf := "240"\n    tf', 'pick(close > open)')).toBe('runtime:request')
+    expect(asked('pick(bool on) =>\n    tf = "60"\n    if on and timeframe.isdaily\n        tf := "240"\n    tf', 'pick(close > open)')).toBe('240,60')
   })
   it('by what the symbol is: a share before a chart is chosen, the chart\'s own after', () => {
     const by = 'bool round = syminfo.type == "crypto" or syminfo.type == "forex"\nf() => round ? "120" : "30"'
@@ -276,5 +277,140 @@ describe('3. readings (NYSE:RDDT 1D, from the listing)', () => {
   })
   it('hist-check-566: `vwap(x)` of a value the script works out, in v3', () => {
     expect(read('hist-check-566-rddt-1d-2026-12-24', 3)).toBe(4)
+  })
+})
+
+describe("engine 155 — a function called by a requested one keeps its own names, and more of the language runs there", () => {
+  const TWICE = (q) => `ins(float s) =>
+    ${q} = s * 2
+    b = s * 3
+    ${q} + b
+f${q}() =>
+    a = close * 100
+    b = ins${q === 'a' ? '' : '2'}(open)
+    var float n = 0
+    n += b
+    n + a`
+  it('a name both functions use is each one\'s own', () => {
+    same(`${TWICE('a')}\n${TWICE('q').replace('ins(', 'ins2(')}`, 'fa()', 'fq()')
+  })
+  it('… and where one calls a text by it, the other a yes/no', () => {
+    const F = (q, k) => `ins${k}(float s) =>
+    ${q} = s > 100
+    b = s > 90
+    ${q} or b
+f${k}(string m) =>
+    a = m == "x" ? "u" : "v"
+    b = ins${k}(open)
+    var int n = 0
+    n += b ? 1 : 0
+    a == "u" ? n : 0`
+    same(`${F('a', 1)}\n${F('q', 2)}`, 'f1("x")', 'f2("x")')
+  })
+  it('… and where the function called hands back a line that has the caller\'s name for a text', () => {
+    const F = (q, k) => `pick(string own, string mode) =>
+    mode == "Local" ? own : mode
+ins${k}(string sess, string tz) =>
+    ${q} = not na(time(timeframe.period, sess, tz))
+    ${q}
+f${k}(string mode) =>
+    a = pick("America/New_York", mode)
+    b = ins${k}("0930-1200", a)
+    var int n = 0
+    n += b ? 1 : 2
+    n`
+    for (const [q, k] of [['a', 1], ['q', 2]]) {
+      const b = buildRuntimeIr(`//@version=6\nindicator("t")\n${F(q, k)}\nplot(request.security(syminfo.tickerid, "60", f${k}("Local")))`,
+        { bars: [], inputs: {}, pane: true, basePeriod: 'D', symbol: SYMBOL, objectsInRun: true, historyFromListing: true })
+      expect(b.ok, `${q}: ${b.refusal && b.refusal.message}`).toBe(true)
+    }
+  })
+  const KEPT = (line) => `
+    var float r = na
+    r := na(r[1]) ? s : r[1] + 0.1 * (s - r[1])
+    r + ${line}`
+  // (each pair: the same helpers, with the names they share and with names that differ)
+  const PAIR = (body, names) => {
+    const other = names.reduce((t, [n, m]) => t.replace(new RegExp(`@${n}\\b`, 'g'), m), body)
+    return [names.reduce((t, [n]) => t.replace(new RegExp(`@${n}\\b`, 'g'), n), body), other]
+  }
+  const both = (body, names, call = 'f()') => {
+    const [shared, apart] = PAIR(body, names)
+    const at = (text) => cols(`${text}\nplot(${W(call)})`, 1)[0]
+    const x = at(shared), y = at(apart)
+    expect(x.map((n, i) => [i, n, y[i]]).filter(([, n, m]) => (Number.isNaN(n) ? !Number.isNaN(m) : !(Math.abs(n - m) < 1e-9))).slice(0, 3)).toEqual([])
+    expect(new Set(x.filter((n) => !Number.isNaN(n)).map((n) => n.toFixed(6))).size).toBeGreaterThan(8)
+  }
+  it('a parameter, a line and a kept value of a called function under names of the caller\'s', () => {
+    both('g(float @s) =>\n    @a = @s * 2\n    @a + 1\nf() =>\n    s = close\n    a = g(open)\n    var float n = 0\n    n += a\n    n + s', [['s', 'q'], ['a', 'r']])
+    both('g(float @s) =>\n    var float @n = 0\n    @n += @s\n    @n\nf() =>\n    s = close\n    var float n = 0\n    n += g(open)\n    n + s', [['s', 'q'], ['n', 'r']])
+  })
+  it('… through a function between them, and of a name of the script\'s own', () => {
+    both('g(float u) =>\n    @x = u * 2\n    y = @x + 1\n    @x + y\nh(float p) => g(p)\nf() =>\n    x = close\n    var float n = 0\n    n += h(x)\n    n + x', [['x', 'q']])
+    both('y = close * 2\nz = y + 1\ng(float u) =>\n    @y = u\n    var float n = 0\n    n += @y\n    n + z', [['y', 'q']], 'g(open)')
+    both('y = close * 2\nz = y + 1\ng(float u) =>\n    @y = u\n    @y * 3 + z\nf() =>\n    var float n = 0\n    n += g(open)\n    n', [['y', 'q']])
+    both('y = close * 2\ng(float u) =>\n    @y = y + u\n    @y * 3\nf() =>\n    var float n = 0\n    n += g(open)\n    n', [['y', 'q']].map(([a, b]) => [a, b]))
+    both('g(float @u) => @u * 2 + close\nh(float u) => g(u + 1)\nf() =>\n    u = open\n    var float n = 0\n    n += h(u * 3)\n    n + u', [['u', 'q']])
+  })
+  it('`ta.change(x, n)`, `ta.mom` and `ta.roc` of what a function is handed, beside a value it keeps', () => {
+    same(`k(s, n) =>${KEPT('ta.change(s, n)')}\nm(s, n) =>${KEPT('(s - s[4])')}`, 'k(close, 4)', 'm(close, 4)')
+    same(`k(s, n) =>${KEPT('ta.mom(s, n)')}\nm(s, n) =>${KEPT('(s - s[4])')}`, 'k(close, 4)', 'm(close, 4)')
+    same(`k(s, n) =>${KEPT('ta.roc(s, n)')}\nm(s, n) =>${KEPT('100 * (s - s[4]) / s[4]')}`, 'k(close, 4)', 'm(close, 4)')
+  })
+  it('… and `ta.mom` of a value that moves inside the function', () => {
+    same('k() =>\n    var float r = 0.0\n    r := r * 0.5 + close\n    ta.mom(r, 3)\nm() =>\n    var float r = 0.0\n    r := r * 0.5 + close\n    r - r[3]', 'k()', 'm()')
+  })
+  it('`f(f(x))` is no function that calls itself, one line after another or in one', () => {
+    const F = (n) => `${n}(float x, int n) =>
+    var float e = na
+    if na(e)
+        e := x
+    e := (x - e) * (2.0 / (n + 1)) + e
+    e`
+    const twice = `${F('f')}\n${F('g')}\nk() =>\n    a = f(math.abs(close - close[1]), 3)\n    b = f(a, 5)\n    b\nm() =>\n    a = f(math.abs(close - close[1]), 3)\n    b = g(a, 5)\n    b\no() => f(f(math.abs(close - close[1]), 3), 5)`
+    same(twice, 'k()', 'm()')
+    same(twice, 'o()', 'm()')
+    same(`${twice}\nh(x) => f(x, 3) + 1\np() =>\n    a = h(close)\n    f(a, 5)\nr() =>\n    a = h(close)\n    g(a, 5)`, 'p()', 'r()')
+  })
+  it('CONTROL: a function that does call itself is refused by that name', () => {
+    const b = buildRuntimeIr('//@version=6\nindicator("t")\nf(x) =>\n    var float e = 0\n    e := e + f(x)\n    e\nplot(request.security(syminfo.tickerid, "W", f(close)))', { bars: [], inputs: {}, pane: true, basePeriod: 'D', symbol: SYMBOL, objectsInRun: true })
+    expect(b.ok).toBe(false)
+    expect(b.refusal.message).toMatch(/calls itself/)
+  })
+  it('a day of the week by its name', () => {
+    const f = (n, friday) => `${n}(float c) =>\n    var int n = 0\n    n += c > open ? ${friday} : 1\n    n`
+    same(`${f('k', 'dayofweek.friday')}\n${f('m', '6')}`, 'k(close)', 'm(close)')
+  })
+  it('a function of one line that names its value, and a column that is one number', () => {
+    same('k(c) => x = c * 2 + 1\nm(c) => c * 2 + 1', 'k(close)', 'm(close)')
+    same('k(c) =>\n    x = float(na)\n    var float s = 0.0\n    s += c\n    na(x) ? s : 0\nm(c) =>\n    var float s = 0.0\n    s += c\n    s', 'k(close)', 'm(close)')
+  })
+  it('a past whose distance a function of the script answers', () => {
+    same('since(bool c) =>\n    var int n = 0\n    n := c ? 0 : n + 1\n    math.min(n, 5)\nk() =>\n    j = since(close > open)\n    high[j]\nm() =>\n    var int n = 0\n    n := close > open ? 0 : n + 1\n    j = math.min(n, 5)\n    high[j]', 'k()', 'm()')
+  })
+})
+
+describe('engine 155 — `timeframe.*` in a request is the requested one\'s, never the chart\'s', () => {
+  const built = (body, tf) => buildRuntimeIr(`//@version=6\nindicator("t")\n${body}`, { bars: [], inputs: {}, pane: true, plotColours: true, tf, basePeriod: tf, symbol: SYMBOL, objectsInRun: true, historyFromListing: true })
+  const FACTS = ['timeframe.multiplier', 'timeframe.isintraday ? 1 : 0', 'str.length(timeframe.period)', 'timeframe.in_seconds()']
+  // (an hourly chart does not read three days: what the script asks of that period has no answer there. ⚰️ The chart's own "60" was handed to it)
+  it.each(FACTS)('three days asked of an hourly chart: `%s` is refused by name, alone and in a function', (fact) => {
+    for (const body of [`plot(request.security(syminfo.tickerid, "3D", ${fact}))`, `f() => ${fact}\nplot(request.security(syminfo.tickerid, "3D", f()))`,
+      `f() =>\n    var int k = 0\n    k := k + 1\n    k + (${fact})\nplot(request.security(syminfo.tickerid, "3D", f()))`]) {
+      const b = built(body, '60')
+      expect(b.ok, body).toBe(false)
+    }
+  })
+  it('… and so is what is not held of another symbol, in a function of one line', () => {
+    const b = built('f() => str.length(syminfo.description)\nplot(request.security("NASDAQ:AAPL", "W", f()))', 'D')
+    expect(b.ok).toBe(false)
+  })
+  it('CONTROL: on a daily chart, where three days are read, each is served', () => {
+    for (const fact of FACTS) { const b = built(`f() => ${fact}\nplot(request.security(syminfo.tickerid, "3D", f()))`, 'D'); expect(b.ok, `${fact}: ${b.refusal && b.refusal.message}`).toBe(true) }
+  })
+  it('weeks of Heikin-Ashi bars: the period is the week', () => {
+    const b = built('plot(request.security(ticker.heikinashi(syminfo.tickerid), "W", str.length(timeframe.period) + timeframe.multiplier))', 'D')
+    expect(b.ok, b.refusal && b.refusal.message).toBe(true)
+    expect(JSON.stringify(b.ir.requests[0].value)).toContain('"1W"')
   })
 })

@@ -1,6 +1,6 @@
 {
  "generatedBy": "app/src/components/chart/engine/__tests__/vendorHarness/vendorHarness.corpus.test.js",
- "scriptEngineVersion": 154,
+ "scriptEngineVersion": 155,
  "dirs": [
   "tests/fixtures/vendor"
  ],
@@ -12,16 +12,16 @@
   "declined": 0,
   "gated": 0,
   "runtimeDrawn": 0,
-  "hostRefused": 940,
+  "hostRefused": 973,
   "reachedRuntime": 0,
   "declines": {},
   "strategy": {
    "brokerGate": false,
-   "graded": 179,
+   "graded": 180,
    "brokerRuns": 0,
    "verdicts": {
     "INCONCLUSIVE": 27,
-    "EXPECTED-REFUSAL": 140,
+    "EXPECTED-REFUSAL": 141,
     "UNGRADABLE": 12
    }
   }
@@ -125179,6 +125179,94 @@
    "ourNotes": []
   },
   {
+   "file": "tests/fixtures/vendor/harness/hist-check-634-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-634-rddt-1d-2026-12-25",
+   "script": "Hist Check 634",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `n` builds on its own previous bar and this engine cannot tell that it ever forgets where it started, so folding it would draw a rolling window over the last 250 bars rather than a running total. THIS ENGINE DOES DECLARE A BOUNDED FORM: `cumFrom(<that value>, <anchor>, <bars>)` — the same running total with the starting instant STATED. Stating the window is what makes the answer the same tomorrow — an all-time value moves with however many bars were fetched.",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-635-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-635-rddt-1d-2026-12-25",
+   "script": "Hist Check 635",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:tuple): this Pine call answers with several values at once and a column carries one — `u` — `tvta.requestUpAndDownVolume` is a function this script defines and this engine could not read, so none of its values can be handed out — this Pine call answers with several values at once and a column carries one — this engine has no tuple form for `request.security` — the ones it can take apart are `ta.bb`, `ta.dmi`, `ta.kc`, `ta.macd`, `ta.supertrend`, `ta.vwap`. Writing it WITHOUT the brackets says more about why (reached through `tvta.requestUpAndDownVolume`)",
+   "ourNotes": [],
+   "storeHeld": [
+    "TradingView/RelativeValue/3@44d71612a7596a11258e244e500c0ce56b563eceac2f07973b16b5dec4c7480d",
+    "TradingView/ta/12@ec97826259eae186977f864b37333d5d2624666b206448ea4c4f01e87e8bdb72"
+   ]
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-636-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-636-rddt-1d-2026-12-25",
+   "script": "Hist Check 636",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:collection): an array, a matrix or a map is outside the expression grammar this engine runs — `this name` is read as an array here and nothing in this script creates it, so there are no slots to read",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-637-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-637-rddt-1d-2026-12-25",
+   "script": "Hist Check 637",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:collection): an array, a matrix or a map is outside the expression grammar this engine runs — `this name` is read as an array here and nothing in this script creates it, so there are no slots to read",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-638-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-638-rddt-1d-2026-12-25",
+   "script": "Hist Check 638",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:type): a user-defined type is outside the node shapes this engine stores — `a.size`",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-639-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-639-rddt-1d-2026-12-25",
+   "script": "Hist Check 639",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `s` builds on its own previous bar and this engine cannot tell that it ever forgets where it started, so folding it would draw a rolling window over the last 250 bars rather than a running total. THIS ENGINE DOES DECLARE A BOUNDED FORM: `cumFrom(<that value>, <anchor>, <bars>)` — the same running total with the starting instant STATED. Stating the window is what makes the answer the same tomorrow — an all-time value moves with however many bars were fetched.",
+   "ourNotes": []
+  },
+  {
    "file": "tests/fixtures/vendor/harness/hist-check-64-rddt-1d-2026-12-22.json",
    "format": "harness-v1",
    "id": "hist-check-64-rddt-1d-2026-12-22",
@@ -125190,6 +125278,566 @@
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
    "reason": "refused on our side: member door refused (pine:function): this Pine function maps to nothing the engine grammar declares — `timestamp`. This table declares abs, accum, accum2, accum3, accum4, acos, adx, alma, aroonDown, aroonUp, asin, atan, atr, atrPine, avwap, barsAgo, barssince, bbw, boolNaWithheld, bop, cci, ceil, change, cos, crossAny, crossOver, crossUnder, cum, cumFrom, cumSince, cummax, cummaxSince, cummin, cumminSince, dev, donchianLower, donchianMiddle, donchianUpper, ema, exp, falling, floor, highest, highestbars, hma, ichimokuChikou, ichimokuKijun, ichimokuSpanA, ichimokuSpanB, ichimokuTenkan, idiv, ln, log10, lowest, lowestbars, macd, max, median, mfi, mfiPine, min, minusDI, mod, na, nz, obvN, openingRangeHigh, openingRangeLow, percentileLinearInterpolation, percentileNearestRank, percentrank, pivothigh, pivotlow, plusDI, pow, pvtN, rci, refusedArm, rising, rma, round, rsi, sessionHigh, sessionLow, sessionOpen, sign, sin, sinh, sma, sqrt, stdev, stoch, stochPine, sum, tan, tieNewest, valuewhen, valuewhenOccurrence, vwap, vwapAnchor, vwapAnchorDev, vwapOf, williamsR, wma",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-640-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-640-rddt-1d-2026-12-25",
+   "script": "Hist Check 640",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:type): a user-defined type is outside the node shapes this engine stores — `a.size`",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-641-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-641-rddt-1d-2026-12-25",
+   "script": "Hist Check 641",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:window): a Pine length has to reach the engine as a plain whole number — argument 2 of `ta.highest`",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-642-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-642-rddt-1d-2026-12-25",
+   "script": "Hist Check 642",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:type): a user-defined type is outside the node shapes this engine stores — `a.size`",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-643-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-643-rddt-1d-2026-12-25",
+   "script": "Hist Check 643",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security_lower_tf`: lower-tf:intrabar-array: an intrabar ARRAY (one value per `60` bar inside each chart bar) has no column here. TradingView's array is the regular session's intrabars in time order (its size, first, last and sum are captured, `vw-lower-tf-spy-1d-2026-09-30` L09–L12); a plain `request.security` at that timeframe reads the last of them and is served",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-644-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-644-rddt-1d-2026-12-25",
+   "script": "Hist Check 644",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `timeframe.in_seconds` read inside a `request.security` at `W` answers for that request's context, which no capture has measured, so it is not folded to this chart's own timeframe",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-645-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-645-rddt-1d-2026-12-25",
+   "script": "Hist Check 645",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `r` reads its own previous bar, and this engine can hold that only when the script states a first-bar value the way `na(r[1]) ? … : …` does",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-646-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-646-rddt-1d-2026-12-25",
+   "script": "Hist Check 646",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:undefined): this Pine name was never given a value in the pasted script — `y` — did you mean `h`?",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-647-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-647-rddt-1d-2026-12-25",
+   "script": "Hist Check 647",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security_lower_tf`: lower-tf:intrabar-array: an intrabar ARRAY (one value per `1` bar inside each chart bar) has no column here. TradingView's array is the regular session's intrabars in time order (its size, first, last and sum are captured, `vw-lower-tf-spy-1d-2026-09-30` L09–L12); a plain `request.security` at that timeframe reads the last of them and is served",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-648-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-648-rddt-1d-2026-12-25",
+   "script": "Hist Check 648",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [
+    {
+     "id": "plot_0",
+     "title": "a1",
+     "ours": "value",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "694 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 0,
+     "color": "compared",
+     "stats": {
+      "bars": 694,
+      "compared": 694,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 694,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 694,
+      "colorWithheld": 0,
+      "colorComparable": 694,
+      "valued": 694,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 694,
+       "compared": 694,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    }
+   ],
+   "notCompared": [],
+   "notMeasured": [],
+   "tolerance": {
+    "rel": 1e-9,
+    "abs": 1e-8,
+    "absReason": "1e-6 of the tick (pricescale 100)"
+   },
+   "objects": {
+    "verdict": "MATCH",
+    "verdictWithoutColour": "MATCH",
+    "reason": "object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1",
+    "counts": [
+     {
+      "family": "lines",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "labels",
+      "vendor": 11,
+      "ours": 11,
+      "agree": true
+     },
+     {
+      "family": "boxes",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "tables",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "tableCells",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "polylines",
+      "vendor": 0,
+      "ours": null,
+      "agree": null
+     }
+    ],
+    "texts": [
+     {
+      "family": "labels text",
+      "agree": true,
+      "onlyVendor": [],
+      "onlyOurs": []
+     },
+     {
+      "family": "tableCells text",
+      "agree": true,
+      "onlyVendor": [],
+      "onlyOurs": []
+     }
+    ],
+    "colours": [
+     {
+      "family": "labels colour",
+      "agree": true,
+      "slots": 22,
+      "agreeing": 22,
+      "themeRelative": 0,
+      "differing": 0,
+      "undecodable": 0,
+      "undrawn": 0,
+      "undrawnDiffering": 0,
+      "first": null,
+      "firstUndrawn": null
+     }
+    ],
+    "colourUnpaired": {
+     "ours": 0,
+     "vendor": 0
+    }
+   },
+   "verdict": "MATCH",
+   "reason": "all 2 items agree",
+   "verdictWithoutColour": "MATCH",
+   "ourNotes": [
+    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0, or its witness); there is no history before bar 0"
+   ],
+   "ourDoor": "host",
+   "objectsV2": {
+    "verdict": "MATCH",
+    "verdictWithoutX": "MATCH",
+    "v1": "MATCH",
+    "pairedNothing": false,
+    "differsOnlyByCreationOrder": false,
+    "reason": "every paired record agrees on 99 graded fields; x: 11 graded, 0 differ (exact bar); v1: object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
+    "first": null,
+    "firstWithoutX": null,
+    "x": {
+     "graded": 11,
+     "agreeing": 11,
+     "differing": 0,
+     "missing": 0,
+     "missingWhy": {},
+     "incompleteFamilies": []
+    },
+    "families": [
+     {
+      "family": "lines",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "labels",
+      "paired": 11,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 99,
+      "agreeing": 99,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {
+       "x": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "y": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "yloc": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "text": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "style": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "size": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "textalign": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "tooltip": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "color": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "textcolor": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       }
+      },
+      "first": null,
+      "firstWithoutX": null,
+      "agree": true,
+      "agreeWithoutX": true,
+      "x": {
+       "graded": 11,
+       "agreeing": 11,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "boxes",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tables",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tableCells",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "linefills",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "polylines",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     }
+    ],
+    "ungraded": {
+     "lines": [
+      "xloc",
+      "force_overlay"
+     ],
+     "labels": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "boxes": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "tables": [
+      "force_overlay"
+     ],
+     "tableCells": [
+      "width",
+      "height",
+      "text_formatting",
+      "colspan",
+      "rowspan"
+     ],
+     "linefills": [],
+     "polylines": [
+      "xloc",
+      "force_overlay"
+     ]
+    }
+   }
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-649-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-649-rddt-1d-2026-12-25",
+   "script": "Hist Check 649",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:type): a user-defined type is outside the node shapes this engine stores — `h.size`",
    "ourNotes": []
   },
   {
@@ -125207,6 +125855,146 @@
    "ourNotes": []
   },
   {
+   "file": "tests/fixtures/vendor/harness/hist-check-650-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-650-rddt-1d-2026-12-25",
+   "script": "Hist Check 650",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: the timeframe argument `tf` is `2D`, a timeframe this engine has no bars for: it reads the chart's own timeframe and resamples weekly and monthly (and `2D`, `3D`, `4D`, `5D`, `10D`, `15D`, `2W`, `3W`, `2M`, `3M`, `6M`, `12M`) from the daily bars it holds",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-651-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-651-rddt-1d-2026-12-25",
+   "script": "Hist Check 651",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: the timeframe argument `tf` is `2D`, a timeframe this engine has no bars for: it reads the chart's own timeframe and resamples weekly and monthly (and `2D`, `3D`, `4D`, `5D`, `10D`, `15D`, `2W`, `3W`, `2M`, `3M`, `6M`, `12M`) from the daily bars it holds",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-652-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-652-rddt-1d-2026-12-25",
+   "script": "Hist Check 652",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: the timeframe argument `tf` is `2D`, a timeframe this engine has no bars for: it reads the chart's own timeframe and resamples weekly and monthly (and `2D`, `3D`, `4D`, `5D`, `10D`, `15D`, `2W`, `3W`, `2M`, `3M`, `6M`, `12M`) from the daily bars it holds",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-653-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-653-rddt-1d-2026-12-25",
+   "script": "Hist Check 653",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: the timeframe argument `tf` is `2D`, a timeframe this engine has no bars for: it reads the chart's own timeframe and resamples weekly and monthly (and `2D`, `3D`, `4D`, `5D`, `10D`, `15D`, `2W`, `3W`, `2M`, `3M`, `6M`, `12M`) from the daily bars it holds",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-654-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-654-rddt-1d-2026-12-25",
+   "script": "Hist Check 654",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:drawing): a drawing object paints on a chart and answers with no number — `line.all.size`",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-655-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-655-rddt-1d-2026-12-25",
+   "script": "Hist Check 655",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:drawing): a drawing object paints on a chart and answers with no number — `line.all.size`",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-656-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-656-rddt-1d-2026-12-25",
+   "script": "Hist Check 656",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:reassign): a name that is reassigned later cannot be folded into one expression — `held` — and the fold stopped before it, at line 14: a Pine block spans several statements and this engine stores a single expression — `for`",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-657-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-657-rddt-1d-2026-12-25",
+   "script": "Hist Check 657",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:type): a user-defined type is outside the node shapes this engine stores — `a.size`",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-658-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-658-rddt-1d-2026-12-25",
+   "script": "Hist Check 658",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:type): a user-defined type is outside the node shapes this engine stores — `a.size`",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-659-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-659-rddt-1d-2026-12-25",
+   "script": "Hist Check 659",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:type): a user-defined type is outside the node shapes this engine stores — `a.size`",
+   "ourNotes": []
+  },
+  {
    "file": "tests/fixtures/vendor/harness/hist-check-66-rddt-1d-2026-12-22.json",
    "format": "harness-v1",
    "id": "hist-check-66-rddt-1d-2026-12-22",
@@ -125218,6 +126006,132 @@
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
    "reason": "refused on our side: member door refused (pine:block): a Pine block spans several statements and this engine stores a single expression — `for` (reached through `line_`)",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-660-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-660-rddt-1d-2026-12-25",
+   "script": "Hist Check 660",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:type): a user-defined type is outside the node shapes this engine stores — `a.size`",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-661-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-661-rddt-1d-2026-12-25",
+   "script": "Hist Check 661",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: the symbol argument `+` is computed from the bars, so it is not one symbol for the whole chart",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-662-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-662-rddt-1d-2026-12-25",
+   "script": "Hist Check 662",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: the symbol argument `+` is computed from the bars, so it is not one symbol for the whole chart",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-663-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-663-rddt-1d-2026-12-25",
+   "script": "Hist Check 663",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: the symbol argument `+` is computed from the bars, so it is not one symbol for the whole chart",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-664-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-664-rddt-1d-2026-12-25",
+   "script": "Hist Check 664",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:strategy-call): a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy (orders, fills, positions), which this engine does not simulate — `strategy.position_entry_name`; strategy EXPECTED-REFUSAL at step 1: refused by door",
+   "verdictWithoutStrategy": "INCONCLUSIVE",
+   "strategy": {
+    "broker": false,
+    "verdict": "EXPECTED-REFUSAL",
+    "step": 1,
+    "reason": "refused by door",
+    "graded": null,
+    "first": null,
+    "referenceTrades": 105,
+    "rulesExercised": [],
+    "ungradedSlots": [],
+    "refusedBy": "door",
+    "refusal": "the member door refused the script, so nothing was run"
+   },
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-666-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-666-rddt-1d-2026-12-25",
+   "script": "Hist Check 666",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:reassign): a name that is reassigned later cannot be folded into one expression — `fv` reads `v`, a variable written after `fv` is declared: Pine reads it where the function is called, and this engine where the function is declared",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-667-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-667-rddt-1d-2026-12-25",
+   "script": "Hist Check 667",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:window): a Pine length has to reach the engine as a plain whole number — argument 2 of `ta.sma`",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-668-rddt-1d-2026-12-25.json",
+   "format": "harness-v1",
+   "id": "hist-check-668-rddt-1d-2026-12-25",
+   "script": "Hist Check 668",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:reassign): a name that is reassigned later cannot be folded into one expression — `fv` reads `v`, a variable written after `fv` is declared: Pine reads it where the function is called, and this engine where the function is declared",
    "ourNotes": []
   },
   {

@@ -1,7 +1,7 @@
 // ⭐⭐ (2026-12-22, dev ask N757: a ladder of levels at 399 to 443 over a price axis that ended at 375) what a script written
 // for this chart draws on the price chart joins its scale, and the candles keep half of the pane's height
 import { describe, it, expect } from 'vitest'
-import { drawingsRangeWithRoom, fitsFarDrawings, priceRangeHeld, CANDLES_KEEP, CANDLES_KEEP_TO_REJOIN } from './drawingAnchor.js'
+import { drawingsRangeWithRoom, linesRangeNearPrice, nearPriceBands, fitsFarDrawings, priceRangeHeld, CANDLES_KEEP, CANDLES_KEEP_TO_REJOIN } from './drawingAnchor.js'
 
 const candles = { min: 100, max: 200 }          // with the whole pane to fill, the scale may hold 200 points in all
 const level = (id, y, more) => ({ id, bx1: 0, bx2: 100, y1: y, y2: y, ...more })
@@ -42,6 +42,42 @@ describe('the room a script\'s drawings get beside the candles', () => {
     expect(fit({ lines: [level('a', 260)] }, { c: null, base: candles })).toBeNull()
     expect(fit(null)).toBeNull()
     expect(fit({ lines: [level('a', NaN)] })).toBeNull()
+  })
+})
+
+describe('a level within 3% of price joins as the same level plotted does (2026-12-25, member census)', () => {
+  // a 5-minute view: nine points of candles near 500, so 3% of price is 15 points and the half-pane limit allows 9
+  const c = { min: 495, max: 504 }
+  const plotted = (y) => linesRangeNearPrice([Array(101).fill(y)], 0, 100, c)
+  it('⭐⭐ THE CASE: yesterday\'s low 2.5% under price is on the scale drawn as well as plotted', () => {
+    expect(plotted(482.5)).toEqual({ min: 482.5, max: 482.5 })
+    expect(fit({ lines: [level('a', 482.5)] }, { c })).toEqual({ min: 482.5, max: 482.5 })
+    expect(fit({ labels: [{ id: 'a', bx: 50, y: 482.5 }] }, { c })).toEqual({ min: 482.5, max: 482.5 })
+    // both sides at once, and whatever the pane's margins leave
+    expect(fit({ lines: [level('a', 482.5), level('b', 516)] }, { c, inner: 0.7 })).toEqual({ min: 482.5, max: 516 })
+  })
+  it('the band is one function\'s: 3% of price beyond the candles, and the plotted line reads the same one', () => {
+    const b = nearPriceBands(c)
+    expect([b.level.min, b.level.max].map((v) => +v.toFixed(3))).toEqual([480.015, 518.985])
+    expect(fit({ lines: [level('a', b.level.max)] }, { c })).not.toBeNull()
+    expect(fit({ lines: [level('a', b.level.max + 0.01)] }, { c })).toBeNull()
+    expect([plotted(b.line.max) !== null, plotted(b.line.max + 0.01)]).toEqual([true, null])
+    expect(nearPriceBands(null)).toBeNull()
+    expect(nearPriceBands({ min: 5, max: 5 })).toBeNull()
+  })
+  it('CONTROL: beyond 3% the candles keep half of the pane, and a slanted line or a zone is under that limit at any distance', () => {
+    expect(fit({ lines: [level('a', 476)] }, { c })).toBeNull()
+    expect(fit({ lines: [level('a', 513)] }, { c })).toEqual({ min: 513, max: 513 })      // nine points: the candles keep half
+    expect(fit({ lines: [{ id: 'a', bx1: 0, y1: 482, bx2: 100, y2: 483 }] }, { c })).toBeNull()
+    expect(fit({ boxes: [{ id: 'x', bleft: 0, bright: 90, top: 483, bottom: 482 }] }, { c })).toBeNull()
+  })
+  it('a tick at the 3% edge does not take the level out and bring it back', () => {
+    const was = new Map()
+    const at = nearPriceBands(c).level.max
+    const seen = [504, 503.9, 504, 503.9].map((max) => fit({ lines: [level('a', at)] }, { c: { min: 495, max }, was }) !== null)
+    expect(seen).toEqual([true, true, true, true])
+    expect(fit({ lines: [level('a', at)] }, { c: { min: 495, max: 503.9 } })).toBeNull()       // CONTROL: judged afresh, it is outside
+    expect(fit({ lines: [level('a', at)] }, { c: { min: 495, max: 501 }, was })).toBeNull()     // a tenth further off, it goes
   })
 })
 

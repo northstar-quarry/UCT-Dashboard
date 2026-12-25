@@ -105,11 +105,8 @@ describe('C35 — ema-ribbon\'s `runtime.error` (RDDT 1D)', () => {
     try {
       const built = build()
       expect(built.ok).toBe(false)
-      // ⭐ ENGINE 153 — the per-bar lane reads one value of those bars itself now, and stops where the value is one TradingView's own
-      // bars have not been compared with ours for (`lowerTfProven.js`)
-      expect(built.refusal.guard).toBe('lower-tf:series-unproven')
-      expect(built.refusal.line).toBe(156)
-      expect(built.refusal.message).toContain('intraday bars')
+      // ⭐ ENGINE 155 — the per-bar lane reads those bars, so the read is no longer what stops it
+      expect(built.refusal.guard).toBe('runtime:object-op')
     } finally { vi.unstubAllEnvs() }
   }, 60000)
 })

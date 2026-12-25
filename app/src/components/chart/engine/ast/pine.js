@@ -105,6 +105,7 @@ import { yieldsOf, compileRules, SENTENCE_RULES, didYouMean } from './sentence.j
 import { FN, MAX_SELF_LAG, SEED_RESIDUAL_TOLERANCE, TF_RESAMPLABLE, TF_LADDER, BASE_TF, isIntradayTf, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal, sessionAnchoredIn, ambiguousVarSeed, switchedVarSeed, heldFalseSeed, naConditionIsFalse, periodFirstCondition, readingSeed, periodCloseNode, PERIOD_CLOSE_CODES, periodAnchorNode, dayAnchorNode, minuteBarOpenNode, dayClockGateNode, minuteBarCloseNode, dayCloseNode, halfDayNode, PERIOD_ANCHOR_WITNESSED_TF, PERIOD_CLOSE_WITNESSED_TF, requestBaseNode, requestBaseOf, treeReadsLowerTf, listingSeedIsUnpinned, isBarPriceTree, chartOwnTimeNode, OWN_TIME_WITNESSED_TF, chartSixtyTimeNode, sessionDayGateNode, sessionDayWindowNode, SIXTY_WITNESSED_TF } from './interpret.js'
 import { lowerTfSeriesUnproven } from '../lowerTfProven.js'
 import { isLowerTfRequest, lowerTfRefusal, LOWER_TF_REFUSAL, LOWER_TF_VOLUME_DEFINITION } from '../lowerTf.js'
+import { lowerTfServingEnabled, lowerTfVolumeUnproven } from '../lowerTfServing.js'
 import { staticallyUnservable, spellingUnservable, staticOtherSymbolMessage, US_EQUITY_VENUES, witnessRowOf, SEED_SPELLING } from '../otherSymbols.js'
 // ⭐⭐ T4 E2 — `request.earnings` / `request.dividends` / `request.splits` (`eventAsSecurity`, `otherSymbolOf`)
 import { eventCallParts, eventOtherSymbolTicker, eventReadOf, EVENT_VENUE } from '../pineEvents.js'
@@ -16950,7 +16951,10 @@ export class Resolver {
       // ⛔ REQ — a symbol written through `ticker.modify(…)` now reads as the chart's own where
       // nothing is modified (`unmodifiedTickerArg`); BELOW the chart it keeps the refusal it had
       // (a ticker-building call names a session), so no lower read is newly served by that rule.
-      asked.session = call ? call.name : (asked.symbolNode ? this.tickerModifierIn(asked.symbolNode) : null)
+      // ⭐⭐ ENGINE 155 — `symbolNode` is there only where the call hands back the chart's own symbol with nothing changed (`ownSymbolNameOf`),
+      // the regular session named among them: `hist-check-659` a5 and a7 are what it is unnamed, on every bar
+      const name = call ? call.name : (asked.symbolNode ? this.tickerModifierIn(asked.symbolNode) : null)
+      asked.session = ['ticker.modify', 'ticker.new', 'tickerid'].includes(name) ? null : name
     }
     const shape = lowerTfRefusal({
       code,
@@ -17030,7 +17034,7 @@ export class Resolver {
     // series, so once the gate is on it stays WITHHELD BY NAME with that sentence, whatever the price criteria say.
     // (Asked after every reason above, and only reached when the read is otherwise served: the gate's own refusal,
     // `lower-tf:store-unmeasured`, answers first while it is off.)
-    if (!what && volumeRead) {
+    if (!what && volumeRead && lowerTfVolumeUnproven()) {
       return { code: LOWER_TF_REFUSAL.VOLUME_DEFINITION,
         why: `${LOWER_TF_REFUSAL.VOLUME_DEFINITION}: the expression read at \`${code}\`, below this chart's timeframe, `
           + `reads ${volumeRead} — ${LOWER_TF_VOLUME_DEFINITION}, so it is not TradingView's value` }
@@ -17362,6 +17366,31 @@ export class Resolver {
     return { style, box }
   }
 
+  /** ⭐⭐ ENGINE 155 — the trading session a ticker-building call asks for this chart's own symbol in: `'extended'`, `'regular'`, or null for
+   *  anything else. `ticker.modify(syminfo.tickerid, session.extended)`, `ticker.new(syminfo.prefix, syminfo.ticker, …)` and v4's
+   *  `tickerid(…)`, through a name, a helper and a setting that picks the session. ⛔ Nothing else modified (an adjustment is another series). */
+  ownSessionOf(node, depth = 0) {
+    if (!node || depth > 4) return null
+    const through = this.throughSettledSymbol(node, (n) => this.ownSessionOf(n, depth + 1))
+    if (through) return through
+    if (node.type === 'ternary') return this.ownSessionOf(this.constantBranchOf(node), depth + 1)
+    if (node.type === 'name') {
+      const bound = this.env && this.env.get(node.name)
+      return bound && bound.kind === 'expr' ? this.ownSessionOf(bound.node, depth + 1) : null
+    }
+    const parts = node.type !== 'call' ? null : node.name === 'ticker.modify' ? ['tickerid', 'session']
+      : node.name === 'ticker.new' || node.name === 'tickerid' ? ['prefix', 'ticker', 'session'] : null
+    const args = parts ? (node.args || []).filter(Boolean) : []
+    if (!parts || args.length !== parts.length || args.some((a) => a.name && !parts.includes(a.name))) return null
+    const at = (i) => { const a = args.find((x) => x.name === parts[i]) || (args[i] && !args[i].name ? args[i] : null); return a && a.value }
+    const word = (n) => (n ? this.settledWordOf(n) || this.builtinNameThrough(n) : null)
+    const own = parts.length === 2 ? this.ownSymbolNameOf(at(0)) !== null
+      : word(at(0)) === 'syminfo.prefix' && word(at(1)) === 'syminfo.ticker'
+    const said = word(at(parts.length - 1))
+    // (`syminfo.session`: a daily chart here is the regular session's)
+    return own && (said === 'session.extended' || said === 'session.regular') ? said.slice(8) : own && said === 'syminfo.session' && this.basePeriod === 'D' ? 'regular' : null
+  }
+
   extendedOwnTickerOf(node) {
     const call = this.tickerCallIn(node)
     if (!call || call.name !== 'ticker.new') return false
@@ -17617,6 +17646,14 @@ export class Resolver {
     if (target.chartType) return null
     const { other, code, live } = target
     const positional = target.positional
+    // ⭐⭐⭐ ENGINE 155 — INSIDE ANOTHER REQUEST'S VALUE the same period is the same bars, and any other one is lined up with the bars of the
+    // request around it (`hist-check-642`), which the run does and this lane has no column for. ⚰️ A day inside a week drew nothing, unsaid.
+    if (this.requestPeriod) {
+      const asOwn = this.ownTimeframeOf(positional[1]) !== null || this.timeframeLiteralOf(positional[1]) === ''
+      if (!asOwn && (code || this.basePeriod || 'D') !== this.requestPeriod) return null
+      if (other || this.requestOther) return null
+      return resolveInner ? resolveInner() : this.resolve(positional[2])
+    }
 
     // 4. compose, innermost first.
     // ⭐ THE ONE SUBSTITUTION POINT. A TUPLE request resolves element k of its
@@ -18051,7 +18088,10 @@ export class Resolver {
     if (this.objectPass) return false
     if (!this.chartAgnostic || !this.intradayHtfReads || !isIntradayHtfCode(code)) return false
     if (other !== null || own === null) return false
-    return this.lowerTfDeclineOf(node) !== null
+    const why = this.lowerTfDeclineOf(node)
+    // ⭐⭐ ENGINE 155 — and a look-ahead read below a daily chart is the bar-by-bar run's, which answers it on every chart: the first bar inside
+    // the day here, the hour a five-minute bar is in there. ⚰️ This lane's document answered the second and left the daily chart empty.
+    return why !== null && !(why.code === LOWER_TF_REFUSAL.LOOKAHEAD && lowerTfServingEnabled() && !isIntradayTf(this.basePeriod))
   }
 
   /** ⭐⭐ RS RATING L11 (Q-RS7, `rs-weekly-2026-11-17`) — A DAILY READ ON A WEEKLY CHART, look-ahead
@@ -18422,8 +18462,9 @@ export class Resolver {
     const stale = staleOuterStateRead(bound, callerEnv, everyBarOnly)
     if (!stale) return
     const fn = name ? `\`${name}\`` : 'a function'
+    const kept = (bound.outerStateReads || []).some((r) => r.name === stale)
     throw new PineRefusal('pine:reassign',
-      `${REFUSALS['pine:reassign']} — ${fn} reads \`${stale}\`, a \`var\` written after ${fn} is declared: `
+      `${REFUSALS['pine:reassign']} — ${fn} reads \`${stale}\`, a ${kept ? '\`var\`' : 'variable'} written after ${fn} is declared: `
       + 'Pine reads it where the function is called, and this engine where the function is declared',
       tok ? locate(tok) : null)
   }
@@ -20747,6 +20788,7 @@ function parseReadsName(node, name) {
  *  contributes the reads it recorded. */
 function outerStateReadsOf(headToks, sub, beforeFn, fnEnv) {
   const names = new Set()
+  const past = new Set() // (engine 155) names read only some bars back: `plainOuterReads` counts them, the `var` reads do not
   // ⛔⛔ AN OFFSET READ IS NOT THIS READ (review F1). `s[k]` with `k` a literal
   // integer >= 1 reads the var's HISTORY: past bars' values, the same series
   // wherever the function is declared, so this sentence ("reads `s`, a `var`
@@ -20777,7 +20819,7 @@ function outerStateReadsOf(headToks, sub, beforeFn, fnEnv) {
     const list = toks || []
     for (let i = 0; i < list.length; i += 1) {
       const t = list[i]
-      if (t && t.kind === 'ident' && !historyOnly(list, i) && !namedArg(list, i)) names.add(t.value)
+      if (t && t.kind === 'ident' && !namedArg(list, i)) (historyOnly(list, i) ? past : names).add(t.value)
     }
   }
   walk(headToks)
@@ -20796,8 +20838,22 @@ function outerStateReadsOf(headToks, sub, beforeFn, fnEnv) {
     if (b.kind === 'state' && fnEnv.get(name) === b) add(name, b)
     else if (b.kind === 'fn' && Array.isArray(b.outerStateReads)) for (const r of b.outerStateReads) add(r.name, r.binding)
   }
+  // ⭐⭐⭐ ENGINE 155 — and every other variable of the script it reads (`len = 10`, no `var`), its past included: read again once the
+  // name is written (`readAgain` in the statement walk), refused where only a block has written it (`staleOuterStateRead`).
+  out.plain = []
+  const plain = (name, binding) => { if (!out.plain.some((r) => r.name === name)) out.plain.push({ name, binding }) }
+  for (const name of new Set([...names, ...past])) {
+    const b = beforeFn.get(name)
+    if (!b) continue
+    if (b.kind === 'fn') { for (const r of b.outerPlainReads || []) plain(r.name, r.binding) } else if (b.kind !== 'param' && b.kind !== 'state' && fnEnv.get(name) === b) plain(name, b)
+  }
   return out
 }
+
+/** ⭐ ENGINE 155 — the bindings a function or a block declared for itself: one that shares its spelling with a variable of the script
+ *  is not that variable (`staleOuterStateRead`). */
+const OWN_NAMES = new WeakSet()
+const keepsOwn = (prior, now) => { if (prior && now && OWN_NAMES.has(prior)) OWN_NAMES.add(now) }
 
 /** ⭐ C48 — the first `var` a function reads (`outerStateReads`) whose value at
  *  this call is not the one the body was folded with, or null. The same value
@@ -20813,8 +20869,15 @@ function outerStateReadsOf(headToks, sub, beforeFn, fnEnv) {
  *  (`obLabelText()` reads `last_actual_label_hh_price`, written in an `if` block
  *  after the call) — 35 TradingView-exact objects (C17 / F6). */
 function staleOuterStateRead(bound, callerEnv, everyBarOnly = false) {
+  if (!(callerEnv instanceof Map)) return null
+  if (!everyBarOnly && bound && Array.isArray(bound.outerPlainReads)) {
+    for (const { name, binding } of bound.outerPlainReads) {
+      const now = callerEnv.get(name)
+      if (now && now !== binding && now.kind !== 'param' && !OWN_NAMES.has(now)) return name
+    }
+  }
   const reads = bound && Array.isArray(bound.outerStateReads) ? bound.outerStateReads : null
-  if (!reads || !(callerEnv instanceof Map)) return null
+  if (!reads) return null
   for (const { name, binding } of reads) {
     const now = callerEnv.get(name)
     if (everyBarOnly && !(now && now[EVERY_BAR_WRITE])) continue
@@ -21815,6 +21878,7 @@ function foldIfChain(stmts, i, ctx, env) {
         .flatMap((b) => (b && Array.isArray(b.stateRuns) ? b.stateRuns : []))
         .filter((r, k, all) => all.indexOf(r) === k)
       if (stateRuns.length) env.get(name).stateRuns = stateRuns
+      keepsOwn(wasState, env.get(name))
       if (wasState.blockLocal) { env.get(name).blockLocal = wasState.blockLocal; env.get(name).execGuard = wasState.execGuard }
       recordReassign(ctx, stmts[i], name, env)
       continue
@@ -21828,6 +21892,7 @@ function foldIfChain(stmts, i, ctx, env) {
       node = { type: 'ternary', test: arms[k].cond, yes: armBinding(arms[k]), no: node, tok: arms[k].tok }
     }
     env.set(name, exprBinding(node, before, locate(chain.branches[0].tok)))
+    keepsOwn(before.get(name), env.get(name))
     // ⭐ C48 — a block local a nested chain rewrites is still that block's local.
     if (before.get(name) && before.get(name).blockLocal) {
       env.get(name).blockLocal = before.get(name).blockLocal
@@ -23760,6 +23825,7 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
    *  `ctx.bindingByStatement` is the object pass's ONLY source for a block
    *  local's value. See `scopeFor`'s header for the defect this replaces. */
   const record = (st2, name) => {
+    own155(st2, name)
     if (!ctx || !ctx.bindingByStatement || !env.has(name)) return
     // ⭐ A STATEMENT CAN BIND MORE THAN ONE NAME — `[u, d] = f()` binds two —
     // so the record is a per-statement MAP, not a single binding. R2 step 2.
@@ -23767,6 +23833,10 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
     if (!byName) { byName = new Map(); ctx.bindingByStatement.set(st2, byName) }
     markAfterLoop(ctx, env.get(name))
     byName.set(name, env.get(name))
+  }
+  const own155 = (st2, name) => { // a line that DECLARES the name; never an `if` whose arms wrote it
+    const h = st2.header
+    if (env.has(name) && findTop(h, (t) => isPunct(t, '=')) > 0 && !(h[0].kind === 'ident' && /^(if|for|while|switch)$/.test(h[0].value))) OWN_NAMES.add(env.get(name))
   }
   while (i < stmts.length) {
     const st = stmts[i]
@@ -24039,6 +24109,7 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
       }
       if (prior.kind === 'state') {
         env.set(nameTok.value, reassignState(prior, env, toks, mut, nameTok))
+        keepsOwn(prior, env.get(nameTok.value))
         // ⭐ C42 — a `var` written from a `ta.*` call in a block that runs exactly
         // ONCE holds that call's one-run answer from then on; no one-execution
         // binding is built for a running variable, so the object lane refuses it
@@ -24112,6 +24183,7 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
         }
         if (built) {
           env.set(nameTok.value, built)
+          keepsOwn(prior, built)
           if (prior.blockLocal) {
             env.get(nameTok.value).blockLocal = prior.blockLocal
             if (!env.get(nameTok.value).execGuard) env.get(nameTok.value).execGuard = prior.execGuard
@@ -24140,6 +24212,7 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
       const mark = condCallMark(ctx, toks.slice(mut + 1), nameTok.value)
       const priorEnv = new Map(env)
       env.set(nameTok.value, exprBinding(node, priorEnv, locate(nameTok)))
+      keepsOwn(prior, env.get(nameTok.value))
       // ⭐ F1 — a reassignment keeps what the name was DECLARED as (`float x = 5`).
       env.get(nameTok.value).declAt = prior.declAt || prior.at
       if (mark && mark.node) env.get(nameTok.value).oneExecution = exprBinding(asWrite(mark.node), priorEnv, locate(nameTok))
@@ -32994,18 +33067,40 @@ function translatePineResult(source, opts = {}) {
   // ⭐⭐ e98 E3 — the int inputs a plot's `offset` alone reads (`offsetSettingInputs`): each is the member's setting,
   // drawn at draw time as TradingView shifts the drawing (the series a scan or an alert reads is unshifted).
   const offsetSettings = offsetSettingInputs(stmts, tokens)
+  // ⭐⭐⭐ ENGINE 155 — A FUNCTION READS A VARIABLE OF THE SCRIPT AS IT STANDS WHERE THE FUNCTION IS CALLED (hist-check-666 to -668, v4, v5
+  // and v6, all 694 days). ⚰️ `len = 10` / `f(s) => ta.sma(s, len)` / `len := 5` / `plot(f(close))` averaged 10 bars here, silently: the
+  // body is folded once, where it is declared. So its definition is read again before the next statement that calls it once a variable it
+  // reads has been written (`readers`, in the order declared, so a function that calls another finds it read again); a statement above
+  // keeps the function as it was. A write only a block has made is refused by name at the call (`staleOuterStateRead`), and the run,
+  // which reads a variable where it stands, takes the script.
+  const readers = new Map()
+  const readAgain = []
+  const staleReaders = () => [...readers].filter(([name]) => {
+    const fn = env.get(name)
+    return fn && fn.kind === 'fn' && (fn.outerPlainReads || []).some((r) => env.get(r.name) !== r.binding)
+  })
+  const mentions = (st, names) => (st.header || []).some((t) => t.kind === 'ident' && names.has(t.value))
+    || (st.sub || []).some((x) => mentions(x, names))
+  const askAgain = (st) => {
+    if (!readers.size) return
+    const stale = staleReaders()
+    if (!stale.length || (st && !mentions(st, new Set(stale.map(([name]) => name))))) return
+    for (const [name, def] of stale) { definedFunctions.delete(name); readAgain.push(def) }
+  }
   let si = 0
-  while (si < stmts.length) {
-    const stmt = stmts[si]
-    si += 1
+  while (si < stmts.length || (askAgain(null), readAgain.length)) {
+    if (!readAgain.length && si < stmts.length) askAgain(stmts[si])
+    const again = readAgain.length > 0
+    const stmt = again ? readAgain.shift() : stmts[si]
+    if (!again) si += 1
     // ⭐ C11b — a window's reads resolve in the scope its add stood in.
-    if (windowEnvAt.has(stmt)) for (const m of windowEnvAt.get(stmt)) m.env = new Map(env)
+    if (!again && windowEnvAt.has(stmt)) for (const m of windowEnvAt.get(stmt)) m.env = new Map(env)
     // ⭐ C43 — a `runtime.error` site's conditions read the names as they stand here.
-    if (runtimeErrorHeads.has(stmt)) runtimeErrorEnvAt.set(stmt, new Map(env))
+    if (!again && runtimeErrorHeads.has(stmt)) runtimeErrorEnvAt.set(stmt, new Map(env))
     const toks = stmt.header
     const first = toks[0]
     logPos = first && Number.isFinite(first.index) ? first.index : null
-    if (logPos !== null) walkStarts.push(logPos)
+    if (logPos !== null && !again) walkStarts.push(logPos)
 
     // `[a, b] = f()` — a tuple destructure, read by the SHARED reader so this
     // walk and `foldStatements` can never disagree about one construct.
@@ -33528,6 +33623,10 @@ function translatePineResult(source, opts = {}) {
         // here (`outerStateReadsOf`), for `staleOuterStateRead` at each call.
         const outerReads = outerStateReadsOf(toks.slice(arrow + 1), stmt.sub, beforeFn, fnEnv)
         if (outerReads.length) Object.defineProperty(self, 'outerStateReads', { value: outerReads, enumerable: false })
+        if (outerReads.plain.length) {
+          Object.defineProperty(self, 'outerPlainReads', { value: outerReads.plain, enumerable: false })
+          readers.set(nameTok.value, stmt)
+        }
         // ⭐⭐ C47 — a body read through `name = switch …` is readable by the
         // DRAWING lane only (see the door in `foldStatements`). Everywhere else
         // the function is the refusal the legacy parse gave it — the same guard,

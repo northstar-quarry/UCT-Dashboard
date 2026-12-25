@@ -977,8 +977,33 @@
  *  tokens, and only a whole-numbered place was taken for one. `ta.tr(true)` on the requested bars. Rail: requestAfterImport.test.js.
  *  `varip` in a function: one value for each call, kept from tick to tick as the top level's is. Rail: varipInFunction.test.js. Faults of
  *  both: import-requests-dec24.json. ⛔ Refused by name: one that may hold a drawing, and one asked for on a request's bars.
+ *
+ * 155 — THE BARS INSIDE A DAY, ON A DAILY CHART, AND WHAT A SCRIPT ASKS FOR INSIDE A REQUEST.
+ *  ⭐⭐⭐ SERVED (the gate of 153 is open: `lowerTfServing.js`): a list of a day's bars, or one value of them, at any whole number of minutes, from
+ *  OUR OWN intraday bars (the owner's ruling of 2026-12-25: volume and pre-market too, without a note), of the chart's symbol, of up to twelve
+ *  others (`hist-check-657`, `-658`) and of its extended session (`-659`, `-660`: four in the morning to eight at night; a day holds the bars that
+ *  close inside it). Before our first bar a list is EMPTY and a value is missing, as before TradingView's own (`-647`). The limits of a run count
+ *  those bars (`runtime/limits.js::insideBarsOf`). Rails: lowerTfOwnBars, anotherSymbolIntraday, extendedIntraday, intradayOtherSpellings,
+ *  intradayToTheWorker .test.js; faults: lower-tf-own-bars, another-symbols-intraday-dec25, extended-intraday-dec25, intraday-other-spellings-dec25 .json.
+ *  ⚰️ The past and the averages of an hourly read inside a script the run draws were blank on every bar, and nothing said so.
+ *  ⛔ By name: seconds and ticks, a thirteenth symbol, another symbol's extended session, an extended day or week, a weekly chart's lists.
+ *  A REQUEST INSIDE THE VALUE OF ANOTHER (`-642` to `-644`): each outer bar reads the last inner one that closed by its own close. ⚰️ A day asked
+ *  for inside a week worked its value out on weeks. Rail: requestInsideRequest.test.js.
+ *  ON THE REQUESTED BARS a function keeps its own names, a distance and a length may change, and a v1 / v2 one may read its own past (`-645`,
+ *  `-646`). ⚰️ A called function that shared a name with its caller was blank there. A timeframe worked out by lines is read by running them
+ *  (`pineBeforeBars.js`). `calc_bars_count = n` beside requests: the last n bars' worth of each (`-649` to `-653`). Rail: requestsInAWindow.test.js.
+ *  A SYMBOL NO EXCHANGE LISTS, ignored as the script asks (`-661` to `-663`): a pair with no coin in it on a stock's chart, the stock's own name
+ *  with a derivative's ending. Missing, `false` for a yes or no, itself where it is fixed. Rail: symbolsNoExchangeLists.test.js.
+ *  `format.volume` as measured (`-648`), and old drawings cleared as TradingView clears a burst of them (`-654` to `-656`): burstsOfDrawings.test.js.
+ *  `strategy.position_entry_name` (`-664`, `B-ENTRY-NAME`). `na()` of a text setting, a list of lengths with a percentage beside it, a colour
+ *  handed on beside a timeframe (colourBesideARequest.test.js), tuples an `if` hands on, `x *= switch`.
+ *  ⚰️ `math.sum` in a block or an arm was the sum of every bar's, silently: it keeps its history as `ta.sma` does (sumInABlock.test.js).
+ *  ⚰️ A FUNCTION READ A VARIABLE OF THE SCRIPT AS IT STOOD WHERE THE FUNCTION IS DECLARED, silently: it reads it as it stands where it is
+ *  called (hist-check-666 to -668, v4 / v5 / v6; functionReadsAtTheCall.test.js), and so do the bars it asks for.
+ *  ⚰️ A name refused on its own line inside a request was asked again by every reader above it: twenty averages of averages never ended
+ *  (refusedOnce.test.js).
  */
-export const SCRIPT_ENGINE_VERSION = 154
+export const SCRIPT_ENGINE_VERSION = 155
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

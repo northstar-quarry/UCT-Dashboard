@@ -136,6 +136,20 @@ describe('strategy.closedtrades.entry_time / exit_time, strategy.opentrades.entr
     expect(used).toContain('B-NO-TRADE')
   })
 
+  // (its values on 694 bars, two and three trades deep: `hist-check-664`, graded in strategyGrading.test.js)
+  it('[B-ENTRY-NAME] the position\'s entry name is a text: the empty one when flat, missing to `na()`, and its past is the bar before\'s', () => {
+    const { cols, used } = served(`${DECL()}${ENTER}${CLOSE3}n = strategy.position_entry_name\nplot(str.length(n))\nplot(na(n) ? 1 : 0)\nplot(n[1] == n ? 1 : 0)
+plot(strategy.position_entry_name[1] == "" ? 1 : 0)\nplot(na(strategy.position_entry_name) ? 1 : 0)\nplot(strategy.position_size)\n`)
+    const held = cols[5].map((x) => x !== 0)
+    expect(held.filter(Boolean).length).toBeGreaterThan(0)
+    expect(cols[0]).toEqual(held.map((h) => (h ? 1 : 0)))
+    expect(cols[1]).toEqual(held.map((h) => (h ? 0 : 1)))
+    expect(cols[4]).toEqual(cols[1])
+    expect(cols[2].slice(1)).toEqual(held.slice(1).map((h, i) => (h === held[i] ? 1 : 0)))
+    expect(cols[3].slice(1)).toEqual(held.slice(0, -1).map((h) => (h ? 0 : 1)))
+    expect(used).toContain('B-ENTRY-NAME')
+  })
+
   it('unpinned, the read stops naming B-VAL; the committed ledger pins B-VAL and the read runs', () => {
     unpinnedAt(SRC, 'B-VAL')
     // with the committed ledger (B-VAL pinned, with 14 fixtures) this read runs to completion

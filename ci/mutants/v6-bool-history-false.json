@@ -96,8 +96,8 @@
    "id": "R5",
    "mutant": "the run's read of a column is not wrapped",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "        return v6BoolHistoryIr(node, scope, hist(column(columnOf(node.arg, locate(node.tok))), back), back)",
-   "to": "        return hist(column(columnOf(node.arg, locate(node.tok))), back)",
+   "from": "        return v6BoolHistoryIr(node, scope, hist(column(past), back), back)",
+   "to": "        return hist(column(past), back)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.qbh0Controls.test.js",
    "expectRed": "a text input"
   },

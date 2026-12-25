@@ -226,8 +226,9 @@ export const DEFAULT_LIMITS = Object.freeze({
   CARRIED_CELLS: 524288,
   CARRIED_STEPS: 100000000,
   // ⭐ (engine 152) 16 -> 40, TradingView's own number of unique requests: a screener of thirty symbols is an ordinary script there.
+  // (engine 155) -> 64, the number of its largest plan.
   // A name read by many lines is one request (`pineRuntimeFrontend.js::sameRequest`).
-  REQUEST_COUNT: 40,
+  REQUEST_COUNT: 64,
   // ENFORCED — how deep requests NEST: a request whose region itself requests runs
   // the program again inside the first run (`vm.js::runRequest`), and without a depth
   // bound a self-requesting region is unbounded recursion. Peaked on entry.
@@ -264,6 +265,16 @@ export const ARRAY_OPERATIONS_PER_BAR = 500
 export function arrayOperationsCeiling(floor, bars) {
   return Number.isInteger(bars) && bars > 0 ? Math.max(floor, ARRAY_OPERATIONS_PER_BAR * bars) : floor
 }
+
+/** ⭐⭐ ENGINE 155 — THE SAME RULE FOR A RUN THAT READS INSIDE THE CHART'S BARS. A request below the chart runs its lines on every intraday
+ *  bar: 60,000 of them for a chart of 5,000 days, once per request. Counted against ceilings set for 5,000 bars, an honest volume profile
+ *  or a footprint stopped on the first bar. So the bars such a run covers are the chart's and the ones inside them, per request, and each
+ *  whole-run count grows with those at the number a bar it already allowed a 5,000-bar chart. The time a run takes is held by its budget
+ *  as before (12 s in the worker, `runtimeColumns.js`), one bar's work by `INSTRUCTIONS_PER_BAR`. */
+const INSIDE_PER_BAR = Object.freeze({ TOTAL_INSTRUCTIONS: 40000, LOOP_ITERATIONS: 1000, CALL_COUNT: 1000, OBJECT_OPERATIONS: 400, WINDOW_CELLS: 20000, CARRIED_STEPS: 20000 })
+/** The intraday bars a run's requests run on, counted once per request. */
+export const insideBarsOf = (requestSupply) => (Array.isArray(requestSupply) ? requestSupply : [])
+  .reduce((n, s) => n + (s && s.inside === true && Array.isArray(s.runBars) ? s.runBars.length : 0), 0)
 
 /** ⭐ P1 HARDENING — the per-object figure `MEMORY` charges for a live drawing. */
 export const LIVE_OBJECT_BYTES = 512
@@ -380,10 +391,12 @@ export class Budget {
   /** ⭐⭐ (coordinator ruling 2026-11-19) — THE BARS THIS RUN COVERS, set ONCE (the top-level `execute`): the
    *  array-operation ceiling becomes `arrayOperationsCeiling(floor, bars)`, unless the caller named it. A second call (a request's sub-run, a
    *  stand-in run handed the same budget) changes nothing. */
-  coverBars(bars) {
+  coverBars(chartBars, inside = 0) {
     if (this.coveredBars !== undefined) return
+    const bars = chartBars + inside
     this.coveredBars = bars
     if (!this.arrayOpsScale) return
+    if (inside > 0) this.limits = Object.freeze({ ...this.limits, ...Object.fromEntries(Object.entries(INSIDE_PER_BAR).map(([k, n]) => [k, Math.max(this.limits[k], n * bars)])) })
     const floor = this.limits.ARRAY_OPERATIONS
     this.floors = { ARRAY_OPERATIONS: floor }
     const ceiling = arrayOperationsCeiling(floor, bars)
