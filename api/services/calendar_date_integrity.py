@@ -276,10 +276,25 @@ def get_status(syms: list[str]) -> dict[str, dict]:
     return out
 
 
+#: What counts as a moved date, the Screener's own bounds (`screener/earnings_movement`, which measured them): one day is
+#: two feeds describing one report, and this many or more is the calendar going on to the next quarter.
+MOVE_MIN_DAYS, ROLLOVER_DAYS = 2, 45
+
+
+def _is_move(prev, cur) -> bool:
+    from datetime import date as _date
+    try:
+        gap = abs((_date.fromisoformat(str(cur)[:10]) - _date.fromisoformat(str(prev)[:10])).days)
+    except ValueError:
+        return False
+    return MOVE_MIN_DAYS <= gap < ROLLOVER_DAYS
+
+
 def get_moves(syms: list[str]) -> dict[str, dict]:
     """For the given syms, return { SYM: {from, to} } for any whose CURRENT
     stored date differs from a recorded prior — i.e. the date moved. Only rows
     whose move still points at the current belief are returned (prev_date set).
+    Every recorded change, a one-day one too (`prune_superseded` needs those).
     """
     if not syms:
         return {}
@@ -296,10 +311,15 @@ def get_moves(syms: list[str]) -> dict[str, dict]:
             up,
         ).fetchall()
         for r in rows:
-            # Only surface a real forward shift (both dates present, different).
             if r["prev_date"] and r["prev_date"] != r["report_date"]:
                 out[r["sym"]] = {"from": r["prev_date"], "to": r["report_date"]}
     return out
+
+
+def moves_to_show(syms: list[str]) -> dict[str, dict]:
+    """`get_moves`, only what a member should read as a moved report. 2026-12-24: 462 rows of January 2027 wore the
+    chip, 317 of them last quarter's date rolling to this one, and in the table it stands where "est." would."""
+    return {s: m for s, m in get_moves(syms).items() if _is_move(m["from"], m["to"])}
 
 
 def status() -> dict:

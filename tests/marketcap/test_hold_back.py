@@ -172,6 +172,65 @@ def test_only_failures_that_name_companies_are_held(pair, tmp_path):
         HB.named(v(["R"]), str(rep), None, new)
 
 
+def parity(rep, *found):
+    os.makedirs(rep / "cap_steps", exist_ok=True)
+    json.dump([{"ticker": t, "d0": "2025-12-12", "d1": "2026-04-14", "validator": None, "build": "PROVEN"} for t in found],
+              open(rep / "cap_steps" / "parity_disagreements.json", "w"))
+    return {"semantics": "X", "version_mismatches": [], "disagreements": len(found), "served_unproven": 0, "pass": False}
+
+
+def test_a_renamed_company_the_second_calculation_cannot_follow_is_held(pair, tmp_path):
+    """2026-12-25: PAPL became PTIV; gate N failed on that one company and nobody's numbers moved."""
+    n = parity(tmp_path, "BBB")
+    assert HB.named(v(["N"], N=n), str(tmp_path), None, pair[1]) == {2: ["N"]}
+    assert HB.named(v(["N", "HISTORY"], N=n), str(tmp_path), {"failing_ciks": [2, 3]}, pair[1]) == {2: ["HISTORY", "N"], 3: ["HISTORY"]}
+    n = parity(tmp_path, "BBB", "BBB", "CCC")                                       # two steps of one company
+    assert HB.named(v(["N"], N=n), str(tmp_path), None, pair[1]) == {2: ["N"], 3: ["N"]}
+
+
+def test_the_symbol_a_company_has_now_names_it_not_who_had_it_before(tmp_path):
+    new = build(tmp_path / "n.db", "MCAP_V1-20261009T000000Z", {1: ("AAA", caps(OLD), []), 2: ("BBB", caps(NEW), [])})
+    db = sqlite3.connect(new)
+    db.execute("INSERT INTO ticker_map VALUES ('BBB', 1, NULL, '2019-01-01', '2020-01-01', 'B', NULL, 0, NULL)")
+    db.commit()
+    db.close()
+    assert HB.named(v(["N"], N=parity(tmp_path, "BBB")), str(tmp_path), None, new) == {2: ["N"]}
+
+
+@pytest.mark.parametrize("why, change", [
+    ("another step rule", lambda n, rep: n.update(version_mismatches=[["AAA", "OLD"]])),
+    ("a served step nobody proved", lambda n, rep: n.update(served_unproven=1)),
+    ("the list is not the counted one", lambda n, rep: n.update(disagreements=2)),
+    ("no list", lambda n, rep: os.remove(rep / "cap_steps" / "parity_disagreements.json")),
+    ("half a list", lambda n, rep: open(rep / "cap_steps" / "parity_disagreements.json", "w").write("[")),
+    ("no step context", lambda n, rep: json.dump([{"ticker": "BBB", "issue": "no step_context recorded"}],
+                                                 open(rep / "cap_steps" / "parity_disagreements.json", "w"))),
+    ("nobody this build knows", lambda n, rep: n.update(parity(rep, "NOPE"))),
+    ("one it knows and one it does not", lambda n, rep: n.update(parity(rep, "BBB", "NOPE"))),
+    ("nobody at all", lambda n, rep: n.update(parity(rep))),
+])
+def test_a_parity_failure_that_is_not_about_one_company_is_no_release(pair, tmp_path, why, change):
+    n = parity(tmp_path, "BBB")
+    change(n, tmp_path)
+    with pytest.raises(HB.CannotHold):
+        HB.named(v(["N"], N=n), str(tmp_path), None, pair[1])
+
+
+def test_many_parity_failures_are_a_fault_of_the_calculation(tmp_path):
+    many = {i: (f"T{i}", caps(OLD), []) for i in range(1, 8)}
+    new = build(tmp_path / "n.db", "MCAP_V1-20261009T000000Z", many)
+    at_most = [f"T{i}" for i in range(1, HB.MAX_PARITY + 1)]
+    assert len(HB.named(v(["N"], N=parity(tmp_path, *at_most)), str(tmp_path), None, new)) == HB.MAX_PARITY == 5
+    with pytest.raises(HB.CannotHold, match="fault of the calculation"):
+        HB.named(v(["N"], N=parity(tmp_path, *at_most, "T6")), str(tmp_path), None, new)
+
+
+def test_the_parity_report_is_written_where_the_hold_reads_it():
+    import inspect
+    from api.services.marketcap import step_records as SR, validation as V
+    assert '"parity_disagreements.json"' in inspect.getsource(SR.main) and '"cap_steps"' in inspect.getsource(V)
+
+
 def test_who_took_a_held_companys_symbol_is_held_too(tmp_path):
     old = build(tmp_path / "o.db", "MCAP_V1-20261006T000000Z", GONE)
     new = build(tmp_path / "n.db", "MCAP_V1-20261009T000000Z",
@@ -266,6 +325,26 @@ def test_a_held_build_that_fails_or_cannot_be_made_publishes_nothing(root, tmp_p
     res = r.execute()
     assert res["state"] == "GATES_FAILED" and authority(root) == B0
     assert not [k for k in root["t"].list("") if "20261009" in k] if hasattr(root["t"], "list") else True
+
+
+def test_a_run_refused_under_an_older_rule_finishes_when_it_is_resumed(root, tmp_path, monkeypatch):  # noqa: F811
+    """2026-12-25: three hours of work stood behind one refusal. Resumed, only the hold and what follows it runs."""
+    r, seen = refresh(root, tmp_path)
+    named = HB.named
+
+    def refuse(*a):
+        raise HB.CannotHold("gates ['N'] do not name issuers")
+    monkeypatch.setattr(HB, "named", refuse)
+    assert r.execute()["state"] == "GATES_FAILED" and authority(root) == B0
+    monkeypatch.setattr(HB, "named", named)
+    seen.clear()
+    r._build = lambda log: pytest.fail("built again")
+    res = r.execute()
+    assert res["state"] == "PUBLISHED_NOT_ADVANCED", res
+    assert [s[1:] for s in seen] == [("reports_held", "held_seal", True)]
+    n = r.ledger.stage_done(r.run_id, "hold_back")
+    r._hold_back = lambda *a: pytest.fail("a hold that was composed is not composed again")
+    assert n["build_path"] and r.execute()["build_id"] == res["build_id"]
 
 
 def test_the_real_steps_take_the_held_builds_names():
