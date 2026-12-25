@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "(2026-12-23, rig set n capability-N288) a table's n/a on rows dated before the check's first bar, which the member's chart holds, is not sent back as a mostly blank table.",
+ "about": "(2026-12-23, rig set n capability-N288) a table's n/a on rows dated before the check's first bar, which the member's chart holds, is not sent back as a mostly blank table. (2026-12-25) A table that still reads n/a on a finding's worth of cells with its dates moved into the bars is not marked: a sizing table's shares under a stop on the wrong side are sent back as master sends them back.",
  "mutants": [
   {
    "id": "TD-1",
@@ -24,7 +24,7 @@
    "id": "TD-3",
    "mutant": "the moved run is not read: every dated table is marked",
    "file": "api/services/door_table_dates.py",
-   "from": "        if not isinstance(got, Mapping) or _mostly(got):",
+   "from": "        if not isinstance(got, Mapping) or int(got.get(\"blank\") or 0) >= _blank_floor():",
    "to": "        if not isinstance(got, Mapping):",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_dates.py",
    "expectRed": "CONTROL_blanks_that_are_not_the_dates"
@@ -37,6 +37,15 @@
    "to": "        if False:                      # ⭐⭐ (2026-12-23, set n N288) n/a dated before these bars",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_dates.py",
    "expectRed": "the_check_marks_the_record"
+  },
+  {
+   "id": "TD-5",
+   "mutant": "a table still n/a with its dates moved into the bars is marked because the move filled more cells than it left",
+   "file": "api/services/door_table_dates.py",
+   "from": " or int(got.get(\"blank\") or 0) >= _blank_floor():",
+   "to": " or _mostly(got):",
+   "rail": "python -m pytest tests/test_door_table_dates.py -q -p no:cacheprovider -k \"SIZING\"",
+   "expectRed": "failed"
   }
  ]
 }

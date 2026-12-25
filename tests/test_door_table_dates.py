@@ -148,3 +148,62 @@ def test_CONTROL_the_check_with_no_known_reach_hands_on_the_table_as_it_read(mon
     assert v.ran, v.skipped
     assert td.FACT not in v.facts
     assert [f.code for f in tb.mostly_blank(v.record)] == ["table-blank"]
+
+
+# ── (2026-12-25) a position-size table whose share and size cells read n/a is sent back, dates or no dates ───────────
+#: a sizing table of our own: the risk levels and the entry and stop in the first columns, the shares and the position
+#: size read from a stop above the close (a long with no valid stop), so those cells read n/a at the defaults
+SIZING = """indicator({ name: 'Sizing', pane: 'price',
+  inputs: { off: { type: 'float', default: 3, label: 'Stop offset' }__DATE__ },
+  outputs: { v: { type: 'value', label: 'Close' } },
+  compute(bar) {
+    const st = bar.state
+    if (__ENTRY_DAY__) st.px = bar.close
+    if (bar.isLast) {
+      const rows = [['Risk %', 'Risk $', 'Entry', 'Stop', 'Shares', 'Position']]
+      for (const r of [0.25, 0.5, 1]) {
+        const e = __ENTRY__, stop = e == null ? null : bar.close + bar.input.off
+        const n = e == null ? null : bar.size({ account: 100000, riskPct: r, stop })
+        rows.push([r.toFixed(2), String(1000 * r), e == null ? 'n/a' : e.toFixed(2), stop == null ? 'n/a' : stop.toFixed(2),
+                   n === null ? 'n/a' : String(n), n === null ? 'n/a' : '$' + (n * e).toFixed(0)])
+      }
+      bar.table('size', null, rows)
+    }
+    return { v: bar.close }
+  } })"""
+#: the entry is the last close: no date setting at all (and no risk-dollar column: as many numbers as n/a cells)
+UNDATED_SIZING = (SIZING.replace("__DATE__", "").replace("__ENTRY_DAY__", "false").replace("__ENTRY__", "bar.close")
+                  .replace("'Risk $', ", "").replace("String(1000 * r), ", ""))
+#: the entry is the close on a dated setting before the check's bars: moving the date fills the entry and stop cells,
+#: and the shares and position still read n/a for the stop
+DATED_SIZING = (SIZING.replace("__DATE__", ", entry: { type: 'date', default: '2019-03-01', label: 'Entry date' }")
+                .replace("__ENTRY_DAY__", "bar.session.day === bar.input.entry").replace("__ENTRY__", "st.px"))
+
+
+def test_SIZING_a_dated_table_whose_size_cells_stay_na_with_the_date_moved_is_still_sent_back():
+    run, record = _record(DATED_SIZING)
+    assert run["drawings"]["blank"] == {"table": "size", "values": 3, "blank": 12}
+    moved = _rerun(DATED_SIZING)({"entry": "2023-03-01"})["drawings"]["blank"]
+    assert moved == {"table": "size", "values": 9, "blank": 6}       # the move filled 6 cells; every size cell is n/a
+    out, fact = td.marked(record, run["meta"], BARS, "X", "D", _rerun(DATED_SIZING), reach=lambda: "2000-01-03")
+    assert (out, fact) == (record, None)
+    assert [f.code for f in tb.mostly_blank(out)] == ["table-blank"]
+
+
+def test_SIZING_the_check_sends_back_a_sizing_table_read_na_dated_or_not_as_master_does(monkeypatch):
+    monkeypatch.setattr(td, "chart_first_day", lambda sym, tf: "2000-01-03")    # the dated path is live
+    assert _record(UNDATED_SIZING)[0]["drawings"]["blank"] == {"table": "size", "values": 6, "blank": 6}
+    for source in (UNDATED_SIZING, DATED_SIZING):
+        v = sv._verify_js(source, "position size table for a long with the stop", {"sym": "AAPL", "tf": "D"},
+                          bars=list(BARS))
+        assert v.ran, v.skipped
+        assert td.FACT not in v.facts
+        assert [f.code for f in tb.mostly_blank(v.record)] == ["table-blank"]
+
+
+def test_SIZING_CONTROL_the_same_dated_table_with_a_valid_stop_is_marked_once_its_date_is_moved():
+    valid = DATED_SIZING.replace("bar.close + bar.input.off", "bar.close - bar.input.off")
+    run, record = _record(valid)
+    assert [f.code for f in tb.mostly_blank(record)] == ["table-blank"]   # n/a only for the date
+    out, fact = td.marked(record, run["meta"], BARS, "X", "D", _rerun(valid), reach=lambda: "2000-01-03")
+    assert fact and fact["blank_moved"] == 0 and tb.mostly_blank(out) == []

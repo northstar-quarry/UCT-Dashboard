@@ -11,10 +11,11 @@ few "for charts that load more history".
 
 The test is the build's own, with no model call: the run is made once more on the same bars with each `date` setting
 that lies before the check's first bar (and on or after the first bar the member's chart holds) moved forward by whole
-years into the bars read. Where that run's table is no longer mostly n/a, the blanks were the dates', and the record's
-table read is marked (`MARK`): `door_table_blanks` then makes no finding and says no sentence of it. A table that still
-reads n/a with its dates inside the bars is left exactly as it was (a stop on the wrong side of price, a symbol that
-truly has no value), and so is a date the member's chart does not reach either (a symbol listed after it).
+years into the bars read. Where that run's table has its values (fewer n/a cells than `door_table_blanks.MIN_BLANK`
+left), the blanks were the dates', and the record's table read is marked (`MARK`): `door_table_blanks` then makes no
+finding and says no sentence of it. A table that still reads n/a with its dates inside the bars is left exactly as it
+was (a stop on the wrong side of price, a symbol that truly has no value), even where the move filled more cells than
+it left, and so is a date the member's chart does not reach either (a symbol listed after it).
 
 Kill switch: `DOOR_TABLE_DATES=off`. Never raises.
 """
@@ -96,6 +97,12 @@ def chart_first_day(sym: Any, tf: Any) -> Optional[str]:
         return None
 
 
+def _blank_floor() -> int:
+    """The fewest n/a cells `door_table_blanks` calls a blank table (fewer is a gap)."""
+    from api.services import door_table_blanks
+    return door_table_blanks.MIN_BLANK
+
+
 def _mostly(read: Any) -> bool:
     from api.services import door_table_blanks
     return bool(door_table_blanks.mostly_blank({"drawings": {"blank": read}}))
@@ -125,8 +132,11 @@ def marked(record: Any, meta: Any, rows: Sequence[Mapping[str, Any]], sym: Any, 
         if not on_:
             return record, None
         got = (((run(on_) or {}).get("drawings") or {}).get("blank"))
-        if not isinstance(got, Mapping) or _mostly(got):
-            return record, None                        # still mostly n/a with its dates inside the bars: as it was
+        # still n/a with its dates inside the bars: as it was. ⭐⭐ (2026-12-25) the blanks are the dates' only when moving
+        # the dates fills them: cells that still read n/a (a sizing table's shares and size under a stop on the wrong
+        # side) are a blank of their own, even where the move filled more cells than it left ("mostly" no longer)
+        if not isinstance(got, Mapping) or int(got.get("blank") or 0) >= _blank_floor():
+            return record, None
         fact = {"first": first, "moved": len(on_), "blank": int(read.get("blank") or 0),
                 "blank_moved": int(got.get("blank") or 0), "values_moved": int(got.get("values") or 0)}
         out = copy.deepcopy(dict(record))
