@@ -54,20 +54,21 @@ export const BLOCK_RUNS_GUARD = 'pine:block'
  * that whenever the `if` skips a bar and runs again, which a price condition always does (the
  * studio's probe: `if close > close[1]` / `avgUp := ta.sma(volume, 10)`, refused `pine:block`).
  *
- * ⭐ THIS SENTENCE IS `firstRunAfterSkip` IN WORDS: a block is refused when it RUNS on a bar after a
- * bar it SKIPPED, so it is admitted when it runs on every bar from the first and, at most, stops for
- * good. The assistant reference copies it from here (`supportLoop/assistantPineReference.js`,
+ * ⭐ ENGINE 154 — such a script is offered to the per-bar run (`blockRunsGateReadsBars`), which counts a call over its block's own
+ * runs (`hist-check-41`, `-456`, `-601`); this gate is what is left when the run cannot say the bars before the chart change nothing
+ * (`runtime/startFreeProof.js`). The assistant reference copies it from here (`supportLoop/assistantPineReference.js`,
  * `capabilityWords`) and the server prints that copy (`pine_authoring.capability_words`); nothing
  * restates it. `__tests__/e96BlockRunsWords.test.js` runs the gate on each shape the sentence
  * names, and the generator test runs the studio's two probes through the member's own path.
  */
-export const BLOCK_RUNS_ADMITS = 'a `ta.*` call inside a block (an `if`, a `switch` arm, a `?:` arm) only where '
-  + 'that block runs on every bar from the chart\'s first bar until, at most, it stops for good: the arms of a '
-  + '`switch` (or an `if`) over a setting, where the chosen arm runs on every bar and the others on none (for '
-  + 'example `ma = switch kind` with `"EMA" => ta.ema(close, len)` and `=> ta.sma(close, len)` arms, `kind` an '
-  + '`input.string`). A block that skips a bar and runs again later, as an `if` on a price condition such as '
-  + `\`if close > close[1]\` does, is refused by name (\`${BLOCK_RUNS_GUARD}\`): its call would see only the bars `
-  + 'its block ran on'
+export const BLOCK_RUNS_ADMITS = 'a `ta.*` call inside a block (an `if`, a `switch` arm, a `?:` arm) or a loop. A block '
+  + 'that skips a bar and runs again later, as `if close > close[1]` does, counts its call over its own runs, as '
+  + 'TradingView does: `ta.sma(close, 10)` there is the mean of the last ten bars the block ran on. It is drawn on '
+  + 'daily and longer charts that begin at the listing; on other charts only where the bars before the chart cannot '
+  + `change it, else the plot is withheld by name (\`${BLOCK_RUNS_GUARD}\`). To average over every bar, call it above the `
+  + 'block. The arms of a `switch` (or an `if`) over a setting are drawn on every chart (`ma = switch kind` with '
+  + '`"EMA" => ta.ema(close, len)`, `kind` an `input.string`). In a `for` loop a call keeps one value a bar; '
+  + '`ta.rising`, `ta.falling`, `ta.valuewhen` and the `ta.percentile_*` calls count every pass. `ta.sar` inside a block is refused'
 
 const stampOf = (def) => {
   const br = def && def.meta && def.meta.blockRuns

@@ -52,7 +52,7 @@ import { warmRuntimeLane, runtimeLaneWarmAsks } from '../../engine/runtime/runti
  *  (`engine/__tests__/memberPaneGate.test.js`). */
 export { warmRuntimeLane, runtimeLaneWarmAsks }
 // ⭐⭐ RT5 — a runtime document may draw its OWN objects (`runtimeObjectsDoor.js`).
-import { runtimeOwnObjectsOf, valueBuildDefersToDrawing } from './runtimeObjectsDoor'
+import { runtimeOwnObjectsOf } from './runtimeObjectsDoor'
 import { runtimeFamilyLedger, FAMILY_WORDS } from './runtimeFamilyLedger'
 // ⭐⭐ ENGINE 53 — ONE row pairing for both lanes (the runtime document and the run half).
 import { pairRunRows } from './runRowPairing'
@@ -3252,7 +3252,9 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     const r = probe.refusal || {}
     // RT5: a drawing the value build cannot hold is the drawing build's to explain.
     // ⭐ W3W4-D2 — and `runtime:no-output`: a script that only draws has no output in the value build.
-    if (valueBuildDefersToDrawing(r.guard) && own.guard) return decline(own.guard, own.why)
+    // ⭐⭐ ENGINE 154 — and any other: with the drawings built and refused, that build's reason is the script's. ⚰️ The build without
+    // them stops at the first line that touches a drawing (`pivot.ln.set_xy1(…)`), so scripts were told of a line that runs.
+    if (own.guard) return decline(own.guard, own.why, Number.isInteger(own.line) ? own.line : null)
     // ⭐ ENGINE 130 — a request in a function this call hands a value not fixed for the whole run: the call, by name
     if (/^runtime:request/.test(String(r.guard)) && probe.requestParamsUnfixed) {
       return decline(r.guard, unfixedRequestSentence(probe.requestParamsUnfixed))

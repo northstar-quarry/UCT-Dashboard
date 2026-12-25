@@ -119,7 +119,8 @@ import { canonicalZone, dateStringMs, INSTANT_FIELDS, constantZoneOffsetMin, PIC
 import { ARRAY_FNS, producesArray, producesMap, isVoid, argKind, DOOR_GATED_ARRAY, CALL_SITE_RUNS, ALERT_EMIT } from '../runtime/collections.js'
 import { MAP_TYPE_SEP, MAP_ANSWER_READ } from '../runtime/maps.js'
 import { COLLECTION_RESULT } from '../runtime/collectionResults.js'
-import { overloadsByKind } from './pineOverloads.js'
+import { asWritten, overloadsByKind, ownMethodsBesideBuiltins } from './pineOverloads.js'
+import { withoutFixedVars } from './pineFixedVars.js'
 // ⭐ Pine's method form, and it decides no legality — see `ufcs.js`. The rewrite
 // hands `array.push` / `table.cell` to the rosters this file already consults,
 // so a method-form call is admitted or refused by the same table, with the same
@@ -1929,6 +1930,12 @@ export function __namedRequestFollowOffForTests(off) { _namedRequestFollowOff = 
 let _otherSymbolColumnDeclineOff = false
 export function __otherSymbolColumnDeclineOffForTests(off) { _otherSymbolColumnDeclineOff = !!off }
 
+/** How many arguments a list's own member of this name takes, the list counted; null where another family has one of that name too. */
+const listMemberTakes = (name) => {
+  const spec = Object.hasOwn(ARRAY_FNS, `array.${name}`) ? ARRAY_FNS[`array.${name}`] : null
+  if (!spec || Object.hasOwn(ARRAY_FNS, `matrix.${name}`) || Object.hasOwn(ARRAY_FNS, `map.${name}`)) return null
+  return { least: spec.minArgs === undefined ? spec.args.length : spec.minArgs, most: spec.maxArgs === undefined ? spec.args.length : spec.maxArgs }
+}
 export function buildRuntimeIr(source, opts = {}) {
   const holder = { link: null }
   let built = buildRuntimeIrLinked(source, opts, holder)
@@ -1963,6 +1970,9 @@ export function buildRuntimeIr(source, opts = {}) {
       built = { ...built, brokerDeclined: { guard: (viaBroker.refusal && viaBroker.refusal.guard) || 'runtime:strategy-option',
         message: (viaBroker.refusal && viaBroker.refusal.message) || '' } }
     }
+  }
+  if (built && built.refusal && built.refusal.message && asWritten(built.refusal.message) !== built.refusal.message) {
+    built = { ...built, refusal: { ...built.refusal, message: asWritten(built.refusal.message) } }
   }
   const link = holder.link
   // ⭐⭐ L1 — present only when a library was linked, so every other result is
@@ -2529,7 +2539,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // ⭐⭐ (2026-12-23) a value nothing reads is never computed, as TradingView compiles it (`pineUnread.js`)
   if (!atObjectDoor) stmts = withoutInputActive(stmts)
   // ⭐⭐ ENGINE 153 — two functions of one name, told apart by the kinds of value a call hands them (`pineOverloads.js`)
-  if (!atObjectDoor) stmts = overloadsByKind(stmts)
+  if (!atObjectDoor) stmts = overloadsByKind(ownMethodsBesideBuiltins(withoutFixedVars(stmts), listMemberTakes), listMemberTakes)
   if (!atObjectDoor && !opts.exprTypeProbe) stmts = withoutUnread(stmts, version)
   // ⭐⭐ ENGINE 145 — nor is a change to a list that no later line reads made (`pineUnseenChange.js`)
   if (!atObjectDoor && !opts.exprTypeProbe) stmts = withoutUnseenChanges(stmts, version)
@@ -2780,6 +2790,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (!fits) return 'plain'
     return (plainHeads.get(name) || []).every((h) => { const t = methodRecvTyOf(h); return t && !tyCompatible(t, firstTy) }) ? 'method' : null
   }
+  /** The word (`int`, `float`) all the declarations of `name` taking this receiver type are written with, or null where they differ:
+   *  one word, and nothing but the number of arguments is left to tell them apart (ENGINE 154). */
+  const oneNumberWord = (name, sig) => {
+    const wordIn = (t) => (!t ? null : t.kind === 'num' ? numWordOf(t) : wordIn(t.elem || null))
+    const words = new Set(methodSigsOf(name).filter((t) => t && tyKey(t) === tyKey(sig)).map(wordIn))
+    return words.size === 1 ? [...words][0] : null
+  }
   /** An overload's own function name: the method name and its receiver type's key, and, where one
    *  receiver type has several declarations told apart by count, that declaration's count range. */
   const overloadFnName = (name, ty, arity = null) => (arity
@@ -2869,7 +2886,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     const exact = sigs.findIndex((t) => tyKey(t) === tyKey(recvTy))
     const chosen = (sig) => {
-      if (!tyHasNumber(sig) && sameTyByArity(name, tyKey(sig))) {
+      if ((!tyHasNumber(sig) || (!atObjectDoor && oneNumberWord(name, sig))) && sameTyByArity(name, tyKey(sig))) {
         // ⭐ coverage-b 4c — one receiver type, several declarations: the argument count picks
         const ar = methodAritiesOf(name)
         const k = sigs.findIndex((t, i) => tyKey(t) === tyKey(sig) && argc !== null && ar[i].lo <= argc && argc <= ar[i].hi)
@@ -6171,6 +6188,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const needsRuntime = (node, scope) => {
     if (!node || typeof node !== 'object') return false
     if (node.type === 'name' && enumDecls.size && !atObjectDoor && scope.lookup(node.name) === null && boundToEnum(node.name, scope)) return true
+    // ⭐ ENGINE 154 — a drawing family's live list is the run's: `ta.change(line.all.size())`, `ta.sma(label.all.size(), 5)`
+    if (node.type === 'name' && !atObjectDoor && objectAllName(node)) return true
     // ⭐ engine 83 (WS-C M5) — a constant offset past the columnar lane's lookback cap is read here
     if (node.type === 'offset' && constantOffsetPastLookbackCap(node, scope)) return true
     // ⭐⭐ RS RATING L12 PR 2 (U-DAILY) — A DAILY READ ABOVE AN INTRADAY CHART IS THE RUN'S REQUEST, NEVER A

@@ -1,0 +1,12 @@
+//@version=5
+indicator("Hist Check 612", overlay = false, max_lines_count = 100, max_labels_count = 100)
+k(float x) => x * 0 + 1.0
+k(bool x) => x ? 2.0 : 3.0
+k(string x) => 4.0
+h(y) =>
+    v = k(y)
+    v + 1
+h2(y) => h(y) * 10
+plot(h2(close), "a1")
+plot(h2("t" + str.tostring(bar_index)), "a2")
+plot(h2(close > open), "a3")

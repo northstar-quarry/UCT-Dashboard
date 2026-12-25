@@ -33397,6 +33397,10 @@ function translatePineResult(source, opts = {}) {
       consumeMutators(ctx, stmt.body)
       try {
         if (!nameTok || !params) {
+          // ⚰️ ENGINE 154 — a definition this lane cannot read is still a definition: `k(int[] x) => 1` above `k(string x) => 3` left
+          // the second one answering every call, so `plot(k(ids))` drew 3 (`hist-check-610` w, `-615` cnt).
+          if (nameTok && definedFunctions.has(nameTok.value)) env.delete(nameTok.value)
+          if (nameTok) definedFunctions.add(nameTok.value)
           throw new PineRefusal('pine:function-def', REFUSALS['pine:function-def'], locate(toks[arrow]))
         }
         if (definedFunctions.has(nameTok.value)) {
