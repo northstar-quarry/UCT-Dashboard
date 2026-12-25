@@ -41,7 +41,6 @@ const v4 = (...l) => ['//@version=4', 'study("t")', ...l].join(NL)
 const build = (src, bars = BARS, extra = {}) => buildRuntimeIr(src, { bars, inputs: {}, pane: true, objectTrees: [], ...extra })
 /** Build, lower from the listing, run. `{refusal}`, `{stop}` (the run's own error) or `{out}`. */
 /** no reading shows what a session VWAP does on an INTRADAY chart whose block skips bars, so there the region is CHECKED */
-const MIN5 = { basePeriod: '5', tf: '5' }
 function run(src, bars = BARS, listing = true, extra = {}) {
   const b = build(src, bars, extra)
   if (!b.ok) return { refusal: b.refusal }
@@ -186,23 +185,23 @@ describe('S3 — a region holding history is drawn while it has run on every bar
     expect(mismatches(r.out[1], r.out[3])).toBe(0)
   })
 
-  // ⭐ (engine 133) the specimen was `ta.highest`, served per run now; `ta.vwap(source)` has no captured rule for skipped bars
+  // ⭐ (engine 133) the specimen was `ta.highest`, then `ta.vwap(source)`, both served per run now; `ta.rci` has no captured rule for skipped bars
   it('an `if` that skips: the run stops BY NAME at the first run after a skip, naming the call, its line and both bars', () => {
-    const r = run(v6('float a = na', 'if close > open', '    a := ta.vwap(hlc3)', 'plot(a)'), BARS, true, MIN5)
+    const r = run(v6('float a = na', 'if close > open', '    a := ta.rci(close, 5)', 'plot(a)'))
     expect(r.refusal).toBeUndefined()
     expect(r.stop).toBeInstanceOf(CallSiteRunsStop)
     expect(r.stop.guard).toBe(CALL_SITE_RUNS_GUARD)
     const hit = firstSkip(UP)
     expect(r.stop.skippedBar).toBe(hit.skipped)
     expect(r.stop.bar).toBe(hit.bar)
-    expect(r.stop.message).toContain('`ta.vwap` (line 5)')
+    expect(r.stop.message).toContain('`ta.rci` (line 5)')
     expect(r.stop.message).toContain(`skips bar ${hit.skipped} and runs again on bar ${hit.bar}`)
     // the member door's build accepts it: the stop is the run's, on the chart that skips
-    expect(probeRuntimeProgram(v6('float a = na', 'if close > open', '    a := ta.vwap(hlc3)', 'plot(a)')).ok).toBe(true)
+    expect(probeRuntimeProgram(v6('float a = na', 'if close > open', '    a := ta.rci(close, 5)', 'plot(a)')).ok).toBe(true)
   })
 
   it('a region whose first run is not the first bar stops too (its history would miss the bars before it)', () => {
-    const r = run(v6('float a = na', 'if bar_index >= 3', '    a := ta.vwap(hlc3)', 'plot(a)'), BARS, true, MIN5)
+    const r = run(v6('float a = na', 'if bar_index >= 3', '    a := ta.rci(close, 5)', 'plot(a)'))
     expect(r.stop && r.stop.skippedBar).toBe(0)
     expect(r.stop.bar).toBe(3)
   })
@@ -235,10 +234,10 @@ describe('S3 — a region holding history is drawn while it has run on every bar
       const ok = run(mk('a = bar_index >= 0 ? ta.highest(high, 5) : na', 'plot(a)', 'plot(ta.highest(high, 5))'))
       expect(ok.stop).toBeUndefined()
       expect(mismatches(ok.out[0], ok.out[1])).toBe(0)
-      const stop = run(mk('a = close > open ? ta.vwap(hlc3) : na', 'plot(a)'), BARS, true, MIN5)
+      const stop = run(mk('a = close > open ? ta.rci(close, 5) : na', 'plot(a)'))
       expect(stop.stop && stop.stop.guard).toBe(R4)
       expect(stop.stop.message).toMatch(/one arm of `\?:`/)
-      expect(stop.stop.message).toContain('`ta.vwap` (line 3)')   // the stop names the call
+      expect(stop.stop.message).toContain('`ta.rci` (line 3)')   // the stop names the call
     }
     // ⭐ 2026-12-12: the v5 arm is captured too (`vw-cond-builtins-v5`), so `ta.sma` is per call site in both
     expect(run(v5('a = close > open ? ta.sma(close, 5) : close', 'plot(a)')).stop).toBeUndefined()

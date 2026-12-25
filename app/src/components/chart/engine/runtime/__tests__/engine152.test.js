@@ -88,11 +88,13 @@ describe('a list no line changes, a name no line writes again', () => {
     ['a symbol kept in a `var`, looking ahead', 'var string S = syminfo.tickerid\nplot(request.security(S, "W", close[1], lookahead = barmerge.lookahead_on))',
       `plot(${ask('W', 'close[1]', ', lookahead = barmerge.lookahead_on')})`],
   ])
-  it('CONTROL: a list pushed to, named twice or written again is a value of the run', () => {
-    for (const more of ['tfs.push("D")', 'tfs.set(1, "D")', 'two = tfs\ntwo.set(1, "D")', 'array.reverse(tfs)', 'if close > open\n    tfs := array.from("D", "D")']) {
-      expect(refusal(`${L}${more}\n${g('tfs.get(1)')}`), more).not.toBeNull()
+  // (⚰️ refused until engine 154: the request is one for each text the list can hold, picked on the bar. `requestChoices.js`)
+  it('CONTROL: a list pushed to, named twice or written again is read as it stands on the bar', () => {
+    const settledBars = (body) => drawn(body).slice(0, -1)
+    for (const [more, code] of [['tfs.push("D")', 'M'], ['tfs.set(1, "D")', 'D'], ['two = tfs\ntwo.set(1, "D")', 'D'], ['array.reverse(tfs)', 'W']]) {
+      expect(settledBars(`${L}${more}\n${g('tfs.get(1)')}`), more).toEqual(settledBars(`plot(${ask(code, 'high')})`))
     }
-    expect(refusal(`${L}${g('tfs.get(2)')}`)).not.toBeNull()
+    expect(() => drawn(`${L}${g('tfs.get(2)')}`)).toThrow(/index 2 is outside an array of 2/)
   })
   it('CONTROL: a symbol no reader can answer is still asked for by its name: the script draws its other lines', () => {
     expect(refusal('var string S = "US10Y"\nplot(request.security(S, timeframe.period, close))\nplot(close)')).toBeNull()

@@ -11197,6 +11197,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     } catch { return null } finally { [owner, settledReadAt, readingAhead] = was }
   }
   let requestChoicesMade = null
+  const answersFor = (node) => {
+    try {
+      const reader = makeTargetReader()
+      return !!reader.requestTargetOf(node) && !reader.otherSymbolStaticDeclineOf(node)
+    } catch { return false }
+  }
   const requestAmong = (node, sym, tf, scope) => {
     const v = versionAt(node.tok, pineVersion)
     if (!sym || !tf || v < 6) return null
@@ -11204,7 +11210,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       fieldsOf: (type) => (udtTypes.has(type) ? (udtTypes.get(type).fields || []).map((f) => ({ name: f.name, otherwise: f.def })) : null),
       settled: (test) => { try { const t = settledTestOf(test, root, 0); return t === null ? null : t !== 0 } catch { return null } },
       textOf: (n) => { try { const c = constantArgOf(n, root); return typeof c.text === 'string' ? c.text : null } catch { return null } },
-      answerOf: oneTimeframe })
+      answerOf: oneTimeframe, elementOf: (n) => fixedElementOf(n, root) })
     const { choicesOf, varies } = requestChoicesMade
     const picked = [sym, tf].map((n) => varies(n))
     if (!picked.some(Boolean)) return null
@@ -11216,11 +11222,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (argAt.some((k) => k < 0)) return null
     const same = (a, b) => ({ type: 'binary', op: '==', left: a, right: b, tok: node.tok })
     const all = each[0].flatMap((s) => each[1].map((t) => [s, t]))
-    return all.map(([s, t]) => {
+    const made = all.map(([s, t]) => {
       const tests = [moving[0] && each[0].length > 1 ? same(sym, s) : null, moving[1] && each[1].length > 1 ? same(tf, t) : null].filter(Boolean)
       return { yes: { ...node, args: node.args.map((a, i) => (i === argAt[0] ? { ...a, value: s } : i === argAt[1] ? { ...a, value: t } : a)) },
         test: tests.length > 1 ? { type: 'binary', op: 'and', left: tests[0], right: tests[1], tok: node.tok } : tests[0] }
     })
+    // (one text for the whole run, and no reader answers it: asked for by its name below, where only its own lines are left empty)
+    return made.length === 1 && !answersFor(made[0].yes) ? null : made
   }
   const admitRequest = (node0, scope, callerOpts) => {
     const list = (callerOpts && callerOpts.list) || null
@@ -11237,12 +11245,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }) }
     // ⛔ and only where that is a request the reader can answer: `US10Y` or a spread put in the name's place refused the whole script,
     // where the name itself is asked for at the bind and leaves its own lines empty
-    const node = node2 !== node1 && node2.args.some((x, i) => x !== node1.args[i]) && (() => {
-      try {
-        const reader = makeTargetReader()
-        return !!reader.requestTargetOf(node2) && !reader.otherSymbolStaticDeclineOf(node2)
-      } catch { return false }
-    })() ? node2 : node1
+    const node = node2 !== node1 && node2.args.some((x, i) => x !== node1.args[i]) && answersFor(node2) ? node2 : node1
     const at = locate(node.tok)
     requestTokAt = node.tok && Number.isFinite(node.tok.index) ? node.tok.index : -1
     const positional = node.args.filter((x) => !x || !x.name)
@@ -12658,6 +12661,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // ⭐ A1 — a value its call site passes per bar folds to nothing
       if (fs.series !== null) return null
     }
+    if (readsHidden(n, scope)) return null
     return foldedWhole(n, scope) || foldedByParts(n, scope)
   }
   /** ⭐⭐ ENGINE 153 — A NUMBER SETTLED BEFORE BAR 0 THAT DOES NOT FOLD AS ONE EXPRESSION, worked out part by part: the arm a settled test
@@ -12920,6 +12924,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     // ⭐⭐ W4-T2 — a `simple` root name is its value at this read (`simpleValueOf`).
     e = simpleValueOf(e, scope)
+    if (readsHidden(e, scope)) {   // (engine 154: the block's own name, read as the bar runs)
+      note('runtime:history-dynamic-offset')
+      throw new RuntimeRefusal('runtime:history-dynamic-offset', what || 'a value of the block it is read in sizes this before bar 0', at)
+    }
     // ⭐⭐ THE CONSTANT IS READ OFF THE CANONICAL TREE, NOT OFF AN EVALUATION.
     //
     // ⚰️ The first draft interpreted the expression and asked whether the result
@@ -24248,6 +24256,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const bound = env.get(n.name)
     return !bound ? n.name : bound.kind === 'expr' && !bound.frame ? settledConstantOf(bound.node, scope, depth + 1) : null
   }
+  /** ⚰️ ENGINE 154 — a name of the main program whose value is known before the run (`n = 20`, `S = "0930-1000"`), HIDDEN where it is read by
+   *  a slot of the block: a tuple's (`[n, k] = g()`), a loop's counter. `ta.sma(close, n)` there took the outer 20 with nothing said. */
+  const hiddenHere = (name, scope) => {
+    const known = scope ? env.get(name) : undefined
+    return !!known && known.frame !== true && root.lookup(name) === null && scope.lookup(name) !== null
+  }
+  const readsHidden = (x, scope, d = 0) => !!x && typeof x === 'object' && d <= 64 && (Array.isArray(x) ? x.some((y) => readsHidden(y, scope, d + 1))
+    : (x.type === 'name' && hiddenHere(x.name, scope)) || Object.entries(x).some(([k, v]) => k !== 'tok' && readsHidden(v, scope, d + 1)))
   const constantArgOf = (e, scope) => {
     if (!e) return { value: null }
     let n = e
@@ -24285,6 +24301,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     // ⭐ engine 135 — a name the main program settles before bar 0 (`var int FAST = 5`; `len` a preset chooses)
     n = simpleValueOf(n, scope)
+    if (readsHidden(n, scope)) return { value: null }
     // ⭐⭐ W4 T3 — the chart's own timeframe is fixed for the call site too: it is the chart's, the
     // same on every bar of the run (`ownTimeframeNameOf`). It is NOT a text (its spelling is the
     // chart's, read where the clock is read), so it travels as its own field.
@@ -24420,7 +24437,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // ⛔ `env` holds only what the script binds ONCE: a name it reassigns, a
       // `var` and a frame's own names are slots and are not here, so none of them
       // reads as fixed (`vendorHarness.c47SimpleSwitch`: the reassigned `pick`).
-      const bound = env.get(node.name)
+      const bound = hiddenHere(node.name, scope) ? undefined : env.get(node.name)
       // (engine 153: `inside(sess) =>` handed the script's own `sess` is that one, never itself)
       const itself = !!bound && bound.kind === 'expr' && bound.frame === true && !!bound.node && bound.node.type === 'name' && bound.node.name === node.name
       if (bound && !itself) return bound.kind === 'expr' ? fixedTextOf(bound.node, scope, depth + 1) : null

@@ -14,7 +14,11 @@ export function withoutFixedVars(stmts) {
   const note = (list) => {
     for (const st of list || []) {
       const h = [...(st.header || []), ...(st.body || [])]
-      h.forEach((t, i) => { if (t.kind === 'ident' && h[i + 1] && h[i + 1].kind === 'punct' && /^([-+*/%]|:)=$/.test(h[i + 1].value)) written.add(t.value) })
+      h.forEach((t, i) => {
+        // (a symbol kept in a `var` that no reader answers leaves only its own lines empty, where the same text written out stops the script)
+        if (t.kind === 'ident' && isP(h[i - 1], '(') && h[i - 2] && /(^|\.)security(_lower_tf)?$/.test(String(h[i - 2].value))) written.add(t.value)
+        if (t.kind === 'ident' && h[i + 1] && h[i + 1].kind === 'punct' && /^([-+*/%]|:)=$/.test(h[i + 1].value)) written.add(t.value)
+      })
       note(st.sub)
     }
   }
