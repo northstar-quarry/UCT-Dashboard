@@ -89,6 +89,43 @@ describe('VWAP', () => {
     same(ours({ v: "bar.ta.vwap('hlc3', 'W')" }, DAILY).v, brute(DAILY, monday), "daily 'W'")
     same(ours({ v: "bar.ta.vwap('hlc3', 'M')" }, DAILY).v, brute(DAILY, (b) => b.t.slice(0, 7)), "daily 'M'")
   })
+  // three New York days of extended-hours bars, 04:00 to 19:55: 2026-03-02 .. 03-04 (EST, 04:00 is 09:00 UTC)
+  const ethBars = (step, seed) => { const per = (16 * 60) / step; return walkBars(3 * per, (i) => Date.UTC(2026, 2, 2 + Math.floor(i / per), 9, step * (i % per)) / 1000, seed) }
+  const nyMinute = (b) => { const d = new Date(b.t * 1000 - 5 * 3600000); return d.getUTCHours() * 60 + d.getUTCMinutes() }
+  /** The running VWAP and its deviation over the bars `inside` says, summed again each New York day. */
+  const daily = (bars, inside) => { let day = null, pv = 0, vv = 0, ppv = 0
+    return bars.map((b) => { if (!inside(b)) return { v: null, dev: null }
+      if (NY_DAY(b) !== day) { day = NY_DAY(b); pv = 0; vv = 0; ppv = 0 }
+      const p = (b.h + b.l + b.c) / 3; pv += p * b.v; vv += b.v; ppv += p * p * b.v
+      return { v: pv / vv, dev: Math.sqrt(Math.max(0, ppv / vv - (pv / vv) ** 2)) } }) }
+  const exactly = (got, want, what) => { const bad = got.map((v, i) => [i, v, want[i]]).filter(([, v, w]) => !near(v, w)); expect(bad.slice(0, 5), what).toEqual([]); expect(want.filter((v) => v !== null).length).toBeGreaterThan(15) }
+  it("⭐ 'RTH' restarts at the 09:30 open and has no value outside the regular session; 'D' still starts at 04:00", () => {
+    const bars = ethBars(5, 13)
+    const o = ours({ v: "bar.ta.vwap('hlc3', 'RTH')", u: "bar.ta.vwapBands('hlc3', 'RTH', 2).upper", l: "bar.ta.vwapBands('hlc3', 'RTH', 2).lower", d: "bar.ta.vwap('hlc3', 'D')" }, bars)
+    const want = daily(bars, (b) => nyMinute(b) >= 570 && nyMinute(b) < 960)
+    exactly(o.v, want.map((w) => w.v), 'vwap RTH')
+    exactly(o.u, want.map((w) => (w.v === null ? null : w.v + 2 * w.dev)), 'upper band')
+    exactly(o.l, want.map((w) => (w.v === null ? null : w.v - 2 * w.dev)), 'lower band')
+    exactly(o.d, daily(bars, () => true).map((w) => w.v), "'D' from 04:00")
+    // the open itself: bar 66 is 09:30, its VWAP is its own typical price; 09:25 and 16:00 have none
+    expect([65, 66, 143, 144].map((i) => [nyMinute(bars[i]), o.v[i] !== null])).toEqual([[565, false], [570, true], [955, true], [960, false]])
+    expect(o.v[66]).toBeCloseTo((bars[66].h + bars[66].l + bars[66].c) / 3, 9)
+    expect(Math.abs(o.d[66] - o.v[66])).toBeGreaterThan(0.01)       // CONTROL: the two anchors are two lines
+  })
+  it("'RTH' where no bar starts at 09:30: the bar that holds the open, or the day's first regular bar when that one is missing", () => {
+    const hourly = ethBars(60, 17)
+    exactly(ours({ v: "bar.ta.vwap('hlc3', 'RTH')" }, hourly).v, daily(hourly, (b) => nyMinute(b) >= 540 && nyMinute(b) < 960).map((w) => w.v), 'hourly, from the 09:00 bar')
+    const late = ethBars(5, 19).filter((b) => nyMinute(b) < 560 || nyMinute(b) >= 600)
+    exactly(ours({ v: "bar.ta.vwap('hlc3', 'RTH')" }, late).v, daily(late, (b) => nyMinute(b) >= 600 && nyMinute(b) < 960).map((w) => w.v), 'no bar from 09:20 to 09:55')
+  })
+  it("'RTH' on a regular-hours chart is 'D'; on daily bars each bar is its own; a series a script named 'RTH' stays that series", () => {
+    const o = ours({ r: "bar.ta.vwap('hlc3', 'RTH')", d: "bar.ta.vwap('hlc3', 'D')" }, INTRA)
+    expect(o.r).toEqual(o.d)
+    expect(ours({ r: "bar.ta.vwap('close', 'RTH')" }, DAILY.slice(0, 40)).r.every((v, i) => near(v, DAILY[i].c))).toBe(true)
+    const own = ours({ a: "bar.ta.vwap('hlc3', 'RTH')", b: "bar.ta.vwap('hlc3', 'ev')" }, DAILY, `${EVENT_JS}; bar.set('RTH', bar.past('ev', 0))`)
+    expect(own.a.filter((v) => v !== null).length).toBeGreaterThan(100)
+    expect(own.a).toEqual(own.b)
+  })
   it('avwap(index) sums from the anchor bar, even when the anchor is found later', () => {
     const want = DAILY.map((_, i) => { if (i < 40) return null; let pv = 0, vv = 0; for (let k = 40; k <= i; k++) { const b = DAILY[k]; pv += ((b.h + b.l + b.c) / 3) * b.v; vv += b.v } return pv / vv })
     // asked first on bar 60, about bar 40
