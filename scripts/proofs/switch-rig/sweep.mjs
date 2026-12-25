@@ -34,6 +34,11 @@
 //     --isolate M     browser (default) | account (the PC rig's way: the board is written to the account and restored)
 //     --profile DIR   the browser's user-data-dir (kept; default: a throwaway one, removed at the end)
 //     --headless 0|1  (default 1 off Windows) off-screen Chrome; --chrome-version X.Y.Z.W names it in the user agent
+//     --surfaces L    charts (default) and/or range: the PC rig's range board (2026-12-24, rig-ab.yml `mix: all`): a list
+//                     click, two range presets (trigger `range`), then a date typed into the go-to-date box (trigger `date`)
+//                     and every pane SEEN back at the present before the next click (`click-wide`); every other one a
+//                     timeframe press. Its code is the PC rig's (rig-coverage sweep.mjs STAGE.range), line for line.
+//     --share K=N[,K=N]  tickers a surface takes per round (default charts 320, range 10): the surfaces take turns
 //   A file named STOP in --out, or SIGTERM / Ctrl-C, stops it cleanly.
 // Sign-in: BENCH_EMAIL / BENCH_PASSWORD from the environment (speed-rig/launch.mjs: never printed, the session signed out
 // by close()). ⛔ The repo is PUBLIC: every line printed and every file written passes scrub() (isolate.mjs), and only
@@ -45,7 +50,7 @@ import os from 'node:os'
 import { BASE, browserVersion, chromeBinary, sleep, startApp } from '../speed-rig/launch.mjs'
 import { chromeFileVersion, chromeUserAgent, chromeVersionOf, headlessArgs, installNet, makeScrub, rigToken } from './isolate.mjs'
 import { paceLine, paceOf, typeAt } from './pace.mjs'
-import { probeLine, probeStretches, bodyLine, bodyTimes, clockError, clockLine, answerFacts, answersOf, markUnreliable, tickersLine, unreliableWhy, packsFile, LONG_WATCH_MS, STAGED_RULES, asksThePast, deepLine, drawPlan, failLines, freshLedger, invisibleLines, judge, loadLedger, netOf, noteLedger, packOf, rng, roundingLines, shuffle, splitLines, summaryText, wantsNet, lostOrShifted } from './lib.mjs'
+import { probeLine, probeStretches, bodyLine, bodyTimes, clockError, clockLine, answerFacts, answersOf, markUnreliable, tickersLine, unreliableWhy, packsFile, LONG_WATCH_MS, STAGED_RULES, asksThePast, deepLine, drawPlan, atDate, atPresent, failLines, freshLedger, invisibleLines, judge, loadLedger, netOf, noteLedger, packOf, rng, roundingLines, shuffle, splitLines, summaryText, wantsNet, lostOrShifted } from './lib.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 // ── THE SCRUB: every line printed and every file written passes through it
@@ -60,7 +65,7 @@ for (let i = 2, v = process.argv; i < v.length; i++) {
   opt[m[1]] = m[2] !== undefined ? m[2] : v[i + 1] !== undefined && !v[i + 1].startsWith('--') ? v[++i] : true
 }
 const KNOWN = new Set(['smoke', 'full', 'minutes', 'dist', 'ledger', 'fresh', 'list', 'observe', 'hang', 'strict', 'seed', 'out', 'settle', 'type-gap', 'enter-gap', 'pace', 'wide', 'surfaces', 'popular', 'settle-grace-min',
-  'profile', 'cpu-throttle', 'device-memory', 'cores', 'no-wait-main', 'require-packs', 'main-wait', 'packs-from', 'pack-timeline', 'typed-only', 'ls', 'ls-unset', 'ls-keep', 'info-every', 'slot', 'tag', 'isolate', 'headless', 'chrome-version', 'fps-floor', 'cpu-target-ms', 'chrome-flag'])
+  'profile', 'cpu-throttle', 'device-memory', 'cores', 'no-wait-main', 'require-packs', 'main-wait', 'packs-from', 'pack-timeline', 'typed-only', 'ls', 'ls-unset', 'ls-keep', 'info-every', 'slot', 'tag', 'isolate', 'headless', 'chrome-version', 'fps-floor', 'cpu-target-ms', 'chrome-flag', 'share'])
 for (const k of Object.keys(opt)) if (!KNOWN.has(k)) { console.log(`unknown option --${k}`); process.exit(2) }
 const num = (k, d) => {
   if (opt[k] === undefined || opt[k] === true) return d
@@ -76,9 +81,13 @@ if (!['browser', 'account'].includes(ISOLATE)) { console.log(`--isolate browser|
 const INJECT = null   // (the PC rig's --inject runs are not part of this copy)
 const SMOKE = opt.smoke === undefined ? null : num('smoke', 200)
 if (SMOKE == null && !opt.full) { console.log('say --smoke N or --full'); process.exit(2) }
-const ALL_SURFACES = ['charts']
-const SURFACES = opt.surfaces && opt.surfaces !== true ? String(opt.surfaces).split(',').filter(Boolean) : ALL_SURFACES
-for (const s of SURFACES) if (!ALL_SURFACES.includes(s)) { console.log(`unknown surface ${s}: this copy times /charts only`); process.exit(2) }
+const ALL_SURFACES = ['charts', 'range']   // (range: the range board, --surfaces range; never by default)
+const SURFACES = opt.surfaces && opt.surfaces !== true ? String(opt.surfaces).split(',').filter(Boolean) : ['charts']
+for (const s of SURFACES) if (!ALL_SURFACES.includes(s)) { console.log(`unknown surface ${s}: this copy times ${ALL_SURFACES.join(' and ')} only`); process.exit(2) }
+const SHARE = Object.fromEntries((opt.share && opt.share !== true ? String(opt.share).split(',').filter(Boolean) : []).map((x) => {
+  const m = /^([a-z]+)=(\d{1,4})$/.exec(x); if (!m || !ALL_SURFACES.includes(m[1]) || Number(m[2]) < 1) { console.log(`--share K=N (K one of ${ALL_SURFACES.join(', ')}, N >= 1), not ${x}`); process.exit(2) }
+  return [m[1], Number(m[2])]
+}))
 const MINUTES = num('minutes', opt.full ? 600 : 60)
 let PACE
 try { PACE = paceOf({ pace: opt.pace === undefined ? 'stress' : String(opt.pace), typeGap: num('type-gap', null), enterGap: num('enter-gap', null) }) } catch (e) { console.log(e.message); process.exit(2) }
@@ -115,6 +124,7 @@ const GRACE_MIN = num('settle-grace-min', process.env.SETTLE_GRACE_MIN != null &
 if (GRACE_MIN < 0 || GRACE_MIN > 60) { console.log(`--settle-grace-min must be 0-60, not ${GRACE_MIN}`); process.exit(2) }
 const GRACE_SEC = Math.round(GRACE_MIN * 60), RULES = [...STAGED_RULES, `settling-${GRACE_MIN}m`, 'ref-at-end-overlap']
 const SEED = num('seed', Math.floor(Math.random() * 4294967296)) >>> 0, rnd = rng(SEED)
+const dateRnd = rng((SEED ^ 0x5eed0da7) >>> 0)   // the range board's dates: their own draw, so one seed = the same dates on both sides
 const PORT = 9340 + SLOT                         // slot N: its own DevTools port, so two sweeps run on one machine
 const PREF_KEYS = ['multichart_state', 'breadth_drill_board', 'terminal_layout', 'chart_settings']
 const A = 'sw-chart-a', B = 'sw-chart-b', W = 'sw-watch'
@@ -122,6 +132,7 @@ const LIQUID = ['SPY', 'QQQ', 'NVDA', 'TSLA', 'AAPL', 'AMD', 'MSFT', 'META', 'AM
 const TF_LABEL = { 1: '1m', 5: '5m', 15: '15m', 30: '30m', 60: '1h', D: '1D', W: '1W', M: '1M' }
 const TF_CYCLE = ['15', 'D', '1', 'W', '60', 'M', '5']
 const PATTERN = ['click', 'arrow', 'arrow', 'typed', 'tf', 'click', 'click', 'arrow', 'typed', 'tf']
+const RANGES = ['3M', '1Y', 'Origin', '6M', '5Y', 'YTD']   // the range board's presets, in the PC rig's order
 const LIST_PREFIX = 'bench cloudab '             // this rig's lists; the PC rig's are 'bench stress ...' and are never touched here
 const HEADLESS = opt.headless === undefined || opt.headless === true ? process.platform !== 'win32' : String(opt.headless) !== '0'
 const CHROME_VERSION = HEADLESS ? (opt['chrome-version'] && opt['chrome-version'] !== true ? String(opt['chrome-version']) : chromeVersionOf(chromeBinary())) : ''
@@ -392,6 +403,57 @@ const tfSwitch = async (ctx, held, id = ctx.tfAt) => {
   return pressTf(ctx, me, tf, held)
 }
 
+// ── the range board's presses (the PC rig's rangePress / dateJump / toPresent, 2026-12-24; its device-diag stamps left out)
+const rangePress = async (ctx, id, label) => {
+  const [me] = await chartsNow(ctx, [id]); if (!me.sym) return null
+  const p = await findButton(`${ctx.sel(id)} button`, { text: label })
+  if (!p) { sayOnce(`${ctx.surface}-${label}`, `   ${ctx.surface}: no ${label} button that can be clicked`); return null }
+  await mouse('mouseMoved', p.x, p.y); await sleep(200)
+  return doSwitch({ ctx, sym: me.sym, held: null, trigger: 'range', kind: 'range', view: { kind: 'range' }, charts: [me], extra: { noLedger: true, range: label }, fire: () => clickAt(p.x, p.y, 20, 80) })
+}
+// (a date's eight digits have always been typed at 40 ms a key and 150 before Enter under the stress pace)
+const DATE_STRESS = { name: 'stress', keyMs: 40, afterLastMs: 150, clock: false }
+const dateJump = async (ctx, id, [y, m, d]) => {
+  const [me] = await chartsNow(ctx, [id]); if (!me.sym) return null
+  const p = await findButton(`${ctx.sel(id)} [data-guide="chart.goToDate"]`)
+  if (!p) { sayOnce(`${ctx.surface}-date`, `   ${ctx.surface}: no date box that can be clicked`); return null }
+  await clickAt(p.x, p.y, 150, 60); await sleep(250)
+  await app.c.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2, commands: ['selectAll'] }); await app.c.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 })
+  const two = (n) => String(n).padStart(2, '0'), x = { noLedger: true, date: `${y}-${two(m)}-${two(d)}` }
+  paneDate.set(id, Date.UTC(y, m - 1, d))
+  return doSwitch({ ctx, sym: me.sym, held: null, trigger: 'date', kind: 'date', view: { kind: 'date', ms: Date.UTC(y, m - 1, d) }, charts: [me], extra: x, fire: async () => { x.typing = await typeOut(`${two(m)}${two(d)}${y}`, PACE.name === 'stress' ? DATE_STRESS : PACE) } })
+}
+/** Every pane back at the present after a date jump: its Latest button, or a range button where the narrow chart has no room for
+ *  Latest (both end the date), then SEEN back there by its right edge; a pane that will not go gets a fresh board. */
+const latestShown = async (ctx) => { const r = JSON.parse(await ask(`JSON.stringify(${J(ctx.ids.map((id) => [id, ctx.sel(id)]))}.filter(([,s])=>[...document.querySelectorAll(s+' button')].some(b=>b.textContent.trim()==='Latest'&&!b.closest('[aria-hidden="true"]'))).map(([id])=>id))`)); return Array.isArray(r) ? r : [] }
+const edgesOf = async (ids) => new Map(JSON.parse(await ask(`__sweep.edges(${J(ids)})`)).map(([id, ms, tf]) => [id, { ms, tf }]))
+async function toPresent(ctx) {
+  const jumped = new Map(paneDate), ids = [...new Set([...jumped.keys(), ...await latestShown(ctx)])]
+  if (!ids.length) return
+  const here = (x) => !!x && atPresent(x.ms, x.tf, Date.now())
+  const seen = async (tries) => { let left = ids; for (let w = 0; ; w++) { const e = await edgesOf(ids), lit = await latestShown(ctx); left = ids.filter((id) => !here(e.get(id)) || lit.includes(id)); if (!left.length || w >= tries) return { left, e, lit }; await sleep(200) } }
+  let left = ids, st = null
+  for (let t = 0; t < 2 && left.length; t++) {
+    for (const id of left) {
+      let b = await findButton(`${ctx.sel(id)} button`, { text: 'Latest' })
+      if (b) sayOnce('back-latest', '   back to the present: by the Latest button')
+      else { for (const r of ['1Y', '3M', '6M', 'YTD']) { b = await findButton(`${ctx.sel(id)} button`, { text: r }); if (b) break } if (b) sayOnce('back-range', `   back to the present: ${id} shows no Latest button, by a range button`) }
+      if (b) { await clickAt(b.x, b.y, 150, 70); await sleep(700) }
+    }
+    st = await seen(15); left = st.left
+  }
+  back.tried += ids.length; back.confirmed += ids.length - left.length
+  if (left.length) {
+    say(`   ${ctx.surface}: ${left.join(' ')} not seen back at the present: a fresh board`)
+    await ctx.reload(); await settleBoard(ctx, 'back at the present', 8000)
+    st = await seen(10)
+    const stuck = left.filter((id) => st.lit.includes(id) || atDate(st.e.get(id)?.ms, jumped.get(id), st.e.get(id)?.tf, Date.now()))
+    back.stuck += stuck.length; back.unseen += left.length - stuck.length
+    if (stuck.length) throw new Error(`${stuck.join(' ')} still at a past date`)
+  }
+  paneDate.clear()
+}
+
 // ── pages and boards
 const goBlank = async () => {   // a same-origin page with no app in it: nothing saves a board behind a restore
   await app.c.send('Page.navigate', { url: `${BASE}/api/auth/me` })
@@ -579,6 +641,36 @@ const pairWidgets = (o) => [chartW(B, 'A', 0, 0, 10, 15, '60'), chartW(A, 'A', 1
 const STAGE = {
   // /charts: two linked charts, the list, typed, timeframes
   async charts(n) { if (opt['typed-only']) await walkBoard(pairCtx('charts'), take(n, (p) => typable(p.sym)), pairWidgets, { share: 1, pattern: ['typed'] }); else await walkBoard(pairCtx('charts'), take(n), pairWidgets) },
+  // range presets and go-to-date, on the same board (its views are left wide, so it is a board of its own): the PC rig's
+  // STAGE.range, with this copy's one seeded draw (rnd) for the row clicked and its own (dateRnd) for the date
+  async range(n) {
+    const ps = take(n)
+    await walkBoard(pairCtx('charts'), ps, (o) => [chartW(A, 'A', 0, 0, 13, 14, '5'), chartW(B, 'A', 13, 0, 11, 14, '60'), listW(W, 'A', 0, 14, 9, 6, o)], { share: 0, after: async (ctx, { listed }) => {
+      const mine = new Set(listed.map((p) => p.sym)); let i = 0
+      const clickNext = async (trigger) => {
+        for (let w = 0; w < 30; w++) {
+          const rows = await rowsNow(ctx), pool = rows.filter((r) => r.in && mine.has(r.sym) && !used.has(r.sym))
+          if (pool.length) { const p = pool[Math.floor(rnd() * pool.length)]; used.add(p.sym); return doSwitch({ ctx, sym: p.sym, held: heldSet.size ? heldSet.has(p.sym) : null, trigger, kind: 'click', charts: await chartsNow(ctx), fire: () => clickAt(p.x, p.y) }) }
+          const vis = rows.filter((r) => r.in); if (!vis.length || !rows.some((r) => mine.has(r.sym) && !used.has(r.sym))) return null
+          await mouse('mouseWheel', vis[0].x, vis[0].y, { deltaX: 0, deltaY: (vis[vis.length - 1].y - vis[0].y) * 0.6 }); await sleep(220)
+        }
+        return null
+      }
+      let errs = 0
+      while (!stopping() && errs < 5) {
+        try {
+          if (!(await clickNext(i === 0 ? 'click' : 'click-wide'))) break
+          if (i % 2) await tfSwitch(ctx, null)
+          const at = i % 2 ? B : A
+          for (const r of [RANGES[i % RANGES.length], RANGES[(i + 3) % RANGES.length]]) { if (stopping()) return; await rangePress(ctx, at, r); await sleep(300) }
+          if (stopping()) return
+          if (await dateJump(ctx, at, [2016 + Math.floor(dateRnd() * 10), 1 + Math.floor(dateRnd() * 12), 1 + Math.floor(dateRnd() * 28)])) await toPresent(ctx)   // both panes, before the next scored switch
+          i++; errs = 0
+        } catch (e) { errs++; i++; rigError(ctx, null, 'range', e); await sleep(1500); if (paneDate.size) await toPresent(ctx) }
+      }
+      if (errs >= 5) throw new Error('5 errors in a row')
+    } })
+  },
 }
 
 // ── (rig-coverage) helpers
@@ -754,8 +846,9 @@ async function main() {
   if (!queue.length) { stopWhy = 'every ticker has been used (--fresh starts over)'; return }
 
   // ── round after round: each surface in turn. A smoke run gives each its share once, and /charts what is left
-  const share = SMOKE == null ? { charts: Math.ceil(LIST_N * 4 / 3), range: 10, linked: 45, grid: 24, breadth: 40, terminal: 24, session: 60 }
-    : Object.fromEntries(Object.entries({ charts: 0.45, range: 0.08, linked: 0.17, grid: 0.1, breadth: 0.12, terminal: 0.08, session: 1 }).map(([k, w]) => [k, Math.max(4, Math.min(Math.ceil(SMOKE * w), Math.ceil(LIST_N * 4 / 3)))]))
+  const share = { ...(SMOKE == null ? { charts: Math.ceil(LIST_N * 4 / 3), range: 10, linked: 45, grid: 24, breadth: 40, terminal: 24, session: 60 }
+    : Object.fromEntries(Object.entries({ charts: 0.45, range: 0.08, linked: 0.17, grid: 0.1, breadth: 0.12, terminal: 0.08, session: 1 }).map(([k, w]) => [k, Math.max(4, Math.min(Math.ceil(SMOKE * w), Math.ceil(LIST_N * 4 / 3)))]))), ...SHARE }
+  if (Object.keys(SHARE).length) say(`   tickers per round: ${SURFACES.map((x) => `${x} ${share[x]}`).join(', ')}`)
   const failed = {}
   for (let round = 0; !stopping(); round++) {
     queue = queue.filter((p) => !used.has(p.sym))

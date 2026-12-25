@@ -39,7 +39,16 @@ clock with >= 60 rows and >= 15 scored switches of each trigger):
          5 pairs the tolerance alone decides, as before. Read alone, the A/A tolerance read "staged worse" in 5.5% of
          the A/A's orientations; the swap rule in 3.9%.
          stub charts: ANY on the candidate is still NO-ARM (stricter than any test); the swap p is printed.
-  ARM    only with no WORSE, no UNRESOLVED tail or count and at least one GAIN.
+  THE OTHER TRIGGERS (2026-12-24): tf (a timeframe press, driven in every run), and date (a date typed into the go-to-date
+         box) and range (a range preset) of the range board (rig-ab.yml `mix: all`), are graded by the SAME rule as typed,
+         click and arrow (WORSE / GAIN on p50, p90 with the swap test, <=60) once every valid pair holds >= MIN_EXTRA scored
+         switches of the trigger on both sides; their tolerance is the A/A's where noise.json holds the trigger, else the
+         pairs' own spread. A trigger the run ASKED for (pair.json `triggers`, which pair.py writes from the mix) that cannot be
+         graded is UNRESOLVED: too few switches, or (date, range) a side whose run.json says its dated rows are unreliable
+         (a chart not seen back at the present after a date). Never an ARM without it. These triggers can veto and can
+         gain; they never hold a no-gain run open as "tolerance too wide" (that stays the three core triggers'). The core
+         three alone decide a valid pair, and the pooled counts below stay theirs (as the A/A that measured their noise).
+  ARM    only with no WORSE, no UNRESOLVED tail, count or asked trigger, and at least one GAIN.
   NO-ARM a WORSE, or no gain while the tolerance is tight enough to have seen one (<= 8 points of <=60, <= 15 ms p50).
   MORE   fewer than --min-pairs valid pairs, an UNRESOLVED tail or count, or no gain and no loss while the tolerance is
          still wider than that.
@@ -64,6 +73,11 @@ import random
 import sys
 
 TRIGGERS = ("typed", "click", "arrow")
+#: graded when every valid pair holds MIN_EXTRA scored switches of it on both sides (THE OTHER TRIGGERS above)
+EXTRA = ("tf", "date", "range")
+DATED = ("date", "range")
+MIN_EXTRA = 8
+SIDES = ("base", "cand")
 METRICS = ("p50", "p90", "le60")
 MIN_ROWS = 60
 MIN_PER_TRIGGER = 15
@@ -129,12 +143,15 @@ def is_stub(c):
     return any(x.get("why") == "forming" and x.get("tail") is None and x.get("dev") is not None for x in (c.get("join") or []))
 
 
-def metrics(rows):
-    """One run's (or one pooled side's) numbers; None when a trigger has too few scored switches."""
+def metrics(rows, extra=()):
+    """One run's (or one pooled side's) numbers; None when a trigger has too few scored switches. `extra`: the other triggers
+    graded too (each where it has a scored switch)."""
     out = {}
-    for t in TRIGGERS:
+    for t in (*TRIGGERS, *extra):
         ms = [r["ms"] for r in rows if scored(r) and r.get("trigger") == t]
         if not ms:
+            if t in extra:
+                continue
             return None
         out[t] = {"n": len(ms), "p50": pct(ms, 50), "p90": pct(ms, 90), "le60": 100.0 * sum(m <= 60 for m in ms) / len(ms)}
     C = charts_of(rows)
@@ -147,6 +164,35 @@ def metrics(rows):
     out["rigError"] = sum(1 for r in sw if r.get("status") == "rig-error")
     out["void"] = sum(1 for r in sw if r.get("status") == "void")
     out["switches"] = len(sw)
+    return out
+
+
+def n_of(rows, t):
+    return sum(1 for r in rows if scored(r) and r.get("trigger") == t)
+
+
+def asked_of(pairs):
+    """The other triggers the run asked to be graded (pair.json `triggers`; a pair from before the mix asked none: its tf rows are
+    graded where there are enough of them, and nothing is UNRESOLVED for want of one)."""
+    out = []
+    for p in pairs:
+        for t in p["meta"].get("triggers") or []:
+            if t in EXTRA and t not in out:
+                out.append(t)
+    return tuple(t for t in EXTRA if t in out)
+
+
+def gradable(good):
+    """{trigger: None (graded) or why not} for every other trigger seen in or asked by the valid pairs."""
+    out = {}
+    for t in EXTRA:
+        if not any(n_of(p[s], t) for p in good for s in SIDES):
+            out[t] = "no scored switch"
+            continue
+        short = [f"{p['n']} {s} {n_of(p[s], t)}" for p in good for s in SIDES if n_of(p[s], t) < MIN_EXTRA]
+        bad = [f"{p['n']} {s}" for p in good for s in SIDES if t in DATED and (p.get("unreliable") or {}).get(s)]
+        out[t] = (f"fewer than {MIN_EXTRA} scored switches a side (pair side n: {', '.join(short)})" if short else None) or \
+                 (f"its rows are unreliable on pair {', '.join(bad)} (run.json: a chart not seen back at the present after a date)" if bad else None)
     return out
 
 
@@ -169,6 +215,13 @@ def load(root):
         except (OSError, ValueError):
             meta = {}
         b, c = read_rows(os.path.join(d, "base", "results.jsonl")), read_rows(os.path.join(d, "cand", "results.jsonl"))
+        unreliable = {}
+        for side in SIDES:  # (sweep.mjs run.json: why its date and range rows cannot be relied on, or null)
+            try:
+                with open(os.path.join(d, side, "run.json"), encoding="utf-8") as f:
+                    unreliable[side] = (json.load(f) or {}).get("unreliable")
+            except (OSError, ValueError):
+                unreliable[side] = None
         why = []
         for side, rows in (("base", b), ("cand", c)):
             if rows is None:
@@ -178,18 +231,20 @@ def load(root):
             ended = ((meta.get("sides") or {}).get(side) or {}).get("ended")
             if ended not in (None, "limit", "tickers"):
                 why.append(f"{side}: ended by {ended}")
-        pairs.append({"n": os.path.basename(d)[5:], "base": b or [], "cand": c or [], "meta": meta, "ok": not why, "why": why})
+        pairs.append({"n": os.path.basename(d)[5:], "base": b or [], "cand": c or [], "meta": meta, "ok": not why, "why": why, "unreliable": unreliable})
     return pairs
 
 
-def diffs_of(pairs):
+def diffs_of(pairs, extra=()):
     """Per valid pair: cand - base of each run's own metric. {(trigger, metric): [d, ...], ('all', <count>): [...]}"""
     out = {}
     for p in pairs:
-        mb, mc = metrics(p["base"]), metrics(p["cand"])
+        mb, mc = metrics(p["base"], extra), metrics(p["cand"], extra)
         if not mb or not mc:
             continue
-        for t in TRIGGERS:
+        for t in (*TRIGGERS, *extra):
+            if t not in mb or t not in mc:
+                continue
             for k in METRICS:
                 out.setdefault((t, k), []).append(mc[t][k] - mb[t][k])
         for c in COUNTS:
@@ -208,22 +263,24 @@ def sd(v):
     return math.sqrt(sum((d - m) ** 2 for d in v) / (len(v) - 1))
 
 
-def pooled_diff(pairs):
-    B = metrics([r for p in pairs for r in p["base"]])
-    C = metrics([r for p in pairs for r in p["cand"]])
+def pooled_diff(pairs, extra=()):
+    B = metrics([r for p in pairs for r in p["base"]], extra)
+    C = metrics([r for p in pairs for r in p["cand"]], extra)
     return B, C
 
 
-def bootstrap(pairs, n=1000, seed=7):
+def bootstrap(pairs, n=1000, seed=7, extra=()):
     """90% interval of each pooled cand - base difference, the pairs resampled with replacement."""
     rnd = random.Random(seed)
     acc = {}
     for _ in range(n):
         pick = [pairs[rnd.randrange(len(pairs))] for _ in pairs]
-        B, C = pooled_diff(pick)
+        B, C = pooled_diff(pick, extra)
         if not B or not C:
             continue
-        for t in TRIGGERS:
+        for t in (*TRIGGERS, *extra):
+            if t not in B or t not in C:
+                continue
             for k in METRICS:
                 acc.setdefault((t, k), []).append(C[t][k] - B[t][k])
     return {key: (pct(v, 5), pct(v, 95)) for key, v in acc.items()}
@@ -389,25 +446,26 @@ def run_aa(pairs, device, minutes):
     if len(good) < 2:
         lines.append("NOISE NOT MEASURED: fewer than 2 valid pairs")
         return 2, lines, {"verdict": "NOISE-NOT-MEASURED", "valid": len(good)}
-    D = diffs_of(good)
+    ext = tuple(t for t, why in gradable(good).items() if why is None)  # (their noise is kept too: a later A/B reads it)
+    D = diffs_of(good, ext)
     sd_d = {key: rms(v) for key, v in D.items()}
     # the SLOT's own effect: slot 2 (the second bench account, the second browser started) minus slot 1, pair by pair. It is
     # why the sides alternate slots; it is inside sd_d (an rms), so the tolerance already pays for it
     S = diffs_of([{"base": p["cand"] if (p["meta"].get("slots") or {}).get("cand") == 1 else p["base"],
-                   "cand": p["base"] if (p["meta"].get("slots") or {}).get("cand") == 1 else p["cand"]} for p in good])
+                   "cand": p["base"] if (p["meta"].get("slots") or {}).get("cand") == 1 else p["cand"]} for p in good], ext)
     bias = {key: sum(v) / len(v) for key, v in S.items()}
     lines += ["same build on both sides of every pair; d = one side minus the other; sd_d = rms(d) = the noise of one run against one run",
               "", "| trigger | metric | sd_d | slot 2 - slot 1, mean | tol k=4 | k=8 | k=12 | k=16 | k for the goal (95% one-sided) |", "|---|---|---|---|---|---|---|---|---|"]
     need = {}
-    for t in TRIGGERS:
+    for t in (*TRIGGERS, *ext):
         for k in METRICS:
             s = sd_d[(t, k)]
             goal = GOAL_LE60 if k == "le60" else GOAL_P50 if k == "p50" else None
             kk = math.ceil((Z95 * s / goal) ** 2) if goal else None
-            if kk:
+            if kk and t in TRIGGERS:  # (the pairs the goal needs: the core three's, as before)
                 need[(t, k)] = max(1, kk)
             unit = "pp" if k == "le60" else "ms"
-            lines.append(f"| {t} | {k} | {s:.1f} {unit} | {bias[(t, k)]:+.1f} | " + " | ".join(f"{Z95 * s / math.sqrt(n):.1f}" for n in (4, 8, 12, 16)) + f" | {max(1, kk) if kk else '-'} |")
+            lines.append(f"| {t} | {k} | {s:.1f} {unit} | {bias.get((t, k), 0):+.1f} | " + " | ".join(f"{Z95 * s / math.sqrt(n):.1f}" for n in (4, 8, 12, 16)) + f" | {max(1, kk) if kk else '-'} |")
     for c in ("staged", "wrongBar"):
         s = sd_d[("all", c)]
         lines.append(f"| all | {c} (a sum) | {s:.1f} per run | {bias[('all', c)]:+.1f} | " + " | ".join(f"{max(COUNT_FLOOR[c], Z95 * s * math.sqrt(n)):.1f}" for n in (4, 8, 12, 16)) + " | - |")
@@ -437,19 +495,27 @@ def run_ab(pairs, device, noise, min_pairs):
     if k < 1:
         lines.append("VERDICT: MORE (no valid pair)")
         return 4, lines, {"verdict": "MORE", "why": "no valid pair", "valid": 0}
-    B, C = pooled_diff(good)
-    D = diffs_of(good)
+    why_not = gradable(good)
+    ext = tuple(t for t in EXTRA if why_not.get(t) is None)
+    asked = asked_of(pairs)
+    B, C = pooled_diff(good, ext)
+    D = diffs_of(good, ext)
+    own = {key: t95(k - 1) * (sd(v) or float('inf')) / math.sqrt(k) * (k if key[1] in COUNTS else 1) for key, v in D.items()}
     if noise:
         T = tol_of(noise["sd"], k)
         src = f"the A/A of {noise.get('at') or '?'} ({noise.get('pairs')} same-build pairs, run {noise.get('run') or '?'})"
+        own_ext = [t for t in ext if not any((t, m) in T for m in METRICS)]
+        T.update({key: v for key, v in own.items() if key[0] in own_ext})  # a trigger the A/A did not time: the pairs' own spread
+        if own_ext:
+            src += f"; {', '.join(own_ext)}: this run's own pair-to-pair spread (not in that A/A)"
     else:
-        T = {key: t95(k - 1) * (sd(v) or float('inf')) / math.sqrt(k) * (k if key[1] in COUNTS else 1) for key, v in D.items()}
+        T = own
         src = "THIS run's own pair-to-pair spread (no A/A noise on file for this device class)"
-    ci = bootstrap(good) if k >= 2 else {}
+    ci = bootstrap(good, extra=ext) if k >= 2 else {}
     lines += [f"tolerance: one-sided 95%, from {src}; k = {k}", "",
               "| trigger | cand n / p50 / p90 / <=60 | base n / p50 / p90 / <=60 | d p50 / p90 / <=60 | tol p50 / p90 / <=60 | 90% interval of d (p50; <=60) | reading |", "|---|---|---|---|---|---|---|"]
     worse, gain, wide, unresolved, tails, worse_tol = [], [], [], [], {}, []
-    for t in TRIGGERS:
+    for t in (*TRIGGERS, *ext):
         b, c, r, g, u = B[t], C[t], [], [], []
         tp50, tp90, tle = T.get((t, "p50"), float("inf")), T.get((t, "p90"), float("inf")), T.get((t, "le60"), float("inf"))
         if c["p50"] - b["p50"] > tp50:
@@ -483,16 +549,20 @@ def run_ab(pairs, device, noise, min_pairs):
             worse_tol.append(f"{t} {'+'.join(rt)}")
         if g:
             gain.append(f"{t} {'+'.join(g)}")
-        if tp50 > GOAL_P50 or tle > GOAL_LE60:
+        if (tp50 > GOAL_P50 or tle > GOAL_LE60) and t in TRIGGERS:
             wide.append(t)
         i50, i60 = ci.get((t, "p50")), ci.get((t, "le60"))
         lines.append(f"| {t} | {side_cell(c)} | {side_cell(b)} | "
                      f"{c['p50'] - b['p50']:+.0f} / {c['p90'] - b['p90']:+.0f} / {c['le60'] - b['le60']:+.0f} | {tp50:.0f} / {tp90:.0f} / {tle:.0f} | "
                      f"{'[%s, %s]; [%s, %s]' % (f1(i50[0]), f1(i50[1]), f1(i60[0]), f1(i60[1])) if i50 and i60 else '-'} | {', '.join(r + u + g) or 'within noise'} |")
+    not_graded = {t: why_not[t] for t in asked if why_not.get(t)}
+    for t, why in not_graded.items():  # asked and not graded: never an ARM
+        unresolved.append(f"{t} not graded: {why}")
+        lines.append(f"| {t} | - | - | - | - | - | NOT GRADED (asked): {why} |")
     lines += ["", "THE TAIL (p90): past its tolerance it is WORSE only if the swap test agrees (the two sides of every pair exchanged in every way; "
               f"p = the share of orientations at least as bad as the measured one; WORSE at p < {SWAP_ALPHA}, from {SWAP_MIN_PAIRS} valid pairs):", "",
               "| trigger | pooled p90 d | tol | swap p | chance's reach in this run (95th pct of the swaps) | tail reading | decided by |", "|---|---|---|---|---|---|---|"]
-    for t in TRIGGERS:
+    for t in (*TRIGGERS, *ext):
         x, sw = tails[t], tails[t]["swap"]
         lines.append(f"| {t} | {x['d']:+.0f} | {f0(x['tol'])} | {'-' if not sw else ('%.3f' % sw['p']) + ('' if sw['exact'] else ' (drawn)')} | "
                      f"{'-' if not sw else '%+.0f' % sw['null95']} | {x['reading']} | {x['decidedBy'] if x['reading'] != 'within noise' else 'tolerance'} |")
@@ -558,6 +628,7 @@ def run_ab(pairs, device, noise, min_pairs):
         lines.append(f"(the tolerance alone, the rule before the swap test: {v_tol} ({why_tol}); "
                      + ("the swap test decided)" if v != v_tol else "the same verdict)"))
     out = {"verdict": v, "why": why, "valid": k, "pairs": len(pairs), "worse": worse, "gain": gain, "unresolved": unresolved,
+           "graded": [*TRIGGERS, *ext], "asked": list(asked), "notGraded": {t: w for t, w in why_not.items() if w and (t in asked or w != "no scored switch")},
            "verdictTolOnly": v_tol, "whyTolOnly": why_tol,
            "counts": {key: {"cand": x["cand"], "base": x["base"], "d": x["d"], "perPair": x["perPair"], "tol": None if x["tol"] is None else round(x["tol"], 2),
                             "swapP": None if not x["swap"] else round(x["swap"]["p"], 4), "reading": x["reading"], "decidedBy": x["decidedBy"]} for key, x in counts.items()},
@@ -670,10 +741,62 @@ def self_check() -> int:
     return 1 if fails else 0
 
 
+def extra_self_check() -> int:
+    """THE OTHER TRIGGERS can appear, can fail, can gain, and a missing or unreliable one the run asked for is never an ARM."""
+    rnd = random.Random(5)
+
+    def run(shift=0.0, ext=None, n=60):
+        rows = []
+        for t in (*TRIGGERS, *(ext or {})):
+            for i in range(n if t in TRIGGERS else (ext or {})[t][1]):
+                ms = max(20, round(rnd.gauss(70 + (shift if t in TRIGGERS else (ext or {})[t][0]), 25)))
+                rows.append({"surface": "charts", "trigger": t, "sym": f"{t[:2].upper()}{i}", "status": "shown", "ms": ms, "charts": [{"id": "a", "staged": []}], "checks": {"c": True}})
+        return rows
+
+    def mk(shift=-30.0, date=0.0, rng_=0.0, tf=0.0, n_date=25, mix="all", unreliable=None, k=8):
+        # the other triggers' candidate rows are the base's own, moved by the shift asked plus a per-pair offset of +-6..24 ms that
+        # cancels over the pairs: the pairs' own spread is then a real one (a tolerance of ~10 ms, neither 0 nor infinite), and
+        # an unchanged trigger is unchanged by construction (this check proves the rule, not chance)
+        asked = ["tf", "date", "range"] if mix == "all" else ["tf"]
+        ext = {"tf": (tf, 30), **({"date": (date, n_date), "range": (rng_, 50)} if mix == "all" else {})}
+        out = []
+        for i in range(k):
+            b = run(0.0, {t: (0.0, n) for t, (_d, n) in ext.items()})
+            u = (24, -24, 18, -18, 12, -12, 6, -6)[i % 8]
+            c = [r for r in run(shift) if r["trigger"] in TRIGGERS] + [{**r, "ms": r["ms"] + ext[r["trigger"]][0] + u} for r in b if r["trigger"] in ext]
+            out.append({"n": str(i + 1), "base": b, "cand": c, "meta": {"mix": mix, "triggers": asked}, "ok": True, "why": [],
+                        "unreliable": {"base": None, "cand": unreliable if i == 0 else None}})
+        return out
+
+    fails = []
+    code, _l, aa = run_aa(mk(0.0, k=10), "slow", 12)
+    if code != 0 or "date|p50" not in aa["noise"]["sd"] or "range|le60" not in aa["noise"]["sd"]:
+        fails.append(f"an A/A of the all mix kept no date / range noise: {sorted(aa.get('noise', {}).get('sd', {}))}")
+    # the A/A on file timed the core three only (as noise.json today): date, range and tf take the pairs' own spread
+    _c, _l, core_aa = run_aa([{**p, "base": [r for r in p["base"] if r["trigger"] in TRIGGERS], "cand": [r for r in p["cand"] if r["trigger"] in TRIGGERS]} for p in mk(0.0, k=10)], "slow", 12)
+    noise = {"sd": {tuple(x.split("|")): v for x, v in core_aa["noise"]["sd"].items()}, "pairs": 10}
+    for name, pairs, want, check in (
+            ("all mix, a faster build, dates unchanged", mk(), ("ARM",), lambda o, L: all(any(x.startswith(f"| {t} |") and "NOT GRADED" not in x for x in L) for t in ("date", "range", "tf"))),
+            ("all mix, 60 ms slower date jumps in every pair", mk(date=60.0), ("NO-ARM",), lambda o, L: any(w.startswith("date ") for w in o["worse"])),
+            ("all mix, 60 ms slower range presses", mk(rng_=60.0), ("NO-ARM",), lambda o, L: any(w.startswith("range ") for w in o["worse"])),
+            ("a 60 ms slower timeframe press", mk(tf=60.0, mix="core"), ("NO-ARM",), lambda o, L: any(w.startswith("tf ") for w in o["worse"])),
+            ("all mix, the same core and 40 ms faster date jumps", mk(shift=0.0, date=-40.0), ("ARM",), lambda o, L: any(g.startswith("date ") for g in o["gain"])),
+            ("all mix, 3 date jumps a side", mk(n_date=3), ("MORE",), lambda o, L: "date" in o["notGraded"] and any(x.startswith("| date |") and "NOT GRADED" in x for x in L)),
+            ("all mix, one side's dated rows unreliable", mk(unreliable="none of 4 charts sent to a date was seen back at the present"), ("MORE",), lambda o, L: "unreliable" in o["notGraded"].get("date", "")),
+            ("core mix, no date jump at all", mk(mix="core"), ("ARM",), lambda o, L: "date" not in o["graded"] and not any(x.startswith("| date |") for x in L))):
+        _c, L, o = run_ab(pairs, "slow", noise, 4)
+        if o["verdict"] not in want or not check(o, L):
+            fails.append(f"{name}: {o['verdict']} ({o.get('why')}), wanted {' or '.join(want)} and its rows")
+    for f in fails:
+        print("self-check FAILED:", f)
+    print("verdict self-check (other triggers): date / range / tf rows appear, each can be WORSE, a date gain can ARM, too few or unreliable date rows are MORE, the core mix asks none" if not fails else f"{len(fails)} failure(s)")
+    return 1 if fails else 0
+
+
 def main() -> int:
     a = sys.argv[1:]
     if a == ["--self-check"]:
-        return self_check()
+        return max(self_check(), extra_self_check())
     if not a or a[0].startswith("--"):
         print(__doc__)
         return 2

@@ -91,6 +91,12 @@ on:
         type: choice
         options: [slow, normal, slow-soft]
         default: slow
+      mix:
+        description: "the switches timed: core = /charts clicks, arrows, typed tickers, timeframe presses (every A/B before 2026-12-24; comparable with them); all = core plus the range board's range presets and go-to-date jumps (graded as their own trigger rows)"
+        required: false
+        type: choice
+        options: [core, all]
+        default: core
   pull_request:
     paths:
       - 'scripts/proofs/switch-rig/**'
@@ -161,6 +167,7 @@ jobs:
       minutes: ${{ steps.plan.outputs.minutes }}
       seed: ${{ steps.plan.outputs.seed }}
       device: ${{ steps.plan.outputs.device }}
+      mix: ${{ steps.plan.outputs.mix }}
       tag: ${{ steps.plan.outputs.tag }}
       timeout: ${{ steps.plan.outputs.timeout }}
     steps:
@@ -340,10 +347,11 @@ jobs:
           MINUTES: ${{ needs.plan.outputs.minutes }}
           SEED: ${{ needs.plan.outputs.seed }}
           DEVICE: ${{ needs.plan.outputs.device }}
+          MIX: ${{ needs.plan.outputs.mix }}
           AA: ${{ needs.plan.outputs.aa }}
         run: |
           set +e -uo pipefail
-          extra=()
+          extra=(--mix "$MIX")
           [ "$AA" = "true" ] && extra+=(--aa)
           python3 scripts/proofs/switch-rig/pair.py --pair "$PAIR" --base-dist "$RUNNER_TEMP/dist-base" --cand-dist "$RUNNER_TEMP/dist-cand" \
             --raw "$RUNNER_TEMP/rig-raw" --out "$RUNNER_TEMP/rig-export" --minutes "$MINUTES" --seed "$SEED" --device "$DEVICE" \
