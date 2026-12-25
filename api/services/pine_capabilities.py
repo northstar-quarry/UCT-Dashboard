@@ -546,7 +546,7 @@ def capabilities_of(source):
 # changed regex can never be served from sets an older detector computed.
 #: how `strip_code` reads a text; code, not a pattern, so it is named here for the fingerprint to see it change
 STRIP_RULE = "quotes and triple quotes, both over lines"
-DETECTOR_VERSION = 8
+DETECTOR_VERSION = 9
 DETECTOR_FINGERPRINTS = {1: "797670b04011de780dc26555ee667c87098abb697632e422988b96b5681a5bbf",
                          # U15: one `library:Author/Library/N` capability per imported version
                          2: "339c2da47bb157266da82837801cc1695ae7a00bcd38ad692d53aefa694039cf",
@@ -566,7 +566,9 @@ DETECTOR_FINGERPRINTS = {1: "797670b04011de780dc26555ee667c87098abb697632e422988
                          # engine 149: a text in one quote runs over a line break too, as the engine reads it
                          # (engine 150: still 8, by another fingerprint: the repaint rules name `timenow`'s clock leaf `nowtime`, which
                          # declares the reach `lastbartime` does, so every answer is the one it was)
-                         8: "dc51bdaed67aeeae555926f7cc7e51eae3d806c1f36d92bfbcb2e69defd000de"}
+                         8: "dc51bdaed67aeeae555926f7cc7e51eae3d806c1f36d92bfbcb2e69defd000de",
+                         # engine 155: `math.sum` in an arm or a block keeps its own history, as `ta.sma` does
+                         9: "c66b498477666ebc0060fe2a315c69adfd1300c6dbbde5b10cc8ba5784e836d1"}
 
 
 def reads_breadth(strings) -> bool:
