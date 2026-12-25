@@ -144,3 +144,11 @@ def test_the_door_s_cut_is_a_route_name_and_is_traced():
     out = reply_voice_truth.truthful({**result, "reply": "A blue line is the average. Want it on the 50 too?"},
                                      "draw an average", view={"empty": True}, trace=first)
     assert out["reply"].endswith("Want it on the 50 too?") and "followup_offer_cut" not in first["js"]
+
+
+def test_the_fixture_program_runs_on_the_server_lane():
+    # the replies above are judged against `JS`: it is a program the lane runs, one blue line on the price chart
+    from api.services import script_server_lane as ssl
+    bars = [{"t": 20260102 + i, "o": 10 + i, "h": 11 + i, "l": 9 + i, "c": 10.5 + i, "v": 1000} for i in range(30)]
+    run = ssl.run(JS, bars)
+    assert run["meta"]["pane"] == "price" and run["meta"]["outputs"]["a"]["color"] == "#2962ff"
