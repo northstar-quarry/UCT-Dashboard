@@ -108,7 +108,8 @@ def _said(r):
 @pytest.fixture(autouse=True)
 def fresh_rate_limits():
     from api.limiter import limiter
-    limiter.reset()
+    from tests._support_limits import fresh
+    fresh(limiter)
     yield
     limiter.reset()
 
