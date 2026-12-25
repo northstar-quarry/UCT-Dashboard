@@ -51,6 +51,7 @@ import {
   money,
   moneySigned,
 } from '../../../lib/journal-2-0'
+import LoadFailed from '../components/LoadFailed'
 import styles from './OpenPositionsTab.module.css'
 import DefaultSizeMarker from '../../../components/account/DefaultSizeMarker'
 import { hideIfPrivate } from '../../../lib/privacyMode'
@@ -83,7 +84,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
   const onBoard = useContext(BoardPartContext)
   const {
     held, heldOptions, positions, optionStrategies, optionRows, optionMarks, prices, isStreaming, preferBrokerMarks, noPrices, aggregates, accountSize,
-    isLoading, optionsLoading, error, refreshPositions, refreshOptions,
+    isLoading, optionsLoading, error, failed, optionsError, optionsFailed, refreshPositions, refreshOptions,
   } = useOpenBook(settings)
   const hidden = hiddenBook({ held, heldOptions, positions, optionStrategies })
   const { accountId: selectedAccountId, account: selectedAccount, accounts } = useJ2SelectedAccount()
@@ -261,16 +262,19 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
     [heldOptions, optionMarks],
   )
 
-  if (error) {
-    return (
-      <div className={styles.errorBanner} role="alert">
-        Failed to load open positions: {String(error.message || error)}
-      </div>
-    )
-  }
+  // ⛔ Only a book that was never read is replaced by the notice. The positions are asked for every 15 seconds, and ONE
+  // failed answer (a deploy, a dropped connection) took the whole table off the screen until the next good one.
+  const loadFailed = (
+    <LoadFailed failures={[
+      { what: 'your open positions', error, retry: refreshPositions, stale: !failed },
+      { what: 'your open options', error: optionsError, retry: refreshOptions, stale: !optionsFailed },
+    ]} />
+  )
+  if (failed) return loadFailed
 
   return (
     <div ref={wrapRef} className={styles.wrap}>
+      {loadFailed}
       {warming && <BrokerImportingBanner broker={warmingBroker} />}
       <NudgesBanner accountId={selectedAccountId} state={nudgesState} />
       {/* ONE broker-sync surface — SyncTrustCenter absorbed the slim

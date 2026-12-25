@@ -25,6 +25,8 @@ export default function useJ2DayDetail(date, accountId, basis) {
     notes: data?.notes ?? null,
     isLoading,
     error,
+    // the read failed and there is nothing to show (an earlier good read stays on screen through a failed refresh)
+    failed: !!error && data === undefined,
     refresh: () => mutate(),
   }
 }
