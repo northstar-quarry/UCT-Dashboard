@@ -1,6 +1,10 @@
 // MKTS: the markets board. Index funds, volatility, Treasury yields and Bitcoin on one screen,
 // each group with its own source and its own as-of. `MKTS` takes no argument.
 //
+// CUSTOMIZE (2026-12-24): a member hides any of the four groups and adds up to 12 rows of their own (a stock, a fund
+// or a crypto pair). Both are the panel's VIEW, saved with the board; the board nobody changed stores nothing and
+// asks for nothing extra. Their rows read the shared quote store every watchlist reads (hooks/useLivePrices).
+//
 // Reads (all existing; nothing is written):
 //   GET /api/snapshot                   index funds, VIX and Bitcoin (signed in). Read again every
 //                                       30 seconds through SWR, which skips ticks while the app is hidden.
@@ -15,21 +19,26 @@
 //   * It never says "live", and it never shows a change in points the data does not carry.
 //   * It never links `BTC` as Bitcoin (that is a fund's ticker): only the BTCUSD pair is a link.
 //   * It has no futures, gold, oil or dollar rows: the data it reads holds none.
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import {
   PanelCommand, PanelSkeleton, PanelState, PanelSymbol, panelAsOf, useInTerminalPanel, usePanelFreshness,
 } from '../../../components/terminal'
+import usePanelView from '../../../components/terminal/usePanelView'
+import Input from '../../../components/ui/Input'
+import useLivePrices from '../../../hooks/useLivePrices'
 import { pairQuoteView, pairSourceLine, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
 import { canRetry, failureKind, failureText, useMarketRead } from './marketRead'
 import { RATES_URL, SOURCE as RATES_SOURCE, ratesRead, unavailableWords } from './ratesModel'
 import {
-  MKTS_CODE, MKTS_PAIR, MKTS_POLL_MS, MKTS_RATES_HELD_POLL_MS, MKTS_RATES_WARMING_POLL_MS, MKTS_SNAPSHOT_SOURCE, MKTS_SNAPSHOT_URL, MKTS_WHAT, bitcoinRow, missingLine, ratesAsOf, ratesRows,
+  MKTS_CODE, MKTS_GROUPS, MKTS_IDEAS, MKTS_MINE_MAX, MKTS_PAIR, MKTS_POLL_MS, MKTS_RATES_HELD_POLL_MS, MKTS_RATES_WARMING_POLL_MS, MKTS_SNAPSHOT_SOURCE, MKTS_SNAPSHOT_URL, MKTS_WHAT, addMine, addedWords, bitcoinRow, mineOf, mineRows, missingLine, ratesAsOf, ratesRows,
   snapshotAsOf, snapshotBtcSourceName, snapshotRead,
 } from './marketsBoardModel'
 import styles from './marketPanels.module.css'
+import form from './panelForm.module.css'
 import CoinGeckoCredit, { chgTitle, chgWithSpan, isCoinGeckoSource } from '../../../components/attribution/CoinGeckoCredit'
 
 const RATES_WHAT = 'Treasury yields'
+const MKTS_SAID = { funds: 'index funds', vol: 'volatility', rates: 'Treasury yields', crypto: 'Bitcoin' }
 
 const signClass = (dir) => (dir === 'up' ? styles.up : dir === 'down' ? styles.down : undefined)
 
@@ -76,9 +85,72 @@ const retryButton = (onClick, testId) => (
   <button type="button" className={styles.linkBtn} onClick={onClick} data-testid={testId}>Retry</button>
 )
 
+/** The four groups to show or hide, and the member's own rows. */
+function Customize({ hidden, mine, onHidden, onMine }) {
+  const id = useId()
+  const [draft, setDraft] = useState('')
+  const [said, setSaid] = useState('')
+  const add = (typed) => {
+    const got = addMine(mine, typed)
+    setSaid(addedWords(got))
+    if (got.mine.length !== mine.length) onMine(got.mine)
+  }
+  const submit = (e) => {
+    e.preventDefault()
+    if (!draft.trim()) { setSaid('Type at least one ticker, like GLD or BTCUSD.'); return }
+    add(draft)
+    setDraft('')
+  }
+  const ideas = MKTS_IDEAS.filter((x) => !mine.includes(x.sym))
+  return (
+    <div className={styles.wrap} data-testid="terminal-mkts-customize">
+      <div className={styles.group} role="group" aria-label="Groups shown">
+        {MKTS_GROUPS.map((g) => {
+          const on = !hidden.includes(g.key)
+          return (
+            <button key={g.key} type="button" className={styles.chip} aria-pressed={on} data-testid={`terminal-mkts-show-${g.key}`}
+              onClick={() => onHidden(on ? [...hidden, g.key] : hidden.filter((k) => k !== g.key))}>{g.label}</button>
+          )
+        })}
+      </div>
+      <form className={form.form} onSubmit={submit} aria-label="Add your own rows">
+        <label className={form.field} htmlFor={`${id}-add`}>Add</label>
+        <Input id={`${id}-add`} className={`${form.input} ${form.grow}`} value={draft} maxLength={120} autoComplete="off" spellCheck={false}
+          placeholder="GLD, NVDA, ETHUSD" onChange={(e) => setDraft(e.target.value)} data-testid="terminal-mkts-add" />
+        <button type="submit" className={styles.chip} data-testid="terminal-mkts-add-go">Add rows</button>
+      </form>
+      {ideas.length && mine.length < MKTS_MINE_MAX ? (
+        <div className={styles.group} role="group" aria-label="Rows to add">
+          {ideas.map((x) => (
+            <button key={x.sym} type="button" className={styles.chip} onClick={() => add(x.sym)} data-testid={`terminal-mkts-idea-${x.sym}`}>
+              {`+ ${x.sym} (${x.what})`}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {mine.length ? (
+        <div className={styles.group} role="group" aria-label="Your rows">
+          {mine.map((s) => (
+            <button key={s} type="button" className={styles.chip} data-testid={`terminal-mkts-remove-${s}`}
+              onClick={() => { setSaid(''); onMine(mine.filter((x) => x !== s)) }}>{`Remove ${s}`}</button>
+          ))}
+        </div>
+      ) : null}
+      {said ? <p className={styles.note} role="status" data-testid="terminal-mkts-add-said">{said}</p> : null}
+    </div>
+  )
+}
+
 export default function MarketsBoardPanel() {
   const inPanel = useInTerminalPanel()
   const code = inPanel?.code || MKTS_CODE
+  const [pv, setPv] = usePanelView({ filters: { mine: '' } })
+  const [editing, setEditing] = useState(false)
+  const hidden = useMemo(() => MKTS_GROUPS.map((g) => g.key).filter((k) => pv.hidden.includes(k)), [pv.hidden])
+  const shows = (key) => !hidden.includes(key)
+  const mine = useMemo(() => mineOf(pv.filters.mine), [pv.filters.mine])
+  const { prices } = useLivePrices(mine)
+  const own = useMemo(() => mineRows(mine, prices), [mine, prices])
   const [ratesPace, setRatesPace] = useState(MKTS_RATES_HELD_POLL_MS)
   const snap = useMarketRead(MKTS_SNAPSHOT_URL, { refreshInterval: MKTS_POLL_MS })
   const rates = useMarketRead(RATES_URL, { refreshInterval: ratesPace })
@@ -112,7 +184,7 @@ export default function MarketsBoardPanel() {
   if (snapErr?.status === 401) {
     return <PanelState kind="locked" testId="terminal-mkts-error" title={failureText(snapErr, MKTS_WHAT)} />
   }
-  if (!snapOk && !yields.length && btc.from !== 'quote') {
+  if (!snapOk && !yields.length && btc.from !== 'quote' && !mine.length) {
     if (rates.loading) return <PanelSkeleton label="Loading the markets board" testId="terminal-mkts-loading" />
     if (snap.body && snapView.state === 'none') {
       return wrap('none', (
@@ -133,7 +205,10 @@ export default function MarketsBoardPanel() {
   }
 
   const snapWords = snapshotAsOf(snap.receivedAt)
-  const missing = snapOk ? missingLine(snapView.missing) : ''
+  const groupOf = (name) => (name === 'VIX' ? 'vol' : name === 'Bitcoin' ? 'crypto' : 'funds')
+  const missing = snapOk ? missingLine(snapView.missing.filter((name) => shows(groupOf(name)))) : ''
+  const snapShown = shows('funds') || shows('vol') || shows('crypto')
+  const nothing = hidden.length === MKTS_GROUPS.length && !mine.length
 
   let ratesBody
   if (yields.length) {
@@ -177,16 +252,25 @@ export default function MarketsBoardPanel() {
   const btcAsOf = btc.from === 'quote'
     ? `${pairSourceLine(pairView)}${pairView.stale && !pairView.failed ? ', the last price the server holds' : ''}`
     : btc.from === 'snapshot' ? `Source: ${snapshotBtcSourceName(btc.source)}, ${snapWords}` : null
-  const showCrypto = btc.from !== 'none' || snapOk || btc.asked
+  const showCrypto = shows('crypto') && (btc.from !== 'none' || snapOk || btc.asked)
 
   return wrap(snapOk ? 'ok' : 'partial', (
     <>
-      {snap.error && snap.body ? (
+      <div className={styles.toolbar}>
+        <button type="button" className={styles.chip} aria-expanded={editing} onClick={() => setEditing((v) => !v)} data-testid="terminal-mkts-edit">
+          {editing ? 'Done' : 'Customize'}
+        </button>
+        {hidden.length ? <span className={styles.muted} data-testid="terminal-mkts-hidden">{`${hidden.length} of ${MKTS_GROUPS.length} groups hidden`}</span> : null}
+      </div>
+      {editing ? (
+        <Customize hidden={hidden} mine={mine} onHidden={(keys) => setPv({ hidden: keys })} onMine={(syms) => setPv({ filters: { mine: syms.join(',') } })} />
+      ) : null}
+      {snapShown && snap.error && snap.body ? (
         <p className={styles.note} role="status" data-testid="terminal-mkts-stale-read">
           {failureText(snap.error, 'The market snapshot')} Showing the last read: {snapWords}.
         </p>
       ) : null}
-      {!snapOk ? (
+      {snapShown && !snapOk ? (
         <p className={styles.note} role="status" data-testid="terminal-mkts-snapshot-failed">
           {snapErr ? failureText(snapErr, 'Index fund, VIX and Bitcoin prices')
             : snap.body && snapView.state === 'none' ? 'The market snapshot came back with no index fund, VIX or Bitcoin price.'
@@ -196,8 +280,11 @@ export default function MarketsBoardPanel() {
         </p>
       ) : null}
       {missing ? <p className={styles.note} role="status" data-testid="terminal-mkts-missing">{missing}</p> : null}
+      {nothing ? (
+        <p className={styles.muted} role="status" data-testid="terminal-mkts-empty">Every group is hidden. Press Customize to show one or to add rows of your own.</p>
+      ) : (
       <div className={styles.tableBox}>
-        <table className={styles.table} data-testid="terminal-mkts-table" aria-label="Markets board: index funds, volatility, Treasury yields and Bitcoin">
+        <table className={styles.table} data-testid="terminal-mkts-table" aria-label={`Markets board: ${[...(mine.length ? ['your rows'] : []), ...MKTS_GROUPS.filter((g) => shows(g.key)).map((g) => MKTS_SAID[g.key])].join(', ')}`}>
           <thead>
             <tr>
               <th scope="col">Market</th>
@@ -205,7 +292,19 @@ export default function MarketsBoardPanel() {
               <th scope="col" title="Percent change on the day for prices (over the last 24 hours for a CoinGecko Bitcoin price); change from the previous published day, in basis points, for yields">Change</th>
             </tr>
           </thead>
-          {snapOk ? (
+          {mine.length ? (
+            <tbody data-testid="terminal-mkts-group-mine">
+              <GroupHead name="Your rows" asOf="the site's shared quotes" testId="terminal-mkts-head-mine" />
+              {own.map((r) => (
+                <PriceRow key={r.sym} testId={`terminal-mkts-mine-${r.sym}`} price={r.price} chg={r.chg} dir={r.dir} chgSource={r.source}
+                  name={<PanelSymbol sym={r.sym} />} />
+              ))}
+              {own.some((r) => isCoinGeckoSource(r.source)) ? (
+                <WordsRow testId="terminal-mkts-mine-credit"><CoinGeckoCredit source={own.find((r) => isCoinGeckoSource(r.source)).source} /></WordsRow>
+              ) : null}
+            </tbody>
+          ) : null}
+          {snapOk && shows('funds') ? (
             <tbody data-testid="terminal-mkts-group-funds">
               <GroupHead name="Index funds" asOf={snapWords} testId="terminal-mkts-head-funds" />
               {snapView.funds.map((r) => (
@@ -214,16 +313,16 @@ export default function MarketsBoardPanel() {
               ))}
             </tbody>
           ) : null}
-          {snapOk ? (
+          {snapOk && shows('vol') ? (
             <tbody data-testid="terminal-mkts-group-vol">
               <GroupHead name="Volatility" asOf={snapWords} testId="terminal-mkts-head-vol" />
               <PriceRow testId="terminal-mkts-row-VIX" name={snapView.vix.name} price={snapView.vix.price} chg={snapView.vix.chg} dir={snapView.vix.dir} />
             </tbody>
           ) : null}
-          <tbody data-testid="terminal-mkts-group-rates">
+          {shows('rates') ? <tbody data-testid="terminal-mkts-group-rates">
             <GroupHead name="Rates" asOf={yields.length ? `${ratesAsOf(ratesView)}, a daily figure` : null} testId="terminal-mkts-head-rates" />
             {ratesBody}
-          </tbody>
+          </tbody> : null}
           {showCrypto ? (
             <tbody data-testid="terminal-mkts-group-crypto" data-from={btc.from}>
               <GroupHead name="Crypto" asOf={btcAsOf} testId="terminal-mkts-head-crypto" />
@@ -244,12 +343,15 @@ export default function MarketsBoardPanel() {
           ) : null}
         </table>
       </div>
+      )}
       <p className={styles.muted} data-testid="terminal-mkts-method">
         Each fund&apos;s price is the fund&apos;s own, not the index level it tracks. Change is the percent change on
         the day as the source reports it (a Bitcoin change marked 24h is CoinGecko&apos;s change over the last 24 hours); the snapshot carries no change in points and no time of its own, so its
         as-of is when this screen read it, and the server may hold a read for up to two minutes. Yields are the US
         Treasury&apos;s daily par yield curve; their change is from the previous published day, in basis points. This
-        board has no index futures, gold, oil or dollar rows: those prices are not in the data it reads. Green and red
+        board has no index futures, gold, oil or dollar rows: those prices are not in the data it reads. A fund
+        that follows one (GLD, USO, UUP) can be added under Customize. Rows you add show the regular session&apos;s price
+        and percent change (after the close, that session&apos;s last price); a coin trades around the clock. Green and red
         mark the sign of a price change only; a yield change carries no color.
       </p>
       <p className={styles.muted} data-testid="terminal-mkts-links">
