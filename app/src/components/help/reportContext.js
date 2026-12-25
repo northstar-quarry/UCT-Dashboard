@@ -18,6 +18,7 @@ import { getPlaceDetail, ownPageTitle, pathLabel, tfLabel } from '../../lib/plac
 import { getClientBuildId } from '../../lib/buildVersion'
 import { reducePath } from '../../lib/errorBeacon'
 import { readTrail } from '../../lib/reportTrail'
+import { barFoldValue } from '../../lib/barWords'
 import { MQ } from '../../styles/breakpoints'
 import { readProvidedContext } from '../feedbackDoor'
 import {
@@ -114,9 +115,44 @@ function namesOf(list) {
   return out
 }
 
+const BAR_STYLES = ['candles', 'hollow', 'hlc', 'bars', 'line', 'area']
+const BAR_PICKS = ['pointed', 'held', 'nearest', 'newest']
+const BAR_START = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}Z)?$/
+const num = (v) => typeof v === 'number' && Number.isFinite(v)
+
+/**
+ * The bar a chart menu reported (Release 4 spec C2, built by components/chart/barReport.js), as a report carries it:
+ * the known keys only, each one checked, in the shape the server keeps (api/services/report_context.py clean_bar).
+ * Anything off that shape drops the WHOLE bar and never the report: null.
+ *   { v: 1, sym, tf, start, o?, h?, l?, c, vol?, forming, ha, ext, style?, pick }
+ * `tf` is the chart's timeframe CODE ('5', 'D', '2D'), not the label the Timeframe row shows. `start` is UTC to the
+ * second with Z for a code of digits only, and the drawn date for every other code. o, h and l come together or not
+ * at all (a line chart draws the close only).
+ */
+function barOf(v) {
+  if (!v || typeof v !== 'object' || v.v !== 1) return null
+  const sym = symbolOf(v.sym)
+  const tf = typeof v.tf === 'string' && /^[A-Za-z0-9]{1,8}$/.test(v.tf) ? v.tf : ''
+  const start = typeof v.start === 'string' && BAR_START.test(v.start) ? v.start : ''
+  if (!sym || !tf || !start || !num(v.c)) return null
+  if (/^\d+$/.test(tf) !== start.endsWith('Z')) return null
+  const bar = { v: 1, sym, tf, start }
+  if (num(v.o) && num(v.h) && num(v.l)) { bar.o = v.o; bar.h = v.h; bar.l = v.l }
+  bar.c = v.c
+  if (num(v.vol) && v.vol >= 0) bar.vol = v.vol
+  bar.forming = v.forming === true
+  bar.ha = v.ha === true
+  bar.ext = v.ext === true
+  if (BAR_STYLES.includes(v.style)) bar.style = v.style
+  bar.pick = BAR_PICKS.includes(v.pick) ? v.pick : 'pointed'
+  return bar
+}
+
 /**
  * The context object the server stores with a report (spec D4). Collected ONCE, when the panel opens.
  * `extra` is laid over what the page provided: { symbol?, timeframe?, indicators?, board?, crash? }.
+ * `extra.bar` is the bar a chart menu reported: it comes from the caller alone (never from a page's provider or its
+ * place), and it is copied key by key (barOf), so nothing else a caller hangs on it leaves the browser.
  */
 export function collectReportContext(extra = null) {
   const win = typeof window !== 'undefined' ? window : null
@@ -141,6 +177,8 @@ export function collectReportContext(extra = null) {
   if (indicators.length) ctx.indicators = indicators
   const board = text(laid.board, 60)
   if (board) ctx.board = board
+  const bar = barOf(extra && typeof extra === 'object' ? extra.bar : null)
+  if (bar) ctx.bar = bar
 
   let touch = false
   try { touch = !!win?.matchMedia?.(MQ.coarsePointer)?.matches } catch { touch = false }
@@ -196,6 +234,21 @@ export const ROW_OF = Object.freeze({
   timeframe: 'timeframe',
   indicators: 'indicators',
   board: 'board',
+  // the reported bar (Release 4): one row says all of it, in words
+  'bar.v': 'bar',
+  'bar.sym': 'bar',
+  'bar.tf': 'bar',
+  'bar.start': 'bar',
+  'bar.o': 'bar',
+  'bar.h': 'bar',
+  'bar.l': 'bar',
+  'bar.c': 'bar',
+  'bar.vol': 'bar',
+  'bar.forming': 'bar',
+  'bar.ha': 'bar',
+  'bar.ext': 'bar',
+  'bar.style': 'bar',
+  'bar.pick': 'bar',
   'screen.w': 'screen',
   'screen.h': 'screen',
   'screen.dpr': 'screen',
@@ -237,6 +290,7 @@ export function foldRows(ctx, picture = null) {
   add('page', c.page?.name || c.page?.path || '')
   add('symbol', c.symbol || '')
   add('timeframe', c.timeframe || '')
+  add('bar', barFoldValue(c.bar))
   const ind = Array.isArray(c.indicators) ? c.indicators : []
   add('indicators', ind.length > 3 ? `${ind.slice(0, 3).join(', ')}, +${ind.length - 3} more` : ind.join(', '))
   add('board', c.board || '')

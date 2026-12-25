@@ -10,6 +10,9 @@
 //   chart/PositionPanel.jsx                           data-report-private   (rule 3: the member's open position)
 //   StockChart.jsx                                    data-guide="chart.plot", around the same root as the position
 //                                                     tool (rule 3f: the chart behind an open position tool)
+//   StockChart.jsx                                    data-report-amounts on its own container, around the plot, on
+//                                                     only while the Journal's markers are drawn (rule 3g: a chart
+//                                                     that draws the member's own trades; Release 4)
 //   pages/Settings.jsx                                data-report-mask x4   (rule 4: the two-factor QR, codes and
 //                                                     secret, and each session's IP address)
 //   pages/journal-2-0/components/PersonalApiCard.jsx  data-testid="personal-api-new-token"   (rule 4; that file is
@@ -29,7 +32,7 @@ import { describe, expect, it } from 'vitest'
 import { Parser } from 'acorn'
 import jsx from 'acorn-jsx'
 import { FUNCTIONS } from '../../pages/terminal/functions'
-import { ALWAYS_MASKED, CHART_PLOT, NUMBER_BLANK_PATHS, PRIVATE_MARK, PRIVATE_PANEL_CODES } from './shot/shotMask'
+import { ALWAYS_MASKED, AMOUNTS_MARK, CHART_PLOT, NUMBER_BLANK_PATHS, PRIVATE_MARK, PRIVATE_PANEL_CODES } from './shot/shotMask'
 import { isPrivatePath } from './shot/shotPolicy'
 
 const APP = (() => {
@@ -140,6 +143,28 @@ function shareARoot(src, a, b) {
   walk(parse(src), [])
   return rootsOf.a.some((ra) => rootsOf.b.some((rb) => ra.some((node) => rb.includes(node))))
 }
+/** Is an element that matches `inner` drawn INSIDE an element that matches `outer` (a JSX descendant of it)? */
+function inside(src, outer, inner) {
+  const describeEl = (node) => {
+    const attrs = {}
+    for (const at of node.openingElement.attributes) if (at.type === 'JSXAttribute') attrs[at.name.name] = valueOf(at)
+    return { tag: node.openingElement.name.name ?? '(member)', attrs }
+  }
+  let found = false
+  const walk = (node, under) => {
+    if (!node || typeof node !== 'object' || found) return
+    if (Array.isArray(node)) { node.forEach((n) => walk(n, under)); return }
+    let below = under
+    if (node.type === 'JSXElement') {
+      const el = describeEl(node)
+      if (under && inner(el)) { found = true; return }
+      below = under || outer(el)
+    }
+    for (const v of Object.values(node)) if (v && typeof v === 'object') walk(v, below)
+  }
+  walk(parse(src), false)
+  return found
+}
 
 describe('the marks are in their files', () => {
   it('chart/PositionPanel.jsx: the panel\'s root carries data-report-private, once', () => {
@@ -174,6 +199,42 @@ describe('the marks are in their files', () => {
     // the plot is where the chart library mounts its canvases
     expect(elementsOf(chart).filter((el) => el.attrs['data-guide'] === 'chart.plot').map((el) => el.attrs.ref)).toEqual(['{…}'])
     expect(chart).toMatch(/data-guide="chart\.plot"[^>]*ref=\{containerRef\}|ref=\{containerRef\}[^>]*data-guide="chart\.plot"/)
+  })
+
+  it('StockChart.jsx: its own container says when its canvas draws the member\'s trades, and the plot is inside it (rule 3g)', () => {
+    expect(AMOUNTS_MARK).toBe('data-report-amounts')
+    const chart = read(STOCK_CHART)
+    const has = (el) => Object.hasOwn(el.attrs, AMOUNTS_MARK)
+    const marks = elementsOf(chart).filter(has)
+    expect(marks.map((el) => el.tag)).toEqual(['div'])
+    // read at render: on while the Journal's markers are drawn, absent when none is. Never a constant.
+    expect(marks[0].attrs[AMOUNTS_MARK]).toBe('{…}')
+    expect(chart).toContain("data-report-amounts={j2.markers.length > 0 || markersCarryAmounts(markers) ? '' : undefined}")
+    // the plot is INSIDE the marked container: the mask empties every plot under the mark
+    expect(inside(chart, has, (el) => el.attrs['data-guide'] === 'chart.plot')).toBe(true)
+    // and the mask looks for exactly that mark, with the switch
+    expect(read(MASK)).toContain("all(root, '[' + AMOUNTS_MARK + ']')")
+  })
+
+  it('⛔ PROOF IT FAILS: the trades mark dropped, renamed, made a constant, named only in a comment, or put beside the plot', () => {
+    const chart = read(STOCK_CHART)
+    const has = (el) => Object.hasOwn(el.attrs, AMOUNTS_MARK)
+    const isPlot = (el) => el.attrs['data-guide'] === 'chart.plot'
+    const MARK = "data-report-amounts={j2.markers.length > 0 || markersCarryAmounts(markers) ? '' : undefined}"
+    const dropped = chart.replace(MARK, '')
+    expect(dropped).not.toBe(chart)
+    expect(elementsOf(dropped).filter(has)).toEqual([])
+    expect(inside(dropped, has, isPlot)).toBe(false)
+    expect(elementsOf(chart.replace(MARK, MARK.replace('data-report-amounts', 'data-report-amount'))).filter(has)).toEqual([])
+    // a comment that names the mark is not the mark
+    expect(elementsOf(`// ${MARK}\n${dropped}`).filter(has)).toEqual([])
+    // always on: the value is no longer read at render
+    const constant = elementsOf(chart.replace(MARK, 'data-report-amounts=""')).filter(has)
+    expect(constant.map((el) => el.attrs[AMOUNTS_MARK])).toEqual([''])
+    // on an element beside the plot, or under it, instead of around it
+    expect(inside('export default () => <div><i data-report-amounts="" /><div data-guide="chart.plot" /></div>', has, isPlot)).toBe(false)
+    expect(inside('export default () => <div data-guide="chart.plot"><i data-report-amounts="" /></div>', has, isPlot)).toBe(false)
+    expect(inside('export default () => <div data-report-amounts=""><div><div data-guide="chart.plot" /></div></div>', has, isPlot)).toBe(true)
   })
 
   it('⛔ PROOF IT FAILS: a mark that is dropped, renamed, moved to a comment or put on another element is seen', () => {
