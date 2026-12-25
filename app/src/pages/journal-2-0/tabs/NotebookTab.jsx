@@ -3535,7 +3535,7 @@ export default function NotebookTab() {
             {/* An empty list of properties is not an answer until the read has landed: the board and the calendar said
                 "this notebook has none yet" over it, and a saved timeline laid out by a property fell back to its
                 default. Hold the view while it loads; if it failed, say that (the line above has "Try again"). */}
-            {!isShelfView && propertyDefs.length === 0 && (propertyDefsLoading || propertyDefsError)
+            {!isShelfView && !propertyDefs?.length && (propertyDefsLoading || propertyDefsError)
               && viewNeedsProperties(viewMode, activeView) ? (
                 propertyDefsLoading ? <ViewLoading label={viewMode} /> : (
                   <div className={styles.empty} data-empty="properties-unread">
