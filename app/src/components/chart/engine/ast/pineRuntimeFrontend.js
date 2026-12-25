@@ -2611,20 +2611,23 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // ⭐⭐ ENGINE 145 — nor is a change to a list that no later line reads made (`pineUnseenChange.js`)
   if (!atObjectDoor && !opts.exprTypeProbe) stmts = withoutUnseenChanges(stmts, version)
   if (!atObjectDoor) try { stmts = withRequestsReadAtTheCall(stmts) } catch (e) { return fail(e, diagnostics) }
-  /** Where each name is given a new value for the last time, down the page (`:=`, `+=` …): the token's place in the text. */
+  /** Where each name is given a new value for the last time, down the page (`:=`, `+=` …): where that line ENDS, for a value is written after
+   *  everything its own line reads (`x := ta.change(x)`: `hist-check-669` to `-671`). */
   const lastWriteAt = new Map()
   const noteWrites = (list) => {
     for (const st of list || []) {
       const h = st.header || []
       for (let i = 1; i < h.length; i += 1) {
         if (h[i].kind === 'punct' && h[i].value.length === 2 && h[i].value.endsWith('=') && (h[i].value === ':=' || MUTATOR_OPS.has(h[i].value[0])) && h[i - 1].kind === 'ident') {
-          lastWriteAt.set(h[i - 1].value, Math.max(lastWriteAt.get(h[i - 1].value) ?? -1, h[i].index))
+          lastWriteAt.set(h[i - 1].value, Math.max(lastWriteAt.get(h[i - 1].value) ?? -1, h[h.length - 1].index + 1))
         }
       }
       noteWrites(st.sub)
     }
   }
   if (!atObjectDoor) noteWrites(stmts)
+  /** Is `name` written by the line `tok` stands on, or by a later one? */
+  const writtenFrom = (name, tok) => (lastWriteAt.get(name) ?? -1) > (tok && Number.isFinite(tok.index) ? tok.index : Infinity)
   // ⭐⭐ B3 (s22) — a script function that reads a chart series at an offset, called inside a block:
   // at //@version=2 and 3 its read is CARRY (`pine.js::legacyCarryStatements`: the series becomes a body
   // local, whose per-call-site history holds on the bars the call does not run; s22 v3, s23 v2); at v1
@@ -3715,7 +3718,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const columnInterpretOpts = (opts && opts.historyFromListing === true && !atObjectDoor)
     ? { ...((opts && opts.interpretOpts) || {}), historyFromListing: true,
       ...(pineNaConditionIsFalse(pineVersion) ? { naConditionFalse: true } : {}),
-      ...(listingSeedIsUnpinned(pineVersion) ? { listingSeedUnpinned: true } : {}), ...pineCompareOpts, clockOf: clockColumnsOf }
+      ...(listingSeedIsUnpinned(pineVersion) ? { listingSeedUnpinned: true } : { listingRunsUpdate: true }), ...pineCompareOpts, clockOf: clockColumnsOf }
     : { ...((opts && opts.interpretOpts) || {}), ...pineCompareOpts, clockOf: clockColumnsOf }
   /** ⭐⭐ C23 — WHICH CONTRACT THIS BUILD SERVES, decided by the CALLER, never
    *  guessed here: `opts.pane === true` says the run draws ONE symbol's chart
@@ -17381,6 +17384,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // (v1-v3 spell it bare, which refuses by name: its sign is unstated.)
           let varSlot = srcNode && srcNode.type === 'name' ? scope.lookup(srcNode.name) : null
           let srcLabel = srcNode && srcNode.type === 'name' ? srcNode.name : null
+          // ⭐⭐ (engine 156) a window that reads the name's committed bars reads what the bar ENDED with; a name written by this line or a later
+          // one is read as it stands at the call, today and before, as `ta.change` of it is (`x := ta.dev(x, 3)`: `hist-check-669` to `-671`)
+          if (varSlot !== null && !atObjectDoor && FINITE_WINDOW[win.table].na === 'propagate' && writtenFrom(srcNode.name, node.tok)) {
+            const held = hoistCommittedSeries(srcNode, scope, node.name)
+            if (!held) {
+              note('runtime:history-expression')
+              throw new RuntimeRefusal('runtime:history-expression', `\`${node.name}\` of \`${srcNode.name}\`, which is written again further down, needs that value's own committed series`, at)
+            }
+            varSlot = held.slot
+          }
           // ⭐⭐ INSIDE A REQUEST, THE SOURCE IS GIVEN ITS OWN COMMITTED SERIES.
           //
           // ⛔ The refusals below are right everywhere else: a window needs a
@@ -17663,7 +17676,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // like every other built-in reads it: `hist-check-229` / `-230` a1, a2. ⚰️ We took today's from the call and
           // the past from the bar's end, which answers 0 for ever in that shape (market-structure-break-order-block drew
           // 25 breaks where TradingView draws 7).
-          if (!atObjectDoor && (lastWriteAt.get(srcNode.name) ?? -1) > (node.tok && Number.isFinite(node.tok.index) ? node.tok.index : Infinity)) {
+          if (!atObjectDoor && writtenFrom(srcNode.name, node.tok)) {
             const held = hoistCommittedSeries(srcNode, scope, node.name)
             if (held) {
               const back = owner !== null ? fnHistorySlotFor(owner, held.slot, n, at) : historySlotFor(held.slot, n, at)

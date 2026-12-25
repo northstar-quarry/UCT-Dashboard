@@ -4136,11 +4136,13 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     // admits only state that forgets its seed inside its 250-bar curtain; this
     // lane cannot prove that of a whole script, so a FALLBACK document computes
     // only on a series that starts at the listing (`runtimeColumns.js`), and is
-    // refused by name on any other. The routed case keeps its measured behaviour.
+    // refused by name on any other, or drawn from the bar its start is proved not to matter (`runtimeColumns.js`).
+    // ⭐⭐ (engine 156) A ROUTED script is held to it too. ⚰️ It was the one kind of run that was not: `var v2 = close` / `v2 := ta.change(nz(v2[1], close))`
+    // beside a `var v3 = close` drew the first LOADED bar's close for `v3`, on every bar, wherever the chart did not begin at the listing.
     // ⭐⭐ W9-T11 — A STRATEGY (its program holds a broker, possible only with the broker gate
     // on) is stamped instead with the window rule (design 3.4): its run takes the most recent
     // `ctx.historyWindowBars` bars and never R-W's curtain. Every other document is as before.
-    ...(probe.broker === true ? { runtimeHistory: STRATEGY_WINDOW_HISTORY } : routed ? {} : { runtimeHistory: 'listing' }),
+    ...(probe.broker === true ? { runtimeHistory: STRATEGY_WINDOW_HISTORY } : { runtimeHistory: 'listing' }),
     // ⭐⭐ P1 HARDENING — which front end / IR built this document, and what each
     // `compute.outputs` index named when it did (`runtimeColumns.js::runtimeVersionStamp`).
     // Every run re-checks them, so a later engine that orders outputs differently

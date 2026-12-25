@@ -1823,7 +1823,7 @@ const listingKey = (v) => {
 
 /** The listing pass. Returns the column, or `null` when it is not taken (over
  *  the step ceiling), in which case the caller runs the bounded window. */
-function listingPass({ seed, ambiguousSeed, warmup, length, maxSelfLag, out, windowAt, sink, prefixProbe, stepT, windowFrom = warmup, reading = null, zeroBeforeListing = false }) {
+function listingPass({ seed, ambiguousSeed, warmup, length, maxSelfLag, out, windowAt, sink, prefixProbe, stepT, windowFrom = warmup, reading = null, zeroBeforeListing = false, runsUpdate = false }) {
   const s0 = seed[0]
   // A guarded read has two candidates only when the seed is a number; with an
   // `na` seed both readings are `na`.
@@ -1847,7 +1847,8 @@ function listingPass({ seed, ambiguousSeed, warmup, length, maxSelfLag, out, win
       // needs no start of its own: its arms are literals or the held value, so
       // the two candidates differ only on a bar where an arm FIRES — and there
       // the switched window answers the literal whatever the state was.
-      : [s0, stepT(0, beforeBar0(), firstRead)]
+      // ⭐⭐ (engine 156) a document whose every running value runs its lines on the first bar has the second alone (`listingRunsUpdateFor`)
+      : runsUpdate ? [stepT(0, beforeBar0(), firstRead)] : [s0, stepT(0, beforeBar0(), firstRead)]
   if (!reading && twoWay && guardedReads > 0) {
     if (guardedReads > LISTING_MAX_GUARDED_READS) {
       starts.push(stepT(0, beforeBar0(), (lag, guarded) => (lag > 0 || guarded ? LISTING_UNKNOWN : s0)))
@@ -13241,6 +13242,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         // ⭐⭐ W34-I4b — the caller states the script's version leaves bar 0's
         // history unpinned (`listingSeedIsUnpinned`); never inferred here.
         ...(opts.listingSeedUnpinned === true ? { zeroBeforeListing: true } : {}),
+        ...(opts.listingRunsUpdate === true ? { runsUpdate: true } : {}),
       })
       if (listed) return listed
     }

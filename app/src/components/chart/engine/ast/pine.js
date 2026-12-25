@@ -5239,14 +5239,14 @@ function selfOutsideTheStepLoop(node, table) {
  *  outside that binding, are walked like anything else. Used by
  *  `Resolver.partialStateRead`; returns new nodes and never mutates `tree`.
  */
-function previousBarOf(tree, column, table) {
+function previousBarOf(tree, column, table, entering = null) {
   const spec = table && table.functions && table.functions.accum
   if (!spec || !spec.recurrence) return tree
   const bind = spec.recurrence.binds
   const isSelf = (n) => !!n && typeof n === 'object' && n.type === 'series' && n.name === bind
   const walk = (n) => {
     if (!n || typeof n !== 'object') return n
-    if (isSelf(n)) return { type: 'offset', value: 1, args: [column] }
+    if (isSelf(n)) return entering || { type: 'offset', value: 1, args: [column] }
     if (n.type === 'offset' && isSelf(n.args && n.args[0])) {
       return { type: 'offset', value: n.value + 1, args: [column] }
     }
@@ -8211,6 +8211,8 @@ export function isBoolishTree(t, selfIsBool = false) {
     return isBoolishTree(t.args && t.args[1], selfIsBool)
   }
   if (t.type === 'call' && t.name === 'accum' && Array.isArray(t.args)) {
+    // (engine 156) one that starts missing and only ever keeps itself says nothing of its kind (`f := f[1]`: `hist-check-669`, `a1 past`)
+    if (isStaticNa(t.args[0]) && t.args[1] && t.args[1].type === 'series' && t.args[1].name === 'self') return false
     return isBoolishTree(t.args[0], true) && isBoolishTree(t.args[1], true)
   }
   return treeYieldsBool(t)
@@ -10170,7 +10172,18 @@ export class Resolver {
         this.selfReads = prevReads
         this.partialSelf = prevPartial
       }
-      tree = previousBarOf(update, column, this.table)
+      // ⭐⭐ (engine 156) ON THE FIRST BAR THERE IS NO BAR BEFORE, AND THE `var` HOLDS WHAT IT WAS DECLARED WITH (`old := new` above
+      // `new := high`: `old` is `new`'s start on bar 0, `hist-check-672` to `-674`, `before write`). ⚰️ It was missing there, and `old` kept
+      // that until the next time it was written. The first bar is told as a v6 `bool`'s history tells it (`v6BoolHistory`), so off the
+      // listing it stays withheld by name. ⛔ Never on a screen, which has no first bar.
+      let entering = null
+      if (!this.screen) {
+        this.env = bound.seedEnv || prevEnv
+        let start
+        try { start = this.resolve(bound.seed) } finally { this.env = prevEnv }
+        if (!isNaNLiteral(start)) entering = cOp('?:', [cCall('na', [{ type: 'offset', value: 1, args: [cSeries('close')] }]), start, { type: 'offset', value: 1, args: [column] }])
+      }
+      tree = previousBarOf(update, column, this.table, entering)
     } catch (error) {
       if (cacheable && error instanceof PineRefusal && error.guard !== 'pine:timeout') {
         this.partialReadCache.set(bound, { error })
@@ -10515,6 +10528,16 @@ export class Resolver {
       // `partialStateRead` for the rule and the capture it was derived from.
       const finalState = this.finalStateOf(bound, name)
       if (finalState) return this.partialStateRead(bound, finalState, tok, name)
+      // ⭐⭐ (engine 156) A RUNNING VALUE THAT IS BEING BUILT IS NOT BUILT AGAIN INSIDE ITSELF: two that read each other (`v := f()`, where a
+      // `var` of `f` starts at `v[1]` and `f` reads `v[1]` beside it) each asked for the other until the depth limit, at every read: a
+      // script of 13 lines never ended. One running value holds one past, so the bar-by-bar run draws it (`partialStateRead`'s `coupled`).
+      if (this.finalBindings.get(name) === bound && this.stateBuilds.includes(bound.seed)) {
+        const coupled = new PineRefusal('pine:state',
+          `${REFUSALS['pine:state']} — \`${name}\` and another running value of this script are each made from the other's past, and one accumulator holds only one`,
+          bound.at || locate(tok))
+        // ⛔ not `route`: a routed document is not held to the listing (`memberPaneDefinition`), and this one's first bars depend on where it starts
+        throw coupled
+      }
       // ⛔⛔ C11c — A `var` WHOSE LATER REASSIGNMENT THIS ENGINE COULD NOT FOLD IS
       // NOT THE VALUE IT HELD HERE. `bound` is the binding where this read stands
       // (a statement's START, the positional read); when the program's last
@@ -10680,13 +10703,16 @@ export class Resolver {
         // count until its first reset — trend-duration's `TrendCount` on the bar
         // of its first flip, pushed into the window every later text reads.
         const bareOnly = reads.history === 0 && reads.guarded === 0 && reads.bare > 0
-        args[spec.recurrence.seed] = boolLatch ? boolLatch.seed : switchedState
+        const stated = boolLatch || barCounter ? null : pastReadsStated(update, seed, reads, this)
+        args[spec.recurrence.seed] = boolLatch ? boolLatch.seed : stated
+          ? (switchedState ? switchedVarSeed(readingSeed(stated.seed, 'update')) : stated.seed)
+          : switchedState
           ? switchedVarSeed(bareOnly ? readingSeed(varSeedOf(seed, reads), 'update') : varSeedOf(seed, reads))
           : barCounter && containsSelfSeries(update, this.table)
             && !forgetsItsSeed(update, this.table, PINE_STATE_WARMUP)
             ? switchedVarSeed(readingSeed(varSeedOf(seed, reads), 'update'))
             : varSeedOf(seed, reads)
-        args[spec.recurrence.body] = update
+        args[spec.recurrence.body] = stated ? stated.update : update
         args[spec.recurrence.warmup] = cNum(PINE_STATE_WARMUP)
         return cCall('accum', args)
       } finally { this.env = prevEnv }
@@ -10874,7 +10900,14 @@ export class Resolver {
     // ⭐ A PLAIN RECURRENCE IS AN ACCUMULATOR WITH ITS OWN `self` TOO, so it
     // goes on the build stack as its own marker: a `var` read inside it cannot
     // inline its partial update there (`partialStateRead`).
-    const buildMarker = (isFinalOfMutable || isSelfRef) ? { plain: name } : null
+    const buildMarker = (isFinalOfMutable || isSelfRef) ? { plain: name, of: bound, local: isLocalFinal } : null
+    // (engine 156) …and one that is being built is not built again inside itself, as a `var` is not (`coupled`, above)
+    if (isFinalOfMutable && !isLocalFinal && this.stateBuilds.some((b) => b && b.plain === name && b.of === bound)) {
+      const coupled = new PineRefusal('pine:state',
+        `${REFUSALS['pine:state']} — \`${name}\` and another running value of this script are each made from the other's past, and one accumulator holds only one`,
+        bound.at || locate(tok))
+      throw coupled
+    }
     if (isFinalOfMutable || isSelfRef) {
       this.buildingRecurrence = name
       this.stack = new Set()
@@ -10887,6 +10920,14 @@ export class Resolver {
     if (bound.at && Number.isFinite(bound.at.index)) this.readAt = bound.at.index
     try {
       const body = this.resolve(bound.node)
+      // ⭐ (engine 156) …and the step loop's own limit, as a `var` is asked it: `x := ta.change(x[1])` built a document the chart then threw on
+      const outsideStep = isFinalOfMutable || isSelfRef ? selfOutsideTheStepLoop(body, this.table) : null
+      if (outsideStep) {
+        const unsteppable = new PineRefusal('pine:state',
+          `${REFUSALS['pine:state']} — \`${name}\` reads its own running value inside ${outsideStep} within its own update, and the bar-by-bar `
+          + 'accumulator keeps that value, not a window over its past', bound.at || locate(tok))
+        throw unsteppable
+      }
       if (isFinalOfMutable && this.recurrenceSeeds.has(name)
           && containsSelfSeries(body, this.table)) {
         // 🔴🔴 THE CONVERGENCE GATE — see `forgetsItsSeed`; a switched body is
@@ -11483,7 +11524,9 @@ export class Resolver {
     if (node.type === 'binary') return ['+', '-', '*', '/', '%'].includes(node.op)
     if (node.type === 'ternary') return next(node.yes) || next(node.no)
     if (node.type === 'offset') return next(node.arg)
-    const through = (b) => (b && b.kind === 'expr' && b.node ? this.numberWritten(b.node, depth + 1) : false)
+    // (engine 156) …and a `var` is what it is declared with (`var x = 0.0`, then `(c ? x[1] : x)[1]`: 0 on the first bar, which is missing)
+    const through = (b) => (b && b.kind === 'expr' && b.node ? this.numberWritten(b.node, depth + 1)
+      : b && b.kind === 'state' && b.seed ? this.numberWritten(b.seed, depth + 1) : false)
     if (node.type === 'bound') return this.throughBinding(node.binding, through) === true
     if (node.type === 'name') return this.env.has(node.name) && this.throughBinding(this.env.get(node.name), through) === true
     if (node.type !== 'call') return false
@@ -13835,7 +13878,12 @@ export class Resolver {
             else this.selfReads.history += 1
           }
           const base = cSeries(spec.recurrence.binds)
-          return lag === 0 ? base : { type: 'offset', value: lag, args: [base] }
+          // (engine 156) `x[1]` where the chain's start-of-bar value is about to be put (`previousBarOf`): the same bar's value, and missing on the
+          // first one, where the bare name is what it was declared with
+          const written = lag === 0 && this.partialSelf && this.stateBuilds.length === this.partialSelf.depth
+          const read = lag === 0 && !written ? { ...base } : { type: 'offset', value: lag, args: [base] }
+          if (!written) SELF_PAST_READS.set(read, node.n)
+          return read
         }
         const blockRead = this.blockLocalHistory(node)
         if (blockRead !== null) return blockRead
@@ -14002,6 +14050,13 @@ export class Resolver {
     return bound.node && bound.node.type === 'selfref' ? node.n - 1 : null
   }
 
+  /** (engine 156) Is `name`, where this read stands, a variable a function or a block declared for itself, and not the script's? */
+  isAnother(name) {
+    const here = this.env.get(name)
+    const top = this.finalBindings.get(name)
+    return !!here && (here.kind === 'param' || OWN_NAMES.has(here) || (here.kind === 'state' && !(top && top.kind === 'state' && top.seed === here.seed)))
+  }
+
   /** `name[k]` where `name` is a PLAIN name the script reassigns later. It means
    *  TWO different trees depending on WHERE it is read — `self` inside that
    *  name's own update, the whole accumulator offset k bars anywhere else. Four
@@ -14018,6 +14073,14 @@ export class Resolver {
     if (!this.mutated.has(name) && this.buildingRecurrence !== name) return null
     const spec = this.table.functions.accum
     if (!spec) return null
+    // ⭐⭐ (engine 156) IN A FUNCTION, WHAT THE CALLS BEFORE THIS ONE SAW: the variable as it stood at the call, some bars back, and not as each
+    // bar ended (`prev() => q[1]` called above the last `q := …`: `hist-check-672` to `-674`, `read above`; blank on every bar before).
+    if (FN_PAST_READS.has(node.arg.tok)) {
+      const here = this.env.get(name)
+      if (here && here.kind === 'expr' && this.finalBindings.get(name) !== here) return barOffsetNode(this.resolve(node.arg), node.n, this.table, node.tok, `${name}[${node.n}]`)
+    }
+    // (engine 156) a function's own variable is not the script's of that name, being built or not (`v := f()`, where `f` keeps a `var v` of its own)
+    if (this.buildingRecurrence === name && !this.stateBuilds.some((b) => b && b.plain === name && b.local) && this.isAnother(name)) return null
     if (this.buildingRecurrence === name) {
       // ⛔ SEED-BY-PRIOR-BINDING IS THE MUTABLE FORM'S ANSWER ONLY. A plain
       // self-reference states its seed in the `na` arm, and a same-named outer
@@ -14051,6 +14114,9 @@ export class Resolver {
         return { type: 'offset', value: node.n, args: [column] }
       }
     }
+    // ⭐ (engine 156) …and one it never writes again is itself: the script's variable of that name is another one. ⚰️ `d = p` in a function
+    // beside `d := d[1]` of the script read the script's past, which is blank on every bar (`hist-check-669` to `-671`, `keep`)
+    if (this.isAnother(name)) return null
     if (this.recurrenceColumns.has(name)) {
       return { type: 'offset', value: node.n, args: [this.recurrenceColumns.get(name)] }
     }
@@ -20786,6 +20852,9 @@ function parseReadsName(node, name) {
  *  A name the body declares for itself is not the global (a parameter is in
  *  `beforeFn` as a `param`, never a `state`); a function the body calls
  *  contributes the reads it recorded. */
+/** (engine 156) where a function's own lines read the past of a variable of the script (`q[1]`). */
+const FN_PAST_READS = new WeakSet()
+
 function outerStateReadsOf(headToks, sub, beforeFn, fnEnv) {
   const names = new Set()
   const past = new Set() // (engine 155) names read only some bars back: `plainOuterReads` counts them, the `var` reads do not
@@ -20819,7 +20888,10 @@ function outerStateReadsOf(headToks, sub, beforeFn, fnEnv) {
     const list = toks || []
     for (let i = 0; i < list.length; i += 1) {
       const t = list[i]
-      if (t && t.kind === 'ident' && !namedArg(list, i)) (historyOnly(list, i) ? past : names).add(t.value)
+      if (!t || t.kind !== 'ident' || namedArg(list, i)) continue
+      const back = historyOnly(list, i)
+      if (back && beforeFn.has(t.value) && fnEnv.get(t.value) === beforeFn.get(t.value)) FN_PAST_READS.add(t)
+      ;(back ? past : names).add(t.value)
     }
   }
   walk(headToks)
@@ -21215,6 +21287,33 @@ const v6BoolNaLatch = (seedNode, update, resolver) => {
   return { seed: switchedVarSeed(heldFalseSeed()) }
 }
 
+/** (engine 156) The reads `x[k]` of a `var`'s own past inside its own update, as written: a bare `x` there is the same `self`. */
+const SELF_PAST_READS = new WeakMap()
+/** ⭐⭐ (engine 156) A `var` READ BOTH WAYS IN ITS OWN UPDATE (`if high > x[1]` / `x := high`: the test reads yesterday's, the untaken
+ *  `if` keeps today's) holds two values on the first bar: `x[1]` is missing there, `x` is what it was declared with. One start could not
+ *  say both (`ambiguousVarSeed`), so the whole line was withheld until the two agreed, and where the missing one stays missing, for good.
+ *  The update says it instead: `x[k]` is `na(close[k]) ? na : …` (`v6BoolHistory`'s test for "no such bar"), and the start is the
+ *  declared value ON THE FIRST BAR (`na(close[1]) ? S : na`). ⛔ Only there: a window that starts later starts missing, as it always did,
+ *  or `x` would hold `S` hundreds of bars after TradingView's `x` had left it. Null where there is nothing to say (one kind of read, a start that is missing anyway, a screen, which has no first bar). */
+function pastReadsStated(update, seed, reads, resolver) {
+  if (resolver.screen || !reads || !(reads.history + reads.guarded > 0) || !(reads.bare > 0) || isStaticNa(seed)) return null
+  let stated = 0
+  const walk = (n) => {
+    if (!n || typeof n !== 'object') return n
+    const back = SELF_PAST_READS.get(n)
+    if (back !== undefined) {
+      stated += 1
+      return cOp('?:', [cCall('na', [{ type: 'offset', value: back, args: [cSeries('close')] }]), historySeed(), n])
+    }
+    if (!Array.isArray(n.args)) return n
+    const args = n.args.map(walk)
+    return args.every((a, i) => a === n.args[i]) ? n : carryArmRuns(n, { ...n, args })
+  }
+  const tree = walk(update)
+  if (stated === 0) return null
+  // read through `nz(…)` alone, the start was the declared value already (`varSeedOf`)
+  return { update: tree, seed: reads.history > 0 ? cOp('?:', [cCall('na', [{ type: 'offset', value: 1, args: [cSeries('close')] }]), seed, ambiguousVarSeed()]) : seed }
+}
 const historySeed = () => cOp('/', [cNum(0), cNum(0)])
 const varSeedOf = (seed, reads) => {
   if (!reads) return seed
