@@ -145,6 +145,42 @@
       "to": "  return d.h",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pineLibraries.test.js",
       "expectRed": "one value for the whole run"
+    },
+    {
+      "id": "HN-1",
+      "mutant": "a length reads the outer number an inner name hides",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (readsHidden(e, scope)) {   // (engine 154",
+      "to": "    if (false) {   // (engine 154",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w4TextConstants.test.js",
+      "expectRed": "a name bound plainly"
+    },
+    {
+      "id": "HN-2",
+      "mutant": "a text reads the outer one an inner name hides",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      const bound = hiddenHere(node.name, scope) ? undefined : env.get(node.name)\n",
+      "to": "      const bound = env.get(node.name)\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w4TextConstants.test.js",
+      "expectRed": "a tuple in an `if` block"
+    },
+    {
+      "id": "HN-3",
+      "mutant": "a list's fixed item is every item of the list",
+      "file": "app/src/components/chart/engine/ast/requestChoices.js",
+      "from": "    if (fixed) return valuesOf(fixed)\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+      "expectRed": "a list only counted"
+    },
+    {
+      "id": "HN-4",
+      "mutant": "a symbol kept in a `var` is written out where no reader answers it",
+      "file": "app/src/components/chart/engine/ast/pineFixedVars.js",
+      "from": "/(^|\\.)security(_lower_tf)?$/.test(String(h[i - 2].value))) written.add(t.value)",
+      "to": "false) written.add(t.value)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
+      "expectRed": "a symbol no reader can answer"
     }
   ]
 }

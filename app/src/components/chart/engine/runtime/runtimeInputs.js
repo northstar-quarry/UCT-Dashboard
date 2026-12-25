@@ -370,7 +370,8 @@ const RFC_DATE = '\\d{1,2} [A-Z][a-z]{2} \\d{4}'
 const MONTH_WORD = '[A-Za-z]{3,9}'
 export const WITNESSED_TIME_DEFAULTS = Object.freeze([
   new RegExp(`^${RFC_DATE}$`),
-  new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}$`),
+  // (with seconds too: `1 Jan 2017 00:00:00` is 1483228800000 and `15 Aug 2025 09:30:15` 1755250215000, `hist-check-619` c1, c2)
+  new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})?$`),
   // a numeric offset, either sign (`+0000`, `+0530`, `+530`; `-0400`, `-400`, `-0530`: the spellings capture)
   new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})? [+-]\\d{3,4}$`),
   new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})? GMT[+-]\\d{1,2}$`),

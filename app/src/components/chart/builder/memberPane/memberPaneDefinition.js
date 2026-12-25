@@ -846,6 +846,11 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // plot-only document (`objects: null` is every script without drawings), so
   // withholding is a narrowing of what it draws, never a new render path.
   const objectsGate = paneObjectsGate(t)
+  // ⭐⭐ ENGINE 154 — A SCRIPT WHOSE ONLY DRAWING THIS LANE WITHHOLDS (a candle or an arrow whose colour it cannot read) IS ASKED
+  // OF THE BAR-BY-BAR LANE, as any other refusal is. ⚰️ It was refused here without being asked, though that lane reads the
+  // colour: `plotcandle(…, color = r > 2 ? hot : r > 1 ? warm : dry)`. Its decline leaves the refusal the member had.
+  const askedOfTheRun = (hostReason, hostGuard) => (runtimePaneEnabled()
+    ? runtimeLaneDefinition({ source, id, name, t, hostReason, hostGuard, routed: false, no }) : no(hostReason, hostGuard, t))
   // ⭐⭐ HELD WITHHOLDS (coordinator rulings 2026-11-19, `engine/heldWithholds.js`) — the NARROWEST withholds a
   // licence-held capture asks for on THIS door. A drawing family that differs from TradingView's is withheld by
   // name (its plots, and every other correct element, keep drawing). A withhold this door cannot yet honour as
@@ -929,7 +934,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     if (windowed && hostObjectsWouldDraw) return no(CALC_BARS_DRAWINGS_NOTE, 'pine:calc-bars-objects', t)
     // ⭐ PLOTARROW — a script whose only drawing is a `plotarrow` is refused by that name, never "nothing".
     if (carryable.some(plotarrowWithheld)) {
-      return no(`this script is not drawn: ${PLOTARROW_NOT_DRAWN}`, 'pine:plotarrow-not-drawn', t)
+      return askedOfTheRun(`this script is not drawn: ${PLOTARROW_NOT_DRAWN}`, 'pine:plotarrow-not-drawn')
     }
     // ⭐⭐ e97 U6 — …UNLESS ITS AUTHOR HID EVERY OUTPUT: served, drawing nothing, as on TradingView
     // (`paneGate.everyOutputAuthorHidden`). The hidden rows are carried; nothing is drawn from them.
@@ -1225,7 +1230,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   }
   // ⛔ A SCRIPT WHOSE ONLY DRAWING IS A CANDLE THE RULE WITHHOLDS IS REFUSED BY NAME, never served blank.
   if (candleNotes.length && !rows.some((r) => r && !r.hidden) && !drawsObjects && !drawsPaints) {
-    return no(`this script is not drawn: ${candleNotes.map((n) => n.note).join(' ')}`, 'pine:candle-not-drawn', t)
+    return askedOfTheRun(`this script is not drawn: ${candleNotes.map((n) => n.note).join(' ')}`, 'pine:candle-not-drawn')
   }
 
   // ⭐⭐ (j) j.1 — THE FILLS, CARRIED BY THE ANCHORS THEY ALREADY NAME.

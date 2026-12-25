@@ -4203,8 +4203,10 @@ export function blockStatements(toks, indents, indent) {
       // An arm of a `switch` that ends in a comma, above the next arm: the comma ends the arm's statement and nothing follows it
       // (`'Dashed' => line.style_dashed ,` / `'Dotted' => …`, as a published script writes them). No statement holds a `=>`
       // after a comma, so the line below can only be the next arm.
-      if (firstOnLine && depth === 0 && ln === indent && isPunct(last, ',') && !isPunct(header[header.length - 2], ',') && startsArm(toks, i)
-        && findTop(header, (t) => isPunct(t, '=>')) >= 0) { header.pop(); break }
+      // ⭐ ENGINE 154: or a function, below a line of bindings that ends in one (`a = close - open,` / `f(x) =>`, published v4 scripts).
+      // ⚰️ The two were read as one statement and the names above were never given a value.
+      if (firstOnLine && depth === 0 && ln === indent && isPunct(last, ',') && !isPunct(header[header.length - 2], ',')
+        && startsArm(toks, i)) { header.pop(); break }
       // ⛔ THE DANGLE TEST IS THE LAST CLAUSE, so it can only ever KEEP a
       // statement open — it never opens one the indent rule had already closed
       // for a reason of its own.
@@ -4643,7 +4645,7 @@ const PINE_TUPLE_BUILTINS = Object.freeze({
   kc: {
     arity: [3, 4],
     parts: 3,
-    build: (a, tok) => {
+    build: (a, tok, isSetting = () => false) => {
       const pc = (n, args) => ({ type: 'call', name: n, args: args.map((v) => ({ value: v })), tok })
       const bin = (op, left, right) => ({ type: 'binary', op, left, right, tok })
       const nm = (name) => ({ type: 'name', name, tok })
@@ -4653,11 +4655,13 @@ const PINE_TUPLE_BUILTINS = Object.freeze({
       // `span = useTrueRange ? ta.tr : high - low`, but the flag must be a `simple bool`, and this builder
       // cannot tell an input from a per-bar series (`f = close > open`, which TradingView refuses to
       // compile), so writing the ternary here would accept a script the vendor rejects.
+      // ⭐ ENGINE 154: a name that IS a yes/no setting (`isYesNoSetting`) writes that ternary, so the setting stays the member's.
       const flag = a[3]
       const isNum = (n, v) => n && n.type === 'number' && Number(n.value) === v
       let span = null
       if (flag === undefined || isNum(flag, 1)) span = nm('ta.tr')
       else if (isNum(flag, 0)) span = bin('-', nm('high'), nm('low'))
+      else if (isSetting(flag)) span = { type: 'ternary', test: flag, yes: nm('ta.tr'), no: bin('-', nm('high'), nm('low')), tok }
       else return null
       const mid = pc('ta.ema', [a[0], a[1]])
       const band = bin('*', a[2], pc('ta.ema', [span, a[1]]))
@@ -4733,6 +4737,23 @@ const PINE_TUPLE_BUILTINS = Object.freeze({
   },
 })
 
+/** Is this node a name bound to a yes/no setting (`input.bool(…)`, or `input(true)`), or to a test of settings (`mode == 'On'`)? */
+function isYesNoSetting(node, env, depth = 0) {
+  const boundOf = (n) => (n && n.type === 'name' && env && typeof env.get === 'function' && env.get(n.name) || {}).node
+  const fixed = (n, d = 0) => !!n && d < 8 && (n.type === 'number' || n.type === 'string'
+    || (n.type === 'call' && /^input(\.\w+)?$/.test(String(n.name)) && n.name !== 'input.source')
+    || (n.type === 'name' && fixed(boundOf(n), d + 1)))
+  const call = boundOf(node) || (depth > 0 ? node : null)
+  if (!call || depth > 8) return false
+  if (call.type === 'binary' && (call.op === '==' || call.op === '!=')) return fixed(call.left) && fixed(call.right)
+  if (call.type === 'name') return isYesNoSetting(call, env, depth + 1)
+  if (call.type !== 'call') return false
+  if (call.name === 'input.bool') return true
+  const first = (call.args || []).find((a) => a && (a.name === 'defval' || !a.name))
+  const word = first && first.value && first.value.tok ? first.value.tok.value : null
+  return call.name === 'input' && (word === 'true' || word === 'false')
+}
+
 /** `[a, b, c] = ta.bb(...)` / `ta.macd(...)` → three bindings, or `null`.
  *
  *  ⛔ IT RETURNS `null` RATHER THAN REFUSING on every mismatch — a wrong part
@@ -4762,7 +4783,7 @@ function builtinTupleParts(toks, close, names, env, first) {
   // ⛔ AND A BUILDER MAY DECLINE. `ta.kc`'s flag has to be a literal to be read
   // statically; anything else falls through to the ordinary refusal rather than
   // being guessed at.
-  const built = spec.build(raw.map((a) => a.value), first)
+  const built = spec.build(raw.map((a) => a.value), first, (n) => isYesNoSetting(n, env))
   if (!built) return null
   // ⭐ RMA-SEED — an entry that names every argument has each one resolved with any part (`mintArgs`, `resolveBinding`)
   if (spec.resolveEveryArg) {
@@ -4779,7 +4800,7 @@ function builtinTupleParts(toks, close, names, env, first) {
  *  take `ta.bb`/`ta.macd`/`ta.kc`/`ta.supertrend` apart differently. Returns the
  *  parse-shaped part nodes, or `null` — the caller keeps its own refusal.
  *  Additive: nothing in this file calls it. */
-export function pineTupleBuiltinCallParts(call, names, tok) {
+export function pineTupleBuiltinCallParts(call, names, tok, env = null) {
   if (!call || call.type !== 'call') return null
   const bare = normaliseName(String(call.name).split('.').pop())
   if (!own(PINE_TUPLE_BUILTINS, bare)) return null
@@ -4788,7 +4809,7 @@ export function pineTupleBuiltinCallParts(call, names, tok) {
   if (raw.some((a) => a && a.name != null)) return null
   const arities = Array.isArray(spec.arity) ? spec.arity : [spec.arity]
   if (!arities.includes(raw.length) || (names != null && names !== spec.parts)) return null
-  const built = spec.build(raw.map((a) => a.value), tok)
+  const built = spec.build(raw.map((a) => a.value), tok, (n) => isYesNoSetting(n, env))
   return built || null
 }
 

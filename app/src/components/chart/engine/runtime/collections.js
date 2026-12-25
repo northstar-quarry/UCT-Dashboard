@@ -242,7 +242,7 @@ const readUnfilled = (what, v) => {
  *  ⭐ Naming them here is what turns the refusal from the false *"the runtime
  *  has no collections yet"* into the true one, and it is the same move
  *  `bool`/`string` already make in `TYPED_NEW`. */
-const DRAWING_TYPES = Object.freeze(['box', 'line', 'label', 'linefill'])
+const DRAWING_TYPES = Object.freeze(['box', 'line', 'label', 'linefill', 'table'])
 
 /** Why a sized `array.new<T>` with no initial value cannot be served.
  *
@@ -1373,7 +1373,7 @@ const ARRAY_WRITES = Object.freeze({
   'array.set': 'elements',
   'array.new': 'none', 'array.new_float': 'none', 'array.new_int': 'none', 'array.new_bool': 'none',
   'array.new_string': 'none', 'array.new_color': 'none', 'array.new_box': 'none', 'array.new_line': 'none',
-  'array.new_label': 'none', 'array.new_linefill': 'none', 'array.from': 'none', 'str.split': 'none',
+  'array.new_label': 'none', 'array.new_linefill': 'none', 'array.new_table': 'none', 'array.from': 'none', 'str.split': 'none',
   'array.sort_indices': 'none', 'array.size': 'none', 'array.get': 'none', 'array.copy': 'none',
   'array.first': 'none', 'array.last': 'none', 'array.indexof': 'none', 'array.includes': 'none',
   'array.max': 'none', 'array.min': 'none', 'array.sum': 'none', 'array.avg': 'none',

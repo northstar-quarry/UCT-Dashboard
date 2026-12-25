@@ -35,8 +35,10 @@ const at = (n) => (n && n.tok && Number.isFinite(n.tok.index) ? n.tok.index : nu
 /** `stmts`: the script's lines (`{header, sub}`); `parse`: the tokens of one expression as a node (it may throw); `fieldsOf`: the fields of a
  *  type of the script's, in order, as `{name, otherwise}` (the default's tokens), or null; `settled`: a test settled before
  *  the first bar as true / false, else null; `textOf`: the text a node is on every bar, or null; `answerOf`: the
- *  one text a call of the script's own function gives for the whole run (`nextUp()`, an `if` chain on `timeframe.period`), as a node, or null. */
-export function makeRequestChoices({ stmts, parse, fieldsOf, settled = () => null, textOf = () => null, answerOf = () => null }) {
+ *  one text a call of the script's own function gives for the whole run (`nextUp()`, an `if` chain on `timeframe.period`), as a node, or null;
+ *  `elementOf`: the element `tfs.get(0)` is on every bar, of a list no line changes, as a node, or null. */
+export function makeRequestChoices({ stmts, parse, fieldsOf, settled = () => null, textOf = () => null, answerOf = () => null,
+  elementOf = () => null }) {
   const read = (toks) => { try { return toks && toks.length ? parse(toks) : null } catch { return null } }
   const topOf = (h, test) => {
     let depth = 0
@@ -297,6 +299,9 @@ export function makeRequestChoices({ stmts, parse, fieldsOf, settled = () => nul
       const nth = valueOf(args[1]).value
       return cut.every((parts) => parts.length > nth) ? cut.map((parts) => parts[nth]) : null
     }
+    // (⚰️ every element of the list was asked for, and a month not yet over withheld the newest bar of a script that reads the week)
+    const fixed = elementOf(node)
+    if (fixed) return valuesOf(fixed)
     if (/^array\.(get|first|last|pop|shift|remove)$/.test(name)) return args.length && !args[0].name ? itemsOf(valueOf(args[0]), valuesOf) : null
     const own = /^(.+)\.(get|first|last|pop|shift|remove)$/.exec(name)
     if (own && !functions.has(name)) return itemsOf({ type: 'name', name: own[1], tok: node.tok }, valuesOf)

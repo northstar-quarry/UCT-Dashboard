@@ -1,0 +1,28 @@
+//@version=6
+indicator("Hist Check 622", overlay = true, max_lines_count = 500, max_labels_count = 500)
+// colours that reach a drawing through a theme, a block or a request
+theme(string name) =>
+    switch name
+        "Dark" => [color.lime, color.maroon]
+        => [color.green, color.red]
+[up, dn] = theme(input.string("Dark", "theme"))
+pick(bool b) =>
+    if b
+        k = close > high[1] ? color.aqua : color.navy
+    else
+        k = color.orange
+wk = request.security(syminfo.tickerid, "W", close > open ? color.green : color.red)
+c = pick(close > open)
+if bar_index % 10 == 0
+    label.new(bar_index, high, "a", color = color.new(up, 70), textcolor = dn)
+    label.new(bar_index, low, "b", color = color.new(c, 20), textcolor = color.white, style = label.style_label_up)
+    line.new(bar_index, close, bar_index + 6, close, color = color.new(wk, 50), width = 3)
+var line held = line.new(na, na, na, na)
+if bar_index % 8 == 0
+    held := line.new(bar_index, close, bar_index + 1, close)
+gap = bar_index % 3 == 0 ? held.get_y1() - close : 0
+plot(gap, "a1")
+y = na(held) ? na : held.get_price(bar_index)
+plot(y, "a2")
+plotcandle(open, high, low, close, "c", color = close > open ? up : dn, wickcolor = c)
+plotarrow(close - open, "d", colorup = up, colordown = dn)
