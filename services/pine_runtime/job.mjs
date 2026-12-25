@@ -91,7 +91,9 @@ export const DECLARED_DIFFERENCES = Object.freeze({
   // alerts and scans run on finished bars, so here the newest one is confirmed from the close, as the Python twin has it.
   // (2026-12-23) nor the moment a chart is computed (`momentMs`, Pine's `timenow`, `chart/chartMoment.js`): an alert, a scan and a
   // backtest answer about finished bars and may be asked again, so here `timenow` is the newest bar's own time, as before.
-  ctxBrowserOnly: Object.freeze(['framed', 'secondaryEntries', 'listingStart', 'tvRunStart', 'newestBarUnconfirmed', 'momentMs']),
+  // (engine 155) nor the bars inside a day (`lowerTfEntries`, `useSecondarySources.js`): an alert, a scan and a backtest of a script
+  // that reads them stay refused by name (`lower-tf:no-bars`), never run on a blank list.
+  ctxBrowserOnly: Object.freeze(['framed', 'secondaryEntries', 'listingStart', 'tvRunStart', 'newestBarUnconfirmed', 'momentMs', 'lowerTfEntries']),
   // RS RATING L3: the wire's symbol is closed to {ticker, exchange} (protocol.mjs), so a server run
   // carries no classification: `syminfo.industry` / `sector` / `type` stay unsettled there and the
   // run refuses them by name (bind.js::classificationWith), never a guessed string.

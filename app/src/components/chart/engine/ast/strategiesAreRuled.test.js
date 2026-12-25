@@ -188,9 +188,10 @@ describe('D7: the strategy-backtest scorecard wording', () => {
     // 53 since 2026-12-06 (coverage C, engine 99): B-TRAIL, B-ROUND-TRAIL, B-TRAIL-PLACED (W9-X1) and B-EXIT-QTY,
     // B-EXIT-QTY-BASE, B-EXIT-GAP-ORDER (W9-X2), each capture grading MATCH
     // 98 since 2026-12-24 (engine 153): what a strategy says of itself and the exits of several trades (hist-check-531 to -549)
-    expect(pinnedBrokerRules()).toHaveLength(98)
+    // 99 since 2026-12-25 (engine 155): which trade a position is named after (hist-check-664)
+    expect(pinnedBrokerRules()).toHaveLength(99)
     expect(strategyScorecardWording()).toBe(
-      `98 of ${BROKER_RULE_IDS.length} broker rules are pinned, each verified against a TradingView capture. `
+      `99 of ${BROKER_RULE_IDS.length} broker rules are pinned, each verified against a TradingView capture. `
       + 'A backtest that reaches an unpinned rule stops and refuses by name (runtime:strategy-unpinned). '
       + 'Strategy backtests are not served to members yet.')
     // ⭐ THE ONE PLACE THE VOCABULARY'S SIZE IS PINNED (dated 2026-11-08): 22 S1/T1 rules + 6 W9-T6
