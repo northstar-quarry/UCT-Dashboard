@@ -213,10 +213,37 @@
    "id": "TS-24",
    "mutant": "the writer's line no longer teaches the part as a share of the size",
    "file": "api/services/door_trade_sizing.py",
-   "from": "so half \"\n    \"of this trade is bar.trade.exit({ pct: bar.state.size / 2 }) (pct: 50 sells all of it). A",
+   "from": "so half \"\n    \"of this trade is bar.trade.exit({ pct: bar.state.size / 2 }) (pct: 50 is half a FULL position: all of a trade \"\n    \"sized under 50), and a plain bar.trade.exit() closes all of it, whatever its size. A",
    "to": "so half \"\n    \"of this trade is a part exit. A",
-   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider -k THE_WRITERS_LINE_teaches",
    "expectRed": "test_THE_WRITERS_LINE_teaches_the_part_as_a_share_of_the_size"
+  },
+  {
+   "id": "TS-25",
+   "mutant": "(2026-12-25) the writer's line caps the size at one full position again",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "bar.trade.enter(side, { stop, size: 100 * shares * \"",
+   "to": "bar.trade.enter(side, { stop, size: Math.min(100, 100 * shares * \"",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -p no:cacheprovider -k THE_WRITERS_LINE_only",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TS-26",
+   "mutant": "(2026-12-25) the repair caps the size at one full position again",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "\"bar.trade.enter(side, { ...its options, size: 100 * shares",
+   "to": "\"bar.trade.enter(side, { ...its options, size: Math.min(100, 100 * shares",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -p no:cacheprovider -k THE_FINDING_names",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TS-27",
+   "mutant": "(2026-12-25) the writer's line no longer says a plain exit closes the whole size",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "\"sized under 50), and a plain bar.trade.exit() closes all of it, whatever its size. A \"",
+   "to": "\"sized under 50). A \"",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -p no:cacheprovider -k THE_WRITERS_LINE_only",
+   "expectRed": "failed"
   }
  ]
 }

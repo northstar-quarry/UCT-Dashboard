@@ -136,7 +136,8 @@ def test_THE_SWITCH_off_says_and_finds_nothing(monkeypatch):
 def test_THE_FINDING_names_the_results_and_tells_the_repair_how():
     [f] = dts.findings(UNSIZED)
     assert f.code == dts.CODE and "the total return and the drawdown" in f.sentence
-    assert "size: Math.min(100, 100 * shares * fill / (account * bar.trade.equity / 100))" in f.detail
+    assert "size: 100 * shares * fill / (account * bar.trade.equity / 100) })" in f.detail
+    assert "Math.min" not in f.detail and "cannot buy" not in f.detail         # (2026-12-25) no cap at one full position
 
 
 def test_THE_SENTENCE_is_added_once_and_never_beside_a_reply_that_says_it():
@@ -163,7 +164,10 @@ def test_THE_SENTENCE_is_a_door_line_the_reply_rails_never_judge():
 def test_THE_WRITERS_LINE_only_for_a_backtest_sized_by_risk():
     ask_ = "backtest a pullback buy, 1% risk per trade on a 50k account, show the shares and the total return"
     [line] = dts.contract_lines(("trade.enter", "fmt"), ask_)
-    assert "Math.min(100, 100 * shares * fill / (account * bar.trade.equity / 100))" in line
+    assert "size: 100 * shares * fill / (account * bar.trade.equity / 100) })" in line
+    assert "Math.min" not in line and "above 100" not in line                  # (2026-12-25) no cap at one full position
+    assert "half of this trade is bar.trade.exit({ pct: bar.state.size / 2 })" in line
+    assert "a plain bar.trade.exit() closes all of it, whatever its size" in line
     assert dts.contract_lines(("fmt",), ask_) == []                                       # no trade tools handed over
     assert dts.contract_lines(("trade.enter",), "backtest a pullback buy and show the win rate") == []
     assert dts.contract_lines(("trade.enter",), "a position size calculator for 1% risk") == []
@@ -368,7 +372,7 @@ def test_THE_SCALE_OUT_SENTENCE_once_plain_and_a_door_line():
 
 
 def test_THE_WRITERS_LINE_teaches_the_part_as_a_share_of_the_size():
-    assert "bar.trade.exit({ pct: bar.state.size / 2 })" in dts.CONTRACT_LINE and "pct: 50 sells all of it" in dts.CONTRACT_LINE
+    assert "bar.trade.exit({ pct: bar.state.size / 2 })" in dts.CONTRACT_LINE and "pct: 50 is half a FULL position" in dts.CONTRACT_LINE
 
 
 PROBE = """indicator({ name: 'probe', pane: 'own', inputs: {}, outputs: { held: { type: 'line', label: 'Held' },
@@ -389,6 +393,19 @@ def test_THE_ENGINE_a_part_exit_is_a_percent_of_a_full_position(pct, held, exit_
     """Entered at 40: pct 20 (its half) leaves 20 held, closed by the later plain exit; pct 50 closes all of it at once."""
     bars = _bars(60)
     cols = ssl.run(PROBE.replace("PCT", pct), bars)["columns"]
+    assert cols["held"][21] == pytest.approx(held) and cols["held"][41] == 0
+    assert cols["n"][-1] == 1 and cols["exitBar"][-1] == exit_bar
+
+
+@needs_js
+@pytest.mark.parametrize("pct,held,exit_bar", [("st.size / 2", 125, 40), ("50", 200, 40), ("null", 0, 20)])
+def test_THE_ENGINE_a_size_above_one_full_position_exits_whole_with_a_plain_exit(pct, held, exit_bar):
+    """(2026-12-25, engine #6411) Entered at 250: its half is pct 125; pct 50 is a fifth; a plain exit() leaves nothing
+    held, so the writer's size is never capped at 100."""
+    src = PROBE.replace("size: 40 })) st.size = 40", "size: 250 })) st.size = 250")
+    src = src.replace("bar.trade.exit({ pct: PCT })", "bar.trade.exit()" if pct == "null" else f"bar.trade.exit({{ pct: {pct} }})")
+    cols = ssl.run(src, _bars(60))["columns"]
+    assert cols["held"][15] == pytest.approx(250)
     assert cols["held"][21] == pytest.approx(held) and cols["held"][41] == 0
     assert cols["n"][-1] == 1 and cols["exitBar"][-1] == exit_bar
 

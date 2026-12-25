@@ -10,9 +10,11 @@ The engine can carry the size honestly today: `enter`'s ``size`` is a percent of
 a full position is the whole equity at that trade (`close` compounds ``eq *= 1 + pct / 100``, ``pct`` scaled by the
 size), so ``size = 100 * shares * fill / (account * bar.trade.equity / 100)`` makes each trade's dollar result
 ``shares * (exit - fill)`` and every number of ``stats()`` the sized account's (measured: a 0.5% risk run's total
-return equals its share-sized dollar result to the cent). It is held to `SIZE_MAX` (100, what the account buys): above
-it a plain ``bar.trade.exit()`` closes one full position only and leaves the rest open. This module, read off the
-program's text alone (no model call):
+return equals its share-sized dollar result to the cent). (2026-12-25) The size is no longer capped at 100: it was,
+because a plain ``bar.trade.exit()`` closed one full position only; since engine PR #6411 it closes everything held
+(measured on the lane: an entry of size 250 then ``exit()`` leaves nothing open), and a part exit's ``pct`` is still a
+percent of a full position (half of a 250 entry is ``pct: 125``). This module, read off the program's text alone (no
+model call):
 
 * `contract_lines`: one line beside the trade tools for a conversation that names risk sizing and a backtest;
 * `findings`: a `door_self_verify.Finding` for the lane's one self-check repair round when the program works out a
@@ -34,10 +36,6 @@ from typing import Any, Dict, List, Optional
 ENV = "DOOR_SIZING_NOT_APPLIED_SAID"
 CODE = "trade-size-unused"
 
-#: the most a sized trade is told to take: the whole account (the engine allows more, but its plain exit() then closes
-#: one full position only)
-SIZE_MAX = 100
-
 SAID_LEAD = "Not included in the results:"
 #: what the results it names are, in member words, by the stats key the program reads (in this order)
 _RESULT_WORDS = (("totalPct", "the total return"), ("maxDrawdownPct", "the drawdown"), ("avgPct", "the average trade"),
@@ -45,21 +43,21 @@ _RESULT_WORDS = (("totalPct", "the total return"), ("maxDrawdownPct", "the drawd
 
 CONTRACT_LINE = (
     "A size worked out from risk (shares from an account, a risk percent and the stop) reaches the results only as "
-    "the trade's size, a percent of the account at that trade: bar.trade.enter(side, { stop, size: Math.min("
-    f"{SIZE_MAX}, 100 * shares * fill / (account * bar.trade.equity / 100)) }}), fill the entry's price, entering only "
-    "when shares > 0; above 100 the account cannot buy the shares, and the reply says when that holds a trade back. "
+    "the trade's size, a percent of the account at that trade: bar.trade.enter(side, { stop, size: 100 * shares * "
+    "fill / (account * bar.trade.equity / 100) }), fill the entry's price, entering only when shares > 0. "
     "Keep that size in bar.state when the entry is taken: a part exit's pct is a percent of a FULL position, so half "
-    "of this trade is bar.trade.exit({ pct: bar.state.size / 2 }) (pct: 50 sells all of it). A "
+    "of this trade is bar.trade.exit({ pct: bar.state.size / 2 }) (pct: 50 is half a FULL position: all of a trade "
+    "sized under 50), and a plain bar.trade.exit() closes all of it, whatever its size. A "
     "share count that is only shown leaves every result at the whole account in each trade.")
 
 REPAIR = (
     "THE RESULTS LEAVE OUT THE SHARE SIZE. The build works out a share count from the risk but enters every trade with "
     "no size, so the trade book puts the whole account into each trade and its total return and drawdown are not the "
     "member's sized results. Pass the size to the entry as a percent of the account at that trade: "
-    f"bar.trade.enter(side, {{ ...its options, size: Math.min({SIZE_MAX}, 100 * shares * fill / (account * "
-    "bar.trade.equity / 100)) }), where shares is the count it shows for this entry, fill the entry's price (bar.close, "
-    "or the price it names) and account the account setting; enter only when shares > 0. Say in `reply` that the "
-    "results follow that size, and that a trade the account cannot buy in full takes what it can. Change nothing else.")
+    "bar.trade.enter(side, { ...its options, size: 100 * shares * fill / (account * bar.trade.equity / 100) }), where "
+    "shares is the count it shows for this entry, fill the entry's price (bar.close, or the price it names) and account "
+    "the account setting; enter only when shares > 0. Say in `reply` that the results follow that size. Change nothing "
+    "else.")
 
 
 def on() -> bool:
