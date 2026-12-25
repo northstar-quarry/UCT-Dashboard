@@ -9,9 +9,9 @@
 //
 // ⛔ NOTHING HERE MAY STOP A MENU FROM OPENING. Every read of the series is guarded and every function answers null
 // for what it cannot read; StockChart calls them inside try/catch as well.
-import { openReport } from '../feedbackDoor'
-import { fromChartTime, etDateLabel } from './barTime'
-import { BAR_COPY, barWhen } from '../../lib/barWords'
+import { feedbackMenuMounted, openReport } from '../feedbackDoor'
+import { fromChartTime } from './barTime'
+import { BAR_COPY, barEnd, barWhen, reportSymbol } from '../../lib/barWords'
 
 /** How long the bar a member last held on is remembered for the "..." door. */
 export const HELD_MEMORY_MS = 30000
@@ -69,15 +69,17 @@ const usable = (bar) => !!bar && finite(bar.t) && finite(bar.c)
  *   4. from the door, nothing held recently: the newest drawn bar                      pick "newest"
  * When the series gives nothing, the menu's own bar (`fallback`) is used with pick "nearest".
  * A line or area chart's crosshair gives a time and no price (rules 1 and 2): that bar is read off the series by its time.
- * `newest`: the picked bar is the newest drawn bar. `series` is the price series (dataByIndex), `logical` the
- * pointer's logical index, `heldAt` and `now` are milliseconds.
+ * `newest`: the picked bar is the newest drawn bar. `ageMs`: how long before the press its values were captured: 0
+ * for a bar read as the menu opens, and the time since it was last pointed at for a held bar whose values are the
+ * ones the crosshair showed then (a held bar read off the series by its time is read now: 0). `series` is the price
+ * series (dataByIndex), `logical` the pointer's logical index, `heldAt` and `now` are milliseconds.
  */
 export function pickReportBar({ hovered = null, held = null, heldAt = 0, door = false, series = null, logical = null, fallback = null, now = Date.now() } = {}) {
   const read = (index, direction) => {
     try { return seriesItemToBar(series?.dataByIndex?.(index, direction)) } catch { return null }
   }
   const newestBar = read(1e9, -1)
-  const picked = (bar, pick) => ({ bar, pick, newest: !!newestBar && newestBar.t === bar.t })
+  const picked = (bar, pick, ageMs = 0) => ({ bar, pick, newest: !!newestBar && newestBar.t === bar.t, ageMs })
   // the drawn bar that starts at `t` (rows ascend; walked from the newest), or null
   const byTime = (t) => {
     try {
@@ -98,7 +100,7 @@ export function pickReportBar({ hovered = null, held = null, heldAt = 0, door = 
   if (door) {
     const age = now - heldAt
     const last = finite(age) && age >= 0 && age <= HELD_MEMORY_MS ? whole(held) : null
-    if (last) return picked(last, 'held')
+    if (last) return picked(last, 'held', last === held ? age : 0)
     if (newestBar) return picked(newestBar, 'newest')
   } else if (finite(logical)) {
     const index = Math.round(logical)
@@ -140,8 +142,12 @@ function volumeAt(volBars, start, intraday, seconds) {
  *   { v: 1, sym, tf, start, o?, h?, l?, c, vol?, forming, ha, ext, style?, pick }
  * `tf` is the chart's timeframe CODE. o, h, l come together or not at all (a line chart draws the close only). The
  * prices are the values AS DRAWN (Heikin-Ashi's when it is on); `vol` is the raw bar's, from the chart's own rows.
+ * `forming`: the bar is the newest drawn one AND its period had not ended when its values were captured
+ * (`capturedSec`; the press itself, `nowSec`, when none is given). The period's end comes from the bar's own start and
+ * timeframe in New York time (lib/barWords.js barEnd), never by "the newest drawn bar" alone: on a Saturday the
+ * newest weekly bar is a finished bar.
  */
-export function buildBarReport({ sym, tf, bar, pick, volBars = null, ha = false, ext = false, style, nowSec, newest = false } = {}) {
+export function buildBarReport({ sym, tf, bar, pick, volBars = null, ha = false, ext = false, style, nowSec, capturedSec, newest = false } = {}) {
   const symbol = typeof sym === 'string' ? sym.trim() : ''
   if (!symbol || !usable(bar)) return null
   const code = String(tf ?? '')
@@ -155,9 +161,9 @@ export function buildBarReport({ sym, tf, bar, pick, volBars = null, ha = false,
   const vol = volumeAt(volBars, start, intraday, bar.t)
   if (vol !== undefined) out.vol = vol
 
-  if (intraday) out.forming = finite(nowSec) && nowSec < bar.t + Number(code) * 60
-  else if (code === 'D') out.forming = finite(nowSec) && start >= etDateLabel(nowSec)
-  else out.forming = newest === true   // weeks, months, counted days: only the newest drawn bar can still be forming
+  const at = finite(capturedSec) ? capturedSec : nowSec
+  const end = barEnd(out)
+  out.forming = newest === true && finite(at) && finite(end) && at < end
   out.ha = !!ha
   out.ext = !!ext
   if (STYLES.includes(style)) out.style = style
@@ -166,13 +172,20 @@ export function buildBarReport({ sym, tf, bar, pick, volBars = null, ha = false,
 }
 
 /**
- * The row a chart menu draws: { id: 'report-bar', label, onSelect }, or null when there is no bar to report.
+ * The row a chart menu draws: { id: 'report-bar', label, onSelect }, or null when there is no bar to report, when no
+ * report panel is mounted on the page (a route outside the app shell: a press would do nothing), or when a report
+ * cannot carry the chart's symbol (lib/barWords.js reportSymbol: the report would arrive without its bar).
  * `picked` is pickReportBar's answer. onSelect opens the report panel (kind problem) carrying the bar; `returnTo` is
  * the chart's element, which gets focus back when the panel closes.
  */
 export function chartReportItem({ sym, tf, picked, volBars = null, ha = false, ext = false, style, nowSec, returnTo = null } = {}) {
   if (!picked) return null
-  const payload = buildBarReport({ sym, tf, bar: picked.bar, pick: picked.pick, volBars, ha, ext, style, nowSec, newest: picked.newest })
+  if (!feedbackMenuMounted() || !reportSymbol(sym)) return null
+  // a held bar's values are as old as its hold: "still forming" is judged at that moment, not at the press
+  const ageSec = finite(picked.ageMs) && picked.ageMs > 0 ? picked.ageMs / 1000 : 0
+  const payload = buildBarReport({
+    sym, tf, bar: picked.bar, pick: picked.pick, volBars, ha, ext, style, nowSec, capturedSec: finite(nowSec) ? nowSec - ageSec : undefined, newest: picked.newest,
+  })
   if (!payload) return null
   return {
     id: 'report-bar',
@@ -183,6 +196,9 @@ export function chartReportItem({ sym, tf, picked, volBars = null, ha = false, e
 
 /** A trade marker that carries a share count: "BUY 100", "SHORT 250" (the Journal's trade pages hand these to the chart). */
 const AMOUNT_MARKER = /^\s*(BUY|SELL|SHORT|COVER)\s+[$]?\d/i
+/** The answer for each markers array, kept while the array lives: the chart asks on every render, and a host page hands
+ *  it the same array until the trades change. An array that has grown or shrunk is read again. */
+const AMOUNTS_SEEN = new WeakMap()
 
 /**
  * Do the markers a host page handed the chart carry the member's amounts? They are drawn on the canvas, where a
@@ -191,7 +207,11 @@ const AMOUNT_MARKER = /^\s*(BUY|SELL|SHORT|COVER)\s+[$]?\d/i
  */
 export function markersCarryAmounts(markers) {
   if (!Array.isArray(markers)) return false
-  return markers.some((m) => !!m && typeof m.text === 'string' && AMOUNT_MARKER.test(m.text))
+  const seen = AMOUNTS_SEEN.get(markers)
+  if (seen && seen.length === markers.length) return seen.carries
+  const carries = markers.some((m) => !!m && typeof m.text === 'string' && AMOUNT_MARKER.test(m.text))
+  AMOUNTS_SEEN.set(markers, { length: markers.length, carries })
+  return carries
 }
 
 /**

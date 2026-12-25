@@ -119,6 +119,83 @@ export function barWhen(bar, nowMs) {
   return u && u.unit === 'months' ? `${month} ${d[1]}` : `${month} ${Number(d[3])}, ${d[1]}`
 }
 
+/** The UTC milliseconds at which New York's wall clock reads this date and time, or null. Found through the
+ *  platform's zone data (the second pass settles a clock change), never from a hand-built offset. */
+function newYorkMs(year, month, day, hour, minute) {
+  const want = Date.UTC(year, month - 1, day, hour, minute)
+  let at = want
+  for (let i = 0; i < 2; i += 1) {
+    const p = newYorkParts(at)
+    if (!p) return null
+    at += want - Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute)
+  }
+  return at
+}
+
+const DAY_MS = 86400000
+/** When a dated bar (days, weeks, months) is finished: 20:15 New York time. */
+const END_OF_DAY = [20, 15]
+
+/**
+ * When the bar's period ends, as seconds since 1970, or null for a bar it cannot read. From the bar's own start and
+ * timeframe, in New York time, never from the browser's zone:
+ *   minutes, hours   the start plus the timeframe
+ *   days             20:15 on the bar's date (a counted bar: on its last weekday, the bar's date being the first)
+ *   weeks            20:15 on the first Friday on or after the bar's date (a counted bar: that many weeks on)
+ *   months           20:15 on the last weekday of the bar's month (a counted bar: of its last month)
+ * Weekends are skipped. Market holidays are not known here (this file imports nothing): a week whose Friday is a
+ * holiday ends, by this rule, a day later than the market's. The server's twin is bar_words.py bar_end; the shared
+ * fixture pins both ("ends").
+ */
+export function barEnd(bar) {
+  const u = unitOf(bar?.tf)
+  const start = typeof bar?.start === 'string' ? bar.start : ''
+  if (!u || !(u.count >= 1)) return null
+  if (u.unit === 'minutes' || u.unit === 'hours') {
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(start)) return null
+    const ms = Date.parse(start)
+    // a date that does not exist (Feb 30) must not roll into March
+    if (!Number.isFinite(ms) || `${new Date(ms).toISOString().slice(0, 19)}Z` !== start) return null
+    return ms / 1000 + u.count * (u.unit === 'hours' ? 3600 : 60)
+  }
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(start)
+  if (!d) return null
+  const first = Date.UTC(Number(d[1]), Number(d[2]) - 1, Number(d[3]))
+  if (!Number.isFinite(first) || new Date(first).toISOString().slice(0, 10) !== start) return null
+  const weekday = (n) => new Date(n * DAY_MS).getUTCDay()   // 0 Sunday ... 6 Saturday
+  let day = first / DAY_MS
+  if (u.unit === 'days') {
+    let left = u.count - 1
+    day += Math.floor(left / 5) * 7
+    left %= 5
+    while (left > 0) {
+      day += 1
+      if (weekday(day) !== 0 && weekday(day) !== 6) left -= 1
+    }
+  } else if (u.unit === 'weeks') {
+    day += ((5 - weekday(day) + 7) % 7) + 7 * (u.count - 1)
+  } else {
+    const months = Number(d[1]) * 12 + (Number(d[2]) - 1) + u.count   // the month after the bar's last one
+    day = Date.UTC(Math.floor(months / 12), months % 12, 1) / DAY_MS - 1
+    while (weekday(day) === 0 || weekday(day) === 6) day -= 1
+  }
+  const last = new Date(day * DAY_MS)
+  if (Number.isNaN(last.getTime()) || last.getUTCFullYear() > 9999) return null
+  const ms = newYorkMs(last.getUTCFullYear(), last.getUTCMonth() + 1, last.getUTCDate(), END_OF_DAY[0], END_OF_DAY[1])
+  return ms === null ? null : ms / 1000
+}
+
+/**
+ * The symbol as a report can carry it, or '' when it cannot: 1 to 24 of A-Z 0-9 . - : = ^ / once upper-cased. This is
+ * the rule the report's own context keeps a symbol by (components/help/reportContext.js symbolOf; the server's twin
+ * is report_context.py _SYMBOL). A theme index ("$IDX:AI") or a member's own series ("MY:NAME_X") is outside it: a
+ * bar report from such a chart would arrive without its bar, so the chart menu does not offer the row there.
+ */
+export function reportSymbol(v) {
+  const s = typeof v === 'string' ? v.trim().toUpperCase() : ''
+  return /^[A-Z0-9.\-:=^/]{1,24}$/.test(s) ? s : ''
+}
+
 /**
  * A price: 1 or more (either sign) has 2 decimals and thousands commas ("1,234.50"); 0.01 or more has 4; smaller has
  * 6. Rounded half away from zero on the stored double (toFixed), which is what the server's twin does too.

@@ -42,6 +42,7 @@ from api.services import workspace_doc_store
 from api.services import board_bound
 from api.services import save_timing
 from api.services import report_context, support_digest, support_handoff, support_notices
+from api.services import bar_report_check
 from api.services.request_ip import client_ip
 from api.services.auth_db import SupportNotReady as _SupportNotReady
 from api.services.auth_service import (
@@ -3607,6 +3608,44 @@ def admin_ticket_thread(ticket_id: str, user: dict = Depends(get_current_user)):
     except Exception:
         thread["handoff"] = None
     return thread
+
+
+class BarCheckBody(BaseModel):
+    """POST bar-check: {}. It carries nothing; it is here so that this route takes only a JSON object (FastAPI
+    answers 422 to a text/plain body, to no body and to a list), the way the reply route does."""
+
+
+BAR_CHECK_NOT_FOR_THIS_ACCOUNT = "This account cannot run a bar check"
+BAR_CHECK_NO_SUCH_REPORT = "This report was not found"
+REPORT_HAS_NO_BAR = "This report has no bar"
+
+
+# shared_limit, not limit: the path holds an id (see the note beside scope="support-messages"). A refused press
+# (403, 404) counts toward the twenty; a body that is not a JSON object (422) never reaches the count.
+@router.post("/admin/tickets/{ticket_id}/bar-check")
+@limiter.shared_limit("20/hour", scope="support-bar-check")
+def admin_ticket_bar_check(request: Request, ticket_id: str, body: BarCheckBody,
+                           user: dict = Depends(get_current_user)):
+    """Admin-only (Release 4): compare the bar a report carries with the bar we store and the data provider's.
+    READ ONLY: one read of our store and at most one request to the provider (8 seconds at worst); it writes
+    nothing, sends nothing to the member or to anybody else, and changes no report. A plain `def`, so it runs
+    in the thread pool, off the event loop. 200 for every verdict; the answer is api/services/bar_report_check.py's."""
+    _require_admin(user)
+    if not _is_real_admin(user):          # the smoke account is an admin by role: it spends no provider request
+        raise HTTPException(403, BAR_CHECK_NOT_FOR_THIS_ACCOUNT)
+    thread = get_ticket_thread(ticket_id)
+    if not thread:
+        raise HTTPException(404, BAR_CHECK_NO_SUCH_REPORT)        # the owner's screen prints this sentence as it is
+    context = get_report_context(ticket_id)
+    bar = context.get("bar") if context else None
+    if not bar:
+        raise HTTPException(404, REPORT_HAS_NO_BAR)
+    try:
+        # When the report was made: the bar's "forming" flag counts only when that is before the bar ended.
+        made = bar_report_check.reported_seconds((thread.get("ticket") or {}).get("created_at"))
+        return bar_report_check.check_ticket_bar(ticket_id, bar, reported_at=made)
+    except bar_report_check.NoBar:
+        raise HTTPException(404, REPORT_HAS_NO_BAR)
 
 
 def _is_real_admin(user: dict) -> bool:
