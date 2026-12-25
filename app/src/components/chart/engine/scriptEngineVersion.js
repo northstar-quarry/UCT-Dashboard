@@ -997,6 +997,9 @@
  *  `format.volume` as measured (`-648`), and old drawings cleared as TradingView clears a burst of them (`-654` to `-656`): burstsOfDrawings.test.js.
  *  `strategy.position_entry_name` (`-664`, `B-ENTRY-NAME`). `na()` of a text setting, a list of lengths with a percentage beside it, a colour
  *  handed on beside a timeframe (colourBesideARequest.test.js), tuples an `if` hands on, `x *= switch`.
+ *  ⚰️ `math.sum` in a block or an arm was the sum of every bar's, silently: it keeps its history as `ta.sma` does (sumInABlock.test.js).
+ *  ⚰️ A name refused on its own line inside a request was asked again by every reader above it: twenty averages of averages never ended
+ *  (refusedOnce.test.js).
  */
 export const SCRIPT_ENGINE_VERSION = 155
 
