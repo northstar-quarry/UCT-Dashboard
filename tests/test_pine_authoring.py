@@ -85,7 +85,8 @@ def test_the_document_is_built_and_is_the_same_every_time():
     # 2026-12-10: 42.5k -> 44.5k for the house gallery's six readings (rules 3, 4 and 9) and rule 16's array reads
     # 2026-12-10: 44.5k -> 45k (rule 5's var-seed sentence; rule 4's plot-title sentence, #4620)
     # 2026-12-23: 45k -> 46.5k for matrices (engine 133): the MATRICES names (~0.9k) and their words (~0.8k)
-    assert 8_000 < len(doc) < 46_500
+    # 2026-12-25: 46.5k -> 47k (engine 154: what a `ta.*` call in a block or a loop counts, and the names it newly serves)
+    assert 8_000 < len(doc) < 47_000
     assert doc.startswith("You write ONE complete Pine Script indicator")
     for heading in ("LANGUAGE YOU MAY USE", "WHAT A SCRIPT CAN SHOW", "VALUE FUNCTIONS AND VARIABLES", "DRAWING: TABLE",
                     "DRAWING: LINE", "DRAWING: LABEL", "DRAWING: BOX", "DRAWING CONSTANTS", "LIMITS", "TEXT", "ARRAYS",
