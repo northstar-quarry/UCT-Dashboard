@@ -29,6 +29,8 @@ import os
 import re
 from typing import Any, Dict, List, Mapping, Optional
 
+from api.services import door_false_findings
+
 ENV = "DOOR_TABLE_BLANKS"
 #: fewer blank cells than this is a table with a gap, not an empty table
 MIN_BLANK = 3
@@ -52,29 +54,48 @@ def on() -> bool:
         return True
 
 
-def blanks(drawings: Any) -> Optional[Dict[str, Any]]:
+def blanks(drawings: Any, bars: Any = None) -> Optional[Dict[str, Any]]:
     """``{"table": id, "values": n, "blank": m}`` for the run's table with the most "n/a" cells: the cells right of its
-    first column that hold a number, and those that read n/a. None when the run drew no table. Never raises."""
+    first column that hold a number, and those that read n/a. None when the run drew no table. Never raises.
+
+    ⭐⭐ (2026-12-22, rig FV2 set n, capability-N288: ten dated events from 2000 on, a check run that starts in 2020, 21
+    of 40 values n/a, and a repair that swapped the member's events for ones inside the run) ``bars``: the bars run. A row dated
+    before the first of them (`door_false_findings.row_before`) needs history this run does not hold and the member's
+    chart can: its cells are counted apart (``"unseen"``, only when there are any) and are never the finding."""
     best: Optional[Dict[str, Any]] = None
     try:
+        first = door_false_findings.first_day(bars)
         for d in drawings if isinstance(drawings, list) else []:
             if not isinstance(d, Mapping) or d.get("kind") != "table":
                 continue
-            values = blank = 0
+            values = blank = unseen = 0
+            rows: Dict[Any, Dict[int, str]] = {}
             for c in d.get("cells") or []:
                 q = c.get("props") if isinstance(c, Mapping) and isinstance(c.get("props"), Mapping) else {}
-                text = q.get("text")
-                if not isinstance(c.get("col"), int) or c["col"] < 1 or not isinstance(text, str):
-                    continue
-                if _BLANK.match(text.strip()):
-                    blank += 1
-                elif _NUMBER.search(text):
-                    values += 1
-            if best is None or blank > best["blank"]:
-                best = {"table": str(d.get("id") or "table"), "values": values, "blank": blank}
+                if isinstance(c, Mapping) and isinstance(c.get("col"), int) and isinstance(q.get("text"), str):
+                    rows.setdefault(c.get("row"), {})[c["col"]] = q["text"]
+            for cells in rows.values():
+                old = door_false_findings.row_before([cells[k] for k in sorted(cells)], first)
+                for col, text in cells.items():
+                    if col < 1:
+                        continue
+                    if _BLANK.match(text.strip()):
+                        blank += 1
+                        unseen += 1 if old else 0
+                    elif _NUMBER.search(text) and not old:
+                        values += 1
+            if best is None or blank - unseen > best["blank"] - best.get("unseen", 0):
+                best = {"table": str(d.get("id") or "table"), "values": values, "blank": blank,
+                        **({"unseen": unseen} if unseen else {})}
     except Exception:                                  # noqa: BLE001 -- nothing is read
         return None
     return best
+
+
+def _counted(read: Mapping[str, Any]) -> Any:
+    """(blank, values) of a table read, without the cells of rows dated before the run's first bar."""
+    blank, values = int(read.get("blank") or 0), int(read.get("values") or 0)
+    return max(0, blank - int(read.get("unseen") or 0)), values
 
 
 def mostly_blank(record: Any) -> List[Any]:
@@ -90,12 +111,13 @@ def mostly_blank(record: Any) -> List[Any]:
         from api.services import door_table_dates  # (2026-12-23) n/a only on rows dated before the check's bars
         if read.get(door_table_dates.MARK):
             return []
-        blank, values = int(read.get("blank") or 0), int(read.get("values") or 0)
+        blank, values = _counted(read)
         if blank < MIN_BLANK or blank < values:
             return []
+        detail = f"{DETAIL} {door_false_findings.HISTORY_DETAIL}" if door_false_findings.on() else DETAIL
         return [Finding(CODE, str(read.get("table") or "table"),
                         f"on these bars, at its default settings, {blank} of the {blank + values} values its table "
-                        f"shows read n/a", detail=DETAIL)]
+                        f"shows read n/a", detail=detail)]
     except Exception:                              # noqa: BLE001 -- a check never breaks a turn
         return []
 
@@ -117,7 +139,7 @@ def said_with(said: Any, record: Any) -> Any:
         if not found or not isinstance(said, str):
             return said
         read = record["drawings"]["blank"]
-        blank, values = int(read["blank"]), int(read["values"])
+        blank, values = _counted(read)
         line = SAID.format(blank=blank, total=blank + values)
         return said if line in said else f"{said} {line}".strip()
     except Exception:                              # noqa: BLE001 -- the reply stands as written

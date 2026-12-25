@@ -56,7 +56,7 @@ Follow-up F1 (brief wave10-10B-F1, the Journal shell on a phone):
       SHOWN and DISMISSED: the document and the app's <main> scroller no wider than
       themselves, every header control wholly on screen, no other control off screen
       unless its own on-screen container scrolls sideways, the hint (where it renders)
-      wholly on screen; and at 390 the header's More and Log Trade menus opened with a
+      wholly on screen; and at 390 the header's More and Log trade menus opened with a
       finger, every item on screen and what a finger at its centre lands on. A red cell
       NAMES what widens <main>.
 
@@ -847,7 +847,7 @@ def run_walk(base: str, art: Path) -> None:
         # loads). A cell passes only when:
         #  * document.scrollingElement AND the app's own scroller (<main> -- the app
         #    scrolls it, never the window) each have scrollWidth == clientWidth;
-        #  * every header control (Log Trade, ?, account, report, settings, More) is
+        #  * every header control (Log trade, ?, account, report, settings, More) is
         #    wholly inside the viewport -- not merely reachable by a sideways swipe;
         #  * every other visible control is inside the viewport, or inside an on-screen
         #    container that itself scrolls sideways (the Journal tab strip) -- reachable

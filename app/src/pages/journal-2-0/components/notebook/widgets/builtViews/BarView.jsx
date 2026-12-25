@@ -1,6 +1,6 @@
 import { tableModelOf, measuresOf, cellSpeech, countNoun, signedValue, SMALL_SAMPLE, boardModel } from './builtModel'
 import { useCellGroup, drillFor } from './cellGroup'
-import { useChartWidth, useHitFloor, clipText, clamp, textW } from './svg'
+import { useChartWidth, useHitFloor, clipName, clipText, clamp, nameW, textW } from './svg'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s } from '../SnapshotFrame'
 
@@ -138,11 +138,12 @@ export default function BarView({ params, onDrill, width: forced, height: tall, 
   const asides = board && width >= ASIDE_LEAST
   const asideW = asides ? Math.ceil(Math.max(0, ...model.rows.map((r) => (r.values[0]?.aside ? textW(r.values[0].aside, BADGE_PX) + 10 : 0)))) : 0
   valueW += asideW
-  const widestLabel = Math.ceil(Math.max(0, ...model.rows.map((r) => textW(r.label2 ? `${r.label} · ${r.label2}` : r.label, 12)))) + PAD * 2
+  const widestLabel = Math.ceil(Math.max(0, ...model.rows.map((r) => (board ? nameW : textW)(r.label2 ? `${r.label} · ${r.label2}` : r.label, 12)))) + PAD * 2
   // On a Journal board the label column is as wide as its longest label needs; elsewhere it keeps its share.
-  const labelW = Math.max(board ? 40 : 60, Math.min(board ? widestLabel : Infinity, clamp(Math.round(width * (board ? 0.4 : 0.3)), 80, 220), width - valueW - MIN_PLOT - PAD * 2))
+  const leastPlot = board ? 30 : MIN_PLOT       // a name whole says more than a few px of bar
+  const labelW = Math.max(board ? 40 : 60, Math.min(board ? widestLabel : Infinity, clamp(Math.round(width * (board ? 0.5 : 0.3)), 80, 220), width - valueW - leastPlot - PAD * 2))
   const plotX = labelW + PAD
-  const plotW = Math.max(MIN_PLOT, width - labelW - valueW - PAD)
+  const plotW = Math.max(leastPlot, width - labelW - valueW - PAD)
   // A board's figures end on one line at the card's edge; a note's start on one.
   const valueX = board ? width - asideW : width - valueW + PAD
   // One zero line for every measure: in the middle when any measure goes negative, else at the left.
@@ -170,7 +171,7 @@ export default function BarView({ params, onDrill, width: forced, height: tall, 
               <title>{speech}</title>
               <rect x={0} y={y} width={width} height={rowH} className={styles.hit} data-hit="" />
               <text x={board ? 2 : labelW} y={y + rowH / 2 - (r.flagged ? 6 : 0)} className={styles.label} textAnchor={board ? 'start' : 'end'}
-                dominantBaseline="middle">{clipText(what, labelW)}</text>
+                dominantBaseline="middle">{(board ? clipName : clipText)(what, labelW)}</text>
               {r.flagged && (
                 <text x={board ? 2 : labelW} y={y + rowH / 2 + 8} className={styles.flagText} textAnchor={board ? 'start' : 'end'}
                   dominantBaseline="middle">Flagged</text>

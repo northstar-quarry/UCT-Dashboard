@@ -9,7 +9,7 @@
 // ⛔ IR-S9 / integrator ruling S9: the server writes a $100,000 placeholder into every new account, so
 // an account size that is unset or still that placeholder is NOT the member's: nothing is sized against
 // it. The block says why and offers a size for this note instead.
-// ⛔ R-T11-1 C-1 / R-T11-2 N-1: with no SPECIFIC account selected (All Accounts, the first load before
+// ⛔ R-T11-1 C-1 / R-T11-2 N-1: with no SPECIFIC account selected (All accounts, the first load before
 // one is picked, or accounts that will not load) useJ2Settings reads the frozen legacy j2_settings row,
 // which is not any account's size, so nothing is sized against it. THE RULE IS `accountId == null`, and
 // it lives IN THE SEAM: the seam never hands that row on, so this block cannot receive it. The seam's

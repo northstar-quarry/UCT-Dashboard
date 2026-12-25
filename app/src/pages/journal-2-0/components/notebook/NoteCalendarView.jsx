@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useIsPhone } from '../../../../hooks/useBreakpoint'
 import UIcon from '../../../../components/ui/UIcon'
+import { TOOLBAR_ICON } from '../../lib/notebookIcons'
 import { buildMonthGrid, monthLabel, dowLabels, todayET, monthOffset } from '../../lib/calendar'
 import { useOptimisticNoteProperty } from '../../lib/useOptimisticNoteProperty'
 import BlockedBadge from './BlockedBadge'
@@ -63,6 +64,12 @@ export function noteDateKey(note, def) {
   return `${y}-${mo}-${d}`
 }
 
+/** "Thu, Dec 24". Built from the parts, at noon UTC, so no time zone can move the day. */
+function agendaDayLabel(ymd) {
+  const [y, m, d] = ymd.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' })
+}
+
 /** Date properties are the only ones that can lay out a calendar. */
 export function datedDefs(propertyDefs) {
   return (propertyDefs || []).filter((d) => d.type === 'date')
@@ -73,7 +80,7 @@ export default function NoteCalendarView({
   initialDatePropertyId = null, onDatePropertyChange,
 }) {
   const defs = useMemo(() => datedDefs(propertyDefs), [propertyDefs])
-  const phone = useIsPhone()   // the scroll box is a focusable region only where it scrolls (VIS-7)
+  const phone = useIsPhone()   // the month shows dots, and the notes are listed under it
   const [dragOver, setDragOver] = useState(null)
   const { setProperty, overrideFor, isBusy, error } = useOptimisticNoteProperty({
     notes, blockedNoteIds, onChanged,
@@ -127,11 +134,17 @@ export default function NoteCalendarView({
       .reduce((sum, [, list]) => sum + list.length, 0)
   }, [byDate, cursor])
 
+  // The phone's list under the month: this month's days that hold notes, in order.
+  const monthDays = useMemo(() => {
+    const prefix = `${cursor.year}-${String(cursor.month).padStart(2, '0')}`
+    return Object.entries(byDate).filter(([k]) => k.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : 1))
+  }, [byDate, cursor])
+
   if (!defs.length) {
     return (
       <div className={styles.state}>
         A calendar lays notes out by a <b>date</b> property, and this notebook
-        has none yet. Add one — Review Date is a good first calendar — and it
+        has none yet. Add one — Review date is a good first calendar — and it
         will appear here.
       </div>
     )
@@ -210,7 +223,9 @@ export default function NoteCalendarView({
             Today
           </button>
         </div>
+        <span className={styles.by}>
         <label className={styles.byLabel} htmlFor="cal-date-prop">Date</label>
+        <span className={styles.pick}>
         <select
           id="cal-date-prop"
           className={styles.bySelect}
@@ -219,6 +234,9 @@ export default function NoteCalendarView({
         >
           {defs.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
+        <UIcon name="chevronDown" {...TOOLBAR_ICON} />
+        </span>
+        </span>
         {error ? <span className={styles.error} role="status">{error}</span> : null}
         {elsewhere > 0 ? (
           <span className={styles.elsewhere}>
@@ -227,13 +245,9 @@ export default function NoteCalendarView({
         ) : null}
       </div>
 
-      {/* VIS-7 (audit 2026-11-05, axe scrollable-region-focusable), as corrected by the Tier 2 review (minor 17): on a
-          phone the month scrolls sideways (min-width 520 px) and with no note on it nothing inside could take focus.
-          The SCROLL BOX is the focusable, named region -- on a phone only, where it scrolls -- and the grid stays a
-          plain grid (a grid that takes focus without arrow-key cell moves is half a pattern; a desktop Tab stop on a
-          box that never scrolls is noise). */}
-      <div className={styles.gridScroll} {...(phone ? { role: 'region', tabIndex: 0, 'aria-label': `${monthLabel(cursor.year, cursor.month)}, scrolls sideways` } : {})}
-        data-calendar-scroll="">
+      {/* On a phone the whole month fits: a day with notes shows a dot, and the notes themselves are listed by day
+          under the month. (It used to scroll sideways, which hid Friday and Saturday and needed a Tab stop of its own:
+          VIS-7. Nothing scrolls here now, so nothing needs one.) */}
       <div className={styles.grid} role="grid" aria-label={monthLabel(cursor.year, cursor.month)}>
         <div className={styles.dowRow} role="row">
           {dowLabels().map((d) => (
@@ -250,21 +264,33 @@ export default function NoteCalendarView({
                 <div
                   key={cell.date}
                   role="gridcell"
-                  aria-label={cell.date}
+                  aria-label={phone && dayNotes.length ? `${cell.date}, ${dayNotes.length} ${dayNotes.length === 1 ? 'note' : 'notes'}` : cell.date}
                   className={`${styles.cell} ${isToday ? styles.cellToday : ''} ${dragOver === cell.date ? styles.cellOver : ''}`}
                   onDragOver={(ev) => { ev.preventDefault(); setDragOver(cell.date) }}
                   onDragLeave={() => setDragOver((d) => (d === cell.date ? null : d))}
                   onDrop={(ev) => drop(ev, cell.date)}
                 >
                   <span className={styles.dayNum}>{cell.day}</span>
-                  {dayNotes.map((n) => chip(n))}
+                  {phone
+                    ? dayNotes.length > 0 && <span className={styles.dayDot} aria-hidden="true" data-day-dot="" />
+                    : dayNotes.map((n) => chip(n))}
                 </div>
               )
             })}
           </div>
         ))}
       </div>
-      </div>
+
+      {phone && monthDays.length > 0 && (
+        <section className={styles.agenda} aria-label={`Notes in ${monthLabel(cursor.year, cursor.month)}`}>
+          {monthDays.map(([date, list]) => (
+            <div key={date} className={styles.agendaDay}>
+              <h4 className={styles.agendaDate}>{agendaDayLabel(date)}</h4>
+              <div className={styles.agendaNotes}>{list.map((n) => chip(n))}</div>
+            </div>
+          ))}
+        </section>
+      )}
 
       {/*
         ⛔ ALWAYS RENDERED, NOT ONLY WHEN IT HAS CONTENT. It is the drop target
@@ -287,7 +313,7 @@ export default function NoteCalendarView({
           <div className={styles.unschedList}>
             {unscheduled.length
               ? unscheduled.map((n) => chip(n))
-              : <p className={styles.emptyUnsched}>Drag a note here to clear its date</p>}
+              : <p className={styles.emptyUnsched}>{phone ? 'Every note has a date' : 'Drag a note here to clear its date'}</p>}
           </div>
         </section>
     </div>

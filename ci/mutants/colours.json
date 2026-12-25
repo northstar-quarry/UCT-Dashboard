@@ -240,8 +240,8 @@
    "id": "CO27",
    "mutant": "only the parameter itself is a colour in the copy",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "if (!colourParams.size) return null\n    const key = `${node.name}|colour:",
-   "to": "if (colourParams.size < 9) return null\n    const key = `${node.name}|colour:",
+   "from": "if (!colourParams.size) return null\n    const paramTys = handedTypesAt(",
+   "to": "if (colourParams.size < 9) return null\n    const paramTys = handedTypesAt(",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourKinds.test.js",
    "expectRed": "a parameter behind another name"
   },

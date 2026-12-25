@@ -68,8 +68,8 @@ describe('the day views, drawn', () => {
   it('the heat map shows the key to its shades at rest, and writes out the day under the pointer or the keyboard', () => {
     const rows = ROWS.map(r => ({ ...r, drill: { split: r.label } }))
     render(<MonthHeatView params={payload(rows)} onDrill={() => {}} />)
-    expect(screen.getByTestId('heat-key').textContent).toBe('Smallerlargera losing day')
-    expect(screen.getByTestId('heat-key').querySelectorAll('i')).toHaveLength(5)
+    expect(screen.getByTestId('heat-key').textContent).toBe('LossGain')
+    expect(screen.getByTestId('heat-key').querySelectorAll('i')).toHaveLength(8)
     expect(screen.queryByTestId('heat-readout')).toBeNull()
     const marks = screen.getAllByRole('button')                    // Mon 2, Tue 10, Wed 4, Fri 13
     fireEvent.pointerEnter(marks[2])

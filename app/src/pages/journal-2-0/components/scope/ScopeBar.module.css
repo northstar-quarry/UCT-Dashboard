@@ -150,9 +150,10 @@
 }
 
 .sideBtnActive {
-  background: var(--ut-gold);
-  color: var(--bg);
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  color: var(--text-bright);
   font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 
 /* ── setup / tag popovers ───────────────────────────────────────────────────*/
@@ -232,7 +233,7 @@
 }
 
 .checkRow input[type='checkbox'] {
-  accent-color: var(--ut-gold);
+  accent-color: var(--text-bright);
   cursor: pointer;
 }
 
@@ -361,12 +362,9 @@
 }
 
 .chipActive {
-  background: linear-gradient(
-    180deg,
-    rgba(220, 187, 94, 0.18),
-    rgba(220, 187, 94, 0.07)
-  );
+  background: color-mix(in srgb, var(--text) 14%, transparent);
   border-color: var(--border-accent);
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 
 .chipText {
@@ -398,9 +396,7 @@
   margin: 0;
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.5px;
   color: var(--text-muted);
-  text-transform: uppercase;
 }
 
 /* ≥16px kills iOS focus-zoom; ≥44px = comfortable tap target. */
@@ -443,7 +439,7 @@
   background: var(--bg-hover);
   border: 1px solid var(--border-accent);
   border-radius: var(--radius-lg);
-  color: var(--ut-gold);
+  color: var(--text-bright);
   font-family: var(--font-sans);
   font-size: 15px;
   font-weight: 600;

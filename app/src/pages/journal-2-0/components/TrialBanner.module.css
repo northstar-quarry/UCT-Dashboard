@@ -15,8 +15,8 @@
   transition: border-color 0.15s, background 0.15s;
 }
 .banner:hover {
-  border-color: var(--accent);
-  background: rgba(220, 187, 94, 0.11);
+  border-color: var(--border-accent);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
 }
 .mark {
   display: inline-flex;

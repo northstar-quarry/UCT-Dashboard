@@ -278,9 +278,19 @@ export function createWatermarkPrimitive(initial) {
         ? [line.text]
         : wrapToRows(ctx, line.text, Math.max(20, boxW - advance), ROLE_ROWS[role] ?? 1)
       texts.forEach((text, k) => {
-        const w = ctx.measureText(text).width + (k === 0 ? advance : 0)
+        let w = ctx.measureText(text).width + (k === 0 ? advance : 0)
+        let drawFp = fp
+        // (2026-12-24) A TICKER WIDER THAN THE PANE IS DRAWN SMALLER, not cut: "PEPEUSD, 5m" read "PEPEUSD, 5" on half a
+        // board. The row keeps its full height, so what hangs below it stays where it is on every symbol.
+        // (the mark is centred on the whole chart, price axis included, so the room is twice the shorter side of its centre)
+        const centre = opts.hardCenterXPx ?? paneW / 2
+        const room = 2 * Math.min(centre, paneW - centre) - 12
+        if (role === 'ticker' && !opts.custom && paneW > MIN_ANCHOR_PANE && room > MIN_ANCHOR_PANE && w > room) {
+          drawFp = Math.max(12, Math.floor(fp * room / w))
+          w = w * drawFp / fp
+        }
         if (rows.length) contentH += LINE_GAP * scale
-        rows.push({ text, fp, w, logo: i === 0 && k === 0 && opts.logoEnabled })
+        rows.push({ text, fp, drawFp, w, logo: i === 0 && k === 0 && opts.logoEnabled })
         contentH += fp
         contentW = Math.max(contentW, w)
       })
@@ -321,10 +331,11 @@ export function createWatermarkPrimitive(initial) {
           ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`
           // Content hangs from the box's TOP — the reserve below it is empty space,
           // so line 1 sits at the same y whether or not this ticker has a sector.
-          let cy = rect.y
+          let top = rect.y
           block.rows.forEach((row, i) => {
-            const fp = row.fp
-            if (i > 0) cy += LINE_GAP * (opts.sizeScale || 1)
+            const fp = row.drawFp
+            if (i > 0) top += LINE_GAP * (opts.sizeScale || 1)
+            const cy = top + (row.fp - fp) / 2
             ctx.font = makeFont(fp, opts.weight)
             const lineLeft = align === 'left' ? rect.x
               : align === 'right' ? rect.x + rect.w - row.w
@@ -358,7 +369,7 @@ export function createWatermarkPrimitive(initial) {
             } else {
               ctx.fillText(row.text, lineLeft, cy)
             }
-            cy += fp
+            top += row.fp
           })
           if (armed) {
             ctx.strokeStyle = 'rgba(201,168,76,0.9)'

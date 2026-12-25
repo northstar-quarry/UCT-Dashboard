@@ -153,10 +153,9 @@ describe('A4 — what keeps the refusal by name', () => {
     const body = (kind) => run(v5(`V(float src, ${kind}int p) => p == 1 ? 0.0 : ta.highest(src, 3)\nk = close > 0 ? 5 : 4\nplot(V(close, k))\n`)).outs[0]
     expect(body('simple ')).toEqual(body(''))
   })
-  it('the call in a loop (several calls a bar)', () => {
-    const b = build(v4(`${SR}${K_NEVER_ONE}s = 0.0\nfor i = 0 to 1\n    s := s + Variance(close, k)\nplot(s)\n`))
-    expect(b.ok).toBe(false)
-    expect(b.refusal.guard).toBe(R4)
+  it('CONTROL: not the call in a loop, each pass the bars before and its own (engine 148, `hist-check-302`)', () => {
+    const { outs } = run(v4(`${SR}${K_NEVER_ONE}s = 0.0\nfor i = 0 to 1\n    s := s + Variance(close, k)\nplot(s)\n`))
+    expect(same(outs[0], varianceOf(C, kNeverOne).map((v) => 2 * v), 'two passes')).toBeGreaterThan(60)
   })
   it('the drawing build (HIST-S3 runs on the value lane only)', () => {
     const drawn = probeRuntimeProgram(v4(`${SR}${K_NEVER_ONE}var line l = na\nif barstate.islast\n    l := line.new(bar_index - 1, 0, bar_index, Variance(close, k))\n`), { objectsInRun: true })

@@ -11,7 +11,7 @@
   gap: 12px;
 }
 .back {
-  color: var(--accent, #dcbb5e);
+  color: var(--text-muted, #a9a59b);
   font-size: 13px;
   text-decoration: none;
   display: inline-flex;
@@ -19,7 +19,7 @@
   align-self: flex-start;
   min-height: var(--tap-min, 44px);
 }
-.back:hover { text-decoration: underline; }
+.back:hover { color: var(--text, #e8e6e1); }
 .header { display: flex; flex-direction: column; gap: 4px; }
 .title { margin: 0; font-size: 22px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
 .titleIcon { flex: none; }
@@ -33,7 +33,7 @@
   border: 0;
   padding: 0 4px;
   font: inherit;
-  color: var(--accent, #dcbb5e);
+  color: var(--text, #e8e6e1);
   cursor: pointer;
   text-decoration: underline;
   min-height: var(--tap-min, 44px);
@@ -48,7 +48,7 @@
 .table .num { text-align: right; }
 .sample { white-space: normal; }
 .n { color: var(--text-muted, #8a8a8a); font-variant-numeric: tabular-nums; }
-.word { color: var(--warn, #dcbb5e); }
+.word { color: var(--text-muted, #a9a59b); }
 .unranked { color: var(--text-muted, #8a8a8a); font-style: italic; }
 .reveal { display: inline-block; text-align: right; }
 .summary {
@@ -75,8 +75,8 @@
   color: var(--text, #e8e6e1);
   text-decoration: none;
 }
-.chip:hover { border-color: var(--accent, #dcbb5e); }
-.chipSym { font-weight: 600; color: var(--accent, #dcbb5e); letter-spacing: 0.5px; }
+.chip:hover { background: color-mix(in srgb, var(--text) 9%, transparent); }
+.chipSym { font-weight: 600; }
 .chipCount { font-size: 12px; color: var(--text-muted, #8a8a8a); font-variant-numeric: tabular-nums; }
 
 /* Discipline trend */
@@ -92,7 +92,7 @@
 }
 .monthName { color: var(--text-muted, #8a8a8a); }
 .bar { height: 8px; border-radius: 4px; background: var(--border, #2a2a2e); overflow: hidden; }
-.fill { display: block; height: 100%; background: var(--accent, #dcbb5e); }
+.fill { display: block; height: 100%; background: color-mix(in srgb, var(--text) 55%, transparent); }
 .pct { text-align: right; font-variant-numeric: tabular-nums; }
 .records { grid-column: 2 / -1; color: var(--text-muted, #8a8a8a); font-size: 12px; font-variant-numeric: tabular-nums; }
 

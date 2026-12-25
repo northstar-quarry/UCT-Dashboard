@@ -8,13 +8,13 @@
  *   · Notebook `/journal/notebook` · Insights `/journal/insights`
  *   · Compass `/journal/compass` (paid-gated)
  *
- * The header pieces (AccountSelector, Generate Report, Settings gear, ?
+ * The header pieces (AccountSelector, Generate report, Settings gear, ?
  * shortcuts) + the consolidated modals carry over from `JournalTwoRoot`
  * verbatim. The active surface renders through <Outlet/>; `settings` (loaded
  * the same way JournalTwoRoot loads it) threads to the surfaces via Outlet
  * context so Trades/Journal can pass it to the existing tab components.
  *
- * The surfaces GROUP the existing tab components (Open Positions + Trade
+ * The surfaces GROUP the existing tab components (Open positions + Trade
  * Journal → Trades segments; Calendar and Notebook each → their own top-level
  * route; Analytics → Insights; Compass → Compass) — they are NOT rewritten
  * here. Deep
@@ -49,6 +49,7 @@ import { NOTEBOOK_PATH } from './lib/journalRoutes'
 import { useJournalWorkspace } from './board/workspaceFlag'
 import { loadWorkspace } from './board/loadWorkspace'
 import J2PriceProvider from './J2PriceProvider'
+import { TileCardSkin } from '../../components/TileCard'
 import { runJ2LocalStorageMigrations } from './lib/localStorageMigrate'
 import lazyChunk from './lib/lazyChunk'
 // ⭐ I-A bytes: the cheat sheet loads on its first open (`?` or the header button), through its
@@ -105,7 +106,7 @@ export const PRIMARY_NAV = [
 // Exported as a pure map so the chord→route wiring is unit-testable in isolation.
 export const HOTKEY_ROUTES = {
   'g>o': '/journal', // Today (overview) — NEW primary alias
-  'g>p': '/journal/trades?seg=open', // Open Positions (was `positions`)
+  'g>p': '/journal/trades?seg=open', // Open positions (was `positions`)
   'g>j': '/journal/trades?seg=closed', // Closed Trades (was `journal`)
   'g>a': '/journal/calendar', // Calendar (own top tab)
   'g>n': NOTEBOOK_PATH, // Notebook (own top tab)
@@ -149,7 +150,7 @@ export default function JournalLayout() {
   const { pathname } = location
   const compactHeader = isCompactHeaderRoute(pathname)
   // Notebook simplify: on the Notebook, on the desktop tier (>= 1025 px), the header is the six section tabs and
-  // Help only. Log Trade, the account selector, Generate report, the settings gear and More are not rendered there
+  // Help only. Log trade, the account selector, Generate report, the settings gear and More are not rendered there
   // (they stay on every other Journal page). The touch tier (<= 1024) keeps today's header and its "Journal tools" fold.
   const quietHeader = useIsDesktop() && compactHeader
   // D2 (D-1): the phone Notebook's header tools, folded until asked for.
@@ -211,6 +212,13 @@ export default function JournalLayout() {
 
   // S14: the header's Help button is THE Help button on Journal pages, and this page's shortcut sheet is what the
   // menu's "Keyboard shortcuts" row opens.
+  // Its windows open on <body>, outside this page's own element: this mark is how they get the Journal's buttons and
+  // dark form controls too (JournalLayout.module.css).
+  useEffect(() => {
+    const root = document.documentElement
+    root.setAttribute('data-journal-page', '')
+    return () => root.removeAttribute('data-journal-page')
+  }, [])
   useEffect(() => registerHelpHost(), [])
   useEffect(() => registerShortcutsHost(() => setShowShortcuts(true)), [])
   // On the boards everything the old header held is in the bar's one More menu.
@@ -350,7 +358,7 @@ export default function JournalLayout() {
         <h1 className="sr-only">{compactHeader ? 'Notebook' : 'Trade Journal'}</h1>
         {error && <LoadFailed what="your journal settings" error={error} onRetry={refreshSettings} className={styles.errorBanner} />}
         <TrialBanner />
-        <J2PriceProvider>
+        <J2PriceProvider><TileCardSkin.Provider value="signature">
           <div className={styles.content}>
             {/* a trade's or a day's own page (/journal-2-0/...) brings its own */}
             {pathname.startsWith('/journal/') || pathname === '/journal' ? <RouteFocusTarget /> : null}
@@ -359,7 +367,7 @@ export default function JournalLayout() {
                 page={<Suspense fallback={<div className={styles.surfaceFallback}>Loading…</div>}><Fragment key={pathname}><Outlet context={{ settings }} /></Fragment></Suspense>} />
             </Suspense>
           </div>
-        </J2PriceProvider>
+        </TileCardSkin.Provider></J2PriceProvider>
         {dialogs}
       </div>
     )
@@ -421,7 +429,7 @@ export default function JournalLayout() {
         </nav>
         <div className={styles.headerRight}>
           <AgentDockButton />
-          {/* Persistent "+ Log Trade" — the primary write affordance, on every
+          {/* Persistent "+ Log trade" — the primary write affordance, on every
               surface (A5). Owns its own add-position / add-trade modals.
               S12 + VIS-4 (audit 2026-11-05, V4 / issue 14): on the Notebook it folds into the
               "Journal tools" disclosure below (the header's ⋯ there), so a phone's first screen is
@@ -479,7 +487,7 @@ export default function JournalLayout() {
             className={styles.shortcutsBtn}
             onClick={() => setShowReport(true)}
             aria-label="Generate report"
-            title="Generate Report (Ctrl/⌘+P after)"
+            title="Generate report (Ctrl/⌘+P after)"
           >
             <UIcon name="document" size={16} />
           </button>}
@@ -488,7 +496,7 @@ export default function JournalLayout() {
             className={styles.settingsPill}
             onClick={openSettings}
             disabled={isLoading}
-            aria-label="Open Portfolio Settings"
+            aria-label="Open portfolio settings"
             title="Settings (current account)"
           >
             <span className={styles.gearIcon} aria-hidden="true"><UIcon name="gear" size={16} /></span>
@@ -560,7 +568,7 @@ export default function JournalLayout() {
           per-surface, so navigating Today↔Trades↔Insights never rebuilds the
           socket). Additive — the tabs' own useRealtimePrices callers still work
           via the same pool; surfaces MAY read prices via useJ2Prices(). */}
-      <J2PriceProvider>
+      <J2PriceProvider><TileCardSkin.Provider value="signature">
         <div className={styles.content}>
           {/* Finish program, lane KEYS: where focus lands after an in-app navigation between
               Journal pages (lib/routeFocus.jsx). Directly before the page, after the header. */}
@@ -570,7 +578,7 @@ export default function JournalLayout() {
             {(onListAddress || onNoteAddress) && <ListDoorProbe at={location.key} onDoorless={setDoorlessAt} />}
           </Suspense>
         </div>
-      </J2PriceProvider>
+      </TileCardSkin.Provider></J2PriceProvider>
 
       {dialogs}
 
@@ -578,7 +586,7 @@ export default function JournalLayout() {
           opens the same add flow as the header LogTradeButton. Placed clear of
           the global bottom bar + voice orb + feedback widget; CSS-hidden on
           desktop (the header pill serves). Not on the Notebook: there it floated over the note
-          being written (measured at 390px, 2026-10-10) while the header's own "Log Trade" stays
+          being written (measured at 390px, 2026-10-10) while the header's own "Log trade" stays
           one tap away at the top of the same screen. */}
       {!pathname.startsWith(NOTEBOOK_PATH) && <JournalLogFab />}
     </div>

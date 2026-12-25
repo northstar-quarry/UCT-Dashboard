@@ -16,9 +16,9 @@ export function narrowBook(positions, strategies, scope) {
 
 // Normalize an OPEN option strategy into a position-table row so options show
 // alongside shares. Single-leg types get the compact "CRWV Oct 16 $110C" +
-// "Long Call" treatment; MULTI-LEG strategies (verticals, condors, ...) use
+// "Long call" treatment; MULTI-LEG strategies (verticals, condors, ...) use
 // buildStrategyLabel + a debit/credit-derived side — the old first-leg-only
-// logic labeled a long call debit spread "Short Call" at the wrong strike.
+// logic labeled a long call debit spread "Short call" at the wrong strike.
 export function optionToRow(s, optionMarks) {
   const leg = (s.legs && s.legs[0]) || {}
   const qty = leg.qty ?? 0
@@ -30,7 +30,7 @@ export function optionToRow(s, optionMarks) {
   if (singleLeg) {
     isLong = type.startsWith('long_')
     const isCall = type.endsWith('call')
-    sideLabel = `${isLong ? 'Long' : 'Short'} ${isCall ? 'Call' : 'Put'}`
+    sideLabel = `${isLong ? 'Long' : 'Short'} ${isCall ? 'call' : 'put'}`
     let when = ''
     if (leg.expiration) {
       const d = new Date(`${leg.expiration}T00:00:00`)

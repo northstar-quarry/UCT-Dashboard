@@ -2,7 +2,7 @@
 //
 //   nested-interactive          Chart IQ's head was a div[role=button] holding the "Turn Chart IQ off" button.
 //   aria-dialog-name            the phone Insert bottom sheet (ContextPopover's touch branch) had no name.
-//   scrollable-region-focusable the phone calendar grid scrolls sideways and had nothing focusable inside.
+//   scrollable-region-focusable the phone calendar scrolled sideways with nothing focusable inside (the month fits now).
 //   color-contrast              the Browser Capture install link (fixed by VIS-1; railed here).
 //
 // jsdom lays nothing out, so axe cannot see the last two (both need a measured box or a computed colour). Those
@@ -67,16 +67,14 @@ describe('VIS-7: the serious axe rules', () => {
     expect(screen.getByRole('dialog', { name: 'Actions' })).toBeInTheDocument()
   })
 
-  it('the phone calendar: the SCROLL BOX is a named, focusable region on a phone only; the grid stays plain (review minor 17)', () => {
+  it('the phone calendar: the month fits, so nothing scrolls and nothing needs a Tab stop; the grid stays plain', () => {
     const src = readFileSync(join(J2_DIR, 'components/notebook/NoteCalendarView.jsx'), 'utf8')
-    const box = src.match(/<div className=\{styles\.gridScroll\}[^\n]*/)
-    expect(box, 'the scroll box').not.toBeNull()
-    expect(box[0]).toMatch(/phone \? \{ role: 'region', tabIndex: 0, 'aria-label':/)
+    expect(src).not.toMatch(/gridScroll|scrolls sideways/)
     const grid = src.match(/<div className=\{styles\.grid\}[^>]*>/)
     expect(grid[0]).toMatch(/role="grid"/)
     expect(grid[0]).not.toMatch(/tabIndex/)
     const css = readFileSync(join(J2_DIR, 'components/notebook/NoteCalendarView.module.css'), 'utf8')
-    expect(css).toMatch(/\.gridScroll \{ overflow-x: auto; \}/)
+    expect(css).not.toMatch(/overflow-x|min-width:\s*[2-9]\d{2}px/)
   })
 
   it('the Browser Capture links paint the theme accent with no dimming parent (axe colour needs layout)', () => {

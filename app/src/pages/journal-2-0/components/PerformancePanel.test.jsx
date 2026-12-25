@@ -43,7 +43,7 @@ describe('PerformancePanel', () => {
     render(<PerformancePanel accountId="a1" account={{ balanceSource: 'broker' }} />)
     // The toggle shows the count; the rows themselves are hidden.
     expect(screen.getByText('Transactions (1)')).toBeInTheDocument()
-    // Exact 'deposit' = the transaction row (not the 'Net Deposits' stat).
+    // Exact 'deposit' = the transaction row (not the 'Net deposits' stat).
     expect(screen.queryByText('deposit')).not.toBeInTheDocument()
     // Expanding reveals the row.
     fireEvent.click(screen.getByRole('button', { name: /transactions \(1\)/i }))
@@ -60,8 +60,8 @@ describe('PerformancePanel', () => {
     render(<PerformancePanel accountId="a1" account={{
       balanceSource: 'broker', brokerCash: -12053.04, brokerBuyingPower: 9470.11,
     }} />)
-    expect(screen.getByText('Margin Used')).toBeInTheDocument()
+    expect(screen.getByText('Margin used')).toBeInTheDocument()
     expect(screen.getByText('$12,053.04')).toBeInTheDocument()  // = -cash
-    expect(screen.getByText('Buying Power')).toBeInTheDocument()
+    expect(screen.getByText('Buying power')).toBeInTheDocument()
   })
 })

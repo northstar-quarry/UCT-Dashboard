@@ -31,8 +31,9 @@ const TESTER = ['//@version=5', 'strategy("t")', 'if bar_index == 3', '    strat
   'if bar_index == 8', '    strategy.close("L")', ''].join(NL)
 // a risk command the broker refuses at build (`strategyBroker.js`: max_intraday_loss has no probe)
 const REFUSED = PLOTS.replace('plot(', 'strategy.risk.max_intraday_loss(2, strategy.percent_of_equity)' + NL + 'plot(')
-// a repaint-class input (rule 11) in a strategy whose plots read no strategy value
-const REPAINT = PLOTS.replace('plot(ta.sma(close, 3), "sma")', 'plot(barstate.isconfirmed ? close : open, "c")')
+// a `varip` in a strategy that runs on every tick (rule 11; a weekly value and `barstate.*` are served since engine 150)
+const REPAINT = PLOTS.replace('overlay = true', 'overlay = true, calc_on_every_tick = true')
+  .replace('plot(ta.sma(close, 3), "sma")', 'varip int n = 0' + NL + 'n += 1' + NL + 'plot(n, "n")')
 const BARS = Array.from({ length: 30 }, (_, i) => ({ t: 1700000000 + i * 86400, o: 100 + i, h: 102 + i, l: 99 + i, c: 101 + i, v: 1000 }))
 const CTX = { tf: 'D', newestBarIsForming: false, historyFromListing: true, symbol: { ticker: 'RDDT', exchange: 'NYSE' }, historyWindowBars: 30 }
 const flags = (broker) => {
@@ -76,8 +77,8 @@ describe('W9 armed route: the front end', () => {
     expect(b.ok).toBe(true)
     expect(b.ir.broker).toBe(null)
     expect(b.brokerDeclined.guard).toBe('runtime:strategy-option')
-    // (a closed series: `barstate.isconfirmed` is settled, so the plain build stands)
-    const r = buildRuntimeIr(REPAINT, { bars: BARS, inputs: {}, symbol: CTX.symbol, strategyBroker: true, ...runtimeClockOpts(false) })
+    // (a door that carries the ledger from tick to tick, so the plain build stands)
+    const r = buildRuntimeIr(REPAINT, { bars: BARS, inputs: {}, symbol: CTX.symbol, strategyBroker: true, realtimeLedger: true, ...runtimeClockOpts(false) })
     expect(r.ok).toBe(true)
     expect(r.ir.broker).toBe(null)
     expect(r.brokerDeclined.guard).toBe('runtime:strategy-repaint')

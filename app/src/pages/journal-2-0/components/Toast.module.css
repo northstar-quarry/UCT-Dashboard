@@ -11,7 +11,7 @@
   max-width: 440px;
   background: var(--bg-elevated);
   border: 1px solid var(--border-accent);
-  border-left: 3px solid var(--ut-gold);
+  border-left: 3px solid var(--field-edge);
   border-radius: 10px;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
   color: var(--text-bright);
@@ -30,7 +30,7 @@
 
 .tone_busy,
 .tone_info {
-  border-left-color: var(--ut-gold);
+  border-left-color: var(--field-edge);
 }
 
 .msg {

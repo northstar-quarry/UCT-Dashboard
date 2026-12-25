@@ -506,6 +506,34 @@ def test_day_browsing_stays_fast_and_caches_stay_bounded_at_scale(big_db):
     assert t_days_warm < 0.25
 
 
+def test_a_headline_that_lands_during_the_count_is_not_a_mismatch(tmp_path, monkeypatch):
+    """2026-12-24: "headline count 30503 != headline deliveries 30504". Each count was its own read, and one headline
+    arrived between two of them."""
+    def add(store, i):
+        r = records.validate(rec(f"SYNTHETIC headline {i}", NOW_MS + i * 1000))
+        store.ingest(r, via="push", dedupe_key=records.dedupe_key(r["source"], r["content"]), window_ms=60_000, tickers=[])
+    path = str(tmp_path / "n.db")
+    s, writer = Store(path), Store(path)
+    for i in range(3):
+        add(writer, i)
+
+    class Arriving:                                     # a new headline after every read of the checker's
+        def __init__(self, conn):
+            self.conn, self.n = conn, 0
+
+        def execute(self, q, *a):
+            out = self.conn.execute(q, *a)
+            if q.startswith("SELECT"):
+                self.n += 1
+                add(writer, 100 + self.n)
+            return out
+    conn = Arriving(s._conn())
+    monkeypatch.setattr(s, "_conn", lambda: conn)
+    led = integrity.ledger_checks(s)
+    assert conn.n > 5 and led["headlines"] == led["deliveries_headline"] == 3, led
+    assert integrity.ledger_checks(writer)["headlines"] == 3 + conn.n      # the arrivals are there, and nothing is held
+
+
 def test_ingest_replay_and_integrity_cost_do_not_grow_with_the_archive(big_db, tmp_path):
     def ingest_ms(path):
         s = Store(path)

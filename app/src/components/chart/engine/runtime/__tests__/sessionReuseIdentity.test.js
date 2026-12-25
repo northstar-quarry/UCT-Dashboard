@@ -222,7 +222,11 @@ describe('one authority: the reuse path holds no list of refusals of its own', (
     const KNOWN = [
       'const bars = opts.bars || []',
       '? opts.columnInterpret(folded, bars, inputs, columnOpts)',
-      ': interpret(folded, bars, inputs, RECURRENCE_CLASS_BUDGET, undefined, columnOpts)',   // E1b: the ruling's lookback cap
+      // engine 148: does the chart show extended hours (`bind.js::showsExtendedHours`), one of the binding's constants: a kept build compares
+      // it (`readsHold`) and a session is keyed by it (`|xh`)
+      'bars: opts.bars,',
+      'const settledConsts = opts.tf || (opts.bars && opts.bars.length) ? bindConsts : bindConstsFor({ tf: lanePeriod, inputs, symbol: opts.symbol, bars: opts.bars })',
+      ': interpret(folded, bars, inputs, RUNTIME_COLUMN_BUDGET, undefined, columnOpts)',   // E1b: the ruling's lookback cap
       'if (!(opts.symbolAtBind === true && bars.length === 0',
       'const sinkRefusal = columnSinkRefusal(clockSink, bars.length, at)',
       "if (typeof value === 'number') arr = new Float64Array(bars.length).fill(value)",
@@ -240,6 +244,12 @@ describe('one authority: the reuse path holds no list of refusals of its own', (
       // PICK ON THE CHART: "are there bars at all" (the count's class `none`): a run waits for a `confirm = true` pick,
       // the door's compile check (no bars) stands the default in (`bindPickInput`)
       'if (bars.length > 0) throw awaitingPickRefusal(call, name, at)',
+      // engine 149: whether a clock read in the exchange's own zone is a column of the chart: "are there bars at all", with
+      // the symbol's timezone through `bindConsts`, as `exchangeZone` above
+      "if (!atObjectDoor && (bars.length === 0 || bindConsts['syminfo.timezone'] === 'America/New_York') && isExchangeZoneNode(n, scope)) {",
+      // engine 149: "are there bars at all": a build made before a chart chose the symbol holds no tick size yet (`syminfo.mintick`
+      // in a request): the count's class, `none`
+      'const symbolLater = opts.symbolAtBind === true && bars.length === 0',
     ]
     expect(reads.filter((r) => !KNOWN.includes(r))).toEqual([])
     for (const k of KNOWN) expect(reads, k).toContain(k)

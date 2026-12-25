@@ -1,5 +1,5 @@
 /**
- * "+ Log Trade" — persistent header action (Task A5).
+ * "+ Log trade" — persistent header action (Task A5).
  *
  * A single prominent header button that opens a small split menu with the two
  * kinds of manual entry J2 supports:
@@ -83,7 +83,7 @@ export default function LogTradeButton({ buttonClass = null, stay = false, openR
   // add-flow shortcuts, and react-hotkeys-hook fires ALL handlers for a combo —
   // a global binding on this header (mounted on every surface) would double-fire
   // and open two stacked add modals on the Trades surface (duplicate-write risk).
-  // The persistent "+ Log Trade" header button covers every surface via click.
+  // The persistent "+ Log trade" header button covers every surface via click.
 
   const resolveAccountId = useCallback(
     (payload) => payload.accountId || accountId || accounts?.[0]?.id || null,
@@ -126,8 +126,8 @@ export default function LogTradeButton({ buttonClass = null, stay = false, openR
         aria-expanded={menuOpen}
         title="Log a trade"
       >
-        <UIcon name="plus" size={15} aria-hidden="true" />
-        <span>Log Trade</span>
+        <UIcon name="plus" size={15} gold={!buttonClass} aria-hidden="true" />
+        <span>Log trade</span>
       </button>
 
       {menuOpen && (
@@ -144,7 +144,7 @@ export default function LogTradeButton({ buttonClass = null, stay = false, openR
               className={styles.menuItem}
               onClick={openPosition}
             >
-              <UIcon name="equity" size={14} aria-hidden="true" />
+              <UIcon name="equity" size={14} gold={!buttonClass} aria-hidden="true" />
               Log open position
             </button>
             <button
@@ -153,7 +153,7 @@ export default function LogTradeButton({ buttonClass = null, stay = false, openR
               className={styles.menuItem}
               onClick={openTrade}
             >
-              <UIcon name="journal" size={14} aria-hidden="true" />
+              <UIcon name="journal" size={14} gold={!buttonClass} aria-hidden="true" />
               Log closed trade
             </button>
           </div>

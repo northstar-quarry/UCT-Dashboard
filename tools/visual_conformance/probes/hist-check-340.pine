@@ -1,0 +1,17 @@
+//@version=6
+indicator("Hist Check 340")
+// Asks: over which values does `ta.highest` / `ta.lowest` in an arm look when the arm rests for a long time?
+// a1, a2 are the arm's own answers; b1 to b4 say when the arm runs and what it is given, so the window can be counted.
+// Read from the first bar the symbol has, daily.
+x = close - ta.sma(close, 50)
+up = x > 0
+plot(up ? ta.highest(x, 70) : na, "a1", display = display.data_window)
+plot(up ? na : ta.lowest(x, 70), "a2", display = display.data_window)
+plot(up ? ta.highest(x, 5) : ta.lowest(x, 5), "a3", display = display.data_window)
+rare = bar_index % 40 == 0
+plot(rare ? ta.highest(close, 10) : na, "a4", display = display.data_window)
+plot(rare ? ta.sma(close, 10) : na, "a5", display = display.data_window)
+plot(x, "b1", display = display.data_window)
+plot(up ? 1 : 0, "b2", display = display.data_window)
+plot(ta.highest(x, 70), "b3", display = display.data_window)
+plot(ta.lowest(x, 70), "b4", display = display.data_window)

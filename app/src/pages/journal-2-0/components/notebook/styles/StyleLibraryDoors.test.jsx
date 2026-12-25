@@ -251,6 +251,14 @@ describe('libraryError: what a failed library call says', () => {
 })
 
 describe('the doors open the community library at Styles', () => {
+  it('KindSection brings no second door where the window has its own (loading and loaded)', async () => {
+    flags()
+    render(tree(<KindSection onCreate={vi.fn()} door={false} />))
+    expect(document.querySelector('[data-kind-section-loading]').textContent).not.toContain('Browse the Template library')
+    await screen.findByRole('group', { name: 'Start from a template' })
+    expect(screen.queryByRole('button', { name: 'Browse the Template library' })).toBeNull()
+  })
+
   it('KindSection\'s "Browse the Template library" opens the library with Styles chosen', async () => {
     flags()
     render(tree(<KindSection onCreate={vi.fn()} />))

@@ -2,7 +2,7 @@
 runner, then both sessions signed out, both browser profiles removed, and a checked copy of the rows exported.
 
     python scripts/proofs/switch-rig/pair.py --pair N --base-dist DIR --cand-dist DIR --raw DIR --out DIR
-        [--minutes 12] [--seed N] [--device slow|normal] [--aa] [--chrome-version X.Y.Z.W] [--run-id ID]
+        [--minutes 12] [--seed N] [--device slow|normal] [--aa] [--mix core|all] [--chrome-version X.Y.Z.W] [--run-id ID]
     python scripts/proofs/switch-rig/pair.py --signout-leftovers --raw DIR     (the workflow's `if: always()` step)
 
 Both sides run sweep.mjs with the same seed (the same tickers), each in its own new browser profile under --raw, each
@@ -48,6 +48,16 @@ MAIN_WAIT_MIN = 15
 # without Chrome's software GL (a measurement of the rig's own CPU cost). normal = the runner as it is.
 SLOW = ["--cpu-target-ms", "470", "--device-memory", "4", "--cores", "4"]
 TIERS = {"slow": SLOW, "slow-soft": [*SLOW, "--chrome-flag=--disable-gpu"], "normal": []}
+# THE TRIGGER MIX (2026-12-24). core = /charts alone: clicks, arrows, typed tickers and timeframe presses (every A/B before this
+# date). all = the PC rig's range board too, FIRST in each round (so a short run reaches it): range presets and a date typed into
+# the go-to-date box, each followed by the way back to the present. Its shares: per round 16 tickers of the range board (one
+# date jump and two range presses each, ~15 s) and 100 of /charts (~2.3 s a switch), so a 12-minute side makes ~25 date jumps,
+# ~50 range presses, and still >= 15 of each of typed, click and arrow (verdict.py's MIN_PER_TRIGGER). The range board's rows
+# carry `board: range` (its clicks and tf presses are never timed with the core's). A mix-all A/B needs 8 pairs (plan_ab.py) and
+# reads only a mix-all A/A's noise (noise.json `device.<device>/all`; verdict.py's self-check holds these two tables to its own).
+MIXES = {"core": ["--surfaces", "charts"], "all": ["--surfaces", "range,charts", "--share", "range=16,charts=100"]}
+#: the triggers each mix asks verdict.py to grade beyond typed / click / arrow (recorded in pair.json)
+MIX_TRIGGERS = {"core": ["tf"], "all": ["tf", "date", "range"]}
 SIDES = ("base", "cand")
 
 
@@ -140,6 +150,7 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=1797480000)
     ap.add_argument("--device", choices=sorted(TIERS), default="slow")
     ap.add_argument("--aa", action="store_true")
+    ap.add_argument("--mix", choices=sorted(MIXES), default="core")
     ap.add_argument("--chrome-version", default="")
     ap.add_argument("--run-id", default="local")
     ap.add_argument("--signout-leftovers", action="store_true")
@@ -164,6 +175,7 @@ def main() -> int:
     procs, logs, profiles = {}, {}, {}
     t0 = time.time()
     record = {"pair": a.pair, "aa": bool(a.aa), "device": a.device, "minutes": a.minutes, "seed": a.seed, "slots": slots,
+              "mix": a.mix, "triggers": MIX_TRIGGERS[a.mix],
               "accounts": len(accts), "account": {s: (slots[s] - 1) % len(accts) + 1 for s in SIDES}, "sides": {},
               "runner": {"name": "github" if os.environ.get("GITHUB_ACTIONS") else "local", "cores": os.cpu_count()}}
     code = 0
@@ -173,7 +185,7 @@ def main() -> int:
             env = clean_env()
             env.update({"BENCH_EMAIL": email, "BENCH_PASSWORD": password, "CLICK_REST_MS": "200", "RIG_SLOT": str(slots[side])})
             profiles[side] = os.path.join(a.raw, f"prof-{side}")
-            cmd = ["node", os.path.join(HERE, "sweep.mjs"), "--full", "--popular", "--surfaces", "charts", "--minutes", str(a.minutes), "--seed", str(a.seed),
+            cmd = ["node", os.path.join(HERE, "sweep.mjs"), "--full", "--popular", *MIXES[a.mix], "--minutes", str(a.minutes), "--seed", str(a.seed),
                    "--out", os.path.join(a.raw, side), "--dist", dists[side], "--slot", str(slots[side]), "--tag", f"r{run_tag}-p{a.pair}-{side}",
                    "--profile", profiles[side], "--require-packs", PACKS, "--main-wait", str(MAIN_WAIT_MIN), *TIERS[a.device]]
             if a.chrome_version:

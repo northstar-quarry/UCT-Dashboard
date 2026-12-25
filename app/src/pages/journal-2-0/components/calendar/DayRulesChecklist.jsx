@@ -121,7 +121,7 @@ export default function DayRulesChecklist({
           value={newLabel}
           onChange={(e) => setNewLabel(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') addRule() }}
-          placeholder="e.g. Waited for confirmation, Sized at 1R risk…"
+          placeholder="e.g. Sized at 1R"
           className={styles.input}
           disabled={rules.length >= MAX_RULES}
         />

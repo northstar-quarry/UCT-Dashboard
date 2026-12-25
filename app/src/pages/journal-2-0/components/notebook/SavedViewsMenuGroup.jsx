@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from 'react'
 import UIcon from '../../../../components/ui/UIcon'
 import { VIEW_MODES } from '../../lib/savedViewModes'
 import { TOOLBAR_ICON } from '../../lib/notebookIcons'
+import { MenuTick } from './NewNoteMenu'
 import menuStyles from './NewNoteMenu.module.css'
 import styles from './SavedViewsMenuGroup.module.css'
 
@@ -105,6 +106,7 @@ export default function SavedViewsMenuGroup({
               >
                 <UIcon name={icon} {...TOOLBAR_ICON} data-view-icon={icon} />
                 <span className={styles.name}>{view.name}</span>
+                {active && <MenuTick />}
               </button>
               <button
                 type="button"

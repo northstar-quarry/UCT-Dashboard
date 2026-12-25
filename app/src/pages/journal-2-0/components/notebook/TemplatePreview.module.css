@@ -63,7 +63,7 @@
 .quote {
   margin: 0;
   padding-left: 12px;
-  border-left: 2px solid var(--accent);
+  border-left: 2px solid var(--field-edge);
   color: var(--text-muted);
 }
 .code {

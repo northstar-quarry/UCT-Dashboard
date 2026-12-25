@@ -1,0 +1,18 @@
+//@version=6
+strategy("Hist Check 412", default_qty_type=strategy.fixed, default_qty_value=1)
+u = ta.crossover(ta.sma(close,5), ta.sma(close,20))
+d = ta.crossunder(ta.sma(close,5), ta.sma(close,20))
+if u
+    strategy.entry("L", strategy.long)
+if d
+    strategy.entry("S", strategy.short)
+if close < close[3]
+    strategy.cancel_all()
+if close > close[2]
+    strategy.close("S")
+    strategy.cancel("S")
+plot(strategy.position_size, title="a1")
+plot(strategy.position_avg_price, title="a2")
+plot(strategy.netprofit, title="a3")
+plot(strategy.opentrades, title="a5")
+plot(strategy.closedtrades, title="a6")

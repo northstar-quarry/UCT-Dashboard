@@ -143,8 +143,9 @@
   cursor: pointer;
 }
 .offer[aria-pressed='true'] {
-  border-color: var(--ut-gold);
-  box-shadow: inset 0 0 0 1px var(--ut-gold);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 .offer[aria-disabled='true'] {
   opacity: 0.5;

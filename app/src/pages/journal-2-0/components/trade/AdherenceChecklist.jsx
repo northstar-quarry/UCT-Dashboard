@@ -17,7 +17,7 @@
  * "before entry", the list is the pre-entry checklist's list — the setup's items,
  * then the account's before-entry rules as `rule:<id>` — built by the ONE copy,
  * lib/blocks/checklistItems (includeRules yes), from the checklist's ONE read seam,
- * so the card, Log Trade and the analytics (which average the stored
+ * so the card, Log trade and the analytics (which average the stored
  * adherencePct) count one set. A stored `rule:` tick for a rule this list does not
  * show is a tick the member made: it is KEPT on every write, counted as followed,
  * and said in a line, never erased.
@@ -45,7 +45,7 @@ import { RULE_PREFIX, checklistItems } from '../../lib/blocks/checklistItems'
 import styles from './AdherenceChecklist.module.css'
 
 const OTHER_ACCOUNT = 'This trade is in another account. Switch to that account to see its checklist.'
-// Log Trade's own sentence for rules that failed to load (components/LogTradeChecklist.jsx).
+// Log trade's own sentence for rules that failed to load (components/LogTradeChecklist.jsx).
 const RULES_FAILED = "Your rules couldn't load, so none are listed here."
 const NO_IDS = new Set()
 
@@ -62,7 +62,7 @@ export default function AdherenceChecklist({ trade, settings }) {
   const tradeAccount = typeof trade?.accountId === 'string' && trade.accountId ? trade.accountId : null
   const otherAccount = !!tradeAccount && !!selectedId && tradeAccount !== selectedId
 
-  // No setup, no list: Log Trade lists nothing before a setup is picked either.
+  // No setup, no list: Log trade lists nothing before a setup is picked either.
   const items = useMemo(
     () => (setup
       ? checklistItems({ settings, rules: otherAccount ? [] : accountRules, setup, includeRules: 'yes' })

@@ -183,7 +183,7 @@ describe('controls — every other drawing in an arm still refuses runtime:objec
   it.each([
     ['a family no witness covers (table)', 't = barstate.islast ? table.new(position.top_right, 1, 1) : na'],
     ['a `?:` that is not the whole value', 'label.delete(close > open ? label.new(bar_index, high) : na)'],
-    ['inside a function body', 'f() =>\n    close > open ? label.new(bar_index, high) : na\nt = f()'],
+    ['inside a function body, a name of another kind beside it', 'f() =>\n    close > open ? label.new(bar_index, high) : line(na)\nt = f()'],
     ['an argument that calls a user function (its body would run only on the taken bars)', 'f(x) =>\n    x * 2\nt = close > open ? label.new(bar_index, f(high)) : na'],
   ])('%s', (_, body) => {
     expect(refusalOf(W(body))).toBe('runtime:object-op')

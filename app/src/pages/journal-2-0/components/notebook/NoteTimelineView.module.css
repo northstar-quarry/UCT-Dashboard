@@ -54,16 +54,20 @@
   cursor: pointer;
 }
 .zoomOn {
-  color: var(--ut-gold);
-  border-color: var(--ut-gold);
+  color: var(--text-bright);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 /* FX4 (proof-walk item 2): the visible half of the `aria-current="date"` fix
    on the Today button -- same gold accent .zoomOn already uses for "this is
    the active one" on the Week/Month/Quarter group right beside it. Previous/
    Next never carry the attribute, so this only ever matches Today. */
 .navBtn[aria-current] {
-  color: var(--ut-gold);
-  border-color: var(--ut-gold);
+  color: var(--text-bright);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 .windowLabel {
   min-width: 110px;
@@ -123,7 +127,7 @@
 .chip:hover,
 .zoomBtn:hover,
 .navBtn:hover {
-  border-color: var(--ut-gold);
+  border-color: var(--border-accent);
 }
 .empty,
 .note {

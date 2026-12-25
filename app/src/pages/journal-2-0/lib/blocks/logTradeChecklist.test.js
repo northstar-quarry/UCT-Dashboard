@@ -1,4 +1,4 @@
-// Log Trade's pre-entry checklist, the pure half (Notebook P2a, Task 8; spec §P2 item 1, §7.5).
+// Log trade's pre-entry checklist, the pure half (Notebook P2a, Task 8; spec §P2 item 1, §7.5).
 // Every case here is a real call with an assertion: the write each kind takes, the body it sends,
 // what a failure answers (the server's own sentence, never one made up here), the soft warning and
 // the preference's three values.

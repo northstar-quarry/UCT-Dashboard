@@ -1,5 +1,5 @@
 /**
- * BrokerAccountHero — broker-app-style summary at the top of Open Positions.
+ * BrokerAccountHero — broker-app-style summary at the top of Open positions.
  * Dominant account value + Today / period P&L + an INTERACTIVE equity curve
  * (Robinhood-style: drag/hover to scrub — the headline value, change, and date
  * follow your finger to that point in time) + a secondary balances strip.
@@ -264,7 +264,7 @@ export default function BrokerAccountHero({
       <header className={styles.top}>
         <div className={styles.valueBlock}>
           <div className={styles.label}>
-            Account Value
+            Account value
             {isLive && <span className={styles.liveBadge}> LIVE</span>}
             {/* privacy mode's quick switch, where Robinhood puts it (lib/privacyMode.js) */}
             <PrivacyToggle />
@@ -389,8 +389,8 @@ export default function BrokerAccountHero({
         <Metric label="Open P&L" value={moneySigned(aggregates?.unrealized ?? 0)} money
                 tone={(aggregates?.unrealized ?? 0) >= 0 ? 'pos' : 'neg'} />
         {brokerCash != null && <Metric label="Cash" value={money(brokerCash)} money />}
-        {account.brokerBuyingPower != null && <Metric label="Buying Power" value={money(account.brokerBuyingPower)} money />}
-        <Metric label="Margin Used" value={money(marginUsed)} money tone={marginUsed > 0 ? 'neg' : undefined} />
+        {account.brokerBuyingPower != null && <Metric label="Buying power" value={money(account.brokerBuyingPower)} money />}
+        <Metric label="Margin used" value={money(marginUsed)} money tone={marginUsed > 0 ? 'neg' : undefined} />
         <Metric label="Invested"
                 value={aggregates?.invested == null ? '—' : percent(aggregates.invested, { dp: 1 })} />
       </div>

@@ -1,0 +1,159 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) the not-added list names only what the build does not have: an entry the program declares by name, a switch entry over a program of switches, a piece of pasted code and half of a rule about a short name are dropped before the line and its press are said; a part really left out stays.",
+ "mutants": [
+  {
+   "id": "NL-1",
+   "mutant": "the list is said as the writer or the name match gave it, never mended",
+   "file": "api/services/output_budget.py",
+   "from": "    parts = door_deferred_parts.mended(parts, answer, asked, own)\n",
+   "to": "    parts = parts\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_not_added_list_mended.py",
+   "expectRed": "test_THE_CASE_a_part_the_writer_left_for_later_and_wrote_anyway_is_not_said_missing"
+  },
+  {
+   "id": "NL-2",
+   "mutant": "a declared name never clears an entry",
+   "file": "api/services/door_deferred_parts.py",
+   "from": "        if named(text, names(source) if declared is None else declared):\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_not_added_list_mended.py",
+   "expectRed": "test_THE_CASE_a_part_the_writer_left_for_later_and_wrote_anyway_is_not_said_missing"
+  },
+  {
+   "id": "NL-3",
+   "mutant": "an entry's words spread over different names clear it",
+   "file": "api/services/door_deferred_parts.py",
+   "from": "any(all(_in_name(w, name) for w in words) for name in declared)",
+   "to": "all(any(_in_name(w, name) for name in declared) for w in words)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_not_added_list_mended.py",
+   "expectRed": "test_CONTROL_only_one_declared_name_with_every_word_clears_an_entry"
+  },
+  {
+   "id": "NL-4",
+   "mutant": "a word inside another word of a name counts",
+   "file": "api/services/door_deferred_parts.py",
+   "from": "    return re.search(r\"(?<![a-z0-9])\" + re.escape(stem) + r\"(?:e?s)?(?![a-z0-9])\", name) is not None\n",
+   "to": "    return stem in name\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_not_added_list_mended.py",
+   "expectRed": "test_CONTROL_only_one_declared_name_with_every_word_clears_an_entry"
+  },
+  {
+   "id": "NL-5",
+   "mutant": "a switch entry is cleared whatever the program declares",
+   "file": "api/services/door_deferred_parts.py",
+   "from": "        if switch_only(text) and switches(source) >= SWITCHES:\n",
+   "to": "        if switch_only(text):\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_not_added_list_mended.py",
+   "expectRed": "test_CONTROL_a_switch_entry_stays_when_the_program_does_not_show_it"
+  },
+  {
+   "id": "NL-6",
+   "mutant": "any entry that says switch is a switch entry",
+   "file": "api/services/door_deferred_parts.py",
+   "from": "            and all(_SWITCH_WORD.match(w) or w in _SWITCH_SCOPE for w in words))",
+   "to": "            and True)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_not_added_list_mended.py",
+   "expectRed": "test_CONTROL_a_switch_entry_stays_when_the_program_does_not_show_it"
+  },
+  {
+   "id": "NL-7",
+   "mutant": "a call in a member's own words is read as code in any ask",
+   "file": "api/services/door_deferred_parts.py",
+   "from": "    if not door_reply_facts.holds_code(asked):\n        return False\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_not_added_list_mended.py",
+   "expectRed": "test_CONTROL_a_part_in_a_members_words_is_never_read_as_code"
+  },
+  {
+   "id": "NL-8",
+   "mutant": "an identifier the paste does not hold is still code",
+   "file": "api/services/door_deferred_parts.py",
+   "from": "\n                                        and re.search(r\"(?<![\\w])\" + re.escape(text) + r\"(?![\\w])\", str(asked)) is not None)",
+   "to": ")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_not_added_list_mended.py",
+   "expectRed": "test_CONTROL_a_part_in_a_members_words_is_never_read_as_code"
+  },
+  {
+   "id": "NL-9",
+   "mutant": "an index in an entry is no longer code",
+   "file": "api/services/door_deferred_parts.py",
+   "from": "    if _INDEXED.search(entry):\n        return True\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_not_added_list_mended.py",
+   "expectRed": "test_an_index_or_an_assignment_is_code_in_any_ask"
+  },
+  {
+   "id": "NL-10",
+   "mutant": "the writer's own rule entry is dropped as half a rule",
+   "file": "api/services/door_deferred_parts.py",
+   "from": "        if not own and short_rule(text):\n",
+   "to": "        if short_rule(text):\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_not_added_list_mended.py",
+   "expectRed": "test_CONTROL_a_rule_entry_stays_unless_the_door_listed_it_about_a_short_name"
+  },
+  {
+   "id": "NL-11",
+   "mutant": "a rule about a subject long enough to read is dropped",
+   "file": "api/services/door_deferred_parts.py",
+   "from": "    return bool(head) and re.search(r\"[A-Za-z]{4,}\", head) is None\n",
+   "to": "    return bool(head)\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_not_added_list_mended.py",
+   "expectRed": "test_CONTROL_a_rule_entry_stays_unless_the_door_listed_it_about_a_short_name"
+  },
+  {
+   "id": "NL-12",
+   "mutant": "the switch off still mends the list",
+   "file": "api/services/door_deferred_parts.py",
+   "from": "        if not listed or not on():\n",
+   "to": "        if not listed:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_not_added_list_mended.py",
+   "expectRed": "test_the_switch_off_is_the_list_as_it_was"
+  },
+  {
+   "id": "NL-13",
+   "mutant": "what was dropped is never traced",
+   "file": "api/services/door_deferred_parts.py",
+   "from": "            lane_trace[TRACE_KEY] = list(dropped)\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_not_added_list_mended.py",
+   "expectRed": "test_the_drop_is_traced_by_reason_and_only_once"
+  },
+  {
+   "id": "NL-14",
+   "mutant": "a drop is traced again on a later turn",
+   "file": "api/services/door_deferred_parts.py",
+   "from": "        dropped = _DROPPED.get()\n        _DROPPED.set(())\n",
+   "to": "        dropped = _DROPPED.get()\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_not_added_list_mended.py",
+   "expectRed": "test_the_drop_is_traced_by_reason_and_only_once"
+  },
+  {
+   "id": "NL-15",
+   "mutant": "the lane never writes the drop to its trace",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            return door_deferred_parts.traced(output_budget.next_parts(",
+   "to": "            return (lambda r, t: r)(output_budget.next_parts(",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_not_added_list_mended.py",
+   "expectRed": "test_THE_TURN_a_list_of_parts_the_build_has_is_not_said_and_not_offered"
+  },
+  {
+   "id": "NL-16",
+   "mutant": "the trace key is not a route the store accepts",
+   "file": "api/services/definition_conversation.py",
+   "from": "    \"later_mended\",\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_not_added_list_mended.py",
+   "expectRed": "test_the_trace_key_is_a_route_the_store_accepts"
+  },
+  {
+   "id": "NL-17",
+   "mutant": "the older switch for the list by name no longer means as it was",
+   "file": "api/services/door_deferred_parts.py",
+   "from": "        if not own and not door_reply_facts.on(door_reply_facts.PROVABLE_ENV):\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_not_added_list_mended.py",
+   "expectRed": "test_the_older_switch_for_the_list_by_name_still_means_as_it_was"
+  }
+ ]
+}

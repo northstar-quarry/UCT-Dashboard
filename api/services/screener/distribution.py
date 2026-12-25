@@ -75,10 +75,18 @@ IS the fingerprint (db path + row count + newest `built_at` + newest
 `snapshot_date`), so a nightly rebuild invalidates it by construction — there is
 no hook to forget to call and no TTL window during which the panel quotes last
 night's universe over tonight's rows. The TTL is a backstop, not the mechanism.
+
+⛔ EXCEPT WHILE THE ROWS ARE BEING WRITTEN. A build stamps every row as it goes, so
+the fingerprint moved with each batch and every request measured a half-written
+table again: 10 to 41 s each on prod, 2026-12-24, for as long as the nightly ran.
+Until the newest stamp is `BUILD_QUIET_S` old, the last measured bands are served
+(their `basis` names their own date and universe). The build's own last step asks
+with `fresh=True`, so the new bands are there the moment it ends.
 """
 import math
 import sqlite3
 import threading
+import time
 from contextlib import closing
 
 from api.services.cache import TTLCache
@@ -149,6 +157,13 @@ CACHE_TTL_SECONDS = 6 * 3600
 #: cache's working set is a known quantity — one entry per snapshot vintage —
 #: which is exactly the case `TTLCache.__init__` documents an explicit bound for.
 _CACHE = TTLCache(max_size=4)
+
+#: Rows stamped within this many seconds are a build still going. Its batches land under a
+#: minute apart; three minutes also covers a slow one.
+BUILD_QUIET_S = 180
+
+#: db path -> the bands measured last, whatever the fingerprint is by now.
+_LAST = {}
 
 #: The refusal reasons, named so a surface can say WHICH floor it hit rather
 #: than rendering an unexplained blank.
@@ -387,13 +402,21 @@ def _fingerprint(conn, path) -> str:
 _COMPUTE_LOCK = threading.Lock()
 
 
+def _being_written(key) -> bool:
+    """Whether the newest row of this fingerprint was stamped moments ago."""
+    try:
+        return abs(time.time() - float(key.rsplit("|", 2)[1])) < BUILD_QUIET_S
+    except (IndexError, ValueError):  # no rows, or none stamped
+        return False
+
+
 def _disk_path(db_path) -> str:
     """The bands for the snapshot at `db_path`, beside it: same directory, same lifetime."""
     return f"{db_path}.distribution.json"
 
 
 def _read_disk(db_path, key):
-    """The bands written for THIS fingerprint, or None. Never raises.
+    """The bands written for THIS fingerprint (`key` None: for any), or None. Never raises.
 
     ⭐ WHY A DISK COPY: the in-memory cache empties on every deploy, and measured on prod
     2026-10-09 the first compute after a boot took 83.5 s (vs ~0.1 s warm) while the boot's
@@ -405,7 +428,7 @@ def _read_disk(db_path, key):
     try:
         with open(_disk_path(db_path), encoding="utf-8") as fh:
             saved = json.load(fh)
-        if isinstance(saved, dict) and saved.get("key") == key and isinstance(saved.get("out"), dict):
+        if isinstance(saved, dict) and (key is None or saved.get("key") == key) and isinstance(saved.get("out"), dict):
             return saved["out"]
     except (OSError, ValueError):
         pass
@@ -429,8 +452,11 @@ def _write_disk(db_path, key, out) -> None:
             pass
 
 
-def distributions() -> dict:
+def distributions(fresh=False) -> dict:
     """The cached `{"basis", "columns"}` blob. NEVER raises.
+
+    While a build is writing the rows this is the last measured blob, if there is one;
+    `fresh=True` (the build's own last step) measures the rows as they are.
 
     An unreadable snapshot costs the panel its bands, never the whole `meta()`
     payload — the same honest-absence contract `_distinct_options` and
@@ -445,6 +471,11 @@ def distributions() -> dict:
         hit = _CACHE.get(key)
         if hit is not None:
             return hit
+        if not fresh and _being_written(key):
+            last = _LAST.get(path) or _read_disk(path, None)
+            if last is not None:
+                _LAST[path] = last
+                return last
         with _COMPUTE_LOCK:
             # The re-check is the whole point: the thread that waited here for
             # the winner to finish must take its answer, not run the scan again.
@@ -457,6 +488,7 @@ def distributions() -> dict:
                     out = compute(conn)
                 _write_disk(path, key, out)
             _CACHE.set(key, out, CACHE_TTL_SECONDS)
+            _LAST[path] = out
             return out
     except (sqlite3.Error, OSError, ValueError, TypeError, KeyError):
         return {"basis": None, "columns": {}}
@@ -467,6 +499,7 @@ def invalidate() -> None:
     rewritten the snapshot out of band. The disk copy goes too: a rewrite that keeps the
     fingerprint (same row count, build stamp and date) must not be served from disk."""
     _CACHE.clear()
+    _LAST.clear()
     try:
         import os as _os
         from api.services.screener import snapshot_db

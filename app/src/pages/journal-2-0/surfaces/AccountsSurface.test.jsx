@@ -46,7 +46,7 @@ vi.mock('../hooks/useJ2SelectedAccount', () => ({
 
 // ── heavy leaf children → simple stubs (assert they mount) ───────────────────
 vi.mock('../components/BrokerConnectionsCard', () => ({
-  default: () => <div data-testid="broker-connections">Brokerage Connections</div>,
+  default: () => <div data-testid="broker-connections">Brokerage connections</div>,
 }))
 vi.mock('../components/accounts/ComparisonGrid', () => ({
   default: () => <div data-testid="comparison-grid">comparison</div>,
@@ -72,7 +72,7 @@ function renderSurface() {
 describe('AccountsSurface — canonical account-management home', () => {
   it('renders the account list', () => {
     renderSurface()
-    expect(screen.getByText('Your Accounts')).toBeTruthy()
+    expect(screen.getByText('Your accounts')).toBeTruthy()
     expect(screen.getByText('Main')).toBeTruthy()
   })
 
@@ -89,7 +89,7 @@ describe('AccountsSurface — canonical account-management home', () => {
 
   it('renders the account comparison', () => {
     renderSurface()
-    expect(screen.getByText('Account Comparison')).toBeTruthy()
+    expect(screen.getByText('Account comparison')).toBeTruthy()
     expect(screen.getByTestId('comparison-grid')).toBeTruthy()
   })
 
