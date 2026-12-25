@@ -1,8 +1,9 @@
 // The keep-alive's LAYER primitive (2026-11-27): what a hidden layer carries, one definition for a kept board's slot
 // (ChartsWorkspace) and a chart slot (the double-buffered row). Spread it on the layer's wrapper element.
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import styles from './boardLayer.module.css'
 import { msSinceBoardInput, noteBoardInput } from './boardVisibility'
+import { slowPressDevice } from './pressBoard'
 
 /** The wrapper props of a layer: hidden, it is the absolutely positioned, invisible, inert, aria-hidden layer;
  *  shown, it carries `shownClassName` (if any) and nothing else.
@@ -144,13 +145,18 @@ export function useLayerFocusFixup(front, layerEls, focusFront) {
 export const LAYER_REST_MS = 5000
 export const LAYER_REST_ATTR = 'data-layer-rest'
 const _pending = new Set()
+// (R3, review of #6232 F3) a PAINTED slot's hidden layers: rested only at once (blur, a hidden tab, focus in it), never on
+// the timer, so the layer stays painted (opacity 0) through a pause and the press after it is still a compositor flip
+const _atOnceOnly = new Set()
 let _armed = false
 const _restClocks = typeof WeakSet === 'function' ? new WeakSet() : null   // the windows whose blur / hide are watched
+/** Is the layer in a painted slot (its parent carries the painted class, boardLayer.module.css .paintedSlot)? */
+const inPaintedSlot = (el) => { try { return !!el.parentElement?.classList.contains(styles.paintedSlot) } catch { return false } }
 const winOf = (el) => { try { return el.ownerDocument.defaultView || null } catch { return null } }
 const _restStats = { rested: 0, atOnce: 0 }
 /** (rails, the rig) how many hidden layers took the rest on this page, how many of them at once (blur, a quiet mount) */
-export function layerRestStats() { return { ..._restStats, pending: _pending.size } }
-export function __resetLayerRestForTests() { _pending.clear(); _armed = false; _restStats.rested = 0; _restStats.atOnce = 0 }
+export function layerRestStats() { return { ..._restStats, pending: _pending.size, atOnceOnly: _atOnceOnly.size } }
+export function __resetLayerRestForTests() { _pending.clear(); _atOnceOnly.clear(); _armed = false; _restStats.rested = 0; _restStats.atOnce = 0 }
 function rest(el, atOnce) {
   if (!el.isConnected || !el.classList.contains(styles.slotLayerHidden) || el.hasAttribute(LAYER_REST_ATTR)) return false
   el.setAttribute(LAYER_REST_ATTR, '')
@@ -196,15 +202,17 @@ function pump() {
 }
 /** Every hidden layer waiting takes the rest now (`win`: only that window's; it lost focus, or its tab hid). */
 export function restLayersNow(win = null) {
-  for (const el of [..._pending]) {
+  for (const el of [..._pending, ..._atOnceOnly]) {
     if (win && winOf(el) !== win) continue
     _pending.delete(el)
+    _atOnceOnly.delete(el)
     rest(el, true)
   }
 }
 /** This one layer takes the rest now (focus landed inside it). */
 function restNow(el) {
   _pending.delete(el)
+  _atOnceOnly.delete(el)
   rest(el, true)
 }
 // ⛔ PER WINDOW: a popped-out desk's layers live in another window, with its own blur, its own find bar and its own
@@ -243,6 +251,13 @@ export function useLayerRest(front, layerEls) {
       if (i === front) {
         // (a rest still queued for it is refused by rest(): the layer shown has no hidden class)
         if (el.hasAttribute(LAYER_REST_ATTR)) el.removeAttribute(LAYER_REST_ATTR)
+        _atOnceOnly.delete(el)
+      } else if (!el.hasAttribute(LAYER_REST_ATTR) && inPaintedSlot(el)) {
+        // a painted slot's hidden layer: no timer (it would unpaint it), only the at-once rests
+        _pending.delete(el)
+        ensureRestClock(el)
+        _atOnceOnly.add(el)
+        queued.current.add(el)
       } else if (!el.hasAttribute(LAYER_REST_ATTR) && !_pending.has(el)) {
         if (fresh && msSinceBoardInput() >= LAYER_REST_MS) rest(el, true)
         else {
@@ -255,5 +270,106 @@ export function useLayerRest(front, layerEls) {
       }
     }
   })
-  useEffect(() => () => { for (const el of queued.current) _pending.delete(el); queued.current.clear() }, [])
+  useEffect(() => () => { for (const el of queued.current) { _pending.delete(el); _atOnceOnly.delete(el) } queued.current.clear() }, [])
+}
+
+// ── THE PAINTED SLOT (2026-12-23, R3): a double-buffered slot whose hidden layer stays painted ────────────────────────────
+// boardLayer.module.css `.paintedSlot` (on the SLOT element, never on a layer): the hidden layer is opacity 0 on its own
+// composited layer under the front, not clipped to nothing, so a flip is a compositor change (no first paint in its frame).
+// THE PRICE IS GPU MEMORY: each painted slot rasters its hidden layer's DOM (header, legend, labels; the chart canvases
+// have their backing stores either way) into tiles, at most its box x DPR^2 x 4 bytes (a 1200x700 pane at DPR 2: ~13 MB,
+// less in practice: blank tiles are solid-colour and keep no texture). So the page holds at most PAINTED_SLOTS_MAX painted
+// slots, first come first served by mount order (a board of 8 charts paints 4 and clips the other 4 as before), none on a
+// device reporting less than PAINTED_SLOT_MIN_DEVICE_GB, none on a page that has MEASURED itself slow (below), none with
+// localStorage `uct.paintedSlot` = '0' (the A/B switch and the kill). A granted slot keeps its token until it unmounts or
+// the page measures slow (never upgraded in place: a slot that gains its compositing later repaints once, outside a flip).
+// ⛔⛔ (2026-12-24, cloud A/B c-r3g, run 51595302395, slow device: 4 GB, 4 cores, software GL) A SLOW DEVICE KEEPS THE
+// CLIPPED (single-painted) PATH. Painted there, every trigger was worse: p50 typed 145 vs 107, click 66 vs 62, arrow 91 vs
+// 68 ms, the <=60 share 10-13 points down. Read off the rig's own rows (8 pairs, flips only): a flip whose window held NO
+// long frame was as fast painted as clipped (arrow 39 vs 42, click 50 vs 48, typed 52 vs 51 ms p50), so the paint the
+// painted slot takes out of the flip frame is worth ~0 on that device; but MORE flips had a long frame in their window
+// (arrow 64% vs 51%, typed 73% vs 65%) and the long frames were longer (arrow 119 vs 99 ms a flip: rendering 39 vs 31,
+// forced style+layout 9.2 vs 2.6, the key handler 41 vs 32; typed 231 vs 186: rendering 92 vs 66). That is the hidden
+// layer painted and rastered on every re-target while it is unclipped (review of #6232 R2-2), on a main thread already
+// saturated through a switch and a raster that is CPU (software GL). Moving the paint does not pay where there is no
+// headroom to move it into. So the painted slot is for devices that report 8 GB or more (deviceMemory is bucketed and
+// capped at 8: '8' = 8 or more; unreported, as on Safari and Firefox, is allowed and left to the measurement), and it
+// stops for the page's session once the page measures slow (pressBoard.slowPressDevice: its hidden pre-renders' median
+// over PRESS_RENDER_SLOW_MS), whatever the device reports.
+export const PAINTED_SLOTS_MAX = 4
+export const PAINTED_SLOT_MIN_DEVICE_GB = 8
+export const PAINTED_SLOT_KEY = 'uct.paintedSlot'
+export const PAINTED_SLOT_CLASS = styles.paintedSlot
+const _painted = new Set()
+const _waiting = new Set()   // (review of #6232 F6) retry callbacks of slots refused for want of a token
+function _publish() {
+  // (review of #6232 F7) the A/B's readout: window.__uctPaintedSlots
+  try {
+    const nav = globalThis.navigator
+    globalThis.__uctPaintedSlots = {
+      count: _painted.size, max: PAINTED_SLOTS_MAX, waiting: _waiting.size,
+      deviceMemory: typeof nav?.deviceMemory === 'number' ? nav.deviceMemory : null, allowed: paintedSlotAllowed(),
+      measuredSlow: _measuredSlow,
+    }
+  } catch { /* a readout only */ }
+}
+function _release(owner) {
+  if (!_painted.delete(owner)) return
+  _publish()
+  // the freed token goes to a slot that is waiting (the first that takes it; the others go on waiting)
+  for (const retry of [..._waiting]) { try { retry() } catch { /* its own */ } if (_painted.size >= PAINTED_SLOTS_MAX) break }
+}
+// latched: a page that measured slow once stays on the clip (a median that dips back under the bar would otherwise
+// promote and demote both layers of every slot, a repaint each way)
+let _measuredSlow = false
+/** Has this page measured itself a slow device (`probe`: pressBoard.slowPressDevice; injectable for the rails)? Latched. */
+export function paintedSlotMeasuredSlow(probe = slowPressDevice) {
+  if (!_measuredSlow) { try { if (probe()) _measuredSlow = true } catch { /* not measured */ } }
+  return _measuredSlow
+}
+/** May this page paint another slot? (`nav`, `storage`, `probe`: injectable for the rails.) */
+export function paintedSlotAllowed(nav = globalThis.navigator, storage = globalThis.localStorage, probe = slowPressDevice) {
+  try { if (storage && storage.getItem(PAINTED_SLOT_KEY) === '0') return false } catch { /* storage refused: the default */ }
+  const gb = typeof nav?.deviceMemory === 'number' ? nav.deviceMemory : null
+  if (gb != null && gb < PAINTED_SLOT_MIN_DEVICE_GB) return false
+  return !paintedSlotMeasuredSlow(probe)
+}
+/** Take a painted token for `owner`; returns its release, or null (none left / not allowed). */
+export function acquirePaintedSlot(owner, opts = {}) {
+  if (_painted.has(owner)) return () => _release(owner)
+  if (!paintedSlotAllowed(opts.nav, opts.storage, opts.probe) || _painted.size >= PAINTED_SLOTS_MAX) return null
+  _painted.add(owner)
+  _publish()
+  return () => _release(owner)
+}
+export function paintedSlotCount() { return _painted.size }
+export function paintedSlotWaiting() { return _waiting.size }
+export function __resetPaintedSlotsForTests() { _painted.clear(); _waiting.clear(); _measuredSlow = false; _publish() }
+/** The slot element's extra class: PAINTED_SLOT_CLASS while `on` (the double buffer is on) and a token is held, else ''.
+ *  A slot refused for want of a token waits, and takes the next one released (review of #6232 F6). A page that measures
+ *  slow drops the class at its next render and gives the token back (the slot is clipped again: one repaint, once). */
+export function usePaintedSlot(on) {
+  const [granted, setGranted] = useState(false)
+  const owner = useRef(null)
+  if (owner.current == null) owner.current = {}
+  // read in render: the latch only ever turns true, and a chart re-renders on every switch
+  const live = !!on && !paintedSlotMeasuredSlow()
+  useEffect(() => {
+    if (!live) return undefined
+    let release = null
+    const tryTake = () => {
+      if (release) return
+      release = acquirePaintedSlot(owner.current)
+      if (release) { _waiting.delete(tryTake); _publish(); setGranted(true) }
+    }
+    tryTake()
+    if (!release) { _waiting.add(tryTake); _publish() }
+    return () => {
+      _waiting.delete(tryTake)
+      if (release) { const r = release; release = null; r() }
+      _publish()
+      setGranted(false)
+    }
+  }, [live])
+  return live && granted ? PAINTED_SLOT_CLASS : ''
 }

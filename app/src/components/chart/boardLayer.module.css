@@ -32,3 +32,39 @@
   visibility: hidden;
   pointer-events: none;
 }
+
+/* ⚡⚡ (2026-12-23, R3: the compositor-only flip) A PAINTED SLOT: the slot element (doubleBuffer `.slot`) of a double-buffered
+   chart that holds one of the page's PAINTED_SLOTS_MAX painted tokens (boardLayer.js usePaintedSlot). Its hidden layer is
+   kept PAINTED but invisible (opacity 0 on its own composited layer) instead of clipped to nothing, so a flip changes two
+   composited layers' opacity and z-order: no first paint of the incoming chart in the flip's frame. Measured (synthetic
+   2-layer slot, 1,500 labels + 3 canvases a layer, 4x CPU, Chromium trace, median of 12 flips): paint 42.0 -> 0.6 ms,
+   prepaint 13.4 -> 2.1, layerize 4.9 -> 2.4. Rules of the design (railed: boardLayer.painted.test.jsx):
+   - `will-change: opacity` and the z-index are on BOTH layers for as long as the slot is painted, never toggled by a flip:
+     a layer that gains or loses its compositing in the flip repaints anyway (measured: hidden-only will-change paid 39 ms).
+   - the hidden layer is UNDER the front (z-index 0 vs 1), so the front takes every click, hover, crosshair and wheel inside
+     the slot's box; `opacity: 0` alone would leave the later layer in DOM order on top for hit testing.
+   - only non-inherited properties: the flip still restyles two elements, not two subtrees. ⛔ NOT `pointer-events: none` on
+     the hidden layer (review of #6232, F5): it is inherited AND painted hit-test data; measured on the same bench it put
+     the flip back to style 9.9 / paint 36.7 / layerize 11.1 ms. Overflow of a hidden layer outside the slot stays
+     hit-testable (invisibly) until the layer rests on blur; an OPEN overlay in it turns the slot back to the clip (below).
+   - ⛔ the stacking context. `will-change: opacity` makes each layer a stacking context, which caps a chart's in-place
+     `position: fixed` overlays (keyboard help, the pattern side panel, drawing menus, the IPO tag) at the layer's z-index 1.
+     So a slot that holds an OPEN in-place overlay is not painted: `:has()` one of the app's open-layer marks (lib/topLayer.js
+     LAYERS: `[data-sheet-panel]`, `[aria-modal="true"]`, `[data-escape-layer]`) or `[data-layer-overlay]` (an in-place
+     overlay that is none of those: PatternSidePanel's backdrop, the drawing menu, the drawing text editor). Opening or
+     closing such an overlay repaints the slot once; hover and focus change nothing (review of #6232, F2).
+   - the rest: in a painted slot the hidden layer takes `visibility: hidden` only at once (window blur: the find bar; a
+     hidden tab; focus landing in it), never on the 5 s timer (boardLayer.js useLayerRest), so a press after a pause flips
+     a painted layer too.
+   - ⛔ (2026-12-24, cloud A/B c-r3g) NOT ON A SLOW DEVICE: painted, the slow tier was worse on every trigger (the hidden
+     layer repainted and rastered on every re-target, on a saturated main thread and a CPU raster). boardLayer.js
+     PAINTED_SLOT_MIN_DEVICE_GB (8) and the measured-slow latch keep such a page on the clip above. */
+.paintedSlot:not(:has([data-layer-overlay], [aria-modal="true"], [data-escape-layer], [data-sheet-panel])) > * {
+  will-change: opacity;
+  z-index: 1;
+}
+.paintedSlot:not(:has([data-layer-overlay], [aria-modal="true"], [data-escape-layer], [data-sheet-panel])) > .slotLayerHidden {
+  clip-path: none;
+  opacity: 0;
+  z-index: 0;
+}

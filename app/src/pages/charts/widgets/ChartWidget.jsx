@@ -60,7 +60,7 @@ import { restWarm } from './dateRest'
 import { scanNeighborsFor } from '../../../components/chart/neighborFrames'
 import { useDoubleBuffer, doubleBufferEligible } from '../../../components/chart/useDoubleBuffer'
 import dbStyles from '../../../components/chart/doubleBuffer.module.css'
-import { boardLayerProps, useLayerFocusFixup, useLayerRest } from '../../../components/chart/boardLayer'
+import { boardLayerProps, useLayerFocusFixup, useLayerRest, usePaintedSlot } from '../../../components/chart/boardLayer'
 import { LayerFrontFocusContext, LayerPaintContext } from '../../../components/chart/layerPaint'
 import { SWRConfig } from 'swr'
 import { primeTypedIntent, tailTypedIntent } from './typedIntentPrime'
@@ -1182,6 +1182,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     panes: () => layerInstRef.current, layerEls: () => layerElRef.current,
     swapOk: () => swapOkRef.current(),
   })
+  // (R3, 2026-12-23) the slot's hidden layer stays painted (opacity 0 under the front) while the page has a token for it
+  const paintedSlot = usePaintedSlot(db.on)
   // each layer's pane instance; `paneRef` (the agent's, the symbol menu's door) is the FRONT one, and each layer's own
   // Time Navigator is bound to ITS pane (review of #2922, F7b)
   const [layerPaneRefs] = useState(() => DB_SLOTS.map(() => ({ current: null })))
@@ -1531,7 +1533,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     <PaintMemberContext.Provider value={switchMember}>
       <ChartDetailDock sym={sym} dock={dock} setDock={setDock} onPickSymbol={handleSymbolChange} chartSettings={activeStoredSettings} onGoToDate={goToDateRef.current}>
       {db.on ? (
-        <div className={dbStyles.slot} data-double-buffer="">
+        <div className={paintedSlot ? `${dbStyles.slot} ${paintedSlot}` : dbStyles.slot} data-double-buffer="" data-painted-slot={paintedSlot ? '' : undefined}>
           {/* (review of #2932) a pane's refocus after a typed Enter that flipped lands in the pane shown now (ChartPane) */}
           <LayerFrontFocusContext.Provider value={db.focusFront}>
           {db.handles.map((_, i) => (db.syms[i] ? (
