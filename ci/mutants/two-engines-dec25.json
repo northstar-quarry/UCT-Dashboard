@@ -33,7 +33,7 @@
       "id": "TW-4",
       "mutant": "the two reads of a value in its own update are not told apart",
       "file": "app/src/components/chart/engine/ast/pine.js",
-      "from": "  if (stated === 0) return null\n",
+      "from": "  if (stated === 0 || termsOf(tree) > PAST_READS_STATED_MAX_TERMS) return null\n",
       "to": "  return null\n",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.test.js",
       "expectRed": "script 2974"
