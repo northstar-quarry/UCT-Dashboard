@@ -1,0 +1,132 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "door_trade_sizing (2026-12-25): a backtest that works out a share size from risk and enters every trade with no size gets one self-check repair telling the writer how to pass it, a line beside the trade tools on asks that name risk sizing, and, if it still ships that way, one plain sentence saying the results are for the whole account in each trade; nothing for a size passed, no sizing, no results the size changes, or what cannot be read plainly.",
+ "mutants": [
+  {
+   "id": "TS-1",
+   "mutant": "the sizing helper is no longer read as a risk size",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "    if _HELPER.search(compute):\n        return True\n",
+   "to": "    if False:\n        return True\n",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_CASE_a_risk_size_no_trade_is_entered_with_and_results_it_changes"
+  },
+  {
+   "id": "TS-2",
+   "mutant": "a risk word and a division with no account count as a size",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "and _RISK.search(stmt) and _ACCOUNT.search(stmt):",
+   "to": "and _RISK.search(stmt):",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_no_sizing_says_nothing"
+  },
+  {
+   "id": "TS-3",
+   "mutant": "a size passed to the trade counts as no size",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "        return False                                   # a size it works out: passed to the trade\n",
+   "to": "        continue\n",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_the_size_passed_to_the_trade_says_nothing"
+  },
+  {
+   "id": "TS-4",
+   "mutant": "entry options kept in a variable count as no size",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "            return None                                # options kept in a variable: cannot tell\n",
+   "to": "            continue\n",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_what_cannot_be_read_plainly_says_nothing"
+  },
+  {
+   "id": "TS-5",
+   "mutant": "a fixed share of a full position reads as the whole account",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "            return None                                # a fixed share of a full position: not \"the whole account\"\n",
+   "to": "            continue\n",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_what_cannot_be_read_plainly_says_nothing"
+  },
+  {
+   "id": "TS-6",
+   "mutant": "no result the size changes is needed",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "        return results_read(compute)\n",
+   "to": "        return results_read(compute) or [\"the results\"]\n",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_no_results_the_size_changes_says_nothing"
+  },
+  {
+   "id": "TS-7",
+   "mutant": "string literals are read as code",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "    return re.sub(r\"'(?:\\\\.|[^'\\\\\\n])*'|",
+   "to": "    return code or re.sub(r\"'(?:\\\\.|[^'\\\\\\n])*'|",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_no_sizing_says_nothing"
+  },
+  {
+   "id": "TS-8",
+   "mutant": "a reply that already says it gets the sentence again",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "or line in said or reply_says(said):",
+   "to": "or line in said:",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_SENTENCE_is_added_once_and_never_beside_a_reply_that_says_it"
+  },
+  {
+   "id": "TS-9",
+   "mutant": "the kill switch is ignored",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "not in ()",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_SWITCH_off_says_and_finds_nothing"
+  },
+  {
+   "id": "TS-10",
+   "mutant": "the writer's line no longer needs risk named",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "if _ASK_BACKTEST.search(low) and _ASK_RISK.search(low) and _ASK_SIZE.search(low):",
+   "to": "if _ASK_BACKTEST.search(low) and _ASK_SIZE.search(low):",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_WRITERS_LINE_only_for_a_backtest_sized_by_risk"
+  },
+  {
+   "id": "TS-11",
+   "mutant": "the finding never reaches the repair round",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                found += door_trade_sizing.findings(source)\n",
+   "to": "                found += []\n",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_TURN_an_unsized_build_gets_one_repair_and_the_sized_one_ships"
+  },
+  {
+   "id": "TS-12",
+   "mutant": "a build that still leaves the size out ships silent",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            said = door_trade_sizing.with_said(said, source, trace[\"js\"])\n",
+   "to": "            said = said\n",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_TURN_a_repair_that_still_leaves_it_out_ships_with_the_sentence"
+  },
+  {
+   "id": "TS-13",
+   "mutant": "the writer's line is not handed over with the trade tools",
+   "file": "api/services/script_js_conversation.py",
+   "from": "    said += door_trade_sizing.contract_lines(keys, named)\n",
+   "to": "    said += []\n",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_WRITERS_LINE_rides_in_the_trade_tools_block"
+  },
+  {
+   "id": "TS-14",
+   "mutant": "the routes are not closed step names",
+   "file": "api/services/definition_conversation.py",
+   "from": "    \"sizing_repaired\", \"sizing_said\",                  # (2026-12-25) `door_trade_sizing`\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_the_routes_are_closed_js_step_names"
+  }
+ ]
+}
