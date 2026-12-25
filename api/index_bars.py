@@ -174,17 +174,9 @@ def _fetch_yf(yahoo_sym: str, interval: str, period: str,
     price ÷ divisor). [] on any failure. No slice / no since-filter here — the cache
     stores the whole series and the serve fn slices."""
     try:
-        import yfinance as yf
-    except ImportError:
-        logger.error("[index_bars] yfinance not installed")
-        return []
-    try:
-        df = yf_util.bounded_call(
-            lambda: yf.download(yahoo_sym, period=period, interval=interval,
-                                auto_adjust=False, prepost=False, progress=False,
-                                threads=False),
-            None,
-        )
+        # ⛔ `yf_util.download`, never `yf.download`: two of those at once mix their answers (`yf_util._own_download`).
+        df = yf_util.download(yahoo_sym, period=period, interval=interval,
+                              auto_adjust=False, prepost=False, progress=False, threads=False)
     except Exception as e:
         logger.error(f"[index_bars] yfinance.download failed {yahoo_sym} {interval} {period}: {e}")
         return []
@@ -223,14 +215,9 @@ def _proxy_ratio(target_yahoo: str, etf_sym: str) -> Optional[float]:
     if hit is not None:
         return hit
     try:
-        import yfinance as yf
-
         def _daily(sym):
-            return yf_util.bounded_call(
-                lambda: yf.download(sym, period="5d", interval="1d",
-                                    auto_adjust=False, progress=False, threads=False),
-                None,
-            )
+            return yf_util.download(sym, period="5d", interval="1d",
+                                    auto_adjust=False, progress=False, threads=False)
         idx_df = _daily(target_yahoo)
         etf_df = _daily(etf_sym)
         if idx_df is None or idx_df.empty or etf_df is None or etf_df.empty:
@@ -393,13 +380,22 @@ def _fetch_full_series(sym: str, tf: str, info: Optional[dict] = None) -> List[D
     period = PERIOD_MAP.get(interval, "60d")
     out = _fetch_yf(yahoo_sym, interval, period, divisor)
     is_proxy = False
-    if (interval in INTRADAY_INTERVALS and len(out) < INTRADAY_SPARSE_THRESHOLD
-            and sym in ETF_PROXY):
+    sparse = interval in INTRADAY_INTERVALS and len(out) < INTRADAY_SPARSE_THRESHOLD and sym in ETF_PROXY
+    if sparse:
+        # One read that came back empty is not a vendor without the index: ask again before the ETF takes its place.
+        again = _fetch_yf(yahoo_sym, interval, period, divisor)
+        out = again if len(again) > len(out) else out
+        sparse = len(out) < INTRADAY_SPARSE_THRESHOLD
+    if sparse:
         etf_sym, ratio_target = ETF_PROXY[sym]
         ratio = _proxy_ratio(ratio_target, etf_sym)
         if ratio is not None:
             proxy_out = _fetch_yf(etf_sym, interval, period, divisor / ratio)
             if len(proxy_out) > len(out):
+                # ⚰️ 2026-12-25: nothing said so. RUT's and DJX's hourly history was the ETF's, 17 bars short and never
+                # repaired, on three nights, and only the nightly gap scan showed it.
+                logger.warning(f"[index_bars] {sym} {tf}: Yahoo gave {len(out)} bars of {yahoo_sym} twice; "
+                               f"{len(proxy_out)} of {etf_sym}'s, scaled by {ratio:.4f}, stand in until the next refresh")
                 out = proxy_out
                 is_proxy = True
                 if info is not None:
