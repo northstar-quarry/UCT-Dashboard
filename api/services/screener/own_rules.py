@@ -144,6 +144,7 @@ _COMPARES = {ast.Gt: ">", ast.GtE: ">=", ast.Lt: "<", ast.LtE: "<=", ast.Eq: "==
 LANGUAGE = """One condition per rule, on one stock's bars. Every bar is a finished trading day unless weekly(...) or monthly(...) says otherwise.
 Values: open, high, low, close, volume, numbers, + - * /, abs(a), min(a, b, ...), max(a, b, ...). x[n] is x n bars earlier: close[1] is the close before.
   sma(n), ema(n), wma(n) of the close, or sma(x, n) of anything: sma(volume, 50). highest(x, n), lowest(x, n), total(x, n), stdev(x, n) over the last n bars, this one included. "Before today" is highest(high, 20)[1].
+  A percent is measured from what it is said of: 30% below x is close <= x * 0.7, never x >= close * 1.3.
   percentile(x, n): where x stands against its last n bars, 0 to 100. rsi(n), atr(n), adx(n), stoch(n), mfi(n), cci(n), williams_r(n), bb_width(n), bb_upper(n), bb_lower(n), macd(), macd_signal().
   change_pct(n): % change of the close over n bars. gap_pct(): today's open against the last close, in %. range_pct(): high against low, in %. rs_line(): the close divided by the S&P 500's. close_position(): 0 at the low of the day, 1 at the high. dollar_volume().
   when(x, c): x on the bars where c is true and 0 on the others: total(when(volume, close > close[1]), 50) is the volume of up days.
@@ -501,10 +502,27 @@ def _list(names: list[str]) -> str:
     return f"{', '.join(names[:-1])} and {names[-1]}"
 
 
+#: values that are a price when what they are of is one
+_OF_PRICES = [w[k][2] for w, ks in ((VALUES, ("sma", "ema", "wma", "highest", "lowest", "at_highest", "at_lowest", "at_swing_low")), (SINCE, ("value_at", "highest_since", "lowest_since"))) for k in ks]
+_BANDS = [VALUES[k][2] for k in ("bb_upper", "bb_lower")]
+
+
+def _is_price(node) -> bool:
+    if node.get("type") == "series":
+        return node["name"] in ("open", "high", "low", "close")
+    if node.get("type") in ("offset", "tf", "sym"):
+        return _is_price(node["args"][0])
+    known = _match(node)
+    return bool(known) and (known[0][2] in _BANDS or "x" in known[1] and any(known[0][2].startswith(s.split("{k}")[0]) for s in _OF_PRICES) and _is_price(known[1]["x"]))
+
+
 def _a_little_off(node) -> Optional[tuple[dict, float]]:
-    """A price times 1.01 is that price plus 1%, up to a quarter away: (the price, how many percent), or None."""
+    """A price times 0.7 is that price minus 30%, and anything else times 1.1 is that plus 10%, up to a quarter away: (what it is
+    of, how many percent), or None. "Half its average volume" stays times 0.5."""
     x, k = node["args"] if node["args"][1].get("type") == "num" else node["args"][::-1]
-    if k.get("type") != "num" or x.get("type") == "num" or not .75 <= k["value"] <= 1.25 or k["value"] == 1:
+    if k.get("type") != "num" or x.get("type") == "num" or k["value"] == 1:
+        return None
+    if not (0 < k["value"] < 2 if _is_price(x) else .75 <= k["value"] <= 1.25):
         return None
     percent = lambda n: (m := _match(n)) and m[0][2] in [VALUES[p][2] for p in PERCENT] or any(map(percent, n.get("args", ())))   # noqa: E731
     if percent(x):                                                          # "the 5-day change plus 1%" could be read two ways
@@ -512,9 +530,21 @@ def _a_little_off(node) -> Optional[tuple[dict, float]]:
     return x, round((k["value"] - 1) * 100, 4)
 
 
+def _is_sum(node) -> bool:
+    return node.get("type") == "op" and node.get("name") in _MATHS_SAID and not _match(node)
+
+
+def _in_sum(node, u, within: str, second: bool) -> str:
+    """A part of a sum, in brackets where the words could be read another way: "0.5 times (the high minus the low)"."""
+    own = node.get("name")
+    loose = _is_sum(node) and (own in "+-" and (within in "*/" or within == "-" and second) or within == "/" and second or own == "*" and bool(_a_little_off(node)))
+    return f"({words(node, u)})" if loose else words(node, u)
+
+
 def _said_number(node, beside, u) -> str:
     known = _match(beside if beside.get("name") != "abs" else beside["args"][0])
-    return words(node, u) + ("%" if node.get("type") == "num" and known and known[0][2] in [VALUES[p][2] for p in PERCENT] else "")
+    number = node["args"][0] if node.get("name") == "u-" else node
+    return words(node, u) + ("%" if number.get("type") == "num" and known and known[0][2] in [VALUES[p][2] for p in PERCENT] else "")
 
 
 def words(node: dict, u: str = "day") -> str:
@@ -554,12 +584,14 @@ def words(node: dict, u: str = "day") -> str:
         if name == "!":
             return f"not {args[0]}"
         if name == "u-":
-            return f"minus {args[0]}"
+            return f"-{args[0]}" if node["args"][0].get("type") == "num" else f"minus {args[0]}"
         near = _a_little_off(node) if name == "*" else None
         if near:
-            return f"{words(near[0], u)} {'plus' if near[1] > 0 else 'minus'} {abs(near[1]):g}%"
+            what = f"({words(near[0], u)})" if _is_sum(near[0]) else words(near[0], u)
+            return f"{what} {'plus' if near[1] > 0 else 'minus'} {abs(near[1]):g}%"
         if name in _MATHS_SAID:
-            return f"{args[0]} {_MATHS_SAID[name]} {args[1]}"
+            a, b = node["args"]
+            return f"{_in_sum(a, u, name, False)} {_MATHS_SAID[name]} {_in_sum(b, u, name, True)}"
     if name == "abs":
         return f"{args[0]}, up or down,"
     return f"{name}({', '.join(args)})"

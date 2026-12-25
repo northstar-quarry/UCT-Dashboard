@@ -1,8 +1,11 @@
 // The menu a stock in a list opens, and the color tag beside its symbol.
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { createPortal } from 'react-dom'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { AuthContext } from '../../../../context/AuthContext'
 import ResultList from '../../focus/ResultList'
 import StockMenu from '../StockMenu'
@@ -14,7 +17,7 @@ const picked = vi.fn()
 let tags, sent
 beforeEach(() => {
   tags = { BBB: 'purple' }; sent = []; picked.mockClear(); localStorage.clear()
-  global.fetch = vi.fn(async (url, opts = {}) => {
+  globalThis.fetch = vi.fn(async (url, opts = {}) => {
     const u = String(url), method = opts.method || 'GET'
     if (method !== 'GET') sent.push([method, u, opts.body && JSON.parse(opts.body)])
     if (u === '/api/ticker-tags' && method === 'POST') { const { sym, color } = JSON.parse(opts.body); tags = { ...tags, [sym]: color } }
@@ -24,9 +27,10 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-const List = ({ rows = 'line', ...menu }) => {
+const List = ({ rows = 'line', into = null, ...menu }) => {
   const marks = useStockMarks()
-  return <StockMenu className="body" {...menu}><ResultList rows={ROWS} index={0} onSelect={picked} board={{ ...BOARD, rows, marks }} total={2} /></StockMenu>
+  const list = <StockMenu className="body" {...menu}><ResultList rows={ROWS} index={0} onSelect={picked} board={{ ...BOARD, rows, marks }} total={2} /></StockMenu>
+  return into ? createPortal(list, into) : list
 }
 const open = props => render(
   <MemoryRouter><AuthContext.Provider value={{ user: { id: 'member-a' } }}>
@@ -43,6 +47,41 @@ describe('a right-click on a stock', () => {
     for (const name of [/Open chart/, /Full Research/, /Flag/, /Add to list/, /Compare BBB/, /Set alert/]) expect(screen.getByRole('button', { name })).toBeTruthy()
     expect(picked).not.toHaveBeenCalled()
     expect(row('AAA').getAttribute('aria-selected')).toBe('true')
+  })
+  test('looks as the menus of Charts do: every class the menu names is in the Screener’s own sheet', async () => {
+    const at = f => readFileSync(resolve(globalThis.process.cwd(), 'src', f), 'utf8')
+    const named = new Set([...at('components/TickerActions.jsx').matchAll(/(?<!own)\bstyles\.(\w+)/g)].map(m => m[1]))
+    named.delete('sheetBody') // a phone's, which wears the app's own
+    const sheet = at('pages/screener/workspace/StockMenu.module.css')
+    expect(named.size).toBeGreaterThan(20)
+    expect([...named].filter(n => !new RegExp(`\\.${n}\\b`).test(sheet))).toEqual([])
+    open(); menuFor('BBB')
+    expect((await screen.findByRole('button', { name: 'Add to list' })).querySelector('svg')).toBeTruthy()
+  })
+  test('Compare opens the search at once, over the menu; Esc closes the search, then the menu', async () => {
+    open(); menuFor('BBB')
+    fireEvent.click(await screen.findByRole('button', { name: /Compare BBB with/ }))
+    const search = await screen.findByRole('dialog', { name: /symbol search/i })
+    expect(screen.queryByText('+ Compare')?.closest('[hidden]')).toBeTruthy() // the line itself is the door
+    const layer = f => Number(readFileSync(resolve(globalThis.process.cwd(), 'src', f), 'utf8').match(/^\.backdrop \{[^}]*?z-index: (\d+)/m)[1])
+    expect(layer('pages/screener/workspace/StockMenu.module.css')).toBeLessThan(layer('components/chart/SymbolSearch.module.css'))
+    fireEvent.keyDown(within(search).getByRole('textbox'), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /symbol search/i })).toBeNull())
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body))
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    expect(screen.queryByRole('button', { name: /Compare BBB with/ })).toBeNull()
+  })
+  test('in a window of its own the menu opens there, without Compare: the search would open on the page behind it', async () => {
+    const own = document.body.appendChild(document.createElement('iframe')).contentDocument
+    try {
+      open({ into: own.body })
+      const at = own.querySelector('[data-testid="focus-row-BBB"]')
+      fireEvent(at, createEvent.contextMenu(at, { button: 2, clientX: 40, clientY: 60 }))
+      const theirs = within(own.body)
+      expect(await theirs.findByRole('button', { name: /Full Research/ })).toBeTruthy()
+      expect(theirs.queryByRole('button', { name: /Compare BBB/ })).toBeNull()
+      expect(screen.queryByRole('button', { name: /Full Research/ })).toBeNull()
+    } finally { cleanup(); own.defaultView.frameElement.remove() }
   })
   test('the menu stands outside the list, which would clip it', async () => {
     const { container } = open()

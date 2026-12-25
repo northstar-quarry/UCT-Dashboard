@@ -258,7 +258,7 @@ describe('changing a plan', () => {
     expect(sent[1].screen).toMatchObject({ name: 'Cheap leaders', filters: PLAN.spec.filters, columns: ['short_ratio'] })
     plan = within(screen.getByRole('region', { name: 'The plan' }))
     expect(plan.getByRole('button', { name: 'Open as a new list' })).toBeInTheDocument() // still new: it never was the open list
-    expect(plan.getByRole('checkbox', { name: /^As a table with/ })).toBeInTheDocument() // and its columns are still there
+    expect(plan.getByRole('checkbox', { name: /^As a table:/ })).toBeInTheDocument() // and its columns are still there
     fireEvent.click(screen.getByRole('button', { name: 'Back to the plan before' }))
     expect(await screen.findByDisplayValue('Cheap leaders')).toBeInTheDocument()
   })
@@ -316,6 +316,20 @@ describe('the other kinds of answer', () => {
     expect(opts.cols.slice(0, 3)).toEqual(['short_ratio', 'days_to_earnings', 'price']) // in front, so a narrow list shows them
     expect(opts.cols.length).toBeGreaterThan(4)
   })
+  test('columns are said by their plain names, never the short ones a table heads them with', async () => {
+    answer = { kind: 'columns', name: '', notes: [], columns: ['rs_rank', 'vol_ratio'], rows: 'table' }
+    const plan = await start('show strength and volume')
+    expect(plan.getByText('Columns to show').closest('p')).toHaveTextContent('Columns to show RS rank, Volume vs avg')
+    // The next sentence is not about this answer, so the box does not say "change it".
+    const words = screen.getByRole('textbox', { name: 'What do you want to see?' })
+    expect(words.placeholder).not.toMatch(/Change it/)
+    expect(screen.getByRole('button', { name: 'Show the plan' })).toBeInTheDocument()
+    answer = { ...PLAN, columns: ['rs_rank', 'vol_ratio'] }
+    await say('cheap leaders')
+    expect(await screen.findByText('As a table: RS rank, Volume vs avg')).toBeInTheDocument()
+    expect(words.placeholder).toMatch(/Change it/)
+    expect(screen.getByRole('button', { name: 'Change the plan' })).toBeInTheDocument()
+  })
   test('the list in use is shown as charts, on a past day, and as a plain list again', async () => {
     answer = { kind: 'columns', name: '', notes: [], columns: [], rows: 'charts', day: '2026-12-01' }
     const plan = await start('as charts, on December 1')
@@ -363,7 +377,7 @@ describe('the other kinds of answer', () => {
     answer = { kind: 'widget', name: '', notes: [], columns: [], rows: null, widget: 'screenGroups', fields: ['sector'], measures: [{ stat: 'median', field: 'rs_rank' }], screens: [TWO.name] }
     const plan = await start('median RS by sector')
     expect(sent[0].screens).toEqual(expect.arrayContaining([ONE.name, TWO.name]))
-    expect(plan.getByText(/Median RS rank by sector/)).toHaveTextContent(`Breakdown Median RS rank by sector · ${TWO.name}`)
+    expect(plan.getByText(/Median RS rank by sector/).closest('p')).toHaveTextContent(`Breakdown Median RS rank by sector · ${TWO.name}`)
     expect(await plan.findByText('2')).toBeInTheDocument() // how many stocks that is, before it is added
     fireEvent.click(plan.getByRole('button', { name: 'Add Breakdown' }))
     expect((await kept()).find(w => w.type === 'screenGroups').opts).toEqual({ by: 'sector', stat: 'median', field: 'rs_rank', of: { id: TWO.id, name: TWO.name, kind: 'starter', spec: TWO.spec } })
@@ -393,6 +407,18 @@ describe('the other kinds of answer', () => {
     globalThis.fetch = vi.fn(async (u, o) => (String(u) === '/api/screener/scan' && o.body.includes('"max":50') ? { ok: false, status: 400, json: async () => ({ detail: 'nested too deep' }) } : was(u, o)))
     const plan = await start('cheap leaders')
     expect(await plan.findByText('The Screener cannot run all of this together. Take a part out.')).toBeInTheDocument()
+    expect(plan.queryByRole('button', { name: 'Try again' })).toBeNull() // asked again it would be refused again
+  })
+  test('a plan that could not be counted just now can be counted again', async () => {
+    const was = globalThis.fetch
+    let down = true
+    globalThis.fetch = vi.fn(async (u, o) => (down && String(u) === '/api/screener/scan' && o.body.includes('"max":50') ? { ok: false, status: 503, json: async () => ({}) } : was(u, o)))
+    const plan = await start('cheap leaders')
+    expect(await plan.findByText(/This plan could not be run just now/)).toBeInTheDocument()
+    down = false
+    fireEvent.click(plan.getByRole('button', { name: 'Try again' }))
+    expect(await plan.findByText('2')).toBeInTheDocument()
+    expect(plan.queryByText(/could not be run/)).toBeNull()
   })
   test('a formula goes to the formula builder in the member\'s words, and opens as a list once it is saved', async () => {
     answer = { kind: 'formula', name: '', notes: [], columns: [], rows: null, formula: 'crossed the 50-day within 10 days' }
@@ -431,6 +457,14 @@ describe('the other kinds of answer', () => {
   })
 })
 
+test('its window is the one Widget settings has, and its top stays where it is while the plan grows', async () => {
+  await open(); fireEvent.click(await screen.findByRole('button', { name: 'Create' }))
+  const p = await panel()
+  expect(p.className).toMatch(/window/)
+  expect(p.className).toMatch(/fromTop/)
+  expect(p.querySelector('[data-sheet-head]')).toHaveTextContent('Create') // what Window.module.css draws the heading by
+})
+
 describe('when it does not work', () => {
   test('the server\'s sentence is shown, and the words stay in the box', async () => {
     answer = { status: 422, detail: 'That could not be turned into a screen.' }
@@ -443,8 +477,15 @@ describe('when it does not work', () => {
     answer = signal => new Promise((_, no) => signal.addEventListener('abort', () => no(Object.assign(new Error('stopped'), { name: 'AbortError' }))))
     await open(); fireEvent.click(await screen.findByRole('button', { name: 'Create' }))
     await say('slow one')
-    fireEvent.click(await screen.findByRole('button', { name: 'Stop' }))
+    const stop = await screen.findByRole('button', { name: 'Stop' })
+    // While it reads, the window keeps its size: the examples stay, out of use. Stop stands where the arrow was.
+    const examples = within(screen.getByRole('list', { name: 'Examples' })).getAllByRole('button')
+    expect(examples.length).toBeGreaterThan(3)
+    examples.forEach(b => expect(b).toBeDisabled())
+    expect(screen.queryByRole('button', { name: 'Show the plan' })).toBeNull()
+    fireEvent.click(stop)
     expect(await screen.findByRole('button', { name: 'Show the plan' })).toBeEnabled()
+    examples.forEach(b => expect(b).toBeEnabled())
     expect(screen.queryByRole('alert')).toBeNull()
   })
   test('no Create button while its door is shut', async () => {
@@ -477,6 +518,7 @@ describe('a whole board', () => {
     const plan = await start('a board of cheap leaders with a chart, sectors and news')
     expect(sent[0]).toMatchObject({ boards: true, board: null })
     expect(onIt(plan).map(c => c.closest('label').textContent.split(' ')[0])).toEqual(['Results', 'Chart', 'Breakdown', 'News'])
+    expect(onIt(plan).filter(c => /\.$/.test(c.closest('label').textContent))).toEqual([]) // what each one is, never a full sentence beside one that is not
     expect(plan.getByRole('heading', { name: 'Cheap' })).toBeInTheDocument()
     expect(await plan.findByText('2')).toBeInTheDocument()
     await settle(700)

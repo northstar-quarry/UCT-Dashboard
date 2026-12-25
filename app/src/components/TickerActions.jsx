@@ -22,7 +22,7 @@ import { targetsFor } from '../pages/journal-2-0/lib/captureTargets'
 // header): a static import here put the whole Pine chart engine in the entry chunk.
 import { loadJournalCapture, peekJournalCapture } from './journalCaptureLoader'
 import { captureEnabled } from '../widgets/captureRelease'
-import styles from './TickerActions.module.css'
+import ownStyles from './TickerActions.module.css'
 import { writeListIntoCaches, addItemInCaches } from '../lib/watchlistCache'
 import { notePositiveMoment } from '../lib/reviewMoments'
 import { chartsLinkPath } from '../lib/chartDeepLink'
@@ -144,13 +144,16 @@ export function useTickerActions() {
 const _listsFetcher = (url) =>
   fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : []))
 
-export default function TickerActionsMenu({ menu, onClose, lists, mutateLists }) {
+// `skin`: a stylesheet with this one's class names, for a page whose menus look otherwise (the Screener's StockMenu.module.css).
+// `compare`: false where the symbol search, which opens on the page itself, would not be seen (a widget's own window).
+export default function TickerActionsMenu({ menu, onClose, lists, mutateLists, skin = null, compare = true }) {
   const navigate = useNavigate()
   const { toggle: toggleFlag, isFlagged } = useFlagged()
   const { tagColors: TAG_COLORS } = useTagColors()
   const { getTag, setTag, removeTag } = useTickerTags()
   const { createAlert, deleteAlert, getAlertsForSym, hasAlert } = useWatchlistAlerts()
   const isTouch = useIsTouch()
+  const styles = (!isTouch && skin) || ownStyles
   const [showAlert, setShowAlert] = useState(false)
   const [alertRefused, setAlertRefused] = useState(null)
   const [alertPrice, setAlertPrice] = useState('')
@@ -356,7 +359,7 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
 
         {/* Add to list */}
         {!showAddList ? (
-          <button className={styles.item} onClick={() => setShowAddList(true)}>+ Add to list</button>
+          <button className={styles.item} onClick={() => setShowAddList(true)}>{skin ? <><UIcon name="plus" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Add to list</> : '+ Add to list'}</button>
         ) : (
           <div className={styles.listPicker}>
             {(effLists || []).map(wl => (
@@ -389,8 +392,9 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
         )}
 
         {/* Compare — same bespoke-toggle pattern as Add to list / Set alert. */}
-        {!showCompare ? (
-          <button className={styles.item} onClick={() => setShowCompare(true)}>
+        {/* A page with a skin: the line opens the search itself, and stays. */}
+        {!compare ? null : !showCompare || skin ? (
+          <button className={styles.item} onClick={() => setShowCompare(n => Number(n) + 1)}>
             <UIcon name="columns" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compare {sym} with...
           </button>
         ) : (
@@ -398,6 +402,7 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
             <CompareSymbolSearch sym={sym} onSymbolChange={goToCompare} />
           </div>
         )}
+        {skin && showCompare ? <span hidden><CompareSymbolSearch key={showCompare} sym={sym} onSymbolChange={goToCompare} openAtOnce /></span> : null}
 
         {/* Send chart to note (Wave R R-2e) — same bespoke-toggle pattern as
             Add to list / Compare / Set alert. */}

@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { allThemes, parseColor, resolveVars } from '../terminal/a11y/__tests__/terminalContrast'
 import { contrast, composite } from '../../styles/__tests__/contrastMath'
 import { APP_THEMES } from '../../styles/appThemes'
+import { SITE_HEADER_INK } from '../../components/chart/pane/headerChrome'
 
 const SRC = join(globalThis.process.cwd(), 'src')
 const read = (p) => readFileSync(join(SRC, p), 'utf8').replace(/\r\n/g, '\n')
@@ -114,8 +115,10 @@ describe('B2: a /charts chart widget\'s chrome follows the light page', () => {
   })
 
   it('the canvas-derived chrome family and --accent are the page\'s on those rows too', () => {
+    // and every ink a dark canvas's header scope sets (the ticker beside a company's name was white on these white rows)
+    expect(Object.keys(SITE_HEADER_INK)).toContain('--chart-title-ink')
     for (const t of ['--widget-canvas', '--widget-text', '--widget-text-strong', '--widget-accent',
-      '--widget-divider', '--widget-popup-bg', '--accent']) {
+      '--widget-divider', '--widget-popup-bg', '--accent', ...Object.keys(SITE_HEADER_INK)]) {
       expect(LIFT.get(t), t).toMatch(/^var\(--pg-/)
     }
     expect(LIFT.get('background')).toBe('var(--pg-bg-elevated)')

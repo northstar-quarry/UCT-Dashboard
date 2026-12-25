@@ -5,6 +5,7 @@
 // A shared board carries no screen, filter or stock, so the list on it opens on the screens of whoever uses it.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Sheet from '../../../components/mobile/Sheet'
+import frame from './Window.module.css'
 import Input from '../../../components/ui/Input'
 import UIcon from '../../../components/ui/UIcon'
 import { REPORT_REASONS, adminAct, countUse, listCommunity, publishLayout, reportLayout, unpublishLayout } from '../focus/board/communityApi'
@@ -136,7 +137,7 @@ export default function CommunityBoards({ view, setView, board, full, phone, eac
   const waiting = i => (i.hidden ? 'Hidden' : i.status === 'pending' ? 'Waiting for review' : `${i.reports} ${i.reports === 1 ? 'report' : 'reports'}`)
 
   return (
-    <Sheet open={!!view} onClose={close} variant="auto" maxWidth={view === 'share' ? 620 : 900} title={view === 'share' ? 'Share this board' : 'Community boards'}
+    <Sheet open={!!view} onClose={close} variant="auto" className={frame.window} maxWidth={view === 'share' ? 620 : 900} title={view === 'share' ? 'Share this board' : 'Community boards'}
       ariaLabel={view === 'share' ? 'Share this board' : 'Community boards'}>
       <div ref={body} tabIndex={-1} className={css.in}>
         {view === 'share' && (

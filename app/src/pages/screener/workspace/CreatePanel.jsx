@@ -5,6 +5,7 @@ import Sheet from '../../../components/mobile/Sheet'
 import Checkbox from '../../../components/ui/Checkbox'
 import Input from '../../../components/ui/Input'
 import Textarea from '../../../components/ui/Textarea'
+import UIcon from '../../../components/ui/UIcon'
 import { COLUMN_DEFS } from '../columnDefs'
 import { fmtDay } from '../../charts/widgets/scanLibrary'
 import { capToTopN } from '../focus/counts'
@@ -16,7 +17,7 @@ import { DESCRIBE_BUSY, DESCRIBE_DOWN } from '../focus/useDescribe'
 import useScreenerMeta from '../hooks/useScreenerMeta'
 import useScreenerScan from '../hooks/useScreenerScan'
 import { optionsFrom, sayWidget } from './analysis/asks'
-import { readFields } from './analysis/fields'
+import { labelOf, readFields } from './analysis/fields'
 import { useScreens } from './analysis/useList'
 import { keepRules } from './createApi'
 import OwnProgress from './OwnProgress'
@@ -28,6 +29,7 @@ import { aboutPlan, afterCut, isItself, leftOf, listOptions, onList, onNamed, on
 import { useBus } from './screenBus'
 import { MENU_TYPES, RESULTS, typeMeta, typeName, typesFor } from './widgetTypes'
 import css from './Create.module.css'
+import frame from './Window.module.css'
 
 const EXAMPLES = [
   'A biotech board: the strongest stocks, a heat map, a chart and the news',
@@ -47,13 +49,13 @@ function saysOn(w, plan, lists, has) {
   const about = lists[w.of_list - 1]?.name, many = lists.filter(Boolean).length > 1
   if (w.widget === RESULTS) return about || 'The first of your screens'
   const said = sayWidget(w.widget, setTo(plan, w, lists, has) || {}, has.fields)
-  return [said || (many && about ? '' : typeMeta(w.widget).blurb), many && about].filter(Boolean).join(' · ')
+  return [said || (many && about ? '' : typeMeta(w.widget).blurb.replace(/\.$/, '')), many && about].filter(Boolean).join(' · ')
 }
 const ROWS_SAID = { charts: 'As charts, a small one for each stock', list: 'As a plain list' }
 const LATER = { charts: ' The charts are there when you go back to today.', table: ' The table is there when you go back to today.' }
 /** A past day has a list of its own (PastDay.jsx): said when the plan asks for something that list does not do. */
 const ofPast = (rows, only) => (LATER[rows] || only.length ? `A past day is the whole screen, in a list of its own.${LATER[rows] || ''}` : '')
-const named = columns => columns.map(c => plainColumnLabel(c) || COLUMN_DEFS[c]?.label || c).join(', ')
+const named = (columns, fields) => columns.map(c => (fields.of(c) ? labelOf(fields.of(c)) : plainColumnLabel(c) || COLUMN_DEFS[c]?.label || c)).join(', ')
 
 /** What it may change is the list in use, as the bus has it. `place`: { fits(type), newList(options), add(type, options), formula(words),
  *  newBoard(board) and roomForBoard, say?(note), done?() }. `tier`: whose boards this page has.
@@ -138,24 +140,29 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
   if (plan?.kind === 'board') choices.push({ label: 'Make this board', off: !board || !place.roomForBoard, run: () => place.newBoard(board) })
   const onBoard = plan?.kind === 'board' ? widgetsLeft(plan) : [], theirs = plan?.kind === 'board' ? listsOf(plan, out, title) : []
   const crowded = plan?.kind !== 'board' && choices.some(c => c.off)
+  const changes = plan?.kind === 'screen' || plan?.kind === 'board' // any other answer is not what the next sentence is about (ask)
+  const send = changes ? 'Change the plan' : 'Show the plan'
+  const hint = door.busy ? 'Reading your words' : !plan && list ? `You can also change ${list.screenName}: "now only tech".`
+    : plans.length > 1 ? <button type="button" className={css.link} onClick={back}>Back to the plan before</button> : null
 
   return (
-    <Sheet open={open} onClose={onClose} variant="auto" title="Create" ariaLabel="Create" maxWidth={600}>
+    <Sheet open={open} onClose={onClose} variant="auto" className={`${frame.window} ${frame.fromTop}`} title="Create" ariaLabel="Create" maxWidth={600}>
       <div className={css.create} data-screen-create="">
         <form className={css.ask} onSubmit={e => { e.preventDefault(); ask(text) }}>
-          <Textarea ref={box} className={css.box} rows={2} maxLength={600} aria-label="What do you want to see?" value={text} onChange={e => setText(e.target.value)}
-            placeholder={plan ? 'Change it: "only above the 50-day", "top 10", "drop the price rule"' : 'Describe any scan, board, column or widget'}
+          <div className={css.field}>
+          <UIcon name="sparkle" size={16} gold={false} className={css.spark} />
+          <Textarea ref={box} className={css.box} rows={1} maxLength={600} aria-label="What do you want to see?" value={text} onChange={e => setText(e.target.value)}
+            placeholder={changes ? 'Change it: "only above the 50-day", "top 10", "drop the price rule"' : 'Describe any scan, board, column or widget'}
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(text) } }} />
-          <div className={css.line}>
-            <span className={css.hint}>{door.busy ? 'Reading your words' : !plan && list ? `You can also change ${list.screenName}: "now only tech".` : plans.length > 1 && <button type="button" className={css.link} onClick={back}>Back to the plan before</button>}</span>
-            {door.busy ? <button type="button" className={css.quiet} onClick={() => asking.current?.abort()}>Stop</button>
-              : <button type="submit" className={plan ? css.quiet : css.main} disabled={!text.trim()}>{plan ? 'Change the plan' : 'Show the plan'}</button>}
+          {door.busy ? <button type="button" className={css.quiet} onClick={() => asking.current?.abort()}>Stop</button>
+            : <button type="submit" className={css.send} disabled={!text.trim()} aria-label={send} title={send}><SendArrow /></button>}
           </div>
+          {hint && <p className={css.hint}>{hint}</p>}
         </form>
         {door.error && !door.busy && <p className={css.problem} role="alert">{SAID[door.error] || door.error}</p>}
-        {!plan && !door.busy && (
+        {!plan && (
           <ul className={css.examples} aria-label="Examples">
-            {EXAMPLES.map(x => <li key={x}><button type="button" onClick={() => ask(x)}>{x}</button></li>)}
+            {EXAMPLES.map(x => <li key={x}><button type="button" disabled={door.busy} onClick={() => ask(x)}>{x}</button></li>)}
           </ul>
         )}
         {plan && (
@@ -164,9 +171,9 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
             {plan.kind === 'cannot' && <p className={css.words}>{plan.say}</p>}
             {plan.kind === 'formula' && <><p className={css.words}>This needs a formula of its own: {plan.formula}</p><p className={css.note}>A formula is checked on every stock after the close, so its list fills after the next nightly run.</p></>}
             {plan.kind === 'widget' && (options
-              ? <p className={css.words}><b>{typeName(plan.widget)}</b> {sayWidget(plan.widget, options, fields)}{` · ${options.of?.name || list?.screenName || 'The list in use'}`}</p>
-              : <p className={css.words}><b>{typeName(plan.widget)}</b> {typeMeta(plan.widget).blurb}</p>)}
-            {plan.kind === 'columns' && <p className={css.words}>{[named(columns), ROWS_SAID[rows], day && `As it was on ${fmtDay(day)}`].filter(Boolean).join(' · ')}</p>}
+              ? <p className={css.words}><b>{typeName(plan.widget)}</b> <span className={css.sub}>{sayWidget(plan.widget, options, fields)}{` · ${options.of?.name || list?.screenName || 'The list in use'}`}</span></p>
+              : <p className={css.words}><b>{typeName(plan.widget)}</b> <span className={css.sub}>{typeMeta(plan.widget).blurb}</span></p>)}
+            {plan.kind === 'columns' && <p className={css.words}><b>{columns.length ? `Column${columns.length === 1 ? '' : 's'} to show` : 'How the list is shown'}</b> <span className={css.sub}>{[named(columns, fields), ROWS_SAID[rows], day && `As it was on ${fmtDay(day)}`].filter(Boolean).join(' · ')}</span></p>}
             {plan.kind === 'columns' && day && ofPast(rows, only) && <p className={css.note}>{ofPast(rows, only)}</p>}
             {plan.kind === 'board' && (
               <>
@@ -174,7 +181,7 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
                 <div className={css.board}>
                   {board && <div className={css.small}><BoardPicture widgets={board.widgets} phone={tier === 'phone'} /></div>}
                   <ul className={css.parts} aria-label="On the board">
-                    {onBoard.map(w => <Part key={w.id} on={!out.has(w.id)} onFlip={() => flip(w.id)} text={<><b>{typeName(w.widget)}</b> {saysOn(w, plan, theirs, { fields, meta, out })}</>} />)}
+                    {onBoard.map(w => <Part key={w.id} on={!out.has(w.id)} onFlip={() => flip(w.id)} text={<><b>{typeName(w.widget)}</b> <span className={css.about}>{saysOn(w, plan, theirs, { fields, meta, out })}</span></>} />)}
                   </ul>
                 </div>
                 {!board && <p className={css.note}>{onBoard.some(w => !out.has(w.id)) ? 'These do not fit on one board together. Take one out.' : 'Keep at least one widget.'}</p>}
@@ -193,7 +200,7 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
                   </ul>
                 )}
                 {plan.kind === 'screen' && [
-                  columns.length > 0 && ['table', `As a table with ${named(columns)}`, rows === 'table', () => setRows(v => (v === 'table' ? null : 'table'))],
+                  columns.length > 0 && ['table', `As a table: ${named(columns, fields)}`, rows === 'table', () => setRows(v => (v === 'table' ? null : 'table'))],
                   plan.rows === 'charts' && ['charts', ROWS_SAID.charts, rows === 'charts', () => setRows(v => (v === 'charts' ? null : 'charts'))],
                   plan.day && ['day', `As it was on ${fmtDay(plan.day)}`, !!day, () => setDay(d => (d ? null : plan.day))],
                 ].filter(Boolean).map(([key, words, on, flipIt]) => <label key={key} className={css.table}><Checkbox checked={on} onChange={flipIt} /><span>{words}</span></label>)}
@@ -220,6 +227,9 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
   )
 }
 
+// The arrow Chart settings' own plain-words bar has (ChartSettingsIndicators.jsx).
+const SendArrow = () => <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" /></svg>
+
 function Part({ on, onFlip, text, sub = [] }) {
   return (
     <li className={css.part} data-out={on ? undefined : ''}>
@@ -232,13 +242,14 @@ function Part({ on, onFlip, text, sub = [] }) {
 function Found({ spec, only, meta }) {
   const rules = useMemo(() => rulesIn(spec?.filters, only), [spec, only])
   const run = useOwnRules(rules)
+  const [asks, setAsks] = useState(0)
   if (!run.done) return <OwnProgress run={run} />
-  return <><Matches spec={spec} only={only} meta={meta} />{run.day && <p className={css.note}>{`${rules.length > 1 ? 'These rules are' : 'This rule is'} checked on daily closes, last on ${fmtDay(isoOf(run.day), true)}.`}{run.unsure && ` ${run.unsure}`}</p>}</>
+  return <><Matches key={asks} spec={spec} only={only} meta={meta} onAgain={() => setAsks(n => n + 1)} />{run.day && <p className={css.note}>{`${rules.length > 1 ? 'These rules are' : 'This rule is'} checked on daily closes, last on ${fmtDay(isoOf(run.day), true)}.`}{run.unsure && ` ${run.unsure}`}</p>}</>
 }
 const isoOf = day => String(day).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3')
 
 // How many stocks the plan finds right now, and the first of them.
-function Matches({ spec, only, meta }) {
+function Matches({ spec, only, meta, onAgain }) {
   const asked = useMemo(() => (spec ? { ...spec, ...(only.length ? { only } : {}), columns: ['price', 'chg_pct_1d'], page: 1, page_size: 8 } : null), [spec, only])
   const { result, answeredSpec, isLoading, error } = useScreenerScan(asked, { leading: true })
   const none = !!result && result.total === 0
@@ -248,7 +259,7 @@ function Matches({ spec, only, meta }) {
   const checking = none && needs.some(k => presence[k] === undefined)
   const why = none ? reasonBody(emptyReason({ spec, meta, presence, coverage: result.coverage, liveOnly: true }) || null, result.coverage) : null
   if (!spec) return <p className={css.count} role="status">Keep at least one part.</p>
-  if (error) return <p className={css.count} role="status">{error.status === 400 ? 'The Screener cannot run all of this together. Take a part out.' : 'This plan could not be run just now.'}</p>
+  if (error) return <p className={css.count} role="status">{error.status === 400 ? 'The Screener cannot run all of this together. Take a part out.' : <>This plan could not be run just now. <button type="button" className={css.link} onClick={onAgain}>Try again</button></>}</p>
   const fresh = result && answeredSpec === asked
   if (!result) return <p className={css.count} role="status">Counting the stocks it finds</p>
   const n = capToTopN(result.total, spec)

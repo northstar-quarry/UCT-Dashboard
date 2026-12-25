@@ -57,8 +57,8 @@ p.checking { display: block; }
 .checking p { margin: 0; }
 .checking progress { appearance: none; width: 100%; height: 4px; border: 0; border-radius: 2px; overflow: hidden; background: var(--scr-soft-hi); }
 .checking progress::-webkit-progress-bar { background: transparent; }
-.checking progress::-webkit-progress-value { border-radius: 2px; background: var(--ut-gold); transition: width 0.4s linear; }
-.checking progress::-moz-progress-bar { border-radius: 2px; background: var(--ut-gold); }
+.checking progress::-webkit-progress-value { border-radius: 2px; background: var(--scr-rest); transition: width 0.4s linear; }
+.checking progress::-moz-progress-bar { border-radius: 2px; background: var(--scr-rest); }
 .note .checking { flex-direction: row; align-items: center; max-width: none; }
 .note .checking progress { flex: 0 1 160px; }
 .again { padding: 0; border: 0; background: none; color: var(--scr-bright); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
