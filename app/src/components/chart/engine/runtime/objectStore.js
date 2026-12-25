@@ -228,6 +228,16 @@ export function isArmSafeObjectOp(name) {
   const spec = Object.hasOwn(OBJECT_OPS, name) ? OBJECT_OPS[name] : null
   return !!spec && (spec.kind === 'get' || spec.kind === 'all')
 }
+/** ⭐ ENGINE 154 — a READ that can stop the run, so it stands in an arm only where the arm is a jump, as Pine's is: `line.get_price`
+ *  (a vertical line), and a getter of a drawing whose family is not known here. It makes and changes nothing. */
+export function isArmJumpObjectOp(name) {
+  if (typeof name !== 'string') return false
+  if (name.startsWith('any.')) {
+    const fams = Object.hasOwn(ANY_METHODS, name.slice(4)) ? ANY_METHODS[name.slice(4)] : []
+    return fams.length > 0 && fams.every((f) => ['get', 'price'].includes(OBJECT_OPS[`${f}.${name.slice(4)}`].kind))
+  }
+  return Object.hasOwn(OBJECT_OPS, name) && OBJECT_OPS[name].kind === 'price'
+}
 
 /** The method names a receiver of an UNKNOWN family may call, with the families
  *  that define each — the run-time dispatch table for `any.<method>`. */

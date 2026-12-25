@@ -88,6 +88,7 @@ plot(close, color = f())
 study("rt6c")
 t = input(50)
 var c = color.white
+c := close > open ? color.white : color.gray
 plot(close, color = close > open ? color.green : color.red, transp = 20)
 plot(open, color = c, transp = t)
 bgcolor(close > open ? color.green : na, transp = 90)
