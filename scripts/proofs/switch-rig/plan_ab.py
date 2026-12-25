@@ -25,6 +25,10 @@ BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
 #: minutes a pair job may take beyond the timed minutes: the packs' wait at most (pair.py MAIN_WAIT_MIN), pair.py's
 #: backstop, and the runner's own setup (node, Chrome, the two archives)
 OVERHEAD_MIN = 15 + 12 + 15
+#: (2026-12-25) a mix-all side's minutes: its time box (pair.py MIXES, the range board 360 s of every 600) replayed on the first
+#: mix=all A/A's own rows gives a slow side >= 24 date jumps and >= 23 arrows at 20 minutes, but 14 arrows at 18 (MIN_PER_TRIGGER
+#: is 15) and 10 at 12. Lowering the core minimum instead would read a p90 from about 10 switches a side: not a p90.
+MIN_MINUTES_ALL = 20
 
 
 class Refused(ValueError):
@@ -66,6 +70,8 @@ def plan(inp: dict) -> dict:
         raise Refused("mix: core or all")
     if mix == "all" and pairs < 8:  # (verdict.py MIN_PAIRS_ALL: the date and range rows are too coarse to read with fewer)
         raise Refused("pairs: 8 or more with mix all")
+    if mix == "all" and minutes < MIN_MINUTES_ALL:
+        raise Refused(f"minutes: {MIN_MINUTES_ALL} or more with mix all (its time box: ~25 date jumps a side and >= 15 of each core trigger on the slow device)")
     return {"tag": tag, "base_sha": base, "cand_sha": base if aa else cand, "aa": aa, "branch": "" if aa else branches["branch"],
             "base_branch": branches["base_branch"], "pairs": list(range(1, pairs + 1)), "parallel": min(pairs, number(inp, "parallel", 4, 1, 8)),
             "minutes": minutes, "seed": number(inp, "seed", 1797480000, 0, 4294967295), "device": device, "mix": mix, "timeout": minutes + OVERHEAD_MIN}
@@ -146,13 +152,15 @@ def self_check() -> int:
         q = plan({**ok, **change})
         if not q["aa"] or q["cand_sha"] != "a" * 40 or q["branch"]:
             fails.append(f"{name} is not an A/A of the base")
-    if p["mix"] != "core" or plan({**ok, "mix": "all"})["mix"] != "all" or plan({**ok, "pairs": "4"})["mix"] != "core":
+    if p["mix"] != "core" or plan({**ok, "mix": "all", "minutes": "20"})["mix"] != "all" or plan({**ok, "pairs": "4"})["mix"] != "core":
         fails.append("the trigger mix: core by default, all when asked")
+    if plan({**ok, "mix": "all", "minutes": str(MIN_MINUTES_ALL)})["timeout"] != MIN_MINUTES_ALL + OVERHEAD_MIN:
+        fails.append(f"a mix-all run of {MIN_MINUTES_ALL} minutes is planned wrongly")
     if plan({**ok, "pairs": "2", "parallel": "8"})["parallel"] != 2:
         fails.append("more pairs at once than there are pairs")
     for name, change in (("a short sha", {"base_sha": "abc123"}), ("a shell in the tag", {"tag": "x;rm -rf ~"}), ("a shell in the sha", {"cand_sha": "$(id)" + "a" * 35}),
                          ("a branch that climbs", {"branch": "a/../b"}), ("a branch with a space", {"branch": "a b"}), ("17 pairs", {"pairs": "17"}),
-                         ("9 at once", {"parallel": "9"}), ("2 minutes", {"minutes": "2"}), ("a negative seed", {"seed": "-1"}), ("another device", {"device": "fast"}), ("another mix", {"mix": "dates;id"}), ("mix all with 6 pairs", {"mix": "all", "pairs": "6"}),
+                         ("9 at once", {"parallel": "9"}), ("2 minutes", {"minutes": "2"}), ("a negative seed", {"seed": "-1"}), ("another device", {"device": "fast"}), ("another mix", {"mix": "dates;id"}), ("mix all with 6 pairs", {"mix": "all", "pairs": "6", "minutes": "20"}), ("mix all for 18 minutes", {"mix": "all", "minutes": "18"}),
                          ("pairs as words", {"pairs": "8; echo"}), ("no tag", {"tag": ""})):
         try:
             plan({**ok, **change})
@@ -161,7 +169,7 @@ def self_check() -> int:
             pass
     for f in fails:
         print("self-check FAILED:", f)
-    print("plan_ab self-check: an A/B, both A/A spellings, the parallel cap, the trigger mix and 14 refused inputs" if not fails else f"{len(fails)} failure(s)")
+    print("plan_ab self-check: an A/B, both A/A spellings, the parallel cap, the trigger mix and 15 refused inputs" if not fails else f"{len(fails)} failure(s)")
     return 1 if fails else 0
 
 
