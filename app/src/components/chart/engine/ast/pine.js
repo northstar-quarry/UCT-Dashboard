@@ -1095,6 +1095,7 @@ const TICKER_CHART_TYPES = Object.freeze({
 })
 
 /** ⭐ e97 U1 — `ticker.modify`'s positional parameters, Pine's reference order. */
+const SETTLEMENT_WORDS = new Set(['settlement_as_close.on', 'settlement_as_close.off', 'settlement_as_close.inherit'])
 const REQUEST_TICKER_MODIFY_ARGS = Object.freeze(['tickerid', 'session', 'adjustment', 'backadjustment', 'settlement_as_close'])
 
 /** The sessions our bars are: the regular one, and the chart's own (this engine's charts are the regular session's). */
@@ -7123,7 +7124,18 @@ function eventAsSecurityOne(node) {
 
 /** The parse's request rewrites, in one place: a seed, then a corporate-events read. */
 function requestRewrite(node) {
-  return eventAsSecurity(seedAsSecurity(node))
+  return eventAsSecurity(seedAsSecurity(timestampByPlace(node)))
+}
+
+/** ⭐ ENGINE 153 — `timestamp(month = 3, year = y, day = 1, hour = 9)` with its parts by name, in any order, is the call with them in
+ *  their places; a part not given is 0 (`hist-check-565` A6-A8). A name that is no part of it leaves the call as it is written. */
+const TIMESTAMP_PARTS = Object.freeze(['timezone', 'year', 'month', 'day', 'hour', 'minute', 'second'])
+function timestampByPlace(node) {
+  if (!node || node.name !== 'timestamp' || !(node.args || []).length || !node.args.every((a) => a && TIMESTAMP_PARTS.includes(a.name))) return node
+  const by = new Map(node.args.map((a) => [a.name, a.value]))
+  if (by.size !== node.args.length || !['year', 'month', 'day'].every((k) => by.has(k))) return node
+  const values = TIMESTAMP_PARTS.slice(1).map((k) => by.get(k) || { type: 'number', value: 0, tok: node.tok })
+  return { ...node, args: (by.has('timezone') ? [by.get('timezone'), ...values] : values).map((value) => ({ name: null, value })) }
 }
 
 export function parseWholeExpression(toks) {
@@ -14709,6 +14721,16 @@ export class Resolver {
     }
     const offer = this.mintickGuardOffer(node)
     if (offer) throw offer
+    // ⭐ ENGINE 153 — inside a settled number, a script function handed settled values is the number it answers (`toText(atLeast(n))`)
+    if (this.settlingNumber) {
+      const v = this.throughSettledCall(node, (n) => this.settledNumberOf(n))
+      if (v !== null) return cNum(v)
+      // …and `str.tonumber(input.string("30"))` the number its text spells (digits alone: any other spelling is left as it is)
+      if (node.name === 'str.tonumber' && (node.args || []).length === 1 && !node.args[0].name) {
+        const text = this.stringValueOf(node.args[0].value)
+        if (typeof text === 'string' && /^\d{1,15}(\.\d{1,15})?$/.test(text)) return cNum(Number(text))
+      }
+    }
     const name = node.name
     const barsBack = this.strict && !this.shadowedByDefinition(name) ? barsBackOf(node) : null
     if (barsBack) {
@@ -15509,8 +15531,18 @@ export class Resolver {
   /** ⭐ ENGINE 138 — the number an expression is before the first bar, or null: every part of it a number written into the
    *  script, an input, or the chart's own timeframe. `na(x)` and `nz(x)` of such a number are settled too. */
   settledNumberOf(node) {
+    // ⭐ ENGINE 153 — `sessionOpen and timeframe.isweekly` on a daily chart is false whatever the first side is on a bar
+    if (node && node.type === 'binary' && (node.op === 'and' || node.op === 'or') && this.requestSettledFunctions) {
+      const decides = (v) => v !== null && (node.op === 'and' ? v === 0 : v !== 0)
+      if (decides(this.settledNumberOf(node.left)) || decides(this.settledNumberOf(node.right))) return node.op === 'and' ? 0 : 1
+    }
+    const symbolTest = this.requestSettledFunctions && this.requestSettledFunctions.symbolTest
     const plain = (t) => {
       if (!t || typeof t !== 'object' || !Array.isArray(t.args)) return t
+      if (t.type === 'textop' && symbolTest) {
+        const v = symbolTest(t)
+        if (Number.isFinite(v)) return { type: 'num', value: Number(v) }
+      }
       const args = t.args.map(plain)
       if (t.type === 'call' && (t.name === 'na' || t.name === 'nz') && args.length) {
         const v = args[0] && args[0].type === 'num' ? args[0].value : constantTestValue(args[0])
@@ -15520,7 +15552,9 @@ export class Resolver {
       return Number.isFinite(v) ? { type: 'num', value: v } : { ...t, args }
     }
     let tree = null
-    try { tree = plain(this.resolve(node)) } catch (err) { if (isStackOverflow(err)) throw err; return null }
+    const was = this.settlingNumber
+    this.settlingNumber = true
+    try { tree = plain(this.resolve(node)) } catch (err) { if (isStackOverflow(err)) throw err; return null } finally { this.settlingNumber = was }
     if (!tree) return null
     const v = tree.type === 'num' ? tree.value : constantTestValue(tree)
     return Number.isFinite(v) ? v : null
@@ -15581,7 +15615,12 @@ export class Resolver {
       // the chart's own on any timeframe and is not a folded period VALUE.
       this.periodCodeRead = (this.periodCodeRead || 0) + 1
       let lit
-      try { lit = this.stringValueOf(raw) } finally { this.periodCodeRead -= 1 }
+      try { lit = this.stringValueOf(raw) } catch (err) { if (!this.settlingNumber || isStackOverflow(err)) throw err; lit = null } finally { this.periodCodeRead -= 1 }
+      // ⭐ ENGINE 153 — inside a settled number, a timeframe the script works out is read as a request's is (`in_seconds(auto ? pick() : manual)`)
+      if (lit === null && this.settlingNumber) {
+        const reach = this.requestTimeframeReach()
+        lit = this.ownTimeframeOf(raw, 0, reach) !== null ? this.periodInForce(name, node && node.tok) : this.timeframeLiteralOf(raw, 0, reach)
+      }
       // ⭐ THE SPELLING MAP IS ASKED, NOT COPIED. `'1H'`, `'1D'` and `'4H'` are
       // Pine spellings of codes this engine already holds, and recognising them
       // here rather than only their bare forms is free.
@@ -16224,8 +16263,8 @@ export class Resolver {
     let s = null
     try { s = this.requestSettledFunctions.get(node.name) } catch { s = null }
     if (!s || !s.node || !Array.isArray(s.params)) return null
-    const args = node.args || []
-    if (args.some((a) => !a || a.name) || args.length !== s.params.length) return null
+    const args = settledArgsOf(node.args, s.params, s.defaults)
+    if (!args) return null
     if (this.stack.has(s)) this.cycleReads += 1
     if (this.frames.length >= MAX_CALL_DEPTH || this.stack.has(s)) return null
     if (this.touchedReads) this.touchedReads.names.add(s)
@@ -16235,7 +16274,7 @@ export class Resolver {
     s.params.forEach((p, k) => bodyEnv.set(p, { kind: 'param', index: k, name: p }))
     for (const ln of s.lines || []) bodyEnv.set(ln.name, { kind: 'expr', node: ln.node })
     this.stack.add(s)
-    this.frames.push(args.map((a) => ({ kind: 'expr', node: a.value, env: callerEnv })))
+    this.frames.push(args.map((a) => ({ kind: 'expr', node: a.node, env: a.given ? callerEnv : new Map(s.env || []) })))
     this.env = bodyEnv
     try { return fn(s.node) } finally { this.frames.pop(); this.env = callerEnv; this.stack.delete(s) }
   }
@@ -16272,7 +16311,7 @@ export class Resolver {
       if (text !== null) return text
       const n = this.settledNumberOf(node.args[0].value)
       // (a whole number: its digits, whatever the locale or the symbol's own number format)
-      return Number.isInteger(n) && n > 0 ? String(n) : null
+      return Number.isInteger(n) && (reach.anyText ? n >= 0 : n > 0) ? String(n) : null   // (a clock time's `0`: `"0" + str.tostring(m)`)
     }
     // (`runtime/text.js::timeframeText`, read on TradingView for 99 numbers of seconds)
     if (reach && reach.calls && node.type === 'call' && node.name === 'timeframe.from_seconds' && node.args.length === 1
@@ -17042,7 +17081,9 @@ export class Resolver {
     }
     if (node.name !== 'ticker.modify') return null
     const given = tickerArgsOf(node, REQUEST_TICKER_MODIFY_ARGS)
-    if (!given || !given.tickerid || given.backadjustment || given.settlement_as_close) return null
+    // (engine 153: a settlement is a future's; a share's close is its close, `hist-check-579` A11 against A12 on 694 of 694 bars, and no
+    // future's bars are read here)
+    if (!given || !given.tickerid || given.backadjustment || (given.settlement_as_close && !SETTLEMENT_WORDS.has(this.builtinNameThrough(given.settlement_as_close)))) return null
     if (given.session && !REGULAR_SESSIONS.has(this.builtinNameThrough(given.session))) return null
     if (given.adjustment && this.requestAdjustmentDecline(node)) return null
     return given.tickerid
@@ -21108,7 +21149,9 @@ function ifBranches(stmts, i) {
  *  assignment, a tuple, a `varip`) leaves `{type: 'unsettled', why}` in the name, which no reader reads.
  *  @returns {{value: object|null, names: Map<string, object>}} the last statement's value, and the names at the end */
 const SETTLED_NODE_CAP = 6000
-export function settledStatementsOf(stmts, tracked = null, fields = null, tupleOf = null) {
+const SETTLED_BUILTIN_WORDS = new Set(['period', 'multiplier', 'isseconds', 'isminutes', 'isintraday', 'isdaily', 'isweekly', 'ismonthly', 'isdwm', 'isticks']
+  .map((w) => `timeframe.${w}`))
+export function settledStatementsOf(stmts, tracked = null, fields = null, tupleOf = null, kept = null) {
   let size = 0
   const unsettled = (why, tok = null) => ({ type: 'unsettled', why, tok })
   const naNode = (tok) => ({ type: 'name', name: 'na', tok })
@@ -21121,7 +21164,8 @@ export function settledStatementsOf(stmts, tracked = null, fields = null, tupleO
     if (x.type === 'name' && typeof x.name === 'string') {
       if (names.has(x.name)) return names.get(x.name)
       const root = x.name.split('.')[0]
-      return root !== x.name && names.has(root) ? unsettled(`it reads \`${x.name}\``, x.tok) : x
+      // (a script's own text called `timeframe` does not hide `timeframe.isseconds`: only an object has fields)
+      return root !== x.name && names.has(root) && !SETTLED_BUILTIN_WORDS.has(x.name) ? unsettled(`it reads \`${x.name}\``, x.tok) : x
     }
     const out = {}
     for (const [k, v] of Object.entries(x)) out[k] = k === 'tok' ? v : sub(v, names)
@@ -21160,7 +21204,9 @@ export function settledStatementsOf(stmts, tracked = null, fields = null, tupleO
     const after = new Map([...names.keys()].map((n) => [n, tail ? tail.arm.at(n) : names.get(n)]))
     for (const { test, arm: one, tok } of arms.reverse()) {
       value = choose(test, one.value, value, tok)
-      for (const n of names.keys()) after.set(n, choose(test, one.at(n), after.get(n), tok))
+      // ⭐ ENGINE 153 — `var tf = "5"` that `if barstate.isfirst` writes, and nothing else does there: what the first bar wrote, on every bar
+      const once = kept && test && test.type === 'name' && test.name === 'barstate.isfirst'
+      for (const n of names.keys()) after.set(n, once && kept(n) && after.get(n) === names.get(n) ? one.at(n) : choose(test, one.at(n), after.get(n), tok))
     }
     for (const [n, v] of after) names.set(n, v)
     return value
@@ -21281,6 +21327,21 @@ function tuplePartOf(node, k, tupleOf, depth = 0) {
  *  `settledStatementsOf` (engine 138: `if` and `switch`, a name written more than once), its last statement's value.
  *  ⛔ It READS nothing and decides nothing: the reader asks `constantBranchOf` of each test, so a test that varies
  *  per bar answers null there, as the same ternary written out does. */
+/** A call's arguments put at the parameters they are for: written in order, then by name, then the default the header declares (engine 153:
+ *  `secondsToTfString(s, mult = 1.0)`), or null: too many, a name the function has not, one given twice, one left out with no default. */
+export function settledArgsOf(args, params, defaults = null) {
+  const at = params.map(() => null)
+  let named = false
+  for (const [i, a] of (args || []).entries()) {
+    if (!a || (named && !a.name)) return null
+    named = named || !!a.name
+    const k = a.name ? params.indexOf(a.name) : i
+    if (k < 0 || k >= params.length || at[k]) return null
+    at[k] = { node: a.value !== undefined ? a.value : a, given: true }
+  }
+  params.forEach((p, k) => { if (!at[k] && defaults && defaults[k]) at[k] = { node: defaults[k], given: false } })
+  return at.every(Boolean) ? at : null
+}
 export function settledRequestFunctionOf(inl) {
   if (!inl || !Array.isArray(inl.params)) return { refused: 'its body was not kept' }
   if (inl.result && Array.isArray(inl.lines)) return { params: inl.params, lines: inl.lines, node: inl.result }

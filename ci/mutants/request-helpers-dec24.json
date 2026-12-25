@@ -1,0 +1,312 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A script's own helpers on the bars a request asks for, and timeframes worked out before the first bar: one mutant a rule of `requestHelpers.test.js` (three of `intradayLists.test.js` / `pineLibraryVersion.test.js`).",
+ "mutants": [
+  {
+   "id": "PAST-NAME",
+   "mutant": "the past of a name read in a block is kept in the block",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "return madeAtBody(node.arg, scope) ? atBody(keep) : keep()",
+   "to": "return keep()",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "past read inside a block"
+  },
+  {
+   "id": "PAST-EXPR",
+   "mutant": "the past of an expression written in a block is kept on every bar",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "return madeAtBody(node.arg, scope) ? atBody(keep) : keep()",
+   "to": "return atBody(keep)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "what the bar before left"
+  },
+  {
+   "id": "ARG-NAMES",
+   "mutant": "an argument is read under the function's own names",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    for (let i = 0; i < args.length; i += 1) args[i] = callers(args[i])\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "whatever the function calls its own"
+  },
+  {
+   "id": "ARG-COUNTER",
+   "mutant": "a loop's counter of the function is not one of its names",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (h[i].kind === 'ident') binds.add(h[i].value)\n",
+   "to": "if (h[i].kind === 'none') binds.add(h[i].value)\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "whatever the function calls its own"
+  },
+  {
+   "id": "LAST-IF",
+   "mutant": "a last `if` is not a value",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const parts = !(opts && opts.multi) ? 1 :",
+   "to": "const parts = !(opts && opts.multi) ? 0 :",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "a last line that is"
+  },
+  {
+   "id": "LAST-IF-MANY",
+   "mutant": "a last `if` of several values is one",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "key === 'if' || key === 'switch' ? countOf(all) : 0",
+   "to": "key === 'if' || key === 'switch' ? 0 : 0",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "of several values"
+  },
+  {
+   "id": "CHANGE",
+   "mutant": "`ta.change` there adds",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "lowerExpr({ type: 'binary', op: '-', tok, left: x, right: { type: 'offset', arg: x, n, tok } }, scope)",
+   "to": "lowerExpr({ type: 'binary', op: '+', tok, left: x, right: { type: 'offset', arg: x, n, tok } }, scope)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "`ta.change`"
+  },
+  {
+   "id": "KEPT",
+   "mutant": "a kept name read above the line that changes it is settled",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    return !stmts.slice(Math.min(...at), to).some(reads)\n",
+   "to": "    return true\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "CONTROL"
+  },
+  {
+   "id": "SYMBOL-TEST",
+   "mutant": "a test on what the symbol is settles nothing",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (t.type === 'textop' && symbolTest) {",
+   "to": "if (t.type === 'textop' && symbolTest && false) {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "by what the symbol is"
+  },
+  {
+   "id": "AND-OR",
+   "mutant": "both sides of `and` have to be settled",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      if (decides(this.settledNumberOf(node.left)) || decides(this.settledNumberOf(node.right)))",
+   "to": "      if (decides(this.settledNumberOf(node.left)) && decides(this.settledNumberOf(node.right)))",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "decided"
+  },
+  {
+   "id": "DEFAULTS",
+   "mutant": "a parameter's default is not read",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (!at[k] && defaults && defaults[k]) at[k]",
+   "to": "if (!at[k] && defaults && defaults[k] && false) at[k]",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "through helpers"
+  },
+  {
+   "id": "BY-NAME",
+   "mutant": "an argument given by name takes its place in the list",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    const k = a.name ? params.indexOf(a.name) : i\n    if (k < 0 || k >= params.length || at[k]) return null\n",
+   "to": "    const k = i\n    if (k < 0 || k >= params.length || at[k]) return null\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "through helpers"
+  },
+  {
+   "id": "INNER-TEXT",
+   "mutant": "a helper inside `str.tostring` is a bar's value",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (node && node.type === 'call' && typeof node.name === 'string' && /^(str\\.tostring|",
+   "to": "if (node && node.type === 'call' && typeof node.name === 'string' && /^(str\\.tostringx|",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "through helpers"
+  },
+  {
+   "id": "CURRENCY",
+   "mutant": "euros are the chart's own money",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "'syminfo.currency'].includes(moneyWord)",
+   "to": "'syminfo.currency', 'currency.EUR'].includes(moneyWord)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+   "expectRed": "other timeframes"
+  },
+  {
+   "id": "PERIOD-CHANGE",
+   "mutant": "`ta.change(time(tf)) != 0` is read bar by bar",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "insideAst(call('timeframe.change', argNode(t.args[0])), scope) : null",
+   "to": "null : null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+   "expectRed": "hist-check-57"
+  },
+  {
+   "id": "LIB-REQUEST",
+   "mutant": "a v5 library's request is refused in a v6 script",
+   "file": "app/src/components/chart/engine/ast/pineLibraryVersion.js",
+   "from": "  ISLAND_FAMILY.REQUESTS,\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pineLibraryVersion.test.js",
+   "expectRed": "requests: a v5 library"
+  },
+  {
+   "id": "TO-NUMBER",
+   "mutant": "a number a text setting spells is a bar's value",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (typeof text === 'string' && /^\\d{1,15}(",
+   "to": "if (typeof text === 'number' && /^\\d{1,15}(",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "is the text it writes"
+  },
+  {
+   "id": "CLOCK-ZERO",
+   "mutant": "a clock time of `0` minutes is no text",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "(reach.anyText ? n >= 0 : n > 0)",
+   "to": "(n > 0)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "is the text it writes"
+  },
+  {
+   "id": "STAMP-NAMES",
+   "mutant": "`timestamp` by name takes its parts as they are written",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "seedAsSecurity(timestampByPlace(node))",
+   "to": "seedAsSecurity(node)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "hist-check-565"
+  },
+  {
+   "id": "OLD-VWAP",
+   "mutant": "`vwap(x)` before v5 is no call",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "  ['vwap', 'session-vwap', [1], true],\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "hist-check-566"
+  },
+  {
+   "id": "DATE-FULL",
+   "mutant": "the full style of a date leaves the day out",
+   "file": "app/src/components/chart/engine/pineTextFormat.js",
+   "from": "'date:full': 'EEEE, MMMM d, yyyy'",
+   "to": "'date:full': 'MMMM d, yyyy'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/strFormat.vendor.test.js",
+   "expectRed": "17 of 17"
+  },
+  {
+   "id": "DATE-BLANK",
+   "mutant": "a blank date prints nothing",
+   "file": "app/src/components/chart/engine/pineTextFormat.js",
+   "from": "const at = Number.isNaN(ms) ? 0 : ms",
+   "to": "const at = ms",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/strFormat.vendor.test.js",
+   "expectRed": "17 of 17"
+  },
+  {
+   "id": "HELD-SAME",
+   "mutant": "every request reads the requested bar's own list",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "  const [[out]] = cloneValues([[Array.isArray(v) ? fresh(v, budget) : v]])\n",
+   "to": "  const out = v\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "-578"
+  },
+  {
+   "id": "PAST-LIST",
+   "mutant": "the past of a list a `var` holds is the list itself",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "    return fresh(list, budget).slice()\n  }\n  const partKept",
+   "to": "    return list\n  }\n  const partKept",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "no request"
+  },
+  {
+   "id": "PART-KEPT",
+   "mutant": "a `var` given a list whose past is read goes on with that list",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "      persist[slot] = fresh(list, budget).slice()\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "-581"
+  },
+  {
+   "id": "KEPT-ALWAYS",
+   "mutant": "a list whose past is read is copied though no `var` holds it",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "    if (!keptLists.has(list) && !persist.includes(list)) return list\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "-581"
+  },
+  {
+   "id": "TEXT-HELD",
+   "mutant": "a text out of a request is a number",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "new Set(['array', 'matrix', 'map', 'udt', 'text'])",
+   "to": "new Set(['array', 'matrix', 'map', 'udt'])",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "a text, alone"
+  },
+  {
+   "id": "SHARED-LIST",
+   "mutant": "two requests for one list share it",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "!(held && held.includes('object'))",
+   "to": "true",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "never another request"
+  },
+  {
+   "id": "PERIOD-STEP",
+   "mutant": "a period behind is one ahead",
+   "file": "app/src/components/chart/engine/runtime/clockFns.js",
+   "from": "  const by = step > 0 ? -DAY : DAY\n",
+   "to": "  const by = step > 0 ? DAY : -DAY\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "hist-check-582"
+  },
+  {
+   "id": "PERIOD-CLOSE",
+   "mutant": "a period closes with its first session",
+   "file": "app/src/components/chart/engine/runtime/clockFns.js",
+   "from": "x += closing ? DAY : -DAY)",
+   "to": "x += -DAY)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "hist-check-582"
+  },
+  {
+   "id": "ONLY-ASKS",
+   "mutant": "taking an item out of a list only asks it",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const ASKS_A_LIST = new Set(['includes',",
+   "to": "const ASKS_A_LIST = new Set(['pop', 'includes',",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "only asks"
+  },
+  {
+   "id": "ROW-LAST",
+   "mutant": "a row by name goes before the first",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "name: names[1] === 'row' ? 'matrix.rows' : 'matrix.columns'",
+   "to": "name: names[1] === 'row' ? 'matrix.columns' : 'matrix.rows'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "after the last"
+  },
+  {
+   "id": "PIVOT-BLOCK",
+   "mutant": "any parameter fixes a block",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": ".some((t) => String(t.value) === 'simple')",
+   "to": ".some(() => true)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "a fixed parameter picks"
+  },
+  {
+   "id": "SETTLED-READ",
+   "mutant": "a settled number of the script is not read in the function",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "          if (v !== null) return num(v)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestHelpers.test.js",
+   "expectRed": "settles before its first bar"
+  }
+ ]
+}

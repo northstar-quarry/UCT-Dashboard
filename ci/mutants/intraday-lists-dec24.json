@@ -54,14 +54,14 @@
       "from": "const fromListing = listedOn !== null && ymds[0] === listedOn",
       "to": "const fromListing = true",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
-      "expectRed": "a late first bar is a gap"
+      "expectRed": "an expression that looks back is withheld"
     },
     {
       "id": "R2-TIME",
       "mutant": "`time` of an intraday bar is in seconds",
       "file": "app/src/components/chart/engine/runtime/requestSupply.js",
-      "from": "(b) => b.t * 1000), close: new",
-      "to": "(b) => b.t), close: new",
+      "from": "(b) => b.t * 1000), close: Float64Array.from(closes",
+      "to": "(b) => b.t), close: Float64Array.from(closes",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
       "expectRed": "an average, the bar before"
     },

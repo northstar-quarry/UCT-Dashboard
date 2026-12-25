@@ -243,18 +243,17 @@ describe('request.security', () => {
       'the body did not reach the region').toBeGreaterThan(0)
   })
 
-  it("⛔ and a body that ends on a BLOCK rather than a value is still refused", () => {
-    // ⭐ The statement path did not become a blanket yes. A body whose last line
-    // is an `if` has no value to hand back, and inventing one — `na`, or the
-    // last assignment — would answer a number the author never wrote.
-    const r = refusalOf(
-      'f() =>\n'
+  it('⭐ engine 153: a body that ends on an `if` hands back what its last line gave, as Pine says of a block', () => {
+    // ⚰️ It was refused: "a body whose last line is an `if` has no value to hand back". It has, in Pine: the assignment's own value, and
+    // `na` where no arm ran (`requestHelpers.test.js` holds the pair on numbers).
+    const r = buildRuntimeIr(head
+      + 'f() =>\n'
       + '    var float acc = 0.0\n'
       + '    if close > 0\n'
       + '        acc := 1.0\n'
       + 'y = request.security("OTHER", "D", f())\n'
-      + 'plot(y)\n')
-    expect(r).toBeTruthy()
+      + 'plot(y)\n', { bars: BARS, inputs: {} })
+    expect(r.ok, r.ok ? '' : r.refusal.message).toBe(true)
   })
 
   it("⭐ a pure expression's past inside a request is the REQUESTED symbol's past, never a column", () => {

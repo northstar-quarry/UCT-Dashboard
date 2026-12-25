@@ -478,7 +478,7 @@ function runKey(def, ctx, withSupply = true) {
 function requestSupplyKey(compute, ctx) {
   const plain = requestSeriesKey(compute, ctx)
   // ⭐⭐ and a script that reads lists of intraday bars: those bars (`requestSupply.js::listRead`)
-  if (!lowerTfServingEnabled() || !/\brequest\.security_lower_tf\b/.test(String((compute && compute.source) || ''))) return plain
+  if (!lowerTfServingEnabled() || !/\bsecurity(?:_lower_tf)?\b/.test(String((compute && compute.source) || ''))) return plain
   return `${plain}|ltf${lowerTfSignature({ meta: { lowerTf: Object.keys(LOWER_TF_SOURCE) } }, ctx && ctx.lowerTf)}`
 }
 function requestSeriesKey(compute, ctx) {
@@ -1541,6 +1541,8 @@ function factsSessionFor(factsKey, sessionKey, ir, source) {
  *  requests), only across a supply that agrees (`acrossSupplyBlocked`). */
 export function resumableFrom(prev, rows, program, supply = null) {
   if (!prev || !prev.checkpoint) return { why: 'no checkpoint' }
+  // (a list a request handed back may have been changed since: the requested bar's own copy is no part of a checkpoint)
+  if ((program.requests || []).some((r) => r.held && r.held.includes('object'))) return { why: 'a request that hands back a list' }
   const cp = prev.checkpoint
   if (cp.bar >= rows.length) return { why: 'fewer bars than the checkpoint' }
   if (!sameRowsTo(prev.rows, rows, cp.bar)) return { why: 'the bars before the checkpoint changed' }

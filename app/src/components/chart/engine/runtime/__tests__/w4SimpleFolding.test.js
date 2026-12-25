@@ -188,12 +188,14 @@ describe('⛔ CONTROLS — what is not simple keeps its refusal', () => {
     refuses(`${X}len = 10\nif close > open\n    len := 5\nplot(ta.sma(x, len))\n`)
   })
 
-  it('⛔ a `var` written inside a block, even under an invariant test', () => {
-    refuses(`${MODE}${X}var L = 7\nif mode == "A"\n    L := 5\nplot(ta.sma(x, L))\n`)
+  it('⭐ engine 153: a `var` written again above every line that reads it is what that line gives on every bar', () => {
+    const src = `${MODE}${X}var L = 7\nif mode == "A"\n    L := 5\nplot(ta.sma(x, L))\n`
+    smaIs(src, 5)
+    smaIs(src, 7, { mode: 'B' })
+    smaIs(`${X}var L = 7\nL := 5\nplot(ta.sma(x, L))\n`, 5)
   })
-
-  it('⛔ a `var` reassigned at the root (bar 1 reads the write of bar 0)', () => {
-    refuses(`${X}var L = 7\nL := 5\nplot(ta.sma(x, L))\n`)
+  it('⛔ …and one read above the line that writes it again is not (bar 1 reads the write of bar 0)', () => {
+    refuses(`${X}var L = 7\nplot(ta.sma(x, L))\nL := 5\n`)
   })
 
   it('⛔ a write inside a loop', () => {

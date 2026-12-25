@@ -959,7 +959,19 @@
  *  THE BARS IN VIEW (`550`): `chart.left_visible_bar_time` / `right_visible_bar_time` are the chart's own, and the script computes again
  *  0.7 s after a member's scroll. `array.every` / `some` in v5 and of an empty list (`551`, `554`, `555`); a worked-out `max_bars_back`
  *  (`556`); v1 / v2: the past of a name declared further down (`558`); `%` is the exact remainder (`559`-`561`; `1 % 0.1` read 0).
- *  Rail: engine153VisibleBars.test.js; faults: engine153-visible-bars.json. */
+ *  Rail: engine153VisibleBars.test.js; faults: engine153-visible-bars.json.
+ *  WHAT A REQUEST RUNS ON THE BARS IT ASKS FOR (`562`-`577`). ⚰️ A named value's past read inside an `if` of a requested function was
+ *  missing on every week the `if` did not run; it is kept on every requested bar now. `ta.change`, a last line that is an `if`, an `else if`
+ *  or a `switch`, helpers handed on to helpers, a session test in a week or a month (it was never true), a timeframe or a session the
+ *  script's helpers write from settings. `timestamp` with its parts by name, `timeframe.change` of a helper's period, `vwap(x)` before
+ *  v5, the four styles of a date and of a time in `str.format`. Rail: runtime/__tests__/requestHelpers.test.js; faults: request-helpers-dec24.json.
+ *  ⛔ DARK, behind the gate it had (`lowerTfServing.js`): bars inside the day as a list or as one value (`request.security` below the chart
+ *  gives the last of them, the first open with look-ahead on), any whole number of minutes, records' fields, sums a script keeps there.
+ *  Rail: runtime/__tests__/intradayLists.test.js; faults: intraday-lists-dec24.json. *  ⭐ And what a request hands back may be a text, a list, a matrix, a map or a record (`hist-check-564`, `-578` to `-581`): one for each requested
+ *  bar, changed by the script until the next. ⚰️ A list a `var` holds, read a bar back under another name, was this bar's: `f[1].size()`.
+ *  `time(tf, timeframe_bars_back = n)` of a week, a month, a quarter or a year, behind or ahead (`-582`). Pivot levels inside a request or in a block
+ *  a fixed parameter picks (`-579`). Rail: requestHelpers.test.js; faults: request-helpers-dec24.json.
+ */
 export const SCRIPT_ENGINE_VERSION = 153
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

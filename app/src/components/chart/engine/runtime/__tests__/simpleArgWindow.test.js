@@ -171,8 +171,8 @@ describe('(4) a request below the chart\'s timeframe is the host\'s C27 refusal,
     vi.stubEnv('VITE_PINE_LOWER_TF_ENABLED', '1')
     try {
       const r = refusalOf(src('15'))
-      expect(r.guard).toBe('lower-tf:runtime-lane')
-      expect(r.message).toContain('intraday bars')
+      // (engine 153: this lane reads those bars now; what stops it is the price read from them, an open)
+      expect(r.guard).toBe('lower-tf:series-unproven')
     } finally { vi.unstubAllEnvs() }
   })
   it('⛔ a witnessed code (`"30"`, vw-lower-tf-1-30) whose store window is unmeasured keeps `lower-tf:store-unmeasured`', () => {

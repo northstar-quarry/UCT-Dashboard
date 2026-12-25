@@ -92,7 +92,7 @@ const CASES = [
   // (witnessed), so it is no longer a construct the versions draw differently (railed below: NOT held)
   ['a const int division over a name', '    int k = 5\n    x + k / 2', /division of two values that may be `const int`/, null],
   ['a division of two written whole numbers', '    x + 34 / 60', /division of two values that may be `const int`/, F.LITERAL_DIVISION],
-  ['a request', '    request.security(syminfo.tickerid, "D", x)', /`request\.security`/, null],
+  ['a request', '    request.security(syminfo.tickerid, "D", x)', /`request\.security`/, F.REQUESTS],
   ['na() of a value not shown to be a number', '    b = x > 0\n    na(b) ? 1.0 : x', /`na\(\)` of a value not shown to be a number/, F.BOOL_NA],
   ['history of a bool', '    b = x > 0\n    b[1] ? 1.0 : x', /history of the bool `b`/, F.BOOL_NA],
   ['a condition not shown to be a bool', '    y = x * 2\n    y ? 1.0 : 0.0', /condition not shown to be a bool/, F.IMPLICIT_CAST],
@@ -209,7 +209,15 @@ export unmatchedeq(float x) =>
 // ⭐⭐ island PR 2 — the families whose per-token reading draws the SAME picture on the run's own path, so the
 // family-by-family rail below cannot tell them from the program version there; each has its own rail (the columnar
 // resolver over island tokens, where the two readings do differ).
-const SAME_PICTURE_FAMILIES = [F.IMPLICIT_CAST]
+const SAME_PICTURE_FAMILIES = [F.IMPLICIT_CAST, F.REQUESTS]
+const REQUESTING = `${MPL}
+//@version=5
+library("islandrequests")
+export weekly(float x, simple int len) =>
+    float w = request.security(syminfo.tickerid, "W", ta.sma(x, len) + high - low)
+    w
+export moving(float x) => request.security(syminfo.tickerid, x > open ? "W" : "M", close)
+`
 // ⭐⭐ island PR 3 — the families whose picture is the run's OBJECTS, railed on the rendered objects (below)
 const OBJECT_PICTURE_FAMILIES = [F.OBJECT_DEFAULTS]
 // ⭐⭐ island PR 3 — a v5 library that makes a label, a box and a table cell with their colours unset (and one named)
@@ -349,6 +357,7 @@ const LIBS = fixtureLibraries({
   'tester/islandruntime/1': { path: 'tester/islandruntime/1', source: AT_RUN_TIME, licence: 'MPL-2.0', attribution: 'islandruntime (test fixture)' },
   'tester/islandpr2/1': { path: 'tester/islandpr2/1', source: PR2, licence: 'MPL-2.0', attribution: 'islandpr2 (test fixture)' },
   'tester/islandobjects/1': { path: 'tester/islandobjects/1', source: ISLAND_OBJECTS, licence: 'MPL-2.0', attribution: 'islandobjects (test fixture)' },
+  'tester/islandrequests/1': { path: 'tester/islandrequests/1', source: REQUESTING, licence: 'MPL-2.0', attribution: 'islandrequests (test fixture)' },
   'tester/cleanlib/1': { path: 'tester/cleanlib/1', source: CLEAN, licence: 'MPL-2.0', attribution: 'cleanlib (test fixture)' },
   'tester/islandrefuses/1': { path: 'tester/islandrefuses/1', source: ISLAND_REFUSES, licence: 'MPL-2.0', attribution: 'islandrefuses (test fixture)' },
   ...Object.fromEntries(CASES.map(([, body], k) => [`tester/changed/${k + 1}`, {
@@ -688,6 +697,24 @@ describe('⭐⭐ the version island, family by family: a v5 library in a v6 scri
     const differ = [...names].filter((n) => series(LENGTH_QUALIFIERS.length, n) !== series(LENGTH_QUALIFIERS.v5Length, n))
     expect(differ).toEqual([])
     expect([...names].filter((n) => series(LENGTH_QUALIFIERS.length, n)).length).toBeGreaterThan(5)
+  })
+
+  it('requests: a v5 library asks for the same bars and the same value as those lines written in v6 (`hist-check-573`, 694 of 694 bars)', () => {
+    const asks = (src) => {
+      const b = buildRuntimeIr(src, { ...runtimeClockOpts(false), bars: BARS, inputs: {}, libraries: LIBS, libraryCrossVersion: ADMIT, basePeriod: 'D' })
+      return b.ok ? JSON.stringify(b.ir.requests, (k, v) => (['tok', 'line', 'column', 'index', 'name', 'word', 'slot', 'libPineVersion'].includes(k) ? undefined : v)) : b.refusal.guard
+    }
+    const imp = 'import tester/islandrequests/1 as ir\n'
+    const written = `${V6}${REQUESTING.slice(REQUESTING.indexOf('export')).replace(/^export /gm, '')}`
+    const got = asks(`${V6}${imp}plot(ir.weekly(close, 3))`)
+    expect(got).toContain('"timeframe":"W"')
+    expect(got).toBe(asks(`${written}plot(weekly(close, 3))`))
+    expect(got).toBe(asks(`${V5}${imp}plot(ir.weekly(close, 3))`))
+    // ⛔ what v6 changed is a timeframe that varies from bar to bar: refused, whichever version writes it
+    expect(asks(`${V6}${imp}plot(ir.moving(close))`)).toBe('runtime:request')
+    expect(asks(`${V5}${imp}plot(ir.moving(close))`)).toBe('runtime:request')
+    const host = translatePine(`${V6}${imp}plot(ir.weekly(close, 3))`, { libraries: LIBS, libraryCrossVersion: ADMIT, mode: 'host' })
+    expect(host.refusal && host.refusal.guard).toBe(LIBRARY_VERSION)
   })
 
   for (const family of Object.keys(ISLAND)) {

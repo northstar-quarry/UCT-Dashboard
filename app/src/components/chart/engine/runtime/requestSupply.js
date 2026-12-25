@@ -32,7 +32,7 @@ import { newestBarIsFormingFrom, newestBarUnconfirmedFrom } from '../ast/pineRun
 import { isRequestLongPeriod, longPeriodPlaces } from '../requestPeriods.js'
 import { isTradingDay, covers } from '../../../../lib/marketClock/sessionCalendar.js'
 import { etClockAt } from '../../indicators.js'
-import { LOWER_TF_REFUSAL, resolveLowerTf } from '../lowerTf.js'
+import { LOWER_TF_REFUSAL, intrabarPicks, resolveLowerTf } from '../lowerTf.js'
 import { overnightTailFrom, overnightSentence, REQUEST_OVERNIGHT_GUARD } from './overnightTail.js'
 // ⭐⭐ T4 E2 — a corporate-events read's depth is UCT's record of the family (its own words, its own per-bar code)
 import { SERIES_EVENT_RECORD, eventReadOf } from '../pineEvents.js'
@@ -654,15 +654,15 @@ function listRead(target, rows, ctx, where) {
     return { supply: { runBars: rows, lists: Array.from({ length: n }, (_, i) => [i]) } }
   }
   const got = resolveLowerTf({ meta: { lowerTf: [target.code] } }, { tf: ladderCode(ctx && ctx.tf), framed: !!(ctx && ctx.framed),
-    lowerTf: ctx && ctx.lowerTf }, { list: true, listedOn: listingDayOf(rows, ctx) })
+    lowerTf: ctx && ctx.lowerTf }, { list: !target.pick, listedOn: listingDayOf(rows, ctx) })
   const no = got && got.refused[0]
-  const what = `\`request.security_lower_tf\`${where} reads this symbol's \`${target.code}\`-minute bars`
+  const what = `\`request.security${target.pick ? '' : '_lower_tf'}\`${where} reads this symbol's \`${target.code}\`-minute bars`
   if (!got || no) {
     const e = ctx && ctx.lowerTf && typeof ctx.lowerTf.values === 'function' ? [...ctx.lowerTf.values()] : []
     if (no && no.refusal === LOWER_TF_REFUSAL.NO_BARS && e.some((x) => x && x.status === 'loading')) return { pending: true }
     return { refusal: { guard: no ? no.refusal : LOWER_TF_REFUSAL.NO_BARS, message: `${what}: ${no ? no.reason : 'they are not in hand'}` } }
   }
-  const { bars, groups } = got.supply[target.code]
+  const { bars, closes, groups } = got.supply[target.code]
   const lists = groups(rows, target.reach === null ? Infinity : target.reach)
   const first = lists.findIndex(Boolean)
   if (first < 0) {
@@ -687,8 +687,9 @@ function listRead(target, rows, ctx, where) {
       message: `${what}, and the ones we hold do not reach the bars of this chart from ${String(rows[end].t)} on, so those are not drawn` } }
   }
   const moments = target.moments === undefined ? null
-    : { open: Float64Array.from(bars, (b) => b.t * 1000), close: new Float64Array(bars.length).fill(NaN) }
-  return { supply: { runBars: bars, lists, ...(moments ? { moments } : {}) } }
+    : { open: Float64Array.from(bars, (b) => b.t * 1000), close: Float64Array.from(closes, (t) => t * 1000) }
+  // ⭐⭐ ENGINE 153 — one value of them, not the list (`request.security` below the chart): lined up with the chart as any other request's
+  return { supply: { runBars: bars, ...(target.pick ? { index: intrabarPicks(lists, bars, target.pick === 'first') } : { lists }), ...(moments ? { moments } : {}) } }
 }
 
 /**
@@ -746,7 +747,8 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
       const read = listRead(target, rows, ctx, at(site))
       if (read.pending) { out.pending = true; return out }
       if (read.refusal) { out.refusal = read.refusal; return out }
-      if (target.code !== null) { supply.push(read.supply); continue }
+      if (target.barState && stateOf(true) === null) return refuse(stateUnknown(site))
+      if (target.code !== null) { supply.push({ ...read.supply, ...(target.barState ? { state: stateOf(true) } : {}) }); continue }
       // (its own timeframe: what the chart's own bars can say of themselves is every other request's question, below)
       if (target.fromListing === true && !(ctx && ctx.historyFromListing === true)) {
         return refuse(`a \`request.security_lower_tf\`${at(site)} counts its bars from the first bar of the symbol's history (\`bar_index\`), `
@@ -755,7 +757,7 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
       const own = target.moments ? requestAlignment({ chartBars: rows, srcBars: rows, code: null, other: null, live: false, moments: chartCode === 'D',
         opts: { tf: ctx && ctx.tf } }).moments : null
       if (target.moments && !own) return refuse(momentsUnknown(site))
-      supply.push({ ...read.supply, ...(own ? { moments: own } : {}) })
+      supply.push({ ...read.supply, ...(own ? { moments: own } : {}), ...(target.barState ? { state: stateOf(true) } : {}) })
       continue
     }
     // ⭐⭐ RS RATING L11 (Q-RS7) — a daily read of ANOTHER symbol below a weekly chart (`pine.js::

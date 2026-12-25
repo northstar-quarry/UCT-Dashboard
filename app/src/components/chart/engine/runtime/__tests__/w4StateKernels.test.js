@@ -402,9 +402,9 @@ describe('⭐⭐ W4 T10 — ta.vwap(source) over a value the run computes', () =
     expect(Array.from(r.outputs[0]).every(Number.isNaN)).toBe(true)
   })
 
-  it('the anchored / banded forms stay refused, as does a bare `vwap(x)` call', () => {
+  it('the anchored / banded forms stay refused; the bare `vwap(x)` of v1-v4 is served (engine 153, `hist-check-566`)', () => {
     expect(refusalOf(5, `${state('p', 'close')}plot(ta.vwap(p, timeframe.change("D")))\n`)).not.toBeNull()
-    expect(refusalOf(4, `${state('p', 'close')}plot(vwap(p))\n`)).not.toBeNull()
+    expect(refusalOf(4, `${state('p', 'close')}plot(vwap(p))\n`)).toBeNull()
   })
 })
 
@@ -419,7 +419,7 @@ describe('⭐ W4 T10 — the table and the kernels', () => {
     }
     // e95 unit 2: and the anchored two-argument form (`CARRIED2.vwapAnchorPine`)
     expect(RUNTIME_STATE_KERNELS['ta.vwap'].arity).toEqual([1, 2])
-    expect(Object.keys(RUNTIME_STATE_KERNELS)).not.toContain('vwap')
+    expect(RUNTIME_STATE_KERNELS.vwap).toMatchObject({ kind: 'session-vwap', arity: [1], legacy: true })
   })
 
   it('the kernels are declared where the VM looks them up', () => {

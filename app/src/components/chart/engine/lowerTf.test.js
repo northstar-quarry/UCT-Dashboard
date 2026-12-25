@@ -97,8 +97,9 @@ describe('C27 / C41 — which requests are lower-timeframe, which are served, an
     expect(lowerTfRefusal({ code: '15', base: 'D', lookahead: true }).code).toBe(R.LOOKAHEAD)
     expect(lowerTfRefusal({ code: '15', base: 'D', screen: true }).code).toBe(R.SCREEN)
     expect(lowerTfRefusal({ code: '15', base: '60' }).code).toBe(R.INTRADAY_CHART)
-    expect(lowerTfRefusal({ code: '3', base: 'D' }).code).toBe(R.NOT_SERVED)
-    expect(lowerTfRefusal({ code: '480', base: 'D' }).code).toBe(R.NOT_SERVED)
+    // (engine 153: any whole number of minutes up to a day is a timeframe, `hist-check-568`, `-569`; it waits behind the same gate)
+    expect(lowerTfRefusal({ code: '3', base: 'D' }).code).toBe(R.STORE_UNMEASURED)
+    expect(lowerTfRefusal({ code: '480', base: 'D' })).toBe(null)   // built from the 15-minute bars, as 60 and 240 are
     // each sentence carries its own code, so a surface can name it without matching prose
     for (const args of [{ array: true }, { session: 'ticker.new' }, { other: 'SPY' }, { lookahead: true }, { screen: true }]) {
       const r = lowerTfRefusal({ code: '60', base: 'D', ...args })
@@ -109,7 +110,8 @@ describe('C27 / C41 — which requests are lower-timeframe, which are served, an
   it('⭐ the store timeframe each code is built from — 60 and 240 from 15: the store\'s own 60 is clock-aligned', () => {
     expect(LOWER_TF_SOURCE['60']).toBe('15')
     expect(LOWER_TF_SOURCE['240']).toBe('15')
-    for (const c of ['1', '5', '15', '30']) expect(LOWER_TF_SOURCE[c]).toBe(c)
+    for (const c of ['1', '5', '15']) expect(LOWER_TF_SOURCE[c]).toBe(c)
+    expect(LOWER_TF_SOURCE['30']).toBe('15')
     expect(LOWER_TF_SOURCE['3']).toBeUndefined()
   })
 })
@@ -293,7 +295,8 @@ describe('C27 / C41 — what the product fetches', () => {
     expect(big.bars).toBe(BARS_ROUTE_MAX)
     expect(big.capped).toBe(true)
     expect(lowerTfFetchPlan('240', 10, 0).tf).toBe('15')
-    expect(lowerTfFetchPlan('3', 10, 0)).toBe(null)
+    expect(lowerTfFetchPlan('3', 10, 0).tf).toBe('1')
+    expect(lowerTfFetchPlan('1441', 10, 0)).toBe(null)
     // ⛔ the cap is the route's, never raised
     expect(BARS_ROUTE_MAX).toBe(60000)
   })

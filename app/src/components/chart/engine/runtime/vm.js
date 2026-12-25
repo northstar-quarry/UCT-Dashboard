@@ -31,7 +31,7 @@ import { COLOUR_FNS, colourArgKind } from './colours.js'
 // ⭐ W6-T8 — a map's values hold drawings too (Pine's collector, `heldNow`)
 import { isMap } from './maps.js'
 import { ARRAY_FNS, kindOf, argKind, CollectionError } from './collections.js'
-import { SLICES, freshArgs, wrote } from './slices.js'
+import { SLICES, fresh, freshArgs, wrote } from './slices.js'
 import { isMatrix } from './matrices.js'
 // ⭐ ALIASED AT THE IMPORT. `vm.js` already has local `fieldGet`-shaped names in
 // scope in other arms, and a record accessor silently shadowed by one of them
@@ -174,8 +174,18 @@ export function makeContext({ bars, series, columns, confirmed = true }) {
  *  column a result, NOT lined up with the chart. Which of them each chart bar's list holds is the supply's `lists`. */
 function runListRequest(program, site, supply, ctx, budget, requested, requestCache, results, requestDepth, now) {
   const n = supply.runBars.length
-  return runRequest(program, site, { runBars: supply.runBars, moments: supply.moments, index: Int32Array.from({ length: n }, (_, j) => j) },
+  return runRequest(program, site, { runBars: supply.runBars, moments: supply.moments, state: supply.state, index: Int32Array.from({ length: n }, (_, j) => j) },
     { ...ctx, bars: n }, budget, requested, requestCache, results, requestDepth, now)
+}
+/** ⭐⭐ ENGINE 153 — A LIST, A MATRIX, A MAP OR A RECORD OUT OF A REQUEST (`hist-check-564`, `-578`, `-579`, NYSE:RDDT 1D): what the
+ *  expression holds when a requested bar ends, copied then. Every chart bar that reads that requested bar reads ONE object: what the
+ *  script changes in it stays changed until the next requested bar, whose own copy knows nothing of it (`h.push(…)`: 3, 4, 5, 6, 7, 3),
+ *  nor do another request's (`-578` A14 / A15). Kept in a `var` it stays that object (`-580`), unless its past is read (`keptLists`). */
+const handedCopy = (v, budget) => {
+  if (typeof v === 'number') return Number.isNaN(v) ? NaN : v
+  const [[out]] = cloneValues([[Array.isArray(v) ? fresh(v, budget) : v]])
+  budget.charge('ARRAY_OPERATIONS', 1 + (Array.isArray(out) ? out.length : isMatrix(out) ? out.rows * out.cols : isMap(out) ? out.m.size : 1))
+  return out
 }
 /** The bar fields `runRequest` hands a request's series in, by `READ_SERIES` index (`SERIES_NAMES` order); after them come the
  *  two moments of a requested bar and whether its period is over (`REQUEST_SERIES_NAMES`, `supply.moments`). */
@@ -270,11 +280,12 @@ function runRequest(program, site, otherBars, ctx, budget, requested, requestCac
     barTimes: moments ? Array.from(moments[0], (ms) => ms / 1000) : bars.map((b) => b.t),
     requestBars: plain ? ctx.requestBars : undefined,
   }, undefined, {
-    entry: site.entry, budget, requested, requestCache, requestDepth, now,
+    entry: site.entry, budget, requested, requestCache, requestDepth, now, held: site.held,
   })
 
   const aligned = []
-  for (let k = 0; k < results; k += 1) aligned.push(new Float64Array(ctx.bars).fill(NaN))
+  // (engine 153: a list, a matrix, a map or a record is held as itself, one for each requested bar: `handedCopy`)
+  for (let k = 0; k < results; k += 1) aligned.push(site.held && site.held[k] ? new Array(ctx.bars).fill(NaN) : new Float64Array(ctx.bars).fill(NaN))
   for (let i = 0; i < ctx.bars; i += 1) {
     const j = supply.index[i]
     if (j >= 0 && j < n) for (let k = 0; k < results; k += 1) aligned[k][i] = sub.outputs[k][j]
@@ -514,6 +525,34 @@ export function execute(program, ctx, limits, opts) {
     }
   } else {
     for (let i = 0; i < nOut; i += 1) outputs.push(new Float64Array(ctx.bars).fill(NaN))
+  }
+  const heldOut = (opts && opts.held) || null
+  if (heldOut) heldOut.forEach((on, k) => { if (on) outputs[k] = new Array(ctx.bars).fill(NaN) })
+  // the objects requests handed to THIS run (`handedCopy`)
+  const handed = (program.requests || []).some((r) => r.held && r.held.includes('object')) ? new WeakSet() : null
+  /** ⭐⭐ ENGINE 153 — A LIST A `var` HOLDS, READ AT ANOTHER BAR (`hist-check-581`, NYSE:RDDT 1D; `-578` A3, A16). Three rules, at the end of a bar:
+   *   · the past of a name holds the list as the bar left it, where a `var` was ever given that list (A15 / A17: 5, then 4 a bar back);
+   *     a list no `var` was given is the same list at every bar (A3 / A5 before bar 12)
+   *   · a `var` given, on this bar, the list a name with a past holds goes on with its own copy (A7 stays 5 while A6 grows; `-581` A10)
+   *   · a record is the same record in all three (A12 to A14), and with no past read a list is too (A1 / A2, all of `-580`).
+   *  ⚰️ All three were one list here, so `f[1].size()` answered this bar's size. */
+  const keptLists = new WeakSet()
+  const givenNow = []
+  const pastOfList = (list) => {
+    if (!keptLists.has(list) && !persist.includes(list)) return list
+    budget.charge('ARRAY_OPERATIONS', 1 + (list.length >> 4))
+    return fresh(list, budget).slice()
+  }
+  const partKept = () => {
+    for (const slot of givenNow) {
+      const list = persist[slot]
+      if (!Array.isArray(list)) continue
+      const named = histPlan.some((p) => p.site === null && !(p.persist && p.slot === slot) && (p.persist ? persist[p.slot] : locals[p.slot]) === list)
+      if (!named) continue
+      keptLists.add(list)
+      persist[slot] = fresh(list, budget).slice()
+    }
+    givenNow.length = 0
   }
   // ⭐⭐ PER-ITERATION BUFFERS — INDEXED BY LOOP COUNTER, NOT BY BAR.
   //
@@ -1353,6 +1392,7 @@ export function execute(program, ctx, limits, opts) {
         case 53 /* OP.STORE_PERSIST */:
           persist[persistBase + a] = stack[--sp]
           initialised[persistBase + a] = 1
+          if (nHist && typeof stack[sp] === 'object' && Array.isArray(stack[sp])) { keptLists.add(stack[sp]); givenNow.push(persistBase + a) }
           break
         case 60 /* OP.JUMP */: pc = a; break
         case 61 /* OP.JUMP_IF_FALSE */: {
@@ -1568,6 +1608,10 @@ export function execute(program, ctx, limits, opts) {
             try { out = spec.fn(args, budget, op.typeArg) } finally { budget.opVersion = outer }
           }
           if (SLICES.any && spec.writes !== 'none') wrote(args[0], budget)
+          if (handed !== null && spec.writes !== 'none' && typeof args[0] === 'object' && broker && handed.has(args[0])) {
+            throw new CollectionError(`\`${op.fn}\` changes a list a data request handed back in a strategy: `
+              + 'what TradingView holds after an order is worked out was not measured, and this chart does not guess it')
+          }
           // ⛔ A VOID CALL PUSHES NOTHING. `array.push` is a statement in Pine;
           // pushing an `undefined` for it would put a value on the stack that
           // nothing pops and that no kind check would recognise later.
@@ -1851,6 +1895,7 @@ export function execute(program, ctx, limits, opts) {
           // An Infinity that reached a screener comparison would win every `<`
           // test in the universe while meaning "we could not compute this".
           const v = stack[--sp]
+          if (heldOut !== null && heldOut[a]) { outputs[a][bar] = handedCopy(v, budget); break }
           // ⛔⛔ AND SINCE A SLOT CAN NOW HOLD A STRING, THE KIND IS CHECKED
           // BEFORE THE FINITENESS IS. `Number.isFinite('abc')` is false, so the
           // laundering line below would have turned a string into `na` — the
@@ -1958,7 +2003,7 @@ export function execute(program, ctx, limits, opts) {
           }
           if (series2 === null) {
             for (let k = 0; k < b; k += 1) stack[sp++] = NaN
-          } else if (site.target && site.target.list) {
+          } else if (site.target && site.target.list && !site.target.pick) {
             // ⭐⭐ one new list per result, all of one length: the values of the intraday bars inside this chart bar, oldest
             // first (`hist-check-407`, `-398`). A new one each time it is asked for, so a script that changes it changes its own
             const inside = ctx.requestSupply[a].lists[bar]
@@ -1967,7 +2012,11 @@ export function execute(program, ctx, limits, opts) {
             budget.peak('ARRAY_ELEMENTS', inside.length)
             for (let k = 0; k < b; k += 1) stack[sp++] = Array.from(inside, (j) => series2[k][j])
           } else {
-            for (let k = 0; k < b; k += 1) stack[sp++] = series2[k][bar]
+            for (let k = 0; k < b; k += 1) {
+              const v = series2[k][bar]
+              if (typeof v === 'object' && handed !== null) handed.add(v)
+              stack[sp++] = v
+            }
           }
           break
         }
@@ -2048,9 +2097,10 @@ export function execute(program, ctx, limits, opts) {
       for (let r = 0; r < scopeRings.length; r += 1) {
         const i = scopeRings[r]
         const plan = histPlan[i]
-        hist[histOffset[i] + (committed % plan.depth)] = plan.site === null
+        const v = plan.site === null
           ? (plan.persist ? persist[plan.slot] : locals[plan.slot])
           : held[i]
+        hist[histOffset[i] + (committed % plan.depth)] = typeof v === 'object' && Array.isArray(v) ? pastOfList(v) : v
       }
     } else if (nHist) {
       for (let i = 0; i < nHist; i += 1) {
@@ -2067,10 +2117,12 @@ export function execute(program, ctx, limits, opts) {
         // ⭐ A MAIN series reads its LIVE slot; a call-site series commits what
         // that site HELD. One loop, two lifetimes, and the branch is the
         // vendor ruling rather than an optimisation.
-        hist[cell] = plan.site === null
+        const v = plan.site === null
           ? (plan.persist ? persist[plan.slot] : locals[plan.slot])
           : held[i]
+        hist[cell] = typeof v === 'object' && Array.isArray(v) ? pastOfList(v) : v
       }
+      if (givenNow.length) partKept()
     }
     // ⭐⭐ engine 82 — `committed` IS THE BAR'S ORDINAL, SO IT ADVANCES ON EVERY BAR, ring or no ring.
     // ⚰️ It advanced only inside `if (nHist)`. A program with no history slot kept `committed = 0` for the whole
@@ -2145,6 +2197,6 @@ export function execute(program, ctx, limits, opts) {
 
 // ⭐ START-TAINT: for vmTaint.js — the module-level names `execute` reads, for its generated twin
 // (`app/scripts/gen-vm-taint.mjs` refuses to generate while one is missing here). Nothing else imports them.
-export { ADD, SUB, MUL, DIV, LT, GT, LE, GE, EQ, NE, AND, OR, NOT, NEG, PW, CLOCK_GETTER, DISARMED_NO_OPS, runNow, runRequest, runListRequest, NO_OUTPUT, _regionScopeOff, countsOf, chargedSince, OP_HALT }
+export { handedCopy, ADD, SUB, MUL, DIV, LT, GT, LE, GE, EQ, NE, AND, OR, NOT, NEG, PW, CLOCK_GETTER, DISARMED_NO_OPS, runNow, runRequest, runListRequest, NO_OUTPUT, _regionScopeOff, countsOf, chargedSince, OP_HALT }
 // ⭐⭐ START-TAINT PART 2 — the off-listing taint run (`docs/pine/START-TAINT.md`), chosen once per run by its caller
 export { executeTainted } from './vmTaint.js'

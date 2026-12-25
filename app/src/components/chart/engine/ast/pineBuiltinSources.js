@@ -150,8 +150,12 @@ const isPunct = (t, v) => !!t && t.kind === 'punct' && t.value === v
  *  ⭐ ENGINE 152 — in a script's own function it does where it stands on a line of the body itself and every call of that function runs on
  *  every bar, by this same rule (`hist-check-516`, NYSE:RDDT daily from the listing: one line or many, two levels deep, two calls apart, and
  *  inside a weekly request, each the plain call's value on all 694 bars). `hist-check-10`'s function called on some bars stays out,
- *  and so does Pine v1 and v3, where no function was captured. */
+ *  and so does Pine v1 and v3, where no function was captured.
+ *  ⭐ ENGINE 153 — a value a request asks for is worked out on every bar of the request's own, whatever block the request stands in
+ *  (`hist-check-579`: pivot levels of the month, and `-516`'s weekly `sar`). */
 function runsEveryBar(tokens, indents, start, at, version) {
+  const asked = version >= 4 ? askedFrom(tokens, start, at) : -1
+  if (asked >= 0) return alwaysReached(tokens, asked, at, version)
   const head = tokens[start]
   const fn = functionAt(tokens, start)
   if (fn) return version >= 4 && fn.arrow < at && runsInBody(tokens, indents, fn, at, version)
@@ -159,6 +163,28 @@ function runsEveryBar(tokens, indents, start, at, version) {
   if (indents[tokens[at].line - 1] > 0 && BLOCK_HEADS.has(String(head.value))) return false
   for (let i = start; i < at; i += 1) if (isPunct(tokens[i], '=>')) return false
   return alwaysReached(tokens, start, at, version)
+}
+/** Where the arguments of the request that holds token `at` begin, or -1. */
+function askedFrom(tokens, start, at) {
+  let depth = 0
+  for (let i = at - 1; i > start; i -= 1) {
+    if (isPunct(tokens[i], ')') || isPunct(tokens[i], ']')) depth += 1
+    else if (isPunct(tokens[i], '(') || isPunct(tokens[i], '[')) {
+      if (depth) depth -= 1
+      else if (isPunct(tokens[i], '(') && ['request.security', 'security'].includes(String(tokens[i - 1].value))) return i + 1
+    }
+  }
+  return -1
+}
+/** Is `line` the head `if name` (or the `else` of one) of a function's own `simple` parameter? Its value is fixed before the first bar, so
+ *  the block runs on every bar or on none. */
+function simpleHead(tokens, fn, line, before) {
+  const head = String(tokens[line].value) === 'else' && tokens[line + 1] && tokens[line + 1].line > tokens[line].line ? before : line
+  if (head < 0 || String(tokens[head].value) !== 'if' || !tokens[head + 2] || tokens[head + 2].line === tokens[head + 1].line) return false
+  for (let i = fn.start + 2; i < fn.arrow; i += 1) {
+    if (tokens[i].value === tokens[head + 1].value && tokens[head + 1].kind === 'ident') return tokens.slice(Math.max(fn.start + 2, i - 2), i).some((t) => String(t.value) === 'simple')
+  }
+  return false
 }
 /** Is the token at `at` reached whenever its statement, which starts at `start`, runs? */
 function alwaysReached(tokens, start, at, version) {
@@ -187,14 +213,15 @@ function runsInBody(tokens, indents, fn, at, version) {
   const indentOf = (t) => indents[t.line - 1] || 0
   const first = tokens[fn.arrow + 1]
   let line = fn.arrow + 1
+  let before = -1
   let depth = 0
   for (let i = fn.arrow + 1; i <= at; i += 1) {
-    if (depth === 0 && tokens[i].line !== tokens[i - 1].line && indentOf(tokens[i]) <= indentOf(first)) line = i
+    if (depth === 0 && tokens[i].line !== tokens[i - 1].line && indentOf(tokens[i]) <= indentOf(first) && i !== line) { before = line; line = i }
     if (isPunct(tokens[i], '(') || isPunct(tokens[i], '[')) depth += 1
     else if (isPunct(tokens[i], ')') || isPunct(tokens[i], ']')) depth = Math.max(0, depth - 1)
   }
   // (a deeper line is a block's, whose head is then among the words before it, or a wrapped one's)
-  const own = tokens.slice(line, at)
+  const own = tokens.slice(simpleHead(tokens, fn, line, before) ? line + 1 : line, at)
   if (own.some((t) => BLOCK_HEADS.has(String(t.value)) || isPunct(t, '=>'))) return false
   if (!alwaysReached(tokens, line, at, version)) return false
   const calls = tokens.flatMap((t, i) => (i !== fn.start && t.kind === 'ident' && String(t.value) === fn.name && isPunct(tokens[i + 1], '(') ? [i] : []))

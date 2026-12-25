@@ -1,7 +1,7 @@
 {
-  "measured_at": "2026-12-24",
+  "measured_at": "2026-12-25",
   "scripts": 266,
-  "host_ok": 90,
+  "host_ok": 91,
   "screener_ok": 71,
   "threw": [],
   "rows": [
@@ -505,13 +505,11 @@
     },
     {
       "file": "correlation-matrix__dzN3DMCFJL.pine",
-      "host": false,
+      "host": true,
       "screener": false,
-      "hostGuards": [
-        "pine:no-output"
-      ],
+      "hostGuards": [],
       "screenerGuards": [
-        "pine:no-output"
+        "pine:objects-only"
       ]
     },
     {
