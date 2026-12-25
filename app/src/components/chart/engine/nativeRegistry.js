@@ -191,6 +191,7 @@ import { HELD_DIVERGENCE_STAMP } from './heldWithholds'
 // ⭐⭐ ENGINE 54 — the run half's program binding, object rail (registered) and refusal telemetry
 import { runHalfProgramBound, runHalfProgramStamped } from './runHalfProgram.js'
 import { registeredRunHalfObjectRail, runHalfSettingsAdmitted } from './runHalfRailSeam.js'
+import { chartColoursIn } from './objectTheme.js'
 // ⭐ SETTINGS PARITY (2c): the run half is handed the chart's own values (`runHalfInputs.js`)
 import { runHalfRunInputs, runHalfOnlySettingMoved } from './runHalfInputs.js'
 import { runtimeInputSpecsOf, awaitingPickOf, awaitingPickSentence } from './runtime/runtimeInputs.js'
@@ -3285,7 +3286,7 @@ function askRunHalf(def, bars, inputs, ctx, out = null) {
     // ⛔ HISTORY PARITY — never from TradingView's first bar: this document's lines are formulas over every bar the chart
     // holds, and the rails below compare the two, so its drawings answer as they did (`tvRunWindow.js`)
     const { tvRunStart: _start, ...own } = ctx
-    cols = _runtimeLane(runHalfDefOf(def, ro), bars, runIn.values, own)
+    cols = _runtimeLane(runHalfDefOf(def, ro), bars, { ...runIn.values, ...chartColoursIn(inputs) }, own)
   } catch (err) {
     // ONE WITHHOLDING, ONE REASON (2026-11-16). A run waiting for another symbol's bars is a
     // run in flight, not a refusal: seen on production, the note under a chart read "the script

@@ -118,7 +118,7 @@ import { registryForChart, definitionOfInstance } from './ordinaryForm.js'
 import { setStrategyRecord } from './strategyReportNotice'
 import { runtimeStrategyOf } from './runtime/strategyRecord.js'
 import { isStrategyWindowDefinition } from './strategyWindow'
-import { chartThemeOf } from './objectTheme'
+import { chartThemeOf, withChartColours } from './objectTheme'
 
 import {
   sourceInputsOf, parseSource, barFieldSeries, orderByDependency, sourceLineIntact,
@@ -2676,7 +2676,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     const adjustTime = typeof ctx.adjustTime === 'function' ? ctx.adjustTime : (t) => t
     const plan = ctx.plan || {}
     const planMode = plan.fresh ? 'fresh' : plan.incr ? 'incr' : plan.noop ? 'noop' : 'fresh'
+    const chartColours = chartThemeOf(ctx.cs)
     const instances = (Array.isArray(ctx.instances) ? ctx.instances : []).map(withNumbers)   // `numberSettings.js`
+      .map((i) => (i && ctx.registry && ctx.registry.getDefinition ? withChartColours(i, ctx.registry.getDefinition(i.defId), chartColours) : i))
     if (nf) lastPrepCtx = ctx
     // one chart time per bar, shared by every series and fill of this pass (null: each converts its own)
     const nfTimes = nf ? chartTimesFor(bars, adjustTime) : null
@@ -4636,7 +4638,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     const forming = row.newestBarIsForming ?? null
     const unconfirmed = forming === false && row.newestBarUnconfirmed === true
     const adjustTime = typeof base.adjustTime === 'function' ? base.adjustTime : (t) => t
+    const baseColours = chartThemeOf(base.cs)
     const instances = (Array.isArray(base.instances) ? base.instances : []).map(withNumbers)
+      .map((i) => (i ? withChartColours(i, registry.getDefinition(i.defId), baseColours) : i))
     const secondary = base.secondary && typeof base.secondary.get === 'function' ? base.secondary : null
     const lowerTf = base.lowerTf && typeof base.lowerTf.get === 'function' ? base.lowerTf : null
     const getDef = (id) => registry.getDefinition(id)

@@ -80,3 +80,17 @@ describe('the tracker', () => {
     expect(createExtremes(1000).most.drawdown).toBe(0)
   })
 })
+
+describe('the account currency', () => {
+  const src = (c) => `//@version=5\nstrategy("t", currency = currency.${c})\nif close > open\n    strategy.entry("L", strategy.long)\nplot(strategy.position_size)\n`
+  const build = (c, more) => buildRuntimeIr(src(c), { strategyBroker: true, inputs: {}, tf: 'D', basePeriod: 'D', pane: true, ...more })
+  const BARS = [{ t: '2026-01-05', o: 1, h: 2, l: 1, c: 2, v: 1 }]
+  it('pasted, before a chart is known: dollars pass, any other is refused by name', () => {
+    expect(build('USD', { bars: [], symbolAtBind: true }).ok).toBe(true)
+    expect(build('EUR', { bars: [], symbolAtBind: true }).refusal.message).toMatch(/account currency other than the symbol's/)
+  })
+  it('⛔ on a chart whose own currency is not known, dollars are refused by name too', () => {
+    expect(build('USD', { bars: BARS, symbol: { ticker: 'X', exchange: 'NOWHERE' } }).refusal.message).toMatch(/account currency other than the symbol's/)
+    expect(build('USD', { bars: BARS, symbol: { ticker: 'RDDT', exchange: 'NYSE' } }).ok).toBe(true)
+  })
+})

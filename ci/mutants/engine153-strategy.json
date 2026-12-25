@@ -208,6 +208,24 @@
    "to": "      fire(gaps[0], fpx, bar, true)\n      const entered = fillEntry(markets[0], fpx, bar, true) || null\n      fillRule = 'B-GAP'; rule(fillRule)\n",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/mkLookMarkers.test.js",
    "expectRed": "hist-check-549"
+  },
+  {
+   "id": "SF-24",
+   "mutant": "a pasted strategy with a dollar account is refused",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(opts.symbolAtBind === true && bars.length === 0 ? 'USD' : null)",
+   "to": "null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Strategy.test.js",
+   "expectRed": "before a chart is known"
+  },
+  {
+   "id": "SF-25",
+   "mutant": "a chart whose currency is not known is taken for dollars",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(opts.symbolAtBind === true && bars.length === 0 ? 'USD' : null)",
+   "to": "'USD'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Strategy.test.js",
+   "expectRed": "is not known, dollars are refused"
   }
  ]
 }

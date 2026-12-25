@@ -279,7 +279,7 @@ const ARRAY_READS_ELEMENT = new Set(['array.get', 'array.pop', 'array.shift',
   'array.first', 'array.last', 'array.remove'])
 import { COLOUR_FNS, producesColour, hexToPacked, objectHexToPacked, colourTypedNamesOf, COLOUR_COMPARABLE, COLOUR_STYLE_FADE } from '../runtime/colours.js'
 import { writtenNaColours } from './colourOfNa.js'
-import { THEME_NAMES, packedThemeColour } from '../objectTheme.js'
+import { THEME_NAMES, packedThemeColour, readsThemeValue } from '../objectTheme.js'
 import { dailyExpressionAdmitted, DAILY_EXPRESSION_NOT_ADMITTED } from '../dailyExpressionGate.js'
 import { intradayHtfAdmitted } from '../intradayHtfGate.js'
 
@@ -2153,6 +2153,17 @@ function buildRuntimeIrLinked(source, opts, holder) {
   }
 }
 
+/** ⭐⭐ ENGINE 153 — a script that COMPUTES with `chart.bg_color` / `chart.fg_color` is built for the chart it is on: each name is that
+ *  chart's colour (`opts.chartColours`, `objectTheme.withChartColours`), written where the name stands. Pasted, with no bars yet, a dark
+ *  chart's stand in: nothing is computed. ⛔ Told no colours, the names stay the references they are, and a value read stops by name. */
+const COLOURS_BEFORE_A_CHART = Object.freeze({ 'chart.bg_color': '#131722', 'chart.fg_color': '#DBDBDB' })
+function withColoursOfChart(lexed, source, opts) {
+  const own = opts.objectDoor === true ? null : opts.chartColours
+    || (opts.symbolAtBind === true && !(opts.bars || []).length ? COLOURS_BEFORE_A_CHART : null)
+  if (!own || !lexed.tokens.some((t) => t.kind === 'ident' && Object.hasOwn(own, t.value)) || !readsThemeValue(source)) return lexed
+  return { ...lexed, tokens: lexed.tokens.map((t) => (t.kind === 'ident' && Object.hasOwn(own, t.value) ? { ...t, kind: 'colour', value: own[t.value] } : t)) }
+}
+
 function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const bars = opts.bars || []
   const inputs = opts.inputs || {}
@@ -2409,7 +2420,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
 
   let lexed
-  try { lexed = lexPine(source) } catch (e) { return fail(e, diagnostics) }
+  try { lexed = withColoursOfChart(lexPine(source), source, opts) } catch (e) { return fail(e, diagnostics) }
   /** ⭐ CENSUS-RT-LOOP — does this lowered expression call one of the script's own functions? */
   const irCallsUserFn = (node, depth = 0) => {
     if (!node || typeof node !== 'object' || depth > 200) return false
@@ -20441,7 +20452,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         calcBarsRefusal(toks)
         // ⭐⭐ S1 — the broker's properties come from this declaration ([B-DECL]).
         if (brokerMode) {
-          try { brokerDecl = readStrategyDeclaration(parseWholeExpression(toks), pineVersion, bindConsts['syminfo.currency'] || null) } catch (e) {
+          // ⭐ ENGINE 153 — pasted, a strategy has no symbol yet: dollars, what every listing here is quoted in, pass, and the run on the chart asks the symbol's own
+          const quoted = bindConsts['syminfo.currency'] || (opts.symbolAtBind === true && bars.length === 0 ? 'USD' : null)
+          try { brokerDecl = readStrategyDeclaration(parseWholeExpression(toks), pineVersion, quoted) } catch (e) {
             throw brokerRefusal(e, first)
           }
         }

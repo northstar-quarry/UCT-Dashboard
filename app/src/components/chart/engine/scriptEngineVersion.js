@@ -951,7 +951,11 @@
  *  LENGTHS, ZONES AND TEXTS SETTLED BY THE SCRIPT'S OWN LINES: a length picked by a preset, a `switch`, a helper or a `var` written once on
  *  the first bar; a session or a zone the settings write again (a zone the bars choose is read bar by bar); a `var` text as a setting's
  *  default; `wpr(n)` in a function; `array.some` over a list of comparisons. ⛔ A length that moves from bar to bar keeps the refusal.
- *  Rail: runtime/__tests__/engine153Lengths.test.js; faults: engine153-lengths.json. */
+ *  Rail: runtime/__tests__/engine153Lengths.test.js; faults: engine153-lengths.json.
+ *  A SCRIPT THAT COMPUTES WITH THE CHART'S COLOURS (`color.r(chart.bg_color) < 128`, `== color.white`, a gradient into the background) is
+ *  computed for the chart it is on, and again when the member changes theme (`objectTheme.withChartColours`). ⚰️ It built, and stopped on its
+ *  first bar. ⛔ Where no chart is known, or its background is a gradient, it stops by name. Rail: engine153ChartColours.test.js; faults: engine153-chart-colours.json.
+ *  A strategy whose account is in dollars is not refused where it is pasted, before a chart is known. */
 export const SCRIPT_ENGINE_VERSION = 153
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
