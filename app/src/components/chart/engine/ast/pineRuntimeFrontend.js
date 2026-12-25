@@ -4964,6 +4964,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (deferredFnRefusals.has(name)) return heldBodyHistory(name, seen)
     const fn = functions[fnByName.get(name)]
     if (!fn) return true
+    // ⭐⭐ ENGINE 154 — and one that reads the past of a global bound once at an offset it is handed (`q(i) => g[i]`): what the calls
+    // before saw, so an arm runs it on the bars it is taken (`hist-check-591` A4). ⚰️ It ran on every bar: 231 of 694 bars wrong.
+    if (loopDepth === 0 && !atObjectDoor && (fn.rt5Global || fn.condUnsafeCalls)) return true
     return fnAnyHistory(fn) || !(fn.effects && fn.effects.pure === true)
   }
   const lexArmHistory = (n, d = 0) => {
@@ -5511,7 +5514,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  `series int`. The windows proper (`ta.sma`, `ta.highest`, …) have their own road (`dynamic`). */
   const OPEN_LENGTH_AT = Object.freeze({ 'ta.correlation': 2, 'ta.stoch': 3, 'ta.wpr': 0, ...Object.fromEntries(['ta.cci', 'ta.percentrank', 'ta.vwma', 'ta.linreg',
     'ta.change', 'ta.mom', 'ta.roc', 'ta.pivothigh', 'ta.pivotlow', 'ta.percentile_linear_interpolation', 'ta.percentile_nearest_rank',
-    'ta.dev', 'ta.cog', 'ta.mode', 'ta.range', 'ta.alma', 'ta.bbw'].map((name) => [name, 1])) })
+    'ta.dev', 'ta.cog', 'ta.mode', 'ta.range', 'ta.alma', 'ta.bbw',
+    'ta.rising', 'ta.falling' /* engine 154: `hist-check-585`, 5 columns, 694 bars */].map((name) => [name, 1])) })
   const openLengthOf = (node, scope) => {
     if (!node || node.type !== 'call' || atObjectDoor || inRequestValue || loopDepth > 0 || inRuns() || r4Level() > 0) return false
     const key = perRunKey(node)
@@ -9035,8 +9039,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // member value outside it is refused by name, never handed to a reader of sessions.
     // ⭐ SMALL BUILT-INS — with a list of `options` none of which is a session (`["Top Right", …]`) the input is a plain choice of
     // text: the reader of a session asks for a session where one is read
-    const optionNodes = ((node.args.find((x) => x && x.name === 'options') || {}).value || {}).elements
-    const plainChoice = !atObjectDoor && Array.isArray(optionNodes) && optionNodes.length > 0 && optionNodes.every((x) => x && x.type === 'string' && !isSessionString(x.value))
+    // ⭐ ENGINE 154 — and one whose default is no session is that text (`hist-check-587`: "Middle right" and "", `-589` without a list)
+    const plainChoice = !atObjectDoor && !isSessionString(fallback)
     const textKind = textInputKindOf(node) === 'session' && plainChoice ? 'string' : textInputKindOf(node)
     if (textKind === 'session' && !isSessionString(fallback)) {
       throw new RuntimeRefusal('runtime:statement',
@@ -13045,6 +13049,23 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   /** ⭐⭐ ENGINE 141 — A LENGTH OF 0 STOPS THE SCRIPT WHERE THE CALL RUNS, AND ONLY THERE (`Hist Check 68`: `n == 0 ? ta.cum(volume) :
    *  math.sum(volume, n)` runs with n = 0). The function's name as TradingView writes it in the error, or null. */
+  const cutToNothing = (len, value, bare, scope) => {
+    if (!(value > 0 && value < 1)) return false
+    // (the division as the call site settles it: `l / 2` of a parameter handed 1 too, which the resolver has no value for)
+    const tree = (n, d = 0) => {
+      if (!n || d > 24) return null
+      if (n.type === 'binary' && ['+', '-', '*', '/'].includes(n.op)) {
+        const two = [tree(n.left, d + 1), tree(n.right, d + 1)]
+        return two.includes(null) ? null : { type: 'op', name: n.op, args: two }
+      }
+      const c = constValueOf(n, scope)
+      if (c && Number.isInteger(c.value)) return { type: 'num', value: c.value }
+      const bound = n.type === 'name' && scope.lookup(n.name) === null ? env.get(n.name) : null
+      return bound && bound.kind === 'expr' ? tree(bound.node, d + 1) : null
+    }
+    const cut = truncatedDivision(tree(len), pineV1 ? 1 : pineVersion, bare, 0)
+    return !!cut && cut.value === 0
+  }
   const zeroLengthName = (node, scope) => {
     if (atObjectDoor || !node || node.type !== 'call' || !Array.isArray(node.args) || node.args.some((a) => a && a.name) || isUserFn(node.name)) return null
     const bare = String(node.name).replace(/^(?:ta|math)\./, '')
@@ -13053,7 +13074,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       : !windowTarget(node.name) && !carriedTarget(node.name) && bare !== 'rsi' ? null
         : given.length === 2 ? given[1] : given.length === 1 && PINE_SHORT_FORM[bare] ? given[0] : null
     const read = len ? constValueOf(len, scope) : null
-    return read && read.value === 0 ? (bare === 'atr' ? "atr'->'rma" : bare) : null
+    // ⭐ ENGINE 154 — `n / 2` with n = 1 is cut to 0 (`hist-check-583`: RE10001 "Invalid value of the 'length' argument (0) in the
+    // 'highest' function"), and in an arm not taken it raises nothing (`-584`)
+    return read && (read.value === 0 || cutToNothing(len, read.value, bare, scope)) ? (bare === 'atr' ? "atr'->'rma" : bare) : null
   }
 
   /** ⭐ WHICH builtin-with-state family a call belongs to.
@@ -13265,7 +13288,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** Does this subtree — or a binding it reads — hold one? */
   const runtimeClockCallIn = (node, scope, depth = 0) => {
     if (!node || typeof node !== 'object' || depth > 32) return false
-    if (isRuntimeClockCall(node) || (node.type === 'call' && (sessionClockPlanOf(node, scope) || barsBackPlanOf(node, scope) || tfBarsBackPlanOf(node, scope) || pickedTfOf(node, scope) !== null))) return true
+    if (isRuntimeClockCall(node) || (node.type === 'call' && (sessionClockPlanOf(node, scope) || sessionBackOf(node, scope) || barsBackPlanOf(node, scope) || tfBarsBackPlanOf(node, scope) || pickedTfOf(node, scope) !== null))) return true
     if (node.type === 'name') {
       if (isTradingDay(node, scope)) return true
       const bound = scope && scope.lookup(node.name) === null ? env.get(node.name) : null
@@ -13288,7 +13311,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     : n.type === 'name' || (n.type === 'call' && !/^input\b/.test(String(n.name))) || Object.keys(n).some((k) => k !== 'tok' && movesInClock(n[k])))
   const clockOfTheRun = (node, scope) => {
     if (atObjectDoor || inRequestValue || pineVersion === null) return false
-    if (sessionClockPlanOf(node, scope) || barsBackPlanOf(node, scope) || tfBarsBackPlanOf(node, scope)) return true
+    if (sessionClockPlanOf(node, scope) || sessionBackOf(node, scope) || barsBackPlanOf(node, scope) || tfBarsBackPlanOf(node, scope)) return true
     if (!isRuntimeClockCall(node)) return false
     // (a date written out is one number, the same on every bar)
     if (node.name === 'timestamp' && !(node.args || []).some((a) => movesInClock(a && a.value !== undefined ? a.value : a))) return false
@@ -13403,19 +13426,39 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   /** Is this a text where it is read: one this lane sees made, a record's `string` field, a parameter declared `string`? */
   const isTextHere = (node, scope) => holdsText(node, scope) || isTextTy(exprType(node, scope))
-  const runSessionClock = (node, scope) => {
+  /** ⭐⭐ ENGINE 154 — `time(tf, session[, zone], bars_back)` and `time_close(…)`: the same clock asked of the chart's bar k bars back
+   *  (`hist-check-586`: 15 columns, day lists, "D" and "W" among them, 694 bars). → `{node, back}` without that argument, or null.
+   *  ⛔ A number fixed before bar 0 and not below 0: a bar to come was not read with a session. */
+  const sessionBackOf = (node, scope) => {
+    if (!node || node.type !== 'call' || (node.name !== 'time' && node.name !== 'time_close') || atObjectDoor || inRequestValue || !(pineVersion >= 5)) return null
+    const args = node.args || []
+    const at = args.findIndex((a, i) => a && (a.name === 'bars_back' || (!a.name && i === 3)))
+    if (at < 0 || args.length > 4) return null
+    const rest = { ...node, args: args.filter((_, i) => i !== at) }
+    if (!sessionClockArgsOf(rest)) return null
+    const { value } = constantArgOf(args[at].value !== undefined ? args[at].value : args[at], scope)
+    return Number.isInteger(value) && value >= 0 ? { node: rest, back: value } : null
+  }
+  const runSessionBack = (node, scope) => {
+    const asked = sessionBackOf(node, scope)
+    if (!asked) return null
+    if (sessionClockPlanOf(asked.node, scope)) return runSessionClock(asked.node, scope, asked.back)
+    return column(columnOf(asked.back === 0 ? asked.node : { type: 'offset', arg: asked.node, n: asked.back, tok: node.tok }, locate(node.tok)))
+  }
+  const runSessionClock = (node, scope, back = 0) => {
     const plan = sessionClockPlanOf(node, scope)
     if (!plan) return null
     const at = locate(node.tok)
-    if (plan.asColumns) return column(columnOf(plan.asColumns, at))
+    const past = (e) => (back === 0 ? e : { type: 'offset', arg: e, n: back, tok: node.tok })
+    if (plan.asColumns) return column(columnOf(past(plan.asColumns), at))
     const { minutes, zn, session, text, heldZone } = plan
     const zone = heldZone ? textCall('zone/of', [lowerExpr(zn, scope), num(bindConsts['syminfo.timezone'] === 'America/New_York' ? 1 : 0)]) : str(clockZoneOf(zn, scope, at, node.name))
     return textCall('time/session', [
-      lowerExpr({ type: 'name', name: 'time', tok: node.tok }, scope),
+      back === 0 ? lowerExpr({ type: 'name', name: 'time', tok: node.tok }, scope) : column(columnOf(past({ type: 'name', name: 'time', tok: node.tok }), at)),
       column(columnOf({ type: 'call', name: 'timeframe.in_seconds', args: [], tok: node.tok }, at)),
       num(minutes),
       // (the day the bar is in: a chart that does not serve `time("D")` withholds this column by name, and the run with it)
-      minutes === 0 ? num(0) : column(columnOf({ type: 'call', name: 'time', args: [{ name: null, value: { type: 'string', value: 'D', tok: node.tok } }], tok: node.tok }, at)),
+      minutes === 0 ? num(0) : column(columnOf(past({ type: 'call', name: 'time', args: [{ name: null, value: { type: 'string', value: 'D', tok: node.tok } }], tok: node.tok }), at)),
       typeof text === 'string' ? str(text) : lowerExpr(session, scope), zone,
       num(node.name === 'time_close' ? 1 : 0), num(pineVersion < 5 ? 1 : 0)])
   }
@@ -13521,7 +13564,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const args = node.args || []
     const back = runBarsBack(node, scope)
     if (back) return back
-    const session = runSessionClock(node, scope)
+    const session = runSessionBack(node, scope) || runSessionClock(node, scope)
     if (session) return session
     const counted = runBarsBackClock(node, scope)
     if (counted) return counted
@@ -13708,7 +13751,29 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   /** The line being lowered at the top level, the list it goes to, and the field pasts already kept above it. */
   let rootLine = null
+  /** ⭐⭐ ENGINE 154 — THE PAST OF A RECORD'S FIELD IN A BLOCK OF A FUNCTION'S BODY (`g() =>` / `if c` / `r := b.h[1]`) is what the
+   *  CALLS before saw, not what the block's own runs did (`hist-check-594` A4, A7, A10; ⚰️ 231 of 694 bars wrong): the field is copied
+   *  at the call, as a global is (`frameBarIndexCopy`). A record the body itself declares, or one it writes, is not that one
+   *  value: undefined, and the caller names it. */
+  const calledFieldPast = (node, scope) => {
+    const path = fieldPathOf(node, scope)
+    if (owner === null || atObjectDoor || inRequestValue || loopDepth > 0 || !path || path.type || path.slot === null || !perRunHere(node.tok)) return undefined
+    if (!forInFnDefs) forInFnDefs = readFunctionDefs(stmts, { isPunct })
+    const def = forInFnDefs.get(String(functions[owner].name).split('#')[0])
+    if (!def || def.overloaded) return null
+    if (scope.lookup(path.head) !== null && !def.params.some((p) => p.name === path.head)) return undefined
+    const own = (m) => { const s = splitMethodName(m); return forInFnDefs.has(m) ? m : s && forInFnDefs.has(s.method) ? s.method : null }
+    const writes = (body, seen) => forInWrites(body, path.head) || (body || []).some((st) => writes(st.sub, seen) || (st.header || []).some((tk, i, ts) => {
+      const fn = tk && tk.kind === 'ident' && isPunct(ts[i + 1], '(') ? own(String(tk.value)) : null
+      if (!fn || seen.has(fn)) return false
+      seen.add(fn)
+      return writes(forInFnDefs.get(fn).body, seen)
+    }))
+    return writes(def.body, new Set()) ? null : frameBarIndexCopy(node.tok, node.name, () => lowerExpr(node, scope))
+  }
   const rootFieldPast = (node, scope, label) => {
+    const called = calledFieldPast(node, scope)
+    if (called !== undefined) return called
     const path = owner === null && (condDepth > 0 || loopDepth > 0) && isFieldPath(node, scope) ? fieldPathOf(node, scope) : null
     if (path === null || path.slot === null || slotDepth[path.slot] > 0) return fieldPastSlot(node, scope, label)
     if (path.type || atObjectDoor || inRequestValue || rootLine === null) return null
@@ -23125,7 +23190,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const rec = compileSpecialisation(node, src, new Map(), new Set())
       if (!rec.error) return rec.index
       return rec.error.frameName !== undefined ? pick(rec.error) : null
-    } catch { return null } finally { perRunNext = false }
+    } catch (err) {
+      // ⭐ ENGINE 154 — what is missing is this function's own parameter (`t(i) => q(i) + 1` over `q(i) => g[i]`): the call of `t` settles it
+      if (err && typeof err.frameName === 'string' && owner !== null && frameParameter(err.frameName, scope)) throw err
+      return null
+    } finally { perRunNext = false }
   }
 
   /** ⭐⭐ C35 — A `simple` ARGUMENT IS FIXED FOR ITS CALL SITE, so a window it sizes

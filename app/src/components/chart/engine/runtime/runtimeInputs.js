@@ -729,8 +729,8 @@ function specOf(name, node, rhsToks, version, lookup, opts = {}) {
   // them. A default that is not a session string TradingView writes is skipped by name.
   if (call === 'input.session' || legacy === 'input.session') {
     if (!def || def.type !== 'string') return { skip: 'its default is not literal text' }
-    if (!isSessionString(def.value)) return { skip: `its default "${def.value}" is not a session (HHMM-HHMM)` }
     const opts = argOf(node, 'options', null)
+    if (!isSessionString(def.value) && !opts) return { skip: `its default "${def.value}" is not a session (HHMM-HHMM)` }
     if (opts && opts.type === 'collection' && Array.isArray(opts.elements)) {
       const strs = opts.elements.filter((x) => x && x.type === 'string').map((x) => x.value)
       if (strs.length !== opts.elements.length || !strs.length) return { skip: 'its options are not literal text' }

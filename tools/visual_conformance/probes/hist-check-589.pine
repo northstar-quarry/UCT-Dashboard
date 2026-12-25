@@ -1,0 +1,5 @@
+//@version=5
+indicator("Hist Check 589")
+p = input.session("Middle right", "Place")
+plot(close, "A1")
+plot(na(time("", p)) ? 0 : 1, "A2")
