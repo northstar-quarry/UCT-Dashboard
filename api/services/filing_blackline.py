@@ -797,6 +797,22 @@ def _sec_get(url: str) -> bytes:
     return sec_client.get_bytes(url, retries=_SEC_RETRIES, timeout=_SEC_TIMEOUT_S)
 
 
+def _files_neither(submissions: dict) -> Optional[str]:
+    """Why this filer has no 10-K and no 10-Q at all, or None. A foreign company's year is on a
+    20-F or 40-F and a fund's on fund reports; "0 original 10-K on file" read as our gap (TSM, SPY,
+    production 2026-12-24)."""
+    forms = {str(f or "").upper() for f in
+             (((submissions or {}).get("filings") or {}).get("recent") or {}).get("form") or []}
+    if any(f.split("/")[0] in ("10-K", "10-Q", "10-KT", "10-QT") for f in forms):
+        return None
+    annual = next((f for f in ("20-F", "40-F") if f in forms), None)
+    if annual:
+        return f"it reports from abroad on a {annual} once a year, and files no 10-K or 10-Q"
+    if any(f.startswith(("NPORT", "N-CSR", "N-CEN", "N-30", "24F-2")) for f in forms):
+        return "it is a fund, and a fund files no 10-K or 10-Q"
+    return None
+
+
 def _resolve_cik(sym: str) -> Optional[str]:
     from api.services.edgar import resolve_cik
     return resolve_cik(sym)
@@ -841,10 +857,11 @@ def fetch_blackline(sym: str, form: str = FORM) -> dict:
         raise _ERR.transient(f"an older submissions page for CIK {cik} was not JSON") from exc
     filings = listing["filings"]
     if len(filings) < 2:
-        why = (f"fewer than two original {form} filings in the submissions index pages read "
+        other = None if filings else _files_neither(submissions)
+        why = other or ((f"fewer than two original {form} filings in the submissions index pages read "
                f"(the recent block and {listing['pages_read']} older page(s)); further pages "
                f"are not read") if listing["index_short"] else \
-              f"{len(filings)} original {form} on file; two are needed to compare"
+              f"{len(filings)} original {form} on file; two are needed to compare")
         raise _ERR.not_found(why)
     newer, older = filings[0], filings[1]
     docs = {}

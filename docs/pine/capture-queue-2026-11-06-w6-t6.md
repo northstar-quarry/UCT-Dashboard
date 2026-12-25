@@ -6,7 +6,7 @@ The served half needs no capture: it is graded against `vw-forin-collections-rdd
 
 ⭐ 2026-11-16 (imp, `capture-queue-2026-11-16-imp.md`): on the RUNTIME lane Q-W6T6-G is graded, G01-G07
 MATCH (`vendorHarness.impForInGRows.test.js`): remove / pop / unshift / insert / clear and a reassignment
-are served; G07 (a helper) is proven but held (Q-IMP-H). W6-F1's "inside a function body" and "the body
+are served; G07 (a helper) since engine 145. W6-F1's "inside a function body" and "the body
 hands the element `x` to a function that may write through it" (field writes only) are served there; the
 host lane's rows below are unchanged.
 

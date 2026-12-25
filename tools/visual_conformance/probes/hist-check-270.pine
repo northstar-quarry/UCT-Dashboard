@@ -1,0 +1,20 @@
+//@version=6
+indicator("Hist Check 270", overlay=true)
+type S
+    line one = na
+    array<box> boxes
+var map<int, label> held = map.new<int, label>()
+var S s = S.new(na, array.new<box>())
+var S keep = S.new(na, array.new<box>())
+if bar_index == 3
+    keep.one := line.new(bar_index, low, bar_index, high, color = color.red)
+if bar_index < 130
+    line.new(bar_index, high, bar_index + 1, high)
+    held.put(bar_index, label.new(bar_index, high, str.tostring(bar_index)))
+    s.boxes.push(box.new(bar_index, high, bar_index + 1, low))
+plot(held.size(), "labels held")
+plot(s.boxes.size(), "boxes held")
+plot(line.all.size(), "lines alive")
+plot(label.all.size(), "labels alive")
+plot(box.all.size(), "boxes alive")
+plot(na(keep.one) ? 0 : keep.one.get_y1(), "kept line low")

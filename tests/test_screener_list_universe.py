@@ -135,7 +135,7 @@ def _where(specs, user_id="alice"):
 
 def test_a_list_filter_becomes_an_IN_over_the_ticker(auth_db):
     sql, params, joins = _where([{"key": "list", "op": "in", "value": "wl:4b9b2122-ddc"}])
-    assert "UPPER(ticker) IN (?,?,?)" in sql
+    assert 'UPPER("ticker") IN (?,?,?)' in sql
     assert params == ["NVDA", "AMD", "AVGO"]
     assert joins[0]["label"] == "Momentum"
 
@@ -144,7 +144,7 @@ def test_the_unflagged_complement_becomes_NOT_IN(auth_db):
     """⛔ A complement rendered as IN is the exact inverse of the requested
     screen and would look entirely plausible on screen."""
     sql, params, _ = _where([{"key": "list", "op": "in", "value": "unflagged"}])
-    assert "UPPER(ticker) NOT IN (?)" in sql
+    assert 'UPPER("ticker") NOT IN (?)' in sql
     assert params == ["TSLA"]
 
 
@@ -173,14 +173,14 @@ def test_several_selectors_in_one_filter_UNION(auth_db):
     CRITERION and ANDs; a list is a UNIVERSE and unions."""
     sql, params, _ = _where([{"key": "list", "op": "in",
                               "value": ["wl:4b9b2122-ddc", "tag:gold"]}])
-    assert sql.count("UPPER(ticker) IN") == 1
+    assert sql.count('UPPER("ticker") IN') == 1
     assert sorted(params) == ["AAPL", "AMD", "AVGO", "MSFT", "NVDA"]
 
 
 def test_two_list_filters_INTERSECT(auth_db):
     sql, params, _ = _where([{"key": "list", "op": "in", "value": "wl:4b9b2122-ddc"},
                              {"key": "list", "op": "in", "value": "tag:gold"}])
-    assert sql.count("UPPER(ticker) IN") == 2, "two clauses AND together"
+    assert sql.count('UPPER("ticker") IN') == 2, "two clauses AND together"
 
 
 def test_a_complement_cannot_be_unioned_with_another_list(auth_db):
@@ -204,7 +204,7 @@ def test_only_the_in_op_is_accepted(auth_db):
 def test_the_list_filter_composes_with_an_ordinary_one(auth_db):
     sql, params, _ = _where([{"key": "list", "op": "in", "value": "wl:4b9b2122-ddc"},
                              {"key": "pe_ttm", "op": "lte", "max": 20}])
-    assert "UPPER(ticker) IN" in sql and "<= ?" in sql
+    assert 'UPPER("ticker") IN' in sql and "<= ?" in sql
     assert params[-1] == 20
 
 

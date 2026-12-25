@@ -74,7 +74,7 @@
   padding: 2px 6px;
   cursor: pointer;
 }
-.ProseMirror .uctCodeLang:hover { border-color: var(--ut-gold); color: var(--text-bright); }
+.ProseMirror .uctCodeLang:hover { border-color: var(--border-accent); color: var(--text-bright); }
 .ProseMirror .uctCodeLang:focus-visible {
   outline: 2px solid var(--ut-gold);
   outline-offset: 1px;
@@ -206,7 +206,7 @@ mark.uct-hl-blue { background-color: var(--info-border); }
 .ProseMirror [data-type="callout"][data-variant="info"] .uctCalloutPick { color: var(--info); }
 .ProseMirror [data-type="callout"][data-variant="success"] .uctCalloutPick { color: var(--gain); }
 .ProseMirror [data-type="callout"][data-variant="warning"] .uctCalloutPick { color: var(--warn); }
-.ProseMirror [data-type="callout"][data-variant="danger"] .uctCalloutPick { color: var(--loss); }
+.ProseMirror [data-type="callout"][data-variant="danger"] .uctCalloutPick { color: var(--error); }
 .ProseMirror .uctCalloutIcon { position: relative; }
 .ProseMirror .uctCalloutPick {
   display: inline-flex;
@@ -262,7 +262,7 @@ mark.uct-hl-blue { background-color: var(--info-border); }
 .ProseMirror .uctCalloutOption[data-variant="info"] .uctCalloutOptionIcon { color: var(--info); }
 .ProseMirror .uctCalloutOption[data-variant="success"] .uctCalloutOptionIcon { color: var(--gain); }
 .ProseMirror .uctCalloutOption[data-variant="warning"] .uctCalloutOptionIcon { color: var(--warn); }
-.ProseMirror .uctCalloutOption[data-variant="danger"] .uctCalloutOptionIcon { color: var(--loss); }
+.ProseMirror .uctCalloutOption[data-variant="danger"] .uctCalloutOptionIcon { color: var(--error); }
 .ProseMirror .uctCalloutOption[data-variant="note"] .uctCalloutOptionIcon { color: var(--ut-gold); }
 .ProseMirror .uctCalloutOptionIcon { display: inline-flex; }
 
@@ -396,7 +396,7 @@ mark.uct-hl-blue { background-color: var(--info-border); }
   color: inherit;
   text-decoration: none;
 }
-.ProseMirror a.uctLinkPreviewCard:hover { border-color: var(--ut-gold); }
+.ProseMirror a.uctLinkPreviewCard:hover { border-color: var(--border-accent); }
 /* Plan A Task 2 ([B A5]): an unresolved import placeholder with no door reads as
    plain text. `data-link-plain` is set by tiptap.js's Link renderHTML from
    linkClickOpen.js's isPlainTextPendingLink -- a JS decision, never an href prefix
@@ -570,8 +570,8 @@ mark.uct-hl-blue { background-color: var(--info-border); }
    vertical padding widens the press area to the 44px floor without moving the line. */
 .ProseMirror .tickerChip {
   border-radius: 4px;
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text-bright);
   cursor: pointer;
 }
 @media (max-width: 1024px) {

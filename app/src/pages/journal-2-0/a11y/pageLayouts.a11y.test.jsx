@@ -12,7 +12,7 @@
 //   * today-page-layout-panels                              -- TodaySurface with the page-layouts switch ON and
 //     a saved market layout that shows all five new panels (Regime first), with the Customize button;
 //   * today-page-layout-panels-states                       -- the same five panels in the states the first
-//     recipe does not reach: no rules, no notices, All Accounts selected (My rules' "Pick an account" line).
+//     recipe does not reach: no rules, no notices, All accounts selected (My rules' "Pick an account" line).
 //   * page-layout-share-controls (P4b)                      -- the trade page's editor with layout sharing
 //     answering: the status line, Share this layout and Find shared layouts;
 //   * page-layout-share-form (P4b)                          -- ShareLayoutForm open in the editor's sheet body;
@@ -209,7 +209,7 @@ describe('Today with the five new panels shown', () => {
     routes([[/^\/api\/j2\/regime$/, [503, {}]], [/^\/api\/alerts$/, []], [/^\/api\/voice\/insights$/, { insights: [] }]])
     const { container } = render(<Providers route="/journal"><TodaySurface /></Providers>)
     await screen.findByRole('button', { name: /Customize/ })
-    // All Accounts: My rules says so (the checklist still shows: day notes belong to the member, P4a m4); the
+    // All accounts: My rules says so (the checklist still shows: day notes belong to the member, P4a m4); the
     // regime read failed and says that; no notices, no box.
     await screen.findByText('Pick an account to see its rules.')
     await screen.findByText('Market regime is not available right now.')

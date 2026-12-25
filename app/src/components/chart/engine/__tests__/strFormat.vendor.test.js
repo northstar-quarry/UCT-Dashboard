@@ -18,11 +18,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import {
-  compileMessagePattern, formatMessageNumber, exactTieAt, MESSAGE_NUMBER_PATTERNS,
+  compileMessagePattern, formatMessageNumber, messageDateText,
 } from '../pineTextFormat.js'
 import { gradeCapture, loadCapture, HARNESS_DIR } from './vendorHarness/harness'
 import { buildObjectLane, runObjectLane } from '../runtime/objectLane.js'
-import { OBJECT_STATUS } from '../objectRuntime'
+import { OBJECT_STATUS, formatNumber } from '../objectRuntime'
 import { toRenderState } from '../objectRenderState'
 
 const LIQ = 'liquidation-levels-rddt-1d-2026-09-28'
@@ -40,29 +40,81 @@ describe('A — the pattern grammar: what a capture pins is admitted, the rest r
     expect(c).toEqual({ ok: true, parts: [{ lit: '+' }, { arg: 0 }, { lit: 'x: ' }, { arg: 1 }] })
   })
 
-  it('⭐ `{N,number,#.##}` — the one number pattern F12 pins', () => {
-    expect(compileMessagePattern('{0,number,#.##}', 1)).toEqual({ ok: true, parts: [{ arg: 0, fmt: '#.##' }] })
-    expect(Object.keys(MESSAGE_NUMBER_PATTERNS)).toEqual(['#.##'])
+  it('⭐ a number pattern is kept as it is written; a word is the pattern it stands for (`hist-check-39`, `-40`)', () => {
+    const fmt = (p) => { const c = compileMessagePattern(p, 1); return c.ok ? c.parts[0].fmt : c.why }
+    expect(['{0,number,#.##}', '{0,number, #.##}', '{0, number, percent}', '{0,number}', '{0,number,#,###}'].map(fmt))
+      .toEqual(['#.##', ' #.##', 'percent', '#,##0.###', '#,###'])
   })
 
-  it('⛔ everything no capture shows is refused, each under its own name', () => {
+  it('⭐ an apostrophe quotes (`hist-check-39`)', () => {
+    const text = (p) => { const c = compileMessagePattern(p, 1); return c.ok ? c.parts.map((x) => (x.lit === undefined ? '5' : x.lit)).join('') : c.why }
+    expect(text("it's {0} o'clock")).toBe('its {0} oclock')
+    expect(text("it''s {0} o''clock '{0}'")).toBe("it's 5 o'clock {0}")
+  })
+
+  it('⛔ what no reading shows is refused, each under its own name', () => {
     const why = (p, n = 1) => compileMessagePattern(p, n).why
-    expect(why("it's {0}")).toBe('format:quote')
     expect(why('{0')).toBe('format:brace')
     expect(why('0}')).toBe('format:brace')
     expect(why('{1}')).toBe('format:index')
     expect(why('{x}')).toBe('format:element')
-    expect(why('{0,number}')).toBe('format:element:number')
-    // ⛔ W3-S1 r3 — `percent` stays refused BY NAME until capture Q-W3-3 matches
-    expect(why('{0,number,percent}')).toBe('format:number-pattern:percent')
-    expect(why('{0,number,integer}')).toBe('format:number-pattern:integer')
-    expect(why('{0,number,currency}')).toBe('format:number-pattern:currency')
-    expect(why('{0,number,#.#}')).toBe('format:number-pattern:#.#')
-    expect(why('{0,number,#,###.##}')).toBe('format:number-pattern:#,###.##')
+    expect(why('{0,choice,0#a}')).toBe('format:element:choice')
+    expect(why("{0,number,'x'#}")).toBe("format:number-pattern:'x'#")
+    // a date is the bar-by-bar run's to print
     expect(why('{0,date,short}')).toBe('format:element:date')
+    expect(compileMessagePattern('{0,date,short}', 1, { dates: true })).toEqual({ ok: true, parts: [{ arg: 0, date: 'M/d/yy' }] })
+    expect(compileMessagePattern('{0,date,long}', 1, { dates: true }).why).toBe('format:date-pattern:long')
+    expect(compileMessagePattern('{0,date,yyyy Q}', 1, { dates: true }).why).toBe('format:date-pattern:yyyy Q')
     // ⛔ CONTROL — the refusals are not the whole answer
     expect(compileMessagePattern('no slots at all', 0)).toEqual({ ok: true, parts: [{ lit: 'no slots at all' }] })
   })
+})
+
+describe('B2 — every text of `hist-check-39` and `hist-check-40`, by the formatter alone', () => {
+  const labelsOf = (n) => JSON.parse(fs.readFileSync(path.join(HARNESS_DIR, `hist-check-${n}-rddt-1d-2026-12-22.json`), 'utf8'))
+  const num = (s) => (s.trim() === 'none' ? NaN : s.trim().split('+').reduce((x, y) => x + Number(y), 0))
+  const callText = (kind, body) => {
+    if (kind === 'tostring') {
+      const k = body.indexOf(',')
+      const f = body.slice(k + 1).trim()
+      return formatNumber(num(body.slice(0, k)), f.startsWith('format.') ? f.slice(7) : JSON.parse(f))
+    }
+    const [, p, rest] = /^"([^"]*)",\s*(.*)$/.exec(body)
+    const args = rest.split(',')
+    const read = compileMessagePattern(p, args.length, { dates: true })
+    if (!read.ok) return read.why
+    return read.parts.map((x) => (x.lit !== undefined ? x.lit : /^\s*"/.test(args[x.arg]) ? JSON.parse(args[x.arg])
+      : x.date ? messageDateText(num(args[x.arg]), x.date) : formatMessageNumber(num(args[x.arg]), x.fmt))).join('')
+  }
+  it('⭐⭐⭐ the 53 rows of number and date texts, character for character', () => {
+    const cap = labelsOf(40)
+    const labels = cap.objects.records.labels
+    let rows = 0
+    for (const line of cap.source.text.split('\n')) {
+      const m = /label\.new\(bar_index, (\d+), (.*)\)$/.exec(line)
+      if (!m || !/^str\.(tostring|format)\(/.test(m[2]) || m[2].includes('pick')) continue
+      const got = [...m[2].matchAll(/str\.(tostring|format)\(((?:"[^"]*"|[^()"])*)\)/g)].map((c) => callText(c[1], c[2]))
+      expect(got.join('|'), m[2].slice(0, 90)).toBe(labels.find((l) => l.y === Number(m[1])).t)
+      rows += 1
+    }
+    expect(rows).toBeGreaterThanOrEqual(52)
+  })
+})
+
+describe('B3 — `{N}` and a pattern read the exact binary value, a tie to the even digit', () => {
+  it('⭐⭐ `hist-check-39`, and where `str.tostring` of the same number parts from it', () => {
+    for (const [n, fmt, message, tostring] of [
+      [0.125, '#.##', '0.12', '0.13'], [1234.565, '#.##', '1234.57', '1234.57'], [-0.001, '#.##', '-0', '0'], [0.5, '#', '0', '1'], [2.5, '#', '2', '3'],
+      [-2.55, '#.0', '-2.5', '-2.6'],
+    ]) {
+      expect(formatMessageNumber(n, fmt), `${n} ${fmt}`).toBe(message)
+      expect(formatNumber(n, fmt), `${n} ${fmt}`).toBe(tostring)
+    }
+    expect([0.0005, 1.0005, -0.0004, 1000000, 2.0625, 999.9996].map((n) => formatMessageNumber(n))).toEqual(['0.001', '1', '-0', '1,000,000', '2.062', '1,000'])
+    expect([[2.5, 'integer'], [3.5, 'integer'], [12.5, 'percent'], [-0.005, 'percent'], [-3.46, 'currency']].map(([n, f]) => formatMessageNumber(n, f)))
+      .toEqual(['2', '4', '1,250%', '-0%', '-$3.46'])
+  })
+  it('⛔ a number past every digit is held back', () => expect(formatMessageNumber(1e21)).toBeNull())
 })
 
 describe('B — `{N}` over a number, against the ten liquidation-levels labels', () => {
@@ -107,22 +159,7 @@ describe('C — `{N,number,#.##}`, against the vendor\'s F12 lengths on 300 SPY 
   })
 })
 
-describe('D — what no capture pins is WITHHELD, never approximated', () => {
-  it('⛔ the four unpinned cases each come back null', () => {
-    expect(formatMessageNumber(1234.5)).toBeNull()          // grouping unmeasured
-    expect(formatMessageNumber(999.9994)).toBe('999.999')   // CONTROL — just below the bound
-    // ⛔ W3-S1 — below the bound, but it ROUNDS to "1000": Java's `#,##0.###` prints "1,000"
-    expect(formatMessageNumber(999.9996)).toBeNull()
-    expect(formatMessageNumber(-999.9996)).toBeNull()
-    expect(formatMessageNumber(0.0625)).toBeNull()          // exact tie at three decimals
-    expect(exactTieAt(0.0625, 3)).toBe(true)
-    expect(exactTieAt(0.06251, 3)).toBe(false)              // CONTROL — not a tie
-    expect(formatMessageNumber(NaN)).toBeNull()             // na through str.format
-    expect(formatMessageNumber(-0.0001)).toBeNull()         // would read "-0"
-    expect(formatMessageNumber(-1.5)).toBe('-1.5')          // CONTROL — an ordinary negative
-    expect(formatMessageNumber(5)).toBe('5')
-  })
-
+describe('D — through the drawing lane', () => {
   const LF = String.fromCharCode(10)
   const Q = String.fromCharCode(34)
   const N = 30
@@ -147,13 +184,19 @@ describe('D — what no capture pins is WITHHELD, never approximated', () => {
     expect(state.labels.map((l) => l.text)).toEqual(['v 103.625'])
   })
 
-  it('⛔⛔ an unpinned value is HELD but NOT DRAWN, and the run says how many', () => {
-    const { r, held, state } = run('close * 100')           // 10362.5 — past the bound
+  it('⭐ a thousand is grouped, a sum is one number, and a true/false is a word', () => {
+    expect(run('close * 100').state.labels.map((l) => l.text)).toEqual(['v 10,362.5'])
+    // ⚰️ a `+` was read as joined text, so this printed "v 103.625100"; and a condition printed "1"
+    expect(run('close + open').state.labels.map((l) => l.text)).toEqual(['v 203.625'])
+    expect(run('close > open').state.labels.map((l) => l.text)).toEqual(['v true'])
+  })
+  it('⛔ a number past every digit is HELD, NOT DRAWN, and the run says how many', () => {
+    const { r, held, state } = run('close * 1e20')
     expect(held).toHaveLength(1)
     expect(held[0].props.text).toBeNull()
     expect(state.labels).toHaveLength(0)
     expect(state.dropped.label).toBe(1)
-    expect(r.stats.textsWithheld).toBeGreaterThan(0)
+    expect(Object.keys(r.stats.textsWithheldWhy)).toEqual(['format:magnitude-uncaptured'])
   })
 })
 

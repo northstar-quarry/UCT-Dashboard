@@ -59,13 +59,15 @@ import {
 import { customStatFor, isCustomStatKey } from '../headerCustomStats'
 // The header stat quick-edit menu (owner 11-17) loads on the first click of a stat.
 const HeaderStatMenu = lazy(() => import('./HeaderStatMenu'))
+// Lane A: the chart's spoken summary for VoiceOver / TalkBack (chart/ChartSpokenSummary.jsx), off every first open.
+const ChartSpokenSummary = lazy(() => import('../ChartSpokenSummary'))
 import usePreferences from '../../../hooks/usePreferences'
 // every preference key ChartPane's render reads (chart_saved_colors; paneLookProps reads charts_vol_pane_pct)
 const CHARTPANE_PREF_KEYS = ['chart_saved_colors', 'charts_vol_pane_pct']
 import useThemeIndexBars from '../../../hooks/useThemeIndexBars'
 import useBreadthSymbols, { canonicalBreadthSymbol } from '../../../hooks/useBreadthSymbols'
 import useMarketIndicators from '../../../hooks/useMarketIndicators'
-import { pairQuoteView, pairSourceName, pairSourceTitle, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
+import { pairDayGain, pairQuoteView, pairSourceName, pairSourceTitle, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
 import useEtfSymbols from '../../../hooks/useEtfSymbols'
 import { useChartTickerMeta as useTickerMeta, useChartDelisted as useDelisted } from '../restedReaders'
 import { chordById, matchesChord } from '../../../pages/command/chords.js'
@@ -306,6 +308,9 @@ function ChartPane({
   slots = null,
   onActivate = undefined,
   showTfBar = true,
+  // false: this pane shows a PAST day (a note's chart frozen earlier). The header then drops what is only true today
+  // (the day change, the member's stats): beside an old candle they would be wrong facts. The look is unchanged.
+  liveFacts = true,
   tfCodes = null,
   identityLabel = null,
   // ⭐ May the symbol search offer ECONOMIC series (`ECON:USCPI`)? Only a surface
@@ -423,8 +428,13 @@ function ChartPane({
   // its source and that source's own time for it.
   const pair = useCryptoPair(sym)
   const isPair = !!pair
+  // ⛔ (2026-12-24) THE CHART IS HANDED THE PAIR OF THE SYMBOL IT IS ASKED FOR (`chartSym`), never the header's: the header
+  // stays on the candles last drawn, so a switch gave the new symbol the last coin's name ("NVDA, 5m / Bitcoin") and its
+  // round-the-clock session until the first paint. One key, one request: usually the same symbol.
+  const chartPair = useCryptoPair(chartSym)
   const pairQuote = useCryptoQuote(sym, isPair && !compact && !mini)
   const pairView = isPair ? pairQuoteView(pairQuote.quote) : null
+  const pairGain = isPair ? pairDayGain(pairQuote.quote) : null
   const { isEtf } = useEtfSymbols()
   // Funds/indexes/breadth have no meaningful "market cap" — the info row shows a
   // dash for them (like Next Earnings), only real stocks get a value.
@@ -830,7 +840,7 @@ function ChartPane({
 
   // Info Row (the member's header stats): the fields, their data and the items, in ONE hook that Multi chart cells share
   // (useHeaderStatItems.js). Each extra data source is fetched for THIS one symbol only when a field that needs it shows.
-  const infoGate = !compact && !mini && showTfBar
+  const infoGate = !compact && !mini && showTfBar && liveFacts
   const { metaItems, shownCustomStats, onHeaderCustomStats, nextEarningsHintDate, customValues, statLabels } = useHeaderStatItems({
     sym, cs: chartCs, enabled: infoGate, isEcon: isEcon || isRatio, isFundLike, isDelisted, companyName,
     warmDelisted: infoGate && !(synthDailyOnly || exhibit),
@@ -920,6 +930,9 @@ function ChartPane({
     const until = ladderBoard ? ladderBoard.typedAimUntil : null
     return Number.isFinite(until) && (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) < until
   })
+  // (review of #3350, A1) the EXACT width: a fit cached at 466 px must never answer for 465 (a 1 px clip); only the
+  // start-level memory is bucketed
+  const ladderSigNow = () => ladderClipSig(fitWidth, rowLevel, sym, effHeaderLabel, rowFitSig(identityRef.current), rowFitSig(tfBarRef.current))
   useRowLadder({
     hiddenNow: ladderHidden,
     aimedNow: ladderAimed,
@@ -950,15 +963,23 @@ function ChartPane({
     // 46329845263): remembered per (chart, content, width bucket), so the same row at the same width never re-tries it
     onDescentFailed: (l) => rememberFutileRefit(chartId, ladderContent, fitWidth, l),
     skipRefit: () => futileRefitAt(chartId, ladderContent, fitWidth) === rowLevel,
+    // ⚡ (2026-12-23, R2a) the row the fit reads: a read deferred to the frame is also taken on its ResizeObserver delivery
+    // when the commit was made inside a frame (useRowLadder's frame-phase safety net)
+    fitEl: () => identityRef.current,
+    // ...and a read whose answer is already known for this very row (the signature below) reads no layout: it is taken at
+    // once, in the commit, as before
+    clipKnown: () => {
+      const sig = ladderSigNow()
+      const last = ladderFitRef.current
+      return (!!last && last.sig === sig) || ladderClipAt(chartId, sig) !== undefined
+    },
     isClipped: () => {
       // ⭐ (2026-11-21, the switch-task trace) the layout read only when the row's text, the timeframe strip's,
       // the width or the level moved since the last read; otherwise the last answer stands (it was taken on this
       // very row). This ran on every ChartPane render: 62-78 forced layouts over 8 switches on the owner's board.
       const row = identityRef.current
       const tf = tfBarRef.current
-      // (review of #3350, A1) the EXACT width: a fit cached at 466 px must never answer for 465 (a 1 px clip); only the
-      // start-level memory is bucketed
-      const sig = ladderClipSig(fitWidth, rowLevel, sym, effHeaderLabel, rowFitSig(row), rowFitSig(tf))
+      const sig = ladderSigNow()
       const last = ladderFitRef.current
       if (last && last.sig === sig) return last.clipped
       // the same row on this chart before this pane mounted (`_ladderClips`): the answer it read stands
@@ -966,6 +987,12 @@ function ChartPane({
       if (known !== undefined) { ladderFitRef.current = { sig, clipped: known }; return known }
       const clipped = (el) => !!el && el.scrollWidth > el.clientWidth + 1
       const out = clipped(row) || (!!row && [...row.children].some(clipped)) || clipped(tf)
+      // ⛔ (review of #6253, LOW-2) a row that is not laid out (its board went `display:none` before a deferred read's frame)
+      // reads 0 > 0 + 1: "fits". Remembered, that answer outlived the board's return at the same width and left the header
+      // clipped. It is never kept: the next read, on the row laid out again, measures it. (`checkVisibility`: false when the
+      // row or an ancestor renders no box. Not `clientWidth === 0`: jsdom lays nothing out, so every rail's row is 0 wide,
+      // and that read would add a layout read the rails count; jsdom has no `checkVisibility`, so its rows keep the memory.)
+      if (row && typeof row.checkVisibility === 'function' && !row.checkVisibility()) return out
       ladderFitRef.current = { sig, clipped: out }
       rememberLadderClip(chartId, sig, out)
       return out
@@ -1261,6 +1288,7 @@ function ChartPane({
   // chart to the journal exactly as shown") can freeze the window the user
   // was actually looking at.
   const viewRangeRef = useRef(null)
+  const spokenRef = useRef(null)   // ChartSpokenSummary's poke: a range report or a new bar count re-reads the summary
   // StockChart publishes its imperative date-nav API here (Time Navigator box).
   const dateNavApiRef = useRef(null)
 
@@ -1701,6 +1729,8 @@ function ChartPane({
 
   useImperativeHandle(ref, () => ({
     openSettings,
+    // a key typed at the host's frame (a selected note chart) opens this header's own ticker search with it
+    openSymbolSearch: (text) => { if (!searchRef.current?.openWith) return false; searchRef.current.openWith(text); return true },
     // ⭐ UCT Agent (C1-127): the gear's own predicate, and the dialog's open state (ChartWidget's adapter)
     canOpenSettings: () => settingsDoorRef.current,
     isSettingsOpen: () => settingsOpenRef.current,
@@ -1739,7 +1769,8 @@ function ChartPane({
         // chartReplay.playback: the Replay / Time Machine bar's own handlers (StockChart replayDo), read back via getDateMeta().replay
         : op === 'replay' ? dateNavApiRef.current?.replay : null
       if (!fn) return false
-      fn(arg)
+      if (op === 'stepBar') fn(arg, { exact: true })   // the Agent reads back exactly the bars it asked for; the buttons step by date
+      else fn(arg)
       return true
     },
     // ⭐ AGENT M1 — Create Indicator for UCT Agent (`ChartToolbar.openCreateIndicatorFor`):
@@ -1788,7 +1819,8 @@ function ChartPane({
   const integratedHeader = !!slots?.identityDragClass
   // Owner 11-14: ONE row at every width (the ladder above fits it), never a second row.
   const oneRowHeader = oneRowMode
-  const sessionCfg = (compact || isEcon || isPair) ? null : (isDWMtf
+  // A host that forces every hour on (an after-hours trade's replay) leaves the switch nothing to do: not shown.
+  const sessionCfg = (compact || isEcon || isPair || stockChartProps?.forceExtendedHours === true) ? null : (isDWMtf
     ? { mode: 'dwm', view: sessionView, onView: setSessionView, extEnabled, extLabel, abbrev: oneRowMode || ownHeadScope || sessionForceAbbrev }
     : { mode: 'intraday', extHoursOn, onExtHours: setExtHours, abbrev: oneRowMode || ownHeadScope || sessionForceAbbrev,
         ...(sessionClampApplies(sym) ? { overnightOn, onOvernight: setOvernight } : {}) })
@@ -1839,7 +1871,7 @@ function ChartPane({
           onPick={(t) => updateFromSettingsModal({ ...chartCs, chartType: t, preset: 'custom' })} />
       )}
       {!rowHideDateNav && slots?.tfBarAfterTf}
-      {!compact && !mini && !rowHideMeta && (
+      {!compact && !mini && !rowHideMeta && liveFacts && (
         /* tight: when the Time Navigator sits before the fields, drop the wide
            left margin so MARKET CAP hugs the box's divider (matches its left gap). */
         <ChartMetaRow items={metaItems} abbrev={infoAbbrev} tight={!!slots?.tfBarAfterTf} styles={styles}
@@ -1926,16 +1958,19 @@ function ChartPane({
           onTypedExact={onSymbolChange && onTypedIntent && BARSTORE && deviceStoreEnabled() ? handleTypedExact : null}
           onTypedLegs={onSymbolChange ? handleTypedLegs : null}
           economic={allowEconomic}
-          showChange={!rowHideChange && !exhibit && !_themeViewLabel && hdr.showChange && !isDelisted && !isBreadthLike && !isEcon && !(themeIdx.isIndex && !idxGain)}
-          dayGain={themeIdx.isIndex ? idxGain : null}
+          showChange={liveFacts && !rowHideChange && !exhibit && !_themeViewLabel && hdr.showChange && !isDelisted && !isBreadthLike && !isEcon && !(themeIdx.isIndex && !idxGain) && !(isPair && !pairGain && !pairQuote.loading && pairView.kind !== 'waiting')}
+          dayGain={themeIdx.isIndex ? idxGain : isPair ? (pairGain ? { ...pairGain, title: pairSourceTitle(pairView) } : { pending: true }) : null}
           delistedDate={isDelisted ? delistedInfo.delisted_date : null}
-          sourceNote={isPair ? {
+          // (2026-12-24) A coin's header reads as a stock's does: the day change, in the same inks, and after it the price with
+          // its source. The source is the FIRST thing a narrow row sheds (the change's hover text still names it): held on
+          // to, it cut BTCUSD to "BTCU" and clipped the buttons. CoinGecko's price keeps its credit, which their plan requires.
+          sourceNote={isPair ? (rowLevel >= 1 && oneRowMode && pairView.source !== 'CoinGecko' ? null : {
             text: pairView.kind === 'price'
-              ? `${pairView.price}${pairView.pct ? ` ${pairView.pct}` : ''} · ${pairSourceName(pairView.source)}${pairView.asOf ? `, ${pairView.asOf}` : ''}`
+              ? `${pairView.price} · ${pairSourceName(pairView.source)}${pairView.asOf ? `, ${pairView.asOf}` : ''}`
               : `${pair.source || 'FMP'} bars`,
             // whose price it is, and that the newest candle follows it (`cryptoPairs.pairSourceTitle`)
             title: pairSourceTitle(pairView),
-          } : breadthProvisional ? BREADTH_PROVISIONAL_NOTE : null}
+          }) : breadthProvisional ? BREADTH_PROVISIONAL_NOTE : null}
           dayGainColors={{
             up: _hdrInk.dayChangeUp,
             down: _hdrInk.dayChangeDown,
@@ -1986,6 +2021,7 @@ function ChartPane({
         onClick={handleChartClick}
         onKeyDown={handleChartKeyDown}
       >
+        <Suspense fallback={null}><ChartSpokenSummary apiRef={spokenRef} rangeRef={viewRangeRef} extRef={extOnRef} sym={sym} tf={effectiveTf} /></Suspense>
         <StableStockChart
           sym={chartSym}
           onSymbolPainted={onSymbolPainted}
@@ -2032,7 +2068,7 @@ function ChartPane({
             liveUpdates: false,
             watermarkBrandMark: true,   // UCT compass mark, not a company-logo lookup
           } : {})}
-          {...(isPair ? {
+          {...(chartPair ? {
             // CURRENCY PAIR: /api/bars serves its bars on every timeframe (one daily bar for every
             // day of the week; intraday around the clock), so no barsOverride. No live ticks and
             // no today-seed (both follow the stock session), only the D/W/M warm-up
@@ -2042,7 +2078,7 @@ function ChartPane({
             breadthSeries: true,
             forceExtendedHours: true,
             roundTheClock: true,
-            watermarkName: pair.name,
+            watermarkName: chartPair.name,
           } : {})}
           {...(isRatio ? {
             // its legs' feeds draw the live candle; the "first symbol's volume" is named as such
@@ -2140,9 +2176,9 @@ function ChartPane({
              it one stable function, so a pane render does not re-render the chart);
              a re-created chart instance re-subscribes through StockChart's own
              `chartGen` instead of through this arrow's churn. */
-          onTimeRangeChange={(r, info) => { viewRangeRef.current = r; stockChartProps?.onTimeRangeChange?.(r, info) }}
+          onTimeRangeChange={(r, info) => { viewRangeRef.current = r; spokenRef.current?.poke(); stockChartProps?.onTimeRangeChange?.(r, info) }}
           onDateNavApi={(api) => { dateNavApiRef.current = api; stockChartProps?.onDateNavApi?.(api) }}
-          onDrawnBarCount={(n) => { noteDrawnBars(n); stockChartProps?.onDrawnBarCount?.(n) }}
+          onDrawnBarCount={(n) => { noteDrawnBars(n); spokenRef.current?.poke(); stockChartProps?.onDrawnBarCount?.(n) }}
           /* AFTER the host spread: the strip below reads this scope, so a host
              cannot point the binder anywhere else. */
           noticeScope={noticeScope}

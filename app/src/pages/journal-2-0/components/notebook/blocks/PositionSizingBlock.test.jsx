@@ -127,7 +127,7 @@ describe('PositionSizingBlock', () => {
   })
 
   // ── Fix round 1 (R-T11-1) ──────────────────────────────────────────────────────────────────────
-  it('C-1: All Accounts (or no account picked yet) is not an account size: no shares, says why, keeps the note input', () => {
+  it('C-1: All accounts (or no account picked yet) is not an account size: no shares, says why, keeps the note input', () => {
     S.accountId = null
     S.settings = { accountSize: 25000 }                       // the frozen legacy j2_settings row
     render(<PositionSizingBlock params={{ entry: 100, stop: 95, grade: 'A+', regimeId: 'green' }} setParams={vi.fn()} editable />)

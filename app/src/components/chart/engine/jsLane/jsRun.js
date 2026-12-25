@@ -180,7 +180,10 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
     step(PRELUDE, 'uct-prelude.js')
     step(source, 'indicator.js')
     const payload = {
-      bars: list.map((b) => [b.o, b.h, b.l, b.c, b.v, barTimeMs(b.t)]),
+      // ⛔⛔ (2026-12-22) `ms` is a time ALREADY read (`packBars`, the worker's rows): it is never read a second time. ⚰️ It was,
+      // and a date of 1970 to March 1973, small as milliseconds, was taken for seconds: those bars said the year 3399 on
+      // the chart only, so "the lowest low of the last 3 years" found one of them (XOM weekly).
+      bars: list.map((b) => [b.o, b.h, b.l, b.c, b.v, b.ms !== undefined ? b.ms : barTimeMs(b.t)]),
       inputs, data, caps: DRAWING_CAPS,
       ...(reads && typeof reads.read === 'function' ? { reads: { symbols: reads.symbols || [], timeframes: reads.timeframes || [] } } : {}),
       ...(scriptTicker(ticker) ? { ticker: scriptTicker(ticker) } : {}),

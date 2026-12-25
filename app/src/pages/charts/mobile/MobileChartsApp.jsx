@@ -6,11 +6,13 @@ import { anyLabelFor as indicatorLabelFor } from '../../../components/chart/indi
 import ChartPane from '../../../components/chart/pane/ChartPane'
 import { ChartHostOverlayContext } from '../widgets/chartHostOverlay'
 import useChartSurfaceSettings from '../../../components/chart/pane/useChartSurfaceSettings'
-import { locateOwnChartSettings } from '../../../components/chart/pane/ownChartSettings'
+import { locateOwnChartSettings, resolveOwnChartSettingsSource } from '../../../components/chart/pane/ownChartSettings'
+import { writeMainChartSettings } from '../../../components/chart/pane/mainChartWriter'
 import usePreferences from '../../../hooks/usePreferences'
 import WidgetHost from '../WidgetHost'
 import { useWorkspace } from '../WorkspaceContext'
 import UIcon from '../../../components/ui/UIcon'
+import useSheetHistory from '../../../components/mobile/useSheetHistory'
 import { labelMap } from '../../../widgets/registry'
 import MobileSymbolStrip from './MobileSymbolStrip'
 import ReviewNavControl, { VARIANTS as NAV_VARIANTS } from '../review/ReviewNavControl'
@@ -32,6 +34,8 @@ import { chartJournalCapture } from '../widgets/chartJournalCapture'
 import { sendCaptureToJournal } from '../../journal-2-0/lib/sendToJournal'
 import MobileLayoutsSheet from './MobileLayoutsSheet'
 import MobileBoardsSheet from './MobileBoardsSheet'
+import MobileReplaySheet from './MobileReplaySheet'
+import usePhoneReplay from './usePhoneReplay'
 import CompareSymbolsPanel from '../CompareSymbolsPanel'
 import { useVersionHistoryAvailable } from '../VersionHistory'
 // The ACTIVE board's name for the Tools row's subtitle. Read here rather than
@@ -39,7 +43,7 @@ import { useVersionHistoryAvailable } from '../VersionHistory'
 import useTracings from '../../../components/chart/useTracings'
 import { tracingLabel } from '../../../components/chart/drawingsStore'
 import { listRecents, pushRecent } from './mobileRecents'
-import { setQuickActionSymbols, haptic, hasNativeCapability, lockLandscape, unlockOrientation } from '../../../lib/nativeBridge'
+import { setQuickActionSymbols, haptic, hasNativeCapability, lockLandscape, unlockOrientation, systemSearch } from '../../../lib/nativeBridge'
 import { registerOfflineChart } from '../../../lib/offlineSnapshot'
 import { watchlistOrder, stepThrough } from '../../../lib/watchlistOrder'
 import { useFlagged } from '../../../hooks/useFlagged'
@@ -69,7 +73,7 @@ const MENU_LABEL = labelMap('menu')
 export function chartWidgetIndex(widgets, defaultWidgetRaw = null) {
   const list = widgets || []
   const own = locateOwnChartSettings({ widgets: list }, defaultWidgetRaw)
-  const i = own ? list.findIndex((w) => w?.id === own.widgetId) : -1
+  const i = own ? list.findIndex((w) => w?.type === 'chart' && w.id === own.widgetId) : -1
   return i >= 0 ? i : list.findIndex((w) => w?.type === 'chart')
 }
 
@@ -108,13 +112,14 @@ export default function MobileChartsApp({
   onLayoutRestored,   // COV-06: ChartsWorkspace's handleDockRestored (version history / undelete)
   onEnterMultiChart,  // P14b: ChartsWorkspace's `() => mc.enterGrid()` — row hidden when absent
   onOpenVersionHistory, // P14b: ChartsWorkspace's openVersionHistory (TERM-051 board versions)
+  embedded = false, // one card on a page that scrolls (a Journal board): the page keeps its header and tab bar
 }) {
-  const { groupSyms, setGroupSym, chartsTheme, chartApiById, activeChartRef } = useWorkspace()
+  const { groupSyms, setGroupSym, chartsTheme, chartApiById, activeChartRef, chooseMainChart } = useWorkspace()
   // P14b: the Compare Symbols panel, opened from the Tools sheet (see the chart-API
   // registration below for how it reaches this chart).
   const [compareOpen, setCompareOpen] = useState(false)
 
-  // null | 'symbol' | 'tf' | 'type' | 'indicators' | 'alert' | 'more' | 'layouts'
+  // null | 'symbol' | 'tf' | 'type' | 'indicators' | 'alert' | 'more' | 'layouts' | 'replay' | …
   const [sheet, setSheet] = useState(null)
   // Wave 10: a legend-chip tap opens the indicator sheet ALREADY INSIDE that
   // study's editor — {kind:'study', defId, instanceId}. Cleared with the sheet
@@ -184,10 +189,15 @@ export default function MobileChartsApp({
   // just above the tab bar — exactly where the chart toolbar now lives. Stamp
   // the root while this shell is mounted so their CSS steps them up over it
   // (FloatingOrb.module.css / FeedbackWidget.module.css read this attribute).
+  // ⛔ The mark also hides the app's own header and tab bar. A chart that is one card on a page never sets it (a phone's
+  // Journal boards lost both, 2026-12-23) except while it is full screen; it wears `data-chart-embedded` for its look.
+  const [fullscreen, setFullscreen] = useState(false)
+  const ownsScreen = !embedded || fullscreen
   useEffect(() => {
+    if (!ownsScreen) return undefined
     document.documentElement.setAttribute('data-mobile-chart-shell', '1')
     return () => document.documentElement.removeAttribute('data-mobile-chart-shell')
-  }, [])
+  }, [ownsScreen])
 
   // The pickers portal to <body>, OUTSIDE the shell's [data-charts-theme]
   // token subtree — on Sunrise that left hard-dark sheets over a light chart.
@@ -196,7 +206,7 @@ export default function MobileChartsApp({
   // sheets flip with the exact palette the strip/toolbar use.
   const sheetTheme = chartsTheme === 'sunrise' ? 'uctSunSheet' : ''
 
-  const { prefs: defaultWidgetPrefs } = usePreferences(true, { keys: DEFAULT_WIDGET_KEYS })
+  const { prefs: defaultWidgetPrefs, setPref, setPrefMerged } = usePreferences(true, { keys: DEFAULT_WIDGET_KEYS })
   const chartIdx = chartWidgetIndex(widgets, defaultWidgetPrefs.charts_default_chart_widget)
   // App defect D4 (2026-12-19): a saved board with no chart (removed on desktop) opened the Charts tab on "No chart in
   // this layout yet." The Charts tab IS a chart, so once the member's board has loaded (`layoutReady`) a board with no
@@ -215,6 +225,12 @@ export default function MobileChartsApp({
   useChartTouchTuck(chartTouchRef, { enabled: !!chartWidget })
   const otherWidgets = useMemo(() => (widgets || []).filter((w) => w.type !== 'chart'), [widgets])
   const screenWidget = screen ? (widgets || []).find((w) => w.id === screen.id) : null
+  // Lane M (top-tier audit round 2): the phone's widget page is a screen PUSHED over the chart, so it holds one
+  // history entry (the same mechanism that makes Back close a sheet, useSheetHistory.js): Android back, the iOS
+  // edge-swipe and the browser's Back return to the chart instead of leaving the Charts tab. The tablet's docked
+  // panel sits beside the chart and is not a screen, so Back leaves it alone.
+  const closeScreen = useCallback(() => setScreen(null), [])
+  useSheetHistory(!tablet && !!screenWidget && !screen?.landed, closeScreen)
   // only once the member's own layout is in (a default board's widget id would not survive its arrival)
   const landWidget = landType && layoutReady ? (widgets || []).find((w) => w.type === landType) : null
 
@@ -223,7 +239,8 @@ export default function MobileChartsApp({
 
   if (landWidget) {
     setLandType(null)
-    setScreen({ id: landWidget.id, symAtOpen: sym })
+    // `landed`: the door opened this page as the tab's first screen, so there is nothing in the tab to go Back to.
+    setScreen({ id: landWidget.id, symAtOpen: sym, landed: true })
   }
 
   // Every page-open records the chart's symbol at that moment.
@@ -272,11 +289,21 @@ export default function MobileChartsApp({
   const opts = chartWidget?.opts || null
 
   // Settings ride the SAME per-widget blob the desktop main tab edits.
-  const stored = opts?.settings || null
+  // ⛔ Unless the member's MAIN chart is one of that widget's tabs, or sits in another widget's tab ("Use as my main
+  // chart"): then its settings live there, and are read and written there, as every other surface does. Only on the
+  // /charts board (it alone hands `chooseMainChart`): the scanner's phone chart is handed the main chart by its host.
+  const mainRaw = defaultWidgetPrefs.charts_default_chart_widget
+  const mainInTab = useMemo(() => {
+    if (!chooseMainChart) return false
+    const at = locateOwnChartSettings({ widgets: widgets || [] }, mainRaw)
+    return !!at && (at.tabIndex != null || !!at.wtabId)
+  }, [widgets, mainRaw, chooseMainChart])
+  const stored = (mainInTab ? resolveOwnChartSettingsSource({ widgets }, mainRaw) : opts?.settings) || null
   const handleStore = useCallback((next) => {
+    if (mainInTab) { writeMainChartSettings(next, { keyed: defaultWidgetPrefs, setPref, setPrefMerged }); return }
     if (!chartWidget) return
     onOptsChange(chartWidget.id, { ...(chartWidget.opts || {}), settings: next })
-  }, [chartWidget, onOptsChange])
+  }, [chartWidget, onOptsChange, mainInTab, defaultWidgetPrefs, setPref, setPrefMerged])
   // Resolved settings for the sheets (chart type, MA slots). Same memoized
   // resolution ChartPane runs internally — the duplicate call costs nothing.
   const { cs, write } = useChartSurfaceSettings({ stored, onStore: handleStore, chartsTheme })
@@ -323,6 +350,22 @@ export default function MobileChartsApp({
     if (!chartWidget || code === tf) return
     onOptsChange(chartWidget.id, { ...(chartWidget.opts || {}), tf: code })
   }, [chartWidget, tf, onOptsChange])
+  // The timeframe sheet's "+ Custom interval": the desktop's ChartPane.addCustomTf on the phone (save the code into
+  // header.customTimeframes, then switch to it), so a phone-built interval joins the list every surface reads.
+  // ⛔ ONE write when the settings live on this widget: settings and timeframe both ride `chartWidget.opts`, and two
+  // back-to-back onOptsChange calls built from the same opts would let the second drop the first's new list.
+  const customTfs = useMemo(() => (Array.isArray(cs?.header?.customTimeframes) ? cs.header.customTimeframes : []), [cs])
+  const addCustomTf = useCallback((code) => {
+    if (!chartWidget || !code) return
+    const next = customTfs.includes(code) ? null
+      : { ...cs, header: { ...(cs?.header || {}), customTimeframes: [...customTfs, code] }, preset: 'custom' }
+    if (next && !mainInTab) {
+      onOptsChange(chartWidget.id, { ...(chartWidget.opts || {}), settings: next, ...(code !== tf ? { tf: code } : {}) })
+      return
+    }
+    if (next) write(next)
+    handleTf(code)
+  }, [chartWidget, customTfs, cs, mainInTab, onOptsChange, tf, write, handleTf])
 
   // ── Range tabs (top-tier audit #7): 1D 1W 1M 3M YTD 1Y 5Y All ─────────────
   // A range is an interval plus a window (components/chart/rangeTabs.js). On the interval already drawn the loaded
@@ -376,7 +419,6 @@ export default function MobileChartsApp({
   // page also goes full screen and asks for landscape; leaving the browser's full screen (back, a swipe) leaves ours.
   // In the phone app (uct-ios v11 `orientation`) the app turns the screen to landscape itself (a WebView refuses the
   // Fullscreen API and the orientation lock), and lets go on exit, on leaving the chart and when the app is put away.
-  const [fullscreen, setFullscreen] = useState(false)
   const toggleFullscreen = useCallback(() => {
     const d = typeof document !== 'undefined' ? document : null
     if (fullscreen) { setFullscreen(false); return }
@@ -446,6 +488,7 @@ export default function MobileChartsApp({
     // The phone app's long-press icon menu shows the last 2 viewed symbols (owner decision D4; the shell keeps real
     // tickers only, at most 2). A no-op in a browser.
     setQuickActionSymbols(pushRecent(t))
+    systemSearch('viewed', t) // uct-ios v13: it joins the phone's search (Spotlight / launcher shortcuts); a no-op elsewhere
     setSheet(null)
   }, [color, setGroupSym])
   // Swipe the symbol strip (Lane Y5 / X9): a review walks its own set; otherwise the watchlist the member last had
@@ -614,6 +657,9 @@ export default function MobileChartsApp({
   // the screener's phone sheet hosts this shell and adds the row's setup pivot.
   const hostOverlay = useContext(ChartHostOverlayContext)
   const hostPriceLines = hostOverlay?.priceLinesFor?.(sym) || null
+  // ROUND-3 #7 (lane CH): bar replay on the phone chart. The same replay props ChartWidget hands StockChart, from the
+  // workspace's one shared replay (usePhoneReplay.js); `props` changes only when the replay does.
+  const phoneReplay = usePhoneReplay(chartWidget?.id || null)
   const stockChartProps = useMemo(() => ({
     ...(hostPriceLines?.length ? { priceLines: hostPriceLines } : {}),
     chartId: chartWidget?.id || null,
@@ -648,7 +694,8 @@ export default function MobileChartsApp({
     onPlotDoubleTap,
     rangeFrameRef,
     onDateNavApi,
-  }), [chartWidget?.id, legendStudyTap, hostPriceLines, onTouchScrub, onPlotDoubleTap, onDateNavApi])
+    ...(phoneReplay.props || {}),
+  }), [chartWidget?.id, legendStudyTap, hostPriceLines, onTouchScrub, onPlotDoubleTap, onDateNavApi, phoneReplay.props])
 
   // The widget page's shared pieces (used by BOTH presentations):
   // phone = full-screen overlay with a back button; tablet = docked panel with
@@ -684,6 +731,7 @@ export default function MobileChartsApp({
       data-testid="mobile-charts-app"
       data-shell-mode={tablet ? 'tablet' : 'phone'}
       data-chart-fullscreen={fullscreen ? '' : undefined}
+      data-chart-embedded={embedded ? '' : undefined}
       data-charts-theme={chartsTheme}
     >
       {chartHub.hubMount}
@@ -730,7 +778,7 @@ export default function MobileChartsApp({
             {/* Phone: the widget page is a full-screen overlay OVER the chart
                 (it never unmounts — returning is instant). */}
             {!tablet && screenWidget && (
-              <div className={styles.widgetScreen}>
+              <div className={`${styles.widgetScreen}${screen.landed ? '' : ` ${styles.widgetScreenPushed}`}`} data-widget-screen="">
                 <div className={styles.screenHeader}>
                   <button type="button" className={styles.screenBack} onClick={() => setScreen(null)}>
                     <UIcon name="chevronRight" size={15} gold={false} style={{ transform: 'rotate(180deg)' }} />
@@ -801,7 +849,8 @@ export default function MobileChartsApp({
         onClose={closeSheet}
         tf={tf}
         onTf={handleTf}
-        customTfs={Array.isArray(cs?.header?.customTimeframes) ? cs.header.customTimeframes : []}
+        customTfs={customTfs}
+        onAddCustom={addCustomTf}
         className={sheetTheme}
       />
       <MobileChartTypeSheet
@@ -864,6 +913,17 @@ export default function MobileChartsApp({
         onOpenCompare={chartWidget && chartApiById ? () => setCompareOpen(true) : undefined}
         onOpenVersionHistory={versionHistoryAvailable ? onOpenVersionHistory : undefined}
         onOpenCompany={() => setSheet('company')}
+        onOpenReplay={chartWidget && phoneReplay.start ? () => setSheet('replay') : undefined}
+        replayActive={phoneReplay.active}
+        className={sheetTheme}
+      />
+      <MobileReplaySheet
+        open={sheet === 'replay'}
+        onClose={closeSheet}
+        active={phoneReplay.active}
+        cutoff={phoneReplay.cutoff}
+        onStart={phoneReplay.start}
+        onExit={phoneReplay.exit}
         className={sheetTheme}
       />
       <MobileCompanySheet

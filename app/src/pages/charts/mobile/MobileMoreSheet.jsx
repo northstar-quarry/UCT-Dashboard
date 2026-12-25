@@ -30,6 +30,8 @@ export default function MobileMoreSheet({
   onOpenCompare,           // P14b — the desktop Tools → Compare Symbols panel (row hidden when absent)
   onOpenVersionHistory,    // P14b — the board's version history (row hidden when absent / store dark)
   onOpenCompany,           // the desktop Company panel, full screen: earnings, financials, news (row hidden when absent)
+  onOpenReplay,            // ROUND-3 #7 (lane CH): bar replay, the desktop toolbar's Replay (row hidden when absent)
+  replayActive = false,    // a replay is running: the row says so
   className = '',
 }) {
   const { isFlagged, toggle: toggleFlag } = useFlagged()
@@ -128,6 +130,15 @@ export default function MobileMoreSheet({
             onClick={() => { haptics.tap(); onClose(); onOpenCompare() }}>
             <span className={styles.rowIcon}><UIcon name="graph" size={17} gold={false} /></span>
             <span className={styles.rowLabel}>Compare symbols</span>
+            <span className={styles.rowRight}><UIcon name="chevronRight" size={14} gold={false} /></span>
+          </button>
+        )}
+        {onOpenReplay && (
+          <button type="button" className={styles.row} aria-label="Bar replay" data-testid="mobile-open-replay"
+            onClick={() => { haptics.tap(); onClose(); onOpenReplay() }}>
+            <span className={styles.rowIcon}><UIcon name="play" size={16} gold={false} /></span>
+            <span className={styles.rowLabel}>Bar replay</span>
+            {replayActive && <span className={styles.rowSub}>on</span>}
             <span className={styles.rowRight}><UIcon name="chevronRight" size={14} gold={false} /></span>
           </button>
         )}

@@ -743,3 +743,80 @@ def test_router_and_prewarm_unaffected(tmp_path, monkeypatch):
     client = TestClient(app)
     r = client.get("/api/ticker-logo/HASLOGO")
     assert r.status_code == 200
+
+
+# ── A coin's logo is the coin's own (2026-12-24) ──────────────────────────────
+
+_COIN_URL = "https://coin-images.coingecko.com/coins/images/1/large/sui.png"
+
+
+def _coins(monkeypatch, table):
+    from api.services import crypto_markets
+    monkeypatch.setattr(crypto_markets, "ensure", lambda: None)
+    monkeypatch.setattr(crypto_markets, "info", lambda pair: table.get(pair))
+
+
+def test_a_matched_coin_takes_its_own_picture_before_any_ticker_source(tmp_path, monkeypatch):
+    _coins(monkeypatch, {"SUIUSD": {"image": _COIN_URL}})
+    asked = []
+    monkeypatch.setattr(tl, "_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(tl, "_url_bytes", lambda url: asked.append(url) or _png_bytes(250, 250))
+    assert tl.resolve_and_cache("SUIUSD")
+    assert asked == [_COIN_URL]
+    assert (tmp_path / "SUIUSD.source").read_text() == "coingecko"
+
+
+def test_a_stock_and_an_unmatched_coin_never_ask_for_a_coin_picture(monkeypatch):
+    _coins(monkeypatch, {"SUIUSD": {"image": _COIN_URL}})
+    assert tl._coin_image_url("NVDA") is None
+    assert tl._coin_image_url("ZZZUSD") is None
+    assert tl._coin_image_url("SUIUSD") == _COIN_URL
+
+
+def test_a_coin_picture_held_from_a_ticker_source_is_replaced_once(tmp_path, monkeypatch):
+    _coins(monkeypatch, {"SUIUSD": {"image": _COIN_URL}})
+    monkeypatch.setattr(tl, "_CACHE_DIR", str(tmp_path))
+    (tmp_path / "SUIUSD.png").write_bytes(_png_bytes(64, 64))
+    (tmp_path / "SUIUSD.source").write_text("fmp_image")
+    (tmp_path / "NVDA.png").write_bytes(_png_bytes(64, 64))
+    assert tl.coin_logo_stale("SUIUSD") is True
+    assert tl.coin_logo_stale("NVDA") is False
+    monkeypatch.setattr(tl, "_url_bytes", lambda url: _png_bytes(250, 250))
+    tl.resolve_and_cache("SUIUSD")
+    assert tl.coin_logo_stale("SUIUSD") is False
+    assert max(Image.open(tmp_path / "SUIUSD.png").size) == 250
+
+
+def test_a_failed_replacement_keeps_the_held_picture_and_the_route_never_pins_it(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from api.routers import ticker_logos as route
+    _coins(monkeypatch, {"SUIUSD": {"image": _COIN_URL}})
+    monkeypatch.setattr(tl, "_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(tl, "_coin_tried", {})
+    monkeypatch.setattr(tl, "_url_bytes", lambda url: None)
+    sched = []
+    monkeypatch.setattr(tl, "schedule_resolve", lambda s, **k: sched.append(s))
+    held = _png_bytes(64, 64)
+    (tmp_path / "SUIUSD.png").write_bytes(held)
+    app = FastAPI()
+    app.include_router(route.router)
+    c = TestClient(app)
+    first = c.get("/api/ticker-logo/SUIUSD")
+    assert first.content == tl.TRANSPARENT_PNG and first.headers["cache-control"] == "no-store" and sched == ["SUIUSD"]
+    tl.resolve_and_cache("SUIUSD")
+    again = c.get("/api/ticker-logo/SUIUSD")
+    assert again.content == held and again.headers["cache-control"] == "no-store"
+
+
+def test_a_miss_from_before_the_coin_picture_is_asked_again_once(tmp_path, monkeypatch):
+    _coins(monkeypatch, {"RENDERUSD": {"image": _COIN_URL}})
+    monkeypatch.setattr(tl, "_CACHE_DIR", str(tmp_path))
+    tl._write_miss("RENDERUSD", transient=False, failed=tl._SOURCE_NAMES)
+    tl._write_miss("ZZZZ", transient=False, failed=tl._SOURCE_NAMES)
+    asked = []
+    monkeypatch.setattr(tl, "_fetch_sources", lambda s, skip=frozenset(): asked.append(s) or (None, ()))
+    tl.resolve_and_cache("RENDERUSD")
+    tl.resolve_and_cache("RENDERUSD")
+    tl.resolve_and_cache("ZZZZ")
+    assert asked == ["RENDERUSD"]

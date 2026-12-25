@@ -1,10 +1,11 @@
-import { useState, useRef, useEffect, useLayoutEffect } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect, useContext } from 'react'
 import { useLongPressBinder } from '../../components/mobile/useLongPress'
 import MoreDoor from '../../components/mobile/MoreDoor'
 import { createPortal } from 'react-dom'
 import UIcon from '../../components/ui/UIcon'
 import { WIDGET_TAB_PICKER_TYPES, WIDGET_TAB_MENU_LABEL } from './widgetTabs'
 import { catalogMeta } from '../../widgets/registry'
+import { HostWidgetsContext } from './hostWidgets'
 import styles from './ChartsWorkspace.module.css'
 import Input from '../../components/ui/Input'
 import { nextGroup, isSuspendedGroup } from './colorGroups'
@@ -20,6 +21,8 @@ const SCROLL_NONE = Object.freeze({ over: false, atStart: true, atEnd: true })
 
 export default function WidgetHeader({
   label, color, onColorChange, onRemove, onPopOut, atBottom = false, style,
+  // Maximize (owner 2026-12-21): a chart widget can fill the whole board and go back, like a Multi Chart cell.
+  onMaximize = null, maximized = false,
   // Widget-level tabs: one slot can hold several widgets of different types.
   tabs = null,          // widgetTabList() — [{id, isMain, type, label}] (base first)
   activeIndex = 0,      // 0 = base tab, 1..N = extra tabs
@@ -49,6 +52,7 @@ export default function WidgetHeader({
   onHeaderDragStart,    // (floating) pointerdown on the grip → the panel begins dragging
 }) {
   const extraGroupsOn = useExtraGroupsEnabled()
+  const host = useContext(HostWidgetsContext)   // the page's own widget types, offered as tabs too (hostWidgets.js)
   // A stored E-H while the flag is off: kept, shown grey, and SAID — never a silent
   // fifth group (colorGroups.effectiveGroup).
   const suspended = isSuspendedGroup(color, extraGroupsOn)
@@ -371,15 +375,15 @@ export default function WidgetHeader({
           style={{ top: addPos.top, left: addPos.left }}
         >
           <div className={styles.addMenuGroupLabel}>Add a tab</div>
-          {WIDGET_TAB_PICKER_TYPES.map(t => (
+          {(host?.tabTypes || WIDGET_TAB_PICKER_TYPES).map(t => (
             <button
               key={t}
               type="button"
               className={styles.addMenuItem}
               onClick={() => { onAddTab(t); setAddOpen(false) }}
             >
-              <span className={styles.tbGlyph} aria-hidden="true"><UIcon name={catalogMeta(t).icon} size={15} /></span>
-              <span className={styles.tbLbl}>{WIDGET_TAB_MENU_LABEL[t] || t}</span>
+              <span className={styles.tbGlyph} aria-hidden="true"><UIcon name={(WIDGET_TAB_MENU_LABEL[t] ? null : host?.types[t]?.icon) || catalogMeta(t).icon} size={15} /></span>
+              <span className={styles.tbLbl}>{WIDGET_TAB_MENU_LABEL[t] || host?.types[t]?.label || t}</span>
             </button>
           ))}
         </div>,
@@ -411,6 +415,18 @@ export default function WidgetHeader({
         />
     )
   }
+  // Maximize / restore — the same expand / collapse icons as a Multi Chart cell.
+  const maximizeBtn = onMaximize ? (
+    <button
+      type="button"
+      className={styles.popOutBtn}
+      onClick={onMaximize}
+      data-guide="widget.maximize"
+      aria-pressed={maximized}
+      aria-label={maximized ? 'Restore board' : 'Maximize this chart'}
+      title={maximized ? 'Restore board: show every widget again' : 'Maximize this chart to fill the board'}
+    ><UIcon name={maximized ? 'collapse' : 'expand'} size={14} gold={false} /></button>
+  ) : null
   if (part === 'controls') {
     // Grid mode only (WidgetHost never integrates a floating widget). The group is
     // charts-no-drag, so the gaps between buttons can't start a widget drag.
@@ -435,8 +451,10 @@ export default function WidgetHeader({
             data-guide="widget.popOut"
             aria-label="Pop out widget"
             title="Open this widget in its own window you can drag to another monitor"
-          ><UIcon name="popOut" size={15} strokeWidth={1.9} gold={false} /></button>
+          ><UIcon name="newWindow" size={15} strokeWidth={1.9} gold={false} /></button>
         )}
+        {/* Owner 2026-12-23: maximize sits last before close, where a Multi Chart cell has it (far right). */}
+        {maximizeBtn}
         {onRemove && (
           <button
             type="button"
@@ -476,7 +494,7 @@ export default function WidgetHeader({
           data-guide="widget.popOut"
           aria-label="Pop out widget"
           title="Open this widget in its own window you can drag to another monitor"
-        >{iconic ? ico('popOut') : '⧉'}</button>
+        >{iconic ? ico('newWindow') : '⧉'}</button>
       )}
       {/* Floating: dock back to the grid. */}
       {floating && onDock && (
@@ -523,6 +541,7 @@ export default function WidgetHeader({
           owns exactly two widgets (the breadth drill modal, which closes as a unit)
           passes no onRemove and gets no dead ✕. Every /charts + mobile call site
           passes one, so nothing on the board loses its close button. */}
+      {maximizeBtn}
       {onRemove && (
         <button
           type="button"

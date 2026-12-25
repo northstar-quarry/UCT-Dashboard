@@ -590,11 +590,13 @@ describe('S4-2 — the arg-extreme tie: Pine names the NEWEST of a tie over ANY 
 
 describe('the runtime lane on its own path (a mutable value: no column to read)', () => {
   const rt = (src, bars = RDDT) => buildRuntimeIr(src, { bars, inputs: {}, pane: true, historyFromListing: true })
-  it('A3: a v5 `!=` over a comparison of a mutable value declines by name; v6 draws it', () => {
+  it('A3: a v5 `!=` over a comparison of a mutable value is `na` where the comparison is (engine 144); v6 draws it', () => {
     const body = ['float x = 0.0', 'x := close - open', 'plot((x > ta.sma(close, 5)) != false ? 1 : 2)']
     const v5 = rt(['//@version=5', 'indicator("e56 vm")', ...body].join('\n'), BARS)
-    expect(v5.ok).toBe(false)
-    expect(v5.refusal.guard).toBe(BOOL_NA_UNWITNESSED)
+    expect(v5.ok, v5.refusal && v5.refusal.message).toBe(true)
+    const { col } = runtimeRun(['//@version=5', 'indicator("e56 vm")', ...body.slice(0, 2), 'plot((x > ta.sma(close - open, 5)) != false ? 1 : 2)'].join('\n'), RDDT)
+    expect(col.slice(0, 4)).toEqual([2, 2, 2, 2]) // (`na != false` is `na`, false as a condition)
+    expect(col.slice(4)).toEqual(RDDT.map((b, i) => (b.c - b.o > RDDT.slice(Math.max(0, i - 4), i + 1).reduce((t, q) => t + q.c - q.o, 0) / 5 ? 1 : 2)).slice(4))
     expect(rt(['//@version=6', 'indicator("e56 vm")', ...body].join('\n'), BARS).ok).toBe(true)
   })
   it('S4-2: a window over a mutable (computed) source names the newest of a tie at v5 and v6', () => {
@@ -644,9 +646,8 @@ describe('finding 1 - no untracked bool reaches `== true/false` with the compari
     const src = '//@version=4\nstudy("r1")\nb = valuewhen(close > open, close > sma(close, 20), 0)\nplot(b == false ? 1 : 0)'
     const { col } = doorOn(src)
     for (let i = 0; i < 19; i++) expect(col[i], `bar ${i}`).toBe(0)
-    // the runtime lane computes `valuewhen` itself and cannot tell its `na` from false: it declines
-    const rt = runtimeRun(src)
-    expect(rt.err && rt.err.guard).toBe(BOOL_NA_UNWITNESSED)
+    // the runtime lane computes `valuewhen` itself, over a comparison that keeps its `na` (engine 144)
+    expect(runtimeRun(src).col).toEqual(col)
   })
   it('a v1 `bool` latch (`x = close > open ? true : nz(x[1], false)`) is TRACKED, never na, and served on every bar', () => {
     const { col, codes } = doorOn('study("r1")\nx = close > open ? true : nz(x[1], false)\nplot(x == true ? 1 : 0)')
@@ -702,16 +703,16 @@ describe('finding 1 - no untracked bool reaches `== true/false` with the compari
   })
 })
 
-describe('finding 2 - the runtime lane declines a mutable `bool` that can be `na` (it served 0 where the host withholds)', () => {
-  it('`bool up = false; up := close > ta.sma(close, 20); up != up[1]`: the door draws 0 on bars 0..20 (S1: `na`, false as a condition), the runtime declines', () => {
+describe('finding 2 - the runtime lane declines a mutable `bool` that can be `na` (it served 0 where the host withholds), and from the listing holds that `na` (engine 144, `hist-check-109`)', () => {
+  it('`bool up = false; up := close > ta.sma(close, 20); up != up[1]`: the door draws 0 on bars 0..20 (S1: `na`, false as a condition), and so does the runtime', () => {
     const src = '//@version=5\nindicator("r2")\nbool up = false\nup := close > ta.sma(close, 20)\nplot(up != up[1] ? 1 : 0)'
     const { col, codes } = doorOn(src)
     expect(codes).toEqual([])
     for (let i = 0; i <= 19; i++) expect(col[i], `bar ${i}`).toBe(0)
     expect(col.every((x) => Number.isFinite(x))).toBe(true)
-    const b = buildRuntimeIr(src, { bars: RDDT, inputs: {}, pane: true, historyFromListing: true })
-    expect(b.ok).toBe(false)
-    expect(b.refusal.guard).toBe(BOOL_NA_UNWITNESSED)
+    expect(runtimeRun(src).col).toEqual(col)
+    const off = buildRuntimeIr(src, { bars: RDDT, inputs: {}, pane: true, historyFromListing: false })
+    expect(off.ok ? null : off.refusal.guard).toBe(BOOL_NA_UNWITNESSED)
   })
   it('finding 6: a v5 `and` is never `na` on this lane (served)', () => {
     const body = ['float x = 0.0', 'x := close - open', 'b = x > 0 and close > 0', 'plot(b == true ? 1 : 0)']
@@ -749,11 +750,9 @@ describe('finding 2 - the runtime lane declines a mutable `bool` that can be `na
     if (r.ok) expect(runtimeRun(vm).col).toEqual(want)
     else expect(r.refusal.guard).toBe(BOOL_NA_UNWITNESSED)
   })
-  it('round 2: a comparison over a SLOT that can be `na` (`s := ta.sma(…)`, `up := close > s`) declines at `== false`', () => {
+  it('round 2: a comparison over a SLOT that can be `na` (`s := ta.sma(…)`, `up := close > s`) is `na` there at `== false`', () => {
     const src = '//@version=5\nindicator("r2d")\nfloat s = na\ns := ta.sma(close, 20)\nbool up = false\nup := close > s\nplot(up == false ? 1 : 0)'
-    const b = buildRuntimeIr(src, { bars: RDDT, inputs: {}, pane: true, historyFromListing: true })
-    expect(b.ok).toBe(false)
-    expect(b.refusal.guard).toBe(BOOL_NA_UNWITNESSED)
+    expect(runtimeRun(src).col).toEqual(RDDT.map((b, i) => (i >= 19 && b.c <= RDDT.slice(i - 19, i + 1).reduce((t, x) => t + x.c, 0) / 20 ? 1 : 0)))
   })
   it('finding 6: a variable whose every write is a bar price (`float h = na; h := high`) names the newest tie on this lane', () => {
     const src = '//@version=6\nindicator("r6")\nfloat h = na\nh := high\nplot(ta.highestbars(h, 11))'
@@ -765,13 +764,11 @@ describe('finding 2 - the runtime lane declines a mutable `bool` that can be `na
   // ⭐ round 2: `== true / false` is decided over every write of what it reads — declined where
   // a write is a comparison over a value that can be `na` (the VM holds that `na` as 0), served
   // (equal to the member door) where the `na` is a real one
-  it('round 2: `up := close > ta.sma(close, 20)` then `up == false` declines on this lane (it would draw 1 where the door draws 0)', () => {
+  it('round 2: `up := close > ta.sma(close, 20)` then `up == false` draws 0 there, as the door does', () => {
     const src = '//@version=5\nindicator("r2b")\nbool up = false\nup := close > ta.sma(close, 20)\nplot(up == false ? 1 : 0)'
     const { col } = doorOn(src)
     for (let i = 0; i < 19; i++) expect(col[i], `bar ${i}`).toBe(0)
-    const b = buildRuntimeIr(src, { bars: RDDT, inputs: {}, pane: true, historyFromListing: true })
-    expect(b.ok).toBe(false)
-    expect(b.refusal.guard).toBe(BOOL_NA_UNWITNESSED)
+    expect(runtimeRun(src).col).toEqual(col)
   })
   // ⭐ re-review #1265, 1: a pure subexpression lowers to ONE column, so a `bool` column over a
   // value that can be `na` meeting a never-`na` latch must be asked like a comparison is
@@ -789,13 +786,13 @@ describe('finding 2 - the runtime lane declines a mutable `bool` that can be `na
     const src = ['//@version=5', 'indicator("rr1")', ...LATCH, 'plot((close > ta.sma(close, 20)) != inPos ? 1 : 0)'].join('\n')
     const { col, served } = servedOrDeclined(src)
     for (let i = 0; i < 19; i++) expect(col[i], `bar ${i}`).toBe(0)
-    expect(served).toBeNull()
+    expect(served).not.toBeNull()
   })
-  it('re-review 1: the same through a history read of the column (`trendCol[1] == inPos`) declines or matches the door', () => {
+  it('re-review 1: the same through a history read of the column (`trendCol[1] == inPos`) matches the door', () => {
     const src = ['//@version=5', 'indicator("rr1b")', 'trendCol = close > ta.sma(close, 20)', ...LATCH, 'plot(trendCol[1] == inPos ? 1 : 0)'].join('\n')
     const { col, served } = servedOrDeclined(src)
     for (let i = 0; i < 20; i++) expect(col[i], `bar ${i}`).toBe(0)
-    expect(served).toBeNull()
+    expect(served).not.toBeNull()
   })
   it('re-review 1: a column known on every bar (`(close > open) != inPos`) is served, equal to the door', () => {
     const src = ['//@version=5', 'indicator("rr1c")', ...LATCH, 'plot((close > open) != inPos ? 1 : 0)'].join('\n')
@@ -897,6 +894,9 @@ describe('finding 5 - the withholding ENDS once the answer no longer depends on 
 describe('landing train 1 — the built-in `na(x)` is never `na` on the runtime lane', () => {
   const v5 = (lines) => ['//@version=5', 'indicator("train1 na")', ...lines].join('\n')
   const same = (a, b) => a.length === b.length && a.every((v, i) => Object.is(v, b[i]) || (Number.isNaN(v) && Number.isNaN(b[i])))
+  const mean20 = (i) => (i < 19 ? NaN : RDDT.slice(i - 19, i + 1).reduce((t, x) => t + x.c, 0) / 20)
+  /** `(close > ta.sma(close, 20)) != true`, where the average's first 19 bars make it `na`: false there. */
+  const notUp = RDDT.map((b, i) => (i >= 19 && !(b.c > mean20(i)) ? 1 : 0))
 
   it('`na(x) != true` and the RS Rating shape `ta.barssince(na(x) != true)` are served, equal to the host lane', () => {
     for (const body of ['plot(na(x) != true ? 1 : 0)', 'plot(na(x) == false ? 1 : 0)', 'plot(ta.barssince(na(x) != true))']) {
@@ -933,28 +933,28 @@ describe('landing train 1 — the built-in `na(x)` is never `na` on the runtime 
     const slot = runtimeRun(v5([...stepped, 'bool b = false', 'if close > 0', '    b := na(x)', 'plot(b != true ? 1 : 0)']))
     expect(slot.err ? slot.err.guard : 'OK').toBe('OK')
     expect(same(slot.col, site.col)).toBe(true)
-    // ⛔ CONTROL: another built-in in the same place is not cleared (`nz` of a `bool` the VM lost the `na` of)
+    // and `nz` of a `bool` that is `na` is false (engine 144: the VM holds that `na`)
     const viaNz = runtimeRun(v5(['y = ta.sma(close, 20)', 'bool c = false', 'if close > 0', '    c := close > y', 'bool b = false', 'if close > 0', '    b := nz(c)', 'plot(b != true ? 1 : 0)']))
-    expect(viaNz.err && viaNz.err.guard).toBe(BOOL_NA_UNWITNESSED)
+    expect(viaNz.col).toEqual(RDDT.map((b, i) => (b.c > mean20(i) ? 0 : 1)))
   })
 
-  it('⛔ CONTROL: a `bool` that CAN be `na` meeting a written `true` is still declined by name', () => {
+  it('⛔ CONTROL: a `bool` that CAN be `na` meeting a written `true` is `na` on those bars, never true (engine 144)', () => {
     // the slot rail above with ONE change: the write is a comparison over a value that can be `na`,
-    // which the VM holds as false where Pine holds `na`
+    // `na` where Pine holds `na`
     const rt = runtimeRun(v5(['x = ta.sma(close, 20)', 'bool b = false', 'if close > 0', '    b := close > x', 'plot(b != true ? 1 : 0)']))
-    expect(rt.err && rt.err.guard).toBe(BOOL_NA_UNWITNESSED)
+    expect(rt.col).toEqual(notUp)
     // …and so is a write that merely HOLDS an `na(…)` beside such a comparison
     const mixed = runtimeRun(v5(['x = ta.sma(close, 20)', 'bool b = false', 'if close > 0', '    b := (close > x) == na(x)', 'plot(b != true ? 1 : 0)']))
-    expect(mixed.err && mixed.err.guard).toBe(BOOL_NA_UNWITNESSED)
+    expect(mixed.col).toEqual(RDDT.map((b, i) => (i >= 19 && b.c > mean20(i) ? 1 : 0)))
   })
 
   it('⛔ CONTROL: a script\'s own function is not the built-in (it lowers to a call, never to `na`)', () => {
     // the same slot shape, the write a script function whose answer is a comparison that can be `na`
     const own = runtimeRun(v5(['isUp(v) => v > ta.sma(v, 20)', 'bool b = false', 'if close > 0', '    b := isUp(close)', 'plot(b != true ? 1 : 0)']))
-    expect(own.err ? own.err.guard : 'OK').not.toBe('OK')
+    expect(own.col).toEqual(notUp)
     // …and a script that names its own function `na` is never read as the built-in's never-`na` answer
     const shadow = runtimeRun(v5(['na(v) => v > ta.sma(v, 20)', 'bool b = false', 'if close > 0', '    b := na(close)', 'plot(b != true ? 1 : 0)']))
-    expect(shadow.err ? shadow.err.guard : 'OK').not.toBe('OK')
+    expect(shadow.col).toEqual(notUp)
   })
 
   it('the ORIGINAL RS Rating script keeps its run half (the acceptance rail of #1342, asked here of this rule)', async () => {

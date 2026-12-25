@@ -29,72 +29,15 @@
 // Deliberately NOT here: a chart's axis and crosshair labels (StockChart owns them, tick-aware), and dates
 // (`marketTime.js`). Pure, no React, no DOM; the Intl formatters are built once per shape.
 //
-// ⚡ KEEP IT SMALL. The ticker hub that imports this is in the entry chunk, which is in the Notebook's first open
-// (docs/notebook/perf-budgets.json, promotion-gating).
+// ⚡ The price / % / tone core lives in `quoteCore.js` (re-exported here): the ticker hub imports only that file, because
+// it is in the entry chunk, which is in the Notebook's first open (docs/notebook/perf-budgets.json, promotion-gating).
 
-import { ABSENT, LOCALE, TERMINAL_COMPACT_TIERS, formatCompact } from './presentationPrimitives'
+import { ABSENT, TERMINAL_COMPACT_TIERS, formatCompact } from './presentationPrimitives'
+import { MINUS, grouped, priceDigits, quoteChange, quoteNumber, quotePercent, quoteTone } from './quoteCore'
+
+export { MINUS, quoteChange, quoteNumber, quotePrice, quotePercent, quoteTone } from './quoteCore'
 
 export { ABSENT }
-
-/** The one minus sign a displayed quote uses (U+2212). */
-export const MINUS = '\u2212'
-
-/** The finite number in `v`, or null. A number, or a numeric string; nothing is coerced from null, '' or a boolean. */
-export function quoteNumber(v) {
-  if (typeof v === 'number') return Number.isFinite(v) ? v : null
-  if (typeof v !== 'string' || v.trim() === '') return null
-  const n = Number(v)
-  return Number.isFinite(n) ? n : null
-}
-
-/** The most decimals a price is ever written with (a coin under a trillionth of a dollar reads its last 12 places). */
-const MAX_DECIMALS = 12
-
-/** Decimals that show four significant digits of `a` (> 0, < 1): 0.4512 -> 4, 0.0045 -> 6, 0.000003612 -> 9. */
-function sigDecimals(a) {
-  return Math.min(MAX_DECIMALS, 3 - Math.floor(Math.log10(a)))
-}
-
-const numberFormats = new Map()
-function grouped(a, min, max, useGrouping = true) {
-  const key = `${min}:${max}:${useGrouping ? 1 : 0}`
-  let f = numberFormats.get(key)
-  if (!f) {
-    f = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: min, maximumFractionDigits: max, useGrouping })
-    numberFormats.set(key, f)
-  }
-  return f.format(a)
-}
-
-/** [min, max] fraction digits for a price of magnitude `a`. `decimals` (a caller's precision for $1 and up, e.g. a
- *  currency pair's 4) is also the floor under $1, where four significant digits may ask for more. */
-function priceDigits(a, decimals) {
-  if (decimals != null) return a > 0 && a < 1 ? [decimals, Math.max(decimals, sigDecimals(a))] : [decimals, decimals]
-  return a > 0 && a < 1 ? [2, Math.max(2, sigDecimals(a))] : [2, 2]
-}
-
-/** `body` (unsigned digits) with the sign of `n`; no sign at all when the digits are zero. */
-function withSign(n, body, { plus = false, prefix = '' } = {}) {
-  const zero = !/[1-9]/.test(body)
-  if (zero) return `${prefix}${body}`
-  if (n < 0) return `${MINUS}${prefix}${body}`
-  return `${plus ? '+' : ''}${prefix}${body}`
-}
-
-/**
- * A price: "1,234.56", "5.12", "0.4512", "0.0045"; "$1,234.56" with `dollar`.
- *
- * @param {*} v
- * @param {{dollar?: boolean, decimals?: number|null, absent?: *}} [options]
- *   `decimals`: the precision from $1 up (default 2), e.g. a currency pair's own (`cryptoPairs.pairPriceDigits`).
- */
-export function quotePrice(v, { dollar = false, decimals = null, absent = ABSENT } = {}) {
-  const n = quoteNumber(v)
-  if (n == null) return absent
-  const a = Math.abs(n)
-  const [min, max] = priceDigits(a, decimals)
-  return withSign(n, grouped(a, min, max), { prefix: dollar ? '$' : '' })
-}
 
 /**
  * A price as an EDITABLE value (an input's seed): plain digits, no grouping, no symbol, a hyphen for a negative, the
@@ -107,40 +50,6 @@ export function priceInput(v) {
   const [min, max] = priceDigits(a, null)
   const body = grouped(a, min, max, false)
   return n < 0 && /[1-9]/.test(body) ? `-${body}` : body
-}
-
-/**
- * A signed change in price: "+1.23", "−0.45", "0.00"; "+$1.23" with `dollar`.
- * Written to the PRICE's precision when the price is given (a $0.0045 stock's change reads "+0.0003", a $50 stock's
- * "+0.12"); without one, two decimals from 1 up and four significant digits below.
- *
- * @param {*} v
- * @param {{price?: *, dollar?: boolean, decimals?: number|null, absent?: *}} [options]
- */
-export function quoteChange(v, { price = null, dollar = false, decimals = null, absent = ABSENT } = {}) {
-  const n = quoteNumber(v)
-  if (n == null) return absent
-  const p = quoteNumber(price)
-  const [min, max] = priceDigits(p != null ? Math.abs(p) : Math.abs(n), decimals)
-  return withSign(n, grouped(Math.abs(n), min, max), { plus: true, prefix: dollar ? '$' : '' })
-}
-
-/** A signed percent, already in percent units (1.5 is "+1.50%"): "+1.23%", "−0.45%", "0.00%". */
-export function quotePercent(v, { decimals = 2, signed = true, absent = ABSENT } = {}) {
-  const n = quoteNumber(v)
-  if (n == null) return absent
-  return `${withSign(n, grouped(Math.abs(n), decimals, decimals), { plus: signed })}%`
-}
-
-/**
- * The colour a change reads in: 'up', 'down', 'flat' (it rounds to zero at the shown precision: grey, never green),
- * or 'none' (there is no value). Read off the same rounding `quotePercent` writes, so the two cannot disagree.
- */
-export function quoteTone(v, { decimals = 2 } = {}) {
-  const n = quoteNumber(v)
-  if (n == null) return 'none'
-  if (!/[1-9]/.test(grouped(Math.abs(n), decimals, decimals))) return 'flat'
-  return n > 0 ? 'up' : 'down'
 }
 
 /** The tone of text these helpers wrote ("+1.23" up, "−0.45" down, "0.00" flat, the absent glyph none), for a cell

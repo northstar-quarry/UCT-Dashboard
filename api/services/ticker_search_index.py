@@ -832,14 +832,111 @@ def status() -> dict:
 
 
 # ── Search ───────────────────────────────────────────────────────────────────
+# ── Search ranking (lane SR, 2026-12-23) ─────────────────────────────────────
+# Measured on production before this change (`/api/ticker-search`, limit 8):
+#   "BRKB" -> BRKU, BRKL (no BRK-B)        "BRK B" -> nothing      "^SPX" -> SPXUSD only
+#   "nvida", "amzon", "micrsoft" -> nothing (no typo tolerance)
+#   "appl" -> MAPPLNCT first, AAPL second (a symbol CONTAINING the text beat a company name STARTING with it)
+# Ranks, best first (a float, so a new tier slots in without renumbering):
+#   0 exact symbol · 0.5 the same symbol without its share-class separator (BRKB = BRK-B)
+#   1 symbol prefix · 2 a company-name word starts with the text, or every typed word starts a name word
+#   3 symbol contains · 4 name contains · 5 one or two typos away (only when nothing ranked 0-2 matched)
+# ⛔ An exact symbol still beats everything ("F" is Ford, "FORD" is Forward Industries), and liquidity still only
+# breaks ties INSIDE a rank (`_sort_key`).
+_SHARE_CLASS_SEP_RE = re.compile(r"^([A-Z]{1,5})[./ ]([A-Z]{1,2})$")
+_PREFIX_SIGIL_RE = re.compile(r"^[\^$]+(?=[A-Za-z0-9])")
+_WORD_SPLIT_RE = re.compile(r"[^a-z0-9]+")
+#: types a typo can resolve to: an index name or a theme is never a likely misspelling target
+_FUZZY_TYPES = frozenset({"stock", "etf", "index"})
+_FUZZY_MIN_LEN = 4
+_FUZZY_KEYS: dict = {"idx": None, "keys": None}
+
+
+def normalize_query(q: str) -> str:
+    """The search text as the ranking reads it: trimmed, a leading `$` (cashtag) or `^` (Yahoo index prefix) dropped,
+    and a share class written with a slash or a space (`BRK/B`, `BRK B`) spelled with the dot the alias rule reads."""
+    q = _PREFIX_SIGIL_RE.sub("", (q or "").strip())
+    m = _SHARE_CLASS_SEP_RE.match(q.upper())
+    if m:
+        return f"{m.group(1)}.{m.group(2)}"
+    return q
+
+
+def _osa_distance(a: str, b: str, cap: int) -> int:
+    """Optimal-string-alignment distance (insert, delete, substitute, swap two neighbours), or cap+1 once it is
+    certain to exceed `cap`. Strings here are short (a symbol, one name word)."""
+    la, lb = len(a), len(b)
+    if abs(la - lb) > cap:
+        return cap + 1
+    prev2 = None
+    prev = list(range(lb + 1))
+    for i in range(1, la + 1):
+        cur = [i] + [0] * lb
+        best = cur[0]
+        ca = a[i - 1]
+        for j in range(1, lb + 1):
+            cost = 0 if ca == b[j - 1] else 1
+            v = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+            if prev2 is not None and i > 1 and j > 1 and ca == b[j - 2] and a[i - 2] == b[j - 1]:
+                v = min(v, prev2[j - 2] + 1)
+            cur[j] = v
+            if v < best:
+                best = v
+        if best > cap:
+            return cap + 1
+        prev2, prev = prev, cur
+    return prev[lb]
+
+
+def _fuzzy_keys(idx: list) -> list:
+    """Per row: (row, lower-case symbol, the first two words of its name). Built once per index (the index list is
+    replaced, never mutated, on a rebuild)."""
+    with _LOCK:
+        if _FUZZY_KEYS["idx"] is idx:
+            return _FUZZY_KEYS["keys"]
+    keys = []
+    for r in idx:
+        if r.get("type") not in _FUZZY_TYPES:
+            continue
+        words = [w for w in _WORD_SPLIT_RE.split(r.get("name_lc") or "") if len(w) >= _FUZZY_MIN_LEN - 1][:2]
+        keys.append((r, r["sym"].lower(), words))
+    with _LOCK:
+        _FUZZY_KEYS.update({"idx": idx, "keys": keys})
+    return keys
+
+
+def _fuzzy_rank(ql: str, keys: list, types, hide, liq) -> list:
+    """Rows one typo away (two for a text of 7+ letters) from the typed text, by symbol or a leading name word. The
+    first letter must match: it is almost never the mistyped one, and it keeps this to a twenty-sixth of the index."""
+    if len(ql) < _FUZZY_MIN_LEN or not ql.isalnum():
+        return []
+    cap = 1 if len(ql) < 7 else 2
+    c0 = ql[0]
+    out = []
+    for r, sl, words in keys:
+        if types and r["type"] not in types:
+            continue
+        best = cap + 1
+        if sl[:1] == c0 and len(sl) >= _FUZZY_MIN_LEN - 1:
+            best = _osa_distance(ql, sl, cap)
+        for w in words:
+            if best == 0 or w[:1] != c0:
+                continue
+            d = _osa_distance(ql, w, cap)
+            if d < best:
+                best = d
+        if best <= cap and r["sym"] not in hide:
+            out.append(((5 + best / 10.0,) + _sort_key(5, r, liq)[1:], r))
+    return out
+
+
 def search(q: str, limit: int = 25, types: set | None = None) -> list[dict]:
-    """Rank rows across BOTH symbol and name. Buckets (best first):
-       0 exact symbol · 1 symbol prefix · 2 symbol contains · 3 name word-prefix
-       · 4 name contains. `types` (a set of 'stock'/'etf'/'index'/…) filters chips.
+    """Rank rows across BOTH symbol and name; the buckets are listed above `normalize_query`.
+    `types` (a set of 'stock'/'etf'/'index'/…) filters chips.
     Returns light row dicts {ticker, name, type, exchange, entity_id}. `entity_id`
     is `None` until Entity Master has an entity for this symbol (Checkpoint 6) —
     additive, safe for any caller that doesn't read it."""
-    q = (q or "").strip()
+    q = normalize_query(q)
     if not q:
         return []
     ql = q.lower()
@@ -850,11 +947,16 @@ def search(q: str, limit: int = 25, types: set | None = None) -> list[dict]:
     # `None` when the query doesn't match the share-class shape at all --
     # every branch below guards on that before using it.
     qa = _share_class_alias(qu)
+    # "BRKB": the share-class symbol typed with no separator (only a short, all-letter text can be one)
+    compact = qu if (3 <= len(qu) <= 7 and qu.isalpha()) else None
+    qtok = [t for t in _WORD_SPLIT_RE.split(ql) if t]
+    multi = len(qtok) > 1
     with _LOCK:
         idx = _INDEX
         liq = _LIQ
     hide = hidden()
     scored: list[tuple[tuple, dict]] = []
+    strong = 0
     for r in idx:
         if types and r["type"] not in types:
             continue
@@ -862,21 +964,29 @@ def search(q: str, limit: int = 25, types: set | None = None) -> list[dict]:
         rank = None
         if sym == qu or (qa and sym == qa):
             rank = 0
+        elif compact and "-" in sym and sym.replace("-", "") == compact:
+            rank = 0.5
         elif sym.startswith(qu) or (qa and sym.startswith(qa)):
             rank = 1
-        elif qu in sym or (qa and qa in sym):
-            rank = 2
         else:
             nlc = r["name_lc"]
-            if nlc:
-                if nlc.startswith(ql) or (" " + ql) in nlc:
-                    rank = 3
-                elif ql in nlc:
-                    rank = 4
+            if nlc and (nlc.startswith(ql) or (" " + ql) in nlc):
+                rank = 2
+            elif nlc and multi and all(any(w.startswith(t) for w in _WORD_SPLIT_RE.split(nlc)) for t in qtok):
+                rank = 2
+            elif qu in sym or (qa and qa in sym):
+                rank = 3
+            elif nlc and ql in nlc:
+                rank = 4
         if rank is not None and rank and sym in hide:
             continue    # a dead symbol is not suggested; typed exactly (rank 0) it still answers (direct entry)
         if rank is not None:
+            if rank <= 2:
+                strong += 1
             scored.append((_sort_key(rank, r, liq), r))
+    if not strong:
+        seen = {id(r) for _k, r in scored}
+        scored.extend(x for x in _fuzzy_rank(ql, _fuzzy_keys(idx), types, hide, liq) if id(x[1]) not in seen)
     scored.sort(key=lambda t: t[0])
     out = []
     for _key, r in scored[:limit]:

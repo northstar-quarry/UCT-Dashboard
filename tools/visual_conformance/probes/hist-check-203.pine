@@ -1,0 +1,46 @@
+//@version=6
+indicator("Hist Check 203", overlay = true, max_lines_count = 100, max_labels_count = 100, max_boxes_count = 100)
+type S
+    line ln
+    label lb
+    box bx
+    polyline pl
+    array<line> legs
+    int born
+var array<S> all = array.new<S>()
+wipe(S s) =>
+    if not na(s.pl)
+        s.pl.delete()
+        s.pl := na
+method clear(S s) =>
+    for l in s.legs
+        l.delete()
+    s.lb.delete()
+    s.bx.delete()
+if bar_index % 40 == 0
+    pts = array.from(chart.point.from_index(bar_index, low), chart.point.from_index(bar_index + 5, high), chart.point.from_index(bar_index + 9, low))
+    legs = array.from(line.new(bar_index, low, bar_index + 3, high), line.new(bar_index, high, bar_index + 3, low))
+    all.push(S.new(line.new(bar_index, close, bar_index + 10, close), label.new(bar_index, high, str.tostring(bar_index)), box.new(bar_index, high, bar_index + 8, low), polyline.new(pts), legs, bar_index))
+if all.size() > 5
+    S old = all.shift()
+    old.ln.delete()
+    wipe(old)
+    old.clear()
+for s in all
+    s.ln.set_x2(bar_index)
+    if bar_index - s.born == 60
+        s.lb.set_text("late " + str.tostring(s.born))
+    if bar_index - s.born > 100
+        s.bx.delete()
+        s.bx := na
+a1 = 0, a2 = 0
+if close > open
+    a1 := 1, a2 := 2
+plot(a1 + a2, "a two in a line", display = display.data_window)
+var tb = table.new(position.top_right, 2, 2)
+put(c, r, t) =>
+    tb.cell(c, r, t)
+if barstate.islast
+    put(0, 0, "A"), put(1, 0, "B"),
+         put(0, 1, "C"), put(1, 1, "D")
+plot(all.size(), "b kept", display = display.data_window)

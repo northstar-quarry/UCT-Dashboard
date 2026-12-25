@@ -90,7 +90,8 @@ const CASES = [
   ['box.new with bgcolor, without text_color', '    b = box.new(bar_index, x, bar_index + 1, x - 1, bgcolor = color.new(color.blue, 50))\n    x', /`box\.new` without `text_color`/, F.OBJECT_DEFAULTS],
   // ⚰️ 'table.cell without text_color' stood here until e93: a cell's unset text is `color.black` in v5 AND v6
   // (witnessed), so it is no longer a construct the versions draw differently (railed below: NOT held)
-  ['a const int division', '    int k = 5\n    x + k / 2', /division of two values that may be `const int`/, null],
+  ['a const int division over a name', '    int k = 5\n    x + k / 2', /division of two values that may be `const int`/, null],
+  ['a division of two written whole numbers', '    x + 34 / 60', /division of two values that may be `const int`/, F.LITERAL_DIVISION],
   ['a request', '    request.security(syminfo.tickerid, "D", x)', /`request\.security`/, null],
   ['na() of a value not shown to be a number', '    b = x > 0\n    na(b) ? 1.0 : x', /`na\(\)` of a value not shown to be a number/, F.BOOL_NA],
   ['history of a bool', '    b = x > 0\n    b[1] ? 1.0 : x', /history of the bool `b`/, F.BOOL_NA],
@@ -140,6 +141,16 @@ export kept(float x) =>
     c == #FFEB3B or c == #FF5252 ? 1.0 : 0.0
 `,
     uses: 'plot(il.teal(close))\nplot(il.kept(close))\n',
+  },
+  // `34 / 60`: 0 at v5, 0.5666… at v6 (read: `lib-v5-in-v6-rddt-1d-2026-11-16`, `riset`)
+  [F.LITERAL_DIVISION]: {
+    lib: `export whole(float x) => x + -34 / 60
+export kept(float x) =>
+    var float n = 0.0
+    n := n + 7 / 2
+    n + x * 0
+`,
+    uses: 'plot(il.whole(close))\nplot(il.kept(close))\n',
   },
   // `str.tostring` of a numeric literal: in full at v5, ten decimals at v6 (`pineTextFormat.js::literalTostringText`)
   [F.TOSTRING_LITERAL]: {
@@ -270,6 +281,14 @@ export kept(float x) =>
     var bool up = false
     up := x > 100
     up
+export blank(float x) =>
+    bool b = na
+    if x > 1000000
+        b := true
+    b
+export blanks(float x) =>
+    array<bool> a = array.new<bool>(1, na)
+    a
 `
 // the island at RUN time: collection rules the VM decides by version (`runtime/collections.js` / `maps.js`), each
 // reached from bar 7 on, so a stop has a bar to name
@@ -336,10 +355,11 @@ function hostRun(src) {
     .map((o) => Array.from(interpret(o.ast, BARS, {})))
   return { t, cols, why: t.refusal ? `${t.refusal.guard}: ${t.refusal.message}` : null }
 }
-function runtimeRun(src) {
+function runtimeRun(src, listing = false) {
   const b = buildRuntimeIr(src, { ...runtimeClockOpts(false), bars: BARS, inputs: {}, libraries: LIBS, libraryCrossVersion: ADMIT })
   if (!b.ok) return { b, cols: null, why: `${b.refusal.guard}: ${b.refusal.message}` }
-  const p = lowerIrProgram(b.ir)
+  // `listing`: the chart holds the symbol's first bar, where the run applies the version's `na`-is-false rule (as a member's does)
+  const p = lowerIrProgram(b.ir, listing ? { historyFromListing: true } : undefined)
   let outputs
   try {
     ({ outputs } = execute(p, { bars: N, series: SERIES, columns: p.columns, confirmed: true }))
@@ -426,14 +446,15 @@ describe('⭐⭐ a clean v5 library in a v6 script', () => {
 })
 
 describe('⭐⭐ the admission table (coordinator ruling 2026-11-16): only an admitted version links across versions', () => {
-  it('a clean v5 library that is NOT admitted is refused by name in both lanes, as the committed table leaves it', () => {
+  it('a clean v5 library that is NOT admitted is refused by name in both lanes', () => {
     const src = `${V6}${USES}`
-    expect(crossVersionAdmitted('tester/cleanlib/1')).toBe(false)
-    const t = translatePine(src, { libraries: LIBS, mode: 'host' })
+    const none = { admitServed: false, admit: [] }
+    expect(crossVersionAdmitted('tester/cleanlib/1', admissionTableOf(none))).toBe(false)
+    const t = translatePine(src, { libraries: LIBS, libraryCrossVersion: none, mode: 'host' })
     expect(t.ok).toBe(false)
     expect(t.refusal.guard).toBe(LIBRARY_VERSION)
     expect(t.refusal.message).toMatch(/only for a version graded against TradingView in v6 scripts/)
-    const b = buildRuntimeIr(src, { ...runtimeClockOpts(false), inputs: {}, libraries: LIBS })
+    const b = buildRuntimeIr(src, { ...runtimeClockOpts(false), inputs: {}, libraries: LIBS, libraryCrossVersion: none })
     expect(b.ok).toBe(false)
     expect(b.refusal.guard).toBe(LIBRARY_VERSION)
     // ⭐ CONTROL — the same library in a v5 script is the exact path and needs no admission
@@ -441,7 +462,7 @@ describe('⭐⭐ the admission table (coordinator ruling 2026-11-16): only an ad
   })
 
   it('the table fails closed: a document it cannot read admits nothing', () => {
-    for (const bad of [null, {}, { admit: 'x' }, { admit: [{}] }, { admit: [{ path: '' }] }, { admit: [{ path: 'a/b/1' }, 7] }]) {
+    for (const bad of [null, {}, { admit: 'x' }, { admit: [{}] }, { admit: [{ path: '' }] }, { admit: [{ path: 'a/b/1' }, 7] }, { admitServed: true }, { admitServed: 'yes', admit: [] }]) {
       expect(admissionTableOf(bad)).toBe(null)
       expect(crossVersionAdmitted('a/b/1', admissionTableOf(bad))).toBe(false)
     }
@@ -452,10 +473,17 @@ describe('⭐⭐ the admission table (coordinator ruling 2026-11-16): only an ad
     expect(t.refusal && t.refusal.guard).toBe(LIBRARY_VERSION)
   })
 
-  it('the committed table is readable and admits exactly its rows', () => {
-    const table = admissionTableOf(COMMITTED_ADMISSION)
-    expect(table).not.toBe(null)
-    for (const row of COMMITTED_ADMISSION.admit) expect(crossVersionAdmitted(row.path)).toBe(true)
+  it('⭐ (2026-12-23) the committed table admits every version a store serves, and a changed construct is still refused', () => {
+    expect(COMMITTED_ADMISSION.admitServed).toBe(true)
+    expect(crossVersionAdmitted('tester/cleanlib/1')).toBe(true)
+    const src = `${V6}${USES}`
+    expect(translatePine(src, { libraries: LIBS, mode: 'host' }).ok).toBe(true)
+    expect(buildRuntimeIr(src, { ...runtimeClockOpts(false), inputs: {}, libraries: LIBS }).ok).toBe(true)
+    // v5 cuts `5 / 2` to 2 and v6 answers 2.5: the page's engine, which reads one version, refuses by name
+    const lib = '//@version=5\nlibrary("cut")\nexport f(float x) =>\n    x * (5 / 2)\n'
+    const t = translatePine(`${V6}import tester/cut/1 as c\nplot(c.f(close))\n`, { libraries: fixtureLibraries({ 'tester/cut/1': { path: 'tester/cut/1', licence: 'MPL-2.0', attribution: 'cut (test fixture)', source: lib } }), mode: 'host' })
+    expect(t.ok).toBe(false)
+    expect(t.refusal.guard).toBe(LIBRARY_VERSION)
   })
 })
 
@@ -672,36 +700,43 @@ describe('⭐⭐ the version island, family by family: a v5 library in a v6 scri
   }
 })
 
-// ─── ⭐⭐ THE ISLAND'S ONE BOUNDARY (design section 2.6): a v5 function handing v6 code a bool that can be `na` ─────────
-// Pine v6 holds no `na` bool, and no capture shows what TradingView hands a v6 caller for a v5 one (`false`, or the
-// `na` kept): capture row LV6. Until it lands the call is refused BY NAME, on both lanes and on both of the runtime
-// lane's paths (the columnar resolver's inlining and the run's own call). `and` / `or` / `not` are never `na` at v5
-// (F2, Q-NL) and cross. The same calls in a v5 script are no boundary.
-describe('⭐⭐ the version island\'s boundary: a v5 function handing v6 code a bool that can be `na` is refused at the call', () => {
+// ─── ⭐⭐ ENGINE 135 — THE ISLAND'S ONE BOUNDARY: a v5 function handing v6 code a bool (capture row LV6) ───────────────
+// Read on TradingView, NYSE:RDDT 1D (`hist-check-25`, `hist-check-26`): a v5 library's comparison with an `na` side reaches
+// v6 code as a plain `false`; a bool that truly is `na` stays `na` there: false as a test, true under `not`, equal to nothing
+// (`== false`, `!= true` and `==` another blank all false), and printed `NaN`. ⚰️ Refused by name until it was read. The host
+// lane still refuses it by that name; the run answers.
+describe('⭐⭐ the version island\'s boundary: a v5 function hands v6 code a bool that can be `na`', () => {
   const imp = 'import tester/islandboundary/1 as ib\n'
-  const LV6 = /library function that hands this v6 script a .*can be `na` in Pine v5.*\(LV6\)/
-  for (const [name, use, hostSaysBoundary, v5Draws] of [
-    ['a comparison of its parameters (the columnar path)', 'plot(ib.above(close, ta.sma(close, 5)) ? 1 : 0)\n', true, true],
-    // in a v5 script `na()` of such a bool is refused by its own (pre-island) name, never as the boundary
-    ['a comparison read by `na()`', 'plot(na(ib.above(close, ta.sma(close, 5))) ? 1 : 0)\n', true, false],
-    // the host lane may refuse this one by another name first (a `var` in a function)
-    ['a `bool` variable (the run\'s own call)', 'plot(ib.kept(close) ? 1 : 0)\n', false, true],
-  ]) {
-    it(`${name}: refused by name in a v6 script, both lanes; served in a v5 script`, () => {
-      const r = runtimeRun(`${V6}${imp}${use}`)
-      expect(r.cols, 'the runtime lane drew a v5 na bool in v6 code').toBe(null)
-      expect(r.b.refusal.guard).toBe(LIBRARY_VERSION)
-      expect(r.b.refusal.message).toMatch(LV6)
-      expect(r.b.refusal.line).toBe(4)
-      const t = translatePine(`${V6}${imp}${use}`, { libraries: LIBS, libraryCrossVersion: ADMIT, mode: 'host' })
-      expect(t.ok).toBe(false)
-      if (hostSaysBoundary) expect(t.refusal.message).toMatch(LV6)
-      // CONTROL: in a v5 script there is no boundary
-      const v5 = runtimeRun(`${V5}${imp}${use}`)
-      if (v5Draws) expect(v5.cols, v5.why).not.toBe(null)
-      else expect(v5.b.refusal && v5.b.refusal.guard).not.toBe(LIBRARY_VERSION)
-    })
-  }
+  const rows = (make) => `${V6}${imp}${make}`
+    + 'plot(b ? 1 : 0)\nplot(not b ? 1 : 0)\nplot(b == false ? 1 : 0)\nplot(b != true ? 1 : 0)\nplot(str.length(str.tostring(b)))\nplot(b == b[1] ? 1 : 0)\n'
+  const at = (cols, bar) => cols.slice(0, 5).map((c) => c[bar])
+  it('a comparison with an `na` side is a plain `false` (the columnar path, by name and inside an array)', () => {
+    for (const make of ['b = ib.above(close, ta.sma(close, 5))\n', 'a = array.new<bool>()\na.push(ib.above(close, ta.sma(close, 5)))\nb = a.get(0)\n']) {
+      const r = runtimeRun(rows(make), true)
+      expect(r.cols, r.why).not.toBe(null)
+      for (const bar of [0, 1, 2, 3]) expect(at(r.cols, bar), `${make} bar ${bar}`).toEqual([0, 1, 1, 1, 5])
+      // CONTROL: past the warm-up both answers occur
+      expect(new Set(r.cols[0].slice(4))).toEqual(new Set([0, 1]))
+    }
+    const t = translatePine(rows('b = ib.above(close, ta.sma(close, 5))\n'), { libraries: LIBS, libraryCrossVersion: ADMIT, mode: 'host' })
+    expect(t.ok).toBe(false)
+    expect(t.refusal.message).toMatch(/library function that hands this v6 script a .*can be `na` in Pine v5.*\(LV6\)/)
+  })
+  it('a bool that is `na` stays `na`: false as a test, equal to nothing, printed `NaN`', () => {
+    for (const make of ['b = ib.blank(close)\n', 'a = ib.blanks(close)\nb = a.get(0)\n', 'a = array.new<bool>()\na.push(ib.blank(close))\nb = a.get(0)\n']) {
+      const r = runtimeRun(rows(make), true)
+      expect(r.cols, r.why).not.toBe(null)
+      for (const bar of [0, 7, 30]) expect(at(r.cols, bar), `${make} bar ${bar}`).toEqual([0, 1, 0, 0, 3])
+      expect(r.cols[5].slice(1).every((x) => x === 0), 'a blank equals another blank').toBe(true)
+    }
+  })
+  it('a `bool` variable of the library (the run\'s own call) is the v5 script\'s value', () => {
+    const use = 'plot(ib.kept(close) ? 1 : 0)\n'
+    const r = runtimeRun(`${V6}${imp}${use}`)
+    expect(r.cols, r.why).not.toBe(null)
+    expect(new Set(r.cols[0])).toEqual(new Set([0, 1]))
+    expectSameColumns(r, runtimeRun(`${V5}${imp}${use}`))
+  })
 
   it('`and` / `or` crosses: never `na` at v5, so it is served and equals the v5 script', () => {
     const use = 'plot(ib.both(close, open) ? 1 : 0)\n'
@@ -715,8 +750,8 @@ describe('⭐⭐ the version island\'s boundary: a v5 function handing v6 code a
 // The run's own rules (`boolNaOnThisLane`, the `na()` read, an unmatched bool block) and the columnar resolver's
 // (`condition`, `boolNaOperator`, `na()`) read the version at the token. Where a v5 script refuses a bool that can be
 // `na` by name, the island refuses it by the same name; where it draws, the island draws the same picture (the family
-// rail above). Every way such a bool could reach the v6 script is refused at the call (LV6).
-describe('⭐⭐ island PR 2: a v5 library\'s bools are judged under v5, and a v5 `na` bool never reaches v6 code', () => {
+// rail above). What such a bool is once v6 code holds it is the describe above (engine 135).
+describe('⭐⭐ island PR 2: a v5 library\'s bools are judged under v5', () => {
   const imp = 'import tester/islandpr2/1 as p2\n'
   const pasted = PR2.split('\n').slice(3).join('\n').replace(/^export /gm, '')
   // a refusal inside a library names the library line; the island's adds the version it was judged under
@@ -773,20 +808,16 @@ describe('⭐⭐ island PR 2: a v5 library\'s bools are judged under v5, and a v
     })
   }
 
-  for (const [name, use, phrase] of [
-    ['a `bool` array handed back', 'a = p2.flags(close)\nplot(array.size(a))\n', /a collection or record that can hold a `bool`/],
-    ['an element of a `bool` array', 'plot(p2.firstflag(close) ? 1 : 0)\n', /a value read from a collection that can hold a `bool`/],
-    ['a `bool` array the script shares with it', 'var b = array.new<bool>(0)\nplot(p2.fill(b, close))\n', /the `out` it shares with this script, a collection or record that can hold a `bool`/],
-    ['a record\'s `bool` field', 'plot(p2.flagfield(close) ? 1 : 0)\n', /a record field that can hold a `bool`/],
+  for (const [name, use] of [
+    ['a `bool` array handed back', 'a = p2.flags(close)\nplot(array.get(a, 0) ? 1 : 0)\n'],
+    ['an element of a `bool` array', 'plot(p2.firstflag(close) ? 1 : 0)\n'],
+    ['a `bool` array the script shares with it', 'var b = array.new<bool>(0)\nplot(p2.fill(b, close))\nplot(array.get(b, 0) ? 1 : 0)\n'],
+    ['a record\'s `bool` field', 'plot(p2.flagfield(close) ? 1 : 0)\n'],
   ]) {
-    it(`⛔ the boundary: ${name} is refused at the call by name (LV6); served in a v5 script`, () => {
+    it(`${name} reaches the v6 script with the v5 script's values (engine 135)`, () => {
       const r = runtimeRun(`${V6}${imp}${use}`)
-      expect(r.cols, 'a v5 bool that can be na reached v6 code').toBe(null)
-      expect(r.b.refusal.guard).toBe(LIBRARY_VERSION)
-      expect(r.b.refusal.message).toMatch(phrase)
-      expect(r.b.refusal.message).toMatch(/\(LV6\)/)
-      const v5 = runtimeRun(`${V5}${imp}${use}`)
-      expect(v5.b.refusal && v5.b.refusal.guard, v5.why).not.toBe(LIBRARY_VERSION)
+      expect(r.cols, r.why).not.toBe(null)
+      expectSameColumns(r, runtimeRun(`${V5}${imp}${use}`))
     })
   }
   it('CONTROL: a `float` array the script shares with it crosses (no bool in it) and equals the v5 script', () => {
@@ -900,13 +931,14 @@ describe('⭐⭐ the version island at run time: a v5 library\'s collection op i
     expect(pasted.cols[0].slice(7)).toEqual(BARS.slice(7).map((b) => b.c))
   })
 
-  it('an `na` index stops as the v5 script stops; pasted into the v6 script it reads `na`', () => {
-    const use = 'plot(ir.naindex(close))\n'
-    expectSameStop(runStop(`${V6}${imp}${use}`), runStop(`${V5}${imp}${use}`), /array\.get: index NaN is outside an array of 2/)
-    const pasted = runStop(`${V6}${pastedLib}plot(naindex(close))\n`)
-    expect(pasted.stop, pasted.why || (pasted.stop && pasted.stop.message)).toBe(null)
-    expect(pasted.cols[0].slice(0, 7).every((x) => x === 10)).toBe(true)
-    expect(pasted.cols[0].slice(7).every((x) => Number.isNaN(x))).toBe(true)
+  // ⚰️ (2026-12-23) the v5 script was held to stop there; TradingView reads `na` in v5 as in v6 (`hist-check-90`, `-110`)
+  it('an `na` index reads `na` in the island, in the v5 script and pasted into the v6 script', () => {
+    for (const src of [`${V6}${imp}plot(ir.naindex(close))\n`, `${V5}${imp}plot(ir.naindex(close))\n`, `${V6}${pastedLib}plot(naindex(close))\n`]) {
+      const got = runStop(src)
+      expect(got.stop, got.why || (got.stop && got.stop.message)).toBe(null)
+      expect(got.cols[0].slice(0, 7).every((x) => x === 10)).toBe(true)
+      expect(got.cols[0].slice(7).every((x) => Number.isNaN(x))).toBe(true)
+    }
   })
 
   it('`array.some`, a v6 member, stops in v5 library code as in a v5 script; pasted into the v6 script it answers', () => {
@@ -928,11 +960,10 @@ describe('⭐⭐ the version island at run time: a v5 library\'s collection op i
     // ⚰️ island step 2 stopped here by its own name until the island read its bools under v5
     expect(island.stop, island.why || (island.stop && island.stop.message)).toBe(null)
     expect(island.cols).toEqual(v5.cols)
-    // ⛔ the `na` never leaves the island: the bool itself handed to v6 code is refused at the call (LV6)
-    const out = runStop(`${V6}${imp}plot(ir.boolkeyout(close) ? 1 : 0)\n`)
-    expect(out.cols).toBe(null)
-    expect(out.b.refusal.guard).toBe(LIBRARY_VERSION)
-    expect(out.b.refusal.message).toMatch(/hands this v6 script a value read from a collection that can hold a `bool`.*\(LV6\)/)
+    // ⭐ engine 135: handed to v6 code, the blank bool of the missing key is false as a test (`hist-check-26`)
+    const out = runtimeRun(`${V6}${imp}plot(ir.boolkeyout(close) ? 1 : 0)\n`, true)
+    expect(out.cols, out.why).not.toBe(null)
+    expect(out.cols[0].slice(7).every((x) => x === 0), String(out.cols[0])).toBe(true)
     // CONTROL: v6 rules over the same code stop by W6-K1, a different sentence
     const pasted = runStop(`${V6}${pastedLib}plot(boolkey(close))\n`)
     expect(pasted.cols).toBe(null)

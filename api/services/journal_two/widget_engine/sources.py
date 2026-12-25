@@ -414,10 +414,18 @@ def _regime_choices() -> list[tuple[str, str]]:
     return list(regime_words().items())
 
 
+def _regime_label(v: Any) -> str:
+    """A trade's stored regime id in the member's word ("amber" reads "Yellow"), as the choices above say it."""
+    from api.services.journal_two.regime import regime_words
+    return regime_words().get(v, str(v))
+
+
 CLOSED_FIELDS: dict[str, Field] = {f.key: f for f in [
     _f("day", "Day", "day", sql=_DAY, split=True, hour_key="hour_et"),
     _f("hour_et", "ET hour", "number", sql="t.hour_et", split=True, fmt=_hour_label,
        missing="no time"),
+    # hour_et is stamped from the EXIT. "When do I enter well" is the other question, so it has its own field.
+    _f("entry_hour_et", "ET hour of entry", "number", split=True, fmt=_hour_label, missing="no time"),
     _f("weekday", "Weekday", "enum", sql=_T_WEEKDAY, py=lambda r: _weekday(r.get("day")),
        split=True, bucket=WEEKDAYS),
     _f("month", "Month", "enum", sql="substr(" + _DAY + ", 1, 7)",
@@ -439,7 +447,7 @@ CLOSED_FIELDS: dict[str, Field] = {f.key: f for f in [
     _f("shares", "Shares", "number", sql="t.shares"),
     _f("size_quartile", "Size quartile", "enum", split=True, bucket=QUARTILES),
     _f("regime", "Regime at entry", "enum", sql="t.regime", split=True,
-       none_label="No regime recorded", choices=_regime_choices),
+       none_label="No regime", choices=_regime_choices, fmt=_regime_label),
     _f("mistake", "Mistake", "tag", sql="t.mistake_tags", py=lambda r: r.get("mistake"),
        split=True, none_label="No mistake tagged"),
     _f("emotion", "Emotion", "tag", sql="t.emotion_tags", py=lambda r: r.get("emotion"),
@@ -494,6 +502,7 @@ def _closed_rows(conn: sqlite3.Connection, user_id: str, raw: list[dict]) -> lis
             "id": _sort_key(r.get("exit_date"), n - i),
             "day": r.get("day"),
             "hour_et": _num(r.get("hour_et")),
+            "entry_hour_et": timeutil.compute_hour_et(r.get("entry_date")),
             "symbol": r.get("symbol"),
             "side": r.get("side"),
             "setup": r.get("setup") or None,

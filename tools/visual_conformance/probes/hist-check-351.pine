@@ -1,0 +1,37 @@
+//@version=6
+indicator("Hist Check 351")
+// what the symbol and the bar number are inside a function requested for another symbol
+other = input.symbol("NASDAQ:AAPL", "Symbol")
+sameName() =>
+    syminfo.ticker == "AAPL" ? 1 : 0
+sameId() =>
+    syminfo.tickerid == "NASDAQ:AAPL" ? 1 : 0
+sameKind() =>
+    syminfo.type == "stock" ? 1 : 0
+tick() =>
+    syminfo.mintick
+number() =>
+    bar_index
+newest() =>
+    last_bar_index
+branch() =>
+    syminfo.ticker == "AAPL" ? close : open
+plot(request.security(other, "D", sameName()), "sameName D", display = display.data_window)
+plot(request.security(other, "D", sameId()), "sameId D", display = display.data_window)
+plot(request.security(other, "D", sameKind()), "sameKind D", display = display.data_window)
+plot(request.security(other, "D", tick()), "tick D", display = display.data_window)
+plot(request.security(other, "D", number()), "number D", display = display.data_window)
+plot(request.security(other, "D", newest()), "newest D", display = display.data_window)
+plot(request.security(other, "D", branch()), "branch D", display = display.data_window)
+plot(request.security(other, "W", sameName()), "sameName W", display = display.data_window)
+plot(request.security(other, "W", sameId()), "sameId W", display = display.data_window)
+plot(request.security(other, "W", sameKind()), "sameKind W", display = display.data_window)
+plot(request.security(other, "W", tick()), "tick W", display = display.data_window)
+plot(request.security(other, "W", number()), "number W", display = display.data_window)
+plot(request.security(other, "W", newest()), "newest W", display = display.data_window)
+plot(request.security(other, "W", branch()), "branch W", display = display.data_window)
+plot(request.security(other, "D", syminfo.ticker == "AAPL" ? 1 : 0), "name direct", display = display.data_window)
+plot(syminfo.ticker == "AAPL" ? 1 : 0, "chart name", display = display.data_window)
+plot(request.security(other, "D", close), "other close", display = display.data_window)
+plot(request.security(other, "D", open), "other open", display = display.data_window)
+plot(bar_index, "chart number", display = display.data_window)

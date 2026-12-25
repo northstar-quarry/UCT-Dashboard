@@ -46,7 +46,7 @@ import {
   MAX_INLINE_DEPTH, INLINE_SUFFIX, readFunctionDefs, objectCollections, drawingFunctions,
   historyReason, pureFunctions, chartSeriesFor, bodyNames, bindArgs, rewriteBody, foldTextRuns, splitArgs, definitionHeader, callsAny,
   callsMethodAny, bodyEffects, methodHead, isBuiltinMethodName, splitCommaStatements,
-  barInvariantNames, guardIsBarInvariant, guardIsLastBarOnly, oneExecutionBody, callOwnedSeriesFor,
+  barInvariantNames, guardIsBarInvariant, guardIsLastBarOnly, guardHoldsToTheLastBar, someBarsTokens, oneExecutionBody, callOwnedSeriesFor,
   oneExecutionTokens, taCallIn, historyCallIn, callHistoryFunctions, getterScalars, stateScalarCandidates, isBareGetterAt, isGetterValueAt, literalInit, isMutator,
   collectionFamilies, familyOfCollection, ELEMENT_METHODS,
 } from './objectFnInline.js'
@@ -527,6 +527,8 @@ export function collectObjectOps(stmts, h) {
   const historyFns = new Set([...callHistoryFunctions(fnDefs, h, callOwned)].filter((n) => !drawing.has(n)))
   /** Top-level names fixed for the whole run — see `barInvariantNames`. */
   const invariantNames = barInvariantNames(stmts, h)
+  /** Do these conditions, each read as it stands or negated, leave out bars before the last (engine 139, `someBarsTokens`)? */
+  const variesAbove = (conds, negated = true) => conds.some((c) => !guardIsBarInvariant(c, invariantNames) && (negated || !guardHoldsToTheLastBar(c, invariantNames)))
   /** ⭐ C14 — names that hold a number read off a drawing (`getterScalars`). */
   const scalars = getterScalars(stmts, h)
   /** ⭐ (2026-12-08, census `pine:state`) — `var` numbers a drawing may read from the object
@@ -969,6 +971,8 @@ export function collectObjectOps(stmts, h) {
           && guards.some((g) => !g.negate && guardIsLastBarOnly(g.toks))) {
         t = oneExecutionTokens(t, h, { flagRest: true, historyFns, chart: chartSeries, fnDefs, callOwned }).toks
         noteOnceLines(st)
+      } else if ((inLoop || loopIds.length || guards.some((g) => variesAbove([g.toks], !!g.negate))) && !definitionHeader(t, h)) {
+        t = someBarsTokens(t, historyFns)
       }
       // ⭐ O1 (step 67) — a getter read through a local (`top = box.get_top(b)` …
       // `if x > top`) is the getter read at the `if` while nothing in between can
@@ -1130,7 +1134,7 @@ export function collectObjectOps(stmts, h) {
             walk([arm], [...armGuards, { toks: [], negate: false, locals: localScope }], inLoop, localScope)
             continue
           }
-          const match = ah.slice(0, at)
+          const match = variesAbove(prior) ? someBarsTokens(ah.slice(0, at), historyFns) : ah.slice(0, at)
           let g = armGuards
           if (at > 0) {
             const cond = subject.length
@@ -1199,7 +1203,7 @@ export function collectObjectOps(stmts, h) {
         const next = [...guards]
         for (const c of prevIfConds) next.push({ toks: c, negate: true, locals: prevIfLocals })
         if (isElseIf) {
-          const cond = t.slice(2)
+          const cond = variesAbove(prevIfConds) ? someBarsTokens(t.slice(2), historyFns) : t.slice(2)
           prevIfConds = [...prevIfConds, cond]
           next.push({ toks: cond, negate: false, locals: prevIfLocals })
         }

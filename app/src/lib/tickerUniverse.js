@@ -35,7 +35,8 @@ let _common = null       // the common shares beyond it (sorted), or null
 // (2026-12-06, typed trace on production: DJSZ, KIXTR, OHACU... nothing asked before Enter, first bars 70-190 ms after it)
 // EVERY OTHER SYMBOL OF THE SEARCH INDEX (units, warrants, rights, preferreds, funds: the common-shares answer's `other`).
 // KNOWN at the keystroke (isKnownTicker), so their typed warm leaves on the last key like a stock's; never a completion
-// (a prefix still completes to shares and ETFs only, as before).
+// (a prefix still completes to shares and ETFs only, as before). (2026-12-23) The EXACT text is listed (rankedCompletions),
+// so the device lane reads it at the keystroke like a share (`exactOther`: never the visible list).
 let _other = null
 let _commonLoading = null
 let _commonAt = 0
@@ -193,10 +194,19 @@ export function ensureTickerUniverse({ fetchImpl } = {}) {
   return _loading
 }
 
-/** Is `text` a ticker of the universe? true / false, or null while no list is held (the caller decides as before). */
+// ⭐⭐ (2026-12-23, owner: every crypto chart under 100 ms) A COIN'S PAIR IS A NAME TOO. The lists are stocks and funds, so a
+// typed BTCUSD was "no ticker": nothing was asked before Enter, and every coin's first chart waited out the whole trip
+// (82 ms of network under a 3 ms answer). Its shape says it whole (lib/cryptoPairs isPairShaped, restated so this module
+// pulls in no price reader): no list needed, and none of its prefixes match.
+const PAIR = /^[A-Z0-9]{2,20}USD$/
+
+/** Is `text` a ticker of the universe, or a coin's pair? true / false, or null while no list is held (the caller decides as
+ *  before). */
 export function isKnownTicker(text) {
+  const t = String(text || '').trim().toUpperCase()
+  if (PAIR.test(t)) return true
   if (!_set) return null
-  return _set.has(String(text || '').trim().toUpperCase())
+  return _set.has(t)
 }
 
 /**
@@ -245,8 +255,17 @@ export function hasLongerCompletion(text) {
  *   popularity (`pop`, 1 = busiest) > shorter > A-Z.
  * [] while no list is held, for empty text, or when nothing starts with it. `exclude`: a symbol never returned (the one
  * the chart already shows).
+ * ⭐ (2026-12-23, typed gap T2: all 7 slow normal-PC typed rows for units, warrants, rights and preferreds, APLMW, PTORU,
+ * HSCSW, IDACU, SCIIU, CRANU, BIDWR, were painted by the intent lane, never the device lane) ...AND THE TEXT ITSELF WHEN IT IS
+ * ONE OF THE INDEX'S OTHER SYMBOLS (`_other`: known since 2026-12-06, never a completion). The device lane (chart/typedLocal
+ * typedLocalList) and the candidate pool (SymbolSearch) list only what this returns, so a typed IDACU read nothing from the
+ * device at its keystroke and named no hidden layer: the switch waited for the intent lane's server answer. Only the EXACT
+ * text: a prefix still completes to shares and ETFs alone (KIX never becomes KIXTR). The test is one lookup in `_set`
+ * (built once when a list is adopted, `_rebuild`), never a list built on the keystroke. ONLY FOR A CALLER THAT ASKS
+ * (`exactOther: true`, review of #6108): the visible suggestion list (chart/localSuggestions) keeps its rows as before
+ * ("Go to IDACU", then the server's answer).
  */
-export function rankedCompletions(prefix, k = 3, { score = null, exclude = null } = {}) {
+export function rankedCompletions(prefix, k = 3, { score = null, exclude = null, exactOther = false } = {}) {
   if (!_list || !(k > 0)) return []
   const p = String(prefix || '').trim().toUpperCase()
   if (!p) return []
@@ -254,6 +273,8 @@ export function rankedCompletions(prefix, k = 3, { score = null, exclude = null 
   let lo = 0, hi = _list.length
   while (lo < hi) { const mid = (lo + hi) >> 1; if (_list[mid] < p) lo = mid + 1; else hi = mid }
   const rows = []
+  // `_set` is the readers' list and `_other` together: held there and not at `lo` means `_other` alone holds it
+  if (exactOther === true && p !== ex && _list[lo] !== p && isKnownTicker(p)) rows.push({ s: p, exact: true, sc: 0, pop: Infinity })
   for (let i = lo; i < _list.length && _list[i].startsWith(p); i++) {
     const s = _list[i]
     if (s === ex) continue

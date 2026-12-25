@@ -1,0 +1,19 @@
+//@version=6
+indicator("Hist Check 269", overlay=true)
+type S
+    array<label> tags
+    box one = na
+var array<line> held = array.new<line>()
+var S s = S.new(array.new<label>())
+var array<S> recs = array.new<S>()
+if bar_index < 130
+    held.push(line.new(bar_index, low, bar_index, high))
+    s.tags.push(label.new(bar_index, high, str.tostring(bar_index)))
+    recs.push(S.new(array.new<label>(), box.new(bar_index, high, bar_index + 1, low)))
+plot(held.size(), "lines held")
+plot(s.tags.size(), "labels held")
+plot(recs.size(), "boxes held")
+plot(line.all.size(), "lines alive")
+plot(label.all.size(), "labels alive")
+plot(box.all.size(), "boxes alive")
+plot(held.size() > 0 ? held.first().get_y1() : na, "first line low")

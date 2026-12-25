@@ -33,8 +33,8 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-sm, 4px);
   cursor: pointer;
-  min-height: var(--tap-min, 44px);
-  min-width: var(--tap-min, 44px);
+  min-height: 32px;
+  min-width: 32px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -51,8 +51,8 @@
    -- Today already reads as current to assistive tech; this is the sighted
    cue, same gold accent the active month uses elsewhere in this file. */
 .todayBtn[aria-current] {
-  border-color: var(--ut-gold);
-  color: var(--ut-gold);
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 
 .monthLabel {
@@ -63,20 +63,42 @@
   color: var(--text-bright);
 }
 
-.byLabel {
-  font-size: 12px;
-  color: var(--text-muted);
+.by {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   margin-left: auto;
 }
 
+.byLabel {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* A dropdown reads as the toolbar's own buttons: a soft fill, bold words, ONE chevron. (The browser's own arrow is
+   off; the chevron beside the select lies over its right end and lets the click through.) */
+.pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.pick > svg {
+  position: absolute;
+  right: var(--space-sm);
+  pointer-events: none;
+  color: var(--text-muted);
+}
 .bySelect {
+  appearance: none;
   background: var(--bg-elevated);
   color: var(--text-bright);
   border: 1px solid var(--field-edge);
-  border-radius: var(--radius-sm, 4px);
+  border-radius: var(--radius-md);
   font-size: 12px;
-  padding: 5px 8px;
-  min-height: var(--tap-min, 44px);
+  font-weight: 600;
+  padding: var(--space-xs) var(--space-2xl) var(--space-xs) var(--space-md);
+  min-height: 32px;
+  cursor: pointer;
 }
 
 .elsewhere {
@@ -100,9 +122,7 @@
 
 .dow {
   padding: 6px 4px;
-  font-size: 10px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 11px;
   text-align: center;
   color: var(--text-muted);
   border-bottom: 1px solid var(--border);
@@ -126,9 +146,10 @@
 .padCell:nth-child(7n) { border-right: none; }
 
 .cellToday {
-  background: rgba(201, 168, 76, 0.08);
-  box-shadow: inset 0 0 0 1px var(--ut-gold);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
 }
+/* Today as the Journal's own calendar marks it: a short gold line under the number, never a gold frame. */
+.cellToday .dayNum { align-self: flex-start; color: var(--text-bright); box-shadow: 0 2px 0 var(--ut-gold); }
 
 .dayNum {
   font-size: 10px;
@@ -158,8 +179,8 @@
 }
 
 .chip:hover {
-  border-color: var(--ut-gold);
-  color: var(--ut-gold);
+  border-color: var(--border-accent);
+  color: var(--text-bright);
 }
 
 .unscheduled {
@@ -170,9 +191,8 @@
 
 .unschedHead {
   margin: 0 0 8px;
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--text-muted);
   display: flex;
   align-items: center;
@@ -200,15 +220,32 @@
   line-height: 1.6;
 }
 
-/* Phone: a 7-column month stays a month, but the cells get shorter and the
-   whole grid scrolls sideways rather than crushing each day to nothing. */
+/* The phone's list of this month's notes, by day (NoteCalendarView.jsx draws it at <=640px only). */
+.agenda {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+.agendaDay { display: flex; flex-direction: column; gap: var(--space-sm); }
+.agendaDate { margin: 0; font-size: var(--text-base); font-weight: 600; color: var(--text-muted); }
+.agendaNotes { display: flex; flex-direction: column; gap: var(--space-sm); }
+.dayDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-bright);
+}
+
+/* Phone: the whole month fits the screen. Its days are short, with the number and a dot in the middle; the notes are
+   in the list below. The month's name takes the room between its arrows, and "Date" stays with its own menu. */
 @media (max-width: 640px) {
-  /* VIS-7 + Tier 2 review minor 17: the scroll box, not the grid, scrolls (and is the focusable region). */
-  .gridScroll { overflow-x: auto; }
-  .grid { overflow: visible; min-width: 520px; }
-  .gridScroll:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; }
-  .dowRow, .week { min-width: 520px; }
-  .cell, .padCell { min-height: 68px; }
+  .nav { flex: 1 1 100%; }
+  .monthLabel { flex: 1; min-width: 0; }
+  .by { margin-left: 0; }
+  .cell, .padCell { min-height: 48px; align-items: center; justify-content: center; }
+  .dayNum { font-size: var(--text-base); }
+  .cellToday .dayNum { align-self: center; }
+  .agendaNotes .chip { font-size: var(--text-md); padding: var(--space-xs) var(--space-md); }
 }
 
 /* A day being hovered with a note in the air. Same gold as the board's column,
@@ -228,7 +265,7 @@
 .error {
   font-size: 11px;
   /* Wave 8 (8A, A5): the error colour, not the error BORDER tint (1.2:1 as text). */
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 
 .emptyUnsched {
@@ -248,6 +285,9 @@
   .chip {
     min-height: var(--tap-min);
   }
+  .bySelect { min-height: var(--tap-min); }
+  .navBtn,
+  .todayBtn { min-height: var(--tap-min); min-width: var(--tap-min); }
 }
 
 /* Wave 11 (lane 11B): formula + rollup values on the card. */

@@ -4,7 +4,7 @@
  * top bar before the Notebook began (the title row, then the action cluster
  * wrapped onto two rows, then the section strip), and a note's title sat 1,530 px
  * down. On these routes, and only at <=640 px (CSS decides the width; this decides
- * the route), the header shows Log Trade and one "Journal tools" toggle; the rest
+ * the route), the header shows Log trade and one "Journal tools" toggle; the rest
  * of the cluster is one tap away and works exactly as before when open. The
  * section strip is NOT folded: every Journal tab stays one tap away.
  *

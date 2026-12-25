@@ -231,7 +231,7 @@ _next_earnings: Callable[[str], Optional[str]] = _default_next_earnings
 
 def _default_front_chain(sym: str) -> dict:
     from api.services import polygon_options
-    return polygon_options.get_chain(sym, strikes_around_spot=20)
+    return polygon_options.standard_chain(sym, strikes_around_spot=20)
 
 
 _front_chain: Callable[[str], dict] = _default_front_chain

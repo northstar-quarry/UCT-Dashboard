@@ -86,7 +86,7 @@ export default function AskInsertView({ node }) {
           contentEditable={false}
           title={[question && `${summary ? 'Source' : 'Asked'}: ${question}`, when].filter(Boolean).join(' · ') || undefined}
         >
-          <UIcon name="sparkle" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+          <UIcon name="sparkle" size={13} data-gold="" style={{ verticalAlign: '-2px', marginRight: 5 }} />
           <span className={styles.label}>{label}</span>
         </div>
         <NodeViewContent className={styles.body} />
@@ -102,7 +102,7 @@ export default function AskInsertView({ node }) {
       aria-label={question ? `Answer from Ask Notebook to: ${question}` : 'Answer from Ask Notebook'}
     >
       <div className={styles.header} contentEditable={false} title={question ? `Question: ${question}` : undefined}>
-        <UIcon name="sparkle" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+        <UIcon name="sparkle" size={13} data-gold="" style={{ verticalAlign: '-2px', marginRight: 5 }} />
         <span className={styles.label}>From Ask Notebook</span>
         {date && <span className={styles.date}>{` · ${date}`}</span>}
       </div>

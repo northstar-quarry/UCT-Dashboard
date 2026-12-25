@@ -29,6 +29,34 @@
 // deliberate member-visible change. Nothing else differs: the per-click digests moved because they hash the
 // whole table.
 //
+// RE-RECORDED ONCE, BY CAUSE, 2026-12-22 (one filter bar for a whole Journal board). TradesTable has a new "Side" column
+// after "Symbol": one <th> ("Long or short.") and one <td> per row, read off the snapshot diff tag by tag. A trade said
+// nowhere whether it was long or short. Nothing else differs: the per-click digests, orders' "Side" row and caret vectors
+// moved by that one column. In the same commit every date in BOTH grids moved one day later, to the day the fixture says:
+// 'entryDate: 2026-05-01T00:00:00Z' was pinned as 04/30/26. A day typed without a time is stored as midnight UTC, and
+// dateShort read it as a moment in New York (format.js, format.test.js). Dates and digests only; the empty states are
+// untouched.
+//
+// RE-RECORDED ONCE, BY CAUSE, 2026-12-22 (privacy mode, top-tier audit round 2 Lane A). The member's own size and
+// dollars are wrapped in `<span data-private="true">` (lib/privacyMode.js masks them as dots while the mode is on):
+// Positions' Shares, P&L $, Risk $, B/E sell and Heat cells, Trades' Shares, P&L $, Net P&L and Fees cells, read
+// off the snapshot diff tag by tag. Nothing else differs: the digests moved because they hash the whole table.
+//
+// RE-RECORDED ONCE, BY CAUSE, 2026-12-23 (the Journal boards' polish pass). PositionsTable's side badge says the side as
+// written, as TradesTable's "Side" column already does: "LONG" -> "Long", "SHORT" -> "Short", "LONG CALL" -> "Long Call".
+// Read off the snapshot diff tag by tag: 12 badge texts and nothing else; the 31 per-click digests moved because they hash
+// the whole table. TradesTable and the empty states are untouched.
+//
+// RE-RECORDED ONCE, BY CAUSE, 2026-12-23 (the Journal's visual pass). Dates in BOTH grids read as words: "04/09/26" ->
+// "Apr 9", with the year only when it is not this one (lib/journal-2-0 dateWord). And Positions' "Stop dist" figure stands
+// in a <span>, which is red once the price is through the stop: three in this fixture, none of them through. Read off the
+// snapshot diff tag by tag: the same days, the same order, and nothing else; the 31 and 33 per-click digests moved because
+// they hash the whole table. The empty states are untouched. The clock is pinned below: a date word depends on the year.
+//
+// RE-RECORDED ONCE, BY CAUSE, 2026-12-24 (plain sentence-case labels across the Journal). Two PositionsTable headers:
+// "Stop Dist" -> "Stop dist", "B/E Sell" -> "B/E sell". Read off the snapshot diff line by line; nothing else differs:
+// the per-click digests moved because they hash the whole table. TradesTable and the empty states are untouched.
+//
 // What it pins, per grid, from ONE fixture built to hit every branch the
 // comparator has (null, '', ties that reach the tiebreak, text vs numeric, the
 // option row, the unstopped row, the unpriced row):
@@ -45,7 +73,7 @@
 import { useState } from 'react'
 import fs from 'node:fs'
 import path from 'node:path'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, fireEvent, act, cleanup } from '@testing-library/react'
 import { Parser } from 'acorn'
 import jsx from 'acorn-jsx'
@@ -61,7 +89,12 @@ import TradesTable, { buildTradesColumns } from './TradesTable'
 import PositionsTable, { POSITIONS_COLUMNS } from './PositionsTable'
 import useJ2ColumnPrefs from '../hooks/useJ2ColumnPrefs'
 
-beforeEach(() => localStorage.clear())
+beforeEach(() => {
+  localStorage.clear()
+  // The fixture's year. Read off the wall clock, every date here would grow a ", 2026" on 1 January.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-23T17:00:00Z') })
+})
+afterEach(() => vi.useRealTimers())
 
 // A short, dependency-free digest (FNV-1a, 32-bit) so the per-click trace can
 // carry "the whole table" without storing ~50 copies of its HTML.

@@ -273,7 +273,7 @@ describe('C33 (4) — a request timeframe that is a parameter, on the object pas
   })
 
   it('⛔ a parameter whose caller passes a timeframe this engine cannot serve keeps `pine:request`', () => {
-    const t = host(src(6, 'f(string tf) => request.security(syminfo.tickerid, tf, close)', 'plot(f("3D"))'))
+    const t = host(src(6, 'f(string tf) => request.security(syminfo.tickerid, tf, close)', 'plot(f("6D"))'))
     expect(t.outputs[0].refusal && t.outputs[0].refusal.guard).toBe('pine:request')
   })
 })
@@ -357,14 +357,14 @@ describe('C33 (6) — a getter\'s number in a text, its history, and a helper\'s
     // ⭐ F3 — swing-highlow-zigzag's `str.tostring(line_h.get_y1(), "Swing H  (#,###.####)")`
     // and a bare grouping pattern are READ now (`pineTextFormat.js::tostringPatternOf`;
     // the runtime withholds a value whose separator would appear). What stays
-    // refused: a NAMED format on a getter, and a pattern whose affix changes the
-    // number (`%` multiplies by 100).
+    // refused: a NAMED format on a getter, and a pattern with a quote in it
+    // (`%` is printed from engine 135).
     for (const fmt of ['"Swing H  (#,###.####)"', '"#,###.##"']) {
       const t = host(src(5, 'var line ln = line.new(0, 7.5, 1, 7.5)',
         `label.new(bar_index, high, str.tostring(line.get_y1(ln), ${fmt}))`))
       expect(diag(t).dropReasons['create:label'], fmt).toBeUndefined()
     }
-    for (const fmt of ['format.mintick', '"#.##%"']) {
+    for (const fmt of ['format.mintick', '"#.##\'x\'"']) {
       const t = host(src(5, 'var line ln = line.new(0, 7.5, 1, 7.5)',
         `label.new(bar_index, high, str.tostring(line.get_y1(ln), ${fmt}))`))
       expect(diag(t).dropReasons['create:label'], fmt).toBe(1)
@@ -518,7 +518,7 @@ describe('C33 (8) — a guard with a term nothing reads, gated by an input', () 
     expect(sayCollector(r).note).not.toContain('The newest ones are drawn')
   })
 
-  it('⛔ W-C22-DEL r5 (N-g) — with a LIST of the family in the program, the maybe-creates withhold the family WHOLE (whether a list member is spared is unmeasured)', () => {
+  it('⛔ W-C22-DEL r5 (N-g) — with a LIST of the family in the program, the per-object rule all the same: a list spares nothing (engine 149, `hist-check-269`)', () => {
     const body = (list) => ['//@version=5', 'indicator("t", overlay=true, max_lines_count=5)',
       'gate = input.bool(true, "G")',
       ...(list ? ['var line[] keep = array.new_line()', 'if close < 0', '    array.push(keep, line.new(0, 7.5, 1, 7.5))'] : []),
@@ -528,10 +528,11 @@ describe('C33 (8) — a guard with a term nothing reads, gated by an input', () 
     const t = host(body(true))
     expect((t.objects.colls || []).filter((c) => c.family === 'line')).toHaveLength(1)
     const r = run(t, 20)
-    expect(r.live.filter((o) => o.family === 'line')).toEqual([])
-    expect(r.withheldBy).toEqual({ 'objects:collector-all': ['line'] })
-    // CONTROL: no list ⇒ the per-object rule, the newest lines drawn
+    // CONTROL: no list, the same answer
     const c = run(host(body(false)), 20)
+    const bars = (x) => x.live.filter((o) => o.family === 'line').map((o) => o.createdBar)
+    expect(bars(r)).toEqual(bars(c))
+    expect(r.withheldBy).toEqual({ 'objects:collector': ['line'] })
     expect(c.live.filter((o) => o.family === 'line').length).toBeGreaterThan(0)
     expect(c.withheldBy).toEqual({ 'objects:collector': ['line'] })
   })

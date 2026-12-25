@@ -81,44 +81,52 @@ export const shares = (n, allowFractional) => {
   return s.replace(/\.?0+$/, '') || '0'
 }
 
-/**
- * Date for table cells: MM/DD/YY in ET. Trade dates from the J2 backend
- * are anchored at ET noon UTC, so rendering them in the viewer's local
- * tz could shift the displayed day. Use ET so the table always shows
- * the trading day the user intended.
- * @param {string|Date|null|undefined} d
- */
-export const dateShort = (d) => {
-  if (!d) return DASH
-  const date = typeof d === 'string' ? new Date(d) : d
-  if (Number.isNaN(date.getTime())) return DASH
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/New_York',
-    month: '2-digit', day: '2-digit', year: '2-digit',
-  }).formatToParts(date)
-  const mm = parts.find(p => p.type === 'month')?.value || '01'
-  const dd = parts.find(p => p.type === 'day')?.value || '01'
-  const yy = parts.find(p => p.type === 'year')?.value || '00'
-  return `${mm}/${dd}/${yy}`
-}
+// A day typed without a time is stored as exact midnight UTC. That is the DAY, not a moment: read in New York it is the
+// evening before, so a position entered 12/20 was shown as 12/19. Same rule as the server's `timeutil._is_date_only`.
+const TYPED_DAY = /^(\d{4})-(\d{2})-(\d{2})(?:T00:00(?::00(?:\.0+)?)?(?:Z|\+00:00))?$/
 
-/**
- * Date for modal/form inputs: MM/DD/YYYY in ET. See dateShort for why
- * ET is the right zone here.
- * @param {string|Date|null|undefined} d
- */
-export const dateLong = (d) => {
-  if (!d) return DASH
+/** [yyyy, mm, dd] of the trading day `d` names, or null: a typed day as typed, a moment as its day in New York. */
+const dayParts = (d) => {
+  const typed = typeof d === 'string' && TYPED_DAY.exec(d.trim())
   const date = typeof d === 'string' ? new Date(d) : d
-  if (Number.isNaN(date.getTime())) return DASH
+  if (Number.isNaN(date.getTime())) return null
+  if (typed) return typed.slice(1, 4)
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/New_York',
     month: '2-digit', day: '2-digit', year: 'numeric',
   }).formatToParts(date)
-  const mm = parts.find(p => p.type === 'month')?.value || '01'
-  const dd = parts.find(p => p.type === 'day')?.value || '01'
-  const yyyy = parts.find(p => p.type === 'year')?.value || '1970'
-  return `${mm}/${dd}/${yyyy}`
+  const of = (type) => parts.find((p) => p.type === type)?.value
+  return [of('year'), of('month'), of('day')]
+}
+
+/**
+ * Date for table cells: MM/DD/YY, the trading day in New York whatever zone the viewer is in.
+ * @param {string|Date|null|undefined} d
+ */
+export const dateShort = (d) => {
+  const day = d ? dayParts(d) : null
+  return day ? `${day[1]}/${day[2]}/${day[0].slice(-2)}` : DASH
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/**
+ * A day in words, as the Journal's boards write it: "Dec 21", with the year only when it is not this one.
+ * @param {string|Date|null|undefined} d
+ * @param {number} [thisYear]
+ */
+export const dateWord = (d, thisYear = new Date().getFullYear()) => {
+  const day = d ? dayParts(d) : null
+  if (!day) return DASH
+  return `${MONTHS[Number(day[1]) - 1]} ${Number(day[2])}${Number(day[0]) === thisYear ? '' : `, ${day[0]}`}`
+}
+
+/**
+ * Date for modal/form inputs: MM/DD/YYYY. The same day as dateShort.
+ * @param {string|Date|null|undefined} d
+ */
+export const dateLong = (d) => {
+  const day = d ? dayParts(d) : null
+  return day ? `${day[1]}/${day[2]}/${day[0]}` : DASH
 }
 
 /**

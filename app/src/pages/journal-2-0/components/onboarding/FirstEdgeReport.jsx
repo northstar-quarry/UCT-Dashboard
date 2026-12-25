@@ -1,5 +1,5 @@
 /**
- * FirstEdgeReport — "Your First Edge Report" (P0 First-Insight onboarding).
+ * FirstEdgeReport — "Your first edge report" (P0 First-Insight onboarding).
  *
  * The new-user funnel ends at a GENERATED INSIGHT, not an empty dashboard. Once
  * a user has ≥10 closed trades (via CSV import, broker first-sync, or manual
@@ -95,8 +95,8 @@ function pickLeak(data) {
 function closingSentence(bestSetup, leak) {
   const leakClause = leak
     ? leak.kind === 'mistake'
-      ? `your biggest leak is ${leak.label}, costing ${money(Math.abs(leak.amount))}`
-      : `your biggest leak is a ${money(Math.abs(leak.amount))} drawdown`
+      ? `your biggest leak is ${leak.label}, costing ${/* privacy: rendered in a data-private paragraph */ money(Math.abs(leak.amount))}`
+      : `your biggest leak is a ${/* privacy: rendered in a data-private paragraph */ money(Math.abs(leak.amount))} drawdown`
     : null
 
   if (bestSetup && leakClause) {
@@ -149,14 +149,14 @@ export default function FirstEdgeReport({ accountId, onDismiss }) {
     <section
       className={styles.report}
       data-testid="first-edge-report"
-      aria-label="Your First Edge Report"
+      aria-label="Your first edge report"
     >
       <header className={styles.hero}>
         <span className={styles.brandMark} aria-hidden="true">
           <UIcon name="compass" size={20} />
         </span>
         <span className={styles.eyebrow}>UCT Intelligence</span>
-        <h2 className={styles.title}>Your First Edge Report</h2>
+        <h2 className={styles.title}>Your first edge report</h2>
         <p className={styles.lede}>
           Here’s what your trades already say about how you trade.
         </p>
@@ -206,7 +206,7 @@ export default function FirstEdgeReport({ accountId, onDismiss }) {
                 <span className={styles.statHero}>
                   {leak.kind === 'mistake' ? leak.label : 'Drawdown'}
                 </span>
-                <span className={`${styles.statAmount} ${styles.neg}`}>
+                <span data-private className={`${styles.statAmount} ${styles.neg}`}>
                   {money(-Math.abs(leak.amount))}
                 </span>
                 <span className={styles.statSub}>
@@ -238,7 +238,7 @@ export default function FirstEdgeReport({ accountId, onDismiss }) {
             </div>
           </div>
 
-          <p className={styles.closing}>{closingSentence(bestSetup, leak)}</p>
+          <p className={styles.closing} data-private={leak ? true : undefined}>{closingSentence(bestSetup, leak)}</p>
 
           <p className={styles.honesty}>
             Generated from your {count} closed trade{count === 1 ? '' : 's'}.

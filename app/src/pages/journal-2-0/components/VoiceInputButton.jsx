@@ -40,7 +40,7 @@
  *                                        the mic. In a wrapping row the hint is
  *                                        a flex item, so the row makes room and
  *                                        it covers nothing. The Notebook editor
- *                                        opts in, and so does Add Position: the
+ *                                        opts in, and so does Add position: the
  *                                        P2b pre-entry checklist sits right above
  *                                        its Notes mic, and the float covered a
  *                                        checklist item (c2 walk, review-pack).
@@ -124,7 +124,7 @@ const FAILURE_BUTTON = {
 }
 
 const VoiceInputButton = forwardRef(function VoiceInputButton(
-  { onTranscript, disabled = false, cleanup = true, holdOnFailure = false, hintInFlow = false, hintDeferred = false }, ref,
+  { onTranscript, disabled = false, className, cleanup = true, holdOnFailure = false, hintInFlow = false, hintDeferred = false }, ref,
 ) {
   const isPaid = useIsPaid()
   const SR = getSpeechRecognitionCtor()
@@ -384,16 +384,15 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
       role="status"
       data-hint-placement="in-flow"
       style={{
-        position: 'relative', display: 'flex', alignItems: 'flex-start', gap: 4,
-        width: 250, maxWidth: '100%', boxSizing: 'border-box',
-        background: 'var(--bg-base, #1a1a1a)',
-        border: '1px solid var(--ut-gold, #c9a84c)',
-        borderRadius: 6, padding: '6px 4px 6px 10px',
-        fontSize: 11, lineHeight: 1.45, color: 'var(--text-bright)',
+        position: 'relative', display: 'flex', alignItems: 'center', gap: 4, order: -1,
+        flex: '1 0 100%', maxWidth: '100%', boxSizing: 'border-box',
+        background: 'color-mix(in srgb, var(--text) 6%, transparent)',
+        borderRadius: 8, padding: '2px 4px 2px 10px',
+        fontSize: 12, lineHeight: 1.45, color: 'var(--text-bright)',
       }}
     >
       <span style={{ flex: 1, minWidth: 0, alignSelf: 'center' }}>
-        <strong style={{ color: 'var(--ut-gold, #c9a84c)' }}><UIcon name="mic" size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />New:</strong>{' '}
+        <strong><UIcon name="mic" size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />New:</strong>{' '}
         speak instead of type. Tap the mic to dictate, or <UIcon name="compass" size={11} style={{ verticalAlign: '-1px' }} /> to talk through it with Compass.
       </span>
       <button
@@ -408,13 +407,17 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
           display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
         }}
       >
-        <UIcon name="x" size={13} />
+        <UIcon name="x" size={13} gold={false} />
       </button>
     </span>
   ) : null)
 
   return (
-    <span style={hintInFlow
+    <span style={hintVisible && hintInFlow && !showFailure
+      // The tip is an item of the HOST's wrapping row, so it takes a whole line of it and the mic keeps its place
+      // beside the row's other buttons.
+      ? { display: 'contents' }
+      : hintInFlow
       ? { position: 'relative', display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, maxWidth: '100%' }
       : { position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
       {hintVisible && !hintInFlow && (
@@ -425,13 +428,13 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
             position: 'absolute', bottom: 'calc(100% + 8px)', left: hintLeft,
             zIndex: 20, width: 230, maxWidth: `calc(100vw - ${2 * HINT_GUTTER}px)`,
             background: 'var(--bg-base, #1a1a1a)',
-            border: '1px solid var(--ut-gold, #c9a84c)',
+            border: '1px solid var(--border-accent)',
             borderRadius: 6, padding: '8px 10px',
             fontSize: 11, lineHeight: 1.45, color: 'var(--text-bright)',
             boxShadow: '0 4px 16px rgba(0,0,0,0.4)',
           }}
         >
-          <strong style={{ color: 'var(--ut-gold, #c9a84c)' }}><UIcon name="mic" size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />New:</strong>{' '}
+          <strong><UIcon name="mic" size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />New:</strong>{' '}
           speak instead of type. Tap the mic to dictate, or <UIcon name="compass" size={11} style={{ verticalAlign: '-1px' }} /> to talk through it with Compass.
           <button
             type="button"
@@ -461,18 +464,19 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
               : 'Voice input (browser STT)')}
         onClick={toggle}
         disabled={disabled || uploading}
+        className={className}
         style={{
-          padding: '6px 10px', fontSize: 14,
-          background: recording ? '#ef4444' : 'transparent',
+          // `className`: the host's own button face (the note toolbar), so the mic is one of the row's buttons.
+          ...(className ? null : { padding: '6px 10px', fontSize: 14, minWidth: 'var(--tap-min)', minHeight: 'var(--tap-min)' }),
+          background: recording ? '#ef4444' : className ? undefined : 'transparent',
           color: recording ? '#fff' : 'var(--text-bright)',
-          border: `1px solid ${recording ? '#ef4444' : 'var(--border)'}`,
+          border: `1px solid ${recording ? '#ef4444' : className ? 'transparent' : 'var(--border)'}`,
           borderRadius: 6,
           cursor: (disabled || uploading) ? 'not-allowed' : 'pointer',
           animation: recording ? 'compass-pulse 1.2s ease-in-out infinite' : 'none',
           opacity: uploading ? 0.6 : 1,
-          // Inline styles can't media-query; the tap-min rides everywhere.
+          // Inline styles can't media-query; the tap-min rides everywhere a host brings no face of its own.
           // Audited 36x31 on every dictation surface (app-wide sweep).
-          minWidth: 'var(--tap-min)', minHeight: 'var(--tap-min)',
           display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
         }}
       >
@@ -480,7 +484,7 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
       </button>
       {showStatus && (
         <span style={{
-          fontSize: 11, color: uploading ? 'var(--ut-gold, #c9a84c)' : 'var(--loss, #ef4444)',
+          fontSize: 11, color: uploading ? 'var(--text-muted)' : 'var(--loss, #ef4444)',
           marginLeft: 6, display: 'inline-flex', alignItems: 'center',
         }}>
           {statusText}

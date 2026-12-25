@@ -632,7 +632,13 @@ function fanOutOf(ops) {
 // own receipt and Undo, aimed at what the rest created (an alias → its real id). If one cannot
 // run, what the rest did STAYS (a new list is never deleted because it could not be opened) and
 // the member is told exactly that. Never a way around approval: they are on the same card.
-const isDeferred = (o) => !!getCapability(o?.action)?.deferred
+// `deferredAfter`: only behind a step on that target kind, which changes what this one acts on ("open my Swing board and put
+// Breakouts on it": the list is another one by then), so it is checked and run on what that step left.
+const isDeferred = (o, i, ops) => {
+  const c = getCapability(o?.action)
+  return !!c?.deferred || (!!c?.deferredAfter && ops.slice(0, i).some(x => getCapability(x?.action)?.target === c.deferredAfter))
+}
+const notDeferred = (o, i, ops) => !isDeferred(o, i, ops)
 // ⭐ C2: "add AMD to my Momentum list and save this layout as Swing 2". A save is `exclusive` because it takes the board as it
 // is, has no Undo and is bound to that board on its card, so it can't commit inside another change. As the LAST step of a plan
 // it needs none of that: it is a deferred step, run once the rest has landed, on the board the rest left. A rest that failed or
@@ -654,7 +660,7 @@ function saveRunsLast(ops) {
 export function preflightParts(opsIn) {
   let all = Array.isArray(opsIn) ? opsIn : []
   let steps = []
-  if (all.some(isDeferred) && !all.every(isDeferred)) { steps = all.filter(isDeferred); all = all.filter(o => !isDeferred(o)) }
+  if (all.some(isDeferred) && !all.every(isDeferred)) { steps = all.filter(isDeferred); all = all.filter(notDeferred) }
   if (saveRunsLast(all)) { steps = [...steps, all[all.length - 1]]; all = all.slice(0, -1) }
   const seq = (o) => !!getCapability(o?.action)?.sequential
   if (all.length > 1 && all.some(seq) && !fanOutOf(all)) {
@@ -921,7 +927,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   // this browser's flag, or the server cohort). It makes indicator.openCreate available or not;
   // the chart's opener re-checks it, and /converse enforces it server-side.
   const createIndicator = useCreateIndicatorAccess(useContext(AuthContext))
-  const capCtx = useMemo(() => ({ surface, createIndicator }), [surface, createIndicator])
+  // `boards`: read when it is asked, for the Screener hands its boards in a moment after the page is up
+  const capCtx = useMemo(() => ({ surface, createIndicator, get boards() { return !!host?.screenerBoard } }), [surface, createIndicator, host])
   // INDICATORS M2 — the member's OWN saved definition ids (server rows), read fresh by the
   // Indicators permission check at plan, apply and Undo.
   const { rows: ownedDefinitionRows } = useUserDefinitions()
@@ -1353,7 +1360,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     let deferred = []
     if (opsIn.some(isDeferred) && !opsIn.every(isDeferred)) {
       deferred = opsIn.filter(isDeferred)
-      allOps = opsIn.filter(o => !isDeferred(o))
+      allOps = opsIn.filter(notDeferred)
       opsIn = allOps
     }
     if (saveRunsLast(allOps)) {
@@ -1405,7 +1412,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           const shut = prot || railed
           dp = shut ? { ok: false, refusals: [{ reason: shut }] } : dp0
         } catch { dp = { ok: false, refusals: [{ reason: 'I could not check that step.' }] } }
-        if (!dp.ok && (grows.has(d.target) || creates.has(String(d.target)))) okd.push(d)
+        if (!dp.ok && (grows.has(d.target) || creates.has(String(d.target)) || getCapability(d?.action)?.deferredAfter)) okd.push(d)
         else if (!dp.ok) {
           // said AND recorded, before anything runs: a reload, or a failure later in this request, still shows what was dropped.
           // Awaited, so this row lands first (and a new chat's id is known); the member's words ride on the first row only.

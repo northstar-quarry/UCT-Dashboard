@@ -49,7 +49,6 @@ from collections import OrderedDict
 
 from api.services import fmp_client
 from api.services import provider_errors as pe
-from api.services.cache import cache
 from api.services.insider import get_insider_activity
 from api.services.research.entity_resolution import resolve_entity
 
@@ -378,10 +377,15 @@ def _held_short_stock(sym):
     return out
 
 
-# Market-wide "which 13F quarter is filed" hint. Not per symbol: the answer
-# is the same for everyone and moves only when a new 13F window opens.
-_TF_QUARTER_HINT_KEY = "research_ownership_13f_quarter"
-_TF_QUARTER_HINT_TTL = 6 * 3600
+# ⛔ NO MARKET-WIDE "NEWEST FILED QUARTER" MEMORY (removed 2026-12-24). One was kept for six hours, set by whatever symbol was
+# read last, so a symbol with only OLD data moved every other stock back to it: opening BNY (its vendor record stops at the bond
+# fund's 2025Q4) made NVDA, AAPL, JPM and every stock opened after it show ownership a year old, each kept 12 hours. It was there
+# to save calls when the two newest candidates had nothing; since a quarter is a candidate only once its filing window has closed
+# (below) the newest one answers, and a symbol costs the same one call without it.
+#
+# How many quarters back a read may fall: the newest filed one, or the one before it while the vendor is still loading. Older
+# than that is a company that stopped existing under this ticker, and its holders are not this one's.
+_TF_QUARTERS_BACK = 2
 
 
 # R12: SEC Rule 13f-1 gives managers 45 days after a quarter ends to file.
@@ -424,27 +428,10 @@ def _thirteen_f(symbol):
     quarter = None
     summ = None
     meta = None
-    # ── cost fix (2026-09-07) ────────────────────────────────────────────────
-    # 13F filings lag ~45 days, so the newest one or two candidate quarters
-    # reliably return nothing and this loop burned 3-4 provider calls per
-    # SYMBOL discovering a fact that is identical for every symbol in the
-    # market. Which quarter is currently filed changes four times a year.
-    # Remember it and try that first; the full scan still runs behind it, so a
-    # stale or wrong hint costs nothing but the ordinary walk.
-    candidates = _recent_quarters()
-    hint = cache.get(_TF_QUARTER_HINT_KEY)
-    if hint:
-        try:
-            hy, hq = int(hint[0]), int(hint[1])
-            if (hy, hq) in candidates:
-                candidates = [(hy, hq)] + [c for c in candidates if c != (hy, hq)]
-        except Exception:
-            pass
-    for year, q in candidates:
+    for year, q in _recent_quarters()[:_TF_QUARTERS_BACK]:
         row, m = _fmp_row_meta(fmp_client.get_institutional_ownership_summary, symbol, year=year, quarter=q)
         if row:
             quarter, summ, meta = (year, q), row, m
-            cache.set(_TF_QUARTER_HINT_KEY, (year, q), _TF_QUARTER_HINT_TTL)
             break
     if not summ:
         return None

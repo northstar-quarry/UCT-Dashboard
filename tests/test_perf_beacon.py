@@ -910,7 +910,8 @@ def test_the_lifespan_starts_the_housekeeping_after_the_background_lane_and_stop
     up, down = body.split("\n    yield\n", 1)[0], body.split("\n    yield\n", 1)[1]
     assert "bg_lane.activate(" in up and ".startup()" in up.split("bg_lane.activate(", 1)[1].split("perf_beacon", 1)[1][:400]
     assert "perf_beacon" not in up.split("bg_lane.activate(", 1)[0]       # nothing of it above the activation
-    assert re.search(r"perf_beacon as (\w+)\n\s+\1\.shutdown\(\)", down)
+    # ...in a worker thread: it waits up to 2 s for that thread, and on the loop that was a 1.8 s freeze (2026-12-24)
+    assert re.search(r"perf_beacon as (\w+)\n(?:\s+#.*\n)*\s+await \w+\.to_thread\(\1\.shutdown\)", down)
 
 
 def test_a_restart_mid_day_counts_a_returning_sender_again_and_the_legend_says_so(store):

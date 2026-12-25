@@ -26,8 +26,6 @@
   margin-bottom: 6px;
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: var(--ls-wide);
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 .option {
@@ -47,12 +45,13 @@
   box-shadow: 0 0 0 2px var(--ut-gold);
 }
 .optionOn {
-  border-color: var(--ut-gold);
-  background: var(--ut-gold-dim);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 .radio {
   margin: 3px 0 0;
-  accent-color: var(--ut-gold);
+  accent-color: var(--text-bright);
   flex: none;
 }
 .optionText {
@@ -101,7 +100,7 @@
   height: 30px;
   border-radius: 50%;
   border: 3px solid var(--border-accent);
-  border-top-color: var(--ut-gold);
+  border-top-color: var(--text-bright);
   animation: uctExportSpin 0.9s linear infinite;
 }
 @keyframes uctExportSpin { to { transform: rotate(360deg); } }
@@ -109,7 +108,7 @@
   .spinner { animation: none; }
 }
 .successIcon { color: var(--gain); }
-.errorIcon { color: var(--danger-ink); }
+.errorIcon { color: var(--error-ink); }
 
 /* The touch tier: every control is a finger target, phone AND tablet. */
 @media (max-width: 1024px) {

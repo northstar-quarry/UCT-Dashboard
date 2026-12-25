@@ -5,8 +5,9 @@ Reuses _compute_returns pattern from theme_performance.py.
 
 import hashlib
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 _logger = logging.getLogger(__name__)
 
@@ -90,11 +91,47 @@ def reset_counters() -> None:
     _counters.update({"set_hit": 0, "ticker_hit": 0, "miss": 0})
 
 
+# How many closes back each period reads (`theme_performance._compute_returns_with_refs`).
+_CLOSES_NEEDED = {"1d": 2, "1w": 6, "1m": 23, "3m": 67, "5d": 6, "30d": 31, "60d": 61, "90d": 91}
+_STARTS_TTL = 600
+_starts: dict = {"at": 0.0, "map": {}}
+
+
+def _listing_start(ticker: str) -> str | None:
+    """The first day of the company that holds this ticker now, YYYY-MM-DD, from the map the period ranking keeps (memory or disk,
+    never a scan); None when it is not known. Never raises."""
+    try:
+        if time.time() - _starts["at"] > _STARTS_TTL:
+            from api.services import scan_period
+            _starts.update(map=scan_period._held_reuse_map(), at=time.time())
+        d = str(int(_starts["map"][ticker]))
+        return f"{d[:4]}-{d[4:6]}-{d[6:]}" if len(d) == 8 else None
+    except Exception:                                   # noqa: BLE001 - the map is a refinement, never a gate
+        return None
+
+
+def _own_bars(ticker: str, bars: list) -> tuple[list, bool]:
+    """(the bars of the ticker's present company, whether another security's were dropped). BNY was a $10 fund until 2026-05-21:
+    read across the change, PEER showed the bank up 1,293% on the year."""
+    start = _listing_start(ticker)
+    if not start or not bars:
+        return bars, False
+    own = [b for b in bars if datetime.fromtimestamp(b["t"] / 1000, tz=timezone.utc).date().isoformat() >= start]
+    return (own, True) if own and len(own) < len(bars) else (bars, False)
+
+
 def _fetch_ticker_returns(ticker: str) -> dict:
     to_date = date.today().isoformat()
     from_date = (date.today() - timedelta(days=400)).isoformat()
     bars = get_agg_bars(ticker, from_date, to_date)
+    bars, cut = _own_bars(ticker, bars)
     r, refs = _compute_returns_with_refs(bars)
+    if cut:                                             # a period that starts before this company is not known, never "since then"
+        gone = {k for k, n in _CLOSES_NEEDED.items() if len(bars) < n}
+        if datetime.fromtimestamp(bars[0]["t"] / 1000, tz=timezone.utc).year == date.today().year:
+            gone.add("ytd")
+        r = {k: (None if k in gone else v) for k, v in r.items()}
+        refs = {k: (None if k in gone else v) for k, v in refs.items()}
     out = {k: r.get(k) for k in ("1d", "1w", "1m", "3m", "ytd", "5d", "30d", "60d", "90d")}
     # Reference closes for the N-day columns → client recomputes % vs the live price.
     out["refs"] = {k: refs.get(k) for k in _REF_PERIODS}

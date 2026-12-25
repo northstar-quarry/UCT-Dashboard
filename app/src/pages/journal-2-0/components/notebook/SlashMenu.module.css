@@ -28,7 +28,7 @@
   position: relative;
 }
 .item:hover, .itemActive {
-  background: rgba(220, 187, 94, 0.15);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 .itemTitle {
   font-size: 13px;
@@ -53,10 +53,8 @@
   vertical-align: middle;
 }
 .groupLabel {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--text-muted);
   padding: 8px 10px 4px;
 }

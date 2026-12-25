@@ -96,7 +96,7 @@
   cursor: pointer;
   font-size: 13px;
 }
-.backBtn:hover { border-color: var(--ut-gold); color: var(--accent); }
+.backBtn:hover { border-color: var(--border-accent); color: var(--text-bright); }
 .saveStatus {
   font-size: 11px;
   color: var(--text-muted);
@@ -130,8 +130,9 @@
   font-size: 12px;
 }
 .draftBannerBtnPrimary {
-  border-color: var(--ut-gold);
-  color: var(--ut-gold);
+  border-color: transparent;
+  color: var(--text-bright);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 /* I-A: the refused-copy offer's own classes live in RefusedCopyOffer.module.css (its own chunk);
    this one is shared with the editor's door (NoteEditorPage.jsx, RefusedCopyDoor). */
@@ -152,12 +153,12 @@
   color: var(--text-bright);
   font-size: 12px;
 }
-.lockBannerError { color: var(--danger-ink); }
+.lockBannerError { color: var(--error-ink); }
 .lockBannerBtn {
   margin-left: auto;
-  background: transparent;
-  border: 1px solid var(--ut-gold);
-  color: var(--ut-gold);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  border: 1px solid transparent;
+  color: var(--text-bright);
   padding: 4px 10px;
   border-radius: var(--radius-sm, 6px);
   cursor: pointer;
@@ -214,7 +215,7 @@
 .deleteBtn {
   background: transparent;
   border: 1px solid var(--loss-border);
-  color: var(--danger-ink);
+  color: var(--error-ink);
   padding: 5px 10px;
   border-radius: var(--radius-md);
   cursor: pointer;
@@ -350,7 +351,7 @@
    They no longer suppress that ring; the gold border stays as the pointer-focus cue.
    Rail: a11y/fontSelectFocus.test.js. */
 .fontSelect:focus, .fontSizeSelect:focus { border-color: var(--ut-gold); }
-.fontSelect:hover, .fontSizeSelect:hover { border-color: var(--ut-gold); }
+.fontSelect:hover, .fontSizeSelect:hover { border-color: var(--border-accent); }
 .toolBtn {
   background: transparent;
   border: 1px solid transparent;
@@ -371,8 +372,8 @@
   text-underline-offset: 2px;
 }
 .toolBtnActive {
-  background: rgba(220, 187, 94, 0.15);
-  color: var(--accent);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text-bright);
 }
 /* G-131 (second finding): a tool that the schema refuses in the current
    context (e.g. Quote inside a list) is DISABLED with a reason (the
@@ -482,7 +483,7 @@
 .proseEditor p:not(:where([data-widget-embed-view] *)) { margin: 12px 0; }
 .proseEditor a:not(:where([data-widget-embed-view] *)) { color: var(--accent); text-decoration: underline; }
 .proseEditor blockquote:not(:where([data-widget-embed-view] *)) {
-  border-left: 3px solid var(--ut-gold);
+  border-left: 3px solid var(--field-edge);
   padding: 4px 14px;
   margin: 14px 0;
   color: var(--text-muted);
@@ -593,7 +594,7 @@
 .proseEditor ul[data-type="taskList"] li > label input[type="checkbox"] {
   width: 16px;
   height: 16px;
-  accent-color: var(--ut-gold);
+  accent-color: var(--text-bright);
   cursor: pointer;
 }
 .proseEditor ul[data-type="taskList"] li > div {
@@ -622,8 +623,8 @@
   max-width: 100%;
 }
 .proseEditor a[data-type="attachmentChip"]:hover {
-  border-color: var(--ut-gold);
-  color: var(--accent);
+  border-color: var(--border-accent);
+  color: var(--text-bright);
 }
 /* Callout — a Notion import block (spec: docs/superpowers/specs/2026-09-01-
    notebook-migration-program-design.md §8 item 2). The icon is DATA (the
@@ -678,7 +679,7 @@
   cursor: pointer;
   border-radius: var(--radius-sm, 4px);
 }
-.proseEditor :global(.uctToggleChevron):hover { color: var(--accent); background: rgba(255, 255, 255, 0.05); }
+.proseEditor :global(.uctToggleChevron):hover { color: var(--text-bright); background: rgba(255, 255, 255, 0.05); }
 .proseEditor :global(.uctToggleChevron) svg { transition: transform var(--duration-fast) var(--ease-out); }
 .proseEditor [data-type="toggle"][data-open="true"] :global(.uctToggleChevron) svg { transform: rotate(90deg); }
 /* Touch tier is <=1024px, never 640px (canonical breakpoint, breakpoints.css). */
@@ -1002,7 +1003,7 @@
   cursor: pointer;
   font-size: 12px;
 }
-.chromeBtn:hover { border-color: var(--ut-gold); }
+.chromeBtn:hover { border-color: var(--border-accent); }
 .chromeBtn:disabled { opacity: 0.5; cursor: default; }
 
 /* Wave 3 (Thesis-Trade Link): linked-trade chip in the header. Clickable
@@ -1014,7 +1015,7 @@
   align-items: center;
   gap: 4px;
   background: transparent;
-  border: 1px solid var(--ut-gold);
+  border: 1px solid var(--border-accent);
   color: var(--ut-gold);
   padding: 5px 10px;
   border-radius: var(--radius-pill, 999px);
@@ -1023,7 +1024,7 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.linkedTradeChip:hover { background: rgba(220, 187, 94, 0.12); }
+.linkedTradeChip:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
 .linkedTradeChipMuted {
   display: inline-flex;
   align-items: center;

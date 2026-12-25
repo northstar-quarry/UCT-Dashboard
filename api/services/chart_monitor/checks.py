@@ -94,6 +94,18 @@ def session_minutes(d: date) -> tuple[int, int, int, int]:
     return cal.pre_start_min, cal.open_min, close, cal.post_end_min
 
 
+#: After-hours trading runs this long past the close: 16:00-20:00, and 13:00-17:00 on an early-close day.
+EXTENDED_AFTER_CLOSE_MIN = 240
+
+
+def last_print_end(d: date) -> int:
+    """When trading day ``d`` can last print (epoch s). The session GRID runs to 20:00 every day (`session_minutes`), but
+    on an early-close day after-hours trading ends at 17:00 ET. 2026-12-24: every 1-minute chart ended, complete, at
+    16:59, and at 17:13 the monitor paged 13 of 20 as late; it would have paged until Monday's pre-market."""
+    _pre, _op, close, post = session_minutes(d)
+    return et_epoch(d, min(post, close + EXTENDED_AFTER_CLOSE_MIN))
+
+
 def phase_at(now: int) -> str:
     """'pre' | 'rth' | 'post' | 'closed' — session_calendar's answer."""
     return _sc.session_at(et_dt(now))
@@ -157,16 +169,20 @@ def frontier(now: int, tf: str, session: str = "eth", grace: int = 90) -> Fronti
     ref = int(now) - int(grace)
     sday = session_day_for(ref)
     grid = day_buckets(sday, tf, session)
-    prev = day_buckets(prev_trading_day(sday), tf, session)
-    starts = tuple(s for s, _ in prev) + tuple(s for s, _ in grid)
+    pday = prev_trading_day(sday)
+    prev = day_buckets(pday, tf, session)
+    # nothing is owed after a day's last possible print, and no bucket after it counts as one behind
+    p_end, end = last_print_end(pday), last_print_end(sday)
+    starts = tuple(s for s, _ in prev if s < p_end) + tuple(s for s, _ in grid if s < end)
     expected = None
+    due = min(ref, end - 1)
     for s, e in grid:
-        if s <= ref:
+        if s <= due:
             expected = s
         else:
             break
     if expected is None:                      # before the first bucket: yesterday's last one
-        expected = prev[-1][0]
+        expected = [s for s, _ in prev if s < p_end][-1]
     developing = next((s for s, e in grid if s <= now < e), None)
     return Frontier(sday, expected, developing, starts)
 

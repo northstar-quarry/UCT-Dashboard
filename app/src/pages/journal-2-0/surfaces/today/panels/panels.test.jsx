@@ -44,6 +44,7 @@ import ChecklistTodayPanel from './ChecklistTodayPanel'
 import MyRulesPanel from './MyRulesPanel'
 import RegimePanel from './RegimePanel'
 import TodayNotePanel from './TodayNotePanel'
+import { BoardPartContext } from '../../../lib/tabHotkey'
 import NoticesPanel from './NoticesPanel'
 
 const NO_ACCOUNT_LINE = 'Pick an account to see its rules.'
@@ -138,7 +139,7 @@ describe('ChecklistTodayPanel', () => {
   it.each([
     ['a tick', async () => fireEvent.click(await screen.findByLabelText('Waited for confirmation'))],
     ['an add', async () => {
-      fireEvent.change(await screen.findByLabelText('New rule'), { target: { value: 'No trades before 9:45' } })
+      fireEvent.change(await screen.findByLabelText('New item'), { target: { value: 'No trades before 9:45' } })
       fireEvent.click(screen.getByRole('button', { name: '+ Add' }))
     }],
     ['a remove', async () => fireEvent.click(await screen.findByRole('button', { name: 'Remove Sized at 1R' }))],
@@ -192,14 +193,14 @@ describe('ChecklistTodayPanel', () => {
     stubFetch([[(u, m) => m === 'GET', () => new Promise(() => {})]])
     mount(<ChecklistTodayPanel account={account} accountId="a1" />)
     expect(await screen.findByText("Loading today's checklist…")).toBeInTheDocument()
-    expect(screen.queryByLabelText('New rule')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('New item')).not.toBeInTheDocument()
   })
 
   it('does not offer to write when the day could not be read (a write would put an empty rules list over the real one)', async () => {
     stubFetch([[(u, m) => m === 'GET', () => json({}, 500)]])
     mount(<ChecklistTodayPanel account={account} accountId="a1" />)
     expect(await screen.findByText("Today's checklist isn't available right now.")).toBeInTheDocument()
-    expect(screen.queryByLabelText('New rule')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('New item')).not.toBeInTheDocument()
     expect(calls.some((c) => c.method === 'PUT')).toBe(false)
   })
 
@@ -208,13 +209,29 @@ describe('ChecklistTodayPanel', () => {
     stubFetch([[(u, m) => m === 'GET' && u.startsWith(DAY_URL), () => { answers += 1; return answers === 1 ? json({}, 500) : json(DAY) }]])
     mount(<ChecklistTodayPanel account={account} accountId="a1" />)
     expect(await screen.findByText("Today's checklist isn't available right now.")).toBeInTheDocument()
-    expect(calls.filter((c) => c.method === 'GET')).toHaveLength(1)
+    const dayReads = () => calls.filter((c) => c.method === 'GET' && c.url.startsWith(DAY_URL))
+    expect(dayReads()).toHaveLength(1)
 
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
 
     expect(await screen.findByLabelText('Waited for confirmation')).toBeInTheDocument()
-    expect(calls.filter((c) => c.method === 'GET')).toHaveLength(2)
+    expect(dayReads()).toHaveLength(2)
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+  })
+
+  it('offers the rules the member trades by for today\'s list, once, and adds them unticked beside what is there', async () => {
+    stubFetch([
+      [(u, m) => m === 'GET' && u.startsWith(DAY_URL), () => json(DAY)],
+      [(u, m) => m === 'GET' && u.startsWith('/api/j2/accounts/a1/rules'), () => json([{ id: 'r1', label: 'Never chase' }, { id: 'r2', label: 'waited for confirmation' }])],
+      [(u, m) => m === 'PUT', () => json({ ...DAY.notes })],
+    ])
+    mount(<ChecklistTodayPanel account={account} accountId="a1" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Add my rule to this list' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true))
+    const sent = calls.find((c) => c.method === 'PUT').body
+    expect(Object.keys(sent)).toEqual(['rules'])
+    expect(sent.rules.at(-1)).toMatchObject({ label: 'Never chase', checked: false })
+    expect(sent.rules).toHaveLength(DAY.notes.rules.length + 1)
   })
 
   it('"Try again" is not offered while the day loads or once it has loaded', async () => {
@@ -225,9 +242,9 @@ describe('ChecklistTodayPanel', () => {
   })
 
   // P4a final review m4 (changed from "says the pick-an-account line and reads nothing"): day notes are keyed on
-  // the member and the date, not on an account, and the day page shows the same checklist on All Accounts. So
+  // the member and the date, not on an account, and the day page shows the same checklist on All accounts. So
   // does Today: it reads the day with no account id, on the closed basis, and a tick writes the day's rules.
-  it('on All Accounts it shows today\'s checklist, read with no account id, and a tick writes the rules', async () => {
+  it('on All accounts it shows today\'s checklist, read with no account id, and a tick writes the rules', async () => {
     stubFetch([
       [(u, m) => m === 'GET' && u.startsWith(DAY_URL), () => json(DAY)],
       [(u, m) => m === 'PUT', () => json({ ...DAY.notes })],
@@ -248,6 +265,24 @@ describe('MyRulesPanel', () => {
     const props = myRulesProbe.mock.calls.at(-1)[0]
     expect(props.params).toEqual({ which: 'active' })
     expect(props.editable).toBe(false)
+  })
+
+  it('a new rule can be written here, and a failed save says so and keeps the words', async () => {
+    let ok = false
+    stubFetch([
+      [(u, m) => m === 'POST' && u === '/api/j2/accounts/a1/rules', () => (ok ? json({ id: 'r1', label: 'Never chase' }) : json({}, 500))],
+      [(u) => u.startsWith('/api/j2/accounts/a1/rules'), () => json([])],
+    ])
+    mount(<MyRulesPanel account={account} accountId="a1" />)
+    const box = await screen.findByLabelText('New rule')
+    fireEvent.change(box, { target: { value: ' Never chase ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(await screen.findByText('The rule could not be saved. Try again in a moment.')).toBeInTheDocument()
+    expect(box.value).toBe(' Never chase ')
+    ok = true
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    await waitFor(() => expect(box.value).toBe(''))
+    expect(calls.filter((c) => c.method === 'POST').at(-1).body).toMatchObject({ label: 'Never chase', sourceType: 'manual' })
   })
 
   it('with no account selected says exactly the pick-an-account line and mounts no block', () => {
@@ -295,6 +330,38 @@ describe('RegimePanel', () => {
     mount(<RegimePanel />)
     expect(await screen.findByText('Green')).toBeInTheDocument()
     expect(screen.getByText('Breadth is broad and trending.')).toBeInTheDocument()
+  })
+})
+
+describe('TodayNotePanel on a board', () => {
+  const onBoard = () => mount(<BoardPartContext.Provider value><TodayNotePanel /></BoardPartContext.Provider>)
+  const DAILY = (u, m) => u.startsWith('/api/j2/notes/daily?') && m === 'GET'
+  it('shows what the note says so far, read without making one', async () => {
+    stubFetch([[DAILY, json({ note: { id: 'n1', lines: [{ text: 'Plan: wait for the reclaim', kind: 'heading' }, { text: 'NVDA over 140', kind: 'task', done: true }] } })]])
+    onBoard()
+    expect(await screen.findByText('Plan: wait for the reclaim')).toBeInTheDocument()
+    expect(screen.getByText('NVDA over 140')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: "Open today's note" })).toBeInTheDocument()
+    expect(calls.filter(c => c.url.includes('/notes')).map(c => [c.method, c.url])).toEqual([['GET', `/api/j2/notes/daily?date=${TODAY}`]])
+    expect(openDailyNoteSpy).not.toHaveBeenCalled()
+  })
+  it('says when nothing is written yet, and offers to start', async () => {
+    stubFetch([[DAILY, json({ note: null })]])
+    onBoard()
+    expect(await screen.findByText('Nothing written today yet.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: "Start today's note" })).toBeInTheDocument()
+  })
+  it('a failed read claims nothing: only the button is there', async () => {
+    stubFetch([[DAILY, json({}, 500)]])
+    onBoard()
+    await waitFor(() => expect(calls.length).toBeGreaterThan(0))
+    expect(screen.getByRole('button', { name: "Open today's note" })).toBeInTheDocument()
+    expect(screen.queryByText('Nothing written today yet.')).toBeNull()
+  })
+  it('CONTROL: off a board it asks for nothing', () => {
+    stubFetch([])
+    mount(<TodayNotePanel />)
+    expect(calls).toEqual([])
   })
 })
 

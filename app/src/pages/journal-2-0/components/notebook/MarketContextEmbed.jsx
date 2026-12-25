@@ -7,6 +7,7 @@ import { embedAutoCaption } from '../../lib/widgetEmbedCore'
 import { CAPTURE_FAILED } from '../../lib/blocks/captureCopy'
 import { RENDER_UNAVAILABLE } from '../../../../lib/captureSafety'
 import blockStyles from './blocks/Blocks.module.css'
+import useBoardWidgetLook from './useBoardWidgetLook'
 
 const READ_URL = '/api/j2/trader-blocks/market-context'
 
@@ -75,6 +76,8 @@ function CaptureNow({ setParams, onCaptured }) {
 export default function MarketContextEmbed({ attrs, height = 320, setParams = null, editable = false, embedFrozen = false }) {
   const params = attrs?.params || {}
   const value = useMemo(() => frozenWorkspaceValue(), [])
+  const look = useBoardWidgetLook('marketcontext')
+  const opts = useMemo(() => ({ settings: look }), [look])
   // Notebook P2a: `fields` is the stamp's preset; `uncaptured` a stamp a note gained after it
   // was written (IR-S11) — it renders its sentence, never a re-fetch. R-T12-C: `reason` says why.
   const frozen = useMemo(() => ({
@@ -110,7 +113,7 @@ export default function MarketContextEmbed({ attrs, height = 320, setParams = nu
     <div ref={figureRef} tabIndex={-1} style={{ height, overflow: 'hidden' }} role="figure" aria-label={embedAutoCaption(attrs)}>
       <WorkspaceContext.Provider value={value}>
         <MarketContextWidget
-          opts={null}
+          opts={opts}
           onOptsChange={null}
           frozen={frozen}
           readOnly

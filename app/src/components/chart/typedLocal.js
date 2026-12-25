@@ -33,9 +33,11 @@
 // SHOWN is the flip's own proofs (doubleBuffer flipDecision), untouched.
 import { useEffect, useRef } from 'react'
 import { canonicalTicker } from './symbolSearchModel'
-import { isKnownTicker, rankedCompletions, uniqueCompletion, hasLongerCompletion, tickerRank } from '../../lib/tickerUniverse'
+import { isKnownTicker, rankedCompletions, hasLongerCompletion, tickerRank } from '../../lib/tickerUniverse'
+import { typedCompletion, typedCompletions } from './typedCompletion'
 import { historyScore } from '../../lib/typedHistory'
 import { typedGateMs } from './typedPace'
+import { batchDeviceReads, noteTypedNames } from '../../data/deviceStore/readSchedule'
 
 /** How many completions are read from the device per text. */
 export const TYPED_LOCAL_K = 3
@@ -56,7 +58,8 @@ export function typedLocalList(query, { sym = null, breadthAll = null, k = TYPED
   if (!clean || !_TICKER_RE.test(clean)) return []
   const up = clean.toUpperCase()
   if (up.length === 1) return isKnownTicker(up) === true && up !== String(sym || '').toUpperCase() ? [up] : []
-  return rankedCompletions(clean, k, { score: historyScore, exclude: sym })
+  // (2026-12-23, typed T2) a unit / warrant / right / preferred typed exactly is listed too (lib/tickerUniverse rankedCompletions)
+  return typedCompletions(clean, k, { score: historyScore, exclude: sym })
 }
 
 /** (typedDominant) how many times busier than every longer ticker an exact ticker must be to be decided. */
@@ -104,7 +107,7 @@ export function typedDecided(query, top, prevTop = null, breadthAll = null) {
   if (prevTop != null && String(prevTop).toUpperCase() === t) return true
   try {
     if (t === clean) return isKnownTicker(clean) === true && (hasLongerCompletion(clean) === false || typedDominant(clean))
-    return uniqueCompletion(clean) === t
+    return typedCompletion(clean) === t
   } catch { return false }
 }
 
@@ -240,6 +243,11 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
   const settle = () => (Number.isFinite(settleMs) ? settleMs : typedGateMs(TYPED_LOCAL_SETTLE_MS))
   let cur = null          // the newest report: { syms, timer }
   let named = null        // { center, sym }: what this lane published last and has not withdrawn
+  // ⭐ (2026-12-23, data/deviceStore/readSchedule) THIS LANE TELLS THE DEVICE CLIENT WHAT IS TYPED NOW (one owner per chart): the
+  // answers of names typed through and of the completions the member is not on are handed over at an idle moment, so they
+  // never land in front of the next key or Enter (their copies are cached the moment they land: a peek still finds them)
+  const owner = {}
+  const tellTyped = (t) => { try { noteTypedNames(t, owner) } catch { /* a hint only */ } }
   const drop = () => { if (cur?.timer != null) { try { timers.clear(cur.timer) } catch { /* gone */ } } cur = null }
   // ⭐ (2026-12-17, typedPredicted) THE PREDICTED NAME'S READ: ONE AT A TIME. A guess asked while one is still in the worker waits
   // in this one slot, and the next text's guess (or none) replaces it there: a fast typist's prefixes never queue reads.
@@ -293,6 +301,7 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
         if (still) { try { publish(n.center, null) } catch { /* the name is a hint */ } }
       }
       if (!syms.length || !c || !tf) {
+        tellTyped(c && tf ? { top: null } : null)
         aheadNext = null
         if (named) {
           const gone = { syms: [], timer: null }
@@ -305,6 +314,7 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
       cur = mine
       const opts = { showExtended }
       const top = syms[0]
+      tellTyped({ top, others: syms.slice(1), ahead: decided ? null : _up(guess) || null })
       let landed = false
       let held = false
       // the device rule paints its copy, or (2026-12-11) the switch paints the copy the store holds (`heldPaints`)
@@ -331,6 +341,8 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
       // store entry built from a device copy cost ~15-20 ms of rows at ~4x, in front of the next key). Enter on the letter finds
       // the copy there. Anything else: the top one, read now on the urgent lane (one read per text).
       // (its hold below still runs: what an older text named is taken back once this one held)
+      // ⭐ (2026-12-23, readSchedule batchDeviceReads) this text's reads, every timeframe's, leave in ONE worker message
+      batchDeviceReads(() => {
       if (!typedNameable(top, decided) && typeof deviceAhead === 'function') ahead(top, tfsAll, aheadOpts)
       else {
         // ⭐ (2026-12-17, the slow-PC typed sweeps: the linked 60m chart's copy of the decided name joined the store 250-450 ms
@@ -363,6 +375,7 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
         const g = _up(guess)
         ahead(g && g !== c && g !== top ? g : null, tfsAll, aheadOpts)
       }
+      })
       // ⭐ (2026-12-17, typedDecided) A DECIDED TOP IS HELD AT ONCE: named the moment its read lands, and its other names are not
       // read (the member is not typing them)
       if (decided) {
@@ -388,6 +401,7 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
     end({ withdraw = false, standing = null } = {}) {
       drop()
       aheadNext = null
+      tellTyped(null)
       const n = named
       named = null
       if (!withdraw || !n) return false

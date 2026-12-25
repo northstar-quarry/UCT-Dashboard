@@ -61,11 +61,17 @@ CATEGORIES: dict[str, dict] = {
     "calendar":         {"default": True,  "label": "Earnings and economic calendar", "ts": False, "priority": 10, "ttl": 2 * 3600},
     "morning_wire":     {"default": True,  "label": "Morning Wire published", "ts": False, "priority": 10, "ttl": 6 * 3600},
     "uct20":            {"default": True,  "label": "UCT 20 changes", "ts": False, "priority": 10, "ttl": 6 * 3600},
-    "market_regime":    {"default": True,  "label": "Breadth and exposure shifts", "ts": False, "priority": 10, "ttl": 6 * 3600},
+    # No sender yet: push_fanout maps breadth/regime/exposure here, but no deliver_alert_payload caller uses those sources
+    # and the S7 regime-change trigger is in-app only (`regime_change.CHANNELS_FIXED == ("in_app",)`). Audit round 3, T-4.
+    "market_regime":    {"default": True,  "label": "Breadth and exposure shifts", "ts": False, "priority": 10, "ttl": 6 * 3600,
+                         "has_sender": False},
     "awareness":        {"default": True,  "label": "Compass noticed", "ts": False, "priority": 10, "ttl": 6 * 3600},
     "study_reminders":  {"default": True,  "label": "Study reminders", "ts": False, "priority": 5, "ttl": 24 * 3600},
     "community":        {"default": False, "label": "Community replies and mentions", "ts": False, "priority": 5, "ttl": 24 * 3600},
-    "account_security": {"default": True,  "label": "Account and security", "ts": False, "priority": 10, "ttl": 24 * 3600},
+    # No sender yet: only the member's own "Send a test" push uses it (`api/routers/app_push.py`); with the switch hidden,
+    # `get_prefs` reads it as its default (on), so the test always goes out. The day a new-device sign-in push is built, its PR deletes this flag. Audit round 3, T-4.
+    "account_security": {"default": True,  "label": "Account and security", "ts": False, "priority": 10, "ttl": 24 * 3600,
+                         "has_sender": False},
 }
 DEFAULT_CATEGORY = "scan_alerts"
 
@@ -89,6 +95,14 @@ def has_sender(category: str) -> bool:
 def offered_categories() -> dict[str, dict]:
     """The categories a member is shown a switch for, in CATEGORIES order."""
     return {c: m for c, m in CATEGORIES.items() if has_sender(c)}
+
+
+def category_on(user_id, category) -> bool:
+    """The member's switch for one kind of notification (their choice, else the kind's default). ONE answer for every
+    leg that asks: the phones (`send_to_user`), browser push (`web_push.send_to_user`) and the bell rows `push_senders`
+    writes. The switches are set in Settings > Notifications on the website and the desktop app
+    (`/api/notifications/kinds`) and in the phone app (`/api/app/push/prefs`): the same rows."""
+    return bool(get_prefs(user_id)["categories"].get(category_of(category), False))
 #: Never held back by quiet hours: a new-device sign-in is something to know at once.
 QUIET_EXEMPT = frozenset({"account_security"})
 
@@ -320,7 +334,11 @@ def get_prefs(user_id) -> dict:
         s = conn.execute("SELECT quiet_enabled, quiet_start, quiet_end, tz, time_sensitive "
                          "FROM app_push_settings WHERE user_id=?", (uid,)).fetchone()
     chosen = {r["category"]: bool(r["enabled"]) for r in rows}
-    cats = {c: chosen.get(c, meta["default"]) for c, meta in CATEGORIES.items()}
+    # A kind flagged `has_sender: False` has no switch on screen, so a choice stored before the switch was hidden must not
+    # hold anything back (the member could never turn it on again): it reads as its default. The row stays, so the
+    # choice comes back the day the sender ships and the flag goes.
+    cats = {c: (meta["default"] if meta.get("has_sender", True) is False else chosen.get(c, meta["default"]))
+            for c, meta in CATEGORIES.items()}
     settings = dict(s) if s else {"quiet_enabled": 0, "quiet_start": "22:00", "quiet_end": "07:00",
                                   "tz": "America/New_York", "time_sensitive": 1}
     return {
@@ -480,8 +498,13 @@ def send_to_user(user_id, title: str, body: str, *, url=None, tag=None, category
         # iPhone: the icon badge = the unread bell alerts, counted AFTER the alert being sent was added
         # (watchlist_alert_service.deliver_alert_payload writes the bell first, pushes last).
         badge = unread_alert_count(user_id) if (cfg is not None and badge_enabled()) else None
+        # Lane RN: an alert about one ticker stacks with that ticker's other alerts and carries its small chart
+        # (built and cached here, on the executor, so the phone's download is a cache hit). Both are decided AFTER
+        # who is notified, like the buttons, and the chart is dropped (words only) whenever it cannot be built.
+        thread = app_alert_actions.thread_of(actions)
+        media = _media_for(app_alert_actions.symbol_of(actions), user_id)
         payload = apns.build_payload(title, body, url=url, category=cat, interruption_level=level, badge=badge,
-                                     actions=actions) if cfg is not None else None
+                                     actions=actions, thread=thread, media=media) if cfg is not None else None
         expiration = int(time.time()) + meta["ttl"]
         # Android: HIGH for everything a member would want at once (FCM may deprioritise an app whose
         # HIGH messages show nothing; ours always show), NORMAL for the low-priority categories.
@@ -494,9 +517,22 @@ def send_to_user(user_id, title: str, body: str, *, url=None, tag=None, category
              fcm_message=lambda d: fcm.build_message(
                  d["token"], title, body, url=url, category=cat, tag=tag, ttl_seconds=meta["ttl"],
                  high_priority=fcm_high,
-                 actions=actions if (actions and app_alert_actions.device_draws_buttons(d)) else None),
+                 actions=actions if (actions and app_alert_actions.device_draws_buttons(d)) else None,
+                 image=media, group=thread),
              priority=meta["priority"], expiration=expiration, collapse_id=(str(tag)[:64] if tag else None))
     return out
+
+
+def _media_for(symbol: Optional[str], user_id) -> Optional[str]:
+    """The signed chart URL for this member's push (`push_media.for_push`), or None. Never raises."""
+    if not symbol:
+        return None
+    try:
+        from api.services import push_media
+        return push_media.for_push(symbol, user_id)
+    except Exception as e:  # noqa: BLE001 -- the words go out without the picture
+        _logger.warning("app push: no chart for this push (%s)", type(e).__name__)
+        return None
 
 
 def sendable(d: dict, cfg: Optional[dict], fcm_cfg: Optional[dict]) -> bool:
@@ -545,6 +581,99 @@ def _deliver(rows: list, out: dict, *, cfg: Optional[dict], fcm_cfg: Optional[di
             out["failed"] += 1
             _logger.warning("app push: send failed (%s)", type(e).__name__)
     return reached
+
+
+# ── the icon badge follows the bell (lane RN) ──────────────────────────────────────────────────
+
+#: A burst of reads (Mark all read, then a few single reads) becomes one badge push per member.
+BADGE_SYNC_DELAY_SECONDS = 2.0
+#: The Android data message that says "the bell changed": the app clears its alert notifications when the count is
+#: 0 (Android launchers draw the badge from the notifications in the shade). No title: an older Android binary, and
+#: the page, ignore it (uct-ios UCTAlertActions.isOurs needs a title; nothing on the site listens to it).
+BADGE_KIND = "badge"
+_badge_pending: set = set()
+_badge_lock = threading.Lock()
+
+
+def badge_payload(count: int) -> bytes:
+    """A badge-only APNs notification: no alert, no sound, so iOS changes the number on the icon and shows nothing."""
+    import json
+    return json.dumps({"aps": {"badge": max(0, int(count))}}, separators=(",", ":")).encode("utf-8")
+
+
+def badge_message(token: str, count: int) -> dict:
+    """The FCM data message for the same (strings only, FCM's rule)."""
+    return {"token": token, "data": {"kind": BADGE_KIND, "unread": str(max(0, int(count)))},
+            "android": {"priority": "NORMAL", "ttl": "3600s", "collapse_key": "uct-badge"}}
+
+
+def send_badge(user_id, *, cfg=_UNSET, fcm_cfg=_UNSET, devices: Optional[list] = None,
+               count: Optional[int] = None) -> dict:
+    """Tell every phone of one member the bell's unread count: iPhone sets its icon badge, Android clears its alert
+    notifications at 0. Never raises. {"sent", "pruned", "failed", "skipped", "unread"}."""
+    from api.services import apns, fcm
+    out = {"sent": 0, "pruned": 0, "failed": 0, "skipped": None, "unread": None}
+    try:
+        if not badge_enabled():
+            out["skipped"] = "badge_off"
+            return out
+        if cfg is _UNSET:
+            cfg = apns.config()
+        if fcm_cfg is _UNSET:
+            fcm_cfg = fcm.config()
+        if cfg is None and fcm_cfg is None:
+            out["skipped"] = "inert"
+            return out
+        rows = [d for d in (devices if devices is not None else list_devices(user_id)) if sendable(d, cfg, fcm_cfg)]
+        if not rows:
+            out["skipped"] = "no_devices"
+            return out
+        n = unread_alert_count(user_id) if count is None else count
+        if n is None:
+            out["skipped"] = "unknown_count"
+            return out
+        out["unread"] = n
+    except Exception as e:
+        _logger.warning("app push: could not prepare a badge (%s)", type(e).__name__)
+        out["failed"] += 1
+        return out
+    _deliver(rows, out, cfg=cfg, fcm_cfg=fcm_cfg, apns_payload=badge_payload(n),
+             fcm_message=lambda d: badge_message(d["token"], n),
+             priority=5, expiration=int(time.time()) + 3600, collapse_id="uct-badge")
+    return out
+
+
+def _badge_job(user_id) -> None:
+    with _badge_lock:
+        _badge_pending.discard(user_id)
+    try:
+        send_badge(user_id)
+    except Exception as e:  # noqa: BLE001
+        _logger.warning("app push: badge job failed (%s)", type(e).__name__)
+
+
+def sync_badge(user_id) -> bool:
+    """The member read something in the bell (any door: the site, the desktop app, a notification's Dismiss): queue
+    ONE badge update for their phones, `BADGE_SYNC_DELAY_SECONDS` later, coalescing a burst. Off / inert / no
+    member => False before anything is read. Never raises, never blocks."""
+    try:
+        uid = str(user_id or "").strip()
+        if not uid or not is_enabled() or not badge_enabled():
+            return False
+        cfg, fcm_cfg = senders()
+        if cfg is None and fcm_cfg is None:
+            return False
+        with _badge_lock:
+            if uid in _badge_pending:
+                return True
+            _badge_pending.add(uid)
+        timer = threading.Timer(BADGE_SYNC_DELAY_SECONDS, lambda: _get_executor().submit(_badge_job, uid))
+        timer.daemon = True
+        timer.start()
+        return True
+    except Exception as e:
+        _logger.warning("app push: badge sync failed (%s)", type(e).__name__)
+        return False
 
 
 # ── a notification the member sends to themselves ───────────────────────────────────────────────

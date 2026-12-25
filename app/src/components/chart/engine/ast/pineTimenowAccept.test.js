@@ -2,28 +2,13 @@
 // GRAMMAR ENTIRELY — `timenow` HAD NO CLOCK ENTRY, SO THE BARE NAME AND EVERY
 // `year(timenow)`-SHAPED CALL REFUSED `pine:builtin`/`pine:function` ──────────
 //
-// TradingView's `timenow` is the live wall clock: the real-world instant the
-// script is evaluating, not a fact about any bar. A static translator over an
-// already-fetched bar array has no such instant to read — there is no "now"
-// during a batch computation over historical data. This engine's answer,
-// `lastbartime` (`indicators.js::CLOCK_LASTBAR_TIME`), is `lastbarindex`'s own
-// ruling applied to a calendar instead of a bar position: the newest FETCHED
-// bar's own timestamp, broadcast to every bar. `timenow` binds to it via
-// `PINE_TO_CLOCK_SPELLING`, and `year(timenow)`/`month(timenow)`/
-// `dayofmonth(timenow)`/`hour(timenow)`/`minute(timenow)` are IDENTITY calls
-// onto `lastbaryear`/`lastbarmonth`/`lastbardayofmonth`/`lastbarhour`/
-// `lastbarminute`, exactly as `tr(false)` is an identity onto
-// `BUILTIN_SERIES_TREE.tr()`.
-//
-// ⛔⛔ THE DIVERGENCE FROM VENDOR SEMANTICS IS REAL, MEASURED, AND DISCLOSED IN
-// THE MANIFEST'S OWN SENTENCE — not smoothed over here. On a STALE fetch (a
-// Saturday chart whose newest bar is Friday's close), Pine's real
-// `year == year(timenow) and month == month(timenow) and dayofmonth ==
-// dayofmonth(timenow)` ("is_today") reads FALSE for every bar, because real
-// "now" is Saturday; this engine's answer reads TRUE for the newest bar,
-// because its `timenow` is anchored to the fetch, not the wall. This is the
-// only alternative to refusing `timenow` outright, and it is what a PANE
-// showing "is this the newest bar in view" actually needs.
+// TradingView's `timenow` is the moment of the calculation: one instant, the same on every bar. The chart hands it in
+// (`chart/chartMoment.js`) and `nowtime` broadcasts it (`indicators.js::CLOCK_NOW`); where nobody hands one in (alerts, scans,
+// backtests, this file) it is the newest FETCHED bar's own timestamp. `timenow` binds to it via `PINE_TO_CLOCK_SPELLING`, and
+// `year(timenow)`/`month(timenow)`/`dayofmonth(timenow)`/`hour(timenow)`/`minute(timenow)` are IDENTITY calls onto
+// `nowyear`/`nowmonth`/`nowdayofmonth`/`nowhour`/`nowminute`, exactly as `tr(false)` is an identity onto
+// `BUILTIN_SERIES_TREE.tr()`. The captures and the moment itself: `runtime/__tests__/timenowMoment.test.js`.
+// ⚰️ It bound to `lastbartime` on the chart too until 2026-12-23, so on a Saturday "is today" was true of Friday's bar.
 //
 // ⛔ NOT A FULL host-lane ACCEPT for any of the four real corpus scripts that
 // motivated this — recorded honestly rather than overclaimed, per this file's
@@ -75,20 +60,21 @@ function bars() {
   }))
 }
 
-describe('⭐ timenow and its five calendar fields are declared, fetch-anchored clock entries', () => {
-  it('bare timenow clears the host lane and reads lastbartime', () => {
+describe('⭐ timenow and its five calendar fields are declared clock entries', () => {
+  // `nowtime` counts seconds and Pine's `timenow` milliseconds, as `time` does (`hist-check-88`)
+  it('bare timenow clears the host lane and reads nowtime, in milliseconds', () => {
     const t = translatePine(S('timenow'), { strict: true })
     expect(t.ok, JSON.stringify(t.refusal)).toBe(true)
     expect(t.mode).toBe('host')
-    expect(t.outputs[t.selected].formula).toBe('lastbartime')
+    expect(t.outputs[t.selected].formula).toBe('nowtime * 1000')
   })
 
   it.each([
-    ['year', 'lastbaryear'],
-    ['month', 'lastbarmonth'],
-    ['dayofmonth', 'lastbardayofmonth'],
-    ['hour', 'lastbarhour'],
-    ['minute', 'lastbarminute'],
+    ['year', 'nowyear'],
+    ['month', 'nowmonth'],
+    ['dayofmonth', 'nowdayofmonth'],
+    ['hour', 'nowhour'],
+    ['minute', 'nowminute'],
   ])('%s(timenow) is an identity onto %s', (fn, target) => {
     const t = translatePine(S(`${fn}(timenow)`), { strict: true })
     expect(t.ok, JSON.stringify(t.refusal)).toBe(true)
@@ -206,7 +192,7 @@ describe('⭐ timenow and its five calendar fields are declared, fetch-anchored 
       // ⚰️ …AND AGAIN 2026-09-28: the session clock is served on the chart pane
       // for the chart's OWN timeframe (vw-time-session). This script asks it of
       // a timeframe argument that is not the chart's, which stays refused.
-      ['initial-balance-ib-and-previous-day-week-high-low-close__M0u1uaug4Q.pine', 'pine:function', /OWN timeframe/],
+      ['initial-balance-ib-and-previous-day-week-high-low-close__M0u1uaug4Q.pine', 'pine:function', /its timeframe does not fold to a literal/],
       // ⚰️ WAS pine:function-def /f_round_up_to_tick/. Moved 2026-09-28
       // (`pineHostWalls5.test.js`): a body ending in a declaration now returns
       // what it declares, so `f_round_up_to_tick` folds and the script meets its

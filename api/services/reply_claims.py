@@ -63,6 +63,53 @@ _STATS = {
 _COLOUR_FAMILY = {"gray": {"grey", "gray", "silver"}, "grey": {"grey", "gray", "silver"}, "green": {"lime"},
                   "red": {"maroon"}, "blue": {"navy"}, "purple": {"fuchsia", "violet"}}
 
+# ⭐⭐ (2026-12-23, set d pine_edit-D002) A CANDLE'S COLOUR IS NOT A COLOUR THE SCRIPT DRAWS. "Worked out only on green
+# bars, so it skipped every red bar" means up and down candles (the script's close > open); read as "the script draws
+# green and red", it cut the very sentence that answered the member's "why". A "<colour> bar" phrase is a drawn-colour
+# claim only when the script paints bars itself (barcolor, candles, a histogram or columns), or its clause says
+# something colours, paints, tints, shades, draws, plots or turns them, and the bar is not a condition ("on / after /
+# every red bar"). An unbacked adjective colour ("a red line") loses its WORD, not its clause.
+#: kill switch: ``DOOR_CANDLE_COLOUR_WORDS=off`` reads every "<colour> bar" as a drawn colour, and cuts an unbacked
+#: adjective colour by its clause, as before
+CANDLE_COLOUR_WORDS_ENV = "DOOR_CANDLE_COLOUR_WORDS"
+#: a script that colours bars itself: then a bar's colour IS a colour it draws
+_PAINTS_BARS_CODE = re.compile(r"barcolou?r|plotcandle|plotbar|histogram|columns|['\"`]candles?['\"`]", re.I)
+_PAINT_VERB = re.compile(r"\b(?:barcolou?r|colou?r(?:s|ed|ing)|paint(?:s|ed|ing)?|tint(?:s|ed|ing)?|shad(?:es|ed|ing)|"
+                         r"draw(?:s|n|ing)?|plot(?:s|ted|ting)?|highlight(?:s|ed|ing)?|turn(?:s|ed|ing)?)\b", re.I)
+#: the word before a bar that makes it a condition or a subject: "only on green bars", "after a red bar"
+_BAR_CONDITION = re.compile(r"^(?:on|after|before|during|following|every|each|between|than|of|for|over|at|from|across|"
+                            r"skips?|skipped|skipping|ignores?|ignored|ignoring|all|any|consecutive|prior|previous|last|"
+                            r"next|first|only|two|three|four|five|\d+)$", re.I)
+_DETERMINER = re.compile(r"^(?:the|a|an|its|their|those|these|that|this)$", re.I)
+
+
+def _candle_colour_words_on() -> bool:
+    import os                                                     # noqa: PLC0415
+    return (os.environ.get(CANDLE_COLOUR_WORDS_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+
+
+def _is_candle_colour(sentence: str, start: int, end: int, code: str) -> bool:
+    """Is the colour phrase at ``sentence[start:end]`` a candle's colour (an up or down bar), not one the script draws?
+    Only a phrase naming bars ("green bars", "bars that are red", "in red bars"); never when the script paints bars."""
+    if not _candle_colour_words_on():
+        return False
+    phrase = sentence[start:end]
+    if not (re.search(r"\bbars?\b", phrase, re.I) or re.match(r"\s+bars?\b", sentence[end:], re.I)):
+        return False
+    if _PAINTS_BARS_CODE.search(code) or re.search(r"\bbarcolou?r\b", sentence, re.I):
+        return False
+    if re.match(r"\s+(?:fill|shade|shading|background|lines?|arrows?|markers?|zones?|boxes?)\b", sentence[end:], re.I):
+        return False                                      # "on every bar a green line": the colour is the line's
+    words = re.findall(r"[\w']+", sentence[:start])
+    while words and _DETERMINER.match(words[-1]):
+        words.pop()
+    if words and _BAR_CONDITION.match(words[-1]):
+        return True                                       # "only on green bars", "skipped every red bar"
+    clause = re.split(r"[;:()]|,\s|\s[\u2014-]\s", sentence[:start])[-1] + phrase
+    after = re.match(r"\s+(?:are|is|get|gets|go|goes)\s+(?:\w+\s+)?(?:painted|coloured|colored|drawn|plotted|tinted|"
+                     r"shaded|highlighted)\b", sentence[end:], re.I)
+    return not (_PAINT_VERB.search(clause) or after)
+
 
 def _sentences(text: str) -> List[str]:
     return [s for s in re.split(r"(?<=[.!?])(?<!\d\.)\s+|(?<=\d\.)\s+(?!\d)|\n+", text) if s.strip()]
@@ -94,6 +141,8 @@ def unbacked_claims(reply: Any, source: Any) -> List[Dict[str, str]]:
             for m in _COLOUR_CLAIM.finditer(sentence):
                 word = (m.group(1) or m.group(2) or "").lower()
                 names = {word} | _COLOUR_FAMILY.get(word, set())
+                if _is_candle_colour(sentence, m.start(), m.end(), code):
+                    continue                                # an up or down bar, not a colour drawn
                 if _said(sentence, m.start()) and not any(re.search(r"\b" + n + r"\b", code, re.I) for n in names):
                     whys.append(f"sets no {word} colour")
         for m in _START.finditer(sentence):
@@ -544,13 +593,75 @@ def _js_derived(out: Dict[str, Any], kept: List[Dict[str, Any]]) -> bool:
 _JS_PEER_TYPES = frozenset({"line", "step", "histogram", "area", "candles"})
 
 
-def synced_title_js(prior_source: Any, prior_name: Any, source: str, name: str) -> "tuple[str, str]":
+#: (2026-12-23) kill switch of `title_keeps_name`: ``DOOR_TITLE_KEEPS_NAME=off`` restores the label join on any gone
+#: output, and the join or append over a name the member gave
+TITLE_KEEPS_NAME_ENV = "DOOR_TITLE_KEEPS_NAME"
+#: words of a title that name no part ("My Trend Pal"): never the word a gone output shares with it
+_TITLE_FILLER = frozenset({"a", "an", "the", "and", "or", "of", "on", "in", "with", "my", "for", "to", "vs", "by"})
+
+
+def _title_keeps_name_on() -> bool:
+    import os                                                     # noqa: PLC0415
+    return (os.environ.get(TITLE_KEEPS_NAME_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+
+
+def _title_words(text: str) -> "set[str]":
+    """A title's or a part's words, numbers and filler out, a plural read as its singular ("Bands" names "Upper band")."""
+    words = {w for w in _js_words(text) if not w.isdigit() and w not in _TITLE_FILLER}
+    return {w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in words}
+
+
+def _named_a_gone_output(name: str, before: List[Dict[str, Any]], after_keys: "set[str]") -> bool:
+    """Does the title name an output this edit took away: a word of it (no number, no filler) is a word of a gone
+    output's key or label ("10 EMA + 50 SMA" with its EMA line gone: yes; "Trend Pal" with its band lines gone: no)."""
+    gone: "set[str]" = set()
+    for o in before:
+        if o["key"] not in after_keys:
+            gone |= _title_words(str(o.get("key") or "")) | _title_words(str(o.get("label") or ""))
+    return bool(_title_words(name) & gone)
+
+
+def _member_named_it(name: str, earlier: Any) -> bool:
+    """Did an earlier member message ask for this name ("rename it to Trend Pal", "call it Trend Pal")? The door's own
+    naming-ask reader (`definition_conversation._named_after_intent`: the name within ten words after a naming verb).
+    Only the turns the door is sent are read (`MAX_SNIPPETS`): an ask older than them is not known here."""
+    from api.services import definition_conversation as dc       # noqa: PLC0415 -- the one naming-ask reader
+    label = dc._label_text(name)
+    return bool(label) and any(isinstance(t, str) and dc._named_after_intent(label, dc._label_text(t))
+                               for t in (earlier or ()))
+
+
+def _asks_a_name(message: Any) -> bool:
+    from api.services import definition_conversation as dc       # noqa: PLC0415
+    return isinstance(message, str) and bool(dc._RENAME_INTENT.search(message))
+
+
+def title_keeps_name(name: str, before: List[Dict[str, Any]], after_keys: "set[str]", message: Any = None,
+                     earlier: Any = None, *, gone: bool) -> "str | None":
+    """(2026-12-23, saved rig drives: a follow-up that only hid some lines renamed a name the member had given to the
+    drawn outputs' labels joined by " + "; the writer had kept the name every time) why the door leaves this name as it
+    is instead of joining or appending output labels, or None to sync it as before. ``gone``: an output of the old
+    program is gone. ``"member"``: an earlier member message asked for this name and this one asks for no name;
+    ``"unnamed"``: an output is gone but the title named none of the gone ones."""
+    if not _title_keeps_name_on() or not name.strip():
+        return None
+    if not _asks_a_name(message) and _member_named_it(name, earlier):
+        return "member"
+    if gone and not _named_a_gone_output(name, before, after_keys):
+        return "unnamed"
+    return None
+
+
+def synced_title_js(prior_source: Any, prior_name: Any, source: str, name: str, *, message: Any = None,
+                    earlier: Any = None, trace: Optional[Dict[str, Any]] = None) -> "tuple[str, str]":
     """``(source, name)`` of an edited JS program whose title follows the edit: (1) each number in the title and the name
     that was a setting's default moves to the new default ("21 EMA" -> "10 EMA"), as ``synced_title`` does for Pine;
     (2) when the edit changed WHICH outputs are drawn and the name still reads as the old one (2026-12-07 ruling): a new
     line DERIVED from one still drawn (band, signal, fill, marker) keeps the title ("Session VWAP" + a band stays
     "Session VWAP"); a new PEER line is appended ("10 EMA" + a 50 SMA -> "10 EMA + 50 SMA"); when an output the title
-    named is gone, the title becomes the drawn outputs' labels."""
+    named is gone, the title becomes the drawn outputs' labels. (2026-12-23) Neither happens over a name the member
+    asked for (``earlier``: their earlier messages) unless ``message`` asks for a name, and the join on a gone output
+    only when the title named it (`title_keeps_name`); ``trace["title_kept"]`` says which."""
     old, new = js_defaults(prior_source), js_defaults(source)
     changed = {o: new[k] for k, o in old.items() if k in new and new[k] != o}
     unchanged_values = {v for k, v in new.items() if old.get(k) == v}
@@ -589,6 +700,14 @@ def synced_title_js(prior_source: Any, prior_name: Any, source: str, name: str) 
                      and str(o.get("type") or "line").lower() in _JS_PEER_TYPES]
             if peers and len(peers) <= 2:
                 joined = " + ".join([name.strip() or title] + peers)
+    if joined:
+        # (2026-12-23) a name the member gave, or a title that named none of the gone outputs, stands
+        kept_why = title_keeps_name(name.strip() or title, before, after_keys, message, earlier,
+                                    gone=not before_keys <= after_keys)
+        if kept_why:
+            joined = ""
+            if isinstance(trace, dict):
+                trace["title_kept"] = kept_why
     if joined:
         name = joined if len(joined) <= 60 else joined[:59].rstrip() + "…"
         title = name
@@ -1408,6 +1527,8 @@ def _code_claim_spans(sentence: str, code: str) -> List[int]:
         for m in _COLOUR_CLAIM.finditer(sentence):
             word = (m.group(1) or m.group(2) or "").lower()
             names = {word} | _COLOUR_FAMILY.get(word, set())
+            if _is_candle_colour(sentence, m.start(), m.end(), code):
+                continue
             if _said(sentence, m.start()) and not any(re.search(r"\b" + n + r"\b", code, re.I) for n in names):
                 starts.append(m.start())
     for m in _START.finditer(sentence):
@@ -1418,6 +1539,42 @@ def _code_claim_spans(sentence: str, code: str) -> List[int]:
         if m and _said(sentence, m.start()) and not code_rx.search(code):
             starts.append(m.start())
     return starts
+
+
+_COLOUR_LIST_BEFORE = re.compile(r"(?:\b(?:" + "|".join(_COLOURS) + r")\s*(?:,\s*|\s+and\s+|\s+or\s+|/)\s*)+$", re.I)
+
+
+def _colour_word_rewrites(sentence: str, code: str) -> List[Tuple[int, int, str]]:
+    """``[(start, end, words)]``: each unbacked colour said as an adjective ("a red line", "green and red arrows")
+    loses its colour words and keeps its sentence ("a line", "arrows"); the article and a capital follow. (2026-12-23,
+    set d pine_edit-D002: a whole explanatory sentence was cut for one colour word.) A colour said as a verb's
+    complement ("turns red") is still cut by its clause (`_code_claim_spans`)."""
+    edits: List[Tuple[int, int, str]] = []
+    if not _candle_colour_words_on() or _UNREADABLE_COLOUR.search(code):
+        return edits
+    for m in _COLOUR_CLAIM.finditer(sentence):
+        if not m.group(2) or re.search(r"\bbars?$", m.group(0), re.I):
+            continue                                        # "paints bars" over a script that paints none: cut
+        word = m.group(2).lower()
+        names = {word} | _COLOUR_FAMILY.get(word, set())
+        if (_is_candle_colour(sentence, m.start(), m.end(), code) or not _said(sentence, m.start())
+                or any(re.search(r"\b" + n + r"\b", code, re.I) for n in names)):
+            continue
+        a, b = m.start(2), m.end(2) + 1                     # the word and the space after it
+        lst = _COLOUR_LIST_BEFORE.search(sentence[:a])
+        if lst:
+            a = lst.start()
+        noun = sentence[b:]
+        art = re.search(r"\b(an?)\s+$", sentence[:a], re.I)
+        words = ""
+        if art:
+            a = art.start()
+            new = "an" if noun[:1].lower() in "aeiou" else "a"
+            words = (new.capitalize() if art.group(1)[:1].isupper() else new) + " "
+        elif a == 0 and noun:
+            words, b = noun[:1].upper(), b + 1
+        edits.append((a, b, words))
+    return edits
 
 
 def corrected(reply: Any, code: Any, drawn: Optional[str] = None, script: bool = True) -> Any:
@@ -1441,6 +1598,9 @@ def corrected(reply: Any, code: Any, drawn: Optional[str] = None, script: bool =
                 out.append(s)
                 continue
             edits = _boundary_rewrites(s, bounds) + _count_rewrites(s, most) + _style_rewrites(s, styles)
+            if script:
+                edits += [e for e in _colour_word_rewrites(s, clean)
+                          if not any(e[0] < b and a < e[1] for a, b, _ in edits)]
             for a, b, words in sorted(edits, reverse=True):
                 s = (s[:a] + words + s[b:]).replace("  ", " ")
             if script:
@@ -1862,6 +2022,7 @@ def colour_claims(reply: Any, built: Any) -> List[Dict[str, Any]]:
         colours = build_colours(built)
         if not colours:
             return out
+        text = re.sub(r"//[^\n]*", "", str(built or ""))
         from api.services import reply_voice              # noqa: PLC0415
         for sentence in reply_voice.sentences(reply):
             s = sentence.strip()
@@ -1870,7 +2031,7 @@ def colour_claims(reply: Any, built: Any) -> List[Dict[str, Any]]:
             for m in _CLAIMED_COLOUR.finditer(s):
                 word = (m.group(1) or m.group(2)).lower()
                 at = m.start(1) if m.group(1) else m.start(2)
-                if not _claim_said(s, at):
+                if not _claim_said(s, at) or _is_candle_colour(s, m.start(), m.end(), text):
                     continue
                 refs = [_lab(h) for h in COLOUR_FAMILIES[word]]
                 best = min(colours, key=lambda c: min(_delta(c, r) for r in refs if r))

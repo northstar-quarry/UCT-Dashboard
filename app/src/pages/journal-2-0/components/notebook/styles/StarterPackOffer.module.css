@@ -6,11 +6,12 @@
 .packs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .pack, .quiet { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
 .pack { border: 1px solid var(--border); background: var(--bg-elevated); color: var(--text); }
-.pack:hover:not(:disabled) { border-color: var(--accent); }
-.quiet { border: none; background: none; color: var(--accent); }
+.pack:hover:not(:disabled) { border-color: var(--border-accent); }
+.quiet { border: none; background: none; color: var(--text-muted); }
+.quiet:hover:not(:disabled) { color: var(--text-bright); }
 .pack:disabled, .quiet:disabled { opacity: 0.45; cursor: default; }
 .result { margin: 0; font-size: 13px; color: var(--text); }
-.error { margin: 0; font-size: 13px; color: var(--danger-ink); }
+.error { margin: 0; font-size: 13px; color: var(--error-ink); }
 @media (max-width: 1024px) {
   .pack, .quiet { min-height: var(--tap-min); min-width: var(--tap-min); }
 }

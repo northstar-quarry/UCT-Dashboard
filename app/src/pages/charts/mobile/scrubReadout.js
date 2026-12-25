@@ -35,7 +35,8 @@ export function formatScrubTime(time) {
     const m = d.getUTCMinutes()
     const ap = h >= 12 ? 'PM' : 'AM'
     h = h % 12 || 12
-    return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${h}:${String(m).padStart(2, '0')} ${ap}`
+    // "ET": the market's clock, said where the time is shown (top-tier audit round 2 §1).
+    return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${h}:${String(m).padStart(2, '0')} ${ap} ET`
   }
   let y, mo, dd
   if (typeof time === 'object' && Number.isFinite(time.year)) {

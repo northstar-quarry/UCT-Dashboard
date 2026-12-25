@@ -297,7 +297,8 @@ def test_THE_PINE_TURN_a_finding_gets_one_targeted_repair_and_the_fix_ships_veri
     r = _pine_turn()
     assert r["ok"] and len(pine_model["messages"]) == 2, r
     assert "[script:verify]" in pine_model["messages"][1][-1]["content"][0]["content"]
-    assert r["script"]["pine"] == FIRES_PINE and r["verified"]["ok"] and "fired 6 times" in r["reply"]
+    assert r["script"]["pine"] == FIRES_PINE and r["verified"]["ok"] and "fired 6 times" in r["verified"]["line"]
+    assert "fired 6 times" not in r["reply"]           # (2026-12-23) a routine count rides on the answer only (`door_reply_lines`)
 
 
 def test_THE_PINE_TURN_without_room_it_ships_with_the_honest_line(pine_model, monkeypatch):
@@ -309,7 +310,7 @@ def test_THE_PINE_TURN_without_room_it_ships_with_the_honest_line(pine_model, mo
     pine_model["answers"].append({"disposition": "script", "name": "B", "pine": NEVER_PINE, "reply": "Marks up bars."})
     r = _pine_turn()
     assert r["ok"] and len(pine_model["messages"]) == 1
-    assert "UCT's check on 120 AAPL daily bars: `Buy` never fired." in r["reply"]
+    assert "UCT's check on the AAPL daily chart: Buy never fired." in r["reply"]
     assert r["verified"]["findings"] == ["never-fires"]
 
 

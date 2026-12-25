@@ -51,7 +51,7 @@ async function renderChartEmbed({ planOn = true, deleteNode } = {}) {
   return { updateAttributes }
 }
 
-const MOVED = ['Aftermath', 'Re-capture', 'Sync', 'Freeze', 'Chart settings', 'Remove embed']
+const MOVED = ['Aftermath', 'Re-capture', 'Sync drawings', 'Freeze', 'Chart settings', 'Remove embed']
 
 describe('the chart toolbar folds the rarely-used actions under More', () => {
   it('the row holds Plan and Replay with words, and folds the rest into More', async () => {
@@ -69,7 +69,7 @@ describe('the chart toolbar folds the rarely-used actions under More', () => {
     for (const moved of MOVED) expect(await screen.findByRole('menuitem', { name: moved })).toBeTruthy()
   })
 
-  it('More says it opens a menu, carries the tour anchor, and the row keeps Draw and the timeframe', async () => {
+  it('More says it opens a menu, carries the tour anchor, and the row keeps Draw (the timeframes are in the chart\'s own header)', async () => {
     await renderChartEmbed()
     const more = screen.getByRole('button', { name: 'More chart actions' })
     expect(more.getAttribute('aria-haspopup')).toBe('menu')
@@ -77,7 +77,7 @@ describe('the chart toolbar folds the rarely-used actions under More', () => {
     expect(more.getAttribute('data-tour')).toBe('chart-embed-more')
     expect(more.textContent).toContain('More')
     expect(screen.getByRole('button', { name: 'Draw' })).toBeTruthy()
-    expect(screen.getByLabelText('Embed timeframe')).toBeTruthy()
+    expect(screen.queryByLabelText('Embed timeframe')).toBeNull()
     fireEvent.click(more)
     expect(more.getAttribute('aria-expanded')).toBe('true')
   })
@@ -145,8 +145,8 @@ describe('the More menu reads as a menu (E1, E3) and answers the keyboard (E2)',
   it('the rows whose name does not say what they do carry their old explanation', async () => {
     await renderChartEmbed()
     fireEvent.click(screen.getByRole('button', { name: 'More chart actions' }))
-    const sync = await screen.findByRole('menuitem', { name: 'Sync' })
-    expect(sync.getAttribute('title')).toMatch(/current Charts-page settings and drawings/)
+    const sync = await screen.findByRole('menuitem', { name: 'Sync drawings' })
+    expect(sync.getAttribute('title')).toMatch(/your drawings on this ticker from the Charts page/)
     expect(sync.getAttribute('aria-description')).toBe(sync.getAttribute('title'))
     expect(screen.getByRole('menuitem', { name: 'Aftermath' }).getAttribute('title')).toMatch(/view-only, nothing saved/)
     // the live cap is stated where the member turns a chart live

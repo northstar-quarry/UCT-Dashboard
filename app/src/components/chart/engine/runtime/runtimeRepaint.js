@@ -70,11 +70,13 @@ export function lexRepaint(src) {
       continue
     }
     if (ch === '"' || ch === "'") {
-      let j = i + 1
-      while (j < n && text[j] !== ch) j += text[j] === '\\' ? 2 : 1
+      // triple quotes (Pine v6, `pine.js::lexPine`) open and close with three of the same quote
+      const q = text.startsWith(ch + ch + ch, i) ? 3 : 1
+      let j = i + q
+      while (j < n && !(q === 1 ? text[j] === ch : text.startsWith(ch + ch + ch, j))) j += text[j] === '\\' ? 2 : 1
       if (j >= n) throw new Error(`an unterminated string opens at offset ${i}`)
-      out.push({ k: 'str', v: text.slice(i + 1, j) })
-      i = j + 1
+      out.push({ k: 'str', v: text.slice(i + q, j) })
+      i = j + q
       continue
     }
     if (DIGIT.test(ch) || (ch === '.' && DIGIT.test(text[i + 1] || ''))) {

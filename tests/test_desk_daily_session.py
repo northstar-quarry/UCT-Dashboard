@@ -1105,3 +1105,14 @@ def test_compose_description_with_chapters_falls_back_when_none_given():
     # No real chapters yet -> identical to the upload-time static description.
     assert (dds.compose_description_with_chapters("Live Trading Session", [])
             == dds._compose_description("Live Trading Session"))
+
+
+def test_safety_net_silent_on_a_market_holiday(edu_db, jobs_db, monkeypatch):
+    """No session is recorded on Thanksgiving; the early close after it is a session day."""
+    fired = []
+    monkeypatch.setattr(dds, "_alert_owner", lambda now, **kw: fired.append(now.date().isoformat()))
+    assert dds.check_missing_session_alert(
+        now=datetime(2026, 11, 26, 18, 0, tzinfo=ET), publish=False) is False
+    assert dds.check_missing_session_alert(
+        now=datetime(2026, 11, 27, 18, 0, tzinfo=ET), publish=False) is True
+    assert fired == ["2026-11-27"]

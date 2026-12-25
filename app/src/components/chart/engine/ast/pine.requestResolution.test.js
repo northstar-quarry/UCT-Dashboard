@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest'
+import { beforeAll, describe, it, expect } from 'vitest'
 import { translatePine } from './pine.js'
-import { buildRuntimeIr } from './pineRuntimeFrontend.js'
+import { paste, openDoor, walk } from '../runtime/__tests__/memberDoorRun.js'
 
 // ─── ⭐⭐ REQ (coverage unit `request.security`, 2026-11-16) — REQUESTS THE HOST CAN RESOLVE BEFORE BAR 0 ──
 //
@@ -83,19 +83,26 @@ describe('REQ (a) — constants written through a plain binding', () => {
   })
 })
 
-describe('REQ (b) — a v1-v4 bare `security(…)` over state stays refused until a capture witnesses it (Q-REQ4)', () => {
-  const head = (v) => `//@version=${v}\nstudy("t")\n`
-  it('⛔ at the chart\'s own period, a value that reads this run\'s own state is refused by name', () => {
-    const body = 'x = 0.0\nx := nz(x[1]) + 1\nr = security(tickerid, period, sma(x, 3))\nplot(r)\n'
-    const r = buildRuntimeIr(`${head(3)}${body}`, { bars: [], inputs: {} })
-    expect(r.ok).toBe(false)
-    expect(r.refusal.guard).toBe('runtime:request-with-state')
+// ⭐ ENGINE 135 — `hist-check-37` read a request over a value built up from bar to bar, so the bare spelling is served as well
+// (it was refused by name, Q-REQ4). Each is held to its v5 spelling.
+describe('REQ (b) — a v3 / v4 bare `security(…)` over a value the script builds up is the request it spells', () => {
+  const CHART = walk(3, 90)
+  const plotOf = (text) => {
+    const r = paste(text, { bars: CHART, tf: 'D' })
+    expect(r.reason || '').toBe('')
+    expect(r.errors).toEqual({})
+    expect(r.plots[0].filter(Number.isFinite).length).toBeGreaterThan(40)
+    return r.plots[0]
+  }
+  const state = (nz) => `x = 0.0\nx := ${nz}(x[1]) + (close > open ? 1 : 0)\n`
+  beforeAll(openDoor)
+  it.each([['period', 'timeframe.period'], ['"W"', '"W"']])('at %s', (old, now) => {
+    const want = plotOf(`//@version=5\nindicator("t")\n${state('nz')}plot(request.security(syminfo.tickerid, ${now}, x))\n`)
+    expect(plotOf(`//@version=3\nstudy("t")\n${state('nz')}plot(security(tickerid, ${old}, x))\n`)).toEqual(want)
+    expect(plotOf(`//@version=4\nstudy("t")\n${state('nz')}plot(security(syminfo.tickerid, ${now}, x))\n`)).toEqual(want)
   })
-
-  it('⛔ and at another period too', () => {
-    const body = 'x = 0.0\nx := nz(x[1]) + 1\nr = security(tickerid, "W", x)\nplot(r)\n'
-    const r = buildRuntimeIr(`${head(4)}${body}`, { bars: [], inputs: {} })
-    expect(r.ok).toBe(false)
-    expect(r.refusal.guard).toBe('runtime:request-with-state')
+  it('`sma` of it at the chart\'s own period is `sma` of it', () => {
+    expect(plotOf(`//@version=3\nstudy("t")\n${state('nz')}plot(security(tickerid, period, sma(x, 3)))\n`))
+      .toEqual(plotOf(`//@version=3\nstudy("t")\n${state('nz')}plot(sma(x, 3))\n`))
   })
 })

@@ -5,7 +5,7 @@
  * 1,514 rows backfilled 2026-08-20, one appended per sync day since).
  *
  * Self-gating: renders null with fewer than 2 points (manual-only accounts
- * never see an empty card). When a live net-liq is supplied (Open Positions
+ * never see an empty card). When a live net-liq is supplied (Open positions
  * streaming summary), today's LIVE value is appended as a dashed gold point —
  * labeled live, never blended into the recorded history.
  *
@@ -76,10 +76,10 @@ export default function BrokerEquityCurve({ liveNetLiq = null, compact = false }
         formatter: (params) => {
           const p = points[params[0]?.dataIndex]
           if (!p) {
-            return `<b>now</b><br/>Live net-liq: ${usd(liveNetLiq)}`
+            return `<b>now</b><br/>Live net-liq: ${/* privacy: chart tooltip; the chart is blurred, pointer-events off */ usd(liveNetLiq)}`
           }
-          return `<b>${p.date}</b><br/>Equity: ${usd(p.equity)}<br/>` +
-            `Cash: ${usd(p.cash)} · Positions: ${usd(p.marketValue)}`
+          return `<b>${p.date}</b><br/>Equity: ${/* privacy: chart tooltip; the chart is blurred, pointer-events off */ usd(p.equity)}<br/>` +
+            `Cash: ${/* privacy: chart tooltip; the chart is blurred, pointer-events off */ usd(p.cash)} · Positions: ${usd(p.marketValue)}`
         },
       },
       xAxis: {
@@ -90,7 +90,7 @@ export default function BrokerEquityCurve({ liveNetLiq = null, compact = false }
       yAxis: {
         type: 'value', scale: true,
         splitLine: { lineStyle: { color: 'rgba(255,255,255,0.05)' } },
-        axisLabel: { color: MUTED, fontSize: 10, formatter: (v) => `$${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}k` },
+        axisLabel: { color: MUTED, fontSize: 10, formatter: (v) => `$${/* privacy: chart axis; the chart is blurred (data-private-chart) */ (v / 1000).toFixed(v >= 10000 ? 0 : 1)}k` },
       },
       series: [
         {
@@ -129,7 +129,7 @@ export default function BrokerEquityCurve({ liveNetLiq = null, compact = false }
     <div className={`${styles.card} ${compact ? styles.compact : ''}`}>
       <div className={styles.head}>
         <div className={styles.titleWrap}>
-          <h4 className={styles.title}>Account Value</h4>
+          <h4 className={styles.title}>Account value</h4>
           {change != null && (
             <span className={`${styles.change} ${change >= 0 ? styles.pos : styles.neg}`}>
               {change >= 0 ? '+' : '-'}${Math.abs(change).toLocaleString(undefined, { maximumFractionDigits: 0 })}
@@ -151,7 +151,7 @@ export default function BrokerEquityCurve({ liveNetLiq = null, compact = false }
           ))}
         </div>
       </div>
-      <ReactECharts option={option} style={{ height: compact ? 180 : 240 }} notMerge />
+      <div data-private-chart><ReactECharts option={option} style={{ height: compact ? 180 : 240 }} notMerge /></div>
       <p className={styles.footnote}>
         Real broker net-liquidation, one point per synced day
         {liveNetLiq != null ? ' · gold point = live' : ''}.

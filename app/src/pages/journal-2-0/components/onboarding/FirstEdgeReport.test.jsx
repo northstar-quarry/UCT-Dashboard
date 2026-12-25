@@ -2,7 +2,7 @@
  * FirstEdgeReport + useFirstReport — P0 First-Insight onboarding.
  *
  * Two units, one file:
- *   A. FirstEdgeReport (presentational) — composes "Your First Edge Report" from
+ *   A. FirstEdgeReport (presentational) — composes "Your first edge report" from
  *      a mocked `/api/j2/analytics` payload: best setup, Edge Score, biggest leak,
  *      win rate + expectancy. Coverage-gated (thin stats gray, absent stats omit),
  *      one deterministic closing sentence, dismiss/explore actions, flag gate.

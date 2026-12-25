@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "The version island, PR 2 (feat/pine-library-island-bool-na, engine 89, stacked on #2106): a v5 library's bools are v5 bools inside the island (bool-na and implicit-cast judged per token on the runtime lane: the run's ==/not, na() and unmatched-block rules, the columnar resolver's condition, binary operators and na()), a v5 na bool never reaches v6 code through a collection or record (handed back, an element or field of one, one the script shares; LV6), the island's bool map answers na as a v5 script's does, and the link check reads a declared type and a ?:'s arms, never its condition, and holds box.new / table.cell without their v5 object-default colours. Every per-token read, each family's membership, each boundary exit and each link-check reading, broken once, must turn its rail red.",
+ "about": "The version island, PR 2 (feat/pine-library-island-bool-na, engine 89, stacked on #2106): a v5 library's bools are v5 bools inside the island (bool-na and implicit-cast judged per token on the runtime lane: the run's ==/not, na() and unmatched-block rules, the columnar resolver's condition, binary operators and na()), a v5 na bool never reaches v6 code through a collection or record (handed back, an element or field of one, one the script shares; LV6), the island's bool map answers na as a v5 script's does, and the link check reads a declared type and a ?:'s arms, never its condition, and holds box.new / table.cell without their v5 object-default colours. Every per-token read, each family's membership, each boundary exit and each link-check reading, broken once, must turn its rail red. W9 to W13 left at engine 135: a v5 library's `na` bool now crosses to v6 code as the value TradingView shows there, whatever carries it, so there is no boundary refusal to break (ci/mutants/printed-values.json PV11 holds the printed value).",
  "mutants": [
   {
    "id": "W1",
@@ -73,51 +73,6 @@
    "to": "  // (W8: implicit-cast dropped)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pineLibraryVersion.test.js",
    "expectRed": "every family the runtime lane judges per token"
-  },
-  {
-   "id": "W9",
-   "mutant": "the boundary lets an element of a bool collection cross",
-   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "        return holds ? 'a value read from a collection that can hold a `bool`' : null",
-   "to": "        return holds ? null : null",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pineLibraryVersion.test.js",
-   "expectRed": "an element of a `bool` array"
-  },
-  {
-   "id": "W10",
-   "mutant": "the boundary lets a record's bool field cross",
-   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "        const f = recordFieldOf(e)",
-   "to": "        return null",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pineLibraryVersion.test.js",
-   "expectRed": "a record's `bool` field"
-  },
-  {
-   "id": "W11",
-   "mutant": "the boundary lets a bool collection handed back cross",
-   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "        if (isRefTy(slotTy(e.slot))) return slotHoldsBool(e.slot) ? 'a collection or record that can hold a `bool`' : null",
-   "to": "        if (isRefTy(slotTy(e.slot))) return null",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pineLibraryVersion.test.js",
-   "expectRed": "a `bool` array handed back"
-  },
-  {
-   "id": "W12",
-   "mutant": "the boundary ignores a bool collection the script shares with the island",
-   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "            const shared = slots.findIndex((sl) => !!sl && sl.owner === fnIndex && Number.isInteger(sl.index)",
-   "to": "            const shared = -1; void slots.findIndex((sl) => !!sl && sl.owner === fnIndex && Number.isInteger(sl.index)",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pineLibraryVersion.test.js",
-   "expectRed": "a `bool` array the script shares with it"
-  },
-  {
-   "id": "W13",
-   "mutant": "an untyped binding's collection element type is not read off its creating call",
-   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "    if (isCollectionTy(ty) && !elemTy(ty)) { const w = createdElemWordOf(slot); return w ? typeWordsHoldBool(w, null) : false }",
-   "to": "    if (isCollectionTy(ty) && !elemTy(ty)) { return false }",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pineLibraryVersion.test.js",
-   "expectRed": "a bool map's missing key"
   },
   {
    "id": "W14",

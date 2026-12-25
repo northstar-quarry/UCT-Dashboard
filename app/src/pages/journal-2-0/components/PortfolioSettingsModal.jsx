@@ -20,7 +20,7 @@ const STOP_MODES = [
   },
   {
     mode: 'bar_low_high',
-    title: 'Bar Low / High',
+    title: 'Bar low / high',
     subtitle: "Long: bar's low minus buffer • Short: bar's high plus buffer",
   },
   {
@@ -77,7 +77,7 @@ function buildDefaultStop(mode, barBuffer, barBufferUnit, fixedAmount, fixedPerc
 // `noAccountReason`: useJ2Settings' WHY (R-M2-2 M-2); the banner says the true reason, never "the Default
 // account's settings" (with no account selected the settings read are the legacy row, not any account's).
 const NO_ACCOUNT_LINES = {
-  all: 'All Accounts is selected. Settings belong to one account: switch to a single account in the header selector to edit them.',
+  all: 'All accounts is selected. Settings belong to one account: switch to a single account in the header selector to edit them.',
   pending: 'Your accounts are still loading. Settings can be saved once one account is selected.',
   'accounts-error': "Your accounts couldn't load, so these settings can't be saved right now.",
   'no-accounts': "You don't have a Journal account yet, so these settings can't be saved.",
@@ -112,8 +112,8 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
   const [beUnit, setBeUnit] = useState(settings?.breakevenRange?.unit ?? '$')
   const [beValue, setBeValue] = useState(settings?.breakevenRange?.value ?? 0)
   const [setups, setSetups] = useState(settings?.setups ?? [])
-  // Notebook P2a (Task 8): Log Trade's pre-entry checklist, opted into per member. A preference, not
-  // an account setting, so it is saved the moment it changes (not by Save Settings), and only offered
+  // Notebook P2a (Task 8): Log trade's pre-entry checklist, opted into per member. A preference, not
+  // an account setting, so it is saved the moment it changes (not by Save settings), and only offered
   // while the journal styles switch is on.
   const stylesOn = journalStylesEnabled()
   const { prefs, setPref } = usePreferences(stylesOn)
@@ -349,7 +349,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
       await onSave(payload)
       onClose?.()
     } catch (e) {
-      // Surface to DevTools so a stuck "Save Settings" click is debuggable
+      // Surface to DevTools so a stuck "Save settings" click is debuggable
       // from a user's browser without round-tripping through the team.
       // eslint-disable-next-line no-console
       console.error('[J2 Settings] save failed:', e)
@@ -437,7 +437,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
           <section className={styles.section}>
             <h3 className={styles.sectionHeader}>Account</h3>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Account Size</span>
+              <span className={styles.fieldLabel}>Account size</span>
               <div className={styles.prefixInput}>
                 <span className={styles.prefix}>$</span>
                 <input
@@ -451,7 +451,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
                 />
               </div>
               {sizeIsDefault && String(accountSize).trim() === '' && (
-                <span className={styles.helper}>
+                <span data-private className={styles.helper}>
                   {`Not set — using a default of $${Number(settings?.defaultAccountSize ?? settings?.accountSize).toLocaleString('en-US')}`}
                 </span>
               )}
@@ -498,12 +498,12 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
           <section className={styles.section}>
             <h3 className={styles.sectionHeader}>Entry defaults and guards</h3>
             <p className={styles.helper}>
-              Auto-fill the Add Position form and warn when implied risk
+              Auto-fill the Add position form and warn when implied risk
               exceeds your cap. Leave any field blank to disable that guard.
             </p>
 
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Default Position Size (% of account)</span>
+              <span className={styles.fieldLabel}>Default position size (% of account)</span>
               <input
                 type="number"
                 min="0.1"
@@ -517,7 +517,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
             </label>
 
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Default Target (R multiple)</span>
+              <span className={styles.fieldLabel}>Default target (R multiple)</span>
               <input
                 type="number"
                 min="0.1"
@@ -530,12 +530,12 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
               />
             </label>
             <p className={styles.helper}>
-              Display only — Add Position will show a suggested target line
+              Display only — Add position will show a suggested target line
               computed from entry, stop, and this multiple.
             </p>
 
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Max Risk Per Trade (% of account)</span>
+              <span className={styles.fieldLabel}>Max risk per trade (% of account)</span>
               <input
                 type="number"
                 min="0.05"
@@ -548,7 +548,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
               />
             </label>
             <p className={styles.helper}>
-              Add Position will block save with a red banner when implied
+              Add position will block save with a red banner when implied
               $ risk exceeds this cap (Override available).
             </p>
           </section>
@@ -563,7 +563,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
             </p>
 
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Daily Loss Limit (% of account)</span>
+              <span className={styles.fieldLabel}>Daily loss limit (% of account)</span>
               <input
                 type="number"
                 min="0.05"
@@ -576,12 +576,12 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
               />
             </label>
             <p className={styles.helper}>
-              When today's realized P&amp;L drops below this %, Add Position
-              and Add Trade are blocked (Override available).
+              When today's realized P&amp;L drops below this %, Add position
+              and Add trade are blocked (Override available).
             </p>
 
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Cooling-Off After Loss (minutes)</span>
+              <span className={styles.fieldLabel}>Cooling-off after loss (minutes)</span>
               <input
                 type="number"
                 min="1"
@@ -599,7 +599,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
             </p>
 
             <div className={styles.field}>
-              <span className={styles.fieldLabel}>No-Trade Time Windows (ET)</span>
+              <span className={styles.fieldLabel}>No-trade time windows (ET)</span>
               <NoTradeWindowsEditor
                 value={noTradeWindowsET}
                 onChange={setNoTradeWindowsET}
@@ -616,13 +616,13 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
             <h3 className={styles.sectionHeader}>Setup-aware coaching</h3>
             <p className={styles.helper}>
               Mark setups as <strong>A+</strong> to allow them to exceed your
-              Max Risk Per Trade cap by the multiplier below. Forces you to
+              Max risk per trade cap by the multiplier below. Forces you to
               commit ahead of time which patterns deserve full size.
             </p>
 
             {setups.length === 0 ? (
               <p className={styles.helper}>
-                Add some setups in the TRADE SETUPS section above first.
+                Add some under Trade setups first.
               </p>
             ) : (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '4px 0 8px' }}>
@@ -640,15 +640,16 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
                       style={{
                         padding: '4px 10px',
                         fontSize: 12,
-                        background: active ? 'var(--ut-gold, #c9a84c)' : 'transparent',
-                        color: active ? 'var(--bg, #000)' : 'var(--text-bright)',
-                        border: `1px solid ${active ? 'var(--ut-gold, #c9a84c)' : 'var(--border)'}`,
+                        background: active ? 'color-mix(in srgb, var(--text) 14%, transparent)' : 'transparent',
+                        boxShadow: active ? 'inset 0 -2px 0 var(--ut-gold)' : 'none',
+                        color: 'var(--text-bright)',
+                        border: `1px solid ${active ? 'transparent' : 'var(--border)'}`,
                         borderRadius: 999,
                         cursor: 'pointer',
                       }}
                       aria-pressed={active}
                     >
-                      {active ? <UIcon name="star-fill" size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} /> : ''}{s}
+                      {active ? <UIcon name="star-fill" size={12} data-gold="" style={{ verticalAlign: '-1px', marginRight: 4 }} /> : ''}{s}
                     </button>
                   )
                 })}
@@ -656,7 +657,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
             )}
 
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>A+ Risk Multiplier</span>
+              <span className={styles.fieldLabel}>A+ risk multiplier</span>
               <input
                 type="number"
                 min="1.05"
@@ -669,7 +670,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
               />
             </label>
             <p className={styles.helper}>
-              Effective cap on an A+ setup = Max Risk Per Trade × this
+              Effective cap on an A+ setup = Max risk per trade × this
               multiplier. Leave blank to keep all setups at the same cap.
             </p>
           </section>
@@ -678,7 +679,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
           <section className={styles.section}>
             <h3 className={styles.sectionHeader}>Regime-aware sizing</h3>
             <p className={styles.helper}>
-              Auto-scale Default Position Size based on UCT regime. Multiplier
+              Auto-scale Default position size based on UCT regime. Multiplier
               of <code>0.5</code> = 50% normal size, <code>0</code> = skip
               entries in that regime. Leave blank to skip scaling for any
               regime.
@@ -691,8 +692,9 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
                 { key: 'red', tint: '#ef4444', placeholder: '0' },
               ].map(({ key, tint, placeholder }) => (
                 <label key={key} style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 90 }}>
-                  <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: 0.5, color: tint }}>
-                    {(regimeWord(key) || 'Unknown').toUpperCase()}
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-bright)' }}>
+                    <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: '50%', background: tint }} />
+                    {regimeWord(key) || 'Unknown'}
                   </span>
                   <input
                     type="number"
@@ -737,7 +739,6 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
                 type="button"
                 className={styles.addBtn}
                 onClick={seedMistakes}
-                style={{ marginLeft: 8 }}
                 aria-label="Seed standard 17 mistakes"
               >
                 + Seed standard 17
@@ -781,7 +782,6 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
                 type="button"
                 className={styles.addBtn}
                 onClick={seedEmotions}
-                style={{ marginLeft: 8 }}
                 aria-label="Seed standard 15 emotions"
               >
                 + Seed standard 15
@@ -808,7 +808,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
             </p>
 
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Loss Streak Trigger (consecutive losses today)</span>
+              <span className={styles.fieldLabel}>Loss streak trigger (consecutive losses today)</span>
               <input
                 type="number"
                 min="1"
@@ -822,7 +822,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
             </label>
 
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Win Streak Trigger (consecutive winners)</span>
+              <span className={styles.fieldLabel}>Win streak trigger (consecutive winners)</span>
               <input
                 type="number"
                 min="1"
@@ -836,7 +836,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
             </label>
 
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Stale Hold Threshold (days)</span>
+              <span className={styles.fieldLabel}>Stale hold threshold (days)</span>
               <input
                 type="number"
                 min="1"
@@ -1112,9 +1112,9 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
             )}
             {stylesOn && (
               <label className={styles.field}>
-                <span className={styles.fieldLabel}>Pre-entry checklist in Log Trade</span>
+                <span className={styles.fieldLabel}>Pre-entry checklist in Log trade</span>
                 <select
-                  aria-label="Pre-entry checklist in Log Trade"
+                  aria-label="Pre-entry checklist in Log trade"
                   className={styles.select}
                   value={checklistPref}
                   onChange={(e) => chooseChecklist(e.target.value)}
@@ -1124,7 +1124,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
                   <option value="on-warn">Show it, and warn until every item is ticked</option>
                 </select>
                 <span className={styles.helper}>
-                  Shows the setup&apos;s checklist when you log a trade with Log Trade. The warning
+                  Shows the setup&apos;s checklist when you log a trade with Log trade. The warning
                   never stops you logging. Saved as soon as you pick it.
                 </span>
                 {checklistPrefFailed && (
@@ -1154,7 +1154,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
                 type="checkbox"
                 checked={shareJournalData}
                 onChange={(e) => setShareJournalData(e.target.checked)}
-                style={{ accentColor: 'var(--ut-gold)', marginTop: 3 }}
+                style={{ accentColor: 'var(--text-bright)', marginTop: 3 }}
               />
               <span style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <span style={{ color: 'var(--text-bright)', fontWeight: 500 }}>
@@ -1223,11 +1223,11 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
                 type="checkbox"
                 checked={compassEnabled}
                 onChange={(e) => setCompassEnabled(e.target.checked)}
-                style={{ accentColor: 'var(--ut-gold)', marginTop: 3 }}
+                style={{ accentColor: 'var(--text-bright)', marginTop: 3 }}
               />
               <span style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <span style={{ color: 'var(--text-bright)', fontWeight: 500 }}>
-                  Enable Compass (AI Coach) for this account
+                  Enable Compass (AI coach) for this account
                 </span>
                 <span className={styles.helper}>
                   Generates weekly reviews of your closed trades + maintains a
@@ -1261,7 +1261,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
             disabled={saving || noSpecificAccount}
             title={noSpecificAccount ? 'Select a single account to save settings' : ''}
           >
-            {saving ? 'Saving…' : 'Save Settings'}
+            {saving ? 'Saving…' : 'Save settings'}
           </button>
         </div>
       </div>

@@ -30,8 +30,7 @@
 .empty {
   margin: 0;
   font-size: 12px;
-  color: var(--text); font-weight: 500;
-  font-style: italic;
+  color: var(--text-muted);
 }
 
 .list {
@@ -75,7 +74,7 @@
 .checkbox {
   width: 16px;
   height: 16px;
-  accent-color: var(--ut-gold);
+  accent-color: var(--text-bright);
   cursor: pointer;
 }
 
@@ -105,11 +104,13 @@
 
 .addRow {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
 .input {
-  flex: 1;
+  flex: 1 1 150px;
+  min-width: 0;
   padding: 8px 10px;
   background: var(--bg);
   border: 1px solid var(--border);
@@ -146,7 +147,7 @@
   padding: 6px 10px;
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
-  color: var(--loss);
+  color: var(--error);
   font-size: 11px;
   border-radius: var(--radius-md);
 }
@@ -176,6 +177,19 @@
 
 /* ── Inside a Journal board widget (UCT Signature, docs/uct-signature-style.md): no gold fills, the chosen
    segment takes the Selected tone, the one primary action is a soft button. The page itself is unchanged. ── */
+/* The checklist widget IS this list: its card and title are the widget's own (the calendar's day panel keeps both). */
+:global([data-part='checklist-today']) .section {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+:global([data-part='checklist-today']) .header {
+  justify-content: flex-end;
+}
+:global([data-part='checklist-today']) .title {
+  display: none;
+}
 :global([data-jboard-part]) .addBtn {
   background: rgba(248, 247, 243, 0.08);
   color: #f8f7f3;
@@ -187,3 +201,48 @@
 :global([data-jboard-part]) .input:focus {
   border-color: #383b41;
 }
+
+.addMine {
+  align-self: flex-start;
+  margin: 8px 0 0;
+  padding: 6px 12px;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-bright);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  cursor: pointer;
+}
+.addMine:hover:not(:disabled) { background: var(--bg-hover); }
+.addMine:disabled { opacity: 0.5; cursor: default; }
+
+/* On a board: lines with a hairline between them, not a stack of boxes. */
+:global([data-jboard-part]) .list { gap: 0; }
+:global([data-jboard-part]) :is(.item, .itemChecked) { padding: 6px 0; border: 0; border-radius: 0; background: transparent; }
+:global([data-jboard-part]) .item + .item { border-top: 1px solid color-mix(in srgb, var(--text) 7%, transparent); }
+:global([data-jboard-part]) .checkbox {
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-content: center;
+  margin: 0;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 30%, transparent);
+}
+:global([data-jboard-part]) .checkbox:checked { box-shadow: none; background: color-mix(in srgb, var(--text) 24%, transparent); }
+:global([data-jboard-part]) .checkbox:checked::before {
+  content: '';
+  width: 8px;
+  height: 4px;
+  margin-top: -2px;
+  border: solid var(--text-heading);
+  border-width: 0 0 2px 2px;
+  transform: rotate(-45deg);
+}
+:global([data-jboard-part]) .checkbox:focus-visible { outline: 2px solid color-mix(in srgb, var(--text) 50%, transparent); outline-offset: 2px; }
+:global([data-jboard-part]) .count { font-family: inherit; font-variant-numeric: tabular-nums; }
+:global([data-jboard-part]) .removeBtn { flex: none; border-color: transparent; background: transparent; }
+:global([data-jboard-part]) .removeBtn:hover { background: color-mix(in srgb, var(--text) 11%, transparent); color: var(--text-bright); border-color: transparent; }
+:global([data-jboard-part]) .addMine { margin: 0; border-color: transparent; background: color-mix(in srgb, var(--text) 6%, transparent); }
+:global([data-jboard-part]) .addMine:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 11%, transparent); }

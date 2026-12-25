@@ -137,7 +137,7 @@ describe('the probe reads the requests the run builds', () => {
       }
     }
     expect(compared, 'never vacuous').toBeGreaterThanOrEqual(6)
-  })
+  }, 120000) // (every committed request script, built four times: 17 s on a desk, past 30 s on a shared runner since engine 148)
 })
 
 describe('what is drawn is the same, probe on and off', () => {

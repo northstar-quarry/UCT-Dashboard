@@ -569,6 +569,20 @@ export const SHORTCUTS = Object.freeze([
     why: 'PageDown / PageUp turn the page of charts on the screener Charts view from anywhere '
       + 'in the view. The handler leaves the key alone while typing in a field.',
   }),
+  // the Screener's boards: "?" opens their list of keys (workspace/useHelp.jsx: never from a chart in use or a field)
+  decl({
+    id: 'screener.boardKeys',
+    chord: { keys: ['?'], ctrl: false, meta: false, alt: false },
+    target: 'document', capture: true, inEditable: false, repeat: false,
+    why: 'Screener board keys.',
+  }),
+  decl({
+    id: 'multichart.page',
+    chord: { keys: ['PageDown', 'PageUp'] },
+    target: 'window', capture: false, inEditable: true, repeat: true,
+    why: 'PageDown / PageUp turn the page of a Multi Chart grid that is flipping through a list. Bound only while a '
+      + 'list is on; it stands down while the board is hidden and while typing in a field.',
+  }),
   decl({
     id: 'drill.primary',
     chord: { keys: ['Enter'] },
@@ -625,6 +639,7 @@ export const SHORTCUTS = Object.freeze([
   // The Agent guide's Escape asks the same question: which layers were open before any of them reacted.
   observer('agent.guideEscapeGate', 'Agent guide: note which layers and menus are open before any closes.'),
   observer('tickerPopup.escapeGate', 'Ticker popup: note which layers are open before any closes.'),
+  observer('breadth.drillEscapeGate', 'Breadth drill: note an open chart header menu before it closes.'),
   // ── the board keep-alive (components/chart/boardVisibility.js, review of #3052) ──
   // An OBSERVER: every key on the page restarts the kept boards' quiet clock, so no hidden board's catch-up runs
   // within KEPT_QUIET_MS of a press. Window capture, before any handler can stop the key.
@@ -673,6 +688,12 @@ const SURFACE_WHAT = {
 }
 
 export const ACKNOWLEDGED_OVERLAPS = Object.freeze([
+  Object.freeze({
+    ids: ['multichart.page', 'screener.gridPage'],
+    kind: 'layer',
+    why: 'PageDown / PageUp match both. Only one board is on screen: Multi Chart stands down while its board is hidden '
+      + '(the route keep-alive holds /charts mounted under the screener), so on the screener only the screener answers.',
+  }),
   Object.freeze({
     ids: ['palette.close', 'video.escape'],
     kind: 'focus',

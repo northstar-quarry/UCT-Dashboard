@@ -261,6 +261,24 @@ def same_bar(b, y: dict) -> bool:
         return False
 
 
+def same_bars(grouped: Dict[str, tuple], y: dict) -> set:
+    """The tickers of `grouped` (a whole session, ~11,000 bars) whose bar is `y`: `same_bar`, asked only where the open
+    is within MATCH. Every row looked up walks the whole session, on web too, so the first test has to be cheap."""
+    try:
+        o = float(y["o"])
+    except (TypeError, ValueError):
+        return set()                                    # same_bar is False for every bar against such a row
+    near = MATCH * max(abs(o), 1e-9)
+    out = set()
+    for t, b in grouped.items():
+        try:
+            if abs(float(b[0]) - o) <= near and same_bar(b, y):
+                out.add(t)
+        except (TypeError, ValueError, IndexError):
+            continue
+    return out
+
+
 def successor(sym: str, matches: List[set], heirs: List[str]) -> Tuple[Optional[str], bool]:
     """(the successor, ambiguous) from the tickers whose grouped bar equals each Yahoo row (`matches`, one set per row).
     COUNTED PER ROW, never intersected (2026-12-21): Yahoo's first sessions under a new ticker often carry another open
@@ -369,7 +387,7 @@ def tail(ticker: str, massive_max: int, latest: int, yahoo: Callable[[], List[di
             y = ys.get(_iso(d))
             if v[d][0] == "none" and y is not None:
                 g = look(d) or {}
-                matches.append({t for t, b in g.items() if same_bar(b, y)})
+                matches.append(same_bars(g, y))
         how = decide(ticker, massive_max, (ident or identity)(ticker), matches)
         kind = how.split(":")[0]
         counts[kind] = counts.get(kind, 0) + 1

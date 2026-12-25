@@ -69,11 +69,11 @@ function OptionCard({ card }) {
         </div>
       </div>
       <div className={styles.cardRight}>
-        <div className={styles.mark}>{card.mark == null ? '—' : money(card.mark)}</div>
-        <div className={`${styles.ret} ${tone}`}>
-          {card.totalReturnDollar == null ? 'broker mark pending' : (
+        <div className={styles.mark}>{card.mark == null ? '—' : /* privacy: price */ money(card.mark)}</div>
+        <div data-private className={`${styles.ret} ${tone}`}>
+          {card.totalReturnDollar == null ? 'Broker mark pending' : (
             <>
-              {moneySigned(card.totalReturnDollar)}
+              <span data-private>{moneySigned(card.totalReturnDollar)}</span>
               {card.totalReturnPct != null && (
                 <> ({percent(card.totalReturnPct, { dp: 1, signed: true })})</>
               )}

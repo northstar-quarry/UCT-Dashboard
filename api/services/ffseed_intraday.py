@@ -99,6 +99,12 @@ THE STORE (2026-12-10): recorded at the ask, an answer the pass then threw away 
 no proof of the as-of day) read as held, and the pack called a copy of one bar the symbol's whole series. With nothing stored, such an answer that holds earlier sessions and no
 bar of the as-of day proves a quiet session as a stored tail's does. Off: `FFSEED_INTRADAY_DEPTH_DAYS_<tf>=0`.
 
+SPANS (2026-12-23, `spans_enabled`, dark by default: FFSEED_INTRADAY_SPANS=1). Every answer the pass writes of a series
+short of a pack's depth, read to its end, notes the provider's span it covered (`bars_fetch.note_provider_span`, the
+server's own proof), read back from the store first, never before the series' current company; a short series whose
+stored rows are not yet inside one standing span is asked once from its first stored day. A pack's copy is then no
+longer cut at a no-trade stretch of over 7 days that the store holds the series whole across. See SPANS below.
+
 ABSENT (2026-12-06, `_ABSENT_FILE`). A symbol the provider holds NO intraday bars of is in no pack, so a device
 cannot tell it from one the build merely left out and waits on the network to say "no data". The pass records, per
 provider timeframe, the range of days over which the provider answered such a symbol with nothing at all
@@ -287,6 +293,13 @@ class CleanEmpty(list):
     nothing. Only this one is ever recorded in the absent ledger (2026-12-06)."""
 
 
+class CompleteAnswer(list):
+    """(2026-12-23) A provider answer WITH rows that was read to its end: every page said status OK and the last one named
+    no further page (`bars_fetch._fetch_intraday_range`, `facts["complete"]`). Only such an answer says the provider has
+    nothing else in the range asked, and only it ever proves a span (SPANS). A plain list (a test's, a page cap reached,
+    a page with another status) is rows and nothing more."""
+
+
 def _fetch(sym: str, tf: str, frm: date, to: date) -> list:
     """The provider's split-adjusted aggregates AT `tf` for [frm, to] (whole ET days); raises on failure.
     Only ever called with a provider timeframe: `_fetch_intraday_range` resamples 30 / 60 in memory, which
@@ -297,7 +310,9 @@ def _fetch(sym: str, tf: str, frm: date, to: date) -> list:
         raise ValueError(f"tf {tf} is derived, never fetched")
     facts: dict = {}
     rows = bars_fetch._fetch_intraday_range(sym, tf, frm.isoformat(), to.isoformat(), raise_errors=True, facts=facts)
-    return CleanEmpty() if (not rows and facts.get("clean_empty") is True) else rows
+    if not rows:
+        return CleanEmpty() if facts.get("clean_empty") is True else rows
+    return CompleteAnswer(rows) if facts.get("complete") is True else rows
 
 
 def _tail_source(sym: str, tf: str, ts: int) -> Optional[str]:
@@ -608,6 +623,166 @@ def whole_series(asof: date, *, asked: Optional[dict] = None,
     return proved
 
 
+# ---- SPANS (2026-12-23): the provider's no-trade stretches, proven, so a thin series is never packed cut at one ----------
+#
+# WHY. A pack's intraday copy is the serve path's read of the worker's store (`ffseed.store_read` -> `bars_fetch.read_newest`),
+# CUT at the newest gap of over 7 days that nothing proves empty (`_contiguous_tail`: NO SPLICE ACROSS AN UNPROVEN GAP).
+# The proof is the provider's span (`bars_fetch.note_provider_span`: "asked for [lo, hi], and what it had there is
+# stored"), and this pass, the worker's only intraday reader, never noted one: measured 2026-12-23 on the worker's store
+# for build 20261222T0754Z, of the ext packs' short copies with no whole-series name (fewer than 600 rows: the device
+# waits on the network for every one), 1,802 of 1,803 at 5m and 1,694 of 1,916 at 60m were cut at such a gap while the
+# store held the series whole behind it (IDACU 60m: 1 row packed, 142 stored since 2026-05-15, its last trade before
+# 2026-12-21 eighteen days earlier). A cut copy proves nothing (`store_read` counts it `CUT`), so neither `rth_whole`
+# (`whole_series`, above) nor `series_from` could ever be named for it, and a typed switch to it waited 100-1,600 ms.
+#
+# WHAT (FFSEED_INTRADAY_SPANS=1; dark by default):
+#   * THE SPAN OF AN ANSWER. Every provider answer this pass WROTE, of a series still short of a pack's depth
+#     (`depth_rows`), read to its end (`CompleteAnswer`: every page OK, no next page), proves [00:00 ET of the first day
+#     asked, the check instant (at most the as-of day's end)]: the provider has no bar there but the answer's, once EVERY
+#     row of the answer inside it is in the store (read back, `held_keys`; one missing: nothing is noted). The derived
+#     30m / 60m (15m too, BARS_DERIVE_FROM_BASE=1) re-derived over the base's refetched days carry the base's span, under
+#     the same read-back. The server's own rule for a full fetch (`bars_fetch._note_fetch_span`), never a second one.
+#   * NEVER ACROSS A HOLE (`traded_gap_end`, review of #6116 R1): a complete answer can still lack days the vendor never
+#     aggregated intraday (a small-cap / OTC failure: the daily has bars, the intraday none). A gap of over the splice gap
+#     inside the span holding a whole day the store's DAILY shows traded (volume > 0) is such a hole: the span starts at
+#     the first stored row after the newest one (`span_hole`), or is not noted when it runs to the span's end.
+#   * NEVER BEFORE THE SERIES' CURRENT COMPANY (`span_floor_ts`): a span starts no earlier than the first day of the
+#     symbol's served daily (the daily serve path's listing cutoff) nor its current run (`bars_symbol_since`,
+#     `bars_series_start`). An earlier company's rows under a reused symbol stay behind an unproven gap: the copy is cut
+#     there as before and never shows them. No served daily: no span.
+#   * ONCE, FROM THE SERIES' FIRST ROW (the span re-ask). A short series whose stored rows are not all inside one standing
+#     span (a gap that formed before this rule) is asked from its first stored day (never before the floor) instead of its
+#     tail's day: the same ONE request a night, a wider range (a thin series answers in one page). The provider
+#     timeframe's depth record (`note_depth`, the `rth_whole` proof) is never moved by it; a derived series re-derived
+#     over a re-ask that reaches the depth window's start records that day, as after a depth request (it is the range it
+#     was re-derived over). Bounded: FFSEED_INTRADAY_SPAN_ASKS a night per provider
+#     timeframe (default 3000), only in the first half of the pass's time (`SPAN_ASK_SHARE`), never across a listed split
+#     (`split_in_window`, an unreadable list counting as a split). A series proven once is not asked so again: each later
+#     night's answer begins on the stored tail's day, inside the standing span, and extends it.
+#
+# EVERY RULE HERE ADDS A PROOF; NONE MAKES A CLAIM. What a device paints is decided where it was: an uncut copy that
+# covers the view needs no proof; a short one is named `rth_whole` only by `whole_series` (the depth record: REACH or
+# LISTING) and `series_from` only by bars_fetch.series_from. A copy still cut, or still unproven, waits on the network
+# exactly as before. The build reads the store's spans while this is armed (`ffseed_parallel.take_state`), so a restart
+# between the pass and the build keeps them. Rollback: unset FFSEED_INTRADAY_SPANS: no span is noted and no re-ask is made
+# from the next pass; the spans already stored are the provider's facts and stay (BARS_PROVEN_SPAN_PERSIST=0 stops every
+# process reading them). Rails: tests/test_ffseed_intraday_spans.py.
+
+#: The share of the pass's own time a span re-ask may START in: the rest is the night's other work's.
+SPAN_ASK_SHARE = 0.5
+
+
+def spans_enabled() -> bool:
+    """SPANS (above): dark unless FFSEED_INTRADAY_SPANS=1."""
+    return os.environ.get("FFSEED_INTRADAY_SPANS", "0").strip() == "1"
+
+
+#: ---- THIN HOLES (2026-12-24, FFSEED_SPAN_THIN_HOLES=1; dark by default) ------------------------------------------------
+#: WHY. The hole rule above (`traded_gap_end`) reads EVERY day the store's daily shows volume on as traded. Measured on the
+#: worker for build 20261224T0754Z (the first night of SPANS): of the ext packs' short copies with no whole-series name, 1,168
+#: of 1,175 at 5m, 1,169 of 1,460 at 15m and ~1,100 of 1,636 at 60m were still CUT, nearly all with a span that starts AT the
+#: cut (span_hole: 958 of the 3,000 re-asks at 5m, 573 at 15m). Sampled (129 / 132 / 135 of them): 81-97 a timeframe hold
+#: no hole but days whose daily shows UNDER the thin-day limit (`thin_day_shares`, 1,000 shares: odd lots, prints the
+#: vendor's intraday aggregates do not carry; AAEQ 5m: 9-, 10-, 12-share days), and only 4-11 a heavier one. The same limit
+#: already proves a session quiet (A THIN DAY, `thin_day`): a day under it with no intraday bar is the vendor's normal
+#: answer, not a failure to aggregate. The server's own full fetch notes its span with no hole rule at all
+#: (`bars_fetch._note_fetch_span`), so such a copy, uncut, is what the server's chart already shows.
+#: WHAT. Armed, a gap whose traded days are ALL under the thin-day limit is not a hole: the span stands as asked. A gap
+#: holding one day at or over the limit is a hole exactly as before. `span_thin` counts the spans this rule let stand
+#: further back than the old rule would have. Nothing here names a copy whole: an uncut copy is named only by the
+#: existing proofs (`whole_series`: REACH / LISTING, `bars_fetch.series_from`), and a copy holding 600 rows needs none.
+#: A thin-day limit of 0 (FFSEED_THIN_DAY_SHARES=0) turns this off too. Rollback: unset it; the spans it let stand are
+#: provider facts, dropped with BARS_PROVEN_SPAN_IGNORE_TFS=5,15,30,60 if ever needed.
+def span_thin_holes_enabled() -> bool:
+    """THIN HOLES (above): dark unless FFSEED_SPAN_THIN_HOLES=1."""
+    return os.environ.get("FFSEED_SPAN_THIN_HOLES", "0").strip() == "1"
+
+
+def span_asks_per_night() -> int:
+    """The span re-asks a pass makes per provider timeframe (FFSEED_INTRADAY_SPAN_ASKS, default 3000; 0: none)."""
+    return max(0, _int_env("FFSEED_INTRADAY_SPAN_ASKS", 3000))
+
+
+def span_floor_ts(sym: str) -> Optional[int]:
+    """00:00 ET of the first day a span of `sym` may begin, or None (no span): the first day of its SERVED daily
+    (`ffseed_onemin_depth.daily_start`: the daily serve path's listing cutoff drops an earlier company's days), and never
+    before its current run (`bars_symbol_since.since_of`) or its current company's first day (`bars_series_start`).
+    Any of them unreadable: None (a span that cannot be bounded is not noted)."""
+    try:
+        from api.services import bars_series_start, bars_symbol_since, ffseed_onemin_depth
+        lo = ffseed_onemin_depth.daily_start(sym)
+        if lo is None:
+            return None
+        d = bars_symbol_since.since_of(sym)
+        if d:
+            lo = max(lo, date.fromisoformat(str(d)[:10]))
+        hit = bars_series_start.start_of(sym)
+        if hit:
+            lo = max(lo, date.fromisoformat(str(hit[0])[:10]))
+        return day_bounds(lo)[0]
+    except Exception:  # noqa: BLE001 - no bound, no span
+        return None
+
+
+def _held_keys(sym: str, tf: str, lo: int, hi: int) -> set:
+    """The keys the store holds of (sym, tf) in [lo, hi], AS STORED (the span's read-back)."""
+    from api.services import bars_sqlite
+    return {int(r[0]) for r in bars_sqlite._conn().execute(
+        "SELECT ts FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND ts<=?", (str(sym).upper(), str(tf), int(lo), int(hi)))}
+
+
+def _first_ts(sym: str, tf: str) -> Optional[int]:
+    from api.services import bars_sqlite
+    t = bars_sqlite.get_first_ts(str(sym).upper(), str(tf))
+    return int(t) if t is not None else None
+
+
+def _proven(sym: str, tf: str) -> list:
+    from api.services import bars_fetch
+    return bars_fetch.proven_spans(sym, tf)
+
+
+def _note_span(sym: str, tf: str, lo: int, hi: int) -> None:
+    from api.services import bars_fetch
+    bars_fetch.note_provider_span(sym, tf, lo, hi)
+
+
+def covered(spans: Iterable[Tuple[int, int]], lo: int, hi: int) -> bool:
+    """Does one of `spans` hold all of [lo, hi]?"""
+    return any(int(a) <= int(lo) and int(hi) <= int(b) for a, b in spans or ())
+
+
+def _daily_traded(sym: str, a: date, b: date, min_shares: int = 0) -> list:
+    """The ET days in [a, b] on which the store's DAILY of `sym` has a bar with volume (the vendor's own daily); with
+    `min_shares`, only the days of at least that many shares (THIN HOLES)."""
+    from api.services import bars_sqlite
+    lo, hi = int(a.strftime("%Y%m%d")), int(b.strftime("%Y%m%d"))
+    return [date(int(t) // 10000, int(t) // 100 % 100, int(t) % 100) for (t,) in bars_sqlite._conn().execute(
+        "SELECT ts FROM ohlcv WHERE ticker=? AND tf='D' AND ts>=? AND ts<=? AND v>0 AND v>=?",
+        (str(sym).upper(), lo, hi, max(0, int(min_shares))))]
+
+
+def traded_gap_end(lo: int, hi: int, held: Iterable[int], traded: Iterable[date]) -> Optional[int]:
+    """(R1 of the #6116 review) A complete answer with no bar over a stretch the vendor's DAILY shows traded is a HOLE in
+    its intraday aggregates, not a no-trade stretch, and a span over it would let the copy splice across the hole. Of the
+    gaps longer than the serve path's splice gap (`bars_fetch._SPLICE_GAP_S`) between `lo`, the stored rows `held` and
+    `hi`, the newest one holding a whole ET day of `traded`: the start of the first stored row after it (the span starts
+    there), `hi + 1` when that gap runs to `hi` (no span), or None (no such gap: the span stands as asked). Shorter gaps
+    are never cut at, so they are not asked about."""
+    from api.services import bars_fetch
+    days = sorted(set(traded or ()))
+    if not days:
+        return None
+    pts = [int(lo) - 1] + sorted(int(t) for t in held if lo <= int(t) <= hi) + [int(hi) + 1]
+    out = None
+    for a, b in zip(pts, pts[1:]):
+        if b - a <= bars_fetch._SPLICE_GAP_S:
+            continue
+        if any(day_bounds(d)[0] > a and day_bounds(d)[1] <= b for d in days):
+            out = b
+    return out
+
+
 #: ABSENT (2026-12-06). Measured on the 2026-12-04 pass: 1,451 of 13,413 symbols answered EMPTY at 5m. Such a symbol
 #: is in no pack, a typed visit to it waited a server round trip (200 to 700 ms) to learn there is nothing to draw, and
 #: nothing recorded that the provider had been asked and holds nothing. This ledger does: per provider timeframe and
@@ -753,7 +928,17 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                      n_workers: Optional[int] = None, deadline: Optional[float] = None,
                      clock: Callable[[], float] = time.monotonic,
                      now: Optional[float] = None, reread: Optional[Iterable[str]] = None,
-                     reask: Optional[Iterable[str]] = None) -> dict:
+                     reask: Optional[Iterable[str]] = None,
+                     spans: Optional[bool] = None,
+                     span_floor: Callable[[str], Optional[int]] = None,
+                     held_keys: Callable[[str, str, int, int], set] = None,
+                     first_ts: Callable[[str, str], Optional[int]] = None,
+                     proven: Callable[[str, str], list] = None,
+                     note_span: Callable[[str, str, int, int], None] = None,
+                     split_listed: Callable[[str, date, date], bool] = None,
+                     daily_traded: Callable[[str, date, date], list] = None,
+                     thin_holes: Optional[bool] = None,
+                     daily_heavy: Callable[[str, date, date], list] = None) -> dict:
     """Bring every universe symbol's 5m / 15m / 30m / 60m for `asof` to completeness and record the proof.
     Never raises for a symbol. Returns the pass's stats; `requests` is the provider calls made, and
     `skipped` (with nothing fetched and nothing proved) says why the pass could not run now.
@@ -761,7 +946,10 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     `reread_symbols`, its default; `reread` counts them).
     `reask`: symbols whose as-of session is asked again though this pass already proved it (the pre-open re-read,
     `ffseed_preopen`: late prints reported after the night's read; `reask` counts them). Proven by the same rules; an
-    answer the rules turn down writes nothing, so the proof the series had stands."""
+    answer the rules turn down writes nothing, so the proof the series had stands.
+    `spans` (default `spans_enabled()`): SPANS, above (the other new arguments are its reads and its write, for tests).
+    `thin_holes` (default `span_thin_holes_enabled()`): THIN HOLES, above; `daily_heavy` its read (the daily's days at or
+    over the thin-day limit), for tests."""
     fetch, derive, store = fetch or _fetch, derive or _derive, store or _store
     rev, last_ts, day_tail = rev or _store_rev, last_ts or _stored_last_ts, day_tail or _stored_day_tail
     seal_checked = seal_checked or _seal_checked
@@ -783,6 +971,26 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     rule_on = derived_base == _BASE_5M
     counters = ("current", "done", "rows", "empty", "failed", "short_answer", "behind", "no_base", "not_reached", "quiet",
                 "basis", "deepened", "absent", "thin", "reread", "reask")
+    # SPANS (above): its reads, its write and its counters (`span_ask` re-asks made, `span_budget` / `span_basis` held
+    # back, `spanned` spans noted, `span_unproven` an answer written whose span was not noted: no floor, a row not read back;
+    # of them `span_incomplete` an answer not read to its end (a DELAYED / non-OK page, the page cap), `span_hole` a long
+    # gap the store's daily shows traded, so the span starts after it or is not noted)
+    spans_on = spans_enabled() if spans is None else bool(spans)
+    if spans_on:
+        counters += ("span_ask", "span_budget", "span_basis", "spanned", "span_unproven", "span_incomplete", "span_hole")
+    # THIN HOLES (above): only with SPANS, and only while the thin-day limit is on
+    thin_cap = thin_day_shares()
+    thin_holes_on = spans_on and thin_cap > 0 and (span_thin_holes_enabled() if thin_holes is None else bool(thin_holes))
+    if thin_holes_on:
+        counters += ("span_thin",)
+    span_floor = span_floor or span_floor_ts
+    held_keys = held_keys or _held_keys
+    first_ts = first_ts or _first_ts
+    proven = proven or _proven
+    note_span = note_span or _note_span
+    split_listed = split_listed or (lambda s, a, b: split_in_window(s, a, b, on_error=True))
+    daily_traded = daily_traded or _daily_traded
+    daily_heavy = daily_heavy or (lambda s, a, b: _daily_traded(s, a, b, min_shares=thin_cap))
     if reread is None:
         from api.services import ffseed_eth
         reread = ffseed_eth.reread_symbols(asof)
@@ -840,6 +1048,122 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
         with lock:
             asked.setdefault(tf, {})[sym] = start.isoformat()
             asked_new[0] += 1
+
+    # SPANS (above)
+    floors: Dict[str, Optional[int]] = {}
+    span_asks: Dict[str, int] = {tf: 0 for tf in base_tfs}
+    span_cap = span_asks_per_night()
+    span_until = t0 + SPAN_ASK_SHARE * max(0.0, stop_at - t0)
+
+    def floor_of(sym: str) -> Optional[int]:
+        with lock:
+            if sym in floors:
+                return floors[sym]
+        try:
+            f = span_floor(sym)
+        except Exception:  # noqa: BLE001 - no bound, no span
+            f = None
+        f = int(f) if f is not None else None
+        with lock:
+            floors[sym] = f
+        return f
+
+    def short_of(sym: str, tf: str) -> Tuple[str, ...]:
+        """The series a request at `tf` feeds (its own, and for the derived base the derived ones) still short of a
+        pack's depth: the only ones a span is noted for (its cost is bounded to them)."""
+        fed = (tf,) + (tuple(derived_tfs) if tf == derived_base else ())
+        return tuple(t for t in fed if int(count(sym, t) or 0) < depth_rows(t))
+
+    def wants_span(sym: str, tf: str, frm: date) -> Optional[date]:
+        """The day a span re-ask of (sym, tf) starts, earlier than `frm`, or None: off, nothing short, every short
+        series' stored rows (from the floor) already inside one standing span, no floor, a listed split in the range,
+        or the night's budget (count, time) spent."""
+        if not spans_on:
+            return None
+        try:
+            short = short_of(sym, tf)
+            if not short:
+                return None
+            floor = floor_of(sym)
+            if floor is None:
+                return None
+            lo = None
+            for t in short:
+                f, last = first_ts(sym, t), last_ts(sym, t)
+                if f is None or last is None:
+                    continue
+                f = max(int(f), floor)
+                if f > int(last) or covered(proven(sym, t), f, int(last)):
+                    continue                         # nothing stored from the floor, or proven already
+                lo = f if lo is None else min(lo, f)
+            if lo is None:
+                return None
+            start = _et_day(lo)
+            if start >= frm:
+                return None                          # tonight's own request reaches it already
+        except Exception:  # noqa: BLE001 - a read that fails asks nothing wider
+            return None
+        if clock() > span_until:
+            bump(tf, "span_budget")
+            return None
+        if split_listed(sym, start, asof):
+            bump(tf, "span_basis")
+            return None
+        with lock:
+            if span_asks[tf] >= span_cap:
+                stats["tfs"][tf]["span_budget"] += 1
+                return None
+            span_asks[tf] += 1
+            stats["tfs"][tf]["span_ask"] += 1
+        return start
+
+    def prove_span(sym: str, tf: str, frm: date, checked: float, rows: list,
+                   short: Tuple[str, ...]) -> Optional[Tuple[int, int]]:
+        """Note the span of an answer this pass has just WRITTEN for (sym, tf) asked from `frm` (SPANS, above), and return
+        it, or None (counted `span_unproven` when the answer could have proved one). Never raises."""
+        if not spans_on or not short:
+            return None
+        try:
+            floor = floor_of(sym)
+        except Exception:  # noqa: BLE001
+            floor = None
+        if floor is None or not isinstance(rows, CompleteAnswer):
+            if floor is not None and rows:
+                bump(tf, "span_incomplete")
+            bump(tf, "span_unproven")
+            return None
+        return prove(sym, tf, max(day_bounds(frm)[0], floor), min(int(checked), day_bounds(asof)[1] - 1), rows)
+
+    def prove(sym: str, tf: str, lo: int, hi: int, rows: list) -> Optional[Tuple[int, int]]:
+        """Note [lo, hi] for (sym, tf) once every row of `rows` inside it is read back from the store, starting after the
+        newest long gap the store's daily shows traded (`traded_gap_end`); (lo, hi) or None."""
+        try:
+            want = {int(b["t"]) for b in rows if lo <= int(b["t"]) <= hi}
+            held = held_keys(sym, tf, lo, hi) if want else set()
+            if hi <= lo or not want or not want <= held:
+                bump(tf, "span_unproven")
+                return None
+            cut = traded_gap_end(lo, hi, held, daily_traded(sym, _et_day(lo), _et_day(hi)))
+            if cut is not None and thin_holes_on:
+                # THIN HOLES (above): a gap only days under the thin-day limit traded in is no hole
+                thin_cut = traded_gap_end(lo, hi, held, daily_heavy(sym, _et_day(lo), _et_day(hi)))
+                if thin_cut != cut:
+                    bump(tf, "span_thin")
+                    cut = thin_cut
+            if cut is not None:
+                bump(tf, "span_hole")
+                lo = cut
+                want = {t for t in want if t >= lo}
+                if hi <= lo or not want:
+                    bump(tf, "span_unproven")
+                    return None
+            note_span(sym, tf, lo, hi)
+        except Exception as e:  # noqa: BLE001 - a span not noted costs the cut, never a wrong answer
+            log.info("[ffseed-intraday] %s tf=%s span not noted: %s", sym, tf, type(e).__name__)
+            bump(tf, "span_unproven")
+            return None
+        bump(tf, "spanned")
+        return lo, hi
 
     # ABSENT (see `_ABSENT_FILE`): the ranges the provider answered empty. An unreadable ledger starts over (every
     # entry is then earned again by a request a full depth window back)
@@ -986,6 +1310,12 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
         # the stored tail bar, read BEFORE this pass writes: the seam the answer is joined at (`same_basis`)
         lt = last_ts(sym, tf)
         tail = stored_bar(sym, tf, lt) if lt is not None else None
+        # SPANS (above): a short series not yet inside a standing span is asked from its first stored day, once. The
+        # depth record (`deep`, the rth_whole proof) is left as it was: it names the request it was made for
+        if lt is not None:
+            span_from = wants_span(sym, tf, frm)
+            if span_from is not None:
+                frm = span_from
         # ABSENT (2026-12-06): a series this store holds NOTHING of. With an entry, the request starts the day after
         # the entry ends (so an empty answer extends it without a gap, however many passes were missed); without one
         # it starts a full depth window back, even when the depth request was already made once: only an answer over
@@ -1028,6 +1358,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     def one(sym: str) -> None:
         state: Dict[str, Optional[str]] = {}
         answers: Dict[str, tuple] = {}
+        base_spans: Dict[str, Tuple[int, int]] = {}     # SPANS: the provider timeframes' spans noted for `sym` this pass
         for tf in base_tfs:
             state[tf] = None
             try:
@@ -1187,6 +1518,11 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 if deep is not None:
                     # asked that far back and stored: a symbol that trades little is not asked that far back again
                     note_depth(sym, tf, deep)
+                if spans_on:
+                    # SPANS: the provider's stretch this answer covered, read back from the store (derived ones carry it)
+                    got_span = prove_span(sym, tf, frm, checked, rows, short_of(sym, tf))
+                    if got_span is not None:
+                        base_spans[tf] = got_span
                 bump(tf, "done")
                 bump(tf, "rows", n)
                 if quiet:
@@ -1259,6 +1595,12 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 deep_base = deep_days.get(derived_base, 0)
                 if deep_base > 0 and base_from <= asof - timedelta(days=deep_base):
                     note_depth(sym, tf, base_from)     # re-derived over the whole range of its base's depth request
+                # SPANS: re-derived over its base's refetched days, from a base whose span this pass noted from the
+                # first of those days: the base's span is this series' too, once its rows are read back
+                b_span = base_spans.get(derived_base)
+                if (spans_on and b_span is not None and b_span[0] >= day_bounds(base_from)[0]
+                        and int(count(sym, tf) or 0) < depth_rows(tf)):
+                    prove(sym, tf, b_span[0], b_span[1], rows)
                 bump(tf, "done")
                 bump(tf, "rows", n)
                 if quiet:
@@ -1482,11 +1824,12 @@ def agreeing_sessions(sym: str, tf: str, answer: list,
     return out, written, refused
 
 
-def split_in_window(sym: str, frm: date, asof: date) -> bool:
+def split_in_window(sym: str, frm: date, asof: date, on_error: bool = False) -> bool:
     """A split of `sym` listed effective after `frm` and on or before `asof`: sessions of the window lie on both sides of
     it. The list is `split_known.splits` with FMP's own, the stored FMP answer (`known(sym)["meta"]["splits"]`), beside
     the vendor's (review of #4765: without it only the vendor's local table was read). split_known off, no list, an
-    error: False, and the session check still stands."""
+    error: `on_error` (False, and the session check still stands; the span re-ask passes True: a list that cannot be read
+    is a split, SPANS)."""
     try:
         from api.services import split_known
         meta = split_known.known(sym).get("meta") or {}
@@ -1494,7 +1837,7 @@ def split_in_window(sym: str, frm: date, asof: date) -> bool:
             if frm < date.fromisoformat(str(d)[:10]) <= asof:
                 return True
     except Exception:  # noqa: BLE001
-        return False
+        return bool(on_error)
     return False
 
 

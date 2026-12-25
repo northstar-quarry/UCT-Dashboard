@@ -688,7 +688,11 @@ def research_snapshot_batch(tickers: list[str] = Body(..., embed=True),
 @router.get("/api/research/snapshot/{sym}")
 async def research_snapshot_route(sym: str = Depends(sym_path), response: Response = None):
     """`research_snapshot` on the `reference` lane, single-flighted per symbol (api/services/route_lanes.py)."""
+    from api import crypto_bars
     from api.services import route_lanes
+    pair = crypto_bars.stock_facts("snapshot", sym)
+    if pair is not None:
+        return pair
 
     def body(response=None, sym=sym):
         return research_snapshot(sym, response=response)
@@ -730,6 +734,12 @@ def research_snapshot(sym: str, _get=None, response=None):
             from api.services import reference_cache
             reference_cache.allow(response, reference_cache.RESEARCH_SNAPSHOT_S,
                                   reference_cache.RESEARCH_SNAPSHOT_EDGE_STALE_S)
+            # A fund says so, as the ratings route does, so the card can leave the company blocks out
+            # instead of drawing them full of dashes.
+            from api.services.ticker_search_index import fund_not_applicable
+            na = fund_not_applicable(sym, "company ratings, growth, margins and a balance sheet do not apply to it")
+            if na:
+                snap = {**snap, **na}
         return mark_if_empty(snap, sym, empty)
     except Exception as exc:
         _logger.warning("research snapshot failed for %s: %s", sym, exc)

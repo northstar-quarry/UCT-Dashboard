@@ -129,6 +129,7 @@ review's findings; the last column is the anonymous probe's answer.
 | GET | `/api/j2/notes/switcher` | session | no | no | no | member-scoped; another member's id answers 200 with nothing of theirs (probe run3) | n/a (read) | anon 401 |
 | POST | `/api/j2/notes/batch` | session | no | no | no | member-scoped per note; a foreign id reads not_found (probe run3) | <= 500 ids (NOTE_BATCH_MAX) | anon 401 |
 | POST | `/api/j2/notes/daily` | session | no | no | no | member-scoped by the session user id (code read) | JSON body; field caps in the service; no request-size cap before parse (S-2) | anon 401 |
+| GET | `/api/j2/notes/daily` | session | no | no | no | member-scoped by the session user id (code read: both queries of `note_daily.daily_note_glance` carry it) | n/a (read; `date` must parse as a day; it never makes a note) | anon 401 |
 | GET | `/api/j2/notes/today` | session | no | no | no | member-scoped by the session user id; one member never sees another's sections (tests/test_notebook_today.py) | n/a (read; makes today's daily note through the daily note door on the first open of the ET day) | anon 401 |
 | POST | `/api/j2/notes/batch/export` | session | no | no | in-handler: acquire_export_slot | member-scoped; another member's id answers 200 with nothing of theirs (probe run3) | <= 500 ids (NOTE_BATCH_EXPORT_MAX) | anon 401 |
 | GET | `/api/j2/notes/sector-theme-facets` | session | no | no | no | member-scoped by the session user id (code read) | n/a (read) | anon 401 |
@@ -445,4 +446,5 @@ review's findings; the last column is the anonymous probe's answer.
 | POST | `/api/education/video-notes` | Desk video notes (education router), not the Notebook |
 | DELETE | `/api/education/video-notes/{note_id}` | Desk video notes (education router), not the Notebook |
 | PUT | `/api/trade-exchange-news/library/bookmarks/{event_id}/note` | a note on the member's own Trade Exchange News library bookmark (trade_exchange_news router, `txn_library.set_note`), not the Notebook |
+| POST | `/api/research/table-test/internal/note` | the background worker's progress or answer for a table test (table_test router, `require_push_secret`), not the Notebook |
 <!-- ROUTE-EXCLUDED:END -->

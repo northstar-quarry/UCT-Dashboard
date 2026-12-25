@@ -261,7 +261,7 @@ export default function NoteFindBar({ editor, onClose, initialReplace = false, i
             type="button"
             className={styles.textBtn}
             onClick={undoReplaceAll}
-            title="Undo Replace all"
+            title="Undo replace all"
           >
             Undo
           </button>

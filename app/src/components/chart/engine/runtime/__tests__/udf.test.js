@@ -237,9 +237,9 @@ describe('⛔ boundaries stated rather than approximated', () => {
     out.slice(1).forEach((v, i) => expect(v).toBe(1 + (i + 1)))
   })
 
-  it('a function reading the HISTORY of a global bound once still refuses by name (W13 / W14)', () => {
+  it('a function reading the HISTORY of a global bound once is served (engine 135, ⚰️ refused until `hist-check-41` c1 to c6 and `-50` e1 to e3 read it)', () => {
     const src = `${head}var g = 0.0\ng := g + 1\nh = g * 2\nf(x) => x + h[1]\nplot(f(1))\n`
-    expect(refusalOf(src).guard).toBe('runtime:function-global-state')
+    expect(runPine(src).out).toEqual(BARS.map((_, i) => (i === 0 ? NaN : 1 + 2 * i)))
   })
 
   it('a wrong argument count refuses with both numbers', () => {

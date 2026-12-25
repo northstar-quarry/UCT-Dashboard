@@ -1,0 +1,31 @@
+//@version=6
+indicator("Hist Check 268", overlay = false)
+// a true/false field left out when a record is made, three shapes
+type A
+    float x
+    bool e
+    bool d = true
+type B
+    bool e
+type C
+    bool e
+    float x
+t(bool v) => str.length(str.tostring(v)) + (v ? 10 : 0) + (v == false ? 1000 : 0)
+var A a1 = A.new(1.0)
+A a2 = A.new(1.0)
+A a3 = A.new()
+A a4 = A.new(x = 1.0)
+B b1 = B.new()
+var B b2 = B.new()
+C c1 = C.new(x = 1.0)
+C c2 = C.new()
+plot(t(a1.e), "a1 kept, one given")
+plot(t(a2.e), "a2 one given")
+plot(t(a3.e), "a3 none given")
+plot(t(a4.e), "a4 one named")
+plot(t(b1.e), "a5 only field")
+plot(t(b2.e), "a6 only field, kept")
+plot(t(c1.e), "a7 first field, later named")
+plot(t(c2.e), "a8 first field, none given")
+plot(str.length(str.tostring(a2.e)), "b1 text")
+plot(str.length(str.tostring(b1.e)), "b3 text")

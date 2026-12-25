@@ -58,15 +58,18 @@ import ADMISSION from './pineLibraryCrossVersion.json'
 export const LIBRARY_VERSION = 'pine:library-version'
 
 // ⭐⭐ U15 Phase B (coordinator ruling 2026-11-16) — THE ADMISSION TABLE. A v5 version is linked into a
-// v6 script only when `pineLibraryCrossVersion.json` names it: a `promote` version of the promotion
-// allowlist whose newly attaching v6 importers all grade MATCH host-only. So cross-version linking never
-// widens the reach of a version a store holds that nobody graded in a v6 script.
-/** The admission table of a parsed document: Set(path), or NULL when the document cannot be read as a
- *  list of rows that each name a path. ⛔ FAIL CLOSED: null admits NOTHING. */
+// v6 script only when `pineLibraryCrossVersion.json` admits it. ⭐ (2026-12-23) `admitServed: true` admits every
+// version a store serves: the store serves only pinned, promoted code, and `crossVersionDifference` refuses the
+// constructs whose meaning v6 changed. ⚰️ A row per version, each graded in v6 scripts, left the table empty.
+const SERVED = Object.freeze({ has: () => true, [Symbol.iterator]: () => [][Symbol.iterator]() })
+/** The admission table of a parsed document: a Set(path), every version when `admitServed` is true, or NULL when the
+ *  document cannot be read as a list of rows that each name a path. ⛔ FAIL CLOSED: null admits NOTHING. */
 export function admissionTableOf(doc) {
   const rows = doc && typeof doc === 'object' ? doc.admit : null
   if (!Array.isArray(rows)) return null
   if (rows.some((d) => !d || typeof d !== 'object' || typeof d.path !== 'string' || !d.path)) return null
+  if (doc.admitServed !== undefined && typeof doc.admitServed !== 'boolean') return null
+  if (doc.admitServed) return SERVED
   return new Set(rows.map((d) => d.path))
 }
 const ADMITTED = admissionTableOf(ADMISSION)
@@ -115,7 +118,7 @@ export function versionAt(tok, programVersion) {
 // lane's rules for it onto `versionAt`, with its rail: a v5 library in a v6 script computes what the same library
 // computes in a v5 script (`pineLibraryVersion.test.js`, "the version island, family by family"). A construct with
 // no family (`request.*`, `strategy.*`, `transp`/`offset`/`linewidth`, a repeated argument, a negative literal
-// index, history of a literal or a field, a const-int division) stays refused on
+// index, history of a literal or a field, a const-int division over a NAME) stays refused on
 // every lane.
 export const ISLAND_FAMILY = Object.freeze({
   BOOL_NA: 'bool-na',
@@ -127,6 +130,8 @@ export const ISLAND_FAMILY = Object.freeze({
   TOSTRING_LITERAL: 'str.tostring-literal',
   // island PR 3: `label.new` / `box.new` / `table.cell` with a colour slot left to its version's default
   OBJECT_DEFAULTS: 'object-defaults',
+  // engine 149: `34 / 60` between two whole numbers WRITTEN there (a name that may hold one stays refused)
+  LITERAL_DIVISION: 'literal-division',
 })
 /** The families the runtime lane judges per token (`pineRuntimeFrontend.js` hands them to the linker). */
 export const RUNTIME_ISLAND_FAMILIES = Object.freeze([
@@ -136,11 +141,13 @@ export const RUNTIME_ISLAND_FAMILIES = Object.freeze([
   ISLAND_FAMILY.FOR_BOUND,
   ISLAND_FAMILY.LAZY_AND_OR,
   // ⭐⭐ island PR 2: a v5 bool can be `na`, and a number read as a condition is cast (both judged per token, the run's
-  // rules and the columnar resolver's); a v5 `na` bool never leaves the island unrefused (`islandNaBoolResult`, LV6)
+  // rules and the columnar resolver's); what a v5 bool is once v6 code holds it was read (LV6, `hist-check-25`, `-26`)
   ISLAND_FAMILY.BOOL_NA,
   ISLAND_FAMILY.IMPLICIT_CAST,
   // ⭐⭐ island PR 3: a v5 library's object call carries v5's default colours (`pineRuntimeFrontend.js` lowerObjectCall)
   ISLAND_FAMILY.OBJECT_DEFAULTS,
+  // ⭐ engine 149: the quotient of two written whole numbers, truncated at the `/`'s own version (`pine.js::pineConstIntValue`)
+  ISLAND_FAMILY.LITERAL_DIVISION,
 ])
 
 const isPunct = (t, v) => !!t && t.kind === 'punct' && t.value === v
@@ -159,9 +166,9 @@ const PURE_CALLS = new Set(['na', 'nz', 'int', 'float', 'bool', 'color.new', 'co
 const PURE_PREFIXES = ['math.', 'str.']
 const PURE_MEMBERS = new Set(['size', 'get', 'first', 'last', 'includes', 'indexof', 'min', 'max', 'sum', 'avg'])
 /** Calls that answer a bool (a condition built on one is a bool). */
-const BOOL_CALLS = new Set(['na', 'ta.crossover', 'ta.crossunder', 'ta.cross', 'ta.rising', 'ta.falling',
+export const BOOL_CALLS = new Set(['na', 'ta.crossover', 'ta.crossunder', 'ta.cross', 'ta.rising', 'ta.falling',
   'str.contains', 'str.startswith', 'str.endswith', 'array.includes', 'timeframe.change', 'bool'])
-const BOOL_PREFIXES = ['barstate.', 'session.is', 'timeframe.is']
+export const BOOL_PREFIXES = ['barstate.', 'session.is', 'timeframe.is']
 /** Built-in series that are numbers. */
 const NUMERIC_SERIES = new Set(['open', 'high', 'low', 'close', 'volume', 'hl2', 'hlc3', 'ohlc4', 'hlcc4', 'time',
   'time_close', 'bar_index', 'last_bar_index', 'syminfo.mintick', 'syminfo.pointvalue', 'timenow'])
@@ -488,7 +495,9 @@ export function crossVersionDifference(kept, indents, { skip } = {}) {
         const right = isPunct(toks[b], '(') ? toks.slice(i + 1, closeOf(toks, b)) : toks.slice(i + 1, b + 1)
         const leftOk = isPunct(t, '/=') ? possiblyConstInt(toks.slice(i - 1, i)) : possiblyConstInt(left)
         if (leftOk && possiblyConstInt(right) && !(right.length === 1 && right[0].kind === 'ident' && isPunct(toks[i + 2], '('))) {
-          return hit(null, { what: 'a division of two values that may be `const int`', why: 'v5 truncates it and v6 keeps the fraction (Fractional division of constants)', tok: t })
+          const written = !isPunct(t, '/=') && [...left, ...right].every((x) => x.kind !== 'ident')
+          const found = hit(written ? ISLAND_FAMILY.LITERAL_DIVISION : null, { what: 'a division of two values that may be `const int`', why: 'v5 truncates it and v6 keeps the fraction (Fractional division of constants)', tok: t })
+          if (found) return found
         }
       }
     }

@@ -132,7 +132,7 @@ test('real bundle: a run-wide stop is sealed too, with the digest of its refusal
 //   seconds at the 09:30 ET open   the chart's own reading of a daily bar (barOpenInstant)
 //   seconds at UTC midnight        a daily bar's own date (`engine/barDateKey.js`, #4988): how a cash index's bars are
 //                                  keyed. ⚰️ Until 2026-12-12 it read as 19:00 ET the previous day, one day early
-//   YYYYMMDD ints                  below the 1990 unit floor: every clock built-in is na
+//   YYYYMMDD ints                  the store's own daily key: that date. ⚰️ Until 2026-12-23 every clock built-in was na
 //   milliseconds                   read as seconds: a far-future instant, plausible-looking garbage
 test('real bundle: a daily bar time is read as unix seconds verbatim; the door accepts any finite spelling', async () => {
   const days = [[2026, 0, 5], [2026, 0, 6], [2026, 0, 7]] // Mon, Tue, Wed
@@ -161,6 +161,6 @@ test('real bundle: a daily bar time is read as unix seconds verbatim; the door a
   }
   assert.deepEqual(got.open, [[2, 3, 4], [5, 6, 7]], 'the 09:30 ET open: Mon-Wed, the 5th-7th (Pine dayofweek: 1 = Sunday)')
   assert.deepEqual(got.utcMidnight, [[2, 3, 4], [5, 6, 7]], 'UTC midnight on a daily chart is that UTC date, never the evening before')
-  assert.deepEqual(got.yyyymmdd, [['na', 'na', 'na'], ['na', 'na', 'na']], 'YYYYMMDD is below the unit floor: na, never a guess')
+  assert.deepEqual(got.yyyymmdd, [[2, 3, 4], [5, 6, 7]], 'a YYYYMMDD int on a daily chart is the date it spells')
   assert.notDeepEqual(got.ms, got.open, 'milliseconds are read as seconds: wrong, and not refused')
 })

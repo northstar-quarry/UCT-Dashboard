@@ -11,8 +11,7 @@ import { useState, useCallback, useEffect, useId, useMemo } from 'react'
 import styles from './ModalShell.module.css'
 import { realStop, positionPnlDollar, tradeRMultiple, money, moneySigned, rMultiple } from '../../../lib/journal-2-0'
 import TagChipPicker from './TagChipPicker'
-
-const TODAY_ISO = () => new Date().toISOString().slice(0, 10)
+import { todayET } from '../lib/calendar'
 
 export default function ClosePositionModal({ position, currentPrice, onSave, onClose, settings }) {
   const titleId = useId()
@@ -20,7 +19,7 @@ export default function ClosePositionModal({ position, currentPrice, onSave, onC
   const [exitPrice, setExitPrice] = useState(
     currentPrice ? String(currentPrice) : '',
   )
-  const [exitDate, setExitDate] = useState(TODAY_ISO())
+  const [exitDate, setExitDate] = useState(todayET())
   const [notes, setNotes] = useState('')
   const [fees, setFees] = useState('')
   const [selectedMistakes, setSelectedMistakes] = useState([])
@@ -101,7 +100,7 @@ export default function ClosePositionModal({ position, currentPrice, onSave, onC
         <div className={styles.body}>
           <div className={styles.infoBanner}>
             <span>Remaining: <strong>{position.shares}</strong></span>
-            <span>Entry: <strong>{money(position.entryPrice)}</strong></span>
+            <span>Entry: <strong>{/* privacy: price */ money(position.entryPrice)}</strong></span>
             {/* ⛔ `realStop`, NOT `activeStop`. A manual row created without a
                 stop carries `stopPrice = 0.0` (positions.py seeds it; the
                 column is NOT NULL), and this dialog rendered it as
@@ -111,12 +110,12 @@ export default function ClosePositionModal({ position, currentPrice, onSave, onC
                 last surface holding the other answer, and it made
                 calculations.js's "the predicate every surface should ask"
                 claim false. */}
-            <span>Stop: <strong>{realStop(position) == null ? '—' : money(realStop(position))}</strong></span>
+            <span>Stop: <strong>{realStop(position) == null ? '—' : /* privacy: price */ money(realStop(position))}</strong></span>
           </div>
 
           <div className={styles.grid2}>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Shares to Close *</span>
+              <span className={styles.fieldLabel}>Shares to close *</span>
               <input
                 type="number"
                 min="0"
@@ -128,20 +127,20 @@ export default function ClosePositionModal({ position, currentPrice, onSave, onC
               />
             </label>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Exit Date *</span>
+              <span className={styles.fieldLabel}>Exit date *</span>
               <input
                 type="date"
                 value={exitDate}
                 onChange={(e) => setExitDate(e.target.value)}
                 className={styles.textInput}
-                max={TODAY_ISO()}
+                max={todayET()}
               />
             </label>
           </div>
 
           <div className={styles.grid2}>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Exit Price *</span>
+              <span className={styles.fieldLabel}>Exit price *</span>
               <div className={styles.prefixInput}>
                 <span className={styles.prefix}>$</span>
                 <input
@@ -155,7 +154,7 @@ export default function ClosePositionModal({ position, currentPrice, onSave, onC
               </div>
             </label>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Fees / Commissions</span>
+              <span className={styles.fieldLabel}>Fees / commissions</span>
               <div className={styles.prefixInput}>
                 <span className={styles.prefix}>$</span>
                 <input
@@ -201,7 +200,7 @@ export default function ClosePositionModal({ position, currentPrice, onSave, onC
 
           {preview && (
             <div className={styles.infoBanner}>
-              <span>Preview P&amp;L: <strong>{moneySigned(preview.pnlD)}</strong></span>
+              <span>Preview P&amp;L: <strong data-private data-tone={preview.pnlD > 0 ? 'up' : preview.pnlD < 0 ? 'down' : undefined}>{moneySigned(preview.pnlD)}</strong></span>
               <span>R-multiple: <strong>{rMultiple(preview.r)}</strong></span>
             </div>
           )}

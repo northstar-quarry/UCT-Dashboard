@@ -1,0 +1,29 @@
+//@version=5
+indicator("Hist Check 131")
+// what a crossing answers on a bar where one side is missing
+g = bar_index % 4 == 1 ? na : close
+late = bar_index < 6 ? na : low[3]
+f(b) => na(b) ? -1 : b ? 1 : 0
+u = ta.crossover(g, open)
+v = ta.crossover(open, g)
+plot(na(ta.crossover(g, open)) ? 1 : 0, "a1 asked, first side", display = display.data_window)
+plot(na(ta.crossover(open, g)) ? 1 : 0, "a2 asked, second side", display = display.data_window)
+plot(f(u), "a3 named, first side", display = display.data_window)
+plot(f(v), "a4 named, second side", display = display.data_window)
+plot(ta.crossover(g, open) == false ? 1 : 0, "a5 is false, first side", display = display.data_window)
+plot(ta.crossover(open, g) == false ? 1 : 0, "a6 is false, second side", display = display.data_window)
+plot(u == false ? 1 : 0, "a7 named is false, first side", display = display.data_window)
+plot(v == false ? 1 : 0, "a8 named is false, second side", display = display.data_window)
+plot(f(u == false), "a9 of that", display = display.data_window)
+plot(f(ta.crossunder(g, open)), "b1 under, first side", display = display.data_window)
+plot(f(ta.crossunder(open, g)), "b2 under, second side", display = display.data_window)
+plot(f(ta.cross(g, open)), "b3 cross, first side", display = display.data_window)
+plot(f(ta.cross(open, g)), "b4 cross, second side", display = display.data_window)
+plot(f(ta.crossover(late, close)), "b5 late, first side", display = display.data_window)
+plot(f(ta.crossover(close, late)), "b6 late, second side", display = display.data_window)
+plot(f(not u), "b7 not", display = display.data_window)
+plot(f(u[1]), "b8 last bar", display = display.data_window)
+plot(str.length(str.tostring(u)), "b9 text", display = display.data_window)
+plot(f(ta.rising(g, 2)), "c1 rising", display = display.data_window)
+plot(f(ta.falling(g, 2)), "c2 falling", display = display.data_window)
+plot(f(ta.crossover(close, open)), "c3 nothing missing", display = display.data_window)

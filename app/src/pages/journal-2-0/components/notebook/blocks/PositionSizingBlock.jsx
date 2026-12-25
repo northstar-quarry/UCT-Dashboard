@@ -9,7 +9,7 @@
 // ⛔ IR-S9 / integrator ruling S9: the server writes a $100,000 placeholder into every new account, so
 // an account size that is unset or still that placeholder is NOT the member's: nothing is sized against
 // it. The block says why and offers a size for this note instead.
-// ⛔ R-T11-1 C-1 / R-T11-2 N-1: with no SPECIFIC account selected (All Accounts, the first load before
+// ⛔ R-T11-1 C-1 / R-T11-2 N-1: with no SPECIFIC account selected (All accounts, the first load before
 // one is picked, or accounts that will not load) useJ2Settings reads the frozen legacy j2_settings row,
 // which is not any account's size, so nothing is sized against it. THE RULE IS `accountId == null`, and
 // it lives IN THE SEAM: the seam never hands that row on, so this block cannot receive it. The seam's
@@ -25,13 +25,14 @@ import {
 import { regimeWord } from '../../../lib/blocks/regimeWords'
 import blockStyles from './Blocks.module.css'
 import styles from './PositionSizingBlock.module.css'
+import { hideIfPrivate } from '../../../../../lib/privacyMode'
 
 const GRADES = ['A+', 'A', 'B']
 /** Whole dollars at $10 and above; real cents below, so a small risk is never shown as "$0". */
 const money = (x) => {
   const n = Number(x)
   const digits = Math.abs(n) < 10 ? 2 : 0
-  return `$${n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`
+  return `$${/* privacy: formatter; its figures render in data-private elements */ n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`
 }
 /** A percent that rounds to 0.00 but is not zero reads "under 0.01%", never "0%". */
 const pct = (p) => (p > 0 ? `${p}%` : 'under 0.01%')
@@ -73,8 +74,8 @@ export default function PositionSizingBlock({ params = {}, setParams, editable }
   const noteSize = num(params.accountSize) > 0 ? num(params.accountSize) : null
   const accountSize = accountSizeFor({ params, settings: usable })
   const sizedAgainst = noteSize != null
-    ? `Sized against this note's ${money(noteSize)}.`
-    : settingsOwn != null ? `Sized against ${accountName || 'your account'}: ${money(settingsOwn)}.` : null
+    ? `Sized against this note's ${/* privacy: rendered in a data-private paragraph */ money(noteSize)}.`
+    : settingsOwn != null ? `Sized against ${accountName || 'your account'}: ${/* privacy: rendered in a data-private paragraph */ money(settingsOwn)}.` : null
 
   // The first change to a block that carries no regime stamps the regime it was sized in (R-W0-2:
   // the stamp's date is the regime read's own, never one made up here). The account size is NOT stamped.
@@ -83,8 +84,8 @@ export default function PositionSizingBlock({ params = {}, setParams, editable }
 
   const r = houseSize({ entry: params.entry, stop: params.stop, accountSize, grade, regime, label: word })
   // N-6: "under $0.01" inside a sentence; a list line that STARTS with it capitalises its first letter.
-  const riskMoney = r.ok ? (r.riskDollars > 0 ? money(r.riskDollars) : 'under $0.01') : null
-  const summary = r.ok ? `${sharesWord(r.shares)}, ${riskMoney} at risk.` : r.skip ? r.reason : ''
+  const riskMoney = r.ok ? (r.riskDollars > 0 ? /* privacy: rendered in data-private elements */ money(r.riskDollars) : 'under $0.01') : null
+  const summary = r.ok ? `${sharesWord(r.shares)}, ${hideIfPrivate(riskMoney)} at risk.` : r.skip ? r.reason : ''
   const [announced, setAnnounced] = useState('')
   useEffect(() => {
     const t = setTimeout(() => setAnnounced(summary), SETTLE_MS)
@@ -138,7 +139,7 @@ export default function PositionSizingBlock({ params = {}, setParams, editable }
               <>
                 <p className={blockStyles.muted}>
                   {isPlaceholderAccount(settings)
-                    ? `Your account size is still the ${money(PLACEHOLDER_ACCOUNT_SIZE)} default, so this block does not size against it.`
+                    ? `Your account size is still the ${/* privacy: the app's placeholder default, not the member's money */ money(PLACEHOLDER_ACCOUNT_SIZE)} default, so this block does not size against it.`
                     : 'Your account size is not set yet.'}
                 </p>
                 <p className={blockStyles.muted}>Set your account size in Settings.</p>
@@ -153,7 +154,7 @@ export default function PositionSizingBlock({ params = {}, setParams, editable }
         </div>
       )}
       {!settingsKnown && noteSize == null && <p className={blockStyles.muted}>Reading your account size…</p>}
-      {sizedAgainst && <p className={blockStyles.muted}>{sizedAgainst}</p>}
+      {sizedAgainst && <p className={blockStyles.muted} data-private>{sizedAgainst}</p>}
 
       <p className={blockStyles.muted}>
         {regime ? `Sized for ${articleFor(word)} ${word} market${asOf ? ` (as of ${asOf})` : ''}.` : 'The market regime is not known yet.'}
@@ -173,9 +174,9 @@ export default function PositionSizingBlock({ params = {}, setParams, editable }
         <ul className={styles.result} aria-label="Position size">
           <li>{`House size: ${r.sizePct}% of the account`}</li>
           <li>{sharesWord(r.shares)}</li>
-          <li>{`${money(r.positionDollars)} position`}</li>
+          <li data-private>{`${money(r.positionDollars)} position`}</li>
           {r.positionPct !== r.sizePct && <li>{`Whole shares: ${pct(r.positionPct)} of the account`}</li>}
-          <li>{`${riskMoney[0].toUpperCase()}${riskMoney.slice(1)} at risk (${pct(r.riskPct)} of the account)`}</li>
+          <li data-private>{`${riskMoney[0].toUpperCase()}${riskMoney.slice(1)} at risk (${pct(r.riskPct)} of the account)`}</li>
           {r.riskPct > PREFERRED_ACCOUNT_RISK_PCT && r.riskPct <= MAX_ACCOUNT_RISK_PCT && (
             <li className={blockStyles.muted}>{`Above the house preference of under ${PREFERRED_ACCOUNT_RISK_PCT}% risk per trade.`}</li>
           )}

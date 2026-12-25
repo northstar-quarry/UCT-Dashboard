@@ -27,9 +27,10 @@
 import { buildMapFns, isMap, MAP_WRITES, ruleVersion } from './maps.js'
 import { RuntimeLimitError } from './limits.js'
 import { isDrawingHandle } from './handles.js'
-import { isUdtRecord } from './records.js'
+import { fieldGet, isUdtRecord } from './records.js'
 import { pineEq } from '../pineCompare.js'
 import { buildMatrixFns, isMatrix, MATRIX_WRITES } from './matrices.js'
+import { sliceOf } from './slices.js'
 
 export class CollectionError extends Error {
   constructor(message) { super(message); this.name = 'CollectionError' }
@@ -184,32 +185,30 @@ const at = (arr, i, what, budget) => {
  *     value of that capture grades MATCH. ⚠️ There the value it reads colours an `na` point, so that capture
  *     proves "no stop" more than it proves the value; `vw-udt-na-index-v6.pine` (queue row UDT-N1) asks the
  *     v6 value directly.
- *  ⛔ Only `array.get`, only an `na` index (a fraction or an index out of range keeps the stop), only v4 and v6
- *  (v5 is not witnessed), and never at the live C18 object door, which keeps master's stop (`doorKeepsMaster`). */
-const NA_INDEX_VERSIONS = Object.freeze(new Set([4, 6]))
+ *   · v5: `hist-check-90-rddt-1d-2026-12-23` (692 bars, the index `na` on every other one): `array.get` reads `na`,
+ *     and `array.set` at that index CHANGES NOTHING, and the script runs on; v6 the same (`hist-check-110`).
+ *  ⛔ Only an `na` index (an index out of range keeps the stop; a fraction is `cutIndex`'s); `array.set` only in v5 and v6, the
+ *  versions witnessed; and never at the live C18 object door, which keeps master's stop (`doorKeepsMaster`). */
+const NA_INDEX_VERSIONS = Object.freeze(new Set([4, 5, 6]))
 const naIndexReadsNa = (i, budget) => typeof i === 'number' && Number.isNaN(i) && !!budget
   && NA_INDEX_VERSIONS.has(ruleVersion(budget)) && !doorKeepsMaster(budget)
+const NA_WRITE_VERSIONS = Object.freeze(new Set([5, 6]))
+/** ⭐ `array.get` AT A FRACTION READS THE ITEM BELOW IT (`(from + to) / 2` in Pine 6, whose `/` keeps the half). READ:
+ *  `support-and-resistance-logistic-regression-flux-charts` puts each label at the time held at the middle of its line, `array.get(times,
+ *  54.5)`: all 11 labels on NYSE:RDDT and all 33 on AMEX:SPY (captures of 2026-11-17) stand on the bar below, none stops the script.
+ *  ⛔ `array.get` of a v6 script, and a fraction above zero, as those are; any other keeps the stop. */
+const cutIndex = (i, budget) => (i > 0 && !Number.isInteger(i) && Number.isFinite(i) && !!budget && ruleVersion(budget) >= 6
+  && !doorKeepsMaster(budget) ? Math.floor(i) : i)
 
-/** The per-element default for `array.new<T>(size)` with no initial value.
+/** What `array.new<T>(size)` holds with no initial value.
+ *  ⭐⭐ ENGINE 145 — READ (`hist-check-217` a1 to a12, NYSE:RDDT 1D): `na` for a number, a colour, a text, a
+ *  `chart.point`, a drawing and a type the script declares (an `na` text is `== ""` as well, and adds nothing to a text);
+ *  `false` for a v6 `bool`. ⭐⭐ ENGINE 149 — and `na` for a `bool` before v6 (`hist-check-265`).
  *
- *  ⛔⛔ ONLY `float` AND `int` ARE SERVED, AND THAT IS A MEASUREMENT BOUNDARY
- *  RATHER THAN AN OVERSIGHT. Pine documents the omitted initial value as `na`
- *  for the numeric types; what it fills a `bool` or a `string` array with is
- *  NOT something this engine has measured on a chart, and a guess there is a
- *  wrong value in a member's table with nothing to catch it. The acceptance
- *  scripts use the sized form only with `<int>`, so nothing is blocked by
- *  refusing the other two until somebody measures them. */
-const DEFAULT_FOR = Object.freeze({ float: NaN, int: NaN })
-
-/** ⭐⭐ UIE PHASE 3 (M5) — A SIZED ARRAY WHOSE FILL IS UNMEASURED IS SERVED; READING THE
+ *  ⭐⭐ UIE PHASE 3 (M5) — A SIZED ARRAY WHOSE FILL IS UNMEASURED IS SERVED; READING THE
  *  FILL IS NOT.
  *
- *  `array.new_color(2)` (linear-regression-channel), `array.new_bool(n)`,
- *  `array.new_string(n)` with no initial value: what Pine fills them with has not been
- *  measured on a chart (`DEFAULT_FOR` above), and they were refused at the call — a
- *  refusal about a value the script may never read. linear-regression-channel sizes its
- *  colour array to 2, `unshift`s its two colours in FRONT, and only ever reads indices
- *  0 and 1, so the unmeasured fill at 2 and 3 is never looked at.
+ *  `array.new_bool(n)` before v6: a refusal at the call would be about a value the script may never read.
  *  So the elements are allocated holding `UNFILLED`, and every member that would READ
  *  one — hand it back (`get`, `first`, `last`, `pop`, `shift`, `remove`), compare it
  *  (`indexof`, `includes`, `sort_indices`) or reduce it — stops the run BY NAME with the
@@ -220,7 +219,6 @@ const UNFILLED_TAG = Symbol.for('uct.array.unfilled')
 export const UNFILLED = Object.freeze({ [UNFILLED_TAG]: true, typeArg: null })
 const unfilledOf = (typeArg) => Object.freeze({ [UNFILLED_TAG]: true, typeArg })
 export const isUnfilled = (v) => !!(v && typeof v === 'object' && v[UNFILLED_TAG] === true)
-const UNMEASURED_FILL = new Set(['bool', 'string', 'color'])
 const readUnfilled = (what, v) => {
   throw new CollectionError(`${what} reads an element ${noDefaultReason(v.typeArg, 'n')}`)
 }
@@ -233,7 +231,7 @@ const readUnfilled = (what, v) => {
  *  scripts, `array.new_box` 83 across 27, `array.new_label` 46 across 18,
  *  `array.new_linefill` 1 across 1.
  *
- *  ⛔ THEY ARE NOT IN `DEFAULT_FOR`, AND THAT IS THE POINT. The value Pine
+ *  ⛔ OUTSIDE A RUN THAT HOLDS ITS OWN DRAWINGS THEY HAVE NO FILL. The value Pine
  *  fills an unsupplied element with is a NULL DRAWING HANDLE, and a drawing
  *  handle belongs to the object program — this lane has no value for one. The
  *  tempting answer is `na`, and it is the wrong one: it would make the standard
@@ -326,6 +324,39 @@ const realsOf = (arr, what) => {
   return xs
 }
 
+/** ⭐⭐ ENGINE 141 — `array.min(id, nth)` / `array.max(id, nth)`: "The nth smallest value to return, where zero is the
+ *  smallest" (the reference; the mirror sentence for `array.max`). Read on NYSE:RDDT, `Hist Check 67`, over
+ *  `array.from(5.0, na, 1.0, 3.0, 3.0)`: an `na` element is no value and equal ones count one by one (0, 2, 3 → 1, 3, 5);
+ *  an `nth` past the values and inside the array is the last value (4 → 5); `na` is 0; one outside the ARRAY (-1, 5) stops
+ *  the script. ⛔ A fractional `nth`, and any in an empty array, are not read: stopped by name. */
+const nthOf = (arr, xs, nth, what, order) => {
+  const n = Number.isNaN(nth) ? 0 : nth
+  if (!arr.length || !Number.isInteger(n)) {
+    throw new CollectionError(`${what} asked for number ${nth} of an array of ${arr.length}: what TradingView answers there is not measured`)
+  }
+  if (n < 0 || n >= arr.length) {
+    throw new CollectionError(`In '${what}()' function. Index ${n} is out of bounds, array size is ${arr.length}. TradingView stops the script here too`)
+  }
+  return xs.length ? [...xs].sort(order)[Math.min(n, xs.length - 1)] : NaN
+}
+
+/** ⭐⭐ ENGINE 141 — `array.sort(id, order, sort_field)` over objects of a user type (`hist-check-66`: ids 1 to 8 with the values
+ *  5, 3, 5, na, 3, 9, na, 5 come out 25138647 ascending, 47613825 descending): equal values keep the order they had, both
+ *  ways; `na` is last ascending and first descending. ⛔ A field of text is not read: stopped by name. */
+const sortByField = (arr, desc, field, budget) => {
+  const what = `array.sort by \`${field}\``
+  const keys = arr.map((r) => {
+    const v = fieldGet(r, field)
+    if (typeof v !== 'number') throw unpinned(`${what}, a field that is no number`)
+    return Number.isNaN(v) ? Infinity : v
+  })
+  if (arr.some((r, i) => keys[i] === Infinity && !Number.isNaN(fieldGet(r, field)))) throw unpinned(`${what}, over an infinite value`)
+  budget.charge('ARRAY_OPERATIONS', Math.max(1, arr.length))
+  const at = arr.map((_, i) => i).sort((i, j) => (keys[i] === keys[j] ? i - j : (keys[i] < keys[j]) === desc ? 1 : -1))
+  const was = arr.slice()
+  for (let i = 0; i < at.length; i += 1) arr[i] = was[at[i]]
+}
+
 /** ⭐⭐ C18 — A REDUCTION OF AN EMPTY ARRAY, UNDER A CALLER'S PROBE.
  *
  *  What Pine answers for `array.avg` & co. of an EMPTY array is not measured —
@@ -346,22 +377,6 @@ const probedEmpty = (arr, what, budget) => {
   if (arr.length || !u) return null
   u.hits.push(what)
   return { value: u.probe }
-}
-
-/** ⭐⭐ C18 — `array.slice` IS A VIEW IN PINE: the slice and its source share
- *  storage, so a write through either reaches both. This runtime answers it
- *  with a COPY and LINKS the two, and a later write to either REFUSES by name —
- *  so the copy is served exactly where it cannot be told apart from the view
- *  (neither is changed after the slice: k-clustering's `[array.slice(mu, 0, k),
- *  …]` is read and `array.copy`'d, never written). */
-const SLICED = Symbol('uct.array.sliced')
-const guardSliceWrite = (arr, what) => {
-  if (arr && arr[SLICED]) {
-    throw new CollectionError(`${what}: this array shares storage with an \`array.slice\` — `
-      + 'Pine writes through to both, and this runtime holds them as copies, so the write '
-      + 'is refused rather than letting the two disagree')
-  }
-  return arr
 }
 
 /** ⭐ C18 — a member the corpus writes that this runtime does not compute:
@@ -429,14 +444,14 @@ const C11_MEMBERS = {
     args: ['array'], returns: 'any',
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', 1)
-      return nonEmpty(guardSliceWrite(a[0], 'array.shift'), 'array.shift').shift()
+      return nonEmpty(a[0], 'array.shift').shift()
     },
   },
   'array.pop': {
     args: ['array'], returns: 'any',
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', 1)
-      return nonEmpty(guardSliceWrite(a[0], 'array.pop'), 'array.pop').pop()
+      return nonEmpty(a[0], 'array.pop').pop()
     },
   },
   'array.unshift': {
@@ -444,14 +459,14 @@ const C11_MEMBERS = {
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', 1)
       budget.peak('ARRAY_ELEMENTS', a[0].length + 1)
-      guardSliceWrite(a[0], 'array.unshift').unshift(a[1])
+      a[0].unshift(a[1])
     },
   },
   'array.remove': {
     args: ['array', 'number'], returns: 'any',
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', 1)
-      return guardSliceWrite(a[0], 'array.remove').splice(at(a[0], a[1], 'array.remove'), 1)[0]
+      return a[0].splice(at(a[0], a[1], 'array.remove'), 1)[0]
     },
   },
   // `array.concat(id1, id2)` appends id2's elements to id1 and RETURNS id1 —
@@ -461,8 +476,7 @@ const C11_MEMBERS = {
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', a[1].length)
       budget.peak('ARRAY_ELEMENTS', a[0].length + a[1].length)
-      guardSliceWrite(a[0], 'array.concat')
-      for (const v of a[1]) a[0].push(v)
+      for (const v of a[0] === a[1] ? a[1].slice() : a[1]) a[0].push(v)
       return a[0]
     },
   },
@@ -481,18 +495,20 @@ const C11_MEMBERS = {
     },
   },
   'array.max': {
-    args: ['array'], returns: 'number',
+    args: ['array', 'number'], returns: 'number', minArgs: 1, maxArgs: 2,
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', a[0].length)
       const xs = realsOf(a[0], 'array.max')
+      if (a.length > 1) return nthOf(a[0], xs, a[1], 'array.max', (p, q) => q - p)
       return xs.length ? xs.reduce((m, v) => (v > m ? v : m), -Infinity) : NaN
     },
   },
   'array.min': {
-    args: ['array'], returns: 'number',
+    args: ['array', 'number'], returns: 'number', minArgs: 1, maxArgs: 2,
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', a[0].length)
       const xs = realsOf(a[0], 'array.min')
+      if (a.length > 1) return nthOf(a[0], xs, a[1], 'array.min', (p, q) => p - q)
       return xs.length ? xs.reduce((m, v) => (v < m ? v : m), Infinity) : NaN
     },
   },
@@ -543,7 +559,7 @@ const W19R2_MEMBERS = {
   'array.fill': {
     args: ['array', 'any', 'number', 'number'], returns: 'void', minArgs: 2, maxArgs: 4,
     fn: (a, budget) => {
-      const arr = guardSliceWrite(a[0], 'array.fill')
+      const arr = a[0]
       const n = arr.length
       const from = a.length > 2 ? a[2] : 0
       // `index_to` defaults to `na` — the end of the array.
@@ -566,7 +582,7 @@ const W19R2_MEMBERS = {
   'array.insert': {
     args: ['array', 'number', 'any'], returns: 'void',
     fn: (a, budget) => {
-      const arr = guardSliceWrite(a[0], 'array.insert')
+      const arr = a[0]
       const i = a[1]
       // ⭐⭐ UDT UNIT (2026-11-16) — AN INSERT AT `size` APPENDS, an empty array's index 0
       // included. WITNESSED, not read: the reference lists 0..size-1 and -size..-1 as valid
@@ -694,21 +710,11 @@ const MAP_FNS = buildMapFns({ CollectionError })
  *  (`docs/pine/capture-queue-2026-11-06-w6.md`, probe `vw-w6-array-members.pine`):
  *   · an `na` element in a statistic (`variance`, `stdev`, `covariance`, `median`,
  *     `percentile_nearest_rank`), in `abs`, `every` or `some` — skip it, or poison
- *     the result? (`range` is the exception: it is max − min, and `array.min` /
- *     `array.max` skipping `na` is MEASURED, RT7 N01/N02);
- *   · `array.sort` over an `na` element (where does it land?) or over text (codepoint
- *     or locale order, and case?);
- *   · `array.join` of numbers (how a float is formatted), and with no separator (the
- *     entry names no default);
- *   · an unbiased estimate over one element (n − 1 = 0), a covariance of two arrays of
- *     different sizes, a percentile outside (0, 100], an `na` `biased`;
+ *     the result? (⭐ settled 2026-12-23 for the statistics, `hist-check-124`: left out);
+ *   · `array.join` of whole numbers alone (`joinedElements`);
+ *   · a covariance of two arrays of different sizes, a percentile outside 0 to 100, an `na` `biased`;
  *   · `array.lastindexof` of `na` (only `indexof`'s answer is measured);
  *   · `array.every` / `array.some` of an EMPTY array, and in a script older than v6;
- *   · (review B1) `array.median` over an EVEN count, and `median` / `stdev` / `variance` over
- *     an array the run cannot prove is float (`provablyFloat`).
- *  ⛔ Kept out of the table altogether, so the front end refuses them `runtime:array`
- *  at build: `percentile_linear_interpolation` (which interpolation), `standardize`
- *  (biased or unbiased stdev), `percentrank` (`<` or `<=` in practice).
  *  (The three binary searches were here too until the UDT unit served them from their own
  *  entries: `W19R2B_MEMBERS`.) */
 const W6A1 = 'the Pine v6 reference does not settle it, so the run stops here rather than '
@@ -747,31 +753,57 @@ const divisorOf = (n, biased, what) => {
   return n - 1
 }
 
-/** ⛔ W6-T5 r1 (review B1) — `median`, `stdev` and `variance` each have an `array<int>`
- *  form that returns `series int`, and the reference does not say how the fraction becomes
- *  an int (truncate? round?). A run's numbers carry no int/float tag, so the run serves
- *  these three only over an array it can PROVE is float: one holding a fractional element
- *  (an `array<int>` cannot). An array of whole numbers stops by name (W6-A1), even when it
- *  was declared float — a refusal where a guess would be a silent wrong value. */
-const provablyFloat = (xs, what) => {
-  for (const v of xs) if (!Number.isInteger(v)) return xs
-  throw unpinned(`${what} over an array of whole numbers (an \`array<int>\` returns \`series int\`, and the `
-    + 'reference does not say how the fraction is turned into an int; this run cannot prove the array is float)')
+/** ⭐⭐ (2026-12-23) A number as `array.join` writes it, MEASURED (`hist-check-124`, `-125`): every digit of the double, always
+ *  a decimal (`2.0`), an exponent below 0.001 and from 10,000,000 up (`9.0E-4`, `1.0E7`), an `na` as `NaN`. It is not
+ *  `str.tostring`'s, which rounds to ten decimals and writes `2`. */
+const joinedNumber = (v) => {
+  if (Number.isNaN(v)) return 'NaN'
+  const size = Math.abs(v)
+  if (size === 0) return '0.0'
+  if (!Number.isFinite(v)) throw unpinned('array.join over an infinite value')
+  if (size >= 1e-3 && size < 1e7) return Number.isInteger(v) ? `${v}.0` : `${v}`
+  const [digits, power] = v.toExponential().split('e')
+  return `${digits.includes('.') ? digits : `${digits}.0`}E${Number(power)}`
+}
+/** ⛔ A list of whole numbers is written `1,2` when it is an `array<int>` and `1.0,2.0` when it is an `array<float>`, and a
+ *  run's numbers carry no such mark: one fraction in the list proves the second, and without it the join stops by name. */
+const joinedElements = (arr) => {
+  const numbers = arr.filter((v) => typeof v === 'number' && !Number.isNaN(v))
+  if (numbers.length && numbers.every(Number.isInteger)) {
+    throw unpinned('array.join over whole numbers (`1` in a list of ints, `1.0` in a list of floats: the run cannot tell which)')
+  }
+  return arr.map((v) => {
+    if (typeof v === 'string') return v
+    if (typeof v !== 'number') throw unpinned('array.join over an element that is neither a text nor a number')
+    return joinedNumber(v)
+  })
 }
 
+/** ⭐⭐ (2026-12-23) `array.variance` / `array.stdev`, MEASURED: an `na` is left out, whole numbers give their fraction
+ *  (`array.from(1, 2, 4, 9).variance()` is 9.5), one element alone has no sample variance, and to the last digit it is the
+ *  mean of the squares less the square of the mean, each sum added in the list's order (`hist-check-120` a3 to b4, 674 of
+ *  674 bars each; `hist-check-124` a1 to a3, d1 to d3, f1, f2). ⚰️ A list of whole numbers and a list with an `na` stopped
+ *  the run, and the squared distances added up were off in the last digits. */
 const varianceOf = (arr, biased, what) => {
-  const xs = realsNoNa(arr, what)
-  if (!xs.length) return NaN // the entry: `na` for an empty array
-  provablyFloat(xs, what)
-  const m = meanOf(xs)
-  let ss = 0
-  for (const v of xs) ss += (v - m) * (v - m)
-  return ss / divisorOf(xs.length, biased, what)
+  const xs = realsOf(arr, what)
+  const n = xs.length
+  if (!n || (!biased && n < 2)) return NaN
+  const total = xs.reduce((s, v) => s + v, 0)
+  const squares = xs.reduce((s, v) => s + v * v, 0)
+  const spread = biased ? squares / n - (total / n) * (total / n) : squares / (n - 1) - (total / n) * (total / (n - 1))
+  return spread < 0 ? 0 : spread
 }
 
 const sortedAscending = (xs) => xs.slice().sort((x, y) => x - y)
 
 const ORDERS = new Set(['ascending', 'descending'])
+/** The order `array.sort` and `array.sort_indices` put two elements in: a missing number is the largest. */
+const sortOrder = (x, y) => {
+  const xn = x !== x
+  const yn = y !== y
+  if (xn || yn) return xn === yn ? 0 : (xn ? 1 : -1)
+  return x < y ? -1 : (x > y ? 1 : 0)
+}
 const orderArg = (a, i, what) => {
   if (a.length <= i) return 'ascending' // the entry: `order.ascending` is the default
   if (!ORDERS.has(a[i])) {
@@ -812,7 +844,7 @@ const W6T5_MEMBERS = {
     args: ['array'], returns: 'void',
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', Math.max(1, a[0].length))
-      guardSliceWrite(a[0], 'array.reverse').reverse()
+      a[0].reverse()
     },
   },
   'array.lastindexof': {
@@ -845,15 +877,26 @@ const W6T5_MEMBERS = {
       return realsNoNa(a[0], 'array.abs').map((v) => Math.abs(v))
     },
   },
+  // ⭐⭐ ENGINE 135 — each element's distance from the mean in standard deviations (of the whole list, not a sample). An
+  // `na` element is left out of both and stays `na`; a list whose values are all the same answers 1 for each
+  // (`hist-check-24`: five lists).
+  'array.standardize': {
+    args: ['array'], returns: 'array',
+    fn: (a, budget) => {
+      budget.charge('ARRAY_OPERATIONS', a[0].length)
+      budget.peak('ARRAY_ELEMENTS', a[0].length)
+      const xs = realsOf(a[0], 'array.standardize')
+      const m = xs.length ? meanOf(xs) : NaN
+      const sd = Math.sqrt(varianceOf(a[0], true, 'array.standardize'))
+      return a[0].map((v) => (Number.isNaN(v) ? NaN : sd === 0 ? 1 : (v - m) / sd))
+    },
+  },
   'array.join': {
     args: ['array', 'string'], returns: 'string', minArgs: 1, maxArgs: 2,
     fn: (a, budget) => {
-      if (a.length < 2) throw unpinned('array.join with no separator (the entry names no default)')
       budget.charge('ARRAY_OPERATIONS', a[0].length)
-      for (const v of a[0]) {
-        if (typeof v !== 'string') throw unpinned('array.join over a non-text element (how a number is formatted)')
-      }
-      return a[0].join(a[1])
+      // ⭐ (2026-12-23) no separator writes the elements side by side (`hist-check-124`)
+      return joinedElements(a[0]).join(a.length < 2 ? '' : a[1])
     },
   },
   'array.variance': {
@@ -875,16 +918,20 @@ const W6T5_MEMBERS = {
     args: ['array', 'array', 'number'], returns: 'number', minArgs: 2, maxArgs: 3,
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', a[0].length + a[1].length)
-      const xs = realsNoNa(a[0], 'array.covariance')
-      const ys = realsNoNa(a[1], 'array.covariance')
-      if (!xs.length && !ys.length) return NaN // the entry: `na` if both arrays are empty
-      if (xs.length !== ys.length) {
+      const [us, ws] = a
+      if (!us.length && !ws.length) return NaN // the entry: `na` if both arrays are empty
+      if (us.length !== ws.length) {
         // ⭐ UDT unit (ac6 readings) — TradingView's own stop: "The sizes of the `id1` and `id2` arrays must be
         // equal." (Runtime error, probe `vw-w6-array-members` row V02, run ac6.)
-        throw new CollectionError(`array.covariance of arrays of ${xs.length} and ${ys.length} elements — TradingView `
+        throw new CollectionError(`array.covariance of arrays of ${us.length} and ${ws.length} elements — TradingView `
           + 'stops the script here too ("The sizes of the `id1` and `id2` arrays must be equal.", run ac6)')
       }
       const biased = biasedArg(a, 2, 'array.covariance')
+      // ⭐ (`hist-check-124` a4, a5) a pair with an `na` on either side is left out
+      const pairs = us.map((u, i) => [u, ws[i]]).filter((p) => !p.some(Number.isNaN))
+      const xs = realsNoNa(pairs.map((p) => p[0]), 'array.covariance')
+      const ys = realsNoNa(pairs.map((p) => p[1]), 'array.covariance')
+      if (!xs.length) return NaN
       const mx = meanOf(xs)
       const my = meanOf(ys)
       let s = 0
@@ -900,14 +947,14 @@ const W6T5_MEMBERS = {
       if (doorKeepsMaster(budget)) return MASTER_AT_DOOR['array.median'].fn(a, budget)
       if (a.length > 1) throw new CollectionError('array.median takes one argument (`array.median(id)`)')
       budget.charge('ARRAY_OPERATIONS', a[0].length)
-      const xs = sortedAscending(realsNoNa(a[0], 'array.median'))
+      const xs = sortedAscending(realsOf(a[0], 'array.median'))
       const n = xs.length
       if (!n) return NaN // the entry: `na` for an empty array
-      // ⛔ W6-T5 r1 (review B1) — the entry gives no even-count rule (the mean of the two
-      // middle values, or one of them?): an even count stops by name (W6-A1).
-      if (n % 2 === 0) throw unpinned(`array.median over an even count (${n}): the reference does not say which middle it takes`)
+      // ⭐⭐ (2026-12-23) an even count is the mean of its two middle values and an `na` is left out: `hist-check-120` c1
+      // (674 of 674 bars), `hist-check-124` a6, f3. ⚰️ Both stopped the run.
+      if (n % 2 === 0) return (xs[n / 2 - 1] + xs[n / 2]) / 2
       // ⭐⭐ B7 (s20, 2026-11-15) — AN ODD COUNT'S MEDIAN IS ONE OF THE ARRAY'S OWN ELEMENTS, so an
-      // `array<int>` gives back that int and no fraction is ever turned into one: `provablyFloat` asks a
+      // `array<int>` gives back that int and no fraction is ever turned into one: the whole-number stop asked a
       // question this answer cannot raise. ⚰️ It stopped the signal-follow-through-ledger run on SPY at
       // its last bar (`array.median(btpArr)` over 161 whole bar counts), where TradingView prints "15".
       return xs[(n - 1) / 2]
@@ -918,13 +965,13 @@ const W6T5_MEMBERS = {
   // (an array of all-different values is the all-tied case: its smallest). ⛔ DOCUMENTED, NOT MEASURED: row M01 of
   // the W6-A1 probe (`vw-w6-array-members.pine`, "M01 mode ties") has no capture yet. Equal means the same number
   // (a built-in is not the operator rule: `indexOfValue`'s note on the binary searches).
-  // ⛔ An `na` element, and an empty array, are the W6-A1 questions the entry does not answer: each stops by name.
+  // ⭐ (2026-12-23) An `na` is left out and an empty array answers `na` (`hist-check-124` b4, e3).
   'array.mode': {
     args: ['array'], returns: 'number',
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', a[0].length)
-      const xs = sortedAscending(realsNoNa(a[0], 'array.mode'))
-      if (!xs.length) throw unpinned('array.mode of an empty array')
+      const xs = sortedAscending(realsOf(a[0], 'array.mode'))
+      if (!xs.length) return NaN
       let best = xs[0]
       let bestRun = 0
       let run = 0
@@ -940,30 +987,66 @@ const W6T5_MEMBERS = {
     args: ['array', 'number'], returns: 'number',
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', a[0].length)
-      const xs = sortedAscending(realsNoNa(a[0], 'array.percentile_nearest_rank'))
+      const xs = sortedAscending(realsOf(a[0], 'array.percentile_nearest_rank'))
       const n = xs.length
       if (!n) return NaN // the entry: `na` for an empty array
       const p = a[1]
-      if (!Number.isFinite(p) || p <= 0 || p > 100) {
-        throw unpinned(`array.percentile_nearest_rank at ${p} (the nearest-rank method is defined for 0 < p ≤ 100)`)
+      if (!Number.isFinite(p) || p < 0 || p > 100) {
+        throw unpinned(`array.percentile_nearest_rank at ${p} (the nearest-rank method is defined for 0 to 100)`)
       }
       // The nearest rank: the smallest value with at least p% of the values at or below
       // it — the ceil(p·n/100)-th of the sorted values. `p * n / 100`, not `p / 100 * n`,
       // so a whole rank stays whole (7 / 100 * 100 is 7.000000000000001, whose ceil is 8).
-      return xs[Math.ceil((p * n) / 100) - 1]
+      // At 0 it is the lowest value (`hist-check-124` g3).
+      return xs[Math.max(1, Math.ceil((p * n) / 100)) - 1]
+    },
+  },
+  // ⭐⭐ (2026-12-23) MEASURED, `hist-check-120` b8 and b9 (every bar), `hist-check-124` a7 to b1, c3, d5, d6, e6, f5, g1, g2.
+  // The rank is `n * p / 100 - 0.5`, as `ta.percentile_linear_interpolation`'s; one `na` in the list and the answer is `na`.
+  'array.percentile_linear_interpolation': {
+    args: ['array', 'number'], returns: 'number',
+    fn: (a, budget) => {
+      budget.charge('ARRAY_OPERATIONS', a[0].length)
+      const p = a[1]
+      if (!Number.isFinite(p) || p < 0 || p > 100) throw unpinned(`array.percentile_linear_interpolation at ${p} (a percentage is 0 to 100)`)
+      const xs = sortedAscending(realsOf(a[0], 'array.percentile_linear_interpolation'))
+      const n = xs.length
+      if (!n || n < a[0].length) return NaN
+      const at = (n * p) / 100 - 0.5
+      if (at <= 0) return xs[0]
+      if (at >= n - 1) return xs[n - 1]
+      const lo = Math.floor(at)
+      return xs[lo] + (n * (p - (100 * (lo + 0.5)) / n)) / 100 * (xs[lo + 1] - xs[lo])
+    },
+  },
+  // How many of the OTHER elements are at or below the one named, out of all the others (an `na` is never at or below, and
+  // still counts among them); the percentile of an `na`, or of the only element, is `na`.
+  'array.percentrank': {
+    args: ['array', 'number'], returns: 'number',
+    fn: (a, budget) => {
+      budget.charge('ARRAY_OPERATIONS', a[0].length)
+      const [arr, i] = a
+      if (!Number.isInteger(i) || i < 0 || i >= arr.length) throw unpinned(`array.percentrank of element ${i} of ${arr.length}`)
+      if (Number.isNaN(arr[i]) || arr.length < 2) return NaN
+      const xs = realsOf(arr, 'array.percentrank')
+      return 100 * (xs.filter((v) => v <= arr[i]).length - 1) / (arr.length - 1)
     },
   },
   'array.sort': {
-    args: ['array', 'string'], returns: 'void', minArgs: 1, maxArgs: 2,
+    args: ['array', 'string', 'string'], returns: 'void', minArgs: 1, maxArgs: 3,
     fn: (a, budget) => {
-      const arr = guardSliceWrite(a[0], 'array.sort')
+      const arr = a[0]
       const desc = orderArg(a, 1, 'array.sort') === 'descending'
+      if (a.length > 2) { sortByField(arr, desc, a[2], budget); return }
+      // ⭐⭐ ENGINE 145, READ (`hist-check-217` b1 to b8, c1 to c3): a missing number sorts as the largest one (last going
+      // up, FIRST going down), and text by its character codes ("" < "10" < "9" < "A" < "_" < "a").
+      const words = arr.length > 0 && arr.every((v) => typeof v === 'string')
       for (const v of arr) {
-        if (typeof v === 'string') throw unpinned('array.sort over text (codepoint or locale order, and case)')
+        if (!words && typeof v !== 'number') throw new CollectionError('array.sort over a non-numeric element — this runtime reduces numbers only')
       }
-      const xs = realsNoNa(arr, 'array.sort')
+      const xs = arr.slice()
       budget.charge('ARRAY_OPERATIONS', Math.max(1, arr.length))
-      xs.sort(desc ? (x, y) => y - x : (x, y) => x - y)
+      xs.sort((x, y) => (desc ? sortOrder(y, x) : sortOrder(x, y)))
       for (let i = 0; i < xs.length; i += 1) arr[i] = xs[i]
     },
   },
@@ -1026,7 +1109,8 @@ const ARRAY_NEW = {
     // spelling. This is checked BEFORE the default lookup, deliberately: after
     // it, the lookup's verdict decides a case it has no stake in.
     if (n === 0) return []
-    if (UNMEASURED_FILL.has(typeArg)) return filled(n, unfilledOf(typeArg))
+    // ⭐ ENGINE 149 — missing before v6 (`hist-check-265`: its text is "NaN", `na()` is true, `includes(a, false)` is false)
+    if (typeArg === 'bool') return filled(n, ruleVersion(budget) >= 6 ? 0 : NaN)
     // ⭐⭐ UIE PHASE 3 (M5) — A RUN THAT HOLDS ITS OWN DRAWINGS (`budget.objectsInRun`, set by
     // the VM when it owns the object store) fills a sized drawing array with Pine's `na`
     // handle — the reference's default `initial_value` for `array.new_line` & co. The
@@ -1035,10 +1119,8 @@ const ARRAY_NEW = {
     // (`objectStore.js`: a delete / setter on `na` does nothing, a getter answers `na`), so
     // `na(array.get(a, i))` is TRUE exactly for a slot no drawing has been put in.
     if (DRAWING_TYPES.includes(typeArg) && budget && budget.objectsInRun === true) return filled(n, NaN)
-    if (!Object.prototype.hasOwnProperty.call(DEFAULT_FOR, typeArg)) {
-      throw new CollectionError(noDefaultReason(typeArg, n))
-    }
-    return filled(n, DEFAULT_FOR[typeArg])
+    if (DRAWING_TYPES.includes(typeArg)) throw new CollectionError(noDefaultReason(typeArg, n))
+    return filled(n, NaN)
   },
 }
 
@@ -1055,12 +1137,8 @@ const ARRAY_NEW = {
  *  type and forwards; everything else (arity, budget, the unmeasured-default
  *  refusal) is the SAME code, so a fix to either reaches both.
  *
- *  ⚠ `bool` AND `string` ARE LISTED HERE AND STILL REFUSE A MISSING INITIAL
- *  VALUE, because `DEFAULT_FOR` does not carry them — what Pine fills those with
- *  has not been measured on a chart. Listing them is not serving them: it moves
- *  the refusal from *"this engine has no such function"* to the accurate
- *  *"what Pine fills a bool array with has not been measured"*, which is a
- *  different sentence and the true one.
+ *  ⚠ `bool` BEFORE v6 IS LISTED HERE AND STILL REFUSES THE READ OF A MISSING
+ *  INITIAL VALUE: what Pine fills that with has not been measured on a chart.
  *
  *  ⭐⭐ AND THE FOUR DRAWING TYPES JOIN ON EXACTLY THAT ARGUMENT. `box`, `line`,
  *  `label` and `linefill` are listed for the same reason and serve the same
@@ -1133,10 +1211,8 @@ const ARRAY_FNS_RAW = Object.freeze({
   // construction, so they are consistent with what WAS measured — but nobody
   // has watched the vendor do them, and that is the honest status.
   //
-  // ⚠️ `na` SINKS IN BOTH DIRECTIONS — also unmeasured. A comparator returning
-  // NaN makes the order implementation-defined, so a rule had to exist; sinking
-  // is the one that behaves for this product (a symbol with no data ranks last
-  // either way), and it is a choice, not a finding.
+  // ⭐⭐ ENGINE 145 — `na` IS THE LARGEST VALUE, so it comes last going up and FIRST going down, READ on
+  // `hist-check-217` b5 / b6 ([3, na, 1, na, 2] is 2, 4, 0, 1, 3 and 3, 1, 0, 4, 2). It sank both ways before, a choice.
   'array.sort_indices': {
     args: ['array', 'string'], returns: 'array', minArgs: 1, maxArgs: 2,
     fn: (a, budget) => {
@@ -1148,18 +1224,7 @@ const ARRAY_FNS_RAW = Object.freeze({
       idx.sort((i, j) => {
         const x = src[i]
         const y = src[j]
-        const xs = typeof x === 'string'
-        const ys = typeof y === 'string'
-        let c
-        if (xs && ys) c = x < y ? -1 : x > y ? 1 : 0
-        else {
-          const xn = typeof x === 'number' && Number.isFinite(x)
-          const yn = typeof y === 'number' && Number.isFinite(y)
-          if (!xn && !yn) c = 0
-          else if (!xn) return 1
-          else if (!yn) return -1
-          else c = x < y ? -1 : x > y ? 1 : 0
-        }
+        const c = sortOrder(x, y)
         // ⭐ THE TIE BRANCH IS THE WHOLE MEASUREMENT: equal keys keep their
         // order ascending (`i - j`) and reverse descending (`j - i`).
         if (c === 0) return desc ? j - i : i - j
@@ -1171,13 +1236,14 @@ const ARRAY_FNS_RAW = Object.freeze({
   'array.size': { args: ['array'], returns: 'number', fn: (a) => a[0].length },
   'array.get': {
     args: ['array', 'number'], returns: 'any',
-    fn: (a, budget) => (naIndexReadsNa(a[1], budget) ? NaN : a[0][at(a[0], a[1], 'array.get', budget)]),
+    fn: (a, budget) => (naIndexReadsNa(a[1], budget) ? NaN : a[0][at(a[0], cutIndex(a[1], budget), 'array.get', budget)]),
   },
   'array.set': {
     args: ['array', 'number', 'any'], returns: 'void',
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', 1)
-      guardSliceWrite(a[0], 'array.set')[at(a[0], a[1], 'array.set', budget)] = a[2]
+      if (naIndexReadsNa(a[1], budget) && NA_WRITE_VERSIONS.has(ruleVersion(budget))) return
+      a[0][at(a[0], cutIndex(a[1], budget), 'array.set', budget)] = a[2]
     },
   },
   'array.push': {
@@ -1185,7 +1251,7 @@ const ARRAY_FNS_RAW = Object.freeze({
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', 1)
       budget.peak('ARRAY_ELEMENTS', a[0].length + 1)
-      guardSliceWrite(a[0], 'array.push').push(a[1])
+      a[0].push(a[1])
     },
   },
   'array.copy': {
@@ -1194,7 +1260,7 @@ const ARRAY_FNS_RAW = Object.freeze({
   },
   'array.clear': {
     args: ['array'], returns: 'void',
-    fn: (a, budget) => { budget.charge('ARRAY_OPERATIONS', 1); guardSliceWrite(a[0], 'array.clear').length = 0 },
+    fn: (a, budget) => { budget.charge('ARRAY_OPERATIONS', 1); a[0].length = 0 },
   },
   ...C11_MEMBERS,
   // ⭐⭐ W6-T8 — `map.*`, see `maps.js`
@@ -1212,10 +1278,7 @@ const ARRAY_FNS_RAW = Object.freeze({
           + 'Pine stops the script here rather than answering na')
       }
       budget.peak('ARRAY_ELEMENTS', to - from)
-      const out = src.slice(from, to)
-      out[SLICED] = true
-      src[SLICED] = true
-      return out
+      return sliceOf(src, from, to)
     },
   },
   // ⭐⭐ W19-R2 (ported by W6-T5) and W6-T5 — see `W19R2_MEMBERS` / `W6T5_MEMBERS`.
@@ -1283,8 +1346,8 @@ export { RuntimeLimitError }
 const READS_ALL = new Set(['array.indexof', 'array.includes', 'array.sort_indices', 'array.max', 'array.min',
   'array.sum', 'array.avg', 'array.median', 'array.stdev',
   // ⭐ W6-T5 — every new member that compares, reduces or formats the elements
-  'array.lastindexof', 'array.range', 'array.abs', 'array.join', 'array.variance', 'array.covariance',
-  'array.percentile_nearest_rank', 'array.sort', 'array.every', 'array.some', 'array.mode',
+  'array.lastindexof', 'array.range', 'array.abs', 'array.standardize', 'array.join', 'array.variance', 'array.covariance',
+  'array.percentile_nearest_rank', 'array.percentile_linear_interpolation', 'array.percentrank', 'array.sort', 'array.every', 'array.some', 'array.mode',
   // ⭐ UDT unit — the binary searches compare every element
   'array.binary_search', 'array.binary_search_leftmost', 'array.binary_search_rightmost'])
 // ⭐ UIE PHASE 4 (M3) — only the members that READ are wrapped (profiled: wrapping every
@@ -1316,8 +1379,9 @@ const ARRAY_WRITES = Object.freeze({
   [ALERT_EMIT]: 'none',
   // ⭐ W19-R2 / W6-T5
   'array.fill': 'elements', 'array.insert': 'size', 'array.reverse': 'elements', 'array.sort': 'elements',
-  'array.lastindexof': 'none', 'array.range': 'none', 'array.abs': 'none', 'array.join': 'none',
+  'array.lastindexof': 'none', 'array.range': 'none', 'array.abs': 'none', 'array.standardize': 'none', 'array.join': 'none',
   'array.variance': 'none', 'array.covariance': 'none', 'array.percentile_nearest_rank': 'none',
+  'array.percentile_linear_interpolation': 'none', 'array.percentrank': 'none',
   'array.every': 'none', 'array.some': 'none', 'array.mode': 'none',
   // ⭐ UDT unit
   'array.binary_search': 'none', 'array.binary_search_leftmost': 'none', 'array.binary_search_rightmost': 'none',

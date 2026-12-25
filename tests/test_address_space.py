@@ -181,6 +181,7 @@ def test_the_real_listers_run_against_real_stores(monkeypatch):
     saved_screens.init()
     scr = saved_screens.create(uid, "Probe Scan", {"filters": []})
     from api.services import ai_search_member
+    ai_search_member._reset_for_tests()      # "already initialised" may have been said of an earlier test's own file
     ai_search_member.save_thread(uid, f"t-{uid[:8]}", [{"q": "Probe question", "a": "Probe answer"}])
     from api.services import theme_sets, community_store
     ts = theme_sets.create_set(uid, "Probe Themes")
@@ -288,6 +289,7 @@ def test_an_ai_conversation_is_only_ever_private_on_the_floor():
     auth_db.init_db()
     author = auth_service.create_user(f"fa-{uuid.uuid4().hex[:8]}@example.invalid", "Probe-Pass-2026!")["id"]
     tid = f"t-{uuid.uuid4().hex[:8]}"
+    ai_search_member._reset_for_tests()
     ai_search_member.save_thread(author, tid, [{"q": "My private question", "a": "x"}])
     links = {l["address"]: l for l in a.shared_links(author, f"see A:{tid} and A:nope")}
     assert links[f"A:{tid}"] == {"address": f"A:{tid}", "kind": "ai_thread",

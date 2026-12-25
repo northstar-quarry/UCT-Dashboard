@@ -34,7 +34,7 @@ export function checkVerdict(key, c) {
     if (s === 'not_reached') return { word: 'Not reached', tone: 'muted' }
     return { word: '—', tone: 'muted' }   // unknown: excursion not computed yet
   }
-  if (key === 'stop') return s === 'kept' ? { word: 'Honoured', tone: 'good' } : { word: 'Not honoured', tone: 'bad' }
+  if (key === 'stop') return s === 'kept' ? { word: 'Honored', tone: 'good' } : { word: 'Not honored', tone: 'bad' }
   if (key === 'size' && s === 'missed') {
     return { word: (c.deltaPct || 0) > 0 ? 'Oversized' : 'Undersized', tone: 'bad' }
   }

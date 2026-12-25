@@ -1276,15 +1276,21 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             said = said_with_line(said, pine_authoring.UNCONFIRMED_LINE.format(
                 names=", ".join(f"`{n}`" for n in unconfirmed[:3]), s="s" if len(unconfirmed) > 1 else ""))
         # ⭐⭐ (2026-12-07, self-verification) the script as shipped, run on the chart's own bars: one factual line
+        before_check = said                            # (2026-12-23) the reply before the self-check stage's lines
         verdict = verified(pine)
         trace["run_record"] = getattr(verdict, "record", None)  # ⭐⭐ (2026-12-11) what the run drew, for `reply_voice_truth`
         checked = door_self_verify.line_for(verdict)
-        for note in (checked, None if prior else door_self_verify.data_start_line(pine)):   # (an edit does not say it again)
+        started = None if prior else door_self_verify.data_start_line(pine)
+        for note in (checked, started):   # (an edit does not say it again)
             if note and note not in said:
                 said = said_with_line(said, note)
         dropped = door_self_verify.dropped_line(verdict, said)   # (2026-12-10) what the engine could not reproduce
         if dropped and dropped not in said:
             said = said_with_line(said, dropped)
+        # ⭐⭐ (2026-12-23) at most one plain door line of that stage, and only one the member acts on (`door_reply_lines`)
+        from api.services import door_reply_lines
+        said = door_reply_lines.composed(said, before_check, [("check", checked), ("data", started), ("dropped", dropped)],
+                                         pine_authoring.REPLY_MAX_CHARS, verdict, trace["script"])
         facts = door_self_verify.public_facts(verdict)
         parts = picture_parts.parts_of(answer) if picture else []
         return {"ok": True, "disposition": "answer", "turn": "script", "reply": said,
@@ -1463,7 +1469,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if declined:
             # ⭐⭐ (2026-12-11, 600-idea dev set A, lane L "lane not honoured": lane_specific-003/-005/-006/-008) A MEMBER
             # WHO NAMES PINE GETS PINE WHEREVER THIS ENGINE CAN HOLD IT. "Build it in Pine with a matrix ..." and "use a
-            # map in Pine ..." were declined here (this engine's Pine has no matrix or map) and answered in JavaScript.
+            # map in Pine ..." were declined here (the assistant's Pine document lists no matrix or map: matrices run for a member's own
+            # pasted script since engine 133, `pine_authoring.NOT_FOR_THE_ASSISTANT`, maps not yet) and answered in JavaScript.
             # One repair, inside this turn's call limit: the member named Pine, so build it with what the document
             # lists (`NAMED_PINE_REPAIR`); a second decline stands and is handed on as before.
             from api.services import data_catalogue

@@ -11,6 +11,7 @@
 // Reads, all through the terminal's one reader (marketRead.js; SWR skips ticks while the app is hidden):
 //   GET /api/fundamentals/pit/catalog                  the metrics library, read first
 //   GET /api/fundamentals/pit/series/{SYM}?series=...  one per company, after the catalog answered
+//   GET /api/research/financial-history/{SYM}          only for a company with no run of quarters there (fundStatements.js)
 //   GET /api/bars/{SYM}?tf=W&bars=600                  only when a valuation metric is on screen
 // (api/routers/fundamentals_pit.py: FUNDAMENTALS_PIT_ENABLED, require_bars_access; api/routers/bars.py.)
 // Nothing is computed on the server for this panel and no route was added. The pure half is
@@ -35,10 +36,11 @@ import { isWarmingError, useMarketRead } from './marketRead'
 import { usePanelWriteBack } from './commandWriteBack'
 import {
   DEFAULT_METRICS, FUND_CATALOG_URL, FUND_CODE, FUND_POLL_MS, FUND_SOURCE, FUND_SOURCE_LINE, MAX_METRICS, MAX_PEERS,
-  TABLE_QUARTERS, WORD_OF_METRIC, barsUrl, companyOf, dateText, etDay, fundCommandArgs, fundFailure, fundLine, fundView,
-  lagNote, metricSub, normMetrics, normPeers, ownLimitations, peerInput, pricesOf, readCatalog, seriesIdsFor, seriesUrl,
-  shownColumns, unitWords, valuationNote,
+  TABLE_QUARTERS, WORD_OF_METRIC, barsUrl, companyOf, companyWithStatements, dateText, etDay, fundCommandArgs, fundFailure, fundLine, fundView,
+  lagNote, metricSub, normMetrics, normPeers, ownLimitations, peerInput, pricesOf, readCatalog, rowUnitWords, seriesIdsFor, seriesUrl,
+  shownColumns, statementsNote, valuationNote, wantsStatements,
 } from './fundMetricsModel'
+import { STATEMENTS_SOURCE, statementsUrl } from './fundStatements'
 import styles from './marketPanels.module.css'
 import form from './panelForm.module.css'
 import own from './fundMetricsPanel.module.css'
@@ -48,11 +50,11 @@ export { FUND_CATALOG_URL, FUND_CODE, FUND_POLL_MS, FUND_SOURCE } from './fundMe
 const POLL = { refreshInterval: FUND_POLL_MS }
 const LINE_CLASS = [own.line0, own.line1, own.line2, own.line3]
 
-function MetricName({ m }) {
+function MetricName({ m, rows = null }) {
   return (
     <>
       <span className={own.name}>{m.name}</span>
-      <span className={own.sub}>{metricSub(m)}</span>
+      <span className={own.sub}>{metricSub(m, rowUnitWords(m, rows))}</span>
     </>
   )
 }
@@ -89,13 +91,13 @@ function PeriodTable({ groups, columns, compare, showDates, syms }) {
             <tbody key={g.metric.id} data-testid={`terminal-fund-metric-${g.metric.word}`}>
               {compare ? (
                 <tr className={own.groupHead}>
-                  <th scope="rowgroup" className={own.label}><MetricName m={g.metric} /></th>
+                  <th scope="rowgroup" className={own.label}><MetricName m={g.metric} rows={g.rows} /></th>
                   <td colSpan={span} />
                 </tr>
               ) : null}
               {g.rows.map((r) => (
                 <tr key={r.sym} data-testid={`terminal-fund-row-${g.metric.word}-${r.sym}`} data-state={r.words ? 'words' : 'cells'}>
-                  <th scope="row" className={own.label}>{compare ? <PanelSymbol sym={r.sym} /> : <MetricName m={g.metric} />}</th>
+                  <th scope="row" className={own.label}>{compare ? <PanelSymbol sym={r.sym} /> : <MetricName m={g.metric} rows={g.rows} />}</th>
                   {r.words ? (
                     <td colSpan={span} className={own.rowWords} data-testid="terminal-fund-row-words">
                       <span className={own.rowWordsText}>{r.words}</span>
@@ -244,13 +246,26 @@ function FundBody({ sym, code, peers: peersProp, metrics: metricsProp, line: lin
   const s2 = useMarketRead(urlOf(2), POLL)
   const s3 = useMarketRead(urlOf(3), POLL)
   const seriesReads = [s0, s1, s2, s3]
-  const companies = useMemo(
-    () => syms.map((s, i) => companyOf(s, seriesReads[i])),
+  const seriesDeps = [syms.join(','), s0.body, s0.error, s0.loading, s1.body, s1.error, s1.loading, s2.body, s2.error, s2.loading, s3.body, s3.error, s3.loading]
+  // a company with no run of quarters in the SEC history is read from its own statements instead
+  const wants = useMemo(
+    () => syms.map((s, i) => wantsStatements(companyOf(s, seriesReads[i]), clock.nowSec)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [syms.join(','), s0.body, s0.error, s0.loading, s1.body, s1.error, s1.loading, s2.body, s2.error, s2.loading, s3.body, s3.error, s3.loading],
+    seriesDeps,
   )
+  const h0 = useMarketRead(wants[0] ? statementsUrl(syms[0]) : null, POLL)
+  const h1 = useMarketRead(wants[1] ? statementsUrl(syms[1]) : null, POLL)
+  const h2 = useMarketRead(wants[2] ? statementsUrl(syms[2]) : null, POLL)
+  const h3 = useMarketRead(wants[3] ? statementsUrl(syms[3]) : null, POLL)
+  const statementReads = [h0, h1, h2, h3]
+  const companies = useMemo(
+    () => syms.map((s, i) => companyWithStatements(s, seriesReads[i], statementReads[i], clock.nowSec)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [...seriesDeps, h0.body, h0.error, h0.loading, h1.body, h1.error, h1.loading, h2.body, h2.error, h2.loading, h3.body, h3.error, h3.loading],
+  )
+  const retryCompany = (i) => (companies[i]?.statements ? statementReads[i] : seriesReads[i]).retry()
   const needPrices = catOk && shownIds.some((id) => catalog.byId.get(id)?.compose)
-  const barsOf = (i) => (needPrices && companies[i]?.state === 'ok' ? barsUrl(syms[i]) : null)
+  const barsOf = (i) => (needPrices && companies[i]?.state === 'ok' && companies[i].basis !== 'statements' ? barsUrl(syms[i]) : null)
   const b0 = useMarketRead(barsOf(0), POLL)
   const b1 = useMarketRead(barsOf(1), POLL)
   const b2 = useMarketRead(barsOf(2), POLL)
@@ -268,7 +283,8 @@ function FundBody({ sym, code, peers: peersProp, metrics: metricsProp, line: lin
   )
   const main = companies[0]
   const ok = catOk && main?.state === 'ok'
-  usePanelFreshness(ok && view ? panelAsOf(FUND_SOURCE, view.newestT) : null)
+  const reported = main?.basis === 'statements'
+  usePanelFreshness(ok && view ? panelAsOf(reported ? STATEMENTS_SOURCE : FUND_SOURCE, view.newestT) : null)
 
   // A choice writes itself into the command (`NVDA FUND AMD PE`), so the board keeps it; outside the
   // shell it stays in this panel's own state.
@@ -314,13 +330,14 @@ function FundBody({ sym, code, peers: peersProp, metrics: metricsProp, line: lin
   if (main.state === 'failed') {
     return frame('failed', (
       <PanelState kind={main.retry ? 'error' : 'locked'} testId="terminal-fund-error" title={main.words}
-        action={main.retry ? <button type="button" className={styles.chip} onClick={s0.retry}>Retry</button> : null}>
+        action={main.retry ? <button type="button" className={styles.chip} onClick={() => retryCompany(0)}>Retry</button> : null}>
         {main.retry ? `That is not the same as no figures. Retry, or run ${sym} ${code} again.` : null}
       </PanelState>
     ))
   }
 
   const compare = syms.length > 1
+  const filed = companies.some((c) => c.state === 'ok' && c.basis !== 'statements')
   const lineView = !!lineId
   const tableGroups = view.groups.filter((g) => chosen.includes(g.metric.id))
   const shownMetrics = view.metrics.filter((m) => chosen.includes(m.id) || m.id === lineId)
@@ -358,7 +375,7 @@ function FundBody({ sym, code, peers: peersProp, metrics: metricsProp, line: lin
       <p className={own.head} data-testid="terminal-fund-head">
         <PanelSymbol sym={sym} />
         {main.series.name ? <span className={own.coName}>{main.series.name}</span> : null}
-        <span className={own.coName}>{view.newestT ? `Newest figure public ${dateText(etDay(view.newestT))}.` : 'No dated figure yet.'}</span>
+        <span className={own.coName}>{reported ? `Newest quarter ended ${dateText(main.newestQuarter)}.` : view.newestT ? `Newest figure public ${dateText(etDay(view.newestT))}.` : 'No dated figure yet.'}</span>
       </p>
       <div className={styles.toolbar} role="toolbar" aria-label="Company metrics controls">
         <div className={styles.group} role="group" aria-label="View">
@@ -386,7 +403,8 @@ function FundBody({ sym, code, peers: peersProp, metrics: metricsProp, line: lin
       ) : null}
       <Compare peers={peers} onRemove={(p) => commit({ peers: peers.filter((x) => x !== p) })} onAdd={addPeer} />
       {self ? <p className={styles.muted} data-testid="terminal-fund-self">{`${sym} is the main ticker, so it is not compared with itself.`}</p> : null}
-      {main.series.withheld ? (
+      {companies.map(statementsNote).filter(Boolean).map((w) => <p key={w} className={styles.muted} data-testid="terminal-fund-statements">{w}</p>)}
+      {main.series.withheld && !reported ? (
         <p className={styles.note} role="status" data-testid="terminal-fund-withheld">
           {`${sym}'s split history could not be verified, so its per-share and share-count figures (EPS, shares, and the valuation built on them) are withheld rather than shown on the wrong share basis.`}
         </p>
@@ -395,7 +413,7 @@ function FundBody({ sym, code, peers: peersProp, metrics: metricsProp, line: lin
         <p key={c.sym} className={styles.note} role="status" data-testid="terminal-fund-peer-note">
           {c.words}{' '}
           {c.state === 'failed' && c.retry ? (
-            <button type="button" className={styles.chip} onClick={() => seriesReads[syms.indexOf(c.sym)].retry()}>Retry</button>
+            <button type="button" className={styles.chip} onClick={() => retryCompany(syms.indexOf(c.sym))}>Retry</button>
           ) : null}
         </p>
       ))}
@@ -443,16 +461,16 @@ function FundBody({ sym, code, peers: peersProp, metrics: metricsProp, line: lin
         <dl className={own.methods}>
           {shownMetrics.map((m) => (
             <div key={m.id} className={own.method}>
-              <dt className={own.methodName}>{`${m.name} (${unitWords(m.unit)})`}</dt>
+              <dt className={own.methodName}>{`${m.name} (${rowUnitWords(m, view.groups.find((g) => g.metric.id === m.id)?.rows)})`}</dt>
               <dd className={own.methodText}>{[m.methodology, ownLimitations(m)].filter(Boolean).join(' ')}</dd>
             </div>
           ))}
         </dl>
       </details>
       <div className={own.footer} data-testid="terminal-fund-footer">
-        <p data-testid="terminal-fund-source">{`Source: ${FUND_SOURCE_LINE}`}</p>
-        {valuation ? <p data-testid="terminal-fund-valuation">{valuation}</p> : null}
-        {lag ? <p data-testid="terminal-fund-lag">{lag}</p> : null}
+        <p data-testid="terminal-fund-source">{`Source: ${filed ? FUND_SOURCE_LINE : `${STATEMENTS_SOURCE}.`}`}</p>
+        {valuation && filed ? <p data-testid="terminal-fund-valuation">{valuation}</p> : null}
+        {lag && filed ? <p data-testid="terminal-fund-lag">{lag}</p> : null}
         <p>
           {compare
             ? 'One column per calendar quarter, newest first; each figure is the newest one held for that quarter.'

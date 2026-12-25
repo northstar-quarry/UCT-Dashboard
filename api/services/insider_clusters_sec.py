@@ -382,6 +382,29 @@ def purchase_record(doc: dict, *, filed: str) -> Optional[dict]:
     }
 
 
+def usable_buys(buys, read_close: Callable[[str], Optional[tuple]]) -> list[dict]:
+    """The stored filings with every purchase's price checked against the stock's own close (`insider_price`), their
+    totals worked out again where one changed. The store keeps what was filed; every reader reads this."""
+    from api.services import insider_price
+
+    def one(sym):
+        try:
+            got = read_close(sym)
+        except Exception:  # noqa: BLE001 -- as `attach_closes`: a store that cannot be read is "not held"
+            got = None
+        return got[0] if got else None
+    close = insider_price.memo(one)
+    out = []
+    for b in buys:
+        txns, changed = [], False
+        for t in b["txns"]:
+            price, note = insider_price.usable(t["shares"], t.get("price"), close(b.get("ticker")))
+            changed = changed or note is not None
+            txns.append(t if note is None else {**t, "price": price})
+        out.append({**b, "txns": txns, **_totals(txns)} if changed else b)
+    return out
+
+
 def _owner_key(o: dict) -> str:
     return f"cik:{o['cik']}" if o.get("cik") else f"name:{(o.get('name') or '').upper()}"
 
@@ -710,7 +733,7 @@ def assemble(store: dict, *, today: date, read_close: Optional[Callable] = None,
     """The held answer from the store: clusters (bounded), coverage, the rule, the as-of."""
     cov = coverage(store, today)
     newest = cov["to"]
-    clusters = find_clusters(list(store["buys"].values()), newest_day=newest) if newest else []
+    clusters = find_clusters(usable_buys(list(store["buys"].values()), read_close or _latest_close), newest_day=newest) if newest else []
     shown = clusters[:MAX_CLUSTERS]
     if newest:
         attach_closes(shown, newest, read_close or _latest_close)
@@ -925,7 +948,7 @@ def held_purchases(today: Optional[date] = None) -> tuple[Optional[dict], str]:
         return None, "not_held"
     # the held store is replaced whole after each run (never changed in place), so it is read outside the lock
     out = []
-    for b in list(store["buys"].values()):
+    for b in usable_buys(list(store["buys"].values()), _latest_close):
         roles = sorted({r for o in (b.get("owners") or ()) for r in (o.get("roles") or ())})
         out.append({"ticker": b.get("ticker"), "issuer_cik": b.get("issuer_cik"), "filed": b.get("filed"),
                     "date": b.get("date"), "shares": b.get("shares"), "value": b.get("value"),

@@ -47,9 +47,9 @@
   font-size: 13px;
   cursor: pointer;
 }
-.saveBtn { border-color: var(--accent, #dcbb5e); color: var(--accent, #dcbb5e); }
+.saveBtn { border-color: transparent; color: var(--text-bright); background: color-mix(in srgb, var(--text) 10%, transparent); }
 .saveBtn:hover:not(:disabled),
-.cancelBtn:hover:not(:disabled) { border-color: var(--accent, #dcbb5e); }
+.cancelBtn:hover:not(:disabled) { border-color: var(--border-accent); }
 .saveBtn:disabled,
 .cancelBtn:disabled { opacity: 0.6; cursor: default; }
 
@@ -64,7 +64,7 @@
   text-decoration: underline;
 }
 
-.error { color: var(--danger-ink); font-size: 12px; margin: 8px 0 0; }
+.error { color: var(--error-ink); font-size: 12px; margin: 8px 0 0; }
 /* "Saved." Always in the tree (see WhyPrompt.jsx); it takes no room while it is empty. */
 .notice { color: var(--text-muted); font-size: 12px; margin: 6px 0 0; }
 .notice:empty { margin: 0; }

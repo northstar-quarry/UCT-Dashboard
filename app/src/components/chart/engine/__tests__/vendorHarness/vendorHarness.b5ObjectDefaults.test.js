@@ -46,8 +46,9 @@ describe('⭐⭐ B5 — the witness: a v4 box with no border_color is v4\'s colo
     expect(objectDefaultsFor(5).box.border_color).toBe('#2962FF')
     expect(objectDefaultsFor(6).box.border_color).toBe('#2962FF')
     expect(objectDefaultsFor(undefined).box.border_color).toBe('#2962FF')
-    // the base keeps exactly the spellings it always carried (v6 / unstamped)
-    expect(OBJECT_DEFAULTS.box.bgcolor).toBe('rgba(41,98,255,0.20)')
+    // v6 / unstamped: TradingView's own answers (`hist-check-3`, the test below); a line fill keeps its 20%
+    expect(OBJECT_DEFAULTS.box.bgcolor).toBe('#2962FF')
+    expect(OBJECT_DEFAULTS.box.text_color).toBe('#FFFFFF')
     expect(OBJECT_DEFAULTS.linefill.color).toBe('rgba(41,98,255,0.20)')
     expect(OBJECT_DEFAULTS.label.textcolor).toBe('#FFFFFF')
     // the witnessed per-version slots still win over the names (C37)
@@ -62,26 +63,37 @@ describe('⭐⭐ B5 — the witness: a v4 box with no border_color is v4\'s colo
     const src = fs.readFileSync(path.join(REPO, 'app/src/components/chart/engine/objectRenderState.js'), 'utf8')
     const block = src.slice(src.indexOf('export const OBJECT_DEFAULTS'), src.indexOf('const defaultsMemo'))
     expect(block).not.toMatch(/#[0-9A-Fa-f]{6}|rgba\(/)
-    expect(namedObjectDefaults(4).box.bgcolor).toBe('rgba(33,150,243,0.20)')
+    expect(namedObjectDefaults(4).box.bgcolor).toBe('#2196F3')
+    expect(namedObjectDefaults(4).linefill.color).toBe('rgba(33,150,243,0.20)')
   })
 
-  // ⭐ DRAW-1 (2026-11-16, coordinator ruling) — this capture is the one whose box COUNT moved TradingView off
-  // the C7 collector (52 held where C7 holds 50), so the runtime lane now withholds its boxes by name
-  // (`objects:count-at-cap`, `objectPool.js` COUNT_AT_CAP_FAMILIES) and no border of it is drawn at all.
-  // The border colour this rail witnessed (all 50 paired borders TradingView's v4 blue by default, before
-  // the carve-out) stays witnessed by the defaults above; the runtime lane's border reading comes back
-  // when vw-draw-count-at-cap (queue Q-DRAW-CAP-1/2) settles the count and the carve-out lifts.
-  it('⭐⭐ the runtime lane (the lane that draws this script; the host lane refuses it `pine:reassign`): its boxes are withheld by name at the count, and no border is drawn in another colour', () => {
+  it("⭐ a v6 box that names no colour is TradingView's: solid blue inside and out, white text", () => {
+    const c = loadCapture(path.join(REPO, 'tests/fixtures/vendor/harness', 'hist-check-3-rddt-1d-2026-12-22.json')).capture
+    expect(c.source.text).toMatch(/^\/\/@version=6/m)
+    expect(c.source.text).not.toMatch(/bgcolor|border_color|text_color/)
+    const drawn = c.study.palettes.palette_common.colors
+    const [box] = c.objects.records.boxes
+    const rgb = (hex) => `rgba(${[1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16)).join(',')},1)`
+    const d = objectDefaultsFor(6).box
+    expect(rgb(d.bgcolor)).toBe(drawn[box.bc].color)
+    expect(rgb(d.border_color)).toBe(drawn[box.c].color)
+    expect(rgb(d.text_color)).toBe(drawn[box.tc].color)
+  })
+
+  // ⭐ this capture holds 52 boxes where the older collector kept 50 (DRAW-1, 2026-11-16: withheld by name at the count since).
+  // ENGINE 149 reads which ones TradingView keeps (`hist-check-269` and on), so all 52 are drawn, each border in v4's blue.
+  it('⭐⭐ the runtime lane (the lane that draws this script; the host lane refuses it `pine:reassign`): it draws every box TradingView holds, and no border in another colour', () => {
     vi.stubEnv('VITE_PINE_RUNTIME_PANE_ENABLED', '1')
     try {
       const { ours } = gradeCapture(cap())
       expect(ours && ours.ok, JSON.stringify(ours && ours.refusal)).toBe(true)
       expect(ours.objects && ours.objects.lane).toBe('runtime')
-      expect(ours.objects.withheldGuards || []).toContain('objects:count-at-cap')
+      expect(ours.objects.withheldGuards || []).toEqual([])
+      expect(ours.objects.counts.boxes).toBe(cap().objects.counts.boxes)
       const row = censusOf(cap())
       const t = (row.objects && row.objects.tally['box.border_color']) || null
-      // nothing drawn, so nothing drawn wrong: no paired border differs or is carried another way
-      expect(t ? t.carriedDiffers + t.notCarried + t.vendorUndecodable : 0, JSON.stringify(t)).toBe(0)
+      expect(t, 'the borders are compared').not.toBeNull()
+      expect(t.carriedDiffers + t.notCarried + t.vendorUndecodable, JSON.stringify(t)).toBe(0)
     } finally { vi.stubEnv('VITE_PINE_RUNTIME_PANE_ENABLED', '') }
   }, 120000)
 })
