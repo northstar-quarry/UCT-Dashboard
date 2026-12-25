@@ -814,10 +814,15 @@ const orderArg = (a, i, what) => {
 
 /** v6's `every` / `some`: zero is false and every other number true (the entry's remark). */
 const truthsOf = (a, budget, what) => {
-  if (!(ruleVersion(budget) >= 6)) throw unpinned(`${what} in a script older than v6 (it is a v6 member)`)
   const arr = a[0]
-  if (!arr.length) throw unpinned(`${what} of an empty array`)
+  // ⭐ hist-check-551, -554, -555: v5 has both members too, and of no element each is false. A v5 list can hold `na`: it counts
+  // as false beside any other element, and a list of nothing but `na` answers `na`.
+  if (!(ruleVersion(budget) >= 5)) throw unpinned(`${what} in a script older than v5`)
+  if (!arr.length) return []
   budget.charge('ARRAY_OPERATIONS', arr.length)
+  if (ruleVersion(budget) === 5 && arr.every((v) => typeof v === 'number')) {
+    return arr.every((v) => v !== v) ? null : arr.map((v) => v === v && v !== 0)
+  }
   return realsNoNa(arr, what).map((v) => v !== 0)
 }
 
@@ -1052,11 +1057,11 @@ const W6T5_MEMBERS = {
   },
   'array.every': {
     args: ['array'], returns: 'number',
-    fn: (a, budget) => (truthsOf(a, budget, 'array.every').every(Boolean) ? 1 : 0),
+    fn: (a, budget) => { const t = truthsOf(a, budget, 'array.every'); return t === null ? NaN : t.length > 0 && t.every(Boolean) ? 1 : 0 },
   },
   'array.some': {
     args: ['array'], returns: 'number',
-    fn: (a, budget) => (truthsOf(a, budget, 'array.some').some(Boolean) ? 1 : 0),
+    fn: (a, budget) => { const t = truthsOf(a, budget, 'array.some'); return t === null ? NaN : t.some(Boolean) ? 1 : 0 },
   },
 }
 

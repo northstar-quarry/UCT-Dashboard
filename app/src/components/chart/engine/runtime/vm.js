@@ -1863,7 +1863,8 @@ export function execute(program, ctx, limits, opts) {
               `pc ${pc - 1}: output ${a} must carry a number, got ${typeof v} — `
               + 'a non-numeric value reached a plot')
           }
-          outputs[a][bar] = Number.isFinite(v) ? v : NaN
+          // TradingView plots nothing from 1e100 up (`hist-check-559` A6); what a request answers is the value itself
+          outputs[a][bar] = Number.isFinite(v) && (scope || v < 1e100) ? v : NaN
           break
         }
         case 42 /* OP.EMIT_ITER */: {

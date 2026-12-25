@@ -2436,7 +2436,9 @@ def _guarded_mod(x: float, y: float) -> float:
     quotient = x / y
     if not math.isfinite(quotient):
         return NAN
-    return x - y * float(int(quotient))
+    # ENGINE 153 - the exact remainder, as TradingView's `%` (hist-check-558 to -561): `x - y * int(x / y)` rounds the
+    # quotient first, so `1 % 0.1` read 0 where it is 0.09999999999999995. `+ 0.0`: never a negative zero.
+    return math.fmod(x, y) + 0.0
 
 
 def _guarded_idiv(x: float, y: float) -> float:

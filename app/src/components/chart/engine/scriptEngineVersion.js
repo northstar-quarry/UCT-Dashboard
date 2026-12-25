@@ -955,7 +955,11 @@
  *  A SCRIPT THAT COMPUTES WITH THE CHART'S COLOURS (`color.r(chart.bg_color) < 128`, `== color.white`, a gradient into the background) is
  *  computed for the chart it is on, and again when the member changes theme (`objectTheme.withChartColours`). ⚰️ It built, and stopped on its
  *  first bar. ⛔ Where no chart is known, or its background is a gradient, it stops by name. Rail: engine153ChartColours.test.js; faults: engine153-chart-colours.json.
- *  A strategy whose account is in dollars is not refused where it is pasted, before a chart is known. */
+ *  A strategy whose account is in dollars is not refused where it is pasted, before a chart is known.
+ *  THE BARS IN VIEW (`550`): `chart.left_visible_bar_time` / `right_visible_bar_time` are the chart's own, and the script computes again
+ *  0.7 s after a member's scroll. `array.every` / `some` in v5 and of an empty list (`551`, `554`, `555`); a worked-out `max_bars_back`
+ *  (`556`); v1 / v2: the past of a name declared further down (`558`); `%` is the exact remainder (`559`-`561`; `1 % 0.1` read 0).
+ *  Rail: engine153VisibleBars.test.js; faults: engine153-visible-bars.json. */
 export const SCRIPT_ENGINE_VERSION = 153
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

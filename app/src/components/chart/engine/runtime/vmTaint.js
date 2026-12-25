@@ -890,7 +890,7 @@ export function executeTainted(program, ctx, limits, opts) {
               `pc ${pc - 1}: output ${a} must carry a number, got ${typeof v} — `
               + 'a non-numeric value reached a plot')
           }
-          outputs[a][bar] = Number.isFinite(v) ? v : NaN
+          outputs[a][bar] = Number.isFinite(v) && (scope || v < 1e100) ? v : NaN
           break
         }
         case 42 /* OP.EMIT_ITER */: { const _ix = stack[sp - 2]; if (ts[sp - 2] !== 0) iterT[a].fill(2); else if (typeof _ix === 'number' && Number.isInteger(_ix) && _ix >= 0 && _ix < ITER_SLOTS) iterT[a][_ix] = rTop > 0 ? 2 : ts[sp - 1] } {

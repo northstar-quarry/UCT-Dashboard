@@ -2164,6 +2164,47 @@ function withColoursOfChart(lexed, source, opts) {
   return { ...lexed, tokens: lexed.tokens.map((t) => (t.kind === 'ident' && Object.hasOwn(own, t.value) ? { ...t, kind: 'colour', value: own[t.value] } : t)) }
 }
 
+/** ⭐⭐ ENGINE 153 — and one that reads the VISIBLE BARS (`chart.left_visible_bar_time`) is built for the view it is under: each name is
+ *  that bar's opening time in milliseconds (`opts.visibleBars`, `visibleBars.withVisibleBars`). Pasted, with no bars yet, a day stands
+ *  in. ⛔ Told no view (a scan, an alert), the names stop by name. */
+const VIEW_BEFORE_A_CHART = Object.freeze({ 'chart.left_visible_bar_time': 1704292200000, 'chart.right_visible_bar_time': 1704378600000 })
+function withVisibleBarsOfChart(lexed, opts) {
+  const own = opts.objectDoor === true ? null : opts.visibleBars
+    || (opts.symbolAtBind === true && !(opts.bars || []).length ? VIEW_BEFORE_A_CHART : null)
+  if (!own || !lexed.tokens.some((t) => t.kind === 'ident' && Object.hasOwn(own, t.value))) return lexed
+  return { ...lexed, tokens: lexed.tokens.map((t) => (t.kind === 'ident' && Object.hasOwn(own, t.value)
+    ? { ...t, kind: 'number', value: own[t.value], raw: String(own[t.value]) } : t)) }
+}
+
+/** ⭐⭐ ENGINE 153 — THE PAST OF A NAME DECLARED FURTHER DOWN, which Pine v1 and v2 allow: `a = nz(b[1])` above `b = a * 2` reads what
+ *  `b` was on the bars before (`hist-check-558`). Each such name is declared `na` before the script starts and given its value where
+ *  the script declares it, which is the same thing. ⛔ Only names read with a `[…]`: a plain read above the declaration is an error
+ *  on TradingView, and keeps its refusal. */
+function withPastsOfLaterNames(lexed, opts) {
+  if (opts.objectDoor === true || (lexed.version || 1) > 2) return lexed
+  const { tokens, indents } = lexed
+  const declared = new Map()   // name → the `=` that declares it, where the main body does
+  tokens.forEach((t, k) => {
+    if (t.kind !== 'ident' || (indents[t.line - 1] || 0) !== 0 || !isPunct(tokens[k + 1], '=') || declared.has(t.value)) return
+    const before = tokens[k - 1]
+    if (!before || before.line !== t.line) declared.set(t.value, k + 1)
+  })
+  const later = new Set()
+  const plain = new Set()
+  tokens.forEach((t, k) => {
+    if (t.kind !== 'ident' || !(declared.get(t.value) > k + 1)) return
+    if (isPunct(tokens[k + 1], '[')) later.add(t.value)
+    else if (!isPunct(tokens[k + 1], '=')) plain.add(t.value)
+  })
+  for (const name of plain) later.delete(name)
+  if (!later.size) return lexed
+  const at = { line: 0, column: 1, index: 0 }
+  const first = [...later].flatMap((name, i) => [...(i ? [{ kind: 'punct', value: ',', ...at }] : []),
+    { kind: 'ident', value: name, ...at }, { kind: 'punct', value: '=', ...at }, { kind: 'ident', value: 'na', ...at }])
+  const given = new Set([...later].map((name) => declared.get(name)))
+  return { ...lexed, tokens: [...first, ...tokens.map((t, k) => (given.has(k) ? { ...t, value: ':=' } : t))] }
+}
+
 function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const bars = opts.bars || []
   const inputs = opts.inputs || {}
@@ -2420,7 +2461,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
 
   let lexed
-  try { lexed = withColoursOfChart(lexPine(source), source, opts) } catch (e) { return fail(e, diagnostics) }
+  try { lexed = withPastsOfLaterNames(withVisibleBarsOfChart(withColoursOfChart(lexPine(source), source, opts), opts), opts) } catch (e) { return fail(e, diagnostics) }
   /** ⭐ CENSUS-RT-LOOP — does this lowered expression call one of the script's own functions? */
   const irCallsUserFn = (node, depth = 0) => {
     if (!node || typeof node !== 'object' || depth > 200) return false
@@ -16937,8 +16978,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  name and the literal 5000 (Pine's history ceiling). Anything else — a
    *  smaller bound, a computed one, a named argument — is not this shape. */
   /** ⭐ engine 83 (WS-C M4) — `max_bars_back(<name>, <whole number of bars>)`, any bound: served as
-   *  a no-op statement (TradingView: it bounds nothing, M4). Anything else (a computed bound, a named argument, a
+   *  a no-op statement (TradingView: it bounds nothing, M4). ⭐ ENGINE 153 — and one worked out from names and numbers
+   *  (`max_bars_back(close, N - 1)`), which bounds nothing either (`hist-check-556`). Anything else (a named argument, a call, a
    *  target that is not a bare name) keeps `runtime:directive`. */
+  const plainBound = (b) => !!b && (b.type === 'number' ? Number.isFinite(Number(b.value)) : b.type === 'name'
+    || (b.type === 'binary' && plainBound(b.left) && plainBound(b.right)))
   const maxBarsBackShape = (toks) => {
     let node
     try { node = parseWholeExpression(toks) } catch { return false }
@@ -16947,7 +16991,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (args.length !== 2 || args.some((a) => !a || a.name)) return false
     const [target, bound] = args.map((a) => a.value)
     return !!target && target.type === 'name'
-      && !!bound && bound.type === 'number' && Number.isInteger(Number(bound.value)) && Number(bound.value) >= 1
+      && (bound && bound.type === 'number' ? Number.isInteger(Number(bound.value)) && Number(bound.value) >= 1 : plainBound(bound))
   }
 
   // ─── ⭐⭐ WS-C — PINE'S HISTORY BUFFER: A READ PAST IT IS AN ERROR, NOT `na` ──
@@ -18495,6 +18539,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     return stmtOnlyInfo.names.has(fn) && !stmtOnlyInfo.valueUse.has(fn)
   }
+  /** A written type at `i`: `bool[] xs` is a LIST of them, not one (⚰️ it was read as one, so `array.every(xs)` could not be proved). */
+  const writtenType = (t, i) => (t[i].value === 'bool' && isPunct(t[i + 1], '[') && isPunct(t[i + 2], ']') ? 'bool[]' : t[i].value)
   const typeTables = () => {
     if (typeInfo) return typeInfo
     const decls = new Map()   // `${scope}\u0000${name}` -> [{ ty, rhs, sc, tuple }]  (rhs null = unknown)
@@ -18540,14 +18586,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           let depth = 0
           let inDefault = false
           let argAt = 0
-          for (const x of h.slice(open + 1, arrow)) {
+          const params = h.slice(open + 1, arrow)
+          for (const x of params) {
             if (isPunct(x, '(') || isPunct(x, '[')) { depth += 1; continue }
             if (isPunct(x, ')') || isPunct(x, ']')) { depth -= 1; continue }
             if (depth > 0) continue
             if (isPunct(x, ',')) { tyw = null; inDefault = false; argAt += 1; continue }
             if (isPunct(x, '=')) { inDefault = true; continue }
             if (inDefault) continue
-            if (x.kind === 'ident' && TYPE_WORDS.has(x.value)) { tyw = x.value; continue }
+            if (x.kind === 'ident' && TYPE_WORDS.has(x.value)) { tyw = writtenType(params, params.indexOf(x)); continue }
             if (x.kind === 'ident' && !['simple', 'series', 'const'].includes(x.value)) { add(fn, String(x.value), { ty: tyw, rhs: null, sc: fn, param: { fn, i: argAt } }); tyw = null }
           }
           const inline = h.slice(arrow + 1)
@@ -18574,7 +18621,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           }
           if (eq <= 0 || !t[eq - 1] || t[eq - 1].kind !== 'ident') continue
           const tyTok = t.slice(0, eq - 1).find((x) => x.kind === 'ident' && TYPE_WORDS.has(x.value))
-          add(sc, String(t[eq - 1].value), { ty: tyTok ? tyTok.value : null, rhs: t.slice(eq + 1), sc })
+          add(sc, String(t[eq - 1].value), { ty: tyTok ? writtenType(t, t.indexOf(tyTok)) : null, rhs: t.slice(eq + 1), sc })
         }
         visit(st.sub, sc)
       }
@@ -18802,7 +18849,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       memo.set(key, false)
       const own = typeTables().decls.get(`${sc}\u0000${nm}`) || typeTables().decls.get(`\u0000${nm}`) || []
       memo.set(key, own.some((d) => {
-        if (d.ty) return kind === '\u0004' && d.ty === 'bool'
+        if (d.ty) return (kind === '\u0004' && d.ty === 'bool') || (kind === '\u0005' && d.ty === 'bool[]')
         if (d.tuple) return tupleElement(d.tuple, d.sc, ask)
         if (d.rhs !== null) return ask(nodeOfToks(d.rhs), d.sc)
         return d.sc !== '' && valuesGiven(d.sc, nm).some(([toks, at]) => ask(nodeOfToks(toks), at))

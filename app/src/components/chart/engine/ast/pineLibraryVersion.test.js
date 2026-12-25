@@ -292,6 +292,15 @@ export blanks(float x) =>
 `
 // the island at RUN time: collection rules the VM decides by version (`runtime/collections.js` / `maps.js`), each
 // reached from bar 7 on, so a stop has a bar to name
+// a v5 list can hold `na`, which counts as false beside another element (`hist-check-555`); a v6 list cannot
+const AN_NA_IN_A_LIST = `${MPL}
+//@version=5
+library("islandna")
+export some(float x) =>
+    f = array.new_bool(2, na)
+    array.set(f, 0, x > 0)
+    array.some(f) ? 1.0 : 0.0
+`
 const AT_RUN_TIME = `${MPL}
 //@version=5
 library("islandruntime")
@@ -336,6 +345,7 @@ const LIBS = fixtureLibraries({
     path: islandPath(f), source: islandSource(f), licence: 'MPL-2.0', attribution: 'island (test fixture)',
   }])),
   'tester/islandboundary/1': { path: 'tester/islandboundary/1', source: BOUNDARY, licence: 'MPL-2.0', attribution: 'islandboundary (test fixture)' },
+  'tester/islandna/1': { path: 'tester/islandna/1', source: AN_NA_IN_A_LIST, licence: 'MPL-2.0', attribution: 'islandna (test fixture)' },
   'tester/islandruntime/1': { path: 'tester/islandruntime/1', source: AT_RUN_TIME, licence: 'MPL-2.0', attribution: 'islandruntime (test fixture)' },
   'tester/islandpr2/1': { path: 'tester/islandpr2/1', source: PR2, licence: 'MPL-2.0', attribution: 'islandpr2 (test fixture)' },
   'tester/islandobjects/1': { path: 'tester/islandobjects/1', source: ISLAND_OBJECTS, licence: 'MPL-2.0', attribution: 'islandobjects (test fixture)' },
@@ -941,9 +951,16 @@ describe('⭐⭐ the version island at run time: a v5 library\'s collection op i
     }
   })
 
-  it('`array.some`, a v6 member, stops in v5 library code as in a v5 script; pasted into the v6 script it answers', () => {
+  // ⚰️ it stopped in v5 ("a v6 member") until TradingView was read: `hist-check-551`
+  it('`array.some` answers in v5 library code as in a v5 script, and pasted into the v6 script', () => {
     const use = 'plot(ir.some(close))\n'
-    expectSameStop(runStop(`${V6}${imp}${use}`), runStop(`${V5}${imp}${use}`), /`?array\.some`? in a script older than v6/)
+    const [island, v5] = [runStop(`${V6}${imp}${use}`), runStop(`${V5}${imp}${use}`)]
+    expect(island.stop, island.why || (island.stop && island.stop.message)).toBe(null)
+    expect(island.cols).toEqual(v5.cols)
+    // judged under v5 where the script is v6: an `na` beside a true element is only false
+    const na = runStop(`${V6}import tester/islandna/1 as il\nplot(il.some(close))\n`)
+    expect(na.stop, na.why || (na.stop && na.stop.message)).toBe(null)
+    expect(na.cols[0].every((x) => x === 1)).toBe(true)
     const pasted = runStop(`${V6}${pastedLib}plot(some(close))\n`)
     expect(pasted.stop, pasted.why || (pasted.stop && pasted.stop.message)).toBe(null)
     expect(pasted.cols[0].some((x) => x === 1)).toBe(true)

@@ -553,9 +553,6 @@
    "since": "2026-11-16",
    "stopped": "34e2663587 (2026-11-15, CBC-FMT, engine 59) removed the literal from the client source"
   },
-  "runtime:isnew-newest": {
-   "since": "2026-12-24"
-  },
   "script:read-needed": {
    "since": "2026-12-13"
   },

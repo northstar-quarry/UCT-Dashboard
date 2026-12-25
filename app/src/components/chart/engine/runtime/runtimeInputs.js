@@ -63,6 +63,7 @@ import { lexPine, blockStatements, parseWholeExpression, findTop, isPunct, bound
 import { KEY_RE } from '../ast/parse.js'
 import { pineColourHex } from '../pinePalette.js'
 import { chartColoursIn } from '../objectTheme.js'
+import { visibleBarsIn } from '../visibleBars.js'
 import { isSessionString, TIME_INPUT_MAX_ABS_MS } from '../defSchema.js'
 import { dateStringMs, instantField, zoneMinutes } from './clockFns.js'
 
@@ -910,8 +911,9 @@ export function runtimeInputValues(def, given) {
       && v.toUpperCase() === spec.default.toUpperCase()) continue
     out[spec.key] = spec.type === 'bool' ? (v === true ? 1 : v === false ? 0 : v) : v
   }
-  // ⭐ ENGINE 153 — and the chart's own two colours, for a script that computes with them (`objectTheme.withChartColours`)
-  return Object.assign(out, chartColoursIn(given))
+  // ⭐ ENGINE 153 — and the chart's own two colours, for a script that computes with them (`objectTheme.withChartColours`),
+  // and the times of the visible bars, for one that reads them (`visibleBars.withVisibleBars`)
+  return Object.assign(out, chartColoursIn(given), visibleBarsIn(given))
 }
 
 /** ⭐⭐ PICK ON THE CHART — the first input (source order) that asks the member to pick a value on
@@ -943,8 +945,9 @@ export function runtimeBuildInputs(def, values) {
   const inputDefaults = {}
   const byKey = new Map((def && Array.isArray(def.inputs) ? def.inputs : []).map((s) => [s && s.key, s]))
   const chartColours = chartColoursIn(values)
+  const visibleBars = visibleBarsIn(values)
   for (const [k, raw] of Object.entries(values || {})) {
-    if (chartColours && Object.hasOwn(chartColours, k)) continue
+    if ((chartColours && Object.hasOwn(chartColours, k)) || (visibleBars && Object.hasOwn(visibleBars, k))) continue
     // ⭐ (2026-12-12) a checkbox is 1 / 0 to the build. The chart hands it so (`runtimeInputValues`); the server lanes
     // (alerts, scans) hand the stored `true` / `false`, which was refused as "not a number"
     const v = typeof raw === 'boolean' ? (raw ? 1 : 0) : raw
@@ -960,7 +963,7 @@ export function runtimeBuildInputs(def, values) {
     // for a caller that hands no declared inputs: `applyMemberDefault`)
     if (spec && spec.timeframe === true && typeof v === 'string') inputDefaults[k] = v
   }
-  return { inputs, inputDefaults, ...(chartColours ? { chartColours } : {}) }
+  return { inputs, inputDefaults, ...(chartColours ? { chartColours } : {}), ...(visibleBars ? { visibleBars } : {}) }
 }
 
 // ⭐⭐ SETTINGS PARITY (timeframe) — A MOVED TIMEFRAME IS DRAWN ONLY ON RECORDED EVIDENCE, the rule a run

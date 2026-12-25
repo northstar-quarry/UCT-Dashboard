@@ -3570,11 +3570,9 @@ const POINTWISE = Object.freeze({
   // Neither lane said "I do not know", and NaN is precisely this engine's word
   // for that. The idiom is already four lines up, on `pow`, whose comment says
   // "so does an overflow"; these two simply never used it.
-  mod: (x, y) => {
-    if (Number.isNaN(x) || Number.isNaN(y) || y === 0) return NaN
-    const q = x / y
-    return Number.isFinite(q) ? x - y * Math.trunc(q) : NaN
-  },
+  // ⭐⭐ ENGINE 153 — THE EXACT REMAINDER, as TradingView's `%` is in v2, v5 and v6 (`hist-check-558` to `-561`). ⚰️ `x - y * trunc(x / y)`
+  // rounds the quotient first: `1 % 0.1` read 0 where it is 0.09999999999999995, and `close % 0.01` was off on half the bars.
+  mod: (x, y) => (y !== 0 && Number.isFinite(x / y) ? (x % y) + 0 : NaN),   // (+ 0: never a negative zero)
   idiv: (x, y) => {
     if (Number.isNaN(x) || Number.isNaN(y) || y === 0) return NaN
     const q = x / y

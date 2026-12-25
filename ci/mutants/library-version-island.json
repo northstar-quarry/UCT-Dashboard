@@ -195,10 +195,10 @@
    "id": "V25",
    "mutant": "array.every / array.some read the script's version",
    "file": "app/src/components/chart/engine/runtime/collections.js",
-   "from": "if (!(ruleVersion(budget) >= 6)) throw unpinned(",
-   "to": "if (!(budget.pineVersion >= 6)) throw unpinned(",
+   "from": "if (ruleVersion(budget) === 5 && arr.every(",
+   "to": "if (budget.pineVersion === 5 && arr.every(",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pineLibraryVersion.test.js",
-   "expectRed": "a v6 member, stops"
+   "expectRed": "`array.some` answers in v5 library code"
   },
   {
    "id": "V26",

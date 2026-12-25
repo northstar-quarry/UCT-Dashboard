@@ -3109,18 +3109,14 @@ const CHART_RULED = Object.freeze({
   // ⭐ Engine 66 (#1473) (bt) — THE FOUR `chart.*` NAMES THE CORPUS READS, RULED. The two visible-bar
   // times are the VIEWPORT: TradingView's user manual (Time, "Visible bar times"): "Each time the
   // visible window changes, the script re-executes automatically to update the variables' values
-  // on all available bars." This engine computes an indicator once for the bars, not once per
-  // scroll position, so no value it could hold is the one TradingView would draw.
+  // on all available bars." This lane computes an indicator once for the bars, not once per
+  // scroll position. ⭐ ENGINE 153: the run lane is computed for the view (`visibleBars.js`).
   'chart.left_visible_bar_time':
-    'It is the opening time of the leftmost bar VISIBLE on the chart, and TradingView re-runs the '
-    + 'whole script every time the member scrolls or zooms ("Each time the visible window changes, the '
-    + 'script re-executes", user manual). This engine computes an indicator once for its bars, not once '
-    + 'per view, so any value served here would be a different chart window than the one on screen.',
+    'It is the opening time of the leftmost bar VISIBLE on the chart. A script is computed for it on a chart, where '
+    + 'it runs again after the view moves; here there is no view to read it from, so it is not guessed.',
   'chart.right_visible_bar_time':
-    'It is the opening time of the rightmost bar VISIBLE on the chart, and TradingView re-runs the '
-    + 'whole script every time the member scrolls or zooms ("Each time the visible window changes, the '
-    + 'script re-executes", user manual). This engine computes an indicator once for its bars, not once '
-    + 'per view, so any value served here would be a different chart window than the one on screen.',
+    'It is the opening time of the rightmost bar VISIBLE on the chart. A script is computed for it on a chart, where '
+    + 'it runs again after the view moves; here there is no view to read it from, so it is not guessed.',
   // ⛔ The two theme colours are the MEMBER'S chart settings (TradingView: "the chart's background "
   // color, as defined by the "Background" inputs"; `chart.fg_color` is #dbdbdb on a dark background
   // and #0f0f0f on a light one). As a colour something is PAINTED with they are already carried as

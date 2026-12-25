@@ -84,8 +84,8 @@ describe('the shapes the rule serves, beyond the captures', () => {
       else expect(Math.abs(y[i] - want), `bar ${i}`).toBeLessThan(1e-9)
     }
   })
-  it('CONTROL: a computed `max_bars_back` bound is still refused by name', () => {
-    const b = buildRuntimeIr('//@version=5\nindicator("t")\nx = close\nn = 10\nmax_bars_back(x, n * 2)\nplot(x[1])\n',
+  it('CONTROL: a `max_bars_back` bound a call answers is still refused by name', () => {
+    const b = buildRuntimeIr('//@version=5\nindicator("t")\nx = close\nn = 10\nmax_bars_back(x, math.max(n, 2))\nplot(x[1])\n',
       { bars: LONG.slice(0, 40), inputs: {} })
     expect(b.ok).toBe(false)
     expect(b.refusal.guard).toBe('runtime:directive')

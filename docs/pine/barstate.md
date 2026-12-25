@@ -97,8 +97,8 @@ Coordinator ruling, option 2, recorded beside RULING-0927 (`closedTable.json::_b
   vendor's value is its own `ishistory` (0 while it holds the bar live, 1 once it lets it go,
   `barstate-daily-timeline.json`), and nothing we receive says which.
 - It rides the realtime tri-state, so an untold fetch blanks it everywhere, like its siblings.
-- On the runtime lane a blank bool reads false in a condition, so a run that reads `barstate.isnew`
-  withholds its **whole newest bar** by name (`runtime:isnew-newest`): every column and drawing.
+- On the runtime lane the newest bar reads as `barstate.ishistory` does there (engine 153, measured 2026-12-23/24).
+  ⚰️ It withheld its whole newest bar by name (`runtime:isnew-newest`, a retired code): every column and drawing.
 - Repaint class: the clock leaf `isnew` (`forward: 1`, preview-repaints): the newest blank becomes
   1 when the next bar arrives.
 

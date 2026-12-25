@@ -119,6 +119,7 @@ import { setStrategyRecord } from './strategyReportNotice'
 import { runtimeStrategyOf } from './runtime/strategyRecord.js'
 import { isStrategyWindowDefinition } from './strategyWindow'
 import { chartThemeOf, withChartColours } from './objectTheme'
+import { readsVisibleBars, visibleTimesOf, withVisibleBars, withoutVisibleBars } from './visibleBars'
 
 import {
   sourceInputsOf, parseSource, barFieldSeries, orderByDependency, sourceLineIntact,
@@ -2307,6 +2308,20 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
   let preparedPoints = new WeakMap()
   /** The last enabled sync's ctx: what `prepare` asks the same questions with, for another row's bars. */
   let lastPrepCtx = null
+  // ⭐⭐ ENGINE 153 (`visibleBars.js`): the view the last pass computed its scripts for, null where none of them reads it
+  let lastView = null
+  const viewOf = () => attempt(() => chart.timeScale().getVisibleLogicalRange()).value || null
+  const visibleBarsOfPass = (ctx, bars) => {
+    lastView = null
+    const ids = Array.isArray(ctx.instances) ? ctx.instances : []
+    if (!ids.some((i) => i && i.hidden !== true && readsVisibleBars(ctx.registry.getDefinition(i.defId)))) return null
+    const range = viewOf()
+    const times = visibleTimesOf(range, bars, ctx.tf)
+    lastView = { from: range ? range.from : NaN, to: range ? range.to : NaN, n: bars.length, bars, tf: ctx.tf, times }
+    return times
+  }
+  /** The instance as this chart computes it: with the chart's own colours and visible bars, for a script that reads them. */
+  const ofThisChart = (inst, def, theme, visible) => withVisibleBars(withChartColours(inst, def, theme), def, visible)
   /** …and its planned bindings (`planBindings`' `bind`: key, instanceId, plot, def), whose points it makes. */
   let lastPlanBindings = []
   /** …and how many of its newest bars it handed the renderer (its plot window), or null for every bar. */
@@ -2677,8 +2692,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     const plan = ctx.plan || {}
     const planMode = plan.fresh ? 'fresh' : plan.incr ? 'incr' : plan.noop ? 'noop' : 'fresh'
     const chartColours = chartThemeOf(ctx.cs)
+    const visibleNow = visibleBarsOfPass(ctx, bars)
     const instances = (Array.isArray(ctx.instances) ? ctx.instances : []).map(withNumbers)   // `numberSettings.js`
-      .map((i) => (i && ctx.registry && ctx.registry.getDefinition ? withChartColours(i, ctx.registry.getDefinition(i.defId), chartColours) : i))
+      .map((i) => (i && ctx.registry && ctx.registry.getDefinition ? ofThisChart(i, ctx.registry.getDefinition(i.defId), chartColours, visibleNow) : i))
     if (nf) lastPrepCtx = ctx
     // one chart time per bar, shared by every series and fill of this pass (null: each converts its own)
     const nfTimes = nf ? chartTimesFor(bars, adjustTime) : null
@@ -3043,7 +3059,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         + dailySig
       // ⭐ (e85) the pane, without what the data moves (the other-symbol, live-tail and forming parts of `sig`): a run
       // half waiting for SPX keeps its picture across SPX's own update
-      instancePanes.set(inst.instanceId, `${ctx.sym || ''}\u0001${frame || ctx.tf || ''}\u0001${inputsSignature(inst.inputs)}`)
+      instancePanes.set(inst.instanceId, `${ctx.sym || ''}\u0001${frame || ctx.tf || ''}\u0001${inputsSignature(withoutVisibleBars(inst.inputs))}`)
       const memo = computeMemo.get(inst.instanceId)
       // ⭐ (engine 86) the picture this instance draws: the chart's symbol and the timeframe it computes on, with its
       // document and signature. `drawnPictures` keeps the last one that LANDED (the memo is dropped while a run is
@@ -4639,8 +4655,10 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     const unconfirmed = forming === false && row.newestBarUnconfirmed === true
     const adjustTime = typeof base.adjustTime === 'function' ? base.adjustTime : (t) => t
     const baseColours = chartThemeOf(base.cs)
+    // the same view, counted from this row's newest bar, as a switch leaves it
+    const visibleAhead = lastView ? visibleTimesOf({ from: lastView.from + bars.length - lastView.n, to: lastView.to + bars.length - lastView.n }, bars, tf) : null
     const instances = (Array.isArray(base.instances) ? base.instances : []).map(withNumbers)
-      .map((i) => (i ? withChartColours(i, registry.getDefinition(i.defId), baseColours) : i))
+      .map((i) => (i ? ofThisChart(i, registry.getDefinition(i.defId), baseColours, visibleAhead) : i))
     const secondary = base.secondary && typeof base.secondary.get === 'function' ? base.secondary : null
     const lowerTf = base.lowerTf && typeof base.lowerTf.get === 'function' ? base.lowerTf : null
     const getDef = (id) => registry.getDefinition(id)
@@ -4760,6 +4778,13 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     }
   }
 
+  /** ⭐⭐ ENGINE 153 — did the view move off the bars the last pass computed its scripts for? False where no script here reads them. */
+  function visibleBarsMoved() {
+    if (!lastView) return false
+    const now = visibleTimesOf(viewOf(), lastView.bars, lastView.tf)
+    return !!now && JSON.stringify(now) !== JSON.stringify(lastView.times)
+  }
+
   /** ⭐ P1 HARDENING — teardown also lets go of the chart's visible-range listener. */
   function teardown() {
     for (const id of [...drawingAnchors.keys()]) dropAnchor(id)
@@ -4804,5 +4829,5 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     }
   }
 
-  return { sync, teardown, bindings, paneBindings, drawingAnchorOf, columnErrorsOf, flushPendingData, pendingDataCount, prepare, stackScripts, blankSeries }
+  return { sync, visibleBarsMoved, teardown, bindings, paneBindings, drawingAnchorOf, columnErrorsOf, flushPendingData, pendingDataCount, prepare, stackScripts, blankSeries }
 }
