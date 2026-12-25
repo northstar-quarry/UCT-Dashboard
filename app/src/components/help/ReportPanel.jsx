@@ -25,6 +25,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import Textarea from '../ui/Textarea'
 import UIcon from '../ui/UIcon'
 import { SUPPORT_MESSAGE_MAX } from '../../lib/supportLimits'
+import { BAR_COPY, barNotes, barSentence } from '../../lib/barWords'
 import PictureRow from './PictureRow'
 import ReportFrame from './ReportFrame'
 import { createPictureKeeper } from './pictureKeeper'
@@ -34,7 +35,7 @@ import useReportLayout from './useReportLayout'
 import { collectReportContext, contextLine, foldRows, foldSummary, foldSummaryList } from './reportContext'
 import {
   getDraft, keepReceipt, pictureRemoved, resetDrafts, seenReceipt, sendInFlight, sendSettler, setDraft,
-  setPictureRemoved, startSend, tokenFor, unseenReceipt,
+  setPictureRemoved, startSend, startText, tokenFor, unseenReceipt,
 } from './reportDraft'
 import {
   askOptions, deliver, isOffline, onOutbox, pictureSetting, queueReport, releaseUpload, retryUpload, takeBack,
@@ -150,6 +151,12 @@ export default function ReportPanel({
   // what became of the picture, `shot`, is set at Send from the row: reportContext.js SHOT_WORDS.)
   const [ctx] = useState(() => collectReportContext(context))
   const where = contextLine(ctx)
+  // The bar a chart menu reported (Release 4): its words are made once, from the frozen context, so the block above
+  // the text box reads the same in every layout, and when the window crosses 1024 px and the layout changes.
+  const [barWords] = useState(() => {
+    const line = ctx.bar ? barSentence(ctx.bar) : ''
+    return line ? { line, notes: barNotes(ctx.bar) } : null
+  })
 
   // What the last panel left behind (reportDraft.js): the receipt of a send that answered after it closed, shown
   // first whichever door opened this one; or this kind's send still on its way. Read without changing anything (a
@@ -163,8 +170,8 @@ export default function ReportPanel({
   const waiting = useMemo(() => (waitWord ? { flying: waitWord === 'flying' } : null), [waitWord])
   const [held] = useState(() => (late ? null : waitingReport(kind)))
 
-  // A draft wins over a prefill: the member's own words are never overwritten.
-  const [text, setText] = useState(() => getDraft(kind)?.text || (typeof prefill === 'string' ? prefill : ''))
+  // The member's own words are never dropped, and neither is what this panel was opened about (reportDraft.startText).
+  const [text, setText] = useState(() => startText(kind, prefill))
   const [sending, setSending] = useState(!!flying)
   // why it did not send (a send that failed while the panel was closed says so when its words are opened again)
   const [problem, setProblem] = useState(() => (late || flying || held ? '' : getDraft(kind)?.line || ''))
@@ -183,6 +190,7 @@ export default function ReportPanel({
   const shown = useRef(late)                     // the receipt on screen, as reportDraft.js holds it
   const typed = useRef(0)
   const alertId = useId()
+  const barId = useId()
   const hold = useHeldPlace()
   useKeyboardInset(formRef, !wide)
 
@@ -259,7 +267,11 @@ export default function ReportPanel({
     if (!el) return
     el.focus({ preventScroll: true })
     if (!box) return
-    try { box.setSelectionRange(box.value.length, box.value.length) } catch { /* not a text control here */ }
+    try {
+      box.setSelectionRange(box.value.length, box.value.length)
+      // words taller than the box (a prefill on a phone): the line the caret is on is the one shown
+      box.scrollTop = box.scrollHeight
+    } catch { /* not a text control here */ }
   }, [layout])
   // The receipt takes focus on its heading, so a screen reader says it and Tab starts at its buttons. (Send, which
   // held focus, has just left the page with the form.) A layout effect, like the next one: focus moves in the same
@@ -348,7 +360,7 @@ export default function ReportPanel({
     const next = e.target.value
     typed.current = typeof performance !== 'undefined' ? performance.now() : 0
     setText(next)
-    setDraft(kind, next)
+    setDraft(kind, next, typeof prefill === 'string' ? prefill : '')
     if (problem === TOO_SHORT && enoughToSend(next)) setSpent(true)
   }
 
@@ -410,9 +422,18 @@ export default function ReportPanel({
   const busy = sending || !!waiting?.flying
   const said = problem && !spent
   const contextEl = where ? <p className={css.context}>{where}</p> : null
+  // The reported bar, directly above the text box in every layout: which bar, its values as the chart drew them,
+  // and then only the notes that apply. The text box is described by it (and by the alert, when one shows).
+  const barEl = barWords ? (
+    <div id={barId} className={css.bar} data-report-bar="">
+      <p className={css.barLine}>{barWords.line}</p>
+      {barWords.notes.map((note) => <p key={note} className={css.barNote}>{note}</p>)}
+    </div>
+  ) : null
+  const describedBy = [barWords ? barId : '', said ? alertId : ''].filter(Boolean).join(' ') || undefined
   const box = (
     <Textarea ref={textRef} className={css.text} rows={4} value={text} onChange={onText} onKeyDown={onKeyDown}
-      placeholder={copy.placeholder} aria-label={copy.ask} aria-describedby={said ? alertId : undefined}
+      placeholder={barWords ? BAR_COPY.placeholder : copy.placeholder} aria-label={copy.ask} aria-describedby={describedBy}
       maxLength={SUPPORT_MESSAGE_MAX} readOnly={sending || !!waiting} data-report-text="" />
   )
   // 'off': the server said no after the row was drawn. It keeps its room and shows nothing (PictureRow.jsx).
@@ -486,14 +507,14 @@ export default function ReportPanel({
     // never moves
     body = (
       <div ref={formRef} className={css.form} data-report-form="">
-        <div className={css.scroll} data-report-scroll="">{box}{picture}{fold}</div>
+        <div className={css.scroll} data-report-scroll="">{barEl}{box}{picture}{fold}</div>
         <div className={css.foot}>{offline}{alert}{sendRow}{promise}{status}</div>
       </div>
     )
   } else if (wide) {
     body = (
       <div ref={formRef} className={css.stack} data-report-form="">
-        {contextEl}{box}{picture}{fold}{offline}{alert}{sendRow}{promise}{status}
+        {contextEl}{barEl}{box}{picture}{fold}{offline}{alert}{sendRow}{promise}{status}
       </div>
     )
   } else {
@@ -502,7 +523,7 @@ export default function ReportPanel({
     // Send in the bottom sheet (it grows upward), under it in the docked pane (it hangs from the top).
     body = (
       <div ref={formRef} className={css.stack} data-report-form="">
-        {box}{fromBottom ? offline : null}{fromBottom ? alert : null}{sendRow}{fromBottom ? null : offline}
+        {barEl}{box}{fromBottom ? offline : null}{fromBottom ? alert : null}{sendRow}{fromBottom ? null : offline}
         {fromBottom ? null : alert}{picture}{contextEl}{fold}{promise}{status}
       </div>
     )

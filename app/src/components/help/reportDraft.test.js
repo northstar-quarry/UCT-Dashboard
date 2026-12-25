@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   SIGNED_OUT_EVENT, clearDraft, getDraft, newToken, resetDrafts, seenReceipt, sendInFlight, setDraft, startSend,
-  tokenFor, unseenReceipt,
+  startText, tokenFor, unseenReceipt,
 } from './reportDraft'
 import { createPictureKeeper, openKeepers } from './pictureKeeper'
 import { addBox, emptyBoxes } from './pictureBoxes'
@@ -268,5 +268,51 @@ describe('⛔ sign-out', () => {
     for (const kind of ['problem', 'idea', 'question']) expect(getDraft(kind)).toBeNull()
     expect(unseenReceipt()).toBeNull()
     expect(sendInFlight('idea')).toBeNull()
+  })
+})
+
+describe('startText: what the box holds when the panel opens', () => {
+  it('no draft: the prefill, or nothing', () => {
+    resetDrafts()
+    expect(startText('problem', 'From Discord report 1043: ')).toBe('From Discord report 1043: ')
+    expect(startText('problem', '')).toBe('')
+    expect(startText('problem', undefined)).toBe('')
+    expect(startText('problem', 42)).toBe('')
+  })
+  it('a draft and no prefill: the draft', () => {
+    resetDrafts()
+    setDraft('idea', 'A dark print view')
+    expect(startText('idea', '')).toBe('A dark print view')
+    expect(startText('idea', undefined)).toBe('A dark print view')
+  })
+  it('a draft written under the SAME prefill comes back as written, even with the prefill taken out', () => {
+    resetDrafts()
+    setDraft('question', 'My own question', 'How do I add an alert?')
+    expect(startText('question', 'How do I add an alert?')).toBe('My own question')
+  })
+  it('a draft that already begins with the prefill is not given it twice', () => {
+    resetDrafts()
+    setDraft('problem', 'From Discord report 1043: the first bar is missing')
+    expect(startText('problem', 'From Discord report 1043: ')).toBe('From Discord report 1043: the first bar is missing')
+  })
+  it('a draft written under another prefill, or none: this prefill leads and the draft follows, whole', () => {
+    resetDrafts()
+    setDraft('problem', 'From Discord report 1043: the first bar is missing', 'From Discord report 1043: ')
+    expect(startText('problem', 'From Discord report 1047: ')).toBe('From Discord report 1047:\n\nFrom Discord report 1043: the first bar is missing')
+    resetDrafts()
+    setDraft('problem', 'The legend covers the price')
+    expect(startText('problem', 'What went wrong: ')).toBe('What went wrong:\n\nThe legend covers the price')
+  })
+  it('one kind\'s draft never reaches another kind', () => {
+    resetDrafts()
+    setDraft('problem', 'The chart froze', '')
+    expect(startText('idea', 'An idea: ')).toBe('An idea: ')
+  })
+  it('setDraft with no prefill given leaves the remembered one alone; the draft\'s shape is unchanged', () => {
+    resetDrafts()
+    setDraft('problem', 'one', 'P: ')
+    setDraft('problem', 'two')
+    expect(startText('problem', 'P: ')).toBe('two')
+    expect(getDraft('problem')).toEqual({ text: 'two', line: '' })
   })
 })

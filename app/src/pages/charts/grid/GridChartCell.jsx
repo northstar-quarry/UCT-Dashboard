@@ -309,10 +309,11 @@ function GridChartCell({
   const handleBarContextMenu = useCallback((p) => {
     try { p.event?.preventDefault?.() } catch { /* noop */ }
     const x = Math.min(p.clientX, window.innerWidth - 236)
-    const y = Math.min(p.clientY, window.innerHeight - 150)
+    const y = Math.min(p.clientY, window.innerHeight - 186)
     setCtxMenu({
       x: Math.max(6, x), y: Math.max(6, y),
       price: p.clickPrice, currentPrice: p.currentPrice, resetView: p.resetView,
+      reportItem: p.reportItem || null,
     })
   }, [])
   const handleSetAlert = useCallback(() => {
@@ -509,6 +510,11 @@ function GridChartCell({
             {onOpenSettings && (
               <button type="button" className={wsStyles.chartCtxItem} onClick={() => { onOpenSettings(); closeCtx() }}>
                 <UIcon name="gear" size={14} className={wsStyles.chartCtxIcon} />Chart settings
+              </button>
+            )}
+            {ctxMenu.reportItem && (
+              <button type="button" className={wsStyles.chartCtxItem} data-menu-id="report-bar" onClick={() => { const it = ctxMenu.reportItem; closeCtx(); it.onSelect() }}>
+                <UIcon name="flag" size={14} className={wsStyles.chartCtxIcon} />{ctxMenu.reportItem.label}
               </button>
             )}
           </div>

@@ -15,6 +15,7 @@ import { recordPaint, PaintMemberContext, noteMemberView, VIEW_LOOKBACK_ROWS } f
 import { LayerPaintContext } from './chart/layerPaint'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
 import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
+import { chartReportItem, markersCarryAmounts, pickReportBar, withReportRow } from './chart/barReport'
 import { lastCandlePos, pinNewestRange } from './chart/rightMargin'
 import { keepNewestOnWheelZoom } from './chart/wheelZoomKeepsNewest'
 import ChartMarginArrows from './chart/ChartMarginArrows'
@@ -18616,6 +18617,14 @@ function StockChartBody({
   // across TFs — works uniformly on 1min through Monthly. Falls back to
   // coordinateToLogical if the cursor hasn't moved over a bar yet.
   const hoveredBarRef = useRef(null)
+  // The bar last pointed at and when (ms). A hold on a phone chart moves the crosshair, so this sees every scrubbed bar;
+  // on finger lift hoveredBarRef goes null and this stays: the "..." door reports it for 30 s (chart/barReport.js).
+  const lastPointedBarRef = useRef(null)
+  const lastPointedAtRef = useRef(0)
+  useEffect(() => {
+    lastPointedBarRef.current = null
+    lastPointedAtRef.current = 0
+  }, [sym, resolvedTf])
   useEffect(() => {
     const chart = chartRef.current
     if (!chart) return
@@ -18653,6 +18662,8 @@ function StockChartBody({
         l: priceData.low,
         c: priceData.close,
       }
+      lastPointedBarRef.current = hoveredBarRef.current
+      lastPointedAtRef.current = Date.now()
     }
     chart.subscribeCrosshairMove(sub)
     return () => { try { chart.unsubscribeCrosshairMove(sub) } catch {} }
@@ -20463,7 +20474,7 @@ function StockChartBody({
     // Shared open-menu routine: invoked by desktop right-click (`contextmenu`)
     // and by touch long-press. Reads the anchor from `clientX`/`clientY` so it
     // works regardless of which input triggered it.
-    const openMenuAt = (clientX, clientY, e) => {
+    const openMenuAt = (clientX, clientY, e, opts) => {
       const rect = el.getBoundingClientRect()
       const px = clientX - rect.left
       const py = clientY - rect.top
@@ -20483,6 +20494,18 @@ function StockChartBody({
 
       // Only block the browser default menu once we know we have a bar.
       e?.preventDefault?.()
+
+      // The bar report row (chart/barReport.js), built ONCE here and handed ready-made to whichever menu this chart
+      // uses. A failure leaves no row: the menu must still open. Not on a Study chart (its symbol is hidden).
+      let reportItem = null
+      if (!studyMode) { try {
+        let logical = null
+        try { logical = chart.timeScale().coordinateToLogical(px) } catch { /* no scale yet */ }
+        const picked = pickReportBar({ hovered: hoveredBarRef.current, held: lastPointedBarRef.current, heldAt: lastPointedAtRef.current,
+          door: !!opts?.door, series: candleSeriesRef.current, logical, fallback: closest, now: Date.now() })
+        reportItem = chartReportItem({ sym, tf: resolvedTf, picked, volBars: __heavy.committed.bars, ha: !!cs.heikinAshi, ext: !!showExtendedRef.current,
+          style: cs.chartType, nowSec: serverNow() / 1000, returnTo: el })
+      } catch { reportItem = null } }
 
       // ── Resolve which region of the chart was clicked ──────────────────
       // Axis widths + pane heights come straight from the chart; the band map is
@@ -20594,6 +20617,7 @@ function StockChartBody({
       if (onBarContextMenu) {
         onBarContextMenu({
           bar: closest,
+          reportItem,
           clientX,
           clientY,
           event: e,
@@ -20665,7 +20689,8 @@ function StockChartBody({
             clientY,
             getScreenshotBlob,
             region,
-            sections,
+            // the bar report row rides as the last row of the view group, which the app-root menu draws last
+            sections: withReportRow(sections, reportItem),
             // The app-root menu draws `sections` (its region block already leads
             // with the pane's rows); carried so both hosts read one payload shape.
             paneIndicator,
@@ -20728,7 +20753,7 @@ function StockChartBody({
       const b = btn?.getBoundingClientRect?.()
       const x = Math.min(b ? b.left - 8 : rect.right, rect.right - (aw || 0) - 8)
       const y = Math.min(b ? b.bottom + 4 : rect.top + 48, rect.bottom - 8)
-      openMenuAt(Math.max(rect.left + 1, x), Math.max(rect.top + 1, y), null)
+      openMenuAt(Math.max(rect.left + 1, x), Math.max(rect.top + 1, y), null, { door: true })
     }
 
     // touch-menu: the long-press above (onPointerDown) opens the same menu on touch
@@ -20746,7 +20771,7 @@ function StockChartBody({
       clearLp()
       chartMenuDoorRef.current = null
     }
-  }, [onBarContextMenu, bars, sym, resolvedTf, cs, showVolume, showVolumeProp, overlaysProp, resolvedOverlays, showDrawingTools, handleUpdateChartSettings, buildRegionSections])
+  }, [onBarContextMenu, bars, sym, resolvedTf, cs, showVolume, showVolumeProp, overlaysProp, resolvedOverlays, showDrawingTools, handleUpdateChartSettings, buildRegionSections, studyMode])
 
   // ── News marker click handler ──
   // Lightweight Charts doesn't expose a direct marker-click event, so we
@@ -22457,6 +22482,7 @@ function StockChartBody({
     <div ref={wrapperRef} className={`${styles.wrapper} ${className}`} style={{ height, ...panelVars, ...legendValueBounds, ...legendInks }}
       data-bar-currentness={barCurrentness ?? undefined}
       data-bar-tail={typeof _renderedTailT === 'number' ? _renderedTailT : undefined}
+      data-report-amounts={j2.markers.length > 0 || markersCarryAmounts(markers) ? '' : undefined}
       data-live-badge={liveBadge}>
       {_anchorGap && (
         <div className={styles.replayBadge} role="status" data-view-date-note="">
