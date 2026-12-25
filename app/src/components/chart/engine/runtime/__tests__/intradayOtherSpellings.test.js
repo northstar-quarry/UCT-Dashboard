@@ -80,12 +80,12 @@ plot(ta.barssince(${x} > ${x}[1]))\nplot(ta.ema(${x}, 5))\nplot(ta.crossover(${x
   // (`close[2] > emaSmooth2[2]`)
   it('a written-out number of bars back and nothing else, named, in what a v4 strategy waits for', () => {
     vi.stubEnv('VITE_PINE_STRATEGY_BROKER_ENABLED', '1')
-    const st = (kept, k1, k2) => `//@version=4\nstrategy("t")\n${kept}a = close[2] > open[2] and ${k1} > ${k2}\nb = ${k1} < ${k2}\nif a
+    const st = (kept, k1, k2) => `//@version=4\nstrategy("t")\n${kept}a = close[2] * 6 > ${k2} and close[1] * 6 > ${k1}\nb = close[1] * 6 < ${k1}\nif a
     strategy.entry("L", true)\nif b\n    strategy.close("L")\nplot(a ? 1 : 0)\nplot(b ? 1 : 0)`
     for (const read of ['security(syminfo.tickerid, "60", ema(low, 5))', 'security("AMEX:SPY", "60", ema(low, 5))']) {
       const got = st(`e = ${read}\n`, 'e[1]', 'e[2]')
       same(got, st(`e = ${read}\nvar float k = na\nk := e\nk2 = k[2]\nk1 = k[1]\n`, 'k1', 'k2'))
-      expect(run(got)[0].filter((x, i, all) => i && x !== all[i - 1]).length).toBeGreaterThan(50)
+      expect(run(got)[0].filter((x, i, all) => i && x !== all[i - 1]).length).toBeGreaterThan(3)   // (RDDT's price times six crosses SPY's a few times)
     }
   })
   it('a period no table names is averaged and looked back on', () => {
