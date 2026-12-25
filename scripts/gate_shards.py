@@ -419,6 +419,8 @@ GATE_READ_PATHS = (
     # a client list against the server's (grammar, rollout cohort, scatter args, RRG
     # sectors, workspace-doc keys), the agent roadmap, the Notebook door-enumeration
     # rail's ai_actions evidence, and the terminal parity generator it imports.
+    # capModel.test.js holds CAP's plain words to the server's list of reasons.
+    "api/services/marketcap/reasons.py",
     "api/services/address_space.py",
     "api/services/journal_two/ai_actions.py",
     "api/services/rollout_gate.py",
