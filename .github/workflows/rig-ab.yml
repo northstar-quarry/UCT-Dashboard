@@ -157,7 +157,7 @@ jobs:
     name: plan the A/B
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10   # (the self-checks: verdict.py alone takes ~1.5 min on a runner since the other triggers)
     outputs:
       base_sha: ${{ steps.plan.outputs.base_sha }}
       cand_sha: ${{ steps.plan.outputs.cand_sha }}

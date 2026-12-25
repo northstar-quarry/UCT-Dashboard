@@ -45,8 +45,8 @@ clock with >= 60 rows and >= 15 scored switches of each trigger):
          scored switches of the trigger on both sides. Differences, each one a guard:
            * VETO-ONLY until an A/A of THIS device and mix (noise.json) has measured the trigger: before that its tolerance
              is the pairs' own spread and a gain on it is printed, never counted, so it can make NO-ARM or MORE, never an ARM;
-           * a tolerance floor of EXTRA_FLOOR (3 ms of p50 and p90, 2 points of <=60), so a 1-2 ms move can neither veto nor gain;
-             while veto-only, VETO_FLOOR (6 ms, 5 points), so a veto from the pairs' own spread is a move a member could see;
+           * a tolerance floor of FLOOR (3 ms of p50 and p90, 2 points of <=60), so a 1-2 ms rounding move can neither veto
+             nor gain (the same floor holds the core three whenever their tolerance is the pairs' own spread, no A/A on file);
            * a trigger the run ASKED for (pair.json `triggers`, which pair.py writes from the mix) that cannot be graded, or
              whose p50 / <=60 tolerance is wider than the goal (too coarse to rule a loss out), is UNRESOLVED: never an ARM.
              Cannot be graded = too few switches, or (date, range) a side whose run.json says its dated rows are unreliable
@@ -90,11 +90,9 @@ EXTRA = ("tf", "date", "range")
 DATED = ("date", "range")
 MIN_EXTRA = 8
 SIDES = ("base", "cand")
-#: the smallest tolerance of an other trigger (ms of p50 and p90, points of <=60): below it a rounding move would decide
-EXTRA_FLOOR = {"p50": 3.0, "p90": 3.0, "le60": 2.0}
-#: ...and while no A/A of the device and mix measured it (veto-only, its tolerance the pairs' own spread): a veto from a spread of
-#: 8 runs needs a move a member could see, not a 4-5 ms one (c-r2a2, a real ARM, read NO-ARM with its tf moved 5 ms)
-VETO_FLOOR = {"p50": 6.0, "p90": 6.0, "le60": 5.0}
+#: the smallest tolerance (ms of p50 and p90, points of <=60) of an other trigger, and of a core trigger read on the pairs' own
+#: spread: below it a 1-2 ms rounding move would decide (c-r3n's tf p50 tolerance was 0.73 ms). A real move of 4-5 ms is past it.
+FLOOR = {"p50": 3.0, "p90": 3.0, "le60": 2.0}
 #: valid pairs a mix-all A/B needs (plan_ab.py refuses fewer asked)
 MIN_PAIRS_ALL = 8
 METRICS = ("p50", "p90", "le60")
@@ -264,12 +262,12 @@ def load(root):
     for d in sorted(glob.glob(os.path.join(root, "pair-*")), key=lambda p: (len(os.path.basename(p)), os.path.basename(p))):
         if not os.path.isdir(d):
             continue
-        meta = {}
+        meta, no_meta = {}, False
         try:
             with open(os.path.join(d, "pair.json"), encoding="utf-8") as f:
                 meta = json.load(f)
         except (OSError, ValueError):
-            meta = {}
+            meta, no_meta = {}, True
         b, c = read_rows(os.path.join(d, "base", "results.jsonl")), read_rows(os.path.join(d, "cand", "results.jsonl"))
         unreliable = {}
         for side in SIDES:  # (sweep.mjs run.json: why its date and range rows cannot be relied on, or null)
@@ -287,7 +285,7 @@ def load(root):
             ended = ((meta.get("sides") or {}).get(side) or {}).get("ended")
             if ended not in (None, "limit", "tickers"):
                 why.append(f"{side}: ended by {ended}")
-        pairs.append({"n": os.path.basename(d)[5:], "base": b or [], "cand": c or [], "meta": meta, "ok": not why, "why": why, "unreliable": unreliable})
+        pairs.append({"n": os.path.basename(d)[5:], "base": b or [], "cand": c or [], "meta": meta, "ok": not why, "why": why, "unreliable": unreliable, "noMeta": no_meta})
     return pairs
 
 
@@ -579,14 +577,16 @@ def run_ab(pairs, device, noise, min_pairs):
         T = dict(own)
         own_ext = list(ext)
         src = f"THIS run's own pair-to-pair spread (no A/A noise on file for this device class and the {mix} mix)"
-    # the other triggers: a floor under every tolerance; veto-only while no A/A of this device and mix measured them
-    for t in ext:
+    # a floor under every tolerance of the other triggers, and of the core three when no A/A gave theirs; the other triggers are
+    # veto-only while no A/A of this device and mix measured them
+    floored = [*ext, *(TRIGGERS if not noise else ())]
+    for t in floored:
         for m in METRICS:
-            T[(t, m)] = max((VETO_FLOOR if t in own_ext else EXTRA_FLOOR)[m], T.get((t, m), float("inf")))
+            T[(t, m)] = max(FLOOR[m], T.get((t, m), float("inf")))
     if own_ext:
-        src += f"; {', '.join(own_ext)} VETO-ONLY (no A/A of them for this device and mix; tolerance at least {VETO_FLOOR['p50']:.0f} ms p50 and p90, {VETO_FLOOR['le60']:.0f} points <=60)"
-    if [t for t in ext if t not in own_ext]:
-        src += f"; {', '.join(t for t in ext if t not in own_ext)}: tolerance at least {EXTRA_FLOOR['p50']:.0f} ms p50 and p90, {EXTRA_FLOOR['le60']:.0f} points <=60"
+        src += f"; {', '.join(own_ext)} VETO-ONLY (no A/A of them for this device and mix)"
+    if floored:
+        src += f"; {', '.join(floored)}: tolerance at least {FLOOR['p50']:.0f} ms p50 and p90, {FLOOR['le60']:.0f} points <=60"
     ci = bootstrap(good, extra=ext) if k >= 2 else {}
     lines += [f"tolerance: one-sided 95%, from {src}; k = {k}", "",
               "| trigger | cand n / p50 / p90 / <=60 | base n / p50 / p90 / <=60 | d p50 / p90 / <=60 | tol p50 / p90 / <=60 | 90% interval of d (p50; <=60) | reading |", "|---|---|---|---|---|---|---|"]
@@ -636,6 +636,9 @@ def run_ab(pairs, device, noise, min_pairs):
         lines.append(f"| {t} | {side_cell(c)} | {side_cell(b)} | "
                      f"{c['p50'] - b['p50']:+.0f} / {c['p90'] - b['p90']:+.0f} / {c['le60'] - b['le60']:+.0f} | {tp50:.0f} / {tp90:.0f} / {tle:.0f} | "
                      f"{'[%s, %s]; [%s, %s]' % (f1(i50[0]), f1(i50[1]), f1(i60[0]), f1(i60[1])) if i50 and i60 else '-'} | {', '.join(r + u + g) or 'within noise'} |")
+    no_meta = [p["n"] for p in pairs if p.get("noMeta")]
+    if no_meta:  # (a pair with no pair.json: its mix and the triggers it asked are not known, so the run is never read as core)
+        unresolved.append(f"pair.json missing on pair {', '.join(no_meta)}: the mix and the triggers asked are not known")
     not_graded = {t: why_not[t] for t in asked if why_not.get(t)}
     for t, why in not_graded.items():  # asked and not graded: never an ARM
         unresolved.append(f"{t} not graded: {why}")
@@ -866,7 +869,7 @@ def extra_self_check() -> int:
 
     U1 = (4, -4, 3, -3, 2, -2, 1, -1)
 
-    def mk(shift=-30.0, date=0.0, rng_=0.0, tf=0.0, n_date=25, mix="all", unreliable=None, k=8, u=(0,) * 8, edit=None, same_core=False):
+    def mk(shift=-30.0, date=0.0, rng_=0.0, tf=0.0, n_date=25, mix="all", unreliable=None, k=8, u=(0,) * 8, edit=None, same_core=False, core_shift=0.0):
         # the other triggers' candidate rows are the base's own, moved by the shift asked plus a per-pair offset u that cancels
         # over the pairs: u = 0 (the default) makes an unchanged trigger exactly unchanged, so a case proves the rule, not chance;
         # an A/A made with u != 0 gives a measured noise of a few ms (neither 0 nor infinite)
@@ -875,7 +878,7 @@ def extra_self_check() -> int:
         out = []
         for i in range(k):
             b = run(0.0, {t: (0.0, n) for t, (_d, n) in ext.items()})
-            c = [r for r in (b if same_core else run(shift)) if r["trigger"] in TRIGGERS] + [{**r, "ms": r["ms"] + ext[r["trigger"]][0] + u[i % 8]} for r in b if r["trigger"] in ext]
+            c = [({**r, "ms": r["ms"] + core_shift + u[i % 8]} if same_core and core_shift else r) for r in (b if same_core else run(shift)) if r["trigger"] in TRIGGERS] + [{**r, "ms": r["ms"] + ext[r["trigger"]][0] + u[i % 8]} for r in b if r["trigger"] in ext]
             p = {"n": str(i + 1), "base": b, "cand": c, "meta": {"mix": mix, "triggers": asked}, "ok": True, "why": [],
                  "unreliable": {"base": None, "cand": unreliable if i == 0 else None}}
             if edit:
@@ -919,7 +922,10 @@ def extra_self_check() -> int:
         ("all mix, A/A on file, the SAME core rows and 40 ms faster dates", mk(date=-40.0, same_core=True), n_all, ("ARM",), lambda o, L: any(g.startswith("date ") for g in o["gain"])),
         ("all mix, NO A/A of it, the same core and 40 ms faster dates (veto-only)", mk(date=-40.0, u=U1, same_core=True), None, ("NO-ARM", "MORE"), lambda o, L: not o["gain"] and "date" in o["vetoOnly"]),
         ("core mix, core A/A (no tf in it), the same core and 5 ms faster tf (veto-only)", mk(tf=-5.0, mix="core", u=U1, same_core=True), n_core, ("NO-ARM", "MORE"), lambda o, L: not o["gain"]),
-        ("core mix, NO A/A of tf, a faster build and tf 4 ms slower (under the 6 ms veto-only floor)", mk(tf=4.0, mix="core", u=U1), n_core, ("ARM",), lambda o, L: not any(w.startswith("tf ") for w in o["worse"])),
+        ("core mix, NO A/A of tf, a faster build and tf 4 ms slower (past the 3 ms floor: a real slowdown vetoes)", mk(tf=4.0, mix="core", u=U1), n_core, ("NO-ARM",), lambda o, L: any(w.startswith("tf ") for w in o["worse"])),
+        ("core mix, NO A/A at all, the core 1 ms slower on a tight spread (under the core's 3 ms / 2 point floor)", mk(mix="core", same_core=True, core_shift=1.0, u=tuple(x / 4 for x in U1)), None, ("NO-ARM", "MORE"),
+         lambda o, L: not any(w.split()[0] in TRIGGERS for w in o["worse"]) and o["tol"].get("typed|p50") == FLOOR["p50"]),
+        ("a pair with no pair.json", mk(edit=lambda p: p.update(noMeta=True) if p["n"] == "3" else None), n_all, ("MORE",), lambda o, L: any("pair.json missing on pair 3" in x for x in o["unresolved"])),
         ("core mix, tf measured, a faster build and tf 2 ms slower (under the 3 ms floor)", mk(tf=2.0, mix="core"), n_core_tf, ("ARM",), lambda o, L: not any(w.startswith("tf ") for w in o["worse"])),
         ("all mix, 3 date jumps a side", mk(n_date=3), n_all, ("MORE",), lambda o, L: "date" in o["notGraded"] and any(x.startswith("| date |") and "NOT GRADED" in x for x in L)),
         ("all mix, one side's dated rows unreliable", mk(unreliable="none of 4 charts sent to a date was seen back at the present"), n_all, ("MORE",), lambda o, L: "unreliable" in o["notGraded"].get("date", "")),
