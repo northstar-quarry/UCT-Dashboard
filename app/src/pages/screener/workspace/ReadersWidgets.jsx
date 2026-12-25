@@ -65,7 +65,7 @@ function Why({ color }) {
     )
   }
   return (
-    <DetailsCard framed={false} row={v.row} livePx={v.livePx} liveChg={v.liveChg} why={v.why} theme={v.theme} isFlagged={v.isFlagged} structures={v.structures} busy={v.busy}
+    <DetailsCard framed={false} row={v.row} livePx={v.livePx} liveChg={v.liveChg} why={v.why} theme={v.theme} isFlagged={v.isFlagged} structures={v.structures} busy={v.busy} called={v.called}
       onOpenFilters={v.acts.openFilters} onFlag={v.acts.flag} onWatch={v.acts.watch} />
   )
 }
