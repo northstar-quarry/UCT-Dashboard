@@ -9138,6 +9138,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const text = held ? fixedTextOf(held, root) : null
       if (held) loweredDefault = text === null ? lowerExpr(held, root) : str(text)
     }
+    // (engine 154: `var s = "a" + "b"` is that text, `pineFixedVars.js`, so it reaches here as the sum of two)
+    if (!atObjectDoor && loweredDefault && loweredDefault.kind !== EXPR.STR) {
+      const text = fixedTextOf(first, scope)
+      if (text !== null) loweredDefault = str(text)
+    }
     if (!loweredDefault || loweredDefault.kind !== EXPR.STR) {
       throw new RuntimeRefusal('runtime:statement',
         `\`${node.name}\` needs a text default that is fixed when the script is `
