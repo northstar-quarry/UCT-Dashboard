@@ -96,7 +96,7 @@
 }
 /* the card's inner width: its 400 less the 1 px edge and the 20 px padding on each side (two classes, so it wins
    over the text box's own width: 100%, which is for the sheets) */
-.scroll > .text, .scroll > .fold { flex: none; box-sizing: border-box; width: calc(var(--report-w) - 42px); }
+.scroll > .text, .scroll > .fold, .scroll > .picture { flex: none; box-sizing: border-box; width: calc(var(--report-w) - 42px); }
 .foot { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 12px 20px 18px; }
 
 /* A sheet's body is the Sheet's own scroller: one column, the same gaps. */
@@ -199,8 +199,18 @@
 .fold[data-opens="up"] .never { margin: 0 0 10px; }
 .never strong { font-weight: 600; color: var(--signature-text); }
 
+/* ── The picture row (Release 3, PictureRow.jsx): its own stylesheet draws it; here is only where it sits ──────── */
+.picture { min-width: 0; }
+/* what the panel puts inside the app's Sheet, marked so a picture of the page leaves the panel out (ReportFrame.jsx):
+   the wrapper has no box of its own, so the Sheet's body lays the panel out exactly as before */
+.skip { display: contents; }
+
 /* ── Send ─────────────────────────────────────────────────────────────────────────────────────────────────────── */
 .problem { margin: 0; font: 500 13px/1.4 var(--font-sans); color: var(--signature-down); overflow-wrap: anywhere; }
+/* "You're offline…": said while a report waits. The line is always in the document (a screen reader hears it
+   arrive) and takes room only while it says something. */
+.offline { margin: 0; font: 500 13px/1.4 var(--font-sans); color: var(--signature-text); overflow-wrap: anywhere; }
+.offline:empty { display: none; }
 /* "Write a few words first." once the words are there: gone from sight, its room kept, so nothing moves mid-typing */
 .problem[data-spent] { visibility: hidden; }
 .sendRow { display: flex; align-items: center; gap: 12px; }
@@ -227,6 +237,9 @@
 .btn:hover { background: var(--signature-raised); color: var(--signature-bright); }
 /* Send with nothing to send yet, or sending: dim, and still focusable (never `disabled`: ReportPanel.jsx) */
 .send[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+/* "Edit" while a try is on its way: dim, and still there (the focus it holds is never dropped) */
+.sendRow > .btn { flex: none; }
+.sendRow > .btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .hint { flex: none; font: 500 12px/1 var(--font-sans); color: var(--signature-faint); white-space: nowrap; }
 .promise { margin: 0; font: 500 12.5px/1.4 var(--font-sans); color: var(--signature-dim); }
 
@@ -286,6 +299,10 @@
   line-clamp: 4;
   overflow: hidden;
 }
+/* how the report's picture went: one quiet line, or why it did not go with a button to try it again */
+.pictureState { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 12px; }
+.pictureLine { margin: 0; font: 500 13px/1.4 var(--font-sans); color: var(--signature-dim); }
+.pictureLine:empty { display: none; }
 .receiptActions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
 
 /* ── Focus: every control shows a ring to the keyboard ────────────────────────────────────────────────────────── */
@@ -339,7 +356,7 @@
   .send, .btn, .btnBright { font-size: 15px; }
   .foldSummary, .row { font-size: 14px; }
   .foldList { font-size: 13px; }
-  .context, .promise, .receiptPromise, .never { font-size: 13.5px; }
+  .context, .promise, .receiptPromise, .never, .offline, .pictureLine { font-size: 13.5px; }
   .hint { display: none; }
 }
 @media (max-width: 640px) {

@@ -1733,15 +1733,38 @@ def get_ticket_thread(ticket_id: str, user_id: str = None) -> dict | None:
         conn.close()
 
 
+def _report_picture_said(ticket_id: str, stored, flags: str) -> dict | None:
+    """`picture` in the admin's "What was sent" (Release 3). `stored` is the ticket_attachments row the report
+    points at, or None. Three answers:
+      * a stored picture: where it is, its size, whether the member's amounts were hidden in it
+        (`amounts_hidden`) and whether it is a picture of the page or one the member chose (`source`);
+      * {"expired": True, ...}: it was deleted 180 days after the conversation closed
+        (support_attachments.sweep_expired), and what it was is still said;
+      * None: the report never had one, or the member took it off again."""
+    words = {f for f in (flags or "").split(",") if f}
+    what = {"amounts_hidden": "redacted" in words, "source": "chosen" if "chosen" in words else "page"}
+    if stored:
+        return {"id": stored["id"], "url": f"/api/auth/tickets/{ticket_id}/attachments/{stored['filename']}",
+                "width": stored["width"], "height": stored["height"], "bytes": stored["bytes"], **what}
+    if "expired" in words:
+        return {"expired": True, **what}
+    return None
+
+
 def get_report_context(ticket_id: str) -> dict | None:
     """What was sent with a report (the admin's "What was sent"): the page, symbol, timeframe and build as their
-    own values, `client` (what the browser sent, cleaned) and `server` (what we attached). None for a
-    conversation that has no context row (everything before Release 2, and what the team opens itself)."""
+    own values, `client` (what the browser sent, cleaned), `server` (what we attached) and `picture`
+    (_report_picture_said). None for a conversation that has no context row (everything before Release 2, and
+    what the team opens itself)."""
     conn = get_connection()
     try:
         row = conn.execute(
-            "SELECT page_path, page_name, symbol, timeframe, build_id, client_json, server_json, flags "
+            "SELECT page_path, page_name, symbol, timeframe, build_id, client_json, server_json, flags, attachment_id "
             "FROM report_context WHERE ticket_id = ?", (ticket_id,)).fetchone()
+        # A pointer whose row is gone (or is on another conversation) reads as no picture.
+        stored = conn.execute(
+            "SELECT id, filename, width, height, bytes FROM ticket_attachments WHERE id = ? AND ticket_id = ?",
+            (row["attachment_id"], ticket_id)).fetchone() if row and row["attachment_id"] else None
     finally:
         conn.close()
     if not row:
@@ -1756,7 +1779,8 @@ def get_report_context(ticket_id: str) -> dict | None:
 
     return {"page_path": row["page_path"], "page_name": row["page_name"], "symbol": row["symbol"],
             "timeframe": row["timeframe"], "build_id": row["build_id"],
-            "client": _dict(row["client_json"]), "server": _dict(row["server_json"]), "flags": row["flags"] or ""}
+            "client": _dict(row["client_json"]), "server": _dict(row["server_json"]), "flags": row["flags"] or "",
+            "picture": _report_picture_said(ticket_id, stored, row["flags"] or "")}
 
 
 def mark_ticket_first_seen(ticket_id: str) -> None:

@@ -2920,8 +2920,22 @@ def post_report(request: Request, req: ReportRequest, user: dict = Depends(get_c
     else:                              # where the first one stands now, in the member's word
         thread = get_ticket_thread(result["id"], user_id=user["id"])
         word = thread["ticket"]["status_word"] if thread else word
-    return {"id": result["id"], "public_no": result["public_no"], "kind": result["kind"],
-            "status_word": word, "created": result["created"]}
+    # message_id (Release 3): the report's FIRST message, on a first send and on a repeat alike. The picture, if
+    # the member attached one, is uploaded under it (upload_ticket_attachment, ?report=1).
+    return {"id": result["id"], "message_id": result.get("message_id"), "public_no": result["public_no"],
+            "kind": result["kind"], "status_word": word, "created": result["created"]}
+
+
+@router.get("/reports/options")
+def get_report_options(user: dict = Depends(get_current_user)):
+    """What the report panel may offer, asked once when the panel's code is warmed. A session is all it needs
+    (a member without a plan can report too).
+
+    `picture`: "auto", "button" or "off" (support_attachments.picture_mode: the SUPPORT_PICTURE_MODE switch,
+    read on every call, so setting it needs no deploy). ⛔ It is asked HERE and not through the unread-count
+    poll: that poll is read by always-loaded code, and this answer is only ever needed by the panel."""
+    from api.services import support_attachments as att
+    return {"picture": att.picture_mode()}
 
 
 # What a member's own routes answer for a conversation that is not theirs or not there. ⛔ A member never reads
@@ -3115,6 +3129,31 @@ def _ticket_sentence() -> str:
 
 _TICKET_UPLOAD = body_cap.capped_upload("file", _ticket_cap, _ticket_sentence)
 
+# What ?report=1 answers when the message is not the report's first. A member can read it (the panel prints a
+# refused upload's words), so it is written the way the other member sentences here are.
+_REPORT_PICTURE_FIRST_ONLY = "A report’s picture goes with its first message"
+# What ?report=1 answers while SUPPORT_PICTURE_MODE is off. The switch is the owner's way to stop pictures at once,
+# so the server holds it too: a panel opened before the switch was thrown still offers one, and its words still go.
+_REPORT_PICTURES_OFF = "Pictures are turned off for now"
+
+
+def _attachment_answer(ticket_id: str, row: dict, created: bool) -> dict:
+    return {
+        "id": row["id"],
+        "filename": row["filename"],
+        "width": row["width"],
+        "height": row["height"],
+        "url": f"/api/auth/tickets/{ticket_id}/attachments/{row['filename']}",
+        "created": created,
+    }
+
+
+def _report_picture_slot(ticket_id: str) -> tuple[bool, dict | None]:
+    """(is it a report with a context row, the picture it already has). Two reads of auth.db: the upload route
+    runs this in the threadpool."""
+    from api.services import support_attachments as att
+    return att.has_report(ticket_id), att.report_picture(ticket_id)
+
 
 @router.post("/tickets/{ticket_id}/messages/{message_id}/attachments")
 @limiter.shared_limit("60/hour", scope="support-attachments")
@@ -3122,11 +3161,25 @@ async def upload_ticket_attachment(
     request: Request,
     ticket_id: str,
     message_id: str,
+    report: int = 0,
+    hidden: int = 0,
+    source: str = "page",
     user: dict = Depends(get_current_user),
     file: UploadFile = Depends(_TICKET_UPLOAD),
 ):
-    """Attach an image to a ticket message. Owner-only."""
+    """Attach an image to a ticket message. Owner-only.
+
+    Release 3, `?report=1`: this image is the REPORT'S PICTURE (the page the member sent the report from, or one
+    they chose). Three query parameters, not form fields: the capped upload reads the one file field while it
+    caps the body. Without report=1 nothing below applies and the route is what it always was.
+      * It goes under the report's first message and nowhere else, and only a conversation with a context row
+        has one.
+      * A report carries ONE. A repeat (the panel's "Try the picture again", a retry after a timeout whose first
+        try did arrive) stores nothing and answers with the first picture, `created` false.
+      * `hidden=1`: the member's amounts were hidden in it. `source=chosen`: the member chose the file; anything
+        else is a picture of the page. Both are kept on the context row (support_attachments.picture_flags)."""
     from api.services import support_attachments as att
+    as_report = report == 1
 
     # ⛔ This handler is async (the capped upload is read with await), so it runs ON the event loop: the
     # database read and the image decode/encode below go to the threadpool, or one large screenshot holds up
@@ -3142,27 +3195,45 @@ async def upload_ticket_attachment(
     if file.content_type not in att.ALLOWED_TYPES:
         raise HTTPException(400, "Only JPEG, PNG, WebP, and GIF images are allowed")
 
+    if as_report:
+        if att.picture_mode() == "off":
+            raise HTTPException(403, _REPORT_PICTURES_OFF)
+        if thread["messages"][0]["id"] != message_id:
+            raise HTTPException(400, _REPORT_PICTURE_FIRST_ONLY)
+        is_report, held = await run_in_threadpool(_report_picture_slot, ticket_id)
+        if not is_report:
+            raise HTTPException(404, _REPORT_NOT_FOUND)
+        if held:                       # it has its picture: nothing is decoded, nothing is stored
+            return _attachment_answer(ticket_id, held, created=False)
+
     raw = await file.read()
     try:
         row = await run_in_threadpool(att.save_attachment, user["id"], ticket_id, message_id, raw)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
-    return {
-        "id": row["id"],
-        "filename": row["filename"],
-        "width": row["width"],
-        "height": row["height"],
-        "url": f"/api/auth/tickets/{ticket_id}/attachments/{row['filename']}",
-    }
+    if as_report:
+        flags = att.picture_flags(hidden == 1, source)
+        if not await run_in_threadpool(att.set_report_picture, ticket_id, row["id"], flags):
+            # Two uploads of one picture raced and the other one is the report's: ours is taken back (the row
+            # and the file), and the answer is theirs.
+            await run_in_threadpool(att.delete_attachment, row["id"])
+            held = await run_in_threadpool(att.report_picture, ticket_id)
+            if not held:               # the conversation went away between the two reads
+                raise HTTPException(404, _REPORT_NOT_FOUND)
+            return _attachment_answer(ticket_id, held, created=False)
+
+    return _attachment_answer(ticket_id, row, created=True)
 
 
 @router.get("/tickets/{ticket_id}/attachments")
 def list_ticket_attachments(ticket_id: str, user: dict = Depends(get_current_user)):
-    """List every attachment on a ticket. Owner-only (admins hit the admin path)."""
+    """List every attachment on a ticket. The member who owns the conversation, and a real admin."""
     from api.services import support_attachments as att
-    # Admin bypasses ownership so they can review the full thread.
-    is_admin = user.get("role") == "admin"
+    # A real admin passes the ownership check so the team can review the full thread. ⛔ Release 3: NOT the
+    # synthetic smoke account. A report can carry a picture of the member's page, and only the member and the
+    # team see it: the robot gets what any other member gets (an empty list here, a 404 on the two doors below).
+    is_admin = _sees_every_picture(user)
     rows = att.get_attachments_for_ticket(ticket_id, user_id=None if is_admin else user["id"])
     for r in rows:
         r["url"] = f"/api/auth/tickets/{ticket_id}/attachments/{r['filename']}"
@@ -3171,9 +3242,9 @@ def list_ticket_attachments(ticket_id: str, user: dict = Depends(get_current_use
 
 @router.get("/tickets/{ticket_id}/attachments/{filename}")
 def serve_ticket_attachment(ticket_id: str, filename: str, user: dict = Depends(get_current_user)):
-    """Serve one attachment file. Owner-only (admins bypass)."""
+    """Serve one attachment file. The member who owns the conversation, and a real admin."""
     from api.services import support_attachments as att
-    is_admin = user.get("role") == "admin"
+    is_admin = _sees_every_picture(user)
     path = att.get_attachment_path(ticket_id, filename, user_id=None if is_admin else user["id"])
     if not path or not path.exists():
         raise HTTPException(404, "Attachment not found")
@@ -3190,7 +3261,7 @@ def delete_ticket_attachment(attachment_id: str, user: dict = Depends(get_curren
     """Remove an attachment. Owner-only. Used by the ticket form's
     remove-before-submit + the thread's user-side delete."""
     from api.services import support_attachments as att
-    is_admin = user.get("role") == "admin"
+    is_admin = _sees_every_picture(user)
     ok = att.delete_attachment(attachment_id, user_id=None if is_admin else user["id"])
     if not ok:
         raise HTTPException(404, "Attachment not found")
@@ -3516,6 +3587,12 @@ def admin_ticket_thread(ticket_id: str, user: dict = Depends(get_current_user)):
 def _is_real_admin(user: dict) -> bool:
     """False for the one synthetic account automation signs in as (`_smoke_user_id`, the smoke-login allow-list)."""
     return user.get("id") != _smoke_user_id()
+
+
+def _sees_every_picture(user: dict) -> bool:
+    """Who opens a conversation's images without owning it (the three image doors): an admin who is a person.
+    The smoke account is an admin by role and is answered like any other member."""
+    return user.get("role") == "admin" and _is_real_admin(user)
 
 
 class AdminReplyRequest(BaseModel):

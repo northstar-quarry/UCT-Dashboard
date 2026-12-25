@@ -85,7 +85,7 @@ import { saveFile, saveFileOrSay } from '../lib/saveFile'
 // identity, so an inline literal re-parses the QR SVG per keypress.
 function TotpQr({ svg }) {
   const html = useMemo(() => ({ __html: svg }), [svg])
-  return <div className={styles.totpQrBox} dangerouslySetInnerHTML={html} />
+  return <div className={styles.totpQrBox} data-report-mask="" dangerouslySetInnerHTML={html} />
 }
 
 const DIGEST_OPTIONS = [
@@ -939,7 +939,7 @@ function ActiveSessionsPanel() {
                 </div>
                 <div className={styles.sessionMeta}>
                   {s.is_current ? 'Active now' : <>Last seen {s.last_seen_at ? formatETDate(s.last_seen_at) : 'a while ago'}</>}
-                  {s.ip_address && <> · {s.ip_address}</>}
+                  {s.ip_address && <> · <span data-report-mask="">{s.ip_address}</span></>}
                 </div>
               </div>
               {!s.is_current && (
@@ -1072,7 +1072,7 @@ function TwoFactorPanel() {
           Two-factor is on. These backup codes get you in if you lose your phone. Each works once,
           and <strong style={{ color: 'var(--set-bright)' }}>this is the only time they're shown</strong>.
         </p>
-        <div className={styles.totpCodesGrid}>
+        <div className={styles.totpCodesGrid} data-report-mask="">
           {backupCodes.map(c => <span key={c} className={styles.totpCodeChip}>{c}</span>)}
         </div>
         <div className={styles.pwActions}>
@@ -1095,7 +1095,7 @@ function TwoFactorPanel() {
         <TotpQr svg={setup.qr_svg} />
         <p className={styles.prefDesc} style={{ margin: '0 0 12px' }}>
           Can't scan? Type this key into the app instead:{' '}
-          <span className={styles.totpSecret}>{setup.secret}</span>
+          <span className={styles.totpSecret} data-report-mask="">{setup.secret}</span>
         </p>
         <form onSubmit={confirm} className={styles.pwForm}>
           <Input

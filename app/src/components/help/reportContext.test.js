@@ -62,6 +62,8 @@ describe('collectReportContext: the shape the server stores (spec D4)', () => {
       trail: [{ path: '/screener', at: 1_766_500_000 }, { path: '/charts', at: 1_766_500_000 }],
       failed: [{ path: '/api/bars/:id', status: 502, at: 1_766_500_000 }],
       crash: false,
+      // Release 3: what became of the picture. The panel sets it at Send; a context on its own says none.
+      shot: 'none',
     })
     expect(CONTEXT_VERSION).toBe(1)
   })
@@ -69,7 +71,7 @@ describe('collectReportContext: the shape the server stores (spec D4)', () => {
   it('a page with no symbol: the optional keys are absent, the fixed ones are always there', () => {
     goTo('/breadth')
     const ctx = collectReportContext()
-    expect(Object.keys(ctx).sort()).toEqual(['build', 'crash', 'failed', 'page', 'screen', 'trail', 'v'])
+    expect(Object.keys(ctx).sort()).toEqual(['build', 'crash', 'failed', 'page', 'screen', 'shot', 'trail', 'v'])
     expect(ctx.page).toEqual({ path: '/breadth', name: 'Breadth' })
     expect(ctx.trail).toEqual([])
     expect(ctx.failed).toEqual([])
@@ -441,7 +443,7 @@ describe('⛔ "What we send" shows everything that is sent', () => {
   it('CONTROL: the walk sees every part of a full context', () => {
     expect(leafKeys(fullContext()).sort()).toEqual([
       'board', 'build', 'crash', 'failed.at', 'failed.path', 'failed.status', 'indicators', 'page.name', 'page.path',
-      'screen.dpr', 'screen.h', 'screen.touch', 'screen.w', 'symbol', 'timeframe', 'trail.at', 'trail.path', 'v',
+      'screen.dpr', 'screen.h', 'screen.touch', 'screen.w', 'shot', 'symbol', 'timeframe', 'trail.at', 'trail.path', 'v',
     ])
   })
 

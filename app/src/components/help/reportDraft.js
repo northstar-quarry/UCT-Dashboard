@@ -9,7 +9,13 @@
 //    for words that are byte for byte those, and any other words get a token of their own (tokenFor).
 // ⛔ EVERYTHING HERE BELONGS TO ONE MEMBER. Another member on the page, or a sign-out, drops all of it (resetDrafts):
 //    the host calls it when the member changes (HelpHost.jsx) and the sign-out says so on the window (below).
-const drafts = new Map()    // kind -> { text, sent: Map(words -> their token), line: why the last send of it failed }
+//    A report waiting to be sent and a picture still uploading go with them (reportOutbox.js clearOutbox), and so
+//    does the picture an open panel holds, with its boxes (pictureKeeper.js dropPictures).
+import { dropPictures } from './pictureKeeper'
+import { clearOutbox } from './reportOutbox'
+
+const drafts = new Map()    // kind -> { text, sent: Map(words -> their token), line: why the last send of it failed,
+                            //           pictureRemoved: the member took the automatic picture off }
 const flights = new Map()   // kind -> the promise of a send that has not answered yet
 let unseen = []             // receipts of sends that answered with no panel there to show them, oldest first
 let epoch = 0               // goes up when everything is dropped: a send still out then belongs to nobody here
@@ -39,7 +45,7 @@ export function newToken() {
 function entry(kind) {
   let d = drafts.get(kind)
   if (!d) {
-    d = { text: '', sent: new Map(), line: '' }
+    d = { text: '', sent: new Map(), line: '', pictureRemoved: false }
     drafts.set(kind, d)
   }
   return d
@@ -55,6 +61,14 @@ export function getDraft(kind) {
 /** Keep the member's words as they type. */
 export function setDraft(kind, text) {
   entry(kind).text = typeof text === 'string' ? text : ''
+}
+
+/** The member took the automatic picture off this kind's report (Release 3 spec B3): for as long as the draft lives,
+ *  reopening the panel does not take another one by itself. A sent report's draft is gone, and this with it. */
+export const pictureRemoved = (kind) => drafts.get(kind)?.pictureRemoved === true
+export function setPictureRemoved(kind, removed) {
+  if (removed !== true && !drafts.has(kind)) return
+  entry(kind).pictureRemoved = removed === true
 }
 
 /** How many attempts' tokens one draft keeps (the oldest goes first). */
@@ -81,6 +95,27 @@ export function clearDraft(kind) {
 
 // ── a send outlives the panel that started it ───────────────────────────────────────────────────────────────────
 
+/** A send has answered: a sent report clears its draft and its receipt waits in line; one that failed leaves the
+ *  words where they were, with why. */
+function settle(kind, result) {
+  if (result?.receipt) {
+    drafts.delete(kind)
+    unseen.push(result.receipt)
+  } else if (drafts.has(kind)) {
+    drafts.get(kind).line = result?.line || ''
+  }
+}
+
+/**
+ * For a report that waits to be sent (reportOutbox.js, offline): the function the queue calls with the answer when
+ * it has finally gone, or when it gives up. It does what a send's own answer does, panel or no panel, and nothing at
+ * all when the member it belonged to has gone meanwhile.
+ */
+export function sendSettler(kind) {
+  const mine = epoch
+  return (result) => { if (mine === epoch) settle(kind, result) }
+}
+
 /**
  * Starts this kind's send and keeps it until it answers. `run()` resolves to { receipt } when the report was sent
  * and to { line } (why not) when it was not; the promise returned resolves to the same.
@@ -96,12 +131,7 @@ export function startSend(kind, run) {
   const flight = out.then(null, () => ({ line: '' })).then((result) => {
     if (mine !== epoch) return {}                       // the member it belonged to has gone: nothing is kept
     if (flights.get(kind) === flight) flights.delete(kind)
-    if (result?.receipt) {
-      drafts.delete(kind)
-      unseen.push(result.receipt)
-    } else if (drafts.has(kind)) {
-      drafts.get(kind).line = result?.line || ''
-    }
+    settle(kind, result)
     return result || {}
   })
   flights.set(kind, flight)
@@ -120,12 +150,21 @@ export function seenReceipt(receipt) {
   unseen = unseen.filter((r) => r !== receipt)
 }
 
-/** Another member is on the page, or nobody is: every draft, every receipt and every send still out is dropped. */
+/** A receipt a panel was showing goes back in line: its picture was still uploading when the panel closed, and the
+ *  next panel to open shows how that went (ruling R3-8). */
+export function keepReceipt(receipt) {
+  if (receipt && !unseen.includes(receipt)) unseen.push(receipt)
+}
+
+/** Another member is on the page, or nobody is: every draft, every receipt and every send still out is dropped,
+ *  and with them a report waiting to be sent, a picture still uploading, and the picture an open panel holds. */
 export function resetDrafts() {
   drafts.clear()
   flights.clear()
   unseen = []
   epoch += 1
+  clearOutbox()
+  dropPictures()
 }
 
 if (typeof window !== 'undefined') window.addEventListener(SIGNED_OUT_EVENT, resetDrafts)

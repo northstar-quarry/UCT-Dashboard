@@ -59,6 +59,13 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _SURROGATE = re.compile("[" + chr(0xD800) + "-" + chr(0xDFFF) + "]")
 _REPLACEMENT = chr(0xFFFD)
 _AT_MAX = 10 ** 13               # a clock in seconds or in milliseconds, with room
+# Release 3, `shot`: how the report's picture went on the member's device, so the team can count how automatic
+# pictures do on real devices. Exactly these words; anything else is dropped like any other undeclared value.
+#   page         a picture of the page was attached          chosen       a picture the member chose was attached
+#   removed      the member took the picture off             slow         the capture was stopped by the clock
+#   unavailable  the browser cannot take one                 none         not offered, or not asked for
+# It says what the panel HELD when Send was pressed. Whether a picture was stored is report_context.attachment_id.
+SHOT_WORDS = ("page", "chosen", "removed", "slow", "unavailable", "none")
 
 
 def _text(value: Any, cap: int) -> str:
@@ -232,6 +239,9 @@ def _cleaned(raw: dict, route_of=None) -> dict:
         out["failed"] = failed
     if raw.get("crash") is True:
         out["crash"] = True
+    shot = raw.get("shot")
+    if isinstance(shot, str) and shot in SHOT_WORDS:
+        out["shot"] = shot
     return out
 
 

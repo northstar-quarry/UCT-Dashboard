@@ -211,12 +211,15 @@ describe('what a screen reader is told', () => {
     let answer
     globalThis.fetch = vi.fn(() => new Promise((resolve) => { answer = resolve }))
     openPanel()
-    const status = screen.getByRole('status')
-    expect(status.textContent).toBe('')
+    // the panel's own line (Release 3: the picture row and the offline line have quiet ones of their own)
+    const status = document.querySelector('[data-report-status]')
+    expect(status.getAttribute('role')).toBe('status')
+    expect(screen.getAllByRole('status').map((s) => s.textContent).join('')).toBe('')
     write('Say it')
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     await waitFor(() => expect(status.textContent).toBe('Sending…'))
-    expect(screen.getByRole('status')).toBe(status)
+    expect(document.querySelector('[data-report-status]')).toBe(status)
+    expect(screen.getAllByRole('status').map((s) => s.textContent).filter(Boolean)).toEqual(['Sending…'])
     await act(async () => { answer(sent()) })
   })
 
@@ -228,7 +231,7 @@ describe('what a screen reader is told', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     const alert = await screen.findByRole('alert')
     expect(box().getAttribute('aria-describedby')).toBe(alert.id)
-    expect(screen.getByRole('status').textContent).toBe('')
+    expect(screen.getAllByRole('status').map((s) => s.textContent).join('')).toBe('')
   })
 
   it('the receipt\'s heading takes focus (it is read out), and it is not a Tab stop', async () => {
@@ -432,7 +435,7 @@ describe('the stylesheet', () => {
     expect(rule('.card')).toMatch(/--report-w: 400px;\s*width: var\(--report-w\);/)
     // (two classes on purpose: the rule must win over the text box's own `width: 100%`, which would follow the
     // narrower content box and re-wrap the member's words as the scrollbar appears)
-    expect(cssNoComments).toMatch(/\.scroll > \.text, \.scroll > \.fold \{ flex: none; box-sizing: border-box; width: calc\(var\(--report-w\) - 42px\); \}/)
+    expect(cssNoComments).toMatch(/\.scroll > \.text, \.scroll > \.fold, \.scroll > \.picture \{ flex: none; box-sizing: border-box; width: calc\(var\(--report-w\) - 42px\); \}/)
     expect(rule('.text')).toMatch(/width: 100%;/)
     // what scrolls up under the head fades over the scroller's own (empty) top padding, and no further
     expect(scroll).toMatch(/padding: 14px 20px 2px;/)
@@ -521,6 +524,17 @@ describe('the stylesheet', () => {
     for (const cls of ['title, .sheetTitle', 'context', 'text', 'rowValue', 'problem', 'receiptHeading', 'quietWords']) {
       expect(rule(`.${cls}`), cls).toMatch(/overflow-wrap: anywhere;/)
     }
+  })
+
+  it('Release 3: what marks the panel inside a sheet has no box, and a quiet line takes room only while it says something', () => {
+    // the wrapper is there for the picture's code to find (ReportFrame.jsx); the Sheet lays the panel out as before
+    expect(rule('.skip')).toMatch(/display: contents;/)
+    expect(rule('.offline:empty')).toMatch(/display: none;/)
+    expect(rule('.pictureLine:empty')).toMatch(/display: none;/)
+    expect(rule('.offline')).toMatch(/overflow-wrap: anywhere;/)
+    // "Edit" dims while a try is on its way, and stays where it is
+    expect(rule('.sendRow > .btn[aria-disabled="true"]')).toMatch(/opacity: 0\.45;/)
+    expect(touchBlock).toMatch(/\.offline, \.pictureLine \{ font-size: 13\.5px; \}|\.never, \.offline, \.pictureLine \{ font-size: 13\.5px; \}/)
   })
 
   it('only the two breakpoints the app has', () => {

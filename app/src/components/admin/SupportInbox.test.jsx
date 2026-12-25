@@ -2,12 +2,13 @@
 // 2026-12-23: the open conversation is `?t=` in the URL, the card leads with who is waiting and the on-time share,
 // and the digest can be sent by hand.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import SupportInbox, {
-  digestResultLine, fillSavedReply, isLongWait, matchesSearch, onTimeLine, refNo, sentRows, sortForInbox, waitedFor,
+  digestResultLine, fillSavedReply, isLongWait, matchesSearch, onTimeLine, pictureLine, refNo, sentRows, shotAlt, sortForInbox,
+  waitedFor,
 } from './SupportInbox'
 import { KIND_COPY } from '../help/reportCopy'
 
@@ -41,6 +42,7 @@ let threadFailStatus
 let digestAnswer
 let beyond          // conversations the server has that the list (its 200 newest) did not load
 let answerNo        // how the server answers ?no=<n>
+let shots           // the images on the open conversation (GET /api/auth/tickets/<id>/attachments)
 
 const thread = {
   ticket: { id: 't1', subject: 'Chart froze', status: 'open', priority: 'normal', email: 'pat@x.dev', user_display_name: 'Pat Member',
@@ -70,6 +72,7 @@ beforeEach(() => {
   threadFailStatus = 404
   digestAnswer = () => ({ ok: true, status: 200, json: async () => ({ ok: true, discord: true, pushed: 1 }) })
   beyond = []
+  shots = []
   answerNo = (n) => ({ ok: true, status: 200, json: async () => beyond.filter(t => t.public_no === n) })
   global.fetch = vi.fn(async (url, init) => {
     const u = String(url)
@@ -90,7 +93,7 @@ beforeEach(() => {
         ? { ok: true, status: 200, json: async () => threads[one[1]] }
         : { ok: false, status: threadFailStatus, json: async () => ({ detail: 'Ticket not found' }) }
     }
-    if (/^\/api\/auth\/tickets\/[^/]+\/attachments$/.test(u)) return { ok: true, json: async () => ({ attachments: [] }) }
+    if (/^\/api\/auth\/tickets\/[^/]+\/attachments$/.test(u)) return { ok: true, json: async () => ({ attachments: shots }) }
     return { ok: true, json: async () => ({}) }
   })
 })
@@ -571,6 +574,116 @@ describe('"What was sent"', () => {
     expect(rows.map(r => r.label)).toEqual(['Page', 'Errors in 24 hours', 'Error screen'])
     expect(rows[0].value).toBe('/charts')
     expect(rows[1].value).toBe('0')
+  })
+})
+
+describe('the report’s picture (Release 3)', () => {
+  const stored = { id: 'a1', url: '/api/auth/tickets/t1/attachments/one.webp', width: 1440, height: 900, bytes: 51234, amounts_hidden: true, source: 'page' }
+  const base = { page_path: '/charts', page_name: 'Charts', client: { v: 1, board: 'My board', screen: { w: 1440, h: 900 } }, server: {}, flags: 'picture,redacted' }
+  /** The Picture row's words for this picture and this `shot`, or undefined when there is no such row. */
+  const row = (picture, shot) => sentRows({ ...base, client: { ...base.client, ...(shot === undefined ? {} : { shot }) }, picture })
+    .find(r => r.label === 'Picture')?.value
+
+  async function openWith(context, images = []) {
+    tickets = [{ id: 't1', public_no: 1042, subject: 'Chart froze', status: 'open', updated_at: '2026-12-10 11:00:00', waiting_since: null, message_count: 2 }]
+    threads = { t1: { ...thread, context } }
+    shots = images
+    renderInbox({})
+    fireEvent.click(await screen.findByRole('button', { name: 'Open: R-1042 Chart froze' }))
+    const d = await screen.findByRole('dialog', { name: 'Conversation' })
+    await within(d).findByText('Try now')
+    return d
+  }
+  const image = (id, message_id = 'm1') => ({ id, message_id, filename: `${id}.webp`, url: `/api/auth/tickets/t1/attachments/${id}.webp` })
+
+  it('"What was sent" says what picture went, in four wordings', () => {
+    expect(row(stored)).toBe('Attached, amounts hidden')
+    expect(row({ ...stored, amounts_hidden: false })).toBe('Attached, amounts showing')
+    expect(row({ ...stored, amounts_hidden: false, source: 'chosen' })).toBe('Chosen by the member')
+    expect(row({ expired: true, amounts_hidden: true, source: 'page' })).toBe('Deleted after 180 days')
+    expect(row({ expired: true, amounts_hidden: false, source: 'chosen' })).toBe('Deleted after 180 days')
+    expect(pictureLine(stored)).toBe('Attached, amounts hidden')
+  })
+
+  it('no picture is no row; a report from before pictures reads as it did', () => {
+    expect(row(null)).toBeUndefined()
+    expect(row(undefined)).toBeUndefined()
+    expect(row(null, 'none')).toBeUndefined()
+    expect(sentRows({ ...base, picture: null }).map(r => r.label)).toEqual(['Page', 'Board', 'Screen'])
+    expect(pictureLine(null)).toBe('')
+  })
+
+  it('with no picture it says why, when the member’s device said why', () => {
+    expect(row(null, 'removed')).toBe('Removed by the member')
+    expect(row(null, 'slow')).toBe('Not attached: it took too long')
+    expect(row(null, 'unavailable')).toBe('Not available in their browser')
+    // "page" and "chosen" say a picture was in the panel, not that one is stored: with none stored the row is silent.
+    for (const shot of ['page', 'chosen', 'none', '', 'constructor', 'toString', 7, null]) expect(row(null, shot)).toBeUndefined()
+    // A stored picture is what the row is about, whatever the device reported.
+    expect(row(stored, 'removed')).toBe('Attached, amounts hidden')
+    expect(row({ expired: true, amounts_hidden: false, source: 'page' }, 'slow')).toBe('Deleted after 180 days')
+  })
+
+  it('the row sits after Board, in the drawer’s folded block', async () => {
+    const d = await openWith({ ...base, picture: stored }, [image('a1')])
+    const fold = within(d).getByText('What was sent').closest('details')
+    const rows = Object.fromEntries([...fold.querySelectorAll('dt')].map(dt => [dt.textContent, dt.nextElementSibling.textContent]))
+    expect(Object.keys(rows)).toEqual(['Page', 'Board', 'Picture', 'Screen'])
+    expect(rows.Picture).toBe('Attached, amounts hidden')
+  })
+
+  it('the thumbnail under the first message is named "Picture of the page" and still opens full size in a new tab', async () => {
+    const d = await openWith({ ...base, picture: stored }, [image('a1'), image('a2')])
+    const picture = await within(d).findByAltText('Picture of the page')
+    const other = within(d).getByAltText('Screenshot')
+    expect(picture.getAttribute('src')).toBe('/api/auth/tickets/t1/attachments/a1.webp')
+    expect(other.getAttribute('src')).toBe('/api/auth/tickets/t1/attachments/a2.webp')
+    for (const img of [picture, other]) {
+      const link = img.closest('a')
+      expect(link.getAttribute('href')).toBe(img.getAttribute('src'))
+      expect(link.getAttribute('target')).toBe('_blank')
+    }
+    // under the member's first message, nowhere else
+    expect(picture.closest('li')).toBe(within(d).getByText('It froze').closest('li'))
+    expect(within(d).getAllByRole('img')).toHaveLength(2)
+  })
+
+  it('a picture the member chose is named for that, and without a report picture every thumbnail is a screenshot', async () => {
+    const d = await openWith({ ...base, picture: { ...stored, amounts_hidden: false, source: 'chosen' } }, [image('a1')])
+    expect(await within(d).findByAltText('Picture the member chose')).toBeInTheDocument()
+    cleanup()
+    const plain = await openWith({ ...base, picture: null }, [image('a1'), image('a2')])
+    await waitFor(() => expect(within(plain).getAllByAltText('Screenshot')).toHaveLength(2))
+    expect(shotAlt({ id: 'a1' }, null)).toBe('Screenshot')
+    expect(shotAlt({ id: 'a1' }, { expired: true })).toBe('Screenshot')
+    expect(shotAlt({ id: 'a2' }, stored)).toBe('Screenshot')
+    expect(shotAlt({ id: 'a1' }, stored)).toBe('Picture of the page')
+  })
+
+  it('a picture that arrives after the drawer opened (it is uploaded a moment after the words) shows without reopening', async () => {
+    const looks = []
+    const realSet = globalThis.setInterval
+    vi.spyOn(globalThis, 'setInterval').mockImplementation((fn, ms, ...rest) => {
+      if (ms === 4000) { looks.push(fn); return 0 }
+      return realSet(fn, ms, ...rest)
+    })
+    const d = await openWith({ ...base, picture: null, flags: '' })
+    expect(within(d).queryByRole('img')).toBeNull()
+    expect(looks.length).toBeGreaterThan(0)
+
+    // The same look with nothing new reads the thread and stops there.
+    const before = gets.filter(u => u.endsWith('/attachments')).length
+    await act(async () => { looks.at(-1)(); await Promise.resolve() })
+    await waitFor(() => expect(gets.filter(u => u === '/api/auth/admin/tickets/t1').length).toBeGreaterThan(1))
+    expect(gets.filter(u => u.endsWith('/attachments')).length).toBe(before)
+
+    // The picture lands: same messages, same status, a pointer that was not there.
+    threads = { t1: { ...thread, context: { ...base, picture: stored } } }
+    shots = [image('a1')]
+    await act(async () => { looks.at(-1)(); await Promise.resolve() })
+    expect(await within(d).findByAltText('Picture of the page')).toBeInTheDocument()
+    const fold = within(d).getByText('What was sent').closest('details')
+    expect([...fold.querySelectorAll('dt')].map(dt => dt.textContent)).toContain('Picture')
   })
 })
 

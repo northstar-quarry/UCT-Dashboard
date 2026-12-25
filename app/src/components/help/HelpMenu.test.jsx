@@ -233,6 +233,11 @@ describe('wider than 1024: the popover', () => {
     expect(document.querySelector('[data-sheet-panel]')).toBeNull()
   })
 
+  it('is left out of a picture of the page (Release 3): the menu itself carries the mark the capture looks for', () => {
+    openMenu()
+    expect(menu().hasAttribute('data-report-skip')).toBe(true)
+  })
+
   it('"Report a problem" carries the shortcut hint', () => {
     openMenu()
     expect(row('Report a problem').textContent).toMatch(/^Report a problem(Ctrl|Cmd) Shift U$/)
@@ -458,6 +463,12 @@ describe('1024 and narrower: the same rows in the bottom sheet', () => {
     expect(row('Report a problem').textContent).toBe('Report a problem')
     // no popover coordinates on a sheet
     expect(menu().style.left + menu().style.top + menu().style.right + menu().style.bottom).toBe('')
+  })
+
+  it('is left out of a picture of the page (Release 3): the mark is on the menu inside the sheet too', () => {
+    openMenu()
+    expect(menu().hasAttribute('data-report-skip')).toBe(true)
+    expect(screen.getByRole('dialog', { name: 'Help' }).contains(document.querySelector('[data-report-skip]'))).toBe(true)
   })
 
   it('on a phone there is no "Keyboard shortcuts" row', () => {
