@@ -9817,7 +9817,9 @@ def warm_bars_async(tickers: list[str], tf: str = "D", bars: int = 8000) -> None
     """
     if not tickers:
         return
-    from api.services import bars_routed
+    # The router itself, not its `bars_routed` wrapper: bars-api can run this function, and the wrapper would add a
+    # file to what it runs and watches (`railway.bars.json`, tests/test_bars_api_closure.py).
+    from api.routers import bars as bars_router
 
     def _warm_one(t: str) -> None:
         set_background_caller(True)       # warm share of the D/W/M pool (N1)
@@ -9833,7 +9835,7 @@ def warm_bars_async(tickers: list[str], tf: str = "D", bars: int = 8000) -> None
         if not t or t in seen:
             continue
         seen.add(t)
-        if not bars_routed.read_here(t):
+        if not bars_router._served_here(t):
             continue
         try:
             _bars_warm_pool.submit(_warm_one, t)
