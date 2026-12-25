@@ -4308,7 +4308,14 @@ export function blockStatements(toks, indents, indent) {
     out.push({
       header,
       body,
-      sub: body.length ? blockStatements(body, indents, bodyIndent) : [],
+      ...(() => {
+        const sub = body.length ? blockStatements(body, indents, bodyIndent) : []
+        // ⭐ ENGINE 154 — `f(x) => switch x` with its arms below: a function whose body is that one line
+        const arrow = indent === 0 && sub.length ? findTop(header, (t) => isPunct(t, '=>')) : -1
+        return arrow > 2 && isPunct(header[arrow - 1], ')') && header[0].kind === 'ident' && header[arrow + 1] && header[arrow + 1].kind === 'ident'
+          && ['switch', 'for', 'while'].includes(header[arrow + 1].value)
+          ? { header: header.slice(0, arrow + 1), body: [...header.slice(arrow + 1), ...body], sub: [{ header: header.slice(arrow + 1), body, sub }] } : { sub }
+      })(),
     })
   }
   return out

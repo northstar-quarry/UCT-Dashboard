@@ -18517,11 +18517,18 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const tellsOnly = (name) => LOG_FNS.has(name) || (name === 'alert' && !atObjectDoor && !definedNames.has('alert'))
   /** Is this one-line function body a single call that returns nothing: a list or map write, a log, a drawing's `delete` /
    *  `set_…`, in either spelling? (`label.new(…)` has a value: `isVoidObjectMethodStmt` asks the call's own table.) */
+  /** ENGINE 154 — `add(l, x) => l.push(x)`: the list named by a parameter with no type written. Adding to one has no value. */
+  const addsToUntyped = (t, scope) => {
+    const dot = !atObjectDoor && scope && t && t[0] && t[0].kind === 'ident' && isPunct(t[1], '(') && isPunct(t[t.length - 1], ')')
+      ? /^([^.]+)\.(push|unshift|insert|fill|clear)$/.exec(String(t[0].value)) : null
+    return dot !== null && !isUserFn(dot[2]) && scope.lookup(dot[1]) !== null && slotTy(scope.lookup(dot[1])) === null
+  }
   const endsWithoutValue = (t, scope) => {
     let node = null
     try { node = parseWholeExpression(t) } catch { return false }
     if (node && node.type === 'call' && ((ARRAY_FNS[node.name] && isVoid(node.name)) || tellsOnly(node.name))) return true
     if (valuelessCallee(t, scope)) return true
+    if (addsToUntyped(t, scope)) return true
     if (objectsInRun && node && node.type === 'call' && Object.hasOwn(OBJECT_OPS, node.name) && OBJECT_OPS[node.name].returns === 'void') return true
     return isVoidObjectMethodStmt({ header: t, sub: [] }, scope) || voidReceiverCallOf(t, scope) !== null
   }
@@ -23073,6 +23080,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             && isPunct((lines[lines.length - 1].header || [])[1], '('))
           || (!atObjectDoor && lastWord !== null && tellsOnly(lastWord)
             && isPunct((lines[lines.length - 1].header || [])[1], '('))
+          || addsToUntyped(lines[lines.length - 1].header, fnScope)
           // ⭐ R1 — and a body ending in a drawing the object pass owns.
           || endsInOwnedDrawing(lines, atObjectDoor ? null : fnScope)) {
           // ⭐⭐ C18 — A BODY THAT ENDS IN A LOOP IS A HELPER CALLED FOR ITS
