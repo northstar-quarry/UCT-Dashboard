@@ -1,0 +1,28 @@
+//@version=6
+indicator("Hist Check 390")
+// more built-ins called from one place in a loop
+float a1 = na
+float a2 = na
+float a3 = na
+float a4 = na
+float a5 = na
+float a6 = na
+float a7 = na
+float a8 = na
+for i = 1 to 3
+    a1 := ta.linreg(close * i, 5, 0)
+    a2 := ta.linreg(close * i, 5, 1)
+    a3 := ta.cci(close * i, 5)
+    a4 := close > open ? ta.linreg(close * i, 5, 0) : 0
+    a5 := ta.hma(close * i, 9)
+    a6 := ta.vwma(close * i, 5)
+    a7 := ta.swma(close * i)
+    a8 := ta.alma(close * i, 5, 0.85, 6)
+plot(a1, "a1 linreg")
+plot(a2, "a2 linreg one back")
+plot(a3, "a3 cci")
+plot(a4, "a4 linreg in an arm")
+plot(a5, "a5 hma")
+plot(a6, "a6 vwma")
+plot(a7, "a7 swma")
+plot(a8, "a8 alma")

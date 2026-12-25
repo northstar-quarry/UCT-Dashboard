@@ -701,6 +701,24 @@ def in_quiet_window(now: Optional[_dt.datetime] = None) -> bool:
     return minute >= 20 * 60 + 15 or minute < 3 * 60 + 45
 
 
+#: ⛔ THE WEB POD FOLDS THE DAILY BASE AT NIGHT (2026-12-23). The base is 7.5 GB: about 20 minutes to unpack and as long
+#: again to merge. A deploy replaces the pod sooner than that, so on 2026-12-23 web started the same base 11 times between
+#: 05:55 and 14:42 ET and finished none of them, reading, unpacking and write-locking bars.db all session. The deltas had
+#: kept the store current throughout: each carries every bar of the last 7 days (intraday), 10 (daily) and 45 (weekly and
+#: up). A store that took a delta this recently lacks nothing recent; the base only adds repairs to older history.
+BASE_WAIT_MAX_DELTA_AGE_S = 5 * 86400
+
+
+def base_can_wait(now: Optional[_dt.datetime] = None) -> bool:
+    """True when the daily base should wait for the quiet window: it is not that window now, and a delta built within
+    BASE_WAIT_MAX_DELTA_AGE_S is already in the local store. No delta on record, or an old one: it cannot wait."""
+    at = now or _dt.datetime.now(_dt.timezone.utc)
+    if in_quiet_window(at):
+        return False
+    applied = _read_marker(_LAST_DELTA_MARKER)["snapshot_ts"] or ""
+    return applied.isdigit() and at.timestamp() - int(applied) < BASE_WAIT_MAX_DELTA_AGE_S
+
+
 def _log_once(key: str, msg: str) -> None:
     if key not in _adopt_logged:
         _adopt_logged.add(key)
@@ -1842,10 +1860,27 @@ _MERGE_GRID_SQL = """
 """
 
 #: Rows local LACKS above `floor` (forward tail, plus holes when floor < MAX).
+# ⛔ A ROW THIS STORE REMOVED ON PURPOSE IS NOT PUT BACK (2026-12-24, DATA_SYNC_MERGE_TOMBSTONES_ENABLED). Each server
+# removes its OWN store's phantom / junk rows (`bars_daily_phantom`, `bars_junk_remove`), at its own time. The add below
+# copies every snapshot row we lack, so a snapshot the producer built before IT removed the same row put ours back:
+# bars-api removed PSNL's flat W 12-11 / M 12-01 at 2026-12-21 22:28:02Z, the worker at 23:34:24Z, and bars-api's
+# merge at 12-22 00:46:30Z re-added both (44 W, 11 M, 1 D removed rows were back on bars-api, equal to their removed
+# images). A delta carries W / M 45 days, D 10, a base everything: no unlucky timing is needed. The removal logs are
+# the tombstones: a snapshot row EQUAL to a removed pre-image (prices to 4 places, the same volume) that the log has not
+# undone is not added. A different row at that key is new information and lands; an undone removal blocks nothing.
+# Read through `temp._removed_keys` (`_ensure_removed_keys`), inside each chunk's transaction: a pass that removes
+# while a merge runs (it does not wait for one) is honoured by the next chunk.
+_MERGE_REMOVED_SQL = """
+  AND NOT EXISTS (SELECT 1 FROM _removed_keys r WHERE r.ticker = s.ticker AND r.tf = s.tf AND r.ts = s.ts
+                  AND ROUND(r.o, 4) IS ROUND(s.o, 4) AND ROUND(r.h, 4) IS ROUND(s.h, 4)
+                  AND ROUND(r.l, 4) IS ROUND(s.l, 4) AND ROUND(r.c, 4) IS ROUND(s.c, 4)
+                  AND COALESCE(r.v, 0) = COALESCE(s.v, 0))
+"""
+
 _MERGE_ADD_SQL = (
     "INSERT OR IGNORE INTO main.ohlcv (ticker,tf,ts,o,h,l,c,v) "
     "SELECT s.ticker,s.tf,s.ts,s.o,s.h,s.l,s.c,s.v FROM snap.ohlcv s "
-    "WHERE s.ticker=? AND s.tf=? AND s.ts > ? AND " + _MERGE_VALID_SQL + _MERGE_GRID_SQL
+    "WHERE s.ticker=? AND s.tf=? AND s.ts > ? AND " + _MERGE_VALID_SQL + _MERGE_GRID_SQL + _MERGE_REMOVED_SQL
 )
 
 # ⛔ MORE VOLUME IS NOT ALWAYS MORE COMPLETE (2026-12-10): a bad print brings its own. Two kinds of row stay ours.
@@ -1918,14 +1953,21 @@ def _merge_basis_agrees(conn, ticker: str, tf: str, mx: int, floor: int) -> bool
 
 
 def _merge_split_near(ticker: str, floor: int) -> bool:
-    """A declared split (cache only, never a fetch) dated at/after the window floor
+    """A declared split (never a fetch) dated at/after the window floor
     minus a pad. ⛔ Around a split the two stores can legitimately sit on different
     bases (one healed, one not), and interleaving them — or letting a higher old-basis
     volume REPLACE a healed row on a reverse split — re-creates the cliff the intraday
-    split heal removed, which it would then re-heal every few hours (an oscillation)."""
+    split heal removed, which it would then re-heal every few hours (an oscillation).
+    ⛔ THE LIST ON DISK TOO (2026-12-23), not only this process's memory: that is empty
+    after every restart, for every ticker no member has opened since. bars-api restarted,
+    repaired IRE's 1-for-30 at 01:00:20Z, and at 01:03Z merged a delta the worker had
+    built BEFORE its own repair: 228 rows went back to the old scale. The basis check
+    could not see it (it samples the two ends of the window, both right)."""
     try:
+        from api.services import split_known
         from api.services.intraday_split_heal import declared_splits_cached
-        splits = declared_splits_cached(ticker)
+        fmp = declared_splits_cached(ticker) or (split_known.known(ticker)["meta"] or {}).get("splits")
+        splits = split_known.splits(ticker, fmp)
     except Exception:  # noqa: BLE001
         return False
     if not splits:
@@ -1979,6 +2021,47 @@ def _ensure_spike_keys(conn) -> None:
     made = conn.execute("SELECT 1 FROM main.sqlite_master WHERE type='table' AND name='spike_repaired_keys'").fetchone()
     conn.execute("CREATE TEMP VIEW _spike_keys AS SELECT ticker, tf, ts FROM main.spike_repaired_keys" if made else
                  "CREATE TEMP TABLE _spike_keys (ticker TEXT, tf TEXT, ts INTEGER, PRIMARY KEY (ticker, tf, ts)) WITHOUT ROWID")
+    _ensure_removed_keys(conn)                       # every statement that reads one reads the other too
+
+
+#: The removal logs the merge honours (`_MERGE_REMOVED_SQL`): (table, what makes one of its rows a REMOVAL). A phantom
+#: W / M row that was REWRITTEN (`po` set) still holds its key, so it is no tombstone.
+_TOMBSTONE_LOGS = (("daily_phantom_undo", " AND po IS NULL"), ("junk_remove_undo", ""))
+
+
+def _tombstone_ddl() -> dict:
+    """Each log's own CREATE (its owner's `_UNDO_DDL`), by table."""
+    from api.services import bars_daily_phantom, bars_junk_remove
+    return {"daily_phantom_undo": bars_daily_phantom._UNDO_DDL, "junk_remove_undo": bars_junk_remove._UNDO_DDL}
+
+
+def merge_tombstones_on() -> bool:
+    """DATA_SYNC_MERGE_TOMBSTONES_ENABLED = "1": the merge does not re-add a row this store removed (dark: unset / "0",
+    the merge as before). Read when each merge opens its connection."""
+    return os.environ.get("DATA_SYNC_MERGE_TOMBSTONES_ENABLED", "0") == "1"
+
+
+def _ensure_removed_keys(conn) -> None:
+    """`temp._removed_keys` (ticker, tf, ts, o, h, l, c, v): the rows this store removed and has not undone, a view over
+    its own logs (read live, so inside each chunk's transaction), or an empty table when the switch is off. A log this
+    store has not made yet is made now, with its owner's own DDL: a first removal that lands while the merge runs is
+    then in the view too. Each log gets an index on (ticker, tf, ts) once (its key starts with the night), so the check
+    is a seek. A log that cannot be made or indexed now (the store busy) is left out of this merge: the merge as before,
+    never a scan."""
+    parts = []
+    if merge_tombstones_on():
+        ddl = _tombstone_ddl()
+        for t, only in _TOMBSTONE_LOGS:
+            try:
+                conn.execute(ddl[t])
+                conn.execute(f"CREATE INDEX IF NOT EXISTS main.{t}_key ON {t} (ticker, tf, ts)")
+            except sqlite3.OperationalError as e:
+                logger.warning(f"[data_sync] merge: {t} not indexed ({e}); its removals are not honoured this merge")
+                continue
+            parts.append(f"SELECT ticker, tf, ts, o, h, l, c, v FROM main.{t} WHERE undone IS NULL{only}")
+    conn.execute("CREATE TEMP VIEW _removed_keys AS " + " UNION ALL ".join(parts) if parts else
+                 "CREATE TEMP TABLE _removed_keys (ticker TEXT, tf TEXT, ts INTEGER, o REAL, h REAL, l REAL, c REAL, "
+                 "v REAL, PRIMARY KEY (ticker, tf, ts)) WITHOUT ROWID")     # keyed: a seek, as every statement stays
 
 
 # ⭐ A COMPLETED W/M PERIOD IS CORRECTED TOO (2026-12-11). Only the intraday tfs were ever `interior`, so a W/M row
@@ -2165,7 +2248,7 @@ _MERGE_HISTORY_SQL = (
     "SELECT s.ticker,s.tf,s.ts,s.o,s.h,s.l,s.c,s.v FROM snap.ohlcv s WHERE s.ticker=? "
     "AND s.tf=? AND s.ts > ? AND s.ts < ? AND NOT EXISTS (SELECT 1 FROM main.ohlcv m "
     "WHERE m.ticker=s.ticker AND m.tf=s.tf AND m.ts=s.ts) AND " + _MERGE_VALID_SQL
-    + _MERGE_GRID_SQL + " UNION ALL "
+    + _MERGE_GRID_SQL + _MERGE_REMOVED_SQL + " UNION ALL "
     "SELECT s.ticker,s.tf,s.ts,s.o,s.h,s.l,s.c,s.v FROM snap.ohlcv s JOIN main.ohlcv m "
     "ON m.ticker=s.ticker AND m.tf=s.tf AND m.ts=s.ts WHERE s.ticker=? AND s.tf=? "
     "AND s.ts > ? AND s.ts < ? AND COALESCE(s.v,0) > COALESCE(m.v,0) AND "
@@ -2706,15 +2789,44 @@ def apply_delta(ts: str) -> bool:
         shutil.rmtree(tmpdir, ignore_errors=True)
 
 
-def sync_with_deltas() -> Optional[str]:
+#: How long a new web process waits before it takes the newest delta (the boot window is over by then). Its first full
+#: cycle comes SNAPSHOT_INTERVAL_SECONDS after that.
+FIRST_DELTA_S = 300
+
+
+def apply_newest_delta() -> Optional[str]:
+    """Apply the newest delta ALONE, skipping the ones between it and the last applied. Its ts, or None.
+
+    ⛔ WHY (2026-12-23). Every deploy replaces the web pod, about 26 times that day, and the pull waits 20 minutes in a
+    new process and then takes the pending deltas oldest first, one a process at best. At 22:15 ET web's store stood at
+    the delta built at 12:34 ET, 21 behind: 1,605 of the breadth universe's 2,628 daily closes, so the day's breadth
+    row could not be written. Each delta carries every bar of its whole window (7, 10 and 45 days), so the newest
+    supersedes all before it, as long as the store took one inside that window. A store that did not, or has none on
+    record, is left to `sync_with_deltas`: base first, then every delta."""
+    if _adoption_active.is_set() or not os.path.exists(os.path.join(_DATA_DIR, "bars.db")):
+        return None
+    applied = _read_marker(_LAST_DELTA_MARKER)["snapshot_ts"] or ""
+    newest = max(_list_remote_deltas(), key=int, default=None)
+    if newest is None or not applied.isdigit():
+        return None
+    if not 0 < int(newest) - int(applied) < BASE_WAIT_MAX_DELTA_AGE_S:
+        return None
+    return newest if apply_delta(newest) else None
+
+
+def sync_with_deltas(base_waits: bool = False) -> Optional[str]:
     """Base + delta pull. Cold start installs the latest full base; thereafter
     folds the daily base in (newer-wins, cheap) and applies every delta newer
     than both the base and the last-applied delta, in ascending ts order.
     Returns the newest ts applied, or None. Order-independent + idempotent by
-    construction (the merge is newer-wins per (ticker,tf,ts))."""
+    construction (the merge is newer-wins per (ticker,tf,ts)).
+
+    `base_waits` (the web pod's loop): a new base waits for the quiet window while the
+    deltas keep the store current (`base_can_wait`); the newest delta goes first
+    (`apply_newest_delta`): behind a base of ~40 minutes it waited for a pod that lives 20."""
     if _adoption_active.is_set():        # adopt_clustered_store owns bars.db right now
         return None
-    newest = None
+    newest = apply_newest_delta() if base_waits else None
     base_ts = get_latest_snapshot_ts()
     have_local = os.path.exists(os.path.join(_DATA_DIR, "bars.db"))
     if base_ts and not have_local:
@@ -2722,8 +2834,12 @@ def sync_with_deltas() -> Optional[str]:
             newest = base_ts
     elif base_ts:
         local = get_local_sync_state()
-        if local["snapshot_ts"] != base_ts and merge_snapshot(base_ts):
-            newest = base_ts
+        if local["snapshot_ts"] != base_ts:
+            if base_waits and base_can_wait():
+                _log_once(f"base-waits-{base_ts}", f"[data_sync] base {base_ts} waits for the quiet window (20:15 ET); "
+                                                   "the deltas keep this store current")
+            elif merge_snapshot(base_ts):
+                newest = newest or base_ts
 
     last_delta = _read_marker(_LAST_DELTA_MARKER)["snapshot_ts"] or "0"
     floor = max(int(base_ts) if base_ts and base_ts.isdigit() else 0,

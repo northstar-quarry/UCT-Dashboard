@@ -803,6 +803,18 @@
       ]
     },
     {
+      "key": "screener_workspace_phone",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Screener",
+      "kind": "work",
+      "label": "Screener boards on a phone",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/screener/workspace/useScreenerWorkspace.js"
+      ]
+    },
+    {
       "key": "screener_workspace_tablet",
       "store": "server-preference",
       "scope": "cross-device",
@@ -812,6 +824,18 @@
       "serverAllowlisted": true,
       "files": [
         "app/src/pages/screener/workspace/useScreenerWorkspace.js"
+      ]
+    },
+    {
+      "key": "search_recents",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Search",
+      "kind": "state",
+      "label": "Recent searches (follow your account)",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/lib/searchRecentsSync.js"
       ]
     },
     {
@@ -2979,7 +3003,21 @@
       "files": [
         "app/src/lib/persistence/memberScope.js",
         "app/src/lib/persistence/safeStorage.js",
+        "app/src/lib/searchRecentsSync.js",
         "app/src/pages/charts/mobile/mobileRecents.js"
+      ]
+    },
+    {
+      "key": "uct.charts.mobileRecents.base",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Search",
+      "kind": "internal",
+      "label": "Recent searches last synced with your account",
+      "files": [
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
+        "app/src/lib/searchRecentsSync.js"
       ]
     },
     {
@@ -5512,6 +5550,17 @@
       "files": [
         "app/src/lib/persistence/memberScope.js",
         "app/src/pages/screener/focus/FocusScreener.jsx"
+      ]
+    },
+    {
+      "key": "uct.screener.marketNoteRead",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Screener",
+      "kind": "state",
+      "label": "Which market note over a list has been read (one word, the market's state)",
+      "files": [
+        "app/src/pages/screener/workspace/marketNote.js"
       ]
     },
     {

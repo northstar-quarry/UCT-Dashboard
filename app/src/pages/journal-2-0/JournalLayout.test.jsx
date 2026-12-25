@@ -37,7 +37,7 @@ vi.mock('./components/GenerateReportModal', () => ({ default: () => null }))
 // renders null when closed exactly like the old stub did), so this is a
 // behavior-preserving change for them.
 
-// ── "+ Log Trade" (A5) deps: selected-account hook + the two heavy add modals ─
+// ── "+ Log trade" (A5) deps: selected-account hook + the two heavy add modals ─
 vi.mock('./hooks/useJ2SelectedAccount', () => ({
   default: () => ({
     accountId: 'a1',
@@ -49,7 +49,7 @@ vi.mock('./hooks/useJ2SelectedAccount', () => ({
 }))
 vi.mock('./components/AddPositionModal', () => ({
   default: ({ onSave, onClose }) => (
-    <div data-testid="add-position-modal" role="dialog" aria-label="Add Position">
+    <div data-testid="add-position-modal" role="dialog" aria-label="Add position">
       <button type="button" onClick={() => onSave({ symbol: 'NVDA', side: 'Long' })}>
         save-position
       </button>
@@ -59,7 +59,7 @@ vi.mock('./components/AddPositionModal', () => ({
 }))
 vi.mock('./components/AddTradeModal', () => ({
   default: ({ onSave, onClose }) => (
-    <div data-testid="add-trade-modal" role="dialog" aria-label="Add Trade">
+    <div data-testid="add-trade-modal" role="dialog" aria-label="Add trade">
       <button type="button" onClick={() => onSave({ symbol: 'NVDA', side: 'Long' })}>
         save-trade
       </button>
@@ -180,7 +180,7 @@ describe('JournalLayout — surfaces via nested routes', () => {
     renderAt('/journal')
     const nav = screen.getByRole('navigation', { name: 'Journal sections' })
     fireEvent.click(within(nav).getByRole('link', { name: 'Trades' }))
-    // Open segment default → Open Positions tab renders, Trade Journal does not.
+    // Open segment default → Open positions tab renders, Trade Journal does not.
     expect(screen.getByTestId('open-positions')).toBeInTheDocument()
     expect(screen.queryByTestId('trade-journal')).not.toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Open positions' })).toHaveAttribute(
@@ -332,9 +332,9 @@ describe('JournalLayout — g> navigation hotkeys (A4)', () => {
   })
 })
 
-// ── "+ Log Trade" header action (Task A5) ────────────────────────────────────
-describe('JournalLayout — "+ Log Trade" header action (A5)', () => {
-  it('renders a persistent "+ Log Trade" action in the header', () => {
+// ── "+ Log trade" header action (Task A5) ────────────────────────────────────
+describe('JournalLayout — "+ Log trade" header action (A5)', () => {
+  it('renders a persistent "+ Log trade" action in the header', () => {
     renderAt('/journal')
     expect(screen.getByRole('button', { name: /log trade/i })).toBeInTheDocument()
   })
@@ -345,7 +345,7 @@ describe('JournalLayout — "+ Log Trade" header action (A5)', () => {
   })
 
   // Phone pass 2026-10-10: the floating quick-log button sat over the note being written on a
-  // phone. The Notebook drops it; the header's own "+ Log Trade" (above) stays on every surface.
+  // phone. The Notebook drops it; the header's own "+ Log trade" (above) stays on every surface.
   it('the floating quick-log button is not mounted on the Notebook, and is on other surfaces', () => {
     const { unmount } = renderAt('/journal/notebook')
     expect(screen.queryByRole('button', { name: 'Log a trade' })).toBeNull()
@@ -355,7 +355,7 @@ describe('JournalLayout — "+ Log Trade" header action (A5)', () => {
     expect(screen.getByRole('button', { name: 'Log a trade' })).toBeInTheDocument()
   })
 
-  it('clicking "+ Log Trade" opens a menu with the two log choices', () => {
+  it('clicking "+ Log trade" opens a menu with the two log choices', () => {
     renderAt('/journal')
     fireEvent.click(screen.getByRole('button', { name: /log trade/i }))
     const menu = screen.getByRole('menu', { name: /log a trade/i })
@@ -389,7 +389,7 @@ describe('JournalLayout — "+ Log Trade" header action (A5)', () => {
     expect(screen.queryByTestId('add-position-modal')).not.toBeInTheDocument()
   })
 
-  it('the Log Trade menu uses no emoji', () => {
+  it('the Log trade menu uses no emoji', () => {
     renderAt('/journal')
     fireEvent.click(screen.getByRole('button', { name: /log trade/i }))
     const menu = screen.getByRole('menu', { name: /log a trade/i })
@@ -491,7 +491,7 @@ describe('JournalLayout — mobile section nav (B5)', () => {
 })
 
 describe('JournalLayout — mobile quick-log FAB (B5)', () => {
-  it('mounts a phone quick-log FAB (distinct from the header "+ Log Trade")', () => {
+  it('mounts a phone quick-log FAB (distinct from the header "+ Log trade")', () => {
     renderAt('/journal')
     const fab = screen.getByRole('button', { name: 'Log a trade' })
     expect(fab).toBeInTheDocument()
@@ -532,7 +532,7 @@ describe('JournalLayout — mobile quick-log FAB (B5)', () => {
   })
 })
 
-// ── Keyboard Shortcuts door (A2R-04) ─────────────────────────────────────────
+// ── Keyboard shortcuts door (A2R-04) ─────────────────────────────────────────
 // Second a11y review, 2026-10-01. The "Show keyboard shortcuts" button was
 // reachable by Tab but Enter did nothing, and the documented "?" shortcut did
 // nothing either (react-hotkeys-hook's own `event.code`-based matching never
@@ -559,7 +559,7 @@ describe('JournalLayout — keyboard shortcuts door (A2R-04)', () => {
     const opener = screen.getByRole('button', { name: 'Help' })
     await user.click(opener)
     await user.click(await screen.findByRole('menuitem', { name: 'Keyboard shortcuts' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Keyboard Shortcuts' })
+    const dialog = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })
     await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Close' })))
     fireEvent.keyDown(window, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -585,7 +585,7 @@ describe('JournalLayout — keyboard shortcuts door (A2R-04)', () => {
 
   it('the "?" shortcut opens the dialog from a settled, non-input focus', async () => {
     renderAt('/journal')
-    expect(screen.queryByRole('dialog', { name: 'Keyboard Shortcuts' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull()
     document.body.focus()
     // The real physical key a Shift+/ press reports — react-hotkeys-hook
     // matches on `code`, which is what the fix (`'shift+slash'`) depends on.
@@ -593,7 +593,7 @@ describe('JournalLayout — keyboard shortcuts door (A2R-04)', () => {
     // for this combination; the library ignores it for matching, but a test
     // that omitted it would not be a faithful replay of a real keydown.
     fireEvent.keyDown(document.body, { key: '?', code: 'Slash', shiftKey: true })
-    expect(await screen.findByRole('dialog', { name: 'Keyboard Shortcuts' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument()
   })
 
   it('the "?" shortcut does NOT fire while typing in a text field (2.1.4)', async () => {
@@ -602,7 +602,7 @@ describe('JournalLayout — keyboard shortcuts door (A2R-04)', () => {
     // point instead — the Trades search-like inputs aren't mounted from
     // /journal directly, so reach for a real text input this layout renders
     // unconditionally: the mobile/desktop nav has none, so seed one via the
-    // "+ Log Trade" > Add Position flow, which has real form fields.
+    // "+ Log trade" > Add position flow, which has real form fields.
     fireEvent.click(screen.getByRole('button', { name: /log trade/i }))
     fireEvent.click(screen.getByRole('menuitem', { name: /open position/i }))
     const modal = await screen.findByTestId('add-position-modal')
@@ -614,7 +614,7 @@ describe('JournalLayout — keyboard shortcuts door (A2R-04)', () => {
     modal.appendChild(input)
     input.focus()
     fireEvent.keyDown(input, { key: '?', code: 'Slash', shiftKey: true })
-    expect(screen.queryByRole('dialog', { name: 'Keyboard Shortcuts' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull()
   })
 
 })
@@ -643,7 +643,7 @@ describe('JournalLayout — the keyboard shortcuts sheet loads on its first open
     const status = within(screen.getByTestId('shortcut-sheet-door')).getByRole('status')
     expect(status.textContent, 'the status line is not mounted empty on the first open').toBe('')
     await waitFor(() => expect(loader).toHaveBeenCalledTimes(1))
-    expect(screen.queryByRole('dialog', { name: 'Keyboard Shortcuts' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull()
     expect(document.activeElement, 'loading the sheet moved focus').toBe(opener)
     // Another shortcut works while the sheet's chunk is still on its way.
     pressChord('KeyA')
@@ -654,7 +654,7 @@ describe('JournalLayout — the keyboard shortcuts sheet loads on its first open
     // return-to-opener half is the "Escape closes it and focus returns to the button" cell above,
     // which goes through this same lazy load without a navigation in between.
     release()
-    const dialog = await screen.findByRole('dialog', { name: 'Keyboard Shortcuts' })
+    const dialog = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })
     await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Close' })))
     fireEvent.keyDown(window, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -672,11 +672,11 @@ describe('JournalLayout — the keyboard shortcuts sheet loads on its first open
     await waitFor(() => expect(status.textContent).toBe(SHORTCUTS_UNAVAILABLE), { timeout: 3000 })
     expect(failing.mock.calls.length, 'the chunk was not asked for again in place').toBeGreaterThanOrEqual(2)
     expect(within(screen.getByTestId('shortcut-sheet-door')).getByRole('status'), 'the live region was replaced, not filled').toBe(status)
-    expect(screen.queryByRole('dialog', { name: 'Keyboard Shortcuts' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull()
 
     shortcutSheetLoaders.sheet = realSheet
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByRole('dialog', { name: 'Keyboard Shortcuts' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument()
     expect(status.textContent).toBe('')
   })
 })

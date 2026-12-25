@@ -1534,9 +1534,9 @@ function ymdPlusDays(y, m, d, k) {
 
 /** ⭐⭐ THE NEWEST BAR'S OWN CALENDAR, BROADCAST TO EVERY BAR (2026-09-20) —
  *  `lastbarindex`'s own ruling applied to a calendar instead of a bar
- *  position. `timenow` is Pine's LIVE wall clock, which a static translator
- *  over an already-fetched bar array has no instant for; `lastbartime` is
- *  this engine's ANSWER, not a look-alike: the newest bar's own `t`, the same
+ *  position. (2026-12-23) Pine's `last_bar_time`, and what `timenow` answers where no
+ *  moment is handed in (`CLOCK_NOW`, below): the paragraphs on `timenow` here are about that
+ *  answer. `lastbartime` is the newest bar's own `t`, the same
  *  value on every bar, exactly the "which real bar" invariance `lastbarindex`
  *  already has (widen the fetch and the VALUE moves — a different bar is
  *  newest — but a member reading `lastbartime` on a stable fetch reads a
@@ -1574,6 +1574,20 @@ function ymdPlusDays(y, m, d, k) {
  *  one it closes) — build bare `second` first if a future script needs it. */
 const CLOCK_LASTBAR_TIME = ['lastbartime', 'lastbaryear', 'lastbarmonth',
   'lastbardayofmonth', 'lastbarhour', 'lastbarminute']
+
+/** ⭐⭐ THE MOMENT OF THE CALCULATION (2026-12-23), and its calendar in New York time: Pine's `timenow`. One instant, the same
+ *  on every bar (`hist-check-249`: `timenow` reads the time of the reading on all 693 bars, to a millisecond).
+ *
+ *  ⭐ TOLD, NEVER READ HERE: the caller hands `opts.momentMs`, UNIX milliseconds as Pine counts them. Nothing in this file asks
+ *  the machine's clock, so one question has one answer and a test can ask it twice.
+ *  ⭐ NOBODY HANDED ONE (alerts, scans, backtests, a document computed offline): each column is the newest bar's own
+ *  (`CLOCK_LASTBAR_TIME`), the answer `timenow` had everywhere until now.
+ *  `nowtime` is SECONDS, as every instant of this table is, with the milliseconds as its fraction. `nowtime * 1000` is the
+ *  millisecond count exactly, for every moment from November 2004 to January 2038: the seconds are then stored finer than half
+ *  a step of the product (`timenowMoment.test.js` holds it). */
+export const CLOCK_NOW = Object.freeze(['nowtime', 'nowyear', 'nowmonth', 'nowdayofmonth', 'nowhour', 'nowminute'])
+/** A moment this engine reads (UNIX milliseconds, 1990 or later), else null: anything else was not handed. */
+export const momentMsOf = (v) => (typeof v === 'number' && Number.isFinite(v) && v / 1000 >= VWAP_MIN_INSTANT ? v : null)
 
 /** Every column `computeClock` produces.
  *
@@ -1623,7 +1637,7 @@ export const CLOCK_BARSTATE = Object.freeze([...CLOCK_EXTENT, ...CLOCK_REALTIME]
 
 export const CLOCK_COLUMNS = Object.freeze([
   ...CLOCK_TIME_DERIVED, 'barindex', 'isintraday', 'isdaily', 'isweekly', 'ismonthly',
-  'periodseconds', ...CLOCK_EXTENT, ...CLOCK_REALTIME, ...CLOCK_LASTBAR_TIME,
+  'periodseconds', ...CLOCK_EXTENT, ...CLOCK_REALTIME, ...CLOCK_LASTBAR_TIME, ...CLOCK_NOW,
 ])
 
 /**
@@ -1682,6 +1696,10 @@ export const CLOCK_COLUMNS = Object.freeze([
  *                      which reduces them to this one value. A date set in this
  *                      lane would be a second calendar authority in a second
  *                      language.
+ * @param {object} [opts] `unconfirmed: true` — the newest bar has closed but its evening confirmation has not come
+ *                      (D / W / M; `newestBarIsForming === false` only, ignored otherwise). Absent: as before.
+ *                      Screens, alerts, scans and backtests never send it: they evaluate closed bars.
+ *                      `momentMs` — the moment of the calculation (`CLOCK_NOW`), UNIX milliseconds. Absent: the newest bar's time.
  * @returns {object} `{<name>: Float64Array}` — one entry per `CLOCK_COLUMNS`
  */
 /** The two ways the six barstate columns can be derived from one fetch.
@@ -1959,7 +1977,7 @@ export function computePeriodCalendar(bars, tf) {
 /** The instant a New York WALL-CLOCK minute occurs on `ymd`, or null. New York
  *  is UTC-4 or UTC-5 at any minute from 03:00 on (a DST change happens at
  *  02:00), so exactly one of the two candidates reads that minute on that date. */
-function etWallInstant(ymd, minuteOfDay) {
+export function etWallInstant(ymd, minuteOfDay) {
   const y = Math.floor(ymd / 10000); const mo = Math.floor(ymd / 100) % 100; const d = ymd % 100
   const midnightUtc = Date.UTC(y, mo - 1, d) / 1000
   for (const offsetHours of [4, 5]) {
@@ -2081,21 +2099,26 @@ export function computeClock(bars, tf, newestBarIsForming = null, opts = {}) {
     }
   } else if (newestBarIsForming === true || newestBarIsForming === false) {
     const forming = newestBarIsForming === true
+    // ⭐ THE EVENING OF A CLOSED DAILY BAR (`barstate-evening-2026-12-23.json`): from the 16:00 ET close until the
+    // evening confirmation TradingView's newest D / W / M bar is closed but NOT confirmed, and the last confirmed
+    // history bar is the one before it. Told by the server (`newest_bar_unconfirmed`), never worked out here.
+    const unconfirmed = !forming && !!opts && opts.unconfirmed === true
     const lastI = length - 1
     for (let i = 0; i < length; i++) {
       const rt = forming && i === lastI
       cols.isrealtime[i] = rt ? 1 : 0
-      cols.isconfirmed[i] = rt ? 0 : 1
-      // ⚠️ `ishistory` IS AN ALIAS OF `isconfirmed` HERE AND IS NOT ONE IN PINE.
+      cols.isconfirmed[i] = rt || (unconfirmed && i === lastI) ? 0 : 1
+      // ⚠️ `ishistory` IS AN ALIAS OF `isconfirmed` HERE (but for the evening above) AND IS NOT ONE IN PINE.
       // TradingView distinguishes a bar the chart loaded as history from one it
       // watched form; this engine evaluates a STATIC FETCH, where every closed
       // bar arrived the same way, so the distinction has no referent. Recorded
       // rather than hidden — `divergences.json` and `closedTable.json::_barstate`.
-      cols.ishistory[i] = cols.isconfirmed[i]
+      cols.ishistory[i] = rt ? 0 : 1
     }
     // The newest bar that is not still forming: the last bar normally, the one
     // before it while the last is forming, and NO bar when a 1-bar series forms.
-    const lch = forming ? lastI - 1 : lastI
+    // An unconfirmed newest bar is passed over the same way.
+    const lch = forming || unconfirmed ? lastI - 1 : lastI
     for (let i = 0; i < length; i++) {
       cols.islastconfirmedhistory[i] = (lch >= 0 && i === lch) ? 1 : 0
       // ⭐⭐ RULING-ISNEW-CLOSED (2026-12-11): a fetched history bar runs once and that run is
@@ -2120,6 +2143,7 @@ export function computeClock(bars, tf, newestBarIsForming = null, opts = {}) {
     // never a confident calendar broadcast from a series the gate has
     // already condemned.
     for (const name of CLOCK_LASTBAR_TIME) cols[name].fill(NA)
+    for (const name of CLOCK_NOW) cols[name].fill(NA)
     return cols
   }
 
@@ -2279,6 +2303,14 @@ export function computeClock(bars, tf, newestBarIsForming = null, opts = {}) {
   cols.lastbardayofmonth.fill(cols.dayofmonth[lastI])
   cols.lastbarhour.fill(cols.hour[lastI])
   cols.lastbarminute.fill(cols.minute[lastI])
+  // The moment handed in, or the newest bar's own time where none was (`CLOCK_NOW`).
+  const momentMs = momentMsOf(opts && opts.momentMs)
+  if (momentMs === null) {
+    CLOCK_NOW.forEach((name, k) => cols[name].fill(cols[CLOCK_LASTBAR_TIME[k]][lastI]))
+  } else {
+    const p = etClockRead(momentMs / 1000)
+    ;[momentMs / 1000, p.y, p.m, p.d, p.h, p.min].forEach((v, k) => cols[CLOCK_NOW[k]].fill(v))
+  }
   return cols
 }
 

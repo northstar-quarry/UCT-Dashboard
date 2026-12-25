@@ -13,6 +13,7 @@ restated as what THIS slice can prove at the store layer:
 from __future__ import annotations
 
 import ast
+import contextlib
 import datetime as dt
 import json
 import os
@@ -873,3 +874,100 @@ def test_read_prefs_a_failed_completion_keeps_the_ledger_open_and_still_serves_t
     served, _ = wds.read_prefs(USER, {"charts_theme": "old"}, failing)
     assert served == {"charts_theme": "new"}
     assert wds.outstanding_writebacks(USER) == {2: ["charts_theme"]}
+
+
+# ═══ 11. The ledger's settled row: a read never walks a member's whole save history ═══
+def _save(n: int, *, finish: bool = True) -> int:
+    v = wds.apply_patch(USER, BOARD, {"charts_theme": f"t{n}"}, base_version=(wds.head(USER, BOARD) or {"version": 0})["version"],
+                        prefs_reader=lambda _u: {})["version"]
+    if finish:
+        wds.mark_writeback_done(USER, BOARD, [v])
+    return v
+
+
+def _settled(store):
+    return [r[0] for r in _raw_rows(store, "SELECT version FROM workspace_writebacks WHERE state='settled' ORDER BY id")]
+
+
+@pytest.fixture
+def short_settle(store, monkeypatch):
+    monkeypatch.setattr(wds, "SETTLE_EVERY", 5)
+    monkeypatch.setattr(wds, "SETTLE_WINDOW", 20)
+    return store
+
+
+def test_a_run_of_saves_settles_the_ledger_and_a_read_starts_after_it(short_settle):
+    wds.write(USER, BOARD, doc(charts_theme="a"), base_version=0)
+    for n in range(12):
+        _save(n)
+    assert _settled(short_settle) == [5, 10]
+    assert wds.outstanding_writebacks(USER) == {}
+    # A read asks only for what came after: a row planted below the settled one is never looked at, one above it is.
+    con = sqlite3.connect(str(short_settle))
+    con.executemany("INSERT INTO workspace_writebacks (user_id,board_id,version,keys_json,state,created_at)"
+                    " VALUES (?,?,?,?,'pending',1)", [(USER, BOARD, 0, "[]"), (USER, BOARD, 14, '["charts_theme"]')])
+    con.commit()
+    con.close()
+    assert wds.outstanding_writebacks(USER) == {14: ["charts_theme"]}
+
+
+def test_an_open_writeback_is_never_settled_over(short_settle):
+    wds.write(USER, BOARD, doc(charts_theme="a"), base_version=0)
+    for n in range(5):
+        _save(n)
+    stuck = _save(99, finish=False)
+    for n in range(10, 24):
+        _save(n)
+    assert max(_settled(short_settle)) == stuck - 1
+    assert wds.outstanding_writebacks(USER) == {stuck: ["charts_theme"]}
+    # ... however long it stays open: past the window a read goes back to the whole ledger.
+    for n in range(30, 30 + wds.SETTLE_WINDOW + 5):
+        _save(n)
+    assert wds.outstanding_writebacks(USER) == {stuck: ["charts_theme"]}
+    wds.mark_writeback_done(USER, BOARD, [stuck])
+    assert wds.outstanding_writebacks(USER) == {}
+    last = _save(100)
+    assert max(_settled(short_settle)) == last
+
+
+def test_settling_is_per_member_and_per_board_and_counts_as_no_open_writeback(short_settle):
+    wds.write(USER, BOARD, doc(charts_theme="a"), base_version=0)
+    for n in range(8):
+        _save(n)
+    con = sqlite3.connect(str(short_settle))
+    con.execute("INSERT INTO workspace_writebacks (user_id,board_id,version,keys_json,state,created_at)"
+                " VALUES ('someone-else',?,2,'[\"charts_theme\"]','pending',1)", (BOARD,))
+    con.commit()
+    con.close()
+    assert wds.outstanding_writebacks("someone-else") == {2: ["charts_theme"]}
+    assert wds.stats()["writebacks_outstanding"] == 1
+
+
+def test_a_failure_to_settle_never_fails_the_save(short_settle, monkeypatch):
+    wds.write(USER, BOARD, doc(charts_theme="a"), base_version=0)
+    monkeypatch.setattr(wds, "_settled_through", lambda *a: (_ for _ in ()).throw(sqlite3.OperationalError("no")))
+    v = _save(1, finish=False)
+    wds.mark_writeback_done(USER, BOARD, [v])
+    monkeypatch.undo()
+    assert (v, "done") in _raw_rows(Path(str(short_settle)), "SELECT version, state FROM workspace_writebacks")
+
+
+def test_a_long_history_costs_a_read_a_bounded_number_of_steps(store):
+    """Counted in SQLite's own steps, never in milliseconds."""
+    def steps() -> int:
+        n = [0]
+        with contextlib.closing(wds._connect()) as c:
+            c.set_progress_handler(lambda: n.__setitem__(0, n[0] + 1) or 0, 10)
+            wds._outstanding(c, USER, BOARD)
+        return n[0]
+
+    wds.write(USER, BOARD, doc(charts_theme="a"), base_version=0)
+    con = sqlite3.connect(str(store))
+    con.executemany("INSERT INTO workspace_writebacks (user_id,board_id,version,keys_json,state,created_at) VALUES (?,?,?,'[]',?,1)",
+                    [(USER, BOARD, v, st) for v in range(2, 20_002) for st in ("pending", "done")])
+    con.commit()
+    con.close()
+    before = steps()
+    wds.mark_writeback_done(USER, BOARD, [20_001])        # one save settles the history written before this existed
+    assert _settled(store) == [20_001]
+    assert steps() < before / 50

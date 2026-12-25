@@ -1,0 +1,13 @@
+//@version=6
+indicator("Hist Check 364", overlay = true)
+// the same from a loop in a function
+f(float src, int length) =>
+    int found = 0
+    for i = 1 to length
+        if found == 0
+            line.new(x1 = bar_index[0], y1 = src[0], x2 = bar_index[i], y2 = src[i])
+            found := i
+    found
+if bar_index > last_bar_index - 56
+    f(high, 5)
+plot(close, "a close")

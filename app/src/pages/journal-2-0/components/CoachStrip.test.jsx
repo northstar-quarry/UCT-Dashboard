@@ -129,7 +129,7 @@ describe('CoachStrip — dismiss / snooze semantics', () => {
     expect(screen.getByText(/4 down today/i)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /snooze loss-streak nudge/i }))
     expect(screen.queryByText(/4 down today/i)).not.toBeInTheDocument()
-    // persisted so the Open Positions strip stays in sync
+    // persisted so the Open positions strip stays in sync
     expect(localStorage.getItem('uct.j2.nudges.dismissed.a1')).toContain('loss')
   })
 })
@@ -152,6 +152,7 @@ describe('CoachStrip — deep-links', () => {
   it('EOD recap row navigates to Compass AND marks the recap viewed', () => {
     unviewed = { id: 'r9', day: '2026-07-10' }
     render(<CoachStrip />)
+    expect(screen.getByText('Compass wrote up Jul 10.')).toBeInTheDocument()   // the day in words, not 2026-07-10
     fireEvent.click(screen.getByRole('button', { name: /read recap/i }))
     expect(markViewed).toHaveBeenCalledWith('r9')
     expect(navSpy).toHaveBeenCalledWith('/journal/compass')

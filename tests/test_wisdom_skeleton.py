@@ -233,7 +233,7 @@ def test_catch_up_leaves_a_fresh_slot_to_the_scheduler(wisdom_db, monkeypatch):
 
 # ── 5. watchdog ──────────────────────────────────────────────────────────────
 
-def test_the_watchdog_pages_an_overdue_job_once_per_episode(wisdom_db, monkeypatch, pages):
+def test_the_watchdog_pages_an_overdue_job_once_a_day(wisdom_db, monkeypatch, pages):
     monkeypatch.setenv("WISDOM_INGEST_ENABLED", "1")
     _only(monkeypatch, _spec(lambda ctx: {}, expected_every_s=300))
     now = timeutil.now_et()

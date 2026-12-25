@@ -211,18 +211,27 @@ def changes(pair: _Pair) -> List[dict]:
 
 
 def _pick(sessions: List[int], span: str) -> Optional[Tuple[int, int, int]]:
-    """(newer, older, market sessions between them). A session the record is missing makes the last number larger than
-    `back`: counted on the market calendar, so what happened on that day is still told."""
+    """(newer, older, market sessions between them). The older day is `back` sessions before the newer one ON THE MARKET CALENDAR,
+    or the nearest earlier day the record holds. A day the record is missing makes the last number larger than `back`."""
     from api.services.data_freshness import is_session
     back, _col = SPANS[span]
-    if len(sessions) <= back:
+    if not sessions:
         return None
-    newer, older = sessions[-1], sessions[-1 - back]
-    d, end, n = date.fromisoformat(_iso(older)), date.fromisoformat(_iso(newer)), 0
-    while d < end:
-        d += timedelta(days=1)
+    newer = sessions[-1]
+    d, n = date.fromisoformat(_iso(newer)), 0
+    while n < back:
         n += is_session(d)
-    return newer, older, max(n, 1)
+        d -= timedelta(days=1)
+    while not is_session(d):
+        d -= timedelta(days=1)
+    held = [s for s in sessions if s <= int(d.strftime("%Y%m%d"))]
+    if not held:
+        return None
+    older = held[-1]
+    while d > date.fromisoformat(_iso(older)):
+        n += is_session(d)
+        d -= timedelta(days=1)
+    return newer, older, n
 
 
 def since(symbols: List[str], span: str = "day", *, sessions: Optional[Callable[[], Iterable[int]]] = None,
@@ -238,8 +247,8 @@ def since(symbols: List[str], span: str = "day", *, sessions: Optional[Callable[
     if a is None or b is None:
         return {"status": "unavailable"}
     stamp = (span, newer, older, getattr(b, "built_at", None), getattr(a, "built_at", None))
-    # the day's own change column is one session's: across a missing session it would tell half the move
-    move_col = SPANS[span][1] if span != "day" or back == 1 else None
+    # each change column covers exactly its span's sessions: from an earlier day than that it would tell part of the move
+    move_col = SPANS[span][1] if back == SPANS[span][0] else None
     rows, absent = [], []
     for sym in symbols[:MAX_SYMBOLS]:
         key = (sym, stamp)

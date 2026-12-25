@@ -58,7 +58,7 @@
 // root over `MAX_EXPANDED_NODES` is refused from that addition. Same shape as
 // `interpret`'s `MAX_RECURRENCE_STEPS`: the refusal costs nothing because the
 // work never starts.
-import { CANONICAL_KEYS, KEY_RE, sha256Hex } from './parse'
+import { CANONICAL_KEYS, KEY_RE, sha256Hex, carriesExactly } from './parse'
 import { treesHash } from './trees'
 
 export const GRAPH_VERSION = 2
@@ -104,7 +104,7 @@ const paramIdOf = (node) => (isPlainObject(node) && node.__uctParamId !== undefi
  *   than trusted, because "two different expressions became one node" is the
  *   one failure this whole file exists to prevent.
  */
-function digestOf(node, childDigests, seen) {
+function digestOf(node, childDigests, seen, known) {
   const pid = paramIdOf(node)
   const key = [
     node.type,
@@ -115,12 +115,16 @@ function digestOf(node, childDigests, seen) {
     pid === null ? '' : `#${pid}`,
     childDigests.length ? `(${childDigests.join(',')})` : '',
   ].join('|')
+  // a tree is written out, so most of its nodes are equal to one already digested
+  const held = known.get(key)
+  if (held !== undefined) return held
   const d = sha256Hex(key).slice(0, 32)
   const prior = seen.get(d)
   if (prior !== undefined && prior !== key) {
     throw new Error(`graph: two different nodes digest identically (${d}) — refusing rather than sharing them`)
   }
   seen.set(d, key)
+  known.set(key, d)
   return d
 }
 
@@ -147,6 +151,7 @@ export function buildGraph(trees, opts = {}) {
   }
 
   const seenDigests = new Map()
+  const knownDigests = new Map() // the same pairs the other way round: a node's text -> its digest
   /** digest -> {node, childDigests, height, paramId} */
   const distinct = new Map()
   const byObject = new Map()
@@ -158,13 +163,13 @@ export function buildGraph(trees, opts = {}) {
     }
     const expected = CANONICAL_KEYS[node.type]
     if (!expected) throw new Error(`graph: node type ${JSON.stringify(node.type)} is not canonical`)
-    const own = Object.keys(node).sort()
-    const want = [...expected].sort()
-    if (own.length !== want.length || own.some((k, i) => k !== want[i])) {
+    if (!carriesExactly(node, expected)) {
+      const own = Object.keys(node).sort()
+      const want = [...expected].sort()
       throw new Error(`graph: a ${node.type} node must carry exactly [${want}] — got [${own}]`)
     }
     const childDigests = Array.isArray(node.args) ? node.args.map(intern) : []
-    const d = digestOf(node, childDigests, seenDigests)
+    const d = digestOf(node, childDigests, seenDigests, knownDigests)
     if (!distinct.has(d)) {
       const height = childDigests.reduce((h, cd) => Math.max(h, distinct.get(cd).height + 1), 0)
       distinct.set(d, { node, childDigests, height, paramId: paramIdOf(node) })

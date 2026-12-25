@@ -397,3 +397,25 @@ def test_the_horizons_and_floor_are_the_briefs_and_the_backtesters():
     assert C.MIN_SIGNALS == bt.DEFAULT_MIN_SIGNALS == 30
     assert C.N_BUCKETS == len(bt.MOVE_BUCKETS) + 1
     assert len(C.GROUPS) == 4 and C.GROUPS[-1] == C.PHASE_ALL
+
+
+def test_a_result_measured_across_a_bad_price_is_not_known():
+    """One stray print (5.4, 100.1, 5.4) and one reverse split never applied (0.23 to 2.3): every window that holds the break is
+    None, every other one is the backtester's own number."""
+    closes = [5.4] * 20 + [100.1] + [5.4] * 20
+    bars = _bars(closes, opens=closes)
+    assert [i for i, hit in enumerate(C.price_breaks(bars)) if hit] == [20, 21]
+    got = C.forward_returns(bars, [5])[0]
+    for i, r in enumerate(got):
+        inside = any(i + 1 <= k <= i + 1 + 5 for k in (20, 21))
+        assert r == (None if inside else bt._forward_return(bars, i, 5)), i
+    assert max(r for r in got if r is not None) == 0.0
+    split = [0.23] * 10 + [2.3] * 10
+    assert max(r for r in C.forward_returns(_bars(split, opens=split), [5])[0] if r is not None) == 0.0
+
+
+def test_a_big_real_move_is_kept():
+    closes = [10.0] * 10 + [45.0] * 10 + [9.0] * 10          # up 4.5 times, then down 80%, each in one session
+    bars = _bars(closes, opens=closes)
+    assert not any(C.price_breaks(bars))
+    assert C.forward_returns(bars, [5])[0] == [bt._forward_return(bars, i, 5) for i in range(30)]

@@ -2476,7 +2476,7 @@ Where prose is silent there is nothing to report — these are real gaps, in bot
 | U16 | `plotarrow` `colorup`/`colordown`; `plotcandle` `color`, `wickcolor`, `bordercolor` | Default candle/arrow paint | Live chart |
 | U17 | `label.new()` `color` (border/arrow), `textcolor`, `tooltip` | Default label appearance. ⚠ Note the *version* change **is** documented (`textcolor` black→white at v6) while the *value* is not stated in either version's reference | Live chart, both versions |
 | U18 | `hline()` `color` and `linestyle` | Default level appearance | Live chart |
-| U19 | `fill()` `color`, `title`, `show_last`; the four gradient arguments' individual defaults | What a `fill()` with only two plot ids renders | Live chart |
+| U19 | `fill()` `title`, `show_last`; the four gradient arguments' individual defaults | ~~What a `fill()` with only two plot ids renders~~: its `color` is ANSWERED for every version (`capture-queue-2026-12-23-fill-without-a-colour.md`) | Live chart |
 | U20 | `table.cell()` `tooltip` | Whether an unset tooltip is absent or empty | Live chart hover |
 
 Related **provenance** gap, not a documentation gap: `line.new()`'s `color`, `style` and `width` have

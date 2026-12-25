@@ -5,7 +5,7 @@
  * renders the backend `edgeScore` composite
  *   { score, components: { winRate, profitFactor, rConsistency, tradeCount } }
  * (from `analytics.py::_edge_score`) — a big hero number, the
- * `= Win Rate × Profit Factor × R-Consistency` formula, and the 4 components,
+ * `= Win rate × Profit Factor × R-Consistency` formula, and the 4 components,
  * each through `<ConfidenceStat>` so any stat behind n<10 trades reads dimmed
  * with the "n=X, need 10" affordance (Global Constraint: confidence = 10).
  *
@@ -143,14 +143,14 @@ export default function EdgeScoreCard({ edge }) {
   }, [edge, flashImg])
 
   return (
-    <section className={styles.card} aria-label="Edge Score">
+    <section className={styles.card} aria-label="Edge score">
       <header className={styles.header}>
         <span className={styles.brandMark} aria-hidden="true">
           <UIcon name="compass" size={18} />
         </span>
         <div className={styles.titleWrap}>
           <span className={styles.eyebrow}>UCT Intelligence</span>
-          <h3 className={styles.title}>Edge Score</h3>
+          <h3 className={styles.title}>Edge score</h3>
         </div>
         <div className={styles.actions}>
           <button
@@ -199,16 +199,16 @@ export default function EdgeScoreCard({ edge }) {
           <span
             className={styles.scoreDim}
             data-testid="edge-score-null"
-            aria-label="Edge Score not yet available"
+            aria-label="Edge score not yet available"
           >
             —
           </span>
         )}
-        {/* One text node so the formula's "Win Rate"/"Profit Factor" wording
+        {/* One text node so the formula's "Win rate"/"Profit Factor" wording
             never collides with the ConfidenceStat component labels below. */}
         <p className={styles.formula}>
-          <span className={styles.formulaEq}>=</span> Win Rate × Profit Factor ×
-          R-Consistency
+          <span className={styles.formulaEq}>=</span> Win rate × profit factor ×
+          R consistency
         </p>
       </div>
 
@@ -228,7 +228,7 @@ export default function EdgeScoreCard({ edge }) {
               n={n}
               min={CONF_MIN}
               format={fmtPct1}
-              label="Win Rate"
+              label="Win rate"
             />
           </div>
           <div className={styles.comp}>
@@ -237,7 +237,7 @@ export default function EdgeScoreCard({ edge }) {
               n={n}
               min={CONF_MIN}
               format={fmtPF}
-              label="Profit Factor"
+              label="Profit factor"
             />
           </div>
           <div className={styles.comp}>
@@ -246,7 +246,7 @@ export default function EdgeScoreCard({ edge }) {
               n={n}
               min={CONF_MIN}
               format={fmtPct0}
-              label="R Consistency"
+              label="R consistency"
             />
           </div>
           <div className={styles.comp}>

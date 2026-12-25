@@ -90,3 +90,29 @@ def test_an_expired_answer_is_downloaded_again(on, monkeypatch):
     frc.put("/stable/grades", {"symbol": "NVDA"}, [{"g": 1}], now=1_000.0)
     assert frc.get("/stable/grades", {"symbol": "NVDA"}, now=1_000.0 + 3599) == [{"g": 1}]
     assert frc.get("/stable/grades", {"symbol": "NVDA"}, now=1_000.0 + 3601) is None
+
+
+def test_a_write_that_failed_does_not_stop_the_ones_after_it(on, tmp_path, monkeypatch):
+    """Several web processes write this file. One INSERT refused as locked used to leave its transaction open: the next
+    read then froze the file's state inside it, and every later write failed as out of date (1,080 in five minutes)."""
+    import sqlite3
+    monkeypatch.setenv("FMP_RESPONSE_CACHE_PATH", str(tmp_path / "jam.db"))
+    ask = lambda s: {"symbol": s}                                            # noqa: E731
+    for forget in (False, True):
+        frc.put("/stable/profile", ask("AAA"), [{"symbol": "AAA"}])
+        frc._db().execute("PRAGMA busy_timeout=20")
+        other = sqlite3.connect(str(tmp_path / "jam.db"), isolation_level=None)
+        other.execute("BEGIN IMMEDIATE")
+        if forget:
+            frc.drop("/stable/profile", ask("AAA"))
+        else:
+            frc.put("/stable/profile", ask("BBB"), [{"symbol": "BBB"}])      # refused: the other process is writing
+        assert not frc._db().in_transaction
+        assert frc.get("/stable/profile", ask("AAA")) == [{"symbol": "AAA"}]
+        other.execute("INSERT INTO r VALUES ('theirs', '1', 0)" if not forget else "DELETE FROM r WHERE k = 'theirs'")
+        other.execute("COMMIT")
+        other.close()
+        frc.put("/stable/profile", ask("CCC"), [{"symbol": "CCC"}])
+        assert frc.get("/stable/profile", ask("CCC")) == [{"symbol": "CCC"}]
+        frc.drop("/stable/profile", ask("CCC"))
+        assert frc.get("/stable/profile", ask("CCC")) is None

@@ -1,5 +1,5 @@
 /**
- * Portfolio attention banner — Journal 2.0 Open Positions (Portfolio/Position
+ * Portfolio attention banner — Journal 2.0 Open positions (Portfolio/Position
  * Intelligence Convergence V1, Part B3; click-through added by Attention
  * Signal Propagation V1).
  *
@@ -65,6 +65,7 @@ export default function PortfolioAttentionBanner() {
               to={`/journal-2-0/position/${encodeURIComponent(sym)}`}
               className={`${styles.card} ${entry.notable ? styles.cardNotable : ''}`}
               data-testid={`attention-card-${sym}`}
+              data-quiet={facts.length === 0 && (!entry.status || entry.status === 'ok') ? '' : undefined}
             >
               <div className={styles.symRow}>
                 <span>{sym}</span>

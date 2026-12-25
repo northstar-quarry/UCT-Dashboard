@@ -447,7 +447,7 @@ CLOSED_FIELDS: dict[str, Field] = {f.key: f for f in [
     _f("shares", "Shares", "number", sql="t.shares"),
     _f("size_quartile", "Size quartile", "enum", split=True, bucket=QUARTILES),
     _f("regime", "Regime at entry", "enum", sql="t.regime", split=True,
-       none_label="No regime recorded", choices=_regime_choices, fmt=_regime_label),
+       none_label="No regime", choices=_regime_choices, fmt=_regime_label),
     _f("mistake", "Mistake", "tag", sql="t.mistake_tags", py=lambda r: r.get("mistake"),
        split=True, none_label="No mistake tagged"),
     _f("emotion", "Emotion", "tag", sql="t.emotion_tags", py=lambda r: r.get("emotion"),

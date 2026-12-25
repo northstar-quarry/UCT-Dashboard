@@ -1,5 +1,5 @@
 /**
- * Add Trade modal — manual Add Trade flow.
+ * Add trade modal — manual Add trade flow.
  * Spec §11.4.
  *
  * Derived fields (pnl, r, holdDays, result) are computed server-side
@@ -61,7 +61,7 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
   const [disciplineOverrideArmed, setDisciplineOverrideArmed] = useState(false)
   const { stats: setupStats } = useJ2SetupStats(accountId, setupVal)
 
-  // Notebook P2a (Task 8): the pre-entry checklist, a SOFT warning. Only the two Log Trade doors pass
+  // Notebook P2a (Task 8): the pre-entry checklist, a SOFT warning. Only the two Log trade doors pass
   // `preEntryChecklist` (IR-S7: they resolve the row they create); the member's preference turns it
   // on. The hook owns the ticks and the one save after the row exists (R-T8-1: "touched" per setup
   // list, a 10 s ceiling on the write, Try again for no answer / a timeout / a 5xx only).
@@ -218,17 +218,11 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
     >
       <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className={styles.header}>
-          <h2 id={titleId} className={styles.title}>Add Trade</h2>
+          <h2 id={titleId} className={styles.title}>Add trade</h2>
           <button type="button" className={styles.xBtn} onClick={onClose} aria-label="Close">×</button>
         </div>
         {accountName && (
-          <div style={{
-            margin: '10px 20px 0', padding: '6px 12px',
-            background: 'var(--ut-gold-dim)', border: '1px solid var(--ut-gold-glow)',
-            color: 'var(--text-bright)', borderRadius: 6, fontSize: 12,
-          }}>
-            Adding to <strong style={{ color: 'var(--ut-gold)' }}>{accountName}</strong>
-          </div>
+          <p className={styles.accountLine}>Adding to <strong>{accountName}</strong></p>
         )}
 
         <div className={styles.body}>
@@ -273,7 +267,7 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
               />
             </label>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Original Stop</span>
+              <span className={styles.fieldLabel}>Original stop</span>
               <div className={styles.prefixInput}>
                 <span className={styles.prefix}>$</span>
                 <input
@@ -291,7 +285,7 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
 
           <div className={styles.grid2}>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Entry Price *</span>
+              <span className={styles.fieldLabel}>Entry price *</span>
               <div className={styles.prefixInput}>
                 <span className={styles.prefix}>$</span>
                 <input
@@ -305,7 +299,7 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
               </div>
             </label>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Entry Date *</span>
+              <span className={styles.fieldLabel}>Entry date *</span>
               <input
                 type="date"
                 value={entryDate}
@@ -326,7 +320,7 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
 
           <div className={styles.grid2}>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Exit Price *</span>
+              <span className={styles.fieldLabel}>Exit price *</span>
               <div className={styles.prefixInput}>
                 <span className={styles.prefix}>$</span>
                 <input
@@ -340,7 +334,7 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
               </div>
             </label>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Exit Date *</span>
+              <span className={styles.fieldLabel}>Exit date *</span>
               <input
                 type="date"
                 value={exitDate}
@@ -373,7 +367,7 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
             </label>
             <SetupStatsPanel stats={setupStats} isAPlus={isAPlus} />
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Fees / Commissions</span>
+              <span className={styles.fieldLabel}>Fees / commissions</span>
               <div className={styles.prefixInput}>
                 <span className={styles.prefix}>$</span>
                 <input
@@ -421,7 +415,7 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
 
           {preview && (
             <div className={styles.infoBanner}>
-              <span>Preview P&amp;L: <strong data-private>{moneySigned(preview.pnlD)}</strong></span>
+              <span>Preview P&amp;L: <strong data-private data-tone={preview.pnlD > 0 ? 'up' : preview.pnlD < 0 ? 'down' : undefined}>{moneySigned(preview.pnlD)}</strong></span>
               <span>R-multiple: <strong>{fmtR(preview.r)}</strong></span>
             </div>
           )}
@@ -478,13 +472,8 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
                 onClick={handleRunVerdict}
                 disabled={verdictLoading || !symbol || !shares || !entryPrice || !originalStop}
                 title={!originalStop ? 'add a stop to check with Compass' : undefined}
-                style={{
-                  width: '100%', padding: '8px 14px', fontSize: 12, fontWeight: 600,
-                  background: 'rgba(201,168,76,0.10)', color: 'var(--ut-gold, #c9a84c)',
-                  border: '1px solid rgba(201,168,76,0.5)', borderRadius: 6,
-                  cursor: verdictLoading ? 'wait' : 'pointer',
-                  margin: '0 0 6px',
-                }}
+                className={styles.softBtn}
+                data-wide=""
               >
                 {verdictLoading
                   ? <><UIcon name="compass" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compass is thinking…</>
@@ -499,7 +488,7 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
                 || (overCap && !overrideArmed)
                 || (disciplineState?.locked && !disciplineOverrideArmed)
               }>
-              {saving ? 'Saving…' : 'Add Trade'}
+              {saving ? 'Saving…' : 'Add trade'}
             </button>
           </div>
           </>

@@ -1,6 +1,6 @@
 // "Columns" on a table's line of controls: the columns shown, in order, then every other one under its group.
 // A change shows in the table at once; there is nothing to apply.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Checkbox from '../../../components/ui/Checkbox'
 import Input from '../../../components/ui/Input'
 import UIcon from '../../../components/ui/UIcon'
@@ -31,7 +31,7 @@ function Panel({ keys, own, meta, onChange, onClose, button, style }) {
   const [q, setQ] = useState('')
   const root = useRef(null), search = useRef(null)
   const close = useRef(onClose)
-  useEffect(() => { close.current = onClose })
+  useLayoutEffect(() => { close.current = onClose })
   useEffect(() => {
     search.current?.focus()
     const doc = root.current.ownerDocument
@@ -43,7 +43,7 @@ function Panel({ keys, own, meta, onChange, onClose, button, style }) {
   const groups = useMemo(() => columnGroups(meta, keys), [meta, keys])
   const named = useMemo(() => new Map(groups.flatMap(g => g.columns).map(c => [c.key, c.label])), [groups])
   const needle = q.trim().toLowerCase()
-  const found = groups.map(g => ({ ...g, columns: g.columns.filter(c => !needle || c.label.toLowerCase().includes(needle) || g.label.toLowerCase().includes(needle)) })).filter(g => g.columns.length)
+  const found = groups.map(g => ({ ...g, columns: g.columns.filter(c => !needle || `${c.label} ${c.also}`.toLowerCase().includes(needle) || g.label.toLowerCase().includes(needle)) })).filter(g => g.columns.length)
   const full = keys.length >= MAX_COLUMNS
   const flip = key => onChange(keys.includes(key) ? keys.filter(k => k !== key) : [...keys, key])
   const row = (key, label, i = null) => {

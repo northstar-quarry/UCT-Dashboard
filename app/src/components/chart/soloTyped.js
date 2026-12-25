@@ -19,6 +19,7 @@ import { TYPED_LOCAL_SETTLE_MS } from './typedLocal'
 import { publishTypedNext, typedNextFor } from './neighborFrames'
 import { viewNeed } from './paintLog'
 import { BARSTORE } from './barStoreSwitch'
+import { isPairShaped } from '../../lib/cryptoPairs'
 import { warmTypedSymbol, prepareTypedDaily, heldRows, heldPaints, deepJoinedFor, deepPending, lakeJoined } from '../../data/barStore/prefetch'
 
 const _up = (s) => String(s || '').trim().toUpperCase()
@@ -54,7 +55,7 @@ function _now(e) {
 
 function _run(s, gen) {
   const charts = []
-  for (const e of _charts) { const n = _now(e); if (n && _up(n.sym) !== s) charts.push({ e, ...n }) }
+  for (const e of _charts) { const n = _now(e); if (n && _up(n.sym) !== s) charts.push({ e, ...n, ext: isPairShaped(s) ? true : n.ext }) }   // (a coin: every hour)
   if (!charts.length) return
   const cover = (c) => { try { return viewNeed(c.member, c.tf) } catch { return 0 } }
   const lead = charts[0]

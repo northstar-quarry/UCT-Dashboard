@@ -15,6 +15,7 @@
    Signature soft buttons tinted from the theme's own text colour; replay on = the Selected tone, never gold. */
 .banner {
   display: flex;
+  flex-wrap: wrap; /* a narrow list: the day and its arrows on one line, the buttons on the next */
   align-items: center;
   gap: 10px;
   min-width: 0;
@@ -22,7 +23,7 @@
   border-bottom: 1px solid var(--widget-divider, var(--border, #26282c));
   font-family: var(--font-sans);
 }
-.line { flex: 1; min-width: 0; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.line { flex: 1 1 160px; min-width: 0; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .day { font-weight: 600; color: var(--widget-text-strong, #f8f7f3); }
 /* (owner 12-09) ‹ › walk the scan one trading day back / forward. Quiet glyph buttons in the theme's text colour. */
 .dayNav { display: inline-flex; align-items: center; gap: 2px; margin-right: 6px; vertical-align: middle; }
@@ -47,7 +48,7 @@
 .dayStep:hover:not(:disabled) { background: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 9%, transparent); }
 .dayStep:disabled { color: var(--widget-text, var(--text-muted, #a9a59b)); cursor: default; }
 .count { color: var(--widget-text, #a9a59b); cursor: default; }
-.actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex-shrink: 0; max-width: 100%; }
 .soft {
   display: inline-flex;
   align-items: center;

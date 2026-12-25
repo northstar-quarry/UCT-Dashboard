@@ -1,0 +1,28 @@
+//@version=6
+indicator("Hist Check 362", overlay = true)
+// 53 lines before the last bar, and five more on it from two places, counted after each
+f(float y) =>
+    line.new(bar_index, y, bar_index + 1, y)
+    1
+bool on = bar_index > last_bar_index - 54 and bar_index < last_bar_index
+if on
+    line.new(bar_index, high, bar_index + 1, high)
+int n1 = array.size(line.all)
+if bar_index == last_bar_index
+    line.new(bar_index, low, bar_index + 1, low)
+    f(low - 1)
+int n2 = array.size(line.all)
+if bar_index == last_bar_index
+    line.new(bar_index, low - 2, bar_index + 1, low - 2)
+int n3 = array.size(line.all)
+if bar_index == last_bar_index
+    f(low - 3)
+int n4 = array.size(line.all)
+if bar_index == last_bar_index
+    line.new(bar_index, low - 4, bar_index + 1, low - 4)
+int n5 = array.size(line.all)
+plot(n1, "a before")
+plot(n2, "b two more")
+plot(n3, "c the third")
+plot(n4, "d the fourth, in a function")
+plot(n5, "e the fifth")

@@ -507,9 +507,10 @@ def fast_rank_map() -> dict:
     ``rs_history.default_fast_map``, which STORES this value in the rating
     table's ``fast`` column and must never be handed the rating back.
     """
-    rankings = _rs_cache.get(_CACHE_KEY)
-    if not rankings:
-        return {}
+    return _by_symbol(_rs_cache.get(_CACHE_KEY) or [])
+
+
+def _by_symbol(rankings: list) -> dict:
     out = {}
     for item in rankings:
         sym = (item.get("ticker") or "").upper()
@@ -707,15 +708,29 @@ def cached_rank_map() -> dict:
     what the build's compute-on-cold path keys on, and the boot warmer fills the
     cache within minutes.
     """
-    fast = fast_rank_map()
+    return _rated(fast_rank_map())
+
+
+def _rated(fast: dict) -> dict:
     if not fast or not rs_rank_ibd_enabled():
         return fast
-    out = {}
-    for row in _unify(list(fast.values())):
-        sym = (row.get("ticker") or "").upper()
-        if sym:
-            out[sym] = row
-    return out
+    return _by_symbol(_unify(list(fast.values())))
+
+
+def saved_rank_map(since: float, now: "float | None" = None) -> "tuple[dict, float | None]":
+    """``(map, computed_at)``: the ranking last written to disk, in :func:`cached_rank_map`'s shape, when it was
+    computed at or after `since` (unix s); ``({}, None)`` otherwise. For a once-a-day reader that finds the memory
+    cache cold just after a deploy. Never computes, and never seeds the cache."""
+    try:
+        with open(_SNAPSHOT_PATH, encoding="utf-8") as fh:
+            saved = json.load(fh)
+        at = float(saved.get("computed_at") or 0)
+        rows = saved.get("rankings")
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}, None
+    if not (since <= at <= (time.time() if now is None else now)) or not (isinstance(rows, list) and rows):
+        return {}, None
+    return _rated(_by_symbol(rows)), at
 
 
 def get_rs_for_ticker(ticker: str) -> dict | None:

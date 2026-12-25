@@ -98,6 +98,10 @@ export function lowerIrProgram(ir, opts = {}) {
    *  rule. The rule and its evidence live in ONE place (`interpret.js::pineBool`,
    *  `naConditionIsFalse`); this lowering only asks it. */
   const naFalse = !!(opts && opts.historyFromListing === true) && pineNaConditionIsFalse(ir && ir.version)
+  /** ⭐⭐ ENGINE 144 — does a comparison with a missing side answer `na` here (`pineRuntimeFrontend.js::boolNaFaithfulness`)?
+   *  Only where its VALUE is kept: read as a condition the two answers are the same one, and it stays 0. */
+  const keepsNa = !!(ir && ir.keepBoolNa === true) && naFalse
+  let asTest = null
   let naTests = 0
   const code = []
   const consts = []
@@ -210,6 +214,7 @@ export function lowerIrProgram(ir, opts = {}) {
    *  pins the two equal on `NaN`, 0, ±1, fractions and ±Infinity). A test this
    *  lane can show is 0/1 already (`isBoolIr`) is left as it is. */
   const asCondition = (x) => {
+    asTest = x
     expr(x)
     if (!isBoolIr(x)) { emit(OP.CONST, constIndex(0)); emit(OP.NE) }
   }
@@ -474,6 +479,7 @@ export function lowerIrProgram(ir, opts = {}) {
         // listing each operand is read AS A CONDITION (`asCondition`, `pineBool`)
         // — the same rule the host lane writes (`pine.js::naOperandReadAsFalse`) —
         // and nothing is counted. Off the listing the shared `logical` stands.
+        if (keepsNa && CMP_OPS.has(e.op) && asTest !== e) { expr(e.left); expr(e.right); emit(op, 1); return }
         if ((e.op === '||' || e.op === '&&') && naFalse) {
           asCondition(e.left); asCondition(e.right); emit(op)
           return
@@ -509,7 +515,7 @@ export function lowerIrProgram(ir, opts = {}) {
         // door declines a listing program that carries one, `runtime:na-test`), and
         // `JUMP_IF_FALSE` takes the else arm on an `na` test.
         if (e.lazy === true) {
-          if (isBoolIr(e.test)) expr(e.test)
+          if (isBoolIr(e.test)) asCondition(e.test)
           else if (naFalse) asCondition(e.test)
           else { naTests += 1; expr(e.test) }
           const toElse = here()
@@ -535,7 +541,7 @@ export function lowerIrProgram(ir, opts = {}) {
         // `SELECT` does on every bar — `SELECT`'s `na` test cannot occur — and the
         // unpicked arm is not evaluated. Any other test keeps `SELECT`.
         if (isBoolIr(e.test)) {
-          expr(e.test)
+          asCondition(e.test)
           const toElse = here()
           emit(OP.JUMP_IF_FALSE, 0)
           expr(e.then)

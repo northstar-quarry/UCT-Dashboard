@@ -40,7 +40,7 @@ import { money } from '../../lib/journal-2-0'
 import styles from './JournalTwoRoot.module.css'
 
 const NESTED_TABS = [
-  { key: 'positions', icon: 'breadth', label: 'Open Positions' },
+  { key: 'positions', icon: 'breadth', label: 'Open positions' },
   { key: 'journal', icon: 'journal', label: 'Trade Journal' },
   { key: 'calendar', icon: 'calendar', label: 'Calendar' },
   { key: 'accounts', icon: 'dollar', label: 'Accounts' },
@@ -145,7 +145,7 @@ export default function JournalTwoRoot() {
             className={styles.shortcutsBtn}
             onClick={() => setShowReport(true)}
             aria-label="Generate report"
-            title="Generate Report (Ctrl/⌘+P after)"
+            title="Generate report (Ctrl/⌘+P after)"
           >
             <UIcon name="document" size={16} />
           </button>
@@ -154,7 +154,7 @@ export default function JournalTwoRoot() {
             className={styles.settingsPill}
             onClick={openSettings}
             disabled={isLoading}
-            aria-label="Open Portfolio Settings"
+            aria-label="Open portfolio settings"
             title="Settings (current account)"
           >
             <span className={styles.gearIcon} aria-hidden="true"><UIcon name="gear" size={16} /></span>

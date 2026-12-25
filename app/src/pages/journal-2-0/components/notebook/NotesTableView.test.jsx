@@ -9,7 +9,7 @@ const defs = [
   // financial_derived def must never leak in as a dynamic property column".
   { id: 'builtin:sector', name: 'Sector', type: 'text', source: 'financial_derived' },
   {
-    id: 'p1', name: 'Thesis Status', type: 'select', source: 'user_set',
+    id: 'p1', name: 'Thesis status', type: 'select', source: 'user_set',
     options: [{ id: 'active', label: 'Active' }, { id: 'closed', label: 'Closed' }],
   },
   { id: 'p2', name: 'Unused Prop', type: 'text', source: 'user_set' },
@@ -51,7 +51,7 @@ describe('NotesTableView', () => {
 
   it('only shows a property column when at least one note actually uses it', () => {
     setup()
-    expect(screen.getByText('Thesis Status')).toBeTruthy()
+    expect(screen.getByText('Thesis status')).toBeTruthy()
     expect(screen.queryByText('Unused Prop')).toBeNull()
   })
 
@@ -76,7 +76,7 @@ describe('NotesTableView', () => {
 
   it('clicking a property column header requests a property sort', () => {
     const { onPropertySortChange } = setup()
-    fireEvent.click(screen.getByText('Thesis Status'))
+    fireEvent.click(screen.getByText('Thesis status'))
     expect(onPropertySortChange).toHaveBeenCalledWith('p1')
   })
 
@@ -127,7 +127,7 @@ describe('NotesTableView', () => {
     })
     const row = screen.getByText('No Status').closest('tr')
     // TWO dashes in this row now, by design -- the Ticker column (UX #2, no
-    // ticker on this note) AND the Thesis Status column (no value) both
+    // ticker on this note) AND the Thesis status column (no value) both
     // correctly render the empty state rather than a broken cell.
     expect(within(row).getAllByText('—')).toHaveLength(2)
   })
@@ -146,7 +146,7 @@ describe('NotesTableView', () => {
 describe('NotesTableView — select/multi_select option color', () => {
   const coloredDefs = [
     {
-      id: 'p1', name: 'Thesis Status', type: 'select', source: 'user_set',
+      id: 'p1', name: 'Thesis status', type: 'select', source: 'user_set',
       options: [
         { id: 'active', label: 'Active', color: 'green' },
         { id: 'closed', label: 'Closed', color: 'gray' },

@@ -7,7 +7,7 @@
  * (named in lib/blocks/blockDoors.test.js IMPORT_ALLOW, scanned there by rule ⑤) instead of the hooks.
  * The return shape is RETURN_KEYS below; usePositionSizingSources.test.js reads it.
  *
- * ⛔ C-1 (R-T11-1, R-T11-2 N-1): with no SPECIFIC account selected (accountId == null: All Accounts,
+ * ⛔ C-1 (R-T11-1, R-T11-2 N-1): with no SPECIFIC account selected (accountId == null: All accounts,
  * the first pick not made yet, accounts loading or failing) useJ2Settings reads the frozen legacy
  * j2_settings row, which is not any account's size. The seam never hands it on: `settings` is
  * present only when accountId != null. THE RULE IS accountId == null; useJ2SelectedAccount's
@@ -46,7 +46,7 @@ export default function usePositionSizingSources() {
   // WHICH account sizes the trade. Only accountId != null is "specific" (C-1). The rest pick a sentence:
   // accounts failed (SWR keeps the last list when a re-poll fails, so the error decides only when none
   // are on hand, AccountSelector.jsx's own precedent), still loading, no accounts at all (whatever is
-  // stored: "All Accounts" of none is not a choice), All Accounts chosen, or the first pick not made yet
+  // stored: "All accounts" of none is not a choice), All accounts chosen, or the first pick not made yet
   // (pending, never "pick one").
   const list = Array.isArray(accounts) ? accounts : []
   let accountState = 'specific'

@@ -47,7 +47,8 @@ def test_THE_PINE_TURN_ships_with_the_line_naming_what_is_not_reproduced(pine_mo
     pine_model["answers"].append({"disposition": "script", "name": "B", "pine": FIRES_PINE, "reply": "Marks up bars."})
     r = _pine_turn()
     assert r["ok"] and "Not reproduced on this chart:" in r["reply"] and "not reproduced on an area plot" in r["reply"]
-    assert "fired 6 times" in r["reply"]                                    # the check's own line still rides
+    # (2026-12-23) the check's own count rides on the answer; the must-say line is the reply's one (`door_reply_lines`)
+    assert "fired 6 times" in r["verified"]["line"] and "fired 6 times" not in r["reply"]
 
 
 def test_THE_PINE_TURN_CONTROL_a_script_reproduced_whole_gets_no_such_line(pine_model):

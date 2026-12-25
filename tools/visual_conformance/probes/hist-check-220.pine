@@ -1,0 +1,33 @@
+//@version=6
+indicator("Hist Check 220", overlay = true)
+var t1 = table.new(position.top_right, 3, 2, border_width = 1)
+var t2 = table.new(position.middle_right, 3, 2, border_width = 1)
+var t3 = table.new(position.bottom_right, 3, 2, border_width = 1)
+var t4 = table.new(position.top_left, 3, 2, border_width = 1)
+var t5 = table.new(position.middle_left, 3, 3, border_width = 1)
+if barstate.islast
+    // M01
+    table.cell(t1, 0, 0, "head", bgcolor = color.blue)
+    table.merge_cells(t1, 0, 0, 1, 0)
+    table.cell(t1, 0, 0, "again")
+    table.cell(t1, 2, 0, "M01")
+    // M02
+    table.merge_cells(t2, 0, 0, 1, 0)
+    table.cell(t2, 0, 0, "after")
+    table.cell(t2, 2, 0, "M02")
+    // M03
+    table.cell(t3, 0, 0, "head")
+    table.merge_cells(t3, 0, 0, 1, 0)
+    table.cell(t3, 1, 0, "covered")
+    table.cell(t3, 2, 0, "M03")
+    // M04 (control)
+    table.cell(t4, 0, 0, "head", bgcolor = color.blue)
+    table.merge_cells(t4, 0, 0, 1, 0)
+    table.cell_set_text(t4, 0, 0, "set")
+    table.cell(t4, 2, 0, "M04")
+    // M05
+    table.cell(t5, 0, 0, "head", bgcolor = color.blue)
+    table.merge_cells(t5, 0, 0, 0, 1)
+    table.cell(t5, 0, 0, "again")
+    table.cell(t5, 1, 0, "M05")
+plot(close, "P01_close_CONTROL")

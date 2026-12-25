@@ -128,7 +128,7 @@ def _run_nightly(monkeypatch, stats):
     seen = []
     monkeypatch.setattr(chart_health_alerts, "emit", lambda key, sev, msg, meta=None: seen.append((key, sev, msg)) or True)
     monkeypatch.setattr(snapshot_builder, "run_build", lambda *a, **k: stats)
-    monkeypatch.setattr(distribution, "distributions", lambda: None)
+    monkeypatch.setattr(distribution, "distributions", lambda fresh=False: None)
     _nightly_job(monkeypatch)()
     return seen
 

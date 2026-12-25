@@ -1,0 +1,8 @@
+//@version=6
+indicator("Hist Check 366", overlay = true)
+// a name given the line in the main code, its past read, on every bar
+l = line.new(bar_index, close, bar_index + 1, close)
+if bar_index % 4 == 0
+    line.delete(l[1])
+plot(array.size(line.all), "a lines")
+line.new(bar_index, high, bar_index + 1, high)

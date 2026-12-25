@@ -448,9 +448,12 @@ def proven_mode(mode) -> str:
     return str(mode or "dry").strip().lower()
 
 
-def identity_ref(mode, liquid: Optional[Dict[str, int]]) -> bytes:
-    """The identity reference's bytes (sorted: the same inputs give the same bytes, so its sha never churns)."""
-    return json.dumps({"mode": proven_mode(mode), "liquid": liquid}, sort_keys=True).encode()
+def identity_ref(mode, liquid: Optional[Dict[str, int]], inputs: Optional[Dict[str, Optional[str]]] = None) -> bytes:
+    """The identity reference's bytes (sorted: the same inputs give the same bytes, so its sha never churns). `inputs`
+    (default identity.inputs_sha256()): the holder and keep files the PC's plan read, so the cloud writer applies the
+    proven plan only from the same ones."""
+    return json.dumps({"mode": proven_mode(mode), "liquid": liquid,
+                       "inputs": identity.inputs_sha256() if inputs is None else inputs}, sort_keys=True).encode()
 
 
 def liquid_symbols(raw_dir: Path, top: int = LIQUID_TOP, days: int = LIQUID_DAYS) -> Dict[str, int]:

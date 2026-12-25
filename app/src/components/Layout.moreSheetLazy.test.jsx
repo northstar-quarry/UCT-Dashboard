@@ -1,6 +1,7 @@
 // Lane BY (2026-12-23): the More sheet is a lazy door, off the Notebook's first open (docs/notebook/perf-budgets.json,
 // whose byte budget gates promotion). Rails: no source file imports MoreSheet statically (that would pull it back into
-// the entry), the touch shell warms it while idle, and More still opens it.
+// the entry), the shell runs no idle scheduler of its own (the idle warm is lib/idleWarm.js's one queue, lane SP), the
+// More tab's press warms it, and More still opens it.
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import process from 'node:process'
@@ -38,7 +39,7 @@ test('no source file imports MoreSheet statically (it would land back in the ent
     /(?:^|\n)\s*import\s[^;]*?from\s+['"][^'"]*\/MoreSheet(?:\.jsx)?['"]/.test(readFileSync(p, 'utf8')))
     .map((p) => relative(SRC, p))
   expect(offenders).toEqual([])
-  expect(readFileSync(join(SRC, 'components/Layout.jsx'), 'utf8')).toMatch(/lazyDoor\(\(\) => import\('\.\/mobile\/MoreSheet'\)\)/)
+  expect(readFileSync(join(SRC, 'components/mobile/moreSheetDoor.js'), 'utf8')).toMatch(/lazyDoor\(\(\) => import\('\.\/MoreSheet'\)\)/)
 })
 
 const real = window.matchMedia
@@ -52,7 +53,7 @@ const wide = (px) => {
 beforeEach(() => { globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => ({}) })); localStorage.clear() })
 afterEach(() => { window.matchMedia = real; window.requestIdleCallback = realRic })
 
-test('touch: the sheet is warmed while idle, and More opens it', async () => {
+test('touch: the shell schedules no idle warm of its own; the More press warms the sheet, and More opens it', async () => {
   wide(390)
   const idle = []
   window.requestIdleCallback = (fn) => { idle.push(fn); return idle.length }
@@ -61,14 +62,17 @@ test('touch: the sheet is warmed while idle, and More opens it', async () => {
       <Route path="*" element={<div>page</div>} />
     </Route></Routes></MemoryRouter></AuthContext.Provider>)
   expect(screen.queryByTestId('more-sheet')).toBeNull()
-  expect(idle.length).toBeGreaterThan(0)          // the warm waits for idle: nothing is fetched during first paint
-  expect(sheetLoaded.n).toBe(0)
   act(() => { idle.forEach((fn) => fn()) })
+  // long enough for a started import of the (mocked) sheet to land: a shell that warmed it here would show n = 1
+  await act(async () => { await new Promise((r) => setTimeout(r, 150)) })
+  expect(sheetLoaded.n).toBe(0)                   // nothing fetched by the shell itself: one idle queue (lib/idleWarm.js)
+  const more = document.querySelector('[data-tab="more"]')
+  act(() => { fireEvent.pointerDown(more) })       // the press, before the click
   await vi.waitFor(() => expect(sheetLoaded.n).toBe(1))
   await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
   // warmed: the first tap draws the sheet in the same commit, no fallback frame (lazyDoor resolves synchronously)
-  act(() => { fireEvent.click(document.querySelector('[data-tab="more"]')) })
+  act(() => { fireEvent.click(more) })
   expect(screen.getByTestId('more-sheet')).toBeTruthy()
-  act(() => { fireEvent.click(document.querySelector('[data-tab="more"]')) })
+  act(() => { fireEvent.click(more) })
   expect(screen.queryByTestId('more-sheet')).toBeNull()
 })

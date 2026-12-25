@@ -14,7 +14,7 @@ request thread), only while `CRYPTO_BARS_ENABLED` is on:
     its FMP pair by symbol AND name (`crypto_live.names_agree`, the rule the live stream uses;
     Bitcoin / Ether / Solana by their fixed coin ids); a coin with no pair is recorded with why
     (`unmatched()`). Exposed per matched pair: rank, market cap, 24h volume, 24h change, image URL,
-    CoinGecko id. The `TOP_N` (150) biggest MATCHED coins are preloaded (`crypto_preload`); all held
+    CoinGecko id. The `TOP_N` (250) biggest MATCHED coins are preloaded (`crypto_preload`); all held
     coins rank the search. (2026-12-05 live count: 91 of the top 150 coins and 129 of the top 250
     have an FMP pair, mostly stablecoins and tokenized funds missing; the 150th match is rank ~321,
     so one page could never fill 150.)
@@ -44,9 +44,13 @@ from typing import Dict, List, Optional, Set
 
 logger = logging.getLogger(__name__)
 
-#: How many of the biggest matched coins are preloaded.
-TOP_N = 150
-#: CoinGecko's largest page; `TOP_PAGES` of them are read (500 coins: enough for 150 matched).
+#: How many of the biggest matched coins are preloaded and recorded. ⭐ (2026-12-23, production) 250, from 150: EVERY coin
+#: on the coins board (201 that day). The 51 past the 150th opened in 284 ms (median), one in a second, one not at all,
+#: against 83-92 ms for the coins kept ready. What bounds it is bytes: `crypto_recorder.DAY_BYTES`.
+TOP_N = 250
+#: The health report names the coins ranked inside this that have no chart here.
+UNMATCHED_RANKS = 150
+#: CoinGecko's largest page; `TOP_PAGES` of them are read (500 coins: 201 of them matched on 2026-12-23).
 PER_PAGE = 250
 TOP_PAGES = 2
 #: The top list and the activity list are read again this often ...
@@ -349,7 +353,7 @@ def top_pairs(n: int = TOP_N) -> List[str]:
     return [r["pair"] for r in rows[:max(0, int(n))]]
 
 
-def unmatched(n: int = TOP_N) -> List[dict]:
+def unmatched(n: int = UNMATCHED_RANKS) -> List[dict]:
     return [u for u in mapping()["unmatched"] if u["rank"] <= n]
 
 

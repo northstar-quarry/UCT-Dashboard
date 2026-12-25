@@ -1,7 +1,7 @@
 /**
  * Per-stock detail page at /journal-2-0/position/:sym — Phase 3 of the
  * Robinhood-style Journal. RH section order: Header → Chart(+ranges) →
- * Your Position → About → Stats → News → Analyst Ratings → Earnings →
+ * Your position → About → Stats → News → Analyst ratings → Earnings →
  * History. Every section is null-safe: a missing feed hides the section.
  * Short Interest is intentionally omitted (no data source).
  */
@@ -10,6 +10,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import useSWR from 'swr'
 import CompanyLogo from '../../../../components/CompanyLogo'
 import UIcon from '../../../../components/ui/UIcon'
+import { useIsPhone } from '../../../../hooks/useBreakpoint'
 import CompareSymbolSearch from '../../../../components/CompareSymbolSearch'
 import useFundamentalSnapshot from '../../../../hooks/useFundamentalSnapshot'
 import useRealtimePrices from '../../../../hooks/useRealtimePrices'
@@ -84,7 +85,7 @@ export function combinePositions(rows) {
  * the given symbol. The thesis-trade link attaches to a RAW position id, but
  * combinePositions() above merges same-side rows into one display block and
  * keeps only the first row's id -- so a member who scaled into a side across
- * two "Add Position" calls (two distinct ids, possibly two distinct thesis
+ * two "Add position" calls (two distinct ids, possibly two distinct thesis
  * notes) would silently lose one link if the linked-notes lookup read off
  * the merged model instead of this.
  */
@@ -100,6 +101,7 @@ export function idsBySide(rows, sym) {
 }
 
 export default function PositionDetailPage() {
+  const onPhone = useIsPhone()
   const { sym: rawSym } = useParams()
   const sym = (rawSym || '').toUpperCase().trim()
   const navigate = useNavigate()
@@ -126,7 +128,7 @@ export default function PositionDetailPage() {
 
   // Resilience: when the live feed is quiet/down, fall back to the last daily
   // close from the bars we already fetched — a real price beats a permanent
-  // shimmer or an all-dash Your Position. No change % without a live snapshot.
+  // shimmer or an all-dash Your position. No change % without a live snapshot.
   const live = useMemo(() => {
     if (liveRaw?.price != null) return liveRaw
     const bars = barsData?.bars
@@ -137,7 +139,7 @@ export default function PositionDetailPage() {
   const { positions } = useJ2Positions()
   const { trades } = useJ2Trades()
   const { account: selectedAccount, accounts } = useJ2SelectedAccount()
-  // Same batch endpoint + hook PortfolioAttentionBanner uses on Open Positions
+  // Same batch endpoint + hook PortfolioAttentionBanner uses on Open positions
   // (Attention Signal Propagation V1) — reused verbatim, never a new
   // single-symbol call. Entry is simply absent for a symbol with no open
   // position (or while data hasn't loaded), which this page's existing
@@ -246,14 +248,14 @@ export default function PositionDetailPage() {
 
       <div className={styles.actionsRow}>
         <button type="button" className={styles.actionBtn} onClick={goToResearch}>
-          <UIcon name="book" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Full Research
+          <UIcon name="book" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Full Research
         </button>
         <button type="button" className={styles.actionBtn} onClick={goToAskAi}>
-          <UIcon name="sparkle" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Ask the UCT Agent
+          <UIcon name="sparkle" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Ask the UCT Agent
         </button>
         {!showCompare ? (
           <button type="button" className={styles.actionBtn} onClick={() => setShowCompare(true)}>
-            <UIcon name="columns" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compare
+            <UIcon name="columns" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compare
           </button>
         ) : (
           <CompareSymbolSearch sym={sym} onSymbolChange={goToCompare} />
@@ -263,7 +265,7 @@ export default function PositionDetailPage() {
       {attentionError && (
         <div className={styles.attentionCard} data-testid="position-attention-unavailable">
           <div className={styles.attentionHeader}>
-            <UIcon name="sparkle" size={12} />
+            <UIcon name="sparkle" size={12} gold={false} />
             <span>Attention</span>
           </div>
           <div className={styles.attentionNoFacts}>Could not check for updates</div>
@@ -275,7 +277,7 @@ export default function PositionDetailPage() {
           data-testid="position-attention"
         >
           <div className={styles.attentionHeader}>
-            <UIcon name="sparkle" size={12} />
+            <UIcon name="sparkle" size={12} gold={false} />
             <span>Attention</span>
             {attentionEntry.notable && (
               <span className={styles.attentionDot} title="Notable" aria-label={`${sym} notable`} />
@@ -328,7 +330,9 @@ export default function PositionDetailPage() {
               onTfChange={setTf}
               stored={null}
               tfCodes={TF_CODES}
-              stockChartProps={{ height: '100%', showDrawingTools: false }}
+              // The page names the symbol just above, and the big faded name lay over the candles. On a phone the averages
+              // and the range buttons covered them too.
+              stockChartProps={{ height: '100%', showDrawingTools: false, hideWatermark: true, hideLegend: onPhone, hideScaleToggle: onPhone, ...(onPhone ? { showRangeSelector: false } : {}) }}
             />
           </Suspense>
         </div>
@@ -336,7 +340,7 @@ export default function PositionDetailPage() {
 
       {positionModels.length > 0 && (
         <section className={styles.section} aria-label="Your position">
-          <h2 className={styles.sectionTitle}>Your Position</h2>
+          <h2 className={styles.sectionTitle}>Your position</h2>
           {positionModels.map((m) => (
             <div key={m.side}>
               <YourPositionGrid model={m} />

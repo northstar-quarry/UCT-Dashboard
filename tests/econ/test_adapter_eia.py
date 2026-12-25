@@ -189,6 +189,31 @@ def test_keyed_data_route_request_construction(monkeypatch):
     assert res.source_published_at is None
 
 
+def test_a_keyed_call_puts_no_name_of_ours_on_the_request_and_a_keyless_one_does(monkeypatch):
+    """The EIA's edge refuses every custom User-Agent on a keyed call (live 2026-12-23), so the library sends its own."""
+    monkeypatch.setenv("EIA_API_KEY", KEY)
+    http, t = _client(lambda req: _resp(V2))
+    for spec in (_spec("USCRUDEINV"), _spec_seriesid("USCRUDEINV")):
+        eia.EiaAdapter().fetch([spec], mode="history", http=http)
+    assert ["/seriesid/" in r.url for r in t.requests] == [False, True]
+    assert all("User-Agent" not in r.headers for r in t.requests)
+    monkeypatch.delenv("EIA_API_KEY")
+    http, t = _client(_keyless_route(CRUDE_HTML))
+    eia.EiaAdapter().fetch([_spec("USCRUDEINV")], mode="history", http=http)
+    assert t.requests and all(r.headers["User-Agent"].startswith("UCT-Intelligence") for r in t.requests)
+
+
+def test_natural_gas_storage_reads_the_keyed_series(monkeypatch):
+    monkeypatch.setenv("EIA_API_KEY", KEY)
+    rows = [{"period": p, "series": "NW2_EPG0_SWO_R48_BCF", "value": v, "units": "BCF"}
+            for p, v in (("2026-12-18", 3655), ("2026-12-11", 3756), ("2026-12-04", 3811))]
+    http, t = _client(lambda req: _resp({"response": {"total": 3, "frequency": "weekly", "data": rows}}))
+    [res] = eia.EiaAdapter().fetch([_spec("USNATGASSTOR")], mode="history", http=http)
+    assert urlsplit(t.requests[0].url).path == "/v2/seriesid/NG.NW2_EPG0_SWO_R48_BCF.W"
+    assert [(o.period_end, o.value) for o in res.observations] == [
+        ("2026-12-04", 3811.0), ("2026-12-11", 3756.0), ("2026-12-18", 3655.0)]
+
+
 def test_keyed_paging_by_offset(monkeypatch):
     monkeypatch.setenv("EIA_API_KEY", KEY)
     monkeypatch.setattr(eia, "V2_PAGE", 2)

@@ -48,7 +48,7 @@ describe('HistorySection -- symbol-scoped, never position_id-scoped (Seam 11)', 
     }
     const currentOpen = { id: 'p-current', side: 'Long', shares: 10, entryPrice: 100, entryDate: '2026-06-01' }
     render(<HistorySection trades={[priorLifecycleTrade]} positions={[currentOpen]} />)
-    expect(screen.getByText('OPEN')).toBeInTheDocument()
+    expect(screen.getByText('Open')).toBeInTheDocument()
     expect(screen.getByText(/80\.00.*85\.00/)).toBeInTheDocument()
   })
 })
@@ -73,7 +73,7 @@ describe('HistorySection -- unchanged behavior', () => {
   it('the OPEN row is never clickable', () => {
     const onRowAction = vi.fn()
     render(<HistorySection trades={[]} positions={[{ id: 'p1', side: 'Long', shares: 10, entryPrice: 100, entryDate: '2026-06-01' }]} onRowAction={onRowAction} />)
-    fireEvent.click(screen.getByText('OPEN'))
+    fireEvent.click(screen.getByText('Open'))
     expect(onRowAction).not.toHaveBeenCalled()
   })
 })

@@ -1,4 +1,4 @@
-"""One sentence -> a PLAN for the Screener's board: a whole screen, columns, a widget, or a formula to build.
+"""One sentence -> a PLAN for the Screener's board: a whole screen, columns, a widget, a whole board, or a formula to build.
 
 `nl_compile` turns English into FILTERS. A member who says "top 20 semis by RS, strongest first, show me short
 interest" has asked for filters, an order, a ranking and a column; one who says "now only tech" has asked for a change
@@ -21,6 +21,9 @@ values are the cached part of the prompt; the member's words, their screen and t
 
 SCREENS BY NAME. The page sends the names of the screens the member can open, never their rules. A plan about one of them
 says its name and only what is ADDED to it; the page, which holds the screen, puts the two together.
+
+A WHOLE BOARD is one list in the screen parts, the widgets about it, and up to two more lists. Where the widgets stand is
+the page's to work out, not the model's. A page that cannot make one (an older build) does not say `boards`, and gets none.
 """
 from __future__ import annotations
 
@@ -28,7 +31,9 @@ import difflib
 import json
 import os
 import time
+from datetime import date, datetime
 from typing import Any, Callable
+from zoneinfo import ZoneInfo
 
 from . import filters, grammar, logic, nl_compile, ranking, snapshot_db
 from .nl_compile import CompileError
@@ -39,10 +44,14 @@ CALL_TIMEOUT_S = 40.0
 TURN_S = 70.0
 MAX_COLUMNS = 30
 MAX_TICKERS = 200
-KINDS = ("screen", "columns", "widget", "formula", "cannot")
+KINDS = ("screen", "columns", "widget", "board", "formula", "cannot")
+#: a board made in one go: its widgets, and the lists beside its first one
+MAX_BOARD, MAX_MORE_LISTS = 8, 2
 #: what a widget can say about a field: the statistics of `analysis`
 STATS = ("count", "avg", "median", "share", "max", "min", "sum")
 MAX_MEASURES = 6
+#: how a list can draw its stocks ("same": nothing was said about it)
+ROWS = ("same", "list", "table", "charts")
 #: columns a table can show that are not filters: what each one is, for the model
 SHOW_ONLY = {"company": "Company name", "base_render": "Chart structure in words (its base)", "candle_label": "Today's candle pattern",
              "bar_character_label": "Today's bar in words", "prev_day_high": "Previous day's high", "prev_day_low": "Previous day's low",
@@ -67,14 +76,18 @@ SYSTEM = """You plan one change to a stock trader's screener board from one sent
 
 KINDS
 - screen: a list of stocks. Rules, order, ranking, columns, or a change to the open screen.
-- columns: only "show me X as well" for the open screen's table. Put the fields in columns.
+- columns: only how the open screen's list is shown, its stocks unchanged: "show me X as well" (put the fields in columns), "show them as charts" (rows), "what was on it last Friday" (day).
 - widget: the person asks for a thing on the board (a chart, a breakdown, news, a number). widget is one key from the WIDGETS list in the message. fields are the fields it groups by, spreads, plots, sizes or colors by, in the order its description names them. measures are the numbers it works out, each a stat and its field: avg, median, max, min or sum of a number, share of a yes/no field (the percent of stocks where it is true), count with an empty field. Fill the screen parts too only if they describe a set of stocks of its own; a widget about the open screen leaves them empty.
+- board: the person asks for a whole board (a page, a layout, a workspace), or for several things to look at together: "a biotech board with the strongest stocks, a heat map, a chart and news". board holds its widgets, two to eight, the most important first. Each has a key from the WIDGETS list and the fields, measures, past_days and changes a widget has, empty where they do not apply. The screen parts hold the board's list, the stocks its widgets are about: fill them whenever the request describes stocks, and leave them empty only when the board is about the open screen, a named one, or no list at all. When the person wants different sets of stocks side by side, the others go in more_lists, and a widget's of_list says which it is about: 1 for the board's list, 2 for the first of more_lists. Every list is read in a list widget of its own. If the person names no widgets, choose four or five that suit what they are doing. name is the name of the board, and list_name the name of its own list.
 - formula: the request needs something no field holds: events in order ("crossed the 50-day, then a volume dry-up within 10 days"), a lookback no field has, or a calculation of their own. Put the request in formula as one precise sentence. Never approximate it with a field that means something else.
 - cannot: it is not about finding, ranking, showing or charting stocks. Say so in say.
 
 THE OPEN SCREEN
 - If the request changes or narrows it ("now only tech", "drop the price rule", "sort by volume"), set from_open true and return the WHOLE new screen: every rule it should have afterwards, its order, ranking and columns, with only what was asked changed.
 - Otherwise set from_open false and leave the open screen out of it.
+
+THE BOARD PLAN
+- If the message has a BOARD PLAN, the person is reading that plan now, and the open screen is its list. A change to it ("add news", "only above the 50-day", "drop the heat map") is kind board again with the WHOLE board it should be afterwards: every widget and every list, only what was asked changed. Set from_open true when its own list stays or is narrowed; if that list stays exactly as it is, leave the screen parts empty.
 
 THE NAMED SCREENS
 - screens: names from the SCREENS list that the request is about, spelled exactly, or empty. "Every stock" is the whole market. Only ones the person means: "gap movers" means the screen of that name, "stocks gapping up" describes stocks and is rules.
@@ -84,13 +97,17 @@ THE NAMED SCREENS
 
 THE PARTS OF A SCREEN
 - name: two to five words a trader would use for it, sentence case. No quotes.
-- criteria: the rules in the LANGUAGE below, or empty.
+- criteria: the rules in the LANGUAGE below, or empty. "The strongest", "leaders" or "the best" ones, with no number and no count said, are RS Rank at least 80, ordered by RS Rank.
 - sort_key and sort_dir: the field the list is ordered by. Choose the one the request is about. Empty keeps the order.
 - rank and top_n: "the top 20 by X" is rank [X] with top_n 20. Several fields make a score: weight them, and set lower_is_better where less is better. Otherwise rank is empty and top_n is 0.
-- pool: "uct" for liquid tradeable stocks only, "all" for the whole market, "default" when the request does not say.
+- pool: "uct" for liquid tradeable stocks only, "all" for the whole market, "default" when the request does not say. A board's list of leaders or of a trading setup is "uct" unless the person says otherwise.
 - tickers: symbols the person named, to search only among them. lists: names of the person's own watchlists they mentioned, as written. "flagged" is one of them.
 - columns: fields worth reading beside each stock for this request, at most eight, or empty. The symbol is always shown. Always include fields the person asked to see.
-- as_table: true only when the person asked to see particular numbers beside the stocks, or for a table.
+- rows: "table" only when the person asked to see particular numbers beside the stocks, or for a table; "charts" only when they asked to see the stocks as charts, a small one for each; "list" only when they asked to go back to a plain list; otherwise "same".
+- day: YYYY-MM-DD, only when the person asks which stocks were on a list on ONE past day ("what did this find on December 1"), worked out from TODAY. Otherwise empty. "Today" and "now" are empty. A rule about the past ("up 20% in a month") is a rule, not a day.
+- past_days: only for the widget about a screen's past days (how many stocks it found each day, which were new): how many trading days back, 21 for a month, 63 for three months, 126 for six, 252 for a year, 63 when the request does not say. Otherwise 0.
+- changes: true only when that widget is asked which stocks were new or gone each day, not how many were found.
+- board, list_name and more_lists: only for kind board, otherwise empty. list_name says which stocks the board's own list holds, two to five words ("Pullbacks to the 21-day"), never the board's name again. A list in more_lists has a name, and either screen (a name from the SCREENS list, spelled exactly) or criteria, with the field it is ordered by and top_n when it keeps only the best few.
 - notes: one short plain sentence for each threshold or reading you chose yourself, and for anything you left out. Empty when you chose nothing.
 - say: only for cannot. One sentence.
 
@@ -98,10 +115,32 @@ RULES
 - Use ONLY field keys and list values from the tables, spelled exactly. For a list field write the value in quotes.
 - Two limits on one field are one rule: `field between A and B`. To leave values out write `field not in ["A"]`.
 - Prefer a conventional threshold over asking. Do not add rules the request does not imply.
+- "Stocks" are companies, as on the site's own screens: a new set of stocks gets `security_type not in ["ETF"]`. Not when the request is about funds, ETFs or an index, names tickers, a list or a named screen, or changes the open screen. It needs no note.
 - Leave a part empty ("", [], 0, false) when it does not apply.
 
 LANGUAGE
 """ + _LANGUAGE + "\n"
+
+#: what one widget is set to, alone or as one of a board's
+_WIDGET = {
+    "widget": {"type": "string"},
+    "fields": {"type": "array", "items": {"type": "string"}},
+    "measures": {"type": "array", "items": {
+        "type": "object", "additionalProperties": False,
+        "properties": {"stat": {"type": "string", "enum": list(STATS)}, "field": {"type": "string"}}, "required": ["stat", "field"]}},
+    "past_days": {"type": "integer"},
+    "changes": {"type": "boolean"},
+}
+#: a second list beside a board's own: a named screen, or rules
+_LIST = {
+    "name": {"type": "string"}, "screen": {"type": "string"}, "criteria": {"type": "string"},
+    "sort_key": {"type": "string"}, "sort_dir": {"type": "string", "enum": ["desc", "asc"]}, "top_n": {"type": "integer"},
+}
+
+
+def _all(parts: dict) -> dict:
+    return {"type": "object", "additionalProperties": False, "properties": parts, "required": list(parts)}
+
 
 _TOOL = {
     "name": TOOL_NAME,
@@ -125,12 +164,12 @@ _TOOL = {
             "tickers": {"type": "array", "items": {"type": "string"}},
             "lists": {"type": "array", "items": {"type": "string"}},
             "columns": {"type": "array", "items": {"type": "string"}},
-            "as_table": {"type": "boolean"},
-            "widget": {"type": "string"},
-            "fields": {"type": "array", "items": {"type": "string"}},
-            "measures": {"type": "array", "items": {
-                "type": "object", "additionalProperties": False,
-                "properties": {"stat": {"type": "string", "enum": list(STATS)}, "field": {"type": "string"}}, "required": ["stat", "field"]}},
+            "rows": {"type": "string", "enum": list(ROWS)},
+            "day": {"type": "string"},
+            **_WIDGET,
+            "list_name": {"type": "string"},
+            "board": {"type": "array", "items": _all({**_WIDGET, "of_list": {"type": "integer"}})},
+            "more_lists": {"type": "array", "items": _all(_LIST)},
             "screens": {"type": "array", "items": {"type": "string"}},
             "formula": {"type": "string"},
             "notes": {"type": "array", "items": {"type": "string"}},
@@ -164,7 +203,7 @@ def tables() -> str:
     for f in filters.field_catalog():
         if f.get("agent_omit"):
             continue
-        lines.append(f"{f['key']} | {f['label']} | {f['type']}" + (f" | {f['unit']}" if f.get("unit") else ""))
+        lines.append(f"{f['key']} | {f['label']} | {f['type']}" + (f" | {f['unit']}" if f.get("unit") else "") + nl_compile.about(f["key"]))
     lines += ["", "COLUMNS THAT ARE NOT RULES (for columns only)"] + [f"{k} | {v}" for k, v in SHOW_ONLY.items()]
     lines += ["", "VALUES OF THE LIST FIELDS"]
     for key, values in vocab.items():
@@ -243,7 +282,18 @@ def _split_open(screen: dict) -> tuple[str, list[dict], dict | None]:
     return " and ".join(said), kept, tree or None
 
 
-def _message(text: str, screen: dict | None, widgets: list[dict], screens: list[str]) -> str:
+def _board_text(board: dict) -> str:
+    """The board plan the member is reading, in the words the model answers in."""
+    more = []
+    for s in board.get("more") or []:
+        rank, sort = s.get("rank") or {}, s.get("sort") or {}
+        by = (rank.get("criteria") or [{}])[0]
+        more.append({"name": s.get("name") or "", "criteria": _split_open(s)[0], "sort_key": by.get("key") or sort.get("key") or "",
+                     "sort_dir": ("asc" if by.get("ascending") else "desc") if by.get("key") else sort.get("dir") or "desc", "top_n": rank.get("top_n") or 0})
+    return "BOARD PLAN\n" + json.dumps({"name": board.get("name") or "", "board": board.get("widgets") or [], "more_lists": more})
+
+
+def _message(text: str, screen: dict | None, widgets: list[dict], screens: list[str], board: dict | None = None) -> str:
     parts = []
     if screen:
         rules, kept, tree = _split_open(screen)
@@ -255,10 +305,13 @@ def _message(text: str, screen: dict | None, widgets: list[dict], screens: list[
             "top_n": rank.get("top_n") or 0, "pool": pool or "default", "columns": screen.get("columns") or [],
         }) + ("\nIt also has parts you cannot see (one of the person's own lists, scans or calculations). They stay when from_open is true."
               if kept or tree else ""))
+    if board:
+        parts.append(_board_text(board))
     if widgets:
         parts.append("WIDGETS (key | name | what it shows)\n" + "\n".join(f"{w['type']} | {w['name']} | {w['about']}" for w in widgets))
     if screens:
         parts.append("SCREENS (names)\n" + "\n".join(screens))
+    parts.append(f"TODAY\n{_today():%A, %Y-%m-%d}")
     return "\n\n".join(parts + [f"REQUEST\n{text}"])
 
 
@@ -325,6 +378,40 @@ def _measure(m: dict, problems: list[str]) -> dict:
     return {"stat": stat, "field": key}
 
 
+def _set_to(raw: dict, widgets: list[dict], problems: list[str]) -> dict:
+    """One widget and what it is set to: a key the page offered, fields that exist, figures that can be worked out."""
+    out = {"widget": str(raw.get("widget") or "").strip(), "fields": [str(k).strip() for k in raw.get("fields") or [] if str(k).strip()][:4]}
+    if out["widget"] not in {w["type"] for w in widgets}:
+        problems.append(f"'{out['widget']}' is not one of the WIDGETS")
+    problems += [f"'{k}' is not a field{_near(k, list(filters.FILTERS))}" for k in out["fields"] if k not in filters.FILTERS]
+    out.update(past_days=max(0, int(raw.get("past_days") or 0)), changes=bool(raw.get("changes")))
+    return {**out, "measures": [_measure(m, problems) for m in (raw.get("measures") or [])[:MAX_MEASURES]]}
+
+
+def _board(raw: dict, widgets: list[dict], screens: list[str] | None, user_id, problems: list[str], screen: dict | None = None) -> dict:
+    """{"board": its widgets, each with the number of the list it is about, "more": the lists beside its own, each a plan}."""
+    more = []
+    # Lists side by side are searched among the same stocks: one of rules takes the pool of the board's own.
+    pool = raw.get("pool") if raw.get("pool") in ("all", "uct") else next(
+        (f.get("value") for f in (screen or {}).get("filters") or [] if raw.get("from_open") and f.get("key") == "universe"), "default")
+    for i, one in enumerate((raw.get("more_lists") or [])[:MAX_MORE_LISTS], 2):
+        best = int(one.get("top_n") or 0) if one.get("sort_key") else 0
+        rank = [{"key": one["sort_key"], "weight": 1, "lower_is_better": one.get("sort_dir") == "asc"}] if best > 0 else []
+        sub, wrong = check({"kind": "screen", **{k: one.get(k) for k in ("name", "criteria", "sort_key", "sort_dir")}, "rank": rank, "top_n": best,
+                            "pool": "default" if one.get("screen") else pool, "screens": [one["screen"]] if one.get("screen") else []}, screen=None, widgets=[], screens=screens, user_id=user_id)
+        problems += [f"list {i}: {w}" for w in wrong]
+        more.append(sub)
+    items = []
+    for one in (raw.get("board") or [])[:MAX_BOARD]:
+        at = int(one.get("of_list") or 1)
+        if not 1 <= at <= 1 + len(more):
+            problems.append(f"'{one.get('widget')}' is about list {at}, and the board has {1 + len(more)}")
+        items.append({**_set_to(one, widgets, problems), "of_list": at})
+    if not items:
+        problems.append("board is empty: it needs its widgets")
+    return {"board": items, "more": more}
+
+
 def _named(names: list[str], known: list[str], problems: list[str]) -> list[str]:
     by_name = {k.strip().lower(): k for k in reversed(known)}
     out = []
@@ -337,7 +424,29 @@ def _named(names: list[str], known: list[str], problems: list[str]) -> list[str]
     return out[:2]
 
 
-def check(raw: dict, *, screen: dict | None, widgets: list[dict], screens: list[str] | None = None, user_id=None) -> tuple[dict, list[str]]:
+def _today() -> date:
+    return datetime.now(ZoneInfo("America/New_York")).date()
+
+
+def _past_day(said: str, problems: list[str]) -> str | None:
+    """The past day a list is asked for. Today's list is the plain one."""
+    from . import asof_scan
+    if not said:
+        return None
+    try:
+        ymd, today = asof_scan.ymd_int(said), asof_scan.ymd_int(_today().isoformat())
+    except ValueError:
+        problems.append(f"day '{said[:20]}' is not a date like 2026-12-01")
+        return None
+    if ymd == today:
+        return None
+    if ymd > today or ymd < asof_scan.EARLIEST_YMD:
+        problems.append(f"day must be a past day, from {asof_scan.ymd_text(asof_scan.EARLIEST_YMD)} on")
+        return None
+    return asof_scan.ymd_text(ymd)
+
+
+def check(raw: dict, *, screen: dict | None, widgets: list[dict], screens: list[str] | None = None, user_id=None, boards: bool = False) -> tuple[dict, list[str]]:
     """The model's plan -> (what the page places, what is wrong with it). `problems` empty = every part runs."""
     problems: list[str] = []
     text = lambda k: str(raw.get(k) or "").strip()      # noqa: E731
@@ -351,6 +460,9 @@ def check(raw: dict, *, screen: dict | None, widgets: list[dict], screens: list[
     if kind == "formula":
         return {**plan, "formula": text("formula")[:600]}, [] if text("formula") else ["formula is empty"]
 
+    if kind == "board" and not boards:
+        return plan, ["a whole board cannot be made on this page: send the one screen or widget the request is most about, and say in notes what was left out"]
+
     columns = []
     for key in many("columns"):
         if key == "ticker":
@@ -360,16 +472,14 @@ def check(raw: dict, *, screen: dict | None, widgets: list[dict], screens: list[
             problems.append(f"'{key}' is not a column{_near(key, [*filters.FILTERS, *SHOW_ONLY])}")
         elif col not in columns:
             columns.append(col)
-    plan.update(columns=columns[:MAX_COLUMNS], as_table=bool(raw.get("as_table") and columns))
+    rows = raw.get("rows") if raw.get("rows") in ("list", "charts") or (raw.get("rows") == "table" and columns) else None
+    plan.update(columns=columns[:MAX_COLUMNS], rows=rows, day=_past_day(text("day"), problems) if kind not in ("widget", "board") else None)
     if kind == "columns":
-        return plan, problems or ([] if columns else ["columns is empty"])
+        return plan, problems or ([] if columns or rows or plan["day"] else ["columns, rows and day are all empty"])
     if kind == "widget":
-        plan["widget"] = text("widget")
-        if plan["widget"] not in {w["type"] for w in widgets}:
-            problems.append(f"'{plan['widget']}' is not one of the WIDGETS")
-        plan["fields"] = many("fields")[:4]
-        problems += [f"'{k}' is not a field{_near(k, list(filters.FILTERS))}" for k in plan["fields"] if k not in filters.FILTERS]
-        plan["measures"] = [_measure(m, problems) for m in (raw.get("measures") or [])[:MAX_MEASURES]]
+        plan.update(_set_to(raw, widgets, problems))
+    if kind == "board":
+        plan.update(_board(raw, widgets, screens, user_id, problems, screen), list_name=text("list_name").strip('"')[:60])
     named = plan["screens"] = _named(many("screens"), screens or [], problems)
 
     # Built on a screen of another name, it is not a change to the open one.
@@ -383,6 +493,8 @@ def check(raw: dict, *, screen: dict | None, widgets: list[dict], screens: list[
         try:
             said_tree = grammar.parse(text("criteria"))
             logic.validate(said_tree)
+            if not from_open:  # a member's own rule on the open screen stays as they wrote it
+                nl_compile.check_sides(said_tree)
             tree = settle_values(said_tree, problems)
         except ValueError as e:
             problems.append(f"criteria: {e}")
@@ -431,7 +543,10 @@ def check(raw: dict, *, screen: dict | None, widgets: list[dict], screens: list[
     has_screen = bool(tree or rank or sort or [f for f in flat if f["key"] != "universe"])
     if kind == "screen" and not has_screen and not (from_open or named or pool in ("all", "uct")):
         problems.append("a screen needs at least one rule, ranking, order, ticker or list")
-    if kind == "screen" or (text("criteria") or rank or tickers or lists):
+    asked_for = bool(text("criteria") or rank or tickers or lists)
+    if kind == "board" and from_open and not asked_for:
+        plan["from_open"] = True                        # its list stays as it is, and the page has it
+    elif kind == "screen" or asked_for or (kind == "board" and has_screen):
         plan.update(spec=spec, rules=rules, lists=lists, from_open=from_open, kept=bool(kept or kept_tree))
     return plan, problems
 
@@ -455,7 +570,7 @@ def _call(messages: list[dict]) -> dict:
 
 
 def create(text: str, *, screen: dict | None = None, widgets: list[dict] | None = None, screens: list[str] | None = None, user_id=None,
-           caller: Callable[[list[dict]], dict] | None = None) -> dict[str, Any]:
+           boards: bool = False, board: dict | None = None, caller: Callable[[list[dict]], dict] | None = None) -> dict[str, Any]:
     """The sentence -> a plan (see `check`). Raises CompileError with a sentence for the member. Does not meter."""
     text = (text or "").strip()
     if not text:
@@ -463,9 +578,9 @@ def create(text: str, *, screen: dict | None = None, widgets: list[dict] | None 
     if len(text) > nl_compile.MAX_ENGLISH:
         raise CompileError(f"Keep it under {nl_compile.MAX_ENGLISH} characters.")
     caller, widgets = caller or _call, widgets or []
-    messages = [{"role": "user", "content": _message(text, screen, widgets, screens or [])}]
+    messages = [{"role": "user", "content": _message(text, screen, widgets, screens or [], board if boards else None)}]
     out = caller(messages)
-    plan, problems = check(out["input"], screen=screen, widgets=widgets, screens=screens, user_id=user_id)
+    plan, problems = check(out["input"], screen=screen, widgets=widgets, screens=screens, user_id=user_id, boards=boards)
     if problems:
         messages = messages + [
             {"role": "assistant", "content": [{"type": "tool_use", "id": out["id"], "name": TOOL_NAME, "input": out["input"]}]},
@@ -473,7 +588,7 @@ def create(text: str, *, screen: dict | None = None, widgets: list[dict] | None 
                                           "content": "The screener refused this plan:\n- " + "\n- ".join(problems)
                                                      + "\nSend the whole plan again, corrected."}]}]
         out = caller(messages)
-        plan, problems = check(out["input"], screen=screen, widgets=widgets, screens=screens, user_id=user_id)
+        plan, problems = check(out["input"], screen=screen, widgets=widgets, screens=screens, user_id=user_id, boards=boards)
         if problems:
             raise CompileError(f"That could not be turned into something the Screener can run ({problems[0]}). Try saying it another way.")
     return plan

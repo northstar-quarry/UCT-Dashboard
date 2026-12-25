@@ -3,7 +3,7 @@
     catalysts_history(db_path, ...)          catalysts.db keeps every day
     vision_history(db_path, ...)             pattern_verdicts, per ET day judged (earlier REPLACEd verdicts are gone)
     detections_retention(db_path, ...)       pattern_detections still inside the 120-day retention, per ET day detected
-    x_posts(handles, since, until, ...)      the official accounts' posts via the paid TwitterAPI.io search
+    x_posts(handles, since, until, ...)      the official accounts' posts via the paid SocialData search
 
 Every function DEFAULTS TO A DRY RUN: it reads (read-only), sizes what it would
 write and returns the plan with its cost; it writes nothing. Each takes an

@@ -1,5 +1,5 @@
 /**
- * Add Option Strategy modal.
+ * Add option strategy modal.
  *
  * Two-step flow:
  *   1. Pick strategy template (icon grid)
@@ -177,7 +177,7 @@ export default function AddOptionStrategyModal({
       <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className={styles.header}>
           <h2 id={titleId} className={styles.title}>
-            {step === 1 ? 'New Option Strategy' : `New ${prettyStrategyType(templateKey)}`}
+            {step === 1 ? 'New Option Strategy' : `New ${prettyStrategyType(templateKey).replace(/^./, c => c.toLowerCase())}`}
           </h2>
           <button type="button" className={styles.xBtn} onClick={onClose} aria-label="Close">×</button>
         </div>
@@ -239,7 +239,7 @@ export default function AddOptionStrategyModal({
 
               <div className={styles.grid2}>
                 <label className={styles.field}>
-                  <span className={styles.fieldLabel}>Entry Date *</span>
+                  <span className={styles.fieldLabel}>Entry date *</span>
                   <input
                     type="date"
                     value={entryDate}
@@ -397,7 +397,7 @@ function LegsEditor({ legs, onChange, onAdd, onRemove, strategyType }) {
         <span className={styles.legsTitle}>Legs</span>
         {strategyType !== 'custom' && strategyType !== 'calendar' && strategyType !== 'diagonal' && (
           <span className={styles.legsHint}>
-            Template-seeded — fill strike, exp, qty, price.
+            Filled in from the template. Add each strike, expiration and price.
           </span>
         )}
         <button
@@ -495,7 +495,7 @@ function LegsEditor({ legs, onChange, onAdd, onRemove, strategyType }) {
                   disabled={legs.length <= 1}
                   aria-label={`Remove leg ${i + 1}`}
                 >
-                  <UIcon name="x" size={13} />
+                  <UIcon name="x" size={13} gold={false} />
                 </button>
               </td>
             </tr>
@@ -508,8 +508,8 @@ function LegsEditor({ legs, onChange, onAdd, onRemove, strategyType }) {
 
 function LiveCalc({ netEntry, creditDebit, maxRisk, dte, fees }) {
   const entryLabel =
-    creditDebit === 'credit' ? 'Net Credit' :
-    creditDebit === 'debit'  ? 'Net Debit'  : 'Net Entry'
+    creditDebit === 'credit' ? 'Net credit' :
+    creditDebit === 'debit'  ? 'Net debit'  : 'Net Entry'
   // No sign prefix — the label tells direction. Tone reserved for P&L.
   return (
     <div className={styles.liveCalc}>
@@ -522,7 +522,7 @@ function LiveCalc({ netEntry, creditDebit, maxRisk, dte, fees }) {
         value={money(fees || 0)}
       />
       <Cell isPrivate
-        label="Max Risk"
+        label="Max risk"
         value={maxRisk == null ? '—' : money(maxRisk)}
         warn={maxRisk == null}
         warnTitle={maxRisk == null ? 'Undefined (naked short / custom)' : undefined}

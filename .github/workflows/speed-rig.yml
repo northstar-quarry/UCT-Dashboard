@@ -419,8 +419,11 @@ jobs:
         with:
           fetch-depth: 1
           sparse-checkout-cone-mode: false
+          # whoami.py signs in through the one synthetic sign-in, which always signs out
           sparse-checkout: |
             scripts/proofs/speed-rig/
+            tools/__init__.py
+            tools/synthetic_session.py
       - uses: actions/download-artifact@v4
         with:
           name: speed-rig-plan

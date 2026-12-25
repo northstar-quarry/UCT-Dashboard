@@ -26,6 +26,7 @@ import TradesTable, { buildTradesColumns } from '../components/TradesTable'
 import ColumnsPicker from '../components/ColumnsPicker'
 import ScopeBar, { ExportMenu } from '../components/scope/ScopeBar'
 import AddTradeModal from '../components/AddTradeModal'
+import OutOfCard from '../components/OutOfCard'
 import DeleteAllModal from '../components/DeleteAllModal'
 import ImportCsvModal from '../components/ImportCsvModal'
 import Toast from '../components/Toast'
@@ -423,16 +424,16 @@ export default function TradeJournalTab({ settings }) {
               className="btn btn-ghost"
               onClick={() => setImportOpen(true)}
             >
-              <UIcon name="plus" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Import CSV
+              <UIcon name="plus" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Import CSV
             </button>
           )}
           {showShares && (
             <button
               type="button"
-              className="btn btn-primary"
+              className={`btn btn-primary ${styles.addTrade}`}
               onClick={() => setAddOpen(true)}
             >
-              <UIcon name="plus" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Add trade
+              <UIcon name="plus" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Add trade
             </button>
           )}
         </div>
@@ -497,6 +498,7 @@ export default function TradeJournalTab({ settings }) {
       )}
 
 
+      <OutOfCard>
       {addOpen && (
         <AddTradeModal
           settings={settings}
@@ -541,6 +543,7 @@ export default function TradeJournalTab({ settings }) {
         accountId={selectedAccountId}
         onClose={() => setDrawerTrade(null)}
       />
+      </OutOfCard>
     </div>
   )
 }

@@ -91,11 +91,18 @@ on:
         type: choice
         options: [slow, normal, slow-soft]
         default: slow
+      mix:
+        description: "the switches timed: core = /charts clicks, arrows, typed tickers, timeframe presses (every A/B before 2026-12-24; comparable with them); all = core plus the range board's range presets and go-to-date jumps (graded as their own trigger rows; 8 pairs or more; its noise is its own A/A's)"
+        required: false
+        type: choice
+        options: [core, all]
+        default: core
   pull_request:
     paths:
       - 'scripts/proofs/switch-rig/**'
       - '.github/workflows/rig-ab.yml'
       - 'tests/test_switch_rig_scrub.py'
+      - 'app/src/lib/marketClock/market_calendar.json'
 
 concurrency:
   group: rig-ab-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('tag-{0}', inputs.tag) }}
@@ -128,6 +135,7 @@ jobs:
             tools/secret_scrub.py
             scripts/proofs/speed-rig/
             tests/test_switch_rig_scrub.py
+            app/src/lib/marketClock/market_calendar.json
             .github/workflows/rig-ab.yml
       - uses: actions/setup-node@v4
         with:
@@ -144,6 +152,7 @@ jobs:
           for f in sweep.mjs isolate.mjs signout.mjs lib.mjs pace.mjs; do node --check "scripts/proofs/switch-rig/$f"; done
           node --check scripts/proofs/switch-rig/page-probe.js
           node scripts/proofs/switch-rig/isolate.mjs --self-check
+          node scripts/proofs/switch-rig/lib.mjs --self-check
           python3 -m pip install --quiet pytest pyyaml
           python3 -m pytest -q tests/test_switch_rig_scrub.py
 
@@ -151,7 +160,7 @@ jobs:
     name: plan the A/B
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10   # (the self-checks: verdict.py alone takes ~1.5 min on a runner since the other triggers)
     outputs:
       base_sha: ${{ steps.plan.outputs.base_sha }}
       cand_sha: ${{ steps.plan.outputs.cand_sha }}
@@ -161,6 +170,7 @@ jobs:
       minutes: ${{ steps.plan.outputs.minutes }}
       seed: ${{ steps.plan.outputs.seed }}
       device: ${{ steps.plan.outputs.device }}
+      mix: ${{ steps.plan.outputs.mix }}
       tag: ${{ steps.plan.outputs.tag }}
       timeout: ${{ steps.plan.outputs.timeout }}
     steps:
@@ -282,6 +292,7 @@ jobs:
             scripts/proofs/switch-rig/
             tools/secret_scrub.py
             scripts/proofs/speed-rig/
+            app/src/lib/marketClock/market_calendar.json
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -340,10 +351,11 @@ jobs:
           MINUTES: ${{ needs.plan.outputs.minutes }}
           SEED: ${{ needs.plan.outputs.seed }}
           DEVICE: ${{ needs.plan.outputs.device }}
+          MIX: ${{ needs.plan.outputs.mix }}
           AA: ${{ needs.plan.outputs.aa }}
         run: |
           set +e -uo pipefail
-          extra=()
+          extra=(--mix "$MIX")
           [ "$AA" = "true" ] && extra+=(--aa)
           python3 scripts/proofs/switch-rig/pair.py --pair "$PAIR" --base-dist "$RUNNER_TEMP/dist-base" --cand-dist "$RUNNER_TEMP/dist-cand" \
             --raw "$RUNNER_TEMP/rig-raw" --out "$RUNNER_TEMP/rig-export" --minutes "$MINUTES" --seed "$SEED" --device "$DEVICE" \

@@ -29,7 +29,6 @@ import { mergeChartSettings } from '../../chartDefaults'
 import { createFakeChart } from './fakeChart'
 import { enterMemberDoor, toProductBars, HARNESS_DEF_ID } from './vendorHarness/ourSide'
 import { objectRenderDropsFor, resetObjectRenderDrops } from '../objectRenderNotice'
-import { MERGED_HEAD_REWRITE_SENTENCE } from '../objectCells'
 import { NOT_SHOWN, notShownSentence, withRenderDrops, STOPPED_KEY, plainStopReason, stoppedRunSentence, runtimeWithheldWhy } from '../ast/objectLoss'
 import { runtimeColumnsFor } from '../runtime/runtimeColumns'
 import { __permitRuntimePaneForTests } from '../runtimePaneGate'
@@ -231,12 +230,11 @@ describe('⭐⭐ OZ — the RUNTIME lane says why a family it withheld is shown 
     m.binder.teardown()
   })
 
-  it('⭐ a merged-head rewrite says the same sentence the host lane says', () => {
+  it('⭐ a merged head written again is drawn, and nothing is said about it (engine 145)', () => {
     const m = mount(RT_MERGED, { fromListing: true })
     expect(m.def.compute.objects).toBe(true)
-    expect(m.last.tables).toEqual([])
-    expect(objectRenderDropsFor(m.id).why).toEqual({ table: MERGED_HEAD_REWRITE_SENTENCE })
-    expect(m.text).toContain(MERGED_HEAD_REWRITE_SENTENCE)
+    expect(m.last.tables.length).toBe(1)
+    expect(m.text).not.toContain('not shown')
     m.binder.teardown()
   })
 
@@ -251,12 +249,14 @@ describe('⭐⭐ OZ — the RUNTIME lane says why a family it withheld is shown 
 })
 
 describe("⭐⭐ OZ r1 — the runtime store's own reasons, each in its own plain words", () => {
-  it('⭐ the collector reaching a label held in a list', () => {
+  // ENGINE 149 (`hist-check-269`): a list spares nothing, so there is nothing to hold back or to say
+  it('⭐ the collector reaching a label held in a list: the newest are drawn, and no note', () => {
     const m = mount(RT_COLLECTOR, { fromListing: true })
     expect(m.def.compute.objects).toBe(true)
-    expect(m.last.labels).toEqual([])
-    expect(objectRenderDropsFor(m.id).why).toEqual({ label: COLLECTOR_LABEL })
-    expect(m.text).toContain(COLLECTOR_LABEL)
+    expect(m.last.labels.length).toBeGreaterThan(0)
+    expect(m.last.labels.length).toBeLessThanOrEqual(6)   // the limit of 1, and the five TradingView lets it pass by
+    expect((objectRenderDropsFor(m.id) || {}).why?.label).toBeUndefined()
+    expect(m.text || '').not.toContain(COLLECTOR_LABEL)
     m.binder.teardown()
   })
 })

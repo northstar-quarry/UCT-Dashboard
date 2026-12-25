@@ -275,6 +275,21 @@ export function holdersByOwnership(own, limit = 10) {
   return rows.filter(r => r.ownership != null).sort((a, b) => b.ownership - a.ownership).slice(0, limit)
 }
 
+// Said in a sentence, so under a million the whole count is written out: the tiers of SHARES_TIERS without its K.
+const SPOKEN_SHARES_TIERS = SHARES_TIERS.filter((t) => t.at >= 1e6)
+const inShares = (v) => (v >= 1e6 ? formatCompact(v, { tiers: SPOKEN_SHARES_TIERS }) : Math.round(v).toLocaleString('en-US'))
+
+/**
+ * When the vendor's percent is measured on another share count than the one printed on this page, both figures in one sentence;
+ * else null. SPCX read 66.27% beside 3.89B shares held and 13.17B outstanding (29.5%): a company with several share classes.
+ */
+export function shareBaseNote(pct, held, outstanding) {
+  if (!(pct > 0) || !(held > 0) || !(outstanding > 0)) return null
+  const own = (held / outstanding) * 100
+  if (own > 100 || Math.abs(own - pct) / pct <= 0.15) return null
+  return `That percent is measured on ${inShares(held / (pct / 100))} shares. The ${inShares(held)} shares the filers hold are ${own.toFixed(1)}% of the ${inShares(outstanding)} shares outstanding shown here: the company has more than one class of share, or its share count changed since the quarter ended.`
+}
+
 /**
  * Why there is no institutional percent or holders to show, in words (null when there is
  * nothing to add). `inst` is the answer's `institutional` block, `tf` its `thirteen_f` block.

@@ -2157,7 +2157,7 @@ function rolling(series, n, reduce, policy = NA.PROPAGATE, arg = false) {
   // order (oldest first, a fresh dense buffer per bar, exactly what the gather built) and answers on the same bars (none
   // before the bar holding the n-th finite value), so the output is byte-identical (`rollingSkipLinear.test.js`); a
   // window size that is not a positive integer keeps the old path. The Python twin is `ast_interpret._rolling`.
-  if (policy === NA.SKIP && Number.isInteger(n) && n >= 1) return rollingSkip(series, n, reduce)
+  if (policy === NA.SKIP && Number.isInteger(n) && n >= 1) return reduce === windowMedian ? rollingMedian(series, n) : rollingSkip(series, n, reduce)
   const out = nan(series.length)
   // ⭐ FORWARD-FILL IS A SERIES TRANSFORM, DONE ONCE. `ta.wma` replaces an `na`
   // in its lookback with the last finite value and keeps that bar's WEIGHT —
@@ -2736,12 +2736,7 @@ let _squares = new Float64Array(64)
 // built with flat steps, 380ok/0bad for strict against 0ok/380bad for `>=`.
 // What changed is where the comparison lives, not what it compares.
 
-/** `ta.median(src, length)` — rank-counting, no sort/array ops (keeps
- *  `maxLookback` a pure tree sum, per `closedTable.json`'s own constraint).
- *
- *  For each candidate `s[j]` in the window: `less` = count of window values
- *  strictly below it, `equal` = count equal to it. The element holding
- *  sorted rank `k` is the first `j` where `less <= k < less + equal`.
+/** `ta.median(src, length)`: the middle value of the window in order.
  *
  *  ⭐ EVEN LENGTH = MEAN OF THE TWO MIDDLE RANKS, resolved 2026-09-06 by a
  *  real vendor capture against the lower-middle candidate the int->int
@@ -2750,27 +2745,62 @@ let _squares = new Float64Array(64)
  *  unambiguous under every definition in circulation and was never in
  *  question. */
 function windowMedian(series, lo, hi) {
+  // ⭐ ONE SORT A BAR, not every value ranked against every other: the same double, and a window of 1,000 is read in
+  // tens of microseconds. ⚰️ The ranking took 3 to 6 s over 5,000 bars, which is what kept a long median refused.
   const length = hi - lo + 1
-  const rankElement = (k) => {
-    for (let j = lo; j <= hi; j++) {
-      const vj = series[j]
-      if (Number.isNaN(vj)) return NaN
-      let less = 0, equal = 0
-      for (let m = lo; m <= hi; m++) {
-        const vm = series[m]
-        if (Number.isNaN(vm)) return NaN
-        if (vm < vj) less++
-        else if (vm === vj) equal++
-      }
-      if (less <= k && k < less + equal) return vj
-    }
-    return NaN // unreachable while every window index is scanned above
+  if (_sorted.length < length) _sorted = new Float64Array(2 * length)
+  for (let i = 0; i < length; i++) {
+    const v = series[lo + i]
+    if (Number.isNaN(v)) return NaN
+    _sorted[i] = v
   }
-  if (length % 2 === 1) return rankElement((length - 1) / 2)
-  const a = rankElement(length / 2 - 1)
-  const b = rankElement(length / 2)
-  if (Number.isNaN(a) || Number.isNaN(b)) return NaN
-  return (a + b) / 2
+  const sorted = _sorted.subarray(0, length).sort()
+  const mid = length % 2 === 0 ? (sorted[length / 2 - 1] + sorted[length / 2]) / 2 : sorted[(length - 1) / 2]
+  if (mid !== 0 || sorted[length >> 1] !== 0) return mid
+  // `0` and `-0` are one rank: the first of them in the window is the answer, as the ranking gave it
+  for (let i = lo; i <= hi; i++) if (series[i] === 0) return series[i]
+  return mid
+}
+let _sorted = new Float64Array(64)
+
+/** `ta.median` over a whole column: the last `n` finite values kept in order from bar to bar (one goes in, one comes out),
+ *  so a bar costs a search and a shift whatever the window. The answers and the bars that have one are `rollingSkip`'s
+ *  with `windowMedian`, to the bit (`rollingSkipLinear.test.js`). */
+function rollingMedian(series, n) {
+  const len = series.length
+  const out = nan(len)
+  const ring = new Float64Array(n)      // the last n finite values, by age
+  const sorted = new Float64Array(n)    // the same values, lowest first
+  let pos = 0
+  let filled = 0
+  const placeOf = (v) => {              // the first slot not below v
+    let a = 0
+    let b = filled
+    while (a < b) { const m = (a + b) >> 1; if (sorted[m] < v) a = m + 1; else b = m }
+    return a
+  }
+  for (let i = 0; i < len; i++) {
+    const v = series[i]
+    if (Number.isFinite(v)) {
+      if (filled === n) {
+        const gone = placeOf(ring[pos])
+        sorted.copyWithin(gone, gone + 1, filled)
+        filled -= 1
+      }
+      const at = placeOf(v)
+      sorted.copyWithin(at + 1, at, filled)
+      sorted[at] = v
+      filled += 1
+      ring[pos] = v
+      pos = pos + 1 === n ? 0 : pos + 1
+    }
+    if (i < n - 1 || filled < n) continue
+    const mid = n % 2 === 0 ? (sorted[n / 2 - 1] + sorted[n / 2]) / 2 : sorted[(n - 1) / 2]
+    out[i] = mid
+    // (which zero of the window: the oldest one, as `windowMedian` reads it)
+    if (mid === 0 && sorted[n >> 1] === 0) for (let k = 0, j = pos; k < n; k++) { if (ring[j] === 0) { out[i] = ring[j]; break } j = j + 1 === n ? 0 : j + 1 }
+  }
+  return out
 }
 
 /** The window's values for a percentile, lowest first, or null when one of them is `na`.
@@ -4186,29 +4216,32 @@ function crossInit(st, off) { st[off] = NaN; st[off + 1] = NaN }
  *  `na` answers false and is not remembered. MEASURED in Pine v4, v5 and v6 (`hist-check-996` to `-998`, NYSE:RDDT 1D: 24 columns
  *  each, every bar, ties and gaps of one to four bars). ⚰️ We kept the pair of the bar before whatever it was, so the crossing
  *  after a gap was lost: up to 48 of 693 bars, and a bar in the gap read `na`, so `== false` was false there. Until the first
- *  pair is known the answer stays `na`: a chart that opens later than the listing holds no pair to say. */
-const crossStep = (fired) => (st, off, a, b) => {
-  if (Number.isNaN(a) || Number.isNaN(b)) return Number.isNaN(st[off]) ? NaN : 0
+ *  pair is known the answer stays `na`: a chart that opens later than the listing holds no pair to say.
+ *  ⭐ (engine 144) `listed` says the run starts at the listing, where the first pair ever known is no crossing (`false`, not `na`), and
+ *  what a bar with a side missing holds: 1 `false` (Pine 6, and every reader that tests it), 2 `na` (v4 / v5: `hist-check-131`,
+ *  `-207`, `-214`: `na()` is true there, `== false` is not, it prints `NaN`). */
+const crossStep = (fired) => (st, off, a, b, listed = 0) => {
+  if (Number.isNaN(a) || Number.isNaN(b)) return listed === 2 || (listed !== 1 && Number.isNaN(st[off])) ? NaN : 0
   const ap = st[off]
   const bp = st[off + 1]
   st[off] = a
   st[off + 1] = b
-  if (Number.isNaN(ap)) return NaN
+  if (Number.isNaN(ap)) return listed ? 0 : NaN
   return fired(a, b, ap, bp) ? 1 : 0
 }
 
 /** `ta.cross`, a bar at a time: the directional pair's state and, third, the side last held (1 above, -1 below, 0 none yet). */
 const CROSS_ANY_CELLS = () => 3
 function crossAnyInit(st, off) { st[off] = NaN; st[off + 1] = NaN; st[off + 2] = 0 }
-function crossAnyStep(st, off, a, b) {
+function crossAnyStep(st, off, a, b, listed = 0) {   // (`listed`: `crossStep`)
   const first = Number.isNaN(st[off])
-  if (Number.isNaN(a) || Number.isNaN(b)) return first ? NaN : 0
+  if (Number.isNaN(a) || Number.isNaN(b)) return listed === 2 || (listed !== 1 && first) ? NaN : 0
   const held = st[off + 2]
   st[off] = a
   st[off + 1] = b
   const side = a > b ? 1 : a < b ? -1 : 0
   if (side !== 0) st[off + 2] = side
-  if (first) return NaN
+  if (first) return listed ? 0 : NaN
   return side !== 0 && held === -side ? 1 : 0
 }
 
@@ -4785,6 +4818,7 @@ const PINE_DMI = Object.freeze({ gt: pineGt })
 /** ⭐ RMA-SEED — Pine's `ta.rsi` seeds its two averages as `ta.rma` does (`rmaSeedMean`); `FN.rsi`, the
  *  formula language's and the native chart's, keeps `computeRSI`'s running-sum seed. */
 const PINE_RSI = Object.freeze({ seedMean: rmaSeedMean })
+const FALSE_AT_LISTING = new Set(['crossOver', 'crossUnder', 'crossAny', 'rising', 'falling'])
 export const FN_PINE = Object.freeze({
   rsi: (s, n) => bindShipped(['c'], [s], s.length, (bars) => computeRSI(bars, n, PINE_RSI)),
   rising: carriedFn('rising', CARRIED_PINE),
@@ -5689,7 +5723,8 @@ function windowLiteral(node, index) {
   // ⚠️ NOT CAPPED AT 100 HERE. Above-100 behaviour is unmeasured, and refusing
   // it would be a guess wearing a guard; the manifest declares no upper bound
   // either, so this stays a floor.
-  const ZERO_IS_IN_DOMAIN = new Set(['occurrence', 'percentage'])
+  // (the two counts of a pivot: no bar on one side leaves nothing to beat there, `hist-check-106`)
+  const ZERO_IS_IN_DOMAIN = new Set(['occurrence', 'percentage', 'leftPeriod', 'rightPeriod'])
   const min = ZERO_IS_IN_DOMAIN.has(role) ? 0 : 1
   if (!arg || arg.type !== 'num' || typeof arg.value !== 'number'
       || !Number.isInteger(arg.value) || arg.value < min) {
@@ -6567,6 +6602,9 @@ function interpretDailyReads(ast, bars, inputs, budget, scalars, opts) {
       [DAILY_READ_COLUMNS]: undefined,
       // the newest daily bar's state is the SUPPLY's (its payload), never the chart's
       newestBarIsForming: supply ? (supply.newestFinal === true ? false : null) : null,
+      // (the evening state is about the chart's own newest bar: no read of another bar set inherits it. Nor the moment: what
+      // TradingView's `timenow` reads inside a request is not captured, so such a read keeps that set's newest bar's time)
+      newestBarUnconfirmed: undefined, momentMs: undefined,
       // the daily bars are not the series the chart's caller described (`astColumns.listingOptsFor`)
       historyFromListing: undefined, listingStart: undefined, barIndexAbsolute: undefined,
       lowerTf: undefined, prefixProbe: undefined, probeBase: undefined,
@@ -6670,7 +6708,7 @@ function interpretMonthsOnDays(ast, bars, inputs, budget, scalars, opts) {
   for (const { node, name } of reads) {
     const col = toColumn(interpret(node, days, inputs, budget, scalars, {
       ...opts, tf: DAILY_READ, monthDays: undefined, symbols: undefined, frames: undefined, [DAILY_READ_COLUMNS]: undefined,
-      newestBarIsForming: null, historyFromListing: undefined, listingStart: undefined, barIndexAbsolute: undefined,
+      newestBarIsForming: null, newestBarUnconfirmed: undefined, momentMs: undefined, historyFromListing: undefined, listingStart: undefined, barIndexAbsolute: undefined,
       lowerTf: undefined, prefixProbe: undefined, probeBase: undefined, crossMemo: dayMemo, chartClockSink: new Map(),
       withheldBarsSink: undefined }), days.length)
     columns[name] = Float64Array.from(at, (j) => (j >= 0 ? col[j] : NaN))
@@ -7750,6 +7788,7 @@ export const CHART_CLOCK_WHOLE = Object.freeze(['time-anchor:other-bars', 'time-
  *  this engine's ISO week and calendar date put both a bar later or earlier. */
 export const SESSION_CLOCK_LEAVES = Object.freeze(['time', 'hour', 'minute', 'timeclose',
   'dayopentime', 'dayclosetime', 'weekfirst', 'monthfirst', 'lastbartime', 'lastbarhour', 'lastbarminute',
+  'nowtime', 'nowhour', 'nowminute',
   // ⭐ 2026-11-17 — the regular session is a time of day: a 17:00 FX open is not inside it
   'regularhours', 'regularfirst'])
 
@@ -8724,7 +8763,7 @@ function oncePerPass(what, node, bars, scalars, opts, make) {
   const store = opts && opts.switchedKept instanceof Map ? opts.switchedKept : null
   if (store === null || typeof opts.prefixProbe === 'number' || opts.siteOverride instanceof Map || opts.lostOnly || scalars) return make()
   const at = (map, key) => { if (!map.has(key)) map.set(key, new Map()); return map.get(key) }
-  const kept = at(at(at(store, what), bars), [opts.tf, opts.newestBarIsForming, opts.varOriginAbsolute === true,
+  const kept = at(at(at(store, what), bars), [opts.tf, opts.newestBarIsForming, opts.newestBarUnconfirmed === true, opts.momentMs, opts.varOriginAbsolute === true,
     opts.varOriginOnly === true, opts.barIndexAbsolute === true, opts.barIndexUse].join('|'))
   if (!kept.has(node)) kept.set(node, make())
   return kept.get(node)
@@ -11375,7 +11414,10 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
     // per bars array and answers each ask with its own copy. The memo is not kept here: this module is pure.
     const clockOf = opts && typeof opts.clockOf === 'function' ? opts.clockOf : computeClock
     const cols = clockOf(bars, opts ? opts.tf : undefined,
-      opts ? opts.newestBarIsForming : undefined)
+      opts ? opts.newestBarIsForming : undefined,
+      // (a closed D / W / M bar before its evening confirmation, and the moment of the calculation: `computeClock`'s options)
+      opts && (opts.newestBarUnconfirmed === true || opts.momentMs !== undefined)
+        ? { unconfirmed: opts.newestBarUnconfirmed === true, momentMs: opts.momentMs } : undefined)
     for (const name of Object.keys(TABLE.clock || {})) {
       const col = cols[name]
       if (!col) {
@@ -11539,7 +11581,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
             { ...(opts || {}), crossMemo: scopedCrossMemo(`sym\u0001${ticker}`), probeBase: undefined,
               // the months of THIS symbol are its own days' (`interpretMonthsOnDays`), never the chart's
               ...(opts && opts.monthDays ? { monthDays: { bars: (opts.monthDays.symbols || {})[ticker] } } : {}),
-              historyFromListing: undefined, withheldBarsSink: undefined }),
+              historyFromListing: undefined, newestBarUnconfirmed: undefined, momentMs: undefined, withheldBarsSink: undefined }),
           series.length)
 
         // ⭐ ALIGNED ON THE BAR'S OWN `t`, EXACT MATCH, NEVER FORWARD-FILLED.
@@ -11623,7 +11665,8 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         // clock or `tf` reads the right base.
         const child = toColumn(
           interpret(n.args[0], htf, inputs, budget, scalars,
-            { ...(opts || {}), tf: code, crossMemo: scopedCrossMemo(`tf\u0001${code}`), probeBase: undefined, withheldBarsSink: undefined }),
+            { ...(opts || {}), tf: code, crossMemo: scopedCrossMemo(`tf\u0001${code}`), probeBase: undefined,
+              newestBarUnconfirmed: undefined, momentMs: undefined, withheldBarsSink: undefined }),
           htf.length)
         // \u26d4\u26d4 THE LAST *CLOSED* BAR, AND THIS LINE IS THE REPAINT STORY. A base bar
         // in bucket `b` reads bucket `b - 1`. Reading `b` would hand a Monday its own
@@ -11699,7 +11742,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         const child = toColumn(
           interpret(n.args[0], sup.bars, inputs, budget, scalars,
             { ...(opts || {}), tf: code, crossMemo: scopedCrossMemo(`ltf\u0001${code}`), probeBase: undefined,
-              historyFromListing: undefined, newestBarIsForming: null, symbols: undefined, lowerTf: undefined, withheldBarsSink: undefined }),
+              historyFromListing: undefined, newestBarIsForming: null, newestBarUnconfirmed: undefined, momentMs: undefined, symbols: undefined, lowerTf: undefined, withheldBarsSink: undefined }),
           sup.bars.length)
         const groups = sup.groups(bars, maxLookback(n.args[0]))
         const out = nan(length)
@@ -11752,7 +11795,13 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         if (own(FN_BAR_PRICE_NEWEST, n.name) && isBarPriceTree(n.args[0])) return FN_BAR_PRICE_NEWEST[n.name](...args)
         // ⭐⭐ engine 78 (#1858) — a PINE document's built-ins whose inside compares with TradingView's
         // epsilon (`FN_PINE`, Q-FCMP2); every other built-in, and every native document, reads `FN`.
-        return (v2Fn && own(FN_V2, n.name) ? FN_V2 : (pineFn && own(FN_PINE, n.name) ? FN_PINE : FN))[n.name](...args)
+        const column = (v2Fn && own(FN_V2, n.name) ? FN_V2 : (pineFn && own(FN_PINE, n.name) ? FN_PINE : FN))[n.name](...args)
+        // ⭐ ENGINE 144 — from the listing a crossing is `false`, never `na`, on the first bar that knows both sides, and a rise over
+        // too few bars is too (`hist-check-131` c3, c1). (Where a side is missing v4 / v5 read `na`: the tree says so, `pine.js::naInfo`.)
+        if (pineFn && opts && opts.historyFromListing === true && FALSE_AT_LISTING.has(n.name)) {
+          for (let i = 0; i < column.length; i++) if (Number.isNaN(column[i])) column[i] = 0
+        }
+        return column
       }
       case 'str':
       case 'symtext':

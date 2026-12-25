@@ -41,7 +41,7 @@
   border-radius: var(--radius-md);
 }
 
-.close:hover { color: var(--accent); }
+.close:hover { color: var(--text-bright); }
 
 .chart {
   display: flex;
@@ -62,8 +62,6 @@
 
 .statusLabel {
   font-size: 11.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   color: var(--text-muted, #8a8a8a);
 }
 
@@ -84,10 +82,10 @@
   justify-content: center;
   gap: 6px;
   padding: 6px 14px;
-  border: 1px solid var(--accent);
+  border: 1px solid transparent;
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  color: var(--accent);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text-bright);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -110,15 +108,16 @@
 
 /* Selected speed: filled, bold and check-marked (BarReplay.jsx), never colour alone. */
 .speedOn {
-  color: var(--bg);
-  background: var(--accent);
-  border-color: var(--accent);
+  color: var(--text-bright);
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  border-color: transparent;
   font-weight: 700;
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 
 .scrub {
   flex: 1 1 160px;
-  accent-color: var(--accent);
+  accent-color: var(--text-bright);
   min-width: 120px;
 }
 
@@ -140,7 +139,7 @@
   font-weight: 600;
   cursor: pointer;
 }
-.stepBtn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.stepBtn:hover:not(:disabled) { border-color: var(--border-accent); color: var(--text-bright); }
 .stepBtn:disabled { opacity: 0.45; cursor: default; }
 
 .levels {

@@ -1,0 +1,16 @@
+//@version=6
+indicator("Hist Check 295", overlay = false)
+// values with holes in them (a warm-up, then a missing value every seventh bar) in the built-ins that sort a window
+x = bar_index % 7 == 3 ? na : ta.sma(close, 6)
+plot(ta.median(x, 5), "a median")
+plot(ta.range(x, 5), "b range")
+plot(ta.percentile_linear_interpolation(x, 5, 40), "c percentile")
+plot(ta.percentile_nearest_rank(x, 5, 40), "d nearest rank")
+plot(ta.mode(math.round(x), 5), "e mode")
+plot(ta.median(x, 4), "f median of an even length")
+plot(ta.percentile_linear_interpolation(x, 5, 90), "g percentile near the top")
+plot(ta.percentile_nearest_rank(x, 5, 90), "h nearest rank near the top")
+plot(ta.dev(x, 5), "i dev")
+plot(ta.variance(x, 5), "j variance")
+plot(ta.cog(x, 5), "k cog")
+plot(ta.max(x), "l max")

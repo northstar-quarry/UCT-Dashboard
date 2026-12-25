@@ -1,0 +1,8 @@
+//@version=6
+indicator("Hist Check 370", overlay = true)
+// a loop's name whose past is never read, and 56 lines on the last bar
+for i = 0 to 1
+    l = line.new(bar_index, close + i, bar_index + 1, close + i)
+    if bar_index < last_bar_index - 27
+        line.delete(l)
+plot(close, "a close")
