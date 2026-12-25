@@ -91,12 +91,32 @@ class OfferedWidget(BaseModel):
     about: str = Field("", max_length=240)
 
 
+class PlannedWidget(BaseModel):
+    """A widget of the board plan on show, as the plan itself said it."""
+    widget: str = Field(max_length=40)
+    fields: list[Annotated[str, Field(max_length=60)]] = Field([], max_length=4)
+    measures: list[dict[Annotated[str, Field(max_length=10)], Annotated[str, Field(max_length=60)] | None]] = Field([], max_length=6)
+    past_days: int = Field(0, ge=0, le=400)
+    changes: bool = False
+    of_list: int = Field(1, ge=1, le=3)
+
+
+class PlannedBoard(BaseModel):
+    name: str = Field("", max_length=120)
+    widgets: list[PlannedWidget] = Field([], max_length=12)
+    #: the lists beside its own, which is `screen`
+    more: list[OpenScreen] = Field([], max_length=2)
+
+
 class CreateIn(BaseModel):
     text: str
     screen: OpenScreen | None = None
     widgets: list[OfferedWidget] = Field([], max_length=60)
     #: the names of the screens the member can open, never their rules
     screens: list[Annotated[str, Field(max_length=120)]] = Field([], max_length=200)
+    #: this page can make a whole board (a build from before that says nothing, and is never sent one)
+    boards: bool = False
+    board: PlannedBoard | None = None
 
 
 def _boards_armed(user: dict = Depends(require_paid)) -> None:
@@ -108,9 +128,10 @@ def _boards_armed(user: dict = Depends(require_paid)) -> None:
 
 @router.post("/api/screener/create", dependencies=[Depends(_armed), Depends(_boards_armed)])
 def create_from_words(body: CreateIn, user: dict = Depends(require_paid)):
-    """One sentence -> a plan for the Screener's board (`nl_create`): a screen, columns, a widget or a formula. It changes
+    """One sentence -> a plan for the Screener's board (`nl_create`): a screen, columns, a widget, a whole board or a formula. It changes
     nothing; the page shows the plan and the member places it. Spends the same daily allowance as `/compile`."""
     from api.services.screener import nl_create
     return _metered(user["id"], lambda: nl_create.create(
         body.text, screen=body.screen.model_dump() if body.screen else None,
-        widgets=[w.model_dump() for w in body.widgets], screens=body.screens, user_id=user["id"]))
+        widgets=[w.model_dump() for w in body.widgets], screens=body.screens, user_id=user["id"],
+        boards=body.boards, board=body.board.model_dump() if body.board else None))

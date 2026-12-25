@@ -58,6 +58,7 @@ from api.services.screener import (
 )
 import logging
 import time as _ctrace_time
+from api.services.web_follower_proxy import hand_off_response
 from api.middleware.auth_middleware import (
     get_current_user_with_plan,
     is_paid_user,
@@ -340,6 +341,8 @@ def screener_count_batch(body: CountBatch, user=Depends(require_paid)):
     decision, with a small TTL cache (see query.py); the 30-spec cap above and
     the parameterised SQL inside `preview_count` are unchanged.
     """
+    if scr_query.another_process_must_answer():
+        return hand_off_response()
     uid = (user or {}).get("id")
     results = scr_query.preview_count_batch([s.model_dump() for s in body.specs],
                                             user_id=uid, user=user)
@@ -402,6 +405,8 @@ def screener_scan_batch(body: ScanBatch, user=Depends(require_paid)):
     reports that same message, and anything unexpected is generic to the member and logged in
     full (with its slot) for us.
     """
+    if scr_query.another_process_must_answer():
+        return hand_off_response()
     uid = (user or {}).get("id")
     specs = [s.model_dump() for s in body.specs]
     out = []
@@ -446,6 +451,8 @@ def screener_analyze(body: Asks, user=Depends(require_paid)):
     ⛔ Same gate and same `user_id` source as `/scan`, and the same slots as `/scan/batch`: a question that
     cannot be answered says why in its own slot and never empties its neighbours. Each answer carries its
     list's own `snapshot` and `coverage`, the two things a list on the same board shows."""
+    if scr_query.another_process_must_answer():
+        return hand_off_response()
     from api.services.json_finite import scrub
     uid = (user or {}).get("id")
     asks = [a.model_dump() for a in body.asks]
@@ -470,6 +477,8 @@ def screener_analyze(body: Asks, user=Depends(require_paid)):
 
 @router.post("/api/screener/scan")
 def screener_scan(spec: ScanSpec, user=Depends(require_paid)):
+    if scr_query.another_process_must_answer():
+        return hand_off_response()
     # TEMPORARY (2026-09-05) -- natural-load contention attribution. See
     # api/services/screener/contention_trace_temp.py. Remove this timing +
     # the record() call once the observation window is done.
