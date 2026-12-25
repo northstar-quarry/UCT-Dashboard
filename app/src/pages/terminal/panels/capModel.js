@@ -123,7 +123,8 @@ export function capSeries(body) {
       start: s.start, end: isDay(s.end) ? s.end : null, kind: String(s.kind || ''), reason: s.reason || null,
       tickers: [...new Set((Array.isArray(s.components) ? s.components : []).map((c) => (Array.isArray(c) ? c[1] : null)).filter(Boolean))],
     }))
-  return { points, gaps, structure, currentness: isObj(body.currentness) ? body.currentness : null, listing: isObj(body.listing) ? body.listing : null }
+  return { points, gaps, structure, currentness: isObj(body.currentness) ? body.currentness : null, listing: isObj(body.listing) ? body.listing : null,
+    heldAs: typeof body.held_as === 'string' && body.held_as ? body.held_as : null }
 }
 
 /** The line: a gap run between two valued days lifts the pen, so a missing stretch is never drawn across. */
@@ -204,7 +205,9 @@ export function capRead({ series, latest, span = CAP_DEFAULT_SPAN } = {}) {
     structure: s.structure.slice(-6).reverse().map((r) => ({ ...r, words: kindWords(r.kind), reasonWords: r.reason ? gapWords(r.reason) : null })),
     structureCut: Math.max(0, s.structure.length - 6),
     currentness: cur ? { state: cur.state, words: currentWords, latest: cur.latest_valued_session || null, lag: cur.lag_sessions ?? null } : null,
-    listingEnd: s.listing && isDay(s.listing.end) ? s.listing.end : null,
+    // A renamed company held at its checked values answers under its older symbol: that symbol's end is not this one's.
+    heldAs: s.heldAs,
+    listingEnd: !s.heldAs && s.listing && isDay(s.listing.end) ? s.listing.end : null,
     asOf: head ? head.date : null,
   }
 }

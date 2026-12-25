@@ -26,6 +26,7 @@ import styles from './TickerActions.module.css'
 import { writeListIntoCaches, addItemInCaches } from '../lib/watchlistCache'
 import { notePositiveMoment } from '../lib/reviewMoments'
 import { chartsLinkPath } from '../lib/chartDeepLink'
+import TerminalDoor from './TerminalDoor'
 
 // ─── Wave R (R-2e): "Send chart to note" ─────────────────────────────────────
 //
@@ -326,6 +327,9 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
         >
           <UIcon name="book" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Full Research
         </button>
+        <TerminalDoor sym={sym} className={styles.item} onLeave={onClose}>
+          <UIcon name="board" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Open in Terminal
+        </TerminalDoor>
         <button
           className={styles.item}
           onClick={() => { navigate(`/research/${sym}?section=ai`); onClose() }}
