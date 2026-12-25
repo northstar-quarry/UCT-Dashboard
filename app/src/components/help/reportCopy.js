@@ -1,6 +1,9 @@
 // Every word of the report panel (Release 2 spec B1 to B5), in one module. The Help menu, "Your reports" and the
 // inbox read the same nouns and titles from here, so a kind is never called two things.
 // Sentence case, plain words, typographic apostrophes (as Release 1 uses).
+// The words of a reported bar (Release 4) have their own home, lib/barWords.js: the chart's menu row reads them too,
+// and this module must stay out of the chart's chunk. Only the fold's label for the row is read from there.
+import { BAR_COPY } from '../../lib/barWords'
 
 /** The three kinds a member can send from the panel, in the Help menu's order. */
 export const REPORT_KINDS = Object.freeze(['problem', 'idea', 'question'])
@@ -78,6 +81,7 @@ export const FOLD_LABELS = Object.freeze({
   page: 'Page',
   symbol: 'Symbol',
   timeframe: 'Timeframe',
+  bar: BAR_COPY.foldLabel,
   indicators: 'Indicators',
   board: 'Board',
   screen: 'Screen',
@@ -130,6 +134,8 @@ export const CHOSEN_BAD = 'That file isn’t a picture we can use. Choose a PNG,
 export const CHOSEN_UNOPENED = 'That file couldn’t be opened. Try another.'
 /** Written INTO the picture, over a chart whose position tool is open, when amounts are hidden (shot/shotMask.js). */
 export const CHART_HIDDEN = 'Chart hidden: your position tool is open'
+/** The same, over a chart that draws the member's own trades with their share counts (the Journal's markers). */
+export const CHART_HIDDEN_TRADES = 'Chart hidden: it shows your trades'
 
 // The preview, where the member marks the picture.
 export const PREVIEW_TITLE = 'Your picture'

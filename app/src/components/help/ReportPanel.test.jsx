@@ -402,13 +402,43 @@ describe('⛔ the draft', () => {
     expect(box().value).toBe('a problem')
   })
 
-  it('a prefill is used only when the kind has no draft: the member\'s own words are never overwritten', () => {
+  it('opened again from the same door, the draft is as the member left it: their words are never overwritten', () => {
     const first = render(<ReportPanel kind="question" prefill="How do I add an alert?" onClose={() => {}} />)
     expect(box().value).toBe('How do I add an alert?')
     type('My own question')
     first.unmount()
     render(<ReportPanel kind="question" prefill="How do I add an alert?" onClose={() => {}} />)
     expect(box().value).toBe('My own question')
+  })
+
+  it('opened about something ELSE while a draft waits: the new start leads and the draft follows, nothing is dropped', () => {
+    const first = render(<ReportPanel kind="problem" prefill="From Discord report 1043: " onClose={() => {}} />)
+    expect(box().value).toBe('From Discord report 1043: ')
+    type('From Discord report 1043: the first bar is missing')
+    first.unmount()
+    const second = render(<ReportPanel kind="problem" prefill="From Discord report 1047: " onClose={() => {}} />)
+    expect(box().value).toBe('From Discord report 1047:\n\nFrom Discord report 1043: the first bar is missing')
+    // closed without a word typed: the draft is still the one they wrote, and the same door shows the same start again
+    second.unmount()
+    expect(getDraft('problem').text).toBe('From Discord report 1043: the first bar is missing')
+    const third = render(<ReportPanel kind="problem" prefill="From Discord report 1047: " onClose={() => {}} />)
+    expect(box().value).toBe('From Discord report 1047:\n\nFrom Discord report 1043: the first bar is missing')
+    type('From Discord report 1047: a dark print view')
+    third.unmount()
+    // now the draft is about 1047: it comes back as written, from that door and from the plain Help menu
+    const fourth = render(<ReportPanel kind="problem" prefill="From Discord report 1047: " onClose={() => {}} />)
+    expect(box().value).toBe('From Discord report 1047: a dark print view')
+    fourth.unmount()
+    render(<ReportPanel kind="problem" onClose={() => {}} />)
+    expect(box().value).toBe('From Discord report 1047: a dark print view')
+  })
+
+  it('a draft written from the plain menu, then a door with a start of its own: the start leads, the draft follows', () => {
+    const first = render(<ReportPanel kind="problem" onClose={() => {}} />)
+    type('The legend covers the price')
+    first.unmount()
+    render(<ReportPanel kind="problem" prefill={'Create Indicator did not give me what I asked for.\nWhat went wrong: '} onClose={() => {}} />)
+    expect(box().value).toBe('Create Indicator did not give me what I asked for.\nWhat went wrong:\n\nThe legend covers the price')
   })
 
   it('a sent report clears its draft: the next one starts empty, with a new token', async () => {

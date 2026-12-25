@@ -12,10 +12,15 @@ let mockPaid = true
 let mockTours = true
 vi.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' }, isPaid: mockPaid }) }))
 vi.mock('../../pages/journal-2-0/components/notebook/onboarding/gettingStartedPref', () => ({ checklistEnabled: () => mockTours }))
+// "What's new" (Release 6): what its hook answers is set here, so this file reads nothing over the network.
+// The row's dot, its list and the way back are HelpMenu.whatsNew.test.jsx's; the real hook is useWhatsNew.test.jsx's.
+let mockNews = null
+vi.mock('./useWhatsNew', () => ({ default: () => mockNews }))
+const quietNews = () => ({ weeks: [], latest: null, unread: false, state: 'ready', markSeen: () => false, retry: () => {} })
 
 import HelpMenu from './HelpMenu'
 import {
-  BESIDE_GAP, HELP_MENU_EVENT, MENU_GUTTER, MENU_WIDTH, UNDER_GAP, helpMenuRows, placeMenu, reportsRowName, unreadWords,
+  BESIDE_GAP, HELP_MENU_EVENT, MENU_GUTTER, MENU_WIDTH, UNDER_GAP, VIEW_WIDTH, helpMenuRows, placeMenu, reportsRowName, unreadWords,
 } from './helpMenuRows'
 
 // A window of a given kind, the way the app's media queries see it (wide: wider than 1024; narrow: 1024 or less).
@@ -39,6 +44,7 @@ let dropShortcuts = null
 beforeEach(() => {
   mockPaid = true
   mockTours = true
+  mockNews = quietNews()
   __resetSheetHistory()
   wide()
 })
@@ -97,12 +103,12 @@ describe('helpMenuRows: the groups and rows a member gets', () => {
     expect(labelsOf(groups)).toEqual([
       ['Tell us', ['Report a problem', 'Share an idea', 'Ask a question']],
       ['Help', ['Search help', 'Keyboard shortcuts', 'Tours']],
-      ['Your reports', ['Your reports']],
+      ['Your reports', ['Your reports', 'What’s new']],
     ])
     expect(keysOf(groups)).toEqual([
       ['tell', ['problem', 'idea', 'question']],
       ['help', ['search', 'shortcuts', 'tours']],
-      ['reports', ['reports']],
+      ['reports', ['reports', 'whats-new']],
     ])
   })
 
@@ -114,6 +120,20 @@ describe('helpMenuRows: the groups and rows a member gets', () => {
     expect(rows.reports.href).toBe('/support')
     expect(rows.shortcuts.shortcuts).toBe(true)
     expect(rows.shortcuts.href).toBeUndefined()
+  })
+
+  it('"What\'s new" comes after "Your reports", opens a view inside the menu, and carries the sparkle (Release 6)', () => {
+    for (const paid of [true, false]) {
+      const last = helpMenuRows({ paid, hasShortcuts: true, toursOn: true }).at(-1)
+      expect(last.rows.map((r) => r.key), `paid ${paid}`).toEqual(['reports', 'whats-new'])
+      const row = last.rows[1]
+      expect(row).toEqual({ key: 'whats-new', label: 'What’s new', view: 'whats-new', icon: 'sparkle' })
+      // it is not a report kind, a place or the shortcut sheet: the menu does not close for it
+      expect([row.report, row.href, row.shortcuts]).toEqual([undefined, undefined, undefined])
+    }
+    // and no other row has a view or an icon
+    const others = helpMenuRows({ paid: true, hasShortcuts: true, toursOn: true }).flatMap((g) => g.rows).filter((r) => r.key !== 'whats-new')
+    expect(others.filter((r) => r.view || r.icon)).toEqual([])
   })
 
   it('"Keyboard shortcuts" only where the page has a shortcut sheet, and never on a phone', () => {
@@ -129,11 +149,11 @@ describe('helpMenuRows: the groups and rows a member gets', () => {
     expect(help({ toursOn: false })).toEqual(['search', 'shortcuts'])
   })
 
-  it('a member without a plan gets "Tell us" and "Your reports" only, whatever the page offers', () => {
+  it('a member without a plan gets "Tell us", "Your reports" and "What\'s new" only, whatever the page offers', () => {
     const groups = helpMenuRows({ paid: false, hasShortcuts: true, toursOn: true })
     expect(keysOf(groups)).toEqual([
       ['tell', ['problem', 'idea', 'question']],
-      ['reports', ['reports']],
+      ['reports', ['reports', 'whats-new']],
     ])
     // CONTROL: the same page, with a plan, has the Help group
     expect(helpMenuRows({ paid: true, hasShortcuts: true, toursOn: true }).map((g) => g.key)).toContain('help')
@@ -143,7 +163,7 @@ describe('helpMenuRows: the groups and rows a member gets', () => {
     expect(keysOf(helpMenuRows())).toEqual([
       ['tell', ['problem', 'idea', 'question']],
       ['help', ['search']],
-      ['reports', ['reports']],
+      ['reports', ['reports', 'whats-new']],
     ])
   })
 })
@@ -216,17 +236,36 @@ describe('placeMenu: where the popover goes', () => {
       expect(placeMenu(none, view)).toEqual({ left: MENU_GUTTER, bottom: MENU_GUTTER, maxHeight: 900 - 2 * MENU_GUTTER })
     }
   })
+
+  it('a wider box (the "What\'s new" list) keeps the same corner and is held inside the window by its own width', () => {
+    expect(VIEW_WIDTH).toBeGreaterThan(MENU_WIDTH)
+    // beside the rail and under a "?" with room to spare: the same place as the rows
+    expect(placeMenu(railRow, view, { beside: true, width: VIEW_WIDTH })).toEqual(placeMenu(railRow, view, { beside: true }))
+    const mark = { top: 20, bottom: 52, left: 900, right: 940, width: 40, height: 32 }
+    expect(placeMenu(mark, { w: 1200, h: 800 }, { width: VIEW_WIDTH })).toEqual(placeMenu(mark, { w: 1200, h: 800 }))
+    // a "?" near the left edge: the wider box is pulled in further than the rows are
+    const near = { top: 10, bottom: 40, left: 20, right: 60, width: 40, height: 30 }
+    expect(placeMenu(near, { w: 1200, h: 800 }, { width: VIEW_WIDTH }).right).toBe(1200 - VIEW_WIDTH - MENU_GUTTER)
+    expect(placeMenu(near, { w: 1200, h: 800 }).right).toBe(1200 - MENU_WIDTH - MENU_GUTTER)
+    // a rail row in a window too narrow for the wider box beside it: its left edge still keeps 8 px of room on the right
+    const tight = placeMenu(railRow, { w: 500, h: 900 }, { beside: true, width: VIEW_WIDTH })
+    expect(tight.left).toBe(500 - VIEW_WIDTH - MENU_GUTTER)
+    // a width that is not one falls back to the rows' width
+    expect(placeMenu(near, { w: 1200, h: 800 }, { width: 0 })).toEqual(placeMenu(near, { w: 1200, h: 800 }))
+  })
 })
 
 describe('wider than 1024: the popover', () => {
-  it('draws the three groups with their labels and rows, and no icons', () => {
+  it('draws the three groups with their labels and rows, and one icon: the "What\'s new" row\'s', () => {
     dropShortcuts = registerShortcutsHost(() => {})
     openMenu()
     expect(groupKeys()).toEqual(['tell', 'help', 'reports'])
-    expect(rowKeys()).toEqual(['problem', 'idea', 'question', 'search', 'shortcuts', 'tours', 'reports'])
+    expect(rowKeys()).toEqual(['problem', 'idea', 'question', 'search', 'shortcuts', 'tours', 'reports', 'whats-new'])
     expect(within(menu()).getByText('Tell us')).toBeTruthy()
     expect(within(menu()).getByText('Help')).toBeTruthy()
-    expect(menu().querySelector('svg, img')).toBeNull()
+    const icons = [...menu().querySelectorAll('svg, img')]
+    expect(icons).toHaveLength(1)
+    expect(icons[0].closest('[data-help-item]').getAttribute('data-help-item')).toBe('whats-new')
     // "Your reports" is its own label: the words are there once
     expect(within(menu()).getAllByText('Your reports')).toHaveLength(1)
     // not a sheet
@@ -316,15 +355,15 @@ describe('wider than 1024: the popover', () => {
   it('"Tours" goes when Help > Walkthroughs is off', () => {
     mockTours = false
     openMenu()
-    expect(rowKeys()).toEqual(['problem', 'idea', 'question', 'search', 'reports'])
+    expect(rowKeys()).toEqual(['problem', 'idea', 'question', 'search', 'reports', 'whats-new'])
   })
 
-  it('a member without a plan sees "Tell us" and "Your reports" only', () => {
+  it('a member without a plan sees "Tell us", "Your reports" and "What\'s new" only', () => {
     mockPaid = false
     dropShortcuts = registerShortcutsHost(() => {})
     openMenu()
     expect(groupKeys()).toEqual(['tell', 'reports'])
-    expect(rowKeys()).toEqual(['problem', 'idea', 'question', 'reports'])
+    expect(rowKeys()).toEqual(['problem', 'idea', 'question', 'reports', 'whats-new'])
     expect(within(menu()).queryByText('Help')).toBeNull()
     expect(screen.queryByRole('menuitem', { name: 'Search help' })).toBeNull()
   })
@@ -459,7 +498,7 @@ describe('1024 and narrower: the same rows in the bottom sheet', () => {
     expect(sheet.hasAttribute('data-sheet-panel')).toBe(true)
     expect(within(sheet).getByRole('menu', { name: 'Help' })).toBeTruthy()
     expect(groupKeys()).toEqual(['tell', 'help', 'reports'])
-    expect(rowKeys()).toEqual(['problem', 'idea', 'question', 'search', 'shortcuts', 'tours', 'reports'])
+    expect(rowKeys()).toEqual(['problem', 'idea', 'question', 'search', 'shortcuts', 'tours', 'reports', 'whats-new'])
     expect(row('Report a problem').textContent).toBe('Report a problem')
     // no popover coordinates on a sheet
     expect(menu().style.left + menu().style.top + menu().style.right + menu().style.bottom).toBe('')
@@ -475,14 +514,14 @@ describe('1024 and narrower: the same rows in the bottom sheet', () => {
     narrow({ phone: true })
     dropShortcuts = registerShortcutsHost(() => {})
     openMenu()
-    expect(rowKeys()).toEqual(['problem', 'idea', 'question', 'search', 'tours', 'reports'])
+    expect(rowKeys()).toEqual(['problem', 'idea', 'question', 'search', 'tours', 'reports', 'whats-new'])
   })
 
-  it('a member without a plan: "Tell us" and "Your reports" only', () => {
+  it('a member without a plan: "Tell us", "Your reports" and "What\'s new" only', () => {
     mockPaid = false
     openMenu()
     expect(groupKeys()).toEqual(['tell', 'reports'])
-    expect(rowKeys()).toEqual(['problem', 'idea', 'question', 'reports'])
+    expect(rowKeys()).toEqual(['problem', 'idea', 'question', 'reports', 'whats-new'])
   })
 
   it('a row works the same: the report kind, then closed', () => {

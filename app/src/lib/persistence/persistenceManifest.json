@@ -1067,6 +1067,18 @@
       ]
     },
     {
+      "key": "whats_new_seen",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Help",
+      "kind": "state",
+      "label": "The newest What's new week already opened",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/components/help/useWhatsNew.js"
+      ]
+    },
+    {
       "key": "uct_bars_v1/bars",
       "store": "indexedDB",
       "scope": "device-local",

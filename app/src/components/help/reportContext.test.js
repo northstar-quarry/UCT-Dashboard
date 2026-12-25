@@ -396,6 +396,127 @@ describe('the fold', () => {
   })
 })
 
+// ── the reported bar (Release 4 spec C2, C7) ────────────────────────────────────────────────────────────────────
+describe('the reported bar: copied key by key, or not at all', () => {
+  const BAR = {
+    v: 1, sym: 'NVDA', tf: '5', start: '2026-12-22T15:30:00Z', o: 134.2, h: 134.8, l: 133.9, c: 134.55, vol: 1200000,
+    forming: false, ha: false, ext: true, style: 'candles', pick: 'pointed',
+  }
+  const DAILY_LINE = { v: 1, sym: 'NVDA', tf: 'D', start: '2026-12-22', c: 134.55, forming: false, ha: false, ext: false, style: 'line', pick: 'newest' }
+  const barOf = (bar) => collectReportContext({ bar }).bar
+
+  it('a whole bar is carried as it came, in the order the server keeps it', () => {
+    const got = barOf(BAR)
+    expect(got).toEqual(BAR)
+    expect(got).not.toBe(BAR)                                    // a copy: the caller's object is never held
+    expect(Object.keys(got)).toEqual(['v', 'sym', 'tf', 'start', 'o', 'h', 'l', 'c', 'vol', 'forming', 'ha', 'ext', 'style', 'pick'])
+    expect(barOf(DAILY_LINE)).toEqual(DAILY_LINE)
+  })
+
+  it('no bar passed: the context has no bar key at all', () => {
+    expect('bar' in collectReportContext()).toBe(false)
+    expect('bar' in collectReportContext({ crash: true })).toBe(false)
+    expect('bar' in collectReportContext({ bar: null })).toBe(false)
+  })
+
+  it('⛔ only the known keys: anything else on it stays in the browser', () => {
+    expect(barOf({ ...BAR, shares: 100, pnl: -42.5, note: 'my stop', rows: [{ t: 1 }], returnTo: {} })).toEqual(BAR)
+  })
+
+  it('⛔ a bar is the caller\'s alone: a page\'s provider and its place cannot add one', () => {
+    setPlaceDetail({ path: '/charts', sym: 'NVDA', tf: '5', bar: BAR })
+    provide(() => ({ board: 'My board', bar: BAR }))
+    const ctx = collectReportContext()
+    expect(ctx.board).toBe('My board')                           // CONTROL: the provider was read
+    expect('bar' in ctx).toBe(false)
+  })
+
+  it.each([
+    ['not an object', 'NVDA 5'],
+    ['a list', [BAR]],
+    ['another format number', { ...BAR, v: 2 }],
+    ['no format number', (() => { const { v: _v, ...rest } = BAR; return rest })()],
+    ['a symbol with a space', { ...BAR, sym: 'NV DA' }],
+    ['a symbol that is markup', { ...BAR, sym: '<img src=x>' }],
+    ['no symbol', { ...BAR, sym: '' }],
+    ['a timeframe that is not a code', { ...BAR, tf: '5 min' }],
+    ['a timeframe that is a number', { ...BAR, tf: 5 }],
+    ['a start that is words', { ...BAR, start: 'Dec 22 10:30 ET' }],
+    ['a start with an offset', { ...BAR, start: '2026-12-22T10:30:00-05:00' }],
+    ['an intraday code with a date', { ...BAR, start: '2026-12-22' }],
+    ['a daily code with a clock time', { ...DAILY_LINE, start: '2026-12-22T15:30:00Z' }],
+    ['no close', (() => { const { c: _c, ...rest } = BAR; return rest })()],
+    ['a close that is text', { ...BAR, c: '134.55' }],
+    ['a close that is not finite', { ...BAR, c: Number.POSITIVE_INFINITY }],
+    ['a close that is NaN', { ...BAR, c: Number.NaN }],
+  ])('off its shape (%s): the WHOLE bar is dropped, and the rest of the context is as ever', (_name, bar) => {
+    const ctx = collectReportContext({ crash: true, bar })
+    expect('bar' in ctx).toBe(false)
+    expect(ctx.crash).toBe(true)
+    expect(ctx.page).toEqual({ path: '/charts', name: 'Charts' })
+  })
+
+  it('open, high and low come together or not at all (a line chart draws the close only)', () => {
+    const { o: _o, ...noOpen } = BAR
+    expect(barOf(noOpen)).toEqual((() => { const { o: _a, h: _b, l: _c, ...rest } = BAR; return rest })())
+    expect('h' in barOf({ ...BAR, l: Number.NaN })).toBe(false)
+    expect('o' in barOf({ ...BAR, h: '134.8' })).toBe(false)
+    expect(barOf({ ...BAR, h: '134.8' }).c).toBe(134.55)
+  })
+
+  it('a volume that is not a count is dropped alone', () => {
+    for (const vol of [-1, Number.NaN, '1200000', null, Number.POSITIVE_INFINITY]) {
+      const got = barOf({ ...BAR, vol })
+      expect('vol' in got, String(vol)).toBe(false)
+      expect(got.c).toBe(134.55)
+    }
+    expect(barOf({ ...BAR, vol: 0 }).vol).toBe(0)
+  })
+
+  it('the three switches are true only for true, and always there', () => {
+    expect(barOf({ ...BAR, forming: 1, ha: 'yes', ext: 'true' })).toMatchObject({ forming: false, ha: false, ext: false })
+    expect(barOf({ ...BAR, forming: true, ha: true, ext: true })).toMatchObject({ forming: true, ha: true, ext: true })
+    const { forming: _f, ha: _h, ext: _e, ...none } = BAR
+    expect(barOf(none)).toMatchObject({ forming: false, ha: false, ext: false })
+  })
+
+  it('the style is one of the six words or absent; the pick is one of the four, else pointed', () => {
+    for (const style of ['candles', 'hollow', 'hlc', 'bars', 'line', 'area']) expect(barOf({ ...BAR, style }).style).toBe(style)
+    expect('style' in barOf({ ...BAR, style: 'renko' })).toBe(false)
+    expect('style' in barOf({ ...BAR, style: 7 })).toBe(false)
+    for (const pick of ['pointed', 'held', 'nearest', 'newest']) expect(barOf({ ...BAR, pick }).pick).toBe(pick)
+    expect(barOf({ ...BAR, pick: 'guessed' }).pick).toBe('pointed')
+    const { pick: _p, ...noPick } = BAR
+    expect(barOf(noPick).pick).toBe('pointed')
+  })
+
+  it('the symbol is written as the Symbol row writes one', () => {
+    expect(barOf({ ...BAR, sym: ' nvda ' }).sym).toBe('NVDA')
+    expect(barOf({ ...BAR, sym: 'BRK-B' }).sym).toBe('BRK-B')
+    expect(barOf({ ...BAR, sym: 'X:BTCUSD' }).sym).toBe('X:BTCUSD')
+  })
+
+  it('the fold: one "Bar" row, right after Timeframe, in the words of lib/barWords.js', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-23T17:00:00Z'))
+    setPlaceDetail({ path: '/charts', sym: 'NVDA', tf: '5' })
+    const rows = foldRows(collectReportContext({ bar: BAR }))
+    const keys = rows.map((r) => r.key)
+    expect(keys.indexOf('bar')).toBe(keys.indexOf('timeframe') + 1)
+    expect(rows.find((r) => r.key === 'bar')).toEqual({
+      key: 'bar',
+      label: 'Bar',
+      value: 'NVDA, 5 minute, Dec 22 10:30 ET. Open 134.20, High 134.80, Low 133.90, Close 134.55, Volume 1.2M. Candles, Heikin-Ashi off, extended hours on, bar finished.',
+    })
+    expect(FOLD_LABELS.bar).toBe('Bar')
+  })
+
+  it('the fold: no bar, no row', () => {
+    setPlaceDetail({ path: '/charts', sym: 'NVDA', tf: '5' })
+    expect(foldRows(collectReportContext()).map((r) => r.key)).not.toContain('bar')
+    expect(foldRows(collectReportContext({ bar: { ...BAR, v: 2 } })).map((r) => r.key)).not.toContain('bar')
+  })
+})
+
 // ── "What we send" is the WHOLE of what is sent ─────────────────────────────────────────────────────────────────
 // The fold is a promise: a member opens it to see what leaves with their words. A key added to the context in a later
 // release and left out of the fold breaks that promise without breaking anything else. So this walks the context the
@@ -412,14 +533,21 @@ function leafKeys(value, prefix = '') {
   return [prefix]
 }
 
-/** A context with every part present: a chart page with a board, a trail, a failed request, opened from the error screen. */
+/** A reported bar with every key a bar can carry (Release 4: a chart menu's report row). */
+const FULL_BAR = Object.freeze({
+  v: 1, sym: 'NVDA', tf: '5', start: '2026-12-22T15:30:00Z', o: 134.2, h: 134.8, l: 133.9, c: 134.55, vol: 1200000,
+  forming: false, ha: false, ext: true, style: 'candles', pick: 'pointed',
+})
+
+/** A context with every part present: a chart page with a board, a trail, a failed request, opened from the error
+ *  screen, carrying a reported bar. */
 function fullContext() {
   notePage('/screener')
   notePage('/charts')
   noteFailedRequest('/api/bars/NVDA?tf=D', 502)
   setPlaceDetail({ path: '/charts', sym: 'NVDA', tf: 'D' })
   provide(() => ({ board: 'My board', indicators: ['EMA 9', 'SMA 200'] }))
-  return collectReportContext({ crash: true })
+  return collectReportContext({ crash: true, bar: FULL_BAR })
 }
 
 /** The keys of the dict server_context() returns, read from the server's own file (never retyped here). */
@@ -442,6 +570,8 @@ function serverContextKeys() {
 describe('⛔ "What we send" shows everything that is sent', () => {
   it('CONTROL: the walk sees every part of a full context', () => {
     expect(leafKeys(fullContext()).sort()).toEqual([
+      'bar.c', 'bar.ext', 'bar.forming', 'bar.h', 'bar.ha', 'bar.l', 'bar.o', 'bar.pick', 'bar.start', 'bar.style', 'bar.sym',
+      'bar.tf', 'bar.v', 'bar.vol',
       'board', 'build', 'crash', 'failed.at', 'failed.path', 'failed.status', 'indicators', 'page.name', 'page.path',
       'screen.dpr', 'screen.h', 'screen.touch', 'screen.w', 'shot', 'symbol', 'timeframe', 'trail.at', 'trail.path', 'v',
     ])

@@ -193,7 +193,7 @@ def send_broker_reconnect_email(email: str, display_name: str, brokerage: str) -
 
 
 def send_support_reply_email(email: str, display_name: str, ticket_subject: str, reply_text: str, url: str,
-                             label: str = "") -> bool:
+                             label: str = "", fixed: bool = False) -> bool:
     """The team replied to a member's conversation. The reply's first lines are quoted so the member can read it in
     the email; the button opens the conversation. Everything the member or an admin typed is HTML-escaped.
 
@@ -204,13 +204,18 @@ def send_support_reply_email(email: str, display_name: str, ticket_subject: str,
     It says each thing once: the heading names the conversation ("Report 1042: we replied"), the next line greets,
     the reply follows. The member's own first words are in the SUBJECT LINE only, cut the one way every subject
     made from words is cut (support_notices.subject_from_words). ⛔ No em dash in the subject or in anything
-    written here. (The frame every email shares, _wrap_html, is not this function's to change.)"""
+    written here. (The frame every email shares, _wrap_html, is not this function's to change.)
+
+    `fixed` (Release 5): this reply closed the report as fixed. The subject line is then "Fixed: Report 1042"
+    and the heading "Your report is fixed"; the reply's words, the button and the link are what they always are."""
     import html as _html
     from api.services.support_notices import subject_from_words
     greeting = _html.escape(display_name or "there")
     plain_subject = subject_from_words((ticket_subject or "").removeprefix("[URGENT] "))
     label = (label or "").strip()
     heading = f"{_html.escape(label)}: we replied" if label else "We replied"
+    if fixed:
+        heading = "Your report is fixed"
     text = (reply_text or "").strip()
     excerpt = text if len(text) <= 600 else text[:600].rsplit(" ", 1)[0] + chr(0x2026)
     body = _html.escape(excerpt).replace("\n", "<br>")
@@ -220,6 +225,8 @@ def send_support_reply_email(email: str, display_name: str, ticket_subject: str,
 <div style="font-size:13px;color:#d8d5cc;line-height:1.65;background:#1c1d1b;border-radius:8px;padding:14px 16px;margin:0 0 8px 0;">{body}</div>
 {_button_html(url, "Open the conversation")}
 <p style="font-size:12px;color:#6b6a60;text-align:center;margin:16px 0 0 0;">Reply in the app. We don&rsquo;t read replies to this email.</p>""")
+    if fixed:
+        return send_email(email, f"Fixed: {label or 'your report'}", html)
     about = ": ".join(part for part in (label, plain_subject) if part) or "your message"
     return send_email(email, f"Re: {about}", html)
 

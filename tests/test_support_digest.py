@@ -30,7 +30,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from api.services import auth_db, support_attachments, support_digest, support_notices
+from api.services import auth_db, support_attachments, support_digest, support_handoff, support_notices
 from api.services.auth_db import get_connection
 from api.services.auth_service import (
     add_ticket_message, answered_within_business_day, create_ticket, create_user, get_ticket_stats,
@@ -103,6 +103,11 @@ def _feedback(user, kind, page, sent: datetime, message="the member's own words"
     fb = submit_feedback(user["id"], user["email"], page, message, kind=kind)
     _sql("UPDATE feedback SET created_at = ? WHERE id = ?", (_stamp(sent), fb["id"]))
     return fb["id"]
+
+
+def _news_stamp(whats_new, week):
+    """The stamp the owner's editor shows for a week of "What's new": a publish names what was read."""
+    return next(w["stamp"] for w in whats_new.admin_view()["weeks"] if w["week"] == week)
 
 
 def _runs():
@@ -184,7 +189,8 @@ def test_the_digest_keeps_the_ten_longest_waits_and_counts_the_rest(db):
 
     d = support_digest.build_digest(TUESDAY_10_ET)
 
-    assert set(d) == {"day", "waiting", "feedback", "overdue", "oldest_waiting_since", "items", "more"}
+    assert set(d) == {"day", "waiting", "feedback", "overdue", "oldest_waiting_since", "items", "more", "handoff",
+                      "discord", "whats_new"}
     assert (d["day"], d["waiting"], d["feedback"], d["overdue"], d["more"]) == ("2026-12-22", 12, 0, 12, 2)
     assert [i["id"] for i in d["items"]] == ids[:10]
     assert d["oldest_waiting_since"] == "2026-12-21T14:00:00Z"
@@ -194,7 +200,11 @@ def test_the_digest_keeps_the_ten_longest_waits_and_counts_the_rest(db):
 def test_nothing_waiting_is_an_answer_too(db):
     assert support_digest.build_digest(TUESDAY_10_ET) == {
         "day": "2026-12-22", "waiting": 0, "feedback": 0, "overdue": 0, "oldest_waiting_since": None, "items": [],
-        "more": 0}
+        "more": 0,
+        # Release 5: where the hand-offs to the developers stand. Nothing sent is an answer too.
+        "handoff": {"queued": 0, "picked": 0, "merged": 0, "live_untold": [], "stuck": []},
+        # Release 6: the Discord reports nobody has marked, and the week of "What's new" still in draft.
+        "discord": {"new": 0, "oldest": None}, "whats_new": None}
 
 
 def test_the_oldest_wait_is_never_cut_by_a_list_limit(db):
@@ -834,3 +844,401 @@ def test_only_the_four_picture_formats_are_ever_decoded(message):
         allowed = io.BytesIO()
         Image.new("RGB", (40, 30), (200, 30, 30)).save(allowed, format=fmt)
         assert support_attachments.save_attachment(user_id, ticket_id, message_id, allowed.getvalue())["width"] == 40
+
+
+# ── Release 5: the hand-off to the developers ───────────────────────────────
+
+NO_HANDOFF_NEWS = {"queued": 0, "picked": 0, "merged": 0, "live_untold": [], "stuck": []}
+MONDAY_10_ET = utc(2026, 12, 21, 15, 0)
+TELL = " " + chr(0xB7) + " {n} fixed, tell the reporter"
+
+
+def _no(ticket_id):
+    conn = get_connection()
+    try:
+        return conn.execute("SELECT public_no FROM support_tickets WHERE id = ?", (ticket_id,)).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def _handed(user, subject, queued: datetime, answered: bool = True):
+    """A report the owner sent to the developers at queued: (its id, its number). We answered it a minute after it
+    came in, so it is not also waiting on us. A report from an admin account is the owner's own."""
+    opened = queued - timedelta(hours=1)
+    tid = _ticket(user, subject, opened, *([("admin", opened + timedelta(minutes=1))] if answered else []), category="bug")
+    support_handoff.queue(tid, by="owner-1", note="See the page details", now=queued)
+    return tid, _no(tid)
+
+
+def _fix_live(no, live: datetime, merged: datetime = None):
+    support_handoff.mark_fixed(no, 6301, "4f2a91c8d0", now=merged or live - timedelta(hours=1))
+    if live:
+        support_handoff.mark_live(no, None, None, "served", now=live)
+
+
+def test_digest_lists_live_and_not_told(db):
+    pat, owner = _user("Pat Member"), _user("Owner Person", role="admin")
+    froze, froze_no = _handed(pat, "Chart froze at the open", utc(2026, 12, 17, 15, 0))
+    _fix_live(froze_no, MONDAY_10_ET)                                              # live for 24 business hours
+    twice, twice_no = _handed(owner, "Digest posts twice", utc(2026, 12, 21, 15, 0))  # the owner's own report
+    _fix_live(twice_no, utc(2026, 12, 22, 13, 0))                                  # live for two hours
+    told, told_no = _handed(pat, "Told already", utc(2026, 12, 16, 15, 0))
+    _fix_live(told_no, utc(2026, 12, 17, 15, 0))
+    support_handoff.note_reply(told, "fixed", True)                                # its reporter was told: done
+    back, _ = _handed(pat, "Taken back", utc(2026, 12, 15, 15, 0))
+    support_handoff.take_back(back)
+    _handed(pat, "Just sent", utc(2026, 12, 22, 14, 0))
+    _, picked_no = _handed(pat, "Picked up", utc(2026, 12, 22, 14, 0))
+    support_handoff.mark_picked(picked_no, "session one", now=utc(2026, 12, 22, 14, 30))
+    _, merged_no = _handed(pat, "Fix merged", utc(2026, 12, 22, 13, 0))
+    _fix_live(merged_no, None, merged=utc(2026, 12, 22, 14, 30))
+
+    rows = support_handoff.digest_rows(TUESDAY_10_ET)
+
+    assert set(rows) == {"queued", "picked", "merged", "live_untold", "stuck"}
+    assert (rows["queued"], rows["picked"], rows["merged"], rows["stuck"]) == (1, 1, 1, [])
+    assert rows["live_untold"] == [                                                # the oldest first
+        {"id": froze, "no": froze_no, "who": "Pat", "subject": "Chart froze at the open", "self": False,
+         "since": "2026-12-21T15:00:00Z", "why": "live 1 day"},
+        {"id": twice, "no": twice_no, "who": "Owner", "subject": "Digest posts twice", "self": True,
+         "since": "2026-12-22T13:00:00Z", "why": "live 2 hours"}]
+    d = support_digest.build_digest(TUESDAY_10_ET)
+    assert d["handoff"] == rows
+    assert (d["waiting"], d["feedback"], d["items"]) == (0, 0, [])                 # none of them is waiting on us
+    told_to = json.dumps(rows)
+    assert "@" not in told_to and "first message" not in told_to and "See the page details" not in told_to
+
+
+def test_an_admins_own_report_is_never_waiting_on_us(db):
+    pat, owner = _user("Pat Member"), _user("Owner Person", role="admin")
+    theirs = _ticket(pat, "Chart froze", utc(2026, 12, 18, 20, 0))
+    mine = _ticket(owner, "Digest posts twice", utc(2026, 12, 14, 14, 0))             # six business days, unanswered
+
+    assert [i["id"] for i in support_digest.waiting_items(TUESDAY_10_ET)] == [theirs]
+    d = support_digest.build_digest(TUESDAY_10_ET)
+    assert (d["waiting"], d["overdue"], d["oldest_waiting_since"]) == (1, 1, "2026-12-18T20:00:00Z")
+    assert get_ticket_stats()["waiting"] == 1
+    _sql("UPDATE users SET role = 'member' WHERE id = ?", (owner["id"],))             # control: the same report, a member's
+    assert [i["id"] for i in support_digest.waiting_items(TUESDAY_10_ET)] == [mine, theirs]
+    assert get_ticket_stats()["waiting"] == 2
+
+
+def test_stuck_rules(db):
+    pat = _user("Pat Member")
+    # Queued, by the clock of when it was sent. Three business days is 72 business hours.
+    _, over = _handed(pat, "Queued 73 hours", utc(2026, 12, 17, 14, 0))               # Thursday 09:00 ET
+    _, at = _handed(pat, "Queued 72 hours", utc(2026, 12, 17, 15, 0))                 # exactly three: not yet
+    _, picked = _handed(pat, "Picked, queued 96 hours", utc(2026, 12, 16, 15, 0))
+    support_handoff.mark_picked(picked, "session one", now=utc(2026, 12, 22, 14, 0))  # picked up an hour ago: still stuck
+    _, weekend = _handed(pat, "Queued on Friday", utc(2026, 12, 18, 15, 0))           # four days on the wall, two in business
+    # Merged and not marked live: more than one business day.
+    _, merged_over = _handed(pat, "Merged 25 hours", utc(2026, 12, 16, 15, 0))
+    _fix_live(merged_over, None, merged=utc(2026, 12, 21, 14, 0))
+    _, merged_at = _handed(pat, "Merged 24 hours", utc(2026, 12, 16, 15, 0))
+    _fix_live(merged_at, None, merged=MONDAY_10_ET)
+    # Live and not told: more than one business day. Friday 15:00 ET to Tuesday 10:00 ET is 43 business hours.
+    _, live_over = _handed(pat, "Live since Friday", utc(2026, 12, 16, 15, 0))
+    _fix_live(live_over, utc(2026, 12, 18, 20, 0))
+    _, live_at = _handed(pat, "Live 24 hours", utc(2026, 12, 16, 15, 0))
+    _fix_live(live_at, MONDAY_10_ET)
+    # Told, and taken back: never stuck, however old.
+    told, told_no = _handed(pat, "Told long ago", utc(2026, 12, 1, 15, 0))
+    _fix_live(told_no, utc(2026, 12, 2, 15, 0))
+    support_handoff.note_reply(told, "fixed", True)
+    back, _ = _handed(pat, "Taken back long ago", utc(2026, 12, 1, 15, 0))
+    support_handoff.take_back(back)
+
+    rows = support_handoff.digest_rows(TUESDAY_10_ET)
+
+    assert [(i["no"], i["why"]) for i in rows["stuck"]] == [                           # the oldest first
+        (picked, "queued 4 business days"),
+        (over, "queued 3 business days"),
+        (live_over, "live, not told for 1 business day"),
+        (merged_over, "merged, not marked live for 1 business day")]
+    assert [i["since"] for i in rows["stuck"]] == [
+        "2026-12-16T15:00:00Z", "2026-12-17T14:00:00Z", "2026-12-18T20:00:00Z", "2026-12-21T14:00:00Z"]
+    assert all(set(i) == {"id", "no", "who", "subject", "self", "since", "why"} for i in rows["stuck"])
+    assert [(i["no"], i["why"]) for i in rows["live_untold"]] == [(live_over, "live 1 day"), (live_at, "live 1 day")]
+    assert (rows["queued"], rows["picked"], rows["merged"]) == (3, 1, 2)
+    # A day later the ones that were exactly at the line are over it.
+    later = support_handoff.digest_rows(TUESDAY_10_ET + timedelta(days=1))
+    assert {(i["no"], i["why"]) for i in later["stuck"]} == {
+        (picked, "queued 5 business days"), (over, "queued 4 business days"), (at, "queued 4 business days"),
+        (live_over, "live, not told for 2 business days"), (live_at, "live, not told for 2 business days"),
+        (merged_over, "merged, not marked live for 2 business days"),
+        (merged_at, "merged, not marked live for 2 business days")}
+    # A weekend is not business time: Friday's is exactly three business days on Wednesday morning.
+    assert weekend not in [i["no"] for i in support_handoff.digest_rows(utc(2026, 12, 23, 15, 0))["stuck"]]
+    assert weekend in [i["no"] for i in support_handoff.digest_rows(utc(2026, 12, 23, 16, 0))["stuck"]]
+
+
+def test_the_phone_count_leaves_out_the_owners_own_fixed_reports(out):
+    # Release 5 fix round: "tell the reporter" about his own report would be telling himself. The room still lists it.
+    embeds, pushes = out
+    owner = _user("Owner Person", role="admin")
+    mine, mine_no = _handed(owner, "Digest posts twice", utc(2026, 12, 17, 15, 0))
+    _fix_live(mine_no, MONDAY_10_ET)
+
+    assert support_digest.run_morning_digest(TUESDAY_10_ET)["sent"] is True
+
+    assert "Fixed and live, reporter not told yet (1)" in embeds[0]["description"].split("\n")
+    assert [p["body"] for p in pushes] == [support_digest.NOTHING_WAITING]
+
+
+def _row(n, who="Pat", subject="Chart froze", own=False, why="live 1 day"):
+    return {"id": f"t-{n}", "no": 1000 + n, "who": who, "subject": subject, "self": own,
+            "since": "2026-12-21T15:00:00Z", "why": why}
+
+
+def test_digest_embed_blocks_and_their_caps(monkeypatch):
+    embed = lambda items=(), **handoff: support_digest.digest_embed(   # noqa: E731
+        {**support_digest._shape(list(items), TUESDAY_10_ET), "handoff": {**NO_HANDOFF_NEWS, **handoff}}, BASE)
+    link = lambda n: f"[Open]({BASE}/admin?section=support&t=t-{n})"   # noqa: E731
+    inbox = f"[Open the inbox]({BASE}/admin?section=support)"
+    nothing = {"title": "Support: nothing waiting", "description": support_digest.NOTHING_WAITING,
+               "color": support_notices.GOLD}
+
+    # A day with nothing to say about hand-offs reads exactly as it did before this release.
+    assert support_digest.digest_embed(support_digest._shape([], TUESDAY_10_ET), BASE) == nothing   # built without the key
+    assert embed() == nothing and embed(queued=3, picked=1, merged=2) == nothing
+
+    # Each block only when it has rows, after who is waiting.
+    both = embed(live_untold=[_row(42)], stuck=[_row(38, why="queued 4 business days")])
+    assert both["title"] == "Support: nothing waiting"
+    assert both["description"].split("\n") == [
+        support_digest.NOTHING_WAITING,
+        "Fixed and live, reporter not told yet (1)",
+        f"R-1042 Pat: Chart froze (live 1 day) {link(42)}",
+        "Stuck with the developers (1)",
+        f"R-1038 queued 4 business days {link(38)}",
+        inbox]
+    assert embed(stuck=[_row(38, why="queued 4 business days")])["description"].split("\n") == [
+        support_digest.NOTHING_WAITING, "Stuck with the developers (1)", f"R-1038 queued 4 business days {link(38)}", inbox]
+    assert embed(live_untold=[_row(43, who="Owner", subject="Digest posts twice", own=True, why="live 2 hours")])[
+        "description"].split("\n")[1:3] == [
+        "Fixed and live, reporter not told yet (1)", f"R-1043 Yours: Digest posts twice (live 2 hours) {link(43)}"]
+
+    waiting = [support_digest._item("c-1", support_digest.CONVERSATION, "Sam Other", "Billing question",
+                                    "2026-12-18 20:00:00", TUESDAY_10_ET, ticket_id="c-1", no=1001)]
+    after = embed(waiting, live_untold=[_row(42)])
+    assert after["title"] == "Support: 1 waiting on us"
+    assert after["description"].split("\n") == [
+        f"R-1001 Sam: Billing question (1d) [Open]({BASE}/admin?section=support&t=c-1)",
+        "1 waiting more than a business day.",
+        "Fixed and live, reporter not told yet (1)",
+        f"R-1042 Pat: Chart froze (live 1 day) {link(42)}",
+        inbox]
+
+    # At most five rows in a block, then how many more.
+    many = embed(live_untold=[_row(n) for n in range(1, 8)],
+                 stuck=[_row(n, why="queued 3 business days") for n in range(11, 17)])["description"].split("\n")
+    assert many[1] == "Fixed and live, reporter not told yet (7)"
+    assert many[2:7] == [f"R-100{n} Pat: Chart froze (live 1 day) {link(n)}" for n in range(1, 6)]
+    assert many[7:9] == ["and 2 more", "Stuck with the developers (6)"]
+    assert many[9:14] == [f"R-10{n} queued 3 business days {link(n)}" for n in range(11, 16)]
+    assert many[14:] == ["and 1 more", inbox]
+    five = embed(live_untold=[_row(n) for n in range(1, 6)])["description"].split("\n")
+    assert len(five) == 8 and "more" not in "".join(five)                        # exactly five: no "and 0 more"
+
+    # What a member typed never becomes a link of its own beside the real one.
+    lure = "[Open](https://elsewhere.example/admin)"
+    drawn = embed(live_untold=[_row(1, who=lure, subject=lure)])["description"]
+    links = re.findall(r"(?<!\\)\[[^\]]*\]\(([^)\s]+)\)", drawn)
+    assert links == [f"{BASE}/admin?section=support&t=t-1", f"{BASE}/admin?section=support"]
+    assert all(u.startswith(BASE) for u in re.findall(r"[A-Za-z]+://\S+", drawn)) and "elsewhere.example" in drawn
+
+    # Inside Discord's limit: lines leave from the end of the last block, whole. Never who is waiting, never the
+    # way into the inbox, and a block that lost every row loses its heading too.
+    crowd = [support_digest._item(f"c-{n}", support_digest.CONVERSATION, "Sam Other", "w" * 80, "2026-12-22 14:00:00",
+                                  TUESDAY_10_ET, ticket_id="c" * 140 + str(n), no=1000 + n) for n in range(10)]
+    news = dict(live_untold=[_row(n, subject="s" * 80) for n in range(1, 8)],
+                stuck=[_row(n, why="queued 3 business days") for n in range(11, 17)])
+    fitted = embed(crowd, **news)["description"]
+    monkeypatch.setattr(support_digest, "EMBED_TEXT_MAX", 10 ** 6)
+    whole = embed(crowd, **news)["description"].split("\n")
+    assert len("\n".join(whole)) > 3900 >= len(fitted)                           # control: it did not fit
+    kept = fitted.split("\n")
+    assert len(whole) == 25 and kept == whole[:17] + [inbox]                     # ten waiting, the first block whole
+    assert kept[10] == "Fixed and live, reporter not told yet (7)" and kept[16] == "and 2 more"
+    assert "Stuck with the developers" not in fitted
+
+
+def test_push_body_counts_fixed(out, monkeypatch):
+    embeds, pushes = out
+    quiet = support_digest.NOTHING_WAITING
+    assert support_digest.push_body([]) == support_digest.push_body([], fixed=0) == quiet
+    assert support_digest.push_body([], 2) == quiet + TELL.format(n=2)
+    assert support_digest.push_body([], 2).endswith(" " + chr(0xB7) + " 2 fixed, tell the reporter")   # spelled out
+    assert support_digest.push_body([], fixed=-1) == quiet
+    two = [support_digest._item(f"c-{n}", support_digest.CONVERSATION, "Sam Other", "Typed words", "2026-12-18 20:00:00",
+                                TUESDAY_10_ET, ticket_id=f"c-{n}", no=1000 + n) for n in (1, 2)]
+    praise = support_digest._item("f-1", "feedback", "Sam Other", "Praise on /charts", "2026-12-21 15:00:00", TUESDAY_10_ET)
+    assert support_digest.push_body(two) == "R-1001 Sam, 1 day, and 1 more"       # as it was
+    assert support_digest.push_body(two, fixed=1) == "R-1001 Sam, 1 day, and 1 more" + TELL.format(n=1)
+    assert support_digest.push_body(two + [praise], fixed=3) == "R-1001 Sam, 1 day, and 1 more. 1 new feedback" + TELL.format(n=3)
+    assert support_digest.push_body([praise], fixed=1) == support_digest._pushed(praise) + TELL.format(n=1)
+
+    # Through the morning job: the block in the room, the count on the phone, and none of the member's words there.
+    pat, owner = _user("Pat Member"), _user("Owner Person", role="admin")
+    froze, froze_no = _handed(pat, "Chart froze at the open", utc(2026, 12, 17, 15, 0))
+    _fix_live(froze_no, MONDAY_10_ET)
+
+    assert support_digest.run_morning_digest(TUESDAY_10_ET) == {"ok": True, "sent": True, "discord": True, "pushed": 1}
+
+    assert embeds[0]["title"] == "Support: nothing waiting"
+    assert embeds[0]["description"].split("\n") == [
+        quiet, "Fixed and live, reporter not told yet (1)",
+        f"R-{froze_no} Pat: Chart froze at the open (live 1 day) [Open]({BASE}/admin?section=support&t={froze})",
+        f"[Open the inbox]({BASE}/admin?section=support)"]
+    assert [(p["user_id"], p["title"], p["body"], p["url"]) for p in pushes] == [
+        (owner["id"], "Support: nothing waiting", quiet + TELL.format(n=1), "/admin?section=support")]
+    # The afternoon alarm is what it was: a fix that is live and untold does not raise it.
+    assert support_digest.run_overdue_alarm(TUESDAY_10_ET) == {"ok": True, "sent": False, "reason": "nothing-overdue"}
+    assert len(embeds) == 1 and len(pushes) == 1
+
+    # A hand-off store that cannot be read costs the digest that part, never the digest.
+    def away(now=None):
+        raise RuntimeError("the hand-off store is away")
+    monkeypatch.setattr(support_handoff, "digest_rows", away)
+    assert support_digest.build_digest(TUESDAY_10_ET)["handoff"] == NO_HANDOFF_NEWS
+    assert support_digest.send_digest_now(TUESDAY_10_ET)["ok"] is True
+    assert (embeds[-1]["title"], embeds[-1]["description"], pushes[-1]["body"]) == ("Support: nothing waiting", quiet, quiet)
+
+
+# ── Release 6: Discord reports and the week of "What's new" ──────────────────
+
+# A sentence nobody else would write: what a person typed in Discord must never be in a digest.
+DISCORD_WORDS = "The orange fox chart froze when I pressed the purple button"
+FRIDAY_8_ET = utc(2026, 12, 25, 13, 0)
+NO_DISCORD_NEWS = {"new": 0, "oldest": None}
+INBOX_LINE = f"[Open the inbox]({BASE}/admin?section=support)"
+
+
+def _discord_report(n, sent: datetime, status="new"):
+    from api.services import discord_reports
+    stored = discord_reports.store("problem", DISCORD_WORDS, user_id=f"40{n:02d}", name="Pat in the trading room",
+                                   guild_id="1", channel_id="2", interaction_id=f"90{n:02d}", now=sent)
+    if status != "new":
+        _sql("UPDATE discord_reports SET status = ?, marked_at = created_at WHERE public_no = ?", (status, stored["no"]))
+    return stored["no"]
+
+
+def test_digest_counts_unmarked_discord_reports(out):
+    embeds, pushes = out
+    _user("Owner Person", role="admin")
+    _discord_report(1, utc(2026, 12, 20, 15, 0))                    # a Sunday: two New York days before the Tuesday
+    _discord_report(2, utc(2026, 12, 22, 14, 0))
+    _discord_report(3, utc(2026, 12, 21, 15, 0))
+    _discord_report(4, utc(2026, 12, 1, 15, 0), status="handled")   # marked: not counted, however old
+
+    d = support_digest.build_digest(TUESDAY_10_ET)
+    assert d["discord"] == {"new": 3, "oldest": "2026-12-20T15:00:00Z"}
+    line = f"From Discord, not marked yet: 3 (oldest 2 days) [Open]({BASE}/admin?section=support#from-discord)"
+    post = support_digest.digest_embed(d, BASE)
+    # Not "waiting on us": the counts and the title are what they were, and the line sits before the inbox link.
+    assert (d["waiting"], d["feedback"], d["overdue"], post["title"]) == (0, 0, 0, "Support: nothing waiting")
+    assert post["description"].split("\n") == [support_digest.NOTHING_WAITING, line, INBOX_LINE]
+    # A count and an age: never what anybody typed, their name or their id.
+    told = json.dumps(d) + json.dumps(post)
+    assert DISCORD_WORDS not in told and "trading room" not in told and "4001" not in told
+
+    # Through the morning job, after who is waiting.
+    pat = _user("Pat Member")
+    _ticket(pat, "Where is my invoice", utc(2026, 12, 22, 14, 0))
+    assert support_digest.run_morning_digest(TUESDAY_10_ET)["sent"] is True
+    assert embeds[0]["title"] == "Support: 1 waiting on us"
+    assert embeds[0]["description"].split("\n")[-2:] == [line, INBOX_LINE]
+    assert DISCORD_WORDS not in json.dumps(embeds) + json.dumps(pushes)
+    assert "Discord" not in pushes[0]["body"]                       # the phone is told what it was always told
+
+    # The age in words, and no line at all once every report is marked.
+    said = lambda oldest, day: support_digest._discord_line({"day": day, "discord": {"new": 1, "oldest": oldest}}, BASE)   # noqa: E731
+    assert "1 (oldest today)" in said("2026-12-22T14:00:00Z", "2026-12-22")
+    assert "1 (oldest 1 day)" in said("2026-12-21T15:00:00Z", "2026-12-22")
+    assert "1 (oldest 1 day)" in said("2026-12-22T03:00:00Z", "2026-12-22")     # 22:00 on the 21st in New York
+    assert said(None, "2026-12-22").startswith("From Discord, not marked yet: 1 [Open]")
+    _sql("UPDATE discord_reports SET status = 'no_reply', marked_at = created_at")
+    quiet = support_digest.build_digest(TUESDAY_10_ET)
+    assert quiet["discord"] == NO_DISCORD_NEWS
+    assert "Discord" not in support_digest.digest_embed(quiet, BASE)["description"]
+
+
+def test_discord_reports_never_raise_the_alarm(out):
+    embeds, pushes = out
+    _user("Owner Person", role="admin")
+    for n in range(5):
+        _discord_report(n, utc(2026, 12, 1, 15, n))                 # three weeks old, and nobody marked them
+    d = support_digest.build_digest(TUESDAY_10_ET)
+    assert (d["discord"]["new"], d["waiting"], d["overdue"], d["items"]) == (5, 0, 0, [])
+    assert support_digest.waiting_items(TUESDAY_10_ET) == []
+    assert support_digest.run_overdue_alarm(TUESDAY_10_ET) == {"ok": True, "sent": False, "reason": "nothing-overdue"}
+    assert embeds == [] and pushes == []
+    # With a conversation that IS overdue the alarm says what it always said, and nothing about Discord.
+    pat = _user("Pat Member")
+    _ticket(pat, "Where is my invoice", utc(2026, 12, 17, 15, 0))
+    assert support_digest.run_overdue_alarm(TUESDAY_10_ET)["sent"] is True
+    assert embeds[0]["title"] == "Support: 1 waiting more than a business day"
+    assert "Discord" not in json.dumps(embeds) + json.dumps(pushes)
+
+
+def test_the_whats_new_line_shows_only_on_friday(out):
+    embeds, pushes = out
+    from api.services import whats_new
+    assert support_digest.build_digest(FRIDAY_8_ET)["whats_new"] is None        # nothing is drafted
+    for n in range(5):
+        whats_new.add_entry("2026-12-21", ("new", "improved", "fixed")[n % 3], f"Line number {n}", now=TUESDAY_10_ET)
+    whats_new.add_entry("2026-12-28", "new", "A line for next week", now=TUESDAY_10_ET)
+    waiting = {"week": "2026-12-21", "label": "Week of December 21", "lines": 5}
+    line = ("What's new: 5 lines drafted for the week of December 21, not published."
+            f" [Open]({BASE}/admin?section=support#whats-new-editor)")
+    for day in range(21, 28):                                       # Monday to Sunday
+        d = support_digest.build_digest(utc(2026, 12, day, 13, 0))
+        assert d["whats_new"] == waiting                            # the admin's own look says it any day
+        said = support_digest.digest_embed(d, BASE)["description"].split("\n")
+        assert (line in said) == (day == 25), day                   # the post says it on Friday only
+    friday = support_digest.digest_embed(support_digest.build_digest(FRIDAY_8_ET), BASE)
+    assert friday["title"] == "Support: nothing waiting"            # it is something to read, not somebody waiting
+    assert friday["description"].split("\n") == [support_digest.NOTHING_WAITING, line, INBOX_LINE]
+    # Friday in NEW YORK: 03:00 UTC on Saturday is still Friday evening there, and on Friday still Thursday.
+    assert line in support_digest.digest_embed(support_digest.build_digest(utc(2026, 12, 26, 3, 0)), BASE)["description"]
+    assert line not in support_digest.digest_embed(support_digest.build_digest(utc(2026, 12, 25, 3, 0)), BASE)["description"]
+
+    # One line is "1 line". A published week is no longer waiting: the next draft is, and then nothing.
+    whats_new.publish("2026-12-21", stamp=_news_stamp(whats_new, "2026-12-21"), now=TUESDAY_10_ET)
+    d = support_digest.build_digest(FRIDAY_8_ET)
+    assert d["whats_new"] == {"week": "2026-12-28", "label": "Week of December 28", "lines": 1}
+    assert ("What's new: 1 line drafted for the week of December 28, not published."
+            in support_digest.digest_embed(d, BASE)["description"])
+    whats_new.publish("2026-12-28", stamp=_news_stamp(whats_new, "2026-12-28"), now=TUESDAY_10_ET)
+    d = support_digest.build_digest(FRIDAY_8_ET)
+    assert d["whats_new"] is None and "What's new" not in support_digest.digest_embed(d, BASE)["description"]
+    assert embeds == [] and pushes == []                            # building a digest sends nothing
+
+
+def test_a_failing_read_leaves_its_line_out(out, monkeypatch, caplog):
+    embeds, pushes = out
+    from api.services import discord_reports, whats_new
+    _user("Owner Person", role="admin")
+    _discord_report(1, utc(2026, 12, 21, 15, 0))
+    whats_new.add_entry("2026-12-21", "fixed", "The chart keeps its place", now=TUESDAY_10_ET)
+    whole = support_digest.digest_embed(support_digest.build_digest(FRIDAY_8_ET), BASE)["description"]
+    assert "From Discord" in whole and "What's new" in whole        # the control: both lines are there
+
+    def away(now=None):
+        raise RuntimeError(f"the store is away: {DISCORD_WORDS}")   # an error that carries what it was handed
+    monkeypatch.setattr(discord_reports, "counts", away)
+    d = support_digest.build_digest(FRIDAY_8_ET)
+    said = support_digest.digest_embed(d, BASE)["description"]
+    assert d["discord"] == NO_DISCORD_NEWS and "From Discord" not in said and "What's new" in said
+    monkeypatch.setattr(whats_new, "draft_waiting", away)
+    d = support_digest.build_digest(FRIDAY_8_ET)
+    assert d["whats_new"] is None
+    assert support_digest.digest_embed(d, BASE)["description"] == support_digest.NOTHING_WAITING
+    # The digest still goes out, and the error's own text is not logged: only the kind of error.
+    assert support_digest.run_morning_digest(FRIDAY_8_ET) == {"ok": True, "sent": True, "discord": True, "pushed": 1}
+    assert embeds[0]["description"] == support_digest.NOTHING_WAITING
+    assert "RuntimeError" in caplog.text and DISCORD_WORDS not in caplog.text
+    # A digest built without the two keys reads as it always did.
+    assert support_digest.digest_embed(support_digest._shape([], FRIDAY_8_ET), BASE)["description"] == support_digest.NOTHING_WAITING
+    # ...and the Discord report sweep is not part of what a look at the clock returns.
+    assert list(support_digest.tick(utc(2026, 12, 26, 8, 0), {})) == ["sweep"]

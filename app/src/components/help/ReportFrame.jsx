@@ -6,6 +6,8 @@
 // Above its opener: a panel opened from inside a layer drawn above the app's own rungs (the ticker popup, z 8600)
 // is lifted one above that layer. The Sheet cannot work this out for the panel (it looks from where it is rendered,
 // and the panel is rendered in the Help host, under the page), so the frame does, from the opener.
+// The same for a layer INSIDE the page that is drawn above every Sheet (Release 4: on a phone Create Indicator's panel
+// is a bottom sheet at z 8500, in the same place as this panel's own, and covered it).
 // A picture of the page (Release 3) leaves the panel out: the card, and what it puts inside a Sheet, carry
 // data-report-skip (shot/pageShot.js).
 // Focus: the panel focuses its own text box; closing hands focus back to the opener when it is still on the page.
@@ -25,10 +27,36 @@ const activeEl = () => (typeof document !== 'undefined' ? document.activeElement
 /** The card's own rung (--z-drawer, tokens.css). */
 const CARD_Z = 400
 
-/** One above the layer the opener sits in, when that layer is at or above `own` (the panel's usual rung); else null. */
+/** A computed value that is set to something (jsdom gives '' where a browser gives 'none'). */
+const isSet = (v) => !!v && v !== 'none'
+
+/**
+ * How high a layer INSIDE the page is drawn, read from the opener (`openerLayer` reads only <body> portals): the
+ * z-index of the opener's OUTERMOST positioned ancestor that has one, since what is inside that ancestor is drawn inside
+ * its layer. An ancestor that makes a layer of its own with no z-index (a transform, an opacity, a filter, isolation)
+ * holds what is inside it at the page's own level: 0. null: no such ancestor, or the opener is not in the page (#root).
+ */
+function pageLayerZ(opener) {
+  const root = typeof document !== 'undefined' ? document.getElementById('root') : null
+  if (!root || !opener || !opener.isConnected || !root.contains(opener)) return null
+  let z = null
+  for (let n = opener; n && n !== root; n = n.parentElement) {
+    const cs = getComputedStyle(n)
+    const own = parseInt(cs.zIndex, 10)
+    if (Number.isFinite(own) && !!cs.position && cs.position !== 'static') z = own
+    else if (z !== null && (isSet(cs.transform) || isSet(cs.filter) || cs.isolation === 'isolate' || (cs.opacity !== '' && Number(cs.opacity) < 1))) z = 0
+  }
+  return z
+}
+
+/** One above the layer the opener sits in, when that layer is at or above `own` (the panel's usual rung); else null.
+ *  A layer inside the page counts only when it is drawn above every Sheet (`MODAL_Z`): under that, the panel's own
+ *  rungs are as they were. */
 function liftAbove(opener, own) {
   const z = openerLayer(opener)?.z
-  return Number.isFinite(z) && z >= own ? z + 1 : null
+  if (Number.isFinite(z)) return z >= own ? z + 1 : null
+  const inPage = pageLayerZ(opener)
+  return Number.isFinite(inPage) && inPage > MODAL_Z ? inPage + 1 : null
 }
 
 /** An input method is composing: the key (Escape cancels the composition) is its own. Safari reports only keyCode 229. */

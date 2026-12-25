@@ -39,6 +39,7 @@ import { isStreamPath, handleStream } from "./stream.js";
 import { isBarsHistoryPath, handleBarsHistory } from "./bars_history.js";
 import { referenceRouteOf, handleReference, GATE_PAID, underReferencePrefix, referencePassThrough } from "./reference.js";
 import { isPackPath, handlePack } from "./packs.js";
+import { coinRead } from "./coins.js";
 import { BARS_TIER_ORIGIN, readTail, TIER_FAILED, TIER_SHED_HEADER, isDeliberateTierShed, tierAuthHeaders,
          TIER_ORIGIN_HEADER, TIER_HANDOFF, isTierHandoff } from "./tail.js";
 
@@ -156,9 +157,10 @@ export function makeHandoffMemory(now = () => Date.now()) {
 }
 export const HANDED_TO_WEB = makeHandoffMemory();
 export const HANDOFF_EDGE = "web-handoff";
-/** A currency pair by its shape (BTCUSD): letters and digits, then USD, longer than any US stock ticker. The same rule as
+/** A currency pair by its shape (BTCUSD): letters and digits, then USD, five characters or more (2026-12-25: OPUSD and
+ *  ZKUSD were still asked of the tier first; no listed ticker is five letters ending in USD). The same rule as
  *  the client's `lib/cryptoPairs.isPairShaped`. Web decides what it is; a symbol that is no pair is answered there too. */
-export const isPairShaped = (ticker) => ticker.length > 5 && /^[A-Z0-9]{1,20}USD$/.test(ticker);
+export const isPairShaped = (ticker) => ticker.length > 4 && /^[A-Z0-9]{1,20}USD$/.test(ticker);
 
 // ⛔⛔ A `history_rev`-BEARING READ HEDGES TO WEB ONLY WHEN THE TIER IS REALLY STUCK (2026-11-21, measured).
 // `/api/bars/<sym>` JSON carries the bar contract's `history_rev`, and that number is comparable only
@@ -781,7 +783,18 @@ export default {
     const readOnly = HEDGE_METHODS.has(request.method);
     // (2026-12-23) a symbol SHAPED like a currency pair goes to web at once: asking the tier first cost each isolate's
     // first read of each coin about 70 ms for an answer that is always "ask web"
-    if (readOnly && (isPairShaped(ticker) || HANDED_TO_WEB.has(ticker))) return viaWeb();
+    // (2026-12-25) and while web restarts, an entitled member's coin is answered by bars-api (coins.js)
+    if (readOnly && isPairShaped(ticker)) {
+      const got = await coinRead(url, {
+        askWeb: (signal) => fetch(target(WEB_ORIGIN), webOptsFor(opts, signal)),
+        fetchImpl: (u, o) => fetch(u, o), env, entitled, method: request.method });
+      if (!got) return webUnreachableShed();
+      if (got.headers.get("X-Bars-Edge")) return got;
+      const out = new Response(got.body, got);
+      out.headers.set("X-Bars-Edge", HANDOFF_EDGE);
+      return out;
+    }
+    if (readOnly && HANDED_TO_WEB.has(ticker)) return viaWeb();
 
     // ⭐ THE SHARED TAIL (tail.js, 2026-11-28): an ENTITLED chart read is answered from a copy at most a few
     // seconds old when one exists, else fills it from the tier. Unentitled reads never reach it and take the

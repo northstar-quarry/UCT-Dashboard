@@ -4,18 +4,20 @@
  * Optimistically updates every cached useJ2DayDetail entry for that date so the editor stays in sync
  * without a re-fetch round trip.
  *
- * ⛔ It sends ALL SIX fields. Until 2026-10-17 it forwarded only {notes, attachments, rules}, the server
- * wrote the missing narrative keys as "", and every save from the day page (a reflection edit, an
- * attachment, a rule tick) blanked prep, mid-day and recap. The server now keeps a key that is left out
- * (calendar.upsert_day_notes), but a field that is present is still the member's word, so nothing here
- * may drop one.
+ * ⛔ It sends EVERY field it is given and none it is not. The server keeps a key that is left out
+ * (calendar.upsert_day_notes) and writes a key that is present, so a caller passes only the field it owns:
+ * a whole day sent from a page left open put its old copy over what another device had written since.
+ * (Until 2026-10-17 a missing key was written as "", which is why this file once had to send all six.)
+ *
+ * ⛔ Saves of one page go one after another, and an answer updates only the fields that save sent: a slower,
+ * older answer never puts older words back.
  *
  * ⛔ The day detail's SWR key carries the account and basis query (useJ2DayDetail), so the cache entry the
  * page reads is `/api/j2/calendar/day/<date>?account_id=…&basis=…`, never the bare path. Updates go to
  * every key for this date through a key filter.
  */
 
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useSWRConfig } from 'swr'
 
 export const DAY_NOTE_FIELDS = Object.freeze(['notes', 'prepNotes', 'midDayNotes', 'recapNotes', 'attachments', 'rules'])
@@ -40,8 +42,9 @@ export default function useJ2DayNotesMutation(date) {
   const { mutate } = useSWRConfig()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+  const lastRef = useRef(Promise.resolve())
 
-  const save = useCallback(
+  const send = useCallback(
     async (input) => {
       if (!date) return null
       setError(null)
@@ -65,7 +68,8 @@ export default function useJ2DayNotesMutation(date) {
           throw new Error(detail.detail || `${res.status}`)
         }
         const saved = await res.json()
-        await mutate(matches, withNotes(saved), { revalidate: false })
+        const sent = Object.fromEntries(Object.keys(body).filter((k) => saved?.[k] !== undefined).map((k) => [k, saved[k]]))
+        await mutate(matches, withNotes(sent), { revalidate: false })
         return true
       } catch (e) {
         setError(e)
@@ -78,6 +82,8 @@ export default function useJ2DayNotesMutation(date) {
     },
     [date, mutate],
   )
+  // `send` never rejects, so one failed save does not stop the next.
+  const save = useCallback((input) => (lastRef.current = lastRef.current.then(() => send(input))), [send])
 
   return { save, saving, error }
 }

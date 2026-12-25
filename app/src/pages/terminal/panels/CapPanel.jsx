@@ -98,6 +98,11 @@ function Cap({ sym, span, code, inPanel, onPick }) {
     <>
       {series.error ? <p className={styles.note} role="status" data-testid="terminal-cap-stale-read">{capFailure(series.error).title} Showing the last read.</p> : null}
       {view.currentness?.words ? <p className={styles.note} role="status" data-testid="terminal-cap-currentness">{view.currentness.words}</p> : null}
+      {view.heldAs ? (
+        <p className={styles.note} role="status" data-testid="terminal-cap-held-as">
+          {`${sym} is the new symbol of ${view.heldAs}. The history shown is held under ${view.heldAs}${view.asOf ? ` and stops on ${dayWords(view.asOf)}` : ''}; later days are still being checked.`}
+        </p>
+      ) : null}
       {view.listingEnd ? <p className={styles.note} data-testid="terminal-cap-listing-end">{`${sym} stopped trading under this symbol on ${dayWords(view.listingEnd)}.`}</p> : null}
     </>
   )

@@ -78,6 +78,10 @@
 .waitLate { color: var(--set-bad); }
 .pill { font: 600 11px var(--font-sans); padding: 2px 8px; border-radius: 6px; background: var(--set-soft); color: var(--set-rest); white-space: nowrap; }
 .pill_resolved { color: var(--set-good); }
+/* Where a report's hand-off to the developers stands (Release 5), before the wait pill. Quiet while the developers have
+   it; gold only once the fix is live and the next tap is the owner's ("Fixed, tell them"). */
+.dev { font: 600 11px var(--font-sans); padding: 2px 8px; border-radius: 6px; background: var(--set-soft); color: var(--set-dim); white-space: nowrap; }
+.devGold { color: var(--ut-gold); background: var(--ut-gold-dim); }
 /* "R-1042" before a subject (the list, the drawer's head, a member's other conversations): the number the member
    reads as "Report 1042". Quiet, so the subject still leads. */
 .no { margin-right: 8px; font: 600 11.5px var(--font-mono); color: var(--set-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }

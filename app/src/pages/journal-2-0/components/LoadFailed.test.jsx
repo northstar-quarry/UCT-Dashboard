@@ -121,3 +121,16 @@ describe('SaveFailed -- a write that did not land', () => {
     }
   })
 })
+
+describe('LoadFailed -- a refresh that failed over a good read', () => {
+  it('says what is on screen is from the last good read, never that it did not load', () => {
+    render(<LoadFailed stale what="your trades" error={serverError()} onRetry={() => {}} />)
+    expect(screen.getByRole('status')).toHaveTextContent("Couldn't refresh your trades. What you see is from the last time it loaded.")
+  })
+  it('one of several never loaded: the plain sentence wins', () => {
+    expect(loadFailedSentence([
+      { what: 'your trades', error: serverError(), stale: true },
+      { what: 'your closed options', error: serverError(), stale: false },
+    ])).toBe("Couldn't load your trades and your closed options.")
+  })
+})

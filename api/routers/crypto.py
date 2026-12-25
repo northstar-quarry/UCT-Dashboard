@@ -79,15 +79,19 @@ def pair_bars_response(ticker, tf="D", bars=200, since="", to="") -> JSONRespons
     return _no_store(resp)
 
 
-async def first_answer(run, fn, ticker, tf, *args, to=None):
+async def first_answer(run, fn, ticker, tf, *args, to=None, wait_s=None):
     """`fn(ticker, tf, *args)` through `run` (the bars route's own thread hop: (result, ms waited)); when a better
     answer is about to land (`crypto_bars.catching_up`), wait for it on the event loop, at most
     `crypto_bars.FIRST_ANSWER_WAIT_S`, and answer once more. No thread is held while waiting, and a pair somebody is
     already viewing never waits. ⭐ (2026-12-23) Why: a coin's first chart was drawn two candles short."""
     resp, ms = await run(fn, ticker, tf, *args)
     if not crypto_bars.catching_up(ticker, tf, to):
-        return resp, ms
-    deadline = time.monotonic() + crypto_bars.FIRST_ANSWER_WAIT_S
+        if resp.status_code != 503:
+            return resp, ms
+        # "warming", and nothing is running any more: the read landed between that answer and this look
+        again, more = await run(fn, ticker, tf, *args)
+        return again, ms + more
+    deadline = time.monotonic() + (crypto_bars.FIRST_ANSWER_WAIT_S if wait_s is None else wait_s)
     while time.monotonic() < deadline and crypto_bars.catching_up(ticker, tf, to):
         await asyncio.sleep(0.03)
     again, more = await run(fn, ticker, tf, *args)
@@ -124,6 +128,42 @@ def pair_history_response(ticker, tf="D", bars=60000) -> JSONResponse:
     if not settled and body.get("reason"):
         out["reason"] = body["reason"]
     return _no_store(JSONResponse(content=out))
+
+
+#: The kinds of read `standin_answer` knows: the last part of the private route's path -> the function behind it.
+STANDIN_KINDS = ("bars", "bars-history")
+#: How long it waits for a coin's first read: longer than web does, because here nothing older is held to show meanwhile.
+STANDIN_WAIT_S = 3.0
+
+
+async def standin_answer(headers, kind, ticker, tf="D", bars=200, since="", to="") -> JSONResponse:
+    """bars-api answers a coin while web cannot (`bars_api_main`, `/internal/coin/{kind}/{ticker}`).
+
+    ⭐⭐ (2026-12-25, measured on production) A release restarts web; coin charts failed for 26 s (16 reads: 502 or no
+    answer) while the same reads of a stock did not fail once, because the edge asks bars-api for those. A coin the
+    browser had not opened before said "Failed to load chart". The edge (`edge/bars-edge-router/coins.js`) still asks web
+    first, and this only when web fails or is stuck.
+
+    ⛔ FOR THE EDGE ALONE. This server is public and knows no member, so the caller must prove it is our Worker
+    (`tier_origin_gate`: the shared secret), and the Worker asks only for a member whose entitlement it verified.
+    Anything else is a 404, also when no secret is configured. `/api/bars/{pair}` here still answers 501.
+    The candles are FMP's own, read when asked and kept on this server's disk; there is no live feed here (it needs
+    `CRYPTO_BARS_ENABLED`, which only web has), so the newest minute or two can be missing until web is back."""
+    from api.services import tier_origin_gate
+    if (kind not in STANDIN_KINDS or tier_origin_gate.classify(headers) != "edge"
+            or not crypto_bars.handoff_candidate(ticker)):
+        return _no_store(JSONResponse(status_code=404, content={"detail": "Not found"}))
+    import anyio
+
+    async def run(fn, *args):
+        t0 = time.monotonic()
+        return await anyio.to_thread.run_sync(lambda: fn(*args)), (time.monotonic() - t0) * 1000.0
+    if kind == "bars":
+        resp, _ms = await first_answer(run, pair_bars_response, ticker, tf, bars, since, to, to=to, wait_s=STANDIN_WAIT_S)
+    else:
+        resp, _ms = await first_answer(run, pair_history_response, ticker, tf, bars, wait_s=STANDIN_WAIT_S)
+    resp.headers["X-Bars-Served-By"] = "coin-standin"
+    return resp
 
 
 @router.get("/pairs")

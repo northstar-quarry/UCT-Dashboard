@@ -31,6 +31,7 @@ export default function CalendarHeader({
   month,
   week,
   totals,
+  unread = false,   // the read failed: the figures are unknown, and a 0 would be a claim
   mode,
   onViewChange,
   onPeriodChange,
@@ -101,12 +102,12 @@ export default function CalendarHeader({
       </div>
 
       <div className={styles.totalsRow}>
-        <Stat label="Net P&L" value={fmtSignedDollar(totals?.netPnlDollar ?? 0)} positive={totals?.netPnlDollar > 0} negative={totals?.netPnlDollar < 0} money />
-        <Stat label="Trades" value={totals?.tradeCount ?? 0} />
-        <Stat label="Winners" value={totals?.winners ?? 0} />
-        <Stat label="Losers" value={totals?.losers ?? 0} />
+        <Stat label="Net P&L" value={unread ? '—' : fmtSignedDollar(totals?.netPnlDollar ?? 0)} positive={totals?.netPnlDollar > 0} negative={totals?.netPnlDollar < 0} money />
+        <Stat label="Trades" value={unread ? '—' : totals?.tradeCount ?? 0} />
+        <Stat label="Winners" value={unread ? '—' : totals?.winners ?? 0} />
+        <Stat label="Losers" value={unread ? '—' : totals?.losers ?? 0} />
         <Stat label="Win rate" value={winRatePct} />
-        <Stat label="R-sum" value={fmtSignedR(totals?.rSum ?? 0)} positive={totals?.rSum > 0} negative={totals?.rSum < 0} />
+        <Stat label="R-sum" value={unread ? '—' : fmtSignedR(totals?.rSum ?? 0)} positive={totals?.rSum > 0} negative={totals?.rSum < 0} />
       </div>
     </div>
   )

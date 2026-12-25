@@ -283,3 +283,38 @@ def test_no_member_client_sends_the_preview_header():
                 if "X-MCAP-Preview" in open(os.path.join(base, f), encoding="utf-8", errors="ignore").read():
                     hits.append(f)
     assert hits == []
+
+
+# -- a renamed company held back under its older symbol (2026-12-25: PAPL trades as PTIV; PTIV read "unknown ticker") --
+
+def _hold(world, monkeypatch, *rows):
+    c = as_(world["c"], "tok-pro")
+    monkeypatch.setattr(S, "CONTROL_TTL", 3600.0)
+    S.bound(force=True)["manifest"]["held_back"] = {"issuers": list(rows)}
+    return c
+
+
+def _cik(c, ticker="GOOGL"):
+    return int(c.get(f"/api/marketcap/pit/{ticker}").json()["issuer_id"].split(":")[1])
+
+
+def test_a_renamed_held_company_answers_to_its_new_symbol(world, monkeypatch):
+    cik = _cik(as_(world["c"], "tok-pro"))
+    c = _hold(world, monkeypatch, {"cik": cik, "ticker": "GOOGL", "candidate_ticker": "GOOX"})
+    old, new = c.get("/api/marketcap/pit/GOOGL"), c.get("/api/marketcap/pit/goox")
+    assert new.status_code == 200 and new.json()["points"] == old.json()["points"]
+    assert new.json()["ticker"] == "GOOX" and new.json()["held_as"] == "GOOGL" and "held_as" not in old.json()
+    assert new.headers["etag"] != old.headers["etag"]
+    lt = c.get("/api/marketcap/pit/GOOX/latest").json()
+    assert lt["held_as"] == "GOOGL" and lt["company_market_cap"] > 0
+
+
+def test_a_new_symbol_never_serves_another_companys_history(world, monkeypatch):
+    cik = _cik(as_(world["c"], "tok-pro"))
+    row = {"cik": cik, "ticker": "GOOGL", "candidate_ticker": "GOOX"}
+    c = _hold(world, monkeypatch, {**row, "cik": cik + 1})                          # the older symbol is another company's now
+    assert c.get("/api/marketcap/pit/GOOX").status_code == 404
+    c = _hold(world, monkeypatch, row, {**row, "cik": cik + 1, "ticker": "ARM"})    # two held companies claim it
+    assert c.get("/api/marketcap/pit/GOOX").status_code == 404
+    c = _hold(world, monkeypatch, {**row, "candidate_ticker": "GOOGL"})             # no rename: a held symbol is its own
+    assert c.get("/api/marketcap/pit/ZZZZ").status_code == 404 and "held_as" not in c.get("/api/marketcap/pit/GOOGL").json()
