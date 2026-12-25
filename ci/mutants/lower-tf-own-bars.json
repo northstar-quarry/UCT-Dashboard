@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "The owner's ruling of 2026-12-25 (engine 155): a read below a daily or weekly chart is served from our own intraday bars, every price, the volume and every length. These faults undo a part of that, or of how a chart learns which bars to fetch.",
+  "about": "The owner's ruling of 2026-12-25 (engine 155): a read below a daily or weekly chart is served from our own intraday bars, every price, the volume and every length. These faults undo a part of that, or of how a chart learns which bars to fetch, or of what is known where our bars begin and end (`hist-check-647`).",
   "mutants": [
     {
       "id": "LTO1",
@@ -64,6 +64,51 @@
       "to": "export function lowerTfVolumeUnproven() {\n  return true",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/lowerTfOwnBars.test.js",
       "expectRed": "served: every price"
+    },
+    {
+      "id": "LTO8",
+      "mutant": "a chart bar before our first intraday bar is unknown, so the script is not run there",
+      "file": "app/src/components/chart/engine/lowerTf.js",
+      "from": "if (!days.length || !(days[0] <= series.last)) return null",
+      "to": "if (!days.length || !(days[0] <= series.last) || days[0] < series.first) return null",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/lowerTf.test.js",
+      "expectRed": "before the first bar held a chart bar has NONE"
+    },
+    {
+      "id": "LTO9",
+      "mutant": "a chart bar whose intraday bars have not arrived has none",
+      "file": "app/src/components/chart/engine/lowerTf.js",
+      "from": "if (!days.length || !(days[0] <= series.last)) return null",
+      "to": "if (!days.length) return null",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/lowerTf.test.js",
+      "expectRed": "only after the newest is it UNKNOWN"
+    },
+    {
+      "id": "LTO10",
+      "mutant": "the part of a longer bar our supply begins with is read as a whole one",
+      "file": "app/src/components/chart/engine/lowerTf.js",
+      "from": " - k * codeMin >= srcMin) buckets.delete(k)",
+      "to": " - k * codeMin >= 1e9) buckets.delete(k)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/lowerTf.test.js",
+      "expectRed": "a missing bar is not a gap"
+    },
+    {
+      "id": "LTO11",
+      "mutant": "the late first trade of the listing day is a part of a bar",
+      "file": "app/src/components/chart/engine/lowerTf.js",
+      "from": "if (ymds.length && ymds[0] !== listedOn) {",
+      "to": "if (ymds.length) {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/lowerTf.test.js",
+      "expectRed": "a missing bar is not a gap"
+    },
+    {
+      "id": "LTO12",
+      "mutant": "`na` before the first intraday bar is withheld in the page lane",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "      if (!g) last = i\n",
+      "to": "      if (!g || !g.length) last = i\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/lowerTf.test.js",
+      "expectRed": "before the first intraday bar it is `na`"
     }
   ]
 }

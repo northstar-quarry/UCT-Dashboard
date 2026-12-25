@@ -104,6 +104,7 @@ import { paramInputKey } from '../../engine/paramInputs.js'
 // ⭐ RS RATING L3 — the substituted-value disclosure (`syminfo.industry` / `sector` from UCT data).
 import { substitutionNotesFor, otherSymbolSourceNotesFor } from '../../engine/ast/symbolSubstitution'
 import { randomNotesFor } from '../../engine/ast/pineBuiltinSources'
+import { CALC_BARS_REQUEST_GUARD, calcBarsRequestSentence } from '../../engine/calcBarsWindow.js'
 import { intradayHtfAdmitted } from '../../engine/intradayHtfGate.js'
 import { pointInkFieldsOf } from '../../engine/pointInkPrimitive.js'
 
@@ -795,6 +796,12 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       }
     }
     return no(gate.reason, gate.guard, t)
+  }
+  // ⭐⭐ ENGINE 155 — `calc_bars_count` and a request of other bars: only the run knows how many of them such a script reads
+  // (`calcBarsWindow.js::requestCountOf`). Its decline leaves the host document, whose plots say why they are not drawn.
+  if (t && Number.isInteger(t.calcBarsCount) && t.calcBarsRequest === true && runtimePaneEnabled()) {
+    const run = runtimeLaneDefinition({ source, id, name, t, hostReason: calcBarsRequestSentence(t.calcBarsCount), hostGuard: CALC_BARS_REQUEST_GUARD, routed: false, no })
+    if (run && run.ok) return run
   }
   // ⭐⭐ W9 ARMED ROUTE (coordinator ruling 2026-11-16) — WITH THE DARK BROKER ON, A STRATEGY THAT PLACES ORDERS
   // IS RUN BY THE BROKER, though the host lane can draw its plots: its trades are its output. The runtime lane

@@ -44,7 +44,7 @@ import { makeObjectStore } from './objectStore.js'
 // ⭐⭐ S1 — the strategy broker (`broker.js`).
 import { makeBroker, BrokerRefusal, BrokerStart, BROKER_ORDER_OPS } from './broker.js'
 import { isDrawingHandle } from './handles.js'
-import { Budget, RuntimeLimitError, LIVE_OBJECT_BYTES } from './limits.js'
+import { Budget, RuntimeLimitError, LIVE_OBJECT_BYTES, insideBarsOf } from './limits.js'
 // ⭐⭐ e96 — the member door's worker's heartbeat, driven from each bar's instruction charge (a leaf: no clock of its own)
 import { workPulse } from '../workPulse.js'
 
@@ -513,7 +513,7 @@ export function execute(program, ctx, limits, opts) {
   const budget = (opts && opts.budget) || new Budget(limits)
   // ⭐⭐ (coordinator ruling 2026-11-19, engine 84) — a ceiling that scales with the chart is set from the bars
   // THIS top-level run covers, once (`Budget.coverBars`): a request's sub-run shares its caller's
-  if (!(opts && Number.isInteger(opts.entry) && opts.entry > 0)) budget.coverBars(ctx.bars)
+  if (!(opts && Number.isInteger(opts.entry) && opts.entry > 0)) budget.coverBars(ctx.bars, insideBarsOf(ctx.requestSupply))
   // ⭐ A REQUEST RUNS THE SAME PROGRAM FROM A DIFFERENT ENTRY, over another
   // symbol's series. Sharing the BUDGET is deliberate: a script that requests
   // forty symbols has done forty symbols' worth of work, and a per-run budget

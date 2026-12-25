@@ -11,7 +11,6 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { computeRuntimeColumns, resetRuntimeSessions, resetRuntimeLedgers } from '../runtimeColumns.js'
-import { intrabarGroups, intrabarSeries } from '../../lowerTf.js'
 
 const scope = vi.hoisted(() => ({ ours: false }))
 vi.mock('../../lowerTfProven.js', async (orig) => {
@@ -238,44 +237,34 @@ describe('7. a call in an arm of `?:` or in a block', () => {
   })
 })
 
-describe('8. where our supply does not reach, the bar is unknown: never an empty list, never `na`', () => {
+describe('8. where our intraday bars begin and end: empty before the first, waited for after the newest', () => {
   const since = (day) => new Map([['15', { bars: STORE[15].filter((b) => b.t >= utc(day, '04:00')), status: 'available' }]])
   const SIZE = `a = ${LTF('60', 'close')}\nplot(a.size())`
-  it('before the first bar held: withheld, and drawn from there on', () => {
-    expect(run(SIZE, { lowerTf: since('2024-07-03'), anyStart: true })[0]).toEqual([NA, NA, 4, 7, 7])
-    // (a member's document, which must start at the listing, keeps that rule's own refusal)
-    expect(stopOf(() => run(SIZE, { lowerTf: since('2024-07-03') })).guard).toBe('runtime:history-start')
+  it('before the first bar held: an empty list and `na`, and the run starts at the chart\'s first bar (`hist-check-647`)', () => {
+    const o = run(`a = ${LTF('60', 'close')}\nvar float n = 0\nn += a.size()\nplot(a.size())\nplot(n)\nplot(na(a) ? 1 : 0)\nplot(request.security(syminfo.tickerid, "60", close))\nplot(nz(request.security(syminfo.tickerid, "60", close), -1))`, { lowerTf: since('2024-07-03') })
+    expect(o[0]).toEqual([0, 0, 4, 7, 7])
+    expect(o[1]).toEqual([0, 0, 4, 11, 18])
+    expect(o[2]).toEqual([0, 0, 0, 0, 0])
+    expect(o[3].map(Number.isNaN)).toEqual([true, true, false, false, false])
+    expect(o[4].slice(0, 2)).toEqual([-1, -1])
   })
-  it('an expression that looks back is withheld until its bars are held too', () => {
-    expect(run(`a = ${LTF('60', 'close - close[4]')}\nplot(a.size())`, { lowerTf: since('2024-07-03'), anyStart: true })[0]).toEqual([NA, NA, NA, 7, 7])
+  it('an expression that looks back, counts or averages starts with the first bar held', () => {
+    const o = run(`a = ${LTF('60', 'close - close[4]')}\nb = ${LTF('60', 'bar_index')}\nc = 0\nfor x in a\n    c += na(x) ? 1 : 0\nplot(a.size())\nplot(c)\nplot(b.size() > 0 ? b.last() : -1)`, { lowerTf: since('2024-07-03') })
+    expect(o).toEqual([[0, 0, 4, 7, 7], [0, 0, 4, 0, 0], [-1, -1, 3, 10, 17]])
   })
-  it('one that reads back to the first bar there is asks for all of them', () => {
-    for (const expr of ['bar_index', 'ta.ema(close, 3)', 'ta.rsi(close, 3)']) {
-      const e = stopOf(() => run(`a = ${LTF('60', expr)}\nplot(a.last())`, { lowerTf: since('2024-07-02') }))
-      expect(e && e.guard, expr).toBe('lower-tf:no-bars')
-      expect(e.message).toContain('from the first one the symbol ever traded')
-    }
+  it('a missing bar in the middle is a minute in which nothing traded', () => {
+    const but = (f) => new Map([['15', { bars: STORE[15].filter(f), status: 'available' }]])
+    expect(run(SIZE, { lowerTf: but((b) => b.t !== utc('2024-07-03', '11:00')) })[0]).toEqual([4, 7, 4, 7, 7])
+    expect(run(SIZE, { lowerTf: but((b) => b.t < utc('2024-07-03', '10:30') || b.t >= utc('2024-07-03', '11:30')) })[0]).toEqual([4, 7, 3, 7, 7])
   })
-  it('a missing bar in the middle refuses the run by name', () => {
-    const holed = new Map([['15', { bars: STORE[15].filter((b) => b.t !== utc('2024-07-03', '11:00')), status: 'available' }]])
-    const e = stopOf(() => run(SIZE, { lowerTf: holed }))
-    expect(e.guard).toBe('lower-tf:no-bars')
-    expect(e.message).toContain('are missing')
-  })
-  it('the newest bar still forming is withheld, the rest are drawn', () => {
-    const forming = new Map([['15', { bars: STORE[15].filter((b) => b.t < utc('2024-07-08', '12:00')), status: 'available' }]])
-    expect(run(SIZE, { lowerTf: forming, newestBarIsForming: true })[0]).toEqual([4, 7, 4, 7, NA])
+  it('the newest day has the bars so far; one whose first has not arrived is waited for', () => {
+    const until = (hm) => new Map([['15', { bars: STORE[15].filter((b) => b.t < utc('2024-07-08', hm)), status: 'available' }]])
+    expect(run(SIZE, { lowerTf: until('12:00'), newestBarIsForming: true })[0]).toEqual([4, 7, 4, 7, 3])
+    expect(run(SIZE, { lowerTf: until('09:30'), newestBarIsForming: true })[0]).toEqual([4, 7, 4, 7, NA])
   })
   it('no bars in hand: waited for while they load, refused by name when there are none', () => {
     expect(stopOf(() => run(SIZE, { lowerTf: new Map([['15', { bars: [], status: 'loading' }]]) })).pending).toBe(true)
     expect(stopOf(() => run(SIZE, { lowerTf: null })).guard).toBe('lower-tf:no-bars')
-  })
-  it('CONTROL: a late first bar is a gap on any day but the listing day', () => {
-    expect(run(SIZE, { historyFromListing: false, anyStart: true })[0]).toEqual([NA, 7, 4, 7, 7])
-    const late = STORE[15].filter((b) => b.t >= utc('2024-07-02', '10:30'))
-    const day = [DAILY[1], DAILY[2]]
-    expect(intrabarGroups(day, intrabarSeries(late, '60', '15'), 'D', 0).map((g) => g && g.length)).toEqual([null, 4])
-    expect(intrabarGroups(day, intrabarSeries(late, '60', '15', 20240702), 'D', Infinity).map((g) => g && g.length)).toEqual([6, 4])
   })
 })
 
@@ -348,6 +337,8 @@ const replay = (id, { tf, rows, supply, drop, anyStart = false }) => {
   const lowerTf = new Map(Object.entries(supply).flatMap(([code, bars]) => [[`code:${code}`, { bars, status: 'available', sourceCode: code }], [code, { bars, status: 'available' }]]))
   const out = computeRuntimeColumns(doc(source, titles.length, anyStart), rows, ctxOf(tf, { lowerTf }))
   const at = new Map(rows.map((b, i) => [b.t, i]))
+  // (only chart bars the committed intraday bars reach: before them TradingView's own list has items)
+  const from = !anyStart ? -Infinity : Math.max(...Object.values(supply).map((b) => rows.find((r) => r.t >= b[0].t).t))
   const wrong = []
   const counts = {}
   titles.forEach((title, k) => {
@@ -355,7 +346,7 @@ const replay = (id, { tf, rows, supply, drop, anyStart = false }) => {
     expect(col, title).toBeGreaterThan(0)
     counts[title] = [0, 0]
     for (const row of d.plotValues.rows) {
-      const i = at.get(row[0])
+      const i = row[0] < from ? undefined : at.get(row[0])
       const ours = i === undefined ? undefined : out[`p${k}`][i]
       const theirs = row[col]
       if (ours === undefined || (Number.isNaN(ours) && theirs !== null)) { counts[title][1] += 1; continue }
@@ -390,6 +381,27 @@ describe('TradingView readings, replayed on its own intraday bars', () => {
       .toEqual(each(['a2 size', 'a4 last'], [260, 433]))
     expect(replay('hist-check-398-rddt-60-2026-12-24', { tf: '60', rows: upTo(M60()), supply: { 5: five }, drop: REST, anyStart: true }))
       .toEqual(each(['a2 size', 'a4 last'], [1234, 396]))
+  })
+  // ⭐⭐⭐ ENGINE 155: TradingView's one-minute bars begin on day 435, at 12:57. Ours are made up from that minute on; what is compared is
+  // where there is something and where there is not, and the totals of the days that have any.
+  it('hist-check-647, where the intraday history begins inside the chart: empty and `na` before it, and the script runs from the first bar', () => {
+    const d = load('hist-check-647-rddt-1d-2026-12-25')
+    const rows = barsOf('hist-check-647-rddt-1d-2026-12-25')
+    const column = (t) => d.plotValues.rows.map((r) => r[d.study.plots.findIndex((p) => p.title === t) + 1])
+    const begins = column('a1').findIndex((v) => v > 0)
+    expect([begins, rows.length, column('a2')[begins]]).toEqual([435, 694, 207])
+    const opens = column('a2').slice(begins)
+    const minutes = rows.slice(begins).flatMap((r, i) => [0, 1, 2].map((m) => ({ t: r.t + (opens[i] + m) * 60, o: 1, h: 1, l: 1, c: 1, v: 1 })))
+    const source = [...d.source.text.split('\n').filter((l) => /^\/\/@|^indicator|^(t1|s1) =|^missing|^ {4}|"(a[1-4]|c1)"/.test(l) && !/days|v5/.test(l)),
+      'var int days = 0', 'days += t1.size() > 0 ? 1 : 0', 'plot(days, "days")'].join('\n')
+    const out = computeRuntimeColumns(doc(source, 6), rows, ctxOf('D', { lowerTf: new Map([['1', { bars: minutes, status: 'available' }]]) }))
+    const has = (vs) => vs.map((v) => !(v === null || Number.isNaN(v) || v === 0))
+    expect(has(Array.from(out.p0))).toEqual(has(column('a1')))
+    expect(Array.from(out.p1)).toEqual(column('a2'))
+    expect(Array.from(out.p2).slice(0, begins)).toEqual(column('a3').slice(0, begins))
+    expect(Array.from(out.p3)).toEqual(column('a4'))   // an empty list is not `na`
+    expect(has(Array.from(out.p4))).toEqual(has(column('c1')))
+    expect(out.p5[693]).toBe(259)
   })
   // ⭐⭐⭐ ENGINE 153: any whole number of minutes, and one value of the bars inside (`request.security` below the chart)
   const A = (...ns) => ns.map((n) => `A${n}`)

@@ -271,6 +271,7 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
         else { if (!params.length) params.push([]); params[params.length - 1].push(t) }
       }
       const given = node.args || []
+      if (given.length > params.length) return NOT_KNOWN   // (Pine stops there)
       params.forEach((p, i) => {
         const eq = topAt(p, (t) => isP(t, '='))
         const name = (eq < 0 ? p : p.slice(0, eq)).filter((t) => t.kind === 'ident').pop()

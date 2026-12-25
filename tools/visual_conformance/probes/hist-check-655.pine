@@ -1,0 +1,17 @@
+//@version=6
+indicator("Hist Check 655", overlay = true, max_lines_count = 20)
+var array<line> keep = array.new<line>()
+if bar_index % 50 == 0
+    keep.push(line.new(bar_index, low, bar_index + 5, high))
+if barstate.islast
+    for i = 0 to 9999
+        keep.push(line.new(bar_index - 600 + i % 500, 50 + i * 0.05, bar_index - 599 + i % 500, 50 + i * 0.05))
+    for i = 0 to 299
+        label.new(bar_index - 600 + i % 500, 50 + i * 0.1, str.tostring(i))
+    for i = 0 to 99
+        box.new(bar_index - 600 + i % 500, 50 + i * 0.1, bar_index - 598 + i % 500, 49 + i * 0.1)
+plot(line.all.size(), "a1")
+plot(label.all.size(), "a2")
+plot(box.all.size(), "a3")
+plot(keep.size(), "a4")
+plot(na(keep.first()) ? 0 : 1, "a5")

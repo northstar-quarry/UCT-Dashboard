@@ -180,7 +180,7 @@ describe('C — the runtime lane, one clause at a time', () => {
     expect(fam(r, 'label').length).toBeGreaterThan(5)
   })
 
-  it('⭐ SPARE THIS BAR: a last-bar burst larger than the cap is held whole', () => {
+  it('a last-bar burst of up to five more than the cap is held whole', () => {
     const burst = Array.from({ length: 10 }, (_, j) => `    line.new(bar_index, ${j + 2}.0, bar_index + 1, ${j + 2}.0, width = 1)`).join(LF)
     const r = run(head('max_lines_count = 7')
       + `line.new(bar_index, 1.0, bar_index + 1, 1.0, width = 2)${LF}`

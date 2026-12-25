@@ -39,24 +39,6 @@
       "expectRed": "on an hourly chart"
     },
     {
-      "id": "R1-LISTING",
-      "mutant": "the late first trade of the listing day is a gap",
-      "file": "app/src/components/chart/engine/lowerTf.js",
-      "from": "const fromListing = listedOn !== null && ymds[0] === listedOn",
-      "to": "const fromListing = false",
-      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
-      "expectRed": "on a daily chart"
-    },
-    {
-      "id": "R2-LISTING-ELSEWHERE",
-      "mutant": "a late first bar on any day is taken for a listing",
-      "file": "app/src/components/chart/engine/lowerTf.js",
-      "from": "const fromListing = listedOn !== null && ymds[0] === listedOn",
-      "to": "const fromListing = true",
-      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
-      "expectRed": "an expression that looks back is withheld"
-    },
-    {
       "id": "R2-TIME",
       "mutant": "`time` of an intraday bar is in seconds",
       "file": "app/src/components/chart/engine/runtime/requestSupply.js",
@@ -118,33 +100,6 @@
       "to": "if (isListCall(node)) return condDepth > 0 ? naValue() : admitListRequest(node, scope, opts)",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
       "expectRed": "has every intraday bar behind it"
-    },
-    {
-      "id": "R8-EMPTY",
-      "mutant": "a bar our supply does not reach has an empty list",
-      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
-      "from": "const lists = groups(rows, target.reach === null ? Infinity : target.reach)",
-      "to": "const lists = groups(rows, target.reach === null ? Infinity : target.reach).map((g) => g || [])",
-      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
-      "expectRed": "before the first bar held"
-    },
-    {
-      "id": "R8-REACH",
-      "mutant": "an expression that looks back asks for no bar behind the list",
-      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
-      "from": "target.reach === null ? Infinity : target.reach)",
-      "to": "0)",
-      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
-      "expectRed": "that looks back is withheld"
-    },
-    {
-      "id": "R8-RUNNING",
-      "mutant": "a running value is read as one that ends",
-      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "return child || !finiteReach(tree) ? null : maxLookback(tree)",
-      "to": "return child ? null : maxLookback(tree)",
-      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
-      "expectRed": "reads back to the first bar there is"
     },
     {
       "id": "R9-SERIES",

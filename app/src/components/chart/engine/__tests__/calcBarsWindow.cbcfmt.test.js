@@ -287,15 +287,17 @@ describe('W5 — the runtime lane: `plot(bar_index)` windowed is DRAWN (D3 gone)
     expect(acc[566]).toBeCloseTo(BARS[566].c, 9)
     expect(calcBarsWindowReport(cols)).toMatchObject({ count: 100, cut: 566 })
   })
-  it('⛔ the runtime lane refuses a request in a window by the host\'s name (the identity request too)', () => {
+  // (⚰️ refused by the host's name until engine 155: how many weeks a window of 100 days reads was not measured. `requestsInAWindow.test.js`)
+  it('the runtime lane reads a request in a window: its last 14 weeks, and its own bars for the identity request', () => {
     flags(true)
-    for (const [tail, guard] of [['plot(request.security(syminfo.tickerid, "W", close), "r")\n', CALC_BARS_REQUEST_GUARD],
-      ['plot(request.security(syminfo.tickerid, "", close), "r")\n', CALC_BARS_REQUEST_GUARD]]) {
+    for (const [tail, most] of [['plot(request.security(syminfo.tickerid, "W", bar_index), "r")\n', 13],
+      ['plot(request.security(syminfo.tickerid, "", bar_index), "r")\n', 99]]) {
       const def = { id: 'rt-cbc', meta: { runtimeHistory: 'listing', calcBarsCount: 100 },
         compute: { kind: 'runtime', fn: 'runtime:rt-cbc', outputs: { a: 0, b: 1 }, source: `${CB()}var float a = 0.0\na += close\nplot(a)\n${tail}` } }
-      let err = null
-      try { computeRuntimeColumns(def, BARS, CLOSED) } catch (e) { err = e }
-      expect(err && err.guard, tail).toBe(guard)
+      const { b } = computeRuntimeColumns(def, BARS, CLOSED)
+      const read = Array.from(b).filter((v) => Number.isFinite(v))
+      expect([read[0], read.at(-1) <= most && read.at(-1) >= most - 1], tail).toEqual([0, true])
+      expect(b.slice(0, N - 100).every((v) => Number.isNaN(v))).toBe(true)
     }
   })
   it('⭐ S10 — the runtime lane agrees with the host on last_bar_index, isfirst and a cross-window read', () => {

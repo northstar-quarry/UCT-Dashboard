@@ -26,7 +26,7 @@ import {
 import { makeObjectStore } from './objectStore.js'
 import { makeBroker, BrokerRefusal, BrokerStart, BROKER_ORDER_OPS } from './broker.js'
 import { isDrawingHandle } from './handles.js'
-import { Budget, RuntimeLimitError, LIVE_OBJECT_BYTES } from './limits.js'
+import { Budget, RuntimeLimitError, LIVE_OBJECT_BYTES, insideBarsOf } from './limits.js'
 import { workPulse } from '../workPulse.js'
 import { etClockAt } from '../../indicators.js'
 import { encodeState, cloneValues } from './vmState.js'
@@ -46,7 +46,7 @@ export function executeTainted(program, ctx, limits, opts) {
     throw new VmError('runtime:taint — a taint run does not trade a broker (the broker is part 5)')
   }
   const budget = (opts && opts.budget) || new Budget(limits)
-  if (!(opts && Number.isInteger(opts.entry) && opts.entry > 0)) budget.coverBars(ctx.bars)
+  if (!(opts && Number.isInteger(opts.entry) && opts.entry > 0)) budget.coverBars(ctx.bars, insideBarsOf(ctx.requestSupply))
   const entryPc = (opts && Number.isInteger(opts.entry)) ? opts.entry : 0
   const scope = entryPc > 0 && !_regionScopeOff ? requestRegionScopeOf(program, entryPc) : null
   const requested = (opts && opts.requested) || new Set()

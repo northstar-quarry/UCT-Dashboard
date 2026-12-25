@@ -33,6 +33,7 @@ import { isRequestLongPeriod, longPeriodPlaces } from '../requestPeriods.js'
 import { isTradingDay, covers } from '../../../../lib/marketClock/sessionCalendar.js'
 import { etClockAt } from '../../indicators.js'
 import { LOWER_TF_REFUSAL, intrabarPicks, resolveLowerTf } from '../lowerTf.js'
+import { requestCountOf, CALC_BARS_REQUEST_GUARD } from '../calcBarsWindow.js'
 import { overnightTailFrom, overnightSentence, REQUEST_OVERNIGHT_GUARD } from './overnightTail.js'
 // ⭐⭐ T4 E2 — a corporate-events read's depth is UCT's record of the family (its own words, its own per-bar code)
 import { SERIES_EVENT_RECORD, eventReadOf } from '../pineEvents.js'
@@ -641,11 +642,9 @@ function listingDayOf(rows, ctx) {
 
 /** ⭐⭐⭐ THE INTRADAY BARS INSIDE EACH CHART BAR, for a list request (`request.security_lower_tf`). Every rule is
  *  `lowerTf.js`'s: which bars there are (`intrabarSeries`), which of them each chart bar holds and which chart bars are
- *  UNKNOWN (`intrabarGroups`). This only says what an unknown bar means for a run that carries state from bar to bar:
- *    · before the first known bar: the supply does not reach that far, and the run starts where it does (`knownFrom`);
- *    · from some bar to the newest one: they have not arrived, or are still forming: the run is cut there (`cutAt`);
- *    · between known bars: a hole, and the run is refused by name.
- *  ⛔ Never an empty list and never `na` for such a bar: TradingView's list there has items.
+ *  UNKNOWN (`intrabarGroups`): from some bar to the newest one, they have not arrived. The run is cut there (`cutAt`).
+ *  ⭐⭐⭐ ENGINE 155: before our first intraday bar the lists are empty and a single value is `na`, and the run starts at the chart's first bar
+ *  all the same, as TradingView's does where its own intraday history begins (`hist-check-647`).
  *  @returns {{refusal: object}|{pending: true}|{supply: object}} */
 function listRead(target, rows, ctx, where) {
   const n = rows.length
@@ -663,23 +662,13 @@ function listRead(target, rows, ctx, where) {
     return { refusal: { guard: no ? no.refusal : LOWER_TF_REFUSAL.NO_BARS, message: `${what}: ${no ? no.reason : 'they are not in hand'}` } }
   }
   const { bars, closes, groups } = got.supply[target.code]
-  const lists = groups(rows, target.reach === null ? Infinity : target.reach)
-  const first = lists.findIndex(Boolean)
-  if (first < 0) {
+  const lists = groups(rows)
+  if (!lists.some((g) => g && g.length)) {
     return { refusal: { guard: LOWER_TF_REFUSAL.NO_BARS, message: `${what}, and the ones we hold do not cover any bar of this chart`
-      + `${target.reach === null ? ' from the first one the symbol ever traded, which this expression reads back to' : ''}, so nothing is drawn rather than a guess` } }
-  }
-  if (first > 0) {
-    return { refusal: { guard: LOWER_TF_REFUSAL.NO_BARS, knownFrom: first, message: `${what}, and the ones we hold do not reach the bars of this chart `
-      + `before ${String(rows[first].t)}, so what it reads there is not known.${CARRIES}` } }
+      + ', so nothing is drawn rather than a guess' } }
   }
   let end = n
   while (!lists[end - 1]) end -= 1
-  const hole = lists.findIndex((g, i) => !g && i < end)
-  if (hole >= 0) {
-    return { refusal: { guard: LOWER_TF_REFUSAL.NO_BARS, message: `${what}, and some of the ones inside ${String(rows[hole].t)} are missing, `
-      + `so what it reads there is not known.${CARRIES}` } }
-  }
   if (end < n) {
     // (one bar: the one still forming, or whose last intraday bar has not arrived. More than one: we are behind)
     const soon = n - end === 1 && !(ctx && ctx.newestBarIsForming === false)
@@ -689,7 +678,7 @@ function listRead(target, rows, ctx, where) {
   const moments = target.moments === undefined ? null
     : { open: Float64Array.from(bars, (b) => b.t * 1000), close: Float64Array.from(closes, (t) => t * 1000) }
   // ⭐⭐ ENGINE 153 — one value of them, not the list (`request.security` below the chart): lined up with the chart as any other request's
-  return { supply: { runBars: bars, ...(target.pick ? { index: intrabarPicks(lists, bars, target.pick === 'first') } : { lists }), ...(moments ? { moments } : {}) } }
+  return { supply: { runBars: bars, inside: true, ...(target.pick ? { index: intrabarPicks(lists, bars, target.pick === 'first') } : { lists }), ...(moments ? { moments } : {}) } }
 }
 
 /**
@@ -708,6 +697,41 @@ function listRead(target, rows, ctx, where) {
  *   held bar (the run, which knows what that bar's withholding reaches, decides whether it waits).
  */
 export function runtimeRequestSupply(requests, rows, ctx = {}) {
+  const w = ctx && ctx.calcBarsOf
+  if (!w || !rows.length) return supplyOver(requests, rows, ctx, 0)
+  // ⭐⭐ ENGINE 155 — a script on its last bars only (`calcBarsWindow.js`): its requests are lined up with the whole chart, then each
+  // keeps the last bars its count gives it. (Bars inside the day reach as far back as we hold them, as in any other script; only a count of
+  // them, `bar_index`, needs the first.)
+  const cut = Math.max(0, w.rows.findIndex((b) => b.t === rows[0].t))
+  const out = supplyOver(requests, w.rows.slice(0, cut + rows.length), { ...ctx, historyFromListing: w.listing }, cut)
+  if (out.refusal) {
+    for (const k of ['knownFrom', 'cutAt']) if (Number.isInteger(out.refusal[k])) out.refusal[k] = Math.max(0, out.refusal[k] - cut)
+    return out
+  }
+  if (!out.supply) return out
+  for (let s = 0; s < out.supply.length; s += 1) {
+    const [from, target] = [out.supply[s], requests[s].target]
+    const code = target.code == null ? null : ladderCode(target.code)
+    const count = requestCountOf(w.count, code, ladderCode(ctx.tf))
+    const drop = count === null ? 0 : from.runBars.length - count
+    if (count === null || (drop <= 0 && !w.listing && (from.inside !== true || target.fromListing === true))) {
+      out.supply = null
+      out.refusal = { guard: CALC_BARS_REQUEST_GUARD, message: `a request${at(requests[s])} reads the \`${target.code}\` timeframe in a script computed on its last `
+        + `${w.count} bars only (\`calc_bars_count\`), and ${count === null ? 'how many of its bars TradingView reads then is not known' : 'our bars do not reach the first of those it reads then'}, `
+        + 'so nothing is drawn rather than a guess' }
+      return out
+    }
+    const keep = Math.max(0, drop)
+    out.supply[s] = { ...from, runBars: from.runBars.slice(keep),
+      ...(from.index ? { index: Int32Array.from(from.index.slice(cut), (j) => (j >= keep ? j - keep : -1)) } : {}),
+      ...(from.lists ? { lists: from.lists.slice(cut).map((l) => (l === null ? null : l.filter((j) => j >= keep).map((j) => j - keep))) } : {}),
+      ...(from.moments ? { moments: { open: from.moments.open.slice(keep), close: from.moments.close.slice(keep) } } : {}) }
+  }
+  return out
+}
+
+/** The bars of `rows` before `since` are only lined up with: nothing the run reads (above). */
+function supplyOver(requests, rows, ctx, since) {
   ctx = withChartNewestDay(ctx, rows)   // ⭐ RS RATING L11 PR 2: the bind reads no bars
   const out = { supply: null, refusal: null, pending: false, newestWithheld: false, newestWithheldSites: [], codes: [],
     sentences: [], waiting: null, newestTail: [] }
@@ -750,7 +774,7 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
       if (target.barState && stateOf(true) === null) return refuse(stateUnknown(site))
       if (target.code !== null) { supply.push({ ...read.supply, ...(target.barState ? { state: stateOf(true) } : {}) }); continue }
       // (its own timeframe: what the chart's own bars can say of themselves is every other request's question, below)
-      if (target.fromListing === true && !(ctx && ctx.historyFromListing === true)) {
+      if (target.fromListing === true && !(ctx && (ctx.historyFromListing === true || ctx.calcBarsOf))) {
         return refuse(`a \`request.security_lower_tf\`${at(site)} counts its bars from the first bar of the symbol's history (\`bar_index\`), `
           + 'and this chart\'s history does not reach it')
       }
@@ -928,7 +952,7 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
         + 'the sessions of the New York exchanges, and these bars hold a day they are closed, so which of them it groups is not known')
     }
     // ⭐⭐ ENGINE 135 — `bar_index` inside the request: a count from the symbol's first bar, which only a chart that reaches it holds
-    if (target.fromListing === true && !(ctx && ctx.historyFromListing === true)) {
+    if (target.fromListing === true && !(ctx && (ctx.historyFromListing === true || ctx.calcBarsOf))) {
       return refuse(`a \`request.security\`${at(site)} counts its bars from the first bar of the symbol's history (\`bar_index\`), `
         + 'and this chart\'s history does not reach it')
     }
@@ -992,7 +1016,7 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
       }
     }
     let early = -1
-    for (let i = 0; i < n - 1; i += 1) if (aligned.withheld[i]) { early = i; break }
+    for (let i = since; i < n - 1; i += 1) if (aligned.withheld[i]) { early = i; break }
     if (early >= 0) {
       out.codes.push(...sink.keys())
       if (named.length) {

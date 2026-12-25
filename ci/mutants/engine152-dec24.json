@@ -276,7 +276,7 @@
       "id": "RQ-4",
       "mutant": "sixteen requests stop a script",
       "file": "app/src/components/chart/engine/runtime/limits.js",
-      "from": "  REQUEST_COUNT: 40,",
+      "from": "  REQUEST_COUNT: 64,",
       "to": "  REQUEST_COUNT: 16,",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
       "expectRed": "forty different ones are allowed"

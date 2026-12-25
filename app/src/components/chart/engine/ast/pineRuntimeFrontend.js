@@ -73,7 +73,7 @@ import { splitCommaStatements } from './objectFnInline.js'
 import { compileMessagePattern, literalTostringText, LITERAL_TOSTRING_SENTENCE, LITERAL_TOSTRING_UNCAPTURED, tostringPatternOf, isPlainNumberPattern } from '../pineTextFormat.js'
 import { interpret, POINTWISE_FOR_PARITY, FINITE_WINDOW, CARRIED, TableRefusal, hullWindows, pineNaConditionIsFalse, listingSeedIsUnpinned,
   STOCH_FLAT_WINDOW, STOCH_LEFT_EDGE, RCI_LEFT_EDGE, PERCENTILE_LEFT_EDGE, BOOL_NA_UNWITNESSED, TIE_UNWITNESSED, TF_RESAMPLABLE, isPineIntradayHtfCode as isIntradayHtfCode,
-  VWAP_BEFORE_FIRST_ANCHOR, maxLookback } from './interpret.js'
+  VWAP_BEFORE_FIRST_ANCHOR } from './interpret.js'
 import { bindConstsFor, foldBound, foldScalar, NotFoldable, otherSymbolConsts, symbolConstsWithin } from './bind.js'
 import { LOWER_TF_REFUSAL, LOWER_TF_VOLUME_DEFINITION, isLowerTfRequest, lowerTfListPlace, lowerTfListRefusal, lowerTfRefusal } from '../lowerTf.js'
 import { lowerTfServingEnabled, lowerTfVolumeUnproven } from '../lowerTfServing.js'
@@ -11311,31 +11311,23 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       return many === 1 ? naValue() : tuple(Array.from({ length: many }, () => naValue()))
     }
     const own = code === String(lanePeriod)
-    // ⭐⭐ HOW FAR BACK THE EXPRESSION READS, in intraday bars: the host lane's own answer over its own tree of it
-    // (`lowerTfChildRefusal`, `maxLookback`). null: from the first bar there is (a running value, a bar count, a function of
-    // the script's): the supply then has to begin on the listing day (`intrabarGroups`).
-    // (⛔ an `ema`'s lookback is its length, and its value rests on every bar before: finite means a closed window)
-    const finiteReach = (t) => (t.type !== 'call' || Object.hasOwn(FINITE_WINDOW, t.name) || isPointwise(TABLE.functions[t.name]))
-      && (t.args || []).every(finiteReach)
-    // (engine 155: a request in the expression reads its own bars, and how many of them its own supply answers for)
+    // the host lane's own word on the expression, over its own tree of it (`lowerTfChildRefusal`); what it cannot say of a running value or a
+    // bar count this lane can
+    // (engine 155: a request in the expression reads its own bars, and its own supply answers for them)
     const own0 = { type: 'number', value: 0 }
     const withoutRequests = (n) => (!n || typeof n !== 'object' ? n : Array.isArray(n) ? n.map(withoutRequests)
       : n.type === 'call' && /^(request\.)?security(_lower_tf)?$/.test(String(n.name)) && !isUserFn(n.name) ? own0
         : Object.fromEntries(Object.entries(n).map(([k, v]) => [k, k === 'tok' ? v : withoutRequests(v)])))
-    const reachOf = (n0) => {
-      if (reachesSlotThroughEnv(n0, scope)) return null
+    for (const n0 of own ? [] : valueNode.type === 'collection' ? valueNode.elements : [valueNode]) {
+      if (reachesSlotThroughEnv(n0, scope)) continue
       const n = withoutRequests(n0)
       const tree = reads(() => { reader.requestPeriod = code; try { return reader.resolve(n) } finally { reader.requestPeriod = null } })
-      if (!tree) return null
-      const child = reader.lowerTfChildRefusal(tree, code)
+      const child = tree && reader.lowerTfChildRefusal(tree, code)
       if (child && child.code !== LOWER_TF_REFUSAL.EXPRESSION) stop(child.code, child.why)
-      return child || !finiteReach(tree) ? null : maxLookback(tree)
     }
-    const reaches = own ? [0] : (valueNode.type === 'collection' ? valueNode.elements : [valueNode]).map(reachOf)
     const call = { type: 'call', name: node.name, tok: node.tok, args: [symNode, tfNode, valueNode].map((value) => ({ name: null, value })) }
     return admitRequest(call, scope, { ...callerOpts, pick: null, list: { stop, own, code, pick,
-      target: { own: true, other: null, venue: null, code: own ? null : code, live: false },
-      reach: reaches.includes(null) ? null : Math.max(...reaches) } })
+      target: { own: true, other: null, venue: null, code: own ? null : code, live: false } } })
   }
   /** ⛔ What a list's region reads, asked of the region AS BUILT, so a function's own lines count too. The same questions,
    *  in the same order, as a plain read below the chart (`pine.js::lowerTfChildRefusal`). */
@@ -12094,7 +12086,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // (engine 155: when each bar opens and closes is what lines one up with the other: `vm.js::insideRequest`)
         ...(nested || nests ? { moments: 'time' } : {}), ...(nested ? { nested: true } : {}),
         // ⭐⭐ a list of the intraday bars inside each chart bar, and how many of them back its expression reads (null: all)
-        ...(list ? { list: true, reach: list.reach, ...(list.pick ? { pick: list.pick } : {}) } : {}),
+        ...(list ? { list: true, ...(list.pick ? { pick: list.pick } : {}) } : {}),
         // ⭐ RS RATING L12 PR 2 (U-DAILY) — a daily read above an intraday chart (`pine.js`): supplied from the
         // symbol's held daily rows, each chart bar reading the session it had completed (`requestSupply.js`)
         ...(hostTarget.above === true ? { above: true } : {}),
