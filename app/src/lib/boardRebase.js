@@ -21,8 +21,8 @@
 //     board is EMPTY (review-6508 #4): a blank New Layout board another window added to, or a board another window
 //     emptied, is an edit of the same board.
 //
-// NEVER REPLACED (review-6508 #1): a server pointer naming the board THIS window committed last (`ownPointer`) is this
-// window's own board — its own template apply, read back before its own re-read had landed.
+// THIS WINDOW'S OWN board change (review-6508 #1) is never compared here as "theirs": `noteBoardCommitted` makes it the
+// base. There is deliberately no second "own pointer" rule (R2-1): it outlived the base it belonged to.
 //
 // ⚠️ KNOWN, ACCEPTED (both recoverable, neither loses data):
 //   · "Save as" in another window moves the pointer without changing the board. If that window ALSO edited the board
@@ -60,14 +60,12 @@ function widgetIds(ser) {
  * True when the board the server holds (`theirs*`) replaced the board this window started from (`base*`), rather
  * than editing it. All arguments are serialized preference values (`undefined` = this window/the server has none).
  */
-export function boardReplacedElsewhere({ baseLayout, theirsLayout, basePointer, theirsPointer, ownPointer }) {
+export function boardReplacedElsewhere({ baseLayout, theirsLayout, basePointer, theirsPointer }) {
   const b = widgetIds(baseLayout)
   const t = widgetIds(theirsLayout)
   if (!b || !t) return false                       // unreadable: the merge path decides, as before
   const bo = originId(basePointer)
   const to = originId(theirsPointer)
-  const own = originId(ownPointer)
-  if (own !== undefined && own !== null && to === own) return false   // this window's own board
   if (bo !== undefined && to !== undefined && bo !== to) return true
   if (b.size === 0 || t.size === 0) return false
   for (const id of b) if (t.has(id)) return false

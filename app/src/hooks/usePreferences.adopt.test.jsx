@@ -163,19 +163,30 @@ describe('R1 (review-6508 #1): a window\'s OWN template apply is never "replaced
     expect(ev.seen).toEqual([])
   })
 
-  it('even when a refusal does happen, a server pointer naming this window\'s OWN last pointer merges, never adopts', async () => {
+  it('⭐ R4 (review-6508 round 2, R2-1): own apply T, adopt L from elsewhere, the other window re-opens T -> ADOPTED, never grafted', async () => {
     const { result } = await mount()
     const ev = events()
-    // this window wrote the pointer itself (its own board change), then its board landed without the base moving here
-    await act(async () => { await result.current.setPref(POINTER, ptr(2)) })
-    serverSets({ [LAYOUT]: board(['t1', 't2']) }, readVersion + 1)
+    // A applies template T itself (commitBoard -> /apply -> noteBoardCommitted)
+    const T = board(['t1', 't2'])
+    serverSets({ [LAYOUT]: T, [POINTER]: ptr(2) }, 8)
+    noteBoardCommitted({ [LAYOUT]: T, [POINTER]: ptr(2) }, 8)
+    // B opens layout L (pointer 3); A has a pending edit on T -> adopted
+    serverSets({ [LAYOUT]: board(['l1', 'l2']), [POINTER]: ptr(3) }, 9)
+    await act(async () => { await result.current.setPref(LAYOUT, board(['t1', 't2'], 'W')) })
+    await waitFor(() => expect(ev.phases().filter((p) => p === 'loaded')).toHaveLength(1))
+    const postsBefore = posts.length
+    // the member now works on L in A; meanwhile B re-opens T
+    serverSets({ [LAYOUT]: T, [POINTER]: ptr(2) }, readVersion + 1)
     let r
-    await act(async () => { r = await result.current.setPref(LAYOUT, board(['t1', 't2'], 'W')) })
+    await act(async () => { r = await result.current.setPref(LAYOUT, board(['l1', 'l2'], 'M')) })
+    await waitFor(() => expect(ev.phases().filter((p) => p === 'loaded')).toHaveLength(2))
     ev.off()
-    expect(r).toBe(true)
-    expect(supersedes).toEqual([])
-    expect(ev.seen).toEqual([])
-    expect(posts.at(-1).value).toBe(board(['t1', 't2'], 'W'))
+    expect(r).toBe(false)
+    const sent = posts.slice(postsBefore).map((p) => JSON.parse(p.value).widgets.map((w) => w.id))
+    expect(sent).toEqual([['l1', 'l2']])                         // the refused save only: nothing re-applied onto T
+    expect(JSON.parse(server[LAYOUT]).widgets.map((w) => w.id)).toEqual(['t1', 't2'])   // B's choice stands
+    expect(ev.phases().filter((p) => p === 'pending')).toHaveLength(2)
+    expect(supersedes.map((b) => b.value)).toContain(board(['l1', 'l2'], 'M'))           // and A's change is kept
   })
 })
 
@@ -256,15 +267,72 @@ describe('R3 (review-6508 #3): the refused board always reaches Version History,
     expect(supersedes).toHaveLength(7)                          // more than KEEP_MAX_TRIES: waits are not failures
   })
 
-  it('a network failure is retried (bounded); one that never recovers is reported as not kept', async () => {
+  it('a network failure is retried for a bounded time; one that never recovers is reported as not kept', async () => {
+    __setAdoptTimingForTests({ base: 5, cap: 20, spacing: 0, keepWindow: 120 })
     const { result } = await mount()
     const ev = events()
     otherWindowAppliesTemplate()
     supersedeAnswer = () => { throw new TypeError('network') }
     await act(async () => { await result.current.setPref(LAYOUT, board(['w-chart'], 'W')) })
     await waitFor(() => expect(ev.phases()).toContain('kept:false'))
+    const n = supersedes.length
+    await new Promise((res) => setTimeout(res, 80))
     ev.off()
-    expect(supersedes).toHaveLength(5)                          // KEEP_MAX_TRIES, then told
+    expect(n).toBeGreaterThan(3)                                // retried...
+    expect(supersedes).toHaveLength(n)                          // ...then given up: no request after the report
+  })
+
+  it('(R2-2) an outage longer than five quick tries (a deploy) is waited out: the board still reaches history', async () => {
+    __setAdoptTimingForTests({ base: 5, cap: 20, spacing: 0, keepWindow: 10000 })
+    const { result } = await mount()
+    const ev = events()
+    otherWindowAppliesTemplate()
+    const real = supersedeAnswer
+    let n = 0
+    supersedeAnswer = (body) => {
+      n += 1
+      if (n <= 4) throw new TypeError('network')               // the pod is down...
+      if (n <= 8) return status(503)                            // ...then answering 503 while it starts
+      return real(body)
+    }
+    await act(async () => { await result.current.setPref(LAYOUT, board(['w-chart'], 'W')) })
+    await waitFor(() => expect(ev.phases()).toContain('kept:true'), { timeout: 3000 })
+    ev.off()
+    expect(ev.phases()).not.toContain('kept:false')
+    expect(supersedes).toHaveLength(9)
+  })
+
+  it('(R2-3) a second and third adopt while the first keep spaces the next: every refused board reaches history, in order', async () => {
+    __setAdoptTimingForTests({ base: 5, cap: 20, spacing: 150 })
+    const { result } = await mount()
+    const ev = events()
+    const stale = []
+    for (let i = 1; i <= 3; i += 1) {
+      serverSets({ [LAYOUT]: board([`x${i}`]), [POINTER]: ptr(10 + i) }, readVersion + 1)
+      const mine = board(i === 1 ? ['w-chart', 'w-watchlist'] : [`x${i - 1}`], 'W')
+      stale.push(mine)
+      await act(async () => { await result.current.setPref(LAYOUT, mine) })
+      await waitFor(() => expect(ev.phases().filter((p) => p === 'loaded')).toHaveLength(i))
+    }
+    await waitFor(() => expect(supersedes.map((b) => b.value)).toEqual(stale), { timeout: 3000 })
+    ev.off()
+    expect(ev.phases()).not.toContain('kept:false')
+  })
+
+  it('(R2-3) the queue is bounded per key: past three waiting, the oldest waiting one is dropped AND reported not kept', async () => {
+    __setAdoptTimingForTests({ base: 5, cap: 20, spacing: 60000 })
+    const { result } = await mount()
+    const ev = events()
+    for (let i = 1; i <= 5; i += 1) {
+      serverSets({ [LAYOUT]: board([`x${i}`]), [POINTER]: ptr(10 + i) }, readVersion + 1)
+      await act(async () => { await result.current.setPref(LAYOUT, board(i === 1 ? ['w-chart'] : [`x${i - 1}`], 'W')) })
+      await waitFor(() => expect(ev.phases().filter((p) => p === 'loaded')).toHaveLength(i))
+    }
+    ev.off()
+    // the first was sent at once (kept); the next four wait 60 s: one of them is over the bound
+    expect(supersedes).toHaveLength(1)
+    expect(ev.phases().filter((p) => p === 'kept:true')).toHaveLength(1)
+    expect(ev.phases().filter((p) => p === 'kept:false')).toHaveLength(1)
   })
 
   it('a refusal no retry can change (a 400) is reported at once as not kept', async () => {

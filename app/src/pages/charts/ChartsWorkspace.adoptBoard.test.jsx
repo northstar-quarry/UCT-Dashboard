@@ -102,6 +102,14 @@ describe('a board replaced in another window is adopted on screen', () => {
     expect(notice()).toMatch(/could not be kept in Version History\.$/)
   })
 
+  test('(R2-3) with several boards queued, one that could not be kept stays said, even when a later one is kept', async () => {
+    mockPrefs = { charts_workspace_layout: CHART_BOARD }
+    renderWS()
+    await act(async () => { pending(); loaded({ charts_workspace_layout: SCANNER_BOARD }) })
+    await act(async () => { kept(false); kept(true) })
+    expect(notice()).toMatch(/could not be kept in Version History\.$/)
+  })
+
   test('a pending autosave of the old board is cancelled at "pending": it never fires', async () => {
     vi.useFakeTimers()
     mockPrefs = { charts_workspace_layout: CHART_BOARD }

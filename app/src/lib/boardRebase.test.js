@@ -45,12 +45,11 @@ describe('boardReplacedElsewhere', () => {
     expect(ask({ baseLayout: board('a1'), theirsLayout: board(), theirsPointer: 'null' })).toBe(true)
   })
 
-  it('(review-6508 #1) a server pointer naming THIS window\'s own last pointer is its own board, never replaced', () => {
-    expect(ask({ baseLayout: board('w-chart'), theirsLayout: board('t1'), theirsPointer: ptr(2), ownPointer: ptr(2) })).toBe(false)
-    // ...and it decides only for that pointer: another one is still a replacement
-    expect(ask({ baseLayout: board('w-chart'), theirsLayout: board('t1'), theirsPointer: ptr(3), ownPointer: ptr(2) })).toBe(true)
-    // an own pointer of "no layout" decides nothing (New Layout here, New Layout elsewhere)
-    expect(ask({ baseLayout: board('a'), theirsLayout: board('b'), basePointer: 'null', theirsPointer: 'null', ownPointer: 'null' })).toBe(true)
+  it('(review-6508 R2-1) a pointer is judged against the BASE only: no remembered "own" pointer can make a replacement an edit', () => {
+    // the base names L (adopted); the server names T, which this window applied itself EARLIER: still a replacement
+    expect(ask({ basePointer: ptr(3), baseLayout: board('l1', 'l2'), theirsPointer: ptr(2), theirsLayout: board('t1', 't2') })).toBe(true)
+    expect(boardReplacedElsewhere.length).toBe(1)                     // one argument object...
+    expect(String(boardReplacedElsewhere)).not.toMatch(/ownPointer/)  // ...and no own-pointer input to it
   })
 
   it('anything unreadable keeps the existing merge path', () => {

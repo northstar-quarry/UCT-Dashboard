@@ -402,17 +402,19 @@ let _adoptOp = null                // the member the hold is for: a re-read neve
 // (`let`, not `const`: `__setAdoptTimingForTests` shortens them; nothing else writes them)
 let ADOPT_REREAD_BASE_MS = 1000
 let ADOPT_REREAD_CAP_MS = 30000
-// (review-6508 #1) the origin pointer THIS window last committed (a template apply, a layout opened here, its own pointer
-// write). A server pointer naming it is this window's own board, never "replaced elsewhere".
-let _ownPointer
-// (review-6508 #3, #6) the refused boards still to reach Version History, one per key, the newest winning. Sent at most
-// once per SUPERSEDE_SPACING_MS (the server refuses faster with 429 + retry_after), retried on a network failure, and
-// reported (`phase: 'kept'`) either way: kept, or could not be kept.
-const _keepPending = new Map()     // key -> { value, base, op, tries }
+// (review-6508 #3, #6; round 2 R2-2, R2-3) the refused boards still to reach Version History, oldest first. Each one
+// queued is sent (a second adopt within the spacing window queues BEHIND the waiting one, never over it), at most
+// KEEP_PER_KEY per key: past that the oldest waiting one is dropped AND reported. Sent at most once per
+// SUPERSEDE_SPACING_MS (the server refuses faster with 429 + retry_after); a network/5xx failure is retried with a
+// backoff capped at 30 s for KEEP_RETRY_WINDOW_MS (about a deploy's restart), then given up. Every entry is reported
+// (`phase: 'kept'`): kept, or could not be kept.
+const _keepQueue = []              // [{ key, value, base, op, tries, failingSince }]
+const KEEP_PER_KEY = 3
+let _keepInFlight = null           // the entry whose request is out (never dropped by the bound)
 let _keepTimer = null
 let _keepNextAt = 0
 let SUPERSEDE_SPACING_MS = 10000
-const KEEP_MAX_TRIES = 5
+let KEEP_RETRY_WINDOW_MS = 5 * 60 * 1000
 const serOf = (v) => (v === undefined ? undefined : typeof v === 'string' ? v : JSON.stringify(v))
 function takeBaseValues(data) {
   _baseVals.clear(); _serverVals.clear()
@@ -523,11 +525,11 @@ export function whenWritesSettle(keys) {
 /** Clear every piece of module state this hook keeps (not the SWR cache: see setPreferencesUser). */
 export function resetPreferencesState() {
   _revBaseline = null; _keyRev.clear(); _conflicted.clear(); _writeChains.clear(); _lastReadOk = null
-  _baseVals.clear(); _serverVals.clear(); _baseTaken = false; _adopting.clear(); _adoptHeld.clear(); _ownPointer = undefined
+  _baseVals.clear(); _serverVals.clear(); _baseTaken = false; _adopting.clear(); _adoptHeld.clear()
   if (_adoptTimer) clearTimeout(_adoptTimer)
   _adoptTimer = null; _adoptAttempts = 0; _adoptOp = null
   if (_keepTimer) clearTimeout(_keepTimer)
-  _keepTimer = null; _keepNextAt = 0; _keepPending.clear()
+  _keepTimer = null; _keepNextAt = 0; _keepQueue.length = 0; _keepInFlight = null
   _failedWrites.clear(); _inflightRead = null; _lastGoodAnswer = null
   if (_rereadTimer) clearTimeout(_rereadTimer)
   _rereadTimer = null; _rereadAttempts = 0; _rereadTotal = 0; _pendingMerges.length = 0
@@ -554,6 +556,7 @@ export function __setAdoptTimingForTests(t) {
   ADOPT_REREAD_BASE_MS = t?.base ?? 1000
   ADOPT_REREAD_CAP_MS = t?.cap ?? 30000
   SUPERSEDE_SPACING_MS = t?.spacing ?? 10000
+  KEEP_RETRY_WINDOW_MS = t?.keepWindow ?? 5 * 60 * 1000
 }
 
 /** Tests only. */
@@ -583,7 +586,7 @@ async function rebaseRefused(key, serialized, op) {
     const theirs = serOf(data[key])
     if (key === BOARD_LAYOUT_KEY && theirs !== undefined && boardReplacedElsewhere({
       baseLayout: _baseVals.get(key), theirsLayout: theirs,
-      basePointer: _baseVals.get(BOARD_POINTER_KEY), theirsPointer: serOf(data[BOARD_POINTER_KEY]), ownPointer: _ownPointer,
+      basePointer: _baseVals.get(BOARD_POINTER_KEY), theirsPointer: serOf(data[BOARD_POINTER_KEY]),
     })) return adoptReplacedBoard(key, serialized, v, op)
     const sendSer = theirs === undefined ? serialized : mergedSer(_baseVals.get(key), serialized, theirs)
     let w
@@ -606,7 +609,6 @@ async function rebaseRefused(key, serialized, op) {
       if (op.stale()) return { ok: true, stale: true }
       if (j && Number.isInteger(j.version)) { _keyRev.set(key, j.version); noteWorkspaceDocVersion(j.version) }
       _baseVals.set(key, serialized)
-      if (key === BOARD_POINTER_KEY) _ownPointer = serialized
       if (sendSer !== serialized) _serverVals.set(key, sendSer); else _serverVals.delete(key)
       return { ok: true, merged: sendSer !== serialized }
     }
@@ -660,37 +662,45 @@ function finishAdopt(keys, fresh, op) {
   }
 }
 
-/** Queue `value` of `key` for Version History (`POST /api/workspace/doc/supersede`); the newest per key wins. */
+/** Queue `value` of `key` for Version History (`POST /api/workspace/doc/supersede`), behind any still waiting. */
 function keepInHistory(key, value, base, op) {
-  const prev = _keepPending.get(key)
-  _keepPending.set(key, { value, base: Number.isInteger(base) ? base : 0, op, tries: prev ? prev.tries : 0 })
+  if (_keepQueue.some((e) => e.key === key && e.value === value)) return   // the same board is already on its way
+  _keepQueue.push({ key, value, base: Number.isInteger(base) ? base : 0, op, tries: 0, failingSince: null })
+  const mine = _keepQueue.filter((e) => e.key === key)
+  if (mine.length > KEEP_PER_KEY) {
+    // bounded: the oldest one NOT in flight goes, and the member is told it was not kept (never silently)
+    const drop = mine.find((e) => e !== _keepInFlight)
+    if (drop) { _keepQueue.splice(_keepQueue.indexOf(drop), 1); emitWorkspaceAdopt({ key, phase: 'kept', kept: false }) }
+  }
   scheduleKeep(0)
 }
 
 function scheduleKeep(delay) {
-  if (_keepTimer || !_keepPending.size) return
+  if (_keepTimer || _keepInFlight || !_keepQueue.length) return
   const wait = Math.max(delay || 0, _keepNextAt - Date.now(), 0)
   _keepTimer = setTimeout(runKeep, wait)
 }
 
 async function runKeep() {
   _keepTimer = null
-  const first = _keepPending.entries().next()
-  if (first.done) return
-  const [key, entry] = first.value
-  if (entry.op.stale()) { _keepPending.delete(key); scheduleKeep(0); return }
+  const entry = _keepQueue[0]
+  if (!entry) return
+  const { key } = entry
+  const drop = () => { const i = _keepQueue.indexOf(entry); if (i >= 0) _keepQueue.splice(i, 1); if (_keepInFlight === entry) _keepInFlight = null }
+  if (entry.op.stale()) { drop(); scheduleKeep(0); return }
   const settle = (kept) => {
-    if (_keepPending.get(key) === entry) _keepPending.delete(key)
+    drop()
     emitWorkspaceAdopt({ key, phase: 'kept', kept })
     scheduleKeep(0)
   }
+  _keepInFlight = entry
   let w = null
   try {
     w = await fetch(SUPERSEDE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ key, value: entry.value, base_version: entry.base }) })
-    if (entry.op.stale()) { _keepPending.delete(key); return }
+    if (entry.op.stale()) { drop(); return }
   } catch {
-    if (entry.op.stale()) { _keepPending.delete(key); return }
+    if (entry.op.stale()) { drop(); return }
     w = null
   }
   if (w && w.ok) { _keepNextAt = Date.now() + SUPERSEDE_SPACING_MS; settle(true); return }
@@ -698,25 +708,33 @@ async function runKeep() {
     let after = SUPERSEDE_SPACING_MS
     try {
       const d = (await w.json())?.detail
-      if (entry.op.stale()) { _keepPending.delete(key); return }
+      if (entry.op.stale()) { drop(); return }
       if (d && Number.isFinite(Number(d.retry_after))) after = Math.max(ADOPT_REREAD_BASE_MS, Number(d.retry_after) * 1000)
     } catch {
-      if (entry.op.stale()) { _keepPending.delete(key); return }
+      if (entry.op.stale()) { drop(); return }
     }
     _keepNextAt = Date.now() + after
+    _keepInFlight = null
     scheduleKeep(after)                                  // spacing, not a failure: no try is spent
     return
   }
   // a refusal that a retry cannot change (dark store 404, a bound 400, a stale-beyond-head 409): reported, not retried
   if (w && w.status >= 400 && w.status < 500) { settle(false); return }
-  entry.tries += 1                                       // network or 5xx: a bounded retry
-  if (entry.tries >= KEEP_MAX_TRIES) { settle(false); return }
+  // network or 5xx (a deploy, a restart): retried with a backoff capped at 30 s, for KEEP_RETRY_WINDOW_MS in all
+  const now = Date.now()
+  if (entry.failingSince === null) entry.failingSince = now
+  entry.tries += 1
+  if (now - entry.failingSince >= KEEP_RETRY_WINDOW_MS) { settle(false); return }
+  _keepInFlight = null
   scheduleKeep(Math.min(ADOPT_REREAD_CAP_MS, ADOPT_REREAD_BASE_MS * 2 ** (entry.tries - 1)))
 }
 
 /** (review-6508 #1) A board change THIS window committed through `/api/workspace/doc/apply`: its values are this
  *  window's base from now on, at the version the apply answered, so its next save never 409s against itself and the
- *  re-read of a refusal never reads its own board as replaced elsewhere. */
+ *  re-read of a refusal never reads its own board as replaced elsewhere. ⛔ This is the ONE authority for "this
+ *  window's own board" (review-6508 round 2, R2-1): a second one — a remembered "own pointer" — outlived the base it
+ *  belonged to and, after an adopt, read another window's re-opening of that layout as this window's own, grafting
+ *  the stale widgets back on. The base this note sets is replaced by every later base (a re-read, an adopt). */
 export function noteBoardCommitted(patch, version) {
   if (!patch || typeof patch !== 'object') return
   const v = Number.isInteger(version) ? version : null
@@ -725,7 +743,6 @@ export function noteBoardCommitted(patch, version) {
     _baseVals.set(k, ser)
     _serverVals.delete(k)
     if (v !== null) _keyRev.set(k, v)
-    if (k === BOARD_POINTER_KEY) _ownPointer = ser
   }
   if (v !== null) noteWorkspaceDocVersion(v)
 }
@@ -771,7 +788,6 @@ async function postPref(key, serialized, op = beginPrefsOp()) {
       if (j && Number.isInteger(j.version)) { _keyRev.set(key, j.version); noteWorkspaceDocVersion(j.version) }
     } catch { /* an answer without a version (dark store, non-board key) changes nothing */ }
     _baseVals.set(key, serialized)
-    if (key === BOARD_POINTER_KEY) _ownPointer = serialized
     if (sendSer !== serialized) _serverVals.set(key, sendSer); else _serverVals.delete(key)
     return { ok: true }
   }

@@ -265,6 +265,36 @@ def test_supersede_is_rate_limited_per_member_and_says_when_to_retry(armed, monk
     assert _supersede(co, board("o2"), rev_o).json()["kept"] is True
 
 
+def test_R2_4_the_kept_board_lookups_use_an_index_not_a_scan_of_every_version_body(armed, monkeypatch):
+    """review-6508 round 2, R2-4: the rate-limit lookup (inside BEGIN IMMEDIATE) and kept_versions read through
+    idx_workspace_doc_source; neither may SCAN the member's versions (their bodies sit on overflow pages).
+    The statements checked are the ones the store RUNS (traced), not a copy of them."""
+    import contextlib
+    user = _member()
+    _setup(user, **{LAYOUT: board("w1")})
+    seen = []
+    real = wds._connect
+
+    def traced():
+        conn = real()
+        conn.set_trace_callback(seen.append)
+        return conn
+    monkeypatch.setattr(wds, "_connect", traced)
+    head = wds.history(user["id"], "charts", 1)[0]["version"]
+    assert wds.keep_superseded(user["id"], LAYOUT, board("w2"), base_version=head)["kept"] is True
+    wds.kept_versions(user["id"], "charts")
+    monkeypatch.setattr(wds, "_connect", real)
+    lookups = [q for q in seen if q.lstrip().upper().startswith("SELECT") and "'superseded'" in q]
+    assert len(lookups) == 2, lookups                                   # the rate limit + the list
+    with contextlib.closing(real()) as conn:
+        names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+        assert "idx_workspace_doc_source" in names
+        conn.executescript(wds._SCHEMA)                                 # idempotent: a second connect changes nothing
+        for q in lookups:
+            plan = " | ".join(str(r[-1]) for r in conn.execute("EXPLAIN QUERY PLAN " + q))
+            assert "idx_workspace_doc_source" in plan and "TEMP B-TREE" not in plan, (q, plan)
+
+
 def test_the_head_copy_pins_nothing_against_retention(armed):
     """review-6508 #6: an automatic door must not pin an old version forever (a restore's `restored_from` does)."""
     import contextlib

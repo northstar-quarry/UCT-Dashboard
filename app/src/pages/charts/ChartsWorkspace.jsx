@@ -3895,7 +3895,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       return
     }
     if (e.phase === 'kept') {
-      adoptRef.current = { ...adoptRef.current, kept: !!e.kept }
+      // (R2-3) several boards can be queued for history: one that could not be kept stays said until the next adopt
+      adoptRef.current = { ...adoptRef.current, kept: adoptRef.current.kept === false ? false : !!e.kept }
       if (adoptRef.current.loaded) adoptNotice()
       return
     }

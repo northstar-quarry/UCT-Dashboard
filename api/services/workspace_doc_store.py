@@ -262,6 +262,11 @@ CREATE TABLE IF NOT EXISTS workspace_doc_versions (
 );
 CREATE INDEX IF NOT EXISTS idx_workspace_doc_head
   ON workspace_doc_versions(user_id, board_id, version DESC);
+-- (review-6508 round 2, R2-4) the kept-board lookups (keep_superseded's rate limit, kept_versions) by source. Without
+-- it both walk every version body of the member (source sits after doc_json, on the overflow pages), the rate-limit
+-- one inside BEGIN IMMEDIATE. Built once, idempotently, on the first connect after a deploy.
+CREATE INDEX IF NOT EXISTS idx_workspace_doc_source
+  ON workspace_doc_versions(user_id, board_id, source, version);
 
 CREATE TABLE IF NOT EXISTS workspace_parse_failures (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -936,9 +941,10 @@ def keep_superseded(user_id: str, key: str, value: Optional[str], *, base_versio
             if key in cur and cur[key] == value:
                 c.execute("ROLLBACK")
                 return {"kept": False, "version": head_v}
-            last = c.execute(
-                "SELECT MAX(created_at) FROM workspace_doc_versions WHERE user_id=? AND board_id=? AND source=?",
-                (user_id, board_id, "superseded")).fetchone()[0]
+            row = c.execute(
+                "SELECT created_at FROM workspace_doc_versions WHERE user_id=? AND board_id=? AND source=?"
+                " ORDER BY version DESC LIMIT 1", (user_id, board_id, "superseded")).fetchone()
+            last = row[0] if row else None     # the newest kept board (versions only grow): idx_workspace_doc_source
             if last is not None and now - int(last) < SUPERSEDE_MIN_INTERVAL_S:
                 raise SupersedeTooSoon(SUPERSEDE_MIN_INTERVAL_S - (now - int(last)))
             kept = {"schema_version": SCHEMA_VERSION, "board": board_id, "prefs": {**cur, key: value}}
