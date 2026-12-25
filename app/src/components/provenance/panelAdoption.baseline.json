@@ -46,6 +46,7 @@
     "app/src/pages/screener/shell/ScannerShell.jsx",
     "app/src/pages/terminal/TerminalShell.jsx",
     "app/src/pages/terminal/panels/BreakoutPanel.jsx",
+    "app/src/pages/terminal/panels/BuildTablePanel.jsx",
     "app/src/pages/terminal/panels/LongRunPanel.jsx",
     "app/src/pages/terminal/panels/MoversPanel.jsx",
     "app/src/pages/terminal/panels/RsScreensPanel.jsx",
@@ -70,6 +71,6 @@
     "app/src/pages/screener/workspace/CreatePanel.jsx": "delegates: the plan's count and first stocks carry their four counts into app/src/pages/screener/focus/DataReceipt.jsx beside the count, which renders them through <CoverageLine>",
     "app/src/pages/screener/workspace/FormulaDoor.jsx": "not-a-result-set: opens the formula builder for a column and reads /api/screener/meta for the column's name; it lists no symbols",
     "app/src/pages/screener/workspace/ReadersWidgets.jsx": "not-a-result-set: the Screens widget lists saved screen DEFINITIONS to open, and Why it's here checks ONE ticker against the open screen's rules; the list both read from is ResultsWidget.jsx's, whose title row carries the receipt (DataReceipt.jsx)",
-    "app/src/pages/screener/workspace/ScreenerWorkspace.jsx": "not-a-result-set: the board that holds the widgets; it saves screen definitions through useSavedScreens, and each Results widget on it carries its own receipt (DataReceipt.jsx)"
+    "app/src/pages/terminal/panels/TableActions.jsx": "not-a-result-set: the alert, watchlist and plain-English buttons of a member's own table; it lists no symbols, and the table they act on (BuildTablePanel) carries the receipt"
   }
 }

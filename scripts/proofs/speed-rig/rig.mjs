@@ -1975,8 +1975,8 @@ try {
       console.log(`replay: ${r.bars.rewritten} bars answers rewritten (${r.bars.failedClosed} refused unread, ${r.bars.passedNoRows} without rows), held median ${r.heldMs.median} ms p90 ${r.heldMs.p90}; 1m books ${r.own.ok}/${r.own.asked}; 1m depth restored ${r.depth.restored}, short ${r.depth.short}; fold check ${r.foldCheck.agree} agree / ${r.foldCheck.disagree} disagree; live-price polls answered empty ${r.livePricesAnswered}; envelope fields left ahead of the clock: ${JSON.stringify(r.futureFieldsNotRewritten)}`)
     } catch { /* the report never breaks a run */ }
   }
-  save()
   // --graceful-close: the browser quits on its own (and writes its pending localStorage) before the kill
-  await app.close({ graceful: !!arg('graceful-close', '') })
+  // (in a finally: close() is what signs out, so a file that cannot be written must not skip it)
+  try { save() } finally { await app.close({ graceful: !!arg('graceful-close', '') }) }
 }
 process.exit(exitCode)

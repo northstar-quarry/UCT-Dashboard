@@ -17,9 +17,9 @@
     height: 56px;
     min-width: var(--tap-min);
     min-height: var(--tap-min);
-    border: 1px solid var(--accent);
+    border: 1px solid var(--text-bright);
     border-radius: var(--radius-pill);
-    background: var(--accent);
+    background: var(--text-bright);
     color: var(--bg);
     box-shadow: var(--shadow-popover);
     cursor: pointer;
@@ -75,4 +75,10 @@
 @media (max-width: 640px) {
   .fab { bottom: calc(16px + var(--m-float-base)); }
   :global(html[data-orb-in-session]) .fab { bottom: calc(100px + var(--m-float-base)); }
+}
+
+/* The joystick (hub/) holds the same corner, and it lay over the "+". HubRoot writes `data-hub-engaged` on <html> while
+   it is on screen; then the "+" stands beside it: 24 px edge, 84 px pad, its two round buttons, and a gap. */
+@media (max-width: 640px) {
+  :global(html[data-hub-engaged]) .fab { right: 170px; }
 }

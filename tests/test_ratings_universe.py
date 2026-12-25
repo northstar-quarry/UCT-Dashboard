@@ -136,3 +136,26 @@ def test_compute_one_falls_back_when_no_bulk(ru, monkeypatch):
     monkeypatch.setattr(ru.bars_sqlite, "get_bars", lambda *a, **k: [])
     m = ru._compute_one("ZZX", bulk_fund=None)
     assert called["n"] == 1 and m["earnings_growth"] == 5.0
+
+
+def test_every_stored_ticker_gets_tonights_prices_not_only_the_ones_due(ru, monkeypatch):
+    """MSFT on 2026-12-23 was scored on its Dec 17 prices: only a ticker due for its company figures (one night in
+    six) had its prices re-read. `updated_at` must not move, or the company figures would never come due again."""
+    db = ru.ratings_db
+    held = {"earnings_growth": 32.3, "roe": 34.2, "rs_return": -9.0, "accdis_ratio": 0.7, "sector": "Technology"}
+    for sym in ("MSFT", "GONE"):
+        db.upsert_metrics(sym, held)
+    with db._conn() as c:
+        before = dict(c.execute("SELECT sym, updated_at FROM ticker_metrics").fetchall())
+    monkeypatch.setenv("RATINGS_PERCENTILE_ENABLED", "1")
+    monkeypatch.setattr(ru, "_load_universe", lambda: ["MSFT", "GONE"])
+    monkeypatch.setattr(ru, "get_fundamentals", lambda s: pytest.fail("nothing is due tonight"))
+    monkeypatch.setattr(ru.bars_sqlite, "get_bars", lambda s, tf, n: _fake_bars(s) if s == "MSFT" else [])
+    out = ru.run_percentile_refresh()
+    assert out["processed"] == 0 and out["price_legs"] == 1
+    msft, gone = db.get_ticker_metrics("MSFT"), db.get_ticker_metrics("GONE")
+    assert (msft["rs_return"], msft["accdis_ratio"]) == ru._price_legs("MSFT") and msft["rs_return"] > 0
+    assert (msft["earnings_growth"], msft["roe"], msft["sector"]) == (32.3, 34.2, "Technology")
+    assert gone["rs_return"] == -9.0 and gone["accdis_ratio"] == 0.7      # no bars: the held figures stay
+    with db._conn() as c:
+        assert dict(c.execute("SELECT sym, updated_at FROM ticker_metrics").fetchall()) == before

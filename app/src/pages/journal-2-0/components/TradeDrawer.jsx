@@ -15,12 +15,13 @@ import useMobileSWR from '../../../hooks/useMobileSWR'
 import useTradeReview from '../hooks/useTradeReview'
 import TradeReviewCard from './TradeReviewCard'
 import CompassAssistButton from '../../../components/voice/CompassAssistButton'
+import shell from './ModalShell.module.css'
 import CaptureMenu from './CaptureMenu'
 import LinkedNotesPanel from './notebook/LinkedNotesPanel'
 import UIcon from '../../../components/ui/UIcon'
 import CompareSymbolSearch from '../../../components/CompareSymbolSearch'
 import { useIsPhone } from '../../../hooks/useBreakpoint'
-import { money, moneySigned, percent, rMultiple as fmtR, dateShort, withResearchReturnParam } from '../../../lib/journal-2-0'
+import { money, moneySigned, percent, rMultiple as fmtR, dateShort, dateWord, withResearchReturnParam } from '../../../lib/journal-2-0'
 import { useIsPaid } from '../../../context/AuthContext'
 import { useJournalToast, JournalToast } from '../lib/useJournalToast'
 
@@ -114,7 +115,7 @@ function TradeResearchTrigger({ symbol, tradeId }) {
             <UIcon name="book" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Full Research
           </button>
           <button type="button" style={_menuItemStyle} onClick={goToAskAi}>
-            <UIcon name="sparkle" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Ask the UCT Agent about {symbol}
+            <UIcon name="sparkle" size={13} data-gold="" style={{ verticalAlign: '-2px', marginRight: 5 }} />Ask the UCT Agent about {symbol}
           </button>
           {!showCompare ? (
             <button type="button" style={_menuItemStyle} onClick={() => setShowCompare(true)}>
@@ -286,8 +287,8 @@ export default function TradeDrawer({ trade, accountId, onClose }) {
             {[
               ['Entry', /* privacy: price */ money(trade.entryPrice)],
               ['Exit', /* privacy: price */ money(trade.exitPrice)],
-              ['Entry Date', dateShort(trade.entryDate)],
-              ['Exit Date', dateShort(trade.exitDate)],
+              ['Entry date', dateWord(trade.entryDate)],
+              ['Exit date', dateWord(trade.exitDate)],
               ['Shares', trade.shares != null ? trade.shares.toLocaleString() : '—'],
               ['Setup', trade.setup || '—'],
               ['P&L $', (
@@ -317,7 +318,7 @@ export default function TradeDrawer({ trade, accountId, onClose }) {
                   ) : (
                     <span
                       title="P&L measured against the premium's actual worst drawdown — no stop required"
-                      style={{ color: optExcursion.trueR > 0 ? '#22c55e' : optExcursion.trueR < 0 ? '#ef4444' : 'inherit' }}
+                      style={{ color: optExcursion.trueR > 0 ? 'var(--gain)' : optExcursion.trueR < 0 ? 'var(--loss)' : 'inherit' }}
                     >
                       {`${optExcursion.trueR >= 0 ? '+' : ''}${optExcursion.trueR.toFixed(2)}R`}
                     </span>
@@ -326,7 +327,7 @@ export default function TradeDrawer({ trade, accountId, onClose }) {
               ] : []),
             ].map(([label, val]) => (
               <div key={label}>
-                <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 2 }}>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 2 }}>
                   {label}
                 </div>
                 <div style={{ fontSize: 13, color: 'var(--text-bright)', fontWeight: 500 }}>
@@ -359,12 +360,8 @@ export default function TradeDrawer({ trade, accountId, onClose }) {
               type="button"
               onClick={() => trade && trade.id && generateReview(trade.id)}
               disabled={!trade || !trade.id}
-              style={{
-                width: '100%', padding: '8px 14px', fontSize: 12, fontWeight: 600,
-                background: 'rgba(201,168,76,0.10)', color: 'var(--ut-gold, #c9a84c)',
-                border: '1px solid rgba(201,168,76,0.5)', borderRadius: 6,
-                cursor: 'pointer', margin: '6px 0',
-              }}
+              className={shell.softBtn}
+              data-wide=""
             >
               <UIcon name="compass" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Tell me about this trade
             </button>
@@ -373,6 +370,7 @@ export default function TradeDrawer({ trade, accountId, onClose }) {
           {/* Voice conversation about this trade */}
           <div style={{ display: 'flex', justifyContent: 'center', marginTop: 8 }}>
             <CompassAssistButton
+              className={shell.softBtn}
               pageHint={`TradeDrawer · ${trade.symbol} ${trade.side || ''} · `
                 + `entered ${dateShort(trade.entryDate)} at ${/* privacy: voice page hint sent to the member's own Compass session, never drawn */ money(trade.entryPrice)}`
                 + ` · exited ${dateShort(trade.exitDate)} at ${/* privacy: voice page hint sent to the member's own Compass session, never drawn */ money(trade.exitPrice)}`

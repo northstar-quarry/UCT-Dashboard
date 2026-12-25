@@ -17,7 +17,7 @@ export function setUntaggedAside(payload) {
   if (!row || rows.length < 2) return { payload, note: null }
   const n = Number.isFinite(row.n) ? row.n : null
   const first = measuresOf(payload)[0]
-  const money = first?.fmt === 'money' && Number.isFinite(row.v1) && row.s1 !== 'hide' ? `: ${fmtValue(row.v1, 'money')}` : ''
+  const money = (first?.fmt === 'money' || first?.fmt === 'money_whole') && Number.isFinite(row.v1) && row.s1 !== 'hide' ? `: ${fmtValue(row.v1, first.fmt)}` : ''
   return {
     payload: { ...payload, rows: rows.filter(r => r !== row) },
     note: `${n === null ? 'Trades' : `${n} ${countNoun('trades', n)}`} with no ${WORD[by]} tagged${money}.`,

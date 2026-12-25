@@ -154,7 +154,14 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 const MEMBER_MAY = ['create-indicator']
 const topBar = () => document.querySelector('header')
-const door = () => within(topBar()).queryByRole('button', { name: 'Create indicator' })
+// Top-bar option E (owner 2026-12-21): Create indicator lives in the Tools menu. The door is opened as a member opens it:
+// press Tools (unless its menu is already open), then the row.
+const toolsBtn = () => within(topBar()).getByRole('button', { name: /^Tools/ })
+const door = () => {
+  const tools = toolsBtn()
+  if (tools.getAttribute('aria-expanded') !== 'true') fireEvent.click(tools)
+  return within(topBar()).queryByRole('button', { name: 'Create indicator' })
+}
 
 describe('/charts: the top bar has a door to Create Indicator', () => {
   it('a member who may use it presses "Create indicator" in the top bar and the builder opens on the chart', async () => {
@@ -239,25 +246,27 @@ describe('/charts: the top bar has a door to Create Indicator', () => {
       charts_workspace_groups: JSON.stringify({ A: 'AAPL' }),
     }
     render(<MemoryRouter><ChartsWorkspace /></MemoryRouter>)
-    const button = await within(await screen.findByRole('banner', {}, { timeout: 15000 }).catch(() => topBar())).findByRole('button', { name: 'Create indicator' })
+    await within(await screen.findByRole('banner', {}, { timeout: 15000 }).catch(() => topBar())).findByRole('button', { name: /^Tools/ })
+    const button = door()
     expect(screen.queryByTitle('Chart settings')).toBeNull()                // (this board really has no chart)
     fireEvent.click(button)
     expect(await screen.findByText('Add a chart to this board first. Create indicator builds on a chart.')).toBeInTheDocument()
     expect(screen.queryByTestId('create-indicator')).toBeNull()
   }, 60000)
 
-  it('it stands in the top bar itself, after Tools, and is not one of the menu buttons', async () => {
+  it('it is a row of the Tools menu (top-bar option E), after Replay Mode, and opens no menu of its own', async () => {
     mockCohorts = MEMBER_MAY
     render(<MemoryRouter><ChartsWorkspace /></MemoryRouter>)
     await screen.findByTitle('Chart settings', {}, { timeout: 15000 })
+    const tools = toolsBtn()
+    expect(within(topBar()).queryByRole('button', { name: 'Create indicator' }), 'not on the bar while Tools is closed').toBeNull()
     const button = door()
-    expect(button.parentElement).toBe(topBar())                             // a direct child: the top bar's menu finder skips it
+    expect(button).not.toBeNull()
     expect(button.getAttribute('aria-haspopup')).toBeNull()
-    const tools = within(topBar()).getByRole('button', { name: /^Tools/ })
-    const addWidget = [...topBar().querySelectorAll('button')].find((b) => b.getAttribute('data-guide') === 'workspace.widgets')
+    const replay = within(topBar()).getByRole('button', { name: 'Replay Mode' })
     const after = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
-    expect(after(addWidget, tools)).toBe(true)
-    expect(after(tools, button)).toBe(true)                                 // Add widget, Tools, Create indicator
+    expect(after(tools, replay)).toBe(true)
+    expect(after(replay, button)).toBe(true)                                // Tools ▸ … Replay Mode, Create indicator
   }, 60000)
 
   it('CONTROL: a member who may not use Create Indicator has no such button, and the rest of the top bar is there', async () => {

@@ -18,7 +18,7 @@ ADMITTED = ('//@version=5\nindicator("Pivot labels", overlay=true)\nph = ta.pivo
 HISTORY = ('//@version=5\nindicator("Last close", overlay=true)\nvar label l = na\nif barstate.islast\n'
            '    label.delete(l)\n    l := label.new(bar_index, high, str.tostring(close))\nplot(close, "Close")\n')
 #: a capability the committed registry does not admit
-UNADMITTED = "//@version=5\nindicator('u')\nm = map.new<string, float>()\nplot(close)\n"
+UNADMITTED = "//@version=5\nindicator('u')\nadv = request.security('USI:ADVN.NY', 'D', close)\nplot(adv)\n"
 
 
 @pytest.fixture

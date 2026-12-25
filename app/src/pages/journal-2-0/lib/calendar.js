@@ -10,31 +10,30 @@ const MONTH_NAMES = [
 ]
 
 /** Gain bracket → CSS class suffix; loss bracket → negative suffix */
+// `mix`: how much of the theme's gain or loss colour a day is tinted with. Kept low enough that the day's figures, and
+// the small ones under them, stay readable on it; a full-strength block drowned both.
 const PCT_BRACKETS = [
-  { min: 0.01, alpha: 0.9 },
-  { min: 0.005, alpha: 0.6 },
-  { min: 0.001, alpha: 0.25 },
+  { min: 0.01, mix: 34 },
+  { min: 0.005, mix: 22 },
+  { min: 0.001, mix: 12 },
 ]
 
 const DOLLAR_BRACKETS = [
-  { min: 1000, alpha: 0.9 },
-  { min: 250, alpha: 0.6 },
-  { min: 50, alpha: 0.25 },
+  { min: 1000, mix: 34 },
+  { min: 250, mix: 22 },
+  { min: 50, mix: 12 },
 ]
 
 const R_BRACKETS = [
-  { min: 2.0, alpha: 0.9 },
-  { min: 1.0, alpha: 0.6 },
-  { min: 0.5, alpha: 0.25 },
+  { min: 2.0, mix: 34 },
+  { min: 1.0, mix: 22 },
+  { min: 0.5, mix: 12 },
 ]
 
-const RGB_GAIN = '60, 184, 104' // var(--gain) #3cb868
-const RGB_LOSS = '231, 76, 60'  // var(--loss) #e74c3c
-
-function bucketAlpha(value, brackets) {
+function bucketMix(value, brackets) {
   const abs = Math.abs(value)
   for (const b of brackets) {
-    if (abs >= b.min) return b.alpha
+    if (abs >= b.min) return b.mix
   }
   return 0
 }
@@ -42,7 +41,7 @@ function bucketAlpha(value, brackets) {
 /**
  * @param {number} value      - signed metric (pnlPercent, pnlDollar, rSum)
  * @param {'pct'|'dollar'|'r'} mode
- * @returns {string} rgba() background or 'transparent'
+ * @returns {string} a tint of the theme's own --gain / --loss, or 'transparent'
  */
 export function cellBackground(value, mode = 'pct') {
   if (value == null || value === 0) return 'transparent'
@@ -50,10 +49,16 @@ export function cellBackground(value, mode = 'pct') {
     mode === 'dollar' ? DOLLAR_BRACKETS :
     mode === 'r'      ? R_BRACKETS :
                         PCT_BRACKETS
-  const alpha = bucketAlpha(value, brackets)
-  if (alpha === 0) return 'transparent'
-  const rgb = value > 0 ? RGB_GAIN : RGB_LOSS
-  return `rgba(${rgb}, ${alpha})`
+  const mix = bucketMix(value, brackets)
+  if (mix === 0) return 'transparent'
+  return `color-mix(in srgb, var(${value > 0 ? '--gain' : '--loss'}) ${mix}%, transparent)`
+}
+
+/** Saturday or Sunday, for a YYYY-MM-DD day. */
+export function isWeekend(date) {
+  const [y, m, d] = String(date).split('-').map(Number)
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+  return dow === 0 || dow === 6
 }
 
 /**
@@ -87,6 +92,32 @@ export function buildMonthGrid(year, month) {
 
 export function monthLabel(year, month) {
   return `${MONTH_NAMES[month - 1]} ${year}`
+}
+
+// ── weeks: ISO weeks, Monday to Sunday, the days the server answers for (`_iso_week_bounds`) ──
+const DAY_MS = 86400000
+const utc = (date) => { const [y, m, d] = String(date).split('-').map(Number); return Date.UTC(y, m - 1, d) }
+const isoDay = ms => new Date(ms).toISOString().slice(0, 10)
+/** The Monday of week 1: the week that holds January 4. */
+const firstMonday = (year) => { const at = Date.UTC(year, 0, 4); return at - ((new Date(at).getUTCDay() + 6) % 7) * DAY_MS }
+
+/** The week a YYYY-MM-DD day is in: `{ year, week }`. The first days of January can belong to last year's last week. */
+export function weekOf(date) {
+  const at = utc(date)
+  const thursday = at + (3 - ((new Date(at).getUTCDay() + 6) % 7)) * DAY_MS
+  const year = new Date(thursday).getUTCFullYear()
+  return { year, week: Math.round((thursday - 3 * DAY_MS - firstMonday(year)) / (7 * DAY_MS)) + 1 }
+}
+/** 52, or 53 in a long year (2026). */
+export const weeksIn = year => weekOf(`${year}-12-28`).week
+/** The seven days of a week, Monday first. */
+export const weekDays = (year, week) => Array.from({ length: 7 }, (_, i) => isoDay(firstMonday(year) + ((week - 1) * 7 + i) * DAY_MS))
+/** "Dec 21 to 27, 2026"; "Dec 28, 2026 to Jan 3, 2027". */
+export function weekLabel(year, week) {
+  const days = weekDays(year, week)
+  const [a, b] = [days[0], days[6]].map((d) => { const [y, m, n] = d.split('-').map(Number); return { y, m: MONTH_NAMES[m - 1].slice(0, 3), n } })
+  if (a.y !== b.y) return `${a.m} ${a.n}, ${a.y} to ${b.m} ${b.n}, ${b.y}`
+  return `${a.m} ${a.n} to ${a.m === b.m ? '' : `${b.m} `}${b.n}, ${b.y}`
 }
 
 export function dowLabels() {
@@ -130,12 +161,12 @@ export function monthOffset(year, month, delta) {
 }
 
 /** Format a P&L $ value like "+$83.00" / "-$50.00" / "$0". */
-export function fmtSignedDollar(value) {
+export function fmtSignedDollar(value, dp = 2) {
   if (value == null) return ''
   if (value === 0) return '$0'
   const sign = value > 0 ? '+' : '-'
   // Grouped like every other amount in the app: +$8,454.10, never +$8454.10.
-  const abs = Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const abs = Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })
   return `${sign}$${abs}`
 }
 

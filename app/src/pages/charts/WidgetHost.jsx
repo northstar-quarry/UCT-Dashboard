@@ -44,6 +44,7 @@ import { useBodySurface } from './uctSurface'
 import { UctHeaderSlotContext, UCT_ONE_ROW_MIN_W, UCT_ICON_ONLY_TITLE } from './uctHeaderSlot'
 import { WidgetChromeContext } from './widgetChromeContext'
 import { chromeStyleVars } from './widgetChrome'
+import { holdsCanvas } from './widgets/nhnlSettings'
 import { SITE_HEADER_INK, isDarkCanvas } from '../../components/chart/pane/headerChrome'
 import { WidgetLookContext } from './widgetLookContext'
 import { editsOwnLook } from './matchChartLook'
@@ -249,6 +250,8 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
   // identity row becomes the title bar, hosting the link dot + window controls and acting
   // as the drag handle (WidgetChromeContext). Every other host is unaffected.
   integratedChartHeader = false,
+  // Maximize (owner 2026-12-21): the main board passes these for a chart widget; the header shows expand / restore.
+  onMaximize = null, maximized = false,
   // A host outside /charts that has controls of its own (a Journal board): what its integrated chart header holds in
   // place of the link dot and window controls, `{ left, right, dragHandleClass }`. Unset on /charts.
   hostChrome = null,
@@ -318,12 +321,16 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
   const optsChangeRef = useRef(handleActiveOptsChange)
   optsChangeRef.current = handleActiveOptsChange
   const stableOptsChange = useCallback((o) => optsChangeRef.current(o), [])
-  const handleAddTab = onReplaceWidget && !noTabs ? (type) => replace(addWidgetTab(widget, { type, color: active.color })) : undefined
+  const tabsFull = !!host?.maxTabs && (widget.wtabs?.length || 0) >= host.maxTabs // the page keeps no more than that
+  const handleAddTab = onReplaceWidget && !noTabs && !tabsFull ? (type) => replace(addWidgetTab(widget, { type, color: active.color })) : undefined
   // Non-chart widgets follow the app theme when uncustomized: on the light theme
   // the workspace otherwise keeps this .widget dark (border + chrome). This flag
   // lets the CSS re-flip the light tokens (incl. the border) for the whole widget.
   // Membership lives on the registry (themeFollow — every type except chart).
-  const themeFollow = THEME_FOLLOW_TYPES.includes(active.type) && !active.opts?.settings
+  // A type the page adds (hostWidgets.js) reads the page's colours as they are now: its frame follows them live, and
+  // is never held to the theme it was placed on (dark words in a dark frame, on the light theme).
+  const pageOwn = !!host?.types?.[active.type] && !THEME_FOLLOW_TYPES.includes(active.type)
+  const themeFollow = pageOwn ? !holdsCanvas(active.opts?.settings) : THEME_FOLLOW_TYPES.includes(active.type) && !active.opts?.settings
   const handleSelectTab = onReplaceWidget ? (i) => {
     setPressedTab({ from: widgetProp, index: i })
     const next = setActiveWidgetTab(widget, i)
@@ -354,7 +361,7 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
   // so surfaces that still resolve from the app theme (e.g. the picker's own chrome,
   // reset handlers) keep using the PLACEMENT theme rather than falling back to the live
   // one. (Only the chrome-token CLASS below is gated on themeFollow.)
-  const ctxTheme = (chartsTheme !== 'sunrise' && placedTheme) ? placedTheme : null
+  const ctxTheme = (!pageOwn && chartsTheme !== 'sunrise' && placedTheme) ? placedTheme : null
   // The .widgetFrozenLight chrome-token class is only for an UNCUSTOMIZED light-placed
   // widget; a customized widget carries its own canvas (opts.settings → widgetCanvasById
   // for the chrome + --wl-bg for the body).
@@ -437,6 +444,8 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
       onColorChange={latest('onColorChange', handleActiveColorChange)}
       onRemove={latest('onRemove', onRemove)}
       onPopOut={latest('onPopOut', onPopOut)}
+      onMaximize={latest('onMaximize', onMaximize)}
+      maximized={maximized}
       atBottom={headerAtBottom}
       style={uct && uctSurface ? { ...(headerStyle || {}), '--uct-head-bg': uctSurface } : headerStyle}
       addMenuTheme={addMenuTheme}

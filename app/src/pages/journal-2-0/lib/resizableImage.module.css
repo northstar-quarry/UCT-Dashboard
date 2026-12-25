@@ -51,7 +51,7 @@
 }
 .barBtn:hover { background: var(--bg-hover); }
 .barBtn:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
-.barBtn[aria-pressed="true"] { border-color: var(--ut-gold); color: var(--accent); }
+.barBtn[aria-pressed="true"] { color: var(--text-bright); border-color: transparent; background: color-mix(in srgb, var(--text) 14%, transparent); box-shadow: inset 0 -2px 0 var(--ut-gold); }
 @media (max-width: 1024px) {
   .barBtn { min-height: var(--tap-min); min-width: var(--tap-min); font-size: 14px; }
 }

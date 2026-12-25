@@ -54,9 +54,9 @@
   cursor: pointer;
 }
 .primary {
-  background: var(--ut-gold);
-  border-color: var(--ut-gold);
-  color: var(--bg);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  border-color: transparent;
+  color: var(--text-bright);
   font-weight: 600;
 }
 .primary:disabled { opacity: 0.45; cursor: default; }

@@ -118,6 +118,11 @@ export const CAPTURE_KINDS = Object.freeze([
   { id: 'breadthToday', as: 'visual', title: 'Breadth today', description: 'Six charts of the session' },
   { id: 'marketTide', as: 'visual', title: 'Market Tide', description: 'Call against put money through the day', keywords: ['tide'] },
   { id: 'weekAhead', as: 'visual', title: 'The week ahead', description: "The week's earnings and events", keywords: ['week'] },
+  { id: 'cotHeatMap', as: 'visual', title: 'COT heat map', description: 'Who is long and short in every futures market', keywords: ['cot'] },
+  { id: 'whoIsCrowded', as: 'visual', title: 'Who is crowded', description: 'Eight sentiment readings, fear to greed', keywords: ['sentiment'] },
+  { id: 'historyMap', as: 'visual', title: 'Every session since 2008', description: 'Where breadth stands, and what followed', keywords: ['market map'] },
+  { id: 'similarDays', as: 'visual', title: 'Most similar to today', description: 'What the S&P did after the closest days', keywords: ['similar'] },
+  { id: 'indexTiles', as: 'visual', title: 'Indexes', description: 'SPY, QQQ, DIA, IWM, Bitcoin and VIX today', keywords: ['index'] },
 ].map((k) => ({ wave: 4, group: 'more', ...k,
   // Review m-2: a capture that fails says it failed; only the module not loading rejects (the menu's lost chunk).
   capture: (p) => slashCaptures().then((m) => m[k.id](p).catch(() => ({ ok: false, reason: 'failed' }))) })))

@@ -308,3 +308,37 @@ def test_a_rank_columns_and_sort_request_on_columns_that_really_exist_still_work
     })
     assert res["total"] == 3
     assert res["rank"]["excluded_incomplete"] == 0
+
+
+def test_the_column_names_come_back_as_one_row(tmp_path, monkeypatch):
+    """sqlite3 gives the GIL up at every row. One row per column, 8 times a scan, was 2,768 of
+    a scan's 2,815 rows and up to seconds of waiting on a busy pod (2026-12-24)."""
+    monkeypatch.setenv("SCREENER_DB_PATH", str(tmp_path / "s.db"))
+    from api.services.screener import snapshot_db
+    snapshot_db.init_db()
+    stepped = []
+
+    class Counting(sqlite3.Cursor):
+        def fetchone(self):
+            row = super().fetchone()
+            stepped.append(row)
+            return row
+
+        def __next__(self):
+            row = super().__next__()
+            stepped.append(row)
+            return row
+
+    class Conn(sqlite3.Connection):
+        def execute(self, sql, *a):
+            return self.cursor(Counting).execute(sql, *a)
+
+    conn = sqlite3.connect(str(tmp_path / "s.db"), factory=Conn)
+    try:
+        want = {r[1] for r in sqlite3.Connection.execute(conn, "PRAGMA table_info(screener_rows)")}
+        stepped.clear()
+        got = query._known_columns(conn)
+    finally:
+        conn.close()
+    assert len(want) > 100 and got == want
+    assert len(stepped) == 1

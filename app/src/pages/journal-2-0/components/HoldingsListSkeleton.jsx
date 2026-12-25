@@ -1,18 +1,19 @@
 /**
  * Shimmer placeholder for the holdings list while positions load —
  * 5 ghost rows mirroring the real row geometry (logo · ident · sparkline ·
- * price pill) so content lands without a layout jump.
+ * price pill) so content lands without a layout jump. `rows`: a Journal board's card asks for fewer, because
+ * there the rows must never stand taller than what replaces them (an empty book is one short message).
  */
 import { SkeletonCircle, SkeletonLine, SkeletonPill, SkeletonBlock } from '../../../components/Skeleton'
 import styles from './HoldingsListSkeleton.module.css'
 
 const ROWS = 5
 
-export default function HoldingsListSkeleton() {
+export default function HoldingsListSkeleton({ rows = ROWS }) {
   return (
     <div className={styles.wrap} role="status" aria-busy="true">
       <span className={styles.srOnly}>Loading positions…</span>
-      {Array.from({ length: ROWS }, (_, i) => (
+      {Array.from({ length: rows }, (_, i) => (
         <div key={i} className={styles.row} aria-hidden="true">
           <SkeletonCircle size={28} />
           <div className={styles.ident}>

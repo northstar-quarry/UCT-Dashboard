@@ -32,8 +32,8 @@
    "id": "U2-T4",
    "mutant": "an extended session inside the ticker that ticker.standard wraps is folded onto the regular session",
    "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "      const spelled = this.builtinNameThrough(a.value)\n      if (spelled !== 'session.regular') return null",
-   "to": "      const spelled = this.builtinNameThrough(a.value)\n      if (false && spelled !== 'session.regular') return null",
+   "from": "      if (!REGULAR_SESSIONS.has(spelled)) return null",
+   "to": "      if (false && !REGULAR_SESSIONS.has(spelled)) return null",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.tickerStandard.test.js",
    "expectRed": "an extended session stays refused"
   }

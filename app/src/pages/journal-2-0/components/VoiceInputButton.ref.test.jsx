@@ -151,7 +151,7 @@ describe('every existing caller is unchanged', () => {
     installMediaRecorderMock()
     global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ text: 'held the stop' }) })
     render(<DayReflection onSave={vi.fn()} />)   // no AuthProvider: useIsPaid() defaults to true
-    fireEvent.click(screen.getByText('Pre-market Prep'))
+    fireEvent.click(screen.getByText('Pre-market prep'))
     const mic = await screen.findByRole('button', { name: 'Start voice input' })
     await act(async () => { fireEvent.click(mic) })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Stop voice input' })).toBeInTheDocument())

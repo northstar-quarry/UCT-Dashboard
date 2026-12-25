@@ -90,6 +90,20 @@ def test_the_answer_names_both_days_and_the_stocks_it_does_not_hold():
     assert got["rows"][0]["move"] is None and [c["text"] for c in got["rows"][0]["changes"]] == ["New 52-week high", "RS rank 90, was 50"]
 
 
+def test_a_week_starts_five_market_sessions_back_whatever_the_record_is_missing():
+    days = [20261211, 20261214, 20261215, 20261216, 20261217, 20261218, 20261222]     # 12-21 is missing
+    held = {d: Sess({"AAA": {"chg_pct_1w": 4.12}}) for d in days}
+    ask = lambda ds: S.since(["AAA"], "week", sessions=lambda: ds, load=held.get)
+    got = ask(days)
+    # not 12-14, five RECORDS back: the week's move is measured from 12-15
+    assert (got["from"], got["to"], got["rows"][0]["move"]) == ("2026-12-15", "2026-12-22", 4.12)
+    # the start itself is missing: the nearest earlier day, and no move, since the week's own move starts later
+    got = ask([d for d in days if d != 20261215])
+    assert (got["from"], got["rows"][0]["move"]) == ("2026-12-14", None)
+    # nothing is held that far back
+    assert ask(days[3:]) == {"status": "unavailable"}
+
+
 def test_no_record_is_unavailable_never_nothing_changed():
     assert S.since(["AAA"], sessions=lambda: [20261222], load=lambda s: None) == {"status": "unavailable"}
     assert S.since(["AAA"], sessions=lambda: [20261221, 20261222], load=lambda s: None) == {"status": "unavailable"}

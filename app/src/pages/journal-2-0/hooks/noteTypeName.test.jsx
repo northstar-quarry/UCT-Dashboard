@@ -14,7 +14,7 @@ import { TYPE_LABELS } from '../lib/templateSlots'
 import { slotsOf } from '../components/notebook/library/oneStepUse'
 
 const KIND = { id: NOTE_KIND_PROPERTY, name: 'Kind of note', type: 'select', source: 'user_set', options: [] }
-const OTHER = { id: 'builtin:thesis_status', name: 'Thesis Status', type: 'select', source: 'user_set', options: [] }
+const OTHER = { id: 'builtin:thesis_status', name: 'Thesis status', type: 'select', source: 'user_set', options: [] }
 
 const serve = (body) => vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => body })))
 const wrapper = ({ children }) => createElement(SWRConfig, { value: { provider: () => new Map(), dedupingInterval: 0 } }, children)
@@ -33,7 +33,7 @@ describe('"Note type", read from the server\'s "Kind of note"', () => {
     const { result } = renderHook(() => useNoteProperties('n1'), { wrapper })
     await waitFor(() => expect(result.current.properties).toHaveLength(2))
     expect(result.current.properties.map((p) => [p.id, p.name, p.value])).toEqual([
-      [NOTE_KIND_PROPERTY, 'Note type', 'trade_plan'], ['builtin:thesis_status', 'Thesis Status', null]])
+      [NOTE_KIND_PROPERTY, 'Note type', 'trade_plan'], ['builtin:thesis_status', 'Thesis status', null]])
   })
 
   it('a shared template\'s note-kind choice (served as "Kind of note") reads "Note type"; other choices as served', () => {
@@ -47,7 +47,7 @@ describe('"Note type", read from the server\'s "Kind of note"', () => {
     serve({ suggestions: [{ propertyId: NOTE_KIND_PROPERTY, name: 'Kind of note', value: 'thesis' },
       { propertyId: OTHER.id, name: OTHER.name, value: 'watching' }] })
     const { suggestions } = await requestAutofill('n1')
-    expect(suggestions.map((s) => s.name)).toEqual(['Note type', 'Thesis Status'])
+    expect(suggestions.map((s) => s.name)).toEqual(['Note type', 'Thesis status'])
     expect(suggestions[0].propertyId).toBe(NOTE_KIND_PROPERTY)
   })
 })

@@ -10,7 +10,10 @@ const PAGE_REPLIES = {
   journal: ['List my recent notes', 'Add a note: what I am watching this week', 'Why is SPY moving today?'],
   terminal: ['What is on my board?', 'Put NVDA GEX in panel 2', 'Make it a 4-panel board'],
 }
-export function quickReplies(charts, surface = 'charts') {
+const SCREENER_BOARDS = ['What is on my board?', 'Add a breakdown', 'Make me a list of profitable growers reporting this week']
+/** `boards`: the page is a Screener with boards of widgets. */
+export function quickReplies(charts, surface = 'charts', { boards = false } = {}) {
+  if (surface === 'screener' && boards) return [...SCREENER_BOARDS]
   if (surface !== 'charts' && PAGE_REPLIES[surface]) return [...PAGE_REPLIES[surface]]
   const list = Array.isArray(charts) ? charts : []
   const top = list[0]

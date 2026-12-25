@@ -35,6 +35,23 @@ ONE SWITCH: BARS_D_PRECISION_HEAL = "0" (default: off) | "dry" (FIRST: the same 
 `[d-precision] (dry)`, no rows file, nothing uploaded) | "1". VENDOR COST: one daily-aggregate call per ticker with D rows
 (two pages for a history past 50,000 bars, which none has), at the backfill share of the Massive budget (75 a minute at
 the default 300 x 0.25): a full pass over ~12,000 tickers is ~2.7 hours of budget, CAP a night. dry costs the same.
+⭐ THE CATCH-UP (2026-12-23). BARS_D_PRECISION_HEAL_CATCHUP = "0" (default: the pass exactly as above) | "1". Measured on
+bars-api 12-23 (pass "on", cursor YMM, done false, 14,132 tickers counted against 14,270 in the universe up to YMM):
+  * THE UNIVERSE MISSED TICKERS. It was the tickers with a `series_meta` D row; 61 tickers hold D rows before UNTIL
+    (137,809 rows) with no such row (AXIA, BK, HLX, FDP, GREE, CUK ...): never read. A ticker gains the row only when a
+    later write upserts it (CCRN, AVB, CRNX: on 12-21 22:21 UTC, the phantom-day removal), by then behind the cursor.
+  * THE CURSOR ONLY MOVES FORWARD. A ticker that joined the universe behind it, or was left `failed` / `ledger_unread`,
+    was never read again: CCRN (1,045 rows to heal), AVB (761) and CRNX (659) are absent from the rows file.
+With "1": the universe is also every ticker of any `series_meta` row that holds a D row before UNTIL (one primary-key
+probe each); every ticker read to a FINAL answer (not failed, not ledger_unread) is appended to READ_FILE (per mode); and
+each night, BEFORE going on from the cursor, the tickers at or before the cursor that the log does not name are read (the
+cursor never moves back). A pass begun without the log (the one in production) seeds it from the tickers its rows file
+names: the rest up to the cursor are read once more (about one more pass of vendor budget, CAP a night), and only rows
+not already in the file are added. A finished pass still runs once a night for the tickers that joined since (none:
+no vendor read, no upload). While the forward pass is not done the catch-up takes at most half of CAP a night; a ticker
+left failed / ledger_unread on GIVE_UP (3) nights is logged as read and counted `gave_up` (its reason kept in the state's
+`gave_up`, the first 500). A crash between a ticker's rows and its log line reads it again and appends its rows again:
+`daily_corrections.py rows` merges the repeats. Nothing else changes: the rows go to the ledger by its one publisher, as above.
 """
 from __future__ import annotations
 
@@ -60,10 +77,15 @@ FIELDS = "ohlc"
 _EPS = 1e-9
 STATE_FILE = "d_precision_heal.json"
 ROWS_FILE = "d_precision_heal_rows.jsonl"
+READ_FILE = "d_precision_heal_read_{mode}.txt"     # the catch-up's log: one ticker a line, read to a final answer
+CATCHUP_ENV = "BARS_D_PRECISION_HEAL_CATCHUP"
 BUCKET_KEY = "daily-corrections-heal/d-precision.jsonl.gz"
 SUMMARY_KEY = "daily-corrections-heal/d-precision.json"
 _COUNTS = ("tickers", "rows", "fields", "same", "not_rounded_vendor", "vendor_lacks", "ledgered", "inconsistent",
-           "failed", "ledger_unread")
+           "failed", "ledger_unread", "gave_up")
+#: (the catch-up) a ticker left failed / ledger_unread this many nights is logged as read, `gave_up`, with its reason
+GIVE_UP = 3
+_GAVE_UP_KEEP = 500
 
 
 def mode() -> str:
@@ -101,11 +123,64 @@ def _iso(ymd: int) -> str:
     return f"{s[:4]}-{s[4:6]}-{s[6:]}"
 
 
-def universe() -> List[str]:
-    """Every ticker this store holds daily rows of, sorted (the cursor's order)."""
+def catchup() -> bool:
+    """BARS_D_PRECISION_HEAL_CATCHUP (module doc, THE CATCH-UP): off by default."""
+    return os.environ.get(CATCHUP_ENV, "0").strip().lower() in ("1", "on", "true")
+
+
+def universe(wide: Optional[bool] = None) -> List[str]:
+    """Every ticker this store holds daily rows of, sorted (the cursor's order). The tickers with a `series_meta` D row;
+    `wide` (default: the catch-up's switch) adds every other ticker of `series_meta` that holds a D row before UNTIL
+    (a primary-key probe each: no scan of `ohlcv`)."""
     from api.services import bars_sqlite
-    return sorted({str(r[0]) for r in bars_sqlite._conn().execute(
-        "SELECT DISTINCT ticker FROM series_meta WHERE tf='D'").fetchall()})
+    c = bars_sqlite._conn()
+    names = {str(r[0]) for r in c.execute("SELECT DISTINCT ticker FROM series_meta WHERE tf='D'").fetchall()}
+    if catchup() if wide is None else wide:
+        to = _ymd(until())
+        for t in sorted({str(r[0]) for r in c.execute("SELECT DISTINCT ticker FROM series_meta").fetchall()} - names):
+            if c.execute("SELECT 1 FROM ohlcv WHERE ticker=? AND tf='D' AND ts<? LIMIT 1", (t, to)).fetchone():
+                names.add(t)
+    return sorted(names)
+
+
+def _read_path(how: str) -> str:
+    return _path(READ_FILE.format(mode=how))
+
+
+def _rows_file_names() -> set:
+    """The tickers the rows file names (each was read: a ticker with rows got them from its own read)."""
+    out = set()
+    try:
+        with open(_path(ROWS_FILE), encoding="utf-8") as f:
+            for line in f:
+                part = line.split('"sym":"', 1)
+                if len(part) == 2:
+                    out.add(part[1].split('"', 1)[0])
+    except OSError:
+        pass
+    return out
+
+
+def _read_names(how: str, st: dict) -> set:
+    """The tickers this pass has read to a final answer. A pass begun without the log is seeded once from its rows file
+    (on "1"; a dry pass has none, so it reads everything up to its cursor again)."""
+    if not st.get("read_seeded"):
+        seed = _rows_file_names() if how == "on" else set()
+        if seed:
+            with open(_read_path(how), "a", encoding="utf-8") as f:
+                f.write("".join(f"{s}\n" for s in sorted(seed)))
+        st["read_seeded"] = True
+        _save_state(st)
+    try:
+        with open(_read_path(how), encoding="utf-8") as f:
+            return {x.strip() for x in f if x.strip()}
+    except OSError:
+        return set()
+
+
+def _note_read(how: str, sym: str) -> None:
+    with open(_read_path(how), "a", encoding="utf-8") as f:
+        f.write(f"{sym}\n")
 
 
 def stored_rows(sym: str, frm: int, to: int) -> Dict[int, tuple]:
@@ -209,8 +284,9 @@ def due(now: datetime) -> Optional[int]:
             or vc._must_stop(now):
         return None
     st = _load_state()
-    if st.get("mode") == how and st.get("until") == until() and (st.get("done") or st.get("last_night") == night):
-        return None
+    if st.get("mode") == how and st.get("until") == until() and (
+            st.get("last_night") == night or (st.get("done") and not catchup())):
+        return None             # (the catch-up: a finished pass still looks once a night for the tickers that joined)
     return night
 
 
@@ -243,20 +319,29 @@ def run(night: int, *, clock: Optional[Callable[[], datetime]] = None,
     st = _load_state()
     if st.get("mode") != how or st.get("until") != until():
         st = _fresh_state(how)
-        if how == "on":
+        for name in ([ROWS_FILE] if how == "on" else []) + [READ_FILE.format(mode=how)]:
             try:
-                os.remove(_path(ROWS_FILE))         # a pass begun again: its rows begin again
+                os.remove(_path(name))              # a pass begun again: its rows (and its read log) begin again
             except OSError:
                 pass
+    was_done, late_on = bool(st.get("done")), catchup()
     st["nights"] = int(st.get("nights") or 0) + 1
     st["last_night"] = int(night)
     total = {k: int((st.get("counts") or {}).get(k, 0)) for k in _COUNTS}
     tonight = {k: 0 for k in _COUNTS}
     top = list(st.get("top") or [])
     to, last = _ymd(until()), _last_day()
-    todo = [s for s in (symbols if symbols is not None else universe()) if s > (st.get("cursor") or "")]
-    ended, t0 = "done", time.monotonic()
-    for sym in todo:
+    uni, cur = (symbols if symbols is not None else universe()), (st.get("cursor") or "")
+    late, owed = [], 0
+    if late_on:                 # THE CATCH-UP: first the tickers at or before the cursor the log does not name
+        read = _read_names(how, st)
+        late = [s for s in uni if s <= cur and s not in read]
+        owed = len(late)
+        if not was_done:        # while the forward pass is not done, the catch-up takes at most half a night's tickers
+            late = late[:(cap() + 1) // 2]
+    todo = [(s, True) for s in late] + [(s, False) for s in uni if s > cur]
+    ended, t0, late_done = "done", time.monotonic(), 0
+    for sym, behind in todo:
         if vc._must_stop(clock()) or bls._settle.get("running"):
             ended = "out of time"
             break
@@ -282,25 +367,50 @@ def run(night: int, *, clock: Optional[Callable[[], datetime]] = None,
                                          "pct": round(best[4], 4)}], key=lambda x: -x["pct"])[:TOP]
         except Exception as e:  # noqa: BLE001 - one ticker's failure is counted; the pass goes on
             got = {"tickers": 1, "failed": 1}
-            _log.info("[d-precision] %s: %s", sym, type(e).__name__)
+            why = type(e).__name__
+            _log.info("[d-precision] %s: %s", sym, why)
+        else:
+            why = "ledger_unread" if got.get("ledger_unread") else None
         for k, v in got.items():
             tonight[k] += v
             total[k] += v
-        st.update(cursor=sym, counts=total, top=top)
+        if late_on:
+            fails = st.setdefault("fails", {})
+            if got.get("failed") or got.get("ledger_unread"):
+                fails[sym] = int(fails.get(sym) or 0) + 1
+                if fails[sym] >= GIVE_UP:           # bounded: never back at the front of every night
+                    fails.pop(sym)
+                    tonight["gave_up"] += 1
+                    total["gave_up"] += 1
+                    gave = st.setdefault("gave_up", {})
+                    if len(gave) < _GAVE_UP_KEEP:
+                        gave[sym] = why
+                    _note_read(how, sym)
+            else:
+                fails.pop(sym, None)
+                _note_read(how, sym)                # a final answer: never read again this pass
+        if behind:
+            late_done += 1                          # the cursor never moves back
+        else:
+            st["cursor"] = sym
+        st.update(counts=total, top=top)
         _save_state(st)
+    if late_on:
+        st["late_left"] = owed - late_done
+        tonight["late"] = late_done
     if ended == "done":
         st["done"] = True
         _save_state(st)
-    return _finish(st, tonight, ended, how, put, t0)
+    return _finish(st, tonight, ended, how, put, t0, upload=not (was_done and not tonight["rows"]))
 
 
-def _finish(st: dict, tonight: dict, ended: str, how: str, put, t0: float) -> dict:
+def _finish(st: dict, tonight: dict, ended: str, how: str, put, t0: float, upload: bool = True) -> dict:
     """The night's log lines and, on `1`, the rows so far to the bucket (gzipped, whole) beside a summary."""
     tag = "" if how == "on" else " (dry)"
     res = {"mode": how, "ended": ended, "done": bool(st.get("done")), "cursor": st.get("cursor"), "tonight": tonight,
            "total": st.get("counts"), "until": st.get("until"), "seconds": round(time.monotonic() - t0, 1),
            "uploaded": None}
-    if how == "on":
+    if how == "on" and upload:        # (a finished pass's nightly look that added nothing uploads nothing)
         try:
             with open(_path(ROWS_FILE), "rb") as f:
                 body = f.read()
@@ -322,4 +432,4 @@ def _finish(st: dict, tonight: dict, ended: str, how: str, put, t0: float) -> di
 
 
 def status() -> dict:
-    return {"mode": mode(), "until": until(), "cap": cap(), **_load_state()}
+    return {"mode": mode(), "until": until(), "cap": cap(), "catchup": catchup(), **_load_state()}

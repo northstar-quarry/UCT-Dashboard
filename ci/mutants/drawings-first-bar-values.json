@@ -141,8 +141,8 @@
    "id": "FBV-16",
    "mutant": "each mask call has its own empty store again, so a formula is priced from zero (a script read as one shared graph)",
    "file": "app/src/components/chart/engine/objectColumns.js",
-   "from": "      const iopts = { tf: opts.tf, newestBarIsForming: opts.newestBarIsForming ?? null, ...shared, maskFailed",
-   "to": "      const iopts = { tf: opts.tf, newestBarIsForming: opts.newestBarIsForming ?? null, clockOf: clockColumnsOf, maskFailed",
+   "from": "      const iopts = { tf: opts.tf, newestBarIsForming: opts.newestBarIsForming ?? null, ...clockFactsOf(opts), ...shared, maskFailed",
+   "to": "      const iopts = { tf: opts.tf, newestBarIsForming: opts.newestBarIsForming ?? null, ...clockFactsOf(opts), clockOf: clockColumnsOf, maskFailed",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingsOneStore.test.js",
    "expectRed": "handed the same store and the same clock"
   },
@@ -150,8 +150,8 @@
    "id": "FBV-17",
    "mutant": "the clock is worked out again for every value that reads it (a script read as one shared graph)",
    "file": "app/src/components/chart/engine/objectColumns.js",
-   "from": "      const iopts = { tf: opts.tf, newestBarIsForming: opts.newestBarIsForming ?? null, ...shared, maskFailed",
-   "to": "      const iopts = { tf: opts.tf, newestBarIsForming: opts.newestBarIsForming ?? null, switchedKept: shared.switchedKept, maskFailed",
+   "from": "      const iopts = { tf: opts.tf, newestBarIsForming: opts.newestBarIsForming ?? null, ...clockFactsOf(opts), ...shared, maskFailed",
+   "to": "      const iopts = { tf: opts.tf, newestBarIsForming: opts.newestBarIsForming ?? null, ...clockFactsOf(opts), switchedKept: shared.switchedKept, maskFailed",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingsOneStore.test.js",
    "expectRed": "handed the same store and the same clock"
   },
@@ -195,8 +195,8 @@
    "id": "FBV-22",
    "mutant": "each mask call has its own empty store again, so a formula is priced from zero and the script is withheld whole (a script read as its trees)",
    "file": "app/src/components/chart/engine/objectColumns.js",
-   "from": "      const iopts = { tf: evalOpts.tf, newestBarIsForming: evalOpts.newestBarIsForming, ...shared, maskFailed",
-   "to": "      const iopts = { tf: evalOpts.tf, newestBarIsForming: evalOpts.newestBarIsForming, clockOf: clockColumnsOf, maskFailed",
+   "from": "      const iopts = { tf: evalOpts.tf, newestBarIsForming: evalOpts.newestBarIsForming, ...clockFactsOf(evalOpts), ...shared, maskFailed",
+   "to": "      const iopts = { tf: evalOpts.tf, newestBarIsForming: evalOpts.newestBarIsForming, ...clockFactsOf(evalOpts), clockOf: clockColumnsOf, maskFailed",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingsOneStore.test.js",
    "expectRed": "draws what TradingView drew on the same bars"
   },
@@ -204,8 +204,8 @@
    "id": "FBV-23",
    "mutant": "the clock is worked out again for every value that reads it (a script read as its trees)",
    "file": "app/src/components/chart/engine/objectColumns.js",
-   "from": "      const iopts = { tf: evalOpts.tf, newestBarIsForming: evalOpts.newestBarIsForming, ...shared, maskFailed",
-   "to": "      const iopts = { tf: evalOpts.tf, newestBarIsForming: evalOpts.newestBarIsForming, switchedKept: shared.switchedKept, maskFailed",
+   "from": "      const iopts = { tf: evalOpts.tf, newestBarIsForming: evalOpts.newestBarIsForming, ...clockFactsOf(evalOpts), ...shared, maskFailed",
+   "to": "      const iopts = { tf: evalOpts.tf, newestBarIsForming: evalOpts.newestBarIsForming, ...clockFactsOf(evalOpts), switchedKept: shared.switchedKept, maskFailed",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingsOneStore.test.js",
    "expectRed": "handed the same store and the same clock"
   }

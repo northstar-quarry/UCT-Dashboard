@@ -2,7 +2,7 @@
  * SWR hook: fetches /api/j2/accounts/{id}/discipline/state.
  * Refreshes every 5s while the consumer is mounted (i.e., while a J2 modal
  * is open). Returns null state when accountId is null/undefined (e.g., the
- * "All Accounts" aggregate view, where no per-account lock applies).
+ * "All accounts" aggregate view, where no per-account lock applies).
  */
 
 import useSWR from 'swr'

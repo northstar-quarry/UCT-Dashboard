@@ -484,7 +484,7 @@ const SERVER_LEDGER = {
     + '(Trash) only to UNDO a note the set itself created; its client (AiActionsPanel / lib/aiActions.js) lands every '
     + 'revision the apply and undo routes return with settleNoteWrites, and holds back a body block on a note with unsent '
     + 'words on this device',
-  // Notebook P1 (journal styles, lane A1): the Research Type -> Kind of note offer. `apply_mapping` writes ONE
+  // Notebook P1 (journal styles, lane A1): the Research type -> Kind of note offer. `apply_mapping` writes ONE
   // property (`builtin:note_kind`) per note through update_note, on notes the member chose to map; it never touches
   // a title, subtitle or body, skips a locked note, and the client names (and excludes) every note holding unsent
   // words on this device before it asks. The route that calls it returns each {id, updatedAt} for settleNoteWrites.

@@ -4,20 +4,37 @@
 // The first three keep the ids and the arrangements of the scan board they replace
 // (focus/board/boardModel.js PRESETS), so a member who was on one of those opens on the same page.
 // Every widget is on a colour link, as on Charts: a Results widget drives what shares its colour.
-import { RESULTS, WHY, SCREENS } from './widgetTypes'
+// ⛔ No ready-made board has a table or a heat map (owner, 2026-11-17); a member can add either.
+import { DAYS, GROUPS, NUMBERS, PLOT, RESULTS, SCREENS, SPREAD, WHY } from './widgetTypes'
 
 const W = (type, x, y, w, h, color = 'A', opts = null) => ({ type, x, y, w, h, color, ...(opts ? { opts } : {}) })
 
 export const PRESETS = Object.freeze([
   { id: 'board', name: 'Board', starter: true, blurb: 'A big chart, your results, and why each stock is there.',
-    widgets: [W('chart', 0, 0, 17, 20), W(RESULTS, 17, 0, 7, 12, 'A', { rows: 'line' }), W(WHY, 17, 12, 7, 8)] },
+    widgets: [W('chart', 0, 0, 17, 20), W(RESULTS, 17, 0, 7, 13, 'A', { rows: 'line' }), W(WHY, 17, 13, 7, 7)] },
   { id: 'compare', name: 'Two screens', starter: true, blurb: 'Two screens side by side, each with a chart of its own.',
     widgets: [W(RESULTS, 0, 0, 5, 20, 'A', { rows: 'line' }), W('chart', 5, 0, 14, 10), W('chart', 5, 10, 14, 10, 'B'), W(RESULTS, 19, 0, 5, 20, 'B', { rows: 'line', nth: 1 })] },
   { id: 'three', name: 'Three columns', blurb: 'Screens always visible, then results, then the chart with news under it.',
     widgets: [W(SCREENS, 0, 0, 4, 20), W(RESULTS, 4, 0, 7, 20, 'A', { rows: 'line' }), W('chart', 11, 0, 13, 15), W('news', 11, 15, 13, 5)] },
   { id: 'list', name: 'List first', blurb: 'A wide list to read down; the chart and the reasons beside it.',
     widgets: [W(RESULTS, 0, 0, 9, 20, 'A', { rows: 'two' }), W('chart', 9, 0, 15, 13), W(WHY, 9, 13, 15, 7)] },
+  { id: 'groups', name: 'Groups first', blurb: 'The themes a list is made of. Press one to see its stocks, then a stock to see its chart.',
+    widgets: [W(GROUPS, 0, 0, 6, 20, 'A', { by: 'theme' }), W(RESULTS, 6, 0, 6, 20, 'A', { rows: 'line' }), W('chart', 12, 0, 12, 13), W(WHY, 12, 13, 12, 7)] },
+  { id: 'inside', name: 'Inside a list', blurb: 'A list in figures: its averages, its sectors, how strong its stocks are and how far they move in a day.',
+    widgets: [W(RESULTS, 0, 0, 6, 20, 'A', { rows: 'line' }), W(NUMBERS, 6, 0, 18, 4), W(GROUPS, 6, 4, 8, 8), W(PLOT, 14, 4, 10, 8), W(SPREAD, 6, 12, 8, 8, 'A', { field: 'adr_pct' }), W('chart', 14, 12, 10, 8)] },
+  { id: 'days', name: 'Day by day', blurb: 'How many stocks a screen found on each past day. Press a day to see its list.',
+    widgets: [W(RESULTS, 0, 0, 6, 20, 'A', { rows: 'line' }), W(DAYS, 6, 0, 18, 8), W('chart', 6, 8, 18, 12)] },
 ])
+
+// "Board" gave its list more height on 2026-12-24. A board nobody has rearranged since it was made is on the new arrangement too;
+// one that was changed in any way is the member's own and stays as it is.
+const WAS = { board: { '17,0,7,12': { h: 13 }, '17,12,7,8': { y: 13, h: 7 } } }
+export function redrawn(board) {
+  const to = board.changed ? null : WAS[board.preset]
+  if (!to) return board
+  const at = board.widgets.map(w => to[`${w.x},${w.y},${w.w},${w.h}`] || null)
+  return at.filter(Boolean).length === Object.keys(to).length ? { ...board, widgets: board.widgets.map((w, i) => (at[i] ? { ...w, ...at[i] } : w)) } : board
+}
 
 // A tablet's: fewer, bigger widgets. `side` reads best held sideways, `stack` upright.
 export const TABLET_PRESETS = Object.freeze([
@@ -27,5 +44,20 @@ export const TABLET_PRESETS = Object.freeze([
     widgets: [W('chart', 0, 0, 24, 10), W(RESULTS, 0, 10, 24, 10, 'A', { rows: 'line' })] },
   { id: 'top', name: 'Chart on top', blurb: 'The chart across the top; results and the reasons side by side under it.',
     widgets: [W('chart', 0, 0, 24, 9), W(RESULTS, 0, 9, 13, 11, 'A', { rows: 'two' }), W(WHY, 13, 9, 11, 11)] },
+  { id: 'side-inside', name: 'Inside a list', blurb: 'A list in figures: its averages, its sectors, and how far its stocks move in a day.',
+    widgets: [W(RESULTS, 0, 0, 9, 20, 'A', { rows: 'line' }), W(NUMBERS, 9, 0, 15, 5), W(GROUPS, 9, 5, 15, 8), W(SPREAD, 9, 13, 15, 7, 'A', { field: 'adr_pct' })] },
+  { id: 'top-days', name: 'Day by day', blurb: 'How many stocks a screen found on each past day; the list and the chart under it.',
+    widgets: [W(DAYS, 0, 0, 24, 7), W(RESULTS, 0, 7, 10, 13, 'A', { rows: 'line' }), W('chart', 10, 7, 14, 13)] },
 ])
-export const presetsFor = tier => (tier === 'tablet' ? TABLET_PRESETS : PRESETS)
+
+// A phone's: one widget on show at a time, so what counts is their order in the strip. Results first, always.
+const strip = types => types.map(([type, opts = null], i) => W(type, 0, i, 24, 1, 'A', opts))
+export const PHONE_PRESETS = Object.freeze([
+  { id: 'phone', name: 'My board', starter: true, blurb: 'Your results, what they are made of, and how many there were each day.',
+    widgets: strip([[RESULTS, { rows: 'two' }], [GROUPS], [DAYS]]) },
+  { id: 'phone-two', name: 'Two screens', blurb: 'Two screens of your own, and every other one a tap away.',
+    widgets: strip([[RESULTS, { rows: 'two' }], [RESULTS, { rows: 'two', nth: 1 }], [SCREENS]]) },
+  { id: 'phone-numbers', name: 'Read a list', blurb: 'A list in figures: its averages, its sectors, and how far its stocks move in a day.',
+    widgets: strip([[RESULTS, { rows: 'two' }], [NUMBERS], [GROUPS], [SPREAD, { field: 'adr_pct' }]]) },
+])
+export const presetsFor = tier => (tier === 'phone' ? PHONE_PRESETS : tier === 'tablet' ? TABLET_PRESETS : PRESETS)

@@ -176,7 +176,7 @@ export default function CloseOptionStrategyModal({
 
           <div className={styles.grid2}>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Exit Date *</span>
+              <span className={styles.fieldLabel}>Exit date *</span>
               <input
                 type="date"
                 value={exitDate}
@@ -201,7 +201,7 @@ export default function CloseOptionStrategyModal({
 
           <div className={styles.legsWrap}>
             <div className={styles.legsHeader}>
-              <span className={styles.legsTitle}>Exit Prices (per leg)</span>
+              <span className={styles.legsTitle}>Exit prices (per leg)</span>
               {status === 'expired' && (
                 <span className={styles.legsHint}>Defaulted to 0 (expired worthless)</span>
               )}
@@ -250,7 +250,7 @@ export default function CloseOptionStrategyModal({
 
           <label className={styles.field}>
             <span className={styles.fieldLabel}>
-              Exit Fees
+              Exit fees
               {feesAuto && <span className={styles.autoTag}> auto</span>}
             </span>
             <div className={styles.prefixInput}>
@@ -268,7 +268,7 @@ export default function CloseOptionStrategyModal({
           </label>
 
           <label className={styles.field}>
-            <span className={styles.fieldLabel}>Close Notes</span>
+            <span className={styles.fieldLabel}>Close notes</span>
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}

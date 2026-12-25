@@ -2,6 +2,8 @@
 model says reaches the page unless the engine can run it, and that what it could not see is not lost."""
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -11,7 +13,7 @@ from api.services import daily_counters
 from api.services.screener import grammar, logic, nl_compile, nl_create as nc
 
 EMPTY = {"kind": "screen", "from_open": False, "name": "", "criteria": "", "sort_key": "", "sort_dir": "desc", "rank": [], "top_n": 0,
-         "pool": "default", "tickers": [], "lists": [], "columns": [], "as_table": False, "widget": "", "fields": [], "measures": [], "screens": [], "formula": "", "notes": [], "say": ""}
+         "pool": "default", "tickers": [], "lists": [], "columns": [], "rows": "same", "day": "", "past_days": 0, "changes": False, "widget": "", "fields": [], "measures": [], "board": [], "list_name": "", "more_lists": [], "screens": [], "formula": "", "notes": [], "say": ""}
 WIDGETS = [{"type": "chart", "name": "Chart", "about": ""}]
 OPEN = {"name": "Leaders", "filters": [{"key": "rs_rank", "op": "gte", "min": 90}, {"key": "scan", "op": "eq", "value": "mine"},
                                        {"key": "universe", "op": "eq", "value": "uct"}],
@@ -57,6 +59,22 @@ def test_a_plan_the_engine_would_refuse_gets_one_repair_that_names_every_problem
         assert word in said["content"]
 
 
+def test_a_distance_below_a_high_has_a_sign_and_the_model_is_told():
+    c = replies({"criteria": "dist_52w_high_pct <= 2"}, {"criteria": "dist_52w_high_pct >= -2"})
+    p = nc.create("within 2% of its high", caller=c)
+    assert "never positive" in c.calls[1][-1]["content"][0]["content"] and p["spec"]["filters"] == [{"key": "dist_52w_high_pct", "op": "gte", "min": -2}]
+    assert any(line.startswith("dist_52w_high_pct |") and "negative below it" in line for line in nc.tables().splitlines())
+    own = {**OPEN, "filters": [{"key": "dist_52w_high_pct", "op": "lte", "max": 2}]}  # their own rule stays as they wrote it
+    c = replies({"from_open": True, "criteria": "dist_52w_high_pct <= 2 and price > 5"})
+    assert nc.create("above $5", screen=own, caller=c)["from_open"] and len(c.calls) == 1
+
+
+def test_stocks_are_companies_as_on_the_sites_own_screens():
+    from api.services.screener.saved_screens import STOCKS_ONLY
+    assert 'security_type not in ["ETF"]' in nc.SYSTEM
+    assert grammar.parse('security_type not in ["ETF"]') == STOCKS_ONLY
+
+
 def test_two_bad_plans_are_a_sentence():
     c = replies({"criteria": 'sector in ["Tech"]'}, {"criteria": 'sector in ["Tech"]'})
     with pytest.raises(nc.CompileError, match="could not be turned into"):
@@ -65,7 +83,7 @@ def test_two_bad_plans_are_a_sentence():
 
 
 @pytest.mark.parametrize("bad, why", [
-    ({}, "at least one rule"), ({"kind": "widget", "widget": "toaster"}, "not one of the WIDGETS"), ({"kind": "columns"}, "columns is empty"),
+    ({}, "at least one rule"), ({"kind": "widget", "widget": "toaster"}, "not one of the WIDGETS"), ({"kind": "columns"}, "are all empty"),
     ({"kind": "formula"}, "formula is empty"), ({"kind": "poem"}, "kind must be"), ({"criteria": "price > 5%"}, "criteria:"),
     ({"rank": [{"key": "sector", "weight": 1, "lower_is_better": False}]}, "rank:"),
     ({"kind": "widget", "widget": "chart", "fields": ["zzz"]}, "is not a field")])
@@ -171,9 +189,44 @@ def test_the_rules_come_one_by_one_in_the_screen_s_own_order():
 
 
 def test_a_table_only_when_it_was_asked_for_and_there_is_something_to_show():
-    assert plan({"criteria": "price > 5", "columns": ["short_ratio"], "as_table": True})["as_table"] is True
-    assert plan({"criteria": "price > 5", "columns": ["short_ratio"]})["as_table"] is False
-    assert plan({"criteria": "price > 5", "as_table": True})["as_table"] is False
+    assert plan({"criteria": "price > 5", "columns": ["short_ratio"], "rows": "table"})["rows"] == "table"
+    assert plan({"criteria": "price > 5", "columns": ["short_ratio"]})["rows"] is None
+    assert plan({"criteria": "price > 5", "rows": "table"})["rows"] is None
+    assert [plan({"criteria": "price > 5", "rows": r})["rows"] for r in ("charts", "list", "same")] == ["charts", "list", None]
+
+
+@pytest.fixture
+def dec_23(monkeypatch):
+    monkeypatch.setattr(nc, "_today", lambda: date(2026, 12, 23))
+
+
+def test_the_list_as_it_is_can_be_shown_another_way(dec_23):
+    assert plan({"kind": "columns", "rows": "charts"}, screen=OPEN)["rows"] == "charts"
+    assert plan({"kind": "columns", "day": "2026-12-01"}, screen=OPEN) == {"kind": "columns", "name": "", "notes": [], "columns": [], "rows": None, "day": "2026-12-01"}
+    c = replies({"kind": "columns"}, {"kind": "columns", "rows": "charts"})
+    nc.create("x", caller=c, screen=OPEN)
+    assert "all empty" in c.calls[1][-1]["content"][0]["content"]
+
+
+def test_a_day_is_a_past_one_that_can_be_looked_up(dec_23):
+    assert plan({"criteria": "price > 5", "day": "2026-12-01"})["day"] == "2026-12-01"
+    assert plan({"criteria": "price > 5", "day": "2026-12-23"})["day"] is None      # today's list is the plain one
+    for bad, words in (("2026-12-24", "must be a past day"), ("1999-01-04", "must be a past day, from 2006"), ("last Friday", "not a date like")):
+        c = replies({"criteria": "price > 5", "day": bad}, {"criteria": "price > 5"})
+        nc.create("x", caller=c)
+        assert words in c.calls[1][-1]["content"][0]["content"], bad
+
+
+def test_the_model_is_told_what_today_is(dec_23):
+    c = replies({"criteria": "price > 5"})
+    nc.create("what was new last Friday", caller=c)
+    assert "TODAY\nWednesday, 2026-12-23\n" in c.calls[0][0]["content"]
+
+
+def test_a_widget_about_past_days_says_how_far_back(dec_23):
+    p = plan({"kind": "widget", "widget": "chart", "past_days": 126, "changes": True, "day": "2026-12-01"})
+    assert (p["past_days"], p["changes"], p["day"]) == (126, True, None)            # one day is for a list, never for a widget
+    assert plan({"kind": "widget", "widget": "chart", "past_days": -5})["past_days"] == 0
 
 
 def test_a_list_is_the_members_own_or_a_sentence(monkeypatch):
@@ -279,3 +332,94 @@ def test_the_model_follows_the_call_shape_s_kill_switch(monkeypatch):
     for shape in (door_call_shape.SHAPE_AUTO, door_call_shape.SHAPE_FORCED):
         monkeypatch.setenv(door_call_shape.SHAPE_ENV, shape)
         assert forced_tool_choice.rejects(nc.model()) == (shape == door_call_shape.SHAPE_AUTO)
+
+
+# ── a whole board from one sentence ──
+
+OFFERED = [{"type": t, "name": t, "about": ""} for t in ("screenResults", "chart", "news", "screenHeat", "screenGroups")]
+
+
+def on_board(widget, **k):
+    return {"widget": widget, "fields": [], "measures": [], "past_days": 0, "changes": False, "of_list": 1, **k}
+
+
+def a_list(**k):
+    return {"name": "", "screen": "", "criteria": "", "sort_key": "", "sort_dir": "desc", "top_n": 0, **k}
+
+
+def boarded(*outs, **k):
+    return nc.create("x", caller=replies(*outs), widgets=OFFERED, boards=True, **k)
+
+
+def test_a_board_is_its_list_and_the_widgets_about_it():
+    p = boarded({"kind": "board", "name": "Energy", "list_name": '"Oil and gas"', "criteria": 'sector in ["energy"]', "sort_key": "rs_rank",
+                 "board": [on_board("screenResults"), on_board("screenHeat", fields=["industry", "market_cap", "chg_pct_1d"]), on_board("chart")]})
+    assert p["kind"] == "board" and (p["name"], p["list_name"]) == ("Energy", "Oil and gas") and p["more"] == [] and not p["from_open"]
+    assert p["spec"]["filters"] == [{"key": "sector", "op": "in", "values": ["Energy"]}]
+    assert [(w["widget"], w["fields"], w["of_list"]) for w in p["board"]] == [
+        ("screenResults", [], 1), ("screenHeat", ["industry", "market_cap", "chg_pct_1d"], 1), ("chart", [], 1)]
+
+
+def test_a_second_list_is_checked_like_the_first_and_can_be_a_screen_by_name():
+    out = {"kind": "board", "criteria": 'sector in ["Energy"]', "board": [on_board("screenResults"), on_board("screenResults", of_list=2), on_board("screenResults", of_list=3)],
+           "more_lists": [a_list(name="Tech", criteria='sector in ["Technology"]', sort_key="rs_rank", top_n=20), a_list(screen="gap movers")]}
+    p = boarded(out, screens=["Gap movers"])
+    tech, gaps = p["more"]
+    assert tech["name"] == "Tech" and tech["spec"]["rank"] == {"criteria": [{"key": "rs_rank", "weight": 1, "ascending": False}], "top_n": 20}
+    assert gaps["screens"] == ["Gap movers"]
+    assert [w["of_list"] for w in p["board"]] == [1, 2, 3]
+    low = boarded({"kind": "board", "board": [on_board("chart")], "more_lists": [a_list(name="Cheap", sort_key="price", sort_dir="asc", top_n=5)]})["more"][0]
+    assert low["spec"]["rank"]["criteria"][0]["ascending"] is True
+
+
+def test_lists_side_by_side_search_the_same_stocks():
+    pool = {"key": "universe", "op": "eq", "value": "uct"}
+    more = [a_list(name="Tech", criteria='sector in ["Technology"]'), a_list(screen="Gap movers")]
+    out = {"kind": "board", "criteria": 'sector in ["Energy"]', "board": [on_board("chart")], "more_lists": more}
+    tech, gaps = boarded({**out, "pool": "uct"}, screens=["Gap movers"])["more"]
+    assert pool in tech["spec"]["filters"] and pool not in (gaps.get("spec") or {}).get("filters", [])   # a screen by name is as it was made
+    assert pool in boarded({**out, "from_open": True, "criteria": ""}, screen=OPEN, screens=["Gap movers"])["more"][0]["spec"]["filters"]
+    assert pool not in boarded(out, screen=OPEN, screens=["Gap movers"])["more"][0]["spec"]["filters"]
+
+
+@pytest.mark.parametrize("bad, why", [
+    ({"board": []}, "board is empty"),
+    ({"board": [on_board("toaster")]}, "'toaster' is not one of the WIDGETS"),
+    ({"board": [on_board("screenHeat", fields=["zzz"])]}, "'zzz' is not a field"),
+    ({"board": [on_board("screenGroups", measures=[{"stat": "avg", "field": "sector"}])]}, "avg of sector"),
+    ({"board": [on_board("chart", of_list=2)]}, "about list 2, and the board has 1"),
+    ({"board": [on_board("chart")], "more_lists": [a_list(criteria='sector in ["Tecnology"]')]}, "list 2: 'Tecnology' is not a value of sector"),
+    ({"board": [on_board("chart")], "more_lists": [a_list(name="Nothing in it")]}, "list 2: a screen needs at least one rule")])
+def test_every_part_of_a_board_is_checked(bad, why):
+    assert any(why in p for p in nc.check({**EMPTY, "kind": "board", **bad}, screen=None, widgets=OFFERED, boards=True)[1])
+
+
+def test_a_page_that_cannot_make_a_board_is_never_sent_one():
+    c = replies({"kind": "board", "board": [on_board("chart")]}, {"kind": "widget", "widget": "chart"})
+    p = nc.create("x", caller=c, widgets=OFFERED)
+    assert p["kind"] == "widget" and "cannot be made on this page" in c.calls[1][-1]["content"][0]["content"]
+
+
+def test_a_board_about_no_stocks_has_no_list():
+    p = boarded({"kind": "board", "name": "News desk", "board": [on_board("news"), on_board("chart")]})
+    assert "spec" not in p and len(p["board"]) == 2
+
+
+def test_the_board_on_show_is_said_in_the_models_words_and_its_list_can_stay():
+    shown = {"name": "Mine", "widgets": [on_board("chart")], "more": [{"name": "Tech", "filters": [{"key": "sector", "op": "in", "values": ["Technology"]}],
+             "logic": None, "sort": None, "rank": {"criteria": [{"key": "rs_rank", "weight": 1, "ascending": True}], "top_n": 5}}]}
+    c = replies({"kind": "board", "from_open": True, "board": [on_board("chart"), on_board("news")]})
+    p = nc.create("add news", caller=c, widgets=OFFERED, boards=True, screen=OPEN, board=shown)
+    asked = c.calls[0][0]["content"]
+    assert "BOARD PLAN\n" in asked and '"widget": "chart"' in asked
+    assert '"criteria": "sector in [\\"Technology\\"]", "sort_key": "rs_rank", "sort_dir": "asc", "top_n": 5' in asked
+    assert p["from_open"] and "spec" not in p                       # said nothing about its list: that list is untouched
+    c = replies({"kind": "board", "from_open": True, "criteria": "rs_rank >= 95", "board": [on_board("chart")]})
+    assert nc.create("rs over 95", caller=c, widgets=OFFERED, boards=True, screen=OPEN, board=shown)["spec"]["filters"][0] == {"key": "rs_rank", "op": "gte", "min": 95}
+
+
+def test_every_part_the_model_fills_is_required_at_every_level():
+    schema = nc._TOOL["input_schema"]["properties"]
+    for one in (schema["board"]["items"], schema["more_lists"]["items"]):
+        assert one["required"] == list(one["properties"]) and one["additionalProperties"] is False
+    assert set(EMPTY) == set(schema)

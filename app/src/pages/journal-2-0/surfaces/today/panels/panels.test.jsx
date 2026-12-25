@@ -44,6 +44,7 @@ import ChecklistTodayPanel from './ChecklistTodayPanel'
 import MyRulesPanel from './MyRulesPanel'
 import RegimePanel from './RegimePanel'
 import TodayNotePanel from './TodayNotePanel'
+import { BoardPartContext } from '../../../lib/tabHotkey'
 import NoticesPanel from './NoticesPanel'
 
 const NO_ACCOUNT_LINE = 'Pick an account to see its rules.'
@@ -241,9 +242,9 @@ describe('ChecklistTodayPanel', () => {
   })
 
   // P4a final review m4 (changed from "says the pick-an-account line and reads nothing"): day notes are keyed on
-  // the member and the date, not on an account, and the day page shows the same checklist on All Accounts. So
+  // the member and the date, not on an account, and the day page shows the same checklist on All accounts. So
   // does Today: it reads the day with no account id, on the closed basis, and a tick writes the day's rules.
-  it('on All Accounts it shows today\'s checklist, read with no account id, and a tick writes the rules', async () => {
+  it('on All accounts it shows today\'s checklist, read with no account id, and a tick writes the rules', async () => {
     stubFetch([
       [(u, m) => m === 'GET' && u.startsWith(DAY_URL), () => json(DAY)],
       [(u, m) => m === 'PUT', () => json({ ...DAY.notes })],
@@ -329,6 +330,38 @@ describe('RegimePanel', () => {
     mount(<RegimePanel />)
     expect(await screen.findByText('Green')).toBeInTheDocument()
     expect(screen.getByText('Breadth is broad and trending.')).toBeInTheDocument()
+  })
+})
+
+describe('TodayNotePanel on a board', () => {
+  const onBoard = () => mount(<BoardPartContext.Provider value><TodayNotePanel /></BoardPartContext.Provider>)
+  const DAILY = (u, m) => u.startsWith('/api/j2/notes/daily?') && m === 'GET'
+  it('shows what the note says so far, read without making one', async () => {
+    stubFetch([[DAILY, json({ note: { id: 'n1', lines: [{ text: 'Plan: wait for the reclaim', kind: 'heading' }, { text: 'NVDA over 140', kind: 'task', done: true }] } })]])
+    onBoard()
+    expect(await screen.findByText('Plan: wait for the reclaim')).toBeInTheDocument()
+    expect(screen.getByText('NVDA over 140')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: "Open today's note" })).toBeInTheDocument()
+    expect(calls.filter(c => c.url.includes('/notes')).map(c => [c.method, c.url])).toEqual([['GET', `/api/j2/notes/daily?date=${TODAY}`]])
+    expect(openDailyNoteSpy).not.toHaveBeenCalled()
+  })
+  it('says when nothing is written yet, and offers to start', async () => {
+    stubFetch([[DAILY, json({ note: null })]])
+    onBoard()
+    expect(await screen.findByText('Nothing written today yet.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: "Start today's note" })).toBeInTheDocument()
+  })
+  it('a failed read claims nothing: only the button is there', async () => {
+    stubFetch([[DAILY, json({}, 500)]])
+    onBoard()
+    await waitFor(() => expect(calls.length).toBeGreaterThan(0))
+    expect(screen.getByRole('button', { name: "Open today's note" })).toBeInTheDocument()
+    expect(screen.queryByText('Nothing written today yet.')).toBeNull()
+  })
+  it('CONTROL: off a board it asks for nothing', () => {
+    stubFetch([])
+    mount(<TodayNotePanel />)
+    expect(calls).toEqual([])
   })
 })
 

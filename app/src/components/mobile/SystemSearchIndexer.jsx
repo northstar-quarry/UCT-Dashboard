@@ -42,10 +42,9 @@ export default function SystemSearchIndexer() {
   const signedIn = user?.id != null
   const { sym } = useTickerHub()
   const { flagged } = useFlagged()
-  const { data: lists } = useSWR(signedIn ? USER_LISTS_URL : null, userListsFetcher, {
-    refreshInterval: 60000,
-    revalidateOnFocus: false,
-  })
+  // No `refreshInterval` on purpose: LogoPrewarm (app root) already refreshes this key every minute, and this hook is
+  // handed each answer. A second timer here would only ask twice.
+  const { data: lists } = useSWR(signedIn ? USER_LISTS_URL : null, userListsFetcher, { revalidateOnFocus: false })
 
   useEffect(() => {
     if (signedIn && sym) systemSearch('viewed', sym)

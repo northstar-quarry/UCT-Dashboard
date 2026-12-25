@@ -2,7 +2,8 @@
 `SCREENER_LAYOUT_GALLERY_ENABLED` (unset/0 off, `admin` owner preview, `1` everyone; read per
 request through `auth._screener_flags`).
 
-    GET    /api/screener/layout-gallery                      items, mine, (admin) queue, limits
+    GET    /api/screener/layout-gallery                      items, mine, (admin) queue, limits;
+                                                             ?boards=1: the workspace's boards too
     POST   /api/screener/layout-gallery                      {name, layout} -> {item}, pending
     DELETE /api/screener/layout-gallery/{gallery_id}         the author (or an admin) removes it
     POST   /api/screener/layout-gallery/{gallery_id}/use     {item}; one use per member, ever
@@ -151,14 +152,14 @@ def _refusal(e: gallery.LayoutError) -> HTTPException:
 # ── every member the flag reaches ────────────────────────────────────────────────────────
 
 @router.get("/api/screener/layout-gallery", dependencies=GATE)
-def list_endpoint(user: dict = Depends(require_paid)) -> dict[str, Any]:
-    return gallery.list_for(user["id"], is_admin=_is_admin(user))
+def list_endpoint(boards: bool = False, user: dict = Depends(require_paid)) -> dict[str, Any]:
+    return gallery.list_for(user["id"], is_admin=_is_admin(user), boards=boards)
 
 
 @router.post("/api/screener/layout-gallery", dependencies=GATE)
 def publish_endpoint(body: dict[str, Any] = Depends(paid_body),
                      user: dict = Depends(require_paid)) -> dict[str, Any]:
-    """`{name, layout: {widgets}}`. Stored pending; an admin approves it before anyone else sees it."""
+    """`{name, layout: {widgets}}`, or a board `{v: 2, for, widgets}`. Stored pending; an admin approves it before anyone else sees it."""
     _hit(PUBLISH_RATE, SCOPE_PUBLISH, user, PUBLISH_RATE_SENTENCE)
     day = _daily_take(user)
     try:

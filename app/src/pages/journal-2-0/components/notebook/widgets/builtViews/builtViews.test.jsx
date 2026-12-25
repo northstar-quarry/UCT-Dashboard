@@ -6,6 +6,8 @@ import { render, screen, within, fireEvent, act, cleanup } from '@testing-librar
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import BuiltWidgetEmbed from '../BuiltWidgetEmbed'
+import { wholeDollars } from './builtModel'
+import { clipName, nameW } from './svg'
 import BarView, { VALUE_MAX, VALUE_SLACK, valueLines, lineWidth } from './BarView'
 import HeatView, { TEXT_MIN_CELL, MAX_CELL, SNAP_SLOP, cellLines } from './HeatView'
 import LineView, { nearestIndex, readoutPlace } from './LineView'
@@ -1482,6 +1484,23 @@ describe('drilled options strategies and notes (Task 10.17)', () => {
     <MemoryRouter initialEntries={['/journal/notebook?note=here']}>{el}<Where /></MemoryRouter>
   )
 
+  it('on a board a drilled trade is one aligned line: name, short day, dollars, R and the way to its chart', async () => {
+    drillAnswer([{ id: 't-1', symbol: 'NVDA', side: 'Long', day: '2026-10-20', net: 50, r: 1.2, setup: 'VCP' }, { id: 't-2', symbol: 'SHOP', side: 'Short', day: '2026-10-21', net: null, r: null }])
+    const onClose = vi.fn()
+    render(inRouter(<DrillPanel params={P({ sourceKey: 'closed_trades', view: 'list' })} cell={{}} what="this" opener={null} onClose={onClose} board />))
+    await act(async () => {})
+    const [a, b] = within(screen.getByTestId('built-drill-rows')).getAllByRole('listitem')
+    expect(a.textContent).toContain('NVDA')
+    expect(a.textContent).toContain('+$50.00')
+    expect(a.textContent).toContain('+1.2R')
+    expect(a.textContent).not.toContain('2026-10-20')              // the day as a person writes it
+    expect(a.children).toHaveLength(b.children.length)             // a missing figure keeps its column
+    expect(b.textContent).toContain('no data')
+    expect(within(a).getByRole('link', { name: 'Open NVDA on Charts' })).toHaveAttribute('href', '/charts?sym=NVDA')
+    fireEvent.click(screen.getByRole('button', { name: /close/i }))
+    expect(onClose).toHaveBeenCalled()
+  })
+
   it('a drilled trade or position opens its symbol on Charts; an options row and an odd symbol do not', async () => {
     drillAnswer([{ id: 't-1', symbol: 'NVDA', side: 'Long', day: '2026-10-20', net: 50 }, { id: 't-2', symbol: 'not a ticker', day: '2026-10-21', net: 1 }])
     const { onClose } = await openDrill('closed_trades', inRouter)
@@ -1580,5 +1599,32 @@ describe('drilled options strategies and notes (Task 10.17)', () => {
     const link = screen.getByRole('link', { name: 'Why I sized down' })
     fireEvent.click(link, { ctrlKey: true })
     expect(screen.getByTestId('where').textContent).toBe('/journal/notebook?note=here')
+  })
+})
+
+describe('a row name on a board: whole when it fits', () => {
+  // The two that were cut: a phone card (342 px, seen live) and a tablet's third (235 px). A board shows whole dollars.
+  const rows = [['Held loser too long', -353], ['Chased the entry', -1393], ['FOMO entry', -44]].map(([label, v1]) => ({ label, v1, n1: 2, s1: 'small', v2: 2, n: 2 }))
+  const show = (props) => render(<BarView params={wholeDollars(P({ view: 'bar', measures: [MONEY[0], M('Trades', 'int', 'trades', 'count')], value: {}, rows }))} {...props} />)
+  const names = (c) => [...c.querySelectorAll('g[role] > text:not([data-value-line]):not([data-aside])')].map((n) => n.textContent)
+  it.each([342, 235])('at %i px', (width) => {
+    expect(names(show({ board: true, width }).container)).toEqual(['Held loser too long', 'Chased the entry', 'FOMO entry'])
+  })
+  it('one that cannot fit is cut to its room, at a word\'s end when it falls there', () => {
+    expect(clipName('Held loser too long', 60)).toBe('Held lo…')
+    expect(clipName('Held loser too long', 44)).toBe('Held…')
+    for (const w of [40, 45, 60, 90]) expect(nameW(clipName('MMMM WWWW illicit', w).replace('…', 'm'))).toBeLessThanOrEqual(w)
+  })
+  it('wide letters are counted wide and thin ones thin', () => {
+    expect(nameW('WWWW')).toBeGreaterThan(nameW('illicit fil'))
+    expect(nameW('\u00c9')).toBeGreaterThan(nameW('E'))      // an accented letter takes the widest allowance
+  })
+  it('takes no more room than the longest name needs: the bars get the rest', () => {
+    const { container } = show({ board: true, width: 600 })
+    const zero = Number(container.querySelector('line').getAttribute('x1'))
+    expect(zero).toBe(Math.ceil(nameW('Held loser too long')) + 6 * 3)
+  })
+  it('CONTROL: in a note a name keeps its old share', () => {
+    expect(names(show({ width: 235 }).container)[0]).toMatch(/…$/)
   })
 })

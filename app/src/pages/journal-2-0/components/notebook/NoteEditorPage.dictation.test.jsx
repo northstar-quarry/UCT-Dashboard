@@ -240,15 +240,40 @@ describe('NoteEditorPage — the camera "Scan" door (wave 7 G5)', () => {
     expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/images'))).toBe(false)
   })
 
-  it('a photo over the 5 MB limit is refused before the upload, in the server\'s words', async () => {
+  // The `/images` door reads up to 25 MB and downsizes a larger image itself (media_policy), so the pre-check
+  // refuses only what the door would. It refused over 5 MB, the STORED image's limit, long after the door had
+  // moved: a large pasted chart image never left the editor.
+  it('a photo over the 25 MB limit is refused before the upload, and the sentence states that limit', async () => {
     const { root } = await mountEditorInPane('main', 'n1')
     const input = within(root).getByLabelText('Scan a document with the camera — photo')
     const big = new File(['x'], 'huge.jpg', { type: 'image/jpeg' })
-    Object.defineProperty(big, 'size', { value: 5 * 1024 * 1024 + 1 })
+    Object.defineProperty(big, 'size', { value: 25 * 1024 * 1024 + 1 })
     fireEvent.change(input, { target: { files: [big] } })
     const toast = await screen.findByText(/Couldn't upload huge\.jpg/)
-    expect(toast.textContent).toContain('Image must be < 5 MB.')
+    expect(toast.textContent).toContain('Image must be < 25 MB.')
     expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/images'))).toBe(false)
+  })
+
+  it.each([
+    ['just over 5 MB', 5 * 1024 * 1024 + 1],
+    ['exactly 25 MB', 25 * 1024 * 1024],
+  ])('a photo of %s is sent: the server downsizes it, the editor does not refuse it', async (_what, size) => {
+    fetchMock.mockImplementation((url) => (String(url).endsWith('/images')
+      ? Promise.resolve({ ok: true, json: () => Promise.resolve({ url: '/api/j2/notes/n1/images/a.jpg' }) })
+      : Promise.resolve({ ok: true, json: () => Promise.resolve({}) })))
+    const { root, editor } = await mountEditorInPane('main', 'n1')
+    const input = within(root).getByLabelText('Scan a document with the camera — photo')
+    const large = new File(['x'], 'chart.png', { type: 'image/png' })
+    Object.defineProperty(large, 'size', { value: size })
+    fireEvent.change(input, { target: { files: [large] } })
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u, o]) =>
+      String(u) === '/api/j2/notes/n1/images' && o?.method === 'POST')).toBe(true))
+    await waitFor(() => {
+      let img = false
+      editor.state.doc.descendants((n) => { if (n.type.name === 'image') img = true })
+      expect(img).toBe(true)
+    })
+    expect(screen.queryByText(/Couldn't upload/)).toBeNull()
   })
 
   it('CONTROL: a photo with NO type is left to the server, which reads the bytes', async () => {
@@ -259,5 +284,54 @@ describe('NoteEditorPage — the camera "Scan" door (wave 7 G5)', () => {
     const input = within(root).getByLabelText('Scan a document with the camera — photo')
     fireEvent.change(input, { target: { files: [new File(['x'], 'page', { type: '' })] } })
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/images'))).toBe(true))
+  })
+})
+
+// The paste and drop doors hand the file to the SAME image upload as the camera door above, and have no size
+// test of their own (NoteEditorPage `handlePaste` / `handleDrop`). jsdom cannot deliver a real paste or drop to
+// ProseMirror (see NoteEditorPage.attachments.test.jsx), so the editor's own handlers are called as the view calls them.
+describe('NoteEditorPage — a large image pasted or dropped into the page', () => {
+  const largeChart = () => {
+    const file = new File(['x'], 'chart.png', { type: 'image/png' })
+    Object.defineProperty(file, 'size', { value: 12 * 1024 * 1024 })   // a full-size chart copy
+    return file
+  }
+  const imagePosted = () => fetchMock.mock.calls.some(([u, o]) =>
+    String(u) === '/api/j2/notes/n1/images' && o?.method === 'POST')
+  const hasImage = (editor) => {
+    let img = false
+    editor.state.doc.descendants((n) => { if (n.type.name === 'image') img = true })
+    return img
+  }
+  beforeEach(() => {
+    fetchMock.mockImplementation((url) => (String(url).endsWith('/images')
+      ? Promise.resolve({ ok: true, json: () => Promise.resolve({ url: '/api/j2/notes/n1/images/a.jpg' }) })
+      : Promise.resolve({ ok: true, json: () => Promise.resolve({}) })))
+  })
+
+  it('paste: a 12 MB image is uploaded and placed, with no refusal', async () => {
+    const { editor } = await mountEditorInPane('main', 'n1')
+    const file = largeChart()
+    const event = {
+      clipboardData: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => file }] },
+      preventDefault: vi.fn(),
+    }
+    let handled
+    await act(async () => { handled = editor.view.someProp('handlePaste', (f) => f(editor.view, event)) })
+    expect(handled).toBe(true)
+    await waitFor(() => expect(imagePosted()).toBe(true))
+    await waitFor(() => expect(hasImage(editor)).toBe(true))
+    expect(screen.queryByText(/Couldn't upload/)).toBeNull()
+  })
+
+  it('drop: a 12 MB image is uploaded and placed, with no refusal', async () => {
+    const { editor } = await mountEditorInPane('main', 'n1')
+    const event = { dataTransfer: { files: [largeChart()] }, preventDefault: vi.fn() }
+    let handled
+    await act(async () => { handled = editor.view.someProp('handleDrop', (f) => f(editor.view, event)) })
+    expect(handled).toBe(true)
+    await waitFor(() => expect(imagePosted()).toBe(true))
+    await waitFor(() => expect(hasImage(editor)).toBe(true))
+    expect(screen.queryByText(/Couldn't upload/)).toBeNull()
   })
 })

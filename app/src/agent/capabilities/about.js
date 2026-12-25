@@ -23,9 +23,10 @@ export function registerAboutCapabilities() {
   registered = true
   // A read-only target that always exists (no host binding needed): nothing is ever committed.
   const self = { ref: 'self', label: 'UCT Agent (ask what I can and cannot do)' }
+  const on = (host) => (host?.screenerBoard ? { ...self, boards: true } : self)   // where the member is, for what is only there
   registerTargetKind({
     name: 'about', boardScoped: false, selfDescribing: true, undoable: false,
-    list: () => [self], read: (host, ref) => (ref === 'self' ? self : null), stateOf: (s) => s,
+    list: (host) => [on(host)], read: (host, ref) => (ref === 'self' ? on(host) : null), stateOf: (s) => s,
     patch: () => null, commit: async () => true, landed: () => true, undoPatch: () => null, fingerprint: () => 'about',
   })
   registerContextProvider({ key: 'agent', build: (host, refFor) => [{ ref: refFor('about', 'self'), label: self.label }] })
@@ -41,7 +42,7 @@ export function registerAboutCapabilities() {
       + 'topic: overview for "what can you do?"; other when no topic fits.',
     args: { type: 'object', properties: { topic: { type: 'string', enum: TOPIC_IDS } }, required: ['topic'], additionalProperties: false },
     fast: ({ raw }) => fastDiscovery(raw),
-    answer: (_snap, { topic }) => answerFor(topic).text,
+    answer: (snap, { topic }) => answerFor(topic, undefined, snap).text,
   })
   registerCapability({
     name: UNDO_ACTION,

@@ -71,7 +71,6 @@ const DRAWING_PARTS = Object.freeze([
   ['plots-only', /plots are shown, but its drawings are not/, () => 'The lines are shown, but the drawings are left out: we can\'t follow what it removes yet.'],
   ['last-bars', /not drawn: it (?:is computed on|runs on) its last bars only/, () => 'Lines, labels, boxes and tables are left out: this script runs on its last bars only.'],
   ['held-back', /^Its (.+?) are not drawn: they differ from TradingView/, (m) => `The ${m[1]} are left out: they don't match TradingView yet.`],
-  ['table-merge', /This table is not shown: the script writes a new value/, () => 'A table is left out: we can\'t match how TradingView draws its merged cells yet.'],
   ['no-family', /No (.+?) (?:is|are) shown(?: on this chart)?:/, (m) => `No ${m[1]} ${/ or |s$/.test(m[1]) ? 'are' : 'is'} shown: we can't match TradingView's exactly on this chart.`],
   ['count', /^(\d+) of (\d+) drawing elements in this script/, (m) => `${m[1]} of ${m[2]} drawing steps aren't supported yet, so the drawings are incomplete.`],
   ['unplaced', /(\d+) of the (\d+) drawings this script holds on this chart could not be placed/, (m) => `${m[1]} of ${m[2]} drawings couldn't be placed on this chart, so the picture is incomplete.`],

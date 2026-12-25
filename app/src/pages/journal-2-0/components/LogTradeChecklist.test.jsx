@@ -1,4 +1,4 @@
-// Log Trade's checklist body and its slot (Notebook P2a, Task 8). The body reads through the real
+// Log trade's checklist body and its slot (Notebook P2a, Task 8). The body reads through the real
 // read seam (hooks/useChecklistSources); only the three Journal hooks behind it are stood in for, so
 // the seam's states are the ones a member gets. Every case is a render with assertions on what is
 // on screen (R-RC-2).
@@ -98,7 +98,7 @@ describe('LogTradeChecklist', () => {
     expect(screen.queryByRole('checkbox')).toBeNull()
   })
 
-  it('C-1: with All Accounts chosen, no setup or rule is shown as the member\'s own', () => {
+  it('C-1: with All accounts chosen, no setup or rule is shown as the member\'s own', () => {
     src.account = { accountId: null, isLoading: false, isAllAccounts: true, accounts: [{ id: 'a1' }] }
     const onItems = vi.fn()
     renderList({ onItems })

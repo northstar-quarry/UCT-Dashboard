@@ -1,15 +1,8 @@
-"""X posts, in TwitterAPI.io's shape.
+"""X posts, read from SocialData (`api/services/socialdata.py`).
 
-⛔ TwitterAPI.io SHUT DOWN on 2026-12-19: every call answers HTTP 410. The vendor is now SocialData
-(`api/services/socialdata.py`), which answers these same paths in this same shape. `vendor_get` is
-the one door: a piece named in `SOCIALDATA_PIECES` goes to SocialData, any other still goes to the
-dead vendor and fails exactly as it has since the shutdown (never a silent empty answer).
-
-The notes below describe the old vendor.
-
-Single endpoint we need: GET /twitter/get_user_last_tweets
-Auth: x-api-key header (no OAuth).
-Pricing: $0.15 per 1,000 tweets returned. since_id filtering minimizes spend.
+The name and the paths are TwitterAPI.io's, the vendor that shut down on 2026-12-19: SocialData's module answers
+those same paths in that same shape, so no caller changed. `vendor_get` is the one door. A piece that is not live
+(no key, or left out of `SOCIALDATA_PIECES`) raises TwitterApiConfigError, never a silent empty answer.
 
 All errors raise structured exceptions so callers can react differently:
   - 401 -> TwitterApiAuthError (kill polling until key fixed)
@@ -26,15 +19,9 @@ import time
 from email.utils import parsedate_to_datetime
 from typing import Iterable, Optional
 
-import requests
-
 from api.services import socialdata
 
 logger = logging.getLogger(__name__)
-
-BASE_URL = os.environ.get("TWITTERAPI_IO_BASE_URL", "https://api.twitterapi.io")
-TIMEOUT = int(os.environ.get("TWEET_POLL_TIMEOUT_SECONDS", "10"))
-
 
 # Which features read SocialData. Each is switched on by its own deploy; SOCIALDATA_PIECES in the environment
 # (a comma list, "all" or "none") overrides this set without one.
@@ -93,28 +80,27 @@ def piece_live(piece: str) -> bool:
 
 
 def polling_enabled() -> bool:
-    """Should the tweet poll jobs be registered? The old vendor's switch decides when it is set, SocialData's key when
-    it is not."""
+    """Should the tweet poll jobs be registered? TWITTERAPI_IO_ENABLED (its old name) decides when it is set, the
+    SocialData key when it is not."""
     flag = (os.environ.get("TWITTERAPI_IO_ENABLED") or "").strip().lower()
     return flag in ("1", "true", "yes") if flag else piece_live("tape")
 
 
 def vendor_get(path: str, params: dict, piece: str, timeout: Optional[float] = None):
-    """GET one vendor path for one feature. Returns a response with .status_code / .text / .json();
-    raises an OSError (requests.RequestException is one) when the network fails."""
-    if piece_live(piece):
-        return socialdata.get(path, params, background=piece not in _FOREGROUND,
-                              timeout=_CAPTURE_TIMEOUT_S if piece == "capture" else None)
-    return requests.get(f"{BASE_URL}{path}", params=params, headers={"x-api-key": _api_key()},
-                        timeout=TIMEOUT if timeout is None else timeout)
+    """GET one vendor path for one feature. Returns a response with .status_code / .text / .json(); raises an
+    OSError when the network fails and TwitterApiConfigError when the piece is not live."""
+    if not piece_live(piece):
+        raise TwitterApiConfigError(f"no SocialData key, or {piece!r} is switched off")
+    return socialdata.get(path, params, background=piece not in _FOREGROUND,
+                          timeout=_CAPTURE_TIMEOUT_S if piece == "capture" else timeout)
 
 
 class TwitterApiError(Exception):
-    """Base class for all TwitterAPI.io failures."""
+    """Base class for every failed read."""
 
 
 class TwitterApiConfigError(TwitterApiError):
-    """API key missing."""
+    """No key, or the feature is switched off."""
 
 
 class TwitterApiAuthError(TwitterApiError):
@@ -131,13 +117,6 @@ class TwitterApiRateLimited(TwitterApiError):
 
 class TwitterApiTransientError(TwitterApiError):
     """5xx or network - retry."""
-
-
-def _api_key() -> str:
-    key = os.environ.get("TWITTERAPI_IO_API_KEY")
-    if not key:
-        raise TwitterApiConfigError("TWITTERAPI_IO_API_KEY not set")
-    return key
 
 
 def _parse_created_at(value) -> int:
@@ -161,7 +140,7 @@ def _parse_created_at(value) -> int:
 
 
 def _normalize_tweet(raw: dict, fallback_handle: str) -> dict:
-    """Map TwitterAPI.io payload to our tweet_store shape."""
+    """Map one returned tweet to our tweet_store shape."""
     author = raw.get("author") or raw.get("user") or {}
     handle = author.get("userName") or author.get("screen_name") or fallback_handle
     tweet_id = str(raw.get("id") or raw.get("id_str") or raw.get("tweetId"))
@@ -188,8 +167,7 @@ def get_user_last_tweets(handle: str, since_id: Optional[str] = None) -> list[di
     tweet id we've already seen - API returns only newer ones."""
     params: dict = {"userName": handle}
     if since_id:
-        # TwitterAPI.io may use sinceId or since_id; we send both and let
-        # the API ignore the wrong one. Smoke test confirms which works.
+        # both spellings: socialdata.get reads either
         params["sinceId"] = since_id
         params["since_id"] = since_id
 
@@ -249,8 +227,7 @@ def _checked(path: str, params: dict):
 def _extract_tweets(body: dict) -> list:
     """Robustly extract the tweet list from the response body.
 
-    TwitterAPI.io has wrapped its payload in a few different shapes across
-    docs revisions and endpoints. Tested patterns:
+    The old vendor wrapped its payload in a few different shapes. Tested patterns:
       {"tweets": [...]}                            — flat
       {"data": [...]}                              — flat-aliased
       {"data": {"tweets": [...]}}                  — nested (current observed)
@@ -390,7 +367,7 @@ def build_roster_queries(handles: Iterable[str], since_id: Optional[str] = None,
 def _tape_page(params: dict):
     """One page of the roster search. SocialData answers about one page in forty with "temporary problem, retry" and
     does not charge for it, so its server errors get two more tries before the whole search is given up."""
-    for wait in ((2, 5, None) if piece_live("tape") else (None,)):
+    for wait in (2, 5, None):
         try:
             r = vendor_get("/twitter/tweet/advanced_search", params, "tape")
             _raise_for_status(r)
@@ -450,25 +427,18 @@ def search_roster_since(handles: Iterable[str], since_id: Optional[str] = None,
 # PACKET-S CP4 (2026-09-22, RG-21 §1d): X's Developer Agreement requires
 # removing a tweet within 24h of it being deleted, made protected, or its
 # account suspended on X — the existing 7-day age sweep (tweet_cleanup.py)
-# cannot satisfy that on its own. Batch size is conservative: TwitterAPI.io's
-# own docs (docs.twitterapi.io/api-reference/endpoint/get_tweet_by_ids,
-# checked 2026-09-22) do not publish a max ids-per-call for this endpoint.
+# cannot satisfy that on its own. SocialData takes at most this many ids a call
+# (socialdata.IDS_PER_CALL).
 _TWEETS_BY_IDS_BATCH = 100
 
 
 def find_deleted_tweet_ids(tweet_ids: Iterable[str]) -> set[str]:
-    """Batch-check tweet ids against TwitterAPI.io's tweet-lookup endpoint
-    and return the subset that no longer resolves — deleted, made protected,
-    or the author's account suspended.
+    """Batch-check tweet ids and return the subset that no longer resolves —
+    deleted, made protected, or the author's account suspended.
 
-    Endpoint confirmed against TwitterAPI.io's own docs (checked 2026-09-22):
-    GET /twitter/tweets?tweet_ids=<comma-separated ids>, x-api-key header,
-    same auth as every other call in this module. It responds
-    {"tweets": [...], "status": ..., "message": ...} and simply OMITS an id
-    from `tweets` when that tweet can no longer be returned — there is no
-    separate "deleted" boolean, so "requested but not returned" IS the
-    signal. `_extract_tweets` already handles this exact top-level-array
-    shape (its "Pattern 1"), so no new response-shape handling was needed.
+    The batch lookup simply OMITS an id it cannot return, so an id that was
+    asked for and not returned is only a suspect: its own 404 is the proof
+    (`socialdata.is_gone`).
 
     Same defensive per-status-code error handling and the same TwitterApi*
     exception classes as every other function here — no new exception
@@ -488,7 +458,7 @@ def find_deleted_tweet_ids(tweet_ids: Iterable[str]) -> set[str]:
                 still_resolves.add(tid)
 
     missing = set(ids) - still_resolves
-    if not missing or not piece_live("cleanup"):
+    if not missing:
         return missing
     # SocialData documents nothing about an id it leaves out, and a wrong "gone" deletes a member-visible
     # post for good. So: something in this pass must have loaded, and each missing id must get its own 404.

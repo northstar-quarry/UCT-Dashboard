@@ -21,15 +21,15 @@ const nyOff = (t) => {
   return t - Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) / 1000
 }
 /** Each reading, its chart, how many columns, and the ones that are not whole: refused by name, or `[bars that differ, bars left blank]`. */
-const FUTURE = { c2: 'refused', c3: 'refused', c4: 'refused' } // `bars_back` below zero: a bar still to come
+// (c2 to c4, `bars_back` below zero, a bar still to come: refused by name until engine 149)
 const WEEK_IN = { a9: 'refused' } // `time("W", "0930-1600")`
 // (a timeframe that is not the chart's own, on a chart that trades around the clock: TradingView's day is its exchange's, UTC; this test moves
 // the bars to New York's hours to read the windows on every hour of the week, and the product withholds these by `time-day:exchange-zone`)
 const CLOCK_ROUND = { a9: 'withheld', a10: 'withheld', a11: 'withheld' }
 const READINGS = [
-  ['51-rddt-1d-2026-12-23', 'D', 30, { ...FUTURE, ...WEEK_IN }],
+  ['51-rddt-1d-2026-12-23', 'D', 30, { ...WEEK_IN }],
   // b12: `time_close("W")` below a day; c1: `bars_back = 2` on the first two bars, where TradingView knows the bars before the first loaded one
-  ['51-rddt-15-2026-12-23', '15', 30, { ...FUTURE, ...WEEK_IN, b12: [0, 1272], c1: [2, 0] }],
+  ['51-rddt-15-2026-12-23', '15', 30, { ...WEEK_IN, b12: [0, 1272], c1: [2, 0] }],
   ['57-rddt-15-2026-12-23', '15', 34, { a13: 'refused' }], ['57-rddt-15-ext-2026-12-23', '15', 34, { a13: 'refused' }],
   ['57-rddt-60-2026-12-23', '60', 34, { a13: 'refused' }],
   ['52-btcusd-60-2026-12-23', '60', 13, CLOCK_ROUND], ['53-btcusd-60-2026-12-23', '60', 12, CLOCK_ROUND], ['54-btcusd-60-2026-12-23', '60', 13, CLOCK_ROUND],

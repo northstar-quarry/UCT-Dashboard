@@ -35,3 +35,7 @@
   box-sizing: border-box;
   background: transparent;
 }
+
+/* A coin's white mark on nothing (XRP, ADA, XLM; lib/whiteMark) sits on a dark circle. The menu greys, because they are
+   the ones that stay dark in every theme: a theme's own surface is white in light, and the mark would vanish again. */
+.wrap .whiteMark { background: color-mix(in srgb, var(--menu-text-faint) 10%, var(--menu-bg-top)); }

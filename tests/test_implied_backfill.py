@@ -1004,3 +1004,12 @@ class TestTheRunLedgerTellsAHangFromAFinish:
         runs = store.recent_sweep_runs(5)
         assert len(runs) == 2
         assert runs[0]["started_at"] > runs[1]["started_at"]
+
+
+def test_a_yes_no_contract_is_not_part_of_a_past_straddle(monkeypatch):
+    from api.services import implied_backfill as ib
+    rows = [{"ticker": "O:B1VDA270115C00141000", "strike_price": 141, "contract_type": "call", "expiration_date": "2027-01-14"},
+            {"ticker": "O:NVDA270115C00141000", "strike_price": 141, "contract_type": "call", "expiration_date": "2027-01-15"}]
+    monkeypatch.setattr(polygon_options, "_safe_get", lambda url, params=None: {"results": rows})
+    assert ib._expiry_for("NVDA", "2027-01-14", "2027-01-13") == "2027-01-15"
+    assert [r["ticker"] for r in ib._contracts_near_spot("NVDA", "2027-01-15", "2027-01-13", 141.0)] == ["O:NVDA270115C00141000"]

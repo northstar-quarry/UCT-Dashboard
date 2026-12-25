@@ -8,6 +8,7 @@ import useMarketIndicators from '../../../hooks/useMarketIndicators'
 import useMarketOpen from '../../../hooks/useMarketOpen'
 import { isEconomicId } from '../engine/econMark'
 import { isRatioSymbol } from '../../../lib/ratioSymbol'
+import { isPairShaped } from '../../../lib/cryptoPairs'
 import { getExtSessionCached } from '../../../utils/extSession'
 import { resolveShowExtended, resolveShowOvernight, sessionToggleWrite } from '../../../utils/viewSession'
 import { sessionClampApplies } from '../../../data/barStore/extendedSession'
@@ -34,7 +35,8 @@ export function useCellSession({ sym, tf, effectiveCs, persist, isEcon = false }
   const ext = getExtSessionCached().session
   const setExtHours = useCallback((on) => { persist(sessionToggleWrite(effectiveCs, on)) }, [effectiveCs, persist])
   const setOvernight = useCallback(() => { persist(sessionToggleWrite(effectiveCs, true, true)) }, [effectiveCs, persist])
-  const session = (!sym || isEcon) ? null : (isDWMtf
+  const session = (!sym || isEcon || isPairShaped(sym)) ? null   // (a coin trades around the clock: nothing to switch)
+    : (isDWMtf
     ? { mode: 'dwm', view: sessionView, onView: setSessionView, extEnabled: ext === 'pre' || ext === 'post',
         extLabel: ext === 'pre' ? 'Include pre-market' : 'Include post-market', abbrev: true }
     : { mode: 'intraday', extHoursOn: resolveShowExtended(effectiveCs), onExtHours: setExtHours, abbrev: true,

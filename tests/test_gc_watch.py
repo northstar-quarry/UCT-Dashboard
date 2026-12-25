@@ -28,7 +28,7 @@ def clean(monkeypatch):
 
 def passed(monkeypatch, gen: int, ms: float) -> None:
     clock = iter([10.0, 10.0 + ms / 1000.0])
-    monkeypatch.setattr(w.time, "perf_counter", lambda: next(clock))
+    monkeypatch.setattr(w.time, "thread_time", lambda: next(clock))
     w._note("start", {"generation": gen})
     w._note("stop", {"generation": gen, "collected": 0, "uncollectable": 0})
 
@@ -143,3 +143,21 @@ def test_the_website_starts_it_and_the_status_shows_it():
     assert "gc_watch.start()" in (root / "api" / "main.py").read_text(encoding="utf-8")
     from api import event_loop_watchdog
     assert set(event_loop_watchdog.get_status()["gc"]) >= {"passes", "max_ms", "freezes", "relief"}
+
+
+def test_waiting_in_line_is_not_holding(monkeypatch):
+    """A pass that spent 9.5 s by the clock and 90 ms of its own CPU held nobody up for 9.5 s: not a line, not a number."""
+    w._slow.clear()
+    before = w._stats["ms"][2]
+    cpu, clock = iter([5.0, 5.09]), iter([100.0, 109.5])
+    monkeypatch.setattr(w.time, "thread_time", lambda: next(cpu))
+    monkeypatch.setattr(w.time, "perf_counter", lambda: next(clock))
+    w._note("start", {"generation": 2})
+    w._note("stop", {"generation": 2, "collected": 0, "uncollectable": 0})
+    assert not w._slow and round(w._stats["ms"][2] - before) == 90
+    cpu, clock = iter([5.0, 5.4]), iter([100.0, 101.5])
+    w._note("start", {"generation": 2})
+    w._note("stop", {"generation": 2, "collected": 0, "uncollectable": 0})
+    monkeypatch.setattr(w, "relief_on", lambda: False)
+    (line,) = w._tick(0.0)
+    assert "held the process 400 ms (by the clock 1500)" in line

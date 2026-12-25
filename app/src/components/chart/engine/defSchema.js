@@ -75,7 +75,7 @@
 // exactly ONE. A second comparison written here by hand would be a second
 // grammar, which is the thing that ruling exists to prevent.
 import { FORMULA_DATA_READS, formulaDataReadOf, OWN_DATA_READ_TICKER } from './ast/parse.js'
-import { astHash, KEY_RE } from './ast/parse'
+import { astHash, sameCanonicalTree, KEY_RE } from './ast/parse'
 // ⭐ THE THIRD IMPORT, ADDED WITH THE TC2000 READER, AND IT REPLACES A DIRECT
 // `parseFormula` CALL RATHER THAN ADDING A SECOND ONE.
 //
@@ -1048,7 +1048,7 @@ function validateAstCompute(compute, errors, inputScope) {
     )
     return
   }
-  if (astHash(parsed.ast) !== storedHash) {
+  if (sameCanonicalTree(parsed.ast, compute.ast) !== true && astHash(parsed.ast) !== storedHash) {
     errors.push(
       `compute.source does not parse to compute.ast — ${fmt(compute.source)} parses to ` +
       `${astHash(parsed.ast)} while the stored tree hashes to ${storedHash}. The AST is what ` +
@@ -1253,7 +1253,7 @@ function validateTrees(compute, storedHash, errors, inputScope) {
       errors.push(`compute.sources.${k} does not parse (${result.error})`)
       continue
     }
-    if (hashes[k] !== undefined && astHash(result.ast) !== hashes[k]) {
+    if (hashes[k] !== undefined && sameCanonicalTree(result.ast, trees[k]) !== true && astHash(result.ast) !== hashes[k]) {
       errors.push(
         `compute.sources.${k} does not parse to compute.trees.${k} — ${fmt(sources[k])} hashes to ` +
         `${astHash(result.ast)} while the stored tree hashes to ${hashes[k]}`,

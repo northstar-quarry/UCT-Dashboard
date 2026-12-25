@@ -1,5 +1,5 @@
 /**
- * Strategy templates — scaffolds the Add Option Strategy modal prefills
+ * Strategy templates — scaffolds the Add option strategy modal prefills
  * a list of leg slots with the right side/contract_type, leaving strike,
  * expiration, qty, and entry_price for the user to fill in.
  *
@@ -29,7 +29,7 @@ export const STRATEGY_TEMPLATES = {
   // ── Single-leg ─────────────────────────────────────────────────────────
   long_call: {
     type: 'long_call',
-    label: 'Long Call',
+    label: 'Long call',
     direction: 'bullish',
     category: 'Single-leg',
     hints: [
@@ -41,7 +41,7 @@ export const STRATEGY_TEMPLATES = {
   },
   long_put: {
     type: 'long_put',
-    label: 'Long Put',
+    label: 'Long put',
     direction: 'bearish',
     category: 'Single-leg',
     hints: [
@@ -53,7 +53,7 @@ export const STRATEGY_TEMPLATES = {
   },
   short_call: {
     type: 'short_call',
-    label: 'Short Call (Naked)',
+    label: 'Short call (naked)',
     direction: 'bearish',
     category: 'Single-leg',
     hints: [
@@ -65,7 +65,7 @@ export const STRATEGY_TEMPLATES = {
   },
   short_put: {
     type: 'short_put',
-    label: 'Short Put (Naked / Cash-Secured)',
+    label: 'Short put (naked / cash-secured)',
     direction: 'bullish',
     category: 'Single-leg',
     hints: [
@@ -79,7 +79,7 @@ export const STRATEGY_TEMPLATES = {
   // ── Two-leg verticals ──────────────────────────────────────────────────
   vertical_debit_call: {
     type: 'vertical_debit_call',
-    label: 'Call Debit Spread (Bull Call)',
+    label: 'Call debit spread (bull call)',
     direction: 'bullish',
     category: 'Vertical',
     hints: [
@@ -91,7 +91,7 @@ export const STRATEGY_TEMPLATES = {
   },
   vertical_credit_call: {
     type: 'vertical_credit_call',
-    label: 'Call Credit Spread (Bear Call)',
+    label: 'Call credit spread (bear call)',
     direction: 'bearish',
     category: 'Vertical',
     hints: [
@@ -103,7 +103,7 @@ export const STRATEGY_TEMPLATES = {
   },
   vertical_debit_put: {
     type: 'vertical_debit_put',
-    label: 'Put Debit Spread (Bear Put)',
+    label: 'Put debit spread (bear put)',
     direction: 'bearish',
     category: 'Vertical',
     hints: [
@@ -115,7 +115,7 @@ export const STRATEGY_TEMPLATES = {
   },
   vertical_credit_put: {
     type: 'vertical_credit_put',
-    label: 'Put Credit Spread (Bull Put)',
+    label: 'Put credit spread (bull put)',
     direction: 'bullish',
     category: 'Vertical',
     hints: [
@@ -129,7 +129,7 @@ export const STRATEGY_TEMPLATES = {
   // ── Two-leg volatility / time ──────────────────────────────────────────
   straddle: {
     type: 'straddle',
-    label: 'Long Straddle',
+    label: 'Long straddle',
     direction: 'neutral',
     category: 'Volatility',
     hints: [
@@ -141,7 +141,7 @@ export const STRATEGY_TEMPLATES = {
   },
   strangle: {
     type: 'strangle',
-    label: 'Long Strangle',
+    label: 'Long strangle',
     direction: 'neutral',
     category: 'Volatility',
     hints: [
@@ -153,7 +153,7 @@ export const STRATEGY_TEMPLATES = {
   },
   calendar: {
     type: 'calendar',
-    label: 'Calendar Spread',
+    label: 'Calendar spread',
     direction: 'neutral',
     category: 'Time',
     hints: [
@@ -168,7 +168,7 @@ export const STRATEGY_TEMPLATES = {
   },
   diagonal: {
     type: 'diagonal',
-    label: 'Diagonal Spread',
+    label: 'Diagonal spread',
     direction: 'bullish',
     category: 'Time',
     hints: [
@@ -185,7 +185,7 @@ export const STRATEGY_TEMPLATES = {
   // ── Four-leg ───────────────────────────────────────────────────────────
   iron_condor: {
     type: 'iron_condor',
-    label: 'Iron Condor',
+    label: 'Iron condor',
     direction: 'neutral',
     category: 'Four-leg',
     hints: [
@@ -202,7 +202,7 @@ export const STRATEGY_TEMPLATES = {
   },
   iron_butterfly: {
     type: 'iron_butterfly',
-    label: 'Iron Butterfly',
+    label: 'Iron butterfly',
     direction: 'neutral',
     category: 'Four-leg',
     hints: [
@@ -219,7 +219,7 @@ export const STRATEGY_TEMPLATES = {
   },
   call_butterfly: {
     type: 'call_butterfly',
-    label: 'Call Butterfly',
+    label: 'Call butterfly',
     direction: 'neutral',
     category: 'Four-leg',
     hints: [
@@ -235,7 +235,7 @@ export const STRATEGY_TEMPLATES = {
   },
   put_butterfly: {
     type: 'put_butterfly',
-    label: 'Put Butterfly',
+    label: 'Put butterfly',
     direction: 'neutral',
     category: 'Four-leg',
     hints: [

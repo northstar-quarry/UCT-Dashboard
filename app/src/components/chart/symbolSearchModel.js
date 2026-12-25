@@ -63,6 +63,7 @@ export const CHIPS = [
   { key: 'stock', label: 'Stocks', type: 'stock' },
   { key: 'etf', label: 'ETFs', type: 'etf' },
   { key: 'index', label: 'Indices', type: 'index' },
+  { key: 'crypto', label: 'Crypto', type: 'crypto' },
   { key: 'breadth', label: 'Breadth', type: 'breadth' },
   { key: 'ratio', label: 'Ratios', type: 'ratio' },
 ]
@@ -80,6 +81,36 @@ export const INDICES_PRESET = [
   { ticker: 'XSP', name: 'Mini S&P 500 Index', type: 'index' },
   { ticker: 'XND', name: 'Micro Nasdaq 100 Index', type: 'index' },
 ]
+
+
+// (2026-12-24) The Crypto chip's opening list: the coins people look for first (no stablecoins). Any other coin the chart
+// serves is found by typing it (`/api/ticker-search?type=crypto`). Same row shape as the server's.
+export const CRYPTO_PRESET = [
+  ['BTC', 'Bitcoin'], ['ETH', 'Ethereum'], ['XRP', 'XRP'], ['BNB', 'BNB'], ['SOL', 'Solana'], ['DOGE', 'Dogecoin'],
+  ['ADA', 'Cardano'], ['TRX', 'TRON'], ['LINK', 'Chainlink'], ['AVAX', 'Avalanche'], ['SUI', 'Sui'], ['XLM', 'Stellar'],
+  ['BCH', 'Bitcoin Cash'], ['LTC', 'Litecoin'], ['HBAR', 'Hedera'], ['SHIB', 'Shiba Inu'], ['PEPE', 'Pepe'], ['UNI', 'Uniswap'],
+  ['AAVE', 'Aave'], ['NEAR', 'NEAR Protocol'], ['ZEC', 'Zcash'], ['XMR', 'Monero'], ['TAO', 'Bittensor'], ['HYPE', 'Hyperliquid'],
+].map(([base, name]) => ({ ticker: `${base}USD`, name, type: 'crypto', exchange: 'Crypto', crypto: true }))
+
+/**
+ * The Crypto chip's rows for `typed`; ROW 0 IS WHAT ENTER OPENS, and it is always a coin. "BTC" typed under Crypto is
+ * Bitcoin (BTCUSD), never the fund whose ticker is BTC, so this chip has no "Go to BTC" row. The coin the text names (its
+ * pair, its whole name, then its symbol: "bitcoin" is Bitcoin, not the coin whose symbol is BITCOIN) leads.
+ * @param {object[]|null} serverRows the server's answer, or null while it is awaited (the known coins, else "Go to {text}USD")
+ */
+export function coinRows(serverRows, typed) {
+  const up = String(typed || '').trim().toUpperCase()
+  const seen = new Set()
+  const rows = [...(Array.isArray(serverRows) ? serverRows : []), ...CRYPTO_PRESET.filter((r) => matchQ(r, up))]
+    .filter((r) => r && r.type === 'crypto' && !seen.has(r.ticker) && seen.add(r.ticker))
+  if (!up) return rows
+  const named = rows.find((r) => r.ticker === up)
+    || rows.find((r) => String(r.name || '').toUpperCase() === up)
+    || rows.find((r) => r.ticker === `${up}USD`)
+  if (named) return [named, ...rows.filter((r) => r !== named)]
+  if (!serverRows && !rows.length && /^[A-Z0-9]{2,12}$/.test(up)) return [{ ticker: up.endsWith('USD') ? up : `${up}USD`, name: null, _typed: true }]
+  return rows
+}
 
 
 // q matches a preset/breadth row by ticker, the ticker it SHOWS (`UCT:A50`), an
@@ -267,7 +298,8 @@ export function rowIdentity(r, { badgeStock = false } = {}) {
   if (isBreadthRow(r)) return { exchange: null, badge: { text: 'BREADTH', kind: 'breadth' } }
   // An economic series is not an instrument: no exchange, one label.
   if (r.economic) return { exchange: null, badge: { text: 'Economic', kind: 'economic' } }
-  const exchange = r.exchange || null
+  // (a coin trades on no one exchange: the server says "Crypto" for both, and the row read "Crypto Crypto")
+  const exchange = r.type === 'crypto' ? null : r.exchange || null
   if (r.type && r.type !== 'stock') {
     return { exchange, badge: { text: TYPE_LABEL[r.type] || r.type, kind: r.type } }
   }

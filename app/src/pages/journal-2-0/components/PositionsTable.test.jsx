@@ -70,7 +70,7 @@ describe('PositionsTable — YSS reference render (§14.7)', () => {
     expect(screen.getByText('No open positions.')).toBeInTheDocument()
   })
 
-  it('renders the symbol and LONG badge', () => {
+  it('renders the symbol and the side badge', () => {
     render(
       <PositionsTable
         positions={[YSS]}
@@ -80,7 +80,7 @@ describe('PositionsTable — YSS reference render (§14.7)', () => {
       />,
     )
     expect(screen.getByText('YSS')).toBeInTheDocument()
-    expect(screen.getByText('LONG')).toBeInTheDocument()
+    expect(screen.getByText('Long')).toBeInTheDocument()
   })
 
   it('renders Risk $417.50 from the YSS reference', () => {
@@ -131,7 +131,7 @@ describe('PositionsTable — YSS reference render (§14.7)', () => {
     expect(screen.getByText('+20.16%')).toBeInTheDocument()
   })
 
-  it('renders B/E Sell as "55 (22%)" (round, not ceil)', () => {
+  it('renders B/E sell as "55 (22%)" (round, not ceil)', () => {
     render(
       <PositionsTable
         positions={[YSS]}
@@ -140,7 +140,7 @@ describe('PositionsTable — YSS reference render (§14.7)', () => {
         visibleColumns={POSITIONS_COLUMNS}
       />,
     )
-    // Find the cell containing the B/E Sell value (the count "55" plus
+    // Find the cell containing the B/E sell value (the count "55" plus
     // the percent). The cell's combined text is "55 (22%)".
     const beSellCell = screen.getByText(/\(22%\)/i).closest('td')
     expect(beSellCell).toBeInTheDocument()

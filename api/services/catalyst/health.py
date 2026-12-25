@@ -108,15 +108,24 @@ def _alert(md: str, status: dict, source_stats: dict) -> None:
         logger.exception("[catalyst-health] email alert failed")
 
 
-def run_premarket_health_check(*, alert: bool = True, force_refresh: bool = True) -> dict:
+def run_premarket_health_check(*, alert: bool = True, force_refresh: bool = True,
+                               now: dt.datetime | None = None) -> dict:
     """Gather today's board state, evaluate health, and on a fault ping the
-    operator + kick a force-refresh. Returns the status dict. Never raises."""
+    operator + kick a force-refresh. Returns the status dict. Never raises.
+
+    A market holiday is not a trading morning: the engine does not run, so an empty
+    board is the right board (it paged "empty, stale" on Thanksgiving 2026)."""
     if os.environ.get("CATALYST_HEALTH_ALERTS_ENABLED", "1").lower() not in ("1", "true", "yes"):
         return {"healthy": True, "issues": [], "skipped": "disabled"}
 
+    from api.services.session_calendar import is_trading_day
+    today = (now or dt.datetime.now(_ET)).date()
+    if not is_trading_day(today):
+        return {"healthy": True, "issues": [], "skipped": "market closed"}
+
     from api.services.catalyst import store, sources, engine
 
-    md = dt.datetime.now(_ET).date().isoformat()
+    md = today.isoformat()
     try:
         rows = store.get_for_date(md, ranked_only=True)
         refreshed_at = store.last_refresh_for_date(md)

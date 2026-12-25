@@ -62,7 +62,7 @@ import styles from './FocusScreener.module.css'
 // Every column the list, the chart header and the setup line read. Each must be a
 // real snapshot column: the scan refuses an unknown one with a 400. `bars_asof` (in
 // snapshot_db.COLUMNS) lets the why strip name each row's own close.
-const LIST_COLUMNS = ['base_render', 'base_pivot_px', 'vol_ratio', 'rvol_live', 'rs_rank', 'market_cap', 'adr_pct', 'industry', 'sector', 'next_earnings_date', 'bars_asof']
+export const LIST_COLUMNS = ['base_render', 'base_pivot_px', 'vol_ratio', 'rvol_live', 'rs_rank', 'market_cap', 'adr_pct', 'industry', 'sector', 'next_earnings_date', 'bars_asof']
 export const DENSITY_KEY = 'uct.screener.density'
 export const COMPANY_KEY = 'uct.screener.showCompany'
 const TOAST_MS = 4500
@@ -70,6 +70,9 @@ const TOAST_MS = 4500
 // landing with whatever has answered (the whole universe if neither has).
 // (A last-used screen does not wait for anything; the wait only bounds a first-timer's reads.)
 const LANDING_WAIT_MS = 3000
+// A list on a board says "Loading screen…" for longer: nothing is listed yet, so a slow answer moves nothing, and every
+// stock in between is a wrong list for a second or two and a scan of the whole market while the server is slow.
+const BOARD_WAIT_MS = 12000
 export const readLS = (k, d) => { try { return localStorage.getItem(k) ?? d } catch { return d } }
 export const writeLS = (k, v) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } }
 const fmtN = v => Number(v || 0).toLocaleString('en-US')
@@ -401,7 +404,11 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // Pinned is migrated from the member's prefs, so the landing decision waits for them to answer
   // (a failed read settles too and lands on the defaults). Neither read is waited on forever.
   const [landingWaitOver, setLandingWaitOver] = useState(false)
-  useEffect(() => { const t = setTimeout(() => setLandingWaitOver(true), LANDING_WAIT_MS); return () => clearTimeout(t) }, [])
+  const [gaveUp, setGaveUp] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => setLandingWaitOver(true), LANDING_WAIT_MS), g = setTimeout(() => setGaveUp(true), home.keep ? BOARD_WAIT_MS : LANDING_WAIT_MS)
+    return () => { clearTimeout(t); clearTimeout(g) }
+  }, [home.keep])
   const [effectivePinned, togglePin] = usePinnedScreens(prefs, starters)
   // RS screens: a starter opened before its controls or the member's remembered choices were known (a
   // last-used screen lands from localStorage, ahead of both reads): its id, until they answer.
@@ -507,7 +514,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
       // On a board the wait ending shows every stock, and the screens may still come: an untouched list
       // then opens on its screen after all. (The page keeps its rule: a late answer never moves it.)
       if (!landingItems) {
-        if (landingWaitOver) { setLanded(true); if (!home.keep || savedError || touched.current) setLandPhase('final'); else late.current = true }
+        if (gaveUp) { setLanded(true); if (!home.keep || savedError || touched.current) setLandPhase('final'); else late.current = true }
         return
       }
       if (late.current && touched.current) { setLandPhase('final'); return }
@@ -546,7 +553,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     const hit = landOn(landingItems)
     if (hit && !sameScreen(hit, was)) { seedKept.current = false; land(() => applyScreen(hit.spec || { filters: [] }, hit)) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [landPhase, landingItems, landingWaitOver, serverReady, serverAnswered, savedError, current, s.filters, s.baseSpec, starters, saved, serverItems])
+  }, [landPhase, landingItems, landingWaitOver, gaveUp, serverReady, serverAnswered, savedError, current, s.filters, s.baseSpec, starters, saved, serverItems])
   // A seeded screen the page kept (the member touched it, or the server answered past the cap)
   // may be an OLD copy of that screen: when the server's copy under the same id has another spec,
   // the screen on view is that screen EDITED, never silently labelled as the current version.
@@ -874,7 +881,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     resetControls, chooseScreen, markTouched, myScans, applyScanFilter, undoLast, serverExport, serverExportAs,
     exportCsv, everyTicker, doors, saveAsScreen, saveChanges, rename, frozenList, standingAlert, toNotebook, hasResult, filterCount,
     selected, pool, lists, structures, sortLabel, sortMenu, density, setDensity, showCompany, setShowCompany, rsWaiting,
-    drops, listShowing, rsHeadOn, rsAsOf, rsShare, newLine, newLineShows, rsNoteOn, marketLine, rsMarketOn,
+    drops, listShowing, rsHeadOn, rsAsOf, rsShare, newLine, newLineShows, rsNoteOn, marketLine, rsMarket, rsMarketOn,
     tableKeys, tableOwn, hideMarketLine, alertToggle, rsAlert, rsEmpty, rsEmptyActions, onOpen, paneProps,
   }
 }

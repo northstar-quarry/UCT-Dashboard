@@ -33,11 +33,13 @@ function Why({ color }) {
   const v = useLead(color)
   const { groupSyms } = useWorkspace()
   const linked = groupSyms?.[color] || null
-  const { addResults } = useScreenerBoard()
+  const { bus, addResults } = useScreenerBoard()
+  const unopened = useBus(bus, b => b.unopened(color)) != null
+  if (!v && unopened) return <div className={css.empty}><p>This says why the stock you pick in a Results widget is there. The one on this color is in a tab that has not been opened yet: open that tab once.</p></div>
   if (!v) {
     return (
       <div className={css.empty}>
-        <p>This says why the stock you pick in a Results widget is there. There is no Results widget on this colour yet.</p>
+        <p>This says why the stock you pick in a Results widget is there. There is no Results widget on this color yet.</p>
         <button type="button" className={focus.btn} onClick={() => addResults(color)}>Add a Results widget</button>
       </div>
     )
@@ -47,7 +49,7 @@ function Why({ color }) {
     return (
       <div className={css.empty}>
         <p>{v.screenName} is showing {fmtDay(v.day)}. The reasons here are for today&apos;s list.</p>
-        <button type="button" className={focus.btn} onClick={v.today}>Back to today</button>
+        <button type="button" className={focus.btn} onClick={() => v.acts.day(null)}>Back to today</button>
       </div>
     )
   }
@@ -56,24 +58,29 @@ function Why({ color }) {
   if (linked && v.row && linked !== v.row.ticker && !v.busy) {
     return (
       <div className={css.empty}>
-        <p><b>{linked}</b> is not in {v.screenName}.</p>
+        {/* the list has read its first pages, and may be narrowed: a stock it does not show can still be in the screen */}
+        <p><b>{linked}</b> is not {v.hidden ? <>the stock picked in {v.screenName}, which is behind another tab</> : <>among the stocks {v.screenName} is showing</>}.</p>
         <button type="button" className={focus.btn} onClick={() => v.acts.select(v.row.ticker)}>Back to {v.row.ticker}</button>
       </div>
     )
   }
   return (
-    <DetailsCard framed={false} row={v.row} livePx={v.livePx} liveChg={v.liveChg} why={v.why} theme={v.theme} isFlagged={v.isFlagged} structures={v.structures} busy={v.busy}
+    <DetailsCard framed={false} row={v.row} livePx={v.livePx} liveChg={v.liveChg} why={v.why} theme={v.theme} isFlagged={v.isFlagged} structures={v.structures} busy={v.busy} called={v.called}
       onOpenFilters={v.acts.openFilters} onFlag={v.acts.flag} onWatch={v.acts.watch} />
   )
 }
 
 function Screens({ color }) {
   const v = useLead(color)
-  const { addResults } = useScreenerBoard()
+  const { bus, addResults, phone } = useScreenerBoard()
   const { saved, starters } = useSavedScreens()
   const { prefs } = usePreferences()
   const [pinned] = usePinnedScreens(prefs, starters)
-  // With no list on this colour the screen opens in a new one.
-  const open = (spec, item) => (v ? v.acts.chooseScreen(spec, item) : addResults(color, { spec, screen: { id: item.id, name: item.name, kind: item.kind, spec } }))
+  // With no list on this colour the screen opens in a new one. On a phone the list it opened in comes to the front.
+  const open = (spec, item) => {
+    if (!v) { addResults(color, { spec, screen: { id: item.id, name: item.name, kind: item.kind, spec } }); return }
+    v.acts.chooseScreen(spec, item)
+    phone?.show(bus.lead(color))
+  }
   return <ScreenSidebar framed={false} starters={starters} saved={saved} pinned={pinned} currentId={v?.screenId} onApply={open} />
 }

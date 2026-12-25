@@ -29,11 +29,18 @@ export const tradeHref = (id) => `/journal-2-0/trade/${encodeURIComponent(String
 const isRecord = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const finite = (v) => typeof v === 'number' && Number.isFinite(v)
 
-/** The payload's measures, at most three, each `{label, unit, kind, fmt}`. */
+/** The payload's measures, at most three, each `{label, unit, kind, fmt}`, and its `key` where the frozen plan names it. */
 export function measuresOf(p) {
   const list = Array.isArray(p?.measures) ? p.measures : []
-  return list.slice(0, SLOTS).map((m) => (isRecord(m) ? m : {}))
+  const plan = Array.isArray(p?.def?.measures) ? p.def.measures : []
+  return list.slice(0, SLOTS).map((m, k) => {
+    if (!isRecord(m)) return {}
+    const key = isRecord(plan[k]) && typeof plan[k].key === 'string' ? plan[k].key : null
+    return key && m.key === undefined ? { ...m, key } : m
+  })
 }
+/** An R measure read off a trade's price path: a trade without one is left out for that, whatever its stop. */
+const FROM_PATH = new Set(['avg_mfe_r', 'avg_mae_r'])
 
 const NOUNS = {
   trades: ['trade', 'trades'], decisive: ['decisive trade', 'decisive trades'], days: ['day', 'days'],
@@ -66,7 +73,7 @@ export function countText(value, i, measure, coverage) {
   const hint = isRecord(cov) && typeof cov.hint === 'string' && cov.hint ? cov.hint : null
   if (isRecord(cov) && finite(cov.have) && finite(cov.total) && cov.have < cov.total) {
     const gap = cov.total - cov.have
-    const tail = measure?.fmt === 'r' ? ` (${gap} ${gap === 1 ? 'has' : 'have'} no stop)` : ''
+    const tail = (measure?.fmt === 'r' || measure?.fmt === 'r_plain') && !FROM_PATH.has(measure?.key) ? ` (${gap} ${gap === 1 ? 'has' : 'have'} no stop)` : ''
     return { text: `from ${cov.have} of ${cov.total} ${countNoun(measure?.unit, cov.total)}${tail}`, hint }
   }
   const n = isRecord(value) ? value[`n${i}`] : null
@@ -98,17 +105,41 @@ export function withoutMoney(p) {
   return ms.some(own) ? { ...p, measures: ms.map(x => (own(x) ? { ...x, fmt: 'private' } : x)) } : p
 }
 
+/** On a board, dollars are read across a room: from $1,000 the cents are noise ("+$48,056", not "+$48,055.77"). A
+ *  widget drops them on EVERY amount as soon as one of them is that large, so no card mixes the two. The payload is
+ *  not changed: the trades behind a figure (DrillPanel) still show their cents. */
+export const WHOLE_FROM = 1000
+const WHOLE = { money: 'money_whole', money_plain: 'money_plain_whole' }
+export function wholeDollars(p) {
+  const ms = Array.isArray(p?.measures) ? p.measures : []
+  if (!ms.some(m => Object.hasOwn(WHOLE, m?.fmt ?? ''))) return p
+  const rows = [p.value, p.compare, ...[p.rows, p.series, p.cells, p.points].flatMap(l => (Array.isArray(l) ? l : []))].filter(isRecord)
+  const dollars = m => Object.hasOwn(WHOLE, m?.fmt ?? '')
+  const large = ms.some((m, k) => dollars(m) && rows.some(r => finite(r[`v${k + 1}`]) && Math.abs(r[`v${k + 1}`]) >= WHOLE_FROM))
+  return large ? { ...p, measures: ms.map(m => (dollars(m) ? { ...m, fmt: WHOLE[m.fmt] } : m)) } : p
+}
+const whole = v => `$${Math.round(Math.abs(v)).toLocaleString('en-US')}`
+
 /** One value as text, by the measure's `fmt`. Never throws; a non-finite value is "no data". */
 export function fmtValue(v, fmt) {
   if (!finite(v)) return NO_DATA
   switch (fmt) {
     case 'money': return moneySigned(v)
     case 'money_plain': return money(v)
+    case 'money_whole': return `${Math.round(Math.abs(v)) === 0 ? '' : v > 0 ? '+' : '-'}${whole(v)}`
+    case 'money_plain_whole': return `${v < 0 && Math.round(Math.abs(v)) !== 0 ? '-' : ''}${whole(v)}`
     case 'private': return PRIVACY_MASK
     case 'pct': return percent(v, { isRatio: true, dp: 1 })
+    // A board's own (board/boardPayload.js): the same figures, written with the sign their colour stands for, or without
+    // one where up is not better.
+    case 'pct_signed': return `${v > 0 ? '+' : ''}${percent(v, { isRatio: true, dp: 1 })}`
+    case 'points': return `${v > 0 ? '+' : ''}${v.toFixed(1)}%`
+    case 'points_plain': return `${v.toFixed(Number.isInteger(v) ? 0 : 1)}%`
+    case 'ratio_signed': return `${v > 0 ? '+' : ''}${v.toFixed(2)}`
+    case 'r_plain': return `${v.toFixed(1)}R`
     case 'ratio': return v.toFixed(2)
     case 'pf': return v >= PF_CAP ? '5+' : v.toFixed(2)
-    case 'r': return rMultiple(v)
+    case 'r': return Math.abs(v) < 0.05 ? '0.0R' : rMultiple(v)      // never "+0.0R", which reads as a gain
     case 'count': return String(Math.round(v))
     case 'signed_count': return v > 0 ? `+${Math.round(v)}` : String(Math.round(v))
     case 'days': return `${v.toFixed(1)} days`
@@ -135,14 +166,18 @@ export function compactValue(v, fmt) {
   const signed = (x) => { const t = short(x); return t === null ? tiny() : `${sign}${t}` }
   switch (fmt) {
     case 'private': return PRIVACY_MASK
-    case 'money': return signed(a)
-    case 'money_plain': return short(a) ?? '<0.01'   // unsigned by design
+    case 'money':
+    case 'money_whole': return signed(a)
+    case 'money_plain':
+    case 'money_plain_whole': return short(a) ?? '<0.01'   // unsigned by design
+    case 'pct_signed':
     case 'pct': { const r = Math.round(v * 100); return r === 0 && v !== 0 ? (v < 0 ? '>-1%' : '<1%') : `${r}%` }
     case 'r':
       if (v === 0) return '0R'
       if (a > 0 && a < 0.005) return tiny('R')
       return `${sign}${a < 0.05 ? a.toFixed(2) : a.toFixed(1)}R`
     case 'pf': return v >= PF_CAP ? '5+' : v.toFixed(1)
+    case 'ratio_signed':
     case 'ratio': return a > 0 && a < 0.05 ? (v < 0 ? '>-0.1' : '<0.1') : v.toFixed(1)
     default: return signed(a)
   }
@@ -232,7 +267,7 @@ export function measureSlotOf(p, key) {
 }
 
 /** A goal amount reads unsigned ("$1,000.00"): a goal is a size, not a gain. */
-export const goalText = (target, fmt) => fmtValue(target, fmt === 'money' ? 'money_plain' : fmt)
+export const goalText = (target, fmt) => fmtValue(target, fmt === 'money' ? 'money_plain' : fmt === 'money_whole' ? 'money_plain_whole' : fmt)
 /** "30%" of a target, or '' when either is unknown (never "0%" for an unknown). A share that is not zero but rounds
  *  to it reads "<1%" (">-1%" below zero), compactValue's rule: real progress never reads as none. */
 export const shareText = (value, target) => {
@@ -405,58 +440,111 @@ export function periodText(label, withYear = false) {
 /** Whether a run of period labels spans more than one year (then each shows its year). */
 export const spansYears = labels => new Set(labels.map(l => (/^(\d{4})-\d{2}/.exec(typeof l === 'string' ? l : '') || [])[1]).filter(Boolean)).size > 1
 
+/** An options strategy's name in sentence case, as every other name on a board ("Long call", "Call debit spread"). */
+const STRATEGY = /^(?:(?:Long|Short) (?:Call|Put)|(?:Call|Put) (?:Debit|Credit) Spread|Iron (?:Condor|Butterfly)|(?:Call|Put) Butterfly)$/
+export const strategyWords = v => (typeof v === 'string' && STRATEGY.test(v) ? v[0] + v.slice(1).toLowerCase() : v)
+
 /** A table model as a board shows it: a row named for a day or a month reads short ("Oct 23", "Oct 2026"), in its
  *  label, its second label and its first cell. Display only: each row keeps its own `drill`, so the trades behind
  *  it are found by what the server named, never by this text. Rows that are not periods are returned as they are. */
 export function boardModel(model) {
   const labels = model.rows.flatMap(r => [r.label, r.label2])
   const years = spansYears(labels)
-  const short = v => periodText(v, years)
+  const short = v => strategyWords(periodText(v, years))
   return {
     ...model,
     rows: model.rows.map((r) => {
       const label = short(r.label)
       const label2 = short(r.label2)
-      if (label === r.label && label2 === r.label2) return r
+      if (label === r.label && label2 === r.label2 && ![...r.cells, ...(r.values || [])].some(c => tooFew(c) !== c)) return r
       // tableModelOf gives every row its cells; the first one is the row's own name
-      return { ...r, label, label2, cells: r.cells.map((c, i) => (i === 0 && c.text === r.label ? { ...c, text: label } : c)) }
+      return { ...r, label, label2, values: r.values?.map(tooFew), cells: r.cells.map((c, i) => (i === 0 && c.text === r.label ? { ...c, text: label } : tooFew(c))) }
     }),
   }
 }
 
-/** A board table says "small sample" once a row, not in every cell of it: the row's one count is what is small, and the
- *  tag repeated pushed whole columns off a narrow card. It sits on the count (the "From" column) when the row has one,
- *  else on the first figure it is true of. "Not enough yet" is said once a row for the same reason. */
+/** On a board "Not enough trades yet (3)" is "Too few (3)": the whole sentence in a cell pushed the columns after it
+ *  off the card. `full` keeps the sentence for the cell's tooltip. */
+const NOT_ENOUGH = /^Not enough .+ yet \((\d+)\)$/
+export function tooFew(c) {
+  const n = c?.hidden ? NOT_ENOUGH.exec(c.text) : null
+  return n ? { ...c, text: `Too few (${n[1]})`, full: c.text } : c
+}
+/** The same where the count stands beside it already. */
+export const tooFewBare = (c) => { const t = tooFew(c); return t !== c || c?.full ? { ...t, text: 'Too few' } : c }
+/** Whether anything a board view draws rests on a small sample (it then says what the mark means, once). */
+export const anySmall = model => model.rows.some(r => r.cells.some(c => c.small) || r.values?.some(c => c?.small))
+
+/** A board table says "Too few (3)" once a row: a second figure with too few trades is a dash. (A small sample is not
+ *  said in words at all: its figure is faded, and what that means is said once under the table, `SmallKey`.) */
 export function sayOnce(model) {
-  const at = model.columns.findIndex(c => /^n\d+$/.test(c.key))
   return {
     ...model,
     rows: model.rows.map((r) => {
-      const small = r.cells.findIndex(c => c.small)
       const hidden = r.cells.findIndex(c => c.hidden)
-      if (small < 0 && hidden < 0) return r
-      const on = small < 0 ? -1 : at >= 0 ? at : small
-      return { ...r, cells: r.cells.map((c, i) => ({ ...c, small: i === on, ...(c.hidden && i !== hidden ? { text: '—' } : {}) })) }
+      if (hidden < 0) return r
+      return { ...r, cells: r.cells.map((c, i) => (c.hidden && i !== hidden ? { ...c, text: '—' } : c)) }
     }),
   }
 }
 
-/** A board table without the columns that only repeat a count. An average carries its count in a column beside it
- *  (spec 5.2); when the table already has a Trades (or Days) column and the two agree on every row, that second
- *  column says nothing. One that differs on any row stays, because there it does. Off a board nothing changes. */
-export function boardTable(model, p) {
+/** A name this short ("Sep 2026") stays on one line in a narrow table. */
+const SHORT_NAME = 9
+/** A board table with ONE count column. An average carries its count in a column beside it (spec 5.2). When the table
+ *  already has a Trades (or Days) column a second one is noise, and where the two differ a column headed "From" explained
+ *  nothing: the figure's own count is in its tooltip ("from 58 trades"). A table with no count of its own keeps the
+ *  first one, headed by what it counts ("Trades", "Days"), its cells the number alone. Off a board nothing changes. */
+export function boardTable(raw, p) {
   const ms = measuresOf(p)
+  const counts = new Map(ms.map((m, k) => [`n${k + 1}`, m]))
+  const head = (m) => { const t = unitWord(m.unit); return t[0].toUpperCase() + t.slice(1) }
+  const isCount = raw.columns.map(c => counts.get(c.key) || null)
+  // a count is a figure like the ones beside it (a cell with no number in it is drawn dim)
+  const bareCount = (c) => { const n = /^(\d+) .*$/.exec(String(c.text)); return n ? { ...c, text: n[1], value: Number(n[1]), count: true } : { ...c, count: true } }
+  const model = !isCount.some(Boolean) ? raw : {
+    ...raw,
+    columns: raw.columns.map((c, i) => (isCount[i] ? { ...c, label: head(isCount[i]) } : c)),
+    rows: raw.rows.map(r => ({ ...r, cells: r.cells.map((c, i) => (isCount[i] ? bareCount(c) : c)) })),
+  }
   const keep = model.columns.map(() => true)
   const at = key => model.columns.findIndex(c => c.key === key)
+  // How many trades (or days) the row holds: the most any figure of that kind was worked out from. An average loss counts
+  // only the losses, so "Trades" said 0 on a weekday whose worst trade stood right beside it.
+  const inRow = unit => (r) => {
+    const ns = ms.map((m, k) => (m.unit === unit ? r.values[k]?.n : null)).filter(Number.isFinite)
+    return ns.length ? Math.max(...ns) : undefined
+  }
   let known = null
+  let rowCount = null        // the kept count column, where no measure is a count itself
   ms.forEach((m, k) => { if (known === null && m.kind === 'count') known = r => r.values[k]?.value })
+  const told = new Map()     // a figure's column -> its slot, where its own count has no column
   ms.forEach((m, k) => {
     const i = at(`n${k + 1}`)
     if (i < 0) return
-    if (known && model.rows.every(r => r.values[k]?.n === known(r))) keep[i] = false
-    else if (!known) known = r => r.values[k]?.n
+    if (known) {
+      keep[i] = false
+      if (!model.rows.every(r => r.values[k]?.n === known(r))) told.set(at(`v${k + 1}`), k)
+    } else {
+      known = inRow(m.unit)
+      rowCount = i
+      if (!model.rows.every(r => r.values[k]?.n === known(r))) told.set(at(`v${k + 1}`), k)
+    }
   })
-  if (keep.every(Boolean)) return model
-  const cut = list => list.filter((_, i) => keep[i])
-  return { ...model, columns: cut(model.columns), rows: model.rows.map(r => ({ ...r, cells: cut(r.cells) })) }
+  // The one count left is about the row, not about the figure it happened to be asked with: it stands beside the name.
+  const order = model.columns.map((_, i) => i).filter(i => keep[i])
+  const left = order.filter(i => isCount[i])
+  if (left.length === 1 && known && !ms.some(m => m.kind === 'count') && model.columns[0]?.key === 'label') {
+    order.splice(order.indexOf(left[0]), 1)
+    order.splice(1, 0, left[0])
+  }
+  const cut = list => order.map(i => list[i])
+  const cellFor = (r, c, i) => {
+    if (i === rowCount) { const n = known(r); return Number.isFinite(n) && n !== c.value ? { ...c, text: String(n), value: n } : c }
+    // a short name ("Sep 2026") stays on one line in a narrow card; a longer one may wrap
+    if (i === 0 && model.columns[0]?.key === 'label' && String(c.text).length <= SHORT_NAME) return { ...c, text: String(c.text).replaceAll(' ', '\u00a0') }
+    const bare = known ? tooFewBare(c) : c
+    const from = told.has(i) && !c.hidden ? fromText(r.values[told.get(i)], ms[told.get(i)]) : ''
+    return from ? { ...bare, full: `${c.text}, ${from}` } : bare
+  }
+  return { ...model, columns: cut(model.columns), rows: model.rows.map(r => ({ ...r, cells: cut(r.cells.map((c, i) => cellFor(r, c, i))) })) }
 }

@@ -13,7 +13,6 @@ import { CHART_CLOCK_WITHHELD, LISTING_LATER_NOTES, LISTING_UNVERIFIED_NOTE, TF_
 import { requirementNote, foldNotesForOutput, alertNoteForOutput, FOLD_NOTES } from '../engine/ast/parse'
 import { objectLossNote, withRenderDrops, notShownSentence, NOT_SHOWN, partlyNotComputableSentence, stoppedRunSentence,
   runHalfRefusedSentence, runtimeUnknownSentence } from '../engine/ast/objectLoss'
-import { MERGED_HEAD_REWRITE_SENTENCE } from '../engine/objectCells'
 import { heldDrawingsNote } from '../engine/heldWithholds'
 import { substitutionNotesFor, otherSymbolSourceNotesFor } from '../engine/ast/symbolSubstitution'
 import { OTHER_SYMBOL_REFUSAL } from '../engine/otherSymbols'
@@ -58,7 +57,7 @@ const PRODUCED = [
   ['drawings', withRenderDrops(null, { dropped: 0, familiesAll: ['box'] })],
   ...Object.values(NOT_SHOWN).map((cause) => ['drawings', withRenderDrops(null, { why: { a: notShownSentence(['line', 'label'], cause) } })]),
   ['drawings', withRenderDrops(null, { why: { a: partlyNotComputableSentence('label', 4) } })],
-  ['drawings', withRenderDrops(null, { why: { a: MERGED_HEAD_REWRITE_SENTENCE } })],
+  ['drawings', withRenderDrops(null, { why: { a: notShownSentence(['table'], NOT_SHOWN.UNMEASURED) } })],
   ['drawings', withRenderDrops(null, { why: { a: stoppedRunSentence('division by zero', 'error') } })],
   ['drawings', withRenderDrops(null, { why: { a: stoppedRunSentence('a step', 'unmeasured') } })],
   ['drawings', withRenderDrops(null, { why: { a: runHalfRefusedSentence('pane:not-graded') } })],

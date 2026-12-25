@@ -37,7 +37,7 @@ every row, and an absent key leaves the row's column NULL: never a guessed 0. Th
       classification of the next fiscal quarter's consensus EPS over `EPS_REV_WINDOW` days
       (`estimate_revisions.classify`: up / down / held, never restated here). One classification per stock, so up and
       down are 1 or 0 and net is up less down (-1, 0 or +1): the stock's own count in EEHSC's tally. NULL for every stock
-      the store does not track (it tracks the S&P 500 plus the stocks members opened EEH for, at most
+      the store does not track (it tracks the S&P 500, the most-traded companies and the stocks members opened EEH for, at most
       `estimate_history.MAX_SYMBOLS`), and for a tracked stock still collecting, with a gap, or not comparable. The whole
       read is withheld when the store does not exist (it is never created by this read), or its newest snapshot is after
       the build's session or more than `fund_trends.MAX_LAG_SESSIONS` sessions behind it.

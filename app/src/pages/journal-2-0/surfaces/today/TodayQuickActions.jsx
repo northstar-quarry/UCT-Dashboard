@@ -3,7 +3,7 @@
  *
  * SHORTCUTS to existing flows, not new homes (§63):
  *   - "Log trade"     → opens the add flow (the parent surface owns the modal;
- *                        `onLogTrade` mirrors the "+ Log Trade" header path).
+ *                        `onLogTrade` mirrors the "+ Log trade" header path).
  *   - "Open Notebook" → `/journal/notebook` (the notes surface).
  *   - "Daily brief"   → `/journal/notebook?view=today` (the Notebook's notes day; follow-up B, item 1a: the two day
  *                        pages are one press apart).
