@@ -4382,7 +4382,8 @@ var __trades = (function () {
       t.left += f; t.size += f; t.adds += 1; t.stop = stop; t.target = target;
       return true;
     },
-    // exit(): all of it at this bar's close. exit({ pct: 50 }): that share of a FULL position, the rest stays open
+    // exit(): all that is held, at this bar's close. ⚰️ (2026-12-25) It closed ONE full position: after an add, or an entry of more
+    // than 100, the rest stayed open under a call that says it is out. exit({ pct: 50 }): that share of a FULL position, the rest stays open
     exit: function (opts) {
       var late = null;
       if (!st.open) {
@@ -4394,7 +4395,7 @@ var __trades = (function () {
         late = z.inside; z.inside = null; st.closed.pop(); st.eq = late.eq; st.grossEq = late.grossEq; z.left = late.left; st.open = z; st.last = null;
       }
       var c = __at("close", __i); if (c === null) return false;
-      var part = opts && typeof opts === "object" && opts.pct !== undefined && opts.pct !== null ? amount(opts.pct, "bar.trade.exit's pct") / 100 : 1;
+      var part = opts && typeof opts === "object" && opts.pct !== undefined && opts.pct !== null ? amount(opts.pct, "bar.trade.exit's pct") / 100 : Infinity;
       var t = st.open;
       // (2026-12-16, K009 / K015: "entries fill at the next open while exits fill at the same close") an exit fills where its
       // entry may: this bar's close, or the price the script names when this bar traded there (price: bar.open, the bar after

@@ -5506,9 +5506,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   const perRunHere = (tok) => {
     if (!inRuns() || atObjectDoor || (inRequestValue && !inSlice)) return false
-    const v = versionAt(tok, pineVersion)
-    return v !== null && v >= 4
+    return perRunVersion(tok)
   }
+  /** ⭐ ENGINE 154 — versions 2 and 3 answer the same, over a running value and in an `if` block (`hist-check-623`, `-624` and `-625`
+   *  b1..b12); their `?:` runs both arms on every bar (`LEGACY_EAGER_ARMS`; `-625` c1..c12). So does version 1,
+   *  a script with no version line, which has no blocks (`-633`). */
+  const perRunVersion = (tok) => { const v = versionAt(tok, pineVersion); return v === null || v >= 1 }
   /** ⭐ Built-ins this lane steps nowhere else, so over a value the run computes they were refused (`ta.mom(s, 2)` in a
    *  helper, even one called on every bar): there a run IS a bar, and the state is the same one. */
   const PER_RUN_ONLY = new Set(['ta.mom', 'ta.roc', 'ta.swma', 'ta.percentrank', 'ta.cci', 'ta.mfi', 'ta.cog', 'ta.tsi', 'ta.cmo', 'ta.bbw',
@@ -5526,11 +5529,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  `for i = 0 to 2` compares with the pass before, the first pass with the last one of the bar before. */
   const EVERY_PASS = new Set(['ta.rising', 'ta.falling', 'ta.percentile_linear_interpolation', 'ta.percentile_nearest_rank'])
   const perLoopHere = (node) => loopDepth > 0 && !atObjectDoor && !inRequestValue && PER_LOOP.has(perRunKey(node))
-    && versionAt(node.tok, pineVersion) >= 4
+    && perRunVersion(node.tok)
   /** ⭐ Calls no lane of ours held at all, so they are the run's wherever they are written: `ta.variance`, `ta.mode`, the
    *  running `ta.max(x)` / `ta.min(x)`, and `ta.stdev(x, n, false)`. */
   const perRunAlone = (node) => {
-    if (node.type !== 'call' || fnByName.has(node.name) || deferredFnRefusals.has(node.name) || !(versionAt(node.tok, pineVersion) >= 4)) return false
+    if (node.type !== 'call' || fnByName.has(node.name) || deferredFnRefusals.has(node.name) || !perRunVersion(node.tok)) return false
     const key = perRunKey(node)
     return key === 'ta.variance' || key === 'ta.mode' || ((key === 'ta.max' || key === 'ta.min') && (node.args || []).length === 1)
       || (key === 'ta.stdev' && (node.args || []).length === 3)
@@ -5581,7 +5584,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const perRunOnly = (node, scope) => node.type === 'call' && loopDepth === 0 && !atObjectDoor && !inRequestValue
     // (a bare name is v4's: `ta.` came with v5)
     && !(versionAt(node.tok, pineVersion) < 5 && /^ta\./.test(String(node.name)))
-    && (perRunAlone(node) || (PER_RUN_ONLY.has(perRunKey(node)) && versionAt(node.tok, pineVersion) >= 4 && (needsRuntime(node, scope) || readsARequest(node))))
+    && (perRunAlone(node) || (PER_RUN_ONLY.has(perRunKey(node)) && perRunVersion(node.tok) && (needsRuntime(node, scope) || readsARequest(node))))
   const perRunCall = (node, scope, inRegion = false) => {
     if (!node || node.type !== 'call' || !perRunName(perRunKey(node)) || fnByName.has(node.name) || deferredFnRefusals.has(node.name)
       || !(inRegion || perRunHere(node.tok) || perRunOnly(node, scope) || perLoopHere(node) || openLengthOf(node, scope))) return null

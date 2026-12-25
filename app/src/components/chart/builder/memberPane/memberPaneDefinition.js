@@ -101,6 +101,7 @@ import { runFillPlan } from './runFills.js'
 import { paramInputKey } from '../../engine/paramInputs.js'
 // ⭐ RS RATING L3 — the substituted-value disclosure (`syminfo.industry` / `sector` from UCT data).
 import { substitutionNotesFor, otherSymbolSourceNotesFor } from '../../engine/ast/symbolSubstitution'
+import { randomNotesFor } from '../../engine/ast/pineBuiltinSources'
 import { intradayHtfAdmitted } from '../../engine/intradayHtfGate.js'
 import { pointInkFieldsOf } from '../../engine/pointInkPrimitive.js'
 
@@ -2725,11 +2726,11 @@ function candleRule(kind, version, facts, overlay, couldNot) {
   // ⭐ (2026-12-11) v4 is captured: `vw-candle-v4-colours-{rddt,spy}-1d-2026-12-11` (docs/pine/evidence/2026-12-11-
   // capture-gated-top5/EVIDENCE.md, item 4). A v4 candle / bar carries the colours it writes as written, through the v4
   // palette (`pinePalette.js`: `color.blue` #2196F3, `color.red` #FF5252), opaque (no default transparency in the
-  // vendor's own state), and a per-bar colour is one colorer column over that palette. Below v4 `plotcandle` /
-  // `plotbar` do not exist. ⭐ A colour a call does not write arrives here already as the captured default (body /
+  // vendor's own state), and a per-bar colour is one colorer column over that palette. ⭐ A colour a call does not write arrives here already as the captured default (body /
   // bar #2962FF, wick #737375, border #000000: `pine.js::V4_CANDLE_DEFAULT_COLOURS`, written by both lanes' facts),
   // so the refusal below is reached only by facts that carry no colour at all (engine 152: v5 / v6 have the same three).
-  if (!(Number.isInteger(version) && version >= 4)) {
+  // ⭐ (engine 154) v3 has them, with the same three defaults and its own palette (`hist-check-629`, six candles and bars)
+  if (!(Number.isInteger(version) && version >= 3)) {
     return why(`the colour rules of a v${version ?? '1'} candle have no capture here`)
   }
   // ⭐ ENGINE 152 — `show_last = N` is drawn (`plots[].showLast`, the binder's one reader); one that is not a whole number
@@ -4046,6 +4047,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   }
   // ⭐⭐ RS RATING L3 — the substituted-value disclosure, the same sentence the host document says.
   notes.push(...substitutionNotesFor(source))
+  notes.push(...randomNotesFor(source, { lexPine }))
   // ⭐⭐ (2026-11-20) — and an other symbol's bars are UCT's own, said by name, as the host document says it
   notes.push(...otherSymbolSourceNotesFor(otherSymbols))
   if (drawingNote) notes.unshift(drawingNote)

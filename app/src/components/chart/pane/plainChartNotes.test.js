@@ -15,6 +15,8 @@ import { objectLossNote, withRenderDrops, notShownSentence, NOT_SHOWN, partlyNot
   runHalfRefusedSentence, runtimeUnknownSentence } from '../engine/ast/objectLoss'
 import { heldDrawingsNote } from '../engine/heldWithholds'
 import { substitutionNotesFor, otherSymbolSourceNotesFor } from '../engine/ast/symbolSubstitution'
+import { randomNotesFor } from '../engine/ast/pineBuiltinSources'
+import { lexPine } from '../engine/ast/pine'
 import { OTHER_SYMBOL_REFUSAL } from '../engine/otherSymbols'
 import { EARLY_BARS_PLAIN } from '../engine/binder'
 import { runtimeErrorWords } from '../engine/runtimeErrorText'
@@ -75,6 +77,7 @@ const PRODUCED = [
   ['look:level', { name: 'Max', note: hlineNotReproducedNote({ title: 'Max', reason: 'r' }) }],
   ['part:not-drawn', { name: 'Max', note: hlineWithheldNote({ title: 'Max', reason: 'r' }) }],
   ...substitutionNotesFor('plot(syminfo.sector == "x" ? 1 : 0)').map((n) => ['source:classification', n]),
+  ...randomNotesFor('//@version=6\nplot(math.random(0, 1))', { lexPine }).map((n) => ['source:random', n]),
   ['source:symbol', otherSymbolSourceNotesFor([{ ticker: 'SPY', spellings: ['AMEX'] }])[0]],
   ['source:breadth', otherSymbolSourceNotesFor([{ ticker: 'ADVN', spellings: ['USI'] }])[0]],
 ]
