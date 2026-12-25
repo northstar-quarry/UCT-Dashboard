@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 4660,
+  "passed": 4604,
+  "failed": 3,
+  "errored": 0,
+  "skipped": 53,
+  "wall_s": 680.99,
+  "failed_files": [
+    "tests/test_breadth_path_live.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "3 failed, 4604 passed, 53 skipped, 1 xfailed, 24 warnings in 680.99s (0:11:20)",
+  "ok": true
+}

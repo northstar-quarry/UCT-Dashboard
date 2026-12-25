@@ -1,0 +1,279 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+........................................................................ [  5%]
+........................................................................ [  8%]
+........................................................................ [ 10%]
+........................................................F....F.......... [ 13%]
+........................................................................ [ 16%]
+........................................................................ [ 19%]
+........................................................................ [ 21%]
+........................................................................ [ 24%]
+........................................................................ [ 27%]
+........................................................................ [ 29%]
+........................................................................ [ 32%]
+........................................................................ [ 35%]
+........................................................................ [ 38%]
+........................................................................ [ 40%]
+........................................................................ [ 43%]
+........................................................................ [ 46%]
+........................................................................ [ 48%]
+........................................................................ [ 51%]
+........................................................................ [ 54%]
+........................................................................ [ 57%]
+........................................................................ [ 59%]
+........................................................................ [ 62%]
+........................................................................ [ 65%]
+........................................................................ [ 67%]
+........................................................................ [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 76%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 84%]
+........................................................................ [ 86%]
+........................................................................ [ 89%]
+........................................................................ [ 92%]
+........................................................................ [ 95%]
+........................................................................ [ 97%]
+........................................................
+ALERT CHART PARITY (Pine runtime)
+{
+ "summary": {
+  "pine/5": {
+   "options": 19,
+   "options_equal": 19,
+   "chart_fires": 2232,
+   "missed": 0,
+   "extra": 0
+  }
+ },
+ "not_offered_as_signals": []
+}
+.
+ALERT CHART PARITY
+{
+ "summary": {
+  "builtin/5": {
+   "options": 293,
+   "options_equal": 293,
+   "chart_fires": 41320,
+   "missed": 0,
+   "extra": 0
+  },
+  "builtin/D": {
+   "options": 293,
+   "options_equal": 293,
+   "chart_fires": 28772,
+   "missed": 0,
+   "extra": 0
+  },
+  "formula/5": {
+   "options": 23,
+   "options_equal": 23,
+   "chart_fires": 3388,
+   "missed": 0,
+   "extra": 0
+  },
+  "formula/D": {
+   "options": 23,
+   "options_equal": 23,
+   "chart_fires": 2387,
+   "missed": 0,
+   "extra": 0
+  },
+  "script/5": {
+   "options": 33,
+   "options_equal": 33,
+   "chart_fires": 3916,
+   "missed": 0,
+   "extra": 0
+  },
+  "script/D": {
+   "options": 33,
+   "options_equal": 33,
+   "chart_fires": 2644,
+   "missed": 0,
+   "extra": 0
+  },
+  "script+settings/5": {
+   "options": 15,
+   "options_equal": 15,
+   "chart_fires": 1730,
+   "missed": 0,
+   "extra": 0
+  },
+  "script+settings/D": {
+   "options": 15,
+   "options_equal": 15,
+   "chart_fires": 1474,
+   "missed": 0,
+   "extra": 0
+  }
+ },
+ "markers_not_offered_as_signals": []
+}
+..              [100%]
+==============================================================================
+SHARED PRODUCTION DATA ROOT WRITTEN TO BY THE TEST SUITE — 2 attempt(s)
+==============================================================================
+  sqlite3.connect -> /data/flow.db
+      test   : tests/test_admin_oi_routes_off_the_loop.py::test_route_answers_without_a_bare_500[/api/admin/flow/plan]
+      thread : AnyIO worker thread
+      at     : /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py:1032 _bootstrap
+      at     : /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py:1075 _bootstrap_inner
+      at     : /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/anyio/_backends/_asyncio.py:1124 run
+      at     : /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/main.py:13962 _flow_plan_sync
+      at     : /home/runner/work/UCT-Dashboard/UCT-Dashboard/conftest.py:1060 _guarded_sqlite_connect
+  sqlite3.connect -> /data/flow.db
+      test   : tests/test_admin_oi_routes_off_the_loop.py::test_route_answers_without_a_bare_500[/api/admin/flow/optimize]
+      thread : AnyIO worker thread
+      at     : /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py:1032 _bootstrap
+      at     : /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py:1075 _bootstrap_inner
+      at     : /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/anyio/_backends/_asyncio.py:1124 run
+      at     : /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/main.py:14005 _flow_optimize_sync
+      at     : /home/runner/work/UCT-Dashboard/UCT-Dashboard/conftest.py:1060 _guarded_sqlite_connect
+
+=================================== FAILURES ===================================
+________________ test_the_real_listers_run_against_real_stores _________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f6ed76c59d0>
+
+    def test_the_real_listers_run_against_real_stores(monkeypatch):
+        """The unit tests above stub the listers; this calls the REAL ones (sandboxed by the
+        root conftest) so a wrong signature or return shape in a store is caught here."""
+        monkeypatch.setenv("THEME_SETS_ENABLED", "1")
+        monkeypatch.setenv("COMMUNITY_ENABLED", "1")
+        from api.services import auth_db, charts_layout_service
+        from api.services.journal_two import db as j2db
+        auth_db.init_db()
+        charts_layout_service._init_db()
+        try:
+            j2db.init_db()
+        except Exception:  # noqa: BLE001 -- older layouts init the J2 schema from auth_db
+            pass
+        import uuid
+        from api.services import watchlist_service
+        from api.services.journal_two import notes as j2notes
+        from api.services import auth_service
+        uid = auth_service.create_user(f"addr-{uuid.uuid4().hex[:8]}@example.invalid", "Probe-Pass-2026!")["id"]
+        lay = charts_layout_service.upsert("user", uid, "Probe Board", {"widgets": [], "cols": 12}, None, None)
+        wl = watchlist_service.create_watchlist(uid, "Probe Watch")
+        note = j2notes.create_note(uid, {"title": "Probe note", "body_md": "x"})
+        from api.services.screener import saved_screens
+        saved_screens.init()
+        scr = saved_screens.create(uid, "Probe Scan", {"filters": []})
+        from api.services import ai_search_member
+>       ai_search_member.save_thread(uid, f"t-{uid[:8]}", [{"q": "Probe question", "a": "Probe answer"}])
+
+tests/test_address_space.py:184: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+user_id = 'e6d1797e-9470-4936-8712-593d35cb3bb7', thread_id = 't-e6d1797e'
+turns = [{'a': 'Probe answer', 'q': 'Probe question'}], surface = ''
+
+    def save_thread(user_id, thread_id: str, turns, surface: str = "") -> dict:
+        """Upsert one conversation (the widget posts the whole thread after each
+        finished turn — replace semantics keep it simple and idempotent)."""
+        if not _enabled() or not user_id or not thread_id:
+            return {"ok": False}
+        cleaned = _clean_turns(turns)
+        if not cleaned:
+            return {"ok": False}
+        tid = str(thread_id)[:64]
+        uid = str(user_id)
+        title = cleaned[0]["q"][:80]
+        _ensure_init()
+        now = _now()
+        with contextlib.closing(_connect()) as conn:
+            # ownership check: a thread id belongs to its first writer, forever
+>           row = conn.execute("SELECT user_id FROM ais_threads WHERE thread_id=?", (tid,)).fetchone()
+E           sqlite3.OperationalError: no such table: ais_threads
+
+api/services/ai_search_member.py:147: OperationalError
+----------------------------- Captured stdout call -----------------------------
+[auth] Migrated: added email_verified column to users
+[auth] Migrated: added last_login_at column to users
+[auth] Migrated: added referral_code column to users
+[auth] Migrated: added full_name column to users
+[auth] Migrated: added toolkit column to users
+[auth] Migrated: added user_agent column to sessions
+[auth] Migrated: added ip_address column to sessions
+[auth] Migrated: added last_seen_at column to sessions
+[auth] Migrated: added device_credential_id column to sessions
+[auth] Migrated: added drawing-alert columns to watchlist_alerts
+[auth] Database ready at /tmp/uct_tests_authdb_omqnjahu/auth.db
+__________ test_an_ai_conversation_is_only_ever_private_on_the_floor ___________
+
+    def test_an_ai_conversation_is_only_ever_private_on_the_floor():
+        """Build D: conversations have no share, so the author's own reads private, unnamed."""
+        import uuid
+        from api.services import auth_db, auth_service, ai_search_member
+        auth_db.init_db()
+        author = auth_service.create_user(f"fa-{uuid.uuid4().hex[:8]}@example.invalid", "Probe-Pass-2026!")["id"]
+        tid = f"t-{uuid.uuid4().hex[:8]}"
+>       ai_search_member.save_thread(author, tid, [{"q": "My private question", "a": "x"}])
+
+tests/test_address_space.py:291: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+user_id = 'b0adb0ea-3991-4327-94fd-349348721ca8', thread_id = 't-833333d8'
+turns = [{'a': 'x', 'q': 'My private question'}], surface = ''
+
+    def save_thread(user_id, thread_id: str, turns, surface: str = "") -> dict:
+        """Upsert one conversation (the widget posts the whole thread after each
+        finished turn — replace semantics keep it simple and idempotent)."""
+        if not _enabled() or not user_id or not thread_id:
+            return {"ok": False}
+        cleaned = _clean_turns(turns)
+        if not cleaned:
+            return {"ok": False}
+        tid = str(thread_id)[:64]
+        uid = str(user_id)
+        title = cleaned[0]["q"][:80]
+        _ensure_init()
+        now = _now()
+        with contextlib.closing(_connect()) as conn:
+            # ownership check: a thread id belongs to its first writer, forever
+>           row = conn.execute("SELECT user_id FROM ais_threads WHERE thread_id=?", (tid,)).fetchone()
+E           sqlite3.OperationalError: no such table: ais_threads
+
+api/services/ai_search_member.py:147: OperationalError
+----------------------------- Captured stdout call -----------------------------
+[auth] Database ready at /tmp/uct_tests_authdb_omqnjahu/auth.db
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_a8_primary_mention.py::test_every_reader_of_the_join_is_tweet_store_or_a_recorded_mention_lister
+tests/test_account_size_authority.py::test_no_module_outside_accounts_reads_a_raw_account_size
+tests/test_address_space.py::test_every_owned_named_table_is_an_address_kind_or_exempt_with_a_reason
+tests/test_address_space.py::test_no_exemption_or_kind_names_a_table_that_is_gone
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_a8_primary_mention.py::test_every_reader_of_the_join_is_tweet_store_or_a_recorded_mention_lister
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_account_deletion_one_door.py::test_only_the_door_calls_the_cascade
+tests/test_account_deletion_one_door.py::test_both_admin_doors_and_the_executor_go_through_the_door
+tests/test_ai_doors_census.py::test_every_module_that_calls_a_model_is_described_in_the_door_table
+  api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_ai_meters.py: 24 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/voice_usage.py:20: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    return datetime.utcnow().strftime("%Y-%m")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+FAILED tests/test_address_space.py::test_the_real_listers_run_against_real_stores - sqlite3.OperationalError: no such table: ais_threads
+FAILED tests/test_address_space.py::test_an_ai_conversation_is_only_ever_private_on_the_floor - sqlite3.OperationalError: no such table: ais_threads
+2 failed, 2649 passed, 34 warnings in 774.26s (0:12:54)

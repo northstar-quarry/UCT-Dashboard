@@ -1,0 +1,63 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  3%]
+........................................................................ [  7%]
+........................................................................ [ 11%]
+.................................................................s...... [ 15%]
+........................................................................ [ 19%]
+........................................................................ [ 23%]
+........................................................................ [ 27%]
+........................................................................ [ 31%]
+........................................................................ [ 35%]
+........................................................................ [ 39%]
+........................................................................ [ 42%]
+........................................................................ [ 46%]
+........................................................................ [ 50%]
+........................................................................ [ 54%]
+........................................................................ [ 58%]
+........................................................................ [ 62%]
+........................................................................ [ 66%]
+........................................................................ [ 70%]
+........................................................................ [ 74%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 85%]
+........................................................................ [ 89%]
+........................................................................ [ 93%]
+........sssssssssssssss................................................. [ 97%]
+.............................................                            [100%]
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+<unknown>:964
+tests/test_term048_watchlist_alerts_s7.py::test_nothing_re_arms_a_watchlist_alert_row
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_term048_watchlist_alerts_s7.py::test_nothing_re_arms_a_watchlist_alert_row
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_term069_chain_leg_retired.py::test_nothing_under_api_imports_the_retired_chain_module
+tests/test_term069_chain_leg_retired.py::test_nothing_under_api_reads_a_yfinance_option_chain_except_the_named_module
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_survivorship_is_declared.py:91: no local screener.db to measure against
+SKIPPED [6] tests/test_terminal_calendar_panel_layout.py:118: playwright not installed (set UCT_REQUIRE_BROWSER_RAILS=1 to make this a failure)
+SKIPPED [2] tests/test_terminal_calendar_panel_layout.py:126: playwright not installed (set UCT_REQUIRE_BROWSER_RAILS=1 to make this a failure)
+SKIPPED [2] tests/test_terminal_calendar_panel_layout.py:142: playwright not installed (set UCT_REQUIRE_BROWSER_RAILS=1 to make this a failure)
+SKIPPED [1] tests/test_terminal_calendar_panel_layout.py:154: playwright not installed (set UCT_REQUIRE_BROWSER_RAILS=1 to make this a failure)
+SKIPPED [1] tests/test_terminal_calendar_panel_layout.py:161: playwright not installed (set UCT_REQUIRE_BROWSER_RAILS=1 to make this a failure)
+SKIPPED [1] tests/test_terminal_calendar_panel_layout.py:169: playwright not installed (set UCT_REQUIRE_BROWSER_RAILS=1 to make this a failure)
+SKIPPED [2] tests/test_terminal_calendar_panel_layout.py:252: playwright not installed (set UCT_REQUIRE_BROWSER_RAILS=1 to make this a failure)
+1829 passed, 16 skipped, 7 warnings in 636.23s (0:10:36)

@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 3567,
+  "passed": 3550,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 16,
+  "wall_s": 853.48,
+  "failed_files": [
+    "tests/test_index_bars_depth.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 3550 passed, 16 skipped, 3709 warnings in 853.48s (0:14:13)",
+  "ok": true
+}
