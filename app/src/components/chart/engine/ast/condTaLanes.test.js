@@ -94,7 +94,6 @@ const runtime = (src) => {
   return { column: Array.from(r.outputs[0]) }
 }
 /** The build's refusal, else the run's stop (HIST-S3). */
-const notDrawn = (r) => r.refusal || r.stop || null
 /** The member door + the bind over the capture's own bars (`vendorHarness.c48CallSite`'s). */
 function bind(source) {
   vi.stubEnv('VITE_PINE_OBJECTS_ONLY_PANE_ENABLED', '1')
@@ -338,17 +337,17 @@ describe('COND-TA — 3. Pine v1-v4 bare calls are history calls on the host lan
   })
 })
 
-describe('COND-TA — 4. the runtime lane: v4 served per call site, v1-v3 never drawn per run', () => {
-  it('a v4 bare block equals the per-run reading on every bar; v3 is drawn only while the block runs every bar (HIST-S3)', () => {
+describe('COND-TA — 4. the runtime lane: every version served per call site', () => {
+  it('a v4 bare block equals the per-run reading on every bar, and a v3 one does (engine 154)', () => {
     const c03 = vendorColumn('C03_sma3_cond')
     const v4 = runtime(BLOCK(4, 'sma(close, 3)'))
     expect(v4.refusal).toBeFalsy()
     expect(wrongBars(v4.column, c03)).toBe(0)
     const v3 = runtime(BLOCK(3, 'sma(close, 3)'))
-    // ⭐ HIST-S3 — no manual and no capture says v1-v3 keep a block's history per call site, so the block is
-    // checked: on RDDT it skips, and the run stops by name (it was refused at build)
-    expect(notDrawn(v3) && notDrawn(v3).guard).toBe('runtime:conditional-history')
-    expect(v3.column).toBeUndefined()
+    // ⭐ ENGINE 154 — read on TradingView in every version (`everyVersion.test.js`): v1 to v3 keep a block's history per call site as v4 does.
+    // ⚰️ With no reading of it this was stopped by name on the first bar the block skipped
+    expect(v3.refusal).toBeFalsy()
+    expect(wrongBars(v3.column, c03)).toBe(0)
   })
 
   it('a v6 arm is served per call site and equals the arm\'s reading on every bar (vw-arm-history T03\'s rule)', () => {
