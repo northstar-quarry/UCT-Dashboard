@@ -76,16 +76,14 @@ plot(ta.barssince(${x} > ${x}[1]))\nplot(ta.ema(${x}, 5))\nplot(ta.crossover(${x
       same(v(5)(`x = ${read}\n${uses('x')}`), v(5)(`x = ${read}\nvar float y = na\ny := x\n${uses('y')}`))
     }
   })
-  // ⚰️ a v4 strategy whose order waits for a value it reads only some bars back stopped with a sentence meant for engineers
+  // ⚰️ a v4 script that tests such a value some bars back and shows it nowhere stopped with a sentence meant for engineers
   // (`close[2] > emaSmooth2[2]`)
-  it('a written-out number of bars back and nothing else, named, in what a v4 strategy waits for', () => {
-    vi.stubEnv('VITE_PINE_STRATEGY_BROKER_ENABLED', '1')
-    const st = (kept, k1, k2) => `//@version=4\nstrategy("t")\n${kept}a = close[2] * 6 > ${k2} and close[1] * 6 > ${k1}\nb = close[1] * 6 < ${k1}\nif a
-    strategy.entry("L", true)\nif b\n    strategy.close("L")\nplot(a ? 1 : 0)\nplot(b ? 1 : 0)`
-    for (const read of ['security(syminfo.tickerid, "60", ema(low, 5))', 'security("AMEX:SPY", "60", ema(low, 5))']) {
-      const got = st(`e = ${read}\n`, 'e[1]', 'e[2]')
-      same(got, st(`e = ${read}\nvar float k = na\nk := e\nk2 = k[2]\nk1 = k[1]\n`, 'k1', 'k2'))
-      expect(run(got)[0].filter((x, i, all) => i && x !== all[i - 1]).length).toBeGreaterThan(3)   // (RDDT's price times six crosses SPY's a few times)
+  it('a written-out number of bars back and nothing else, in what a v4 script counts', () => {
+    const counts = (k1, k2) => `a = close[2] > ${k2}\nb = close[1] < ${k1}\nvar c = 0\nvar d = 0\nif a\n    c := c + 1\nif b\n    d := d + 1\nplot(c)\nplot(d)`
+    for (const read of ['security(syminfo.tickerid, "60", ema(low, 5) / 6)', 'security("AMEX:SPY", "60", ema(low, 5) / 6)']) {
+      const got = v(4)(`e = ${read}\n${counts('e[1]', 'e[2]')}`)
+      same(got, v(4)(`e = ${read}\nvar float k = na\nk := e\nk2 = k[2]\nk1 = k[1]\n${counts('k1', 'k2')}`))
+      run(got).forEach((c) => expect(c[c.length - 1]).toBeGreaterThan(100))
     }
   })
   it('a period no table names is averaged and looked back on', () => {
