@@ -1,0 +1,20 @@
+//@version=5
+indicator("Hist Check 584")
+n = input.int(1, "Length")
+k = input.string("y", "Kind")
+half(float src, int len) =>
+    len1 = len / 2
+    h = ta.highest(high, len1)
+    l = ta.lowest(low, len1)[len1]
+    [h, l, false]
+pick(t, src, len) =>
+    a = 0.0
+    if t == "x"
+        [p, q, r] = half(src, len)
+        a := p + q
+    else
+        a := ta.sma(src, len)
+    a
+plot(pick(k, close, n), "A1")
+plot(k == "x" ? ta.sma(close, n / 2) : ta.sma(close, 3), "A2")
+plot(pick(k, high, n + 2), "A3")

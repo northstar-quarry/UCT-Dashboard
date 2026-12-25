@@ -127,10 +127,11 @@ describe('the check fails closed on the tree itself', () => {
 
 describe('which timeframes, and what is fetched', () => {
   const def = (codes) => ({ meta: { lowerTf: codes } })
-  it('1 and 30 stay refused whatever is switched on, 5 without its own switch, and nothing is fetched for them', () => {
+  it('1 stays refused whatever is switched on, 5 without its own switch, and nothing is fetched for them; 30 is built from 15', () => {
     vi.stubEnv('VITE_PINE_LOWER_TF_5_ENABLED', '1')
-    for (const code of ['1', '30']) expect(why(read('close', code)), code).toContain(R.STORE_UNMEASURED)
-    expect(lowerTfWindowsOf(def(['1', '30']), 'D', 100)).toEqual([])
+    for (const code of ['1', '3']) expect(why(read('close', code)), code).toContain(R.STORE_UNMEASURED)
+    expect(lowerTfWindowsOf(def(['1', '3']), 'D', 100)).toEqual([])
+    expect(read('close', '30').ok).toBe(true)
     vi.stubEnv('VITE_PINE_LOWER_TF_5_ENABLED', '')
     expect(why(read('close', '5'))).toContain('rounded to a whole cent')
     expect(lowerTfWindowsOf(def(['1', '5', '30', '60']), 'D', 100).map((w) => w.tf)).toEqual(['15'])

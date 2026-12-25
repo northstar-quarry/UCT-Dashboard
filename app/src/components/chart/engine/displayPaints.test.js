@@ -122,7 +122,7 @@ describe('e97 U7 — a level (`hline`)', () => {
   })
 
   it('a level withheld for another reason is said on the member\'s pane too (the one sentence-maker both documents ask)', () => {
-    const r = memberPaneDefinition({ source: `${RSI}x = input.int(3)\ny = input.int(4)\nhline(x + y, "h")\n` })
+    const r = memberPaneDefinition({ source: `${RSI}x = input.int(3)\ny = input.int(4)\nhline(math.pow(x, y), "h")\n` })
     expect(r.ok).toBe(true)
     expect(notesOf(r).join(' | ')).toContain('`hline` is not drawn: its price is computed from settings')
   })

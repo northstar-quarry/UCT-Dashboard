@@ -225,11 +225,12 @@ describe('⭐ the defect, by name', () => {
     expect(String(named.get(TF_MERGE_FIRST_CODE)).length).toBeGreaterThan(20)
     expect(codesOf(off(1, X()), 'monday').has(TF_MERGE_FIRST_CODE)).toBe(false)
   })
-  it('the newest bar is the newest-bar rule\'s, unchanged: x[1] draws it, x withholds it (a finished Tuesday)', () => {
+  // (engine 151: a FINISHED newest day inside its week reads the last completed week, as TradingView shows it; it was withheld)
+  it('the newest bar is the newest-bar rule\'s: a finished Tuesday reads the last completed week, through x[1] and through x', () => {
     // bar 53 (Tue 11-17) reads bar 52 (Mon 11-16), which shows the week of 11-09..11-13 (bar 51 closes it: h = 52.5)
     const last = DAYS.wednesday.length - 1
     expect(last).toBe(53)
     expect(FIX.cases.find((x) => x.name.startsWith('x[1] (bars 3-6')).served[last]).toBe(52.5)
-    expect(FIX.cases.find((x) => x.name.startsWith('x (a direct read')).served[last]).toBe(null)
+    expect(FIX.cases.find((x) => x.name.startsWith('x (a direct read')).served[last]).toBe(52.5)
   })
 })

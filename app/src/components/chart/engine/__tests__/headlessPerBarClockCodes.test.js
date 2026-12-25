@@ -22,6 +22,12 @@ const REF = referenceBars()
 const LAST = REF.slice(-600)
 // a daily series that starts on a Wednesday and ends mid-week: its newest weekly bar is not closed
 const MID = (() => { const i = REF.findIndex((b) => new Date(`${b.t}T00:00:00Z`).getUTCDay() === 3); return REF.slice(i, i + 600) })()
+// ⭐ engine 151: on the exchange's own days that newest bar reads the last completed week (`hist-check-423`), so what is left
+// withheld is a series that is not on them: here one of its Fridays stands on the Saturday
+const OWN_DAYS = (() => {
+  const i = MID.findIndex((b, k) => k > 500 && new Date(`${b.t}T00:00:00Z`).getUTCDay() === 5)
+  return MID.map((b, k) => (k === i ? { ...b, t: new Date(Date.parse(`${b.t}T00:00:00Z`) + 86400000).toISOString().slice(0, 10) } : b))
+})()
 const src = (...body) => ['//@version=6', 'indicator("a", overlay=true)', ...body].join('\n')
 const def = (source) => {
   const d = memberPaneDefinition({ source, id: 'u_0000pbc00001', name: 'per-bar' })
@@ -36,7 +42,7 @@ const CASES = [
   ['bar-index:first-bar', src('plot(barstate.isfirst ? 1 : 0)'), LAST, 1],
   ['running-total:early-bars', src('plot(ta.cum(1) > 5 ? close : na)'), LAST, 5],
   ['window-extreme:left-edge', src('plot(ta.highest(close > open ? high : na, 5))'), LAST, 5],
-  ['request:htf-newest-unconfirmed', src('plot(request.security(syminfo.tickerid, "W", close))'), MID, 1],
+  ['request:htf-newest-unconfirmed', src('plot(request.security(syminfo.tickerid, "W", close))'), OWN_DAYS, 1],
   // ⭐⭐ e95 unit 2 (2026-11-22): an anchored VWAP's bars before the first anchor inside the loaded history
   ['vwap:before-first-anchor', src('plot(ta.vwap(hlc3, close > open * 1.01))'), LAST, LAST.findIndex((b) => b.c > b.o * 1.01)],
   // ⭐⭐ (2026-12-12) a `var` an event resets: the bars before the first reset inside the loaded history (the first Friday)
@@ -63,6 +69,14 @@ describe('the audit after (A): a code that withholds some bars computes the scri
       expect(Array.from(chart).filter(Number.isFinite).length).toBeGreaterThan(bars.length * 0.95)
     })
   }
+  it('⭐ engine 151: on the exchange\'s own days the newest finished bar reads the last completed week, and nothing is withheld', () => {
+    const r = computeHeadless(def(src('plot(request.security(syminfo.tickerid, "W", close))')), MID, OFF)
+    expect(r.refusal).toBeUndefined()
+    expect(r.outputs[0].withheld || []).toEqual([])
+    const newestWeek = MID.map((b) => new Date(`${b.t}T00:00:00Z`).getUTCDay()).lastIndexOf(1)
+    expect(newestWeek).toBeGreaterThan(MID.length - 6)
+    expect(r.outputs[0].values[MID.length - 1]).toBe(MID[newestWeek - 1].c)
+  })
   it('⛔ CONTROL: a whole withholding (var-origin:window) still refuses the script', () => {
     const r = computeHeadless(def(src('var int n = 0', 'n += 1', 'plot(n > 3 ? close : na)')), LAST, OFF)
     expect(r.outputs).toBeNull()

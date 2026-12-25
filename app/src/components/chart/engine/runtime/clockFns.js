@@ -32,6 +32,7 @@
 // the EARLIER instant.
 import { tradingViewCloseMinute, SESSION_OPEN_MINUTE } from '../../../../lib/marketClock/tradingViewSession.js'
 
+import { longPeriodBucket } from '../requestPeriods.js'
 import { covers, isHalfDay, isTradingDay } from '../../../../lib/marketClock/sessionCalendar.js'
 
 /** A zone, canonicalised: `'exchange'`, or `'fixed:<minutes east of UTC>'`, or
@@ -262,6 +263,39 @@ export function sessionInstantFrom(t, before, step, closing) {
   let at = today
   for (let k = Math.abs(step); k > 0; k -= 1) at = next(at, Math.sign(step))
   return timestampMs('exchange', ...parts(at), 0, closing ? closeOf(at) : SESSION_OPEN_MINUTE, 0)
+}
+
+/** ⭐⭐ ENGINE 153 — THE PERIODS EITHER SIDE OF A BAR'S (`hist-check-582`, NYSE:RDDT 1D, every one of 694 bars): `time("M", timeframe_bars_back = -1)`
+ *  is 09:30 of the first session of the calendar month after the bar's, `1` of the one before it (from the listing's first bar on), and
+ *  `time_close` the close of that period's last session (13:00 on a half day). `step` counts back, as the argument does.
+ *  ⛔ A fortnight is left out: from 23 December 2024 TradingView's next is 6 January, not the 30 December our count of a year's weeks says (A33). */
+export const PERIODS_BACK = Object.freeze(['W', 'M', '3M', '6M', '12M'])
+const _periodsBack = new Map()
+export function periodInstantFrom(t, code, step, closing) {
+  if (Number.isNaN(t)) return NaN
+  const DAY = 86400000
+  const [y, m, d] = ['year', 'month', 'dayofmonth'].map((f) => instantField(f, t, 'exchange'))
+  const iso = (at) => new Date(at).toISOString().slice(0, 10)
+  const closeOf = (at) => tradingViewCloseMinute(Number(iso(at).replace(/-/g, '')))
+  const bucket = (at) => (code === 'M' ? iso(at).slice(0, 7)
+    : code === 'W' ? String(Math.floor((at / DAY + 3) / 7)) : longPeriodBucket(iso(at), code))
+  let at = Date.UTC(y, m - 1, d)
+  if (closeOf(at) === null) throw new Error(`${iso(at)} is no session of the exchange's calendar, and TradingView was not asked which period a bar there counts from`)
+  const key = `${code}|${bucket(at)}|${step}|${closing ? 1 : 0}`
+  if (_periodsBack.has(key)) return _periodsBack.get(key)
+  const by = step > 0 ? -DAY : DAY
+  for (let left = Math.abs(step); left > 0; left -= 1) {
+    const here = bucket(at)
+    while (bucket(at) === here || closeOf(at) === null) at += by
+  }
+  const own = bucket(at)
+  let end = at
+  for (let x = at; bucket(x) === own; x += closing ? DAY : -DAY) if (closeOf(x) !== null) end = x
+  const e = new Date(end)
+  const out = timestampMs('exchange', e.getUTCFullYear(), e.getUTCMonth() + 1, e.getUTCDate(), 0, closing ? closeOf(end) : SESSION_OPEN_MINUTE, 0)
+  if (_periodsBack.size > 5000) _periodsBack.clear()
+  _periodsBack.set(key, out)
+  return out
 }
 
 /** ⭐⭐ ENGINE 139 — THE TIMEFRAMES A CLOCK IS READ ON WHEN ITS TIMEFRAME IS ONLY KNOWN WHILE THE SCRIPT RUNS (`timeframe.change(tf)` with

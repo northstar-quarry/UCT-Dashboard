@@ -116,7 +116,7 @@ describe('TradingView vendor observation — marker semantics on the vendor own 
   it('⭐⭐ DISCRIMINATION D — the glyph text and the size the author asked for survive', () => {
     expect(byTitle('UP').presentation.marker.text).toBe(OBS.vendor.plotStyles.UP.text)
     expect(byTitle('DN').presentation.marker.text).toBe(OBS.vendor.plotStyles.DN.text)
-    expect(byTitle('CH').presentation.marker.text).toBe(OBS.vendor.plotStyles.CH.char)
+    expect(byTitle('CH').presentation.marker.char).toBe(OBS.vendor.plotStyles.CH.char)
     // `size.small` is a real reduction, not a rounding to default.
     expect(byTitle('UP').presentation.marker.size).toBeLessThan(1)
     expect(byTitle('DN').presentation.marker.size).toBeLessThan(1)

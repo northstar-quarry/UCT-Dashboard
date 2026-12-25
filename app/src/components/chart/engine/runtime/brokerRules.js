@@ -101,7 +101,7 @@ export const BROKER_RULES = Object.freeze({
   'B-QTY-LEVEL': Object.freeze({ capture: 'Q-S1a', what: 'a percent-of-equity stop entry is sized from its level, on the tick it fills at' }),
   'B-IMMEDIATE-MISS': Object.freeze({ capture: 'Q-S1e', what: 'an order placed beyond the market whose next open moved back past its price waits at its level' }),
   'B-QTY-SLIP': Object.freeze({ capture: 'W9-K4', what: 'a market entry\'s percent-of-equity size is taken at the signal close plus the slippage a long pays, or, with no trade open, less the slippage a short pays' }),
-  'B-LIMIT-ENTRY': Object.freeze({ capture: 'Q-S1a', what: 'a limit entry off the tick grid: its fill at an off-grid open, its fill at an off-grid level, and its percent-of-equity size from its level on the tick' }),
+  'B-LIMIT-ENTRY': Object.freeze({ capture: 'Q-S1a', what: 'a limit entry off the tick grid: its percent-of-equity size, taken from its level on the tick' }),
   'B-ROUND-QTY': Object.freeze({ capture: 'Q-S1a', what: 'a percent-of-equity size is taken from the signal close rounded to the nearest tick, a tie up' }),
   'B-ROUND-LIMIT': Object.freeze({ capture: 'Q-S1e', what: 'a take-profit filled on a bar\'s open that is off the tick grid: that open rounded to the nearest tick, a tie up' }),
   'B-ROUND-LONG': Object.freeze({ capture: 'Q-S1l', what: 'a long\'s stop-loss or take-profit whose level is off the tick grid fills at the first tick at or past it in the direction the price reaches it' }),
@@ -158,6 +158,18 @@ export const BROKER_RULES = Object.freeze({
   'B-MARGIN-CALL-ONE': Object.freeze({ capture: 'Q-S1i', what: 'a margin call on a short whose loss is worth less than one unit buys back one unit (the manual\'s truncated size is 0)' }),
   'B-MARGIN-CALL-LAST': Object.freeze({ capture: 'Q-S1i', what: 'an order that closes the whole short at an open where a margin call is also due fills first, and no margin call is made' }),
   'B-MARGIN-CALL-LONG': Object.freeze({ capture: 'Q-S1i', what: 'a reversal to long, sized as 100% of the equity at the signal close, that is worth less than one unit more than the equity once the short is closed at the open fills whole, and one unit is sold back at that open' }),
+  // ── 2026-12-24, ENGINE 153: what a strategy reads of its own results. APPENDED, never inserted.
+  'B-PAST-MID-BAR': Object.freeze({ capture: 'Q-S1e', what: 'an exit whose level an entry filled inside the bar is already past fills at once, at the entry price' }),
+  'B-EXIT-FIFO': Object.freeze({ capture: 'Q-S1h', what: 'an exit bound to a trade that is not the oldest takes its units from the oldest trades first' }),
+  'B-GAP-BESIDE-ENTRY': Object.freeze({ capture: 'Q-S1d', what: 'an exit gapped through at the open that fills a market entry of another name: each fills its own size there' }),
+  'B-LIQUIDATION': Object.freeze({ capture: 'W9-V1', what: 'the price a position would be liquidated at, by the manual’s formula, a short’s on the tick above, a long’s on the tick below; none for a long at a margin of 100' }),
+  'B-NO-COMMENT': Object.freeze({ capture: 'W9-V1', what: 'the comment of an order placed without one is its id' }),
+  'B-TXT-ENTRY-CLOSE-COMMENT': Object.freeze({ capture: 'W9-V1', what: 'a trade a reversing entry with a comment closed: its exit id is that entry id, its exit comment that comment' }),
+  'B-NO-TRADE': Object.freeze({ capture: 'Q-S1m', what: 'a trade number with no trade behind it: what is counted in units or money reads 0, a price, a bar, a time, an id or a comment reads na' }),
+  'B-EXTREMES': Object.freeze({ capture: 'W9-V1', what: 'the largest drawdown and run-up of the strategy and of each trade, read at every price the emulator walks a bar through and at every fill, from the highest and the lowest closed equity' }),
+  'B-TRADE-OPEN': Object.freeze({ capture: 'W9-V1', what: 'the profit of one open trade has its entry fee and the fee of leaving at this close taken off; the percent of a trade is of its entry value and entry fee together' }),
+  'B-AVERAGES': Object.freeze({ capture: 'W9-V1', what: 'the averages and percents of the results: the average trade is the net profit over the trades closed, and the percent fee an open trade has paid counts in the gross loss and so in the average losing trade' }),
+  'B-LIMIT-LEVEL': Object.freeze({ capture: 'Q-S1e', what: 'a limit entry whose level falls between two ticks fills on the tick beyond it, a buy below and a sell above; one the open is past fills at that open on the nearest tick' }),
 })
 
 export const BROKER_RULE_IDS = Object.freeze(Object.keys(BROKER_RULES))
@@ -194,6 +206,12 @@ export const COMMISSION_NET_VALUES = Object.freeze([
   'strategy.netprofit', 'strategy.netprofit_percent', 'strategy.grossprofit', 'strategy.grossloss',
   'strategy.openprofit', 'strategy.equity', 'strategy.closedtrades.profit',
   'strategy.closedtrades.commission', 'strategy.opentrades.commission',
+  'strategy.max_drawdown', 'strategy.max_drawdown_percent', 'strategy.max_runup', 'strategy.max_runup_percent',
+  'strategy.avg_trade', 'strategy.avg_winning_trade', 'strategy.avg_losing_trade', 'strategy.openprofit_percent',
+  'strategy.grossprofit_percent', 'strategy.grossloss_percent', 'strategy.margin_liquidation_price', 'strategy.opentrades.profit', 'strategy.opentrades.profit_percent',
+  'strategy.opentrades.max_drawdown', 'strategy.opentrades.max_drawdown_percent', 'strategy.opentrades.max_runup', 'strategy.opentrades.max_runup_percent',
+  'strategy.closedtrades.profit_percent', 'strategy.closedtrades.max_drawdown', 'strategy.closedtrades.max_drawdown_percent',
+  'strategy.closedtrades.max_runup', 'strategy.closedtrades.max_runup_percent',
 ])
 
 /** ⭐ W9-T8: the rule and capture row of each `strategy.risk.*` command the broker reads (the declaration's

@@ -1,0 +1,11 @@
+//@version=6
+strategy("Hist Check 552", overlay = false, initial_capital = 100000, default_qty_type = strategy.fixed, default_qty_value = 10, use_bar_magnifier = true)
+if bar_index % 6 == 1
+    strategy.entry("A", strategy.long)
+if strategy.position_size > 0
+    strategy.exit("X", "A", stop = strategy.position_avg_price * 0.985, limit = strategy.position_avg_price * 1.015)
+plot(strategy.netprofit, "A1")
+plot(strategy.position_size, "A2")
+plot(strategy.closedtrades, "A3")
+plot(strategy.closedtrades.exit_price(strategy.closedtrades - 1), "A4")
+plot(close, "A5")

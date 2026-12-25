@@ -179,6 +179,7 @@ export const LOWER_TF_CHART_WITNESS = Object.freeze({
  *  timeframe with no row here is `lower-tf:unwitnessed`, whatever the plain read above has. */
 const LIST_398 = 'hist-check-398-rddt-1d-2026-12-24'
 export const LOWER_TF_LIST_WITNESS = Object.freeze({
+  // (and any other whole number of minutes on a daily chart: `LOWER_TF_ANY_CODE_WITNESS`)
   D: Object.freeze({ 5: LIST_398, 15: LIST_398, 60: 'hist-check-407-rddt-1d-2026-12-24' }),
   60: Object.freeze({ 5: 'hist-check-398-rddt-60-2026-12-24', 15: 'hist-check-398-rddt-60-2026-12-24' }),
 })
@@ -200,7 +201,17 @@ export function lowerTfWitnessed(witness = LOWER_TF_WITNESS) {
  *  open at 09:30 + 60k / 240k (witnessed, `LOWER_TF_WITNESS.bucketing` and
  *  `LOWER_TF_CODE_WITNESS[240]`). `1/5/15/30` are aligned on the 09:30 grid in
  *  both. Every other code is not served. */
-export const LOWER_TF_SOURCE = Object.freeze({ 1: '1', 5: '5', 15: '15', 30: '30', 60: '15', 240: '15' })
+export const LOWER_TF_SOURCE = Object.freeze({ 1: '1', 5: '5', 15: '15', 30: '15', 60: '15', 240: '15' })
+/** ⭐⭐ ENGINE 153 — ANY WHOLE NUMBER OF MINUTES UP TO A DAY (`hist-check-568`, `-569`, NYSE:RDDT 1D: 1, 2, 3, 4, 10, 20, 24, 30, 45, 90, 120,
+ *  180, 240, 360, 390, 540, 720 and 1440): cut from 09:30 in steps of that length, the last one ending at the session's close, and a
+ *  length of 390 or more is the whole session. Built from the longest of 15, 5 and 1 minute that divides it. Null: not such a code. */
+export const LOWER_TF_ANY_CODE_WITNESS = 'hist-check-568-rddt-1d-2026-12-24 + hist-check-569-rddt-1d-2026-12-24'
+export function lowerTfSourceOf(code) {
+  const c = String(code)
+  if (Object.prototype.hasOwnProperty.call(LOWER_TF_SOURCE, c)) return LOWER_TF_SOURCE[c]
+  const n = /^[1-9][0-9]{0,3}$/.test(c) ? Number(c) : 0
+  return n >= 1 && n <= 1440 ? ['15', '5', '1'].find((s) => n % Number(s) === 0) : null
+}
 
 const minutesOf = (code) => (typeof code === 'string' && /^[0-9]+$/.test(code) ? Number(code) : null)
 const CHART_PERIODS = new Set(['D', 'W', 'M'])
@@ -259,12 +270,11 @@ export function lowerTfRefusal({ code, base, lookahead = false, other = null, ar
     return { code: LOWER_TF_REFUSAL.INTRADAY_CHART,
       why: `${LOWER_TF_REFUSAL.INTRADAY_CHART}: ${shown} inside an intraday chart bar is not read` }
   }
-  if (!own(LOWER_TF_SOURCE, c)) {
+  if (!lowerTfSourceOf(c)) {
     return { code: LOWER_TF_REFUSAL.NOT_SERVED,
-      why: `${LOWER_TF_REFUSAL.NOT_SERVED}: ${shown} is not an intraday timeframe the bar store `
-        + `builds (${Object.keys(LOWER_TF_SOURCE).join(', ')})` }
+      why: `${LOWER_TF_REFUSAL.NOT_SERVED}: ${shown} is not a whole number of minutes up to a day, which is what the bar store builds` }
   }
-  if (!lowerTfWitnessed(witness) || !LOWER_TF_CODE_WITNESS[c]
+  if (!lowerTfWitnessed(witness) || !(LOWER_TF_CODE_WITNESS[c] || String(base) === 'D')
       || (own(LOWER_TF_CHART_WITNESS, String(base)) && !LOWER_TF_CHART_WITNESS[String(base)])) {
     return { code: LOWER_TF_REFUSAL.UNWITNESSED,
       why: `${LOWER_TF_REFUSAL.UNWITNESSED}: ${shown} below a ${String(base)} chart reads intraday bars, `
@@ -304,6 +314,9 @@ const spanOf = (code) => {
 export function lowerTfListPlace(code, base) {
   const a = spanOf(code)
   const b = spanOf(base)
+  // (⭐ `"1440"` on a daily chart is the whole session's intraday bar, not the day: its close is the last trade's, not the auction's,
+  // on 600 of 694 days of `hist-check-569` A45)
+  if (a !== null && a === b && minutesOf(String(code)) !== null && minutesOf(String(base)) === null) return 'below'
   return a === null || b === null ? null : a === b ? 'own' : a > b ? 'above' : 'below'
 }
 
@@ -329,12 +342,12 @@ export function lowerTfListRefusal({ code, base, other = null, session = null, i
         + 'reads the bars inside one chart bar. TradingView stops the script there too, unless '
         + '`ignore_invalid_timeframe = true` is written' }
   }
-  if (place === 'below' && !own(LOWER_TF_SOURCE, c)) return lowerTfRefusal({ code: c, base: 'D' })
+  if (place === 'below' && !lowerTfSourceOf(c)) return lowerTfRefusal({ code: c, base: 'D' })
   const row = LOWER_TF_LIST_WITNESS[String(base)]
-  if (place === 'below' && !(row && row[c])) {
+  if (place === 'below' && !(row && row[c]) && String(base) !== 'D') {
     return { code: LOWER_TF_REFUSAL.UNWITNESSED,
       why: `${LOWER_TF_REFUSAL.UNWITNESSED}: a list of ${shown} bars on a \`${String(base)}\` chart has not been read on `
-        + 'TradingView. What has: 5, 15 and 60 minutes on a daily chart, 5 and 15 on an hourly one' }
+        + 'TradingView. What has: any whole number of minutes on a daily chart, 5 and 15 on an hourly one' }
   }
   if (!lowerTfServingEnabled()) {
     return { code: LOWER_TF_REFUSAL.STORE_UNMEASURED,
@@ -376,7 +389,7 @@ function ymdAddDays(ymd, k) {
  *  opening 12:30, 11 of 15 and 33 of 5, both from 13:15 (`hist-check-407` d1, `hist-check-398` a1 / a2). So on that day
  *  the slots before the first bar held are not a gap, and a supply whose first day it is holds the whole history
  *  (`fromListing`): nothing older exists for an expression to read. */
-export function intrabarSeries(storeBars, code, sourceCode = LOWER_TF_SOURCE[String(code)], listedOn = null) {
+export function intrabarSeries(storeBars, code, sourceCode = lowerTfSourceOf(code), listedOn = null) {
   const codeMin = minutesOf(String(code))
   const srcMin = minutesOf(String(sourceCode))
   if (!codeMin || !srcMin || codeMin % srcMin !== 0) {
@@ -404,10 +417,11 @@ export function intrabarSeries(storeBars, code, sourceCode = LOWER_TF_SOURCE[Str
     bk.rows.push({ m, b })
   }
   const bars = []
+  const closes = []   // when each of `bars` ends: its length on, or the session's close
   const damage = []
   const sessions = new Map()
   const ymds = [...days.keys()].sort((a, b) => a - b)
-  if (!ymds.length) return { bars, sessions, damage, fromListing: false, step: codeMin }
+  if (!ymds.length) return { bars, closes, sessions, damage, fromListing: false, step: codeMin }
   // every TradingView session between the first and last supplied day, so a
   // session the store is missing entirely is a gap, not an absence
   const all = []
@@ -447,6 +461,7 @@ export function intrabarSeries(storeBars, code, sourceCode = LOWER_TF_SOURCE[Str
       }
       bars.push({ t: first.b.t - (first.m - start) * 60, o: first.b.o, h, l,
         c: rows[rows.length - 1].b.c, v, day: ymd })
+      closes.push(first.b.t + (end - first.m) * 60)
     }
     sessions.set(ymd, { complete, from, to: bars.length, close, begins })
   }
@@ -455,7 +470,7 @@ export function intrabarSeries(storeBars, code, sourceCode = LOWER_TF_SOURCE[Str
   // incomplete, and `intrabarGroups` withholds every chart bar whose expression
   // reaches back past position 0.
   while (damage.length && damage[0] === 0) damage.shift()
-  return { bars, sessions, damage, fromListing, step: codeMin }
+  return { bars, closes, sessions, damage, fromListing, step: codeMin }
 }
 
 /** The chart-period key a day belongs to on a `chartTf` chart. */
@@ -544,6 +559,19 @@ export function intrabarArrays(groups, column) {
   return groups.map((g) => (g ? g.map((j) => column[j]) : null))
 }
 
+/** ⭐⭐ ENGINE 153 — WHICH INTRABAR ONE VALUE IS READ FROM (`request.security` below the chart), per chart bar; -1: `na`. The last one inside
+ *  the chart bar, whatever the expression (`hist-check-567` A1-A5, A10: 694 of 694 bars), `gaps_on` too (A12). With look-ahead on, the
+ *  newest one that had opened when the chart bar did (A6-A9, `hist-check-570` A1): the first inside it, or the day before's last where
+ *  trading began late, so `na` on a listing day that opened at 13:00. */
+export function intrabarPicks(groups, bars, first) {
+  return Int32Array.from(groups, (g) => {
+    if (!g || !g.length) return -1
+    if (!first) return g[g.length - 1]
+    const p = etClockAt(bars[g[0]].t)
+    return p && p.h * 60 + p.min === SESSION_OPEN_MINUTE ? g[0] : g[0] - 1
+  })
+}
+
 /** ⭐⭐ (a)+(b) READ A LOWER TIMEFRAME: `tree` evaluated on the intraday series
  *  (its own scope, the lower code as its base) and mapped onto the chart bars.
  *  @returns {{column: Float64Array, unknown: Float64Array, arrays: Array,
@@ -575,7 +603,7 @@ export function readLowerTf({ tree, code, chartTf, chartBars, storeBars, sourceC
  *  chart bar beyond the capped depth is simply not covered, hence unknown. */
 export const BARS_ROUTE_MAX = 60000
 export function lowerTfFetchPlan(code, chartBars, reach = 0) {
-  const source = LOWER_TF_SOURCE[String(code)]
+  const source = lowerTfSourceOf(code)
   if (!source) return null
   const perSession = Math.ceil((16 * 60 - SESSION_OPEN_MINUTE) / Number(source))
   const perBucket = Number(code) / Number(source)
@@ -597,7 +625,7 @@ export function lowerTfFetchPlan(code, chartBars, reach = 0) {
 /** The codes a document's `ltf` nodes read, from the member door's stamp. */
 export function lowerTfCodesOf(def) {
   const stamped = def && def.meta && Array.isArray(def.meta.lowerTf) ? def.meta.lowerTf : []
-  return [...new Set(stamped.map((c) => String(c)).filter((c) => own(LOWER_TF_SOURCE, c)))]
+  return [...new Set(stamped.map((c) => String(c)).filter((c) => lowerTfSourceOf(c)))]
     .sort((a, b) => Number(a) - Number(b))
 }
 
@@ -666,6 +694,7 @@ function supplyOf(series, chartTf, list) {
   const memo = new WeakMap()
   return Object.freeze({
     bars: series.bars,
+    closes: series.closes,
     groups(chartBars, reach) {
       if (!Array.isArray(chartBars)) return []
       let byReach = memo.get(chartBars)
@@ -720,14 +749,14 @@ export function resolveLowerTf(def, ctx = {}, form = {}) {
     // from it). A supplier that holds a different window per code — the vendor
     // harness, which has only what TradingView was captured at — keys it
     // `code:<code>` and names the timeframe it holds (`sourceCode`).
-    const entry = have ? (have.get(`code:${code}`) || have.get(LOWER_TF_SOURCE[code])) : null
+    const entry = have ? (have.get(`code:${code}`) || have.get(lowerTfSourceOf(code))) : null
     const bars = entry && Array.isArray(entry.bars) ? entry.bars : null
     if (!bars || !bars.length) {
-      no(code, LOWER_TF_REFUSAL.NO_BARS, `this symbol's \`${LOWER_TF_SOURCE[code]}\`-minute bars are not in hand`
+      no(code, LOWER_TF_REFUSAL.NO_BARS, `this symbol's \`${lowerTfSourceOf(code)}\`-minute bars are not in hand`
         + (entry && entry.status ? ` (${entry.status})` : ''))
       continue
     }
-    const sourceCode = entry.sourceCode ? String(entry.sourceCode) : LOWER_TF_SOURCE[code]
+    const sourceCode = entry.sourceCode ? String(entry.sourceCode) : lowerTfSourceOf(code)
     let series
     try {
       series = seriesFor(bars, code, sourceCode, Number.isInteger(form.listedOn) ? form.listedOn : null)
@@ -752,7 +781,7 @@ export function lowerTfSignature(def, lowerTf) {
   const seen = new Set()
   const parts = []
   for (const code of codes) {
-    const src = LOWER_TF_SOURCE[code]
+    const src = lowerTfSourceOf(code)
     if (seen.has(src)) continue
     seen.add(src)
     const e = lowerTf && typeof lowerTf.get === 'function' ? lowerTf.get(src) : null

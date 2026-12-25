@@ -197,7 +197,13 @@ describe('W9-T13a pin before serve (D1)', () => {
     'strategy.netprofit_percent', 'strategy.grossprofit', 'strategy.grossloss', 'strategy.openprofit',
     'strategy.equity', 'strategy.closedtrades.profit',
     // W9-T5: the fee itself rests on the commission's rules too
-    'strategy.closedtrades.commission', 'strategy.opentrades.commission']
+    'strategy.closedtrades.commission', 'strategy.opentrades.commission',
+    // engine 153: the worst fall and best rise, the averages, what one trade made
+    'strategy.max_drawdown', 'strategy.max_drawdown_percent', 'strategy.max_runup', 'strategy.max_runup_percent', 'strategy.avg_trade',
+    'strategy.avg_winning_trade', 'strategy.avg_losing_trade', 'strategy.openprofit_percent', 'strategy.grossprofit_percent',
+    'strategy.grossloss_percent', 'strategy.margin_liquidation_price', 'strategy.closedtrades.profit_percent', 'strategy.opentrades.profit',
+    'strategy.opentrades.profit_percent', ...['closed', 'open'].flatMap((l) => ['max_drawdown', 'max_drawdown_percent', 'max_runup',
+      'max_runup_percent'].map((f) => `strategy.${l}trades.${f}`))]
   const TRADE_FN = (fn) => fn.includes('trades.')
   const NOT_NET = ['strategy.closedtrades', 'strategy.opentrades', 'strategy.position_size', 'strategy.initial_capital']
   const brokerWith = (isPinned) => {

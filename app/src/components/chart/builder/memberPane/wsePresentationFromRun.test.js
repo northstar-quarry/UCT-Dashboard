@@ -82,8 +82,9 @@ function bind(def, cols) {
     createSeriesMarkers: (_s, first) => { markerSets.push(first); return { setMarkers: (m) => markerSets.push(m) } },
   })
   const setData = fake.calls.filter((c) => c.method === 'setData').map((c) => c.args[0])
+  const glyphs = binder.bindings().flatMap((b) => (b.markerLayer ? b.markerLayer.glyphMarks : []))
   binder.teardown()
-  return { setData, markerSets }
+  return { setData, markerSets, glyphs }
 }
 const valuesAt = (pts) => pts.map((p) => (p && 'value' in p ? p.value : null))
 
@@ -133,9 +134,8 @@ describe('WS-E 1 — a runtime row written with `offset`', () => {
     expect(d.ok, d.reason).toBe(true)
     const plot = d.definition.plots.find((p) => p.label === 'm')
     expect(plot.displace).toBe(-2)
-    const { markerSets } = bind(d.definition, runDoc(d))
-    const last = markerSets[markerSets.length - 1]
-    expect(last.map((m) => m.time)).toEqual([10, 60, 110, 160, 210].map((i) => BARS[i - 2].t))
+    const { glyphs } = bind(d.definition, runDoc(d))
+    expect(glyphs.map((m) => m.time)).toEqual([10, 60, 110, 160, 210].map((i) => BARS[i - 2].t))
   })
 
   it('⭐ a name bound ONCE to an input expression resolves (wyckoff\'s `offsetVal = -pivotLen`)', () => {
@@ -154,17 +154,26 @@ describe('WS-E 1 — a runtime row written with `offset`', () => {
     expect((d.definition.inputs || []).map((i) => i.key)).not.toContain('offset')
   })
 
-  it('⛔ a RIGHTWARD offset stays withheld, by name', () => {
+  it('⭐ a RIGHTWARD offset is drawn later, the run\'s own column untouched (engine 152)', () => {
     flags()
     const d = door(`${H}${ACC}plot(acc, "acc", offset = 2)\n`)
-    expect(d.ok).toBe(false)
-    expect(d.runtimeDeclined.code).toBe('runtime:withheld-all')
-    expect(d.runtimeDeclined.why).toMatch(/2 bars to the RIGHT/)
+    expect(d.ok, d.reason).toBe(true)
+    expect(d.definition.plots.find((p) => p.label === 'acc').displace).toBe(2)
+    const v = valuesAt(bind(d.definition, runDoc(d)).setData.find((x) => x.length === N))
+    expect(v.slice(0, 2)).toEqual([null, null])
+    expect(v[10]).toBeCloseTo(accOf()[8], 6)
   })
 
-  it('⛔ an offset read through a REASSIGNED name stays withheld — its value is not known before the run', () => {
+  it('⭐ an offset read through a REASSIGNED name is the value the script leaves in it (engine 152: `settledLookOf`)', () => {
     flags()
     const d = door(`${H}k = 1\nk := 2\n${ACC}plot(acc, "acc", offset = -k)\n`)
+    expect(d.ok, d.reason).toBe(true)
+    expect(d.definition.plots.find((p) => p.label === 'acc').displace).toBe(-2)
+  })
+
+  it('⛔ one that differs from bar to bar stays withheld, by name', () => {
+    flags()
+    const d = door(`${H}${ACC}plot(acc, "acc", offset = close > open ? 1 : 2)\n`)
     expect(d.ok).toBe(false)
     expect(d.runtimeDeclined.why).toMatch(/not a whole number this door can read before the run/)
   })

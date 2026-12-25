@@ -112,7 +112,8 @@
      "shape": "triangleUp",
      "pineShape": "shape.triangleup",
      "position": "belowBar",
-     "positionApprox": true
+     "positionApprox": true,
+     "pine": "auto"
     },
     "forward": 0
    },

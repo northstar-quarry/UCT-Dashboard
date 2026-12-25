@@ -36,7 +36,7 @@ const FILL_COLOUR = { 1: '#3BB3E4', 2: '#3BB3E4', 3: '#3BB3E4', 4: '#2196F3', 5:
 const FILL_PAINTS = new Set(['color', 'top_value', 'bottom_value', 'top_color', 'bottom_color'])
 const FIELDS = new Set(['second', 'weekofyear'])
 const DAYS = new Set(['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'])
-const WORDS = new Set([...Object.keys(V4_CALLS), ...Object.keys(PARAMS), ...FIELDS, ...DAYS, 'offset', 'color', 'interval', 'fill'])
+const WORDS = new Set([...Object.keys(V4_CALLS), ...Object.keys(PARAMS), ...FIELDS, ...DAYS, 'offset', 'color', 'interval', 'isdwm', 'fill'])
 
 /** The arguments of the call whose `(` is at `at`: `{close, args: [[from, to), …]}`, or null when it does not close. */
 function argsOf(toks, at) {
@@ -230,6 +230,8 @@ function respelled(written, version, v1Declared) {
       if (FIELDS.has(t.value) && !own.has('time')) put.set(k, [t, as(t, '('), as(t, 'time', 'ident'), ...pastAt(k + 1), as(t, ')')])
       else if (DAYS.has(t.value) && v <= 3) put.set(k, [as(t, `dayofweek.${t.value}`, 'ident')])
       else if (t.value === 'interval' && v <= 3) put.set(k, [as(t, 'timeframe.multiplier', 'ident')])
+      // (engine 154: `hist-check-628` a1)
+      else if (t.value === 'isdwm' && v <= 3) put.set(k, [as(t, 'timeframe.isdwm', 'ident')])
       else return
       any = true
       return

@@ -114,10 +114,10 @@
       "id": "LTC13",
       "mutant": "1 and 30 are served with the gate",
       "file": "app/src/components/chart/engine/lowerTfServing.js",
-      "from": "if (c !== '5') return 'they have not been compared with TradingView\\'s on enough symbols'",
-      "to": "if (c !== '5') return null",
+      "from": "if (!/^[0-9]*[05]$/.test(c)) return 'they have not been compared with TradingView\\'s on enough symbols'",
+      "to": "if (!/^[0-9]*[05]$/.test(c)) return null",
       "rail": "cd app && npx vitest run src/components/chart/engine/lowerTfClosesOnly.test.js",
-      "expectRed": "1 and 30 stay refused whatever is switched on"
+      "expectRed": "1 stays refused whatever is switched on"
     },
     {
       "id": "LTC14",

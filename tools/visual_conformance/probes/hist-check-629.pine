@@ -1,0 +1,14 @@
+//@version=3
+study("Hist Check 629", overlay=false)
+// candles drawn by a script (version 3)
+o = ema(open, 5)
+h = ema(high, 5)
+l = ema(low, 5)
+c = ema(close, 5)
+p = c > o ? green : red
+plotcandle(o, h, l, c, title="a", color=p)
+plotcandle(o + 100, h + 100, l + 100, c + 100, title="b")
+plotcandle(o + 200, h + 200, l + 200, c + 200, title="c", color=color(blue, 60))
+plotcandle(o + 300, h + 300, l + 300, c + 300, title="d", color=c > c[1] ? #26a69a : na)
+plotbar(o + 400, h + 400, l + 400, c + 400, title="e", color=p)
+plotcandle(o + 500, h + 500, l + 500, c + 500, title="f", color=p, wickcolor=black)

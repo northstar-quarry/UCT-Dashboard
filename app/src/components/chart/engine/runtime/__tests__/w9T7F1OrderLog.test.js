@@ -175,7 +175,7 @@ describe('W9-T7-F1 exits TradingView names itself: no stated id, refused by name
     expect(rec.trades[0].exitId).toBe(null)
   })
 
-  it('a reversal: the reversing ENTRY closed the trade; its id is stated only as an entry id', () => {
+  it('a reversal: the reversing ENTRY closed the trade; its id and its comment are the exit\'s (hist-check-535)', () => {
     const SRC = `${V5}if bar_index == 1\n    strategy.entry("L", strategy.long, qty = 1)\nif bar_index == 4\n`
       + '    strategy.entry("S", strategy.short, qty = 1, comment = "flip")\n'
     const { rec } = served(`${SRC}plot(strategy.position_size)\n`)
@@ -184,11 +184,9 @@ describe('W9-T7-F1 exits TradingView names itself: no stated id, refused by name
       [2, 'entry', 'S', 'filled', null, [2], [1]],
     ])
     expect(rec.trades.map((t) => t.exitId)).toEqual([null, null])
-    // the reversing entry CARRIES A COMMENT ("flip"): the captures witness only an entry placed without one
-    // (value read-backs 2026-11-15), so both reads still stop by name, on the row that would settle it (W9-V1)
-    refusedAt(`${SRC}plot(strategy.closedtrades > 0 ? (strategy.closedtrades.exit_id(0) == "" ? 1 : 0) : -1)\n`, 'W9-V1')
-    const err = refusedAt(`${SRC}plot(strategy.closedtrades > 0 ? (strategy.closedtrades.exit_comment(0) == "" ? 1 : 0) : -1)\n`, 'W9-V1')
-    expect(err.message).toMatch(/reversing entry/)
+    for (const read of ['exit_id(0) == "S"', 'exit_comment(0) == "flip"']) {
+      expect(served(`${SRC}plot(strategy.closedtrades > 0 ? (strategy.closedtrades.${read} ? 1 : 0) : -1)\n`).cols[0][6]).toBe(1)
+    }
   })
 
   it('⛔ CONTROL — strategy.order closing a trade: R6 states its id as the exit id, so it is served', () => {
@@ -208,10 +206,10 @@ describe('W9-T7-F1 comments: a literal is kept; none, or a computed one, is neve
   const ENTER = (c) => `${V5}if bar_index == 1\n    strategy.entry("L", strategy.long, qty = 1${c})\n`
   const READ = 'plot(strategy.opentrades > 0 ? (strategy.opentrades.entry_comment(0) == "x" ? 1 : 0) : -1)\n'
 
-  it('no comment: the row says none; reading it refuses W9-V1 (na or an empty text is not stated)', () => {
+  it('no comment: the row says none; read back, it is the order\'s id (hist-check-535)', () => {
     expect(served(`${ENTER('')}plot(strategy.position_size)\n`).rec.orders[0].comment).toBe(null)
     expect(served(`${ENTER(', comment = ""')}plot(strategy.position_size)\n`).rec.orders[0].comment).toBe(null)
-    refusedAt(`${ENTER('')}${READ}`, 'W9-V1')
+    expect(served(`${ENTER('')}${READ.replace(/"[^"]*"/, '"L"')}`).cols[0].slice(1, 4)).toEqual([-1, 1, 1])
   })
 
   it('⛔ CONTROL — a literal comment is read back', () => {
@@ -362,16 +360,14 @@ describe('W9-T7-F1 the report\'s trade list reads each fill\'s signal off the sa
   const report = (src) => strategyReportOf(served(src).rec, { isPinned: ALL })
   const sig = (s) => (s === null ? null : s.status === 'served' ? s.value : [s.guard, s.row])
 
-  it('an exit command\'s id, a comment over an id, and a close TradingView names itself', () => {
+  it('an exit command\'s id, a comment over an id, and the name TradingView gives a close itself', () => {
     const rep = report(`${V5}if bar_index == 1\n    strategy.entry("L", strategy.long, qty = 1, comment = "go")\n`
       + '    strategy.exit("x", "L", profit = 300)\nif bar_index == 5\n    strategy.entry("M", strategy.long, qty = 1)\n'
       + 'if bar_index == 7\n    strategy.close("M")\nplot(strategy.position_size)\n')
     expect(rep.trades.rows.map((r) => [r.n, sig(r.entrySignal), sig(r.exitSignal)])).toEqual([
       [1, 'go', 'x'],
-      [2, 'M', [REPORT_UNSTATED_GUARD, 'W9-V1']],
+      [2, 'M', 'Close entry(s) order M'], // the text the tester lists (hist-check-549)
     ])
-    expect(rep.trades.rows[1].exitSignal.sentence).toBe("Trade 2's exit signal is not shown: TradingView names this kind of "
-      + 'exit itself, and that name has not yet been checked against TradingView.')
   })
 
   it('a computed comment: unrecorded, never guessed; an open trade has no exit signal', () => {
@@ -390,7 +386,7 @@ describe('W9-T7-F1 a text read is TEXT to the front end', () => {
   })
 })
 
-describe('W9-T7-F1 r1 (review N1, one fact two answers): a reversed trade\'s exit label refuses on EVERY surface', () => {
+describe('W9-T7-F1 r1 (review N1, one fact two answers): a reversed trade\'s exit label is the same on EVERY surface', () => {
   const REV = `${V5}if bar_index == 1\n    strategy.entry("L", strategy.long, qty = 1)\nif bar_index == 4\n`
     + '    strategy.entry("S", strategy.short, qty = 1, comment = "flip")\n'
   const READ = 'plot(strategy.closedtrades > 0 ? (strategy.closedtrades.exit_comment(0) == "flip" ? 1 : 0) : -1)\n'
@@ -399,13 +395,12 @@ describe('W9-T7-F1 r1 (review N1, one fact two answers): a reversed trade\'s exi
     return { rec, report: strategyReportOf(rec, { isPinned: ALL }), markers: tradeMarkersOf(rec, { isPinned: ALL }) }
   }
 
-  it('exit_comment refuses W9-V1; the report\'s exit signal refuses W9-V1; the marker is ONE entry order (MK-LOOK)', () => {
-    const err = refusedAt(`${REV}${READ}`, 'W9-V1')
-    expect(err.message).toMatch(/reversing entry/)
+  it('exit_comment and the report\'s exit signal are the reversing entry\'s comment; the marker is ONE entry order (MK-LOOK)', () => {
+    expect(served(`${REV}${READ}`).cols[0][6]).toBe(1)
     const { report, markers } = surfaces(REV)
-    const x = report.trades.rows[0].exitSignal
-    expect([x.status, x.guard, x.row]).toEqual(['refused', REPORT_UNSTATED_GUARD, 'W9-V1'])
-    expect(x.sentence).not.toMatch(/flip/)
+    expect(report.trades.rows[0].exitSignal).toEqual({ status: 'served', value: 'flip' })
+    // with no comment, its id: what the tester lists (`S` closes `L2`, hist-check-534)
+    expect(surfaces(REV.replace(', comment = "flip"', '')).report.trades.rows[0].exitSignal).toEqual({ status: 'served', value: 'S' })
     // the reversing entry's OWN entry signal is its comment (stated)
     expect(report.trades.rows[1].entrySignal).toEqual({ status: 'served', value: 'flip' })
     // ⭐ MK-LOOK (engine 105): the MARKER is not the trade's exit label. TradingView draws a reversal as ONE entry order

@@ -229,7 +229,8 @@ SYMBOL_TICK_SIZE = {
 #: The six listing fields a US listing answers, ONLY for an exchange whose
 #: ``symbolScope.json::listing_fields`` entry names witnesses (C29, 2026-09-30).
 #: Mirrors ``bind.js::SYMBOL_LISTING_FIELDS``.
-LISTING_FIELD_NAMES = ("root", "basecurrency", "currency", "timezone", "session", "pointvalue")
+LISTING_FIELD_NAMES = ("root", "basecurrency", "currency", "timezone", "session", "pointvalue",
+                       "pricescale", "minmove", "volumetype", "country")
 SYMBOL_LISTING_FIELDS = {
     k: dict(v.get("fields") or {})
     for k, v in (_SYMBOL_SCOPE.get("listing_fields") or {}).items()
@@ -386,6 +387,12 @@ def symbol_constants(symbol=None) -> dict:
                                  SYMBOL_INSTRUMENT_TYPE)
 
 
+def is_nasdaq_warrant(stored: str, ticker: str) -> bool:
+    """Engine 152: a Nasdaq warrant (a fifth letter, W) trades in 0.0001, measured on DFLIW and GRRRW
+    (bind.js ``isNasdaqWarrant``, which carries the captures)."""
+    return stored.startswith("NASDAQ") and re.fullmatch(r"[A-Z]{4}W", ticker) is not None
+
+
 def symbol_constants_with(confirmed, symbol=None, ticks=None, listing=None, min_contracts=None,
                           classification=None, instrument_types=None) -> dict:
     """``symbol_constants`` with the witness map handed in.
@@ -416,7 +423,7 @@ def symbol_constants_with(confirmed, symbol=None, ticks=None, listing=None, min_
     # independently of ``confirmed`` and an exchange absent from it leaves
     # ``syminfo.mintick`` unsettled -- refused by name, never defaulted.
     if stored and ticks and stored in ticks:
-        out["syminfo.mintick"] = ticks[stored]
+        out["syminfo.mintick"] = "0.0001" if is_nasdaq_warrant(stored, ticker) else ticks[stored]
     # C29 -- the listing fields, on their own witness table (bind.js twin).
     if stored and listing and stored in listing:
         row = listing[stored] or {}
@@ -427,11 +434,13 @@ def symbol_constants_with(confirmed, symbol=None, ticks=None, listing=None, min_
             if name == "root":
                 if v == "=ticker":
                     out["syminfo.root"] = ticker
-            elif name == "pointvalue":
+            elif name in ("pointvalue", "pricescale", "minmove"):
                 if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
-                    out["syminfo.pointvalue"] = str(int(v)) if float(v).is_integer() else repr(float(v))
+                    out["syminfo." + name] = str(int(v)) if float(v).is_integer() else repr(float(v))
             elif isinstance(v, str):
                 out["syminfo." + name] = v
+    if "syminfo.pricescale" in out and is_nasdaq_warrant(stored, ticker):
+        out["syminfo.pricescale"] = "10000"
     # W9-T4-F1 -- the minimum contract, on its own witness table (bind.js twin); no row, no value.
     if stored and min_contracts and stored in min_contracts:
         out["syminfo.mincontract"] = min_contracts[stored]

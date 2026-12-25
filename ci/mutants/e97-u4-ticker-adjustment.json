@@ -32,8 +32,8 @@
    "id": "U4-A4",
    "mutant": "ticker.modify(t, adjustment = adjustment.splits) refused again (any second argument refuses)",
    "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "    if (!given || !given.tickerid || given.backadjustment || given.settlement_as_close) return null",
-   "to": "    if (!given || !given.tickerid || Object.keys(given).length !== 1) return null",
+   "from": "if (!given || !given.tickerid || given.backadjustment || (given.settlement_as_close && !SETTLEMENT_WORDS.has(this.builtinNameThrough(given.settlement_as_close)))) return null",
+   "to": "if (!given || !given.tickerid || Object.keys(given).length !== 1) return null",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.tickerAdjustment.test.js",
    "expectRed": "ticker.modify, named"
   },

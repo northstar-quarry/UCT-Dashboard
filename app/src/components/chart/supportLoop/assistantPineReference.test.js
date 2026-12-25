@@ -789,10 +789,12 @@ describe('assistantPineReference.json is the current build\'s answer', () => {
   it('a pitfall stands only while the engine still does not draw it', () => {
     const ref = build()
     expect(ref.pitfalls.map((p) => p.id)).toEqual(Object.keys(PITFALL_PROBES).sort())
-    // today this one stands: a candle that writes one of its three colours is withheld.
+    // today this one stands: lines and labels beside plots.
     // (Named, not the whole list: a probe added for a shape the engine will withhold LATER stands the day it does.)
     const standing = ref.pitfalls.filter((p) => p.standing).map((p) => p.id)
-    expect(standing).toContain('candle-one-colour')
+    expect(standing).toContain('drawings-beside-plain-plots')
+    // ⭐ engine 152: a candle that writes one of its three colours is drawn, the others in TradingView's defaults (`hist-check-474`, `-479`)
+    expect(standing).not.toContain('candle-one-colour')
     // ⭐ engine 129: a band between two untitled plots is drawn by the run (`runFills.js`), so its pitfall no longer stands
     expect(standing).not.toContain('untitled-fill-anchor')
     // ⭐ e96 (HLINE_DEFAULTS[3|4|5], Q-HLINE-3 witnessed by #2596's vw-hline-defaults-v{3,4,5}): the v5 `hline` probe
@@ -825,7 +827,7 @@ describe('assistantPineReference.json is the current build\'s answer', () => {
   it('names the engine refuses are listed apart, never among what is served', () => {
     const ref = build()
     // syminfo-type (feat/time-session-iana-zone): syminfo.type is served by witnessed class now; description stays refused
-    // RULING-ISNEW-CLOSED (2026-12-11): barstate.isnew is a column now (history 1, newest blank)
+    // RULING-ISNEW-CLOSED (2026-12-11): barstate.isnew is a column now
     expect(ref.refusedNames).toEqual(expect.arrayContaining(['syminfo.description']))
     expect(ref.refusedNames).not.toContain('barstate.isnew')
     expect(ref.barstate).toContain('barstate.isnew')

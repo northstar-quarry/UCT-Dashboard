@@ -1,0 +1,34 @@
+//@version=5
+indicator("Hist Check 452")
+type P
+    float x
+    float y
+q(a, b, c) => a + b * 2 + c * 3
+method q(P this, bool up) => up ? this.x : this.y
+method go(P self, float d) => self.x * 10 + d
+method go(P[] self, float d = 1) => self.last().go(d) + 1000
+method size2(float[] self) => self.size() * 10
+method size2(string[] self) => self.size() * 100
+r(float a, float b) => a - b
+method r(P self, float k) => self.x * k
+var P p = P.new(1, 2)
+p.x := close
+p.y := open
+var P[] ps = array.new<P>()
+ps.push(P.new(high, low))
+var float[] fs = array.new_float()
+var string[] ss = array.new_string()
+if bar_index % 3 == 0
+    fs.push(close)
+    ss.push("a")
+plot(q(close, open, 1), "A")
+plot(p.q(close > open), "B")
+plot(q(p, false), "C")
+plot(p.go(5), "D")
+plot(ps.go(), "E")
+plot(go(ps, 7), "F")
+plot(fs.size2(), "G")
+plot(ss.size2(), "H")
+plot(r(close, open), "I")
+plot(p.r(3), "J")
+plot(q(p.q(true), p.go(1), ps.go(2)), "K")
