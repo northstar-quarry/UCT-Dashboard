@@ -8,15 +8,15 @@ import { pageSection } from '../lib/shortcutPage'
 describe('ShortcutCheatSheet', () => {
   it('renders nothing when closed', () => {
     render(<ShortcutCheatSheet open={false} onClose={vi.fn()} />)
-    expect(screen.queryByText('Keyboard Shortcuts')).not.toBeInTheDocument()
+    expect(screen.queryByText('Keyboard shortcuts')).not.toBeInTheDocument()
   })
 
   it('renders title + the grouped sections when open', () => {
     render(<ShortcutCheatSheet open onClose={vi.fn()} />)
-    expect(screen.getByText('Keyboard Shortcuts')).toBeInTheDocument()
+    expect(screen.getByText('Keyboard shortcuts')).toBeInTheDocument()
     expect(screen.getByText('Navigation')).toBeInTheDocument()
     expect(screen.getByText('General')).toBeInTheDocument()
-    expect(screen.getByText('Open Positions')).toBeInTheDocument()
+    expect(screen.getByText('Open positions')).toBeInTheDocument()
     expect(screen.getByText('Trade Journal')).toBeInTheDocument()
   })
 
@@ -24,8 +24,8 @@ describe('ShortcutCheatSheet', () => {
     render(<ShortcutCheatSheet open onClose={vi.fn()} />)
     for (const label of [
       'Go to Today',
-      'Go to Open Positions',
-      'Go to Closed Trades',
+      'Go to open positions',
+      'Go to closed trades',
       'Go to Calendar',
       'Go to Notebook',
       'Go to Insights',
@@ -40,8 +40,8 @@ describe('ShortcutCheatSheet', () => {
   it('lists the cheat-sheet toggle + the in-tab actions', () => {
     render(<ShortcutCheatSheet open onClose={vi.fn()} />)
     expect(screen.getByText('Show this cheat sheet')).toBeInTheDocument()
-    expect(screen.getByText('Add Position')).toBeInTheDocument()
-    expect(screen.getByText('Add Trade')).toBeInTheDocument()
+    expect(screen.getByText('Add position')).toBeInTheDocument()
+    expect(screen.getByText('Add trade')).toBeInTheDocument()
   })
 
   it('Wave B: documents the Notebook section (command palette + find-in-note)', () => {
@@ -108,7 +108,7 @@ describe('ShortcutCheatSheet — keyboard (A2R-04)', () => {
     render(<Page />)
     screen.getByRole('button', { name: 'Open shortcuts' }).focus()
     await user.keyboard('{Enter}')
-    const dialog = await screen.findByRole('dialog', { name: 'Keyboard Shortcuts' })
+    const dialog = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' })))
     expect(dialog.contains(document.activeElement)).toBe(true)
   })
@@ -118,7 +118,7 @@ describe('ShortcutCheatSheet — keyboard (A2R-04)', () => {
     render(<Page />)
     screen.getByRole('button', { name: 'Open shortcuts' }).focus()
     await user.keyboard('{Enter}')
-    await screen.findByRole('dialog', { name: 'Keyboard Shortcuts' })
+    await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })
     const closeBtn = screen.getByRole('button', { name: 'Close' })
     await waitFor(() => expect(document.activeElement).toBe(closeBtn))
     for (let i = 0; i < 3; i += 1) {
@@ -137,7 +137,7 @@ describe('ShortcutCheatSheet — keyboard (A2R-04)', () => {
     const opener = screen.getByRole('button', { name: 'Open shortcuts' })
     opener.focus()
     await user.keyboard('{Enter}')
-    await screen.findByRole('dialog', { name: 'Keyboard Shortcuts' })
+    await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await waitFor(() => expect(document.activeElement).toBe(opener))
@@ -148,7 +148,7 @@ describe('ShortcutCheatSheet — keyboard (A2R-04)', () => {
     render(<Page />)
     const opener = screen.getByRole('button', { name: 'Open shortcuts' })
     await user.click(opener)
-    await screen.findByRole('dialog', { name: 'Keyboard Shortcuts' })
+    await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })
     await user.click(screen.getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await waitFor(() => expect(document.activeElement).toBe(opener))
@@ -267,20 +267,20 @@ describe('ShortcutCheatSheet: this page first (S14)', () => {
 
   it('no page: the standing order', () => {
     render(<ShortcutCheatSheet open onClose={vi.fn()} />)
-    expect(headings()).toEqual(['Navigation', 'General', 'Open Positions', 'Trade Journal', 'Notebook'])
+    expect(headings()).toEqual(['Navigation', 'General', 'Open positions', 'Trade Journal', 'Notebook'])
   })
 
   it.each([
     ['/journal/notebook', '', 'Notebook'],
     ['/journal/notebook', '?note=n1', 'Notebook'],
-    ['/journal/trades', '', 'Open Positions'],
+    ['/journal/trades', '', 'Open positions'],
     ['/journal/trades', '?seg=closed', 'Trade Journal'],
     ['/journal/calendar', '', 'Navigation'],
   ])('%s%s puts %s first, and every section is still there', (path, search, first) => {
     render(<ShortcutCheatSheet open onClose={vi.fn()} page={pageSection(path, search)} />)
     const h = headings()
     expect(h[0]).toBe(first)
-    expect([...h].sort()).toEqual(['General', 'Navigation', 'Notebook', 'Open Positions', 'Trade Journal'])
+    expect([...h].sort()).toEqual(['General', 'Navigation', 'Notebook', 'Open positions', 'Trade Journal'])
   })
 
   it('the Notebook chords use this platform\'s modifier (Ctrl on Windows, never a Mac symbol)', () => {

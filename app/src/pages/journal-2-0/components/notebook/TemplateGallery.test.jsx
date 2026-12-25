@@ -205,7 +205,7 @@ describe('browse', () => {
     expect(within(sheet).getByText('Is the base at least five weeks long?')).toBeInTheDocument()
     await user.click(within(sheet).getByRole('button', { name: 'Use' }))
     const used = contractBody('template-gallery.use')
-    expect(used.properties).toEqual({ added: ['Setup'], existing: ['Thesis Status'], skipped: [] })
+    expect(used.properties).toEqual({ added: ['Setup'], existing: ['Thesis status'], skipped: [] })
     expect(await screen.findByText(/Added “Breakout checklist” to Your templates\. New properties: Setup\./)).toBeInTheDocument()
     expect(sentTo(`/api/j2/template-gallery/${ALICE.id}/use`, 'POST')).toHaveLength(1)
     expect(sentTo(`/api/j2/template-gallery/${ALICE.id}`, 'GET')).toHaveLength(1)   // the preview read the full template

@@ -34,6 +34,7 @@ from api.services import code_paste, cookbook
 from api.services import js_examples
 from api.services import door_repair_log, door_self_verify
 from api.services import door_followup_kept                  # (2026-12-22) an add-or-show follow-up keeps the rest's results
+from api.services import door_edit_propagation               # (2026-12-22) a rule over all the lines reaches an added one
 from api.services import door_reply_facts                    # (2026-12-22) the door's own lines, true and in plain words
 from api.services import ask_parts, kept_build
 from api.services import door_table_blanks
@@ -2616,6 +2617,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         picture_fit: Dict[str, Any] = {}   # (2026-12-22) the turn's one fit to the picture (`door_picture_fit`)
         spec_tried = None       # ⭐⭐ (2026-12-10, DOOR_SPEC=check) the original's run, while a spec repair is judged
         kept_tried = False      # (2026-12-22) has the kept-parts repair been sent (`door_followup_kept`)?
+        propagation_tried = False   # (2026-12-22) has the added-line repair been sent (`door_edit_propagation`)?
 
         # ⭐⭐ (2026-12-21) the member's earlier words: a number they named for a level lives there on a follow-up
         asked_before = [t["text"] for t in (turns or []) if isinstance(t, Mapping) and t.get("role") == "member"
@@ -2660,10 +2662,18 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             name = re.sub(r"\s+", " ", name).strip()[:NAME_MAX_CHARS] if isinstance(name, str) else ""
             # ⭐⭐ (2026-12-06, Deepvue h2h item 6) the title follows the edit: a moved setting, or a changed set of lines
             from api.services import reply_claims
+            written = source
             if prior:
                 source, name = reply_claims.synced_title_js(prior.get("source"), prior.get("name"), source, name,
                                                             message=message, earlier=asked_before, trace=trace["js"])
                 name = name[:NAME_MAX_CHARS]
+            # ⭐⭐ (2026-12-22, set n N070: "the indicator is now called MA Cross" under a legend reading another name) ONE
+            # NAME: the tool's name (the legend, the settings panel) and the program's own are made the same
+            # (`door_one_name`; DOOR_ONE_NAME=off: as written)
+            from api.services import door_one_name   # noqa: PLC0415 -- read where it is used
+            source, name, one_name = door_one_name.one(prior, written, source, name, NAME_MAX_CHARS)
+            if one_name:
+                trace["js"]["one_name"] = one_name
             # ⭐⭐ (frontier F040) a reply the DOOR writes says what the program draws (never a bare canned line); the
             # build's estimates and what it does not do follow it like any reply's (`with_not_built`)
             # ⭐⭐ (2026-12-07, empty-reply class) ONE cheap reply-only call while the turn has room (`script_reply`);
@@ -2764,6 +2774,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["kept_said"] = True
                 said = f"{said} {moved}".strip()
             said = door_table_blanks.said_with(said, getattr(verdict, "record", None))   # (2026-12-22) still mostly n/a
+            # (2026-12-22, class 7) a rule over every earlier line still leaves out the line this edit added: said
+            # plainly, unless the reply already says the rule was kept (`door_edit_propagation`)
+            unreached = door_edit_propagation.findings((prior or {}).get("source"), source, message) if prior else []
+            left = door_edit_propagation.member_line(unreached)
+            if left and left not in said and not door_edit_propagation.reply_says(said, unreached):
+                trace["js"]["edit_unpropagated_said"] = True
+                said = f"{said} {left}".strip()
             # ⭐⭐ (2026-12-21) the build that ships still differs from the member's picture: said, plainly
             pdiffs = (door_picture_facts.differences(answer, source, declared_outputs(source), verdict, chart,
                                                      message=message) if picture else [])
@@ -2794,6 +2811,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["said_once"] = True
                 said = once
             trace["js"]["chars"] = len(source)
+            from api.services import door_crowded_marks   # noqa: PLC0415 -- (2026-12-23) shading on most bars: repaired or said
+            door_crowded_marks.tag(trace["js"], verdict)
             facts = door_self_verify.public_facts(verdict)
             parts = picture_parts.parts_of(answer) if picture else []
             from api.services import door_deferred_parts   # noqa: PLC0415 -- (2026-12-22) a list entry the build has
@@ -3083,6 +3102,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if stale:
                     note = stale_names_note(stale)
                     trace["js"]["stale_names"] = stale
+                # (2026-12-24) a name still naming the fixed thing the edit made a setting (`door_literal_names`)
+                from api.services import door_literal_names
+                named = [] if note else door_literal_names.found(prior.get("source"), source, message, asked_before)
+                if named:
+                    note = door_literal_names.note(named)
+                    trace["js"]["literal_names"] = [f["word"] for f in named]
                 # ⭐⭐ (2026-12-21, rig grades "edit side effects") a kept part whose declared look or bounds moved with no
                 # word of the member's asking for it is named in the same note (`edit_keeps_rest`); never after one of
                 # UCT's own checks sent the program back, whose repair may be the change
@@ -3096,6 +3121,21 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     fallback = (answer, reply, source)
                     trace["js"]["rewrite_repaired"] = True
                     messages = _with_repair(messages, tool_use_id, answer, note)
+                    continue
+            # (2026-12-22, logic-misreads class 7) A RULE OVER EVERY EARLIER LINE THAT LEAVES OUT THE LINE THIS EDIT ADDED
+            # (`door_edit_propagation`): ONE repair whenever a repair call fits the turn; this program is the fallback, and
+            # a program that ships with the rule still short says so (`ship`)
+            if problem is None and prior and (propagation_tried or fallback is None):
+                unreached = door_edit_propagation.findings(prior.get("source"), source, message)
+                if propagation_tried and not unreached and not trace["js"].get("edit_propagated"):
+                    trace["js"]["edit_propagated"] = True
+                if (unreached and not propagation_tried and extra_state["attempts"] < MAX_CALLS
+                        and dconv.another_call_fits("js_repair")):
+                    propagation_tried = True
+                    fallback = (answer, reply, source)
+                    trace["js"]["edit_unpropagated"] = [f["key"] for f in unreached]
+                    messages = _with_repair(messages, tool_use_id, answer,
+                                            carried(answer, door_edit_propagation.repair_note(unreached)))
                     continue
             # ⭐⭐ (2026-12-03 regression re-check, T042) a flag the program tests but never sets: a HINT, sent back once
             # while a call is left; the program as written is kept as the fallback (a repair that breaks or declines
@@ -3274,6 +3314,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         trace["js"]["spec_repair"] = "tried"
                         messages = _with_repair(messages, tool_use_id, answer, door_check.repair_note(found))
                         continue
+                # (2026-12-23) a repair of an unasked shade that no longer shows its state on the bars of its runs is not
+                # shipped: the draft is, with its line said (`door_crowded_marks.keep_draft`)
+                from api.services import door_crowded_marks   # noqa: PLC0415
+                if (verify_repaired and fallback is not None
+                        and door_crowded_marks.keep_draft(verified(fallback[2]), verdict)):
+                    trace["js"]["crowded_marks_lost"] = True
+                    return ship(*fallback)
                 # ⭐⭐ (2026-12-21, rig P5744n rep 2, ask N041: a draft that marked every day over the member's own level
                 # was sent back and came back as a crossing that never fired, which shipped) A SELF-CHECK REPAIR THAT
                 # COMES BACK WORSE BY THE CHECK'S OWN FINDINGS IS NOT SHIPPED: the draft is, with its own honest line

@@ -20,13 +20,13 @@ import { useReloadHold, useFieldsSaved } from '../../../../lib/useReloadHold'
 const AUTOSAVE_DEBOUNCE_MS = 1500
 
 const SECTIONS = [
-  { key: 'prepNotes', label: 'Pre-market Prep', icon: 'document',
+  { key: 'prepNotes', label: 'Pre-market prep', icon: 'document',
     placeholder: "Watchlist, catalysts, key levels, plan for the day…" },
-  { key: 'midDayNotes', label: 'Mid-day Review', icon: 'search',
+  { key: 'midDayNotes', label: 'Mid-day review', icon: 'search',
     placeholder: "How's the plan going? Deviations? Emotional state?" },
-  { key: 'recapNotes', label: 'Post-market Recap', icon: 'breadth',
+  { key: 'recapNotes', label: 'Post-market recap', icon: 'breadth',
     placeholder: "What worked? What didn't? Carries over to tomorrow?" },
-  { key: 'notes', label: 'General Notes', icon: 'edit',
+  { key: 'notes', label: 'General notes', icon: 'edit',
     placeholder: "Anything else?" },
 ]
 

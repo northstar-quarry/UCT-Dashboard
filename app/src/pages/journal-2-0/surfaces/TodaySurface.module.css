@@ -42,7 +42,7 @@
   font-weight: 600;
   cursor: pointer;
 }
-.customizeBtn:hover { border-color: var(--accent); color: var(--text-bright); }
+.customizeBtn:hover { border-color: var(--border-accent); color: var(--text-bright); }
 @media (max-width: 1024px) {
   .customizeBtn { min-height: var(--tap-min); }
 }
@@ -60,8 +60,6 @@
 .cardEyebrow {
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
   color: var(--text-muted);
   margin-bottom: 4px;
 }
@@ -165,19 +163,19 @@
 }
 
 .checkBtn:hover {
-  border-color: var(--ut-gold);
-  color: var(--ut-gold);
+  border-color: var(--border-accent);
+  color: var(--text-bright);
 }
 
 .checkBtnPrimary {
-  background: var(--ut-gold-dim, rgba(220, 187, 94, 0.12));
-  border: 1px solid var(--ut-gold-glow, rgba(220, 187, 94, 0.5));
-  color: var(--ut-gold, #dcbb5e);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  border: 1px solid transparent;
+  color: var(--text-bright);
 }
 
 .checkBtnPrimary:hover:not(:disabled) {
-  background: var(--ut-gold-glow, rgba(220, 187, 94, 0.2));
-  border-color: var(--ut-gold, #dcbb5e);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  border-color: var(--border-accent);
 }
 
 .checkBtnPrimary:disabled {
@@ -218,8 +216,8 @@
   height: 40px;
   margin-bottom: 4px;
   border-radius: 10px;
-  background: var(--ut-gold-dim, rgba(220, 187, 94, 0.12));
-  border: 1px solid var(--ut-gold-glow, rgba(220, 187, 94, 0.35));
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  border: 1px solid var(--border-accent);
 }
 
 .pathHead {
@@ -259,19 +257,19 @@
 }
 
 .pathBtn:hover {
-  border-color: var(--ut-gold, #dcbb5e);
-  color: var(--ut-gold, #dcbb5e);
+  border-color: var(--border-accent);
+  color: var(--text-bright);
 }
 
 .pathBtnPrimary {
-  background: var(--ut-gold-dim, rgba(220, 187, 94, 0.14));
-  border: 1px solid var(--ut-gold-glow, rgba(220, 187, 94, 0.5));
-  color: var(--ut-gold, #dcbb5e);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  border: 1px solid transparent;
+  color: var(--text-bright);
 }
 
 .pathBtnPrimary:hover {
-  background: var(--ut-gold-glow, rgba(220, 187, 94, 0.22));
-  border-color: var(--ut-gold, #dcbb5e);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  border-color: var(--border-accent);
 }
 
 /* ── premarket readiness ───────────────────────────────────────────────────── */
@@ -368,12 +366,12 @@
 
 .regimePill {
   padding: 3px 10px;
-  background: var(--ut-gold-dim, rgba(220, 187, 94, 0.12));
-  border: 1px solid var(--ut-gold-glow, rgba(220, 187, 94, 0.4));
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  border: 1px solid var(--border-accent);
   border-radius: var(--radius-pill);
   font-size: 12px;
   font-weight: 600;
-  color: var(--ut-gold, #dcbb5e);
+  color: var(--text-bright);
 }
 
 .selectAcctNote {

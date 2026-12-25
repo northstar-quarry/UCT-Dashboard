@@ -190,6 +190,32 @@ def test_a_first_open_parses_no_whole_file(monkeypatch, clock):
         assert cm.bars_ok(PAIR, tf) and strip(cb.serve_bars(PAIR, tf, 600)[1]) == want[tf], tf
 
 
+def _day(t):
+    import datetime as dt
+    return dt.datetime.fromtimestamp(t, cb._zone()).date().isoformat()
+
+
+# Mutation proof (local): the `_holds_back` line of bars_ok dropped -> the short reads are answered here, red; the count
+# against `bars` dropped from it -> red; `to` refused outright, as before -> red.
+@pytest.mark.parametrize("tf", ["1", "5", "15", "30", "60", "D", "W", "M"])
+def test_scrolling_back_over_rows_already_here_is_answered_here(monkeypatch, clock, tf):
+    a_leader_that_ran(monkeypatch, clock)
+    # a New York day's end in the middle of the copy (the 1-minute copy is 700 minutes long: the day before now)
+    step = cb.INTRADAY[tf][1] if tf in cb.INTRADAY else DAY
+    to = _day(clock.now - max(DAY, 300 * step)) if tf != "1" else _day(clock.now - 6 * 3600)
+    leader = strip(cb.serve_bars(PAIR, tf, 40, "", to)[1])
+    assert leader["bars"], "NON-VACUITY: the leader sends rows for this day"
+    have = len(strip(cb.serve_bars(PAIR, tf, 100000, "", to)[1])["bars"])
+    a_follower(monkeypatch)
+    n = min(40, have)
+    assert cm.bars_ok(PAIR, tf, to, n) is True
+    mine = strip(cb.serve_bars(PAIR, tf, 40, "", to)[1])
+    assert mine["bars"] == leader["bars"] and "live_price" not in mine
+    if tf in cb.INTRADAY:
+        assert cm.bars_ok(PAIR, tf, to, have + 1) is False      # one row more than is held: the leader reads deeper
+        assert cm.bars_ok(PAIR, tf, "not a day", 5) is False
+
+
 # ── or none ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_every_doubt_is_the_leaders(monkeypatch, clock):
@@ -197,7 +223,7 @@ def test_every_doubt_is_the_leaders(monkeypatch, clock):
     a_follower(monkeypatch)
     ok = lambda p=PAIR, tf="5", to="": cm.bars_ok(p, tf, to)      # noqa: E731
     assert ok() is True
-    assert ok(to="2026-01-01") is False                    # a scroll-back can start a deeper read
+    assert ok(to="2026-01-01") is False                    # a scroll-back past the oldest bar held starts a deeper read
     assert ok(tf="240") is False and ok(p="AAPL") is False and ok(p="NOPEUSD") is False
     os.remove(cb._key_path(cb._ikey(PAIR, "15")))
     assert ok(tf="15") is False                            # no copy
@@ -353,6 +379,9 @@ def test_the_route_answers_a_coin_or_hands_it_over(monkeypatch, clock):
     assert r.status_code == 200 and not handed(r) and len(json.loads(r.body)["bars"]) == 50
     assert "no-store" in r.headers["cache-control"]
     assert handed(get(PAIR, to="2026-01-01")) and handed(get("NOPEUSD"))
+    back = get(PAIR, to=_day(clock.now - DAY))             # 50 rows the copy holds
+    assert not handed(back) and len(json.loads(back.body)["bars"]) == 50
+    assert handed(get(PAIR, to=_day(clock.now - DAY), bars=5000))      # more than it holds: the route passes the count on
     h = asyncio.run(br._bars_history_on_follower(PAIR, None, member, "D", 60000, "", ""))
     assert not handed(h) and json.loads(h.body)["sealed"] is True
     assert not handed(cr.quote(PAIR, access=member)) and handed(cr.pairs(access=member, symbol=""))

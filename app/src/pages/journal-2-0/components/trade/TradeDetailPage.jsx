@@ -26,7 +26,7 @@ import useTradeReview from '../../hooks/useTradeReview'
 import TradeReviewCard from '../TradeReviewCard'
 import TagChipPicker from '../TagChipPicker'
 import { filtersFromSearchParams } from '../../hooks/useJ2Filters'
-import { money, moneySigned, percent, dateShort, withResearchReturnParam } from '../../../../lib/journal-2-0'
+import { money, moneySigned, percent, dateWord, withResearchReturnParam } from '../../../../lib/journal-2-0'
 import { useIsPaid } from '../../../../context/AuthContext'
 import UIcon from '../../../../components/ui/UIcon'
 import { useIsPhone } from '../../../../hooks/useBreakpoint'
@@ -35,7 +35,7 @@ import { renderTradeCardPng } from '../../lib/tradeCardPng'
 import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
 import PrivacyShareNote from '../../../../components/a11y/PrivacyShareNote'
 import { downloadBlob, copyBlobToClipboard } from '../../../../components/chart/chartScreenshot'
-import { outcomeModel, buildTradeMarkers, neighborIds } from './tradePageModel'
+import { outcomeModel, buildTradeMarkers, hasDateOnlyFill, neighborIds } from './tradePageModel'
 import TradeScreenshots from './TradeScreenshots'
 import AdherenceChecklist from './AdherenceChecklist'
 import TagSuggestions from './TagSuggestions'
@@ -559,7 +559,9 @@ export default function TradeDetailPage() {
   // null when the nightly job hasn't computed it yet.
   const excursion = data?.excursion || null
   const out = outcomeModel(trade, excursion)
-  const isDateOnly = !String(trade.entryDate || '').includes('T')
+  // The markers' own reading of "a date and no time" (tradePageModel). A stored stamp always carries a 'T'
+  // (midnight UTC), so the old test for a missing 'T' never showed the caption for a saved trade.
+  const isDateOnly = hasDateOnlyFill(trade)
   const chart = buildTradeMarkers(trade, tf, excursion)
   const isBroker = trade.source === 'broker'
 
@@ -778,8 +780,15 @@ export default function TradeDetailPage() {
                 liveUpdates: false,
                 showDrawingTools: false,
                 hideJournalOverlay: true,
-                // The page names the symbol just above; on a phone the big faded name covered the candles.
-                hideWatermark: onPhone,
+                // The page names the symbol just above, and the big faded name lay over the candles and the arrows' words.
+                hideWatermark: true,
+                // On a phone the averages and the range buttons covered the arrows this chart is here to show.
+                hideLegend: onPhone,
+                hideScaleToggle: onPhone,
+                // Room over the highest candle for the price line and the averages: a sell arrow's words were drawn
+                // under them. The member's own top margin still wins.
+                ...(onPhone ? {} : { priceScaleTopMargin: 0.42 }),
+                ...(onPhone ? { showRangeSelector: false } : {}),
               }}
             />
           </Suspense>
@@ -788,7 +797,7 @@ export default function TradeDetailPage() {
           <span className={styles.legendHint} title={legendHint.title}>{legendHint.text}</span>
           {isDateOnly && (
             <span className={styles.caption}>
-              Daily chart — no execution times logged.
+              No execution times logged, so the arrows show on daily and weekly charts.
               {storyShown && (
                 <>
                   {' '}
@@ -920,7 +929,7 @@ export default function TradeDetailPage() {
                     <td>{a.activityType || '—'}</td>
                     <td>{a.units != null ? a.units : '—'}</td>
                     <td>{a.price != null ? /* privacy: price */ money(a.price) : '—'}</td>
-                    <td>{dateShort(a.occurredAt)}</td>
+                    <td>{dateWord(a.occurredAt)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -939,13 +948,13 @@ export default function TradeDetailPage() {
                 <td>Entry</td>
                 <td>{trade.shares != null ? trade.shares : '—'}</td>
                 <td>{/* privacy: price */ money(trade.entryPrice)}</td>
-                <td>{dateShort(trade.entryDate)}</td>
+                <td>{dateWord(trade.entryDate)}</td>
               </tr>
               <tr>
                 <td>Exit</td>
                 <td>{trade.shares != null ? trade.shares : '—'}</td>
                 <td>{/* privacy: price */ money(trade.exitPrice)}</td>
-                <td>{dateShort(trade.exitDate)}</td>
+                <td>{dateWord(trade.exitDate)}</td>
               </tr>
             </tbody>
           </table>
@@ -1031,7 +1040,7 @@ export default function TradeDetailPage() {
           <ReplayButton trade={trade} />
           <SaveToNotebookButton trade={trade} tf={tf} />
           <TradeCardActions trade={trade} />
-          <ShareToFloor card={{ kind: 'trade', tradeId: id }} label="Share to Floor" quiet />
+          <ShareToFloor card={{ kind: 'trade', tradeId: id }} label="Share to the Floor" quiet />
           <TradeResearchMenu symbol={trade.symbol} tradeId={trade.id} />
         </span>
       </header>

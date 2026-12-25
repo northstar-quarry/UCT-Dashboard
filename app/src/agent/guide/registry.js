@@ -181,7 +181,7 @@ export const GUIDE_FEATURES = [
       { target: 'workspace.multiChart', name: 'the Multi chart tab', text: 'Click Multi chart on your layouts bar.', waitFor: 'workspace.gridSize' },
       { target: 'workspace.gridSize', name: 'the grid size button', text: 'Click the grid size button (top right).', waitFor: 'multiChart.preset.{grid.id}' },
       { target: 'multiChart.preset.{grid.id}', name: 'the grid size', text: 'Click this square for {grid.label}. Your board is kept: its tab brings it back.' },
-      { target: 'workspace.exitGrid', name: 'the Workspace button', text: 'This is your grid. Click Workspace, or any layout tab, whenever you want your board back.', noBack: true },
+      { target: 'workspace.modeMenu', name: 'the mode menu', text: 'This is your grid. Open the mode menu and pick Workspace whenever you want your board back.', noBack: true },
     ],
     doIt: { say: 'Tell me the tickers — for example “four daily charts for SPY, QQQ, NVDA and TSLA” — and I’ll set them up.' },
   },

@@ -56,7 +56,7 @@
   padding: 5px 12px;
   cursor: pointer;
 }
-.action:hover { border-color: var(--accent); }
+.action:hover { border-color: var(--border-accent); }
 .action:disabled { opacity: 0.55; cursor: default; }
 .action:focus-visible {
   outline: 2px solid var(--accent);

@@ -22,7 +22,7 @@ const KIND = {
   options: [{ id: 'trade_plan', label: 'Trade plan', color: 'gray' }],
 }
 const STATUS = {
-  id: 'builtin:thesis_status', name: 'Thesis Status', type: 'select', source: 'user_set',
+  id: 'builtin:thesis_status', name: 'Thesis status', type: 'select', source: 'user_set',
   options: [{ id: 'active', label: 'Active', color: 'green' }],
 }
 
@@ -64,7 +64,7 @@ describe('board group-by', () => {
     board()
     const picker = screen.getByLabelText('Group by')
     expect(within(picker).queryByText('Kind of note')).toBeNull()
-    expect(within(picker).getByText('Thesis Status')).toBeTruthy()   // CONTROL: the picker is populated
+    expect(within(picker).getByText('Thesis status')).toBeTruthy()   // CONTROL: the picker is populated
   })
 
   it('a saved view that names it still opens grouped by it, while dark', () => {
@@ -102,7 +102,7 @@ describe('rollup editor ("Of the property")', () => {
 
   it('does not list Kind of note while dark; the other selects and numbers are still listed', () => {
     rollup()
-    expect(choices()).toContain('Thesis Status')          // CONTROL: win rate lists selects
+    expect(choices()).toContain('Thesis status')          // CONTROL: win rate lists selects
     expect(choices()).toContain('Size')
     expect(choices()).not.toContain('Kind of note')
   })

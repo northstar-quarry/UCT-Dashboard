@@ -115,7 +115,7 @@ export default function ClosePositionModal({ position, currentPrice, onSave, onC
 
           <div className={styles.grid2}>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Shares to Close *</span>
+              <span className={styles.fieldLabel}>Shares to close *</span>
               <input
                 type="number"
                 min="0"
@@ -127,7 +127,7 @@ export default function ClosePositionModal({ position, currentPrice, onSave, onC
               />
             </label>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Exit Date *</span>
+              <span className={styles.fieldLabel}>Exit date *</span>
               <input
                 type="date"
                 value={exitDate}
@@ -140,7 +140,7 @@ export default function ClosePositionModal({ position, currentPrice, onSave, onC
 
           <div className={styles.grid2}>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Exit Price *</span>
+              <span className={styles.fieldLabel}>Exit price *</span>
               <div className={styles.prefixInput}>
                 <span className={styles.prefix}>$</span>
                 <input
@@ -154,7 +154,7 @@ export default function ClosePositionModal({ position, currentPrice, onSave, onC
               </div>
             </label>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Fees / Commissions</span>
+              <span className={styles.fieldLabel}>Fees / commissions</span>
               <div className={styles.prefixInput}>
                 <span className={styles.prefix}>$</span>
                 <input

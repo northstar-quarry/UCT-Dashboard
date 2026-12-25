@@ -508,7 +508,14 @@ export function boardTable(raw, p) {
   }
   const keep = model.columns.map(() => true)
   const at = key => model.columns.findIndex(c => c.key === key)
+  // How many trades (or days) the row holds: the most any figure of that kind was worked out from. An average loss counts
+  // only the losses, so "Trades" said 0 on a weekday whose worst trade stood right beside it.
+  const inRow = unit => (r) => {
+    const ns = ms.map((m, k) => (m.unit === unit ? r.values[k]?.n : null)).filter(Number.isFinite)
+    return ns.length ? Math.max(...ns) : undefined
+  }
   let known = null
+  let rowCount = null        // the kept count column, where no measure is a count itself
   ms.forEach((m, k) => { if (known === null && m.kind === 'count') known = r => r.values[k]?.value })
   const told = new Map()     // a figure's column -> its slot, where its own count has no column
   ms.forEach((m, k) => {
@@ -517,7 +524,11 @@ export function boardTable(raw, p) {
     if (known) {
       keep[i] = false
       if (!model.rows.every(r => r.values[k]?.n === known(r))) told.set(at(`v${k + 1}`), k)
-    } else known = r => r.values[k]?.n
+    } else {
+      known = inRow(m.unit)
+      rowCount = i
+      if (!model.rows.every(r => r.values[k]?.n === known(r))) told.set(at(`v${k + 1}`), k)
+    }
   })
   // The one count left is about the row, not about the figure it happened to be asked with: it stands beside the name.
   const order = model.columns.map((_, i) => i).filter(i => keep[i])
@@ -528,6 +539,7 @@ export function boardTable(raw, p) {
   }
   const cut = list => order.map(i => list[i])
   const cellFor = (r, c, i) => {
+    if (i === rowCount) { const n = known(r); return Number.isFinite(n) && n !== c.value ? { ...c, text: String(n), value: n } : c }
     // a short name ("Sep 2026") stays on one line in a narrow card; a longer one may wrap
     if (i === 0 && model.columns[0]?.key === 'label' && String(c.text).length <= SHORT_NAME) return { ...c, text: String(c.text).replaceAll(' ', '\u00a0') }
     const bare = known ? tooFewBare(c) : c

@@ -44,6 +44,18 @@ export function undress(stored, next, colors) {
   return out
 }
 
+const joined = opts => {
+  if (!opts?.ownLook) return opts
+  const { ownLook: _own, settings, ...rest } = opts
+  const kept = Object.fromEntries(Object.entries(settings || {}).filter(([k]) => !LOOK_KEYS.includes(k)))
+  return Object.keys(kept).length ? { ...rest, settings: kept } : rest
+}
+/** `w` back in the board's colours, it and its tabs; the same object when none stood apart. */
+export function rejoin(w) {
+  if (![w, ...(w.wtabs || [])].some(x => x?.opts?.ownLook)) return w
+  return { ...w, opts: joined(w.opts), ...(w.wtabs ? { wtabs: w.wtabs.map(t => ({ ...t, opts: joined(t.opts) })) } : {}) }
+}
+
 /** The live workspace value with some of it replaced. `groupSyms` and `groupTfs` are getters: copied as
  *  they are, never read here (a spread would freeze them). */
 export function withValues(live, values) {

@@ -287,7 +287,7 @@
 
 .checkboxRow input[type="checkbox"] {
   margin-top: 3px;
-  accent-color: var(--ut-gold);
+  accent-color: var(--text-bright);
 }
 
 .checkboxBody {
@@ -353,7 +353,7 @@
 .ghostBtn {
   padding: 9px 18px;
   background: transparent;
-  border: 1px solid var(--border-accent);
+  border: 0;
   border-radius: var(--radius-lg);
   color: var(--text-bright);
   font-family: inherit;

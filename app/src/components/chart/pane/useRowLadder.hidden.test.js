@@ -72,9 +72,12 @@ describe('useRowLadder on a hidden layer', () => {
     expect(result.current).toBe(2)
     reads = 0
     expect(owedFitStats().onShow).toBe(0)
+    frames = []   // (the owed batch's own after-frame request: another path)
     await act(async () => { show(); await Promise.resolve() })
+    // (2026-12-23, c-r2a) every step and re-read in the show's task: nothing moved to its frame
     expect(result.current, 'the pane shown before idle time was not fitted on the show').toBe(5)
     expect(reads).toBeGreaterThan(0)
+    expect(frames.length, 'the show moved its fit\'s work into its frame').toBe(0)
     // (2026-12-13, the rig's diagnostics) counted: a fit the show paid for
     expect(owedFitStats().onShow).toBe(1)
   })

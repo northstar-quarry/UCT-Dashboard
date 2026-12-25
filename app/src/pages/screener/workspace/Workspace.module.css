@@ -13,7 +13,7 @@
 .layouts { width: 340px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 72px); box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .layouts > * { flex: none; }
 .said { font-family: var(--font-sans); font-size: 12px; color: var(--scr-dim); }
-.builder { flex: 1; min-height: 0; overflow: auto; }
+.builder { scrollbar-color: color-mix(in srgb, var(--scr-text) 28%, transparent) transparent; flex: 1; min-height: 0; overflow: auto; }
 .waiting { padding: 16px; }
 /* A tablet gives the words to the board names: the button keeps its icon, its name for a screen reader and its tooltip. */
 @media (max-width: 1024px) { .wideOnly { display: none; } }

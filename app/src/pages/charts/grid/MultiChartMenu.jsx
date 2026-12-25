@@ -105,12 +105,12 @@ export default function MultiChartMenu({ mc, onClose, features = ALL_FEATURES, a
           {/* The whole row toggles (UCT Signature); the switch itself is the shared primitive. */}
           <div className={styles.mcTog} onClick={() => mc.setGroupsMode(!mc.state.groupsMode)}>
             <span className={styles.mcTogTxt}>
-              <span>Groups mode</span>
-              <span className={styles.mcHint}>Type a ticker on any chart to fill the grid with its group</span>
+              <span>Peer fill</span>
+              <span className={styles.mcHint}>Type a ticker on any chart and the other charts fill with its peers</span>
             </span>
             <Switch
               checked={!!mc.state.groupsMode}
-              aria-label="Groups mode"
+              aria-label="Peer fill"
               className={styles.mcSwitch}
               checkedClassName={styles.mcSwitchOn}
               knobClassName={styles.mcKnob}

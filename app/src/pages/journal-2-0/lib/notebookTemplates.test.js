@@ -193,7 +193,7 @@ describe('notebook templates catalog', () => {
     expect(getTemplate('nope')).toBeNull()
   })
 
-  it('the thesis template never writes a direction into its body (checkpoint §47 -- direction lives in the Research Type property)', () => {
+  it('the thesis template never writes a direction into its body (checkpoint §47 -- direction lives in the Research type property)', () => {
     const flat = JSON.stringify(getTemplate('thesis').build(RICH_CTX)).toLowerCase()
     expect(flat).not.toContain('long thesis')
     expect(flat).not.toContain('short thesis')

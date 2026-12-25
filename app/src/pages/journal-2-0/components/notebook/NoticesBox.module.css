@@ -18,8 +18,6 @@
   cursor: pointer;
   font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -67,7 +65,7 @@
   overflow-wrap: anywhere;
 }
 a.title:hover {
-  color: var(--ut-gold);
+  color: var(--text-bright);
   text-decoration: underline;
 }
 a.title:focus-visible {

@@ -1,6 +1,6 @@
 // The top bar's boards and a list's small controls.
 import { useState } from 'react'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import BoardTabs from '../BoardTabs'
 import { LayoutsMenu } from '../WorkspaceMenus'
@@ -45,6 +45,24 @@ describe('the board tabs', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete?' }))
     expect([a.duplicateBoard.mock.calls, a.deleteBoard.mock.calls]).toEqual([[['c']], [['a']]])
     expect(menuOf('Board').getByRole('menuitem', { name: 'Move left' })).toBeDisabled()
+  })
+  it('bring the open board back into view when the window gets smaller', () => {
+    const sizes = { offsetLeft: 300, offsetWidth: 80, clientWidth: 500 }, seen = []
+    const was = Object.fromEntries(Object.keys(sizes).map(k => [k, Object.getOwnPropertyDescriptor(k === 'clientWidth' ? Element.prototype : HTMLElement.prototype, k)]))
+    const at = k => (k === 'clientWidth' ? Element.prototype : HTMLElement.prototype), real = globalThis.ResizeObserver
+    for (const k of Object.keys(sizes)) Object.defineProperty(at(k), k, { configurable: true, get() { return k === 'offsetLeft' && this.getAttribute('role') === 'tablist' ? 0 : sizes[k] } })
+    globalThis.ResizeObserver = class { constructor(f) { this.f = f } observe(el) { seen.push({ el, f: this.f }) } unobserve() {} disconnect() {} }
+    try {
+      tabs()
+      const strip = screen.getByRole('tablist')
+      expect(strip.scrollLeft).toBe(0)
+      sizes.clientWidth = 200
+      act(() => seen.filter(s => s.el === strip).forEach(s => s.f([])))
+      expect(strip.scrollLeft).toBe(180)
+    } finally {
+      globalThis.ResizeObserver = real
+      for (const [k, d] of Object.entries(was)) Object.defineProperty(at(k), k, d)
+    }
   })
   it('never offer to delete the only board', () => {
     tabs({ boards: [BOARDS[1]] })

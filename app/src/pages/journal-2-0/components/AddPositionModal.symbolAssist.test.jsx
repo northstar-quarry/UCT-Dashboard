@@ -30,7 +30,7 @@ const BASE_SETTINGS = {
 async function fillRequiredNumbers(user) {
   await user.type(screen.getByLabelText(/Shares \*/i), '100')
   const numberInputs = screen.getAllByRole('spinbutton')
-  await user.type(numberInputs[1], '500') // Entry Price
+  await user.type(numberInputs[1], '500') // Entry price
 }
 
 async function waitDebounce(ms = 300) {
@@ -61,7 +61,7 @@ describe('AddPositionModal + SecuritySymbolInput -- symbol assist integration', 
     await user.click(row)
 
     await fillRequiredNumbers(user)
-    await user.click(screen.getByRole('button', { name: 'Add Position' }))
+    await user.click(screen.getByRole('button', { name: 'Add position' }))
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(onSave.mock.calls[0][0].symbol).toBe('NVDA')
   })
@@ -77,7 +77,7 @@ describe('AddPositionModal + SecuritySymbolInput -- symbol assist integration', 
     await screen.findByText(/not found in current search/i)
 
     await fillRequiredNumbers(user)
-    await user.click(screen.getByRole('button', { name: 'Add Position' }))
+    await user.click(screen.getByRole('button', { name: 'Add position' }))
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(onSave.mock.calls[0][0].symbol).toBe('OLDCO')
   })
@@ -93,7 +93,7 @@ describe('AddPositionModal + SecuritySymbolInput -- symbol assist integration', 
     await waitFor(() => expect(global.fetch).toHaveBeenCalled())
 
     await fillRequiredNumbers(user)
-    await user.click(screen.getByRole('button', { name: 'Add Position' }))
+    await user.click(screen.getByRole('button', { name: 'Add position' }))
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(onSave.mock.calls[0][0].symbol).toBe('NVDA')
   })

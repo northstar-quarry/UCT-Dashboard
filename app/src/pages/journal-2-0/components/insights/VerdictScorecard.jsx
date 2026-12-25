@@ -82,7 +82,7 @@ export default function VerdictScorecard({ accountId, apiParams }) {
         <UIcon name="scale" size={26} className={styles.pitchGlyph} />
         <h4 className={styles.pitchTitle}>See if you listen to Compass</h4>
         <p className={styles.pitchText}>
-          Run a pre-trade verdict on Add Position and this scorecard comes alive —
+          Run a pre-trade verdict on Add position and this scorecard comes alive —
           it tracks how your GO, HOLD, and SKIP calls actually played out, and
           catches the SKIPs you overrode and lost on.
         </p>

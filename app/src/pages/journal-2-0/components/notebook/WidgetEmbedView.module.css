@@ -260,7 +260,7 @@
   font-size: 11px;
   cursor: pointer;
 }
-.toolBtn:hover { border-color: var(--ut-gold); }
+.toolBtn:hover { border-color: var(--border-accent); }
 /* The More door: icon + word in the row, so it reads as a menu rather than another action. */
 .moreBtn { display: inline-flex; align-items: center; gap: 4px; }
 /* The "Charts ↗" control is an <a> (middle-click opens a tab) — strip the
@@ -270,9 +270,9 @@ a.toolBtn { text-decoration: none; line-height: 1.5; }
    declarations at equal specificity — the Done button's gold was dead CSS
    (panel finding). */
 .toolBtnActive {
-  background: var(--ut-gold);
-  color: var(--bg);
-  border-color: var(--ut-gold);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text-bright);
+  border-color: var(--border-accent);
 }
 .toolSelect {
   padding: 2px 4px;
@@ -284,7 +284,7 @@ a.toolBtn { text-decoration: none; line-height: 1.5; }
   font-size: 11px;
   cursor: pointer;
 }
-.toolSelect:hover { border-color: var(--ut-gold); }
+.toolSelect:hover { border-color: var(--border-accent); }
 .toolbarMsg {
   color: var(--ut-gold);
   font-family: var(--font-sans, 'Instrument Sans', sans-serif);
@@ -334,8 +334,8 @@ a.toolBtn { text-decoration: none; line-height: 1.5; }
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.06em;
-  color: var(--bg);
-  background: var(--ut-gold);
+  color: var(--text-bright);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
   pointer-events: none;
 }
 

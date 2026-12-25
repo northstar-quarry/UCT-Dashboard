@@ -7,17 +7,15 @@
   flex-wrap: wrap;
   padding: 8px 12px;
   margin-bottom: 10px;
-  background: color-mix(in srgb, var(--accent, #dcbb5e) 8%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent, #dcbb5e) 40%, transparent);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  border: 1px solid var(--border-accent);
   border-radius: var(--radius-lg);
 }
 
 .label {
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
-  color: var(--accent, #dcbb5e);
+  color: var(--text-bright);
   white-space: nowrap;
 }
 
@@ -36,15 +34,15 @@
   font-size: 11px;
   font-weight: 600;
   color: var(--text, #e8e6e1);
-  background: var(--surface-2, #17171a);
-  border: 1px solid var(--accent, #dcbb5e);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  border: 1px solid transparent;
   border-radius: var(--radius-pill);
   cursor: pointer;
 }
 
 .chip:hover {
-  background: var(--accent, #dcbb5e);
-  color: var(--bg, #000);
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+  color: var(--text-bright);
 }
 
 .dismiss {

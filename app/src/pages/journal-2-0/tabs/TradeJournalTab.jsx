@@ -430,7 +430,7 @@ export default function TradeJournalTab({ settings }) {
           {showShares && (
             <button
               type="button"
-              className="btn btn-primary"
+              className={`btn btn-primary ${styles.addTrade}`}
               onClick={() => setAddOpen(true)}
             >
               <UIcon name="plus" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Add trade

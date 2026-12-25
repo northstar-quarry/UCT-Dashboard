@@ -153,6 +153,14 @@ describe('choosing columns', () => {
     const opts = await bag()
     expect([opts.cols, opts.spec.columns]).toEqual([undefined, undefined])
   })
+  test('a column goes by the name the Sort menu gives it, and is found by its header and its filter\'s name too', async () => {
+    await open({ ...kept(ONE), cols: ['price', 'chg_pct_1d'] })
+    fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+    const find = words => fireEvent.change(within(chooser()).getByRole('textbox', { name: 'Find a column' }), { target: { value: words } })
+    find('Change today'); expect(within(chooser()).getByRole('checkbox', { name: 'Change today' })).toBeInTheDocument()
+    find('Chg%'); expect(within(chooser()).getByRole('checkbox', { name: 'Change today' })).toBeInTheDocument()
+    find('no such column'); expect(within(chooser()).queryAllByRole('checkbox')).toHaveLength(0)
+  })
   test('the last column cannot be taken away, and Escape closes the panel', async () => {
     await open({ ...kept(ONE), cols: ['price'] })
     fireEvent.click(screen.getByRole('button', { name: 'Columns' }))

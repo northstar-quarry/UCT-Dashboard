@@ -324,7 +324,7 @@ def fetch_pool(base: str, etf_file: str | None, wide: bool = True) -> dict:
     st, uni = _http(opener, base, "/api/ticker-universe")
     if st != 200 or not isinstance(uni, dict) or not uni.get("symbols"):
         raise SystemExit(f"/api/ticker-universe answered {st}")
-    etf, etf_src, email, pw = set(), "the symbol index's raw types", None, None
+    etf, etf_src, signed_in = set(), "the symbol index's raw types", False
     stocks, other = None, set()
     if wide:
         st, body = _get_json_retry(opener, base, "/api/ticker-universe/common-stocks")
@@ -335,22 +335,16 @@ def fetch_pool(base: str, etf_file: str | None, wide: bool = True) -> dict:
         etf = {str(x).upper() for x in json.load(open(etf_file, encoding="utf-8"))}
         etf_src = f"file {os.path.basename(etf_file)}"
     else:
-        email, pw = os.environ.get("BENCH_EMAIL"), os.environ.get("BENCH_PASSWORD")
-        if not (email and pw) and wide:
-            email = None
-        elif not (email and pw):
+        # the ONE sign-in for a synthetic account: it always signs out, and says so loudly if it could not. Imported
+        # here, not at the top: plan.py imports this file in a checkout that holds this folder only.
+        sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
+        from tools import synthetic_session as S
+        signed_in = S.has_credentials("bench")
+        if not signed_in and not wide:
             raise SystemExit("repool needs BENCH_EMAIL / BENCH_PASSWORD (the ETF list is signed-in) or --etf-file")
-    if not etf_file and email:
-        st, _ = _http(opener, base, "/api/auth/login", {"email": email, "password": pw})
-        if st != 200:
-            raise SystemExit(f"sign-in refused ({st})")
-        try:
+    if signed_in:
+        with S.sign_in_urllib(opener, base, "bench", timeout=60):
             st, j = _http(opener, base, "/api/ticker-types/etf-index-symbols", timeout=240)   # a bulk read: slow on a cold pod
-        finally:
-            try:
-                _http(opener, base, "/api/auth/logout", {})
-            except Exception:  # noqa: BLE001 -- the session expires on its own
-                pass
         if st != 200 or not isinstance(j, dict) or not j.get("symbols"):
             raise SystemExit(f"/api/ticker-types/etf-index-symbols answered {st}: refusing a pool that cannot leave the funds out")
         etf = {str(x).upper() for x in j["symbols"]}

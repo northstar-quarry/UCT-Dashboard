@@ -58,6 +58,37 @@ it('the open board\'s tab is brought back whole when the strip narrows under it 
   expect(strip.scrollLeft).toBeGreaterThanOrEqual(40)
 })
 
+it('the open board\'s tab is brought back whole when it is given a longer name', () => {
+  const named = (name) => { const b = { boards: [{ id: 'b-0', name: 'Today', widgets: [] }, { id: 'b-1', name, widgets: [] }] }; b.board = b.boards[1]; return b }
+  const bar = (boards) => <MemoryRouter><WorkspaceBar boards={boards} openId="b-1" api={{}} onPick={() => {}} open={() => {}} show={null} view={{ range: { kind: 'all' } }} getBoard={() => boards.board} menu={{ items: [] }} /></MemoryRouter>
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function w() { return this.getAttribute('role') === 'tablist' ? 200 : 0 })
+  vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function l() { return this.getAttribute('role') === 'tab' && this.textContent !== 'Today' ? 100 : 0 })
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function o() { return this.textContent.length * 10 })
+  const { rerender } = render(bar(named('Edge')))
+  const strip = screen.getByRole('tablist', { name: 'Boards' })
+  expect(strip.scrollLeft).toBe(0)
+  rerender(bar(named('Earnings week')))
+  expect(strip.scrollLeft).toBe(100 + 130 + 24 - 200)
+})
+
+it('the tab strip fades at the end that hides a tab, and a mouse wheel moves it (2026-12-24: "ades", and no way back to Today)', () => {
+  const boards = { boards: ['Today', 'Trades', 'Edge'].map((name, i) => ({ id: `b-${i}`, name, widgets: [] })) }
+  boards.board = boards.boards[0]
+  const box = (k, v) => vi.spyOn(HTMLElement.prototype, k, 'get').mockImplementation(function b() { return this.getAttribute('role') === 'tablist' ? v : 0 })
+  box('clientWidth', 200)
+  vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function b() { return this.getAttribute('role') === 'tablist' ? 300 : 0 })
+  render(<MemoryRouter><WorkspaceBar boards={boards} openId="b-0" api={{}} onPick={() => {}} open={() => {}} show={null} view={{ range: { kind: 'all' } }} getBoard={() => boards.boards[0]} menu={{ items: [] }} /></MemoryRouter>)
+  const strip = screen.getByRole('tablist', { name: 'Boards' })
+  expect(strip.dataset.more).toBe('right')
+  const wheel = (init) => { const e = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init }); strip.dispatchEvent(e); strip.dispatchEvent(new Event('scroll')); return e.defaultPrevented }
+  expect(wheel({ deltaY: 60 })).toBe(true)
+  expect([strip.scrollLeft, strip.dataset.more]).toEqual([60, 'both'])
+  wheel({ deltaY: 40 })
+  expect([strip.scrollLeft, strip.dataset.more]).toEqual([100, 'left'])
+  expect(wheel({ deltaY: 40, ctrlKey: true })).toBe(false)            // zooming the page is not scrolling the strip
+  expect(strip.scrollLeft).toBe(100)
+})
+
 it('a short card puts a figure\'s name on two lines where it has the room, on one where it has not', () => {
   const measures = [{ key: 'net_pnl', label: 'Net P&L', fmt: 'money', kind: 'sum', unit: 'trades' }]
   const card = { payload: { view: 'number', sourceKey: 'closed_trades', measures, value: { v1: 5, n1: 62, s1: '' }, scope: {}, coverage: [] } }

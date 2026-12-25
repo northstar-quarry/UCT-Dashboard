@@ -22,7 +22,7 @@ describe('useJ2Settings: noSpecificAccount, and no second isAllAccounts', () => 
     expect(result.current.accountId).toBe('a1')
     expect(result.current.noSpecificAccount).toBe(false)
   })
-  it('no specific account (All Accounts, no pick yet, accounts failing): noSpecificAccount is true', () => {
+  it('no specific account (All accounts, no pick yet, accounts failing): noSpecificAccount is true', () => {
     SEL.accountId = null
     const { result } = renderHook(() => useJ2Settings())
     expect(result.current.noSpecificAccount).toBe(true)
@@ -36,12 +36,12 @@ describe('useJ2Settings: noSpecificAccount, and no second isAllAccounts', () => 
   // R-M2-2 M-2: WHY no specific account is selected, for the Settings banner's sentence. Null with one.
   it.each([
     ['one account selected', 'a1', {}, null],
-    ['All Accounts chosen', null, { isAllAccounts: true }, 'all'],
+    ['All accounts chosen', null, { isAllAccounts: true }, 'all'],
     ['the first pick not made yet', null, {}, 'pending'],
     ['accounts still loading', null, { isLoading: true, accounts: [] }, 'pending'],
     ['accounts failed', null, { accounts: [], accountsError: new Error('500') }, 'accounts-error'],
-    ['no accounts at all, All Accounts stored', null, { isAllAccounts: true, accounts: [] }, 'no-accounts'],
-    ['All Accounts, a failed re-poll, accounts on hand', null, { isAllAccounts: true, accountsError: new Error('500') }, 'all'],
+    ['no accounts at all, All accounts stored', null, { isAllAccounts: true, accounts: [] }, 'no-accounts'],
+    ['All accounts, a failed re-poll, accounts on hand', null, { isAllAccounts: true, accountsError: new Error('500') }, 'all'],
   ])('noAccountReason, %s', (_name, accountId, extra, reason) => {
     SEL.accountId = accountId
     SEL.extra = extra
