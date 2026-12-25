@@ -115,7 +115,7 @@ def test_only_the_old_rows_are_set_aside_and_the_rest_is_judged_on_its_own():
                    ["2024-01-15", "n/a", "n/a"], ["2024-01-22", "1.2%", "n/a"])
     found = tb.mostly_blank({"drawings": {"blank": tb.blanks(worse, bars)}})
     assert codes(found) == ["table-blank"] and "5 of the 6 values" in found[0].sentence
-    assert ff.HISTORY_DETAIL in found[0].detail and tb.DETAIL_ONE_ROW in found[0].detail
+    assert ff.HISTORY_DETAIL in found[0].detail and tb.DETAIL in found[0].detail
     assert "never shorten a lookback" in dsv.repair_note({}, found)
 
 
