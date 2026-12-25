@@ -1,0 +1,51 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) A picture's marker count is weighed where the picture is (door_picture_facts.read_gap): more on the stretch the writer read less 5%, held by the quarter-shorter stretch; fewer as before.",
+ "mutants": [
+  {
+   "id": "RS-1",
+   "mutant": "more is weighed on the quarter-shorter stretch alone, as before",
+   "file": "api/services/door_picture_facts.py",
+   "from": "                way = read_gap(shown, fewest, seen, most)",
+   "to": "                way = wide_gap(shown, fewest, most)",
+   "rail": "python -m pytest tests/test_picture_count_read_stretch.py -q -p no:cacheprovider -W ignore -k test_THE_FINDING_the_pictures_own_mark_one_bar_past_the_shorter_stretch",
+   "expectRed": "test_THE_FINDING_the_pictures_own_mark_one_bar_past_the_shorter_stretch"
+  },
+  {
+   "id": "RS-2",
+   "mutant": "the shorter stretch no longer holds the rule: a build that is the picture's rule is found on a long read",
+   "file": "api/services/door_picture_facts.py",
+   "from": "    if fewest > picture and wide_gap(picture, seen, seen) == \"more\":",
+   "to": "    if wide_gap(picture, seen, seen) == \"more\":",
+   "rail": "python -m pytest tests/test_picture_count_read_stretch.py -q -p no:cacheprovider -W ignore -k test_CONTROL_a_build_that_is_the_pictures_rule_is_never_found",
+   "expectRed": "test_CONTROL_a_build_that_is_the_pictures_rule_is_never_found"
+  },
+  {
+   "id": "RS-3",
+   "mutant": "marks at the far edge of the read are counted as the picture's",
+   "file": "api/services/door_picture_facts.py",
+   "from": "            near = max(short, n - int(math.ceil(n * READ_MARGIN)))",
+   "to": "            near = n",
+   "rail": "python -m pytest tests/test_picture_count_read_stretch.py -q -p no:cacheprovider -W ignore -k test_CONTROL_marks_at_the_far_edge_of_the_read_are_not_counted",
+   "expectRed": "test_CONTROL_marks_at_the_far_edge_of_the_read_are_not_counted"
+  },
+  {
+   "id": "RS-4",
+   "mutant": "a gap of three against one counts as more",
+   "file": "api/services/door_picture_facts.py",
+   "from": "    if fewest > picture and wide_gap(picture, seen, seen) == \"more\":",
+   "to": "    if fewest > picture and seen >= 3 * max(picture, 1):",
+   "rail": "python -m pytest tests/test_picture_count_read_stretch.py -q -p no:cacheprovider -W ignore -k test_CONTROL_a_count_that_is_near_fewer_or_of_another_chart",
+   "expectRed": "test_CONTROL_a_count_that_is_near_fewer_or_of_another_chart"
+  },
+  {
+   "id": "RS-5",
+   "mutant": "fewer is no longer found",
+   "file": "api/services/door_picture_facts.py",
+   "from": "    return \"fewer\" if wide_gap(picture, fewest, most) == \"fewer\" else None",
+   "to": "    return None",
+   "rail": "python -m pytest tests/test_picture_count_read_stretch.py -q -p no:cacheprovider -W ignore -k test_CONTROL_a_count_that_is_near_fewer_or_of_another_chart",
+   "expectRed": "test_CONTROL_a_count_that_is_near_fewer_or_of_another_chart"
+  }
+ ]
+}
