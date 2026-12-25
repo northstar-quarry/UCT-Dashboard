@@ -328,3 +328,139 @@ def test_peek_stale_snapshot_respects_the_stale_serve_window(snap):
     store.put("research_snapshot", "OLDB", _payload("OLDB"), ttl=1800, now=time.time() - (snap._STALE_SERVE_MAX + 60))
     assert snap.peek_stale_snapshot("OLDB") is None
     assert snap.peek_stale_snapshot("NEVER") is None
+
+
+# ── review of #6486: F1 (handed + failures), F2 (no coin list on a follower), F8 (no redirects) ─────────────────
+
+def test_f2_a_follower_never_asks_the_coin_list_and_hands_a_coin_to_the_leader(logos, monkeypatch):
+    from api.services import crypto_markets
+    tl, tmp, scheduled, _lanes = logos
+
+    def _vendor(*a, **k):
+        raise AssertionError("a follower asked the coin list (crypto_markets / a vendor read)")
+    monkeypatch.setattr(crypto_markets, "ensure", _vendor)
+    monkeypatch.setattr(crypto_markets, "info", _vendor)
+    monkeypatch.setattr(tl, "_coin_image_url", _vendor)
+    monkeypatch.setattr(tl, "coin_logo_stale", _vendor)
+    monkeypatch.setattr(tl, "coin_logo_tried", _vendor)
+    _write_png(tmp, "SUIUSD")
+    data = _write_png(tmp, "INTC")
+    monkeypatch.setattr(web_roles, "_role", "follower")
+    assert _is_hand_off(_ask("SUIUSD"))             # on disk, but a coin: the leader decides
+    assert not tl.recent_miss("SUIUSD") and tl.held_logo("SUIUSD") is None
+    got = _ask("INTC")                              # a plain symbol: read from disk, nothing else
+    assert got.body == data and got.headers["cache-control"].endswith("immutable")
+    assert scheduled == []
+
+
+def test_f2_the_leader_still_checks_a_coin(logos, monkeypatch):
+    tl, tmp, _scheduled, _lanes = logos
+    asked = []
+    monkeypatch.setattr(tl, "coin_logo_stale", lambda s: asked.append(s) or False)
+    data = _write_png(tmp, "ETHUSD")
+    monkeypatch.setattr(web_roles, "_role", "leader")
+    assert _ask("ETHUSD").body == data and asked == ["ETHUSD"]
+
+
+def test_f1_the_kick_says_the_request_was_already_charged(monkeypatch):
+    from api.services import leader_refresh_kick as k
+    seen = {}
+
+    class _R:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b""
+    monkeypatch.setattr(k._opener, "open", lambda req, timeout=None: seen.update(h=dict(req.header_items())) or _R())
+    monkeypatch.setattr(web_roles, "leader_token", lambda: "tok")
+    k.send("/api/research/snapshot/NVDA")
+    lowered = {a.lower(): b for a, b in seen["h"].items()}
+    assert lowered[wfp.HANDED_HEADER.decode()] == "1"
+
+
+def test_f1_failures_are_counted_by_kind_and_logged_at_most_once_per_window(monkeypatch, caplog):
+    import logging
+    import socket
+    import urllib.error
+    from api.services import leader_refresh_kick as k
+    k._reset_for_tests()
+    caplog.set_level(logging.WARNING, logger=k._log.name)
+    e403 = urllib.error.HTTPError("http://x", 403, "Forbidden", {}, None)
+    e429 = urllib.error.HTTPError("http://x", 429, "Too Many", {}, None)
+    assert k.note_failure(e403, now=100.0) == "http_403"
+    assert k.note_failure(e429, now=101.0) == "http_429"
+    assert k.note_failure(urllib.error.URLError(socket.timeout("timed out")), now=102.0) == "timeout"
+    assert k.note_failure(urllib.error.URLError(ConnectionRefusedError()), now=103.0) == "refused"
+    assert k.note_failure(ValueError("x"), now=104.0) == "other"
+    assert k.stats()["failed"] == {"http_403": 1, "http_429": 1, "timeout": 1, "refused": 1, "other": 1}
+    logged = [r for r in caplog.records if "leader-refresh-kick" in r.getMessage()]
+    assert len(logged) == 1                                   # once per LOG_EVERY_S, not once per failure
+    k.note_failure(e403, now=100.0 + k.LOG_EVERY_S + 1)
+    assert len([r for r in caplog.records if "leader-refresh-kick" in r.getMessage()]) == 2
+    k._reset_for_tests()
+
+
+def test_f1_a_failed_send_on_the_sender_thread_is_counted(monkeypatch):
+    import urllib.error
+    from api.services import leader_refresh_kick as k
+    k._reset_for_tests()
+
+    def _refused(path):
+        raise urllib.error.HTTPError("http://x", 403, "Forbidden", {}, None)
+    monkeypatch.setattr(k, "send", _refused)
+    monkeypatch.setattr(web_roles, "_role", "follower")
+    assert k.kick(("research-snapshot", "FAIL"), "/api/research/snapshot/FAIL")
+    end = time.time() + 5
+    while not k.stats()["failed"] and time.time() < end:
+        time.sleep(0.01)
+    assert k.stats()["failed"] == {"http_403": 1}
+    k._reset_for_tests()
+
+
+def test_f1_the_kick_stats_are_on_a_followers_leader_latency(monkeypatch):
+    from api import debug_dump_router as ddr
+    from api.services import leader_refresh_kick as k
+    monkeypatch.setenv("PUSH_SECRET", "s")
+    monkeypatch.setattr(web_roles, "role", lambda: "follower")
+    monkeypatch.setattr(ddr, "_leader_round_trip_ms", lambda: {"leader_rtt_ms": 1.0, "leader_status": 200})
+    out = asyncio.run(ddr.leader_latency(authorization="Bearer s"))
+    assert out["refresh_kicks"] == k.stats()
+
+
+def test_f8_the_kick_never_follows_a_redirect(monkeypatch):
+    """A leader (or anything on its port) answering 302 must not get the token copied to the redirect target."""
+    import http.server
+    import threading
+    import urllib.error
+    from api.services import leader_refresh_kick as k
+    hits = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append((self.path, self.headers.get(web_roles.TOKEN_HEADER.decode())))
+            if self.path.startswith("/api/"):
+                self.send_response(302)
+                self.send_header("Location", "/elsewhere")
+                self.end_headers()
+            else:
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"ok")
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        monkeypatch.setattr(web_roles, "LEADER_PORT", srv.server_address[1])
+        monkeypatch.setattr(web_roles, "leader_token", lambda: "tok")
+        with pytest.raises(urllib.error.HTTPError) as ei:
+            k.send("/api/research/snapshot/NVDA")
+        assert ei.value.code == 302
+        assert [p for p, _t in hits] == ["/api/research/snapshot/NVDA"]   # /elsewhere was never asked
+    finally:
+        srv.shutdown()

@@ -123,7 +123,7 @@ _coin_tried: dict = {}
 def _coin_image_url(sym: str):
     """The matched coin's picture for a USD pair, else None (a stock, an unmatched coin, no list held)."""
     s = _safe(sym)
-    if len(s) < 5 or not s.endswith("USD"):
+    if not _coin_shaped(s):
         return None
     try:
         from api.services import crypto_markets
@@ -803,8 +803,19 @@ def forget_served(sym: str) -> None:
         _miss_memo.pop(s, None)
 
 
+def _coin_shaped(s: str) -> bool:
+    """The symbols `_coin_image_url` would ask the coin list about (a USD pair). Pure: no list, no disk."""
+    return len(s) >= 5 and s.endswith("USD")
+
+
 def lookup(sym: str):
-    """The route's disk read, on a worker thread: ("hit", bytes), ("coin_held", bytes) or ("miss", None).
+    """The route's disk read, on a worker thread: ("hit", bytes), ("coin_held", bytes), ("miss", None) or, on a web
+    FOLLOWER, ("leader", None) for a coin-shaped symbol.
+
+    ⛔ A FOLLOWER NEVER ASKS THE COIN LIST (review of #6486). `coin_logo_stale` reaches `crypto_markets.ensure()`,
+    which loads the lists and, once they are a day old, starts a CoinGecko read and rewrites them on the volume: a
+    vendor call and a second writer racing the leader's. So on a follower a coin-shaped symbol is the leader's whole
+    (the router hands it off) and only a plain symbol's PNG is read, from disk, with nothing else.
 
     The same decisions the sync route made: a coin whose picture may be another coin's is "coin_held" while its
     replacement failed in the last half hour (shown, never cached for long) and a miss otherwise (the resolve replaces
@@ -812,9 +823,13 @@ def lookup(sym: str):
     s = _safe(sym)
     if not s:
         return "miss", None
+    from api.services import web_roles
+    follower = web_roles.is_follower()
+    if follower and _coin_shaped(s):
+        return "leader", None
     path = get_logo_path(s)
     on_disk = bool(path)
-    if path and coin_logo_stale(s):
+    if path and not follower and coin_logo_stale(s):   # a follower holds only plain symbols here: no coin check
         if coin_logo_tried(s):
             try:
                 with open(path, "rb") as f:

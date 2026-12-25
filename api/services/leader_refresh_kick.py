@@ -20,14 +20,24 @@ Coalescing, so N members and N requests on one symbol cost ONE kick:
 
 Only a follower kicks (`web_roles.is_follower()`). On the leader and in the single process the handler schedules its
 own refresh, so `kick` is a no-op that returns False there.
+
+⭐ (review of #6486) The kick carries `x-web-handed: 1`. The member's request already spent its route-policy budget
+on this follower, and the leader honours the header only on the token-gated loopback port
+(`rate_limit_policy._already_charged`), so a kick never takes a second share of the budget and is never refused
+with 429 for it. A failed kick is counted by kind (`http_403`, `http_429`, `timeout`, `refused`, `other`) and logged
+at most once per LOG_EVERY_S, so a leader that refuses kicks shows up in the logs and in `stats()`, which
+`/internal/leader-latency` returns on a follower. Redirects are never followed: urllib would copy the leader token
+to wherever a redirect pointed.
 """
 from __future__ import annotations
 
 import logging
 import os
 import queue
+import socket
 import threading
 import time
+import urllib.error
 import urllib.request
 
 _log = logging.getLogger(__name__)
@@ -47,6 +57,11 @@ _q: "queue.Queue[str]" = queue.Queue(maxsize=QUEUE_MAX)
 _started = [False]
 _sent = [0]
 _dropped = [0]
+#: Failed kicks by kind, and when one was last logged.
+_failed: dict = {}
+_last_log = [0.0]
+#: A failed kick is logged at most once per this many seconds (with the counts so far).
+LOG_EVERY_S = 60.0
 
 
 def kick(key, path: str, *, now: float | None = None) -> bool:
@@ -85,20 +100,58 @@ def _sender() -> None:
         path = _q.get()
         try:
             send(path)
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as e:  # noqa: BLE001
+            note_failure(e)
+
+
+def failure_kind(e: BaseException) -> str:
+    """`http_<status>`, `timeout`, `refused` or `other`: what a failed kick is counted as."""
+    if isinstance(e, urllib.error.HTTPError):
+        return "http_%d" % e.code
+    reason = getattr(e, "reason", e)
+    if isinstance(e, (socket.timeout, TimeoutError)) or isinstance(reason, (socket.timeout, TimeoutError)):
+        return "timeout"
+    if isinstance(reason, ConnectionRefusedError) or isinstance(e, ConnectionRefusedError):
+        return "refused"
+    return "other"
+
+
+def note_failure(e: BaseException, *, now: float | None = None) -> str:
+    """Count a failed kick by kind; log the counts at most once per LOG_EVERY_S. Returns the kind."""
+    kind = failure_kind(e)
+    t = time.monotonic() if now is None else now
+    with _lock:
+        _failed[kind] = _failed.get(kind, 0) + 1
+        due = t - _last_log[0] >= LOG_EVERY_S or _last_log[0] == 0.0
+        if due:
+            _last_log[0] = t
+        counts = dict(_failed)
+    if due:
+        _log.warning("[leader-refresh-kick] a kick to the leader failed (%s: %s); failures so far %s",
+                     kind, str(e)[:120], counts)
+    return kind
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect answer is an error, never followed: urllib copies request headers (the leader token) to the target."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 #: No proxy: the leader is on this container's loopback, and an HTTP(S)_PROXY in the environment must not see it.
-_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+#: No redirects (`_NoRedirect`): the token goes to the leader's loopback port and nowhere else.
+_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
 
 def send(path: str) -> None:
     """One GET of `path` on the leader's loopback port, with the leader token. The answer is drained and dropped."""
-    from api.services import web_roles
+    from api.services import web_follower_proxy, web_roles
     req = urllib.request.Request(
         f"http://127.0.0.1:{web_roles.LEADER_PORT}{path}",
         headers={web_roles.TOKEN_HEADER.decode(): web_roles.leader_token(),
+                 # the member's request was already charged on this follower (rate_limit_policy._already_charged)
+                 web_follower_proxy.HANDED_HEADER.decode(): "1",
                  "x-web-hop": "follower-refresh-kick-%d" % os.getpid()})
     with _opener.open(req, timeout=TIMEOUT_S) as r:
         r.read()
@@ -108,7 +161,8 @@ def send(path: str) -> None:
 
 def stats() -> dict:
     with _lock:
-        return {"remembered": len(_last), "queued": _q.qsize(), "sent": _sent[0], "dropped": _dropped[0]}
+        return {"remembered": len(_last), "queued": _q.qsize(), "sent": _sent[0], "dropped": _dropped[0],
+                "failed": dict(_failed)}
 
 
 def _reset_for_tests() -> None:
@@ -116,6 +170,8 @@ def _reset_for_tests() -> None:
         _last.clear()
         _sent[0] = 0
         _dropped[0] = 0
+        _failed.clear()
+        _last_log[0] = 0.0
         while True:
             try:
                 _q.get_nowait()
