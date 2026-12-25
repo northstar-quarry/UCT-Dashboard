@@ -678,6 +678,29 @@ def drawn_texts(drawings: Any, limit: int = 40) -> List[Dict[str, Any]]:
     return list(out.values())
 
 
+#: the colour props of a label, a box and a line, as the prelude hands them over (``#RRGGBB`` or ``#RRGGBBAA``)
+_DRAWN_COLOUR_PROPS = {"label": ("color", "textcolor"), "box": ("border_color", "bgcolor", "text_color"),
+                       "line": ("color",)}
+
+
+def drawn_colors(drawings: Any) -> List[str]:
+    """⭐ (2026-12-25, rig set n N496) every colour a label, box or line the run left on the chart wears, upper-cased and
+    sorted. A label drawn with no body (``style: "none"``) wears no body colour. A table is not a mark on a bar: its
+    colours are not counted. Never raises."""
+    out = set()
+    try:
+        for d in drawings if isinstance(drawings, list) else []:
+            p = d.get("props") if isinstance(d, Mapping) and isinstance(d.get("props"), Mapping) else {}
+            for key in _DRAWN_COLOUR_PROPS.get(str(d.get("kind")) if isinstance(d, Mapping) else "", ()):
+                if key == "color" and d.get("kind") == "label" and p.get("style") == "none":
+                    continue
+                if isinstance(p.get(key), str) and p[key].strip():
+                    out.add(p[key].strip().upper())
+    except Exception:                                  # noqa: BLE001 -- no colours known
+        return []
+    return sorted(out)
+
+
 def newest_placed(drawings: Any) -> Optional[Dict[str, Any]]:
     """⭐ (2026-12-16) Where the run's drawings reach furthest right: ``{"kind", "x"}``, the label, box or line whose own
     right-most point is the newest (a table has no bar). ``x`` None when one of them is carried on to the right
@@ -958,6 +981,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
             "drawings": {"count": len(drawings),
                          "kinds": sorted({str(d.get("kind")) for d in drawings if isinstance(d, dict)}),
                          "texts": drawn_texts(drawings),
+                         "colors": drawn_colors(drawings),
                          "tables": table_reads(drawings),
                          "tables_listed": _tables_listed(drawings),   # (2026-12-25) `door_table_said`
                          "blank": _table_blanks(drawings, rows),
