@@ -674,7 +674,11 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
 
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";  // gates the Discord push controls
-  const [dataMode, setDataMode] = useState(initialMode === "gex" ? "gex" : "stocks"); // "stocks" | "index" | "liveflow" | "darkpool" | "gex"
+  // `initialMode` used to honour "gex" ALONE, so ?view=darkpool silently landed
+  // on Stocks. Any real tab key may seed the view now; anything else → stocks.
+  const [dataMode, setDataMode] = useState(
+    ["stocks", "index", "liveflow", "darkpool", "gex"].includes(initialMode)
+      ? initialMode : "stocks"); // "stocks" | "index" | "liveflow" | "darkpool" | "gex"
   const [tab, setTab] = useState("Market Read");
   // X7 (2026-12-20): `/options-flow?ticker=NVDA` (OptionsFlowRoute) opens on the Search tab for that ticker,
   // switched before the first paint (the default above stays the literal flowBootstrap.test.js derives from).

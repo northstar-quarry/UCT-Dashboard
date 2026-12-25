@@ -429,3 +429,18 @@ def test_purge_sweep_never_touches_a_notes_own_orphaned_value(conn):
 
     reloaded = get_note("u1", note["id"], conn=conn)
     assert reloaded is not None  # the note itself is completely untouched
+
+
+def _shouting(label):
+    """A word after the first that starts with a capital: "Thesis Status". An abbreviation (UCT) is not one."""
+    return [w for w in label.split()[1:] if w[:1].isupper() and not w.isupper()]
+
+
+def test_the_built_in_property_names_and_options_are_sentence_case():
+    # UCT Signature 1.3 (docs/uct-signature-style.md): members read these on notes, boards, tables and filters.
+    # A note finds its property by id ("builtin:thesis_status"), so a name is only ever a label.
+    labels = [d["name"] for d in props.BUILTIN_PROPERTY_DEFS]
+    labels += [o["label"] for d in props.BUILTIN_PROPERTY_DEFS for o in d.get("options", [])]
+    assert len(labels) > 20
+    assert {x: _shouting(x) for x in labels if _shouting(x)} == {}
+    assert _shouting("Thesis Status") == ["Status"] and _shouting("Bought on UCT") == []

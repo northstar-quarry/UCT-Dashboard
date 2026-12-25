@@ -99,6 +99,31 @@ export function changeKind(p, b) {
 }
 const eq = (a, b) => Math.abs(Number(a) - Number(b)) <= 1e-6 * Math.max(1, Math.abs(Number(b)))
 
+// ── the day's scheduled regular close (2026-12-25) ──────────────────────────
+// The app's own calendar (app/src/lib/marketClock/market_calendar.json, the file sessionCalendar.js reads; read here as JSON
+// because node cannot import it the way vite does). ⚰️ A fixed 16:00 close, with the early-close excuse switched off for the
+// newest day, made every RTH chart drawn correctly to a half day's 13:00 close "behind the server" by the post-market rows
+// /api/bars holds (it does not filter by session): c-r3n (2026-12-24 19:58 ET) counted 1274 of 1282 switches wrong, 5 real.
+// UCT_MARKET_CALENDAR names another copy. A missing calendar is an error, never a silent 16:00 (that is the bug).
+const CALENDAR_URL = new URL('../../../app/src/lib/marketClock/market_calendar.json', import.meta.url)
+let calendar = null
+export function loadCalendar(path = process.env.UCT_MARKET_CALENDAR || CALENDAR_URL) {
+  const j = JSON.parse(readFileSync(path, 'utf8'))
+  const hm = (s) => { const [h, m] = String(s).split(':').map(Number); return h * 60 + m }
+  if (!Array.isArray(j.early_closes) || !j.sessions || !j.coverage_start || !j.horizon) throw new Error(`market calendar ${path}: not the expected shape`)
+  return { from: j.coverage_start, to: j.horizon, close: hm(j.sessions.close), early: new Map(j.early_closes.map((e) => [e.date, hm(e.close)])) }
+}
+/** New York minute the regular session of NY day number `dayNo` (nyDayNo) closes: 13:00 on an early close, else 16:00;
+ *  null outside the calendar's coverage (the caller falls back to what the drawn bars say). */
+export function rthCloseMin(dayNo) {
+  if (!calendar) {
+    try { calendar = loadCalendar() } catch (e) { throw new Error(`switch-rig: the market calendar cannot be read (${e.message}); set UCT_MARKET_CALENDAR or check out app/src/lib/marketClock/market_calendar.json`) }
+  }
+  const iso = new Date(dayNo * 86400000).toISOString().slice(0, 10)
+  if (iso < calendar.from || iso > calendar.to) return null
+  return calendar.early.get(iso) ?? calendar.close
+}
+
 /**
  * The drawn visible bars against the server's answer of the same key. Bars are [t, o, h, l, c, v]; drawn times as the chart
  * holds them. Returns {compared, diff:[{t, what, drawn, server}], nDiff, kinds, settling, settlingBars, refBehind}. The forming bar
@@ -136,15 +161,19 @@ export function compareBars({ tf, eth = false, drawn, srv, forming = null, nowSe
     else if (v != null && s[5] != null && !(t === lastT && !intr)) { volCompared++; if (!eq(v, s[5])) { if (volRounds(v, s[5])) volRound++; else bad = { t, what: 'volume', drawn: v, server: s[5] } } }
     if (bad) (settles(t) ? settling : diff).push(bad)
   }
-  // server bars inside the drawn window that the chart does not draw (a regular-hours chart drops the others by design;
-  // an early-close day's late prints are not missing candles: a day whose drawn candles all start before 13:00)
+  // server bars inside the drawn window that the chart does not draw (a regular-hours chart drops the others by design).
+  // A regular-hours bar starts at or after 09:30 and before the DAY'S SCHEDULED close (the calendar above: 13:00 on a half
+  // day), the newest day included. Outside the calendar's years only: an early-close day's late prints are not missing
+  // candles (a day whose drawn candles all start before 13:00), unless it is the newest day.
   const has = new Set(D.map((d) => d[0]))
   const late = intr ? new Set(D.filter((d) => nyMin(d[0]) >= 780).map((d) => nyDayNo(d[0]))) : null
   const lastDay = intr ? nyDayNo(lastT) : null
   const eligible = (t) => {
     if (!intr || eth) return true
-    const m = nyMin(t); if (m < 570 || m >= 960) return false
-    return m < 780 || late.has(nyDayNo(t)) || nyDayNo(t) === lastDay
+    const m = nyMin(t), day = nyDayNo(t); if (m < 570) return false
+    const close = rthCloseMin(day); if (close != null) return m < close
+    if (m >= 960) return false
+    return m < 780 || late.has(day) || day === lastDay
   }
   for (const t of keys) if (t >= firstT && t <= lastT && !has.has(t) && eligible(t) && !form(t)) diff.push({ t, what: 'server-not-drawn', server: S.get(t).slice(1, 5) })
   if (atEdge) { const newer = keys.filter((t) => t > lastT && eligible(t) && !form(t)); if (newer.length) diff.push({ t: newer[newer.length - 1], what: `behind the server by ${newer.length} bar(s)` }) }
@@ -729,3 +758,33 @@ export function inkShare(img, rect) {
   return ink / n
 }
 export const BLANK_INK = 0.0006
+
+// node lib.mjs --self-check: the candle comparison's regular-hours window can be wrong both ways (2026-12-25)
+export function halfDaySelfCheck(compare = compareBars) {
+  const fails = []
+  // chart times are the New York wall clock (fromChart); the server's are unix seconds (EST in December: +5 h)
+  const wall = (d, h, m) => Date.UTC(2026, 11, d, h, m) / 1000, real = (d, h, m) => wall(d, h, m) + 18000
+  const bar = (t, i) => [t, 10 + i, 11 + i, 9 + i, 10.5 + i, 1000 + i]
+  const span = (d, h0, m0, h1, m1, at) => { const o = []; for (let t = h0 * 60 + m0, i = 0; t < h1 * 60 + m1; t += 5, i++) o.push(bar(at(d, Math.floor(t / 60), t % 60), i)); return o }
+  const run = (d, drawnTo, srvTo, nowSec) => compare({ tf: '5', eth: false, drawn: span(d, 9, 30, ...drawnTo, wall), srv: span(d, 9, 30, ...srvTo, real), forming: false, nowSec, atEdge: true })
+  // (a) the 2026-12-24 half day read at 20:00 ET: the chart drawn to its 13:00 close, the server holding post-market to 17:00
+  const a = run(24, [13, 0], [17, 0], real(24, 20, 0))
+  if (a.nDiff !== 0 || !a.compared) fails.push(`a half day drawn to its 13:00 close, post-market on the server: nDiff ${a.nDiff} ${JSON.stringify(a.kinds)} (compared ${a.compared}), wanted 0`)
+  // (b) the same day with the chart stalled at 12:00: still behind, by the 12 regular-hours bars 12:00-12:55 and no more
+  const b = run(24, [12, 0], [17, 0], real(24, 20, 0))
+  if (!(b.diff || []).some((x) => x.what === 'behind the server by 12 bar(s)')) fails.push(`a half-day chart stalled at 12:00: ${JSON.stringify(b.kinds)} ${JSON.stringify(b.diff[0])}, wanted behind the server by 12 bar(s)`)
+  // (c) a full day (2026-12-23) stalled at the half day's close is still behind until 16:00: 36 bars 13:00-15:55
+  const c = run(23, [13, 0], [20, 0], real(23, 21, 0))
+  if (!(c.diff || []).some((x) => x.what === 'behind the server by 36 bar(s)')) fails.push(`a full day stalled at 13:00: ${JSON.stringify(c.kinds)}, wanted behind the server by 36 bar(s)`)
+  // (d) a full day drawn to 16:00 with post-market on the server: nothing differs
+  const d = run(23, [16, 0], [20, 0], real(23, 21, 0))
+  if (d.nDiff !== 0) fails.push(`a full day drawn to 16:00, post-market on the server: nDiff ${d.nDiff} ${JSON.stringify(d.kinds)}, wanted 0`)
+  if (rthCloseMin(nyDayNo(real(24, 12, 0))) !== 780 || rthCloseMin(nyDayNo(real(23, 12, 0))) !== 960) fails.push('the calendar: 2026-12-24 must close at 13:00, 2026-12-23 at 16:00')
+  return fails
+}
+if (process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('/switch-rig/lib.mjs') && process.argv.includes('--self-check')) {
+  const fails = halfDaySelfCheck()
+  for (const f of fails) console.log('self-check FAILED:', f)
+  console.log(fails.length ? `${fails.length} failure(s)` : 'lib self-check: a half day drawn to 13:00 matches its post-market server, a stalled one is behind by 12, a full day closes at 16:00 both ways')
+  process.exit(fails.length ? 1 : 0)
+}

@@ -47,11 +47,11 @@ export function RsFirstVisit({ onHow, onDismiss }) {
 
 // The market caution line (unit U8): the server's sentence about the market, in the first-visit
 // line's own gold-bar style, with one button that hides it for today. Never about a stock.
-export function RsMarketLine({ text, state, onHide }) {
+export function RsMarketLine({ text, state, onHide, hide = 'Hide for today' }) {
   return (
     <p className={styles.note} role="note" aria-label="Market note" data-testid="rs-market" data-state={state}>
       <span className={styles.noteText}>{text}</span>
-      <button type="button" className={`${focus.btn} ${styles.noteBtn}`} onClick={onHide}>Hide for today</button>
+      <button type="button" className={`${focus.btn} ${styles.noteBtn}`} onClick={onHide}>{hide}</button>
     </p>
   )
 }

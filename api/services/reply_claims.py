@@ -63,6 +63,53 @@ _STATS = {
 _COLOUR_FAMILY = {"gray": {"grey", "gray", "silver"}, "grey": {"grey", "gray", "silver"}, "green": {"lime"},
                   "red": {"maroon"}, "blue": {"navy"}, "purple": {"fuchsia", "violet"}}
 
+# ⭐⭐ (2026-12-23, set d pine_edit-D002) A CANDLE'S COLOUR IS NOT A COLOUR THE SCRIPT DRAWS. "Worked out only on green
+# bars, so it skipped every red bar" means up and down candles (the script's close > open); read as "the script draws
+# green and red", it cut the very sentence that answered the member's "why". A "<colour> bar" phrase is a drawn-colour
+# claim only when the script paints bars itself (barcolor, candles, a histogram or columns), or its clause says
+# something colours, paints, tints, shades, draws, plots or turns them, and the bar is not a condition ("on / after /
+# every red bar"). An unbacked adjective colour ("a red line") loses its WORD, not its clause.
+#: kill switch: ``DOOR_CANDLE_COLOUR_WORDS=off`` reads every "<colour> bar" as a drawn colour, and cuts an unbacked
+#: adjective colour by its clause, as before
+CANDLE_COLOUR_WORDS_ENV = "DOOR_CANDLE_COLOUR_WORDS"
+#: a script that colours bars itself: then a bar's colour IS a colour it draws
+_PAINTS_BARS_CODE = re.compile(r"barcolou?r|plotcandle|plotbar|histogram|columns|['\"`]candles?['\"`]", re.I)
+_PAINT_VERB = re.compile(r"\b(?:barcolou?r|colou?r(?:s|ed|ing)|paint(?:s|ed|ing)?|tint(?:s|ed|ing)?|shad(?:es|ed|ing)|"
+                         r"draw(?:s|n|ing)?|plot(?:s|ted|ting)?|highlight(?:s|ed|ing)?|turn(?:s|ed|ing)?)\b", re.I)
+#: the word before a bar that makes it a condition or a subject: "only on green bars", "after a red bar"
+_BAR_CONDITION = re.compile(r"^(?:on|after|before|during|following|every|each|between|than|of|for|over|at|from|across|"
+                            r"skips?|skipped|skipping|ignores?|ignored|ignoring|all|any|consecutive|prior|previous|last|"
+                            r"next|first|only|two|three|four|five|\d+)$", re.I)
+_DETERMINER = re.compile(r"^(?:the|a|an|its|their|those|these|that|this)$", re.I)
+
+
+def _candle_colour_words_on() -> bool:
+    import os                                                     # noqa: PLC0415
+    return (os.environ.get(CANDLE_COLOUR_WORDS_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+
+
+def _is_candle_colour(sentence: str, start: int, end: int, code: str) -> bool:
+    """Is the colour phrase at ``sentence[start:end]`` a candle's colour (an up or down bar), not one the script draws?
+    Only a phrase naming bars ("green bars", "bars that are red", "in red bars"); never when the script paints bars."""
+    if not _candle_colour_words_on():
+        return False
+    phrase = sentence[start:end]
+    if not (re.search(r"\bbars?\b", phrase, re.I) or re.match(r"\s+bars?\b", sentence[end:], re.I)):
+        return False
+    if _PAINTS_BARS_CODE.search(code) or re.search(r"\bbarcolou?r\b", sentence, re.I):
+        return False
+    if re.match(r"\s+(?:fill|shade|shading|background|lines?|arrows?|markers?|zones?|boxes?)\b", sentence[end:], re.I):
+        return False                                      # "on every bar a green line": the colour is the line's
+    words = re.findall(r"[\w']+", sentence[:start])
+    while words and _DETERMINER.match(words[-1]):
+        words.pop()
+    if words and _BAR_CONDITION.match(words[-1]):
+        return True                                       # "only on green bars", "skipped every red bar"
+    clause = re.split(r"[;:()]|,\s|\s[\u2014-]\s", sentence[:start])[-1] + phrase
+    after = re.match(r"\s+(?:are|is|get|gets|go|goes)\s+(?:\w+\s+)?(?:painted|coloured|colored|drawn|plotted|tinted|"
+                     r"shaded|highlighted)\b", sentence[end:], re.I)
+    return not (_PAINT_VERB.search(clause) or after)
+
 
 def _sentences(text: str) -> List[str]:
     return [s for s in re.split(r"(?<=[.!?])(?<!\d\.)\s+|(?<=\d\.)\s+(?!\d)|\n+", text) if s.strip()]
@@ -94,6 +141,8 @@ def unbacked_claims(reply: Any, source: Any) -> List[Dict[str, str]]:
             for m in _COLOUR_CLAIM.finditer(sentence):
                 word = (m.group(1) or m.group(2) or "").lower()
                 names = {word} | _COLOUR_FAMILY.get(word, set())
+                if _is_candle_colour(sentence, m.start(), m.end(), code):
+                    continue                                # an up or down bar, not a colour drawn
                 if _said(sentence, m.start()) and not any(re.search(r"\b" + n + r"\b", code, re.I) for n in names):
                     whys.append(f"sets no {word} colour")
         for m in _START.finditer(sentence):
@@ -1478,6 +1527,8 @@ def _code_claim_spans(sentence: str, code: str) -> List[int]:
         for m in _COLOUR_CLAIM.finditer(sentence):
             word = (m.group(1) or m.group(2) or "").lower()
             names = {word} | _COLOUR_FAMILY.get(word, set())
+            if _is_candle_colour(sentence, m.start(), m.end(), code):
+                continue
             if _said(sentence, m.start()) and not any(re.search(r"\b" + n + r"\b", code, re.I) for n in names):
                 starts.append(m.start())
     for m in _START.finditer(sentence):
@@ -1488,6 +1539,42 @@ def _code_claim_spans(sentence: str, code: str) -> List[int]:
         if m and _said(sentence, m.start()) and not code_rx.search(code):
             starts.append(m.start())
     return starts
+
+
+_COLOUR_LIST_BEFORE = re.compile(r"(?:\b(?:" + "|".join(_COLOURS) + r")\s*(?:,\s*|\s+and\s+|\s+or\s+|/)\s*)+$", re.I)
+
+
+def _colour_word_rewrites(sentence: str, code: str) -> List[Tuple[int, int, str]]:
+    """``[(start, end, words)]``: each unbacked colour said as an adjective ("a red line", "green and red arrows")
+    loses its colour words and keeps its sentence ("a line", "arrows"); the article and a capital follow. (2026-12-23,
+    set d pine_edit-D002: a whole explanatory sentence was cut for one colour word.) A colour said as a verb's
+    complement ("turns red") is still cut by its clause (`_code_claim_spans`)."""
+    edits: List[Tuple[int, int, str]] = []
+    if not _candle_colour_words_on() or _UNREADABLE_COLOUR.search(code):
+        return edits
+    for m in _COLOUR_CLAIM.finditer(sentence):
+        if not m.group(2) or re.search(r"\bbars?$", m.group(0), re.I):
+            continue                                        # "paints bars" over a script that paints none: cut
+        word = m.group(2).lower()
+        names = {word} | _COLOUR_FAMILY.get(word, set())
+        if (_is_candle_colour(sentence, m.start(), m.end(), code) or not _said(sentence, m.start())
+                or any(re.search(r"\b" + n + r"\b", code, re.I) for n in names)):
+            continue
+        a, b = m.start(2), m.end(2) + 1                     # the word and the space after it
+        lst = _COLOUR_LIST_BEFORE.search(sentence[:a])
+        if lst:
+            a = lst.start()
+        noun = sentence[b:]
+        art = re.search(r"\b(an?)\s+$", sentence[:a], re.I)
+        words = ""
+        if art:
+            a = art.start()
+            new = "an" if noun[:1].lower() in "aeiou" else "a"
+            words = (new.capitalize() if art.group(1)[:1].isupper() else new) + " "
+        elif a == 0 and noun:
+            words, b = noun[:1].upper(), b + 1
+        edits.append((a, b, words))
+    return edits
 
 
 def corrected(reply: Any, code: Any, drawn: Optional[str] = None, script: bool = True) -> Any:
@@ -1511,6 +1598,9 @@ def corrected(reply: Any, code: Any, drawn: Optional[str] = None, script: bool =
                 out.append(s)
                 continue
             edits = _boundary_rewrites(s, bounds) + _count_rewrites(s, most) + _style_rewrites(s, styles)
+            if script:
+                edits += [e for e in _colour_word_rewrites(s, clean)
+                          if not any(e[0] < b and a < e[1] for a, b, _ in edits)]
             for a, b, words in sorted(edits, reverse=True):
                 s = (s[:a] + words + s[b:]).replace("  ", " ")
             if script:
@@ -1932,6 +2022,7 @@ def colour_claims(reply: Any, built: Any) -> List[Dict[str, Any]]:
         colours = build_colours(built)
         if not colours:
             return out
+        text = re.sub(r"//[^\n]*", "", str(built or ""))
         from api.services import reply_voice              # noqa: PLC0415
         for sentence in reply_voice.sentences(reply):
             s = sentence.strip()
@@ -1940,7 +2031,7 @@ def colour_claims(reply: Any, built: Any) -> List[Dict[str, Any]]:
             for m in _CLAIMED_COLOUR.finditer(s):
                 word = (m.group(1) or m.group(2)).lower()
                 at = m.start(1) if m.group(1) else m.start(2)
-                if not _claim_said(s, at):
+                if not _claim_said(s, at) or _is_candle_colour(s, m.start(), m.end(), text):
                     continue
                 refs = [_lab(h) for h in COLOUR_FAMILIES[word]]
                 best = min(colours, key=lambda c: min(_delta(c, r) for r in refs if r))

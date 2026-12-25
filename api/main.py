@@ -3941,6 +3941,11 @@ def register_screener_jobs(scheduler):
 
     def _run_live_tier():
         try:
+            from api.services.screener import query as _scr_query
+            _scr_query.refresh_what_was_asked_for()       # a note a web follower left (shared_state)
+        except Exception as e:
+            print(f"[scheduler] screener shared note error: {e}")
+        try:
             live_tier.sweep_job()
         except Exception as e:
             print(f"[scheduler] screener live tier error: {e}")

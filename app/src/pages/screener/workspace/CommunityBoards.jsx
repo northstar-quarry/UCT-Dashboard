@@ -8,12 +8,12 @@ import Sheet from '../../../components/mobile/Sheet'
 import Input from '../../../components/ui/Input'
 import UIcon from '../../../components/ui/UIcon'
 import { REPORT_REASONS, adminAct, countUse, listCommunity, publishLayout, reportLayout, unpublishLayout } from '../focus/board/communityApi'
+import BoardPicture from './BoardPicture'
 import css from './Community.module.css'
 import { COLS, MAX_BOARDS, MAX_NAME, ROWS } from './boardModel'
 import { fromShared, toShared } from './sharedBoard'
-import { PHONE_TYPES, TYPES, typeMeta, typeName } from './widgetTypes'
+import { PHONE_TYPES, TYPES, typeName } from './widgetTypes'
 
-const pct = (n, of) => `${(n / of) * 100}%`
 const times = n => (n === 1 ? 'Used once' : n ? `Used ${n} times` : 'Not used yet')
 const STATUS = { pending: 'Waiting for review', declined: 'Not approved' }
 // Every widget by name, tabs with the widget that holds them; two of a kind are counted.
@@ -22,20 +22,9 @@ const said = widgets => {
   return [...new Set(names)].map(n => { const many = names.filter(x => x === n).length; return many > 1 ? `${n} × ${many}` : n }).join(', ')
 }
 
-// A board drawn small: its own grid, each widget a box with its icon (in the widget's own colour, where it has one). A
-// phone's is its strip of widgets. The words beside it say the same, so it is not read out.
-function Picture({ layout }) {
+const Picture = ({ layout }) => {
   const phone = layout.for === 'phone'
-  const widgets = fromShared(layout, { types: phone ? PHONE_TYPES : TYPES, phone }) || []
-  return (
-    <div className={css.picture} data-phone={phone || undefined} aria-hidden="true">
-      {widgets.map((w, i) => (
-        <span key={i} style={phone ? undefined : { left: pct(w.x, COLS), top: pct(w.y, ROWS), width: pct(w.w, COLS), height: pct(w.h, ROWS) }}>
-          <i style={w.opts?.ownLook && w.opts.settings?.bg ? { background: w.opts.settings.bg } : undefined}><UIcon name={typeMeta(w.type).icon} size={phone ? 12 : 14} gold={false} />{phone && typeName(w.type)}</i>
-        </span>
-      ))}
-    </div>
-  )
+  return <BoardPicture phone={phone} widgets={fromShared(layout, { types: phone ? PHONE_TYPES : TYPES, phone }) || []} />
 }
 
 function Card({ item, line, here, phone, children }) {
