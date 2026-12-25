@@ -3356,18 +3356,13 @@ export default function NotebookTab() {
         />
 
 
-        {error && (
-          <div className={styles.error} role="alert">
-            Couldn't load your notes — this looks like a connection problem, not lost work.{' '}
-            <button type="button" className="btn btn-ghost" onClick={refresh}>Try again</button>
-          </div>
-        )}
         {/* Wave 10 F7 (Part A, 5d): without the property definitions the table's property
             columns, the board's groups and the calendar's date fields are missing -- said,
             not silently absent. */}
         {/* Go-live wave 1 (A7): the sample's status read (asked for when ⋯ first opens) failing is said too: without it
             ⋯ cannot offer "Remove the sample notebook". */}
         <LoadFailed failures={[
+          { what: 'your notes', error, retry: refresh, stale: notes.length > 0 },
           { what: 'your note properties', error: propertyDefsError, retry: refreshPropertyDefs },
           { what: "your sample notebook's status", error: sampleStatusError, retry: () => refreshSampleStatus() },
         ]} />
@@ -3423,6 +3418,13 @@ export default function NotebookTab() {
                 <SkeletonLine width="40%" height={11} />
               </div>
             ))}
+          </div>
+        ) : notes.length === 0 && error ? (
+          // ⛔ BEFORE every "nothing here" below: a read that failed is not an empty notebook, folder or trash. It said
+          // "Couldn't load your notes" and, right under it, "Your notebook is empty." with the templates to start from.
+          <div className={styles.empty} data-empty="failed">
+            <p>Your notes didn't load this time.</p>
+            <p className={styles.emptyHint}>Nothing was changed or deleted.</p>
           </div>
         ) : notes.length === 0 && isTrashView ? (
           <div className={styles.empty}>

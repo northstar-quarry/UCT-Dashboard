@@ -25,6 +25,9 @@ describe('the bare Notebook after a failed note-count read', () => {
       await waitFor(() => expect(screen.getByText(/Couldn't load your notes/)).toBeTruthy(), { timeout: 4000 })
       const pane = document.getElementById('notebook-pane')
       expect(pane.querySelector('[role="status"][aria-label="Loading…"]')).toBeNull()
+      // ⛔ A read that failed is not an empty notebook: it said both, one under the other.
+      expect(screen.getByText('Nothing was changed or deleted.')).toBeTruthy()
+      expect(pane.textContent).not.toMatch(/notebook is empty|Start from a template|No notes match/)
     })
   }
 })
