@@ -237,6 +237,7 @@ import { menuThemeVars } from '../utils/dividerColor'
 import useTickerTags from '../hooks/useTickerTags'
 import useWatchlistAlerts from '../hooks/useWatchlistAlerts'
 import { alertRefusal } from '../lib/priceAlert'
+import { stockPagePath, terminalNextOpen } from './terminal/terminalGate'
 import { subscribeChartReadouts, getChartReadout, hasFreshReadouts } from '../lib/chartReadoutStore'
 import useTagColors from '../hooks/useTagColors'
 import { prefetchBars, prefetchAllTimeframes, prefetchBarOnIntent, warmMemFromIDB, prewarmVisibleList, prefetchBarsToIDB, createNeighborHold, abortUrgentFamily, warmers, listPrewarmDisabled } from '../utils/barsWarm'
@@ -1860,7 +1861,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     return wrote
   }
 
-  const { user, watchlistCopyOrLinkEnabled } = useAuth()
+  const { user, watchlistCopyOrLinkEnabled, cohorts } = useAuth()
   const isTouch = useIsTouch()
   const { flagged, toggle: toggleFlag, remove: removeFlagged, isFlagged, isShared, toggleShare, flaggedName, renameFlagged } = useFlagged()
   // ⚡ (2026-11-29, the speed rig's cold /charts open) ONE read of the member's lists per open: a member's own lists are
@@ -5192,6 +5193,13 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               data-menu-id="research"
               onClick={() => { navigate(`/research/${ctxMenu.sym}`); setCtxMenu(null) }}
             ><UIcon name="book" size={14} className={styles.ctxIcon} />Full Research</button>
+            {terminalNextOpen(cohorts) ? (
+              <button
+                className={styles.ctxItem}
+                data-menu-id="terminal"
+                onClick={() => { navigate(stockPagePath(ctxMenu.sym)); setCtxMenu(null) }}
+              ><UIcon name="board" size={14} className={styles.ctxIcon} />Open in Terminal</button>
+            ) : null}
             <button
               className={styles.ctxItem}
               data-menu-id="ai"

@@ -36,6 +36,9 @@ export const TERMINAL_PATH = '/terminal'
 export const TERMINAL_CALENDAR_PATH = '/terminal/calendar'
 export const LEGACY_CALENDAR_PATH = '/calendar'
 
+/** Everything the Terminal holds on one stock (`NVDA PAGE`), as the link a ticker menu or popup opens. */
+export const stockPagePath = (sym) => `${TERMINAL_PATH}?cmd=${encodeURIComponent(`${String(sym).toUpperCase()} PAGE`)}`
+
 /** Where `/calendar` sends a cohort member: the shell's Calendar section, with the
  *  query string and hash carried VERBATIM (`?earnings=`, `?esection=`, `?week=`,
  *  `?d=`, `?view=` are a URL contract shared in Discord and bookmarks — coexistence
