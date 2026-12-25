@@ -47,6 +47,14 @@ describe('useJ2DayNotesMutation', () => {
     expect(result.current.day.data.notes.prepNotes).toBe('watch NVDA 132')
   })
 
+  it('an answer updates only the fields that save sent (an older answer puts no older words back)', async () => {
+    const fetchImpl = vi.fn(async () => ({ ok: true, json: async () => ({ ...SIX, prepNotes: 'stale', notes: 'new' }) }))
+    const { result } = harness(fetchImpl)
+    await vi.waitFor(() => expect(result.current.day.data?.notes?.prepNotes).toBe('old prep'))
+    await act(async () => { await result.current.m.save({ notes: 'new' }) })
+    expect(result.current.day.data.notes).toMatchObject({ notes: 'new', prepNotes: 'old prep' })
+  })
+
   it('a failed save reports false and keeps the error', async () => {
     const fetchImpl = vi.fn(async (url, init) => (
       init?.method === 'PUT' ? { ok: false, status: 400, json: async () => ({ detail: 'bad' }) } : { ok: true, json: async () => ({}) }

@@ -1,8 +1,9 @@
 // A day that was not read (still loading, or the read failed) offers nothing to write in.
 //
-// ⛔⛔ Every box on this page saves ALL SIX day fields (useJ2DayNotesMutation). Drawn before the read, or after a failed
-// one, they held blanks: one word typed in Notes sent `prepNotes: ''`, `attachments: []` and `rules: []`, and the server
-// wrote those over what the member had saved. The hooks and the writing boxes are REAL here; only the network is not.
+// ⛔⛔ Drawn before the read, or after a failed one, the boxes hold blanks. Every box used to save ALL SIX day fields, so
+// one word typed in Notes sent `prepNotes: ''`, `attachments: []` and `rules: []`, and the server wrote those over what
+// the member had saved. A box now saves only its own field (DayDetailPage.keepsWords.test.jsx), and waits for the read
+// all the same. The hooks and the writing boxes are REAL here; only the network is not.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -66,14 +67,13 @@ describe('a day that was not read', () => {
     expect(boxes()).toHaveLength(0)
   })
 
-  it('CONTROL read: the boxes are there, and a save carries what was saved', async () => {
+  it('CONTROL read: the boxes are there, and a save sends that box alone', async () => {
     answer = good
     open()
     const box = await screen.findByDisplayValue('kept')
     fireEvent.change(box, { target: { value: 'kept and more' } })
     await act(async () => { fireEvent.blur(box) })
     await waitFor(() => expect(writes).toHaveLength(1))
-    expect(writes[0]).toMatchObject({ notes: 'kept and more', prepNotes: 'my plan', recapNotes: 'my recap' })
-    expect(writes[0].rules).toHaveLength(1)
+    expect(writes[0]).toEqual({ notes: 'kept and more' })
   })
 })
