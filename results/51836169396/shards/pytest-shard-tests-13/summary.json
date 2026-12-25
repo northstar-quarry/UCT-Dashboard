@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 2157,
+  "passed": 2140,
+  "failed": 2,
+  "errored": 0,
+  "skipped": 15,
+  "wall_s": 597.19,
+  "failed_files": [
+    "tests/test_flat_top_golden.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "2 failed, 2140 passed, 15 skipped, 24 warnings in 597.19s (0:09:57)",
+  "ok": true
+}

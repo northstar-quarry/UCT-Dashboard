@@ -1,0 +1,112 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  3%]
+........................................................................ [  7%]
+........................................................................ [ 11%]
+........................................................................ [ 15%]
+........................................................................ [ 18%]
+................................................F....................... [ 22%]
+........................................................................ [ 26%]
+........................................................................ [ 30%]
+........................................................................ [ 33%]
+........................................................................ [ 37%]
+........................................................................ [ 41%]
+........................................................................ [ 45%]
+........................................................................ [ 48%]
+........................................................................ [ 52%]
+........................................................................ [ 56%]
+........................................................................ [ 60%]
+........................................................................ [ 64%]
+........................................................................ [ 67%]
+........................................................................ [ 71%]
+........................................................................ [ 75%]
+........................................................................ [ 79%]
+........................................................................ [ 82%]
+........................................................................ [ 86%]
+........................................................................ [ 90%]
+........................................................................ [ 94%]
+........................................................................ [ 97%]
+........................................                                 [100%]
+==============================================================================
+SHARED PRODUCTION DATA ROOT WRITTEN TO BY THE TEST SUITE — 2 attempt(s)
+==============================================================================
+  sqlite3.connect -> /data/flow.db
+      test   : tests/test_admin_oi_routes_off_the_loop.py::test_route_answers_without_a_bare_500[/api/admin/flow/plan]
+      thread : AnyIO worker thread
+      at     : /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py:1032 _bootstrap
+      at     : /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py:1075 _bootstrap_inner
+      at     : /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/anyio/_backends/_asyncio.py:1124 run
+      at     : /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/main.py:14019 _flow_plan_sync
+      at     : /home/runner/work/UCT-Dashboard/UCT-Dashboard/conftest.py:1060 _guarded_sqlite_connect
+  sqlite3.connect -> /data/flow.db
+      test   : tests/test_admin_oi_routes_off_the_loop.py::test_route_answers_without_a_bare_500[/api/admin/flow/optimize]
+      thread : AnyIO worker thread
+      at     : /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py:1032 _bootstrap
+      at     : /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py:1075 _bootstrap_inner
+      at     : /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/anyio/_backends/_asyncio.py:1124 run
+      at     : /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/main.py:14062 _flow_optimize_sync
+      at     : /home/runner/work/UCT-Dashboard/UCT-Dashboard/conftest.py:1060 _guarded_sqlite_connect
+
+=================================== FAILURES ===================================
+___________________ test_ticket_reply_and_status_are_logged ____________________
+
+admin_client = (<starlette.testclient.TestClient object at 0x7f003ddb63f0>, {'created_at': '2026-12-25 19:50:30.115681', 'display_nam...87533', 'display_name': None, 'email': 'member-721116@example.com', 'id': 'ed879c50-d9f5-4459-9697-c838f61e48a2', ...})
+
+    def test_ticket_reply_and_status_are_logged(admin_client):
+        client, admin, member = admin_client
+        t = create_ticket(member["id"], "Help", "hi", "question")
+        assert client.post(f"/api/auth/admin/tickets/{t['id']}/reply", json={"message": "On it"}).status_code == 200
+        assert client.post(f"/api/auth/admin/tickets/{t['id']}/status", json={"status": "resolved"}).status_code == 200
+>       assert _log("ticket_replied") and "Help" in _log("ticket_replied")[0]["details"]
+E       AssertionError: assert ([{'action': 'ticket_replied', 'details': 'R-1001', 'user_id': '49d66bc0-546d-4262-ac29-66c9990e5e8f'}] and 'Help' in 'R-1001')
+E        +  where [{'action': 'ticket_replied', 'details': 'R-1001', 'user_id': '49d66bc0-546d-4262-ac29-66c9990e5e8f'}] = _log('ticket_replied')
+
+tests/test_admin_audit_log.py:82: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[auth] Migrated: added email_verified column to users
+[auth] Migrated: added last_login_at column to users
+[auth] Migrated: added referral_code column to users
+[auth] Migrated: added full_name column to users
+[auth] Migrated: added toolkit column to users
+[auth] Migrated: added user_agent column to sessions
+[auth] Migrated: added ip_address column to sessions
+[auth] Migrated: added last_seen_at column to sessions
+[auth] Migrated: added device_credential_id column to sessions
+[auth] Migrated: added drawing-alert columns to watchlist_alerts
+[auth] Database ready at /tmp/pytest-of-runner/pytest-0/test_ticket_reply_and_status_a0/auth_test.db
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_a8_primary_mention.py::test_every_reader_of_the_join_is_tweet_store_or_a_recorded_mention_lister
+tests/test_account_size_authority.py::test_no_module_outside_accounts_reads_a_raw_account_size
+tests/test_address_space.py::test_every_owned_named_table_is_an_address_kind_or_exempt_with_a_reason
+tests/test_address_space.py::test_no_exemption_or_kind_names_a_table_that_is_gone
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_a8_primary_mention.py::test_every_reader_of_the_join_is_tweet_store_or_a_recorded_mention_lister
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_account_deletion_one_door.py::test_only_the_door_calls_the_cascade
+tests/test_account_deletion_one_door.py::test_both_admin_doors_and_the_executor_go_through_the_door
+tests/test_ai_doors_census.py::test_every_module_that_calls_a_model_is_described_in_the_door_table
+  api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_ai_meters.py: 24 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/voice_usage.py:20: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    return datetime.utcnow().strftime("%Y-%m")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+FAILED tests/test_admin_audit_log.py::test_ticket_reply_and_status_are_logged - AssertionError: assert ([{'action': 'ticket_replied', 'details': 'R-1001', 'user_id': '49d66bc0-546d-4262-ac29-66c9990e5e8f'}] and 'Help' in 'R-1001')
+ +  where [{'action': 'ticket_replied', 'details': 'R-1001', 'user_id': '49d66bc0-546d-4262-ac29-66c9990e5e8f'}] = _log('ticket_replied')
+1 failed, 1911 passed, 34 warnings in 709.11s (0:11:49)

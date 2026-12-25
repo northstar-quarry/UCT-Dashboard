@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 3725,
+  "passed": 3709,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 15,
+  "wall_s": 621.94,
+  "failed_files": [
+    "tests/test_crypto_first_answer.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 3709 passed, 15 skipped, 71138 warnings in 621.94s (0:10:21)",
+  "ok": true
+}

@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 1912,
+  "passed": 1911,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 709.11,
+  "failed_files": [
+    "tests/test_admin_audit_log.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 1911 passed, 34 warnings in 709.11s (0:11:49)",
+  "ok": true
+}

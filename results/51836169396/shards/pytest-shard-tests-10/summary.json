@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 5324,
+  "passed": 5316,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 7,
+  "wall_s": 713.69,
+  "failed_files": [
+    "tests/test_discord_chart_prefs.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 5316 passed, 7 skipped, 19 warnings in 713.69s (0:11:53)",
+  "ok": true
+}

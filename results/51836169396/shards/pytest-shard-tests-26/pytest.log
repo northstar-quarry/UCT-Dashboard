@@ -1,0 +1,248 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  1%]
+........................................................................ [  3%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+........................................................................ [  7%]
+........................................................................ [  9%]
+........................................................................ [ 10%]
+........................................................................ [ 12%]
+........................................................................ [ 13%]
+......................s................................................. [ 15%]
+........................................................................ [ 17%]
+........................................................................ [ 18%]
+........................................................................ [ 20%]
+........................................................................ [ 21%]
+........................................................................ [ 23%]
+........................................................................ [ 24%]
+........................................................................ [ 26%]
+........................................................................ [ 27%]
+........................................................................ [ 29%]
+........................................................................ [ 31%]
+........................................................................ [ 32%]
+........................................................................ [ 34%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+........................................................................ [ 38%]
+........................................................................ [ 40%]
+........................................................................ [ 41%]
+........................................................................ [ 43%]
+........................................................................ [ 45%]
+........................................................................ [ 46%]
+........................................................................ [ 48%]
+........................................................................ [ 49%]
+........................................................................ [ 51%]
+........................................................................ [ 52%]
+........................................................................ [ 54%]
+...............................................................s........ [ 55%]
+........................................................................ [ 57%]
+........................................................................ [ 59%]
+........................................................................ [ 60%]
+........................................................................ [ 62%]
+........................................................................ [ 63%]
+...............................s........................................ [ 65%]
+....s................................................................... [ 66%]
+........................................................................ [ 68%]
+........................................................................ [ 69%]
+...........................................................F...........F [ 71%]
+FFF.F.............x..................................................... [ 73%]
+........................................................................ [ 74%]
+........................................................................ [ 76%]
+........................................................................ [ 77%]
+........................................................................ [ 79%]
+........................................................................ [ 80%]
+........................................................................ [ 82%]
+........................................................................ [ 83%]
+........................................................................ [ 85%]
+........................................................................ [ 87%]
+........................................................................ [ 88%]
+........................................................................ [ 90%]
+........................................................................ [ 91%]
+........................................................................ [ 93%]
+........................................................................ [ 94%]
+........................................................................ [ 96%]
+........................................................................ [ 97%]
+........................................................................ [ 99%]
+.......s.......s......s..                                                [100%]
+=================================== FAILURES ===================================
+___________________ test_the_pinned_digest_is_the_serve_code ___________________
+
+    def test_the_pinned_digest_is_the_serve_code():
+        got = se.source_digest()
+>       assert got == se.SOURCE_SHA, (
+            "the intraday serve code changed (bars_fetch._fmt_sqlite_bars / intraday_grid.fold_for_serve, what they call "
+            "and the module-level names they read, extended_session, session_calendar, market_calendar.json): served "
+            f"intraday rows may change with no stored write. In the SAME commit set serve_epoch.EPOCH = "
+            f"{se.EPOCH + se.STEP} and SOURCE_SHA = '{got}'.")
+E       AssertionError: the intraday serve code changed (bars_fetch._fmt_sqlite_bars / intraday_grid.fold_for_serve, what they call and the module-level names they read, extended_session, session_calendar, market_calendar.json): served intraday rows may change with no stored write. In the SAME commit set serve_epoch.EPOCH = 2000000 and SOURCE_SHA = 'b32bc13e7cfd0db85c9d348cf5fd857db49b5b8bee9af732bfe03fe09d2bae16'.
+E       assert 'b32bc13e7cfd...03fe09d2bae16' == '927f80ff9985...61e53515abfd3'
+E         
+E         - 927f80ff9985acd4597d9ec18e2d222d047f1d7d8aea142d8e361e53515abfd3
+E         + b32bc13e7cfd0db85c9d348cf5fd857db49b5b8bee9af732bfe03fe09d2bae16
+
+tests/test_serve_epoch.py:21: AssertionError
+____ test_a_comment_does_not_move_it[nyse_calendar.py-\n#: -\n#: reworded ] ____
+
+name = 'nyse_calendar.py', pat = b'\\n#: ', rep = b'\n#: reworded '
+
+    @pytest.mark.parametrize("name,pat,rep", [
+        ("nyse_calendar.py", rb"\n#: ", b"\n#: reworded "),                          # #6320: comments only, 2026-12-24
+        ("extended_session.py", rb"\Z", b"# a last word\n"),
+        ("bars_fetch.py", rb"(def _clamp_exempt\(ticker: str\) -> bool:)", rb"\1  # why"),
+        ("intraday_grid.py", rb"(\nSTEP_S = [^\n#]*[^\n# ])", rb"\1   # seconds"),
+    ])
+    def test_a_comment_does_not_move_it(name, pat, rep):
+>       assert se.source_digest(_reader(_sub(name, pat, rep))) == se.SOURCE_SHA
+E       AssertionError: assert 'b32bc13e7cfd...03fe09d2bae16' == '927f80ff9985...61e53515abfd3'
+E         
+E         - 927f80ff9985acd4597d9ec18e2d222d047f1d7d8aea142d8e361e53515abfd3
+E         + b32bc13e7cfd0db85c9d348cf5fd857db49b5b8bee9af732bfe03fe09d2bae16
+
+tests/test_serve_epoch.py:153: AssertionError
+___ test_a_comment_does_not_move_it[extended_session.py-\Z-# a last word\n] ____
+
+name = 'extended_session.py', pat = b'\\Z', rep = b'# a last word\n'
+
+    @pytest.mark.parametrize("name,pat,rep", [
+        ("nyse_calendar.py", rb"\n#: ", b"\n#: reworded "),                          # #6320: comments only, 2026-12-24
+        ("extended_session.py", rb"\Z", b"# a last word\n"),
+        ("bars_fetch.py", rb"(def _clamp_exempt\(ticker: str\) -> bool:)", rb"\1  # why"),
+        ("intraday_grid.py", rb"(\nSTEP_S = [^\n#]*[^\n# ])", rb"\1   # seconds"),
+    ])
+    def test_a_comment_does_not_move_it(name, pat, rep):
+>       assert se.source_digest(_reader(_sub(name, pat, rep))) == se.SOURCE_SHA
+E       AssertionError: assert 'b32bc13e7cfd...03fe09d2bae16' == '927f80ff9985...61e53515abfd3'
+E         
+E         - 927f80ff9985acd4597d9ec18e2d222d047f1d7d8aea142d8e361e53515abfd3
+E         + b32bc13e7cfd0db85c9d348cf5fd857db49b5b8bee9af732bfe03fe09d2bae16
+
+tests/test_serve_epoch.py:153: AssertionError
+_ test_a_comment_does_not_move_it[bars_fetch.py-(def _clamp_exempt\(ticker: str\) -> bool:)-\1  # why] _
+
+name = 'bars_fetch.py', pat = b'(def _clamp_exempt\\(ticker: str\\) -> bool:)'
+rep = b'\\1  # why'
+
+    @pytest.mark.parametrize("name,pat,rep", [
+        ("nyse_calendar.py", rb"\n#: ", b"\n#: reworded "),                          # #6320: comments only, 2026-12-24
+        ("extended_session.py", rb"\Z", b"# a last word\n"),
+        ("bars_fetch.py", rb"(def _clamp_exempt\(ticker: str\) -> bool:)", rb"\1  # why"),
+        ("intraday_grid.py", rb"(\nSTEP_S = [^\n#]*[^\n# ])", rb"\1   # seconds"),
+    ])
+    def test_a_comment_does_not_move_it(name, pat, rep):
+>       assert se.source_digest(_reader(_sub(name, pat, rep))) == se.SOURCE_SHA
+E       AssertionError: assert 'b32bc13e7cfd...03fe09d2bae16' == '927f80ff9985...61e53515abfd3'
+E         
+E         - 927f80ff9985acd4597d9ec18e2d222d047f1d7d8aea142d8e361e53515abfd3
+E         + b32bc13e7cfd0db85c9d348cf5fd857db49b5b8bee9af732bfe03fe09d2bae16
+
+tests/test_serve_epoch.py:153: AssertionError
+_ test_a_comment_does_not_move_it[intraday_grid.py-(\nSTEP_S = [^\n#]*[^\n# ])-\1   # seconds] _
+
+name = 'intraday_grid.py', pat = b'(\\nSTEP_S = [^\\n#]*[^\\n# ])'
+rep = b'\\1   # seconds'
+
+    @pytest.mark.parametrize("name,pat,rep", [
+        ("nyse_calendar.py", rb"\n#: ", b"\n#: reworded "),                          # #6320: comments only, 2026-12-24
+        ("extended_session.py", rb"\Z", b"# a last word\n"),
+        ("bars_fetch.py", rb"(def _clamp_exempt\(ticker: str\) -> bool:)", rb"\1  # why"),
+        ("intraday_grid.py", rb"(\nSTEP_S = [^\n#]*[^\n# ])", rb"\1   # seconds"),
+    ])
+    def test_a_comment_does_not_move_it(name, pat, rep):
+>       assert se.source_digest(_reader(_sub(name, pat, rep))) == se.SOURCE_SHA
+E       AssertionError: assert 'b32bc13e7cfd...03fe09d2bae16' == '927f80ff9985...61e53515abfd3'
+E         
+E         - 927f80ff9985acd4597d9ec18e2d222d047f1d7d8aea142d8e361e53515abfd3
+E         + b32bc13e7cfd0db85c9d348cf5fd857db49b5b8bee9af732bfe03fe09d2bae16
+
+tests/test_serve_epoch.py:153: AssertionError
+________________ test_repair_and_counter_code_does_not_move_it _________________
+
+    def test_repair_and_counter_code_does_not_move_it():
+        patch = _sub("intraday_grid.py", rb"def request_repair\(", b"def request_repair( ")
+>       assert se.source_digest(_reader(patch)) == se.SOURCE_SHA
+E       AssertionError: assert 'b32bc13e7cfd...03fe09d2bae16' == '927f80ff9985...61e53515abfd3'
+E         
+E         - 927f80ff9985acd4597d9ec18e2d222d047f1d7d8aea142d8e361e53515abfd3
+E         + b32bc13e7cfd0db85c9d348cf5fd857db49b5b8bee9af732bfe03fe09d2bae16
+
+tests/test_serve_epoch.py:164: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_script_helpers_reference.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:268: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_script_helpers_reference.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:269: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=200)).strftime("%Y-%m-%d")
+
+tests/test_semantics_consumers.py::test_backtest_by_def_id_runs_under_the_stored_semantics_and_keys_by_it
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'alias' attribute with value 'from' was provided to the `Field()` function, which has no effect in the context it was used. 'alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+    warnings.warn(
+
+tests/test_serve_dual.py::test_both_sockets_answer
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/websockets/legacy/__init__.py:6: DeprecationWarning: websockets.legacy is deprecated; see https://websockets.readthedocs.io/en/stable/howto/upgrade.html for upgrade instructions
+    warnings.warn(  # deprecated in 14.0 - 2024-11-09
+
+tests/test_serve_dual.py::test_both_sockets_answer
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/uvicorn/protocols/websockets/websockets_impl.py:17: DeprecationWarning: websockets.server.WebSocketServerProtocol is deprecated
+    from websockets.server import WebSocketServerProtocol
+
+tests/test_session_classes.py::test_the_replaced_browser_is_told_why
+tests/test_session_classes.py::test_the_replaced_browser_is_told_why
+tests/test_session_classes.py::test_an_unknown_or_signed_out_cookie_is_the_plain_401
+tests/test_session_classes.py::test_an_unknown_or_signed_out_cookie_is_the_plain_401
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+tests/test_shared_data_root_guard.py::test_the_census_names_every_shared_root_literal_the_product_contains
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_screener_integration.py:15: local bars reader unavailable: no such table: ohlcv
+SKIPPED [1] tests/test_script_definitions.py:81: the minimal formula fixture is not storable here
+SKIPPED [1] tests/test_secret_scrub.py:86: HEAD has no commits beyond origin/master: there is no branch history to scan
+SKIPPED [1] tests/test_seed_large_notebook_guard.py:72: mklink /J unavailable/failed on this host ([Errno 2] No such file or directory: 'cmd') -- this guard's resistance to an NTFS-junction bypass into the shared production root is UNVERIFIED on this host.
+SKIPPED [1] tests/test_shared_root_guard.py:81: junctions are a Windows reparse point
+SKIPPED [1] tests/test_shared_root_guard.py:157: device paths are a Windows spelling
+SKIPPED [1] tests/test_shared_root_guard.py:194: the NT prefix is a Windows spelling
+XFAIL tests/test_serve_label_budget.py::test_warmth_audit_tool_classifies_only_declared_labels_and_all_of_them - KNOWN ROT (P0 rails 2026-11-11): tools/bars_warmth_audit.py classifies by its own hand-copied sets; they name 'disk' (never emitted) and omit most deadline/delta labels. TODO(P1 monitor): import api.services.serve_labels.SERVE_LABELS there and delete the copies — then drop this xfail.
+FAILED tests/test_serve_epoch.py::test_the_pinned_digest_is_the_serve_code - AssertionError: the intraday serve code changed (bars_fetch._fmt_sqlite_bars / intraday_grid.fold_for_serve, what they call and the module-level names they read, extended_session, session_calendar, market_calendar.json): served intraday rows may change with no stored write. In the SAME commit set serve_epoch.EPOCH = 2000000 and SOURCE_SHA = 'b32bc13e7cfd0db85c9d348cf5fd857db49b5b8bee9af732bfe03fe09d2bae16'.
+assert 'b32bc13e7cfd...03fe09d2bae16' == '927f80ff9985...61e53515abfd3'
+  
+  - 927f80ff9985acd4597d9ec18e2d222d047f1d7d8aea142d8e361e53515abfd3
+  + b32bc13e7cfd0db85c9d348cf5fd857db49b5b8bee9af732bfe03fe09d2bae16
+FAILED tests/test_serve_epoch.py::test_a_comment_does_not_move_it[nyse_calendar.py-\n#: -\n#: reworded ] - AssertionError: assert 'b32bc13e7cfd...03fe09d2bae16' == '927f80ff9985...61e53515abfd3'
+  
+  - 927f80ff9985acd4597d9ec18e2d222d047f1d7d8aea142d8e361e53515abfd3
+  + b32bc13e7cfd0db85c9d348cf5fd857db49b5b8bee9af732bfe03fe09d2bae16
+FAILED tests/test_serve_epoch.py::test_a_comment_does_not_move_it[extended_session.py-\Z-# a last word\n] - AssertionError: assert 'b32bc13e7cfd...03fe09d2bae16' == '927f80ff9985...61e53515abfd3'
+  
+  - 927f80ff9985acd4597d9ec18e2d222d047f1d7d8aea142d8e361e53515abfd3
+  + b32bc13e7cfd0db85c9d348cf5fd857db49b5b8bee9af732bfe03fe09d2bae16
+FAILED tests/test_serve_epoch.py::test_a_comment_does_not_move_it[bars_fetch.py-(def _clamp_exempt\(ticker: str\) -> bool:)-\1  # why] - AssertionError: assert 'b32bc13e7cfd...03fe09d2bae16' == '927f80ff9985...61e53515abfd3'
+  
+  - 927f80ff9985acd4597d9ec18e2d222d047f1d7d8aea142d8e361e53515abfd3
+  + b32bc13e7cfd0db85c9d348cf5fd857db49b5b8bee9af732bfe03fe09d2bae16
+FAILED tests/test_serve_epoch.py::test_a_comment_does_not_move_it[intraday_grid.py-(\nSTEP_S = [^\n#]*[^\n# ])-\1   # seconds] - AssertionError: assert 'b32bc13e7cfd...03fe09d2bae16' == '927f80ff9985...61e53515abfd3'
+  
+  - 927f80ff9985acd4597d9ec18e2d222d047f1d7d8aea142d8e361e53515abfd3
+  + b32bc13e7cfd0db85c9d348cf5fd857db49b5b8bee9af732bfe03fe09d2bae16
+FAILED tests/test_serve_epoch.py::test_repair_and_counter_code_does_not_move_it - AssertionError: assert 'b32bc13e7cfd...03fe09d2bae16' == '927f80ff9985...61e53515abfd3'
+  
+  - 927f80ff9985acd4597d9ec18e2d222d047f1d7d8aea142d8e361e53515abfd3
+  + b32bc13e7cfd0db85c9d348cf5fd857db49b5b8bee9af732bfe03fe09d2bae16
+6 failed, 4619 passed, 7 skipped, 1 xfailed, 7288 warnings in 779.12s (0:12:59)

@@ -1,0 +1,177 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  4%]
+........................................................................ [  9%]
+........................................................................ [ 14%]
+........................................................................ [ 18%]
+........................................................................ [ 23%]
+........................................................................ [ 28%]
+........................................................................ [ 32%]
+........................................................................ [ 37%]
+........................................................................ [ 42%]
+........................................................................ [ 46%]
+................
+ALERT CHART PARITY (Pine runtime)
+{
+ "summary": {
+  "pine/5": {
+   "options": 19,
+   "options_equal": 19,
+   "chart_fires": 2232,
+   "missed": 0,
+   "extra": 0
+  }
+ },
+ "not_offered_as_signals": []
+}
+.
+ALERT CHART PARITY
+{
+ "summary": {
+  "builtin/5": {
+   "options": 293,
+   "options_equal": 293,
+   "chart_fires": 41320,
+   "missed": 0,
+   "extra": 0
+  },
+  "builtin/D": {
+   "options": 293,
+   "options_equal": 293,
+   "chart_fires": 28772,
+   "missed": 0,
+   "extra": 0
+  },
+  "formula/5": {
+   "options": 23,
+   "options_equal": 23,
+   "chart_fires": 3388,
+   "missed": 0,
+   "extra": 0
+  },
+  "formula/D": {
+   "options": 23,
+   "options_equal": 23,
+   "chart_fires": 2387,
+   "missed": 0,
+   "extra": 0
+  },
+  "script/5": {
+   "options": 33,
+   "options_equal": 33,
+   "chart_fires": 3916,
+   "missed": 0,
+   "extra": 0
+  },
+  "script/D": {
+   "options": 33,
+   "options_equal": 33,
+   "chart_fires": 2644,
+   "missed": 0,
+   "extra": 0
+  },
+  "script+settings/5": {
+   "options": 15,
+   "options_equal": 15,
+   "chart_fires": 1730,
+   "missed": 0,
+   "extra": 0
+  },
+  "script+settings/D": {
+   "options": 15,
+   "options_equal": 15,
+   "chart_fires": 1474,
+   "missed": 0,
+   "extra": 0
+  }
+ },
+ "markers_not_offered_as_signals": []
+}
+....................................................... [ 51%]
+........................................................................ [ 56%]
+........................................................................ [ 60%]
+........................................................................ [ 65%]
+........................................................................ [ 70%]
+........................................................................ [ 74%]
+........................................................................ [ 79%]
+........................................................................ [ 84%]
+........................................................................ [ 88%]
+........................................................................ [ 93%]
+........................................................................ [ 98%]
+...........................                                              [100%]
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_alert_catalog_refusals.py::test_a_REFUSED_formula_reaches_the_catalog_response_with_the_GATES_OWN_sentence
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[D-VIX]
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[D-SPX]
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[D-NDX]
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[D-RUT]
+tests/test_alert_checkability.py::test_a_caret_index_gets_daily_bars_and_only_those_alerts
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:6545: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    old = (datetime.utcnow() - datetime(int(s[:4]), int(s[4:6]), int(s[6:8]))).days + 1
+
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[D-VIX]
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[D-SPX]
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[D-NDX]
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[D-RUT]
+tests/test_alert_checkability.py::test_a_caret_index_gets_daily_bars_and_only_those_alerts
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:6528: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=days)).strftime("%Y-%m-%d")
+
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[D-VIX]
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[D-SPX]
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[D-NDX]
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[D-RUT]
+tests/test_alert_checkability.py::test_a_caret_index_gets_daily_bars_and_only_those_alerts
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:6529: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date   = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[5-VIX]
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[5-SPX]
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[5-NDX]
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[5-RUT]
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[60-VIX]
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[60-SPX]
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[60-NDX]
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[60-RUT]
+tests/test_alert_checkability.py::test_a_caret_index_gets_daily_bars_and_only_those_alerts
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:6853: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=gap_days)).strftime("%Y-%m-%d")
+
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[5-VIX]
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[5-SPX]
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[5-NDX]
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[5-RUT]
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[60-VIX]
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[60-SPX]
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[60-NDX]
+tests/test_alert_checkability.py::test_the_armed_refresh_brings_no_index_bars[60-RUT]
+tests/test_alert_checkability.py::test_a_caret_index_gets_daily_bars_and_only_those_alerts
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:6860: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date   = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_alert_checkability.py::test_every_caller_that_creates_an_alert_asks_first
+tests/test_alert_destination.py::test_the_modules_that_STILL_read_the_literal_are_EXACTLY_the_pinned_roster
+tests/test_alert_destination.py::test_the_importers_of_this_module_are_EXACTLY_the_converted_roster
+tests/test_alert_destination.py::test_the_RESOLVER_still_has_exactly_ONE_importer_under_api
+tests/test_alert_erasure.py::test_THE_CENSUS_every_member_keyed_table_is_purged_cascaded_or_named_with_its_reason
+tests/test_alert_erasure.py::test_the_census_ledger_has_no_stale_entries
+tests/test_alert_ledger_admission.py::test_only_the_sanctioned_callers_write_the_signal_ledger
+tests/test_alert_ledger_admission.py::test_the_census_SEES_the_record_signal_that_is_not_the_ledgers
+tests/test_alert_ledger_admission.py::test_the_door_has_EXACTLY_ONE_production_call_site
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_alert_ledger_admission.py::test_the_door_has_EXACTLY_ONE_production_call_site
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+1539 passed, 45 warnings in 477.88s (0:07:57)

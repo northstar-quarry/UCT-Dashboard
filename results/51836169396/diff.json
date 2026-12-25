@@ -1,0 +1,123 @@
+{
+  "verdict": "INVALID",
+  "counts": {
+    "new": 21,
+    "fixed": 38,
+    "unchanged": 10,
+    "missing": 3,
+    "baseline": 51,
+    "current": 31,
+    "current_ran": 285804,
+    "new_flaky": 0,
+    "flaky_size": 0,
+    "flaky_new": 0,
+    "flaky_fixed": 0,
+    "file_level_resolved": 0,
+    "coverage_lost": 3
+  },
+  "arithmetic": "baseline 51 = unchanged 10 + fixed 38 + missing 3  |  current 31 = unchanged 10 + new 21 + new-but-flaky 0",
+  "invalid_because": [
+    "current: vitest collected 163461 with no totals line \u2014 the frontend suite did not finish",
+    "current: vitest shards_success 5 of 6",
+    "current: vitest shards_without_totals = ['1']"
+  ],
+  "baseline_run_id": "51421461033",
+  "current_run_id": "51836169396",
+  "baseline_sha": "3acb9e67f0f4e30801c37457c2abed7a5d67aa56",
+  "current_sha": "269581f7adf0c190435b47e19470fa95a71252af",
+  "commit_range": "3acb9e67f0f4e30801c37457c2abed7a5d67aa56..269581f7adf0c190435b47e19470fa95a71252af",
+  "first_run": false,
+  "new": [
+    "pytest|api.services.journal_two.test_note_convert_d3|test_inline_raw_tags_scale_linearly[<lambda>2]",
+    "pytest|tests.test_admin_audit_log|test_ticket_reply_and_status_are_logged",
+    "pytest|tests.test_asked_colours|test_CONTROL_THE_TURN_a_build_in_the_asked_colour_is_one_call",
+    "pytest|tests.test_asked_colours|test_THE_TURN_an_asked_green_ships_green_with_no_second_call",
+    "pytest|tests.test_asked_colours|test_THE_TURN_another_asked_colour_that_is_missing_goes_back_once",
+    "pytest|tests.test_boot_probe|test_cpu_probe_names_the_thread_that_burned_the_cpu",
+    "pytest|tests.test_crypto_first_answer|test_CONTROL_a_current_pair_is_answered_once",
+    "pytest|tests.test_discord_chart_prefs|test_build_commands_has_chart_alias_and_settings_subcommands",
+    "pytest|tests.test_edit_keeps_rest|test_CONTROL_the_asked_change_alone_is_not_sent_back",
+    "pytest|tests.test_edit_keeps_rest|test_THE_FINDING_an_edit_that_drifts_is_sent_back_once_naming_each_change",
+    "pytest|tests.test_edit_keeps_rest|test_a_writer_that_insists_ships_its_program",
+    "pytest|tests.test_serve_epoch|test_a_comment_does_not_move_it[bars_fetch.py-(def _clamp_exempt\\(ticker: str\\) -> bool:)-\\1  # why]",
+    "pytest|tests.test_serve_epoch|test_a_comment_does_not_move_it[extended_session.py-\\Z-# a last word\\n]",
+    "pytest|tests.test_serve_epoch|test_a_comment_does_not_move_it[intraday_grid.py-(\\nSTEP_S = [^\\n#]*[^\\n# ])-\\1   # seconds]",
+    "pytest|tests.test_serve_epoch|test_a_comment_does_not_move_it[nyse_calendar.py-\\n#: -\\n#: reworded ]",
+    "pytest|tests.test_serve_epoch|test_repair_and_counter_code_does_not_move_it",
+    "pytest|tests.test_serve_epoch|test_the_pinned_digest_is_the_serve_code",
+    "pytest|tests.test_vendor_callsite_census|test_the_real_tree_matches_the_ratchet_exactly",
+    "vitest|src/lib/presentation/dataGrid/dataGridSeed.rail.test.js|TERM-065 \u2014 a new sortable grid uses the DataGrid seed > no hand-rolled grid outside the baseline \u2014 each one named",
+    "vitest|src/lib/presentation/handRolledFormatters.census.test.js|\u2b50 HAND-ROLLED FORMATTERS MAY NOT GROW > no file gained a site, and no new file appeared",
+    "vitest|src/lib/swallowedFetch.census.test.js|TERM-033: `.catch(() => null)` is a shrink-only census > no file gains a site, and no new file adopts the idiom"
+  ],
+  "missing": [
+    "vitest|src/components/CommandPalette.test.jsx|CommandPalette \u2014 search + selection > debounces rapid keystrokes into a single request for the final query",
+    "vitest|src/hooks/pollingSites.rail.test.js|polling sites \u2014 the opt-in helper gets a rail > no NEW bare polling site, and no allow-listed one that has since moved",
+    "vitest|src/lib/desktopRecents.test.js|desktopRecents > skips the symbols flicked past, repeats of the same one, and anything not a ticker"
+  ],
+  "fixed": [
+    "pytest|tests.test_a8_taxonomy|test_no_new_cashtag_grammar_and_the_baseline_only_shrinks",
+    "pytest|tests.test_address_space|test_an_ai_conversation_is_only_ever_private_on_the_floor",
+    "pytest|tests.test_address_space|test_the_real_listers_run_against_real_stores",
+    "pytest|tests.test_analytics_exclusion_coverage|test_shared_trades_where_does_not_embed_the_exclusion",
+    "pytest|tests.test_async_routes_do_not_block|test_no_new_async_route_that_never_awaits",
+    "pytest|tests.test_bars_to_no_intraday_history|test_deep_daily_and_no_vendor_intraday_settles_to_200_no_data_on_its_first_fill",
+    "pytest|tests.test_boot_pace|test_f1_f2_a_request_load_runs_unpaced_while_a_paced_item_holds_the_slot",
+    "pytest|tests.test_boot_pace|test_f1_in_the_window_the_preload_submits_one_name_at_a_time",
+    "pytest|tests.test_boot_pace|test_f1_the_preload_waits_its_turn_behind_another_boot_warmer",
+    "pytest|tests.test_boot_pace|test_outside_the_window_the_preload_submits_everything_at_once",
+    "pytest|tests.test_breadth_adv_dec_backfill|test_the_zweig_constants_are_read_back_out_of_the_lens_that_uses_them",
+    "pytest|tests.test_breadth_history_single_flight|test_the_plain_reader_is_wired_too",
+    "pytest|tests.test_breadth_path_live|test_runs_that_record_different_paths_are_never_kept",
+    "pytest|tests.test_breadth_path_live|test_the_tap_attributes_paths_by_the_targets_own_membership_rule",
+    "pytest|tests.test_breadth_path_live|test_the_tap_records_each_run_of_only_the_asked_universes_and_keeps_the_targets_exit",
+    "pytest|tests.test_chart_edge_worker_interop|test_the_WORKER_test_suite_passes",
+    "pytest|tests.test_chart_health_severity_vocabulary|test_the_swept_population_is_PINNED_not_floored",
+    "pytest|tests.test_ci_agent_docs_paths|test_every_docs_file_an_agent_suite_reads_is_an_agent_ci_path",
+    "pytest|tests.test_flow_read_gate_manifest|test_every_read_path_test_file_is_classified",
+    "pytest|tests.test_massive_snapshot_last_trade_time|test_every_pre_existing_key_is_unchanged",
+    "pytest|tests.test_notebook_route_security_census|test_every_notebook_route_on_the_real_app_is_classified_and_agrees",
+    "pytest|tests.test_rate_limit_policy|test_vi_a_NEW_undeclared_route_fails_the_census_BY_NAME",
+    "pytest|tests.test_rate_limit_policy|test_vi_a_dist_only_entry_is_NOT_stale_without_a_bundle_and_IS_stale_with_one",
+    "pytest|tests.test_rate_limit_policy|test_vi_every_route_of_the_REAL_app_is_declared_or_exempt",
+    "pytest|tests.test_rate_limit_policy|test_vi_the_census_holds_in_the_PRODUCTION_shape_with_dist_and_the_flow_proxy",
+    "pytest|tests.test_rate_limit_policy|test_vi_with_a_BUILT_bundle_every_route_is_declared_or_exempt",
+    "pytest|tests.test_scan_chart_parity|test_print_the_scan_parity_report",
+    "pytest|tests.test_synthetic_session_signout|test_every_synthetic_sign_in_goes_through_the_helper_or_signs_out_in_finally",
+    "pytest|tests.test_terminal_seen|test_route_answers_and_is_gated",
+    "pytest|tests.test_web_jobs_census|test_every_registered_job_has_a_line_and_every_line_a_job",
+    "pytest|tests.test_web_roles|test_web_workers_is_ignored_until_the_whole_topology_is_in_the_build",
+    "vitest|src/components/provenance/freshnessAge.test.js|the threshold constants live in exactly one place > no other module under app/src declares a competing constant or a session duration",
+    "vitest|src/components/provenance/panelAdoption.ratchet.test.js|TERM-047 \u2014 CoverageLine on every result surface > every result surface renders CoverageLine or is exempt with a reason \u2014 FAILING BY NAME",
+    "vitest|src/components/provenance/panelAdoption.ratchet.test.js|TERM-047 \u2014 CoverageLine on every result surface > the exemption list can only SHRINK \u2014 an entry outliving its gap fails by name",
+    "vitest|src/components/provenance/panelAdoption.ratchet.test.js|\u26d4 the instrument, before any verdict is believed > \u26d4\u26d4 MUTATION, PERMANENT: strip a real adopter's imports and the ratchet names it",
+    "vitest|src/components/provenance/panelAdoption.ratchet.test.js|\u2b50\u2b50 the ratchet \u2014 adoption may not go backwards > \u2b50 the baseline is CURRENT \u2014 a new adopter is banked in the same commit",
+    "vitest|src/pages/journal-2-0/components/notebook/CaptureDialogDoor.test.jsx|CaptureDialogDoor -- the dialog loads on its first open > onShown (the host\u2019s, never the dialog\u2019s) is called once the dialog is mounted, never while loading or failed",
+    "vitest|src/pages/terminal/themeColours.rail.test.js|terminal theme rail \u2014 hardcoded colours > \u26d4 no terminal-mounted file gains a hardcoded colour (fix it with a token, not the ledger)"
+  ],
+  "new_flaky": [],
+  "flaky": [],
+  "file_level_resolved": [],
+  "coverage_lost": [
+    "vitest|src/components/CommandPalette.test.jsx|CommandPalette \u2014 search + selection > debounces rapid keystrokes into a single request for the final query",
+    "vitest|src/hooks/pollingSites.rail.test.js|polling sites \u2014 the opt-in helper gets a rail > no NEW bare polling site, and no allow-listed one that has since moved",
+    "vitest|src/lib/desktopRecents.test.js|desktopRecents > skips the symbols flicked past, repeats of the same one, and anything not a ticker"
+  ],
+  "missing_buckets": {
+    "vitest|src/components/CommandPalette.test.jsx|CommandPalette \u2014 search + selection > debounces rapid keystrokes into a single request for the final query": [
+      "UNATTRIBUTED",
+      "src/components/CommandPalette.test.jsx is absent and no deletion is attributable in the diff"
+    ],
+    "vitest|src/hooks/pollingSites.rail.test.js|polling sites \u2014 the opt-in helper gets a rail > no NEW bare polling site, and no allow-listed one that has since moved": [
+      "UNATTRIBUTED",
+      "src/hooks/pollingSites.rail.test.js is absent and no deletion is attributable in the diff"
+    ],
+    "vitest|src/lib/desktopRecents.test.js|desktopRecents > skips the symbols flicked past, repeats of the same one, and anything not a ticker": [
+      "UNATTRIBUTED",
+      "src/lib/desktopRecents.test.js is absent and no deletion is attributable in the diff"
+    ]
+  },
+  "attribution": {},
+  "run_attempt": "1",
+  "rerun_flaky": []
+}

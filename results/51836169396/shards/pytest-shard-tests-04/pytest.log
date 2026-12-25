@@ -1,0 +1,316 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+........................................................................ [  8%]
+........................................................................ [ 10%]
+........................................................................ [ 12%]
+........................................................................ [ 14%]
+........................................................................ [ 16%]
+........................................................................ [ 18%]
+........................................................................ [ 20%]
+........................................................................ [ 22%]
+........................................................................ [ 24%]
+........................................................................ [ 26%]
+........................................................................ [ 28%]
+........................................................................ [ 30%]
+........................................................................ [ 32%]
+........................................................................ [ 34%]
+........................................................................ [ 36%]
+.....................................FFF................................ [ 38%]
+........................................................................ [ 40%]
+......................................ssss.............................. [ 42%]
+........................................................................ [ 44%]
+........................................................................ [ 46%]
+........................................................................ [ 48%]
+...............................................ss.............ss...s.... [ 50%]
+........................................................................ [ 52%]
+........................................................................ [ 54%]
+........................................................................ [ 56%]
+........................................................................ [ 58%]
+........................................................................ [ 60%]
+........................................................................ [ 62%]
+........................................................................ [ 64%]
+........................................................................ [ 66%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+........................................................................ [ 72%]
+........................................................................ [ 74%]
+........................................................................ [ 76%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+........................................................................ [ 82%]
+........................................................................ [ 84%]
+........................................................................ [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 90%]
+........................................................................ [ 92%]
+........................................................................ [ 94%]
+........................................................................ [ 96%]
+.................................ssss................................... [ 98%]
+......................................................................   [100%]
+=================================== FAILURES ===================================
+_________ test_THE_TURN_an_asked_green_ships_green_with_no_second_call _________
+
+conv = <module 'api.services.definition_conversation' from '/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/definition_conversation.py'>
+clean_env = None, model = <function model.<locals>.arm at 0x7fea64eed800>
+lane = None
+
+    def test_THE_TURN_an_asked_green_ships_green_with_no_second_call(conv, clean_env, model, lane):
+        client = model([writes_js(SMALL, reply="The buy signal is now a small green triangle under the bar.")])
+        r = ask(conv, "put the signal as a small green triangle under the bar", accepts=ACCEPTS_JS, script=CARRIED)
+        assert len(client.calls) == 1 and r["ok"] is True
+>       assert r["script"]["source"] == ac.mended(SMALL, "a small green triangle") and GREEN in r["script"]["source"]
+E       AssertionError: assert ('indicator({\...}\n  },\n})\n' == 'indicator({\...}\n  },\n})\n'
+E         
+E           indicator({
+E         -   name: 'MACD buy',
+E         +   name: 'Range %',
+E             pane: 'price',
+E             inputs: { fast: { type: 'int', default: 12, min: 1, max: 200, label: 'MACD fast' } },
+E             outputs: {
+E               buy: { type: 'marker', label: 'Buy', position: 'below', shape: 'triangleUp', size: 'small', color: '#089981' },
+E               zone: { type: 'background', label: 'Trend', color: '#08998133' },
+E             },
+E             compute(bar) {
+E               const m = bar.ta.macd('close', bar.input.fast, 26, 9)
+E               const up = m !== null && m.macd > m.signal
+E               return { buy: up && bar.close > bar.open, zone: up }
+E             },
+E           }))
+
+tests/test_asked_colours.py:139: AssertionError
+----------------------------- Captured stderr call -----------------------------
+2026-12-25 19:50:23,195 INFO api.services.door_self_verify: [self-verify] skipped: few-bars (NVDA D: 0)
+2026-12-25 19:50:23,195 INFO api.services.door_self_verify: [self-verify] not run: reason=few-bars ms=3
+2026-12-25 19:50:23,224 INFO api.services.door_self_verify: [self-verify] skipped: few-bars (NVDA D: 0)
+2026-12-25 19:50:23,224 INFO api.services.door_self_verify: [self-verify] not run: reason=few-bars ms=1
+2026-12-25 19:50:23,278 INFO api.services.definition_conversation: [converse] usage {"admin": true, "browser_codes": null, "call_times": [{"cache_new": 0, "cache_read": 0, "cut": false, "end": "tool_use", "first_s": null, "out": 400, "s": 0.0, "speed": null, "tool": "emit_js_indicator"}], "calls": 1, "cap_usd": 10.0, "conversation": null, "event": "converse_turn", "examples": null, "input_tokens": 900, "input_wrapper": null, "max_calls": 2, "mended": null, "model": "claude-opus-5", "outcome": "js", "output_tokens": 400, "per_call": [{"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 900, "js": true, "output_tokens": 400, "usd": 0.0145}], "pod_up_s": 252, "repair_gate": null, "routes": null, "turn_s": 0.2, "usd": 0.0145, "user": "u1"}
+------------------------------ Captured log call -------------------------------
+INFO     api.services.door_self_verify:door_self_verify.py:256 [self-verify] skipped: few-bars (NVDA D: 0)
+INFO     api.services.door_self_verify:door_self_verify.py:291 [self-verify] not run: reason=few-bars ms=3
+INFO     api.services.door_self_verify:door_self_verify.py:256 [self-verify] skipped: few-bars (NVDA D: 0)
+INFO     api.services.door_self_verify:door_self_verify.py:291 [self-verify] not run: reason=few-bars ms=1
+INFO     api.services.definition_conversation:definition_conversation.py:16705 [converse] usage {"admin": true, "browser_codes": null, "call_times": [{"cache_new": 0, "cache_read": 0, "cut": false, "end": "tool_use", "first_s": null, "out": 400, "s": 0.0, "speed": null, "tool": "emit_js_indicator"}], "calls": 1, "cap_usd": 10.0, "conversation": null, "event": "converse_turn", "examples": null, "input_tokens": 900, "input_wrapper": null, "max_calls": 2, "mended": null, "model": "claude-opus-5", "outcome": "js", "output_tokens": 400, "per_call": [{"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 900, "js": true, "output_tokens": 400, "usd": 0.0145}], "pod_up_s": 252, "repair_gate": null, "routes": null, "turn_s": 0.2, "usd": 0.0145, "user": "u1"}
+______ test_THE_TURN_another_asked_colour_that_is_missing_goes_back_once _______
+
+conv = <module 'api.services.definition_conversation' from '/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/definition_conversation.py'>
+clean_env = None, model = <function model.<locals>.arm at 0x7fea64eed4e0>
+lane = None
+
+    def test_THE_TURN_another_asked_colour_that_is_missing_goes_back_once(conv, clean_env, model, lane):
+        red = SMALL.replace("#26a69a", "#ef5350")
+        client = model([writes_js(SMALL, reply="The buy marker is now red."), writes_js(red, reply="The buy marker is now red.")])
+        r = ask(conv, "make the buy marker red", accepts=ACCEPTS_JS, script=CARRIED)
+        assert len(client.calls) == 2
+        repair = client.calls[1]["messages"][-1]["content"][0]["content"]
+        assert repair.startswith("[js:asked-colour]") and "red" in repair
+>       assert r["ok"] is True and r["script"]["source"] == red
+E       AssertionError: assert (True is True and 'indicator({\...}\n  },\n})\n' == 'indicator({\...}\n  },\n})\n'
+E         
+E           indicator({
+E         -   name: 'MACD buy',
+E         +   name: 'Range %',
+E             pane: 'price',
+E             inputs: { fast: { type: 'int', default: 12, min: 1, max: 200, label: 'MACD fast' } },
+E             outputs: {
+E               buy: { type: 'marker', label: 'Buy', position: 'below', shape: 'triangleUp', size: 'small', color: '#ef5350' },
+E               zone: { type: 'background', label: 'Trend', color: '#26A69A33' },
+E             },
+E             compute(bar) {
+E               const m = bar.ta.macd('close', bar.input.fast, 26, 9)
+E               const up = m !== null && m.macd > m.signal
+E               return { buy: up && bar.close > bar.open, zone: up }
+E             },
+E           }))
+
+tests/test_asked_colours.py:149: AssertionError
+----------------------------- Captured stderr call -----------------------------
+2026-12-25 19:50:23,510 INFO api.services.door_self_verify: [self-verify] skipped: few-bars (NVDA D: 0)
+2026-12-25 19:50:23,510 INFO api.services.door_self_verify: [self-verify] not run: reason=few-bars ms=1
+2026-12-25 19:50:23,516 INFO api.services.door_self_verify: [self-verify] skipped: few-bars (NVDA D: 0)
+2026-12-25 19:50:23,516 INFO api.services.door_self_verify: [self-verify] not run: reason=few-bars ms=0
+2026-12-25 19:50:23,521 INFO api.services.door_repair_log: [converse:js] repair call 2: js:asked-colour asked_colour:red,verify_skipped_ms
+2026-12-25 19:50:23,555 INFO api.services.door_self_verify: [self-verify] skipped: few-bars (NVDA D: 0)
+2026-12-25 19:50:23,555 INFO api.services.door_self_verify: [self-verify] not run: reason=few-bars ms=1
+2026-12-25 19:50:23,560 INFO api.services.door_self_verify: [self-verify] skipped: few-bars (NVDA D: 0)
+2026-12-25 19:50:23,560 INFO api.services.door_self_verify: [self-verify] not run: reason=few-bars ms=0
+2026-12-25 19:50:23,569 INFO api.services.definition_conversation: [converse] usage {"admin": true, "browser_codes": null, "call_times": [{"cache_new": 0, "cache_read": 0, "cut": false, "end": "tool_use", "first_s": null, "out": 400, "s": 0.0, "speed": null, "tool": "emit_js_indicator"}, {"cache_new": 0, "cache_read": 0, "cut": false, "end": "tool_use", "first_s": null, "out": 400, "s": 0.0, "speed": null, "tool": "emit_js_indicator"}], "calls": 2, "cap_usd": 10.0, "conversation": null, "event": "converse_turn", "examples": null, "input_tokens": 1800, "input_wrapper": null, "max_calls": 2, "mended": null, "model": "claude-opus-5", "outcome": "js", "output_tokens": 800, "per_call": [{"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 900, "js": true, "output_tokens": 400, "usd": 0.0145}, {"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 900, "js": true, "output_tokens": 400, "usd": 0.0145}], "pod_up_s": 253, "repair_gate": null, "routes": null, "turn_s": 0.1, "usd": 0.029, "user": "u1"}
+------------------------------ Captured log call -------------------------------
+INFO     api.services.door_self_verify:door_self_verify.py:256 [self-verify] skipped: few-bars (NVDA D: 0)
+INFO     api.services.door_self_verify:door_self_verify.py:291 [self-verify] not run: reason=few-bars ms=1
+INFO     api.services.door_self_verify:door_self_verify.py:256 [self-verify] skipped: few-bars (NVDA D: 0)
+INFO     api.services.door_self_verify:door_self_verify.py:291 [self-verify] not run: reason=few-bars ms=0
+INFO     api.services.door_repair_log:door_repair_log.py:50 [converse:js] repair call 2: js:asked-colour asked_colour:red,verify_skipped_ms
+INFO     api.services.door_self_verify:door_self_verify.py:256 [self-verify] skipped: few-bars (NVDA D: 0)
+INFO     api.services.door_self_verify:door_self_verify.py:291 [self-verify] not run: reason=few-bars ms=1
+INFO     api.services.door_self_verify:door_self_verify.py:256 [self-verify] skipped: few-bars (NVDA D: 0)
+INFO     api.services.door_self_verify:door_self_verify.py:291 [self-verify] not run: reason=few-bars ms=0
+INFO     api.services.definition_conversation:definition_conversation.py:16705 [converse] usage {"admin": true, "browser_codes": null, "call_times": [{"cache_new": 0, "cache_read": 0, "cut": false, "end": "tool_use", "first_s": null, "out": 400, "s": 0.0, "speed": null, "tool": "emit_js_indicator"}, {"cache_new": 0, "cache_read": 0, "cut": false, "end": "tool_use", "first_s": null, "out": 400, "s": 0.0, "speed": null, "tool": "emit_js_indicator"}], "calls": 2, "cap_usd": 10.0, "conversation": null, "event": "converse_turn", "examples": null, "input_tokens": 1800, "input_wrapper": null, "max_calls": 2, "mended": null, "model": "claude-opus-5", "outcome": "js", "output_tokens": 800, "per_call": [{"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 900, "js": true, "output_tokens": 400, "usd": 0.0145}, {"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 900, "js": true, "output_tokens": 400, "usd": 0.0145}], "pod_up_s": 253, "repair_gate": null, "routes": null, "turn_s": 0.1, "usd": 0.029, "user": "u1"}
+________ test_CONTROL_THE_TURN_a_build_in_the_asked_colour_is_one_call _________
+
+conv = <module 'api.services.definition_conversation' from '/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/definition_conversation.py'>
+clean_env = None, model = <function model.<locals>.arm at 0x7fea6c178fe0>
+lane = None
+
+    def test_CONTROL_THE_TURN_a_build_in_the_asked_colour_is_one_call(conv, clean_env, model, lane):
+        red = SMALL.replace("#26a69a", "#ef5350")
+        client = model([writes_js(red, reply="The buy marker is now red.")])
+        r = ask(conv, "make the buy marker red", accepts=ACCEPTS_JS, script=CARRIED)
+>       assert len(client.calls) == 1 and r["script"]["source"] == red
+E       assert (1 == 1 and 'indicator({\...}\n  },\n})\n' == 'indicator({\...}\n  },\n})\n'
+E        +  where 1 = len([{'max_tokens': 8192, 'messages': [{'content': '<member_request>"make the buy marker red"</member_request> The member\...es any place kept as it was.', 'role': 'user'}], 'model': 'claude-opus-5', 'output_config': {'effort': 'medium'}, ...}])
+E        +    where [{'max_tokens': 8192, 'messages': [{'content': '<member_request>"make the buy marker red"</member_request> The member\...es any place kept as it was.', 'role': 'user'}], 'model': 'claude-opus-5', 'output_config': {'effort': 'medium'}, ...}] = <tests.test_p2_truth_server.FakeClient object at 0x7fea6c802450>.calls
+E         
+E           indicator({
+E         -   name: 'MACD buy',
+E         +   name: 'Range %',
+E             pane: 'price',
+E             inputs: { fast: { type: 'int', default: 12, min: 1, max: 200, label: 'MACD fast' } },
+E             outputs: {
+E               buy: { type: 'marker', label: 'Buy', position: 'below', shape: 'triangleUp', size: 'small', color: '#ef5350' },
+E               zone: { type: 'background', label: 'Trend', color: '#26A69A33' },
+E             },
+E             compute(bar) {
+E               const m = bar.ta.macd('close', bar.input.fast, 26, 9)
+E               const up = m !== null && m.macd > m.signal
+E               return { buy: up && bar.close > bar.open, zone: up }
+E             },
+E           }))
+
+tests/test_asked_colours.py:156: AssertionError
+----------------------------- Captured stderr call -----------------------------
+2026-12-25 19:50:23,668 INFO api.services.door_self_verify: [self-verify] skipped: few-bars (NVDA D: 0)
+2026-12-25 19:50:23,668 INFO api.services.door_self_verify: [self-verify] not run: reason=few-bars ms=1
+2026-12-25 19:50:23,673 INFO api.services.door_self_verify: [self-verify] skipped: few-bars (NVDA D: 0)
+2026-12-25 19:50:23,673 INFO api.services.door_self_verify: [self-verify] not run: reason=few-bars ms=0
+2026-12-25 19:50:23,685 INFO api.services.definition_conversation: [converse] usage {"admin": true, "browser_codes": null, "call_times": [{"cache_new": 0, "cache_read": 0, "cut": false, "end": "tool_use", "first_s": null, "out": 400, "s": 0.0, "speed": null, "tool": "emit_js_indicator"}], "calls": 1, "cap_usd": 10.0, "conversation": null, "event": "converse_turn", "examples": null, "input_tokens": 900, "input_wrapper": null, "max_calls": 2, "mended": null, "model": "claude-opus-5", "outcome": "js", "output_tokens": 400, "per_call": [{"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 900, "js": true, "output_tokens": 400, "usd": 0.0145}], "pod_up_s": 253, "repair_gate": null, "routes": null, "turn_s": 0.1, "usd": 0.0145, "user": "u1"}
+------------------------------ Captured log call -------------------------------
+INFO     api.services.door_self_verify:door_self_verify.py:256 [self-verify] skipped: few-bars (NVDA D: 0)
+INFO     api.services.door_self_verify:door_self_verify.py:291 [self-verify] not run: reason=few-bars ms=1
+INFO     api.services.door_self_verify:door_self_verify.py:256 [self-verify] skipped: few-bars (NVDA D: 0)
+INFO     api.services.door_self_verify:door_self_verify.py:291 [self-verify] not run: reason=few-bars ms=0
+INFO     api.services.definition_conversation:definition_conversation.py:16705 [converse] usage {"admin": true, "browser_codes": null, "call_times": [{"cache_new": 0, "cache_read": 0, "cut": false, "end": "tool_use", "first_s": null, "out": 400, "s": 0.0, "speed": null, "tool": "emit_js_indicator"}], "calls": 1, "cap_usd": 10.0, "conversation": null, "event": "converse_turn", "examples": null, "input_tokens": 900, "input_wrapper": null, "max_calls": 2, "mended": null, "model": "claude-opus-5", "outcome": "js", "output_tokens": 400, "per_call": [{"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 900, "js": true, "output_tokens": 400, "usd": 0.0145}], "pod_up_s": 253, "repair_gate": null, "routes": null, "turn_s": 0.1, "usd": 0.0145, "user": "u1"}
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_alert_taxonomy_scan_membership_change_compare.py::test_the_harness_is_the_only_caller_of_would_fire
+tests/test_alert_taxonomy_scan_membership_change_schema.py::test_scan_store_prune_has_ZERO_CALLERS_and_the_search_CAN_SEE_ONE
+tests/test_async_routes_do_not_block.py::test_no_new_async_route_that_never_awaits
+tests/test_async_routes_do_not_block.py::test_the_two_desk_diagnostics_that_stalled_the_loop_are_plain_def
+tests/test_async_routes_do_not_block.py::test_the_flow_and_dark_pool_reads_measured_stalling_the_loop_are_plain_def
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_alpha_gold_eod.py::test_render_card_returns_png
+tests/test_alpha_gold_eod.py::test_render_card_empty_day_ok
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/alpha_gold_eod.py:478: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    for (r, g, b, a) in _logo.getdata()])
+
+tests/test_app_alert_actions.py::TestDevices::test_the_route_takes_the_shells_own_object
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'validation_alias' attribute with value AliasChoices(choices=['token', 'value']) was provided to the `Field()` function, which has no effect in the context it was used. 'validation_alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+    warnings.warn(
+
+tests/test_app_alert_actions.py::TestDevices::test_the_route_takes_the_shells_own_object
+tests/test_app_live_activity.py::TestRoutes::test_register_takes_the_shells_own_object_and_is_owner_scoped
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'validation_alias' attribute with value AliasChoices(choices=['bundle_id', 'bundleId']) was provided to the `Field()` function, which has no effect in the context it was used. 'validation_alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+    warnings.warn(
+
+tests/test_app_alert_actions.py::TestDevices::test_the_route_takes_the_shells_own_object
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'validation_alias' attribute with value AliasChoices(choices=['app_version', 'appVersion']) was provided to the `Field()` function, which has no effect in the context it was used. 'validation_alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+    warnings.warn(
+
+tests/test_app_alert_actions.py::TestDevices::test_the_route_takes_the_shells_own_object
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'validation_alias' attribute with value AliasChoices(choices=['bridge_version', 'bridgeVersion']) was provided to the `Field()` function, which has no effect in the context it was used. 'validation_alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+    warnings.warn(
+
+tests/test_app_live_activity.py::TestRoutes::test_register_takes_the_shells_own_object_and_is_owner_scoped
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'validation_alias' attribute with value AliasChoices(choices=['activity_id', 'id', 'activityId']) was provided to the `Field()` function, which has no effect in the context it was used. 'validation_alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+    warnings.warn(
+
+tests/test_app_live_activity.py::TestRoutes::test_register_takes_the_shells_own_object_and_is_owner_scoped
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'validation_alias' attribute with value AliasChoices(choices=['level_kind', 'levelKind']) was provided to the `Field()` function, which has no effect in the context it was used. 'validation_alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+    warnings.warn(
+
+tests/test_app_live_activity.py::TestRoutes::test_register_takes_the_shells_own_object_and_is_owner_scoped
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'validation_alias' attribute with value AliasChoices(choices=['ends_at', 'endsAt']) was provided to the `Field()` function, which has no effect in the context it was used. 'validation_alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+    warnings.warn(
+
+tests/test_app_release_safety.py::test_the_scorecard_splits_errors_and_app_health_by_client
+tests/test_app_release_safety.py::test_the_scorecard_posts_once_a_week_on_monday_morning_only_when_on
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/client_scorecard.py:149: DeprecationWarning: datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).
+    stamp = datetime.utcfromtimestamp(since).strftime("%Y-%m-%d %H:%M:%S")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [4] tests/test_ast_bar_index_shift_parity.py:50: JS-only: the listing pass
+SKIPPED [1] tests/test_ast_conformance.py:663: Task 4 has landed; this rail is superseded by --check
+SKIPPED [1] tests/test_ast_conformance.py:670: Task 5 has landed; this rail is superseded by --check
+SKIPPED [1] tests/test_ast_conformance.py:785: both lanes exist; Task 5 owns --record from here
+SKIPPED [1] tests/test_ast_conformance.py:791: the conformance log exists; --check is the real gate now
+SKIPPED [1] tests/test_ast_conformance.py:898: a guarded interpreter exists; Task 6 owns this exit code
+SKIPPED [1] tests/test_auto_draw.py:88: AUTO_DRAW_LAB_DIR unset
+SKIPPED [3] tests/test_auto_draw.py:36: AUTO_DRAW_LAB_DIR unset
+FAILED tests/test_asked_colours.py::test_THE_TURN_an_asked_green_ships_green_with_no_second_call - AssertionError: assert ('indicator({\...}\n  },\n})\n' == 'indicator({\...}\n  },\n})\n'
+  
+    indicator({
+  -   name: 'MACD buy',
+  +   name: 'Range %',
+      pane: 'price',
+      inputs: { fast: { type: 'int', default: 12, min: 1, max: 200, label: 'MACD fast' } },
+      outputs: {
+        buy: { type: 'marker', label: 'Buy', position: 'below', shape: 'triangleUp', size: 'small', color: '#089981' },
+        zone: { type: 'background', label: 'Trend', color: '#08998133' },
+      },
+      compute(bar) {
+        const m = bar.ta.macd('close', bar.input.fast, 26, 9)
+        const up = m !== null && m.macd > m.signal
+        return { buy: up && bar.close > bar.open, zone: up }
+      },
+    }))
+FAILED tests/test_asked_colours.py::test_THE_TURN_another_asked_colour_that_is_missing_goes_back_once - AssertionError: assert (True is True and 'indicator({\...}\n  },\n})\n' == 'indicator({\...}\n  },\n})\n'
+  
+    indicator({
+  -   name: 'MACD buy',
+  +   name: 'Range %',
+      pane: 'price',
+      inputs: { fast: { type: 'int', default: 12, min: 1, max: 200, label: 'MACD fast' } },
+      outputs: {
+        buy: { type: 'marker', label: 'Buy', position: 'below', shape: 'triangleUp', size: 'small', color: '#ef5350' },
+        zone: { type: 'background', label: 'Trend', color: '#26A69A33' },
+      },
+      compute(bar) {
+        const m = bar.ta.macd('close', bar.input.fast, 26, 9)
+        const up = m !== null && m.macd > m.signal
+        return { buy: up && bar.close > bar.open, zone: up }
+      },
+    }))
+FAILED tests/test_asked_colours.py::test_CONTROL_THE_TURN_a_build_in_the_asked_colour_is_one_call - assert (1 == 1 and 'indicator({\...}\n  },\n})\n' == 'indicator({\...}\n  },\n})\n'
+ +  where 1 = len([{'max_tokens': 8192, 'messages': [{'content': '<member_request>"make the buy marker red"</member_request> The member\...es any place kept as it was.', 'role': 'user'}], 'model': 'claude-opus-5', 'output_config': {'effort': 'medium'}, ...}])
+ +    where [{'max_tokens': 8192, 'messages': [{'content': '<member_request>"make the buy marker red"</member_request> The member\...es any place kept as it was.', 'role': 'user'}], 'model': 'claude-opus-5', 'output_config': {'effort': 'medium'}, ...}] = <tests.test_p2_truth_server.FakeClient object at 0x7fea6c802450>.calls
+  
+    indicator({
+  -   name: 'MACD buy',
+  +   name: 'Range %',
+      pane: 'price',
+      inputs: { fast: { type: 'int', default: 12, min: 1, max: 200, label: 'MACD fast' } },
+      outputs: {
+        buy: { type: 'marker', label: 'Buy', position: 'below', shape: 'triangleUp', size: 'small', color: '#ef5350' },
+        zone: { type: 'background', label: 'Trend', color: '#26A69A33' },
+      },
+      compute(bar) {
+        const m = bar.ta.macd('close', bar.input.fast, 26, 9)
+        const up = m !== null && m.macd > m.signal
+        return { buy: up && bar.close > bar.open, zone: up }
+      },
+    }))
+3 failed, 3582 passed, 13 skipped, 19 warnings in 616.06s (0:10:16)

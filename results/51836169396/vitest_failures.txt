@@ -1,0 +1,6 @@
+src/lib/swallowedFetch.census.test.js :: TERM-033: `.catch(() => null)` is a shrink-only census > no file gains a site, and no new file adopts the idiom
+    use sectionFetcher (throws on failure) instead of swallowing it: expected [ …(3) ] to deeply equal []
+src/lib/presentation/handRolledFormatters.census.test.js :: ⭐ HAND-ROLLED FORMATTERS MAY NOT GROW > no file gained a site, and no new file appeared
+    NEW hand-rolled formatter file(s) — format through lib/presentation/presentationPrimitives instead:   app/src/lib/barWords.js (3 site(s)): expected [ { …(2) } ] to deeply equal []
+src/lib/presentation/dataGrid/dataGridSeed.rail.test.js :: TERM-065 — a new sortable grid uses the DataGrid seed > no hand-rolled grid outside the baseline — each one named
+    expected [ Array(1) ] to deeply equal []

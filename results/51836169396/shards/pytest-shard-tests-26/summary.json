@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 4632,
+  "passed": 4619,
+  "failed": 6,
+  "errored": 0,
+  "skipped": 7,
+  "wall_s": 779.12,
+  "failed_files": [
+    "tests/test_serve_epoch.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "6 failed, 4619 passed, 7 skipped, 1 xfailed, 7288 warnings in 779.12s (0:12:59)",
+  "ok": true
+}

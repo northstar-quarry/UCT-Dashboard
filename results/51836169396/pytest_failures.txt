@@ -1,0 +1,28 @@
+api.services.journal_two.test_note_convert_d3 | test_inline_raw_tags_scale_linearly[<lambda>2] | AssertionError: (0.01401673199995912, 0.12497390700002597)
+tests.test_admin_audit_log | test_ticket_reply_and_status_are_logged | AssertionError: assert ([{'action': 'ticket_replied', 'details': 'R-1001', 'user_id': '49d66bc0-546d-4262-ac29-66c9990e5e8f'}] and 'Help' in 'R-1001')
+tests.test_asked_colours | test_THE_TURN_an_asked_green_ships_green_with_no_second_call | AssertionError: assert ('indicator({\...}\n  },\n})\n' == 'indicator({\...}\n  },\n})\n'
+tests.test_asked_colours | test_THE_TURN_another_asked_colour_that_is_missing_goes_back_once | AssertionError: assert (True is True and 'indicator({\...}\n  },\n})\n' == 'indicator({\...}\n  },\n})\n'
+tests.test_asked_colours | test_CONTROL_THE_TURN_a_build_in_the_asked_colour_is_one_call | assert (1 == 1 and 'indicator({\...}\n  },\n})\n' == 'indicator({\...}\n  },\n})\n'
+tests.test_boot_probe | test_cpu_probe_names_the_thread_that_burned_the_cpu | AssertionError: []
+tests.test_both_declined_says_the_script_reason | test_CONTROL_a_script_with_no_answer_leaves_the_formula_answer_standing | AssertionError: assert ('script:shape' != 'script:unsupported' and None == 'A formula cannot hold that.')
+tests.test_crypto_first_answer | test_CONTROL_a_current_pair_is_answered_once | AttributeError: 'str' object has no attribute 'status_code'
+tests.test_discord_chart_prefs | test_build_commands_has_chart_alias_and_settings_subcommands | AssertionError: assert {'buzz', 'c',..., 'flow', ...} == {'buzz', 'c',..., 'flow', ...}
+tests.test_edit_keeps_rest | test_THE_FINDING_an_edit_that_drifts_is_sent_back_once_naming_each_change | AssertionError: assert (True is True and 'indicator({\...}\n  },\n})\n' == 'indicator({\...}\n  },\n})\n'
+tests.test_edit_keeps_rest | test_CONTROL_the_asked_change_alone_is_not_sent_back | assert (1 == 1 and True is True and 'indicator({\...}\n  },\n})\n' == 'indicator({\...}\n  },\n})\n'
+tests.test_edit_keeps_rest | test_a_writer_that_insists_ships_its_program | assert (2 == 2 and True is True and 'indicator({\...}\n  },\n})\n' == 'indicator({\...}\n  },\n})\n'
+tests.test_ffseed_parallel | test_parallel_packs_are_byte_identical_to_the_serial_build | AssertionError: assert 1275.4 <= 512
+tests.test_fixture_bar_rows_guard | test_no_fixture_holds_a_vendor_bar_dump | AssertionError: tests/fixtures/ast/var_held_from_reset_parity.json: 900 bar rows (> 500). Vendor bars are read from a local path, never committed
+tests.test_flat_top_golden | test_every_existing_drawing_is_byte_for_byte_unchanged | AssertionError: 15 scans moved: ['12:262', '12:268', '12:280', '14:274', '15:268', '17:280', '17:286', '18:286', '19:298', '1:286']
+tests.test_flat_top_golden | test_control_the_comparison_sees_the_stamp_when_it_is_kept | AssertionError: assert 17 <= 3
+tests.test_gitattributes_eol | test_every_derived_path_is_declared_text_unset | AssertionError: these blobs are stored with CR and nothing protects them:
+tests.test_gitattributes_eol | test_the_declared_list_is_still_the_derived_list | AssertionError: newly qualifying, undeclared: ['tests/test_contract_writer_shortfalls.py', 'tests/test_door_cluster_count.py', 'tests/test_door_crowded_marks.py', 'tests/test_door_depth_run_clock.py']
+tests.test_no_cr_in_tracked_text_blobs | test_no_tracked_text_file_is_staged_with_cr_line_endings | AssertionError: these tracked files would be committed with CR line endings, which makes `git blame` attribute the whole file to one commit and turns any concurrent edit into a whole-file conflict:
+tests.test_serve_epoch | test_the_pinned_digest_is_the_serve_code | AssertionError: the intraday serve code changed (bars_fetch._fmt_sqlite_bars / intraday_grid.fold_for_serve, what they call and the module-level names they read, extended_session, session_calendar, market_calendar.json): served intraday rows may change with no stored write. In the SAME commit set serve_epoch.EPOCH = 2000000 and SOURCE_SHA = 'b32bc13e7cfd0db85c9d348cf5fd857db49b5b8bee9af732bfe03fe09d2bae16'.
+tests.test_serve_epoch | test_a_comment_does_not_move_it[nyse_calendar.py-\n#: -\n#: reworded ] | AssertionError: assert 'b32bc13e7cfd...03fe09d2bae16' == '927f80ff9985...61e53515abfd3'
+tests.test_serve_epoch | test_a_comment_does_not_move_it[extended_session.py-\Z-# a last word\n] | AssertionError: assert 'b32bc13e7cfd...03fe09d2bae16' == '927f80ff9985...61e53515abfd3'
+tests.test_serve_epoch | test_a_comment_does_not_move_it[bars_fetch.py-(def _clamp_exempt\(ticker: str\) -> bool:)-\1  # why] | AssertionError: assert 'b32bc13e7cfd...03fe09d2bae16' == '927f80ff9985...61e53515abfd3'
+tests.test_serve_epoch | test_a_comment_does_not_move_it[intraday_grid.py-(\nSTEP_S = [^\n#]*[^\n# ])-\1   # seconds] | AssertionError: assert 'b32bc13e7cfd...03fe09d2bae16' == '927f80ff9985...61e53515abfd3'
+tests.test_serve_epoch | test_repair_and_counter_code_does_not_move_it | AssertionError: assert 'b32bc13e7cfd...03fe09d2bae16' == '927f80ff9985...61e53515abfd3'
+tests.test_two_engines_do_not_agree | test_the_shipped_thresholds_have_not_moved | AssertionError: these thresholds changed since the agreement table was measured:
+tests.test_value_cases_blind_ratchet | test_THE_RATCHET_no_blind_spot_is_unaccepted_and_none_accepted_is_stale | AssertionError: a case cannot see a strict comparison flipped: give it an edge, or a reason: ['k01: 3 unseen, 0 accepted', 'k04: 2 unseen, 0 accepted']
+tests.test_vendor_callsite_census | test_the_real_tree_matches_the_ratchet_exactly | AssertionError: a NEW file reaches a vendor outside its adapter -- route it through the adapter (api/services/massive_adapter.py for Massive): [('massive', 'api/services/bar_report_check.py', 0, 2)]

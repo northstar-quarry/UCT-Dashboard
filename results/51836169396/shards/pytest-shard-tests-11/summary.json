@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 6717,
+  "passed": 6694,
+  "failed": 3,
+  "errored": 0,
+  "skipped": 20,
+  "wall_s": 948.15,
+  "failed_files": [
+    "tests/test_edit_keeps_rest.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "3 failed, 6694 passed, 20 skipped, 106 warnings in 948.15s (0:15:48)",
+  "ok": true
+}

@@ -1,0 +1,49 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  6%]
+........................................................................ [ 12%]
+........................................................................ [ 19%]
+.....................................s.................................. [ 25%]
+........................................................................ [ 32%]
+........................................................................ [ 38%]
+........................................................................ [ 44%]
+........................................................................ [ 51%]
+........................................................................ [ 57%]
+........................................................................ [ 64%]
+........................................................................ [ 70%]
+........................................................................ [ 77%]
+........................................................................ [ 83%]
+........................................................................ [ 89%]
+........................................................................ [ 96%]
+..........................................                               [100%]
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_alert_taxonomy_price_level_projection.py:968
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_alert_taxonomy_price_level_projection.py:968: SyntaxWarning: invalid escape sequence '\d'
+    incident reached `C:\data\auth.db` while reporting a clean start. A tool
+
+tests/test_alert_taxonomy_catalyst_match_compare.py::test_the_harness_is_the_only_caller_of_would_fire
+tests/test_alert_taxonomy_event_proximity_schema.py::test_the_registration_is_wired_ONCE_and_only_in_the_boot_path
+tests/test_alert_taxonomy_indicator_condition_schema.py::test_the_callers_of_the_type_module_are_exactly_the_declared_four
+tests/test_alert_taxonomy_indicator_condition_schema.py::test_the_callers_of_the_type_module_are_exactly_the_declared_four
+tests/test_alert_taxonomy_position_risk_compare.py::test_the_harness_is_the_only_caller_of_would_fire
+tests/test_alert_taxonomy_position_risk_schema.py::test_aggregate_heat_has_NO_scheduled_or_delivering_legacy_path
+tests/test_alert_taxonomy_price_level_schema.py::test_the_registration_is_wired_ONCE_and_nowhere_else
+tests/test_alert_taxonomy_regime_change_compare.py::test_the_harness_is_the_only_caller_of_would_fire
+tests/test_alert_taxonomy_regime_change_schema.py::test_the_type_IS_wired_now_that_CP3_is_signed
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_alert_taxonomy_cooldowns.py::TestRoutes::test_cooldowns_requires_auth
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_alert_replay.py:625: walks 1,845 bars; set ALERT_REPLAY_FULL=1 (or run `python tools/alert_replay.py --check`)
+1121 passed, 1 skipped, 12 warnings in 555.45s (0:09:15)
