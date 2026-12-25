@@ -508,6 +508,11 @@ function messageOf(id, def, rows, ctx) {
           || (typeof ctx.exchangeOf === 'function' ? ctx.exchangeOf(k) : null) || null,
       }]),
     } : {}),
+    // ⭐⭐ ENGINE 155 — and this symbol's intraday bars, for a run that reads inside its chart bars (`requestSupply.js::listRead`)
+    ...(ctx && ctx.lowerTf && typeof ctx.lowerTf.entries === 'function' ? {
+      lowerTfEntries: [...ctx.lowerTf.entries()].map(([k, e]) => [k, { ...plainFieldsOf(e), status: e && e.status,
+        bars: e && Array.isArray(e.bars) ? e.bars.map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })) : [] }]),
+    } : {}),
   }
   const plainRows = rows.map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }))
   return { id, def: plainDef, rows: plainRows, ctx: plainCtx }

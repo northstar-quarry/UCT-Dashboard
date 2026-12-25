@@ -128,11 +128,9 @@ describe('up and down volume of the hours in a day', () => {
     const titles = Object.keys(COLUMNS)
     graded('hist-check-635-rddt-1d-2026-12-25', titles, `${HELPER}${TF}${PLAYED}${titles.map((t) => `plot(${COLUMNS[t]}, "${t}")`).join('\n')}\n`)
   })
-  it('⛔ on our own bars: the volume inside a day is refused by name, until the owner rules on it', () => {
+  it('on our own bars too: the owner\'s ruling of 2026-12-25', () => {
     scope.ours = true
-    const b = buildRuntimeIr(`${HELPER}${TF}${PLAYED}plot(u)\n`, { bars: [], inputs: {}, objectsInRun: true, pane: true, basePeriod: 'D', symbol: SYMBOL })
-    expect(b.ok).toBe(false)
-    expect(b.refusal.guard).toBe('lower-tf:volume-definition')
+    expect(buildRuntimeIr(`${HELPER}${TF}${PLAYED}plot(u)\n`, { bars: [], inputs: {}, objectsInRun: true, pane: true, basePeriod: 'D', symbol: SYMBOL }).ok).toBe(true)
   })
 })
 

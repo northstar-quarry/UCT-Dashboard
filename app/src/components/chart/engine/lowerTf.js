@@ -629,6 +629,17 @@ export function lowerTfCodesOf(def) {
     .sort((a, b) => Number(a) - Number(b))
 }
 
+/** ⭐⭐ ENGINE 155 — …and those THIS INSTANCE's settings name, where the document says a setting may (`meta.lowerTfBySetting`): a run is
+ *  built again for the member's values, so a timeframe picked there is a request of its own. Every text setting that is a whole number
+ *  of minutes counts; at worst one window too many is fetched. */
+export function lowerTfCodesFor(def, inputs) {
+  const codes = lowerTfCodesOf(def)
+  if (!def || !def.meta || def.meta.lowerTfBySetting !== true) return codes
+  const picked = Object.values(inputs && typeof inputs === 'object' ? inputs : {})
+    .filter((v) => typeof v === 'string' && /^[1-9][0-9]{0,3}$/.test(v.trim()) && lowerTfSourceOf(v.trim())).map((v) => v.trim())
+  return [...new Set([...codes, ...picked])].sort((a, b) => Number(a) - Number(b))
+}
+
 /** How many CHART bars a chart on `chartTf` spans in sessions. */
 const sessionsPerChartBar = (chartTf) => (chartTf === 'W' ? 5 : 1)
 
@@ -640,13 +651,13 @@ const sessionsPerChartBar = (chartTf) => (chartTf === 'W' ? 5 : 1)
  *  The reach is a fixed allowance (`LOWER_TF_REACH_ALLOWANCE` intrabars): the
  *  plan is a fetch depth, and a deeper expression is simply unknown further back. */
 export const LOWER_TF_REACH_ALLOWANCE = 500
-export function lowerTfWindowsOf(def, chartTf, chartBarCount) {
+export function lowerTfWindowsOf(def, chartTf, chartBarCount, inputs = null) {
   const tf = String(chartTf)
   // ⛔ nothing is fetched for a read the gate does not serve (`lowerTfGate.js`)
   if (!lowerTfServingEnabled()) return []
   if (!own(LOWER_TF_CHART_WITNESS, tf) || !LOWER_TF_CHART_WITNESS[tf]) return []
   const best = new Map()
-  for (const code of lowerTfCodesOf(def)) {
+  for (const code of lowerTfCodesFor(def, inputs)) {
     if (lowerTfCodeUnproven(code)) continue
     const plan = lowerTfFetchPlan(code, Math.max(0, chartBarCount || 0) * sessionsPerChartBar(tf),
       LOWER_TF_REACH_ALLOWANCE)
@@ -669,8 +680,8 @@ export function lowerTfWindowsNeeded(instances, defOf, chartTf, chartBarCount) {
     // ⭐ (train e95, the 2b bind audit) as THIS instance's settings make the document: an unpicked knob arm's lower
     // timeframe is not fetched for (`knobBind.boundDocument` narrows `meta.lowerTf` with the pruned arms)
     const def = saved ? boundAtInputs(saved, inst.inputs) : null
-    if (!def || !def.meta || !Array.isArray(def.meta.lowerTf) || !def.meta.lowerTf.length) continue
-    for (const w of lowerTfWindowsOf(def, chartTf, chartBarCount)) {
+    if (!def || !def.meta || !(def.meta.lowerTfBySetting === true || (Array.isArray(def.meta.lowerTf) && def.meta.lowerTf.length))) continue
+    for (const w of lowerTfWindowsOf(def, chartTf, chartBarCount, inst.inputs)) {
       if (!best.has(w.tf) || best.get(w.tf) < w.bars) best.set(w.tf, w.bars)
     }
   }
@@ -776,7 +787,9 @@ export function resolveLowerTf(def, ctx = {}, form = {}) {
 /** A stable signature of what `resolveLowerTf` would supply — for a compute memo
  *  that must recompute when an intraday window lands. '' when none is read. */
 export function lowerTfSignature(def, lowerTf) {
-  const codes = lowerTfCodesOf(def)
+  // (ENGINE 155: a run may read whichever of the bars in hand the member's settings name)
+  const codes = [...lowerTfCodesOf(def), ...(def && def.meta && def.meta.lowerTfBySetting === true && lowerTf && typeof lowerTf.keys === 'function'
+    ? [...lowerTf.keys()].map(String).filter((c) => lowerTfSourceOf(c)) : [])]
   if (!codes.length) return ''
   const seen = new Set()
   const parts = []

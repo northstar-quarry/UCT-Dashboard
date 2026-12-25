@@ -4185,27 +4185,16 @@
       "note": "The Pine editor status panel on the Builder's Pine tab: where the script runs (chart, alerts, screener, scans), which engine lane, every withheld value on its source line in plain English, and per-line editor marks. Read in ONE place, app/src/components/chart/builder/editorStatusGate.js::editorStatusEnabled, as `=== '1'`; a build with no import.meta.env fails CLOSED. Off, PasteBox and CodeEditor render exactly what they did before. Spec: docs/pine/EDITOR-STATUS-PANEL-SPEC.md. ARMED 2026-11-17 (Studio plan O4). THE MEMBERS' BUNDLE IS BUILT BY web-front, which keeps ITS OWN copy of every VITE_ variable: a VITE_ flag set on web alone does not reach a member. Set both, so the two origins stay identical (tools/front_parity.py). Since PR #1654 a save of a pasted script also puts the panel's sentence on record for the saved version (POST /api/user-definitions/{id}/status-headline), which a share link and a library entry then show; with this flag off nothing is recorded.",
       "flip_precondition": "DONE 2026-11-17 by the build session on the live site (three scripts, desktop). Reversal: `railway variable delete VITE_PINE_EDITOR_STATUS --service web-front` and the same for web, then `railway redeploy --service web-front --yes` (a delete does not rebuild by itself); it is a build constant, so the panel leaves with the next build."
     },
-    "VITE_PINE_LOWER_TF_5_ENABLED": {
-      "status": "dark",
-      "where": [],
-      "owner": "pine parity programme",
-      "owner_decision": "not yet taken - built dark on branch feat/lower-tf-closes-only (2026-12-22): part of our 5-minute history is rounded to a whole cent",
-      "railway_value": "UNSET on every service",
-      "baked_value": "undefined (never set)",
-      "baked_measured_on": "2026-12-22, from Dockerfile.web's ARG list (declared in the same commit that added the read)",
-      "last_changed": "2026-12-22T00:00:00Z",
-      "note": "May a `request.security` read our 5-MINUTE closes on a daily or weekly chart? Read in ONE place, app/src/components/chart/engine/lowerTfGate.js::lowerTf5ServingFlag, as `=== '1'`; a build with no import.meta.env fails CLOSED. It does nothing on its own: VITE_PINE_LOWER_TF_ENABLED is asked first, and the same closes-only rule applies. WHAT FLIPS IT: the days of our 5-minute history that were rounded to a whole cent (SPY 2026-06-22 to 08-07, RDDT 2026-05-04 to 09-09) read again from the vendor and compared again (docs/pine/evidence/lower-tf-closes-only-2026-12-22.md)."
-    },
     "VITE_PINE_LOWER_TF_ENABLED": {
       "status": "dark",
       "where": [],
       "owner": "pine parity programme",
-      "owner_decision": "not yet taken — built dark on branch pine/c41-lower-tf-serve (2026-10-01) by integrator ruling: the rule is witnessed, the store's intraday bars are not measured",
+      "owner_decision": "TAKEN 2026-12-25: serve our own intraday bars, volume included, without a note",
       "railway_value": "UNSET on every service",
       "baked_value": "undefined (never set)",
       "baked_measured_on": "2026-10-01, from Dockerfile.web's ARG list (declared in the same commit that added the read)",
-      "last_changed": "2026-10-01T00:00:00Z",
-      "note": "May a `request.security` at a timeframe BELOW a daily or weekly chart's own (5, 15, 60, 240 minutes) be served? Read in ONE place, app/src/components/chart/engine/lowerTfGate.js::lowerTfServingEnabled, as `=== '1'`; a build with no import.meta.env fails CLOSED. Its one caller is engine/lowerTf.js (`lowerTfRefusal` - the translate door and the bind - and `lowerTfWindowsOf`, the fetch). IT IS OFF, and off is the behaviour before C41: the read is refused by name (`lower-tf:store-unmeasured`), no `ltf` node is emitted, nothing is stamped and nothing is fetched. WHY: C41 proved the rule on TradingView's own intraday bars; in the product the bars come from our store (`/api/bars/<ticker>?tf=15`), which has not been measured against TradingView's. WHAT FLIPS IT is that measurement, not a preference: commit a store payload under tests/fixtures/store/ and read app/src/components/chart/engine/__tests__/storeIntradayAgreement.test.js (it skips by name until the payload exists). What arming changes for a member: scripts with such a read translate (corpus, pane on: mtf-dashboard-pro attaches; ema-ribbon's 15m / 1H / 4H rows and bias cells draw), and a chart carrying one fetches this symbol's 15- or 5-minute bars once per store timeframe (capped at 60,000 bars). Arming is a Railway variable plus a rebuild (a build constant) and an owner decision. MEASURED 2026-12-22 (docs/pine/evidence/lower-tf-closes-only-2026-12-22.md): no timeframe is equal on every price of 99% of sessions, so ON NOW SERVES CLOSES ONLY (engine/lowerTfProven.js): `close` and what is computed from it, at 15, 60 and 240 minutes; high, low, open and volume are refused by name, 1 and 30 stay refused, 5 has its own switch (VITE_PINE_LOWER_TF_5_ENABLED). The bar the closes were judged by: last close within a cent on 97-99% of days, worst 10 cents. The flip takes engine version 137."
+      "last_changed": "2026-12-25T00:00:00Z",
+      "note": "A read BELOW a daily or weekly chart's own timeframe (`request.security` and `request.security_lower_tf` at any whole number of minutes) is served from OUR intraday bars: every price, the volume and every length (owner ruling 2026-12-25, engine 155; no note is shown). Read in ONE place, app/src/components/chart/engine/lowerTfGate.js::lowerTfServingEnabled, as `=== '1'`; a build with no import.meta.env fails CLOSED. Off, the read is refused by name (`lower-tf:store-unmeasured`), nothing is stamped or fetched. What is known to differ from TradingView's bars: docs/pine/evidence/lower-tf-closes-only-2026-12-22.md. Set it on web, web-front and the pine-runtime service together, once engine 155 is live; rollback is the variable on all of them, then a redeploy. Declared as a build ARG in Dockerfile.web."
     },
     "VITE_PINE_MEMBER_PANE_ENABLED": {
       "status": "armed",

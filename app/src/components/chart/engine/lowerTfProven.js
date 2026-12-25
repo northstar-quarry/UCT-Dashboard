@@ -1,60 +1,29 @@
 // app/src/components/chart/engine/lowerTfProven.js
 //
-// ─── ⭐⭐⭐ "CLOSES ONLY" (2026-12-22): WHICH OF OUR INTRADAY BARS A READ BELOW THE CHART MAY USE ─────────────────────
+// ─── ⭐⭐⭐ WHICH PARTS OF A READ BELOW THE CHART THIS LANE CAN FOLLOW ─────────────────────────────────────────────────────────
 //
-// `lowerTf.js` proves the RULE on TradingView's own bars; the product reads OURS. Those were compared on SPY and RDDT
-// (docs/pine/evidence/lower-tf-closes-only-2026-12-22.md). No timeframe is equal on every price of 99% of sessions, so
-// that bar (`storeIntradayAgreement.js::FLIP_CRITERION`) is NOT met, and it is not weakened here. What holds is the CLOSE:
-// the day's last one within a cent on 97 to 99% of days, 10 cents apart at the worst. So with the gate on
-// (`lowerTfGate.js`), 15, 60 and 240 are served for `close` and what is computed from it, and nothing else is.
+// ⭐⭐ ENGINE 155 — the owner's ruling of 2026-12-25: our own intraday bars are served, every price and the volume. Until then only `close`
+// was ("closes only", 2026-12-22): on SPY and RDDT our closes are within a cent on 97 to 99% of days, a high or a low sometimes holds a
+// print TradingView leaves out, our first bar opens at the official 09:30 price, and our volume counts odd lots. The table is still
+// docs/pine/evidence/lower-tf-closes-only-2026-12-22.md; the difference is known and no longer a reason to refuse.
 //
-// ⛔ AN ALLOW-LIST, NEVER A DENY-LIST, asked of the RESOLVED tree: a name, a parameter and a source input are already what
-// they are bound to, so a `src` that is `hl2` is `high` and `low` here. A node this file does not know is refused.
-// Which TIMEFRAMES are served is `lowerTfServing.js::lowerTfCodeUnproven`, beside the switches; this file reads none, and
-// imports only the table, because the interpreter reads it (`interpret.test.js`, "the interpreter is PURE").
+// What is still refused is a tree holding a value in the place of one that could not be read: it says nothing about the bars.
 // ⛔ Asked TWICE: at the translate door (`pine.js::lowerTfChildRefusal`, which says why) and where the tree is evaluated
 // (`interpret.js::lowerSupplyOf`), so a document that never met this door is withheld, never drawn.
-import { TABLE } from './ast/parse.js'
-
-const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k)
-
-const HIGH_LOW = 'our intraday highs and lows sometimes hold a print TradingView leaves out'
-const WHY = Object.freeze({
-  open: 'our first bar of the day opens at the official 09:30 price, TradingView\'s at its first trade',
-  high: HIGH_LOW,
-  low: HIGH_LOW,
-  volume: 'our volume includes odd lots, TradingView\'s does not',
-})
-// a value the tree holds in place of one that could not be read: whether it is taken is not decided here
 const PLACEHOLDERS = new Set(['refusedArm', 'boolNaWithheld'])
 
-/** Why a child tree is not made of `close` alone: `{what, why}`, `what` naming each series that is not good enough yet
- *  (or the part that cannot be followed). Null when `close`, numbers, arithmetic, comparisons, history offsets and
- *  functions fed by them are all it holds. */
+/** Why a child tree cannot be read below the chart: `{what, why}`, or null. */
 export function lowerTfSeriesUnproven(tree) {
-  const held = new Set()
   const seen = new Set()
   const stack = [tree]
-  let other = null
   while (stack.length) {
     const n = stack.pop()
     if (seen.has(n)) continue
     seen.add(n)
-    const type = n && n.type
-    if (type === 'num' || (type === 'series' && n.name === 'close')) continue
-    if (type === 'series' && own(WHY, n.name)) { held.add(n.name); continue }
-    const fn = type === 'call' && own(TABLE.functions, n.name) ? TABLE.functions[n.name] : null
-    const known = type === 'offset' || (type === 'op' && own(TABLE.operators, n.name)) || (fn && !PLACEHOLDERS.has(n.name))
-    // ⛔ a function that `reads` the bars itself (`vwap`, `bop`, `aroonUp`) names no series in its arguments
-    if (!known || (fn && fn.reads !== undefined) || !Array.isArray(n.args) || !n.args.length) {
-      other = other || (n && n.name ? `\`${n.name}\`` : 'a part that cannot be followed')
-      continue
+    if (!n || typeof n !== 'object' || PLACEHOLDERS.has(n.name)) {
+      return { what: n && n.name ? `\`${n.name}\`` : 'a part that cannot be followed', why: 'a value stands there in place of one that could not be read' }
     }
-    for (const a of n.args) stack.push(a)
+    for (const a of Array.isArray(n.args) ? n.args : []) stack.push(a)
   }
-  if (held.size) {
-    const names = Object.keys(WHY).filter((s) => held.has(s))
-    return { what: names.map((s) => `\`${s}\``).join(', '), why: [...new Set(names.map((s) => WHY[s]))].join('; ') }
-  }
-  return other ? { what: other, why: 'only `close`, and what is computed from it, is known to be good enough' } : null
+  return null
 }

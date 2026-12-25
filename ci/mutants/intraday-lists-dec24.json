@@ -96,8 +96,8 @@
       "id": "R5-NA",
       "mutant": "a timeframe above the chart is not `na`",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "if (lowerTfListPlace(code, lanePeriod) === 'above') {",
-      "to": "if (lowerTfListPlace(code, lanePeriod) === 'never') {",
+      "from": "    if (lowerTfListPlace(code, base) === 'above') {",
+      "to": "    if (lowerTfListPlace(code, base) === 'never') {",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
       "expectRed": "is `na`, not an empty list"
     },
@@ -105,8 +105,8 @@
       "id": "R6-PAST",
       "mutant": "a bar is handed the list of the bar before",
       "file": "app/src/components/chart/engine/runtime/vm.js",
-      "from": "ctx.requestSupply[a].lists[bar]",
-      "to": "ctx.requestSupply[a].lists[Math.max(0, bar - 1)]",
+      "from": "            const inside = (ctx.inside ? requestCache.get(`${kept} lists`) : ctx.requestSupply[a].lists)[bar]",
+      "to": "            const inside = (ctx.inside ? requestCache.get(`${kept} lists`) : ctx.requestSupply[a].lists)[Math.max(0, bar - 1)]",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
       "expectRed": "is the list of the chart bar before"
     },
@@ -145,15 +145,6 @@
       "to": "return child ? null : maxLookback(tree)",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
       "expectRed": "reads back to the first bar there is"
-    },
-    {
-      "id": "R9-VOLUME",
-      "mutant": "volume read by a function of the script is not refused",
-      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "if (names.has('volume') && lowerTfVolumeUnproven()) {",
-      "to": "if (names.has('no volume')) {",
-      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
-      "expectRed": "is refused by the ruling's own name"
     },
     {
       "id": "R9-SERIES",

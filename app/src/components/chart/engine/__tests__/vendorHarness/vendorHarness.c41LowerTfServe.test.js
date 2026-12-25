@@ -343,8 +343,8 @@ describe('C41 — what stays refused, by name', () => {
   it('⛔ an expression the intraday series cannot answer the way TradingView\'s does', () => {
     expect(refusal('plot(request.security(syminfo.tickerid, "60", bar_index))').message).toContain(R.EXPRESSION)
     expect(refusal('plot(request.security(syminfo.tickerid, "60", ta.cum(volume)))').message).toContain(R.EXPRESSION)
-    expect(refusal('plot(request.security(syminfo.tickerid, "60", request.security(syminfo.tickerid, "W", close)))').message)
-      .toContain(R.EXPRESSION)
+    // (engine 155: a request inside another is the run's to read; this lane names no lower timeframe there)
+    expect(refusal('plot(request.security(syminfo.tickerid, "60", request.security(syminfo.tickerid, "W", close)))').guard).toBe('pine:request')
     // control: a windowed function is served
     expect(translatePine(pine(['plot(request.security(syminfo.tickerid, "60", ta.sma(close, 20)))']), HOST).ok).toBe(true)
   })

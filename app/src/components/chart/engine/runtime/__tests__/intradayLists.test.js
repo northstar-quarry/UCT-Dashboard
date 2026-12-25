@@ -57,8 +57,8 @@ describe('the gate closed: refused as before, letter for letter', () => {
     vi.stubEnv('VITE_PINE_LOWER_TF_ENABLED', '')
     for (const tf of ['D', '60']) expect(refusal(pine(body), tf)).toMatchObject({ guard, message })
   })
-  it('CONTROL: the gate open, the same lines are served (but `volume`)', () => {
-    expect(Object.keys(CASES).map((b) => refusal(pine(b))?.guard ?? null)).toEqual([null, null, 'lower-tf:volume-definition', null, null, null])
+  it('CONTROL: the gate open, the same lines are served', () => {
+    expect(Object.keys(CASES).map((b) => refusal(pine(b))?.guard ?? null)).toEqual([null, null, null, null, null, null])
   })
 })
 
@@ -279,17 +279,13 @@ describe('8. where our supply does not reach, the bar is unknown: never an empty
   })
 })
 
-describe('9. what holds of OUR bars: closes only, and never volume', () => {
+describe('9. OUR bars: every price, the volume and every length (the owner\'s ruling of 2026-12-25)', () => {
   const guardOf = (tf, expr) => refusal(pine(`g(x) => x * 2\nh() => volume + 1\na = ${LTF(tf, expr)}\nplot(a.size())`))?.guard ?? null
-  it('volume, and what is built from it, is refused by the ruling\'s own name, on TradingView\'s bars too', () => {
-    for (const expr of ['volume', 'ta.sma(volume, 3)', 'close * volume', 'h()', 'g(volume)', '[close, volume]']) expect(guardOf('60', expr), expr).toBe('lower-tf:volume-definition')
-    expect(refusal(pine(`a = ${LTF('60', 'volume')}\nplot(a.size())`)).message).toContain("our volume includes odd lots; TradingView's excludes them")
-  })
-  it('anything but `close` is `lower-tf:series-unproven`, and 5 minutes keeps its own switch', () => {
+  it('are read', () => {
     scope.ours = true
-    for (const expr of ['high', 'open', 'hl2', 'time', 'close > open', 'g(low)', '[close, high]']) expect(guardOf('60', expr), expr).toBe('lower-tf:series-unproven')
-    expect(guardOf('5', 'close')).toBe('lower-tf:store-unmeasured')
-    for (const expr of ['close', 'ta.sma(close, 5)', 'g(close)', 'close > close[1]', '[close, close[1]]']) expect(guardOf('15', expr), expr).toBe(null)
+    for (const expr of ['close', 'high', 'open', 'hl2', 'time', 'close > open', 'g(low)', '[close, high]', 'volume', 'ta.sma(volume, 3)', 'h()', '[close, volume]']) {
+      for (const tf of ['1', '5', '60']) expect(guardOf(tf, expr), `${expr} at ${tf}`).toBe(null)
+    }
   })
   it('CONTROL: the chart\'s own bars are the chart\'s: its high is read', () => {
     scope.ours = true

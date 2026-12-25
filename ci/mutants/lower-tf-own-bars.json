@@ -1,0 +1,69 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "The owner's ruling of 2026-12-25 (engine 155): a read below a daily or weekly chart is served from our own intraday bars, every price, the volume and every length. These faults undo a part of that, or of how a chart learns which bars to fetch.",
+  "mutants": [
+    {
+      "id": "LTO1",
+      "mutant": "a value that stands for one that could not be read is served",
+      "file": "app/src/components/chart/engine/lowerTfProven.js",
+      "from": "|| PLACEHOLDERS.has(n.name)) {",
+      "to": ") {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/lowerTfOwnBars.test.js",
+      "expectRed": "a tree holding a value in place"
+    },
+    {
+      "id": "LTO2",
+      "mutant": "only the first part of a tree is asked",
+      "file": "app/src/components/chart/engine/lowerTfProven.js",
+      "from": "for (const a of Array.isArray(n.args) ? n.args : []) stack.push(a)",
+      "to": "if (stack.length) stack.pop()",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/lowerTfOwnBars.test.js",
+      "expectRed": "a tree holding a value in place"
+    },
+    {
+      "id": "LTO3",
+      "mutant": "a run does not say which intraday bars its lists read",
+      "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+      "from": "  for (const r of asked) if (r.list === true && ",
+      "to": "  for (const r of asked) if (r.list === false && ",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/lowerTfOwnBars.test.js",
+      "expectRed": "what a run reads"
+    },
+    {
+      "id": "LTO4",
+      "mutant": "a run says a setting may pick the bars with the gate shut",
+      "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+      "from": "...(asked.length && lowerTfServingEnabled() ? ",
+      "to": "...(asked.length ? ",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/lowerTfOwnBars.test.js",
+      "expectRed": "what a run reads"
+    },
+    {
+      "id": "LTO5",
+      "mutant": "a timeframe picked in a setting is not fetched for",
+      "file": "app/src/components/chart/engine/lowerTf.js",
+      "from": "  return [...new Set([...codes, ...picked])].sort(",
+      "to": "  return [...new Set([...codes])].sort(",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/lowerTfOwnBars.test.js",
+      "expectRed": "a timeframe the member picked"
+    },
+    {
+      "id": "LTO6",
+      "mutant": "a run is not computed again when the bars a setting names arrive",
+      "file": "app/src/components/chart/engine/lowerTf.js",
+      "from": "def.meta.lowerTfBySetting === true && lowerTf && typeof lowerTf.keys",
+      "to": "def.meta.lowerTfBySetting === 1 && lowerTf && typeof lowerTf.keys",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/lowerTfOwnBars.test.js",
+      "expectRed": "computed again when any"
+    },
+    {
+      "id": "LTO7",
+      "mutant": "our volume is refused again",
+      "file": "app/src/components/chart/engine/lowerTfServing.js",
+      "from": "export function lowerTfVolumeUnproven() {\n  return false",
+      "to": "export function lowerTfVolumeUnproven() {\n  return true",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/lowerTfOwnBars.test.js",
+      "expectRed": "served: every price"
+    }
+  ]
+}

@@ -12,7 +12,6 @@ import { describe, it, expect, afterAll, vi } from 'vitest'
 // gate is on for the file; the flag-off behaviour has its own cases.
 vi.stubEnv('VITE_PINE_LOWER_TF_ENABLED', '1')
 // …and the 5-minute bars' own switch (`lowerTfServing.js`, "closes only"): this file reads "5" beside "60"
-vi.stubEnv('VITE_PINE_LOWER_TF_5_ENABLED', '1')
 afterAll(() => { vi.unstubAllEnvs() })
 import {
   LOWER_TF_REFUSAL as R, LOWER_TF_WITNESS, LOWER_TF_CODE_WITNESS, LOWER_TF_CHART_WITNESS, LOWER_TF_SOURCE,
@@ -98,7 +97,7 @@ describe('C27 / C41 — which requests are lower-timeframe, which are served, an
     expect(lowerTfRefusal({ code: '15', base: 'D', screen: true }).code).toBe(R.SCREEN)
     expect(lowerTfRefusal({ code: '15', base: '60' }).code).toBe(R.INTRADAY_CHART)
     // (engine 153: any whole number of minutes up to a day is a timeframe, `hist-check-568`, `-569`; it waits behind the same gate)
-    expect(lowerTfRefusal({ code: '3', base: 'D' }).code).toBe(R.STORE_UNMEASURED)
+    expect(lowerTfRefusal({ code: '3', base: 'D' })).toBe(null)
     expect(lowerTfRefusal({ code: '480', base: 'D' })).toBe(null)   // built from the 15-minute bars, as 60 and 240 are
     // each sentence carries its own code, so a surface can name it without matching prose
     for (const args of [{ array: true }, { session: 'ticker.new' }, { other: 'SPY' }, { lookahead: true }, { screen: true }]) {

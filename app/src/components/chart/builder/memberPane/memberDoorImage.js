@@ -32,7 +32,7 @@ import {
 import { heldWithholdsImage, applyHeldWithholdsImage, heldWithholdsRevision } from '../../engine/heldWithholds'
 import { objectsOnlyPaneEnabled } from '../../engine/objectsOnlyPaneGate'
 import { strategyBrokerEnabled } from '../../engine/strategyBrokerGate'
-import { lowerTfServingEnabled, lowerTf5ServingFlag } from '../../engine/lowerTfGate'
+import { lowerTfServingEnabled } from '../../engine/lowerTfGate'
 
 /** ⭐ WHICH STATE A BUILD WAS MADE IN, as one comparable string: every image part's revision (each moves when
  *  its state may have moved) and the build flags the door reads. Two requests for one script share one build
@@ -44,7 +44,7 @@ export function memberDoorStateVersion() {
     runtimeListsRevision(), runtimePanePermitted() ? 1 : 0, runHalfEvidenceRevision(), pineLibraryStoreRevision(),
     hostKnownDivergenceRevision(), heldWithholdsRevision(),
     runtimePaneBuilt() ? 1 : 0, objectsOnlyPaneEnabled() ? 1 : 0, strategyBrokerEnabled() ? 1 : 0,
-    lowerTfServingEnabled() ? 1 : 0, lowerTf5ServingFlag() ? 1 : 0,
+    lowerTfServingEnabled() ? 1 : 0,
   ].join('.')
 }
 
