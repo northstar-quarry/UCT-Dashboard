@@ -18,6 +18,7 @@ Today and the past are never touched. Pure: rows in, rows out, the input never c
 from __future__ import annotations
 
 import logging
+import time
 
 _log = logging.getLogger(__name__)
 
@@ -81,10 +82,20 @@ def biggest(rows: list, cap: int, caps=None) -> list:
     return [r for i, r in enumerate(rows) if i in keep]
 
 
+#: The sizes are written once a night and read in 0.16 s (production); a peak week cuts eight sessions or more.
+_CAPS_S = 1800.0
+_held: dict = {"at": None, "caps": {}}
+
+
 def _caps() -> dict:
+    if _held["at"] is not None and time.monotonic() - _held["at"] < _CAPS_S:
+        return _held["caps"]
     try:
         from api.services.breadth_server_universe import market_caps
-        return market_caps()
+        got = market_caps()
+        if got:
+            _held.update(at=time.monotonic(), caps=got)
+        return got
     except Exception as e:  # noqa: BLE001 - no sizes: the day is cut as it always was
         _log.warning("[calendar] company sizes unavailable: %s", type(e).__name__)
         return {}

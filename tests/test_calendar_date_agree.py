@@ -49,6 +49,16 @@ def test_a_busy_day_drops_the_smallest_companies_not_the_end_of_the_alphabet():
     assert [r["sym"] for r in A.biggest(rows, 2, lambda: {})] == ["A00", "A01"]                # no sizes: as before
 
 
+def test_the_sizes_are_read_once_and_a_failed_read_is_not_kept(monkeypatch):
+    from api.services import breadth_server_universe as bsu
+    monkeypatch.setattr(A, "_held", {"at": None, "caps": {}})
+    asked = []
+    monkeypatch.setattr(bsu, "market_caps", lambda: asked.append(1) or 1 / 0)
+    assert A._caps() == {}
+    monkeypatch.setattr(bsu, "market_caps", lambda: asked.append(1) or {"MSFT": 1.0})
+    assert A._caps() == A._caps() == {"MSFT": 1.0} and len(asked) == 2
+
+
 @pytest.fixture
 def week(monkeypatch):
     monkeypatch.setattr(cal, "_today_et", lambda: dt.date.fromisoformat(TODAY))
