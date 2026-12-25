@@ -212,22 +212,46 @@ def _entry_size(compute: str) -> Optional[tuple]:
         opts = parts[1] if len(parts) >= 2 else ""
         if not opts.startswith("{") or "..." in opts:
             continue
-        size = re.search(r"(?:^|[{,])\s*size\s*(?::\s*([^,}]+))?\s*(?=[,}])", opts)
-        if not size:
+        value = _option(opts, "size")
+        if value is None:
             continue
-        value = (size.group(1) or "size").strip()
         if re.fullmatch(r"\d+(?:\.\d*)?", value):
             continue                                   # a fixed size: not one worked out
         return True, (value if re.fullmatch(r"[A-Za-z_$][\w$]*", value) else None)
     return None
 
 
+def _option(opts: str, key: str) -> Optional[str]:
+    """The value of ``key`` in an options object written out (``{ stop, size: Math.min(100, x) }``), the key itself for
+    a shorthand; None when it is not there."""
+    for part in _top_split(opts.strip()[1:-1]):
+        m = re.fullmatch(key + r"\s*(?::\s*(.+))?", part, flags=re.S)
+        if m:
+            return (m.group(1) or key).strip()
+    return None
+
+
+def _last_words(text: str) -> set:
+    return {w.split(".")[-1] for w in re.findall(r"[A-Za-z_$][\w$.]*", text)}
+
+
 def _derived_names(compute: str, name: str) -> set:
-    """``name`` and what is assigned from it, one hop (``st.size = size``, ``const half = size / 2``)."""
+    """``name`` and every name assigned from it, hop after hop (``st.size = size``, ``const half = st.size / 2``,
+    ``const part = half``), each by its last word."""
     out = {name}
-    for target, rhs in re.findall(r"([A-Za-z_$][\w$.]*)\s*=(?!=)\s*([^;\n]+)", compute):
-        if re.search(r"(?<![\w$.])" + re.escape(name) + r"(?![\w$])", rhs):
-            out.add(target.split(".")[-1])
+    pairs = []
+    for stmt in re.split(r"[;\n{}]", compute):
+        for part in _top_split(stmt):
+            m = re.search(r"([A-Za-z_$][\w$.]*)\s*=(?![=>])\s*(.+)", part)
+            if m:
+                pairs.append((m.group(1).split(".")[-1], _last_words(m.group(2))))
+    grew = True
+    while grew:
+        grew = False
+        for target, words in pairs:
+            if target not in out and words & out:
+                out.add(target)
+                grew = True
     return out
 
 
@@ -251,17 +275,16 @@ def scale_out_unsized(source: Any) -> bool:
             opts = (args or "").strip()
             if not opts.startswith("{") or "..." in opts:
                 continue
-            pct = re.search(r"(?:^|[{,])\s*pct\s*:\s*([^,}]+)", opts)
-            if not pct:
-                continue                               # a plain exit: the rest
-            value = pct.group(1).strip()
+            value = _option(opts, "pct")
+            if not value or value == "pct":
+                continue                               # a plain exit: the rest (a shorthand pct cannot be read)
             if re.fullmatch(r"\d+(?:\.\d*)?", value):
                 if 0 < float(value) < 100:
                     return True
                 continue
             if _ENGINE_SHARE.search(value):
                 continue
-            words = {w.split(".")[-1] for w in re.findall(r"[A-Za-z_$][\w$.]*", value)}
+            words = _last_words(value)
             if derived and words & derived:
                 continue
             setting = re.fullmatch(r"(?:" + "|".join(re.escape(a) for a in inputs) + r")\s*\.\s*[\w$]+", value)

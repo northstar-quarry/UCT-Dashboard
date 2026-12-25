@@ -307,6 +307,19 @@ def test_CONTROL_a_pct_worked_out_from_the_size_says_nothing(pct):
     assert dts.findings(_scale(pct)) == []
 
 
+@pytest.mark.parametrize("pct,kept", [("h", "const h = st.size / 2"), ("p", "const h = st.size / 2, p = h"),
+                                      ("Math.max(1, h)", "const h = st.size * 0.5"),
+                                      ("Math.min(h, 50)", "const h = st.size / 2")])
+def test_CONTROL_a_pct_worked_out_from_the_kept_size_hop_after_hop_says_nothing(pct, kept):
+    """The part read off a name that was worked out from the kept size, however many steps away, or inside a call."""
+    src = _scale(pct).replace("const o = bar.trade.open\n", f"const o = bar.trade.open\n    {kept}\n")
+    assert kept in src and dts.scale_out_unsized(src) is False, pct
+
+
+def test_THE_SCALE_OUT_a_setting_inside_a_call_is_still_not_the_size():
+    assert dts.scale_out_unsized(_scale("Math.max(1, i.part)")) is True
+
+
 def test_CONTROL_an_inline_size_with_a_pct_it_cannot_read_says_nothing_but_a_number_or_a_setting_does():
     inline = "bar.trade.enter('long', { stop: lo, size: Math.min(100, 100 * sh * bar.close / (i.acct * bar.trade.equity / 100)) })"
     assert dts.scale_out_unsized(_scale("50", inline)) is True
