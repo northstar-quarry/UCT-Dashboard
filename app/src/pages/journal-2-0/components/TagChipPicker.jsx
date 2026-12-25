@@ -34,9 +34,10 @@ export default function TagChipPicker({ available, selected, onChange, placehold
             style={{
               padding: '4px 10px',
               fontSize: 11,
-              background: active ? 'var(--ut-gold, #c9a84c)' : 'transparent',
-              color: active ? 'var(--bg, #000)' : 'var(--text-bright)',
-              border: `1px solid ${active ? 'var(--ut-gold, #c9a84c)' : 'var(--border)'}`,
+              background: active ? 'color-mix(in srgb, var(--text) 14%, transparent)' : 'transparent',
+              boxShadow: active ? 'inset 0 -2px 0 var(--ut-gold)' : 'none',
+              color: 'var(--text-bright)',
+              border: `1px solid ${active ? 'transparent' : 'var(--border)'}`,
               borderRadius: 999,
               cursor: 'pointer',
             }}

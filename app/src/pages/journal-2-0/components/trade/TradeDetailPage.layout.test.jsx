@@ -408,7 +408,7 @@ describe('the Customize button (P4a Task 7)', () => {
 // sentence it sat in still says why the chart is a daily one.
 describe('the chart card "Add context in notes" button follows the story section', () => {
   const addContext = () => screen.queryByRole('button', { name: /Add context in notes/ })
-  const CAPTION = /Daily chart — no execution times logged\./
+  const CAPTION = /No execution times logged, so the arrows show on daily and weekly charts\./
 
   it('is there when the story is shown (the default layout)', async () => {
     setFlags({ layouts: false })

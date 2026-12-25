@@ -249,6 +249,48 @@
    "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-114-rddt-1d-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
   },
   {
+   "slug": "hist-check-122",
+   "sha256": "0bdf9e5a752d3e85ab21b447cb95bd010fbe521e4a53dc03cfeae03fb5263a02",
+   "title": "Hist Check 122",
+   "source": "tools/visual_conformance/probes/hist-check-122.pine",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-122-rddt-1d-2026-12-23) it draws something that differs from TradingView: plot `c4`: 606 steady-state bars disagree; first at bar 9 (na: vendor 46.198 vs ours na); scattered, last at bar 690",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-122-rddt-1d-2026-12-23",
+      "symbol": "NYSE:RDDT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "plot `c4`: 606 steady-state bars disagree; first at bar 9 (na: vendor 46.198 vs ours na) — scattered, last at bar 690"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-122-rddt-1d-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "hist-check-126",
+   "sha256": "43daec9958da5fe350e46a390399a77bc4bdfae79475a6c4d9f652f94f794346",
+   "title": "Hist Check 126",
+   "source": "tools/visual_conformance/probes/hist-check-126.pine",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-126-rddt-1d-2026-12-23) it draws something that differs from TradingView: plot `b1`: 297 steady-state bars disagree; first at bar 0 (value: vendor 1 vs ours 0); scattered, last at bar 688",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-126-rddt-1d-2026-12-23",
+      "symbol": "NYSE:RDDT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "plot `b1`: 297 steady-state bars disagree; first at bar 0 (value: vendor 1 vs ours 0) — scattered, last at bar 688"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-126-rddt-1d-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
    "slug": "hist-check-213",
    "sha256": "66058ea3494e287bddab21f30daa905d649737ec738e7952fb2fdc0cdb95f3bf",
    "title": "Hist Check 213",
@@ -274,7 +316,7 @@
    "sha256": "50b84696aada0b84325c0489869b0f3229b801298bf6c2da9b90b53ea50d2ee0",
    "title": "Hist Check 249",
    "source": "tools/visual_conformance/probes/hist-check-249.pine",
-   "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-249-rddt-1d-2026-12-23) it draws something that differs from TradingView: plot `a4 isconfirmed`: 1 steady-state bars disagree; first at bar 692 (value: vendor 0 vs ours 1); persistent, last at bar 692",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-249-rddt-1d-2026-12-23) it draws something that differs from TradingView: plot `a6 isnew`: 1 steady-state bars disagree; first at bar 692 (value: vendor 1 vs ours 0); persistent, last at bar 692",
    "evidence": {
     "diverge": [
      {
@@ -282,7 +324,7 @@
       "symbol": "NYSE:RDDT",
       "timeframe": "1D",
       "kind": "drawn",
-      "firstDiverging": "plot `a4 isconfirmed`: 1 steady-state bars disagree; first at bar 692 (value: vendor 0 vs ours 1) — persistent, last at bar 692"
+      "firstDiverging": "plot `a6 isnew`: 1 steady-state bars disagree; first at bar 692 (value: vendor 1 vs ours 0) — persistent, last at bar 692"
      }
     ],
     "match": [],
@@ -436,6 +478,69 @@
     "inconclusive": []
    },
    "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-59-btcusd-60-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "hist-check-996",
+   "sha256": "19467caeda7d5f2b375259e7fea94884700edebe3706950d86c670a61ca5a066",
+   "title": "Hist Check 996",
+   "source": "tools/visual_conformance/probes/hist-check-996.pine",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-996-rddt-1d-2026-12-23) it draws something that differs from TradingView: plot `c6`: 173 steady-state bars disagree; first at bar 1 (value: vendor 1 vs ours 0); scattered, last at bar 689",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-996-rddt-1d-2026-12-23",
+      "symbol": "NYSE:RDDT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "plot `c6`: 173 steady-state bars disagree; first at bar 1 (value: vendor 1 vs ours 0) — scattered, last at bar 689"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-996-rddt-1d-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "hist-check-997",
+   "sha256": "58eb622488878f2d2296a96aa0430198657029da2ab04c320ca4a33cc4318e96",
+   "title": "Hist Check 997",
+   "source": "tools/visual_conformance/probes/hist-check-997.pine",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-997-rddt-1d-2026-12-23) it draws something that differs from TradingView: plot `c6`: 173 steady-state bars disagree; first at bar 1 (value: vendor 1 vs ours 0); scattered, last at bar 689",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-997-rddt-1d-2026-12-23",
+      "symbol": "NYSE:RDDT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "plot `c6`: 173 steady-state bars disagree; first at bar 1 (value: vendor 1 vs ours 0) — scattered, last at bar 689"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-997-rddt-1d-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "hist-check-998",
+   "sha256": "5ffbbca8827029d9df83ced19f36907389ed184fb21213252a42f3b362f06f54",
+   "title": "Hist Check 998",
+   "source": "tools/visual_conformance/probes/hist-check-998.pine",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-998-rddt-1d-2026-12-23) it draws something that differs from TradingView: plot `c6`: 173 steady-state bars disagree; first at bar 1 (value: vendor 1 vs ours 0); scattered, last at bar 689",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-998-rddt-1d-2026-12-23",
+      "symbol": "NYSE:RDDT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "plot `c6`: 173 steady-state bars disagree; first at bar 1 (value: vendor 1 vs ours 0) — scattered, last at bar 689"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-998-rddt-1d-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
   },
   {
    "slug": "htf-candle-footprint-cartel-console",
@@ -1111,16 +1216,9 @@
    "sha256": "494cefde42fc27095f24caeaab11269223e12520634d674f5a5193f37b162f95",
    "title": "UCTPROBE_VW_LASTBAR_FORMING",
    "source": "tools/visual_conformance/probes/vw-lastbar-forming.pine",
-   "reason": "on a captured NYSE:RDDT 1D chart (capture vw-lastbar-forming-rddt-1d-2026-11-20-preopen) it draws something that differs from TradingView: plot `F03 isconfirmed`: 1 steady-state bars disagree; first at bar 670 (value: vendor 0 vs ours 1); persistent, last at bar 670",
+   "reason": "on a captured AMEX:SPY 1D chart (capture vw-lastbar-forming-spy-1d-2026-11-20-preopen) it draws something that differs from TradingView: plot `F02 isrealtime`: 1 steady-state bars disagree; first at bar 8511 (value: vendor 1 vs ours 0); persistent, last at bar 8511",
    "evidence": {
     "diverge": [
-     {
-      "capture": "vw-lastbar-forming-rddt-1d-2026-11-20-preopen",
-      "symbol": "NYSE:RDDT",
-      "timeframe": "1D",
-      "kind": "drawn",
-      "firstDiverging": "plot `F03 isconfirmed`: 1 steady-state bars disagree; first at bar 670 (value: vendor 0 vs ours 1) — persistent, last at bar 670"
-     },
      {
       "capture": "vw-lastbar-forming-spy-1d-2026-11-20-preopen",
       "symbol": "AMEX:SPY",
@@ -1138,80 +1236,12 @@
     ],
     "match": [
      "vw-lastbar-forming-rddt-1d-2026-11-20-insession",
+     "vw-lastbar-forming-rddt-1d-2026-11-20-preopen",
      "vw-lastbar-forming-spy-1d-2026-11-20-insession"
     ],
     "inconclusive": []
    },
-   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of vw-lastbar-forming-rddt-1d-2026-11-20-preopen, vw-lastbar-forming-spy-1d-2026-11-20-preopen, vw-lastbar-forming-spy-5-2026-11-20-insession DIVERGE (MATCH, or INCONCLUSIVE by name)"
-  },
-  {
-   "slug": "vw-object-gc-a",
-   "sha256": "abf0a7a54ee28a4bbb4a75cc6bcd8197af416b520dbd8f5bb042d2e918efc1d8",
-   "title": "UCTPROBE_VW_OBJECT_GC_A",
-   "source": "tools/visual_conformance/probes/vw-object-gc-a.pine",
-   "reason": "on a captured AMEX:SPY 1W chart (capture vw-object-gc-a-spy-1d-2026-09-28) it draws something that differs from TradingView: plot `A01_isconfirmed`: 1 steady-state bars disagree; first at bar 1757 (value: vendor 0 vs ours 1); persistent, last at bar 1757",
-   "evidence": {
-    "diverge": [
-     {
-      "capture": "vw-object-gc-a-spy-1d-2026-09-28",
-      "symbol": "AMEX:SPY",
-      "timeframe": "1W",
-      "kind": "drawn",
-      "firstDiverging": "plot `A01_isconfirmed`: 1 steady-state bars disagree; first at bar 1757 (value: vendor 0 vs ours 1) — persistent, last at bar 1757"
-     }
-    ],
-    "match": [
-     "vw-object-gc-a-spy-1d-2026-09-28"
-    ],
-    "inconclusive": []
-   },
-   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of vw-object-gc-a-spy-1d-2026-09-28 DIVERGE (MATCH, or INCONCLUSIVE by name)"
-  },
-  {
-   "slug": "vw-object-gc-b",
-   "sha256": "dff1681ba3aafd9c38bbd9e3ab5cc02a204678437c9ba3264065b3c620502c40",
-   "title": "UCTPROBE_VW_OBJECT_GC_B",
-   "source": "tools/visual_conformance/probes/vw-object-gc-b.pine",
-   "reason": "on a captured AMEX:SPY 1W chart (capture vw-object-gc-b-spy-1d-2026-09-28) it draws something that differs from TradingView: plot `B01_isconfirmed`: 1 steady-state bars disagree; first at bar 1757 (value: vendor 0 vs ours 1); persistent, last at bar 1757",
-   "evidence": {
-    "diverge": [
-     {
-      "capture": "vw-object-gc-b-spy-1d-2026-09-28",
-      "symbol": "AMEX:SPY",
-      "timeframe": "1W",
-      "kind": "drawn",
-      "firstDiverging": "plot `B01_isconfirmed`: 1 steady-state bars disagree; first at bar 1757 (value: vendor 0 vs ours 1) — persistent, last at bar 1757"
-     }
-    ],
-    "match": [
-     "vw-object-gc-b-spy-1d-2026-09-28"
-    ],
-    "inconclusive": []
-   },
-   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of vw-object-gc-b-spy-1d-2026-09-28 DIVERGE (MATCH, or INCONCLUSIVE by name)"
-  },
-  {
-   "slug": "vw-object-gc-c",
-   "sha256": "6f18983cff4317de046e28f7b96bc2c18f89f8df399bcb682f40a7ff144537c5",
-   "title": "UCTPROBE_VW_OBJECT_GC_C",
-   "source": "tools/visual_conformance/probes/vw-object-gc-c.pine",
-   "reason": "on a captured AMEX:SPY 1W chart (capture vw-object-gc-c-spy-1d-2026-09-28) it draws something that differs from TradingView: plot `C01_isconfirmed`: 1 steady-state bars disagree; first at bar 1757 (value: vendor 0 vs ours 1); persistent, last at bar 1757",
-   "evidence": {
-    "diverge": [
-     {
-      "capture": "vw-object-gc-c-spy-1d-2026-09-28",
-      "symbol": "AMEX:SPY",
-      "timeframe": "1W",
-      "kind": "drawn",
-      "firstDiverging": "plot `C01_isconfirmed`: 1 steady-state bars disagree; first at bar 1757 (value: vendor 0 vs ours 1) — persistent, last at bar 1757"
-     }
-    ],
-    "match": [
-     "vw-object-gc-c-spy-1d-2026-09-28"
-    ],
-    "inconclusive": []
-   },
-   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of vw-object-gc-c-spy-1d-2026-09-28 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of vw-lastbar-forming-spy-1d-2026-11-20-preopen, vw-lastbar-forming-spy-5-2026-11-20-insession DIVERGE (MATCH, or INCONCLUSIVE by name)"
   },
   {
    "slug": "vw-other-symbol",

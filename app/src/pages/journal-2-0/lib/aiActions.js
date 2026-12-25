@@ -25,7 +25,7 @@ import { checkUnsentWork, BLOCKED_TITLE, UNCHECKED_SENTENCE } from './noteBatch'
 export const AI_ACTIONS_EXAMPLES = Object.freeze([
   'Tag every note that mentions NVDA earnings with earnings-nvda',
   "Add a 'Next earnings' line to each thesis note for the tickers reporting this week",
-  'Set Thesis Status to Closed on every thesis whose ticker I no longer hold',
+  'Set Thesis status to Closed on every thesis whose ticker I no longer hold',
   'Move my 2024 trade reviews into a folder called 2024 Reviews',
 ])
 

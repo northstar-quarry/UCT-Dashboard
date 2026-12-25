@@ -90,7 +90,8 @@ const CASES = [
   ['box.new with bgcolor, without text_color', '    b = box.new(bar_index, x, bar_index + 1, x - 1, bgcolor = color.new(color.blue, 50))\n    x', /`box\.new` without `text_color`/, F.OBJECT_DEFAULTS],
   // ⚰️ 'table.cell without text_color' stood here until e93: a cell's unset text is `color.black` in v5 AND v6
   // (witnessed), so it is no longer a construct the versions draw differently (railed below: NOT held)
-  ['a const int division', '    int k = 5\n    x + k / 2', /division of two values that may be `const int`/, null],
+  ['a const int division over a name', '    int k = 5\n    x + k / 2', /division of two values that may be `const int`/, null],
+  ['a division of two written whole numbers', '    x + 34 / 60', /division of two values that may be `const int`/, F.LITERAL_DIVISION],
   ['a request', '    request.security(syminfo.tickerid, "D", x)', /`request\.security`/, null],
   ['na() of a value not shown to be a number', '    b = x > 0\n    na(b) ? 1.0 : x', /`na\(\)` of a value not shown to be a number/, F.BOOL_NA],
   ['history of a bool', '    b = x > 0\n    b[1] ? 1.0 : x', /history of the bool `b`/, F.BOOL_NA],
@@ -140,6 +141,16 @@ export kept(float x) =>
     c == #FFEB3B or c == #FF5252 ? 1.0 : 0.0
 `,
     uses: 'plot(il.teal(close))\nplot(il.kept(close))\n',
+  },
+  // `34 / 60`: 0 at v5, 0.5666… at v6 (read: `lib-v5-in-v6-rddt-1d-2026-11-16`, `riset`)
+  [F.LITERAL_DIVISION]: {
+    lib: `export whole(float x) => x + -34 / 60
+export kept(float x) =>
+    var float n = 0.0
+    n := n + 7 / 2
+    n + x * 0
+`,
+    uses: 'plot(il.whole(close))\nplot(il.kept(close))\n',
   },
   // `str.tostring` of a numeric literal: in full at v5, ten decimals at v6 (`pineTextFormat.js::literalTostringText`)
   [F.TOSTRING_LITERAL]: {

@@ -56,7 +56,7 @@
   min-height: 32px;
 }
 .actionLink:hover {
-  color: var(--ut-gold);
+  color: var(--text-bright);
 }
 .frame {
   flex: 1;

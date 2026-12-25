@@ -249,7 +249,7 @@ def test_THE_TURN_a_writer_that_keeps_the_rewrite_ships_with_the_one_sentence(co
                     writes_js(DRIFTED, reply="A note now sits on the newest bar.", name=NAME)])
     r = ask(conv, WORDS, accepts=ACCEPTS_JS, script=CARRIED)
     assert len(client.calls) == 2 and r["ok"] is True and r["script"]["source"] == DRIFTED
-    assert r["reply"].count(SAID) == 1
+    assert r["reply"].count(SAID.replace("`", "")) == 1     # (2026-12-23) the door's one line, plain (`door_reply_lines`)
     assert [p["label"] for p in r["verified"][kept.FACT]] == ["Breakout"]
 
 

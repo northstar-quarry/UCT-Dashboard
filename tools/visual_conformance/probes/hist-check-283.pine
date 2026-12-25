@@ -1,0 +1,32 @@
+//@version=6
+indicator("Hist Check 283", overlay = false)
+// a period's first bar where the period is held in a record, a list or a variable that changes, and asked inside an arm
+type P
+    string tf
+    int n = 0
+var P w = P.new("W")
+var list = array.from("W", "M", "D")
+var string moves = "W"
+if bar_index == 200
+    moves := "M"
+plot(timeframe.change(w.tf) ? 1 : 0, "a1 record")
+plot(timeframe.change("W") ? 1 : 0, "a2 week")
+plot(timeframe.change(list.get(1)) ? 1 : 0, "a3 list")
+plot(timeframe.change("M") ? 1 : 0, "a4 month")
+plot(timeframe.change(moves) ? 1 : 0, "a5 moves")
+c = 0
+for t in list
+    if timeframe.change(t)
+        c += 1
+plot(c, "a6 counted in a loop")
+if close > open
+    if timeframe.change(w.tf)
+        w.n += 1
+plot(w.n, "a7 asked on some bars")
+var int m = 0
+if close > open
+    m += timeframe.change("W") ? 1 : 0
+plot(m, "a8 the same, written out")
+f(string s) => timeframe.change(s) ? 1 : 0
+plot(f(moves), "a9 a helper")
+plot(close > open ? 1 : 0, "b1")

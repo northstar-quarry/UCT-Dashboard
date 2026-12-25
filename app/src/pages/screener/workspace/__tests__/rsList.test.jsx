@@ -1,0 +1,125 @@
+// A list of the strongest stocks on a board: what stands above its first stock, and that "Why it's here" says what the list says.
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { SWRConfig } from 'swr'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+vi.mock('../../../charts/widgets/ChartWidget', () => ({ default: () => null }))
+vi.mock('../../../../components/StockChart', () => ({ default: () => null }))
+vi.mock('../../../charts/grid/MultiChartGrid', () => ({ default: () => null }))
+vi.mock('../../../Watchlists', () => ({ default: () => null }))
+vi.mock('../../shell/ScannerShell', () => ({ default: () => null }))
+vi.mock('../../../../hooks/useRealtimePrices', () => ({ default: () => ({ prices: {} }) }))
+vi.mock('../../../../hooks/useNeighborWarm', () => ({ useNeighborWarm: () => {} }))
+vi.mock('../../../../utils/prefetchBars', () => ({ prefetchBars: () => {}, prefetchBarsToIDB: () => {}, warmMemFromIDB: () => {}, prewarmVisibleList: () => {}, prefetchListDeep: () => {} }))
+import ScreenerWorkspace from '../ScreenerWorkspace'
+import { AuthContext } from '../../../../context/AuthContext'
+import { __resetRevisionStateForTests } from '../../../../hooks/usePreferences'
+import { __resetCountCache } from '../../focus/useLazyCounts'
+import { installFetch, net, pin, resetNet } from '../../focus/__tests__/rsHarness'
+import { LEADERS, RS_ROWS } from '../../focus/__tests__/rsScreensFixture'
+import useMarketNote, { MARKET_READ_KEY } from '../marketNote'
+import { WORKSPACE_PREF, cleanState, freshState } from '../boardModel'
+import { PRESETS } from '../presets'
+import { RESULTS, WHY, typesFor } from '../widgetTypes'
+import { SCREENER_BOARD_CHUNKS, preloadLazyChunks } from '../../../../testing/lazyChunks'
+
+preloadLazyChunks(...SCREENER_BOARD_CHUNKS)
+
+const CAUTION = { state: 'caution', text: 'Leadership reverses hardest in rebounds after bear markets.', asof: '2026-12-23' }
+const W = (id, type, x, y, w, h, opts) => ({ id, type, x, y, w, h, color: 'A', ...(opts ? { opts } : {}) })
+const size = { clientWidth: 1200, clientHeight: 800 }
+const real = Object.fromEntries(Object.keys(size).map(k => [k, Object.getOwnPropertyDescriptor(Element.prototype, k)]))
+let wide
+beforeEach(() => {
+  __resetCountCache(); __resetRevisionStateForTests(); localStorage.clear(); sessionStorage.clear(); resetNet()
+  wide = 543
+  for (const [k, value] of Object.entries(size)) Object.defineProperty(Element.prototype, k, { configurable: true, get() { return k === 'clientWidth' && this.dataset?.testid === 'results-w-r' ? wide : value } })
+  net.starters = [LEADERS]
+  net.market = CAUTION
+  net.scan = () => RS_ROWS.map(r => ({ ...r, base_render: 'Climax Top', rs_flag: 'one_day_move', price: r.price ?? 100 }))
+  net.diff = { state: 'ok', entered: ['AAA'], exited: ['BBB', 'CCC'], new_since_label: 'since yesterday' }
+  net.prefs = { [WORKSPACE_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: {}, boards: [{ id: 'b-1', name: 'Mine', preset: null, changed: true,
+    widgets: [W('w-r', RESULTS, 0, 0, 10, 10, { spec: LEADERS.spec, screen: { id: LEADERS.id, name: LEADERS.name, kind: 'starter', spec: LEADERS.spec } }), W('w-y', WHY, 0, 10, 10, 10)] }] }) }
+  pin([LEADERS.id])
+  installFetch()
+})
+afterEach(async () => { await act(() => new Promise(r => setTimeout(r, 550))); for (const [k, d] of Object.entries(real)) if (d) Object.defineProperty(Element.prototype, k, d) })
+
+const open = () => render(
+  <MemoryRouter><AuthContext.Provider value={{ user: { id: 'member-a' }, screenerNewTodayEnabled: true }}>
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><ScreenerWorkspace /></SWRConfig>
+  </AuthContext.Provider></MemoryRouter>)
+const list = () => screen.getByTestId('results-w-r')
+const first = async () => screen.findByTestId(`focus-row-${RS_ROWS[0].ticker}`)
+
+describe('above the first stock', () => {
+  test('what is new and dropped stands beside the name in a wide list, and among the controls in a narrow one', async () => {
+    const { unmount } = open()
+    await first()
+    const dropped = await screen.findByRole('button', { name: '2 dropped' })
+    expect(screen.getAllByRole('button', { name: '2 dropped' })).toHaveLength(1)
+    expect(list()).not.toContainElement(dropped)
+    unmount()
+    wide = 340
+    open()
+    await first()
+    expect(list()).toContainElement(await screen.findByRole('button', { name: '2 dropped' }))
+  })
+  test('the market sentence is read once: then a button at the foot says it again', async () => {
+    const { unmount } = open()
+    await first()
+    fireEvent.click(await screen.findByRole('button', { name: 'Got it' }))
+    expect(screen.queryByText(CAUTION.text)).toBeNull()
+    unmount()
+    net.market = { ...CAUTION, asof: '2026-12-24' } // the next day's is the same sentence
+    open()
+    await first()
+    const again = await screen.findByRole('button', { name: 'Market note' })
+    expect(screen.queryByText(CAUTION.text)).toBeNull()
+    fireEvent.click(again)
+    expect(screen.getByText(CAUTION.text)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Market note' })).toBeNull()
+  })
+})
+
+describe('what counts as read', () => {
+  const at = market => renderHook(() => useMarketNote(market.state === 'normal' ? null : market, market)).result.current
+  test('another state is said in full, and a normal market forgets', () => {
+    localStorage.setItem(MARKET_READ_KEY, 'caution')
+    expect(at(CAUTION)).toMatchObject({ full: false, small: true })
+    expect(at({ state: 'pressure', text: 'x' })).toMatchObject({ full: true, small: false })
+    expect(at({ state: 'normal' })).toMatchObject({ full: false, small: false })
+    expect(at(CAUTION)).toMatchObject({ full: true, small: false })
+  })
+})
+
+test('"Why it\'s here" calls the stock what the list calls it, and counts the filters the list counts', async () => {
+  open()
+  await first()
+  const card = await screen.findByTestId('board-details')
+  const theirs = within(await first()).getByText(/One-day move/)
+  expect(theirs).toBeInTheDocument()
+  const tags = [...card.querySelectorAll('[class*="setupTag"]')].map(t => t.textContent)
+  expect(tags[1]).toBe('One-day move')
+  expect((await first()).textContent).toContain(tags[0])
+  expect(card.textContent).toContain('Exhaustion run after a long advance')
+  expect(tags).not.toContain('Exhaustion run after a long advance')
+  const n = within(list()).getByRole('button', { name: /^Filters/ }).textContent.replace(/\D/g, '')
+  await waitFor(() => expect(within(card).getByRole('button', { name: /^Show all/ })).toHaveTextContent(`Show all ${n} filters`))
+})
+
+describe('the ready-made "Board" with a taller list', () => {
+  const types = typesFor('desktop')
+  const made = freshState({ presets: PRESETS, types }).boards[0]
+  const OLD = { 'w-board-2': { h: 12 }, 'w-board-3': { y: 12, h: 8 } }
+  const older = { ...made, widgets: made.widgets.map(w => ({ ...w, ...OLD[w.id] })) }
+  const read = b => cleanState({ boardId: b.id, boards: [b] }, types).boards[0]
+  test('one nobody rearranged is on it too', () => {
+    expect(older.widgets).not.toEqual(made.widgets)
+    expect(read(older).widgets).toEqual(made.widgets)
+    expect(read(made).widgets).toEqual(made.widgets)
+  })
+  test('one the member changed stays as it is', () => {
+    expect(read({ ...older, changed: true }).widgets).toEqual(older.widgets)
+  })
+})

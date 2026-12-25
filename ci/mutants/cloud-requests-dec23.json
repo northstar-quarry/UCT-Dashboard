@@ -5,38 +5,29 @@
   {
    "id": "RQ-1",
    "mutant": "the unfinished week or month reads as finished",
-   "file": "app/src/components/chart/engine/ast/interpret.js",
-   "from": "if (own.close[0] < closes[closes.length - 1] || o.newestBarIsForming === true) out[closes.length - 1] = 0",
-   "to": "if (own.close[0] < closes[closes.length - 1] || o.newestBarIsForming === true) out[closes.length - 1] = 1",
+   "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+   "from": "{ realtime: forming, unconfirmed: forming || !closes || newestBarUnconfirmedFrom(ctx) }",
+   "to": "{ realtime: forming, unconfirmed: forming || newestBarUnconfirmedFrom(ctx) }",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudRequestsDec23.test.js",
    "expectRed": "the published script, every item on every bar"
   },
   {
    "id": "RQ-2",
    "mutant": "a period ended by a bar that still moves reads as over",
-   "file": "app/src/components/chart/engine/ast/interpret.js",
-   "from": "|| o.newestBarIsForming === true) out[closes.length - 1] = 0",
-   "to": ") out[closes.length - 1] = 0",
+   "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+   "from": "{ realtime: forming, unconfirmed: forming || !closes || newestBarUnconfirmedFrom(ctx) }",
+   "to": "{ realtime: forming, unconfirmed: !closes }",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudRequestsDec23.test.js",
    "expectRed": "the same Friday while its bar still moves"
   },
   {
    "id": "RQ-3",
    "mutant": "a chart that cannot say its newest bar is finished is answered anyway",
-   "file": "app/src/components/chart/engine/ast/interpret.js",
-   "from": "  else if (o.newestBarIsForming !== false) return null\n",
-   "to": "",
+   "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+   "from": "return forming === null ? null : { realtime",
+   "to": "return { realtime",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudRequestsDec23.test.js",
    "expectRed": "says nothing when the chart cannot say its newest bar is finished"
-  },
-  {
-   "id": "RQ-4",
-   "mutant": "the period state is answered for another symbol too",
-   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "regionPeriod = !!hostTarget && hostTarget.own !== null && ",
-   "to": "regionPeriod = !!hostTarget && ",
-   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudRequestsDec23.test.js",
-   "expectRed": "refused by name: the spellings and the requested bars no capture answers"
   },
   {
    "id": "RQ-5",

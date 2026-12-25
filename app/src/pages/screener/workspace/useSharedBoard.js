@@ -23,15 +23,15 @@ export const UNSAVED = {
 // Every list on a board in reading order (a tab counts where its widget sits), the colours that have a chart in front
 // (what decides who leads, and whose next stocks are fetched ahead), and every widget there is.
 export function arrangementOf(widgets) {
-  const lists = [], charts = [], all = []
+  const lists = [], charts = [], all = [], colors = {}
   for (const w of inOrder(widgets)) {
-    if (w.type === RESULTS) lists.push(w.id)
+    if (w.type === RESULTS) { lists.push(w.id); colors[w.id] = w.color }
     all.push(w.id, ...(w.wtabs || []).map(t => `${w.id}:${t.id}`))
-    for (const t of w.wtabs || []) if (t.type === RESULTS) lists.push(`${w.id}:${t.id}`)
+    for (const t of w.wtabs || []) if (t.type === RESULTS) { lists.push(`${w.id}:${t.id}`); colors[`${w.id}:${t.id}`] = t.color }
     const front = resolveActiveTab(w)
     if (front.type === 'chart') charts.push(front.color)
   }
-  return { lists, charts, all }
+  return { lists, charts, all, colors }
 }
 
 /** `say(text)`: a line for the member; it must keep its identity. `addList(color, opts, part)`: another list, showing only
@@ -47,7 +47,7 @@ export default function useSharedBoard({ workspace, say, addList, chartColors = 
   const wants = JSON.stringify(fieldsWanted(board.widgets)) // as text, so a widget moved is not a change
   const wanted = useMemo(() => JSON.parse(wants), [wants])
   const plan = useMemo(() => arrangementOf(board.widgets), [board.widgets])
-  useEffect(() => { bus.arrange(plan.lists, chartColors || plan.charts, plan.all) }, [bus, plan, chartColors])
+  useEffect(() => { bus.arrange(plan.lists, chartColors || plan.charts, plan.all, plan.colors) }, [bus, plan, chartColors])
   const visit = useVisit({ mainList: plan.lists[0] || null, say })
   const newResults = useCallback((color, opts = null) => ({ color: /^[A-H]$/.test(color) ? color : 'A', opts: { rows: 'line', nth: plan.lists.length, ...(opts || {}) } }), [plan])
 
@@ -87,7 +87,7 @@ export default function useSharedBoard({ workspace, say, addList, chartColors = 
   }
   useDoorParam(SAVED_SCREEN_PARAM, id => {
     savedScreen(id).then(rec => openScreen(rec.spec, { id: rec.id, name: rec.name, kind: 'saved', spec: rec.spec }))
-      .catch(err => console.warn('[screener] savedScreen door:', err?.message || err))
+      .catch(err => { console.warn('[screener] savedScreen door:', err?.message || err); say('That saved screen could not be opened. It may have been deleted.') })
   }, { ready: !waiting })
   return { bus, places, plan, visit, ofBoard, newResults, expect, beforeTake }
 }

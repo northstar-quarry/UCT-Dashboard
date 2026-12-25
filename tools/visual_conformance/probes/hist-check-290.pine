@@ -1,0 +1,13 @@
+//@version=2
+study("Hist Check 290")
+up = close < nz(up[1]) and close > down[1] ? nz(up[1]) : high
+down = close < nz(up[1]) and close > down[1] ? nz(down[1]) : low
+plot(up, title="a1")
+plot(down, title="a2")
+x = nz(y[1]) + 1
+y = x * 2 > 500 ? 0 : x * 2
+plot(x, title="b1")
+plot(y, title="b2")
+p = nz(q[2]) + close
+q = p - nz(p[1])
+plot(p, title="c1")

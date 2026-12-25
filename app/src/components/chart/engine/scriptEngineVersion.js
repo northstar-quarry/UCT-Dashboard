@@ -849,7 +849,33 @@
  *  list's method (`m.indexof(x)`) may be an offset. A look-back a column
  *  alone answers may reach 5,000 bars. Rails: runtime/__tests__/{engine148,cloudRequestsDec23,runtimeLookback}.test.js; faults:
  *  ci/mutants/{engine148-dec23,cloud-requests-dec23}.json. */
-export const SCRIPT_ENGINE_VERSION = 148
+/** 149 = WHAT IS LEFT PAST THE MAXIMUM, AND THE PASTS OF A LOOP, AS READ (`Hist Check 259`-`299`, `340`-`344`, `360`-`396`, `133`, `134`, NYSE:CRCL from its
+ *  first bar, NYSE:RDDT, AMEX:SPY, 2026-12-23). Contains 148. (A) DRAWINGS PAST THE MAXIMUM are drawn where they were withheld by name
+ *  (`objects:count-at-cap`): only a VARIABLE spares one from the clean-up, a list, a record, a map or a matrix does not (269 to 271); a box
+ *  variable read in the past keeps the box before it as well, from bar 243 (272 to 278); on the last bar the trigger and what is left move
+ *  with what earlier bars deleted (360 to 394). (B) A drawing deleted or collected is `na` by every name it has (279, 280), its `copy()` a new
+ *  one (271). `matrix.new<T>(r, c)` holds `na`, a v6 `bool` one false (281, 282). (C) IN A LOOP a built-in or a function called from one place
+ *  keeps ONE value a bar, `ta.rising` / `falling` / `percentile_*` / `valuewhen` every pass (288, 292, 295, 298, 390); a name's past is what it
+ *  held when the last bar that ran the loop ended (299), and a value with no name has one too (396); a `for` bound is read again through a slice, a
+ *  parameter, a field (395). (D) `timeframe.change` remembers what it saw when it last RAN (283 to 285), and is 1 on an intraday chart's first bar
+ *  where the period opens with it. `ta.pivot_point_levels` of the period being built (342), `array.set` at a half (344), percent rank over missing
+ *  values (341), changed values into `ta.macd` / `ta.supertrend` (340). (E) CLOCKS: `time(tf, -n)`, a day, week or month ahead (264, 133); a zone no
+ *  line chose is the exchange's (134); zones and sessions held in records and helpers. (F) REQUESTS: a parameter named as a built-in is itself
+ *  (286), a colour choice keeps each arm's past (287), what a requested bar says of itself, looking ahead or not, the chart's symbol or another
+ *  (289, 294, 134). (G) A text a script's own helper puts together is a format
+ *  (`str.tostring(x, f())`). A window reaching past 960 bars. 19 more public libraries. Rails: runtime/__tests__/{engine149,engine149.vendor,
+ *  cloudShapes2}.test.js; faults: ci/mutants/{engine149-dec23,cloud-shapes-dec23,evening-states-dec23,lists-and-handed-values-dec23}.json. */
+/** 150 = OLDER SCRIPTS AND THEIR ORDERS, AND CALLS WRITTEN OTHER WAYS, AS READ (`Hist Check 290`, `398`-`418`, NYSE:RDDT 1D, 2026-12-24; 290 NYSE:CRCL).
+ *  Contains 149. (A) VERSIONS 1 TO 3: a name read before its own line is what it was that many bars back (290), `ticker` / `tickerid` are the chart's
+ *  symbol, `strategy.*` orders take version 4's arguments (400, 401, 405), and a version 2 position may exceed the equity (415). (B) ORDERS:
+ *  `strategy.cancel_all()` also cancels a close waiting for the next bar (410 to 413); `strategy.order` larger than the opposite position closes it and
+ *  opens the rest the other way at one price (B-ORDER-TURN, 405, 414); a size in percent of the equity with trades open is of the whole equity, open
+ *  profit in (405, 415); `strategy.risk.allow_entry_in` in versions 4 and 5, from a setting too (403, 404). (C) A SETTER HANDED A POINT
+ *  (`set_first_point`, `set_top_left_point`, `set_point`, ...) writes the point's index, or its time on a drawing placed by time, and its price, and what
+ *  the point lacks as missing (399, 416). (D) NAMED ARGUMENTS of the built-in functions are the call with them in order (417, 418); `ta.alma(..., floor =
+ *  true)` rounds its centre down to a whole bar; `time(na)` is the time of the chart's own bar (418). A value may be named `indicator`. Rails:
+ *  runtime/__tests__/{engine150,engine150.vendor}.test.js, strategyGrading; faults: ci/mutants/engine150-dec24.json. */
+export const SCRIPT_ENGINE_VERSION = 150
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

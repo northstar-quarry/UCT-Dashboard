@@ -1,0 +1,78 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A JavaScript indicator says its window is longer than the chart (`olderBars.script.test.js`): one mutant a rule.",
+  "mutants": [
+    {
+      "id": "JO-1",
+      "mutant": "a window is never counted",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (len > __n && len > __reach && isFinite(len)) __reach = len;",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/olderBars.script.test.js",
+      "expectRed": "an average asks"
+    },
+    {
+      "id": "JO-2",
+      "mutant": "a window that fits is counted too",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (len > __n && len >",
+      "to": "if (len >",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/olderBars.script.test.js",
+      "expectRed": "CONTROL: a window that fits"
+    },
+    {
+      "id": "JO-3",
+      "mutant": "the first long window is kept, not the longest",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "len > __n && len > __reach &&",
+      "to": "len > __n && !__reach &&",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/olderBars.script.test.js",
+      "expectRed": "the longest of them"
+    },
+    {
+      "id": "JO-4",
+      "mutant": "an average that carries on is not counted",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "      __longer(need);\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/olderBars.script.test.js",
+      "expectRed": "an average that carries on"
+    },
+    {
+      "id": "JO-5",
+      "mutant": "bar.past is not counted",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "      __longer(n + 1);\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/olderBars.script.test.js",
+      "expectRed": "the bar 252 back"
+    },
+    {
+      "id": "JO-6",
+      "mutant": "ta.change is not counted",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "    __longer(k + 1);\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/olderBars.script.test.js",
+      "expectRed": "the change over 200"
+    },
+    {
+      "id": "JO-7",
+      "mutant": "blank on every bar is reason enough",
+      "file": "app/src/components/chart/engine/olderBars.js",
+      "from": "return scriptReachOf(cols) > bars",
+      "to": "return true",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/olderBars.script.test.js",
+      "expectRed": "blank for another cause"
+    },
+    {
+      "id": "JO-8",
+      "mutant": "a window longer than one run reads is taken for older bars",
+      "file": "app/src/components/chart/engine/jsLane/scriptWindow.js",
+      "from": "  if (drawn) withRuntimeObjects(out, movedDrawings(drawn, by))\n",
+      "to": "  if (drawn) withRuntimeObjects(out, movedDrawings(drawn, by))\n  withScriptReach(out, scriptReachOf(cols) + by)\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/olderBars.script.test.js",
+      "expectRed": "newest bars of a longer chart"
+    }
+  ]
+}

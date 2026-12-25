@@ -5,6 +5,7 @@
 // menus (tabs/NotebookTab.jsx), the note's "AI" and "Aa" menus and the saved views group.
 import { Fragment, useRef, useState, useEffect, useLayoutEffect } from 'react'
 import UIcon from '../../../../components/ui/UIcon'
+import { TOOLBAR_ICON } from '../../lib/notebookIcons'
 import { trackMenuRow } from '../../lib/notebookTelemetry'
 import styles from './NewNoteMenu.module.css'
 
@@ -182,6 +183,10 @@ function findSub(items, key) {
   }
   return null
 }
+/** The mark on the chosen row (UCT Signature 2b, rule 3): the one gold thing in a menu. */
+export function MenuTick() {
+  return <span className={styles.tick} aria-hidden="true" data-menu-tick=""><UIcon name="check" {...TOOLBAR_ICON} strokeWidth={2.4} /></span>
+}
 function rowsFor(menu, items) {
   return items.map((it) => {
     if (it.separator) return <div key={it.key} role="separator" className={styles.separator} />
@@ -218,6 +223,7 @@ function rowsFor(menu, items) {
     const content = (
       <>
         {it.icon && icon(it.icon)} {sub ? <span className={styles.subLabel}>{it.label}</span> : it.label}
+        {(it.checked || it.current) && <MenuTick />}
         {sub && icon('chevronRight')}
       </>
     )

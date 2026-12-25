@@ -81,7 +81,7 @@ export default function OptionStrategiesSection({
             type="button"
             className={styles.addBtn}
             onClick={onAddClick}
-            title="Add Option Strategy"
+            title="Add option strategy"
           >
             + Option Strategy
           </button>
@@ -101,7 +101,7 @@ export default function OptionStrategiesSection({
             <>
               {summary.hasMarks && (
                 <>
-                  <Stat isPrivate label="Market Value" value={money(summary.totalCurrentValue)} />
+                  <Stat isPrivate label="Market value" value={money(summary.totalCurrentValue)} />
                   <Stat isPrivate
                     label="Open P&L"
                     value={moneySigned(summary.totalOpenPnl)}
@@ -109,14 +109,14 @@ export default function OptionStrategiesSection({
                   />
                 </>
               )}
-              <Stat isPrivate label="Net Debit" value={money(summary.totalDebit)} />
-              <Stat isPrivate label="Net Credit" value={money(summary.totalCredit)} />
+              <Stat isPrivate label="Net debit" value={money(summary.totalDebit)} />
+              <Stat isPrivate label="Net credit" value={money(summary.totalCredit)} />
               <Stat label="Expiring ≤ 7d" value={summary.expiringSoon} warn={summary.expiringSoon > 0} />
             </>
           ) : (
             <>
               <Stat isPrivate label="Total P&L" value={moneySigned(summary.totalPnl)} tone={summary.totalPnl > 0 ? 'pos' : summary.totalPnl < 0 ? 'neg' : null} />
-              <Stat label="Win Rate" value={summary.winRate != null ? percent(summary.winRate, { dp: 0 }) : '—'} />
+              <Stat label="Win rate" value={summary.winRate != null ? percent(summary.winRate, { dp: 0 }) : '—'} />
               <Stat label="Avg R" value={summary.avgR != null ? summary.avgR.toFixed(2) + 'R' : '—'} />
             </>
           )}
@@ -156,7 +156,7 @@ export default function OptionStrategiesSection({
                     <th className={styles.right}>P&L %</th>
                     <th className={styles.right}>Fees</th>
                     <th className={styles.right}>DTE</th>
-                    <th className={styles.right}>Max Risk</th>
+                    <th className={styles.right}>Max risk</th>
                     <th>Status</th>
                   </>
                 ) : (

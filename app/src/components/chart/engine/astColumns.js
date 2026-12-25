@@ -31,7 +31,7 @@ import { resolveLowerTf } from './lowerTf'
 import { blockRunsRefusal, BLOCK_RUNS_GUARD } from './blockRuns'
 import { chartStaticRefusals, otherSymbolsDecision } from './evaluability'
 import { semanticsOptsFor } from './definitionSemantics'
-import { eveningOptsOf } from './clockMemo.js'
+import { clockFactsOf } from './clockMemo.js'
 import { resolveInputs, enumIndexOf, treeScalars } from './knobInputs.js'
 import { specializeParams } from './paramInputs.js'
 import { specializeSymbols } from './symbolInputs.js'
@@ -332,7 +332,7 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
     let row = null
     try {
       row = resetWindowOf(key, tree, drawn, bars, { inputs, budget: docBudget, scalars: undefined,
-      opts: { tf: ctx && ctx.tf, newestBarIsForming: (ctx && ctx.newestBarIsForming) ?? null, ...eveningOptsOf(ctx), ...semanticsOptsFor(def),
+      opts: { tf: ctx && ctx.tf, newestBarIsForming: (ctx && ctx.newestBarIsForming) ?? null, ...clockFactsOf(ctx), ...semanticsOptsFor(def),
         ...(other ? { symbols: other.symbols } : {}), ...(lower ? { lowerTf: lower.supply } : {}), ...dailyFramesOf(ctx),
         ...(crossMemo ? { crossMemo } : {}) } })
     } catch { row = null }
@@ -428,7 +428,7 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
           // CLOCK_REALTIME columns blank. `false` would assert SETTLED.
           undefined, { tf: ctx && ctx.tf,
             newestBarIsForming: (ctx && ctx.newestBarIsForming) ?? null,
-            ...eveningOptsOf(ctx),
+            ...clockFactsOf(ctx),
             ...listingOptsFor(def, ctx),
             ...semanticsOptsFor(def),
             ...(barIndexAbsoluteFor(def, ctx) ? { barIndexAbsolute: true } : {}), ...(varOriginAbsoluteFor(def) ? { varOriginAbsolute: true } : {}),
@@ -459,7 +459,7 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
       const runsWhy = blockRunsRefusal(def, key, (tree) => interpret(bound(tree), bars, inputs, docBudget,
         undefined, { tf: ctx && ctx.tf,
           newestBarIsForming: (ctx && ctx.newestBarIsForming) ?? null,
-          ...eveningOptsOf(ctx),
+          ...clockFactsOf(ctx),
           ...listingOptsFor(def, ctx),
           ...semanticsOptsFor(def),
           ...(other ? { symbols: other.symbols } : {}), crossMemo, ...dailyFramesOf(ctx),
@@ -508,7 +508,7 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
   const sole = interpret(bound(def.compute.ast), bars, inputs, docBudget,
     undefined, { tf: ctx && ctx.tf,
       newestBarIsForming: (ctx && ctx.newestBarIsForming) ?? null,
-      ...eveningOptsOf(ctx),
+      ...clockFactsOf(ctx),
       ...listingOptsFor(def, ctx),
       ...semanticsOptsFor(def),
       ...(barIndexAbsoluteFor(def, ctx) ? { barIndexAbsolute: true } : {}), ...(varOriginAbsoluteFor(def) ? { varOriginAbsolute: true } : {}),
@@ -520,7 +520,7 @@ function astColumnsUnstopped(savedDef, bars, inputs, ctx) {
   const soleRunsWhy = blockRunsRefusal(def, keys[0], (tree) => interpret(bound(tree), bars, inputs, docBudget,
     undefined, { tf: ctx && ctx.tf,
       newestBarIsForming: (ctx && ctx.newestBarIsForming) ?? null,
-      ...eveningOptsOf(ctx),
+      ...clockFactsOf(ctx),
       ...listingOptsFor(def, ctx),
       ...semanticsOptsFor(def),
       ...(barIndexAbsoluteFor(def, ctx) ? { barIndexAbsolute: true } : {}), ...(varOriginAbsoluteFor(def) ? { varOriginAbsolute: true } : {}),

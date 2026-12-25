@@ -769,7 +769,10 @@ def edit_text(prior: Optional[Mapping[str, Any]], lane: str, version: str = "5")
     problem = prior.get("problem")
     fix = (f" The script as it stands has this problem, which the changed script must not keep: {problem}."
            if isinstance(problem, str) and problem else "")
-    return f"\n\n<current_script>{dc.escape_json(data)}</current_script> {EDIT_TASK}{tail}{fix}"
+    # (2026-12-22, class 7) a rule over all the lines reaches the line an edit adds (`door_edit_propagation`; JS lane)
+    from api.services import door_edit_propagation as _dep   # noqa: PLC0415
+    fact = f" {_dep.EDIT_FACT}" if lane == "js" and _dep.on() else ""
+    return f"\n\n<current_script>{dc.escape_json(data)}</current_script> {EDIT_TASK}{fact}{tail}{fix}"
 
 
 def kept_text(kept: Optional[str]) -> str:
@@ -1273,15 +1276,21 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             said = said_with_line(said, pine_authoring.UNCONFIRMED_LINE.format(
                 names=", ".join(f"`{n}`" for n in unconfirmed[:3]), s="s" if len(unconfirmed) > 1 else ""))
         # ⭐⭐ (2026-12-07, self-verification) the script as shipped, run on the chart's own bars: one factual line
+        before_check = said                            # (2026-12-23) the reply before the self-check stage's lines
         verdict = verified(pine)
         trace["run_record"] = getattr(verdict, "record", None)  # ⭐⭐ (2026-12-11) what the run drew, for `reply_voice_truth`
         checked = door_self_verify.line_for(verdict)
-        for note in (checked, None if prior else door_self_verify.data_start_line(pine)):   # (an edit does not say it again)
+        started = None if prior else door_self_verify.data_start_line(pine)
+        for note in (checked, started):   # (an edit does not say it again)
             if note and note not in said:
                 said = said_with_line(said, note)
         dropped = door_self_verify.dropped_line(verdict, said)   # (2026-12-10) what the engine could not reproduce
         if dropped and dropped not in said:
             said = said_with_line(said, dropped)
+        # ⭐⭐ (2026-12-23) at most one plain door line of that stage, and only one the member acts on (`door_reply_lines`)
+        from api.services import door_reply_lines
+        said = door_reply_lines.composed(said, before_check, [("check", checked), ("data", started), ("dropped", dropped)],
+                                         pine_authoring.REPLY_MAX_CHARS, verdict, trace["script"])
         facts = door_self_verify.public_facts(verdict)
         parts = picture_parts.parts_of(answer) if picture else []
         return {"ok": True, "disposition": "answer", "turn": "script", "reply": said,

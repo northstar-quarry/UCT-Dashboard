@@ -259,7 +259,7 @@ def test_THE_CASE_a_first_call_of_70_s_leaves_no_room_and_says_both_figures(mode
     out = _picture_turn(trace)
     assert len(model["messages"]) == 1 and out["ok"] and "default: 20" in out["script"]["source"]
     assert "picture_repair_late" not in trace["js"] and trace["js"]["picture_mismatch_said"] is True
-    assert ("Your picture's `Upper band` reads 352.1 on the last bar and mine reads 340: changing `Length` (20) in "
+    assert ("Your picture's Upper band reads 352.1 on the last bar and mine reads 340: changing Length (20) in "
             "the settings moves it.") in out["reply"]
     assert "A number I assumed" not in out["reply"]
 
@@ -295,7 +295,7 @@ def test_THE_SWITCH_off_the_24_s_turn_is_masters(model, clock, band_run, switch_
     out = _picture_turn(trace)
     assert len(model["messages"]) == 1 and "default: 20" in out["script"]["source"]
     assert "picture_repair_late" not in trace["js"] and "picture_mismatch_said" not in trace["js"]
-    assert "Against your picture: `Upper band` reads 340 on the newest bar, where your picture prints 352.1." in out["reply"]
+    assert "Against your picture: Upper band reads 340 on the newest bar, where your picture prints 352.1." in out["reply"]
 
 
 def test_the_route_tags_are_storable():
