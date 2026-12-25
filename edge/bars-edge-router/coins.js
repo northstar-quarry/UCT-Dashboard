@@ -19,6 +19,8 @@ export const COIN_HEDGE_MS = 2500;
 export const COIN_DOWN_MS = 5000;
 export const COIN_DOWN_HEDGE_MS = 150;
 export const COIN_WEB_TIMEOUT_MS = 8000;
+/** A deep scroll-back is a large answer: web may take longer over it before it is called stuck. */
+export const COIN_HISTORY_WEB_TIMEOUT_MS = 25000;
 export const COIN_TIER_TIMEOUT_MS = 6000;
 export const COIN_STANDIN_EDGE = "coin-standin";
 /** Only these travel to bars-api: a private path never carries a query string nobody read. */
@@ -43,14 +45,15 @@ export function standinUrl(url) {
  * Web's answer, or bars-api's when web gives none. `askWeb(signal)` resolves to web's Response (or throws).
  * Returns null when neither had an answer to hand over.
  */
-export async function coinRead(url, { askWeb, fetchImpl, env, entitled, method = "GET", now = () => Date.now() }) {
+export async function coinRead(url, { askWeb, fetchImpl, env, entitled, method = "GET", now = () => Date.now(),
+                                      webTimeoutMs = COIN_WEB_TIMEOUT_MS }) {
   const auth = tierAuthHeaders(env);
   const target = entitled === true && method === "GET" && Object.keys(auth).length ? standinUrl(url) : null;
   const webAc = new AbortController();
   const tierAc = new AbortController();
   const timers = [];
   const after = (ms, fn) => { const t = setTimeout(fn, ms); timers.push(t); };
-  after(COIN_WEB_TIMEOUT_MS, () => webAc.abort());
+  after(webTimeoutMs, () => webAc.abort());
 
   let refused = null;                       // web's own failing answer: handed over when nobody has a better one
   const web = (async () => {
