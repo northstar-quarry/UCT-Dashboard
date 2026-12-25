@@ -21,10 +21,13 @@ const LAST = `${YEAR}-12-14`
 let db            // what the stand-in server holds: { this_week, discord_ready, weeks }
 let calls         // every request: { url, method, body }
 let refuse        // (method, url, body) => a response to give instead, or undefined
-let discordSays   // what a Discord post "does" when one is asked for: 'posted' | 'failed'
+let discordSays   // what a Discord post "does" when one is asked for: 'posted' | 'failed' | 'unknown'
 let nextId
 
 const answer = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body })
+// The server's stamp of a week: its lines as they stand (id, group, text, credit, in order). Any change gives another.
+const stampOf = (week) => 's:' + week.entries.map((e) => [e.id, e.grp, e.line, e.credit ? 1 : 0].join('|')).join(';')
+const WEEK_CHANGED = 'This week changed since you last read it. Read it again, then publish.'
 const findEntry = (id) => { for (const w of db.weeks) { const e = w.entries.find((x) => x.id === id); if (e) return [w, e] } return [] }
 
 function serve(url, init = {}) {
@@ -34,7 +37,9 @@ function serve(url, init = {}) {
   calls.push({ url: u, method, body })
   const refused = refuse?.(method, u, body)
   if (refused) return refused
-  if (method === 'GET' && u === WHATS_NEW_ADMIN_URL) return answer(JSON.parse(JSON.stringify(db)))
+  if (method === 'GET' && u === WHATS_NEW_ADMIN_URL) {
+    return answer(JSON.parse(JSON.stringify({ ...db, weeks: db.weeks.map((w) => ({ ...w, stamp: stampOf(w) })) })))
+  }
   if (method === 'POST' && u === WHATS_NEW_ADMIN_URL + '/entries') {
     let week = db.weeks.find((w) => w.week === body.week)
     if (!week) { week = { week: body.week, label: '', status: 'draft', published_at: null, discord_at: null, entries: [] }; db.weeks.push(week) }
@@ -65,6 +70,8 @@ function serve(url, init = {}) {
       return discordSays
     }
     if (act2[2] === 'publish') {
+      // only what he read goes out: the stamp he was shown must be the week's stamp now
+      if (body?.stamp !== stampOf(week)) return answer({ detail: WEEK_CHANGED }, 409)
       if (!week.entries.length) return answer({ detail: 'Nothing to publish' }, 400)
       week.status = 'published'
       week.published_at = week.published_at || `${YEAR}-12-23 14:00:00`
@@ -588,7 +595,7 @@ describe('publishing', () => {
     press('Publish this week', publishBox())
     press('Publish', publishBox())
     await waitFor(() => expect(said('publish').textContent).toBe('Published. Members see it now.'))
-    expect(writes()).toEqual([{ url: `/api/auth/admin/whats-new/weeks/${THIS}/publish`, method: 'POST', body: { discord: false } }])
+    expect(writes()).toEqual([{ url: `/api/auth/admin/whats-new/weeks/${THIS}/publish`, method: 'POST', body: { discord: false, stamp: stampOf(db.weeks[0]) } }])
     await settled()
     expect(publishBox().dataset.wnPublish).toBe('published')
     expect(weekSelect().selectedOptions[0].textContent).toBe('Week of December 21 · Published')
@@ -603,7 +610,7 @@ describe('publishing', () => {
     press('Publish this week', publishBox())
     press('Publish', publishBox())
     await waitFor(() => expect(said('publish').textContent).toBe('Published and posted in Discord.'))
-    expect(writes()).toEqual([{ url: `/api/auth/admin/whats-new/weeks/${THIS}/publish`, method: 'POST', body: { discord: true } }])
+    expect(writes()).toEqual([{ url: `/api/auth/admin/whats-new/weeks/${THIS}/publish`, method: 'POST', body: { discord: true, stamp: stampOf(db.weeks[0]) } }])
     await settled()
     expect(publishBox().querySelector('[data-wn-posted]').textContent).toBe('Posted in Discord on December 23.')
     expect(within(publishBox()).queryByRole('button', { name: 'Try the Discord post again' })).toBeNull()
@@ -632,7 +639,7 @@ describe('publishing', () => {
     await waitFor(() => expect(said('publish').textContent).toBe('Published and posted in Discord.'))
     await settled()
     expect(writes().map((c) => [c.method, c.url, c.body])).toEqual([
-      ['POST', `/api/auth/admin/whats-new/weeks/${THIS}/publish`, { discord: true }],
+      ['POST', `/api/auth/admin/whats-new/weeks/${THIS}/publish`, { discord: true, stamp: stampOf(db.weeks[0]) }],
       ['POST', `/api/auth/admin/whats-new/weeks/${THIS}/discord`, undefined],
       ['POST', `/api/auth/admin/whats-new/weeks/${THIS}/discord`, undefined],
     ])
@@ -734,6 +741,155 @@ describe('publishing', () => {
   })
 })
 
+
+describe('only what he read is published (the stamp)', () => {
+  const PUBLISH_URL = `/api/auth/admin/whats-new/weeks/${THIS}/publish`
+  // The editor has read four lines. A session then drafts a fifth, and he presses Publish on what his screen holds.
+  const refusedOnce = async () => {
+    renderEditor()
+    await ready()
+    const shown = stampOf(db.weeks[0])
+    db.weeks[0].entries.push({ id: 's9', grp: 'new', line: 'A line he has not read.', credit: false, source: 'session', ref: '', position: 5 })
+    press('Publish this week', publishBox())
+    const asked = within(publishBox()).getByRole('group').querySelector('[data-wn-ask]').textContent
+    press('Publish', publishBox())
+    await waitFor(() => expect(said('publish').textContent).toBe(WEEK_CHANGED))
+    await settled()
+    return { shown, asked }
+  }
+
+  it('the question counts the list on screen, and "Publish" sends the stamp of that list', async () => {
+    const { shown, asked } = await refusedOnce()
+    expect(asked).toBe('Publish 4 lines to every member?')
+    expect(writes()).toEqual([{ url: PUBLISH_URL, method: 'POST', body: { discord: false, stamp: shown } }])
+    expect(db.weeks[0].status).toBe('draft')                            // nothing went out
+  })
+
+  it('refused with 409: the sentence shows, the question is closed, and the week is read again', async () => {
+    await refusedOnce()
+    expect(within(publishBox()).queryByRole('group')).toBeNull()
+    expect(within(publishBox()).getByRole('button', { name: 'Publish this week' })).toBeTruthy()
+    expect(line('s9')).toBeTruthy()                                     // the line he had not read is on screen now
+    expect(publishBox().dataset.wnPublish).toBe('draft')
+    await waitFor(() => expect(document.activeElement).toBe(publishBox()))
+  })
+
+  it('he starts over from what is really there: the question says 5 lines, and that publish goes through', async () => {
+    await refusedOnce()
+    press('Publish this week', publishBox())
+    expect(within(publishBox()).getByRole('group')).toHaveTextContent('Publish 5 lines to every member?')
+    press('Publish', publishBox())
+    await waitFor(() => expect(said('publish').textContent).toBe('Published. Members see it now.'))
+    expect(writes()[1]).toEqual({ url: PUBLISH_URL, method: 'POST', body: { discord: false, stamp: stampOf(db.weeks[0]) } })
+    await settled()
+    expect(publishBox().dataset.wnPublish).toBe('published')
+  })
+
+  it('after a change of his own the list is read again, so the stamp sent is the new list\'s', async () => {
+    renderEditor()
+    await ready()
+    const before = stampOf(db.weeks[0])
+    press('Delete this line', line('e4'))
+    await waitFor(() => expect(idsIn('improved')).toEqual([]))
+    await settled()
+    press('Publish this week', publishBox())
+    press('Publish', publishBox())
+    await waitFor(() => expect(said('publish').textContent).toBe('Published. Members see it now.'))
+    const sent = writes()[1].body.stamp
+    expect(sent).toBe(stampOf(db.weeks[0]))
+    expect(sent).not.toBe(before)
+  })
+
+  it('after a tick of his own the card stays busy until the list is read again, so the stamp is never behind the list', async () => {
+    renderEditor()
+    await ready()
+    const before = stampOf(db.weeks[0])
+    // the read that follows his tick is slow: it is answered only when the test lets it go
+    let letGo
+    const slow = new Promise((resolve) => { letGo = resolve })
+    const read = () => answer(JSON.parse(JSON.stringify({ ...db, weeks: db.weeks.map((w) => ({ ...w, stamp: stampOf(w) })) })))
+    refuse = (method) => (method === 'GET' ? slow.then(read) : undefined)
+    const box = line('e4').querySelector('[data-wn-part="credit"]')
+    fireEvent.click(box)
+    await waitFor(() => expect(line('e4').querySelector('[data-wn-part="credit"]').checked).toBe(true))   // his tick shows at once
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)) })
+    // the list on screen is ahead of its stamp, so nothing can be asked or published yet
+    press('Publish this week', publishBox())
+    const seen = { busy: card().getAttribute('aria-busy'), asked: within(publishBox()).queryByRole('group') !== null }
+    letGo()
+    await settled()
+    expect(seen).toEqual({ busy: 'true', asked: false })
+    refuse = null
+    press('Publish this week', publishBox())
+    press('Publish', publishBox())
+    await waitFor(() => expect(said('publish').textContent).toBe('Published. Members see it now.'))
+    const sent = writes().find((w) => w.url === PUBLISH_URL).body.stamp
+    expect(sent).toBe(stampOf(db.weeks[0]))
+    expect(sent).not.toBe(before)
+  })
+
+  it('a refusal that is not 409 leaves the question where it is', async () => {
+    refuse = (method, u) => (method === 'POST' && u.endsWith('/publish') ? answer({ detail: 'The smoke account cannot publish' }, 403) : undefined)
+    renderEditor()
+    await ready()
+    press('Publish this week', publishBox())
+    press('Publish', publishBox())
+    await waitFor(() => expect(said('publish').textContent).toBe('The smoke account cannot publish'))
+    await settled()
+    expect(within(publishBox()).getByRole('group')).toHaveTextContent('Publish 4 lines to every member?')
+  })
+})
+
+describe('Discord gave no answer, or nothing was posted though he ticked the box (findings 4 and 5)', () => {
+  const UNKNOWN = 'Published. Discord did not answer, so the post may or may not be there. Check the room before you try again.'
+  const tickAndPublish = async (meanwhile) => {
+    renderEditor()
+    await ready()
+    fireEvent.click(discordBox())
+    meanwhile?.()                                                       // what happens on the server after he read
+    press('Publish this week', publishBox())
+    press('Publish', publishBox())
+  }
+
+  it('no answer from Discord: it says the post may or may not be there, and "Try the Discord post again" stays', async () => {
+    discordSays = 'unknown'
+    await tickAndPublish()
+    await waitFor(() => expect(said('publish').textContent).toBe(UNKNOWN))
+    await settled()
+    expect(publishBox().dataset.wnPublish).toBe('published')
+    expect(within(publishBox()).getByRole('button', { name: 'Try the Discord post again' })).toBeTruthy()
+  })
+
+  it('trying again with no answer says the same and keeps the button; then the post goes', async () => {
+    discordSays = 'failed'
+    await tickAndPublish()
+    await waitFor(() => expect(said('publish').textContent).toBe('Published. Discord did not take the post.'))
+    await settled()
+    discordSays = 'unknown'
+    press('Try the Discord post again', publishBox())
+    await waitFor(() => expect(said('publish').textContent).toBe(UNKNOWN))
+    await settled()
+    expect(within(publishBox()).getByRole('button', { name: 'Try the Discord post again' })).toBeTruthy()
+    discordSays = 'posted'
+    press('Try the Discord post again', publishBox())
+    await waitFor(() => expect(said('publish').textContent).toBe('Published and posted in Discord.'))
+    await settled()
+    expect(within(publishBox()).queryByRole('button', { name: 'Try the Discord post again' })).toBeNull()
+  })
+
+  it('he ticked the box and the server can no longer post: it says nothing was posted there', async () => {
+    await tickAndPublish(() => { db.discord_ready = false })
+    await waitFor(() => expect(said('publish').textContent).toBe('Published. Members see it now. Discord posting is not set up, so nothing was posted there.'))
+    expect(writes()[0].body.discord).toBe(true)
+  })
+
+  it('he ticked the box and the week was posted meanwhile: it says it was not posted again', async () => {
+    await tickAndPublish(() => { db.weeks[0].discord_at = `${YEAR}-12-22 15:00:00` })
+    await waitFor(() => expect(said('publish').textContent).toBe('Published. Members see it now. This week was already posted in Discord, so it was not posted again.'))
+    expect(writes()[0].body.discord).toBe(true)
+  })
+})
+
 describe('a published week', () => {
   const openLast = async () => {
     renderEditor()
@@ -741,6 +897,68 @@ describe('a published week', () => {
     fireEvent.change(weekSelect(), { target: { value: LAST } })
     await waitFor(() => expect(publishBox().dataset.wnPublish).toBe('published'))
   }
+
+  describe('deleting one of its lines asks first (members stop seeing it at once)', () => {
+    const ASK = 'Delete this line? Members stop seeing it at once.'
+    const askToDelete = async () => {
+      await openLast()
+      press('Delete this line', line('p1'))
+    }
+    const question = () => within(line('p1')).getByRole('group')
+
+    it('the delete button sends nothing: it asks in place, with Delete and Cancel, and focus is on the question', async () => {
+      await askToDelete()
+      expect(question()).toHaveTextContent(ASK)
+      expect(question().getAttribute('aria-labelledby')).toBe(question().querySelector('[data-wn-delete-ask]').id)
+      expect(within(question()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Delete', 'Cancel'])
+      expect(writes()).toEqual([])
+      expect(db.weeks[1].entries.map((e) => e.id)).toEqual(['p1'])
+      await waitFor(() => expect(document.activeElement).toBe(question().querySelector('[data-wn-delete-ask]')))
+    })
+
+    it('"Cancel" sends nothing and puts focus back on the line\'s delete button', async () => {
+      await askToDelete()
+      press('Cancel', line('p1'))
+      expect(writes()).toEqual([])
+      expect(within(line('p1')).queryByRole('group')).toBeNull()
+      await waitFor(() => expect(document.activeElement).toBe(within(line('p1')).getByRole('button', { name: 'Delete this line' })))
+    })
+
+    it('Escape on the question does what Cancel does, and goes no further', async () => {
+      await askToDelete()
+      const onPage = vi.fn()
+      document.addEventListener('keydown', onPage)
+      try {
+        fireEvent.keyDown(question().querySelector('[data-wn-delete-ask]'), { key: 'Escape' })
+      } finally {
+        document.removeEventListener('keydown', onPage)
+      }
+      expect(onPage).not.toHaveBeenCalled()
+      expect(writes()).toEqual([])
+      expect(within(line('p1')).queryByRole('group')).toBeNull()
+      await waitFor(() => expect(document.activeElement).toBe(within(line('p1')).getByRole('button', { name: 'Delete this line' })))
+    })
+
+    it('"Delete" deletes the line, says "Line deleted." and moves focus to the group\'s "Add a line" box', async () => {
+      await askToDelete()
+      press('Delete', line('p1'))
+      await waitFor(() => expect(idsIn('new')).toEqual([]))
+      expect(writes()).toEqual([{ url: '/api/auth/admin/whats-new/entries/p1', method: 'DELETE', body: undefined }])
+      expect(said('lines').textContent).toBe('Line deleted.')
+      await settled()
+      await waitFor(() => expect(document.activeElement).toBe(within(group('new')).getByRole('textbox', { name: 'Add a line to New' })))
+    })
+
+    it('choosing another week closes the question, and a draft week still deletes at once', async () => {
+      await askToDelete()
+      fireEvent.change(weekSelect(), { target: { value: THIS } })
+      await waitFor(() => expect(publishBox().dataset.wnPublish).toBe('draft'))
+      expect(card().querySelector('[data-wn-delete-ask]')).toBeNull()
+      press('Delete this line', line('e4'))
+      await waitFor(() => expect(idsIn('improved')).toEqual([]))
+      expect(writes()).toEqual([{ url: '/api/auth/admin/whats-new/entries/e4', method: 'DELETE', body: undefined }])
+    })
+  })
 
   it('says it is published and when it went to Discord, and offers "Unpublish" and no Discord box', async () => {
     await openLast()
@@ -779,7 +997,7 @@ describe('a published week', () => {
     expect(within(publishBox()).getByRole('group')).toHaveTextContent('Publish 1 line to every member?')
     press('Publish', publishBox())
     await waitFor(() => expect(writes()).toHaveLength(2))
-    expect(writes()[1].body).toEqual({ discord: false })
+    expect(writes()[1].body).toEqual({ discord: false, stamp: stampOf(db.weeks[1]) })
   })
 
   it('a refusal to unpublish shows the server\'s sentence', async () => {
@@ -818,13 +1036,18 @@ describe('the words and their shaping (whatsNewEditorCopy.js)', () => {
     expect(publishAsk(1, true)).toBe('Publish 1 line to every member and post it in Discord?')
   })
 
-  it('what a publish did, by what the server said about Discord', () => {
-    expect(publishedLine('skipped')).toBe('Published. Members see it now.')
-    expect(publishedLine('already')).toBe('Published. Members see it now.')
-    expect(publishedLine('not_set_up')).toBe('Published. Members see it now.')
-    expect(publishedLine(undefined)).toBe('Published. Members see it now.')
-    expect(publishedLine('posted')).toBe('Published and posted in Discord.')
-    expect(publishedLine('failed')).toBe('Published. Discord did not take the post.')
+  it.each([
+    ['skipped', 'Published. Members see it now.'],
+    [undefined, 'Published. Members see it now.'],
+    ['posted', 'Published and posted in Discord.'],
+    ['failed', 'Published. Discord did not take the post.'],
+    // Discord gave no answer: the post may be there, so it is never called failed (review finding 4)
+    ['unknown', 'Published. Discord did not answer, so the post may or may not be there. Check the room before you try again.'],
+    // he ticked the box and nothing was posted: the sentence says why (review finding 5)
+    ['not_set_up', 'Published. Members see it now. Discord posting is not set up, so nothing was posted there.'],
+    ['already', 'Published. Members see it now. This week was already posted in Discord, so it was not posted again.'],
+  ])('what a publish did when the server said %s about Discord', (discord, sentence) => {
+    expect(publishedLine(discord)).toBe(sentence)
   })
 
   it('the counter and the week\'s name in the list', () => {
@@ -905,6 +1128,7 @@ describe('how it is built', () => {
     const at = CSS.indexOf('@media (max-width: 1024px)')
     const block = CSS.slice(at, CSS.indexOf('@media (max-width: 640px)'))
     expect(block).toMatch(/\.btn, \.btnPrimary, \.quiet, \.iconBtn, \.check\s*\{[^}]*min-height:\s*var\(--tap-min, 44px\)/)
+    expect(block).toMatch(/\.btnBad\s*\{[^}]*min-height:\s*var\(--tap-min, 44px\)/)   // the yes of "Delete this line?"
     expect(block).toMatch(/\.iconBtn\s*\{[^}]*min-width:\s*var\(--tap-min, 44px\)/)
     expect(block).toMatch(/\.select, \.addBox\s*\{[^}]*min-height:\s*var\(--tap-min, 44px\)[^}]*font-size:\s*16px/)
     expect(block).toMatch(/\.box\s*\{[^}]*font-size:\s*16px/)

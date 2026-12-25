@@ -17,6 +17,9 @@ export const EDIT_BOX_NAME = 'Line'
 export const SAVE = 'Save'
 export const CANCEL = 'Cancel'
 export const DELETE_NAME = 'Delete this line'
+/** In a published week a delete shows to members at once, so the editor asks first, in place. */
+export const DELETE_ASK = 'Delete this line? Members stop seeing it at once.'
+export const DELETE_YES = 'Delete'
 export const SESSION_TAG = 'Drafted by a session'
 export const ADD_PLACEHOLDER = 'Add a line'
 export const addName = (key) => `Add a line to ${groupLabel(key)}`
@@ -40,14 +43,22 @@ export function publishAsk(lines, discord = false) {
   const what = `Publish ${lines} ${lines === 1 ? 'line' : 'lines'} to every member`
   return discord ? `${what} and post ${lines === 1 ? 'it' : 'them'} in Discord?` : `${what}?`
 }
-/** What a publish did, by what the server said about the Discord post ("skipped", "already" and "not_set_up" all mean
- *  the week is out and nothing was posted now). */
+/** What a publish did, by what the server said about the Discord post. "skipped" is a publish with the box not
+ *  ticked. The server says "not_set_up" and "already" only when he ticked the box and nothing was posted, so each
+ *  says why. "unknown" is a post Discord did not answer: it may be there, so it is never called failed. */
 export const PUBLISHED = Object.freeze({
   plain: 'Published. Members see it now.',
   posted: 'Published and posted in Discord.',
   failed: 'Published. Discord did not take the post.',
+  unknown: 'Published. Discord did not answer, so the post may or may not be there. Check the room before you try again.',
+  notSetUp: 'Published. Members see it now. Discord posting is not set up, so nothing was posted there.',
+  already: 'Published. Members see it now. This week was already posted in Discord, so it was not posted again.',
 })
-export const publishedLine = (discord) => (discord === 'posted' ? PUBLISHED.posted : discord === 'failed' ? PUBLISHED.failed : PUBLISHED.plain)
+const PUBLISHED_BY_ANSWER = new Map([
+  ['posted', PUBLISHED.posted], ['failed', PUBLISHED.failed], ['unknown', PUBLISHED.unknown],
+  ['not_set_up', PUBLISHED.notSetUp], ['already', PUBLISHED.already],
+])
+export const publishedLine = (discord) => PUBLISHED_BY_ANSWER.get(discord) || PUBLISHED.plain
 export const RETRY_DISCORD = 'Try the Discord post again'
 export const IS_PUBLISHED = 'This week is published: changes show to members at once.'
 export const UNPUBLISH = 'Unpublish'
@@ -84,7 +95,8 @@ const isEntry = (e) => e && typeof e === 'object' && (typeof e.id === 'string' |
 
 /**
  * The weeks the editor offers, from the server's answer: this week first, always, even when the server left it out;
- * then the others in the server's order, each once. Each week keeps only the lines that are lines.
+ * then the others in the server's order, each once. Each week keeps only the lines that are lines, and the stamp
+ * the server gave with them ('' when it gave none): a publish hands it back, so only what was read is published.
  */
 export function editorWeeks(answer) {
   const thisWeek = typeof answer?.this_week === 'string' ? answer.this_week.trim() : ''
@@ -100,13 +112,14 @@ export function editorWeeks(answer) {
       status: isPublished(w) ? 'published' : 'draft',
       published_at: w.published_at || null,
       discord_at: w.discord_at || null,
+      stamp: typeof w.stamp === 'string' ? w.stamp : '',
       entries: (Array.isArray(w.entries) ? w.entries : []).filter(isEntry).map((e) => ({ ...e, id: String(e.id) })),
     })
   }
   if (thisWeek) {
     const at = out.findIndex((w) => w.week === thisWeek)
     if (at > 0) out.unshift(out.splice(at, 1)[0])
-    else if (at < 0) out.unshift({ week: thisWeek, label: '', status: 'draft', published_at: null, discord_at: null, entries: [] })
+    else if (at < 0) out.unshift({ week: thisWeek, label: '', status: 'draft', published_at: null, discord_at: null, stamp: '', entries: [] })
   }
   return out
 }

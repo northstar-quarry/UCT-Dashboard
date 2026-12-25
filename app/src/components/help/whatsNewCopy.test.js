@@ -10,7 +10,7 @@ import { KIND_COPY } from './reportCopy'
 describe('the words a member reads', () => {
   it('are the spec\'s, with the house\'s typographic apostrophes', () => {
     expect(WHATS_NEW_TITLE).toBe('What’s new')
-    expect(WHATS_NEW_UNREAD_NAME).toBe('What’s new, new this week')
+    expect(WHATS_NEW_UNREAD_NAME).toBe('What’s new, new since you last looked')
     expect(BACK_NAME).toBe('Back to Help')
     expect(CLOSE_NAME).toBe('Close')
     expect(CREDIT_TAG).toBe('from a member’s report')
@@ -26,7 +26,7 @@ describe('the words a member reads', () => {
   })
 
   it('the row is named for what is unread, and plainly otherwise', () => {
-    expect(whatsNewRowName(true)).toBe('What’s new, new this week')
+    expect(whatsNewRowName(true)).toBe('What’s new, new since you last looked')
     expect(whatsNewRowName(false)).toBe('What’s new')
     expect(whatsNewRowName(undefined)).toBe('What’s new')
   })

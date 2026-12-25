@@ -18,8 +18,11 @@ sending a PING and a bad-signature request during the PATCH.
 `register` REPLACES the whole set, so it first reads what is registered and
 refuses (exit 2) when a registered command would disappear, unless
 --allow-remove is given. `add` is the safe way to add one command: it posts
-that command alone and touches no other. Nothing here runs by itself:
-registering a command is a step a person takes.
+that command alone and touches no other. When Discord refuses it or cannot be
+reached, `add` says so, says nothing was changed, and ends with exit 1; when
+Discord gives no answer after the request left, it says the command may or may
+not be there and to run `list`. Nothing here runs by itself: registering a
+command is a step a person takes.
 """
 from __future__ import annotations
 import os as _uct_os  # noqa: E402
@@ -191,7 +194,18 @@ def main(argv=None, *, transport=None) -> int:
         print(f"{args.token_var} is not set", file=sys.stderr)
         return 2
     client = make_client(token, transport)
-    app_id = (args.app_id or os.environ.get("DISCORD_CHART_APP_ID", "")).strip() or str(show(client)["id"])
+    try:
+        app_id = (args.app_id or os.environ.get("DISCORD_CHART_APP_ID", "")).strip() or str(show(client)["id"])
+    except httpx.HTTPError as e:
+        if args.cmd != "add":
+            raise
+        # The look that finds the application is a read: whatever went wrong with it, nothing was changed.
+        why = (f"answered {e.response.status_code}" if isinstance(e, httpx.HTTPStatusError)
+               else f"could not be reached ({type(e).__name__})" if isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout))
+               else f"did not answer ({type(e).__name__})")
+        print(f"Discord {why} when asked which application this is, so /{args.name.lstrip('/')} was not added."
+              " Nothing was changed.", file=sys.stderr)
+        return 1
 
     if args.cmd == "show":
         info = show(client)
@@ -214,6 +228,18 @@ def main(argv=None, *, transport=None) -> int:
         except ValueError as e:
             print(f"{e}. Nothing was changed.", file=sys.stderr)
             return 2
+        except httpx.HTTPStatusError as e:              # Discord answered, and the answer was no
+            print(f"Discord answered {e.response.status_code}, so /{args.name.lstrip('/')} was not added."
+                  " Nothing was changed.", file=sys.stderr)
+            return 1
+        except (httpx.ConnectError, httpx.ConnectTimeout) as e:   # the request never left
+            print(f"Discord could not be reached ({type(e).__name__}), so /{args.name.lstrip('/')} was not added."
+                  " Nothing was changed.", file=sys.stderr)
+            return 1
+        except httpx.HTTPError as e:                    # it left and no answer came back: Discord may have taken it
+            print(f"Discord did not answer ({type(e).__name__}), so /{args.name.lstrip('/')} may or may not have"
+                  " been added. Run list to see. Nothing else was changed.", file=sys.stderr)
+            return 1
         print(f"Added /{out.get('name') or args.name.lstrip('/')} {'globally' if guild is None else 'to ' + _place(guild)}."
               " Nothing else was changed.")
     elif args.cmd == "register":

@@ -105,7 +105,7 @@ describe.each([['wider than 1024, in the popover', false], ['1024 and narrower, 
     // the weeks are read as the menu opens, before the row is pressed
     await waitFor(() => expect(dot()).toBeTruthy())
     expect(gets).toContain('/api/auth/whats-new')
-    expect(newsRow()).toHaveAccessibleName('What’s new, new this week')
+    expect(newsRow()).toHaveAccessibleName('What’s new, new since you last looked')
     expect(posts).toEqual([])                              // opening the menu stores nothing
 
     fireEvent.click(newsRow())

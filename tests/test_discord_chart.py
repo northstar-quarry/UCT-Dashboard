@@ -569,6 +569,73 @@ def test_add_posts_one_command(monkeypatch, tmp_path, capsys):
     assert seen == [] and "Nothing was changed." in capsys.readouterr().err
 
 
+def test_add_says_what_happened_when_discord_refuses_or_does_not_answer(monkeypatch, tmp_path, capsys):
+    """A Discord error during "add" ends in a sentence and exit 1, never a traceback. An error answer, or a
+    connection that was never made, changed nothing. No answer after the request left may have added it."""
+    import httpx
+    import importlib
+    tool = importlib.import_module("tools.discord_chart_commands")
+
+    def refuses(request):
+        return httpx.Response(403, json={"message": "Missing Access"})
+
+    def unreachable(request):
+        raise httpx.ConnectError("no route", request=request)
+
+    def silent(request):
+        raise httpx.ReadTimeout("no answer", request=request)
+
+    seen = {}
+    for name, handler in (("refused", refuses), ("unreachable", unreachable), ("silent", silent)):
+        try:
+            code = _run_tool(tool, httpx.MockTransport(handler), monkeypatch, tmp_path, "add", "report", "--guild", "8822")
+        except Exception as e:  # noqa: BLE001 - the old behaviour: a traceback
+            code = type(e).__name__
+        said = capsys.readouterr()
+        seen[name] = (code, said.err.strip(), said.out.strip())
+    assert seen == {
+        "refused": (1, "Discord answered 403, so /report was not added. Nothing was changed.", ""),
+        "unreachable": (1, "Discord could not be reached (ConnectError), so /report was not added. Nothing was changed.", ""),
+        "silent": (1, "Discord did not answer (ReadTimeout), so /report may or may not have been added. Run list to see."
+                      " Nothing else was changed.", "")}
+
+
+def test_add_says_so_when_discord_cannot_say_which_application_this_is(monkeypatch, tmp_path, capsys):
+    """With no application id given, "add" first asks Discord which application the bot is. That look is a read:
+    when it fails, in any way, nothing was changed, and it ends in a sentence and exit 1 like the add itself."""
+    import httpx
+    import importlib
+    tool = importlib.import_module("tools.discord_chart_commands")
+    monkeypatch.setenv("DISCORD_CHART_BOT_TOKEN", "bot-token")
+    monkeypatch.delenv("DISCORD_CHART_APP_ID", raising=False)
+    monkeypatch.delenv("DISCORD_CHART_GUILD_ID", raising=False)
+    asked = []
+
+    def refuses(request):
+        asked.append((request.method, request.url.path))
+        return httpx.Response(401, json={"message": "401: Unauthorized"})
+
+    def silent(request):
+        asked.append((request.method, request.url.path))
+        raise httpx.ReadTimeout("no answer", request=request)
+
+    seen = {}
+    for name, handler in (("refused", refuses), ("silent", silent)):
+        try:
+            code = tool.main(["--env-file", str(tmp_path / "no-such.env"), "add", "report", "--guild", "8822"],
+                             transport=httpx.MockTransport(handler))
+        except Exception as e:  # noqa: BLE001 - the old behaviour: a traceback
+            code = type(e).__name__
+        said = capsys.readouterr()
+        seen[name] = (code, said.err.strip(), said.out.strip())
+    assert seen == {
+        "refused": (1, "Discord answered 401 when asked which application this is, so /report was not added."
+                       " Nothing was changed.", ""),
+        "silent": (1, "Discord did not answer (ReadTimeout) when asked which application this is, so /report was not"
+                      " added. Nothing was changed.", "")}
+    assert {method for method, _path in asked} == {"GET"}, "only the look was sent: no command was written"
+
+
 def test_register_refuses_to_remove_a_registered_command(monkeypatch, tmp_path, capsys):
     import httpx
     tool, seen, transport = _tool_and_discord(["chart", "launch", "report", "oldthing"])

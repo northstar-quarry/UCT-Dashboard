@@ -133,10 +133,10 @@ describe('the row', () => {
     }
   })
 
-  it('carries a gold dot and says "new this week" while a published week has not been opened', () => {
+  it('carries a gold dot and says "new since you last looked" while a published week has not been opened', () => {
     mockNews = news({ unread: true })
     openMenu()
-    expect(newsRow()).toHaveAccessibleName('What’s new, new this week')
+    expect(newsRow()).toHaveAccessibleName('What’s new, new since you last looked')
     const dot = newsRow().querySelector('[data-help-new]')
     expect(dot).toBeTruthy()
     expect(dot.getAttribute('aria-hidden')).toBe('true')

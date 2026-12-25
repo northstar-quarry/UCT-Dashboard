@@ -13,7 +13,7 @@ THE OWNER, behind require_admin:
   POST    /api/auth/admin/whats-new/entries              add a line            {"week", "grp", "line", "credit"}
   PATCH   /api/auth/admin/whats-new/entries/{id}         change a line         any of {"grp", "line", "credit", "position"}
   DELETE  /api/auth/admin/whats-new/entries/{id}         delete a line
-  POST    /api/auth/admin/whats-new/weeks/{week}/publish     show the week to members   {"discord": false}
+  POST    /api/auth/admin/whats-new/weeks/{week}/publish     show the week to members   {"discord": false, "stamp": "..."}
   POST    /api/auth/admin/whats-new/weeks/{week}/discord     try the Discord post again
   POST    /api/auth/admin/whats-new/weeks/{week}/unpublish   hide the week again
 
@@ -24,7 +24,8 @@ no body or a JSON object, and refuse anything else with 422 (_nothing_or_an_obje
 
 ⛔ PUBLISHING AND THE DISCORD POST LIVE HERE AND NOWHERE ELSE. The post goes out only inside the owner's own
 signed-in press, only when the body says "discord": true (the box he ticked; it is never ticked for him), and
-at most once per week.
+at most once per week. A publish names what he read: the body carries the "stamp" his read of the week gave
+him, and a week that changed since then answers 409 and publishes nothing.
 
 THE MACHINE DOOR, /api/internal/whats-new, for the local tool on the owner's PC. Guarded by the PUSH_SECRET
 bearer through require_push_secret: the SAME function object as the indicator-support door and the hand-off
@@ -107,8 +108,10 @@ class PatchBody(BaseModel):
 
 
 class PublishBody(BaseModel):
-    """POST weeks/{week}/publish: {"discord": false}. Only a real true posts in Discord."""
+    """POST weeks/{week}/publish: {"discord": false, "stamp": "..."}. Only a real true posts in Discord. The
+    stamp is the one the editor's read gave for this week; without the week's current one nothing is published."""
     discord: Any = None
+    stamp: Any = None
 
 
 def _a_person(user: dict, sentence: str) -> None:
@@ -167,9 +170,10 @@ def delete_line(entry_id: str, user: dict = Depends(require_admin),
 @admin_router.post("/weeks/{week}/publish")
 def publish_week(week: str, body: PublishBody, user: dict = Depends(require_admin)) -> dict[str, Any]:
     """Show the week to members. With {"discord": true}, and only then, it is also posted once in the room the
-    app announces in. A post Discord does not take never undoes the publish."""
+    app announces in. A post Discord does not take never undoes the publish. The body's "stamp" must be the
+    week's stamp now: a week that changed since the owner read it answers 409 and nothing goes out."""
     _a_person(user, SMOKE_CANNOT_PUBLISH)
-    done = _answer(svc.publish, week, body.discord is True)
+    done = _answer(svc.publish, week, body.discord is True, body.stamp)
     log_activity(user["id"], "whats_new_published", details=f"week={done['week']['week']}, discord={done['discord']}")
     return done
 

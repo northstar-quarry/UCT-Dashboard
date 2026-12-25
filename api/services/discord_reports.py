@@ -16,7 +16,8 @@ What this is NOT, on purpose:
 The three steps, and why they are split the way they are (spec D1):
 
 * open_modal: a modal must be the FIRST answer to the command, so opening it does no slow work: no database,
-  no network. Its only check is a courtesy one in memory (one person, 3 opens an hour, per process).
+  no network. Its only check is a courtesy one in memory (one person, 3 opens an hour, per process). That
+  count is of forms OPENED, so its refusal says "opened": the person may have sent nothing at all.
 * The submit is acknowledged privately at once by the router (a "thinking" reply only the sender sees), and
   run_submit_job does the work after the acknowledgement, like every other command of that router: the
   acknowledgement never waits on SQLite.
@@ -24,8 +25,10 @@ The three steps, and why they are split the way they are (spec D1):
   the row with its number in one transaction, and writes the private reply. It never raises.
 
 Retention (ruling R6-2): a marked report is deleted 180 days after it was marked, and one that was never
-marked 365 days after it was sent in. The sweep is this module's sweep(); the 03:00 New York support clock
-runs it (support_digest.run_discord_sweep), so there is no scheduled job of its own.
+marked 365 days after it was sent in. A row is never kept more than 545 days after it was sent, whatever its
+mark says (a late mark, or mark, put back, mark again, cannot keep it longer). The sweep is this module's
+sweep(); the 03:00 New York support clock runs it (support_digest.run_discord_sweep), so there is no
+scheduled job of its own.
 """
 from __future__ import annotations
 
@@ -67,6 +70,7 @@ NAME_MAX = 80
 
 KEEP_MARKED_DAYS = 180       # ruling R6-2: after it was marked
 KEEP_UNMARKED_DAYS = 365     # ruling R6-2: a report nobody marked, after it was sent in
+KEEP_AT_MOST_DAYS = 545      # the upper bound: no row is kept longer than this after it was sent, marked or not
 # The sweep runs on the support clock at 03:00 New York (support_digest.SWEEP_WINDOW; tests hold the two equal).
 # delete_on is the day of the first sweep that will find the row old enough.
 SWEEP_HOUR_ET = 3
@@ -115,6 +119,13 @@ def receipt(public_no: int, kind: str) -> str:
 
 def too_many_from_one(kind: str) -> str:
     return ("You have sent a lot of reports today. Please wait a while, or use the Help menu in the app: "
+            f"<{app_link(kind)}>")
+
+
+def opened_a_lot(kind: str) -> str:
+    """The courtesy check's sentence. It counts forms OPENED, and the person may have sent nothing: it never says
+    they sent a report. too_many_from_one stays for the durable limits, which count reports really stored."""
+    return ("You have opened this a few times in the last hour. Please wait a while, or use the Help menu in the app: "
             f"<{app_link(kind)}>")
 
 
@@ -183,16 +194,41 @@ def _inputs(components):
             yield from _inputs([c["component"]])
 
 
+# Characters nobody can see, which make a text read as empty or in another order when it is not: the zero-width
+# ones and the direction marks (U+200B to U+200F), the direction embeddings and overrides (U+202A to U+202E),
+# the word joiner, the invisible operators and the direction isolates (U+2060 to U+2069), and U+FEFF. They are
+# taken out BEFORE a text is measured, so a report, a name or a line made only of them is an empty one.
+INVISIBLE = frozenset(chr(c) for c in (0x200B, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2060, 0x206A), 0xFEFF))
+# The two joiners (ZERO WIDTH NON-JOINER, ZERO WIDTH JOINER) shape real writing (Persian, Hindi) and hold an emoji
+# together, so one stays where it has a character anybody can see on both sides. Anywhere else it goes.
+_JOINERS = frozenset((chr(0x200C), chr(0x200D)))
+
+
+def _seen(ch: str) -> bool:
+    return bool(ch) and ch not in _JOINERS and not ch.isspace()
+
+
+def without_invisible(text: str) -> str:
+    kept = [ch for ch in text if ch not in INVISIBLE]
+    out = []
+    for i, ch in enumerate(kept):
+        if ch in _JOINERS and not (_seen(kept[i - 1] if i else "") and _seen(kept[i + 1] if i + 1 < len(kept) else "")):
+            continue
+        out.append(ch)
+    return "".join(out)
+
+
 def typed_words(interaction: dict) -> str:
     """What the person typed in the box, cleaned for storing: a lone surrogate replaced (the database would
-    refuse the row), line endings made plain, control characters other than a line break and a tab removed,
-    trimmed, cut to WORDS_MAX. Line breaks are kept: the owner reads the words the way they were typed."""
+    refuse the row), characters nobody can see taken out (INVISIBLE), line endings made plain, control
+    characters other than a line break and a tab removed, trimmed, cut to WORDS_MAX. Line breaks are kept: the
+    owner reads the words the way they were typed."""
     raw = ""
     for c in _inputs(_data(interaction).get("components")):
         if c.get("custom_id") == WORDS_INPUT and isinstance(c.get("value"), str):
             raw = c["value"]
             break
-    text = support_notices.clean_typed(raw).replace("\r\n", "\n").replace("\r", "\n")
+    text = without_invisible(support_notices.clean_typed(raw)).replace("\r\n", "\n").replace("\r", "\n")
     text = "".join(ch for ch in text if ch in "\n\t" or ord(ch) >= 32 and ord(ch) != 127)
     return text.strip()[:WORDS_MAX].rstrip()
 
@@ -204,8 +240,9 @@ _UNSEEN = set(range(0, 32)) | {127} | set(range(0x80, 0xA0)) | set(range(0x202A,
 
 
 def one_line(text, limit: int) -> str:
-    """A short text on one line: unseen characters dropped, whitespace collapsed, cut to limit."""
-    cleaned = "".join(" " if ord(ch) in _UNSEEN else ch for ch in support_notices.clean_typed(text))
+    """A short text on one line: characters nobody can see taken out, the other unseen ones made a space,
+    whitespace collapsed, cut to limit. A name that is empty after that is no name: the next one is used."""
+    cleaned = "".join(" " if ord(ch) in _UNSEEN else ch for ch in without_invisible(support_notices.clean_typed(text)))
     return " ".join(cleaned.split())[:limit].rstrip()
 
 
@@ -281,11 +318,11 @@ def modal(kind: str) -> dict:
 
 def open_modal(interaction: dict, now: Optional[float] = None) -> dict:
     """The answer to /report: the modal for the kind they picked, or, for a person who has opened it
-    MODAL_OPENS_PER_HOUR times this hour, the private "a lot of reports" sentence. Pure: it reads no database
-    and calls nothing."""
+    MODAL_OPENS_PER_HOUR times this hour, the private "opened this a few times" sentence. Pure: it reads no
+    database and calls nothing."""
     kind = kind_of_command(interaction)
     if not modal_allowed(_di().interaction_user_id(interaction), now):
-        return private_reply(too_many_from_one(kind))
+        return private_reply(opened_a_lot(kind))
     return modal(kind)
 
 
@@ -363,23 +400,24 @@ def store(kind: str, words: str, *, user_id: str, name: str = "", guild_id: str 
         conn.close()
 
 
-def _say(interaction: dict, kind: str, now: Optional[datetime]) -> str:
-    """What the private reply says for this submit: the receipt, or the sentence for why not."""
+def _say(interaction: dict, kind: str, now: Optional[datetime]) -> tuple:
+    """(what the private reply says for this submit, the report's number): the receipt and its number, or the
+    sentence for why not and None."""
     words = typed_words(interaction)
     if len(words) < WORDS_MIN:
-        return TOO_SHORT
+        return TOO_SHORT, None
     user_id = _snowflake(_di().interaction_user_id(interaction))
     if not user_id:
-        return could_not_save(kind)
+        return could_not_save(kind), None
     try:
         stored = store(kind, words, user_id=user_id, name=name_at_the_time(interaction),
                        guild_id=_snowflake(interaction.get("guild_id")),
                        channel_id=_snowflake(interaction.get("channel_id")),
                        interaction_id=_snowflake(interaction.get("id")) or None, now=now)
     except Limited as refused:
-        return too_many_from_one(kind) if refused.who == PERSON else too_many_from_everyone(kind)
+        return (too_many_from_one(kind) if refused.who == PERSON else too_many_from_everyone(kind)), None
     log.info("[discord-report] R-%s %s (%s)", stored["no"], "stored" if stored["created"] else "was already stored", kind)
-    return receipt(stored["no"], kind)
+    return receipt(stored["no"], kind), stored["no"]
 
 
 def run_submit_job(app_id: str, token: str, interaction: dict, *, edit_fn=None, now: Optional[datetime] = None) -> None:
@@ -389,17 +427,23 @@ def run_submit_job(app_id: str, token: str, interaction: dict, *, edit_fn=None, 
 
     ⛔ THE WORDS ARE NEVER LOGGED. A failure is logged as the kind of error and nothing else: an exception's own
     text can carry what was being written, so it is not printed either."""
-    kind = DEFAULT_KIND
+    kind, number = DEFAULT_KIND, None
     try:
         kind = kind_of_submit(interaction)
-        reply = _say(interaction, kind, now)
+        reply, number = _say(interaction, kind, now)
     except Exception as e:  # noqa: BLE001 - a background job never raises, and never prints what it was handed
         log.error("[discord-report] a report could not be stored (%s)", type(e).__name__)
         reply = could_not_save(kind)
     try:
-        (edit_fn or _di().edit_original)(app_id, token, content=reply)
+        went = (edit_fn or _di().edit_original)(app_id, token, content=reply)
     except Exception as e:  # noqa: BLE001
         log.error("[discord-report] the private reply could not be written (%s)", type(e).__name__)
+        return
+    if went is False:
+        # edit_original answers False when Discord did not take the reply; it does not raise. A stored report
+        # stays stored, and the person is left on "thinking". One line, by the number and never by the words.
+        log.warning("[discord-report] the private reply was not delivered (%s)",
+                    f"R-{number}" if number is not None else "nothing was stored")
 
 
 # ─── the owner's list (api/routers/discord_reports.py) ──────────────────────
@@ -416,16 +460,19 @@ _COLUMNS = ("id, public_no, kind, words, discord_user_id, discord_name, guild_id
 
 def delete_on(status, marked_at, created_at) -> Optional[str]:
     """The day the row will be deleted, as a date in New York ("2027-06-21"): the day of the first 03:00 sweep
-    after it is old enough. A marked row: KEEP_MARKED_DAYS after it was marked. A row nobody marked:
-    KEEP_UNMARKED_DAYS after it was sent in. None when its stamp cannot be read."""
+    after it is old enough. A marked row: KEEP_MARKED_DAYS after it was marked, or KEEP_AT_MOST_DAYS after it
+    was sent in, whichever comes first. A row nobody marked: KEEP_UNMARKED_DAYS after it was sent in. None when
+    its stamp cannot be read. sweep() below deletes by the same three numbers, so the date on the card is true."""
+    sent = _parse(created_at)
     marked = _parse(marked_at) if status != NEW and marked_at else None
     if marked is not None:
         due = marked + timedelta(days=KEEP_MARKED_DAYS)
-    else:
-        sent = _parse(created_at)
-        if sent is None:
-            return None
+        if sent is not None:
+            due = min(due, sent + timedelta(days=KEEP_AT_MOST_DAYS))
+    elif sent is not None:
         due = sent + timedelta(days=KEEP_UNMARKED_DAYS)
+    else:
+        return None
     local = due.astimezone(_ET)
     day = local.date() if local.time() < time(SWEEP_HOUR_ET, 0) else local.date() + timedelta(days=1)
     return day.isoformat()
@@ -505,17 +552,19 @@ def counts(now: Optional[datetime] = None) -> dict:
 
 def sweep(now: Optional[datetime] = None) -> int:
     """Delete what has been kept long enough (ruling R6-2): a marked report KEEP_MARKED_DAYS after it was
-    marked, and a report nobody marked KEEP_UNMARKED_DAYS after it was sent in. How many rows went."""
+    marked or KEEP_AT_MOST_DAYS after it was sent in, whichever comes first, and a report nobody marked
+    KEEP_UNMARKED_DAYS after it was sent in. How many rows went. Running it twice deletes nothing twice."""
     now = _utc(now)
     marked_before = _stamp(now - timedelta(days=KEEP_MARKED_DAYS))
+    kept_before = _stamp(now - timedelta(days=KEEP_AT_MOST_DAYS))
     sent_before = _stamp(now - timedelta(days=KEEP_UNMARKED_DAYS))
     conn = _open()
     try:
         cur = conn.execute(
             "DELETE FROM discord_reports WHERE"
-            " (status != 'new' AND marked_at IS NOT NULL AND marked_at < ?)"
+            " (status != 'new' AND marked_at IS NOT NULL AND (marked_at < ? OR created_at < ?))"
             " OR ((status = 'new' OR marked_at IS NULL) AND created_at < ?)",
-            (marked_before, sent_before))
+            (marked_before, kept_before, sent_before))
         conn.commit()
         return int(cur.rowcount or 0)
     finally:

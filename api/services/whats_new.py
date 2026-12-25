@@ -10,6 +10,12 @@ caller that publishes. The Discord post is ONE message to the room the app alrea
 (alert_taxonomy.channels purpose "desk", ruling R6-1), sent inside the owner's press and only when he ticked
 the box, at most once per week (discord_at), with every mention switched off.
 
+⛔ PUBLISH SENDS ONLY WHAT THE OWNER READ. His read of a week carries a stamp of its lines as they stood
+(lines_stamp), and a publish must hand that stamp back. A line added, changed, moved or removed since then
+gives the week another stamp: the publish is refused with 409, nothing is published and nothing is posted,
+and he reads the week again. The check and the publish are one write transaction, and the Discord post is
+built from the lines that transaction read.
+
 ⛔ NO MEMBER DATA. The tables hold product news. A line never carries an address or a mention (an "@" is
 refused at every door), "credit" is a yes or no that shows "from a member's report" and never a name, and
 "ref" is a private note for the owner ("R-1042", "PR 6301") that members are never sent.
@@ -18,6 +24,8 @@ A week is named by its Monday in New York ("2026-12-21").
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import re
 import uuid
@@ -30,6 +38,7 @@ import requests
 from api.services import support_notices
 from api.services.alert_taxonomy import channels
 from api.services.auth_db import get_connection
+from api.services.discord_reports import without_invisible
 
 log = logging.getLogger(__name__)
 
@@ -63,7 +72,8 @@ CREDIT_WORDS = "from a member's report"
 # The refusals, each a sentence the editor or the tool shows as it is.
 LINE_LENGTH = "A line needs 3 to 160 characters"
 LINE_ADDRESS = "A line cannot carry an address or a mention"
-DRAFT_LINK = "A drafted line cannot carry a link"
+DRAFT_LINK = "A drafted line cannot carry a link"     # the door's sentence for a link, and for an invite sent through the door
+LINE_INVITE = "A line cannot carry a Discord invite"  # the owner's own line: he may link anywhere else, never an invite
 UNKNOWN_GROUP = "Unknown group"
 WEEK_FULL = "That week is full"
 BAD_WEEK = "Bad week"
@@ -75,12 +85,15 @@ NOTE_LINK = "A note cannot carry a link"
 LINE_NOT_FOUND = "Line not found"
 WEEK_NOT_FOUND = "Week not found"
 NOTHING_TO_PUBLISH = "Nothing to publish"
+WEEK_CHANGED = "This week changed since you last read it. Read it again, then publish."
 ALREADY_POSTED = "Already posted in Discord"
 PUBLISH_FIRST = "Publish the week first"
 WEEK_PUBLISHED = "That week is published"
 NOT_A_SESSIONS_DRAFT = "Only a session's own draft in an unpublished week can be removed"
 
 SKIPPED, POSTED, FAILED, ALREADY, NOT_SET_UP = "skipped", "posted", "failed", "already", "not_set_up"
+# The request left and no answer came back (a timeout, a connection that broke): Discord may have taken the post.
+UNKNOWN = "unknown"
 
 
 class Refused(Exception):
@@ -156,18 +169,23 @@ def week_label(week: str, now: Optional[datetime] = None) -> str:
 _UNSEEN = set(range(0, 32)) | {127} | set(range(0x80, 0xA0)) | set(range(0x202A, 0x202F)) \
     | set(range(0x2066, 0x206A)) | {0x2028, 0x2029}
 _LINK = re.compile(r"http|://|www\.", re.IGNORECASE)
+# A Discord invite needs no "http" to be one. No line carries it, the owner's included: the post escapes marks,
+# not addresses.
+_INVITE = re.compile(r"discord\.gg/|discord\.com/invite", re.IGNORECASE)
 _READ_MAX = 2000             # nothing longer than this is even cleaned: it cannot be a line or a note
 
 
 def _one_line(text: str) -> str:
-    cleaned = "".join(" " if ord(ch) in _UNSEEN else ch for ch in support_notices.clean_typed(text))
+    # Characters nobody can see (zero-width, direction controls) are taken out first, so a text made only of
+    # them is empty and is refused as an empty one; the other unseen ones part two words, as before.
+    cleaned = "".join(" " if ord(ch) in _UNSEEN else ch for ch in without_invisible(support_notices.clean_typed(text)))
     return " ".join(cleaned.split())
 
 
 def clean_line(text, *, door: bool = False) -> str:
     """One line as it is stored: trimmed, on one line, whitespace collapsed, unseen characters gone. Refused
-    (400) when it is not 3 to 160 characters or holds an "@"; through the machine door also when it holds a
-    link."""
+    (400) when it is not 3 to 160 characters or holds an "@" or a Discord invite; through the machine door also
+    when it holds any link."""
     if not isinstance(text, str) or len(text) > _READ_MAX:
         raise Refused(400, LINE_LENGTH)
     line = _one_line(text)
@@ -175,8 +193,10 @@ def clean_line(text, *, door: bool = False) -> str:
         raise Refused(400, LINE_LENGTH)
     if "@" in line:
         raise Refused(400, LINE_ADDRESS)
-    if door and _LINK.search(line):
+    if door and (_LINK.search(line) or _INVITE.search(line)):
         raise Refused(400, DRAFT_LINK)
+    if _INVITE.search(line):
+        raise Refused(400, LINE_INVITE)
     return line
 
 
@@ -254,11 +274,20 @@ def _week_row(conn, week: str):
                         (week,)).fetchone()
 
 
+def lines_stamp(entries) -> str:
+    """What a week's lines are right now, as one short opaque text: each line in the order it is read, by its id,
+    its group, its text and its credit. An add, an edit, a move, a credit change or a delete gives another one.
+    The owner's read of a week carries it and his publish hands it back (publish): only what he read goes out."""
+    seen = [[e["id"], e["grp"], e["line"], 1 if e["credit"] else 0] for e in entries]
+    return hashlib.sha256(json.dumps(seen, ensure_ascii=True, separators=(",", ":")).encode("ascii")).hexdigest()[:20]
+
+
 def _week(conn, row, now: Optional[datetime]) -> dict:
-    """A week as the owner's editor reads it."""
+    """A week as the owner's editor reads it, with the stamp of its lines as they stand."""
+    entries = _entries(conn, row["week"])
     return {"week": row["week"], "label": week_label(row["week"], now), "status": row["status"],
-            "published_at": row["published_at"], "discord_at": row["discord_at"],
-            "entries": [_entry(e) for e in _entries(conn, row["week"])]}
+            "published_at": row["published_at"], "discord_at": row["discord_at"], "stamp": lines_stamp(entries),
+            "entries": [_entry(e) for e in entries]}
 
 
 def _grouped(entries) -> list:
@@ -330,7 +359,7 @@ def admin_view(now: Optional[datetime] = None) -> dict:
         row = _week_row(conn, this_week)
         first = _week(conn, row, now) if row else {
             "week": this_week, "label": week_label(this_week, now), "status": DRAFT, "published_at": None,
-            "discord_at": None, "entries": []}
+            "discord_at": None, "stamp": lines_stamp([]), "entries": []}
         others = conn.execute(
             "SELECT week, status, published_at, discord_at FROM whats_new_weeks WHERE week != ?"
             " ORDER BY week DESC LIMIT ?", (this_week, ADMIN_MORE_WEEKS)).fetchall()
@@ -366,7 +395,8 @@ def add_entry(week, grp, line, credit=None, now: Optional[datetime] = None) -> d
 def patch_entry(entry_id: str, *, grp=None, line=None, credit=None, position=None,
                 now: Optional[datetime] = None) -> dict:
     """The owner changes a line: any of its group, its text, its credit and its place. A line moved to another
-    group goes to that group's end unless a place is given."""
+    group goes to that group's end unless a place is given. A session's draft whose text, group or credit he
+    really changes becomes his line: a session can no longer remove it (delete_draft)."""
     changes: dict = {}
     if grp is not None:
         changes["grp"] = clean_group(grp)
@@ -387,6 +417,9 @@ def patch_entry(entry_id: str, *, grp=None, line=None, credit=None, position=Non
                 last = conn.execute("SELECT MAX(position) FROM whats_new_entries WHERE week = ? AND grp = ?",
                                     (held["week"], changes["grp"])).fetchone()[0]
                 changes["position"] = 0 if last is None else min(last + 1, POSITION_MAX)
+            if held["source"] == SESSION and any(
+                    name in changes and changes[name] != held[name] for name in ("grp", "line", "credit")):
+                changes["source"] = OWNER
             if changes:
                 sets = ", ".join(f"{column} = ?" for column in changes)
                 conn.execute(f"UPDATE whats_new_entries SET {sets}, updated_at = ? WHERE id = ?",
@@ -448,23 +481,38 @@ def post_text(week: str, entries, base_url: str, now: Optional[datetime] = None)
     return text()[:POST_MAX]
 
 
-def _send(url: str, content: str) -> bool:
-    """ONE post to the announcements room. True on a 2xx answer. Never raises, and never logs the address (a
-    webhook's address is its credential)."""
+# Errors that prove the request never reached Discord: the connection was never made, or the address could not
+# be used at all. Every other error may have come after Discord took the post.
+_NEVER_LEFT = (requests.exceptions.ConnectTimeout, requests.exceptions.InvalidURL, requests.exceptions.MissingSchema,
+               requests.exceptions.InvalidSchema)
+
+
+def _send(url: str, content: str) -> str:
+    """ONE post to the announcements room. POSTED on a 2xx answer. FAILED when Discord answered with anything
+    else (a clear refusal) or the request never left. UNKNOWN when it left and no answer came back (a timeout,
+    a connection that broke, an error we cannot place): Discord may have taken it, so it is never called
+    failed. Never raises, and never logs the address (a webhook's address is its credential)."""
     try:
         r = requests.post(url, json={"username": POST_NAME, "content": content, "allowed_mentions": {"parse": []}},
                           timeout=POST_TIMEOUT_S, allow_redirects=False)
-        if 200 <= r.status_code < 300:
-            return True
-        log.warning("[whats-new] Discord did not take the post (HTTP %s)", r.status_code)
-    except Exception as e:  # noqa: BLE001
+    except _NEVER_LEFT as e:
         log.warning("[whats-new] the Discord post could not be sent (%s)", type(e).__name__)
-    return False
+        return FAILED
+    except Exception as e:  # noqa: BLE001
+        log.warning("[whats-new] Discord did not answer the post (%s): it may or may not be there", type(e).__name__)
+        return UNKNOWN
+    if 200 <= r.status_code < 300:
+        return POSTED
+    log.warning("[whats-new] Discord did not take the post (HTTP %s)", r.status_code)
+    return FAILED
 
 
-def _post_once(week: str, now: datetime) -> str:
+def _post_once(week: str, now: datetime, entries=None) -> str:
     """Post the week in Discord, at most once ever. The week's discord_at is taken BEFORE the post goes out, so
-    two presses at once cannot both post; a post Discord did not take gives it back, so it can be tried again."""
+    two presses at once cannot both post; a post Discord did not take, or did not answer, gives it back, so it
+    can be tried again (after a look in the room, when the answer is UNKNOWN). `entries` are the lines a
+    publish read inside its own transaction: the post is built from them. Without them (the owner's "try
+    again" on a published week) the lines are read here."""
     url = webhook()
     if not url:
         return NOT_SET_UP
@@ -476,10 +524,12 @@ def _post_once(week: str, now: datetime) -> str:
         conn.commit()
         if not cur.rowcount:
             return ALREADY
-        entries = _entries(conn, week)
+        if entries is None:
+            entries = _entries(conn, week)
     finally:
         conn.close()
-    if _send(url, post_text(week, entries, support_notices.dashboard_url(), now)):
+    said = _send(url, post_text(week, entries, support_notices.dashboard_url(), now))
+    if said == POSTED:
         return POSTED
     conn = _open()
     try:
@@ -487,7 +537,7 @@ def _post_once(week: str, now: datetime) -> str:
         conn.commit()
     finally:
         conn.close()
-    return FAILED
+    return said
 
 
 def _read_week(week: str, now: Optional[datetime]) -> dict:
@@ -498,10 +548,15 @@ def _read_week(week: str, now: Optional[datetime]) -> dict:
         conn.close()
 
 
-def publish(week, post: bool = False, now: Optional[datetime] = None) -> dict:
+def publish(week, post: bool = False, stamp=None, now: Optional[datetime] = None) -> dict:
     """The owner publishes a week: members see it from now. published_at is kept from the first time. With
     `post` (the box he ticked, and only a real True) the week is also posted in Discord, once. A post that fails
-    never undoes the publish. {"ok", "week", "discord"}."""
+    never undoes the publish. {"ok", "week", "discord"}.
+
+    `stamp` is the stamp of the week as he last read it (lines_stamp, in his editor's read). When it is missing
+    or is not the week's stamp NOW, the week changed after he read it: 409, nothing is published and nothing is
+    posted. The look and the publish are ONE write transaction, so a line that lands between them cannot slip
+    in, and the Discord post is built from the lines that transaction read."""
     parse_week(week)
     now = _utc(now)
     conn = _open()
@@ -510,7 +565,10 @@ def publish(week, post: bool = False, now: Optional[datetime] = None) -> dict:
         try:
             if _week_row(conn, week) is None:
                 raise Refused(404, WEEK_NOT_FOUND)
-            if not conn.execute("SELECT COUNT(*) FROM whats_new_entries WHERE week = ?", (week,)).fetchone()[0]:
+            entries = _entries(conn, week)
+            if not isinstance(stamp, str) or stamp != lines_stamp(entries):
+                raise Refused(409, WEEK_CHANGED)
+            if not entries:
                 raise Refused(400, NOTHING_TO_PUBLISH)
             conn.execute("UPDATE whats_new_weeks SET status = 'published', published_at = COALESCE(published_at, ?)"
                          " WHERE week = ?", (_stamp(now), week))
@@ -520,7 +578,7 @@ def publish(week, post: bool = False, now: Optional[datetime] = None) -> dict:
             raise
     finally:
         conn.close()
-    said = _post_once(week, now) if post is True else SKIPPED
+    said = _post_once(week, now, entries) if post is True else SKIPPED
     return {"ok": True, "week": _read_week(week, now), "discord": said}
 
 

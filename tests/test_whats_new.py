@@ -160,8 +160,29 @@ def _add(news, grp="fixed", line=LINE, week=THIS, credit=False):
     return r.json()
 
 
+def _stamp(week=THIS):
+    """The stamp the owner's editor shows for a week right now (None for a week it does not list)."""
+    return next((w.get("stamp") for w in svc.admin_view()["weeks"] if w["week"] == week), None)
+
+
 def _publish(news, week=THIS, **body):
+    """Publish the way the editor does: with the stamp of the week as it was last read, unless one is given."""
+    body.setdefault("stamp", _stamp(week))
     return news.client.post(f"{ADMIN}/weeks/{week}/publish", json=body)
+
+
+def _no_stamp(week):
+    return {k: v for k, v in week.items() if k != "stamp"}
+
+
+def _plain(r):
+    """_said with each week's stamp left out: the stamp has its own tests (review finding 1, below)."""
+    body = r.json()
+    if isinstance(body.get("week"), dict):
+        body["week"] = _no_stamp(body["week"])
+    if isinstance(body.get("weeks"), list):
+        body["weeks"] = [_no_stamp(w) for w in body["weeks"]]
+    return r.status_code, body
 
 
 def _editor_week(news, week=THIS):
@@ -193,7 +214,8 @@ def test_line_rules(news):
     stored = _add(news, line="  The   chart\tkeeps \n its place  ")
     assert list(stored) == ADMIN_ENTRY_KEYS
     assert stored["line"] == "The chart keeps its place"                   # trimmed, on one line, single spaces
-    assert _add(news, line="Fix" + override + "ed" + separator + "now\x00\x07!")["line"] == "Fix ed now !"
+    # A direction control is taken out (it joins nothing and parts nothing); a separator and a control part two words.
+    assert _add(news, line="Fix" + override + "ed" + separator + "now\x00\x07!")["line"] == "Fixed now !"
     assert _add(news, line="abc")["line"] == "abc" and len(_add(news, line="x" * 160)["line"]) == 160
     assert _add(news, line="Read the guide at https://dash.test/help")["source"] == "owner"   # the owner may link
 
@@ -230,6 +252,41 @@ def test_week_cap(news):
     assert _said(news.draft(grp="fixed", line=LINE, week=THIS)) == full                # the door too
     assert len(_lines(THIS)) == 30 and svc.WEEK_LINES_MAX == 30
     assert _add(news, week=NEXT)["line"] == LINE                                       # another week has room
+
+
+def test_invisible_characters_are_taken_out_of_a_line_before_it_is_measured(news):
+    zwsp, zwj, lrm, override, joiner, isolate, bom = (
+        "\N{ZERO WIDTH SPACE}", "\N{ZERO WIDTH JOINER}", "\N{LEFT-TO-RIGHT MARK}", "\N{RIGHT-TO-LEFT OVERRIDE}",
+        "\N{WORD JOINER}", "\N{LEFT-TO-RIGHT ISOLATE}", "\N{ZERO WIDTH NO-BREAK SPACE}")
+    hidden = zwsp + zwj + lrm + override + joiner + isolate + bom
+    post = lambda line: _said(news.client.post(ADMIN + "/entries", json={"week": THIS, "grp": "new", "line": line}))   # noqa: E731
+    seen = {"only invisible": post(hidden * 3), "one letter beside them": post("a" + hidden),
+            "through the door": _said(news.draft(grp="new", line=zwsp * 5)),
+            "inside words": post("Char" + zwsp + "ts load" + bom + " faster" + override)[1].get("line")}
+    seen["stored"] = [e["line"] for e in _lines()]
+    assert seen == {"only invisible": (400, LINE_LENGTH), "one letter beside them": (400, LINE_LENGTH),
+                    "through the door": (400, LINE_LENGTH), "inside words": "Charts load faster",
+                    "stored": ["Charts load faster"]}
+
+
+def test_a_line_cannot_carry_a_discord_invite_at_either_door(news):
+    link = (400, {"detail": "A drafted line cannot carry a link"})
+    invite = (400, {"detail": "A line cannot carry a Discord invite"})          # the owner reads what is wrong with HIS line
+    invites = ("Join us at discord.gg/abc123", "Join DISCORD.GG/abc", "See discord.com/invite/abc",
+               "Discord.Com/Invite/xyz is open", "Join discord\N{ZERO WIDTH SPACE}.gg/abc")
+    entry = _add(news)
+    seen = {}
+    for line in invites:
+        seen[f"owner: {line!a}"] = _said(news.client.post(ADMIN + "/entries", json={"week": THIS, "grp": "new", "line": line}))
+        seen[f"door: {line!a}"] = _said(news.draft(grp="new", line=line))
+    seen["an edit"] = _said(news.client.patch(f"{ADMIN}/entries/{entry['id']}", json={"line": invites[0]}))
+    refused = {name: (link if name.startswith("door") else invite) for name in seen}
+    seen["stored"] = [e["line"] for e in _lines()]
+    assert seen == {**refused, "stored": [LINE]}
+    # The controls: the word alone is fine at both doors, and the owner may still link anywhere else.
+    assert _add(news, grp="new", line="Discord reports reach the inbox")["line"] == "Discord reports reach the inbox"
+    assert news.draft(grp="new", line="A discord.com page is not an invite").status_code == 200
+    assert _add(news, line="Read the guide at https://dash.test/help")["source"] == "owner"
 
 
 # ── What members read ────────────────────────────────────────────────────────
@@ -313,7 +370,7 @@ def test_a_member_without_a_plan_can_read_it(news):
 def test_the_editor_shows_this_week_first_even_when_it_is_empty(news):
     empty = {"week": THIS, "label": "Week of December 21", "status": "draft", "published_at": None,
              "discord_at": None, "entries": []}
-    assert _said(news.client.get(ADMIN)) == (200, {"this_week": THIS, "discord_ready": False, "weeks": [empty]})
+    assert _plain(news.client.get(ADMIN)) == (200, {"this_week": THIS, "discord_ready": False, "weeks": [empty]})
     assert _week_row() is None                                              # looking stores nothing
     entry = _add(news, credit=True)
     assert entry == {"id": entry["id"], "grp": "fixed", "line": LINE, "credit": True, "source": "owner", "ref": "",
@@ -324,7 +381,7 @@ def test_the_editor_shows_this_week_first_even_when_it_is_empty(news):
     body = news.client.get(ADMIN).json()
     weeks = [w["week"] for w in body["weeks"]]
     assert weeks[0] == THIS and len(weeks) == 13 and weeks[1:] == sorted(weeks[1:], reverse=True)
-    assert body["weeks"][0] == {**empty, "entries": [entry]}
+    assert _no_stamp(body["weeks"][0]) == {**empty, "entries": [entry]}
     news.room()
     assert news.client.get(ADMIN).json()["discord_ready"] is True          # read when the route runs
 
@@ -344,7 +401,7 @@ def test_publish_without_the_tick_posts_nothing(news):
     entry = _add(news)
     for body in ({"discord": False}, {}, {"discord": "true"}, {"discord": 1}, {"discord": None}, {"discord": [True]}):
         r = _publish(news, **body)
-        assert _said(r) == (200, {"ok": True, "discord": "skipped", "week": {
+        assert _plain(r) == (200, {"ok": True, "discord": "skipped", "week": {
             "week": THIS, "label": "Week of December 21", "status": "published", "published_at": STAMP,
             "discord_at": None, "entries": [entry]}}), body
     assert news.posts == [] and news.pings == [] and news.emails == [] and news.pushes == []
@@ -403,11 +460,12 @@ def test_a_failed_post_keeps_the_week_published_and_can_be_retried(news, caplog)
     assert news.client.get(MEMBERS).json()["latest"] == THIS                # members see it all the same
     news.who.as_("admin")
 
-    news.answers[:] = [RuntimeError(f"could not reach {ROOM}")]             # an error that names the room
+    # The room could not be reached at all (the request never left), in an error that names the room.
+    news.answers[:] = [svc.requests.exceptions.ConnectTimeout(f"could not reach {ROOM}")]
     assert _said(news.client.post(f"{ADMIN}/weeks/{THIS}/discord")) == (200, {"discord": "failed"})
     assert _week_row()["discord_at"] is None
     assert ROOM not in caplog.text and "made-up-room" not in caplog.text    # the room's address is never logged
-    assert "RuntimeError" in caplog.text
+    assert "ConnectTimeout" in caplog.text
 
     news.answers[:] = [204]
     assert _said(news.client.post(f"{ADMIN}/weeks/{THIS}/discord")) == (200, {"discord": "posted"})
@@ -433,7 +491,7 @@ def test_a_second_post_is_refused(news):
     real = svc.requests.post
 
     def press_again_while_posting(url, **kw):
-        inner.append(svc.publish(NEXT, True)["discord"])
+        inner.append(svc.publish(NEXT, True, _stamp(NEXT))["discord"])
         return real(url, **kw)
     svc.requests.post = press_again_while_posting
     try:
@@ -487,7 +545,7 @@ def test_unpublish_hides_the_week_and_keeps_discord_at(news):
     assert _publish(news, discord=True).json()["discord"] == "posted"
     _sql("UPDATE whats_new_weeks SET published_at = '2026-12-22 09:00:00', discord_at = '2026-12-22 09:00:05' WHERE week = ?", (THIS,))
     r = news.client.post(f"{ADMIN}/weeks/{THIS}/unpublish")
-    assert _said(r) == (200, {"ok": True, "week": {
+    assert _plain(r) == (200, {"ok": True, "week": {
         "week": THIS, "label": "Week of December 21", "status": "draft", "published_at": "2026-12-22 09:00:00",
         "discord_at": "2026-12-22 09:00:05", "entries": [entry]}})
     news.who.as_("member")
@@ -500,6 +558,100 @@ def test_unpublish_hides_the_week_and_keeps_discord_at(news):
     assert _said(news.client.post(f"{ADMIN}/weeks/{NEXT}/unpublish")) == (404, {"detail": "Week not found"})
     assert _said(news.client.post(f"{ADMIN}/weeks/someday/unpublish")) == (400, {"detail": "Bad week"})
     assert _all("SELECT details FROM activity_log WHERE action = 'whats_new_unpublished'") == [{"details": f"week={THIS}"}]
+
+
+# ── Publish sends only what the owner read (review finding 1) ────────────────
+
+WEEK_CHANGED = (409, {"detail": "This week changed since you last read it. Read it again, then publish."})
+
+
+def test_publish_refuses_a_week_that_changed_since_the_owner_read_it(news):
+    """The case the reviewer ran: he adds one line and reads the week, a session drafts a second line, and he
+    presses Publish on what his screen holds. Nothing is published and nothing is posted."""
+    news.room()
+    _add(news)
+    read = _editor_week(news)                                               # what his screen holds: one line
+    assert news.draft(grp="new", line="A session drafted this after he read").status_code == 200
+    answer = _said(_publish(news, discord=True, stamp=read.get("stamp")))
+    news.who.as_("member")
+    members = news.client.get(MEMBERS).json()
+    news.who.as_("admin")
+    seen = {"answer": answer, "status": _week_row()["status"], "members": members, "posts": len(news.posts),
+            "logged": _all("SELECT COUNT(*) AS n FROM activity_log WHERE action = 'whats_new_published'")[0]["n"]}
+    assert seen == {"answer": WEEK_CHANGED, "status": "draft", "members": {"latest": None, "weeks": []}, "posts": 0,
+                    "logged": 0}
+    # He reads again, sees both lines, and the same press goes through with both.
+    again = _publish(news, discord=True, stamp=_editor_week(news)["stamp"])
+    assert (again.status_code, again.json()["discord"], len(again.json()["week"]["entries"])) == (200, "posted", 2)
+    assert "A session drafted this after he read" in news.posts[0][1]["json"]["content"]
+
+
+def test_a_publish_without_the_stamp_of_the_week_is_refused(news):
+    _add(news)
+    _add(news, week=NEXT, line="Next week's line")
+    bodies = {"no stamp": {"discord": False}, "nothing at all": {}, "an empty one": {"stamp": ""}, "a number": {"stamp": 7},
+              "a list": {"stamp": ["x"]}, "another week's": {"stamp": _stamp(NEXT) or "none"},
+              "the right one with a space": {"stamp": f" {_stamp()}"}}
+    seen = {name: _said(news.client.post(f"{ADMIN}/weeks/{THIS}/publish", json=body)) for name, body in bodies.items()}
+    seen["status"] = _week_row()["status"]
+    assert seen == {**{name: WEEK_CHANGED for name in bodies}, "status": "draft"}
+
+
+def test_the_stamp_follows_every_change_to_the_lines(news):
+    """An add, an edit, a credit change, a move to another group, a move inside a group and a delete each give the
+    week another stamp. Reading changes nothing, and what a publish answers carries the stamp of what went out."""
+    patch = lambda entry, **body: news.client.patch(f"{ADMIN}/entries/{entry['id']}", json=body)   # noqa: E731
+    stamps = [_stamp()]                                                     # a week with no lines has one too
+    first = _add(news)
+    stamps.append(_stamp())
+    second = _add(news, grp="new", line="A second line")
+    stamps.append(_stamp())
+    for change in ({"line": "The chart keeps its place better"}, {"credit": True}, {"grp": "new"}, {"position": 0}):
+        assert patch(first, **change).status_code == 200
+        stamps.append(_stamp())
+    news.client.delete(f"{ADMIN}/entries/{second['id']}")
+    stamps.append(_stamp())
+    published = _publish(news).json().get("week", {}).get("stamp")
+    seen = {"each is a short text": [isinstance(s, str) and 8 <= len(s) <= 64 for s in stamps],
+            "how many differ": len(set(stamps)),
+            "a second read": [_stamp(), _editor_week(news).get("stamp"), published] == [stamps[-1]] * 3 and stamps[-1] is not None}
+    assert seen == {"each is a short text": [True] * 8, "how many differ": 8, "a second read": True}
+
+
+# ── The Discord post: no answer is not a refusal (review findings 4 and 5) ───
+
+@pytest.mark.parametrize("error", ["ReadTimeout", "ConnectionError", "ChunkedEncodingError", "RuntimeError"])
+def test_a_post_discord_did_not_answer_is_unknown_and_can_be_tried_again(news, caplog, error):
+    """A timeout or a broken connection after the request left: Discord may have taken the post. The answer is
+    "unknown", never "failed"; the week's claim is given back, so the owner can look in the room and try again."""
+    caplog.set_level(logging.DEBUG)
+    news.room()
+    _add(news)
+    kind = getattr(svc.requests.exceptions, error, RuntimeError)
+    news.answers[:] = [kind(f"no answer from {ROOM}")]
+    first = _publish(news, discord=True)
+    after_publish = (_week_row()["status"], _week_row()["discord_at"])
+    again = _said(news.client.post(f"{ADMIN}/weeks/{THIS}/discord"))
+    seen = {"publish": (first.status_code, first.json()["discord"]), "week": after_publish, "again": again,
+            "the room in the log": ROOM in caplog.text or "made-up-room" in caplog.text,
+            "the kind of error in the log": error in caplog.text,
+            "logged": [row["details"] for row in _all(
+                "SELECT details FROM activity_log WHERE action IN ('whats_new_published', 'whats_new_discord_post')"
+                " ORDER BY rowid")]}
+    assert seen == {"publish": (200, "unknown"), "week": ("published", None), "again": (200, {"discord": "unknown"}),
+                    "the room in the log": False, "the kind of error in the log": True,
+                    "logged": [f"week={THIS}, discord=unknown"] * 2}
+    news.answers[:] = [204]                                                 # the claim was given back: it can go
+    assert _said(news.client.post(f"{ADMIN}/weeks/{THIS}/discord")) == (200, {"discord": "posted"})
+
+
+@pytest.mark.parametrize("answer", [400, 404, 429, 500, "ConnectTimeout", "InvalidURL", "MissingSchema"])
+def test_a_clear_refusal_or_a_request_that_never_left_stays_failed(news, answer):
+    news.room()
+    _add(news)
+    news.answers[:] = [answer if isinstance(answer, int) else getattr(svc.requests.exceptions, answer)("no")]
+    r = _publish(news, discord=True)
+    assert (r.status_code, r.json()["discord"], _week_row()["discord_at"]) == (200, "failed", None)
 
 
 # ── Who the owner's routes refuse ────────────────────────────────────────────
@@ -576,7 +728,7 @@ def test_the_owners_routes_take_a_json_object_or_nothing(news):
     # The control: what the screen sends is taken.
     assert _publish(news, discord=False).status_code == 200
     assert c.post(f"{ADMIN}/weeks/{THIS}/unpublish", json={}).status_code == 200
-    assert c.post(f"{ADMIN}/weeks/{THIS}/publish", json={}).status_code == 200
+    assert _publish(news).status_code == 200
     assert c.post(f"{ADMIN}/weeks/{THIS}/unpublish").status_code == 200
     assert c.request("DELETE", f"{ADMIN}/entries/{entry['id']}", json={}).status_code == 200
 
@@ -653,7 +805,7 @@ def test_the_door_drafts_into_this_week_or_the_next(news):
         news.draft(grp="new", line=LINE).json()["entry"], sneaky["entry"], entry]}]})
 
     # This week is published: a line with no week goes to the next one, and says so.
-    svc.publish(THIS)
+    svc.publish(THIS, False, _stamp())
     moved = news.draft(grp="fixed", line="Alerts arrive once").json()
     assert (moved["week"], moved["created"], moved["moved"]) == (NEXT, True, True)
     assert news.draft(grp="fixed", line="Sorting is kept", week=NEXT).json()["moved"] is False     # a week it named
@@ -744,6 +896,30 @@ def test_the_door_removes_only_a_sessions_own_draft(news):
     assert _said(news.undraft(mine["id"])) == (200, {"ok": True})
     assert [e["line"] for e in _lines()] == ["The owner wrote this"]
     assert _said(news.undraft(mine["id"])) == (404, {"detail": "Line not found"})
+
+
+def test_a_line_the_owner_edited_is_his_and_a_session_cannot_remove_it(news):
+    """The owner changes a session's draft (its text, its group or its credit): the line is his from then on.
+    Moving it up or down, or saving it as it was, leaves it the session's."""
+    only = (409, {"detail": "Only a session's own draft in an unpublished week can be removed"})
+    gone = (200, {"ok": True})
+    names = ("text", "group", "credit", "place", "saved as it was", "untouched")
+    drafted = {name: news.draft(grp="fixed", line=f"A session wrote the {name} line").json()["entry"] for name in names}
+    changes = {"text": {"line": "The owner reworded this"}, "group": {"grp": "new"}, "credit": {"credit": True},
+               "place": {"position": 7},
+               "saved as it was": {"line": drafted["saved as it was"]["line"], "grp": "fixed", "credit": False}}
+    seen = {}
+    for name, body in changes.items():
+        seen[f"source after {name}"] = news.client.patch(f"{ADMIN}/entries/{drafted[name]['id']}", json=body).json()["source"]
+    for name in names:
+        seen[f"removing {name}"] = _said(news.undraft(drafted[name]["id"]))
+    assert seen == {
+        "source after text": "owner", "source after group": "owner", "source after credit": "owner",
+        "source after place": "session", "source after saved as it was": "session",
+        "removing text": only, "removing group": only, "removing credit": only,
+        "removing place": gone, "removing saved as it was": gone, "removing untouched": gone}
+    assert sorted(e["line"] for e in _lines()) == [
+        "A session wrote the credit line", "A session wrote the group line", "The owner reworded this"]
 
 
 # ── Where it is mounted, and who else could publish ──────────────────────────

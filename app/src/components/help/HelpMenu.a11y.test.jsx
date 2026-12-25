@@ -170,7 +170,7 @@ describe('"What\'s new": the row\'s name, its dot and its icon', () => {
     mockNews = quietNews({ latest: '2026-12-21', unread: true })
     openMenu()
     const el = menu().querySelector('[data-help-item="whats-new"]')
-    expect(el).toHaveAccessibleName('What’s new, new this week')
+    expect(el).toHaveAccessibleName('What’s new, new since you last looked')
     const dot = el.querySelector('[data-help-new]')
     expect(dot).toBeTruthy()
     expect(dot.getAttribute('aria-hidden')).toBe('true')

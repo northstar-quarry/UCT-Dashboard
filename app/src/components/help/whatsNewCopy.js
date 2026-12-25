@@ -5,8 +5,9 @@
 
 /** The row in the Help menu, and the title of the list it opens. */
 export const WHATS_NEW_TITLE = 'What’s new'
-/** The row's name while a published week has not been opened. The gold dot beside it says the same to the eye. */
-export const WHATS_NEW_UNREAD_NAME = 'What’s new, new this week'
+/** The row's name while a published week has not been opened. The gold dot beside it says the same to the eye.
+ *  "since you last looked", never "this week": the dot shows for any published week not opened yet, an older one too. */
+export const WHATS_NEW_UNREAD_NAME = 'What’s new, new since you last looked'
 export const whatsNewRowName = (unread) => (unread ? WHATS_NEW_UNREAD_NAME : WHATS_NEW_TITLE)
 
 export const BACK_NAME = 'Back to Help'

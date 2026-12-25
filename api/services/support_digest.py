@@ -472,6 +472,16 @@ def _claim(day: str, kind: str, now: datetime) -> bool:
         conn.close()
 
 
+def _claimed(day: str, kind: str) -> bool:
+    """Whether today's one run of `kind` is already taken, here or in another process. A look: it takes nothing."""
+    conn = get_connection()
+    try:
+        conn.execute(_SCHEMA)
+        return conn.execute("SELECT 1 FROM support_digest_runs WHERE day = ? AND kind = ?", (day, kind)).fetchone() is not None
+    finally:
+        conn.close()
+
+
 def _send(embed: dict, body: str, url: str, tag: str) -> dict:
     """ONE Discord embed and one push per admin (the push's title is the embed's). Each channel is on
     its own: a failure in one never costs the other. `discord` and `pushed` mean handed over, not
@@ -567,16 +577,22 @@ def run_picture_sweep(now: Optional[datetime] = None) -> dict:
 
 def run_discord_sweep(now: Optional[datetime] = None) -> dict:
     """The same 03:00 ET clock, for Discord reports (Release 6, ruling R6-2): a marked report is deleted 180
-    days after it was marked, and one nobody marked 365 days after it was sent in (discord_reports.sweep).
-    Every day of the week, once per ET day, the day claimed FIRST like the picture sweep; a night that fails is
-    tried again the next night (nothing is deleted early by waiting a day). It posts nothing and tells nobody.
+    days after it was marked, and one nobody marked 365 days after it was sent in, and none is kept more than
+    545 days (discord_reports.sweep). Every day of the week, once per ET day. The sweep runs FIRST and the night
+    is claimed only when it did not raise, so a sweep that failed runs again at the next tick and the day on
+    the card ("Deleted on ...") stays true. A night that is already claimed is not swept again. Two processes
+    that both find it unclaimed both sweep, which is safe: the second finds nothing left to delete. It posts
+    nothing and tells nobody.
     ⛔ SUPPORT_DIGEST_POST is not read here: this is a promise about deletion. Never raises."""
     try:
         now = _utc(now)
-        if not _claim(_today_et(now), KIND_DISCORD_SWEEP, now):
+        day = _today_et(now)
+        if _claimed(day, KIND_DISCORD_SWEEP):
             return {"ok": True, "swept": False, "reason": "already-swept"}
         from api.services import discord_reports
-        return {"ok": True, "swept": True, "deleted": discord_reports.sweep(now)}
+        deleted = discord_reports.sweep(now)
+        _claim(day, KIND_DISCORD_SWEEP, now)
+        return {"ok": True, "swept": True, "deleted": deleted}
     except Exception as e:  # noqa: BLE001
         log.error("[support-digest] the Discord report sweep failed (%s)", type(e).__name__)
         return {"ok": False, "swept": False}

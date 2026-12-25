@@ -54,6 +54,9 @@ OPAQUE = "-".join(("door", "words", "for", "the", "discord", "tests"))
 
 LINK = {kind: f"<{BASE}/support?report={kind}>" for kind in ("problem", "idea", "question")}
 TOO_MANY = f"You have sent a lot of reports today. Please wait a while, or use the Help menu in the app: {LINK['problem']}"
+# The courtesy check counts forms OPENED, so its sentence says "opened" (review finding 2): nothing may have been sent.
+OPENED = ("You have opened this a few times in the last hour. Please wait a while, or use the Help menu in the app: "
+          f"{LINK['problem']}")
 FLOOD = f"We are getting a lot of reports right now. Please use the Help menu in the app: {LINK['problem']}"
 NOT_SAVED = f"We couldn't save that. Please try again, or use the Help menu in the app: {LINK['problem']}"
 REAL_EDIT = di.edit_original            # the real one, kept before any fixture puts a spy in its place
@@ -236,10 +239,11 @@ def test_opening_the_modal_touches_no_database(wire, monkeypatch):
 
 
 def test_the_in_memory_check_stops_a_fourth_modal(wire):
-    refusal = {"type": 4, "data": {"content": TOO_MANY, "flags": 64, "allowed_mentions": {"parse": []}}}
+    refusal = {"type": 4, "data": {"content": OPENED, "flags": 64, "allowed_mentions": {"parse": []}}}
     assert [wire.post(_command()).json()["type"] for _ in range(3)] == [9, 9, 9]
-    assert wire.post(_command()).json() == refusal                         # the fourth in an hour, privately
-    assert wire.post(_command("idea")).json()["data"]["content"].endswith(LINK["idea"])
+    # The fourth in an hour, privately. The person has sent nothing, and the sentence does not say they have.
+    assert wire.post(_command()).json() == refusal
+    assert wire.post(_command("idea")).json()["data"]["content"] == OPENED.replace(LINK["problem"], LINK["idea"])
     assert wire.post(_command(uid="4002")).json()["type"] == 9             # somebody else is not held back
     assert _rows() == [] and wire.edits == []                              # it is a courtesy: nothing is stored
 
@@ -394,7 +398,58 @@ def test_limits(desk):
     assert (reports.USER_PER_HOUR, reports.USER_PER_DAY, reports.ALL_PER_DAY) == (3, 10, 200)
 
 
-@pytest.mark.parametrize("words", ["", "  ", "ab", " a \n ", "\x00\x01\x02\x03", None, 12345])
+def test_a_joiner_stays_where_it_joins_and_goes_where_it_does_not():
+    zwj, zwnj, zwsp = "\N{ZERO WIDTH JOINER}", "\N{ZERO WIDTH NON-JOINER}", "\N{ZERO WIDTH SPACE}"
+    clean = reports.without_invisible
+    # Between two characters anybody can see it stays: it shapes Persian and Hindi words and holds an emoji together.
+    assert clean("a" + zwj + "b") == "a" + zwj + "b" and clean("a" + zwnj + "b") == "a" + zwnj + "b"
+    # At an edge, beside a space, beside another joiner, or alone, it goes.
+    assert clean(zwj + "ab" + zwnj) == "ab" and clean("a " + zwj + " b") == "a  b"
+    assert clean(zwj * 3) == "" and clean(zwsp + zwj + zwsp) == "" and clean("a" + zwj + zwsp + zwj + "b") == "ab"
+
+
+def test_invisible_characters_are_taken_out_of_the_words_and_the_name(desk):
+    zwsp, override, bom, joiner = ("\N{ZERO WIDTH SPACE}", "\N{RIGHT-TO-LEFT OVERRIDE}",
+                                   "\N{ZERO WIDTH NO-BREAK SPACE}", "\N{WORD JOINER}")
+    members = {
+        "a nickname nobody can see, then a display name": {"nick": zwsp * 4, "user": {"id": "4201", "username": "pat_g", "global_name": "Pat G"}},
+        "nothing anybody can see anywhere": {"nick": zwsp + bom, "user": {"id": "4202", "username": joiner, "global_name": override}},
+        "inside a name": {"nick": "Sam" + zwsp + "uel" + override, "user": {"id": "4203"}}}
+    typed = "The chart" + zwsp + " froze" + override + bom + " today"
+    for n, member in enumerate(members.values()):
+        reports.run_submit_job("123", "tok", _submit(words=typed, iid=f"94{n:02d}", member=member), now=T0)
+    rows = _rows()
+    seen = {name: row["discord_name"] for name, row in zip(members, rows)}
+    seen["words"] = sorted({row["words"] for row in rows})
+    assert seen == {"a nickname nobody can see, then a display name": "Pat G", "nothing anybody can see anywhere": "",
+                    "inside a name": "Samuel", "words": ["The chart froze today"]}
+
+
+def test_a_private_reply_discord_did_not_take_is_logged_by_its_number_and_never_its_words(desk, caplog):
+    caplog.set_level(logging.DEBUG)
+    ours = lambda: [r.getMessage() for r in caplog.records if r.name == reports.log.name and r.levelno == logging.WARNING]   # noqa: E731
+    reports.run_submit_job("123", "tok", _submit(), now=T0, edit_fn=lambda *a, **kw: False)
+    [row] = _rows()                                                         # the report is stored all the same
+    after_a_stored_one = ours()
+    reports.run_submit_job("123", "tok", _submit(words="ab", iid="9101"), now=T0, edit_fn=lambda *a, **kw: False)
+    seen = {"one line for the stored report": len(after_a_stored_one),
+            "it names the number": [f"R-{row['public_no']}" in line for line in after_a_stored_one],
+            "one line for the refusal": len(ours()) - len(after_a_stored_one),
+            "the words or the name": WORDS in caplog.text or NAME in caplog.text}
+    assert seen == {"one line for the stored report": 1, "it names the number": [True], "one line for the refusal": 1,
+                    "the words or the name": False}
+    # The controls: a reply that went, and a sender that says nothing either way, warn about nothing.
+    caplog.clear()
+    reports.run_submit_job("123", "tok", _submit(iid="9102", uid="4002"), now=T0, edit_fn=lambda *a, **kw: True)
+    reports.run_submit_job("123", "tok", _submit(iid="9103", uid="4003"), now=T0, edit_fn=lambda *a, **kw: None)
+    assert ours() == [] and len(_rows()) == 3
+
+
+@pytest.mark.parametrize("words", [
+    "", "  ", "ab", " a \n ", "\x00\x01\x02\x03", None, 12345,
+    # Characters nobody can see are taken out before the words are measured.
+    "\N{ZERO WIDTH SPACE}" * 3, "a\N{ZERO WIDTH SPACE}\N{ZERO WIDTH JOINER}", "\N{ZERO WIDTH JOINER}ab\N{ZERO WIDTH NON-JOINER}",
+    "\N{RIGHT-TO-LEFT OVERRIDE}\N{WORD JOINER}\N{ZERO WIDTH NO-BREAK SPACE}\N{LEFT-TO-RIGHT MARK}\N{POP DIRECTIONAL ISOLATE}"])
 def test_too_short_is_refused(desk, words):
     number = _last_number()
     reports.run_submit_job("123", "tok", _submit(words=words), now=T0)
@@ -659,7 +714,7 @@ def test_an_unmarked_row_is_swept_after_365_days(desk):
     _put(1, at=now - 366 * day)                                                     # nobody marked it for a year
     _put(2, at=now - 365 * day - timedelta(seconds=1))
     _put(3, at=now - 365 * day + timedelta(minutes=1))                              # a minute short of a year
-    _put(4, at=now - 700 * day, status="handled", marked_at=now - 100 * day)        # marked: its own clock runs
+    _put(4, at=now - 500 * day, status="handled", marked_at=now - 100 * day)        # marked: its own clock runs
     assert reports.sweep(now) == 2
     assert [r["id"] for r in _rows()] == ["row-3", "row-4"]
 
@@ -675,7 +730,8 @@ def test_a_new_row_is_never_swept(desk):
 
 
 @pytest.mark.parametrize("status,marked", [("new", None), ("handled", T0 + timedelta(days=3, hours=20)),
-                                           ("no_reply", T0 + timedelta(days=40, hours=13, minutes=30))])
+                                           ("no_reply", T0 + timedelta(days=40, hours=13, minutes=30)),
+                                           ("handled", T0 + timedelta(days=400, hours=5))])   # marked late: the bound
 def test_a_row_is_deleted_on_the_day_it_says(desk, status, marked):
     """delete_on is the day of the first 03:00 New York sweep that finds the row old enough: the night before
     leaves it, that night takes it."""
@@ -710,6 +766,51 @@ def test_the_support_clock_runs_the_sweep_once_a_night_and_says_nothing(desk, mo
     assert support_digest.tick(night + timedelta(days=2), later) == {"sweep": {"ok": True, "deleted": 0, "failed": 0, "swept": True}}
     assert support_digest.KIND_DISCORD_SWEEP not in later
     assert support_digest.run_discord_sweep(night + timedelta(days=3)) == {"ok": False, "swept": False}
+
+
+def test_a_row_is_never_kept_more_than_545_days_after_it_was_sent(desk):
+    """A mark adds 180 days, and a late mark (or mark, put back, mark again) used to add them without end. The
+    bound: whatever its mark says, a row goes 545 days after it was sent, and the card's date says the same."""
+    now = T0 + timedelta(days=900)
+    day = timedelta(days=1)
+    _put(1, at=now - 546 * day, status="handled", marked_at=now - 10 * day)         # marked ten days ago: the bound takes it
+    _put(2, at=now - 545 * day - timedelta(seconds=1), status="no_reply", marked_at=now - 100 * day)
+    _put(3, at=now - 545 * day + timedelta(minutes=1), status="handled", marked_at=now - 100 * day)   # a minute short
+    _put(4, at=now - 400 * day, status="handled", marked_at=now - 179 * day)
+    sent = "2026-12-21 15:00:00"
+    seen = {"swept": reports.sweep(now), "left": [r["id"] for r in _rows()],
+            "the bound": getattr(reports, "KEEP_AT_MOST_DAYS", None),
+            "marked 400 days after it was sent": reports.delete_on("handled", "2028-01-25 15:00:00", sent),
+            "marked the day after it was sent": reports.delete_on("handled", "2026-12-22 09:00:00", sent),
+            "never marked": reports.delete_on("new", None, sent)}
+    assert seen == {"swept": 2, "left": ["row-3", "row-4"], "the bound": 545,
+                    "marked 400 days after it was sent": "2028-06-19",      # 545 days after it was sent, not 180 after the mark
+                    "marked the day after it was sent": "2027-06-21", "never marked": "2027-12-22"}
+
+
+def test_a_sweep_that_failed_runs_again_at_the_next_tick_of_the_same_night(desk, monkeypatch):
+    """The night is claimed only once the sweep has run without raising, so a failed sweep is not a day late."""
+    from api.services import support_attachments
+    monkeypatch.setattr(support_attachments, "sweep_expired", lambda now: {"ok": True, "deleted": 0, "failed": 0})
+    night = datetime(2028, 3, 4, 3, 0, tzinfo=ET)
+    five = timedelta(minutes=5)
+    _put(1, at=night - timedelta(days=366))
+    done = {}
+    with monkeypatch.context() as patch:
+        patch.setattr(reports, "sweep", lambda now: (_ for _ in ()).throw(RuntimeError(WORDS)))
+        support_digest.tick(night, done)
+    after_the_failure = (support_digest.KIND_DISCORD_SWEEP in done, [r["id"] for r in _rows()])
+    real, ran = reports.sweep, []
+    monkeypatch.setattr(reports, "sweep", lambda now: ran.append(now) or real(now))
+    support_digest.tick(night + five, done)
+    seen = {"after the failure": after_the_failure,
+            "five minutes later": (done.get(support_digest.KIND_DISCORD_SWEEP), [r["id"] for r in _rows()]),
+            "asked again that night": support_digest.run_discord_sweep(night + 2 * five)}
+    support_digest.tick(night + 3 * five, {})                               # another process, with its own memory
+    seen["sweeps that ran after the failure"] = len(ran)
+    assert seen == {"after the failure": (False, ["row-1"]), "five minutes later": ("2028-03-04", []),
+                    "asked again that night": {"ok": True, "swept": False, "reason": "already-swept"},
+                    "sweeps that ran after the failure": 1}
 
 
 # ── The table ────────────────────────────────────────────────────────────────

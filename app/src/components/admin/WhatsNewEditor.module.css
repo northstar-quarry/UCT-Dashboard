@@ -64,7 +64,7 @@
 .add { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; min-width: 0; }
 
 .buttons { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.btn, .btnPrimary, .quiet {
+.btn, .btnPrimary, .btnBad, .quiet {
   display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 0 12px; border-radius: 8px; border: 0;
   font: 600 12.5px var(--font-sans); cursor: pointer; transition: background .14s, color .14s; white-space: nowrap;
 }
@@ -72,6 +72,9 @@
 .btn:hover:not([aria-disabled="true"]) { background: var(--set-soft-hi); color: var(--set-bright); }
 .btnPrimary { background: var(--set-soft-top-hi); color: var(--set-bright); }
 .btnPrimary:hover:not([aria-disabled="true"]) { background: var(--set-soft-hi); }
+/* the yes of "Delete this line?": the delete button's own red, at rest */
+.btnBad { background: var(--set-bad-soft); color: var(--set-bad); }
+.btnBad:hover:not([aria-disabled="true"]) { box-shadow: inset 0 0 0 1px var(--set-bad); }
 .quiet { background: transparent; color: var(--set-dim); padding: 0 8px; }
 .quiet:hover:not([aria-disabled="true"]) { background: var(--set-soft); color: var(--set-bright); }
 .iconBtn {
@@ -80,8 +83,8 @@
 }
 .iconBtn:hover:not([aria-disabled="true"]) { background: var(--set-bad-soft); color: var(--set-bad); }
 /* aria-disabled, never the disabled attribute: the button keeps focus while a call is out */
-.btn[aria-disabled="true"], .btnPrimary[aria-disabled="true"], .quiet[aria-disabled="true"], .iconBtn[aria-disabled="true"] { opacity: .45; cursor: default; }
-.btn:focus-visible, .btnPrimary:focus-visible, .quiet:focus-visible, .iconBtn:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
+.btn[aria-disabled="true"], .btnPrimary[aria-disabled="true"], .btnBad[aria-disabled="true"], .quiet[aria-disabled="true"], .iconBtn[aria-disabled="true"] { opacity: .45; cursor: default; }
+.btn:focus-visible, .btnPrimary:focus-visible, .btnBad:focus-visible, .quiet:focus-visible, .iconBtn:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 
 /* what the last tap did. It is always in the page (a screen reader hears it change); empty, it takes no room. */
 .said { margin: 8px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--set-rest); overflow-wrap: anywhere; }
@@ -108,9 +111,12 @@
 .question { margin: 0; font: 600 13px/1.5 var(--font-sans); color: var(--set-bright); overflow-wrap: anywhere; }
 .question:focus { outline: none; }
 .question:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 3px; border-radius: 4px; }
+/* the same question under one line ("Delete this line?"): it takes the row below the line's controls */
+.line > .ask { flex: 1 1 100%; }
 
 @media (max-width: 1024px) {
   .btn, .btnPrimary, .quiet, .iconBtn, .check { min-height: var(--tap-min, 44px); }
+  .btnBad { min-height: var(--tap-min, 44px); }
   .iconBtn { min-width: var(--tap-min, 44px); }
   /* 16px in every box you type in or pick from: under that, an iPhone zooms the page on focus */
   .select, .addBox { min-height: var(--tap-min, 44px); font-size: 16px; }

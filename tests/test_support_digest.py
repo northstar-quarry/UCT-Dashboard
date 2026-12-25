@@ -105,6 +105,11 @@ def _feedback(user, kind, page, sent: datetime, message="the member's own words"
     return fb["id"]
 
 
+def _news_stamp(whats_new, week):
+    """The stamp the owner's editor shows for a week of "What's new": a publish names what was read."""
+    return next(w["stamp"] for w in whats_new.admin_view()["weeks"] if w["week"] == week)
+
+
 def _runs():
     conn = get_connection()
     try:
@@ -1199,12 +1204,12 @@ def test_the_whats_new_line_shows_only_on_friday(out):
     assert line not in support_digest.digest_embed(support_digest.build_digest(utc(2026, 12, 25, 3, 0)), BASE)["description"]
 
     # One line is "1 line". A published week is no longer waiting: the next draft is, and then nothing.
-    whats_new.publish("2026-12-21", now=TUESDAY_10_ET)
+    whats_new.publish("2026-12-21", stamp=_news_stamp(whats_new, "2026-12-21"), now=TUESDAY_10_ET)
     d = support_digest.build_digest(FRIDAY_8_ET)
     assert d["whats_new"] == {"week": "2026-12-28", "label": "Week of December 28", "lines": 1}
     assert ("What's new: 1 line drafted for the week of December 28, not published."
             in support_digest.digest_embed(d, BASE)["description"])
-    whats_new.publish("2026-12-28", now=TUESDAY_10_ET)
+    whats_new.publish("2026-12-28", stamp=_news_stamp(whats_new, "2026-12-28"), now=TUESDAY_10_ET)
     d = support_digest.build_digest(FRIDAY_8_ET)
     assert d["whats_new"] is None and "What's new" not in support_digest.digest_embed(d, BASE)["description"]
     assert embeds == [] and pushes == []                            # building a digest sends nothing

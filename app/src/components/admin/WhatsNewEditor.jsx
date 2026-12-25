@@ -10,7 +10,14 @@
  * Nothing here publishes or posts by itself. "Publish this week" asks first, in place, and the Discord box is never
  * ticked when the editor opens, when the week changes or after a publish (ruling R6-1): a post to the #TSDR room
  * happens only when he ticks the box and then presses Publish on the question that names it, or presses "Try the
- * Discord post again" after a post that failed.
+ * Discord post again" after a post that failed or that Discord did not answer.
+ *
+ * A publish sends only what he read: the question counts the list on screen, and the call carries the stamp the
+ * server gave with that list. When the week changed since (a session drafted a line), the server answers 409 and
+ * publishes nothing; the editor shows its sentence, closes the question and reads the week again.
+ *
+ * A line in a published week is deleted only after a question in place ("Delete this line? Members stop seeing it
+ * at once."); in a draft week it is deleted at once.
  *
  * It mounts with no props and reads its own data (GET /api/auth/admin/whats-new), so the inbox only places it.
  * Buttons are aria-disabled (never natively disabled) while a call is out, so focus stays where it is. A refusal
@@ -27,7 +34,7 @@ import Textarea from '../ui/Textarea'
 import WhatsNewWeek from '../help/WhatsNewWeek'
 import { FAILED_LINE, RETRY_LABEL, groupsFromEntries, weekHeading } from '../help/whatsNewCopy'
 import {
-  ADD, ADD_COUNT_FROM, ADD_PLACEHOLDER, CALL_FAILED, CANCEL, CREDIT_LABEL, DELETE_NAME, DISCORD_NOT_SET, DISCORD_TICK, EDIT,
+  ADD, ADD_COUNT_FROM, ADD_PLACEHOLDER, CALL_FAILED, CANCEL, CREDIT_LABEL, DELETE_ASK, DELETE_NAME, DELETE_YES, DISCORD_NOT_SET, DISCORD_TICK, EDIT,
   EDIT_BOX_NAME, GROUPS, GROUP_LABEL, HIDE, INTRO, IS_PUBLISHED, LINE_MAX, NO_LINES, PREVIEW_TITLE, PUBLISH, PUBLISH_YES,
   RETRY_DISCORD, SAID, SAVE, SESSION_TAG, TITLE, UNPUBLISH, UNPUBLISH_ASK, WEEK_LABEL, addName, counter, editorWeeks, lineCount,
   linesOf, movedLine, postedLine, publishAsk, publishedLine, weekOption, withEntry,
@@ -37,9 +44,12 @@ import s from './WhatsNewEditor.module.css'
 export const WHATS_NEW_ADMIN_URL = '/api/auth/admin/whats-new'
 export const CARD_ID = 'whats-new-editor'
 // The refusals that carry a sentence for the owner (spec D4): a line the rules refuse, a week that is full, a line or
-// a week that is gone, "Nothing to publish", "Already posted in Discord", "The smoke account cannot publish".
+// a week that is gone, "Nothing to publish", "Already posted in Discord", "The smoke account cannot publish", and
+// "This week changed since you last read it. Read it again, then publish." (409 on a publish).
 const SAYS_WHY = [400, 403, 404, 409]
 const GROUP_OPTIONS = GROUPS.map((g) => ({ value: g.key, label: g.label }))
+// What the server says about a Discord post that is not there for sure: Discord refused it, or gave no answer.
+const NOT_POSTED = ['failed', 'unknown']
 
 async function read(url) {
   const r = await fetch(url, { credentials: 'same-origin' })
@@ -47,7 +57,7 @@ async function read(url) {
   return r.json()
 }
 
-/** One call. A refusal that carries a sentence throws it as `sentence`; anything else that is not a 2xx just throws. */
+/** One call. A refusal throws with its `status`, and with its `sentence` when it carries one. */
 async function call(url, method, body) {
   const r = await fetch(url, {
     method,
@@ -56,6 +66,7 @@ async function call(url, method, body) {
   })
   if (r.ok) return r.json().catch(() => ({}))
   const refused = new Error(String(r.status))
+  refused.status = r.status
   if (SAYS_WHY.includes(r.status)) {
     const said = await r.json().catch(() => null)
     if (typeof said?.detail === 'string' && said.detail.trim()) refused.sentence = said.detail.trim()
@@ -65,11 +76,15 @@ async function call(url, method, body) {
 
 const isCredited = (entry) => entry.credit === true || entry.credit === 1
 
-/** One line: its text, where it came from, and its controls; or, while it is being edited, the box. */
-function Line({ entry, editing, draft, busy, onDraft, onEdit, onSave, onCancel, onCredit, onMove, onDelete }) {
+/** One line: its text, where it came from, and its controls; or, while it is being edited, the box. `confirming`
+ *  shows the question a delete in a published week asks first, in place under the line. */
+function Line({
+  entry, editing, draft, busy, confirming, onDraft, onEdit, onSave, onCancel, onCredit, onMove, onDelete, onConfirmDelete, onCancelDelete,
+}) {
   const id = useId()
   const textId = `${id}-text`
   const grpId = `${id}-grp`
+  const askId = `${id}-ask`
   const off = busy ? 'true' : undefined
   if (editing) {
     const onKey = (e) => {
@@ -118,6 +133,16 @@ function Line({ entry, editing, draft, busy, onDraft, onEdit, onSave, onCancel, 
         <button type="button" className={s.iconBtn} aria-label={DELETE_NAME} aria-describedby={textId} aria-disabled={off}
           data-wn-part="delete" onClick={onDelete}><UIcon name="trash" size={14} gold={false} /></button>
       </div>
+      {confirming && (
+        <div className={s.ask} role="group" aria-labelledby={askId}
+          onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancelDelete() } }}>
+          <p id={askId} className={s.question} tabIndex={-1} data-wn-part="delete-ask" data-wn-delete-ask="">{DELETE_ASK}</p>
+          <div className={s.buttons}>
+            <button type="button" className={s.btnBad} aria-describedby={textId} aria-disabled={off} onClick={onConfirmDelete}>{DELETE_YES}</button>
+            <button type="button" className={s.quiet} aria-disabled={off} onClick={onCancelDelete}>{CANCEL}</button>
+          </div>
+        </div>
+      )}
     </li>
   )
 }
@@ -149,7 +174,8 @@ export default function WhatsNewEditor() {
   const [editing, setEditing] = useState('')            // the id of the line whose box is open
   const [draft, setDraft] = useState('')
   const [adds, setAdds] = useState({ new: '', improved: '', fixed: '' })
-  const [discordFailed, setDiscordFailed] = useState('')   // the week whose Discord post was tried and not taken
+  const [deleting, setDeleting] = useState('')          // the id of the line, in a published week, whose delete is being asked
+  const [discordFailed, setDiscordFailed] = useState('')   // the week whose Discord post was tried and not taken, or not answered
   const [busy, setBusy] = useState(false)               // a call is out
   const [said, setSaid] = useState({ where: '', text: '', bad: false })
   const busyRef = useRef(false)
@@ -196,8 +222,9 @@ export default function WhatsNewEditor() {
   }, [loaded])
 
   /** One tap that talks to the server. `say` is what the status line says after it worked (a string, or a function of
-   *  the answer); `then` runs with the answer before the reload; `next` gives the list as it now stands, shown at once. */
-  async function run(where, doCall, { say = '', then, next, focus } = {}) {
+   *  the answer); `then` runs with the answer before the reload; `next` gives the list as it now stands, shown at once;
+   *  `onRefused` runs with the refusal (its `status`) after its sentence is shown, before the reload. */
+  async function run(where, doCall, { say = '', then, next, focus, onRefused } = {}) {
     if (busyRef.current) return
     busyRef.current = true
     setBusy(true)
@@ -205,7 +232,10 @@ export default function WhatsNewEditor() {
     let answer
     let worked = false
     try { answer = await doCall(); worked = true } catch (refused) {
-      if (aliveRef.current) setSaid({ where, text: refused?.sentence || CALL_FAILED, bad: true })
+      if (aliveRef.current) {
+        setSaid({ where, text: refused?.sentence || CALL_FAILED, bad: true })
+        onRefused?.(refused)
+      }
     }
     if (aliveRef.current) {
       if (worked) {
@@ -214,10 +244,12 @@ export default function WhatsNewEditor() {
         if (focus) focusNext.current = focus
       }
       // Read again either way: after a refusal the page may be behind the server (a line somebody else removed).
-      // With `next` the change shows at once and the read follows; without it the read is waited for.
+      // With `next` the change shows at once. The read is waited for either way: when the card is no longer busy,
+      // the list on screen and its stamp are one read of the server, so a publish never hands back a stamp that
+      // is behind the list he is looking at.
       try {
-        if (worked && next) await mutate(next(answer), { revalidate: true })
-        else await mutate()
+        if (worked && next) await mutate(next(answer), { revalidate: false })
+        await mutate()
       } catch { /* the lines on screen stay */ }
     }
     busyRef.current = false
@@ -239,6 +271,7 @@ export default function WhatsNewEditor() {
   const openEdit = (entry) => {
     if (busyRef.current) return
     setSaid({ where: 'lines', text: '', bad: false })
+    setDeleting('')
     setEditing(entry.id)
     setDraft(entry.line)
     focusNext.current = () => {
@@ -268,8 +301,21 @@ export default function WhatsNewEditor() {
     })
   }
   const remove = (entry) => run('lines', () => call(entryUrl(entry.id), 'DELETE'), {
-    say: SAID.deleted, focus: () => inCard(`[data-wn-add="${entry.grp}"]`),
+    say: SAID.deleted, then: () => setDeleting(''), focus: () => inCard(`[data-wn-add="${entry.grp}"]`),
   })
+  // In a published week a delete shows to members at once, so it asks first, in place (a draft week deletes at once).
+  const askDelete = (entry) => {
+    if (busyRef.current) return
+    setSaid({ where: 'lines', text: '', bad: false })
+    setDeleting(entry.id)
+    // Focus goes to the question, not to the button that says yes: a held Enter must not answer it.
+    focusNext.current = () => inLine(entry.id, 'delete-ask')
+  }
+  const cancelDelete = (entry) => {
+    if (busyRef.current) return
+    setDeleting('')
+    focusNext.current = () => inLine(entry.id, 'delete')
+  }
 
   // ── the week, and publishing it ──
   const chooseWeek = (key) => {
@@ -277,11 +323,13 @@ export default function WhatsNewEditor() {
     setTick(false)
     setAsking('')
     setEditing('')
+    setDeleting('')
     setSaid({ where: '', text: '', bad: false })
   }
   const ask = (what) => {
     if (busyRef.current) return
     setSaid({ where: 'publish', text: '', bad: false })
+    setDeleting('')                                     // one question at a time
     setAsking(what)
     // Focus goes to the question, not to the button that says yes: a held Enter must not answer it.
     focusNext.current = () => inCard('[data-wn-ask]')
@@ -294,13 +342,24 @@ export default function WhatsNewEditor() {
   }
   // The Discord post rides along only when the box is ticked, the server can post, and the week is not there yet.
   const withDiscord = tick && discordReady && !week?.discord_at
-  const publish = () => run('publish', () => call(weekUrl('publish'), 'POST', { discord: withDiscord }), {
+  // The stamp is the one the server gave with the list on screen, so the server publishes only what he read: the
+  // question above the button counted that same list.
+  const publish = () => run('publish', () => call(weekUrl('publish'), 'POST', { discord: withDiscord, stamp: week?.stamp || '' }), {
     say: (answer) => publishedLine(answer?.discord),
-    then: (answer) => { setAsking(''); setTick(false); setDiscordFailed(answer?.discord === 'failed' ? weekKey : '') },
+    // "failed" and "unknown" both leave the week without its post, so both keep the way to try again.
+    then: (answer) => { setAsking(''); setTick(false); setDiscordFailed(NOT_POSTED.includes(answer?.discord) ? weekKey : '') },
     focus: () => inCard('[data-wn-publish]'),
+    // 409: the week changed since he read it, and nothing went out. The question was about the old list, so it
+    // closes; the week is read again (run does that) and he starts over from what is really there.
+    onRefused: (refused) => {
+      if (refused?.status !== 409) return
+      setAsking('')
+      focusNext.current = () => inCard('[data-wn-publish]')
+    },
   })
   const retryDiscord = () => run('publish', () => call(weekUrl('discord'), 'POST'), {
-    say: (answer) => (answer?.discord === 'not_set_up' ? DISCORD_NOT_SET : publishedLine(answer?.discord === 'posted' ? 'posted' : 'failed')),
+    say: (answer) => (answer?.discord === 'not_set_up' ? DISCORD_NOT_SET
+      : publishedLine(answer?.discord === 'posted' || answer?.discord === 'unknown' ? answer.discord : 'failed')),
     then: (answer) => { if (answer?.discord === 'posted') setDiscordFailed('') },
     focus: () => inCard('[data-wn-publish]'),
   })
@@ -356,7 +415,10 @@ export default function WhatsNewEditor() {
                       {lines.map((entry) => (
                         <Line key={entry.id} entry={entry} editing={editing === entry.id} draft={draft} busy={busy}
                           onDraft={setDraft} onEdit={() => openEdit(entry)} onSave={() => save(entry)} onCancel={() => closeEdit(entry.id)}
-                          onCredit={(on) => credit(entry, on)} onMove={(key) => move(entry, key)} onDelete={() => remove(entry)} />
+                          confirming={published && deleting === entry.id}
+                          onCredit={(on) => credit(entry, on)} onMove={(key) => move(entry, key)}
+                          onDelete={() => (published ? askDelete(entry) : remove(entry))}
+                          onConfirmDelete={() => remove(entry)} onCancelDelete={() => cancelDelete(entry)} />
                       ))}
                     </ul>
                   )}
