@@ -50,7 +50,7 @@ afterEach(() => { cleanup(); registry.uninstallUserDefinition(HARNESS_DEF_ID); r
 // (2026-12-18, capture vw-p2-bar-time-span on RDDT 1D / 1W / 60 and SPY 1D) the bar is the FIRST ONE THAT OPENS AT OR
 // AFTER the instant: it was the bar whose span held it, one bar to the left of TradingView's
 describe('⭐ 1. an instant is drawn on the first bar that opens at or after it', () => {
-  it('intraday (seconds-keyed): mid-bar ⇒ the next bar; past the last bar\'s open ⇒ passed through', () => {
+  it('intraday (seconds-keyed): mid-bar ⇒ the next bar; past the last bar\'s open ⇒ the next slot; a projection ⇒ passed through', () => {
     const T0 = 1785249000 // 2026-07-28 09:30 New York
     const M5 = Array.from({ length: 12 }, (_, i) => ({ t: T0 + i * 300 }))
     const c = makeBarClock(M5, '5')
@@ -58,7 +58,9 @@ describe('⭐ 1. an instant is drawn on the first bar that opens at or after it'
     expect(c.timeAtInstant(M5[4].t + 1)).toBe(M5[5].t)
     expect(c.timeAtInstant(M5[4].t + 299)).toBe(M5[5].t)
     expect(c.timeAtInstant(M5[4].t + 300)).toBe(M5[5].t)
-    expect(c.timeAtInstant(M5[11].t + 150)).toBe(M5[11].t + 150)  // past the newest open: the chart's own slots decide
+    // (2026-12-23, `timenow`) past the newest open, between two slots: the first bar to come that opens after it. It was passed
+    // through, and no slot of the chart holds that time, so the drawing was not drawn
+    expect(c.timeAtInstant(M5[11].t + 150)).toBe(M5[11].t + 300)
     expect(c.timeAtInstant(M5[11].t + 600)).toBe(M5[11].t + 600)  // ⛔ CONTROL: a projection is untouched
     expect(c.timeAtInstant(T0 - 60)).toBe(T0 - 60)                // ⛔ before the first bar: untouched
   })

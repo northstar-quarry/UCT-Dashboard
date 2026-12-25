@@ -993,11 +993,14 @@ def _is_pair(tk: str) -> bool:
 
 
 def _px(v):
-    """A pair's price for a list row: cents for a coin worth a dollar or more, six significant digits below one."""
+    """A pair's price for a list row, with the decimals the lists write it in (`app/src/lib/priceDecimals.js`): cents from
+    10 up, four decimals from 1 to 10 (rounded to cents, XRP at 2.1436 read "2.1400"), six significant digits below one."""
     if v is None:
         return None
     v = float(v)
-    return round(v, 2) if abs(v) >= 1 else float(f"{v:.6g}")
+    if abs(v) < 1:
+        return float(f"{v:.6g}")
+    return round(v, 2 if abs(v) >= 10 else 4)
 
 
 def _pair_row(q: dict) -> dict | None:

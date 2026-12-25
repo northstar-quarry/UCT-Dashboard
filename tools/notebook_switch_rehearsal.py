@@ -713,7 +713,7 @@ def observe(pw, base: str, email: str, out: Path, tag: str) -> dict:
         page.goto(base + "/settings?section=connections", wait_until="domcontentloaded")
         perf._dismiss_intro(page)
         try:
-            page.wait_for_selector('[role=region][aria-label="Brokerage Connections"]', timeout=30000)
+            page.wait_for_selector('[role=region][aria-label="Brokerage connections"]', timeout=30000)
             try:
                 page.wait_for_selector('[role=region][aria-label="Connect apps & shortcuts (Personal API)"]', timeout=10000)
                 obs["rendered"]["personal_api_card"] = True

@@ -37,7 +37,7 @@
 }
 .sym {
   font-weight: 600;
-  color: var(--ut-gold);
+  color: var(--text-bright);
   min-width: 56px;
 }
 .note {

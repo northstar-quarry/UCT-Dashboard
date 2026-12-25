@@ -2431,24 +2431,24 @@ def derive_hook_log_max_bytes() -> int:
     return max(0, int(mb * 1024 * 1024))
 
 
-def _derive_log(sym: str, changes: dict) -> int:
-    """Append every planned row of `changes` to the rule's undo log (block above); raises DeriveLogFull past its cap.
-    The lines appended."""
+def _derive_log(sym: str, changes: dict, path: str | None = None, max_bytes: int | None = None) -> int:
+    """Append every planned row of `changes` to the rule's undo log (block above; `path`: another log of the same shape,
+    `bars_settled_intraday`'s, under its own cap `max_bytes`); raises DeriveLogFull past its cap. The lines appended."""
     lines = [_json.dumps([sym.upper(), tf, int(t), list(old) if old is not None else None,
                           list(_sqlite.stored_image(n))])
              for tf in _DERIVE_TFS for t, old, n in changes.get(tf) or ()]
     if not lines:
         return 0
     data = ("\n".join(lines) + "\n").encode("utf-8")
-    path = derive_hook_log_path()
+    path = path or derive_hook_log_path()
     with _derive_log_lock:
         try:
             size = _os.path.getsize(path)
         except OSError:
             size = 0
-        cap = derive_hook_log_max_bytes()
+        cap = derive_hook_log_max_bytes() if max_bytes is None else max(0, int(max_bytes))
         if size + len(data) > cap:
-            raise DeriveLogFull(f"{DERIVE_HOOK_LOG} {size} + {len(data)} bytes > {cap}")
+            raise DeriveLogFull(f"{_os.path.basename(path)} {size} + {len(data)} bytes > {cap}")
         with open(path, "ab") as f:
             f.write(data)
     return len(lines)
@@ -2456,7 +2456,7 @@ def _derive_log(sym: str, changes: dict) -> int:
 
 def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
                     log_reason: str | None = None, expect: dict | None = None, written: dict | None = None,
-                    paced: bool = False) -> dict:
+                    paced: bool = False, undo_path: str | None = None, undo_max_bytes: int | None = None) -> dict:
     """Write a plan, the 15m first, DERIVE_WRITE_ROWS rows a transaction (each a short hold of the store write lock;
     the timeframe's history bumped ONCE, `bump_history_once`); `log_reason`: each row undo-logged first
     (reseal_backfill's log, as the settle's re-heal does). {tf: rows written} (into `written` as it goes).
@@ -2465,13 +2465,14 @@ def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
     `expect` ({"5": rev, "15": rev}, the plan's `revs_out`): each write is a compare-and-set on the base series the
     plan read (`bars_sqlite.put_bars(expect_revs=)`; each 15m slice moves the 15m rev the next ones expect);
     `RevConflict`: a base moved since the plan, nothing more is written (what was written is re-planned).
+    `undo_path` / `undo_max_bytes`: the undo log to append to and its cap (default the rule's own, DERIVE_HOOK_LOG).
     `paced` (the hook queue's thread): before each slice the write gives way to a live push in flight
     (`_derive_yield`) and waits for the write rate (BARS_DERIVE_WRITE_RATE, block above `DERIVE_WRITE_ROWS`).
     (2026-12-18) On the queue's thread inside a pass (`_derive_ctx.drain`, block above `_derive_flush`): every slice
     folds its history step into the pass's ONE accumulator and nothing is bumped here; the pass bumps each series once
     at its end (`_derive_flush`), each series marked as owing it before its first write of the pass."""
     written = {} if written is None else written
-    _derive_log(sym, changes)                    # (e) every row logged BEFORE any write; full: raises, nothing written
+    _derive_log(sym, changes, undo_path, undo_max_bytes)   # (e) every row logged BEFORE any write; full: raises, nothing written
     exp = {str(k): v for k, v in expect.items()} if expect else None
     drain = getattr(_derive_ctx, "drain", None) if paced else None
     if drain is not None:
@@ -8314,13 +8315,19 @@ def _replay_warming_response(resp_ticker: str, tf: str) -> JSONResponse:
     return r
 
 
-def _bounded_job(key: str, fn, deadline: float, sem=None, slot_wait: float = 0.0) -> bool:
+def _bounded_job(key: str, fn, deadline: float, sem=None, slot_wait: float = 0.0,
+                started: list | None = None) -> bool:
     """Run `fn` once per `key` (deduped via `_inflight`) on a daemon thread and wait for
     it at most `deadline`, capped by the request budget. True when it finished in time.
     The job is never cancelled: a shed job still persists for the re-poll.
 
     `sem` (review F4): a concurrency cap the job must hold while it runs — taken with
-    at most `slot_wait` (budget-capped); no slot → nothing starts, returns False."""
+    at most `slot_wait` (budget-capped); no slot → nothing starts, returns False.
+
+    `started` (2026-12-24): a list the caller hands in, told "started" when THIS call started the job's thread (a
+    slot was held), "busy" when no slot was free (nothing started), "inflight" when the key was already running
+    (nothing new started). The return value cannot say it: with `deadline` 0 a job that started is still running,
+    so it reads False exactly like one that never started."""
     with _inflight_lock:
         ev = _inflight.get(key)
         mine = ev is None
@@ -8333,6 +8340,8 @@ def _bounded_job(key: str, fn, deadline: float, sem=None, slot_wait: float = 0.0
             with _inflight_lock:
                 _inflight.pop(key, None)
             ev.set()
+            if started is not None:
+                started.append("busy")
             return False
 
         def _run():
@@ -8355,6 +8364,10 @@ def _bounded_job(key: str, fn, deadline: float, sem=None, slot_wait: float = 0.0
                 _inflight.pop(key, None)
             ev.set()
             return False
+        if started is not None:
+            started.append("started")
+    elif started is not None:
+        started.append("inflight")
     return ev.wait(timeout=_bounded_wait(deadline))
 
 
@@ -8867,24 +8880,45 @@ def kick_history_deep_warm(ticker: str, tf: str) -> bool:
     ⛔⛔ (review of #3053, M1) THE MARKER IS SET ONLY ONCE A SLOT IS HELD: `kick_snapshot_warm` sets its 6 h marker
     before taking `_deepfill_sem`, so a warm dropped for want of a slot blocked the next six hours of asks (the #2962 F1
     pattern); and it warmed the DAILY alone, so W/M never converged. After the warm, the persisted proof
-    (`_record_history_complete_if_proven`). Returns whether a warm was asked for."""
+    (`_record_history_complete_if_proven`). Returns whether THIS call started a warm (`history_warm_kick` says why not)."""
+    return history_warm_kick(ticker, tf) == "started"
+
+
+def history_warm_kick(ticker: str, tf: str) -> str:
+    """`kick_history_deep_warm`, saying what happened: "started" (a slot was held: the warm runs), "busy" (no slot was
+    free: NOTHING started, ask again later), "inflight" (that warm is already running), "marked" (it ran within
+    `_DEEPFILL_TTL`), "bad" (not a D / W / M ask, or it could not be asked).
+    ⛔ (2026-12-24) ONLY "started" IS AN ASK. Until then the kick returned True whatever `_bounded_job` did with the job,
+    so a warm dropped for want of a slot (2 slots, no wait) counted as asked: build 20261224T0754Z logged "the deep
+    warm asked for 70" while the store held 3 history proofs in all."""
     tu, tfu = (ticker or "").strip().upper(), (tf or "D").upper()
     if not tu or tfu not in ("D", "W", "M"):
-        return False
+        return "bad"
     marker = f"histwarm_{tu}_{tfu}"
     if cache.get(marker) is not None:
-        return False
+        return "marked"
 
     def _warm(_t=tu, _tf=tfu, _m=marker):
         cache.set(_m, 1, ttl=_DEEPFILL_TTL)          # the slot is held: from here the warm runs
         with _provider_fault_scope.scope() as sc:
             written = warm_ticker_deep(_t, _tf)
         _record_history_complete_if_proven(_t, _tf, written, clean=sc.clean)
+    said: list = []
     try:
-        _bounded_job(f"histwarm::{tu}::{tfu}", _warm, 0.0, sem=_deepfill_sem, slot_wait=0.0)
+        _bounded_job(_history_warm_key(tu, tfu), _warm, 0.0, sem=_deepfill_sem, slot_wait=0.0, started=said)
     except Exception:                      # noqa: BLE001
-        return False
-    return True
+        return "bad"
+    return said[0] if said else "bad"
+
+
+def _history_warm_key(tu: str, tfu: str) -> str:
+    return f"histwarm::{tu}::{tfu}"
+
+
+def history_warm_running(ticker: str, tf: str) -> bool:
+    """Is the history warm of (ticker, tf) running now (its `_bounded_job` key in flight)?"""
+    with _inflight_lock:
+        return _history_warm_key((ticker or "").strip().upper(), (tf or "D").upper()) in _inflight
 
 
 def warm_ticker_deep(ticker: str, tf: str) -> int:
@@ -9776,9 +9810,16 @@ def warm_bars_async(tickers: list[str], tf: str = "D", bars: int = 8000) -> None
     thread pool and returns immediately. Errors are silenced (best-effort).
 
     Caller should pass a SHORT list (≤30) to avoid swamping the upstream API.
+
+    Only tickers THIS pod serves are warmed (as `warm_universe`). ⚰️ Every movers, earnings, themes, leadership and
+    watchlist answer kept building 8,000 daily bars per name on web long after bars-api served every chart: nobody
+    read them, and these threads were in 32 of the 56 loop stalls captured on 2026-12-24.
     """
     if not tickers:
         return
+    # The router itself, not its `bars_routed` wrapper: bars-api can run this function, and the wrapper would add a
+    # file to what it runs and watches (`railway.bars.json`, tests/test_bars_api_closure.py).
+    from api.routers import bars as bars_router
 
     def _warm_one(t: str) -> None:
         set_background_caller(True)       # warm share of the D/W/M pool (N1)
@@ -9794,6 +9835,8 @@ def warm_bars_async(tickers: list[str], tf: str = "D", bars: int = 8000) -> None
         if not t or t in seen:
             continue
         seen.add(t)
+        if not bars_router._served_here(t):
+            continue
         try:
             _bars_warm_pool.submit(_warm_one, t)
         except RuntimeError:

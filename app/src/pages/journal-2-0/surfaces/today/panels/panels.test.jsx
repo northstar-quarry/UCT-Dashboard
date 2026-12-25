@@ -242,9 +242,9 @@ describe('ChecklistTodayPanel', () => {
   })
 
   // P4a final review m4 (changed from "says the pick-an-account line and reads nothing"): day notes are keyed on
-  // the member and the date, not on an account, and the day page shows the same checklist on All Accounts. So
+  // the member and the date, not on an account, and the day page shows the same checklist on All accounts. So
   // does Today: it reads the day with no account id, on the closed basis, and a tick writes the day's rules.
-  it('on All Accounts it shows today\'s checklist, read with no account id, and a tick writes the rules', async () => {
+  it('on All accounts it shows today\'s checklist, read with no account id, and a tick writes the rules', async () => {
     stubFetch([
       [(u, m) => m === 'GET' && u.startsWith(DAY_URL), () => json(DAY)],
       [(u, m) => m === 'PUT', () => json({ ...DAY.notes })],

@@ -29,9 +29,10 @@
   background: var(--bg-hover);
 }
 .tabActive {
-  border-color: var(--ut-gold);
-  background: rgba(220, 187, 94, 0.1);
-  color: var(--ut-gold);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  color: var(--text-bright);
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 
 .detail {

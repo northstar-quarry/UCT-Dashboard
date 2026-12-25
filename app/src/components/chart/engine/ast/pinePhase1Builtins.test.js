@@ -117,10 +117,10 @@ const asNull = (col) => Array.from(col, (x) => (Number.isFinite(x) ? x : null))
 
 describe('⭐ ta.alma — VENDOR (vw-alma-spy-1d-2026-09-27, 8,472 bars from the listing)', () => {
   const cap = readJson('tests/fixtures/vendor/vw-alma-spy-1d-2026-09-27.json')
-  // The capture's own rows, less A02 (`floor = true`, which this engine refuses
-  // by name — see the last case). Titles are the capture's own.
+  // The capture's own rows, their titles too. (⚰️ Until engine 150 A02, `floor = true`, was refused by name.)
   const source = V6([
     'plot(ta.alma(close, 9, 0.85, 6), "A01_alma_close_9_085_6")',
+    'plot(ta.alma(close, 9, 0.85, 6, true), "A02_alma_floor_true")',
     'plot(na(ta.alma(close, 9, 0.85, 6)) ? -1 : bar_index, "A03_first_nonNA_bar")',
     'plot(ta.alma(close, 9, 0.99, 6) - close, "A04_offset099_minus_close_NEAR0")',
     'holed = bar_index % 50 == 25 ? na : close',
@@ -144,10 +144,10 @@ describe('⭐ ta.alma — VENDOR (vw-alma-spy-1d-2026-09-27, 8,472 bars from the
     expect(agree(ours.A05_alma_over_series_with_na, vendorColumn(cap, 'A05_alma_over_series_with_na')))
       .toBeGreaterThan(6900)
   })
-  it('floor = true is refused by name; floor = false is the four-argument call exactly', () => {
-    const r = refusalOf(V6('plot(ta.alma(close, 9, 0.85, 6, true))'))
-    expect(r && r.guard).toBe('pine:arity')
-    expect(String(r.message)).toMatch(/floor = true/)
+  it('⭐ ENGINE 150 A02 — floor = true rounds the centre down, on every bar; floor = false is the four-argument call exactly', () => {
+    expect(agree(ours.A02_alma_floor_true, vendorColumn(cap, 'A02_alma_floor_true'))).toBe(8464)
+    // (the two centres are different lines, so the row above proves something)
+    expect(Math.abs(ours.A02_alma_floor_true[8000] - ours.A01_alma_close_9_085_6[8000])).toBeGreaterThan(0.01)
     expect(treeOf(V6('plot(ta.alma(close, 9, 0.85, 6, false))')).formula).toBe('alma(close, 9, 0.85, 6)')
   })
 })

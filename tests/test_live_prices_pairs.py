@@ -64,6 +64,14 @@ def test_a_pairs_only_list_answers_without_massive(pairs):
     assert r["DOGEUSD"]["price"] == 0.123457     # six significant digits below a dollar
 
 
+def test_a_coin_from_one_to_ten_dollars_keeps_the_four_decimals_its_row_is_written_with(pairs):
+    state, asked = pairs
+    state["DOGEUSD"] = {**state["DOGEUSD"], "price": 2.14364, "prev_close": 9.99996}
+    row = lp.get_live_prices("DOGEUSD")["DOGEUSD"]
+    assert row["price"] == 2.1436                # rounded to cents, the list wrote "2.1400"
+    assert row["prev_close"] == 10.0
+
+
 def test_a_pair_with_no_price_yet_is_absent_not_a_503(pairs):
     state, asked = pairs
     r = lp.get_live_prices("WARMUSD")

@@ -107,6 +107,7 @@ def compare(new_db: str, old_db: str, allowed: dict | None = None, allowed_ciks:
     }
     passed = not rem_bad and not f2 and not sr
     return {"pass": passed, "authority_latest_session": upto, "categories": cats,
+            "failing_ciks": sorted({int(r[0]) for r in rem_bad + f2} | {int(x["cik"]) for x in sr}),
             "failing": [k for k, v in (("VALUE_REMOVED", rem_bad), ("VALUE_MOVED>=2x", f2), ("SPLIT_INTERPRETATION_CHANGED", sr)) if v]}
 
 

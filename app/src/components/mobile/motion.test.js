@@ -60,6 +60,19 @@ test('a bottom sheet leaves as a copy that slides down while the scrim fades', (
   expect(anims[1].keyframes).toEqual({ backgroundColor: 'transparent' })
 })
 
+test('the copy never takes a chosen radio circle away from the real sheet', () => {
+  const backdrop = mountSheet()
+  backdrop.firstElementChild.insertAdjacentHTML('beforeend', '<input type="radio" name="fmt" value="a"><input type="radio" name="fmt" value="b">')
+  const [a, b] = backdrop.querySelectorAll('input')
+  a.checked = true
+  sheetExit(backdrop, {})
+  const [copy] = copies()
+  // jsdom does not play the group rule a browser does on insert, so the cause itself is pinned: no shared name.
+  expect(copy.querySelector('input[name]')).toBeNull()
+  expect([a.checked, b.checked]).toEqual([true, false])
+  expect([...copy.querySelectorAll('input')].map((el) => el.checked)).toEqual([true, false]) // and it still looks chosen
+})
+
 test('a modal leaves the way it came in: fade and a slight scale', () => {
   sheetExit(mountSheet('modal'), {})
   expect(anims[0].keyframes).toEqual({ opacity: 0, transform: 'scale(0.97)' })

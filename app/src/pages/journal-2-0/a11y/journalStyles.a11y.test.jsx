@@ -2,7 +2,7 @@
 //
 // Notebook P1 lane C: the Journal styles manager through the axe harness, in the three states a member
 // sees: the list, the editor open on a style (blocks, outline picker, property defaults, live preview),
-// and the Research Type offer. Each recipe proves its state rendered before axe runs. The Settings card
+// and the Research type offer. Each recipe proves its state rendered before axe runs. The Settings card
 // has its own recipe. (The New-note kind picker is lane D's and registers its own surface.)
 import { describe, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
@@ -70,7 +70,7 @@ describe('journal styles surfaces (P1, lane C)', () => {
   axeSurface('styles-manager-offer', async () => {
     installFetch(ROUTES(OFFER))
     render(<Providers><StylesManager open onClose={() => {}} /></Providers>)
-    await screen.findByText('You have 7 notes with a Research Type. Set their Note type to match?')
+    await screen.findByText('You have 7 notes with a Research type. Set their Note type to match?')
     screen.getByRole('button', { name: 'Set note types' })
   })
 

@@ -90,7 +90,7 @@ export default function TradeReviewCard({ review, isLoading, onFeedback, onRegen
         display: 'flex', justifyContent: 'space-between', alignItems: 'center',
         gap: 10, marginBottom: 6, paddingBottom: 6, borderBottom: '1px solid var(--border)',
       }}>
-        <div style={{ fontSize: 10, color: 'var(--ut-gold, #c9a84c)' }}>
+        <div style={{ fontSize: 11, color: 'var(--text-bright)' }}>
           <UIcon name="compass" size={11} style={{ verticalAlign: '-2px', marginRight: 4 }} />Compass review
           {review.created_at && (
             <span style={{ color: 'var(--text-muted)', marginLeft: 6 }}>
@@ -118,8 +118,8 @@ export default function TradeReviewCard({ review, isLoading, onFeedback, onRegen
 
 function cardStyle() {
   return {
-    background: 'rgba(201,168,76,0.05)',
-    border: '1px solid rgba(201,168,76,0.3)',
+    background: 'var(--bg-elevated)',
+    border: '1px solid var(--border)',
     borderRadius: 8,
     padding: '10px 14px',
     margin: '8px 0',

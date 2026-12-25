@@ -33,14 +33,14 @@ export default function SetupStatsPanel({ stats, isAPlus = false }) {
       style={{ margin: '6px 0 4px', fontSize: 12 }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
-        <strong style={{ color: 'var(--ut-gold, #c9a84c)' }}>Your record on {setup}</strong>
+        <strong style={{ color: 'var(--text-bright)' }}>Your record on {setup}</strong>
         {isAPlus && (
           <span
             style={{
               padding: '0 6px',
               fontSize: 10, fontWeight: 700, letterSpacing: 0.5,
-              color: 'var(--ut-gold, #c9a84c)',
-              border: '1px solid var(--ut-gold, #c9a84c)',
+              color: 'var(--text-bright)',
+              border: '1px solid var(--border-accent)',
               borderRadius: 4,
             }}
           >

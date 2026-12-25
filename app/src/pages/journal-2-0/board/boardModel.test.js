@@ -318,6 +318,17 @@ describe('a board for a part of the trading day', () => {
   })
 })
 
+describe('stripMore: which ends of the tab strip hide a tab', () => {
+  it('says left, right, both or neither, and lets a part of a pixel pass', async () => {
+    const { stripMore } = await import('./boardModel')
+    expect(stripMore(0, 600, 600)).toBe('')
+    expect(stripMore(0.5, 600, 601)).toBe('')
+    expect(stripMore(0, 600, 700)).toBe('right')
+    expect(stripMore(50, 600, 700)).toBe('both')
+    expect(stripMore(100, 600, 700)).toBe('left')
+  })
+})
+
 describe('stripScroll: the open board\'s tab stays in view', () => {
   it('leaves the strip alone when the tab already shows', async () => {
     const { stripScroll } = await import('./boardModel')

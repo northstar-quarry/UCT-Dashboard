@@ -275,7 +275,7 @@
   margin-left: 8px;
   font-size: 11px;
   font-weight: 600;
-  color: var(--accent, #dcbb5e);
+  color: var(--text-bright);
   border: 1px solid var(--border, #2a2a2e);
   border-radius: var(--radius-pill);
   padding: 1px 8px;
@@ -283,6 +283,12 @@
 
 /* ── Inside a Journal board widget (UCT Signature): a label on a row is a quiet grey chip, never a gold outline.
    The page itself is unchanged. ── */
+/* A result is a word: the colours belong to the signed figures beside it. */
+:global([data-jboard-part]) :is(.badgeWin, .badgeLoss, .badgeBe) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  border-color: transparent;
+  color: var(--text);
+}
 :global([data-jboard-part]) .unplannedChip {
   border-color: #383b41;
   color: #a9a59b;

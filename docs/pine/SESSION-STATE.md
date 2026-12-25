@@ -13,6 +13,12 @@ as dark until 2026-12-09; it now counts `coverage_map.member_served` as `clean` 
 as `cleanHostOnly` (`tools/pine_coverage/census_full.py assemble`). The flag ledger is a record, never the
 authority: read `railway variables` before any decision that depends on a stage.
 
+## 2026-12-24 — TradingView changed `ta.highest` / `ta.lowest` in an arm
+
+`hist-check-408` and `-409` (NYSE:RDDT 1D, 2026-12-24): called in an arm of `?:`, an `if` or after `and`, they look over the last n RUNS of
+the call. The captures of 2026-10 looked over the last n BARS. The engine follows the new reading (engine 149), so a capture from before
+that reads such a call (`heat-map-seasons`) differs until it is taken again.
+
 ## READ THIS FIRST — current state as of 2026-11-11 (origin/master `22836e479c`)
 
 > This block is the current page. Everything below it is HISTORY (the 2026-11-08 block, the

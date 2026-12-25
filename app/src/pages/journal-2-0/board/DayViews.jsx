@@ -1,7 +1,7 @@
 // Two ways the board draws a result split by day (or month), over the SAME engine payload a bar view gets:
 // upright columns around a zero line, and a calendar heat map. Every mark is a drill door with the keyboard the
 // Notebook's views have (cellGroup). Gain and loss are never colour alone: a column points up or down, and a
-// losing day's cell is hatched.
+// losing day's cell carries a minus.
 import { useState } from 'react'
 import { tableModelOf, measuresOf, cellSpeech, periodText, spansYears } from '../components/notebook/widgets/builtViews/builtModel'
 import { useCellGroup, drillFor } from '../components/notebook/widgets/builtViews/cellGroup'
@@ -113,8 +113,8 @@ export function MonthHeatView({ params, onDrill }) {
           <span className={s.colsAt} data-testid="heat-readout">{`${at.weekday}, ${periodText(at.day, years)}`}{' '}<b data-dir={at.dir}>{at.text}</b></span>
         ) : (
           <span className={s.heatKey} data-testid="heat-key">
-            Smaller{[1, 2, 3, 4].map(k => <i key={k} className={s.heatCell} data-step={k} data-dir="up" />)}larger
-            <i className={s.heatCell} data-step="3" data-dir="down" />a losing day
+            Loss{[4, 3, 2, 1].map(k => <i key={`d${k}`} className={s.heatCell} data-step={k} data-dir="down" />)}
+            {[1, 2, 3, 4].map(k => <i key={`u${k}`} className={s.heatCell} data-step={k} data-dir="up" />)}Gain
           </span>
         )}
       </div>

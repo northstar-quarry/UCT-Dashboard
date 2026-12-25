@@ -80,9 +80,9 @@
   text-underline-offset: 3px;
 }
 .caseBtnOn {
-  background: var(--bg-hover);
-  color: var(--ut-gold);
-  box-shadow: inset 0 0 0 1px var(--ut-gold);
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  color: var(--text-bright);
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 .textBtn {
   flex: 0 0 auto;
@@ -94,7 +94,7 @@
   padding: 3px 8px;
   cursor: pointer;
 }
-.textBtn:hover:not(:disabled) { border-color: var(--ut-gold); }
+.textBtn:hover:not(:disabled) { border-color: var(--border-accent); }
 .textBtn:disabled { opacity: 0.4; cursor: default; }
 
 /* Touch-target sizing at the codebase's TOUCH tier (<=1024px, NOT <=640px --

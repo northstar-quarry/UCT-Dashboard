@@ -1,106 +1,80 @@
-.wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
+/* Monday to Sunday, all seven on the screen at every size: the weekend's two columns are narrow unless something was
+   traded in one. */
 .row {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) repeat(2, minmax(44px, 0.36fr));
+  gap: 6px;
 }
+.row[data-weekends] { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 
 .dayCard {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  min-height: 220px;
-  padding: 12px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  min-width: 0;
+  min-height: 200px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text) 5%, transparent);
+  border-radius: 8px;
   color: var(--text-bright);
   font-family: var(--font-sans);
 }
-
-.today {
-  border: 2px solid var(--ut-gold);
-}
+.dayCard:hover { border-color: color-mix(in srgb, var(--text) 18%, transparent); }
+.dayCard.today { border-color: color-mix(in srgb, var(--text) 26%, transparent); }
 
 .headBtn {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  justify-content: space-between;
-  background: transparent;
+  gap: 2px 6px;
+  background: none;
   border: none;
   color: inherit;
   padding: 0;
   cursor: pointer;
   text-align: left;
+  font: inherit;
 }
+/* the whole card opens the day */
+.headBtn::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.headBtn:focus-visible { outline: none; }
+.headBtn:focus-visible::after { box-shadow: 0 0 0 2px color-mix(in srgb, var(--text) 50%, transparent); }
 
-.headBtn:hover .dayNum {
-  color: var(--ut-gold);
-}
+.dowLabel { font-size: 12px; color: var(--text-muted); font-weight: 500; }
+.dayNum { font-size: 13px; font-weight: 600; color: var(--text-bright); font-variant-numeric: tabular-nums; }
+/* today, the calendar's "you are here": a short gold line under its number, as in the month (DayCell.module.css) */
+.today .dayNum { box-shadow: 0 2px 0 var(--ut-gold); }
+.notesBadge { margin-left: auto; display: inline-flex; align-self: center; color: var(--text-muted); }
 
-.dowLabel {
-  font-size: 10px;
-  color: var(--text-muted);
-  font-weight: 600;
-}
+.summary { display: flex; flex-direction: column; gap: 3px; margin-top: auto; }
+.pnl { font-size: 17px; font-weight: 700; color: var(--text-heading); font-variant-numeric: tabular-nums; }
+.subtle,
+.count { display: flex; flex-wrap: wrap; gap: 0 6px; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.subtle > *,
+.count > * { white-space: nowrap; }
+.empty { margin-top: auto; font-size: 12px; color: var(--text-muted); }
 
-.dayNum {
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--text-heading);
-  font-family: var(--font-mono);
-}
-
-.notesBadge {
-  font-size: 12px;
-}
-
-.summary {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  align-items: center;
-  margin-top: auto;
-}
-
-.pnl {
-  font-family: var(--font-mono);
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--text-heading);
-  font-variant-numeric: tabular-nums;
-}
-
-.subtle {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-
-.count {
-  font-size: 10px;
-  color: var(--text-muted);
-  margin-top: 4px;
-}
-
-.empty {
-  margin: auto;
-  font-size: 11px;
-  color: var(--text); font-weight: 500;
-  font-style: italic;
-}
+.row[data-narrow] .dayCard { padding: 8px; }
+.row[data-narrow] .headBtn { column-gap: 4px; }
+.row[data-narrow] .notesBadge { position: absolute; top: 10px; right: 6px; }
+.row[data-narrow] .pnl { font-size: 14px; }
+.row[data-narrow] :is(.subtle, .count) { font-size: 11.5px; }
 
 @media (max-width: 1024px) {
-  .row {
-    grid-template-columns: repeat(7, minmax(100px, 1fr));
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-  }
   .dayCard { min-height: 160px; }
+}
+/* On a phone a day is a row: its name on the left, what it made on the right. */
+@media (max-width: 640px) {
+  .row,
+  .row[data-weekends] { grid-template-columns: minmax(0, 1fr); }
+  .dayCard,
+  .row[data-narrow] .dayCard { flex-direction: row; align-items: center; min-height: 46px; padding: 8px 12px; }
+  .notesBadge,
+  .row[data-narrow] .notesBadge { position: static; margin-left: 4px; }
+  .summary { flex: 1; flex-direction: row; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 2px 10px; margin: 0; }
+  .pnl { order: 2; font-size: 14px; }
+  .count { display: none; }
+  .empty { margin: 0 0 0 auto; }
 }

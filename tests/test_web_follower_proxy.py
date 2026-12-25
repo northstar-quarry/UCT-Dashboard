@@ -79,6 +79,11 @@ def _leader_app() -> FastAPI:
 def _follower_app() -> FastAPI:
     app = FastAPI()
 
+    @app.post("/api/echo/ask")
+    async def ask(request: Request):
+        said = (await request.body()).decode()
+        return wfp.hand_off_response() if said.startswith("not mine") else {"who": "follower", "body": said}
+
     @app.api_route("/api/listed/{sym}", methods=["GET", "POST"])
     async def listed(sym: str):
         return {"who": "follower", "sym": sym}
@@ -114,6 +119,7 @@ async def pair(monkeypatch):
     monkeypatch.setattr(web_roles, "LEADER_PORT", lport)
     monkeypatch.setattr(web_roles, "_role", "follower")
     monkeypatch.setattr(wfp, "FOLLOWER_ROUTES", {"/api/listed/{sym}": "test: a route the follower answers"})
+    monkeypatch.setattr(wfp, "READ_POSTS", {"/api/echo/ask": "test: a POST that only reads"})
     wfp._template_cached.cache_clear()
     leader, lt = await _serve(_leader_app(), lport)
     follower, ft = await _serve(_follower_app(), fport)
@@ -253,3 +259,55 @@ def test_every_allowlisted_entry_is_a_get_route_of_the_real_app_with_a_reason():
     assert wfp._template_of(app, "GET", "/api/ticker-tags") == "/api/ticker-tags"
     assert wfp._template_of(app, "GET", "/api/barspack/2026-11-27/hot") == "/api/barspack/{date}/hot"
     assert not wfp.follower_serves(app, "GET", "/api/no-such-route-anywhere")
+
+
+async def _ask(pair, body, **kw):
+    async with httpx.AsyncClient(timeout=10) as c:
+        return await c.post(pair["base"] + "/api/echo/ask", content=body, **kw)
+
+
+async def test_a_post_that_only_reads_is_answered_by_the_follower(pair):
+    r = await _ask(pair, "x" * 5000)
+    assert r.json() == {"who": "follower", "body": "x" * 5000}
+    assert r.headers["x-web-served-by"].startswith("follower-")
+
+
+async def test_a_read_post_the_follower_cannot_answer_reaches_the_leader_whole(pair):
+    said = "not mine " + "y" * 5000
+    r = await asyncio.wait_for(_ask(pair, said, headers={"content-type": "application/json"}), 10)
+    got = r.json()
+    assert (got["who"], got["method"], got["body"]) == ("leader", "POST", said)
+    sent = dict(got["headers"])
+    assert sent["content-type"] == "application/json" and sent["x-web-handed"] == "1"
+    assert wfp.HAND_OFF_HEADER.decode() not in r.headers
+
+
+async def test_a_body_too_big_to_keep_goes_straight_on_whole(pair, monkeypatch):
+    monkeypatch.setattr(wfp, "READ_POST_MAX_BODY", 1000)
+
+    async def parts():
+        for _ in range(20):
+            yield b"z" * 500
+            await asyncio.sleep(0.005)
+    r = await asyncio.wait_for(_ask(pair, parts()), 10)
+    assert r.json()["who"] == "leader" and r.json()["body"] == "z" * 10000
+
+
+async def test_a_read_post_waits_for_a_maintenance_window_like_the_rest(pair, monkeypatch):
+    monkeypatch.setattr(web_roles, "maintenance_on", lambda *a: True)
+    assert (await _ask(pair, "hello")).json()["who"] == "leader"
+
+
+def test_every_read_post_is_a_post_route_of_the_real_app_with_a_reason():
+    from api.main import app
+    from starlette.routing import Route
+    posts = {r.path for r in app.routes if isinstance(r, Route) and "POST" in (r.methods or ())}
+    wfp._template_cached.cache_clear()
+    for template, reason in wfp.READ_POSTS.items():
+        assert template in posts, f"{template} is not a POST route of api.main:app"
+        assert len(reason.strip()) >= 40, f"{template}: name what the handler reads and why a follower can answer it"
+        assert wfp.follower_serves(app, "POST", template)
+    # a GET entry lets no write through, and a write beside a read stays the leader's
+    assert wfp.follower_serves(app, "GET", "/api/screener/saved-screens")
+    assert not wfp.follower_serves(app, "POST", "/api/screener/saved-screens")
+    assert not wfp.follower_serves(app, "PUT", "/api/screener/scan")

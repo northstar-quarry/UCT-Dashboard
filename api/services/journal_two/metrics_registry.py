@@ -756,28 +756,28 @@ METRICS: dict[str, MetricDef] = {m.key: m for m in [
     MetricDef("payoff_kelly", "Payoff & Kelly",
               "Average win vs average loss, and the position-sizing fraction "
               "your actual edge implies.", "risk", _payoff_kelly),
-    MetricDef("time_intel", "Time Intelligence",
+    MetricDef("time_intel", "Time of day and week",
               "Performance by hour of day, weekday, and hold-time bucket.",
               "timing", _time_intel),
-    MetricDef("risk_per_trade", "Risk per Trade",
+    MetricDef("risk_per_trade", "Risk per trade",
               "Distribution of dollars actually risked per trade (stop "
               "distance, or True-R-implied for stop-less broker trades).",
               "risk", _risk_per_trade),
-    MetricDef("period_compare", "Period Comparison",
+    MetricDef("period_compare", "Period comparison",
               "This month/quarter/YTD vs the previous — net P&L, win rate, "
               "trades, avg R.", "progress", _period_compare),
-    MetricDef("fees_drag", "Fees Drag",
+    MetricDef("fees_drag", "Fees drag",
               "What commissions and fees actually cost your edge.",
               "costs", _fees_drag),
-    MetricDef("size_buckets", "Performance by Size",
+    MetricDef("size_buckets", "Performance by size",
               "Win rate and P&L by position-size quartile — are your big "
               "bets better or worse than your small ones?", "risk",
               _size_buckets),
-    MetricDef("monte_carlo", "Monte Carlo Projection",
+    MetricDef("monte_carlo", "Monte Carlo projection",
               "1,000 bootstrap paths of your next 100 trades from your own "
               "P&L distribution — terminal range, drawdown odds.",
               "risk", _monte_carlo),
-    MetricDef("dividends", "Dividends & Interest",
+    MetricDef("dividends", "Dividends and interest",
               "Income the broker paid you — dividends by month and symbol, "
               "plus interest.", "income", _dividends),
 ]}

@@ -79,8 +79,10 @@ def evaluate(build: str, reports: str, adjudication: str | None = None) -> dict:
         return any(a["ticker"] == o["ticker"] and int(a["cik"]) == int(o["cik"]) and a.get("disposition") == "CORRECT"
                    and sorted([list(x) for x in a["state"]]) == st for a in gb)
     v1i = [o["ticker"] for o in ms["outliers"] if o["class"] == "RECENT_V1_INTRODUCED" and not _adjudicated(o)]
+    v1c = sorted({int(o["cik"]) for o in ms["outliers"] if o["class"] == "RECENT_V1_INTRODUCED" and o.get("cik") is not None
+                  and not _adjudicated(o)})
     adj_b = [o["ticker"] for o in ms["outliers"] if o["class"] == "RECENT_V1_INTRODUCED" and _adjudicated(o)]
-    gate("B", not v1i, {"recent_v1_introduced": v1i[:20], "adjudicated_correct": adj_b, "outliers_by_class": ms["by_class"]},
+    gate("B", not v1i, {"recent_v1_introduced": v1i[:20], "ciks": v1c, "adjudicated_correct": adj_b, "outliers_by_class": ms["by_class"]},
          "V1-introduced current >= 10x = 0 (an outlier passes only through an evidence-bound CORRECT adjudication)")
     cover = {}
     for c in hc:
@@ -106,7 +108,8 @@ def evaluate(build: str, reports: str, adjudication: str | None = None) -> dict:
             if not any(lo <= b["start"] and b["end"] <= hi and disp not in (None, "UNKNOWN_BUT_VALUED")
                        for lo, hi, disp in cover.get(t, [])):
                 unadj.append({"ticker": t, **b})
-    gate("C", not unadj, {"unadjudicated_blocks": unadj[:20], "n": len(unadj), "adjudicated_correct": adj_c},
+    gate("C", not unadj, {"unadjudicated_blocks": unadj[:20], "n": len(unadj), "tickers": sorted({b["ticker"] for b in unadj}),
+                             "adjudicated_correct": adj_c},
          "every UNDECIDED / MIXED / V1_JUMPS >= 10x block lies inside an adjudicated case")
     an = ua["anomalies"]
     gate("D", fc["lookahead_state_runs_before_known_from"] == 0 and fc["observations_known_before_public"] == 0

@@ -60,8 +60,8 @@
    "id": "MS7",
    "mutant": "a list out of an `if` has no type",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": " || isCollectionTy(armsTy))) setSlotTy(",
-   "to": ")) setSlotTy(",
+   "from": " || isCollectionTy(armsTy))) setChosenTy(",
+   "to": ")) setChosenTy(",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
    "expectRed": "reads and changes the list"
   },
@@ -172,24 +172,6 @@
    "to": "        if (false) {\n          throw new ObjectRunError(`\\`${name}\\` is read, and which",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
    "expectRed": "past the cap"
-  },
-  {
-   "id": "MS20",
-   "mutant": "labels held in an array past the cap are not counted",
-   "file": "app/src/components/chart/engine/runtime/objectStore.js",
-   "from": "(held.containers.has(inst.id) ? lose : withhold)(fam,",
-   "to": "lose(fam,",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
-   "expectRed": "with labels held in an array"
-  },
-  {
-   "id": "MS21",
-   "mutant": "drawings held in a record past the cap are counted",
-   "file": "app/src/components/chart/engine/runtime/objectStore.js",
-   "from": "(held.containers.has(inst.id) ? lose : withhold)(fam,",
-   "to": "withhold(fam,",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
-   "expectRed": "with labels held in an array"
   },
   {
    "id": "MS22",

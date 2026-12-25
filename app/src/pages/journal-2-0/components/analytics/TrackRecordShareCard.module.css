@@ -37,10 +37,10 @@
 .primaryBtn {
   align-self: flex-start;
   padding: 8px 18px;
-  border: 1px solid #dcbb5e;
+  border: 1px solid transparent;
   border-radius: var(--radius-lg);
-  background: rgba(220, 187, 94, 0.1);
-  color: var(--accent);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text-bright);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -59,7 +59,7 @@
   align-items: center;
 }
 
-.btn:hover { border-color: #dcbb5e; color: var(--accent); }
+.btn:hover { border-color: var(--border-accent); color: var(--text-bright); }
 .btn:disabled, .primaryBtn:disabled, .dangerBtn:disabled { opacity: 0.5; cursor: default; }
 
 .dangerBtn {

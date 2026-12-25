@@ -48,6 +48,14 @@ describe('a pair\'s forming candle is painted from the store', () => {
       expect(src).toMatch(new RegExp(`const ${f} = _sessionActive && `))
     }
   })
+  it('the resting legend reads the volume of the bar it reads the prices of (2026-12-24: 4.6M beside an axis at 7.37M)', () => {
+    const at = src.indexOf('const computeLatestCrosshair')
+    const fn = src.slice(at, at + 6000)
+    expect(at).toBeGreaterThan(0)
+    expect(fn).toMatch(/let c = last\.c, vol = last\.v\n/)
+    expect(fn).toMatch(/o = lb\.open; h = lb\.high; l = lb\.low; c = lb\.close\n\s+if \(!LEGACY_LIVE && lb\.volume > 0\) vol = lb\.volume/)
+    expect(fn.split('vol = last.v').length).toBe(2)
+  })
   it('CONTROL: a stock keeps its gates (the SSE subscription still follows liveUpdates alone)', () => {
     expect(src).toMatch(/useChartRealtimePrices\(liveUpdates && sym \? \[sym\] : \[\]/)
   })

@@ -13,6 +13,7 @@ import { inkStyle, lookStyle } from '../widgetLook'
 import { typeName } from '../widgetTypes'
 import shared from '../Widgets.module.css'
 import WidgetSettings from '../WidgetSettings'
+import { lastClose } from './fields'
 import PickOne from './PickOne'
 import { useAbout } from './useList'
 import css from './Analysis.module.css'
@@ -29,7 +30,7 @@ export function Picture({ about, got, box, size, notes, legend, always = false, 
   const failed = error && (!a || late)
   const ready = a && !failed && size !== null
   const some = ready && a.n !== 0 // past days have no such number
-  const said = some && notes ? notes(a, asked).filter(Boolean) : []
+  const said = some ? [lastClose(a, about.fields, [asked?.field, ...(asked?.fields || [])])?.text, ...(notes?.(a, asked) || [])].filter(Boolean) : []
   const key = some ? legend?.(a, asked) : null
   return (
     <>
@@ -68,7 +69,9 @@ export default function Frame({ type, id, color, opts = null, onOptsChange, cont
     </div>
   )
   let body
-  if (!own && !list) {
+  if (!own && !list && about.unopened) {
+    body = <Say text="This draws the list of a Results widget. The one on this color is in a tab that has not been opened yet: open that tab once." />
+  } else if (!own && !list) {
     body = <Say text="This draws the list of a Results widget. There is none on this color yet." button="Add a Results widget" onClick={about.addList} />
   } else if (day) {
     body = <Say text={`${name} is showing ${fmtDay(day)}. This draws today's list.`} button="Back to today" onClick={() => list.acts.day(null)} />

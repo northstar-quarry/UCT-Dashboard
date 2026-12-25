@@ -25,7 +25,7 @@ const BARS = Array.from({ length: N }, (_, i) => {
 })
 const SERIES = ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(BARS.map((b) => b[k])))
 const RUN = { objectsInRun: true, pane: true, symbolAtBind: true, realtimeLedger: true, plotColours: true }
-const build = (src, version = 6) => buildRuntimeIr(`//@version=${version}\nindicator("t")\n${src}`, { bars: BARS, inputs: {}, ...RUN })
+const build = (src, version = 6, more = {}) => buildRuntimeIr(`//@version=${version}\nindicator("t")\n${src}`, { bars: BARS, inputs: {}, ...RUN, ...more })
 function run(src, version = 6) {
   const built = build(src, version)
   if (!built.ok) throw new Error(`refused: ${built.refusal.guard}: ${built.refusal.message}`)
@@ -242,7 +242,7 @@ describe('spellings community scripts use', () => {
     for (const z of ['ny', 'ex']) expect(last(pick(z)), z).toEqual(last(src('ny')))
     // written in the call, and taking the exchange's own zone: settled, so the script builds
     const inline = src('ex').replace('str.tostring(z)', 'z == tz.ex ? syminfo.timezone : str.tostring(z)')
-    expect(why(inline)).toBeNull()
+    expect(build(inline, 6, { symbol: { ticker: 'RDDT', exchange: 'NYSE' } }).ok).toBe(true)
   })
   it('a write after a comma on the line is a write', () => {
     expect(last('q = array.new<float>()\nfloat b = 0.0\nfor i = 0 to 2\n    array.push(q, i), b += i\nplot(b + q.size())')).toEqual([6])

@@ -3,7 +3,7 @@
 .label { font-size: 11px; color: var(--text-muted); }
 .input { min-width: 140px; padding: 4px 8px; font-size: 12px; color: var(--text); background: transparent; border: 1px solid var(--field-edge); border-radius: var(--radius-sm, 6px); }
 .btn { padding: 4px 10px; font-size: 12px; font-weight: 600; color: var(--text-muted); background: transparent; border: 1px solid var(--border); border-radius: var(--radius-sm, 6px); cursor: pointer; }
-.btn:hover:not(:disabled) { color: var(--text); border-color: var(--ut-gold); }
+.btn:hover:not(:disabled) { color: var(--text); border-color: var(--border-accent); }
 .btn:disabled { opacity: 0.6; cursor: default; }
 .status { font-size: 12px; color: var(--text-muted); }
 .error { font-size: 12px; color: var(--error-ink); }

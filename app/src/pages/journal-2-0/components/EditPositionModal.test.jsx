@@ -45,13 +45,13 @@ describe('EditPositionModal', () => {
     const user = userEvent.setup()
     render(<EditPositionModal position={YSS} settings={SETTINGS} onSave={vi.fn()} onClose={vi.fn()} />)
 
-    // Before toggle: no "Breakeven Stop" label
-    expect(screen.queryByText(/^Breakeven Stop$/)).not.toBeInTheDocument()
+    // Before toggle: no "Breakeven stop" label
+    expect(screen.queryByText(/^Breakeven stop$/)).not.toBeInTheDocument()
 
     await user.click(screen.getByLabelText(/Raise stop to breakeven/))
-    expect(screen.getByText(/^Breakeven Stop$/)).toBeInTheDocument()
+    expect(screen.getByText(/^Breakeven stop$/)).toBeInTheDocument()
     // Default BE stop defaults to entryPrice (29.57)
-    const beInput = screen.getByLabelText(/Breakeven Stop/)
+    const beInput = screen.getByLabelText(/Breakeven stop/)
     expect(beInput).toHaveValue(29.57)
   })
 
