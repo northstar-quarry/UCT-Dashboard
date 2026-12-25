@@ -93,8 +93,8 @@ CAPABILITY_WORDS: Dict[str, str] = {
         "and `get`, `set`, `copy`, `transpose` and the other functions that only move cells keep it); sizes that do not "
         "fit, or a matrix that is not square where one must be; `inv` of a nearly singular matrix, `pinv` with dependent "
         "rows or columns, `pow` below 1; `eigenvalues` / `eigenvectors` of a matrix that is not symmetric, and "
-        "`eigenvectors` past 2x2; `sort` with equal keys on different rows; a matrix of a type other than float, int, "
-        "bool or string made without a value. Maps (`map.*`) are not offered to you yet: keep keys and values in two "
+        "`eigenvectors` past 2x2; `sort` with equal keys on different rows; a matrix of your own type made without a "
+        "value. Maps (`map.*`) are not offered to you yet: keep keys and values in two "
         "arrays"),
     "method-call": "method-call syntax on built-in types (`xs.push(v)`)",
     "method-def": "your own methods (`method add(Stack self, float x) => ...`, called as `s.add(x)`)",
