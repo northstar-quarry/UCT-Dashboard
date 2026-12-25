@@ -20,6 +20,13 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 
+// (R2b) a new ticker's first poll leaves after the paint (livePriceStore `_pollSoon`); R1 tests what that poll does
+// on the slow device, so its frame comes at once there (`paintAtOnce`); every other test keeps the real afterPaint
+const paintAtOnce = vi.hoisted(() => ({ on: false }))
+vi.mock('../../utils/afterPaint', async (importOriginal) => {
+  const real = await importOriginal()
+  return { ...real, afterPaint: (fn) => { if (paintAtOnce.on) { fn(); return () => false } return real.afterPaint(fn) } }
+})
 vi.mock('../../lib/realtimeCandle', () => ({ applyTick: vi.fn(), applyBarClose: vi.fn(), applyCorrection: vi.fn() }))
 const barSubs = vi.hoisted(() => [])
 vi.mock('../../lib/barsStreamManager', () => ({
@@ -198,7 +205,8 @@ describe('the REST poll and the bar price through the gate', () => {
     noteBoardInput()
     const seen = vi.fn()
     restSubscribe(seen)
-    registerTickers(['AAPL'])
+    paintAtOnce.on = true
+    try { registerTickers(['AAPL']) } finally { paintAtOnce.on = false }
     for (let i = 0; i < 12; i++) await Promise.resolve()
     expect(restSnapshot().AAPL, 'NON-VACUITY: the poll answered').toEqual({ price: 7 })
     expect(seen, 'the readers re-rendered in the poll\'s task').not.toHaveBeenCalled()

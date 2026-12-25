@@ -19,6 +19,7 @@ import { noteServerDate, monoNow, serverNow } from '../lib/serverClock'
 import { getQuotePush, whenQuotePush } from '../lib/quotePushGate'
 import { liveUiGate } from '../lib/liveUiGate'
 import { expandRatioTickers } from '../lib/ratioSymbol'
+import { afterPaint } from '../utils/afterPaint'
 // lib/quotePush.js PUSH_HEALTHY_POLL_MS, restated here because the module is lazy (one number, railed by
 // lib/quotePush.lazy.test.js against the module's own export).
 export const PUSH_HEALTHY_POLL_MS = 15000
@@ -296,7 +297,7 @@ export function registerTickers(list) {
   }
   if (_refcounts.size > 0) _startTimer()
   _pushTickers()
-  if (grew) _poll() // new ticker(s) — populate fast instead of waiting a full interval
+  if (grew) _pollSoon() // new ticker(s) — populate fast instead of waiting a full interval
   return function unregister() {
     for (const t of tickers) {
       const c = (_refcounts.get(t) || 0) - 1
@@ -390,6 +391,21 @@ export function pollNow() {
   _poll()
 }
 
+// ⚡ (2026-12-23, R2b: the slow device's typed and flipped switches) A NEW TICKER'S FIRST POLL LEAVES AFTER THE PAINT, ONCE.
+// It left in the registering effect: inside the switch's input task (the union, the chunks, the fetch wrappers and the
+// native fetch: ~1.2-1.3 ms of a 28 ms typed Enter on the slow rig), and once PER registering chart: the first poll's union
+// was taken before its siblings registered, so `_pollAgain` asked the whole union a second time after it answered. Now
+// every ticker registered in one task is asked in ONE poll, in the first slot after the frame (utils/afterPaint: at once
+// on a hidden page, never later than its MAX_WAIT_MS). Nothing drawn in that frame could have used the answer: a fetch
+// answers in a later task.
+let _soonCancel = null
+function _pollSoon() {
+  if (_soonCancel) return
+  let ran = false   // (afterPaint runs it at once on a hidden page: nothing is left waiting then)
+  const cancel = afterPaint(() => { ran = true; _soonCancel = null; _poll() })
+  if (!ran) _soonCancel = cancel
+}
+
 // Test-only reset hook.
 export function __resetForTest() {
   _refcounts.clear()
@@ -398,6 +414,7 @@ export function __resetForTest() {
   _stopTimer()
   _inflight = false
   _pollAgain = false
+  if (_soonCancel) { const c = _soonCancel; _soonCancel = null; c() }
   _onUnauthorized = null
   _unauthorizedFired = false
 }
