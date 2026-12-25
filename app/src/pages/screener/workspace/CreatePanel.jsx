@@ -18,12 +18,15 @@ import useScreenerScan from '../hooks/useScreenerScan'
 import { optionsFrom, sayWidget } from './analysis/asks'
 import { readFields } from './analysis/fields'
 import { useScreens } from './analysis/useList'
+import BoardPicture from './BoardPicture'
+import { boardFrom, boardSaid, listsOf, ontoBoard, setTo, wholeBoard, widgetsLeft } from './boardPlan'
 import { aboutPlan, afterCut, isItself, leftOf, listOptions, onList, onNamed, onlyOf, openScreen, partOf, planParts, planSpec, shownSo } from './createPlan'
 import { useBus } from './screenBus'
-import { MENU_TYPES, RESULTS, typeMeta, typeName } from './widgetTypes'
+import { MENU_TYPES, RESULTS, typeMeta, typeName, typesFor } from './widgetTypes'
 import css from './Create.module.css'
 
 const EXAMPLES = [
+  'A biotech board: the strongest stocks, a heat map, a chart and the news',
   'Top 20 semiconductors by RS, close to their highs',
   'Profitable growers reporting earnings this week',
   'Liquid stocks pulling back to a rising 21-day average on low volume',
@@ -34,16 +37,24 @@ const EXAMPLES = [
 ]
 const SAID = { [DESCRIBE_DOWN]: 'Create is not available on your account right now.', [DESCRIBE_BUSY]: 'That could not be answered just now. Try again shortly.' }
 const widgetsOf = types => types.map(type => ({ type, name: typeMeta(type).label.slice(0, 60), about: String(typeMeta(type).blurb || '').slice(0, 240) }))
-const NONE = new Set()
+const NONE = new Set(), NONE_OF_IT = []
+/** What one widget of a board plan will show, in a line; which list it is about, when the board has more than one. */
+function saysOn(w, plan, lists, has) {
+  const about = lists[w.of_list - 1]?.name, many = lists.filter(Boolean).length > 1
+  if (w.widget === RESULTS) return about || 'The first of your screens'
+  const said = sayWidget(w.widget, setTo(plan, w, lists, has) || {}, has.fields)
+  return [said || (many && about ? '' : typeMeta(w.widget).blurb), many && about].filter(Boolean).join(' · ')
+}
 const ROWS_SAID = { charts: 'As charts, a small one for each stock', list: 'As a plain list' }
 const LATER = { charts: ' The charts are there when you go back to today.', table: ' The table is there when you go back to today.' }
 /** A past day has a list of its own (PastDay.jsx): said when the plan asks for something that list does not do. */
 const ofPast = (rows, only) => (LATER[rows] || only.length ? `A past day is the whole screen, in a list of its own.${LATER[rows] || ''}` : '')
 const named = columns => columns.map(c => plainColumnLabel(c) || COLUMN_DEFS[c]?.label || c).join(', ')
 
-/** What it may change is the list in use, as the bus has it. `place`: { fits(type), newList(options), add(type, options), formula(words), done?() }.
+/** What it may change is the list in use, as the bus has it. `place`: { fits(type), newList(options), add(type, options), formula(words),
+ *  newBoard(board) and roomForBoard, done?() }. `tier`: whose boards this page has.
  *  `types`: the widgets this page can draw. `start`: words to read as it is made (a new key makes it anew). */
-export default function CreatePanel({ open, onClose, bus, door, place, types = MENU_TYPES, start = null }) {
+export default function CreatePanel({ open, onClose, bus, door, place, types = MENU_TYPES, tier = 'desktop', start = null }) {
   const list = useBus(bus, b => (open ? b.get(b.main()) : null))
   const [text, setText] = useState('')
   const [plans, setPlans] = useState([]) // the plan on show is the last; "Back" goes to the one before
@@ -59,6 +70,7 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
   const spec = useMemo(() => planSpec(plan, out), [plan, out])
   const only = useMemo(() => onlyOf(plan, out), [plan, out])
   const parts = useMemo(() => (plan?.spec ? planParts(plan, meta) : []), [plan, meta])
+  const board = useMemo(() => (plan?.kind === 'board' ? boardFrom(plan, name.trim() || plan.name, { fields, meta, out, types: typesFor(tier), tier }) : null), [plan, name, fields, meta, out, tier])
   useEffect(() => { if (open) box.current?.focus() }, [open])
   useEffect(() => () => asking.current?.abort(), [])
 
@@ -68,12 +80,21 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
     if (!said || door.busy) return
     setText(words) // an example, or words handed over: in the box until they are read, so a failure loses none
     // "Only above the 50-day" is about the plan on show; with none, about the open list.
-    const onShow = plan?.kind === 'screen' && spec, now = !onShow && list ? list.acts.specNow() : null
+    const shown = plan?.kind === 'board' ? { ...leftOf(plan, out), name: name || plan.name } : null
+    const onShow = (plan?.kind === 'screen' || shown) && spec, now = !onShow && list ? list.acts.specNow() : null
     const about = onShow ? openScreen(name || plan.name, spec, plan.columns) : now ? openScreen(list.screenName, now[0], now[1]) : null
     const had = onShow ? only : now?.[2]?.filters
     asking.current = new AbortController()
-    const read = await door.run(said, { screen: about, widgets: widgetsOf(types), screens: names, signal: asking.current.signal })
+    const read = await door.run(said, { screen: about, widgets: widgetsOf(types), screens: names, board: shown && boardSaid(shown), signal: asking.current.signal })
     if (!read) return
+    if (shown || read.kind === 'board') {
+      const known = onNamed(read, find)
+      // The best few of the plan's own list stay those few, as they do for a plan that is only a list.
+      const cut = known.kind === 'cannot' || !onShow ? known : { ...afterCut({ ...known, kind: 'screen' }, about, had), kind: known.kind }
+      const next = cut.kind === 'cannot' ? cut : shown ? ontoBoard(shown, cut) : cut.from_open && !cut.spec && onShow ? { ...leftOf(plan, out), ...cut, listName: name || plan.name } : cut
+      const open = now && { name: list.screenName, spec: now[0], item: !list.edited && list.current?.spec ? { id: list.current.id, name: list.current.name, kind: list.current.kind, spec: list.current.spec } : null }
+      if (next) return take(said, next.kind === 'board' ? wholeBoard(next, open) : next)
+    }
     if (onShow && read.kind === 'columns') return take(said, shownSo({ ...leftOf(plan, out), name: name || plan.name, rows, day }, read))
     const next = afterCut(onList(onNamed(read, find), list?.screenName), about, had)
     // A change to a plan that is itself new is still new; one that changed the open list still changes it.
@@ -101,14 +122,16 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
     widget: () => [{ label: `Add ${typeName(plan.widget)}`, off: !place.fits(plan.widget) || (!!plan.spec && !spec), run: () => (plan.widget === RESULTS && spec ? openNew.run() : place.add(plan.widget, options)) }],
     formula: () => [{ label: 'Build the formula', run: () => place.formula(plan.formula) }],
   }[plan.kind]?.().filter(Boolean) || []
-  const crowded = choices.some(c => c.off)
+  if (plan?.kind === 'board') choices.push({ label: 'Make this board', off: !board || !place.roomForBoard, run: () => place.newBoard(board) })
+  const onBoard = plan?.kind === 'board' ? widgetsLeft(plan) : [], theirs = plan?.kind === 'board' ? listsOf(plan, out, title) : []
+  const crowded = plan?.kind !== 'board' && choices.some(c => c.off)
 
   return (
     <Sheet open={open} onClose={onClose} variant="auto" title="Create" ariaLabel="Create" maxWidth={600}>
       <div className={css.create} data-screen-create="">
         <form className={css.ask} onSubmit={e => { e.preventDefault(); ask(text) }}>
           <Textarea ref={box} className={css.box} rows={2} maxLength={600} aria-label="What do you want to see?" value={text} onChange={e => setText(e.target.value)}
-            placeholder={plan ? 'Change it: "only above the 50-day", "top 10", "drop the price rule"' : 'Describe a list, a column or a widget'}
+            placeholder={plan ? 'Change it: "only above the 50-day", "top 10", "drop the price rule"' : 'Describe a board, a list, a column or a widget'}
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(text) } }} />
           <div className={css.line}>
             <span className={css.hint}>{door.busy ? 'Reading your words' : !plan && list ? `You can also change ${list.screenName}: "now only tech".` : plans.length > 1 && <button type="button" className={css.link} onClick={back}>Back to the plan before</button>}</span>
@@ -132,9 +155,23 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
               : <p className={css.words}><b>{typeName(plan.widget)}</b> {typeMeta(plan.widget).blurb}</p>)}
             {plan.kind === 'columns' && <p className={css.words}>{[named(columns), ROWS_SAID[rows], day && `As it was on ${fmtDay(day)}`].filter(Boolean).join(' · ')}</p>}
             {plan.kind === 'columns' && day && ofPast(rows, only) && <p className={css.note}>{ofPast(rows, only)}</p>}
+            {plan.kind === 'board' && (
+              <>
+                <Input className={css.name} aria-label="Name" maxLength={40} value={name} placeholder={plan.name} onChange={e => setName(e.target.value)} />
+                <div className={css.board}>
+                  {board && <div className={css.small}><BoardPicture widgets={board.widgets} phone={tier === 'phone'} /></div>}
+                  <ul className={css.parts} aria-label="On the board">
+                    {onBoard.map(w => <Part key={w.id} on={!out.has(w.id)} onFlip={() => flip(w.id)} text={<><b>{typeName(w.widget)}</b> {saysOn(w, plan, theirs, { fields, meta, out })}</>} />)}
+                  </ul>
+                </div>
+                {!board && <p className={css.note}>{onBoard.some(w => !out.has(w.id)) ? 'These do not fit on one board together. Take one out.' : 'Keep at least one widget.'}</p>}
+                {!place.roomForBoard && <p className={css.note}>You have the most boards there can be. Delete one first.</p>}
+                {theirs[0] && <h3 className={css.head}>{theirs[0].name}</h3>}
+              </>
+            )}
             {plan.spec && (
               <>
-                {!plan.from_open && !isItself(plan, out) && <Input className={css.name} aria-label="Name" maxLength={60} value={name} placeholder={plan.name} onChange={e => setName(e.target.value)} />}
+                {plan.kind !== 'board' && !plan.from_open && !isItself(plan, out) && <Input className={css.name} aria-label="Name" maxLength={60} value={name} placeholder={plan.name} onChange={e => setName(e.target.value)} />}
                 {/* its own for each plan: the last plan's count and stocks never stand under this one's name */}
                 {day ? <p className={css.count}>{`The list of ${fmtDay(day, true)} is looked up when it opens. ${ofPast(rows, only)}`}</p> : <Matches key={plans.length} spec={spec} only={only} meta={meta} />}
                 {!(plan.kind === 'widget' && plan.item) && (
@@ -149,6 +186,13 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
                 ].filter(Boolean).map(([key, words, on, flipIt]) => <label key={key} className={css.table}><Checkbox checked={on} onChange={flipIt} /><span>{words}</span></label>)}
               </>
             )}
+            {(plan.more || []).map((m, i) => theirs[i + 1] && (
+              <div key={i} className={css.also}>
+                <h3 className={css.head}>{theirs[i + 1].name}</h3>
+                <Matches key={`${plans.length} ${i}`} spec={theirs[i + 1].spec} only={NONE_OF_IT} meta={meta} />
+                {!m.item && <ul className={css.words}>{planParts(m, meta).map(p => <li key={p.id}>{p.text}{p.sub.map((s, j) => <span key={j} className={css.sub}>{s}</span>)}</li>)}</ul>}
+              </div>
+            ))}
             {plan.notes?.length > 0 && <ul className={css.notes} aria-label="How it was read">{plan.notes.map(n => <li key={n}>{n}</li>)}</ul>}
             {crowded && <p className={css.note}>There is no room on this board for another widget. Close one, or open another board.</p>}
             {choices.length > 0 && (

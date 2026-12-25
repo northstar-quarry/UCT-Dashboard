@@ -520,6 +520,72 @@ def test_one_refused_and_nothing_stood_says_no_more(tk, monkeypatch):
     assert "stand" not in check()["refused"]["split"]
 
 
+def called_off(tk, monkeypatch):
+    """The split applied at dawn on EX; then the vendor takes it out of its list and answers as if it never was."""
+    t, v = tk
+    was = dawn_then(tk, monkeypatch, 1.0)
+    now = {tf: _rows("SMU", tf) for tf in ALL}
+    assert now["D"] != was["D"] and now["60"] != was["60"]
+    monkeypatch.setattr(sa, "_events", lambda sym, today: [])
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {
+        x["t"]: x["c"] * (R if x["t"] < key(EX) else 1.0) for x in t["D"] if a <= sa._iso(x["t"]) <= b})
+    monkeypatch.setattr(sa, "_quiet", lambda now: True)
+    monkeypatch.setattr(sa.time, "time", lambda: datetime(2026, 11, 24, 21, 30, tzinfo=ET).timestamp())
+    return was, now
+
+
+def night(named):
+    return sa.run(AT, splits=lambda _t: named, clock=lambda: AT)
+
+
+def test_a_split_called_off_after_it_was_applied_is_put_back(tk, monkeypatch, caplog):
+    """JZ 2026-12-24: the vendor's list no longer names it, so no other check ever reads the ticker again."""
+    was, _now = called_off(tk, monkeypatch)
+    with caplog.at_level("WARNING"):
+        assert night({"OTHER": "2026-11-20"})["done"] is True
+    assert {tf: _rows("SMU", tf) for tf in ALL} == was and "SMU: the split of 2026-11-04 (x0.166667) is no longer" in caplog.text
+    assert sa.left_alone() == set() and sa._off_the_list({}, DAYS[-1]) == [], "once, and the ticker stays ours"
+
+
+@pytest.mark.parametrize("why", ["listed", "listed for another day", "the vendor applied it", "left alone", "dry", "no list",
+                                 "too old", "the vendor holds none of it"])
+def test_and_not_when(tk, monkeypatch, why):
+    _was, now = called_off(tk, monkeypatch)
+    named = {"OTHER": "2026-11-20"}
+    if why == "listed":
+        named = {"SMU": EX.isoformat()}
+        monkeypatch.setattr(sa, "_wanted", lambda *a: [])
+    elif why == "listed for another day":                      # (the newest of two is what the list names)
+        monkeypatch.setattr(sa, "_events", lambda sym, today: [(EX.isoformat(), R), ("2026-11-20", 0.5)])
+    elif why == "the vendor applied it":
+        monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {
+            x["t"]: x["c"] for x in tk[0]["D"] if a <= sa._iso(x["t"]) <= b})
+    elif why == "left alone":
+        sa.leave(["SMU"])
+    elif why == "dry":
+        monkeypatch.setenv("BARS_SPLIT_AUTO", "dry")
+    elif why == "no list":
+        named = {}
+    elif why == "too old":
+        monkeypatch.setattr(sa, "WINDOW_DAYS", 15)
+    else:
+        monkeypatch.setattr(sa, "_daily", lambda *a, **k: {})
+    night(named)
+    assert {tf: _rows("SMU", tf) for tf in ALL} == now
+
+
+def test_a_called_off_split_that_could_not_be_asked_about_is_asked_again(tk, monkeypatch):
+    was, now = called_off(tk, monkeypatch)
+    asked = sa._events
+
+    def fails(*_a):
+        raise RuntimeError("503")
+    monkeypatch.setattr(sa, "_events", fails)
+    assert night({"OTHER": "2026-11-20"})["done"] is False and {tf: _rows("SMU", tf) for tf in ALL} == now
+    monkeypatch.setattr(sa, "_events", asked)
+    assert night({"OTHER": "2026-11-20"})["done"] is True and {tf: _rows("SMU", tf) for tf in ALL} == was
+
+
 # ---- all of a ticker or nothing ---------------------------------------------------------------------------------
 
 def unproven(t, tf):
@@ -806,6 +872,19 @@ def test_a_days_move_is_no_1_for_40():
     ev = ((EX.isoformat(), 0.025),)
     assert older([1.6] * 6, (2.5, 0.025), ev) == [0.025] * 6
     assert older([1.6] * 6, (2.5, 0.5), ((EX.isoformat(), 0.5),)) != [0.5] * 6, "but it may be a 1-for-2"
+
+
+BRTX = (("2021-10-27", 0.00025), ("2026-09-08", 0.05))
+
+
+def test_three_violent_days_in_a_row_are_not_a_split():
+    """BRTX 2020-08-04..07: 24, 40, 56, 184, all real. Two days fit nothing and the third, against 184, fitted 1-for-20."""
+    assert older([16.0] * 20 + [24.0, 24.0, 40.0, 56.0], (184.0, 1.0), BRTX, at=date(2020, 8, 7)) == [1.0] * 24
+
+
+def test_a_split_past_a_violent_day_is_still_found():
+    """The day before the crash is on the old scale: 100, 30, then 40 stored as 2."""
+    assert older([2.0, 2.0, 30.0], (100.0, 1.0), BRTX, at=date(2026, 8, 7)) == [0.05, 0.05, 1.0]
 
 
 def test_a_day_that_fits_both_is_neither():
@@ -1491,15 +1570,50 @@ def test_a_split_repaired_on_its_own_day_is_not_an_alert(day):
     assert sent == []
 
 
-def test_a_split_it_cannot_apply_raises_one_alert_a_night(day):
+def test_a_split_it_cannot_apply_raises_one_alert_and_again_after_a_week(day):
     go, _asked, answer, sent = day
-    answer["BAD"] = {"rows": {"60": 900}, "refused": {"60": "no row agrees"}}
+    answer["BAD"] = {"rows": {}, "refused": {"60": "no row agrees"}}
     go({"BAD": "2026-11-24"})
     assert len(sent) == 1 and sent[0][1] == "critical" and "BAD" in sent[0][2] and "still on the old scale" in sent[0][2]
     go({"BAD": "2026-11-24"}, NEXT)
     assert len(sent) == 1, "not again in the morning"
-    go({"BAD": "2026-11-24"}, AT + timedelta(days=1))
-    assert len(sent) == 2 and sent[0][0] != sent[1][0], "again the next night, while it stands"
+    for n in range(1, 7):
+        go({"BAD": "2026-11-24"}, AT + timedelta(days=n))
+    assert len(sent) == 1, "nothing new: the same ticker, for the same reason"
+    go({"BAD": "2026-11-24"}, AT + timedelta(days=7))
+    assert len(sent) == 2 and sent[0][0] != sent[1][0], "again after a week, while it stands"
+
+
+@pytest.mark.parametrize("change", ["another ticker", "another reason", "another split", "right, then wrong again"])
+def test_news_is_told_the_same_night_and_names_what_is_new(day, change):
+    go, _asked, answer, sent = day
+    answer["BAD"] = {"rows": {}, "refused": {"60": "no row agrees"}}
+    go({"BAD": "2026-11-20"})
+    names, nights = {"BAD": "2026-11-20"}, 1
+    if change == "another ticker":
+        answer["WORSE"] = {"rows": {}, "refused": {"D": "x"}}
+        names["WORSE"] = "2026-11-24"
+    elif change == "another reason":
+        answer["BAD"] = {"rows": {}, "refused": {"D": "x"}}
+    elif change == "another split":
+        names["BAD"] = "2026-11-24"
+    else:
+        bad = answer.pop("BAD")
+        go(names, AT + timedelta(days=1))
+        answer["BAD"], nights = bad, 2
+    assert len(sent) == 1
+    go(names, AT + timedelta(days=nights))
+    assert len(sent) == 2 and "BAD" in sent[1][2]
+    assert ("; new or due again: 1 (WORSE)" in sent[1][2]) == (change == "another ticker")
+
+
+def test_a_night_with_news_puts_off_the_reminder_of_all_it_named(day):
+    go, _asked, answer, sent = day
+    answer["BAD"] = answer["WORSE"] = {"rows": {}, "refused": {"60": "x"}}
+    go({"BAD": "2026-11-20"})
+    go({"BAD": "2026-11-20", "WORSE": "2026-11-24"}, AT + timedelta(days=4))
+    go({"BAD": "2026-11-20", "WORSE": "2026-11-24"}, AT + timedelta(days=8))
+    assert len(sent) == 2, "one message a week, not one a name"
 
 
 def test_a_vendor_that_has_not_applied_it_yet_is_alerted_by_the_evening_not_at_dawn(day):

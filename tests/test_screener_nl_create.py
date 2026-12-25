@@ -13,7 +13,7 @@ from api.services import daily_counters
 from api.services.screener import grammar, logic, nl_compile, nl_create as nc
 
 EMPTY = {"kind": "screen", "from_open": False, "name": "", "criteria": "", "sort_key": "", "sort_dir": "desc", "rank": [], "top_n": 0,
-         "pool": "default", "tickers": [], "lists": [], "columns": [], "rows": "same", "day": "", "past_days": 0, "changes": False, "widget": "", "fields": [], "measures": [], "screens": [], "formula": "", "notes": [], "say": ""}
+         "pool": "default", "tickers": [], "lists": [], "columns": [], "rows": "same", "day": "", "past_days": 0, "changes": False, "widget": "", "fields": [], "measures": [], "board": [], "list_name": "", "more_lists": [], "screens": [], "formula": "", "notes": [], "say": ""}
 WIDGETS = [{"type": "chart", "name": "Chart", "about": ""}]
 OPEN = {"name": "Leaders", "filters": [{"key": "rs_rank", "op": "gte", "min": 90}, {"key": "scan", "op": "eq", "value": "mine"},
                                        {"key": "universe", "op": "eq", "value": "uct"}],
@@ -332,3 +332,94 @@ def test_the_model_follows_the_call_shape_s_kill_switch(monkeypatch):
     for shape in (door_call_shape.SHAPE_AUTO, door_call_shape.SHAPE_FORCED):
         monkeypatch.setenv(door_call_shape.SHAPE_ENV, shape)
         assert forced_tool_choice.rejects(nc.model()) == (shape == door_call_shape.SHAPE_AUTO)
+
+
+# ── a whole board from one sentence ──
+
+OFFERED = [{"type": t, "name": t, "about": ""} for t in ("screenResults", "chart", "news", "screenHeat", "screenGroups")]
+
+
+def on_board(widget, **k):
+    return {"widget": widget, "fields": [], "measures": [], "past_days": 0, "changes": False, "of_list": 1, **k}
+
+
+def a_list(**k):
+    return {"name": "", "screen": "", "criteria": "", "sort_key": "", "sort_dir": "desc", "top_n": 0, **k}
+
+
+def boarded(*outs, **k):
+    return nc.create("x", caller=replies(*outs), widgets=OFFERED, boards=True, **k)
+
+
+def test_a_board_is_its_list_and_the_widgets_about_it():
+    p = boarded({"kind": "board", "name": "Energy", "list_name": '"Oil and gas"', "criteria": 'sector in ["energy"]', "sort_key": "rs_rank",
+                 "board": [on_board("screenResults"), on_board("screenHeat", fields=["industry", "market_cap", "chg_pct_1d"]), on_board("chart")]})
+    assert p["kind"] == "board" and (p["name"], p["list_name"]) == ("Energy", "Oil and gas") and p["more"] == [] and not p["from_open"]
+    assert p["spec"]["filters"] == [{"key": "sector", "op": "in", "values": ["Energy"]}]
+    assert [(w["widget"], w["fields"], w["of_list"]) for w in p["board"]] == [
+        ("screenResults", [], 1), ("screenHeat", ["industry", "market_cap", "chg_pct_1d"], 1), ("chart", [], 1)]
+
+
+def test_a_second_list_is_checked_like_the_first_and_can_be_a_screen_by_name():
+    out = {"kind": "board", "criteria": 'sector in ["Energy"]', "board": [on_board("screenResults"), on_board("screenResults", of_list=2), on_board("screenResults", of_list=3)],
+           "more_lists": [a_list(name="Tech", criteria='sector in ["Technology"]', sort_key="rs_rank", top_n=20), a_list(screen="gap movers")]}
+    p = boarded(out, screens=["Gap movers"])
+    tech, gaps = p["more"]
+    assert tech["name"] == "Tech" and tech["spec"]["rank"] == {"criteria": [{"key": "rs_rank", "weight": 1, "ascending": False}], "top_n": 20}
+    assert gaps["screens"] == ["Gap movers"]
+    assert [w["of_list"] for w in p["board"]] == [1, 2, 3]
+    low = boarded({"kind": "board", "board": [on_board("chart")], "more_lists": [a_list(name="Cheap", sort_key="price", sort_dir="asc", top_n=5)]})["more"][0]
+    assert low["spec"]["rank"]["criteria"][0]["ascending"] is True
+
+
+def test_lists_side_by_side_search_the_same_stocks():
+    pool = {"key": "universe", "op": "eq", "value": "uct"}
+    more = [a_list(name="Tech", criteria='sector in ["Technology"]'), a_list(screen="Gap movers")]
+    out = {"kind": "board", "criteria": 'sector in ["Energy"]', "board": [on_board("chart")], "more_lists": more}
+    tech, gaps = boarded({**out, "pool": "uct"}, screens=["Gap movers"])["more"]
+    assert pool in tech["spec"]["filters"] and pool not in (gaps.get("spec") or {}).get("filters", [])   # a screen by name is as it was made
+    assert pool in boarded({**out, "from_open": True, "criteria": ""}, screen=OPEN, screens=["Gap movers"])["more"][0]["spec"]["filters"]
+    assert pool not in boarded(out, screen=OPEN, screens=["Gap movers"])["more"][0]["spec"]["filters"]
+
+
+@pytest.mark.parametrize("bad, why", [
+    ({"board": []}, "board is empty"),
+    ({"board": [on_board("toaster")]}, "'toaster' is not one of the WIDGETS"),
+    ({"board": [on_board("screenHeat", fields=["zzz"])]}, "'zzz' is not a field"),
+    ({"board": [on_board("screenGroups", measures=[{"stat": "avg", "field": "sector"}])]}, "avg of sector"),
+    ({"board": [on_board("chart", of_list=2)]}, "about list 2, and the board has 1"),
+    ({"board": [on_board("chart")], "more_lists": [a_list(criteria='sector in ["Tecnology"]')]}, "list 2: 'Tecnology' is not a value of sector"),
+    ({"board": [on_board("chart")], "more_lists": [a_list(name="Nothing in it")]}, "list 2: a screen needs at least one rule")])
+def test_every_part_of_a_board_is_checked(bad, why):
+    assert any(why in p for p in nc.check({**EMPTY, "kind": "board", **bad}, screen=None, widgets=OFFERED, boards=True)[1])
+
+
+def test_a_page_that_cannot_make_a_board_is_never_sent_one():
+    c = replies({"kind": "board", "board": [on_board("chart")]}, {"kind": "widget", "widget": "chart"})
+    p = nc.create("x", caller=c, widgets=OFFERED)
+    assert p["kind"] == "widget" and "cannot be made on this page" in c.calls[1][-1]["content"][0]["content"]
+
+
+def test_a_board_about_no_stocks_has_no_list():
+    p = boarded({"kind": "board", "name": "News desk", "board": [on_board("news"), on_board("chart")]})
+    assert "spec" not in p and len(p["board"]) == 2
+
+
+def test_the_board_on_show_is_said_in_the_models_words_and_its_list_can_stay():
+    shown = {"name": "Mine", "widgets": [on_board("chart")], "more": [{"name": "Tech", "filters": [{"key": "sector", "op": "in", "values": ["Technology"]}],
+             "logic": None, "sort": None, "rank": {"criteria": [{"key": "rs_rank", "weight": 1, "ascending": True}], "top_n": 5}}]}
+    c = replies({"kind": "board", "from_open": True, "board": [on_board("chart"), on_board("news")]})
+    p = nc.create("add news", caller=c, widgets=OFFERED, boards=True, screen=OPEN, board=shown)
+    asked = c.calls[0][0]["content"]
+    assert "BOARD PLAN\n" in asked and '"widget": "chart"' in asked
+    assert '"criteria": "sector in [\\"Technology\\"]", "sort_key": "rs_rank", "sort_dir": "asc", "top_n": 5' in asked
+    assert p["from_open"] and "spec" not in p                       # said nothing about its list: that list is untouched
+    c = replies({"kind": "board", "from_open": True, "criteria": "rs_rank >= 95", "board": [on_board("chart")]})
+    assert nc.create("rs over 95", caller=c, widgets=OFFERED, boards=True, screen=OPEN, board=shown)["spec"]["filters"][0] == {"key": "rs_rank", "op": "gte", "min": 95}
+
+
+def test_every_part_the_model_fills_is_required_at_every_level():
+    schema = nc._TOOL["input_schema"]["properties"]
+    for one in (schema["board"]["items"], schema["more_lists"]["items"]):
+        assert one["required"] == list(one["properties"]) and one["additionalProperties"] is False
+    assert set(EMPTY) == set(schema)

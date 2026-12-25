@@ -1460,10 +1460,15 @@ function __crossPair(a, b, id) {
   if (!was || was.i !== __i - 1 || was.a === null || was.b === null || na === null || nb === null) return null;
   return [na, nb, was.a, was.b];
 }
+// ⭐⭐ (2026-12-24) THE LONGEST WINDOW THIS RUN ASKED FOR THAT IS LONGER THAN THE CHART (a 200-bar average on 120 bars): it has no value on
+// any bar here, whatever the script does. The run says how many bars it takes ('meta.reach'), and the chart asks for them
+// ('olderBars.js'). ⛔ Counted against ALL the bars, never against this one's place: a window that only starts later is not short.
+var __reach = 0;
+function __longer(len) { if (len > __n && len > __reach && isFinite(len)) __reach = len; }
 function __window(src, len, j) {
   len = Math.floor(len);
   if (!(len >= 1)) throw new Error("a length must be a whole number of at least 1");
-  if (j - len + 1 < 0) return null;
+  if (j - len + 1 < 0) { __longer(len); return null; }
   var out = new Array(len);
   for (var k = 0; k < len; k++) { var v = __at(src, j - len + 1 + k); if (v === null) return null; out[k] = v; }
   return out;
@@ -1476,7 +1481,7 @@ var __hostTotals = {}, __hostTotalsN = 0;
 function __total(src, len, j) {
   len = Math.floor(len);
   if (!(len >= 1)) throw new Error("a length must be a whole number of at least 1");
-  if (j - len + 1 < 0) return null;
+  if (j - len + 1 < 0) { __longer(len); return null; }
   if (typeof src === "number") { var w = __window(src, len, j); if (!w) return null; var t = 0; for (var q = 0; q < len; q++) t += w[q]; return t; }
   // (2026-12-21) the chart's own prices: their window sums made once by the host, the same sums ('jsRun.js::__uctHostTotals')
   if (__running && len <= __HOST_TOTAL_LEN_MAX && __HOST_TOTAL_SRC.indexOf(src) >= 0 && typeof __uctHostTotals === "function") {
@@ -1491,7 +1496,7 @@ function __total(src, len, j) {
 function __extreme(src, len, j, up) {
   len = Math.floor(len);
   if (!(len >= 1)) throw new Error("a length must be a whole number of at least 1");
-  if (j - len + 1 < 0) return null;
+  if (j - len + 1 < 0) { __longer(len); return null; }
   if (typeof src === "number") return __num(src);
   var a = __src(src);
   if (len > 8) return __extremeSliding(a, src, len, j, up);
@@ -1622,6 +1627,7 @@ function __recursive(kind, src, len, alpha, j) {
     else {
       var need = Math.floor(len);
       if (!(need >= 1)) throw new Error("a length must be a whole number of at least 1");
+      __longer(need);
       if (x !== null) { m.sum += x; if (++m.n === need) v = m.v = m.sum / need; }
     }
     m.vals[t] = v; m.i = t;
@@ -1641,6 +1647,7 @@ var __ta = {
     k = k === undefined ? 1 : k;
     // (2026-12-22) as bar.past: a count below zero read bars AHEAD
     if (k < 0) __refuse("script:past-ahead", "bar.ta.change(" + JSON.stringify(src) + ", " + k + ") counts " + (-k) + " bars AHEAD: a count is bars BACK, 1 for the bar before, never negative (no look-ahead)");
+    __longer(k + 1);
     var a = __at(src, __i), b = __at(src, __i - k); return a === null || b === null ? null : a - b; },
   rsi: function (src, len) {
     __series("__up|" + src, function (j) { var a = __at(src, j), b = __at(src, j - 1); return a === null || b === null ? null : Math.max(a - b, 0); });
@@ -4570,6 +4577,7 @@ function __run(IN) {
     past: function (src, k) {
       var n = k === undefined ? 1 : k;
       if (typeof n === "number" && n < 0) __refuse("script:past-ahead", "bar.past(" + JSON.stringify(src) + ", " + n + ") counts " + (-n) + " bars AHEAD: a count is bars BACK, 0 for this bar and 1 for the bar before, never negative (no look-ahead); " + (-n) + " bars ago is bar.past(" + JSON.stringify(src) + ", " + (-n) + ")");
+      __longer(n + 1);
       return __at(src, __i - n);
     },
     set: function (name, value) {
@@ -4822,6 +4830,7 @@ function __run(IN) {
   var meta = { name: String(__def.name || "Indicator"), pane: __def.pane === "price" ? "price" : "own", outputs: {}, inputs: decl, data: declaredData,
     symbols: __syms, timeframes: __tfs };
   if (__parts.gapBlank()) meta.gapBlank = true;   // bar.earnings().gap was read where it has no value
+  if (__reach > 0) meta.reach = Math.floor(__reach);   // a window longer than the chart: how many bars it takes
   if (__dvRead.length) meta.breadth = __dvRead;   // the breadth this run read, for the note on the indicator
   // ⭐⭐ (2026-12-20, headline HL1220 relative_strength-D005, long_conversation-D001, lane_specific-D004: a 0-100 reading
   // auto-scaled to 40-60, or ran to 120) 'scale: { min, max }' frames the indicator's own pane to that range, as the chart's

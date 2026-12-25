@@ -881,7 +881,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     resetControls, chooseScreen, markTouched, myScans, applyScanFilter, undoLast, serverExport, serverExportAs,
     exportCsv, everyTicker, doors, saveAsScreen, saveChanges, rename, frozenList, standingAlert, toNotebook, hasResult, filterCount,
     selected, pool, lists, structures, sortLabel, sortMenu, density, setDensity, showCompany, setShowCompany, rsWaiting,
-    drops, listShowing, rsHeadOn, rsAsOf, rsShare, newLine, newLineShows, rsNoteOn, marketLine, rsMarketOn,
+    drops, listShowing, rsHeadOn, rsAsOf, rsShare, newLine, newLineShows, rsNoteOn, marketLine, rsMarket, rsMarketOn,
     tableKeys, tableOwn, hideMarketLine, alertToggle, rsAlert, rsEmpty, rsEmptyActions, onOpen, paneProps,
   }
 }

@@ -769,7 +769,10 @@ def edit_text(prior: Optional[Mapping[str, Any]], lane: str, version: str = "5")
     problem = prior.get("problem")
     fix = (f" The script as it stands has this problem, which the changed script must not keep: {problem}."
            if isinstance(problem, str) and problem else "")
-    return f"\n\n<current_script>{dc.escape_json(data)}</current_script> {EDIT_TASK}{tail}{fix}"
+    # (2026-12-22, class 7) a rule over all the lines reaches the line an edit adds (`door_edit_propagation`; JS lane)
+    from api.services import door_edit_propagation as _dep   # noqa: PLC0415
+    fact = f" {_dep.EDIT_FACT}" if lane == "js" and _dep.on() else ""
+    return f"\n\n<current_script>{dc.escape_json(data)}</current_script> {EDIT_TASK}{fact}{tail}{fix}"
 
 
 def kept_text(kept: Optional[str]) -> str:

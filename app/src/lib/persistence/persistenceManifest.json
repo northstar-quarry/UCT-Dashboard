@@ -5529,6 +5529,17 @@
       ]
     },
     {
+      "key": "uct.screener.marketNoteRead",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Screener",
+      "kind": "state",
+      "label": "Which market note over a list has been read (one word, the market's state)",
+      "files": [
+        "app/src/pages/screener/workspace/marketNote.js"
+      ]
+    },
+    {
       "key": "uct.screener.rsMarketHidden",
       "store": "sessionStorage",
       "scope": "device-local",
