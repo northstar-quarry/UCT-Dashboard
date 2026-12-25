@@ -426,6 +426,11 @@ function OptionsFlowRoute() {
   // Terminal's GEX function). Seeds initial state only; a bad ticker falls back to SPY.
   const t = (params.get('ticker') || '').toUpperCase()
   const ticker = /^[A-Z][A-Z.-]{0,6}$/.test(t) ? t : null
+  // The Discord dark-pool cards link here, so the Dark Pool tab must be
+  // reachable by URL the way GEX already is.
+  if (params.get('view') === 'darkpool') {
+    return <OptionsFlow initialMode="darkpool" />
+  }
   if (params.get('view') === 'gex') {
     return <OptionsFlow initialMode="gex" initialGexTicker={ticker} />
   }

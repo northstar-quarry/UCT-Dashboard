@@ -15,7 +15,7 @@ import { NOTEBOOK_EVENTS, trackNotebookEvent } from './notebookTelemetry'
 
 /** Create a note. Mirrors NotebookTab's own `createNote` request shape
  * exactly (title/bodyJson/tags/ticker/folderId), plus the same best-effort
- * follow-up properties PATCH a template may need (e.g. Research Type).
+ * follow-up properties PATCH a template may need (e.g. Research type).
  * `subtitle` is optional and additive (UX #12, the Duplicate-note action,
  * 2026-09-22) -- every pre-existing caller omits it and gets byte-identical
  * behavior to before.

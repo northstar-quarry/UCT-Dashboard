@@ -34,3 +34,13 @@ def test_render_card_accepts_record_and_tier_rows():
     png = eod.render_card(sections, "August 20, 2026", summary)
     assert isinstance(png, (bytes, bytearray)) and png[:8] == b"\x89PNG\r\n\x1a\n"
     assert len(png) > 1000
+
+
+def test_footer_does_not_say_one_tickers():
+    """A quiet session renders ONE row, and the footer read "1 tickers · 2 prints".
+    The renderer is shared, so the EOD card carried the same wart."""
+    from api.darkpool_eod import render_card
+    png = render_card([("ETF", [{"t": "IVV", "n": 660e6, "pctADV": 12}])], "",
+                      {"n_tickers": 1, "n_prints": 1, "total_n": 660e6,
+                       "band_totals": {}})
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"

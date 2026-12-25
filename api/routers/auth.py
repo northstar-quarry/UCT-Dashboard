@@ -3590,7 +3590,7 @@ _PREFERENCE_KEYS = {
     # S13 (audit 2026-11-05): the one-time Notebook tips a member has seen, {v, seen: [ids]} (lib/notebookTips.js).
     # Tier 2 fix round 1 (review minors 5 and 7): a real schema (known ids only, bounded), MERGED on write.
     "notebook_tips": "notebook_tips",
-    # Notebook P1: the Research Type -> Kind of note offer's answer ("dismissed").
+    # Notebook P1: the Research type -> Kind of note offer's answer ("dismissed").
     "notebook_kind_mapping": _PREF_OPAQUE,
     # ⚰️ notebook_landing left 2026-11-24: nothing has written or read it since Notebook simplify Task 5 (2026-11-11).
     # Notebook P2a: Log Trade's pre-entry checklist opt-in ('off' / 'on' / 'on-warn'), written by
