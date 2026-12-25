@@ -71,7 +71,8 @@ import { PER_RUN_PARAMS, hasPerRunRecipe, perRunRecipe, perRunTupleParts } from 
 import NAMED_CONSTANT_TYPES from './namedConstantTypes.json'
 import { splitCommaStatements } from './objectFnInline.js'
 import { compileMessagePattern, literalTostringText, LITERAL_TOSTRING_SENTENCE, LITERAL_TOSTRING_UNCAPTURED, tostringPatternOf, isPlainNumberPattern } from '../pineTextFormat.js'
-import { interpret, POINTWISE_FOR_PARITY, FINITE_WINDOW, CARRIED, TableRefusal, hullWindows, pineNaConditionIsFalse, listingSeedIsUnpinned,
+import { CALL_EXPANSIONS } from './callExpansions.js'
+import { interpret, isBarPriceTree, POINTWISE_FOR_PARITY, FINITE_WINDOW, CARRIED, TableRefusal, hullWindows, pineNaConditionIsFalse, listingSeedIsUnpinned,
   STOCH_FLAT_WINDOW, STOCH_LEFT_EDGE, RCI_LEFT_EDGE, PERCENTILE_LEFT_EDGE, BOOL_NA_UNWITNESSED, TIE_UNWITNESSED, TF_RESAMPLABLE, isPineIntradayHtfCode as isIntradayHtfCode,
   VWAP_BEFORE_FIRST_ANCHOR } from './interpret.js'
 import { bindConstsFor, foldBound, foldScalar, NotFoldable, otherSymbolConsts, symbolConstsWithin } from './bind.js'
@@ -5660,7 +5661,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const perRunOnly = (node, scope) => node.type === 'call' && loopDepth === 0 && !atObjectDoor && !inRequestValue
     // (a bare name is v4's: `ta.` came with v5)
     && !(versionAt(node.tok, pineVersion) < 5 && /^ta\./.test(String(node.name)))
-    && (perRunAlone(node) || (PER_RUN_ONLY.has(perRunKey(node)) && perRunVersion(node.tok) && (needsRuntime(node, scope) || readsARequest(node))))
+    && (perRunAlone(node) || (PER_RUN_ONLY.has(perRunKey(node)) && perRunVersion(node.tok)
+      // (engine 157: …or over a count the run keeps itself, `ta.cci(ta.barssince(up), 20)`: it was refused where the same count under a name was drawn)
+      && (needsRuntime(node, scope) || readsARequest(node) || (node.args || []).some((a) => holdsPineTwin(a && a.value !== undefined ? a.value : a)))))
   const perRunCall = (node, scope, inRegion = false) => {
     if (!node || node.type !== 'call' || !perRunName(perRunKey(node)) || fnByName.has(node.name) || deferredFnRefusals.has(node.name)
       || !(inRegion || perRunHere(node.tok) || perRunOnly(node, scope) || perLoopHere(node) || openLengthOf(node, scope))) return null
@@ -9966,7 +9969,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const SIGN = v5 ? 'math.sign' : 'sign'
       if ([...Object.values(SPELL), SIGN].some((f) => definedNames.has(f) || isUserFn(f))) return null
       const HOLES = ['__rt3_correlation_x', '__rt3_correlation_y']
-      const built = BUILTIN_CALL_TREE.correlation([...HOLES.map((h) => ({ type: 'series', name: h })), { type: 'num', value: n }])
+      const built = CALL_EXPANSIONS.correlation.build([...HOLES.map((h) => ({ type: 'series', name: h })), { type: 'num', value: n }])
       const toParse = (c) => {
         if (c.type === 'num') return { type: 'number', value: Number(c.value), tok }
         if (c.type === 'series') return given[HOLES.indexOf(c.name)]
@@ -17356,6 +17359,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               // ⛔⛔ FTD — a source reading another symbol is declined by `columnOf` (no supply on this lane): it falls
               // through to the per-bar window below, over the run's request values
               try {
+                // (engine 157) the newest of a tie over ANY source, as `pine.js` marks it for the page: `ta.highestbars(ta.barssince(up), 5)`
+                // was refused here for its ties (`hist-check-680` p9, p10, p20, p21)
+                if (FINITE_WINDOW[win.table].reduceNewest) {
+                  const source = makeResolver().resolve(given[0])
+                  if (!isBarPriceTree(source)) {
+                    return column(columnOfTree({ type: 'call', name: win.table,
+                      args: [{ type: 'call', name: 'tieNewest', args: [source] }, { type: 'num', value: len.value }] }, at))
+                  }
+                }
                 return column(columnOf({
                   ...node,
                   args: [{ name: null, value: given[0], tok: node.tok },

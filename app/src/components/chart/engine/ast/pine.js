@@ -2923,7 +2923,16 @@ export const BUILTIN_CALL_TREE = Object.freeze({
   // produce up to four refusals pointing at functions the member never wrote —
   // the same reasoning `vwma` above states for its own length. `stdev` of a
   // single sample is a divide-by-zero waiting to happen, so 2 is the floor.
-  correlation: (a) => CALL_EXPANSIONS.correlation.build(a),
+  // ⭐⭐ (engine 157) …AND A SERIES THAT DOES NOT VARY IN ITS WINDOW GIVES 0 (`hist-check-680` p27 to p29, and row C5 of the run's own reading), where
+  // `cov / d` is 0/0. `v = sign(d)`: `(cov / (d + (1 - v))) * v` is `cov / d` to the last bit where the two vary, 0 where one does not, missing where
+  // either is. ⛔ Never `d == 0`: `==` holds two numbers within Pine's epsilon equal, and a product of two small deviations is far below it.
+  correlation: (a) => {
+    const plain = CALL_EXPANSIONS.correlation.build(a)
+    if (!plain || plain.refusal || plain.type !== 'op' || plain.name !== '/') return plain
+    const [cov, d] = plain.args
+    const varies = cCall('sign', [d])
+    return cOp('*', [cOp('/', [cov, cOp('+', [d, cOp('-', [cNum(1), varies])])]), varies])
+  },
   // the two legs of `ta.supertrend` (`PINE_TUPLE_BUILTINS.supertrend`) — the native
   // language's `supertrend` / `supertrendDirection`, one builder for both doors
   supertrendvalue: (a) => CALL_EXPANSIONS.supertrend.build(a),
@@ -2975,7 +2984,10 @@ export const BUILTIN_CALL_TREE = Object.freeze({
   // ast/taRangeBuiltin.test.js (each bar against the window's own max - min).
   range: (a) => {
     if (a.length !== 2) return null
-    return cOp('-', [cCall('highest', [a[0], a[1]]), cCall('lowest', [a[0], a[1]])])
+    const range = cOp('-', [cCall('highest', [a[0], a[1]]), cCall('lowest', [a[0], a[1]])])
+    // ⭐ (engine 157) it starts once it has its `length` values (`hist-check-680` p6, p17, p23), where the two extremes answer from the first: over a
+    // source with days missing, the average of the same window is missing exactly until then
+    return isBarPriceTree(a[0]) ? range : cOp('+', [range, cOp('*', [cNum(0), cCall('sma', [a[0], a[1]])])])
   },
   swma: (a) => {
     if (a.length !== 1) return null
@@ -14092,7 +14104,11 @@ export class Resolver {
       if (here && here.kind === 'expr' && this.finalBindings.get(name) !== here) return barOffsetNode(this.resolve(node.arg), node.n, this.table, node.tok, `${name}[${node.n}]`)
     }
     // (engine 156) a function's own variable is not the script's of that name, being built or not (`v := f()`, where `f` keeps a `var v` of its own)
-    if (this.buildingRecurrence === name && !this.stateBuilds.some((b) => b && b.plain === name && b.local) && this.isAnother(name)) return null
+    // ⛔ …unless it is the one the variable being built was written over (`f(x) =>`, `x = nz(x[1]) + 1`): that past is its own. A line
+    // of the script (`at`), and not an argument: `p` handed `nz(p[1], close)` of the caller's own `p` is no running value
+    const read = this.env.get(name)
+    const overThis = (b) => b && b.plain === name && (b.local || (read && read.kind === 'param' && b.of && b.of.at && b.of.env instanceof Map && b.of.env.get(name) === read))
+    if (this.buildingRecurrence === name && !this.stateBuilds.some(overThis) && this.isAnother(name)) return null
     if (this.buildingRecurrence === name) {
       // ⛔ SEED-BY-PRIOR-BINDING IS THE MUTABLE FORM'S ANSWER ONLY. A plain
       // self-reference states its seed in the `na` arm, and a same-named outer
@@ -19470,10 +19486,15 @@ export class Resolver {
         if (bare === 'cci' && (!want || JSON.stringify(got) !== JSON.stringify(want))) {
           const n = foldWindow(this.resolve(args[1].value))
           if (n && n.type === 'num' && Number.isInteger(Number(n.value)) && Number(n.value) >= 1) {
-            return cOp('/', [
-              cOp('-', [got, cCall('sma', [got, n])]),
-              cOp('*', [cNum(0.015), cCall('dev', [got, n])]),
-            ])
+            const dev = cCall('dev', [got, n])
+            const cci = cOp('/', [cOp('-', [got, cCall('sma', [got, n])]), cOp('*', [cNum(0.015), dev])])
+            // ⭐ (engine 157) A WINDOW WHOSE VALUES ARE ALL THE SAME IS 0/0, and TradingView keeps the last answer (`hist-check-680` p2, p13: a
+            // count that stands still, a held price). ⚰️ It was blank, and where the mean rounds a made-up 66.67. ⛔ Not of a bar's own price,
+            // which does not stand still for a window; not on a screen, which has no history to keep an answer from; not of a large source.
+            if (this.screen || isBarPriceTree(got) || termsOf(got) > PAST_READS_STATED_MAX_TERMS) return cci
+            const flat = cOp('==', [cCall('highest', [got, n]), cCall('lowest', [got, n])])
+            const known = cOp('&&', [cOp('!', [flat]), cOp('!', [cCall('na', [cci])])])
+            return cOp('?:', [cOp('&&', [flat, cOp('!', [cCall('na', [dev])])]), cCall('valuewhenOccurrence', [known, cci, cNum(0)]), cci])
           }
         }
         if (!want || JSON.stringify(got) !== JSON.stringify(want)) {
