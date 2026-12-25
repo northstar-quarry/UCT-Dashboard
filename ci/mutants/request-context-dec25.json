@@ -136,6 +136,33 @@
       "to": "if (node.type === 'number' || node.type === 'binary') return true",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestContext.test.js",
       "expectRed": "is missing and not 0"
+    },
+    {
+      "id": "RC-16",
+      "mutant": "several days have no length",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "/^([0-9]+)([DWM])$/.exec(",
+      "to": "/^([0-9]+)([WM])$/.exec(",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestContext.test.js",
+      "expectRed": "several days or weeks"
+    },
+    {
+      "id": "RC-17",
+      "mutant": "several weeks have no length",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "/^([0-9]+)([DWM])$/.exec(",
+      "to": "/^([0-9]+)([DM])$/.exec(",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestContext.test.js",
+      "expectRed": "several days or weeks"
+    },
+    {
+      "id": "RC-18",
+      "mutant": "a Cboe listing has no witness for its tick",
+      "file": "app/src/components/chart/engine/ast/symbolScope.json",
+      "from": "\"witnesses\": [\n        \"CBOE:ARKK\"\n      ],\n      \"captured\": \"2026-12-25\",\n      \"how\": \"tests/fixtures/vendor/harness/hist-check-608-arkk-1d-2026-12-25.json (tools/visual_conformance/probes/hist-check-608.pine, read 2026-12-25 through tools/vendor_harness/tv_capture.js): plot A1",
+      "to": "\"witnesses\": [],\n      \"captured\": \"2026-12-25\",\n      \"how\": \"plot A1",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/syminfoMintick.test.js",
+      "expectRed": "witnessed exchanges answer"
     }
   ]
 }

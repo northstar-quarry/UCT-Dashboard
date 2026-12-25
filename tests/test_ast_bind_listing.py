@@ -16,6 +16,10 @@ def _capture(pro):
         cap = json.loads(p.read_text(encoding="utf-8"))
         if cap["symbol"]["pro_name"] == pro:
             return cap
+    for p in sorted(H.glob("hist-check-608-*-2026-12-25.json")):
+        cap = json.loads(p.read_text(encoding="utf-8"))
+        if cap["symbol"]["pro_name"] == pro:
+            return cap
     raise AssertionError("no capture of " + pro)
 
 
@@ -30,6 +34,18 @@ def _last(cap, title):
     raise AssertionError(title)
 
 
+# hist-check-608 (2026-12-25) asks the same facts under titles of its own.
+AT_608 = {"S2_base_eq_EMPTY": "A6", "S4_curr_eq_USD": "A7", "S9_tz_eq_NY": "A8", "S13_root_eq_ticker": "A9",
+          "S15_sess_eq_regular": "A10", "S18_pointvalue": "A2"}
+
+
+def _read(cap, title):
+    """The witness's answer, or None where this capture did not ask."""
+    if "hist-check-608" not in cap["id"]:
+        return _last(cap, title)
+    return _last(cap, AT_608[title]) if title in AT_608 else None
+
+
 def test_every_row_folds_to_what_its_witnesses_printed():
     rows = {k: v for k, v in B._SYMBOL_SCOPE["listing_fields"].items() if not k.startswith("_")}
     assert set(rows) == set(B.SYMBOL_LISTING_FIELDS) and rows
@@ -40,20 +56,20 @@ def test_every_row_folds_to_what_its_witnesses_printed():
             ticker = pro.split(":")[-1]
             c = B.binding_constants(symbol={"ticker": ticker, "exchange": exchange})
             txt = lambda f: B.fold_text({"type": "symtext", "name": f}, c)
-            assert (txt("basecurrency") == "") == (_last(cap, "S2_base_eq_EMPTY") == 1)
-            assert len(txt("basecurrency")) == _last(cap, "S3_len_base")
-            assert (txt("currency") == "USD") == (_last(cap, "S4_curr_eq_USD") == 1)
-            assert (txt("timezone") == "America/New_York") == (_last(cap, "S9_tz_eq_NY") == 1)
-            assert len(txt("timezone")) == _last(cap, "S12_len_tz")
-            assert (txt("root") == ticker) == (_last(cap, "S13_root_eq_ticker") == 1)
-            assert (txt("session") == "regular") == (_last(cap, "S15_sess_eq_regular") == 1)
-            assert float(txt("pointvalue")) == _last(cap, "S18_pointvalue")
+            assert (txt("basecurrency") == "") == (_read(cap, "S2_base_eq_EMPTY") == 1)
+            assert len(txt("basecurrency")) == (_read(cap, "S3_len_base") or 0)
+            assert (txt("currency") == "USD") == (_read(cap, "S4_curr_eq_USD") == 1)
+            assert (txt("timezone") == "America/New_York") == (_read(cap, "S9_tz_eq_NY") == 1)
+            assert _read(cap, "S12_len_tz") in (None, len(txt("timezone")))
+            assert (txt("root") == ticker) == (_read(cap, "S13_root_eq_ticker") == 1)
+            assert (txt("session") == "regular") == (_read(cap, "S15_sess_eq_regular") == 1)
+            assert float(txt("pointvalue")) == _read(cap, "S18_pointvalue")
             checked += 1
-    assert checked == 4
+    assert checked == 8
 
 
 def test_an_unwitnessed_exchange_settles_none_of_them():
-    c = B.binding_constants(symbol={"ticker": "LVMUY", "exchange": "OTC"})
+    c = B.binding_constants(symbol={"ticker": "LVMUY", "exchange": "Frankfurt"})
     for f in B.LISTING_FIELD_NAMES:
         assert "syminfo." + f not in c
         try:

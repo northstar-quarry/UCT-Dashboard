@@ -32,6 +32,11 @@ const ROOT = path.resolve(process.cwd(), '..')
 const raw = SYMBOL_SCOPE.min_contract
 const rows = Object.entries(raw).filter(([k]) => !k.startsWith('_'))
 const PROBE = 'tools/visual_conformance/probes/syminfo-mincontract.pine'
+/** ⭐ The scripts a row's capture may have run, each with where it plots the value and the ticker's length. */
+const SCRIPTS = [
+  { file: PROBE, value: 'M01_mincontract', control: 'M03_len_ticker_CONTROL' },
+  { file: 'tools/visual_conformance/probes/hist-check-608.pine', value: 'A5', control: 'A15' },
+]
 const REF = 'The smallest amount of the current symbol that can be traded. This limit is set by the exchange.'
 
 function vendorColumns(cap) {
@@ -68,15 +73,16 @@ function captureProblems(row, cap, probeText) {
   if (!cap || typeof cap.capturedAtUTC !== 'string' || !cap.capturedAtUTC.startsWith(row.captured)) {
     out.push(`provenance: captured ${cap && cap.capturedAtUTC}, the row says ${row.captured}`)
   }
-  if (!cap || !cap.source || cap.source.sha256 !== sha256Hex(probeText)) out.push(`the vendor did not run ${PROBE}`)
+  const ran = SCRIPTS.find((s) => cap && cap.source && cap.source.sha256 === sha256Hex(s.file === PROBE ? probeText : fs.readFileSync(path.join(ROOT, s.file), 'utf8')))
+  if (!ran) out.push(`the vendor did not run ${PROBE}`)
   const pro = cap && cap.symbol && cap.symbol.pro_name
   if (!row.witnesses.includes(pro)) out.push(`a capture of ${pro}, not a witness of this row`)
   if (out.length) return out
   const cols = vendorColumns(cap)
   const ticker = pro.split(':').pop()
-  const ctl = cols.get('M03_len_ticker_CONTROL')
+  const ctl = cols.get(ran.control)
   if (!(ctl && ctl.length > 0 && ctl.every((x) => x === ticker.length))) out.push('the control did not evaluate')
-  const m = cols.get('M01_mincontract')
+  const m = cols.get(ran.value)
   if (!(m && m.length > 0 && m.every((x) => x === row.value))) out.push(`vendor ${m && m[0]} vs row ${row.value}`)
   return out
 }
@@ -154,14 +160,14 @@ describe('W9-T4-F1 — one authority: the fold and the broker read the same valu
   })
   // ⚰️ This said "the PRODUCTION table today: NYSE:RDDT settles no minimum contract" until 2026-11-16, when the
   // three captures of the committed probe (NYSE:RDDT, AMEX:SPY, NASDAQ:AAPL, value 1 on every bar) became rows.
-  it('the PRODUCTION table: the three witnessed exchanges settle 1, an unwitnessed one settles nothing', () => {
-    expect(SYMBOL_MIN_CONTRACT).toEqual({ NYSE: '1', 'NYSE Arca': '1', NASDAQ: '1' })
+  it('the PRODUCTION table: the witnessed exchanges settle 1, an unwitnessed one settles nothing', () => {
+    expect(SYMBOL_MIN_CONTRACT).toEqual({ NYSE: '1', 'NYSE Arca': '1', NASDAQ: '1', 'NYSE American': '1', 'Cboe BZX': '1', OTC: '1' })
     expect(minContractOf(symbolConstants({ ticker: 'RDDT', exchange: 'NYSE' }))).toBe(1)
     expect(minContractOf(symbolConstants({ ticker: 'SPY', exchange: 'NYSE Arca' }))).toBe(1)
     expect(minContractOf(symbolConstants({ ticker: 'AAPL', exchange: 'NASDAQ' }))).toBe(1)
-    // ⛔ CONTROL: a confirmed exchange with no row (and an unconfirmed one) settles none, never a guessed 1
-    expect(minContractOf(symbolConstants({ ticker: 'X', exchange: 'NYSE American' }))).toBeUndefined()
-    expect(minContractOf(symbolConstants({ ticker: 'AITX', exchange: 'OTC' }))).toBeUndefined()
+    // ⛔ CONTROL: an exchange with no row settles none, never a guessed 1
+    expect(minContractOf(symbolConstants({ ticker: 'X', exchange: 'NASDAQ Global Select' }))).toBeUndefined()
+    expect(minContractOf(symbolConstants({ ticker: 'X', exchange: 'Frankfurt' }))).toBeUndefined()
     // the neighbours it shares a key with still settle: the table is independent evidence
     expect(symbolConstants({ ticker: 'RDDT', exchange: 'NYSE' })['syminfo.pointvalue']).toBe('1')
   })
@@ -171,7 +177,7 @@ describe('W9-T4-F1 — a script reading `syminfo.mincontract`', () => {
   const bars = Array.from({ length: 5 }, (_, i) => ({ t: 1700000000 + i * 86400, o: 10, h: 11, l: 9, c: 10, v: 1 }))
   it('on the production table, an exchange with no row refuses BY NAME (the bind-time field it names), never a guessed 1', () => {
     const built = buildRuntimeIr('//@version=6\nindicator("m")\nplot(syminfo.mincontract * close)\n',
-      { bars, inputs: {}, symbol: { ticker: 'X', exchange: 'NYSE American' }, pane: true })
+      { bars, inputs: {}, symbol: { ticker: 'X', exchange: 'Frankfurt' }, pane: true })
     expect(built.ok).toBe(false)
     expect(built.refusal.guard).toBe('interpret:bind-time-text')
     expect(built.refusal.message).toMatch(/did not settle syminfo\.mincontract/)

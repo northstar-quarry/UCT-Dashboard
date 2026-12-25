@@ -871,16 +871,19 @@ const TF_SECONDS_DAILY_AND_ABOVE = Object.freeze({
 })
 
 /** `timeframe.in_seconds("<n>M")` — n months, measured as n × the one-month
- *  length (the vendor's "12M" is exactly 12 × "M"). Null for anything else. */
-const monthsSeconds = (text) => {
-  const m = /^([0-9]+)M$/.exec(String(text).trim().toUpperCase())
+ *  length (the vendor's "12M" is exactly 12 × "M"). ENGINE 154: days and weeks count the same way (`hist-check-608`
+ *  A18 to A21: "3D" is 259,200 and "2W" is 1,209,600, asked by name and from inside such a request). The most of
+ *  each is what Pine takes for a timeframe: 365 days, 52 weeks, 12 months. Null for anything else. */
+const MOST_OF_UNIT = Object.freeze({ D: 365, W: 52, M: 12 })
+const multipleSeconds = (text) => {
+  const m = /^([0-9]+)([DWM])$/.exec(String(text).trim().toUpperCase())
   const n = m ? Number(m[1]) : 0
-  return n >= 1 && n <= 12 ? n * TF_SECONDS_DAILY_AND_ABOVE.M : null
+  return n >= 1 && n <= MOST_OF_UNIT[m[2]] ? n * TF_SECONDS_DAILY_AND_ABOVE[m[2]] : null
 }
 
 /** ⭐⭐ ENGINE 154 — how long a bar of a requested timeframe is, in seconds (`hist-check-605` A12, A13: `timeframe.in_seconds()` in a request is
  *  the REQUESTED bars'); null: a length nothing here has read. */
-export const requestedSeconds = (code) => timeframeSeconds(code) ?? monthsSeconds(code)
+export const requestedSeconds = (code) => timeframeSeconds(code) ?? multipleSeconds(code)
 
 /** `timeframe.multiplier` for a code, or `null` when this engine does not hold
  *  the code at all.
@@ -15691,13 +15694,13 @@ export class Resolver {
       // loop — and the door then refused the whole script
       // (`pine:object-removal-lost`) on a daily chart where those blocks never run.
       // ⛔ It waits for the object lane to fold a timeframe-dead branch per rung.
-      // ⭐ A MULTI-MONTH CODE ("3M", "12M") IS NOT A TIMEFRAME THIS ENGINE
+      // ⭐ A MULTI-MONTH CODE ("3M", "12M"; "3D" and "2W" since 154) IS NOT A TIMEFRAME THIS ENGINE
       // SERVES, but its LENGTH is measured — "12M" read exactly 12 × "M" on the
       // vendor (vw-time-tf, T15) — so the number is answered without pretending
       // the code is one the charts hold.
       if (code === null && lit !== null) {
-        const months = monthsSeconds(lit)
-        if (months !== null) return cNum(months)
+        const several = multipleSeconds(lit)
+        if (several !== null) return cNum(several)
       }
     }
     if (code === null) return null

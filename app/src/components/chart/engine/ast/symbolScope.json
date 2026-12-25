@@ -93,10 +93,26 @@
       "captured": "2026-09-27",
       "how": "tests/fixtures/vendor/vw-mintick-spy-1d-2026-09-27.json — plot M01 (`syminfo.mintick`) constant on every bar, and the capture's own `symbol` block carries `minmov`/`pricescale` with M01 = minmov / pricescale. ⚠️ Pine's listed exchange for SPY is `AMEX`, which `NYSE American` ALSO maps to (`confirmed._many_to_one`), so this witness counts for `NYSE Arca` ONLY because `confirmed['NYSE Arca'].witness` is this same symbol."
     },
+    "NYSE American": {
+      "minmov": 1,
+      "pricescale": 100,
+      "witnesses": [
+        "AMEX:IMO"
+      ],
+      "captured": "2026-12-25",
+      "how": "tests/fixtures/vendor/harness/hist-check-608-imo-1d-2026-12-25.json (tools/visual_conformance/probes/hist-check-608.pine, read 2026-12-25 through tools/vendor_harness/tv_capture.js): plot A1 (`syminfo.mintick`) is 0.01, and the `symbol` block carries minmov 1 / pricescale 100, on every one of the 300 bars. ⚠️ Pine calls NYSE Arca `AMEX` too, so the witness is this key's own confirmed one (IMO); AMEX:BTG, read the same day, says the same."
+    },
+    "Cboe BZX": {
+      "minmov": 1,
+      "pricescale": 100,
+      "witnesses": [
+        "CBOE:ARKK"
+      ],
+      "captured": "2026-12-25",
+      "how": "tests/fixtures/vendor/harness/hist-check-608-arkk-1d-2026-12-25.json (tools/visual_conformance/probes/hist-check-608.pine, read 2026-12-25 through tools/vendor_harness/tv_capture.js): plot A1 (`syminfo.mintick`) is 0.01, and the `symbol` block carries minmov 1 / pricescale 100, on every one of the 300 bars."
+    },
     "_not_served": {
       "_": "⛔ EVERY STORE SPELLING WITH NO ENTRY ABOVE REFUSES, and these are the ones that were THOUGHT ABOUT. The probes that would add a row are in `docs/pine/capture-queue-2026-09-27.md` (2026-09-28 section).",
-      "NYSE American": "no capture of any NYSE American listing's tick size. Its Pine prefix (`AMEX`) is shared with NYSE Arca, so SPY's capture is NOT evidence for it.",
-      "Cboe BZX": "no capture of any Cboe BZX listing's tick size.",
       "OTC": "measured NOT uniform: OTC:AITX is 0.0001 (pricescale 10000), tests/fixtures/vendor/vw-mintick-aitx-1d-2026-09-27.json. An OTC tick is a property of the listing.",
       "other": "an exchange string our store holds that is not a key here (an unmapped yfinance code, FMP free text such as `NASDAQ Global Select`, or none at all), and every symbol the store never labels with one of these exchanges — indices (SP:SPX 0.01), futures (CME_MINI:ES1! 0.25), forex (FX:EURUSD 0.00001) and crypto (BINANCE:BTCUSDT 0.01), each measured, each different, none reachable through this key.",
       "_unverified": "⚠️ THE ENTRIES ABOVE WERE MEASURED ON COMMON STOCKS AND ONE ETF. A NASDAQ or NYSE warrant, right, unit or preferred share carries the same store exchange string and has NOT been captured; the probe is queued."
@@ -162,12 +178,101 @@
       "captured": "2026-09-30",
       "how": "tools/visual_conformance/probes/syminfo-roster.pine, saved as Script$USER;edb497ebfb9f42698089cace49016154 and captured 2026-09-30 (receipt-verified, verify_capture PASS). Constant on every one of the 300 bars: S2 (`basecurrency == \"\"`) 1 and S3 length 0, S4 (`currency == \"USD\"`) 1, S9 (`timezone == \"America/New_York\"`) 1, S13 (`root == ticker`) 1, S15 (`session == \"regular\"`) 1, S18 (`pointvalue`) 1; the S19 control (`str.length(syminfo.ticker)`) is non-zero, so every row evaluated. Captures: tests/fixtures/vendor/harness/syminfo-roster-spy-1d-2026-09-30.json. ⚠️ SPY is a FUND (its `type` is 4 characters, not `stock`), and every one of these six fields agrees with the three equities anyway — which is why `type` is not in this table and these are."
     },
-    "_not_served": "⛔ NYSE American, Cboe BZX and OTC listings have no syminfo-roster capture, and every other store spelling (FMP free text, none at all) is unmapped — each refuses the six fields by name. The crypto witness (BITSTAMP:BTCUSD: basecurrency 3 characters, timezone Etc/UTC) is the control proving the fields are readable and that they are NOT constants of Pine: our store holds no crypto listing, so it reaches no row here."
+    "NYSE American": {
+      "fields": {
+        "root": "=ticker",
+        "basecurrency": "",
+        "currency": "USD",
+        "timezone": "America/New_York",
+        "session": "regular",
+        "pointvalue": 1,
+        "pricescale": 100,
+        "minmove": 1,
+        "volumetype": "n/a",
+        "country": "US"
+      },
+      "witnesses": [
+        "AMEX:IMO",
+        "AMEX:BTG"
+      ],
+      "captured": "2026-12-25",
+      "how": "tests/fixtures/vendor/harness/hist-check-608-imo-1d-2026-12-25.json and tests/fixtures/vendor/harness/hist-check-608-btg-1d-2026-12-25.json (tools/visual_conformance/probes/hist-check-608.pine, read 2026-12-25 through tools/vendor_harness/tv_capture.js): A2, A6..A12 answer the fields as written here, A3 the price scale and A4 the minimum move, on every one of the 300 bars."
+    },
+    "Cboe BZX": {
+      "fields": {
+        "root": "=ticker",
+        "basecurrency": "",
+        "currency": "USD",
+        "timezone": "America/New_York",
+        "session": "regular",
+        "pointvalue": 1,
+        "pricescale": 100,
+        "minmove": 1,
+        "volumetype": "n/a",
+        "country": "US"
+      },
+      "witnesses": [
+        "CBOE:ARKK"
+      ],
+      "captured": "2026-12-25",
+      "how": "tests/fixtures/vendor/harness/hist-check-608-arkk-1d-2026-12-25.json (tools/visual_conformance/probes/hist-check-608.pine, read 2026-12-25 through tools/vendor_harness/tv_capture.js): A2, A6..A12 answer the fields as written here, A3 the price scale and A4 the minimum move, on every one of the 300 bars."
+    },
+    "OTC": {
+      "fields": {
+        "root": "=ticker",
+        "basecurrency": "",
+        "currency": "USD",
+        "timezone": "America/New_York",
+        "session": "regular",
+        "pointvalue": 1,
+        "volumetype": "n/a",
+        "country": "US"
+      },
+      "witnesses": [
+        "OTC:LVMUY"
+      ],
+      "captured": "2026-12-25",
+      "how": "tests/fixtures/vendor/harness/hist-check-608-lvmuy-1d-2026-12-25.json (tools/visual_conformance/probes/hist-check-608.pine, read 2026-12-25 through tools/vendor_harness/tv_capture.js): A2, A6..A12 answer the fields as written here on every one of the 300 bars. ⛔ `pricescale` and `minmove` are left out: an OTC tick belongs to the listing (OTC:AITX is 0.0001, `tick_size._not_served`)."
+    },
+    "_not_served": "⛔ Every other store spelling (FMP free text, none at all) is unmapped and refuses the six fields by name. The crypto witness (BITSTAMP:BTCUSD: basecurrency 3 characters, timezone Etc/UTC) is the control proving the fields are readable and that they are NOT constants of Pine: our store holds no crypto listing, so it reaches no row here."
   },
   "min_contract": {
     "_": "⭐⭐ `syminfo.mincontract`, SERVED PER EXCHANGE AND ONLY WHERE A CAPTURE SAYS SO (W9-T4-F1, 2026-11-08). The Pine v6 reference entry for `syminfo.mincontract` (type `simple float`): \"The smallest amount of the current symbol that can be traded. This limit is set by the exchange. For cryptocurrencies, it is often less than 1 token. For most other types of asset, it is often 1.\" ⭐ \"SET BY THE EXCHANGE\" is why the key is OUR STORE's exchange spelling — the key space of `confirmed`, `tick_size` and `listing_fields` — and \"OFTEN 1\" is why there is no default: the reference itself declines to say ALWAYS. ONE AUTHORITY, TWO READERS: `bind.js::symbolConstantsWith` settles `syminfo.mincontract` for a script from this table, and the runtime run hands the SAME value to the strategy broker as `ctx.minContract` (`runtimeColumns.js`, derived from `symbolConstants(symbol)`, never from anything a caller passes), where cash and percent-of-equity sizing floors to whole units only when it is exactly 1 (W9-T4 Q-S1a). ⛔ A ROW NEEDS `value`, `witnesses`, `captured`, `how` AND `captures` — the capture files whose `M01_mincontract` plot equals `value` on every bar for that witness; `symbolScopeMinContract.test.js` re-reads every one, so a value the vendor did not print fails by name. An exchange with no row leaves `syminfo.mincontract` unsettled: a script reading it refuses by name, and a cash / percent-sized order refuses Q-S1a by name. ⛔ NOT FROM THE ASSET TYPE. Massive's reference `type` (`ticker_types`: CS / ETF / ADRC …) states WHAT the instrument is, authoritatively — it does not state what TradingView answers for its minimum contract, and the reference's own \"often\" is the gap between the two. A type-derived 1 would be an inference served as a measurement.",
     "_the_probe_that_settles_it": "⭐ COMMITTED: `tools/visual_conformance/probes/syminfo-mincontract.pine` (a VALUE capture: `M01_mincontract` plus the `str.length(syminfo.ticker)` non-vacuity control), one capture per witnessed exchange — NYSE:RDDT (the Q-S1a capture symbol), NASDAQ:AAPL and AMEX:SPY are the natural three, the same witnesses `tick_size` and `listing_fields` hold. Each capture becomes a row here with all five fields; no code changes.",
-    "_served": "⭐ SERVED SINCE 2026-11-16 (the strategy coverage unit): NYSE, NYSE Arca and NASDAQ, each by one TradingView capture of the committed probe on its witness (NYSE:RDDT, AMEX:SPY, NASDAQ:AAPL), every bar 1. Every other exchange has no row: `syminfo.mincontract` refuses by name there, and a cash / percent-of-equity size refuses Q-S1a by name.",
+    "_served": "⭐ SERVED SINCE 2026-11-16 (the strategy coverage unit): NYSE, NYSE Arca and NASDAQ, each by one TradingView capture of the committed probe on its witness (NYSE:RDDT, AMEX:SPY, NASDAQ:AAPL), every bar 1; since 2026-12-25 NYSE American, Cboe BZX and OTC as well (AMEX:IMO, CBOE:ARKK, OTC:LVMUY, hist-check-608). Every other exchange has no row: `syminfo.mincontract` refuses by name there, and a cash / percent-of-equity size refuses Q-S1a by name.",
+    "NYSE American": {
+      "value": 1,
+      "witnesses": [
+        "AMEX:IMO"
+      ],
+      "captured": "2026-12-25",
+      "how": "tests/fixtures/vendor/harness/hist-check-608-imo-1d-2026-12-25.json (tools/visual_conformance/probes/hist-check-608.pine, read 2026-12-25 through tools/vendor_harness/tv_capture.js): plot A5 (`syminfo.mincontract`) is 1, and the control A15 (`str.length(syminfo.ticker)`) is 3, on every one of the 300 bars.",
+      "captures": [
+        "tests/fixtures/vendor/harness/hist-check-608-imo-1d-2026-12-25.json"
+      ]
+    },
+    "Cboe BZX": {
+      "value": 1,
+      "witnesses": [
+        "CBOE:ARKK"
+      ],
+      "captured": "2026-12-25",
+      "how": "tests/fixtures/vendor/harness/hist-check-608-arkk-1d-2026-12-25.json (tools/visual_conformance/probes/hist-check-608.pine, read 2026-12-25 through tools/vendor_harness/tv_capture.js): plot A5 (`syminfo.mincontract`) is 1, and the control A15 (`str.length(syminfo.ticker)`) is 4, on every one of the 300 bars.",
+      "captures": [
+        "tests/fixtures/vendor/harness/hist-check-608-arkk-1d-2026-12-25.json"
+      ]
+    },
+    "OTC": {
+      "value": 1,
+      "witnesses": [
+        "OTC:LVMUY"
+      ],
+      "captured": "2026-12-25",
+      "how": "tests/fixtures/vendor/harness/hist-check-608-lvmuy-1d-2026-12-25.json (tools/visual_conformance/probes/hist-check-608.pine, read 2026-12-25 through tools/vendor_harness/tv_capture.js): plot A5 (`syminfo.mincontract`) is 1, and the control A15 (`str.length(syminfo.ticker)`) is 5, on every one of the 300 bars.",
+      "captures": [
+        "tests/fixtures/vendor/harness/hist-check-608-lvmuy-1d-2026-12-25.json"
+      ]
+    },
     "NYSE": {
       "value": 1,
       "witnesses": [

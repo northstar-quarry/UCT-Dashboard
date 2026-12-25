@@ -65,6 +65,15 @@ describe('the timeframe inside a request is the requested one', () => {
     expect(last('f() => timeframe.isweekly ? 1 : 0', 'plot(f() * 10 + request.security(syminfo.tickerid, "W", f()))')).toBe(1)
     expect(last('f() => timeframe.in_seconds()', 'plot(request.security(syminfo.tickerid, "W", f()) - f())')).toBe(604800 - 86400)
   })
+  it('several days or weeks are that many times one, asked by name or from inside the request (608 A18 to A21)', () => {
+    const cap = loadCapture(path.join(DIR, 'hist-check-608-imo-1d-2026-12-25.json')).capture
+    const read = (k) => [...new Set(cap.plotValues.rows.map((r) => r[k]))]
+    expect([18, 19, 20, 21].map(read)).toEqual([[259200], [1209600], [259200], [1209600]])
+    for (const [tf, n] of [['3D', 259200], ['2W', 1209600]]) {
+      expect(last('', `plot(timeframe.in_seconds("${tf}"))`), tf).toBe(n)
+      expect(last('f() => timeframe.in_seconds()', `plot(request.security(syminfo.tickerid, "${tf}", f()))`), tf).toBe(n)
+    }
+  })
   it('a length asked of a named timeframe is that one\'s, in a request too', () => {
     expect(last('f(t) => timeframe.in_seconds(t)', 'plot(request.security(syminfo.tickerid, "W", f("60")))')).toBe(3600)
     expect(last('f(t) => timeframe.in_seconds(t)', 'plot(request.security(syminfo.tickerid, "W", f(timeframe.period)))')).toBe(604800)
@@ -76,6 +85,9 @@ describe('the symbol inside a request is the requested one', () => {
   it('hist-check-606: its name, exchange and id, asked of SPY and of the chart\'s own by week', () => {
     // (the first week is not over on the first bar of SPY as it is held here)
     expect(clean(graded(606, ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A8', 'A9', 'A17'], 5))).toEqual([])
+  })
+  it('hist-check-606: its tick, point value, currency and root, which both exchanges TradingView calls AMEX answer alike (608)', () => {
+    expect(clean(graded(606, ['A11', 'A12', 'A13', 'A14', 'A16']))).toEqual([])
   })
   it('main_tickerid stays the chart\'s, in the run and on the page', () => {
     for (const force of ['', 'var n = 0\nn += 1\n']) {

@@ -28,6 +28,10 @@ const CAPTURES = fs.readdirSync(H).filter((n) => /^syminfo-roster-.*-2026-09-30\
 const load = (n) => JSON.parse(fs.readFileSync(path.join(H, n), 'utf8'))
 const byPro = new Map(CAPTURES.map((n) => { const c = load(n); return [c.symbol.pro_name, { n, c }] }))
 
+/** ⭐ hist-check-608 (2026-12-25) asks the same facts under titles of its own, on the exchanges the roster never read. */
+const AT_608 = { S2_base_eq_EMPTY: 'A6', S4_curr_eq_USD: 'A7', S9_tz_eq_NY: 'A8', S13_root_eq_ticker: 'A9', S15_sess_eq_regular: 'A10', S18_pointvalue: 'A2' }
+const READ_608 = new Map(['imo', 'btg', 'arkk', 'lvmuy'].map((t) => load(`hist-check-608-${t}-1d-2026-12-25.json`)).map((c) => [c.symbol.pro_name, c]))
+
 /** Title → column of the vendor's plot values. */
 function vendorColumns(cap) {
   const titleOf = new Map(cap.study.plots.map((p) => [p.id, p.title]))
@@ -72,9 +76,18 @@ describe('C29 — every listing_fields row is what TradingView printed on its wi
     for (const witness of row.witnesses) {
       it(`${exchange} ← ${witness}: every bar of the capture agrees with the row`, () => {
         const hit = byPro.get(witness)
-        expect(hit, `no 2026-09-30 syminfo capture of ${witness}`).toBeTruthy()
         const ticker = witness.split(':').pop()
         const want = expectedFromFields(row.fields, ticker)
+        if (!hit) {
+          expect(READ_608.has(witness), `no syminfo capture of ${witness}`).toBe(true)
+          const at = vendorColumns(READ_608.get(witness))
+          expect(at.get('A15').every((v) => v === ticker.length)).toBe(true)
+          expect(at.get('A2').length).toBe(300)
+          for (const [title, col] of Object.entries(AT_608)) expect([...new Set(at.get(col))], `${witness} ${title}`).toEqual([want[title]])
+          expect([[...new Set(at.get('A11'))], [...new Set(at.get('A12'))]]).toEqual([[row.fields.volumetype === 'n/a' ? 1 : 0], [row.fields.country === 'US' ? 1 : 0]])
+          if ('pricescale' in row.fields) expect([[...new Set(at.get('A3'))], [...new Set(at.get('A4'))]]).toEqual([[row.fields.pricescale], [row.fields.minmove]])
+          return
+        }
         const cols = vendorColumns(hit.c)
         // the S19 control: the study evaluated
         expect(cols.get('S19_len_ticker_CONTROL').every((v) => v === ticker.length)).toBe(true)
@@ -103,7 +116,8 @@ describe('engine 152: price scale, minimum move, volume type and country', () =>
   it('the price scale and the minimum move are the tick size, taken apart: one fact, two spellings', () => {
     for (const [k, f] of Object.entries(SYMBOL_LISTING_FIELDS)) {
       const tick = SYMBOL_SCOPE.tick_size[k]
-      expect([f.pricescale, f.minmove], k).toEqual([tick.pricescale, tick.minmov])
+      // an exchange whose tick is not one number (OTC) serves neither spelling of it
+      expect([f.pricescale, f.minmove], k).toEqual([tick?.pricescale, tick?.minmov])
     }
   })
 })
@@ -202,10 +216,14 @@ describe('C29 — the member door plots the syminfo probe as TradingView did', (
     expect(us['syminfo.basecurrency']).toBe('')
     expect(us['syminfo.timezone']).toBe('America/New_York')
     expect(us['syminfo.pointvalue']).toBe('1')
-    const otc = symbolConstants({ ticker: 'LVMUY', exchange: 'OTC' })
+    const other = symbolConstants({ ticker: 'LVMUY', exchange: 'NASDAQ Global Select' })
     for (const f of ['root', 'basecurrency', 'currency', 'timezone', 'session', 'pointvalue']) {
-      expect(Object.prototype.hasOwnProperty.call(otc, `syminfo.${f}`), f).toBe(false)
+      expect(Object.prototype.hasOwnProperty.call(other, `syminfo.${f}`), f).toBe(false)
     }
+    // an OTC listing answers them, and still not its tick, which is each listing's own (AITX 0.0001)
+    const otc = symbolConstants({ ticker: 'LVMUY', exchange: 'OTC' })
+    expect([otc['syminfo.root'], otc['syminfo.currency'], otc['syminfo.timezone']]).toEqual(['LVMUY', 'USD', 'America/New_York'])
+    for (const f of ['mintick', 'pricescale', 'minmove']) expect(Object.prototype.hasOwnProperty.call(otc, `syminfo.${f}`), f).toBe(false)
   })
 
   it('`type` left the unserved roster (syminfo-type): it settles by instrument class from witnessed rows', () => {
