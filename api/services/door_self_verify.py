@@ -1684,14 +1684,44 @@ def _input_rgb(spec: Mapping[str, Any]) -> Optional[tuple]:
     return tuple(int(m.group(1)[i:i + 2], 16) for i in (0, 2, 4)) if m else None
 
 
-def unseen_states(meta: Mapping[str, Any], columns: Mapping[str, Any], message: Any) -> Optional[Dict[str, Any]]:
+#: ⭐⭐ (2026-12-25, rig set n capability-N496: "`Rally low` never showed; the other two did" on 4 builds in 36 h, all graded
+#: FAIL, of a rally low the build DREW as a dashed line on the chart) A COLOUR A DRAWING WEARS SHOWED. A colour setting used
+#: only by a label, box or line is the colour of what the run drew, and the run's drawings (`script_server_lane.run`,
+#: ``drawings.colors``) say which colours they wear: such a colour is never said to have never showed. It is not counted
+#: among the states that did either, so no sentence is said that was not said before. Off: as before.
+UNSEEN_DRAWN_ENV = "DOOR_UNSEEN_DRAWN"
+
+
+def unseen_drawn_on() -> bool:
+    return os.environ.get(UNSEEN_DRAWN_ENV, "1").strip().lower() not in ("0", "false", "off", "no")
+
+
+def drawn_rgbs(drawings: Any) -> set:
+    """``{(r, g, b)}`` of every colour the run's labels, boxes and lines wear (one fully see-through is not shown); empty
+    when switched off or the run reported none. Never raises."""
+    out: set = set()
+    try:
+        if not unseen_drawn_on() or not isinstance(drawings, Mapping):
+            return out
+        for c in drawings.get("colors") or []:
+            m = _HEX_RX.fullmatch(str(c).strip())
+            if m and (m.group(2) is None or int(m.group(2), 16) > 0):
+                out.add(tuple(int(m.group(1)[i:i + 2], 16) for i in (0, 2, 4)))
+    except Exception:                                  # noqa: BLE001
+        return set()
+    return out
+
+
+def unseen_states(meta: Mapping[str, Any], columns: Mapping[str, Any], message: Any,
+                  drawings: Any = None) -> Optional[Dict[str, Any]]:
     """⭐⭐ (2026-12-19, dev asks M035, M036: four stages asked for as background colours, and on 1,499 daily bars the build
     never once showed one of them; the reply described all four) A STATE THAT NEVER SHOWED IS SAID. A FACT, NEVER A REPAIR:
     a stage can be rare by its own rule, and the member is the one who knows. ``{"unseen": [names], "seen": n}`` when the
     ask names states, the build has at least `STATE_REACH_MIN_STATES` that can be named, the run is at least
     `STATE_REACH_MIN_BARS` long and one of them was on no bar while others were. A state is named two ways:
     a COLOUR SETTING (``type: 'color'``) whose label, less its colour words, is in the ask, seen when a background, bar
-    colour or per-bar colour column holds its colour; or one MARKER output per state, seen when it fired.
+    colour or per-bar colour column holds its colour (and never unseen when a label, box or line of the run wears it:
+    ``drawings``, the run's drawings summary, `drawn_rgbs`); or one MARKER output per state, seen when it fired.
     None when there is nothing to say, or a state cannot be named. Never raises."""
     try:
         if not state_reach_on() or not _STATES_RX.search(message if isinstance(message, str) else ""):
@@ -1719,7 +1749,10 @@ def unseen_states(meta: Mapping[str, Any], columns: Mapping[str, Any], message: 
                 named[name] = rgb
         if long_enough and len(named) >= STATE_REACH_MIN_STATES:
             seen = [n for n, rgb in named.items() if rgb in painted]
-            unseen = [n for n, rgb in named.items() if rgb not in painted]
+            # (2026-12-25) a colour a drawing wears showed, on that drawing: never unseen, and never counted as a
+            # painted state either (the line's "the other two did" stays the painted ones)
+            drawn = drawn_rgbs(drawings)
+            unseen = [n for n, rgb in named.items() if rgb not in painted and rgb not in drawn]
             # (two seen: the column is painted in these settings' colours, so a missing one is a state and not a line's colour)
             return {"unseen": unseen, "seen": len(seen)} if unseen and len(seen) >= 2 else None
         markers = {k: s for k, s in outs.items() if s.get("type") == "marker" and not s.get("hidden")}
@@ -3006,6 +3039,39 @@ def with_alert_said(facts: Dict[str, Any], source: Any, message: Any) -> Dict[st
         return facts
 
 
+#: ⭐⭐ (2026-12-25, rig set n capability-N118: markers declared ``offset: -1`` were dated by the bar they fired on, one bar
+#: later than the chart draws them, 4 of 481 builds) A MARK IS DATED WHERE IT IS DRAWN. An output declared ``offset: -N``
+#: (or ``'-name'`` / ``'name'``, an int setting's default value) is drawn N bars before the bar that computed it
+#: (`binder.drawShiftOf`), so the line's date and its bars back are of that bar, at the first bar at the earliest. A
+#: rightward shift is left as it was: a positive number already moved the column (`prelude.js`), and a setting's
+#: rightward shift draws the newest marks past the last bar, where there is no bar to date. Off: the bar it fired on.
+OFFSET_DATE_ENV = "DOOR_OFFSET_DATE"
+
+
+def offset_date_on() -> bool:
+    return os.environ.get(OFFSET_DATE_ENV, "1").strip().lower() not in ("0", "false", "off", "no")
+
+
+def drawn_bar(spec: Mapping[str, Any], meta: Mapping[str, Any], i: int) -> int:
+    """The bar a firing on bar ``i`` of this output is drawn on (`OFFSET_DATE_ENV`): ``i`` unless the output declares a
+    leftward offset. Never raises."""
+    try:
+        off = spec.get("offset") if offset_date_on() and isinstance(spec, Mapping) else None
+        if isinstance(off, str):
+            name = off[1:] if off.startswith("-") else off
+            inputs = meta.get("inputs") if isinstance(meta, Mapping) else None
+            setting = inputs.get(name) if isinstance(inputs, Mapping) else None
+            value = setting.get("default") if isinstance(setting, Mapping) and setting.get("type") == "int" else None
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != int(value):
+                return i
+            off = -int(value) if off.startswith("-") else int(value)
+        if isinstance(off, int) and not isinstance(off, bool) and off < 0:
+            return max(0, i + off)
+    except Exception:                                  # noqa: BLE001 -- the bar it fired on
+        pass
+    return i
+
+
 def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[str, Any],
            columns: Mapping[str, Any], lookahead_checked: bool, alerts: Any = None) -> Dict[str, Any]:
     outs = _outputs(meta)
@@ -3013,13 +3079,14 @@ def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[s
     for key, spec in outs.items():
         if spec.get("type") in EVENT_TYPES and not spec.get("hidden"):
             fired = _fired(columns.get(key))
-            on = session_date(bars, fired[-1]) if fired and fired[-1] < len(bars) else None
+            at = drawn_bar(spec, meta, fired[-1]) if fired else None    # (2026-12-25) where the newest one is DRAWN
+            on = session_date(bars, at) if at is not None and at < len(bars) else None
             last = _said_on(on, bars)
             # ⭐⭐ (2026-12-16, dev ask L016: "`Last hour` fired 180 times" over about 15 shaded sessions) a shading is on
             # for a stretch of bars: it is counted by its stretches, and `on` keeps its bars (`STATE_SHARE`)
             count = _stretches(fired) if spec.get("type") == "background" else len(fired)
             events.append({"key": key, "label": _label(key, spec), "count": count, "on": len(fired), "last": last,
-                           **({"back": len(bars) - 1 - fired[-1]} if last else {})})
+                           **({"back": len(bars) - 1 - at} if last else {})})
             # ⭐⭐ (2026-12-19, dev ask L016) an intraday signal that fires in nearly every session read (`EACH_SESSION_SHARE`)
             if last and str(tf).upper() not in ("D", "W", "M") and each_session(fired, bars):
                 events[-1]["each_session"] = True
@@ -3610,6 +3677,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         v.facts.update(last_values(meta, cols, rows))   # ⭐⭐ (2026-12-19, dev ask M034) each plot's newest value
         v.record = run_record(meta, cols, full.get("drawings"))
         reached = (meta, cols)                         # (2026-12-19) the run the facts are of: the longer one where made
+        reached_drawn = full.get("drawings")           # (2026-12-25) ...and its drawings (`unseen_states`)
         probed = (rows, given, carried)                # (2026-12-21) its bars and reads, for `door_run_probe`
         if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states
                              or counted_short(v.facts, meta, cols) or v.facts.get("results")
@@ -3639,6 +3707,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                     v.facts.update(last_values(meta2, cols2, longer))
                     v.record = run_record(meta2, cols2, full2.get("drawings"))
                     reached = (meta2, cols2)
+                    reached_drawn = full2.get("drawings")
                     probed = (longer, given2, carried2)
                 except ssl.ScriptRefused:
                     again = None
@@ -3663,10 +3732,11 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             if deep:
                 v.facts, v.record = door_chart_depth.adopted(v.facts, deep["facts"]), deep["record"]
                 reached, probed = (deep["meta"], deep["columns"]), (deep["rows"], deep["given"], None)
+                reached_drawn = deep.get("drawings")
                 from api.services import door_in_view_repair   # (2026-12-23) what is in view is the deep run's too
                 v.facts = door_in_view_repair.at_depth(v.facts, tf, deep)
         # ⭐⭐ (2026-12-19, dev asks M035, M036) a state that never showed on the run the line names (`unseen_states`)
-        reach = unseen_states(reached[0], reached[1], message)
+        reach = unseen_states(reached[0], reached[1], message, reached_drawn)
         if reach:
             v.facts = {**v.facts, "unseen": reach["unseen"], "seen_states": reach["seen"]}
         v.facts = with_alert_said(v.facts, source, message)   # (2026-12-21) the program's alert: counted, and said
