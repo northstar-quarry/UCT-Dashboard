@@ -108,6 +108,77 @@ def test_a_rule_is_run_over_every_stock_and_filed_where_a_list_reads_it(helper):
         assert [r[0] for r in conn.execute("SELECT ticker FROM scan_hits WHERE def_hash=? ORDER BY ticker", (NAME,))] == STOCKS[::10]
 
 
+OLD_NAME = "sha256:" + "a1" * 32 + "~s2"                                         # what these words were filed under when a list was saved
+
+
+def _list(*own, value=None):
+    """A list as a page asks for it: stocks that are not ETFs, by rules in the member's own words."""
+    names = [r["handle"] for r in own]
+    return {"filters": [{"key": "security_type", "op": "not_in", "values": ["ETF"]}, {"key": "scan", "op": "in", "value": value or names, "own": list(own)}]}
+
+
+def _held(name=OLD_NAME, rule="every(close > close[1], 3)"):
+    return {"handle": name, "name": "Three up days", "rule": rule, "lines": []}
+
+
+def _file(name, day, stocks):
+    scan_store.record_hits(name, "D", day, stocks)
+    scan_store.record_coverage(name, "D", day, evaluated=4, answered=4, dropped=0, not_computable=0, dropped_symbols=[])
+
+
+@pytest.fixture
+def market(store):
+    snapshot_db.init_db()
+    snapshot_db.upsert_rows([{"ticker": t, "security_type": kind, "price": 10.0, "snapshot_date": "2026-12-24", "bars_asof": "2026-12-24"}
+                             for t, kind in (("AAA", "Stock"), ("BBB", "ADR"), ("CCC", "Stock"), ("FUND", "ETF"))])
+
+
+def _read(spec):
+    got = query.run_scan(spec)
+    return sorted(r["ticker"] for r in got["rows"]), got["total"], got["scan_joins"]
+
+
+def test_a_list_saved_under_an_older_handle_still_finds_its_stocks(market):
+    """The run files a rule under what its words give today. The list keeps the handle of the day it was made (seen live 2026-12-25)."""
+    _file(NAME, DAY, ["AAA", "BBB", "FUND"])
+    assert _read(_list(_held())) == (["AAA", "BBB"], 2, [{"def_hash": OLD_NAME, "as_of": DAY, "applied": True}]), "told by the handle the page knows"
+    assert query.preview_count(_list(_held()))["count"] == 2
+
+
+@pytest.mark.parametrize("old_day,now_day,stocks", [(20261223, DAY, ["AAA"]), (DAY, 20261223, ["CCC"]), (DAY, DAY, ["AAA"]), (DAY, None, ["CCC"])])
+def test_of_an_old_answer_and_todays_the_newer_is_read(market, old_day, now_day, stocks):
+    """The nightly run goes on filing a scan the member kept under its old handle: its newer answer is not thrown away."""
+    _file(OLD_NAME, old_day, ["CCC"])
+    if now_day:
+        _file(NAME, now_day, ["AAA"])
+    assert _read(_list(_held()))[0] == stocks
+
+
+def test_a_rule_whose_words_can_no_longer_be_read_is_read_by_its_handle(market):
+    _file(OLD_NAME, DAY, ["CCC"])
+    for rule in ("no such words", "", None, 7):
+        assert _read(_list(_held(rule=rule)))[0] == ["CCC"], rule
+        assert query._own_handles({"own": [_held(rule=rule)]}, {OLD_NAME}) == {OLD_NAME: OLD_NAME}, "the store is never asked for a name that is none"
+
+
+def test_a_rule_nobody_has_checked_yet_shows_no_stock(market):
+    assert _read(_list(_held())) == ([], 0, [{"def_hash": OLD_NAME, "as_of": None, "applied": False}])
+
+
+def test_only_the_scans_a_list_asks_for_are_joined(market):
+    """Words beside the filter that it does not name change nothing, and a saved scan is never read as somebody's words."""
+    _file(OLD_NAME, DAY, ["CCC"])
+    _file(NAME, DAY, ["AAA"])
+    assert _read(_list(_held(name="sha256:" + "b2" * 32), value=OLD_NAME))[0] == ["CCC"]
+
+
+def test_a_list_of_very_many_rules_works_out_a_few_again(market, monkeypatch):
+    asked = []
+    monkeypatch.setattr(own_rules, "handle_now", lambda text: asked.append(text))
+    query._scan_clauses({"key": "scan", "op": "in", "value": [f"h{i}" for i in range(40)], "own": [_held(f"h{i}", f"close > {i}") for i in range(40)]}, [], [], None)
+    assert len(asked) == query.OWN_READ_AGAIN
+
+
 def test_nothing_is_filed_until_the_last_stock_is_checked(helper, monkeypatch):
     """A list reads a scan by its receipt: half a market must never read as the market."""
     monkeypatch.setattr(own_run, "FIRST_PIECE", 20)
