@@ -446,9 +446,9 @@ describe('C45 — across the committed corpus', () => {
     // table its capture matches are unchanged, C11b), and bull-vs-bear joins.
     // ⭐ UNTRACED-HANDLE SHAPES (2026-11-19): `object.set_*` (a setter whose family the reader cannot
     // name) reaches every family with that setter instead of none: bull-vs-bear 2 → 22, still refused.
+    // (engine 153: `correlation-matrix` left the list: all 55 of its label updates find their label now)
     expect(named).toEqual([
       'bull-vs-bear-market-intraday-sessions-kioseff-trading: 22 (not attached)',
-      'correlation-matrix: 55 (not attached)',
       'fx-market-sessions: 12 (not attached)',
       'ict-institutional-order-flow-fadi: 28 (not attached)',
       'ict-killzones-pivots-tfo: 173',

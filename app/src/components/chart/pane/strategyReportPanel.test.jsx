@@ -180,9 +180,8 @@ describe('W9-T13b the panel renders the report exactly', () => {
     expect(within(table).getAllByRole('row')).toHaveLength(1 + 5)
     const cells = (n) => [...screen.getByTestId(`strategy-report-trade-${n}`).children].map((c) => c.textContent)
     // W9-T7-F1: each fill's signal (its order's comment, else its id); these fixtures close by strategy.close
-    // without a comment, an exit TradingView names itself, so the exit signal says why it is not shown
-    const unnamed = (n) => `Trade ${n}'s exit signal is not shown: TradingView names this kind of exit itself, and that `
-      + 'name has not yet been checked against TradingView.'
+    // without a comment, an exit TradingView names itself (hist-check-531 to 549's own trade lists, engine 153)
+    const unnamed = (n) => `Close entry(s) order ${{ 1: 'L1', 2: 'S1' }[n]}`
     expect(cells(1)).toEqual(['1', 'Long', '2', 'L1', '2024-03-22 13:30', '10.00', unnamed(1), '2024-03-24 13:30', '13.00', '6.00'])
     expect(cells(2)).toEqual(['2', 'Short', '1', 'S1', '2024-03-25 13:30', '20.00', unnamed(2), '2024-03-27 13:30', '25.00', '-5.00'])
     expect(cells(5).slice(0, 9)).toEqual(['5', 'Long', '1', 'L4', '2024-04-03 13:30', '30.00', '', 'Open', ''])
@@ -486,7 +485,7 @@ describe('W9-T13b the mount is dark behind VITE_PINE_STRATEGY_BROKER_ENABLED', (
   })
 })
 
-describe('W9-T7-F1 r1 (review N1) a reversed trade\'s exit signal: the plain refusal, never the reversing entry\'s comment', () => {
+describe('W9-T7-F1 r1 (review N1) a reversed trade\'s exit signal: the reversing entry\'s own comment (hist-check-535\'s trade list: `in`)', () => {
   // trade 1 long L, closed on bar 6 by the reversing short entry S (comment "flip"), which opens trade 2
   const rev = () => {
     const trades = [tr('L', 'long', 1, [1, 10], [6, 12]), tr('S', 'short', 1, [6, 12], null)]
@@ -500,18 +499,15 @@ describe('W9-T7-F1 r1 (review N1) a reversed trade\'s exit signal: the plain ref
       decl: { version: 5, initialCapital: 100000, defaultQty: 1, pyramiding: 1, defaulted: {} },
       barTimes: BAR_TIMES, historyWindowBars: 5000, confirmed: true })
   }
-  const SENT = "Trade 1's exit signal is not shown: this trade was closed by the order that reversed the position, and what "
-    + 'TradingView shows for that exit has not yet been checked against TradingView.'
 
-  it('the panel shows the plain sentence in that cell; the reversing entry\'s own entry signal is served', () => {
+  it('the panel shows it in that cell, and as the reversing entry\'s own entry signal', () => {
     const report = strategyReportOf(rev(), { isPinned: ALL })
-    expect(report.trades.rows[0].exitSignal).toMatchObject({ status: 'refused', guard: REPORT_UNSTATED_GUARD, row: 'W9-V1', sentence: SENT })
+    expect(report.trades.rows[0].exitSignal).toEqual({ status: 'served', value: 'flip' })
     expect(report.trades.rows[1].entrySignal).toEqual({ status: 'served', value: 'flip' })
     render(<StrategyReportPanel report={report} />)
     clickTab('List of trades')
     const cells = (n) => [...screen.getByTestId(`strategy-report-trade-${n}`).children].map((c) => c.textContent)
-    expect(cells(1)[6]).toBe(SENT)
-    expect(cells(1)[6]).not.toMatch(/flip|W9-V1|runtime:/)
+    expect(cells(1)[6]).toBe('flip')
     expect(cells(2)[3]).toBe('flip')
   })
 })

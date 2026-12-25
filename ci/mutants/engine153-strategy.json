@@ -199,6 +199,15 @@
    "to": "false",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/fillAnchorDrawn.test.js",
    "expectRed": "a hidden column"
+  },
+  {
+   "id": "SF-23",
+   "mutant": "an exit the open gaps through fills before the market entry of that open",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "      const entered = fillEntry(markets[0], fpx, bar, true) || null\n      fillRule = 'B-GAP'; rule(fillRule)\n      fire(gaps[0], fpx, bar, true)\n",
+   "to": "      fire(gaps[0], fpx, bar, true)\n      const entered = fillEntry(markets[0], fpx, bar, true) || null\n      fillRule = 'B-GAP'; rule(fillRule)\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/mkLookMarkers.test.js",
+   "expectRed": "hist-check-549"
   }
  ]
 }

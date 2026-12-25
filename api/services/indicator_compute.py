@@ -2244,7 +2244,7 @@ def compute_clock(bars: List[dict], tf: Optional[str] = None,
         cols["islastconfirmedhistory"] = [1.0 if (lch >= 0 and i == lch) else 0.0
                                           for i in range(n)]
         # ⭐⭐ ENGINE 153: ``isnew`` is the bar's own ``ishistory``, the newest bar's
-        # too (``closedTable.json::_isnew_ruling``). Mirrors ``computeClock``.
+        # too (``closedTable.json::_barstate._isnew_ruling``). Mirrors ``computeClock``.
         cols["isnew"] = list(cols["ishistory"])
 
     # THE UNIT GATE — before any accumulation, so the answer is all-or-nothing.

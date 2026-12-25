@@ -116,20 +116,23 @@ describe('clock(time) is the bare clock field — Pine-reference-pinned, capture
     expect(t.refusal.guard).toBe('pine:builtin')
   })
 
-  it('a different bar, a named zone and a versionless script still refuse', () => {
+  it('a different bar and a named zone still refuse', () => {
     const cases = [
       [`${V6}plot(year(time[1]))`, 'pine:builtin'],
       [`${V6}plot(hour(time, "America/New_York"))`, 'pine:text-value'],
       [`${V6}plot(year(time + 86400000))`, 'pine:builtin'],
-      // No `//@version`: bare `time` is OUR seconds column, not Pine's, and the
-      // units refusal fires before this door is reached.
-      ['study("p")\nplot(year(time))', 'pine:builtin'],
     ]
     for (const [src, guard] of cases) {
       const t = tr(src)
       expect(t.ok, src).toBe(false)
       expect(t.refusal.guard, src).toBe(guard)
     }
+  })
+
+  it('(engine 153) a script with no `//@version` is Pine v1, whose `time` is the bar\'s own, as v5\'s is', () => {
+    const [one, five] = [tr('study("p")\nplot(year(time))'), tr(`${V6}plot(year(time))`)]
+    expect(one.ok).toBe(true)
+    expect(one.outputs[0].ast).toEqual(five.outputs[0].ast)
   })
 
   it('the refusal names the forms that DO work', () => {

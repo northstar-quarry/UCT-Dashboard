@@ -947,7 +947,11 @@
  *  exit for every trade, a trailing stop, or two exits on one trade. The rule a limit entry asked is two now: its fills (`B-LIMIT-LEVEL`,
  *  witnessed) and its percent size (`B-LIMIT-ENTRY`, not). Rail: runtime/__tests__/engine153Strategy.test.js; faults: engine153-strategy.json.
  *  A plot its author hid (`display = display.none`) is a hidden column of the run lane's document too, last, as the host lane's holds it. Rail: fillAnchorDrawn.test.js.
- *  `barstate.isnew` IS THE BAR'S OWN `ishistory`, THE NEWEST BAR'S TOO. ⚰️ A script that reads it lost its whole newest bar. Rail: ast/ruling0927.test.js; faults: barstate-isnew-closed.json. */
+ *  `barstate.isnew` IS THE BAR'S OWN `ishistory`, THE NEWEST BAR'S TOO. ⚰️ A script that reads it lost its whole newest bar. Rail: ast/ruling0927.test.js; faults: barstate-isnew-closed.json.
+ *  LENGTHS, ZONES AND TEXTS SETTLED BY THE SCRIPT'S OWN LINES: a length picked by a preset, a `switch`, a helper or a `var` written once on
+ *  the first bar; a session or a zone the settings write again (a zone the bars choose is read bar by bar); a `var` text as a setting's
+ *  default; `wpr(n)` in a function; `array.some` over a list of comparisons. ⛔ A length that moves from bar to bar keeps the refusal.
+ *  Rail: runtime/__tests__/engine153Lengths.test.js; faults: engine153-lengths.json. */
 export const SCRIPT_ENGINE_VERSION = 153
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

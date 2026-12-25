@@ -17,7 +17,8 @@
   "fills": true,
   "slots": 9,
   "values": 17,
-  "texts": 0
+  "texts": 0,
+  "markers": 174
  },
  "referenceTrades": 92,
  "rulesExercised": [
@@ -43,7 +44,8 @@
   "B-ROUND",
   "B-SIG",
   "B-TICK-PRICES",
-  "B-VAL"
+  "B-VAL",
+  "MK-LOOK"
  ],
  "ungradedSlots": [
   {
@@ -96,7 +98,6 @@
   }
  ],
  "ungradedTexts": [],
- "markersDiverge": "marker 31: ours [1726752600,\"exit\",\"XA\",\"-10\",64.99,0], TradingView [1726752600,\"entryBuy\",\"B\",\"+25\",64.99,0,\"low\"]",
  "firstDifference": null,
  "prefixExact": null,
  "culprit": null,

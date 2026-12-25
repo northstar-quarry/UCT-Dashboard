@@ -3619,6 +3619,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       declWords,
       strict: true,
       chartConsts: () => chartConsts(),
+      settledLength: (node) => settledLengthOf(node),
       basePeriod: basePeriodOf(opts),
       newestBarIsForming: opts.newestBarIsForming === true
         || !!(opts.interpretOpts && opts.interpretOpts.newestBarIsForming === true),
@@ -8790,7 +8791,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if ((node.name === 'array.every' || node.name === 'array.some') && given.length) {
       const ty = exprType(given[0], scope)
       const el = ty && ty.kind === 'array' ? ty.elem : null
-      if (!(el && el.kind === 'bool')) {
+      // (⭐ ENGINE 153 — or by every value the script puts in it, where the type reader cannot tell: `array.from(x, y)` of comparisons)
+      if (!(el && el.kind === 'bool') && (el || atObjectDoor || !listOfBool(given[0], scope))) {
         note('runtime:array')
         const over = el ? `an \`array<${el.kind === 'num' ? 'float' : el.kind}>\``
           : 'an array whose element type this lane cannot prove is `bool` (written as `array<bool> name = …`, it can)'
@@ -8919,7 +8921,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // result to be a compile-time string keeps the honest half of that check
     // (an input default that is only known while the bar runs is not a
     // default) without failing the ordinary case.
-    const loweredDefault = lowerExpr(first, scope)
+    let loweredDefault = lowerExpr(first, scope)
+    // ⭐ ENGINE 153 — a `var` the script gives a text and never writes again is that text (`var SMALL = size.small`, `var string HELP = "a" + "b"`)
+    if (!atObjectDoor && first.type === 'name' && first.tok && loweredDefault && loweredDefault.kind !== EXPR.STR) {
+      const w = settledReadable(first.name)
+      const held = w && !w.again ? settledNameOf(first.name, first.tok.index) : null
+      const text = held ? fixedTextOf(held, root) : null
+      if (held) loweredDefault = text === null ? lowerExpr(held, root) : str(text)
+    }
     if (!loweredDefault || loweredDefault.kind !== EXPR.STR) {
       throw new RuntimeRefusal('runtime:statement',
         `\`${node.name}\` needs a text default that is fixed when the script is `
@@ -9591,6 +9600,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       return c && Number.isFinite(c.value) ? c.value : null
     }
     const arg = (value) => ({ name: null, value, tok })
+    if (bare === 'wpr' && given.length === 1) {
+      // ⭐ ENGINE 153 — `wpr(n)` with `n` a function's own: made of the highest and the lowest of the bar's prices, as in a loop (`hist-check-296` `n`)
+      const of = (fn) => ({ type: 'call', name: v5 ? `ta.${fn}` : fn, tok, args: [arg(given[0])] })
+      const two = (op, left, right) => ({ type: 'binary', op, tok, left, right })
+      return two('/', two('*', { type: 'number', value: 100, tok }, two('-', { type: 'name', name: 'close', tok }, of('highest'))), two('-', of('highest'), of('lowest')))
+    }
     if ((bare === 'vwma' && given.length === 2) || (bare === 'linreg' && given.length === 3)) {
       const n = folded(1)
       const off = bare === 'linreg' ? folded(2) : 0
@@ -11816,6 +11831,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  pointwise compound forms, written as the whole statement. */
   const simpleWriteOp = (h, name) => (h.length > 2 && h[0].kind === 'ident' && h[0].value === name
     && h[1].kind === 'punct' && SIMPLE_WRITE_OPS.has(h[1].value) ? h[1].value : null)
+  /** Is this statement `if barstate.isfirst`, and nothing more in its test? */
+  const onFirstBar = (st) => !!st.header && st.header.length === 2 && isIdentAt(st, 'if') && st.header[1].value === 'barstate.isfirst'
   /** `{decl, isVar}` when every write of the root name `name` is one this fold
    *  reads, else `null`. Decided ONCE per name over the whole statement tree. */
   const simpleShapeOf = (name) => {
@@ -11864,7 +11881,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     visit(stmts, 'root')
     // ⛔ A `var` keeps a write across bars: only a never-reassigned one is fixed.
-    const shape = bad || decl === null || (isVar && writes > 0) ? null : { decl, isVar }
+    // ⭐ ENGINE 153 — …nor one written only under `if barstate.isfirst`: read below those lines it is what they left there on bar 0
+    const written = (st) => simpleWriteOp(st.header || [], name) || (st.sub || []).some(written)
+    const kept = !bad && decl !== null && isVar && writes > 0 ? stmts.filter(written) : []
+    const first = kept.length && kept.every(onFirstBar)
+      ? Math.max(...kept.flatMap((st) => allTokensOf(st).map((t) => t.index))) : null
+    const shape = bad || decl === null || (isVar && writes > 0 && first === null) ? null : { decl, isVar, first }
     simpleShapes.set(name, shape)
     return shape
   }
@@ -11962,7 +11984,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // ⛔ a resource ceiling: each level is a simple name read by another's value
     if (depth > SIMPLE_MAX_DEPTH) return null
     const shape = simpleShapeOf(name)
-    if (!shape) { simpleValues.set(key, null); return null }
+    if (!shape || (shape.first !== null && at <= shape.first)) { simpleValues.set(key, null); return null }
     let cur = null
     let done = false
     const writesIn = (list) => (list || []).some((st) => simpleWriteOp(st.header || [], name) || writesIn(st.sub))
@@ -12009,7 +12031,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           const test = !isElse ? ah.slice(1) : (ah[1] && ah[1].kind === 'ident' && ah[1].value === 'if' ? ah.slice(2) : null)
           if (test === null) { taken = arm; break }
           // ⛔ a test that does not fold makes every write under it per-bar
-          const v = simpleFoldToks(test, depth)
+          const v = shape.first !== null && onFirstBar(arm) ? 1 : simpleFoldToks(test, depth)
           if (v === null) return false
           if (v !== 0) { taken = arm; break }
         }
@@ -12202,14 +12224,86 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // ⭐ A1 — a value its call site passes per bar folds to nothing
       if (fs.series !== null) return null
     }
-    n = simpleValueOf(n, scope)   // ⭐ W4-T2
+    return foldedWhole(n, scope) || foldedByParts(n, scope)
+  }
+  /** ⭐⭐ ENGINE 153 — A NUMBER SETTLED BEFORE BAR 0 THAT DOES NOT FOLD AS ONE EXPRESSION, worked out part by part: the arm a settled test
+   *  takes (never the other: `isintraday ? 60 / interval : 7`), a call of the script's own function as its body with the arguments written in
+   *  (`settledTupleOf`), a name its lines settle (`settledNameOf`), and arithmetic over what those give. ⛔ Null at the first part that is none
+   *  of these: a price, a study, a frame's own name, a name written later; and where a fraction no `round` cuts would decide it (T17). */
+  const PART_CALLS = /^(?:input(?:\.(?:int|float|bool))?|timeframe\.in_seconds|math\.(?:round|ceil|floor|max|min|abs|sqrt|pow|sign|log|log10|exp|avg)|round|ceil|floor|max|min|abs|sqrt|pow|sign|log|log10|exp|avg|int|float|nz)$/
+  let partsHeld = null
+  const foldedByParts = (node, scope) => {
+    if (atObjectDoor || !node || partsHeld || !['ternary', 'call', 'name', 'binary', 'unary'].includes(node.type)) return null
+    partsHeld = { left: 160 }
+    try {
+      const v = partValue(node, scope, 0, false)
+      return v === null || partsHeld.fraction ? null : { value: v }
+    } finally { partsHeld = null }
+  }
+  /** …and the length a column's window is given, a main program's expression (`pine.js`, `settledLength`). ⛔ Not in a request's value. */
+  function settledLengthOf(node) {
+    const v = inRequestValue ? null : foldedByParts(node, root)
+    return v && Number.isInteger(v.value) && v.value >= 0 ? v.value : null
+  }
+  const partValue = (node, scope, depth, cut) => {
+    if (!node || depth > 40 || (partsHeld.left -= 1) < 0) return null
+    if (node.type === 'call' && !definedNames.has(node.name) && !PART_CALLS.test(node.name) && !isOldIff(node)) return null
+    const whole = foldedWhole(node, scope)
+    if (whole && (whole.exact || (cut && foldsExactly(whole.of, 0, true)))) return whole.value
+    const num = (value) => ({ type: 'number', value, tok: node.tok })
+    const args = (node.args || []).map((a) => argNode(a))
+    if (node.type === 'ternary' || isOldIff(node)) {
+      const [test, yes, no] = node.type === 'ternary' ? [node.test, node.yes, node.no] : args
+      const v = settledTestOf(test, scope, 0) ?? partValue(test, scope, depth + 1, true)
+      return v === null ? null : partValue(v !== 0 ? yes : no, scope, depth + 1, cut)
+    }
+    if (node.type === 'name') {
+      if (!node.tok || !Number.isInteger(node.tok.index)) return null
+      if (scope && scope.lookup(node.name) !== root.lookup(node.name)) return null
+      const bound = env.get(node.name)
+      const n = bound ? (bound.kind === 'expr' ? bound.node : null) : settledNameOf(node.name, node.tok.index)
+      return n ? partValue(n, root, depth + 1, cut) : null
+    }
+    if (node.type === 'binary') {
+      const l = partValue(node.left, scope, depth + 1, cut)
+      if (l === null) return null
+      if (node.op === 'and' && l === 0) return 0
+      if (node.op === 'or' && l !== 0) return 1
+      const r = partValue(node.right, scope, depth + 1, cut)
+      const both = r === null ? null : foldedWhole({ ...node, left: num(l), right: num(r) }, scope)
+      if (both && !cut && !both.exact && !Number.isInteger(both.value)) partsHeld.fraction = true
+      return both ? both.value : null
+    }
+    if (node.type === 'call' && definedNames.has(node.name)) {
+      const body = settledTupleOf(node, scope)
+      return body ? partValue(body, scope, depth + 1, cut) : null
+    }
+    if (node.type !== 'call' && node.type !== 'unary') return null
+    const key = node.type === 'unary' ? Object.keys(node).find((k) => k !== 'tok' && node[k] && typeof node[k] === 'object') : null
+    if (key) {
+      const v = partValue(node[key], scope, depth + 1, cut)
+      const one = v === null ? null : foldedWhole({ ...node, [key]: num(v) }, scope)
+      return one ? one.value : null
+    }
+    const given = []
+    const cuts = cut || (args.length === 1 && /^(?:math\.)?(?:round|ceil|floor)$/.test(node.name))
+    for (const a of node.args || []) {
+      const v = partValue(argNode(a), scope, depth + 1, cuts)
+      if (v === null) return null
+      given.push(a && a.value !== undefined && a.type === undefined ? { ...a, value: num(v) } : num(v))
+    }
+    const done = foldedWhole({ ...node, args: given }, scope)
+    return done ? done.value : null
+  }
+  const foldedWhole = (e, scope) => {
+    const n = simpleValueOf(e, scope)   // ⭐ W4-T2
     let canonical
     try { canonical = makeResolver().resolve(n) } catch { return null }
     if (!canonical) return null
-    if (canonical.type === 'num') return Number.isFinite(canonical.value) ? { value: canonical.value } : null
+    if (canonical.type === 'num') return Number.isFinite(canonical.value) ? { value: canonical.value, exact: true, of: canonical } : null
     try {
       const v = foldSettled(canonical)
-      return Number.isFinite(v) ? { value: v } : null
+      return Number.isFinite(v) ? { value: v, exact: foldsExactly(canonical), of: canonical } : null
     } catch (err) {
       if (err instanceof NotFoldable) return null
       throw err
@@ -12354,6 +12448,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  Splitting them would let a knob mean one thing in an offset and another in a
    *  length, which is precisely the divergence the frozen-default rule exists to
    *  prevent. */
+  const callsOwnFunction = (n) => !!n && typeof n === 'object' && (Array.isArray(n) ? n.some(callsOwnFunction)
+    : (n.type === 'call' && isUserFn(n.name)) || Object.entries(n).some(([k, v]) => k !== 'tok' && callsOwnFunction(v)))
   const foldConstNode = (e, at, what = null, scope = null, use = null) => {
     // ⭐⭐ C35 — A NAME THIS FRAME HOLDS IS ANSWERED BY THE FRAME, NEVER BY `env`.
     //
@@ -12430,6 +12526,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // intact.
       // ⭐ ENGINE 145: or it names a field of a record the scope holds (`cv[bar_index - s.x]`), read as an unknown
       // built-in out here (`hist-check-216` a)
+      // ⭐ ENGINE 153 — …and the name may be settled all the same, part by part (`a = switch cls(…)`): `foldedByParts`
+      const parts = foldedByParts(e, scope)
+      if (parts && Number.isInteger(parts.value) && parts.value >= 0) return parts.value
       const unresolved = err && err.guard === 'pine:undefined' ? err.pineName
         : err && err.guard === 'pine:builtin' && scope && !atObjectDoor ? fieldOfHeldIn(e, scope) : null
       if (unresolved && scope && scope.lookup(unresolved.split('.')[0]) !== null) {
@@ -12443,6 +12542,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         throw new RuntimeRefusal('runtime:history-dynamic-offset',
           `\`${unresolved}\` is given a value by this script, but not one the `
           + 'engine can read before bar 0', at)
+      }
+      // ⭐ ENGINE 153 — a call of the script's own function is no unknown built-in: what it gives is the bar's (`ta.sma(close, g(8))`)
+      if (!atObjectDoor && err && err.guard === 'pine:function' && callsOwnFunction(e)) {
+        note('runtime:history-dynamic-offset')
+        throw new RuntimeRefusal('runtime:history-dynamic-offset', what, at)
       }
       throw err
     }
@@ -12467,6 +12571,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     if (!canonical || canonical.type !== 'num'
       || !Number.isInteger(canonical.value) || canonical.value < 0) {
+      const parts = canonical && canonical.type === 'num' ? null : foldedByParts(e, scope)
+      if (parts && Number.isInteger(parts.value) && parts.value >= 0) return parts.value
       note('runtime:history-dynamic-offset')
       // ⛔ ONE GUARD NAME, TWO NOUNS. The guard stays shared — splitting it is
       // what would let a knob mean one thing in an offset and another in a
@@ -12821,6 +12927,18 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     return z
   }
+  /** ⭐ ENGINE 153 — the zone a clock is read in, as the value the call takes: the zone fixed before bar 0, or a text the bars choose
+   *  (`tz = switch mode` whose last arm works out New York's own offset from the date), read where the call runs (`text.js` `zone/of`). */
+  const clockZoneArg = (zn, scope, at, what) => {
+    try {
+      const fixed = clockZoneOf(zn, scope, at, what)
+      return { fixed, value: str(fixed) }
+    } catch (err) {
+      if (!(err && err.guard === 'runtime:clock-zone') || atObjectDoor || inRequestValue || zn === undefined || isExchangeZoneNode(zn, scope)
+        || typeof constantArgOf(zn, scope).text === 'string' || !isTextHere(zn, scope)) throw err
+      return { fixed: null, value: textCall('zone/of', [lowerExpr(zn, scope), num(bindConsts['syminfo.timezone'] === 'America/New_York' ? 1 : 0)]) }
+    }
+  }
   /** Is this one of the clock calls `runtimeClockLowering` serves? (A shape test
    *  only — the lowering may still refuse it by name.) */
   const isRuntimeClockCall = (node) => {
@@ -13125,7 +13243,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         || holdsText(first, scope) || typeof constantArgOf(first, scope).text === 'string'
         // ⭐ ENGINE 149 — or a parameter its function declares a text: `init(W this, simple string zone, …)`
         || (first.type === 'name' && isTextTy(exprType(first, scope))))
-      const zone = zoned ? clockZoneOf(first, scope, at, 'timestamp') : clockZoneOf(undefined, scope, at, 'timestamp')
+      const zone = clockZoneArg(zoned ? first : undefined, scope, at, 'timestamp').value
       const parts = zoned ? given.slice(1) : given.slice()
       if (parts.length < 3 || parts.length > 6) {
         throw new RuntimeRefusal('runtime:builtin-args',
@@ -13133,10 +13251,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           + `second, given ${parts.length}`, at)
       }
       while (parts.length < 6) parts.push(lit(0))
-      return textCall('timestamp/zone', [str(zone), ...parts.map((p) => lowerExpr(p, scope))])
+      return textCall('timestamp/zone', [zone, ...parts.map((p) => lowerExpr(p, scope))])
     }
     if (INSTANT_FIELD_NAMES.has(name) && (given.length === 1 || given.length === 2)) {
-      const zone = clockZoneOf(given[1], scope, at, name)
+      const { fixed: zone, value: read } = clockZoneArg(given[1], scope, at, name)
       // the bar's own instant in the exchange's zone is the bar's clock column
       // (`clock`, `OP.READ_CLOCK`), the answer the arm below gives for `hour(time)`.
       // ⭐ Answered HERE, not handed back: that arm reads only a literal
@@ -13147,7 +13265,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // zone's is (`hist-check-253` b2, b3, b7 on 1D). The column answered nothing.
       if (isBarTimeNode(given[0], scope) && zone === 'exchange' && CLOCK_FIELDS.includes(name)
           && (atObjectDoor || inRequestValue || chartConsts().isintraday !== 0)) return clock(name)
-      return textCall(`${name}/instant`, [lowerExpr(given[0], scope), str(zone)])
+      return textCall(`${name}/instant`, [lowerExpr(given[0], scope), read])
     }
     // (`time_close(tf, session)` with a session a call site fixes is the column its literal is, as `time`'s)
     // (and `timeframe.change(tf)` with a name, or a join of texts, that is fixed before bar 0 is the literal's column)
@@ -23401,8 +23519,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (!atObjectDoor && isExchangeZoneNode(n, scope)) return { value: null, exchangeZone: true }
     const fromCount = (n && n.type === 'name' && scope && scope.lookup(n.name) !== null) ? null : fromLiteralSizeOf(n)
     if (fromCount !== null) return { value: fromCount }
+    // (⭐ ENGINE 153 — and one no single expression says, part by part: `foldedByParts`)
+    const byParts = () => ({ value: (foldedByParts(n, scope) || { value: null }).value })
     let canonical
-    try { canonical = makeResolver().resolve(n) } catch { return { value: null } }
+    try { canonical = makeResolver().resolve(n) } catch { return byParts() }
     if (canonical && canonical.type === 'num') return { value: Number.isFinite(canonical.value) ? canonical.value : null }
     // ⭐⭐ H4 — CONSTANT ARITHMETIC OVER WHAT RESOLVED, as `constValueOf` already
     // folds it for a loop bound and an offset: `pine_wma(v, vl1 + vl2)` with both
@@ -23415,12 +23535,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // bound folded the wrong way is a wrong window, not a refusal. Those keep the
     // refusal they had.
     // (⭐ engine 135: one that a `round`, `ceil` or `floor` cuts folds too, and in v6 every one: `foldsExactly`)
-    if (!canonical || !(arithmeticIsExact(canonical) || (!atObjectDoor && foldsExactly(canonical)))) return { value: null }
+    if (!canonical || !(arithmeticIsExact(canonical) || (!atObjectDoor && foldsExactly(canonical)))) return byParts()
     try {
       const v = foldSettled(canonical)
       return { value: Number.isFinite(v) ? v : null }
     } catch (err) {
-      if (err instanceof NotFoldable) return { value: null }
+      if (err instanceof NotFoldable) return byParts()
       throw err
     }
   }
@@ -23573,6 +23693,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (!atObjectDoor && node.type === 'ternary') {
       const v = settledTestOf(node.test, scope, depth + 1)
       return v === null ? null : fixedTextOf(v !== 0 ? node.yes : node.no, scope, depth + 1)
+    }
+    if (isOldIff(node)) {   // (v1 to v4: `iff(DST == 0, "0000-0900", "0100-1000")`)
+      const [test, yes, no] = node.args.map((a) => argNode(a))
+      const v = settledTestOf(test, scope, depth + 1)
+      return v === null ? null : fixedTextOf(v !== 0 ? yes : no, scope, depth + 1)
     }
     const answered = settledCallNode(node, scope, depth + 1)
     return answered === null ? null : fixedTextOf(answered, scope, depth + 1)

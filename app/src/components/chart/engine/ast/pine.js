@@ -9771,6 +9771,7 @@ export class Resolver {
      *  ⛔ CONFINED, and the confinement is the point: the host translator never sets it, so no plot-lane
      *  translation moves and no parameter id is minted in a new order (the C10 reason the plot lane keeps 4;
      *  `requestTimeframeReader.test.js` holds the plot lane byte-identical over the committed corpus). */
+    this.settledLength = typeof opts.settledLength === 'function' ? opts.settledLength : null
     this.runtimeRequestTimeframes = opts.requestTimeframeReader === 'runtime'
     /** ⭐⭐ (request unit PR 2, engine 90) — THE SCRIPT'S FUNCTIONS, SETTLED, FOR THAT READER ALONE. The runtime
      *  lane's resolver environment holds pure expression bindings and no user function, so a timeframe written as a
@@ -16136,6 +16137,12 @@ export class Resolver {
       const taken = this.constantBranchOf(node)
       return taken ? this.sessionTextOf(taken, depth + 1) : null
     }
+    // ⭐ ENGINE 153 — …and as v1 to v4 write a choice: `iff(DST == 0, "0000-0900", "0100-1000")`
+    if (node.type === 'call' && node.name === 'iff' && this.pineVersion < 5 && !this.env.get('iff')
+        && (node.args || []).length === 3 && !node.args.some((a) => a && a.name)) {
+      const [test, yes, no] = node.args.map((a) => a.value)
+      return this.sessionTextOf({ type: 'ternary', test, yes, no, tok: node.tok }, depth + 1)
+    }
     if (node.type === 'name') {
       const bound = this.env.get(node.name)
       return bound ? this.throughBinding(bound, (b) => this.sessionTextOf(b.node, depth + 1)) : null
@@ -19389,6 +19396,11 @@ export class Resolver {
         // UNKNOWN for an `argK` that is not a `num` node, so a computed length
         // fails closed to `repaints` and the save door refuses it. Refusing here
         // names the length; refusing there would name the badge.
+        // ⭐ ENGINE 153 — the run's lane is built for one chart: a length its parts settle there (`isintraday ? 60 / interval : 7`) is that number
+        if (resolved.type !== 'num' && this.settledLength && !own(slot, 'series')) {
+          const n = this.settledLength(args[slot.pine].value)
+          if (n !== null) resolved = cNum(n)
+        }
         if (resolved.type !== 'num' || !Number.isInteger(resolved.value)) {
           // ⭐⭐⭐ THE BIND-TIME ESCAPE, AND IT IS THE ONLY WAY LINE 233 EVER OPENS.
           // `ta.sma(v, isWeekly ? lenWeekly : lenDaily)` cannot reduce HERE — there

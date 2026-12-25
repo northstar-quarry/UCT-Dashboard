@@ -2123,7 +2123,7 @@ export function computeClock(bars, tf, newestBarIsForming = null, opts = {}) {
       cols.islastconfirmedhistory[i] = (lch >= 0 && i === lch) ? 1 : 0
       // ⭐⭐ ENGINE 153 — `isnew` IS THIS BAR'S OWN `ishistory`, the newest bar's too: 1 where the chart ran the bar
       // once, 0 on one still forming (its later runs). Every reading of TradingView's newest bar has the two equal,
-      // forming, closed and confirmed (`closedTable.json::_isnew_ruling`). ⚰️ Blank there from 2026-12-11 until now.
+      // forming, closed and confirmed (`closedTable.json::_barstate._isnew_ruling`). ⚰️ Blank there from 2026-12-11 until now.
       cols.isnew[i] = cols.ishistory[i]
     }
   }

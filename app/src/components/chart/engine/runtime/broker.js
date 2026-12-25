@@ -1610,7 +1610,7 @@ export function makeBroker(cfg, data) {
     const inTurn = n > 1 && !coof && mode !== 'vertex' && gaps.length === 0 && markets.every((m) => m.kind === 'entry' && m.type === 'market' && !m.immediate)
       && cls.every((c) => !c.spec)
     // ⭐⭐ ENGINE 153 [B-GAP-BESIDE-ENTRY] the open that fills a market entry also gaps through the one level of an exit bound to another trade
-    // of the same side: each fills its own size at that open (`hist-check-546`, 2025-07-31 and 2026-07-20: XA sells its 10, B is bought).
+    // of the same side: each fills its own size at that open (`hist-check-546`, 2025-07-31 and 2026-07-20: B is bought, XA sells its 10).
     // ⛔ Only where neither can change the other: the entry is within the pyramiding limit and the margin with the exit's units still held
     const gapBeside = n === 2 && mode === 'open' && !coof && gaps.length === 1 && markets.length === 1 && gaps[0].kind === 'exit' && !gaps[0].x.all && !gaps[0].maybe
       && gaps[0].leg !== 'trail' && markets[0].kind === 'entry' && markets[0].type === 'market' && !markets[0].immediate && open.length > 0
@@ -1634,10 +1634,12 @@ export function makeBroker(cfg, data) {
       return { filled: true, fresh }
     }
     if (gapBeside) {
-      rule('B-GAP-BESIDE-ENTRY'); fillRule = 'B-GAP'; rule(fillRule)
+      // (the market order first, as at every open: TradingView's own list of filled orders, `hist-check-546` and `549`)
+      rule('B-GAP-BESIDE-ENTRY'); fillRule = 'B-MARKET'; rule(fillRule)
+      const entered = fillEntry(markets[0], fpx, bar, true) || null
+      fillRule = 'B-GAP'; rule(fillRule)
       fire(gaps[0], fpx, bar, true)
-      fillRule = 'B-MARKET'; rule(fillRule)
-      return { filled: true, fresh: fillEntry(markets[0], fpx, bar, true) || null }
+      return { filled: true, fresh: entered }
     }
     if (inTurn && !(closeEnter && !finite(markets[0].sizeEquity) && !finite(markets[0].reverseEquity))) {
       return takeInTurn(markets, cls, fpx, bar, atClose)

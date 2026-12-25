@@ -22,11 +22,9 @@ const DIR = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/frac-length
 const FILES = fs.readdirSync(DIR).filter((f) => f.endsWith('.json')).sort()
 const T = 240000
 const barsOf = (cap) => cap.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v: v == null ? 0 : v }))
-// ⛔ `close[21 / 2 + 1]`, the division written inside the brackets with bare numbers, is still refused where it is parsed
-const WRITTEN_OFFSET = /LIT_21div2p1/
 const programOf = (cap) => {
   const lines = cap.source.text.split('\n').filter((l) => l.trim() && !/^\/\/(?!@)/.test(l))
-  const plots = lines.filter((l) => /^plot\(.*"R\d\d_/.test(l) && !WRITTEN_OFFSET.test(l))
+  const plots = lines.filter((l) => /^plot\(.*"R\d\d_/.test(l))
   return { source: [...lines.filter((l) => !/^plot\(/.test(l)), ...plots].join('\n'), titles: plots.map((l) => l.match(/"(R\d\d_[^"]*)"/)[1]) }
 }
 function runLane(source, bars) {

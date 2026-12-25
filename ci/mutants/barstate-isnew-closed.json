@@ -33,8 +33,8 @@
       "id": "ISN-4",
       "mutant": "the Python mirror answers a forming newest bar 1",
       "file": "api/services/indicator_compute.py",
-      "from": "        # too (``closedTable.json::_isnew_ruling``). Mirrors ``computeClock``.\n        cols[\"isnew\"] = list(cols[\"ishistory\"])",
-      "to": "        # too (``closedTable.json::_isnew_ruling``). Mirrors ``computeClock``.\n        cols[\"isnew\"] = [1.0 for i in range(n)]",
+      "from": "        # too (``closedTable.json::_barstate._isnew_ruling``). Mirrors ``computeClock``.\n        cols[\"isnew\"] = list(cols[\"ishistory\"])",
+      "to": "        # too (``closedTable.json::_barstate._isnew_ruling``). Mirrors ``computeClock``.\n        cols[\"isnew\"] = [1.0 for i in range(n)]",
       "rail": "python -m pytest tests/test_ast_clock_parity.py -q -p no:cacheprovider",
       "expectRed": "test_every_clock_column_matches_the_other_lane_bar_for_bar"
     }
