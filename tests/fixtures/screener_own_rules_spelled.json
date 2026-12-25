@@ -231,8 +231,8 @@
  },
  {
   "rule": "count_since(volume < sma(volume, 50), crossed_above(close, sma(20)), 15) >= 3",
-  "source": "((sum(crossOver(close, sma(close, 20)), 15) > 0) && (nz((accum(0, (crossOver(close, sma(close, 20)) ? 0 : (self + (volume < sma(volume, 50)))), 15) >= 3), 0) > 0))",
-  "hash": "sha256:e5d335552f48936e5e7556f386fe084a125b9c231af821cb83e0cb53e801a20b"
+  "source": "((sum(crossOver(close, sma(close, 20)), 15) > 0) && (nz((accum2(1, 15, (-1), 0, (crossOver(close, sma(close, 20)) ? 0 : ((state1 < 0) ? state1 : (state1 + (volume < sma(volume, 50))))), 0) >= 3), 0) > 0))",
+  "hash": "sha256:d568fd9838f448beb154551ffedfd8f533826538b64a27ec840b001067bf5365"
  },
  {
   "rule": "every_since(close > sma(20), crossed_above(close, sma(20)), 15)",
@@ -246,13 +246,13 @@
  },
  {
   "rule": "highest_since(high, crossed_above(close, sma(20)), 15) > value_at(high, crossed_above(close, sma(20)), 15) * 1.03",
-  "source": "((sum(crossOver(close, sma(close, 20)), 15) > 0) && (nz((accum((-1000000000000000), (crossOver(close, sma(close, 20)) ? high : max(self, high)), 15) > (valuewhen(crossOver(close, sma(close, 20)), high, 15) * 1.03)), 0) > 0))",
-  "hash": "sha256:f58b7297863a53754ebb47a19663e62b3b3ec8a7f93bd9ca36d90fa7301ae721"
+  "source": "((sum(crossOver(close, sma(close, 20)), 15) > 0) && (nz((accum2(1, 15, (-1000000000000000), 0, (crossOver(close, sma(close, 20)) ? high : max(state1, high)), 0) > (valuewhen(crossOver(close, sma(close, 20)), high, 15) * 1.03)), 0) > 0))",
+  "hash": "sha256:bda74f44a35e44e33190cd3f49787c4d58c2726bb6f25cc21ca8233d547a577c"
  },
  {
   "rule": "lowest_since(low, crossed_above(close, sma(20)), 15) < value_at(low[1], crossed_above(close, sma(20)), 15)",
-  "source": "((sum(crossOver(close, sma(close, 20)), 15) > 0) && (nz((accum(1000000000000000, (crossOver(close, sma(close, 20)) ? low : min(self, low)), 15) < valuewhen(crossOver(close, sma(close, 20)), low[1], 15)), 0) > 0))",
-  "hash": "sha256:17636eb10f22a5ee2f2e0173635ac5e50e14e33ad77fcfcbcd5ca91a4a8b3ac5"
+  "source": "((sum(crossOver(close, sma(close, 20)), 15) > 0) && (nz((accum2(1, 15, 1000000000000000, 0, (crossOver(close, sma(close, 20)) ? low : min(state1, low)), 0) < valuewhen(crossOver(close, sma(close, 20)), low[1], 15)), 0) > 0))",
+  "hash": "sha256:b01e62cf3131bcba83497ad959e5f0cfa1f3d69da3620f326cc1bd76e4c8a82a"
  },
  {
   "rule": "of_last_times(close > close[1], market(\"SPY\", close < close[1]), 5) >= 3",

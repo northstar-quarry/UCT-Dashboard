@@ -329,7 +329,7 @@ def test_it_reads_as_plain_lines(text, lines):
 @pytest.mark.parametrize("text", [*(f"{t} > 1" for t in BY_HAND), *SAID])
 def test_no_line_shows_the_engine(text):
     for line in own.say(own.read(text)):
-        assert not re.search(r"[&|{}_=]|\bnz\b|accum|barssince|valuewhen|self|\w\(", line.replace("S&P", "")), line
+        assert not re.search(r"[&|{}_=]|\bnz\b|accum|barssince|valuewhen|state1|\w\(", line.replace("S&P", "")), line
 
 
 # ── when it happened ──────────────────────────────────────────────────────────────────────────────────
@@ -373,6 +373,27 @@ def test_of_two_days_that_tie_the_later_one_counts():
     for word, day in (("at_lowest", 220), ("at_highest", 221)):
         tree = own.read(f"{word}(volume, change_pct(1), 63) > 0")["args"][0]
         assert ast_interpret.interpret(tree, bars, opts={"tf": "D", "semantics": 2})[-1] == 1000 + day
+
+
+def test_a_short_rule_that_comes_to_millions_of_parts_is_refused_before_anything_walks_it(monkeypatch):
+    """99 characters were 11.6 million nodes: minutes of work and gigabytes in the web process, before any limit."""
+    from api.services import ast_budget
+    monkeypatch.setattr(ast_budget, "check_budget", lambda *a: pytest.fail("it was walked"))
+    text = "close > 1"
+    for _ in range(4):
+        text = f"of_last_times(1 > 0, {text}, 8) > 1"
+    for r in (text, f"highest_since(close, {text}, 9) > lowest_since(close, {text}, 9)"[:600], "not " * 100 + "close > 1", "-" * 500 + "1 > 0"):
+        with pytest.raises(own.RuleError, match="too much|too many"):
+            own.definition(r)
+
+
+def test_the_largest_fair_rules_are_well_inside_the_size_a_rule_can_have():
+    def nodes(t): return 1 + sum(map(nodes, t.get("args", ())))
+    for r in ('of_last_times(close > close[1], market("SPY", close < close[1]), 8) >= 6', "every_since(volume < sma(volume, 50) and close > sma(20), crossed_above(close, sma(50)), 30)",
+              " and ".join(["close > sma(50)"] * 25)):
+        reader = own._Reader(r)
+        tree = reader.read()
+        assert reader.size(tree) == nodes(tree) < own.MAX_NODES / 3, "counted as the engine walks it"
 
 
 SPELLED = pathlib.Path(__file__).parent / "fixtures" / "screener_own_rules_spelled.json"

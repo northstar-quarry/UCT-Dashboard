@@ -180,7 +180,11 @@ def run_own_rules(body: OwnRulesIn, user: dict = Depends(require_paid)):
 def why_own_rules(body: WhyIn, user: dict = Depends(require_paid)):
     """One stock against each rule: the lines it was read as, with the days each was true on."""
     from api.services.screener import own_run
-    return {"rules": [own_run.why(body.symbol, d) for d in _compiled(body)]}
+    try:
+        with own_run.reading(user["id"]):
+            return {"rules": [own_run.why(body.symbol, d) for d in _compiled(body)]}
+    except own_run.RunRefused as e:
+        raise HTTPException(status_code=429, detail=str(e))
 
 
 @router.post("/api/screener/rules/keep", dependencies=[Depends(_own_armed), Depends(_boards_armed)])

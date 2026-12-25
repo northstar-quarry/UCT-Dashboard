@@ -29,6 +29,10 @@ UNIT = {"D": "day", "W": "week", "M": "month"}
 SWING, SWING_BACK = 3, 60
 #: how far apart two of "the last k times" can be
 TIMES_APART, MAX_TIMES = 40, 8
+#: how much a rule may come to. The words share their parts, and the engine walks every copy as its own: 99 typed characters were
+#: 11.6 million nodes and minutes of work. The largest of 123 real rules was 160 nodes, 9 deep. Asked while it is read, so a rule is
+#: refused before anything walks it.
+MAX_NODES, MAX_DEEP = 1500, 40
 
 
 class RuleError(ValueError):
@@ -54,8 +58,13 @@ def _macd(): return _call("macd", C, _num(12), _num(26))
 def _pct(a, b): return _op("*", _op("-", _op("/", a, b), _num(1)), _num(100))
 def _swing_low(): return _op("==", _ago(L, SWING), _call("lowest", L, _num(2 * SWING + 1)))      # known SWING days later
 def _sure(c): return _op(">", _call("nz", c, _num(0)), _num(0))      # what cannot be known of something that did not happen is a no
-def _run(seed, step, n): return _call("accum", seed, step, _num(n))      # `self` is the bar before's answer
-SELF = _bar("self")
+SELF = _bar("state1")      # in a step: the answer of the bar before
+
+
+def _run(seed, step, n):
+    # The engine's word for two running values, the second unused: it answers as `accum` does and picks up where the bar before left
+    # off, where `accum` starts over (45 against 16 ms a stock for 63 bars, 2026-12-25).
+    return _call("accum2", _num(1), _num(n), seed, _num(0), step, _num(0))
 
 
 def _nth_latest(c, e, i, apart):
@@ -109,12 +118,14 @@ VALUES: dict[str, Word] = {
     "at_swing_low": (("x", "k=1"), lambda x, k: _nth_latest(_ago(x, SWING), _swing_low(), k - 1, SWING_BACK), "{x} at {k}"),
     "rs_line": ((), lambda: _op("/", C, {"type": "sym", "value": "SPY", "args": [C]}), "the RS line"),
 }
+#: a count before its event: it stays as it is, so the engine has nothing to work out again
+_NOT_YET = _op("u-", _num(1))
 #: values counted from an event: each needs the event to be inside its window (`_guard`)
 SINCE: dict[str, Word] = {
     "value_at": (("x", "e", "n"), lambda x, e, n: _call("valuewhen", e, x, _num(n)), "{x} on that {u}"),
     "highest_since": (("x", "e", "n"), lambda x, e, n: _run(_op("u-", _num(10 ** 15)), _op("?:", e, x, _call("max", SELF, x)), n), "the highest {x} since then"),
     "lowest_since": (("x", "e", "n"), lambda x, e, n: _run(_num(10 ** 15), _op("?:", e, x, _call("min", SELF, x)), n), "the lowest {x} since then"),
-    "count_since": (("c", "e", "n"), lambda c, e, n: _run(_num(0), _op("?:", e, _num(0), _op("+", SELF, c)), n), "{u}s after that with {c}"),
+    "count_since": (("c", "e", "n"), lambda c, e, n: _run(_NOT_YET, _op("?:", e, _num(0), _op("?:", _op("<", SELF, _num(0)), SELF, _op("+", SELF, c))), n), "{u}s after that with {c}"),
 }
 CONDITIONS: dict[str, Word] = {
     "crossed_above": (("x", "x"), lambda a, b: _call("crossOver", a, b), "{a} crossing above {b}"),
@@ -153,6 +164,7 @@ A month is 21 bars, a week 5, three months 63, six months 126, a year 252. The l
 class _Reader:
     def __init__(self, text: str):
         self.text, self.tf, self.market = text, "D", False
+        self.sizes, self.deep = {}, 0
 
     def read(self) -> dict:
         try:
@@ -161,8 +173,39 @@ class _Reader:
             raise RuleError(f"'{self.text[:80]}' is not one condition in the RULE LANGUAGE") from None
         return self.cond(body)
 
-    # A condition and a value are told apart here, so "sma(50)" alone is never taken for a yes or no.
     def cond(self, n) -> dict:
+        return self.bounded(self._cond, n)
+
+    def value(self, n, events: list) -> dict:
+        return self.bounded(self._value, n, events)
+
+    def bounded(self, build, *a) -> dict:
+        self.deep += 1
+        try:
+            if self.deep > MAX_DEEP:
+                raise RuleError("the rule has too many parts inside each other")
+            out = build(*a)
+            if self.size(out) > MAX_NODES:
+                raise RuleError("the rule comes to too much once it is written out: use fewer parts inside each other, or a smaller count of last times")
+            return out
+        finally:
+            self.deep -= 1
+
+    def size(self, tree: dict) -> int:
+        """The nodes of the tree with every shared part counted each time it stands there. (A node is kept beside its size, so its id stays its own.)"""
+        todo = [tree]
+        while todo:
+            n = todo[-1]
+            left = [a for a in n.get("args", ()) if id(a) not in self.sizes]
+            if left:
+                todo.extend(left)
+                continue
+            todo.pop()
+            self.sizes[id(n)] = (1 + sum(self.sizes[id(a)][0] for a in n.get("args", ())), n)
+        return self.sizes[id(tree)][0]
+
+    # A condition and a value are told apart here, so "sma(50)" alone is never taken for a yes or no.
+    def _cond(self, n) -> dict:
         if isinstance(n, ast.BoolOp):
             parts = [self.cond(v) for v in n.values]
             out = parts[0]
@@ -203,7 +246,7 @@ class _Reader:
             out = one if out is None else _both(out, one)
         return out
 
-    def value(self, n, events: list) -> dict:
+    def _value(self, n, events: list) -> dict:
         if isinstance(n, ast.Constant) and type(n.value) in (int, float) and abs(n.value) < 1e15:
             return _num(n.value)
         if isinstance(n, ast.Name) and n.id in BARS:
@@ -631,15 +674,15 @@ def say(tree: dict) -> list[str]:
 # ── the scan it is ────────────────────────────────────────────────────────────────────────────────────
 
 def _spelled(tree: dict) -> str:
-    """The tree as formula text, for the formula builder. `formula_for` knows every name but a running value's own (`self`), so that
-    one is spelled through a name no rule can hold."""
+    """The tree as formula text, for the formula builder. `formula_for` knows every name but a running value's own (`state1`), so
+    that one is spelled through a name no rule can hold."""
     from api.services.definition_concierge import formula_for
 
     def swap(n):
         if isinstance(n, dict):
             return _bar("minute") if n == SELF else {k: swap(v) for k, v in n.items()}
         return [swap(v) for v in n] if isinstance(n, list) else n
-    return re.sub(r"\bminute\b", "self", formula_for(swap(tree)))      # no rule can hold the minute: its bars are days
+    return re.sub(r"\bminute\b", SELF["name"], formula_for(swap(tree)))      # no rule can hold the minute: its bars are days
 
 
 def definition(text: str, name: str = "") -> dict:

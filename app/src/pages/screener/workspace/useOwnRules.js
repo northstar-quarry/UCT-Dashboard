@@ -7,6 +7,15 @@ import { runRules, whyRules } from './createApi'
 const EVERY = 1000, MISSES = 4
 const DOWN = 'This scan could not be checked just now.'
 const NOTHING = { key: '', rules: [], failed: null }
+const n = v => v.toLocaleString('en-US')
+
+// A rule that needs a year of prices says nothing of a stock listed in the spring, so "no stock passes" can be most of the
+// market not being known. Said from a tenth of it on: a few stocks have no price on any day. The rule with the most speaks.
+const MANY = 0.1
+function unsureOf(rules) {
+  const [most, of] = rules.map(r => [(r.missing || 0) + (r.unjudged || 0), r.of || 0]).sort((a, b) => b[0] - a[0])[0] || [0, 0]
+  return of && most / of >= MANY ? `${n(most)} of ${n(of)} stocks could not be checked: too little price history, or no price that day.` : null
+}
 
 export function useOwnRules(rules) {
   const key = rules.map(r => r.handle).join(' ')
@@ -43,6 +52,7 @@ export function useOwnRules(rules) {
     known: now.rules.length > 0 || !!now.failed, done: !key || (now.rules.length > 0 && !behind && !now.failed), failed: now.failed, again,
     checked: behind?.checked || 0, of: behind?.of || 0, waiting: behind?.state === 'waiting' ? behind.why : null,
     found: now.rules.length === 1 ? now.rules[0].found ?? null : null, // of two rules, how many pass both is not known yet
+    unsure: behind || now.failed ? null : unsureOf(now.rules),
     day: now.rules.reduce((d, r) => (r.day && (!d || r.day < d) ? r.day : d), null),
   }
 }

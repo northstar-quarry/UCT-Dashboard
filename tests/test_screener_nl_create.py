@@ -505,10 +505,19 @@ def test_running_one_says_how_it_was_read_and_how_far_it_is(client, monkeypatch)
 
 def test_a_run_that_may_not_start_waits_its_turn_or_says_why(client, monkeypatch):
     def full(uid, doc):
-        raise own_run.RunRefused(own_run.MEMBER_BUSY, later=True) if doc["meta"]["name"] == UP3["name"] else own_run.RunRefused(own_run.DAY_CAP)
+        if doc["meta"]["name"] == UP3["name"]:
+            raise own_run.RunRefused(own_run.MEMBER_BUSY)
+        return {"handle": "h", "state": "failed", "checked": 0, "of": 0, "why": own_run.DAY_CAP}
     monkeypatch.setattr(own_run, "ask", full)
     got = client.post("/api/screener/rules/run", json={"rules": [UP3, CROSS]}).json()["rules"]
     assert [(g["state"], g["why"]) for g in got] == [("waiting", own_run.MEMBER_BUSY), ("failed", own_run.DAY_CAP)]
+
+
+def test_a_member_reading_too_many_stocks_at_once_is_told(client):
+    with own_run.reading("u1"), own_run.reading("u1"), own_run.reading("u1"):
+        r = client.post("/api/screener/rules/why", json={"rules": [UP3], "symbol": "AAA"})
+    assert r.status_code == 429 and r.json()["detail"] == own_run.WHY_BUSY
+    assert client.post("/api/screener/rules/why", json={"rules": [UP3], "symbol": "AAA"}).json() == {"rules": [{"day": None, "parts": []}]}
 
 
 @pytest.mark.parametrize("door, more", [("run", {}), ("why", {"symbol": "AAA"}), ("keep", {})])

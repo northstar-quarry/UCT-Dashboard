@@ -25,7 +25,8 @@ async function eachRule(what, rules, more, signal) {
   }))
   return read.flat()
 }
-/** How each rule's run over every stock stands: { handle, state: waiting|running|done|failed, checked, of, found, day, why }. */
+/** How each rule's run over every stock stands: { handle, state: waiting|running|done|failed, checked, of, found, day, why, and when
+ *  it is done: missing (stocks with no price that day), unjudged (too little history for the rule) }. */
 export const runRules = (rules, signal) => eachRule('run', rules, {}, signal)
 /** One stock against each rule: { day, parts: [{ text, days, n }] }. */
 export const whyRules = (rules, symbol, signal) => eachRule('why', rules, { symbol }, signal)

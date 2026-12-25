@@ -10,11 +10,13 @@ import json
 import logging
 import os
 import sys
+import time
 
 log = logging.getLogger(__name__)
 NICE = 10
-#: stocks looked at to find the newest day held, and the share of them that must have it
-LOOKED_AT, HELD_BY = 80, 0.9
+#: stocks looked at to find the newest day held, and how many must have it for each that has the fullest of the last days.
+#: (Against the fullest and not against all: 5% of the stocks have no price on any one day.)
+LOOKED_AT, HELD_BY = 400, 0.96
 
 
 def newest_day(stocks: list) -> int:
@@ -22,26 +24,33 @@ def newest_day(stocks: list) -> int:
     a close the day is over and its prices are not all in."""
     from api.services import local_bars
     from .own_run import finished_day
-    last, seen, n = finished_day(), {}, 0
+    last, seen = finished_day(), {}
     for sym in stocks[::max(1, len(stocks) // LOOKED_AT)]:
         days = {int(b["t"]) for b in local_bars.read_bars(sym, "D", 8) if int(b["t"]) <= last}
-        n += bool(days)
         for d in days:
             seen[d] = seen.get(d, 0) + 1
-    held = [d for d, k in seen.items() if k >= HELD_BY * n]
-    if not held:
+    if not seen:
         raise RuntimeError("no day has prices for the stocks")
-    return max(held)
+    return max(d for d, k in seen.items() if k >= HELD_BY * max(seen.values()))
+
+
+def _has_day(sym: str, day: int) -> bool:
+    from api.services import local_bars
+    return any(int(b["t"]) == day for b in local_bars.read_bars(sym, "D", 8))
 
 
 def answer(q: dict) -> dict:
+    from api.services import ast_interpret
     from . import scan_evaluator, snapshot_builder
     if q["ask"] == "day":
         stocks = sorted({str(s).strip().upper() for s in snapshot_builder._load_universe() if str(s).strip()})
         return {"day": newest_day(stocks), "stocks": stocks}
+    if any(not _has_day(s, q["day"]) for s in ast_interpret.symbols_named(q["doc"]["compute"]["ast"])):
+        return {"late": True}
+    began = time.process_time()
     got = scan_evaluator.evaluate_one(q["doc"], universe=q["stocks"], as_of=q["day"], mode="on-demand")
     return {**{k: got[k] for k in ("evaluated", "answered", "dropped", "not_computable", "freshness")},
-            "hits": {r["symbol"]: r["value"] for r in got["hit_rows"]}, "missed": got["dropped_symbols"][:10]}
+            "cpu": time.process_time() - began, "hits": {r["symbol"]: r["value"] for r in got["hit_rows"]}, "missed": got["dropped_symbols"][:10]}
 
 
 def main(parent_pid: int) -> int:

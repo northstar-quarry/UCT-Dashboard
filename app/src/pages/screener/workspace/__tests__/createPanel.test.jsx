@@ -1,5 +1,5 @@
 // The Create box on the board: a sentence becomes a plan, and nothing on the board changes until the member says so.
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -553,6 +553,17 @@ describe('a rule in the member\'s own words', () => {
     expect(ruled.find(([what]) => what === 'keep')[1]).toEqual({ rules: [{ rule: OWN.rule, name: OWN.name }] })
     const made = (await kept()).find(w => w.opts?.screen?.name === 'Dry up')
     expect(made.opts.spec.filters).toEqual([SCAN]) // its words are kept with the list
+  })
+  test('stocks it could not judge are said beside the count, and over a list that found none', async () => {
+    const most = '2,400 of 3,639 stocks could not be checked: too little price history, or no price that day.'
+    ready = true; rules.run = () => [{ ...over, missing: 100, unjudged: 2300 }]
+    const plan = await start('crossed the 50-day and went quiet')
+    expect(await plan.findByText(`This rule is checked on daily closes, last on Thu, Dec 24, 2026. ${most}`)).toBeTruthy()
+    cleanup()
+    net.scan = () => ({ rows: [], total: 0, joins: [{ def_hash: OWN.handle, as_of: 20261224, applied: true }] })
+    net.prefs = board([{ ...LIST, opts: { spec: { filters: [SCAN] }, screen: { id: 'made-Dry up', name: 'Dry up', kind: 'made', spec: { filters: [SCAN] } } } }, CHART])
+    await open()
+    expect(await screen.findByText(most, {}, { timeout: 3000 })).toBeTruthy()
   })
   test('one that cannot be saved still opens, and says so', async () => {
     ready = true; rules.keep = () => [{ handle: OWN.handle, saved: false, why: 'You have 50 scans, the most there can be.' }]

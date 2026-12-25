@@ -233,7 +233,7 @@ function Found({ spec, only, meta }) {
   const rules = useMemo(() => rulesIn(spec?.filters, only), [spec, only])
   const run = useOwnRules(rules)
   if (!run.done) return <OwnProgress run={run} />
-  return <><Matches spec={spec} only={only} meta={meta} />{run.day && <p className={css.note}>{`${rules.length > 1 ? 'These rules are' : 'This rule is'} checked on daily closes, last on ${fmtDay(isoOf(run.day), true)}.`}</p>}</>
+  return <><Matches spec={spec} only={only} meta={meta} />{run.day && <p className={css.note}>{`${rules.length > 1 ? 'These rules are' : 'This rule is'} checked on daily closes, last on ${fmtDay(isoOf(run.day), true)}.`}{run.unsure && ` ${run.unsure}`}</p>}</>
 }
 const isoOf = day => String(day).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3')
 

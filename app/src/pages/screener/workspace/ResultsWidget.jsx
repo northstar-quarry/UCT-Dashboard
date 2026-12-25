@@ -348,7 +348,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const receipt = <>
     {market.small && main && !past && <button type="button" className={css.market} aria-label="Market note" title={x.marketLine.text} onClick={market.open}><UIcon name="warning" size={13} gold={false} /></button>}
     <DataReceipt snapshotDate={x.listed?.snapshot_date} live={x.listed?.snapshot?.live} premarket={x.listed?.snapshot?.premarket} coverage={x.listed?.coverage}
-      notes={[x.rsAsOf && `${x.rsAsOf}.`, x.rsShare && `${x.rsShare}.`, ...x.drops].filter(Boolean)} />
+      notes={[x.rsAsOf && `${x.rsAsOf}.`, x.rsShare && `${x.rsShare}.`, checked.run.unsure, ...x.drops].filter(Boolean)} />
   </>
   let body
   if (past) {
@@ -411,6 +411,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
           <div className={css.note} role="alert"><span>Filters couldn&apos;t be loaded.</span><button type="button" className={focus.btn} onClick={x.retryMeta}>Retry</button></div>
         )}
         {!checked.unread && checked.run.known && !checked.run.done && <div className={css.note}><OwnProgress run={checked.run} what="Checking the newest close:" /></div>}
+        {x.total === 0 && x.result && !past && checked.run.unsure && <div className={css.note}>{checked.run.unsure}</div>}
         <StockMenu className={css.body} off={!!phone}>{body}</StockMenu>
       </div>
       <Overlays x={x} from={pageRef} />
