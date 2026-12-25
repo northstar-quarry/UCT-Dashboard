@@ -3234,6 +3234,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # (2026-12-25, capability N189) a distribution cluster drawn from the market state, not its count
                 from api.services import door_cluster_count   # noqa: PLC0415
                 found += door_cluster_count.findings(source, message, asked_before, prior)
+                # (2026-12-25) level lines with no name or price at their right end: for the same one repair
+                from api.services import door_level_labels   # noqa: PLC0415
+                found += door_level_labels.findings(verdict.facts, source, message, asked_before)
                 # ⭐⭐ (2026-12-21, picture-P015 / -P011) a picture build whose run differs from what the picture prints
                 # (a marker count, a line's value), on the member's own chart only: a finding for the same one repair
                 if picture:
@@ -3265,6 +3268,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     verify_repaired = True
                     fallback = (answer, reply, source)
                     trace["js"]["verify_repaired"] = [f.code for f in found]
+                    if any(f.code == door_level_labels.CODE for f in found):
+                        trace["js"][door_level_labels.REPAIRED] = True
                     if must and not hint_fits:
                         trace["js"]["verify_must_repair"] = True
                     if late:
