@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "door_trade_sizing (2026-12-25): a backtest that works out a share size from risk and enters every trade with no size gets one self-check repair telling the writer how to pass it, a line beside the trade tools on asks that name risk sizing, and, if it still ships that way, one plain sentence saying the results are for the whole account in each trade; nothing for a size passed, no sizing, no results the size changes, or what cannot be read plainly.",
+ "about": "door_trade_sizing (2026-12-25): a backtest that works out a share size from risk and enters every trade with no size gets one self-check repair telling the writer how to pass it, a line beside the trade tools on asks that name risk sizing, and, if it still ships that way, one plain sentence saying the results are for the whole account in each trade; nothing for a size passed, no sizing, no results the size changes, or what cannot be read plainly. (2026-12-25) And a sized trade's scale-out with a pct that is not that size's share (a part exit's pct is a percent of a full position) gets its own repair and sentence.",
  "mutants": [
   {
    "id": "TS-1",
@@ -127,6 +127,96 @@
    "to": "",
    "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
    "expectRed": "test_the_routes_are_closed_js_step_names"
+  },
+  {
+   "id": "TS-15",
+   "mutant": "a literal part under a full position on a sized trade is not read",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "                if 0 < float(value) < 100:\n                    return True\n",
+   "to": "                if False:\n                    return True\n",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_SCALE_OUT_a_literal_half_of_a_sized_trade_sells_all_of_it"
+  },
+  {
+   "id": "TS-16",
+   "mutant": "a part read off the open trade's own holding counts as unsized",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "            if _ENGINE_SHARE.search(value):\n                continue\n",
+   "to": "            if False:\n                continue\n",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_a_pct_worked_out_from_the_size_says_nothing"
+  },
+  {
+   "id": "TS-17",
+   "mutant": "a part worked out from the kept size counts as unsized",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "            if derived and words & derived:\n                continue\n",
+   "to": "            if False:\n                continue\n",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_a_pct_worked_out_from_the_size_says_nothing"
+  },
+  {
+   "id": "TS-18",
+   "mutant": "names kept from the size are followed one pass only, in the order written",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "                out.add(target)\n                grew = True\n",
+   "to": "                out.add(target)\n",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_the_part_worked_out_above_the_entry_that_keeps_the_size_says_nothing"
+  },
+  {
+   "id": "TS-19",
+   "mutant": "an option's value is cut at the first comma",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "    for part in _top_split(opts.strip()[1:-1]):\n",
+   "to": "    for part in opts.strip()[1:-1].split(\",\"):\n",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_SCALE_OUT_a_literal_half_of_a_sized_trade_sells_all_of_it"
+  },
+  {
+   "id": "TS-20",
+   "mutant": "a sized scale-out that sells all of it gets no repair",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "        if not words and scale_out_unsized(source):",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_SCALE_OUT_a_literal_half_of_a_sized_trade_sells_all_of_it"
+  },
+  {
+   "id": "TS-21",
+   "mutant": "a sized scale-out that still ships says nothing",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "                and scale_out_unsized(source):\n            line = SCALE_SAID",
+   "to": "                and False:\n            line = SCALE_SAID",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_SCALE_OUT_SENTENCE_once_plain_and_a_door_line"
+  },
+  {
+   "id": "TS-22",
+   "mutant": "a reply that already says the whole position is sold gets the sentence again",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "and not _SAYS_WHOLE.search(said) \\\n",
+   "to": "\\\n",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_SCALE_OUT_SENTENCE_once_plain_and_a_door_line"
+  },
+  {
+   "id": "TS-23",
+   "mutant": "the switch does not turn the scale-out check off",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "        if not on() or not isinstance(source, str) or \"exit\" not in source:",
+   "to": "        if not isinstance(source, str) or \"exit\" not in source:",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_SWITCH_off_finds_and_says_nothing_of_the_scale_out"
+  },
+  {
+   "id": "TS-24",
+   "mutant": "the writer's line no longer teaches the part as a share of the size",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "so half \"\n    \"of this trade is bar.trade.exit({ pct: bar.state.size / 2 }) (pct: 50 sells all of it). A",
+   "to": "so half \"\n    \"of this trade is a part exit. A",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_WRITERS_LINE_teaches_the_part_as_a_share_of_the_size"
   }
  ]
 }

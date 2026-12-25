@@ -316,6 +316,15 @@ def test_CONTROL_a_pct_worked_out_from_the_kept_size_hop_after_hop_says_nothing(
     assert kept in src and dts.scale_out_unsized(src) is False, pct
 
 
+def test_CONTROL_the_part_worked_out_above_the_entry_that_keeps_the_size_says_nothing():
+    """The scale-out's half written near the top of compute, the size kept further down (where the entry is taken)."""
+    src = (_scale("h", "bar.trade.enter('long', { stop: lo, size: q })")
+           .replace("const size = Math.min", "const q = Math.min").replace("st.size = size", "st.sz = q")
+           .replace("const i = bar.input, st = bar.state\n", "const i = bar.input, st = bar.state\n    const h = st.sz / 2\n"))
+    assert "const h = st.sz / 2" in src and "st.sz = q" in src and dts.scale_out_unsized(src) is False
+    assert dts.scale_out_unsized(src.replace("pct: h", "pct: 50")) is True
+
+
 def test_THE_SCALE_OUT_a_setting_inside_a_call_is_still_not_the_size():
     assert dts.scale_out_unsized(_scale("Math.max(1, i.part)")) is True
 
