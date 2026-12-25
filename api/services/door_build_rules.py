@@ -714,6 +714,33 @@ NUMBER_FORMAT_RULE = (
 
 RULES += (CLUTTER_RULE, NUMBER_FORMAT_RULE)   # (2026-12-11) 1,200 set A aesthetics
 
+#: ⭐ (2026-12-25, engine 155: `bar.rows` and `bar.fmt` gained format 'money') AN AMOUNT OF MONEY IS WRITTEN AS MONEY. The
+#: rule above put "dollars" with K / M / B, so the JavaScript lane's position-sizing and account tables wrote an account
+#: of $32,010 as 32.01K ('big'), or built '$' + toFixed(2) by hand. That lane reads this wording instead; a dollar volume
+#: and a market cap stay K / M / B. The other lanes have no 'money' format and read the rule above unchanged.
+#: ``DOOR_MONEY_FORMAT=off``: the JavaScript lane reads the rule above again.
+MONEY_FORMAT_ENV = "DOOR_MONEY_FORMAT"
+_DOLLARS_K = "volume, shares and dollars with K / M / B (1.2M, 3.4B), "
+MONEY_FORMAT_RULE = NUMBER_FORMAT_RULE.replace(_DOLLARS_K, (
+    "volume, shares, a dollar volume and a market cap with K / M / B (1.2M, 3.4B), an amount of money (an account, a "
+    "profit or loss, a risk, a position's cost or value) with format 'money' ($32,010, $12.50, -$1,250), never 'big' or "
+    "'$' added by hand, "))
+assert _DOLLARS_K in NUMBER_FORMAT_RULE and MONEY_FORMAT_RULE != NUMBER_FORMAT_RULE
+
+
+def money_format_on() -> bool:
+    return (os.environ.get(MONEY_FORMAT_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+
+
+def number_format_rule(lane: str) -> str:
+    """The number-format rule `lane` reads: `MONEY_FORMAT_RULE` in the JavaScript lane, `NUMBER_FORMAT_RULE` elsewhere."""
+    return MONEY_FORMAT_RULE if lane == "js" and money_format_on() else NUMBER_FORMAT_RULE
+
+
+def _in_lane(rows, lane: str):
+    """`rows` as `lane` reads them (its own number-format rule)."""
+    return (number_format_rule(lane) if r is NUMBER_FORMAT_RULE else r for r in rows)
+
 #: ⭐⭐ (2026-12-12) THE ONE EDIT RULE, said once at the head of the block every lane reads. A door that thinks follows the
 #: prompt more literally than the forced call did: on the auto call shape Opus 5 took a pasted script's
 #: `if barstate.islast` out and added a hidden plot in 5 of 6 runs, citing the rules for WRITING a script (forced: 0 of 6).
@@ -764,7 +791,7 @@ _TABLE_HIGHLIGHT_WORDS = r"(?s)\A(?=.*(?:\btables?\b|\bdashboard|bar\.(?:table|r
 def text(lane: str = "script") -> str:
     """The rules as one block, the same in every lane but for what that lane's own instructions already say."""
     own = OWN_IN.get(lane, ())
-    return _block(r for r in RULES + ONLY_IN.get(lane, ()) if r not in own)
+    return _block(_in_lane((r for r in RULES + ONLY_IN.get(lane, ()) if r not in own), lane))
 
 
 def _block(rows) -> str:
@@ -817,7 +844,7 @@ def js_core_text() -> str:
     """The JavaScript lane's rules every ask reads: `text('js')` less the gated and the retired ones."""
     gated = {r for r, _ in JS_GATES} | set(JS_RETIRED)
     own = OWN_IN.get("js", ())
-    return _block(r for r in RULES + ONLY_IN.get("js", ()) if r not in own and r not in gated)
+    return _block(_in_lane((r for r in RULES + ONLY_IN.get("js", ()) if r not in own and r not in gated), "js"))
 
 
 def js_gated_text(named: "str | None", without: "tuple[str, ...]" = ()) -> str:

@@ -43,6 +43,7 @@ DECLARED_READS = {
     "app/src/utils/barsIDB.js": "api/main.py: CACHE_LOGIC_VERSION for the startup fingerprint",
     "app/src/components/chart/engine/jsLane/prelude.js": "api/services/script_server_lane.py: the script lane's prelude, run by alerts and scans in QuickJS (the chart's own text)",
     "app/src/components/chart/engine/jsLane/helperTable.json": "api/services/script_js_conversation.py (through script_server_lane.PRELUDE_PATH), door_lints.py: the helper table the indicator writer is shown, and where each helper takes its length",
+    "app/src/components/chart/engine/drawingAnchor.js": "api/services/door_in_view.py: the chart's own nearPriceBands, run in QuickJS for the in-view fact (2026-12-25)",
     "app/src/utils/barsBackfill.js": "api/services/discord_chart_house.py: bar depths for Discord chart warming",
     "app/public/flow-data.csv": "api/main.py: seeds flow.db at boot",
     "app/public/Indexes-data.csv": "api/main.py: seeds flow.db at boot, and GET /Indexes-data.csv",

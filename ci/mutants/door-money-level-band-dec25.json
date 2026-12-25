@@ -1,0 +1,87 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-25, engine 155 door follow-ups) the JavaScript lane's number-format rule writes an amount of money with format 'money' (the other lanes read the rule as before, DOOR_MONEY_FORMAT=off restores it); the helper table names 'money' and the vwap anchor 'RTH'; the in-view fact lets a flat drawing inside the chart's own nearPriceBands level band join the scale, read by running drawingAnchor.js (DOOR_IN_VIEW_LEVEL_BAND=off restores the candles' share alone).",
+ "mutants": [
+  {
+   "id": "MF-1",
+   "mutant": "the JavaScript lane reads the old rule (dollars with K / M / B)",
+   "file": "api/services/door_build_rules.py",
+   "from": "    return MONEY_FORMAT_RULE if lane == \"js\" and money_format_on() else NUMBER_FORMAT_RULE\n",
+   "to": "    return MONEY_FORMAT_RULE if lane == \"none\" and money_format_on() else NUMBER_FORMAT_RULE\n",
+   "rail": "python -m pytest tests/test_door_money_format.py -q -p no:cacheprovider",
+   "expectRed": "test_the_javascript_lane_writes_an_amount_of_money"
+  },
+  {
+   "id": "MF-2",
+   "mutant": "every lane is told format 'money', which only the JavaScript lane has",
+   "file": "api/services/door_build_rules.py",
+   "from": "    return MONEY_FORMAT_RULE if lane == \"js\" and money_format_on() else NUMBER_FORMAT_RULE\n",
+   "to": "    return MONEY_FORMAT_RULE if money_format_on() else NUMBER_FORMAT_RULE\n",
+   "rail": "python -m pytest tests/test_door_money_format.py -q -p no:cacheprovider",
+   "expectRed": "test_CONTROL_the_other_lanes_have_no_money_format"
+  },
+  {
+   "id": "MF-3",
+   "mutant": "the kill switch is not read",
+   "file": "api/services/door_build_rules.py",
+   "from": "    return MONEY_FORMAT_RULE if lane == \"js\" and money_format_on() else NUMBER_FORMAT_RULE\n",
+   "to": "    return MONEY_FORMAT_RULE if lane == \"js\" else NUMBER_FORMAT_RULE\n",
+   "rail": "python -m pytest tests/test_door_money_format.py -q -p no:cacheprovider",
+   "expectRed": "test_KILL_SWITCH_off_the_javascript_lane_reads_the_old_rule"
+  },
+  {
+   "id": "MF-4",
+   "mutant": "the helper table's rows note no longer names 'money'",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": "'shares', 'big', 'money' ($32,010, -$1,250); null reads n/a",
+   "to": "'shares', 'big'; null reads n/a",
+   "rail": "python -m pytest tests/test_door_money_format.py -q -p no:cacheprovider",
+   "expectRed": "test_the_helper_table_names_money"
+  },
+  {
+   "id": "MF-5",
+   "mutant": "the vwap note no longer names the anchor 'RTH'",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": "'RTH' (from the 09:30 open; null outside the regular session), ",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_money_format.py -q -p no:cacheprovider",
+   "expectRed": "test_the_helper_table_names_money"
+  },
+  {
+   "id": "LB-1",
+   "mutant": "a flat drawing inside the level band no longer joins the scale",
+   "file": "api/services/door_in_view.py",
+   "from": "            if level is not None and _a_level(s) and level[0] <= s[0] <= level[1]:\n",
+   "to": "            if False:\n",
+   "rail": "python -m pytest tests/test_door_in_view_level_band.py -q -p no:cacheprovider",
+   "expectRed": "test_THE_FACT_a_level_within_3_percent_of_price_is_not_called_off_screen"
+  },
+  {
+   "id": "LB-2",
+   "mutant": "a flat path counts as a level (the chart judges a path whole)",
+   "file": "api/services/door_in_view.py",
+   "from": "    return s[0] == s[1] and (len(s) < 3 or s[2] != \"polyline\")\n",
+   "to": "    return s[0] == s[1]\n",
+   "rail": "python -m pytest tests/test_door_in_view_level_band.py -q -p no:cacheprovider",
+   "expectRed": "test_a_flat_drawing_inside_the_level_band_joins_and_a_path_or_a_far_one_does_not"
+  },
+  {
+   "id": "LB-3",
+   "mutant": "the kill switch is not read",
+   "file": "api/services/door_in_view.py",
+   "from": "        if level_band_on():\n",
+   "to": "        if True:\n",
+   "rail": "python -m pytest tests/test_door_in_view_level_band.py -q -p no:cacheprovider",
+   "expectRed": "test_KILL_SWITCH_off_the_candles_share_alone_decides"
+  },
+  {
+   "id": "LB-4",
+   "mutant": "the door restates 3% in Python instead of running the chart's function",
+   "file": "api/services/door_in_view.py",
+   "from": "            bands = near_price_bands(low, high)\n",
+   "to": "            bands = {\"level\": {\"min\": low - 0.03 * (low + high) / 2, \"max\": high + 0.03 * (low + high) / 2}}\n",
+   "rail": "python -m pytest tests/test_door_in_view_level_band.py -q -p no:cacheprovider",
+   "expectRed": "test_the_door_follows_the_chart_when_its_number_moves"
+  }
+ ]
+}
