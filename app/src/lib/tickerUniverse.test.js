@@ -13,6 +13,17 @@ describe('tickerUniverse', () => {
     expect(uniqueCompletion('NV')).toBe(null)
   })
 
+  it("a coin's pair is known with or without a list, and is listed only as the exact text", async () => {
+    expect(isKnownTicker('btcusd')).toBe(true)
+    expect(isKnownTicker('LUSD'), "four letters: a stock ticker's shape").toBe(null)
+    await ensureTickerUniverse({ fetchImpl: fetchOk() })
+    expect(isKnownTicker('BTCUSD')).toBe(true)
+    expect(isKnownTicker('OPUSD'), 'a coin of two letters').toBe(true)
+    expect(['BTCUS', 'LUSD', 'BTCUSDT', 'USD'].map(isKnownTicker)).toEqual([false, false, false, false])
+    expect(rankedCompletions('SOLUSD', 3, { exactOther: true })).toEqual(['SOLUSD'])
+    expect(rankedCompletions('SOLUSD', 3), 'the visible list keeps its rows').toEqual([])
+  })
+
   it('once loaded: an exact ticker is known (any case), a non-ticker is not', async () => {
     expect(await ensureTickerUniverse({ fetchImpl: fetchOk() })).toBe(true)
     expect(isKnownTicker('nvda')).toBe(true)

@@ -1,5 +1,5 @@
 /**
- * Open Positions table — Journal 2.0.
+ * Open positions table — Journal 2.0.
  * Spec §7.2 (columns) + §7.4 (styling).
  *
  * Phase 3 is read-only. "Actions" column renders placeholder buttons
@@ -24,7 +24,7 @@ import {
   moneySigned,
   percent,
   shares as fmtShares,
-  dateShort,
+  dateWord,
   hasNoRealStop,
 } from '../../../lib/journal-2-0'
 import TickerPopup from '../../../components/TickerPopup'
@@ -48,10 +48,10 @@ export const POSITIONS_COLUMNS = [
   { key: 'pnlDollar', label: 'P&L $', align: 'right', tooltip: '(current − entry) × shares for Long. Sign-flipped for Short.' },
   { key: 'pnlPercent', label: 'P&L %', align: 'right', tooltip: '(current − entry) / entry. Long; inverted for Short.' },
   { key: 'accountPct', label: '% of Acct', align: 'right', tooltip: '(current × shares) / account size.' },
-  { key: 'stopDist', label: 'Stop Dist', align: 'right', tooltip: 'Distance from current to active stop as a percent of current.' },
+  { key: 'stopDist', label: 'Stop dist', align: 'right', tooltip: 'Distance from current to active stop as a percent of current.' },
   { key: 'riskDollar', label: 'Risk $', align: 'right', tooltip: '(entry − activeStop) × shares, clamped ≥ 0.' },
   { key: 'riskAcct', label: 'Risk/Acct', align: 'right', tooltip: 'Risk $ as a percent of account size.' },
-  { key: 'beSell', label: 'B/E Sell', align: 'right', tooltip: 'Shares to sell now at current price to break even if the stop hits on remainder. round(), not ceil().' },
+  { key: 'beSell', label: 'B/E sell', align: 'right', tooltip: 'Shares to sell now at current price to break even if the stop hits on remainder. round(), not ceil().' },
   { key: 'heat', label: 'Heat', align: 'right', tooltip: '(current − activeStop) × shares, clamped ≥ 0. Unrealized open P&L above active stop.' },
   { key: 'actions', label: 'Actions', nonHideable: true, align: 'right', tooltip: null },
 ]
@@ -62,9 +62,9 @@ export const PRIVATE_COLUMNS = new Set(['sharesCol', 'pnlDollar', 'riskDollar', 
 
 // Whether to round shares to 4dp (fractional) or to nearest whole share.
 // Derived per-position from the position's own share count: a position
-// holding integer shares rounds B/E Sell + share displays to integer; a
+// holding integer shares rounds B/E sell + share displays to integer; a
 // fractional position (e.g. IBKR fractional) rounds to 4dp. This matches
-// §14.7 YSS reference (250 shares → B/E Sell 55, not 54.7182).
+// §14.7 YSS reference (250 shares → B/E sell 55, not 54.7182).
 const isFractional = (position) =>
   Number.isFinite(position.shares) && !Number.isInteger(position.shares)
 
@@ -73,7 +73,7 @@ function sideBadge(label, isLong) {
   const cls = long ? styles.badgeLong : styles.badgeShort
   return (
     <span className={`${styles.sideBadge} ${cls}`}>
-      {label.toUpperCase()}
+      {label}
     </span>
   )
 }
@@ -141,7 +141,7 @@ function Row({ position, current, accountSize, visibleColumns, onEdit, onClose, 
         case 'side':
           return sideBadge(position.side, position.sideKind === 'long')
         case 'date':
-          return position.entryDate ? dateShort(position.entryDate) : DASH()
+          return position.entryDate ? dateWord(position.entryDate) : DASH()
         case 'sharesCol':
           return `${position.shares}`  // contracts
         case 'entry':
@@ -214,7 +214,7 @@ function Row({ position, current, accountSize, visibleColumns, onEdit, onClose, 
       case 'date':
         return dateEstimated
           ? <span className={styles.dash} title="Entry date unknown — imported from broker holdings, no activity history yet">est.</span>
-          : dateShort(position.entryDate)
+          : dateWord(position.entryDate)
       case 'sharesCol':
         return fmtShares(position.shares, allowFractional)
       case 'entry':
@@ -231,7 +231,9 @@ function Row({ position, current, accountSize, visibleColumns, onEdit, onClose, 
         return accountPct == null ? <span className={styles.dash}>—</span> : percent(accountPct, { dp: 1 })
       case 'stopDist':
         if (noRealStop) return DASH('No stop set')
-        return stopDist == null ? <span className={styles.dash}>—</span> : percent(stopDist, { dp: 1 })
+        // Below zero the price is already through the stop: that is a warning, not a distance.
+        return stopDist == null ? <span className={styles.dash}>—</span>
+          : <span className={stopDist < 0 ? styles.neg : undefined} title={stopDist < 0 ? 'Price is through the stop' : undefined}>{percent(stopDist, { dp: 1 })}</span>
       case 'riskDollar':
         return noRealStop ? DASH('No stop set — risk undefined') : /* privacy: riskDollar is in PRIVATE_COLUMNS, rendered in a data-private span */ money(riskD)
       case 'riskAcct':
@@ -413,7 +415,7 @@ function PhoneCard({ position, current, onEdit, onClose, onDelete, onOptionClose
           </>
         )}
         {' · '}
-        {position.entryEstimated ? 'est.' : (position.entryDate ? dateShort(position.entryDate) : '—')}
+        {position.entryEstimated ? 'est.' : (position.entryDate ? dateWord(position.entryDate) : '—')}
       </div>
       <div className={styles.cardActions} ref={cardActionsRef}>
         <span ref={chartTriggerWrapRef}>

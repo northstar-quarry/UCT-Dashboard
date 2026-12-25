@@ -5,7 +5,7 @@
  * Phase 1 / Step 2: Month view live. Year + Week land in Step 7.
  */
 
-import { useMemo, useState } from 'react'
+import { useContext, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import useJ2Calendar from '../hooks/useJ2Calendar'
 import { useFeatureFlag } from '../featureFlags'
@@ -23,7 +23,9 @@ import CalendarHeader from '../components/calendar/CalendarHeader'
 import MonthView from '../components/calendar/MonthView'
 import YearView from '../components/calendar/YearView'
 import WeekView from '../components/calendar/WeekView'
-import { todayET } from '../lib/calendar'
+import { todayET, weekDays, weekOf } from '../lib/calendar'
+import { BoardPartContext } from '../lib/tabHotkey'
+import MenuButton from '../board/MenuButton'
 import styles from './CalendarTab.module.css'
 
 const MODE_STORAGE_KEY = 'uct.j2.calendar.mode'
@@ -42,9 +44,11 @@ export default function CalendarTab() {
   }, [today])
 
   const view = searchParams.get('view') || 'month'
-  const year = Number(searchParams.get('y')) || defaultYear
   const month = Number(searchParams.get('m')) || defaultMonth
-  const week = Number(searchParams.get('w')) || undefined
+  // A week with no number in the address is the one we are in.
+  const thisWeek = view === 'week' && !Number(searchParams.get('w')) ? weekOf(today) : null
+  const week = thisWeek ? thisWeek.week : Number(searchParams.get('w')) || undefined
+  const year = thisWeek ? thisWeek.year : Number(searchParams.get('y')) || defaultYear
 
   const { accountId, account } = useJ2SelectedAccount()
   const isBroker = isBrokerAccount(account)
@@ -75,9 +79,17 @@ export default function CalendarTab() {
       const next = new URLSearchParams(prev)
       next.set('view', newView)
       next.delete('m'); next.delete('w')
-      if (newView === 'month') next.set('m', String(defaultMonth))
-      if (newView === 'week') next.set('w', '1')
       next.set('y', String(year))
+      // It opens on what was being looked at: this week from this month, the month's first week from another one, and
+      // the month most of a week is in from that week.
+      if (newView === 'week') {
+        const at = weekOf(year === defaultYear && month === defaultMonth ? today : `${year}-${String(month).padStart(2, '0')}-01`)
+        next.set('y', String(at.year)); next.set('w', String(at.week))
+      }
+      if (newView === 'month') {
+        const [y, m] = view === 'week' ? weekDays(year, week)[3].split('-').map(Number) : [year, defaultMonth]
+        next.set('y', String(y)); next.set('m', String(m))
+      }
       return next
     }, { replace: true })
   }
@@ -102,7 +114,10 @@ export default function CalendarTab() {
   // the period, prepend a subtle, non-intrusive note (the grid still renders
   // beneath it — we never replace it).
   const hasTrades = !!(totals && totals.tradeCount > 0)
-  const showFirstRun = !isLoading && !error && !hasTrades
+  // Not on a board: the figures above the grid already say 0, the board says when its numbers are examples, and the
+  // line pushed the grid down once the month was read (also for a member who only turned to a month without trades).
+  const onBoard = useContext(BoardPartContext)
+  const showFirstRun = !onBoard && !isLoading && !error && !hasTrades
 
   return (
     <div className={styles.wrap}>
@@ -120,9 +135,10 @@ export default function CalendarTab() {
         basis={effectiveBasis}
         showBasisToggle={isBroker}
         onBasisChange={(b) => setPref('j2_calendar_pnl_basis', b)}
+        tools={onBoard && view === 'month' ? <MonthCardActions menu off={!hasTrades} year={year} month={month} days={days} totals={totals} /> : null}
       />
 
-      {view === 'month' && hasTrades && (
+      {!onBoard && view === 'month' && hasTrades && (
         <MonthCardActions year={year} month={month} days={days} totals={totals} />
       )}
 
@@ -146,11 +162,11 @@ export default function CalendarTab() {
         <YearView year={year} days={days} mode={mode} />
       )}
       {view === 'week' && (
-        <WeekView year={year} week={week || 1} days={days} mode={mode} basis={dataBasis} />
+        <WeekView year={year} week={week} days={days} mode={mode} basis={dataBasis} />
       )}
 
       {isLoading && days.length === 0 && (
-        <p className={styles.hint}>Loading calendar…</p>
+        <p className={onBoard ? 'sr-only' : styles.hint} role={onBoard ? 'status' : undefined}>Loading calendar…</p>
       )}
     </div>
   )
@@ -162,13 +178,13 @@ const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June',
 
 /** Save/Copy image for the month-recap card — same tradePng kill flag as the
  *  whole PNG-export family; inline error, never a crash. */
-function MonthCardActions({ year, month, days, totals }) {
+function MonthCardActions({ year, month, days, totals, menu = false, off = false }) {
   const flagOn = useFeatureFlag('tradePng')
   const privacy = usePrivacyOn()   // privacy mode holds an image of the member's amounts
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
   if (!flagOn) return null
-  if (privacy) return <div className={styles.monthCardRow}><PrivacyShareNote /></div>
+  if (privacy && !menu) return <div className={styles.monthCardRow}><PrivacyShareNote /></div>
   const label = `${MONTH_NAMES[(month || 1) - 1]} ${year}`
 
   const run = async (deliver) => {
@@ -184,17 +200,33 @@ function MonthCardActions({ year, month, days, totals }) {
     }
   }
 
+  const save = () => run((b) => downloadBlob(b, `month-${year}-${String(month).padStart(2, '0')}.png`))
+  const copy = () => run(async (b) => {
+    const ok = await copyBlobToClipboard(b)
+    if (!ok) setErr('Copy isn’t supported in this browser — use Save.')
+  })
+  // On a board the two are in a menu at the end of the controls, always there, so the month never moves for them.
+  if (menu) {
+    const why = privacy ? ' (off in privacy mode)' : ''
+    return (
+      <>
+        {err && <span className={styles.monthCardErr} role="alert">{err}</span>}
+        <MenuButton label={`Picture of ${label}`} title="Picture of this month" icon="camera" testId="month-picture-menu" items={[
+          { label: `Save image${why}`, icon: 'download', off: busy || off || privacy, run: save },
+          { label: `Copy image${why}`, icon: 'copy', off: busy || off || privacy, run: copy },
+        ]} />
+      </>
+    )
+  }
+
   return (
     <div className={styles.monthCardRow}>
       <button type="button" className={styles.monthCardBtn} disabled={busy}
-        onClick={() => run((b) => downloadBlob(b, `month-${year}-${String(month).padStart(2, '0')}.png`))}>
+        onClick={save}>
         Save image
       </button>
       <button type="button" className={styles.monthCardBtn} disabled={busy}
-        onClick={() => run(async (b) => {
-          const ok = await copyBlobToClipboard(b)
-          if (!ok) setErr('Copy isn’t supported in this browser — use Save.')
-        })}>
+        onClick={copy}>
         Copy image
       </button>
       {err && <span className={styles.monthCardErr} role="alert">{err}</span>}

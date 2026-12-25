@@ -1551,6 +1551,15 @@ _ADJUSTED_REREAD_ET = ((4, 5), (9, 35))
 _STALE_ADJUSTED_TTL_S = 300          # an old copy served because the vendor did not answer: ask again soon
 
 
+def _day_ck(kind: str, day_iso: str, adjusted: bool) -> str:
+    """The memory key of a settled day. ⛔ An ADJUSTED day has its own name ("adj2"): `cache_snapshot` carries memory
+    across a deploy with each entry's old deadline, so a day the older code held "for a week" came back AFTER the
+    re-read rule shipped and the ranking stayed on pre-split prices (2026-12-23, BLNK). It also keeps these readers
+    apart from `get_grouped_daily_frame`, which holds an adjusted day for a week on purpose. Change the name again
+    if what an adjusted entry means ever changes."""
+    return f"grouped_{kind}_adj2_{day_iso}" if adjusted else f"grouped_{kind}_{day_iso}_0"
+
+
 def _adjusted_window(now=None) -> tuple:
     """(epoch of the last re-read time at or before `now`, seconds until the next one)."""
     import datetime as _dt
@@ -1605,7 +1614,7 @@ def get_grouped_daily_closes(day_iso: str, adjusted: bool = True) -> dict:
     Sort). Mirrors the durable pattern used by scan_period._reuse_map. A recent date (could
     still be forming) uses the short in-memory tier only."""
     import json as _json
-    ck = f"grouped_close_{day_iso}_{1 if adjusted else 0}"
+    ck = _day_ck("close", day_iso, adjusted)
     cached = cache.get(ck)
     if cached is not None:
         return cached
@@ -1683,7 +1692,7 @@ def get_grouped_daily_ohlcv(day_iso: str, adjusted: bool = False) -> dict:
     holiday miss can't pin.
     """
     import json as _json
-    ck = f"grouped_ohlcv_{day_iso}_{1 if adjusted else 0}"
+    ck = _day_ck("ohlcv", day_iso, adjusted)
     cached = cache.get(ck)
     if cached is not None:
         return cached

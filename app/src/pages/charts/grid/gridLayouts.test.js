@@ -133,3 +133,26 @@ describe('a saved grid carries no chart settings', () => {
     expect(sanitizeState(state).cells[0].settings).toEqual({ background: '#000000' })
   })
 })
+
+// Owner 2026-12-23: chart-settings sync — ON (one shared look) unless the member turned it off.
+describe('chart-settings sync (syncSettings)', () => {
+  it('is ON by default and for every board saved before it existed', () => {
+    expect(makeDefaultState().syncSettings).toBe(true)
+    expect(sanitizeState({ layout: '2x2', cells: [] }).syncSettings).toBe(true)
+  })
+  it('stays OFF once the member turned it off, and keeps each chart its own settings', () => {
+    const s = sanitizeState({ layout: '1x2', syncSettings: false, cells: [{ id: 'a', sym: 'AAPL', tf: 'D', settings: { canvas: '#101010' } }, { id: 'b', sym: 'MSFT', tf: 'D' }] })
+    expect(s.syncSettings).toBe(false)
+    expect(s.cells[0].settings).toEqual({ canvas: '#101010' })
+    expect('settings' in s.cells[1]).toBe(false)
+  })
+  it('a saved grid carries each chart\'s own look only while sync is OFF', () => {
+    const cells = [{ id: 'a', sym: 'AAPL', tf: 'D', settings: { canvas: '#101010' } }]
+    const off = gridTemplateLayout({ layout: '1x1', cells, syncSettings: false })
+    expect(off.syncSettings).toBe(false)
+    expect(off.cells[0]).toEqual({ sym: 'AAPL', tf: 'D', settings: { canvas: '#101010' } })
+    const on = gridTemplateLayout({ layout: '1x1', cells, syncSettings: true })
+    expect(on.syncSettings).toBe(true)
+    expect(on.cells[0]).toEqual({ sym: 'AAPL', tf: 'D' })
+  })
+})

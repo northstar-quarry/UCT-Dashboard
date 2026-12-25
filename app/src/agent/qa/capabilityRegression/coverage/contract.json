@@ -2108,6 +2108,71 @@
    ],
    "fast": false
   },
+  "screener.addWidget": {
+   "domain": "screener",
+   "group": "workspace",
+   "target": "screenerBoard",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "screener"
+   ],
+   "fast": false
+  },
+  "screener.arrangeBoard": {
+   "domain": "screener",
+   "group": "workspace",
+   "target": "screenerBoard",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "screener"
+   ],
+   "fast": false
+  },
+  "screener.board": {
+   "domain": "screener",
+   "group": "workspace",
+   "target": "screenerBoard",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "screener"
+   ],
+   "fast": false
+  },
+  "screener.changeWidget": {
+   "domain": "screener",
+   "group": "workspace",
+   "target": "screenerBoard",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "screener"
+   ],
+   "fast": false
+  },
+  "screener.create": {
+   "domain": "screener",
+   "group": "workspace",
+   "target": "screenerBoard",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": false,
+   "surfaces": [
+    "screener"
+   ],
+   "fast": false
+  },
   "screener.deleteSaved": {
    "domain": "screener",
    "group": "screener",
@@ -2161,6 +2226,19 @@
     "*"
    ],
    "fast": true
+  },
+  "screener.openBoard": {
+   "domain": "screener",
+   "group": "workspace",
+   "target": "screenerBoard",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "screener"
+   ],
+   "fast": false
   },
   "screener.openSaved": {
    "domain": "screener",

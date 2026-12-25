@@ -16,7 +16,7 @@ import threading
 import time
 from zoneinfo import ZoneInfo
 
-from . import contention_trace_temp, filters, pattern_join, ranking, scan_store, snapshot_db
+from . import contention_trace_temp, filters, pattern_join, ranking, scan_store, shared_state, snapshot_db
 from . import premarket as _pm_mod
 
 _ET = ZoneInfo("America/New_York")
@@ -280,7 +280,11 @@ def _known_columns(conn=None) -> frozenset:
     """
     if conn is not None:
         try:
-            have = {r[1] for r in conn.execute("PRAGMA table_info(screener_rows)")}
+            # ONE ROW, not one per column: sqlite3 gives the GIL up at every row, a scan asks
+            # this 8 times over 346 columns, and beside busy threads each wait to get it back
+            # added up to seconds (2026-12-24: 2 to 8 s of a scan sqlite answers in 5 ms).
+            have = set((conn.execute("SELECT group_concat(name, char(10)) FROM "
+                                     "pragma_table_info('screener_rows')").fetchone()[0] or "").split("\n")) - {""}
         except Exception:  # noqa: BLE001 — an unreadable catalog falls back below
             have = set()
         if have:
@@ -652,15 +656,21 @@ def _save_deal_last(syms) -> None:
 
 def _load_deal_last() -> frozenset:
     """The saved full set, or empty when absent, unreadable or older than the limit."""
+    return _deal_last()[0]
+
+
+def _deal_last() -> tuple:
+    """The saved full set and how old it is in seconds (None when there is none to use)."""
     import json
     try:
         with open(_deal_last_path(), encoding="utf-8") as fh:
             d = json.load(fh)
-        if time.time() - float(d.get("at", 0)) > DEAL_GATE_LAST_MAX_AGE_S:
-            return frozenset()
-        return frozenset(str(s) for s in d.get("symbols") or [] if s)
+        age = time.time() - float(d.get("at", 0))
+        if age > DEAL_GATE_LAST_MAX_AGE_S:
+            return frozenset(), None
+        return frozenset(str(s) for s in d.get("symbols") or [] if s), age
     except Exception:  # noqa: BLE001 -- absent on a first boot; any damage = not used
-        return frozenset()
+        return frozenset(), None
 
 
 #: ⛔ WHY (2026-11-15, LXFR). A news deal whose headline writes the target by NAME ("Luxfer
@@ -741,7 +751,15 @@ def _deal_excludes() -> frozenset:
     ⛔ WHY THE SAVED SET (2026-11-15). The first build used to start only on a pod's first
     scan. On a quiet Sunday the first scan after a deploy came an hour later, and its UCT 50
     served ARX: a price-pin deal is in the full set only, never in the hand lists. The saved
-    set covers that window, and boot now starts the build too (`warm_deal_gate`)."""
+    set covers that window, and boot now starts the build too (`warm_deal_gate`).
+
+    ⭐ A web FOLLOWER never builds it: it reads the set the leader saved and, when that is as old as the
+    leader would itself rebuild at, leaves the leader a note (`refresh_what_was_asked_for`)."""
+    if shared_state.on_follower():
+        saved, age = _deal_last()
+        if age is None or age > DEAL_GATE_MAX_AGE_S:
+            shared_state.ask(DEAL_GATE_ASK)
+        return saved
     from api.services import deal_status
     start = False
     with _DEAL_MEMO_LOCK:
@@ -761,6 +779,34 @@ def _deal_excludes() -> frozenset:
         return syms
     return frozenset(deal_status._norm(s) for s in deal_status.hand_list() | deal_status.mirror_list()
                      if s) | _load_deal_last()
+
+
+DEAL_GATE_ASK = "deal_gate"
+
+
+def refresh_what_was_asked_for() -> None:
+    """The leader's tick (beside the live sweep's): a follower served a scan from an old buyout set, so start the
+    build a scan here would have started. Never waits on it."""
+    if shared_state.asked(DEAL_GATE_ASK):
+        warm_deal_gate()
+
+
+def another_process_must_answer() -> bool:
+    """On a web follower: is one of the leader's facts a scan needs not here yet? Then the leader answers this one.
+
+    The saved buyout set (served without it, a stock pinned at its deal price would be on the page) and the live
+    sweep's receipt (without it a page of live prices would say it is last night's). Both are there within half a
+    minute of a boot. Always False on the leader and with one process."""
+    if not shared_state.on_follower():
+        return False
+    try:
+        from api.services import deal_status
+        if deal_status.enabled() and _deal_last()[1] is None:
+            return True
+        mod = _live_tier_module()
+        return mod is not None and bool(mod.enabled()) and mod.last_receipt() is None
+    except Exception:  # noqa: BLE001 -- any doubt is the leader's to answer
+        return True
 
 
 def deal_gate():

@@ -153,6 +153,11 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "anything this process holds (the admin's own digest is built live from the same tables); and the 03:00 ET "
         "delete of report pictures 180 days after their conversation closed (rows in auth.db and files on the shared "
         "volume, read by request paths on every call)"),
+    # 2026-12-24: a NEW task, born here.
+    "split_read_scale": (
+        "api.services.split_read_scale:start_in_jobs",
+        "the nightly proof of which stored days are on the scale of before a split: it reads bars.db and writes only "
+        "<DATA_DIR>/split_read_scale.json (atomic), which the store's read door looks at once a minute in every process"),
 }
 
 #: Tasks that move BY CODE (2026-12-08): with the jobs process on (WEB_JOBS_PROCESS=1) each of these runs there as if
@@ -160,7 +165,8 @@ MOVABLE: dict[str, tuple[str, str]] = {
 #: WEB_JOBS_KEEP=name,name keeps any task (listed here or in WEB_JOBS_MOVED) on the leader: the kill switch.
 MOVED_BY_DEFAULT: tuple[str, ...] = ("company_news_fmp", "market_tide_rth_warm", "theme_index_prewarm", "breadth_live_tip",
                                       "j2_excursion_catchup", "earnings_live",
-                                      "earnings_pack", "scan_sweep", "tweet_own_pages", "support_digest")
+                                      "earnings_pack", "scan_sweep", "tweet_own_pages", "support_digest",
+                                      "split_read_scale")
 
 #: True in the jobs process only (api/jobs_main.py sets it before any starter runs).
 in_jobs_process = False

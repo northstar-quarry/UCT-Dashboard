@@ -21,7 +21,7 @@ const pastLook = (settings, theme, logos) => {
   return { ...watchlistDefaultsForTheme(theme), ...own, ...tint, showLogos: logos }
 }
 
-export default function PastDay({ id, color, day, name, spec, sort, metaFilters, earliest, settings, logos, onDay, onCount, onUse }) {
+export default function PastDay({ id, color, day, name, spec, sort, metaFilters, earliest, settings, logos, onDay, onCount, onUse, onPress = null }) {
   const theme = usePlacedTheme()
   const { activeWatchlistRef } = useContext(WorkspaceContext)
   // The arrow keys were this widget's own list's; they are the past list's now.
@@ -29,8 +29,10 @@ export default function PastDay({ id, color, day, name, spec, sort, metaFilters,
   const metaByKey = useMemo(() => Object.fromEntries((metaFilters || []).map(f => [f.key, f])), [metaFilters])
   const asked = useMemo(() => ({ ...spec, ...(sort ? { sort } : {}) }), [spec, sort])
   const look = useMemo(() => pastLook(settings, theme, logos), [settings, theme, logos])
+  // `onPress(ticker)`: a row was pressed, for a page that shows its stock somewhere else (a phone).
+  const pressed = e => { const row = e.target.closest('[data-watch-sym]'); if (row) onPress(row.dataset.watchSym) }
   return (
-    <div className={css.past} onPointerDownCapture={onUse}>
+    <div className={css.past} onPointerDownCapture={onUse} onClick={onPress ? pressed : undefined}>
       <WidgetIdContext.Provider value={null}>
         <UctHeaderSlotContext.Provider value={UNSEEN}>
           <HistoryScanResults bare scanKey={id} scanName={name} spec={asked} date={day} metaByKey={metaByKey} color={color} settingsOverride={look} onSettingsPersist={KEPT_BY_THE_WIDGET}

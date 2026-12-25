@@ -1,0 +1,34 @@
+//@version=6
+indicator("Hist Check 302")
+// a function that keeps a past, called in a loop
+one(float v) => ta.ema(v, 3)
+two(float v) =>
+    x = v * 2
+    math.sum(x, 3)
+three(float v) =>
+    var float t = 0
+    t := t + v
+    t
+four(float v) => math.sum(v * v, 3)
+float r1 = 0
+float r2 = 0
+float r3 = 0
+float r4 = 0
+float r5 = 0
+float r6 = 0
+for i = 1 to 3
+    r1 := r1 * 2 + nz(one(close * i))
+    r2 := r2 * 2 + nz(two(close * i))
+    r3 := r3 * 2 + three(i)
+    r4 := r4 * 2 + nz(four(one(close * i)))
+    if i == 2
+        r5 := two(close)
+if close > open
+    for i = 1 to 3
+        r6 := r6 * 2 + nz(two(close * i))
+plot(r1, "a1 one line with an ema", display = display.data_window)
+plot(r2, "a2 two lines with a sum", display = display.data_window)
+plot(r3, "a3 a var of the function", display = display.data_window)
+plot(r4, "a4 a value read twice that is itself a call", display = display.data_window)
+plot(r5, "a5 as a2, the second pass only", display = display.data_window)
+plot(r6, "a6 as a2 in an if", display = display.data_window)

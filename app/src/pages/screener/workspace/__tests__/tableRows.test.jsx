@@ -113,6 +113,32 @@ describe('a table', () => {
   })
 })
 
+describe('a screen the member saved', () => {
+  const OWN = { id: 7, name: 'My leaders', spec: { ...ONE.spec, columns: ['price', 'rs_rank', 'market_cap'] } }
+  const own = { spec: OWN.spec, screen: { ...OWN, kind: 'saved' }, cols: OWN.spec.columns }
+  const menu = async () => { fireEvent.click(await screen.findByRole('button', { name: /^My leaders/ })); return screen.findByRole('button', { name: 'Save as new…' }) }
+  const back = () => screen.queryByRole('button', { name: /^Save changes to/ })
+  const puts = () => fetch.mock.calls.filter(([u, o]) => o?.method === 'PUT' && String(u) === '/api/screener/saved-screens/7').map(([, o]) => JSON.parse(o.body))
+  beforeEach(() => { net.saved = [OWN] })
+  test.each([['list', 'line'], ['table', 'table']])('opens in a %s, with nothing to save back', async (_name, rows) => {
+    await open({ ...own, rows })
+    await menu()
+    expect(back()).toBeNull()
+  })
+  test('columns changed in its table are saved back to it', async () => {
+    await open(own)
+    fireEvent.contextMenu(head('RS'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove column' }))
+    await waitFor(() => expect(heads()).toEqual(['Symbol', 'Price', 'Mkt Cap']))
+    await menu()
+    fireEvent.click(back())
+    await waitFor(() => expect(puts().map(p => p.spec.columns)).toEqual([['price', 'market_cap']]))
+    await screen.findByText('Saved changes to "My leaders"')
+    await menu()
+    expect(back()).toBeNull()
+  })
+})
+
 describe('choosing columns', () => {
   const chooser = () => screen.getByRole('dialog', { name: 'Columns' })
   test('one more column shows at once and is asked for; it can follow the screen again', async () => {
@@ -126,6 +152,14 @@ describe('choosing columns', () => {
     await waitFor(() => expect(heads().length).toBeGreaterThan(5))
     const opts = await bag()
     expect([opts.cols, opts.spec.columns]).toEqual([undefined, undefined])
+  })
+  test('a column goes by the name the Sort menu gives it, and is found by its header and its filter\'s name too', async () => {
+    await open({ ...kept(ONE), cols: ['price', 'chg_pct_1d'] })
+    fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+    const find = words => fireEvent.change(within(chooser()).getByRole('textbox', { name: 'Find a column' }), { target: { value: words } })
+    find('Change today'); expect(within(chooser()).getByRole('checkbox', { name: 'Change today' })).toBeInTheDocument()
+    find('Chg%'); expect(within(chooser()).getByRole('checkbox', { name: 'Change today' })).toBeInTheDocument()
+    find('no such column'); expect(within(chooser()).queryAllByRole('checkbox')).toHaveLength(0)
   })
   test('the last column cannot be taken away, and Escape closes the panel', async () => {
     await open({ ...kept(ONE), cols: ['price'] })

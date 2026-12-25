@@ -8,6 +8,7 @@
  */
 import { useState } from 'react'
 import UIcon from '../../../components/ui/UIcon'
+import styles from './CoachWriting.module.css'
 
 const TOOL_ICONS = {
   list_recent_trades: 'search', get_aggregates: 'breadth', get_open_positions: 'equity',
@@ -21,23 +22,26 @@ const TOOL_ICONS = {
   schedule_paper_only_day: 'edit',
 }
 
+/** What Compass looked at, in words: `get_setup_stats` is "Setup stats". */
+const TOOL_WORDS = { get_aggregates: 'Your totals', get_trade_by_id: 'One trade', set_a_plus_setups: 'Set A+ setups', setup_winrate: 'Setup win rate' }
+function toolWords(name) {
+  const s = String(name || '').replace(/^(get|list|check|analyze|find|lookup|search)_/, '').replace(/_/g, ' ').trim()
+  return Object.hasOwn(TOOL_WORDS, name) ? TOOL_WORDS[name] : s.charAt(0).toUpperCase() + s.slice(1)
+}
+
 export default function ChatToolChip({ toolCall, toolResult, summary }) {
   const [open, setOpen] = useState(false)
   const icon = TOOL_ICONS[toolCall.name] || 'wrench'
-  const label = summary || toolCall.name
+  const label = summary || toolWords(toolCall.name)
   return (
     <div style={{ display: 'inline-block', margin: '4px 4px 4px 0' }}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        style={{
-          fontSize: 11, padding: '3px 8px', borderRadius: 999,
-          background: 'rgba(201,168,76,0.08)',
-          border: '1px solid rgba(201,168,76,0.4)',
-          color: 'var(--text-bright)', cursor: 'pointer',
-        }}
+        className={styles.act}
+        aria-expanded={open}
       >
-        <UIcon name={icon} size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />{label}
+        <UIcon name={icon} size={12} gold={false} />{label}
       </button>
       {open && (
         <pre style={{

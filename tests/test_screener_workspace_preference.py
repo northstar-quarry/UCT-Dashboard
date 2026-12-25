@@ -97,10 +97,12 @@ def test_the_widget_limit_is_the_charts_boards_on_both_sides():
     assert "export const MAX_WIDGETS = MAX_BOARD_WIDGETS" in _js_source()
 
 
-def test_both_keys_the_client_writes_are_known_and_read_back(client):
+def test_every_key_the_client_writes_is_known_and_read_back(client):
     assert _js("WORKSPACE_PREF") == KEY
     value = json.dumps(_state())
-    for key in (_js("WORKSPACE_PREF"), _js("WORKSPACE_PREF_TABLET")):
+    keys = re.findall(r"export const (WORKSPACE_PREF\w*) =", _js_source())
+    assert len(keys) == 3  # a computer's, a tablet's and a phone's
+    for key in map(_js, keys):
         assert _post(client, value, key).status_code == 200, key
         assert client.get("/api/auth/preferences").json()[key] == value
 

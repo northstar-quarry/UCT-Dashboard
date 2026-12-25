@@ -19,6 +19,16 @@ export default function MemberSync() {
   const { cache } = useSWRConfig()
   const id = !loading && user ? user.id : null
   useEffect(() => (id == null ? undefined : startMemberSync({ cache })), [id, cache])
+  // Lane SP: the likely next tabs warm while the phone is idle (lib/idleWarm.js). Its code is fetched here, after this leaf
+  // mounts, not with it: it only ever runs once the phone is idle, so it stays off the always-mounted bytes
+  // (docs/test-data/phone-perf-budgets.json) and off the Notebook's first open.
+  useEffect(() => {
+    if (id == null) return undefined
+    let live = true
+    let stop = null
+    import('../lib/idleWarm').then((m) => { if (live) stop = m.startIdleTabWarm() }, () => {})
+    return () => { live = false; if (stop) stop() }
+  }, [id])
   if (id == null) return <DisplayPrefsHost />
   return <><ResumeRevalidate /><DisplayPrefsHost /></>
 }

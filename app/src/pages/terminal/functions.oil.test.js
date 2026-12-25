@@ -13,7 +13,8 @@ import { wordCommand } from './paletteGrammar'
 import { PANEL_IMPORTERS } from './panels'
 import { OIL_CODE } from './panels/oilModel'
 
-const OIL_WORDS = ['oil', 'crude', 'crude inventories', 'eia', 'oil inventories', 'gasoline', 'distillates', 'refinery', 'spr']
+const OIL_WORDS = ['oil', 'crude', 'crude inventories', 'eia', 'oil inventories', 'gasoline', 'distillates', 'refinery', 'spr',
+  'natural gas storage', 'gas storage']
 
 describe('OIL in the registry', () => {
   it('no keyword is a generic phrase ("gas prices" would make the word "prices" a keyword hit; the label words "pump prices" still find it)', () => {
@@ -26,7 +27,7 @@ describe('OIL in the registry', () => {
     expect(FUNCTIONS.filter((f) => f.code === 'OIL')).toHaveLength(1)
     expect(FUNCTION_GROUPS).toContain(BY_CODE.OIL.group)
     expect(BY_CODE.OIL.group).toBe('Market')
-    expect(BY_CODE.OIL.label).toBe('Weekly oil report (EIA: crude, gasoline, distillate stocks, production, refining, pump prices)')
+    expect(BY_CODE.OIL.label).toBe('Weekly oil and gas report (EIA: crude, gasoline, distillate stocks, production, refining, natural gas storage, pump prices)')
     expect(BY_CODE.OIL.market).toEqual({ panel: 'Oil', args: [{ kind: 'lineRange', prop: 'range' }] })
     expect(BY_CODE.OIL.ticker).toBeUndefined()
     expect(BY_CODE.OIL.market.flag).toBeUndefined()             // it says "switched off" itself, in words

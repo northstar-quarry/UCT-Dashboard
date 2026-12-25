@@ -140,7 +140,7 @@ beforeEach(() => {
     ['PUT', MEMBER_URL, (b) => ({ style: { ...UPDATED, ...b } })],
     ['GET', /^\/api\/j2\/note-kinds\/mapping-offer$/, { offer: null }],
     ['GET', /^\/api\/j2\/property-defs$/, { propertyDefs: [
-      { id: 'builtin:thesis_status', name: 'Thesis Status', type: 'select', source: 'user_set', options: [{ id: 'watching', label: 'Watching' }] },
+      { id: 'builtin:thesis_status', name: 'Thesis status', type: 'select', source: 'user_set', options: [{ id: 'watching', label: 'Watching' }] },
       { id: 'builtin:note_kind', name: 'Note type', type: 'select', source: 'user_set', options: [{ id: 'trade_plan', label: 'Trade plan' }] },
       { id: 'builtin:ticker', name: 'Ticker', type: 'text', source: 'financial_derived' },
     ] }],
@@ -186,9 +186,9 @@ describe('the Styles manager', () => {
 
   // NVDA row 28 (2026-10-14, production, NVDA 2026.2): with focus on the Sheet panel itself, NVDA spoke
   // "Journal styles" with no "dialog". It announces the role when focus ENTERS a dialog through a
-  // descendant -- the Keyboard Shortcuts dialog (focuses Close) and ConfirmModal (focuses Cancel) both
+  // descendant -- the Keyboard shortcuts dialog (focuses Close) and ConfirmModal (focuses Cancel) both
   // read "... dialog" in the 10/09 runs. So opening puts focus on the dialog's first tabbable control (its
-  // Close button, the Keyboard Shortcuts dialog's own pattern). Review of the first fix: a tabIndex=-1
+  // Close button, the Keyboard shortcuts dialog's own pattern). Review of the first fix: a tabIndex=-1
   // heading is not in useFocusTrap's list, so a first Shift+Tab escaped to the page behind the modal.
   const settleFocus = () => act(async () => { await new Promise((r) => requestAnimationFrame(() => r())) })   // past the Sheet's frame
   const dialogTabbables = (dialog) => [...dialog.querySelectorAll(FOCUSABLE_SELECTOR)].filter((n) => !isHiddenForFocus(n))
@@ -525,7 +525,7 @@ describe('the Styles manager', () => {
   it('property defaults: a select per user-set select property, Leave empty first, never Note type', async () => {
     open()
     await edit()
-    const sel = await screen.findByLabelText('Thesis Status')
+    const sel = await screen.findByLabelText('Thesis status')
     expect(within(sel).getAllByRole('option')[0]).toHaveTextContent('Leave empty')
     expect(screen.queryByLabelText('Ticker')).toBeNull()
     fireEvent.change(sel, { target: { value: 'watching' } })
@@ -888,7 +888,7 @@ describe('kinds of note', () => {
   })
 })
 
-describe('the Research Type mapping offer', () => {
+describe('the Research type mapping offer', () => {
   const applied = (over = {}) => ({ ...APPLIED, ...over })
   const withOffer = (post, offer = OFFER) => {
     routes.unshift(
@@ -901,7 +901,7 @@ describe('the Research Type mapping offer', () => {
   it('applies and passes the blocked note ids; locked notes are counted aloud', async () => {
     withOffer(applied())
     open({ blockedNoteIds: ['n-blocked'] })
-    await screen.findByText(`You have ${OFFER.offer.total} notes with a Research Type. Set their Note type to match?`)
+    await screen.findByText(`You have ${OFFER.offer.total} notes with a Research type. Set their Note type to match?`)
     fireEvent.click(screen.getByRole('button', { name: 'Set note types' }))
     await waitFor(() => expect(called('POST', /mapping-offer$/)).toHaveLength(1))
     expect(called('POST', /mapping-offer$/)[0].body).toEqual({ excludeNoteIds: ['n-blocked'] })
@@ -921,7 +921,7 @@ describe('the Research Type mapping offer', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Set note types' }))
     await screen.findByText(APPLIED_RE)
     await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
-    expect(screen.queryByText(/with a Research Type\. Set their Note type/)).toBeNull()
+    expect(screen.queryByText(/with a Research type\. Set their Note type/)).toBeNull()
     expect(screen.queryByRole('button', { name: 'Set note types' })).toBeNull()
   })
 
@@ -940,7 +940,7 @@ describe('the Research Type mapping offer', () => {
     open()
     await screen.findByRole('heading', { name: 'Trade plan', level: 3 })
     await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
-    expect(screen.queryByText(/with a Research Type/)).toBeNull()
+    expect(screen.queryByText(/with a Research type/)).toBeNull()
   })
 })
 

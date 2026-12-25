@@ -1,4 +1,4 @@
-// Tier 2 fix round 1 (review Important 1): on the phone Notebook the Journal header's tools (Log Trade, Help,
+// Tier 2 fix round 1 (review Important 1): on the phone Notebook the Journal header's tools (Log trade, Help,
 // account, report, settings, More) fold away, and their one door is a "Journal tools" row in the Notebook's own ⋯
 // menu -- never a control laid over the section strip (that hid Insights and Compass, undoing D2).
 //

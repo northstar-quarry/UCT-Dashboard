@@ -570,8 +570,10 @@ async def start_background() -> None:
     txn_release_links.start(pipe)
 
 
-def stop_background() -> None:
-    txn_release_links.stop()
+async def stop_background() -> None:
+    # Off the loop: it waits (up to 5 s) for a thread that may be mid-request, and a loop blocked at shutdown pages as
+    # a frozen site (2026-12-24 05:45Z, 1,454 ms). The others cancel tasks of this loop, so they stay on it.
+    await asyncio.to_thread(txn_release_links.stop)
     _loop_lag.stop()
     txn_integrity.stop()
     txn_reconcile.stop()

@@ -7573,6 +7573,111 @@
     }
    }
   },
+  "screener.addWidget": {
+   "digest": "888808f9598357c4",
+   "phrasings": {
+    "add a breadth widget": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "put a breadth widget on this board": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "add breadth to my board": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "screener.changeWidget": {
+   "digest": "1c82619ece7f175c",
+   "phrasings": {
+    "remove the news widget": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "close the news": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "take the news off this board": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "screener.openBoard": {
+   "digest": "8db742b3d788ea57",
+   "phrasings": {
+    "open my Swing board": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "switch to the swing board": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "open swing": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "screener.arrangeBoard": {
+   "digest": "f769f11f2ae2f4a8",
+   "phrasings": {
+    "arrange the widgets as a grid": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "tidy my board into a grid": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "screener.create": {
+   "digest": "20635dca65aaa5a9",
+   "phrasings": {
+    "create a screen of tight semiconductors near their highs": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "make me a list of tight semiconductors near their highs": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "screener.board": {
+   "digest": "c48205e9d65f7fb3",
+   "phrasings": {
+    "what is on my board?": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "which boards do I have": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
   "stock.ftdMarket": {
    "digest": "c3c6ce270b852a87",
    "phrasings": {

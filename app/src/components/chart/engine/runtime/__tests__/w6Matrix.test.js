@@ -66,10 +66,11 @@ describe('⭐ matrix.new — rows / columns "Optional. The default value is 0"; 
     expect(() => runPine('m = matrix.new<float>(na, 2, na)\nplot(matrix.rows(m))')).toThrow(/matrix\.new with an `na` row count.*W6-M1/)
     expect(() => runPine('m = matrix.new<float>(2, na)\nplot(matrix.rows(m))')).toThrow(/`na` column count.*W6-M1/)
   })
-  it('⛔ a negative or fractional count, and a sized colour matrix with no initial value, stop by name', () => {
+  it('⛔ a negative or fractional count, and a sized matrix of drawings where the run holds none, stop by name', () => {
     expect(() => runPine('m = matrix.new<float>(-1, 2, 0.0)\nplot(matrix.rows(m))')).toThrow(W6M1)
-    // engine 132: a bool or string matrix takes the default TradingView gives (`matrixOperations.test.js` B01, E01)
-    expect(() => runPine('m = matrix.new<color>(1, 1)\nplot(matrix.rows(m))')).toThrow(/matrix\.new<color>\(1, 1\) with no initial value.*W6-M1/)
+    // engine 132: a bool or string matrix takes the default TradingView gives (`matrixOperations.test.js` B01, E01); 149: a colour's
+    expect(runPine('m = matrix.new<color>(1, 1)\nplot(na(m.get(0, 0)) ? 1 : 0)')[0]).toEqual(per(() => 1))
+    expect(() => runPine('m = matrix.new<label>(1, 1)\nplot(matrix.rows(m))')).toThrow(/matrix\.new<label>\(1, 1\) with no initial value.*W6-M1/)
   })
 })
 
@@ -338,7 +339,7 @@ describe('⭐ a matrix in a run\'s state: encoded by shape and cells, checkpoint
 // ⭐ The C7 collector (`objectStore.js::collect`) WITHHOLDS a family when it would reach an
 // object held only in a collection (unmeasured), and reaps freely otherwise. A drawing held in
 // a matrix cell is held in a collection: `vm.js::heldNow` walks matrix cells for it.
-describe('⭐ a drawing held in a matrix cell counts as held in a collection (the C7 collector withholds)', () => {
+describe('⭐ a drawing held in a matrix cell is collected like any other (Hist Check 271)', () => {
   const NB = 300
   const BB = Array.from({ length: NB }, (_, i) => { const c = 100 + i * 0.05; return { t: 1700000000 + i * 86400, o: c - 0.5, h: c + 1, l: c - 1, c, v: 1000 } })
   const SB = ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(BB.map((b) => b[k])))
@@ -350,9 +351,11 @@ describe('⭐ a drawing held in a matrix cell counts as held in a collection (th
     const p = lowerIrProgram(b.ir)
     return execute(p, { bars: NB, series: SB, columns: p.columns, confirmed: true, barTimes: BB.map((x) => x.t) }).objects.finish()
   }
-  it('held in a matrix: the label family is withheld by name', () => {
+  it('held in a matrix: gone with the oldest', () => {
     const fin = finOf('var m = matrix.new<label>(1, 1, na)\nif bar_index == 0\n    matrix.set(m, 0, 0, label.new(bar_index, close, "held"))\n')
-    expect(fin.withheld.label).toMatch(/held in an array or a user type/)
+    expect(fin.withheld.label).toBeUndefined()
+    expect(fin.live.map((o) => o.props.text)).not.toContain('held')
+    expect(fin.live.length).toBeGreaterThanOrEqual(5)
   })
   it('CONTROL: the same matrix holding no label leaves the collector free', () => {
     const fin = finOf('var m = matrix.new<label>(1, 1, na)\nif bar_index == 0\n    label.new(bar_index, close, "free")\n')

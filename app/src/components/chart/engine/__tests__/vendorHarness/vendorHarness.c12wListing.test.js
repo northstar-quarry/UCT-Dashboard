@@ -41,7 +41,8 @@ const capture = (name) => {
   if (!loaded.capture) throw new Error(`not a capture — ${loaded.reason}`)
   return loaded.capture
 }
-const withoutListing = (cap) => ({ ...cap, history: { ...(cap.history || {}), startsAtBar0: false } })
+// (engine 149: a capture on a listing another capture proved is read from it, `listing_witness.mjs`, so the control goes by a name no row has)
+const withoutListing = (cap) => ({ ...cap, symbol: { ...cap.symbol, full_name: 'NYSE:RDDT-unproved' }, history: { ...(cap.history || {}), startsAtBar0: false } })
 
 function memberRun(cap, listing) {
   const bars = toProductBars(cap)

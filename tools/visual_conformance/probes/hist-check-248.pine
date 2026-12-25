@@ -1,0 +1,29 @@
+//@version=6
+indicator("Hist Check 248", overlay = true, max_lines_count = 100, max_boxes_count = 100, max_polylines_count = 20)
+// what a drawing holds and shows when its width is missing, 0, below 0 or not whole
+float w = bar_index < 0 ? 1.0 : na
+int wi = int(w)
+if barstate.islast
+    int r = bar_index
+    float p = close
+    line.new(r - 60, p * 1.50, r - 40, p * 1.50, color = color.red, width = wi)
+    line.new(r - 60, p * 1.45, r - 40, p * 1.45, color = color.red, width = 0)
+    line.new(r - 60, p * 1.40, r - 40, p * 1.40, color = color.red, width = 1)
+    line.new(r - 60, p * 1.35, r - 40, p * 1.35, color = color.red, width = 3)
+    line a = line.new(r - 60, p * 1.30, r - 40, p * 1.30, color = color.red, width = 3)
+    line.set_width(a, wi)
+    line b = line.new(r - 60, p * 1.25, r - 40, p * 1.25, color = color.red, width = 3)
+    line.set_width(b, 0)
+    line.new(r - 60, p * 1.20, r - 40, p * 1.20, color = color.red, width = -2)
+    box.new(r - 35, p * 1.50, r - 25, p * 1.45, border_color = color.blue, border_width = wi, bgcolor = color.new(color.yellow, 80))
+    box.new(r - 35, p * 1.42, r - 25, p * 1.37, border_color = color.blue, border_width = 0, bgcolor = color.new(color.yellow, 80))
+    box.new(r - 35, p * 1.34, r - 25, p * 1.29, border_color = color.blue, border_width = 1, bgcolor = color.new(color.yellow, 80))
+    box c = box.new(r - 35, p * 1.26, r - 25, p * 1.21, border_color = color.blue, border_width = 3, bgcolor = color.new(color.yellow, 80))
+    box.set_border_width(c, wi)
+    polyline.new(array.from(chart.point.from_index(r - 20, p * 1.50), chart.point.from_index(r - 5, p * 1.50)), line_color = color.green, line_width = wi)
+    polyline.new(array.from(chart.point.from_index(r - 20, p * 1.45), chart.point.from_index(r - 5, p * 1.45)), line_color = color.green, line_width = 0)
+    polyline.new(array.from(chart.point.from_index(r - 20, p * 1.40), chart.point.from_index(r - 5, p * 1.40)), line_color = color.green, line_width = 1)
+    table t = table.new(position.bottom_left, 2, 2, bgcolor = color.new(color.gray, 60), frame_color = color.purple, frame_width = wi, border_color = color.orange, border_width = wi)
+    table.cell(t, 0, 0, "a"), table.cell(t, 1, 0, "b"), table.cell(t, 0, 1, "c"), table.cell(t, 1, 1, "d")
+plot(line.all.size(), "a1 lines", display = display.data_window)
+plot(box.all.size(), "a2 boxes", display = display.data_window)

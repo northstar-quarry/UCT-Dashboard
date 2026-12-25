@@ -33,7 +33,7 @@ def clip_candidates(video_id: int, since: Optional[str] = None) -> dict:
     with store.read(for_request=True) as conn:
         src = conn.execute(
             "SELECT source_id, media_pointer, coverage_ratio, incomplete FROM wisdom_sources WHERE external_ref = ? "
-            "AND NOT EXISTS (SELECT 1 FROM wisdom_sources newer WHERE newer.supersedes_source_id = wisdom_sources.source_id) "
+            "AND source_id NOT IN (SELECT supersedes_source_id FROM wisdom_sources WHERE supersedes_source_id IS NOT NULL) "
             "ORDER BY version DESC LIMIT 1", (f"edu_videos:{int(video_id)}",)).fetchone()
         if src is None:
             return body

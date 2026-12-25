@@ -5,7 +5,7 @@
  * 1,514 rows backfilled 2026-08-20, one appended per sync day since).
  *
  * Self-gating: renders null with fewer than 2 points (manual-only accounts
- * never see an empty card). When a live net-liq is supplied (Open Positions
+ * never see an empty card). When a live net-liq is supplied (Open positions
  * streaming summary), today's LIVE value is appended as a dashed gold point —
  * labeled live, never blended into the recorded history.
  *
@@ -129,7 +129,7 @@ export default function BrokerEquityCurve({ liveNetLiq = null, compact = false }
     <div className={`${styles.card} ${compact ? styles.compact : ''}`}>
       <div className={styles.head}>
         <div className={styles.titleWrap}>
-          <h4 className={styles.title}>Account Value</h4>
+          <h4 className={styles.title}>Account value</h4>
           {change != null && (
             <span className={`${styles.change} ${change >= 0 ? styles.pos : styles.neg}`}>
               {change >= 0 ? '+' : '-'}${Math.abs(change).toLocaleString(undefined, { maximumFractionDigits: 0 })}

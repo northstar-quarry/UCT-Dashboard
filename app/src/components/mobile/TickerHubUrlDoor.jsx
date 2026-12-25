@@ -9,7 +9,11 @@ import { useTickerHub } from './TickerHubContext'
 // The param's spelling and its pure helpers live in lib/hubLink.js (no React: the top bar's bell uses them too).
 import { HUB_PARAM, readHubParam, setHubAlertReader, stripHubParam } from '../../lib/hubLink'
 // Lane SH: `&alert=above:150` (Siri's "Set a price alert") opens the hub's alert form filled in; never creates one.
-import { hubAlertReader, readHubAlert, stripHubAlert } from '../../lib/hubAlert'
+import { handToOpenHub, hubAlertReader, readHubAlert, stripHubAlert } from '../../lib/hubAlert'
+
+// Installed as this module loads (the app shell's lazy ContinuityHost, every page): from then on an open hub registers
+// itself with the reader (lib/hubAlert.js), so a request for the ticker it already shows can be handed to it.
+setHubAlertReader(hubAlertReader(null))
 
 export default function TickerHubUrlDoor() {
   const { openTicker } = useTickerHub()
@@ -19,8 +23,11 @@ export default function TickerHubUrlDoor() {
     if (!new URLSearchParams(location.search).has(HUB_PARAM)) return
     const sym = readHubParam(location.search)
     const alert = sym ? readHubAlert(location.search) : null
-    setHubAlertReader(hubAlertReader(alert && { sym, ...alert }))
+    const take = hubAlertReader(alert && { sym, ...alert })
+    setHubAlertReader(take)
     if (sym) openTicker(sym)
+    // the hub already open on this ticker re-renders nothing, so its own effect would never see the request (Lane FU)
+    if (alert) handToOpenHub(take, sym)
     navigate({ pathname: location.pathname, search: stripHubAlert(stripHubParam(location.search)), hash: location.hash },
       { replace: true, state: location.state })
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -33,7 +33,6 @@
 // four slightly different `if`s.
 
 import { ENUM_NA_SENTENCE } from '../enumNaRule.js'
-import { MERGED_HEAD_REWRITE_SENTENCE } from '../objectCells.js'
 import { COUNT_AT_CAP_GUARD, COUNT_AT_CAP_PREFIX } from '../objectPool.js'
 import { formingReasonOf } from '../formingReason.js'
 
@@ -745,7 +744,6 @@ export function runtimeWithheldWhy(withheld) {
   const byCause = new Map()
   for (const fam of Object.keys(withheld).sort()) {
     const why = withheld[fam]
-    if (why === MERGED_HEAD_REWRITE_SENTENCE) { out[fam] = why; continue }
     const cause = runtimeWithheldCause(why, fam)
     if (!byCause.has(cause)) byCause.set(cause, [])
     byCause.get(cause).push(fam)
@@ -757,10 +755,8 @@ export function runtimeWithheldWhy(withheld) {
   return Object.keys(out).length ? out : null
 }
 
-/** The guard a runtime store reason is said under (`NOT_SHOWN`); the merged-head
- *  rewrite keeps the host's own guard. */
+/** The guard a runtime store reason is said under (`NOT_SHOWN`). */
 export function runtimeWithheldCause(why, fam = null) {
-  if (why === MERGED_HEAD_REWRITE_SENTENCE) return 'table:merged-head-rewrite'
   if (why === ENUM_NA_SENTENCE) return NOT_SHOWN.ENUM_NA
   if (typeof why === 'string' && why.startsWith(COUNT_AT_CAP_PREFIX)) return NOT_SHOWN.COUNT_AT_CAP
   // ⭐ C22 merge — the store withholds a box only for a map / matrix / UDT holder

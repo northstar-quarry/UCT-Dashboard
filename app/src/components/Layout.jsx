@@ -24,11 +24,10 @@ import HomeHubSection from '../hub/sections/HomeHubSection'
 import { HubProvider } from '../hub/HubContext'
 // Lane BY (2026-12-23): the More sheet is a lazy door, off the Notebook's first open (its byte budget gates promotion).
 // It renders nothing while closed (every fetch inside waits for `open`), so nothing on screen changes: on touch it is
-// warmed once the browser is idle after first paint, and again on the More tab's press, so the first tap finds it loaded
-// and lazyDoor resolves it in the same frame (no fallback). Rail: components/Layout.moreSheetLazy.test.jsx.
-import { lazyDoor, DoorBoundary, DoorBody } from './lazyDoor'
-const moreDoor = lazyDoor(() => import('./mobile/MoreSheet'))
-const warmMore = () => { moreDoor.preload().catch(() => {}) }
+// warmed first in the idle tab warm (lib/idleWarm.js, signed in, touch) and again on the More tab's press, so the first
+// tap finds it loaded and lazyDoor resolves it in the same frame (no fallback). Rail: components/Layout.moreSheetLazy.test.jsx.
+import { DoorBoundary, DoorBody } from './lazyDoor'
+import { moreDoor, warmMore } from './mobile/moreSheetDoor'
 import AppTabBar from './mobile/AppTabBar'
 import { useIsTouch } from '../hooks/useBreakpoint'
 import { MoreSheetContext } from './mobile/MoreSheetContext'
@@ -198,15 +197,8 @@ export default function Layout({ children }) {
   const paletteRef = useRef(null)
   const openPalette = () => paletteRef.current?.open()
 
-  // Mount decisions only (never layout): the connection banner and the More sheet's idle warm are touch only.
+  // Mount decisions only (never layout): the connection banner is touch only.
   const isTouch = useIsTouch()
-  // The More sheet's idle warm (see moreDoor above): touch only, where the tab bar and the phone chart's Menu live.
-  useEffect(() => {
-    if (!isTouch || moreDoor.loaded()) return undefined
-    const ric = typeof window !== 'undefined' && window.requestIdleCallback
-    const id = ric ? ric(warmMore, { timeout: 3000 }) : setTimeout(warmMore, 1500)
-    return () => (ric ? window.cancelIdleCallback?.(id) : clearTimeout(id))
-  }, [isTouch])
 
   // F4 / A2R-01 (WCAG 2.4.1): "Skip to main content" moves focus to <main>, which takes focus
   // only programmatically (tabIndex -1). ⛔ Focused here, never by the anchor's own jump: a bare

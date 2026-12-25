@@ -3,7 +3,7 @@
  * intensity-mode toggle.
  */
 
-import { monthLabel, monthOffset, fmtSignedDollar, fmtSignedR } from '../../lib/calendar'
+import { monthLabel, monthOffset, fmtSignedDollar, fmtSignedR, weekLabel, weeksIn } from '../../lib/calendar'
 import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import styles from './CalendarHeader.module.css'
 
@@ -38,11 +38,12 @@ export default function CalendarHeader({
   basis,
   showBasisToggle = false,
   onBasisChange,
+  tools = null,
 }) {
   const periodLabel =
     view === 'year' ? String(year) :
     view === 'month' ? monthLabel(year, month) :
-    `Week ${week}, ${year}`
+    weekLabel(year, week || 1)
 
   const onPrev = () => {
     if (view === 'month') {
@@ -52,7 +53,7 @@ export default function CalendarHeader({
       onPeriodChange({ year: year - 1 })
     } else {
       const w = (week || 1) - 1
-      if (w < 1) onPeriodChange({ year: year - 1, week: 52 })
+      if (w < 1) onPeriodChange({ year: year - 1, week: weeksIn(year - 1) })
       else onPeriodChange({ year, week: w })
     }
   }
@@ -64,7 +65,7 @@ export default function CalendarHeader({
       onPeriodChange({ year: year + 1 })
     } else {
       const w = (week || 1) + 1
-      if (w > 52) onPeriodChange({ year: year + 1, week: 1 })
+      if (w > weeksIn(year)) onPeriodChange({ year: year + 1, week: 1 })
       else onPeriodChange({ year, week: w })
     }
   }
@@ -96,6 +97,7 @@ export default function CalendarHeader({
           <span className={styles.modeLabel}>Color by</span>
           <ChoiceMenu ariaLabel="Color by" value={mode} options={MODES} onChange={onModeChange} />
         </div>
+        {tools}
       </div>
 
       <div className={styles.totalsRow}>

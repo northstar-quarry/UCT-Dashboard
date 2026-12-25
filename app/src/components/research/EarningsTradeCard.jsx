@@ -70,16 +70,22 @@ export default function EarningsTradeCard({ sym, impliedPct = null, moves = null
 }
 
 /**
- * The card for a panel that holds neither number (EE): the implied move from the expected-move
- * research read (`?grade=0`, no Setup Grade fan-out) and the past reactions from the ERX read.
- * Either read failing or switched off simply leaves that side out of the sentence.
+ * The card for a panel that holds neither number (EE). The ERX read holds both: the past reactions,
+ * and the implied move for the NEXT REPORT's expiry, so the sentence here is the one ERX prints.
+ * While that move is still being read, the expected-move read (`?grade=0`, no Setup Grade fan-out)
+ * is asked for the same report date.
+ * ⛔ Never without a date: that read then answers for the NEAREST expiry, and TSM's Friday straddle
+ * was printed as the move for a report three weeks later (2026-12-24). No date, no implied move.
  */
 export function EarningsTradeCardForSym({ sym }) {
   const s = String(sym || '').toUpperCase().trim()
   const opts = { refreshInterval: 0, revalidateOnFocus: false, shouldRetryOnError: false, dedupingInterval: 60_000 }
-  const { data: em } = useSWR(s ? `/api/research/expected-move/${encodeURIComponent(s)}?grade=0` : null, sectionFetcher, opts)
   const { data: rx } = useSWR(s ? `/api/research/earnings-reaction/${encodeURIComponent(s)}` : null, sectionFetcher, opts)
-  const impliedPct = em && !em.paywalled ? em.live?.pct ?? null : null
-  const moves = rx && !rx.paywalled && rx.state === 'ok' ? (rx.quarters || []).map((q) => q.reaction_pct) : null
+  const held = rx && !rx.paywalled && rx.state === 'ok' ? rx : null
+  const heldPct = held?.implied_move?.state === 'ok' ? held.implied_move.pct ?? null : null
+  const next = held && heldPct == null && held.next_report_date ? String(held.next_report_date).slice(0, 10) : null
+  const { data: em } = useSWR(next ? `/api/research/expected-move/${encodeURIComponent(s)}?grade=0&report_date=${next}` : null, sectionFetcher, opts)
+  const impliedPct = heldPct ?? (next && em && !em.paywalled ? em.live?.pct ?? null : null)
+  const moves = held ? (held.quarters || []).map((q) => q.reaction_pct) : null
   return <EarningsTradeCard sym={s} impliedPct={impliedPct} moves={moves} />
 }

@@ -1,8 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useIsTouch } from '../../../../../../hooks/useBreakpoint'
-import { tableModelOf, measuresOf, fmtValue, cellSpeech, SMALL_SAMPLE, w10Of, runningSpeech, DRAWDOWN_LEGEND, periodText, spansYears } from './builtModel'
+import { tableModelOf, measuresOf, fmtValue, cellSpeech, SMALL_SAMPLE, w10Of, runningSpeech, DRAWDOWN_LEGEND, periodText, spansYears, unitWord } from './builtModel'
 import { useCellGroup, drillFor } from './cellGroup'
-import { useChartWidth, useHitFloor, scale, textW, clamp, svgId, DASHES, trackInputKind, lastInputWasKey } from './svg'
+import { useChartWidth, useHitFloor, scale, textW, clamp, svgId, DASHES, trackInputKind, lastInputWasKey, niceTicks, axisText, axisPicks } from './svg'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s } from '../SnapshotFrame'
 
@@ -41,6 +41,21 @@ const PAD_B = 26
 const TIP_EDGE = 2
 const TIP_GAP = 4
 const DOT_R = 3.5
+
+/** What a single line on a board is measured against: the values it is drawn between. A running total always keeps its
+ *  zero in view (above it the member is up, below it down); any other line only what it reaches, with a little air. */
+export function boardDomain(lo, hi, fromZero) {
+  const [a, b] = fromZero ? [Math.min(lo, 0), Math.max(hi, 0)] : [lo, hi]
+  const span = b - a || Math.abs(b) || 1
+  return [a - (a === 0 && fromZero ? 0 : span * 0.05), b + (b === 0 && fromZero ? 0 : span * 0.06)]
+}
+/** A figure whose sign means something: dollars or R. A win rate or a ratio is drawn in plain ink. */
+const SIGNED_FMT = new Set(['money', 'money_whole', 'r', 'signed_count', 'pct_signed', 'ratio_signed', 'points'])
+/** A tick this near the tag of where the line stands now would touch it (the tag is 18 px tall). */
+const TAG_CLEAR = 20
+/** On a board a run of periods is named up to this many, then counted ("7 months with too few trades"). */
+const NAME_MOST = 3
+const PERIOD = { day: ['day', 'days'], week: ['week', 'weeks'], month: ['month', 'months'] }
 
 /** The index of the period nearest x (positions `xs`, ascending). */
 export function nearestIndex(xs, x) {
@@ -116,15 +131,33 @@ export default function LineView({ params, onDrill, width: forced, height: tall,
     return vs.length ? [Math.min(...vs), Math.max(...vs)] : [0, 1]
   }
   const [lo0, hi0] = range(0)
+  // One line on a board is drawn as the Charts board draws a price: a scale of round values on the right with a hairline
+  // at each, where it stands now tagged on that scale, and days along the foot. Several lines have a scale each, so they
+  // keep the first one's high and low.
+  const solo = board && !multi
+  const padT = solo ? 10 : PAD_T
+  const signed = solo && SIGNED_FMT.has(ms[0].fmt)
+  const domain = solo ? boardDomain(lo0, hi0, cum) : [lo0, hi0]
+  const marks = solo && ms[0].fmt !== 'private' ? niceTicks(domain[0], domain[1], clamp(Math.round((H - PAD_B - padT) / 48), 3, 6)) : []
+  const markStep = marks.length > 1 ? marks[1] - marks[0] : 0
+  const lastAt = solo ? rows.reduce((at, r, i) => (typeof r.values[0]?.value === 'number' ? i : at), -1) : -1
+  const nowText = lastAt >= 0 && ms[0].fmt !== 'private' ? axisText(rows[lastAt].values[0].value, ms[0].fmt, markStep / 10) : ''
   const ticks = [fmtValue(hi0, ms[0].fmt), fmtValue(lo0, ms[0].fmt)]
-  const padL = Math.ceil(Math.max(...ticks.map((t) => textW(t, 11)))) + 10
-  const inset = 6
-  const step = rows.length > 1 ? (width - padL - PAD_R - inset * 2) / (rows.length - 1) : 0
-  const xs = rows.map((_, i) => (rows.length > 1 ? padL + inset + i * step : (padL + width - PAD_R) / 2))
+  const padL = solo ? 1 : Math.ceil(Math.max(...ticks.map((t) => textW(t, 11)))) + 10
+  const padR = solo ? Math.ceil(Math.max(0, textW(nowText, 11) + 6, ...marks.map((v) => textW(axisText(v, ms[0].fmt, markStep), 11)))) + 10 : PAD_R
+  const inset = solo ? 2 : 6
+  const step = rows.length > 1 ? (width - padL - padR - inset * 2) / (rows.length - 1) : 0
+  const xs = rows.map((_, i) => (rows.length > 1 ? padL + inset + i * step : (padL + width - padR) / 2))
   const yOfs = ms.map((_, k) => {
-    const [lo, hi] = range(k)
-    return scale(lo, hi, H - PAD_B, PAD_T)
+    const [lo, hi] = solo ? domain : range(k)
+    return scale(lo, hi, H - PAD_B, padT)
   })
+  const zeroY = solo ? clamp(yOfs[0](0), padT, H - PAD_B) : 0
+  const nowY = lastAt >= 0 ? yOfs[0](rows[lastAt].values[0].value) : 0
+  // Above zero the line is a gain, below it a loss: the same line, cut at zero and drawn in each side's colour.
+  const sides = !signed ? [{ key: 'ink', line: styles.lineInk, area: styles.areaInk, y: 0, h: H, foot: H - PAD_B }]
+    : [{ key: 'up', line: styles.lineUp, area: styles.areaUp, y: 0, h: Math.max(0, zeroY), foot: zeroY },
+      { key: 'down', line: styles.lineDown, area: styles.areaDown, y: zeroY, h: Math.max(0, H - zeroY), foot: zeroY }]
   const runsOf = (k) => {
     const out = []
     let run = []
@@ -145,7 +178,7 @@ export default function LineView({ params, onDrill, width: forced, height: tall,
       if (run.length > 1 && run.some((i) => rows[i].dd < 0)) {
         const top = run.map((i) => `${xs[i].toFixed(1)},${yOfs[0](peakOf(rows[i])).toFixed(1)}`)
         const bottom = [...run].reverse().map((i) => `${xs[i].toFixed(1)},${yOfs[0](rows[i].values[0].value).toFixed(1)}`)
-        bands.push([...top, ...bottom].join(' '))
+        bands.push({ points: [...top, ...bottom].join(' '), high: top.join(' ') })
       }
       run = []
     }
@@ -164,6 +197,13 @@ export default function LineView({ params, onDrill, width: forced, height: tall,
     .filter(Boolean)
   const small = rows.flatMap((r) => ms.map((m, k) => (r.values[k]?.small ? `${shown(r)}${multi ? ` (${nameOf(m, k)})` : ''}` : null)))
     .filter(Boolean)
+  // The periods with nothing drawn, in one line on a board: named while they are few, counted when they are not.
+  const [one, many] = PERIOD[p.def?.split?.by] || ['period', 'periods']
+  const gone = !board ? [] : [
+    [rows.filter((r) => r.values.every((c) => typeof c?.value !== 'number') && r.values.some((c) => c?.hidden)), `too few ${unitWord(ms[0]?.unit)}`],
+    [rows.filter((r) => r.values.every((c) => typeof c?.value !== 'number' && !c?.hidden)), 'no data'],
+  ].filter(([list]) => list.length).map(([list, why]) => (list.length <= NAME_MOST ? `${list.map(shown).join(', ')}: ${why}.`
+    : `${list.length} ${list.length === 1 ? one : many} with ${why} ${list.length === 1 ? 'is' : 'are'} left out.`))
   // The pointer overlay: x (in the SVG, which is drawn at scale 1) to the nearest period.
   const xAt = (e) => {
     const box = e.currentTarget.ownerSVGElement?.getBoundingClientRect?.()
@@ -175,7 +215,21 @@ export default function LineView({ params, onDrill, width: forced, height: tall,
       <div className={styles.chartFit} ref={boxRef}>
         <svg className={styles.chart} viewBox={`0 0 ${width} ${H}`} width={width} height={H} role="group"
           aria-label={`${ms.map(nameOf).join(', ')} over time`} data-testid="built-line-view" data-dots={look?.dots === false ? 'off' : undefined} {...group.groupProps}>
-          {bands.length > 0 && (
+          {solo && (
+            <defs>
+              {sides.map((x) => <clipPath key={x.key} id={`${ddId}-${x.key}`}><rect x={0} y={x.y} width={width} height={x.h} /></clipPath>)}
+              {/* The fill is strongest at the line's furthest reach and gone by its zero (or the floor). */}
+              {sides.map((x) => (
+                <linearGradient key={`g${x.key}`} id={`${ddId}-${x.key}-fill`} gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={x.key === 'down' ? H - PAD_B : padT} y2={x.foot}>
+                  <stop offset="0" className={x.area} stopOpacity="0.26" /><stop offset="1" className={x.area} stopOpacity="0.02" />
+                </linearGradient>
+              ))}
+            </defs>
+          )}
+          {marks.map((v) => (
+            <line key={`g${v}`} x1={padL} x2={width - padR} y1={yOfs[0](v)} y2={yOfs[0](v)} className={v === 0 && signed ? styles.zeroRule : styles.rule} data-rule={v} />
+          ))}
+          {bands.length > 0 && !solo && (
             <defs>
               <pattern id={ddId} data-dd-pattern="" patternUnits="userSpaceOnUse" width="6" height="6"
                 patternTransform="rotate(45)">
@@ -183,28 +237,40 @@ export default function LineView({ params, onDrill, width: forced, height: tall,
               </pattern>
             </defs>
           )}
-          {bands.map((pts, j) => (
-            <polygon key={`dd${j}`} points={pts} fill={`url(#${ddId})`} className={styles.ddBand} data-dd-band="" />
-          ))}
-          <line x1={padL} x2={padL} y1={PAD_T} y2={H - PAD_B} className={styles.axis} />
-          <text x={padL - 4} y={PAD_T} className={styles.tick} textAnchor="end" dominantBaseline="middle"
-            data-axis="max">{ticks[0]}</text>
-          <text x={padL - 4} y={H - PAD_B} className={styles.tick} textAnchor="end" dominantBaseline="middle"
-            data-axis="min">{ticks[1]}</text>
-          {lo0 < 0 && hi0 > 0 && (
-            <line x1={padL} x2={width - PAD_R} y1={yOfs[0](0)} y2={yOfs[0](0)} className={styles.grid} />
+          {!solo && <line x1={padL} x2={padL} y1={PAD_T} y2={H - PAD_B} className={styles.axis} />}
+          {!solo && (
+            <text x={padL - 4} y={PAD_T} className={styles.tick} textAnchor="end" dominantBaseline="middle"
+              data-axis="max">{ticks[0]}</text>
           )}
-          {/* A single series carries a faint fill down to the plot's floor (a Journal board only: `board`). */}
-          {board && look?.fill !== false && !multi && runsOf(0).filter((pts) => pts.length > 1).map((pts, j) => (
-            <polygon key={`a${j}`} className={styles.area} data-area="" aria-hidden="true"
-              points={`${pts.join(' ')} ${pts[pts.length - 1].split(',')[0]},${H - PAD_B} ${pts[0].split(',')[0]},${H - PAD_B}`} />
-          ))}
-          {ms.map((m, k) => runsOf(k).map((pts, j) => (
+          {!solo && (
+            <text x={padL - 4} y={H - PAD_B} className={styles.tick} textAnchor="end" dominantBaseline="middle"
+              data-axis="min">{ticks[1]}</text>
+          )}
+          {!solo && lo0 < 0 && hi0 > 0 && (
+            <line x1={padL} x2={width - padR} y1={yOfs[0](0)} y2={yOfs[0](0)} className={styles.grid} />
+          )}
+          {/* A single series carries a faint fill (a Journal board only): to its zero, or to the plot's floor. */}
+          {solo && look?.fill !== false && runsOf(0).filter((pts) => pts.length > 1).flatMap((pts, j) => sides.map((x) => (
+            <polygon key={`a${j}${x.key}`} data-area={x.key} aria-hidden="true" clipPath={`url(#${ddId}-${x.key})`} fill={`url(#${ddId}-${x.key}-fill)`} pointerEvents="none"
+              points={`${pts.join(' ')} ${pts[pts.length - 1].split(',')[0]},${x.foot} ${pts[0].split(',')[0]},${x.foot}`} />
+          )))}
+          {/* What was given back from the high: hatched in a note; on a board a soft wash under the dashed high it fell from. */}
+          {bands.map((b, j) => (solo ? (
+            <g key={`dd${j}`} aria-hidden="true">
+              <polygon points={b.points} className={styles.ddSoft} data-dd-band="" />
+              <polyline points={b.high} className={styles.ddHigh} fill="none" />
+            </g>
+          ) : <polygon key={`dd${j}`} points={b.points} fill={`url(#${ddId})`} className={styles.ddBand} data-dd-band="" />))}
+          {solo && runsOf(0).flatMap((pts, j) => sides.map((x, n) => (
+            <polyline key={`s${j}${x.key}`} points={pts.join(' ')} className={x.line} fill="none" clipPath={`url(#${ddId}-${x.key})`}
+              data-measure={n === 0 ? 1 : undefined} />
+          )))}
+          {!solo && ms.map((m, k) => runsOf(k).map((pts, j) => (
             <polyline key={`m${k}r${j}`} points={pts.join(' ')} className={styles.line} fill="none"
               strokeDasharray={DASHES[k] || undefined} data-measure={k + 1} />
           )))}
           {active !== null && rows[active] && (
-            <line x1={xs[active]} x2={xs[active]} y1={PAD_T} y2={H - PAD_B} className={styles.guide}
+            <line x1={xs[active]} x2={xs[active]} y1={padT} y2={H - PAD_B} className={styles.guide}
               data-testid="built-line-guide" />
           )}
           {rows.map((r, i) => {
@@ -228,19 +294,30 @@ export default function LineView({ params, onDrill, width: forced, height: tall,
               <g key={r.key} className={styles.mark} data-period={i} data-active={active === i ? '' : undefined} {...mark} {...focus}>
                 <title>{speech}</title>
                 {/* Its focus band (the keyboard's ring); the pointer goes to the overlay. */}
-                <rect x={xs[i] - Math.max(step, 8) / 2} y={PAD_T - 6} width={Math.max(step, 8)} height={H - PAD_B - PAD_T + 12}
+                <rect x={xs[i] - Math.max(step, 8) / 2} y={padT - 6} width={Math.max(step, 8)} height={H - PAD_B - padT + 12}
                   className={styles.band} />
                 {ms.map((m, k) => {
                   const c = r.values[k]
                   if (typeof c?.value !== 'number') return null
                   return (
                     <circle key={`d${k}`} cx={xs[i]} cy={yOfs[k](c.value)} r={DOT_R} data-small={c.small ? '' : undefined}
-                      className={c.small ? styles.dotHollow : (c.value < 0 ? styles.dotNeg : styles.dot)} />
+                      className={c.small && !solo ? styles.dotHollow : solo && !signed ? styles.dotInk : (c.value < 0 ? styles.dotNeg : styles.dot)} />
                   )
                 })}
               </g>
             )
           })}
+          {/* The scale, and where the line stands now tagged on it (a round value the tag would sit on gives way). */}
+          {marks.map((v) => (nowText && Math.abs(yOfs[0](v) - nowY) < TAG_CLEAR ? null : (
+            <text key={`t${v}`} x={width - 2} y={yOfs[0](v)} className={styles.tick} textAnchor="end" dominantBaseline="middle" data-tick="">{axisText(v, ms[0].fmt, markStep)}</text>
+          )))}
+          {nowText && (
+            <g data-now="" className={!signed ? styles.nowInk : rows[lastAt].values[0].value < 0 ? styles.nowDown : styles.nowUp} aria-hidden="true">
+              <circle cx={xs[lastAt]} cy={nowY} r={3} />
+              <rect x={width - padR + 5} y={nowY - 9} width={padR - 5} height={18} rx={4} />
+              <text x={width - 2 - 3} y={nowY + 0.5} textAnchor="end" dominantBaseline="middle">{nowText}</text>
+            </g>
+          )}
           {/* The pointer target, last so it is on top: the whole plot, answering the nearest period. */}
           <rect x={padL} y={0} width={Math.max(0, width - padL)} height={Math.max(floor, H - PAD_B)}
             className={`${styles.overlay} ${onDrill ? styles.overlayDrill : ''}`} data-hit="" data-overlay=""
@@ -274,8 +351,12 @@ export default function LineView({ params, onDrill, width: forced, height: tall,
               if (!drill || (touch && sel !== i)) return
               drill(opener())
             }} />
-          <text x={xs[0]} y={H - 8} className={styles.tick} textAnchor={rows.length > 1 ? 'start' : 'middle'}>{shown(rows[0])}</text>
-          {rows.length > 1 && (
+          {solo && axisPicks(rows.length, width - padR).map((i, n, all) => (
+            <text key={`x${i}`} x={xs[i]} y={H - 6} className={styles.tick} data-day=""
+              textAnchor={rows.length === 1 ? 'middle' : i === 0 ? 'start' : n === all.length - 1 ? 'end' : 'middle'}>{shown(rows[i])}</text>
+          ))}
+          {!solo && <text x={xs[0]} y={H - 8} className={styles.tick} textAnchor={rows.length > 1 ? 'start' : 'middle'}>{shown(rows[0])}</text>}
+          {!solo && rows.length > 1 && (
             <text x={xs[xs.length - 1]} y={H - 8} className={styles.tick} textAnchor="end">{shown(rows[rows.length - 1])}</text>
           )}
         </svg>
@@ -286,7 +367,7 @@ export default function LineView({ params, onDrill, width: forced, height: tall,
           const h = tip.h || Math.ceil(lines.length * 12 * 1.35) + 10
           const ys = ms.map((m, k) => rows[active].values[k]?.value)
             .map((v, k) => (typeof v === 'number' ? yOfs[k](v) : null)).filter((y) => y !== null)
-          const at = readoutPlace({ ys, h, x: xs[active], w, width, padL, height: H })
+          const at = readoutPlace({ ys, h, x: xs[active], w, width: width - (solo ? padR : 0), padL, height: H })
           return (
             <div ref={tipRef} className={styles.readout} aria-hidden="true" data-testid="built-line-readout"
               data-place={at.v}
@@ -317,20 +398,22 @@ export default function LineView({ params, onDrill, width: forced, height: tall,
       {bands.length > 0 && (
         <ul className={styles.legend} data-testid="built-line-dd-legend">
           <li>
-            <svg width="28" height="12" aria-hidden="true">
-              <rect x="0" y="0" width="28" height="12" fill={`url(#${ddId})`} className={styles.ddBand} />
+            <svg width={solo ? 16 : 28} height={solo ? 10 : 12} aria-hidden="true">
+              {solo ? <><rect x="0" y="1" width="16" height="9" className={styles.ddSoft} /><line x1="0" x2="16" y1="1" y2="1" className={styles.ddHigh} /></>
+                : <rect x="0" y="0" width="28" height="12" fill={`url(#${ddId})`} className={styles.ddBand} />}
             </svg>
             {DRAWDOWN_LEGEND}
           </li>
         </ul>
       )}
-      {missing.map((x) => (
+      {gone.length > 0 && <p className={styles.caption} data-testid="built-line-gone">{gone.join(' ')}</p>}
+      {!board && missing.map((x) => (
         <p key={`n${x.k}`} className={styles.caption}>
           {`No data for ${x.rows.map(shown).join(', ')}${multi ? ` (${nameOf(x.m, x.k)})` : ''}.`}
         </p>
       ))}
-      {hidden.length > 0 && <p className={styles.caption}>{hidden.join(' · ')}</p>}
-      {small.length > 0 && (
+      {!board && hidden.length > 0 && <p className={styles.caption}>{hidden.join(' · ')}</p>}
+      {small.length > 0 && !board && (
         <p className={styles.caption} data-testid="built-line-small">
           <span className={styles.badge}>{SMALL_SAMPLE}</span>{` ${small.join(', ')} (drawn hollow)`}
         </p>

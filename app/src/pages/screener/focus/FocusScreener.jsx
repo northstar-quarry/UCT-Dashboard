@@ -16,7 +16,7 @@ import StructureProvenance from '../../../components/screener/StructureProvenanc
 import { approvedChecklist } from '../../../components/howTo/howToChecklists'
 import HowToChecklist from '../../../components/howTo/HowToChecklist'
 import useScreenerHubSection from '../../../hub/sections/screenerSection'
-import { useHubEligible } from '../../../hub/useHubActive'
+import useHubSelection from './useHubSelection'
 import FocusTopBar, { ModeSwitch } from './FocusTopBar'
 import ScreenMenu from './ScreenMenu'
 import FiltersDrawer from './FiltersDrawer'
@@ -190,11 +190,11 @@ function FocusList({ mode, onMode, modeTabs = null, boardTier = null }) {
     window.addEventListener('popstate', onPop, true)
     return () => window.removeEventListener('popstate', onPop, true)
   }, [])
-  const selectRow0 = sel.select
+  const selectRow = sel.select
   const onRowSelect = useCallback(i => {
-    selectRow0(i)
+    selectRow(i)
     if (isPhoneNow()) openPhoneSheet()
-  }, [selectRow0, openPhoneSheet])
+  }, [selectRow, openPhoneSheet])
   // A map tile opens that stock: selected exactly as a row click selects it, then the List.
   const openFromMap = useCallback(t => {
     const i = listRows.findIndex(r => r.ticker === t)
@@ -225,35 +225,15 @@ function FocusList({ mode, onMode, modeTabs = null, boardTier = null }) {
     const at = advanceAt.current
     if (at == null) return
     if (!phoneSheet) { advanceAt.current = null; return }
-    if (listRows.length > at) { advanceAt.current = null; selectRow0(at) } else if (!listHasMore) advanceAt.current = null
-  }, [listRows.length, listHasMore, phoneSheet, selectRow0])
+    if (listRows.length > at) { advanceAt.current = null; selectRow(at) } else if (!listHasMore) advanceAt.current = null
+  }, [listRows.length, listHasMore, phoneSheet, selectRow])
 
   // ── the joystick hub (phones/tablets), registered over the rows AS SHOWN, like ScannerShell.
-  // Its screens door opens the screen menu. Where the hub cannot exist (useHubEligible, the gate
-  // its own mount uses) its cursor is ignored entirely: no row props, no sync.
+  // Its screens door opens the screen menu. Where the hub cannot exist its cursor is ignored (useHubSelection.js).
   const screenMenuApi = useRef(null)
   const openScreens = useCallback(() => { screenMenuApi.current?.open() }, [])
-  const hubOn = useHubEligible()
   const { resultsRef: hubResultsRef, hubMount, cursor: hubCursor } = useScreenerHubSection({ displayRows: listRows, filters: shown.filters, prices, hasMore: listHasMore, loadMore: s.loadMore, onOpenScans: openScreens, busy: pending })
-  const hubIndex = hubCursor.index
-  const hubScrubTo = hubCursor.scrubTo
-  const selectRow = sel.select
-  // Where the hub can exist, the list selection and the hub cursor are kept in step BOTH ways.
-  // The cursor has no setIndex; scrubTo(i / (count - 1)) lands exactly on i. A local move (keys,
-  // click) or a new screen (reset to row 0) is written into the cursor; a cursor move from the
-  // pad is written into the selection. A new screen wins over the cursor's follow-the-ticker.
-  const sync = useRef({ sel: sel.index, hub: hubIndex, key: rowsKey })
-  useEffect(() => {
-    const prev = sync.current
-    sync.current = { sel: sel.index, hub: hubIndex, key: rowsKey }
-    if (!hubOn || !listRows.length || sel.index === hubIndex) return
-    if (prev.key !== rowsKey || prev.sel !== sel.index) {
-      const n = listRows.length
-      hubScrubTo?.(n > 1 ? sel.index / (n - 1) : 0)
-    } else if (prev.hub !== hubIndex && hubIndex >= 0) {
-      selectRow(hubIndex)
-    }
-  }, [hubOn, sel.index, hubIndex, rowsKey, listRows.length, hubScrubTo, selectRow])
+  const hubOn = useHubSelection({ count: listRows.length, rowsKey, index: sel.index, onSelect: selectRow, cursor: hubCursor })
   const [sheet, setSheet] = useState(null) // 'howto' | 'methodology' | 'rs-methodology' | 'library' | null
   // RS screens: "How it works" (the first-visit line) and Help's "How the RS screens work" open
   // the Methodology sheet at the RS screens' own page (the server's `rs_screens` document, U6), or

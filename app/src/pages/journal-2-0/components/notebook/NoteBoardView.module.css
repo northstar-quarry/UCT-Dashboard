@@ -26,15 +26,35 @@
   color: var(--text-muted);
 }
 
+/* A dropdown reads as the toolbar's own buttons: a soft fill, bold words, ONE chevron. (The browser's own arrow is
+   off; the chevron beside the select lies over its right end and lets the click through.) */
+.pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.pick > svg {
+  position: absolute;
+  right: var(--space-sm);
+  pointer-events: none;
+  color: var(--text-muted);
+}
 .groupSelect,
 .move {
+  appearance: none;
   background: var(--bg-elevated);
   color: var(--text-bright);
   border: 1px solid var(--field-edge);
-  border-radius: var(--radius-sm, 4px);
+  border-radius: var(--radius-md);
   font-size: 12px;
-  padding: 5px 8px;
-  min-height: var(--tap-min, 44px);
+  font-weight: 600;
+  padding: var(--space-xs) var(--space-2xl) var(--space-xs) var(--space-md);
+  min-height: 32px;
+  cursor: pointer;
+}
+@media (max-width: 1024px) {
+  .groupSelect,
+  .move { min-height: var(--tap-min); }
 }
 
 /* R-W0-3: the sentence a read-only (captured) grouping shows instead of move doors. */
@@ -120,9 +140,12 @@
   -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--board-fade-w)), transparent);
 }
 
+/* Columns share the row: down to 196px each, so the usual five fit beside the folders panel, and never wider than
+   320px. Past that the row scrolls. */
 .column {
-  flex: 0 0 260px;
-  max-width: 260px;
+  flex: 1 0 196px;
+  min-width: 0;
+  max-width: 320px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md, 8px);
@@ -147,8 +170,6 @@
 .unsetName {
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -218,14 +239,14 @@
   cursor: pointer;
 }
 
-.cardTitle:hover { color: var(--ut-gold); }
+.cardTitle:hover { color: var(--text-bright); }
 
 .ticker {
   align-self: flex-start;
   font-size: 10px;
   letter-spacing: 0.08em;
-  color: var(--ut-gold);
-  border: 1px solid rgba(201, 168, 76, 0.35);
+  color: var(--text-bright);
+  border: 1px solid var(--border);
   border-radius: var(--radius-pill, 999px);
   padding: 1px 7px;
 }
@@ -243,7 +264,7 @@
   gap: 4px;
 }
 
-.move { flex: 1; }
+.move { flex: 1; min-width: 0; }
 
 .emptyCol {
   margin: 0;
@@ -270,6 +291,10 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
   border: 0;
+}
+
+@media (max-width: 640px) {
+  .column { flex: 0 0 260px; }
 }
 
 /* Wave 11 (lane 11B): formula + rollup values on the card. */

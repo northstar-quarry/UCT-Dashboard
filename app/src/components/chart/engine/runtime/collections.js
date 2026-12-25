@@ -30,6 +30,7 @@ import { isDrawingHandle } from './handles.js'
 import { fieldGet, isUdtRecord } from './records.js'
 import { pineEq } from '../pineCompare.js'
 import { buildMatrixFns, isMatrix, MATRIX_WRITES } from './matrices.js'
+import { sliceOf } from './slices.js'
 
 export class CollectionError extends Error {
   constructor(message) { super(message); this.name = 'CollectionError' }
@@ -186,33 +187,28 @@ const at = (arr, i, what, budget) => {
  *     v6 value directly.
  *   · v5: `hist-check-90-rddt-1d-2026-12-23` (692 bars, the index `na` on every other one): `array.get` reads `na`,
  *     and `array.set` at that index CHANGES NOTHING, and the script runs on; v6 the same (`hist-check-110`).
- *  ⛔ Only an `na` index (a fraction or an index out of range keeps the stop); `array.set` only in v5 and v6, the
+ *  ⛔ Only an `na` index (an index out of range keeps the stop; a fraction is `cutIndex`'s); `array.set` only in v5 and v6, the
  *  versions witnessed; and never at the live C18 object door, which keeps master's stop (`doorKeepsMaster`). */
 const NA_INDEX_VERSIONS = Object.freeze(new Set([4, 5, 6]))
 const naIndexReadsNa = (i, budget) => typeof i === 'number' && Number.isNaN(i) && !!budget
   && NA_INDEX_VERSIONS.has(ruleVersion(budget)) && !doorKeepsMaster(budget)
 const NA_WRITE_VERSIONS = Object.freeze(new Set([5, 6]))
+/** ⭐ `array.get` AT A FRACTION READS THE ITEM BELOW IT (`(from + to) / 2` in Pine 6, whose `/` keeps the half). READ:
+ *  `support-and-resistance-logistic-regression-flux-charts` puts each label at the time held at the middle of its line, `array.get(times,
+ *  54.5)`: all 11 labels on NYSE:RDDT and all 33 on AMEX:SPY (captures of 2026-11-17) stand on the bar below, none stops the script.
+ *  ⛔ `array.get` of a v6 script, and a fraction above zero, as those are; any other keeps the stop. */
+const cutIndex = (i, budget) => (i > 0 && !Number.isInteger(i) && Number.isFinite(i) && !!budget && ruleVersion(budget) >= 6
+  && !doorKeepsMaster(budget) ? Math.floor(i) : i)
 
-/** The per-element default for `array.new<T>(size)` with no initial value.
+/** What `array.new<T>(size)` holds with no initial value.
+ *  ⭐⭐ ENGINE 145 — READ (`hist-check-217` a1 to a12, NYSE:RDDT 1D): `na` for a number, a colour, a text, a
+ *  `chart.point`, a drawing and a type the script declares (an `na` text is `== ""` as well, and adds nothing to a text);
+ *  `false` for a v6 `bool`. ⭐⭐ ENGINE 149 — and `na` for a `bool` before v6 (`hist-check-265`).
  *
- *  ⛔⛔ ONLY `float` AND `int` ARE SERVED, AND THAT IS A MEASUREMENT BOUNDARY
- *  RATHER THAN AN OVERSIGHT. Pine documents the omitted initial value as `na`
- *  for the numeric types; what it fills a `bool` or a `string` array with is
- *  NOT something this engine has measured on a chart, and a guess there is a
- *  wrong value in a member's table with nothing to catch it. The acceptance
- *  scripts use the sized form only with `<int>`, so nothing is blocked by
- *  refusing the other two until somebody measures them. */
-const DEFAULT_FOR = Object.freeze({ float: NaN, int: NaN })
-
-/** ⭐⭐ UIE PHASE 3 (M5) — A SIZED ARRAY WHOSE FILL IS UNMEASURED IS SERVED; READING THE
+ *  ⭐⭐ UIE PHASE 3 (M5) — A SIZED ARRAY WHOSE FILL IS UNMEASURED IS SERVED; READING THE
  *  FILL IS NOT.
  *
- *  `array.new_color(2)` (linear-regression-channel), `array.new_bool(n)`,
- *  `array.new_string(n)` with no initial value: what Pine fills them with has not been
- *  measured on a chart (`DEFAULT_FOR` above), and they were refused at the call — a
- *  refusal about a value the script may never read. linear-regression-channel sizes its
- *  colour array to 2, `unshift`s its two colours in FRONT, and only ever reads indices
- *  0 and 1, so the unmeasured fill at 2 and 3 is never looked at.
+ *  `array.new_bool(n)` before v6: a refusal at the call would be about a value the script may never read.
  *  So the elements are allocated holding `UNFILLED`, and every member that would READ
  *  one — hand it back (`get`, `first`, `last`, `pop`, `shift`, `remove`), compare it
  *  (`indexof`, `includes`, `sort_indices`) or reduce it — stops the run BY NAME with the
@@ -223,7 +219,6 @@ const UNFILLED_TAG = Symbol.for('uct.array.unfilled')
 export const UNFILLED = Object.freeze({ [UNFILLED_TAG]: true, typeArg: null })
 const unfilledOf = (typeArg) => Object.freeze({ [UNFILLED_TAG]: true, typeArg })
 export const isUnfilled = (v) => !!(v && typeof v === 'object' && v[UNFILLED_TAG] === true)
-const UNMEASURED_FILL = new Set(['bool', 'string', 'color'])
 const readUnfilled = (what, v) => {
   throw new CollectionError(`${what} reads an element ${noDefaultReason(v.typeArg, 'n')}`)
 }
@@ -236,7 +231,7 @@ const readUnfilled = (what, v) => {
  *  scripts, `array.new_box` 83 across 27, `array.new_label` 46 across 18,
  *  `array.new_linefill` 1 across 1.
  *
- *  ⛔ THEY ARE NOT IN `DEFAULT_FOR`, AND THAT IS THE POINT. The value Pine
+ *  ⛔ OUTSIDE A RUN THAT HOLDS ITS OWN DRAWINGS THEY HAVE NO FILL. The value Pine
  *  fills an unsupplied element with is a NULL DRAWING HANDLE, and a drawing
  *  handle belongs to the object program — this lane has no value for one. The
  *  tempting answer is `na`, and it is the wrong one: it would make the standard
@@ -384,22 +379,6 @@ const probedEmpty = (arr, what, budget) => {
   return { value: u.probe }
 }
 
-/** ⭐⭐ C18 — `array.slice` IS A VIEW IN PINE: the slice and its source share
- *  storage, so a write through either reaches both. This runtime answers it
- *  with a COPY and LINKS the two, and a later write to either REFUSES by name —
- *  so the copy is served exactly where it cannot be told apart from the view
- *  (neither is changed after the slice: k-clustering's `[array.slice(mu, 0, k),
- *  …]` is read and `array.copy`'d, never written). */
-const SLICED = Symbol('uct.array.sliced')
-const guardSliceWrite = (arr, what) => {
-  if (arr && arr[SLICED]) {
-    throw new CollectionError(`${what}: this array shares storage with an \`array.slice\` — `
-      + 'Pine writes through to both, and this runtime holds them as copies, so the write '
-      + 'is refused rather than letting the two disagree')
-  }
-  return arr
-}
-
 /** ⭐ C18 — a member the corpus writes that this runtime does not compute:
  *  it COMPILES (so a script can be read) and STOPS the run by name the moment it
  *  is actually reached with elements — k-clustering names `array.median` and
@@ -465,14 +444,14 @@ const C11_MEMBERS = {
     args: ['array'], returns: 'any',
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', 1)
-      return nonEmpty(guardSliceWrite(a[0], 'array.shift'), 'array.shift').shift()
+      return nonEmpty(a[0], 'array.shift').shift()
     },
   },
   'array.pop': {
     args: ['array'], returns: 'any',
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', 1)
-      return nonEmpty(guardSliceWrite(a[0], 'array.pop'), 'array.pop').pop()
+      return nonEmpty(a[0], 'array.pop').pop()
     },
   },
   'array.unshift': {
@@ -480,14 +459,14 @@ const C11_MEMBERS = {
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', 1)
       budget.peak('ARRAY_ELEMENTS', a[0].length + 1)
-      guardSliceWrite(a[0], 'array.unshift').unshift(a[1])
+      a[0].unshift(a[1])
     },
   },
   'array.remove': {
     args: ['array', 'number'], returns: 'any',
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', 1)
-      return guardSliceWrite(a[0], 'array.remove').splice(at(a[0], a[1], 'array.remove'), 1)[0]
+      return a[0].splice(at(a[0], a[1], 'array.remove'), 1)[0]
     },
   },
   // `array.concat(id1, id2)` appends id2's elements to id1 and RETURNS id1 —
@@ -497,8 +476,7 @@ const C11_MEMBERS = {
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', a[1].length)
       budget.peak('ARRAY_ELEMENTS', a[0].length + a[1].length)
-      guardSliceWrite(a[0], 'array.concat')
-      for (const v of a[1]) a[0].push(v)
+      for (const v of a[0] === a[1] ? a[1].slice() : a[1]) a[0].push(v)
       return a[0]
     },
   },
@@ -581,7 +559,7 @@ const W19R2_MEMBERS = {
   'array.fill': {
     args: ['array', 'any', 'number', 'number'], returns: 'void', minArgs: 2, maxArgs: 4,
     fn: (a, budget) => {
-      const arr = guardSliceWrite(a[0], 'array.fill')
+      const arr = a[0]
       const n = arr.length
       const from = a.length > 2 ? a[2] : 0
       // `index_to` defaults to `na` — the end of the array.
@@ -604,7 +582,7 @@ const W19R2_MEMBERS = {
   'array.insert': {
     args: ['array', 'number', 'any'], returns: 'void',
     fn: (a, budget) => {
-      const arr = guardSliceWrite(a[0], 'array.insert')
+      const arr = a[0]
       const i = a[1]
       // ⭐⭐ UDT UNIT (2026-11-16) — AN INSERT AT `size` APPENDS, an empty array's index 0
       // included. WITNESSED, not read: the reference lists 0..size-1 and -size..-1 as valid
@@ -733,8 +711,6 @@ const MAP_FNS = buildMapFns({ CollectionError })
  *   · an `na` element in a statistic (`variance`, `stdev`, `covariance`, `median`,
  *     `percentile_nearest_rank`), in `abs`, `every` or `some` — skip it, or poison
  *     the result? (⭐ settled 2026-12-23 for the statistics, `hist-check-124`: left out);
- *   · `array.sort` over an `na` element (where does it land?) or over text (codepoint
- *     or locale order, and case?);
  *   · `array.join` of whole numbers alone (`joinedElements`);
  *   · a covariance of two arrays of different sizes, a percentile outside 0 to 100, an `na` `biased`;
  *   · `array.lastindexof` of `na` (only `indexof`'s answer is measured);
@@ -821,6 +797,13 @@ const varianceOf = (arr, biased, what) => {
 const sortedAscending = (xs) => xs.slice().sort((x, y) => x - y)
 
 const ORDERS = new Set(['ascending', 'descending'])
+/** The order `array.sort` and `array.sort_indices` put two elements in: a missing number is the largest. */
+const sortOrder = (x, y) => {
+  const xn = x !== x
+  const yn = y !== y
+  if (xn || yn) return xn === yn ? 0 : (xn ? 1 : -1)
+  return x < y ? -1 : (x > y ? 1 : 0)
+}
 const orderArg = (a, i, what) => {
   if (a.length <= i) return 'ascending' // the entry: `order.ascending` is the default
   if (!ORDERS.has(a[i])) {
@@ -861,7 +844,7 @@ const W6T5_MEMBERS = {
     args: ['array'], returns: 'void',
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', Math.max(1, a[0].length))
-      guardSliceWrite(a[0], 'array.reverse').reverse()
+      a[0].reverse()
     },
   },
   'array.lastindexof': {
@@ -1052,15 +1035,18 @@ const W6T5_MEMBERS = {
   'array.sort': {
     args: ['array', 'string', 'string'], returns: 'void', minArgs: 1, maxArgs: 3,
     fn: (a, budget) => {
-      const arr = guardSliceWrite(a[0], 'array.sort')
+      const arr = a[0]
       const desc = orderArg(a, 1, 'array.sort') === 'descending'
       if (a.length > 2) { sortByField(arr, desc, a[2], budget); return }
+      // ⭐⭐ ENGINE 145, READ (`hist-check-217` b1 to b8, c1 to c3): a missing number sorts as the largest one (last going
+      // up, FIRST going down), and text by its character codes ("" < "10" < "9" < "A" < "_" < "a").
+      const words = arr.length > 0 && arr.every((v) => typeof v === 'string')
       for (const v of arr) {
-        if (typeof v === 'string') throw unpinned('array.sort over text (codepoint or locale order, and case)')
+        if (!words && typeof v !== 'number') throw new CollectionError('array.sort over a non-numeric element — this runtime reduces numbers only')
       }
-      const xs = realsNoNa(arr, 'array.sort')
+      const xs = arr.slice()
       budget.charge('ARRAY_OPERATIONS', Math.max(1, arr.length))
-      xs.sort(desc ? (x, y) => y - x : (x, y) => x - y)
+      xs.sort((x, y) => (desc ? sortOrder(y, x) : sortOrder(x, y)))
       for (let i = 0; i < xs.length; i += 1) arr[i] = xs[i]
     },
   },
@@ -1123,7 +1109,8 @@ const ARRAY_NEW = {
     // spelling. This is checked BEFORE the default lookup, deliberately: after
     // it, the lookup's verdict decides a case it has no stake in.
     if (n === 0) return []
-    if (UNMEASURED_FILL.has(typeArg)) return filled(n, unfilledOf(typeArg))
+    // ⭐ ENGINE 149 — missing before v6 (`hist-check-265`: its text is "NaN", `na()` is true, `includes(a, false)` is false)
+    if (typeArg === 'bool') return filled(n, ruleVersion(budget) >= 6 ? 0 : NaN)
     // ⭐⭐ UIE PHASE 3 (M5) — A RUN THAT HOLDS ITS OWN DRAWINGS (`budget.objectsInRun`, set by
     // the VM when it owns the object store) fills a sized drawing array with Pine's `na`
     // handle — the reference's default `initial_value` for `array.new_line` & co. The
@@ -1132,10 +1119,8 @@ const ARRAY_NEW = {
     // (`objectStore.js`: a delete / setter on `na` does nothing, a getter answers `na`), so
     // `na(array.get(a, i))` is TRUE exactly for a slot no drawing has been put in.
     if (DRAWING_TYPES.includes(typeArg) && budget && budget.objectsInRun === true) return filled(n, NaN)
-    if (!Object.prototype.hasOwnProperty.call(DEFAULT_FOR, typeArg)) {
-      throw new CollectionError(noDefaultReason(typeArg, n))
-    }
-    return filled(n, DEFAULT_FOR[typeArg])
+    if (DRAWING_TYPES.includes(typeArg)) throw new CollectionError(noDefaultReason(typeArg, n))
+    return filled(n, NaN)
   },
 }
 
@@ -1152,12 +1137,8 @@ const ARRAY_NEW = {
  *  type and forwards; everything else (arity, budget, the unmeasured-default
  *  refusal) is the SAME code, so a fix to either reaches both.
  *
- *  ⚠ `bool` AND `string` ARE LISTED HERE AND STILL REFUSE A MISSING INITIAL
- *  VALUE, because `DEFAULT_FOR` does not carry them — what Pine fills those with
- *  has not been measured on a chart. Listing them is not serving them: it moves
- *  the refusal from *"this engine has no such function"* to the accurate
- *  *"what Pine fills a bool array with has not been measured"*, which is a
- *  different sentence and the true one.
+ *  ⚠ `bool` BEFORE v6 IS LISTED HERE AND STILL REFUSES THE READ OF A MISSING
+ *  INITIAL VALUE: what Pine fills that with has not been measured on a chart.
  *
  *  ⭐⭐ AND THE FOUR DRAWING TYPES JOIN ON EXACTLY THAT ARGUMENT. `box`, `line`,
  *  `label` and `linefill` are listed for the same reason and serve the same
@@ -1230,10 +1211,8 @@ const ARRAY_FNS_RAW = Object.freeze({
   // construction, so they are consistent with what WAS measured — but nobody
   // has watched the vendor do them, and that is the honest status.
   //
-  // ⚠️ `na` SINKS IN BOTH DIRECTIONS — also unmeasured. A comparator returning
-  // NaN makes the order implementation-defined, so a rule had to exist; sinking
-  // is the one that behaves for this product (a symbol with no data ranks last
-  // either way), and it is a choice, not a finding.
+  // ⭐⭐ ENGINE 145 — `na` IS THE LARGEST VALUE, so it comes last going up and FIRST going down, READ on
+  // `hist-check-217` b5 / b6 ([3, na, 1, na, 2] is 2, 4, 0, 1, 3 and 3, 1, 0, 4, 2). It sank both ways before, a choice.
   'array.sort_indices': {
     args: ['array', 'string'], returns: 'array', minArgs: 1, maxArgs: 2,
     fn: (a, budget) => {
@@ -1245,18 +1224,7 @@ const ARRAY_FNS_RAW = Object.freeze({
       idx.sort((i, j) => {
         const x = src[i]
         const y = src[j]
-        const xs = typeof x === 'string'
-        const ys = typeof y === 'string'
-        let c
-        if (xs && ys) c = x < y ? -1 : x > y ? 1 : 0
-        else {
-          const xn = typeof x === 'number' && Number.isFinite(x)
-          const yn = typeof y === 'number' && Number.isFinite(y)
-          if (!xn && !yn) c = 0
-          else if (!xn) return 1
-          else if (!yn) return -1
-          else c = x < y ? -1 : x > y ? 1 : 0
-        }
+        const c = sortOrder(x, y)
         // ⭐ THE TIE BRANCH IS THE WHOLE MEASUREMENT: equal keys keep their
         // order ascending (`i - j`) and reverse descending (`j - i`).
         if (c === 0) return desc ? j - i : i - j
@@ -1268,14 +1236,14 @@ const ARRAY_FNS_RAW = Object.freeze({
   'array.size': { args: ['array'], returns: 'number', fn: (a) => a[0].length },
   'array.get': {
     args: ['array', 'number'], returns: 'any',
-    fn: (a, budget) => (naIndexReadsNa(a[1], budget) ? NaN : a[0][at(a[0], a[1], 'array.get', budget)]),
+    fn: (a, budget) => (naIndexReadsNa(a[1], budget) ? NaN : a[0][at(a[0], cutIndex(a[1], budget), 'array.get', budget)]),
   },
   'array.set': {
     args: ['array', 'number', 'any'], returns: 'void',
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', 1)
       if (naIndexReadsNa(a[1], budget) && NA_WRITE_VERSIONS.has(ruleVersion(budget))) return
-      guardSliceWrite(a[0], 'array.set')[at(a[0], a[1], 'array.set', budget)] = a[2]
+      a[0][at(a[0], cutIndex(a[1], budget), 'array.set', budget)] = a[2]
     },
   },
   'array.push': {
@@ -1283,7 +1251,7 @@ const ARRAY_FNS_RAW = Object.freeze({
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', 1)
       budget.peak('ARRAY_ELEMENTS', a[0].length + 1)
-      guardSliceWrite(a[0], 'array.push').push(a[1])
+      a[0].push(a[1])
     },
   },
   'array.copy': {
@@ -1292,7 +1260,7 @@ const ARRAY_FNS_RAW = Object.freeze({
   },
   'array.clear': {
     args: ['array'], returns: 'void',
-    fn: (a, budget) => { budget.charge('ARRAY_OPERATIONS', 1); guardSliceWrite(a[0], 'array.clear').length = 0 },
+    fn: (a, budget) => { budget.charge('ARRAY_OPERATIONS', 1); a[0].length = 0 },
   },
   ...C11_MEMBERS,
   // ⭐⭐ W6-T8 — `map.*`, see `maps.js`
@@ -1310,10 +1278,7 @@ const ARRAY_FNS_RAW = Object.freeze({
           + 'Pine stops the script here rather than answering na')
       }
       budget.peak('ARRAY_ELEMENTS', to - from)
-      const out = src.slice(from, to)
-      out[SLICED] = true
-      src[SLICED] = true
-      return out
+      return sliceOf(src, from, to)
     },
   },
   // ⭐⭐ W19-R2 (ported by W6-T5) and W6-T5 — see `W19R2_MEMBERS` / `W6T5_MEMBERS`.

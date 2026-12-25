@@ -197,7 +197,7 @@ describe('⭐⭐ R4 — a conditional shape is never drawn off every bar: it is 
     expect(offBars(want, run(head + 'if close > open\n    m = ta.sma(close, 3)\n    y := m[1]\nplot(y)\n', RDDT)[0]).slice(0, 3)).toEqual([])
   })
   const cases = {
-    'a built-in in a loop that no column shows': 'for i = 0 to 2\n    y := ta.linreg(close * i, 3, 0)\nplot(y)\n',
+    'a built-in in a loop that no reading shows': 'for i = 0 to 2\n    y := ta.sar(0.02, 0.02, 0.2)\nplot(y)\n',
   }
   for (const [name, body] of Object.entries(cases)) {
     it(`⛔ ${name}`, () => {

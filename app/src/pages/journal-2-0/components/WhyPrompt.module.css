@@ -47,9 +47,9 @@
   font-size: 13px;
   cursor: pointer;
 }
-.saveBtn { border-color: var(--accent, #dcbb5e); color: var(--accent, #dcbb5e); }
+.saveBtn { border-color: transparent; color: var(--text-bright); background: color-mix(in srgb, var(--text) 10%, transparent); }
 .saveBtn:hover:not(:disabled),
-.cancelBtn:hover:not(:disabled) { border-color: var(--accent, #dcbb5e); }
+.cancelBtn:hover:not(:disabled) { border-color: var(--border-accent); }
 .saveBtn:disabled,
 .cancelBtn:disabled { opacity: 0.6; cursor: default; }
 

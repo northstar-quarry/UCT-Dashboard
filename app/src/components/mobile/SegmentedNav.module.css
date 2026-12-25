@@ -29,8 +29,11 @@
   cursor: pointer;
 }
 .seg.active {
-  color: var(--text-heading);
-  border-color: var(--ut-gold);
-  background: var(--bg-elevated);
+  color: var(--text-bright);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 .icon { font-size: var(--text-lg); line-height: 1; }
+/* Four short tabs fit a 390px phone without the last one being cut. */
+@media (max-width: 640px) { .seg { padding: 0 10px; } }

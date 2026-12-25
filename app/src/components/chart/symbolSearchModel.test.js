@@ -6,7 +6,7 @@
  * it is worth nothing, and the tap produces a dead chart with no warning.
  */
 import { describe, it, expect } from 'vitest'
-import { rowIdentity, CHIPS, INDICES_PRESET, TYPE_LABEL, POPULAR_RESULTS, matchQ } from './symbolSearchModel'
+import { rowIdentity, CHIPS, INDICES_PRESET, CRYPTO_PRESET, coinRows, TYPE_LABEL, POPULAR_RESULTS, matchQ } from './symbolSearchModel'
 
 describe('rowIdentity', () => {
   it('⛔ DELISTED wins over everything, and carries the year', () => {
@@ -50,9 +50,40 @@ describe('rowIdentity', () => {
   })
 })
 
+it('a coin is labelled Crypto once, not by its exchange and its type', () => {
+  expect(rowIdentity({ ticker: 'BTCUSD', type: 'crypto', exchange: 'Crypto' }, { badgeStock: true })).toEqual({ exchange: null, badge: { text: TYPE_LABEL.crypto, kind: 'crypto' } })
+})
+
+describe('the Crypto chip: row 0 is what Enter opens, and it is a coin', () => {
+  const coin = (ticker, name) => ({ ticker, name, type: 'crypto' })
+  it('opens on the known coins, each a pair', () => {
+    expect(coinRows(null, '')).toEqual(CRYPTO_PRESET)
+    expect(CRYPTO_PRESET[0]).toMatchObject({ ticker: 'BTCUSD', name: 'Bitcoin', type: 'crypto' })
+    for (const r of CRYPTO_PRESET) expect(r.ticker).toMatch(/^[A-Z0-9]{2,}USD$/)
+  })
+  it('"BTC" is Bitcoin, never the fund, before and after the server answers', () => {
+    expect(coinRows(null, 'btc')[0].ticker).toBe('BTCUSD')
+    expect(coinRows([coin('BTCBUSD', 'Bitcoin BEP2'), coin('BTCUSD', 'Bitcoin')], 'BTC')[0].ticker).toBe('BTCUSD')
+    expect(coinRows([], 'BTC').some((r) => r.ticker === 'BTC')).toBe(false)
+  })
+  it('a whole name beats a coin whose symbol is that word', () => {
+    expect(coinRows([coin('BITCOINUSD', 'HarryPotterObamaSonic10Inu')], 'bitcoin')[0].ticker).toBe('BTCUSD')
+  })
+  it('a coin this list does not know: its pair at once, then only what the server lists', () => {
+    expect(coinRows(null, 'trump')).toEqual([{ ticker: 'TRUMPUSD', name: null, _typed: true }])
+    expect(coinRows(null, 'TRUMPUSD')[0].ticker).toBe('TRUMPUSD')
+    expect(coinRows([], 'TRUMP')).toEqual([])
+  })
+  it('no coin twice, and no other kind of row', () => {
+    const rows = coinRows([coin('BTCUSD', 'Bitcoin'), { ticker: 'BTC', type: 'etf' }], 'BTC')
+    expect(rows.filter((r) => r.ticker === 'BTCUSD')).toHaveLength(1)
+    expect(rows.every((r) => r.type === 'crypto')).toBe(true)
+  })
+})
+
 describe('the shared vocabulary both surfaces read', () => {
   it('every chip maps to a real backend type, or to the explicit all', () => {
-    expect(CHIPS.map((c) => c.key)).toEqual(['all', 'stock', 'etf', 'index', 'breadth', 'ratio'])
+    expect(CHIPS.map((c) => c.key)).toEqual(['all', 'stock', 'etf', 'index', 'crypto', 'breadth', 'ratio'])
     expect(CHIPS.find((c) => c.key === 'all').type).toBe('')
     for (const c of CHIPS.filter((c) => c.key !== 'all')) {
       expect(TYPE_LABEL[c.type], `chip "${c.key}" has no label`).toBeTruthy()

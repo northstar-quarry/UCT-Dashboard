@@ -24,7 +24,7 @@ vi.mock('../../../utils/jsonFetcher', () => ({ default: vi.fn() }))
 import jsonFetcher from '../../../utils/jsonFetcher'
 import { PanelFreshnessContext, PanelListContext, TerminalPanelContext } from '../../../components/terminal'
 import FundMetricsPanel, { FUND_CATALOG_URL, FUND_CODE, FUND_SOURCE } from './FundMetricsPanel'
-import { COMPANIES, FUND_NOW_MS, PENDING, closeOn, fundRouter, morningOf } from './__fixtures__/fundMetricsFixture'
+import { COMPANIES, FUND_NOW_MS, PENDING, closeOn, fundRouter, morningOf, statementsAnswer } from './__fixtures__/fundMetricsFixture'
 import { colourLiteralsIn } from '../__tests__/themeScope'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
@@ -223,6 +223,92 @@ describe('FUND table', () => {
   })
 })
 
+describe('FUND for a company with no quarters in the SEC history: its own statements', () => {
+  const abroad = (st = statementsAnswer()) => serve({ statements: { ZQXT: st } })
+
+  it('trailing figures, growth and margins from its statements, in its own currency, dated by quarter and never as public', async () => {
+    abroad()
+    const { setFreshness } = renderPanel({ sym: 'ZQXT' })
+    await screen.findByTestId('terminal-fund-table')
+    // 150+160+170+180 = 660; a year before 110+120+130+140 = 500
+    expect(cells('REV', 'ZQXT')[0].textContent).toContain('TWD 660.00B')
+    // The label is the figures' own unit: "US dollars" sat over TSMC's TWD (production 2026-12-24).
+    expect(row('REV', 'ZQXT').textContent).not.toContain('US dollars')
+    expect(row('EPS', 'ZQXT').textContent).toContain('TWD per share')
+    expect(cells('REV', 'ZQXT')[0].textContent).toContain('quarter ended Sep 30, 2026, as the company reported it')
+    expect(cells('REV', 'ZQXT')[0].textContent).not.toMatch(/public|\$/)
+    expect(cells('EPS', 'ZQXT')[0].textContent).toContain('TWD 58.00')            // 13+14+15+16
+    expect(cells('REVG', 'ZQXT')[0].textContent).toContain('32.0%')
+    expect(cells('NETM', 'ZQXT')[0].textContent).toContain('40.0%')
+    expect(cells('REV', 'ZQXT').at(-1).textContent).toContain('Its statements do not give this figure for this quarter.')
+    expect(screen.getByTestId('terminal-fund-head').textContent).toContain('Newest quarter ended Sep 30, 2026.')
+    expect(screen.getByTestId('terminal-fund-statements').textContent).toContain('Figures in TWD')
+    expect(screen.getByTestId('terminal-fund-source').textContent).toBe('Source: Company statements as reported (FMP).')
+    expect(setFreshness).toHaveBeenLastCalledWith(expect.objectContaining({ source: 'Company statements as reported (FMP)' }))
+  })
+
+  it('never a valuation, and it asks for no prices', async () => {
+    abroad()
+    renderPanel({ sym: 'ZQXT' })
+    await screen.findByTestId('terminal-fund-table')
+    expect(row('PE', 'ZQXT').textContent).toContain('Not worked out for ZQXT: its statements are in TWD and do not say whether they count US-listed shares')
+    expect(asked().some((u) => u.startsWith('/api/bars/'))).toBe(false)
+    expect(screen.queryByTestId('terminal-fund-valuation')).toBeNull()
+  })
+
+  it('beside a US company: each in its own currency in the table, and never on one line\'s scale', async () => {
+    abroad()
+    renderPanel({ sym: 'ZQXA', peers: ['ZQXT'], line: 'revenue_ttm' })
+    await screen.findByTestId('terminal-fund-line')
+    expect(screen.getByTestId('terminal-fund-line').textContent).toContain('ZQXT: reports in TWD, so it is not drawn on the same scale.')
+    expect(screen.getByTestId('terminal-fund-line').querySelectorAll('path')).toHaveLength(1)
+    fireEvent.click(screen.getByTestId('terminal-fund-view-table'))
+    await screen.findByTestId('terminal-fund-table')
+    expect(row('REV', 'ZQXT').textContent).toContain('TWD 660.00B')
+    expect(row('REV', 'ZQXA').textContent).toContain('$')
+  })
+
+  it('a share count that jumps withholds the per-share rows only; no currency stated prints no symbol', async () => {
+    const st = statementsAnswer()
+    st.series.shares_diluted = st.series.shares_diluted.map((v, i) => (i < 4 ? v : v * 2))
+    abroad({ ...st, currency: null })
+    renderPanel({ sym: 'ZQXT' })
+    await screen.findByTestId('terminal-fund-table')
+    expect(row('EPS', 'ZQXT').textContent).toContain('Withheld for ZQXT: its share count jumps')
+    expect(cells('REV', 'ZQXT')[0].textContent).toMatch(/^660\.00B/)
+    expect(screen.getByTestId('terminal-fund-statements').textContent).toContain('Currency not reported.')
+  })
+
+  it('a lender: revenue is counted before the interest it pays, so its revenue rows are words and its earnings are shown', async () => {
+    const st = statementsAnswer()
+    st.series.interest_expense = st.series.revenue.map((v) => v * 0.45)
+    st.series.total_liabilities = st.series.total_assets.map((v) => v * 0.93)
+    abroad(st)
+    renderPanel({ sym: 'ZQXT' })
+    await screen.findByTestId('terminal-fund-table')
+    for (const w of ['REV', 'REVG', 'NETM', 'FCFM']) expect(row(w, 'ZQXT').textContent).toContain('Not shown for ZQXT: it is a lender')
+    expect(cells('EPS', 'ZQXT')[0].textContent).toContain('TWD 58.00')
+  })
+
+  it('a company that reports half-years, or whose statements cannot be read, is said and never drawn as quarters', async () => {
+    const st = statementsAnswer()
+    abroad({ ...st, dates: ['2024-06-30', '2024-12-31', '2025-06-30', '2025-12-31'], periods: ['Q2 2024', 'Q4 2024', 'Q2 2025', 'Q4 2025'] })
+    renderPanel({ sym: 'ZQXT' })
+    expect((await screen.findByTestId('terminal-fund-not-held')).textContent).toContain('No figures from SEC filings are held for ZQXT here.')
+    cleanup()
+    abroad({ sym: 'ZQXT', periods: [], series: {}, fmp_unavailable: true })
+    renderPanel({ sym: 'ZQXT' })
+    expect((await screen.findByTestId('terminal-fund-error')).textContent).toContain("ZQXT's statements could not be read just now.")
+  })
+
+  it('a company that files its quarters with the SEC never asks for its statements', async () => {
+    serve()
+    renderPanel()
+    await screen.findByTestId('terminal-fund-table')
+    expect(asked().some((u) => u.includes('financial-history'))).toBe(false)
+  })
+})
+
 describe('FUND compare', () => {
   it('calendar quarters, the note on fiscal years, a series one company lacks, a company not held', async () => {
     serve()
@@ -410,8 +496,8 @@ describe('FUND rails', () => {
   it('reads through the terminal\'s one reader, never browser storage, and reports the data\'s own time to the header', () => {
     const src = fs.readFileSync(path.join(HERE, 'FundMetricsPanel.jsx'), 'utf8')
     expect(src).toMatch(/useMarketRead\(FUND_CATALOG_URL, POLL\)/)
-    expect((src.match(/useMarketRead\(/g) || []).length).toBe(9)
-    expect(src).toMatch(/usePanelFreshness\(ok && view \? panelAsOf\(FUND_SOURCE, view\.newestT\) : null\)/)
+    expect((src.match(/useMarketRead\(/g) || []).length).toBe(13)
+    expect(src).toMatch(/usePanelFreshness\(ok && view \? panelAsOf\(reported \? STATEMENTS_SOURCE : FUND_SOURCE, view\.newestT\) : null\)/)
     expect(src).not.toMatch(/setInterval|setTimeout|fetch\(|localStorage|sessionStorage/)
     expect(process.env.NODE_ENV).not.toBe('production')
   })

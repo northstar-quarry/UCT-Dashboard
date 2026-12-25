@@ -23,6 +23,7 @@ import UIcon from '../../../../components/ui/UIcon'
 import { useFeatureFlag } from '../../featureFlags'
 import useJournalRules from '../../hooks/useJournalRules'
 import styles from './MakeRuleButton.module.css'
+import { fmtSignedDollar } from '../../lib/calendar'
 
 // Sensible default rule text per mistake tag (the J2 mistake taxonomy). The
 // label is only a STARTING point — the user edits it in the confirm.
@@ -51,10 +52,7 @@ function defaultLabelFor(mistake) {
 }
 
 // Match the Psychology section's dollar formatter so the evidence reads the same.
-const money = (v) => {
-  if (!v) return '$0'
-  return `${v > 0 ? '+' : '-'}$${/* privacy: formatter; its figures are marked where they render */ Math.abs(v).toFixed(2)}`
-}
+const money = (v) => fmtSignedDollar(v || 0)
 
 export default function MakeRuleButton({ mistake, count, total, accountId, onCreated }) {
   const on = useFeatureFlag('makeRule')

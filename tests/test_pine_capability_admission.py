@@ -50,16 +50,15 @@ USER = "u-capadmit"
 #: ⭐ THE CASE THIS SLICE EXISTS FOR: the graded ADX script with one comment line added, as a
 #: member's own copy would be. Same capabilities, a different sha256, so the allowlist misses it.
 MEMBER_COPY = ADX["compute"]["source"] + "\n// my own copy\n"
-#: A script using a capability the committed registry does NOT admit (`obj:polyline`: no
-#: runtime-drawn MATCH capture). It was `switch` until U3 admitted switch, then `udt` until U3b did, then
-#: `collections:matrix` until its readings came (2026-12-22).
-UNADMITTED_CAP = "obj:polyline"
-UNADMITTED_SCRIPT = ("//@version=5\nindicator('u')\nvar polyline p = na\n"
-                     "p := polyline.new(array.from(chart.point.from_index(0, low), chart.point.from_index(1, high)))\n"
-                     "plot(close)\n")
+#: A script using a capability the committed registry does NOT admit (`request-breadth`: UCT's own counts under
+#: TradingView's `USI:` names, which no capture can grade). It was `switch` until U3 admitted switch, then `udt` until
+#: U3b did, `collections:matrix` until its readings came (2026-12-22), `obj:polyline` until engine 145.
+UNADMITTED_CAP = "request-breadth"
+BREADTH_SNIPPET = "adv = request.security('USI:ADVN.NY', 'D', close)\n"
+UNADMITTED_SCRIPT = "//@version=5\nindicator('u')\n" + BREADTH_SNIPPET + "plot(adv)\n"
 
 
-#: An object family the committed registry does NOT admit (no runtime-drawn capture): `polyline.*`.
+#: polyline.*, admitted by engine 145.
 POLYLINE_SNIPPET = ("var polyline p = na\n"
                     "p := polyline.new(array.from(chart.point.from_index(0, low), chart.point.from_index(1, high)))\n")
 #: linefill.*, admitted by PARITY UNIT LF.
@@ -165,6 +164,9 @@ def test_the_committed_admitted_set_is_the_evidence_supported_one():
         "while", "typed-array", "method-call", "collections:array",
         # matrices (2026-12-22): OSGSRR [Loxx] (community) and our Grid Check 1, both MATCH at engine 133
         "collections:matrix",
+        # engine 145 (2026-12-23): published MPL-2.0 scripts, two or more each, MATCH on the run
+        # (docs/pine/evidence/2026-12-23-fifty-nine-scripts); varip for finished bars only (G6)
+        "collections:map", "enum", "varip", "obj:polyline", "calc-bars",
         # COND-TA (U2, engine 58, 2026-11-15): conditional ta.* is exact-or-refused-by-name on the
         # runtime lane; 7 captures / 4 community scripts (`ast/condTaLanes.test.js` for the machinery)
         "conditional-ta",
@@ -250,7 +252,9 @@ def test_the_allow_report_carries_the_admission_only_while_ON(on):
     assert "conditional-ta" in rep["admitted"] and "conditional-ta" not in rep["withheld"]
     assert rt.graded_allow_list() == ["d0853c4724651a1d3c63542a2ae767861030137cb1c75ea57a376c53a1630499",
                                       "caa94fe31a8788c0f52ca571dbb1b3f8a7499dae913ed5e710720fc8662c5af0",
-                                      "e2ff7d788c694424facc01cd373b852b4f13c7301c2d4a96a81a72e0707b4844"]
+                                      "e2ff7d788c694424facc01cd373b852b4f13c7301c2d4a96a81a72e0707b4844",
+                                      "e1c592098f94ac8d96ee885a57b89386a773b128c5a7a1b02b6bbeeb30c638a3",
+                                      "2e89665acd634797854c1c27c48d5365f5b8f522aeb975aa0ecde3e75ed4c5b0"]
 
 
 # ═══ A1 — a non-conformant row never admits ════════════════════════════════════
@@ -332,15 +336,16 @@ def test_C3_an_id_outside_the_vocabulary_counts_missing(tmp_path, monkeypatch, o
         rt._reset_capability_cache(persisted=True)
 
 
-def test_C1_a_matrix_script_is_admitted_and_a_map_script_is_withheld_by_name(on, monkeypatch):
-    """The collection namespaces are admitted on their own evidence. Matrix since 2026-12-22; map has no COMMITTED community
-    capture yet (swiftedge MATCHes and is held by its licence), so a script with a map is withheld by name."""
+def test_C1_a_matrix_and_a_map_script_are_admitted(on, monkeypatch):
+    """The collection namespaces are admitted on their own evidence: matrix since 2026-12-22, map since engine 145."""
     # fresh detector runs back to back: this rail is admission POLICY, not the duty cycle (the GATE
     # rails test the cool-down). Without this the 2nd run can land inside the 1st one's cool-down
     # (2 x its run time, no floor) and answer pending: red on every Linux runner, green on Windows.
     monkeypatch.setattr(rt, "DETECTOR_DUTY_CYCLE", 1.0)
     assert rt.capability_admitted(MEMBER_COPY + "m = matrix.new<float>(2, 2)\n") == (True, [])
-    assert rt.capability_admitted(MEMBER_COPY + "var mp = map.new<string, float>()\n") == (False, ["collections:map"])
+    assert rt.capability_admitted(MEMBER_COPY + "var mp = map.new<string, float>()\n") == (True, [])
+    # CONTROL: what is not admitted is named
+    assert rt.capability_admitted(MEMBER_COPY + BREADTH_SNIPPET) == (False, [UNADMITTED_CAP])
     gauss = (ROOT / "corpus" / "committed").glob("one-sided-gaussian-support-resistance-rate-loxx__*.pine")
     assert rt.capability_admitted(next(gauss).read_text(encoding="utf-8")) == (True, [])
 
@@ -488,14 +493,14 @@ U3_OBJECT_FAMILIES = ["obj:getter"]   # obj:linefill withdrawn in U3b; back in L
 DRAW1_OBJECT_FAMILIES = ["obj:table", "obj:box"]
 #: PARITY UNIT LF step 3 (2026-11-18): linefill.* met the rule on two community scripts drawn by their runs.
 LF_OBJECT_FAMILIES = ["obj:linefill"]
+#: Engine 145 (2026-12-23): five published scripts, 65 polylines, every one compared.
+E145_OBJECT_FAMILIES = ["obj:polyline"]
 
 
 def test_A7_the_committed_object_families_are_U1s_four_and_U3s_two():
     rep = rt.admitted_capabilities()
     assert sorted(c for c in rep["admitted"] if c.startswith("obj:")) == sorted(
-        U1_OBJECT_FAMILIES + U3_OBJECT_FAMILIES + DRAW1_OBJECT_FAMILIES + LF_OBJECT_FAMILIES)
-    # polyline has no runtime-drawn evidence at all
-    assert "obj:polyline" not in rep["admitted"]
+        U1_OBJECT_FAMILIES + U3_OBJECT_FAMILIES + DRAW1_OBJECT_FAMILIES + LF_OBJECT_FAMILIES + E145_OBJECT_FAMILIES)
 
 
 #: ⭐ DRAW-1 (coordinator ruling 2026-11-16): obj:box was withheld on inside-bar-boxes' COUNT (vendor 52,
@@ -520,19 +525,23 @@ def test_A7_obj_box_is_admitted_with_the_count_at_cap_carve_out():
     # witnesses) — re-graded on the engine-68 tree (feat/pine-host-known-divergence), the grade no longer reads "boxes
     # count of boxes held — vendor 52, ours 50" (the engine-66 run that drew 50): our boxes are withheld by name, and
     # every other family's counts and texts agree
+    # ⭐ Engine 149: which drawings a script that reads a box variable's past keeps is measured (`hist-check-272` to `-280`),
+    # so the run now holds TradingView's own 52 boxes here, on every graded field; the guard stays for the shapes not measured
     r = _verdicts()[OBJ_BOX_COUNT_CAPTURE]
+    assert r["verdict"] == "MATCH" and r["objects"]["verdict"] == "MATCH", r.get("reason")
     o = r["objectsV2"]
-    assert "our boxes are withheld by name (objects:count-at-cap" in o["reason"], o["reason"]
-    assert "every other object family's counts and texts agree" in o["reason"], o["reason"]
+    assert o["verdictWithoutX"] == "MATCH" and o["reason"].startswith("every paired record agrees on 416 graded fields"), o["reason"]
     boxes = next(f for f in o["families"] if f["family"] == "boxes")
-    assert boxes["paired"] == 0 and boxes["differing"] == 0, boxes
+    assert boxes["paired"] == 52 and boxes["differing"] == 0, boxes
     cap = json.loads((ROOT / r["file"]).read_text(encoding="utf-8"))
     tv = [b["id"] for b in cap["objects"]["records"]["boxes"]]
     assert len(tv) == 52 and tv == list(range(107, 159)), tv[:3]
     # it is evidence for nothing, and the carve-out is in the run's store, named
     assert all(e["capture"] != OBJ_BOX_COUNT_CAPTURE for e in doc["capabilities"]["obj:box"]["evidence"])
     store = (ROOT / "app/src/components/chart/engine/runtime/objectStore.js").read_text(encoding="utf-8")
-    assert "withhold(fam, countAtCapReason(fam, cap))" in store
+    # engine 146: `lose` withholds the family and also stops a read of its list (`box.all`), which is not known there
+    assert "const lose = (fam, why) => { withhold(fam, why);" in store
+    assert "lose(fam, countAtCapReason(fam, cap))" in store
     pool = (ROOT / "app/src/components/chart/engine/objectPool.js").read_text(encoding="utf-8")
     assert "COUNT_AT_CAP_GUARD = 'objects:count-at-cap'" in pool
 
@@ -572,40 +581,40 @@ def test_LF3_obj_linefill_is_admitted_on_run_drawn_captures():
     assert "LINEFILL_COUNT_AT_CAP_REASON" in store
 
 
-#: U3b: calc-bars is HELD. Its evidence passes the count, but a window the chart never exceeds
-#: witnesses nothing: the picture is the same whether calc_bars_count is honoured or ignored.
-CALC_BARS_BINDING_ONLY = "wyckoff-accumulation-distribution-spy-1d-2026-10-02"
-
-
-def test_U3b_calc_bars_is_held_while_one_script_runs_past_its_window():
+def test_U3b_every_calc_bars_capture_runs_past_its_window():
+    """A window the chart never exceeds witnesses nothing: the picture is the same whether calc_bars_count is
+    honoured or ignored. (HELD from 2026-11-15 to engine 145, while one script only ran past its window.)"""
     import re
     doc = json.loads(Path(rt.ALLOWLIST_PATH).read_text(encoding="utf-8"))
-    assert "calc-bars" not in doc["capabilities"]
-    readme = " ".join(doc["_readme"])
-    assert "calc-bars is HELD" in readme and CALC_BARS_BINDING_ONLY in readme
-    # the measurement the hold rests on: Sweep Reversal Map's window is wider than both charts
-    for cid in ("high_engagement__23-sweep-reversal-map-plus-herman-rddt-1d-2026-11-15",
-                "high_engagement__23-sweep-reversal-map-plus-herman-spy-1d-2026-11-15",
-                CALC_BARS_BINDING_ONLY):
+
+    def binds(cid):
         cap = json.loads((ROOT / _verdicts()[cid]["file"]).read_text(encoding="utf-8"))
-        window = int(re.search(r"calc_bars_count\s*=\s*(\d+)", cap["source"]["text"]).group(1))
-        binding = window < len(cap["bars"]["rows"])
-        assert binding is (cid == CALC_BARS_BINDING_ONLY), (cid, window, len(cap["bars"]["rows"]))
+        return int(re.search(r"calc_bars_count\s*=\s*(\d+)", cap["source"]["text"]).group(1)) < len(cap["bars"]["rows"])
+
+    evidence = [e["capture"] for e in doc["capabilities"]["calc-bars"]["evidence"]]
+    assert len(evidence) >= 3 and all(binds(cid) for cid in evidence)
+    # CONTROL: Sweep Reversal Map's window is wider than both of its charts, so neither is evidence
+    for cid in ("high_engagement__23-sweep-reversal-map-plus-herman-rddt-1d-2026-11-15",
+                "high_engagement__23-sweep-reversal-map-plus-herman-spy-1d-2026-11-15"):
+        assert not binds(cid) and cid not in evidence
 
 
-def test_A7_a_box_drawing_member_script_is_withheld(on):
-    # (DRAW-1: obj:box is admitted; the unadmitted object family here was linefill until PARITY UNIT LF, now polyline)
+def test_A7_a_drawing_member_script_is_withheld_while_its_family_is(on, monkeypatch, tmp_path):
+    """Every family is admitted since engine 145, so the row is taken out here to see the door name it."""
+    monkeypatch.setattr(rt, "DETECTOR_DUTY_CYCLE", 1.0)
     src = MEMBER_COPY + POLYLINE_SNIPPET
-    ok, missing = rt.capability_admitted(src)
-    assert not ok and missing == ["obj:polyline"], missing
+    assert rt.capability_admitted(src) == (True, [])
+
+    def drop(doc):
+        doc["capabilities"].pop("obj:polyline")
+        return doc
+    _registry_file(tmp_path, monkeypatch, drop)
+    assert rt.capability_admitted(src) == (False, ["obj:polyline"])
 
 
-def test_A7_an_object_drawing_member_script_is_withheld_while_its_family_is(on, monkeypatch):
-    monkeypatch.setattr(rt, "DETECTOR_DUTY_CYCLE", 1.0)   # two fresh runs; a policy rail, not the cool-down
-    src = MEMBER_COPY + POLYLINE_SNIPPET
-    ok, missing = rt.capability_admitted(src)
-    assert not ok and "obj:polyline" in missing
-    # CONTROL: a line drawing alone now admits (U1), a table (DRAW-1), and a linefill (PARITY UNIT LF)
+def test_A7_an_object_drawing_member_script_is_admitted(on, monkeypatch):
+    monkeypatch.setattr(rt, "DETECTOR_DUTY_CYCLE", 1.0)   # fresh runs; a policy rail, not the cool-down
+    # a line (U1), a table (DRAW-1), and a linefill (PARITY UNIT LF)
     assert rt.capability_admitted(MEMBER_COPY + LINEFILL_SNIPPET) == (True, [])
     line = MEMBER_COPY + "var line l = na\nl := line.new(bar_index, low, bar_index, high)\n"
     assert rt.capability_admitted(line) == (True, [])
@@ -640,7 +649,7 @@ def test_G6_the_admitted_set_names_it_history_only(tmp_path, monkeypatch):
     rep = rt.admitted_capabilities()
     # (2026-11-19) request-other is admitted for closed-bar history too (admit:request-other, G6)
     # (engine 143) and so is a library whose code uses one of them
-    assert "realtime-state" in rep["admitted"] and [c for c in rep["historyOnly"] if not c.startswith("library:")] == ["realtime-state", "request-events", "request-financial", "request-other"]
+    assert "realtime-state" in rep["admitted"] and [c for c in rep["historyOnly"] if not c.startswith("library:")] == ["realtime-state", "request-events", "request-financial", "request-other", "varip"]
 
 
 def test_G6_the_door_answers_history_only_for_a_script_that_reads_bar_state(tmp_path, monkeypatch, store, on):
@@ -677,7 +686,7 @@ def test_G6_without_the_scope_the_door_withholds_it(tmp_path, monkeypatch, store
 # ═══ G6-VARIP — varip admits for CLOSED-BAR HISTORY only (coordinator ruling 2026-11-18) ══
 # On a closed historical bar a `varip` is a `var`; it differs only within a FORMING bar, and no
 # capture grades that. So any `varip` row needs `scope: closed-bar-history`, exactly as
-# realtime-state does. No varip row is in the registry yet (it needs Q-VARIP-1 / Q-VARIP-2).
+# realtime-state does. The committed row has it (engine 145).
 
 VARIP_SCRIPT = MEMBER_COPY + "varip int vipCount = 0" + chr(10) + "vipCount += 1" + chr(10)
 
@@ -699,9 +708,9 @@ def test_G6_varip_without_the_closed_bar_scope_is_not_admitted():
     assert rg.pine_capability_history_only("varip", dict(ROW, scope="closed-bar-history"))
 
 
-def test_G6_varip_the_committed_registry_holds_no_varip_row():
-    doc = json.loads(Path(rt.ALLOWLIST_PATH).read_text(encoding="utf-8"))
-    assert "varip" not in doc["capabilities"]
+def test_G6_varip_the_committed_row_is_for_finished_bars_only():
+    rep = rt.admitted_capabilities()
+    assert "varip" in rep["admitted"] and "varip" in rep["historyOnly"]
 
 
 def test_G6_varip_the_door_answers_history_only_with_the_scope(tmp_path, monkeypatch, store, on):
@@ -793,7 +802,7 @@ def _x_vetoed_sources() -> set:
 #: The objects v2 family whose OWN paired records witness an object capability; the operations
 #: (delete, collection, getter) are witnessed by every paired record of the capture.
 OBJECT_FAMILY_OF = {"obj:line": "lines", "obj:label": "labels", "obj:box": "boxes", "obj:table": "tables",
-                    "obj:linefill": "linefills"}
+                    "obj:linefill": "linefills", "obj:polyline": "polylines"}
 
 
 def _object_evidence_problems(cap: str, e: dict, r: dict) -> list:
@@ -1199,16 +1208,15 @@ def test_RT1_the_trend_targets_kill_is_lifted_on_its_own_condition():
 #: capture grading DIVERGE on EITHER lane is on the committed kill list until its own `liftWhen`.
 DRAW1_NEW_OBJECT_FAMILIES = {"obj:box", "obj:table"}
 #: (contraction-box-doji-lines was the eighth: lifted on its own condition, below.)
-DRAW1_KILLED_SLUGS = {"heat-map-seasons", "htf-candle-footprint-cartel-console",
-                      "sonarlab-order-blocks", "vw-object-gc-a", "vw-object-gc-b", "vw-object-gc-c",
+DRAW1_KILLED_SLUGS = {"heat-map-seasons", "multicator-table", "htf-candle-footprint-cartel-console",
+                      "sonarlab-order-blocks",   # (vw-object-gc-a, -b, -c lifted by engine 149: both lanes MATCH)
                       # engine 92 follow-up (coordinator ruling 2026-11-21, C): the probes the engine-92 regrade names
                       "vw-lastbar-forming", "vw-tf-format-date-rare", "vw-tf-format-date-styles",
                       "vw-tf-format-number-patterns", "vw-tf-tick-format-idiom", "vw-tf-tick-format-idiom-v4",
                       "vw-tf-tostring-built-fmt",
                       # E105 (2026-11-28): a table script its minute request no longer refuses at the door
-                      "advanced-custom-multi-ma-signals-emasmavwmavwap",
-                      # engine 138: the run draws it; one colour hangs on the day of `timenow`
-                      "mtf-key-levels-support-and-resistance"}
+                      # (mtf-key-levels-support-and-resistance lifted by engine 150: `timenow` is the moment of the reading)
+                      "advanced-custom-multi-ma-signals-emasmavwmavwap"}
 
 
 #: The contraction-box-doji-lines kill (DRAW-1: SPY daily held one line more than TradingView, 205 vs 204 and 201 vs
@@ -1282,7 +1290,11 @@ def _draw1_host_exempt(sha: str, host: dict, rt_verdicts: dict) -> bool:
 #: HALF's: the production lane is graded with the runtime DARK, so a host-partial script (its plots the host's, its
 #: drawings the run's) grades DIVERGE there for exactly the drawings the host program withholds by name, and a kill would
 #: only take the run half away and leave that same picture. Named, one by one: a community script is a member-served change.
-DRAW1_RUN_HALF_EXEMPT_SLUGS = {"trend-lines-supports-and-resistances"}
+#: Engine 147 adds the dual-view candle patterns on the same terms (owner, 2026-12-23: "full authority to keep proceeding"):
+#: the run draws all of its lines, labels and boxes on the exact bar on two listings (RDDT, CRCL).
+#: Engine 148 adds the average day range pivots (same words): MATCH on all four captures, two with every position on the exact bar.
+DRAW1_RUN_HALF_EXEMPT_SLUGS = {"trend-lines-supports-and-resistances", "dual-view-htf-candlestick-patterns-theultimator5",
+                               "average-day-range-adr-pivots"}
 
 
 def _draw1_run_half_exempt(sha: str, got) -> bool:
@@ -1390,8 +1402,8 @@ def test_DRAW1_a_host_listed_source_the_runtime_lane_draws_MATCH_is_not_a_kill()
 #: capability it was. Each one with a committed capture grading DIVERGE on either lane is on the committed kill list (the
 #: DRAW-1 rule), by its sha, except rs-rating-fred6724, which is served through its own sha allowlist entry and is NOT
 #: killed (SERVED_BY_OWN_SHA names any runtime-on difference of it; none at engine 92).
-REQUEST_OTHER_KILLED_SLUGS = {"artemis-oscillator-pro", "average-day-range-adr-pivots",
-                              "dual-view-htf-candlestick-patterns-theultimator5", "ema-ribbon-trend-filter-strixedge",
+REQUEST_OTHER_KILLED_SLUGS = {"artemis-oscillator-pro",
+                              "ema-ribbon-trend-filter-strixedge",
                               "htf-liquidity-dashboard-tfo", "pmax-explorer", "position-size-calc",
                               "request-realtime-alignment", "rs-seed-rsrating", "vw-other-symbol",
                               # engine 92 follow-up (coordinator ruling 2026-11-21, C)
@@ -1399,9 +1411,8 @@ REQUEST_OTHER_KILLED_SLUGS = {"artemis-oscillator-pro", "average-day-range-adr-p
                               # E105 (2026-11-28): the per-chart minute read lets these through the door; each grades DIVERGE
                               "advanced-custom-multi-ma-signals-emasmavwmavwap", "vw-request-htf-alignment",
                               # engine 135: the run draws it; it reads a week and a month still forming
-                              "vw-request-htf-forming",
-                              # engine 138: the run draws it; one colour hangs on the day of `timenow`
-                              "mtf-key-levels-support-and-resistance"}
+                              # (mtf-key-levels-support-and-resistance lifted by engine 150: both captures MATCH)
+                              "vw-request-htf-forming"}
 #: ⭐ T4 B2 (engine 95, e95): `vold-market-breadth` left this set, not the kill list. It reads a `USI:` spelling, so the
 #: detector (v4) declares `request-breadth` beside `request-other`, and `request-breadth` is pending: `request-other` alone no
 #: longer admits it, so the scan above cannot name it. Its kill stays (api/data/pine_runtime_killlist.json): the day
@@ -1868,7 +1879,7 @@ def test_A9_the_server_lane_and_the_pane_agree_on_every_source(tmp_path, monkeyp
     # asked a moment later, the real answer (they then disagree by timing alone)
     monkeypatch.setattr(rt, "DETECTOR_DUTY_CYCLE", 1.0)
     sources = [MEMBER_COPY, UNADMITTED_SCRIPT, RT_SCRIPT, ADX["compute"]["source"],
-               MEMBER_COPY + POLYLINE_SNIPPET]
+               MEMBER_COPY + BREADTH_SNIPPET]
     for src in sources:
         sentence = rt.not_graded(src)
         # every source was really judged: "pending" everywhere would agree about nothing
@@ -2696,8 +2707,8 @@ def test_F1_a_save_of_an_unadmitted_script_is_refused_not_stored(store, monkeypa
     monkeypatch.setenv(rt.STAGE_ENV, "admins")
     monkeypatch.setenv(rt.CAPABILITY_ADMISSION_ENV, "on")
     # (a table was the unadmitted example until DRAW-1 admitted obj:table and obj:box, then a linefill until PARITY
-    # UNIT LF admitted obj:linefill; a polyline is not admitted)
-    doc = member_doc(MEMBER_COPY + POLYLINE_SNIPPET)
+    # UNIT LF admitted obj:linefill, and a polyline until engine 145; `request-breadth` is not admitted)
+    doc = member_doc(MEMBER_COPY + BREADTH_SNIPPET)
     with pytest.raises(ValueError, match="not yet been graded"):
         svc.save(USER, ADX["id"], doc, role="admin")
     assert svc.get(USER, ADX["id"]) is None
@@ -2823,10 +2834,16 @@ def test_F2_a_hammering_member_cannot_keep_another_members_save_and_serve_from_b
                 break
             time.sleep(0.15)
         assert checked
+        # the hammer is held back once its runs have emptied the verdict bucket (about four of them): on a fast
+        # runner the other member's row is checked before that, so wait for it (never past the deadline)
+        held_back = lambda: any(a["missing"] == [rt.PENDING] for a in list(answers))  # noqa: E731
+        deadline = time.monotonic() + 30
+        while not held_back() and time.monotonic() < deadline:
+            time.sleep(0.05)
     finally:
         stop.set()
         h.join(30)
-    assert any(a["missing"] == [rt.PENDING] for a in answers)                 # the hammer was held back
+    assert held_back()
     spent = rt._verdict_member_spent("u-hammer", time.monotonic())
     assert spent <= rt.VERDICT_MEMBER_SECONDS + 1.0                          # its own budget, plus one run
 

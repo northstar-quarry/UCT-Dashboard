@@ -467,6 +467,13 @@ describe('the badge is a MEASUREMENT — the schema and the lane gate', () => {
       lastbardayofmonth: 'repaints',
       lastbarhour: 'repaints',
       lastbarminute: 'repaints',
+      // 2026-12-23: the moment of the calculation, on every bar
+      nowtime: 'repaints',
+      nowyear: 'repaints',
+      nowmonth: 'repaints',
+      nowdayofmonth: 'repaints',
+      nowhour: 'repaints',
+      nowminute: 'repaints',
     }
     const declaresForward = Object.keys(TABLE.clock)
       .filter((n) => TABLE.clock[n] && TABLE.clock[n].forward !== undefined && TABLE.clock[n].forward !== 0)

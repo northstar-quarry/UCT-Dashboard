@@ -165,7 +165,7 @@ def test_THE_CASE_a_shape_that_never_fires_is_repaired_past_the_hint_budget(pine
     r = _pine_turn()
     assert r["ok"] and len(pine_model["messages"]) == 2 and r["script"]["pine"] == FIRES_PINE
     assert "[script:verify]" in pine_model["messages"][1][-1]["content"][0]["content"]
-    assert "never fired" not in r["reply"] and "fired 6 times" in r["reply"]
+    assert "never fired" not in r["reply"] and "fired 6 times" in r["verified"]["line"]   # (2026-12-23) on the answer only
 
 
 def test_CONTROL_no_repair_when_the_call_does_not_fit_and_the_note_is_said(pine_model, monkeypatch):  # noqa: F811
@@ -173,7 +173,7 @@ def test_CONTROL_no_repair_when_the_call_does_not_fit_and_the_note_is_said(pine_
     _two(pine_model)
     r = _pine_turn()
     assert r["ok"] and len(pine_model["messages"]) == 1 and r["script"]["pine"] == NEVER_PINE
-    assert "`Buy` never fired" in r["reply"]
+    assert "Buy never fired" in r["reply"]                 # (2026-12-23) the door's one line, plain (`door_reply_lines`)
 
 
 def test_CONTROL_any_other_finding_keeps_the_hint_budget(pine_model, engine, monkeypatch):  # noqa: F811
