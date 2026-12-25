@@ -18,6 +18,9 @@ What is pinned:
   R2 a journal of other inputs is never read, a torn last line is skipped, a ticker that failed is not journaled, and
      a build's journals are removed once its packs are up (another build's when a step begins);
   P1 the bars pre-warm's refresh pass yields to a running seed build, for a bounded time;
+  N1 a W / M step that shared the worker with the pre-warm (inside its active window, or during its boot pass) never
+     sets the next build's room: the 12-25 holiday step (5,593 s) would have set a 3 h first-manifest cap; the need is
+     the median of the quiet steps, so the 12-26 night's cap is master's normal-night one (~53 min);
   S1 the switch rig stops at once, naming the server, when the server's main manifest names no W / M.
 Synthetic data; the real bars.db (a private file), a stand-in bucket.
 """
@@ -319,6 +322,51 @@ def test_p1_the_refresh_pass_yields_to_a_seed_build_for_a_bounded_time(capsys):
     finally:
         ffseed._building.clear()
     assert bars_prewarm._seed_building() is False
+
+
+# ---- N: the measured need ---------------------------------------------------------------------------------------------
+def _ts(iso):
+    return datetime.fromisoformat(iso).timestamp()
+
+
+def test_n1_a_contended_step_never_sets_the_next_room(monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    rec = tmp_path / ffseed._WM_SECS_FILE
+    # production's record after 12-25 (written before this change: one measure): the holiday step, 12:10-13:43 ET
+    rec.write_text(json.dumps({"secs": 5593.0, "build": "20261225T1302Z", "at": _ts("2026-12-25T17:43:25+00:00")}))
+    assert ffseed.wm_need_s() == ffseed.WM_DEFAULT_S, "judged by its own clock: inside the pre-warm's window"
+    # the night's step before it (23:18-23:37 ET): a measure
+    rec.write_text(json.dumps({"secs": 1178.9, "build": "20261225T0346Z", "at": _ts("2026-12-25T04:37:44+00:00")}))
+    night = 1178.9 * 1.25 + 120
+    assert ffseed.wm_need_s() == night
+    # ...and the holiday step noted after it moves nothing
+    ffseed.note_wm_secs(5593.0, "20261225T1302Z", at=_ts("2026-12-25T17:43:25+00:00"))
+    runs = json.loads(rec.read_text())["runs"]
+    assert [r["contended"] for r in runs] == [False, True]
+    assert ffseed.wm_need_s() == night
+    # THE 12-26 NIGHT: the first manifest waits for its W / M no longer than master's normal night (2 x need)
+    from api.services import ffseed_intraday
+    monkeypatch.setattr(ffseed_intraday, "gap_end", lambda asof: _ts("2026-12-29T09:00:00+00:00"))
+    monkeypatch.delenv(ffseed.WM_BUDGET_ENV, raising=False)
+    monkeypatch.delenv(ffseed.WM_FIRST_ENV, raising=False)
+    budget, why = ffseed.wm_first_budget(WED, 0.0, now=_ts("2026-12-27T04:18:00+00:00"))
+    assert why == "" and budget == 2 * night and budget < 54 * 60, budget
+    # what master did with that record: the last measure, 5,593 s -> the 90-minute bound -> a 3 h cap
+    assert min(90 * 60.0, 5593 * 1.25 + 120) * 2 == 3 * 3600
+    # one slow QUIET night is outvoted by the median
+    for s in (1200.0, 1250.0, 4000.0):
+        ffseed.note_wm_secs(s, at=_ts("2026-12-27T04:30:00+00:00"))
+    assert ffseed.wm_need_s() == 1225.0 * 1.25 + 120
+
+
+def test_n1b_the_pre_warms_boot_pass_is_contention_too(monkeypatch):
+    t = _ts("2026-12-27T04:30:00+00:00")                       # Sat 23:30 ET: outside the window
+    monkeypatch.setitem(bars_prewarm._PREWARM_STATE, "phase", "steady")
+    assert ffseed._wm_contended(t - 600, t) is False
+    monkeypatch.setitem(bars_prewarm._PREWARM_STATE, "phase", "boot")
+    assert ffseed._wm_contended(t - 600, t) is True
+    monkeypatch.setitem(bars_prewarm._PREWARM_STATE, "phase", "steady")
+    assert ffseed._wm_contended(_ts("2026-12-24T14:00:00+00:00"), _ts("2026-12-24T14:10:00+00:00")) is True
 
 
 # ---- S: the rig ---------------------------------------------------------------------------------------------------------

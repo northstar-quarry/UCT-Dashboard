@@ -3252,28 +3252,79 @@ def wm_first_enabled() -> bool:
     return os.environ.get(WM_FIRST_ENV, "1").strip() != "0"
 
 
-def note_wm_secs(secs: float, build: Optional[str] = None) -> None:
-    """The W / M exceptions step took `secs` (ffseed_wm_exceptions._packs, either path): kept for `wm_need_s`. Never
-    raises."""
+#: (2026-12-25) the measured steps kept (`runs`), and how many of the newest QUIET ones `wm_need_s` takes the median of
+WM_RUNS_KEPT = 8
+WM_RUNS_MEDIAN = 5
+
+
+def _wm_contended(start: float, end: float) -> bool:
+    """Did a W / M step from `start` to `end` (unix s) share the worker with the bars pre-warm? Inside its active data
+    window (weekdays 04:00-20:00 ET, holidays included: `data_sync.in_active_data_window`) or during its boot pass.
+    Never raises (a check that cannot be made: not contended, as before)."""
+    try:
+        from api.services import data_sync
+        if any(data_sync.in_active_data_window(datetime.fromtimestamp(t, ET)) for t in (float(start), float(end))):
+            return True
+        from api.services import bars_prewarm
+        return bars_prewarm._PREWARM_STATE.get("phase") == "boot"
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _wm_runs(rec: dict) -> List[dict]:
+    """The runs of the timing record: its `runs`, or (a record written before 2026-12-25) its one measure, judged by
+    its own clock (`_wm_contended` of its start and end)."""
+    runs = rec.get("runs")
+    if isinstance(runs, list):
+        return [r for r in runs if isinstance(r, dict) and isinstance(r.get("secs"), (int, float))]
+    if isinstance(rec.get("secs"), (int, float)):
+        at, secs = float(rec.get("at") or 0), float(rec["secs"])
+        return [{"secs": secs, "build": rec.get("build"), "at": at, "contended": _wm_contended(at - secs, at)}]
+    return []
+
+
+def note_wm_secs(secs: float, build: Optional[str] = None, *, at: Optional[float] = None,
+                 contended: Optional[bool] = None) -> None:
+    """The W / M exceptions step took `secs` (ffseed_wm_exceptions._packs, either path): kept for `wm_need_s`, with
+    whether it ran beside the bars pre-warm (`_wm_contended`). Never raises."""
     try:
         path = os.path.join(os.environ.get("DATA_DIR", "/data"), _WM_SECS_FILE)
+        at = time.time() if at is None else float(at)
+        secs = round(float(secs), 1)
+        if contended is None:
+            contended = _wm_contended(at - secs, at)
+        try:
+            with open(path, encoding="ascii") as f:
+                runs = _wm_runs(json.load(f))
+        except Exception:  # noqa: BLE001 - no record yet
+            runs = []
+        runs = (runs + [{"secs": secs, "build": build, "at": at, "contended": bool(contended)}])[-WM_RUNS_KEPT:]
         with open(path + ".tmp", "w", encoding="ascii") as f:
-            json.dump({"secs": round(float(secs), 1), "build": build, "at": time.time()}, f)
+            json.dump({"secs": secs, "build": build, "at": at, "runs": runs}, f)
         os.replace(path + ".tmp", path)
     except Exception:  # noqa: BLE001
         pass
 
 
 def wm_need_s() -> float:
-    """What the W / M exceptions step needs now: the LAST MEASURED one plus a quarter and two minutes (it has grown from
-    ~9 minutes on 12-15 to 31 on 12-22: a constant would be wrong within a week), within 10 to 90 minutes; never
-    measured on this worker: WM_DEFAULT_S."""
+    """What the W / M exceptions step needs now: the MEDIAN of the newest WM_RUNS_MEDIAN QUIET measured steps plus a
+    quarter and two minutes (it has grown from ~9 minutes on 12-15 to 31 on 12-22: a constant would be wrong within a
+    week), within 10 to 90 minutes; none measured on this worker: WM_DEFAULT_S.
+    ⛔ (2026-12-25) A STEP THAT SHARED THE WORKER WITH THE BARS PRE-WARM IS NOT A MEASURE (`_wm_contended`). The holiday
+    step beside 20261225T1302Z took 5,593 s while the pre-warm's boot pass and its refresh loop ran (the night's quiet
+    step: 1,179 s). Taken as the need it set the first-manifest cap at 3 h (2 x the 90-minute bound), so the next
+    night's build could have kept its D and intraday manifest back up to 3 h waiting for its W / M. And the median,
+    not the last measure: one slow night moves nothing."""
     try:
         with open(os.path.join(os.environ.get("DATA_DIR", "/data"), _WM_SECS_FILE), encoding="ascii") as f:
-            secs = float(json.load(f)["secs"])
-        return min(90 * 60.0, max(10 * 60.0, secs * 1.25 + 120.0))
+            quiet = [float(r["secs"]) for r in _wm_runs(json.load(f)) if not r.get("contended")][-WM_RUNS_MEDIAN:]
     except Exception:  # noqa: BLE001
+        quiet = []
+    if not quiet:
         return float(WM_DEFAULT_S)
+    q = sorted(quiet)
+    secs = q[len(q) // 2] if len(q) % 2 else (q[len(q) // 2 - 1] + q[len(q) // 2]) / 2
+    return min(90 * 60.0, max(10 * 60.0, secs * 1.25 + 120.0))
 
 
 def wm_first_budget(asof: date, reserve_s: float = 0.0, now: Optional[float] = None) -> Tuple[float, str]:
