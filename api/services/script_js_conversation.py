@@ -2784,6 +2784,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if left and left not in said and not door_edit_propagation.reply_says(said, unreached):
                 trace["js"]["edit_unpropagated_said"] = True
                 said = f"{said} {left}".strip()
+            from api.services import door_short_line   # noqa: PLC0415 -- (2026-12-24) its only lines one-bar stubs: said
+            said = door_short_line.with_said(said, verdict, message, asked_before, trace["js"])   # unless repaired
             # ⭐⭐ (2026-12-21) the build that ships still differs from the member's picture: said, plainly
             pdiffs = (door_picture_facts.differences(answer, source, declared_outputs(source), verdict, chart,
                                                      message=message) if picture else [])
@@ -3263,6 +3265,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     if also:                           # the same one call says both
                         trace["js"]["in_view_repaired"] = [f["code"] for f in in_view]
                         note = f"{note} {also}"
+                    # (2026-12-24) its only lines one-bar stubs: the same one call says it too (`door_short_line`)
+                    from api.services import door_short_line   # noqa: PLC0415
+                    note = door_short_line.also_note(note, verdict.facts, message, asked_before, trace["js"])
                     messages = _with_repair(messages, tool_use_id, answer,        # keeps the fit
                                             door_picture_fit.with_note(note, picture_fit.get("fit")))
                     continue
@@ -3282,6 +3287,18 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     trace["js"]["verify_silence_repair"] = True
                     messages = _with_repair(messages, tool_use_id, answer,
                                             door_self_verify.repair_note(verdict.facts, found))
+                    continue
+                # ⭐⭐ (2026-12-24) every line it leaves is a one-bar stub at the right edge (`door_short_line`): ONE repair
+                # naming each by its price while a call fits the turn; this program is the fallback. Drawings off the
+                # first view come first (the next step)
+                from api.services import door_short_line   # noqa: PLC0415
+                short = None if in_view else door_short_line.finding(verdict.facts, message, asked_before)
+                if (short and not verify_repaired and fallback is None and extra_state["attempts"] < MAX_CALLS
+                        and dconv.another_call_fits("js_repair")):
+                    verify_repaired = True
+                    fallback = (answer, reply, source)
+                    trace["js"][door_short_line.REPAIRED] = True
+                    messages = _with_repair(messages, tool_use_id, answer, door_short_line.repair_note(short))
                     continue
                 # ⭐⭐ (2026-12-23, rig drives of #5987: the sentence fired and the chart was still empty) ONE repair for
                 # drawings off the first view by a cause the program's code names, whenever a call fits the turn; this
