@@ -1,0 +1,24 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) The contract's rule 27 names a day-named setup below a day and says an N-day average is read on the days (bar.tfTa('D', ...)).",
+ "mutants": [
+  {
+   "id": "OP-1",
+   "mutant": "rule 27 no longer names a day-named setup",
+   "file": "api/data/script_lane_contract.md",
+   "from": "a day-named setup (inside day, tight day), ",
+   "to": "a setup, ",
+   "rail": "python -m pytest tests/test_own_period_day_rule.py -q -p no:cacheprovider -W ignore -k test_the_sentences_are_in_rule_27_and_short",
+   "expectRed": "test_the_sentences_are_in_rule_27_and_short"
+  },
+  {
+   "id": "OP-2",
+   "mutant": "rule 27 no longer says an N-day average reads the days",
+   "file": "api/data/script_lane_contract.md",
+   "from": " An N-day average is `bar.tfTa('D', ...)`; the chart's bars only time a trigger.",
+   "to": " An N-day average is `bar.ta.sma`.",
+   "rail": "python -m pytest tests/test_own_period_day_rule.py -q -p no:cacheprovider -W ignore -k test_the_sentences_are_in_rule_27_and_short",
+   "expectRed": "test_the_sentences_are_in_rule_27_and_short"
+  }
+ ]
+}
