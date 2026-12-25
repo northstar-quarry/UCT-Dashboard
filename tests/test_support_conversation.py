@@ -552,7 +552,8 @@ def test_the_digest_doors_are_the_admins(env, monkeypatch):
 
     who.as_("admin")
     d = client.get("/api/auth/admin/support/digest").json()
-    assert set(d) == {"day", "waiting", "feedback", "overdue", "oldest_waiting_since", "items", "more", "handoff"}
+    assert set(d) == {"day", "waiting", "feedback", "overdue", "oldest_waiting_since", "items", "more", "handoff",
+                      "discord", "whats_new"}                                      # the last two: Release 6
     assert d["handoff"] == {"queued": 0, "picked": 0, "merged": 0, "live_untold": [], "stuck": []}   # Release 5
     assert (d["waiting"], d["feedback"], d["overdue"], d["more"], len(d["items"])) == (1, 0, 0, 0, 1)
     item = d["items"][0]

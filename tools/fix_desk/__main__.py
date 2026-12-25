@@ -13,7 +13,7 @@ import sys
 from typing import Any, Callable, Optional
 
 from tools import live_check
-from tools.fix_desk import briefs, live
+from tools.fix_desk import briefs, live, news
 from tools.fix_desk.client import NO_CREDENTIAL, DeskError, FixDeskClient, host_of, number_of, ref_of
 from tools.support_loop.client import ClientError, check_url, redact
 
@@ -55,6 +55,8 @@ def _parser() -> argparse.ArgumentParser:
                        help="for a fix that neither the pages nor the server serves: say why it is live")
     alive.add_argument("--no-fetch", action="store_true", help="do not run git fetch first")
     alive.add_argument("--dir", default=None, help=folder)
+
+    news.commands(sub)          # news list | add | remove: draft lines for the weekly What's new
     return parser
 
 
@@ -151,6 +153,8 @@ def _run(args: argparse.Namespace, say: Callable[[str], None], opener: Optional[
         return 0
     if args.command == "fixed":
         return _fixed(client, args, say)
+    if args.command == "news":
+        return news.run(client, args, say)
     return _live(client, args, base, door, say)
 
 

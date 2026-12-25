@@ -11,6 +11,12 @@ brief, and tells the server where the fix stands:
     python -m tools.fix_desk live R-1042                        prove it is served, then mark it live
     python -m tools.fix_desk live --all                         the same, for every merged brief
 
+Since Release 6 a session also drafts lines for the weekly What's new (news.py):
+
+    python -m tools.fix_desk news list                          the weeks not published yet, and their lines
+    python -m tools.fix_desk news add --group fixed --line "..."    draft one line (--credit, --ref, --week)
+    python -m tools.fix_desk news remove ID                     take back a line a session drafted
+
 Three rules hold everywhere in this package:
 
 * A brief can hold a member's own words. They are written to the private folder and NOWHERE else: never printed,
@@ -27,6 +33,8 @@ Three rules hold everywhere in this package:
   deploys is named, and needs --by-hand "why" after that service was checked (live.py).
 * Nothing here reaches a member. The tool moves a hand-off to picked, merged and live. Telling the reporter is the
   owner's tap in the admin inbox.
+* "news" only drafts. A draft shows to nobody until the owner publishes its week, and no command here publishes,
+  unpublishes or posts. A session writes the line in its own words, never a member's.
 
 Run it from the repository root. No dependency beyond the standard library.
 """

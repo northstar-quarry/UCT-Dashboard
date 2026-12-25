@@ -2,7 +2,9 @@
 """The fix desk's HTTP client: the PUSH_SECRET bearer to the hand-off door, and nothing else.
 
 Calls ONLY /api/internal/support-handoff/* (api/routers/support_handoff.py, internal_router): the list, one
-brief, and the three moves (picked, fixed, live). check_url and redact are the support loop's own
+brief, and the three moves (picked, fixed, live); and /api/internal/whats-new/drafts (api/routers/whats_new.py,
+internal_router): a session's draft lines for the weekly What's new. Nothing behind that door publishes, and
+_call refuses every other path of the site. check_url and redact are the support loop's own
 (tools/support_loop/client.py), imported and never copied: the bearer goes only to https://uctintelligence.com
 or to this machine, and any other --url is refused before a request is made.
 
@@ -23,8 +25,13 @@ from typing import Any, Callable, Optional
 from tools.support_loop.client import ClientError, check_url, redact
 
 PREFIX = "/api/internal/support-handoff"
+NEWS_PREFIX = "/api/internal/whats-new"         # the drafts door of the weekly What's new (news.py)
+#: The two doors this credential is used at. _call builds no address outside them.
+_DOORS = (PREFIX, NEWS_PREFIX)
+NOT_A_DOOR = "That is not one of the fix desk's doors."
 NO_CREDENTIAL = "PUSH_SECRET is not set in this shell. Ask the owner."
 NOT_A_NUMBER = "That is not a report number. Write it like R-1042."
+NOT_A_LINE = 'That is not a line\'s id. Copy it from "news list".'
 REFUSED_CREDENTIAL = "The server refused the credential. Ask the owner to check PUSH_SECRET."
 UNREADABLE = "The server's answer could not be read."
 LIST_STATES = ("queued", "picked", "merged", "live", "open")
@@ -33,6 +40,7 @@ HOW = ("served", "by_hand")
 _SAYS_WHY = (400, 404, 409, 503)
 _SENTENCE_MAX = 160
 _REF_RE = re.compile(r"(?:[Rr]-?)?([1-9][0-9]{0,14})")
+_LINE_RE = re.compile(r"[0-9A-Za-z][0-9A-Za-z-]{0,63}")
 
 
 class DeskError(ClientError):
@@ -54,6 +62,14 @@ def number_of(ref: Any) -> int:
 
 def ref_of(no: int) -> str:
     return f"R-{int(no)}"
+
+
+def line_id(value: Any, sentence: str = NOT_A_LINE) -> str:
+    """The id of a What's new line, as "news list" prints it: letters, digits and dashes, at most 64. Anything
+    else is refused with sentence: the id goes into a path."""
+    if not isinstance(value, str) or not _LINE_RE.fullmatch(value):
+        raise DeskError(sentence)
+    return value
 
 
 def host_of(base: str) -> str:
@@ -106,9 +122,11 @@ class FixDeskClient:
     def __repr__(self) -> str:  # never shows the secret
         return f"FixDeskClient(base={self.base!r})"
 
-    def _call(self, method: str, path: str, body: Optional[dict] = None) -> Any:
+    def _call(self, method: str, path: str, body: Optional[dict] = None, prefix: str = PREFIX) -> Any:
+        if prefix not in _DOORS:
+            raise DeskError(NOT_A_DOOR)
         data = json.dumps(body).encode("utf-8") if body is not None else None
-        req = urllib.request.Request(self.base + PREFIX + path, data=data, method=method,
+        req = urllib.request.Request(self.base + prefix + path, data=data, method=method,
                                      headers={"Authorization": f"Bearer {self._secret}",
                                               "Content-Type": "application/json",
                                               "User-Agent": "uct-fix-desk/1"})
@@ -130,8 +148,8 @@ class FixDeskClient:
         except ValueError:
             raise DeskError(UNREADABLE) from None
 
-    def _object(self, method: str, path: str, body: Optional[dict] = None) -> dict:
-        answer = self._call(method, path, body)
+    def _object(self, method: str, path: str, body: Optional[dict] = None, prefix: str = PREFIX) -> dict:
+        answer = self._call(method, path, body, prefix)
         if not isinstance(answer, dict):
             raise DeskError(UNREADABLE)
         return answer
@@ -159,3 +177,17 @@ class FixDeskClient:
             raise DeskError("Unknown way of being live.")
         return self._object("POST", f"/briefs/{int(no)}/live",
                             {"front_commit": front_commit, "server_commit": server_commit, "how": how, "why": why})
+
+    # The weekly What's new: a session's draft lines (news.py). The owner publishes; no call here does.
+
+    def drafts(self) -> dict:
+        """The draft weeks and their lines."""
+        return self._object("GET", "/drafts", prefix=NEWS_PREFIX)
+
+    def draft(self, body: dict) -> dict:
+        """Draft one line: {"grp", "line", "credit", "ref"} and "week" when one is named."""
+        return self._object("POST", "/drafts", body, prefix=NEWS_PREFIX)
+
+    def undraft(self, entry_id: str) -> dict:
+        """Take back a line a session drafted, while its week is not published."""
+        return self._object("DELETE", f"/drafts/{line_id(entry_id)}", prefix=NEWS_PREFIX)

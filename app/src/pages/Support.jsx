@@ -40,7 +40,7 @@ import styles from './Support.module.css'
 import { canSellOnWeb } from '../lib/billingMode'
 import { SUPPORT_MESSAGE_MAX, SUPPORT_SUBJECT_MAX, refusalLine } from '../lib/supportLimits'
 import { feedbackMenuMounted, openReport } from '../components/feedbackDoor'
-import { SEND_FAILED, reportLabel } from '../components/help/reportCopy'
+import { REPORT_KINDS, SEND_FAILED, reportLabel } from '../components/help/reportCopy'
 import { collectReportContext } from '../components/help/reportContext'
 
 const CONTACT_EMAIL = 'patrick@uctintelligence.com'   // one address everywhere: /help, Terms, Privacy (pages/Help.jsx CONTACT)
@@ -453,7 +453,11 @@ export function NotebookCapabilitiesSection() {
   )
 }
 
-/** Help > What's new (wave 14, lane W14-C2; default D4). Every registered tour whose capability is ON for this
+// Ours, and not read from the Notebook's copy (tourOfferCopy.js still says "What's new", and that folder is not ours to edit).
+const TOURS_HEADING = 'New tours for you'
+
+/** "New tours for you" (wave 14, lane W14-C2; default D4; headed "What's new" until Release 6 of Help & Feedback gave
+ *  that name to the weekly list of changes in the Help menu). Every registered tour whose capability is ON for this
  *  member and which the member has not TAKEN, each with Start. "Became available" is DEFINED as "flag on and never
  *  taken" (tourEligibility.js, the same rules the offer uses): flags arrive as booleans with no arming time. A tour
  *  leaves this list the moment the member starts it; Walkthroughs keeps listing it forever. Nothing here reads or
@@ -465,7 +469,7 @@ function WhatsNewSection() {
   if (!items.length) return null
   return (
     <section className={styles.sideBlock} aria-labelledby="support-whats-new">
-      <h2 id="support-whats-new" className={styles.sideTitle}>{WHATS_NEW_COPY.heading}</h2>
+      <h2 id="support-whats-new" className={styles.sideTitle}>{TOURS_HEADING}</h2>
       <p className={styles.sideLead}>{WHATS_NEW_COPY.lead}</p>
       <ul className={styles.walkthroughList}>
         {items.map((t) => (
@@ -1622,6 +1626,26 @@ export default function Support() {
     if (feedbackMenuMounted()) openReport({ kind: 'problem', returnTo: e?.currentTarget || null })
     else startNew()
   }, [startNew])
+
+  // `?report=problem` (or idea, question): the link Discord's /report hands a member (Release 6 spec B4). The report
+  // panel opens as that kind over this page, once, and the parameter leaves the address by a REPLACE: a refresh or
+  // Back does not open it a second time. Any other value does nothing and is left where it is. Outside the app shell
+  // there is no panel to open, and the form is the way in (as for "Report a problem" above).
+  const reportParam = searchParams.get('report')
+  const reportLinkDone = useRef(null)
+  useEffect(() => {
+    if (!REPORT_KINDS.includes(reportParam)) { reportLinkDone.current = null; return }
+    if (reportLinkDone.current === reportParam) return       // the address has not caught up with the replace yet
+    reportLinkDone.current = reportParam
+    const hosted = feedbackMenuMounted()
+    if (hosted) openReport({ kind: reportParam })
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      next.delete('report')
+      if (!hosted) next.set('view', 'new')
+      return next
+    }, { replace: true })
+  }, [reportParam, setSearchParams])
 
   // ── Send a new message ──
   // The subject carries an [URGENT] prefix when marked, so the team's filters catch it. The message goes exactly as

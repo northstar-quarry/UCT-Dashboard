@@ -35,6 +35,12 @@ are live with the reporter not told yet, and the hand-offs to the developers tha
 (`support_handoff.digest_rows`). Same job, same window, same claim; the afternoon alarm is not changed. An
 admin's own report is never "waiting on us" (auth_service._NOT_AN_ADMINS_OWN): it shows here instead.
 
+Release 6 adds two closing lines to the MORNING digest (`_closing_lines`), each only when it has something to
+say: how many reports sent with /report in Discord nobody has marked yet (a COUNT and an age, never a word
+anybody typed there), and, on Fridays only, that a week of "What's new" has lines and is still a draft. Neither
+is "waiting on us" and neither raises the afternoon alarm. The same 03:00 clock that deletes old pictures also
+deletes old Discord reports (`run_discord_sweep`, ruling R6-2): no scheduled job of its own.
+
 ⛔ NO MEMBER EMAIL, ANYWHERE: a first name, what it is about, and a link into the admin console
 (`support_notices`). A feedback line says its kind and page, never the member's words.
 
@@ -49,7 +55,7 @@ import logging
 import os
 import threading
 import time as _time
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo
 
@@ -67,6 +73,7 @@ EMBED_TEXT_MAX = 3900                     # Discord refuses a description over 4
 RUNS_RETAIN_DAYS = 90
 KIND_DIGEST, KIND_ALARM = "digest", "alarm"
 KIND_SWEEP = "sweep"                      # the nightly delete of old report pictures: it posts nothing
+KIND_DISCORD_SWEEP = "discord-sweep"      # the nightly delete of old Discord reports (Release 6): it posts nothing
 CONVERSATION, FEEDBACK = "conversation", "feedback"   # an item's kind
 # The notification switch the admin's push answers to. There is no support category (the set is
 # closed: each one is a channel in the phone apps), so it rides "Account and security": on by
@@ -187,11 +194,42 @@ def _handoff_rows(now: datetime) -> dict:
         return {"queued": 0, "picked": 0, "merged": 0, "live_untold": [], "stuck": []}
 
 
+def _discord_counts(now: datetime) -> dict:
+    """How many reports sent with /report in Discord nobody has marked, and when the oldest was sent in
+    (Release 6, discord_reports.counts). ⛔ A COUNT AND A TIME: what a person typed in Discord is never read
+    here, so it can never reach a post, a push or a log line. The digest never fails over this part: when it
+    cannot be read the digest says nothing about Discord, and the rest goes out."""
+    try:
+        from api.services import discord_reports
+        return discord_reports.counts(now)
+    except Exception as e:  # noqa: BLE001
+        log.error("[support-digest] the Discord reports could not be counted (%s)", type(e).__name__)
+        return {"new": 0, "oldest": None}
+
+
+def _whats_new_waiting(now: datetime) -> Optional[dict]:
+    """The oldest week of "What's new" that has lines and is still a draft (Release 6, whats_new.draft_waiting),
+    or None. The digest never fails over this part either."""
+    try:
+        from api.services import whats_new
+        return whats_new.draft_waiting(now)
+    except Exception as e:  # noqa: BLE001
+        log.error("[support-digest] What's new could not be read (%s)", type(e).__name__)
+        return None
+
+
+def _beside(now: datetime) -> dict:
+    """What the digest carries beside who is waiting: the hand-offs (Release 5), the Discord reports nobody has
+    marked and the week of "What's new" still in draft (Release 6). Each is read on its own."""
+    return {"handoff": _handoff_rows(now), "discord": _discord_counts(now), "whats_new": _whats_new_waiting(now)}
+
+
 def build_digest(now: Optional[datetime] = None) -> dict:
     """What is waiting on us right now: the admin GET, and what the morning post says. `handoff` (Release 5)
-    is where the hand-offs to the developers stand."""
+    is where the hand-offs to the developers stand; `discord` and `whats_new` (Release 6) are the count of
+    Discord reports nobody has marked and the week of "What's new" still in draft, or None."""
     now = _utc(now)
-    return {**_shape(waiting_items(now), now), "handoff": _handoff_rows(now)}
+    return {**_shape(waiting_items(now), now), **_beside(now)}
 
 
 # ─── what is said (pure, so a test reads the payload) ───────────────────────
@@ -304,11 +342,63 @@ def _fitted(lines: list[str], blocks: list[list[str]], last: str) -> str:
     return text()[:EMBED_TEXT_MAX]
 
 
+def _days_since(stamp, day: str) -> Optional[int]:
+    """Whole New York days from a UTC stamp to the digest's day. None when either cannot be read."""
+    try:
+        then = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+        then = then if then.tzinfo else then.replace(tzinfo=timezone.utc)
+        return max(0, (date.fromisoformat(day) - then.astimezone(_ET).date()).days)
+    except (TypeError, ValueError):
+        return None
+
+
+def _discord_line(d: dict, base_url: str) -> Optional[str]:
+    """"From Discord, not marked yet: 3 (oldest 2 days)", only when there is one. ⛔ A count and an age: the
+    digest never quotes what a person typed in Discord."""
+    discord = d.get("discord") or {}
+    try:
+        new = int(discord.get("new") or 0)
+    except (TypeError, ValueError):
+        return None
+    if new <= 0:
+        return None
+    days = _days_since(discord.get("oldest"), d["day"])
+    age = "" if days is None else " (oldest today)" if days == 0 else f" (oldest {days} day{'' if days == 1 else 's'})"
+    return (f"From Discord, not marked yet: {new}{age}"
+            f" [Open]({base_url}{support_notices.ADMIN_SUPPORT_PATH}#from-discord)")
+
+
+def _whats_new_line(d: dict, base_url: str) -> Optional[str]:
+    """"What's new: 5 lines drafted for the week of December 21, not published." On a FRIDAY in New York only,
+    and only when a week that has lines is still a draft."""
+    waiting = d.get("whats_new")
+    try:
+        if not isinstance(waiting, dict) or date.fromisoformat(d["day"]).weekday() != 4:
+            return None
+        count = int(waiting.get("lines") or 0)
+        label = str(waiting.get("label") or "")
+    except (TypeError, ValueError):
+        return None
+    if count <= 0 or not label:
+        return None
+    week = label[0].lower() + label[1:]           # "Week of December 21" said inside a sentence
+    return (f"What's new: {count} line{'' if count == 1 else 's'} drafted for the {support_notices.md(week)},"
+            f" not published. [Open]({base_url}{support_notices.ADMIN_SUPPORT_PATH}#whats-new-editor)")
+
+
+def _closing_lines(d: dict, base_url: str) -> list[str]:
+    """Release 6's lines, after the hand-off blocks and before the inbox link. Like that link they are one line
+    each and never dropped to make room for a block."""
+    return [line for line in (_discord_line(d, base_url), _whats_new_line(d, base_url)) if line]
+
+
 def digest_embed(d: dict, base_url: str) -> dict:
     """The morning post. It says so when nothing waits: a quiet day still posts. After who is waiting and the
-    new feedback come the hand-off blocks (_handoff_blocks), when the digest carries them."""
+    new feedback come the hand-off blocks (_handoff_blocks), then Release 6's lines (_closing_lines), when the
+    digest carries them. ⛔ Neither changes the title or "waiting on us": they are something to read."""
     blocks = _handoff_blocks(d.get("handoff") or {}, base_url)
-    if not d["waiting"] and not d["feedback"] and not blocks:
+    closing = _closing_lines(d, base_url)
+    if not d["waiting"] and not d["feedback"] and not blocks and not closing:
         return {"title": _title(0, 0), "description": NOTHING_WAITING, "color": support_notices.GOLD}
     lines = [_line(i, base_url) for i in d["items"]]
     if d["more"]:
@@ -317,7 +407,8 @@ def digest_embed(d: dict, base_url: str) -> dict:
         lines.append(f"{d['overdue']} waiting more than a business day.")
     if not lines:                         # nobody is waiting, and a fix is live or a hand-off is stuck
         lines.append(NOTHING_WAITING)
-    return {"title": _title(d["waiting"], d["feedback"]), "description": _fitted(lines, blocks, _inbox_line(base_url)),
+    last = "\n".join(closing + [_inbox_line(base_url)])
+    return {"title": _title(d["waiting"], d["feedback"]), "description": _fitted(lines, blocks, last),
             "color": support_notices.GOLD}
 
 
@@ -381,6 +472,16 @@ def _claim(day: str, kind: str, now: datetime) -> bool:
         conn.close()
 
 
+def _claimed(day: str, kind: str) -> bool:
+    """Whether today's one run of `kind` is already taken, here or in another process. A look: it takes nothing."""
+    conn = get_connection()
+    try:
+        conn.execute(_SCHEMA)
+        return conn.execute("SELECT 1 FROM support_digest_runs WHERE day = ? AND kind = ?", (day, kind)).fetchone() is not None
+    finally:
+        conn.close()
+
+
 def _send(embed: dict, body: str, url: str, tag: str) -> dict:
     """ONE Discord embed and one push per admin (the push's title is the embed's). Each channel is on
     its own: a failure in one never costs the other. `discord` and `pushed` mean handed over, not
@@ -403,9 +504,12 @@ def _send(embed: dict, body: str, url: str, tag: str) -> dict:
 
 
 def _send_digest(items: list[dict], now: datetime) -> dict:
-    handoff = _handoff_rows(now)
-    embed = digest_embed({**_shape(items, now), "handoff": handoff}, support_notices.dashboard_url())
-    return _send(embed, push_body(items, fixed=len(handoff["live_untold"])), push_url(items), "support-digest")
+    beside = _beside(now)
+    embed = digest_embed({**_shape(items, now), **beside}, support_notices.dashboard_url())
+    # The push is not changed by Release 6: a phone is told who is waiting and how many fixes are live.
+    # The owner's own reports are left out of that count: "tell the reporter" would be telling himself.
+    untold = [row for row in beside["handoff"]["live_untold"] if not row.get("self")]
+    return _send(embed, push_body(items, fixed=len(untold)), push_url(items), "support-digest")
 
 
 def run_morning_digest(now: Optional[datetime] = None) -> dict:
@@ -471,6 +575,29 @@ def run_picture_sweep(now: Optional[datetime] = None) -> dict:
         return {"ok": False, "swept": False}
 
 
+def run_discord_sweep(now: Optional[datetime] = None) -> dict:
+    """The same 03:00 ET clock, for Discord reports (Release 6, ruling R6-2): a marked report is deleted 180
+    days after it was marked, and one nobody marked 365 days after it was sent in, and none is kept more than
+    545 days (discord_reports.sweep). Every day of the week, once per ET day. The sweep runs FIRST and the night
+    is claimed only when it did not raise, so a sweep that failed runs again at the next tick and the day on
+    the card ("Deleted on ...") stays true. A night that is already claimed is not swept again. Two processes
+    that both find it unclaimed both sweep, which is safe: the second finds nothing left to delete. It posts
+    nothing and tells nobody.
+    ⛔ SUPPORT_DIGEST_POST is not read here: this is a promise about deletion. Never raises."""
+    try:
+        now = _utc(now)
+        day = _today_et(now)
+        if _claimed(day, KIND_DISCORD_SWEEP):
+            return {"ok": True, "swept": False, "reason": "already-swept"}
+        from api.services import discord_reports
+        deleted = discord_reports.sweep(now)
+        _claim(day, KIND_DISCORD_SWEEP, now)
+        return {"ok": True, "swept": True, "deleted": deleted}
+    except Exception as e:  # noqa: BLE001
+        log.error("[support-digest] the Discord report sweep failed (%s)", type(e).__name__)
+        return {"ok": False, "swept": False}
+
+
 def send_digest_now(now: Optional[datetime] = None) -> dict:
     """The admin's "Send today's digest now": the morning post, built live and sent whatever the
     day's claim, the switch and the weekday say (a person asked). Raises when it cannot be built:
@@ -522,7 +649,9 @@ def tick(now: Optional[datetime] = None, done: Optional[dict] = None) -> dict:
     """One look at the clock: run each due job that has not answered today, and return what ran.
     `done` (kind -> ET day) is the loop's memory. A job that answered (ok) is not asked again that
     day, "nothing overdue" at 16:30 included; one that failed is left out and tried at the next tick.
-    The picture sweep comes after the two posts, when it is due and has not answered today."""
+    The picture sweep comes after the two posts, when it is due and has not answered today. The Discord report
+    sweep (Release 6) rides the same window after it; it has its own claim and its own memory in `done`, and
+    it is NOT part of what this returns: what ran is the two posts and the picture sweep, as before."""
     now = _utc(now)
     done = {} if done is None else done
     today, ran = _today_et(now), {}
@@ -536,6 +665,9 @@ def tick(now: Optional[datetime] = None, done: Optional[dict] = None) -> dict:
         ran[KIND_SWEEP] = run_picture_sweep(now)
         if ran[KIND_SWEEP].get("ok"):
             done[KIND_SWEEP] = today
+    if sweep_due(now) and done.get(KIND_DISCORD_SWEEP) != today:
+        if run_discord_sweep(now).get("ok"):
+            done[KIND_DISCORD_SWEEP] = today
     return ran
 
 
