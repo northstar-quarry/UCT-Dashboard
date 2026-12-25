@@ -34,6 +34,9 @@ The review of #6493 (FIX FIRST), each with its mutants in ci/mutants/ffseed-wm-h
   H9 a hold lasts at most max(2 x wm_need_s, 45 min) (round 2: a holiday or a weekend never keeps the old D for hours);
   H10 a pending gated retry keeps its window: the hold ends HOLD_RETRY_ROOM_S before the gap closes, and the retry
      runs once the held build is out;
+  H11 (round 3, coordinator's ruling) members never keep an old D more than D_STALE_MAX_S (70 min) after the new D is
+     ready: the hold ends at `d_ready_at` + 70 min whatever the W / M need, the first-manifest wait is capped at 70 min,
+     and the record's `d_ready_at` is taken BEFORE that wait, so the two together are the 70 minutes;
   R5 the journal key carries a digest of the deciding code;  R6 two records of a ticker merge, a torn line never glues
      onto the next record, and FFSEED_WM_JOURNAL=0 turns the journal off.
 Synthetic data; the real bars.db (a private file), a stand-in bucket.
@@ -465,10 +468,12 @@ def _held_now(night, monkeypatch, **kw):
     return calls
 
 
-def _held_at(ts, **manifest):
-    """The record of the hold in place, as if it began at `ts` (its manifest updated with `manifest`)."""
+def _held_at(ts, d_ready=None, **manifest):
+    """The record of the hold in place, as if it began at `ts` (its D ready at `d_ready`, default then; its manifest
+    updated with `manifest`)."""
     st = ffseed.read_held()
     st["at"] = ts
+    st["d_ready_at"] = ts if d_ready is None else d_ready
     st["manifest"].update(manifest)
     with open(ffseed._held_path(), "w", encoding="ascii") as fh:
         json.dump(st, fh)
@@ -695,3 +700,49 @@ def test_h10_a_pending_gated_retry_keeps_its_window_and_runs_once_the_hold_is_ou
     _released(night)
     assert calls == []
     assert ffseed.gated_retry_due(now) == WED, "the hold is out: the retry runs inside the gap"
+
+
+# ---- H11 (round 3 of the review, coordinator's ruling): never an old D more than 70 minutes after the new D is ready ---
+def test_h11_the_hold_ends_70_minutes_after_the_d_was_ready_whatever_the_w_m_need(night, monkeypatch):
+    calls = _held_now(night, monkeypatch)
+    monkeypatch.setattr(ffseed, "wm_need_s", lambda: 90 * 60.0)          # the need at its clamp: 2 x = 3 h
+    ready = AFTER.timestamp() - 20 * 60                                 # the D was ready 20 min before the hold began
+    _held_at(AFTER.timestamp(), d_ready=ready)
+    assert ffseed.hold_until(ffseed.read_held()) == ready + ffseed.D_STALE_MAX_S == ready + 70 * 60
+    ffseed.wm_step(datetime.fromtimestamp(ready + 69 * 60 - ffseed._SLEEP_SECONDS - 60, ffseed.ET))
+    assert night["said"] == [] and len(calls) == 1, "inside the 70 minutes: held"
+    assert abs(calls[0] - (time.monotonic() + ffseed._SLEEP_SECONDS + 60 + 60)) < 60, "its W / M build stops there"
+    ffseed.wm_step(datetime.fromtimestamp(ready + 70 * 60, ffseed.ET))
+    _released(night)
+
+
+def test_h11b_the_first_manifest_wait_is_never_longer_than_70_minutes(monkeypatch):
+    from api.services import ffseed_intraday
+    monkeypatch.setattr(ffseed_intraday, "gap_end", lambda asof: time.time() + 12 * 3600)
+    monkeypatch.delenv(ffseed.WM_FIRST_ENV, raising=False)
+    monkeypatch.delenv(ffseed.WM_BUDGET_ENV, raising=False)
+    monkeypatch.setattr(ffseed, "wm_need_s", lambda: 90 * 60.0)
+    assert ffseed.wm_first_budget(WED) == (ffseed.D_STALE_MAX_S, ""), "2 x the clamp would be 3 h"
+    monkeypatch.setenv(ffseed.WM_BUDGET_ENV, str(4 * 3600))
+    assert ffseed.wm_first_budget(WED) == (ffseed.D_STALE_MAX_S, ""), "whatever the variable says"
+    monkeypatch.setattr(ffseed, "wm_need_s", lambda: 20 * 60.0)
+    monkeypatch.delenv(ffseed.WM_BUDGET_ENV)
+    assert ffseed.wm_first_budget(WED) == (45 * 60.0, ""), "a normal night: unchanged"
+
+
+def test_h11c_the_wait_and_the_hold_count_from_one_instant_the_d_ready(night, monkeypatch):
+    """The first-manifest wait of a rebuild that is then held is part of the 70 minutes: the record carries when the D
+    was ready (before the wait), and the hold ends 70 minutes after THAT."""
+    _export(["AAA"])
+    _hold_published(night)
+    real_time, skew = time.time, [0.0]
+    monkeypatch.setattr(ffseed.time, "time", lambda: real_time() + skew[0])
+
+    def waits(m, *a, **k):                                            # the wait spends 50 minutes, then gives up
+        skew[0] += 50 * 60
+        return False
+    monkeypatch.setattr(wx, "before_publish", waits)
+    ffseed.build_and_publish(asof=WED)
+    st = ffseed.read_held()
+    assert st["at"] - st["d_ready_at"] >= 50 * 60 - 5, "the D was ready before the wait"
+    assert ffseed.hold_until(st) <= st["d_ready_at"] + ffseed.D_STALE_MAX_S <= st["at"] + 20 * 60 + 5

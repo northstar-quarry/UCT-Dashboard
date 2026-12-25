@@ -2664,6 +2664,7 @@ def build_and_publish(**kw) -> dict:
     from api.services import ffseed_dfirst
     keep = [b["build"] for b in (first_base, published) if b]
     keep += sorted(set().union(*(ffseed_dfirst.held_builds(b) for b in (first_base, published) if b)) - set(keep))
+    d_ready = time.time()              # (2026-12-25) the new D is ready: D_STALE_MAX_S counts from here
     if wm_first is not False and wm_exceptions_enabled() and "D" in built["manifest"]["tfs"]:
         budget, why = wm_first_budget(asof, wm_reserve_s)
         named = False
@@ -2679,7 +2680,7 @@ def build_and_publish(**kw) -> dict:
             log.warning("[ffseed] %s W / M path: HELD (%s). The manifest devices hold, %s of the same session, names "
                         "its W / M: this build is published by wm_step once its own W / M are built, never without "
                         "them", built["manifest"]["build"], why, published["build"])
-            _write_held(asof, built, published, keep)
+            _write_held(asof, built, published, keep, d_ready)
             _clear_pending()
             # (the manifest devices hold, marked: a caller can tell that this build was HELD, not published)
             return {**published, "held_build": built["manifest"]["build"]}
@@ -3258,6 +3259,9 @@ WM_BUDGET_ENV = "FFSEED_WM_FIRST_BUDGET_S"       # the longest a manifest waits 
 WM_DEFAULT_S = 35 * 60
 #: left before the next session's 04:00 ET open after the step and everything still owed
 WM_MARGIN_S = 12 * 60
+#: ⛔ (2026-12-25, coordinator's ruling) THE LONGEST MEMBERS KEEP AN OLD D AFTER A NEW D IS READY: the whole time, the
+#: first-manifest wait (`wm_first_budget`) and a hold (`hold_until`, from the record's `d_ready_at`) together
+D_STALE_MAX_S = 70 * 60
 _WM_SECS_FILE = ".ffseed_wm_secs.json"
 
 
@@ -3345,7 +3349,8 @@ def wm_first_budget(asof: date, reserve_s: float = 0.0, now: Optional[float] = N
     with FFSEED_WM_FIRST on and where `wm_need_s()` fits before the next session's open (`ffseed_intraday.gap_end`)
     beside `reserve_s` (what the caller still has to publish) and WM_MARGIN_S: the night's build has hours, a late
     gated retry, a forced rebuild or the pre-open build may have none. The budget is FFSEED_WM_FIRST_BUDGET_S (default
-    twice the need, 45 minutes at least), never past that room."""
+    twice the need, 45 minutes at least), never past that room, and never past D_STALE_MAX_S (whatever the variable says:
+    the wait is time members keep the old D, and a hold after it counts from the same instant)."""
     if not wm_first_enabled():
         return 0.0, f"{WM_FIRST_ENV}=0"
     from api.services import ffseed_intraday
@@ -3357,7 +3362,7 @@ def wm_first_budget(asof: date, reserve_s: float = 0.0, now: Optional[float] = N
         cap = float(os.environ.get(WM_BUDGET_ENV, "") or 0) or max(2 * need, 45 * 60.0)
     except ValueError:
         cap = max(2 * need, 45 * 60.0)
-    return min(cap, room), ""
+    return min(cap, room, D_STALE_MAX_S), ""
 
 
 # ---- a build whose packs are up and whose manifest is not: published at the restart, never built again -------------------
@@ -3448,9 +3453,10 @@ def resume_pending(asof: date) -> Optional[dict]:
 # them, in the same turn when it is outside the regular session, else after it), and the line says so. The W / M build
 # of a held step stops at that instant too (its deadline). `hold_until` is the soonest of:
 #   * `release_at`: the next session's extended open (`ffseed_intraday.gap_end`), never later than 09:25 ET that day;
-#   * the hold's start + max(2 x `wm_need_s`, HOLD_MIN_S) (round 2 of the review, coordinator's ruling): a holiday or a
-#     weekend never keeps the old D for hours: members get the corrected D within ~45-60 min at worst, W / M from the
-#     server until the step adds them;
+#   * the hold's start + max(2 x `wm_need_s`, HOLD_MIN_S) (round 2 of the review): a holiday or a weekend never keeps
+#     the old D for hours;
+#   * ⛔ `d_ready_at` + D_STALE_MAX_S (70 min; round 3, the coordinator's ruling): members never keep an old D more than
+#     70 minutes after the new D is ready, the first-manifest wait included (that wait is capped by the same constant);
 #   * where a gated retry of the session is pending, `gap_end` - HOLD_RETRY_ROOM_S: the retry keeps its window.
 # A hold whose session is no longer the newest closed one is released too (its D is still the fresher one). It is
 # DROPPED (devices keep what they hold) only when another build is already out. A NEW session's build is never held
@@ -3491,7 +3497,8 @@ def hold_until(st: dict) -> float:
     """The instant the hold `st` ends whatever its W / M (see above, THE HOLD NEVER REACHES THE NEXT SESSION)."""
     asof = date.fromisoformat(str(st["asof"]))
     at = float(st.get("at") or 0)
-    until = min(release_at(asof), at + max(2 * wm_need_s(), HOLD_MIN_S))
+    d_ready = float(st.get("d_ready_at") or at)
+    until = min(release_at(asof), at + max(2 * wm_need_s(), HOLD_MIN_S), d_ready + D_STALE_MAX_S)
     retry = _read_retry()
     if retry.get("asof") == st["asof"] and _retries_left(retry) > 0:
         from api.services import ffseed_intraday
@@ -3503,10 +3510,13 @@ def _held_path() -> str:
     return os.path.join(os.environ.get("DATA_DIR", "/data"), _HELD_FILE)
 
 
-def _write_held(asof: date, built: dict, published: dict, keep: Iterable[str]) -> None:
-    """Never raises (without the record the held build is simply never published: devices keep what they hold)."""
+def _write_held(asof: date, built: dict, published: dict, keep: Iterable[str], d_ready: Optional[float] = None) -> None:
+    """Never raises (without the record the held build is simply never published: devices keep what they hold).
+    `d_ready`: when its D was ready (before the first-manifest wait; default now)."""
     try:
-        st = {"asof": asof.isoformat(), "at": time.time(), "manifest": built["manifest"], "base": published["build"],
+        now = time.time()
+        st = {"asof": asof.isoformat(), "at": now, "d_ready_at": now if d_ready is None else float(d_ready),
+              "manifest": built["manifest"], "base": published["build"],
               "keep": list(keep), "basis": {sym: sorted(tfs) for sym, tfs in (built.get("basis") or {}).items()}}
         with open(_held_path() + ".tmp", "w", encoding="ascii") as f:
             json.dump(st, f, sort_keys=True, separators=(",", ":"))

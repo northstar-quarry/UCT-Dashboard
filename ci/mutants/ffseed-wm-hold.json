@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "A rebuild never publishes a manifest without the W / M the build devices hold names, and never keeps the old D into the next session nor for hours, and is published as it is (never dropped) when it ends while the old build is out; the W / M step resumes after a restart and a resumed step never sets the next build's room; the bars pre-warm yields to a seed build, never in the regular session and never by importing the seed. Each rule, broken once, must turn its rail red (PR #6493).",
+ "about": "A rebuild never publishes a manifest without the W / M the build devices hold names, and never keeps the old D into the next session nor for hours, nor more than 70 minutes after its new D is ready (the first-manifest wait included), and is published as it is (never dropped) when it ends while the old build is out; the W / M step resumes after a restart and a resumed step never sets the next build's room; the bars pre-warm yields to a seed build, never in the regular session and never by importing the seed. Each rule, broken once, must turn its rail red (PR #6493).",
  "mutants": [
   {
    "id": "WMH-1",
@@ -195,8 +195,8 @@
    "id": "WMH-22",
    "mutant": "no need cap",
    "file": "api/services/ffseed.py",
-   "from": "    until = min(release_at(asof), at + max(2 * wm_need_s(), HOLD_MIN_S))",
-   "to": "    until = release_at(asof)",
+   "from": "    until = min(release_at(asof), at + max(2 * wm_need_s(), HOLD_MIN_S), d_ready + D_STALE_MAX_S)",
+   "to": "    until = min(release_at(asof), d_ready + D_STALE_MAX_S)",
    "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h9",
    "expectRed": "test_h9_a_hold_lasts_at_most_twice_the_w_m_need_and_never_less_than_45_minutes"
   },
@@ -208,6 +208,42 @@
    "to": "        pass",
    "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h10",
    "expectRed": "test_h10_a_pending_gated_retry_keeps_its_window_and_runs_once_the_hold_is_out"
+  },
+  {
+   "id": "WMH-24",
+   "mutant": "no 70 min from D ready",
+   "file": "api/services/ffseed.py",
+   "from": ", d_ready + D_STALE_MAX_S)",
+   "to": ")",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h11_the",
+   "expectRed": "test_h11_the_hold_ends_70_minutes_after_the_d_was_ready_whatever_the_w_m_need"
+  },
+  {
+   "id": "WMH-25",
+   "mutant": "wait not capped",
+   "file": "api/services/ffseed.py",
+   "from": "    return min(cap, room, D_STALE_MAX_S), \"\"",
+   "to": "    return min(cap, room), \"\"",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h11b",
+   "expectRed": "test_h11b_the_first_manifest_wait_is_never_longer_than_70_minutes"
+  },
+  {
+   "id": "WMH-26",
+   "mutant": "D ready is the hold start",
+   "file": "api/services/ffseed.py",
+   "from": "\"d_ready_at\": now if d_ready is None else float(d_ready)",
+   "to": "\"d_ready_at\": now",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h11c",
+   "expectRed": "test_h11c_the_wait_and_the_hold_count_from_one_instant_the_d_ready"
+  },
+  {
+   "id": "WMH-27",
+   "mutant": "d_ready not passed",
+   "file": "api/services/ffseed.py",
+   "from": "_write_held(asof, built, published, keep, d_ready)",
+   "to": "_write_held(asof, built, published, keep)",
+   "rail": "python -m pytest tests/test_ffseed_wm_hold_resume.py -q -p no:cacheprovider -k h11c",
+   "expectRed": "test_h11c_the_wait_and_the_hold_count_from_one_instant_the_d_ready"
   }
  ]
 }
