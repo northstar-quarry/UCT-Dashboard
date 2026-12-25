@@ -1,0 +1,114 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-25) The script lanes' reply: what is on the chart first, then what to check; short; settings only when asked; one offer on a first build only (`reply_brief`), in the writer's rules, the reply check and the contract's rule 6; a follow-up's offer and a settings inventory taken out by the door; the formula lane unchanged; the instructions no longer than before; the kill switch restoring master exactly; an edit's run line. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "RB-1",
+   "mutant": "the kill switch does nothing",
+   "file": "api/services/reply_brief.py",
+   "from": "        return (os.environ.get(ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "        return True",
+   "rail": "python -m pytest tests/test_reply_brief.py -q -p no:cacheprovider -k \"SWITCH_OFF\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RB-2",
+   "mutant": "the script lanes keep the old rules",
+   "file": "api/services/reply_voice.py",
+   "from": "                      if reply_brief.on() else MASTER_SCRIPT_REPLY_RULES)",
+   "to": "                      if False else MASTER_SCRIPT_REPLY_RULES)",
+   "rail": "python -m pytest tests/test_reply_brief.py -q -p no:cacheprovider -k \"ON_the_script_lanes\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RB-3",
+   "mutant": "the reply check keeps its old sentences",
+   "file": "api/services/reply_brief.py",
+   "from": "        out = out.replace(old, new)",
+   "to": "        out = out",
+   "rail": "python -m pytest tests/test_reply_brief.py -q -p no:cacheprovider -k \"reply_check_says\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RB-4",
+   "mutant": "a follow-up keeps its closing offer",
+   "file": "api/services/reply_brief.py",
+   "from": "        return (said[:at].rstrip() + \" \" + said[at + len(offer):].lstrip()).strip()",
+   "to": "        return said",
+   "rail": "python -m pytest tests/test_reply_brief.py -q -p no:cacheprovider -k \"closing_offer_is_taken_out\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RB-5",
+   "mutant": "a question that asks what was meant is taken for an offer",
+   "file": "api/services/reply_brief.py",
+   "from": "        if not offer or not OFFER_FORM.match(offer.strip()):",
+   "to": "        if not offer:",
+   "rail": "python -m pytest tests/test_reply_brief.py -q -p no:cacheprovider -k \"CONTROL_what_is_not\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RB-6",
+   "mutant": "the formula lane loses its follow-up offer too",
+   "file": "api/services/reply_voice_shape.py",
+   "from": "        if lane in (\"js\", \"pine\"):                     # no closing offer on a follow-up (`reply_brief`)",
+   "to": "        if True:",
+   "rail": "python -m pytest tests/test_reply_brief.py -q -p no:cacheprovider -k \"formula_lane_keeps\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RB-7",
+   "mutant": "the shape step still adds a settings inventory to a script build",
+   "file": "api/services/reply_voice_shape.py",
+   "from": "        if first and lane is not None and not (lane in (\"js\", \"pine\") and reply_brief.on()):",
+   "to": "        if first and lane is not None:",
+   "rail": "python -m pytest tests/test_reply_brief.py -q -p no:cacheprovider -k \"no_settings_inventory\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RB-8",
+   "mutant": "the lane still adds the numbers it chose",
+   "file": "api/services/reply_voice.py",
+   "from": "    if reply_brief.on():                               # (2026-12-25) no inventory of the panel's defaults",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_reply_brief.py -q -p no:cacheprovider -k \"no_settings_inventory\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RB-9",
+   "mutant": "the contract's rule 6 is left as it was",
+   "file": "api/services/reply_brief.py",
+   "from": "    return text.replace(MASTER_CONTRACT_REPLY, CONTRACT_REPLY) if on() else text",
+   "to": "    return text",
+   "rail": "python -m pytest tests/test_reply_brief.py -q -p no:cacheprovider -k \"ON_the_script_lanes\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RB-10",
+   "mutant": "the reply check is made longer than before",
+   "file": "api/services/reply_brief.py",
+   "from": "     \"Keep the draft's closing question (one at most, last) on a first build only; take it out on a follow-up.\"),",
+   "to": "     \"Keep the draft's closing question (one at most, last) on a first build only; take it out on a follow-up. \" * 6),",
+   "rail": "python -m pytest tests/test_reply_brief.py -q -p no:cacheprovider -k \"no_longer_than_before\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RB-11",
+   "mutant": "an edit's run line still says nothing was added",
+   "file": "app/src/components/chart/builder/authoring/jsScriptAnswer.js",
+   "from": "    lines: [prior ? RUNS_EDITED : RUNS_NEW, ...cornerLine(definition.meta, said)],",
+   "to": "    lines: [RUNS_NEW, ...cornerLine(definition.meta, said)],",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/jsScriptAnswerEditLine.test.js",
+   "expectRed": "an edit"
+  },
+  {
+   "id": "RB-12",
+   "mutant": "the door's cut of a follow-up's offer is not traced",
+   "file": "api/services/reply_voice_truth.py",
+   "from": "                trace[\"js\"][\"followup_offer_cut\"] = True   # a follow-up's offer the door took out (`reply_brief`)",
+   "to": "                pass",
+   "rail": "python -m pytest tests/test_reply_brief.py -q -p no:cacheprovider -k \"route_name_and_is_traced\"",
+   "expectRed": "failed"
+  }
+ ]
+}

@@ -169,9 +169,13 @@ def truthful(result: Mapping[str, Any], message: Any, *, view: Any = None, worki
             said = reply_voice_disclose.with_disclosures(said, items)
         # ⭐⭐ (communication) the reply's shape: each thing said once, no code words, the settings named on a first build
         from api.services import reply_voice_shape
+        from api.services import reply_brief
+        offer_cut = lane == "js" and reply_brief.without_followup_offer(said, first) != said   # (2026-12-25)
         shaped = reply_voice_shape.shaped(said, message, lane=lane, built=built, first=first)
         if shaped != said:
             notes["shaped"] = True
+            if offer_cut and isinstance(trace, dict) and isinstance(trace.get("js"), dict):
+                trace["js"]["followup_offer_cut"] = True   # a follow-up's offer the door took out (`reply_brief`)
             said = shaped
         # (gallery bo5) whole sentences only: an orphaned clause, left by a cut or written so, joins the one before it
         whole = reply_voice_shape.whole_sentences(said)

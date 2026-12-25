@@ -82,7 +82,8 @@ def test_THE_CHECK_reads_the_four_parts_the_length_and_the_repeats():
 
 def test_THE_RULE_every_lane_is_asked_for_the_shape():
     from api.services import definition_conversation as conv
-    assert sh.REPLY_SHAPE_RULE in reply_voice.SCRIPT_REPLY_RULES
+    from api.services import reply_brief           # (2026-12-25) the script lanes: on the chart first (`reply_brief`)
+    assert (reply_brief.ORDER_RULE if reply_brief.on() else sh.REPLY_SHAPE_RULE) in reply_voice.SCRIPT_REPLY_RULES
     assert sh.REPLY_SHAPE_RULE in conv.system_prompt()
 
 

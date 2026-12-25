@@ -41,14 +41,20 @@ PLAIN_WORDS_RULE = (
     "Plain trader English: no function or variable names (ta.*, alertcondition, max_*_count, bar.*), no data codes "
     "(ECON:, EV-, SCR:), and no words about how UCT runs it (engine, lane, door, bench, served, bar store, hidden plot) "
     "unless the member used them.")
-EDIT_SHORT_RULE = (
+MASTER_EDIT_SHORT_RULE = (
     "For a change to an existing script, the reply says only what changed and its new value, naming any setting the "
     "change added, removed or left off, in one or two sentences (then the one offer); it does not restate the parts "
     "that stayed the same.")
 #: the reply rules of both script lanes and the reply-only call, in one string
 #: ⭐⭐ (2026-12-11, REPORT-1200 communication) ...and the SHAPE every lane's reply takes (`reply_voice_shape`)
 from api.services.reply_voice_shape import REPLY_SHAPE_RULE  # noqa: E402 -- a pure constant, no import cycle
-SCRIPT_REPLY_RULES = " ".join((READ_IT_RULE, DEFAULTS_RULE, PLAIN_WORDS_RULE, ONE_NEXT_STEP_RULE, REPLY_SHAPE_RULE))
+MASTER_SCRIPT_REPLY_RULES = " ".join((READ_IT_RULE, DEFAULTS_RULE, PLAIN_WORDS_RULE, ONE_NEXT_STEP_RULE, REPLY_SHAPE_RULE))
+#: ⭐⭐ (2026-12-25) what is on the chart first, then what to check; short; settings only when asked; one offer on a first
+#: build only (`reply_brief`; DOOR_REPLY_BRIEF=off: the rules above, exactly). The formula lane keeps its own.
+from api.services import reply_brief  # noqa: E402 -- pure constants, no import cycle
+SCRIPT_REPLY_RULES = (" ".join((reply_brief.ORDER_RULE, reply_brief.SETTINGS_RULE, PLAIN_WORDS_RULE, reply_brief.OFFER_RULE))
+                      if reply_brief.on() else MASTER_SCRIPT_REPLY_RULES)
+EDIT_SHORT_RULE = reply_brief.EDIT_RULE if reply_brief.on() else MASTER_EDIT_SHORT_RULE
 #: what a script lane's `not_built` list may hold
 NOT_BUILT_RULE = (
     "ONLY parts the member's OWN words asked for that this build leaves out (a message it cannot send, data it cannot "
@@ -581,6 +587,8 @@ def unstated_settings(source: Any, message: Any, reply: Any, lane: str = "pine",
 def settings_line(source: Any, message: Any, reply: Any, lane: str = "pine", turns: Any = None) -> str:
     """"Numbers I chose, all changeable in the indicator's settings: <title> <value>, ..." for a first build whose
     reply left them unsaid, else ""."""
+    if reply_brief.on():                               # (2026-12-25) no inventory of the panel's defaults
+        return ""
     items = unstated_settings(source, message, reply, lane, turns)
     if not items:
         return ""

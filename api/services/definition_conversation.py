@@ -16579,6 +16579,7 @@ JS_STEP_FLAGS = (
     "literal_names",                                   # (2026-12-24) `door_literal_names`
     "cluster_count_repaired", "cluster_count_said",    # (2026-12-25) `door_cluster_count`
     "blanket_settings_cut",                            # (2026-12-24) `reply_claims.blanket_settings_cut`
+    "followup_offer_cut",                              # (2026-12-25) `reply_brief`
     "alpha_mended",
     "edit_propagated", "edit_unpropagated_said",
     "title_kept",

@@ -225,8 +225,11 @@ def shaped(said: Any, message: Any, *, lane: Optional[str], built: Any, first: b
     try:
         out = without_repeats(said)
         out = plain_code_words(out, message)
-        if first and lane is not None:
+        from api.services import reply_brief           # (2026-12-25) a script reply: no settings inventory, and
+        if first and lane is not None and not (lane in ("js", "pine") and reply_brief.on()):
             out = with_settings_named(out, lane, built, message)
+        if lane in ("js", "pine"):                     # no closing offer on a follow-up (`reply_brief`)
+            out = reply_brief.without_followup_offer(out, first)
         return out
     except Exception:                                  # noqa: BLE001
         return said
