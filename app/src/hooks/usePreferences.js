@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'r
 import { resolveThemePrefs, useDeviceIsLight, SYSTEM_THEME } from '../lib/theme/systemTheme'
 import { mergeSettingsOverride } from '../components/chart/instanceShape'
 import { noteWorkspaceDocResponse, noteWorkspaceDocVersion } from '../lib/workspaceDoc'
-import { emitWorkspaceConflict, emitWorkspaceAdopt } from '../lib/workspaceConflict'
+import { emitWorkspaceConflict, emitWorkspaceAdopt, setBoardCommittedHandler } from '../lib/workspaceConflict'
 import { boardReplacedElsewhere } from '../lib/boardRebase'
 import { onPrefsUserChange, prefsUser, beginPrefsOp } from '../lib/prefsSession'
 import { takeBootPreferences } from '../lib/bootFetch'
@@ -281,6 +281,8 @@ const fetcher = url => {
         if (op.stale()) return {}
         _lastReadOk = true
         if (j && typeof j === 'object') _lastGoodAnswer = j
+        // (review-6508 #2) the server answers again: a held board's re-read goes now, not at its next backoff step
+        if (_adopting.size) { if (_adoptTimer) { clearTimeout(_adoptTimer); _adoptTimer = null } adoptReread(0) }
         if (!_baseTaken && _revBaseline !== null && j && typeof j === 'object') takeBaseValues(j)
         // (2026-11-29, the cold first open) the document's first read names the board: its first chart's bars leave now,
         // before the /charts module graph and the board's render (lib/bootChartBars.js; only the first call does anything)
@@ -391,6 +393,26 @@ const BOARD_LAYOUT_KEY = 'charts_workspace_layout'
 const BOARD_POINTER_KEY = 'charts_active_template'
 const SUPERSEDE_URL = '/api/workspace/doc/supersede'
 const _adopting = new Set()        // keys whose board was replaced elsewhere: no write until the server's copy is read
+// (review-6508 #2) what this window tried to save WHILE held: never sent, but never silently dropped either — it goes
+// to Version History once the server's copy has landed (`keepInHistory`), and `preferenceWritesOpen` counts it.
+const _adoptHeld = new Map()       // key -> latest serialized value refused by the hold
+let _adoptTimer = null             // the re-read that lifts the hold: retried with a bounded backoff until it lands
+let _adoptAttempts = 0
+let _adoptOp = null                // the member the hold is for: a re-read never runs for the next one
+// (`let`, not `const`: `__setAdoptTimingForTests` shortens them; nothing else writes them)
+let ADOPT_REREAD_BASE_MS = 1000
+let ADOPT_REREAD_CAP_MS = 30000
+// (review-6508 #1) the origin pointer THIS window last committed (a template apply, a layout opened here, its own pointer
+// write). A server pointer naming it is this window's own board, never "replaced elsewhere".
+let _ownPointer
+// (review-6508 #3, #6) the refused boards still to reach Version History, one per key, the newest winning. Sent at most
+// once per SUPERSEDE_SPACING_MS (the server refuses faster with 429 + retry_after), retried on a network failure, and
+// reported (`phase: 'kept'`) either way: kept, or could not be kept.
+const _keepPending = new Map()     // key -> { value, base, op, tries }
+let _keepTimer = null
+let _keepNextAt = 0
+let SUPERSEDE_SPACING_MS = 10000
+const KEEP_MAX_TRIES = 5
 const serOf = (v) => (v === undefined ? undefined : typeof v === 'string' ? v : JSON.stringify(v))
 function takeBaseValues(data) {
   _baseVals.clear(); _serverVals.clear()
@@ -501,7 +523,11 @@ export function whenWritesSettle(keys) {
 /** Clear every piece of module state this hook keeps (not the SWR cache: see setPreferencesUser). */
 export function resetPreferencesState() {
   _revBaseline = null; _keyRev.clear(); _conflicted.clear(); _writeChains.clear(); _lastReadOk = null
-  _baseVals.clear(); _serverVals.clear(); _baseTaken = false; _adopting.clear()
+  _baseVals.clear(); _serverVals.clear(); _baseTaken = false; _adopting.clear(); _adoptHeld.clear(); _ownPointer = undefined
+  if (_adoptTimer) clearTimeout(_adoptTimer)
+  _adoptTimer = null; _adoptAttempts = 0; _adoptOp = null
+  if (_keepTimer) clearTimeout(_keepTimer)
+  _keepTimer = null; _keepNextAt = 0; _keepPending.clear()
   _failedWrites.clear(); _inflightRead = null; _lastGoodAnswer = null
   if (_rereadTimer) clearTimeout(_rereadTimer)
   _rereadTimer = null; _rereadAttempts = 0; _rereadTotal = 0; _pendingMerges.length = 0
@@ -522,6 +548,13 @@ export function setPreferencesUser(id) {
 }
 onPrefsUserChange((id) => setPreferencesUser(id))
 if (prefsUser() !== undefined) _prefsUser = prefsUser()   // published before this module loaded
+
+/** Tests only: the adopt re-read backoff and the Version History spacing, in ms (the defaults restored by `null`). */
+export function __setAdoptTimingForTests(t) {
+  ADOPT_REREAD_BASE_MS = t?.base ?? 1000
+  ADOPT_REREAD_CAP_MS = t?.cap ?? 30000
+  SUPERSEDE_SPACING_MS = t?.spacing ?? 10000
+}
 
 /** Tests only. */
 export function __resetRevisionStateForTests() {
@@ -550,7 +583,7 @@ async function rebaseRefused(key, serialized, op) {
     const theirs = serOf(data[key])
     if (key === BOARD_LAYOUT_KEY && theirs !== undefined && boardReplacedElsewhere({
       baseLayout: _baseVals.get(key), theirsLayout: theirs,
-      basePointer: _baseVals.get(BOARD_POINTER_KEY), theirsPointer: serOf(data[BOARD_POINTER_KEY]),
+      basePointer: _baseVals.get(BOARD_POINTER_KEY), theirsPointer: serOf(data[BOARD_POINTER_KEY]), ownPointer: _ownPointer,
     })) return adoptReplacedBoard(key, serialized, v, op)
     const sendSer = theirs === undefined ? serialized : mergedSer(_baseVals.get(key), serialized, theirs)
     let w
@@ -573,6 +606,7 @@ async function rebaseRefused(key, serialized, op) {
       if (op.stale()) return { ok: true, stale: true }
       if (j && Number.isInteger(j.version)) { _keyRev.set(key, j.version); noteWorkspaceDocVersion(j.version) }
       _baseVals.set(key, serialized)
+      if (key === BOARD_POINTER_KEY) _ownPointer = serialized
       if (sendSer !== serialized) _serverVals.set(key, sendSer); else _serverVals.delete(key)
       return { ok: true, merged: sendSer !== serialized }
     }
@@ -581,28 +615,121 @@ async function rebaseRefused(key, serialized, op) {
   return null
 }
 
-// (review-6504 #10) The other window REPLACED the board: keep this window's refused one in the history (best effort: a
-// 409 there means the head moved again, and the board is adopted all the same), stop writing the key, and hand the
-// re-seed to the board (or re-read here when no board is listening). → `{ ok: false, adopted: true, kept }`.
-async function adoptReplacedBoard(key, serialized, v, op) {
+// (review-6504 #10) The other window REPLACED the board: stop writing the key, keep this window's refused board in
+// Version History, tell the board (`phase: 'pending'`), and re-read the server's copy until it lands (`adoptReread`;
+// `refreshPreferences` then lifts the hold and says `phase: 'loaded'`). → `{ ok: false, adopted: true }`.
+function adoptReplacedBoard(key, serialized, v, op) {
   _adopting.add(key)
   _localWrites.delete(key)          // this window's value is not the server's: no read may hold it over the answer
   _serverVals.delete(key)
   _failedWrites.delete(key)
   dropPendingFor(key)
-  let kept = false
-  try {
-    const w = await fetch(SUPERSEDE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key, value: serialized, base_version: v }) })
-    if (op.stale()) return { ok: false, stale: true }
-    kept = !!(w && w.ok)
-  } catch {
-    if (op.stale()) return { ok: false, stale: true }
-    kept = false
-  }
-  if (emitWorkspaceAdopt({ key, kept }) === 0) refreshPreferences()
-  return { ok: false, adopted: true, kept }
+  _adoptOp = op
+  keepInHistory(key, serialized, v, op)
+  emitWorkspaceAdopt({ key, phase: 'pending' })
+  adoptReread(0)
+  return { ok: false, adopted: true }
 }
+
+/** (review-6508 #2) The re-read that lifts an adopt hold: now, then 1 s, 2 s, 4 s … capped at 30 s, until one lands. */
+function adoptReread(delay) {
+  if (_adoptTimer || !_adopting.size || !_adoptOp) return
+  const op = _adoptOp
+  _adoptTimer = setTimeout(async () => {
+    if (op.stale()) return
+    _adoptTimer = null
+    if (!_adopting.size) return
+    const fresh = await refreshPreferences()
+    if (op.stale()) return
+    if (fresh || !_adopting.size) return
+    _adoptAttempts += 1
+    adoptReread(Math.min(ADOPT_REREAD_CAP_MS, ADOPT_REREAD_BASE_MS * 2 ** (_adoptAttempts - 1)))
+  }, Math.max(0, delay || 0))
+}
+
+/** The server's copy landed (`refreshPreferences`): the held keys are writable again, on the new revision. */
+function finishAdopt(keys, fresh, op) {
+  if (_adoptTimer) { clearTimeout(_adoptTimer); _adoptTimer = null }
+  _adoptAttempts = 0
+  for (const k of keys) {
+    _adopting.delete(k)
+    const held = _adoptHeld.get(k)
+    _adoptHeld.delete(k)
+    if (held !== undefined && held !== serOf(fresh?.[k])) keepInHistory(k, held, _revBaseline ?? 0, op)
+    emitWorkspaceAdopt({ key: k, phase: 'loaded', fresh })
+  }
+}
+
+/** Queue `value` of `key` for Version History (`POST /api/workspace/doc/supersede`); the newest per key wins. */
+function keepInHistory(key, value, base, op) {
+  const prev = _keepPending.get(key)
+  _keepPending.set(key, { value, base: Number.isInteger(base) ? base : 0, op, tries: prev ? prev.tries : 0 })
+  scheduleKeep(0)
+}
+
+function scheduleKeep(delay) {
+  if (_keepTimer || !_keepPending.size) return
+  const wait = Math.max(delay || 0, _keepNextAt - Date.now(), 0)
+  _keepTimer = setTimeout(runKeep, wait)
+}
+
+async function runKeep() {
+  _keepTimer = null
+  const first = _keepPending.entries().next()
+  if (first.done) return
+  const [key, entry] = first.value
+  if (entry.op.stale()) { _keepPending.delete(key); scheduleKeep(0); return }
+  const settle = (kept) => {
+    if (_keepPending.get(key) === entry) _keepPending.delete(key)
+    emitWorkspaceAdopt({ key, phase: 'kept', kept })
+    scheduleKeep(0)
+  }
+  let w = null
+  try {
+    w = await fetch(SUPERSEDE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key, value: entry.value, base_version: entry.base }) })
+    if (entry.op.stale()) { _keepPending.delete(key); return }
+  } catch {
+    if (entry.op.stale()) { _keepPending.delete(key); return }
+    w = null
+  }
+  if (w && w.ok) { _keepNextAt = Date.now() + SUPERSEDE_SPACING_MS; settle(true); return }
+  if (w && w.status === 429) {
+    let after = SUPERSEDE_SPACING_MS
+    try {
+      const d = (await w.json())?.detail
+      if (entry.op.stale()) { _keepPending.delete(key); return }
+      if (d && Number.isFinite(Number(d.retry_after))) after = Math.max(ADOPT_REREAD_BASE_MS, Number(d.retry_after) * 1000)
+    } catch {
+      if (entry.op.stale()) { _keepPending.delete(key); return }
+    }
+    _keepNextAt = Date.now() + after
+    scheduleKeep(after)                                  // spacing, not a failure: no try is spent
+    return
+  }
+  // a refusal that a retry cannot change (dark store 404, a bound 400, a stale-beyond-head 409): reported, not retried
+  if (w && w.status >= 400 && w.status < 500) { settle(false); return }
+  entry.tries += 1                                       // network or 5xx: a bounded retry
+  if (entry.tries >= KEEP_MAX_TRIES) { settle(false); return }
+  scheduleKeep(Math.min(ADOPT_REREAD_CAP_MS, ADOPT_REREAD_BASE_MS * 2 ** (entry.tries - 1)))
+}
+
+/** (review-6508 #1) A board change THIS window committed through `/api/workspace/doc/apply`: its values are this
+ *  window's base from now on, at the version the apply answered, so its next save never 409s against itself and the
+ *  re-read of a refusal never reads its own board as replaced elsewhere. */
+export function noteBoardCommitted(patch, version) {
+  if (!patch || typeof patch !== 'object') return
+  const v = Number.isInteger(version) ? version : null
+  for (const [k, val] of Object.entries(patch)) {
+    const ser = serOf(val)
+    _baseVals.set(k, ser)
+    _serverVals.delete(k)
+    if (v !== null) _keyRev.set(k, v)
+    if (k === BOARD_POINTER_KEY) _ownPointer = ser
+  }
+  if (v !== null) noteWorkspaceDocVersion(v)
+}
+setBoardCommittedHandler(noteBoardCommitted)
 
 // THE one POST. Runs inside the per-key queue, so the revision is read at SEND time — after this
 // tab's previous write of the key has answered — and a tab's rapid edits never refuse each other.
@@ -610,7 +737,7 @@ async function postPref(key, serialized, op = beginPrefsOp()) {
   if (op.stale()) return { ok: false, stale: true }     // made for another member: never sent
   if (_conflicted.has(key)) return { ok: false, conflict: true }
   // (review-6504 #10) made on a board that was replaced elsewhere and not yet re-read: never sent, never held over the read
-  if (_adopting.has(key)) { _localWrites.delete(key); return { ok: false, adopted: true } }
+  if (_adopting.has(key)) { _localWrites.delete(key); _adoptHeld.set(key, serialized); return { ok: false, adopted: true } }
   // Resolves (never throws) so a held write keeps the optimistic value and does NOT take the
   // throw path's re-read — the re-read is what re-arms the loop this guard exists to break.
   if (backoffHolds(key, serialized)) return { ok: false, backoff: true }
@@ -644,6 +771,7 @@ async function postPref(key, serialized, op = beginPrefsOp()) {
       if (j && Number.isInteger(j.version)) { _keyRev.set(key, j.version); noteWorkspaceDocVersion(j.version) }
     } catch { /* an answer without a version (dark store, non-board key) changes nothing */ }
     _baseVals.set(key, serialized)
+    if (key === BOARD_POINTER_KEY) _ownPointer = serialized
     if (sendSer !== serialized) _serverVals.set(key, sendSer); else _serverVals.delete(key)
     return { ok: true }
   }
@@ -675,7 +803,7 @@ let _writesOpen = 0
 let _blindWaiting = 0
 export function preferenceWritesOpen() {
   if (_writesOpen > 0 || _blindWaiting > 0) return 'a setting being saved'
-  return (_failedWrites.size || _heldWrites.size) ? 'a setting not yet saved' : null
+  return (_failedWrites.size || _heldWrites.size || _adopting.size) ? 'a setting not yet saved' : null
 }
 
 function queueWrite(key, task) {
@@ -749,6 +877,9 @@ export async function refreshPreferences({ signal } = {}) {
   // tagged as the server's with A's fields, then posted into B's account).
   const op = beginPrefsOp()
   const startSeq = _writeSeq   // ⛔ a newer local write is never undone by this answer (landRead)
+  // (review-6508 #2) only a read that BEGAN while a board was held can lift that hold: an older one may predate the
+  // other window's change
+  const heldAtStart = new Set(_adopting)
   let res
   let data
   try {
@@ -774,12 +905,13 @@ export async function refreshPreferences({ signal } = {}) {
   if (_revBaseline !== null) takeBaseValues(data)
   noteServerBase()
   // (review-6504 #10) the keys whose board this answer adopts: writable again once it has landed
-  const adopted = [..._adopting]
+  const adopted = [..._adopting].filter((k) => heldAtStart.has(k))
   const landed = landRead(data, startSeq)
   await mutateGlobal(PREFS_URL, tagServer(landed), { revalidate: false })
   if (op.stale()) return null
-  for (const k of adopted) _adopting.delete(k)
-  return resolveThemePrefs({ ...DEFAULTS, ...landed })
+  const resolved = resolveThemePrefs({ ...DEFAULTS, ...landed })
+  if (adopted.length) finishAdopt(adopted, resolved, op)
+  return resolved
 }
 
 /**

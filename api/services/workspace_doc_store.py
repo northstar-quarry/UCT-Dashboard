@@ -172,8 +172,10 @@ PLAIN_TEXT_KEYS = frozenset({"charts_theme", "charts_vol_pane_pct"})
 MAX_DOC_BYTES = 4 * 1024 * 1024
 
 #: ``superseded``: a board a window saved over a board REPLACED elsewhere (``keep_superseded``): kept in the
-#: history so the member can restore it, never put on the board.
-SOURCES = ("migration", "mirror", "write", "restore", "delete", "superseded")
+#: history so the member can restore it, never put on the board. ``adopted``: the byte-identical copy of the head
+#: appended right after it, so the board stays the one the other window chose. Unlike a ``restore`` it carries no
+#: ``restored_from``, so it pins nothing against retention (review-6508 #6).
+SOURCES = ("migration", "mirror", "write", "restore", "delete", "superseded", "adopted")
 
 #: RETENTION — owner decision (delegated). Per (user, board) a version survives if it was created
 #: in the last ``RETAIN_DAYS`` days OR is among the newest ``RETAIN_NEWEST`` versions: EITHER rule
@@ -877,28 +879,48 @@ def write_pref_checked(user_id: str, key: str, value: Optional[str], *, base_ver
     return {"appended": True, "version": new_v, "board": board_id}
 
 
-# ── A REFUSED BOARD, KEPT IN THE HISTORY (review-6504 #10) ──────────────────
+# ── A REFUSED BOARD, KEPT IN THE HISTORY (review-6504 #10, review-6508) ───────
 #
 # A window whose board was REPLACED in another window or device (a template applied, a layout opened, a version
 # restored there) holds a board the member is no longer on. Its pending save was refused (409, ``write_pref_checked``)
 # and a per-widget merge onto a different board would graft its old widgets onto the new one, so the window ADOPTS
 # the server's board instead (``app/src/lib/boardRebase.js``). What it had on screen — its last few seconds of
 # changes included — is not thrown away: this appends it as a version (``superseded``) and then a copy of the head
-# (``restore``), so the board stays exactly the board the other window chose and Version History can bring the
+# (``adopted``), so the board stays exactly the board the other window chose and Version History can bring the
 # refused one back.
 #
-# ⛔ Compare-and-set on the head the window just re-read: if anything moved since, nothing is written (409; the
-# window has already adopted, and only the history entry is skipped). A value the head already holds is no entry.
-# ``user_preferences`` already holds the head (the copy is byte-identical), so there is nothing to write back.
+# ⭐ ON WHATEVER THE HEAD IS NOW (review-6508 #3). The other window may save again between this window's re-read and
+# this call (the desktop app writes the board on every symbol switch); a strict head check lost the refused board with
+# no history row in exactly the busy case this exists for. The append never changes the board's values, and the head is
+# read inside ``BEGIN IMMEDIATE``, so there is nothing a stale base could overwrite. A base AHEAD of the head is still
+# refused (a client that names a version that never existed).
+# ⛔ RATE-LIMITED per member and board (review-6508 #6): at most one ``superseded`` row per ``SUPERSEDE_MIN_INTERVAL_S``,
+# read from the store itself (every process sees it), else ``SupersedeTooSoon`` (429 + retry_after; the client waits).
+# A value the head already holds is no entry. ``user_preferences`` already holds the head (the copy is byte-identical),
+# so there is nothing to write back.
+SUPERSEDE_MIN_INTERVAL_S = 10
+#: How many of the newest ``superseded`` rows the history list adds beyond its window (``history(..., kept=True)``):
+#: a busy board can push the entry out of the newest 50 within minutes, and the member was told it is in the history.
+KEPT_IN_LIST = 10
+
+
+class SupersedeTooSoon(Exception):
+    """Another refused board was kept for this member less than ``SUPERSEDE_MIN_INTERVAL_S`` ago. Nothing written."""
+
+    def __init__(self, retry_after: int):
+        super().__init__(f"retry after {retry_after}s")
+        self.retry_after = int(retry_after)
+
 
 def keep_superseded(user_id: str, key: str, value: Optional[str], *, base_version: int) -> dict:
     """Keep ``value`` of board key ``key`` in the history without changing the board → ``{"kept", "version",
-    "kept_version"?}``; ``VersionConflict`` when the head is no longer ``base_version``."""
+    "kept_version"?}``. ``VersionConflict`` only for a base AHEAD of the head; ``SupersedeTooSoon`` when rate-limited."""
     board_id = board_for_key(key)
     if board_id is None:
         raise ValueError(f"{key!r} is not a board key")
     validate_doc({"schema_version": SCHEMA_VERSION, "board": board_id, "prefs": {key: value}}, board_id)
     base = int(base_version)
+    now = int(_clock())
     with _WRITE_LOCK, contextlib.closing(_connect()) as c:
         c.execute("BEGIN IMMEDIATE")
         try:
@@ -907,18 +929,23 @@ def keep_superseded(user_id: str, key: str, value: Optional[str], *, base_versio
             if hr is None or hr["tombstone"]:
                 c.execute("ROLLBACK")
                 return {"kept": False, "version": head_v}
-            if base != head_v:
+            if base < 0 or base > head_v:
                 raise VersionConflict(base, head_v)
             head_doc = validate_doc(json.loads(hr["doc_json"]), board_id)
             cur = prefs_from_doc(head_doc)
             if key in cur and cur[key] == value:
                 c.execute("ROLLBACK")
                 return {"kept": False, "version": head_v}
+            last = c.execute(
+                "SELECT MAX(created_at) FROM workspace_doc_versions WHERE user_id=? AND board_id=? AND source=?",
+                (user_id, board_id, "superseded")).fetchone()[0]
+            if last is not None and now - int(last) < SUPERSEDE_MIN_INTERVAL_S:
+                raise SupersedeTooSoon(SUPERSEDE_MIN_INTERVAL_S - (now - int(last)))
             kept = {"schema_version": SCHEMA_VERSION, "board": board_id, "prefs": {**cur, key: value}}
             validate_doc(kept, board_id)
             _append(c, user_id, board_id, head_v + 1, doc=kept, source="superseded")
             _record_failures(c, user_id, board_id, head_v + 1, {key: value})
-            _append(c, user_id, board_id, head_v + 2, doc=head_doc, source="restore", restored_from=head_v)
+            _append(c, user_id, board_id, head_v + 2, doc=head_doc, source="adopted")
             c.execute("COMMIT")
         except BaseException:
             if c.in_transaction:
@@ -927,6 +954,15 @@ def keep_superseded(user_id: str, key: str, value: Optional[str], *, base_versio
     if _prune_due(head_v + 1) or _prune_due(head_v + 2):
         _schedule_prune(user_id, board_id)
     return {"kept": True, "version": head_v + 2, "kept_version": head_v + 1}
+
+
+def kept_versions(user_id: str, board_id: str = BOARD_CHARTS, limit: int = KEPT_IN_LIST) -> list[dict]:
+    """The newest ``superseded`` versions (no document bodies), newest first."""
+    with contextlib.closing(_connect()) as c:
+        rows = c.execute(
+            "SELECT * FROM workspace_doc_versions WHERE user_id=? AND board_id=? AND source=?"
+            " ORDER BY version DESC LIMIT ?", (user_id, board_id, "superseded", int(limit))).fetchall()
+    return [_row(r, with_doc=False) for r in rows]
 
 
 def _write_checked_txn(c, user_id: str, board_id: str, key: str, value, base: int):

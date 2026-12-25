@@ -17,7 +17,20 @@
 //   · the board's origin changed — `charts_active_template` names a different layout id than the one this window
 //     started from. Every board replacement writes it in the same one-write patch as the board (ChartsWorkspace
 //     `commitBoard`). Widget ids alone cannot say it: built-in layouts reuse fixed ids (`w-chart`, `uctd-chart`).
-//   · no widget survives — the two boards share no widget id (a board rebuilt under the same pointer).
+//   · no widget survives — the two boards share no widget id (a board rebuilt under the same pointer). Not when either
+//     board is EMPTY (review-6508 #4): a blank New Layout board another window added to, or a board another window
+//     emptied, is an edit of the same board.
+//
+// NEVER REPLACED (review-6508 #1): a server pointer naming the board THIS window committed last (`ownPointer`) is this
+// window's own board — its own template apply, read back before its own re-read had landed.
+//
+// ⚠️ KNOWN, ACCEPTED (both recoverable, neither loses data):
+//   · "Save as" in another window moves the pointer without changing the board. If that window ALSO edited the board
+//     before this window's save, the refusal reads as a replacement: this window's change goes to Version History and
+//     the board shows the other window's (the member is told). A per-apply nonce would tell the two apart, at the cost
+//     of a new field in every board write; not worth it for this race.
+//   · Re-applying the SAME layout (UCT Default while on it, re-opening the open layout: same pointer, same fixed ids)
+//     reads as an edit and merges per widget, as before this module.
 //
 // PURE: strings in, a boolean out; anything it cannot read is "not replaced", which keeps the existing merge path.
 
@@ -47,14 +60,16 @@ function widgetIds(ser) {
  * True when the board the server holds (`theirs*`) replaced the board this window started from (`base*`), rather
  * than editing it. All arguments are serialized preference values (`undefined` = this window/the server has none).
  */
-export function boardReplacedElsewhere({ baseLayout, theirsLayout, basePointer, theirsPointer }) {
+export function boardReplacedElsewhere({ baseLayout, theirsLayout, basePointer, theirsPointer, ownPointer }) {
   const b = widgetIds(baseLayout)
   const t = widgetIds(theirsLayout)
   if (!b || !t) return false                       // unreadable: the merge path decides, as before
   const bo = originId(basePointer)
   const to = originId(theirsPointer)
+  const own = originId(ownPointer)
+  if (own !== undefined && own !== null && to === own) return false   // this window's own board
   if (bo !== undefined && to !== undefined && bo !== to) return true
-  if (b.size === 0 && t.size === 0) return false
+  if (b.size === 0 || t.size === 0) return false
   for (const id of b) if (t.has(id)) return false
   return true
 }

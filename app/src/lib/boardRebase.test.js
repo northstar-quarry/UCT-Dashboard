@@ -36,6 +36,23 @@ describe('boardReplacedElsewhere', () => {
     expect(ask({ baseLayout: board(), theirsLayout: board() })).toBe(false)
   })
 
+  it('(review-6508 #4) an EMPTY board on either side, same pointer, is an edit (added to a blank board / emptied)', () => {
+    expect(ask({ baseLayout: board(), theirsLayout: board('b1') })).toBe(false)
+    expect(ask({ baseLayout: board('a1', 'a2'), theirsLayout: board() })).toBe(false)
+  })
+
+  it('...while an empty board under a NEW pointer is still a replacement (New Layout opened elsewhere)', () => {
+    expect(ask({ baseLayout: board('a1'), theirsLayout: board(), theirsPointer: 'null' })).toBe(true)
+  })
+
+  it('(review-6508 #1) a server pointer naming THIS window\'s own last pointer is its own board, never replaced', () => {
+    expect(ask({ baseLayout: board('w-chart'), theirsLayout: board('t1'), theirsPointer: ptr(2), ownPointer: ptr(2) })).toBe(false)
+    // ...and it decides only for that pointer: another one is still a replacement
+    expect(ask({ baseLayout: board('w-chart'), theirsLayout: board('t1'), theirsPointer: ptr(3), ownPointer: ptr(2) })).toBe(true)
+    // an own pointer of "no layout" decides nothing (New Layout here, New Layout elsewhere)
+    expect(ask({ baseLayout: board('a'), theirsLayout: board('b'), basePointer: 'null', theirsPointer: 'null', ownPointer: 'null' })).toBe(true)
+  })
+
   it('anything unreadable keeps the existing merge path', () => {
     expect(ask({ baseLayout: '{not json', theirsLayout: board('t1'), theirsPointer: ptr(2) })).toBe(false)
     expect(ask({ baseLayout: board('a'), theirsLayout: undefined, theirsPointer: ptr(2) })).toBe(false)

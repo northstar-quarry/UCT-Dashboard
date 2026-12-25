@@ -1,4 +1,4 @@
-// review-6504 #10 through the REAL workspace: a board replaced in another window is ADOPTED on screen.
+// review-6504 #10 / review-6508 through the REAL workspace: a board replaced in another window is ADOPTED on screen.
 // Same mock shape as VersionHistory.workspace.test.jsx (heavy children stubbed, prefs hook controlled); the event
 // module (lib/workspaceConflict) is real.
 import { render, screen, act } from '@testing-library/react'
@@ -65,55 +65,76 @@ beforeEach(() => {
 })
 afterEach(() => { vi.useRealTimers() })
 
-// review-6504 #10: usePreferences refused to re-apply this window's pending save onto a board another window REPLACED
-// (adoptReplacedBoard). The workspace then shows the server's board, re-read and re-seeded like a version restore.
+// review-6504 #10 / review-6508: usePreferences refused to re-apply this window's pending save onto a board another
+// window REPLACED (adoptReplacedBoard) and reports three phases: pending (held), loaded (the server copy), kept.
+const KEY = 'charts_workspace_layout'
+const pending = () => emitWorkspaceAdopt({ key: KEY, phase: 'pending' })
+const loaded = (fresh) => emitWorkspaceAdopt({ key: KEY, phase: 'loaded', fresh })
+const kept = (k) => emitWorkspaceAdopt({ key: KEY, phase: 'kept', kept: k })
+const notice = () => screen.getByTestId('workspace-notice').textContent
+
 describe('a board replaced in another window is adopted on screen', () => {
-  test('the board re-seeds from the server copy, the member is told where their change went, and nothing is written', async () => {
+  test('pending: the member is told nothing here is saved until the board loads; loaded: re-seeded; kept: where the change went', async () => {
     mockPrefs = { charts_workspace_layout: CHART_BOARD }
-    refreshPreferences.mockResolvedValue({ charts_workspace_layout: SCANNER_BOARD, charts_active_template: '{"id":2,"name":"L2"}' })
     renderWS()
     expect(screen.getByTestId('body-chart')).toBeInTheDocument()
     let listeners
-    await act(async () => { listeners = emitWorkspaceAdopt({ key: 'charts_workspace_layout', kept: true }) })
-    await flush()
+    await act(async () => { listeners = pending() })
     expect(listeners).toBe(1)                                     // the workspace listens (and only once)
-    expect(refreshPreferences).toHaveBeenCalledTimes(1)
+    expect(notice()).toMatch(/changes made here are not saved until it has loaded/)
+    expect(screen.getByTestId('body-chart')).toBeInTheDocument()  // nothing re-seeded yet
+    await act(async () => { loaded({ charts_workspace_layout: SCANNER_BOARD, charts_active_template: '{"id":2,"name":"L2"}' }) })
+    await flush()
     expect(screen.getByTestId('body-scanner')).toBeInTheDocument()
     expect(screen.queryByTestId('body-chart')).toBeNull()
-    expect(screen.getByTestId('workspace-notice').textContent).toBe(
-      'Your board was changed in another window or device, so this window now shows that board. Your last change here is kept in Version History.')
+    expect(notice()).toBe('Your board was changed in another window or device, so this window now shows that board. Your last change here is being kept in Version History.')
+    await act(async () => { kept(true) })
+    expect(notice()).toBe('Your board was changed in another window or device, so this window now shows that board. Your last change here is kept in Version History.')
+    expect(refreshPreferences).not.toHaveBeenCalled()             // the hook re-reads; the board only re-seeds
     expect(layoutWrites()).toEqual([])
   })
 
-  test('a pending autosave of the old board is cancelled: it never fires after the adopt', async () => {
-    vi.useFakeTimers()
+  test('a board that could not be kept says so, in words', async () => {
     mockPrefs = { charts_workspace_layout: CHART_BOARD }
-    refreshPreferences.mockResolvedValue({ charts_workspace_layout: SCANNER_BOARD })
     renderWS()
-    act(() => { screen.getByTestId('rgl-fire-change').click() })   // a change: its save is pending (500 ms)
-    await act(async () => { emitWorkspaceAdopt({ key: 'charts_workspace_layout', kept: false }) })
-    await flush()
-    act(() => { vi.advanceTimersByTime(5000) })
-    expect(layoutWrites().map(([, v]) => JSON.parse(v).widgets.map((w) => w.id))).not.toContainEqual(['c1'])
-    expect(screen.getByTestId('body-scanner')).toBeInTheDocument()
-    expect(screen.getByTestId('workspace-notice').textContent).toBe(
-      'Your board was changed in another window or device, so this window now shows that board.')
+    await act(async () => { pending(); kept(false) })
+    await act(async () => { loaded({ charts_workspace_layout: SCANNER_BOARD }) })
+    expect(notice()).toMatch(/could not be kept in Version History\.$/)
   })
 
-  test('a failed re-read keeps the board and says to reload', async () => {
+  test('a pending autosave of the old board is cancelled at "pending": it never fires', async () => {
+    vi.useFakeTimers()
     mockPrefs = { charts_workspace_layout: CHART_BOARD }
-    refreshPreferences.mockResolvedValue(null)
     renderWS()
-    await act(async () => { emitWorkspaceAdopt({ key: 'charts_workspace_layout', kept: true }) })
-    await flush()
+    act(() => { screen.getByTestId('rgl-fire-change').click() })   // a change: its save is pending (500 ms)
+    await act(async () => { pending() })
+    act(() => { vi.advanceTimersByTime(5000) })
+    expect(layoutWrites()).toEqual([])
+  })
+
+  test('(review-6508 #5) the server board\'s Watchlist columns come with it, as a restore puts them back', async () => {
+    localStorage.setItem('uct.watchlist.cols', JSON.stringify({ order: ['old'] }))
+    mockPrefs = { charts_workspace_layout: CHART_BOARD }
+    renderWS()
+    await act(async () => { pending(); loaded({ charts_workspace_layout: SCANNER_BOARD, watchlist_columns: JSON.stringify({ order: ['sym', 'chg'] }) }) })
+    expect(JSON.parse(localStorage.getItem('uct.watchlist.cols'))).toEqual({ order: ['sym', 'chg'] })
+    localStorage.removeItem('uct.watchlist.cols')
+  })
+
+  test('⛔ CONTROL: another key, or an event without the fresh copy, re-seeds nothing', async () => {
+    mockPrefs = { charts_workspace_layout: CHART_BOARD }
+    renderWS()
+    await act(async () => {
+      emitWorkspaceAdopt({ key: 'chart_settings', phase: 'loaded', fresh: { charts_workspace_layout: SCANNER_BOARD } })
+      emitWorkspaceAdopt({ key: KEY, phase: 'loaded' })
+    })
     expect(screen.getByTestId('body-chart')).toBeInTheDocument()
-    expect(screen.getByTestId('workspace-notice').textContent).toMatch(/could not load it\. Reload/)
   })
 
   test('⛔ CONTROL: unmounted, the workspace no longer listens', () => {
     mockPrefs = { charts_workspace_layout: CHART_BOARD }
     const { unmount } = renderWS()
     unmount()
-    expect(emitWorkspaceAdopt({ key: 'charts_workspace_layout', kept: true })).toBe(0)
+    expect(pending()).toBe(0)
   })
 })

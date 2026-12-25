@@ -51,5 +51,14 @@ export function emitWorkspaceAdopt(event) {
   return n
 }
 
+// (review-6508 #1) "this window committed a board change through /api/workspace/doc/apply": `usePreferences` takes the
+// applied values as its base at once (it registers the handler as it loads). Here, not in that hook, so the Charts board
+// can call it without depending on the hook's mocks in tests (a page without the hook loaded: a no-op).
+let boardCommittedHandler = null
+export function setBoardCommittedHandler(fn) { boardCommittedHandler = typeof fn === 'function' ? fn : null }
+export function noteBoardCommitted(patch, version) {
+  try { if (boardCommittedHandler) boardCommittedHandler(patch, version) } catch { /* never breaks the board change */ }
+}
+
 /** Tests only. */
 export function __resetWorkspaceConflictsForTests() { conflicted.clear() }

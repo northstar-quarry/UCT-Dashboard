@@ -13,8 +13,9 @@ is ONE document write first, then the same values into ``user_preferences`` unde
     ONE version, compare-and-set on the head the client read. A 409 changes nothing.
 
 SUPERSEDE writes the document only, and never changes the board: a window whose pending save was refused because
-another window REPLACED the board keeps its board in the history (a ``superseded`` version, then a copy of the head),
-so Version History can bring it back (review-6504 #10). ``user_preferences`` is untouched: the head is unchanged.
+another window REPLACED the board keeps its board in the history (a ``superseded`` version, then an ``adopted`` copy
+of the head), so Version History can bring it back (review-6504 #10). ``user_preferences`` is untouched: the head is
+unchanged. Rate-limited per member (429); ``GET /versions?kept=1`` keeps the kept entries listed (review-6508).
 
 Each of those versions carries a ``pending`` row in the write-back ledger from the instant it is
 appended, and a ``done`` row once every ``user_preferences`` write succeeded — so a crash in
@@ -122,9 +123,16 @@ def read_doc(board: str = Query(wds.BOARD_CHARTS), user: dict = Depends(get_curr
 
 @router.get("/versions", dependencies=[Depends(_armed)])
 def list_versions(board: str = Query(wds.BOARD_CHARTS), limit: int = Query(50, ge=1, le=500),
-                  user: dict = Depends(get_current_user)):
+                  kept: bool = Query(False), user: dict = Depends(get_current_user)):
+    """Newest first. ``kept=1`` (review-6508 #6) also lists the newest boards kept from another window (``superseded``)
+    that fall outside the window, so the entry a member was told about stays findable on a busy board."""
     board = _board(board)
-    return {"board": board, "versions": wds.history(user["id"], board, limit)}
+    versions = wds.history(user["id"], board, limit)
+    if kept:
+        seen = {v["version"] for v in versions}
+        extra = [v for v in wds.kept_versions(user["id"], board) if v["version"] not in seen]
+        versions = sorted(versions + extra, key=lambda v: v["version"], reverse=True)
+    return {"board": board, "versions": versions}
 
 
 @router.get("/versions/{version}", dependencies=[Depends(_armed)])
@@ -217,8 +225,9 @@ def supersede(req: SupersedeRequest, user: dict = Depends(get_current_user)):
     """Keep a board a window could not save (its board was replaced in another window) in the HISTORY only.
 
     The board itself is not changed: the version after the kept one is a copy of the head
-    (``workspace_doc_store.keep_superseded``). Compare-and-set on ``base_version``: a stale base is 409 and nothing is
-    written. The same per-key schema and board-size bound as every other board write."""
+    (``workspace_doc_store.keep_superseded``), appended on whatever the head is now; a ``base_version`` AHEAD of the
+    head is 409. At most one per member per ``SUPERSEDE_MIN_INTERVAL_S``: faster is 429 with ``retry_after``. The same
+    per-key schema and board-size bound as every other board write."""
     from api.routers.auth import _validate_preference, enforce_board_bound
 
     if wds.board_for_key(req.key) is None:
@@ -229,6 +238,9 @@ def supersede(req: SupersedeRequest, user: dict = Depends(get_current_user)):
         res = wds.keep_superseded(user["id"], req.key, req.value, base_version=req.base_version)
     except wds.VersionConflict as exc:
         raise _conflict(exc)
+    except wds.SupersedeTooSoon as exc:
+        raise HTTPException(status_code=429, detail={"error": "too_soon", "retry_after": exc.retry_after},
+                            headers={"Retry-After": str(exc.retry_after)})
     except wds.InvalidDocument as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"board": wds.board_for_key(req.key), **res}

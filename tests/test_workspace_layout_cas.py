@@ -128,7 +128,7 @@ def test_a_template_applied_in_B_is_not_reverted_by_As_pending_autosave_and_As_b
     assert prefs[LAYOUT] == template and json.loads(prefs[ACTIVE])["id"] == 2 and rev == head + 2
     hist = {v["version"]: v for v in _history(a)}
     assert hist[head + 1]["source"] == "superseded"
-    assert hist[head + 2]["source"] == "restore" and hist[head + 2]["restored_from"] == head
+    assert hist[head + 2]["source"] == "adopted" and hist[head + 2]["restored_from"] is None   # pins nothing
     kept_doc = a.get(f"/api/workspace/doc/versions/{head + 1}").json()["doc"]
     assert kept_doc["prefs"][LAYOUT] == stale                                  # A's change is recoverable
     assert hist[head + 2]["content_sha256"] == hist[head]["content_sha256"]    # the head is B's board, byte for byte
@@ -210,17 +210,91 @@ def test_a_single_tab_saving_rapidly_never_conflicts_and_never_grows_a_supersede
 
 
 # ═══ the supersede route's own refusals ═══════════════════════════════════════
-def test_supersede_on_a_stale_base_is_409_and_writes_nothing(armed):
+def test_R3_the_other_window_saving_again_before_the_supersede_still_keeps_the_refused_board(armed):
+    """review-6508 #3: the head moved between this window's re-read and its supersede (the desktop app writes the board
+    on every symbol switch). The refused board is kept all the same, on the head as it is NOW."""
+    user = _member()
+    a, b = _client(user), _client(user)
+    _setup(user, **{LAYOUT: board("w1"), ACTIVE: pointer(1)})
+    _, rev_a = _read(a)
+    v_b = _apply_template(b, {LAYOUT: board("t1"), ACTIVE: pointer(2)})
+    stale = board("w1", tf="W")
+    assert _save(a, LAYOUT, stale, rev_a).status_code == 409
+    _, reread = _read(a)
+    assert _save(b, LAYOUT, board("t1", tf="60"), v_b).status_code == 200      # B again, before A's supersede
+    r = _supersede(a, stale, reread)
+    assert r.status_code == 200 and r.json()["kept"] is True, r.text
+    kept = a.get(f"/api/workspace/doc/versions/{r.json()['kept_version']}").json()["doc"]["prefs"]
+    assert kept[LAYOUT] == stale and kept[ACTIVE] == pointer(2)
+    assert auth_service.get_user_preferences(user["id"])[LAYOUT] == board("t1", tf="60")   # B's newest board stands
+    prefs, _ = _read(a)
+    assert prefs[LAYOUT] == board("t1", tf="60")
+
+
+def test_supersede_naming_a_version_AHEAD_of_the_head_is_409_and_writes_nothing(armed):
     user = _member()
     c = _client(user)
     _setup(user, **{LAYOUT: board("w1")})
     _, rev = _read(c)
-    assert _save(c, LAYOUT, board("w2"), rev).status_code == 200
     before = _history(c)
-    r = _supersede(c, board("w9"), rev)
+    r = _supersede(c, board("w9"), rev + 5)
     assert r.status_code == 409 and r.json()["detail"]["error"] == "version_conflict"
     assert _history(c) == before
-    assert auth_service.get_user_preferences(user["id"])[LAYOUT] == board("w2")
+
+
+def test_supersede_is_rate_limited_per_member_and_says_when_to_retry(armed, monkeypatch):
+    user = _member()
+    c = _client(user)
+    _setup(user, **{LAYOUT: board("w1")})
+    now = [1_800_000_000]
+    monkeypatch.setattr(wds, "_clock", lambda: now[0])
+    _, rev = _read(c)
+    assert _supersede(c, board("w2"), rev).json()["kept"] is True
+    n = len(_history(c))
+    now[0] += wds.SUPERSEDE_MIN_INTERVAL_S - 3
+    r = _supersede(c, board("w3"), rev)
+    assert r.status_code == 429
+    assert r.json()["detail"] == {"error": "too_soon", "retry_after": 3} and r.headers["Retry-After"] == "3"
+    assert len(_history(c)) == n                                                   # nothing written
+    now[0] += 3
+    assert _supersede(c, board("w3"), rev).json()["kept"] is True
+    other = _member()                                                              # another member is not held by it
+    co = _client(other)
+    _setup(other, **{LAYOUT: board("o1")})
+    _, rev_o = _read(co)
+    assert _supersede(co, board("o2"), rev_o).json()["kept"] is True
+
+
+def test_the_head_copy_pins_nothing_against_retention(armed):
+    """review-6508 #6: an automatic door must not pin an old version forever (a restore's `restored_from` does)."""
+    import contextlib
+    user = _member()
+    c = _client(user)
+    _setup(user, **{LAYOUT: board("w1")})
+    _, rev = _read(c)
+    r = _supersede(c, board("w2"), rev).json()
+    with contextlib.closing(wds._connect()) as conn:
+        protected = wds._protected_versions(conn, user["id"], wds.BOARD_CHARTS, r["version"])
+    assert rev not in protected and r["kept_version"] not in protected
+
+
+def test_the_kept_entry_stays_listed_after_the_newest_50_move_past_it(armed):
+    user = _member()
+    c = _client(user)
+    _setup(user, **{LAYOUT: board("w1")})
+    _, rev = _read(c)
+    kept_v = _supersede(c, board("w-kept"), rev).json()["kept_version"]
+    _, rev = _read(c)
+    for i in range(55):                                                            # a busy board: one version per save
+        r = _save(c, LAYOUT, board("w1", tf=f"x{i}"), rev)
+        assert r.status_code == 200
+        rev = r.json()["version"]
+    plain = [v["version"] for v in c.get("/api/workspace/doc/versions?limit=50").json()["versions"]]
+    listed = c.get("/api/workspace/doc/versions?limit=50&kept=1").json()["versions"]
+    assert kept_v not in plain
+    assert kept_v in [v["version"] for v in listed]
+    assert [v["version"] for v in listed] == sorted((v["version"] for v in listed), reverse=True)
+    assert listed[0]["version"] == rev                                              # the head still comes first
 
 
 def test_supersede_of_the_value_the_head_already_holds_keeps_nothing(armed):
@@ -289,7 +363,7 @@ def test_the_store_function_is_atomic_and_append_only(armed):
 
     def boom(c, uid, bid, version, **kw):
         calls.append(kw["source"])
-        if kw["source"] == "restore":
+        if kw["source"] == "adopted":
             raise RuntimeError("disk full")
         return real(c, uid, bid, version, **kw)
 
@@ -297,5 +371,5 @@ def test_the_store_function_is_atomic_and_append_only(armed):
     with um.patch.object(wds, "_append", boom):
         with pytest.raises(RuntimeError):
             wds.keep_superseded(user["id"], LAYOUT, board("w9"), base_version=1)
-    assert calls == ["superseded", "restore"]
+    assert calls == ["superseded", "adopted"]
     assert [v["version"] for v in wds.history(user["id"])] == [1]
