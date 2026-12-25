@@ -87,3 +87,18 @@ def test_an_edit_reply_names_the_settings_it_changed():
 def test_a_trailing_stop_never_loosens_between_restarts():
     assert "Between restarts a TRAILING stop never loosens" in rules.STOP_RESTART_RULE
     assert "RE-SEEDED ON IT" in rules.STOP_RESTART_RULE
+
+
+def test_a_default_shows_the_asked_output_in_every_lane():
+    """(2026-12-24) A sizing build whose equity and risk start at 0 reads 0 shares on first view, and a stop taken from an
+    earlier bar's low sits above a falling price: the default rule says a default shows the output working, in every
+    lane (the formula lane's builds included), for account size and risk percent only (a position's own entry or shares
+    is still the member's to fill, `door_selfcheck_slots.empty_settings`)."""
+    said = ("A DEFAULT SHOWS THE ASKED OUTPUT on the newest bar of an ordinary chart: account size and risk percent "
+            "start at a sample (100,000 and 1%), never 0; a stop that can sit on the wrong side of price")
+    assert said in rules.DEFAULT_FIRST_RULE
+    assert "use one always valid (today's low for a long) and say so." in rules.DEFAULT_FIRST_RULE
+    for lane in ("script", "js", "formula"):
+        assert said in rules.text(lane), lane
+    assert said in rules.js_core_text()
+    assert not re.search(r"\b(?:entry|shares|position)\b", rules.DEFAULT_FIRST_RULE.split("A DEFAULT SHOWS", 1)[1])
