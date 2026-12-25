@@ -5,7 +5,9 @@
  * missing, renders the Trader Profile editor at the bottom.
  */
 
-import { useState } from 'react'
+import { useContext, useState } from 'react'
+import { dateWord } from '../../../lib/journal-2-0'
+import { BoardPartContext } from '../lib/tabHotkey'
 import bannerStyles from '../components/AlertBanner.module.css'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import useJ2Accounts from '../hooks/useJ2Accounts'
@@ -26,28 +28,12 @@ import useCompassOverview from '../hooks/useCompassOverview'
 import CompassOverview from '../components/CompassOverview'
 import UIcon from '../../../components/ui/UIcon'
 import UnlimitedBadge from '../components/UnlimitedBadge'
-
-function mostRecentClosedMondayISO() {
-  const now = new Date()
-  // JS getDay(): 0=Sun..6=Sat. Convert to Mon=0..Sun=6 for math.
-  const md = (now.getDay() + 6) % 7
-  // If today is Sat (md=5) or Sun (md=6), this week's Fri has closed.
-  // If today is Mon-Fri (md=0..4), the prior week's Fri has closed.
-  const daysBackToFriday = md >= 5 ? md - 4 : md + 3
-  const friday = new Date(now)
-  friday.setDate(now.getDate() - daysBackToFriday)
-  const monday = new Date(friday)
-  monday.setDate(friday.getDate() - 4)
-  return monday.toISOString().slice(0, 10)
-}
-
-function todayISO() {
-  return new Date().toISOString().slice(0, 10)
-}
+import { lastClosedWeek } from '../lib/coachWeek'
+import { todayET } from '../lib/calendar'
 
 export default function CompassTab() {
   const { accountId } = useJ2SelectedAccount()
-  // accountId === null → "All Accounts" selected → unified coaching identity.
+  // accountId === null → "All accounts" selected → unified coaching identity.
   const isUnified = accountId === null
   const { accounts } = useJ2Accounts()
   const inScope = (accounts || []).filter((a) => a.compassEnabled !== false)
@@ -68,7 +54,7 @@ export default function CompassTab() {
   // P5-B: when the user opens this tab post-close on a day with a recap,
   // and proactive_speak is ON, read today's EOD recap aloud. Once.
   const todaysEodRecap = (eodRecaps || []).find(
-    (r) => r?.day_or_week === todayISO() || r?.day === todayISO(),
+    (r) => r?.day_or_week === todayET() || r?.day === todayET(),
   )
   useHandsFreeEodRecap({ accountId, todaysEodRecap })
 
@@ -82,6 +68,11 @@ export default function CompassTab() {
   // compassEnabled flag isn't meaningful — the backend gates unified access
   // via the per-user unified toggle instead.
   const compassEnabled = isUnified || settings?.compassEnabled !== false
+  // Inside a board widget its card has the name, and gold marks only what is chosen: headings are quiet, buttons soft.
+  const onBoard = useContext(BoardPartContext)
+  const heading = onBoard
+    ? { fontSize: 13, fontWeight: 600, color: 'var(--text-muted)', margin: '0 0 8px' }
+    : { fontSize: 16, color: 'var(--text-bright)', marginBottom: 8 }
   if (!compassEnabled) {
     return (
       <div style={{ padding: 24, color: 'var(--text-muted)' }}>
@@ -94,7 +85,7 @@ export default function CompassTab() {
     )
   }
 
-  const expectedWeek = mostRecentClosedMondayISO()
+  const expectedWeek = lastClosedWeek(todayET())
   const haveCurrent = reviews.some((r) => (r.week_start || r.metadata?.week_start) === expectedWeek)
 
   const onGenerate = async (weekStart) => {
@@ -142,13 +133,13 @@ export default function CompassTab() {
   }
 
   return (
-    <div style={{ padding: '16px 20px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 8 }}>
+    <div style={{ padding: onBoard ? 0 : '16px 20px' }}>
+      {!onBoard && <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 8 }}>
         <h1 style={{ fontSize: 22, margin: 0 }}>
           <UIcon name="compass" size={20} style={{ verticalAlign: '-3px', marginRight: 6 }} />Compass{isUnified ? ' — Portfolio' : ''}
         </h1>
         <UnlimitedBadge />
-      </div>
+      </div>}
       <p style={{ color: 'var(--text-muted)', fontSize: 13, marginTop: 0 }}>
         {isUnified
           ? 'Coaching across every account where Compass is enabled.'
@@ -160,7 +151,7 @@ export default function CompassTab() {
         </p>
       )}
 
-      <CompassOverview overview={overview} />
+      <CompassOverview overview={overview} quiet={onBoard} />
 
       <InterventionBanner
         interventions={interventions}
@@ -170,14 +161,14 @@ export default function CompassTab() {
       {profileSuggestions.length > 0 && (
         <div style={{
           margin: '8px 0', padding: '10px 14px',
-          background: 'rgba(201,168,76,0.08)',
-          border: '1px solid rgba(201,168,76,0.5)',
+          background: 'var(--bg-elevated)',
+          border: '1px solid var(--border)',
           borderRadius: 6,
           display: 'flex', justifyContent: 'space-between', alignItems: 'center',
           gap: 10,
         }}>
           <div style={{ fontSize: 12 }}>
-            <strong style={{ color: 'var(--ut-gold, #c9a84c)' }}><UIcon name="compass" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compass wants to refine its understanding of you.</strong>
+            <strong style={{ color: 'var(--text-bright)' }}><UIcon name="compass" size={13} gold={!onBoard} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compass wants to refine its understanding of you.</strong>
             <div style={{ color: 'var(--text-muted)', marginTop: 2 }}>
               {profileSuggestions.length} pending suggestion{profileSuggestions.length === 1 ? '' : 's'} from your recent feedback. Start a chat to walk through them.
             </div>
@@ -194,7 +185,9 @@ export default function CompassTab() {
         </div>
       )}
 
-      <CompassChat accountId={accountId} />
+      {onBoard
+        ? <div style={{ height: 'min(60vh, 520px)', margin: '12px 0', padding: '12px 14px', boxSizing: 'border-box', background: 'var(--bg-elevated)', borderRadius: 8 }}><CompassChat accountId={accountId} fill /></div>
+        : <CompassChat accountId={accountId} />}
 
       {errorMsg && (
         <div role="alert" className={bannerStyles.alertSm} style={{ margin: '12px 0' }}>
@@ -208,7 +201,7 @@ export default function CompassTab() {
           style={{ margin: '16px 0', padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
         >
           <span style={{ fontSize: 13 }}>
-            No review yet for the week of <strong>{expectedWeek}</strong>.
+            No review yet for the week of <strong>{dateWord(expectedWeek)}</strong>.
           </span>
           <button
             type="button"
@@ -222,12 +215,12 @@ export default function CompassTab() {
       )}
 
       <section style={{ marginTop: 24 }}>
-        <h2 style={{ fontSize: 16, color: 'var(--ut-gold, #c9a84c)', marginBottom: 8 }}>
-          Daily Recaps
+        <h2 style={heading}>
+          Daily recaps
         </h2>
 
         {(() => {
-          const today = todayISO()
+          const today = todayET()
           const haveToday = eodRecaps.some((r) => (r.day || r.metadata?.day) === today)
           if (!haveToday) {
             return (
@@ -235,8 +228,8 @@ export default function CompassTab() {
                 style={{
                   margin: '8px 0',
                   padding: '10px 14px',
-                  background: 'rgba(201,168,76,0.06)',
-                  border: '1px solid rgba(201,168,76,0.3)',
+                  background: 'var(--bg-elevated)',
+                  border: onBoard ? '1px solid transparent' : '1px solid var(--border)',
                   borderRadius: 6,
                   fontSize: 13,
                   display: 'flex',
@@ -245,7 +238,7 @@ export default function CompassTab() {
                   gap: 10,
                 }}
               >
-                <span>No recap yet for today ({today}).</span>
+                <span>No recap yet for today, {dateWord(today)}.</span>
                 <button
                   type="button"
                   onClick={async () => {
@@ -266,8 +259,8 @@ export default function CompassTab() {
                   disabled={generating}
                   style={{
                     padding: '4px 12px', fontSize: 12, fontWeight: 600,
-                    background: 'var(--ut-gold, #c9a84c)', color: '#000',
-                    border: 'none', borderRadius: 4, cursor: 'pointer',
+                    ...(onBoard ? { background: 'color-mix(in srgb, var(--text) 10%, transparent)', color: 'var(--text)', padding: '8px 14px' } : { background: 'color-mix(in srgb, var(--text) 10%, transparent)', color: 'var(--text-bright)' }),
+                    border: 'none', borderRadius: 6, cursor: 'pointer',
                   }}
                 >
                   {generating ? 'Working…' : "Generate today's recap →"}

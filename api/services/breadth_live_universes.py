@@ -987,8 +987,22 @@ def _save_last_good(p: dict) -> None:
         _log.warning("[breadth_live_universes] last-good save failed: %s", e)
 
 
+def _holds_todays_close(p: dict, now_et: datetime) -> bool:
+    """Does this payload hold today's row measured at or after today's close? Then nothing in it can still move
+    today, and its age says nothing about it."""
+    from api.services import breadth_current, session_calendar as sc
+    today = now_et.date()
+    close = sc.close_time(today) if sc.is_trading_day(today) else None
+    if close is None or now_et < close:
+        return False
+    rows = [r for u in (p.get("universes") or {}).values() for r in (u or {}).get("rows") or []
+            if r.get("date") == today.isoformat()]
+    return bool(rows) and all(breadth_current.row_observation(p, r, now_et)["status"] == "provisional" for r in rows)
+
+
 def _carried(now: float) -> Optional[dict]:
-    """The last good payload (memory, else disk) if it is from this ET day and recent enough."""
+    """The last good payload (memory, else disk) if it is from this ET day and recent enough. Once it holds
+    today's close it is good for the rest of the day (the per-minute refresh stops at 17:00 ET)."""
     from api.services import breadth_live as bl
     rec = _last_good.get("rec")
     if rec is None:
@@ -999,14 +1013,33 @@ def _carried(now: float) -> Optional[dict]:
             return None
         _last_good["rec"] = rec
     p, at = rec.get("payload") or {}, float(rec.get("saved_at") or 0)
-    if now - at > CARRY_MAX_SECONDS or not _good(p):
+    if not _good(p):
         return None
-    if str(p.get("as_of") or "")[:10] != bl._now_et().date().isoformat():
+    now_et = bl._now_et()
+    if str(p.get("as_of") or "")[:10] != now_et.date().isoformat():
+        return None
+    if now - at > CARRY_MAX_SECONDS and not _holds_todays_close(p, now_et):
         return None
     return dict(p, carried=True, carried_from=p.get("as_of"))
 
 
 _last_good: dict = {}
+
+
+def _loses_todays_close(p: dict, now: float) -> bool:
+    """Would `p` replace a saved payload that holds today's close with one that has no row for today?
+
+    Measured 2026-12-23 21:56 ET: in the evening the vendor empties the day in its snapshot (volume 0 on all 13,211
+    names), so a recompute after a restart finds nobody traded, leaves today out and still says ok. It was saved over
+    the close, and 81 US / NYSE / Nasdaq charts ended at yesterday until bars.db held the session (alerted at 21:30 ET
+    on most evenings since 12-07). A recompute that has today's row, live or completed, replaces it as always."""
+    from api.services import breadth_live as bl
+    now_et = bl._now_et()
+    today = now_et.date().isoformat()
+    if any(r.get("date") == today for u in p["universes"].values() for r in (u or {}).get("rows") or []):
+        return False
+    c = _carried(now)
+    return c is not None and _holds_todays_close(c, now_et)
 
 
 def refresh(force: bool = False) -> dict:
@@ -1017,7 +1050,7 @@ def refresh(force: bool = False) -> dict:
             _log.warning("[breadth_live_universes] compute failed: %s", e)
             p = {"ok": False, "reason": f"compute failed: {e}"}
         now = time.time()
-        if _good(p):
+        if _good(p) and not _loses_todays_close(p, now):
             _last_good["rec"] = {"saved_at": now, "payload": p}
             _save_last_good(p)
             _record_intraday(p)
@@ -1025,7 +1058,7 @@ def refresh(force: bool = False) -> dict:
         else:
             c = _carried(now)
             if c is not None:
-                c["carried_reason"] = p.get("reason")
+                c["carried_reason"] = p.get("reason") or "today's row is gone from the recompute"
                 p = c
         _payload.update(value=p, at=now)
         return p
@@ -1171,13 +1204,25 @@ def check_health(now: Optional[datetime] = None, post=None) -> dict:
 
 
 def payload(cached_only: bool = True) -> dict:
-    """The served payload; never computes inline when `cached_only` (kicks a background build)."""
+    """The served payload; never computes inline when `cached_only` (kicks a background build).
+
+    ⭐ (2026-12-23) A NEW PROCESS'S FIRST READ GETS THE SAVED PAYLOAD. After 17:00 ET nothing refreshes this on a
+    schedule, so after every evening deploy the first reader of each process got "warming" and its US / NYSE / Nasdaq
+    chart ended at yesterday; the 21:30 ET health check, one pass of 1.3 s, read all 81 series that way on 12-21 and
+    12-22. `append_library_bars` still judges today's row by its own data time, so an old intraday row is not drawn."""
     if _stale():
         if cached_only:
             _kick()
         else:
             return refresh()
-    return _payload.get("value") or {"ok": False, "reason": "warming"}
+    held = _payload.get("value")
+    if held:
+        return held
+    c = _carried(time.time())
+    if c is not None:
+        c["carried_reason"] = "warming"
+        return c
+    return {"ok": False, "reason": "warming"}
 
 
 def rows_for(universe: str) -> list:

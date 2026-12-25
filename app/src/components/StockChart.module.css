@@ -29,7 +29,7 @@
   pointer-events: auto;
   /* Owner 11-16: pairs with the A/L pill — 5px radius, and resting at half strength until the chart is hovered. */
   border-radius: 5px;
-  opacity: 0.5;
+  opacity: var(--chart-panel-rest-low, 0.5);
   transition: opacity 0.15s ease;
 }
 .wrapper:hover .rangeBar { opacity: 1; }
@@ -313,7 +313,7 @@
   cursor: pointer;
   /* Strong token + opacity (see .volLegLabel): the plain token is a dim #8a8578
      on a dark canvas, which is what made these buttons hard to pick out. */
-  color: #c9c6be;  /* UCT Signature resting ink (owner 11-16) */
+  color: var(--chart-panel-ink-low, #c9c6be);  /* UCT Signature resting ink (owner 11-16); dark on a light canvas */
   font-family: var(--font-sans);
   font-size: 11px;
   font-weight: 500;
@@ -322,7 +322,7 @@
   transition: color 0.12s, background 0.12s, opacity 0.12s;
 }
 .rangeBtn:hover {
-  color: #f8f7f3;
+  color: var(--chart-panel-ink-hover-low, #f8f7f3);
   background: var(--chart-panel-hover-low, rgba(255, 255, 255, 0.07));
 }
 
@@ -527,6 +527,9 @@
   /* Smoothly slide up/down when the drawing toolbar is hidden/shown. */
   transition: transform 0.16s ease;
 }
+/* Owner 2026-12-23: a host can draw the whole legend smaller (Multi Chart's 3- and 4-row grids). Its own rule, so the
+   .legend box above reads as it did (IndicatorChip.test reads that rule's opening). */
+.legend { zoom: var(--chart-legend-z, 1); }
 /* Drawing toolbar collapsed → reclaim its band: shift the crosshair legend
    (horizontal, flat, or vertical — all share .legend) up toward the header. The
    transform composes with each variant's own `top`, so one rule covers them all. */
@@ -1168,7 +1171,9 @@
   background: var(--chart-panel-bg-low, rgba(14, 15, 13, 0.72));
   border: 1px solid var(--chart-panel-border-low, rgba(255, 255, 255, 0.06));
   backdrop-filter: blur(2px);
-  opacity: 0.5;
+  /* Owner 2026-12-23: a host may hide it at rest (Multi Chart cells: in a short cell it covered the volume tag);
+     otherwise master's canvas-following rest opacity. */
+  opacity: var(--scale-toggle-rest, var(--chart-panel-rest-low, 0.5));
   transition: opacity 0.15s ease;
   pointer-events: auto;
 }
@@ -1190,7 +1195,7 @@
   appearance: none;
   border: none;
   background: transparent;
-  color: var(--text-muted);
+  color: var(--chart-panel-ink-low, var(--text-muted));
   opacity: 1;
   min-width: 24px;
   min-height: 24px;
@@ -1442,9 +1447,9 @@
    already answers. Scoped to the shell attribute + phone width; every other
    surface (desktop workspace, grid cells, iPad) is untouched. */
 @media (pointer: coarse) and (max-width: 640px) {
-  :global(html[data-mobile-chart-shell]) .volLegend,
-  :global(html[data-mobile-chart-shell]) .paneLegend,
-  :global(html[data-mobile-chart-shell]) .scaleToggle {
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .volLegend,
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .paneLegend,
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .scaleToggle {
     display: none;
   }
 }
@@ -1457,11 +1462,11 @@
    rendering through .staleIndicator, untouched. */
 @media (pointer: coarse) and (max-width: 640px),
        (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
-  :global(html[data-mobile-chart-shell]) .volLegend,
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .volLegend,
   /* Same reasoning as `.volLegend`: on a 393 px canvas these cover candles to
      answer a question the phone legend's own chips already answer. */
-  :global(html[data-mobile-chart-shell]) .paneLegend,
-  :global(html[data-mobile-chart-shell]) .scaleToggle {
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .paneLegend,
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .scaleToggle {
     display: none;
   }
 }
@@ -1485,7 +1490,7 @@
    the hierarchy with size/weight/layout keeps that setting authoritative. */
 @media (pointer: coarse) and (max-width: 640px),
        (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
-  :global(html[data-mobile-chart-shell]) .legend {
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .legend {
     gap: 1px 9px;
     padding: 6px 9px 5px;
     border-radius: 8px;
@@ -1498,7 +1503,7 @@
   }
 
   /* The date is context, not a number — its own line, smallest, spaced. */
-  :global(html[data-mobile-chart-shell]) .legend .legendTime {
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .legend .legendTime {
     flex: 0 0 100%;
     font-size: 9px;
     letter-spacing: 0.07em;
@@ -1509,13 +1514,13 @@
   }
 
   /* O/H/L/C/V: the ticker letter recedes so the price is what you read. */
-  :global(html[data-mobile-chart-shell]) .legend .legendLabel {
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .legend .legendLabel {
     font-size: 9px;
     font-weight: 500;
     opacity: 0.55;
     letter-spacing: 0.03em;
   }
-  :global(html[data-mobile-chart-shell]) .legend .legendVal {
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .legend .legendVal {
     font-size: 11px;
     font-weight: 700;
     opacity: 1;
@@ -1524,8 +1529,8 @@
   }
 
   /* Day change is the one figure a glance is usually looking for. */
-  :global(html[data-mobile-chart-shell]) .legend .legendUp,
-  :global(html[data-mobile-chart-shell]) .legend .legendDown {
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .legend .legendUp,
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .legend .legendDown {
     font-size: 11px;
     font-weight: 700;
     letter-spacing: -0.01em;
@@ -1547,7 +1552,7 @@
 
 @media (pointer: coarse) and (max-width: 640px),
        (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
-  :global(html[data-mobile-chart-shell]) .volXtra {
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .volXtra {
     display: inline;
   }
 }
@@ -2206,3 +2211,19 @@ div.legAboutTitle {
   color: var(--text-muted);
 }
 .wrapper > .chartMoreDoor:not([data-axis-w]) { visibility: hidden; }
+
+/* Owner 2026-12-23 (/charts board, Workspace + Multi Chart): the A / L chips fit INSIDE the corner under the price axis
+   (the 26 px date-axis row) instead of a 28 px boxed pill that poked into the volume pane and covered the volume tag.
+   Quiet Pro: no panel, plain letters; the scale in use reads bright on a faint fill, never gold. */
+.scaleToggleBoard {
+  gap: 2px; padding: 0; border: 0; border-radius: 0;
+  background: transparent; backdrop-filter: none;
+}
+.scaleToggleBoard .scaleToggleBtn {
+  min-width: 20px; min-height: 20px; padding: 0 4px; border-radius: 4px;
+  font-size: 10.5px; font-weight: 600; letter-spacing: 0.2px;
+  color: var(--widget-text-muted, var(--text-muted));
+}
+.scaleToggleBoard .scaleToggleBtn:hover { color: var(--widget-text, var(--text)); background: color-mix(in srgb, var(--text-bright) 6%, transparent); }
+.scaleToggleBoard .scaleToggleActive,
+.scaleToggleBoard .scaleToggleActive:hover { color: var(--text-bright, var(--text-bright)); background: color-mix(in srgb, var(--text-bright) 9%, transparent); }

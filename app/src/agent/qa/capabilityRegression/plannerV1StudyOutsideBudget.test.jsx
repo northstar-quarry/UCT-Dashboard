@@ -49,6 +49,8 @@ const zz = registerCapability({ name: 'study.zz', surfaces: ['charts', 'terminal
 const withZz = { sel: route({ outside: false }), req: route(), full: full() }
 zz()
 const STUDY = full().filter(c => isStudy(c.name))
+// study.* is offered on /charts and the Terminal: a message said on the Screener's boards gets none of them
+const studyOn = (t, all) => (panelHost(t.board || 'ONE').surface === 'screener' ? [] : all)
 const on = { sel: route({ outside: false }), req: route(), unarmed: route({ armed: false }), selV2: route({ outside: false, v2: true }), reqV2: route({ v2: true }) }
 const { study: _armed, ...noStudy } = configFor(ALL_KINDS)
 await reloadConfig(noStudy)                       // /config no longer says `study` (every other key the same): the gate reads off
@@ -104,7 +106,7 @@ describe('planner v1: study.* only for an armed admin, only OUTSIDE the routing 
 
   it('armed: the request is the budgeted selection with study.* appended at its END (routing and budget cut unchanged)', () => {
     const bad = TEXTS.map((t, k) => {
-      const want = [...off.req[k].names, ...STUDY.map(c => c.name)]
+      const want = [...off.req[k].names, ...studyOn(t, STUDY).map(c => c.name)]
       const ok = JSON.stringify(on.req[k].names) === JSON.stringify(want)
         && JSON.stringify(on.req[k].routing) === JSON.stringify(off.req[k].routing) && JSON.stringify(on.req[k].over) === JSON.stringify(off.req[k].over)
       return ok ? null : `${t.src} "${t.text}"`
@@ -126,7 +128,7 @@ describe('planner v1: study.* only for an armed admin, only OUTSIDE the routing 
     expect(withZz.full.map(c => c.name)).toContain('study.zz')
     const diffs = TEXTS.map((t, k) => (sig(withZz.sel[k]) === sig(off.req[k]) ? null : t.src)).filter(Boolean)
     expect(diffs).toEqual([])
-    const bad = withZz.req.map((r, k) => (JSON.stringify(r.names) === JSON.stringify([...withZz.sel[k].names, ...withZz.full.filter(c => isStudy(c.name)).map(c => c.name)]) ? null : `${TEXTS[k].src}: ${r.names.slice(-4).join(',')}`)).filter(Boolean)
+    const bad = withZz.req.map((r, k) => (JSON.stringify(r.names) === JSON.stringify([...withZz.sel[k].names, ...studyOn(TEXTS[k], withZz.full.filter(c => isStudy(c.name))).map(c => c.name)]) ? null : `${TEXTS[k].src}: ${r.names.slice(-4).join(',')}`)).filter(Boolean)
     expect(bad).toEqual([])
   })
 

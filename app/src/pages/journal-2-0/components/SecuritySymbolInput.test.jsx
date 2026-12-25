@@ -200,6 +200,32 @@ describe('SecuritySymbolInput -- keyboard navigation', () => {
   })
 })
 
+// The list lies over the field below it, so it leaves with the focus (2026-12-24: "Shares" stayed covered after Tab).
+describe('SecuritySymbolInput -- leaving the field', () => {
+  const typed = async () => {
+    globalThis.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ results: [{ ticker: 'NVDA', name: 'NVIDIA Corp' }] }) }))
+    render(<><Harness /><input aria-label="Shares" /></>)
+    const input = screen.getByPlaceholderText('e.g. NVDA')
+    act(() => input.focus())
+    fireEvent.change(input, { target: { value: 'NV' } })
+    await screen.findByRole('listbox')
+    return input
+  }
+
+  it('moving on to another field closes the list and keeps what was typed', async () => {
+    const input = await typed()
+    act(() => screen.getByLabelText('Shares').focus())
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(input).toHaveValue('NV')
+  })
+
+  it('a blur to nowhere leaves it open, so a tap on a suggestion still lands', async () => {
+    const input = await typed()
+    act(() => input.blur())
+    expect(screen.getByRole('listbox')).toBeInTheDocument()
+  })
+})
+
 describe('SecuritySymbolInput -- click/touch selection', () => {
   it('clicking a suggestion selects it and writes the canonical symbol', async () => {
     global.fetch = vi.fn(() => Promise.resolve({

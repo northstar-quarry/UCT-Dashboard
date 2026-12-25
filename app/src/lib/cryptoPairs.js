@@ -17,7 +17,7 @@
 //    it is shown with the vendor's own time for it, or without a time when it sent none.
 import useSWR from 'swr'
 import jsonFetcher from '../utils/jsonFetcher'
-import { onBeat } from '../utils/intradayTailPoll'
+import { livePollOf, onBeat } from '../utils/intradayTailPoll'
 import { priceDecimalsFor } from './priceDecimals'
 import { isRatioSymbol } from './ratioSymbol'
 
@@ -25,8 +25,9 @@ import { isRatioSymbol } from './ratioSymbol'
 export const PAIR_CANDIDATES = Object.freeze(['BTCUSD'])
 /** A symbol that may be a pair: letters and digits, then USD (the shape of FMP's list). */
 export const PAIR_SHAPE = /^[A-Z0-9]{1,20}USD$/
-/** Reads as a currency pair by its shape alone (BTCUSD), for a ratio's leg: no lookup. */
-export const isPairShaped = (s) => s.length > 5 && PAIR_SHAPE.test(s)
+/** Reads as a currency pair by its shape alone (BTCUSD): no lookup. Two letters of coin or more (2026-12-24: OPUSD, ZKUSD and
+ *  IDUSD were judged stocks); no listed ticker is five letters ending in USD. One letter (WUSD) is a ticker's shape. */
+export const isPairShaped = (s) => s.length > 4 && PAIR_SHAPE.test(s)
 /** Every leg trades around the clock (BTCUSD/ETHUSD): the ratio has no session either. */
 export const ratioRoundTheClock = (ratio) => ratio.legs.every(isPairShaped)
 export const PAIRS_URL = '/api/crypto/pairs'
@@ -38,7 +39,9 @@ export const PAIR_TFS = Object.freeze(['1', '5', '15', '30', '60', 'D', 'W', 'M'
  *  server still holds FMP's quote 15 s, whoever asks. (2026-12-06) 3 s, the pair's candle cadence (`live_poll_ms`):
  *  on production the header's price trailed the candle under it by up to 10 s (46,060 over a 46,073 candle).
  *  (2026-12-07) 2 s: the server now reads FMP's own quote every 2 s for a viewed pair (`crypto_fmp_live`, measured
- *  1 to 2 s behind the market), so a faster ask shows a newer price; it is still a read from the server's memory. */
+ *  1 to 2 s behind the market), so a faster ask shows a newer price; it is still a read from the server's memory.
+ *  (2026-12-23) While the price is live the server names the pace (`live_poll_ms`: 1 s, 2 s when it is busy), the same
+ *  number the pair's charts follow. This is the pace of a price that is not live. */
 export const PAIR_QUOTE_POLL_MS = 2 * 1000
 /** The credit CoinGecko's paid plan requires wherever its price is shown (`coingecko.ATTRIBUTION` on the server). */
 export const COINGECKO_CREDIT = 'Data provided by CoinGecko'
@@ -90,14 +93,18 @@ export function useCryptoQuote(sym, on = true) {
   const r = useSWR(on ? pairQuoteKey(sym) : null, firstOf, {
     // SWR skips ticks while the app is hidden. (2026-12-06) On the shared beat (`onBeat`): the header reads the price in
     // the same instant as the pair's charts, so they never show two prices.
-    refreshInterval: () => onBeat(PAIR_QUOTE_POLL_MS),
+    refreshInterval: (latest) => onBeat(livePollOf(latest?.live_poll_ms) ?? PAIR_QUOTE_POLL_MS),
+    dedupingInterval: 500,          // SWR drops a tick inside its default 2 s: a price asked every second needs less
     keepPreviousData: true,
     revalidateOnFocus: false,
   })
+  // ⛔ (2026-12-24, found on the /charts header) NEVER ANOTHER COIN'S QUOTE. `keepPreviousData` keeps the last price on screen
+  // between two reads of one coin, and across a switch it handed the coin just left: PEPEUSD read BTCUSD's "+1546.49".
+  const own = r.data && typeof r.data === 'object' && (!r.data.symbol || r.data.symbol === pairCandidate(sym)) ? r.data : null
   return {
-    quote: r.data && typeof r.data === 'object' ? r.data : null,
+    quote: own,
     error: r.error || null,
-    loading: !r.data && !r.error,
+    loading: !own && !r.error,
     retry: () => r.mutate(),
   }
 }
@@ -157,6 +164,15 @@ export function pairQuoteView(quote) {
   }
 }
 
+/** Pure: a pair's day change for a chart header, `{ abs, pct, up, digits }` in the price's own decimals, or null when
+ *  the quote lacks a price or a change. The dollars are measured from the close the percent is (`prev_close`). */
+export function pairDayGain(quote) {
+  const price = fin(quote?.price), pct = fin(quote?.change_pct)
+  if (price == null || price <= 0 || pct == null || pct <= -100) return null
+  const prev = fin(quote.prev_close)
+  return { abs: prev != null && prev > 0 ? price - prev : price - price / (1 + pct / 100), pct, up: pct >= 0, digits: priceDecimalsFor(price) }
+}
+
 /** The provenance words every pair surface carries: the source and FMP's time for the price. */
 export function pairSourceLine(view) {
   const lead = view?.source === 'CoinGecko' ? COINGECKO_CREDIT : `Source: ${view?.source || 'FMP'}`
@@ -170,5 +186,5 @@ export function pairSourceLine(view) {
  *  quote first, and CoinGecko's credit (`pairSourceLine` leads with it) shows only when CoinGecko priced it. */
 export function pairSourceTitle(view) {
   return `${pairSourceLine(view)}. Trades around the clock: every hour of every day is charted, weekends included. `
-    + `The price is read again every ${PAIR_QUOTE_POLL_MS / 1000} seconds, and the newest candle follows it.`
+    + 'The price is read again every second or two, and the newest candle follows it.'
 }

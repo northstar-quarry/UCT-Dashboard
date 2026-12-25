@@ -15,7 +15,7 @@
  * `?j2tab=` natively (see App.jsx `JournalShellSelector`).
  *
  * Tab → route map (research R1 §4 + spec §2 Global Constraints):
- *   positions → /journal/trades   (seg=open)     — Open Positions
+ *   positions → /journal/trades   (seg=open)     — Open positions
  *   journal   → /journal/trades   (seg=closed)   — Closed / Trade Journal
  *   calendar  → /journal/calendar                — Calendar (own top tab)
  *   notebook  → /journal/notebook                — Notebook (own top tab)

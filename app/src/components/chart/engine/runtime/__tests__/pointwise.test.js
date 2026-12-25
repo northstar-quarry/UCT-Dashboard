@@ -221,13 +221,13 @@ describe('⛔ what 2F-1 does NOT do — the split stays honest', () => {
     // `ta.rsi` (`CARRIED.rsiPine`) over runtime state, so the specimens moved to
     // the nearest still-refused calls of the same two kinds: `ta.bbw` (a window
     // COMPOSITE) and `ta.cci` (a SHIPPED-IMPL builtin).
-    expect(refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.bbw(x, 5, 2))\n`).guard)
-      .toBe('runtime:call-windowed-state')
-    expect(refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.cci(x, 5))\n`).guard)
+    // ⭐ (engine 133) every one of those is executed now, held to TradingView (`historyPerRun.test.js`). `ta.dmiplusleg` is
+    // the windowed call with no reading over a script's own value.
+    expect(refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.dmiplusleg(x, 5))\n`).guard)
       .toBe('runtime:call-windowed-state')
   })
 
-  it('a REQUEST over state is still refused (§33)', () => {
+  it('a REQUEST inside a request over state is still refused (§33; one request is served: `requestBuiltUp.test.js`)', () => {
     // ⚠️ 2026-09-23 — THE TIMEFRAME IS NOW LOAD-BEARING HERE, and it reads
     // "W" rather than "D" for a reason worth keeping.
     //
@@ -243,7 +243,7 @@ describe('⛔ what 2F-1 does NOT do — the split stays honest', () => {
     // invariant was written to ask.
     const r = refusalOf(`${head}var x = 0.0`
       + '\nx := close'
-      + '\nplot(request.security(syminfo.tickerid, "W", x))\n')
+      + '\nplot(request.security(syminfo.tickerid, "W", request.security(syminfo.tickerid, "M", x)))\n')
     expect(['runtime:request-with-state', 'runtime:call-windowed-state']).toContain(r.guard)
   })
 

@@ -197,20 +197,16 @@ def test_the_exemption_is_the_exact_shape_and_nothing_near_it():
     assert requirement_tags(doc(nested)) == [TAG]
 
 
-def test_ONE_answer_for_a_scan_or_an_alert_on_a_period_anchor_the_gate_withheld():
-    """Not `requirements` (it is not a fact about the request) and not admitted to
-    go quiet (item 6): the lane has no clock, and the refusal says so."""
+def test_ONE_answer_for_a_scan_or_an_alert_on_a_period_anchor_both_lanes_read():
+    """Not `requirements` (it is not a fact about the request). (2026-12-23) and not withheld either: both lanes read the
+    week off the store's own dates now."""
     week_changed = op("!=", anchors()["change(W) · weekdays · D"], num(0))
     d = doc(week_changed)
     assert requirement_tags(d) == []
     for consumer in CONSUMERS:
         assert consumer_refusal(consumer, requirement_tags(d)) is None
-    with pytest.raises(scan_definition.ScanRefused) as scan:
-        scan_definition.assert_scannable(d)
-    assert scan.value.gate == "withheld" and "time-clock:unreadable" in str(scan.value)
-    with pytest.raises(aus.AdmissionRefused) as alert:
-        aus._make_value_fn(d["id"], "value", d)
-    assert alert.value.gate == "withheld" and "time-anchor:not-daily" in str(alert.value)
+    assert scan_definition.assert_scannable(d)["yields"] == "bool"
+    assert aus._make_value_fn(d["id"], "value", d).reads_clock is True
 
 
 def test_a_general_occurrence_read_is_refused_at_the_alert_door_by_the_consumer_contract():

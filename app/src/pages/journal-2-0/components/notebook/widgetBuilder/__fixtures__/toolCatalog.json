@@ -891,6 +891,22 @@
         },
         {
           "filter": true,
+          "key": "entry_hour_et",
+          "label": "ET hour of entry",
+          "ops": [
+            "eq",
+            "gt",
+            "gte",
+            "lt",
+            "lte",
+            "between"
+          ],
+          "refKind": null,
+          "split": true,
+          "type": "number"
+        },
+        {
+          "filter": true,
           "key": "weekday",
           "label": "Weekday",
           "ops": [

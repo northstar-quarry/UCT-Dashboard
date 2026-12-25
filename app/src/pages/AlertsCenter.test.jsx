@@ -41,7 +41,7 @@ test('Delete removes the alert and the list updates', async () => {
 test('no alerts: says so in words', async () => {
   rows = []
   ui()
-  await screen.findByText('No price alerts yet. Set one from any chart.')
+  await screen.findByText('No price alerts yet. Press New alert above, or set one from any chart.')
 })
 
 test('pure helpers', () => {
@@ -60,5 +60,34 @@ test('a % move alert reads as a move (never a dollar level) and every row says i
   expect(screen.getByRole('button', { name: 'Delete the NVDA alert at 5%' })).toBeTruthy()
   expect(describeRow({ ...ARMED, repeat: 1 })).toBe('When it goes above $140.00 · every time')
   expect(describeRow({ id: 'm2', sym: 'X', target_price: 3, direction: 'below', is_active: 0, alert_type: 'pct_move', triggered_at: '2026-12-18T19:31:00Z' }))
-    .toBe('Was down 3% on the day on Dec 18')
+    .toBe('Was down 3% on the day on Dec 18 at 2:31 PM ET')
+})
+
+// Lane R1 #2 (2026-12-22): an alert that expired before it went off is listed as EXPIRED, with a one-tap Renew.
+test('an expired alert is shown as expired (never "went off"), and Renew sets it again then clears the old row', async () => {
+  const EXP = { id: 'e1', sym: 'NVDA', target_price: 189, direction: 'above', is_active: 0, triggered_at: null, repeat: 1, created_at: '2026-12-01T10:00:00Z', expires_at: '2026-12-08T10:00:00Z' }
+  rows = [EXP, ARMED]
+  const posted = []
+  const base = globalThis.fetch
+  globalThis.fetch = vi.fn(async (url, init = {}) => {
+    if (init.method === 'POST') { const b = JSON.parse(init.body); posted.push(b); rows = [{ ...b, id: 'n1', is_active: 1, created_at: new Date().toISOString() }, ...rows]; return new Response(JSON.stringify(rows[0]), { status: 200, headers: { 'content-type': 'application/json' } }) }
+    return base(url, init)
+  })
+  ui()
+  await screen.findByRole('heading', { name: 'Expired (1)' })
+  expect(screen.queryByRole('heading', { name: /Went off/ })).toBeNull()
+  expect(screen.getByRole('link', { name: /NVDA: Expired Dec 8 before it went off: above \$189\.00/ })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Renew the NVDA alert' }))
+  await screen.findByText('Renewed: NVDA.')
+  const { expires_at, ...rest } = posted[0]
+  expect(rest).toEqual({ sym: 'NVDA', target_price: 189, direction: 'above', repeat: true })
+  expect(Date.parse(expires_at)).toBeGreaterThan(Date.now() + 6 * 86400e3)   // it ran a week, it gets a week
+  expect(globalThis.fetch.mock.calls.some(([u, i]) => i?.method === 'DELETE' && String(u).endsWith('/e1'))).toBe(true)
+  await waitFor(() => expect(screen.queryByRole('heading', { name: /Expired/ })).toBeNull())
+})
+
+test('splitAlerts: an armed row already past its expiry is expired, not armed', () => {
+  const now = new Date('2026-12-22T12:00:00Z')
+  const late = { id: 'x', sym: 'X', is_active: 1, expires_at: '2026-12-22T11:00:00Z' }
+  expect(splitAlerts([late, ARMED], now)).toMatchObject({ armed: [ARMED], expired: [late], fired: [] })
 })

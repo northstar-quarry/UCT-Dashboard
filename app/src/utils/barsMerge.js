@@ -1,6 +1,21 @@
 // Pure bar-series merges (no IndexedDB, no memory cache) shared by barsIDB and barsMemCache.
 
 /**
+ * (2026-12-23, review of #6230) A WRITE THAT KEEPS A RECORD'S OLD `savedAt` KEEPS THAT SAVE'S `serverStamped` TOO.
+ * `meta.serverStamped` says the record's `savedAt` was taken on the server's clock (data/barStore/persist.js `_put`: the
+ * page knew its skew), and persist `_savedBeforeBuild` holds such a save to the narrow margin. A merge whose stamp stays
+ * the held record's (its tail bar won) but whose meta is the new write's would pair an old, perhaps raw-clock, savedAt
+ * with the new write's flag. `meta`: the new write's envelope; `from`: the envelope of the record whose savedAt is kept.
+ */
+export function keepServerStamp(meta, from) {
+  if (!meta) return meta
+  const want = from?.serverStamped === true
+  if ((meta.serverStamped === true) === want) return meta
+  const { serverStamped: _drop, ...rest } = meta
+  return want ? { ...rest, serverStamped: true } : rest
+}
+
+/**
  * Merge a delta (new bars from server) into an existing bar array.
  * Delta bars REPLACE existing bars with the same timestamp — server data
  * is always fresher than a cached developing candle or stale IDB entry.

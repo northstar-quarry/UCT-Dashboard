@@ -255,7 +255,10 @@ def test_a_daily_chart_the_range_is_withheld_and_the_sessions_own_values_are_the
 
 @pytest.mark.parametrize("tf", ["D", "5", None])
 def test_a_key_that_is_not_an_instant_is_blank_whatever_the_timeframe_says(tf):
-    swept = [{"t": 20251125, "o": 10, "h": 13, "l": 9, "c": 12, "v": 100},
-             {"t": 20251126, "o": 12, "h": 15, "l": 11, "c": 14, "v": 100}]
+    swept = [{"t": 1, "o": 10, "h": 13, "l": 9, "c": 12, "v": 100},
+             {"t": 2, "o": 12, "h": 15, "l": 11, "c": 14, "v": 100}]
+    # (2026-12-23) the store's integer day is a day, on daily bars only
+    stored = [dict(b, t=20251125 + i) for i, b in enumerate(swept)]
+    assert ic.compute_session_regular_raw(stored, tf, "high") == ([13.0, 15.0] if tf == "D" else [None, None])
     assert ic.compute_session_regular_raw(swept, tf, "high") == [None, None]
     assert ic.compute_session_regular_raw(swept, tf, "high", 30) == [None, None]

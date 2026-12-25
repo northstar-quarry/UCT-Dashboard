@@ -466,6 +466,8 @@ function messageOf(id, def, rows, ctx) {
   const plainCtx = {
     tf: ctx && ctx.tf,
     newestBarIsForming: ctx ? ctx.newestBarIsForming : undefined,
+    ...(ctx && ctx.newestBarUnconfirmed === true ? { newestBarUnconfirmed: true } : {}),
+    ...(ctx && ctx.momentMs !== undefined ? { momentMs: ctx.momentMs } : {}),
     historyFromListing: !!(ctx && ctx.historyFromListing === true),
     // ⭐⭐ (2026-11-20) the listing FACT where it holds and is not served (W / M): the run's withhold says it truthfully
     ...(ctx && ctx.listingStart === true ? { listingStart: true } : {}),
@@ -577,7 +579,7 @@ function coalesceKeyOf(def, ctx, facts = true) {
     ? (facts ? `${ctx.symbol.ticker}@${ctx.symbol.exchange}${typeof ctx.symbol.firstTradeDate === 'string' ? `^${ctx.symbol.firstTradeDate}`
       : ctx.symbol.firstTradeDatePending === true ? '^?' : ''}` : `${ctx.symbol.ticker}`) : '-'
   return `${def && def.id}|${def && def.compute && def.compute.fn}|${ctx && ctx.tf}|${s}|`
-    + `${ctx ? ctx.newestBarIsForming : ''}|${!!(ctx && ctx.historyFromListing === true)}`
+    + `${ctx ? ctx.newestBarIsForming : ''}${ctx && ctx.newestBarUnconfirmed === true ? 'u' : ''}|${!!(ctx && ctx.historyFromListing === true)}`
     + (ctx && ctx.listingStart === true ? '|listingStart' : '') + tvRunStartSignature(ctx && ctx.tvRunStart)
 }
 

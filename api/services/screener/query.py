@@ -10,12 +10,13 @@ ONE expression builder serves SELECT, WHERE and ORDER BY alike, and the one
 above `live_tier_state` for why the surface reads the tier's own facts rather
 than recomputing any of its gates.
 """
+import contextlib
 import datetime as _dt
 import threading
 import time
 from zoneinfo import ZoneInfo
 
-from . import contention_trace_temp, filters, pattern_join, ranking, scan_store, snapshot_db
+from . import contention_trace_temp, filters, pattern_join, ranking, scan_store, shared_state, snapshot_db
 from . import premarket as _pm_mod
 
 _ET = ZoneInfo("America/New_York")
@@ -279,7 +280,11 @@ def _known_columns(conn=None) -> frozenset:
     """
     if conn is not None:
         try:
-            have = {r[1] for r in conn.execute("PRAGMA table_info(screener_rows)")}
+            # ONE ROW, not one per column: sqlite3 gives the GIL up at every row, a scan asks
+            # this 8 times over 346 columns, and beside busy threads each wait to get it back
+            # added up to seconds (2026-12-24: 2 to 8 s of a scan sqlite answers in 5 ms).
+            have = set((conn.execute("SELECT group_concat(name, char(10)) FROM "
+                                     "pragma_table_info('screener_rows')").fetchone()[0] or "").split("\n")) - {""}
         except Exception:  # noqa: BLE001 — an unreadable catalog falls back below
             have = set()
         if have:
@@ -651,15 +656,21 @@ def _save_deal_last(syms) -> None:
 
 def _load_deal_last() -> frozenset:
     """The saved full set, or empty when absent, unreadable or older than the limit."""
+    return _deal_last()[0]
+
+
+def _deal_last() -> tuple:
+    """The saved full set and how old it is in seconds (None when there is none to use)."""
     import json
     try:
         with open(_deal_last_path(), encoding="utf-8") as fh:
             d = json.load(fh)
-        if time.time() - float(d.get("at", 0)) > DEAL_GATE_LAST_MAX_AGE_S:
-            return frozenset()
-        return frozenset(str(s) for s in d.get("symbols") or [] if s)
+        age = time.time() - float(d.get("at", 0))
+        if age > DEAL_GATE_LAST_MAX_AGE_S:
+            return frozenset(), None
+        return frozenset(str(s) for s in d.get("symbols") or [] if s), age
     except Exception:  # noqa: BLE001 -- absent on a first boot; any damage = not used
-        return frozenset()
+        return frozenset(), None
 
 
 #: ⛔ WHY (2026-11-15, LXFR). A news deal whose headline writes the target by NAME ("Luxfer
@@ -740,7 +751,15 @@ def _deal_excludes() -> frozenset:
     ⛔ WHY THE SAVED SET (2026-11-15). The first build used to start only on a pod's first
     scan. On a quiet Sunday the first scan after a deploy came an hour later, and its UCT 50
     served ARX: a price-pin deal is in the full set only, never in the hand lists. The saved
-    set covers that window, and boot now starts the build too (`warm_deal_gate`)."""
+    set covers that window, and boot now starts the build too (`warm_deal_gate`).
+
+    ⭐ A web FOLLOWER never builds it: it reads the set the leader saved and, when that is as old as the
+    leader would itself rebuild at, leaves the leader a note (`refresh_what_was_asked_for`)."""
+    if shared_state.on_follower():
+        saved, age = _deal_last()
+        if age is None or age > DEAL_GATE_MAX_AGE_S:
+            shared_state.ask(DEAL_GATE_ASK)
+        return saved
     from api.services import deal_status
     start = False
     with _DEAL_MEMO_LOCK:
@@ -760,6 +779,34 @@ def _deal_excludes() -> frozenset:
         return syms
     return frozenset(deal_status._norm(s) for s in deal_status.hand_list() | deal_status.mirror_list()
                      if s) | _load_deal_last()
+
+
+DEAL_GATE_ASK = "deal_gate"
+
+
+def refresh_what_was_asked_for() -> None:
+    """The leader's tick (beside the live sweep's): a follower served a scan from an old buyout set, so start the
+    build a scan here would have started. Never waits on it."""
+    if shared_state.asked(DEAL_GATE_ASK):
+        warm_deal_gate()
+
+
+def another_process_must_answer() -> bool:
+    """On a web follower: is one of the leader's facts a scan needs not here yet? Then the leader answers this one.
+
+    The saved buyout set (served without it, a stock pinned at its deal price would be on the page) and the live
+    sweep's receipt (without it a page of live prices would say it is last night's). Both are there within half a
+    minute of a boot. Always False on the leader and with one process."""
+    if not shared_state.on_follower():
+        return False
+    try:
+        from api.services import deal_status
+        if deal_status.enabled() and _deal_last()[1] is None:
+            return True
+        mod = _live_tier_module()
+        return mod is not None and bool(mod.enabled()) and mod.last_receipt() is None
+    except Exception:  # noqa: BLE001 -- any doubt is the leader's to answer
+        return True
 
 
 def deal_gate():
@@ -841,7 +888,7 @@ def _scan_clauses(f, clauses, params, scan_joins):
             scan_joins.append({"def_hash": h, "as_of": latest, "applied": True})
 
 
-def _list_clauses(f, clauses, params, list_joins, user_id):
+def _list_clauses(f, clauses, params, list_joins, user_id, overlay):
     """The my_lists universe: a member's own watchlist / flag / colour as a
     `ticker IN (…)` pre-filter.
 
@@ -897,7 +944,7 @@ def _list_clauses(f, clauses, params, list_joins, user_id):
             # here is CORRECT, and it is disclosed in the receipt.
             return
         placeholders = ",".join("?" for _ in union)
-        clauses.append(f"UPPER(ticker) NOT IN ({placeholders})")
+        clauses.append(f"UPPER({overlay.col_expr('ticker')}) NOT IN ({placeholders})")
         params.extend(union)
         return
     if not union:
@@ -905,7 +952,7 @@ def _list_clauses(f, clauses, params, list_joins, user_id):
         clauses.append("1=0")
         return
     placeholders = ",".join("?" for _ in union)
-    clauses.append(f"UPPER(ticker) IN ({placeholders})")
+    clauses.append(f"UPPER({overlay.col_expr('ticker')}) IN ({placeholders})")
     params.extend(union)
 
 
@@ -916,7 +963,7 @@ _ARITH_SQL = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "eq": "=", "ne": "
 _MAX_TICKERS = 500
 
 
-def _ticker_clauses(f, clauses, params):
+def _ticker_clauses(f, clauses, params, overlay):
     """`$AAPL $MSFT` -> `UPPER(ticker) IN (?, ?)`. An empty set is ZERO rows
     (K1: never the whole universe)."""
     if f.get("op") != "in":
@@ -927,7 +974,7 @@ def _ticker_clauses(f, clauses, params):
     if not vals:
         clauses.append("1=0")
         return
-    clauses.append(f"UPPER(ticker) IN ({','.join('?' for _ in vals)})")
+    clauses.append(f"UPPER({overlay.col_expr('ticker')}) IN ({','.join('?' for _ in vals)})")
     params.extend(vals)
 
 
@@ -1026,7 +1073,7 @@ def build_where(filter_specs, scan_joins=None, overlay=None, *,
             # session — never read off the client-supplied spec. A spec that
             # could name its own user_id would let any member screen any other
             # member's watchlist.
-            _list_clauses(f, clauses, params, list_joins, user_id)
+            _list_clauses(f, clauses, params, list_joins, user_id, overlay)
             continue
         if key == _UNIVERSE_KEY:
             _universe_clauses(f, clauses, params, overlay)
@@ -1039,7 +1086,7 @@ def build_where(filter_specs, scan_joins=None, overlay=None, *,
                 raise ValueError("Ticker scopes and arithmetic criteria are not "
                                  "switched on yet, so this screen was not run.")
             if key == _TICKERS_KEY:
-                _ticker_clauses(f, clauses, params)
+                _ticker_clauses(f, clauses, params, overlay)
             else:
                 _arith_clauses(f, clauses, params, overlay, known)
             continue
@@ -1616,6 +1663,9 @@ _DISPLAY_COMPANIONS = {
 }
 
 
+_IN_PART = "in_part"
+
+
 def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
     """The EXACT statement `run_scan` executes, plus what describes its rows.
 
@@ -1686,6 +1736,14 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
             lambda leaf: build_where([leaf], None, overlay, conn=conn))
         where = f"{where}{' AND ' if where.strip() else ' WHERE '}{group_sql}"
         where_params = [*where_params, *group_params]
+    # ONLY THESE OF THE LIST'S OWN STOCKS: what a member picked beside the list (a bar of a chart about it). On a
+    # plain list that is one more condition. ⛔ A RANKED LIST IS RANKED AND CUT TO ITS TOP N FIRST, below: "the
+    # technology stocks of these twenty" must never come back as twenty technology stocks.
+    only, only_params = build_where(spec.get("only"), scan_joins, overlay, list_joins=list_joins, user_id=user_id, conn=conn)
+    only = only.strip().removeprefix("WHERE ")
+    if only and not ranking.parse(spec.get("rank")):
+        where = f"{where}{' AND ' if where.strip() else ' WHERE '}{only}"
+        where_params, only = [*where_params, *only_params], ""
     # 🔴 A ROW WHOSE OWN BARS STOPPED IS NOT SCANNED — see `stale_gate`. ANDed
     # into THE where, so the rows, `total` (`describe_rows` over this same
     # where), the count route (`preview_count` plans through here) and the
@@ -1758,6 +1816,8 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
         unready = [c for c in cols_req if c not in known]
         if unready:
             raise _readiness_refusal(_member_label(unready[0]))
+        # Read for a widget beside the list, which can do without: one there is no such column for is left out.
+        cols_req = [*cols_req, *(c for c in spec.get("also") or [] if c in known and c in snapshot_db.COLUMNS)]
         # ticker first, then the request's own order, then the sort column so
         # the client can always show why the rows are in this order. Dedupe
         # preserves first position.
@@ -1816,9 +1876,15 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
                f"FROM {overlay.from_sql()}{where}) "
                f"ORDER BY rank_score DESC NULLS LAST, ticker ASC "
                f"LIMIT ? OFFSET ?")
+        if only:
+            whole = (f"SELECT {select_sql}, {score} AS rank_score, ({only}) AS {_IN_PART} "
+                     f"FROM {overlay.from_sql()}{where}")
+            order = "ORDER BY rank_score DESC NULLS LAST, ticker ASC"
+            sql = (f"SELECT * FROM (SELECT * FROM ({whole}) {order} LIMIT ?) WHERE {_IN_PART} "
+                   f"{order} LIMIT ? OFFSET ?")
         # `top_n` caps the WHOLE ranked list, so it bounds this page rather than
         # being a second LIMIT the pager would fight with.
-        if rank["top_n"] is not None:
+        elif rank["top_n"] is not None:
             page_size = max(min(page_size, rank["top_n"] - offset), 0)
         if "rank_score" not in out_columns:
             out_columns = [*out_columns, "rank_score"]
@@ -1846,9 +1912,17 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
     # The join's own parameter (the in-session freshness cutoff) binds BEFORE
     # the where clause's, because the ON clause is earlier in the statement.
     describe_params = [*overlay.join_params, *where_params]
+    # Every parameter before the page's own two, and the page size that means every row of the list (-1 is SQLite's
+    # "no limit"; a ranked list that keeps its top N is that N).
+    top = -1 if not rank or rank["top_n"] is None else rank["top_n"]
+    head = [*only_params, *describe_params, top] if only else describe_params
     return {
         "sql": sql,
-        "params": [*describe_params, page_size, offset],
+        "params": [*head, page_size, offset],
+        "head_params": head,
+        "every_row": -1 if only else top,
+        # Part of a ranked list: its rows cannot be counted from `where`, which is the whole list's (`list_total`).
+        "part": bool(only),
         "where": where,
         "describe_params": describe_params,
         "from_sql": overlay.from_sql(),
@@ -2120,7 +2194,7 @@ def _preview_count_on(conn, spec, user_id, overlay, user=None):
     snap = snapshot_db.describe_rows(
         conn, plan["where"], plan["describe_params"],
         from_sql=plan["from_sql"], date_expr=plan["date_expr"])
-    total = snap["rows"]
+    total = list_total(conn, plan, snap["rows"])
     rank = plan["rank"]
     return {
         "count": total,
@@ -2270,6 +2344,20 @@ def preview_count_batch(specs, user_id=None, user=None):
     return out
 
 
+def list_total(conn, plan, described):
+    """How many stocks the list holds, given how many its `where` matches."""
+    if not plan["part"]:
+        return described
+    return conn.execute(f"SELECT COUNT(*) FROM ({plan['sql']})", [*plan["head_params"], plan["every_row"], 0]).fetchone()[0]
+
+
+def _whole_total(conn, spec, overlay, user_id):
+    """How many stocks the list holds with nothing picked out of it (`spec["only"]`): the N of "42 of N"."""
+    plan = build_scan_sql({**spec, "only": None}, overlay, user_id=user_id, conn=conn)
+    n = conn.execute(f"SELECT COUNT(*) FROM {plan['from_sql']}{plan['where']}", plan["describe_params"]).fetchone()[0]
+    return n if plan["every_row"] < 0 else min(n, plan["every_row"])
+
+
 def _stale_block(conn, plan):
     """How many rows THIS screen's filters matched that the stale gate then
     excluded, or ``None`` when the gate did not bite.
@@ -2294,7 +2382,24 @@ def _stale_block(conn, plan):
             "cutoff": _ymd_text(stale["cutoff"])}
 
 
-def run_scan(spec, user_id=None, user=None):
+def premarket_block(conn, overlay):
+    """When the extended-hours values are from, or None while the overlay is not serving them. `state` stays
+    "premarket" for clients that read it; `session` says which window they are from ('pre' | 'post')."""
+    if not overlay.pm_on:
+        return None
+    ymd, age_cut, ext = overlay.pm_params
+    as_of = conn.execute(
+        f"SELECT MAX(premarket_asof) FROM {_pm_mod.TABLE} "
+        "WHERE session_ymd = ? AND premarket_asof >= ? AND ext_session = ?",
+        (ymd, age_cut, ext)).fetchone()[0]
+    return {"state": "premarket", "session": ext, "as_of": as_of}
+
+
+def run_scan(spec, user_id=None, user=None, conn=None, overlay=None):
+    """One screen's rows. ``conn`` / ``overlay`` let a caller running several screens for one
+    page (:func:`run_scan_batch`) open ONE connection and decide the overlay ONCE, exactly as
+    ``preview_count`` does for the count batch. Omitted, this opens its own connection and
+    decides its own overlay, as it always has; passing them changes no answer."""
     spec = spec or {}
     # TEMPORARY (2026-09-05) -- natural-load contention attribution. See
     # api/services/screener/contention_trace_temp.py. `reset_stages()` is a
@@ -2303,13 +2408,13 @@ def run_scan(spec, user_id=None, user=None):
     # blocks + this reset_stages() call once the observation window is done.
     contention_trace_temp.reset_stages()
     with contention_trace_temp.stage("run_scan_total"):
-        with snapshot_db.connect() as conn:
+        with (snapshot_db.connect() if conn is None else contextlib.nullcontext(conn)) as conn:
             # ⛔ ONE DECISION PER STATEMENT. The overlay is resolved once and threaded
             # through the SELECT, the WHERE, the ORDER BY and the description, so
             # they cannot disagree about which values are being served.
             with contention_trace_temp.stage("build_dynamic_plan"):
-                plan = build_scan_sql(spec, _overlay(conn, user), user_id=user_id,
-                                      conn=conn)
+                plan = build_scan_sql(spec, overlay if overlay is not None else _overlay(conn, user),
+                                      user_id=user_id, conn=conn)
             with contention_trace_temp.stage("sql_execute_fetch"):
                 rows = conn.execute(plan["sql"], plan["params"]).fetchall()
             # 🔴 THE DATE MUST DESCRIBE THE ROWS BEING SERVED, so the SAME `where`,
@@ -2337,6 +2442,8 @@ def run_scan(spec, user_id=None, user=None):
             snap = snapshot_db.describe_rows(
                 conn, plan["where"], plan["describe_params"],
                 from_sql=plan["from_sql"], date_expr=plan["date_expr"])
+            total = list_total(conn, plan, snap["rows"])
+            whole = _whole_total(conn, spec, plan["overlay"], user_id) if spec.get("only") else None
             rank_receipt = None
             if plan["rank"]:
                 # ⭐ TWO COUNTS, because a ranked screen returns FEWER rows than the
@@ -2356,17 +2463,10 @@ def run_scan(spec, user_id=None, user=None):
             # ⭐ WHEN THE PRE-MARKET VALUES ARE FROM — only when `pm` is serving, so an
             # ordinary response is byte-identical to before. Same session date and age
             # cutoff the join bound, so the clock describes exactly the values served.
-            premarket_block = None
-            if plan["overlay"].pm_on:
-                ymd, age_cut, ext = plan["overlay"].pm_params
-                pm_asof = conn.execute(
-                    f"SELECT MAX(premarket_asof) FROM {_pm_mod.TABLE} "
-                    "WHERE session_ymd = ? AND premarket_asof >= ? AND ext_session = ?",
-                    (ymd, age_cut, ext)).fetchone()[0]
-                # `state` stays "premarket" for clients that read it; `session` says which
-                # window the values are from ('pre' | 'post').
-                premarket_block = {"state": "premarket", "session": ext, "as_of": pm_asof}
+            pm_block = premarket_block(conn, plan["overlay"])
     out_rows = [dict(r) for r in rows]
+    for r in out_rows:
+        r.pop(_IN_PART, None)
     # Phase 8 Package 8G-B: additive-only, admin/pilot + PEG-only overlay.
     # No-ops (returns out_rows unchanged) unless PATTERN_CANONICAL_SCANNER_
     # PILOT_ENABLED=1 AND the caller is an admin -- see pattern_join.py's
@@ -2403,18 +2503,59 @@ def run_scan(spec, user_id=None, user=None):
     # the gate bit, so an ordinary response is byte-identical to before.
     if stale_block:
         snap["stale"] = stale_block
-    if premarket_block:
-        snap["premarket"] = premarket_block
-    # `total` IS the described row count. One `GROUP BY` already counted every
+    if pm_block:
+        snap["premarket"] = pm_block
+    # `total` IS the described row count (but for part of a ranked list, `list_total`). One `GROUP BY` already counted every
     # matching row, so re-running `COUNT(*)` would be a second authority over
     # one value -- exactly the drift that lets a label and a total disagree.
-    return {"total": snap["rows"], "rows": out_rows,
+    return {"total": total, "rows": out_rows,
             "view": plan["view"], "view_columns": plan["view_columns"],
             "snapshot_date": snap["snapshot_date"], "snapshot": snap,
             "page": plan["page"], "page_size": plan["page_size"],
             "scan_joins": plan["scan_joins"],
             "list_joins": plan["list_joins"],
-            "rank": rank_receipt}
+            "rank": rank_receipt, **({} if whole is None else {"whole": whole})}
+
+
+#: How many screens one request may run, and how many rows each may bring back. A board draws up
+#: to this many Results widgets at once; a longer list pages through `/scan` as it always has.
+SCAN_BATCH_MAX = 12
+SCAN_BATCH_ROWS = 200
+
+
+class ScanBatchUnavailable(RuntimeError):
+    """Every slot of a batch whose database could not be opened. Already logged once by
+    ``run_scan_batch``; the route must not log it per slot."""
+
+
+def run_scan_batch(specs, user_id=None, user=None):
+    """``run_scan`` for each spec, in order, over ONE connection and ONE overlay decision.
+
+    A board of several screens asks once instead of once per widget, and every widget on it reads
+    the same overlay: two lists on one board can never disagree about whether live values are
+    being served. Each slot is the scan's own answer or the exception that spec raised, so one
+    bad screen never empties its neighbours. A page longer than ``SCAN_BATCH_ROWS`` is a
+    ``ValueError`` in its slot, never a silently shorter list."""
+    try:
+        conn = snapshot_db.connect()
+    except Exception:  # noqa: BLE001 -- logged ONCE here, not once per slot
+        import logging
+        logging.getLogger(__name__).exception(
+            "[screener] scan batch could not open the snapshot database")
+        return [ScanBatchUnavailable() for _ in specs]
+    out = []
+    try:
+        overlay = _overlay(conn, user)
+        for spec in specs:
+            try:
+                if int((spec or {}).get("page_size") or 0) > SCAN_BATCH_ROWS:
+                    raise ValueError(f"one screen on a board can ask for at most {SCAN_BATCH_ROWS} rows at a time")
+                out.append(run_scan(spec, user_id=user_id, user=user, conn=conn, overlay=overlay))
+            except Exception as e:  # noqa: BLE001 -- one screen, not the board
+                out.append(e)
+    finally:
+        conn.close()
+    return out
 
 
 # ═══════════════════════════════════════════════════════════════════════════

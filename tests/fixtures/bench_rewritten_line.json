@@ -1,0 +1,4 @@
+{
+ "_about": "The door's line said when a formula on the bench is written again as a JavaScript indicator (`definition_conversation.BENCH_REWRITTEN_LINE`), for the browser suites that check the member reads it once: app/src/components/chart/builder/studio/benchRewriteEndToEnd.test.jsx and ConverseBox.benchRewrite.test.jsx. They read it here, not from the Python source, so the vitest gate's read set stays `tests/fixtures`; tests/test_bench_edit_only_a_script_holds.py pins this copy to the constant, so a rewording fails there by name.",
+ "line": "A formula cannot hold that change, so I wrote your indicator again as a JavaScript indicator with the change in it. It takes your indicator's place on this chart, and Undo brings the original back."
+}

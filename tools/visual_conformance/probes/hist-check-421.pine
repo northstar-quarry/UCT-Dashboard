@@ -1,0 +1,19 @@
+//@version=5
+strategy("Hist Check 421")
+up = ta.crossover(ta.sma(close, 5), ta.sma(close, 13))
+dn = ta.crossunder(ta.sma(close, 5), ta.sma(close, 13))
+if up and barstate.isconfirmed
+    strategy.entry("L", strategy.long)
+if dn and barstate.isconfirmed and not barstate.isrealtime
+    strategy.entry("S", strategy.short)
+if barstate.islast
+    strategy.close_all()
+plot(strategy.position_size, title="a1")
+plot(strategy.position_avg_price, title="a2")
+plot(strategy.netprofit, title="a3")
+plot(strategy.opentrades, title="a5")
+plot(strategy.closedtrades, title="a6")
+plot(barstate.isconfirmed ? 1 : 0, title="b1")
+plot(barstate.islast ? 1 : 0, title="b2")
+plot(barstate.isrealtime ? 1 : 0, title="b3")
+plot(barstate.islastconfirmedhistory ? 1 : 0, title="b4")

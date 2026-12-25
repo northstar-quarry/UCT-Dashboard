@@ -37,11 +37,6 @@ function run(src, inputs = {}) {
   const r = execute(program, { bars: N, series: SERIES, columns: program.columns, confirmed: true })
   return r.outputs.map((o) => Array.from(o))
 }
-const refusalOf = (src) => {
-  const b = buildRuntimeIr(src, { bars: BARS, inputs: {} })
-  expect(b.ok, 'expected a refusal').toBe(false)
-  return b.refusal
-}
 const same = (a, b) => a.length === b.length && a.every((v, i) => (Number.isNaN(v) ? Number.isNaN(b[i]) : Math.abs(v - b[i]) <= 1e-9 * Math.max(1, Math.abs(b[i]))))
 
 describe('⭐⭐ admitted: a counter whose bounds fold', () => {
@@ -75,7 +70,7 @@ describe('⭐⭐ admitted: a counter whose bounds fold', () => {
   })
 })
 
-describe('⛔ still refused, by name: what cannot be bounded', () => {
+describe('⭐ what cannot be bounded is read bar by bar (engine 135), equal to the same loop over the price itself', () => {
   const x = 'var float x = 0.0\nx := close\n'
   it.each([
     ['a counter the body assigns', `${x}s = 0.0\nfor i = 0 to 3\n    s := s + x[i]\n    i := i + 1\nplot(s)\n`],
@@ -85,7 +80,16 @@ describe('⛔ still refused, by name: what cannot be bounded', () => {
     ['a `%` (not bounded by this proof)', `${x}s = 0.0\nfor i = 0 to 3\n    s := s + x[i % 2]\nplot(s)\n`],
     ['deeper than Pine\'s own 5000-bar ceiling', `${x}s = 0.0\nfor i = 0 to 6000\n    s := s + x[i]\nplot(s)\n`],
   ])('%s', (_, body) => {
-    expect(refusalOf(`${head}${body}`).guard).toBe('runtime:history-dynamic-offset')
+    const priced = body.replace(x, '').replace(/x\[/g, 'close[')
+    const stop = /x\[i - 1\]/.test(body) ? /a history offset is negative on this bar/ : /6000/.test(body) ? /5000 bars/ : null
+    if (stop) {
+      for (const b of [body, priced]) expect(() => run(`${head}${b}`)).toThrow(stop)
+      return
+    }
+    const [a] = run(`${head}${body}`)
+    const [b] = run(`${head}${priced}`)
+    expect(same(a, b)).toBe(true)
+    expect(a.filter(Number.isFinite).length).toBeGreaterThan(6)
   })
 
   it('control: the same loops with the hole removed compile', () => {

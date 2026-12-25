@@ -73,9 +73,13 @@ _EPS = 1e-9
 STATE_FILE = "precision_heal_intraday.json"
 _COUNTS = ("tickers", "series", "rows", "fields", "written", "raced", "same", "not_rounded_vendor", "vendor_lacks",
            "held", "unpriced", "inconsistent", "split_pending", "empty", "failed", "calls")
-_UNDO_DDL = ("CREATE TABLE IF NOT EXISTS precision_heal_undo (night INTEGER NOT NULL, ticker TEXT NOT NULL, "
-             "tf TEXT NOT NULL, ts INTEGER NOT NULL, o REAL, h REAL, l REAL, c REAL, v REAL, o2 REAL, h2 REAL, l2 REAL, "
-             "c2 REAL, at REAL NOT NULL, undone REAL, PRIMARY KEY (night, ticker, tf, ts)) WITHOUT ROWID")
+UNDO_TABLE = "precision_heal_undo"
+#: (2026-12-24) the undo log's shape, any table name: `bars_half_tick_repair` writes and undoes through
+#: `apply_series` / `undo` with a table of its own (`half_tick_undo`).
+_UNDO_DDL_T = ("CREATE TABLE IF NOT EXISTS {table} (night INTEGER NOT NULL, ticker TEXT NOT NULL, "
+               "tf TEXT NOT NULL, ts INTEGER NOT NULL, o REAL, h REAL, l REAL, c REAL, v REAL, o2 REAL, h2 REAL, l2 REAL, "
+               "c2 REAL, at REAL NOT NULL, undone REAL, PRIMARY KEY (night, ticker, tf, ts)) WITHOUT ROWID")
+_UNDO_DDL = _UNDO_DDL_T.format(table=UNDO_TABLE)
 _state: dict = {"running": False, "ended": None}
 
 
@@ -184,7 +188,7 @@ def plan_series(stored: Dict[int, tuple], vendor: Dict[int, tuple], held=frozens
     return out, counts
 
 
-def apply_series(sym: str, tf: str, night: int, rows: List[tuple]) -> Tuple[int, int]:
+def apply_series(sym: str, tf: str, night: int, rows: List[tuple], table: str = UNDO_TABLE) -> Tuple[int, int]:
     """Write `rows` ([(ts, old, new)]): compare-and-set, BATCH a transaction, each row's pre / post image logged in
     `precision_heal_undo` BEFORE its UPDATE (same transaction), history_rev moved ONCE for the series. (written, raced)."""
     from api.services import bars_sqlite as bs
@@ -192,47 +196,60 @@ def apply_series(sym: str, tf: str, night: int, rows: List[tuple]) -> Tuple[int,
     parts = [rows[i:i + BATCH] for i in range(0, len(rows), BATCH)]
     acc: dict = {}
     written = raced = 0
-    for part in parts:
-        with bs._WRITE_LOCK:
-            c = bs._conn()
-            if c.in_transaction:
-                c.commit()
-                bs._committed(c)
-            c.execute("BEGIN IMMEDIATE")
+    try:
+        for part in parts:
+            with bs._WRITE_LOCK:
+                c = bs._conn()
+                if c.in_transaction:
+                    c.commit()
+                    bs._committed(c)
+                c.execute("BEGIN IMMEDIATE")
+                try:
+                    c.execute(_UNDO_DDL_T.format(table=table))
+                    done = [(t, old, new) for t, old, new in part if c.execute(
+                        "SELECT 1 FROM ohlcv WHERE ticker=? AND tf=? AND ts=? AND o IS ? AND h IS ? AND l IS ? AND c IS ? "
+                        "AND v IS ?", (sym, tf, int(t), *old)).fetchone()]
+                    if done:
+                        now = time.time()
+                        c.executemany(f"INSERT OR REPLACE INTO {table} VALUES "
+                                      "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)",
+                                      [(int(night), sym, tf, int(t), *old, *new[:4], now) for t, old, new in done])
+                        c.executemany("UPDATE ohlcv SET o=?, h=?, l=?, c=? WHERE ticker=? AND tf=? AND ts=?",
+                                      [(*new[:4], sym, tf, int(t)) for t, _old, new in done])
+                        lo = min(int(t) for t, _o, _n in done)
+                        if len(parts) == 1:
+                            bs.bump_series_revs(c, [(sym, tf)], history=True, changed_from=lo)
+                        else:                                  # rev only: the history moves once, after the last part
+                            bs.bump_series_revs(c, [(sym, tf)])
+                            acc["hist"] = bs._min_merge(acc.get("hist") or {}, {(sym, tf): lo})
+                    c.commit()
+                    bs._committed(c)
+                except BaseException:
+                    c.rollback()
+                    bs._rolled_back(c)
+                    raise
+            written += len(done)                       # committed: counted before anything after it can raise
+            raced += len(part) - len(done)
+            if done:
+                bs._track(((sym, tf),))
+    except BaseException as e:                 # a part that raised: what the parts before it wrote still moves
+        try:                                   # the history once (devices re-read it), and undo still has its log
+            e.series_written = written         # what this series committed before it raised (the caller counts it)
+        except Exception:  # noqa: BLE001 - an exception refusing attributes: the count is only lost
+            pass
+        if acc.get("hist"):
             try:
-                c.execute(_UNDO_DDL)
-                done = [(t, old, new) for t, old, new in part if c.execute(
-                    "SELECT 1 FROM ohlcv WHERE ticker=? AND tf=? AND ts=? AND o IS ? AND h IS ? AND l IS ? AND c IS ? "
-                    "AND v IS ?", (sym, tf, int(t), *old)).fetchone()]
-                if done:
-                    now = time.time()
-                    c.executemany("INSERT OR REPLACE INTO precision_heal_undo VALUES "
-                                  "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)",
-                                  [(int(night), sym, tf, int(t), *old, *new[:4], now) for t, old, new in done])
-                    c.executemany("UPDATE ohlcv SET o=?, h=?, l=?, c=? WHERE ticker=? AND tf=? AND ts=?",
-                                  [(*new[:4], sym, tf, int(t)) for t, _old, new in done])
-                    lo = min(int(t) for t, _o, _n in done)
-                    if len(parts) == 1:
-                        bs.bump_series_revs(c, [(sym, tf)], history=True, changed_from=lo)
-                    else:                                  # rev only: the history moves once, after the last part
-                        bs.bump_series_revs(c, [(sym, tf)])
-                        acc["hist"] = bs._min_merge(acc.get("hist") or {}, {(sym, tf): lo})
-                c.commit()
-                bs._committed(c)
-            except BaseException:
-                c.rollback()
-                bs._rolled_back(c)
-                raise
-        if done:
-            bs._track(((sym, tf),))
-        written += len(done)
-        raced += len(part) - len(done)
+                bs.bump_history_once(acc)
+            except Exception as e2:  # noqa: BLE001 - never masks the error being raised
+                _log.warning("[%s] %s %s: history not moved after a failed part: %s", table, sym, tf,
+                             type(e2).__name__)
+        raise
     if acc.get("hist"):
         bs.bump_history_once(acc)
     return written, raced
 
 
-def undo(night: int) -> dict:
+def undo(night: int, table: str = UNDO_TABLE, tag: str = "i-precision") -> dict:
     """Put back every row `night`'s pass wrote on this store, each only while it is still exactly as written (a row
     written since is kept). {restored, kept}."""
     import sqlite3
@@ -241,7 +258,7 @@ def undo(night: int) -> dict:
     from api.services import intraday_split_heal as ish
     try:
         logged = bs._conn().execute(
-            "SELECT ticker, tf, ts, o, h, l, c, v, o2, h2, l2, c2 FROM precision_heal_undo WHERE night=? AND undone IS NULL "
+            f"SELECT ticker, tf, ts, o, h, l, c, v, o2, h2, l2, c2 FROM {table} WHERE night=? AND undone IS NULL "
             "ORDER BY ticker, tf, ts", (int(night),)).fetchall()
     except sqlite3.OperationalError:
         return {"restored": 0, "kept": 0}
@@ -263,7 +280,7 @@ def undo(night: int) -> dict:
                     back = [r for r in part if c.execute(
                         "UPDATE ohlcv SET o=?, h=?, l=?, c=? WHERE ticker=? AND tf=? AND ts=? AND o IS ? AND h IS ? "
                         "AND l IS ? AND c IS ? AND v IS ?", (*r[3:7], sym, tf, r[2], *r[8:12], r[7])).rowcount]
-                    c.executemany("UPDATE precision_heal_undo SET undone=? WHERE night=? AND ticker=? AND tf=? AND ts=?",
+                    c.executemany(f"UPDATE {table} SET undone=? WHERE night=? AND ticker=? AND tf=? AND ts=?",
                                   [(time.time(), int(night), sym, tf, r[2]) for r in part])
                     if back:
                         lo = min(int(r[2]) for r in back)
@@ -285,7 +302,7 @@ def undo(night: int) -> dict:
         if acc.get("hist"):
             bs.bump_history_once(acc)
         ish._invalidate_served_caches(sym, [tf])
-    _log.warning("[i-precision] undo %s: %s", night, out)
+    _log.warning("[%s] undo %s: %s", tag, night, out)
     return out
 
 

@@ -916,20 +916,46 @@
    (`lesson_an_undefined_css_var_is_a_silent_no_op`). Every token below was checked as defined in
    tokens.css before use.
    ⛔ It sits OUTSIDE the fan, reachable in one tap whether the hub is showing or hidden. */
+/* ⭐ A TAB ON THE SCREEN EDGE, NOT A BUTTON OVER THE PAGE (2026-12-24). It was a 62x44 box over the bottom-left
+   corner of every page and covered whatever the page had there. Now it is the edge tab's shape and height
+   (`.edgeTab`), on the side the hub is NOT on: the paint stays inside the page's 12px gutter and a card's own
+   padding, and the 44px target reaches inward unseen, as the edge tab's does. */
 .reportButton {
   position: fixed;
-  left: 12px;
-  bottom: calc(var(--m-hub-base, env(safe-area-inset-bottom)) + 12px);
+  left: 0;
+  bottom: calc(var(--m-hub-base, env(safe-area-inset-bottom)) + 68px + 24px);
   z-index: var(--z-hub-rest);
-  padding: 6px 12px;
+  width: var(--tap-min);
   min-height: var(--tap-min);
-  border-radius: var(--radius-sm);
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The word reads along the edge. The turn is what puts the open side against the screen on the left; on the right
+   (left-handed) the same box needs no turn. */
+.reportGrip {
+  box-sizing: border-box;
+  width: 18px;
+  padding: 8px 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
   border: 1px dashed var(--border);
+  border-right: 0;
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
   background: var(--bg-elevated);
   color: var(--text-muted);
   font-size: var(--text-xs);
   font-weight: 500;
-  letter-spacing: 0.04em;
+  line-height: 1;
 }
 
 .reportSheet {
@@ -968,7 +994,7 @@
 }
 
 .reportMeta { color: var(--text-muted); font-size: var(--text-xs); }
-.reportError { color: var(--danger-ink); font-size: var(--text-xs); }
+.reportError { color: var(--error-ink); font-size: var(--text-xs); }
 
 .reportActions { display: flex; gap: 8px; justify-content: flex-end; }
 

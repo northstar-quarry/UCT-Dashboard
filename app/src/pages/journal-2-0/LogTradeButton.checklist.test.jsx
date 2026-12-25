@@ -1,4 +1,4 @@
-// Notebook P2a, Task 8 (IR-S7): the "+ Log Trade" door must RESOLVE the row it created, or the dialog
+// Notebook P2a, Task 8 (IR-S7): the "+ Log trade" door must RESOLVE the row it created, or the dialog
 // has no id to save the member's ticks under; and it is one of the two doors that asks its dialogs for
 // the pre-entry checklist. Both dialogs are stood in for by buttons that call the real onSave the door
 // hands them, so what the door resolves is read directly.
@@ -29,7 +29,7 @@ describe('LogTradeButton resolves the row it created (IR-S7)', () => {
   })
   it('a closed trade: onSave resolves { id } and the dialog is asked for the checklist', async () => {
     render(<MemoryRouter><LogTradeButton /></MemoryRouter>)
-    fireEvent.click(screen.getByRole('button', { name: 'Log Trade' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Log trade' }))
     fireEvent.click(screen.getByRole('menuitem', { name: /Log closed trade/ }))
     fireEvent.click(await screen.findByRole('button', { name: 'save trade' }))
     await waitFor(() => expect(seen.trade?.resolved).toEqual({ id: 't9', symbol: 'NVDA' }))
@@ -38,7 +38,7 @@ describe('LogTradeButton resolves the row it created (IR-S7)', () => {
   })
   it('an open position: the same', async () => {
     render(<MemoryRouter><LogTradeButton /></MemoryRouter>)
-    fireEvent.click(screen.getByRole('button', { name: 'Log Trade' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Log trade' }))
     fireEvent.click(screen.getByRole('menuitem', { name: /Log open position/ }))
     fireEvent.click(await screen.findByRole('button', { name: 'save position' }))
     await waitFor(() => expect(seen.position?.resolved).toEqual({ id: 'p9', symbol: 'NVDA' }))

@@ -36,7 +36,9 @@ const EMPTY = 'You have no rules yet. Turn a recurring mistake into a rule from 
 /** The element to focus after the next render: an Edit button or a form's first field, by rule id. */
 const focusKey = (kind, id) => `${kind}:${id}`
 
-export default function MyRulesBlock({ params, editable }) {
+// `emptyText`: a place that lets the member write a rule right there says so, instead of pointing at Insights.
+// `plain`: a read-only list (a board's My rules card). A switch nobody can turn is left out, and what it says is in words.
+export default function MyRulesBlock({ params, editable, emptyText = EMPTY, plain = false }) {
   const which = setting(params, 'which')
   const { rules, rulesState, refresh, showSaved } = useMyRulesSources({ which })
   const [editing, setEditing] = useState(null)   // { id, label, evidence, note } of the open form
@@ -95,7 +97,7 @@ export default function MyRulesBlock({ params, editable }) {
   if (!rules.length) {
     return (
       <div ref={rootRef} className={styles.empty}>
-        <BlockEmpty title={EMPTY} />
+        <BlockEmpty title={emptyText} />
         {statusLine}
       </div>
     )
@@ -135,8 +137,12 @@ export default function MyRulesBlock({ params, editable }) {
                 <>
                   <p className={css.label} data-rule-label="">{rule.label}</p>
                   {rule.evidence && <p className={styles.muted}>{rule.evidence}</p>}
-                  <p className={styles.muted}>{dismissed ? `Dismissed · ${versionLine(rule)}` : versionLine(rule)}</p>
-                  {!dismissed && (
+                  {plain ? (rule.beforeEntry === true || dismissed || Number(rule.version) > 1) && (
+                    <p className={styles.muted}>
+                      {[dismissed && 'Dismissed', rule.beforeEntry === true && 'Checked before entry', Number(rule.version) > 1 && versionLine(rule)].filter(Boolean).join(' · ')}
+                    </p>
+                  ) : <p className={styles.muted}>{dismissed ? `Dismissed · ${versionLine(rule)}` : versionLine(rule)}</p>}
+                  {!dismissed && !plain && (
                     <div className={css.controls}>
                       <label className={styles.row}>
                         <Switch checked={rule.beforeEntry === true} aria-label={`Check ${name} before entry`}

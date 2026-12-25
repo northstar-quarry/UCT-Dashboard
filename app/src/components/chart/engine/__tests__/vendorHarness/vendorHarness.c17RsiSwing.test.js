@@ -18,7 +18,7 @@
 // ⭐ WHAT IS PINNED. With the runtime's register taint (`objectRuntime.js`
 // `regTaint`), the first two labels and the first line are MADE (so every id
 // after them is TradingView's order) but held undrawn, and EVERY object drawn
-// is TradingView's — its last 6 labels and last 7 lines, in creation order, at
+// is TradingView's — its last 7 labels and last 8 lines, in creation order, at
 // its price, with its word, style and placement. The capture's `x` is a dense
 // rank of the distinct x positions TradingView holds, so our x positions must
 // map onto its ranks one-to-one and in order; and each label's y must be the
@@ -73,20 +73,21 @@ describe('C17 — rsi-swing-indicator: every object drawn is TradingView\'s', ()
     expect(d.translation.objectDiagnostics.droppedOps).toBe(0)
   })
 
-  it('⭐ TradingView\'s last 6 labels and last 7 lines, value for value, in creation order', () => {
+  it('⭐ TradingView\'s last 7 labels and last 8 lines, value for value, in creation order', () => {
     const cap = capture()
     const { run, bars } = memberRun(cap)
     const vLabels = [...cap.objects.records.labels].sort((a, b) => a.id - b.id)
     const vLines = [...cap.objects.records.lines].sort((a, b) => a.id - b.id)
     const labels = run.live.filter((o) => o.family === 'label')
     const lines = run.live.filter((o) => o.family === 'line')
-    expect(labels).toHaveLength(6)
-    expect(lines).toHaveLength(7)
+    // one swing more than before engine 134 (6 + 7): a `var` whose last reset is on the loaded bars is known
+    expect(labels).toHaveLength(7)
+    expect(lines).toHaveLength(8)
 
-    const vL = vLabels.slice(-6)
+    const vL = vLabels.slice(-7)
     expect(labels.map((o) => [o.props.y, o.props.text, o.props.yloc]))
       .toEqual(vL.map((l) => [l.y, l.t, YLOC[l.yl]]))
-    const vN = vLines.slice(-7)
+    const vN = vLines.slice(-8)
     expect(lines.map((o) => [o.props.y1, o.props.y2])).toEqual(vN.map((l) => [l.y1, l.y2]))
 
     // ids: TradingView's creation order, interleaved exactly as it made them
@@ -117,7 +118,7 @@ describe('C17 — rsi-swing-indicator: every object drawn is TradingView\'s', ()
     const { run } = memberRun(capture())
     expect(run.withheld).toEqual({ label: 2, line: 1 })
     expect(run.stats.objectsTainted).toBe(3)
-    expect(run.stats.created).toBe(16) // ids stay TradingView's order: nothing skipped
+    expect(run.stats.created).toBe(18) // ids stay TradingView's order: nothing skipped
   })
 
   it('⭐ from the listing (C12w) there is no curtain, no mark forms, and ALL 11 + 11 are TradingView\'s, id for id', () => {

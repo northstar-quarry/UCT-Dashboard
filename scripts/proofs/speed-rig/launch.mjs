@@ -80,7 +80,7 @@ export async function startApp(target, port, extraArgs = [], options = {}) {
   await refuseBusyPort(port)
   const profile = options.profile ?? mkdtempSync(join(tmpdir(), 'uct-clean-chrome-'))
   const signIn = options.signIn ?? true
-  let signOut = null
+  let page = null   // the page's evaluate, from the moment a login is SENT (its answer can be lost) until the sign-out
   const exe = chromeBinary()
   const args = [`--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, ...extraArgs,
     `--app=${BASE}/`, '--window-size=1500,950', '--no-first-run', '--no-default-browser-check']
@@ -111,14 +111,22 @@ export async function startApp(target, port, extraArgs = [], options = {}) {
     throw new Error('app page did not appear')
   }
 
+  // Once, and whatever became of the login's answer: a reply lost on the way may still have made a session.
+  const signOut = async () => {
+    if (!page || exit !== null) return
+    const ask = page
+    page = null
+    const st = await Promise.race([
+      ask(`fetch('/api/auth/logout',{method:'POST',credentials:'include'}).then(r=>r.status)`)
+        .catch((e) => `failed: ${String(e?.message || e).slice(0, 80)}`),
+      sleep(8000).then(() => 'timeout'),
+    ])
+    console.log(`sign-out status ${st}`)
+  }
+
   // graceful: Browser.close first, so the browser writes what it holds before the forced kill. SIGN OUT FIRST.
   const close = async ({ keepProfile = false, graceful = false } = {}) => {
-    if (signOut && exit === null) {
-      const so = signOut
-      signOut = null
-      const st = await Promise.race([so(), sleep(8000).then(() => 'timeout')])
-      console.log(`sign-out status ${st}`)
-    }
+    await signOut()
     if (graceful && exit === null) {
       try {
         const v = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()
@@ -177,6 +185,7 @@ export async function startApp(target, port, extraArgs = [], options = {}) {
       // 429 = the login limit (5/minute per client IP, api/routers/auth.py): runners that share an egress address
       // can meet it, so a 429 waits out the minute and asks again, twice at most
       let login
+      page = run
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
           login = await run(`fetch('/api/auth/login',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:${JSON.stringify(creds)}}).then(r=>r.status)`)
@@ -186,18 +195,18 @@ export async function startApp(target, port, extraArgs = [], options = {}) {
         await sleep(65000)
       }
       console.log(`sign-in status ${login}`)
+      if (typeof login === 'number' && login !== 200) page = null   // an answered refusal made no session
       if (login !== 200) throw new Error(`sign-in refused (${login})`)
-      signOut = async () => {
-        try { return await run(`fetch('/api/auth/logout',{method:'POST',credentials:'include'}).then(r=>r.status)`) } catch (e) { return `failed: ${String(e?.message || e).slice(0, 80)}` }
-      }
     }
     return { c, run, waitFor, charts }
   }
 
+  let ready = false
   try {
-    return { child, close, exited: () => exit, placeMainWindow: () => 0, ...(await boot()) }
-  } catch (e) {
-    await close()
-    throw e
+    const app = { child, close, exited: () => exit, placeMainWindow: () => 0, ...(await boot()) }
+    ready = true
+    return app
+  } finally {
+    if (!ready) { await signOut(); await close() }   // a boot that failed after the login was sent leaves no session
   }
 }

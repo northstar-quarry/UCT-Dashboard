@@ -11,6 +11,9 @@ import { useIsTablet } from '../../../hooks/useBreakpoint'
 import styles from './MobileCharts.module.css'
 import as from './MobileAlertSheet.module.css'
 import { SHEET_ALERTS_KEY, EXPIRY_CHOICES, expiryFor } from './alertSheetModel'
+import IndicatorAlertRows from './IndicatorAlertRows'
+import { priceInput, quoteNumber, quotePrice } from '../../../lib/presentation/quoteFormat'
+import { etDate } from '../../../lib/presentation/marketTime'
 
 /* Price alert from the chart — the TradingView-mobile staple. A big decimal
  * input seeded from the live price, and two commit buttons that ARE the
@@ -25,7 +28,8 @@ import { SHEET_ALERTS_KEY, EXPIRY_CHOICES, expiryFor } from './alertSheetModel'
  * State lives in AlertBody, which the Sheet unmounts on close — every open
  * re-seeds from the CURRENT live price with no reset effects.
  */
-export default function MobileAlertSheet({ open, onClose, sym, className = '' }) {
+// `editId` (Lane CTX, the stock page's "Your context"): open straight on that alert's editor, the row a member tapped.
+export default function MobileAlertSheet({ open, onClose, sym, className = '', editId = null }) {
   // App defect N7 (2026-12-20): on an iPad the sheet ran the full width of the screen for a one-field form. A tablet
   // gets a centred card (iPadOS's form-sheet size); a phone keeps the bottom sheet. Read when the sheet OPENS (a
   // tap), so the first-paint staleness of a media-query hook does not apply.
@@ -33,22 +37,23 @@ export default function MobileAlertSheet({ open, onClose, sym, className = '' })
   return (
     <Sheet open={open} onClose={onClose} variant={tablet ? 'modal' : 'bottom-sheet'} maxWidth={tablet ? 480 : undefined}
       title={`Alert — ${sym}`} ariaLabel="Set price alert" className={className}>
-      <AlertBody sym={sym} onClose={onClose} />
+      <AlertBody sym={sym} onClose={onClose} editId={editId} />
     </Sheet>
   )
 }
 
 const fetchList = (url) => fetch(url).then((r) => (r.ok ? r.json() : [])).catch(() => [])
 
-const fmtPx = (v) => (Number(v) >= 1 ? Number(v).toFixed(2) : Number(v).toFixed(4))
+// lib/presentation/quoteFormat: what the sheet SHOWS is the shared quote text ("1,234.56", "0.0045"); what seeds an
+// editable box is `priceInput` (plain digits, the same precision), so the value a member edits still parses.
+const fmtPx = (v) => quotePrice(quoteNumber(v))
 const fmtPct = (v) => `${Number(v)}%`.replace(/\.0+%$/, '%')
-const fmtDay = (iso) => {
-  try { return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) } catch { return '' }
-}
+// The end date in the market's calendar and US form ("Dec 22"), never the phone's region (a German phone read "22.12.").
+const fmtDay = (iso) => etDate(iso)
 const isMove = (a) => a?.alert_type === 'pct_move'
 const followsLine = (a) => !!a?.drawing_id || a?.alert_type === 'trendline'
 
-function AlertBody({ sym, onClose }) {
+function AlertBody({ sym, onClose, editId = null }) {
   const { createAlert, deleteAlert, getAlertsForSym } = useWatchlistAlerts()
   // No poll of its own: the hook above already polls the plain list, and every write here revalidates every
   // `/api/watchlist-alerts*` key (revalidateAllAlerts), this one included.
@@ -63,13 +68,13 @@ function AlertBody({ sym, onClose }) {
   const live = prices?.[sym]?.price
   const prevClose = Number(prices?.[sym]?.prev_close)
   const [kind, setKind] = useState('price')        // 'price' | 'pct_move'
-  const [value, setValue] = useState(() => (Number.isFinite(live) ? fmtPx(live) : ''))
+  const [value, setValue] = useState(() => priceInput(live))
   const [pct, setPct] = useState('5')
   const [repeat, setRepeat] = useState(false)
   const [expiry, setExpiry] = useState('never')
   const [status, setStatus] = useState(null)   // null | 'done' | 'error' | 'refused'
   const [refusal, setRefusal] = useState('')    // the server's own sentence
-  const [editing, setEditing] = useState(null)  // the alert id whose editor is open
+  const [editing, setEditing] = useState(editId)  // the alert id whose editor is open
 
   const move = kind === 'pct_move'
   const num = Number.parseFloat(move ? pct : value)
@@ -208,6 +213,9 @@ function AlertBody({ sym, onClose }) {
             )))}
         </div>
       )}
+      {/* Lane R1 #4: the symbol's indicator alerts (made on the desktop chart): listed, On / Off, Delete. LAST, so its
+          arrival moves nothing above it. */}
+      <IndicatorAlertRows sym={sym} />
     </div>
   )
 }
@@ -237,7 +245,7 @@ function AlertOptions({ repeat, setRepeat, expiry, setExpiry, keepLabel }) {
 /** One alert's editor, in the sheet: its level (or percent), side, once/every time, expiry. Save = PATCH. */
 function AlertEditor({ alert, onDone }) {
   const move = isMove(alert)
-  const [value, setValue] = useState(() => (move ? String(Number(alert.target_price)) : fmtPx(alert.target_price)))
+  const [value, setValue] = useState(() => (move ? String(Number(alert.target_price)) : priceInput(alert.target_price)))
   const [direction, setDirection] = useState(alert.direction)
   const [repeat, setRepeat] = useState(!!alert.repeat)
   const [expiry, setExpiry] = useState(alert.expires_at ? 'keep' : 'never')

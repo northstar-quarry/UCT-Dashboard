@@ -95,6 +95,8 @@ const heldNamed = (d, w) => {
   const notes = (d.notes || []).map((n) => `${n.name} :: ${n.note}`)
   if (w.scope === 'output') return notes.some((n) => n.startsWith(`${w.title} :: \`${w.title}\` is not drawn: it differs from TradingView`))
   if (w.scope === 'outputColour') {
+    // a candle whose colour is held is held whole: its colours say which way the bar went
+    if (notes.some((n) => n.startsWith(`${w.title} :: \`${w.title}\` is not drawn: its colour differs from TradingView`))) return true
     const p = (d.definition.plots || []).find((x) => x.label === w.title)
     return !!(p && p.colorWithheld && p.colorWithheld.code === HELD_DIVERGENCE_GUARD) && notes.some((n) => n.includes('colour not reproduced'))
   }

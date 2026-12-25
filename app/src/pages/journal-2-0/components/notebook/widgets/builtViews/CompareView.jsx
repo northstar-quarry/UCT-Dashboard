@@ -1,6 +1,6 @@
-import { measuresOf, cellOf, fmtValue, cellSpeech, PF_CAP, SMALL_SAMPLE, figureNotesOf, signedValue } from './builtModel'
+import { measuresOf, cellOf, tooFewBare, fmtValue, cellSpeech, PF_CAP, SMALL_SAMPLE, figureNotesOf, signedValue } from './builtModel'
 import { useCellGroup } from './cellGroup'
-import { CountLine, FigureNotes } from './Counts'
+import { boardCount, CountLine, FigureNote, FigureNotes } from './Counts'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
 
@@ -21,12 +21,60 @@ export function changeText(now, then, fmt) {
   if (typeof now !== 'number' || typeof then !== 'number') return ''
   if (fmt === 'pf' && (now >= PF_CAP || then >= PF_CAP)) return ''
   const diff = now - then
-  if (fmt === 'pct') return `${diff > 0 ? '+' : ''}${(diff * 100).toFixed(1)} pts`
+  if (fmt === 'pct' || fmt === 'pct_signed') return `${diff > 0 ? '+' : ''}${(diff * 100).toFixed(1)} pts`
   const t = fmtValue(diff, fmt === 'pf' ? 'ratio' : fmt)
   return diff > 0 && !t.startsWith('+') ? `+${t}` : t
 }
 const BAR_W = 220
 const BAR_H = 10
+
+/** A board's compare: the figure, its name, how far it moved and from what; the period it is held against is said once
+ *  for all of them. A change in a plain number (how many trades) is neither good nor bad, so it takes no colour. */
+function BoardCompare({ p, measures, value, compare, vsLabel, notes, onDrill, group }) {
+  const counts = new Set(measures.map((m, k) => (m.kind === 'count' ? '' : boardCount(p, k + 1, m).text)).filter(Boolean))
+  const small = measures.some((m, k) => cellOf(value, k + 1, m).small)
+  return (
+    <>
+      <div className={styles.numbers} data-testid="built-compare-view" style={{ '--jb-n': measures.length }} {...group.groupProps}>
+        {measures.map((m, k) => {
+          const now = tooFewBare(cellOf(value, k + 1, m))
+          const then = compare ? tooFewBare(cellOf(compare, k + 1, m)) : null
+          const label = m.label || `Measure ${k + 1}`
+          const change = changeText(now.value, then?.value, m.fmt)
+          const judged = signedValue(now) !== null || m.fmt === 'pct' || m.fmt === 'pf'
+          const extent = Math.max(Math.abs(now.value ?? 0), Math.abs(then?.value ?? 0)) || 1
+          const share = (c) => (typeof c?.value === 'number' ? `${Math.max(1, (Math.abs(c.value) / extent) * 100)}%` : 0)
+          const drill = typeof onDrill === 'function' ? (el) => onDrill({}, label, el) : null
+          const mark = group.itemProps(k, drill, `${label}: ${cellSpeech(now, m)}, vs ${vsLabel}: ${then ? cellSpeech(then, m) : 'no data'}`
+            + `${change ? `, change ${change}` : ''}`)
+          return (
+            <div key={`m${k + 1}`} className={styles.metric}>
+              <span className={`${styles.metricBody} ${drill ? styles.drillable : ''}`} {...mark}>
+                <span className={`${styles.metricValue} ${typeof now.value !== 'number' ? styles.metricHidden : toneOf(signedValue(now))}`}>
+                  {now.text}
+                </span>
+                <span className={styles.metricLabel}>{label}</span>
+                <span className={styles.pair} aria-hidden="true">
+                  <i style={{ width: share(now) }} data-dir={signedValue(now) === null ? undefined : now.value < 0 ? 'down' : 'up'} />
+                  <i style={{ width: share(then) }} data-then="" />
+                </span>
+                <span className={styles.compareLine}>
+                  {change && <span className={judged ? toneOf(now.value - then.value) : ''} data-change="">{change}</span>}
+                  <span>{then ? `${change ? 'from' : 'was'} ${then.text}` : 'nothing to compare with'}</span>
+                </span>
+              </span>
+            </div>
+          )
+        })}
+      </div>
+      <p className={styles.figFoot} data-testid="figure-foot">
+        <span>{`Against ${vsLabel}`}</span>
+        {(counts.size === 1 || small) && <span>{[counts.size === 1 ? [...counts][0] : '', small ? SMALL_SAMPLE : ''].filter(Boolean).join(', ')}</span>}
+        {notes.map((n) => <FigureNote key={n.id} note={n} />)}
+      </p>
+    </>
+  )
+}
 
 export default function CompareView({ params, onDrill, board = false }) {
   const p = params || {}
@@ -37,6 +85,7 @@ export default function CompareView({ params, onDrill, board = false }) {
   const group = useCellGroup()
   if (!measures.length) return <p className={s.empty}>{'This widget has nothing to show.'}</p>
   const notes = figureNotesOf(p)
+  if (board) return <BoardCompare {...{ p, measures, value, compare, vsLabel, notes, onDrill, group }} />
   return (
     <div className={styles.numbers} data-testid="built-compare-view" {...group.groupProps}>
       {measures.map((m, k) => {
@@ -54,7 +103,7 @@ export default function CompareView({ params, onDrill, board = false }) {
           <div key={`m${i}`} className={styles.metric}>
             <span className={`${styles.metricBody} ${drill ? styles.drillable : ''}`} {...mark}>
               <span className={styles.metricLabel}>{label}</span>
-              <span className={`${styles.metricValue} ${now.hidden ? styles.metricHidden : toneOf(board ? signedValue(now) : now.value)}`}>
+              <span className={`${styles.metricValue} ${now.hidden ? styles.metricHidden : toneOf(now.value)}`}>
                 {now.text}
                 {now.small && <span className={styles.badge}>{SMALL_SAMPLE}</span>}
               </span>
@@ -63,7 +112,7 @@ export default function CompareView({ params, onDrill, board = false }) {
                 height={BAR_H * 2 + 4} preserveAspectRatio="none" aria-hidden="true">
                 {typeof now.value === 'number' && (
                   <rect x={0} y={0} height={BAR_H} width={Math.max(1, (Math.abs(now.value) / extent) * BAR_W)}
-                    className={board && signedValue(now) === null ? styles.barPlain : now.value < 0 ? styles.barNeg : styles.barPos} />
+                    className={now.value < 0 ? styles.barNeg : styles.barPos} />
                 )}
                 {typeof then?.value === 'number' && (
                   <rect x={0} y={BAR_H + 4} height={BAR_H} width={Math.max(1, (Math.abs(then.value) / extent) * BAR_W)}

@@ -11,7 +11,7 @@
   padding: 16px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-top: 3px solid var(--ut-gold);
+  border-top: 3px solid var(--field-edge);
   border-radius: 10px;
 }
 

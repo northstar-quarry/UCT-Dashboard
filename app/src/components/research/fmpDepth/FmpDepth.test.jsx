@@ -336,6 +336,8 @@ describe('EE — ConsensusEstimates', () => {
 
   it('showTradeCard={false} (the Calendar earnings modal) makes no earnings-trade reads', async () => {
     routes['/api/research/estimates/NVDA?consensus=1'] = ESTIMATES(CONSENSUS)
+    // The card asks for an expected move only for a report date it holds (EarningsTradeCard.jsx).
+    routes['/api/research/earnings-reaction/NVDA'] = { state: 'ok', quarters: [], next_report_date: '2027-02-24', implied_move: { state: 'pending' } }
     const { unmount } = mount(<ConsensusEstimates sym="NVDA" showTradeCard={false} />)
     await screen.findByTestId('ee-consensus')
     await waitFor(() => expect(calls).toContain(REVISIONS_URL))
@@ -344,7 +346,7 @@ describe('EE — ConsensusEstimates', () => {
     calls.length = 0
     mount(<ConsensusEstimates sym="NVDA" />)                    // the default keeps the card's reads
     await screen.findByTestId('ee-consensus')
-    await waitFor(() => expect(calls.some((u) => u.includes('/expected-move/'))).toBe(true))
+    await waitFor(() => expect(calls).toContain('/api/research/expected-move/NVDA?grade=0&report_date=2027-02-24'))
   })
 
   it.each([['empty', /no forward consensus/], ['error', /did not answer/]])(

@@ -133,10 +133,10 @@ describe('AnalyticsTab — Insights hub above the classic accordion', () => {
     }
     renderTab()
     // Hub is present (its sub-nav) once the analytics data loads.
-    expect(await screen.findByRole('button', { name: 'Exit Quality' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Exit quality' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Regime' })).toBeInTheDocument()
     // The classic accordion is kept below the hub under a "More analytics" divider.
     expect(screen.getByText('More analytics')).toBeInTheDocument()
-    expect(screen.getByText('Closed-Trade Equity')).toBeInTheDocument()
+    expect(screen.getByText('Closed-trade equity')).toBeInTheDocument()
   })
 })

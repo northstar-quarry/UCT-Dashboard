@@ -1,16 +1,17 @@
-import { tableModelOf, SMALL_SAMPLE, boardModel } from './builtModel'
+import { tableModelOf, SMALL_SAMPLE, boardModel, boardTable, sayOnce, signedValue } from './builtModel'
+import { Small, faintOf } from './Counts'
 import { useCellGroup, drillFor } from './cellGroup'
 import styles from './builtViews.module.css'
-import { snapshotStyles as s } from '../SnapshotFrame'
+import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
 
 /**
  * Built widgets (wave 8, Task 8.13): "Show as table", the data-table alternative for every chart view (spec 5.11).
  * A plain HTML `<table>` of the SAME rows the view draws (`tableModelOf`), with a caption a screen reader reads.
  * Task 8.14: its rows drill like the chart's marks (one Tab stop, arrows move, Enter opens the rows behind it).
  */
-export default function TableAlt({ params, onDrill, look = null, board = false }) {
+export default function TableAlt({ params, onDrill, look = null, board = false, rowName = null }) {
   const raw = tableModelOf(params || {})
-  const model = board ? boardModel(raw) : raw
+  const model = board ? sayOnce(boardTable(boardModel(raw), params)) : raw
   const group = useCellGroup()
   const title = typeof params?.title === 'string' && params.title ? params.title : 'Widget'
   return (
@@ -18,7 +19,7 @@ export default function TableAlt({ params, onDrill, look = null, board = false }
       <table className={s.table}>
         <caption className={styles.altCaption}>{`${title}, as a table`}</caption>
         <thead>
-          <tr>{model.columns.map((c) => <th key={c.key} scope="col">{board && /^n\d+$/.test(c.key) ? 'From' : c.label}</th>)}</tr>
+          <tr>{model.columns.map((c) => <th key={c.key} scope="col">{board && rowName && c.key === 'label' ? rowName : c.label}</th>)}</tr>
         </thead>
         <tbody {...group.groupProps}>
           {model.rows.length === 0 ? (
@@ -30,10 +31,10 @@ export default function TableAlt({ params, onDrill, look = null, board = false }
             return (
               <tr key={r.key} {...mark} className={drill ? styles.drillRow : undefined}>
                 {r.cells.map((c, i) => (
-                  <td key={model.columns[i]?.key || i}>
+                  <td key={model.columns[i]?.key || i} title={c.full} className={!board ? undefined : `${c.hidden ? styles.valueDimText : toneOf(i > 0 ? signedValue(c) : null)} ${faintOf(c, signedValue(c))}`.trim() || undefined}>
                     {c.text}
                     {i === 0 && r.flagged ? ' (Flagged)' : ''}
-                    {c.small ? ` (${SMALL_SAMPLE})` : ''}
+                    {c.small ? (board ? <Small board /> : ` (${SMALL_SAMPLE})`) : ''}
                   </td>
                 ))}
               </tr>

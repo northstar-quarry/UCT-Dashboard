@@ -9,8 +9,14 @@
   padding: 14px 16px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-left: 3px solid var(--ut-gold);
+  border-left: 3px solid var(--field-edge);
   border-radius: var(--radius-lg);
+}
+
+/* Inside a Journal board widget (UCT Signature) gold marks only what is chosen: a card here has no gold edge. */
+:global([data-jboard-part]) .intro {
+  border: 0;
+  background: var(--bg-elevated);
 }
 
 .introTitle {
@@ -144,7 +150,7 @@
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
   border-radius: var(--radius-lg);
-  color: var(--loss);
+  color: var(--error);
   font-size: 13px;
 }
 

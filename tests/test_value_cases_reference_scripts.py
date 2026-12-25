@@ -18,8 +18,11 @@ Eight were right. Two capabilities were held by nothing, each for a named reason
     WRONG, its defect) and marked `engine_fixed` {by, since_engine: 96}, the value cases' own field, never claimed
     ahead of the engine that earns it. Nine are right; `obj:getter` is held;
   * `conditional-ta`, a CORRECT NAMED REFUSAL kept as a specimen: the assistant is told it may write a ta call
-    inside an `if`; the engine refuses that script by name, rightly, when the block does not run on every bar. The
-    fault is the wording. A script written to a wording the gate admits will hold it.
+    inside an `if`; the engine refused that script by name when the block does not run on every bar. ⭐⭐ ENGINE 133 RUNS
+    IT: the call keeps the history of the bars its block runs on, as TradingView's does, so the script is graded RIGHT,
+    its refusal's record kept and marked `engine_fixed` {by, since_engine: 133}. All nine are right.
+⭐ (2026-12-23) `collections:matrix` is worded for the assistant since engine 133 and no door answer can use it before the
+wording is live, so it is held the same way: `ref-matrix` keeps the last 10 up-day volumes in a 2 x 5 matrix (cap-09).
 
 This file needs node and `app/node_modules`. Where they are missing it SKIPS, and the lanes that run it treat a
 skip as a failure. No model is called.
@@ -48,11 +51,15 @@ HELD = list(DATA["capabilities_held_by_a_reference_script"])
 RECORDED_WRONG = {"ref-obj-getter"}             # recorded WRONG: an engine defect, named
 ENGINE_FIXED = {"ref-obj-getter"}               # ... which the engine has since fixed (e96 #2610): graded RIGHT now
 WRONG = RECORDED_WRONG - ENGINE_FIXED            # wrong today: none
-REFUSED = {"ref-conditional-ta"}                # refused by the engine BY NAME, rightly: a specimen
+RECORDED_REFUSED = {"ref-conditional-ta"}       # was refused by the engine by name ...
+NOW_SERVED = {"ref-conditional-ta"}             # ... and runs since engine 133 (#6096): graded RIGHT now
+REFUSED = RECORDED_REFUSED - NOW_SERVED          # refused today: none
 #: (2026-12-18, case meth-01) capabilities a DOOR ANSWER now uses. They left `capabilities_without_a_case`; the scripts
 #: written by hand for them stay (their edges and controls are still graded), so a script's capabilities may name these.
 SINCE_ANSWERED_BY_THE_DOOR = {"generics", "method-call", "udt", "while"}
 RIGHT = [r for r in REFS if r["id"] not in WRONG | REFUSED]
+#: a script written after the first nine (2026-11-23), by the day it was written
+WRITTEN_ON = {"ref-matrix": "2026-12-23"}
 #: a window under 5 bars, by the case whose rule holds the script (see `SHORT_WINDOWS` in the script tests)
 SHORT = {"cap-03": 3, "cap-04": 3}
 #: a neighbour's rule, for the control: the same kind of thing (a plotted column, or a drawing), asked differently
@@ -86,26 +93,29 @@ def graded():
 # ── the section ──
 
 def test_the_section_is_whole():
-    assert len(REFS) == len(BY_ID) == 9 and all(rid.startswith("ref-") for rid in BY_ID)
+    assert len(REFS) == len(BY_ID) == 10 and all(rid.startswith("ref-") for rid in BY_ID)
     assert not set(BY_ID) & set(CASES)                                  # a reference script is not a case
     for ref in REFS:
         rid, held_by = ref["id"], CASES[ref["holds"]]
         assert ref["lane"] == "script" and ref["chart"] == "daily" and R.has_rule(ref["holds"]), rid
         assert ref["words"] == held_by["words"], rid                    # it answers THAT request, word for word
-        assert ref["written"] == {"on": "2026-11-23", "by": "hand"} and "recorded" not in ref, rid   # never a door answer
+        assert ref["written"] == {"on": WRITTEN_ON.get(rid, "2026-11-23"), "by": "hand"} and "recorded" not in ref, rid   # never a door answer
         assert ref["answer"]["turn"] == "script" and pine(ref).startswith("//@version=5"), rid
         assert ref["capabilities"] and set(ref["capabilities"]) <= set(WITHOUT) | SINCE_ANSWERED_BY_THE_DOOR, rid
         # the same edge as the case it answers, or none; a formula case's ties in the script lane's own form (2026-11-25)
         assert ref.get("edge") == E.script_form(held_by.get("edge")), rid
         assert ("defect" in ref) == (ref.get("recorded_verdict") == "wrong") and len(ref.get("defect") or "x" * 99) > 80, rid
-        assert ("refused" in ref) == (ref["id"] in REFUSED), rid
+        assert ("refused" in ref) == (ref["id"] in RECORDED_REFUSED), rid
     assert {r["id"] for r in REFS if r.get("recorded_verdict") == "wrong"} == RECORDED_WRONG
     # ⭐ e96: the engine fix is marked by hand, on a recorded-wrong script only, its record kept beside it
-    assert {r["id"] for r in REFS if "engine_fixed" in r} == ENGINE_FIXED <= RECORDED_WRONG
+    assert {r["id"] for r in REFS if "engine_fixed" in r} == ENGINE_FIXED | NOW_SERVED
+    assert ENGINE_FIXED <= RECORDED_WRONG and NOW_SERVED <= RECORDED_REFUSED
     for rid in ENGINE_FIXED:
         ef = BY_ID[rid]["engine_fixed"]
         assert set(ef) == {"by", "since_engine"} and "#2610" in ef["by"] and ef["since_engine"] == 96, ef
         assert claimable(ef["since_engine"]), (rid, ef, "claimed ahead of the engine that earns it")
+    served = BY_ID["ref-conditional-ta"]["engine_fixed"]
+    assert "#6096" in served["by"] and served["since_engine"] == 133 and claimable(133), served
     refused = BY_ID["ref-conditional-ta"]["refused"]
     assert refused["guard"] == "pine:block" and "CORRECT NAMED REFUSAL" in refused["why"] and "WORDING" in refused["why"]
 
@@ -123,13 +133,15 @@ def test_the_two_lines_say_two_different_things():
     written_for = {c for ref in RIGHT for c in ref["capabilities"]}
     assert HELD == [c for c in WITHOUT if c in written_for]
     # (e96: `obj:getter` is held, #2610; 2026-12-18: generics, method-call, udt and while left with case meth-01)
-    assert HELD == ["for-in", "max_bars_back", "obj:getter", "realtime-state", "switch"]
+    # (2026-12-23: collections:matrix, worded since engine 133, held by ref-matrix)
+    assert HELD == ["collections:matrix", "conditional-ta", "for-in", "max_bars_back", "obj:getter", "realtime-state", "switch"]
     assert not SINCE_ANSWERED_BY_THE_DOOR & set(WITHOUT)             # CONTROL: the named set is only what really left
-    assert set(WITHOUT) - set(HELD) == {"conditional-ta"}                    # held by nothing right: a named refusal
-    assert len(WITHOUT) == 6                                              # (10 until case meth-01, 2026-12-18)
+    assert set(WITHOUT) == set(HELD)                                       # nothing is held by nothing (since engine 133)
+    assert len(WITHOUT) == 7                                              # (10 until case meth-01, 2026-12-18; 7 with matrices)
     # only the capability a script was WRITTEN FOR counts. The detector also finds `conditional-ta` in the `switch`
     # script (a ta call in a switch arm): that is not the capability as it is worded ("inside an `if` block").
-    assert "conditional-ta" in pine_capabilities.capabilities_of(pine(BY_ID["ref-switch"])) and "conditional-ta" not in HELD
+    assert "conditional-ta" in pine_capabilities.capabilities_of(pine(BY_ID["ref-switch"]))
+    assert "conditional-ta" not in BY_ID["ref-switch"]["capabilities"]
     # and no recorded door answer uses any of the ten: the first line is still true
     for case in DATA["cases"]:
         if case["lane"] == "script":
@@ -144,7 +156,7 @@ def test_every_reference_script_is_what_the_section_says(graded):
         assert graded[ref["id"]]["verdict"] == want, (ref["id"], graded[ref["id"]]["lines"])
 
 
-def test_the_one_wrong_one_is_refused_for_its_reason_and_the_getter_is_right_since_e96(graded):
+def test_the_average_inside_an_if_is_right_since_133_and_the_getter_since_e96(graded):
     """⭐ e96 #2610: the label whose text is arithmetic on a read-back value is DRAWN, with the right number. The proof
     the studio designed: `obj:getter` goes RIGHT when e96's engine fix lands (a mutant reverting the piece of #2610 the
     script rests on, the write of its local `rise` from getter arithmetic (`scalarNumber`), turns it back to WRONG and
@@ -155,8 +167,9 @@ def test_the_one_wrong_one_is_refused_for_its_reason_and_the_getter_is_right_sin
     assert graded["ref-obj-getter"]["verdict"] == "right"
     # its record is kept beside the fix: what was wrong, and why
     assert "ARITHMETIC on a value read back from a drawing" in BY_ID["ref-obj-getter"]["defect"]
-    refused = "\n".join(str(line) for line in graded["ref-conditional-ta"]["lines"])
-    assert BY_ID["ref-conditional-ta"]["refused"]["guard"] in refused and "plotted no column to compare" in refused   # by name
+    inside = "\n".join(str(line) for line in graded["ref-conditional-ta"]["lines"])
+    assert "RIGHT  the average volume of the last 10 up days" in inside and "0 of 1974 bars differ" in inside
+    assert graded["ref-conditional-ta"]["verdict"] == "right"
 
 
 def test_CONTROL_a_neighbouring_requests_rule_fails_each_right_script():

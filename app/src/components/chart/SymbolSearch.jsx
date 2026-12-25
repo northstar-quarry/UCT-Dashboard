@@ -5,9 +5,10 @@ import CompanyLogo from '../CompanyLogo'
 import uctMark from '../intro/assets/compass-mark.webp'
 import styles from './SymbolSearch.module.css'
 import { SymbolLabel } from './SymbolLabel'
-import { POPULAR_RESULTS, CHIPS, INDICES_PRESET, TYPE_LABEL, matchQ, rowIdentity, shownTicker, isBreadthRow, breadthChipRows, canonicalTicker } from './symbolSearchModel'
+import { POPULAR_RESULTS, CHIPS, INDICES_PRESET, TYPE_LABEL, matchQ, rowIdentity, shownTicker, isBreadthRow, breadthChipRows, canonicalTicker, coinRows } from './symbolSearchModel'
 import useMarketIndicators from '../../hooks/marketIndicatorRegistry'
-import { ensureTickerUniverse, ensureCommonShares, ensureEtfs, isKnownTicker, uniqueCompletion, hasLongerCompletion, noteTickerUniverseVersion, rankedCompletions } from '../../lib/tickerUniverse'
+import { ensureTickerUniverse, ensureCommonShares, ensureEtfs, isKnownTicker, hasLongerCompletion, noteTickerUniverseVersion } from '../../lib/tickerUniverse'
+import { pairNamed, typedCompletion, typedCompletions } from './typedCompletion'
 import { historyScore } from '../../lib/typedHistory'
 import { localSuggestionRows, hasLocalRows, mergeServerRows, typedFirst } from './localSuggestions'
 import { useTypedLocalReport, useTypedExactReport, typedDominant } from './typedLocal'
@@ -342,6 +343,11 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
       setActiveIdx(0)
       return undefined
     }
+    if (!q && chip === 'crypto') {
+      setResults(coinRows(null, ''))
+      setActiveIdx(0)
+      return undefined
+    }
     if (!q) {
       setResults(typeParam ? POPULAR_RESULTS.filter(r => r.type === typeParam) : POPULAR_RESULTS)
       setActiveIdx(0)
@@ -354,7 +360,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     // (this browser's copy is adopted synchronously here: the open's own effect below runs after this one)
     if (warmsTyped) { ensureTickerUniverse(); ensureCommonShares(); ensureEtfs() }
     const local = localSuggestionRows(q, { typeParam, score: historyScore })
-    setResults(local || [{ ticker: q.toUpperCase(), name: null, _typed: true }])
+    setResults(local || (chip === 'crypto' ? coinRows(null, q) : [{ ticker: q.toUpperCase(), name: null, _typed: true }]))
     setActiveIdx(0)
     if (abortRef.current) abortRef.current.abort()
     const ctl = new AbortController()
@@ -387,14 +393,14 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
           // (review of #3159) ROW 0 IS THE TYPED TEXT'S OWN ROW here too (a type chip, no universe held, nothing local
           // starts with it): the highlighted row is what Enter opens. Its exact ticker leads when listed, else "Go to"
           // leads, never a longer ticker (NVD typed, NVDA highlighted, Enter opening NVD)
-          setResults(typedFirst(arr, q))
+          setResults(chip === 'crypto' ? coinRows(arr, q) : typedFirst(arr, q))
           setActiveIdx(0)
         })
         .catch(() => {
           // ...and its AbortError is not a failure: written, it rendered the search again right after Enter's switch,
           // and while typing it put "Go to {earlier text}" back under the newer text. A real failure still clears.
           if (ctl.signal.aborted) return
-          if (local) return   // the universe's rows stay: a failed enrichment takes nothing off the screen
+          if (local || chip === 'crypto') return   // the universe's (and the known coins') rows stay: a failed enrichment takes nothing off the screen
           setResults(typeParam ? [] : [{ ticker: q.toUpperCase(), name: null, _typed: true }])
           setActiveIdx(0)
         })
@@ -404,13 +410,21 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
 
   // (2026-12-11) THE TEXT'S ORIGIN GATE, before every effect that tells the host (they read it): opened once the text held
   // (TYPED_ORIGIN_HOLD_MS), cancelled by the next text or a close; Enter on the text opens it (submit)
+  // ⭐ (2026-12-24, his /charts board, coins opened right after typing: 7 of 10 were asked for 33 to 293 ms AFTER Enter though
+  // named three keys before it) A PAIR'S GATE OPENS AT ONCE AND IS ONE GATE FROM ATOMU TO ATOMUSD. The hold keeps a prefix
+  // typed through off the origin; ATOMU can become nothing but ATOMUSD, and each key of its USD had started the hold again.
+  const pairGateRef = useRef(null)
   useEffect(() => {
-    if (!open || !(onTypedIntent || onTypedCandidates)) return undefined
+    if (!open || !(onTypedIntent || onTypedCandidates)) { pairGateRef.current = null; return undefined }
     const q = query.trim()
     const clean = q ? canonicalTicker(q, breadthAllRef.current) : ''
+    const pair = clean ? pairNamed(clean) : null
+    if (pair && pairGateRef.current?.text === pair) { originGateRef.current = pairGateRef.current; return undefined }
+    pairGateRef.current = null
     if (!clean) return undefined
-    const text = String(clean).toUpperCase()
+    const text = pair || String(clean).toUpperCase()
     const g = makeOriginGate(text)
+    if (pair) { pairGateRef.current = g; g.open() }
     originGateRef.current = g
     toldUnderGateRef.current = { gate: g, names: new Set() }
     let exact = false
@@ -442,7 +456,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   useEffect(() => {
     if (!open || !onTypedIntent || chip === 'economic' || chip === 'breadth') return undefined
     const q = query.trim()
-    if (!q) return undefined
+    if (!q || (chip === 'crypto' && !/USD$/i.test(q))) return undefined   // "BTC" here opens BTCUSD: the fund is not warmed
     const clean = canonicalTicker(q, breadthAll)
     if (!clean || isRatioSymbol(clean) || !/^[A-Z0-9][A-Z0-9.^-]{0,11}$/i.test(clean) || clean.toUpperCase() === String(sym || '').toUpperCase()) return undefined
     const text = clean.toUpperCase()
@@ -452,7 +466,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     // prefix that is itself a ticker (GOOG on the way to GOOGL) is warmed too; the chart's typed warm keeps one warm at a
     // time and the next text cancels it. Anything else waits for the pause, as before.
     const exact = knownRef.current.has(text) || isKnownTicker(text) === true
-    const completion = exact ? null : uniqueCompletion(text)
+    const completion = exact ? null : typedCompletion(text)
     const target = completion && completion !== String(sym || '').toUpperCase() ? completion : text
     const now = exact || target !== text
     // ⛔ (2026-11-28, plan 1.4) TEXT THAT IS NO TICKER BUT HAS COMPLETIONS BELONGS TO THE CANDIDATE POOL (below): telling it
@@ -526,7 +540,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   const lastCandidatesRef = useRef('')
   const lastCandGateRef = useRef(null)
   useEffect(() => {
-    if (!open || !onTypedCandidates || chip === 'economic' || chip === 'breadth') return
+    if (!open || !onTypedCandidates || chip === 'economic' || chip === 'breadth' || chip === 'crypto') return
     const q = query.trim()
     // ⛔ a ratio's text completes no ticker, yet it names one: told `[]` here, the host took back the ratio it had just given
     // the hidden chart (onTypedLegs), and Enter redrew instead of flipping
@@ -539,7 +553,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     const list = !shaped ? []
       : up.length === 1
         ? (isKnownTicker(up) === true && up !== String(sym || '').toUpperCase() ? [up] : [])
-        : rankedCompletions(clean, TYPED_CANDIDATES_K, { score: historyScore, exclude: sym })
+        : typedCompletions(clean, TYPED_CANDIDATES_K, { score: historyScore, exclude: sym })
     const sig = list.join(',')
     // (2026-12-11) a text with no completions after one that had some (Backspace to nothing, a text no ticker starts with):
     // told `[]` once, so the host takes back the names it gave for the text the member deleted
@@ -695,6 +709,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
       // Only a KEYBOARD-selected row (arrowed to) beats the typed symbol; a row the
       // mouse happens to hover never does.
       if (navByKbdRef.current && activeIdx > 0 && results[activeIdx]?.ticker) submit(results[activeIdx].ticker)
+      else if (chip === 'crypto' && typed && !buildingRatio(query) && results[0]?.ticker) submit(results[0].ticker)   // (coinRows: a coin)
       else if (typed) submit(typed)
       else if (results[activeIdx]?.ticker) submit(results[activeIdx].ticker)
     } else if (e.key === 'Tab') {

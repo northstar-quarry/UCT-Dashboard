@@ -12,6 +12,9 @@ import {
 import { HELP_SEARCH_HREF, HELP_WALKTHROUGHS_HREF, NEW_TICKET_HREF, QUICK_ANSWERS_HREF } from './helpAnchors'
 import { notebookFlag } from '../pages/journal-2-0/lib/offline/notebookFlags'
 import { checklistEnabled } from '../pages/journal-2-0/components/notebook/onboarding/gettingStartedPref'
+import { SUPPORT_MESSAGE_MAX, refusalLine } from '../lib/supportLimits'
+
+const SEND_FAILED = 'That didn’t send. Try again; what you wrote is still here.'
 
 /** Which rows this page may offer (Tier 2 review minors 10 and 17): "Tours" only where Help > Walkthroughs is on the
  *  Support page (the same predicate Support.jsx's section reads), and "Keyboard shortcuts" only where the page has a
@@ -101,6 +104,7 @@ const S = {
     borderRadius: 6, fontSize: 12, fontWeight: 700, cursor: 'pointer',
   },
   success: { color: '#4ade80', fontSize: 12, textAlign: 'center', padding: 14 },
+  error: { color: '#e8665a', fontSize: 12, lineHeight: 1.4 },
   ticketLink: { color: '#c9a84c', fontSize: 12, textDecoration: 'underline' },
 }
 
@@ -126,6 +130,7 @@ export default function FeedbackWidget() {
   const [kind, setKind] = useState(null)   // idea | bug | praise | other: what the team sorts the inbox by
   const [sending, setSending] = useState(false)
   const [sent, setSent] = useState(false)
+  const [sendError, setSendError] = useState('')   // why it did not send; the member's words stay in the box
   const [hovered, setHovered] = useState(null)
   const [anchor, setAnchor] = useState(null)   // { top, right } under a page's Help button, or null (the corner)
   // S14: a page that draws its own Help button (the Journal header) is a help host; the corner "?" steps aside
@@ -204,7 +209,7 @@ export default function FeedbackWidget() {
   // Tuck away while scrolling, but stay put while a menu/popup is open.
   const tucked = hiddenOnScroll && !mode
 
-  function close() { setMode(null); setSent(false); setMessage(''); setRating(0); setKind(null) }
+  function close() { setMode(null); setSent(false); setSendError(''); setMessage(''); setRating(0); setKind(null) }
   // Fix round 2 (N2): opened through the feedback door, focus goes back to the control that opened it (the phone
   // Notebook's "+"); otherwise to the "?" as before.
   function closeAndReturn() {
@@ -244,6 +249,7 @@ export default function FeedbackWidget() {
   async function handleSend() {
     if (!message.trim()) return
     setSending(true)
+    setSendError('')
     try {
       const res = await fetch('/api/auth/feedback', {
         method: 'POST',
@@ -253,8 +259,11 @@ export default function FeedbackWidget() {
       if (res.ok) {
         setSent(true)
         setTimeout(close, 3500)
+      } else {
+        // It used to fail without a word: the box stayed as it was and the member could not tell.
+        setSendError((await refusalLine(res)) || SEND_FAILED)
       }
-    } catch { /* ignore */ }
+    } catch { setSendError(SEND_FAILED) }
     finally { setSending(false) }
   }
 
@@ -305,6 +314,7 @@ export default function FeedbackWidget() {
                 value={message}
                 onChange={e => setMessage(e.target.value)}
                 ref={messageRef}
+                maxLength={SUPPORT_MESSAGE_MAX}
               />
               <div style={S.starsRow}>
                 <span style={{ fontSize: 10, color: 'rgba(255,255,255,0.4)', marginRight: 3 }}>Rating:</span>
@@ -319,6 +329,7 @@ export default function FeedbackWidget() {
               >
                 {sending ? 'Sending...' : 'Send'}
               </button>
+              {sendError && <div style={S.error} role="alert">{sendError}</div>}
               {/* Tier 2 fix round 1 (review Important 3): feedback is not answered; a ticket is. The menu keeps the
                   spec's five rows, and this is the labelled door to a reply. */}
               <a href={NEW_TICKET_HREF} style={S.ticketLink} data-help-ticket=""

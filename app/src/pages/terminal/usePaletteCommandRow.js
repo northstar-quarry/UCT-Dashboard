@@ -11,7 +11,8 @@ import { useEffect, useMemo, useState } from 'react'
 let loaded = null
 let loading = null
 function loadGrammar() {
-  if (!loading) loading = import('./paletteGrammar').then((m) => { loaded = m; return m })
+  // through its door (paletteGrammarDoor.js): the parser's preload list stays out of the palette's always-mounted chunk
+  if (!loading) loading = import('./paletteGrammarDoor').then((d) => d.open()).then((m) => { loaded = m; return m })
   return loading
 }
 

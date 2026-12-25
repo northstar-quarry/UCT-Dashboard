@@ -22,7 +22,7 @@ import styles from './SizeCalcBlock.module.css'
 const money = (x) => {
   const n = Number(x)
   const digits = Math.abs(n) < 10 ? 2 : 0
-  return `$${n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`
+  return `$${/* privacy: formatter; its figures render in data-private elements */ n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`
 }
 /** A percent that rounds to 0.00 but is not zero reads "under 0.01%", never "0%". */
 const pct = (p) => (p > 0 ? `${p}%` : 'under 0.01%')
@@ -70,9 +70,9 @@ function Calculator({ params, setParams, editable }) {
   const r = sizeFor({ entry: params.entry, stop: params.stop, riskPct: params.riskPct, accountSize })
   const riskPct = r.ok ? pctOf(r.riskDollars, accountSize) : null
   const first = r.ok
-    ? `${r.shares} ${r.shares === 1 ? 'share' : 'shares'}${symbol ? ` of ${symbol}` : ''}, ${money(r.riskDollars)} at risk (${pct(riskPct)} of the account).`
+    ? `${r.shares} ${r.shares === 1 ? 'share' : 'shares'}${symbol ? ` of ${symbol}` : ''}, ${/* privacy: rendered in a data-private paragraph */ money(r.riskDollars)} at risk (${pct(riskPct)} of the account).`
     : null
-  const second = r.ok ? `Position value: ${money(r.positionValue)} (${pct(r.positionPct)} of the account).` : null
+  const second = r.ok ? `Position value: ${/* privacy: rendered in a data-private paragraph */ money(r.positionValue)} (${pct(r.positionPct)} of the account).` : null
   // While the account size is still being read, or the read failed, the account sentence would be a guess.
   const quiet = !r.ok && r.reason === REASONS.account && (loading || readFailed || accountsReadFailed)
   const summary = r.ok ? first : quiet ? '' : r.reason
@@ -83,8 +83,8 @@ function Calculator({ params, setParams, editable }) {
   }, [summary])
 
   const sizedAgainst = noteSize != null
-    ? `Sized against this note's ${money(noteSize)}.`
-    : !hasOverride && settingsOwn != null ? `Sized against ${accountName || 'your account'}: ${money(settingsOwn)}.` : null
+    ? `Sized against this note's ${/* privacy: rendered in a data-private paragraph */ money(noteSize)}.`
+    : !hasOverride && settingsOwn != null ? `Sized against ${accountName || 'your account'}: ${/* privacy: rendered in a data-private paragraph */ money(settingsOwn)}.` : null
 
   return (
     <div className={blockStyles.empty}>
@@ -136,13 +136,13 @@ function Calculator({ params, setParams, editable }) {
       )}
       {r.ok ? (
         <div className={styles.result}>
-          <p>{first}</p>
-          <p>{second}</p>
+          <p data-private>{first}</p>
+          <p data-private>{second}</p>
         </div>
       ) : (
         !quiet && <p className={blockStyles.muted}>{r.reason}</p>
       )}
-      {sizedAgainst && <p className={blockStyles.muted}>{sizedAgainst}</p>}
+      {sizedAgainst && <p className={blockStyles.muted} data-private>{sizedAgainst}</p>}
       <p className="sr-only" aria-live="polite" data-testid="size-calc-announce">{announced}</p>
     </div>
   )

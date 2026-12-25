@@ -1,0 +1,140 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "mutants": [
+    {
+      "id": "AR1",
+      "mutant": "a loop pass goes on from the pass before",
+      "file": "app/src/components/chart/engine/runtime/vm.js",
+      "from": "    if (save.bar === bar) { state.set(cells, off); return }",
+      "to": "    if (save.bar === bar) return",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRunArms.test.js",
+      "expectRed": "TradingView"
+    },
+    {
+      "id": "AR2",
+      "mutant": "a window in a loop counts every pass",
+      "file": "app/src/components/chart/engine/runtime/vm.js",
+      "from": "            if (save.bar === committed) winObsN[wi] = save.n\n",
+      "to": "            if (save.bar === committed) save.n = winObsN[wi]\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRunArms.test.js",
+      "expectRed": "TradingView"
+    },
+    {
+      "id": "AR4",
+      "mutant": "a name bound to a choice is worked out where it is read",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "          || armSeries(value, scope) || steppedHereSeries(value, scope))\n",
+      "to": "          || steppedHereSeries(value, scope))\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRunArms.test.js",
+      "expectRed": "TradingView"
+    },
+    {
+      "id": "AR5",
+      "mutant": "a name's past in a block is held by the block",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (at && (at.r4Cond > 0 || perRunBody) && srcNode.type === 'name' && !isFieldPath(srcNode, scope)) return null\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/brokerValueHistory.test.js",
+      "expectRed": "refuses in words"
+    },
+    {
+      "id": "AR6",
+      "mutant": "ta.valuewhen in a loop keeps one value a bar",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "carried2Call(pushCarried2({ fn: 'valuewhen', n: k, name: site }), val(given[0]), val(given[1]))\n      }\n      case 'ta.crossover'",
+      "to": "two('valuewhen', k, val(given[0]), val(given[1]))\n      }\n      case 'ta.crossover'",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRunArms.test.js",
+      "expectRed": "l_when"
+    },
+    {
+      "id": "AR7",
+      "mutant": "a session VWAP on an intraday chart is the bar's own source",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "        if (args !== 1 || !['D', 'W', 'M'].includes(String(lanePeriod).replace(/^\\d+/, ''))) return null\n",
+      "to": "        if (args !== 1) return null\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRunArms.test.js",
+      "expectRed": "intraday"
+    },
+    {
+      "id": "AR8",
+      "mutant": "a built-in no reading shows in a loop is taken apart",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "        r4Guard(`\\`${node.name}\\``, locate(node.tok), true)\n      }\n      const held",
+      "to": "      }\n      const held",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRunArms.test.js",
+      "expectRed": "taken apart"
+    },
+    {
+      "id": "AR10",
+      "mutant": "a choice written into a call is not held on a line of its own",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      if (held !== null) return lowerExpr(held, scope, opts)\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w4ArmHistory.test.js",
+      "expectRed": "not lowered at the root"
+    },
+    {
+      "id": "OH1",
+      "mutant": "a fractional look-back into a price is rounded",
+      "file": "app/src/components/chart/engine/runtime/vm.js",
+      "from": "where rounding misses 235 and 350)\n          const n = Number.isNaN(raw) ? 0 : Math.trunc(raw)",
+      "to": "where rounding misses 235 and 350)\n          const n = Number.isNaN(raw) ? 0 : Math.round(raw)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/openHistoryOffset.test.js",
+      "expectRed": "openHistoryOffset"
+    },
+    {
+      "id": "OH2",
+      "mutant": "a fractional look-back into a value is rounded",
+      "file": "app/src/components/chart/engine/runtime/vm.js",
+      "from": "Math.trunc(raw)   // (a fraction is cut: see READ_HIST_DYN)",
+      "to": "Math.round(raw)   // (a fraction is cut: see READ_HIST_DYN)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/openHistoryOffset.test.js",
+      "expectRed": "openHistoryOffset"
+    },
+    {
+      "id": "OH3",
+      "mutant": "a negative look-back answers na",
+      "file": "app/src/components/chart/engine/runtime/vm.js",
+      "from": "            if (histPlan[historyBase + a].strict === true) {",
+      "to": "            if (false) {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/openHistoryOffset.test.js",
+      "expectRed": "openHistoryOffset"
+    },
+    {
+      "id": "OH5",
+      "mutant": "a block's name is blank on a skipped bar",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "              slotHistoryGuard(varSlot, at)\n            }\n            return boundedSlotOffset(",
+      "to": "            }\n            return boundedSlotOffset(",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/openHistoryOffset.test.js",
+      "expectRed": "openHistoryOffset"
+    },
+    {
+      "id": "OH6",
+      "mutant": "the past of an expression in a block is every bar's",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (open) return boundedSlotOffset(hoisted.slot, node.n, at, scope, open)\n",
+      "to": "    if (open) return null\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/openHistoryOffset.test.js",
+      "expectRed": "openHistoryOffset"
+    },
+    {
+      "id": "OH7",
+      "mutant": "an offset nothing bounds is sized to the bound it has",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      depth = MAX_BARS_BACK_CEILING\n    }\n    if (depth === 0) return read(varSlot)\n    const h = owner !== null\n      ? fnHistorySlotFor(owner, varSlot, depth, at, strict)",
+      "to": "      depth = 10\n    }\n    if (depth === 0) return read(varSlot)\n    const h = owner !== null\n      ? fnHistorySlotFor(owner, varSlot, depth, at, strict)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/openHistoryOffset.test.js",
+      "expectRed": "openHistoryOffset"
+    },
+    {
+      "id": "OH4",
+      "mutant": "both arms of a choice are read",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "return acts || openReads > before ? { ...chosen, lazy: true }",
+      "to": "return acts ? { ...chosen, lazy: true }",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/openHistoryOffset.test.js",
+      "expectRed": "openHistoryOffset"
+    }
+  ]
+}

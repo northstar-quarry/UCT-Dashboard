@@ -23,8 +23,10 @@ import { WIDGET_REGISTRY } from '../../../widgets/registry'
 import { findPlacement } from '../findOpenSlot'
 import { inferRegions, tallestGap, familyOf, overlapRatio } from './regions'
 
-function defOf(type) {
-  return WIDGET_REGISTRY[type]?.defaults || { w: 6, h: 8, minW: 2, minH: 3 }
+// `defs` (type -> { w, h, minW, minH }) is a host's own widget sizes, for a board that has widget types of its own
+// (the Screener workspace). Left out, every size is the Charts registry's.
+function defOf(type, defs) {
+  return defs?.[type] || WIDGET_REGISTRY[type]?.defaults || { w: 6, h: 8, minW: 2, minH: 3 }
 }
 
 function clampPlace(p, d, cols, rows) {
@@ -64,9 +66,9 @@ const widest = arr => (arr || []).reduce((a, b) => (!a || b.w > a.w ? b : a), nu
 // Vertical split: `target` keeps the top, the newcomer takes the bottom at the
 // target's full width. `newHArg` sets the newcomer's height (clamped so neither half
 // drops below its min); omitted → a 50/50 split. Returns { place, mutations } or null.
-function splitVertical(d, target, newHArg) {
+function splitVertical(d, target, newHArg, defs) {
   if (!target) return null
-  const targetMinH = defOf(target.type).minH || 3
+  const targetMinH = defOf(target.type, defs).minH || 3
   const dMinH = d.minH || 3
   let newH = newHArg != null ? newHArg : Math.floor(target.h / 2)
   newH = Math.max(dMinH, Math.min(newH, target.h - targetMinH))
@@ -99,9 +101,9 @@ function bottomChart(region) {
 // chart adopts the existing rail's width); omitted → a 50/50 split. When a rail width
 // is requested it may go below the newcomer's own minW (the rail width is authoritative,
 // matching the panel rail-match rule); the target must still keep its minW.
-function splitHorizontal(d, target, newWArg) {
+function splitHorizontal(d, target, newWArg, defs) {
   if (!target) return null
-  const targetMinW = defOf(target.type).minW || 2
+  const targetMinW = defOf(target.type, defs).minW || 2
   const floorW = newWArg != null ? 1 : (d.minW || 2)
   let newW = newWArg != null ? newWArg : Math.floor(target.w / 2)
   newW = Math.max(floorW, Math.min(newW, target.w - targetMinW))
@@ -117,7 +119,7 @@ function splitHorizontal(d, target, newWArg) {
 // that crosses into it so the newcomer sits below on-screen (never off the bottom).
 // Returns { place, mutations } or null when a widget already occupies the strip or
 // can't shrink enough — the true last resort then places bare.
-function bottomStripWithMutations(widgets, d, cols, rows) {
+function bottomStripWithMutations(widgets, d, cols, rows, defs) {
   const stripH = Math.max(d.minH || 3, Math.min(d.h, Math.floor(rows / 2)))
   const cutY = rows - stripH
   const mutations = []
@@ -126,7 +128,7 @@ function bottomStripWithMutations(widgets, d, cols, rows) {
     if (wy >= cutY) return null
     if (wy + wh > cutY) {
       const nh = cutY - wy
-      if (nh < (defOf(w.type).minH || 3)) return null
+      if (nh < (defOf(w.type, defs).minH || 3)) return null
       mutations.push({ id: w.id, h: nh })
     }
   }
@@ -148,10 +150,10 @@ function landsClear(plan, widgets, cols, rows) {
 
 // Any widget that can give up half its space, either way, at no less than the newcomer's
 // minimum: the biggest slot wins, then one taken from the newcomer's own family.
-function splitAny(widgets, d, family) {
+function splitAny(widgets, d, family, defs) {
   let best = null
   for (const t of widgets || []) {
-    for (const split of [splitVertical(d, t), splitHorizontal(d, t)]) {
+    for (const split of [splitVertical(d, t, undefined, defs), splitHorizontal(d, t, undefined, defs)]) {
       if (!split || split.place.w < (d.minW || 2) || split.place.h < (d.minH || 3)) continue
       const area = split.place.w * split.place.h
       const kin = familyOf(t.type) === family ? 1 : 0
@@ -161,8 +163,8 @@ function splitAny(widgets, d, family) {
   return best ? { place: best.place, mutations: best.mutations } : null
 }
 
-export function planPlacement(widgets, type, cols = 24, rows = 20) {
-  const d = defOf(type)
+export function planPlacement(widgets, type, cols = 24, rows = 20, defs = undefined) {
+  const d = defOf(type, defs)
   // ⛔ EVERY step's plan must land clear (owner QA 12-09). The gap and dock steps once returned unchecked: a gap
   // under a 2-column rail is narrower than a Notebook's minimum (3), clampPlace widened it and slid it left over
   // the neighbouring column. A plan that doesn't land clear falls through to the next step.
@@ -186,7 +188,7 @@ export function planPlacement(widgets, type, cols = 24, rows = 20) {
         const plan = clear({ place: clampPlace({ x: cr.x, y: gap.y, w: cr.w, h: gh }, d, cols, rows), mutations: [] })
         if (plan) return plan
       }
-      const split = splitVertical(d, bottomChart(cr), d.h)
+      const split = splitVertical(d, bottomChart(cr), d.h, defs)
       const plan = split && clear({ place: clampPlace(split.place, d, cols, rows), mutations: split.mutations })
       if (plan) return plan
     }
@@ -213,7 +215,7 @@ export function planPlacement(widgets, type, cols = 24, rows = 20) {
   if (family === 'chart') {
     // Split the chart region's dominant chart 50/50 (stack a second chart).
     const target = affinity ? largestMember(affinity, 'chart') : tallest(widgets)
-    const split = splitVertical(d, target)
+    const split = splitVertical(d, target, undefined, defs)
     const plan = split && { place: clampPlace(split.place, d, cols, rows), mutations: split.mutations }
     if (landsClear(plan, widgets, cols, rows)) return plan
   } else {
@@ -222,11 +224,11 @@ export function planPlacement(widgets, type, cols = 24, rows = 20) {
     // min), carve a NEW rail beside the widest chart at the existing rail's width — the
     // "the right side is full, put it on the left" case — instead of overflowing.
     const railW = affinity ? affinity.w : undefined
-    let split = affinity ? splitVertical(d, largestMember(affinity)) : null
+    let split = affinity ? splitVertical(d, largestMember(affinity), undefined, defs) : null
     if (!split) {
       const charts = widgets.filter(w => familyOf(w.type) === 'chart')
       const target = widest(charts.length ? charts : widgets)
-      split = splitHorizontal(d, target, railW)
+      split = splitHorizontal(d, target, railW, defs)
     }
     const plan = split && { place: clampPlace(split.place, d, cols, rows), mutations: split.mutations }
     if (landsClear(plan, widgets, cols, rows)) return plan
@@ -234,10 +236,10 @@ export function planPlacement(widgets, type, cols = 24, rows = 20) {
 
   // 5. Last resort — reserve a bottom strip, shrinking crossers so the newcomer stays
   // on-screen (a bare overlapping placement would let RGL shove it off the bottom).
-  const strip = bottomStripWithMutations(widgets, d, cols, rows)
+  const strip = bottomStripWithMutations(widgets, d, cols, rows, defs)
   const stripPlan = strip && clear({ place: clampPlace(strip.place, d, cols, rows), mutations: strip.mutations })
   if (stripPlan) return stripPlan
-  const any = splitAny(widgets, d, family)
+  const any = splitAny(widgets, d, family, defs)
   const plan = any && { place: clampPlace(any.place, d, cols, rows), mutations: any.mutations }
   if (landsClear(plan, widgets, cols, rows)) return plan
   // 6. Nothing on the board can make room: the caller refuses the add.
@@ -469,14 +471,14 @@ function nudgeAnchor(anchor, dir, columns, ghostFamily, ghostCenterY) {
 // Lay the ghost out as its own full-height column at `gap`. The widest chart column
 // (the flex column) gives up `gw` width; columns re-tile left→right with no gaps, so
 // the chart shrinks/shifts while rails keep their width. Returns { place, mutations }.
-function resolveOwnColumn(columns, gap, ghostType, cols, rows) {
-  const d = defOf(ghostType)
+function resolveOwnColumn(columns, gap, ghostType, cols, rows, defs) {
+  const d = defOf(ghostType, defs)
   const isChart = familyOf(ghostType) === 'chart'
   const chartCols = columns.filter(c => c.family === 'chart')
   const pool = chartCols.length ? chartCols : columns
   const flex = pool.reduce((a, b) => (!a || b.w > a.w ? b : a), null)
   if (!flex) return null
-  const flexMinW = Math.min(...flex.members.map(m => defOf(m.type).minW || 2))
+  const flexMinW = Math.min(...flex.members.map(m => defOf(m.type, defs).minW || 2))
 
   let gw
   if (isChart) gw = Math.max(d.minW || 2, Math.floor(flex.w / 2))
@@ -505,7 +507,7 @@ function resolveOwnColumn(columns, gap, ghostType, cols, rows) {
     const dx = x - c.x
     const dw = s.w - c.w
     for (const m of c.members) {
-      const mMinW = defOf(m.type).minW || 2
+      const mMinW = defOf(m.type, defs).minW || 2
       const nx = (m.x | 0) + dx
       const nw = Math.max(mMinW, Math.min((m.w | 0) + dw, s.w))
       const patch = { id: m.id }
@@ -522,8 +524,8 @@ function resolveOwnColumn(columns, gap, ghostType, cols, rows) {
 // Stack the ghost into column `colKey` at half-slot `slot` by splitting the member at
 // that boundary: even slot = above member[slot/2] (member shifts down), odd slot =
 // below member[(slot-1)/2] (member stays, ghost takes its bottom half).
-function resolveStack(columns, colKey, slot, ghostType, cols, rows) {
-  const d = defOf(ghostType)
+function resolveStack(columns, colKey, slot, ghostType, cols, rows, defs) {
+  const d = defOf(ghostType, defs)
   const c = columns.find(col => col.key === colKey)
   if (!c) return null
   if ((d.minW || 2) > c.w) return null                 // a chart won't cram into a narrow rail
@@ -532,7 +534,7 @@ function resolveStack(columns, colKey, slot, ghostType, cols, rows) {
   const si = Math.max(0, Math.min(slot | 0, members.length * 2 - 1))
   const target = members[Math.floor(si / 2)]
   const above = si % 2 === 0
-  const tMinH = defOf(target.type).minH || 3
+  const tMinH = defOf(target.type, defs).minH || 3
   const dMinH = d.minH || 3
   let gh = Math.floor((target.h | 0) / 2)
   gh = Math.max(dMinH, Math.min(gh, (target.h | 0) - tMinH))
@@ -552,7 +554,8 @@ function resolveStack(columns, colKey, slot, ghostType, cols, rows) {
 // dir ∈ 'up' | 'down' | 'left' | 'right'. `cur` = the current pendingAdd
 // { type, place, mutations, anchor? }. Returns { place, mutations, anchor } for the
 // moved ghost, or null when the move isn't possible (→ that arrow is hidden).
-export function nudgePlan(widgets, cur, dir, cols = 24, rows = 20) {
+// `defs`: a board's own widget sizes, as planPlacement's.
+export function nudgePlan(widgets, cur, dir, cols = 24, rows = 20, defs = undefined) {
   const orig = (widgets || []).filter(
     w => w && Number.isFinite(w.x) && Number.isFinite(w.y) && Number.isFinite(w.w) && Number.isFinite(w.h)
   )
@@ -566,8 +569,8 @@ export function nudgePlan(widgets, cur, dir, cols = 24, rows = 20) {
   if (!next) return null
 
   const resolved = next.kind === 'stack'
-    ? resolveStack(columns, next.colKey, next.slot, cur.type, cols, rows)
-    : resolveOwnColumn(columns, next.gap, cur.type, cols, rows)
+    ? resolveStack(columns, next.colKey, next.slot, cur.type, cols, rows, defs)
+    : resolveOwnColumn(columns, next.gap, cur.type, cols, rows, defs)
   if (!resolved) return null
 
   // Don't offer a move that lands the ghost exactly where it already sits.

@@ -170,7 +170,7 @@ def test_read_fundamentals_counts_a_MISS_not_only_a_raise(monkeypatch):
     from api.services.screener import snapshot_builder as b
     import api.services.massive as massive
     import api.services.ticker_meta as ticker_meta
-    monkeypatch.setattr(massive, "get_market_cap", lambda t, price=None: None)
+    monkeypatch.setattr(massive, "get_ticker_details", lambda t: None)
     monkeypatch.setattr(ticker_meta, "get_ticker_meta", lambda t: {"name": "A", "sector": "Tech"})
     failures = {}
     out = b._read_fundamentals("AAA", price=10.0, failures=failures)
@@ -178,9 +178,9 @@ def test_read_fundamentals_counts_a_MISS_not_only_a_raise(monkeypatch):
     assert failures["massive_market_cap"] == {"none": 1}
 
     # ...and a genuine raise is still counted, BY EXCEPTION NAME.
-    def _boom(t, price=None):
+    def _boom(t):
         raise RuntimeError("MASSIVE_API_KEY not set in environment")
-    monkeypatch.setattr(massive, "get_market_cap", _boom)
+    monkeypatch.setattr(massive, "get_ticker_details", _boom)
     failures = {}
     b._read_fundamentals("AAA", price=10.0, failures=failures)
     assert failures["massive_market_cap"] == {"RuntimeError": 1}

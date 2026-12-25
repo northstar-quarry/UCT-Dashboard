@@ -2,13 +2,14 @@
 // comparison; pools read "In …"; everything that cannot be checked per row
 // (scan joins, logic trees, ranks, field-to-field, structure contains) is a
 // plain sentence. Never a ✓ we cannot back with the row's own value.
-import { chipLabel, codeWord, CODE_ENUM_KEYS } from '../chipLabel'
+import { chipLabel, valueWord, CODE_ENUM_KEYS } from '../chipLabel'
 import { plainColumnLabel, structureSentence, patternEngineSentence, lowerOperator } from './plainWords'
 import { sessionCloseLabel } from './dates'
 
 export const NOT_CHECKABLE_KEYS = new Set([
   'universe', 'list', 'scan', 'tickers', 'arith', 'base_structure', 'pattern_engine_id',
 ])
+const POOLS = new Set(['universe', 'list'])
 const CHECK_OPS = new Set(['gte', 'lte', 'gt', 'lt', 'between', 'eq', 'in', 'not_in'])
 const MAX = 5
 // RS screens (unit U5): the strip's places kept for fact notes when the screen's own filter
@@ -54,8 +55,9 @@ export const compactDigits = s => String(s).replace(/\d{5,}(?:\.\d+)?/g, m => co
 export function fmtValue(def, v) {
   if (isMissing(v)) return '—'
   if (def?.type === 'bool') return isYes(v) ? 'Yes' : 'No'
-  // A stored code of the RS screens' label enums reads as its word ("At pivot", never "at_pivot").
-  if (typeof v !== 'number') return codeWord(def, v) ?? String(v)
+  // A stored code reads as its word ("At pivot", never "at_pivot"); several stored together (",hammer,doji,") as theirs.
+  if (typeof v === 'string' && /^,.+,$/.test(v)) return v.slice(1, -1).split(',').map(code => valueWord(def, `,${code},`).replace(/^,|,$/g, '')).join(', ')
+  if (typeof v !== 'number') return valueWord(def, v)
   const big = compact(v)
   const n = big ?? (Math.abs(v) >= 100 ? v.toFixed(2).replace(/\.00$/, '') : String(Math.round(v * 100) / 100))
   if (def?.unit === '$') return `$${n}`
@@ -70,7 +72,7 @@ export function checkLabel(def, spec) {
   // Mid-sentence after "Not" a word drops its capital ("Not above 50-day avg"); an acronym keeps it ("Not HVC").
   if (def.type === 'bool') return requiresFalse(spec.value) ? `Not ${/^[A-Z][a-z]/.test(def.label) ? def.label[0].toLowerCase() + def.label.slice(1) : def.label}` : def.label
   if ((spec.op === 'in' || spec.op === 'not_in') && Array.isArray(spec.values) && spec.values.length) {
-    const list = spec.values.map(v => codeWord(def, v) ?? v).join(', ')
+    const list = spec.values.map(v => valueWord(def, v)).join(', ')
     return stripColon(spec.op === 'not_in' ? `${def.label}: not ${list}` : `${def.label}: ${list}`)
   }
   return compactDigits(stripColon(lowerOperator(chipLabel(def, spec))))
@@ -131,9 +133,12 @@ export function archiveNote(row) {
 // alone would leave them fewer than FACT_SLOTS places, the last places go to the facts and the
 // checks they displace are counted into `more` (which opens the Filters drawer, where they are).
 // A fact that does not fit is simply not shown: it is no filter, so it is never counted there.
+// `filters`: how many of them the Filters button counts (no pool, no note about the stock), and `tested`: how many of `items`,
+// from the first, came from the screen and not from `facts`.
 export function whyItsHere({ filters = {}, logic = null, rank = null, metaFilters = [], row = {}, live = null, snapshotDate = null, facts = null } = {}) {
   const defs = Object.fromEntries((metaFilters || []).map(f => [f.key, f]))
   const all = []
+  const counted = Object.entries(filters || {}).filter(([k, v]) => v && !POOLS.has(k)).length + (logic ? 1 : 0)
   // The close the row's numbers describe: its own bars_asof, else the session before the build.
   const asOfClose = sessionCloseLabel(snapshotDate, row?.bars_asof)
   for (const [key, spec] of Object.entries(filters || {})) {
@@ -178,7 +183,7 @@ export function whyItsHere({ filters = {}, logic = null, rank = null, metaFilter
   if (notes.length) {
     const shown = notes.slice(0, Math.min(MAX, Math.max(MAX - all.length, FACT_SLOTS)))
     const kept = all.slice(0, MAX - shown.length)
-    return { items: [...kept, ...shown], more: all.length - kept.length }
+    return { items: [...kept, ...shown], more: all.length - kept.length, filters: counted, tested: kept.length }
   }
-  return { items: all.slice(0, MAX), more: Math.max(0, all.length - MAX) }
+  return { items: all.slice(0, MAX), more: Math.max(0, all.length - MAX), filters: counted, tested: Math.min(all.length, MAX) }
 }

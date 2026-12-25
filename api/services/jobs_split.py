@@ -132,6 +132,30 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "api.services.earnings_pack:start_in_jobs",
         "every company's earnings record for the browser to hold: records into fundamentals_tables.db (SQLite, WAL), "
         "the pack into R2, which the request path reads (earningspack_router)"),
+    # 2026-12-23: the 05:00 ET scan sweep + its boot catch-up. On the leader it froze the event loop 1-2 s every 6-10 s
+    # from 05:00 to 09:00 ET, and every deploy started it over.
+    "scan_sweep": (
+        "api.services.screener.scan_sweep_jobs:start_in_jobs",
+        "the nightly member-scan sweep and its boot catch-up, in a child process of the jobs process: it reads the "
+        "definitions, the bars store and the screener snapshot and writes scan_hits / scan_coverage / scan_refused "
+        "(SQLite), which every reader reads on every call; the leader's jobs step aside at run time"),
+    # 2026-12-23: moved off the leader the day after it was added there.
+    "tweet_own_pages": (
+        "api.services.tweet_poller:start_own_pages_in_jobs",
+        "our own X accounts' pages, six times a day: it writes only the tweet store (SQLite, WAL), which every reader "
+        "reads on every call; what it spends is added to the leader's under one lock (twitterapi_io.SharedBudget)"),
+    # 2026-12-23: a NEW task, born here (help and feedback, Release 1). It was never an APScheduler job: with the jobs
+    # process off, the leader runs the same loop (api/main.py).
+    "support_digest": (
+        "api.services.support_digest:start_in_jobs",
+        "the support inbox's 08:00 ET digest and 16:30 ET overdue alarm: on a weekday, two auth.db reads, one Discord "
+        "post and a push per admin, once per ET day by a row in auth.db (support_digest_runs); no request path reads "
+        "anything this process holds (the admin's own digest is built live from the same tables)"),
+    # 2026-12-24: a NEW task, born here.
+    "split_read_scale": (
+        "api.services.split_read_scale:start_in_jobs",
+        "the nightly proof of which stored days are on the scale of before a split: it reads bars.db and writes only "
+        "<DATA_DIR>/split_read_scale.json (atomic), which the store's read door looks at once a minute in every process"),
 }
 
 #: Tasks that move BY CODE (2026-12-08): with the jobs process on (WEB_JOBS_PROCESS=1) each of these runs there as if
@@ -139,7 +163,8 @@ MOVABLE: dict[str, tuple[str, str]] = {
 #: WEB_JOBS_KEEP=name,name keeps any task (listed here or in WEB_JOBS_MOVED) on the leader: the kill switch.
 MOVED_BY_DEFAULT: tuple[str, ...] = ("company_news_fmp", "market_tide_rth_warm", "theme_index_prewarm", "breadth_live_tip",
                                       "j2_excursion_catchup", "earnings_live",
-                                      "earnings_pack")
+                                      "earnings_pack", "scan_sweep", "tweet_own_pages", "support_digest",
+                                      "split_read_scale")
 
 #: True in the jobs process only (api/jobs_main.py sets it before any starter runs).
 in_jobs_process = False

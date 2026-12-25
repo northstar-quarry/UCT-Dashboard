@@ -18,6 +18,8 @@ export default function useJ2AccountComparison() {
     accounts: data?.accounts ?? [],
     isLoading,
     error,
+    // the read failed and there is nothing to show (an earlier good read stays on screen through a failed refresh)
+    failed: !!error && data === undefined,
     refresh: () => mutate(),
   }
 }

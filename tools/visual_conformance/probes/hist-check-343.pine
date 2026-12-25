@@ -1,0 +1,11 @@
+//@version=6
+indicator("Hist Check 343")
+// Asks: on which bars does a period of several days or weeks begin? Read on a daily chart from the first bar.
+plot(timeframe.change("2D") ? 1 : 0, "a1", display = display.data_window)
+plot(timeframe.change("3D") ? 1 : 0, "a2", display = display.data_window)
+plot(timeframe.change("5D") ? 1 : 0, "a3", display = display.data_window)
+plot(timeframe.change("2W") ? 1 : 0, "a4", display = display.data_window)
+plot(time("2D"), "b1", display = display.data_window)
+plot(time("2W"), "b2", display = display.data_window)
+plot(time, "c1", display = display.data_window)
+plot(bar_index, "c2", display = display.data_window)

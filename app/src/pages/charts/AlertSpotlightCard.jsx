@@ -15,6 +15,8 @@
 // on the day") opens here too, and an armed alert's Goes off (once / every time) and Expires are edited here, in the
 // phone sheet's words (lib/alertKinds.js). "Set again" keeps the alert's kind. ⛔ A move alert's level is a PERCENT,
 // so the chart gets no flat line for it (its level moves with the session before's close).
+// Lane R1 #2: an alert whose expiry passed before it went off says EXPIRED (an expiry's bell notice opens it here),
+// and Renew sets it again with a fresh expiry (the same length of life it had) and clears the expired row.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -24,8 +26,8 @@ import { createPriceAlert } from '../../hooks/useWatchlistAlerts'
 import { editPriceAlert, deletePriceAlert } from '../../hooks/priceAlertEdits'
 import { alertRefusal } from '../../lib/priceAlert'
 import {
-  ALL_ALERTS_KEY, PCT_MOVE, alertState, expiryFor, fmtDay, fmtPct, isMoveAlert, levelOk as levelIsOk, newAlertBody,
-  optionTags,
+  ALL_ALERTS_KEY, PCT_MOVE, alertState, expiredOn, expiryFor, fmtDay, fmtPct, isMoveAlert, levelOk as levelIsOk,
+  newAlertBody, optionTags, renewExpiry,
 } from '../../lib/alertKinds'
 import AlertOptionSelects from './AlertOptionSelects'
 import styles from './AlertSpotlightCard.module.css'
@@ -53,14 +55,18 @@ function whenText(iso) {
 /** Pure: what the card says about a row. */
 export function describeAlert(row, now = new Date()) {
   if (!row) return null
-  const armed = alertState(row, now) === 'armed'
+  const state = alertState(row, now)
+  const armed = state === 'armed'
+  const expired = state === 'expired'
   const sloped = row.alert_type === 'trendline'
   const bound = !!row.drawing_id || sloped
   const move = isMoveAlert(row)
   const side = row.direction === 'below' ? 'below' : 'above'
   const pct = fmtPct(row.target_price)
   let line
-  if (move) {
+  if (expired) {
+    line = `Expired before it went off: ${move ? `${side === 'above' ? 'up' : 'down'} ${pct} on the day` : `${side} ${money(row.target_price)}`}`
+  } else if (move) {
     line = armed
       ? `Alerts when it is ${side === 'above' ? 'up' : 'down'} ${pct} on the day`
       : `Was ${side === 'above' ? 'up' : 'down'} ${pct} on the day`
@@ -71,6 +77,7 @@ export function describeAlert(row, now = new Date()) {
   }
   return {
     armed,
+    expired,
     bound,
     sloped,
     move,
@@ -79,7 +86,9 @@ export function describeAlert(row, now = new Date()) {
     expiresAt: row.expires_at || null,
     sym: String(row.sym || '').toUpperCase(),
     level: Number(row.target_price),
-    status: armed ? 'Armed' : `Went off${whenText(row.triggered_at) ? ` ${whenText(row.triggered_at)}` : ''}`,
+    status: armed ? 'Armed'
+      : expired ? `Expired${expiredOn(row) ? ` ${expiredOn(row)}` : ''}`
+      : `Went off${whenText(row.triggered_at) ? ` ${whenText(row.triggered_at)}` : ''}`,
     line,
     // " · every time · until Dec 29", without the leading separator: the phone sheet's row tags.
     tags: optionTags(row).replace(/^ · /, ''),
@@ -115,7 +124,8 @@ export default function AlertSpotlightCard({ setGroupSym = null }) {
       setPrice(Number.isFinite(info.level) ? String(info.level) : '')
       setSide(info.side)
       setRepeat(info.repeat)
-      setExpiry(info.armed && info.expiresAt ? 'keep' : 'never')
+      // An expired alert's Renew offers the length of life it had; a fired one's Set again, none.
+      setExpiry(info.armed && info.expiresAt ? 'keep' : info.expired ? renewExpiry(row).choice : 'never')
     }
     // A sloped line's level moves with time: its drawing already shows it, a flat line would mislead. A % move
     // alert's number is a percent, never a price on this chart.
@@ -163,8 +173,10 @@ export default function AlertSpotlightCard({ setGroupSym = null }) {
         }))
         const refusal = alertRefusal(r)
         if (refusal) { setNote({ bad: true, text: refusal }); return }
+        // Renew: the expired row has done its job once the new one is set (a fired row stays: it is a record).
+        if (info.expired) await deletePriceAlert(spot.id)
         if (r.alert?.id) setAlertSpotlight({ id: r.alert.id, sym: info.sym, price: flatPrice })
-        setNote({ bad: false, text: 'Alert set.' })
+        setNote({ bad: false, text: info.expired ? 'Renewed.' : 'Alert set.' })
       }
     } finally {
       setBusy(false)
@@ -221,7 +233,7 @@ export default function AlertSpotlightCard({ setGroupSym = null }) {
               value={price} onChange={(e) => setPrice(e.target.value)} aria-invalid={!levelOk} />
           </label>
           <button type="submit" className={styles.primary} disabled={busy || !levelOk || (info.armed && !changed)}>
-            {info.armed ? 'Save' : 'Set again'}
+            {info.armed ? 'Save' : info.expired ? 'Renew' : 'Set again'}
           </button>
           <AlertOptionSelects className={styles.options} repeat={repeat} onRepeat={setRepeat}
             expiry={expiry} onExpiry={setExpiry}

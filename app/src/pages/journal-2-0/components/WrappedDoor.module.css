@@ -20,12 +20,13 @@
    * old #dcbb5e was about 1.86:1. Railed by WrappedDoor.contrast.test.js. */
   border: 1px solid #767676;
   border-radius: var(--radius-lg);
-  color: #7a5c16;
+  color: #1a1a1a;
   font-weight: 600;
+  white-space: nowrap;
   text-decoration: none;
 }
 .current:hover,
-.open:hover { background: #dcbb5e22; }
+.open:hover { background: #0000000f; }
 .icon { flex: none; }
 .picker { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .label { color: #555; }

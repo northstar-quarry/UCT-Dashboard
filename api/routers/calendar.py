@@ -25,6 +25,7 @@ from zoneinfo import ZoneInfo
 
 _ET = ZoneInfo("America/New_York")
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from api.services import calendar_date_agree as _dates
 from api.services.cache import cache
 from api.services.cache_policy import set_by_completeness
 from api.services.serve_stale import (
@@ -1202,6 +1203,13 @@ def _supplement_live_days(days: dict, today_str: str, cap_uni: set | None) -> in
             fh_rows = (_fh_get_month(from_ds, to_ds) or {}).get("earningsCalendar") or []
         except Exception as exc:
             _logger.warning("Calendar: live-window Finnhub leg failed: %s", exc)
+        fmp_rows = None
+        try:
+            fmp_rows, _fmp_meta = _fmp_range_week(from_ds, to_ds)
+        except Exception as exc:
+            _logger.warning("Calendar: live-window FMP leg failed: %s", exc)
+        # Finnhub's guess at a date nobody announced sits a day early (services/calendar_date_agree.py).
+        fh_rows = _dates.agree(fh_rows, fmp_rows, today_str, absent_is_unsure=False)
         for row in fh_rows:
             sym = (row.get("symbol") or "").strip().upper()
             ds  = str(row.get("date") or "")[:10]
@@ -1225,7 +1233,7 @@ def _supplement_live_days(days: dict, today_str: str, cap_uni: set | None) -> in
                 # carries the same "est." chip (and is filtered out by "confirmed
                 # only") no matter which week you are looking at it from. Only on
                 # a still-FUTURE day: today's date cannot be an estimate.
-                **({"date_est": hour not in ("bmo", "amc", "dmh")}
+                **({"date_est": _dates.is_estimate(row, hour)}
                    if ds > today_str else {}),
             }
             days[ds].setdefault(timing, []).append(entry)
@@ -1234,11 +1242,6 @@ def _supplement_live_days(days: dict, today_str: str, cap_uni: set | None) -> in
             sym_index[ds][sym] = entry
             added += 1
 
-        fmp_rows = None
-        try:
-            fmp_rows, _fmp_meta = _fmp_range_week(from_ds, to_ds)
-        except Exception as exc:
-            _logger.warning("Calendar: live-window FMP leg failed: %s", exc)
         for row in fmp_rows or []:
             sym = (row.get("symbol") or "").strip().upper()
             ds  = str(row.get("date") or "")[:10]
@@ -1300,7 +1303,7 @@ def _supplement_live_days(days: dict, today_str: str, cap_uni: set | None) -> in
                         e.get("eps_est") is None and e.get("rev_est") is None,
                         e.get("sym") or "",
                     ))
-                    days[ds][bucket] = bucket_rows[:cap]
+                    days[ds][bucket] = _dates.biggest(bucket_rows, cap)
             _logger.info("Calendar: live-window supplement added %d reporters (%s -> %s)",
                          added, from_ds, to_ds)
 
@@ -1379,7 +1382,7 @@ def _attach_date_moves(days: dict) -> None:
         return
     try:
         _cdi.observe_many(pairs)
-        moves = _cdi.get_moves(syms)
+        moves = _cdi.moves_to_show(syms)
     except Exception as exc:
         _logger.warning("Calendar date-integrity failed: %s", exc)
         return
@@ -1729,14 +1732,16 @@ def _build_range_week(monday: date) -> dict:
     # instead of rescanning every bucket per FMP row.
     sym_index: dict[str, dict[str, dict]] = {ds: {} for ds in days}
 
-    raw = _fh_get_month(week_start, week_end)
+    # From the Sunday before: Finnhub's guess at a Monday report is dated Sunday (services/calendar_date_agree.py).
+    raw = _fh_get_month((week_dates[0] - timedelta(days=1)).isoformat(), week_end)
     # 2026-09-03 range_empty follow-up: captured BEFORE the `or {}` below
     # collapses "Finnhub's call itself failed" (`raw is None`) into the same
     # falsy shape as "Finnhub succeeded and genuinely had nothing" (`raw ==
     # {"earningsCalendar": []}`) — see the `source` decision after the FMP
     # leg for why the distinction matters.
     fh_call_failed = raw is None
-    fh_rows = (raw or {}).get("earningsCalendar") or []
+    fmp_rows, fmp_earnings_meta = _fmp_range_week(week_start, week_end)
+    fh_rows = _dates.agree((raw or {}).get("earningsCalendar") or [], fmp_rows, today.isoformat())
     if fh_rows:
         source = "range_finnhub"
         for row in fh_rows:
@@ -1761,7 +1766,8 @@ def _build_range_week(monday: date) -> dict:
                 # a non-current week usually means a projected date. "dmh"
                 # (during market hours) is a CONFIRMED session — it renders in
                 # the TBD group but its date is not flagged as an estimate.
-                "date_est": hour not in ("bmo", "amc", "dmh"),
+                # Nor is a guess with an hour on it confirmed when FMP dates the report otherwise.
+                "date_est": _dates.is_estimate(row, hour),
             }
             days[ds][timing].append(entry)
             sym_index[ds][sym] = entry
@@ -1776,8 +1782,7 @@ def _build_range_week(monday: date) -> dict:
     # field, so an FMP-only symbol's session is HONESTLY unknown — never
     # coerced into bmo/amc). This is what keeps a week non-empty when
     # Finnhub 429s/errors entirely (fh_rows == [] above; `source` stays
-    # "range_empty" until this leg proves otherwise).
-    fmp_rows, fmp_earnings_meta = _fmp_range_week(week_start, week_end)
+    # "range_empty" until this leg proves otherwise). Asked above, before Finnhub's rows are placed.
     # `fmp_rows is None` now means FMP genuinely never got a usable answer for
     # ANY day in the range (`_fmp_calendar_day` returns `[]`, not `None`, for
     # a day it reached successfully and found nothing — see that function's
@@ -1877,7 +1882,7 @@ def _build_range_week(monday: date) -> dict:
                 e.get("eps_est") is None and e.get("rev_est") is None,
                 e.get("sym") or "",
             ))
-            day[bucket] = day[bucket][:cap]
+            day[bucket] = _dates.biggest(day[bucket], cap)
 
     # After the caps, so moving a row out of Time TBD can never push a real
     # reporter past a session cap and get it cut.
@@ -2015,6 +2020,10 @@ def cached_report_session(sym: str, ds: str) -> str | None:
     path pays a dict lookup at most. ``None`` when the day is not cached, the name is not on
     that day, or its session is not known (``tbd``). Wave 5: the terminal headline's
     "earnings Thu Nov 19 AMC" reads this; a miss shows the date alone.
+
+    A session in a LATER week that contradicts the company's own last recorded report is not said: weeks out the vendor
+    fills in a default (2026-12-24: JPM, WFC and C all "after the close" on Jan 14; all three report before the open). The
+    calendar's own confirmation pass runs on the report week, so this week's session is said as it stands.
     """
     s = (sym or "").upper().strip()
     try:
@@ -2031,6 +2040,11 @@ def cached_report_session(sym: str, ds: str) -> str | None:
     day = ((wk or {}).get("days") or {}).get(d.isoformat()) or {}
     for t in ("bmo", "amc"):
         if any((e.get("sym") or "").upper() == s for e in (day.get(t) or []) if isinstance(e, dict)):
+            if monday > _week_dates()[0]:
+                from api.services.wire import store as _wire_store
+                last = _wire_store.last_timing(s, d.isoformat())
+                if last and last != t:
+                    return None
             return t
     return None
 

@@ -72,9 +72,10 @@ def tk(store, monkeypatch):
     def minutes(sym, tf, frm, to):
         v["calls"].append((tf, frm, to))
         lo, hi = start_of(date.fromisoformat(frm)), start_of(date.fromisoformat(to) + timedelta(days=1))
-        return [b for b in t[tf] if lo <= b["t"] < hi]
+        return [b for b in t[tf] if lo <= b["t"] < hi and b["t"] not in v.get("hole", ())]
     monkeypatch.setattr(sa, "_daily", daily)
     monkeypatch.setattr(sa, "_minutes", minutes)
+    monkeypatch.setattr(sa, "_second_source", lambda sym, before: {})      # (its own tests below give it one)
     monkeypatch.setattr(sa, "_events", lambda sym, today: [(EX.isoformat(), R)])
     return t, v
 
@@ -363,6 +364,33 @@ def test_it_runs_before_the_first_print_of_the_splits_day(tk):
     assert all(abs(r[4] / want[r[0]] - 1) < 1e-5 for r in _rows("SMU", "60"))
 
 
+def halted(t, days):
+    """No trade in the last `days` days before the split: neither the vendor nor the store has a bar there."""
+    lo = EX - timedelta(days=days)
+    for tf in ALL:
+        a, b = (key(lo), key(EX)) if tf in "DWM" else (start_of(lo), start_of(EX))
+        t[tf] = [x for x in t[tf] if not a <= x["t"] < b]
+        bs._conn().execute("DELETE FROM ohlcv WHERE tf=? AND ts>=? AND ts<?", (tf, a, b))
+    bs._conn().execute("DELETE FROM ohlcv WHERE tf IN ('W', 'M')")
+    bs._conn().commit()
+    iso = [{**x, "t": sa._iso(x["t"])} for x in t["D"]]           # the weeks and months of what did trade
+    for tf, f in (("W", bars_fetch._resample_weekly_iso), ("M", bars_fetch._resample_monthly_iso)):
+        t[tf] = [{**x, "t": int(x["t"].replace("-", ""))} for x in f(iso, "SMU")]
+        bs.put_bars("SMU", tf, t[tf])
+
+
+@pytest.mark.parametrize("today", [EX, DAYS[-1]])                # its first days (`require_applied`), and after them
+def test_a_company_halted_for_two_weeks_before_its_split_is_repaired(tk, today):
+    """AZTR, DDC and ITP, 2026-12-23: 13 and 14 days without a trade, and the check looked back 12."""
+    t, _v = tk
+    halted(t, 20)
+    spoil(t, "D")
+    spoil(t, "5")
+    res = check(today=today)
+    assert res["refused"] == {}, res
+    assert right(t, "D") == [] and right(t, "5") == []
+
+
 def closes(v, monkeypatch, over):
     """The vendor's adjusted daily closes, with `over` = [(factor, which days)] on top."""
     real = sa._daily
@@ -438,11 +466,124 @@ def test_a_split_not_traded_since_is_applied_and_what_was_written_stands_if_it_w
     assert {tf: _rows("SMU", tf) for tf in ALL} == was and res["rows"] == {} and sa.left_alone() == set()
 
 
+def dawn_then(tk, monkeypatch, jump):
+    """The split applied at dawn on EX, before its first trade; that day the vendor's adjusted close is `jump` x the one before."""
+    t, v = tk
+    for tf in ("D", "W", "M", "60"):
+        spoil(t, tf)
+    was = {tf: _rows("SMU", tf) for tf in ALL}
+    real = sa._daily
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {k: c for k, c in real(s, a, b, adj).items() if k < key(EX)})
+    assert check(today=EX)["rows"]["60"] and _rows("SMU", "60") != was["60"]
+    monkeypatch.setattr(sa, "_daily", real)
+    last = {b["t"]: b["c"] for b in t["D"]}
+    closes(v, monkeypatch, [(jump * last[key(DAYS[44])] / last[key(EX)], lambda k: k >= key(EX))])
+    return was
+
+
+def test_a_split_put_off_is_taken_back_and_applied_when_it_is_made(tk, monkeypatch):
+    """IRE 2026-12-22: listed for the day, made the day after. The old scale is back that evening, and the ticker stays ours."""
+    made = sa._daily
+    was = dawn_then(tk, monkeypatch, R)
+    res = check()
+    assert "were put back" in res["refused"]["split"] and "stand" not in res["refused"]["split"]
+    assert {tf: _rows("SMU", tf) for tf in ALL} == was and res["rows"] == {}
+    assert sa.left_alone() == set() and sa._log_rows("SMU", EX.isoformat()) == []
+    again = check()
+    assert list(again["refused"]) == ["split"] and "put back" not in again["refused"]["split"], "once"
+    monkeypatch.setattr(sa, "_daily", made)                                            # and then it is made
+    done = check()
+    assert not done["refused"] and done["rows"]["60"] and right(tk[0], "60") == [] and right(tk[0], "D") == []
+
+
+@pytest.mark.parametrize("share", [0.7, 1.3, -1.0])
+def test_a_jump_of_part_of_the_split_or_past_it_is_left_to_a_person(tk, monkeypatch, share):
+    dawn_then(tk, monkeypatch, R ** share)
+    now = {tf: _rows("SMU", tf) for tf in ALL}
+    assert "stand (undo SMU)" in check()["refused"]["split"]
+    assert {tf: _rows("SMU", tf) for tf in ALL} == now
+
+
+def test_a_small_factor_or_a_day_that_is_over_takes_nothing_back(tk, monkeypatch):
+    dawn_then(tk, monkeypatch, R)
+    now = {tf: _rows("SMU", tf) for tf in ALL}
+    assert "stand (undo SMU)" in sa.check("SMU", DAYS[-1], write=True, stop=lambda: True)["refused"]["split"]
+    monkeypatch.setattr(sa, "NOT_MADE_BY", 1000.0)
+    assert "stand (undo SMU)" in check()["refused"]["split"]
+    assert {tf: _rows("SMU", tf) for tf in ALL} == now
+
+
 def test_one_refused_and_nothing_stood_says_no_more(tk, monkeypatch):
     _t, v = tk
     closes(v, monkeypatch, [(6.0, lambda k: k >= key(EX))])
     monkeypatch.setattr(sa, "_events", lambda sym, today: [(EX.isoformat(), 6.0)])
     assert "stand" not in check()["refused"]["split"]
+
+
+def called_off(tk, monkeypatch):
+    """The split applied at dawn on EX; then the vendor takes it out of its list and answers as if it never was."""
+    t, v = tk
+    was = dawn_then(tk, monkeypatch, 1.0)
+    now = {tf: _rows("SMU", tf) for tf in ALL}
+    assert now["D"] != was["D"] and now["60"] != was["60"]
+    monkeypatch.setattr(sa, "_events", lambda sym, today: [])
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {
+        x["t"]: x["c"] * (R if x["t"] < key(EX) else 1.0) for x in t["D"] if a <= sa._iso(x["t"]) <= b})
+    monkeypatch.setattr(sa, "_quiet", lambda now: True)
+    monkeypatch.setattr(sa.time, "time", lambda: datetime(2026, 11, 24, 21, 30, tzinfo=ET).timestamp())
+    return was, now
+
+
+def night(named):
+    return sa.run(AT, splits=lambda _t: named, clock=lambda: AT)
+
+
+def test_a_split_called_off_after_it_was_applied_is_put_back(tk, monkeypatch, caplog):
+    """JZ 2026-12-24: the vendor's list no longer names it, so no other check ever reads the ticker again."""
+    was, _now = called_off(tk, monkeypatch)
+    with caplog.at_level("WARNING"):
+        assert night({"OTHER": "2026-11-20"})["done"] is True
+    assert {tf: _rows("SMU", tf) for tf in ALL} == was and "SMU: the split of 2026-11-04 (x0.166667) is no longer" in caplog.text
+    assert sa.left_alone() == set() and sa._off_the_list({}, DAYS[-1]) == [], "once, and the ticker stays ours"
+
+
+@pytest.mark.parametrize("why", ["listed", "listed for another day", "the vendor applied it", "left alone", "dry", "no list",
+                                 "too old", "the vendor holds none of it"])
+def test_and_not_when(tk, monkeypatch, why):
+    _was, now = called_off(tk, monkeypatch)
+    named = {"OTHER": "2026-11-20"}
+    if why == "listed":
+        named = {"SMU": EX.isoformat()}
+        monkeypatch.setattr(sa, "_wanted", lambda *a: [])
+    elif why == "listed for another day":                      # (the newest of two is what the list names)
+        monkeypatch.setattr(sa, "_events", lambda sym, today: [(EX.isoformat(), R), ("2026-11-20", 0.5)])
+    elif why == "the vendor applied it":
+        monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {
+            x["t"]: x["c"] for x in tk[0]["D"] if a <= sa._iso(x["t"]) <= b})
+    elif why == "left alone":
+        sa.leave(["SMU"])
+    elif why == "dry":
+        monkeypatch.setenv("BARS_SPLIT_AUTO", "dry")
+    elif why == "no list":
+        named = {}
+    elif why == "too old":
+        monkeypatch.setattr(sa, "WINDOW_DAYS", 15)
+    else:
+        monkeypatch.setattr(sa, "_daily", lambda *a, **k: {})
+    night(named)
+    assert {tf: _rows("SMU", tf) for tf in ALL} == now
+
+
+def test_a_called_off_split_that_could_not_be_asked_about_is_asked_again(tk, monkeypatch):
+    was, now = called_off(tk, monkeypatch)
+    asked = sa._events
+
+    def fails(*_a):
+        raise RuntimeError("503")
+    monkeypatch.setattr(sa, "_events", fails)
+    assert night({"OTHER": "2026-11-20"})["done"] is False and {tf: _rows("SMU", tf) for tf in ALL} == now
+    monkeypatch.setattr(sa, "_events", asked)
+    assert night({"OTHER": "2026-11-20"})["done"] is True and {tf: _rows("SMU", tf) for tf in ALL} == was
 
 
 # ---- all of a ticker or nothing ---------------------------------------------------------------------------------
@@ -733,6 +874,19 @@ def test_a_days_move_is_no_1_for_40():
     assert older([1.6] * 6, (2.5, 0.5), ((EX.isoformat(), 0.5),)) != [0.5] * 6, "but it may be a 1-for-2"
 
 
+BRTX = (("2021-10-27", 0.00025), ("2026-09-08", 0.05))
+
+
+def test_three_violent_days_in_a_row_are_not_a_split():
+    """BRTX 2020-08-04..07: 24, 40, 56, 184, all real. Two days fit nothing and the third, against 184, fitted 1-for-20."""
+    assert older([16.0] * 20 + [24.0, 24.0, 40.0, 56.0], (184.0, 1.0), BRTX, at=date(2020, 8, 7)) == [1.0] * 24
+
+
+def test_a_split_past_a_violent_day_is_still_found():
+    """The day before the crash is on the old scale: 100, 30, then 40 stored as 2."""
+    assert older([2.0, 2.0, 30.0], (100.0, 1.0), BRTX, at=date(2026, 8, 7)) == [0.05, 0.05, 1.0]
+
+
 def test_a_day_that_fits_both_is_neither():
     assert older([8.5] * 5, (7.5, 0.75), ((EX.isoformat(), 0.75),)) == [1.0] * 5
 
@@ -760,16 +914,98 @@ def test_a_daily_the_vendor_holds_the_end_of_is_put_right_whole(tk, monkeypatch,
     assert f"{45 - held_from} proven {held_from} inferred" in res["facts"]["D"]
 
 
+SECOND = sa._second_source                                         # (the fixture stubs it)
+
+
+def crashed(t, monkeypatch, at=20, held_from=30, by=4.0):
+    """The price fell to a quarter on DAYS[at]; the vendor holds DAYS[held_from] on; every timeframe is on the old scale."""
+    for tf in ALL:
+        cut = key(DAYS[at]) if tf in "DWM" else start_of(DAYS[at])
+        t[tf] = [{**b, **{k: b[k] * by for k in "ohlc"}} if b["t"] < cut else b for b in t[tf]]
+    iso = [{**b, "t": sa._iso(b["t"])} for b in t["D"]]
+    for tf, f in (("W", bars_fetch._resample_weekly_iso), ("M", bars_fetch._resample_monthly_iso)):
+        t[tf] = [{**b, "t": int(b["t"].replace("-", ""))} for b in f(iso, "SMU")]
+    for tf in ("D", "W", "M"):
+        spoil(t, tf)
+    for tf in ("1", "5", "15", "30", "60"):
+        bs.put_bars("SMU", tf, t[tf])
+    real = sa._daily
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {
+        k: c for k, c in real(s, a, b, adj).items() if k >= key(DAYS[held_from])})
+
+
+def test_a_violent_day_older_than_the_vendor_is_not_taken_for_the_split(tk, monkeypatch):
+    """OPNW, ZNB, CYPH, GMHS, OLB, 2026-12-21..23: `older` stops at the crash and leaves every day before it on the old
+    scale. The second source holds those days: they are judged by it."""
+    t, _v = tk
+    crashed(t, monkeypatch)
+    asked = []
+    monkeypatch.setattr(sa, "_second_source", lambda sym, before: asked.append((sym, before)) or {
+        b["t"]: b["c"] for b in t["D"] if b["t"] < before})
+    res = check()
+    assert res["refused"] == {} and [right(t, tf) for tf in ("D", "W")] == [[], []]
+    assert asked == [("SMU", key(DAYS[29]) + 1)]
+    assert "45 proven 0 inferred" in res["facts"]["D"]
+    assert check()["rows"] == {}
+
+
+def test_and_without_one_it_is_what_it_was(tk, monkeypatch):
+    """The control of the one above: the same store with no second source is left half right."""
+    t, _v = tk
+    crashed(t, monkeypatch)
+    monkeypatch.setenv("BARS_SPLIT_AUTO_ALONE", "1")
+    check()
+    wrong = right(t, "D")
+    assert wrong and max(wrong) < key(DAYS[20])
+
+
+@pytest.mark.parametrize("theirs", [
+    lambda t: {b["t"]: 77.0 + i % 9 * 11 for i, b in enumerate(t["D"])},             # another company's prices
+    lambda t: {t["D"][0]["t"]: t["D"][0]["c"]},                                      # a single day of it
+])
+def test_a_second_source_that_proves_nothing_is_not_followed(tk, monkeypatch, theirs):
+    t, _v = tk
+    spoil(t, "D")
+    real = sa._daily
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {k: c for k, c in real(s, a, b, adj).items() if k >= key(DAYS[30])})
+    monkeypatch.setattr(sa, "_second_source", lambda sym, before: {k: c for k, c in theirs(t).items() if k < before})
+    res = check()
+    assert not res["refused"] and right(t, "D") == [] and "15 proven 30 inferred" in res["facts"]["D"]
+
+
+def test_what_the_second_source_is(monkeypatch):
+    bar = lambda d, c: {"t": d, "o": c, "h": c, "l": c, "c": c, "v": 1}      # noqa: E731
+    full = [bs.AddOnlyBar(bar("2026-09-01", 9.0)), bar("2026-09-02", 5.0), bar("2026-09-03", 6.0), bar("2026-09-04", 7.0)]
+    monkeypatch.setattr(sa, "_take", lambda: None)
+    monkeypatch.setattr(bars_fetch, "_fetch_daily", lambda sym, n, deep=False: full if deep else [])
+    assert SECOND("SMU", 20260904) == {20260902: 5.0, 20260903: 6.0}, "no unproven join, and none the vendor holds"
+    monkeypatch.setattr(bars_fetch, "_fetch_daily", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no answer")))
+    assert SECOND("SMU", 20260904) == {}
+
+
+def test_the_days_older_than_the_step_are_judged_by_the_days_beside_them(tk, monkeypatch):
+    """BTLN: the second source proves its whole days, and `older` takes the ones before from there."""
+    t, _v = tk
+    spoil(t, "D")
+    real = sa._daily
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {k: c for k, c in real(s, a, b, adj).items() if k >= key(DAYS[30])})
+    monkeypatch.setattr(sa, "_second_source", lambda sym, before: {
+        b["t"]: b["c"] for b in t["D"] if key(DAYS[10]) <= b["t"] < before})
+    res = check()
+    assert not res["refused"] and right(t, "D") == [] and "35 proven 10 inferred" in res["facts"]["D"]
+
+
 # ---- what it would change must be proven -------------------------------------------------------------------------
 
 @pytest.mark.parametrize("sure, guessed, stray, refused", [
     (10, 10, 0, False), (9, 10, 0, True), (0, 12, 0, True), (12, 0, 0, False), (10, 9, 1, False), (10, 10, 1, True)])
 def test_half_of_what_it_would_change_must_be_proven(sure, guessed, stray, refused):
-    """ROM's 15m: 500 rows the vendor proves right already, and every one to be changed a guess."""
+    """ROM's 15m: 500 rows the vendor proves right already, and every one to be changed a guess. (No proven row near
+    them on the other side: else they are proven by the two, below.)"""
     ev = [("2026-11-04", R)]
     rows = ([("2026-09-01", k, 30.0) for k in range(100)] + [("2026-10-01", 100 + k, 5.0) for k in range(sure)]
             + [("2026-10-01", 200 + k, 5.0) for k in range(guessed)] + [("2026-10-01", 250, 12.2)] * stray
-            + [("2026-10-02", 300, 30.0)])
+            + [("2026-10-20", 300, 30.0)])
     vendor = {k: 30.0 for k in [*range(100 + sure), 300]}
     if not sure:                                                  # (one proven beside them, so that they can be guessed)
         vendor[200] = 30.0
@@ -779,6 +1015,140 @@ def test_half_of_what_it_would_change_must_be_proven(sure, guessed, stray, refus
     else:
         f, _p, inferred = sa.judge(rows, vendor, ev)
         assert inferred == guessed + stray and sum(1 for x in f if x != 1.0) == sure + guessed + stray
+
+
+BESIDE = [("2026-10-01", k, 30.0) for k in range(20)]
+
+
+def strays(closes, day="2026-10-01", after="2026-10-01", ref=30.0, ev=(("2026-11-04", R),)):
+    """20 proven rows, `closes` the vendor does not hold, one proven row at `ref`."""
+    rows = BESIDE + [(day, 100 + i, c) for i, c in enumerate(closes)] + [(after, 300, ref)]
+    return sa.judge(rows, {**{k: 30.0 for k in range(20)}, 300: ref}, list(ev))
+
+
+@pytest.mark.parametrize("n", [1, 12, 200])
+def test_stray_prints_between_two_proven_rows_are_put_right(n):
+    """BIB, CIEG, COZX, 2026-12-22: every row the vendor holds was right, the after-hours prints it does not hold stayed
+    on the old scale, and being all that was left to change they were refused every night. 200: a thin ETF (MZZ), more
+    of them than of the rows the vendor holds."""
+    f, proven, inferred = strays([5.0] * n)
+    assert f == [1.0] * 20 + [r_] * n + [1.0] and (proven, inferred) == (21, n)
+
+
+@pytest.mark.parametrize("why, kw", [
+    ("the proven row after them is weeks later", {"after": "2026-10-09"}),
+    ("the proven row after them is on another price: it may have moved", {"ref": 5.2}),
+])
+def test_one_side_does_not_prove_them(why, kw):
+    with pytest.raises(ValueError, match="rows it would change are proven"):
+        strays([5.0] * 12, **kw)
+
+
+def test_a_real_after_hours_spike_is_not_a_split():
+    """+23% to +30% on the news and back: for a 3-for-2 that is neither scale, for a 1-for-6 it is today's."""
+    with pytest.raises(ValueError, match="could not be placed"):
+        strays([36.8] * 12, ev=(("2026-11-04", 1.5),))
+    assert strays([39.0] * 12)[0] == [1.0] * 33
+
+
+def test_rows_the_vendor_holds_and_disagrees_with_are_not_outvoted_by_strays():
+    rows = BESIDE + [("2026-10-01", 100 + i, 5.0) for i in range(50)] + [("2026-10-01", 300, 30.0)]
+    vendor = {**{k: 30.0 for k in range(20)}, 300: 30.0, **{100 + i: 77.0 for i in range(10)}}
+    with pytest.raises(ValueError, match="rows the vendor holds agree"):
+        sa.judge(rows, vendor, [("2026-11-04", R)])
+
+
+def test_strays_in_a_stored_series_are_written(tk):
+    t, v = tk
+    last = [b for b in t["60"] if b["t"] < start_of(EX)]
+    gone = {b["t"] for b in last[3::5]}                           # the vendor does not hold these: old scale
+    spoil(t, "60", keep=lambda b: b["t"] not in gone)
+    v["hole"] = gone
+    res = check()
+    assert not res["refused"] and res["rows"] == {"60": len(gone)} and right(t, "60") == []
+
+
+# ---- a daily the vendor does not hold, and a thin period ----------------------------------------------------------
+
+def test_a_funds_week_and_month_are_judged_by_its_own_daily(tk, monkeypatch):
+    """JHYMX, 2026-11-20: the vendor lists the split and holds no day before it; the daily (another provider's) runs on
+    across it, the W jumped 6.48 -> 12.95."""
+    t, _v = tk
+    for tf in sa.INTRADAY:
+        bs.delete_bars("SMU", tf)
+    spoil(t, "W")
+    spoil(t, "M")
+    real = sa._daily
+    monkeypatch.setattr(sa, "_daily", lambda s, a, b, adj=True: {k: c for k, c in real(s, a, b, adj).items() if k >= key(EX)})
+    monkeypatch.setattr(sa, "require_applied", lambda *a: None)
+    monkeypatch.setattr(sa, "never_made", lambda *a: None)
+    before = _rows("SMU", "D")
+    res = check()
+    assert "D" not in res["refused"] and _rows("SMU", "D") == before
+    assert right(t, "W") == [] and right(t, "M") == []
+
+
+@pytest.mark.parametrize("closes, ok", [([30.0] * 9, True), ([5.0] * 9, False), ([5.0] * 4 + [30.0] * 5, False),
+                                        ([30.0, 30.0, 12.0, 30.0], False)])
+def test_a_daily_that_steps_anywhere_does_not_run_on(closes, ok):
+    n = len(closes)
+    rows = [((EX - timedelta(days=n - i)).isoformat(), i, c) for i, c in enumerate(closes)]
+    assert sa._runs_on(rows, [{"t": key(EX), "c": 30.5}], [(EX.isoformat(), R)]) is ok
+    assert sa._runs_on(rows, [], [(EX.isoformat(), R)]) is False
+
+
+@pytest.mark.parametrize("vendor_too, ok", [(True, True), (False, False)])
+def test_the_week_of_the_split_of_a_ticker_that_did_not_trade_a_day_of_it(tk, monkeypatch, vendor_too, ok):
+    """Complete when the daily has every day the VENDOR has; a day only the vendor has is a hole of ours."""
+    t, _v = tk
+    monday = EX - timedelta(days=EX.weekday())
+    quiet = key(monday + timedelta(days=1))                       # a Tuesday without a trade, in the week of the split
+    days = [b for b in t["D"] if b["t"] != quiet]
+    if vendor_too:
+        t["D"][:] = days                                          # (the stubbed vendor answers from t["D"])
+    own = [b for b in days if key(monday) <= b["t"] <= key(monday + timedelta(days=4))]
+    k = next(b["t"] for b in t["W"] if key(monday) <= b["t"] <= key(monday + timedelta(days=6)))
+    assert sa._period_bar("SMU", "W", k, own, days[-1]["t"]) is None
+    got = sa._thin_period_bar("SMU", "W", k, own, key(monday), key(monday + timedelta(days=4)))
+    assert (got is not None) is ok
+    if ok:
+        assert got["o"] == own[0]["o"] and got["c"] == own[-1]["c"] and got["h"] == max(b["h"] for b in own)
+
+
+# ---- the alert names the charts that are wrong, and only counts the rest --------------------------------------------
+
+def test_a_refused_ticker_says_whether_its_chart_jumps(tk, monkeypatch):
+    t, _v = tk
+    monkeypatch.setattr(sa, "_minutes", lambda *a: [])            # the vendor holds none of its intraday
+    assert check()["refused"].keys() >= {"60"} and check()["steps"] == {}, "all of it is on today's scale"
+    gone = [b["t"] for b in t["60"] if b["t"] < start_of(EX)][10:13]
+    spoil(t, "60", keep=lambda b: b["t"] not in gone)
+    res = check()
+    assert "60" in res["refused"] and res["steps"] == {"60": 2}, "down to the old scale, and back"
+
+
+def test_the_alert_names_the_ones_that_jump_and_counts_the_others():
+    st = {"tickers": {"JUMPS": {"state": "refused", "checked": 0, "steps": {"15": 4}},
+                      "FINE": {"state": "refused", "checked": 0, "steps": {}},
+                      "BEFORE": {"state": "refused", "checked": 0},            # (an entry of an earlier version)
+                      "BROKE": {"state": "failed", "checked": 0},
+                      "OK": {"state": "right", "checked": 0}}}
+    s = sa.summary(st)
+    assert s["unrepaired"] == ["BEFORE", "BROKE", "JUMPS"] and s["unproven"] == ["FINE"]
+
+
+@pytest.mark.parametrize("steps, alerts", [({"15": 4}, 1), ({}, 0)])
+def test_a_ticker_that_only_cannot_be_proven_raises_no_alert(monkeypatch, steps, alerts):
+    from api.services import chart_health_alerts
+    sent = []
+    monkeypatch.setattr(chart_health_alerts, "emit", lambda *a, **k: sent.append(a))
+    monkeypatch.setenv("BARS_SPLIT_AUTO", "1")
+    st = {"pass": ["2026-12-23 evening", "on", []], "done": True, "attempts": 1, "told": [],
+          "tickers": {"X": {"state": "refused", "checked": 0, "steps": steps}, "Y": {"state": "refused", "checked": 0, "steps": {}}}}
+    sa._alert(st, datetime(2026, 12, 23, 20, 30, tzinfo=ET), "done")
+    assert len(sent) == alerts
+    if alerts:
+        assert "still on the old scale: 1 (X)" in sent[0][2] and "not provable: 1" in sent[0][2] and st["told"] == ["X"]
 
 
 def test_a_series_that_cannot_be_proven_is_refused_whole(tk):
@@ -842,6 +1212,76 @@ def test_every_stretch_must_be_proven_not_only_the_series(tk, monkeypatch):
     t["5"] = [x for i, x in enumerate(t["5"]) if i == 0 or x["t"] >= start_of(first)]
     res = check()
     assert "agree" in res["refused"]["5"] and _rows("SMU", "5") == before
+
+
+def coarse_first(t, monkeypatch, by=0.08, first=True):
+    """The 5m on the old scale; one stretch of it (its oldest, or its newest before the split) `by` beside the vendor."""
+    monkeypatch.setitem(sa._SPAN, "5", 20)
+    cut = date.fromordinal((DAYS[0].toordinal() // 20 + 1) * 20)
+    if not first:
+        cut = date.fromordinal(EX.toordinal() // 20 * 20)
+    rng, rows, mine = random.Random(3), [], []
+    for b in t["5"]:
+        if b["t"] < start_of(EX):
+            if (b["t"] < start_of(cut)) == first:
+                f = 1 + rng.uniform(-by, by)
+                b = {**b, **{k: b[k] * f for k in "ohlc"}}
+                mine.append(b["t"])
+            b = old_scale(b)
+        rows.append(b)
+    bs.put_bars("SMU", "5", rows)
+    return mine
+
+
+def test_a_coarse_oldest_stretch_does_not_keep_the_series_on_the_old_scale(tk, monkeypatch):
+    """INVZ's 1m and MDXH's 5m, 2026-12-23: whole cents from another source, a few percent beside the vendor."""
+    t, _v = tk
+    mine = coarse_first(t, monkeypatch)
+    assert len(mine) > 100
+    res = check()
+    assert "5" not in res["refused"] and res["rows"]["5"] == sum(1 for b in t["5"] if b["t"] < start_of(EX))
+    want = {b["t"]: b["c"] for b in t["5"]}
+    assert all(abs(r[4] / want[r[0]] - 1) < 0.09 for r in _rows("SMU", "5"))
+    assert check()["rows"] == {}, "and the next night finds it right"
+
+
+def test_a_coarse_stretch_with_no_proven_one_after_it_is_refused(tk, monkeypatch):
+    t, _v = tk
+    coarse_first(t, monkeypatch, first=False)
+    before = _rows("SMU", "5")
+    res = check()
+    assert "agree" in res["refused"]["5"] and _rows("SMU", "5") == before
+
+
+def test_two_coarse_stretches_in_a_row_are_refused(tk, monkeypatch):
+    t, _v = tk
+    monkeypatch.setitem(sa._SPAN, "5", 12)
+    rng = random.Random(3)
+    cut = start_of(date.fromordinal((DAYS[0].toordinal() // 12 + 2) * 12))
+    bs.put_bars("SMU", "5", [old_scale({**b, **{k: b[k] * (1 + x) for k in "ohlc"}}) if b["t"] < start_of(EX) else b
+                             for b in t["5"] for x in [rng.uniform(-.08, .08) if b["t"] < cut else 0]])
+    before = _rows("SMU", "5")
+    assert "agree" in check()["refused"]["5"] and _rows("SMU", "5") == before
+
+
+def test_a_stretch_further_than_coarse_from_the_vendor_is_refused(tk, monkeypatch):
+    t, _v = tk
+    coarse_first(t, monkeypatch, by=0.5)
+    before = _rows("SMU", "5")
+    assert "5" in check()["refused"] and _rows("SMU", "5") == before
+
+
+@pytest.mark.parametrize("ratio, far", [(1 / 6, True), (0.05, True), (2.0, True), (1.5, True), (0.8, False), (1.1, False)])
+def test_coarse_only_where_no_factor_can_be_taken_for_another(ratio, far):
+    assert sa._far_apart([("2026-10-01", 1, 5.0)], [("2026-11-04", ratio)]) is far
+
+
+def test_coarse_is_refused_for_a_small_split(tk, monkeypatch):
+    t, _v = tk
+    monkeypatch.setattr(sa, "_far_apart", lambda rows, events: False)
+    coarse_first(t, monkeypatch)
+    before = _rows("SMU", "5")
+    assert "agree" in check()["refused"]["5"] and _rows("SMU", "5") == before
 
 
 def test_a_weekly_older_than_the_daily_is_repaired_by_the_weeks_beside_it(tk):
@@ -1130,15 +1570,50 @@ def test_a_split_repaired_on_its_own_day_is_not_an_alert(day):
     assert sent == []
 
 
-def test_a_split_it_cannot_apply_raises_one_alert_a_night(day):
+def test_a_split_it_cannot_apply_raises_one_alert_and_again_after_a_week(day):
     go, _asked, answer, sent = day
-    answer["BAD"] = {"rows": {"60": 900}, "refused": {"60": "no row agrees"}}
+    answer["BAD"] = {"rows": {}, "refused": {"60": "no row agrees"}}
     go({"BAD": "2026-11-24"})
     assert len(sent) == 1 and sent[0][1] == "critical" and "BAD" in sent[0][2] and "still on the old scale" in sent[0][2]
     go({"BAD": "2026-11-24"}, NEXT)
     assert len(sent) == 1, "not again in the morning"
-    go({"BAD": "2026-11-24"}, AT + timedelta(days=1))
-    assert len(sent) == 2 and sent[0][0] != sent[1][0], "again the next night, while it stands"
+    for n in range(1, 7):
+        go({"BAD": "2026-11-24"}, AT + timedelta(days=n))
+    assert len(sent) == 1, "nothing new: the same ticker, for the same reason"
+    go({"BAD": "2026-11-24"}, AT + timedelta(days=7))
+    assert len(sent) == 2 and sent[0][0] != sent[1][0], "again after a week, while it stands"
+
+
+@pytest.mark.parametrize("change", ["another ticker", "another reason", "another split", "right, then wrong again"])
+def test_news_is_told_the_same_night_and_names_what_is_new(day, change):
+    go, _asked, answer, sent = day
+    answer["BAD"] = {"rows": {}, "refused": {"60": "no row agrees"}}
+    go({"BAD": "2026-11-20"})
+    names, nights = {"BAD": "2026-11-20"}, 1
+    if change == "another ticker":
+        answer["WORSE"] = {"rows": {}, "refused": {"D": "x"}}
+        names["WORSE"] = "2026-11-24"
+    elif change == "another reason":
+        answer["BAD"] = {"rows": {}, "refused": {"D": "x"}}
+    elif change == "another split":
+        names["BAD"] = "2026-11-24"
+    else:
+        bad = answer.pop("BAD")
+        go(names, AT + timedelta(days=1))
+        answer["BAD"], nights = bad, 2
+    assert len(sent) == 1
+    go(names, AT + timedelta(days=nights))
+    assert len(sent) == 2 and "BAD" in sent[1][2]
+    assert ("; new or due again: 1 (WORSE)" in sent[1][2]) == (change == "another ticker")
+
+
+def test_a_night_with_news_puts_off_the_reminder_of_all_it_named(day):
+    go, _asked, answer, sent = day
+    answer["BAD"] = answer["WORSE"] = {"rows": {}, "refused": {"60": "x"}}
+    go({"BAD": "2026-11-20"})
+    go({"BAD": "2026-11-20", "WORSE": "2026-11-24"}, AT + timedelta(days=4))
+    go({"BAD": "2026-11-20", "WORSE": "2026-11-24"}, AT + timedelta(days=8))
+    assert len(sent) == 2, "one message a week, not one a name"
 
 
 def test_a_vendor_that_has_not_applied_it_yet_is_alerted_by_the_evening_not_at_dawn(day):
@@ -1279,3 +1754,90 @@ def test_a_weekly_or_monthly_step_is_taken_only_under_the_wide_move_rule():
     assert sa.older(rows6, (at.isoformat(), 5.0, R), [(EX.isoformat(), R)], wide_only=True) == [r_] * 3   # 1-for-6: wide
     mixed = [rows6[0], (rows6[1][0], 1, 12.2), rows6[2]]                                 # a month that fits neither...
     assert sa.older(mixed, (at.isoformat(), 5.0, R), [(EX.isoformat(), R)], wide_only=True) == [1.0, 1.0, r_]   # ...ends it
+
+
+# ---- a bar on two scales inside (2026-12-23) ---------------------------------------------------------------------
+
+def mix(b, *ks, f=R):
+    """`b` with only `ks` on the old scale, as a bar made of smaller ones while some were converted."""
+    b = {**b, **{k: round(b[k] * f, 4) for k in ks}}
+    return {**b, "h": max(b[k] for k in "ohlc"), "l": min(b[k] for k in "ohlc")}
+
+
+def store_mixed(t, tf, at, *ks):
+    bs.put_bars("SMU", tf, [mix(t[tf][i], *ks) for i in at])
+
+
+def apart(t, tf):
+    """The bars whose stored prices are not the vendor's, to the store's own grain."""
+    got = {int(r[0]): r[1:5] for r in _rows("SMU", tf)}
+    return [b["t"] for b in t[tf] if any(abs(float(p) / b[k] - 1.0) > 1e-3 for p, k in zip(got[b["t"]], "ohlc"))]
+
+
+@pytest.mark.parametrize("tf,ks", [("60", "ol"), ("30", "l"), ("15", "o"), ("5", "ol")])
+def test_a_bar_on_two_scales_is_replaced_by_the_vendors(tk, tf, ks):
+    t, _v = tk
+    store_mixed(t, tf, [3, 4, 90], *ks)
+    assert len(apart(t, tf)) == 3
+    res = check()
+    assert res["rows"] == {tf: 3} and "two scales" in res["facts"][tf]
+    assert apart(t, tf) == []
+    assert check()["rows"] == {}                                     # and it is found right from then on
+
+
+def test_a_bar_moved_whole_by_its_close_ends_right(tk):
+    """The night's order: the rescale puts the closes right, then the bar that was mixed inside is replaced."""
+    t, _v = tk
+    spoil(t, "60")
+    bs.put_bars("SMU", "60", [{**mix(t["60"][5], "h", "l", "c"), "o": t["60"][5]["o"], "h": t["60"][5]["o"]}])
+    res = check()
+    assert apart(t, "60") == [] and "two scales" in res["facts"]["60"]
+
+
+def test_undo_puts_a_mixed_bar_back(tk):
+    t, _v = tk
+    store_mixed(t, "60", [3, 90], "o", "l")
+    was = _rows("SMU", "60")
+    check()
+    assert _rows("SMU", "60") != was
+    out = sa.undo(["SMU"])
+    assert _rows("SMU", "60") == was and out["restored"] == 2
+
+
+def test_a_dry_check_counts_them_and_writes_nothing(tk):
+    t, _v = tk
+    store_mixed(t, "60", [3], "o", "l")
+    was = _rows("SMU", "60")
+    assert check(write=False)["rows"] == {"60": 1} and _rows("SMU", "60") == was
+
+
+@pytest.mark.parametrize("why", ["the vendor has the spike too", "another close", "the vendor has no bar", "refused",
+                                 "not a split's size"])
+def test_a_bar_that_is_not_proven_mixed_stays(tk, why, monkeypatch):
+    t, v = tk
+    i = 3
+    if why == "not a split's size":
+        bs.put_bars("SMU", "5", [mix(t["5"][i], "l", f=0.5)])
+    else:
+        store_mixed(t, "5", [i], "l")
+    if why == "the vendor has the spike too":
+        t["5"][i] = mix(t["5"][i], "l")
+    elif why == "another close":
+        t["5"][i] = {**t["5"][i], "c": t["5"][i]["c"] * 1.03}
+    elif why == "the vendor has no bar":
+        v["hole"] = (t["5"][i]["t"],)
+    was = _rows("SMU", "5")
+    if why == "refused":
+        monkeypatch.setattr(sa, "_check", lambda *a, **k: {"rows": {}, "refused": {"5": "x"}, "facts": {}, "split": []})
+        monkeypatch.setattr(sa, "alone", lambda: "on")
+    assert check()["rows"] == {} and _rows("SMU", "5") == was
+
+
+@pytest.mark.parametrize("refused,how,done", [({"60": "x"}, "on", True), ({"60": "x"}, "off", False), ({"D": "x"}, "on", False),
+                                              ({"write": "x"}, "on", False), ({}, "off", True)])
+def test_it_keeps_to_the_checks_own_rule_about_a_refused_ticker(tk, monkeypatch, refused, how, done):
+    t, _v = tk
+    store_mixed(t, "5", [3], "l")
+    monkeypatch.setattr(sa, "_check", lambda *a, **k: {"rows": {}, "refused": dict(refused), "facts": {}, "split": []})
+    monkeypatch.setattr(sa, "alone", lambda: how)
+    assert check()["rows"] == ({"5": 1} if done else {})

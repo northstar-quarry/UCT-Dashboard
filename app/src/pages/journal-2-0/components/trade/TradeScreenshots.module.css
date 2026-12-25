@@ -32,8 +32,8 @@
 }
 
 .emptyZone:hover {
-  border-color: var(--ut-gold, #dcbb5e);
-  background: var(--ut-gold-dim, #dcbb5e15);
+  border-color: var(--border-accent);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
 }
 
 .emptyIcon { opacity: 0.9; margin-bottom: 2px; }
@@ -104,12 +104,12 @@
 }
 
 .deleteBtn:hover {
-  background: var(--loss, #e74c3c);
+  background: var(--error, #e74c3c);
 }
 
 .deleteArmed {
   opacity: 1;
-  background: var(--loss, #e74c3c);
+  background: var(--error, #e74c3c);
   color: var(--text-bright);
   outline: 2px solid var(--loss-border, #e74c3c35);
 }
@@ -128,8 +128,8 @@
 }
 
 .addTile:hover {
-  border-color: var(--ut-gold, #dcbb5e);
-  background: var(--ut-gold-dim, #dcbb5e15);
+  border-color: var(--border-accent);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
 }
 
 /* ── Status / error ─────────────────────────────────────────────────── */
@@ -141,7 +141,7 @@
 
 .errorLine {
   font-size: 12.5px;
-  color: var(--loss, #e74c3c);
+  color: var(--error, #e74c3c);
 }
 
 /* ── Lightbox ───────────────────────────────────────────────────────── */
@@ -182,7 +182,7 @@
 }
 
 .lightboxClose:hover {
-  border-color: var(--ut-gold, #dcbb5e);
+  border-color: var(--border-accent);
 }
 
 @media (max-width: 640px) {

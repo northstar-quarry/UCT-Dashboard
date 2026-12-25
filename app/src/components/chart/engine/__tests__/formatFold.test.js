@@ -109,11 +109,11 @@ describe('(b) SERVED: a format fixed before bar 0 prints, on both lanes, as the 
     expect(r.refusal, r.refusal && r.refusal.message).toBeUndefined()
     expect(rtCell(r.fin)).toBe(want)
   })
-  it('a switch on a text input: the host lane folds it; the runtime lane holds a `switch` value in a slot and keeps its refusal, by name', () => {
+  it('a switch on a text input: the host lane folds it; the runtime lane reads the text the `switch` left (engine 149)', () => {
     expect(hostCell(host(tableOf('fmt', SWITCH)).run)).toBe(TWO)
     expect(hostCell(host(tableOf('fmt', SWITCH.replace('input.string("Two"', 'input.string("One"'))).run)).toBe('112.1')
-    const r = runtime(tableOf('fmt', SWITCH))
-    expect(r.refusal && r.refusal.guard).toBe('runtime:call-text-state')
+    expect(rtCell(runtime(tableOf('fmt', SWITCH)).fin)).toBe(TWO)
+    expect(rtCell(runtime(tableOf('fmt', SWITCH.replace('input.string("Two"', 'input.string("One"'))).fin)).toBe('112.1')
   })
   it('a label, too: drawn with its number (was: not drawn at all)', () => {
     const h = host(labelOf('fmt', 'fmt = "#.##"\n'))
@@ -158,14 +158,11 @@ describe('(a) NAMED: a format not fixed before bar 0 stays withheld, and the mem
     expect(h.run.withheldWhy[FORMAT_WITHHELD_KEY]).toBe('A label is not drawn: its number format is computed by the '
       + 'script. UCT draws it when the format is written out.')
   })
-  it('format.percent: withheld until a capture settles it, and named as that format', () => {
+  it('⭐ format.percent prints two decimals and the sign (`hist-check-39`), through a name too (engine 135)', () => {
     const h = host(tableOf('format.percent'))
-    expect(hostCell(h.run)).toBeNull()
-    expect(h.run.withheldWhy[FORMAT_WITHHELD_KEY]).toBe('A value in this table is not shown: it is written with '
-      + 'format.percent, which UCT does not print yet.')
-    // through an alias it is the same format, named the same way
-    const a = host(tableOf('f', 'f = format.percent\n'))
-    expect(a.diag.textFormatUnread).toMatchObject({ 'tostring:format.percent': 1 })
+    expect(hostCell(h.run)).toBe(`${TWO}%`)
+    expect((h.run.withheldWhy || {})[FORMAT_WITHHELD_KEY]).toBeUndefined()
+    expect(hostCell(host(tableOf('f', 'f = format.percent\n')).run)).toBe(`${TWO}%`)
   })
   it('na prints "NaN" under any format (witnessed), and nothing is said about it', () => {
     const h = host(tableOf('fmt', 'fmt = close > open ? "#.##" : "#.#"\n').replace('high[1]', 'float(na)'))
@@ -186,22 +183,22 @@ describe('(a) NAMED: a format not fixed before bar 0 stays withheld, and the mem
     expect(hostCell(h.run)).toBeNull()
     expect((h.run.withheldWhy || {})[FORMAT_WITHHELD_KEY]).toBeUndefined()
   })
-  it('a written-out pattern the formatter does not print yet ("#.##%") is named too, never silent', () => {
-    const h = host(tableOf('"#.##%"'))
+  it('a written-out pattern the formatter does not print yet (a quote in it) is named too, never silent', () => {
+    const h = host(tableOf('"#.##\'x\'"'))
     expect(hostCell(h.run)).toBeNull()
     expect(h.run.withheldWhy[FORMAT_WITHHELD_KEY]).toBe('A value in this table is not shown: UCT does not print this '
       + 'number in its format yet.')
   })
   it('two families, two kinds: one sentence each, table first', () => {
     const src = `${HEAD}fmt = close > open ? "#.##" : "#.#"\n${TABLE}`
-      + 'table.cell(t, 1, 0, str.tostring(high[1], format.percent))\nif barstate.islast\n    label.new(bar_index, high, str.tostring(high, fmt))\n'
-    expect(host(src).run.withheldWhy[FORMAT_WITHHELD_KEY]).toBe('A value in this table is not shown: it is written with '
-      + 'format.percent, which UCT does not print yet. A label is not drawn: its number format is computed by the script. '
+      + 'table.cell(t, 1, 0, str.tostring(high[1], "#.##\'x\'"))\nif barstate.islast\n    label.new(bar_index, high, str.tostring(high, fmt))\n'
+    expect(host(src).run.withheldWhy[FORMAT_WITHHELD_KEY]).toBe('A value in this table is not shown: UCT does not print this '
+      + 'number in its format yet. A label is not drawn: its number format is computed by the script. '
       + 'UCT draws it when the format is written out.')
   })
-  it('the runtime lane keeps its refusal for a per-bar format, by name', () => {
+  it('⭐ the runtime lane reads a per-bar format (engine 135, `hist-check-40` row 57)', () => {
     const r = runtime(tableOf('fmt', 'fmt = close > open ? "#.##" : "#.#"\n'))
-    expect(r.refusal && r.refusal.guard).toBe('runtime:call-text-state')
+    expect(r.refusal || null).toBeNull()
   })
 })
 
@@ -209,7 +206,8 @@ describe('⛔ what is NOT folded', () => {
   it('a substring past the end of its text is not guessed (Pine\'s answer there is not plain)', () => {
     const h = host(tableOf('fmt', 'fmt = str.substring("#.##", 0, 9)\n'))
     expect(hostCell(h.run)).toBeNull()
-    expect(runtime(tableOf('fmt', 'fmt = str.substring("#.##", 0, 9)\n')).refusal).toBeTruthy()
+    // (engine 135: the run holds it, and stops where Pine stops)
+    expect(() => runtime(tableOf('fmt', 'fmt = str.substring("#.##", 0, 9)\n'))).toThrow(/outside a text of length 4; Pine stops/)
   })
   it('⛔ a text input the member door declares as a live knob is not folded to its default (it moves without a re-translation)', () => {
     const src = tableOf('fmt', 'p = input.string("#.##", "Format", options = ["#.##", "#.####"])\nfmt = p\n')

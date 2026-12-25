@@ -1,0 +1,303 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Common shapes, second round (2026-12-23, `cloudShapes2.test.js`): each rule broken once must turn its rail red.",
+ "mutants": [
+  {
+   "id": "WB-1",
+   "mutant": "`ta.macd` and `ta.supertrend` of a changed value have no road",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "'ta.alma', 'macdlineleg', 'supertrendvalue', 'supertrenddirection'])",
+   "to": "'ta.alma'])",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'a block: every column on every bar'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "LP-1",
+   "mutant": "a loop in a function reads its bound once",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const toMoved = !atObjectDoor && !irCallsUserFn(toIr)",
+   "to": "const toMoved = !atObjectDoor && owner === null && !irCallsUserFn(toIr)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'in a function too'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "LN-1",
+   "mutant": "the second name of a tuple takes the first place",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (t.kind !== 'ident') { if (isPunct(t, ',')) place += 1; continue }",
+   "to": "if (t.kind !== 'ident') continue",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'out of a tuple of a function'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "LN-2",
+   "mutant": "a length chosen in a function is not its call's",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (expr && isLengthChoice(expr, { left: 200 })) frameLocalDefs.set",
+   "to": "if (false) frameLocalDefs.set",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'inside a function, by its parameter'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "LN-4",
+   "mutant": "a function's own name stands in for the script's",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        if (!s.env || s.env.get(n.name) !== env.get(n.name) || scope.lookup(n.name) !== root.lookup(n.name)) alike = false\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'called with a name of its own'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "SE-1",
+   "mutant": "a session a tuple gives is no text",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "textParts.forEach((ty, k) => { if (isTextTy(ty)",
+   "to": "textParts.forEach((ty, k) => { if (false && isTextTy(ty)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'a tuple of a `switch`'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "SE-2",
+   "mutant": "a session a `switch` gives is no text",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "armsTy.kind === 'drawing' || armsTy.kind === 'text' || isCollectionTy",
+   "to": "armsTy.kind === 'drawing' || isCollectionTy",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'one that moves with the bars'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "SE-3",
+   "mutant": "a session out of a function's tuple is no text",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "ty.kind === 'udt' || ty.kind === 'text')) setChosenTy(slotsOut[k]",
+   "to": "ty.kind === 'udt')) setChosenTy(slotsOut[k]",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'a function'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "SE-4",
+   "mutant": "`time_close` does not read a function's session",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "name === 'time_close' && given.length >= 2\n      || (name",
+   "to": "(name",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t '`time_close` with a function'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "TF-1",
+   "mutant": "a string field of a record is no text",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "return !!spec && spec.type === 'string'",
+   "to": "return false",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'by name, by default, and through a function'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "TF-2",
+   "mutant": "a request reads no field",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const made = name.includes('.') ? madeFieldOf(name, at) : null",
+   "to": "const made = null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'a request at it is the request written out'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "TF-3",
+   "mutant": "a field another name writes is still settled",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (writes && (t.value.endsWith(`.${field}`) || (t.value === field && isPunct(h[i - 1], '.')))) other += 1",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'a line that writes the field on another name'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "TF-4",
+   "mutant": "a parameter of the record's name reads the global",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "((arrow > 0 && i < arrow) || isPunct(h[0], '[')",
+   "to": "(isPunct(h[0], '[')",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'own record has the name'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "TF-5",
+   "mutant": "a timeframe joined out of fixed texts has no road",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "given.length === 1 && given[0].type !== 'string')",
+   "to": "given.length === 1 && given[0].type === 'name')",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'a text chosen once, alone'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "TF-6",
+   "mutant": "a timeframe no arm chose is read as a text",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(!holdsText(arg, scope) || chosenTexts.has(scope.lookup(arg.name)))",
+   "to": "!holdsText(arg, scope)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'no arm chose'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "NA-1",
+   "mutant": "a named argument is taken in the order it is written",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        placed[i] = { ...a, name: null }\n      } else {\n        if (named) return null   // a positional",
+   "to": "        placed.push({ ...a, name: null })\n      } else {\n        if (named) return null   // a positional",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'in any order'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "NA-2",
+   "mutant": "a place left out is filled with nothing",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "for (let i = 0; i < placed.length; i += 1) if (placed[i] === undefined) return null\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'fill from the first item|a place left out'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "CU-1",
+   "mutant": "any account currency is the symbol's",
+   "file": "app/src/components/chart/engine/ast/strategyBroker.js",
+   "from": "asked === 'currency.NONE' || (!!symbolCurrency && asked === `currency.${symbolCurrency}`)",
+   "to": "asked !== null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'any other one'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "CU-2",
+   "mutant": "the symbol's own currency is refused",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "pineVersion, bindConsts['syminfo.currency'] || null)",
+   "to": "pineVersion, null)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'trade for trade'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "PV-1",
+   "mutant": "Woodie reads the ended period's open",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "        next := open\n        op := open",
+   "to": "        next := op\n        op := open",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'half a of the captures'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "PV-2",
+   "mutant": "DM reads an even period as a rising one",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "c == o ? h + l + 2 * c : c > o ?",
+   "to": "c >= o ?",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'half b of the captures'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "PV-3",
+   "mutant": "the period's high forgets the bar it begins on",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "        hi := high\n        lo := low\n    else",
+   "to": "        hi := na\n        lo := low\n    else",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'half a of the captures'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "PV-4",
+   "mutant": "`developing` is read as if it were not there",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "return e.byArgs ? e.byArgs[argsGiven(tokens, i)] || null : e }",
+   "to": "return e.byArgs ? Object.values(e.byArgs)[0] : e }",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'still being built'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "AG-1",
+   "mutant": "a list read at a half gives the item above",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "? Math.floor(i) : i)",
+   "to": "? Math.ceil(i) : i)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'a list read at a half'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "AG-2",
+   "mutant": "a half below zero, and one in Pine 5, are cut too",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "(i > 0 && !Number.isInteger(i) && Number.isFinite(i) && !!budget && ruleVersion(budget) >= 6",
+   "to": "(!Number.isInteger(i) && Number.isFinite(i) && !!budget",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'a half below zero'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "FM-1",
+   "mutant": "a format a function works out is no text",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(holdsText(f, scope) || (f.type === 'call' && isTextTy(exprType(f, scope))))",
+   "to": "holdsText(f, scope)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'position-size-calculator, rddt'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "AR-1",
+   "mutant": "a line switched off still asks for its built-in",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const left = withoutArmNeverTaken(value, scope)\n",
+   "to": "const left = value\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'a line switched off'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "AR-2",
+   "mutant": "a line switched on is left out as well",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const [taken, never] = v !== 0 ? [node.yes, node.no] : [node.no, node.yes]",
+   "to": "const [taken, never] = v === 0 ? [node.yes, node.no] : [node.no, node.yes]",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'switched on it refuses by name'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "AR-3",
+   "mutant": "the arm left out takes the kind of the name with it",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (isBuiltinNa(taken, scope) && (holdsColour(never, scope) || holdsText(never, scope) || exprType(never, scope))) return node\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourReadings.test.js -t 'hist-check-103: every plotted value'",
+   "expectRed": "colourReadings"
+  },
+  {
+   "id": "UN-1",
+   "mutant": "an argument the helper reads is dropped too",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "|| !src.params[k] || reads(src.params[k])) return a",
+   "to": "|| !src.params[k]) return a",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'relative-volume'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "MK-1",
+   "mutant": "a text chosen once by `var` is not settled",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "return chosen ? fixedTextOf(chosen, root, depth + 1) : null",
+   "to": "return null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'a text chosen once, alone'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "PM-1",
+   "mutant": "the post-market is false on an hourly chart",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "pineVersion >= 5 && /^\\d*[DWM]$/.test(String(opts.tf || ''))",
+   "to": "pineVersion >= 5",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'pre- and post-market'",
+   "expectRed": "cloudShapes2"
+  },
+  {
+   "id": "TY-1",
+   "mutant": "a type's name counts as a call of the function",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const n = atObjectDoor || isPunct(toks[i + 1], '(') ? useOf(tk) : null",
+   "to": "const n = useOf(tk)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'a function named as a type'",
+   "expectRed": "cloudShapes2"
+  }
+ ]
+}

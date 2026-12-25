@@ -376,8 +376,8 @@
    "id": "H3",
    "mutant": "THE SWAP: two of our plots are paired with each other's capture plot",
    "file": "app/src/components/chart/engine/__tests__/vendorHarness/strategyHarness.js",
-   "from": "    ours: ourPlots[k].points,",
-   "to": "    ours: ourPlots[k === 3 ? 4 : k === 4 ? 3 : k].points,",
+   "from": "    ours: but(ourPlots[k], ourPlots[k].points),",
+   "to": "    ours: but(ourPlots[k], ourPlots[k === 3 ? 4 : k === 4 ? 3 : k].points),",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyGrading.test.js"
   },
   {

@@ -31,7 +31,9 @@ import json
 import math
 import pathlib
 import re
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+
+from api.services import door_in_view   # (2026-12-22) where a check's drawings stand, and what it drew along the way
 
 PRELUDE_PATH = (pathlib.Path(__file__).resolve().parents[2] / "app" / "src" / "components" / "chart" / "engine"
                 / "jsLane" / "prelude.js")
@@ -321,6 +323,50 @@ def weeks_on_days(code: str, field: str, back: int, frame_bars: List[Mapping[str
     return out
 
 
+#: (2026-12-22) the chart's words (``scriptColumns.js::monthsFromWeeksSentence``), for a run that holds no days
+MONTHS_FROM_WEEKS_NOTE = ("no daily bars are held here for {who}, so its months on this weekly run are put together from whole weeks: "
+                          "each can start and end a few days off the calendar month")
+
+
+def months_on_weeks(day_rows: Sequence[Mapping[str, Any]], chart_bars: Sequence[Mapping[str, Any]]) -> Callable[..., List[Any]]:
+    """⭐⭐⭐ (2026-12-22, found with set x X051) A MONTHLY READ ON A WEEKLY CHART: the calendar month, computed on the symbol's DAILY
+    bars exactly as on a daily chart, each week showing what its last held day shows there (``scriptColumns.js::monthsOnDays``,
+    the twin). None on a week whose days are not held. ``read(field, back, starts)``; ``starts``: the month's calendar start
+    instead of its close. ⭐ Each field is computed ONCE: a day shows its month's one value, and k months back is the value the
+    k-th month before shows. ⚰️ One compute per k cost a run 5 s (the read-ahead asks about thirty of them)."""
+    from api.services import ast_interpret as _lane
+    rows = [dict(b) for b in day_rows]
+    last: Dict[str, int] = {}
+    month_of: List[int] = []                 # each day's month, counted from the first one held
+    ends: List[int] = []                     # each month's last day
+    seen = None
+    for j, r in enumerate(rows):
+        iso = _lane._iso_day(r.get("t"))
+        if iso:
+            last[_lane._tf_bucket(iso, "W")] = j
+            if iso[:7] != seen:
+                seen = iso[:7]
+                ends.append(j)
+            ends[-1] = j
+        month_of.append(len(ends) - 1)
+    at = [last.get(_lane._tf_bucket(iso, "W")) if iso else None for iso in (_lane._iso_day(b.get("t")) for b in chart_bars)]
+    shown: Dict[Tuple[str, bool], List[Any]] = {}
+
+    def read(field: str, back: int = 0, starts: bool = False) -> List[Any]:
+        by_month = shown.get((field, starts))
+        if by_month is None:
+            dated = rows
+            if starts:
+                firsts = [period_start_ms(_lane._iso_day(r.get("t")), "M") for r in rows]
+                dated = [{**r, "o": v, "h": v, "l": v, "c": v} for r, v in zip(rows, firsts)]
+            col = _lane.interpret(read_tree("", "M", field, 0), dated, opts={"tf": "D"})
+            by_month = shown[(field, starts)] = [
+                float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+                for v in (col[j] for j in ends)]
+        return [by_month[month_of[j] - back] if j is not None and month_of[j] >= back else None for j in at]
+    return read
+
+
 def period_start_ms(iso: Optional[str], code: str) -> Optional[float]:
     """The calendar start of the week (Monday) or month (the 1st) a day is in, in ms (``scriptColumns.js::periodStartMs``)."""
     if not iso:
@@ -573,11 +619,12 @@ def table_reads(drawings: Any, tables: int = 2, rows: int = 12) -> List[List[Lis
     return out
 
 
-def _table_blanks(drawings: Any) -> Any:
-    """(2026-12-21) how much of the run's table reads n/a (`door_table_blanks.blanks`); None when it cannot be read."""
+def _table_blanks(drawings: Any, bars: Any = None) -> Any:
+    """(2026-12-21) how much of the run's table reads n/a (`door_table_blanks.blanks`); None when it cannot be read.
+    ``bars`` (2026-12-22): the bars run, so a row dated before the first of them is told apart."""
     try:
         from api.services import door_table_blanks
-        return door_table_blanks.blanks(drawings)
+        return door_table_blanks.blanks(drawings, bars)
     except Exception:                                  # noqa: BLE001 -- nothing is read
         return None
 
@@ -620,6 +667,29 @@ def drawn_texts(drawings: Any, limit: int = 40) -> List[Dict[str, Any]]:
         elif d.get("kind") == "box":
             add("box", p.get("text"), p.get("text_color"), [p.get("bgcolor") or _DEFAULT_BOX_BODY])
     return list(out.values())
+
+
+#: the colour props of a label, a box and a line, as the prelude hands them over (``#RRGGBB`` or ``#RRGGBBAA``)
+_DRAWN_COLOUR_PROPS = {"label": ("color", "textcolor"), "box": ("border_color", "bgcolor", "text_color"),
+                       "line": ("color",)}
+
+
+def drawn_colors(drawings: Any) -> List[str]:
+    """⭐ (2026-12-25, rig set n N496) every colour a label, box or line the run left on the chart wears, upper-cased and
+    sorted. A label drawn with no body (``style: "none"``) wears no body colour. A table is not a mark on a bar: its
+    colours are not counted. Never raises."""
+    out = set()
+    try:
+        for d in drawings if isinstance(drawings, list) else []:
+            p = d.get("props") if isinstance(d, Mapping) and isinstance(d.get("props"), Mapping) else {}
+            for key in _DRAWN_COLOUR_PROPS.get(str(d.get("kind")) if isinstance(d, Mapping) else "", ()):
+                if key == "color" and d.get("kind") == "label" and p.get("style") == "none":
+                    continue
+                if isinstance(p.get(key), str) and p[key].strip():
+                    out.add(p[key].strip().upper())
+    except Exception:                                  # noqa: BLE001 -- no colours known
+        return []
+    return sorted(out)
 
 
 def newest_placed(drawings: Any) -> Optional[Dict[str, Any]]:
@@ -839,6 +909,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
                 ctx.eval(_ROUND_READER % json.dumps(data))
             ctx.eval(prelude())
             ctx.eval(source)
+            door_in_view.record_in(ctx)                # (2026-12-22) what it draws along the way, kept by kind
             out = ctx.eval(f"__run({json.dumps(payload)})")
         except quickjs.JSException as exc:
             failure = exc
@@ -901,10 +972,14 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
             "drawings": {"count": len(drawings),
                          "kinds": sorted({str(d.get("kind")) for d in drawings if isinstance(d, dict)}),
                          "texts": drawn_texts(drawings),
+                         "colors": drawn_colors(drawings),
                          "tables": table_reads(drawings),
-                         "blank": _table_blanks(drawings),
+                         "blank": _table_blanks(drawings, rows),
                          "newest": newest_placed(drawings),
                          **_placed(drawings, len(rows), parsed.get("dropped")),
+                         # (2026-12-22) where each stands, and what was drawn and taken off before the last bar
+                         # (its own key: `placed` is the picture compare's, another shape)
+                         "stand": door_in_view.placed(drawings), "drew": door_in_view.recorded(ctx),
                          "note": DRAWINGS_NOTE if drawings else None},
             # ⭐ (2026-12-10, picture round 5) the drawings themselves, for `picture_render` (asked for, never kept)
             **({"drawings_raw": drawings} if raw_drawings else {})}

@@ -78,8 +78,8 @@
    "id": "WM-9",
    "mutant": "the server: the alert lane reads it off the intraday bars alone",
    "file": "api/services/alert_user_series.py",
-   "from": "frame = None if why is not None else frame",
-   "to": "frame = None",
+   "from": "tf, frame)}\n    except _lane.TableRefusal as exc:",
+   "to": "tf, None)}\n    except _lane.TableRefusal as exc:",
    "rail": "python -m pytest tests/test_script_lane_week_month_start.py -q -p no:cacheprovider",
    "expectRed": "test_the_alert_lane_hands_it_the_daily_bars"
   }

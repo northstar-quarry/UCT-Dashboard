@@ -2,6 +2,7 @@
  "schema": "uct.value-cases/1",
  "about": "Plain-words requests, each with the answer the Create Indicator door gave on production (recorded as a synthetic test account). Lane \"formula\": an independent calculation in tools/value_cases/rules.py must equal what was built on every bar. Lane \"script\": the recorded script is run through the member pane's own path and held to tools/value_cases/script_rules.py, columns and drawn things alike. Lane \"wall\": the request cannot be served, and the right answer refuses and names the wall. tests/test_value_cases.py and tests/test_value_cases_scripts.py hold every recorded answer.",
  "capabilities_without_a_case": [
+  "collections:matrix",
   "conditional-ta",
   "for-in",
   "max_bars_back",
@@ -10,6 +11,8 @@
   "switch"
  ],
  "capabilities_held_by_a_reference_script": [
+  "collections:matrix",
+  "conditional-ta",
   "for-in",
   "max_bars_back",
   "obj:getter",
@@ -197,7 +200,7 @@
    "answer": {
     "turn": "script",
     "script": {
-     "pine": "//@version=5\nindicator(\"Percent from the 50 day average\", overlay=true)\nfloat ma = ta.sma(close, 50)\nvar label lb = na\nif barstate.islast\n    label.delete(lb)\n    lb := label.new(bar_index, high, str.tostring((close / ma - 1) * 100, \"#.00\") + \"%\")\n"
+     "pine": "//@version=5\nindicator(\"Percent from the 50 day average\", overlay=true)\nfloat ma = ta.sma(close, 50)\nvar label lb = na\nif barstate.islast\n    label.delete(lb)\n    lb := label.new(bar_index, high, str.tostring((close / ma - 1) * 100, \"0.00\") + \"%\")\n"
     }
    }
   },
@@ -248,10 +251,43 @@
     "guard": "pine:block",
     "why": "A CORRECT NAMED REFUSAL, kept as a specimen. The assistant is told it may write a ta.sma / ta.ema call inside an `if` block at the top level of the script. This script does exactly that (ta.sma(volume, 10) inside `if close > close[1]`), and the engine refuses its plot by name, rightly: the block does not run on every bar, so the call would see only the bars its block runs on. The fault is the WORDING, which invites a script the engine does not run. When the capability is worded as what the gate admits (a ta call in a block that runs on every bar), a reference script written to that wording holds it. Until then conditional-ta is held by nothing."
    },
+   "engine_fixed": {
+    "by": "#6096 (a built-in inside an `if` keeps the history of the bars its block runs on, as TradingView does)",
+    "since_engine": 133
+   },
    "answer": {
     "turn": "script",
     "script": {
      "pine": "//@version=5\nindicator(\"Average volume of the last 10 up days (an average inside an if)\")\nvar float avgUp = na\nif close > close[1]\n    avgUp := ta.sma(volume, 10)\nplot(avgUp, \"Average up-day volume\")\n"
+    }
+   },
+   "edge": {
+    "ties": [
+     {
+      "field": "c",
+      "back": 5,
+      "as": 6
+     }
+    ]
+   }
+  },
+  {
+   "id": "ref-matrix",
+   "lane": "script",
+   "chart": "daily",
+   "holds": "cap-09",
+   "capabilities": [
+    "collections:matrix"
+   ],
+   "words": "Plot the average volume of the last 10 up days, where an up day closes above the prior close, skipping the down days in between",
+   "written": {
+    "on": "2026-12-23",
+    "by": "hand"
+   },
+   "answer": {
+    "turn": "script",
+    "script": {
+     "pine": "//@version=5\nindicator(\"Average volume of the last 10 up days (a matrix)\")\nvar m = matrix.new<float>(2, 5, na)\nvar int seen = 0\nif close > close[1]\n    slot = seen % 10\n    matrix.set(m, math.floor(slot / 5), slot % 5, volume)\n    seen += 1\nplot(seen >= 10 ? matrix.avg(m) : na, \"Average up-day volume\")\n"
     }
    },
    "edge": {

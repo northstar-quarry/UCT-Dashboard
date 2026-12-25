@@ -14,10 +14,10 @@
 // 36,676 symbols) and the member's entitlement cookie on Path=/api/hist (#1635) are live. Per browser,
 // `localStorage['uct.historyLake']` = '0' turns it off and '1' forces it on. A store built directly
 // (createBarStore, every suite) keeps the old default, OFF unless '1': a suite asks for the lake by name.
-import { createHistorySource, periodsFor, seriesFor } from '../historyLake/source'
+import { createHistorySource, periodsFor, seriesFor, rollBaseFor } from '../historyLake/source'
 import { parseKey, isIntradayTf } from './types'
 import { lakeTargetBars, etDateOf } from '../../utils/historyPrepend'
-import { etMidnightEpoch } from '../historyLake/adjust'
+import { etMidnightEpoch, ROLL_BASE } from '../historyLake/adjust'
 import { serverPrice, truthPrice, serverVolume } from '../deviceStore/price'
 
 // (the lake's per-browser switch: data/historyLake/lakeIndex.js, a leaf the page's boot imports too; re-exported here)
@@ -125,8 +125,13 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     const own = ac ? ac.signal : null
     Promise.resolve().then(() => source.loadIndex(ls.sym)).then((index) => {
       if (!index || !source.warmPieces || own?.aborted || !windowInLake(index, ls)) return undefined
-      return source.warmPieces(ls.sym, ls.series, ls.to != null ? windowPieces(index, ls, bars) : depthPieces(index, ls.series, pieces, bars),
-        own || wanted ? { ...(own ? { signal: own } : {}), ...(wanted ? { wanted, first: PRIME_PIECES } : {}) } : undefined)
+      const entries = ls.to != null ? windowPieces(index, ls, bars) : depthPieces(index, ls.series, pieces, bars)
+      const opts = own || wanted ? { ...(own ? { signal: own } : {}), ...(wanted ? { wanted, first: PRIME_PIECES } : {}) } : undefined
+      // ⚡ (review of #6030 F2) and the 15m pieces the read of those takes beside them (a split-adjusted 30 / 60 / 60e
+      // volume, historyLake/adjust.js rolledVolumes), so a window's first paint never waits on a cold 15m piece
+      const base = rollBaseFor(index, ls.series, entries)
+      return Promise.all([source.warmPieces(ls.sym, ls.series, entries, opts),
+        base.length ? source.warmPieces(ls.sym, ROLL_BASE, base, opts) : null]).then(() => undefined)
     }).catch(() => {})
   }
   /** `signal` asks `key`'s prime: its abort ends the prime only if it was the last live asker (then the key is forgotten,
@@ -325,7 +330,10 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     if (edgeWarmed.size > EDGE_WARM_MAX_KEYS) edgeWarmed.delete(edgeWarmed.values().next().value)
     return Promise.resolve().then(() => source.loadIndex(ls.sym)).then((index) => {
       if (!index || signal?.aborted || !windowInLake(index, ls)) return 0
-      return source.warmEdge(ls.sym, ls.series, ls.to != null ? windowPieces(index, ls, WINDOW_PRIME_BARS) : depthPieces(index, ls.series, PRIME_PIECES, lakeTargetBars(ls.tf)), { signal })
+      const entries = ls.to != null ? windowPieces(index, ls, WINDOW_PRIME_BARS) : depthPieces(index, ls.series, PRIME_PIECES, lakeTargetBars(ls.tf))
+      const base = rollBaseFor(index, ls.series, entries)          // (and the 15m the read takes beside them: prime's rule)
+      return Promise.all([source.warmEdge(ls.sym, ls.series, entries, { signal }),
+        base.length ? source.warmEdge(ls.sym, ROLL_BASE, base, { signal }) : 0]).then(([a, b]) => a + b)
     }).catch((err) => {
       edgeWarmed.delete(key)
       return err?.status === 401 || err?.status === 403 ? -1 : 0
@@ -365,22 +373,32 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
           seen.add(id); pick.push(e)
         }
       }
+      // (and the 15m pieces the reads of those take beside them: prime's rule, each once a page as well)
+      const base = rollBaseFor(index, series, pick).filter((e) => {
+        const id = `${sym}|${ROLL_BASE}|${e.sym ?? ''}|${e.period}|${e.crc}`
+        if (edgeWarmedPieces.has(id) || seen.has(id)) return false
+        seen.add(id)
+        return true
+      })
       for (const id of seen) { edgeWarmedPieces.add(id); mine.push(id) }
       while (edgeWarmedPieces.size > EDGE_WARM_MAX_KEYS) edgeWarmedPieces.delete(edgeWarmedPieces.values().next().value)
-      return pick.length ? source.warmEdge(sym, series, pick, { limit: EDGE_WARM_WINDOWS_PARALLEL, signal }) : 0
+      return Promise.all([pick.length ? source.warmEdge(sym, series, pick, { limit: EDGE_WARM_WINDOWS_PARALLEL, signal }) : 0,
+        base.length ? source.warmEdge(sym, ROLL_BASE, base, { limit: EDGE_WARM_WINDOWS_PARALLEL, signal }) : 0]).then(([a, b]) => a + b)
     }).then((n) => { if (signal?.aborted) for (const id of mine) edgeWarmedPieces.delete(id); return n })
       .catch(() => { for (const id of mine) edgeWarmedPieces.delete(id); return 0 })
   }
   /** (2026-12-22, review of #5884 item 3b) The identity plan the symbol's index was published under (`identity`:
    *  `{ since, cut, stitched }`, tools/history_lake/identity.py `apply`), or null: no plan in it, no index, or not a lake
-   *  key. seriesStart.js `withSeriesFloor` takes a stitched symbol's rows before its own start only from such an index. */
+   *  key. seriesStart.js `withSeriesFloor` takes a stitched symbol's rows before its own start only from such an index.
+   *  A FAILED index read rejects (TERM-033: it was swallowed into the same null as "no plan"); its one caller,
+   *  `provenLakeFloor`, reads a rejection as unproven and keeps the floor every other source has. */
   function identityOf(key) {
     const ls = lakeSeriesOfKey(key)
     if (!ls || !ls.series) return Promise.resolve(null)
     return Promise.resolve().then(() => source.loadIndex(ls.sym)).then((index) => {
       const id = index && index.identity
       return id && typeof id === 'object' ? id : null
-    }).catch(() => null)
+    })
   }
   return { olderBars, windowBars, prime, hasSymbol, edgeWarm, edgeWarmWindows, identityOf, raise: () => source.raise?.() }
 }

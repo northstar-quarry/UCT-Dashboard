@@ -1,3 +1,5 @@
+import { act } from '@testing-library/react'
+import { SWRConfig, useSWRConfig } from 'swr'
 import { renderWithProviders, screen } from '../test-utils'
 import MoversSidebar from './MoversSidebar'
 
@@ -59,4 +61,32 @@ test('renders an On the Tape section so TapeFeed has a home', async () => {
   // multiple elements". An exact string match targets only the label <span>.
   renderWithProviders(<MoversSidebar data={{ ripping: [], drilling: [] }} />)
   expect(await screen.findByText('ON THE TAPE')).toBeTruthy()
+})
+
+// Lane TF (2026-12-23): the card polls every 30 s and is a Today card. A failed re-read (a poll, a resume refresh, a
+// pull) keeps the movers already on screen; the error block with Retry is for a card with nothing to show.
+describe('a failed re-read keeps the movers on screen', () => {
+  let grabbed = null
+  function Grab() { grabbed = useSWRConfig().mutate; return null }
+  const ui = () => renderWithProviders(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}><Grab /><MoversSidebar /></SWRConfig>,
+  )
+
+  test('the last good movers stay after a failed re-read', async () => {
+    global.fetch = vi.fn(async (url) => new Response(String(url).includes('/api/movers') ? JSON.stringify(mockData) : '[]', { status: 200 }))
+    ui()
+    expect(await screen.findByText('RNG')).toBeInTheDocument()
+    global.fetch = vi.fn(async () => { throw new TypeError('Failed to fetch') })
+    await act(async () => { await grabbed('/api/movers') })
+    expect(global.fetch).toHaveBeenCalled()
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+    expect(screen.queryByText('Failed to load movers')).toBeNull()
+    expect(screen.getByText('RNG')).toBeInTheDocument()
+  })
+
+  test('control: a failed first read is the error block', async () => {
+    global.fetch = vi.fn(async () => { throw new TypeError('Failed to fetch') })
+    ui()
+    expect(await screen.findByText('Failed to load movers')).toBeInTheDocument()
+  })
 })

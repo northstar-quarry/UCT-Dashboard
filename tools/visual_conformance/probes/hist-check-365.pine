@@ -1,0 +1,9 @@
+//@version=6
+indicator("Hist Check 365", overlay = true)
+// a line whose past is read, and one made after the last read of the list
+for i = 0 to 2
+    l = line.new(bar_index, close + i, bar_index + 1, close + i)
+    line.delete(l[1])
+plot(array.size(line.all), "a lines")
+if bar_index % 3 == 0
+    line.new(bar_index, high, bar_index + 1, high)

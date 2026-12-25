@@ -21,6 +21,7 @@ import UIcon from '../../../../components/ui/UIcon'
 import ConfidenceStat from '../analytics/ConfidenceStat'
 import { regimeWord } from '../../lib/blocks/regimeWords'
 import styles from './RegimeSection.module.css'
+import { fmtSignedDollar } from '../../lib/calendar'
 
 const CONF_MIN = 10
 
@@ -41,10 +42,7 @@ const metaFor = (id) => (Object.hasOwn(REGIME_META, id) ? REGIME_META[id] : null
 // Match PlaybookSection's formatters so units read consistently across Insights.
 const fmtPct = (v) => `${(v * 100).toFixed(0)}%`
 const fmtR = (v) => (v === 0 ? '0R' : `${v > 0 ? '+' : ''}${v.toFixed(2)}R`)
-const fmtDollar = (v) => {
-  if (v === 0) return '$0'
-  return `${v > 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`
-}
+const fmtDollar = (v) => fmtSignedDollar(v || 0)
 
 export default function RegimeSection({ analytics }) {
   const [helpOpen, setHelpOpen] = useState(false)
@@ -59,7 +57,7 @@ export default function RegimeSection({ analytics }) {
         <div className={styles.headMain}>
           {/* PACKET-W CP1 (fingerprint 425778f2c): rendered copy only -- the
               `regime`/`byRegime` fields and REGIME_META keys are unchanged. */}
-          <h4 className={styles.title}>Win rate by Exposure Backdrop</h4>
+          <h4 className={styles.title}>Win rate by exposure backdrop</h4>
           <button
             type="button"
             className={styles.helpBtn}
@@ -67,7 +65,7 @@ export default function RegimeSection({ analytics }) {
             onClick={() => setHelpOpen((v) => !v)}
           >
             <UIcon name="compass" size={13} />
-            What is Exposure Backdrop?
+            What is exposure backdrop?
           </button>
         </div>
         <p className={styles.sub}>
@@ -80,7 +78,7 @@ export default function RegimeSection({ analytics }) {
       {helpOpen && (
         <div className={styles.help} role="note">
           <p className={styles.helpLede}>
-            A trade's <strong>Exposure Backdrop</strong> is how friendly market
+            A trade's <strong>exposure backdrop</strong> is how friendly market
             conditions were for taking risk the day you entered.
           </p>
           <ul className={styles.helpList}>
@@ -99,8 +97,8 @@ export default function RegimeSection({ analytics }) {
         <div className={styles.empty}>
           <UIcon name="compass" size={24} className={styles.emptyGlyph} />
           <p className={styles.emptyText}>
-            Not enough Exposure-Backdrop-tagged trades yet. As you log trades on
-            days with a market read, your win rate by Exposure Backdrop fills in
+            Not enough trades with an exposure backdrop yet. As you log trades on
+            days with a market read, your win rate by exposure backdrop fills in
             here.
           </p>
         </div>
@@ -114,8 +112,8 @@ export default function RegimeSection({ analytics }) {
 
       {unknownCount > 0 && (
         <p className={styles.footnote}>
-          {unknownCount} trade{unknownCount === 1 ? '' : 's'} without an Exposure
-          Backdrop tag — imported or logged before Exposure Backdrop tracking.
+          {unknownCount} trade{unknownCount === 1 ? '' : 's'} without an exposure
+          backdrop tag, imported or logged before we tracked it.
           Not counted in any bar.
         </p>
       )}
@@ -149,7 +147,7 @@ function RegimeRow({ b }) {
         </div>
 
         <div className={styles.rowStat}>
-          <ConfidenceStat value={wr} n={n} min={CONF_MIN} format={fmtPct} label="Win Rate" />
+          <ConfidenceStat value={wr} n={n} min={CONF_MIN} format={fmtPct} label="Win rate" />
         </div>
       </div>
 
@@ -159,7 +157,7 @@ function RegimeRow({ b }) {
         </span>
         <span className={styles.secStat}>Avg R {b.avgR != null ? fmtR(b.avgR) : '—'}</span>
         <span className={styles.secStat}>
-          Expectancy {b.expectancy != null ? fmtDollar(b.expectancy) : '—'}
+          Expectancy <span data-private>{b.expectancy != null ? fmtDollar(b.expectancy) : '—'}</span>
         </span>
       </div>
     </div>

@@ -17,6 +17,7 @@
 }
 
 .modal {
+  color-scheme: dark;
   width: min(520px, 100%);
   max-height: calc(100vh - 64px);
   background: var(--bg-elevated);
@@ -29,6 +30,7 @@
   font-family: var(--font-sans);
   font-size: 13px;
 }
+:global([data-theme='light']) .modal { color-scheme: light; }
 
 .header {
   display: flex;
@@ -134,6 +136,18 @@
   outline-offset: -2px;
 }
 
+/* A number on its own is a field like any other; beside a "$" the pair is the field. */
+.numberInput {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.prefixInput .numberInput {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
 .numberInputSmall {
   max-width: 110px;
   background: var(--bg-surface);
@@ -152,8 +166,11 @@
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: 9px 10px;
-  appearance: auto;
+  padding: 9px 30px 9px 10px;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23a9a59b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
 }
 
 .radioCards {
@@ -179,14 +196,13 @@
 }
 
 .radioCardActive {
-  border-color: var(--ut-gold);
-  box-shadow: 0 0 0 1px var(--ut-gold), 0 0 14px var(--ut-gold-glow);
-  background: var(--bg-elevated);
+  border-color: var(--border-accent);
+  background: color-mix(in srgb, var(--text) 9%, transparent);
 }
 
 .radioInput {
   margin-top: 2px;
-  accent-color: var(--ut-gold);
+  accent-color: var(--text-bright);
 }
 
 .radioBody {
@@ -322,10 +338,13 @@
 
 .addRow {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
+.addRow > input { flex: 1 1 160px; min-width: 0; }
 
 .addBtn {
+  white-space: nowrap;
   padding: 9px 16px;
   background: var(--bg-hover);
   color: var(--text-bright);
@@ -478,7 +497,7 @@
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
   border-radius: var(--radius-lg);
-  color: var(--loss);
+  color: var(--error);
   font-size: 12px;
 }
 
@@ -491,13 +510,13 @@
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
   border-radius: var(--radius-lg);
-  color: var(--loss);
+  color: var(--error);
   font-size: 12px;
   line-height: 1.45;
 }
 
 .errorBannerSticky strong {
-  color: var(--loss);
+  color: var(--error);
   margin-right: 4px;
 }
 

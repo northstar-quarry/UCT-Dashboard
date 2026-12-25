@@ -30,10 +30,15 @@ def enabled() -> bool:
 
 
 def _in_rth(now: datetime) -> bool:
-    if now.weekday() >= 5:
+    """09:30 to five minutes past that day's own close (13:00 on an early close).
+    Never on a market holiday: the cached price there is the last session's, and the
+    per-day dedup would tell every member about an old cross a second time."""
+    from api.services.session_calendar import close_time
+    close = close_time(now.date())
+    if close is None:
         return False
     minutes = now.hour * 60 + now.minute
-    return (9 * 60 + 30) <= minutes <= (16 * 60 + 5)
+    return (9 * 60 + 30) <= minutes <= (close.hour * 60 + close.minute + 5)
 
 
 def _fire_once(day: str, kind: str, title: str, message: str, data: dict) -> bool:

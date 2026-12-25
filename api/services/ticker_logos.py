@@ -109,6 +109,75 @@ def get_logo_path(sym: str):
     return p if os.path.exists(p) else None
 
 
+# ── A coin's logo is the coin's own (2026-12-24) ──────────────────────────────────────────────
+# The ticker sources know a coin by its SYMBOL, and coins share symbols: SUIUSD wore another coin's
+# mark, ARBUSD a tree, HYPEUSD an old token's. `crypto_markets` already matches each pair to one
+# CoinGecko coin by symbol AND name and holds that coin's picture (the COINS board shows it), so that
+# picture comes first, and one cached from a ticker source before this is replaced on first ask.
+_COIN_SOURCE = "coingecko"
+_COIN_RETRY_S = 1800
+_coin_tried: dict = {}
+
+
+def _coin_image_url(sym: str):
+    """The matched coin's picture for a USD pair, else None (a stock, an unmatched coin, no list held)."""
+    s = _safe(sym)
+    if len(s) < 5 or not s.endswith("USD"):
+        return None
+    try:
+        from api.services import crypto_markets
+        crypto_markets.ensure()                         # the list from disk once; any read it owes runs in the background
+        url = (crypto_markets.info(s) or {}).get("image")
+    except Exception:                                   # noqa: BLE001 -- no list: the ticker sources answer
+        return None
+    return url if url and _is_ssrf_safe_url(url) else None
+
+
+def coin_logo_stale(sym: str) -> bool:
+    """Is the picture on disk from a source that may have mixed this coin up with another?"""
+    s = _safe(sym)
+    if not get_logo_path(s) or not _coin_image_url(s):
+        return False
+    try:
+        with open(_source_path(s), encoding="utf-8") as f:
+            return f.read().strip() != _COIN_SOURCE
+    except OSError:
+        return True
+
+
+def coin_logo_tried(sym: str) -> bool:
+    """Did a replacement fail in the last half hour? Then the held picture is shown, uncached."""
+    return time.time() - _coin_tried.get(_safe(sym), 0) < _COIN_RETRY_S
+
+
+def _coin_untried(sym: str) -> bool:
+    """A "no logo anywhere" verdict reached before the coin's own picture was ever asked for (RENDERUSD) does not stand."""
+    transient, failed = _read_miss(sym)
+    return not transient and _COIN_SOURCE not in failed and _coin_image_url(sym) is not None
+
+
+def _replace_coin_logo(sym: str):
+    """The coin's own picture over the one held. A failure keeps the held one and is retried later."""
+    s = _safe(sym)
+    url = _coin_image_url(s)
+    raw = _url_bytes(url) if url else None
+    png = _normalize_png(raw) if raw else None
+    if not png:
+        _coin_tried[s] = time.time()
+        return get_logo_path(s)
+    tmp = _png_path(s) + ".tmp"
+    try:
+        with open(tmp, "wb") as fh:
+            fh.write(png)
+        os.replace(tmp, _png_path(s))
+    except OSError as e:
+        _logger.warning("coin logo write failed for %s: %s", s, e)
+        _coin_tried[s] = time.time()
+        return get_logo_path(s)
+    _write_source(s, _COIN_SOURCE)
+    return _png_path(s)
+
+
 def _read_miss(sym: str) -> tuple:
     """Parse a `.miss` file's content. Returns `(transient, failed)` —
     `failed` a tuple of provider names already tried and cleanly ruled out.
@@ -502,6 +571,9 @@ def _fetch_sources(sym: str, skip: frozenset = frozenset()):
             ("fmp_image", lambda: _url_bytes(f"https://financialmodelingprep.com/image-stock/{s}.png")),
             ("finnhub", lambda: _finnhub_logo_bytes(s)),
         )
+    coin_url = _coin_image_url(s)
+    if coin_url:
+        chain = ((_COIN_SOURCE, lambda: _url_bytes(coin_url)),) + chain
     tried = []
     for name, fn in chain:
         if name in skip:
@@ -562,8 +634,8 @@ def resolve_and_cache(sym: str, name: str = None, alt: str = None, force: bool =
         return None
     existing = get_logo_path(s)
     if existing:
-        return existing
-    if _recent_miss(s) and not force:
+        return _replace_coin_logo(s) if coin_logo_stale(s) else existing
+    if _recent_miss(s) and not force and not _coin_untried(s):
         return None
 
     _reset_transient()
@@ -591,7 +663,8 @@ def resolve_and_cache(sym: str, name: str = None, alt: str = None, force: bool =
         # otherwise — resolve_and_cache never passes `skip`, so every base
         # provider was genuinely walked this attempt (§4 item 4).
         transient = _was_transient()
-        _write_miss(s, transient=transient, failed=() if transient else _SOURCE_NAMES)
+        walked = _SOURCE_NAMES + ((_COIN_SOURCE,) if _coin_image_url(s) else ())
+        _write_miss(s, transient=transient, failed=() if transient else walked)
         return None
 
     tmp = _png_path(s) + ".tmp"

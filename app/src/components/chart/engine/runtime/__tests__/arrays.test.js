@@ -27,8 +27,8 @@ const BARS = Array.from({ length: N }, (_, i) => (
 const SERIES = ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(BARS.map((b) => b[k])))
 const head = '//@version=6\nindicator("t", overlay = true)\n'
 
-function runPine(src, limits) {
-  const built = buildRuntimeIr(head + src, { bars: BARS, inputs: {} })
+function runPine(src, limits, version = 6) {
+  const built = buildRuntimeIr(head.replace('6', version) + src, { bars: BARS, inputs: {} })
   if (!built.ok) throw new Error(`refused: ${built.refusal.message}`)
   const program = lowerIrProgram(built.ir)
   const { outputs } = execute(program, {
@@ -177,11 +177,10 @@ describe('typed arrays in the runtime lane', () => {
     })
   })
 
-  // ⭐ W6-T7 serves `matrix.new` / `matrix.rows` (`w6Matrix.test.js`); the control is a
-  // `matrix.*` member the lane still does not hold.
-  it('CONTROL: an unserved matrix member (matrix.det) is refused BY NAME', () => {
-    const r = refusalOf('m = matrix.new<float>(2, 2, 0.0)\nplot(matrix.det(m))\n')
-    expect(r.message).toMatch(/matrix\.det/)
+  // ⭐ every real `matrix.*` member is served (engine 132); the control is a name that is none.
+  it('CONTROL: an unknown matrix member (matrix.cube) is refused BY NAME', () => {
+    const r = refusalOf('m = matrix.new<float>(2, 2, 0.0)\nplot(matrix.cube(m))\n')
+    expect(r.message).toMatch(/matrix\.cube/)
   })
 
   it('array.new<T>(size) with NO initial value is served for int and float…', () => {
@@ -191,14 +190,10 @@ describe('typed arrays in the runtime lane', () => {
       + 'plot(array.size(a) == 2 and na(array.get(a, 0)) ? 1 : 0)\n')).toEqual(all(1))
   })
 
-  it('…and for bool and string the array is served, but READING its unmeasured fill stops by name', () => {
-    // ⛔ What TradingView fills a sized `bool` or `string` array with has not
-    // been measured on a chart, and a guess there is a wrong value in a
-    // member's table with nothing to catch it. ⭐ UIE PHASE 3 (M5) — so no guess is
-    // made: the elements hold `UNFILLED` (`collections.js`) and READING one stops.
-    expect(runPine('a = array.new<string>(2)\nplot(array.size(a))\n')).toEqual(all(2))
-    expect(() => runPine('a = array.new<string>(2)\nplot(str.length(array.get(a, 0)))\n'))
-      .toThrow(/has not been measured/)
+  it('…and a bool before v6 is filled with `na` (Hist Check 265)', () => {
+    // (⭐ ENGINE 145: a text's fill and a v6 bool's, `engine145.test.js`.)
+    expect(runPine('a = array.new<bool>(2)\nplot(array.size(a))\n', undefined, 5)).toEqual(all(2))
+    expect(runPine('a = array.new<bool>(2)\nplot(na(array.get(a, 0)) ? 2 : array.get(a, 0) ? 1 : 0)\n', undefined, 5)).toEqual(all(2))
   })
 
   it('a non-array operand is refused BY NAME AND POSITION, at the VM', () => {
@@ -213,15 +208,14 @@ describe('typed arrays in the runtime lane', () => {
     // ⛔⛔ `array.new<float>` and `array.new<int>` are the same NAME and
     // different programs. Interning the op table by name alone gives the second
     // one the FIRST one's element type — found by a mutation run, and invisible
-    // to every other case here because none used two types at once. The sized
-    // `<string>` fill must still refuse its READ even though a `<float>` one preceded
-    // it, whose `na` fill is read freely.
-    expect(runPine('a = array.new<float>(1)\nb = array.new<string>(1)\n'
+    // to every other case here because none used two types at once. A sized v6
+    // `<bool>` list holds false even though a `<float>` one, which holds `na`, came before it.
+    expect(runPine('a = array.new<float>(1)\nb = array.new<bool>(1)\n'
       + 'plot(na(array.get(a, 0)) ? array.size(a) + array.size(b) : 0)\n')).toEqual(all(2))
-    expect(() => runPine(
+    expect(runPine(
       'a = array.new<float>(1)\n'
-      + 'b = array.new<string>(1)\n'
-      + 'plot(str.length(array.get(b, 0)))\n')).toThrow(/has not been measured/)
+      + 'b = array.new<bool>(1)\n'
+      + 'plot(na(array.get(a, 0)) ? array.includes(b, false) ? 1 : 0 : -1)\n')).toEqual(all(1))
   })
 
   it('CONTROL: a void call cannot be used as a VALUE', () => {

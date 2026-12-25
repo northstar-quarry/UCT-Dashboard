@@ -201,6 +201,24 @@
     position: static;
     margin: 6px 8px 4px;
   }
+  /* 2026-12-23: every other Charts widget in a note has a title row in that corner too (Indexes, Watchlist, New Highs /
+     Lows ...), and the buttons covered it at 390 and 820. Same row in flow, so a new kind needs no rule of its own. */
+  .frame:not(.annotating) .toolbar {
+    position: static;
+    margin: var(--space-sm) var(--space-sm) var(--space-xs);
+  }
+}
+/* A chart wears the main chart's header (2026-12-22): the hover toolbar and the LIVE badge sit just under it, never over
+   its ticker or its gear. ChartEmbed measures the header; 0 where there is none (a phone's compact header). */
+.frame[data-widget-embed-view='chart']:not(.annotating) .toolbar,
+.frame[data-widget-embed-view='chart'] .liveBadge { top: calc(6px + var(--embed-head-h, 0px)); }
+/* The touch tier always shows this toolbar, with 44 px controls: laid over a chart that now has a header it hid a third
+   of the plot at 820 (seen 2026-12-22). There it is a row in flow above the chart, as for snapshot and calendar blocks. */
+@media (max-width: 1024px), (hover: none) {
+  .frame[data-widget-embed-view='chart']:not(.annotating) .toolbar {
+    position: static;
+    margin: var(--space-sm) var(--space-sm) var(--space-xs);
+  }
 }
 /* While drawing, keep the frame visibly in-mode and its Done button findable. */
 .annotating { border-color: #3a4048; }
@@ -220,7 +238,10 @@
    painted over and Done, the only exit, becomes unclickable. Drop the lone
    Done button below that row and above the toolbar's z-range. */
 .annotating .toolbar {
-  top: 38px;
+  top: calc(38px + var(--embed-head-h, 0px));
+  /* right, clear of the price axis: at the left it covered the date in the chart's own readout */
+  left: auto;
+  right: 88px;
   z-index: 30;
 }
 /* The LIVE badge shares the same corner; while drawing it would sit exactly
@@ -239,7 +260,7 @@
   font-size: 11px;
   cursor: pointer;
 }
-.toolBtn:hover { border-color: var(--ut-gold); }
+.toolBtn:hover { border-color: var(--border-accent); }
 /* The More door: icon + word in the row, so it reads as a menu rather than another action. */
 .moreBtn { display: inline-flex; align-items: center; gap: 4px; }
 /* The "Charts ↗" control is an <a> (middle-click opens a tab) — strip the
@@ -249,9 +270,9 @@ a.toolBtn { text-decoration: none; line-height: 1.5; }
    declarations at equal specificity — the Done button's gold was dead CSS
    (panel finding). */
 .toolBtnActive {
-  background: var(--ut-gold);
-  color: var(--bg);
-  border-color: var(--ut-gold);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text-bright);
+  border-color: var(--border-accent);
 }
 .toolSelect {
   padding: 2px 4px;
@@ -263,7 +284,7 @@ a.toolBtn { text-decoration: none; line-height: 1.5; }
   font-size: 11px;
   cursor: pointer;
 }
-.toolSelect:hover { border-color: var(--ut-gold); }
+.toolSelect:hover { border-color: var(--border-accent); }
 .toolbarMsg {
   color: var(--ut-gold);
   font-family: var(--font-sans, 'Instrument Sans', sans-serif);
@@ -313,8 +334,8 @@ a.toolBtn { text-decoration: none; line-height: 1.5; }
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.06em;
-  color: var(--bg);
-  background: var(--ut-gold);
+  color: var(--text-bright);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
   pointer-events: none;
 }
 

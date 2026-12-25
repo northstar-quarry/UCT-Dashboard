@@ -65,10 +65,6 @@ REASONS = {
     "USDEPOSITS": "RELEASE SEMANTICS: monthly-average deposits (B1058NCBAM); which weekly H.8 release first carries "
                   "a month is not evidenced and the pe+5 lag is earlier than the H.8 Friday/+9 practice; fed:h8 "
                   "events are weekly labels (no monthly expectation). Data validates (644 months, units corrected)",
-    "USNATGASSTOR": "SOURCE (keyless): EIA dnav LeafHandler 404s for NG and the static NG history page is stale "
-                    "(Release Date 10/30/2025); needs EIA_API_KEY (v2) -- verify keyed in production. Calendar "
-                    "eia:ngs is built and tested",
-    "USNATGASCHG": "input USNATGASSTOR not enabled",
     "USSCEINF1Y": "NEW ADAPTER CODE: regional_fed_file (NY Fed SCE chart-data xlsx) not implemented; no nyfed:sce "
                   "calendar",
     "USTIC": "NEW ADAPTER CODE: treasury_tic (mfh.txt) not implemented; no treasury:tic calendar",

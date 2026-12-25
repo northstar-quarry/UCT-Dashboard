@@ -68,7 +68,7 @@
       "guard": "api/services/split_auto.py::_alert::<computed>::<computed>",
       "in_population": true,
       "audit_rows": [],
-      "what_the_guard_decides": "Whether the split check (bars-api and worker, 2026-12-10) raises its one operator alert a night: a stored series still on a split's old scale, one found wrong after its first day, or an unreadable split list; only once the pass is done or in its last hour, and only for a name not already told that night. `critical` while it writes, `warning` (no page) in dry mode.",
+      "what_the_guard_decides": "Whether the split check (bars-api and worker, 2026-12-10) raises its one operator alert a night: a stored series still on a split's old scale, one found wrong after its first day, or an unreadable split list; only once the pass is done or in its last hour, and only for a name not already told that night nor, for the same split and reason, in the last 7 days (TELL_AGAIN_DAYS, 2026-12-24). `critical` while it writes, `warning` (no page) in dry mode.",
       "predicate": {
         "file": "api/services/split_auto.py",
         "scope": "_alert",
@@ -77,7 +77,7 @@
       },
       "observed_by": [
         "tests/test_split_auto.py::test_a_missed_split_repaired_late_raises_one_alert",
-        "tests/test_split_auto.py::test_a_split_it_cannot_apply_raises_one_alert_a_night",
+        "tests/test_split_auto.py::test_a_split_it_cannot_apply_raises_one_alert_and_again_after_a_week",
         "tests/test_split_auto.py::test_a_split_repaired_on_its_own_day_is_not_an_alert"
       ],
       "proof": {
@@ -1303,10 +1303,10 @@
       }
     },
     {
-      "guard": "api/main.py::_check_nightly_finished::<computed>::warning",
+      "guard": "api/main.py::_check_nightly_finished::<computed>::<computed>",
       "in_population": true,
       "audit_rows": [],
-      "what_the_guard_decides": "Whether the screener raises an operator warning at 06:00 ET when no build has finished since today's 03:00 ET (a build killed partway by a redeploy or restart writes no receipt, so the nightly-short alert never runs for it), while a build that started at or after 03:00 ET and finished raises nothing. Added 2026-10-16 after a redeploy at 08:49 ET killed a full rebuild 40 minutes in, silently.",
+      "what_the_guard_decides": "Whether the screener raises an operator warning at 06:00 ET, and a page (critical) at 09:25 ET on weekdays, when no build has finished since today's 03:00 ET (a build killed partway by a redeploy or restart writes no receipt, so the nightly-short alert never runs for it), while a build that started at or after 03:00 ET and finished raises nothing. Added 2026-10-16 after a redeploy at 08:49 ET killed a full rebuild 40 minutes in, silently.",
       "predicate": {
         "file": "api/main.py",
         "scope": "_check_nightly_finished",
@@ -1315,6 +1315,7 @@
       },
       "observed_by": [
         "tests/test_screener_nightly_rebuilds_every_row.py::test_the_registered_watchdog_alerts_when_no_build_finished_today",
+        "tests/test_screener_nightly_rebuilds_every_row.py::test_the_last_call_before_the_open_pages",
         "tests/test_screener_nightly_rebuilds_every_row.py::test_CONTROL_the_watchdog_is_quiet_after_a_build_that_started_today"
       ],
       "proof": {
@@ -1334,7 +1335,7 @@
             "call": "register_screener_jobs"
           }
         ],
-        "note": "web, 06:00 ET daily; registered beside the 03:00 nightly and self-gates on SCREENER_SNAPSHOT_ENABLED (default on). No flag state is asserted here."
+        "note": "web, 06:00 ET daily and 09:25 ET on weekdays; registered beside the 03:00 nightly and self-gates on SCREENER_SNAPSHOT_ENABLED (default on). No flag state is asserted here."
       }
     },
     {
@@ -1472,6 +1473,40 @@
           }
         ],
         "note": "web: perf_beacon's housekeeping thread (startup -> _housekeeping) calls step every HOUSEKEEP_EVERY_S; step does nothing unless CHART_FIELD_DIGEST_ENABLED=1. No flag state is asserted here."
+      }
+    },
+    {
+      "guard": "api/services/data_watch.py::morning::<computed>::critical",
+      "in_population": true,
+      "audit_rows": [],
+      "what_the_guard_decides": "Whether the 06:00 ET look at every stored source behind the Terminal's panels pages the operator at `critical`: once when a source has newly stopped moving, again on Mondays while it stays late, and never on a day when nothing is late.",
+      "predicate": {
+        "file": "api/services/data_watch.py",
+        "scope": "morning",
+        "pinned": "f\"terminal_data_watch:{day}\", \"critical\", said",
+        "mutation": "f\"terminal_data_watch:{day}\", \"warning\", said"
+      },
+      "observed_by": [
+        "tests/test_data_watch.py::test_it_runs_once_in_its_hour_and_speaks_only_when_something_is_newly_late"
+      ],
+      "proof": {
+        "commit": "fe9d98623",
+        "quote": "data watch page demoted to warning (1 red: test_it_runs_once_in_its_hour_and_speaks_only_when_something_is_newly_late; 23 passed)"
+      },
+      "wire": {
+        "kind": "chain",
+        "hops": [
+          {
+            "file": "api/services/terminal_refresh.py",
+            "call": "data_watch.morning"
+          },
+          {
+            "file": "api/main.py",
+            "call": "add_job",
+            "job_id": "terminal_refresh_night"
+          }
+        ],
+        "note": "web, inside the existing overnight refresh job; the state file holds the day already looked at. No flag state is asserted here."
       }
     }
   ],

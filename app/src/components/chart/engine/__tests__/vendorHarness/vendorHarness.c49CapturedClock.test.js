@@ -38,7 +38,7 @@ import path from 'node:path'
 import { gradeCapture } from './harness'
 import { runOurSide, toProductBars, tfCodeOf } from './ourSide'
 import { validateCapture, sealCapture, sha256Hex } from '../../../../../../../tools/vendor_harness/schema.mjs'
-import { translatePine } from '../../ast/pine.js'
+import { translatePine, printFormula } from '../../ast/pine.js'
 import {
   chartClockRegime, periodAnchorNode, periodAnchorGatePeriod, chartSixtyTimeNode, isChartSixtyTime,
   CHART_CLOCK_WITHHELD, CHART_CLOCK_WHOLE, TF_MERGE_NEWEST_CODE, PERIOD_ANCHOR_WITNESSED_TF, PERIOD_CLOSE_WITNESSED_TF,
@@ -488,13 +488,15 @@ describe('C49 · 5 — the regime: which charts the calendar answers', () => {
     expect(chartClockRegime('15', Float64Array.from([2, 1]), col(2, 10), col(2, 0)).kind).toBe('outside-session')
   })
 
-  it('⛔ a 5-minute chart WITH extended hours (the product\'s default): the periods and `time("60")` are withheld whole, and named', () => {
+  it('⛔ a 5-minute chart WITH extended hours (the product\'s default): the periods are withheld whole, and named', () => {
     const hms = CAP.EXT5.bars.rows.map((r) => ny(r[0]).hm)
     expect(hms.some((x) => x < '09:30') && hms.some((x) => x >= '16:00')).toBe(true)
     const ours = on(CAP.EXT5, pine(['plot(time("W"), "w")', 'plot(time("12M"), "y")', 'plot(time("60"), "s")', 'plot(time(timeframe.period), "own")',
       'if barstate.islast', '    label.new(bar_index, high, na(time("M")) ? "na" : "known")']))
     expect(ours.ok, ours.refusal).toBe(true)
-    for (const i of [0, 1, 2]) expect(column(ours, i).every(Number.isNaN), String(i)).toBe(true)
+    for (const i of [0, 1]) expect(column(ours, i).every(Number.isNaN), String(i)).toBe(true)
+    // ⚰️ (engine 139) `time("60")` was withheld here too: its bars are counted from 04:00 with extended hours (`hist-check-51`)
+    expect(column(ours, 2).some(Number.isNaN)).toBe(false)
     expect(column(ours, 3).some(Number.isNaN)).toBe(false)
     expect(noteCodes(ours)).toEqual(['time-clock:outside-session'])
     expect(ours.objects.counts.labels).toBe(0)
@@ -598,9 +600,11 @@ describe('C49 · 7 — the trees, and what stays refused by name', () => {
     expect(periodAnchorGatePeriod(periodAnchorNode('W', true).args[1])).toBeNull()
   })
 
-  it('`time("60")` has its own tree: the 09:30-anchored hour bucket below 60 minutes, the bar\'s time at or above, blank anywhere else', () => {
+  it('`time("60")` is the open of the 60-minute bar counted from the day\'s open (engine 139); a document saved before holds the hour bucket below', () => {
     const t = S('plot(time("60"))', { strict: true })
-    expect(t.outputs[t.selected].formula).toBe('(periodseconds == 300 || periodseconds == 900 '
+    expect(t.outputs[t.selected].formula).toBe('(dayopentime == dayopentime '
+      + '? dayopentime + 34200 + floor((time - (dayopentime + 34200)) / 3600) * 3600 : 0 / 0) * 1000')
+    expect(printFormula(chartSixtyTimeNode(true))).toBe('(periodseconds == 300 || periodseconds == 900 '
       + '? dayopentime + 34200 + floor((time - (dayopentime + 34200)) / 3600) * 3600 '
       + ': periodseconds == 3600 || periodseconds == 86400 || periodseconds == 604800 || periodseconds == 2628003 ? time : 0 / 0) * 1000')
     expect(isChartSixtyTime(chartSixtyTimeNode(false))).toBe(true)
@@ -608,15 +612,15 @@ describe('C49 · 7 — the trees, and what stays refused by name', () => {
     expect(SIXTY_WITNESSED_TF).toEqual(['5', '15', '60', 'D', 'W', 'M'])
   })
 
-  it('refused by name: any other literal, the quarter / year close, `time_close(timeframe.period)`, a screen, an unmeasured told chart', () => {
-    for (const body of ['plot(time("15"))', 'plot(time("30"))', 'plot(time("240"))', 'plot(time("1H"))', 'plot(time("2W"))', 'plot(time("6M"))',
-      'plot(time_close("3M"))', 'plot(time_close("12M"))', 'plot(time_close(timeframe.period))', 'plot(time_close("60"))']) {
+  it('refused by name: a length nothing reads, the quarter / year close, `time_close(timeframe.period)`, a screen, an unmeasured told chart', () => {
+    for (const body of ['plot(time("1H"))', 'plot(time("2W"))', 'plot(time("6M"))',
+      'plot(time_close("3M"))', 'plot(time_close("12M"))', 'plot(time_close(timeframe.period))']) {
       const t = S(body, { strict: true })
       expect(t.ok, body).toBe(false)
       expect(t.refusal.guard, body).toBe('pine:function')
     }
     for (const base of ['1', '30', '240']) {
-      for (const body of ['plot(time("W"))', 'plot(time("60"))', 'plot(time(timeframe.period))', 'plot(time_close("W"))']) {
+      for (const body of ['plot(time("W"))', 'plot(time_close("W"))']) {
         expect(S(body, { strict: true, basePeriod: base }).ok, `${body} on ${base}`).toBe(false)
       }
     }

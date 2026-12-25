@@ -52,3 +52,21 @@ describe('alertKinds', () => {
     expect(moveText({ target_price: 2.5, direction: 'below' })).toBe('−2.5% on the day')
   })
 })
+
+describe('renew (Lane R1 #2)', () => {
+  const at = (h) => new Date(2026, 11, 22, h, 0, 0)
+  it('a renewal keeps the alert and gives it the same length of life again', async () => {
+    const { renewBody, renewExpiry } = await import('./alertKinds')
+    const day = { sym: 'nvda', target_price: 189, direction: 'above', created_at: new Date(2026, 11, 21, 9).toISOString(), expires_at: new Date(2026, 11, 21, 23, 59, 59).toISOString() }
+    expect(renewExpiry(day, at(10))).toEqual({ choice: 'today', iso: expiryFor('today', at(10)) })
+    // under an hour of the ET day left (11:30 PM ET): the end of tomorrow, never an expiry that has already passed
+    expect(renewExpiry(day, new Date('2026-12-23T04:30:00Z')).iso).toBe(expiryFor('today', new Date('2026-12-23T17:00:00Z')))
+    const week = { ...day, expires_at: new Date(2026, 11, 28, 9).toISOString() }
+    expect(renewExpiry(week, at(10)).choice).toBe('week')
+    const month = { ...day, expires_at: new Date(2027, 0, 21, 9).toISOString() }
+    expect(renewExpiry(month, at(10)).choice).toBe('month')
+    expect(renewBody({ ...day, alert_type: 'pct_move', target_price: 5, direction: 'below', repeat: 1 }, at(10))).toEqual({
+      sym: 'NVDA', target_price: 5, direction: 'below', alert_type: 'pct_move', repeat: true, expires_at: expiryFor('today', at(10)),
+    })
+  })
+})

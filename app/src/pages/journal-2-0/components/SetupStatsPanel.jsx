@@ -11,7 +11,7 @@
 const fmtPct = (x) => x == null ? '—' : `${Math.round(x * 100)}%`
 const fmtR = (x, dp = 2) => x == null ? '—' : `${x >= 0 ? '+' : ''}${x.toFixed(dp)}R`
 const fmtMoney = (x) => x == null ? '—' : (
-  x >= 0 ? `+$${Math.abs(x).toFixed(0)}` : `-$${Math.abs(x).toFixed(0)}`
+  x >= 0 ? `+$${/* privacy: formatter; its figures are marked where they render */ Math.abs(x).toFixed(0)}` : `-$${Math.abs(x).toFixed(0)}`
 )
 
 import styles from './AlertBanner.module.css'
@@ -33,14 +33,14 @@ export default function SetupStatsPanel({ stats, isAPlus = false }) {
       style={{ margin: '6px 0 4px', fontSize: 12 }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
-        <strong style={{ color: 'var(--ut-gold, #c9a84c)' }}>Your record on {setup}</strong>
+        <strong style={{ color: 'var(--text-bright)' }}>Your record on {setup}</strong>
         {isAPlus && (
           <span
             style={{
               padding: '0 6px',
               fontSize: 10, fontWeight: 700, letterSpacing: 0.5,
-              color: 'var(--ut-gold, #c9a84c)',
-              border: '1px solid var(--ut-gold, #c9a84c)',
+              color: 'var(--text-bright)',
+              border: '1px solid var(--border-accent)',
               borderRadius: 4,
             }}
           >
@@ -58,7 +58,7 @@ export default function SetupStatsPanel({ stats, isAPlus = false }) {
           <div>
             <strong>{tradeCount}</strong> trades · win rate <strong>{fmtPct(winRate)}</strong> ·
             {' '}<strong>{fmtR(avgR)} avg</strong> · <strong>{fmtR(totalR, 1)} total</strong> ·
-            {' '}<span style={{ color: 'var(--text-muted)' }}>{fmtMoney(totalPnlDollar)} P&amp;L</span>
+            {' '}<span style={{ color: 'var(--text-muted)' }}><span data-private>{fmtMoney(totalPnlDollar)}</span> P&amp;L</span>
           </div>
           <div
             aria-label="Last 5 trades"

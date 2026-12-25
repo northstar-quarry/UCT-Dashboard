@@ -27,7 +27,7 @@
   cursor: pointer;
 }
 .reviewBtn:hover {
-  border-color: var(--accent);
+  border-color: var(--border-accent);
   color: var(--text-bright);
 }
 
@@ -63,9 +63,7 @@
   padding: 6px 0 6px 10px;
 }
 .sinceTitle {
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 11px;
   color: var(--text-muted);
 }
 .sinceList {
@@ -83,9 +81,7 @@
 }
 
 .label {
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 11px;
   color: var(--text-muted);
   margin-top: 4px;
 }
@@ -124,9 +120,10 @@
   cursor: pointer;
 }
 .outcomeBtnActive {
-  border-color: var(--accent);
-  color: var(--ut-gold);
-  background: rgba(201, 168, 76, 0.12);
+  border-color: transparent;
+  color: var(--text-bright);
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 
 .dateInput {
@@ -149,7 +146,7 @@
 }
 .error {
   font-size: 12px;
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 
 .actions {
@@ -168,12 +165,10 @@
   cursor: pointer;
 }
 .completeBtn {
-  background: var(--accent);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
   border: none;
   border-radius: 6px;
-  /* Wave 8 (8A, A5): the app's .btn-primary ink -- dark on the dark themes' gold,
-     white on the light theme's dark gold. A fixed near-black read 2.9-3.1:1 on light. */
-  color: var(--bg);
+  color: var(--text-bright);
   font-size: 12px;
   font-weight: 600;
   padding: 6px 12px;

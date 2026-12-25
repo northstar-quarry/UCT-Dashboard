@@ -16,11 +16,11 @@ import {
 } from '../../../lib/journal-2-0'
 import styles from './StatsGrid.module.css'
 
-function Card({ label, value, sublabel, valueClass }) {
+function Card({ label, value, sublabel, valueClass, isPrivate }) {
   return (
     <div className={styles.card}>
       <div className={styles.label}>{label}</div>
-      <div className={`${styles.value} ${valueClass || ''}`}>{value}</div>
+      <div className={`${styles.value} ${valueClass || ''}`} data-private={isPrivate || undefined}>{value}</div>
       {sublabel && <div className={styles.sublabel}>{sublabel}</div>}
     </div>
   )
@@ -59,7 +59,7 @@ export default function StatsGrid({ summary }) {
         value={summary.avgLossPercent == null ? dash : percent(summary.avgLossPercent, { dp: 2, signed: true })}
         valueClass={summary.avgLossPercent != null ? styles.neg : ''}
       />
-      <Card
+      <Card isPrivate
         label="Avg P&L / trade"
         value={summary.avgPnlPerTrade == null ? dash : moneySigned(summary.avgPnlPerTrade)}
         valueClass={
@@ -74,19 +74,19 @@ export default function StatsGrid({ summary }) {
         label="Profit factor"
         value={hasTrades ? formatPF(summary.profitFactor) : dash}
       />
-      <Card
+      <Card isPrivate
         label="Total P&L"
         value={hasTrades ? moneySigned(summary.totalPnl) : dash}
         valueClass={
           summary.totalPnl > 0 ? styles.pos : summary.totalPnl < 0 ? styles.neg : ''
         }
       />
-      <Card
+      <Card isPrivate
         label="Largest win"
         value={hasTrades && summary.largestWin > 0 ? money(summary.largestWin) : dash}
         valueClass={summary.largestWin > 0 ? styles.pos : ''}
       />
-      <Card
+      <Card isPrivate
         label="Largest loss"
         value={hasTrades && summary.largestLoss < 0 ? money(summary.largestLoss) : dash}
         valueClass={summary.largestLoss < 0 ? styles.neg : ''}

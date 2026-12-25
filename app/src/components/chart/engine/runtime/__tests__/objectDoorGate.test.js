@@ -32,7 +32,7 @@ import { execute } from '../vm.js'
 
 const REPO = path.resolve(process.cwd(), '..')
 const CAP = JSON.parse(fs.readFileSync(
-  path.join(REPO, 'tests/fixtures/vendor/harness/vw-call-site-history-rddt-1d-2026-10-01.json'), 'utf8'))
+  path.join(REPO, 'tests/fixtures/vendor/superseded/vw-call-site-history-rddt-1d-2026-10-01.json'), 'utf8'))
 const BARS = CAP.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v: v == null ? 0 : v }))
 const SYMBOL = { ticker: 'RDDT', exchange: 'NYSE' }
 const T9_SERIES = ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(BARS.map((b) => b[k])))

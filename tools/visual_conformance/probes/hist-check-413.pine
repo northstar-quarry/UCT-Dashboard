@@ -1,0 +1,13 @@
+//@version=4
+strategy("Hist Check 413")
+if crossover(sma(close,5), sma(close,20))
+    strategy.entry("L", strategy.long)
+if crossunder(sma(close,5), sma(close,20))
+    strategy.close("L")
+if close < close[3]
+    strategy.cancel_all()
+plot(strategy.position_size, title="a1")
+plot(strategy.position_avg_price, title="a2")
+plot(strategy.netprofit, title="a3")
+plot(strategy.opentrades, title="a5")
+plot(strategy.closedtrades, title="a6")

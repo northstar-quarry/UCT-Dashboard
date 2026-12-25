@@ -26,7 +26,7 @@
 .toggle:hover,
 .toggle[aria-expanded='true'] {
   color: var(--text-bright);
-  border-color: var(--accent);
+  border-color: var(--border-accent);
 }
 .toggle:focus-visible,
 .request:focus-visible,
@@ -100,7 +100,7 @@
 .error {
   margin: 0;
   font-size: 13px;
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 .capped {
   margin: 0;

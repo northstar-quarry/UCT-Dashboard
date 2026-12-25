@@ -96,6 +96,7 @@ import { TIPS_PREF, seenTips } from '../lib/notebookTips'
 import TourOfferDoor from '../components/notebook/onboarding/TourOfferDoor'
 import NotebookPlusFab from '../components/notebook/NotebookPlusFab'
 import { holdImageForNote } from '../lib/pendingImageInsert'
+import { todayET } from '../lib/calendar'
 import { GettingStartedSkipLink } from '../components/notebook/onboarding/keyboardDoors'
 import GettingStartedChecklist, { useGettingStartedCardUp } from '../components/notebook/GettingStartedChecklist'
 // Fix round 1 (first-open bytes): what the list needs before a press about the sample notebook is its keys module and
@@ -176,9 +177,20 @@ function SavedViewsMenuGroup(props) {
 
 // `fallback`: undefined draws the loading line; an element (or null) is drawn as is; a component gets the view's props
 // (the Daily brief's, so its focus landing exists while its chunk is on the way).
+function ViewLoading({ label }) {
+  return <div role="status" aria-label={`Loading ${label}`}><SkeletonLine width="40%" height={13} /></div>
+}
+
+/** Does this view draw from the property list? A timeline does only when its saved axis is a property. */
+function viewNeedsProperties(mode, savedView) {
+  if (mode === 'board' || mode === 'calendar') return true
+  const by = mode === 'timeline' ? savedView?.spec?.timeline?.timeBy : null
+  return Boolean(by) && by !== 'created' && by !== 'updated'
+}
+
 function lazyView(load, label, fallback) {
   const Chunk = lazyChunk(load)
-  const loading = <div role="status" aria-label={`Loading ${label}`}><SkeletonLine width="40%" height={13} /></div>
+  const loading = <ViewLoading label={label} />
   function LazyNotebookView(props) {
     const Fallback = typeof fallback === 'function' ? fallback : null
     return (
@@ -616,7 +628,9 @@ export default function NotebookTab() {
       setSavedViewError("Couldn't delete that view. Nothing was removed.")
     }
   }
-  const { propertyDefs, error: propertyDefsError, refresh: refreshPropertyDefs } = useJ2PropertyDefs()
+  const {
+    propertyDefs, error: propertyDefsError, isLoading: propertyDefsLoading, refresh: refreshPropertyDefs,
+  } = useJ2PropertyDefs()
   const [creating, setCreating] = useState(false)
   // App focus (= charts Group A) seeds a new entry's ticker.
   // false | true | 'kinds' (Notebook P1: "From a template" opens the sheet with focus on the first kind, not the search box)
@@ -869,11 +883,14 @@ export default function NotebookTab() {
       raf = requestAnimationFrame(() => {
         const node = wrapRef.current
         if (!node) return
+        // On a Journal board the widget is the frame: its card's height, whatever that is.
+        if (node.closest('[data-jboard-part]')) { node.style.height = '100%'; return }
         if (window.innerWidth <= 640) { node.style.height = ''; return } // phones: page scroll
         const top = node.getBoundingClientRect().top
         // Leave room for the journal layout's bottom padding so the page itself
-        // never gains a scrollbar (44 ≈ .root padding-bottom).
-        node.style.height = `${Math.max(360, window.innerHeight - top - 44)}px`
+        // never gains a scrollbar (44 ≈ .root padding-bottom; the boards' page says its own).
+        const foot = parseFloat(getComputedStyle(node).getPropertyValue('--journal-page-foot')) || 44
+        node.style.height = `${Math.max(360, window.innerHeight - top - foot)}px`
       })
     }
     fit()
@@ -1512,7 +1529,7 @@ export default function NotebookTab() {
   // Review, Invalidated. Ordinary saved-view rows once created -- fully
   // renameable/deletable like any other.
   const addStarterThesisViews = async () => {
-    const todayIso = new Date().toISOString().slice(0, 10)
+    const todayIso = todayET()     // the trading day, not the day in London
     const starters = [
       { name: 'Active Theses', filter: [{ propertyId: 'builtin:thesis_status', op: 'eq', value: 'active' }] },
       {
@@ -3171,8 +3188,9 @@ export default function NotebookTab() {
             <div className={styles.menuSlot}>
               <button {...viewMenu.triggerProps} type="button" className={`btn btn-secondary btn-sm ${styles.toolBtn}`}
                 data-tour="view-switcher" onPointerEnter={preloadSavedViewsGroup} onFocus={preloadSavedViewsGroup}>
-                {/* the visible words ARE the name: "View: List" (a menu button, so a reader hears "menu") */}
-                View: {currentView.short}
+                {/* the words ARE the name: "View: List" (a menu button, so a reader hears "menu"). On a phone "View:" is
+                    read out but not drawn: with it, "Calendar" pushed ⋯ onto a line of its own. */}
+                <span><span className={styles.viewWord}>View:</span>{' '}{currentView.short}</span>
                 <UIcon name="chevronDown" {...TOOLBAR_ICON} />
               </button>
               {viewMenu.open && (
@@ -3201,10 +3219,10 @@ export default function NotebookTab() {
             <span className={styles.trashLabel}>Trash</span>
           ) : (
             // VIS-6 (live finding, 390 px): the touch tier's `select { font-size: 16px !important }` (tokens.css, it
-            // stops iOS zooming on focus) drew "Updated" far larger than Folders and View beside it. At <=1024 px the
-            // select stays 16 px but is a transparent layer over `.sortFace`, a face drawn with the SAME button classes
-            // as View. The select is still the control (its name, its keyboard, the native picker); the face is
-            // aria-hidden. Above 1024 px the face is not drawn and the select renders as before.
+            // stops iOS zooming on focus) drew "Updated" far larger than Folders and View beside it. The select is a
+            // transparent layer over `.sortFace`, a face drawn with the SAME button classes as View. The select is still
+            // the control (its name, its keyboard, the native picker); the face is aria-hidden. At every width: on a
+            // computer the bare select was the one outlined box in a row of soft buttons.
             <span className={styles.sortWrap} data-sort-wrap="">
             <span className={`btn btn-secondary btn-sm ${styles.toolBtn} ${styles.sortFace}`} aria-hidden="true" data-sort-face="">
               {SORT_OPTIONS.find((o) => o.value === sortField)?.[onPhone ? 'short' : 'label'] || 'Sort'}
@@ -3514,7 +3532,17 @@ export default function NotebookTab() {
               ⚰️ This comment used to justify the exclusion by saying the
               calendar was read-only. It was, for one commit.
             */}
-            {viewMode === 'timeline' && !isShelfView ? (
+            {/* An empty list of properties is not an answer until the read has landed: the board and the calendar said
+                "this notebook has none yet" over it, and a saved timeline laid out by a property fell back to its
+                default. Hold the view while it loads; if it failed, say that (the line above has "Try again"). */}
+            {!isShelfView && !propertyDefs?.length && (propertyDefsLoading || propertyDefsError)
+              && viewNeedsProperties(viewMode, activeView) ? (
+                propertyDefsLoading ? <ViewLoading label={viewMode} /> : (
+                  <div className={styles.empty} data-empty="properties-unread">
+                    <p>The {viewMode} needs your note properties, and they did not load.</p>
+                  </div>
+                )
+              ) : viewMode === 'timeline' && !isShelfView ? (
               /* ⛔ THE RESTORE BRANCH: keyed by the saved view, so opening one
                  remounts the timeline with THAT view's settings (a stale
                  instance would keep drawing the previous view's axis). */

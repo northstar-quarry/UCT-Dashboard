@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from typing import Literal, Optional
 import uuid
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, Depends, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from api.services import request_body_cap as body_cap
 from fastapi.responses import StreamingResponse, FileResponse
 from pydantic import BaseModel, EmailStr, StrictBool
@@ -37,6 +38,7 @@ from api.services import rollout_gate
 from api.services import workspace_doc_store
 from api.services import board_bound
 from api.services import save_timing
+from api.services import support_digest, support_notices
 from api.services.request_ip import client_ip
 from api.services.auth_service import (
     create_user,
@@ -97,6 +99,7 @@ from api.services.auth_service import (
     delete_saved_reply,
     get_feedback,
     mark_feedback_replied,
+    mark_feedback_read,
     set_faq_vote,
     clear_faq_vote,
     get_all_faq_vote_summaries,
@@ -710,6 +713,7 @@ SCREENER_FLAGS = {
     "SCREENER_SCAN_BOARD_ENABLED": False,     # enablement: the Screener as a customizable widget board (desktop)
     "SCREENER_LAYOUT_GALLERY_ENABLED": False,  # enablement: sharing scan-board layouts with the community
     "SCREENER_SCAN_BOARD_TABLET_ENABLED": False,  # enablement: the scan board on tablets (needs the board flag too)
+    "SCREENER_WORKSPACE_ENABLED": False,      # enablement: the Screener as a Charts-style workspace of boards
 }
 
 
@@ -897,6 +901,10 @@ def _access_payload(user: dict, plan: str) -> dict:
         },
         "paid_equiv": bool(is_paid_plan or trial_active),
         "billing": {"annual_available": annual_available(), "app_modes": _billing_app_modes()},
+        # Should the phone app show this account its first-run cards (lane R2, components/mobile/AppOnboarding.jsx)?
+        # Only a NEW member's account, once: never a returning member, the App Review demo account or a synthetic one.
+        # Here, so login, the second factor and signup carry it as /me does (AuthContext applies all four alike).
+        "onboarding": _onboarding_due(user),
         # ── S12 rollout cohorts (TERM-068 / RM-N11 rung zero) ───────────────
         # ⭐ THE ONE THING THE CLIENT COULD NOT KNOW. The cohort store has
         # shipped since 2026-09-12 and every gate over it was server-side, so a
@@ -1389,6 +1397,40 @@ def me(response: Response, user: dict = Depends(get_current_user)):
     }
 
 
+#: The phone app's first-run cards are offered to accounts created on or after this UTC day (the day they shipped), so
+#: a member who was already here is never stopped by them. ⛔ Moving it earlier offers them to existing members.
+ONBOARDING_SINCE = "2026-12-22"
+#: The member's own record that the cards were finished or skipped (written by the app through POST /preferences).
+ONBOARDING_PREF = "app_onboarding"
+
+
+def _onboarding_due(user: dict) -> bool:
+    """True only for a NEW member's account (created on or after ONBOARDING_SINCE) that has not finished or skipped the
+    cards, and never for the accounts session_guard exempts (the App Review demo account, `@uctintelligence.internal`).
+    False on any doubt: a failed read means no cards, never a member stopped at the door. One indexed read, and only
+    for a non-exempt account (/me is on the hot path)."""
+    if not _store_review_ok(user):   # the same exemption, decided in one place (it is False on any doubt too)
+        return False
+    try:
+        from api.services.auth_db import get_connection
+        conn = get_connection()
+        try:
+            row = conn.execute(
+                "SELECT u.created_at AS created_at, "
+                "(SELECT pref_value FROM user_preferences p WHERE p.user_id = u.id AND p.pref_key = ?) AS done "
+                "FROM users u WHERE u.id = ?",
+                (ONBOARDING_PREF, (user or {}).get("id")),
+            ).fetchone()
+        finally:
+            conn.close()
+        if not row or row["done"] or not row["created_at"]:
+            return False
+        # SQLite CURRENT_TIMESTAMP is 'YYYY-MM-DD HH:MM:SS' (UTC); an ISO value compares the same on its date part.
+        return str(row["created_at"])[:10] >= ONBOARDING_SINCE
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _store_review_ok(user: dict) -> bool:
     """False for the accounts session_guard exempts (APP_REVIEW_EMAIL and `@uctintelligence.internal`), and on any
     doubt: the guard is imported lazily (the auth read path never imports it, auth_db.py) and a failure means no ask."""
@@ -1812,6 +1854,14 @@ def smoke_login(request: Request, req: SmokeLoginRequest, response: Response):
 
 # ── Feedback endpoints ────────────────────────────────────────────────────────
 
+# What a member may send to support in one go (feedback, a new conversation, a reply). Over the limit is refused
+# with a sentence, never cut: a cut message reads to the member as sent in full.
+SUPPORT_SUBJECT_MAX = 200
+SUPPORT_MESSAGE_MAX = 5000
+_SUBJECT_TOO_LONG = "Subject must be 1-200 characters"
+_MESSAGE_TOO_LONG = "Message must be 1-5000 characters"
+
+
 class FeedbackRequest(BaseModel):
     message: str
     page: str = ""
@@ -1820,11 +1870,24 @@ class FeedbackRequest(BaseModel):
 
 
 @router.post("/feedback")
-def post_feedback(req: FeedbackRequest, user: dict = Depends(get_current_user)):
+@limiter.limit("10/hour")
+def post_feedback(request: Request, req: FeedbackRequest, user: dict = Depends(get_current_user)):
     """Authenticated: submit user feedback."""
-    if not req.message.strip():
+    message = req.message.strip()
+    if not message:
         raise HTTPException(400, "Message is required")
-    result = submit_feedback(user["id"], user["email"], req.page, req.message.strip()[:5000], req.rating, req.kind)
+    if len(message) > SUPPORT_MESSAGE_MAX:
+        raise HTTPException(400, _MESSAGE_TOO_LONG)
+    page = (req.page or "")[:300]
+    result = submit_feedback(user["id"], user["email"], page, message, req.rating, req.kind)
+
+    # The team hears about feedback when it arrives, not when someone next opens the inbox.
+    try:
+        from api.services.discord_notify import _send_webhook
+        _send_webhook(support_notices.feedback_embed(user.get("display_name"), req.kind, page, DASHBOARD_URL))
+    except Exception:
+        pass
+
     return result
 
 
@@ -2636,22 +2699,35 @@ class CreateTicketRequest(BaseModel):
     category: str = "general"
 
 
-@router.post("/tickets")
-def post_create_ticket(req: CreateTicketRequest, user: dict = Depends(get_current_user)):
-    """Create a new support ticket."""
-    if not req.subject.strip() or not req.message.strip():
-        raise HTTPException(400, "Subject and message are required")
-    result = create_ticket(user["id"], req.subject.strip(), req.message.strip(), req.category)
+# What the Support form adds to what the member typed (Support.jsx): "[URGENT] " in front of a subject marked
+# urgent, and a fenced diagnostics block after a new conversation's message. Neither counts against the member's
+# limit, or the form would be refused by its own server at a length it accepts.
+_URGENT_MARK = "[URGENT] "
+_DIAGNOSTICS_FENCE = "\n\n```diagnostics\n"
+_DIAGNOSTICS_MAX = 2000
 
-    # Discord notification
+
+@router.post("/tickets")
+@limiter.limit("10/hour")
+def post_create_ticket(request: Request, req: CreateTicketRequest, user: dict = Depends(get_current_user)):
+    """Create a new support ticket."""
+    subject, message = req.subject.strip(), req.message.strip()
+    if not subject or not message:
+        raise HTTPException(400, "Subject and message are required")
+    typed_subject = subject[len(_URGENT_MARK):] if subject.startswith(_URGENT_MARK) else subject
+    if len(typed_subject) > SUPPORT_SUBJECT_MAX:
+        raise HTTPException(400, _SUBJECT_TOO_LONG)
+    typed, _, diagnostics = message.partition(_DIAGNOSTICS_FENCE)
+    if len(typed) > SUPPORT_MESSAGE_MAX or len(diagnostics) > _DIAGNOSTICS_MAX:
+        raise HTTPException(400, _MESSAGE_TOO_LONG)
+    result = create_ticket(user["id"], subject, message, req.category)   # an unknown category is stored as 'general'
+
+    # Discord notification: a first name and a link into the console, never the member's email
+    # (support_notices says why).
     try:
         from api.services.discord_notify import _send_webhook
-        _send_webhook({
-            "title": "\U0001F3AB New Support Ticket",
-            "description": f"**{user['email']}** submitted: {req.subject.strip()}",
-            "fields": [{"name": "Category", "value": req.category, "inline": True}],
-            "color": 0xC9A84C,
-        })
+        _send_webhook(support_notices.new_ticket_embed(
+            user.get("display_name"), subject, result["category"], result["id"], DASHBOARD_URL))
     except Exception:
         pass
 
@@ -2717,27 +2793,33 @@ class TicketRatingRequest(BaseModel):
     comment: str = ""
 
 
+SUPPORT_RATING_COMMENT_MAX = 2000     # the rating form's own limit (Support.jsx)
+
+
 @router.post("/tickets/{ticket_id}/rating")
-def post_rate_my_ticket(ticket_id: str, req: TicketRatingRequest, user: dict = Depends(get_current_user)):
+@limiter.shared_limit("20/hour", scope="support-rating")
+def post_rate_my_ticket(request: Request, ticket_id: str, req: TicketRatingRequest, user: dict = Depends(get_current_user)):
     """How did we do? Only on a resolved conversation, only by its member. A rating can be changed."""
+    comment = (req.comment or "").strip()
+    if len(comment) > SUPPORT_RATING_COMMENT_MAX:
+        raise HTTPException(400, "Comment must be 2000 characters or fewer")
     thread = get_ticket_thread(ticket_id, user_id=user["id"])
     if not thread:
         raise HTTPException(404, "Ticket not found")
     if thread["ticket"]["status"] != "resolved":
         raise HTTPException(400, "Rate a conversation once it is resolved")
     try:
-        result = rate_ticket(ticket_id, req.rating, req.comment)
+        result = rate_ticket(ticket_id, req.rating, comment)
     except ValueError:
         raise HTTPException(400, "Rating must be 1, 2 or 3")
-    if req.rating == 1:   # a member unhappy with how we handled it: the team hears at once, not at the next review
+    # A member unhappy with how we handled it: the team hears at once, not at the next review. Once per thing said:
+    # sending the same "not good" again posts nothing, so the button cannot fill the channel.
+    said_before = (thread["ticket"].get("rating"), thread["ticket"].get("rating_comment") or "")
+    if req.rating == 1 and said_before != (1, comment):
         try:
             from api.services.discord_notify import _send_webhook
-            _send_webhook({
-                "title": "Support rated: not good",
-                "description": f"**{user['email']}** on: {thread['ticket']['subject']}"
-                               + (f"\n> {req.comment.strip()[:300]}" if req.comment.strip() else ""),
-                "color": 0xE8665A,
-            })
+            _send_webhook(support_notices.bad_rating_embed(
+                user.get("display_name"), thread["ticket"]["subject"], comment, ticket_id, DASHBOARD_URL))
         except Exception:
             pass
     return result
@@ -2747,11 +2829,16 @@ class TicketMessageRequest(BaseModel):
     message: str
 
 
+# ⛔ shared_limit, not limit: the limiter's default bucket is the caller's address AND the URL, so on a route with
+# an id in its path every conversation (and every message, for the screenshots) would get a bucket of its own.
 @router.post("/tickets/{ticket_id}/messages")
-def post_ticket_message(ticket_id: str, req: TicketMessageRequest, user: dict = Depends(get_current_user)):
+@limiter.shared_limit("60/hour", scope="support-messages")
+def post_ticket_message(request: Request, ticket_id: str, req: TicketMessageRequest, user: dict = Depends(get_current_user)):
     """Add a user message to a ticket thread."""
     if not req.message.strip():
         raise HTTPException(400, "Message is required")
+    if len(req.message.strip()) > SUPPORT_MESSAGE_MAX:
+        raise HTTPException(400, _MESSAGE_TOO_LONG)
     # Verify ownership
     thread = get_ticket_thread(ticket_id, user_id=user["id"])
     if not thread:
@@ -2770,12 +2857,9 @@ def post_ticket_message(ticket_id: str, req: TicketMessageRequest, user: dict = 
     # closes the gap for every subsequent reply.
     try:
         from api.services.discord_notify import _send_webhook
-        _send_webhook({
-            "title": "\U0001F501 Ticket Reopened" if reopened else "\U0001F4AC Ticket Reply",
-            "description": f"**{user['email']}** replied to: {thread['ticket']['subject']}",
-            "fields": [{"name": "Category", "value": thread["ticket"].get("category") or "general", "inline": True}],
-            "color": 0xC9A84C,
-        })
+        _send_webhook(support_notices.reply_embed(
+            user.get("display_name"), thread["ticket"]["subject"], thread["ticket"].get("category"), ticket_id,
+            DASHBOARD_URL, reopened=reopened))
     except Exception:
         pass
 
@@ -2836,7 +2920,9 @@ _TICKET_UPLOAD = body_cap.capped_upload("file", _ticket_cap, _ticket_sentence)
 
 
 @router.post("/tickets/{ticket_id}/messages/{message_id}/attachments")
+@limiter.shared_limit("60/hour", scope="support-attachments")
 async def upload_ticket_attachment(
+    request: Request,
     ticket_id: str,
     message_id: str,
     user: dict = Depends(get_current_user),
@@ -2845,12 +2931,15 @@ async def upload_ticket_attachment(
     """Attach an image to a ticket message. Owner-only."""
     from api.services import support_attachments as att
 
-    # Ownership + membership check: the message must belong to the ticket AND
-    # the ticket must belong to the caller.
-    thread = get_ticket_thread(ticket_id, user_id=user["id"])
+    # ⛔ This handler is async (the capped upload is read with await), so it runs ON the event loop: the
+    # database read and the image decode/encode below go to the threadpool, or one large screenshot holds up
+    # every other request while it is re-encoded.
+    # Ownership + membership check: the ticket must belong to the caller, and the message must be one the caller
+    # wrote in it (a member's picture never hangs under the team's reply).
+    thread = await run_in_threadpool(get_ticket_thread, ticket_id, user_id=user["id"])
     if not thread:
         raise HTTPException(404, "Ticket not found")
-    if not any(m["id"] == message_id for m in thread["messages"]):
+    if not any(m["id"] == message_id and m.get("sender_id") == user["id"] for m in thread["messages"]):
         raise HTTPException(404, "Message not found on this ticket")
 
     if file.content_type not in att.ALLOWED_TYPES:
@@ -2858,7 +2947,7 @@ async def upload_ticket_attachment(
 
     raw = await file.read()
     try:
-        row = att.save_attachment(user["id"], ticket_id, message_id, raw)
+        row = await run_in_threadpool(att.save_attachment, user["id"], ticket_id, message_id, raw)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -2891,10 +2980,11 @@ def serve_ticket_attachment(ticket_id: str, filename: str, user: dict = Depends(
     path = att.get_attachment_path(ticket_id, filename, user_id=None if is_admin else user["id"])
     if not path or not path.exists():
         raise HTTPException(404, "Attachment not found")
+    # no-store: a member's screenshot is not kept by the browser after they sign out on a shared machine.
     return FileResponse(
         str(path),
         media_type="image/webp",
-        headers={"Cache-Control": "private, max-age=86400"},
+        headers={"Cache-Control": "private, no-store"},
     )
 
 
@@ -3323,6 +3413,38 @@ def admin_delete_saved_reply(reply_id: str, user: dict = Depends(get_current_use
     return {"ok": True}
 
 
+# ── What is waiting on us: the morning digest, on demand (api/services/support_digest.py) ──
+
+@router.get("/admin/support/digest")
+def admin_support_digest(user: dict = Depends(get_current_user)):
+    """Admin-only: what is waiting on a reply right now, built live (what the 08:00 ET digest would say)."""
+    _require_admin(user)
+    return support_digest.build_digest()
+
+
+@router.post("/admin/support/digest/send")
+def admin_send_support_digest(user: dict = Depends(get_current_user)):
+    """Admin-only: send the digest now, to Discord and to every admin's phone. A person asked, so it goes out
+    whatever the once-a-day claim and SUPPORT_DIGEST_POST say. `discord` and `pushed` say where it went."""
+    _require_admin(user)
+    result = support_digest.send_digest_now()
+    log_activity(user["id"], "support_digest_sent", details=f"discord={result['discord']}, pushed={result['pushed']}")
+    return result
+
+
+# ── Feedback that needs no reply: read, and put aside ──
+
+@router.post("/admin/feedback/{feedback_id}/read")
+def admin_mark_feedback_read(feedback_id: str, user: dict = Depends(get_current_user)):
+    """Admin-only: this feedback was read and needs no reply (a thank-you, a note). It leaves the "New" list and the
+    morning digest, so the count of new feedback can reach zero without a reply to every one. It can still be
+    answered later."""
+    _require_admin(user)
+    if not mark_feedback_read(feedback_id):
+        raise HTTPException(404, "Feedback not found")
+    return {"ok": True}
+
+
 # ── Reply to feedback: a reply opens a conversation in the member's Support page ──
 
 _FEEDBACK_CATEGORY = {"bug": "bug", "idea": "feature", "praise": "other", "other": "other"}
@@ -3490,6 +3612,9 @@ _PREFERENCE_KEYS = {
     "chart_templates": _PREF_OPAQUE,
     "charts_active_template": _PREF_OPAQUE,
     "charts_layout_dock": _PREF_OPAQUE,
+    # The chart(s) the member chose as their main chart, newest first (ownChartSettings.js), written by the chart menu's
+    # "Use as my main chart". Added in the same commit as its writer (2026-12-22): an unlisted key answers 400.
+    "charts_default_chart_widget": _PREF_OPAQUE,
     "charts_density": _PREF_OPAQUE,
     "charts_merged": _PREF_OPAQUE,
     "charts_theme": _PREF_OPAQUE,
@@ -3542,10 +3667,13 @@ _PREFERENCE_KEYS = {
     # same commit as its writer, because an unlisted key answers 400 and the list would
     # reopen on every visit (the wave-8 `notebook_tour` defect recorded just below).
     "notebook_getting_started": _PREF_OPAQUE,
+    # Lane R2: the phone app's first-run cards, finished or skipped ("done"; components/mobile/AppOnboarding.jsx).
+    # /me's `onboarding` reads it (ONBOARDING_PREF above), so a write here ends the offer on every device.
+    "app_onboarding": _PREF_OPAQUE,
     # S13 (audit 2026-11-05): the one-time Notebook tips a member has seen, {v, seen: [ids]} (lib/notebookTips.js).
     # Tier 2 fix round 1 (review minors 5 and 7): a real schema (known ids only, bounded), MERGED on write.
     "notebook_tips": "notebook_tips",
-    # Notebook P1: the Research Type -> Kind of note offer's answer ("dismissed").
+    # Notebook P1: the Research type -> Kind of note offer's answer ("dismissed").
     "notebook_kind_mapping": _PREF_OPAQUE,
     # ⚰️ notebook_landing left 2026-11-24: nothing has written or read it since Notebook simplify Task 5 (2026-11-11).
     # Notebook P2a: Log Trade's pre-entry checklist opt-in ('off' / 'on' / 'on-warn'), written by
@@ -3582,6 +3710,9 @@ _PREFERENCE_KEYS = {
     # `test_every_key_the_client_writes_is_still_accepted` the moment its own
     # red (a prose match in a test file) was cleared — the rail was right and
     # nobody could read it. Run that rail before landing any `setPref(` call.
+    # The charts on a member's Journal boards: {board widget id: {opts, sym}} (`board/chartPrefs.js`, written by
+    # `JournalChart.jsx` through setPrefMerged). Added in the same change as its writer, so a save never answers 400.
+    "journal_chart_widgets": _PREF_OPAQUE,
     "screener_chart_widget": _PREF_OPAQUE,   # the screener's /charts Chart widget (screenerChartPrefs.js)
     "screener_column_presets": _PREF_OPAQUE,
     "screener_favorite_screens": _PREF_OPAQUE,
@@ -3591,6 +3722,10 @@ _PREFERENCE_KEYS = {
     # read-modify-write through `setPrefMerged`). Ids only, at most three controls on five
     # screens. Added in the same commit as its writer, so a choice never answers 400.
     "screener_rs_controls": _PREF_OPAQUE,
+    # Lane RC (2026-12-23): the member's recent search picks, so they follow the member to every device
+    # (`app/src/lib/searchRecentsSync.js`, shown by the command palette and the phone chart's symbol sheet).
+    # Named schema: a JSON list of at most 20 distinct safe symbols, newest first (`_validate_search_recents`).
+    "search_recents": "search_recents",
     # RS screens (unit U5): "1" once the member dismissed the first-visit line above an RS
     # screen's list (`focus/rsScreens.js` RS_NOTE_PREF). Added in the same commit as its writer.
     "screener_rs_note_seen": _PREF_OPAQUE,
@@ -3600,6 +3735,13 @@ _PREFERENCE_KEYS = {
     # the same change as its writer, so a saved layout never answers 400.
     "screener_scan_board": _PREF_OPAQUE,
     "screener_scan_board_tablet": _PREF_OPAQUE,
+    # The Screener workspace (2026-12-22, SCREENER_WORKSPACE_ENABLED): a member's boards (which widgets,
+    # where, with what screens and settings), written by screener/workspace/useScreenerWorkspace.js; a
+    # tablet and a phone keep their own. Named schema: the SHAPE and the sizes are checked
+    # (`_validate_screener_workspace`), never the widget types or what their options mean.
+    "screener_workspace": "screener_workspace",
+    "screener_workspace_tablet": "screener_workspace",
+    "screener_workspace_phone": "screener_workspace",
     # Written server-side by `ticker_tag_service.set_shared_tag_colors`, not
     # through this endpoint — listed so a client that ever writes it directly
     # is not refused for a key the product already owns.
@@ -3646,6 +3788,11 @@ _PREFERENCE_KEYS = {
     "theme_tracker_settings": _PREF_OPAQUE,
     "today_layout": _PREF_OPAQUE,  # iOS app program 2026-12-19: Today's widget order + hidden set (pages/today/todayLayout.js)
     "tracings_doc": _PREF_OPAQUE,
+    # Top-tier audit round 2, Lane A (2026-12-22): the member's up/down colours, a colour-blind option
+    # (`app/src/lib/displayPrefs.js` UPDOWN_PALETTES, Settings > Appearance). Closed value: one of the palette ids.
+    "updown_colors": "updown_colors",
+    # Lane A (2026-12-22): privacy mode, hide the member's own money on screen (`app/src/lib/privacyMode.js`).
+    "privacy_mode": "privacy_mode",
     "volume_scan_lists": _PREF_OPAQUE,
     # TERM-021 read-new: the Charts board's Watchlist column layout, folded into the versioned
     # workspace document (`localStorage['uct.watchlist.cols']` stays the widget's own copy). The
@@ -3759,7 +3906,9 @@ def _validate_joystick_hub(raw: str) -> None:
 #   • Only NEW writes are checked; a value already stored is never touched or re-validated.
 #   • LEGACY values that Settings once offered are still accepted (an old preferences backup
 #     restores them; Layout.jsx renders them as the default theme).
-_APP_THEME_BASE = ("dark", "oled", "light")
+#: AppThemePicker.jsx's base cards. "auto" = System (follows the device: Light or OLED Black; 0c7ea9f332,
+#: 2026-12-22): a NEW value, never the retired "system" below, which keeps resolving as before.
+_APP_THEME_BASE = ("dark", "oled", "light", "auto")
 #: `app/src/styles/appThemes.js` APP_THEMES ids, stored as "uct:<id>".
 _APP_THEME_CATALOG = ("slate", "graphite", "carbon", "navy", "forest", "espresso", "plum", "nord",
                       "gunmetal", "bordeaux", "storm", "umber", "paper", "cream", "coolgray",
@@ -3785,6 +3934,9 @@ _CLOSED_VALUES = {
     "default_chart_tf": frozenset(_CHART_TF_CODES),
     "alert_sound": frozenset(("on", "off")),
     "alert_sound_type": frozenset(_ALERT_SOUNDS),
+    # the ids in `app/src/lib/displayPrefs.js` UPDOWN_PALETTES (re-derived by tests/test_preference_value_validation.py)
+    "updown_colors": frozenset(("green-red", "blue-orange", "red-green")),
+    "privacy_mode": frozenset(("on", "off")),
 }
 
 
@@ -3938,6 +4090,51 @@ def _validate_journal_boards(raw) -> None:
         raise HTTPException(status_code=400, detail=board_prefs.REFUSAL)
 
 
+# ── screener_workspace (Screener workspace) ───────────────────────────────────────
+# The rule and its ceilings live in `api/services/screener/workspace_prefs.py`; this is the door.
+def _validate_screener_workspace(raw) -> None:
+    """Raise HTTPException(400), with the one sentence, unless `raw` is a workspace the client could
+    have saved (`workspace_prefs.check`)."""
+    from api.services.screener import workspace_prefs
+
+    try:
+        workspace_prefs.check(raw)
+    except workspace_prefs.WorkspaceRefused:
+        raise HTTPException(status_code=400, detail=workspace_prefs.REFUSAL)
+
+
+# ── search_recents (Lane RC, recents that follow the member) ─────────────────────
+# The client's rule, pinned equal to `app/src/lib/searchRecentsSync.js` (SEARCH_RECENTS_MAX, SEARCH_RECENT_SYMBOL)
+# by `tests/test_search_recents_pref.py`, which READS the JS constants: a list the client keeps is never a 400,
+# and a crafted value cannot grow the member's preferences without bound or carry anything but symbols.
+_SEARCH_RECENTS_MAX = 20
+_SEARCH_RECENTS_MAX_BYTES = 1024
+_SEARCH_RECENT_SYMBOL = re.compile(r"^[A-Z0-9^][A-Z0-9.\-^=:/_!]{0,23}$")
+_SEARCH_RECENTS_REFUSAL = "Those recent searches could not be saved."
+
+
+def _validate_search_recents(raw) -> None:
+    """Raise HTTPException(400) unless `raw` is "" (cleared) or a JSON list of at most _SEARCH_RECENTS_MAX
+    distinct symbols, each matching _SEARCH_RECENT_SYMBOL, in at most _SEARCH_RECENTS_MAX_BYTES."""
+    if raw == "" or raw is None:
+        return
+    if not isinstance(raw, str) or len(raw.encode("utf-8")) > _SEARCH_RECENTS_MAX_BYTES:
+        raise HTTPException(status_code=400, detail=_SEARCH_RECENTS_REFUSAL + " The list is too large.")
+    try:
+        items = json.loads(raw)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail=_SEARCH_RECENTS_REFUSAL + " It must be a list.")
+    if not isinstance(items, list):
+        raise HTTPException(status_code=400, detail=_SEARCH_RECENTS_REFUSAL + " It must be a list.")
+    if len(items) > _SEARCH_RECENTS_MAX:
+        raise HTTPException(status_code=400, detail=_SEARCH_RECENTS_REFUSAL + f" At most {_SEARCH_RECENTS_MAX} symbols.")
+    for s in items:
+        if not isinstance(s, str) or not _SEARCH_RECENT_SYMBOL.fullmatch(s):
+            raise HTTPException(status_code=400, detail=_SEARCH_RECENTS_REFUSAL + " Each entry must be a symbol.")
+    if len(set(items)) != len(items):
+        raise HTTPException(status_code=400, detail=_SEARCH_RECENTS_REFUSAL + " A symbol is listed twice.")
+
+
 # P5 (R-P5-5): the starter-pack offer's seen state. Exactly the two shapes the offer writes:
 #   {"v": 1, "state": "installed", "pack": <a starter_packs.PACKS key>, "at": <ISO time>}
 #   {"v": 1, "state": "dismissed", "at": <ISO time>}
@@ -4055,6 +4252,10 @@ def _validate_preference(key: str, value: str) -> None:
         _validate_page_layout(value)
     elif schema == "journal_boards":
         _validate_journal_boards(value)
+    elif schema == "screener_workspace":
+        _validate_screener_workspace(value)
+    elif schema == "search_recents":
+        _validate_search_recents(value)
     elif schema == "notebook_starter_pack":
         _validate_starter_pack(value)
     elif schema == "notebook_tips":

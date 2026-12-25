@@ -65,6 +65,8 @@ describe('B1 — paints graded against the captures that record them', () => {
     // paint to replay (folded to `na` or withheld), so there was nothing to warm.
     'artemis-oscillator-pro-spy-1d-2026-10-03.json': ['supply warm vw-object-gc-b-spy-1d-2026-09-28.json 6677 notReplayed', 'plot_32 naBoth 1800/1800 painted=0'],
     'atr-stepped-pdf-ma-loxx-rddt-1d-2026-10-03.json': ['refused pine:block'],
+    // (its colour is a choice between calls that keep a past: the bar-by-bar lane's, `engine149.vendor.test.js`)
+    'hist-check-287-crcl-1d-2026-12-23.json': ['refused pine:colour-value'],
     // plot_8 / plot_11 are the OBV bar colour (`obvOnOff and ta.obv > obvEMA ? … : na`).
     // ⭐ W1 (2026-11-02): `ta.obv` is served on a pane (its published `cum` body), so the
     // door CARRIES these paints instead of folding them to `na`, and at the default
@@ -141,15 +143,16 @@ describe('B1 — paints graded against the captures that record them', () => {
     'advanced-custom-multi-ma-signals-emasmavwmavwap-spy-1d-2026-11-15.json': ['supply bar0 warmup=0', 'plot_22 agree 8507/8507 painted=8507'],   // E105 (2026-11-28): its request of minutes no longer refuses the door (the per-chart minute read); its paints agree on every bar.
     'atr-god-strategy-by-tradesmart-rddt-1d-2026-11-15.json': ['refused pine:block'],
     'atr-god-strategy-by-tradesmart-spy-1d-2026-11-15.json': ['refused pine:block'],
-    // U15 (2026-11-15): these five import a version on the deny list (fontilab/11,
-    // loxxexpandedsourcetypes/4). With the registry empty the door named them `pine:module`;
+    // U15 (2026-11-15): this one imports a version on the deny list (fontilab/11).
+    // (loxxexpandedsourcetypes/4 left the list on 2026-12-23: its four importers here name `pine:module` again.) With the registry empty the door named it `pine:module`;
     // it now names the deny list, which answers before the store is asked. Nothing was drawn
     // before and nothing is drawn now.
     'atr-trend-bands-misu-rddt-1d-2026-11-15.json': ['refused pine:library-denied'],
     'bolingger-bands-inside-bar-boxes-rddt-1d-2026-11-14.json': ['refused pine:reassign'],
     'bollinger-band-width-percentile-rddt-1d-2026-11-14.json': ['refused pine:collection'],
-    'camarilla-rddt-1d-2026-11-14.json': ['refused pine:window'],
-    'camarilla-spy-1d-2026-11-14.json': ['refused pine:window'],
+    // ⭐ ENGINE 135 draws both (`pine:window` until then: its lengths come from an input chosen with `?:`)
+    'camarilla-rddt-1d-2026-11-14.json': ['supply bar0 warmup=0', 'plot_31 withheld', 'plot_43 withheld'],
+    'camarilla-spy-1d-2026-11-14.json': ['supply bar0 warmup=0', 'plot_31 withheld', 'plot_43 withheld'],
     'cvd-cumulative-volume-delta-candles-rddt-1d-2026-11-15.json': ['refused pine:module'],
     'cvd-cumulative-volume-delta-candles-spy-1d-2026-11-15.json': ['refused pine:module'],
     'cvd-cumulative-volume-delta-chart-rddt-1d-2026-11-15.json': ['refused pine:module'],
@@ -158,8 +161,8 @@ describe('B1 — paints graded against the captures that record them', () => {
     'delta-imbalance-map-joat-spy-1d-2026-11-15.json': ['refused pine:reassign'],
     'delta-volume-candles-lucf-rddt-1d-2026-11-15.json': ['refused pine:module'],
     'delta-volume-candles-lucf-spy-1d-2026-11-15.json': ['refused pine:module'],
-    'deviation-scaled-moving-average-w-dsl-loxx-rddt-1d-2026-11-15.json': ['refused pine:library-denied'],
-    'deviation-scaled-moving-average-w-dsl-loxx-spy-1d-2026-11-15.json': ['refused pine:library-denied'],
+    'deviation-scaled-moving-average-w-dsl-loxx-rddt-1d-2026-11-15.json': ['refused pine:module'],
+    'deviation-scaled-moving-average-w-dsl-loxx-spy-1d-2026-11-15.json': ['refused pine:module'],
     'ema-92150-vwap-macd-rsi-pro-v6-rddt-1d-2026-11-14.json': ['refused pine:state'],
     'fx-market-sessions-rddt-1d-2026-11-15.json': ['refused pine:module'],
     'heikin-ashi-true-strength-index-and-optimized-trend-tracker-erebor-rddt-1d-2026-11-14.json': ['refused pine:cycle'],
@@ -201,8 +204,8 @@ describe('B1 — paints graded against the captures that record them', () => {
     'smoothed-gaussian-trend-filter-algoalpha-spy-1d-2026-11-15.json': ['refused pine:state'],
     'smt-divergence-ict-killzones-rddt-1d-2026-11-15.json': ['refused pine:reassign'],
     'smt-divergence-ict-killzones-spy-1d-2026-11-15.json': ['refused pine:reassign'],
-    'std-filtered-adaptive-exponential-hull-moving-average-loxx-rddt-1d-2026-11-15.json': ['refused pine:library-denied'],
-    'std-filtered-adaptive-exponential-hull-moving-average-loxx-spy-1d-2026-11-15.json': ['refused pine:library-denied'],
+    'std-filtered-adaptive-exponential-hull-moving-average-loxx-rddt-1d-2026-11-15.json': ['refused pine:module'],
+    'std-filtered-adaptive-exponential-hull-moving-average-loxx-spy-1d-2026-11-15.json': ['refused pine:module'],
     'supertrend-relative-volume-kernel-optimized-flux-charts-rddt-1d-2026-11-15.json': ['refused pine:module'],
     'trailing-take-profit-trailing-stop-loss-rddt-1d-2026-11-15.json': ['refused pine:module'],
     'visualizing-displacement-tfo-rddt-1d-2026-11-14.json': ['refused member door refused: this script declares nothing a chart can draw'],
@@ -258,6 +261,16 @@ describe('B1 — paints graded against the captures that record them', () => {
     // 2026-11-26 (#2848, Q-CANDLE-B): the paints of the captures that PR adds, generated by the rail's own code (B1_PRINT).
     'kernel-channel-backquant-regime-rddt-1d-2026-11-26.json': ['refused pine:block'],
     'kernel-channel-backquant-regime-spy-1d-2026-11-26.json': ['refused pine:block'],
+    // 2026-12-23 (engine 144, the colour readings): each prints its colours as numbers, which only the run does; their paints are compared
+    // on every bar in `runtime/__tests__/colourReadings.test.js`
+    'hist-check-101-rddt-1d-2026-12-23.json': ['refused pine:undefined'],
+    'hist-check-102-rddt-1d-2026-12-23.json': ['refused pine:colour-value'],
+    'hist-check-103-rddt-1d-2026-12-23.json': ['refused pine:colour-value'],
+    'hist-check-104-rddt-1d-2026-12-23.json': ['refused pine:colour-value'],
+    'hist-check-105-rddt-1d-2026-12-23.json': ['refused pine:colour-value'],
+    // 2026-12-23 (engine 145, the evidence for maps and `varip`): the run draws both, the fast engine neither
+    'inside-barscandles-codecraftedtrading-4ff943-rddt-1d-2026-12-23.json': ['refused pine:no-output'],
+    'opening-auction-ledger-joat-6fa75b-rddt-1d-2026-12-23.json': ['refused pine:state'],
   }
   const supplyLine = (s) => (s.kind === 'warm'
     ? (s.replayed ? `supply warm ${s.file} ${s.bars} listing=${s.historyFromListing ? 'on' : 'off'}`

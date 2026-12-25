@@ -1,7 +1,7 @@
 // app/src/components/chart/engine/runtime/__tests__/w4TextFns.test.js
 //
 // W4-T11 -- `str.substring`, `str.replace`, `str.tonumber`, `str.pos` and
-// `str.format_time` (New York) over RUNTIME text. Every fixture MUTATES (see
+// `str.format_time` over RUNTIME text. Every fixture MUTATES (see
 // `strBuiltins.test.js`: a pure text subtree is handed to the columnar lane first),
 // every assertion EXECUTES, and the sentinel initial value fails every assertion.
 import { describe, it, expect } from 'vitest'
@@ -132,19 +132,19 @@ describe('str.format_time: New York, literal pattern', () => {
     expect(built.ok).toBe(false)
     expect(built.refusal.message).toMatch(/str\.format_time/)
   })
-  it('another zone is refused by name', () => {
-    expect(refusalOf(cond('"x"', 'str.format_time(1710072000000, "HH:mm", "UTC") == "12:00"')).message)
-      .toMatch(/str\.format_time/)
+  it('another zone, and the letters of a name (`dateText.test.js` holds every letter to TradingView)', () => {
+    expect(run(cond('"x"', 'str.format_time(1710072000000, "HH:mm", "UTC") == "12:00"'))).toEqual(fill(1))
+    expect(run(cond('"x"', 'str.format_time(1710072000000, "EEE") == "Sun"'))).toEqual(fill(1))
   })
-  it('a pattern letter this lane does not print is refused by name', () => {
-    expect(refusalOf(cond('"x"', 'str.format_time(1710072000000, "EEE") == "Sat"')).message)
+  it('a pattern letter TradingView stops on is refused by name', () => {
+    expect(refusalOf(cond('"x"', 'str.format_time(1710072000000, "x") == "Sat"')).message)
       .toMatch(/str\.format_time/)
   })
 })
 
 describe('CONTROL: unserved str.* still refuses by name', () => {
-  it('str.match', () => {
-    expect(refusalOf(cond('"abcd"', 'str.match(s, "b+") == "b"')).message).toMatch(/str\.match/)
+  it('str.format_time with a pattern that is a number', () => {
+    expect(refusalOf(cond('"abcd"', 'str.format_time(time, 4) == "b"')).message).toMatch(/str\.format_time/)
   })
 })
 

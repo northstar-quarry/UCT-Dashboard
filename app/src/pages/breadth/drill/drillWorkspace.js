@@ -78,14 +78,15 @@ function inertWorkspaceMembers() {
     replayWarmIntraday: false,
 
     // The chart's right-click "Add widget ▸" submenu floats a NEW widget onto
-    // the board. The drill's board is exactly two widgets by construction.
-    floatNewWidget: () => {},
+    // the board. The drill's board is exactly two widgets by construction, so
+    // the row is absent (null ⇒ ChartWidget offers none).
+    floatNewWidget: null,
 
     // "Apply theme to all charts / all widgets" walks the saved layout. The
     // drill's two widgets carry their own opts in breadth_drill_board and are
-    // not part of charts_workspace_layout.
-    applyThemeToAllCharts: () => {},
-    applyThemeToAllWidgets: () => {},
+    // not part of charts_workspace_layout (null ⇒ the themes window offers "This chart" only).
+    applyThemeToAllCharts: null,
+    applyThemeToAllWidgets: null,
 
     // The chart legend's "compare" door opens the /charts Compare Symbols panel,
     // which the drill does not mount — so the door must not be offered here.
@@ -99,6 +100,9 @@ function inertWorkspaceMembers() {
     // door is absent (null ⇒ no "Match the chart" controls offered).
     matchChart: null,
     setMatchChart: null,
+    // "Use as my main chart" is a /charts board choice; this board only follows it (null: no mark, no menu row).
+    mainChartKey: null,
+    chooseMainChart: null,
   }
 }
 

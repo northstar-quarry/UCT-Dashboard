@@ -49,7 +49,7 @@
 .symbol {
   font-size: 14px;
   font-weight: 600;
-  color: var(--ut-gold);
+  color: var(--text-bright);
 }
 .label {
   font-size: 12px;
@@ -91,7 +91,7 @@
 .error {
   margin: 0;
   font-size: 13px;
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 .turns {
   list-style: none;
@@ -122,8 +122,6 @@
 .turnNo {
   font-size: 11px;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.2px;
 }
 .speaker {
   font-size: 12.5px;
@@ -167,14 +165,15 @@
   white-space: nowrap;
 }
 .action:hover:not(:disabled) {
-  border-color: rgba(220, 187, 94, 0.5);
+  border-color: var(--border-accent);
 }
 .action:disabled {
   opacity: 0.6;
   cursor: default;
 }
 .primary {
-  border-color: rgba(220, 187, 94, 0.45);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 .done {
   display: flex;

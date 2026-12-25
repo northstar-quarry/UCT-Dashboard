@@ -14,7 +14,7 @@ import { useJ2Recents } from '../../hooks/useJ2Notes'
  * ⛔ THE SHORTCUT, AND WHY THIS ONE (Slice 2b §11 — audited before chosen; the
  * full audit is in docs/notebook/wave-l-capture-shortcut-audit.md):
  *   Cmd/Ctrl+K          — already the command palette
- *   Cmd/Ctrl+Shift+V/T  — already push-to-talk and read-aloud, both global
+ *   Cmd/Ctrl+Shift+V/X  — already push-to-talk and Train Me, both global
  *   Cmd/Ctrl+Shift+C/M  — browser devtools inspector / device toolbar
  *   Cmd/Ctrl+Shift+B/O  — bookmarks bar / bookmark manager
  *   Cmd/Ctrl+Shift+N    — incognito window

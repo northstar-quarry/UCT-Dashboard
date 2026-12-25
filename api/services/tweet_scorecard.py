@@ -86,10 +86,14 @@ def _headlines(since: int) -> list[dict]:
     return [{"text": t, "at": ms / 1000} for t, ms in rows]
 
 
+MAX_DAYS = 30                                # the live site keeps posts this long (TWEET_RETENTION_DAYS)
+
+
 def scorecard(days: int = 7) -> dict:
-    """Over the last `days` (stored posts expire after seven)."""
+    """Over the last `days`, up to MAX_DAYS."""
     from api.services import tweet_store
-    since = int(time.time()) - max(1, min(int(days), 7)) * 86400
+    days = max(1, min(int(days), MAX_DAYS))
+    since = int(time.time()) - days * 86400
     with contextlib.closing(tweet_store._connect()) as c:
         rows = c.execute(
             "SELECT t.author_handle, t.text, t.created_at, t.like_count + 2 * t.retweet_count, "

@@ -14,7 +14,7 @@
 import { PieceError, T_UNIT, encodeSymbol } from './piece'
 import { sharedLakeDecoder } from './decoder'
 import { createLakeLane } from './lane'
-import { adjustColumns, cleanSplitTable, etMidnightEpoch } from './adjust'
+import { adjustColumns, cleanSplitTable, etMidnightEpoch, rolledVolumes, rollSpans, ROLLED_SPAN, ROLL_BASE } from './adjust'
 
 // (the lake's paths, index URL and switch: ./lakeIndex.js, a leaf the page's boot imports too; re-exported here)
 export { HIST_BASE, lakeSymbol } from './lakeIndex'
@@ -306,16 +306,35 @@ export function createHistorySource(o = {}) {
       if (!index) return null
       const want = periodsFor(index, series, { from, to })
       if (!want.length) return index.series[series] ? emptyResult(symbol, series) : null
+      const splits = raw ? [] : cleanSplitTable(index.splits)
+      // a split-adjusted 30 / 60 / 60e bar takes bars-api's volume, the sum of its 15m bars' adjusted whole shares
+      // (adjust.js rolledVolumes): the 15m pieces under the bars a split moves are read beside the series' own
+      const baseWant = rollBaseEntries(index, series, want, splits)
+      const jobs = [...want.map((e) => [series, e]), ...baseWant.map((e) => [ROLL_BASE, e])]
       let parts
       try {
-        parts = await mapLimit(want, maxParallel, (e) => loadPiece(symbol, series, e, signal, wait, { wanted, rank, group }))
+        parts = await mapLimit(jobs, maxParallel, ([s, e]) => {
+          const p = loadPiece(symbol, s, e, signal, wait, { wanted, rank, group })
+          // a 15m piece that cannot be read leaves the bars their old volume, never fails the load
+          return s === series ? p : p.catch((err) => {
+            if (signal?.aborted) throw err
+            // (review of #6030 F4) an out-of-date 15m entry: the next load reads a fresh index, this one keeps the old rule
+            if (err instanceof HistoryError && err.stale) refreshIndex(symbol)
+            return null
+          })
+        })
       } catch (err) {
         if (err instanceof HistoryError && err.stale && attempt === 0) { refreshIndex(symbol); continue }
         throw err
       }
-      const out = join(parts)
-      const splits = raw ? [] : cleanSplitTable(index.splits)
+      const out = join(parts.slice(0, want.length))
+      const baseParts = parts.slice(want.length)
+      let rolled = null
+      if (baseParts.length && baseParts.every(Boolean)) {
+        try { rolled = rolledVolumes(out, join(baseParts), splits, series) } catch { rolled = null }
+      }
       if (splits.length) adjustColumns(out, splits)
+      if (rolled) for (let i = 0; i < rolled.length; i++) if (!Number.isNaN(rolled[i])) out.v[i] = rolled[i]
       // `rawFrom` (2026-12-22, R5 of one intraday truth): bars from the newest split's ET midnight on are on the raw basis
       // (factor 1), the ones before it split-adjusted; barStore/historyFeed.js lakeBar rounds only the raw ones half-up
       const rawFrom = splits.length ? etMidnightEpoch(splits[splits.length - 1][0]) : null
@@ -358,6 +377,28 @@ export function createHistorySource(o = {}) {
   }
 
   return { loadIndex, refreshIndex, loadBars, warmPieces, warmEdge, raise: () => lane.raise() }
+}
+
+/** The 15m entries a split-adjusted read of `series` needs for its volume (adjust.js rolledVolumes): those under the
+ *  bars of `entries` (the series' own index entries, any order) that lie in a span where the two volume rules can differ
+ *  (adjust.js rollSpans: f not a whole number, or a fractional-volume day). None for a series bars-api does not roll up
+ *  from 15m, a symbol without splits, or bars where the old rule's number is already bars-api's. Oldest first. */
+function rollBaseEntries(index, series, entries, splits) {
+  const span = ROLLED_SPAN[series]
+  if (!span || !splits.length || !entries || !entries.length) return []
+  const spans = rollSpans(splits)
+  if (!spans.length) return []
+  const hit = (lo, hi) => spans.some(([a, b]) => lo < b && hi >= a)     // [lo, hi] inclusive meets [a, b)
+  const own = entries.filter((e) => e && Number.isFinite(e.first) && Number.isFinite(e.last) && hit(e.first, e.last))
+  if (!own.length) return []
+  return periodsFor(index, ROLL_BASE).filter((b) => hit(b.first, b.last) && own.some((e) => b.first <= e.last + span && b.last >= e.first))
+}
+
+/** ⚡ (review of #6030 F2) The 15m entries a load of `series` over `entries` will read beside them (rollBaseEntries, with
+ *  the index's own split table): what a warm of those entries must warm too, so a first paint never waits on a cold 15m
+ *  piece. [] for a series, symbol or span that reads none. */
+export function rollBaseFor(index, series, entries) {
+  return index ? rollBaseEntries(index, series, entries, cleanSplitTable(index.splits)) : []
 }
 
 function emptyResult(symbol, series) {

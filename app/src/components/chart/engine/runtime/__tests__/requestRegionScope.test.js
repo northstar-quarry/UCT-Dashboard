@@ -41,9 +41,10 @@ function weekdays(n, from = '2019-01-07') {
   }
   return out
 }
+// (three bars in seven close down: a zigzag that waits for a turn draws nothing over bars that only go up)
 const priced = (times, base, k = 1) => times.map((t, i) => {
   const c = base + k * (Math.sin(i / 11) * 6 + Math.cos(i / 29) * 3 + i * 0.01)
-  return { t, o: c - 0.4 * k, h: c + 1.1 * k + (i % 5) * 0.01, l: c - 1.2 * k, c, v: 1e6 + (i % 13) * 1000 }
+  return { t, o: c + (i % 7 < 3 ? 0.4 : -0.4) * k, h: c + 1.1 * k + (i % 5) * 0.01, l: c - 1.2 * k, c, v: 1e6 + (i % 13) * 1000 }
 })
 function intradayTimes(step, n) {
   const out = []
@@ -169,8 +170,8 @@ describe('the scoped sub-run equals the whole one, region by region, over the in
               || scoped.requested.join() !== whole.requested.join()) {
               diffs.push(`${key} @${tf} region ${site.entry} over ${name}`)
             }
-            // a real read, not two blanks agreeing
-            if (!whole.stop) expect(whole.finite, `${key} @${tf} over ${name}: draws`).toBeGreaterThan(0)
+            // a real read, not two blanks agreeing (a region that asks a bar's state or its clock may be blank here: this run is handed no supply)
+            if (!whole.stop && !(site.target && (site.target.barState || site.target.moments))) expect(whole.finite, `${key} @${tf} over ${name}: draws`).toBeGreaterThan(0)
           }
         }
       }

@@ -1,5 +1,5 @@
 /**
- * BrokerAccountHero — broker-app-style summary at the top of Open Positions.
+ * BrokerAccountHero — broker-app-style summary at the top of Open positions.
  * Dominant account value + Today / period P&L + an INTERACTIVE equity curve
  * (Robinhood-style: drag/hover to scrub — the headline value, change, and date
  * follow your finger to that point in time) + a secondary balances strip.
@@ -17,6 +17,7 @@ import useJ2BrokerPerformance from '../hooks/useJ2BrokerPerformance'
 import useIntradayEquityCurve from '../hooks/useIntradayEquityCurve'
 import useAnimatedNumber from '../../../hooks/useAnimatedNumber'
 import { SkeletonBlock, SkeletonLine } from '../../../components/Skeleton'
+import PrivacyToggle from '../../../components/a11y/PrivacyToggle'
 import styles from './BrokerAccountHero.module.css'
 
 // Robinhood range tabs. 1D is an intraday reconstruction (bars); the rest come
@@ -263,13 +264,15 @@ export default function BrokerAccountHero({
       <header className={styles.top}>
         <div className={styles.valueBlock}>
           <div className={styles.label}>
-            Account Value
+            Account value
             {isLive && <span className={styles.liveBadge}> LIVE</span>}
+            {/* privacy mode's quick switch, where Robinhood puts it (lib/privacyMode.js) */}
+            <PrivacyToggle />
           </div>
-          <div className={styles.value}>{money(shownValue)}</div>
+          <div className={styles.value} data-private>{money(shownValue)}</div>
           <div className={styles.changes}>
             {scrubbing ? (
-              <span className={`${styles.change} ${scrubUp ? styles.pos : styles.neg}`}>
+              <span className={`${styles.change} ${scrubUp ? styles.pos : styles.neg}`} data-private>
                 {scrubUp ? '▲' : '▼'} {moneySigned(scrubChange)}
                 {scrubPct != null && <>{' '}({percent(scrubPct, { signed: true, dp: 1, isRatio: true })})</>}
                 <span className={styles.changeLabel}> {pointLabel(series[scrub])}</span>
@@ -277,14 +280,14 @@ export default function BrokerAccountHero({
             ) : (
               <>
                 {rangeChange != null && (
-                  <span className={`${styles.change} ${rangeUp ? styles.pos : styles.neg}`}>
+                  <span className={`${styles.change} ${rangeUp ? styles.pos : styles.neg}`} data-private>
                     {rangeUp ? '▲' : '▼'} {moneySigned(rangeChange)}
                     {rangePct != null && <>{' '}({percent(rangePct, { signed: true, dp: 1, isRatio: true })})</>}
                     <span className={styles.changeLabel}> {rangeLabel}{model?.estimated ? ' · est.' : ''}</span>
                   </span>
                 )}
                 {extLine && (
-                  <span className={`${styles.change} ${styles.extChange} ${extLine.dollar >= 0 ? styles.pos : styles.neg}`}>
+                  <span className={`${styles.change} ${styles.extChange} ${extLine.dollar >= 0 ? styles.pos : styles.neg}`} data-private>
                     {extLine.dollar >= 0 ? '▲' : '▼'} {moneySigned(extLine.dollar)}
                     {extLine.pct != null && <>{' '}({percent(extLine.pct, { signed: true, dp: 2, isRatio: true })})</>}
                     <span className={styles.changeLabel}> {extLine.label}</span>
@@ -383,11 +386,11 @@ export default function BrokerAccountHero({
       )}
 
       <div className={styles.strip}>
-        <Metric label="Open P&L" value={moneySigned(aggregates?.unrealized ?? 0)}
+        <Metric label="Open P&L" value={moneySigned(aggregates?.unrealized ?? 0)} money
                 tone={(aggregates?.unrealized ?? 0) >= 0 ? 'pos' : 'neg'} />
-        {brokerCash != null && <Metric label="Cash" value={money(brokerCash)} />}
-        {account.brokerBuyingPower != null && <Metric label="Buying Power" value={money(account.brokerBuyingPower)} />}
-        <Metric label="Margin Used" value={money(marginUsed)} tone={marginUsed > 0 ? 'neg' : undefined} />
+        {brokerCash != null && <Metric label="Cash" value={money(brokerCash)} money />}
+        {account.brokerBuyingPower != null && <Metric label="Buying power" value={money(account.brokerBuyingPower)} money />}
+        <Metric label="Margin used" value={money(marginUsed)} money tone={marginUsed > 0 ? 'neg' : undefined} />
         <Metric label="Invested"
                 value={aggregates?.invested == null ? '—' : percent(aggregates.invested, { dp: 1 })} />
       </div>
@@ -395,11 +398,11 @@ export default function BrokerAccountHero({
   )
 }
 
-function Metric({ label, value, tone }) {
+function Metric({ label, value, tone, money: isMoney = false }) {
   return (
     <div className={styles.metric}>
       <span className={styles.metricLabel}>{label}</span>
-      <span className={`${styles.metricValue} ${tone === 'pos' ? styles.pos : tone === 'neg' ? styles.neg : ''}`}>
+      <span className={`${styles.metricValue} ${tone === 'pos' ? styles.pos : tone === 'neg' ? styles.neg : ''}`} data-private={isMoney || undefined}>
         {value}
       </span>
     </div>

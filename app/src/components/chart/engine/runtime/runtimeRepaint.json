@@ -13,7 +13,7 @@
     "bar_index": "barindex",
     "last_bar_index": "lastbarindex",
     "last_bar_time": "lastbartime",
-    "timenow": "lastbartime",
+    "timenow": "nowtime",
     "time": "time",
     "time_close": "timeclose",
     "year": "year",

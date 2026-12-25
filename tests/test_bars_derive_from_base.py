@@ -737,4 +737,7 @@ def test_the_tally_names_the_hook_and_the_span_calls_apart(sq, monkeypatch):
     bars_fetch.rederive_span("AZO", ts(4, 0), ts(20, 0))
     t = bars_fetch.derive_tally()
     assert t["by"]["hook"]["calls"] == 1 and t["by"]["span"]["calls"] == 1 and t["calls"] == 2
-    assert t["plan_ms"] == pytest.approx(t["ms"], abs=0.2), "dry: the time is the plan's"
+    # The plan is timed inside the call, so it is never the longer of the two (0.2: both are rounded). How close they are
+    # is the machine's business: one pause between the two clocks read 14.6 vs 16.2 ms on a runner (2026-12-23) and
+    # failed a required check of every release.
+    assert 0 < t["plan_ms"] <= t["ms"] + 0.2, "dry: the time is the plan's"

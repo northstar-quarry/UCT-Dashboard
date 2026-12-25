@@ -66,13 +66,13 @@ describe('useChecklistSources', () => {
     RULES_RET = { error: new Error('500'), rules: [] }
     expect(renderHook(() => useChecklistSources({ wantRules: true })).result.current.rulesState).toBe('error')
   })
-  it('All Accounts selected: "no-account", and no rules', () => {
+  it('All accounts selected: "no-account", and no rules', () => {
     ACCOUNT_RET = { accountId: null, isLoading: false, isAllAccounts: true, accounts: [{ id: 'a1' }] }
     const { result } = renderHook(() => useChecklistSources({ wantRules: true }))
     expect(result.current.rulesState).toBe('no-account')
     expect(result.current.rules).toEqual([])
   })
-  // M-3: "no-account" means All Accounts and nothing else.
+  // M-3: "no-account" means All accounts and nothing else.
   it.each([
     ['accounts loading', { accountId: null, isLoading: true, isAllAccounts: true, accounts: [] }, 'loading'],
     ['accounts loaded, first pick pending', { accountId: null, isLoading: false, isAllAccounts: false, accounts: [{ id: 'a1' }] }, 'loading'],
@@ -80,7 +80,7 @@ describe('useChecklistSources', () => {
     ['no accounts at all', { accountId: null, isLoading: false, isAllAccounts: false, accounts: [] }, 'no-accounts'],
     // R-T7-3 N-2: a failed poll keeps SWR's last accounts, so an error with accounts on hand is not
     // "accounts couldn't load"; the selection decides (AccountSelector.jsx's own precedent)
-    ['All Accounts, a failed re-poll, accounts on hand', { accountId: null, isLoading: false, isAllAccounts: true, accounts: [{ id: 'a1' }], accountsError: new Error('500') }, 'no-account'],
+    ['All accounts, a failed re-poll, accounts on hand', { accountId: null, isLoading: false, isAllAccounts: true, accounts: [{ id: 'a1' }], accountsError: new Error('500') }, 'no-account'],
   ])('M-3 %s: %s', (_name, account, state) => {
     ACCOUNT_RET = account
     const { result } = renderHook(() => useChecklistSources({ wantRules: true }))
@@ -92,13 +92,13 @@ describe('useChecklistSources', () => {
   // settings are absent and settingsState says WHY (the same reason rulesState carries), whether or not
   // rules are wanted. Each mock below serves the legacy row ({ setups: ['VCP'] }).
   it.each([
-    ['All Accounts', { accountId: null, isLoading: false, isAllAccounts: true, accounts: [{ id: 'a1' }] }, 'no-account'],
+    ['All accounts', { accountId: null, isLoading: false, isAllAccounts: true, accounts: [{ id: 'a1' }] }, 'no-account'],
     ['the first pick not made yet', { accountId: null, isLoading: false, isAllAccounts: false, accounts: [{ id: 'a1' }] }, 'loading'],
     ['accounts still loading', { accountId: null, isLoading: true, isAllAccounts: false, accounts: [] }, 'loading'],
     ['accounts failed', { accountId: null, isLoading: false, isAllAccounts: false, accounts: [], accountsError: new Error('500') }, 'accounts-error'],
     ['no accounts at all', { accountId: null, isLoading: false, isAllAccounts: false, accounts: [] }, 'no-accounts'],
-    ['All Accounts, a failed re-poll, accounts on hand', { accountId: null, isLoading: false, isAllAccounts: true, accounts: [{ id: 'a1' }], accountsError: new Error('500') }, 'no-account'],
-    ['All Accounts stored, but no accounts at all', { accountId: null, isLoading: false, isAllAccounts: true, accounts: [] }, 'no-accounts'],
+    ['All accounts, a failed re-poll, accounts on hand', { accountId: null, isLoading: false, isAllAccounts: true, accounts: [{ id: 'a1' }], accountsError: new Error('500') }, 'no-account'],
+    ['All accounts stored, but no accounts at all', { accountId: null, isLoading: false, isAllAccounts: true, accounts: [] }, 'no-accounts'],
   ])('C-1 %s: the legacy settings row is never handed on as ready', (_name, account, state) => {
     ACCOUNT_RET = account
     for (const wantRules of [true, false]) {

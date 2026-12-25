@@ -1,0 +1,114 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "door_in_view_repair (2026-12-23): ONE repair for drawings off the first view, only where a machine fact names the cause (removed on a break of that drawing; a level latched at the start of history), never for a rare rule; the member's own words (remove, all-time) win; a finding still standing is said.",
+ "mutants": [
+  {
+   "id": "IVR-1",
+   "mutant": "a removal on any condition counts as a break (no price is read)",
+   "file": "api/services/door_in_view_repair.py",
+   "from": "            if not (_COMPARE.search(cond) and _prices(cond, aliases)):\n                continue\n",
+   "to": "            if False:\n                continue\n",
+   "rail": "python -m pytest tests/test_door_in_view_repair.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_a_removal_that_is_not_a_break_of_that_drawing_is_not"
+  },
+  {
+   "id": "IVR-2",
+   "mutant": "a break of ANOTHER drawing counts (the same-drawing test is gone)",
+   "file": "api/services/door_in_view_repair.py",
+   "from": "            if mine & _roots(cond, aliases):\n                return True\n",
+   "to": "            if True:\n                return True\n",
+   "rail": "python -m pytest tests/test_door_in_view_repair.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_a_removal_that_is_not_a_break_of_that_drawing_is_not"
+  },
+  {
+   "id": "IVR-3",
+   "mutant": "drawings in view no longer stop the removal finding",
+   "file": "api/services/door_in_view_repair.py",
+   "from": "int(got.get(\"in_view\") or 0) < IN_VIEW_MIN",
+   "to": "int(got.get(\"in_view\") or 0) < 10 ** 9",
+   "rail": "python -m pytest tests/test_door_in_view_repair.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_neither_finding_fires"
+  },
+  {
+   "id": "IVR-4",
+   "mutant": "a run that made two counts as one that made many",
+   "file": "api/services/door_in_view_repair.py",
+   "from": "if (int(got.get(\"made\") or 0) >= MADE_MIN",
+   "to": "if (int(got.get(\"made\") or 0) >= 0",
+   "rail": "python -m pytest tests/test_door_in_view_repair.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_neither_finding_fires"
+  },
+  {
+   "id": "IVR-5",
+   "mutant": "the member's ask to remove broken ones is not read",
+   "file": "api/services/door_in_view_repair.py",
+   "from": "and removes_on_break(source) and not asked_removal(message, earlier)):",
+   "to": "and removes_on_break(source)):",
+   "rail": "python -m pytest tests/test_door_in_view_repair.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_neither_finding_fires"
+  },
+  {
+   "id": "IVR-6",
+   "mutant": "a level at the prices on screen counts as latched (the price band is gone)",
+   "file": "api/services/door_in_view_repair.py",
+   "from": "    if span[1] >= band_lo and span[0] <= band_hi:\n        return None                                    # at the prices on screen\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_in_view_repair.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_neither_finding_fires"
+  },
+  {
+   "id": "IVR-7",
+   "mutant": "an old level beside newer ones counts as latched",
+   "file": "api/services/door_in_view_repair.py",
+   "from": "        if n >= LATCH_BARS_MIN and not newer:\n",
+   "to": "        if n >= LATCH_BARS_MIN:\n",
+   "rail": "python -m pytest tests/test_door_in_view_repair.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_neither_finding_fires"
+  },
+  {
+   "id": "IVR-8",
+   "mutant": "a level set later at a price the first bars never traded at counts as latched",
+   "file": "api/services/door_in_view_repair.py",
+   "from": "    if not taken:\n        return None                                    # not a price of the bars it starts on: set there later\n",
+   "to": "    if not taken:\n        taken = [y1]\n",
+   "rail": "python -m pytest tests/test_door_in_view_repair.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_neither_finding_fires"
+  },
+  {
+   "id": "IVR-9",
+   "mutant": "the deep run's drawings are not read: a level latched on the chart's own depth is missed",
+   "file": "api/services/door_self_verify.py",
+   "from": "                v.facts = door_in_view_repair.at_depth(v.facts, tf, deep)\n",
+   "to": "                pass\n",
+   "rail": "python -m pytest tests/test_door_in_view_repair.py -q -x -p no:cacheprovider",
+   "expectRed": "test_a_level_latched_on_the_charts_own_depth_is_found_from_the_deep_run"
+  },
+  {
+   "id": "IVR-10",
+   "mutant": "the turn never sends the in-view repair",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                if (in_view and not verify_repaired and fallback is None and extra_state[\"attempts\"] < MAX_CALLS\n",
+   "to": "                if (False and in_view and not verify_repaired and fallback is None and extra_state[\"attempts\"] < MAX_CALLS\n",
+   "rail": "python -m pytest tests/test_door_in_view_repair.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_TURN_a_finding_takes_exactly_one_repair_and_the_fixed_build_ships"
+  },
+  {
+   "id": "IVR-11",
+   "mutant": "a finding still standing on the shipped build is not said",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            said = door_in_view_repair.with_said(said, verdict, source, message, asked_before, trace[\"js\"])\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_in_view_repair.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_TURN_with_no_call_left_the_build_ships_with_the_sentence"
+  },
+  {
+   "id": "IVR-12",
+   "mutant": "the kill switch no longer switches it off",
+   "file": "api/services/door_in_view_repair.py",
+   "from": "return (os.environ.get(ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "return (os.environ.get(ENV) or \"on\").strip().lower() not in ()",
+   "rail": "python -m pytest tests/test_door_in_view_repair.py -q -x -p no:cacheprovider",
+   "expectRed": "test_KILL_SWITCH_off_is_5987_as_it_was_on_every_fixture"
+  }
+ ]
+}

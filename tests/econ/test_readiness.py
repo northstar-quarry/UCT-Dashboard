@@ -38,12 +38,42 @@ def test_h8_rule_friday_with_the_previous_weeks_wednesday():
     b = evmap(cal.rule_events("2026-09-20", back_days=10, fwd_days=100), "fed:h8")
     e = b["2026-09-16"]                                   # FRB H.8 2026-09-25: week ending Sep 16
     assert (e.sched_date, e.sched_time, e.precision) == ("2026-09-25", "16:15", "rule")
-    assert b["2026-12-16"].sched_date == "2026-12-24"     # Friday Christmas -> Thursday (statcalendar: 24)
+    # Friday Christmas -> Thursday (statcalendar: 24), and that Thursday was closed by EO 14444: nothing came out on it
+    assert b["2026-12-16"].sched_date == "2026-12-28"
     for lab, ev in b.items():
-        assert timeutil.as_date(lab).weekday() == 2 and (timeutil.as_date(ev.sched_date) - timeutil.as_date(lab)).days in (8, 9)
+        days = (timeutil.as_date(ev.sched_date) - timeutil.as_date(lab)).days
+        assert timeutil.as_date(lab).weekday() == 2 and days in ((12,) if lab == "2026-12-16" else (8, 9))
     # the event lands on the weekly-WED grid of USBANKCRED
     exp = cal.expected_period(registry.get("USBANKCRED"), e)
     assert (exp.period_start, exp.period_end, exp.kind) == ("2026-09-10", "2026-09-16", "new")
+
+
+def test_a_one_off_closure_moves_the_feds_releases_to_the_next_working_day():
+    """2026-12-24 (EO 14444): H.4.1 and H.8 did not come out, and the terminal called their series late at 06:00 next day."""
+    evs = cal.rule_events("2026-12-25").events
+    ev = {k: {e.period_label: e.sched_date for e in evs if e.calendar_key == k} for k in {e.calendar_key for e in evs}}
+    assert ev["fed:h41"]["2026-12-16"] == "2026-12-17" and ev["fed:h41"]["2026-12-23"] == "2026-12-28"
+    assert ev["fed:h8"]["2026-12-09"] == "2026-12-18" and ev["fed:h8"]["2026-12-16"] == "2026-12-28"
+    assert ev["fed:h15"]["2026-12-22"] == "2026-12-23"
+    assert ev["fed:h15"]["2026-12-23"] == ev["fed:h15"]["2026-12-24"] == "2026-12-28"
+    assert "2026-12-24" not in {d for k in ev if k.startswith("fed:") for d in ev[k].values()}
+    assert ev["nyfed:sofr"]["2026-12-23"] == "2026-12-24"              # the banks were open: not the Board's calendar
+    morning = T("2026-12-25", "06:00")
+    for sym, key, held in (("USFEDBAL", "fed:h41", "2026-12-10"), ("USBANKCRED", "fed:h8", "2026-12-03")):
+        mine = [e for e in evs if e.calendar_key == key]
+        facts = cur.Facts(latest_period=held, last_success_at=1)
+        assert cur.evaluate(registry.get(sym), facts, mine, morning).state == C.CURRENT
+        v = cur.evaluate(registry.get(sym), facts, mine, T("2027-01-02", "12:00"))
+        assert v.state == C.DELAYED                                    # still missing after that: late, as before
+
+
+@pytest.mark.parametrize("today, key, label, day", [
+    ("2025-12-20", "fed:h41", "2025-12-24", "2025-12-29"), ("2025-12-20", "fed:h8", "2025-12-17", "2025-12-29"),
+    ("2024-12-20", "fed:h6", "2024-11", "2024-12-26"), ("2024-12-20", "fed:h41", "2024-12-25", "2024-12-26"),
+    ("2024-12-20", "fed:h8", "2024-12-18", "2024-12-27"), ("2025-12-20", "fed:h10", "2025-12-26", "2025-12-29")])
+def test_the_closure_rule_gives_the_days_the_fed_published_on(today, key, label, day):
+    """release_history.json, read from the Fed's own archive."""
+    assert evmap(cal.rule_events(today), key)[label].sched_date == day
 
 
 def test_h8_juneteenth_friday_moves_to_thursday():
@@ -67,9 +97,9 @@ def test_ngs_table_exceptions_pfei_rule_and_normal_thursday():
     assert (b["2026-11-20"].sched_date, b["2026-11-20"].sched_time) == ("2026-11-25", "12:00")   # Thanksgiving
     assert (b["2026-10-30"].sched_date, b["2026-10-30"].sched_time, b["2026-10-30"].precision) == \
         ("2026-11-05", "10:30", "rule")
-    later = evmap(cal.rule_events("2027-11-15", back_days=5, fwd_days=20), "eia:ngs")
-    e = later["2027-11-19"]                               # 2027 Thanksgiving is NOT in the table: PFEI footnote rule
-    assert (e.sched_date, e.sched_time, e.precision) == ("2027-11-24", "12:00", "rule")
+    later = evmap(cal.rule_events("2028-11-19", back_days=5, fwd_days=20), "eia:ngs")
+    e = later["2028-11-17"]                               # 2028 Thanksgiving is NOT in the table: PFEI footnote rule
+    assert (e.sched_date, e.sched_time, e.precision) == ("2028-11-22", "12:00", "rule")
     assert "PFEI" in e.provenance
 
 

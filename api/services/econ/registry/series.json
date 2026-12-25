@@ -11612,7 +11612,8 @@
       "params": {
         "release": "H15",
         "dataset": "H15",
-        "series": "RIFSPBLP_N.B"
+        "series": "RIFSPBLP_N.B",
+        "no_data_from": "RIFSPBLP_N.D"
       },
       "official_url": "https://www.federalreserve.gov/releases/h15/",
       "verified": true,
@@ -11681,6 +11682,12 @@
       "frequency": "D (business)",
       "seasonal_adjustment": "NSA",
       "typical_release_time_et": "~16:15"
+    },
+    "validation": {
+      "step_moves": {
+        "max_abs": 1.0,
+        "evidence": "banks move it with the target range: 0.25 to 1.00 point since 1981. Read from the stored history 2026-12-24; a larger move is still held for a person."
+      }
     }
   },
   {
@@ -11771,6 +11778,12 @@
       "frequency": "D (business)",
       "seasonal_adjustment": "NSA",
       "typical_release_time_et": "~16:15 (Board press release at decision)"
+    },
+    "validation": {
+      "step_moves": {
+        "max_abs": 1.0,
+        "evidence": "set by the Board with the target range: 0.25 to 0.75 point, once 1.50 (2020-03-16). Read from the stored history 2026-12-24; a larger move is still held for a person."
+      }
     }
   },
   {
@@ -15382,6 +15395,12 @@
       "frequency": "D (business)",
       "seasonal_adjustment": "NSA",
       "typical_release_time_et": "~09:00"
+    },
+    "validation": {
+      "step_moves": {
+        "max_abs": 1.0,
+        "evidence": "follows the FOMC's target range one for one: since 2016 its FOMC-day moves are 0.25 to 0.85 point (0.75 four times in 2022). Read from the stored history 2026-12-24; a larger move is still held for a person."
+      }
     }
   },
   {
@@ -15472,6 +15491,12 @@
       "frequency": "D (business)",
       "seasonal_adjustment": "NSA",
       "typical_release_time_et": "14:00 on FOMC days (Board statement)"
+    },
+    "validation": {
+      "step_moves": {
+        "max_abs": 1.0,
+        "evidence": "set by the FOMC in quarter-point steps: 0.25 to 1.00 point since 2008 (1.00 on 2020-03-16). Read from the stored history 2026-12-24; a larger move is still held for a person."
+      }
     }
   },
   {
@@ -15560,6 +15585,12 @@
       "frequency": "D (business)",
       "seasonal_adjustment": "NSA",
       "typical_release_time_et": "14:00 on FOMC days"
+    },
+    "validation": {
+      "step_moves": {
+        "max_abs": 1.0,
+        "evidence": "set by the FOMC in quarter-point steps: 0.25 to 1.00 point since 2008 (1.00 on 2020-03-16). Read from the stored history 2026-12-24; a larger move is still held for a person."
+      }
     }
   },
   {
@@ -15648,6 +15679,12 @@
       "frequency": "D (business)",
       "seasonal_adjustment": "NSA",
       "typical_release_time_et": "~08:00"
+    },
+    "validation": {
+      "step_moves": {
+        "max_abs": 1.0,
+        "evidence": "follows the FOMC's target range: 0.25 to 0.75 point on FOMC days (0.51 on 2024-09-19 would have been 36.7 sigma). Read from the stored history 2026-12-24; a larger move is still held for a person."
+      }
     }
   },
   {
@@ -19348,7 +19385,7 @@
     "subcategory": "Natural gas",
     "country": "US",
     "role": "member",
-    "status": "unverified",
+    "status": "enabled",
     "cohort": false,
     "source": {
       "agency": "U.S. Energy Information Administration",
@@ -19359,8 +19396,8 @@
         "series_id": "NG.NW2_EPG0_SWO_R48_BCF.W"
       },
       "official_url": "https://ir.eia.gov/ngs/ngs.html",
-      "verified": false,
-      "verified_evidence": "catalog_notes.md lists this provider id as unverified"
+      "verified": true,
+      "verified_evidence": "Live keyed EIA v2 2026-12-23: 886 weeks 2010-01-01..2026-12-18 (all Fridays, none missing), described by the EIA as 'Weekly Lower 48 States Natural Gas Working Underground Storage (Billion Cubic Feet)'; 12/11 3,756 and 12/04 3,811 == the published reports (AGA 2026-12-17, oilandgas360 12-04)"
     },
     "frequency": "W",
     "week_anchor": "FRI",
@@ -19437,7 +19474,7 @@
     "subcategory": "Natural gas",
     "country": "US",
     "role": "member",
-    "status": "unverified",
+    "status": "enabled",
     "cohort": false,
     "source": {
       "agency": "UCT (derived from EIA)",
@@ -19446,8 +19483,8 @@
       "adapter": "derived",
       "params": {},
       "official_url": "",
-      "verified": false,
-      "verified_evidence": "input(s) unverified: USNATGASSTOR"
+      "verified": true,
+      "verified_evidence": "all inputs verified: USNATGASSTOR"
     },
     "frequency": "W",
     "week_anchor": "FRI",

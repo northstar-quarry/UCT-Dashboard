@@ -1,0 +1,51 @@
+//@version=5
+indicator("Hist Check 70")
+type candle
+    float o = open
+    float c = close
+up = close > open
+heik() =>
+    var candle x = candle.new(na, na)
+    x := candle.new(na(x.o[1]) ? (open + close) / 2 : (x.o[1] + x.c[1]) / 2, (open + high + low + close) / 4)
+    x
+candle ha = heik()
+var candle g = candle.new(na, na)
+g := candle.new(na(g.o[1]) ? (open + close) / 2 : (g.o[1] + g.c[1]) / 2, (open + high + low + close) / 4)
+var candle w = candle.new(na, na)
+w.o := na(w.o[1]) ? (open + close) / 2 : (w.o[1] + w.c[1]) / 2
+w.c := (open + high + low + close) / 4
+var candle q = candle.new(0, 0)
+float before = q.o[1]
+if up
+    q.o := bar_index
+float after = q.o[1]
+var candle t = candle.new(na, na)
+if up
+    t := candle.new(close, low)
+rise(candle k) => ta.change(k.o)
+candle m = candle.new(na, na)
+m.o := ta.sma(close, 3)
+float inside = na
+if up
+    inside := q.o[1]
+var candle late = candle.new(0, 0)
+float lateread = late.o[1]
+float latenow = late.o
+late.o := close
+pastof(candle k) => k.o[1]
+plot(ha.o, "r1")
+plot(ha.c, "r2")
+plot(g.o, "r3")
+plot(w.o, "r4")
+plot(before, "r5")
+plot(after, "r6")
+plot(t.o[1], "r7")
+plot(ta.change(t.o), "r8")
+plot(rise(t), "r9")
+plot(m.o[2], "r10")
+plot(inside, "r11")
+plot(lateread, "r12")
+plot(latenow, "r13")
+plot(pastof(late), "r14")
+plot(ta.highest(late.o, 3), "r15")
+plot(q.o[3], "r16")
