@@ -48,6 +48,15 @@ describe('a phone column', () => {
     draw({ ...over, widgets: over.widgets.filter(w => w.type !== first) })
     expect(halves()).toHaveLength(2)
   })
+  it('a card with its title off shows it here: its buttons are always out, and lay over the figures', () => {
+    const risk = boardFromPreset(PRESETS.find(p => p.id === 'risk'), 'b-4', TYPES)
+    const strip = () => document.querySelector('[data-widget="open-summary"]')
+    const { unmount } = draw(risk)
+    expect(strip().getAttribute('data-head')).toBeNull()
+    unmount()
+    render(<MemoryRouter><JournalBoard board={risk} cards={{}} view={VIEW} api={{}} onSettings={() => {}} /></MemoryRouter>)
+    expect(strip().getAttribute('data-head')).toBe('off')           // CONTROL: a wide board keeps it off
+  })
   it('a card that shows another of its tabs takes that tab\'s room, not the open book\'s', () => {
     const trades = boardFromPreset(PRESETS.find(p => p.id === 'trades'), 'b-2', TYPES)
     const log = trades.widgets.find(w => w.type === 'trade-log')

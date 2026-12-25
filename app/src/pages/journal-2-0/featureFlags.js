@@ -30,7 +30,7 @@ export const FEATURE_DEFAULTS = {
   makeRule: true,     // "make this a rule" (evidence-linked, suggestion-only)
   celebrate: true,    // celebration moments (CoachStrip success rows)
   // P0 launch — First-Insight onboarding
-  firstInsight: true, // Your First Edge Report at the end of the new-user funnel
+  firstInsight: true, // Your first edge report at the end of the new-user funnel
   // The Journal workspace: the per-browser kill switch beside the server's journal_workspace_enabled
   workspace: true,
   // Journal workspace foundations

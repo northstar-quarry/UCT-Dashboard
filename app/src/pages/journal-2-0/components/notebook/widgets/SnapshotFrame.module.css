@@ -46,7 +46,7 @@
 .btn {
   font: inherit;
   font-size: 12px;
-  color: var(--accent);
+  color: var(--text-bright);
   background: transparent;
   border: 1px solid var(--border-accent);
   border-radius: var(--radius-sm);
@@ -102,11 +102,11 @@
   transition: left var(--duration-fast) var(--ease-out);
 }
 .switchOn {
-  border-color: var(--accent);
+  border-color: var(--text-bright);
 }
 .switchOn .thumb {
   left: 13px;
-  background: var(--accent);
+  background: var(--text-bright);
 }
 .message {
   margin: 0;

@@ -65,6 +65,8 @@ describe('B1 — paints graded against the captures that record them', () => {
     // paint to replay (folded to `na` or withheld), so there was nothing to warm.
     'artemis-oscillator-pro-spy-1d-2026-10-03.json': ['supply warm vw-object-gc-b-spy-1d-2026-09-28.json 6677 notReplayed', 'plot_32 naBoth 1800/1800 painted=0'],
     'atr-stepped-pdf-ma-loxx-rddt-1d-2026-10-03.json': ['refused pine:block'],
+    // (its colour is a choice between calls that keep a past: the bar-by-bar lane's, `engine149.vendor.test.js`)
+    'hist-check-287-crcl-1d-2026-12-23.json': ['refused pine:colour-value'],
     // plot_8 / plot_11 are the OBV bar colour (`obvOnOff and ta.obv > obvEMA ? … : na`).
     // ⭐ W1 (2026-11-02): `ta.obv` is served on a pane (its published `cum` body), so the
     // door CARRIES these paints instead of folding them to `na`, and at the default

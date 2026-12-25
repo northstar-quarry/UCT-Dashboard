@@ -11,7 +11,7 @@ const fmtPf = (v) => {
   if (v == null) return '∞'
   return v.toFixed(2)
 }
-const fmtSignedDollar = (v) => v == null ? '—' : (v >= 0 ? `+${money(v)}` : `-${money(Math.abs(v))}`)
+const fmtSignedDollar = (v) => v == null ? '—' : v === 0 ? money(0) : (v > 0 ? `+${money(v)}` : `-${money(Math.abs(v))}`)
 
 export default function ComparisonGrid({ accounts = [], isLoading }) {
   if (isLoading && accounts.length === 0) {
@@ -31,19 +31,19 @@ export default function ComparisonGrid({ accounts = [], isLoading }) {
           <div className={styles.balanceRow}>
             <span data-private className={styles.balance}>{money(a.currentBalance)}</span>
             <span className={`${styles.return} ${a.totalReturn > 0 ? styles.pos : a.totalReturn < 0 ? styles.neg : ''}`}>
-              {fmtPct(a.totalReturn, 2)}
+              {`${a.totalReturn > 0 ? '+' : ''}${fmtPct(a.totalReturn, 2)}`}
             </span>
           </div>
           <div className={styles.metricsList}>
             <Row isPrivate label="Total P&L" value={fmtSignedDollar(a.totalPnl)}
                  positive={a.totalPnl > 0} negative={a.totalPnl < 0} />
             <Row label="Trades" value={a.tradeCount} />
-            <Row label="Win Rate" value={fmtPct(a.winRate)} />
-            <Row label="Profit Factor" value={fmtPf(a.profitFactor)} />
-            <Row isPrivate label="Max DD" value={fmtSignedDollar(a.maxDrawdown)} negative={a.maxDrawdown < 0} />
-            <Row label="Max DD %" value={fmtPct(a.maxDrawdownPct, 2)} negative={a.maxDrawdownPct < 0} />
-            <Row isPrivate label="Avg Win" value={a.avgWin == null ? '—' : `+${money(a.avgWin)}`} positive={a.avgWin > 0} />
-            <Row isPrivate label="Avg Loss" value={a.avgLoss == null ? '—' : money(a.avgLoss)} negative={a.avgLoss < 0} />
+            <Row label="Win rate" value={fmtPct(a.winRate)} />
+            <Row label="Profit factor" value={a.tradeCount ? fmtPf(a.profitFactor) : '—'} />
+            <Row isPrivate label="Max drawdown" value={fmtSignedDollar(a.maxDrawdown)} negative={a.maxDrawdown < 0} />
+            <Row label="Max drawdown %" value={fmtPct(a.maxDrawdownPct, 2)} negative={a.maxDrawdownPct < 0} />
+            <Row isPrivate label="Average win" value={a.avgWin == null ? '—' : `+${money(a.avgWin)}`} positive={a.avgWin > 0} />
+            <Row isPrivate label="Average loss" value={a.avgLoss == null ? '—' : money(a.avgLoss)} negative={a.avgLoss < 0} />
             <Row isPrivate label="Expectancy" value={a.expectancy == null ? '—' : fmtSignedDollar(a.expectancy)}
                  positive={a.expectancy > 0} negative={a.expectancy < 0} />
           </div>

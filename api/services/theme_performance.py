@@ -21,6 +21,7 @@ import os
 import threading
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
+from zoneinfo import ZoneInfo
 
 from api.services.cache import cache
 from api.services.cache_policy import set_by_completeness
@@ -171,6 +172,20 @@ def _resolve_holdings(etf_key: str, theme_data: dict, wire: dict) -> list[str]:
     return [s for s in syms if not delisted_registry.is_delisted(s)]
 
 
+def _ytd_base(bars: list[dict], year: int) -> Optional[float]:
+    """The close the year to date starts from: the last one BEFORE `year`, the base the Screener (`technicals.chg_pct_ytd`)
+    and `PCHG` use. A security whose bars all fall inside the year (a listing) has no such close and starts from its first bar.
+
+    It was the first close OF the year, so the first session's move was left out; and before the year's first session no
+    bar matched, so it fell back to the oldest bar held, about 400 days earlier."""
+    base = bars[0]["c"]
+    for b in bars:
+        if datetime.fromtimestamp(b["t"] / 1000, tz=timezone.utc).year >= year:
+            break
+        base = b["c"]
+    return base
+
+
 def _compute_returns_with_refs(bars: list[dict]) -> tuple[dict, dict]:
     """Return (returns, ref_prices) for all periods.
 
@@ -193,12 +208,8 @@ def _compute_returns_with_refs(bars: list[dict]) -> tuple[dict, dict]:
         idx = -n
         return closes[0] if abs(idx) > len(closes) else closes[idx]
 
-    current_year = date.today().year
-    ytd_close = next(
-        (b["c"] for b in bars
-         if datetime.fromtimestamp(b["t"] / 1000, tz=timezone.utc).year == current_year),
-        closes[0]
-    )
+    # The year in New York: the server's clock is UTC, already in January from 19:00 ET on December 31.
+    ytd_close = _ytd_base(bars, datetime.now(ZoneInfo("America/New_York")).year)
     ref_1d  = close_at(2)
     ref_1w  = close_at(6)
     ref_1m  = close_at(23)

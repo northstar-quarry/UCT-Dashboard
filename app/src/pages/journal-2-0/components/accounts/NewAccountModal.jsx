@@ -77,7 +77,7 @@ export default function NewAccountModal({ onClose }) {
     <div className={styles.backdrop} onClick={(e) => { if (e.target === e.currentTarget) onClose?.() }}>
       <form className={styles.modal} onSubmit={submit}>
         <div className={styles.header}>
-          <h2 className={styles.title}>New Account</h2>
+          <h2 className={styles.title}>New account</h2>
           <button type="button" className={styles.xBtn} onClick={onClose} aria-label="Close">×</button>
         </div>
 

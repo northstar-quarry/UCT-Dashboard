@@ -37,14 +37,15 @@ function dismissed(noteId) {
 }
 
 export default function TickerSuggestion({ editor, noteId, ticker, readOnly = false, onLink }) {
-  const [symbol, setSymbol] = useState(() => (editor ? suggestedTicker(editor.getText()) : null))
+  const [symbol, setSymbol] = useState(() => (editor && !editor.isDestroyed ? suggestedTicker(editor.getText()) : null))
   const [no, setNo] = useState(() => dismissed(noteId))
   const [busy, setBusy] = useState(false)
 
   useEffect(() => { setNo(dismissed(noteId)) }, [noteId])
 
   useEffect(() => {
-    if (!editor || ticker || readOnly || no) return undefined
+    // An editor that was put away has no text to read: asking it threw, and the whole note page went with it.
+    if (!editor || editor.isDestroyed || ticker || readOnly || no) return undefined
     setSymbol(suggestedTicker(editor.getText()))
     let t = null
     const onUpdate = () => {

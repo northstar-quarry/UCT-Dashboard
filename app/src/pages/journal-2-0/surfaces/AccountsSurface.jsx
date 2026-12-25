@@ -13,13 +13,16 @@
 import { useState } from 'react'
 import AccountsTab from '../tabs/AccountsTab'
 import NewAccountModal from '../components/accounts/NewAccountModal'
+import OutOfCard from '../components/OutOfCard'
 
 export default function AccountsSurface() {
   const [showNewAccount, setShowNewAccount] = useState(false)
   return (
     <>
       <AccountsTab onNewAccount={() => setShowNewAccount(true)} />
+      <OutOfCard>
       {showNewAccount && <NewAccountModal onClose={() => setShowNewAccount(false)} />}
+      </OutOfCard>
     </>
   )
 }

@@ -6,7 +6,7 @@ import ImportCsvModal from './ImportCsvModal'
 describe('ImportCsvModal — step 1 (drop)', () => {
   it('mounts with title', () => {
     render(<ImportCsvModal onConfirmed={vi.fn()} onClose={vi.fn()} />)
-    expect(screen.getByRole('heading', { name: /Import Trades from CSV/ })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Import trades from CSV/ })).toBeInTheDocument()
   })
 
   it('renders the dropzone with instruction text', () => {
@@ -30,7 +30,7 @@ describe('ImportCsvModal — step 1 (drop)', () => {
     expect(screen.getByText('Schwab', { selector: 'strong' })).toBeInTheDocument()
     expect(screen.getByText('IBKR', { selector: 'strong' })).toBeInTheDocument()
     expect(screen.getByText('E*Trade', { selector: 'strong' })).toBeInTheDocument()
-    expect(screen.getByText('Unknown', { selector: 'strong' })).toBeInTheDocument()
+    expect(screen.getByText('Anything else', { selector: 'strong' })).toBeInTheDocument()
   })
 
   it('shows the auto-detect subtitle for competitor exports', () => {

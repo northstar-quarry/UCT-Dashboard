@@ -2465,7 +2465,7 @@ def _run_snapshot_resume() -> None:
             # Caught up: the steps the nightly runs after a complete build.
             try:
                 from api.services.screener import distribution
-                distribution.distributions()
+                distribution.distributions(fresh=True)
             except Exception as e:  # noqa: BLE001
                 print(f"[scheduler] screener snapshot resume: distributions error: {e}")
             try:
@@ -3280,7 +3280,7 @@ def register_screener_jobs(scheduler):
                 # L9: a rebuilt snapshot is a new vintage, so the screener panel's
                 # bands go cold with it. Compute them here, not on the first open.
                 from api.services.screener import distribution
-                distribution.distributions()
+                distribution.distributions(fresh=True)
                 # The market-wide time-of-day volume curve behind the live
                 # `rvol_live` column ("volume vs usual by now"). Its own job never
                 # raises and keeps the previous curve on a thin night; this
@@ -3940,6 +3940,11 @@ def register_screener_jobs(scheduler):
     from api.services.screener import live_tier
 
     def _run_live_tier():
+        try:
+            from api.services.screener import query as _scr_query
+            _scr_query.refresh_what_was_asked_for()       # a note a web follower left (shared_state)
+        except Exception as e:
+            print(f"[scheduler] screener shared note error: {e}")
         try:
             live_tier.sweep_job()
         except Exception as e:
@@ -7673,6 +7678,15 @@ async def lifespan(app: FastAPI):
         _bars_corrections.start_background_sync()
     except Exception as e:  # noqa: BLE001
         print(f"[startup] bars-corrections sync start failed (non-fatal): {e}")
+    # This pod's stored days from before a split, read on today's scale (split_read_scale): the jobs process works the
+    # factors out; the leader only without one, or after a hand-back. BARS_SPLIT_READ=0 = off.
+    try:
+        from api.services import jobs_split as _js_srs, split_read_scale as _split_read_scale
+        _js_srs.on_handback(_split_read_scale.JOB, _split_read_scale.start_in_jobs)
+        if _js_srs.leader_runs(_split_read_scale.JOB):
+            _split_read_scale.start_in_jobs()
+    except Exception as e:  # noqa: BLE001
+        print(f"[startup] split read scale start failed (non-fatal): {e}")
 
     # Brain Pack: nightly uct-intelligence code+KB from R2 (flag-off by default)
     if os.environ.get("BRAIN_PACK_ENABLED", "0") == "1":
@@ -12437,12 +12451,14 @@ async def lifespan(app: FastAPI):
         print(f"[shutdown] capability detector stop failed (non-fatal): {type(e).__name__}")
     # the beacon's housekeeping thread (started above): a thread this lifespan started is stopped by this lifespan
     try:
+        import asyncio as _pb_aio
         from api.services import perf_beacon as _perf_beacon_stop
-        _perf_beacon_stop.shutdown()
+        # off the loop: it waits up to 2 s for a thread that may itself be waiting for its lane turn (2026-12-24)
+        await _pb_aio.to_thread(_perf_beacon_stop.shutdown)
     except Exception as e:
         print(f"[shutdown] perf beacon housekeeping stop failed (non-fatal): {type(e).__name__}")
     try:
-        trade_exchange_news_router.stop_background()
+        await trade_exchange_news_router.stop_background()
     except Exception as e:
         print(f"[shutdown] trade-exchange-news stop failed (non-fatal): {type(e).__name__}")
     # -- Massive WS graceful stop (deploy-survival P1) ---------------------

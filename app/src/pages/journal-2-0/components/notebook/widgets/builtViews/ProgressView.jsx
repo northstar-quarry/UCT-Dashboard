@@ -53,13 +53,14 @@ export default function ProgressView({ params, onDrill, board = false }) {
         {!board && <span className={styles.metricLabel}>{label}</span>}
         <span className={`${styles.metricValue} ${c.hidden ? styles.metricHidden : toneOf(c.value)}`}>
           {c.text}
-          {c.small && <span className={styles.badge}>{SMALL_SAMPLE}</span>}
+          {c.small && !board && <span className={styles.badge}>{SMALL_SAMPLE}</span>}
         </span>
         {/* On a board: the figure, what it is under it, as every other tile there. */}
         {board && <span className={styles.metricLabel}>{label}</span>}
         <span className={styles.compareLine}>
           <span>{of}</span>
           {pct && !shared && <span>{pct}</span>}
+          {c.small && board && <span>{SMALL_SAMPLE}</span>}
         </span>
         {!(useGoal && target === null) && (
           <svg className={styles.chart} viewBox={`0 0 ${BAR_W} ${BAR_H}`} width="100%" height={BAR_H}

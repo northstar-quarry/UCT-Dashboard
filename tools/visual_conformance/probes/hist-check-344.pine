@@ -1,0 +1,15 @@
+//@version=6
+indicator("Hist Check 344")
+// Asks: `array.set` at a place worked out as a half (`array.get` reads the item below it). A stop is an answer too.
+get(list, place) => array.get(list, place)
+put(list, place) =>
+    array.set(list, place, 99.0)
+    array.size(list)
+a = array.from(10.0, 20.0, 30.0, 40.0)
+half = (1 + bar_index % 2 * 2) / 2
+plot(get(a, half), "a1", display = display.data_window)
+plot(put(a, half), "b1", display = display.data_window)
+plot(array.get(a, 0), "b2", display = display.data_window)
+plot(array.get(a, 1), "b3", display = display.data_window)
+plot(array.get(a, 2), "b4", display = display.data_window)
+plot(half, "h1", display = display.data_window)

@@ -35,7 +35,7 @@ const PAIR = /^[A-Z0-9]{1,20}USD$/
 
 /** A plain stock or ETF ticker: never a currency pair, a ratio (QQQ/SPY), an index series ($SPX) or a breadth name. */
 export function canWatchSymbol(sym) {
-  return typeof sym === 'string' && TICKER.test(sym) && !(sym.length > 5 && PAIR.test(sym))
+  return typeof sym === 'string' && TICKER.test(sym) && !(sym.length > 4 && PAIR.test(sym))
 }
 
 /** True in a phone app that can show a watch at all. */

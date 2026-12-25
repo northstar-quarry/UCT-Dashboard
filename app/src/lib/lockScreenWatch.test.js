@@ -58,7 +58,7 @@ describe('what can be watched, and what a watch shows', () => {
       expect(canWatchSymbol(no), String(no)).toBe(false)
     }
     // the pair rule is lib/cryptoPairs' own: the two never disagree about a symbol
-    for (const s of ['BTCUSD', 'SOLUSD', 'DOGEUSD', 'NVDA', 'CUSD', 'USD', 'AUSD']) {
+    for (const s of ['BTCUSD', 'OPUSD', 'SOLUSD', 'DOGEUSD', 'NVDA', 'CUSD', 'USD', 'AUSD']) {
       expect(canWatchSymbol(s), s).toBe(!isPairShaped(s) && /^[A-Z][A-Z0-9.-]{0,9}$/.test(s))
     }
     expect(PAIR_SHAPE.source).toBe('^[A-Z0-9]{1,20}USD$')

@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
-import { codeKindOf, pasteMaxChars, IMPORT_MAX_CHARS, JS_PASTE_MAX_CHARS, MIN_CODE_STATEMENTS, DEEPVUE, UCT_JS, PINE } from './codePaste'
+import { codeKindOf, foreignLanguageOf, pasteMaxChars, IMPORT_MAX_CHARS, JS_PASTE_MAX_CHARS, MIN_CODE_STATEMENTS, DEEPVUE, UCT_JS, PINE, FOREIGN } from './codePaste'
 import { messageLengthNote, converseBody, jsScriptOf, CONVERSE_LIMITS } from './converseClient'
 import { MAX_SOURCE_CHARS } from '../../engine/jsLane/jsRun.js'
 import { newAuthoringState } from './authoringState'
@@ -28,7 +28,48 @@ describe('the mirror reads the shared cases', () => {
     it(`${c.kind}: ${c.text.slice(0, 30).replace(/\n/g, ' ')}`, () => expect(codeKindOf(c.text)).toBe(c.kind))
   }
   it('CONTROL: the cases hold every kind and chat', () => {
-    expect(new Set(CASES.map((c) => c.kind))).toEqual(new Set(['deepvue', 'uct-js', 'pine', null]))
+    expect(new Set(CASES.map((c) => c.kind))).toEqual(new Set(['deepvue', 'uct-js', 'pine', 'foreign', null]))
+  })
+})
+
+// ⭐⭐ (2026-12-22) a script written for another charting platform is code too (the server's `code_paste.FOREIGN`)
+describe('a script of another charting platform is pasted code', () => {
+  const foreign = CASES.filter((c) => c.kind === FOREIGN)
+  it('each is read as its own language, two or more of each', () => {
+    for (const c of foreign) expect(foreignLanguageOf(c.text), c.text.slice(0, 40)).toBe(c.language)
+    const count = {}
+    for (const c of foreign) count[c.language] = (count[c.language] || 0) + 1
+    expect(Object.keys(count).sort()).toEqual(['afl', 'easylanguage', 'mql', 'ninjascript', 'probuilder', 'thinkscript'])
+    expect(Math.min(...Object.values(count))).toBeGreaterThanOrEqual(2)
+  })
+  it('CONTROL: no other case is read as one, and the cases hold chat that names the platforms', () => {
+    for (const c of CASES.filter((x) => x.kind !== FOREIGN)) expect(foreignLanguageOf(c.text), c.text.slice(0, 40)).toBeNull()
+    expect(CASES.filter((c) => c.kind === null && /thinkorswim|TradeStation|AmiBroker/.test(c.text)).length).toBeGreaterThanOrEqual(4)
+  })
+  it('it is counted against the cap of a paste a writer rewrites, never the chat limit', () => {
+    const long = `${foreign[0].text}\n${'def pad = close;\n'.repeat(140)}`
+    expect(long.length).toBeGreaterThan(CONVERSE_LIMITS.maxMessage)
+    expect(codeKindOf(long)).toBe(FOREIGN)
+    expect(pasteMaxChars(FOREIGN)).toBe(IMPORT_MAX_CHARS)
+    expect(messageLengthNote(long)).toEqual({ over: false, text: `${long.length.toLocaleString('en-US')} of 24,000 characters of pasted code` })
+  })
+  it('a 60,000 character message is read in under 50 ms, whatever its shape', () => {
+    const n = JS_PASTE_MAX_CHARS
+    const hard = [
+      `input x = ${' '.repeat(n)}\ndef a = 1;\nplot b = 2;`, `def a = 1;\nplot b = 2;\n${'next bar at '.repeat(n / 12)}`,
+      `a = 1;\nb = 2;\nPlot(${'color '.repeat(n / 6)}`, `a = 1;\nb = 2;\nreturn ${'as '.repeat(n / 3)}`,
+      `a = 1;\nb = 2;\n${'Average[ '.repeat(n / 9)}`, `${'input a = 1;\n'.repeat(n / 13)}`, `a=1;\nb=2;\nc=3;${'\n'.repeat(n)}x=1;`,
+    ]
+    for (const text of hard) codeKindOf(text)
+    for (const text of hard) {
+      let best = Infinity
+      for (let i = 0; i < 3; i += 1) {
+        const started = performance.now()
+        codeKindOf(text)
+        best = Math.min(best, performance.now() - started)
+      }
+      expect(best, text.slice(0, 40)).toBeLessThan(50)
+    }
   })
 })
 

@@ -56,7 +56,7 @@
   color: var(--text-muted);
   cursor: pointer;
 }
-.toggle:hover { color: var(--ut-gold); }
+.toggle:hover { color: var(--text-bright); }
 .toggle:focus-visible {
   outline: 2px solid var(--ut-gold);
   outline-offset: 2px;

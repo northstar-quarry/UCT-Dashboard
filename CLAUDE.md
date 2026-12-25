@@ -785,8 +785,9 @@ trades (`imported:true` flag + `coach_prompts.py` rule).
   multi-instance.
   ⭐ **`WEB_WORKERS` > 1 (dark, 2026-11-29, `api/services/web_roles.py`):** several web processes, ONE leader.
   Every item on this list stays correct because only the LEADER serves the routes that hold it: a follower answers
-  only `web_follower_proxy.FOLLOWER_ROUTES` (each entry with its reason, census-railed) and streams everything else
-  to the leader. The RATE_LIMIT_POLICY family counters, which the allowlisted GETs spend, live in ONE container-wide
+  only `web_follower_proxy.FOLLOWER_ROUTES` and, for a POST that only reads (a Screener scan), `READ_POSTS` (each entry
+  with its reason, census-railed) and streams everything else to the leader. What a scan needs of the leader's memory
+  crosses over in `screener/shared_state.py`; a missing fact hands the request to the leader. The RATE_LIMIT_POLICY family counters, which the allowlisted GETs spend, live in ONE container-wide
   table every process maps (`api/services/shared_rate_store.py`, an mmap'd file under /dev/shm with an flock), so a
   member's budget is the same with N processes. A new item on this list is safe by default; a new FOLLOWER_ROUTES
   entry must prove its handler touches none of them. ⭐ **A coin's bars and quote are answered by followers too
@@ -5585,11 +5586,13 @@ The member-facing Discord charts and `/flow` cards. **Runbook and evidence:**
   and the single bars gate queues (13 s seen). Do NOT shrink below `PAGE_BARS` to fix it — measured
   worse (blank charts) on 2026-08-26; needs its own session.
 
-## Discord `/buzz` — ticker-mention board (LIVE in #main-chat, 2026-09-02)
+## Discord `/buzz` — ticker-mention board (ON DEMAND ONLY since 2026-12-24)
 
 Counts ticker mentions in `#main-chat` and reports which names the room is
-actually talking about — on demand via `/buzz`, and on a schedule as a rendered
-board image. **Live: seven posts a session, mon-fri**, into a ~750-member room.
+actually talking about — on demand via `/buzz`. ⛔ **The scheduled posts are OFF**
+(owner, 2026-12-24: "I still want it to be called upon for folks whenever they
+want. Just not auto sent"). Do not re-arm them without the owner asking. The
+schedule notes below describe the switched-off path.
 
 - **Source:** `api/services/buzz_{store,extract,universe,boards,image,reply,ingest}.py`
   + `api/services/discord_buzz_digest.py`; board page
@@ -5599,12 +5602,12 @@ board image. **Live: seven posts a session, mon-fri**, into a ~750-member room.
   message text** — `message_id` + `channel_id` reconstruct a jump link, which
   stays true when a member edits or deletes; a stored copy would not. The
   composite PK makes re-ingesting an overlapping window a no-op.
-- **Schedule:** `DEFAULT_TIMES` in `discord_buzz_digest.py` — 10:00, 10:30,
+- **Schedule (OFF since 2026-12-24):** `DEFAULT_TIMES` in `discord_buzz_digest.py` — 10:00, 10:30,
   11:30, 12:30, 14:00, 16:15, 17:30 ET. ⛔ **Read it there.** `BUZZ_DIGEST_TIMES`
   is deliberately UNSET in production so the schedule has ONE authority.
   One `add_job` per slot: a CronTrigger with a list of times fires the cross
   product, which is seven jobs' worth of posts per slot.
-- **Env (web):** `BUZZ_DIGEST_ENABLED=1` · `BUZZ_DIGEST_CHANNEL` (bot token, not
+- **Env (web):** `BUZZ_DIGEST_ENABLED=0` (`1` turns the posts back on) · `BUZZ_DIGEST_CHANNEL` (bot token, not
   a webhook) · `BUZZ_CHANNELS`. Rollback is the flag alone. The **ingest poller
   and `/buzz` are NOT gated on it** — turning posting off never stops counting.
 

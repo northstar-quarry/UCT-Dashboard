@@ -118,18 +118,18 @@ describe('BrokerAccountHero', () => {
     expect(container.querySelector('svg')).toBeInTheDocument()      // the curve
     // 3M change = last − first = 14632.18 − 12000 = +$2,632.18 (est. history)
     expect(screen.getByText(/\+\$2,632\.18/)).toBeInTheDocument()
-    expect(screen.getByText('Margin Used')).toBeInTheDocument()
+    expect(screen.getByText('Margin used')).toBeInTheDocument()
     expect(screen.getByText('$12,053.04')).toBeInTheDocument()      // = -brokerCash
   })
 
-  it('Cash + Margin Used prefer the fill-derived brokerCashLive over the sync-stale cash', () => {
+  it('Cash + Margin used prefer the fill-derived brokerCashLive over the sync-stale cash', () => {
     // 2026-08-26 incident: cash synced pre-market, then an intraday buy — the
     // backend derives the true current cash; every cash consumer must use it.
     const acct = { ...brokerAccount, brokerCashLive: -22047.04, brokerCashLiveFills: 1 }
     render(<BrokerAccountHero account={acct} aggregates={aggregates} />)
     selectDailyRange()
     expect(screen.getByText('-$22,047.04')).toBeInTheDocument()  // Cash stat
-    expect(screen.getByText('$22,047.04')).toBeInTheDocument()   // Margin Used
+    expect(screen.getByText('$22,047.04')).toBeInTheDocument()   // Margin used
     expect(screen.queryByText('$12,053.04')).not.toBeInTheDocument()
     expect(screen.queryByText('-$12,053.04')).not.toBeInTheDocument()
   })

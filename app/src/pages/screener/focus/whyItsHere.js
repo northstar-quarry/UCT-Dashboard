@@ -9,6 +9,7 @@ import { sessionCloseLabel } from './dates'
 export const NOT_CHECKABLE_KEYS = new Set([
   'universe', 'list', 'scan', 'tickers', 'arith', 'base_structure', 'pattern_engine_id',
 ])
+const POOLS = new Set(['universe', 'list'])
 const CHECK_OPS = new Set(['gte', 'lte', 'gt', 'lt', 'between', 'eq', 'in', 'not_in'])
 const MAX = 5
 // RS screens (unit U5): the strip's places kept for fact notes when the screen's own filter
@@ -132,9 +133,12 @@ export function archiveNote(row) {
 // alone would leave them fewer than FACT_SLOTS places, the last places go to the facts and the
 // checks they displace are counted into `more` (which opens the Filters drawer, where they are).
 // A fact that does not fit is simply not shown: it is no filter, so it is never counted there.
+// `filters`: how many of them the Filters button counts (no pool, no note about the stock), and `tested`: how many of `items`,
+// from the first, came from the screen and not from `facts`.
 export function whyItsHere({ filters = {}, logic = null, rank = null, metaFilters = [], row = {}, live = null, snapshotDate = null, facts = null } = {}) {
   const defs = Object.fromEntries((metaFilters || []).map(f => [f.key, f]))
   const all = []
+  const counted = Object.entries(filters || {}).filter(([k, v]) => v && !POOLS.has(k)).length + (logic ? 1 : 0)
   // The close the row's numbers describe: its own bars_asof, else the session before the build.
   const asOfClose = sessionCloseLabel(snapshotDate, row?.bars_asof)
   for (const [key, spec] of Object.entries(filters || {})) {
@@ -179,7 +183,7 @@ export function whyItsHere({ filters = {}, logic = null, rank = null, metaFilter
   if (notes.length) {
     const shown = notes.slice(0, Math.min(MAX, Math.max(MAX - all.length, FACT_SLOTS)))
     const kept = all.slice(0, MAX - shown.length)
-    return { items: [...kept, ...shown], more: all.length - kept.length }
+    return { items: [...kept, ...shown], more: all.length - kept.length, filters: counted, tested: kept.length }
   }
-  return { items: all.slice(0, MAX), more: Math.max(0, all.length - MAX) }
+  return { items: all.slice(0, MAX), more: Math.max(0, all.length - MAX), filters: counted, tested: Math.min(all.length, MAX) }
 }

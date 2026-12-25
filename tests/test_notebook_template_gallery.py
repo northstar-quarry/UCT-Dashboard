@@ -239,8 +239,8 @@ def test_property_DEFINITIONS_travel_and_no_value_does(svc):
     gid = _publish(svc)["id"]
     defs = svc.get_item(A, gid)["propertyDefs"]
     by_name = {d["name"]: d for d in defs}
-    assert set(by_name) == {"Thesis Status", "Setup", "Private notes", "Related"}
-    assert by_name["Thesis Status"] == {"builtinId": "builtin:thesis_status", "name": "Thesis Status", "type": "select"}
+    assert set(by_name) == {"Thesis status", "Setup", "Private notes", "Related"}
+    assert by_name["Thesis status"] == {"builtinId": "builtin:thesis_status", "name": "Thesis status", "type": "select"}
     assert [o["label"] for o in by_name["Setup"]["options"]] == ["Breakout", "Pullback"]
     assert "id" not in by_name["Setup"]["options"][0]             # fresh ids are the copier's
     assert by_name["Related"] == {"name": "Related", "type": "relation"}
@@ -349,7 +349,7 @@ def test_use_template_copies_into_your_templates_and_later_edits_never_reach_it(
     assert copy["bodyJson"] == svc.get_item(B, gid)["bodyJson"]
     assert copy["properties"] == {}                                 # definitions, never values
     assert out["properties"]["added"] == ["Setup", "Private notes", "Related"]
-    assert out["properties"]["existing"] == ["Thesis Status"]
+    assert out["properties"]["existing"] == ["Thesis status"]
     # the author edits and resubmits -- B's copy does not move
     conn = _conn()
     conn.execute("UPDATE j2_note_templates SET body_json = ? WHERE id = ?",

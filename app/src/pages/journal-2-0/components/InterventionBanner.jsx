@@ -29,7 +29,7 @@ export default function InterventionBanner({ interventions = [], onDismiss }) {
           }}>
             <span style={{ fontSize: 16, lineHeight: 1.2 }}><UIcon name={s.icon} size={16} /></span>
             <div style={{ flex: 1, fontSize: 12, lineHeight: 1.5, color: 'var(--text-bright)' }}>
-              <strong style={{ color: 'var(--ut-gold, #c9a84c)', fontSize: 10 }}><UIcon name="compass" size={10} style={{ verticalAlign: '-1px', marginRight: 3 }} />Compass heads-up</strong>
+              <strong style={{ color: 'var(--text-bright)', fontSize: 11 }}><UIcon name="compass" size={10} style={{ verticalAlign: '-1px', marginRight: 3 }} />Compass heads-up</strong>
               <div><PrivateDollars text={i.message} /></div>
             </div>
             {onDismiss && (

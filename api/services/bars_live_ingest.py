@@ -298,22 +298,33 @@ def universe_am_handler():
     (`MINUTE_FRAMES_ENABLED` unset, the default) it is `on_am` ITSELF, the same object as
     before, so the universe feed is unchanged. On, it is `on_am` followed by the minute-frame
     publisher's (api/services/minute_frame_publisher.py), each guarded so neither can break
-    the other."""
-    from api.services import minute_frame_publisher as mfp
+    the other. With BARS_STREAM_PRICE_HALF_UP on (price_grain), whichever of the two it is gets
+    every bar with its prices at the vendor's grain (`price_grain.vendor_bar`); off (the default),
+    exactly as above."""
+    from api.services import minute_frame_publisher as mfp, price_grain
     if not mfp.enabled():
-        return on_am
-    pub_on_am = mfp.on_am
+        inner = on_am
+    else:
+        pub_on_am = mfp.on_am
 
-    def both(sym: str, bar: dict) -> None:
-        try:
-            on_am(sym, bar)
-        finally:
+        def both(sym: str, bar: dict) -> None:
             try:
-                pub_on_am(sym, bar)
-            except Exception:  # noqa: BLE001 - frames must never cost the forwarder an event
-                pass
+                on_am(sym, bar)
+            finally:
+                try:
+                    pub_on_am(sym, bar)
+                except Exception:  # noqa: BLE001 - frames must never cost the forwarder an event
+                    pass
+        inner = both
+    if not price_grain.stream_half_up():
+        return inner
 
-    return both
+    def at_vendor_grain(sym: str, bar: dict) -> None:
+        # (2026-12-24) BARS_STREAM_PRICE_HALF_UP: the stream's half ticks at the vendor's own 4-decimal grain, ONCE, before
+        # both consumers (bars-api's rows and the devices' frames), so neither ever sees a price the other rounds apart
+        # (price_grain WHY: 0.26335 stored 0.2633 where the vendor's aggregates and the device packs hold 0.2634).
+        inner(sym, price_grain.vendor_bar(bar) if isinstance(bar, dict) else bar)
+    return at_vendor_grain
 
 
 def note_gap_connect() -> None:

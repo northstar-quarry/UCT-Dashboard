@@ -11,7 +11,7 @@ const W = (type, x, y, w, h, color = 'A', opts = null) => ({ type, x, y, w, h, c
 
 export const PRESETS = Object.freeze([
   { id: 'board', name: 'Board', starter: true, blurb: 'A big chart, your results, and why each stock is there.',
-    widgets: [W('chart', 0, 0, 17, 20), W(RESULTS, 17, 0, 7, 12, 'A', { rows: 'line' }), W(WHY, 17, 12, 7, 8)] },
+    widgets: [W('chart', 0, 0, 17, 20), W(RESULTS, 17, 0, 7, 13, 'A', { rows: 'line' }), W(WHY, 17, 13, 7, 7)] },
   { id: 'compare', name: 'Two screens', starter: true, blurb: 'Two screens side by side, each with a chart of its own.',
     widgets: [W(RESULTS, 0, 0, 5, 20, 'A', { rows: 'line' }), W('chart', 5, 0, 14, 10), W('chart', 5, 10, 14, 10, 'B'), W(RESULTS, 19, 0, 5, 20, 'B', { rows: 'line', nth: 1 })] },
   { id: 'three', name: 'Three columns', blurb: 'Screens always visible, then results, then the chart with news under it.',
@@ -25,6 +25,16 @@ export const PRESETS = Object.freeze([
   { id: 'days', name: 'Day by day', blurb: 'How many stocks a screen found on each past day. Press a day to see its list.',
     widgets: [W(RESULTS, 0, 0, 6, 20, 'A', { rows: 'line' }), W(DAYS, 6, 0, 18, 8), W('chart', 6, 8, 18, 12)] },
 ])
+
+// "Board" gave its list more height on 2026-12-24. A board nobody has rearranged since it was made is on the new arrangement too;
+// one that was changed in any way is the member's own and stays as it is.
+const WAS = { board: { '17,0,7,12': { h: 13 }, '17,12,7,8': { y: 13, h: 7 } } }
+export function redrawn(board) {
+  const to = board.changed ? null : WAS[board.preset]
+  if (!to) return board
+  const at = board.widgets.map(w => to[`${w.x},${w.y},${w.w},${w.h}`] || null)
+  return at.filter(Boolean).length === Object.keys(to).length ? { ...board, widgets: board.widgets.map((w, i) => (at[i] ? { ...w, ...at[i] } : w)) } : board
+}
 
 // A tablet's: fewer, bigger widgets. `side` reads best held sideways, `stack` upright.
 export const TABLET_PRESETS = Object.freeze([

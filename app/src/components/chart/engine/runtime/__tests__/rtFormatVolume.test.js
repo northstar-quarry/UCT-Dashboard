@@ -44,7 +44,7 @@ describe('⭐⭐ `str.tostring(x, format.volume)` on the runtime lane', () => {
     expect(run(src('format.percent', '33.33%'), mk([33.333]))[0]).toEqual([1])
     expect(run(src('acc > 2 ? "#.0" : "#.##"', '12.3'), mk([12.3456]))[0]).toEqual([1])
     expect(run(src('acc > 2 ? format.volume : "#.##"', '1.5K'), mk([1500]))[0]).toEqual([1])
-    expect(() => run(src('acc > 2 ? "" : "#"', 'x'), mk([5]))).toThrow(/an empty format/)
+    expect(run(src('acc > 2 ? "" : "#"', '5.25'), mk([5.25]))[0]).toEqual([1]) // (an empty one is none: `hist-check-306`)
   })
   it('⛔ CONTROL: a format this lane does not read is still refused by name', () => {
     const built = buildRuntimeIr(['//@version=6', 'indicator("t")', 'var acc = 0.0', 'acc := volume',

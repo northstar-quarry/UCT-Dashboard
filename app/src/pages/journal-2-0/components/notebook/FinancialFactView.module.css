@@ -28,7 +28,7 @@
 
 .ticker {
   font-weight: 700;
-  color: var(--ut-gold);
+  color: var(--text-bright);
   font-size: 13px;
   letter-spacing: 0.3px;
 }
@@ -75,8 +75,6 @@
   color: var(--text-muted);
   font-size: 11px;
   min-width: 64px;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
 }
 
 .rowValue {

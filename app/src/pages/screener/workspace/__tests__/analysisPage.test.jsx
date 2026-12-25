@@ -79,7 +79,7 @@ afterEach(async () => { await settle(550); for (const [k, d] of Object.entries(r
 
 const open = widgets => {
   net.prefs = widgets
-  render(<MemoryRouter><AuthContext.Provider value={{ user: { id: 'member-a' } }}><SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><ScreenerWorkspace /></SWRConfig></AuthContext.Provider></MemoryRouter>)
+  return render(<MemoryRouter><AuthContext.Provider value={{ user: { id: 'member-a' } }}><SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><ScreenerWorkspace /></SWRConfig></AuthContext.Provider></MemoryRouter>)
 }
 const widget = id => document.querySelector(`[data-widget-id="${id}"]`)
 const inWidget = id => within(widget(id))
@@ -253,6 +253,13 @@ describe('what the widgets show', () => {
     fireEvent.keyDown(plot, { key: 'ArrowRight' })
     fireEvent.keyDown(plot, { key: 'ArrowRight' })
     expect(within(plot).getByRole('status')).toHaveTextContent(/^LLY, .*RS rank 91/)
+    // A Watchlist on the board listens on the window, and would go down its own list with the same key.
+    const heard = vi.fn(); window.addEventListener('keydown', heard)
+    fireEvent.keyDown(plot, { key: 'ArrowDown' }); fireEvent.keyDown(plot, { key: 'ArrowUp' })
+    expect(heard).not.toHaveBeenCalled()
+    fireEvent.keyDown(plot, { key: 'x' })
+    window.removeEventListener('keydown', heard)
+    expect(heard).toHaveBeenCalledTimes(1)
     fireEvent.keyDown(plot, { key: 'Enter' })
     expect(sym()).toBe('LLY')
   })
@@ -262,6 +269,21 @@ describe('what the widgets show', () => {
     expect(sym()).toBe('LLY')
     await press('w-1', 'Healthcare')
     await shows('LLY')
+  })
+  test('until the open "Change today" is the last session\'s, and says so; nothing is said once prices are live, or of another field', async () => {
+    const at = state => { refuse = a => ({ ...analyze(a, found), snapshot_date: '2026-12-24', snapshot: { live: { state } } }) }
+    const three = () => beside([HEAT, {}], [NUMBERS, { figures: [{ stat: 'avg', field: 'chg_pct_1d' }, { stat: 'avg', field: 'rs_rank' }] }])
+    at('nightly')
+    const page = open(three())
+    await waitFor(() => expect(widget('w-1')).toHaveTextContent('Change today is as of the Dec 23 close'))
+    expect(await find('w-2', /^Average change today: /)).toHaveTextContent(/Market .* · Dec 23 close$/)
+    expect(await find('w-2', /^Average RS rank: /)).not.toHaveTextContent('close')
+    page.unmount()
+    at('live')
+    open(three())
+    expect(await find('w-2', /^Average change today: \S/)).toHaveTextContent('Market')
+    await find('w-1', /^LLY, Change today/)
+    expect(document.body).not.toHaveTextContent('Dec 23 close')
   })
   test('a spread or a scatter that gets smaller under the pointer goes on', async () => {
     open(board([LIST, CHART, W('w-1', SPREAD, 8, 0, 8, 10), W('w-2', PLOT, 16, 0, 8, 10), W('w-3', GROUPS, 8, 10, 16, 10, 'A', { by: 'vars_state' })]))

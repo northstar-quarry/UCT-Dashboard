@@ -1,0 +1,9 @@
+//@version=6
+indicator("Hist Check 361", overlay = true)
+// the 56th line is made on the last bar, by a function
+f(float y) =>
+    line.new(bar_index, y, bar_index + 1, y)
+    1
+if bar_index > last_bar_index - 56
+    f(high)
+plot(array.size(line.all), "a lines")
