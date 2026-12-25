@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-24, split from the door polish PR) what the dock shows of a reply, in the browser only: one \"Not included\" list with each left-out part once, and the door's own leads said in the member's words. The reply on the wire is unchanged.",
+ "mutants": [
+  {
+   "id": "PC-15",
+   "mutant": "only the first \"Not included\" sentence is listed; the second stays in the text",
+   "file": "app/src/components/chart/builder/studio/plainWords.js",
+   "from": "  for (let n = 0; n < NOT_INCLUDED_MAX; n += 1) {",
+   "to": "  for (let n = 0; n < 1; n += 1) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/notIncludedOnce.test.js",
+   "expectRed": "keeps the wording that says more"
+  },
+  {
+   "id": "PC-16",
+   "mutant": "a part said twice is listed twice",
+   "file": "app/src/components/chart/builder/studio/plainWords.js",
+   "from": "doesNot: groups.length > 1 ? oncePerPart(groups) : (groups[0] || [])",
+   "to": "doesNot: groups.flat()",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/notIncludedOnce.test.js",
+   "expectRed": "keeps the wording that says more"
+  },
+  {
+   "id": "PC-17",
+   "mutant": "parts of one sentence are merged when they look alike",
+   "file": "app/src/components/chart/builder/studio/plainWords.js",
+   "from": "all.some((y, j) => j !== i && y.group !== x.group",
+   "to": "all.some((y, j) => j !== i",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/notIncludedOnce.test.js",
+   "expectRed": "parts of ONE sentence are never merged"
+  },
+  {
+   "id": "PC-18",
+   "mutant": "the dock shows the door's \"UCT's check on N bars:\" lead as sent",
+   "file": "app/src/components/chart/builder/studio/dockText.js",
+   "from": "  return text.replace(CHECK_ON, 'Tested on $1: ').replace(BARE_LEAD,",
+   "to": "  return text.replace(BARE_LEAD,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/ownLinesMemberWords.test.js",
+   "expectRed": "a finding on named bars reads"
+  },
+  {
+   "id": "PC-19",
+   "mutant": "the dock shows the bare leads as sent",
+   "file": "app/src/components/chart/builder/studio/dockText.js",
+   "from": ".replace(BARE_LEAD, (whole, before, first) => before + first.toUpperCase())",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/ownLinesMemberWords.test.js",
+   "expectRed": "a bare lead goes and the sentence starts with its own capital"
+  },
+  {
+   "id": "PC-20",
+   "mutant": "the dock rewords the script lanes only, not a built or edited formula",
+   "file": "app/src/components/chart/builder/studio/dockText.js",
+   "from": "    const shown = shownLine(f.text, tableRows)\n    const own = ownLinesInMemberWords(lead) ||",
+   "to": "    const shown = withTableRead(f.text, tableRows)\n    const own = ownLinesInMemberWords(lead) ||",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/ownLinesMemberWords.test.js",
+   "expectRed": "the dock shows no internal lead"
+  }
+ ]
+}
