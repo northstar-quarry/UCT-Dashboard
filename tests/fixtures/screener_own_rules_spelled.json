@@ -1,0 +1,267 @@
+[
+ {
+  "rule": "sma(20) > 1",
+  "source": "(sma(close, 20) > 1)",
+  "hash": "sha256:b655344f461792830914a7f6ef42c30536e6bf80902e6f10226599ea94787e59"
+ },
+ {
+  "rule": "sma(volume, 50) > 1",
+  "source": "(sma(volume, 50) > 1)",
+  "hash": "sha256:a1396b75eeb51065639f1144333fc6f5ea02662bb02546320a4dc850e1eb4ab4"
+ },
+ {
+  "rule": "ema(21) > 1",
+  "source": "(ema(close, 21) > 1)",
+  "hash": "sha256:4aaf594cf5d5a72062969426b2d7c358014ee527854caeedd8c9a0be1c7e672a"
+ },
+ {
+  "rule": "wma(10) > 1",
+  "source": "(wma(close, 10) > 1)",
+  "hash": "sha256:f550e1f511add452d902fe29f05339e06007a1ccaaec2ecd576c244f9a4f020d"
+ },
+ {
+  "rule": "highest(high, 20)[1] > 1",
+  "source": "(highest(high, 20)[1] > 1)",
+  "hash": "sha256:3ff89be4cac1d820beb92fc24aea904035d961ce3c9e5b400ce5b4d8d585a86f"
+ },
+ {
+  "rule": "lowest(low, 30) > 1",
+  "source": "(lowest(low, 30) > 1)",
+  "hash": "sha256:363e701aec99bdce929c5814f443993106a4f6b613f76706feaca5a1bd6a3880"
+ },
+ {
+  "rule": "total(volume, 5) > 1",
+  "source": "(sum(volume, 5) > 1)",
+  "hash": "sha256:45881049ce2c46192fa38021c7301c816b9a6720a5c8b7b67c1844f229ca354d"
+ },
+ {
+  "rule": "stdev(20) > 1",
+  "source": "(stdev(close, 20) > 1)",
+  "hash": "sha256:12014281cb6c04bc435ab048e64ff964d3eb6dcfc562569aea2e5bc7715c51f6"
+ },
+ {
+  "rule": "percentile(volume, 100) > 1",
+  "source": "(percentrank(volume, 100) > 1)",
+  "hash": "sha256:db95bcddf9b6ccfdc223076a8ee29b37ffeb3489d50cdd021f8c29d126187f13"
+ },
+ {
+  "rule": "rsi(14) > 1",
+  "source": "(rsi(close, 14) > 1)",
+  "hash": "sha256:080f3c75bb73e2aed337b29dd20962ea6394f62a9f04d840ccacba68fef7202f"
+ },
+ {
+  "rule": "atr(14) > 1",
+  "source": "(atr(high, low, close, 14) > 1)",
+  "hash": "sha256:6e35a3abd50956ba05b4c8a691a5c926f471890edcc50de3cf286374c318d70f"
+ },
+ {
+  "rule": "adx(14) > 1",
+  "source": "(adx(high, low, close, 14) > 1)",
+  "hash": "sha256:e2cc58abbc190f01d07cb06b8cc3f97d9b0606af5a5fd00e46e85d4d8faa05d9"
+ },
+ {
+  "rule": "stoch(14) > 1",
+  "source": "(stoch(high, low, close, 14) > 1)",
+  "hash": "sha256:c6f2f6e6a95c694b3a73f84111860e4275b9a05d22105937cabddaad16af838d"
+ },
+ {
+  "rule": "williams_r(14) > 1",
+  "source": "(williamsR(high, low, close, 14) > 1)",
+  "hash": "sha256:a57b488d1eab69d722057dc1f7ae8864c03212f3af2606d9900b72a542be85d3"
+ },
+ {
+  "rule": "mfi(14) > 1",
+  "source": "(mfi(high, low, close, volume, 14) > 1)",
+  "hash": "sha256:dab7d04063395ce24f45bb1b2d372d94d057b12e2aeb3ef0caeecea9feeea9e0"
+ },
+ {
+  "rule": "cci(20) > 1",
+  "source": "(cci(high, low, close, 20) > 1)",
+  "hash": "sha256:b714e2f28bae06bf196fc93f00f5c5ded9cc81845738a352348b1225fdfdaaf1"
+ },
+ {
+  "rule": "bb_upper(20) > 1",
+  "source": "((sma(close, 20) + (2 * stdev(close, 20))) > 1)",
+  "hash": "sha256:4f6802b1ec9fd9a425923608a3a4d581d5526ffac352bc55a272347841c209bc"
+ },
+ {
+  "rule": "bb_lower(20) > 1",
+  "source": "((sma(close, 20) - (2 * stdev(close, 20))) > 1)",
+  "hash": "sha256:405365228484f1dab10c076fa4615472872de35543c3339b77a097cf32b91ffc"
+ },
+ {
+  "rule": "bb_width(20) > 1",
+  "source": "(bbw(close, 20, 2) > 1)",
+  "hash": "sha256:376408c8bd0987642b0f01519ac7ab0614bff9dc4ecdcdb45e055ee7ab1ae5f6"
+ },
+ {
+  "rule": "macd() > 1",
+  "source": "(macd(close, 12, 26) > 1)",
+  "hash": "sha256:eaed7670f113fb0e6b5f8eea68591e28176898d60c2aeb0c874d9a0e0c86ffa0"
+ },
+ {
+  "rule": "macd_signal() > 1",
+  "source": "(ema(macd(close, 12, 26), 9) > 1)",
+  "hash": "sha256:dd9994bf24b7dfc34b269c2a60ce3256205cdb97eb0f4a57f3078f302dc8ddce"
+ },
+ {
+  "rule": "change_pct(5) > 1",
+  "source": "((((close / close[5]) - 1) * 100) > 1)",
+  "hash": "sha256:85253d9acf0087df6c3f993c8e08aacef736c2715f9f20b80888e51344a31bd6"
+ },
+ {
+  "rule": "gap_pct() > 1",
+  "source": "((((open / close[1]) - 1) * 100) > 1)",
+  "hash": "sha256:792170811ffe2af9cc0feee42423e72b67f95b2e63044f544e90d1b4bf309325"
+ },
+ {
+  "rule": "range_pct() > 1",
+  "source": "((((high / low) - 1) * 100) > 1)",
+  "hash": "sha256:c23fcd375d2d279ef99eb71a93b8e70c37f2a3d18d3e0a7cf073b6c063dbe1da"
+ },
+ {
+  "rule": "close_position() > 1",
+  "source": "(((close - low) / (high - low)) > 1)",
+  "hash": "sha256:1b617ac5aab8abc19b14582340966bfb8462f2ba4a2639a9aa6c5d5a8fcef702"
+ },
+ {
+  "rule": "dollar_volume() > 1",
+  "source": "((close * volume) > 1)",
+  "hash": "sha256:01e0ab88fe6fab5dc6af14c0cd0629deebc1cc260f25cc7f02e09ce793fb75e9"
+ },
+ {
+  "rule": "rs_line() > 1",
+  "source": "((close / sym('SPY', close)) > 1)",
+  "hash": "sha256:4a80123b2725fe88e620f38be441d08628ee7ecd493b45c89d7f6f0e4e77dbfe"
+ },
+ {
+  "rule": "bars_since(gap_pct() > 1, 40) > 1",
+  "source": "(barssince(((((open / close[1]) - 1) * 100) > 1), 40) > 1)",
+  "hash": "sha256:a7c4e7e70b309d3b958fff3166dbf37cc6fa3e0f68206cf995bada8094db5508"
+ },
+ {
+  "rule": "when(volume, close > close[1]) > 1",
+  "source": "(((close > close[1]) ? volume : 0) > 1)",
+  "hash": "sha256:7c19d8d0e68863029674ccaab664b7d605791948f1290b0f78bde5929f156c5d"
+ },
+ {
+  "rule": "at_highest(volume, change_pct(1), 63) > 1",
+  "source": "(barsAgo(volume, highestbars(((((close / close[1]) - 1) * 100) + (((abs((((close / close[1]) - 1) * 100)) + 1) * (barindex / 1000000)) / 1000000)), 63), 63) > 1)",
+  "hash": "sha256:79e3c73ab530fd364f036c13e6fd8a8d62ae2b09750e546f7c473a8a8a5d0a1d"
+ },
+ {
+  "rule": "at_lowest(close, volume, 20) > 1",
+  "source": "(barsAgo(close, lowestbars((volume - (((abs(volume) + 1) * (barindex / 1000000)) / 1000000)), 20), 20) > 1)",
+  "hash": "sha256:e3c6074d834e32ca370cc628a5d607c6591ddbf66363fc24ff0c5e287d2492e1"
+ },
+ {
+  "rule": "at_swing_low(low, 1) > 1",
+  "source": "(nz((valuewhen((low[3] == lowest(low, 7)), low[3], 60) > 1), 0) > 0)",
+  "hash": "sha256:dfa2633b762ab91d86e6d1577b7e5ccc2b358c8d588d6088922805e6134aabde"
+ },
+ {
+  "rule": "at_swing_low(close, 2) > 1",
+  "source": "(nz((valuewhen((low[3] == lowest(low, 7)), valuewhen((low[3] == lowest(low, 7)), close[3], 60)[1], 60) > 1), 0) > 0)",
+  "hash": "sha256:a629c4934a8f0d99502094c13b03075ad5c6bb1d04e8de5c031fad50c028dc2d"
+ },
+ {
+  "rule": "abs(change_pct(1)) > 1",
+  "source": "(abs((((close / close[1]) - 1) * 100)) > 1)",
+  "hash": "sha256:cd118fe93ba832b950035f2bf7c53ca6437ecfb4b14bf78f9bd0325e51a9f4a5"
+ },
+ {
+  "rule": "max(sma(10), sma(20), open) > 1",
+  "source": "(max(sma(close, 10), max(sma(close, 20), open)) > 1)",
+  "hash": "sha256:00c2e2381b60e3aa464d5734d138e1565f8d5e2b41127ac809f1de11d7307243"
+ },
+ {
+  "rule": "min(open, close) - 1.5 * low / 2 > 1",
+  "source": "((min(open, close) - ((1.5 * low) / 2)) > 1)",
+  "hash": "sha256:56e73ddc06004b10dcfa69de1b9e709a4a6fbabd8b1b4410006ae2853086459a"
+ },
+ {
+  "rule": "-close[3] > 1",
+  "source": "((-close[3]) > 1)",
+  "hash": "sha256:66d495115ee7212b2faa551a7d4bff60693b15c8fab642c765fcdf8cb60cd645"
+ },
+ {
+  "rule": "market(\"SPY\", sma(20)) > 1",
+  "source": "(sym('SPY', sma(close, 20)) > 1)",
+  "hash": "sha256:8d96e774f7bbb0786ceb7a85197edab4bf467d0e90546edd15a113a06d413a77"
+ },
+ {
+  "rule": "crossed_above(close, sma(20))",
+  "source": "crossOver(close, sma(close, 20))",
+  "hash": "sha256:14390bc26657ab6071b22d2b35f3add838e82a61c3c729201038b47d107404e9"
+ },
+ {
+  "rule": "crossed_below(close, sma(20))",
+  "source": "crossUnder(close, sma(close, 20))",
+  "hash": "sha256:e37afad4c33459f7025c9cfc1d6fb2e36608351bc17798169fb067083d23aa03"
+ },
+ {
+  "rule": "within(crossed_above(close, sma(20)), 10)",
+  "source": "(sum(crossOver(close, sma(close, 20)), 10) > 0)",
+  "hash": "sha256:8d07cdfe9d1d580d8f1331eee4f8f4067260a7cebd78a532325c678bcbe483fb"
+ },
+ {
+  "rule": "not within(crossed_above(close, sma(20)), 10)",
+  "source": "(!(sum(crossOver(close, sma(close, 20)), 10) > 0))",
+  "hash": "sha256:51cd4fdfd6a348fede1e4534405005ccd2d89282021f26e9d2022fcc903671fb"
+ },
+ {
+  "rule": "every(volume < sma(volume, 50), 3)",
+  "source": "(sum((volume < sma(volume, 50)), 3) == 3)",
+  "hash": "sha256:143d2ca2db96dfc560594aa0f665eeaf9ee330de5030bc8645d1d0b309b4f647"
+ },
+ {
+  "rule": "count(volume < sma(volume, 50), 10) >= 6",
+  "source": "(sum((volume < sma(volume, 50)), 10) >= 6)",
+  "hash": "sha256:638b9afa6525f7afbf6882c316d13afce2f2af81bbe21ed5bbb4631d1cbe30d2"
+ },
+ {
+  "rule": "4 < count(close > close[1], 10) <= 6",
+  "source": "((4 < sum((close > close[1]), 10)) && (sum((close > close[1]), 10) <= 6))",
+  "hash": "sha256:5b08e778e6dbe74fb3b21c5c738e6216b675a5fa89ca09892da55e52c5612e8b"
+ },
+ {
+  "rule": "close > close[1] and (volume < sma(volume, 50) or gap_pct() > 1)",
+  "source": "((close > close[1]) && ((volume < sma(volume, 50)) || ((((open / close[1]) - 1) * 100) > 1)))",
+  "hash": "sha256:0e90e0884ba82a3276f667c4f1579eba456c7203452f4dc88e943c69d9161c33"
+ },
+ {
+  "rule": "count_since(volume < sma(volume, 50), crossed_above(close, sma(20)), 15) >= 3",
+  "source": "((sum(crossOver(close, sma(close, 20)), 15) > 0) && (nz((accum(0, (crossOver(close, sma(close, 20)) ? 0 : (self + (volume < sma(volume, 50)))), 15) >= 3), 0) > 0))",
+  "hash": "sha256:e5d335552f48936e5e7556f386fe084a125b9c231af821cb83e0cb53e801a20b"
+ },
+ {
+  "rule": "every_since(close > sma(20), crossed_above(close, sma(20)), 15)",
+  "source": "((sum(crossOver(close, sma(close, 20)), 15) > 0) && (nz((barssince(((!(close > sma(close, 20))) && (!crossOver(close, sma(close, 20)))), 15) > barssince(crossOver(close, sma(close, 20)), 15)), 0) > 0))",
+  "hash": "sha256:30121a41de00cf881672193f84add5a6187f87f9b5201abc1a6f02da865d8f75"
+ },
+ {
+  "rule": "close > value_at(high, crossed_above(close, sma(20)), 15)",
+  "source": "((sum(crossOver(close, sma(close, 20)), 15) > 0) && (nz((close > valuewhen(crossOver(close, sma(close, 20)), high, 15)), 0) > 0))",
+  "hash": "sha256:de17631a3ddf868b49da70e9986ac0d191a013abee243ccb14505ecbeb4f77d8"
+ },
+ {
+  "rule": "highest_since(high, crossed_above(close, sma(20)), 15) > value_at(high, crossed_above(close, sma(20)), 15) * 1.03",
+  "source": "((sum(crossOver(close, sma(close, 20)), 15) > 0) && (nz((accum((-1000000000000000), (crossOver(close, sma(close, 20)) ? high : max(self, high)), 15) > (valuewhen(crossOver(close, sma(close, 20)), high, 15) * 1.03)), 0) > 0))",
+  "hash": "sha256:f58b7297863a53754ebb47a19663e62b3b3ec8a7f93bd9ca36d90fa7301ae721"
+ },
+ {
+  "rule": "lowest_since(low, crossed_above(close, sma(20)), 15) < value_at(low[1], crossed_above(close, sma(20)), 15)",
+  "source": "((sum(crossOver(close, sma(close, 20)), 15) > 0) && (nz((accum(1000000000000000, (crossOver(close, sma(close, 20)) ? low : min(self, low)), 15) < valuewhen(crossOver(close, sma(close, 20)), low[1], 15)), 0) > 0))",
+  "hash": "sha256:17636eb10f22a5ee2f2e0173635ac5e50e14e33ad77fcfcbcd5ca91a4a8b3ac5"
+ },
+ {
+  "rule": "of_last_times(close > close[1], market(\"SPY\", close < close[1]), 5) >= 3",
+  "source": "(nz((((((valuewhen(sym('SPY', (close < close[1])), (close > close[1]), 40) + valuewhen(sym('SPY', (close < close[1])), valuewhen(sym('SPY', (close < close[1])), (close > close[1]), 40)[1], 40)) + valuewhen(sym('SPY', (close < close[1])), valuewhen(sym('SPY', (close < close[1])), valuewhen(sym('SPY', (close < close[1])), (close > close[1]), 40)[1], 40)[1], 40)) + valuewhen(sym('SPY', (close < close[1])), valuewhen(sym('SPY', (close < close[1])), valuewhen(sym('SPY', (close < close[1])), valuewhen(sym('SPY', (close < close[1])), (close > close[1]), 40)[1], 40)[1], 40)[1], 40)) + valuewhen(sym('SPY', (close < close[1])), valuewhen(sym('SPY', (close < close[1])), valuewhen(sym('SPY', (close < close[1])), valuewhen(sym('SPY', (close < close[1])), valuewhen(sym('SPY', (close < close[1])), (close > close[1]), 40)[1], 40)[1], 40)[1], 40)[1], 40)) >= 3), 0) > 0)",
+  "hash": "sha256:4d81b41df04df701a4f9da45564176ccabcfb098743c203523cd4f754ef367f4"
+ },
+ {
+  "rule": "at_swing_low(low, 1) < at_swing_low(low, 2)",
+  "source": "(nz((valuewhen((low[3] == lowest(low, 7)), low[3], 60) < valuewhen((low[3] == lowest(low, 7)), valuewhen((low[3] == lowest(low, 7)), low[3], 60)[1], 60)), 0) > 0)",
+  "hash": "sha256:5a5e93d58b4dba239ab6b9bbf15161f77bc50787a7044d64fc93b33caae7cde5"
+ }
+]

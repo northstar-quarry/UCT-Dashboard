@@ -41,6 +41,9 @@ import { TableHead, TableRow } from './TableRows'
 import tableCss from './Table.module.css'
 import useOpenSettings from './useOpenSettings'
 import { NoneLeft, PartsLine } from './ListParts'
+import { rulesIn } from './ownRules'
+import OwnProgress from './OwnProgress'
+import { useOwnList } from './useOwnRules'
 import { rulesOf } from './analysis/asks'
 import AsOfPicker from '../../charts/widgets/AsOfPicker'
 import { useAsOfInfo } from '../../charts/widgets/scanLibrary'
@@ -129,7 +132,11 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const asTable = opts.rows === 'table', asCharts = opts.rows === 'charts'
   const { pageRef, ...x } = useFocusScreen({ groupRows: !!opts.group && !asCharts && opts.rows !== 'chips', home, warm: drives, onMove, table: asTable, tableCols: opts.cols,
     only: past || !parts.length ? null : parts, alsoRead: wanted?.[color] || '' })
-  const { s, ed, sel, selected, listRows, rowsKey, pending, current, paneProps } = x
+  const { s, ed, sel, selected, listRows, rowsKey, pending, current, paneProps, setRetryNonce } = x
+  // Rules in the member's own words are checked on the newest finished day when their list is opened.
+  const inRules = !past && !!x.listed, listFilters = s.baseSpec?.filters
+  const rulesOwn = useMemo(() => (inRules ? rulesIn(listFilters, ...parts.map(p => p.filters)) : NO_ROWS), [inRules, listFilters, parts])
+  const checked = useOwnList(rulesOwn, x.listed?.scan_joins, setRetryNonce)
 
   // A NEW screen puts its first stock on the colour, from the leading list only. A refresh never does:
   // when the selected stock leaves the list, the chart stays on what the member was looking at.
@@ -230,7 +237,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
   useEffect(() => {
     bus.say(id, {
       color, acts, row: selected, livePx: paneProps.livePx, liveChg: paneProps.liveChg, why: paneProps.why, theme: paneProps.theme,
-      isFlagged: paneProps.isFlagged, structures: paneProps.structures, busy: pending, day: past, called,
+      isFlagged: paneProps.isFlagged, structures: paneProps.structures, busy: pending, day: past, called, own: rulesOwn,
       index: sel.index, last: sel.index >= listRows.length - 1 && !x.listHasMore,
       saved: x.saved, starters: x.starters,
       screenId: current?.id ?? null, screenName: current?.name || 'Custom screen', pinned: x.effectivePinned,
@@ -342,6 +349,8 @@ function OpenScreen({ id, color, opts, setOpts }) {
     body = <ErrorState message={scanErrorText(x.error)} onRetry={() => x.setRetryNonce(n => n + 1)} />
   } else if (!x.result) {
     body = <ListSkeleton />
+  } else if (checked.unread) {
+    body = <div className={css.empty}><OwnProgress run={checked.run} /></div>
   } else if (x.total === 0 && narrowed) {
     body = <NoneLeft parts={parts} onAll={showAll} />
   } else if (x.total === 0) {
@@ -349,7 +358,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
     body = empty ? <RsEmptyState text={empty.text} actions={x.rsWaiting ? undefined : x.rsEmptyActions} pending={pending} />
       : <EmptyState filterCount={x.filterCount} lastChange={x.lastChange} onUndo={x.undoLast} onOpenFilters={() => x.openFilters()} pending={pending}
         spec={x.answered.shown?.baseSpec || null} meta={x.meta} coverage={x.listed?.coverage || null}
-        onRemoveFilter={k => ed.setFilter(k, null)} onRemoveLogic={() => ed.setLogic(null)} />
+        onRemoveFilter={(k, left = null) => ed.setFilter(k, left)} onRemoveLogic={() => ed.setLogic(null)} />
   } else if (asCharts) {
     body = (
       <Suspense fallback={<ListSkeleton />}>
@@ -387,6 +396,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
         {x.metaError && !x.meta && (
           <div className={css.note} role="alert"><span>Filters couldn&apos;t be loaded.</span><button type="button" className={focus.btn} onClick={x.retryMeta}>Retry</button></div>
         )}
+        {!checked.unread && checked.run.known && !checked.run.done && <div className={css.note}><OwnProgress run={checked.run} what="Checking the newest close:" /></div>}
         <div className={css.body}>{body}</div>
       </div>
       <Overlays x={x} from={pageRef} />

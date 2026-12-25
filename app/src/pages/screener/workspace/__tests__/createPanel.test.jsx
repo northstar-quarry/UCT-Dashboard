@@ -33,7 +33,7 @@ const PLAN = { kind: 'screen', name: 'Cheap leaders', notes: ['Read cheap as und
   spec: { filters: [{ key: 'price', op: 'lte', max: 50 }, { key: 'rs_rank', op: 'gte', min: 80 }], logic: null, sort: { key: 'rs_rank', dir: 'desc' }, rank: null } }
 const box = { clientWidth: 1200, clientHeight: 800 }
 const real = Object.fromEntries(Object.keys(box).map(k => [k, Object.getOwnPropertyDescriptor(Element.prototype, k)]))
-let sent, answer, shut
+let sent, answer, shut, ruled, rules
 beforeEach(() => {
   __resetCountCache(); __resetRevisionStateForTests(); localStorage.clear(); sessionStorage.clear(); resetNet()
   window.history.replaceState(null, '', '/screener')
@@ -43,11 +43,12 @@ beforeEach(() => {
   net.scan = body => (body.filters.some(f => f.max === 50) ? [row('F', 12), row('T', 20)] : [row('NVDA', 100), row('AMD', 90)])
   pin([ONE.id, TWO.id])
   installFetch()
-  sent = []; answer = PLAN; shut = false
+  sent = []; answer = PLAN; shut = false; ruled = []; rules = {}
   const plain = globalThis.fetch
   globalThis.fetch = vi.fn(async (u, o) => {
     if (String(u) === '/api/screener/compile') return shut ? { ok: false, status: 404, json: async () => ({}) } : { ok: true, status: 200, json: async () => ({ available: true }) }
     if (String(u) === '/api/screener/count/batch') return { ok: true, status: 200, json: async () => ({ counts: JSON.parse(o.body).specs.map(sp => ({ count: net.count ? net.count(sp) : 2 })) }) }
+    if (String(u).startsWith('/api/screener/rules/')) { const what = String(u).split('/').at(-1), body = JSON.parse(o.body); ruled.push([what, body]); return { ok: true, status: 200, json: async () => ({ rules: rules[what](body) }) } }
     if (String(u) === '/api/screener/days') return { ok: true, status: 200, json: async () => ({ days: [], left: 0 }) }
     if (String(u) !== '/api/screener/create') return plain(u, o)
     sent.push(JSON.parse(o.body))
@@ -519,5 +520,77 @@ describe('a whole board', () => {
     render(<MemoryRouter><AuthContext.Provider value={{ user: { id: 'member-a' } }}><SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><ScreenerWorkspace /></SWRConfig></AuthContext.Provider></MemoryRouter>)
     fireEvent.click(await screen.findByRole('button', { name: 'Describe the board' }))
     expect(await panel()).toBeInTheDocument()
+  })
+})
+
+describe('a rule in the member\'s own words', () => {
+  const OWN = { handle: 'sha256:dry', name: 'Quiet after a cross', rule: 'count_since(volume < sma(volume, 50), crossed_above(close, sma(50)), 15) >= 3', lines: ['Volume below its 50-day average on 3 or more days since the cross'] }
+  const SCAN = { key: 'scan', op: 'in', value: OWN.handle, label: OWN.name, own: [OWN] }
+  const DRY = { ...PLAN, name: 'Dry up', notes: [], columns: [], spec: { filters: [SCAN], logic: null, sort: null, rank: null } }
+  const going = { handle: OWN.handle, state: 'running', checked: 1240, of: 3639, found: 23 }, over = { handle: OWN.handle, state: 'done', checked: 3639, of: 3639, found: 41, day: 20261224 }
+  let ready
+  const isDry = body => body.filters.some(f => f.key === 'scan')
+  beforeEach(() => {
+    answer = DRY; ready = false
+    rules = { run: () => [ready ? over : going], keep: () => [{ handle: OWN.handle, saved: true }], why: () => [{ day: '2026-12-24', parts: [{ text: OWN.lines[0], days: ['2026-12-17', '2026-12-22', '2026-12-23'], n: 5 }] }] }
+    const was = net.scan
+    const dry = () => { const rows = ready ? [row('KNF', 70), row('FIVE', 90)] : []; return { rows, total: rows.length, joins: [{ def_hash: OWN.handle, as_of: ready ? 20261224 : null, applied: ready }] } }
+    net.scan = body => (isDry(body) ? dry() : was(body))
+  })
+  test('it is checked on every stock while the plan is read, then counted, placed and saved', async () => {
+    const plan = await start('crossed the 50-day and went quiet')
+    expect(sent[0].own).toBe(true)
+    expect(await plan.findByText('Checked 1,240 of 3,639 stocks, 23 found so far')).toBeTruthy()
+    expect(plan.getByRole('progressbar', { name: 'Stocks checked' }).value).toBe(1240)
+    expect(plan.getByRole('checkbox', { name: /Quiet after a cross/ })).toBeTruthy()
+    expect(plan.getByText(OWN.lines[0])).toBeTruthy()
+    expect(plan.queryByText(/right now/)).toBeNull() // no count stands before every stock was checked
+    ready = true
+    expect(await plan.findByText('KNF', {}, { timeout: 3000 })).toBeTruthy()
+    expect(plan.getByText('This rule is checked on daily closes, last on Thu, Dec 24, 2026.')).toBeTruthy()
+    fireEvent.click(plan.getByRole('button', { name: 'Open as a new list' }))
+    await waitFor(() => expect(ruled.some(([what]) => what === 'keep')).toBe(true))
+    expect(ruled.find(([what]) => what === 'keep')[1]).toEqual({ rules: [{ rule: OWN.rule, name: OWN.name }] })
+    const made = (await kept()).find(w => w.opts?.screen?.name === 'Dry up')
+    expect(made.opts.spec.filters).toEqual([SCAN]) // its words are kept with the list
+  })
+  test('one that cannot be saved still opens, and says so', async () => {
+    ready = true; rules.keep = () => [{ handle: OWN.handle, saved: false, why: 'You have 50 scans, the most there can be.' }]
+    const plan = await start('crossed the 50-day and went quiet')
+    await plan.findByText('KNF')
+    fireEvent.click(plan.getByRole('button', { name: 'Open as a new list' }))
+    expect(await screen.findByText('Quiet after a cross works in its list, but it is not among your saved scans. You have 50 scans, the most there can be.')).toBeTruthy()
+    await waitFor(() => expect(lists().some(el => el.textContent.includes('KNF'))).toBe(true))
+  })
+  test('one that could not be checked says why and can be tried again', async () => {
+    rules.run = () => [{ handle: OWN.handle, state: 'failed', checked: 0, of: 0, why: 'This scan could not be checked. Try again.' }]
+    const plan = await start('crossed the 50-day and went quiet')
+    expect((await plan.findByRole('alert')).textContent).toContain('This scan could not be checked.')
+    rules.run = () => [over]; ready = true
+    fireEvent.click(plan.getByRole('button', { name: 'Try again' }))
+    expect(await plan.findByText('KNF')).toBeTruthy()
+  })
+  test('a list opened with one waits for its check, fills by itself, and says the days it was true on', async () => {
+    const list = { ...LIST, opts: { spec: { filters: [SCAN] }, screen: { id: 'made-Dry up', name: 'Dry up', kind: 'made', spec: { filters: [SCAN] } } } }
+    net.prefs = board([list, CHART, { id: 'w-y', type: 'screenWhy', x: 0, y: 8, w: 10, h: 8, color: 'A' }])
+    await open()
+    expect(await screen.findByText('Checked 1,240 of 3,639 stocks, 23 found so far')).toBeTruthy()
+    expect(screen.queryByText(/No stocks match/)).toBeNull()
+    ready = true
+    expect(await screen.findByTestId('focus-row-KNF', {}, { timeout: 3000 })).toBeTruthy()
+    expect(await screen.findByText(/Volume below its 50-day average on 3 or more days since the cross: Dec 17, Dec 22, Dec 23 and 2 earlier/, {}, { timeout: 3000 })).toBeTruthy()
+  })
+  test('a list last checked on an older day keeps its stocks while the newest close is checked, then is read again', async () => {
+    let newest = false
+    const asked = []
+    net.scan = body => { asked.push(body); const rows = [row(newest ? 'FIVE' : 'KNF', 70)]; return { rows, total: 1, joins: [{ def_hash: OWN.handle, as_of: newest ? 20261224 : 20261223, applied: true }] } }
+    net.prefs = board([{ ...LIST, opts: { spec: { filters: [SCAN] }, screen: { id: 'made-Dry up', name: 'Dry up', kind: 'made', spec: { filters: [SCAN] } } } }, CHART])
+    await open()
+    expect(await screen.findByTestId('focus-row-KNF', {}, { timeout: 3000 })).toBeTruthy()
+    expect(await screen.findByText('Checking the newest close: 1,240 of 3,639 stocks, 23 found so far')).toBeTruthy()
+    expect(screen.getByTestId('focus-row-KNF')).toBeTruthy()
+    newest = ready = true
+    expect(await screen.findByTestId('focus-row-FIVE', {}, { timeout: 3000 })).toBeTruthy()
+    expect(screen.queryByText(/Checking the newest close/)).toBeNull()
   })
 })

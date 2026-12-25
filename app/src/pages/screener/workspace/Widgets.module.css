@@ -51,6 +51,17 @@
 .empty { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 12px; height: 100%; box-sizing: border-box; padding: 16px; font-family: var(--font-sans); font-size: 13px; line-height: 1.5; color: var(--scr-dim); }
 .empty p { margin: 0; }
 .empty b { color: var(--scr-bright); }
+/* How far a check of every stock is (OwnProgress.jsx). */
+.checking { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 360px; margin: 0; color: var(--scr-dim); font-variant-numeric: tabular-nums; }
+p.checking { display: block; }
+.checking p { margin: 0; }
+.checking progress { appearance: none; width: 100%; height: 4px; border: 0; border-radius: 2px; overflow: hidden; background: var(--scr-soft-hi); }
+.checking progress::-webkit-progress-bar { background: transparent; }
+.checking progress::-webkit-progress-value { border-radius: 2px; background: var(--ut-gold); transition: width 0.4s linear; }
+.checking progress::-moz-progress-bar { border-radius: 2px; background: var(--ut-gold); }
+.note .checking { flex-direction: row; align-items: center; max-width: none; }
+.note .checking progress { flex: 0 1 160px; }
+.again { padding: 0; border: 0; background: none; color: var(--scr-bright); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 
 /* the market sentence on one row with its button beside it */
 .note > :global([role='note']) { flex: 1 1 auto; flex-wrap: nowrap; }

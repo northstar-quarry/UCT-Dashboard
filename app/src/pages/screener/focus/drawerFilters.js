@@ -1,6 +1,7 @@
 // Plain data and rules for the Filters drawer and the empty state's "remove one" pills.
 import { focusChipLabel } from './plainWords'
 import { compactDigits } from './whyItsHere'
+import { piecesOf, savedOf } from '../workspace/ownRules'
 
 // Owner decision 2 (2026-10-14): these come first, in this order. Keys are the screener
 // meta's (api/services/screener/filters.py); a key the meta does not send is skipped.
@@ -16,6 +17,18 @@ export const MAX_DROP_PILLS = 8
 export const LOGIC_ID = '__logic'
 const POOL_KEYS = new Set(['universe', 'list'])
 
+// An active filter as what can be taken off it: itself, or each rule in the member's own words that it carries.
+// [{ id, key, label, left: what the filter is without it, or null }]
+export function filterPieces(key, v, def) {
+  const pieces = key === 'scan' ? piecesOf(v) : []
+  if (!pieces.length) return [{ id: key, key, label: compactDigits(focusChipLabel(def || { key, label: key, presets: [] }, v) || key), left: null }]
+  const named = savedOf(v).map(h => def?.scans?.find(s => s.def_hash === h)?.name).filter(Boolean).join(' and ')
+  return pieces.map(({ id, name, left }) => {
+    const { key: _key, ...rest } = left || {}
+    return { id: `scan ${id}`, key, label: name || (named ? `My Scans: ${named}` : 'My Scans'), left: left ? rest : null }
+  })
+}
+
 // One pill per active filter (the universe/list pool is the place being searched, not a
 // filter), each carrying the spec the screen would run with that one filter removed.
 export function dropOptions(spec, meta, withLogic) {
@@ -24,8 +37,9 @@ export function dropOptions(spec, meta, withLogic) {
   const out = []
   for (const { key, ...v } of filters) {
     if (POOL_KEYS.has(key)) continue
-    const label = compactDigits(focusChipLabel(defs[key] || { key, label: key, presets: [] }, v) || key)
-    out.push({ id: key, label, spec: { ...spec, filters: filters.filter(f => f.key !== key) } })
+    for (const p of filterPieces(key, v, defs[key])) {
+      out.push({ ...p, spec: { ...spec, filters: filters.flatMap(f => (f.key !== key ? [f] : p.left ? [{ key, ...p.left }] : [])) } })
+    }
   }
   if (withLogic && spec?.logic) {
     const { logic: _logic, ...rest } = spec

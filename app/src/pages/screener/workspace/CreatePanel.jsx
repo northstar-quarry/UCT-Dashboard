@@ -18,6 +18,10 @@ import useScreenerScan from '../hooks/useScreenerScan'
 import { optionsFrom, sayWidget } from './analysis/asks'
 import { readFields } from './analysis/fields'
 import { useScreens } from './analysis/useList'
+import { keepRules } from './createApi'
+import OwnProgress from './OwnProgress'
+import { rulesIn } from './ownRules'
+import { useOwnRules } from './useOwnRules'
 import BoardPicture from './BoardPicture'
 import { boardFrom, boardSaid, listsOf, ontoBoard, setTo, wholeBoard, widgetsLeft } from './boardPlan'
 import { aboutPlan, afterCut, isItself, leftOf, listOptions, onList, onNamed, onlyOf, openScreen, partOf, planParts, planSpec, shownSo } from './createPlan'
@@ -28,12 +32,12 @@ import css from './Create.module.css'
 const EXAMPLES = [
   'A biotech board: the strongest stocks, a heat map, a chart and the news',
   'Top 20 semiconductors by RS, close to their highs',
-  'Profitable growers reporting earnings this week',
-  'Liquid stocks pulling back to a rising 21-day average on low volume',
+  'Up 30% in 3 months, then 5 tight days near the high',
+  'First weekly close above the 10-week average after 3 months below it',
   'Heavily shorted stocks up on big volume today, with short interest and float',
   'Median RS rank of my list by sector',
   'How many stocks gapped up each day over the last 6 months',
-  'Stocks that crossed the 50-day, then went quiet within 10 days',
+  'Crossed above the 50-day in the last 15 days, then 3 days of volume below its average',
 ]
 const SAID = { [DESCRIBE_DOWN]: 'Create is not available on your account right now.', [DESCRIBE_BUSY]: 'That could not be answered just now. Try again shortly.' }
 const widgetsOf = types => types.map(type => ({ type, name: typeMeta(type).label.slice(0, 60), about: String(typeMeta(type).blurb || '').slice(0, 240) }))
@@ -52,7 +56,7 @@ const ofPast = (rows, only) => (LATER[rows] || only.length ? `A past day is the 
 const named = columns => columns.map(c => plainColumnLabel(c) || COLUMN_DEFS[c]?.label || c).join(', ')
 
 /** What it may change is the list in use, as the bus has it. `place`: { fits(type), newList(options), add(type, options), formula(words),
- *  newBoard(board) and roomForBoard, done?() }. `tier`: whose boards this page has.
+ *  newBoard(board) and roomForBoard, say?(note), done?() }. `tier`: whose boards this page has.
  *  `types`: the widgets this page can draw. `start`: words to read as it is made (a new key makes it anew). */
 export default function CreatePanel({ open, onClose, bus, door, place, types = MENU_TYPES, tier = 'desktop', start = null }) {
   const list = useBus(bus, b => (open ? b.get(b.main()) : null))
@@ -63,7 +67,7 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
   const [rows, setRows] = useState(null) // how the list draws them: null, 'table', 'charts' or 'list'
   const [day, setDay] = useState(null) // the past day it is on
   const box = useRef(null), asking = useRef(null)
-  const { meta } = useScreenerMeta()
+  const { meta, reread } = useScreenerMeta()
   const fields = useMemo(() => readFields(meta), [meta])
   const { names, find } = useScreens()
   const plan = plans.at(-1)?.plan || null
@@ -104,7 +108,16 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
   }
   const take = (said, next) => { setPlans(all => [...all, { said, plan: next }]); show(next); setText('') }
   const back = () => { const rest = plans.slice(0, -1); setPlans(rest); show(rest.at(-1)?.plan); box.current?.focus() }
-  const done = fn => { fn(); setPlans([]); show(null); onClose(); place.done?.() }
+  const done = fn => { fn(); keepOwn(rulesIn(spec?.filters, only, ...theirs.slice(1).map(l => l?.spec?.filters))); setPlans([]); show(null); onClose(); place.done?.() }
+  // The rules written for a list that was placed go among the member's saved scans: they run every night, and another list can use them.
+  const keepOwn = async rules => {
+    if (!rules.length) return
+    let kept = null
+    try { kept = await keepRules(rules) } catch { /* said below */ }
+    const lost = kept ? kept.find(r => !r.saved) : { handle: rules[0].handle }
+    if (lost) place.say?.(`${rules.find(r => r.handle === lost.handle)?.name || 'This scan'} works in its list, but it is not among your saved scans. ${lost.why || 'Saving it failed.'}`)
+    if (kept?.some(r => r.saved)) reread().catch(() => {})
+  }
   const flip = id => setOut(was => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next })
   useEffect(() => { if (start) ask(start) }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, as it is made
 
@@ -131,7 +144,7 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
       <div className={css.create} data-screen-create="">
         <form className={css.ask} onSubmit={e => { e.preventDefault(); ask(text) }}>
           <Textarea ref={box} className={css.box} rows={2} maxLength={600} aria-label="What do you want to see?" value={text} onChange={e => setText(e.target.value)}
-            placeholder={plan ? 'Change it: "only above the 50-day", "top 10", "drop the price rule"' : 'Describe a board, a list, a column or a widget'}
+            placeholder={plan ? 'Change it: "only above the 50-day", "top 10", "drop the price rule"' : 'Describe any scan, board, column or widget'}
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(text) } }} />
           <div className={css.line}>
             <span className={css.hint}>{door.busy ? 'Reading your words' : !plan && list ? `You can also change ${list.screenName}: "now only tech".` : plans.length > 1 && <button type="button" className={css.link} onClick={back}>Back to the plan before</button>}</span>
@@ -173,7 +186,7 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
               <>
                 {plan.kind !== 'board' && !plan.from_open && !isItself(plan, out) && <Input className={css.name} aria-label="Name" maxLength={60} value={name} placeholder={plan.name} onChange={e => setName(e.target.value)} />}
                 {/* its own for each plan: the last plan's count and stocks never stand under this one's name */}
-                {day ? <p className={css.count}>{`The list of ${fmtDay(day, true)} is looked up when it opens. ${ofPast(rows, only)}`}</p> : <Matches key={plans.length} spec={spec} only={only} meta={meta} />}
+                {day ? <p className={css.count}>{`The list of ${fmtDay(day, true)} is looked up when it opens. ${ofPast(rows, only)}`}</p> : <Found key={plans.length} spec={spec} only={only} meta={meta} />}
                 {!(plan.kind === 'widget' && plan.item) && (
                   <ul className={css.parts} aria-label="What it looks for">
                     {parts.map(p => <Part key={p.id} on={!out.has(p.id)} onFlip={() => flip(p.id)} text={p.text} sub={p.sub} />)}
@@ -189,7 +202,7 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
             {(plan.more || []).map((m, i) => theirs[i + 1] && (
               <div key={i} className={css.also}>
                 <h3 className={css.head}>{theirs[i + 1].name}</h3>
-                <Matches key={`${plans.length} ${i}`} spec={theirs[i + 1].spec} only={NONE_OF_IT} meta={meta} />
+                <Found key={`${plans.length} ${i}`} spec={theirs[i + 1].spec} only={NONE_OF_IT} meta={meta} />
                 {!m.item && <ul className={css.words}>{planParts(m, meta).map(p => <li key={p.id}>{p.text}{p.sub.map((s, j) => <span key={j} className={css.sub}>{s}</span>)}</li>)}</ul>}
               </div>
             ))}
@@ -214,6 +227,15 @@ function Part({ on, onFlip, text, sub = [] }) {
     </li>
   )
 }
+
+// Rules in the member's own words are checked on every stock first; then the plan is counted like any other.
+function Found({ spec, only, meta }) {
+  const rules = useMemo(() => rulesIn(spec?.filters, only), [spec, only])
+  const run = useOwnRules(rules)
+  if (!run.done) return <OwnProgress run={run} />
+  return <><Matches spec={spec} only={only} meta={meta} />{run.day && <p className={css.note}>{`${rules.length > 1 ? 'These rules are' : 'This rule is'} checked on daily closes, last on ${fmtDay(isoOf(run.day), true)}.`}</p>}</>
+}
+const isoOf = day => String(day).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3')
 
 // How many stocks the plan finds right now, and the first of them.
 function Matches({ spec, only, meta }) {

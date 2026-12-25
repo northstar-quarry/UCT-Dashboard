@@ -1,3 +1,4 @@
+import { ownOf } from './workspace/ownRules'
 import styles from './ScannerPro.module.css'
 
 const day = v => {
@@ -53,9 +54,10 @@ export function joinedScanReceipts({ scans, scanJoins }) {
 
 export function scanChipText({ scans, spec, hash, scanJoins }) {
   const meta = (scans || []).find(s => s.def_hash === hash)
-  const name = meta?.name || spec?.label || 'Saved scan'
+  const own = ownOf(spec).find(r => r.handle === hash) // written in the Create box: it is run when its list is opened
+  const name = own?.name || meta?.name || spec?.label || 'Saved scan'
   const join = (scanJoins || []).find(j => j.def_hash === hash)
-  if (join && join.applied === false) return `${name} — first sweep tonight`
+  if (join && join.applied === false) return own ? `${name} — being checked` : `${name} — first sweep tonight`
   const l = meta?.latest
   if (join && join.applied === true) {
     const r = joinReceipt({ scans, hash, scanJoins })
@@ -64,7 +66,7 @@ export function scanChipText({ scans, spec, hash, scanJoins }) {
     }
     return `${name} — swept ${day(join.as_of)}`
   }
-  if (!l) return `${name} — first sweep tonight`
+  if (!l) return own ? name : `${name} — first sweep tonight`
   return `${name} — swept ${day(l.as_of)} · ${n(l.answered)}/${n(l.evaluated)} answered · ${n(l.dropped)} dropped`
 }
 

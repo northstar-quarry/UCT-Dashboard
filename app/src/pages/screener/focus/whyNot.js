@@ -13,6 +13,7 @@
 // custom criteria, a field compared with another field) is listed as "not checked here" and is
 // never counted as passed: the answer then says "every rule that can be checked here".
 import { plainColumnLabel } from './plainWords'
+import { ownOf, savedOf } from '../workspace/ownRules'
 import { isCheckable, isMissing, isYes, requiresFalse, fmtValue, checkLabel, noteLabel, whyColumns } from './whyItsHere'
 
 // What a ticker may look like (the server applies the same shape before it reads anything).
@@ -66,7 +67,12 @@ export function evaluateRules({ filters = {}, logic = null, metaFilters = [], ro
     if (!spec) continue
     if (key === 'universe') { items.push({ kind: 'unknown', label: `In ${spec.label || 'UCT Universe'}`, value: NOT_CHECKED }); continue }
     if (key === 'list') { items.push({ kind: 'unknown', label: `In ${spec.label || 'your list'}`, value: NOT_CHECKED }); continue }
-    if (key === 'scan') { items.push({ kind: 'unknown', label: `In My Scan ${spec.label || ''}`.trim(), value: NOT_CHECKED }); continue }
+    if (key === 'scan') {
+      const own = ownOf(spec)
+      for (const r of own) items.push({ kind: 'unknown', label: r.name, value: NOT_CHECKED })
+      if (!own.length || savedOf(spec).length) items.push({ kind: 'unknown', label: `In My Scan ${own.length ? '' : spec.label || ''}`.trim(), value: NOT_CHECKED })
+      continue
+    }
     const raw = defs[key] || { key, label: key, presets: [] }
     const def = { ...raw, label: plainColumnLabel(key) || raw.label }
     if (!isCheckable(key, spec)) { items.push({ kind: 'unknown', label: noteLabel(key, def, spec), value: NOT_CHECKED }); continue }
