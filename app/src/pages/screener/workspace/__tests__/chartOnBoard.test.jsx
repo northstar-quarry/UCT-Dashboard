@@ -169,6 +169,31 @@ describe('the keys on a chart', () => {
     press(chart(), 'ArrowDown'); expect(sym()).toBe('AMD')
     expect(activeRef.current).toBe('w-r') // so the other declines this very key, which it hears next
   })
+  test('not while a window is open over the page, nor for the copy of a key that another window sends here', async () => {
+    await start()
+    const over_ = document.body.appendChild(document.createElement('div'))
+    over_.setAttribute('role', 'dialog'); over_.setAttribute('aria-modal', 'true')
+    over_.getBoundingClientRect = () => ({ width: 300, height: 200, top: 0, left: 0, right: 300, bottom: 200 })
+    press(document.body, 'ArrowDown'); expect(sym()).toBe('NVDA')
+    over_.remove()
+    press(document, 'ArrowDown'); expect(sym()).toBe('NVDA') // sent on from a window: that window has heard it itself
+    press(document.body, 'ArrowDown'); expect(sym()).toBe('AMD')
+  })
+  test('a chart in a window of its own steps its list from there, one stock a press', async () => {
+    const real_ = window.open, frame = document.body.appendChild(document.createElement('iframe')), child = frame.contentWindow
+    child.close = () => {}
+    window.open = vi.fn(() => child)
+    try {
+      await start()
+      await act(async () => { fireEvent.click(inWidget('w-c').getByRole('button', { name: 'Pop out widget' })) })
+      await waitFor(() => expect(child.document.querySelector('[data-testid="chart-A"]')).not.toBeNull())
+      const there = child.document.querySelector('[data-testid="chart-A"]'), on = () => inWidget('w-r').getByTestId('focus-row-AMD').getAttribute('aria-selected')
+      press(there, 'ArrowDown'); expect([there.dataset.sym, on()]).toEqual(['AMD', 'true'])
+      press(there, 'ArrowUp'); expect(there.dataset.sym).toBe('NVDA')
+      press(there.querySelector('button'), ' '); expect(there.dataset.sym).toBe('NVDA')
+      press(child.document.body, ' '); expect(there.dataset.sym).toBe('AMD')
+    } finally { window.open = real_; frame.remove() }
+  })
   test('a key something else took is not taken again', async () => {
     await start()
     const took = e => e.preventDefault()

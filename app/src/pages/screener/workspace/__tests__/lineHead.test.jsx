@@ -56,6 +56,7 @@ describe('a heading over the list', () => {
     await open({ ...kept(ONE, { sort: { key: 'market_cap', dir: 'desc' } }), ...LIST })
     fireEvent.click(col(`Sort by ${name}`))
     await waitFor(() => expect(asked.at(-1).sort).toEqual({ key, dir }))
+    if (key === 'ticker') expect(screen.getByRole('button', { name: 'Sort: Symbol ↑' })).toBeInTheDocument() // the menu calls it what the heading does
     fireEvent.click(col(`${name}, sorted ${words}`))
     await waitFor(() => expect(asked.at(-1).sort).toEqual({ key, dir: dir === 'asc' ? 'desc' : 'asc' }))
     expect((await bag()).rows).toBe('line') // a sort leaves it a list

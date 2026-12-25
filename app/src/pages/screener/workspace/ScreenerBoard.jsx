@@ -7,11 +7,10 @@
 //
 // It must never import the Charts workspace module (workspaceLoad.rail.test.js): that is the whole
 // Charts page, with the Agent in it.
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import GridLayout from 'react-grid-layout'
 import 'react-grid-layout/css/styles.css'
 import WidgetHost from '../../charts/WidgetHost'
-import { useWorkspace } from '../../charts/WorkspaceContext'
 import MergedSeamOverlay from '../../charts/MergedSeamOverlay'
 import { computeSeams, freeEdges } from '../../charts/mergedSeams'
 import { CUSTOM_RESIZE_HANDLES, useBoardResize } from '../../charts/boardResize'
@@ -21,15 +20,15 @@ import UIcon from '../../../components/ui/UIcon'
 import styles from '../../charts/ChartsWorkspace.module.css'
 import usePivotLines from '../focus/usePivotLines'
 import AddGhost from './AddGhost'
-import { COLS, ROWS } from './boardModel'
+import ChartKeys from './ChartKeys'
+import { COLS, ROWS, inFront } from './boardModel'
 import { useBus, useScreenerBoard } from './screenBus'
 import { TYPES, typeName } from './widgetTypes'
-import { isArrow, nudge, saidOf, stepFrom } from './boardKeys'
+import { isArrow, nudge, saidOf } from './boardKeys'
 import css from './Workspace.module.css'
 
 const NONE = []
 const CHART = '[role="region"][aria-label$="price chart"]' // chart/pane/ChartPane.jsx
-const inFront = w => w.wtabs?.[(w.activeWtab || 0) - 1] || w // the tab that is
 const minWFor = type => TYPES[type]?.minW || 2
 const minHFor = type => TYPES[type]?.minH || 3
 
@@ -110,19 +109,6 @@ export default function ScreenerBoard({ widgets: stored, away = NONE, api, acts,
     setMax(was === id ? null : { id, of })
     if (e?.detail > 0) e.currentTarget?.closest?.('[data-widget-id]')?.querySelector(CHART)?.focus({ preventScroll: true })
   }, [])
-  const { bus } = useScreenerBoard(), { activeWatchlistRef } = useWorkspace()
-  useEffect(() => {
-    // After the chart's own listeners, which are on the document: a drawing that is selected takes the arrows.
-    const key = e => {
-      const to = stepFrom(e, bus, activeWatchlistRef?.current ?? null)
-      if (!to) return
-      e.preventDefault()
-      if (activeWatchlistRef) activeWatchlistRef.current = to.id
-      to.list.acts.step(to.by)
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [bus, activeWatchlistRef])
   const layout = useMemo(() => drawn.map(w => {
     const free = seams && freeEdges(seams, w)
     return { i: w.id, x: w.x, y: w.y, w: w.w, h: w.h, minW: minWFor(w.type), minH: minHFor(w.type), n: nonce,
@@ -146,6 +132,7 @@ export default function ScreenerBoard({ widgets: stored, away = NONE, api, acts,
   return (
     <>
       <span className="sr-only" role="status" data-testid="board-said">{said}</span>
+      <ChartKeys />
       {size && size.width > 0 && (
         <GridLayout className={`layout${resizingId ? ' charts-resizing' : ''}${maxId ? ' charts-has-max' : ''}`} width={size.width} layout={layout} cols={COLS} rowHeight={size.rowHeight} maxRows={ROWS}
           margin={[merged ? 0 : gap, merged ? 0 : gap]} isBounded={false} compactType={null} preventCollision={false} allowOverlap useCSSTransforms={false}

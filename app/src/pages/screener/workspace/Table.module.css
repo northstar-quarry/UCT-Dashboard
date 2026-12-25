@@ -8,7 +8,7 @@
 
 .sym { position: sticky; left: 0; z-index: 1; display: flex; align-items: center; gap: 6px; align-self: stretch; box-sizing: border-box; min-width: 0; padding: 0 4px 0 8px !important; }
 .head .sym { padding: 0 !important; }
-.head .sym .name { padding-left: 20px; }
+.head .sym[data-text] .name { padding: 0 2px 0 20px; }
 .sym [data-mark] { margin-left: -1px; }
 .setup { min-width: 0; display: flex; align-items: center; gap: 6px; color: var(--scr-dim); white-space: nowrap; overflow: hidden; }
 .still { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; padding: 0 8px; }
