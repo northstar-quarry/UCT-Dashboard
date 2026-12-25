@@ -231,6 +231,8 @@ def gated_tools_text(named: Optional[str]) -> Tuple[str, Tuple[str, ...]]:
     gated = doc["gated"]
     rows = [row for key, row in _helper_rows(doc) if key in keys]
     said = [f"- {gated[k]['say']}" for k in keys if gated[k].get("say")]
+    from api.services import door_trade_sizing   # noqa: PLC0415 -- (2026-12-25) a size from risk reaches the results
+    said += door_trade_sizing.contract_lines(keys, named)
     text = TOOLS_HEAD + "\n| helper | returns | |\n|---|---|---|\n" + "\n".join(rows + said)
     wanted = [gated[k].get("example") for k in keys if gated[k].get("example")]
     if wanted:
@@ -2808,6 +2810,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 ("check", checked), ("data", started), ("moved", moved), ("picture", told),
                 ("blanks", door_table_blanks.said_with("", getattr(verdict, "record", None)))],
                 REPLY_MAX_CHARS, verdict, trace["js"])
+            # (2026-12-25) a share size from risk the trade results still leave out: said, never silence
+            from api.services import door_trade_sizing   # noqa: PLC0415
+            said = door_trade_sizing.with_said(said, source, trace["js"])
             # ⭐⭐ (2026-12-19, dev asks M030 / M012) no sentence twice in one reply, and no closing offer the member
             # already left behind on an earlier turn (`reply_says_once`; DOOR_REPLY_SAYS_ONCE=off: as written)
             said = reply_voice.offer_last(said, offer)
@@ -3238,6 +3243,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     if differs:
                         trace["js"]["picture_differs"] = [f"{d['kind']}:{d['key']}" for d in differs]
                         found = found + door_picture_facts.findings(differs)
+                # (2026-12-25, set x X079 / X036) a share size from risk that no trade is entered with (`door_trade_sizing`)
+                from api.services import door_trade_sizing   # noqa: PLC0415
+                found += door_trade_sizing.findings(source)
                 # ⭐⭐ (2026-12-21, rig P5712 rep 2) a finding that leaves the build wrong at its core
                 # (`door_self_verify.MUST_REPAIR`: a backtest that stops trading) is repaired whenever the call fits the
                 # turn, not only inside the hint budget: its first call took 35 s and it shipped with the finding said
@@ -3261,6 +3269,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         trace["js"]["verify_must_repair"] = True
                     if late:
                         trace["js"]["picture_repair_late"] = True
+                    if any(f.code in (door_trade_sizing.CODE, door_trade_sizing.SCALE_CODE) for f in found):
+                        trace["js"]["sizing_repaired"] = True
                     note = door_self_verify.repair_note(verdict.facts, found)
                     also = door_in_view_repair.repair_note(verdict.facts, in_view)
                     if also:                           # the same one call says both

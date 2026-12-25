@@ -16577,6 +16577,7 @@ JS_STEP_FLAGS = (
     "in_view_repaired", "in_view_said",
     "dropped_line_clean",                              # (2026-12-24) `door_dropped_settings`
     "literal_names",                                   # (2026-12-24) `door_literal_names`
+    "sizing_repaired", "sizing_said",                  # (2026-12-25) `door_trade_sizing`
     "cluster_count_repaired", "cluster_count_said",    # (2026-12-25) `door_cluster_count`
     "blanket_settings_cut",                            # (2026-12-24) `reply_claims.blanket_settings_cut`
     "alpha_mended",
