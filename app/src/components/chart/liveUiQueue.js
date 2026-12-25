@@ -22,6 +22,12 @@ import { whenInputQuiet } from './boardVisibility'
 import { setLiveUiGate } from '../../lib/liveUiGate'
 import { LIVE_UI_CADENCE_MS } from '../../utils/streamStatus'
 import { msSinceTypedText } from './typedPace'
+import { switchHeld, afterSwitchPaint, cancelAfterSwitchPaint } from '../../lib/switchHold'
+// ⭐⭐ (2026-12-21, RTH profiles of the switch windows on the rig: this queue's flushSync, ~6 ms per switch, landed inside
+// slow switches, after the input-quiet rule's HIDDEN_QUIET_MS but before the paint) EVERY DEVICE'S READOUTS WAIT WHILE A
+// SWITCH IS IN FLIGHT (lib/switchHold), and no flush runs before that switch has painted: the gate takes a tell while a
+// switch is in flight on a fast device too (fast or slow, the quotes are not what the member waits for), and a flush due
+// meanwhile waits for the switch's paint, then for the input-quiet moment as before. The stores' data is never held.
 /**
  * ⭐ (2026-12-17, the slow-PC typed sweeps: a 44 ms flush of the held readouts ran between Enter's keydown and its handler, every
  * profiled typed flip, and the Enter waited behind it) WHILE A TICKER IS BEING TYPED THE FLUSH WAITS THIS LONG AFTER THE TEXT'S
@@ -40,6 +46,7 @@ let _timer = null
 let _quiet = null
 let _lastFlush = -Infinity
 let _firstQueuedAt = null
+let _sw = null      // the flush waiting for a switch's paint (lib/switchHold), while one waits
 // (the rig: window.__uctLiveUiTell) tells the gate `held`, held tells already waiting (`coalesced`), `flushes`, and the longest
 // a held tell waited (`maxWaitMs`); `slow`: the probe's answer now. No member data.
 const _stats = { held: 0, coalesced: 0, flushes: 0, maxWaitMs: 0, get slow() { return liveUiSlowNow() } }
@@ -75,10 +82,21 @@ function _typedLeft() {
 function _flushUntyped() {
   const left = _typedLeft()
   if (left > 0) { _quiet = null; _timer = setTimeout(() => { _timer = null; _quiet = whenInputQuiet(_flushUntyped) }, left); return }
+  if (_afterSwitch()) return
   _flush()
 }
+/** A switch is in flight: the flush waits for its paint, then for an input-quiet moment (true: it waits). */
+function _afterSwitch() {
+  const go = () => { _sw = null; if (_q.size) _quiet = whenInputQuiet(_flushUntyped) }
+  if (!afterSwitchPaint(go)) return false
+  _quiet = null
+  _sw = go
+  return true
+}
 function _arm() {
-  if (_timer != null || _quiet) return
+  if (_timer != null || _quiet || _sw) return
+  // a fast device's tell held only for a switch: flushed once that switch has painted (no cadence wait)
+  if (!liveUiSlowNow()) { if (!_afterSwitch()) _quiet = whenInputQuiet(_flushUntyped); return }
   const wait = Math.max(0, _lastFlush + LIVE_UI_CADENCE_MS - _now())
   _timer = setTimeout(() => { _timer = null; _quiet = whenInputQuiet(_flushUntyped) }, wait)
 }
@@ -86,7 +104,7 @@ function _arm() {
 /** The gate (lib/liveUiGate): hold the readout tell `fn` (true) or leave it to the caller, told at once (false). */
 export function liveUiGateTake(fn) {
   if (typeof fn !== 'function' || fn.liveData) return false
-  if (!_q.size && !liveUiSlowNow()) return false
+  if (!_q.size && !liveUiSlowNow() && !switchHeld()) return false
   if (_q.has(fn)) _stats.coalesced += 1
   else { _stats.held += 1; _q.add(fn) }
   if (_firstQueuedAt == null) _firstQueuedAt = _now()
@@ -103,7 +121,8 @@ export function installLiveUiQueue(isSlow) {
 export function __resetLiveUiQueueForTests() {
   if (_timer != null) clearTimeout(_timer)
   if (_quiet) _quiet()
-  _timer = null; _quiet = null; _lastFlush = -Infinity; _firstQueuedAt = null
+  if (_sw) cancelAfterSwitchPaint(_sw)
+  _timer = null; _quiet = null; _sw = null; _lastFlush = -Infinity; _firstQueuedAt = null
   _q.clear()
   _stats.held = 0; _stats.coalesced = 0; _stats.flushes = 0; _stats.maxWaitMs = 0
 }

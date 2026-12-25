@@ -29,6 +29,7 @@ import { reduce, initialState, invalidate as invalidateState, refreshStatus, isD
 import { parseKey, isDateTf, isIntradayTf, ACTION } from './types'
 import { createSeriesStarts, seriesStartTermOf } from './seriesStart'
 import { BAR_BUDGET_DESKTOP, noteKeyEvicted } from '../../lib/barBudget'
+import { afterSwitchPaint } from '../../lib/switchHold'
 
 // ⭐ (review of #2935, E1) EVERY ENTRY LIFE HAS ITS OWN GENERATIONS. An action carries the `gen` read when its work began
 // (a request, a read) and the reducer refuses another (`staleReason` 'gen'). A new entry started at gen 0, and so had
@@ -81,6 +82,11 @@ export function defaultFrame(fn) {
  * (lib/barsStreamManager LIVE_CANDLE_MIN_GAP_MS).
  */
 export function defaultDevTick(fn, sub = null) {
+  // ⭐⭐ (2026-12-21, RTH switch profiles) WHILE A SWITCH IS IN FLIGHT THE PAINT WAITS FOR ITS FRAME (lib/switchHold): the
+  // store already holds the frame (the caller's dispatch), so the switched-to chart renders / shows the newest forming bar;
+  // only the other charts' series.update() and the draw it asks for move to the task after the switch's paint. `fn` reads
+  // the entry as it is then (_flushDev), so the held paint is the latest one.
+  if (afterSwitchPaint(fn)) return null
   let hidden = false
   try { hidden = typeof document !== 'undefined' && document.hidden === true } catch { hidden = false }
   // ⛔ (review of #3452, N1) AT MOST ONE MICROTASK PAINT PER SUBSCRIBER PER FRAME. In the push-down fallback (liveFeed
