@@ -6,7 +6,7 @@
    "id": "FO-1",
    "mutant": "a whole number runs the definition that takes a float",
    "file": "app/src/components/chart/engine/ast/pineOverloads.js",
-   "from": "best = best.filter((f) => f.taken[j].takes === word)",
+   "from": "best = best.filter((f) => wordOf(f.taken[j].takes) === word)",
    "to": "best = best.filter((f) => f.taken[j].takes === 'float')",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Forms.test.js",
    "expectRed": "a whole number, written second"
@@ -51,7 +51,7 @@
    "id": "FO-6",
    "mutant": "a parameter with no type beside one that has one settles nothing",
    "file": "app/src/components/chart/engine/ast/pineOverloads.js",
-   "from": "      if (kinds.delete(null) && kinds.size === 1 && word) continue\n",
+   "from": "      if (kinds.delete(null) && kinds.size === 1 && fits[0].taken[j].given) continue\n",
    "to": "",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Forms.test.js",
    "expectRed": "a parameter with no type"
