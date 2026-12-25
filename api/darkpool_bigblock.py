@@ -359,11 +359,18 @@ def _attach_context(source: str, date: str | None, events: list) -> None:
 # darkpool_eod.render_card, so BOTH dark-pool surfaces share one design language,
 # one palette and one font stack. Fewer rows on purpose: a Discord card is a
 # glance, and the dashboard holds the rest.
+# ⛔ SIZED FOR DISCORD, NOT FOR DISK. Discord shows an inline attachment at 550px
+# wide, so the 1150-wide first cut landed as an illegible strip: a few rows deep,
+# downscaled 0.48, 15pt type reading as 7pt. Narrower card + bigger type survives
+# that. WINDOW is the column that paid for it; `at/after close` already carries
+# the timing that matters and the dashboard holds the exact span.
+_CARD_W, _CARD_FS = 820, 1.3
+# An ALERT shows a handful of names; the dashboard holds the session.
+_CARD_SINGLES, _CARD_ETFS, _CARD_MAX = 4, 3, 6
 _CARD_COLS = [
-    ("ticker", "TICKER", 54, "l"), ("notional", "NOTIONAL", 250, "r"),
-    ("pctadv", "% ADV", 340, "r"), ("where", "WHERE IT PRINTED", 585, "r"),
-    ("prints", "PRINTS", 655, "r"), ("window", "WINDOW", 810, "r"),
-    ("mech", "MECHANISM", 850, "l"),
+    ("ticker", "TICKER", 62, "l"), ("notional", "NOTIONAL", 240, "r"),
+    ("pctadv", "% ADV", 318, "r"), ("where", "WHERE", 516, "r"),
+    ("prints", "PRINTS", 600, "r"), ("mech", "MECHANISM", 618, "l"),
 ]
 _CARD_EXC, _CARD_HVY, _CARD_ETF = 6, 5, 3
 
@@ -382,9 +389,16 @@ def _card_rows(events: list[dict]) -> list[dict]:
 
 
 def build_card(events: list[dict], records: dict) -> tuple:
-    """(png_bytes, caption). Tiers the events, keeps the head of each, and renders
-    through the shared EOD card renderer."""
-    from api.darkpool_eod import render_card, _fmt_n
+    """(png_bytes, caption) for the intraday alert.
+
+    ⛔ NO RESTATEMENT IN THE CAPTION, owner call 2026-12-24. Discord already
+    prints "UCT Intelligence · Dark Pool" above the attachment, so a caption
+    headed "Unusual dark blocks — intraday" followed by "1 broad ETF/index block
+    · $660M" said the same thing a THIRD time before a single number. The caption
+    now carries only what a PNG cannot: the link, and the searchable ticker line.
+    """
+    from api.darkpool_alert_card import render_alert_card
+    from api.darkpool_eod import _fmt_n, ticker_search_line
     close_floor = _close_pct_floor()
     for e in events:
         rec = records.get((e.get("ticker") or "").upper())
@@ -394,86 +408,76 @@ def build_card(events: list[dict], records: dict) -> tuple:
     by_pct = lambda x: x.get("pct_adv") or 0  # noqa: E731
     singles = sorted([e for e in events if not e.get("is_etf")], key=by_pct, reverse=True)
     etfs = sorted([e for e in events if e.get("is_etf")], key=by_pct, reverse=True)
-    exc = [e for e in singles if by_pct(e) >= _EXC_PCT]
-    heavy = [e for e in singles if _HEAVY_PCT <= by_pct(e) < _EXC_PCT]
+    loud = [e for e in singles if by_pct(e) >= _HEAVY_PCT]
     notable = [e for e in singles if by_pct(e) < _HEAVY_PCT]
 
-    def sec(label, rows, cap):
-        if not rows:
-            return None
-        more = len(rows) - cap
-        lbl = f"{label} · {len(rows)}" + (f"   (top {cap}, +{more} more on the dashboard)"
-                                          if more > 0 else "")
-        return (lbl, _card_rows(rows[:cap]))
-
-    sections = [s for s in (
-        sec("EXCEPTIONAL · ≥100% ADV", exc, _CARD_EXC),
-        sec("HEAVY · 25-100% ADV", heavy, _CARD_HVY),
-        sec("BROAD ETF / INDEX", etfs, _CARD_ETF),
-    ) if s]
+    shown = (loud[:_CARD_SINGLES] + etfs[:_CARD_ETFS])[:_CARD_MAX]
+    entries = []
+    for e in shown:
+        n = e.get("prints") or 0
+        entries.append({
+            "ticker": e.get("ticker"), "notional": e.get("notional"),
+            "pct_adv": by_pct(e), "star": e.get("_star"),
+            "tier_label": "BROAD ETF" if e.get("is_etf") else None,
+            "where": _fmt_where(e),
+            "prints": f"{n} print{'' if n == 1 else 's'}" if n else "",
+            "mech": "at/after close" if e.get("_close") else "intraday",
+        })
 
     closed = [e for e in events if e.get("_close")]
     flat = [e for e in events
             if (e.get("prints") or 0) > 1 and e.get("lo") is not None
             and e.get("hi") is not None and abs(e["hi"] - e["lo"]) < 0.005]
     total = sum((e.get("notional") or 0) for e in events)
-    # The header bar splits by MECHANISM, not by market cap: on this card the
-    # question is whether the tape is a rebalance cross or real accumulation.
-    from api.darkpool_eod import _TIER_HVY, _DIM as _EOD_DIM
     n_close = sum((e.get("notional") or 0) for e in closed)
-    summary = {
-        "total_n": total, "n_tickers": len(events),
-        "n_prints": sum((e.get("prints") or 0) for e in events),
-        "band_totals": {},
-        "segments": [("at/after close", n_close, _TIER_HVY),
-                     ("intraday", total - n_close, _EOD_DIM)],
-        "total_label": f"{_fmt_n(total)} in blocks",
-    }
-    if events and len(closed) * 2 >= len(events) and len(closed) >= 3:
-        _n = (f"{len(closed)} of {len(events)} names put ≥{close_floor:.0f}% of their size "
-              f"through at/after the 16:00 close")
-        if flat:
-            _n += f", {len(flat)} at a single price"
-        summary["note"] = _n + ".  INDEX REBALANCE, NOT ACCUMULATION."
 
-    bits = [f"**{len(singles)} single-stock block{'s' if len(singles) != 1 else ''}"
-            f" · {_fmt_n(total)}**"]
-    if singles:
-        bits.append(f"standout {singles[0]['ticker']} {_fmt_n(singles[0]['notional'])}"
-                    f" @ {by_pct(singles[0]):.0f}% ADV")
+    note = ""
+    if events and len(closed) * 2 >= len(events) and len(closed) >= 3:
+        note = (f"{len(closed)} of {len(events)} names put \u2265{close_floor:.0f}% of "
+                f"their size through at/after the close")
+        if flat:
+            note += f", {len(flat)} at one price"
+        note += ". Index rebalance, not accumulation."
+
+    tail = []
+    hidden = len(loud) - len(loud[:_CARD_SINGLES]) + len(etfs) - len(etfs[:_CARD_ETFS])
+    if hidden > 0:
+        tail.append(f"+{hidden} more at or above {_HEAVY_PCT:.0f}% ADV")
     if notable:
-        bits.append(f"{len(notable)} more below 25% ADV")
-    caption = " · ".join(bits)
-    if events and len(closed) * 2 >= len(events) and len(closed) >= 3:
-        caption += (f"\n⚠️ {len(closed)} of {len(events)} names put ≥{close_floor:.0f}% of "
-                    f"their size through at/after the 16:00 close")
-        if flat:
-            caption += f", {len(flat)} at a single price"
-        caption += ". Index rebalance, not accumulation."
-    caption += f"\n{_dashboard_url()}"
-    # Keeps the card searchable now that it is an image, not text: Discord
-    # search never sees inside a PNG.
-    from api.darkpool_eod import ticker_search_line
-    _line = ticker_search_line([e["ticker"] for e in (exc + heavy + etfs + notable)])
-    if _line:
-        caption += "\n" + _line
+        tail.append(f"+{len(notable)} below {_HEAVY_PCT:.0f}% ADV "
+                    f"\u00b7 {_fmt_n(sum((e.get('notional') or 0) for e in notable))}")
 
-    # Subtitle kept SHORT: title + subtitle + date share one line, and
-    # "Dark Pool · Intraday blocks" pushed the date off the right edge.
-    png = render_card(sections, _card_date(events), summary,
-                      subtitle="Dark Pool · Blocks", cols=_CARD_COLS)
+    png = render_alert_card(entries, _card_date(events), note=note,
+                            split=(n_close, total),
+                            footer_note="   \u00b7   ".join(tail), kind="BLOCKS")
+
+    # ⛔ NO URL, owner call 2026-12-24. The caption is now ONLY the
+    # searchable ticker line, which exists because Discord search
+    # cannot read a PNG. Everything else was restatement.
+    line = ticker_search_line([e["ticker"] for e in (loud + etfs + notable)])
+    caption = line if line else ""
     return png, caption
 
 
 def _card_date(events: list[dict]) -> str:
     """`December 18, 2026 · blocks through 16:32 ET` — the session and how far the
     tape runs, from the events themselves so a backfill card dates itself right."""
-    from api.darkpool_eod import _date_text
+    # ⚠️ COMPACT ON PURPOSE. Title + subtitle + date share one line and the card
+    # is 820 wide, so "December 23, 2026" ran off the edge. Mon-name + day fits.
+    from datetime import datetime
     day = next((e.get("date") for e in events if e.get("date")), "")
-    txt = _date_text(day) if day else ""
-    t1 = max((e.get("t1") for e in events if e.get("t1") is not None), default=None)
-    if t1 is not None:
-        txt += f"{' · ' if txt else ''}through {t1 // 60:02d}:{t1 % 60:02d} ET"
+    txt = ""
+    if day:
+        try:
+            txt = datetime.strptime(str(day).strip(), "%m/%d/%Y").strftime("%b %-d")
+        except (ValueError, TypeError):
+            try:
+                txt = datetime.strptime(str(day).strip(), "%m/%d/%Y").strftime("%b %d")
+            except (ValueError, TypeError):
+                txt = str(day)
+    # ⛔ DATE ONLY, no time. Measured at 820 wide: the title band leaves ~110px
+    # after "UCT Intelligence · Blocks", which is about eight characters. The
+    # session's last print time goes in the CAPTION, where text is free.
     return txt
 
 
@@ -610,17 +614,18 @@ def _dashboard_url() -> str:
 
 def _fmt_where(e: dict) -> str:
     """Where the block printed: one price, or lo-hi when the prints spread.
-    `N.NN xK` means K prints crossed at a SINGLE price — the rebalance fingerprint."""
+    `$N.NN xK` means K prints crossed at a SINGLE price — the rebalance fingerprint.
+    Both ends of a zone carry the $, matching the EOD card's PRICE ZONE column."""
     lo, hi, n = e.get("lo"), e.get("hi"), e.get("prints") or 0
     if lo is None or hi is None:
         px = e.get("price")
         try:
-            return f"{float(px):,.2f}"
+            return f"${float(px):,.2f}"
         except (TypeError, ValueError):
             return ""
     if abs(hi - lo) < 0.005:
-        return f"{lo:,.2f}" + (f" x{n}" if n > 1 else "")
-    return f"{lo:,.2f}-{hi:,.2f}"
+        return f"${lo:,.2f}" + (f" x{n}" if n > 1 else "")
+    return f"${lo:,.2f}-${hi:,.2f}"
 
 
 def _fmt_window(e: dict) -> str:

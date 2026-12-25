@@ -234,80 +234,71 @@ def _post_embed(embed: dict) -> bool:
 # Owner call 2026-12-20: the monospace embed is out. Rendered through the shared
 # darkpool_eod.render_card so the records card, the intraday block card and the
 # EOD card are one family.
+# Sized for Discord's 550px inline width — see darkpool_bigblock._CARD_COLS.
+_CARD_W, _CARD_FS = 820, 1.3
 _CARD_COLS = [
-    ("mult", "BEAT PRIOR BY", 150, "r"), ("ticker", "TICKER", 190, "l"),
-    ("notional", "NEW RECORD", 420, "r"), ("prior", "PREVIOUS", 540, "r"),
-    ("where", "WHERE IT PRINTED", 790, "r"), ("prints", "PRINTS", 860, "r"),
-    ("mech", "MECHANISM", 900, "l"),
+    ("mult", "BEAT BY", 108, "r"), ("ticker", "TICKER", 134, "l"),
+    ("notional", "NEW", 320, "r"), ("prior", "PRIOR", 410, "r"),
+    ("where", "WHERE", 580, "r"), ("mech", "MECHANISM", 606, "l"),
 ]
 _CARD_ROWS = 10
 
 
 def build_card(ranked: list[dict], marginal: list[dict], resets: list[dict],
                ctx: dict, date_mdyyyy: str = "") -> tuple:
-    """(png_bytes, caption) for the records card."""
-    from api.darkpool_eod import render_card, _fmt_n, _TIER_EXC, _DIM as _EOD_DIM
+    """(png_bytes, caption) for the records alert. Caption carries no restatement
+    of the card — see darkpool_bigblock.build_card."""
+    from api.darkpool_alert_card import render_alert_card
+    from api.darkpool_eod import _fmt_n, ticker_search_line
     shown = ranked[:_CARD_ROWS]
-    rows = []
+    entries, n_close, total = [], 0.0, 0.0
     for e in shown:
         tk = (e.get("ticker") or "").upper()
         d = ctx.get(tk) or {}
-        rows.append({
-            "t": tk, "n": e.get("notional"), "mult": e.get("multiple"),
-            "prior": e.get("prev_notional"), "isRecord": False,
+        n = d.get("prints") or 0
+        closed = (d.get("close_pct") or 0) >= 90
+        total += e.get("notional") or 0
+        if closed:
+            n_close += e.get("notional") or 0
+        mult = e.get("multiple")
+        entries.append({
+            "ticker": tk, "notional": e.get("notional"),
+            "pct_adv": 0, "star": True,
+            "lead": f"{mult:.1f}x prior" if mult else "first ever",
+            "tier_label": (f"was {_fmt_n(e.get('prev_notional'))}"
+                           if e.get("prev_notional") else "no prior"),
             "where": _fmt_where_rec(d, e.get("price")),
-            "prints": d.get("prints") or 0,
-            "window": _fmt_window_rec(d),
-            "mech": "at/after close" if (d.get("close_pct") or 0) >= 90 else "",
+            "prints": f"{n} print{'' if n == 1 else 's'}" if n else "",
+            "mech": "at/after close" if closed else "intraday",
         })
+
+    tail = []
     extra = len(ranked) - len(shown)
-    label = f"RANKED BY MULTIPLE OVER THE TICKER'S OWN PRIOR · {len(ranked)}"
     if extra > 0:
-        label += f"   (top {len(shown)}, +{extra} more on the dashboard)"
-
-    # NOTIONAL, not a count: render_card money-formats every segment value, so a
-    # count renders as "$0.00M".
-    n_close = sum((e.get("notional") or 0) for e in ranked
-                  if (ctx.get((e.get("ticker") or "").upper())
-                      or {}).get("close_pct", 0) >= 90)
-    n_total = sum((e.get("notional") or 0) for e in ranked)
-    summary = {
-        "total_n": sum((e.get("notional") or 0) for e in ranked),
-        "n_tickers": len(ranked),
-        "n_prints": sum((ctx.get((e.get("ticker") or "").upper()) or {}).get("prints", 0)
-                        for e in ranked),
-        "band_totals": {},
-        "segments": [("at/after close", n_close, _TIER_EXC),
-                     ("intraday", n_total - n_close, _EOD_DIM)],
-        "total_label": f"{len(ranked)} new records",
-        "hide_legend": True,
-    }
-    notes = []
+        tail.append(f"+{extra} more above {_min_multiple():.2f}x")
     if marginal:
-        notes.append(f"{len(marginal)} marginal (<{_min_multiple():.2f}x prior) suppressed: "
-                     + ", ".join((e.get("ticker") or "") for e in marginal[:10]))
+        tail.append(f"{len(marginal)} marginal (<{_min_multiple():.2f}x) suppressed: "
+                    + ", ".join((e.get("ticker") or "") for e in marginal[:8]))
     if resets:
-        notes.append(f"{len(resets)} same-session re-record"
-                     f"{'s' if len(resets) != 1 else ''} suppressed: "
-                     + ", ".join(sorted({(e.get("ticker") or "") for e in resets})[:10]))
-    if notes:
-        summary["note"] = "   ·   ".join(notes)
+        tail.append(f"{len(resets)} same-session re-record"
+                    f"{'s' if len(resets) != 1 else ''} suppressed: "
+                    + ", ".join(sorted({(e.get("ticker") or "") for e in resets})[:8]))
 
-    from api.darkpool_eod import _date_text
-    png = render_card([(label, rows)], _date_text(date_mdyyyy) if date_mdyyyy else "",
-                      summary, subtitle="Dark Pool · Records", cols=_CARD_COLS)
-    top = shown[0] if shown else None
-    caption = f"**{len(ranked)} ticker{'s' if len(ranked) != 1 else ''} set an all-time dark-pool record.**"
-    if top and top.get("multiple"):
-        caption += (f" {top['ticker']} leads at {top['multiple']:.1f}x its own prior"
-                    f" ({_fmt_n(top['notional'])} against {_fmt_n(top['prev_notional'])}).")
-    caption += f"\n{_dashboard_url()}"
-    # Keeps the card searchable now that it is an image, not text: Discord
-    # search never sees inside a PNG.
-    from api.darkpool_eod import ticker_search_line
-    _line = ticker_search_line([e.get("ticker") for e in ranked])
-    if _line:
-        caption += "\n" + _line
+    _d = ""
+    if date_mdyyyy:
+        try:
+            from datetime import datetime as _dt
+            _d = _dt.strptime(str(date_mdyyyy).strip(), "%m/%d/%Y").strftime("%b %d")
+        except (ValueError, TypeError):
+            _d = str(date_mdyyyy)
+
+    png = render_alert_card(entries, _d, split=(n_close, total),
+                            footer_note="   \u00b7   ".join(tail), kind="RECORDS")
+    # ⛔ NO URL, owner call 2026-12-24. The caption is now ONLY the
+    # searchable ticker line, which exists because Discord search
+    # cannot read a PNG. Everything else was restatement.
+    line = ticker_search_line([e.get("ticker") for e in ranked])
+    caption = line if line else ""
     return png, caption
 
 
@@ -402,12 +393,12 @@ def _fmt_where_rec(d: dict, price) -> str:
     lo, hi, n = d.get("lo"), d.get("hi"), d.get("prints") or 0
     if lo is None or hi is None:
         try:
-            return f"{float(price):,.2f}"
+            return f"${float(price):,.2f}"
         except (TypeError, ValueError):
             return ""
     if abs(hi - lo) < 0.005:
-        return f"{lo:,.2f}" + (f" x{n}" if n > 1 else "")
-    return f"{lo:,.2f}-{hi:,.2f}"
+        return f"${lo:,.2f}" + (f" x{n}" if n > 1 else "")
+    return f"${lo:,.2f}-${hi:,.2f}"
 
 
 def _fmt_window_rec(d: dict) -> str:

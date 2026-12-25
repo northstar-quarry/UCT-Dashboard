@@ -194,7 +194,7 @@ def test_embed_header_row_aligns_with_data_rows():
     head = next(l for l in rows if "TICKER" in l)
     data = next(l for l in rows if " BZ " in l)
     assert head.index("TICKER") == data.index("BZ")
-    assert head.index("WHERE") == data.index("15.78")
+    assert head.index("WHERE") == data.index("$15.78")   # the $ is part of the cell
 
 
 def test_embed_all_etf_headline_falls_back():
@@ -377,12 +377,16 @@ def test_print_context_filters_to_requested_tickers(tmp_path, monkeypatch):
 
 
 def test_fmt_where_single_range_and_flat_cross():
-    assert bb._fmt_where({"lo": 168.94, "hi": 168.94, "prints": 18}) == "168.94 x18"
-    assert bb._fmt_where({"lo": 168.94, "hi": 168.94, "prints": 1}) == "168.94"
-    assert bb._fmt_where({"lo": 350.57, "hi": 352.90, "prints": 42}) == "350.57-352.90"
+    # The $ reads as a PRICE, not a count — members take these as support and
+    # resistance levels, and a bare 168.94 beside "18 prints" was ambiguous.
+    assert bb._fmt_where({"lo": 168.94, "hi": 168.94, "prints": 18}) == "$168.94 x18"
+    assert bb._fmt_where({"lo": 168.94, "hi": 168.94, "prints": 1}) == "$168.94"
+    assert bb._fmt_where({"lo": 350.57, "hi": 352.90, "prints": 42}) == "$350.57-$352.90"
     # no context → fall back to the single stored print price
-    assert bb._fmt_where({"price": 20.30}) == "20.30"
+    assert bb._fmt_where({"price": 20.30}) == "$20.30"
     assert bb._fmt_where({}) == ""
+    # both ends carry it, matching the EOD card's PRICE ZONE column
+    assert bb._fmt_where({"lo": 1234.5, "hi": 1240.0, "prints": 3}).count("$") == 2
 
 
 def test_fmt_window():

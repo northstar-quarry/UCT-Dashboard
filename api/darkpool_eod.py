@@ -203,24 +203,39 @@ _COLS = [
     ("last", "LAST", 636, "r"), ("big", "BIGGEST PRINT", 852, "r"),
     ("perf", "PERF", 942, "r"), ("sector", "SECTOR", 982, "l"),
 ]
-_W, _ROWH, _TOP, _SECH = 1150, 34, 170, 32
+_CARD_W, _ROWH, _TOP, _SECH = 1150, 34, 170, 32
+_W = _CARD_W   # back-compat alias; render_card shadows it per call
 _SS = 2  # supersample then downscale for crisp text
 
 
 def render_card(sections: list[tuple], date_text: str, summary: dict,
-                subtitle: str = "Dark Pool", cols: list | None = None) -> bytes:
+                subtitle: str = "Dark Pool", cols: list | None = None,
+                width: int | None = None, font_scale: float = 1.0) -> bytes:
     """sections = [(band_label, [item, ...]), ...]. `cols` overrides the column
-    layout (defaults to _COLS)."""
+    layout (defaults to _COLS).
+
+    ⛔ `width` and `font_scale` exist because of how DISCORD shows an attachment,
+    not because of how the PNG looks on disk. Discord renders an inline image at
+    **550px wide**, whatever you send. At the EOD card's 1150 that is a 0.48
+    downscale, so 15pt body type lands at ~7pt: fine on a tall card the reader
+    clicks to expand, illegible on a short intraday card that is only a few rows
+    deep. A narrower card with bigger type survives the downscale. Defaults keep
+    the EOD card byte-identical."""
     from PIL import Image, ImageDraw, ImageFont
     cols = cols or _COLS
+    _W = int(width or _CARD_W)
 
     def font(name, pt):
-        return ImageFont.truetype(os.path.join(_ASSETS, name), int(pt * _SS))
+        return ImageFont.truetype(os.path.join(_ASSETS, name),
+                                  max(1, int(pt * font_scale * _SS)))
 
     def s(v):
         return int(v * _SS)
 
     sections = [(lbl, rows) for lbl, rows in sections if rows]
+    _ROWH = int(globals()["_ROWH"] * font_scale)
+    _SECH = int(globals()["_SECH"] * font_scale)
+    _TOP = int(globals()["_TOP"] * (1 + (font_scale - 1) * 0.5))
     body_h = sum(_SECH + max(1, len(rows)) * _ROWH for _, rows in sections) or _ROWH
     H = _TOP + body_h + 54
 
@@ -294,7 +309,7 @@ def render_card(sections: list[tuple], date_text: str, summary: dict,
     if summary.get("note"):
         # Sits in the 24px gap between the split bar (ends y=116) and the column
         # headers (y=_TOP-30): 119 clears both. Any lower overlaps the headers.
-        txt(36, _TOP - 51, summary["note"], f_hdr, _TIER_HVY)
+        txt(36, _TOP - int(51 * font_scale), summary["note"], f_hdr, _TIER_HVY)
 
     # column headers
     for key, hdr, x, al in cols:
@@ -313,7 +328,10 @@ def render_card(sections: list[tuple], date_text: str, summary: dict,
             for key, hdr, x, al in cols:
                 if key == "ticker":
                     if it.get("isRecord"):
-                        txt(36, y, "★", f_rowb, _GOLD)   # all-time-record gutter mark
+                        # Gutter mark sits just LEFT of the ticker column, not at a
+                        # fixed 36: on a narrow card the ticker starts at 44 and a
+                        # 1.3-scaled star printed over the first letter.
+                        txt(max(8, x - int(20 * font_scale)), y, "★", f_rowb, _GOLD)
                     txt(x, y, it.get("t") or "", f_rowb, _GOLD)
                 elif key == "notional":
                     txt(x, y, _fmt_n(it.get("n")), f_rowb, _GOLD, "r")
@@ -367,7 +385,7 @@ def render_card(sections: list[tuple], date_text: str, summary: dict,
     # footer
     d.rectangle([s(36), s(H - 40), s(_W - 36), s(H - 40) + 1], fill=_DIV)
     _nt, _np = summary.get("n_tickers", 0) or 0, summary.get("n_prints", 0) or 0
-    txt(36, H - 32, f"UCT Intelligence  ·  {_nt} ticker{'' if _nt == 1 else 's'}  ·  "
+    _foot_w = txt(36, H - 32, f"UCT Intelligence  ·  {_nt} ticker{'' if _nt == 1 else 's'}  ·  "
                     f"{_np} print{'' if _np == 1 else 's'}  ·  "
                     f"{_fmt_n(summary.get('total_n'))} total",
         f_foot, _DIM)
@@ -375,9 +393,13 @@ def render_card(sections: list[tuple], date_text: str, summary: dict,
     # A card with no ★ gutter and no %ADV column must not advertise either, so
     # the records card opts out rather than captioning columns it does not have.
     if not summary.get("hide_legend"):
-        lx2 = 500
+        # Was a hard-coded 500, which on an 820-wide card landed on top of the
+        # footer text. Start after whatever the footer actually measured.
+        lx2 = max(int(_W * 0.44), 36 + int(_foot_w) + 24)
         lx2 += txt(lx2, H - 32, "★ record", f_foot, _GOLD) + 20
         for _c, _t in ((_TIER_EXC, "≥100% ADV"), (_TIER_HVY, "25–100%")):
+            if lx2 + 15 + d.textlength(_t, font=f_foot) / _SS > _W - 160:
+                break          # no room beside the url — drop it rather than overlap
             d.ellipse([s(lx2), s(H - 29), s(lx2 + 9), s(H - 20)], fill=_c)
             lx2 += 15
             lx2 += txt(lx2, H - 32, _t, f_foot, _DIM) + 18
@@ -666,6 +688,11 @@ def _post_discord_image(webhook: str, png: bytes, content: str,
         "content": content[:1900],
         "username": "UCT Intelligence · Dark Pool",
         "allowed_mentions": {"parse": []},
+        # ⛔ SUPPRESS_EMBEDS (1 << 2). The caption carries a uctintelligence.com
+        # link, and Discord was unfurling it into a full "Coming soon" preview
+        # card UNDER every alert — taller than the alert itself and nothing to do
+        # with it. The card is the content; the link is just a destination.
+        "flags": 4,
     })
     parts: list[bytes] = []
 
