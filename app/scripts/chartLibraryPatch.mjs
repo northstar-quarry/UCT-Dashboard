@@ -1,9 +1,10 @@
-// Ten exact edits to lightweight-charts' production build, applied at BUILD time by
+// Fourteen exact edits to lightweight-charts' production build, applied at BUILD time by
 // `patchChartLibrary()` in vite.config.js. Nothing in node_modules is changed. Edits 1-3 are the
 // data layer (below); edits 4-5 stop the series markers plugin copying the whole series on every
 // redraw and every data change; edit 6 stops `setData` rebuilding the time scale when no time
 // point was added or removed; edit 7 paints what a draw's own layout raised in that draw, and edits
 // 8-10 stop a canvas the paint resized asking for a second paint (see their entries in PATCHES).
+// The last two change what is DRAWN: TradingView's own dashes, and a scale number under a value tag.
 //
 // WHY. Flipping a chart to another symbol calls `series.setData` on every series. The library's
 // data layer does work proportional to (time points x series) on EACH of those calls, so a chart
@@ -187,6 +188,22 @@ export const PATCHES = [
     name: 'two more line styles: the dashes and dots TradingView draws',
     find: 'case 4:return[i,4*i]}',
     replace: 'case 4:return[i,4*i];case 5:return[5*i,6*i];case 6:return[i,3*i]}',
+  },
+  // ⭐ (2026-12-25, member census) A SCALE NUMBER UNDER A VALUE TAG IS NOT DRAWN. The library writes every tick label of a
+  // price scale and paints the value tags (last values, price lines, the primitives' own) over them, so half a number showed
+  // above or below a tag: most of all in a short pane, where two or three numbers share the height with its tags.
+  // TradingView leaves out the numbers a tag covers. `PriceAxisWidget._drawTickMarks` (`Im`) is the one place every price
+  // scale of every pane draws them: it now skips a mark whose text line touches a tag that will be drawn. The tags are asked
+  // for as `_drawBackLabels` asks (`xm`, visible on the axis, with a text), at the height they were moved to (`Hi`, set by
+  // `_alignLabels` earlier in the same paint) and their drawn height (font, padding and the added padding of `Ai`).
+  // The marks themselves are untouched: the axis is as wide as before, and a number is back once its tag has moved on.
+  // The crosshair's label is drawn on a canvas of its own and hides nothing. Rail: chartLibraryTagTicks.test.js.
+  {
+    name: 'a price scale leaves out the numbers a value tag covers',
+    find: 'Im(t){if(null===this.Qv||null===this.Ki)return;const i=this.Ki.El(),n=this.Ki.N(),s=this.gm(),',
+    replace: 'Im(t){if(null===this.Qv||null===this.Ki)return;const n=this.Ki.N(),s=this.gm(),uctTags=this.xm().filter((t=>t.ji()&&""!==t.ri())).map((t=>[t.Hi(),(t.$t(s)+t.Ai.Ri+t.Ai.Ti+s.k)/2])),i=this.Ki.El().filter((t=>!uctTags.some((i=>Math.abs(t.Rl-i[0])<i[1])))),',
+    introduces: ['uctTags'],
+    looks: true,       // changes what is drawn, on purpose (the paint rail compares every other edit with the shipped picture)
   },
 ]
 
