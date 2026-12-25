@@ -11,6 +11,12 @@ WHAT IT DOES. When the only gates a build fails are gates that NAME issuers (`HO
 The composed build then goes through the SAME report suite and the SAME gates, none of them told about the hold: it is
 released only if every one passes. Nothing here approves a change of accepted history; it keeps the change out.
 
+GATE N TOO, WHEN IT NAMES ISSUERS (2026-12-25). The build joins a renamed company's price history; the second calculation
+of its 10x cap steps (step_records.py, sealed methodology) reads the bars of the CURRENT symbol only. PAPL became PTIV on
+2026-12-24, its recorded step of 2025 could not be found again, and one company refused the release for all. A few such
+issuers (MAX_PARITY) are held like the others; the composed build must still pass N itself. Another step rule than the
+build's, or a served step nobody proved, is not about an issuer and refuses as before.
+
 An issuer is judged again every night. It comes back by itself once its candidate rows no longer contradict what was
 accepted; else a person approves its correction (history.py), as before. Who is held, and why, is in the build's manifest
 (`held_back`), the release manifest and status.json.
@@ -29,9 +35,11 @@ from datetime import datetime, timezone
 from . import reasons as R
 
 #: the gates whose reports name every issuer they fail on
-HOLDABLE = frozenset({"B", "C", "R", "HISTORY"})
+HOLDABLE = frozenset({"B", "C", "N", "R", "HISTORY"})
 #: 2026-12-24: 52 of 5,605 after eleven weeks without a release. More than this is a defect to look at, not a hold.
 MAX_HELD = int(os.environ.get("MCAP_PIT_MAX_HELD", "150"))
+#: gate N: more issuers than this at once is a fault of one of the two calculations, not of the issuers
+MAX_PARITY = 5
 BY_CIK, BY_ISSUER = "cik", "issuer_id"
 
 
@@ -93,6 +101,8 @@ def named(validation: dict, reports: str, history: dict | None, build: str) -> d
                 raise CannotHold(f"gate C names {t}, which this build maps to no issuer")
             got += by_ticker[_norm(t)]
         add("C", got)
+    if "N" in failed:
+        add("N", _parity(validation["gates"]["N"].get("value") or {}, reports, build))
     if "R" in failed:
         idd = json.load(open(os.path.join(reports, "identity_delta.json")))
         if idd.get("error"):
@@ -102,6 +112,31 @@ def named(validation: dict, reports: str, history: dict | None, build: str) -> d
     if "HISTORY" in failed:
         add("HISTORY", (history or {}).get("failing_ciks") or [])
     return {c: sorted(g) for c, g in sorted(out.items())}
+
+
+def _parity(value: dict, reports: str, build: str) -> list[int]:
+    """The issuers gate N names: their recorded cap steps are not the ones the second calculation finds."""
+    if value.get("version_mismatches") or value.get("served_unproven"):
+        raise CannotHold("gate N: another step rule than the build's, or a served step without proof")
+    try:
+        found = json.load(open(os.path.join(reports, "cap_steps", "parity_disagreements.json")))
+    except (OSError, ValueError) as e:
+        raise CannotHold(f"gate N: its list of disagreements cannot be read ({type(e).__name__})") from None
+    if len(found) != value.get("disagreements") or any(not (x.get("d0") and x.get("d1")) for x in found):
+        raise CannotHold("gate N: its list is not the one the gate counted, or a step context is missing")
+    tickers = sorted({x["ticker"] for x in found})
+    if len(tickers) > MAX_PARITY:
+        raise CannotHold(f"gate N names {len(tickers)} issuers (at most {MAX_PARITY}): a fault of the calculation")
+    B, out = _ro(build), []
+    try:
+        for t in tickers:
+            ciks = [c for (c,) in B.execute("SELECT cik FROM coverage WHERE primary_ticker=?", (t,))]
+            if len(ciks) != 1:
+                raise CannotHold(f"gate N names {t}, which is {len(ciks)} issuers in this build")
+            out += ciks
+    finally:
+        B.close()
+    return out
 
 
 def close_over_tickers(held: dict[int, list[str]], build: str, authority: str) -> dict[int, list[str]]:
