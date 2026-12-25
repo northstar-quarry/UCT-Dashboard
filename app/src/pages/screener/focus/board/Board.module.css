@@ -67,6 +67,8 @@
 .cLogo { flex: none; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; }
 .cTicker { flex: none; width: calc(60px * var(--scr-size, 1)); font-weight: 700; color: var(--scr-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cols .cTicker, .cols .cTickerGrow { font-weight: 600; color: var(--scr-faint); }
+/* the member's color tag, after the symbol */
+.mark { display: inline-block; flex: none; width: 7px; height: 7px; margin-left: 5px; border-radius: 2px; vertical-align: 1px; }
 .cTickerGrow { flex: 1 1 auto; min-width: 0; font-weight: 700; color: var(--scr-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cSetup { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; gap: 6px; color: var(--scr-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cSetupText { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -81,6 +83,13 @@
 /* "Extended" and the caution beside it ("One-day move") both whole: the cells stand closer, then the row's number goes. */
 @container screener-results (max-width: 460px) { .rLine { gap: 6px; padding-right: 8px; } }
 @container screener-results (min-width: 400.1px) and (max-width: 436px) { .rLine .cPlace { display: none; } }
+/* widths the member dragged (workspace/LineHead.jsx); a narrow list keeps its own */
+@container screener-results (min-width: 400.1px) {
+  .rLine .cTicker { width: var(--w-ticker, calc(60px * var(--scr-size, 1))); }
+  .rLine .cRs { width: var(--w-rs_rank, calc(28px * var(--scr-size, 1))); }
+  .rLine .cChg { width: var(--w-chg_pct_1d, calc(54px * var(--scr-size, 1))); }
+  .rLine .cPrice { width: var(--w-price, calc(60px * var(--scr-size, 1))); }
+}
 /* In a narrow Results widget (workspace/Widgets.module.css names the container) the setup's words go
    first, then the place and the RS column, then the price: the symbol and its change always fit whole. */
 @container screener-results (max-width: 400px) {

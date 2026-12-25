@@ -7,7 +7,11 @@
 .row > * { box-sizing: border-box; padding: 0 8px; }
 
 .sym { position: sticky; left: 0; z-index: 1; display: flex; align-items: center; gap: 6px; align-self: stretch; box-sizing: border-box; min-width: 0; padding: 0 4px 0 8px !important; }
-.head .sym { padding-left: 20px !important; }
+.head .sym { padding: 0 !important; }
+.head .sym .name { padding-left: 20px; }
+.sym [data-mark] { margin-left: -1px; }
+.setup { min-width: 0; display: flex; align-items: center; gap: 6px; color: var(--scr-dim); white-space: nowrap; overflow: hidden; }
+.still { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; padding: 0 8px; }
 /* Scrolled sideways, the symbols stay and the numbers pass under them. */
 .list[data-scrolled] .sym { background: var(--scr-pane, var(--widget-canvas, var(--bg-elevated))); box-shadow: 1px 0 0 var(--scr-line); }
 .list[data-scrolled] .row:hover .sym { background: var(--scr-raised); }
@@ -43,6 +47,24 @@
 .grip::after { content: ''; position: absolute; left: 3px; top: 6px; bottom: 6px; width: 1px; background: var(--scr-outline); opacity: 0; }
 .head:hover .grip::after { opacity: 1; }
 .grip:hover::after { top: 0; bottom: 0; width: 2px; background: var(--scr-rest); }
+
+/* ── the headings over a list in its own row style (LineHead.jsx) ── */
+.lineHead { overflow: hidden; }
+.lineHead .lineCell { position: relative; overflow: visible; }
+.lineName { width: 100%; display: flex; align-items: center; justify-content: flex-end; gap: 2px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
+.lineCell[data-text] .lineName { justify-content: flex-start; }
+.lineName:hover, .lineCell[data-on] .lineName { color: var(--scr-bright); }
+.lineName:focus-visible, .lineAdd:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: 1px; border-radius: 4px; }
+.lineSetup { overflow: visible !important; }
+.lineAdd { flex: none; width: 18px; height: 18px; margin: -2px 0; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--scr-faint); cursor: pointer; }
+.lineAdd:hover, .lineAdd[aria-expanded='true'] { background: var(--scr-soft-hi); color: var(--scr-bright); }
+.lineGrip { position: absolute; top: -5px; bottom: -6px; z-index: 2; width: 9px; cursor: col-resize; touch-action: none; }
+.lineGrip[data-side='right'] { right: -8px; }
+.lineGrip[data-side='left'] { left: -8px; }
+.lineGrip::after { content: ''; position: absolute; left: 4px; top: 6px; bottom: 6px; width: 1px; background: var(--scr-outline); opacity: 0; }
+.lineHead:hover .lineGrip::after { opacity: 1; }
+.lineGrip:hover::after { top: 0; bottom: 0; width: 2px; background: var(--scr-rest); }
+@container screener-results (max-width: 400px) { .lineGrip { display: none; } }
 
 /* ── the columns panel ── */
 .panel { display: flex !important; flex-direction: column; gap: 0 !important; padding: 0 !important; overflow: hidden !important; }

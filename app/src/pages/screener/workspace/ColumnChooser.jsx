@@ -13,21 +13,21 @@ import css from './Table.module.css'
 
 const WIDTH = 320
 
-/** `own`: these columns were chosen (by the member, or saved with the screen); null: they follow the screen. */
-export default function ColumnChooser({ keys, own, meta, open, setOpen, onChange }) {
-  const btn = useRef(null)
+/** `own`: these columns were chosen (by the member, or saved with the screen); null: they follow the screen. `btn`: the button that opens it;
+ *  `drawn: false` when that button is not here but on the list's headings (LineHead.jsx). `setup`: whether the setup's words show. */
+export default function ColumnChooser({ keys, own, meta, open, setOpen, onChange, btn, drawn = true, setup, onSetup }) {
   const float = useFloatMenu(open, btn, { width: WIDTH, height: 480 })
   return (
     <>
-      <button ref={btn} type="button" className={focus.linkBtn} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>Columns</button>
+      {drawn && <button ref={btn} type="button" className={focus.linkBtn} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>Columns</button>}
       {open && (!float.floats || float.style) && float.draw(
-        <Panel keys={keys} own={own} meta={meta} onChange={onChange} button={btn} style={float.style ? { ...float.style, height: 480 } : { width: WIDTH }}
+        <Panel keys={keys} own={own} meta={meta} onChange={onChange} setup={setup} onSetup={onSetup} table={drawn} button={btn} style={float.style ? { ...float.style, height: 480 } : { width: WIDTH }}
           onClose={back => { setOpen(false); if (back) btn.current?.focus() }} />)}
     </>
   )
 }
 
-function Panel({ keys, own, meta, onChange, onClose, button, style }) {
+function Panel({ keys, own, meta, onChange, setup, onSetup, table, onClose, button, style }) {
   const [q, setQ] = useState('')
   const root = useRef(null), search = useRef(null)
   const close = useRef(onClose)
@@ -68,12 +68,14 @@ function Panel({ keys, own, meta, onChange, onClose, button, style }) {
       onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); onClose(true) } }}>
       <Input ref={search} className={css.search} placeholder="Find a column" aria-label="Find a column" value={q} onChange={e => setQ(e.target.value)} />
       <div className={css.scroll}>
-        {!needle && <><h3 className={css.group}>Shown</h3>{keys.map((k, i) => row(k, named.get(k) || k, i))}</>}
+        {!needle && <h3 className={css.group}>Shown</h3>}
+        {(!needle || 'setup'.includes(needle)) && <div className={css.pick}><label><Checkbox checked={setup} onChange={() => onSetup(!setup)} /><span className={css.pickName}>Setup, in words</span></label></div>}
+        {!needle && keys.map((k, i) => row(k, named.get(k) || k, i))}
         {found.map(g => {
           const left = needle ? g.columns : g.columns.filter(c => !keys.includes(c.key))
           return left.length ? <section key={g.key}><h3 className={css.group}>{g.label}</h3>{left.map(c => row(c.key, c.label))}</section> : null
         })}
-        {needle && !found.length && <p className={css.nothing}>No column matches &ldquo;{q.trim()}&rdquo;.</p>}
+        {needle && !found.length && !'setup'.includes(needle) && <p className={css.nothing}>No column matches &ldquo;{q.trim()}&rdquo;.</p>}
       </div>
       <div className={css.foot}>
         {sets.length > 0 && (
@@ -81,7 +83,7 @@ function Panel({ keys, own, meta, onChange, onClose, button, style }) {
             {sets.map(v => <MenuItem key={v.key} hint={v.columns.length} onSelect={() => onChange(v.columns)}>{v.label}</MenuItem>)}
           </Menu>
         )}
-        {own ? <button type="button" className={focus.linkBtn} title="Show what this screen's rules and order are about" onClick={() => onChange(null)}>Follow the screen</button> : <span>{full ? `${MAX_COLUMNS} at most` : 'Following the screen'}</span>}
+        {table && (own ? <button type="button" className={focus.linkBtn} title="Show what this screen's rules and order are about" onClick={() => onChange(null)}>Follow the screen</button> : <span>{full ? `${MAX_COLUMNS} at most` : 'Following the screen'}</span>)}
       </div>
     </div>
   )

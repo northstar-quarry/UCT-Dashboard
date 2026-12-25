@@ -184,7 +184,7 @@ const ResultList = forwardRef(function ResultList(
   return (
     // `pending`: these rows answer the previous screen while the new one is on its way.
     <div className={`${styles.listWrap} ${board ? `${boardStyles.widget} ` : ''}${pending ? styles.listPending : ''}`} data-pending={pending ? '' : undefined}
-      data-board-rows={labMode || undefined} data-roomy={board?.roomy ? '' : undefined}>
+      style={board?.style} data-board-rows={labMode || undefined} data-roomy={board?.roomy ? '' : undefined}>
       {/* `head: false` (the Screener workspace): the widget's own frame carries the name, the count and the sort. */}
       {board?.head === false ? null : board ? (
         <div className={boardStyles.wHead}>
@@ -208,7 +208,7 @@ const ResultList = forwardRef(function ResultList(
       {/* RS screens (unit U8): "Why isn't a stock here?", under the list head and outside the listbox,
           so the list's own keys are not heard while a ticker is typed. Nothing on any other screen. */}
       {!board && headBelow}
-      {custom && <BoardCols mode={labMode} hasPlace={!!rsRow?.place} logos={!!board.logos} spark={!!board.spark} />}
+      {board?.cols || (custom && <BoardCols mode={labMode} hasPlace={!!rsRow?.place} logos={!!board.logos} spark={!!board.spark} />)}
       <div ref={listRef} id={`${idBase}-results`} role={table ? 'grid' : 'listbox'} aria-label="Screen results" tabIndex={0} aria-busy={pending}
         aria-activedescendant={rows[index] ? `${idBase}-opt-${rows[index].ticker}` : undefined}
         className={labMode === 'chips' ? `${styles.list} ${boardStyles.chipsList}` : table ? `${styles.list} ${table.className}` : styles.list} style={table?.style}
@@ -233,16 +233,16 @@ const ResultList = forwardRef(function ResultList(
             const d = rsView ? rsView[i] : null
             let caption = d ? d.caption : null
             const tag = d ? d.tag : (newSet && newSet.has(r.ticker) ? 'New' : null)
-            if (!d && !table) { const sl = setupLine({ ...r, price }, structures); caption = `${sl.text}${sl.detail ? ` · ${sl.detail}` : ''}` }
+            if (!d && (!table || board.setup)) { const sl = setupLine({ ...r, price }, structures); caption = `${sl.text}${sl.detail ? ` · ${sl.detail}` : ''}` }
             const lead = table ? null : leadOf(r)
             const Row = table ? table.Row : BoardRow
             const gh = labels && (i === 0 || labels[i] !== labels[i - 1])
               ? <div key={`g-${i}`} className={boardStyles.groupHead} role="presentation">{labels[i]}<span className={boardStyles.groupN}>{groupCounts[labels[i]]}</span></div> : null
             const rowEl = (
-              <Row key={r.ticker} columns={table?.columns} idBase={idBase} r={r} i={i} sel={i === index} price={price} chg={chg} mode={labMode}
+              <Row key={r.ticker} columns={table?.columns} setup={table ? !!board.setup : undefined} idBase={idBase} r={r} i={i} sel={i === index} price={price} chg={chg} mode={labMode}
                 onRadar={radar.has(r.ticker)} onSelect={onSelect} hubProps={itemProps ? itemProps(i) : undefined}
                 caption={caption} tag={tag} place={d ? d.place : null} hasPlace={!!rsRow?.place} leadValue={lead ? lead.value : null} leadTop={!!lead?.top}
-                spark={spark} logos={!!board.logos} showSpark={!!board.spark} seen={seenOn && seen.has(r.ticker)} />
+                spark={spark} logos={!!board.logos} showSpark={!!board.spark} seen={seenOn && seen.has(r.ticker)} mark={board.marks?.[r.ticker]} />
             )
             return gh ? [gh, rowEl] : rowEl
           }

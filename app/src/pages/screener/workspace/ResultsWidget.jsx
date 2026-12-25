@@ -44,6 +44,10 @@ import { NoneLeft, PartsLine } from './ListParts'
 import { rulesIn } from './ownRules'
 import OwnProgress from './OwnProgress'
 import { useOwnList } from './useOwnRules'
+import LineHead from './LineHead'
+import { LINE_NUMBERS, lineStyle } from './lineColumns'
+import StockMenu from './StockMenu'
+import useStockMarks from './useStockMarks'
 import { rulesOf } from './analysis/asks'
 import AsOfPicker from '../../charts/widgets/AsOfPicker'
 import { useAsOfInfo } from '../../charts/widgets/scanLibrary'
@@ -272,23 +276,32 @@ function OpenScreen({ id, color, opts, setOpts }) {
   // Charts' lists on this board (a watchlist, a past day) answer the arrow keys anywhere on the page, and only the one
   // named here does: while this list has the keyboard, none of them moves with it.
   const ownKeys = useCallback(() => { if (!past && activeWatchlistRef) activeWatchlistRef.current = id }, [past, activeWatchlistRef, id])
-  const [choosing, setChoosing] = useState(false)
+  const [choosing, setChoosing] = useState(false), chooseBtn = useRef(null)
   const touch = useIsTouch(), room = useRoomBeside(pageRef, current?.name || 'Custom screen')
   const market = useMarketNote(x.rsRow ? x.marketLine : null, x.rsMarket)
   // Chosen columns are kept by the widget and by its open screen, so they stay when another screen is opened
   // here and go with this one when it is saved.
   const setCols = keys => { ed.setColumns(keys); setOpts({ cols: keys || undefined }) }
-  const shape = { logos: !!opts.logos, spark: !!opts.spark, place: !!x.rsRowShown?.place }
+  // A list in its own row style has these columns and the setup's words. One more makes it a table that shows all of them,
+  // the new one first, where a narrow widget shows it.
+  const asLine = !asTable && !asCharts && (opts.rows || 'line') === 'line'
+  const asTableNow = (keys, setup) => { ed.setColumns(keys); setOpts({ rows: 'table', cols: keys, setup: setup || undefined }) }
+  const pickCols = keys => (asLine ? asTableNow([...keys.filter(k => !LINE_NUMBERS.includes(k)), ...keys.filter(k => LINE_NUMBERS.includes(k))], true) : setCols(keys))
+  const setSetup = on => (asLine ? asTableNow(LINE_NUMBERS, on) : setOpts({ setup: on || undefined }))
+  const sortBy = (key, dir) => ed.setSort(dir ? { key, dir } : nextSort(s.rank ? null : s.sort, key, k => (k === 'ticker' ? 'asc' : 'desc')))
+  const shape = { logos: !!opts.logos, spark: !!opts.spark, place: !!x.rsRowShown?.place, setup: !!opts.setup }
   const layout = tableCols && tableLayout(tableCols, opts.widths, shape)
   const table = tableCols && {
     Row: TableRow, columns: tableCols, className: tableCss.list, style: { '--tcols': layout.cols, '--tmin': layout.min },
-    head: <TableHead columns={tableCols} sort={s.rank ? null : sortShownAs(s.sort)} widths={opts.widths} shape={shape} onColumns={setCols} onChoose={() => setChoosing(true)}
+    head: <TableHead columns={tableCols} sort={s.rank ? null : sortShownAs(s.sort)} widths={opts.widths} shape={shape} onColumns={setCols} onSetup={setSetup} onChoose={() => setChoosing(true)}
       onWidths={w => setOpts({ widths: Object.keys(w).length ? w : undefined })}
-      onSort={(key, dir) => ed.setSort(dir ? { key, dir } : nextSort(s.rank ? null : s.sort, key))} />,
+      onSort={sortBy} />,
   }
-  const rows = opts.rows || 'line'
+  const rows = opts.rows || 'line', marks = useStockMarks()
   const list = {
-    table,
+    table, marks, setup: !!opts.setup, style: asLine ? lineStyle(opts.lineWidths) : undefined,
+    cols: asLine && !phone ? <LineHead sort={s.rank ? null : sortShownAs(s.sort)} widths={opts.lineWidths} shape={shape} onSort={sortBy} onWidths={w => setOpts({ lineWidths: Object.keys(w).length ? w : undefined })}
+      onChoose={() => setChoosing(v => !v)} choosing={choosing} addRef={chooseBtn} /> : null,
     rows, head: false, logos: !!opts.logos, spark: !!opts.spark, group: !!opts.group, seen: !!opts.seen, hints: !!opts.hints, roomy: !!opts.roomy,
   }
   // On a phone it stands in the title row, where every widget there has its own (`more`, phone/PhoneWidget.jsx).
@@ -319,7 +332,8 @@ function OpenScreen({ id, color, opts, setOpts }) {
       </button>
       {(earliest || past) && <span className={css.day} data-past={past ? '' : undefined}><AsOfPicker value={past} onChange={setDay} earliest={earliest || undefined} /></span>}
       {x.listShowing && x.sortMenu}
-      {tableCols && !past && <ColumnChooser keys={x.tableKeys} own={x.tableOwn} meta={x.meta} open={choosing} setOpen={setChoosing} onChange={setCols} />}
+      {(tableCols || (asLine && !phone)) && !past && <ColumnChooser keys={x.tableKeys || LINE_NUMBERS} own={x.tableOwn} meta={x.meta} open={choosing} setOpen={setChoosing} onChange={pickCols}
+        btn={chooseBtn} drawn={!!tableCols} setup={asLine || !!opts.setup} onSetup={setSetup} />}
       {x.rsControls.length > 0 && <ControlMenus controls={x.rsControls} filters={s.filters} sort={s.sort} rank={s.rank} onChoose={x.chooseOption} onReset={x.resetControls} lastClass={counts && !beside ? css.beforeCounts : ''} />}
       {counts && !beside && x.newLine}
       <span className={css.ends}>
@@ -397,7 +411,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
           <div className={css.note} role="alert"><span>Filters couldn&apos;t be loaded.</span><button type="button" className={focus.btn} onClick={x.retryMeta}>Retry</button></div>
         )}
         {!checked.unread && checked.run.known && !checked.run.done && <div className={css.note}><OwnProgress run={checked.run} what="Checking the newest close:" /></div>}
-        <div className={css.body}>{body}</div>
+        <StockMenu className={css.body} off={!!phone}>{body}</StockMenu>
       </div>
       <Overlays x={x} from={pageRef} />
     </FloatMenusContext.Provider>
