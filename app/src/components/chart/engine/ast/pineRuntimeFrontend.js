@@ -10053,11 +10053,21 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (!place || (hoistSink === place.out && r4Level() <= 0 && condDepth === 0)) return null
     if (!keepsHistory(bound.node)) return null
     const had = keptNames.get(bound)
-    if (had && had.out === place.out) return had.slot
+    if (had && had.out === place.out) {
+      if (had.error) throw had.error
+      return had.slot
+    }
     return atBody(() => {
       const tmp = `${node.name} on its line r${regionHoistSeq++}`
       const slot = scope.declare(tmp, newSlot(tmp, false))
-      hoistSink.push(declare(slot, lowerExpr(bound.node, scope)))
+      try {
+        hoistSink.push(declare(slot, lowerExpr(bound.node, scope)))
+      } catch (err) {
+        // ⚰️ ENGINE 155 — and a name whose own line is refused is refused once: each reader above asked again, so a tower of twenty such
+        // names (`rma3 = f(rma2)` …) never ended
+        keptNames.set(bound, { out: place.out, error: err })
+        throw err
+      }
       keptNames.set(bound, { out: place.out, slot })
       return slot
     }, place)
