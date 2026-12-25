@@ -70,10 +70,14 @@ def _cycle(opts):
 
 def test_the_rally_low_exit_has_two_ends_and_re_arms_as_the_table_says():
     row, said = _row("marketCycle("), DOC["gated"]["marketCycle"]["say"]
-    assert ("a follow-through day's signal then ends only on a low under signalLow or when a later correction's own "
-            "follow-through day takes over on its low, and the next follow-through day turns it on again") in row[2]
-    assert ("is on while m.signalLow !== null: it ends on that low's undercut, re-arming at the next follow-through day, "
-            "or when a later follow-through day takes over (say both in the reply)") in said
+    # (2026-12-25) worded with the engine's owner: a takeover KEEPS the signal on and moves its low; only the undercut ends it
+    assert ("a follow-through day's signal then ends only on a low under signalLow; a later correction's own "
+            "follow-through day keeps it on, with signalLow moved to its own low; after an undercut the next "
+            "follow-through day turns it on again") in row[2]
+    assert ("is m.on: true from a follow-through day until a low under that day's rally low (m.off is true on that bar "
+            "only), and on again at the next follow-through day; a later correction that has not undercut it leaves it "
+            "on, and that correction's own follow-through day keeps it on and moves the low up to its own "
+            "(say so in the reply)") in said
     c = _cycle("{ exit: 'rallyLow' }")
     assert [i for i, v in enumerate(c["ftd"]) if v] == [31, 61, 87]
     # ON from the follow-through day, and not before it (the bars open in an uptrend no follow-through day began)
@@ -97,7 +101,7 @@ def test_CONTROL_without_the_option_a_new_decline_ends_it_with_the_low_untouched
 
 def test_the_signals_low_is_given_exactly_while_a_signal_is_on_on_either_exit_and_a_count_runs_under_a_held_one():
     row = _row("marketCycle(")
-    assert row[1].endswith("distDay, signalLow, signalLowBar, newCount}")
+    assert row[1].endswith("distDay, on, off, signalLow, signalLowBar, newCount}")
     assert "signalLow / signalLowBar: the on signal's low and its bar, else null" in row[2]
     assert "newCount: a later correction's count under it, else null" in row[2]
     for opts in ("{}", "{ exit: 'rallyLow' }"):
@@ -261,7 +265,7 @@ def test_the_contract_says_a_percent_output_holds_the_percent_number_and_the_run
 
 def test_the_new_options_reach_the_writer_with_the_asks_that_want_them_and_no_others():
     told = js.gated_tools_text("keep the follow-through day signal on until the rally low is undercut, then wait for the next one")[0]
-    assert "signalLow, signalLowBar, newCount}" in told and "is on while m.signalLow !== null" in told
+    assert "signalLow, signalLowBar, newCount}" in told and "is m.on: true from a follow-through day" in told
     told = js.gated_tools_text("what did the stock do in the 5 days after each earnings report")[0]
     assert "{ base = 'event' })" in told and "use it for earnings" in told
     told = js.gated_tools_text("show when the weekly rsi diverges from price on my daily chart")[0]

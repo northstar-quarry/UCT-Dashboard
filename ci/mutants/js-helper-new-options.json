@@ -6,7 +6,7 @@
    "id": "HN-1",
    "mutant": "the table no longer names the signal's low or the count under it",
    "file": "app/src/components/chart/engine/jsLane/helperTable.json",
-   "from": "distDay, signalLow, signalLowBar, newCount}",
+   "from": "distDay, on, off, signalLow, signalLowBar, newCount}",
    "to": "distDay}",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_helper_new_options.py",
    "expectRed": "test_the_signals_low_is_given_exactly_while_a_signal_is_on_on_either_exit_and_a_count_runs_under_a_held_one"
@@ -15,8 +15,8 @@
    "id": "HN-2",
    "mutant": "the steer reads 'on' off the state, which is also on before any follow-through day",
    "file": "app/src/components/chart/engine/jsLane/helperTable.json",
-   "from": "and is on while m.signalLow !== null:",
-   "to": "and is on while m.state === 'uptrend':",
+   "from": "and is m.on: true from a follow-through day",
+   "to": "and is on while m.state === 'uptrend': true from a follow-through day",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_helper_new_options.py",
    "expectRed": "test_the_rally_low_exit_has_two_ends_and_re_arms_as_the_table_says"
   },
@@ -24,7 +24,7 @@
    "id": "HN-3",
    "mutant": "the row says the old single end: only the undercut",
    "file": "app/src/components/chart/engine/jsLane/helperTable.json",
-   "from": " or when a later correction's own follow-through day takes over on its low, and the next follow-through day turns it on again",
+   "from": "; a later correction's own follow-through day keeps it on, with signalLow moved to its own low; after an undercut the next follow-through day turns it on again",
    "to": ", however far it falls",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_helper_new_options.py",
    "expectRed": "test_the_rally_low_exit_has_two_ends_and_re_arms_as_the_table_says"
