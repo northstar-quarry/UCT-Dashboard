@@ -83,6 +83,7 @@ CENSUS_MIN_ROWS = 100    # a full-year list view has ~174 rows; the phase-0 copy
 CONFIGURED_FILES = ("bls_2026.json", "fed_g17.json", "fed_g19.json", "fhfa_hpi.json", "nyfed_esms.json")
 EIA_HOLIDAY_FILE = "eia_wpsr_holidays.json"
 EIA_NGS_HOLIDAY_FILE = "eia_ngs_holidays.json"
+CLOSURE_FILE = "federal_closures.json"
 
 # Rule citations (agency statements, fetched 2026-09-28; see RELEASE-SYSTEM.md).
 CITE = {
@@ -531,6 +532,12 @@ def _holiday_between(a: date, b: date) -> bool:
     return any(timeutil.is_federal_holiday(d) for d in _days(a, b))
 
 
+def _closures(directory: Path = CALENDAR_DIR) -> frozenset:
+    """One-off federal closures (executive orders, days of mourning, emergencies): no statutory rule knows them."""
+    doc = json.loads((directory / CLOSURE_FILE).read_text(encoding="utf-8"))
+    return frozenset(timeutil.as_date(r[0]) for r in doc["closures"])
+
+
 def rule_events(today, *, back_days: int = 70, fwd_days: int = 120, daily_back: int = 10,
                 daily_fwd: int = 14, skip_labels: Optional[dict] = None,
                 directory: Path = CALENDAR_DIR) -> CalendarBatch:
@@ -547,12 +554,22 @@ def rule_events(today, *, back_days: int = 70, fwd_days: int = 120, daily_back: 
     def add(key, label, d, t, prec=R, src=RS, note=""):
         out.events.append(Event(key, label, d.isoformat(), t, prec, src, CITE[key] + (f"; {note}" if note else "")))
 
+    shut = _closures(directory)
+
+    def fed(d):
+        """A Federal Reserve release due on a one-off closure comes out on the next working day: H.4.1 and H.8 on
+        Monday 2025-12-29, H.6 on 2024-12-26. On 2026-12-24 nothing came out and six series were called late.
+        The Fed did publish on the 2003 closure: then this is only a later day to start calling it late."""
+        while d in shut or not timeutil.is_business_day(d):
+            d += timedelta(days=1)
+        return d
+
     # daily families: observation d -> release date/time
     for obs in _days(dlo - timedelta(days=7), dhi):
         if not timeutil.is_business_day(obs):
             continue
         nxt = timeutil.next_business_day(obs)
-        for key, rel, t in (("fed:h15", nxt, "16:15"), ("nyfed:effr", nxt, "09:00"), ("nyfed:obfr", nxt, "09:00"),
+        for key, rel, t in (("fed:h15", fed(nxt), "16:15"), ("nyfed:effr", nxt, "09:00"), ("nyfed:obfr", nxt, "09:00"),
                             ("nyfed:sofr", nxt, "08:00"), ("nyfed:rrp", obs, "13:15"),
                             ("fiscal:dts", nxt, "16:00"), ("fiscal:dtp", nxt, "16:15")):
             if dlo <= rel <= dhi:
@@ -564,7 +581,7 @@ def rule_events(today, *, back_days: int = 70, fwd_days: int = 120, daily_back: 
         if wd == 4:                                          # week ending Friday -> NGS Thursday
             _ngs_event(add, d, lo, hi, ngs_ex, ngs_cite)
         if wd == 0:                                          # H.10 Monday: the previous business week
-            rel = timeutil.on_or_after_business_day(d)
+            rel = fed(d)
             last = d - timedelta(days=3)
             while not timeutil.is_business_day(last):
                 last -= timedelta(days=1)
@@ -578,12 +595,12 @@ def rule_events(today, *, back_days: int = 70, fwd_days: int = 120, daily_back: 
                     if lo <= thu <= hi:
                         add("fed:h8", d.isoformat(), thu, None, P.UNKNOWN.value, RS,
                             "Friday AND Thursday are federal holidays: no published rule -> day unknown")
-                elif lo <= thu <= hi:
-                    add("fed:h8", d.isoformat(), thu, "16:15", note="Friday federal holiday -> Thursday")
-            elif lo <= fri <= hi:
-                add("fed:h8", d.isoformat(), fri, "16:15")
+                elif lo <= fed(thu) <= hi:
+                    add("fed:h8", d.isoformat(), fed(thu), "16:15", note="Friday federal holiday -> Thursday")
+            elif lo <= fed(fri) <= hi:
+                add("fed:h8", d.isoformat(), fed(fri), "16:15")
         if wd == 2:                                          # Wednesday level -> H.4.1 Thursday
-            rel = timeutil.on_or_after_business_day(d + timedelta(days=1))
+            rel = fed(d + timedelta(days=1))
             if lo <= rel <= hi:
                 add("fed:h41", d.isoformat(), rel, "16:30")
         elif wd == 4:                                        # week ending Friday -> WPSR
@@ -628,7 +645,7 @@ def rule_events(today, *, back_days: int = 70, fwd_days: int = 120, daily_back: 
     held = (skip_labels or {}).get("fiscal:mts", set())
     while m <= hi:
         tue4 = timeutil._nth_weekday(m.year, m.month, 1, 4)
-        rel = timeutil.on_or_after_business_day(tue4)
+        rel = fed(tue4)
         if lo <= rel <= hi:
             add("fed:h6", month_label(prev_month(m)), rel, "13:00")
         mts = nth_business_day(m.year, m.month, 8)

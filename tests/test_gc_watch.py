@@ -16,6 +16,8 @@ def clean(monkeypatch):
                                       "deep": 0, "cycles_freed": 0})
     monkeypatch.setattr(w, "_next_full", None)
     monkeypatch.setattr(w, "_next_deep", None)
+    monkeypatch.setattr(w, "_looked", (0, 0.0))
+    monkeypatch.setattr(w, "_rss_mb", lambda: 0.0)
     monkeypatch.setattr(w, "_LOG_MS", 200.0)
     monkeypatch.setattr(w, "_market_hours", lambda: False)
     w._slow.clear()
@@ -53,8 +55,50 @@ def test_the_full_pass_runs_on_its_own_clock_and_sets_the_survivors_aside(clean)
     assert w.stats()["freezes"] == 3 and w.stats()["deep"] == 0
 
 
+@pytest.fixture
+def heap(monkeypatch):
+    """What the process holds: objects set aside, and MB in use."""
+    h = {"n": 1_200_000, "mb": 4000.0}
+    monkeypatch.setattr(w.gc, "get_freeze_count", lambda: h["n"])
+    monkeypatch.setattr(w, "_rss_mb", lambda: h["mb"])
+    return h
+
+
+def looks(clean, t0: int, t1: int) -> int:
+    n = clean.count("unfreeze")
+    for t in range(t0, t1, 2):
+        w._tick(1000.0 + t)
+    return clean.count("unfreeze") - n
+
+
+def test_a_heap_that_barely_grew_is_left_alone(clean, heap):
+    """2026-12-25: 1.20 to 1.34 million objects in an hour, and 1.2 to 1.9 s held to look through them, every hour."""
+    assert looks(clean, 0, 200) == 0
+    heap.update(n=1_340_000, mb=6300.0)
+    assert looks(clean, 200, 30_000) == 0
+    assert w.stats()["deep"] == 0 and w.stats()["freezes"] > 200          # the short passes went on
+
+
+@pytest.mark.parametrize("grown", [{"n": 1_800_000}, {"mb": 7000.0}])
+def test_a_heap_that_grew_is_looked_through_once_and_measured_from_there(clean, heap, grown):
+    looks(clean, 0, 200)
+    heap.update(grown)
+    assert looks(clean, 200, 3500) == 0                                    # not before an hour is over
+    assert looks(clean, 3500, 30_000) == 1                                 # and not again for the same growth
+    heap.update({k: v * 2 for k, v in grown.items()})
+    assert looks(clean, 30_000, 60_000) == 1
+
+
+def test_the_memory_reading_is_this_process_s_own(monkeypatch):
+    import sys
+    monkeypatch.undo()
+    mb = w._rss_mb()
+    assert (10 < mb < 100_000) if sys.platform.startswith("linux") else mb >= 0
+
+
 def test_everything_is_looked_through_again_but_never_while_the_market_is_open(clean, monkeypatch):
     monkeypatch.setenv("GC_DEEP_EVERY_S", "300")
+    monkeypatch.setenv("GC_DEEP_GROWTH", "0")
     is_open = [True]
     monkeypatch.setattr(w, "_market_hours", lambda: is_open[0])
     for t in range(0, 700, 2):

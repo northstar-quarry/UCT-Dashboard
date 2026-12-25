@@ -13,7 +13,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, cleanup, act } from '@testing-library/react'
+import { render, cleanup, act, waitFor } from '@testing-library/react'
 import { SWRConfig } from 'swr'
 import { AuthProvider, useAuth } from './AuthContext'
 import { __resetBootFetchForTests } from '../lib/bootFetch'
@@ -43,7 +43,8 @@ const boot = async () => {
   }))
   render(<SWRConfig value={{ provider: () => new Map() }}><AuthProvider><Probe /></AuthProvider></SWRConfig>)
   await settle()
-  expect(seen.user?.id, 'CONTROL: signed in').toBe('m1')
+  // waited for, not assumed after a fixed pause: the first test of a cold worker can take longer than `settle` to sign in
+  await waitFor(() => expect(seen.user?.id, 'CONTROL: signed in').toBe('m1'), { timeout: 5000 })
 }
 /** What a member leaves behind them: two pages, a failed request, half a report, and a report sent with the panel shut. */
 const leaveTraces = async () => {
