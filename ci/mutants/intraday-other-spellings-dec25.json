@@ -33,7 +33,7 @@
       "id": "IS-5",
       "mutant": "an average of a period no table names is refused",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "/\\blower-tf:|timeframe argument `(?:\"\\d+\"` is|[^`]*` is `\\d+`,) a timeframe this engine has no bars for/",
+      "from": "/\\blower-tf:|timeframe argument `(?:\"\\d+\"` is|[^`]*` is `\\d+`,) a timeframe this engine has no /",
       "to": "/\\blower-tf:/",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayOtherSpellings.test.js",
       "expectRed": "a period no table names is averaged"

@@ -9244,7 +9244,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** ⭐⭐ (engine 155) The columnar lane's refusal of a read of the bars inside a day: this lane reads more of them than that one does, and
    *  has its own words for the rest. ⚰️ `ta.sma(request.security("AMEX:SPY", "60", low), 5)` was refused where the read alone was not. */
   const insideDayOf = (e) => e.guard === 'pine:request' && !atObjectDoor && lowerTfServingEnabled()
-    && /\blower-tf:|timeframe argument `(?:"\d+"` is|[^`]*` is `\d+`,) a timeframe this engine has no bars for/.test(String(e.message))
+    && /\blower-tf:|timeframe argument `(?:"\d+"` is|[^`]*` is `\d+`,) a timeframe this engine has no /.test(String(e.message))
   const insideDayHere = (node) => {
     if (atObjectDoor || inRequestValue || node.type !== 'call' || (node.name !== 'request.security' && node.name !== 'security') || isUserFn(node.name)) return false
     try { columnOf(node, locate(node.tok)); return false } catch (e) { return !!e && (e.guard === OTHER_SYMBOL_COLUMN || insideDayOf(e)) }
@@ -11217,6 +11217,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const intradayOthers = new Set()
   const admitListRequest = (node, scope, callerOpts) => {
     const at = locate(node.tok)
+    const absent = missingSymbolValue(node, scope, callerOpts, true)
+    if (absent) return absent
     const stop = (code, why, params = []) => {
       note(code)
       const text = String(why)
@@ -11513,8 +11515,86 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // (one text for the whole run, and no reader answers it: asked for by its name below, where only its own lines are left empty)
     return made.length === 1 && !answersFor(made[0].yes) ? null : made
   }
+  /** ⭐⭐⭐ ENGINE 155 — THE NAME OF A SYMBOL AS FAR AS IT CAN BE WRITTEN BEFORE THE CHART IS KNOWN: text, with the chart's own ticker, exchange and
+   *  base currency as marks in it (`OWN_MARKS`), or null. */
+  const OWN_MARKS = Object.freeze({ 'syminfo.ticker': '\u0001', 'syminfo.prefix': '\u0002', 'syminfo.tickerid': '\u0002:\u0001',
+    'syminfo.basecurrency': '\u0003', 'syminfo.currency': 'USD' })
+  const symbolText = (node, scope, depth = 0) => {
+    if (!node || depth > 12) return null
+    if (node.type === 'string') return node.event ? null : String(node.value)
+    const go = (n) => symbolText(n, scope, depth + 1)
+    const args = node.type === 'call' && !isUserFn(node.name) ? (node.args || []).map(argNode) : []
+    if (node.type === 'name' || node.type === 'member') {
+      const own = node.type === 'name' && !env.has(node.name) ? OWN_MARKS[node.name] : undefined
+      if (own !== undefined) return own
+      const bound = node.type === 'name' && scope.lookup(node.name) === null ? env.get(node.name) : null
+      if (bound && bound.kind === 'expr') return go(bound.node)
+    }
+    if (node.type === 'binary' && node.op === '+') {
+      const [a, b] = [go(node.left), go(node.right)]
+      return a === null || b === null ? null : a + b
+    }
+    if (node.type === 'ternary') {
+      const test = constValueOf(node.test, scope)
+      return test && test.value !== undefined ? go(test.value ? node.yes : node.no) : null
+    }
+    if (/^(string|str\.tostring|ticker\.standard)$/.test(node.name) && args.length === 1) return go(args[0])
+    if (node.name === 'ticker.new' && args.length === 2) {
+      const [venue, name] = args.map(go)
+      return venue === null || name === null ? null : `${venue}:${name}`
+    }
+    if (node.name === 'str.format' && args.length > 1 && args[0].type === 'string' && /^[^'{}]*(\{\d\}[^'{}]*)+$/.test(args[0].value)) {
+      const parts = args.slice(1).map(go)
+      return parts.includes(null) ? null : args[0].value.replace(/\{(\d)\}/g, (all, k) => (parts[k] === undefined ? all : parts[k]))
+    }
+    try { return fixedTextOf(node, scope) } catch { return null }
+  }
+  /** ⭐⭐⭐ ENGINE 155 — IS IT A NAME NO EXCHANGE LISTS, ON A US STOCK'S CHART? Two kinds of them, read on TradingView (NYSE:RDDT):
+   *  a pair of coins with no coin (a stock's base currency is the empty text: `"BINANCE:" + syminfo.basecurrency + "USDT.P_OI"`), on 30 venues
+   *  (`hist-check-661` b1-b29, `-663` v1-v20, o17, o18), and the stock's own listing with a derivative's ending (`-661` o1, o2, o4; `-663` o1-o3,
+   *  o7, o9-o12). ⛔ With its exchange written: `"RDDT.P"` and `"USDT"` alone name something there (`-663` o8, o15, o16), and so does
+   *  `"BINANCE:RDDTUSDT"` (`-661` o5, o6, o8). */
+  const COIN_VENUES = new Set(('BINANCE BYBIT OKX BITGET COINBASE BITMEX KRAKEN BITSTAMP BITFINEX MEXC HUOBI HTX KUCOIN GATEIO GATE BINGX PHEMEX DERIBIT '
+    + 'CRYPTOCOM WHITEBIT HYPERLIQUID BINANCEUS GEMINI POLONIEX BITTREX DYDX BLOFIN CRYPTO INDEX BITFLYER').split(' '))
+  const listedNowhere = (text) => {
+    if (text === null) return false
+    const pair = /^([A-Z]+):\u0003(USDT|USDC|USD|BUSD)?(\.PM?|PERP)?(_[A-Z]+)?$/.exec(text)
+    return pair ? COIN_VENUES.has(pair[1]) : /^\u0002:\u0001(\.P|\.P_OI|_OI|_PREMIUM|_FUNDINGRATE|_LSR|_TBV)$/.test(text)
+  }
+  /** ⭐⭐⭐ ENGINE 155 — WHAT A REQUEST FOR SUCH A SYMBOL IS, WHERE THE SCRIPT ASKS FOR IT TO BE IGNORED (`ignore_invalid_symbol = true`), or null where
+   *  it is any other request. READ ON EVERY BAR, `hist-check-662`: whatever the bars would decide is missing (a1-a4, a7, a9: `nz(close, 7)` too),
+   *  a yes or no is false in v6 (a6), what is fixed is itself (a5, a8), and a LIST is no list at all (b1, b2; asking it for its size stops the
+   *  script there, as it does here). Without that argument TradingView stops the script, and this lane refuses it as before. */
+  const missingSymbolValue = (node, scope, callerOpts, aList) => {
+    if (atObjectDoor) return null
+    const written = (node.args || []).filter(Boolean)
+    const ignore = written.find((a) => a.name === 'ignore_invalid_symbol')
+      || (aList ? null : (positionaliseSecurityArgs(written) || [])[5])   // (its place in `REQUEST_SECURITY_ARGS`)
+    if (!ignore) return null
+    const asked = constValueOf(argNode(ignore), scope)
+    if (!asked || Number(asked.value) !== 1) return null
+    const [symbol, , value] = positionaliseSecurityArgs(written.filter((a) => !LIST_OPTIONS.includes(a.name))) || []
+    if (!symbol || !value || !listedNowhere(symbolText(symbol, scope))) return null
+    const parts = value.type === 'collection' && Array.isArray(value.elements) ? value.elements : [value]
+    const one = (n) => {
+      const ty = exprType(n, scope)
+      if (ty && ty.kind === 'udt') return null
+      if (aList) return naValue()
+      const fixed = constValueOf(n, scope)
+      if (n.type === 'string' || (fixed && fixed.value !== undefined)) return lowerExpr(n, scope)
+      return isBoolValue(n, scope) && Number(pineVersion) >= 6 ? num(0) : naValue()
+    }
+    const out = parts.map(one)
+    if (out.includes(null)) return null
+    // (a function handing back several values)
+    const fn = parts.length === 1 && value.type === 'call' && fnByName.has(value.name) ? functions[fnByName.get(value.name)] : null
+    if (callerOpts && callerOpts.multi && fn && fn.returns > 1) return tuple(Array.from({ length: fn.returns }, () => naValue()))
+    return parts.length > 1 || (value.type === 'collection' && callerOpts && callerOpts.multi) ? tuple(out) : out[0]
+  }
   const admitRequest = (node0, scope, callerOpts) => {
     const list = (callerOpts && callerOpts.list) || null
+    const absent = list ? null : missingSymbolValue(node0, scope, callerOpts, false)
+    if (absent) return absent
     const node1 = positionaliseRequest(node0)
     settledReadAt = owner === null && node1.tok && Number.isFinite(node1.tok.index) ? node1.tok.index : -1
     let nth = -1
@@ -13362,7 +13442,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (parts && Number.isInteger(parts.value) && parts.value >= 0) return parts.value
       const unresolved = err && err.guard === 'pine:undefined' ? err.pineName
         : err && err.guard === 'pine:builtin' && scope && !atObjectDoor ? fieldOfHeldIn(e, scope) : null
-      if (unresolved && scope && scope.lookup(unresolved.split('.')[0]) !== null) {
+      // (engine 155: or a name of the script's own first level, which a function's scope does not hold: `bar_index[lookback]` in one)
+      const heldOutside = (name) => !atObjectDoor && [guardOuter, root].some((s) => !!s && s.lookup(name) !== null)
+      if (unresolved && scope && (scope.lookup(unresolved.split('.')[0]) !== null || heldOutside(unresolved.split('.')[0]))) {
         note('runtime:history-dynamic-offset')
         // ⚠️ `what` IS DELIBERATELY NOT APPENDED HERE. Every caller's noun ends
         // "… is only known while the bar is running, so the ring it needs cannot be
@@ -24334,11 +24416,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       }
       // ⭐ ENGINE 154 — one of Pine's own words (`g(session.regular, "M")`, `hist-check-607` A3, A4)
       const word = quiet(() => reader.settledWordOf(arg))
+      // ⭐ ENGINE 155 — and a name put together from the chart's own ticker, exchange or base currency (`oi("BYBIT", syminfo.basecurrency, …)`)
+      const ofChart = quiet(() => symbolText(arg, scope))
       const is = typeof word === 'string' && /^(?:session|adjustment|barmerge)\.\w+$/.test(word) ? `word:${word}`
         : typeof c.text === 'string' ? `text:${c.text}`
         : quiet(() => reader.ownSymbolNameOf(arg)) !== null ? 'chart'
           : other ? `symbol:${other.venue}:${other.ticker}`
             : quiet(() => reader.ownTimeframeOf(arg)) !== null || typeof c.ownTf === 'string' ? 'timeframe'
+              : typeof ofChart === 'string' && /[\u0001-\u0003]/.test(ofChart) ? `chart text:${ofChart}`
               : quiet(() => reader.timeframeLiteralOf(arg)) !== null ? `period:${reader.timeframeLiteralOf(arg)}`
                 : c.value !== null && !(Number.isInteger(c.value) && (typed.get(p) || {}).word === 'float') ? `num:${c.value}`
                   // ⭐ a price of the bar (`close`, `hl2`, a source setting) is that bar's own wherever it is read, so it may be
