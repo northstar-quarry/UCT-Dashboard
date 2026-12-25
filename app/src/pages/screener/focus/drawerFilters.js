@@ -1,7 +1,7 @@
 // Plain data and rules for the Filters drawer and the empty state's "remove one" pills.
 import { focusChipLabel } from './plainWords'
 import { compactDigits } from './whyItsHere'
-import { piecesOf, savedOf } from '../workspace/ownRules'
+import { piecesOf, savedOf } from './ownRules'
 
 // Owner decision 2 (2026-10-14): these come first, in this order. Keys are the screener
 // meta's (api/services/screener/filters.py); a key the meta does not send is skipped.

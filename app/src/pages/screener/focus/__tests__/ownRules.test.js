@@ -1,11 +1,11 @@
 // Rules in the member's own words travel on a list's one scan filter, and come out of a plan one at a time.
 import { describe, expect, test } from 'vitest'
 import { countFilters, handlesOf, joinScans, ownOf, piecesOf, rulesIn, savedOf, scanOf, withoutScan } from '../ownRules'
-import { afterCut, onNamed, partOf, planParts, planSpec } from '../createPlan'
+import { afterCut, onNamed, partOf, planParts, planSpec } from '../../workspace/createPlan'
 import { scanChipText } from '../../ScanFilterChip'
-import { whyItsHere } from '../../focus/whyItsHere'
-import { evaluateRules } from '../../focus/whyNot'
-import { dropOptions } from '../../focus/drawerFilters'
+import { whyItsHere } from '../whyItsHere'
+import { evaluateRules } from '../whyNot'
+import { dropOptions } from '../drawerFilters'
 
 const rule = (n, name = `Rule ${n}`) => ({ handle: `sha256:${n}`, name, rule: `close > sma(${n})`, lines: [`Close above the ${n}-day average`] })
 const A = rule(10), B = rule(20), C = rule(30), PRICE = { key: 'price', op: 'lte', max: 50 }

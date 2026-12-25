@@ -31,7 +31,7 @@ import { handToBuilder } from './arrival'
 import { themeAllChartWidgets } from '../../../components/chart/chartThemes'
 import { boardColors, dress, rejoin, undress, withValues } from './boardColors'
 import BoardTabs from './BoardTabs'
-import ChartKeys from './ChartKeys'
+import { OwnChart } from './ChartKeys'
 import { MAX_BOARDS, MAX_TABS, MAX_WIDGETS, inFront, roomBeside, roomFor } from './boardModel'
 import { createPlan } from './createApi'
 import { screenItem } from './createPlan'
@@ -322,7 +322,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
               {!waiting && widgets.filter(w => away.includes(w.id)).map(w => (
                 <PopoutWindow key={w.id} title={`UCT — ${typeName(w.type)}`} width={900} height={700} onClose={() => back(w.id)} onBlocked={() => { back(w.id); setNote(WINDOW_BLOCKED) }}>
                   <PopoutShell theme={chartsTheme}><BoardWidget widget={w} acts={acts} merged={false} /></PopoutShell>
-                  {inFront(w).type === 'chart' && <ChartKeys own={inFront(w).color} />}
+                  {inFront(w).type === 'chart' && <OwnChart color={inFront(w).color} />}
                 </PopoutWindow>
               ))}
             </ScreenerBoardContext.Provider>

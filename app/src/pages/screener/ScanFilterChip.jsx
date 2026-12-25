@@ -1,4 +1,4 @@
-import { ownOf } from './workspace/ownRules'
+import { ownOf } from './focus/ownRules'
 import styles from './ScannerPro.module.css'
 
 const day = v => {

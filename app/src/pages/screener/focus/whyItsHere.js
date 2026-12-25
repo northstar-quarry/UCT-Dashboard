@@ -5,7 +5,7 @@
 import { chipLabel, valueWord, CODE_ENUM_KEYS } from '../chipLabel'
 import { plainColumnLabel, structureSentence, patternEngineSentence, lowerOperator } from './plainWords'
 import { sessionCloseLabel } from './dates'
-import { countFilters, ownOf, savedOf } from '../workspace/ownRules'
+import { countFilters, ownOf, savedOf } from './ownRules'
 
 export const NOT_CHECKABLE_KEYS = new Set([
   'universe', 'list', 'scan', 'tickers', 'arith', 'base_structure', 'pattern_engine_id',

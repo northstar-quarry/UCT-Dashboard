@@ -13,7 +13,7 @@
 // custom criteria, a field compared with another field) is listed as "not checked here" and is
 // never counted as passed: the answer then says "every rule that can be checked here".
 import { plainColumnLabel } from './plainWords'
-import { ownOf, savedOf } from '../workspace/ownRules'
+import { ownOf, savedOf } from './ownRules'
 import { isCheckable, isMissing, isYes, requiresFalse, fmtValue, checkLabel, noteLabel, whyColumns } from './whyItsHere'
 
 // What a ticker may look like (the server applies the same shape before it reads anything).

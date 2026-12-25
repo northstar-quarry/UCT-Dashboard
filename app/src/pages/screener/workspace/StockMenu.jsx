@@ -26,24 +26,27 @@ export default function StockMenu({ off = false, className, children }) {
   // The whole menu is on the page, whatever it opens to (its list picker, its alert): placed by its own height, before it is seen.
   useEffect(() => {
     if (!menu) return undefined
-    const box = holder.current.firstElementChild?.firstElementChild, View = menu.body.ownerDocument.defaultView
+    const box = holder.current.firstElementChild?.firstElementChild, doc = menu.body.ownerDocument, View = doc.defaultView
     if (!box) return undefined
     const fit = () => {
       box.style.left = `${Math.max(EDGE, Math.min(menu.x, View.innerWidth - Math.max(WIDE, box.offsetWidth) - EDGE))}px`
       box.style.top = `${Math.max(EDGE, Math.min(menu.y, View.innerHeight - box.offsetHeight - EDGE))}px`
+      if (doc.activeElement === doc.body) holder.current?.focus({ preventScroll: true }) // what had the keyboard in it has gone
     }
     fit()
-    if (menu.byKey) box.querySelector('button')?.focus()
+    // The menu has the keyboard while it is open, so Esc is heard on it: on its first line by the keyboard, on none by the mouse.
+    const first = menu.byKey && box.querySelector('button')
+    ;(first || holder.current).focus({ preventScroll: true })
     const sized = View.ResizeObserver ? new View.ResizeObserver(fit) : null
     sized?.observe(box)
-    const key = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }
-    View.addEventListener('keydown', key, true)
-    return () => { sized?.disconnect(); View.removeEventListener('keydown', key, true) }
-  }, [menu, close])
+    return () => sized?.disconnect()
+  }, [menu])
+  const key = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }
   return (
+    // touch-menu: on touch a stock's Flag and Add to watchlist are the Details widget's own buttons (board/DetailsCard.jsx)
     <div className={className} onContextMenu={off ? undefined : open}>
       {children}
-      {menu && createPortal(<div ref={holder}><TickerActionsMenu key={menu.sym} menu={menu} onClose={close} /></div>, menu.body)}
+      {menu && createPortal(<div ref={holder} tabIndex={-1} onKeyDown={key} style={{ outline: 'none' }}><TickerActionsMenu key={menu.sym} menu={menu} onClose={close} /></div>, menu.body)}
     </div>
   )
 }

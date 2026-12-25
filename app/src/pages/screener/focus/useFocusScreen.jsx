@@ -57,7 +57,7 @@ import {
   useRadar, useSaveDoors, poolOptions, createScreen, updateScreen,
   saveFrozenList, saveStandingAlert, saveToNotebook,
 } from './focusActions'
-import { countFilters, joinScans, ownOf } from '../workspace/ownRules'
+import { countFilters, joinScans, ownOf } from './ownRules'
 import styles from './FocusScreener.module.css'
 
 // Every column the list, the chart header and the setup line read. Each must be a

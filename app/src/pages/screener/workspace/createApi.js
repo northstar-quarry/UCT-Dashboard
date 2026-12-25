@@ -13,7 +13,7 @@ export async function createPlan(text, { screen = null, widgets = [], screens = 
   throw await failed(r)
 }
 
-// Rules of the member's own (ownRules.js). The server reads three at a time.
+// Rules of the member's own (focus/ownRules.js). The server reads three at a time.
 const AT_ONCE = 3
 async function eachRule(what, rules, more, signal) {
   const sets = []

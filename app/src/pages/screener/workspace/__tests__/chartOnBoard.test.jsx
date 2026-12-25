@@ -1,5 +1,5 @@
 // A chart of the board: over all of it and back, and the keys that step its list.
-import { act, fireEvent, screen, render, waitFor, within } from '@testing-library/react'
+import { act, createEvent, fireEvent, screen, render, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -176,7 +176,10 @@ describe('the keys on a chart', () => {
     over_.getBoundingClientRect = () => ({ width: 300, height: 200, top: 0, left: 0, right: 300, bottom: 200 })
     press(document.body, 'ArrowDown'); expect(sym()).toBe('NVDA')
     over_.remove()
-    press(document, 'ArrowDown'); expect(sym()).toBe('NVDA') // sent on from a window: that window has heard it itself
+    press(document, 'ArrowDown'); expect(sym()).toBe('NVDA')
+    const far = document.implementation.createHTMLDocument(), copy = createEvent.keyDown(document, { key: 'ArrowDown' })
+    copy.pressed = { key: 'ArrowDown', target: far.body } // a window of the Charts page's, which no chart here has
+    fireEvent(document, copy); expect(sym()).toBe('NVDA')
     press(document.body, 'ArrowDown'); expect(sym()).toBe('AMD')
   })
   test('a chart in a window of its own steps its list from there, one stock a press', async () => {
@@ -192,14 +195,29 @@ describe('the keys on a chart', () => {
       press(there, 'ArrowUp'); expect(there.dataset.sym).toBe('NVDA')
       press(there.querySelector('button'), ' '); expect(there.dataset.sym).toBe('NVDA')
       press(child.document.body, ' '); expect(there.dataset.sym).toBe('AMD')
+      const took = e => e.preventDefault(); document.addEventListener('keydown', took) // something on the page had it first
+      press(there, 'ArrowUp'); document.removeEventListener('keydown', took); expect(there.dataset.sym).toBe('AMD')
     } finally { window.open = real_; frame.remove() }
   })
-  test('a key something else took is not taken again', async () => {
+  test('a key something else took is not taken again, nor is one it takes heard after it', async () => {
     await start()
     const took = e => e.preventDefault()
-    document.addEventListener('keydown', took) // a drawing on the chart, nudged
+    document.addEventListener('keydown', took)
     press(chart(), 'ArrowDown')
     document.removeEventListener('keydown', took)
     expect(sym()).toBe('NVDA')
+    const video = vi.fn(); window.addEventListener('keydown', video) // Space also plays a video
+    press(chart(), ' '); expect([sym(), video.mock.calls.length]).toEqual(['AMD', 0])
+    press(chart(), 'x'); expect(video).toHaveBeenCalledTimes(1)
+    window.removeEventListener('keydown', video)
+  })
+  test('a drawing that is selected has the arrows, not the list; Space is still the list\'s', async () => {
+    await start()
+    const held = chart().appendChild(document.createElement('canvas')); held.setAttribute('data-drawing-held', '')
+    expect(press(chart(), 'ArrowDown')).toBe(true); expect(sym()).toBe('NVDA')
+    expect(press(document.body, 'ArrowDown')).toBe(true); expect(sym()).toBe('NVDA')
+    press(chart(), ' '); expect(sym()).toBe('AMD')
+    held.remove()
+    press(chart(), 'ArrowUp'); expect(sym()).toBe('NVDA')
   })
 })

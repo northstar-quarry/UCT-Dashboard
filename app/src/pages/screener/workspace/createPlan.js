@@ -3,7 +3,7 @@
 import { cleanColumns } from '../focus/tableColumns'
 import { compactDigits } from '../focus/whyItsHere'
 import { focusChipLabel } from '../focus/plainWords'
-import { handlesOf, joinScans, ownOf, savedOf, scanOf, withoutScan } from './ownRules'
+import { handlesOf, joinScans, ownOf, savedOf, scanOf, withoutScan } from '../focus/ownRules'
 import { bothEnds, endsOf, ruleOf } from './ranges'
 
 const some = (names, joint) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${joint} ${names.at(-1)}`)

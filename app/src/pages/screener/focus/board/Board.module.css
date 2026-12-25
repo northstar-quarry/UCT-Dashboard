@@ -160,11 +160,12 @@
 .dTicker { font-size: calc(16px * var(--scr-size, 1)); font-weight: 700; color: var(--scr-bright); }
 .dSub { min-width: 0; color: var(--scr-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dTags { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.dFacts { margin: 0; color: var(--scr-dim); font-size: calc(12px * var(--scr-size, 1)); line-height: 1.45; font-variant-numeric: tabular-nums; }
+.dFacts { margin: 0; font-size: calc(12px * var(--scr-size, 1)); line-height: 1.45; }
+.dFacts, .dWhySub { color: var(--scr-dim); font-variant-numeric: tabular-nums; }
 .dWhy { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
 .dWhyItem { display: flex; align-items: baseline; gap: 8px; }
 .dWhyText { flex: 1 1 auto; min-width: 0; color: var(--scr-rest); }
-.dWhySub { display: block; color: var(--scr-dim); font-variant-numeric: tabular-nums; }
+.dWhySub { display: block; }
 .dWhyValue { flex: none; color: var(--scr-bright); font-weight: 600; font-variant-numeric: tabular-nums; }
 .dActions { display: flex; gap: 8px; padding-top: 3px; }
 /* in a widget of its own they stand beside the name, in view however short the widget is */
