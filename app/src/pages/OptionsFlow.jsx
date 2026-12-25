@@ -48,6 +48,7 @@ const ASKED_NONE = Symbol("no-interaction-fetch-yet");
 
 import { planDelta, adoptVersion, snapshotKey, getErCache, setErCache, baseFetchUrl, shouldFetchVersion, inFlowMarketWindow, shouldRefetchRange, shouldSkipStaleParse, firstPassWaitMs, processedKey, shouldFetchTape, PREHYDRATE_FALLBACK_MS } from "./optionsFlow/flowLoadPolicy";
 import { fetchPrehydrate } from "./optionsFlow/flowPrehydrate";
+import { gexWindow, gexWindowLabel } from "./optionsFlow/gexWindow";
 import { fetchPartsBundle, SERVER_TOPPICKS_PARTS, TOP_PICK_RAW_PARTS, INTERACTION_PARTS } from "./optionsFlow/flowParts";
 import { useTabLists } from "./optionsFlow/useTabLists";
 import TabListsNote from "./optionsFlow/TabListsNote";
@@ -943,6 +944,9 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
   const [gexData, setGexData] = useState(null);
   const [gexLoading, setGexLoading] = useState(false);
   const [gexDte, setGexDte] = useState("all");
+  // Default OFF: the adaptive band is the point. This is the escape hatch
+  // back to the old fixed +/-12% for anyone who wants the whole picture.
+  const [gexShowAllStrikes, setGexShowAllStrikes] = useState(false);
   // Monotonic id so a slow earlier GEX reply can never overwrite a newer one.
   const _gexReq = useRef(0);
   const [gexAdjusted, setGexAdjusted] = useState(false); // false = naive OI GEX, true = trade-aware (dealer_positioning est_dealer_net)
@@ -4442,11 +4446,18 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
 
         {dataMode==="gex" && (()=>{
           const quickTickers = ["SPY","QQQ","IWM","SPX","NDX","DIA"];
-          // Filter strikes to within ±12% of spot for readability
+          // The band is DERIVED from where the gamma is, not a fixed +/-12%.
+          // At +/-12% an IWM chart drew 73 strikes, nearly all of them flat, so
+          // the real structure was squeezed into a few pixels. See
+          // optionsFlow/gexWindow.js for the rule and why the walls always stay
+          // in frame.
           const spot = gexData?.spot || 0;
-          const visibleStrikes = gexData?.strikes ?
-            gexData.strikes.filter(s => spot > 0 ? Math.abs(s.strike - spot) / spot <= 0.12 : true)
-              .map(s => ({ ...s, label: "$"+s.strike })) : [];
+          const _gexWin = gexWindow(gexData?.strikes || [], spot, {
+            callWall: gexData?.callWall, putWall: gexData?.putWall,
+            showAll: gexShowAllStrikes,
+          });
+          const _gexHidden = Math.max(0, (gexData?.strikes?.length || 0) - _gexWin.strikes.length);
+          const visibleStrikes = _gexWin.strikes.map(s => ({ ...s, label: "$"+s.strike }));
           const hasError = gexData?.error;
           return (
           <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
@@ -4579,8 +4590,23 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                 <GexProvenance gexData={gexData} />
 
                 {/* GEX Bar Chart */}
-                <Card title={"GEX by Strike — "+gexData.ticker} sub={visibleStrikes.length+" strikes · ±12% of spot"}>
-                  <div style={{ height:Math.max(400, visibleStrikes.length*18) }}>
+                <Card title={"GEX by Strike — "+gexData.ticker} sub={
+                  <>
+                    {gexWindowLabel(_gexWin, _gexHidden)}
+                    {(_gexHidden > 0 || gexShowAllStrikes) && (
+                      <button onClick={()=>setGexShowAllStrikes(v=>!v)} style={{
+                        marginLeft:8, background:"transparent", border:"none", padding:0,
+                        color:P.ac, cursor:"pointer", font:"inherit", textDecoration:"underline",
+                      }}>{gexShowAllStrikes ? "focus" : "show all"}</button>
+                    )}
+                  </>
+                }>
+                  {/* Row height, not just the band, is why the old chart read as
+                      a barcode: TWO bars share each strike (callGex + putGex), so
+                      an 18px row left each about 6px. With the dead tail gone we
+                      can afford 30px a strike; past 40 strikes ("show all") fall
+                      back to 18 so the page does not become a mile long. */}
+                  <div style={{ height:Math.max(360, visibleStrikes.length * (visibleStrikes.length > 40 ? 18 : 30)) }}>
                     <GexStrikesChart visibleStrikes={visibleStrikes} gexData={gexData} />
                   </div>
                 </Card>
