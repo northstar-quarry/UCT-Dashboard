@@ -103,6 +103,9 @@ function overloadsByCount(tokens) {
   const defs = new Map()
   tokens.forEach((t, k) => {
     if (t.kind !== 'ident' || !isP(tokens[k + 1], '(')) return
+    // (⚰️ engine 155: a definition starts its line. An arm's call with the default arm under it, `up => array.from(a, b)` / `=> …`, is none)
+    const before = tokens[k - 1]
+    if (before && before.line === t.line && !isI(before, 'export') && !isI(before, 'method')) return
     const call = argsOf(tokens, k + 1)
     if (!call || !isP(tokens[call.close + 1], '=>')) return
     if (!defs.has(t.value)) defs.set(t.value, [])
