@@ -10,6 +10,7 @@ import { UctHeaderSlotContext, useUctHeaderSlotAlways } from '../../charts/uctHe
 import { useWorkspace } from '../../charts/WorkspaceContext'
 import { scanErrorText } from '../shell/scanErrorText'
 import FlaggedActions from '../shell/FlaggedActions'
+import { useIsTouch } from '../../../hooks/useBreakpoint'
 import useFocusScreen from '../focus/useFocusScreen'
 import { FloatMenusContext } from '../focus/floatMenus'
 import ScreenMenu from '../focus/ScreenMenu'
@@ -27,7 +28,9 @@ import { RS_ALERT_FAILED, RS_ALERT_LABEL } from '../focus/rsAlerts'
 import focus from '../focus/FocusScreener.module.css'
 import { cleanBag } from './boardModel'
 import ControlMenus from './ControlMenus'
+import { flagWords, setupWords } from '../focus/rsRows'
 import useActs from './useActs'
+import useMarketNote from './marketNote'
 import { createWidgetHome, keptIn } from './widgetHome'
 import { WAITING, readPart, useBus, useScreenerBoard } from './screenBus'
 import { inkStyle, lookStyle } from './widgetLook'
@@ -49,6 +52,24 @@ const ScreenerChartGrid = lazy(() => import('../focus/ScreenerChartGrid')) // th
 const PastDay = lazy(() => import('./PastDay')) // the Charts scanner's past-date list
 const NO_ROWS = Object.freeze([])
 const SHOW_AS = [['line', 'List'], ['table', 'Table'], ['charts', 'Charts']]
+
+// "7 new · 7 dropped" stands beside the list's name where there is room for both, and among the controls where there is not: a
+// long name is never cut for it. Read before the first paint, and only that yes or no is kept, so a drag draws the list twice at most.
+const ROOM_BESIDE = 286, PER_LETTER = 7.2
+function useRoomBeside(ref, name) {
+  const need = ROOM_BESIDE + PER_LETTER * name.length
+  const [room, setRoom] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current, View = el?.ownerDocument.defaultView // its own window's, for a list in one
+    if (!View?.ResizeObserver) return undefined
+    const read = () => setRoom(el.clientWidth >= need)
+    read()
+    const sized = new View.ResizeObserver(read)
+    sized.observe(el)
+    return () => sized.disconnect()
+  }, [ref, need])
+  return room
+}
 
 // What is kept, as text: a widget that finds something else in its options than it last wrote (Undo,
 // another window, a link) starts again on it.
@@ -204,10 +225,12 @@ function OpenScreen({ id, color, opts, setOpts }) {
     step, press: i => { sel.select(i); phone.stock(listRows[i].ticker) },
     everyStock: () => (x.newOnlyOn ? listRows.map(r => r.ticker) : x.everyTicker()),
   })
+  const words = x.rsRowShown && selected ? setupWords(selected) : '', flag = x.rsRowShown && selected ? flagWords(selected) : ''
+  const called = useMemo(() => (words ? [words, flag].filter(Boolean) : null), [words, flag]) // what this list calls the stock
   useEffect(() => {
     bus.say(id, {
       color, acts, row: selected, livePx: paneProps.livePx, liveChg: paneProps.liveChg, why: paneProps.why, theme: paneProps.theme,
-      isFlagged: paneProps.isFlagged, structures: paneProps.structures, busy: pending, day: past,
+      isFlagged: paneProps.isFlagged, structures: paneProps.structures, busy: pending, day: past, called,
       index: sel.index, last: sel.index >= listRows.length - 1 && !x.listHasMore,
       saved: x.saved, starters: x.starters,
       screenId: current?.id ?? null, screenName: current?.name || 'Custom screen', pinned: x.effectivePinned,
@@ -215,7 +238,9 @@ function OpenScreen({ id, color, opts, setOpts }) {
       spec: x.landed ? s.baseSpec : null, // the list as it is asked for, for the widgets that draw it
     })
   })
-  useEffect(() => () => bus.drop(id), [bus, id])
+  // Behind another tab it is still a list of this board. (A phone draws one widget at a time, and only that one counts.)
+  const drawnAlone = !!phone
+  useEffect(() => () => (drawnAlone ? bus.drop(id) : bus.hide(id)), [bus, id, drawnAlone])
 
   const row = useUctHeaderSlotAlways('screenResults'), moreSlot = useContext(UctHeaderSlotContext).more, screensDoor = useRef(null), List = phone?.List || ResultList
   const openSettings = useOpenSettings()
@@ -241,6 +266,8 @@ function OpenScreen({ id, color, opts, setOpts }) {
   // named here does: while this list has the keyboard, none of them moves with it.
   const ownKeys = useCallback(() => { if (!past && activeWatchlistRef) activeWatchlistRef.current = id }, [past, activeWatchlistRef, id])
   const [choosing, setChoosing] = useState(false)
+  const touch = useIsTouch(), room = useRoomBeside(pageRef, current?.name || 'Custom screen')
+  const market = useMarketNote(x.rsRow ? x.marketLine : null, x.rsMarket)
   // Chosen columns are kept by the widget and by its open screen, so they stay when another screen is opened
   // here and go with this one when it is saved.
   const setCols = keys => { ed.setColumns(keys); setOpts({ cols: keys || undefined }) }
@@ -276,6 +303,8 @@ function OpenScreen({ id, color, opts, setOpts }) {
         {phone && <><MenuDivider /><MenuItem onSelect={() => phone.widget(id)}>Move, copy or remove</MenuItem></>}
       </Menu>
   )
+  const counts = !past && x.listShowing && x.newLineShows && (!narrowed || x.newOnlyOn)
+  const beside = counts && !!row && room && !touch && !phone
   const bar = (
     <div className={css.bar}>
       <button type="button" className={focus.linkBtn} data-guide="screener.filters" onClick={() => x.openFilters()}>
@@ -284,8 +313,8 @@ function OpenScreen({ id, color, opts, setOpts }) {
       {(earliest || past) && <span className={css.day} data-past={past ? '' : undefined}><AsOfPicker value={past} onChange={setDay} earliest={earliest || undefined} /></span>}
       {x.listShowing && x.sortMenu}
       {tableCols && !past && <ColumnChooser keys={x.tableKeys} own={x.tableOwn} meta={x.meta} open={choosing} setOpen={setChoosing} onChange={setCols} />}
-      {x.rsControls.length > 0 && <ControlMenus controls={x.rsControls} filters={s.filters} sort={s.sort} rank={s.rank} onChoose={x.chooseOption} onReset={x.resetControls} />}
-      {!past && x.listShowing && x.newLineShows && (!narrowed || x.newOnlyOn) && x.newLine}
+      {x.rsControls.length > 0 && <ControlMenus controls={x.rsControls} filters={s.filters} sort={s.sort} rank={s.rank} onChoose={x.chooseOption} onReset={x.resetControls} lastClass={counts && !beside ? css.beforeCounts : ''} />}
+      {counts && !beside && x.newLine}
       <span className={css.ends}>
       {main && <FlaggedActions />}
       <SaveMenu triggerClassName={`${focus.linkBtn} ${css.quiet}`} canSaveScreen={x.savedLoaded && !x.savedError} canFrozenList={!past && x.doors.promote && x.hasResult && !pending && x.total > 0}
@@ -295,10 +324,11 @@ function OpenScreen({ id, color, opts, setOpts }) {
       </span>
     </div>
   )
-  const receipt = (
+  const receipt = <>
+    {market.small && main && !past && <button type="button" className={css.market} aria-label="Market note" title={x.marketLine.text} onClick={market.open}><UIcon name="warning" size={13} gold={false} /></button>}
     <DataReceipt snapshotDate={x.listed?.snapshot_date} live={x.listed?.snapshot?.live} premarket={x.listed?.snapshot?.premarket} coverage={x.listed?.coverage}
       notes={[x.rsAsOf && `${x.rsAsOf}.`, x.rsShare && `${x.rsShare}.`, ...x.drops].filter(Boolean)} />
-  )
+  </>
   let body
   if (past) {
     body = (
@@ -348,12 +378,12 @@ function OpenScreen({ id, color, opts, setOpts }) {
     <FloatMenusContext.Provider value={true}>
       <div ref={pageRef} className={css.results} style={lookStyle(opts.settings)} data-testid={`results-${id}`} data-lead={lead ? '' : undefined}
         onKeyDownCapture={x.markTouched} onPointerDownCapture={x.markTouched} onFocusCapture={ownKeys} onWheelCapture={x.markTouched}>
-        {row ? createPortal(head, row) : head}
+        {row ? createPortal(beside ? <>{head}<div className={css.counts}>{x.newLine}</div></> : head, row) : head}
         {moreSlot && createPortal(menu, moreSlot)}
         {bar}
         {narrowed && <PartsLine parts={parts} shown={count} whole={whole} onDrop={drop} onAll={showAll}
           onKeep={rules && (() => { rules.forEach(r => ed.setFilter(r.key, r.spec)); showAll() })} />}
-        {(x.rsMarketOn && main && !past) && <div className={css.note}><RsMarketLine text={x.marketLine.text} state={x.marketLine.state} onHide={x.hideMarketLine} /></div>}
+        {market.full && main && !past && <div className={css.note}><RsMarketLine text={x.marketLine.text} state={x.marketLine.state} onHide={market.done} hide="Got it" /></div>}
         {x.metaError && !x.meta && (
           <div className={css.note} role="alert"><span>Filters couldn&apos;t be loaded.</span><button type="button" className={focus.btn} onClick={x.retryMeta}>Retry</button></div>
         )}

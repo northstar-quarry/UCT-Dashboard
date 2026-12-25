@@ -275,7 +275,9 @@ export function holdersByOwnership(own, limit = 10) {
   return rows.filter(r => r.ownership != null).sort((a, b) => b.ownership - a.ownership).slice(0, limit)
 }
 
-const inShares = (v) => (v >= 1e9 ? `${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : Math.round(v).toLocaleString('en-US'))
+// Said in a sentence, so under a million the whole count is written out: the tiers of SHARES_TIERS without its K.
+const SPOKEN_SHARES_TIERS = SHARES_TIERS.filter((t) => t.at >= 1e6)
+const inShares = (v) => (v >= 1e6 ? formatCompact(v, { tiers: SPOKEN_SHARES_TIERS }) : Math.round(v).toLocaleString('en-US'))
 
 /**
  * When the vendor's percent is measured on another share count than the one printed on this page, both figures in one sentence;

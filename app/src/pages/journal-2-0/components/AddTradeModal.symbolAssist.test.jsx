@@ -13,8 +13,8 @@ const SETTINGS = { setups: ['VCP', 'Breakout'] }
 
 async function fillRequiredNumbers(user) {
   await user.type(screen.getByLabelText(/Shares \*/), '100')
-  await user.type(screen.getByLabelText(/Entry Price \*/), '29.57')
-  await user.type(screen.getByLabelText(/Exit Price \*/), '34.50')
+  await user.type(screen.getByLabelText(/Entry price \*/), '29.57')
+  await user.type(screen.getByLabelText(/Exit price \*/), '34.50')
 }
 
 async function waitDebounce(ms = 300) {
@@ -41,7 +41,7 @@ describe('AddTradeModal + SecuritySymbolInput -- symbol assist integration', () 
     await user.click(row)
 
     await fillRequiredNumbers(user)
-    await user.click(screen.getByRole('button', { name: 'Add Trade' }))
+    await user.click(screen.getByRole('button', { name: 'Add trade' }))
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(onSave.mock.calls[0][0].symbol).toBe('NVDA')
   })
@@ -57,7 +57,7 @@ describe('AddTradeModal + SecuritySymbolInput -- symbol assist integration', () 
     await screen.findByText(/not found in current search/i)
 
     await fillRequiredNumbers(user)
-    await user.click(screen.getByRole('button', { name: 'Add Trade' }))
+    await user.click(screen.getByRole('button', { name: 'Add trade' }))
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(onSave.mock.calls[0][0].symbol).toBe('OLDCO')
   })
@@ -73,7 +73,7 @@ describe('AddTradeModal + SecuritySymbolInput -- symbol assist integration', () 
     await waitFor(() => expect(global.fetch).toHaveBeenCalled())
 
     await fillRequiredNumbers(user)
-    await user.click(screen.getByRole('button', { name: 'Add Trade' }))
+    await user.click(screen.getByRole('button', { name: 'Add trade' }))
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(onSave.mock.calls[0][0].symbol).toBe('NVDA')
   })

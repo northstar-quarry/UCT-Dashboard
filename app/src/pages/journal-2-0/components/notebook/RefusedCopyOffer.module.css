@@ -32,8 +32,9 @@
   font-size: 12px;
 }
 .draftBannerBtnPrimary {
-  border-color: var(--ut-gold);
-  color: var(--ut-gold);
+  border-color: transparent;
+  color: var(--text-bright);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 .copyStatus {
   margin: 0;

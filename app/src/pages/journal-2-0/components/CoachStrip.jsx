@@ -46,7 +46,7 @@ import { dateWord } from '../../../lib/journal-2-0'
 import styles from './CoachStrip.module.css'
 
 // Nudge snooze — SHARE the exact localStorage key family NudgesBanner uses so a
-// snooze on Today also silences the Open Positions strip (and vice-versa).
+// snooze on Today also silences the Open positions strip (and vice-versa).
 const SNOOZE_MS = 60 * 60 * 1000 // 1 hour
 const NUDGE_SNOOZE_PREFIX = 'uct.j2.nudges.dismissed.'
 

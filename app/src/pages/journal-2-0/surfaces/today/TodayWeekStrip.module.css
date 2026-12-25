@@ -55,17 +55,15 @@
 }
 
 .cell:hover .dayNum {
-  color: var(--ut-gold);
+  color: var(--text-bright);
 }
 
-.cellToday {
-  border-color: var(--ut-gold);
-}
+/* Today: a short gold line under the number, never a gold frame (as on the boards, below). */
+.cellToday { border-color: var(--border-accent); }
+.cellToday .dayNum { box-shadow: 0 2px 0 var(--ut-gold); }
 
 .dow {
-  font-size: 9px;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
+  font-size: 11px;
   color: var(--text-muted);
   font-weight: 600;
 }
@@ -109,9 +107,6 @@
 
 /* ── Inside a Journal board widget (UCT Signature): five days in one strip, hairlines between them, no boxes. Today has
    a short gold line under its number (spec 2b.1); hover is bright, not gold. ── */
-:global([data-jboard-part]) .cellToday .dayNum {
-  box-shadow: 0 2px 0 var(--ut-gold);
-}
 :global([data-jboard-part]) .cell:hover .dayNum {
   color: #f8f7f3;
 }

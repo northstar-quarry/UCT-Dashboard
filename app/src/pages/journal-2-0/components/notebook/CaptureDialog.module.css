@@ -13,7 +13,7 @@
   border-radius: 6px;
   background: var(--color-surface-2, rgba(255, 255, 255, 0.03));
 }
-.destLabel { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; opacity: 0.7; }
+.destLabel { font-size: 11px; opacity: 0.7; }
 .destValue { font-size: 14px; font-weight: 600; }
 
 .label { display: block; font-size: 12px; margin: 10px 0 4px; opacity: 0.85; }
@@ -33,7 +33,7 @@
    member's own writing (§2). The distinction is carried by the rule, the indent
    and the label -- never by colour alone. */
 .quoted {
-  border-left: 3px solid var(--accent);
+  border-left: 3px solid var(--field-edge);
   padding-left: 12px;
   font-style: italic;
 }

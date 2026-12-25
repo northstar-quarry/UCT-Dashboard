@@ -135,7 +135,7 @@ describe('the Notebook editor opts in', () => {
   })
 })
 
-describe('Add Position opts in (the P2b checklist sits above its Notes mic)', () => {
+describe('Add position opts in (the P2b checklist sits above its Notes mic)', () => {
   // The floating hint hung over the pre-entry checklist's second item and took the click
   // (c2 walk at e1b1540e22, blocks.review-pack). The prop must lead the tag: the arrow
   // in onTranscript holds a `>` that ends this tag pattern early.

@@ -43,7 +43,7 @@ function Panel({ keys, own, meta, onChange, onClose, button, style }) {
   const groups = useMemo(() => columnGroups(meta, keys), [meta, keys])
   const named = useMemo(() => new Map(groups.flatMap(g => g.columns).map(c => [c.key, c.label])), [groups])
   const needle = q.trim().toLowerCase()
-  const found = groups.map(g => ({ ...g, columns: g.columns.filter(c => !needle || c.label.toLowerCase().includes(needle) || g.label.toLowerCase().includes(needle)) })).filter(g => g.columns.length)
+  const found = groups.map(g => ({ ...g, columns: g.columns.filter(c => !needle || `${c.label} ${c.also}`.toLowerCase().includes(needle) || g.label.toLowerCase().includes(needle)) })).filter(g => g.columns.length)
   const full = keys.length >= MAX_COLUMNS
   const flip = key => onChange(keys.includes(key) ? keys.filter(k => k !== key) : [...keys, key])
   const row = (key, label, i = null) => {

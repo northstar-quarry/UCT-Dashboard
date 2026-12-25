@@ -16565,16 +16565,22 @@ ROUTE_FLAGS = ("bench_to_js", "bench_to_pine", "withheld_to_js", "pine_declined_
 JS_STEP_FLAGS = (
     "door_lines_cut", "door_line_said",            # (2026-12-23) `door_reply_lines.composed`
     "vague_new_build", "yes_no_offer", "shape", "shape_extra", "spec_repair", "verify_repaired", "rewrite_repaired",
+    "crowded_marks_repaired", "crowded_marks_said", "crowded_marks_lost",   # (2026-12-23) `door_crowded_marks`
     "edit_lost", "stale_names", "reply_fidelity", "reply_fidelity_soft", "empty_reply", "mended_bar_color",
     "mended_no_output", "benchmark_setting", "blank_on_probe", "stops_first", "repaint_repaired", "false_claim",
     "false_limit", "salvaged", "rewrite_fallback", "cut_at_cap", "no_room_for_repair", "ttm_quarter_soft",
     "later_mended",
+    "short_line_repaired", "short_line_said",        # (2026-12-24) `door_short_line`
     "mended_shape",
     "picture_repair_late", "picture_mismatch_said",     # (2026-12-22) `door_picture_facts`
     "picture_fit", "picture_fit_none",                 # (2026-12-22) `door_picture_fit`
     "in_view_repaired", "in_view_said",
+    "dropped_line_clean",                              # (2026-12-24) `door_dropped_settings`
+    "literal_names",                                   # (2026-12-24) `door_literal_names`
+    "cluster_count_repaired", "cluster_count_said",    # (2026-12-25) `door_cluster_count`
     "blanket_settings_cut",                            # (2026-12-24) `reply_claims.blanket_settings_cut`
     "alpha_mended",
+    "edit_propagated", "edit_unpropagated_said",
     "title_kept",
 )
 

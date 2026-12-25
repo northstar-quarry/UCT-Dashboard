@@ -111,7 +111,7 @@ describe('ThesisSection', () => {
     expect(container.firstChild).toBeNull()
   })
 
-  it('renders for a note with Research Type set to Long Thesis', () => {
+  it('renders for a note with Research type set to Long Thesis', () => {
     renderIt(THESIS_NOTE_BY_PROPERTY)
     expect(screen.getByText('Add evidence')).toBeTruthy()
   })
@@ -659,7 +659,7 @@ describe('isThesisShaped: only a real thesis (S2)', () => {
     expect(isThesisShaped(plain, [], [{ type: 'property_changed', propertyId: 'builtin:thesis_status', at: 'x' }])).toBe(true)
   })
 
-  it('Research Type set to an earnings play is not thesis history; to or from a thesis it is', () => {
+  it('Research type set to an earnings play is not thesis history; to or from a thesis it is', () => {
     expect(isThesisShaped(plain, [], [{ type: 'property_changed', propertyId: 'builtin:research_type', from: null, to: 'earnings_play', at: 'x' }])).toBe(false)
     expect(isThesisShaped(plain, [], [{ type: 'property_changed', propertyId: 'builtin:research_type', from: 'long_thesis', to: null, at: 'x' }])).toBe(true)
   })
@@ -680,12 +680,12 @@ describe('isThesisShaped: only a real thesis (S2)', () => {
   })
 })
 
-// ⛔ Fix round 1 (review finding 6): a real thesis whose Thesis Status or Confidence was SET early (no
+// ⛔ Fix round 1 (review finding 6): a real thesis whose Thesis status or Confidence was SET early (no
 // change event in the computed changelog: set before any checkpoint) lost its controls. A value in
 // either thesis property is itself the member treating the note as a thesis.
 describe('isThesisShaped: a thesis property with a value is a thesis (fix round 1)', () => {
   const plain = { id: 'n1', tags: [], ticker: 'NVDA', propertiesJson: {} }
-  it('Thesis Status set, empty changelog: a thesis', () => {
+  it('Thesis status set, empty changelog: a thesis', () => {
     expect(isThesisShaped({ ...plain, propertiesJson: { 'builtin:thesis_status': 'active' } }, [], [])).toBe(true)
   })
   it('Confidence set, empty changelog: a thesis', () => {

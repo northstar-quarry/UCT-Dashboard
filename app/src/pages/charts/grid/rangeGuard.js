@@ -64,3 +64,41 @@ export function viewMostlyBars(logical, barCount, minShare = 0.8) {
   const bars = Math.min(logical.to, barCount - 1) - Math.max(logical.from, 0)
   return bars >= (logical.to - logical.from) * minShare
 }
+
+// ── Exact pan sync (owner 2026-12-21: "anytime you move a chart in one grid, they all move together and copy that
+// exact movement") ──
+// A view is sent as bars counted from the sender's newest bar (`rel`), anchored on that bar's time. A chart on the
+// SAME timeframe lands on the same bar offsets from its own bar at that time, so the empty axis past the newest bar,
+// a scroll off the end of history and every zoom level copy exactly. A chart on another timeframe still matches by
+// time (rangeFitsBars), because "20 bars" means a different span there.
+export function relativeView(logical, barCount) {
+  if (!logical || !(barCount > 0) || !Number.isFinite(logical.from) || !Number.isFinite(logical.to)) return null
+  const last = barCount - 1
+  return { from: logical.from - last, to: logical.to - last }
+}
+
+// The index of this chart's bar at or before `anchor` (any rangeTimeSec form), or -1. `timeAt(i)` gives bar i's time.
+export function anchorIndex(anchor, barCount, timeAt) {
+  const a = rangeTimeSec(anchor)
+  if (a == null || !(barCount > 0)) return -1
+  let lo = 0, hi = barCount - 1, found = -1
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    const t = rangeTimeSec(timeAt(mid))
+    if (t != null && t <= a) { found = mid; lo = mid + 1 } else hi = mid - 1
+  }
+  return found
+}
+
+// The logical range a same-timeframe follower should show, or null when it cannot place the anchor.
+export function followLogical(payload, barCount, timeAt) {
+  const rel = payload?.rel
+  if (!rel || !Number.isFinite(rel.from) || !Number.isFinite(rel.to) || !(rel.to > rel.from)) return null
+  const k = anchorIndex(payload.anchor, barCount, timeAt)
+  if (k < 0) return null
+  return { from: k + rel.from, to: k + rel.to }
+}
+
+export function sameLogical(a, b, eps = 0.01) {
+  return !!a && !!b && Math.abs(a.from - b.from) <= eps && Math.abs(a.to - b.to) <= eps
+}

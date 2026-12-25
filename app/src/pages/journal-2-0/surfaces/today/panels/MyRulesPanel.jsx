@@ -20,8 +20,8 @@ import useJournalRules from '../../../hooks/useJournalRules'
 import { BoardPartContext } from '../../../lib/tabHotkey'
 import styles from './panels.module.css'
 
-// R-P4-9: shown while All Accounts is selected (the rules belong to an account). panels.test.jsx pins it.
-// The checklist panel no longer says it: day notes belong to the member, so it shows on All Accounts.
+// R-P4-9: shown while All accounts is selected (the rules belong to an account). panels.test.jsx pins it.
+// The checklist panel no longer says it: day notes belong to the member, so it shows on All accounts.
 const PICK_AN_ACCOUNT = 'Pick an account to see its rules.'
 
 // The block's own boundary, declared here: NotebookTab.lazyViews.test.js (D-I2) requires a lazyLeaf's file to

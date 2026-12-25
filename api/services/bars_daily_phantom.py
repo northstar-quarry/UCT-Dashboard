@@ -9,14 +9,17 @@ intraday proof, 12 of the 178 whose daily ended early, 9 of the 14 "current" one
 phantom row cannot be proven quiet (no D pack copy, so no W / M), and a member's chart draws a candle the vendor never did.
 
 THE RULE. A stored D row of session S of ticker T is REMOVED only when ALL hold:
-  1. S is a full session (not a half day) at least SETTLED_DAYS old, one of the last SESSIONS before today;
+  1. S is a session at least SETTLED_DAYS old, one of the last SESSIONS full sessions before today, or a half day among
+     them; of a half day only a FLAT row (rule 5) is judged, a priced one never (2026-12-24: the SPAC units' flat 11-27
+     rows, EURKU TAVIU VNMEU ..., were never seen);
   2. the vendor's GROUPED daily of S is PROVEN whole (`bars_daily_holes.shared_session`: status OK, adjusted, every row,
      at least MARKET tickers; one vendor read per session per day for all three servers) and holds at least
      MARKET_SHARE of the median of the sessions read, and it LACKS T;
   3. the vendor's PER-TICKER adjusted daily of T (one read, from LOOKBACK days before the window through today) is
      NON-EMPTY (the vendor carries T under this name: a preferred series the vendor writes with a lowercase marker, an
      index, an error, all read empty and are never touched) and LACKS S too;
-  4. T is not an index or a Yahoo-only symbol, its days are NYSE sessions, its daily is not being served rebuilt;
+  4. T is not an index or a Yahoo-only symbol, its days are NYSE sessions, S is not served from the rebuild (a rebuilt
+     ticker's sessions after the rebuild's `end` are served as stored, so they are judged: 2026-12-24, DSGR / TECH);
   5. the row is a FLAT no-trade row (no volume, o = h = l = c: Yahoo's own "it did not trade"), OR T is GONE
      (`daily_tail_proof.decide`, the tail fill's own rule): the vendor's reference says T is inactive, delisted no more
      than DELISTED_SLACK_DAYS before its per-ticker daily ends, and no ticker of the grouped answers equals T's priced
@@ -29,7 +32,9 @@ THE RULE. A stored D row of session S of ticker T is REMOVED only when ALL hold:
      active / unreferenced ticker's priced rows are kept too, `kept_live`.)
 WEEKS AND MONTHS of a removed session: a stored W / M row equal to the period resampled from the daily WITH the row
 (`bars_fetch._wm_differs`) is rewritten to the period WITHOUT it (removed when nothing is left); one that is not is left
-alone and counted (`wm_left`).
+alone and counted (`wm_left`). A FLAT W / M row (no volume, one price) with NO D
+row anywhere in it (a ticker that has D rows), starting inside the window, is removed, logged the same way (`wm_orphans`; 2026-12-24: LXP W 11-06 /
+M 11-01 and PSNL W 12-11 outlived the phantom D rows they were made of).
 THE WRITE, per ticker, ALL OR NOTHING: one transaction under the store's write lock; every D row deleted only while it
 is still exactly as read, every W / M row changed only while it is as read (a race rolls the ticker back, `raced`);
 each row's pre-image (and the W / M post-image) logged in `daily_phantom_undo` IN THE SAME TRANSACTION; the series'
@@ -43,7 +48,10 @@ repair's loop (`bars_daily_holes.start`: leader only), inside its windows and qu
 once a day. Bounded: MAX_READS per-ticker reads (paced by the settle's bucket) and MAX_ROWS rows a day; the quiet
 condition is checked before every read and every ticker.
 
-ONE SWITCH: BARS_DAILY_PHANTOM = "dry" (default: the same reads; the counts and the first tickers logged on
+THE THREE 2026-12-24 CLASSES (half day, after a rebuild, lone W / M) have their own switch on top,
+BARS_DAILY_PHANTOM_GAPS = "0" (off: the pass as before them) | "dry" (default: counted and listed, never written) | "1"
+(acted on under the mode below): `gaps_mode()`.
+ONE SWITCH: BARS_DAILY_PHANTOM = "dry" (default, on web only when set by name, `bars_daily_holes.wanted`: the same reads; the counts and the first tickers logged on
 `[daily-phantom] dry`; the list kept in DATA_DIR/bars_daily_phantom.json; writes nothing) | "flat" (removes ONLY rule 5's
 FLAT rows: every priced row is kept, counted `kept_priced`, and no reference is read) | "1" | "0" (off: no read).
 BY HAND: `python -m api.services.bars_daily_phantom report` (the last day's list), `... undo ...`.
@@ -87,6 +95,15 @@ def mode() -> str:
     return "on" if v in ("1", "on", "true", "yes") else "off" if v in ("0", "off", "false", "no") else "dry"
 
 
+def gaps_mode() -> str:
+    """BARS_DAILY_PHANTOM_GAPS: the three classes added 2026-12-24 (a half day's flat rows, a rebuilt ticker's sessions
+    after the rebuild's end, lone flat W / M rows). "off" (0): the pass exactly as before them; "dry" (default): judged,
+    counted and listed, never written whatever the mode; "on" (1): acted on under BARS_DAILY_PHANTOM like every other
+    row. (The first dry replay on bars-api listed 543 D rows and 2,877 W / M rows: they wait for one read night.)"""
+    v = os.environ.get("BARS_DAILY_PHANTOM_GAPS", "dry").strip().lower()
+    return "on" if v in ("1", "on", "true", "yes") else "off" if v in ("0", "off", "false", "no") else "dry"
+
+
 def _iso(ymd: int) -> str:
     s = str(int(ymd))
     return f"{s[:4]}-{s[4:6]}-{s[6:]}"
@@ -105,16 +122,27 @@ def askable(sym: str) -> bool:
 
 # ---- what is read ------------------------------------------------------------------------------------------------
 
-def window(today: date, n: Optional[int] = None) -> List[int]:
-    """The full sessions (YYYYMMDD, newest first) at least SETTLED_DAYS before `today`, `n` of them."""
+def window(today: date, n: Optional[int] = None, half: bool = False) -> List[int]:
+    """The full sessions (YYYYMMDD, newest first) at least SETTLED_DAYS before `today`, `n` of them; `half`: the half
+    days among them too (not counted in `n`)."""
     from api.services import bars_fetch
     n = SESSIONS if n is None else n
-    out, d = [], today - timedelta(days=SETTLED_DAYS)
-    while len(out) < n:
-        if bars_fetch._is_trading_day_ymd(d) and bars_fetch._session_close_minutes(_ymd(d)) >= 16 * 60:
-            out.append(_ymd(d))
+    out, d, full = [], today - timedelta(days=SETTLED_DAYS), 0
+    while full < n:
+        if bars_fetch._is_trading_day_ymd(d):
+            if not is_half(_ymd(d)):
+                full += 1
+                out.append(_ymd(d))
+            elif half:
+                out.append(_ymd(d))
         d -= timedelta(days=1)
     return out
+
+
+def is_half(ymd: int) -> bool:
+    """A half day (the session closes before 16:00 ET)."""
+    from api.services import bars_fetch
+    return bars_fetch._session_close_minutes(int(ymd)) < 16 * 60
 
 
 def identity(sym: str) -> dict:
@@ -156,12 +184,13 @@ def _equals(a: Dict[str, tuple], row: tuple) -> frozenset:
 
 
 def find(sessions: Sequence[int], *, grouped: Callable[[int], Dict[str, tuple]], stored: Callable[[int], Dict[str, tuple]],
-         ask: Callable[[str], bool] = askable, go: Callable[[], bool] = lambda: True
+         ask: Callable[[str], bool] = askable, go: Callable[[], bool] = lambda: True, halves: Sequence[int] = ()
          ) -> Tuple[Dict[str, Dict[int, tuple]], dict, Dict[str, Dict[int, frozenset]]]:
     """({ticker: {session: its stored row}} of the rows whose session's PROVEN grouped answer lacks the ticker, the counts,
     {ticker: {session: the tickers whose grouped bar equals that PRICED row}}). A session whose answer failed, or is
-    short of MARKET_SHARE of the median of those read, is not judged."""
-    sizes, miss, eq, n = {}, {}, {}, {"sessions": 0, "unread": 0, "short": 0}
+    short of MARKET_SHARE of the median of those read, is not judged. Of a half day (`halves`) only FLAT rows are
+    candidates: a priced half-day row is never judged (2026-12-24, D1: the SPAC units' flat 11-27 rows were never seen)."""
+    sizes, miss, eq, n = {}, {}, {}, {"sessions": 0, "unread": 0, "short": 0, "half_sessions": 0, "half_short": 0}
     for d in sessions:                                   # one answer held at a time: only what it lacks is kept
         if not go():
             break
@@ -172,18 +201,20 @@ def find(sessions: Sequence[int], *, grouped: Callable[[int], Dict[str, tuple]],
             _log.info("[daily-phantom] grouped %s not read: %s", d, type(e).__name__)
             continue
         sizes[d] = len(a)
-        miss[d] = {sym: row for sym, row in stored(d).items() if sym not in a and ask(sym)}
+        miss[d] = {sym: row for sym, row in stored(d).items()
+                   if sym not in a and (d not in halves or flat(row)) and ask(sym)}
         eq[d] = {sym: _equals(a, row) for sym, row in miss[d].items() if not flat(row)}
         del a
-    ordered = sorted(sizes.values())
+    # the median is the FULL sessions' (a half day's answer never moves which sessions are short: 2026-12-24 review)
+    ordered = sorted(v for d, v in sizes.items() if d not in halves)
     least = MARKET_SHARE * ordered[len(ordered) // 2] if ordered else 0
     out: Dict[str, Dict[int, tuple]] = {}
     same: Dict[str, Dict[int, frozenset]] = {}
     for d, rows in miss.items():
         if sizes[d] < least:
-            n["short"] += 1
+            n["half_short" if d in halves else "short"] += 1
             continue
-        n["sessions"] += 1
+        n["half_sessions" if d in halves else "sessions"] += 1
         for sym, row in rows.items():
             out.setdefault(sym, {})[d] = row
             if sym in eq[d]:
@@ -226,6 +257,58 @@ def periods(sym: str, gone: Sequence[int], *, daily: Optional[Dict[int, tuple]] 
                 continue
             out.setdefault(tf, []).append((k, r, now.get(k)))
     return out, left
+
+
+def _day(ymd: int) -> date:
+    s = str(int(ymd))
+    return date(int(s[:4]), int(s[4:6]), int(s[6:]))
+
+
+def _period_end(tf: str, key: int) -> int:
+    """The last day of the W (its Friday key) or M (its first-day key) period."""
+    if tf == "W":
+        return int(key)
+    s = str(int(key))
+    y, m = int(s[:4]), int(s[4:6])
+    return _ymd(date(y + m // 12, m % 12 + 1, 1) - timedelta(days=1))
+
+
+def orphans(lo: int, hi: int, *, gone: Optional[Dict[str, Sequence[int]]] = None,
+            ask: Callable[[str], bool] = askable, rebuilt: Callable[[str], object] = lambda s: False,
+            go: Callable[[], bool] = lambda: True) -> Dict[str, Dict[str, list]]:
+    """{ticker: {tf: [(key, stored row, None)]}}: the FLAT W / M rows (no volume, one price) of periods starting inside
+    [lo, hi] (the window's sessions: a period starting after its newest settled session is never judged) with NO D row
+    anywhere in the period (the rows of `gone`, the ones this pass removes, counted as gone), of a ticker that has D
+    rows. (PSNL M 12-01 is judged before December ends: its daily ends 11-30.) (2026-12-24, F: LXP W 11-06 / M 11-01 61.18
+    and PSNL W 12-11 15.27, v=0, outlived the phantom D rows they were made of: the resample check left them, `wm_left`.)"""
+    from api.services import bars_fetch as bf, bars_sqlite as bs
+    c = bs._conn()
+    gone = {s.upper(): set(v) for s, v in (gone or {}).items()}
+    out: Dict[str, Dict[str, list]] = {}
+    top = _ymd(_day(hi) + timedelta(days=6))
+    found = []
+    # ⛔ per ticker, by primary-key seeks (`iter_tickers`): one `tf IN ('W', 'M')` scan read the whole ~20 GB store on
+    # bars-api (2026-12-24, the dry replay did not finish in 5 minutes)
+    for n, sym in enumerate(bs.iter_tickers(c)):
+        if n % 500 == 0 and not go():
+            break
+        for tf in ("W", "M"):
+            found += [(sym, tf, *r) for r in c.execute(
+                "SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND ts<=? "
+                "AND (v IS NULL OR v=0) AND o=h AND h=l AND l=c", (sym, tf, int(lo), top)).fetchall()]
+    for sym, tf, k, o, h, l, cl, v in found:
+        start, end = bf._wm_period_start(tf, int(k)), _period_end(tf, int(k))
+        if start < int(lo) or start > int(hi) or not ask(str(sym)):
+            continue
+        r = rebuilt(str(sym))
+        if r is True or (r and not isinstance(r, bool) and start <= int(r)):
+            continue                                     # served from the rebuild, not from this row
+        days = {int(x[0]) for x in c.execute("SELECT ts FROM ohlcv WHERE ticker=? AND tf='D' AND ts>=? AND ts<=?",
+                                             (sym, start, end)).fetchall()} - gone.get(str(sym), set())
+        if days or c.execute("SELECT 1 FROM ohlcv WHERE ticker=? AND tf='D' LIMIT 1", (sym,)).fetchone() is None:
+            continue
+        out.setdefault(str(sym), {}).setdefault(tf, []).append((int(k), (int(k), o, h, l, cl, v), None))
+    return out
 
 
 def remove(sym: str, night: int, rows: Dict[int, tuple], plan: Dict[str, list]) -> bool:
@@ -275,11 +358,12 @@ def remove(sym: str, night: int, rows: Dict[int, tuple], plan: Dict[str, list]) 
                 c.rollback()
                 bs._rolled_back(c)
                 return False
-            bs.bump_series_revs(c, [(sym, "D")], deleted=True, deleted_from=min(rows))
+            if rows:
+                bs.bump_series_revs(c, [(sym, "D")], deleted=True, deleted_from=min(rows))
             for tf in sorted({tf for tf, _k in moved}):
                 bs.bump_series_revs(c, [(sym, tf)], history=True,
                                     changed_from=min(k for t, k in moved if t == tf))
-            keys = [(sym, "D"), *sorted({(sym, tf) for tf, _k in moved})]
+            keys = [*([(sym, "D")] if rows else []), *sorted({(sym, tf) for tf, _k in moved})]
             bs._stamp_txn(c, keys)
             c.commit()
             bs._committed(c)
@@ -288,7 +372,9 @@ def remove(sym: str, night: int, rows: Dict[int, tuple], plan: Dict[str, list]) 
             bs._rolled_back(c)
             raise
     bs._track(tuple(keys))
-    _after_write(sym, min(rows))
+    from api.services import bars_fetch as bf
+    # a D write moves history from its oldest D row, as before; only a W / M-only write (the lone sweep) from its period
+    _after_write(sym, min(rows) if rows else min(bf._wm_period_start(tf, k) for tf, k in moved))
     return True
 
 
@@ -386,41 +472,79 @@ def run(today: date, how: str, *, grouped: Callable[[int], Dict[str, tuple]],
         vendor: Optional[Callable[[str, date, date], List[int]]] = None, go: Callable[[], bool] = lambda: True,
         write: Optional[Callable[[str, int, Dict[int, tuple], Dict[str, list]], bool]] = None,
         plan: Optional[Callable[[str, Sequence[int]], Tuple[Dict[str, list], int]]] = None,
-        busy: Callable[[str], bool] = lambda s: False, ask: Optional[Callable[[str], bool]] = None,
-        skip: Sequence[str] = (), ident: Optional[Callable[[str], dict]] = None) -> dict:
-    """One day's pass. Returns the record (counts, the tickers and the sessions removed or to remove)."""
+        busy: Callable[[str], object] = lambda s: False, ask: Optional[Callable[[str], bool]] = None,
+        skip: Sequence[str] = (), ident: Optional[Callable[[str], dict]] = None,
+        lone: Optional[Callable[..., Dict[str, Dict[str, list]]]] = None, gaps: Optional[str] = None) -> dict:
+    """One day's pass. Returns the record (counts, the tickers and the sessions removed or to remove).
+    `busy(sym)`: falsy (not rebuilt), the rebuild's end (YYYYMMDD: its sessions up to it are served rebuilt, the later
+    ones as stored, so only the later ones are judged), or True (rebuilt, end unknown: the ticker is not judged).
+    `gaps` (default `gaps_mode()`): "off" judges neither half days, nor a rebuilt ticker, nor lone W / M; "dry" judges
+    and lists them (`gap_rows`, `wm_orphans`) and writes none of them; "on" acts on them under `how`."""
     from api.services import daily_tail_proof as dtp
     stored, vendor, write = stored or stored_day, vendor or vendor_days, write or remove
-    plan, ask, ident = plan or periods, ask or askable, ident or identity
+    plan, ask, ident, lone = plan or periods, ask or askable, ident or identity, lone or orphans
     night = _ymd(today)
-    sessions = window(today)
-    cands, n, same = find(sessions, grouped=grouped, stored=stored, ask=ask, go=go)
-    n.update(tickers=len(cands), rows=sum(len(v) for v in cands.values()), read=0, unconfirmed=0, vendor_has=0,
+    g = gaps_mode() if gaps is None else gaps
+    sessions = window(today, half=g != "off")
+    halves = {d for d in sessions if is_half(d)}         # (none when off: the window holds no half day then)
+    cands, n, same = find(sessions, grouped=grouped, stored=stored, ask=ask, go=go, halves=sorted(halves))
+    gap_rows: Dict[str, List[str]] = {}
+    held: Dict[str, List[int]] = {}                      # the gap rows not written tonight (still in the store)
+    full = {s_: [d for d in v if d not in halves] for s_, v in cands.items()}    # the counts of the pass before them
+    n.update(tickers=sum(1 for v in full.values() if v), rows=sum(len(v) for v in full.values()),
+             half_rows=sum(len(v) for v in cands.values()) - sum(len(v) for v in full.values()), read=0, unconfirmed=0, vendor_has=0,
              removed=0, to_remove=0, raced=0, failed=0, wm_rewritten=0, wm_left=0, rebuilt=0, kept_live=0,
-             kept_renamed=0, kept_pending=0, kept_priced=0, ended="done")
+             kept_renamed=0, kept_pending=0, kept_priced=0, kept_rebuilt=0, wm_orphans=0, gaps_half=0,
+             gaps_rebuilt=0, ended="done")
     renamed: Dict[str, str] = {}
     lo = date(min(sessions) // 10000, min(sessions) // 100 % 100, min(sessions) % 100) - timedelta(days=LOOKBACK_DAYS)
     listed: Dict[str, List[str]] = {}
     empty: List[str] = []
-    for sym in sorted(set(cands) - set(skip)):
+    ends = {sym: busy(sym) for sym in set(cands) - set(skip)}
+
+    def gap_only(sym: str) -> bool:
+        """Read only for the 12-24 classes (every candidate on a half day, or a ticker the pass before them skipped as
+        rebuilt): such tickers come AFTER every other one, are counted apart (`gaps_read`, `gaps_ended`; an empty
+        answer is not remembered), so the reads, caps, order and `ended` of the pass before them are untouched."""
+        e = ends[sym]
+        return g != "off" and ((bool(e) and e is not True) or all(d in halves for d in cands[sym]))
+    n.update(gaps_read=0, gaps_unconfirmed=0, gaps_vendor_has=0, gaps_ended="done")
+    for sym in sorted(ends, key=lambda s_: (gap_only(s_), s_)):
+        gp = gap_only(sym)
         if not go():
-            n["ended"] = "out of time"
+            n["gaps_ended" if gp else "ended"] = "out of time"
             break
-        if n["read"] >= MAX_READS or n["removed"] + n["to_remove"] >= MAX_ROWS:
+        if gp and (n["read"] + n["gaps_read"] >= MAX_READS or n["removed"] + n["to_remove"] >= MAX_ROWS):
+            n["gaps_ended"] = "cap"
+            break
+        if not gp and (n["read"] >= MAX_READS or n["removed"] + n["to_remove"] >= MAX_ROWS):
             n["ended"] = "cap"
             break
-        if busy(sym):
+        end = ends[sym]
+        if end:
             n["rebuilt"] += 1
-            continue
-        n["read"] += 1
+            if end is True or g == "off":
+                continue
+            # (2026-12-24, D2: DSGR 12-01..04 and TECH 12-02 flat, after the rebuild's 11-17 end, served as stored)
+            later = {d: r for d, r in cands[sym].items() if d > int(end)}
+            n["kept_rebuilt"] += len(cands[sym]) - len(later)
+            if not later:
+                continue
+            cands[sym] = later
+        n["gaps_read" if gp else "read"] += 1
         try:
             have = set(vendor(sym, lo, today))
             if not have:
+                if gp:
+                    n["gaps_unconfirmed"] += 1
+                    continue
                 n["unconfirmed"] += 1               # the vendor answers nothing under this name: never touched
                 empty.append(sym)
                 continue
             rows = {d: r for d, r in cands[sym].items() if d not in have}
-            n["vendor_has"] += len(cands[sym]) - len(rows)
+            had = [d for d in cands[sym] if d not in rows]
+            n["gaps_vendor_has"] += sum(1 for d in had if gp or d in halves)
+            n["vendor_has"] += sum(1 for d in had if not (gp or d in halves))
             priced = sorted(d for d, r in rows.items() if not flat(r))
             if priced and how == "flat":           # the safe scope: flat rows only, a priced row is never removed
                 n["kept_priced"] += len(priced)
@@ -438,6 +562,14 @@ def run(today: date, how: str, *, grouped: Callable[[int], Dict[str, tuple]],
                     if kind == "renamed":
                         renamed[sym] = how_[8:]
                     rows = {d: r for d, r in rows.items() if d not in set(priced)}
+            new = sorted(d for d in rows if d in halves or end)
+            if new:
+                n["gaps_half"] += sum(1 for d in new if d in halves)
+                n["gaps_rebuilt"] += sum(1 for d in new if d not in halves)
+                gap_rows[sym] = [_iso(d) for d in new]
+                if g != "on":                       # dry: listed, never written
+                    held[sym] = new
+                    rows = {d: r for d, r in rows.items() if d not in set(new)}
             if not rows:
                 continue
             p, left = plan(sym, sorted(rows))
@@ -455,12 +587,46 @@ def run(today: date, how: str, *, grouped: Callable[[int], Dict[str, tuple]],
             n["failed"] += 1
             _log.warning("[daily-phantom] %s: %s", sym, type(e).__name__)
     n["skipped"] = len(set(cands) & set(skip))
-    return {"day": today.isoformat(), "mode": how, "count": n, "tickers": listed, "empty": empty, "renamed": renamed}
+    n["tickers_gap_only"] = sum(1 for s_ in ends if gap_only(s_))
+    # W / M rows left with no D row in their period (F): flat ones only, in every mode that writes; dry lists them
+    lonely: Dict[str, List[str]] = {}
+    if g != "off" and n["ended"] == "done" and go():
+        try:
+            pending = {} if how in ("on", "flat") else {s: [int(x.replace("-", "")) for x in v] for s, v in listed.items()}
+            for s_, ds in held.items():
+                pending[s_] = [*pending.get(s_, []), *ds]
+            found = lone(min(sessions), max(sessions), gone=pending, ask=ask, rebuilt=busy, go=go)
+            for sym, p in sorted(found.items()):
+                if not go():
+                    n["gaps_ended"] = "out of time"
+                    break
+                names = [f"{tf} {_iso(k)}" for tf in sorted(p) for k, _r, _p in p[tf]]
+                if g == "on" and how in ("on", "flat") and not write(sym, night, {}, p):
+                    n["raced"] += 1
+                    continue
+                lonely[sym] = names
+                n["wm_orphans"] += len(names)
+        except Exception as e:  # noqa: BLE001 - the day's record still stands
+            n["failed"] += 1
+            _log.warning("[daily-phantom] lone W/M: %s", type(e).__name__)
+    return {"day": today.isoformat(), "mode": how, "count": n, "tickers": listed, "empty": empty, "renamed": renamed,
+            "wm_orphans": lonely, "gaps": g, "gap_rows": gap_rows}
+
+
+def rebuilt_through(sym: str) -> object:
+    """False (not served rebuilt), the rebuild's end (YYYYMMDD), or True (served rebuilt, its end unknown)."""
+    from api.services import bars_rebuild
+    if not bars_rebuild.active(sym):
+        return False
+    try:
+        return int(str(bars_rebuild._state["end"])[:10].replace("-", ""))
+    except (TypeError, ValueError):
+        return True
 
 
 def tick(now: datetime) -> Optional[dict]:
     """From the daily-hole repair's loop (leader only): once a day, inside its quiet windows. Never raises."""
-    from api.services import bars_daily_holes as dh, bars_rebuild
+    from api.services import bars_daily_holes as dh
     how = mode()
     if how == "off" or not dh.quiet(now):
         return None
@@ -473,7 +639,7 @@ def tick(now: datetime) -> Optional[dict]:
         since = (today - timedelta(days=EMPTY_DAYS)).isoformat()
         known = {s: d for s, d in (st.get("empty_since") or {}).items() if d > since}
         rec = run(today, how, grouped=lambda d: dh.shared_session(d, today.isoformat()),
-                  go=lambda: dh.quiet(datetime.now(_ET)), busy=bars_rebuild.active, skip=sorted(known))
+                  go=lambda: dh.quiet(datetime.now(_ET)), busy=rebuilt_through, skip=sorted(known))
         rec["empty_since"] = {**known, **{s: today.isoformat() for s in rec.pop("empty")}}
         rec["done"] = rec["count"]["ended"] in ("done", "cap")
         rec["server"] = dh._server["name"]
@@ -482,11 +648,12 @@ def tick(now: datetime) -> Optional[dict]:
         _log.warning("[daily-phantom] %s %s on %s: %d sessions judged (%d unread, %d short); %d stored D rows of %d tickers "
                      "the vendor's grouped daily lacks; %d per-ticker reads: %d %s, %d the per-ticker daily has, %d "
                      "tickers the vendor answers nothing for (left; %d more not asked again), priced rows kept: %d live, %d renamed, "
-                     "%d not known, %d by the flat-only mode; %d raced, %d failed, %d W/M rewritten, %d W/M left; %s; e.g. %s; renamed %s", today, how, rec["server"], n["sessions"], n["unread"], n["short"], n["rows"],
+                     "%d not known, %d by the flat-only mode, %d rebuilt; %d raced, %d failed, %d W/M rewritten, %d W/M left; gaps %s: %d half-day, %d after a rebuild, %d lone flat W/M %s; %s; e.g. %s; renamed %s", today, how, rec["server"], n["sessions"], n["unread"], n["short"], n["rows"],
                      n["tickers"], n["read"], n["removed"] if how in ("on", "flat") else n["to_remove"],
                      "removed" if how in ("on", "flat") else "to remove", n["vendor_has"], n["unconfirmed"], n["skipped"], n["kept_live"],
-                     n["kept_renamed"], n["kept_pending"], n["kept_priced"], n["raced"],
-                     n["failed"], n["wm_rewritten"], n["wm_left"], n["ended"],
+                     n["kept_renamed"], n["kept_pending"], n["kept_priced"], n["kept_rebuilt"], n["raced"],
+                     n["failed"], n["wm_rewritten"], n["wm_left"], rec["gaps"], n["gaps_half"], n["gaps_rebuilt"],
+                     n["wm_orphans"], "removed" if rec["gaps"] == "on" and how in ("on", "flat") else "listed", n["ended"],
                      "; ".join(f"{s} {','.join(v[-3:])}" for s, v in list(rec["tickers"].items())[:SHOWN]),
                      ", ".join(f"{s}->{t}" for s, t in list(rec["renamed"].items())[:SHOWN]) or "none")
         _status.update(running=False, ended=n["ended"])
@@ -504,6 +671,10 @@ def _cli(argv: Sequence[str]) -> int:
         print(st.get("day"), st.get("mode"), st.get("server"), json.dumps(st.get("count")))
         for s, v in sorted((st.get("tickers") or {}).items()):
             print(s, " ".join(v))
+        for s, v in sorted((st.get("gap_rows") or {}).items()):
+            print(s, "gap", " ".join(v))
+        for s, v in sorted((st.get("wm_orphans") or {}).items()):
+            print(s, "lone", ", ".join(v))
         return 0
     if cmd == "undo" and rest:
         night = None if rest[0] == "ALL" else int(rest[0])

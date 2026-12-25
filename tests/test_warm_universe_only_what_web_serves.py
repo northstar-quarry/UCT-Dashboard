@@ -66,3 +66,37 @@ def test_an_empty_universe_is_still_an_error(warm, monkeypatch):
     with pytest.raises(HTTPException) as e:
         warm(tf="D")
     assert e.value.status_code == 503
+
+
+# ── The list warms (movers, earnings, themes, leadership, watchlists, the breadth push): `warm_bars_async` ──
+
+@pytest.fixture
+def list_warm(monkeypatch):
+    """Call the list warm; returns the tickers it handed to the pool."""
+    from api.services import bars_fetch
+    asked = []
+
+    class _Pool:
+        def submit(self, fn, ticker):
+            asked.append(ticker)
+
+    monkeypatch.setattr(bars_fetch, "_bars_warm_pool", _Pool())
+    return lambda: (asked.clear(), bars_fetch.warm_bars_async(["NVDA", "UCTA50", "NVDA", "AAPL"]), list(asked))[-1]
+
+
+def test_opening_a_list_warms_nothing_the_tier_serves(list_warm, monkeypatch):
+    monkeypatch.setenv("BARS_ORIGIN_URL", "http://tier")
+    monkeypatch.setenv("BARS_PROXY_PCT", "100")
+    monkeypatch.setenv("BARS_PROXY_ENABLED", "1")
+    assert list_warm() == ["UCTA50"]
+
+
+@pytest.mark.parametrize("pct, enabled", [("25", "1"), ("100", "0")])
+def test_a_list_is_still_warmed_where_this_pod_answers_the_charts(list_warm, monkeypatch, pct, enabled):
+    """No tier, a tier still ramping, or the tier switched off (the rollback): this pod's copy is what charts read."""
+    monkeypatch.delenv("BARS_ORIGIN_URL", raising=False)
+    assert list_warm() == ["NVDA", "UCTA50", "AAPL"]
+    monkeypatch.setenv("BARS_ORIGIN_URL", "http://tier")
+    monkeypatch.setenv("BARS_PROXY_PCT", pct)
+    monkeypatch.setenv("BARS_PROXY_ENABLED", enabled)
+    assert list_warm() == ["NVDA", "UCTA50", "AAPL"]

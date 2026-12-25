@@ -33,7 +33,8 @@
 // SHOWN is the flip's own proofs (doubleBuffer flipDecision), untouched.
 import { useEffect, useRef } from 'react'
 import { canonicalTicker } from './symbolSearchModel'
-import { isKnownTicker, rankedCompletions, uniqueCompletion, hasLongerCompletion, tickerRank } from '../../lib/tickerUniverse'
+import { isKnownTicker, rankedCompletions, hasLongerCompletion, tickerRank } from '../../lib/tickerUniverse'
+import { typedCompletion, typedCompletions } from './typedCompletion'
 import { historyScore } from '../../lib/typedHistory'
 import { typedGateMs } from './typedPace'
 import { batchDeviceReads, noteTypedNames } from '../../data/deviceStore/readSchedule'
@@ -58,7 +59,7 @@ export function typedLocalList(query, { sym = null, breadthAll = null, k = TYPED
   const up = clean.toUpperCase()
   if (up.length === 1) return isKnownTicker(up) === true && up !== String(sym || '').toUpperCase() ? [up] : []
   // (2026-12-23, typed T2) a unit / warrant / right / preferred typed exactly is listed too (lib/tickerUniverse rankedCompletions)
-  return rankedCompletions(clean, k, { score: historyScore, exclude: sym, exactOther: true })
+  return typedCompletions(clean, k, { score: historyScore, exclude: sym })
 }
 
 /** (typedDominant) how many times busier than every longer ticker an exact ticker must be to be decided. */
@@ -106,7 +107,7 @@ export function typedDecided(query, top, prevTop = null, breadthAll = null) {
   if (prevTop != null && String(prevTop).toUpperCase() === t) return true
   try {
     if (t === clean) return isKnownTicker(clean) === true && (hasLongerCompletion(clean) === false || typedDominant(clean))
-    return uniqueCompletion(clean) === t
+    return typedCompletion(clean) === t
   } catch { return false }
 }
 

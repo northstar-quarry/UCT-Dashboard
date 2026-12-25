@@ -34,7 +34,7 @@ never killed); the data dir outside the shared root (refused) and EMPTY.
       the sheet "What you wrote then" shows that version (Stop: 100, no target) beside the live
       note (which has the target); closing drops the parameter
   W6  scan 3 at 103 (crossed back, same day): silent -- still one notice
-  W7  a Review Date of today on a second note: one note_date_due notice
+  W7  a Review date of today on a second note: one note_date_due notice
   W8  keyboard: Tab reaches "Open what you wrote", Enter opens the sheet, Escape closes it
   W9  390 px, touch: no sideways scroll, the door is >= 44 px tall, a tap opens the sheet and its
       button is >= 44 px tall
@@ -295,7 +295,7 @@ def run(base: str, w: Walk, data_dir: Path) -> None:
                  f"fired {s3['result']['resurface']['fired']}; note_level_touch rows "
                  f"{len([i for i in s3['insights'] if i['kind'] == 'note_level_touch'])}")
 
-        # W7 -- a Review Date of today
+        # W7 -- a Review date of today
         cr2 = req.post(base + "/api/j2/notes", data={"title": "AMD thesis (walk)", "ticker": "AMD",
                                                       "bodyJson": doc("Holding into the review.")})
         n2 = cr2.json()["note"]

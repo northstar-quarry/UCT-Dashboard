@@ -74,7 +74,8 @@
   border-radius: 50%;
 }
 .markDone {
-  border-color: var(--ut-gold);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 .action {
   padding: 4px 0;

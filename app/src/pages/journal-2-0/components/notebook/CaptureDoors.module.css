@@ -22,8 +22,6 @@
   margin: 0 0 6px;
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.2px;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 .list {
@@ -62,7 +60,7 @@
   text-decoration: underline;
 }
 .door:hover {
-  color: var(--accent);
+  color: var(--text-bright);
 }
 .srOnly {
   position: absolute;

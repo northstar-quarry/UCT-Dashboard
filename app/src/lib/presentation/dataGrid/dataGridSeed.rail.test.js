@@ -176,15 +176,9 @@ export function gridSignals(fileKey, source) {
 export const NOT_A_GRID = new Map([
   ['app/src/components/chart/engine/runtime/broker.js', [{
     signal: 'NEGATE',
-    text: '-targets[0].dir',
-    why: 'the Pine strategy broker\'s TRADE direction (+1 long / -1 short; profit is (exit - entry) * dir * qty), '
-      + 'negated so a market close\'s slippage moves the fill against the position it closes '
-      + '(W9-T5 [B-SLIPPAGE], 361d4bac65). Nothing is sorted and there is no grid.',
-  }, {
-    signal: 'NEGATE',
     text: '-lo.t.dir',
-    why: 'the same TRADE direction, for a stop-loss exit: the fill slips against the position the exit closes '
-      + '(3a3bd91eeb). Nothing is sorted and there is no grid.',
+    why: 'the Pine strategy broker\'s TRADE direction (+1 long / -1 short; profit is (exit - entry) * dir * qty), '
+      + 'negated for a stop-loss exit: the fill slips against the position the exit closes (3a3bd91eeb). Nothing is sorted and there is no grid.',
   }]],
   ['app/src/components/chart/engine/objectLabelSpread.js', [{
     signal: 'NEGATE',

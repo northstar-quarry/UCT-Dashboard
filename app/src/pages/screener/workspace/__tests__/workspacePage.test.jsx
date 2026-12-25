@@ -128,7 +128,7 @@ describe('a list and the widgets on its colour', () => {
     await rowOf('w-r', 'NVDA')
     await waitFor(() => expect(sym()).toBe('NVDA'))
     fireEvent.click(screen.getByText('type TSLA on A'))
-    await waitFor(() => expect(widget('w-y')).toHaveTextContent(`TSLA is not in ${ONE.name}.`))
+    await waitFor(() => expect(widget('w-y')).toHaveTextContent(`TSLA is not among the stocks ${ONE.name} is showing.`))
     fireEvent.click(inWidget('w-y').getByRole('button', { name: 'Back to NVDA' }))
     await waitFor(() => expect(sym()).toBe('NVDA'))
   })
@@ -486,6 +486,29 @@ test('the scan builder is a door away and comes back to the same board', async (
   expect(window.location.search).toBe('')
 })
 
+describe('a list behind another tab', () => {
+  const behind = front => [W('w-c', 'chart', 0, 0, 14, 20), { ...W('w-r', RESULTS, 14, 0, 10, 10, 'A', keep(ONE)), wtabs: [{ id: 't-1', type: SCREENS, color: 'B', opts: {} }], activeWtab: front }, W('w-y', WHY, 14, 10, 10, 10)]
+  test('is still the list the widgets on its colour are about', async () => {
+    net.prefs = board(behind(0))
+    open()
+    fireEvent.click(await rowOf('w-r', 'AMD'))
+    await waitFor(() => expect(widget('w-y')).toHaveTextContent('AMD Inc'))
+    fireEvent.click(inWidget('w-r').getByRole('tab', { name: /Screens/ }))
+    await waitFor(() => expect(inWidget('w-r').queryByTestId('focus-row-AMD')?.closest('[style*="none"]') ?? 'gone').toBeTruthy())
+    await settle(100)
+    expect(widget('w-y')).toHaveTextContent('AMD Inc')
+    expect(screen.queryByRole('button', { name: 'Add a Results widget' })).toBeNull()
+    fireEvent.click(screen.getByText('type TSLA on A'))
+    await waitFor(() => expect(widget('w-y')).toHaveTextContent(`TSLA is not the stock picked in ${ONE.name}, which is behind another tab.`))
+  })
+  test('one whose tab has not been opened yet is said to be there, and no second list is offered', async () => {
+    net.prefs = board(behind(1))
+    open()
+    await waitFor(() => expect(widget('w-y')).toHaveTextContent('is in a tab that has not been opened yet'))
+    expect(screen.queryByRole('button', { name: 'Add a Results widget' })).toBeNull()
+  })
+})
+
 describe('a list on a past day', () => {
   let asked
   beforeEach(() => {
@@ -534,7 +557,7 @@ describe('a list on a past day', () => {
     fireEvent.click(inWidget('w-y').getByRole('button', { name: 'Back to today' }))
     await rowOf('w-r', 'NVDA')
     expect(sym()).toBe('OLD2')
-    expect(widget('w-y')).toHaveTextContent(`OLD2 is not in ${ONE.name}.`)
+    expect(widget('w-y')).toHaveTextContent(`OLD2 is not among the stocks ${ONE.name} is showing.`)
   })
   test("before a stock is picked the chart is not given one that is only on today's list", async () => {
     net.prefs = onPast()
@@ -617,10 +640,24 @@ test('Replay Mode: the day can be picked on a chart, or not after all', async ()
 })
 
 describe('a bare list whose screens come late', () => {
+  const bare = () => { net.savedDelay = 3600; net.prefs = board([W('w-c', 'chart', 0, 0, 14, 20), W('w-r', RESULTS, 14, 0, 10, 20)]) }
+  test('says it is loading until they come, and never lists every stock in between', async () => {
+    const asked = [], scan = net.scan
+    net.scan = body => { asked.push(JSON.stringify(body.filters)); return scan(body) }
+    bare(); open()
+    await waitFor(() => expect(widget('w-r')).toHaveTextContent('Loading screen'), { timeout: 3000 })
+    await settle(3200)
+    expect([asked, widget('w-r').textContent.includes('Loading screen')]).toEqual([[], true])
+    await waitFor(() => expect(widget('w-r')).toHaveTextContent('NVDA'), { timeout: 4000 })
+    expect(asked).not.toContain('[]')
+  }, 12000)
+  // Much later (12 s) it stops waiting. That wait is shortened here; everything else runs at its own pace.
+  let quick = null
+  afterEach(() => { quick?.mockRestore(); quick = null })
   const late = async () => {
-    net.savedDelay = 3600
-    net.prefs = board([W('w-c', 'chart', 0, 0, 14, 20), W('w-r', RESULTS, 14, 0, 10, 20)])
-    open()
+    const plain = globalThis.setTimeout
+    quick = vi.spyOn(globalThis, 'setTimeout').mockImplementation((fn, ms, ...more) => plain(fn, ms === 12000 ? 3000 : ms, ...more))
+    bare(); open()
     await waitFor(() => expect(widget('w-r')).toHaveTextContent('IBM'), { timeout: 3500 }) // every stock, rather than nothing
   }
   test('opens on its screen when they come', async () => {
@@ -696,6 +733,86 @@ describe('where a widget sits', () => {
     await rowOf('w-r', 'NVDA')
     expect(screen.queryByRole('button', { name: /Move or resize/ })).toBeNull()
   })
+})
+
+test('a place shown for a new widget goes when the boxes it was made for change', async () => {
+  net.prefs = board([W('w-c', 'chart', 0, 0, 14, 20), W('w-r', RESULTS, 14, 0, 10, 20, 'A', keep(ONE))])
+  open()
+  await rowOf('w-r', 'NVDA')
+  const add = async () => { fireEvent.click(document.querySelector('[data-guide="screener.addWidget"]')); fireEvent.click(document.querySelector('[data-add-widget="screenWhy"]')) }
+  await add()
+  const place = () => screen.queryByRole('button', { name: /^Place/ })
+  await waitFor(() => expect(place()).not.toBeNull())
+  fireEvent.click(inWidget('w-r').getByRole('button', { name: /^(Close|Remove)/ }))
+  await waitFor(() => expect(widget('w-r')).toBeNull())
+  expect(place()).toBeNull()
+})
+
+describe('with a widget in a window of its own', () => {
+  const real = window.open
+  let shut, child
+  beforeEach(() => {
+    shut = vi.fn(); child = document.implementation.createHTMLDocument('')
+    window.open = vi.fn(() => ({ document: child, closed: false, close: shut, focus: () => {}, addEventListener: () => {}, removeEventListener: () => {},
+      getComputedStyle: () => ({ getPropertyValue: () => '' }), matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }), ResizeObserver: undefined, innerWidth: 900, innerHeight: 700, requestAnimationFrame: f => setTimeout(f, 0), cancelAnimationFrame: () => {} }))
+  })
+  afterEach(() => { window.open = real })
+  const popOut = async id => { fireEvent.click(inWidget(id).getByRole('button', { name: /own window|pop/i })); await waitFor(() => expect(widget(id)).toBeNull()) }
+
+  test('the others can still be resized, and it keeps its place', async () => {
+    net.prefs = board([W('w-c', 'chart', 0, 0, 14, 10), W('w-r', RESULTS, 14, 0, 10, 10, 'A', keep(ONE)), W('w-y', WHY, 14, 10, 10, 10)])
+    open()
+    await rowOf('w-r', 'NVDA')
+    await popOut('w-y')
+    fireEvent.keyDown(inWidget('w-c').getByRole('button', { name: 'Move or resize Chart' }), { key: 'ArrowDown', shiftKey: true })
+    expect(screen.getByTestId('board-said')).toHaveTextContent('Chart is taller.')
+    const kept = await saved(l => l.find(w => w.id === 'w-c').h === 11)
+    expect(kept.map(w => [w.id, w.x, w.y, w.w, w.h])).toEqual([['w-c', 0, 0, 14, 11], ['w-r', 14, 0, 10, 10], ['w-y', 14, 10, 10, 10]])
+  })
+  test('the window stays open while the scan builder is', async () => {
+    net.prefs = board(SIDE)
+    open()
+    await rowOf('w-r', 'NVDA')
+    await popOut('w-y')
+    fireEvent.click(document.querySelector('[data-guide="screener.tools"]'))
+    fireEvent.click(screen.getByText('Scan builder'))
+    expect(await screen.findByTestId('scan-builder')).toBeInTheDocument()
+    expect(widget('w-r')).toBeNull()
+    await settle(50)
+    expect([shut.mock.calls.length, window.open.mock.calls.length, child.body.textContent.includes('NVDA Inc')]).toEqual([0, 1, true])
+  })
+  test('a board whose every widget is in one says so, and not that it is empty', async () => {
+    net.prefs = board([W('w-r', RESULTS, 0, 0, 10, 10, 'A', keep(ONE))])
+    open()
+    await rowOf('w-r', 'NVDA')
+    await popOut('w-r')
+    expect(screen.getByTestId('all-away')).toHaveTextContent('The widget here is in a window of its own')
+    expect(screen.queryByTestId('empty-board')).toBeNull()
+  })
+})
+
+test('a link to a saved screen that is gone says so', async () => {
+  net.prefs = board(SIDE)
+  window.history.replaceState(null, '', '/screener?savedScreen=404')
+  open({}, {})
+  await rowOf('w-r', 'NVDA')
+  expect(await screen.findByText('That saved screen could not be opened. It may have been deleted.')).toBeInTheDocument()
+})
+
+test('a widget with every tab it can have is not offered another', async () => {
+  const tabs = n => Array.from({ length: n }, (_, i) => ({ id: `t-${i}`, type: SCREENS, color: 'A' }))
+  const at = n => board([{ ...W('w-c', 'chart', 0, 0, 14, 20), wtabs: tabs(n), activeWtab: 0 }, W('w-r', RESULTS, 14, 0, 10, 20, 'A', keep(ONE))])
+  const more = () => inWidget('w-c').queryByRole('button', { name: /Add (a )?tab/i })
+  net.prefs = at(11)
+  const { unmount } = open()
+  await rowOf('w-r', 'NVDA')
+  expect(more()).not.toBeNull()
+  unmount(); __resetRevisionStateForTests(); net.prefs = at(12)
+  open()
+  await rowOf('w-r', 'NVDA')
+  expect(more()).toBeNull()
+  fireEvent.click(inWidget('w-r').getByRole('button', { name: 'Results settings' }))
+  expect(within(await screen.findByRole('region', { name: 'Place' })).queryByRole('button', { name: /Put in a tab of/ })).toBeNull()
 })
 
 describe('widgets that were in windows of their own when the page was reloaded', () => {

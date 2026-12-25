@@ -43,6 +43,11 @@ def ticker_logo(sym: str, name: str = None, alt: str = None):
     005930.KS) are optional resolution hints for non-US tickers that have no logo
     under their bare symbol — passed by the Model Book for foreign stocks."""
     path = tl.get_logo_path(sym)
+    if path and tl.coin_logo_stale(sym):
+        # a coin's picture from a ticker source may be another coin's: replaced now, and never cached for a year meanwhile
+        if tl.coin_logo_tried(sym):
+            return FileResponse(path, media_type="image/png", headers=_MISS_HEADERS)
+        path = None
     if path:
         return FileResponse(path, media_type="image/png", headers=_HIT_HEADERS)
     tl.schedule_resolve(sym, name=name, alt=alt)

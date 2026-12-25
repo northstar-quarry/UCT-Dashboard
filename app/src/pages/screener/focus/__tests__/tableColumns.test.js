@@ -68,7 +68,7 @@ test('a width of its own is kept; the rest share the room and grow with the text
 describe('what the chooser offers', () => {
   test('every column once, under the filters\' own groups; what the server keeps off the list only when it is shown', () => {
     const plain = columnGroups(meta).map(g => [g.label, g.columns.map(c => c.label)])
-    expect(plain).toEqual([['Descriptive', ['Sector', 'Price']], ['Technical', ['RS Rank', 'Above 50 SMA', 'Base Structure']], ['More', ['Company', COLUMN_DEFS.prev_day_high.label]]])
+    expect(plain).toEqual([['Descriptive', ['Sector', 'Price']], ['Technical', ['RS Rank', 'Above 50-day avg', 'Base Structure']], ['More', ['Company', COLUMN_DEFS.prev_day_high.label]]])
     expect(columnGroups(meta, ['adr_pct'])[1].columns.map(c => c.key)).toContain('adr_pct')
   })
   test('a column shown now is in the list even when nothing else names it', () => {

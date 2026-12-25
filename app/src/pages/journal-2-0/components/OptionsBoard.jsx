@@ -71,7 +71,7 @@ function OptionCard({ card }) {
       <div className={styles.cardRight}>
         <div className={styles.mark}>{card.mark == null ? '—' : /* privacy: price */ money(card.mark)}</div>
         <div data-private className={`${styles.ret} ${tone}`}>
-          {card.totalReturnDollar == null ? 'broker mark pending' : (
+          {card.totalReturnDollar == null ? 'Broker mark pending' : (
             <>
               <span data-private>{moneySigned(card.totalReturnDollar)}</span>
               {card.totalReturnPct != null && (

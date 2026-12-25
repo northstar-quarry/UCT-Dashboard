@@ -25,8 +25,9 @@ import { isRatioSymbol } from './ratioSymbol'
 export const PAIR_CANDIDATES = Object.freeze(['BTCUSD'])
 /** A symbol that may be a pair: letters and digits, then USD (the shape of FMP's list). */
 export const PAIR_SHAPE = /^[A-Z0-9]{1,20}USD$/
-/** Reads as a currency pair by its shape alone (BTCUSD), for a ratio's leg: no lookup. */
-export const isPairShaped = (s) => s.length > 5 && PAIR_SHAPE.test(s)
+/** Reads as a currency pair by its shape alone (BTCUSD): no lookup. Two letters of coin or more (2026-12-24: OPUSD, ZKUSD and
+ *  IDUSD were judged stocks); no listed ticker is five letters ending in USD. One letter (WUSD) is a ticker's shape. */
+export const isPairShaped = (s) => s.length > 4 && PAIR_SHAPE.test(s)
 /** Every leg trades around the clock (BTCUSD/ETHUSD): the ratio has no session either. */
 export const ratioRoundTheClock = (ratio) => ratio.legs.every(isPairShaped)
 export const PAIRS_URL = '/api/crypto/pairs'
@@ -97,10 +98,13 @@ export function useCryptoQuote(sym, on = true) {
     keepPreviousData: true,
     revalidateOnFocus: false,
   })
+  // ⛔ (2026-12-24, found on the /charts header) NEVER ANOTHER COIN'S QUOTE. `keepPreviousData` keeps the last price on screen
+  // between two reads of one coin, and across a switch it handed the coin just left: PEPEUSD read BTCUSD's "+1546.49".
+  const own = r.data && typeof r.data === 'object' && (!r.data.symbol || r.data.symbol === pairCandidate(sym)) ? r.data : null
   return {
-    quote: r.data && typeof r.data === 'object' ? r.data : null,
+    quote: own,
     error: r.error || null,
-    loading: !r.data && !r.error,
+    loading: !own && !r.error,
     retry: () => r.mutate(),
   }
 }
@@ -158,6 +162,15 @@ export function pairQuoteView(quote) {
     stale: state === 'stale' || state === 'failed',
     failed: state === 'failed',
   }
+}
+
+/** Pure: a pair's day change for a chart header, `{ abs, pct, up, digits }` in the price's own decimals, or null when
+ *  the quote lacks a price or a change. The dollars are measured from the close the percent is (`prev_close`). */
+export function pairDayGain(quote) {
+  const price = fin(quote?.price), pct = fin(quote?.change_pct)
+  if (price == null || price <= 0 || pct == null || pct <= -100) return null
+  const prev = fin(quote.prev_close)
+  return { abs: prev != null && prev > 0 ? price - prev : price - price / (1 + pct / 100), pct, up: pct >= 0, digits: priceDecimalsFor(price) }
 }
 
 /** The provenance words every pair surface carries: the source and FMP's time for the price. */

@@ -387,6 +387,10 @@ def _rth_rows_of(v) -> int:
     return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 0
 
 
+class _TierHandedBack(Exception):
+    """The tier answered 501: this symbol is web's to serve (`bars_api_main.PAIR_HANDOFF_STATUS`)."""
+
+
 async def _proxy_bars_to_tier(ticker, tf, bars, since, to, warm, origin, session="", rth_rows=0):
     """Forward a /api/bars request to the dedicated bars-serving tier and return its
     response VERBATIM — body + status + the exact Cache-Control/Pragma/Server-Timing
@@ -417,6 +421,11 @@ async def _proxy_bars_to_tier(ticker, tf, bars, since, to, warm, origin, session
     # to deploy in either order.
     if r.status_code in (401, 403):
         raise RuntimeError(f"bars tier refused the service token ({r.status_code})")
+    # ⚰️ (2026-12-24) The tier's "web serves this" was handed on as the answer. A stock shaped like a pair (FUSD, an ETF)
+    # is not a pair HERE, so web proxied it, and a read that did not come through the edge (which asks web itself) got
+    # 501 and no bars, for good.
+    if r.status_code == 501:
+        raise _TierHandedBack(ticker)
     resp = _Response(content=r.content, status_code=r.status_code,
                      media_type=r.headers.get("content-type", "application/json"))
     # retry-after / x-bars-shed: a deliberate tier shed must reach the browser intact.
@@ -1252,7 +1261,7 @@ async def _coin_on_follower(request, _access, ticker, tf, bars, since, to):
     from api.services import crypto_mirror, web_follower_proxy
 
     def _answer():
-        if not crypto_mirror.bars_ok(ticker, tf, to):
+        if not crypto_mirror.bars_ok(ticker, tf, to, bars):
             return web_follower_proxy.hand_off_response()
         return _crypto.pair_bars_response(ticker, tf, bars, since, to)
     if not _crypto.serves(ticker, _access):
@@ -1354,6 +1363,8 @@ async def get_bars(
             _extra = (session,) if session else ()
             return await _proxy_bars_to_tier(ticker, tf, bars, since, to, warm, origin, *_extra,
                                              **({"rth_rows": rth_rows} if _rth_rows_of(rth_rows) else {}))
+        except _TierHandedBack:
+            pass                      # the tier is up and this symbol is ours: the local serve below, never its 503
         except Exception:
             # tier unreachable/slow/error → fall through to local serve (today's path), EXCEPT an intraday
             # read whose local tail is cold-stale: see `_tier_down_cold_tail`.

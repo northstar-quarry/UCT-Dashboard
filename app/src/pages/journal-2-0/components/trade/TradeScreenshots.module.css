@@ -32,8 +32,8 @@
 }
 
 .emptyZone:hover {
-  border-color: var(--ut-gold, #dcbb5e);
-  background: var(--ut-gold-dim, #dcbb5e15);
+  border-color: var(--border-accent);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
 }
 
 .emptyIcon { opacity: 0.9; margin-bottom: 2px; }
@@ -128,8 +128,8 @@
 }
 
 .addTile:hover {
-  border-color: var(--ut-gold, #dcbb5e);
-  background: var(--ut-gold-dim, #dcbb5e15);
+  border-color: var(--border-accent);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
 }
 
 /* ── Status / error ─────────────────────────────────────────────────── */
@@ -182,7 +182,7 @@
 }
 
 .lightboxClose:hover {
-  border-color: var(--ut-gold, #dcbb5e);
+  border-color: var(--border-accent);
 }
 
 @media (max-width: 640px) {

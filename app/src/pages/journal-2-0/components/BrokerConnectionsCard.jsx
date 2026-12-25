@@ -9,7 +9,7 @@ import ConfirmModal from './ConfirmModal'
 import { PurchaseSurface, canSellOnWeb } from '../../../lib/billingMode'
 
 /**
- * Brokerage Connections (SnapTrade) — Settings panel.
+ * Brokerage connections (SnapTrade) — Settings panel.
  *
  * Flow: consent → SnapTrade Connection Portal (full redirect) → return to
  * /settings?broker=connected → refresh accounts. Premium-gated; status is
@@ -228,20 +228,20 @@ export default function BrokerConnectionsCard() {
   // ── Render states ──────────────────────────────────────────────────────────
 
   if (loading) {
-    return <TileCard icon="link" title="Brokerage Connections"><div className={styles.muted}>Loading…</div></TileCard>
+    return <TileCard icon="link" title="Brokerage connections"><div className={styles.muted}>Loading…</div></TileCard>
   }
 
   // in the phone apps a locked feature is not drawn (App Store 3.1.1 / 3.1.3(b), owner decision 2026-12-22)
   if (!isPaid && !canSellOnWeb()) return null
   if (!isPaid) {
     return (
-      <TileCard icon="link" title="Brokerage Connections">
+      <TileCard icon="link" title="Brokerage connections">
         <div className={styles.section}>
           <p className={styles.lead}>
             Connect your brokerage and your trades, positions, and balances sync
             into Journal 2.0 automatically — no manual entry.
           </p>
-          <p className={styles.muted}>Brokerage Sync is a premium feature.</p>
+          <p className={styles.muted}>Brokerage sync is a premium feature.</p>
           <PurchaseSurface>
             <button className="btn btn-primary" onClick={() => startCheckout?.()}>
               Upgrade to connect
@@ -254,7 +254,7 @@ export default function BrokerConnectionsCard() {
 
   if (status && status.snaptradeConfigured === false) {
     return (
-      <TileCard icon="link" title="Brokerage Connections">
+      <TileCard icon="link" title="Brokerage connections">
         <div className={styles.section}>
           <p className={styles.muted}>
             Brokerage sync isn’t available on this server yet. Check back soon.
@@ -268,7 +268,7 @@ export default function BrokerConnectionsCard() {
   const connected = !!status?.connected
 
   return (
-    <TileCard icon="link" title="Brokerage Connections">
+    <TileCard icon="link" title="Brokerage connections">
       <div className={styles.section}>
         {warming && <BrokerImportingBanner broker={warmingBroker} />}
         {error && <div className={styles.error}>{error}</div>}

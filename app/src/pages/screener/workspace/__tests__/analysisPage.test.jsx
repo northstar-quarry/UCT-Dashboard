@@ -253,6 +253,13 @@ describe('what the widgets show', () => {
     fireEvent.keyDown(plot, { key: 'ArrowRight' })
     fireEvent.keyDown(plot, { key: 'ArrowRight' })
     expect(within(plot).getByRole('status')).toHaveTextContent(/^LLY, .*RS rank 91/)
+    // A Watchlist on the board listens on the window, and would go down its own list with the same key.
+    const heard = vi.fn(); window.addEventListener('keydown', heard)
+    fireEvent.keyDown(plot, { key: 'ArrowDown' }); fireEvent.keyDown(plot, { key: 'ArrowUp' })
+    expect(heard).not.toHaveBeenCalled()
+    fireEvent.keyDown(plot, { key: 'x' })
+    window.removeEventListener('keydown', heard)
+    expect(heard).toHaveBeenCalledTimes(1)
     fireEvent.keyDown(plot, { key: 'Enter' })
     expect(sym()).toBe('LLY')
   })

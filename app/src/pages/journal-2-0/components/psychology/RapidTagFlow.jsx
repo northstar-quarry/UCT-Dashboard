@@ -29,7 +29,7 @@ import TagSuggestions from '../trade/TagSuggestions'
 import useJ2Settings from '../../hooks/useJ2Settings'
 import useTagSuggestions from '../../hooks/useTagSuggestions'
 import { useFeatureFlag } from '../../featureFlags'
-import { moneySigned, dateShort } from '../../../../lib/journal-2-0'
+import { moneySigned, dateWord } from '../../../../lib/journal-2-0'
 import styles from './RapidTagFlow.module.css'
 
 // Standard firm taxonomy — the fallback when a user's per-account list is empty.
@@ -210,7 +210,7 @@ export default function RapidTagFlow({ open, onClose, onComplete }) {
             <span data-private className={`${styles.pnl} ${pnlClass}`}>{moneySigned(pnl)}</span>
           )}
           {current.exitDate && (
-            <span className={styles.exitDate}>exit {dateShort(current.exitDate)}</span>
+            <span className={styles.exitDate}>exit {dateWord(current.exitDate)}</span>
           )}
         </div>
 
