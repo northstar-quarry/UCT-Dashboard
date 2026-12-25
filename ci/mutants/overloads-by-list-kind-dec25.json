@@ -1,0 +1,150 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Engine 154: functions and methods of one name told apart by what a list holds, a `var` that is a literal, a library's fixed values: one mutant a rule.",
+  "mutants": [
+    {
+      "id": "OK-1",
+      "mutant": "a list has no kind of its own",
+      "file": "app/src/components/chart/engine/ast/pineOverloads.js",
+      "from": "  if (head.some((t) => isP(t, '['))) return `list ${kindOfWord(type.value)}`\n",
+      "to": "  if (head.some((t) => isP(t, '['))) return null\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/overloadsByListKind.test.js",
+      "expectRed": "hist-check-610"
+    },
+    {
+      "id": "OK-2",
+      "mutant": "a helper with no type written is read once for every call",
+      "file": "app/src/components/chart/engine/ast/pineOverloads.js",
+      "from": "      if (list.length === 1 && free && call) {\n",
+      "to": "      if (false) {\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/overloadsByListKind.test.js",
+      "expectRed": "hist-check-611"
+    },
+    {
+      "id": "OK-3",
+      "mutant": "a loop gives its item no kind",
+      "file": "app/src/components/chart/engine/ast/pineOverloads.js",
+      "from": "isList(list) && list !== 'list null' ? list.slice(5) : null)",
+      "to": "null)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/overloadsByListKind.test.js",
+      "expectRed": "a loop's item"
+    },
+    {
+      "id": "OK-4",
+      "mutant": "a record's fields have no kind",
+      "file": "app/src/components/chart/engine/ast/pineOverloads.js",
+      "from": "known.fields.get(held) || new Map()",
+      "to": "new Map()",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/overloadsByListKind.test.js",
+      "expectRed": "what a record's field holds"
+    },
+    {
+      "id": "OK-5",
+      "mutant": "a helper that hands back a list is one function",
+      "file": "app/src/components/chart/engine/ast/pineOverloads.js",
+      "from": "|| (many.size && /^(list|matrix|map) /.test(answerOf(d, kinds)))",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/overloadsByListKind.test.js",
+      "expectRed": "one row of two grids"
+    },
+    {
+      "id": "OK-6",
+      "mutant": "a whole number and a decimal take the same method",
+      "file": "app/src/components/chart/engine/ast/pineOverloads.js",
+      "from": "    else if (word === 'int' && whole.get(name)",
+      "to": "    else if (false && whole.get(name)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/overloadsByListKind.test.js",
+      "expectRed": "hist-check-614"
+    },
+    {
+      "id": "OK-7",
+      "mutant": "a list's own member hides behind the script's",
+      "file": "app/src/components/chart/engine/ast/pineOverloads.js",
+      "from": "      else if (whole.get(name).some((d) => goesInto(given, d.takes))) put",
+      "to": "      else put",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/overloadsByListKind.test.js",
+      "expectRed": "named as a list's member is"
+    },
+    {
+      "id": "OK-8",
+      "mutant": "a number of arguments says nothing beside a built-in",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "ownMethodsBesideBuiltins(withoutFixedVars(stmts), listMemberTakes)",
+      "to": "withoutFixedVars(stmts)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/overloadsByListKind.test.js",
+      "expectRed": "hist-check-614"
+    },
+    {
+      "id": "OK-9",
+      "mutant": "a `var` that is a literal is kept from bar to bar",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "withoutFixedVars(stmts)",
+      "to": "stmts",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/overloadsByListKind.test.js",
+      "expectRed": "is that literal"
+    },
+    {
+      "id": "OK-10",
+      "mutant": "one written again is taken for its first value",
+      "file": "app/src/components/chart/engine/ast/pineFixedVars.js",
+      "from": "!written.has(h[eq - 1].value) && ",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/overloadsByListKind.test.js",
+      "expectRed": "not where a later line writes it"
+    },
+    {
+      "id": "OK-11",
+      "mutant": "a live list goes to the column lane",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (node.type === 'name' && !atObjectDoor && objectAllName(node)) return true\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/overloadsByListKind.test.js",
+      "expectRed": "hist-check-615"
+    },
+    {
+      "id": "OK-12",
+      "mutant": "by count within one word is refused",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": " || (!atObjectDoor && oneNumberWord(name, sig))",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/overloadsByListKind.test.js",
+      "expectRed": "hist-check-614"
+    },
+    {
+      "id": "OK-13",
+      "mutant": "the page lane forgets a definition it could not read",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "          if (nameTok) definedFunctions.add(nameTok.value)\n          throw",
+      "to": "          throw",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/overloadsByListKind.test.js",
+      "expectRed": "whichever is written first"
+    },
+    {
+      "id": "OK-14",
+      "mutant": "the names given are shown to the member",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "asWritten(built.refusal.message) !== built.refusal.message",
+      "to": "false",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/overloadsByListKind.test.js",
+      "expectRed": "by the name the script wrote"
+    },
+    {
+      "id": "OK-15",
+      "mutant": "every kept value of a library is refused",
+      "file": "app/src/components/chart/engine/ast/pineLibraries.js",
+      "from": "d.state && !fixedKept(d, unit.defs)",
+      "to": "d.state",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pineLibraries.test.js",
+      "expectRed": "one value for the whole run"
+    },
+    {
+      "id": "OK-16",
+      "mutant": "one the library writes again is read as fixed",
+      "file": "app/src/components/chart/engine/ast/pineLibraries.js",
+      "from": "  return !written && d.h",
+      "to": "  return d.h",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pineLibraries.test.js",
+      "expectRed": "one value for the whole run"
+    }
+  ]
+}

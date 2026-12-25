@@ -73,14 +73,9 @@ describe('ta.vwap(hlc3) is the zero-argument vwap — vendor-pinned', () => {
     }
   })
 
-  it('a computed source still refuses, by name, and says which spelling works', () => {
-    for (const src of [`${V6}plot(ta.vwap(ta.sma(close, 5)))`, `${V4}plot(vwap(close * 2))`]) {
-      const t = tr(src)
-      expect(t.ok, src).toBe(false)
-      expect(t.refusal.guard, src).toBe('pine:arity')
-      expect(t.refusal.message, src).toMatch(/was given a source/)
-      expect(t.refusal.message, src).toMatch(/ta\.vwap\(close\)/)
-    }
+  // ⭐ ENGINE 154 — a computed source is served (`hist-check-603`, 694 bars: an `na` term blanks the sum until the next session)
+  it('a computed source is the session VWAP of that value', () => {
+    for (const src of [`${V6}plot(ta.vwap(ta.sma(close, 5)))`, `${V4}plot(vwap(close * 2))`]) expect(tr(src).ok, src).toBe(true)
   })
 
   // ⭐⭐ e95 unit 2 (2026-11-22) — THIS CONTROL FLIPS BY DESIGN. It held the two-argument form to the arity refusal

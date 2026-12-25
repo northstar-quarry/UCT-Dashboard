@@ -191,6 +191,26 @@ function classify(stmt) {
 
 const tokensOf = (stmt) => [...stmt.header, ...stmt.body]
 
+const FIXED_WORDS = /^(true|false|and|or|not|int|float|str\.(tostring|upper|lower)|color\.\w+|syminfo\.\w+|timeframe\.(period|main_period|multiplier|is\w+|in_seconds|from_seconds)|math\.(abs|max|min|round|floor|ceil|pow|sqrt|log|log10|exp|sign|pi|e|phi))$/
+const FIXED_MARKS = new Set(['+', '-', '*', '/', '%', '(', ')', ',', '?', ':', '==', '!=', '<', '>', '<=', '>='])
+/** ⭐⭐ ENGINE 154 — IS A `var` OF A LIBRARY'S TOP LEVEL ONE VALUE FOR THE WHOLE RUN? `var int MS_IN_MIN = 60 * 1000`, `var simple int one_bar =
+ *  timeframe.in_seconds()`: written of numbers, texts, colours, facts of the chart and other such values, and no line of the library writes
+ *  it again. It is then the line without its `var`: worked out on the first bar or on each, it is the same. */
+function fixedKept(d, defs, on = new Set()) {
+  if (d.kind !== 'value' || on.has(d.name) || (d.stmt.sub && d.stmt.sub.length) || (d.stmt.body && d.stmt.body.length)) return false
+  if (d.state && d.h[0].value !== 'var') return false
+  const next = new Set([...on, d.name])
+  const written = defs.some((x) => tokensOf(x.stmt).some((t, i, all) => isWord(t, d.name) && all[i + 1] && all[i + 1].kind === 'punct'
+    && /^([-+*/%]|:)=$/.test(all[i + 1].value)))
+  return !written && d.h.slice(topFindEq(d.h) + 1).every((t) => {
+    if (t.kind === 'punct') return FIXED_MARKS.has(t.value)
+    if (t.kind !== 'ident') return true
+    if (FIXED_WORDS.test(String(t.value))) return true
+    const other = defs.filter((x) => x.name === t.value)
+    return other.length === 1 && fixedKept(other[0], defs, next)
+  })
+}
+
 /** The names a definition DECLARES for itself — parameters, locals, loop
  *  variables, tuple targets — each with the position (in `tokensOf(stmt)`) of its
  *  first declaration and that token. Pine scoping, read positionally: a reference
@@ -480,7 +500,7 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
       if (d.kind === 'fn' && unit.keep.has(d)) fns.add(d.name)
     }
     for (const [name, d] of values) {
-      if (d.state) throw new LinkRefusal(`the library \`${unit.imp.path}\` keeps \`${name}\` across bars at its top level, and its exports read it`)
+      if (d.state && !fixedKept(d, unit.defs)) throw new LinkRefusal(`the library \`${unit.imp.path}\` keeps \`${name}\` across bars at its top level, and its exports read it`)
     }
     // a kept value reassigned by the library's own top-level code
     for (const d of unit.defs) {
@@ -519,7 +539,7 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
       let depth = 0
       for (let i = 0; i < stmtToks.length; i += 1) {
         const t = stmtToks[i]
-        if (t === skip) continue
+        if (t === skip || (d.kind === 'value' && d.state && t === d.h[0])) continue
         if (isPunct(t, '(') || isPunct(t, '[')) depth += 1
         else if (isPunct(t, ')') || isPunct(t, ']')) depth = Math.max(0, depth - 1)
         // ⭐⭐ the version island: a token of a library in another Pine version carries that version (`versionAt`)

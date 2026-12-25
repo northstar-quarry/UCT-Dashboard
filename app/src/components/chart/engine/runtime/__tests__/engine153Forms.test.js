@@ -53,7 +53,8 @@ describe('two functions of one name are told apart by what a call hands them', (
       out('close > open ? 6 : 7')],
   ])
   it('a call no definition settles leaves the refusal standing', () => {
-    const r = buildRuntimeIr(`${V6}\ng(x) =>\n    x + 1\nk(float x) => x\nk(bool x) => x ? 1.0 : 2.0\nh(y) => k(y)\n${out('h(close) + g(close)')}`, {})
+    // (a helper handed a value of a known kind is settled since engine 154: `hist-check-611`)
+    const r = buildRuntimeIr(`${V6}\ng(x) =>\n    x + 1\nk(float x) => x\nk(bool x) => x ? 1.0 : 2.0\n[a, b] = ta.supertrend(3, 10)\nh(y) => k(y)\n${out('h(a) + g(close)')}`, {})
     expect(r.ok).toBe(false)
     expect(String(r.refusal ? r.refusal.message : r.message || JSON.stringify(r))).toMatch(/defined twice/)
   })

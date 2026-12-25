@@ -108,10 +108,23 @@ export method mean(array<Row> rows) =>
     s / rows.size()
 export rows(float a, float b) => array.from(Row.new(a), Row.new(b))
 `
+// `var` values of the library's top level that nothing writes again
+const LIB_FIXED = `//@version=5
+library("fixed")
+var int MINUTE = 60 * 2
+var int HOUR = MINUTE * 3
+var simple int BAR = timeframe.in_seconds()
+var color TONE = #ff0000
+export span(float x) => x + HOUR + BAR
+export tone() => color.new(TONE, 40)
+`
 const LIBS = fixtureLibraries({
   'tester/lists/1': { path: 'tester/lists/1', source: LIB_LISTS, licence: 'MPL-2.0', attribution: 'lists (test fixture)' },
   'tester/fixturelib/1': { path: 'tester/fixturelib/1', source: LIB_V1, licence: 'MPL-2.0', attribution: 'fixturelib v1 (test fixture)' },
   'tester/fixturelib/2': { path: 'tester/fixturelib/2', source: LIB_V2, licence: 'MPL-2.0', attribution: 'fixturelib v2 (test fixture)' },
+  'tester/fixed/1': { path: 'tester/fixed/1', source: LIB_FIXED, licence: 'MPL-2.0', attribution: 'fixed (test fixture)' },
+  'tester/kept/1': { path: 'tester/kept/1', source: LIB_FIXED.replace('fixed', 'kept').replace('var color TONE', 'if close > open\n    HOUR += 1\nvar color TONE'), licence: 'MPL-2.0', attribution: 'kept (test fixture)' },
+  'tester/first/1': { path: 'tester/first/1', source: LIB_FIXED.replace('fixed', 'first').replace('MINUTE = 60 * 2', 'MINUTE = int(close)'), licence: 'MPL-2.0', attribution: 'first (test fixture)' },
   'tester/outer/1': { path: 'tester/outer/1', source: LIB_OUTER, licence: 'MPL-2.0', attribution: 'outer (test fixture)' },
   'tester/modern/1': { path: 'tester/modern/1', source: LIB_V6, licence: 'MPL-2.0', attribution: 'modern (test fixture)' },
   'tester/shadow/1': { path: 'tester/shadow/1', source: LIB_SHADOW, licence: 'MPL-2.0', attribution: 'shadow (test fixture)' },
@@ -282,6 +295,18 @@ rows(float a, float b) => array.from(Row.new(a), Row.new(b))
 ${body('')}`)
     expect(pasted.b.ok, pasted.b.refusal && pasted.b.refusal.message).toBe(true)
     expectSameColumns(runtimeRun(`${HEAD}import tester/lists/1 as l\n${body('l.')}`), pasted)
+  })
+
+  it('a library\'s `var` that is one value for the whole run (engine 154)', () => {
+    const pasted = `${HEAD}plot(close + 360 + 86400)\n`
+    expectSameColumns(hostRun(`${HEAD}import tester/fixed/1 as f\nplot(f.span(close))\n`), hostRun(pasted))
+    expectSameColumns(runtimeRun(`${HEAD}import tester/fixed/1 as f\nplot(f.span(close))\n`), runtimeRun(pasted))
+    // ⛔ one the library writes again, and one that begins as a bar's own value, are kept across bars: refused by name
+    for (const [lib, name] of [['kept', 'HOUR'], ['first', 'MINUTE']]) {
+      const r = translatePine(`${HEAD}import tester/${lib}/1 as f\nplot(f.span(close))\n`, { libraries: LIBS, mode: 'host' })
+      expect(r.ok).toBe(false)
+      expect(JSON.stringify(r.refusal)).toMatch(new RegExp(`${name}\\\\?\` (across bars )?at its top level`.replace(' (across bars )?', '( across bars)? ')))
+    }
   })
 
   it('a library that imports another library', () => {
