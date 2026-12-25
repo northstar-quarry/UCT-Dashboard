@@ -1,12 +1,12 @@
 {
  "populations": {
   "capture": {
-   "scripts": 1629,
-   "admitted": 1457,
-   "runtimeLane": 779,
-   "hostLane": 468,
-   "refused": 210,
-   "coreOnly": 92
+   "scripts": 1638,
+   "admitted": 1466,
+   "runtimeLane": 787,
+   "hostLane": 471,
+   "refused": 208,
+   "coreOnly": 94
   },
   "committed": {
    "scripts": 266,
@@ -27,14 +27,14 @@
   "builtin": {
    "scripts": 142,
    "admitted": 139,
-   "runtimeLane": 41,
+   "runtimeLane": 42,
    "hostLane": 78,
-   "refused": 20,
+   "refused": 19,
    "coreOnly": 30
   }
  },
  "populationSizes": {
-  "capture": 1629,
+  "capture": 1638,
   "committed": 266,
   "reference": 271,
   "builtin": 142
@@ -20097,7 +20097,7 @@
   },
   {
    "capture": "opt-currency-usd-rddt-1d-2026-12-10",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -20285,7 +20285,7 @@
   },
   {
    "capture": "s1b-v4-margin-g6-rddt-1d-2026-12-10",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -23365,6 +23365,107 @@
    "caps": [
     "core"
    ]
+  },
+  {
+   "capture": "hist-check-550-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "realtime-state",
+    "reassign",
+    "ternary",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-551-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "core",
+    "ternary",
+    "typed-array"
+   ]
+  },
+  {
+   "capture": "hist-check-554-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "core",
+    "generics",
+    "method-call",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-555-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "core",
+    "fn-single",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-556-rddt-1d-2026-12-24",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core",
+    "max_bars_back"
+   ]
+  },
+  {
+   "capture": "hist-check-558-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-559-rddt-1d-2026-12-24",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "reassign",
+    "ternary",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-560-rddt-1d-2026-12-24",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core"
+   ]
+  },
+  {
+   "capture": "hist-check-561-rddt-1d-2026-12-24",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core"
+   ]
   }
  ],
  "admittedUngraded": [
@@ -23806,7 +23907,7 @@
    "key": "committed:open-interest-profile-fixed-range-by-leviathan__875691ab51",
    "lane": null,
    "guard": "pine:input-kind",
-   "declined": "pine:builtin",
+   "declined": "runtime:object-op",
    "caps": [
     "collections:array",
     "core",
@@ -24303,7 +24404,7 @@
    "key": "reference:angled-volume-profile-feeblev3__Z9Gy9K2ptd",
    "lane": null,
    "guard": "pine:window",
-   "declined": "runtime:history-dynamic-offset",
+   "declined": "runtime:request",
    "caps": [
     "conditional-ta",
     "core",
@@ -26527,7 +26628,7 @@
    "key": "reference:mtf-order-block-finder__ce13bf1b46",
    "lane": null,
    "guard": "pine:reassign",
-   "declined": "runtime:request",
+   "declined": "runtime:history-dynamic-offset",
    "caps": [
     "collections:array",
     "compound-assign",
@@ -30343,9 +30444,9 @@
   },
   {
    "key": "builtin:visible-average-price__Visible1Aver",
-   "lane": null,
-   "guard": "pine:collection",
-   "declined": "pine:builtin",
+   "lane": "runtime",
+   "guard": null,
+   "declined": null,
    "caps": [
     "collections:array",
     "core",
