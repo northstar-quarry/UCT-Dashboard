@@ -340,8 +340,29 @@ def is_enabled() -> bool:
 
 
 # ── the connection ───────────────────────────────────────────────────────────
+#: (review-6508 R3-1) ``_SCHEMA`` runs ONCE per process per database file, not on every connect. Every
+#: ``CREATE … IF NOT EXISTS`` whose object is missing takes the write lock, so a schema step that builds something
+#: (an index over a 274 MB table, at the first connect after a deploy) made every overlapping connect wait on the 2 s
+#: busy timeout and FAIL ("database is locked"): board saves 500, boot reads lost their revision. Now the lifespan
+#: builds it before the pod serves (``ensure_schema``); a process that never ran that (a follower, a worker, a test)
+#: runs it once on its first connect, waiting up to ``SCHEMA_BUSY_MS`` instead of failing. Keyed on the file's
+#: identity (path, device, inode), so a test that points ``_DB_PATH`` elsewhere, or a file replaced under the same
+#: path, is schema'd again.
+SCHEMA_BUSY_MS = 30000
+_schema_done: set = set()
+_schema_lock = threading.Lock()
+
+
+def _schema_key(path: str):
+    try:
+        st = os.stat(path)
+        return (os.path.abspath(path), st.st_dev, st.st_ino)
+    except OSError:
+        return None
+
+
 def _connect() -> sqlite3.Connection:
-    """WAL, a 2 s busy timeout (the web pod's posture), short transactions, schema ensured.
+    """WAL, a 2 s busy timeout (the web pod's posture), short transactions, schema ensured (once per process).
 
     ⚠️ Connecting CREATES the file. Every caller that can run while dark is behind
     ``is_enabled()``; the store functions themselves do not check it, so tests drive them."""
@@ -352,8 +373,30 @@ def _connect() -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=2000")
-    conn.executescript(_SCHEMA)
+    key = _schema_key(_DB_PATH)
+    if key is None or key not in _schema_done:
+        try:
+            with _schema_lock:
+                if key is None or key not in _schema_done:
+                    # a build (first boot, a new index) may hold the write lock for seconds: wait, never fail
+                    conn.execute(f"PRAGMA busy_timeout={int(SCHEMA_BUSY_MS)}")
+                    conn.executescript(_SCHEMA)
+                    conn.execute("PRAGMA busy_timeout=2000")
+                    if key is not None:
+                        _schema_done.add(key)
+        except BaseException:
+            conn.close()
+            raise
     return conn
+
+
+def ensure_schema() -> float:
+    """Build/verify the schema now (the lifespan, before the pod serves): the seconds it took. Raises on failure;
+    the caller logs it and the lazy path in ``_connect`` still runs on the first request."""
+    t0 = time.monotonic()
+    with contextlib.closing(_connect()):
+        pass
+    return time.monotonic() - t0
 
 
 # ── the document model ───────────────────────────────────────────────────────
