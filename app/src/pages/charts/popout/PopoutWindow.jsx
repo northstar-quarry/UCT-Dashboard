@@ -280,6 +280,7 @@ function forwardKeyboard(fromWin, toWin) {
       repeat: e.repeat, location: e.location,
       bubbles: true, cancelable: true,
     })
+    clone.pressed = e // the press itself: which window it was in, and what on (the Screener's ChartKeys.jsx)
     // Dispatching on document also runs window-level listeners — both are used.
     const notCancelled = toWin.document.dispatchEvent(clone)
     if (!notCancelled) e.preventDefault()

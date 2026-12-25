@@ -4,6 +4,7 @@
 import { Suspense, useContext, useEffect, useState } from 'react'
 import { approvedChecklist } from '../../../components/howTo/howToChecklists'
 import Sheet from '../../../components/mobile/Sheet'
+import frame from './Window.module.css'
 import { AuthContext } from '../../../context/AuthContext'
 import lazy from '../../../utils/lazyWithRetry'
 import { registerShortcuts } from '../../command/shortcutRegistry'
@@ -38,7 +39,7 @@ export default function useHelp({ keys = false } = {}) {
   return {
     rows: pages.map(({ key, icon, label, hint }) => ({ key, icon, label, hint, run: () => setOpen(key) })),
     sheets: pages.map(p => (
-      <Sheet key={p.key} open={open === p.key} onClose={() => setOpen(null)} variant="auto" title={p.label} ariaLabel={p.label} maxWidth={p.width}>
+      <Sheet key={p.key} open={open === p.key} onClose={() => setOpen(null)} variant="auto" className={frame.window} title={p.label} ariaLabel={p.label} maxWidth={p.width}>
         {open === p.key && <Suspense fallback={null}>{p.body}</Suspense>}
       </Sheet>
     )),

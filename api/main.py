@@ -8386,22 +8386,19 @@ async def lifespan(app: FastAPI):
         # job scans the WHOLE prior-day US-stocks flat file (us_stocks_sip/
         # trades_v1, T+1, ~3.5GB, streamed) and captures EVERY ticker's
         # off-exchange >= $4M prints — dark pool matters most on off-radar names
-        # the universe can't see. Runs 11:45 ET (after the ~11:00 T+1 publish),
-        # WEB-side (owns darkpool.db). Self-gates on DARKPOOL_FLATFILE_ENABLED=1
-        # (ships DARK — a deploy alone does nothing). Dedup makes it safe beside
-        # the per-ticker pass.
+        # the universe can't see. ⛔ The scan is a CHILD PROCESS and web's jobs
+        # process starts it (jobs_split "darkpool_flatfile", api/darkpool_flatfile_jobs.py:
+        # what is owed, when, and the retries). This hourly look is the stand-in for when
+        # the jobs process is off or gave up: it steps aside at run time otherwise.
+        # Self-gates on DARKPOOL_FLATFILE_ENABLED=1.
         try:
-            from api.darkpool_flatfile_ingest import scheduled_run as _dp_ff_run
+            from api.darkpool_flatfile_jobs import leader_tick as _dp_ff_tick
             _scheduler.add_job(
-                _dp_ff_run,
-                # Mon-SAT (2026-08-29): Friday's T+1 flat file publishes on
-                # Saturday (verified 2026-08-29), so Saturday backfills Friday
-                # instead of waiting for Monday. Monday's run is the backstop if
-                # the file publishes after 11:45 ET.
-                trigger=CronTrigger(day_of_week="mon-sat", hour=11, minute=45, timezone=_ET),
+                _dp_ff_tick,
+                trigger=CronTrigger(minute=45, timezone=_ET),
                 id="darkpool_flatfile_ingest", max_instances=1, replace_existing=True,
-                misfire_grace_time=7200)
-            print("[startup] darkpool ALL-SYMBOLS flat-file ingest scheduled (Mon-Sat 11:45 ET, gated)")
+                misfire_grace_time=1800, coalesce=True)
+            print("[startup] darkpool ALL-SYMBOLS flat-file ingest: the jobs process runs it; stand-in look hourly")
         except Exception as _e_dpff:
             print(f"[startup] darkpool flat-file ingest job skip: {_e_dpff}")
 

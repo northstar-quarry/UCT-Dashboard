@@ -11,11 +11,14 @@ import s from './Board.module.css'
 const BUSY_TITLE = 'Waiting for the new screen to load'
 
 const MAX_RULES = 4
+const dayOf = iso => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+const daysOf = p => (p.days?.length ? `: ${p.days.map(dayOf).join(', ')}${p.n > p.days.length ? ` and ${p.n - p.days.length} earlier` : ''}` : '')
 
+// `own`: the list's rules in the member's own words, [{ id, name, parts: what each was read as, with the days it was true on, or null }].
 // `called`: what the list this card reads calls the stock ("Extended", "One-day move"), where that list names stocks in words of
 // its own. The card then says the same first, and what the chart's own shape is called comes after it, among the facts.
 
-export default function DetailsCard({ row, why, now, onOpenFilters, onFlag, isFlagged, onWatch, structures, theme = null, busy = false, news = false, setNewsEl, framed = true, called = null }) {
+export default function DetailsCard({ row, why, now, onOpenFilters, onFlag, isFlagged, onWatch, structures, theme = null, busy = false, news = false, setNewsEl, framed = true, called = null, own = null }) {
   const [tab, setTab] = useState('why')
   const showNews = news && tab === 'news'
   // `framed: false` (the Screener workspace): the widget's own frame draws the edge and the name.
@@ -33,8 +36,8 @@ export default function DetailsCard({ row, why, now, onOpenFilters, onFlag, isFl
   const names = (called || []).filter(Boolean), theirs = names.length > 0
   const factText = paneFacts(row)
   const shape = theirs && st.text !== NO_STRUCTURE_TEXT ? st : null
-  const items = (why?.items || []).filter(it => it.kind !== 'note' || !names.includes(it.label))
-  const hidden = why?.filters == null ? (why?.items?.length || 0) - MAX_RULES + (why?.more || 0) : Math.max(0, why.tested - MAX_RULES) + why.more
+  const items = (why?.items || []).filter(it => (it.kind !== 'note' || !names.includes(it.label)) && !(own && it.own))
+  const hidden = why?.filters == null ? (why?.items?.length || 0) - MAX_RULES + (why?.more || 0) : Math.max(0, why.tested - (own ? why.items.filter(it => it.own).length : 0) - MAX_RULES) + why.more
   const earn = earningsText(row.next_earnings_date, now)
   const industry = row.industry || row.sector
   const actions = (
@@ -63,8 +66,14 @@ export default function DetailsCard({ row, why, now, onOpenFilters, onFlag, isFl
             {earn && <span className={earn.soon ? focus.paneEarnSoon : focus.paneFacts}>{earn.text}</span>}
           </div>
           {(shape || factText) && <p className={s.dFacts}>{shape && <span title={shape.title || undefined}>{shape.text}</span>}{shape && factText ? ' · ' : ''}{factText}</p>}
-          {items.length > 0 && (
+          {(items.length > 0 || own) && (
             <ul className={s.dWhy}>
+              {(own || []).map(r => (
+                <li key={r.id} className={s.dWhyItem}>
+                  <span aria-hidden="true" className={focus.whyCheck}>✓</span>
+                  <span className={s.dWhyText}>{r.name}{r.parts?.map((p, i) => ((p.text !== r.name || p.days?.length > 0) && <span key={i} className={s.dWhySub}>{p.text}{daysOf(p)}</span>))}</span>
+                </li>
+              ))}
               {items.slice(0, MAX_RULES).map((it, i) => (
                 <li key={i} className={s.dWhyItem}>
                   <span aria-hidden="true" className={it.kind === 'check' ? focus.whyCheck : focus.whyPool}>{it.kind === 'check' ? '✓' : '○'}</span>

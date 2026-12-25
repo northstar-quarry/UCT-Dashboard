@@ -36,10 +36,10 @@ import { HIST_PREFIX, handleHistory } from "./history.js";
 import { LIVE1M_PREFIX, handleLive1m } from "./live1m.js";
 import { SEED_PREFIX_PATH, handleSeed } from "./seed.js";
 import { isStreamPath, handleStream } from "./stream.js";
-import { isBarsHistoryPath, handleBarsHistory } from "./bars_history.js";
+import { isBarsHistoryPath, handleBarsHistory, BARS_HISTORY_PREFIX } from "./bars_history.js";
 import { referenceRouteOf, handleReference, GATE_PAID, underReferencePrefix, referencePassThrough } from "./reference.js";
 import { isPackPath, handlePack } from "./packs.js";
-import { coinRead } from "./coins.js";
+import { coinRead, COIN_HISTORY_WEB_TIMEOUT_MS } from "./coins.js";
 import { BARS_TIER_ORIGIN, readTail, TIER_FAILED, TIER_SHED_HEADER, isDeliberateTierShed, tierAuthHeaders,
          TIER_ORIGIN_HEADER, TIER_HANDOFF, isTierHandoff } from "./tail.js";
 
@@ -656,7 +656,12 @@ export default {
     // anything else reaches the origin's own gate with the cache bypassed. Checked BEFORE the /api/bars regex below,
     // which would otherwise read `/api/bars-history/<sym>` as a chart read and send it to the tier.
     if (isBarsHistoryPath(url.pathname)) {
+      const symbol = url.pathname.slice(BARS_HISTORY_PREFIX.length).toUpperCase();
       return handleBarsHistory(request, {
+        // reached for an entitled GET only (bars_history.js): a coin's scroll-back while web restarts (coins.js)
+        standin: !isPairShaped(symbol) ? null : async (u, ask) => (await coinRead(u, {
+          askWeb: ask, fetchImpl: (t, o) => fetch(t, o), env, entitled: true,
+          webTimeoutMs: COIN_HISTORY_WEB_TIMEOUT_MS })) || webUnreachableShed(),
         classify: async (req) => {
           const cls = await classifyRequest(req, env && env.CHART_EDGE_SECRET);
           return cls === VALID || cls === SERVICE_VALID ? "entitled" : "not-entitled";

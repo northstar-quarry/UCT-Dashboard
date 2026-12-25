@@ -107,8 +107,15 @@ FOLLOWER_ROUTES: dict[str, str] = {
     "/api/chart/markers/{ticker}": "HIT-ONLY: peek_chart_markers (memory, then a disk copy the leader would not "
                                    "refresh); else hands off (the leader builds / refreshes)",
     "/api/chart-markers/{ticker}": "the same handler as /api/chart/markers/{ticker}: HIT-ONLY, else hands off",
-    "/api/research/snapshot/{sym}": "HIT-ONLY: peek_snapshot (memory, then a FRESH fund_snapshots row); stale or "
-                                    "missing hands off (the leader serves stale and schedules the rebuild)",
+    "/api/ticker-logo/{sym}": "HIT-ONLY (2026-12-25): the PNG the leader wrote to the shared volume (logo_cache), read "
+                              "once on the route's own lane and held in memory for HIT_HOLD_S; a miss, or a coin whose "
+                              "picture is being replaced, hands off (the resolve's cap and dedup, _INFLIGHT 8, are the "
+                              "leader's). The leader served 379 of these in one minute on 2026-12-25 16:48Z and froze",
+    "/api/research/snapshot/{sym}": "STALE-WHILE-REVALIDATE (2026-12-25): peek_snapshot (memory, then a FRESH "
+                                    "fund_snapshots row), else peek_stale_snapshot (a stored row within the leader's "
+                                    "own 2-day stale-serve window) answered at once with ONE background kick to the "
+                                    "leader (leader_refresh_kick, per symbol per 120 s), which rebuilds; a MISSING "
+                                    "row hands off (the leader builds)",
     # ── ⭐ (2026-12-08) the other research GETs: HIT-ONLY off the answer the LEADER kept (api/services/research_answers.py:
     #    its own answer, as encoded, until its cache entry expires, of this build), else hands off. Keyed by symbol and
     #    query only: none reads the caller. Rail: tests/test_research_answers_follower.py ──
@@ -198,7 +205,6 @@ NOT_ON_FOLLOWER: dict[str, str] = {
     "/api/watchlists/{wl_id}": "VENDOR-ON-MISS: warm_bars_async provider fetches on a per-process pool",
     "/api/bars-today-pack": "VENDOR-ON-MISS: a whole-market Massive snapshot per process per 15 s",
     "/api/etf/symbols": "VENDOR-ON-MISS: a cold paginated Massive ETF listing per process",
-    "/api/ticker-logo/{sym}": "VENDOR-ON-MISS: resolve cap and dedup are in-process (_INFLIGHT 8)",
     # ── 2026-11-30 audit of the next most-requested GETs (web-front's logs, the open): stay on the leader ──
     "/api/r/chart-settings": "_check_token's _rate_limit counts hits in an in-process list: a follower would double "
                              "the render routes' per-minute budget",

@@ -347,7 +347,7 @@ function StudioBody({
   const { state, transcript, rb, busy, saving, previewDefinition } = conv
   const [message, setMessage] = useState(() => (!conv.restored && typeof seed === 'string' ? seed : ''))
   // the wait: what is usual here for this kind of turn, and each answered turn's time kept for the next (`waitWords.js`)
-  const waitClock = useTurnClock(busy, transcript)
+  const waitClock = useTurnClock(busy, transcript, { editing: editMode })
   // ⭐⭐ (2026-12-10) A PICTURE OF A CHART FOR THE NEXT TURN (`picturePick.js`), sent through the same conversation as the
   // words: the door reads it beside them and every lane can answer it, scripts with boxes, labels and tables included.
   // "From a screenshot" opens this picker (it once opened the separate picture reader, which offers formulas only).
@@ -1529,7 +1529,7 @@ function StudioBody({
             )))}
           </div>
         )}
-        {busy && <WaitLine onStop={conv.stop} typical={waitClock.typical} kind={waitClock.kind || 'words'} />}
+        {busy && <WaitLine onStop={conv.stop} typical={waitClock.typical} kind={waitClock.kind || 'words'} stage={waitClock.stage || 'followup'} />}
         {!busy && reportsCfg && reportsCfg.reportsEnabled && hasSomethingToSend(transcript) && (
           <button type="button" className={styles.sendLink} data-testid="create-indicator-send-to-uct" onClick={() => setSendOpen(true)}>Something not right? Send this conversation to UCT</button>
         )}

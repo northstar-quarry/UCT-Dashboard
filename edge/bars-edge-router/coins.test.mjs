@@ -99,10 +99,10 @@ test("the private address: both chart reads, nothing else, and the server has th
   assert.match(py, /@app\.get\("\/internal\/coin\/\{kind\}\/\{ticker\}"\)/);
 });
 
-async function through(path, fn) {
+async function through(path, fn, headers = {}) {
   const real = globalThis.fetch;
   globalThis.fetch = fn;
-  try { return await worker.fetch(new Request("https://uctintelligence.com" + path), { CHART_EDGE_SECRET: "s", ...ENV }); }
+  try { return await worker.fetch(new Request("https://uctintelligence.com" + path, { headers }), { CHART_EDGE_SECRET: "s", ...ENV }); }
   finally { globalThis.fetch = real; }
 }
 
@@ -115,4 +115,53 @@ test("through the Worker: a visitor with no entitlement never reaches bars-api, 
   assert.equal(ok.headers.get("X-Bars-Edge"), HANDOFF_EDGE);
   const down = await through("/api/bars/BTCUSD?tf=5", async () => { throw new TypeError("network"); });
   assert.equal(down.status, 503);
+});
+
+/** A member's edge cookie, signed the way web signs it. */
+async function member() {
+  const b64u = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const now = Math.floor(Date.now() / 1000);
+  const enc = new TextEncoder();
+  const body = b64u(enc.encode(JSON.stringify({ ent: "bars", exp: now + 900, iat: now, v: 1 })));
+  const key = await crypto.subtle.importKey("raw", enc.encode("s"), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return { cookie: "uct_session=abc; uct_chart_edge=v1." + body + "." + b64u(await crypto.subtle.sign("HMAC", key, enc.encode(body))) };
+}
+
+for (const [path, priv] of [["/api/bars/BTCUSD?tf=5&bars=9", "/internal/coin/bars/BTCUSD?tf=5&bars=9"],
+                            ["/api/bars-history/BTCUSD?tf=5&bars=60000&d=2026-12-24", "/internal/coin/bars-history/BTCUSD?tf=5&bars=60000"]]) {
+  const net = (webAnswer) => {
+    const calls = [];
+    return { calls, fn: async (input, init) => {
+      const u = String(input.url || input);
+      calls.push({ u, h: new Headers((init && init.headers) || input.headers || {}) });
+      return u.startsWith(BARS_TIER_ORIGIN) ? json(200, { who: "tier" }) : webAnswer();
+    } };
+  };
+
+  test("through the Worker, a member, web down: " + path.split("?")[0], async () => {
+    const n = net(() => new Response("bad gateway", { status: 502 }));
+    const res = await through(path, n.fn, await member());
+    assert.equal((await res.json()).who, "tier");
+    assert.equal(res.headers.get("X-Bars-Edge"), COIN_STANDIN_EDGE);
+    assert.equal(res.headers.get("cache-control"), "no-store");
+    const asked = n.calls.filter((c) => c.u.startsWith(BARS_TIER_ORIGIN));
+    assert.deepEqual(asked.map((c) => c.u), [BARS_TIER_ORIGIN + priv]);
+    assert.equal(asked[0].h.get("cookie"), null);
+    assert.equal(asked[0].h.get(TIER_ORIGIN_HEADER), "edge-secret");
+  });
+
+  test("through the Worker, web up, or a visitor with no membership: bars-api is not asked: " + path.split("?")[0], async () => {
+    const up = net(() => json(200, { who: "web" }));
+    assert.equal((await (await through(path, up.fn, await member())).json()).who, "web");
+    const down = net(() => json(502, {}));
+    assert.equal((await through(path, down.fn)).status, 502);
+    for (const n of [up, down]) assert.equal(n.calls.filter((c) => c.u.startsWith(BARS_TIER_ORIGIN)).length, 0);
+  });
+}
+
+test("a stock's scroll-back is untouched: web's failure is handed over, bars-api is not asked", async () => {
+  const calls = [];
+  const res = await through("/api/bars-history/MSFT?tf=D", async (i) => { calls.push(String(i.url || i)); return json(502, {}); }, await member());
+  assert.equal(res.status, 502);
+  assert.equal(calls.filter((u) => u.startsWith(BARS_TIER_ORIGIN)).length, 0);
 });

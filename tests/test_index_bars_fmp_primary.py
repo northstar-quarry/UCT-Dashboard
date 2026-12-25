@@ -102,9 +102,9 @@ def test_weekly_and_intraday_stay_on_yfinance(calls):
     index_bars._fetch_full_series("SPX", "W")
     index_bars._fetch_full_series("SPX", "60")
     assert calls["fmp"] == []
-    # (the one-row fake is "sparse", so intraday also reads its ETF proxy: existing behaviour)
-    assert calls["yf"][0] == ("^GSPC", "1wk") and calls["yf"][1] == ("^GSPC", "60m")
-    assert calls["ratio"] == [("^GSPC", "SPY")] and calls["yf"][2] == ("SPY", "60m")
+    # (the one-row fake is "sparse", so intraday asks the index once more, then reads its ETF proxy)
+    assert calls["yf"][0] == ("^GSPC", "1wk") and calls["yf"][1:3] == [("^GSPC", "60m")] * 2
+    assert calls["ratio"] == [("^GSPC", "SPY")] and calls["yf"][3:] == [("SPY", "60m")]
 
 
 def test_the_licensing_register_records_the_ruling():

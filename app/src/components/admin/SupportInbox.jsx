@@ -24,6 +24,9 @@
  * Release 5 (2026-12-24): a report can be sent to the developers. The drawer carries the hand-off panel under "What
  * was sent" (HandoffPanel: send, take back, the steps, "Tell the reporter"), a row carries a small mark while its
  * report is with them ("Dev: queued" ... and, in gold, "Fixed, tell them"), and the "With developers" tab lists those.
+ *
+ * Release 4 (2026-12-24): a report about one chart bar carries that bar. "What was sent" has a "Bar" row (the sentence
+ * the member read), and directly under that block sits "Check this bar" (BarCheck: read only, and it sends nothing).
  */
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -32,6 +35,7 @@ import Select from '../ui/Select'
 import Textarea from '../ui/Textarea'
 import { isAppVisible } from '../../lib/deskVisibility'
 import { parseServerTime, timeAgo } from '../../lib/serverTime'
+import BarCheck from './BarCheck'
 import HandoffPanel from './HandoffPanel'
 import { WITH_DEVELOPERS_LABEL, handoffMark, isWithDevelopers } from './handoffCopy'
 import s from './SupportInbox.module.css'
@@ -150,7 +154,7 @@ export function shotAlt(attachment, picture) {
 
 /**
  * "What was sent": the rows of a report's context, in reading order. `ctx` is the admin thread's `context`
- * ({ page_path, page_name, symbol, timeframe, build_id, client, server, picture }); a part with nothing in it is left
+ * ({ page_path, page_name, symbol, timeframe, build_id, client, server, picture, bar_line }); a part with nothing in it is left
  * out, and a value that is a list (recent pages, failed requests) comes back as an array, newest first.
  */
 export function sentRows(ctx) {
@@ -168,6 +172,8 @@ export function sentRows(ctx) {
   add('Page', name && path ? `${name} (${path})` : name || path)
   add('Symbol', ctx.symbol || c.symbol)
   add('Timeframe', ctx.timeframe || c.timeframe)
+  // Release 4: the server's sentence for the bar a report is about. The row is already named "Bar", so its lead word goes.
+  add('Bar', typeof ctx.bar_line === 'string' ? ctx.bar_line.replace(/^Bar:\s*/, '') : '')
   add('Indicators', Array.isArray(c.indicators) ? c.indicators.join(', ') : '')
   add('Board', c.board)
   add('Picture', pictureLine(ctx.picture, c.shot))
@@ -480,6 +486,9 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
                   ))}
                 </dl>
               </details>
+            )}
+            {thread.context?.bar && (
+              <BarCheck ticketId={ticketId} barLine={thread.context.bar_line} onUseReply={takeLine} />
             )}
             <HandoffPanel ticketId={ticketId} handoff={thread.handoff} kind={isIdea ? 'idea' : 'problem'}
               onChanged={handoffChanged} onUseLine={takeLine} />

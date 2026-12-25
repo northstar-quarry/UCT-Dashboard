@@ -275,6 +275,20 @@ def valid_run(rows):
     return all(sum(1 for r in rows if scored(r) and r.get("trigger") == t) >= MIN_PER_TRIGGER for t in TRIGGERS)
 
 
+def clock_why(meta):
+    """(a time-boxed mix: sweep.mjs --timebox, pair.json sides.<side>.meta.box) why the pair's two sides were NOT on one clock, or
+    None: both boxed from the same epoch, so on the same board at the same moment. A pair of sides boxed apart (one alone, the
+    other's packs late) is no pair. A pair from before the time box (no box on either side) is read as it was."""
+    box = {s: ((((meta.get("sides") or {}).get(s) or {}).get("meta") or {}).get("box")) for s in SIDES}
+    if not any(box.values()):
+        return None
+    b, c = box["base"] or {}, box["cand"] or {}
+    if b.get("alone") or c.get("alone") or not b.get("epoch") or b.get("epoch") != c.get("epoch"):
+        side = lambda x: f"{x.get('epoch') or 'no box'}{' alone' if x.get('alone') else ''}"
+        return f"the two sides were not on one clock (time box: base {side(b)}, cand {side(c)}): their boards were not paired"
+    return None
+
+
 def load(root):
     """[{n, base rows, cand rows, meta, ok, why}] for every pair-* folder of `root`."""
     pairs = []
@@ -304,6 +318,8 @@ def load(root):
             ended = ((meta.get("sides") or {}).get(side) or {}).get("ended")
             if ended not in (None, "limit", "tickers"):
                 why.append(f"{side}: ended by {ended}")
+        if clock_why(meta):
+            why.append(clock_why(meta))
         pairs.append({"n": os.path.basename(d)[5:], "base": b or [], "cand": c or [], "meta": meta, "ok": not why, "why": why, "unreliable": unreliable, "noMeta": no_meta})
     return pairs
 
@@ -993,15 +1009,38 @@ def extra_self_check() -> int:
         c, al, nn = load_noise(f, "slow", "core"), load_noise(f, "slow", "all"), load_noise(f, "normal", "all")
         if not c or c["sd"][("typed", "p50")] != 1.0 or not al or al["sd"][("typed", "p50")] != 2.0 or nn is not None or noise_key("slow", "all") == "slow":
             fails.append("noise.json is not read per device and mix")
-    # pair.py's mixes: the all mix must ask for every other trigger and drive the range board (a deletion there is silent otherwise)
+    # pair.py's mixes: the all mix must ask for every other trigger, drive the range board and BOX it by the clock (a deletion
+    # there is silent otherwise); the core mix is neither
     sys.path.insert(0, HERE)
     import pair
-    if set(pair.MIX_TRIGGERS.get("all", [])) != set(EXTRA) or "range" not in " ".join(pair.MIXES.get("all", [])) or pair.MIX_TRIGGERS.get("core") != ["tf"]:
-        fails.append(f"pair.py's mixes: all asks {pair.MIX_TRIGGERS.get('all')} with {pair.MIXES.get('all')}, core {pair.MIX_TRIGGERS.get('core')}")
+    if set(pair.MIX_TRIGGERS.get("all", [])) != set(EXTRA) or "range" not in " ".join(pair.MIXES.get("all", [])) or pair.MIX_TRIGGERS.get("core") != ["tf"] \
+            or "--timebox" not in pair.MIXES.get("all", []) or "--timebox" in pair.MIXES.get("core", []) or "--share" in pair.MIXES.get("all", []):
+        fails.append(f"pair.py's mixes: all asks {pair.MIX_TRIGGERS.get('all')} with {pair.MIXES.get('all')}, core {pair.MIX_TRIGGERS.get('core')} with {pair.MIXES.get('core')}")
+    # (the time box) a pair's two sides on one clock, or no pair: the same epoch pairs, another epoch or a side alone does not,
+    # a pair from before the box is read as it was; and load() applies it to a pair's folder
+    ep, ep2 = "2026-12-26T01:00:05.000Z", "2026-12-26T01:07:05.000Z"
+    sides = lambda bb, cb: {"sides": {"base": {"meta": {"box": bb}}, "cand": {"meta": {"box": cb}}}}
+    for name, meta, paired in (("one epoch", sides({"epoch": ep}, {"epoch": ep}), True), ("two epochs", sides({"epoch": ep}, {"epoch": ep2}), False),
+                               ("a side alone", sides({"epoch": ep, "alone": True}, {"epoch": ep}), False), ("one side boxed", sides({"epoch": ep}, None), False),
+                               ("before the box", sides(None, None), True), ("no sides", {}, True)):
+        if (clock_why(meta) is None) != paired:
+            fails.append(f"the time box, {name}: {clock_why(meta)!r}, wanted {'paired' if paired else 'not paired'}")
+    with tempfile.TemporaryDirectory() as d:
+        rows = run()
+        for i, (bb, cb) in enumerate(((({"epoch": ep}, {"epoch": ep})), ({"epoch": ep}, {"epoch": ep2}))):
+            for side in SIDES:
+                os.makedirs(os.path.join(d, f"pair-{i + 1}", side))
+                with open(os.path.join(d, f"pair-{i + 1}", side, "results.jsonl"), "w", encoding="utf-8") as fh:
+                    fh.write("".join(json.dumps(r) + "\n" for r in rows))
+            with open(os.path.join(d, f"pair-{i + 1}", "pair.json"), "w", encoding="utf-8") as fh:
+                json.dump({"mix": "all", **sides(bb, cb)}, fh)
+        got = load(d)
+        if [p["ok"] for p in got] != [True, False] or not any("one clock" in w for w in got[1]["why"]):
+            fails.append(f"load() and the time box: ok {[p['ok'] for p in got]}, why {got[1]['why'] if len(got) > 1 else '-'}, wanted the pair of two epochs refused")
     for f in fails:
         print("self-check FAILED:", f)
     print("verdict self-check (other triggers): rows appear, veto, gain only with an A/A of the mix, floor, too few / unreliable / too coarse = MORE, "
-          "other counts veto, the range board off the core, 8 pairs for all, noise per device and mix, pair.py's mixes" if not fails else f"{len(fails)} failure(s)")
+          "other counts veto, the range board off the core, 8 pairs for all, noise per device and mix, pair.py's mixes, one clock per pair" if not fails else f"{len(fails)} failure(s)")
     return 1 if fails else 0
 
 

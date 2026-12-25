@@ -123,6 +123,24 @@ def peek_snapshot(sym: str):
     return payload
 
 
+def peek_stale_snapshot(sym: str):
+    """A STORED snapshot past its ttl (or missing its market cap) but within `_STALE_SERVE_MAX`: what `get_snapshot`
+    serves stale while it rebuilds, or None. It never builds and never schedules: a web FOLLOWER answers it at once
+    and asks the leader to rebuild (`api/services/leader_refresh_kick.py`), stale-while-revalidate as the leader does.
+    Held in memory for 60 s, the same as the leader's stale serve, so a burst reads the store once."""
+    sym = (sym or "").upper().strip()
+    if not sym:
+        return None
+    snap = snap_store.get(_SNAP_KIND, sym)
+    if snap is None:
+        return None
+    payload, age, _ttl = snap
+    if age > _STALE_SERVE_MAX:
+        return None
+    cache.set(f"research_snapshot::{sym}", payload, 60)
+    return payload
+
+
 def _build_snapshot(sym: str) -> dict:
     """Live composition; populates memory + disk."""
     ck = f"research_snapshot::{sym}"

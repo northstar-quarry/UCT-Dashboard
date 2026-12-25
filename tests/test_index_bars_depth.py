@@ -242,7 +242,7 @@ def test_D5_a_yfinance_index_level_is_its_2_decimal_quote_before_the_divisor(mon
     df = pd.DataFrame({"Open": [7329.97998046875], "High": [7340.6298828125], "Low": [7329.97998046875],
                        "Close": [7340.6298828125], "Volume": [87212000]}, index=idx)
     import api.services.yf_util as yfu
-    monkeypatch.setattr(yfu, "bounded_call", lambda fn, default: df)
+    monkeypatch.setattr(yfu, "bounded_call", lambda fn, default, **_kw: df)
     import types, sys
     monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(download=lambda *a, **k: df))
     out = index_bars._fetch_yf("^GSPC", "5m", "60d", 1.0)

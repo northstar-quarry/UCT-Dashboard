@@ -1,9 +1,9 @@
 {
  "populations": {
   "capture": {
-   "scripts": 1743,
-   "admitted": 1571,
-   "runtimeLane": 877,
+   "scripts": 1746,
+   "admitted": 1575,
+   "runtimeLane": 881,
    "hostLane": 480,
    "refused": 214,
    "coreOnly": 96
@@ -34,7 +34,7 @@
   }
  },
  "populationSizes": {
-  "capture": 1743,
+  "capture": 1746,
   "committed": 266,
   "reference": 271,
   "builtin": 142
@@ -10757,6 +10757,51 @@
    ]
   },
   {
+   "capture": "hist-check-666-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "fn-single",
+    "if-block",
+    "reassign",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-667-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "if-block",
+    "reassign",
+    "request-other",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-668-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "fn-single",
+    "if-block",
+    "reassign",
+    "var"
+   ]
+  },
+  {
    "capture": "hist-check-7-rddt-1d-2026-12-22",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -21082,6 +21127,21 @@
     "reassign",
     "ternary",
     "typed-array",
+    "var"
+   ]
+  },
+  {
+   "capture": "vw-h5-format-volume-spy-1d-2026-11-16",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "DIVERGE",
+   "caps": [
+    "collections:array",
+    "core",
+    "for",
+    "if-block",
+    "obj:table",
+    "realtime-state",
     "var"
    ]
   },
