@@ -998,6 +998,8 @@
  *  `strategy.position_entry_name` (`-664`, `B-ENTRY-NAME`). `na()` of a text setting, a list of lengths with a percentage beside it, a colour
  *  handed on beside a timeframe (colourBesideARequest.test.js), tuples an `if` hands on, `x *= switch`.
  *  ⚰️ `math.sum` in a block or an arm was the sum of every bar's, silently: it keeps its history as `ta.sma` does (sumInABlock.test.js).
+ *  ⚰️ A FUNCTION READ A VARIABLE OF THE SCRIPT AS IT STOOD WHERE THE FUNCTION IS DECLARED, silently: it reads it as it stands where it is
+ *  called (hist-check-666 to -668, v4 / v5 / v6; functionReadsAtTheCall.test.js), and so do the bars it asks for.
  *  ⚰️ A name refused on its own line inside a request was asked again by every reader above it: twenty averages of averages never ended
  *  (refusedOnce.test.js).
  */

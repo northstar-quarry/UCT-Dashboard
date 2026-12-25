@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { closeDoor, openDoor, paste, walk } from './memberDoorRun.js'
 import { memberPaneDefinition } from '../../../builder/memberPane/memberPaneDefinition.js'
 import { objectReaderFor } from '../../objectColumns.js'
+import { translatePine } from '../../ast/pine.js'
 import { evaluateObjects } from '../../objectRuntime.js'
 import { toRenderState } from '../../objectRenderState.js'
 
@@ -67,6 +68,21 @@ it('⛔ a parameter or a name of a function\'s own is another variable', () => {
   expect(last('len = 10\nf() => len\ng(len) => f() + len\nplot(g(3))').value).toBe(13)
   expect(last('len = 10\nf() => len\ng() =>\n    len = 3\n    len := 4\n    f() + len\nplot(g())').value).toBe(14)
 })
+it('a formula reads it so by itself, with no run behind it (a screen, an alert)', () => {
+  const formula = (body) => {
+    const r = translatePine(`//@version=6\nindicator("t")\n${body}`)
+    expect(r.ok, r.refusal && r.refusal.message).toBe(true)
+    return JSON.stringify((r.outputs || [r]).map((o) => o.ast || o.formula || null))
+  }
+  const five = formula('plot(ta.sma(close, 5))')
+  expect(five).toContain('5')
+  expect(formula('len = 10\nf(s) => ta.sma(s, len)\nlen := 5\nplot(f(close))')).toBe(five)
+  expect(formula('len = 10\nf(s) => ta.sma(s, len)\nplot(f(close))')).toBe(formula('plot(ta.sma(close, 10))'))
+  // (written twice, and called between the two)
+  expect(formula('len = 10\nf(s) => ta.sma(s, len)\nlen := 5\nx = f(close)\nlen := 7\nplot(x)')).toBe(five)
+  expect(formula('len = 5\nf(s) => ta.sma(s, len)\ng(s) =>\n    len = 3\n    len := 4\n    f(s)\nplot(g(close))')).toBe(five)
+})
+
 describe('what a function draws, by the page and by the run', () => {
   const page = (body) => {
     const d = memberPaneDefinition({ source: `//@version=6\nindicator("t", overlay = true)\n${body}\nplot(close)`, id: 'u_at_call', name: 't' })
