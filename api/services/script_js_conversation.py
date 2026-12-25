@@ -2770,6 +2770,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             said = door_in_view.lead(said, verdict, trace["js"])
             # (2026-12-23) a cause the in-view repair names, still there on the build that ships: said, never silence
             said = door_in_view_repair.with_said(said, verdict, source, message, asked_before, trace["js"])
+            # (2026-12-25) a distribution cluster still drawn from the market state, not its count: said, never silence
+            from api.services import door_cluster_count   # noqa: PLC0415
+            said = door_cluster_count.with_said(said, source, message, asked_before, prior, trace["js"])
             # ⭐⭐ (2026-12-22) an add-or-show follow-up that still moved a part that was there: said, never silence
             moved = door_followup_kept.said_line(verdict.facts) if prior else None
             if moved and moved not in said:
@@ -3225,6 +3228,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # (2026-12-21, triage next tier) one of the page's own averages, drawn again for a condition
                 from api.services import door_lints_page   # noqa: PLC0415
                 found += door_lints_page.findings(source, message, asked_before, prior, picture)
+                # (2026-12-25, capability N189) a distribution cluster drawn from the market state, not its count
+                from api.services import door_cluster_count   # noqa: PLC0415
+                found += door_cluster_count.findings(source, message, asked_before, prior)
                 # ⭐⭐ (2026-12-21, picture-P015 / -P011) a picture build whose run differs from what the picture prints
                 # (a marker count, a line's value), on the member's own chart only: a finding for the same one repair
                 if picture:
