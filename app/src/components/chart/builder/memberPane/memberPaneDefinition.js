@@ -3321,6 +3321,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   const shiftPinned = new Set()
   // the families of elements skipped as hidden BY THEIR AUTHOR (the family ledger: hidden is not "not drawn")
   const authorSkipped = new Set()
+  const hiddenPlots = []   // (a `plot` its author wrote `display.none`: computed, never drawn)
   // ⭐ e97 U5 — each candle / bar this document does NOT draw, by its four host output indexes, and why: hidden by its
   // author (`display = display.none` at the inputs' defaults) or withheld by name (`runtimeCandlePresentation`).
   // `candlesNotDrawn` on the answer, for a reader that grades a candle (the vendor harness).
@@ -3357,6 +3358,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     const offPaneOnly = o.offPane === true && !o.hidden && !o.displayUnread && !plotarrowWithheld(o)
     if (!offPaneOnly && ((paneHides(o) && o.hiddenReason !== 'constant') || o._authorHidden === true)) {
       if (o._authorHidden === true || o.hiddenReason === 'author') authorSkipped.add(o.kind)
+      if (o.kind === 'plot' && o.hiddenReason === 'author' && !o.refusal && runOutputOf.has(index)) hiddenPlots.push({ o, index, out: runOutputOf.get(index) })
       continue
     }
     const label = o.title || `${o.kind} ${ord + 1}`
@@ -3844,6 +3846,15 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
         ...(f.fixed ? { fillColor: f.fixed.color, fillOpacity: f.fixed.opacity, fillTransparency: f.fixed.transparency } : {}),
       })
     }
+  }
+  // ⭐ ENGINE 153 — A `plot` ITS AUTHOR HID (`display = display.none`) IS A HIDDEN COLUMN, as the host lane's document carries it: never drawn,
+  // its values still there for an alert, a scan and the grade. Minted after everything else, so no key moves; the drawn rows come first.
+  for (const { o, index, out } of hiddenPlots) {
+    if (drawnRows.length + colourRows.length >= CARRY_MAX) break
+    if (bandEdges.some((e) => e.output === index)) continue
+    const key = mint(out)
+    colourRows[colourRows.length - 1].label = String(o.title || '').slice(0, 60)
+    bandEdges.push({ output: index, key })
   }
   let definition
   try {

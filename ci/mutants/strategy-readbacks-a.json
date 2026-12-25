@@ -158,10 +158,10 @@
   },
   {
    "id": "T3",
-   "mutant": "a reversing entry WITH a comment is served its id as the exit id (not witnessed)",
+   "mutant": "a reversing entry WITH a comment gives its trade no exit id (hist-check-535 reads its id)",
    "file": "app/src/components/chart/engine/runtime/strategyRecord.js",
-   "from": "typeof row.id === 'string' && row.comment === null && row.commentRecorded === true) {",
-   "to": "typeof row.id === 'string') {",
+   "from": "if (row.kind === 'entry' && typeof row.id === 'string') {",
+   "to": "if (row.kind === 'entry' && typeof row.id === 'string' && row.comment === null) {",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w9ValueReadbacks.test.js"
   },
   {
@@ -182,10 +182,10 @@
   },
   {
    "id": "T6",
-   "mutant": "a reversing entry's COMMENT is served as the exit comment (not witnessed)",
+   "mutant": "a reversing entry's comment is not the exit comment (hist-check-535 reads it)",
    "file": "app/src/components/chart/engine/runtime/broker.js",
-   "from": "if (r.kind === 'entry' && (r.comment !== null || !r.commentRecorded)) {",
-   "to": "if (false) {",
+   "from": "if (!r.commentRecorded || r.comment !== null) return commentOfRow(r, fn)",
+   "to": "if (r.kind !== 'entry' && (!r.commentRecorded || r.comment !== null)) return commentOfRow(r, fn)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w9ValueReadbacks.test.js"
   },
   {

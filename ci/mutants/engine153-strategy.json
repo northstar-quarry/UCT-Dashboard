@@ -190,6 +190,15 @@
    "to": "exitIdOf(order)",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w9T7F1OrderLog.test.js",
    "expectRed": "a close itself"
+  },
+  {
+   "id": "SF-22",
+   "mutant": "a plot its author hid is left out of the run lane's document (its values reach nothing)",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "o.kind === 'plot' && o.hiddenReason === 'author' && !o.refusal && runOutputOf.has(index)",
+   "to": "false",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/fillAnchorDrawn.test.js",
+   "expectRed": "a hidden column"
   }
  ]
 }

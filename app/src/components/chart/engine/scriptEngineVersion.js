@@ -946,6 +946,7 @@
  *  ⛔ Still by name: `calc_on_order_fills`, a margin call or an `immediately` close before a drawdown; an exit of a newer trade beside one
  *  exit for every trade, a trailing stop, or two exits on one trade. The rule a limit entry asked is two now: its fills (`B-LIMIT-LEVEL`,
  *  witnessed) and its percent size (`B-LIMIT-ENTRY`, not). Rail: runtime/__tests__/engine153Strategy.test.js; faults: engine153-strategy.json.
+ *  A plot its author hid (`display = display.none`) is a hidden column of the run lane's document too, last, as the host lane's holds it. Rail: fillAnchorDrawn.test.js.
  *  `barstate.isnew` IS THE BAR'S OWN `ishistory`, THE NEWEST BAR'S TOO. ⚰️ A script that reads it lost its whole newest bar. Rail: ast/ruling0927.test.js; faults: barstate-isnew-closed.json. */
 export const SCRIPT_ENGINE_VERSION = 153
 
