@@ -1,0 +1,114 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-25) A distribution cluster is the count, in any market state (`door_cluster_count`): the member's words, the cluster output, the state gate without the count, the local followed, the number, the first build only, the repair's words, the turn's one repair and its sentence, the tags, the kill switch and the worked example. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "CC-1",
+   "mutant": "a cluster driven by the count is judged too",
+   "file": "api/services/door_cluster_count.py",
+   "from": "                if all(gate.search(e) and not counted.search(e) for e in every):",
+   "to": "                if all(gate.search(e) for e in every):",
+   "rail": "python -m pytest tests/test_door_cluster_count.py -q -p no:cacheprovider -k \"CONTROL_a_cluster_drawn_from_the_count\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CC-2",
+   "mutant": "an ask with no cluster or count is judged",
+   "file": "api/services/door_cluster_count.py",
+   "from": "        if not on() or prior or not isinstance(source, str) or not asked(message, earlier):",
+   "to": "        if not on() or prior or not isinstance(source, str):",
+   "rail": "python -m pytest tests/test_door_cluster_count.py -q -p no:cacheprovider -k \"CONTROL_an_ask_without_a_cluster\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CC-3",
+   "mutant": "a follow-up is judged",
+   "file": "api/services/door_cluster_count.py",
+   "from": "        if not on() or prior or not isinstance(source, str) or not asked(message, earlier):",
+   "to": "        if not on() or not isinstance(source, str) or not asked(message, earlier):",
+   "rail": "python -m pytest tests/test_door_cluster_count.py -q -p no:cacheprovider -k \"CONTROL_a_follow_up_pasted_code\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CC-4",
+   "mutant": "every output is the cluster, so a state output is judged",
+   "file": "api/services/door_cluster_count.py",
+   "from": "            if _CLUSTER_NAME.search(key) or _CLUSTER_NAME.search(label):",
+   "to": "            if True:",
+   "rail": "python -m pytest tests/test_door_cluster_count.py -q -p no:cacheprovider -k \"CONTROL_a_state_output_that_reads\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CC-5",
+   "mutant": "a local is not followed to what it was set to",
+   "file": "api/services/door_cluster_count.py",
+   "from": "                every = [_expanded(e, aliases) for e in exprs]",
+   "to": "                every = list(exprs)",
+   "rail": "python -m pytest tests/test_door_cluster_count.py -q -p no:cacheprovider -k \"THE_CASE\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CC-6",
+   "mutant": "the kill switch is ignored",
+   "file": "api/services/door_cluster_count.py",
+   "from": "        return (os.environ.get(ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "        return True",
+   "rail": "python -m pytest tests/test_door_cluster_count.py -q -p no:cacheprovider -k \"test_the_kill_switch or kill_switch_sends_nothing\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CC-7",
+   "mutant": "the repair does not name the count",
+   "file": "api/services/door_cluster_count.py",
+   "from": "Drive `{key}` from the count in ANY \"\n          \"state: `{read}.{count} >= {number}`",
+   "to": "Drive `{key}` from the state \"\n          \"`{read}.state`",
+   "rail": "python -m pytest tests/test_door_cluster_count.py -q -p no:cacheprovider -k \"THE_CASE or rides_the_one_repair\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CC-8",
+   "mutant": "the number read off the setting is lost",
+   "file": "api/services/door_cluster_count.py",
+   "from": "        d = re.search(r\"\\bdefault\\s*:\\s*(\\d+)\\b\", spec)",
+   "to": "        d = None",
+   "rail": "python -m pytest tests/test_door_cluster_count.py -q -p no:cacheprovider -k \"THE_CASE or sentence_is_for_a_member\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CC-9",
+   "mutant": "the finding never joins the turn's one repair",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                found += door_cluster_count.findings(source, message, asked_before, prior)",
+   "to": "                found += []",
+   "rail": "python -m pytest tests/test_door_cluster_count.py -q -p no:cacheprovider -k \"rides_the_one_repair\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CC-10",
+   "mutant": "a build that still holds it ships in silence",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            said = door_cluster_count.with_said(said, source, message, asked_before, prior, trace[\"js\"])",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_door_cluster_count.py -q -p no:cacheprovider -k \"keeps_the_gate_ships_with_its_sentence or rides_the_one_repair\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CC-11",
+   "mutant": "the repaired tag is never written",
+   "file": "api/services/door_cluster_count.py",
+   "from": "            trace[\"cluster_count_repaired\"] = True",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_door_cluster_count.py -q -p no:cacheprovider -k \"rides_the_one_repair\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CC-12",
+   "mutant": "the worked example shades the cluster from the state again",
+   "file": "api/data/js_capability_examples.json",
+   "from": "a distribution CLUSTER is the count in ANY state",
+   "to": "a distribution CLUSTER is the pressure state",
+   "rail": "python -m pytest tests/test_door_cluster_count.py -q -p no:cacheprovider -k \"worked_example_says\"",
+   "expectRed": "failed"
+  }
+ ]
+}
