@@ -149,7 +149,8 @@ def contract() -> str:
     text = CONTRACT_PATH.read_text(encoding="utf-8")
     for name, value in _contract_values().items():
         text = text.replace("{{" + name + "}}", value)
-    return text
+    from api.services import reply_brief           # (2026-12-25) rule 6, the reply: what is on the chart first
+    return reply_brief.contract_text(text)
 
 
 def _contract_values() -> Dict[str, str]:

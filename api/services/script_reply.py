@@ -249,7 +249,7 @@ def _reply_call(system: str, messages: Optional[List[Dict[str, Any]]], key: str,
 #: show, and a sentence is changed only when the code contradicts it. `dropped_legend_reading` is the one such loss the
 #: door can prove without a model.
 REPLY_CHECK_ENV = "DOOR_REPLY_CHECK"
-CHECK_SYSTEM = (
+MASTER_CHECK_SYSTEM = (
     "You check one reply before a trading-platform member reads it. A writer built a chart indicator (the code is "
     "given) and drafted the reply. You return the reply the member will see. You cannot change the code.\n\n"
     "The reply must be TRUE to the code, short, and in plain trader language. Your first job is to take out or "
@@ -291,6 +291,10 @@ CHECK_SYSTEM = (
     "question at most), as the last sentence. Keep the draft's wording wherever it is already true and plain: do not "
     "rewrite for taste. " + reply_voice.PLAIN_WORDS_RULE + "\n\n"
     "Output the reply between <reply> and </reply> and nothing else: no working, no notes, no list of what you changed.")
+#: ⭐⭐ (2026-12-25) the on-the-chart-first, short, one-offer-on-a-first-build reply (`reply_brief.CHECK_EDITS`;
+#: DOOR_REPLY_BRIEF=off: `MASTER_CHECK_SYSTEM` exactly)
+from api.services import reply_brief  # noqa: E402
+CHECK_SYSTEM = reply_brief.check_system(MASTER_CHECK_SYSTEM)
 #: a checked reply shorter than this, or one carrying code styling, is not used: the draft is said as written
 CHECK_MIN_CHARS = 40
 

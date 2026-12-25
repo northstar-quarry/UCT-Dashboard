@@ -49,7 +49,8 @@ def test_a_size_the_member_gave_is_not_one_i_chose_as_written(words):
     assert reply_voice.unstated_settings(MILLIONS_SRC, words, "", "js") == []
 
 
-def test_the_settings_line_of_M037_names_only_the_assistants_numbers():
+def test_the_settings_line_of_M037_names_only_the_assistants_numbers(monkeypatch):
+    monkeypatch.setenv("DOOR_REPLY_BRIEF", "off")   # (2026-12-25) the line is said only with the switch off (`reply_brief`)
     line = reply_voice.settings_line(R_SRC, "breakeven after a 1R gain, then a 6R target", "", "js")
     assert line == "Numbers I chose, all changeable in the indicator's settings: Entry breakout lookback 20."
 
@@ -88,7 +89,8 @@ def test_a_number_the_first_reply_said_in_prose_is_not_listed_on_the_follow_up()
     assert reply_voice.unstated_settings(src, "show the range name on the last bar", "", "js", turns) == []
 
 
-def test_CONTROL_a_setting_new_on_the_follow_up_is_still_named():
+def test_CONTROL_a_setting_new_on_the_follow_up_is_still_named(monkeypatch):
+    monkeypatch.setenv("DOOR_REPLY_BRIEF", "off")
     turns = [{"role": "member", "text": "mark days over 9M shares"},
              {"role": "assistant", "text": "Yellow marks each day over 9 million shares, against a 20-day average."}]
     line = reply_voice.settings_line(VOL_SRC, "make the colour blue", "Now blue.", "js", turns)
