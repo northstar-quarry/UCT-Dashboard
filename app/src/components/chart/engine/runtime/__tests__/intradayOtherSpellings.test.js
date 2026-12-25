@@ -76,6 +76,18 @@ plot(ta.barssince(${x} > ${x}[1]))\nplot(ta.ema(${x}, 5))\nplot(ta.crossover(${x
       same(v(5)(`x = ${read}\n${uses('x')}`), v(5)(`x = ${read}\nvar float y = na\ny := x\n${uses('y')}`))
     }
   })
+  // ⚰️ a v4 strategy whose order waits for a value it reads only some bars back stopped with a sentence meant for engineers
+  // (`close[2] > emaSmooth2[2]`)
+  it('a written-out number of bars back and nothing else, named, in what a v4 strategy waits for', () => {
+    vi.stubEnv('VITE_PINE_STRATEGY_BROKER_ENABLED', '1')
+    const st = (kept, k1, k2) => `//@version=4\nstrategy("t")\n${kept}a = close[2] > open[2] and ${k1} > ${k2}\nb = ${k1} < ${k2}\nif a
+    strategy.entry("L", true)\nif b\n    strategy.close("L")\nplot(a ? 1 : 0)\nplot(b ? 1 : 0)`
+    for (const read of ['security(syminfo.tickerid, "60", ema(low, 5))', 'security("AMEX:SPY", "60", ema(low, 5))']) {
+      const got = st(`e = ${read}\n`, 'e[1]', 'e[2]')
+      same(got, st(`e = ${read}\nvar float k = na\nk := e\nk2 = k[2]\nk1 = k[1]\n`, 'k1', 'k2'))
+      expect(run(got)[0].filter((x, i, all) => i && x !== all[i - 1]).length).toBeGreaterThan(50)
+    }
+  })
   it('a period no table names is averaged and looked back on', () => {
     same(v(5)('r = input.timeframe("360", "x")\nc = request.security(syminfo.tickerid, r, close)\nplot(ta.sma(c, 5))\nplot(c[1])'),
       v(5)('c = request.security(syminfo.tickerid, "360", close)\nvar float s = na\ns := c\nplot(ta.sma(s, 5))\nplot(s[1])'), ['360', '60', '30'])

@@ -16236,7 +16236,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           slotHistoryGuard(slot, at)
           return v6BoolHistoryIr(node, scope, histSlot(slot, hoistedHistorySlot(slot, back, at), back), back)
         }
-        return v6BoolHistoryIr(node, scope, hist(column(columnOf(node.arg, locate(node.tok))), back), back)
+        let past = null
+        try { past = columnOf(node.arg, locate(node.tok)) } catch (e) {
+          // ⭐ ENGINE 155 — bars that are no column of this chart's, as at a moving offset above: kept on its own line
+          const at = locate(node.tok)
+          const hoisted = e && (e.guard === OTHER_SYMBOL_COLUMN || insideDayOf(e)) ? hoistCommittedSeries(node.arg, scope, 'history') : null
+          if (!hoisted) throw e
+          if (back === 0) return read(hoisted.slot)
+          slotHistoryGuard(hoisted.slot, at)
+          return v6BoolHistoryIr(node, scope, histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, back, at), back), back)
+        }
+        return v6BoolHistoryIr(node, scope, hist(column(past), back), back)
       }
       case 'call': {
         // ⭐ engine 135 — `ticker.standard(symbol)` as a text is that symbol's id on the chart a script is handed (`hist-check-50` x2)

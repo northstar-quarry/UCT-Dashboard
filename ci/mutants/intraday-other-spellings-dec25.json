@@ -64,6 +64,15 @@
       "to": "    if (rec.error && !reads && rec.error.frameName === null) {",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayOtherSpellings.test.js",
       "expectRed": "a walk over a list of lengths"
+    },
+    {
+      "id": "IS-9",
+      "mutant": "the fixed past of an average of other bars is asked of the chart's columns alone",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "          if (!hoisted) throw e\n          if (back === 0) return read(hoisted.slot)",
+      "to": "          throw e",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayOtherSpellings.test.js",
+      "expectRed": "in what a v4 strategy waits for"
     }
   ]
 }
