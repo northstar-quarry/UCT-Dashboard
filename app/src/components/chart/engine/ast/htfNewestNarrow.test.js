@@ -14,6 +14,8 @@
 //   cum(x)                  withheld          close                 12 (reads no merge)
 //   x[1] + close            22                a merge under a merge withheld (the whole-tree rule, kept)
 // and the controls: a forming newest bar and a Friday (a week closed) draw every shape.
+// ⭐⭐ ENGINE 151 — the withheld rows are a newest bar whose state is UNKNOWN. A FINISHED one off the exchange's own bars is read:
+// the last completed week (`hist-check-423`): x = 10, nz = 10, sma(x, 3) = 10, cum(x) = 5 x 5 + 3 x 10 = 55.
 import { describe, it, expect } from 'vitest'
 import { interpret, TF_MERGE, TF_MERGE_NEWEST_CODE } from './interpret'
 
@@ -27,6 +29,7 @@ const X = merge('W')
 const DAYS = ['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06', '2026-11-09', '2026-11-10',
   '2026-11-11', '2026-11-12', '2026-11-13', '2026-11-16', '2026-11-17']
 const barsOn = (days) => days.map((t, i) => ({ t, o: i + 1, h: i + 1.5, l: i + 0.5, c: i + 1, v: 100 }))
+const UNKNOWN = null
 const newest = (tree, days, forming = false, sink) => {
   const col = interpret(tree, barsOn(days), {}, undefined, undefined,
     { tf: 'D', historyFromListing: true, newestBarIsForming: forming, ...(sink ? { chartClockSink: sink } : {}) })
@@ -35,31 +38,32 @@ const newest = (tree, days, forming = false, sink) => {
 }
 
 const SHAPES = [
-  ['x', X, null, 12],
-  ['x[1]', off(1, X), 10, 10],
-  ['x[2]', off(2, X), 10, 10],
-  ['nz(x, 0)', call('nz', X, num(0)), null, 12],
-  ['na(x) ? x[1] : x', op('?:', call('na', X), off(1, X), X), null, 12],
-  ['sma(x, 3)', call('sma', X, num(3)), null, (10 + 10 + 12) / 3],
-  ['close', CLOSE, 12, 12],
-  ['x[1] + close', op('+', off(1, X), CLOSE), 22, 22],
+  // name, tree, state unknown, forming, finished
+  ['x', X, null, 12, 10],
+  ['x[1]', off(1, X), 10, 10, 10],
+  ['x[2]', off(2, X), 10, 10, 10],
+  ['nz(x, 0)', call('nz', X, num(0)), null, 12, 10],
+  ['na(x) ? x[1] : x', op('?:', call('na', X), off(1, X), X), null, 12, 10],
+  ['sma(x, 3)', call('sma', X, num(3)), null, (10 + 10 + 12) / 3, 10],
+  ['close', CLOSE, 12, 12, 12],
+  ['x[1] + close', op('+', off(1, X), CLOSE), 22, 22, 22],
 ]
 
-describe('a finished newest bar inside its week: only a root that reads x on that bar is withheld', () => {
-  for (const [name, tree, finished] of SHAPES) {
-    it(`${name}: ${finished === null ? 'withheld' : finished}`, () => {
-      expect(newest(tree, DAYS)).toBe(finished)
+describe('a newest bar of unknown state inside its week: only a root that reads x on that bar is withheld', () => {
+  for (const [name, tree, unknown] of SHAPES) {
+    it(`${name}: ${unknown === null ? 'withheld' : unknown}`, () => {
+      expect(newest(tree, DAYS, UNKNOWN)).toBe(unknown)
     })
   }
   it('cum(x): withheld (a running value carries x on the newest bar)', () => {
-    expect(newest(call('cum', X), DAYS)).toBe(null)
+    expect(newest(call('cum', X), DAYS, UNKNOWN)).toBe(null)
   })
   it('the code is named only for a tree that withholds: x names it, x[1] does not', () => {
     const named = new Map()
-    newest(X, DAYS, false, named)
+    newest(X, DAYS, UNKNOWN, named)
     expect(named.has(TF_MERGE_NEWEST_CODE)).toBe(true)
     const quiet = new Map()
-    newest(off(1, X), DAYS, false, quiet)
+    newest(off(1, X), DAYS, UNKNOWN, quiet)
     expect(quiet.has(TF_MERGE_NEWEST_CODE)).toBe(false)
   })
   it('⛔ a merge under another merge keeps the whole-tree rule: its x[1] is still withheld', () => {
@@ -72,6 +76,16 @@ describe('a finished newest bar inside its week: only a root that reads x on tha
     expect(Number.isFinite(col[long.length - 2])).toBe(true)          // CONTROL: the bar before is drawn
     expect(newest(nested, long)).toBe(null)
   })
+})
+
+describe('⭐⭐ ENGINE 151: a FINISHED newest bar inside its week reads the last completed week, nothing named', () => {
+  for (const [name, tree, , , finished] of [...SHAPES, ['cum(x)', call('cum', X), null, 57, 55]]) {
+    it(`${name} = ${finished}`, () => {
+      const sink = new Map()
+      expect(newest(tree, DAYS, false, sink)).toBeCloseTo(finished, 9)
+      expect(sink.has(TF_MERGE_NEWEST_CODE)).toBe(false)
+    })
+  }
 })
 
 describe('CONTROLS: a newest bar whose merge is known draws every shape', () => {

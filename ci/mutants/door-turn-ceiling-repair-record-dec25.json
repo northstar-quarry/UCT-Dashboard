@@ -1,0 +1,69 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-25, speed census) a second timed-out self-check of a turn waits STRUCK_CEILING_S, not the whole ceiling; and the turn's usage names what started its self-check repair and which program shipped.",
+ "mutants": [
+  {
+   "id": "CEIL-1",
+   "mutant": "the turn's later checks wait the whole ceiling again",
+   "file": "api/services/door_self_verify.py",
+   "from": "    return STRUCK_CEILING_S if struck and short_ceiling_on() else CHECK_CEILING_S",
+   "to": "    return CHECK_CEILING_S",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_check_short_ceiling.py",
+   "expectRed": "test_THE_CASE_after_one_check_waited_the_ceiling"
+  },
+  {
+   "id": "CEIL-2",
+   "mutant": "no answer from the engine does not shorten the rest of the turn",
+   "file": "api/services/door_self_verify.py",
+   "from": "STRUCK_SKIPS = (\"ceiling\", \"engine:no-answer\")",
+   "to": "STRUCK_SKIPS = (\"ceiling\",)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_check_short_ceiling.py",
+   "expectRed": "test_no_answer_from_the_engine_makes_the_rest_short_too"
+  },
+  {
+   "id": "CEIL-3",
+   "mutant": "the door's turn is not one turn for its checks",
+   "file": "api/services/definition_conversation.py",
+   "from": "        with door_self_verify.one_turn():",
+   "to": "        with open(os.devnull):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_check_short_ceiling.py",
+   "expectRed": "test_THE_DOOR_runs_each_turn_inside_one_turn"
+  },
+  {
+   "id": "CEIL-4",
+   "mutant": "the switch no longer restores the whole ceiling",
+   "file": "api/services/door_self_verify.py",
+   "from": "os.environ.get(\"DOOR_CHECK_SHORT_CEILING\", \"on\")",
+   "to": "os.environ.get(\"DOOR_CHECK_SHORT_CEILING_UNREAD\", \"on\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_check_short_ceiling.py",
+   "expectRed": "test_CONTROL_the_switch_off_is_the_full_ceiling_every_time"
+  },
+  {
+   "id": "CEIL-5",
+   "mutant": "a check that answered shortens the rest of the turn",
+   "file": "api/services/door_self_verify.py",
+   "from": "            if struck is not None and v.skipped in STRUCK_SKIPS:",
+   "to": "            if struck is not None:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_check_short_ceiling.py",
+   "expectRed": "test_CONTROL_a_check_that_answered_or_did_not_apply"
+  },
+  {
+   "id": "REC-1",
+   "mutant": "a draft shipped after a worse repair is counted as the repair",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                trace[\"js\"][door_repair_record.KEPT_KEY] = \"original\" if answer is fallback[0] else \"repair\"",
+   "to": "                trace[\"js\"][door_repair_record.KEPT_KEY] = \"repair\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_repair_record.py",
+   "expectRed": "test_THE_TURN_a_repair_that_came_back_worse_says_the_draft_shipped"
+  },
+  {
+   "id": "REC-2",
+   "mutant": "the repair record never reaches the turn's usage",
+   "file": "api/services/definition_conversation.py",
+   "from": "        result[\"usage\"][\"repair\"] = repair_said",
+   "to": "        pass",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_repair_record.py",
+   "expectRed": "test_THE_DOOR_puts_the_record_in_the_turns_usage"
+  }
+ ]
+}

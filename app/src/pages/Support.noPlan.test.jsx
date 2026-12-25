@@ -50,10 +50,11 @@ describe('the list, with no plan', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Support' })).toBeInTheDocument()
     expect(screen.getByText('A direct line to the team.')).toBeInTheDocument()
     expect(await screen.findByText('Card was declined')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Your tickets' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Your reports' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Talk to us' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Write to support' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'New ticket' })).toBeInTheDocument()
+    // the page's own button and the "Talk to us" card's: both open the form
+    expect(screen.getAllByRole('button', { name: 'Write to support' })).toHaveLength(2)
+    expect(screen.getByRole('button', { name: 'Report a problem' })).toBeInTheDocument()
   })
 
   it('shows no answers, tours, feature lists or Floor line, and no link to a page they cannot open', async () => {

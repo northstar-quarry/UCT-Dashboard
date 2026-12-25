@@ -10,7 +10,7 @@ POST /api/logos/prewarm — trigger a full universe warm pass on demand.
 GET  /api/logos/status  — live progress of the warm pass.
 """
 from fastapi import APIRouter, Response
-from fastapi.responses import FileResponse
+from api.services import route_lanes, web_roles
 from api.services import ticker_logos as tl
 from api.services import ticker_logos_prewarm as pw
 
@@ -27,32 +27,57 @@ router = APIRouter()
 # any hires/logo-content change, or the old logo lingers in caches for up to a year.
 _HIT_HEADERS = {"Cache-Control": "public, max-age=31536000, immutable"}
 
-# A cold miss returns a transparent 1x1 pixel while the real logo resolves in the
-# background. This MUST NOT be shared-cached: if Cloudflare pinned the pixel at the
-# edge, every OTHER viewer would get a blank for that ticker until the (short) TTL
-# expired, even after the logo resolved. `no-store` keeps it origin-only + tells the
-# browser to re-request next render, so the real logo is picked up as soon as it's
-# warm (the client's own retry loop also re-hits with `?_r=`). The frontend detects
-# the pixel via naturalWidth<=2 and shows a monogram, so this is never a broken image.
-_MISS_HEADERS = {"Cache-Control": "no-store"}
+# A miss returns a transparent 1x1 pixel while the real logo resolves in the background.
+# ⚰️ It was `no-store` so the edge would never pin a blank. That made every retry an ORIGIN
+# request: CompanyLogo retried 7 times with `?_r=N`, so one logo-less symbol cost 8 requests
+# per mounted logo per browser, all on the web leader, and on 2026-12-25 16:48Z sixteen
+# browsers opening /charts froze its event loop with them (379 in one minute, 64/64 tokens).
+# ⭐ Now the pixel is kept 5 MINUTES by the edge and the browser. Cloudflare's rule on this
+# path uses the origin's Cache-Control and its cache key includes the query string, so the
+# bare `?v=` address and each `&_r=1` / `&_r=2` retry address are each ONE edge entry per
+# symbol shared by every browser, for at most 300 s. A logo that resolves meanwhile shows on
+# the next request after that: within about 5 minutes, never pinned longer. The client now
+# retries twice (CompanyLogo.jsx RETRY_BACKOFF).
+MISS_MAX_AGE_S = 300
+_MISS_HEADERS = {"Cache-Control": f"public, max-age={MISS_MAX_AGE_S}"}
+
+
+def _png(data: bytes, headers: dict) -> Response:
+    return Response(content=data, media_type="image/png", headers=dict(headers))
 
 
 @router.get("/api/ticker-logo/{sym}")
-def ticker_logo(sym: str, name: str = None, alt: str = None):
+async def ticker_logo(sym: str, name: str = None, alt: str = None):
     """`name` (company name) + `alt` (exchange-suffixed provider symbol, e.g.
     005930.KS) are optional resolution hints for non-US tickers that have no logo
-    under their bare symbol — passed by the Model Book for foreign stocks."""
-    path = tl.get_logo_path(sym)
-    if path and tl.coin_logo_stale(sym):
-        # a coin's picture from a ticker source may be another coin's: replaced now, and never cached for a year meanwhile
-        if tl.coin_logo_tried(sym):
-            return FileResponse(path, media_type="image/png", headers=_MISS_HEADERS)
-        path = None
-    if path:
-        return FileResponse(path, media_type="image/png", headers=_HIT_HEADERS)
-    tl.schedule_resolve(sym, name=name, alt=alt)
-    return Response(content=tl.TRANSPARENT_PNG, media_type="image/png",
-                    headers=_MISS_HEADERS)
+    under their bare symbol — passed by the Model Book for foreign stocks.
+
+    ⭐ (2026-12-25) `async def`, and nothing here blocks the event loop: a held hit and a
+    recent miss are answered from memory; otherwise ONE disk read runs on the route's own
+    lane (`route_lanes` "logo"), never the shared thread pool (see `_MISS_HEADERS`).
+
+    On a web FOLLOWER only a hit is answered here (the bytes on the shared volume, the same
+    answer the leader gives). A miss or a coin whose picture is being replaced is handed to
+    the leader: the background resolve's dedup and cap (`_INFLIGHT`, 8) are per process, and
+    the leader is the one process that runs them."""
+    s = tl.key(sym)
+    data = tl.held_logo(s)
+    if data is not None:
+        return _png(data, _HIT_HEADERS)
+    kind = "miss"
+    if s and not tl.recent_miss(s):
+        kind, data = await route_lanes.run("logo", tl.lookup, s)
+        if kind == "hit":
+            return _png(data, _HIT_HEADERS)
+    if web_roles.is_follower():
+        from api.services import web_follower_proxy
+        return web_follower_proxy.hand_off_response()
+    if kind == "coin_held":
+        # a coin's picture from a ticker source may be another coin's: shown while its own
+        # is fetched, and never cached for a year meanwhile
+        return _png(data, _MISS_HEADERS)
+    tl.schedule_resolve(s, name=name, alt=alt)
+    return _png(tl.TRANSPARENT_PNG, _MISS_HEADERS)
 
 
 @router.post("/api/logos/prewarm")

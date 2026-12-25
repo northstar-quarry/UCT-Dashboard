@@ -291,6 +291,7 @@
       "api/services/journal_two/trade_refs.py",
       "api/services/journal_two/trades.py",
       "api/services/junction_repair.py",
+      "api/services/leader_refresh_kick.py",
       "api/services/level_history.py",
       "api/services/licensed_reference.py",
       "api/services/listing_break.py",

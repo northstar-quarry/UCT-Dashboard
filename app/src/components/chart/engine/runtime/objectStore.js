@@ -30,7 +30,7 @@ import { packedToObjectHex } from './colours.js'
 import { objectHandle, isDrawingHandle } from './handles.js'
 import { isUdtRecord, fieldGet } from './records.js'
 import { ENUM_NA_SENTENCE, ENUM_DROPS } from '../enumNaRule.js'
-import { pointSizeWord } from '../objectPointSizes.js'
+import { isPointSize } from '../objectPointSizes.js'
 import { fresh } from './slices.js'
 import { writeCell, spanned, CELL_WRITE } from '../objectCells.js'
 
@@ -228,6 +228,16 @@ export function isArmSafeObjectOp(name) {
   const spec = Object.hasOwn(OBJECT_OPS, name) ? OBJECT_OPS[name] : null
   return !!spec && (spec.kind === 'get' || spec.kind === 'all')
 }
+/** ⭐ ENGINE 154 — a READ that can stop the run, so it stands in an arm only where the arm is a jump, as Pine's is: `line.get_price`
+ *  (a vertical line), and a getter of a drawing whose family is not known here. It makes and changes nothing. */
+export function isArmJumpObjectOp(name) {
+  if (typeof name !== 'string') return false
+  if (name.startsWith('any.')) {
+    const fams = Object.hasOwn(ANY_METHODS, name.slice(4)) ? ANY_METHODS[name.slice(4)] : []
+    return fams.length > 0 && fams.every((f) => ['get', 'price'].includes(OBJECT_OPS[`${f}.${name.slice(4)}`].kind))
+  }
+  return Object.hasOwn(OBJECT_OPS, name) && OBJECT_OPS[name].kind === 'price'
+}
 
 /** The method names a receiver of an UNKNOWN family may call, with the families
  *  that define each — the run-time dispatch table for `any.<method>`. */
@@ -419,10 +429,9 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
         // ⭐⭐ ENGINE 52 — Pine v6's INTEGER text size, in typographic points (`text_size = 11`):
         // carried as that number, as the host lane carries it; the renderers size it
         // (`objectCanvas.js::textSizePx`, the reference's word ↔ point table). 0 is `size.auto`.
-        // Only a size the reference equates with a word (`objectPointSizes.js`); any other int
-        // is withheld by name, as the host lane withholds it.
+        // One below 0 or not whole is withheld by name, as the host lane withholds it (`objectPointSizes.js`).
         if ((prop === 'size' || prop === 'text_size') && isNum(raw) && Number.isFinite(raw)) {
-          if (pointSizeWord(raw, prop === 'size' ? 'label' : 'boxTable') !== null) return raw
+          if (isPointSize(raw)) return raw
           withhold(fam, ENUM_DROPS.pointsUnwitnessed.sentence)
           return undefined
         }

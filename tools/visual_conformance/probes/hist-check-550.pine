@@ -1,0 +1,14 @@
+//@version=6
+indicator("Hist Check 550", overlay = false)
+plot(chart.left_visible_bar_time, "A1")
+plot(chart.right_visible_bar_time, "A2")
+plot(time, "A3")
+plot(bar_index, "A4")
+plot(time == chart.left_visible_bar_time ? 1 : 0, "A5")
+plot(time == chart.right_visible_bar_time ? 1 : 0, "A6")
+plot(barstate.islast ? 1 : 0, "A7")
+var float hi = na
+if time >= chart.left_visible_bar_time and time <= chart.right_visible_bar_time
+    hi := math.max(nz(hi, high), high)
+plot(hi, "A8")
+plot(chart.right_visible_bar_time - time, "A9")

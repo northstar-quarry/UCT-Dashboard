@@ -3,7 +3,8 @@
   "The bar states of the NEWEST bar, read from Hist Check 249 (tools/visual_conformance/probes/hist-check-249.pine) on TradingView on the evening of 2026-12-23, after the 16:00 ET close (21:00Z).",
   "DAILY: isconfirmed is 0 and islastconfirmedhistory is on the bar before, hours after the close. isrealtime / ishistory depend on the arrival: right after loading the newest bar reads as history, and as realtime once one after-hours trade has arrived.",
   "INTRADAY: a newest bar whose period has ended is confirmed at once. WEEKLY and MONTHLY: their period was still running that evening.",
-  "CONFIRMATION: the closed daily bar turns confirmed at 20:00 ET (01:00Z): 0 at 00:59:41Z, 1 at 01:00:17Z, on both symbols. A chart that has received an after-hours trade keeps isrealtime 1, and islastconfirmedhistory on the bar before; one loaded afterwards reads the bar as confirmed history, the last of it."
+  "CONFIRMATION: the closed daily bar turns confirmed at 20:00 ET (01:00Z): 0 at 00:59:41Z, 1 at 01:00:17Z, on both symbols. A chart that has received an after-hours trade keeps isrealtime 1, and islastconfirmedhistory on the bar before; one loaded afterwards reads the bar as confirmed history, the last of it.",
+  "EARLY CLOSE: the last row is the next day, 2026-12-24, which closed at 13:00 ET: confirmed at 17:00:35 ET (22:00:35Z). Nothing was read between 13:00 and 17:00 that day."
  ],
  "rows": [
   {
@@ -346,6 +347,19 @@
   },
   {
    "instantUTC": "2026-12-24T01:14:03Z",
+   "symbol": "NYSE:RDDT",
+   "tf": "1D",
+   "session": "regular",
+   "newestBar": {
+    "isrealtime": 0,
+    "ishistory": 1,
+    "isconfirmed": 1,
+    "islastconfirmedhistory": 1,
+    "isnew": 1
+   }
+  },
+  {
+   "instantUTC": "2026-12-24T22:00:35Z",
    "symbol": "NYSE:RDDT",
    "tf": "1D",
    "session": "regular",

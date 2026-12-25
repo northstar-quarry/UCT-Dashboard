@@ -6,7 +6,7 @@
 // GRADED against TradingView's own numbers: `vw-chart-type-tickers-{rddt,spy}-1d-2026-12-11` (#4882, our probe
 // `tools/visual_conformance/probes/vw-chart-type-tickers.pine`), plots H01-H05, on EVERY bar of both captures. The
 // script run here is those five plots alone, written here (the capture's own script also asks renko, line break, kagi,
-// point & figure and a weekly Heikin-Ashi read, which keep their refusals, so the whole probe is not served).
+// and point & figure, which keep their refusals, so the whole probe is not served). H06-H09, the weekly read, since engine 152.
 import { describe, it, expect, afterEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -23,17 +23,21 @@ const rowsOf = (cap) => {
   return cap.bars.rows.map((r) => ({ t: new Date(r[at('time')] * 1000).toISOString().slice(0, 10),
     o: r[at('open')], h: r[at('high')], l: r[at('low')], c: r[at('close')], v: r[at('volume')] }))
 }
-// plot_2 .. plot_6 are H01 .. H05 (A00 / A01 are plot_0 / plot_1), the probe's own order
+// plot_2 .. plot_10 are H01 .. H09 (A00 / A01 are plot_0 / plot_1), the probe's own order
 const vendorCol = (cap, k) => cap.plotValues.rows.map((r) => r[cap.plotValues.fields.indexOf(`plot_${k}`)])
 
 const HA = (lines, v = 6) => [`//@version=${v}`, 'indicator("ha own")', ...lines].join('\n')
-const FIVE = HA([
+const NINE = HA([
   'ha = ticker.heikinashi(syminfo.tickerid)',
   'plot(request.security(ha, timeframe.period, open), "H01")',
   'plot(request.security(ha, timeframe.period, high), "H02")',
   'plot(request.security(ha, timeframe.period, low), "H03")',
   'plot(request.security(ha, timeframe.period, close), "H04")',
   'plot(request.security(ha, timeframe.period, close, lookahead = barmerge.lookahead_on), "H05")',
+  'plot(request.security(ha, "W", open), "H06")',
+  'plot(request.security(ha, "W", high), "H07")',
+  'plot(request.security(ha, "W", low), "H08")',
+  'plot(request.security(ha, "W", close), "H09")',
 ])
 let n = 0
 const doc = (source, outs) => {
@@ -54,25 +58,27 @@ afterEach(() => { resetRuntimeSessions(); resetRuntimeLedgers() })
 
 describe('HA-OWN — the chart\'s own Heikin-Ashi bars at its own daily timeframe, graded on every bar', () => {
   for (const [sym, ticker, bars] of [['rddt', 'RDDT', 685], ['spy', 'SPY', 8526]]) {
-    it(`vw-chart-type-tickers-${sym}-1d: H01-H05 equal TradingView's on all ${bars} bars`, () => {
+    it(`vw-chart-type-tickers-${sym}-1d: H01-H09 equal TradingView's on all ${bars} bars`, () => {
       const cap = load(sym)
       const rows = rowsOf(cap)
       expect(rows.length).toBe(bars)
-      const outs = ['H01', 'H02', 'H03', 'H04', 'H05']
-      const got = computeRuntimeColumns(doc(FIVE, outs), rows, ctxOf(ticker))
+      const outs = ['H01', 'H02', 'H03', 'H04', 'H05', 'H06', 'H07', 'H08', 'H09']
+      const got = computeRuntimeColumns(doc(NINE, outs), rows, ctxOf(ticker))
       let compared = 0
       outs.forEach((k, j) => {
         const want = vendorCol(cap, 2 + j)
         const ours = Array.from(got[k])
         expect(ours.length, k).toBe(bars)
         for (let i = 0; i < bars; i += 1) {
+          // RDDT's first week has no finished week before it: TradingView draws nothing there, and so does this chart
+          if (sym === 'rddt' && j >= 5 && i < 1) { expect([Number.isFinite(want[i]), Number.isFinite(ours[i])], `${k} bar ${i}`).toEqual([false, false]); compared += 1; continue }
           expect(Number.isFinite(want[i]), `${k} vendor bar ${i}`).toBe(true)
           // exact to the double's last bits (TradingView's numbers are not rounded to the tick: #4882)
           expect(Math.abs(ours[i] - want[i]) <= 1e-9 * Math.max(1, Math.abs(want[i])), `${k} bar ${i}: ${ours[i]} vs ${want[i]}`).toBe(true)
           compared += 1
         }
       })
-      expect(compared).toBe(5 * bars)
+      expect(compared).toBe(9 * bars)
     })
   }
 
@@ -134,13 +140,10 @@ describe('HA-OWN — the chart\'s own Heikin-Ashi bars at its own daily timefram
 })
 
 describe('⛔ HA-OWN — what still refuses, by name', () => {
-  it('a weekly Heikin-Ashi read (captured, H06-H09, not served here)', () => {
-    const r = refusalOf(HA(['plot(request.security(ticker.heikinashi(syminfo.tickerid), "W", close))']))
+  it('a period below the chart\'s (⭐ a longer one and another symbol\'s are served since engine 152: `hist-check-447`)', () => {
+    const r = refusalOf(HA(['plot(request.security(ticker.heikinashi(syminfo.tickerid), "60", close))']))
     expect(r && r.guard).toMatch(/^pine:(builtin|request)$|^runtime:request$/)
-  })
-  it('another symbol\'s Heikin-Ashi bars', () => {
-    const r = refusalOf(HA(['plot(request.security(ticker.heikinashi("AAPL"), timeframe.period, close))']))
-    expect(r && r.guard).toMatch(/^pine:(builtin|request)$|^runtime:request$/)
+    expect(refusalOf(HA(['plot(request.security(ticker.heikinashi("AAPL"), timeframe.period, close))']))).toBe(null)
   })
   it('a bare `heikinashi` in v5 is no built-in (v5 renamed it `ticker.heikinashi`)', () => {
     expect(refusalOf(HA(['plot(request.security(heikinashi(syminfo.tickerid), timeframe.period, close))'], 5))).not.toBe(null)

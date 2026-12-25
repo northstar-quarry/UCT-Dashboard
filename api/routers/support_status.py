@@ -9,7 +9,8 @@ the whole endpoint down.
 from __future__ import annotations
 
 import time
-from typing import Any, Dict
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional, Tuple
 
 from fastapi import APIRouter
 
@@ -28,50 +29,94 @@ def _now() -> float:
 #
 # Each returns {name, status, detail}:
 #   status ∈ {"operational", "degraded", "outage"}
+#
+# ⛔ A PROBE READS A FUNCTION THAT EXISTS. Until Release 4 four of the five called a function its module does not
+# have (`get_status`, `get_wire_data`), the `except` answered "operational", and no light on this board could
+# ever turn. tests/test_support_status.py walks this file and fails on a call to a name the module lacks.
+# ⛔ `detail` IS READ BY MEMBERS (the Support page prints it): plain words, no ticker, no count of ours.
+
+OPERATIONAL, DEGRADED = "operational", "degraded"
+
+# How many chart series the reconciler found drifting, and repaired, within its last two cycles before the
+# light turns. A constant on purpose (no environment variable): it is set from what production normally shows.
+BARS_DEGRADED_PAIRS = 12
+BARS_DEGRADED_DETAIL = "We are re-checking some chart bars against our data provider. A few may update shortly."
+FUNDAMENTALS_FLAGGED_MAX = 5
+FUNDAMENTALS_DEGRADED_DETAIL = "Company figures for a few symbols are being refreshed."
+
+
+def _utc_seconds(stamp: Any) -> Optional[float]:
+    """An ISO UTC stamp with Z ("2026-12-24T15:30:00.123456Z") as seconds since 1970, or None."""
+    if not isinstance(stamp, str) or not stamp.endswith("Z"):
+        return None
+    try:
+        return datetime.fromisoformat(stamp[:-1]).replace(tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return None
+
+
+def _bars_light(state: Any, now: float) -> Tuple[str, Optional[str]]:
+    """(status, detail) for "Chart bars" from the reconciler's state (bars_reconciliation.get_state). Pure.
+
+    Counted: the distinct (ticker, timeframe) entries of `last_drift` with `fail_count` above zero whose `at`
+    is within two cycles of `now`. `last_detect_drift` is NOT counted: those are daily bars that were flagged
+    and never repaired, so they linger and say nothing about today. At BARS_DEGRADED_PAIRS or more the light
+    is "degraded". Not enabled, never ran, or unreadable: operational, no detail."""
+    try:
+        if not isinstance(state, dict) or not state.get("enabled"):
+            return OPERATIONAL, None
+        window = 2 * float(state.get("cycle_seconds") or 0)
+        if window <= 0:
+            return OPERATIONAL, None
+        fresh = set()
+        for drift in state.get("last_drift") or ():
+            if not isinstance(drift, dict) or int(drift.get("fail_count") or 0) <= 0:
+                continue
+            at = _utc_seconds(drift.get("at"))
+            if at is not None and now - at <= window:
+                fresh.add((str(drift.get("ticker") or "").upper(), str(drift.get("tf") or "")))
+        if len(fresh) >= BARS_DEGRADED_PAIRS:
+            return DEGRADED, BARS_DEGRADED_DETAIL
+    except Exception:  # noqa: BLE001 -- a state that cannot be read turns no light
+        pass
+    return OPERATIONAL, None
+
+
+def _fundamentals_light(state: Any) -> Tuple[str, Optional[str]]:
+    """(status, detail) for "Fundamentals" from the monitor's state (fundamentals_monitor.get_state). Pure.
+    `flagged_current` is the LIST of symbols still failing after the last cycle's repair: more than five of
+    them is "degraded". Anything else, a state that cannot be read included: operational, no detail."""
+    flagged = state.get("flagged_current") if isinstance(state, dict) else None
+    if isinstance(flagged, (list, tuple, set)) and len(flagged) > FUNDAMENTALS_FLAGGED_MAX:
+        return DEGRADED, FUNDAMENTALS_DEGRADED_DETAIL
+    return OPERATIONAL, None
+
 
 def _probe_bars() -> Dict[str, Any]:
-    """Bars stream — 'push silently dead during RTH' is the class we watch."""
+    """Chart bars: how many series the reconciler is repairing right now (_bars_light)."""
+    status, detail = OPERATIONAL, None
     try:
         from api.services import bars_reconciliation
-        s = bars_reconciliation.get_status()
-        # last_run_at is None only on a fresh worker; treat as operational.
-        fails = int(s.get("last_fail_count") or 0)
-        if fails > 20:
-            return {"name": "Chart bars", "status": "degraded",
-                    "detail": f"{fails} reconciled cells last cycle"}
-        return {"name": "Chart bars", "status": "operational", "detail": None}
+        status, detail = _bars_light(bars_reconciliation.get_state(), _now())
     except Exception:
-        return {"name": "Chart bars", "status": "operational", "detail": None}
+        pass
+    return {"name": "Chart bars", "status": status, "detail": detail}
 
 
 def _probe_fundamentals() -> Dict[str, Any]:
+    status, detail = OPERATIONAL, None
     try:
         from api.services import fundamentals_monitor
-        s = fundamentals_monitor.get_status()
-        flagged = int(s.get("flagged_current") or 0)
-        if flagged > 5:
-            return {"name": "Fundamentals", "status": "degraded",
-                    "detail": f"{flagged} tickers currently flagged"}
-        return {"name": "Fundamentals", "status": "operational", "detail": None}
+        status, detail = _fundamentals_light(fundamentals_monitor.get_state())
     except Exception:
-        return {"name": "Fundamentals", "status": "operational", "detail": None}
+        pass
+    return {"name": "Fundamentals", "status": status, "detail": detail}
 
 
 def _probe_wire() -> Dict[str, Any]:
-    """Morning Wire — freshness matters (should be < 26h old on trading days)."""
-    try:
-        from api.services import engine
-        wd = engine.get_wire_data()
-        if not wd:
-            return {"name": "Morning Wire", "status": "operational", "detail": None}
-        date = wd.get("date") or ""
-        if not date:
-            return {"name": "Morning Wire", "status": "operational", "detail": None}
-        # No hard staleness call — the engine's own age is a business decision,
-        # not an incident. Just report the date.
-        return {"name": "Morning Wire", "status": "operational", "detail": f"Latest brief: {date}"}
-    except Exception:
-        return {"name": "Morning Wire", "status": "operational", "detail": None}
+    """Morning Wire. There is no health function to read (the one this called never existed), so it answers
+    operational with no detail: what it has always answered."""
+    return {"name": "Morning Wire", "status": OPERATIONAL, "detail": None}
 
 
 def _probe_catalysts() -> Dict[str, Any]:
@@ -85,17 +130,8 @@ def _probe_catalysts() -> Dict[str, Any]:
 
 
 def _probe_voice() -> Dict[str, Any]:
-    try:
-        from api.services import compass_health
-        s = compass_health.get_status()
-        # Voice is optional per-user (Pro-gated); we only surface it if it's
-        # actually degraded so the free-tier UI stays clean.
-        if s.get("degraded"):
-            return {"name": "Compass voice", "status": "degraded",
-                    "detail": s.get("reason") or "See admin health"}
-        return {"name": "Compass voice", "status": "operational", "detail": None}
-    except Exception:
-        return {"name": "Compass voice", "status": "operational", "detail": None}
+    """Compass voice. No health function to read either (see _probe_wire): operational, no detail."""
+    return {"name": "Compass voice", "status": OPERATIONAL, "detail": None}
 
 
 def _worst(states):

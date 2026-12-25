@@ -172,17 +172,43 @@ def _lookup(ticker: str):
     return b, t, s
 
 
-def series(ticker: str, start: Optional[str] = None, end: Optional[str] = None) -> tuple[int, dict, Optional[str]]:
-    from .currentness import evaluate
+def _held_rename(b: dict, t: str):
+    """(the symbol its document is filed under, that document's sha, the company) for a company held back (hold_back.py)
+    that has since changed its symbol: `PTIV` -> the accepted history of `PAPL`. Its new symbol has no document until the
+    company is released, and a member who types it was told the company is unknown. None when `t` is no such symbol, or
+    when two held companies claim it. The caller still proves the document is that company's (a symbol can be reused)."""
+    docs = b["manifest"]["artifacts"]["documents"]
+    hit = [i for i in (b["manifest"].get("held_back") or {}).get("issuers") or []
+           if i.get("candidate_ticker") and A.norm_ticker(i["candidate_ticker"]) == t and i.get("ticker")]
+    if len(hit) != 1:
+        return None
+    old = A.norm_ticker(hit[0]["ticker"])
+    return (hit[0]["ticker"], docs[old], f"cik:{hit[0]['cik']}") if old != t and old in docs else None
+
+
+def _find(ticker: str):
+    """(refusal, None) or (None, (bound, sha, document, the older symbol the history is held under or None))."""
     b, t, s = _lookup(ticker)
     if b == "unavailable":
-        return 503, {"detail": "market_cap_unavailable"}, None
-    if b is None or s is None:
-        return 404, {"detail": "unknown ticker"}, None
+        return (503, {"detail": "market_cap_unavailable"}, None), None
+    renamed = _held_rename(b, t) if b is not None and s is None else None
+    if b is None or (s is None and renamed is None):
+        return (404, {"detail": "unknown ticker"}, None), None
     try:
-        doc = _document(s)
+        doc = _document(s or renamed[1])
     except Unavailable:
-        return 503, {"detail": "market_cap_unavailable"}, None
+        return (503, {"detail": "market_cap_unavailable"}, None), None
+    if renamed and doc["issuer_id"] != renamed[2]:
+        return (404, {"detail": "unknown ticker"}, None), None
+    return None, (b, s or renamed[1], doc, renamed[0] if renamed else None)
+
+
+def series(ticker: str, start: Optional[str] = None, end: Optional[str] = None) -> tuple[int, dict, Optional[str]]:
+    from .currentness import evaluate
+    refused, found = _find(ticker)
+    if refused:
+        return refused
+    b, s, doc, held_as = found
     pts = doc["points"]
     gaps = doc["gaps"]
     if start or end:
@@ -193,20 +219,18 @@ def series(ticker: str, start: Optional[str] = None, end: Optional[str] = None) 
     body = {"ticker": ticker.upper(), "issuer_id": doc["issuer_id"], "listing": doc["listing"], "company_level": True,
             "build_id": b["build_id"], "points": pts, "gaps": gaps, "structure": doc["structure"],
             "authority": _authority_block(b), "currentness": cur}
-    return 200, body, _etag(b["build_id"], b["manifest_sha256"], s, start, end, cur["state"], cur.get("expected_session"))
+    if held_as:
+        body["held_as"] = held_as
+    return 200, body, _etag(b["build_id"], b["manifest_sha256"], s, start, end, cur["state"], cur.get("expected_session"),
+                            *([held_as] if held_as else []))
 
 
 def latest(ticker: str) -> tuple[int, dict, Optional[str]]:
     from .currentness import evaluate
-    b, t, s = _lookup(ticker)
-    if b == "unavailable":
-        return 503, {"detail": "market_cap_unavailable"}, None
-    if b is None or s is None:
-        return 404, {"detail": "unknown ticker"}, None
-    try:
-        doc = _document(s)
-    except Unavailable:
-        return 503, {"detail": "market_cap_unavailable"}, None
+    refused, found = _find(ticker)
+    if refused:
+        return refused
+    b, s, doc, held_as = found
     lt = doc["latest"]
     cur = evaluate(b["manifest"], heartbeat=b.get("heartbeat"))
     body = {"ticker": ticker.upper(), "issuer_id": doc["issuer_id"], "date": lt["date"],
@@ -214,7 +238,10 @@ def latest(ticker: str) -> tuple[int, dict, Optional[str]]:
             "build_id": b["build_id"], "authority": _authority_block(b), "currentness": cur}
     if lt["company_market_cap"] is None:
         body["reason"] = lt.get("reason")
-    return 200, body, _etag("latest", b["build_id"], b["manifest_sha256"], s, cur["state"], cur.get("expected_session"))
+    if held_as:
+        body["held_as"] = held_as
+    return 200, body, _etag("latest", b["build_id"], b["manifest_sha256"], s, cur["state"], cur.get("expected_session"),
+                            *([held_as] if held_as else []))
 
 
 def status() -> tuple[int, dict, Optional[str]]:

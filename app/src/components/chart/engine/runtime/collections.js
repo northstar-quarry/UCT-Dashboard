@@ -242,7 +242,7 @@ const readUnfilled = (what, v) => {
  *  ⭐ Naming them here is what turns the refusal from the false *"the runtime
  *  has no collections yet"* into the true one, and it is the same move
  *  `bool`/`string` already make in `TYPED_NEW`. */
-const DRAWING_TYPES = Object.freeze(['box', 'line', 'label', 'linefill'])
+const DRAWING_TYPES = Object.freeze(['box', 'line', 'label', 'linefill', 'table'])
 
 /** Why a sized `array.new<T>` with no initial value cannot be served.
  *
@@ -814,10 +814,15 @@ const orderArg = (a, i, what) => {
 
 /** v6's `every` / `some`: zero is false and every other number true (the entry's remark). */
 const truthsOf = (a, budget, what) => {
-  if (!(ruleVersion(budget) >= 6)) throw unpinned(`${what} in a script older than v6 (it is a v6 member)`)
   const arr = a[0]
-  if (!arr.length) throw unpinned(`${what} of an empty array`)
+  // ⭐ hist-check-551, -554, -555: v5 has both members too, and of no element each is false. A v5 list can hold `na`: it counts
+  // as false beside any other element, and a list of nothing but `na` answers `na`.
+  if (!(ruleVersion(budget) >= 5)) throw unpinned(`${what} in a script older than v5`)
+  if (!arr.length) return []
   budget.charge('ARRAY_OPERATIONS', arr.length)
+  if (ruleVersion(budget) === 5 && arr.every((v) => typeof v === 'number')) {
+    return arr.every((v) => v !== v) ? null : arr.map((v) => v === v && v !== 0)
+  }
   return realsNoNa(arr, what).map((v) => v !== 0)
 }
 
@@ -1052,11 +1057,11 @@ const W6T5_MEMBERS = {
   },
   'array.every': {
     args: ['array'], returns: 'number',
-    fn: (a, budget) => (truthsOf(a, budget, 'array.every').every(Boolean) ? 1 : 0),
+    fn: (a, budget) => { const t = truthsOf(a, budget, 'array.every'); return t === null ? NaN : t.length > 0 && t.every(Boolean) ? 1 : 0 },
   },
   'array.some': {
     args: ['array'], returns: 'number',
-    fn: (a, budget) => (truthsOf(a, budget, 'array.some').some(Boolean) ? 1 : 0),
+    fn: (a, budget) => { const t = truthsOf(a, budget, 'array.some'); return t === null ? NaN : t.some(Boolean) ? 1 : 0 },
   },
 }
 
@@ -1368,7 +1373,7 @@ const ARRAY_WRITES = Object.freeze({
   'array.set': 'elements',
   'array.new': 'none', 'array.new_float': 'none', 'array.new_int': 'none', 'array.new_bool': 'none',
   'array.new_string': 'none', 'array.new_color': 'none', 'array.new_box': 'none', 'array.new_line': 'none',
-  'array.new_label': 'none', 'array.new_linefill': 'none', 'array.from': 'none', 'str.split': 'none',
+  'array.new_label': 'none', 'array.new_linefill': 'none', 'array.new_table': 'none', 'array.from': 'none', 'str.split': 'none',
   'array.sort_indices': 'none', 'array.size': 'none', 'array.get': 'none', 'array.copy': 'none',
   'array.first': 'none', 'array.last': 'none', 'array.indexof': 'none', 'array.includes': 'none',
   'array.max': 'none', 'array.min': 'none', 'array.sum': 'none', 'array.avg': 'none',

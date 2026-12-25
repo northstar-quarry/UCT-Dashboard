@@ -1,0 +1,5 @@
+//@version=6
+indicator("Hist Check 469", overlay=true)
+t = last_bar_index - bar_index
+plotarrow(t % 7 == 0 ? 3 : t % 7 == 3 ? -3 : na, "A1")
+plotarrow(t % 7 == 1 ? 3 : t % 7 == 4 ? -3 : na, "A2", color.new(color.blue, 60), color.orange, 0, 10, 40)

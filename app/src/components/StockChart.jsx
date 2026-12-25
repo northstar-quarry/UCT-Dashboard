@@ -15,6 +15,7 @@ import { recordPaint, PaintMemberContext, noteMemberView, VIEW_LOOKBACK_ROWS } f
 import { LayerPaintContext } from './chart/layerPaint'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
 import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
+import { chartReportItem, markersCarryAmounts, pickReportBar, withReportRow } from './chart/barReport'
 import { lastCandlePos, pinNewestRange } from './chart/rightMargin'
 import { keepNewestOnWheelZoom } from './chart/wheelZoomKeepsNewest'
 import ChartMarginArrows from './chart/ChartMarginArrows'
@@ -166,7 +167,7 @@ import { createScaleWatch } from './chart/priceScaleWatch.js'
 import { drawingMaps } from './chart/engine/objectPriceMap.js'
 import { tableMarksOf } from './chart/engine/objectTableMarks.js'
 import { tablePaneBinding } from './chart/engine/objectTablePane.js'
-import { makeRoomForLabels } from './chart/labelRoom'
+import { makeRoomForLabels, AHEAD_ROOM_BARS } from './chart/labelRoom'
 import { resolvePlacement, resolvePreset } from './chart/engine/placement'
 import { registerManifestChart } from './chart/engine/paneLayout'
 // ⚠️ `engineOwnedDefIds` is NOT imported here any more (B5 Task 4). It is not
@@ -2116,6 +2117,7 @@ import { useRestedSWR } from '../lib/symbolPace'
 import { useLegacyChartBars, compareBarsRequest } from './chart/useLegacyChartBars'
 import { resampleForSpec } from '../utils/resampleBars'
 import { momentOfBars } from './chart/chartMoment'
+import { VISIBLE_SETTLE_MS } from './chart/engine/visibleBars'
 import { useBarSnapshotBars, viewWindowOfDate } from './chart/useBarSnapshotBars'
 import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, holdsWholeSeries as storeHoldsWholeSeries, settledRows as storeSettledRows, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
 import { getBarStore } from '../data/barStore'
@@ -10091,6 +10093,8 @@ function StockChartBody({
   // again. ⚰️ 2026-11-17: without it RS Rating's label and dots never drew after a reload
   // (`useRuntimeLists.js`). Same dependency array as `serverColumnsGeneration`, same reason.
   const runtimeListsGeneration = useRuntimeLists()
+  // ⭐⭐ ENGINE 153 — a script that reads which bars are on the screen is computed again once the view has settled (`engine/visibleBars.js`)
+  const [visibleBarsGeneration, setVisibleBarsGeneration] = useState(0)
   // ⚡ THE LANE IS TOLD WHAT THIS CHART IS ON (serverCompute `chartShows`), so the ask of a chart
   // being raced through a list is held and, if the chart has moved on, never sent: the chart the
   // member lands on is not queued behind requests for the ones they passed (measured: 7.0 s).
@@ -15470,12 +15474,24 @@ function StockChartBody({
         // ⭐⭐ B1 — Pine `bgcolor` on an overlay script that binds no series of its
         // own is drawn on the price pane, through the candles' series.
         priceSeries: () => candleSeriesRef.current,
+        candlesOnTop,
         // ⭐⭐ BATCH 2 — THE GLYPH CAPABILITY THE BINDER HAS ALWAYS ASKED FOR. `binder`
         // draws `plots[].marker` (plotshape / plotchar, and the authoring door's
         // `set_marker`) only through an injected `createSeriesMarkers`, and nothing
         // injected it: every marker was planned, computed and never drawn on a live
         // chart (measured 10-09, sandbox — the unit tests use a fake).
         createSeriesMarkers,
+        // ⭐⭐ ENGINE 152 — a cloud or a line drawn N bars past the newest bar gets the room a label at the newest bar gets
+        // (`chart/labelRoom.js`: the newest bar moves left, never past its cap), once per symbol and reach.
+        onDrawnPastNewest: (n) => {
+          requestAnimationFrame(() => {
+            try {
+              const ts = chart.timeScale()
+              const spacing = ts.options().barSpacing
+              makeRoomForLabels(ts, (Math.min(n, AHEAD_ROOM_BARS) - ts.scrollPosition()) * spacing)
+            } catch { /* chart mid-teardown */ }
+          })
+        },
         legendInk: legendInkRef.current,
         // ⭐⭐ B1 — Pine `barcolor`: the binder hands the overrides here only when
         // they CHANGE; the candles are re-applied from their own remembered data
@@ -16655,7 +16671,7 @@ function StockChartBody({
     // reasoning is at the `useInstalledUserDefinitions` call site above.
     // ⭐ (2026-11-18) `data?.newest_bar_is_forming` is read into every run's context (the binder sync above), so it
     // is named here: a flag that lands with the same bars re-syncs, and the binder's memo (keyed on it) recomputes.
-  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, data?.newest_bar_unconfirmed, chartMoment, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, watermarkCompact, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, _storeLive, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, tvRunStart, listingOutOfReach, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint, fitAxis, axisTextMax])
+  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, data?.newest_bar_unconfirmed, chartMoment, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, watermarkCompact, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, _storeLive, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, tvRunStart, listingOutOfReach, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, visibleBarsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint, fitAxis, axisTextMax])
 
   // Effect: update chart when data or settings change (NO cleanup — chart persists)
   // ⚡ ONE PASS PER SWITCH (2026-11-19): on a symbol / timeframe switch the layout effect below already ran
@@ -17210,6 +17226,8 @@ function StockChartBody({
       // ⭐ …and the averages that are INSTANCES now (`maAdoption.js`) get the same
       // last word: an overlapping one moves to the top after the candle.
       applyAverageZOrder(engineInstancesRef.current, 'top')
+      // …and a Pine script that says `behind_chart = false`, whole (`binder.stackScripts`); every other stays behind
+      if (engineRef.current) engineRef.current.binder.stackScripts(cndl)
     } catch { /* older LWC */ }
   }, [updateChart, candlesOnTop, resolvedOverlays, applyAverageZOrder])
 
@@ -18564,6 +18582,15 @@ function StockChartBody({
 
   useEffect(() => { syncTfRef.current = tf }, [tf])
 
+  // ⭐⭐ ENGINE 153 — see `visibleBarsGeneration`. A chart with no such script asks one question a moment after a move, and stops there.
+  useEffect(() => {
+    if (!chartRef.current) return undefined
+    let timer = null
+    const settled = () => { if (engineRef.current?.binder?.visibleBarsMoved?.()) setVisibleBarsGeneration((g) => g + 1) }
+    const off = onVisibleLogicalRange(chartRef.current, () => { clearTimeout(timer); timer = setTimeout(settled, VISIBLE_SETTLE_MS) })
+    return () => { clearTimeout(timer); off() }
+  }, [chartReady, chartGen])
+
   // ── Multi-chart sync: follow another chart's time range (Task 5 Step 4) ──
   // Off the sync bus, imperatively (see subscribeCrosshair). Compared against what
   // this chart shows NOW, not what it last applied: the member may have moved it
@@ -18760,6 +18787,14 @@ function StockChartBody({
   // across TFs — works uniformly on 1min through Monthly. Falls back to
   // coordinateToLogical if the cursor hasn't moved over a bar yet.
   const hoveredBarRef = useRef(null)
+  // The bar last pointed at and when (ms). A hold on a phone chart moves the crosshair, so this sees every scrubbed bar;
+  // on finger lift hoveredBarRef goes null and this stays: the "..." door reports it for 30 s (chart/barReport.js).
+  const lastPointedBarRef = useRef(null)
+  const lastPointedAtRef = useRef(0)
+  useEffect(() => {
+    lastPointedBarRef.current = null
+    lastPointedAtRef.current = 0
+  }, [sym, resolvedTf])
   useEffect(() => {
     const chart = chartRef.current
     if (!chart) return
@@ -18797,6 +18832,8 @@ function StockChartBody({
         l: priceData.low,
         c: priceData.close,
       }
+      lastPointedBarRef.current = hoveredBarRef.current
+      lastPointedAtRef.current = Date.now()
     }
     chart.subscribeCrosshairMove(sub)
     return () => { try { chart.unsubscribeCrosshairMove(sub) } catch {} }
@@ -20615,7 +20652,7 @@ function StockChartBody({
     // Shared open-menu routine: invoked by desktop right-click (`contextmenu`)
     // and by touch long-press. Reads the anchor from `clientX`/`clientY` so it
     // works regardless of which input triggered it.
-    const openMenuAt = (clientX, clientY, e) => {
+    const openMenuAt = (clientX, clientY, e, opts) => {
       const rect = el.getBoundingClientRect()
       const px = clientX - rect.left
       const py = clientY - rect.top
@@ -20635,6 +20672,18 @@ function StockChartBody({
 
       // Only block the browser default menu once we know we have a bar.
       e?.preventDefault?.()
+
+      // The bar report row (chart/barReport.js), built ONCE here and handed ready-made to whichever menu this chart
+      // uses. A failure leaves no row: the menu must still open. Not on a Study chart (its symbol is hidden).
+      let reportItem = null
+      if (!studyMode) { try {
+        let logical = null
+        try { logical = chart.timeScale().coordinateToLogical(px) } catch { /* no scale yet */ }
+        const picked = pickReportBar({ hovered: hoveredBarRef.current, held: lastPointedBarRef.current, heldAt: lastPointedAtRef.current,
+          door: !!opts?.door, series: candleSeriesRef.current, logical, fallback: closest, now: Date.now() })
+        reportItem = chartReportItem({ sym, tf: resolvedTf, picked, volBars: __heavy.committed.bars, ha: !!cs.heikinAshi, ext: !!showExtendedRef.current,
+          style: cs.chartType, nowSec: serverNow() / 1000, returnTo: el })
+      } catch { reportItem = null } }
 
       // ── Resolve which region of the chart was clicked ──────────────────
       // Axis widths + pane heights come straight from the chart; the band map is
@@ -20746,6 +20795,7 @@ function StockChartBody({
       if (onBarContextMenu) {
         onBarContextMenu({
           bar: closest,
+          reportItem,
           clientX,
           clientY,
           event: e,
@@ -20817,7 +20867,8 @@ function StockChartBody({
             clientY,
             getScreenshotBlob,
             region,
-            sections,
+            // the bar report row rides as the last row of the view group, which the app-root menu draws last
+            sections: withReportRow(sections, reportItem),
             // The app-root menu draws `sections` (its region block already leads
             // with the pane's rows); carried so both hosts read one payload shape.
             paneIndicator,
@@ -20880,7 +20931,7 @@ function StockChartBody({
       const b = btn?.getBoundingClientRect?.()
       const x = Math.min(b ? b.left - 8 : rect.right, rect.right - (aw || 0) - 8)
       const y = Math.min(b ? b.bottom + 4 : rect.top + 48, rect.bottom - 8)
-      openMenuAt(Math.max(rect.left + 1, x), Math.max(rect.top + 1, y), null)
+      openMenuAt(Math.max(rect.left + 1, x), Math.max(rect.top + 1, y), null, { door: true })
     }
 
     // touch-menu: the long-press above (onPointerDown) opens the same menu on touch
@@ -20898,7 +20949,7 @@ function StockChartBody({
       clearLp()
       chartMenuDoorRef.current = null
     }
-  }, [onBarContextMenu, bars, sym, resolvedTf, cs, showVolume, showVolumeProp, overlaysProp, resolvedOverlays, showDrawingTools, handleUpdateChartSettings, buildRegionSections])
+  }, [onBarContextMenu, bars, sym, resolvedTf, cs, showVolume, showVolumeProp, overlaysProp, resolvedOverlays, showDrawingTools, handleUpdateChartSettings, buildRegionSections, studyMode])
 
   // ── News marker click handler ──
   // Lightweight Charts doesn't expose a direct marker-click event, so we
@@ -22609,6 +22660,7 @@ function StockChartBody({
     <div ref={wrapperRef} className={`${styles.wrapper} ${className}`} style={{ height, ...panelVars, ...legendValueBounds, ...legendInks }}
       data-bar-currentness={barCurrentness ?? undefined}
       data-bar-tail={typeof _renderedTailT === 'number' ? _renderedTailT : undefined}
+      data-report-amounts={j2.markers.length > 0 || markersCarryAmounts(markers) ? '' : undefined}
       data-live-badge={liveBadge}>
       {_anchorGap && (
         <div className={styles.replayBadge} role="status" data-view-date-note="">

@@ -94,8 +94,13 @@ describe('[B-CLOSE-FIFO] a close is an order for its trades\' units, taken from 
   it('two closes on one bar empty the position, whichever is called first', () => {
     expect(served(V6(', pyramiding = 2') + at(1, entry('B', 2), entry('A', 3)) + at(4, close('A'), close('B')) + SIZE).held.slice(4, 6)).toEqual([5, 0])
   })
-  it('⛔ refused still beside a waiting `strategy.exit`', () => {
-    stops(V6(', pyramiding = 2') + at(1, entry('A', 1)) + at(2, entry('B', 2)) + 'strategy.exit("x", "A", stop = 50)\n' + at(5, close('B')) + SIZE, {}, /closes trades that are not its own/)
+  it('beside a waiting `strategy.exit` of A (`hist-check-549`): the close of B takes A\'s 1 and one of B, and the exit keeps what is left', () => {
+    const r = served(V6(', pyramiding = 2') + at(1, entry('A', 1)) + at(2, entry('B', 2)) + 'strategy.exit("x", "A", stop = 50)\n' + at(5, close('B')) + SIZE)
+    expect(r.held.slice(5, 7)).toEqual([3, 1])
+    expect(r.trades).toEqual([['A', 1, 100, 104], ['B', 1, 101, 104]])
+  })
+  it('⛔ refused still beside an exit written for every trade', () => {
+    stops(V6(', pyramiding = 2') + at(1, entry('A', 1)) + at(2, entry('B', 2)) + 'strategy.exit("x", stop = 50)\n' + at(5, close('B')) + SIZE, {}, /closes trades that are not its own/)
   })
 })
 

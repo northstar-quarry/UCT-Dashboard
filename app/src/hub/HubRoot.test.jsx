@@ -17,9 +17,10 @@
 //      here rather than eyeballed.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { AuthContext } from '../context/AuthContext'
+import { OPEN_REPORT_EVENT } from '../components/feedbackDoor'
 
 // One mutable prefs bag the mock reads, so each test can set the stored value.
 let mockPrefs = {}
@@ -138,6 +139,25 @@ describe('HubRoot — the mount gate', () => {
     stubCapable({ coarse: false })
     const { container } = renderHub({ role: 'user' })
     expect(container.innerHTML).toBe('')
+  })
+})
+
+// Fix round 2 (2026-12-23): the hub's "Report a problem" used to open the panel with "[joystick preview] " already
+// typed in the member's box. It opens empty, like every other door; the report's own context says which page it was.
+describe('HubRoot — "Report a problem" opens the report panel empty', () => {
+  it('asks for a problem report with nothing typed for the member', async () => {
+    ran()
+    const asked = []
+    const onAsk = (e) => asked.push(e.detail)
+    window.addEventListener(OPEN_REPORT_EVENT, onAsk)
+    try {
+      renderHub({ role: 'admin' })
+      fireEvent.click(screen.getByTestId('hub-feedback'))
+      await waitFor(() => expect(asked).toHaveLength(1))
+      expect(asked[0]).toEqual({ kind: 'problem', prefill: '', context: null, returnTo: null })
+    } finally {
+      window.removeEventListener(OPEN_REPORT_EVENT, onAsk)
+    }
   })
 })
 

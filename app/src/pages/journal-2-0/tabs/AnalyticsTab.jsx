@@ -37,6 +37,7 @@ import {
 import { prettyStrategyType } from '../lib/optionCalcs'
 import { money } from '../../../lib/journal-2-0'
 import usePrivacyOn from '../../../components/a11y/usePrivacyOn'
+import LoadFailed from '../components/LoadFailed'
 import styles from './AnalyticsTab.module.css'
 
 // ── Theme tokens for ECharts ─────────────────────────────────────────────────
@@ -92,7 +93,7 @@ export default function AnalyticsTab() {
   // ScopeBar's date facet (unified `from`/`to`), replacing the old afrom/ato.
   const { apiParams } = useScope()
 
-  const { data, isLoading, error } = useJ2Analytics(apiParams)
+  const { data, isLoading, error, refresh } = useJ2Analytics(apiParams)
   const privacyOn = usePrivacyOn()   // privacy mode: the Options meta line is a string, which the CSS mask cannot reach
 
   return (
@@ -119,11 +120,7 @@ export default function AnalyticsTab() {
         </div>
       )}
 
-      {error && (
-        <div className={styles.errorBanner} role="alert">
-          Couldn't load analytics: {String(error.message || error)}
-        </div>
-      )}
+      <LoadFailed what="your insights" error={error} onRetry={refresh} stale={!!data} />
 
       {isLoading && !data && (
         <p className={styles.hint}>Loading analytics…</p>

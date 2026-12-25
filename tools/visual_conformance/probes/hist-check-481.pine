@@ -1,0 +1,5 @@
+//@version=6
+indicator("Hist Check 481", overlay = false)
+v = 5 + (bar_index % 6) * 0.12
+plot(v, "a nobase", color = color.new(color.blue, 60), style = plot.style_area)
+plot(-v, "abr nobase", color = color.new(color.red, 60), style = plot.style_areabr)

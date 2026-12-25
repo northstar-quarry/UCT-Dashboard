@@ -188,29 +188,40 @@ describe('⛔ CONTROLS — what is not simple keeps its refusal', () => {
     refuses(`${X}len = 10\nif close > open\n    len := 5\nplot(ta.sma(x, len))\n`)
   })
 
-  it('⛔ a `var` written inside a block, even under an invariant test', () => {
-    refuses(`${MODE}${X}var L = 7\nif mode == "A"\n    L := 5\nplot(ta.sma(x, L))\n`)
+  it('⭐ engine 153: a `var` written again above every line that reads it is what that line gives on every bar', () => {
+    const src = `${MODE}${X}var L = 7\nif mode == "A"\n    L := 5\nplot(ta.sma(x, L))\n`
+    smaIs(src, 5)
+    smaIs(src, 7, { mode: 'B' })
+    smaIs(`${X}var L = 7\nL := 5\nplot(ta.sma(x, L))\n`, 5)
+  })
+  it('⛔ …and one read above the line that writes it again is not (bar 1 reads the write of bar 0)', () => {
+    refuses(`${X}var L = 7\nplot(ta.sma(x, L))\nL := 5\n`)
   })
 
-  it('⛔ a `var` reassigned at the root (bar 1 reads the write of bar 0)', () => {
-    refuses(`${X}var L = 7\nL := 5\nplot(ta.sma(x, L))\n`)
-  })
-
-  it('⛔ a write inside a loop, a `switch` arm, or with a block-valued right side', () => {
+  it('⛔ a write inside a loop', () => {
     refuses(`${X}len = 3\nfor i = 0 to 2\n    len += 1\nplot(ta.sma(x, len))\n`)
-    refuses(`${MODE}${X}len = 3\nswitch mode\n    "A" => len := 5\nplot(ta.sma(x, len))\n`)
-    refuses(`${MODE}${X}len = 3\nlen := if mode == "A"\n    5\nelse\n    6\nplot(ta.sma(x, len))\n`)
   })
 
-  it('⛔ a `series`-declared name, and `/` (T17)', () => {
-    refuses(`${MODE}${X}series int len = 5\nif mode == "A"\n    len := 6\nplot(ta.sma(x, len))\n`)
-    // (a literal `10 / 2` is the Resolver's own version-aware answer, F1; an
-    // input's quotient is not, and that is T17's)
-    refuses(`${MODE}n = input.int(10, "N")\n${X}len = 10\nif mode == "A"\n    len := n / 2\nplot(ta.sma(x, len))\n`)
+  it('⭐ engine 153: a write in a `switch` arm, or with a block-valued right side, that a setting settles', () => {
+    const inArm = `${MODE}${X}len = 3\nswitch mode\n    "A" => len := 5\nplot(ta.sma(x, len))\n`
+    smaIs(inArm, 5)
+    smaIs(inArm, 3, { mode: 'B' })
+    const block = `${MODE}${X}len = 3\nlen := if mode == "A"\n    5\nelse\n    6\nplot(ta.sma(x, len))\n`
+    smaIs(block, 5)
+    smaIs(block, 6, { mode: 'B' })
+    // …and one the bar decides stays the bar's
+    refuses(`${X}len = 3\nlen := if close > open\n    5\nelse\n    6\nplot(ta.sma(x, len))\n`)
   })
 
-  it('⛔ a block that declares its OWN `len` is not the root\'s writes', () => {
-    refuses(`${MODE}${X}len = 10\nif mode == "A"\n    len = 3\n    len := 4\nplot(ta.sma(x, len))\n`)
+  it('⭐ engine 153: a `series`-declared name a setting settles, and a quotient that is whole; ⛔ never one that leaves a fraction (T17)', () => {
+    smaIs(`${MODE}${X}series int len = 5\nif mode == "A"\n    len := 6\nplot(ta.sma(x, len))\n`, 6)
+    const half = `${MODE}n = input.int(10, "N")\n${X}len = 10\nif mode == "A"\n    len := n / 2\nplot(ta.sma(x, len))\n`
+    smaIs(half, 5)
+    refuses(half.replace('input.int(10', 'input.int(11'))
+  })
+
+  it('a block that declares its OWN `len` is not the root\'s writes: the root\'s 10 stands', () => {
+    smaIs(`${MODE}${X}len = 10\nif mode == "A"\n    len = 3\n    len := 4\nplot(ta.sma(x, len))\n`, 10)
   })
 
   it('⛔ a function body reads a global at the CALL\'s moment, so it does not fold there', () => {
@@ -222,8 +233,10 @@ describe('⛔ CONTROLS — what is not simple keeps its refusal', () => {
 
   it('⛔ a value that does not fold makes the name per-bar', () => {
     refuses(`${X}len = 4\nlen := bar_index % 3 + 1\nplot(ta.sma(x, len))\n`)
-    // a per-bar DECLARATION makes the name series, whatever a later write says
-    refuses(`${MODE}${X}len = bar_index\nif mode == "A"\n    len := 5\nplot(ta.sma(x, len))\n`)
+    // a per-bar DECLARATION is the bar's unless a settled write stands over it on every bar (engine 153)
+    const over = `${MODE}${X}len = bar_index\nif mode == "A"\n    len := 5\nplot(ta.sma(x, len))\n`
+    smaIs(over, 5)
+    refuses(over, { mode: 'B' })
   })
 
   it('⛔ a chain of simple names deeper than the ceiling refuses, one below it folds', () => {

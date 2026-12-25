@@ -36,7 +36,7 @@ import styles from './BoardTabsChrome.module.css'
 /** What a ready-made board says under its name (the brief's words). */
 export const UCT_BOARD_LINE = 'A UCT board, yours to change'
 export const BOX_PLACEHOLDER = 'Search a ticker or a tool, or type a code'
-/** Stamped on <html> while the tabs chrome is mounted (FeedbackWidget and FloatingOrb read it). */
+/** Stamped on <html> while the tabs chrome is mounted (the voice orb's stylesheet, FloatingOrb.module.css, reads it). */
 export const BOTTOM_BOX_ATTR = 'data-terminal-bottom-box'
 
 const isReadyMade = (tab) => !!tab && (tab.kind === 'starter' || tab.kind === 'stock')

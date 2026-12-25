@@ -1,0 +1,27 @@
+//@version=3
+study("Hist Check 492", overlay=false)
+v = ((n % 5) + 1) / 6
+f(x, r) =>
+      change(x)>=0 and close>r ? lime
+     :change(x)<0 and close>r ? maroon
+     :change(x)<=0 and close<r ? red
+     :change(x)>=0 and close<r ? green
+     :gray
+a = sma(close, 5)
+b = sma(close, 20)
+plot(v + 4, title="f", color=f(a, b), style=columns, histbase=4)
+g(x) => x > x[1] ? teal : orange
+plot(v + 6, title="g", color=g(a), linewidth=3)
+barcolor(g(b))
+hline(3.5, "x", gray, dotted)
+hline(5.5, "y", red, solid, 3)
+p(m, r) =>
+     m
+     + r
+plot(p(v, 1), title="plus", color=blue)
+q(m, r) =>
+    x = m > 0.5 ? r
+     : -r
+    x
+     - 0.25
+plot(q(v, 2), title="minus", color=black)

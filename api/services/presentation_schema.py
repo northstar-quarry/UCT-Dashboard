@@ -360,6 +360,47 @@ def hidden_when_problem(tree: Any) -> Any:
     return walk(tree, 0)
 
 
+LEVEL_TREE_MAX_NODES = 64
+_LEVEL_TREE_ARITY = {"+": 2, "-": 2, "*": 2, "/": 2, "idiv": 2, "max": 2, "min": 2, "u-": 1}
+
+
+def level_tree_problem(tree: Any) -> Any:
+    """Engine 153 -- the first problem with a level's `levelTree` as a sentence, or None: a number setting (`series` with a
+    name), a finite number (with `param`, the formula parameter it stands for), `+` `-` `*` `/` `idiv` `max` `min` of two, `u-` of one; at most
+    LEVEL_TREE_MAX_NODES nodes. The mirror of `levelTree.js::levelTreeProblem`."""
+    count = [0]
+
+    def walk(n: Any, depth: int) -> Any:
+        if depth > 16:
+            return "is nested too deeply"
+        if not isinstance(n, Mapping):
+            return "expected a sum of settings and numbers (a tree)"
+        count[0] += 1
+        if count[0] > LEVEL_TREE_MAX_NODES:
+            return f"holds more than {LEVEL_TREE_MAX_NODES} nodes"
+        t = n.get("type")
+        if t == "series":
+            return None if _is_str(n.get("name")) and n.get("name") else "a setting needs its `name`"
+        if t == "num":
+            if not _is_num(n.get("value")):
+                return "a number needs a finite `value`"
+            p = n.get("param")
+            return None if "param" not in n or (_is_str(p) and p) else "`param` is the id of a parameter"
+        args = n.get("args")
+        arity = _LEVEL_TREE_ARITY.get(n.get("name")) if t == "op" and _is_str(n.get("name")) else None
+        if arity is None or not isinstance(args, list):
+            return f"`{n.get('name') if t == 'op' else t}` is not part of a level"
+        if len(args) != arity:
+            return f"`{n.get('name')}` takes {arity} argument{'' if arity == 1 else 's'}"
+        for a in args:
+            w = walk(a, depth + 1)
+            if w:
+                return w
+        return None
+
+    return walk(tree, 0)
+
+
 def line_style_when_problem(arms: Any) -> Any:
     """e98 E1 -- the first problem with a `lineStyleWhen` list as a sentence, or None: a non-empty list of at most
     len(PLOT_LINE_STYLES) `{when, lineStyle}` entries, each `when` THE knob test `hidden_when_problem` checks (one
@@ -501,6 +542,20 @@ def _check_input_active_when(definition: Mapping, out: list) -> None:
                 _err(out, f"{path}.key", "input-active-when", f"{path}.key: {aw['key']!r} refers to its own input", fp)
         else:
             _err(out, path, "input-active-when", f"{path}: {ACTIVE_WHEN_UNKNOWN_SHAPE}, got {_canon(aw)}", fp)
+
+
+def _check_level_tree(plot: Mapping, path: str, fp: str, out: list) -> None:
+    if "levelTree" not in plot:
+        return
+    levels = plot.get("levels")
+    if plot.get("style") != "hlines":
+        why = "only a level (`style: \"hlines\"`) carries one"
+    elif not (isinstance(levels, list) and len(levels) == 1):
+        why = "a level worked out from settings is one level"
+    else:
+        why = level_tree_problem(plot["levelTree"])
+    if why:
+        _err(out, f"{path}.levelTree", "plot-level-tree", f"{path}.levelTree: {why}", fp)
 
 
 def _check_hidden_when(plot: Mapping, path: str, fp: str, out: list) -> None:
@@ -796,6 +851,7 @@ def presentation_errors(definition: Mapping[str, Any]) -> list:
         _check_color_mode(plot, path, fp, columns, out)
         _check_ohlc(plot, path, fp, columns, out)
         _check_hidden_when(plot, path, fp, out)
+        _check_level_tree(plot, path, fp, out)
         _check_line_style_when(plot, path, fp, out)
         _check_displace_input(plot, path, fp, inputs, out)
         # (pine/show-last-drawn) `plots[].showLast` -- how many of the newest bars are drawn (Pine `show_last = N`); the

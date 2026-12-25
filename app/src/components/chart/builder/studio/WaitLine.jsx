@@ -9,14 +9,14 @@ import styles from './IndicatorStudio.module.css'
 /** How often the elapsed time is looked at. The words change every ten seconds at most. */
 const WAIT_TICK_MS = 1000
 
-export default function WaitLine({ onStop, typical = null, kind = 'words', now = Date.now }) {
+export default function WaitLine({ onStop, typical = null, kind = 'words', stage = 'followup', now = Date.now }) {
   const [startedAt] = useState(() => now())
   const [elapsed, setElapsed] = useState(0)
   useEffect(() => {
     const id = setInterval(() => setElapsed(now() - startedAt), WAIT_TICK_MS)
     return () => clearInterval(id)
   }, [now, startedAt])
-  const w = waitWords(elapsed, { typical, kind })
+  const w = waitWords(elapsed, { typical, kind, stage })
   return (
     <div className={styles.thinking} data-testid="create-indicator-working" data-long={w.long ? 'true' : 'false'}>
       <div className={styles.steps}>

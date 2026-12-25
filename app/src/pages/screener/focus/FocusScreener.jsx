@@ -290,7 +290,7 @@ function FocusList({ mode, onMode, modeTabs = null, boardTier = null }) {
       : rsEmpty
       ? <>{flagsOutsideList}<RsEmptyState text={rsEmpty.text} actions={rsEmptyActions} pending={pending} /></>
       : <>{flagsOutsideList}<EmptyState filterCount={filterCount} lastChange={lastChange} onUndo={undoLast} onOpenFilters={() => openFilters()}
-        pending={pending} spec={answered.shown?.baseSpec || null} meta={meta} coverage={listed?.coverage || null} onRemoveFilter={k => ed.setFilter(k, null)} onRemoveLogic={() => ed.setLogic(null)} /></>
+        pending={pending} spec={answered.shown?.baseSpec || null} meta={meta} coverage={listed?.coverage || null} onRemoveFilter={(k, left = null) => ed.setFilter(k, left)} onRemoveLogic={() => ed.setLogic(null)} /></>
   } else if (mode === 'map') {
     body = (
       <Suspense fallback={<div className={styles.gridView}><ListSkeleton /></div>}>

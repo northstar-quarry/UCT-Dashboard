@@ -54,7 +54,9 @@ const ROW_PRESENTATION = Object.freeze(['colorMode', 'colorUp', 'colorDown', 'co
   'lineStyle',
   // ⭐ ROW 42 — "breaks where it has no value" (`set_style.breaks`; `buildDefinition`
   // writes it only when true).
-  'sparse'])
+  'sparse',
+  // engine 152: the ink of a cross, a step between bars and its diamonds (`pointInkPrimitive.js`)
+  'dot', 'stepAt', 'join'])
 
 const isDefaultPane = (p) => JSON.stringify(p) === JSON.stringify(PANE_PLACEMENT())
 
@@ -286,7 +288,7 @@ const BLOCKING_TOP = Object.freeze(['compute', 'inputs', 'schemaVersion', 'id', 
 /** Per-output setting groups: a carried field conflicts with a change in its group. */
 const PLOT_GROUPS = Object.freeze([
   Object.freeze(['color', 'colorMode', 'colorUp', 'colorDown', 'colorPalette', 'colorGradient', 'colorPacked', 'opacity']),
-  Object.freeze(['style', 'bar', 'band', 'edges', 'marker', 'lineStyle', 'sparse', 'width', 'base']),
+  Object.freeze(['style', 'bar', 'band', 'edges', 'marker', 'lineStyle', 'sparse', 'dot', 'stepAt', 'join', 'width', 'base']),
   Object.freeze(['fill', 'fillColor', 'fillOpacity']),
   Object.freeze(['legend']),
   Object.freeze(['precision']),

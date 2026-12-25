@@ -135,6 +135,7 @@ export function presentationLines(def) {
     if (p.style === 'markers' && p.marker) {
       const where = POSITION_WORDS[p.marker.position] || p.marker.position || 'on the bar'
       out.push(`${label}: ${colour} ${SHAPE_WORDS[p.marker.shape] || p.marker.shape} ${where} where it is true`
+        + (p.marker.char ? `, drawn as "${p.marker.char}"` : '')
         + (p.marker.text ? `, labelled "${p.marker.text}"` : '')
         // ⭐ BATCH 2 — a size other than the chart's normal one is said
         + (Number.isFinite(p.marker.size) && p.marker.size !== 1 ? `, size ${p.marker.size}` : ''))

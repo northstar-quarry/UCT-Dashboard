@@ -1,0 +1,9 @@
+//@version=3
+study("Hist Check 493", overlay=false)
+v = ((n % 5) + 1) / 6
+histogram = v + 2
+plot(histogram, title="own", color=green)
+plot(v, title="line", style=line, color=blue)
+cross = v > 0.5
+plotshape(cross, title="own cross", style=shape.circle, location=location.top)
+plot(v + 4, title="columns", style=columns, histbase=4)

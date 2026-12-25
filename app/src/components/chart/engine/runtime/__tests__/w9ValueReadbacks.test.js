@@ -129,8 +129,11 @@ describe('strategy.closedtrades.entry_time / exit_time, strategy.opentrades.entr
     expect(Math.floor(at(2, M15) / DAY)).toBe(Math.floor(at(4, M15) / DAY))
   })
 
-  it('an index outside the trades stops by name (Q-S1m), as every per-trade read does', () => {
-    unsettled(`${DECL()}${ENTER}plot(strategy.closedtrades.entry_time(0))\n`, 'Q-S1m')
+  it('[B-NO-TRADE] an index outside the trades reads na, and what is counted reads 0 (hist-check-535)', () => {
+    const { cols, used } = served(`${DECL()}${ENTER}plot(strategy.closedtrades.entry_time(0))\nplot(strategy.opentrades.size(-1))\nplot(strategy.closedtrades.profit(4))\n`)
+    expect(cols[0].every(Number.isNaN)).toBe(true)
+    expect([cols[1][3], cols[2][3]]).toEqual([0, 0])
+    expect(used).toContain('B-NO-TRADE')
   })
 
   it('unpinned, the read stops naming B-VAL; the committed ledger pins B-VAL and the read runs', () => {
@@ -240,29 +243,31 @@ describe('[B-ROUND] a fill on a bar OPEN off the tick grid is that open rounded 
     expect(r.trades[0].entry.price).toBe(100)
   })
 
-  it('[B-ROUND-LIMIT] a take-profit the open gapped through fills at that open on the grid; a limit ENTRY waits for its own capture', () => {
+  it('[B-ROUND-LIMIT] a take-profit the open gapped through fills at that open on the grid; so does a limit ENTRY (hist-check-534)', () => {
     // a take-profit (a limit) at 101.8 on a long; bar 3 opens at 102.005, above it
     const tp = served(`${DECL()}${ENTER}    strategy.exit("x", "L", limit = 101.8)\nplot(strategy.position_size)\n`,
       { bars: base(null, null, { b3: [102.005, 104, 101.9, 103.5] }) })
     expect(tp.trades[0].exit.price).toBe(102.01)
     expect(tp.used).toContain('B-ROUND-LIMIT')
-    // a limit ENTRY at 99 placed on bar 1; bar 2 opens at 98.005, below it: its rule has no capture, so the ledger leaves it out
+    // a limit ENTRY at 99 placed on bar 1; bar 2 opens at 98.005, below it
     const le = served(`${DECL()}if bar_index == 1\n    strategy.entry("L", strategy.long, limit = 99)\nplot(strategy.position_size)\n`,
       { bars: base([98.005, 99.5, 97.5, 98.5]) })
-    expect(le.used).toContain('B-LIMIT-ENTRY')
-    expect(pinned('B-LIMIT-ENTRY')).toBe(false)
+    expect(le.used).toContain('B-LIMIT-LEVEL')
+    expect(le.trades[0].entry.price).toBe(98.01)
+    // ⛔ a percent size taken from a limit's own level is still unwitnessed
+    expect([pinned('B-LIMIT-LEVEL'), pinned('B-LIMIT-ENTRY')]).toEqual([true, false])
     // controls: on the grid both fill, as before
     expect(served(`${DECL()}if bar_index == 1\n    strategy.entry("L", strategy.long, limit = 99)\nplot(strategy.position_size)\n`,
       { bars: base([98, 99.5, 97.5, 98.5]) }).trades[0].entry.price).toBe(98)
   })
 
-  it('⛔ a LIMIT entry placed beyond the market, which fills on the next open ([B-IMMEDIATE]), rests on the same unpinned rule off the grid', () => {
+  it('⛔ a LIMIT entry placed beyond the market, which fills on the next open ([B-IMMEDIATE]), rests on the same rule off the grid', () => {
     // a buy limit at 105 with the market at 100 fills on the next tick: bar 2's open, 100.005
     const src = `${DECL()}if bar_index == 1\n    strategy.entry("L", strategy.long, limit = 105)\nplot(strategy.position_size)\n`
-    expect(served(src, { bars: base([100.005, 101.5, 99.5, 101]) }).used).toContain('B-LIMIT-ENTRY')
+    expect(served(src, { bars: base([100.005, 101.5, 99.5, 101]) }).used).toContain('B-LIMIT-LEVEL')
     // control: on the grid it fills at the open, and never asks that rule
     expect(served(src).trades[0].entry.price).toBe(100)
-    expect(served(src).used).not.toContain('B-LIMIT-ENTRY')
+    expect(served(src).used).not.toContain('B-LIMIT-LEVEL')
   })
 
   it('[B-TICK-PRICES] a fill on the CLOSING tick (process_orders_on_close) at an off-grid close is that close on the grid', () => {
@@ -365,10 +370,13 @@ describe('the exit texts the captures witness: strategy.closedtrades.exit_id / e
     expect(c.used).toEqual(expect.arrayContaining(['B-TXT-ENTRY-CLOSE-ID', 'B-TXT-NO-COMMENT']))
   })
 
-  it('⛔ a reversing entry that CARRIES a comment is not witnessed: its exit id and exit comment stop by name (W9-V1)', () => {
+  it('[B-TXT-ENTRY-CLOSE-COMMENT] a reversing entry that carries a comment: the exit id is its id, the exit comment its comment', () => {
     const rev = `${DECL()}${ENTER}if bar_index == 3\n    strategy.entry("S", strategy.short, comment = "flip")\n`
-    expect(unsettled(`${rev}${READ_ID('S')}`, 'W9-V1').message).toMatch(/a reversing entry that carries a comment/)
-    expect(unsettled(`${rev}${READ_COMMENT('flip')}`, 'W9-V1').message).toMatch(/reversing entry/)
+    for (const src of [READ_ID('S'), READ_COMMENT('flip')]) {
+      const r = served(`${rev}${src}`)
+      expect(r.cols[0][5]).toBe(1)
+      expect(r.used).toContain('B-TXT-ENTRY-CLOSE-COMMENT')
+    }
   })
 
   it('[B-TXT-NO-COMMENT] an exit with no comment: the exit comment reads the exit id, whatever names it', () => {
@@ -390,8 +398,10 @@ describe('the exit texts the captures witness: strategy.closedtrades.exit_id / e
     unpinnedAt(c, 'B-TXT-NO-COMMENT')
   })
 
-  it('⛔ NOT served: an ENTRY comment with no comment (the labels never read it) still stops by name (W9-V1)', () => {
-    unsettled(`${DECL()}${ENTER}${CLOSE3}plot(strategy.closedtrades > 0 ? (strategy.closedtrades.entry_comment(0) == "L" ? 1 : 0) : -1)\n`, 'W9-V1')
+  it('[B-NO-COMMENT] an entry with no comment: its comment is its id (hist-check-535)', () => {
+    const r = served(`${DECL()}${ENTER}${CLOSE3}plot(strategy.closedtrades > 0 ? (strategy.closedtrades.entry_comment(0) == "L" ? 1 : 0) : -1)\n`)
+    expect(r.cols[0][5]).toBe(1)
+    expect(r.used).toContain('B-NO-COMMENT')
   })
 
   it('`witnessedExitIdOf` answers only the witnessed rows; R6\'s own ids stay `exitIdOf`\'s', () => {
@@ -400,9 +410,10 @@ describe('the exit texts the captures witness: strategy.closedtrades.exit_id / e
     expect(witnessedExitIdOf(row({ kind: 'close_all', from: null }))).toEqual({ text: 'Close position order', rule: 'B-TXT-CLOSE-ALL-ID' })
     expect(witnessedExitIdOf(row({ kind: 'entry', id: 'S', from: null }))).toEqual({ text: 'S', rule: 'B-TXT-ENTRY-CLOSE-ID' })
     expect(witnessedExitIdOf(row({ kind: 'margin_call', from: null, comment: 'Margin call' }))).toEqual({ text: 'Close position order', rule: 'B-MARGIN-CALL' })
-    // not witnessed: an entry with a comment, or one whose comment the script computes
-    expect(witnessedExitIdOf(row({ kind: 'entry', id: 'S', comment: 'flip' }))).toBe(null)
-    expect(witnessedExitIdOf(row({ kind: 'entry', id: 'S', commentRecorded: false }))).toBe(null)
+    // an entry with a comment, or one whose comment the script computes: its id all the same (hist-check-535)
+    for (const over of [{ comment: 'flip' }, { commentRecorded: false }]) {
+      expect(witnessedExitIdOf(row({ kind: 'entry', id: 'S', from: null, ...over }))).toEqual({ text: 'S', rule: 'B-TXT-ENTRY-CLOSE-COMMENT' })
+    }
     // an exit command and strategy.order are R6's (`exitIdOf`), never this function's
     for (const kind of ['exit', 'order']) {
       expect(witnessedExitIdOf(row({ kind, id: 'X' }))).toBe(null)
@@ -428,11 +439,14 @@ describe('(W9-K1..K3) an open trade\'s paid entry fee: off strategy.netprofit at
     close9(net[4], 7 - 0.407); expect(open[4]).toBe(0); close9(equity[4], 100000 + 7 - 0.407)
   })
 
-  it('⛔ strategy.grossprofit / grossloss while an open trade has paid a fee are not witnessed: refused by name (W9-K1); flat, served', () => {
-    for (const v of ['grossprofit', 'grossloss']) {
-      const err = unsettled(`${DECL(PCT)}${ENTER}${CLOSE3}plot(strategy.${v})\n`, 'W9-K1')
-      expect(err.message).toMatch(new RegExp(`strategy\\.${v}\` is read while an open trade has paid its entry fee`))
-    }
+  it('[B-AVERAGES] while an open trade has paid a percent fee, the gross loss has it and the gross profit has not (hist-check-539); flat, neither', () => {
+    const both = served(`${DECL(PCT)}${ENTER}${CLOSE3}plot(strategy.grossprofit)\nplot(strategy.grossloss)\nplot(strategy.opentrades.commission(0))\n`)
+    expect(both.cols[0][2]).toBe(0)
+    expect(both.cols[2][2]).toBeGreaterThan(0)
+    expect(both.cols[1][2]).toBe(both.cols[2][2])
+    expect(both.used).toContain('B-AVERAGES')
+    // ⛔ a fee per contract or per order is not witnessed there: refused by name
+    unsettled(`${DECL('commission_type = strategy.commission.cash_per_order, commission_value = 1')}${ENTER}${CLOSE3}plot(strategy.grossloss)\n`, 'W9-K3')
     const flat = served(`${DECL(PCT)}${ENTER}${CLOSE3}plot(strategy.opentrades == 0 ? strategy.grossprofit : na)\nplot(strategy.opentrades == 0 ? strategy.grossloss : na)\n`)
     close9(flat.cols[0][4], 7 - 0.407); expect(flat.cols[1][4]).toBe(0)
     // control: with NO commission the two are read on every bar, open trade or not
@@ -516,7 +530,7 @@ describe('rulings D12 / D12b / D12c: the Pine v4 margin default', () => {
   })
 
   it('every other refusal carries no `setting` (so only this one grades as an expected refusal)', () => {
-    const e = attempt(`${DECL()}${ENTER}plot(strategy.closedtrades.entry_time(0))\n`).err
+    const e = attempt(`${DECL('calc_on_order_fills = true')}${ENTER}plot(strategy.max_drawdown)\n`).err
     expect(e.guard).toBe('runtime:strategy-unsettled')
     expect(e.setting).toBe(null)
   })

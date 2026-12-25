@@ -106,10 +106,10 @@ describe('the anchored VWAP: ta.vwap(source, anchor)', () => {
     expect(col[41]).toBe((BARS[40].c * BARS[40].v + BARS[41].c * BARS[41].v) / (BARS[40].v + BARS[41].v))
     expect(Number.isNaN(col[39])).toBe(true)
   })
-  it('⛔ a computed source is refused by name on the host lane (what the vendor sums do with an na term is not measured)', () => {
-    const t = translatePine(`${HEAD}plot(ta.vwap(ta.sma(close, 3), bar_index % 7 == 3))\n`, { strict: true })
-    const out = t.outputs && t.outputs[0]
-    expect((t.refusal && t.refusal.guard) || (out && out.refusal && out.refusal.guard)).toBe('pine:arity')
+  it('a computed source is summed on the host lane too, and a missing term blanks the sum until the next anchor (`hist-check-603`, `-604` A6, A7)', () => {
+    const t = translatePine(`${HEAD}plot(ta.vwap(close > open ? close * 2 : na, timeframe.change("M")))\n`, { strict: true })
+    expect(t.ok).toBe(true)
+    expect(t.outputs[0].formula).toMatch(/vwapAnchor\(/)
   })
   it('the one-argument session VWAP is untouched (a control)', () => {
     const t = translatePine(`${HEAD}plot(ta.vwap(close))\n`, { strict: true })

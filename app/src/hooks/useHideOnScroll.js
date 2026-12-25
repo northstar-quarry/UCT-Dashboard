@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 
 /**
  * Returns `true` while the user is actively scrolling DOWN through content, so
- * floating overlays (the voice orb, the feedback button) can tuck themselves
+ * floating overlays (the voice orb) can tuck themselves
  * out of the way instead of covering what you're reading.
  *
  * Flips back to `false` on scroll up, when near the top, or shortly after

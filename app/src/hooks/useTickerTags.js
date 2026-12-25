@@ -1,14 +1,12 @@
 import useSWR from 'swr'
 import { useAuth } from '../context/AuthContext'
+import useMyTags from './useMyTags'
 
-const fetcher = url => fetch(url).then(r => r.ok ? r.json() : {})
 const arrayFetcher = url => fetch(url).then(r => r.ok ? r.json() : [])
 
 export default function useTickerTags() {
   const { user } = useAuth()
-  const { data, mutate } = useSWR(user ? '/api/ticker-tags' : null, fetcher, {
-    dedupingInterval: 5000,
-  })
+  const { tags, mutate } = useMyTags()
   const { data: sharedColors, mutate: mutateShared } = useSWR(
     user ? '/api/ticker-tags/shared' : null, arrayFetcher, { dedupingInterval: 30000 }
   )
@@ -16,7 +14,6 @@ export default function useTickerTags() {
     user ? '/api/ticker-tags/public' : null, arrayFetcher, { refreshInterval: 60000 }
   )
 
-  const tags = (data && typeof data === 'object' && !Array.isArray(data)) ? data : {}
   const shared = Array.isArray(sharedColors) ? sharedColors : []
   const communityTags = Array.isArray(publicLists) ? publicLists : []
 

@@ -11,6 +11,11 @@ routers the same way (``tools/wisdom/archive_import.py``): the secret comes from
 ⛔ The secret is read once, put in one header, and never printed, logged or put in
 an exception. Every error message passes through ``redact`` first, which also
 strips any echoed Authorization header.
+
+⛔ The bearer goes to ONE host on the internet, ``uctintelligence.com`` over https,
+or to this machine (``check_url``). Any other address is refused before a request
+is made. A redirect is never followed: urllib would carry the Authorization header
+on to wherever the redirect points, which is a second way to the wrong host.
 """
 from __future__ import annotations
 
@@ -39,24 +44,43 @@ def redact(text: Any, secret: str = "") -> str:
     return re.sub(r"(?i)(authorization:?\s*bearer\s+)\S+", r"\1[redacted]", s)
 
 
+#: The one host on the internet the bearer may be sent to, and the three names of this machine.
+LIVE_HOST = "uctintelligence.com"
+LOOPBACK = ("127.0.0.1", "localhost", "[::1]")
+NOT_OUR_HOST = ("The credential goes only to https://uctintelligence.com or to this PC "
+                "(127.0.0.1, localhost, [::1]). Check the address.")
+# scheme, host, port, path: letters, digits, dots and dashes only. No user@, no query, no fragment, no space,
+# no backslash, nothing outside ASCII: an address that needs any of those is not one of ours.
+_URL_RE = re.compile(r"(https?)://(\[::1\]|[A-Za-z0-9.-]+)(?::([0-9]{1,5}))?((?:/[A-Za-z0-9._~-]+)*)/?")
+
+
 def check_url(url: str) -> str:
-    """⛔ The bearer goes only to ``https`` or to this machine. Plain ``http`` to any
-    other host would put the production secret on the wire in clear text."""
-    import ipaddress
-    from urllib.parse import urlsplit
-    u = urlsplit(url)
-    host = (u.hostname or "").lower()
-    if u.scheme == "https" and host:
-        return url
-    loopback = host == "localhost"
-    try:
-        loopback = loopback or ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        pass
-    if u.scheme == "http" and loopback:
-        return url
-    raise ClientError(f"refusing to send the bearer to {u.scheme}://{host or '?'}: "
-                      "use https, or http only to localhost/127.0.0.1/::1")
+    """⛔ The bearer goes only to ``https://uctintelligence.com`` (that host exactly, on the
+    https port) or to this machine (``127.0.0.1``, ``localhost``, ``[::1]``; any port).
+    Every other address raises ``ClientError`` before a request is made: another host, a
+    look-alike (``uctintelligence.com.attacker.example``), a ``user@host`` form, a host
+    spelled with letters from another alphabet, another port, plain ``http`` to the live host.
+
+    The address is read with ONE strict pattern and the answer is REBUILT from what was read, so
+    the request can only go where this check looked (two URL parsers that disagree about one
+    string are how a credential reaches the wrong host)."""
+    m = _URL_RE.fullmatch(url) if isinstance(url, str) else None
+    if m:
+        scheme, host, port, path = m.group(1), m.group(2).lower(), m.group(3), m.group(4) or ""
+        if host == LIVE_HOST and scheme == "https" and port in (None, "443"):
+            return f"https://{LIVE_HOST}{path}"
+        if host in LOOPBACK and (port is None or 0 < int(port) < 65536):
+            return f"{scheme}://{host}{':' + port if port else ''}{path}"
+    raise ClientError(NOT_OUR_HOST)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ARG002
+        return None  # the 3xx then surfaces as an HTTPError, and the bearer stays where it was sent
+
+
+def _open_no_redirect(req, timeout=60):
+    return urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout)
 
 
 class SupportLoopClient:
@@ -67,7 +91,7 @@ class SupportLoopClient:
         if not self._secret:
             raise ClientError("PUSH_SECRET is not set in this shell (it is never read from a file "
                               "or a prompt; see docs/pine/support-loop/PHASE-B.md)")
-        self._open = opener or urllib.request.urlopen
+        self._open = opener or _open_no_redirect
 
     def __repr__(self) -> str:  # never shows the secret
         return f"SupportLoopClient(base={self.base!r})"

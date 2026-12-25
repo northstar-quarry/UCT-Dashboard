@@ -12,6 +12,9 @@ import { fmtPrice, fmtChg } from '../rowNumbers'
 import focus from '../FocusScreener.module.css'
 import s from './Board.module.css'
 
+/** The member's color tag, after the symbol. `mark`: { hex, label } (workspace/useStockMarks.js). */
+export const Mark = ({ mark }) => (mark ? <span className={s.mark} data-mark="" style={{ background: mark.hex }} role="img" aria-label={`Tagged ${mark.label}`} title={mark.label} /> : null)
+
 const chgClass = chg => (chg > 0 ? focus.up : chg < 0 ? focus.down : focus.flat)
 
 export function BoardCols({ mode, hasPlace, logos, spark }) {
@@ -35,10 +38,10 @@ export function BoardCols({ mode, hasPlace, logos, spark }) {
   return null
 }
 
-const BoardRow = memo(function BoardRow({ r, i, sel, price, chg, onRadar, onSelect, hubProps, mode, caption, tag, place, hasPlace, leadValue = null, leadTop = false, spark, logos, showSpark, seen, idBase = 'focus' }) {
+const BoardRow = memo(function BoardRow({ r, i, sel, price, chg, onRadar, onSelect, hubProps, mode, caption, tag, place, hasPlace, leadValue = null, leadTop = false, spark, logos, showSpark, seen, mark = null, idBase = 'focus' }) {
   const lead = leadValue != null ? { value: leadValue, top: leadTop } : null
   const base = {
-    id: `${idBase}-opt-${r.ticker}`, role: 'option', 'aria-selected': sel, 'data-index': i, 'data-testid': `focus-row-${r.ticker}`,
+    id: `${idBase}-opt-${r.ticker}`, role: 'option', 'aria-selected': sel, 'data-index': i, 'data-stock': r.ticker, 'data-testid': `focus-row-${r.ticker}`,
     'data-seen': seen && !sel ? '' : undefined, onClick: () => onSelect(i), ...(hubProps || {}),
   }
   const radar = <span className={`${onRadar ? focus.dotOn : focus.dotOff} ${s.cRadar}`} {...(onRadar ? { 'aria-label': 'On your radar', role: 'img' } : { 'aria-hidden': true })} />
@@ -51,7 +54,7 @@ const BoardRow = memo(function BoardRow({ r, i, sel, price, chg, onRadar, onSele
   if (mode === 'chips') {
     return (
       <div {...base} className={`${s.chip} ${selCls}`}>
-        {logo}<span className={s.chipTicker}>{r.ticker}</span><span className={`${s.chipChg} ${chgClass(chg)}`}>{fmtChg(chg)}</span>
+        {logo}<span className={s.chipTicker}>{r.ticker}<Mark mark={mark} /></span><span className={`${s.chipChg} ${chgClass(chg)}`}>{fmtChg(chg)}</span>
       </div>
     )
   }
@@ -60,7 +63,7 @@ const BoardRow = memo(function BoardRow({ r, i, sel, price, chg, onRadar, onSele
       <div {...base} className={`${s.cardRow} ${selCls}`}>
         <div className={s.cardTop}>
           {logo}
-          <span className={s.cardName}><span className={s.cardTicker}>{r.ticker}</span>{r.company && <span className={s.cardCompany}>{r.company}</span>}</span>
+          <span className={s.cardName}><span className={s.cardTicker}>{r.ticker}<Mark mark={mark} /></span>{r.company && <span className={s.cardCompany}>{r.company}</span>}</span>
           {sparkEl(72, 26)}
           <span className={s.cardNums}><span className={s.cardPrice}>{fmtPrice(price)}</span><span className={chgClass(chg)}>{fmtChg(chg)}</span></span>
         </div>
@@ -77,7 +80,7 @@ const BoardRow = memo(function BoardRow({ r, i, sel, price, chg, onRadar, onSele
   if (mode === 'compact') {
     return (
       <div {...base} className={`${s.row} ${s.rCompact} ${selCls}`}>
-        {radar}{logo}<span className={s.cTickerGrow}>{r.ticker}</span>
+        {radar}{logo}<span className={s.cTickerGrow}>{r.ticker}<Mark mark={mark} /></span>
         <span className={`${s.cChg} ${chgClass(chg)}`}>{fmtChg(chg)}</span><span className={s.cPrice}>{fmtPrice(price)}</span>
       </div>
     )
@@ -85,7 +88,7 @@ const BoardRow = memo(function BoardRow({ r, i, sel, price, chg, onRadar, onSele
   return (
     <div {...base} className={`${s.row} ${s.rLine} ${selCls}`}>
       {radar}{hasPlace && <span className={s.cPlace}>{place != null ? place.toLocaleString('en-US') : ''}</span>}{logo}
-      <span className={s.cTicker}>{r.ticker}</span>
+      <span className={s.cTicker}>{r.ticker}<Mark mark={mark} /></span>
       <span className={s.cSetup} title={caption || undefined}><span className={s.cSetupText}>{short}</span>{tag && <span className={s.softTag}>{tag}</span>}</span>
       {showSpark && sparkEl(48, 16)}
       {rs}<span className={`${s.cChg} ${chgClass(chg)}`}>{fmtChg(chg)}</span><span className={s.cPrice}>{fmtPrice(price)}</span>

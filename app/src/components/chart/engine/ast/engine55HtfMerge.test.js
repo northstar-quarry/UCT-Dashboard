@@ -72,8 +72,8 @@ describe('⭐⭐ tf_merge — the period end is read off the NEXT bar, the rest 
   })
 })
 
-describe('⛔ the newest bar — forming reads the forming period; finished or unknown is WITHHELD by name', () => {
-  for (const forming of [false, null, undefined]) {
+describe('⛔ the newest bar — forming reads the forming period, finished the last completed one; unknown is WITHHELD by name', () => {
+  for (const forming of [null, undefined]) {
     it(`newestBarIsForming = ${String(forming)}: withheld, and named request:htf-newest-unconfirmed`, () => {
       const sink = new Map()
       const c = col(node(TF_MERGE, 'W'), { newestBarIsForming: forming, chartClockSink: sink })
@@ -84,6 +84,13 @@ describe('⛔ the newest bar — forming reads the forming period; finished or u
     })
   }
 
+  it('⭐⭐ ENGINE 151 newestBarIsForming = false: a finished Tuesday reads the last completed week (hist-check-423), nothing named', () => {
+    const sink = new Map()
+    const c = col(node(TF_MERGE, 'W'), { newestBarIsForming: false, chartClockSink: sink })
+    expect(c).toEqual([...W_MERGE, 17])
+    expect(sink.size).toBe(0)
+  })
+
   it('newestBarIsForming = true: the forming week (Tuesday 06-02 reads its own week so far), nothing named', () => {
     const sink = new Map()
     const c = col(node(TF_MERGE, 'W'), { newestBarIsForming: true, chartClockSink: sink })
@@ -93,7 +100,7 @@ describe('⛔ the newest bar — forming reads the forming period; finished or u
 
   it('⛔ withheld at the ROOT: `nz(tf_merge(…), 0)` does not turn the withheld bar into a confident 0', () => {
     const tree = { type: 'call', name: 'nz', args: [node(TF_MERGE, 'W'), { type: 'num', value: 0 }] }
-    const c = col(tree, { newestBarIsForming: false })
+    const c = col(tree, { newestBarIsForming: null })
     expect(c[N - 1]).toBe(null)
     expect(c[0]).toBe(0)                                     // an honest leading `na`, nz'd as Pine does
   })
@@ -127,42 +134,48 @@ describe('⭐⭐ review L3 — a finished newest bar that certainly closes its p
     expect(r.codes).toEqual([])
   })
 
-  it('⛔ W: the THURSDAY before Good Friday (a holiday ends the week early) stays withheld by name', () => {
+  it('⭐ ENGINE 151 W: the THURSDAY before Good Friday closes its week (the exchange\'s calendar); its state unknown, it is withheld', () => {
     const r = named(node(TF_MERGE, 'W'), upTo('2026-04-02'))
-    expect(r.last).toBe(null)
-    expect(r.codes).toEqual([TF_MERGE_NEWEST_CODE])
+    expect(r.last).toBe(9)
+    expect(r.codes).toEqual([])
+    const unknown = named(node(TF_MERGE, 'W'), upTo('2026-04-02'), { newestBarIsForming: null })
+    expect(unknown.last).toBe(null)
+    expect(unknown.codes).toEqual([TF_MERGE_NEWEST_CODE])
   })
 
-  it('M: the month\'s last weekday (Tue 03-31; Fri 05-29, May ending on a Sunday) is served; Thu 05-28 is withheld', () => {
+  it('M: the month\'s last weekday (Tue 03-31; Fri 05-29, May ending on a Sunday) is served; Thu 05-28 reads April', () => {
     expect(named(node(TF_MERGE, 'M'), upTo('2026-03-31')).last).toBe(7)
     const may = named(node(TF_MERGE, 'M'), upTo('2026-05-29'))
     expect(may.last).toBe(17)
     expect(may.codes).toEqual([])
     const thu = named(node(TF_MERGE, 'M'), upTo('2026-05-28'))
-    expect(thu.last).toBe(null)
-    expect(thu.codes).toEqual([TF_MERGE_NEWEST_CODE])
+    expect(thu.last).toBe(14)
+    expect(thu.codes).toEqual([])
   })
 
   it('⛔ M: a THURSDAY whose next weekday (Friday 01-30) is still in the month does not close it, though three days on is February', () => {
     const jan = ['2026-01-26', '2026-01-27', '2026-01-28', '2026-01-29'].map((t, i) => ({ t, o: i + 1, h: i + 1.5, l: i + 0.5, c: i + 1, v: 100 }))
     const r = named(node(TF_MERGE, 'M'), jan)
-    expect(r.last).toBe(null)
-    expect(r.codes).toEqual([TF_MERGE_NEWEST_CODE])
+    expect(r.last).toBe(null)                                // no month is complete yet: an honest `na`, nothing named
+    expect(r.codes).toEqual([])
+    expect(named(node(TF_MERGE, 'M'), jan, { newestBarIsForming: null }).codes).toEqual([TF_MERGE_NEWEST_CODE])
   })
 
-  it('W and M in one tree: served only when the bar closes BOTH (Fri 05-29), withheld on a Friday mid-month (03-27)', () => {
+  it('W and M in one tree: each reads its own period (Fri 05-29 closes both; Fri 04-10 closes its week, March is the last month)', () => {
     const tree = parseFormula("tf_merge(close, 'W') + tf_merge(close, 'M')").ast
     expect(named(tree, upTo('2026-05-29')).last).toBe(17 + 17)
-    expect(named(tree, upTo('2026-03-27')).last).toBe(null)
+    expect(named(tree, upTo('2026-04-10')).last).toBe(14 + 7)
+    expect(named(tree, upTo('2026-04-10'), { newestBarIsForming: null }).last).toBe(null)
   })
 
-  it('⛔ not on an intraday chart, not on a series that trades weekends, never under another request', () => {
+  it('⛔ not on an intraday chart, not on a series that trades weekends; under another symbol only to the chart\'s own newest day', () => {
     expect(named(node(TF_MERGE, 'W'), upTo('2026-03-27'), { tf: '5' }).last).toBe(null)
     const weekend = [{ t: '2026-03-21', o: 1, h: 1, l: 1, c: 1, v: 1 }, ...upTo('2026-03-27')]
     expect(named(node(TF_MERGE, 'W'), weekend).last).toBe(null)
     const bars = upTo('2026-03-27')
     const under = { type: 'sym', value: 'SPY', args: [node(TF_MERGE, 'W')] }
-    expect(named(under, bars, { symbols: { SPY: bars } }).last).toBe(null)
+    expect(named(under, bars, { symbols: { SPY: bars } }).last).toBe(5)
+    expect(named(under, bars, { symbols: { SPY: bars.slice(0, -1) } }).last).toBe(null)
   })
 })
 
