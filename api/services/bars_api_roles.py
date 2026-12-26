@@ -924,7 +924,7 @@ class _LeaderHandler(BaseHTTPRequestHandler):
                     _defer_sem.release()
             threading.Thread(target=_cpu_pin.bg(_bg), daemon=True, name="bars-api-bg-replay").start()
             return self._reply(202, {"ok": True})
-        if path.startswith("/api/bars/") or path.startswith("/api/bars-history/"):
+        if path.startswith(("/api/bars/", "/api/bars-history/", "/internal/coin/", "/internal/coin-live/")):
             # A follower's request that needs leader-only work (`LeaderOnly`): answered here, in full, exactly as
             # the single process answers it.
             if not _escalate_sem.acquire(blocking=False):

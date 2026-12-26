@@ -7,6 +7,7 @@ the chart-data gate admits). Three doors, one rule (`crypto_bars.allowed`):
                                    that `BTCUSD` is a currency pair: 404 means "treat it as
                                    any other symbol", which is what every page does today.
   GET /api/crypto/quote/{symbol}   the pair's quote, with the vendor's own time for the price.
+  GET /api/crypto/rows?tickers=    the rows `/api/live-prices` gives these pairs (what a list asks while that fails).
   GET /api/bars/{symbol}           the chart's bars. That route lives in `routers/bars.py`;
                                    it hands an admitted pair to `pair_bars_response` below
                                    BEFORE its tier proxy and its stock/index serve, and
@@ -147,13 +148,23 @@ async def standin_answer(headers, kind, ticker, tf="D", bars=200, since="", to="
     ⛔ FOR THE EDGE ALONE. This server is public and knows no member, so the caller must prove it is our Worker
     (`tier_origin_gate`: the shared secret), and the Worker asks only for a member whose entitlement it verified.
     Anything else is a 404, also when no secret is configured. `/api/bars/{pair}` here still answers 501.
-    The candles are FMP's own, read when asked and kept on this server's disk; there is no live feed here (it needs
-    `CRYPTO_BARS_ENABLED`, which only web has), so the newest minute or two can be missing until web is back."""
+    The candles are FMP's own, read when asked and kept on this server's disk; the newest follows the live price
+    (`crypto_standin`: the feed starts with the first ask). What traded in the minutes before that ask and is not in FMP's
+    candles yet is missing, and `partial_from` tells the page which candles those are."""
     from api.services import tier_origin_gate
-    if (kind not in STANDIN_KINDS or tier_origin_gate.classify(headers) != "edge"
-            or not crypto_bars.handoff_candidate(ticker)):
+    if tier_origin_gate.classify(headers) != "edge":
+        return _no_store(JSONResponse(status_code=404, content={"detail": "Not found"}))
+    return await standin_bars(kind, ticker, tf, bars, since, to)
+
+
+async def standin_bars(kind, ticker, tf="D", bars=200, since="", to="") -> JSONResponse:
+    """`standin_answer` for a caller already proven (the edge, or a process of this server handing its ask over)."""
+    if kind not in STANDIN_KINDS or not crypto_bars.handoff_candidate(ticker):
         return _no_store(JSONResponse(status_code=404, content={"detail": "Not found"}))
     import anyio
+
+    from api.services import crypto_standin
+    crypto_standin.arm()
 
     async def run(fn, *args):
         t0 = time.monotonic()
@@ -162,6 +173,16 @@ async def standin_answer(headers, kind, ticker, tf="D", bars=200, since="", to="
         resp, _ms = await first_answer(run, pair_bars_response, ticker, tf, bars, since, to, to=to, wait_s=STANDIN_WAIT_S)
     else:
         resp, _ms = await first_answer(run, pair_history_response, ticker, tf, bars, wait_s=STANDIN_WAIT_S)
+    resp.headers["X-Bars-Served-By"] = "coin-standin"
+    return resp
+
+
+async def standin_prices(kind, symbol="", tickers="") -> JSONResponse:
+    """The board, a header's quote, a list's rows or "is this a pair" while web restarts (`crypto_standin`), for a caller
+    already proven."""
+    from api.services import crypto_standin
+    status, body = await crypto_standin.answer(kind, symbol, tickers)
+    resp = _no_store(JSONResponse(status_code=status, content=body))
     resp.headers["X-Bars-Served-By"] = "coin-standin"
     return resp
 
@@ -187,6 +208,17 @@ def markets(access: dict = Depends(require_bars_access)):
         raise HTTPException(status_code=404, detail="Not found")
     from api.services import crypto_board
     return _no_store(JSONResponse(content=crypto_board.board()))
+
+
+@router.get("/rows")
+def rows(access: dict = Depends(require_bars_access), tickers: str = Query(..., max_length=6000)):
+    """The rows `/api/live-prices` gives these pairs, and nothing for a symbol that is not one. A list asks here only when
+    that poll fails: this path is the one the edge can have answered by bars-api while web restarts."""
+    if not crypto_bars.allowed(access):
+        raise HTTPException(status_code=404, detail="Not found")
+    from api.routers import live_prices
+    names = list(dict.fromkeys(t.strip().upper() for t in tickers.split(",") if t.strip()))[:250]
+    return _no_store(JSONResponse(content=live_prices._pair_rows([t for t in names if crypto_bars.is_pair(t)])))
 
 
 @router.get("/quote/{symbol}")

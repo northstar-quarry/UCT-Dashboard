@@ -108,7 +108,7 @@ Response 200:
 {"series": {...}, "placed": 1, "refused": 0, "future": 0, "duplicates": 0}
 ```
 
-## Member session reads (871)
+## Member session reads (872)
 
 ### Limits
 
@@ -308,6 +308,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/crypto/markets` | member | market-data |  |
 | GET | `/api/crypto/pairs` | member | market-data | symbol |
 | GET | `/api/crypto/quote/{symbol}` | member | market-data | {symbol} |
+| GET | `/api/crypto/rows` | member | market-data | tickers (required) |
 | GET | `/api/darkpool/aggregated` | member | options-flow | days=1, all_data=False |
 | GET | `/api/darkpool/data` | member | options-flow | days=1, all_data=False |
 | GET | `/api/darkpool/dates` | member | options-flow |  |
@@ -1016,5 +1017,5 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/wisdom/team-calls` | paid | research | tickers |
 | GET | `/api/workspace/doc` | member | member-workspace | board=charts |
 | GET | `/api/workspace/doc/health` | member | member-workspace |  |
-| GET | `/api/workspace/doc/versions` | member | member-workspace | board=charts, limit=50 |
+| GET | `/api/workspace/doc/versions` | member | member-workspace | board=charts, limit=50, kept=False |
 | GET | `/api/workspace/doc/versions/{version}` | member | member-workspace | {version}, board=charts |

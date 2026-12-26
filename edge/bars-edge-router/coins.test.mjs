@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import worker, { HANDED_TO_WEB, HANDOFF_EDGE, TIER_BREAKER } from "./worker.js";
-import { coinRead, standinUrl, resetCoinState, COIN_STANDIN_EDGE, COIN_HEDGE_MS, COIN_DOWN_HEDGE_MS } from "./coins.js";
+import { coinRead, standinUrl, resetCoinState, COIN_STANDIN_EDGE, COIN_HEDGE_MS, COIN_DOWN_HEDGE_MS, COIN_LIVE_HEDGE_MS } from "./coins.js";
 import { BARS_TIER_ORIGIN, TIER_ORIGIN_HEADER } from "./tail.js";
 
 const ENV = { TIER_ORIGIN_SECRET: "edge-secret" };
@@ -158,6 +158,72 @@ for (const [path, priv] of [["/api/bars/BTCUSD?tf=5&bars=9", "/internal/coin/bar
     for (const n of [up, down]) assert.equal(n.calls.filter((c) => c.u.startsWith(BARS_TIER_ORIGIN)).length, 0);
   });
 }
+
+// ── a coin's prices (2026-12-26) ─────────────────────────────────────────────────────────
+
+test("the private addresses of the price reads, and the server has that route", () => {
+  const P = BARS_TIER_ORIGIN + "/internal/coin-live/";
+  assert.equal(standinUrl(U("/api/crypto/markets?_=1")), P + "markets");
+  assert.equal(standinUrl(U("/api/crypto/quote/BTCUSD")), P + "quote?symbol=BTCUSD");
+  assert.equal(standinUrl(U("/api/crypto/pairs?symbol=SOLUSD")), P + "pairs?symbol=SOLUSD");
+  assert.equal(standinUrl(U("/api/crypto/rows?tickers=BTCUSD,ETHUSD")), P + "rows?tickers=BTCUSD%2CETHUSD");
+  for (const p of ["/api/crypto/pairs", "/api/crypto/rows", "/api/crypto/quote/", "/api/crypto/other", "/api/cryptox/markets"]) {
+    assert.equal(standinUrl(U(p)), null, p);
+  }
+  const py = readFileSync(new URL("../../api/bars_api_main.py", import.meta.url), "utf8");
+  assert.match(py, /@app\.get\("\/internal\/coin-live\/\{kind\}"\)/);
+});
+
+const PRICE_READS = ["/api/crypto/markets", "/api/crypto/quote/BTCUSD", "/api/crypto/rows?tickers=BTCUSD", "/api/crypto/pairs?symbol=BTCUSD"];
+const netOf = (webAnswer) => {
+  const calls = [];
+  return { calls, fn: async (input, init) => {
+    const u = String(input.url || input);
+    calls.push({ u, h: new Headers((init && init.headers) || {}), signal: init && init.signal });
+    return u.startsWith(BARS_TIER_ORIGIN) ? json(200, { who: "tier" }) : webAnswer(init && init.signal);
+  } };
+};
+const tierCalls = (n) => n.calls.filter((c) => c.u.startsWith(BARS_TIER_ORIGIN));
+
+for (const path of PRICE_READS) {
+  test("a member's price read, web down: " + path, async () => {
+    const n = netOf(() => new Response("bad gateway", { status: 502 }));
+    const res = await through(path, n.fn, await member());
+    assert.equal((await res.json()).who, "tier");
+    assert.equal(res.headers.get("cache-control"), "no-store");
+    const [asked] = tierCalls(n);
+    assert.equal(asked.h.get("cookie"), null);
+    assert.equal(asked.h.get(TIER_ORIGIN_HEADER), "edge-secret");
+  });
+
+  test("web answers a price read, or the visitor is not a member: bars-api is not asked: " + path, async () => {
+    const up = netOf(() => json(200, { who: "web" }));
+    const res = await through(path, up.fn, { ...(await member()), [TIER_ORIGIN_HEADER]: "forged" });
+    assert.equal((await res.json()).who, "web");
+    assert.equal(new URL(up.calls[0].u).pathname + new URL(up.calls[0].u).search, path);
+    assert.equal(up.calls[0].h.get("cookie"), "uct_session=abc");              // the session travels, the edge cookie does not
+    assert.equal(up.calls[0].h.get(TIER_ORIGIN_HEADER), null);
+    const down = netOf(() => json(502, { who: "web" }));
+    assert.equal((await through(path, down.fn)).status, 502);
+    assert.equal(tierCalls(up).length + tierCalls(down).length, 0);
+  });
+}
+
+test("a price read does not wait as long as a chart for a web that hangs", async () => {
+  const n = netOf(hang);
+  const t0 = Date.now();
+  assert.equal((await (await through("/api/crypto/quote/BTCUSD", n.fn, await member())).json()).who, "tier");
+  const took = Date.now() - t0;
+  assert.ok(took >= COIN_LIVE_HEDGE_MS - 50 && took < COIN_HEDGE_MS - 300, "it took " + took);
+});
+
+test("no web and no stand-in is a shed the page retries, and the whole pair list is web's alone", async () => {
+  const gone = async () => { throw new TypeError("network"); };
+  assert.equal((await through("/api/crypto/markets", gone, await member())).status, 503);
+  const n = netOf(() => json(502, {}));
+  assert.equal((await through("/api/crypto/pairs", n.fn, await member())).status, 502);
+  assert.equal(tierCalls(n).length, 0);
+});
 
 test("a stock's scroll-back is untouched: web's failure is handed over, bars-api is not asked", async () => {
   const calls = [];
