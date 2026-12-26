@@ -75,6 +75,7 @@ control the moment it stops being true, so it names the gate instead, and
 from __future__ import annotations
 
 import logging
+import math
 import os
 import threading
 import time
@@ -641,7 +642,7 @@ def value_function(address: str) -> Optional[ValueFn]:
     return None
 
 
-def address_value(address: str, bars: list[dict], params: dict) -> Optional[float]:
+def address_value(address: str, bars: list[dict], params: dict, sym: Optional[str] = None) -> Optional[float]:
     """One plot address → its number on the last bar of ``bars``.
 
     The resolver handed to `alert_conditions.resolve_operand` for an `address`
@@ -653,6 +654,12 @@ def address_value(address: str, bars: list[dict], params: dict) -> Optional[floa
     fn = value_function(resolve_address(address))
     if fn is None or not bars:
         return None
+    if _round_the_clock(sym):
+        # (2026-12-26) the wrapper writes 4 decimals: an average of a coin worth 0.0000036 read 0. The closed lane's own
+        # number instead (`alert_series._column`: `fn.chart`)
+        chart = getattr(alert_series.series_function(resolve_address(address)), "chart", None)
+        if chart is not None:
+            return _last_non_none(chart(bars, params))
     return fn(bars, params)
 
 
@@ -1494,6 +1501,12 @@ def bars_needed_for_alert(alert: dict) -> int:
     return bars_wanted(lookback)
 
 
+def _round_the_clock(sym) -> bool:
+    """A coin (`BTCUSD`): its candles are UTC days and plain hours, every day of the year (`crypto_bars`)."""
+    from api.services import crypto_rows
+    return crypto_rows.pair_shaped(sym)
+
+
 def _fetch_bars_for_alert(sym: str, tf: str, count: int = BARS_MIN) -> list[dict]:
     """Return the latest ``count`` bars for (sym, tf) from the SQLite store.
 
@@ -1518,6 +1531,10 @@ def _fetch_bars_for_alert(sym: str, tf: str, count: int = BARS_MIN) -> list[dict
     store has no rows for the (sym, tf) — typical for a fresh deploy or a
     ticker that nobody has yet requested.
     """
+    if _round_the_clock(sym):
+        # (2026-12-26) a coin's bars are not in that store: the candles its own chart draws, under the store's keys
+        from api import crypto_bars
+        return crypto_bars.held_candles(sym, tf, int(count))
     try:
         from api.services import bars_sqlite as _sqlite
         rows = _sqlite.get_bars(sym.upper(), tf, int(count))
@@ -1919,7 +1936,7 @@ def bar_close_epoch(t, tf: str, sym: Optional[str] = None) -> Optional[float]:
     if minutes is not None:
         if isinstance(t, bool) or not isinstance(t, (int, float)):
             return None
-        if code == _HOURLY_TF:
+        if code == _HOURLY_TF and not _round_the_clock(sym):      # (a coin's hour is a plain hour)
             grid = _hourly_bucket_close_epoch(t)
             if grid is not None:
                 return grid
@@ -1929,6 +1946,11 @@ def bar_close_epoch(t, tf: str, sym: Optional[str] = None) -> Optional[float]:
     day = _bar_calendar_date(t)
     if day is None:
         return None
+    if _round_the_clock(sym):
+        # a coin's day, week (Monday to Sunday) and month end at 00:00 UTC, weekends and holidays the same
+        from api import crypto_bars
+        midnight = int(_dt.datetime(day.year, day.month, day.day, tzinfo=_dt.timezone.utc).timestamp())
+        return float(crypto_bars.bucket_bounds(code, midnight)[1])
     if code == "D":
         return _et_midnight_epoch(day + _dt.timedelta(days=1))
     return _et_midnight_epoch(_period_last_day(day, code, sym) + _dt.timedelta(days=1))
@@ -2624,7 +2646,7 @@ def value_decimals(address: str) -> int:
     return ALERT_VALUE_DECIMALS.get(address, NOTIFICATION_DEFAULT_DECIMALS)
 
 
-def format_alert_value(address: str, value: Any) -> Optional[str]:
+def format_alert_value(address: str, value: Any, sym: Optional[str] = None) -> Optional[str]:
     """One number → the string the chip would show for it, or ``None``.
 
     ⚠️ THE THRESHOLD GOES THROUGH HERE TOO. It is a level on the same scale as
@@ -2634,7 +2656,11 @@ def format_alert_value(address: str, value: Any) -> Optional[str]:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     try:
-        return f"{float(value):.{value_decimals(address)}f}"
+        digits = value_decimals(address)
+        if digits >= 2 and 0 < abs(float(value)) < 1 and _round_the_clock(sym):
+            # an average on a coin worth 0.0000036 read "0.00": the decimals its price is written in (`crypto_rows`)
+            digits = max(digits, min(12, 3 - math.floor(math.log10(abs(float(value))))))
+        return f"{float(value):.{digits}f}"
     except (ValueError, OverflowError):
         return None
 
@@ -2655,7 +2681,7 @@ def _tf_label(tf: Optional[str]) -> str:
         return str(tf or "").strip() or "?"
 
 
-def _bar_close_text(tf: Optional[str], bar_time: Any) -> Optional[str]:
+def _bar_close_text(tf: Optional[str], bar_time: Any, sym: Optional[str] = None) -> Optional[str]:
     """WHEN the bar behind this fire stopped being able to change, in ET.
 
     ⛔ THE ZONE IS RESOLVED PER INSTANT through `indicator_compute._et_zone()`,
@@ -2683,7 +2709,7 @@ def _bar_close_text(tf: Optional[str], bar_time: Any) -> Optional[str]:
     except Exception:
         return None
     if code in _TF_MINUTES:
-        close_at = bar_close_epoch(bar_time, code)
+        close_at = bar_close_epoch(bar_time, code, sym)
         if close_at is None:
             return None
         try:
@@ -2779,8 +2805,8 @@ def _dispatch_delivery(alert: dict, value: float, *,
         label = instance_label(address, _parse_params(alert))
         condition = (alert.get("condition") or "").replace("_", " ")
         threshold = alert.get("threshold")
-        thr_str = format_alert_value(address, threshold)
-        val_str = format_alert_value(address, value)
+        thr_str = format_alert_value(address, threshold, sym)
+        val_str = format_alert_value(address, value, sym)
         if val_str is None:
             val_str = str(value)
         # ⛔ THE BAR IS THE RECEIPT. Without it the member is told "something
@@ -2789,7 +2815,7 @@ def _dispatch_delivery(alert: dict, value: float, *,
         # lane cannot read, a box with no IANA database): a notification that
         # raised here would be an alert nobody receives, which is worse than one
         # that does not name its bar.
-        when = _bar_close_text(alert.get("tf"), bar_time)
+        when = _bar_close_text(alert.get("tf"), bar_time, sym)
         title = f"{sym} {label} alert"
         message = (
             f"{sym} {label} {condition}"
