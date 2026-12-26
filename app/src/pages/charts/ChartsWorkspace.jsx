@@ -15,7 +15,7 @@ import syncWidthProvider from './grid/syncWidthProvider'
 import 'react-grid-layout/css/styles.css'
 import usePreferences, { parsePref, refreshPreferences, mergeIntoPreferenceCache, settlePreferenceWrites } from '../../hooks/usePreferences'
 import { beginPrefsOp, onPrefsUserChange, prefsUser } from '../../lib/prefsSession'
-import { onWorkspaceConflict, hasWorkspaceConflict, onWorkspaceAdopt, noteBoardCommitted } from '../../lib/workspaceConflict'
+import { onWorkspaceConflict, hasWorkspaceConflict, onWorkspaceAdopt, noteBoardCommitted, onPreferenceSaveFailed } from '../../lib/workspaceConflict'
 import { registerMainChartWriter } from '../../components/chart/pane/mainChartWriter'
 import { markDeskHidden } from './deskKeyGate'
 import { whenWritesSettle } from '../../hooks/usePreferences'
@@ -3810,6 +3810,24 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       ? 'This page is out of date, so your latest workspace changes here have not been saved. Reload to get the current version (reloading discards the unsaved changes in this tab).'
       : 'Your workspace was changed in another window or device, so your latest changes here have not been saved. Reload to see the current workspace (reloading discards the unsaved changes in this tab).'
     showWorkspaceNotice(text, { persistent: true, action: { label: 'Reload', run: () => window.location.reload() } })
+  }), [showWorkspaceNotice])
+  // (review-6508 follow-up) a save usePreferences has stopped resending: what is on screen is KEPT and still counts as not
+  // saved; the member is told, and told again when a later save lands.
+  const saveFailedShownRef = useRef(false)
+  useEffect(() => onPreferenceSaveFailed(({ phase, retryable, superseded }) => {
+    if (phase === 'saved') {
+      if (!saveFailedShownRef.current) return
+      saveFailedShownRef.current = false
+      showWorkspaceNotice('Your workspace changes here are saved now.')
+      return
+    }
+    saveFailedShownRef.current = true
+    const text = superseded
+      ? 'An earlier workspace change here could not be saved before the board changed, so it was not applied over the board you see now.'
+      : retryable
+      ? 'Your latest workspace changes here could not be saved: the server did not answer after several tries. They are still on screen and are saved with your next change (reloading discards them).'
+      : 'Your latest workspace changes here could not be saved: the server refused them. They are still on screen (reloading discards them).'
+    showWorkspaceNotice(text, { persistent: true })
   }), [showWorkspaceNotice])
   useEffect(() => () => { if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current) }, [])
   const openVersionHistory = useCallback(() => {

@@ -3681,12 +3681,13 @@ def get_bars_before(ticker: str, tf: str, max_bars: int, to_key: int) -> list[tu
         _PACKED_BEFORE_SQL, (ticker.upper(), tf, int(to_key), max_bars)))
 
 
-def get_bars_first(ticker: str, tf: str, max_bars: int) -> list[tuple]:
+def get_bars_first(ticker: str, tf: str, max_bars: int, floor: int = 0) -> list[tuple]:
     """The series' FIRST max_bars rows held, oldest-first (a past-date window before its first bar: the earliest bars
-    the chart shows beside the empty answer, bars_fetch._get_bars_to_response). D/W/M rows pass the read door."""
+    the chart shows beside the empty answer, bars_fetch._get_bars_to_response). D/W/M rows pass the read door.
+    `floor` (2026-12-26): no row keyed before it either (a reused symbol's current company, bars_symbol_since)."""
     return _door(ticker, tf, _conn().execute(
         "SELECT ts,o,h,l,c,v FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? ORDER BY ts ASC LIMIT ?",
-        (ticker.upper(), tf, _series_floor(ticker, tf), int(max_bars)),
+        (ticker.upper(), tf, max(_series_floor(ticker, tf), int(floor or 0)), int(max_bars)),
     ).fetchall())
 
 

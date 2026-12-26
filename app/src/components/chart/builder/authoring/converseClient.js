@@ -36,6 +36,81 @@ import { CONSENT_CODE } from '../../../../lib/aiConsent'
 export const AI_CONSENT_OFF = 'AI features are off for your account, so the UCT Agent cannot read this yet. Send it again and choose Allow, or turn them on in Settings > Privacy & data.'
 
 export const CONVERSE_ENDPOINT = '/api/user-definitions/converse'
+/**
+ * (2026-12-25, speed census) THE SAME TURN, SAID AS IT GOES (`api/services/door_turn_events.py`): asked for only by a
+ * caller that listens (`converseTurn({onEvent})`). Server-sent events: `{event: 'stage', stage}` while the server works,
+ * `{event: 'program_ready', turn: 'js', script}` once the program the turn ships is final (before its words are
+ * checked), then ONE `{event: 'result', body}` whose body is exactly `/converse`'s answer (or `{event: 'error', status,
+ * detail}` where `/converse` would have answered that status). A server that does not stream (its switch off) answers
+ * with one JSON body, read as before; one that does not have the door yet (404 / 405) is asked at `/converse`.
+ */
+export const CONVERSE_STREAM_ENDPOINT = '/api/user-definitions/converse/stream'
+
+/** The browser's own switch for the streamed turn: ON unless the build says `VITE_DOOR_TURN_STREAM=0`. Off: every turn
+ *  is the one plain request it always was, and nothing is drawn before the answer. */
+export function turnStreamEnabled(env) {
+  try {
+    const source = env === undefined ? import.meta.env : env
+    return ((source && source.VITE_DOOR_TURN_STREAM) ?? '1') !== '0'
+  } catch {
+    return true
+  }
+}
+
+const tell = (onEvent, ev) => { try { onEvent(ev) } catch { /* a display hiccup never breaks the turn */ } }
+const isEventStream = (r) => {
+  try { return String((r && r.headers && typeof r.headers.get === 'function' && r.headers.get('content-type')) || '').includes('text/event-stream') } catch { return false }
+}
+
+/** One block of the stream: its parsed `data:` JSON, or null (a comment, a keep-alive, a line that is not JSON). */
+function eventOf(block) {
+  const line = block.split('\n').find((l) => l.startsWith('data: '))
+  if (!line) return null
+  try { const ev = JSON.parse(line.slice(6)); return ev && typeof ev === 'object' ? ev : null } catch { return null }
+}
+
+/** The end of a stream: `{body}` for its answer, `{error: {status, detail}}` for its error, else null (go on reading). */
+function endOf(ev) {
+  if (ev.event === 'result') return { body: ev.body }
+  if (ev.event === 'error') return { error: { status: Number(ev.status) || 500, detail: typeof ev.detail === 'string' ? ev.detail : '' } }
+  return null
+}
+
+/**
+ * Read a streamed turn to its end. Every event before the answer goes to `onEvent`; the answer is returned as `{body}`
+ * or `{error}`. null when the stream ended with no answer (the connection dropped): the caller treats it as a request
+ * that failed. Throws when the member stopped (the read is aborted with the request).
+ */
+export async function readTurnStream(r, onEvent) {
+  const reader = r && r.body && typeof r.body.getReader === 'function' ? r.body.getReader() : null
+  if (!reader) {                                       // a body that cannot be read in pieces: all of it, then the events
+    const text = await r.text()
+    for (const block of text.split('\n\n')) {
+      const ev = eventOf(block)
+      if (!ev) continue
+      const end = endOf(ev)
+      if (end) return end
+      tell(onEvent, ev)
+    }
+    return null
+  }
+  const dec = new TextDecoder()
+  let buf = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) return null
+    buf += dec.decode(value, { stream: true })
+    let cut
+    while ((cut = buf.indexOf('\n\n')) >= 0) {
+      const ev = eventOf(buf.slice(0, cut))
+      buf = buf.slice(cut + 2)
+      if (!ev) continue
+      const end = endOf(ev)
+      if (end) { try { reader.cancel() } catch { /* already done */ } return end }
+      tell(onEvent, ev)
+    }
+  }
+}
 /** The server's bounds (`definition_conversation.py`), mirrored so the client
  *  never sends a body the server must refuse for size. */
 export const CONVERSE_LIMITS = Object.freeze({ maxMessage: 2000, maxSnippets: 6, maxSnippetChars: 1200 })
@@ -335,34 +410,56 @@ function waitUnlessStopped(ms, signal, sleep) {
   })
 }
 
-export async function converseTurn({ message, state, gateCtx = {}, snippets = [], fetchImpl = null, signal = null, browserRefusal = null, scriptRefusal = null, image = null, readings = null, script = null, asNew = false, sleep = resendSleep }) {
+export async function converseTurn({ message, state, gateCtx = {}, snippets = [], fetchImpl = null, signal = null, browserRefusal = null, scriptRefusal = null, image = null, readings = null, script = null, asNew = false, sleep = resendSleep, onEvent = null }) {
   const doFetch = fetchImpl || globalThis.fetch
   const stopped = () => ({ ok: false, gate: STOPPED_GATE, reason: '', notUnderstood: [], unavailable: [] })
+  // (2026-12-25) a caller that listens asks for the turn said as it goes (`CONVERSE_STREAM_ENDPOINT`); its answer is read
+  // exactly as the plain one is, below
+  let streamed = typeof onEvent === 'function' && turnStreamEnabled()
   const init = {
     method: 'POST',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
+    headers: streamed ? { 'Content-Type': 'application/json', Accept: 'text/event-stream' } : { 'Content-Type': 'application/json' },
     body: JSON.stringify(converseBody({ message, state, gateCtx, snippets, browserRefusal, scriptRefusal, image, readings, script, asNew })),
     ...(signal ? { signal } : {}),
   }
   let r
+  let sent = null                        // a streamed turn's end: `{body}` or `{error}` (`readTurnStream`)
   for (let attempt = 0; ; attempt++) {
     let threw = false
     r = undefined
+    sent = null
     try {
-      r = await doFetch(CONVERSE_ENDPOINT, init)
+      r = await doFetch(streamed ? CONVERSE_STREAM_ENDPOINT : CONVERSE_ENDPOINT, init)
+      // a server without the stream door yet: the same turn, asked the plain way (nothing ran there)
+      if (streamed && r && (r.status === 404 || r.status === 405)) {
+        streamed = false
+        r = await doFetch(CONVERSE_ENDPOINT, init)
+      }
+      if (streamed && r && r.ok && isEventStream(r)) {
+        sent = await readTurnStream(r, onEvent)
+        if (!sent) threw = true          // the stream ended before its answer: as a connection that failed
+      }
     } catch {
       // The member pressed Stop: the browser gave up the request. The server may still
       // finish the turn; nothing it returns is read.
       if (signal && signal.aborted) return stopped()
       threw = true
     }
+    if (signal && signal.aborted) return stopped()
     const wait = attempt === 0 ? resendWaitMs(r, threw) : null
     if (wait == null) {
       if (threw) return { ok: false, gate: 'network', reason: NETWORK, notUnderstood: [], unavailable: [] }
       break
     }
+    // the turn is asked again: whatever the lost one said (its stage, its program) no longer stands
+    if (streamed) tell(onEvent, { event: 'reset' })
     if (!(await waitUnlessStopped(wait, signal, sleep))) return stopped()
+  }
+  // a streamed error is the status `/converse` would have answered, read by the same lines below
+  if (sent && sent.error) {
+    const { status, detail } = sent.error
+    r = { ok: false, status, headers: { get: () => null }, json: async () => ({ detail }) }
   }
   // ⭐⭐ (2026-12-20, owner's ruling) AI FEATURES OFF, AND THE TURN IS A BARE PASTED SCRIPT: it is opened as written by
   // `/open-paste`, which never calls a model (`api/services/paste_open.py`). Only an answer that opened it is used; for
@@ -394,8 +491,8 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
     return { ok: false, gate: `http:${status}`, reason, notUnderstood: [], unavailable: [],
       ...(retryAfterS ? { retryAfterS } : {}) }
   }
-  let body = opened
-  if (!body) { try { body = await r.json() } catch { body = null } }
+  let body = opened || (sent && sent.body !== undefined ? sent.body : null)
+  if (!body && !(sent && sent.body !== undefined)) { try { body = await r.json() } catch { body = null } }
   const notUnderstood = (body && Array.isArray(body.not_understood)) ? body.not_understood : []
   const unavailable = (body && Array.isArray(body.unavailable)) ? body.unavailable : []
   if (!body || body.ok === false) {

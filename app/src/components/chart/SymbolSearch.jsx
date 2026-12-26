@@ -143,7 +143,7 @@ export function resultKeys(rows) {
   })
 }
 
-const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hideIcon = false, logoSym = null, brandLogo = false, displayLabel = null, fullLabel = false, splitLabel = false, reserveName = false, labelColor = null, boundsRef = null, themeVars = null, economic = false, ariaLabel = null, onTypedIntent = null, onTypedCandidates = null, onTypedLocal = null, onTypedExact = null, onTypedLegs = null }, ref) {
+const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hideIcon = false, logoSym = null, brandLogo = false, displayLabel = null, fullLabel = false, splitLabel = false, reserveName = false, labelColor = null, boundsRef = null, themeVars = null, economic = false, ariaLabel = null, onTypedIntent = null, onTypedCandidates = null, onTypedLocal = null, onTypedExact = null, onTypedLegs = null, overMenu = false }, ref) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [results, showResults] = useState(POPULAR_RESULTS)
@@ -760,7 +760,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
       {open && createPortal(
         <div
           key={mountKey}
-          className={styles.backdrop}
+          className={overMenu ? `${styles.backdrop} ${styles.overMenu}` : styles.backdrop}
           onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false) }}
         >
           <div

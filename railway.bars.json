@@ -176,6 +176,8 @@
       "api/services/crypto_mirror.py",
       "api/services/crypto_preload.py",
       "api/services/crypto_recorder.py",
+      "api/services/crypto_rows.py",
+      "api/services/crypto_standin.py",
       "api/services/daily_basis_rewrite.py",
       "api/services/daily_precision_heal.py",
       "api/services/daily_tail_proof.py",

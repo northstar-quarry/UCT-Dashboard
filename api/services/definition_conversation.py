@@ -1513,10 +1513,13 @@ def _bounded_turn(run: Any, cancelled: threading.Event, kept: Optional[Dict[str,
     ceiling = TURN_CEILING_S
     from api.services import door_speed
     fast = door_speed.snapshot()                    # the request's choice and room, carried into the turn's own thread
+    from api.services import door_turn_events
+    heard = door_turn_events.snapshot()             # (2026-12-25) a streamed turn's listener, carried the same way
 
     def work() -> None:
         _TURN_DEADLINE.set(started + ceiling)       # this thread's own context: the turn's calls read it (T199)
         door_speed.adopt(fast)
+        door_turn_events.adopt(heard)
         _TURN_LAST_CALL_S.set(0.0)                  # (diag 262168a) no call yet in this turn
         _PICTURE_TURN.set(False)
         kept_build.open_turn(kept)
@@ -16580,6 +16583,7 @@ JS_STEP_FLAGS = (
     "sizing_repaired", "sizing_said",                  # (2026-12-25) `door_trade_sizing`
     "cluster_count_repaired", "cluster_count_said",    # (2026-12-25) `door_cluster_count`
     "blanket_settings_cut",                            # (2026-12-24) `reply_claims.blanket_settings_cut`
+    "none_in_view_repaired", "none_in_view_said",      # (2026-12-25) `door_in_view_repair.MANY`
     "alpha_mended",
     "edit_propagated", "edit_unpropagated_said",
     "threw_repair", "threw_kept_draft", "threw_said",

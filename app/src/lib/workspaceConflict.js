@@ -51,6 +51,27 @@ export function emitWorkspaceAdopt(event) {
   return n
 }
 
+// ─── A SAVE THAT WILL NOT BE RESENT (review-6508 follow-up) ──────────────────────────────────────────────────────────
+// `usePreferences` resends a failed save by itself (a network error, a 5xx, a 429) for about five minutes. When it stops
+// (`phase: 'failed'`: the window is over, or `retryable: false`, the server refused it in a way a retry cannot change), the
+// value is still on screen and still counts as not yet saved, and the Charts workspace tells the member. A later save
+// that lands says so (`phase: 'saved'`).
+const saveFailedListeners = new Set()
+
+/** Subscribe; returns an unsubscribe. The listener gets `{ key, phase: 'failed' | 'saved', retryable, superseded }`
+ *  (`superseded`: the board changed under the failed value, so it was dropped, not resent: review-6522 #1). */
+export function onPreferenceSaveFailed(fn) {
+  saveFailedListeners.add(fn)
+  return () => { saveFailedListeners.delete(fn) }
+}
+
+/** Tell every listener. A listener that throws never breaks the save path. */
+export function emitPreferenceSaveFailed(event) {
+  for (const fn of saveFailedListeners) {
+    try { fn(event) } catch { /* a listener never breaks a save */ }
+  }
+}
+
 // (review-6508 #1) "this window committed a board change through /api/workspace/doc/apply": `usePreferences` takes the
 // applied values as its base at once (it registers the handler as it loads). Here, not in that hook, so the Charts board
 // can call it without depending on the hook's mocks in tests (a page without the hook loaded: a no-op).
