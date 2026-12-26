@@ -50,6 +50,8 @@ const IGNORED = Object.freeze({
   verifiedAt: 'when the answer that set verifiedThrough landed: changes only with verifiedThrough or restSeen (compared)',
   wholeFrom: 'the switch proof of the store (prefetch holdsWholeSeries): it changes no drawn bar',
   seriesStart: 'where a reused ticker\'s series starts (reducer `reduce`): it changes a drawn bar only by changing the bars',
+  extAnswered: 'the extended-hours band rule of the store (extBand.js): it changes a drawn bar only by changing the bars',
+  extWhole: 'the extended-hours band rule of the store (extBand.js): it changes a drawn bar only by changing the bars',
 })
 
 const K = keyOf({ sym: 'AAA', tf: 'D' })

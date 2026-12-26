@@ -56,7 +56,8 @@ import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh, savedWmBehind } from '../deviceStore/fresh'
 import { isRthBar, etDateOf, etMinuteOfDay, RTH_CLOSE_MIN } from '../../components/chart/barTime'
-import { deviceTfOf } from '../deviceStore/extHours'
+import { deviceTfOf, askerExtended } from '../deviceStore/extHours'
+import { extBandEnd, sharedSessionKey } from './extBand'
 import { deviceDiagOn } from '../deviceStore/diag'
 import { onDeviceStoreKill, deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverSkewMs } from '../../lib/serverClock'
@@ -260,6 +261,9 @@ function _metaOf(s, sealedT, sealedH) {
     // (barsMerge `seriesStartStamp`), so this write REPLACES a record written before the statement, never merges into it.
     // Absent for every other entry: its meta, and so its stamp, are what they always were.
     ...(s.seriesStart ? { seriesStart: { own: s.seriesStart.own, from: s.seriesStart.from } } : null),
+    // ⛔⛔ (2026-12-26, extBand.js) only for a key both sessions share, known to hold no regular-hours band (reducer
+    // `extWhole`): the copy comes back as it was. Absent: an extended view's restore looks for the band (decodeEntry).
+    ...(s.extWhole === true && sharedSessionKey(s.key) ? { extWhole: true } : null),
     completeThrough: s.completeThrough, verifiedThrough: s.verifiedThrough,
     // (2026-12-08, review of #4348 F2) the tail judgement the proof came with: decodeEntry restores the proof only beside it
     tailStatus: s.tailStatus ?? null,
@@ -287,13 +291,27 @@ export function decodeHistStamp(key, m) {
  * fields always ride along (the reducer checks them) and every span that still describes
  * exactly the stored rows is restored with `complete_through` capped to the surviving seals.
  */
-export function decodeEntry(key, entry) {
-  const bars = entry?.bars || []
+export function decodeEntry(key, entry, { extended = null } = {}) {
+  let bars = entry?.bars || []
   const m = entry?.meta
   const p = parseKey(key)
   if (!p || !m || m.v !== META_VERSION || m.key !== key) return { bars }
+  // ⛔⛔ RULE 4b (2026-12-26, extBand.js) A SAVED COPY CARRYING THE REGULAR-HOURS BAND IS CUT BEFORE AN EXTENDED VIEW SEES IT.
+  // Copies saved before the fix (and any saved by a regular-hours chart of a device-held key) hold a regular-hours copy's
+  // rows below the server's oldest (`serverFrom`): restored, the band painted at once and was saved back for good. For an
+  // extended view (`extended`, default the asking chart's session: extHours.askerExtended), the newest band day and
+  // everything older go; the lake and the server's windows bring that depth in both sessions. A copy marked whole
+  // (`extWhole`) is not looked at, nor any for a regular-hours view (it draws those rows right). Either way that look's
+  // verdict rides along (`ext_whole`): the entry knows whether rule 1 must look again (reducer `extWhole`).
+  let extWhole = m.extWhole === true
+  if (!extWhole && sharedSessionKey(key) && finite(m.serverFrom) && (extended ?? askerExtended(key))) {
+    const end = extBandEnd(bars, m.serverFrom, p.tf, (r) => normT(r.t, p.tf))
+    if (end != null) bars = bars.filter((r) => normT(r.t, p.tf) > end)
+    extWhole = true
+  }
   const out = { bars, cache_key: m.cacheKey ?? null, history_rev: m.historyRev ?? null, series_rev: m.seriesRev ?? null,
-    adj_basis: m.adjBasis ?? null, history_epoch: m.historyEpoch ?? null, server_from: m.serverFrom ?? null }
+    adj_basis: m.adjBasis ?? null, history_epoch: m.historyEpoch ?? null, server_from: m.serverFrom ?? null,
+    ...(extWhole ? { ext_whole: true } : null) }
   if (m.grid != null) out.grid = m.grid
   // ⛔ (2026-12-08, review of #4348 F2) THE PROOF COMES BACK ONLY WITH THE TAIL JUDGEMENT IT WAS SAVED WITH, AND NOT `unverified`.
   // `verified_through` of a tail the server marked `unverified` vouches for nothing (prefetch provenThroughClose), and a copy
@@ -842,10 +860,13 @@ export function createPersist({
    *  (devgates 2026-11-21, 0 of 28 with the watcher against 3 of 28 with the 25 ms poll it replaced). A copy the
    *  reducer refuses, or one that does not leave the key the device's, puts both stamps back as they were. */
   /** The entry already holds the device's copy and `got` is not newer (`_deviceHit`'s first refusal, read before any row).
-   *  (not newer; but a regular-hours chart's copy still joins an extended-hours one, which holds too few of the rows it draws) */
+   *  (not newer; but a regular-hours chart's copy still joins an extended-hours one, which holds too few of the rows it draws)
+   *  ⛔⛔ RULE 3 (2026-12-26, extBand.js) ...ONLY FOR A REGULAR-HOURS ASKER. Joined for an extended chart, the main pack's rows
+   *  below the x-slot copy's oldest were the only rows of their days (the band the lake can never fill), and they took the
+   *  entry's `deviceExt` away after the extended chart had painted it. */
   function _deviceCopyHeld(key, before, got) {
     const held = devThrough.get(key)
-    const deeper = before?.deviceExt === true && got.eth !== true
+    const deeper = before?.deviceExt === true && got.eth !== true && !askerExtended(key)
     return before?.source === 'device' && held != null && !(got.through > held) && !deeper
   }
   function _deviceHit(key, p, gen, got, ownDev = null, atIdle = false, vouched = false) {

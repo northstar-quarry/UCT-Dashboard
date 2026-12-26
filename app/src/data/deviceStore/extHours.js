@@ -41,7 +41,13 @@ export function noteChartSession(key, extended) {
  * 60m has its own key. While a chart shows the 24-hour view (its night bars are in no pack): regular hours.
  */
 export function deviceTfOf(cacheTf, key = null) {
-  return deviceSlotFor(cacheTf, _asker.get(key) ?? viewShowExtended())
+  return deviceSlotFor(cacheTf, askerExtended(key))
+}
+
+/** Does the chart that asks for store key `key` show extended hours (noteChartSession; none noted: the one on screen's)?
+ *  (2026-12-26) persist's two session rules read it: a saved copy's band (decodeEntry) and the regular-hours join (`deeper`). */
+export function askerExtended(key = null) {
+  return _asker.get(key) ?? viewShowExtended()
 }
 
 /** The device timeframe a read of store cache-tf `cacheTf` asks for, by a chart that shows extended hours or not (`extended`),

@@ -454,8 +454,11 @@ const SHORT_FULL_MAX = 4000
  * timeframe change), so the two can never disagree. Null for an entry with no device rows: never anything with the
  * store off.
  *   'ext-hours' an EXTENDED view of a key both sessions share (1/5/15/30): the device copy is the regular-session view
- *               (review of #2189), and the server's answer would add the pre/post-market bars after the paint. Not a copy
- *               of both sessions (2026-12-10, the extended-hours packs: reducer `deviceExt`), which is held to the
+ *               (review of #2189), and the server's answer would add the pre/post-market bars after the paint.
+ *               ⛔ (2026-12-26) Not the ones OLDER than the answer: those days kept the device's regular-session rows alone
+ *               and the lake joins only deeper rows, so they lacked their pre/post-market bars for good. The answer's
+ *               first extended read now cuts that band (reducer applyRest rule 1, extBand.js) before this rule lets go.
+ *               Not a copy of both sessions (2026-12-10, the extended-hours packs: reducer `deviceExt`), which is held to the
  *               extended clock instead; the 24-hour view is refused still (its night bars are in no pack): the chart that
  *               shows it by its own word (`overnight`), and at a switch every chart while one on the page does
  *   'stale'     not complete through the last 2 minutes / the last closed session (deviceStore/fresh.js), and, while
