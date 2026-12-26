@@ -95,14 +95,20 @@ describe('[B-MARGIN-CALL] what the capture does not witness still stops by name 
     expect(err.probe).toBe('Q-S1i')
     if (what) expect(err.message).toMatch(what)
   }
-  it('a margin_short other than 100 (here 50, a fixed 2,000 units: Available at 103 is 92,000 - 103,000 = -11,000)', () => {
-    stops(SHORT(', margin_short = 50, margin_long = 50, default_qty_type = strategy.fixed, default_qty_value = 2000'),
-      SPIKE(103), /margin_short of 50/)
+  it('⭐ a margin of 50 counts half of each price (engine 158, `hist-check-764`): 11,000 short, 852 bought back', () => {
+    // a fixed 2,000 units sold at 99: Available at 103 is 92,000 - 103,000 = -11,000; Cover TRUNCATE(-11,000 / 51.5) = -213; size 852
+    const { err, rec } = run(SHORT(', margin_short = 50, margin_long = 50, default_qty_type = strategy.fixed, default_qty_value = 2000'), SPIKE(103))
+    expect(err, err && err.message).toBeUndefined()
+    expect(rec.orders.filter((o) => o.kind === 'margin_call').map((o) => [o.fillPrice, o.fillQty])).toEqual([[103, 852]])
   })
-  it('an exit bound to the trade, an unknown minimum contract', () => {
-    const withExit = SHORT().replace('strategy.entry("S", strategy.short)\n',
-      'strategy.entry("S", strategy.short)\n    strategy.exit("x", "S", stop = 200)\n')
-    stops(withExit, SPIKE(103), /an exit bound to the trade/)
+  it('⭐ an exit bound to the trade gives up what the call takes, and closes the rest (engine 158, `hist-check-799`)', () => {
+    const src = SHORT().replace('strategy.entry("S", strategy.short)\n', 'strategy.entry("S", strategy.short)\n    strategy.exit("x", "S", stop = 200, limit = 90)\n')
+    const bars = SPIKE(103, [FLAT, [99, 99, 89, 95]])
+    const { err, rec } = run(src, bars)
+    expect(err, err && err.message).toBeUndefined()
+    expect(rec.trades.map((t) => [t.qty, t.exit.price])).toEqual([[268, 103], [732, 90]])
+  })
+  it('an unknown minimum contract', () => {
     // (a fixed size, so the sizing itself never asks for the minimum contract)
     stops(SHORT(', default_qty_type = strategy.fixed, default_qty_value = 1000'), SPIKE(103), /minimum contract/, { minContract: null })
   })

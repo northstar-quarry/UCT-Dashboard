@@ -20,7 +20,7 @@ import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
 import { BROKER_RULE_IDS, BROKER_RULES } from '../brokerRules.js'
 import RESOLVED from '../brokerPins.resolved.json'
-import { strategyScorecardWording } from '../../ast/strategyScorecard.js'
+import { pinnedBrokerRules, strategyScorecardWording } from '../../ast/strategyScorecard.js'
 import { computeRuntimeColumns } from '../runtimeColumns.js'
 import { registerStrategyBrokerGate } from '../../strategyBrokerGateRegistry.js'
 import { strategyRecordOf } from '../strategyRecord.js'
@@ -180,24 +180,23 @@ describe('W9-T4 sizing, behind the test-only pin set (hand-computed)', () => {
     const { err } = attempt(V6_ENTRY, { pins: (id) => id !== 'B-FUNDS' })
     expect(err && err.rule).toBe('B-FUNDS')
   })
-  it('every shape the capture does not witness still stops at the funds by name (Q-S1i)', () => {
-    const stopsAtFunds = (src, bars = UP) => {
-      const { err } = attempt(src, { bars })
-      expect(err && err.guard, src).toBe('runtime:strategy-unsettled')
-      expect(err.message, src).toMatch(/Q-S1i/)
+  it('every other size past the funds is not placed either (engine 158, [B-FUNDS-CALL] and [B-FUNDS])', () => {
+    // ⚰️ each stopped the run by name (Q-S1i) until `hist-check-724` to `-744` and `-774` were read: no trade, no margin call
+    const notPlaced = (src, bars = UP) => {
+      const { err, cols, res } = attempt(src, { bars })
+      expect(err, src).toBeUndefined()
+      expect(cols[0].every((v) => v === 0), src).toBe(true)
+      expect(res.broker.record.orders.map((o) => [o.status, o.why]), src).toEqual([['rejected', 'funds']])
     }
-    // ⚰️ a SHORT at the v6 default (966 x 104 = 100,464 > 100,000) stood here until w9-q-s1i-short-v6 was read
-    // (2026-11-17): it is rejected now, under B-FUNDS-SHORT (the next rails); a short with an explicit qty is not
-    stopsAtFunds('//@version=6\nstrategy("t")\nif bar_index == 3\n    strategy.entry("S", strategy.short, qty = 966)\nplot(strategy.position_size)\n')
-    // an EXPLICIT qty past the funds (the size is not the default)
-    stopsAtFunds('//@version=6\nstrategy("t")\nif bar_index == 3\n    strategy.entry("L", strategy.long, qty = 966)\nplot(strategy.position_size)\n')
+    // 966 x 104 = 100,464 > 100,000, short and long, the size written out
+    notPlaced('//@version=6\nstrategy("t")\nif bar_index == 3\n    strategy.entry("S", strategy.short, qty = 966)\nplot(strategy.position_size)\n')
+    notPlaced('//@version=6\nstrategy("t")\nif bar_index == 3\n    strategy.entry("L", strategy.long, qty = 966)\nplot(strategy.position_size)\n')
     // a CASH default past the funds: floor(101,000 / 103.5) = 975, 975 x 104 = 101,400 > 100,000
-    stopsAtFunds('//@version=6\nstrategy("t", default_qty_type = strategy.cash, default_qty_value = 101000)\nif bar_index == 3\n'
+    notPlaced('//@version=6\nstrategy("t", default_qty_type = strategy.cash, default_qty_value = 101000)\nif bar_index == 3\n'
       + '    strategy.entry("L", strategy.long)\nplot(strategy.position_size)\n')
-    // a percent default other than 100: bar 3 closes 100, bar 4 opens 110; floor(99,000 / 100) = 990,
-    // 990 x 110 = 108,900 > 100,000 (margin 100)
+    // a percent default other than 100: bar 3 closes 100, bar 4 opens 110; floor(99,000 / 100) = 990, 990 x 110 = 108,900
     const JUMP = barsOf(Array.from({ length: 10 }, (_, i) => (i < 4 ? [100, 101, 99, 100] : [110, 111, 109, 110])))
-    stopsAtFunds('//@version=6\nstrategy("t", default_qty_value = 99)\nif bar_index == 3\n    strategy.entry("L", strategy.long)\nplot(strategy.position_size)\n', JUMP)
+    notPlaced('//@version=6\nstrategy("t", default_qty_value = 99)\nif bar_index == 3\n    strategy.entry("L", strategy.long)\nplot(strategy.position_size)\n', JUMP)
     // the same 100% default at a declared margin of 50 never comes short (966 x 104 x 0.5 = 50,232): it fills
     const half = attempt('//@version=6\nstrategy("t", margin_long = 50, margin_short = 50)\nif bar_index == 3\n'
       + '    strategy.entry("L", strategy.long)\nplot(strategy.position_size)\n')
@@ -241,10 +240,11 @@ describe('W9-T4 sizing, behind the test-only pin set (hand-computed)', () => {
       + 'if bar_index == 3\n    strategy.entry("L", strategy.long)\nplot(strategy.position_size)\n')
     expect(ok.err).toBeUndefined()
     expect(ok.cols[0][4]).toBe(1900)
-    // 2000 x 104 x 0.5 = 104,000 > 100,000: refused by name
+    // 2000 x 104 x 0.5 = 104,000 > 100,000: not placed (engine 158)
     const no = attempt('//@version=6\nstrategy("t", default_qty_type = strategy.fixed, default_qty_value = 2000, margin_long = 50, margin_short = 50)\n'
       + 'if bar_index == 3\n    strategy.entry("L", strategy.long)\nplot(strategy.position_size)\n')
-    expect(no.err.message).toMatch(/Q-S1i/)
+    expect(no.err).toBeUndefined()
+    expect(no.cols[0].every((v) => v === 0)).toBe(true)
   })
   it('an explicit qty never asks the sizing rule', () => {
     const { cols, res } = attempt('//@version=6\nstrategy("t")\nif bar_index == 3\n    strategy.entry("L", strategy.long, qty = 3)\nplot(strategy.position_size)\n')
@@ -287,20 +287,24 @@ describe('W9-T4 what the sizing hypothesis does not reach refuses by name (Q-S1a
     expect(r.err).toBeUndefined()
     expect(r.res.broker.record.rulesUsed).toContain('B-QTY-OPEN')
   })
-  it('a limit entry with a cash default', () => {
-    const e = stop('//@version=5\nstrategy("t", default_qty_type = strategy.cash, default_qty_value = 10000)\n'
-      + 'if bar_index == 3\n    strategy.entry("L", strategy.long, limit = 100)\nplot(strategy.position_size)\n')
-    expect(e.message).toMatch(/limit entry/)
+  // ⚰️ engine 158: three that stopped by name until TradingView was read
+  const placed = (decl, call = '') => attempt(`//@version=5\nstrategy("t", ${decl})\nif bar_index == 3\n    strategy.entry("L", strategy.long${call})\nplot(strategy.position_size)\n`)
+  it('a limit entry with a cash default is sized at its limit (`hist-check-705`)', () => {
+    const { err, res } = placed('default_qty_type = strategy.cash, default_qty_value = 10000', ', limit = 100')
+    expect(err).toBeUndefined()
+    expect(res.broker.record.orders[0].qty).toBe(100)
   })
-  it('a size below one whole unit', () => {
-    const e = stop('//@version=5\nstrategy("t", default_qty_type = strategy.cash, default_qty_value = 50)\n'
-      + 'if bar_index == 3\n    strategy.entry("L", strategy.long)\nplot(strategy.position_size)\n')
-    expect(e.message).toMatch(/less than one whole unit/)
+  it('a size below one whole unit places no order (`hist-check-766`, `-791`)', () => {
+    const { err, cols, res } = placed('default_qty_type = strategy.cash, default_qty_value = 50')
+    expect(err).toBeUndefined()
+    expect(cols[0].every((v) => v === 0)).toBe(true)
+    expect(res.broker.record.trades).toEqual([])
   })
-  it('a percent above 100', () => {
-    const e = stop('//@version=5\nstrategy("t", default_qty_type = strategy.percent_of_equity, default_qty_value = 150)\n'
-      + 'if bar_index == 3\n    strategy.entry("L", strategy.long)\nplot(strategy.position_size)\n')
-    expect(e.message).toMatch(/more than 100/)
+  it('a percent above 100 is sized as any other, and fills where the margin carries it (`hist-check-764`)', () => {
+    // (v5's own capital, 1,000,000) floor(1,500,000 / 103.5) = 14,492; 14,492 x 104 x 0.5 = 753,584
+    const { err, cols } = placed('default_qty_type = strategy.percent_of_equity, default_qty_value = 150, margin_long = 50, margin_short = 50')
+    expect(err).toBeUndefined()
+    expect(cols[0][4]).toBe(14492)
   })
   const SIZE_DECLS = ['default_qty_type = strategy.cash, default_qty_value = 10000',
     'default_qty_type = strategy.percent_of_equity, default_qty_value = 10']
@@ -419,7 +423,7 @@ describe('W9-T4 pin before serve (D1): nothing T4 adds serves without its pin', 
   it('the D7 scorecard is unchanged by T4: 0 of every named rule, derived', () => {
     expect(BROKER_RULE_IDS).toContain('B-QTY')
     expect(strategyScorecardWording()).not.toBe(strategyScorecardWording({ ledger: { rules: {} } }))
-    expect(strategyScorecardWording()).toMatch(new RegExp(`^99 of ${BROKER_RULE_IDS.length} broker rules are pinned`))
+    expect(strategyScorecardWording()).toMatch(new RegExp(`^${pinnedBrokerRules().length} of ${BROKER_RULE_IDS.length} broker rules are pinned`))
   })
 })
 
@@ -460,11 +464,10 @@ describe('W9-T4 the member door (gate on, committed ledger)', () => {
     expect(err, err && err.message).toBeUndefined()
     expect(cols).toBeTruthy()
   })
-  it('a short past the funds with an explicit size still stops at the funds, by name (Q-S1i), never a pin', () => {
-    const { err } = door('//@version=6\nstrategy("t")\nif bar_index == 3\n    strategy.entry("S", strategy.short, qty = 966)\nplot(strategy.position_size)\n')
-    expect(err && err.guard).toBe('runtime:strategy-unsettled')
-    expect(err.probe).toBe('Q-S1i')
-    expect(err.message).not.toMatch(/is not pinned by a matching TradingView capture/)
+  it('a short past the funds with an explicit size is not placed, at the door as in the run (engine 158)', () => {
+    const { err, cols } = door('//@version=6\nstrategy("t")\nif bar_index == 3\n    strategy.entry("S", strategy.short, qty = 966)\nplot(strategy.position_size)\n')
+    expect(err, err && err.message).toBeUndefined()
+    expect(cols).toBeTruthy()
   })
   it('a fixed size, every rule it exercises pinned: the run completes', () => {
     const { err, cols } = door(`//@version=6\nstrategy("t", default_qty_type = strategy.fixed, default_qty_value = 1)\n${CYCLE}`)

@@ -185,6 +185,27 @@ export const BROKER_RULES = Object.freeze({
   'B-LIMIT-LEVEL': Object.freeze({ capture: 'Q-S1e', what: 'a limit entry whose level falls between two ticks fills on the tick beyond it, a buy below and a sell above; one the open is past fills at that open on the nearest tick' }),
   // ── 2026-12-25, ENGINE 155
   'B-ENTRY-NAME': Object.freeze({ capture: 'W9-V1', what: 'the position\'s entry name: the id of the order that opened the oldest trade still open, the empty text when flat' }),
+  // ── 2026-12-26, ENGINE 158 (`hist-check-771` to `-788`)
+  'B-LEVEL-EXIT-ENTRY': Object.freeze({ capture: 'Q-S1d', what: 'a stop entry or order and the stop-losses of every trade it turns against, all on one level: all fill, the entry first with the size it was called with, then each exit, which opens a trade of its own name' }),
+  'B-GAP-EXIT-TURN': Object.freeze({ capture: 'Q-S1d', what: 'a market entry the other way at an open that is also past an exit\'s level of the trade it closes: the entry fills, the exit goes with that trade' }),
+  'B-CLOSE-GAP-EXIT': Object.freeze({ capture: 'Q-S1d', what: 'a strategy.close_all at an open that is also past an exit\'s level: the close fills, the exit goes with the position' }),
+  'B-EXIT-SAME-ID': Object.freeze({ capture: 'Q-S1k', what: 'one strategy.exit id called for two entries is two exits, each with its own levels' }),
+  'B-EXIT-PART-TICKS': Object.freeze({ capture: 'Q-S1k', what: 'a profit or loss that is not a whole number of ticks is kept as it is; the price it gives goes to the tick as any level between two does' }),
+  'B-TRAIL-PART-TICKS': Object.freeze({ capture: 'W9-X1', what: 'a trail_offset that is not a whole number of ticks loses the part' }),
+  'B-TRAIL-HALF': Object.freeze({ capture: 'W9-X1', what: 'a trailing stop with an activation and no offset (or one of 0) leaves at the activation price itself; an offset with no activation places nothing' }),
+  'B-FILLS-SIZE': Object.freeze({ capture: 'W9-P2', what: 'a market entry an extra execution calls is sized at the path\'s next point, where it fills: the equity and the price are both of that point' }),
+  'B-FILLS-REENTER': Object.freeze({ capture: 'W9-P2', what: 'a position closed at the open and a market entry the script calls on that fill: the entry fills at that same open' }),
+  // ── 2026-12-26, ENGINE 158 (`hist-check-789` to `-822`)
+  'B-QTY-NONE': Object.freeze({ capture: 'Q-S1a', what: 'a size of 0, or of less than one whole unit, opens nothing: called flat no order is placed, called against a position it only closes it' }),
+  'B-FEE-ANY-ORDER': Object.freeze({ capture: 'W9-K1', what: 'a percent commission is charged on every order alike: strategy.order, a trailing stop, a fill inside the bar under calc_on_order_fills' }),
+  'B-PART-EACH': Object.freeze({ capture: 'W9-X2', what: 'a strategy.exit percent over several trades is a percent of each trade by itself; the parts fill by the nearest level first' }),
+  'B-TRAIL-AT-ENTRY': Object.freeze({ capture: 'W9-X1', what: 'a trailing stop whose activation the entry is already at or past follows the price from the entry on' }),
+  'B-GAP-AGAIN': Object.freeze({ capture: 'Q-S1d', what: 'an entry called again on the side already held, at an open past the exits of what is held: the entry first (dropped at the pyramiding limit), then the exits; a short past its stop is bought back first, that stop is used up, and the entry then sells' }),
+  'B-REVERSE-DROPS-EXITS': Object.freeze({ capture: 'Q-S1i', what: 'a market reversal the funds refuse puts the exits of the held trade to sleep until the script calls them again or a margin call wakes them, and cancels a strategy.close called after it' }),
+  'B-FILLS-CALL': Object.freeze({ capture: 'W9-P2', what: 'under calc_on_order_fills a margin call is a fill: the script runs again on it' }),
+  'B-FILLS-LAST': Object.freeze({ capture: 'W9-P2', what: 'under calc_on_order_fills an order called at the bar\'s last extreme fills at the next open, never at the close' }),
+  'B-MARGIN-CALL-PARTS': Object.freeze({ capture: 'Q-S1i', what: 'a margin call takes its units out of the share of the exit called last' }),
+  'B-ENTRIES-EXITS': Object.freeze({ capture: 'Q-S1d', what: 'two market entries of opposite sides on one open, with exits: each has the size of its call, the buy fills before the sell, then their exits whose level the open is past, stops before limits; a stop sells the whole size its trade opened with and opens a trade of its own name with the rest' }),
 })
 
 export const BROKER_RULE_IDS = Object.freeze(Object.keys(BROKER_RULES))

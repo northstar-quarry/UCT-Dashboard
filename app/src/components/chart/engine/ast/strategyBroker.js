@@ -419,7 +419,7 @@ export function orderArgsOf(fn, call, version) {
 /**
  * ⭐⭐ Engine 121 — can a fill land on a bar AFTER the script has run on it? `process_orders_on_close` (B-POC),
  * `calc_on_order_fills` (B-FILLS) and a close placed `immediately` (B-IMMEDIATELY) each fill on the bar's own close
- * tick. Asked by the front end before it serves the PAST of a broker value (`strategy.position_size[1]`): with none
+ * tick. ⭐ Engine 158: the first is measured and served. Asked by the front end before it serves the PAST of a broker value (`strategy.position_size[1]`): with none
  * of the three, the value the script read on a bar is the bar's last, so `[1]` is that value; with one, which of the
  * two TradingView keeps is not stated and not captured.
  * @param {{processOrdersOnClose?: boolean, calcOnOrderFills?: boolean}|null} decl  the declaration read
@@ -427,7 +427,7 @@ export function orderArgsOf(fn, call, version) {
  * @returns {string|null} what the strategy does, in words, or null when no fill can follow the run
  */
 export function brokerFillsAfterRun(decl, immediately) {
-  if (decl && decl.processOrdersOnClose === true) return 'sets `process_orders_on_close`'
+  // (ENGINE 158: under `process_orders_on_close` it is what the script read on that bar, before the fill: `hist-check-809`, 98 fills)
   if (decl && decl.calcOnOrderFills === true) return 'sets `calc_on_order_fills`'
   if (immediately === true) return 'passes `immediately` to a close'
   return null

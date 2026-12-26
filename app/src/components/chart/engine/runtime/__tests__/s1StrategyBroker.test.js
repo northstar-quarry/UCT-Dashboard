@@ -140,10 +140,10 @@ describe('⭐⭐ reversal and pyramiding [B-REVERSE] [B-PYR] [B-MODIFY]', () => 
     expect(cols[0].slice(13)).toEqual(Array(QUIET.length - 13).fill(0))
     expect(Math.max(...cols[1])).toBe(1)
   })
-  it('⛔ with B-PYR-PRICE unpinned the run stops there by name, under the rule that will pin it', () => {
-    const e = stopOf(Q_S1G, QUIET, { pins: (id) => id !== 'B-PYR-PRICE' })
+  it('⛔ with B-PYR-CALL unpinned the run stops there by name, under the rule that will pin it (the limit is asked at the call)', () => {
+    const e = stopOf(Q_S1G, QUIET, { pins: (id) => id !== 'B-PYR-CALL' })
     expect(e.guard).toBe('runtime:strategy-unpinned')
-    expect(e.rule).toBe('B-PYR-PRICE')
+    expect(e.rule).toBe('B-PYR-CALL')
     expect(e.capture).toBe('Q-S1g')
   })
   it('the same id on one bar is ONE order (modified, not duplicated)', () => {
@@ -223,7 +223,7 @@ describe('⭐⭐ version, declaration and `when` [B-DEFAULTS] [B-SIG] [B-WHEN] [
     // W9-T5: commission and slippage are READ (their rules refuse at run time until pinned,
     // w9T5Costs.test.js); a value the reference does not allow still refuses at build
     ['commission_value = -1', 'commission_value'],
-    ['commission_value = 0.1, commission_type = "percent"', 'commission_type'],
+    ['commission_value = 0.1, commission_type = "by the share"', 'commission_type'],
     // W9-T6: `process_orders_on_close` is now READ (its rule B-POC refuses at run time until pinned,
     // w9T6FillTiming.test.js); the July-2026 history-tick menu off its default still refuses at build
     ['calc_on_every_history_tick = true', 'calc_on_every_history_tick'],
@@ -289,9 +289,10 @@ describe('⭐⭐ what the broker will not guess', () => {
     // in at 100 on bar 2, out at 97.12 on bar 3
     expect(run(`${src}plot(strategy.netprofit)\n`, B).cols[0][3]).toBeCloseTo(97.12 - 100, 9)
   })
-  it('[Q-S1i] a position larger than the funds (v6 margin 100) stops the run', () => {
-    const e = stopOf('//@version=6\nstrategy("t", default_qty_type = strategy.fixed, default_qty_value = 5000)\n'
+  it('[B-FUNDS-CALL] an entry larger than the funds when it is called (v6 margin 100) is not placed, whatever its size came from', () => {
+    // 5,000 units near 100 against 100,000 (`hist-check-764`)
+    const { cols } = run('//@version=6\nstrategy("t", default_qty_type = strategy.fixed, default_qty_value = 5000)\n'
       + 'if bar_index == 3\n    strategy.entry("L", strategy.long)\nplot(strategy.position_size)\n')
-    expect(e.message).toMatch(/Q-S1i/)
+    expect(cols[0].every((v) => v === 0)).toBe(true)
   })
 })

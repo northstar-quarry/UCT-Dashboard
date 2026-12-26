@@ -19,7 +19,7 @@ import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
 import { BROKER_RULE_IDS, BROKER_RULES } from '../brokerRules.js'
 import RESOLVED from '../brokerPins.resolved.json'
-import { strategyScorecardWording } from '../../ast/strategyScorecard.js'
+import { pinnedBrokerRules, strategyScorecardWording } from '../../ast/strategyScorecard.js'
 import { computeRuntimeColumns } from '../runtimeColumns.js'
 import { registerStrategyBrokerGate } from '../../strategyBrokerGateRegistry.js'
 
@@ -114,12 +114,21 @@ describe('W9-T7 [B-TRAIL] trailing stops (W9-X1; hypothesis: the best follows th
     expect(trades[0].exit.price).toBe(103.8)
     expect(trades[0].exit.time).toBe(at(3))
   })
+  // ⚰️ engine 158: four that stopped by name until TradingView was read
+  for (const [what, args, price, bar] of [
+    ['no offset: it sells where it starts (`hist-check-786`, `-787`)', 'trail_points = 200', 102, 3],
+    ['an offset of 0, the same', 'trail_points = 200, trail_offset = 0', 102, 3],
+    ['a stop-loss beside it: the first reached (`hist-check-756`)', 'stop = 95, trail_points = 200, trail_offset = 100', 103, 4],
+    ['an activation the entry is already past: it follows from the entry (`hist-check-807`)', 'trail_price = 99, trail_offset = 100', 100.5, 3], // (best 101.5 on bar 2)
+  ]) {
+    it(`a trailing stop with ${what}`, () => {
+      const { trades } = served(`${V5}${ENTER}    strategy.exit("x", "L", ${args})\nplot(strategy.position_size)\n`)
+      expect([trades[0].exit.price, trades[0].exit.time]).toEqual([price, at(bar)])
+    })
+  }
   const refusedTrail = [
-    ['half a trailing stop (no offset)', 'trail_points = 200'],
     ['both trail_price and trail_points', 'trail_price = 102, trail_points = 200, trail_offset = 100'],
-    ['a stop-loss beside the trail', 'stop = 95, trail_points = 200, trail_offset = 100'],
-    ['an offset that is not a positive whole number of ticks', 'trail_points = 200, trail_offset = 0'],
-    ['an activation not beyond the entry price', 'trail_price = 99, trail_offset = 100'],
+    ['an offset below 0', 'trail_points = 200, trail_offset = -5'],
     ['a negative trail_points (activated at once)', 'trail_points = -50, trail_offset = 100'],
   ]
   for (const [what, args] of refusedTrail) {
@@ -247,18 +256,19 @@ describe('W9-T7 [B-OCA] One-Cancels-All on entries and orders (W9-X3)', () => {
     expect(cols[0].slice(2, 8)).toEqual([0, 1, 1, 1, 1, 1])
     expect(used).toContain('B-OCA')
   })
-  it('the same pair as oca.reduce: the short is reduced 2 -> 1 and still reverses on bar 5 (cancel and reduce differ)', () => {
+  it('the same pair as oca.reduce: the short is reduced 2 -> 1 and only closes the long on bar 5 (cancel and reduce differ)', () => {
+    // (engine 158: a stop entry called flat sells the size it was called with, whatever is held when it fills, `hist-check-725`)
     const { cols } = served(pair(', oca_name = "g", oca_type = strategy.oca.reduce'), { bars: OB })
-    expect(cols[0].slice(2, 8)).toEqual([0, 1, 1, -1, -1, -1])
+    expect(cols[0].slice(2, 8)).toEqual([0, 1, 1, 0, 0, 0])
   })
   it('control: without the group the short stop reverses the position on bar 5 (the fixture discriminates)', () => {
     const { cols } = served(pair(''), { bars: OB })
-    // the short of 2 reverses the long of 1: -2
-    expect(cols[0].slice(2, 8)).toEqual([0, 1, 1, -2, -2, -2])
+    // the short of 2 sells the long of 1 and one more: -1
+    expect(cols[0].slice(2, 8)).toEqual([0, 1, 1, -1, -1, -1])
   })
   it('oca.none with a name is no group', () => {
     const { cols } = served(pair(', oca_name = "g", oca_type = strategy.oca.none'), { bars: OB })
-    expect(cols[0][5]).toBe(-2)
+    expect(cols[0][5]).toBe(-1)
   })
   it('oca.reduce: the limit fills 3 at 99.6 on bar 2, the stop is reduced from 5 to 2 and fills at 102 on bar 3', () => {
     const src = (oca) => '//@version=5\nstrategy("t", pyramiding = 2)\nif bar_index == 1\n'
@@ -460,8 +470,8 @@ describe('W9-T7 pin before serve (D1): nothing T7 adds serves without its own pi
       expect(err && err.rule, rule).toBe(rule)
     }
   })
-  it('the D7 scorecard stays derived: 99 of every named rule', () => {
+  it('the D7 scorecard stays derived: of every named rule, derived', () => {
     for (const r of T7_RULES) expect(BROKER_RULE_IDS).toContain(r)
-    expect(strategyScorecardWording()).toMatch(new RegExp(`^99 of ${BROKER_RULE_IDS.length} broker rules are pinned`))
+    expect(strategyScorecardWording()).toMatch(new RegExp(`^${pinnedBrokerRules().length} of ${BROKER_RULE_IDS.length} broker rules are pinned`))
   })
 })

@@ -87,9 +87,10 @@ describe('the same side while a trade is open: sized only if it fills', () => {
     const l2 = rec.orders.find((o) => o.id === 'L2')
     expect([l2.status, l2.why, l2.qty]).toEqual(['rejected', 'pyramiding', null])
   })
-  it('with room to pyramid it is sized from the signal bar\'s equity ([B-QTY-OPEN]); here the funds cannot carry it (Q-S1i)', () => {
-    const { err } = run(SCRIPT(', pyramiding = 2', '    strategy.entry("L2", strategy.long)\n'), BARS(109))
-    expect(err && err.probe).toBe('Q-S1i')
+  it('with room to pyramid it is sized from the signal bar\'s equity ([B-QTY-OPEN]); here the funds cannot carry it, and it is not placed (engine 158, [B-FUNDS-CALL])', () => {
+    const { err, rec } = run(SCRIPT(', pyramiding = 2', '    strategy.entry("L2", strategy.long)\n'), BARS(109))
+    expect(err, err && err.message).toBeUndefined()
+    expect(rec.orders.filter((o) => o.id === 'L2').every((o) => o.status !== 'filled')).toBe(true)
   })
 })
 

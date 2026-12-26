@@ -78,8 +78,8 @@ describe('W9-T6 the rules are named, captured by their rows, and unpinned in the
     expect(BROKER_RULES['B-J1']).toBeUndefined()
     expect(BROKER_RULES['B-FILL-LIMITS']).toBeUndefined()
   })
-  it('the committed ledger pins B-TICK-HIST, B-POC and B-POC-PYR, and leaves the other T6 rules unpinned', () => {
-    const PINNED = ['B-TICK-HIST', 'B-POC', 'B-POC-PYR']
+  it('the committed ledger pins B-TICK-HIST, B-POC, B-POC-PYR and B-POC-PRICE, and leaves the other T6 rules unpinned', () => {
+    const PINNED = ['B-TICK-HIST', 'B-POC', 'B-POC-PYR', 'B-POC-PRICE']
     for (const r of T6_RULES) expect(Object.keys(RESOLVED.rules).includes(r), r).toBe(PINNED.includes(r))
   })
   it('the declaration reads the timing settings instead of refusing them; history-tick stays refused', () => {
@@ -273,15 +273,16 @@ describe('W9-T6 X7 the calc_on_order_fills + realtime-state refusal (defensive: 
   })
 })
 
-describe('W9-T4 x W9-T6: a price-sized default order in an extra execution is refused by name (Q-S1a)', () => {
+describe('W9-T4 x W9-T6: a price-sized default order in an extra execution', () => {
   const SRC = (decl) => ['//@version=5', `strategy("t"${decl}, pyramiding = 2, default_qty_type = strategy.cash, default_qty_value = 1000)`,
     'if bar_index == 2', '    strategy.entry("L", strategy.long, qty = 1)', 'if strategy.opentrades == 1 and bar_index == 3',
     '    strategy.entry("L2", strategy.long)', 'plot(strategy.position_size)', ''].join(NL)
-  it('placed at the fill tick 103 (extra execution), the cash size would read the tick or the close: refused', () => {
+  it('placed at the fill tick 103 (extra execution), the cash size is taken at the path\'s next point, where it fills (engine 158, [B-FILLS-SIZE], `hist-check-770`)', () => {
     // L fills at bar 3's open 103; the extra execution there places L2 with a cash default size
-    const { err } = attempt(SRC(', calc_on_order_fills = true'))
-    expect(err && err.guard).toBe('runtime:strategy-unsettled')
-    expect(err.message).toMatch(/L2.*cash default size in an extra execution at 103.*Q-S1a/)
+    // bar 3: 103 -> the next point 102, where 1,000 of cash is floor(9.80) = 9
+    const res = served(SRC(', calc_on_order_fills = true'))
+    expect(trades(res)).toEqual([['L', 3, 103, 'B-MARKET', null, null, null], ['L2', 3, 102, 'B-FILLS', null, null, null]])
+    expect(col(res, 0).slice(3, 5)).toEqual([10, 10])
   })
   it('CONTROL: placed on the close of bar 3, it is sized there (1000 / 103.5 -> 9 units) and fills at O[4] = 104', () => {
     const res = served(SRC(''))
