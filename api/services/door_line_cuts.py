@@ -128,13 +128,11 @@ def _cuts(bars: Sequence[Mapping[str, Any]], row: Mapping[str, Any]) -> Optional
     slope = (y2 - y1) / (x2 - x1)
     n, ext = len(bars), row.get("e")
     lo_i = 0 if ext in ("left", "both") else int(math.floor(x1)) + 1
-    hi_i = n - 1 if ext in ("right", "both") else int(math.ceil(x2)) - 1
+    hi_i = n - 1 if ext in ("right", "both") else int(math.ceil(x2)) - 1   # never the bar a line ends on
     key = "h" if side == "over" else "l"
     out = []
     pivot = int(x1)
     for i in range(max(0, lo_i), min(n - 1, hi_i) + 1):
-        if i in (x1, x2):
-            continue                                   # an anchor, and the bar a line ends on
         v = y1 + slope * (i - x1)
         p = _num(bars[i].get(key))
         if p is None:
