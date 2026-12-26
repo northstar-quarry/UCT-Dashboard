@@ -184,7 +184,7 @@ const ResultList = forwardRef(function ResultList(
   return (
     // `pending`: these rows answer the previous screen while the new one is on its way.
     <div className={`${styles.listWrap} ${board ? `${boardStyles.widget} ` : ''}${pending ? styles.listPending : ''}`} data-pending={pending ? '' : undefined}
-      style={board?.style} data-board-rows={labMode || undefined} data-roomy={board?.roomy ? '' : undefined}>
+      style={board?.style} data-board-rows={labMode || undefined} data-spark={board?.spark ? '' : undefined} data-roomy={board?.roomy ? '' : undefined}>
       {/* `head: false` (the Screener workspace): the widget's own frame carries the name, the count and the sort. */}
       {board?.head === false ? null : board ? (
         <div className={boardStyles.wHead}>

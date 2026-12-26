@@ -6,9 +6,9 @@
 // draw-only. Points come with the bar LOW so the badge hugs just under the candle.
 
 const FONT_FAMILY = "'Instrument Sans', sans-serif"
-const ROW_BOTTOM = 6   // px from the price-pane bottom (badges sit just above volume)
+const ROW_BOTTOM = BADGE_ROW_BOTTOM   // px from the price-pane bottom (badges sit just above volume)
 const PAD_X = 6        // px horizontal padding inside the pill
-const PAD_Y = 3        // px vertical padding
+const PAD_Y = BADGE_PAD_Y        // px vertical padding
 // Fallback glyph color. Normally StockChart passes `glyphColor` = the chart canvas
 // color, so the "E" reads as punched out of the pill and shows the background through
 // it. A true destination-out erase would cut through the chart canvas to the PAGE
@@ -23,7 +23,7 @@ const GLYPH = '#0c0c0e' // near-black, matching the default dark canvas
 // `color` (when set) is a FIXED pill color — used for splits/dividends. Earnings
 // leaves it null and colors per-point via beat/miss.
 import { handedMemo } from './optionsCovered'
-import { badgeScale } from './badgeScale'
+import { BADGE_FONT_PX, BADGE_PAD_Y, BADGE_ROW_BOTTOM, badgeScale } from './badgeScale'
 export function createEarningsBadgePrimitive(initial) {
   let opts = {
     enabled: false,
@@ -35,7 +35,7 @@ export function createEarningsBadgePrimitive(initial) {
     unknownColor: '#94a3b8',
     estimateColor: '#94a3b8',   // upcoming report — medium grey (no results yet)
     glyphColor: null,   // null = GLYPH fallback; StockChart passes the canvas color
-    fontPx: 11,
+    fontPx: BADGE_FONT_PX,
     ...initial,
   }
   let chart = null

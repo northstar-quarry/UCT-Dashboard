@@ -2073,7 +2073,7 @@ import {
 } from './chart/engine/displayTarget'
 import { parsePaneOfTarget, parseSource, sourceInputsOf, symbolsNeeded } from './chart/engine/sourceRef'
 import { readsVendorPrefix, setIndexHistoryNote } from './chart/engine/indexHistoryNotice'
-import { chromePlan, capturedPriceRange, viewLockFractions, joinedAutoscaleExtent, lookbackPlacementSettled, volumeLegendPlaced, LOOKBACK_REVEAL_MAX_MS } from './chart/chromeGeometry'
+import { chromePlan, lookbackTight, capturedPriceRange, viewLockFractions, joinedAutoscaleExtent, lookbackPlacementSettled, volumeLegendPlaced, LOOKBACK_REVEAL_MAX_MS } from './chart/chromeGeometry'
 import { healViewLocksOnce, healViewLocksV2Once, axisDoubleClickLock } from './chart/viewLockHeal'
 import { LIBRARY_HIDDEN_IDS } from './chart/discoveryCatalog'
 import { useSecondarySources, useOtherSymbolExchanges, useLowerTfSources } from './chart/engine/useSecondarySources'
@@ -13879,6 +13879,7 @@ function StockChartBody({
         color: cs.watermark.color,
         opacity: watermarkOpacity ?? cs.watermark.opacity,
         sizeScale: cs.watermark.sizeScale,
+        fit: !watermarkFixed, // smaller in a small pane (watermarkFit); a lesson's mark is sized by its own surface
         weight: cs.watermark.weight ?? 700,
         // In adjust mode the PENDING dragged spot wins, so a data-poll re-render
         // can't snap the mark back to its saved position mid-drag.
@@ -13908,6 +13909,7 @@ function StockChartBody({
           boxW: COMPACT_WATERMARK.boxW,
           opacity: compactWatermarkOpacity(watermarkOpacity ?? cs.watermark.opacity),
           sizeScale: COMPACT_WATERMARK.sizeScale,
+          fit: false,
           weight: COMPACT_WATERMARK.weight,
           x: 0, y: 0, align: 'left', custom: false, hardCenterXPx: null,
           logoEnabled: false,
@@ -20430,15 +20432,19 @@ function StockChartBody({
         const paneHeights = (panes || []).map((p) => (p?.getHeight?.() || 0))
         let axisH = 0
         try { axisH = chart.timeScale().height() || 0 } catch { axisH = 0 }
+        let paneWidth = 0
+        try { paneWidth = chart.timeScale().width() || 0 } catch { /* not laid out yet */ }
         // ⭐ ONE PLAN, APPLIED. Every number below is decided in `chromePlan` and
         // asserted per layout in its rails; this block only measures and writes.
-        const plan = chromePlan({
+        const measured = {
           paneHeights,
           priceIndex: indexOfSeries(candleSeriesRef) ?? 0,
           volumeIndex: indexOfSeries(volumeSeriesRef),
           timeAxisHeight: axisH,
           separatorPx: SEPARATOR_PX,
-        })
+          paneWidth,
+        }
+        const plan = chromePlan(measured)
         const priceH = plan.priceHeight
         // Everything this pass reads that can move a surface: sizes, the plan's edges, and which
         // DOM nodes are mounted (a remount must be re-pinned). Price-chrome widths are covered by
@@ -20460,6 +20466,8 @@ function StockChartBody({
             // makes "the lookback bar does not move with Price" structural rather
             // than a number that happens to come out right today.
             const bottom = plan.lookbackBottom
+            const tight = lookbackTight(measured)
+            if (rb.hasAttribute('data-tight') !== tight) rb.toggleAttribute('data-tight', tight)
             if (bottom !== lastBottom || rb !== lastRb) { lastBottom = bottom; lastRb = rb; rb.style.bottom = `${bottom}px` }
             // Shown only once the anchor is final: the axis reserve has landed, and no separate
             // Volume pane is expected or that pane exists with a height. Before that the bar painted

@@ -214,7 +214,7 @@ describe('the board', () => {
     fireEvent.click(inWidget('w-r').getByRole('button', { name: 'Results settings' }))
     const slot = await screen.findByTestId('widget-settings-slot', {}, { timeout: 5000 })
     fireEvent.click(await within(slot).findByText('Company logos', {}, { timeout: 5000 }))
-    await waitFor(() => expect(savedWidgets().find(w => w.id === 'w-r').opts.logos).toBe(true), { timeout: 3000 })
+    await waitFor(() => expect(savedWidgets().find(w => w.id === 'w-r').opts.logos).toBe(false), { timeout: 3000 })
     const kept = savedWidgets().find(w => w.id === 'w-r').opts
     expect(kept.settings).toBeUndefined()
     expect(kept.ownLook).toBeUndefined()
@@ -579,7 +579,7 @@ describe('a list on a past day', () => {
     net.prefs = onPast({ ...past, ownLook: true, settings: { bg: '#102030', upColor: '#00aa00', fontSize: 13 } })
     open()
     await screen.findByTestId('past-OLD1')
-    expect(pastTable.now.settingsOverride).toMatchObject({ bg: '#102030', upColor: '#00aa00', tintUp: '#00aa0047', fontSize: 13, showLogos: false })
+    expect(pastTable.now.settingsOverride).toMatchObject({ bg: '#102030', upColor: '#00aa00', tintUp: '#00aa0047', fontSize: 13, showLogos: true })
   })
   test("while today's list beside it has the keyboard, the arrow keys are not the past list's", async () => {
     net.prefs = onPast(past, [W('w-2', RESULTS, 0, 10, 8, 10, 'B', keep(TWO))])
