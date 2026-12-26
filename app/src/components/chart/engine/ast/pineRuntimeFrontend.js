@@ -3188,7 +3188,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     } else return null
     const recvTy = exprType(recv, scope)
     const recvArg = { name: null, value: recv, tok: node.tok }
-    if (methodDecls.has(method)) {
+    if (methodDecls.has(method) && !ownBodyOf(method)) {
       const r = resolveMethod(method, recvTy, node.tok, false, 1 + rest.length, recv)
       if (r.fn) {
         // ⛔⛔ KEPT REFUSED UNTIL W6-U1: a script's method beside a BUILT-IN member of the same
@@ -3227,10 +3227,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   /** Does a script's own method of this name take this receiver (the typed shadowing rule)?
    *  Without a scope, or at the door, master's answer: any defined name shadows. */
+  /** ⭐ ENGINE 159 — are the lines being compiled the body of the script's one method `m`? A name is declared by the end of its own line, so there
+   *  `l.get(i)` is the list's own `get`: `method get(array<T> l, int i) => l.size() > i ? l.get(i) : T.new()`. ⚰️ Refused as a function calling itself. */
+  const ownBodyOf = (m) => methodDecls.get(m) === 1 && !plainFnNames.has(m) && functions.some((f) => f.compiling && f.name === m)
   const hidesMember = (m) => definedNames.has(m) && (atObjectDoor || methodDecls.has(m))
   const userMethodShadows = (method, recv, scope) => {
     if (!definedNames.has(method)) return false
     if (!receiverTypesServed || !scope) return true
+    if (ownBodyOf(method)) return false
     // ⭐ ENGINE 145 — ONLY A FUNCTION DECLARED `method` CAN BE CALLED AS `x.name(…)`. `cell(c, r, s) => t.cell(c, r, s)`: the
     // helper's own name does not hide the table's `cell`. READ: `hist-check-205` a1..a4.
     if (!methodDecls.has(method)) return false
@@ -4228,9 +4232,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     fn.nameCopies.set(name, copy)
     return copy
   }
+  /** ⭐ ENGINE 159 — and Pine's own running values, each a column of the chart too (`math.sum(ta.tr, n)` with a length the bar gives) */
+  const OWN_BAR_SERIES = new Set(['ta.tr', 'ta.obv', 'ta.accdist', 'ta.iii', 'ta.nvi', 'ta.pvi', 'ta.pvt', 'ta.wad', 'ta.wvad', 'ta.vwap'])
   /** ⭐ U-FGS F1 — a bar series the script names bare and does not bind itself (`low`, filled by the one-argument
    *  `ta.lowest(n)`): its value is the chart's column. */
-  const chartSeriesName = (name, scope) => BAR_SERIES_DEFAULTS.has(name) && name !== 'bar_index'
+  const chartSeriesName = (name, scope) => (BAR_SERIES_DEFAULTS.has(name) || OWN_BAR_SERIES.has(name)) && name !== 'bar_index'
     && scope.lookup(name) === null && !env.has(name) && !(guardOuter && guardOuter.lookup(name) !== null)
   /** ⭐ U-FGS F1 — THE REFUSAL FOR A NAME A HISTORY READ CANNOT ADDRESS, worded for what the name IS. It said "a
    *  function body reading a mutable GLOBAL" everywhere, also at the ROOT about a binding the lane holds as an
@@ -4996,6 +5002,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // The columnar resolver below refuses the whole `color.` namespace (`pine:colour-value`, a
     // screen holds no colour), which read as "history" and held every colour helper's body.
     if (!atObjectDoor && Object.prototype.hasOwnProperty.call(COLOUR_FNS, v) && !definedNames.has(v)) return true
+    // ⭐ ENGINE 159 — and a text call (`str.format_time(t, format)`) reads what it is handed and keeps nothing: the literal 2 below is no format to it
+    if (!atObjectDoor && /^str\.\w+$/.test(v) && !definedNames.has(v)) return true
     // arity: the call's own top-level arguments, each a literal 2 (named kept)
     let depth = 0
     const args = []
@@ -5629,7 +5637,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     'ta.dev', 'ta.cog', 'ta.mode', 'ta.range', 'ta.alma', 'ta.bbw',
     'ta.rising', 'ta.falling' /* engine 154: `hist-check-585`, 5 columns, 694 of 694 */].map((name) => [name, 1])) })
   const openLengthOf = (node, scope) => {
-    if (!node || node.type !== 'call' || atObjectDoor || inRequestValue || loopDepth > 0 || inRuns() || r4Level() > 0) return false
+    // (engine 159: and in a value another timeframe is asked for, where a run is a requested bar)
+    if (!node || node.type !== 'call' || atObjectDoor || loopDepth > 0 || inRuns() || r4Level() > 0) return false
     const key = perRunKey(node)
     if (!Object.prototype.hasOwnProperty.call(OPEN_LENGTH_AT, key)) return false
     if (fnByName.has(node.name) || deferredFnRefusals.has(node.name) || !(versionAt(node.tok, pineVersion) >= 4)) return false
@@ -5708,7 +5717,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const n = whole(arg, least)
       if (n !== null) return { n }
       const folded = constValueOf(arg, scope)
-      return inRegion || (folded && folded.value !== undefined) || !seriesLengthFn(node.name, node) ? null : { n: null, node: arg }
+      return (folded && folded.value !== undefined) || !seriesLengthFn(node.name, node) ? null : { n: null, node: arg }
     }
     /** any number fixed before bar 0 (`offset`, `sigma`, a percentage, `biased`), or null */
     const fixed = (arg) => {
@@ -5859,7 +5868,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         const [left, right] = [whole(given[args - 2], 0), whole(given[args - 1], 0)]
         const over = args === 3 ? val(given[0]) : chart(high ? 'high' : 'low')
         if (left === null || right === null) {
-          if (inRegion) return null
           const sides = binary('+', binary('*', val(given[args - 2]), num(PIVOT_SIDES)), val(given[args - 1]))
           return carried2Call(pushCarried2({ fn: 'openRun', n: MAX_BARS_BACK_CEILING, name: site, m: ['pivot', high ? 1 : -1] }), over, chart('bar_index'), sides)
         }
@@ -11052,6 +11060,63 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** ⭐ ENGINE 148 — TradingView does not compile it either: "Cannot use loop variables or mutable variables from a loop's local
    *  scope as expression arguments in request.*() calls" (`hist-check-353`) */
   const IN_A_LOOP = 'the request stands in a loop, and a value a loop changes cannot be handed to a request on TradingView either'
+  /** ⭐⭐ ENGINE 159 — LINES THAT ONLY KEEP DRAWINGS ARE NO LINES OF A NUMBER: `if up` / `line z = line.new(…)` / `f_keep(z)` / `s := close - open`. The
+   *  lists of lines a block pushes to and clears, by itself or through a function that does nothing else, are left out of what builds `s`. */
+  const DRAWING_KINDS = new Set(['label', 'line', 'box', 'table', 'polyline', 'linefill', 'handle', 'drawing'])
+  const holdsDrawings = (n, own) => {
+    const s = root.lookup(n)
+    const ty = own.has(n) || s === null || s === undefined ? null : slotTy(s)
+    return own.has(n) || (!!ty && (DRAWING_KINDS.has(ty.kind) || (ty.kind === 'array' && !!ty.elem && DRAWING_KINDS.has(ty.elem.kind))))
+  }
+  const onlyKeepsDrawings = (st, own, seen) => {
+    const h = st.header || []
+    // the list a call is made on: `F.push(z)`, `array.push(F, z)`
+    const onAList = (toks, i) => { const [head, ...rest] = String(toks[i].value).split('.')
+      return rest.length === 1 && (holdsDrawings(head, own) || (head === 'array' && !!toks[i + 2] && toks[i + 2].kind === 'ident' && holdsDrawings(String(toks[i + 2].value), own))) }
+    const kids = st.sub || []
+    const w = topWord(st)
+    // nothing it calls on the way changes anything but a drawing or a list of them
+    const quiet = (toks) => toks.every((x, i) => x.kind !== 'ident' || !isPunct(toks[i + 1], '(') || (SLICE_DRAWS.test(String(x.value)) && !/^(request|strategy)\./.test(String(x.value)))
+      || onAList(toks, i) || !(MOVES.test(String(x.value)) || isUserFn(String(x.value)) || definedNames.has(String(x.value)) || methodDecls.has(String(x.value).split('.').pop())))
+    if (w === 'if' || w === 'else') return kids.length > 0 && quiet(h) && kids.every((k) => onlyKeepsDrawings(k, own, seen))
+    if (kids.length) return false
+    if (h.length === 1 && w !== null) return true          // (the value a function of the kind ends in)
+    const at = findTop(h, (x) => isPunct(x, '=') || isPunct(x, ':='))
+    if (at > 0) {
+      const name = String(h[at - 1].value)
+      const typed = at === 2 && DRAWING_KINDS.has(String(h[0].value))
+      const from = h[at + 1] ? String(h[at + 1].value) : ''
+      const made = /^(label|line|box|table|polyline|linefill)\.new$/.test(from) || (isPunct(h[at + 2], '(') && /\.(shift|pop|get|first|last|remove)$/.test(from) && onAList(h, at + 1))
+      if (h[at - 1].kind !== 'ident' || name.includes('.') || !(at === 1 || typed) || !quiet(h.slice(at + 1))) return false
+      if (isPunct(h[at], ':=')) return holdsDrawings(name, own)
+      if (!typed && !made) return false
+      own.add(name)
+      return true
+    }
+    if (w === null || !isPunct(h[1], '(')) return false
+    if (SLICE_DRAWS.test(w)) return quiet(h)
+    if (onAList(h, 0) && !methodDecls.has(w.split('.')[1])) return quiet(h.slice(1))
+    const defs = (stmts || []).filter((d) => isPunct((d.header || [])[1], '(') && String(d.header[0].value) === w && findTop(d.header, (x) => isPunct(x, '=>')) > 0)
+    if (defs.length !== 1 || seen.has(w) || !quiet(h.slice(1))) return false
+    const arrow = findTop(defs[0].header, (x) => isPunct(x, '=>'))
+    const params = new Set(defs[0].header.slice(2, arrow).filter((x, i, l) => x.kind === 'ident' && i > 0 && DRAWING_KINDS.has(String(l[i - 1].value))).map((x) => String(x.value)))
+    const body = (defs[0].sub || []).length ? defs[0].sub : [{ header: defs[0].header.slice(arrow + 1) }]
+    return body.every((b) => onlyKeepsDrawings(b, params, new Set([...seen, w])))
+  }
+  /** An `if` with its `else` lines, the lines that only keep drawings taken out of its blocks (its first line stays, whatever it holds). */
+  const withoutDrawings = (group) => {
+    const clean = (st) => {
+      if (!['if', 'else', 'for', 'while'].includes(topWord(st)) || !(st.sub || []).length) return st
+      const own = new Set()
+      const groups = []
+      for (const k of st.sub) if (topWord(k) === 'else' && groups.length) groups[groups.length - 1].push(k); else groups.push([k])
+      const sub = groups.filter((g) => !g.every((k) => onlyKeepsDrawings(k, own, new Set()))).flatMap(withoutDrawings)
+      return !sub.length || (sub.length === st.sub.length && sub.every((x, i) => x === st.sub[i])) ? st : { ...st, sub }
+    }
+    const out = group.map(clean)
+    while (out.length > 1 && onlyKeepsDrawings(out[out.length - 1], new Set(), new Set())) out.pop()
+    return out
+  }
   /** The statements the region runs before the value, a list of groups, or `null` (refused, as it was). */
   const requestSlice = (valueNode, scope) => {
     sliceWhy = ''
@@ -11066,7 +11131,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (topWord(st) === 'else' && groups.length) groups[groups.length - 1].push(st)
       else groups.push([st])
     }
-    const facts = groups.map((g) => ({ g, at: headTok(g[0]).index, def: g[0].header.some((x) => isPunct(x, '=>')) && isPunct(g[0].header[1], '('),
+    const facts = groups.map(withoutDrawings).map((g) => ({ g, at: headTok(g[0]).index, def: g[0].header.some((x) => isPunct(x, '=>')) && isPunct(g[0].header[1], '('),
       writes: g.reduce((o, st) => sliceWrites(st, o), new Set()) }))
     const here = facts.filter((f) => f.at <= rootStmtAt).pop()
     const defs = new Map(facts.filter((f) => f.def).map((f) => [String(f.g[0].header[0].value), f.g[0]]))
@@ -11097,7 +11162,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (done.has(n)) continue
       done.add(n)
       const ty = slotTy(root.lookup(n))
-      if (ty && ['label', 'line', 'box', 'table', 'polyline', 'linefill', 'handle'].includes(ty.kind)) { drawings.add(n); continue }
+      if (ty && DRAWING_KINDS.has(ty.kind)) { drawings.add(n); continue }
+      // (a list of them: its lines were left out, so nothing kept may ask about it, not the value and not a function on the way)
+      if (holdsDrawings(n, new Set())) {
+        if (need.has(n) || [...readsOf.values()].some((r) => r.globals.has(n))) return noSlice(`\`${n}\` holds drawings`)
+        drawings.add(n)
+        continue
+      }
       if (ty && !['num', 'bool', 'text', 'colour', 'enum', 'array', 'map', 'matrix', 'udt'].includes(ty.kind)) return noSlice(`\`${n}\` holds a ${ty.kind === 'udt' ? 'record' : ty.kind}`)
       let wrote = false
       const held = !!ty && HELD.includes(ty.kind)
@@ -14706,7 +14777,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const { body } = forInFnDefs.get(fn)
       return forInWrites(body, path.head) || forInHandsOn(body, path.head, rule) || calledWrites(body, seen)
     }))
-    if (written([rootLine.line]) || forInHandsOn([rootLine.line], path.head, rule) || calledWrites([rootLine.line], new Set())) return null
+    if (written([rootLine.line]) || forInHandsOn([rootLine.line], path.head, rule) || calledWrites([rootLine.line], new Set())) {
+      // ⭐ ENGINE 159 — a block a setting chooses (`if useAverage` / `c.o := na(c.o[1]) ? … : …`) runs on every bar or on none, so its lines are
+      // read as lines of the top level are: the past of the field as it stood at this very line
+      return loopDepth === 0 && r4Level() === 0 && (!objectsInRun || condDepth - rt5EveryBar <= 0) ? fieldPastSlot(node, scope, label) : null
+    }
     return aboveRootLine(() => {
       const slot = fieldPastSlot(node, scope, `${label} of ${node.name}`)
       if (slot !== null) rootLine.pasts.set(node.name, slot)
@@ -17660,7 +17735,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // `runtime:function-global-state` keeps firing for the other case.
           if (varSlot === null) {
             // (engine 153) `strategy.equity` is the broker's value, not a record's field: it is kept as an expression is
-            const field = srcNode && srcNode.type === 'name' && srcNode.name.indexOf('.') > 0 && !brokerSeriesName(srcNode)
+            // (engine 159) and `ta.tr` is a column of the chart, not a record's field
+            const field = srcNode && srcNode.type === 'name' && srcNode.name.indexOf('.') > 0 && !brokerSeriesName(srcNode) && !chartSeriesName(srcNode.name, scope)
             const hoisted = field ? null : hoistCommittedSeries(srcNode, scope, node.name)
             if (hoisted) { varSlot = hoisted.slot; srcLabel = hoisted.label } else if (field) varSlot = fieldPastSlot(srcNode, scope, node.name)
             // ⭐ ENGINE 144 — in a block chosen by a setting (`if show` / `ta.sma(b.h, 3)`), which runs on every bar or on none,

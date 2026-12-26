@@ -1,0 +1,123 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "ENGINE 159: what a script keeps in the run, read in its own method, in a block a setting chooses and in a requested value. Each rule broken once must turn its rail red.",
+  "mutants": [
+    {
+      "id": "RV1",
+      "mutant": "a method calls itself where it names the built-in",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (ownBodyOf(method)) return false\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "reads the built-in in its own body: get"
+    },
+    {
+      "id": "RV2",
+      "mutant": "a method read by its record calls itself",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (methodDecls.has(method) && !ownBodyOf(method)) {",
+      "to": "    if (methodDecls.has(method)) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "and of a record"
+    },
+    {
+      "id": "RV3",
+      "mutant": "the built-in takes the method's own name in its body",
+      "file": "app/src/components/chart/engine/ast/pineOverloads.js",
+      "from": "      if (inBodyOf === name && whole.get(name).length === 1) return\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "last, which has"
+    },
+    {
+      "id": "RV4",
+      "mutant": "the true range is taken for a record field",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "(BAR_SERIES_DEFAULTS.has(name) || OWN_BAR_SERIES.has(name))",
+      "to": "BAR_SERIES_DEFAULTS.has(name)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "math.sum(X, n)"
+    },
+    {
+      "id": "RV5",
+      "mutant": "the true range has no line of its own to be kept on",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": " && !chartSeriesName(srcNode.name, scope)\n            const hoisted",
+      "to": "\n            const hoisted",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "ta.highest(X, n)"
+    },
+    {
+      "id": "RV6",
+      "mutant": "a block a setting chooses has no past for the field it writes",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "return loopDepth === 0 && r4Level() === 0 && (!objectsInRun || condDepth - rt5EveryBar <= 0) ? fieldPastSlot(node, scope, label) : null\n    }",
+      "to": "return null\n    }",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "a line of the top level reads"
+    },
+    {
+      "id": "RV7",
+      "mutant": "a block some bars skip is read as one every bar runs",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "return loopDepth === 0 && r4Level() === 0 && (!objectsInRun || condDepth - rt5EveryBar <= 0) ? fieldPastSlot",
+      "to": "return true ? fieldPastSlot",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "some bars skip"
+    },
+    {
+      "id": "RV8",
+      "mutant": "a text call is taken for one that keeps something",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (!atObjectDoor && /^str\\.\\w+$/.test(v) && !definedNames.has(v)) return true\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "one arm of a choice"
+    },
+    {
+      "id": "RV9",
+      "mutant": "the lines that keep drawings stay in the number",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "const facts = groups.map(withoutDrawings).map(",
+      "to": "const facts = groups.map(",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "by itself"
+    },
+    {
+      "id": "RV10",
+      "mutant": "a function that keeps drawings stays in the number",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (defs.length !== 1 || seen.has(w) || !quiet(h.slice(1))) return false\n",
+      "to": "    return false\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "through a function"
+    },
+    {
+      "id": "RV12",
+      "mutant": "a line that keeps a number beside a drawing is left out",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (onAList(h, 0) && !methodDecls.has(w.split('.')[1])) return quiet(h.slice(1))\n",
+      "to": "    if (w.includes('.')) return true\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "pushed beside the drawing"
+    },
+    {
+      "id": "RV13",
+      "mutant": "a length that moves is lost inside a request",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (!node || node.type !== 'call' || atObjectDoor || loopDepth > 0 || inRuns()",
+      "to": "    if (!node || node.type !== 'call' || atObjectDoor || inRequestValue || loopDepth > 0 || inRuns()",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "ta.cci(close, n)"
+    },
+    {
+      "id": "RV14",
+      "mutant": "a length that moves is no length inside a request",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      return (folded && folded.value !== undefined) || !seriesLengthFn(node.name, node) ? null",
+      "to": "      return inRegion || (folded && folded.value !== undefined) || !seriesLengthFn(node.name, node) ? null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "ta.vwma(close, n)"
+    }
+  ]
+}

@@ -24,8 +24,8 @@
    "id": "PA-3",
    "mutant": "`strategy.equity` handed to an average is taken for a record field",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "srcNode.name.indexOf('.') > 0 && !brokerSeriesName(srcNode)\n",
-   "to": "srcNode.name.indexOf('.') > 0\n",
+   "from": "srcNode.name.indexOf('.') > 0 && !brokerSeriesName(srcNode) &&",
+   "to": "srcNode.name.indexOf('.') > 0 &&",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/brokerValueHistory.test.js",
    "expectRed": "handed to an average"
   },

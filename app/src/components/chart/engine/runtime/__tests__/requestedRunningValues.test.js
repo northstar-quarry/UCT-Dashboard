@@ -1,0 +1,117 @@
+// ENGINE 159 — each script below is held to the same thing written another way that already ran.
+//   a method named as a built-in reads the built-in in its own body; Pine's own running values under a length each bar gives;
+//   the past of a record's field in a block a setting chooses; a text helper with a default argument in a loop;
+//   a requested value built in a block that also keeps drawings; a length that moves inside a requested value.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { closeDoor, openDoor, paste, walk } from './memberDoorRun.js'
+
+vi.setConfig({ testTimeout: 120000 })
+beforeEach(openDoor)
+afterEach(closeDoor)
+
+const BARS = walk(7, 260)
+const run = (body, version = 6) => paste(`//@version=${version}\nindicator("a")\n${body}\n`, { bars: BARS })
+const plotsOf = (body, version) => {
+  const r = run(body, version)
+  expect(r.ok, r.reason).toBe(true)
+  return r.plots.map((p) => Array.from(p))
+}
+const close = (got, want) => {
+  expect(got.length).toBe(want.length)
+  got.forEach((v, k) => (Number.isFinite(want[k]) ? expect(v).toBeCloseTo(want[k], 8) : expect(Number.isFinite(v)).toBe(false)))
+}
+const sameAs = (one, other, version) => {
+  const [a, b] = [plotsOf(one, version), plotsOf(other, version)]
+  expect(a.length).toBe(b.length)
+  a.forEach((p, i) => close(p, b[i]))
+  expect(a.some((p) => new Set(p.filter(Number.isFinite)).size > 1), 'a plot that moves').toBe(true)
+}
+
+describe('a method named as a built-in', () => {
+  const LIST = 'var array<float> L = array.new<float>()\nL.push(close)\n'
+  it.each([
+    ['get', 'method get(array<float> l, int i) => l.size() > i ? l.get(i) * 2 : 0.0', 'L.get(L.size() - 1)', 'close * 2'],
+    ['last, which has no other number of arguments', 'method last(array<float> l) => l.size() > 1 ? l.last() * 2 : 0.0', 'L.last()', 'bar_index > 0 ? close * 2 : 0.0'],
+    ['max', 'method max(array<float> l) => l.max() * 2', 'L.max()', 'ta.max(close) * 2'],
+  ])('reads the built-in in its own body: %s', (_, def, call, plain) => {
+    sameAs(`${def}\n${LIST}plot(${call})`, `plot(${plain})`)
+  })
+  it('and of a record', () => {
+    sameAs(`type T\n    float p = 0.0\nmethod get(array<T> l, int i) => l.size() > i ? l.get(i) : T.new()\nvar array<T> L = array.new<T>()\nL.unshift(T.new(close))\nplot(L.get(3).p)`,
+      'plot(bar_index > 2 ? close[3] : 0.0)')
+  })
+})
+
+describe("Pine's own running values under a length each bar gives", () => {
+  const N = 'n = bar_index % 3 + 2\n'
+  it.each(['math.sum(X, n)', 'ta.sma(X, n)', 'ta.highest(X, n)', 'ta.wma(X, n)', 'ta.stdev(X, n)'])('%s', (e) => {
+    sameAs(`${N}plot(${e.replace('X', 'ta.tr')})\nplot(${e.replace('X', 'ta.obv')})`, `${N}t = ta.tr\no = ta.obv\nplot(${e.replace('X', 't')})\nplot(${e.replace('X', 'o')})`)
+  })
+  it('in a helper and in a block', () => {
+    sameAs(`${N}f(int k) => math.sum(ta.tr, k)\nx = 0.0\nif close > open\n    x := ta.highest(ta.tr, 3)\nplot(f(n))\nplot(x)`,
+      `${N}t = ta.tr\nx = 0.0\nif close > open\n    u = ta.tr\n    x := ta.highest(u, 3)\nplot(math.sum(t, n))\nplot(x)`)
+  })
+})
+
+describe("the past of a record's field in a block a setting chooses", () => {
+  const HEAD = 'type B\n    float o\n    float c\nvar B b = B.new(na, na)\nvar float x = na\nvar float y = na\n'
+  const lines = (pad) => ['x := b.o[1]', 'b.o := na(b.o[1]) ? close : (nz(b.o[1]) + nz(b.c[1])) / 2', 'b.c := close', 'y := b.o[1]'].map((l) => pad + l).join('\n')
+  it('is what a line of the top level reads, before the write and after it', () => {
+    sameAs(`${HEAD}if input.bool(true)\n${lines('    ')}\nplot(x)\nplot(y)\nplot(b.o)`, `${HEAD}${lines('')}\nplot(x)\nplot(y)\nplot(b.o)`)
+  })
+  it('stays refused in a block some bars skip', () => {
+    expect(run(`${HEAD}if close > open\n${lines('    ')}\nplot(b.o)`).ok).toBe(false)
+  })
+})
+
+describe('a text helper with a default argument', () => {
+  it('is read in one arm of a choice, in a loop', () => {
+    const loop = (call) => `s = ""\nfor i = 0 to 1\n    s := s + (bar_index % 2 == 0 ? "-NA-" : ${call})\nplot(str.length(s))`
+    sameAs(`dt(val, format = "dd-MM-yy") => str.format_time(val, format, "UTC")\n${loop('dt(time)')}`, loop('str.format_time(time, "dd-MM-yy", "UTC")'))
+  })
+})
+
+describe('a requested value built in a block that also keeps drawings', () => {
+  const HEAD = 'var array<line> F = array.new<line>()\nvar float s = na\n'
+  const PLAIN = 'var float s = na\nif close > open\n    s := close - open\nplot(request.security(syminfo.tickerid, "W", s[1]))'
+  const Z = 'line z = line.new(bar_index, close, bar_index - 1, open)'
+  it.each([
+    ['by itself', '', `    ${Z}\n    F.push(z)\n    if F.size() > 5\n        line o = F.shift()\n        line.delete(o)\n`],
+    ['through a function', 'keep(line l) =>\n    array.push(F, l)\n    if array.size(F) > 5\n        line o = array.shift(F)\n        if not na(o)\n            line.delete(o)\n',
+      `    if bar_index > 0\n        ${Z}\n        keep(z)\n`],
+  ])('is the number alone: %s', (_, def, lines) => {
+    sameAs(`${HEAD}${def}if close > open\n${lines}    s := close - open\nplot(request.security(syminfo.tickerid, "W", s[1]))`, PLAIN)
+    sameAs(`${HEAD}${def}if close > open\n${lines}    s := close - open\nf(string tf) => request.security(syminfo.tickerid, tf, s[1])\nplot(f("W"))`, PLAIN)
+  })
+  it('keeps the list of numbers pushed beside the drawing', () => {
+    const body = (extra) => `${extra ? HEAD : 'var float s = na\n'}var array<float> P = array.new<float>()\nif close > open\n${extra ? `    ${Z}\n    F.push(z)\n` : ''}    P.push(close)\n    s := P.sum()\nplot(request.security(syminfo.tickerid, "W", s))`
+    sameAs(body(true), body(false))
+  })
+  it.each([
+    ['asks how many drawings there are', '', '    F.push(line.new(bar_index, close, bar_index - 1, open))\n    s := F.size()\n'],
+    ['asks through a function', 'n() => F.size()\n', '    F.push(line.new(bar_index, close, bar_index - 1, open))\n    s := n()\n'],
+    ['keeps a drawing with a function that keeps a number too', 'var array<float> P = array.new<float>()\nkeep(line l) =>\n    F.push(l)\n    P.push(close)\n',
+      '    keep(line.new(bar_index, close, bar_index - 1, open))\n    s := P.size()\n'],
+  ])('is refused where it %s', (_, def, lines) => {
+    const r = run(`${HEAD}${def}if close > open\n${lines}plot(request.security(syminfo.tickerid, "W", s))`)
+    expect(r.ok).toBe(false)
+  })
+})
+
+describe('a length that moves, inside a requested value', () => {
+  const CALLS = ['ta.pivothigh(high, n, n)', 'ta.pivotlow(low, n, n)', 'ta.stoch(close, high, low, n)', 'ta.cci(close, n)', 'ta.percentrank(close, n)',
+    'ta.vwma(close, n)', 'ta.linreg(close, n, 0)', 'ta.change(close, n)', 'ta.mom(close, n)', 'ta.roc(close, n)', 'ta.percentile_linear_interpolation(close, n, 40)',
+    'ta.percentile_nearest_rank(close, n, 40)', 'ta.cog(close, n)', 'ta.range(close, n)', 'ta.alma(close, n, 0.85, 6)', 'ta.rising(close, n) ? 1 : 0', 'ta.falling(close, n) ? 1 : 0']
+  const W = (e) => `plot(request.security(syminfo.tickerid, "W", ${e}))`
+  it.each(CALLS)('%s', (call) => {
+    // the chart's own bars asked for by name, a length each bar gives; then the week's, a length no bar changes though nothing says so
+    const own = `n = close > open ? 3 : 2\nplot(request.security(syminfo.tickerid, timeframe.period, ${call}))`
+    const [a, b] = [plotsOf(own)[0], plotsOf(`n = close > open ? 3 : 2\nplot(${call})`)[0]]
+    close(a, b)
+    close(plotsOf(`n = close > 0 ? 2 : 5\n${W(call)}`)[0], plotsOf(W(call.replace(/\bn\b/g, '2')))[0])
+  })
+  it('of a value the script keeps itself', () => {
+    sameAs('int n = math.max(int(close / 100000), 1)\nn := math.min(n, 1)\np = ta.pivothigh(high, n, n)\nvar float s = na\nif not na(p)\n    s := p\n' + W('s'),
+      'p = ta.pivothigh(high, 1, 1)\nvar float s = na\nif not na(p)\n    s := p\n' + W('s'))
+  })
+})
