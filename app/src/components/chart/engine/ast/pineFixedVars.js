@@ -7,6 +7,8 @@
 const isP = (t, v) => !!t && t.kind === 'punct' && t.value === v
 const isLiteral = (t) => t.kind === 'number' || t.kind === 'string' || t.kind === 'colour'
   || (t.kind === 'ident' && (t.value === 'true' || t.value === 'false' || /^color\.(?!new$|rgb$|from_gradient$|[rgbt]$)\w+$/.test(t.value)))
+/** ⭐ ENGINE 159 — and what the chart is, the same on every bar (`var string ticker = syminfo.tickerid`, `var id = syminfo.prefix + ":" + syminfo.ticker`). */
+const isOfTheChart = (t) => t.kind === 'ident' && /^(syminfo\.(tickerid|ticker|prefix|root|currency|basecurrency|type)|timeframe\.period)$/.test(t.value)
 
 /** Statements in, statements out: `var` taken off each such line, and every other line as it was. */
 export function withoutFixedVars(stmts) {
@@ -30,7 +32,7 @@ export function withoutFixedVars(stmts) {
     const eq = h[0] && h[0].kind === 'ident' && h[0].value === 'var' ? h.findIndex((t) => isP(t, '=')) : -1
     const right = eq > 1 ? h.slice(eq + 1) : []
     const fixed = right.length > 0 && !written.has(h[eq - 1].value) && !(st.sub && st.sub.length) && h.slice(1, eq).every((t) => t.kind === 'ident' && !t.typeArgs)
-      && (right.every((t, i) => (i % 2 ? isP(t, '+') : t.kind === 'string')) || (right.length === 1 && isLiteral(right[0]))
+      && (right.every((t, i) => (i % 2 ? isP(t, '+') : t.kind === 'string' || isOfTheChart(t))) || (right.length === 1 && isLiteral(right[0]))
         || (right.length === 2 && isP(right[0], '-') && right[1].kind === 'number'))
     if (!fixed) return { ...st, ...sub }
     any = true

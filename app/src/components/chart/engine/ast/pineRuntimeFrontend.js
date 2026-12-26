@@ -11760,7 +11760,22 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }) }
     // ⛔ and only where that is a request the reader can answer: `US10Y` or a spread put in the name's place refused the whole script,
     // where the name itself is asked for at the bind and leaves its own lines empty
-    const node = node2 !== node1 && node2.args.some((x, i) => x !== node1.args[i]) && answersFor(node2) ? node2 : node1
+    const node3 = node2 !== node1 && node2.args.some((x, i) => x !== node1.args[i]) && answersFor(node2) ? node2 : node1
+    // ⭐⭐ ENGINE 159 — and one the script's lines put together before the first bar (`str.tostring(days) + "D"`, `days` chosen by an `if`),
+    // as a function's request reads what it is handed: only where nothing above answers
+    const node = atObjectDoor || list || inRequestValue || answersFor(node3) ? node3 : (() => {
+      let k = -1
+      const worked = { ...node3, args: node3.args.map((x) => {
+        if (x && x.name) return x
+        k += 1
+        const was = argNode(x)
+        const text = k > 1 || !was || was.type === 'string' ? null : textBeforeBars(was, scope)
+        if (text === null) return x
+        const word = { type: 'string', value: text, tok: was.tok }
+        return x && x.value !== undefined ? { ...x, value: word } : word
+      }) }
+      return worked.args.some((x, i) => x !== node3.args[i]) && answersFor(worked) ? worked : node3
+    })()
     const at = locate(node.tok)
     requestTokAt = node.tok && Number.isFinite(node.tok.index) ? node.tok.index : -1
     const positional = node.args.filter((x) => !x || !x.name)
@@ -24662,7 +24677,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const n = b && b.kind === 'expr' ? b.node : arg
     return n.type === 'name' ? MEMBER_SOURCES.has(n.name) && !env.has(n.name) : n.type === 'call' && n.name === 'input.source'
   }
-  const requestSpecialisation = (node, scope, needed, colourful = false) => {
+  const requestSpecialisation = (node, scope, needed, colourful = false, asHanded = false) => {
     if (atObjectDoor || inRequestValue || !Array.isArray(needed) || !needed.length) return null
     const src = fnSourceByName.get(node.name)
     if (!src || !Array.isArray(src.params)) return null
@@ -24677,10 +24692,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const keys = []
     const clash = new Set()
     const inRequest = new Set()
+    const handed = new Set()
     src.params.forEach((p, i) => {
       let arg = argNode(given[i])
       if (!arg || bodyOnly.has(p)) return
-      if (needed.includes(p)) arg = fixedElementOf(arg, scope) || arg
+      // (engine 159: and one kept in a name no line changes, as a request written there reads it: `var string ticker = syminfo.tickerid`)
       // (engine 138) a parameter named like something the main program holds per bar is renamed in the copy, where it would
       // read that one instead of its argument: `withOwnNames`
       if (root.lookup(p) !== null || mut.mutated.has(p)) clash.add(p)
@@ -24689,6 +24705,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (!(requestValueParams.get(node.name) || new Set()).has(p) || loopDepth > 0 || fixed.has(p)) return
         const body = { header: src.toks.slice(src.arrow + 1), sub: src.st.sub }
         if (!outerNamesIn(arg, scope)) return
+        if (asHanded) { handed.add(p); return }
         // ⭐⭐ ENGINE 152 — read outside the request too (`x = a` / `if c` / `x := request.security(sym, tf, a)`): written in
         // inside the request alone, under a name of its own; every other line reads what the call handed over (`withRequestNames`)
         const both = readOutsideRequests(body, p)
@@ -24760,7 +24777,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // where it is written, too: two symbol inputs with one default are two settings
       keys.push(`${p}=${is}|${namesIn(arg).join(',') || (arg.tok ? `${arg.tok.line}:${arg.tok.column}` : '')}`)
     })
-    if (!needed.every((p) => fixed.has(p) || inRequest.has(p))) return null
+    if (!needed.every((p) => fixed.has(p) || inRequest.has(p) || handed.has(p)) || (asHanded && !handed.size)) return null
     // ⭐ ENGINE 155 — and the records and lists of records or drawings it is handed beside them, as a colour's or a length's copy takes
     // them (`handedTypesAt`). ⚰️ `add(tf, gaps)` knew the timeframe and not whose fields its list holds
     const params = src.params.filter((p) => !fixed.has(p) && !inRequest.has(p))
@@ -24769,7 +24786,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // ⭐ ENGINE 155 — and the colours, where the copy stopped on one (`levels(timeframe, len, color, style)`: `color.new(color, 80)`)
     const colourParams = new Set(colourful ? [...colourParamsAt(node, scope, src, src.params)].filter((p) => !fixed.has(p)) : [])
     if (colourful && !colourParams.size) return null
-    const key = `${node.name}|request:${keys.join(';')}${handedTypesKey(paramTys)}${colourful ? `|colour:${[...colourParams].join(',')}` : ''}`
+    const key = `${node.name}|request:${keys.join(';')}${handedTypesKey(paramTys)}${colourful ? `|colour:${[...colourParams].join(',')}` : ''}${asHanded ? `|handed:${[...handed].join(',')}` : ''}`
     let rec = specialisations.get(key)
     if (!rec) {
       rec = { index: functions.length, fixed: new Set(fixed.keys()) }
@@ -24812,6 +24829,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const again = more.length ? requestSpecialisation(node, scope, [...new Set([...needed, ...more])], colourful)
       : rec.error && rec.error.guard === 'runtime:colour' && !colourful ? requestSpecialisation(node, scope, needed, true) : null
     if (again) return again
+    // ⭐⭐ ENGINE 159 — a request that turns out to be the chart's own (`f(syminfo.tickerid, "D", x)` on a daily chart) is its value, on these
+    // bars: a value the copy cannot look back over where the script holds it (`src[1]`) is then handed over as any function's is.
+    // ⛔ Only a copy that compiles so: a request for other bars still stops on the parameter it reads
+    if (rec.error && !asHanded && rec.error.guard === 'runtime:function-global-state') {
+      const plain = quiet(() => requestSpecialisation(node, scope, needed, colourful, true))
+      if (plain) return plain
+    }
     if (rec.error) throw rec.error
     diagnostics.specialisedCalls = (diagnostics.specialisedCalls || 0) + 1
     return rec
@@ -24878,7 +24902,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     if (!beforeBars) beforeBars = { leaf: null, read: null }
     if (!beforeBars.read) {
-      beforeBars.read = linesBeforeBars({ stmts, parse: parseWholeExpression, split: splitStatementCommas, leaf: (n) => beforeBars.leaf(n), sixth: pineVersion >= 6 })
+      // ⛔ ENGINE 159 — a setting is what the member chose, on these lines as on the script's own (`applyMemberDefault`): the author's default was read
+      const parse = (toks, name) => {
+        const e = parseWholeExpression(toks)
+        if (name && e && e.type === 'call' && (e.name === 'input' || String(e.name).startsWith('input.'))) {
+          e.boundName = name
+          applyMemberDefault(e, name, null)
+        }
+        return e
+      }
+      beforeBars.read = linesBeforeBars({ stmts, parse, split: splitStatementCommas, leaf: (n) => beforeBars.leaf(n), sixth: pineVersion >= 6 })
     }
     beforeBars.leaf = leaf
     const lines = owner === null ? null : fnLines && fnLines.owner === owner ? fnLines.list : []

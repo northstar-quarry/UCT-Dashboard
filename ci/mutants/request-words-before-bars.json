@@ -1,0 +1,141 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "ENGINE 159: whose bars a request asks for, and which, where the script keeps it in a name or puts it together before its first bar. Each rule broken once must turn its rail red.",
+  "mutants": [
+    {
+      "id": "RW1",
+      "mutant": "a kept name every bar gives the same is not known",
+      "file": "app/src/components/chart/engine/ast/pineBeforeBars.js",
+      "from": "    if (goesOn(name)) return settledKept(name)\n",
+      "to": "    if (goesOn(name)) return NOT_KNOWN\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestWordsBeforeBars.test.js",
+      "expectRed": "from a number an"
+    },
+    {
+      "id": "RW2",
+      "mutant": "what the next bar gives is not asked",
+      "file": "app/src/components/chart/engine/ast/pineBeforeBars.js",
+      "from": "return bar(e0)[0] === a0 ? a0 : NOT_KNOWN",
+      "to": "return a0",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pineBeforeBars.test.js",
+      "expectRed": "not known"
+    },
+    {
+      "id": "RW4",
+      "mutant": "the lines below the place asked from are not run",
+      "file": "app/src/components/chart/engine/ast/pineBeforeBars.js",
+      "from": "for (const f of from === undefined ? all : all.slice(1)) {",
+      "to": "for (const f of (from === undefined ? all : all.slice(1)).filter((x) => x.at < here)) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pineBeforeBars.test.js",
+      "expectRed": "not known"
+    },
+    {
+      "id": "RW5",
+      "mutant": "a request written on a line reads no text the lines put together",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "const text = k > 1 || !was || was.type === 'string' ? null : textBeforeBars(was, scope)",
+      "to": "const text = null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestWordsBeforeBars.test.js",
+      "expectRed": "(`int sel`)"
+    },
+    {
+      "id": "RW6",
+      "mutant": "a kept symbol of the chart is not fixed",
+      "file": "app/src/components/chart/engine/ast/pineFixedVars.js",
+      "from": "t.kind === 'string' || isOfTheChart(t)))",
+      "to": "t.kind === 'string'))",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestWordsBeforeBars.test.js",
+      "expectRed": "asked for again, a week above"
+    },
+    {
+      "id": "RW7",
+      "mutant": "a value the chart's own request looks back over is not handed over",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "rec.error && !asHanded && rec.error.guard === 'runtime:function-global-state'",
+      "to": "false",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestWordsBeforeBars.test.js",
+      "expectRed": "kept from bar to bar by the script"
+    },
+    {
+      "id": "RW8",
+      "mutant": "any text may stand between the exchange and the ticker",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "      && parts[1].value === ':' && this.builtinNameThrough(parts[2])",
+      "to": "      && this.builtinNameThrough(parts[2])",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestWordsBeforeBars.test.js",
+      "expectRed": "not syminfo.prefix + \";\""
+    },
+    {
+      "id": "RW9",
+      "mutant": "the chart's symbol put together by hand is not known",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "    if (this.prefixedOwnTicker(node)) return 'syminfo.tickerid'\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestWordsBeforeBars.test.js",
+      "expectRed": "syminfo.prefix + \":\" + syminfo.ticker"
+    },
+    {
+      "id": "RW11",
+      "mutant": "a v1/v2 count stays with the lane that withholds it",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "          && !(this.pineVersion !== null && listingSeedIsUnpinned(this.pineVersion)) && isBar",
+      "to": "          && isBar",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/oldVersionCounters.test.js",
+      "expectRed": "a count"
+    },
+    {
+      "id": "RW12",
+      "mutant": "a value started over further down is handed on with its own past loose in it",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "if (isFinalOfMutable && !this.recurrenceSeeds.has(name) && this.stateBuilds.length === 1 && containsFree",
+      "to": "if (false && containsFree",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/oldVersionCounters.test.js",
+      "expectRed": "a count started over further down"
+    },
+    {
+      "id": "RW13",
+      "mutant": "a period picked from a long menu is lost on the way",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "const CLOCK_TF_REACH = Object.freeze({ hops: TF_READ_HOPS })",
+      "to": "const CLOCK_TF_REACH = Object.freeze({ hops: 4 })",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestWordsBeforeBars.test.js",
+      "expectRed": "a period"
+    },
+    {
+      "id": "RW14",
+      "mutant": "a symbol picked from a long menu is lost on the way",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "  ownSymbolNameOf(node, depth = 0) {\n    if (!node || depth > TF_READ_HOPS)",
+      "to": "  ownSymbolNameOf(node, depth = 0) {\n    if (!node || depth > 4)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestWordsBeforeBars.test.js",
+      "expectRed": "the chart"
+    },
+    {
+      "id": "RW15",
+      "mutant": "another symbol picked from a long menu is lost on the way",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "  otherSymbolOf(node, depth = 0) {\n    if (!node || depth > TF_READ_HOPS)",
+      "to": "  otherSymbolOf(node, depth = 0) {\n    if (!node || depth > 4)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestWordsBeforeBars.test.js",
+      "expectRed": "another"
+    },
+    {
+      "id": "RW16",
+      "mutant": "a setting is read as the author wrote it, not as the member chose",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "          applyMemberDefault(e, name, null)\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestWordsBeforeBars.test.js",
+      "expectRed": "a text"
+    },
+    {
+      "id": "RW17",
+      "mutant": "a number the member chose is not known by its name",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "          e.boundName = name\n          applyMemberDefault(e, name, null)",
+      "to": "          applyMemberDefault(e, name, null)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestWordsBeforeBars.test.js",
+      "expectRed": "a number"
+    }
+  ]
+}

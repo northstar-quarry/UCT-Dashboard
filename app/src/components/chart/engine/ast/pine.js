@@ -8150,6 +8150,9 @@ const TF_READ_HOPS = 16
  *  (`requestTimeframeReach`); every other reader of a timeframe (`time()`, `time_close()`, `timeframe.change`,
  *  the plot lane) keeps its own reach. */
 const REQUEST_TF_REACH = Object.freeze({ hops: TF_READ_HOPS, calls: true })
+/** ⭐ ENGINE 159 — how far `time(t)` and `timeframe.change(t)` follow a period: an `Auto` menu of six was refused as a period the engine has no
+ *  bars for. They answer from the clock alone, so nothing the plot lane keeps its four hops for is moved by it. */
+const CLOCK_TF_REACH = Object.freeze({ hops: TF_READ_HOPS })
 
 /* ─── ⭐⭐ ENGINE 56 (A3) — A PINE v1-v5 `bool` CAN BE `na` ──────────────────────────────────
  *
@@ -10955,6 +10958,13 @@ export class Resolver {
           + 'accumulator keeps that value, not a window over its past', bound.at || locate(tok))
         throw unsteppable
       }
+      // ⭐ ENGINE 159 — `bb = nz(bb[1]) + 1` and then `bb := up ? 1 : bb` (v1/v2): the past is read in the declaration, so nothing here holds what
+      // the total starts from. It was handed on with its own past loose in it, a formula the chart then threw on.
+      if (isFinalOfMutable && !this.recurrenceSeeds.has(name) && this.stateBuilds.length === 1 && containsFreeSelfSeries(body, this.table)) {
+        const loose = new PineRefusal('pine:state',
+          `${REFUSALS['pine:state']} — \`${name}\` reads its own past where it is declared and is given a new value further down`, bound.at || locate(tok))
+        throw loose
+      }
       if (isFinalOfMutable && this.recurrenceSeeds.has(name)
           && containsSelfSeries(body, this.table)) {
         // 🔴🔴 THE CONVERGENCE GATE — see `forgetsItsSeed`; a switched body is
@@ -11055,8 +11065,10 @@ export class Resolver {
         // started becomes a ROLLING WINDOW rather than a running total.
         const switchedState = !forgetsItsSeed(parts.update, this.table, PINE_STATE_WARMUP)
         // ⭐ C29 — `x = na(x[1]) ? S : x[1] + K`: a bar counter whose bar 0 IS `S`.
+        // ⛔ ENGINE 159 — in v1/v2 this lane withholds a value that turns on the first bar's past, so a counter came out empty on every bar, and said
+        // nothing. What that past holds is read on TradingView (capture W34-I4-S1: `na`) and the run lane counts from it: the counter is left to it.
         const selfCounter = !this.screen && switchedState && !forgetsOnReset(parts.update, this.table)
-          && isBarCounterUpdate(parts.update)
+          && !(this.pineVersion !== null && listingSeedIsUnpinned(this.pineVersion)) && isBarCounterUpdate(parts.update)
         if (switchedState && !forgetsOnReset(parts.update, this.table) && !selfCounter) {
           throw new PineRefusal('pine:state',
             REFUSALS['pine:state'] + ' — `' + name + '` builds on its own previous '
@@ -15892,7 +15904,7 @@ export class Resolver {
         + `has ${args.length}`)
     }
     const raw = args[0].value !== undefined ? args[0].value : args[0]
-    const lit = this.timeframeLiteralOf(raw)
+    const lit = this.timeframeLiteralOf(raw, 0, CLOCK_TF_REACH)
     const code = lit === null ? null : (PINE_TF_SPELLING[String(lit).trim().toUpperCase()] || null)
     if (isChange) {
       // ⭐⭐ ENGINE 135 — 2, 3, 4, 6 and 12 months: the month that begins the next block of the CALENDAR YEAR (`hist-check-48` /
@@ -15908,7 +15920,7 @@ export class Resolver {
       // ⭐⭐ ENGINE 139 — a number of minutes: the bar that begins the next bar of that length (`hist-check-57` c1 to c8: 5 to 1440
       // minutes on 15-minute, hourly and extended-hours bars); a length the chart's bars reach begins one on every bar
       // ⭐ ENGINE 148 — a missing timeframe is the chart's own (`hist-check-300` a3)
-      const own = this.ownTimeframeOf(raw) !== null || lit === '' || (lit === null && this.missingTextOf(raw))
+      const own = this.ownTimeframeOf(raw, 0, CLOCK_TF_REACH) !== null || lit === '' || (lit === null && this.missingTextOf(raw))
       const mins = own || lit === null ? null : minutesOfTf(lit)
       if (this.strict && (own || (mins !== null && mins < 1440))) {
         // (the first bar loaded has no bar before it: TradingView answers there whether the length began after the bar before would have)
@@ -17080,7 +17092,7 @@ export class Resolver {
    *  (`ticker.modify`, `ticker.heikinashi`, `ticker.new`, …), following a plain
    *  binding, or null. ⚠️ Depth-bounded; no branch is folded, nothing resolved. */
   tickerModifierIn(node, depth = 0) {
-    if (!node || depth > 4) return null
+    if (!node || depth > TF_READ_HOPS) return null
     if (node.type === 'call' && typeof node.name === 'string'
         && (node.name.startsWith('ticker.') || node.name === 'tickerid')) return node.name
     if (node.type === 'name') {
@@ -17163,7 +17175,7 @@ export class Resolver {
    *  the script wrote it. ⚠️ DEPTH-BOUNDED like `otherSymbolNameOf`, and for the
    *  same reason: a binding cycle in a member's paste must not become a hang. */
   tickerCallIn(node, depth = 0) {
-    if (!node || depth > 4) return null
+    if (!node || depth > TF_READ_HOPS) return null
     if (node.type === 'call' && TICKER_CALLS.has(node.name)) return node
     if (node.type === 'ternary') {
       const taken = this.constantBranchOf(node)
@@ -17328,7 +17340,7 @@ export class Resolver {
   /** ⭐ e97 U4 — the call (`ticker.new` / `tickerid` / `ticker.modify`) a symbol argument is built by, followed
    *  through plain bindings (never a ternary, which would cost resolve steps), or null. */
   adjustedTickerCallIn(node, depth = 0) {
-    if (!node || depth > 4) return null
+    if (!node || depth > TF_READ_HOPS) return null
     if (node.type === 'call' && (TICKER_CALLS.has(node.name) || node.name === 'ticker.modify')) {
       if (this.requestAdjustmentDecline(node)) return node
       const inner = node.name === 'ticker.modify' ? (node.args || []).find((a) => a && (a.name === 'tickerid' || !a.name)) : null
@@ -17374,7 +17386,7 @@ export class Resolver {
   }
 
   builtinNameThrough(node, depth = 0) {
-    if (!node || node.type !== 'name' || depth > 4) return null
+    if (!node || node.type !== 'name' || depth > TF_READ_HOPS) return null
     const bound = this.env && this.env.get(node.name)
     if (!bound) return node.name
     if (bound.kind !== 'expr' || !bound.node) return null
@@ -17398,7 +17410,7 @@ export class Resolver {
   /** ⭐⭐ (engine 152) — the symbol a Heikin-Ashi ticker is made of, this chart's own or another (`hist-check-447`: AAPL's, by day,
    *  week and month, on an RDDT chart), or null for any other node. */
   heikinAshiSymbolOf(node, depth = 0) {
-    if (!node || depth > 4) return null
+    if (!node || depth > TF_READ_HOPS) return null
     // (what it is made of is handed on by name: a helper's parameter is a name of the helper's)
     const through = this.throughSettledSymbol(node, (n) => {
       const of = this.heikinAshiSymbolOf(n, depth + 1)
@@ -17427,7 +17439,7 @@ export class Resolver {
    *  bar 0, `wicks` where `request_wicks = true`. ⛔ Another `source` than the four prices (`"hl"` is not one), anything else,
    *  another symbol, a style or a box this cannot fold: null. Read only where `runtimeRenkoOwnDaily` is set. */
   renkoOwnTickerOf(node, depth = 0) {
-    if (!node || depth > 4) return null
+    if (!node || depth > TF_READ_HOPS) return null
     const through = this.throughSettledSymbol(node, (n) => this.renkoOwnTickerOf(n, depth + 1))
     if (through) return through
     if (node.type === 'name') {
@@ -17478,7 +17490,7 @@ export class Resolver {
 
   /** ⭐⭐ ENGINE 159 — `ticker.linebreak(<this chart's symbol>, number_of_lines)` (v4 and older: `linebreak(sym, n)`), as `{ lines }`. */
   lineBreakOwnTickerOf(node, depth = 0) {
-    if (!node || depth > 4) return null
+    if (!node || depth > TF_READ_HOPS) return null
     const through = this.throughSettledSymbol(node, (n) => this.lineBreakOwnTickerOf(n, depth + 1))
     if (through) return through
     if (node.type === 'name') {
@@ -17501,7 +17513,7 @@ export class Resolver {
    *  anything else. `ticker.modify(syminfo.tickerid, session.extended)`, `ticker.new(syminfo.prefix, syminfo.ticker, …)` and v4's
    *  `tickerid(…)`, through a name, a helper and a setting that picks the session. ⛔ Nothing else modified (an adjustment is another series). */
   ownSessionOf(node, depth = 0) {
-    if (!node || depth > 4) return null
+    if (!node || depth > TF_READ_HOPS) return null
     const through = this.throughSettledSymbol(node, (n) => this.ownSessionOf(n, depth + 1))
     if (through) return through
     if (node.type === 'ternary') return this.ownSessionOf(this.constantBranchOf(node), depth + 1)
@@ -17548,8 +17560,20 @@ export class Resolver {
     return bound && bound.kind === 'param' ? this.throughBinding(bound, (b) => fn(b.node)) : null
   }
 
+  /** ⭐ ENGINE 159 — `syminfo.prefix + ":" + syminfo.ticker`, the chart's own symbol put together by hand: what `ticker.new(syminfo.prefix,
+   *  syminfo.ticker)` names, read as that is. ⛔ Those two of Pine's own and a colon, nothing else. */
+  prefixedOwnTicker(node) {
+    const parts = []
+    const flat = (n, depth) => {
+      if (n && n.type === 'binary' && n.op === '+' && depth < 4) { flat(n.left, depth + 1); flat(n.right, depth + 1) } else parts.push(n)
+    }
+    flat(node, 0)
+    return parts.length === 3 && this.builtinNameThrough(parts[0]) === 'syminfo.prefix' && !!parts[1] && parts[1].type === 'string'
+      && parts[1].value === ':' && this.builtinNameThrough(parts[2]) === 'syminfo.ticker'
+  }
+
   ownSymbolNameOf(node, depth = 0) {
-    if (!node || depth > 4) return null
+    if (!node || depth > TF_READ_HOPS) return null
     const through = this.throughSettledSymbol(node, (n) => this.ownSymbolNameOf(n, depth + 1))
     if (through) return through
     // ⭐ A CONSTANT-CONDITION TERNARY PICKS ITS BRANCH — the idiom `ownTimeframeOf`
@@ -17574,6 +17598,7 @@ export class Resolver {
     if (node.type === 'string' && String(node.value).trim() === '') return 'syminfo.tickerid'
     const symDefault = this.symbolInputDefaultOf(node)
     if (symDefault && symDefault.type === 'string' && String(symDefault.value).trim() === '') return 'syminfo.tickerid'
+    if (this.prefixedOwnTicker(node)) return 'syminfo.tickerid'
     if (node.type === 'name') {
       // ⛔⛔ THE BINDING IS CONSULTED FIRST, AND THE ORDER IS THE WHOLE GUARD.
       // `syminfo.tickerid` is NAMESPACED and cannot be shadowed, but the v2/v3
@@ -17625,7 +17650,7 @@ export class Resolver {
    *  question translation cannot answer, because our store's exchange for a
    *  ticker is a fact about the store (`engine/otherSymbols.js`). */
   otherSymbolOf(node, depth = 0) {
-    if (!node || depth > 4) return null
+    if (!node || depth > TF_READ_HOPS) return null
     const through = this.throughSettledSymbol(node, (n) => this.otherSymbolOf(n, depth + 1))
     if (through) return through
     // ⭐ THE SAME TWO SHAPES, ON THE OTHER SIDE OF THE QUESTION.
@@ -17924,7 +17949,7 @@ export class Resolver {
    *  `otherSymbolOf` follows (a name's binding, a constant ternary branch, an
    *  `input.symbol` / `input.string` default, `ticker.new(prefix, sym)`), or null. */
   rawSymbolSpellingOf(node, depth = 0) {
-    if (!node || depth > 4) return null
+    if (!node || depth > TF_READ_HOPS) return null
     if (node.value && typeof node.value === 'object' && node.value.type && node.name !== undefined && !node.type) {
       return this.rawSymbolSpellingOf(node.value, depth + 1)
     }
@@ -19376,8 +19401,8 @@ export class Resolver {
         const argNode = args[0] && (args[0].value !== undefined ? args[0].value : args[0])
         // ⭐⭐ C36 — the chart's OWN timeframe, asked FIRST for the reason
         // `ownTimeframeOf` states (a rebound `period` is not the chart's).
-        const rawTf = this.timeframeLiteralOf(argNode)
-        if (this.ownTimeframeOf(argNode) !== null || rawTf === '') return this.chartMinutesOf(null, pineName, tok)
+        const rawTf = this.timeframeLiteralOf(argNode, 0, CLOCK_TF_REACH)
+        if (this.ownTimeframeOf(argNode, 0, CLOCK_TF_REACH) !== null || rawTf === '') return this.chartMinutesOf(null, pineName, tok)
         const tfCode = rawTf === null ? null : PINE_TF_SPELLING[String(rawTf).trim().toUpperCase()]
         const mins = rawTf === null ? null : minutesOfTf(rawTf)
         if (mins !== null && mins < 1440) return this.chartMinutesOf(mins, pineName, tok)
