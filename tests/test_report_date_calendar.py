@@ -60,6 +60,36 @@ def test_without_a_pick_the_week_is_the_vendors_as_before(week):
     assert week("2027-02-01", FH, FMP, {}) == {"AAPL": ("2027-02-04", "tbd", True), "SNY": ("2027-02-04", "tbd", True)}
 
 
+def test_of_two_confirmed_days_the_calendar_shows_the_one_picked_for_the_whole_site(week, monkeypatch, tmp_path):
+    """WFRD, 2026-12-26: Feb 3 on EarningsWhispers' list, which the Calendar asks first; Feb 2 after the close confirmed at Yahoo."""
+    monkeypatch.setenv("CALENDAR_TBD_RESOLVER", "1")
+    listed = {}
+    monkeypatch.setattr(S, "_confirmed_day", lambda ds: listed.get(ds, {})); monkeypatch.setattr(S, "_yahoo", {}.get)
+    monkeypatch.setattr(S, "_company", lambda s: {}); monkeypatch.setattr(S, "_press", lambda s, today: {})
+    monkeypatch.setattr(S, "_persist_health", lambda: None)
+    rows = [fh("WFRD", "2027-02-02", "")], [fmp("WFRD", "2027-02-02")]
+    row = {"date": "2027-02-02", "session": "amc", "over": "2027-02-03"}
+    def shown(day, src="earningswhispers"):
+        listed.clear(); listed[day] = {"WFRD": ("bmo", src)}
+        monkeypatch.setattr(R, "_picked", lambda: {"WFRD": row})
+        return week("2027-02-01", *rows, {})["WFRD"]
+    assert shown("2027-02-03") == ("2027-02-02", "amc", False)
+    assert shown("2027-02-04") == ("2027-02-04", "bmo", False)               # a day it names since is news
+    assert shown("2027-02-03", "nasdaq") == ("2027-02-03", "bmo", False)     # the exchange's own list was not the one passed over
+
+
+@pytest.mark.parametrize("sec_answers", [True, False])
+def test_a_foreign_companys_unannounced_report_is_there_whether_or_not_the_sec_answered_in_time(week, monkeypatch, sec_answers):
+    """STNE and ZGN, 2026-12-26: in one build of a far week and gone from the next."""
+    monkeypatch.setenv("CALENDAR_TBD_RESOLVER", "1")
+    monkeypatch.setattr(S, "_confirmed_day", lambda ds: {}); monkeypatch.setattr(S, "_yahoo", lambda s: None)
+    monkeypatch.setattr(S, "_company", lambda s: {"filings": [], "no_10q": True, "foreign": s != "PEO"} if sec_answers else None)
+    monkeypatch.setattr(S, "_press", lambda s, today: {}); monkeypatch.setattr(S, "_persist_health", lambda: None)
+    got = week("2027-03-08", [], [fmp("STNE", "2027-03-08"), fmp("PEO", "2027-03-09")], {"STNE": "2027-03-08", "PEO": "2027-03-09"})
+    assert got["STNE"] == ("2027-03-08", "tbd", True)
+    assert ("PEO" in got) is not sec_answers            # a fund is still removed
+
+
 def test_the_last_step_keeps_a_guess_on_the_picked_day_and_takes_a_confirmed_one_to_the_companys(week, monkeypatch):
     said = {"XERS": {"date": "2027-03-04", "session": "bmo", "confirmed": False}, "KIM": {"date": "2027-03-04", "session": "bmo", "confirmed": True}}
     monkeypatch.setenv("CALENDAR_TBD_RESOLVER", "1")

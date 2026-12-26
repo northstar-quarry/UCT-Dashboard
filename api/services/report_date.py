@@ -20,6 +20,10 @@ is built from it (`shown`; a stored answer is given its date as it is served, `d
 (`picked`), the earnings record and what is built from it (`recorded`), and the Calendar's later weeks (`place`). Each keeps
 its own vendor's date only where the file has none. The Calendar goes on asking `earnings_session_resolver` what companies
 have confirmed, and hears of an announcement within the hour; the rest of the site has it the next morning.
+
+The first night, 2026-12-26: 49 of 50 stocks on one day in all five places (30 before), Calendar and Screener together on
+2,095 of 2,105. What was left: a guess weeks from the pick stood beside it (`same`), a record with no date on its next
+report named the one after (`recorded`), and two "confirmed" days for one report (`overruled`).
 """
 from __future__ import annotations
 
@@ -41,6 +45,8 @@ KEEP_S = 10 * 86400
 YEAR = 364          # days: 52 weeks, so the same weekday
 _NEAR = 21          # two dates this many days apart can be the same report
 _QUARTER = 45       # further apart than this, they are two quarters' reports
+_APART = 60         # `same` is not asked past this: the reports of a year stand 90 days apart
+_SOONEST = 10       # days from a quarter's end to the first reports on it
 _GIVE_UP = 3        # days EarningsWhispers failed to answer
 _STALE_DAYS = 4     # a file older than this is not asked (`earnings_dates._STALE_DAYS`)
 
@@ -135,7 +141,8 @@ def settle(rows: dict, today: str) -> dict:
     did = {"yahoo": 0, "announced": 0, "moved": 0, "added": 0}
     try:
         yahoo = {t: p for t, p in _yahoo_said().items() if str(p["date"])[:10] >= today}
-        said = {**_announced(today), **{t: (p["date"][:10], p.get("session")) for t, p in yahoo.items() if p.get("confirmed") is True}}
+        listed = _announced(today)
+        said = {**listed, **{t: (p["date"][:10], p.get("session")) for t, p in yahoo.items() if p.get("confirmed") is True}}
         did.update(yahoo=len(yahoo), announced=len(said))
         for sym in {**yahoo, **said}:
             row, session = rows.get(sym), None
@@ -148,6 +155,8 @@ def settle(rows: dict, today: str) -> dict:
             if at != fmp:
                 did["moved" if row else "added"] += 1
             rows[sym] = {**(row or {}), "date": at, "session": session or (row or {}).get("session") or "tbd"}
+            if sym in listed and listed[sym][0] != at:
+                rows[sym]["over"] = listed[sym][0]
     except Exception as e:  # noqa: BLE001 - the night's calendar is worth more than its second opinion
         _log.warning("[report-date] not settled: %s: %s", type(e).__name__, e)
     return did
@@ -182,6 +191,13 @@ def shown(sym: str, own: str | None) -> str | None:
     return picked(sym) or own
 
 
+def overruled(sym: str, day: str) -> tuple | None:
+    """(day, session) of the pick, when EarningsWhispers' confirmed `day` is the one it was preferred to: the Calendar asks
+    that list first (WFRD: Feb 3 there, Feb 2 after the close confirmed at Yahoo). A day the list names since is news: None."""
+    at, row = picked(sym), _picked().get((sym or "").strip().upper())
+    return (at, row.get("session") or "tbd") if at and row.get("over") == day else None
+
+
 def dated(sym: str, payload):
     """A STORED payload as it is served: its `next_earnings` is of the day it was built. A copy when it changes."""
     if not isinstance(payload, dict) or "next_earnings" not in payload:
@@ -193,21 +209,54 @@ def dated(sym: str, payload):
 def recorded(sym: str, record):
     """An earnings record (`earnings_intel`) as it is served: its next report on the picked day, in the summary and on the
     estimate it belongs to. Read 2026-12-25: 343 of 1,081 stood on another day, most of them a day early. A record with no
-    date keeps none (the company is gone), one whose day has passed is waiting for its result, and one a quarter away
-    speaks of another report. A copy when it changes."""
+    date keeps none (the company is gone), and one whose day has passed is waiting for its result. One a quarter EARLY speaks
+    of a report the pick does not know, and stays; one a quarter LATE has skipped the picked one (`_sooner`). A copy when it
+    changes."""
     old = str(record.get("next_report_date") or "")[:10] if isinstance(record, dict) else ""
     at = picked(sym) if old >= _today() else None
-    if not at or at == old or abs((_day(at) or 0) - (_day(old) or 0)) > _QUARTER:
+    late = (_day(old) or 0) - (_day(at) or 0) if at else 0
+    if not at or at == old or late < -_QUARTER:
         return record
+    if late > _QUARTER:
+        return _sooner(record, at)
     return {**record, "next_report_date": at, "summary": {**(record.get("summary") or {}), "next_report_date": at},
             "estimates": [{**e, "report_date": at} if str(e.get("report_date") or "")[:10] == old else e
                           for e in record.get("estimates") or ()]}
+
+
+def _sooner(record: dict, at: str) -> dict:
+    """A record whose next report has no date names the one after it: EPAC, 2026-12-26, reports November's quarter on Jan 5
+    and read "FY2027 Q2, Mar 23". The picked day goes on the last quarter that had ended by then and has neither a result nor
+    a day, and the summary speaks of that one. With no such estimate the day stands alone: the later report's label and
+    estimates are not this one's. 11 of the 1,589 stocks with a report in the next four weeks."""
+    ended = [e for e in record.get("estimates") or () if not e.get("reported") and not e.get("report_date")
+             and 0 < (_day(e.get("period_end")) or 0) <= _day(at) - _SOONEST]
+    own = max(ended, key=lambda e: e["period_end"], default=None)
+    said = own or {}
+    return {**record, "next_report_date": at,
+            "summary": {**(record.get("summary") or {}), "next_report_date": at, "next_report_label": said.get("label"),
+                        "next_eps_estimate": said.get("eps_estimate"), "next_revenue_estimate": said.get("revenue_estimate")},
+            "estimates": [{**e, "report_date": at} if e is own else e for e in record.get("estimates") or ()]}
 
 
 def near(a: str, b: str) -> bool:
     """The two days can be the same report, not two quarters'."""
     x, y = _day(a), _day(b)
     return x is not None and y is not None and abs(x - y) <= _NEAR
+
+
+def same(sym: str, ds: str, at: str) -> bool:
+    """A vendor's day `ds` and the picked `at` are one report. A small company's annual report comes in March and a vendor
+    guesses February (BALY: Feb 15 and Mar 15, FRMI: Feb 11 and Mar 29), so past `_NEAR` its own habit says: the pick stands on
+    one of its days, and no other of them is nearer to `ds`. Six weeks can also be the next quarter (FRMI: Mar 30, May 14)."""
+    if near(ds, at):
+        return True
+    x, y = _day(ds), _day(at)
+    if x is None or y is None or abs(x - y) > _APART:
+        return False
+    due = [d + YEAR for d in map(_day, _past(sym)) if d is not None]
+    own = min(due, key=lambda d: abs(d - y), default=None)
+    return own is not None and abs(own - y) <= _NEAR and all(abs(own - x) <= abs(d - x) for d in due)
 
 
 def place(rows: list | None, first: str, last: str, today: str, add: bool = False) -> list | None:
@@ -224,7 +273,7 @@ def place(rows: list | None, first: str, last: str, today: str, add: bool = Fals
         sym, ds = str(r.get("symbol") or "").strip().upper(), str(r.get("date") or "")[:10]
         at = picked(sym, today)
         if at and at != ds and ds > today and r.get("epsActual") is None and r.get("revenueActual") is None \
-                and near(ds, at):
+                and same(sym, ds, at):
             if not first <= at <= last or (sym, at) in seen:
                 continue
             r, ds = {**r, "date": at, UNSURE: True}, at

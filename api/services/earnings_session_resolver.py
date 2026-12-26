@@ -38,7 +38,13 @@ when it reports, and it is not this week.
 UNCONFIRMED (no company confirmation anywhere):
 * A company that files no 10-Q (a foreign issuer reporting twice a year, a
   closed-end fund) is removed: an unannounced quarterly date for it is a guess
-  with no basis (HKD and the fund PEO on 2026-10-12).
+  with no basis (HKD and the fund PEO on 2026-10-12). Except a FOREIGN one more
+  than a week ahead, on the day the whole site shows for it (`report_date`):
+  it stays, marked an estimate (owner, 2026-12-26). It was removed only when the
+  SEC read finished inside the budget, so ZGN, STNE, TEO, SID and others came and
+  went between two builds of a far week. Inside the last week the old rule
+  stands: whoever is really reporting has said so by then, and the two public
+  cards (Sunday Scans, the weekly poster) are drawn from that week.
 * If Yahoo answers and has NO date for it, the row is removed: only the one
   projecting provider says "this week" (ALOY, which FMP had just moved from
   Nov 18 to Oct 14). A Yahoo FAILURE is not that answer and removes nothing.
@@ -97,6 +103,8 @@ _NASDAQ_HEADERS = {
 }
 _NASDAQ_TIME = {"time-pre-market": "bmo", "time-after-hours": "amc"}
 _LOOKAHEAD_DAYS = 21      # how far past the week a confirmation is looked for
+_GUESS_DAYS = 8           # a foreign company's unannounced date is shown from this many days ahead
+_FOREIGN_FORMS = {"20-F", "40-F", "6-K"}
 
 _OK_TTL = {"nasdaq": 3 * 3600, "ew": 3 * 3600, "sec": 24 * 3600, "yahoo": 6 * 3600,
            "press": 3 * 3600}
@@ -199,7 +207,8 @@ def quality(days: dict, source: str = "") -> dict:
     degraded card (Sunday Scans, the event-calendar poster).
 
     `tbd`          rows whose time is genuinely unknown (during-market rows
-                   carry a known time and are counted separately)
+                   carry a known time and are counted separately, and a report
+                   the company has not announced has no time to know)
     `unconfirmed`  rows still on an unconfirmed (`date_est`) date
     `degraded`     the build is missing a primary provider, a resolver source
                    failed outright, or more than 3 times are unknown. Nasdaq
@@ -217,7 +226,7 @@ def quality(days: dict, source: str = "") -> dict:
                 if b == "tbd":
                     if e.get("session_note"):
                         dmh += 1
-                    else:
+                    elif not e.get("unannounced"):
                         tbd += 1
     failed = last_run_failures()
     reasons = []
@@ -470,7 +479,7 @@ def filing_session(accepted: str, filing_date: str) -> str | None:
 
 
 def _company(sym: str) -> dict | None:
-    """{"filings": [(filingDate, session)] newest first, "foreign": bool} or None."""
+    """{"filings": [(filingDate, session)] newest first, "no_10q": bool, "foreign": bool} or None."""
     cik = _cik_for(sym)
     if not cik:
         return None
@@ -487,7 +496,7 @@ def _company(sym: str) -> dict | None:
                     out.append((fd, s))
         out.sort(reverse=True)
         forms = set(recent.get("form") or [])
-        return {"filings": out, "no_10q": bool(forms) and "10-Q" not in forms}
+        return {"filings": out, "no_10q": bool(forms) and "10-Q" not in forms, "foreign": bool(forms & _FOREIGN_FORMS)}
     return _cached("sec", cik, fetch)
 
 
@@ -523,8 +532,8 @@ def _bucket(session: str) -> str:
 def decide(ds: str, week: set[str], is_future: bool, nasdaq: tuple[str, str] | None,
            yahoo: dict | None, filings: list | None, in_tbd: bool,
            press: tuple[str, str] | None = None, no_10q: bool = False,
-           today_str: str = "", release_history: str | None = None):
-    """What to do with one unconfirmed row. Returns one of
+           today_str: str = "", release_history: str | None = None, unannounced: bool = False):
+    """What to do with one unconfirmed row (`unannounced`: a foreign company's, to be shown as the estimate it is). Returns one of
     ("place", date, session, source, confirmed) — put it on `date` in `session`
     ("drop", reason)                            — not this week
     None                                        — leave it exactly as it is."""
@@ -540,8 +549,10 @@ def decide(ds: str, week: set[str], is_future: bool, nasdaq: tuple[str, str] | N
             if conf[0] in week:
                 return ("place", conf[0], conf[1], conf[2], True)
             return ("drop", f"confirmed {conf[0]} ({conf[2]})")
-        if no_10q:
+        if no_10q and not unannounced:
             return ("drop", "unconfirmed date for a company that files no 10-Q")
+        if unannounced:
+            yahoo = yahoo if (yahoo or {}).get("date") == ds else None      # the site's day stands; Yahoo may know its time
         if isinstance(yahoo, dict) and not yahoo.get("date"):
             return ("drop", "unconfirmed; no source but the projecting provider has a date")
         y_date = (yahoo or {}).get("date") or ""
@@ -657,6 +668,16 @@ def _guess(sym: str, ds: str, said: dict | None, today_str: str) -> dict | None:
     return {**said, "date": at} if at and report_date.near(at, ds) else said
 
 
+def _unannounced(sym: str, ds: str, co: dict, today_str: str) -> bool:
+    """A foreign company's report nobody has confirmed, on the day the stock's own page shows, more than a week ahead."""
+    if not (co.get("no_10q") and co.get("foreign")):
+        return False
+    if (date.fromisoformat(ds) - date.fromisoformat(today_str)).days < _GUESS_DAYS:
+        return False
+    from api.services import report_date
+    return report_date.picked(sym, today_str) == ds
+
+
 def _resolve(days: dict, today_str: str | None, budget_s: float) -> Counter:
     stats = Counter()
     try:
@@ -685,6 +706,11 @@ def _resolve(days: dict, today_str: str | None, budget_s: float) -> Counter:
                                           6, "tbd-nq").items()):
                 for sym, (sess, src) in (m or {}).items():
                     nasdaq.setdefault(sym, (ds, sess, src))   # earliest confirmed date wins
+            from api.services import report_date
+            for sym, (ds, _, src) in list(nasdaq.items()):    # two confirmed days for one report: the whole site's
+                at = report_date.overruled(sym, ds) if src == "earningswhispers" else None
+                if at:
+                    nasdaq[sym] = (*at, "yahoo")
         # 2. Yahoo and SEC, in parallel, for whatever is still open.
         need_y = [s for s in future_syms if s not in nasdaq]
         yahoo = _run_pool(_yahoo, need_y, deadline, 4, "tbd-yf")
@@ -702,9 +728,13 @@ def _resolve(days: dict, today_str: str | None, budget_s: float) -> Counter:
             sym = e["sym"]
             co = company.get(sym) or {}
             pr = press.get(sym) or {}
+            guess = _unannounced(sym, ds, co, today_str)
             act = decide(ds, week, ds >= today_str, nasdaq.get(sym), _guess(sym, ds, yahoo.get(sym), today_str),
                          co.get("filings"), b == "tbd", pr.get("announced"),
-                         bool(co.get("no_10q")), today_str, pr.get("history"))
+                         bool(co.get("no_10q")), today_str, pr.get("history"), guess)
+            if guess and (act is None or (act[0] == "place" and not act[4])):
+                e["unannounced"] = True
+                stats["unannounced"] += 1
             if act is None:
                 if b == "tbd":
                     stats["left_tbd"] += 1

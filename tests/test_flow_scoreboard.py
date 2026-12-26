@@ -60,6 +60,10 @@ def test_clean_grade_strips_rocket_emoji():
     assert clean_grade("A+ 🚀") == "A+"
 
 
+def test_the_top_tens_b_plus_counts_as_a_b():
+    assert clean_grade("B+") == "B" and clean_grade("A+") == "A+"
+
+
 def test_clean_grade_attached_emoji():
     assert clean_grade("A+🚀") == "A+"
 
