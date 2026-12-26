@@ -3048,6 +3048,14 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     trace["js"]["mended_bar_color"] = True
                     source = answer["source"] = mended
                     problem, scale = again
+                # ⭐⭐ (2026-12-22) a first build that only draws reads its named numbers in the legend, with no call
+                # (`door_legend_reading`); kept only when the program passes the same check with the declaration added
+                if problem is None and prior is None and not declined:
+                    from api.services import door_legend_reading as _legend
+                    read = _legend.mend(source, message)
+                    if read and program_check(read)[0] is None:
+                        trace["js"][_legend.FLAG] = True
+                        source = answer["source"] = read
                 if blank_on_probe(problem, source):
                     # the chart's OWN bars decide (`verified`, below): blank there too, the program is sent back once and, if
                     # no better one comes, ships saying so; where that run cannot be made, the reply says it is untested

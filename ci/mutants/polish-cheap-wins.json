@@ -1,0 +1,168 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22, shortfall themes: the cheap wins) a first build that only draws reads its named values in the legend (door_legend_reading); two sentences of the writer's contract; the two offers about the look in a trader's words.",
+ "mutants": [
+  {
+   "id": "PC-1",
+   "mutant": "a build that draws a table has its numbers put in the legend as well (rule 29)",
+   "file": "api/services/door_legend_reading.py",
+   "from": "        if block is None or _TABLE_CALL.search(source):\n",
+   "to": "        if block is None:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_CONTROL_every_other_program_is_returned_as_it_was"
+  },
+  {
+   "id": "PC-2",
+   "mutant": "the writer's own choice of which value reads in the legend is overridden",
+   "file": "api/services/door_legend_reading.py",
+   "from": "            if kind is None or kind.group(1) not in _QUIET_TYPES or _LEGEND_KEY.search(spec):\n",
+   "to": "            if kind is None or kind.group(1) not in _QUIET_TYPES:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_CONTROL_every_other_program_is_returned_as_it_was"
+  },
+  {
+   "id": "PC-3",
+   "mutant": "a build with a line or a marker is mended too",
+   "file": "api/services/door_legend_reading.py",
+   "from": "            if kind is None or kind.group(1) not in _QUIET_TYPES or _LEGEND_KEY.search(spec):\n",
+   "to": "            if kind is None or _LEGEND_KEY.search(spec):\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_CONTROL_every_other_program_is_returned_as_it_was"
+  },
+  {
+   "id": "PC-4",
+   "mutant": "the stand-in output a draw-only program declares is read in the legend",
+   "file": "api/services/door_legend_reading.py",
+   "from": "                if _stand_in(source, m.group(2)):\n                    return []\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_CONTROL_every_other_program_is_returned_as_it_was"
+  },
+  {
+   "id": "PC-5",
+   "mutant": "the declaration is never added",
+   "file": "api/services/door_legend_reading.py",
+   "from": "    return source[:block[0]] + _ENTRY.sub(declared, body) + source[block[1]:]\n",
+   "to": "    return None\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_THE_CASE_each_named_value_of_a_draw_only_build_is_declared_for_the_legend"
+  },
+  {
+   "id": "PC-6",
+   "mutant": "the kill switch is not read",
+   "file": "api/services/door_legend_reading.py",
+   "from": "        if not on() or not isinstance(source, str) or _LEGEND_WORD.search(str(message or \"\")):\n",
+   "to": "        if not isinstance(source, str) or _LEGEND_WORD.search(str(message or \"\")):\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_CONTROL_the_kill_switch_turns_it_off"
+  },
+  {
+   "id": "PC-7",
+   "mutant": "a follow-up edit is mended like a first build",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                if problem is None and prior is None and not declined:\n                    from api.services import door_legend_reading as _legend\n",
+   "to": "                if problem is None and not declined:\n                    from api.services import door_legend_reading as _legend\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_CONTROL_THE_TURN_a_follow_up_keeps_what_the_writer_sent"
+  },
+  {
+   "id": "PC-8",
+   "mutant": "the turn never mends a first build",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                    read = _legend.mend(source, message)\n",
+   "to": "                    read = None\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_THE_TURN_a_first_build_ships_with_its_readings_on_one_call"
+  },
+  {
+   "id": "PC-9",
+   "mutant": "the route tag is not one the telemetry stores",
+   "file": "api/services/definition_conversation.py",
+   "from": "    \"mended_legend_reading\",\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_the_route_tag_is_one_the_telemetry_stores"
+  },
+  {
+   "id": "PC-10",
+   "mutant": "crowded marks are offered to the member in the check's own words",
+   "file": "api/services/door_finding_words.py",
+   "from": "    \"marks-crowded\": marks_crowded,\n",
+   "to": "    \"marks-crowded\": lambda f: f.sentence,\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_THE_CASE_crowded_marks_are_offered_in_a_traders_words_with_every_number"
+  },
+  {
+   "id": "PC-11",
+   "mutant": "a level off screen is said in the check's own words",
+   "file": "api/services/door_finding_words.py",
+   "from": "    \"level-off-view\": level_off_view,\n",
+   "to": "    \"level-off-view\": lambda f: f.sentence,\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_THE_CASE_a_level_off_screen_is_said_plainly_and_the_chart_setting_says_what_it_does"
+  },
+  {
+   "id": "PC-12",
+   "mutant": "the composite sentence is gone from the writer's contract",
+   "file": "api/data/script_lane_contract.md",
+   "from": "  A composite across symbols averages those with a value on that bar: one `null` never blanks it.\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_the_composite_sentence_sits_with_the_read_of_another_symbol"
+  },
+  {
+   "id": "PC-13",
+   "mutant": "a light colour is a strong hue at low opacity again",
+   "file": "api/data/script_lane_contract.md",
+   "from": "is a pale hue (`#93c5fd` light blue), `55` in fills: a strong hue at low opacity draws a dark wash.",
+   "to": "must still be SEEN on a dark chart: `33` (20%) for light.",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_the_light_colour_sentence_replaced_the_low_opacity_advice"
+  },
+  {
+   "id": "PC-21",
+   "mutant": "a reading the program blanks outside the session is added and reads empty on after-hours bars",
+   "file": "api/services/door_legend_reading.py",
+   "from": "(_blank_somewhere(source, named) or ",
+   "to": "(",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_legend_reading_rework.py",
+   "expectRed": "test_a_reading_the_program_can_blank_on_a_late_bar_is_not_added"
+  },
+  {
+   "id": "PC-22",
+   "mutant": "a coded key labelled as itself is added and the settings panel names it Line, Line 2",
+   "file": "api/services/door_legend_reading.py",
+   "from": " or _machine_named(entries, named)",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_legend_reading_rework.py",
+   "expectRed": "test_a_coded_key_labelled_as_itself_is_not_added_the_chart_would_name_it_line"
+  },
+  {
+   "id": "PC-23",
+   "mutant": "a reading named as another output is added and listed twice",
+   "file": "api/services/door_legend_reading.py",
+   "from": " or _named_twice(entries, named)",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_legend_reading_rework.py",
+   "expectRed": "test_a_reading_named_as_another_output_is_not_added"
+  },
+  {
+   "id": "PC-24",
+   "mutant": "a return that only waits for its data counts as a blank, so no reading is ever added",
+   "file": "api/services/door_legend_reading.py",
+   "from": "if cond is None or not all(_WARM_UP.match(t) for t in _terms(cond)):",
+   "to": "if True:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_legend_reading_rework.py",
+   "expectRed": "test_CONTROL_a_return_that_only_waits_for_its_data_keeps_the_reading"
+  },
+  {
+   "id": "PC-25",
+   "mutant": "the off-screen level loses the words the door's line rule knows it by, so it is said as an offer with the check's range",
+   "file": "api/services/door_finding_words.py",
+   "from": "({m.group(4)} to {m.group(5)}), so it \"\n            f\"is off the chart: zoom out, or {SCALE_SETTING_SAID}\")",
+   "to": "({m.group(4)} to {m.group(5)}), so you \"\n            f\"will not see it yet: zoom out, or {SCALE_SETTING_SAID}\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_THE_DOOR_LINE_the_level_off_screen_is_still_a_finding_said_without_the_checks_range"
+  }
+ ]
+}
