@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Conversations from './Conversations'
 import { replyDraft, resetDrafts } from './reportDraft'
+import { REPORTS_URL, clearOutbox, deliver } from './reportOutbox'
 import { pointer, restorePointer, supportServer } from './testing/supportServer'
 
 const T1 = () => ({
@@ -589,5 +590,89 @@ describe('a closed conversation', () => {
     render(<Harness />)
     await openThread()
     expect(screen.queryByRole('group', { name: 'Rate this conversation' })).toBeNull()
+  })
+})
+
+describe('the report’s recording (2026-12-26)', () => {
+  const CLIP = () => ({ id: 'v1', url: '/api/auth/tickets/t1/recordings/one.webm', bytes: 204800, seconds: 7, mime: 'video/webm', amounts_hidden: true, message_id: 'm1' })
+  const chip = () => document.querySelector('[data-recording-chip]')
+
+  it('sits under the report’s first message, and plays in place over the panel', async () => {
+    supportServer({ tickets: LIST(), threads: { t1: THREAD1() }, recordings: { t1: CLIP() } })
+    render(<Harness />)
+    await openThread()
+    await waitFor(() => expect(chip()).not.toBeNull())
+    expect(chip().getAttribute('aria-label')).toBe('Watch the recording, 0:07, amounts hidden')
+    const first = screen.getByRole('list', { name: 'Messages' }).querySelector('li')
+    expect(first.contains(chip())).toBe(true)
+    expect(document.querySelectorAll('[data-recording-chip]')).toHaveLength(1)
+    fireEvent.click(chip())
+    const player = screen.getByRole('dialog', { name: 'Your recording' })
+    expect(player.querySelector('video').getAttribute('src')).toBe('/api/auth/tickets/t1/recordings/one.webm')
+  })
+
+  it('a report without one shows none, and the conversation reads as it always did', async () => {
+    const s = supportServer({ tickets: LIST(), threads: { t1: THREAD1() } })
+    render(<Harness />)
+    await openThread()
+    await waitFor(() => expect(s.calls.some((c) => c.url === '/api/auth/tickets/t1/recording')).toBe(true))
+    expect(chip()).toBeNull()
+    expect(screen.getByText('Try it now.')).toBeTruthy()
+  })
+
+  it('a recording that cannot be asked for never fails the conversation', async () => {
+    const s = supportServer({ tickets: LIST(), threads: { t1: THREAD1() } })
+    s.fail['GET /api/auth/tickets/t1/recording'] = { status: 500 }
+    render(<Harness />)
+    await openThread()
+    expect(screen.getByText('Try it now.')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(chip()).toBeNull()
+  })
+
+  it('⛔ an address that is not the server’s own route for the file is not shown', async () => {
+    supportServer({ tickets: LIST(), threads: { t1: THREAD1() }, recordings: { t1: { ...CLIP(), url: 'https://elsewhere.example/one.webm' } } })
+    render(<Harness />)
+    await openThread()
+    await screen.findByText('Try it now.')
+    expect(chip()).toBeNull()
+    expect(document.querySelector('video')).toBeNull()
+  })
+
+  it('⛔ one conversation’s recording is never shown in another', async () => {
+    const T2 = { ticket: { ...T1(), id: 't2', public_no: 1043, subject: 'Billing question' }, messages: [{ id: 'n1', sender_role: 'member', message: 'A question.', created_at: '2026-12-25 09:00:00' }] }
+    supportServer({ tickets: LIST(), threads: { t1: THREAD1(), t2: T2 }, recordings: { t1: CLIP() } })
+    render(<Harness />)
+    await openThread('t1')
+    await waitFor(() => expect(chip()).not.toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'Back to your reports' }))
+    await openThread('t2')
+    await screen.findByText('A question.')
+    expect(chip()).toBeNull()
+  })
+
+  it('one that is still on its way when the conversation opens shows the moment it has arrived', async () => {
+    const s = supportServer({ tickets: LIST(), threads: { t1: THREAD1() } })
+    const threadFetch = globalThis.fetch
+    // the report's words answer as the report t1; its recording goes by XMLHttpRequest, answered by hand
+    const xhrs = []
+    globalThis.XMLHttpRequest = class { constructor() { this.upload = {}; xhrs.push(this) } open() {} send() {} abort() {} }
+    globalThis.fetch = vi.fn(async (url, init) => (String(url) === REPORTS_URL
+      ? new Response(JSON.stringify({ id: 't1', message_id: 'm1', public_no: 1042, kind: 'problem' }), { status: 200 })
+      : threadFetch(url, init)))
+    await deliver({
+      kind: 'problem', message: 'It froze.', token: 'report-000000000000000000000009', context: { v: 1 }, picture: null,
+      recording: { blob: new Blob(['clip'], { type: 'video/webm' }), seconds: 7, hidden: true },
+    })
+    expect(xhrs).toHaveLength(1)
+    render(<Harness />)
+    await openThread()
+    await screen.findByText('Try it now.')
+    expect(chip()).toBeNull()
+    // it arrives: the server has it now, and the open conversation asks again
+    s.recordings.t1 = CLIP()
+    await act(async () => { xhrs[0].status = 200; xhrs[0].responseText = '{}'; xhrs[0].onload(); await Promise.resolve() })
+    await waitFor(() => expect(chip()).not.toBeNull())
+    clearOutbox()
   })
 })

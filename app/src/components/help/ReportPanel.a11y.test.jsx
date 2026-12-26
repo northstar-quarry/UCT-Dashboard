@@ -436,7 +436,8 @@ describe('the stylesheet', () => {
     expect(rule('.card')).toMatch(/--report-w: 400px;\s*width: var\(--report-w\);/)
     // (two classes on purpose: the rule must win over the text box's own `width: 100%`, which would follow the
     // narrower content box and re-wrap the member's words as the scrollbar appears)
-    expect(cssNoComments).toMatch(/\.scroll > \.text, \.scroll > \.fold, \.scroll > \.picture \{ flex: none; box-sizing: border-box; width: calc\(var\(--report-w\) - 42px\); \}/)
+    // (the picture row and the recording row stand in one place, `.attach`, which is what the scroller holds)
+    expect(cssNoComments).toMatch(/\.scroll > \.text, \.scroll > \.fold, \.scroll > \.attach \{ flex: none; box-sizing: border-box; width: calc\(var\(--report-w\) - 42px\); \}/)
     expect(rule('.text')).toMatch(/width: 100%;/)
     // what scrolls up under the head fades over the scroller's own (empty) top padding, and no further
     expect(scroll).toMatch(/padding: 14px 20px 2px;/)

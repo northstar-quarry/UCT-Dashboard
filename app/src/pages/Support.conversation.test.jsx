@@ -12,11 +12,13 @@ let ticket
 let messages
 let posts
 let responseTime
+let recording
 
 beforeEach(() => {
   __resetNotebookFlags()
   posts = []
   responseTime = { median_minutes: null, sample: 0 }
+  recording = null
   ticket = { id: 't1', subject: 'Chart froze', status: 'in_progress', category: 'bug', created_at: '2026-12-10 10:00:00',
     updated_at: '2026-12-10 11:00:00', admin_seen_at: null, rating: null }
   messages = [
@@ -34,6 +36,7 @@ beforeEach(() => {
     if (u === '/api/auth/support/response-time') return { ok: true, json: async () => responseTime }
     if (u === '/api/auth/tickets/t1') return { ok: true, status: 200, json: async () => ({ ticket, messages }) }
     if (u === '/api/auth/tickets/t1/attachments') return { ok: true, json: async () => ({ attachments: [] }) }
+    if (u === '/api/auth/tickets/t1/recording') return { ok: true, json: async () => ({ recording }) }
     if (u === '/api/auth/tickets') return { ok: true, json: async () => [] }
     if (u === '/api/auth/faq-votes') return { ok: true, json: async () => ({ votes: [] }) }
     if (u === '/api/support/status') return { ok: true, json: async () => ({ status: 'operational', components: [] }) }
@@ -77,6 +80,24 @@ describe('a conversation shows where it stands', () => {
     open()
     await screen.findByText('It froze')
     expect(screen.queryByText('Seen by support')).toBeNull()
+  })
+})
+
+describe('the report’s recording (2026-12-26)', () => {
+  it('sits under the report’s first message, as in the report box, and plays in place', async () => {
+    recording = { id: 'v1', url: '/api/auth/tickets/t1/recordings/one.webm', seconds: 7, amounts_hidden: false, message_id: 'm1' }
+    open()
+    const chip = await screen.findByRole('button', { name: 'Watch the recording, 0:07, amounts showing' })
+    expect(chip.closest('li')).toBe(screen.getByText('It froze').closest('li'))
+    fireEvent.click(chip)
+    expect(screen.getByRole('dialog', { name: 'Your recording' }).querySelector('video').getAttribute('src'))
+      .toBe('/api/auth/tickets/t1/recordings/one.webm')
+  })
+
+  it('a report without one shows none', async () => {
+    open()
+    await screen.findByText('Fixed, try now')
+    expect(document.querySelector('[data-recording-chip]')).toBeNull()
   })
 })
 

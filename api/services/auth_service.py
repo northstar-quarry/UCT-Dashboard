@@ -1763,7 +1763,8 @@ def _report_picture_said(ticket_id: str, stored, flags: str) -> dict | None:
 def get_report_context(ticket_id: str) -> dict | None:
     """What was sent with a report (the admin's "What was sent"): the page, symbol, timeframe and build as their
     own values, `client` (what the browser sent, cleaned), `server` (what we attached), `picture`
-    (_report_picture_said). A report on one chart bar (Release 4) also has `bar` (the bar as the member's chart
+    (_report_picture_said), `recording` (support_recordings.report_recording_said: the stored recording, that it
+    has expired, or None). A report on one chart bar (Release 4) also has `bar` (the bar as the member's chart
     drew it, report_context.clean_bar) and `bar_line` (the sentence the member read above the text box,
     bar_words.sentence); every other report has neither key. None for a conversation that has no context row
     (everything before Release 2, and what the team opens itself).
@@ -1793,12 +1794,14 @@ def get_report_context(ticket_id: str) -> dict | None:
 
     # The stored bar goes through the cleaner again on the way out: what the owner's screen and the check read
     # is the declared shape whatever a row holds.
-    from api.services import bar_words, report_context
+    from api.services import bar_words, report_context, support_recordings
     bar = report_context.clean_bar(_dict(row["payload_json"]).get("bar"))
     said = {"page_path": row["page_path"], "page_name": row["page_name"], "symbol": row["symbol"],
             "timeframe": row["timeframe"], "build_id": row["build_id"],
             "client": _dict(row["client_json"]), "server": _dict(row["server_json"]), "flags": row["flags"] or "",
-            "picture": _report_picture_said(ticket_id, stored, row["flags"] or "")}
+            "picture": _report_picture_said(ticket_id, stored, row["flags"] or ""),
+            # Its own read, after the context's: a database from before recordings answers None, not an error.
+            "recording": support_recordings.report_recording_said(ticket_id)}
     if bar:
         said.update(bar=bar, bar_line=bar_words.sentence(bar))
     return said

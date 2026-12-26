@@ -96,7 +96,7 @@
 }
 /* the card's inner width: its 400 less the 1 px edge and the 20 px padding on each side (two classes, so it wins
    over the text box's own width: 100%, which is for the sheets) */
-.scroll > .text, .scroll > .fold, .scroll > .picture { flex: none; box-sizing: border-box; width: calc(var(--report-w) - 42px); }
+.scroll > .text, .scroll > .fold, .scroll > .attach { flex: none; box-sizing: border-box; width: calc(var(--report-w) - 42px); }
 /* the reported bar (Release 4) keeps the same width, for the same reason */
 .scroll > .bar { flex: none; box-sizing: border-box; width: calc(var(--report-w) - 42px); }
 .foot { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 12px 20px 18px; }
@@ -227,6 +227,17 @@
 
 /* ── The picture row (Release 3, PictureRow.jsx): its own stylesheet draws it; here is only where it sits ──────── */
 .picture { min-width: 0; }
+/* The picture row and the recording row (recording/RecordingRow.jsx) share one place. While each is one quiet
+   button they stand side by side; as soon as either has more to show it takes the whole width and the other goes
+   under it. */
+.attach { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; }
+.attach > * { flex: 1 1 100%; min-width: 0; }
+.attach > [data-state="button"] { flex: 0 1 auto; max-width: 100%; }
+/* Until the server has said whether a recording may be sent, its row shows nothing. It takes a line of its own only
+   where the picture row is the tall one (a picture is being taken there, so the button could never stand beside it):
+   then nothing moves when the answer comes. */
+.attach > .record[data-state="waiting"], .attach > .record[data-state="off"] { display: none; }
+.attach[data-tall] > .record[data-state="waiting"], .attach[data-tall] > .record[data-state="off"] { display: flex; }
 /* what the panel puts inside the app's Sheet, marked so a picture of the page leaves the panel out (ReportFrame.jsx):
    the wrapper has no box of its own, so the Sheet's body lays the panel out exactly as before */
 .skip { display: contents; }
@@ -331,6 +342,16 @@
 .pictureState { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 12px; }
 .pictureLine { margin: 0; font: 500 13px/1.4 var(--font-sans); color: var(--signature-dim); }
 .pictureLine:empty { display: none; }
+/* how much of the recording has left: a hairline, like the one on the bar that recorded it */
+.progress { display: block; width: 100%; height: 2px; border-radius: 1px; background: var(--signature-card); overflow: hidden; }
+.progressFill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--signature-rest);
+  transform-origin: left center;
+  transition: transform 200ms linear;
+}
 .receiptActions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
 
 /* ── Focus: every control shows a ring to the keyboard ────────────────────────────────────────────────────────── */
@@ -362,6 +383,7 @@
   .card { animation: none; }
   .foldRegion { animation: none; }
   .foldChevron { transition: none; }
+  .progressFill { transition: none; }
 }
 
 /* A touch screen wider than 1024 (a large tablet on its side, a touch laptop) gets the card: its controls are still a

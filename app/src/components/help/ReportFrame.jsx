@@ -25,6 +25,11 @@
 //     the content, and once from the node the frame took it into. Nothing above the Help host handles events today
 //     (HelpHost.jsx is mounted beside the page, not around it). A handler added up there must not count on running
 //     once for one press; handlers inside the content, on the card and on the Sheet run once each.
+// OUT OF THE WAY (2026-12-26). While the tab is being recorded for the report (recording/screenRecorder.js) the
+// panel must not be in the recording, and the page under it must be usable. `away` takes the frame down and leaves
+// the content rendered in its own node, in no frame at all: nothing in it is mounted again, so the words, the
+// picture and the recorder itself are all still there when the frame comes back. `aside` is what stands on the page
+// meanwhile (recording/RecordingBar.jsx).
 // Focus: the panel focuses its own text box; closing hands focus back to the opener when it is still on the page.
 // The card can hold focus itself (tabIndex -1): a press on its own padding leaves focus in the card, never on the
 // page's body, where Escape would be dead.
@@ -112,18 +117,29 @@ function Card({ title, subtitle, returnTo, lift, tall, onBack, backLabel, onClos
   const [before] = useState(activeEl)
   const returnRef = useRef(returnTo)
   useLayoutEffect(() => { returnRef.current = returnTo }, [returnTo])
+  // what the cleanup below took focus from (see there)
+  const took = useRef(null)
 
   // Closing, however it closes (Close, Escape, the shortcut, the host): focus goes back to the opener, but only when
   // it was in the card. A member who has clicked back into the page keeps their place.
   // ⛔ A layout effect: its cleanup runs while the card is still in the document, so "was focus inside it" can be read.
+  // In development React runs this cleanup once on a card that STAYS (to prove it can be run again), which would hand
+  // the opener the focus of a card that never closed. So the cleanup notes what it took focus from, and the effect,
+  // when it runs again on the same card, gives it back. A card that really closed never runs the effect again.
   useLayoutEffect(() => {
     const card = cardRef.current
+    const from = took.current
+    took.current = null
+    if (from && from.isConnected && card && card.contains(from) && typeof from.focus === 'function') from.focus({ preventScroll: true })
     return () => {
       const at = activeEl()
       if (at && at !== document.body && !(card && card.contains(at))) return
       const named = returnRef.current
       const back = named && named.isConnected ? named : before
-      if (back && back.isConnected && back !== document.body && typeof back.focus === 'function') back.focus()
+      if (back && back.isConnected && back !== document.body && typeof back.focus === 'function') {
+        took.current = at && at !== document.body ? at : null
+        back.focus()
+      }
     }
   }, [before])
 
@@ -156,10 +172,11 @@ function Card({ title, subtitle, returnTo, lift, tall, onBack, backLabel, onClos
  * it itself.
  */
 export default function ReportFrame({
-  title, subtitle, layout, overModal = false, returnTo = null, tall = false, onBack, backLabel = BACK_LABEL, onClose, children,
+  title, subtitle, layout, overModal = false, returnTo = null, tall = false, away = false, aside = null, onBack,
+  backLabel = BACK_LABEL, onClose, children,
 }) {
   const own = useReportLayout(overModal)
-  const where = layout || own
+  const where = away ? 'away' : layout || own
   // Read once, as the panel opens, from the opener: the element the door named, else whatever holds focus (nothing in
   // the panel has taken it yet).
   const [lift] = useState(() => {
@@ -184,6 +201,8 @@ export default function ReportFrame({
   }
   useEffect(() => {
     const el = frame.held
+    // (out of the way, the content is in no frame and can hold no focus: what is on the page meanwhile takes it)
+    if (frame.where === 'away') return
     if (el && node.contains(el) && activeEl() !== el && typeof el.focus === 'function') el.focus({ preventScroll: true })
   }, [frame, node])
 
@@ -191,6 +210,7 @@ export default function ReportFrame({
     <div className={css.slot} onKeyDown={where === 'card' ? (e) => escapeCloses(e, onClose) : undefined}>{children}</div>,
     node,
   )
+  if (where === 'away') return <>{aside}{content}</>
   if (where === 'card') {
     return (
       <>

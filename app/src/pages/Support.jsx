@@ -45,9 +45,11 @@ import { collectReportContext } from '../components/help/reportContext'
 import {
   ACCEPTED_IMAGE_TYPES, FIX_ASK, FIX_NO, FIX_YES, FIX_YES_FAILED, FIX_YES_HEARD, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES,
   RATING_OPTIONS, STILL_WRONG_MESSAGE, STILL_WRONG_NEXT, asksIfFixed, closedLine, confirmFixed, extractDiagnostics,
-  hasFinePointer, hasNewReply, isClosed, markSeen, releaseAll, reportNote, restAfterSend, splitUrgent, uploadAll,
+  fetchRecording, hasFinePointer, hasNewReply, isClosed, markSeen, recordingHolder, releaseAll, reportNote, restAfterSend,
+  splitUrgent, uploadAll,
 } from '../lib/supportThread'
 import { knownIssueLine } from '../components/help/knownIssue'
+import ClipChip from '../components/help/recording/ClipChip'
 import useSupportStatus from '../hooks/useSupportStatus'
 
 // Kept as this module's exports: the tests and the Help chunks read them from the page.
@@ -207,7 +209,7 @@ function Lightbox({ item, onClose }) {
   )
 }
 
-function MessageBubble({ m, attachments, receipt }) {
+function MessageBubble({ m, attachments, recording, receipt }) {
   const [showDiag, setShowDiag] = useState(false)
   const [copied, setCopied] = useState(false)
   const [lightbox, setLightbox] = useState(null)
@@ -262,6 +264,8 @@ function MessageBubble({ m, attachments, receipt }) {
           ))}
         </div>
       )}
+      {/* the short recording a report can carry: under its first message, as in the report box */}
+      {recording ? <ClipChip recording={recording} /> : null}
       {receipt && <div className={styles.receipt}><UIcon name="check" size={11} gold={false} /> {receipt}</div>}
       {lightbox && <Lightbox item={lightbox} onClose={closeLightbox} />}
     </li>
@@ -1411,6 +1415,7 @@ export default function Support() {
   const [replyError, setReplyError] = useState('')
   const [replyFiles, setReplyFiles] = useState([])
   const [attachmentsByMsg, setAttachmentsByMsg] = useState({})
+  const [threadClip, setThreadClip] = useState(null)   // { of, clip }: the recording of the report `of`, as the server has it
   const messagesEndRef = useRef(null)
   const closedRef = useRef(null)     // the line over a closed conversation: it takes focus when "Yes, it's fixed" leaves
   const threadRef = useRef(null)
@@ -1503,8 +1508,9 @@ export default function Support() {
         return r.json()
       }),
       fetch(`/api/auth/tickets/${ticketId}/attachments`).then(r => (r.ok ? r.json() : { attachments: [] })).catch(() => ({ attachments: [] })),
+      fetchRecording(ticketId),
     ])
-      .then(([t, atts]) => {
+      .then(([t, atts, clip]) => {
         if (t === 'missing') { setThread(null); setThreadState('missing'); return }
         setThread(t)
         setThreadState('idle')
@@ -1513,6 +1519,8 @@ export default function Support() {
         const map = {}
         for (const a of atts?.attachments || []) (map[a.message_id] ||= []).push(a)
         setAttachmentsByMsg(map)
+        // one that did not answer this time keeps the one already shown
+        if (clip) setThreadClip({ of: String(ticketId), clip })
       })
       .catch(() => { if (!quiet) setThreadState('error') })
   }, [])
@@ -1855,6 +1863,9 @@ export default function Support() {
   const head = thread ? splitUrgent(thread.ticket.subject) : null
   // "Seen by support" sits under the member's latest message once the team has opened the thread after it.
   const msgs = thread?.messages || []
+  // the report's recording sits under its first message (never one kept from another conversation)
+  const clip = thread && threadClip?.of === String(thread.ticket.id) ? threadClip.clip : null
+  const clipUnder = recordingHolder(msgs, clip)
   const lastMine = [...msgs].reverse().find(m => m.sender_role !== 'admin')
   const seenBySupport = Boolean(lastMine && thread?.ticket?.admin_seen_at
     && String(thread.ticket.admin_seen_at) >= String(lastMine.created_at))
@@ -1917,7 +1928,7 @@ export default function Support() {
             )}
             <ol className={styles.messages} aria-label="Messages">
               {msgs.map(m => (
-                <MessageBubble key={m.id} m={m} attachments={attachmentsByMsg[m.id]}
+                <MessageBubble key={m.id} m={m} attachments={attachmentsByMsg[m.id]} recording={m.id === clipUnder ? clip : null}
                   receipt={seenBySupport && m === lastMine ? 'Seen by support' : null} />
               ))}
             </ol>
