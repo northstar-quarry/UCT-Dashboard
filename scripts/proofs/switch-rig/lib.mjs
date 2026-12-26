@@ -635,6 +635,16 @@ export function packOf(sym, tfs, slots) {
   for (const t of T) { const p = slots.get(t)?.has(sym) ? 'main' : slots.get(`x${t}`)?.has(sym) ? 'ext' : 'missing'; if (worst == null || rank[p] > rank[worst]) worst = p }
   return worst
 }
+/** (2026-12-25) the W / M the run requires (`require`) that the server's main manifest `want` (page-probe `manifests().main`)
+ *  does not name: then no device can hold them, whatever the rig waits for. [] when it names them all, or when it could not
+ *  be read (the wait then says what the device lacks, as before). The 12-25 runs waited 15 minutes and four page reopens
+ *  for W / M the server's build 20261225T1302Z never named, and said "the device still lacks", which read as a rig fault. */
+export function serverLacks(want, require) {
+  if (!want || want.status !== 200 || !want.tfs || typeof want.tfs !== 'object') return []
+  return require.filter((k) => (k === 'W' || k === 'M') && !Object.prototype.hasOwnProperty.call(want.tfs, k))
+}
+/** the reason a run stops when the server names none of the W / M it requires (`serverLacks`) */
+export const serverLacksWhy = (lacks, want) => `server names no ${lacks.join(' / ')} (build ${want?.build ?? 'unknown'})`
 /** the tickers whose drawn chart jumps like an unapplied split, one line each */
 export function splitLines(recs, named = {}) {
   const by = new Map()

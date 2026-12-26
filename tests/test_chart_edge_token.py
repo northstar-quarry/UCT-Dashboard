@@ -318,7 +318,8 @@ def test_the_COOKIE_PATH_does_not_reach_the_historical_cache_surfaces():
         for other in refused:
             assert not rfc6265_sends(rp, other), (rp, other)
     assert cet.COOKIE_PATHS == (cet.COOKIE_PATH, cet.HIST_COOKIE_PATH, cet.STREAM_COOKIE_PATH, cet.SEED_COOKIE_PATH,
-                                cet.QUOTES_COOKIE_PATH, cet.BARS_HISTORY_COOKIE_PATH) + cet.REFERENCE_COOKIE_PATHS \
+                                cet.QUOTES_COOKIE_PATH, cet.BARS_HISTORY_COOKIE_PATH, cet.CRYPTO_COOKIE_PATH) \
+        + cet.REFERENCE_COOKIE_PATHS \
         + cet.PACK_COOKIE_PATHS
 
 
@@ -333,6 +334,16 @@ def test_the_HISTORY_cookie_path_IS_the_worker_route_prefix():
     assert m, "HIST_PREFIX not found in history.js"
     assert m.group(1) == cet.HIST_COOKIE_PATH + "/", (m.group(1), cet.HIST_COOKIE_PATH)
 
+
+
+def test_the_CRYPTO_cookie_path_IS_the_worker_route_prefix():
+    """ONE FACT IN TWO FILES, READ FROM BOTH: bars-api answers a coin's prices while web restarts only for a read this
+    cookie proves (coins.js `COIN_API_PREFIX`)."""
+    import pathlib
+    import re
+    src = (pathlib.Path(__file__).resolve().parents[1] / "edge" / "bars-edge-router" / "coins.js").read_text(encoding="utf-8")
+    m = re.search(r'export const COIN_API_PREFIX = "([^"]+)";', src)
+    assert m and m.group(1) == cet.CRYPTO_COOKIE_PATH + "/"
 
 
 def test_the_BARS_HISTORY_cookie_path_IS_the_worker_route_prefix():

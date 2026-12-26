@@ -57,6 +57,16 @@ the entitlement signal is reliable.
 2026-11-29 the route EXISTS (`uctintelligence.com/api/bars-history/*`) and the path has its OWN branch,
 checked before that regex: `bars_history.js`, below. The regex branch is no longer reachable for it.
 
+## A coin's prices: `/api/crypto/*` (coins.js, 2026-12-26)
+
+The coins board (`markets`), a header's quote (`quote/<pair>`), a list's rows (`rows?tickers=`) and "is this a pair"
+(`pairs?symbol=`) asked web alone, so every web restart (about 25 s) stopped them while the coin CHARTS went on. Web still
+answers them all. When it fails, or says nothing for 1.2 s (`COIN_LIVE_HEDGE_MS`; 150 ms for the 5 s after that), bars-api
+answers at `/internal/coin-live/<kind>` with the tier secret (`api/services/crypto_standin.py`), ONLY for a member whose edge
+cookie verified; `X-Bars-Edge: coin-standin`. Everyone else, and the whole pair list, gets web's own answer or its failure.
+The edge cookie gains the path `/api/crypto` (`CRYPTO_COOKIE_PATH`), so web is released before this Worker is deployed.
+**Undo:** `npx wrangler@4.166.0 rollback <version>`; web's own answers never depended on it.
+
 ## Deep sealed history: `/api/bars-history/*` (bars_history.js, 2026-11-29)
 
 **Why.** The web pod answers a sealed history `public, max-age=31536000, immutable` and the zone caches it.

@@ -34,8 +34,8 @@ import jsx from 'acorn-jsx'
 const SRC_PATH = join(process.cwd(), 'src', 'hooks', 'usePreferences.js')
 
 const ALLOWED = {
-  'queueWrite|then|next.then(() => { _writesOpen-- }, () => { _writesOpen-- })':
-    'a page-wide count of writes in flight for the quiet reload (lib/quietReload.js preferenceWritesOpen): it must fall on every settle whoever the member is; touches no member data',
+  'queueWrite|then|next.then(closed, closed)':
+    'counts of writes in flight: page-wide for the quiet reload (lib/quietReload.js preferenceWritesOpen) and per key so a board release never settles a base under an owed write (review-6531 R2-1); they must fall on every settle whoever the member is; touches no member data',
   'fetcher|then|p.then(clear, clear)':
     'identity-guarded: clears _inflightRead only while it is still this very read; touches no member data',
   'whenWritesSettle|then|Promise.all((keys || []).map(k => _writeChains.get(k) || Promise.resolve())).then(() => undefined)':
@@ -48,6 +48,8 @@ const ALLOWED = {
     'returns null; touches nothing',
   'scheduleKeep|setTimeout|setTimeout(runKeep, wait)':
     '(review-6508) runKeep serves queued entries of possibly different operations: it checks EACH entry\'s own op.stale() before its request and after every await, and resetPreferencesState clears the queue and this timer on a member change',
+  'scheduleResend|setTimeout|setTimeout(runResends, wait)':
+    '(review-6508 follow-up, the failed-write resend) runResends serves failure records of possibly different operations: it drops a record whose own op is stale before queueing it, each resend is postPref(…, f.op, f), whose first statement is the stale check, and its .then handlers begin with f.op.stale(); resetPreferencesState clears the records and this timer on a member change',
 }
 
 function parse(src) {

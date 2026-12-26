@@ -616,6 +616,8 @@ def _publish_main(asof: date, wm_reserve_s: float = 0.0) -> dict:
             m = ffseed.build_and_publish(asof=asof, wm_reserve_s=wm_reserve_s)
     finally:
         ffseed._building.clear()
+    # (2026-12-25) a HELD rebuild (`m["held_build"]`): `m` is the build devices keep and this records its refusals; the
+    # held build's publish records its own (ffseed `_publish_held`)
     ffseed.note_refused(asof, m)
     return m
 

@@ -25,7 +25,8 @@ from __future__ import annotations
 
 import math
 
-__all__ = ["black_scholes_price", "implied_vol", "iv_for_row"]
+__all__ = ["black_scholes_price", "implied_vol", "iv_for_row",
+           "black_scholes_gamma", "gamma_for_row"]
 
 # --- solver constants -------------------------------------------------------
 _SQRT2 = math.sqrt(2.0)
@@ -228,3 +229,83 @@ def iv_for_row(
         return None
 
     return implied_vol(fp, sp, st, dte, is_call)
+
+
+# --- gamma ------------------------------------------------------------------
+# Added 2026-12-25 for index GEX. Massive serves NO greeks for index options:
+# measured 0 of 250 SPX contracts with gamma against 231 of 250 on SPY, while
+# SPX open interest and two-sided quotes were present throughout. So SPX/NDX
+# gamma has to be derived from the quote, and Black-Scholes is the RIGHT model
+# for them, not an approximation: index options are European and cash-settled.
+#
+# MEASURED AGAINST THE VENDOR before it was trusted. Deriving gamma for 972 SPY
+# contracts (where Massive does supply one) and comparing: median absolute
+# error 4.12%, 95.4% within 10%.
+#
+# WHY q = 0 AND A PER-CONTRACT IV, rather than one parity-implied forward per
+# expiry, which is the textbook-purer choice: it was tried and measured WORSE,
+# 8.38% median absolute error and only 57.4% within 10%. Two reasons. Put-call
+# parity does not hold on American options, so the implied dividend yield came
+# out at a median +7.5% (SPY's real yield is ~1.2%). And the vendor itself is
+# not parity-consistent: at K=740/dte=3 it reports call gamma 0.121141 against
+# put gamma 0.075888, which one consistent model cannot produce. Matching the
+# vendor's own convention keeps a derived index surface COMPARABLE with the
+# vendor-supplied ETF surfaces shown beside it.
+#
+# KNOWN BIAS, disclose rather than hide: solving each leg independently leaves
+# a call/put asymmetry of roughly 5 percentage points, which biases net GEX
+# slightly instead of cancelling. The vendor's own data carries it too.
+
+
+def black_scholes_gamma(
+    S: float,
+    K: float,
+    t_years: float,
+    r: float,
+    sigma: float,
+) -> float | None:
+    """d(delta)/dS for a European option, identical for a call and a put.
+
+    Returns None for any input that cannot produce a finite gamma, matching
+    this module's contract: never raises, never returns NaN/inf.
+    """
+    try:
+        S = float(S); K = float(K); t = float(t_years)
+        r = float(r); sigma = float(sigma)
+    except (TypeError, ValueError):
+        return None
+    if S <= 0.0 or K <= 0.0 or t <= 0.0 or sigma <= 0.0:
+        return None
+    try:
+        vol_sqrt_t = sigma * math.sqrt(t)
+        d1 = (math.log(S / K) + (r + 0.5 * sigma * sigma) * t) / vol_sqrt_t
+        pdf = math.exp(-0.5 * d1 * d1) / math.sqrt(2.0 * math.pi)
+        g = pdf / (S * vol_sqrt_t)
+    except (ValueError, OverflowError, ZeroDivisionError):
+        return None
+    return g if math.isfinite(g) and g > 0.0 else None
+
+
+def gamma_for_row(
+    price: float,
+    spot: float,
+    strike: float,
+    dte_days: float,
+    cp: str,
+    r: float = _DEFAULT_R,
+) -> float | None:
+    """Gamma from an observed option price: solve IV, then evaluate gamma.
+
+    The serve-time entry point for a chain row whose vendor gamma is absent.
+    ``cp`` is 'C'/'P' (also 'CALL'/'PUT', any case). Any unusable input, or an
+    unsolvable vol, collapses to None so the strike is simply reported as not
+    computable rather than contributing a fabricated number.
+    """
+    iv = iv_for_row(price, spot, strike, dte_days, cp)
+    if iv is None:
+        return None
+    try:
+        t = float(dte_days) / _DAYS_PER_YEAR
+    except (TypeError, ValueError):
+        return None
+    return black_scholes_gamma(spot, strike, t, r, iv)

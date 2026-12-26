@@ -122,7 +122,8 @@ export const FUNCTIONS = [
       why: 'the full research page is the same tabs already embedded here, plus the ones this build does not panel-ize yet; RES is the escape hatch to all of it at once', leavesTerminal: true } },
   { code: 'ASK', label: 'Ask the UCT Agent', group: 'Security',
     ticker: { panel: 'AskAi', section: 'ai' },
-    market: { door: '/ai-search', leavesTerminal: true, why: 'the AI search page owns a streaming conversation and its own history rail' } },
+    // 2026-12-25: answered here, by the same assistant as the AI Search page (the panel's Full page link opens it).
+    market: { panel: 'Ask', full: '/ai-search' } },
   // ── wave 7 lane D: stock-lens codes (terminal-native panels over routes that already exist) ──
   // PEER: the stock beside its peers, over /api/groups/peers (paid) + live prices + MON's returns read.
   { code: 'PEER', label: 'Peers and relative value', group: 'Security',

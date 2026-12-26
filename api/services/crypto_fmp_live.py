@@ -26,7 +26,8 @@ WHAT THIS MODULE DOES
     viewed coins as it did before. Every log line names an exception's TYPE only.
 
 ⛔ STOCKS NEVER COME HERE: only `crypto_bars` calls `watch` / `watch_list`, for symbols it has already matched
-   as pairs. ⛔ No env var: on whenever `CRYPTO_BARS_ENABLED` is on and FMP's key is set.
+   as pairs. ⛔ No env var: on whenever `CRYPTO_BARS_ENABLED` is on and FMP's key is set (and on
+   bars-api while it answers coins for web: `crypto_standin.arm`).
 """
 from __future__ import annotations
 
@@ -124,7 +125,7 @@ def active() -> bool:
     try:
         from api import crypto_bars
         from api.services import fmp_client
-        return fmp_client.is_configured() and crypto_bars.enabled()
+        return fmp_client.is_configured() and crypto_bars.serving()
     except Exception:                             # noqa: BLE001
         return False
 
@@ -505,9 +506,12 @@ def connecting(pair: str, now: Optional[float] = None) -> bool:
         if not active() or latest(pair) is not None:
             return False
         with _lock:
-            if pair in _latest:
-                return False                      # FMP answered: a price that is not live is not "on its way"
-            first = _first.get(pair)
+            first, held = _first.get(pair), _latest.get(pair)
+            # FMP answered THIS viewing: a price that is not live is not "on its way". ⛔ One left by an earlier viewing
+            # says nothing (2026-12-26, a real restart of web: bars-api had shown Bitcoin half an hour before, so its first
+            # answer carried no live price and no live pace, and a chart then asks again only 30 s later)
+            if held is not None and (first is None or held["received_at"] >= first):
+                return False
             running = _worker["thread"] is not None
         return running and first is not None and t - first <= CONNECT_GRACE_S
     except Exception:                             # noqa: BLE001
@@ -523,6 +527,17 @@ def first_price_due(pair: str, now: Optional[float] = None) -> bool:
     with _lock:
         first, tried = _first.get(pair), _tried.get(pair)
     return first is not None and (tried is None or tried < first)
+
+
+def read_since_asked(pairs) -> bool:
+    """Has a read that asked for each of `pairs` ended, priced or not, since they were last put on a chart or a list?
+    (`crypto_standin` holds a first answer for that one read, and no longer: a coin FMP has no price for ends it too.)"""
+    with _lock:
+        for p in pairs:
+            began = [at for at in (_first.get(p), _list_first.get(p)) if at is not None]
+            if not began or _tried.get(p, 0.0) < min(began):
+                return False
+    return True
 
 
 def listed_for(pair: str, now: Optional[float] = None) -> Optional[float]:

@@ -255,7 +255,7 @@ def compute(ticker: str, tf: str, session, rows: list, *, delta: bool = False,
     # ON, so a device can tell a copy taken before the rule (it may hold the earlier company's rows) from one after.
     from api.services import bars_series_start as _start
     epoch = (_bid.history_epoch(tkr, tf) + _reb.history_epoch(tkr, tf) + _cor.history_epoch(tkr, tf)
-             + _fill.history_epoch(tf) + (0 if str(tf).upper() in PAIR_UNSAFE_TFS else _se.EPOCH)
+             + _fill.history_epoch(tf, tkr) + (0 if str(tf).upper() in PAIR_UNSAFE_TFS else _se.EPOCH)
              + _start.history_epoch(tkr, src))
     out.update(_start.contract_fields(tkr, src))
     out["history_rev"] = int(meta.get("history_rev") or 0) + epoch

@@ -48,7 +48,12 @@ const ASKED_NONE = Symbol("no-interaction-fetch-yet");
 
 import { planDelta, adoptVersion, snapshotKey, getErCache, setErCache, baseFetchUrl, shouldFetchVersion, inFlowMarketWindow, shouldRefetchRange, shouldSkipStaleParse, firstPassWaitMs, processedKey, shouldFetchTape, PREHYDRATE_FALLBACK_MS } from "./optionsFlow/flowLoadPolicy";
 import { fetchPrehydrate } from "./optionsFlow/flowPrehydrate";
+import { gexWindow, gexWindowLabel } from "./optionsFlow/gexWindow";
+import { buildLevelStrip, stripPosition, strikeCoverage } from "./optionsFlow/gexLevels";
+import { matrixAbsMax, cellIntensity, formatGexShort, dteLabel, expiryLabel, spotRowIndex } from "./optionsFlow/gexHeatmap";
 import { fetchPartsBundle, SERVER_TOPPICKS_PARTS, TOP_PICK_RAW_PARTS, INTERACTION_PARTS } from "./optionsFlow/flowParts";
+import { useTabLists } from "./optionsFlow/useTabLists";
+import TabListsNote from "./optionsFlow/TabListsNote";
 import { topPicksUsable, topPickVariant, reviveTopPickVariant } from "./optionsFlow/flowTopPicksProduct";
 import { fetchSearchProduct } from "./optionsFlow/flowRecentWindow";  // wave 5: asks for a labelled recent window
 import { traceDataset, markFirstContent } from "./optionsFlow/flowKeyTrace";
@@ -289,6 +294,46 @@ const GEX_ROLE = {
 };
 function gexLevelName(role, fallback) { return (GEX_ROLE[role] || {}).name || fallback || ""; }
 function gexLevelHex(role, fallback) { return (GEX_ROLE[role] || {}).hex || fallback || "#8a8f99"; }
+
+// GEX provenance line. The main GEX view carried NO timestamp at all before
+// 2026-12-25 (`fetchedAt` existed but rendered only inside the collapsible
+// Summary), so a member could not tell a live reading from a stale one on the
+// surface they set stops against.
+//
+// Reads `chainFetchedAt`, stamped inside the uncached vendor walk, NOT the
+// browser's receipt time: a chain served from the server's CHAIN_TTL_S cache
+// still reports when Massive was actually read.
+//
+// `spotSource === "fmp_index"` means SPX/NDX/RUT, whose level Massive does not
+// carry and our plan may not ask for; FMP serves it delayed, and saying so is
+// the point of the line.
+function GexProvenance({ gexData }) {
+  if (!gexData || gexData.error) return null;
+  const parts = [];
+  const t = Number(gexData.chainFetchedAt) || 0;
+  if (t > 0) {
+    parts.push("As of " + new Date(t * 1000).toLocaleString("en-US", {
+      timeZone: "America/New_York", month: "short", day: "numeric",
+      hour: "numeric", minute: "2-digit", second: "2-digit", hour12: true,
+    }) + " ET");
+  }
+  if (gexData.spotSource === "fmp_index") parts.push("index level from FMP, delayed up to 15 min");
+  // A derived gamma is OURS, not the vendor's, so the member is told. Massive
+  // sends no greeks for index options at all, so on SPX/NDX this is every
+  // contract; measured against the vendor on SPY it lands within 10% for 95.4%
+  // of contracts, median absolute error 4.12%.
+  if (Number(gexData.gammaDerived) > 0) {
+    parts.push(gexData.gammaDerived + " greeks computed by us, not vendor-supplied");
+  }
+  if (gexData.chainTruncated) parts.push("chain truncated, levels may be incomplete");
+  if (!parts.length) return null;
+  return (
+    <div style={{ fontSize:10, color:P.mt, letterSpacing:0.2, marginTop:-2 }}>
+      {parts.join(" \u00b7 ")}
+    </div>
+  );
+}
+
 
 // ─── Formatting ────────────────────────────────────────────────────────────────
 function fmt(n) {
@@ -596,6 +641,174 @@ function ContractHistoryChart(props) {
   );
 }
 const GexStrikesChartLazy = lazy(() => import("./optionsFlow/FlowCharts").then(m => ({ default: m.GexStrikesChart })));
+// The key-levels strip: spot placed in PRICE ORDER among the levels.
+//
+// The header used to be five unordered boxes (Spot, Flip Line, Ceiling, Floor,
+// Total GEX), so "where am I in the structure?" had to be assembled in the
+// reader's head. One price-ordered line answers it at a glance.
+//
+// The ordering rule and the derived "Large Gamma" levels live in
+// optionsFlow/gexLevels.js, pure and tested. Colour is resolved here, because
+// gexLevelHex is this file's vocabulary.
+function GexLevelStrip({ gexData }) {
+  const levels = buildLevelStrip(gexData, { maxGamma: 3 });
+  if (levels.length < 2) return null;            // a lone dot says nothing
+  const cov = strikeCoverage(gexData);
+  const hexFor = (lv) => lv.kind === "spot" ? P.wh
+    : lv.kind === "gamma" ? "#dcbb5e"
+    : gexLevelHex(lv.role, lv.pctFromSpot >= 0 ? P.be : P.bu);
+  return (
+    <div style={{ background:P.cd, border:"1px solid "+P.bd, borderRadius:8, padding:"12px 16px 14px" }}>
+      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", marginBottom:14 }}>
+        <span style={{ fontSize:11, fontWeight:700, color:P.dm, textTransform:"uppercase", letterSpacing:1.5 }}>
+          Key levels
+        </span>
+        {cov && (
+          <span style={{ fontSize:10, color:P.mt }} title="Strikes we could price, out of every strike in the chain window.">
+            {cov.priced} of {cov.total} strikes priced ({Math.round(cov.pct * 100)}%)
+          </span>
+        )}
+      </div>
+      {/* the track */}
+      <div style={{ position:"relative", height:18, margin:"0 6px 12px" }}>
+        <div style={{ position:"absolute", top:8, left:0, right:0, height:2, background:P.bd, borderRadius:1 }} />
+        {levels.map((lv) => {
+          const left = stripPosition(lv.strike, levels) * 100;
+          const isSpot = lv.kind === "spot";
+          return (
+            <div key={lv.key} title={lv.name + " $" + lv.strike}
+                 style={{ position:"absolute", left:"calc(" + left + "% - " + (isSpot ? 6 : 4) + "px)", top: isSpot ? 3 : 5,
+                          width:isSpot ? 12 : 8, height:isSpot ? 12 : 8, borderRadius:"50%",
+                          background:hexFor(lv), border: isSpot ? "2px solid "+P.cd : "none",
+                          boxShadow: isSpot ? "0 0 0 2px "+P.wh : "none" }} />
+          );
+        })}
+      </div>
+      {/* the cards, same order as the track */}
+      <div style={{ display:"flex", gap:6, flexWrap:"wrap" }}>
+        {levels.map((lv) => (
+          <div key={lv.key} style={{ flex:"1 1 110px", minWidth:102, background:P.bg || "transparent",
+                                     border:"1px solid "+P.bd, borderLeft:"3px solid "+hexFor(lv),
+                                     borderRadius:6, padding:"7px 9px" }}>
+            <div style={{ fontSize:10, color:P.dm, textTransform:"uppercase", letterSpacing:0.8,
+                          whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>
+              <span style={{ display:"inline-block", width:5, height:5, borderRadius:"50%",
+                             background:hexFor(lv), marginRight:5, verticalAlign:"middle" }} />
+              {lv.name}
+            </div>
+            <div style={{ fontSize:14, fontWeight:800, color:hexFor(lv), marginTop:2 }}>
+              ${lv.strike >= 100 ? Math.round(lv.strike) : lv.strike.toFixed(2)}
+            </div>
+            <div style={{ fontSize:10, color:P.dm, marginTop:1 }}>
+              {lv.kind === "spot" ? (gexData.ticker || "")
+                : (lv.pctFromSpot >= 0 ? "+" : "") + lv.pctFromSpot.toFixed(2) + "%"}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// GEX heatmap, strike x expiration.
+//
+// The bar chart sums every expiry together, so one 0DTE expiry and a level
+// that repeats across months look identical there. This is the only view in
+// the app that separates them. Scaling lives in optionsFlow/gexHeatmap.js.
+function GexHeatmap({ gexData }) {
+  const [open, setOpen] = useState(false);
+  const mx = gexData?.matrix;
+  const cells = mx?.cells;
+  if (!mx || !Array.isArray(cells) || !cells.length || !Array.isArray(mx.expiries) || !mx.expiries.length) {
+    return null;
+  }
+  const absMax = matrixAbsMax(cells);
+  // Rows come up from the backend ascending; draw them descending so the
+  // price axis runs the way it does on every chart on this page.
+  const order = cells.map((_, i) => i).reverse();
+  const spotRow = spotRowIndex(mx.strikes, gexData?.spot);
+  const nCols = mx.expiries.length;
+
+  const tint = (v) => {
+    const t = cellIntensity(v, absMax);
+    if (t === null) return { background: "transparent", color: P.dm };
+    const a = Math.abs(t);
+    if (a === 0) return { background: "rgba(255,255,255,0.03)", color: P.dm };
+    // Same convention as the GEX bars on this page: call gamma green (P.bu),
+    // put gamma red (P.be). NOT the level-role ramp, where a ceiling is red:
+    // this grid shows signed gamma, not a classified role.
+    const rgb = t > 0 ? "47,175,104" : "223,70,70";
+    return { background: "rgba(" + rgb + "," + (0.10 + a * 0.70).toFixed(3) + ")",
+             color: a > 0.45 ? "#fff" : P.tx };
+  };
+
+  return (
+    <div style={{ background:P.cd, border:"1px solid "+P.bd, borderRadius:8, padding:"12px 14px 14px" }}>
+      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:4 }}>
+        <span style={{ fontSize:11, fontWeight:700, color:P.dm, textTransform:"uppercase", letterSpacing:1.5 }}>
+          GEX by strike and expiration
+        </span>
+        <button onClick={() => setOpen(!open)}
+                style={{ background:"none", border:"1px solid "+P.bd, borderRadius:4, color:P.mt,
+                         fontSize:10, padding:"2px 8px", cursor:"pointer" }}>
+          {open ? "Hide" : "Show"}
+        </button>
+      </div>
+      <div style={{ fontSize:10, color:P.mt, marginBottom:open ? 10 : 0 }}>
+        A level that repeats across expiries is structural. One bright column is a single expiry.
+        {mx.truncated ? " Trimmed to the strikes and expiries carrying the gamma." : ""}
+      </div>
+      {open && (
+        <div style={{ overflowX:"auto" }}>
+          <table style={{ borderCollapse:"separate", borderSpacing:1, fontSize:10, minWidth:"100%" }}>
+            <thead>
+              <tr>
+                <th style={{ textAlign:"right", padding:"2px 6px", color:P.dm, fontWeight:600,
+                             position:"sticky", left:0, background:P.cd, whiteSpace:"nowrap" }}>Strike</th>
+                {mx.expiries.map((e, j) => (
+                  <th key={e} style={{ padding:"2px 4px", color:P.dm, fontWeight:600, whiteSpace:"nowrap",
+                                       minWidth:46, textAlign:"center" }}>
+                    <div>{expiryLabel(e)}</div>
+                    <div style={{ fontSize:10, color:P.mt }}>{dteLabel(mx.dtes?.[j])}</div>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {order.map((i) => {
+                const k = mx.strikes[i];
+                const isSpotRow = i === spotRow;
+                return (
+                  <tr key={k}>
+                    <td style={{ textAlign:"right", padding:"2px 6px", whiteSpace:"nowrap",
+                                 position:"sticky", left:0, background:P.cd,
+                                 color:isSpotRow ? P.wh : P.tx, fontWeight:isSpotRow ? 800 : 600,
+                                 borderTop:isSpotRow ? "1px solid "+P.wh : "none" }}>
+                      {isSpotRow ? "\u25b8 " : ""}{k >= 100 ? Math.round(k) : k}
+                    </td>
+                    {Array.from({ length: nCols }).map((_, j) => {
+                      const v = cells[i]?.[j];
+                      const st = tint(v);
+                      return (
+                        <td key={j} title={"$" + k + "  " + expiryLabel(mx.expiries[j]) + "  " + formatGexShort(v)}
+                            style={{ padding:"3px 4px", textAlign:"center", borderRadius:2,
+                                     background:st.background, color:st.color,
+                                     borderTop:isSpotRow ? "1px solid "+P.wh : "none" }}>
+                          {v == null ? "" : formatGexShort(v)}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function GexStrikesChart(props) {
   return (
     <Suspense fallback={<div style={{ width:"100%", height:"100%" }} />}>
@@ -901,6 +1114,9 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
   const [gexData, setGexData] = useState(null);
   const [gexLoading, setGexLoading] = useState(false);
   const [gexDte, setGexDte] = useState("all");
+  // Default OFF: the adaptive band is the point. This is the escape hatch
+  // back to the old fixed +/-12% for anyone who wants the whole picture.
+  const [gexShowAllStrikes, setGexShowAllStrikes] = useState(false);
   // Monotonic id so a slow earlier GEX reply can never overwrite a newer one.
   const _gexReq = useRef(0);
   const [gexAdjusted, setGexAdjusted] = useState(false); // false = naive OI GEX, true = trade-aware (dealer_positioning est_dealer_net)
@@ -1953,6 +2169,9 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
       .catch(() => {});
     return () => { cancelled = true; };
   }, [D, servedTopPicks, top5Detail, etfGeneration, csvFile, dateFilter]);
+
+  // Every other tab's lists come when the tab is opened (`DEFERRED_KEYS_BY_SURFACE`).
+  const tabLists = useTabLists({ enabled: USE_PARTS, D, setD, tab, batch: batchMode, csvFile, dateFilter, versionRef: dataVersionRef });
 
   const FD = useMemo(() => {
     // ⛔ FD IS TRACED SEPARATELY. The last branch returns a PLAIN copy of D, and
@@ -4397,11 +4616,18 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
 
         {dataMode==="gex" && (()=>{
           const quickTickers = ["SPY","QQQ","IWM","SPX","NDX","DIA"];
-          // Filter strikes to within ±12% of spot for readability
+          // The band is DERIVED from where the gamma is, not a fixed +/-12%.
+          // At +/-12% an IWM chart drew 73 strikes, nearly all of them flat, so
+          // the real structure was squeezed into a few pixels. See
+          // optionsFlow/gexWindow.js for the rule and why the walls always stay
+          // in frame.
           const spot = gexData?.spot || 0;
-          const visibleStrikes = gexData?.strikes ?
-            gexData.strikes.filter(s => spot > 0 ? Math.abs(s.strike - spot) / spot <= 0.12 : true)
-              .map(s => ({ ...s, label: "$"+s.strike })) : [];
+          const _gexWin = gexWindow(gexData?.strikes || [], spot, {
+            callWall: gexData?.callWall, putWall: gexData?.putWall,
+            showAll: gexShowAllStrikes,
+          });
+          const _gexHidden = Math.max(0, (gexData?.strikes?.length || 0) - _gexWin.strikes.length);
+          const visibleStrikes = _gexWin.strikes.map(s => ({ ...s, label: "$"+s.strike }));
           const hasError = gexData?.error;
           return (
           <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
@@ -4499,6 +4725,10 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     </div>
                   );
                 })()}
+                <GexLevelStrip gexData={gexData} />
+
+                <GexHeatmap gexData={gexData} />
+
                 {/* Key Level Cards */}
                 <div style={{ display:"grid", gridTemplateColumns:"repeat(5, 1fr)", gap:8 }}>
                   <div style={{ background:P.cd, border:"1px solid "+P.bd, borderRadius:8, padding:14, borderLeft:"3px solid "+P.wh }}>
@@ -4531,9 +4761,26 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   </div>
                 </div>
 
+                <GexProvenance gexData={gexData} />
+
                 {/* GEX Bar Chart */}
-                <Card title={"GEX by Strike — "+gexData.ticker} sub={visibleStrikes.length+" strikes · ±12% of spot"}>
-                  <div style={{ height:Math.max(400, visibleStrikes.length*18) }}>
+                <Card title={"GEX by Strike — "+gexData.ticker} sub={
+                  <>
+                    {gexWindowLabel(_gexWin, _gexHidden)}
+                    {(_gexHidden > 0 || gexShowAllStrikes) && (
+                      <button onClick={()=>setGexShowAllStrikes(v=>!v)} style={{
+                        marginLeft:8, background:"transparent", border:"none", padding:0,
+                        color:P.ac, cursor:"pointer", font:"inherit", textDecoration:"underline",
+                      }}>{gexShowAllStrikes ? "focus" : "show all"}</button>
+                    )}
+                  </>
+                }>
+                  {/* Row height, not just the band, is why the old chart read as
+                      a barcode: TWO bars share each strike (callGex + putGex), so
+                      an 18px row left each about 6px. With the dead tail gone we
+                      can afford 30px a strike; past 40 strikes ("show all") fall
+                      back to 18 so the page does not become a mile long. */}
+                  <div style={{ height:Math.max(360, visibleStrikes.length * (visibleStrikes.length > 40 ? 18 : 30)) }}>
                     <GexStrikesChart visibleStrikes={visibleStrikes} gexData={gexData} />
                   </div>
                 </Card>
@@ -6381,6 +6628,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
             range (see flowBootstrap.test.js). The panel is self-contained — it
             fetches /api/options/market-tide, renders nothing until
             OPTIONS_MARKET_TIDE_ENABLED, and reads no flow (D/FD) state. */}
+        <TabListsNote lists={tabLists} />
         {tab==="Market Tide" && (
           <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
             <MarketTidePanel />
@@ -8785,10 +9033,9 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     const isEtf = isETF(w.S, "");
                     return dataMode === "stocks" ? !isEtf : isEtf;
                   };
-                  // ⛔ WATCH is a DEFERRED part that no fetch site requests on the
-                  // parts path (same gap as ALL_SYMS), so `D.WATCH` is undefined
-                  // and a bare `.filter` crashed the OI Check tab on open. Guard so
-                  // the tab renders empty instead of throwing until WATCH is wired.
+                  // ⛔ WATCH arrives when this tab is opened (useTabLists), so
+                  // `D.WATCH` is undefined until it lands and a bare `.filter`
+                  // would crash the tab in that moment.
                   const visible = oiSearch ? (D.WATCH||[]).filter(w=>(w.S||"").includes(oiSearch)&&w.OI>=5).filter(_tabOk).sort((a,b)=>b.P-a.P).slice(0,40)
                     : (D.WATCH||[]).filter(w=>w.OI>=5&&(capFilter==="All"||w.cap===capFilter)).filter(_tabOk).slice(0,100);
                   fetchPrices(visible.map(w=>({sym:w.S,cp:w.CP,strike:w.K,exp:w.E})));
@@ -8807,9 +9054,8 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                 const isEtf = isETF(w.S, "");
                 return dataMode === "stocks" ? !isEtf : isEtf;
               };
-              // ⛔ WATCH is never fetched on the parts path (see the button guard
-              // above) — this render-time `.filter` is what actually blanked the
-              // OI Check tab on open. Guard against the undefined deferred key.
+              // ⛔ Undefined until this tab's list lands (see the button guard
+              // above): a bare `.filter` here once crashed the tab on open.
               const watchAll = oiSearch ? (D.WATCH||[]).filter(w=>(w.S||"").includes(oiSearch)&&w.OI>=5).filter(_tabOk).sort((a,b)=>b.P-a.P).slice(0,40)
                 : (D.WATCH||[]).filter(w=>w.OI>=5&&(capFilter==="All"||w.cap===capFilter)).filter(_tabOk).slice(0,100);
               // Enrich with live OI data

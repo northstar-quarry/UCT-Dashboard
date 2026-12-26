@@ -190,7 +190,8 @@ def test_the_run_start_probe_is_not_asked_about_a_window_the_listing_settles(reu
     bars_symbol_since._reset_for_tests()
     monkeypatch.setattr(bars_symbol_since, "_table", lambda: {"REUSED": START})
     asked = []                        # (the probe runs on its own thread: a raise there would be swallowed)
-    monkeypatch.setattr(bars_fetch, "_vendor_has_intraday_before", lambda *a, **k: asked.append(a) or True)
+    # (the run-start probe reads the vendor's newest bar too, bars_symbol_since: a time it cannot read proves no gap)
+    monkeypatch.setattr(bars_fetch, "_vendor_intraday_before", lambda *a, **k: asked.append(a) or (True, None))
     r = bars_router.serve_bars_http("REUSED", "15", ASK, to="2010-03-02")
     assert r.status_code == 200 and _body(r)["reason"] == "no_intraday_history"
     assert asked == [], "the vendor was asked about another company's bars"

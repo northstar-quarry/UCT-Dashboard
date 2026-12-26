@@ -476,8 +476,10 @@ def from_js(source: Any) -> Artifact:
                               "colour": colour.group(1) if colour else None})
         if re.search(r"\bbarColor\s*:\s*true", rest):
             art.visuals.add("coloured_line")
+    # (2026-12-25, rig P6475n N086) the prelude's helpers that draw are what they draw: `bar.rows` a table, `bar.linefill`
+    # the shading between two lines (`helperTable.json`); a reply that names them says something true
     for fn, kind in (("label", "label"), ("box", "box"), ("line", "line_drawing"), ("table", "table"),
-                     ("alert", "alert"), ("polyline", "polyline")):
+                     ("rows", "table"), ("linefill", "fill"), ("alert", "alert"), ("polyline", "polyline")):
         if re.search(r"\bbar\s*\.\s*" + fn + r"\s*\(", code):
             art.visuals.add(kind)
     if (art.visuals & {"background", "bar_colour", "coloured_line"}

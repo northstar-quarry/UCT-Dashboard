@@ -231,6 +231,20 @@ _quote_inflight: Dict[str, threading.Event] = {}
 
 # ── the pair table and the switch ───────────────────────────────────────────────────────
 
+_stands_in = False
+
+
+def stand_in(on: bool) -> None:
+    """bars-api answers coins while web restarts (`crypto_standin.arm`): the pairs are known and the live feed may run in
+    this process, though web's switch is not set here. `enabled` / `allowed` (who may read) are not touched by it."""
+    global _stands_in
+    _stands_in = bool(on)
+
+
+def serving() -> bool:
+    return _stands_in or enabled()
+
+
 def normalize(symbol) -> str:
     return symbol.strip().upper() if isinstance(symbol, str) else ""
 
@@ -243,7 +257,7 @@ def is_pair(symbol) -> bool:
     s = normalize(symbol)
     if s in PAIRS:
         return True
-    if not s.endswith("USD") or not enabled():
+    if not s.endswith("USD") or not serving():
         return False
     _ensure_list()
     return s in _listed and not _is_site_ticker(s)
@@ -1488,6 +1502,9 @@ def _serve_intraday(pair: str, tf: str, bars, since, to) -> Tuple[int, dict]:
             "refreshed_at": float(saved_at) if saved_at else None,
             "refresh_state": _state(key, saved_at, now, INTRADAY_TTL_S),
             "newest_bar_is_forming": forming if newest else None, **body_extra}
+    partial = _partial_from(tf, out, saved_at, forming)
+    if partial is not None:
+        body["partial_from"] = partial
     if since_t is not None:
         body["delta"] = True
     body.update(_contract_fields(pair, tf, newest if forming else None, now))
@@ -1872,6 +1889,9 @@ def serve_bars(symbol, tf="D", bars=200, since=None, to=None) -> Tuple[int, dict
             "refreshed_at": float(saved_at) if saved_at else None,
             "refresh_state": _state(pair, saved_at, now),
             "newest_bar_is_forming": forming if newest else None}
+    partial = _partial_from(tf_s, out, saved_at, forming)
+    if partial is not None:
+        body["partial_from"] = partial
     if since_s is not None:
         body["delta"] = True
     body.update(_contract_fields(pair, tf_s, newest if forming else None, now))
@@ -2069,6 +2089,14 @@ def _live_fold_daily(pair, series, now):
             day, series = own, [b for b in series if b["t"] < int(now) - int(now) % DAY_S]
         elif own is None:
             _want_hours(pair, now)
+            if _stands_in and day:
+                # bars-api for web: no hours held to judge the quote's day by, but web's own opening price of today is. A
+                # quote opened elsewhere is the last 24 hours': its range is not today's (web's answer widens the candle)
+                from api.services import crypto_standin
+                opened = crypto_standin.open_of(pair, now)
+                if crypto_days._off(day["o"], opened):
+                    day = {**day, "o": opened, "h": max(opened, day["c"]), "l": min(opened, day["c"])}
+                    series = [b for b in series if b["t"] < int(now) - int(now) % DAY_S]
         # FMP's live quote when held; else the overlay measures against the newest daily close with the wide band
         return crypto_live.overlay_daily(pair, series, now, DAY_S, ref=_live_ref(pair, now), day=day)
     except Exception as e:                        # noqa: BLE001
@@ -2289,7 +2317,23 @@ def quote(symbol) -> dict:
 
 def _utc_day(pair: str, q: dict) -> dict:
     from api.services import crypto_days
-    return crypto_days.quote_day(pair, q)
+    q = crypto_days.quote_day(pair, q)
+    if _stands_in:
+        from api.services import crypto_standin
+        q = crypto_standin.with_web_open(pair, q)
+    return q
+
+
+def _partial_from(tf: str, rows: List[dict], saved_at, forming: bool):
+    """bars-api's answer while web restarts: from this candle on, its candles are made of part of what traded (this server's
+    feed began when it was first asked), so the chart keeps the open and the range it had already seen (the page's
+    `partialRows.js`). None: every candle is whole."""
+    if not _stands_in or not rows:
+        return None
+    if tf in INTRADAY:
+        step, whole = INTRADAY[tf][1], float(saved_at or 0) - VENDOR_LAG_S
+        return next((b["t"] for b in rows if b["t"] + step > whole), None)
+    return rows[-1]["t"] if forming else None
 
 
 def _with_live_price(pair: str, q: dict) -> dict:
@@ -2436,6 +2480,7 @@ def _reset_for_tests() -> None:
         _inflight.clear()
         _quotes.clear()
         _quote_inflight.clear()
+    stand_in(False)
     _failed_at.clear()
     _quote_failed_at.clear()
     _deep_floor.clear()

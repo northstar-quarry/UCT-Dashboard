@@ -417,7 +417,7 @@ def test_the_forming_bar_follows_fmps_own_quote_and_credits_fmp(fmp, inline, clo
     crypto_bars.serve_bars("BTCUSD", "1", 100)
     _, before = crypto_bars.serve_bars("BTCUSD", "1", 100)
     ref = before["bars"][-1]["c"]
-    for price, at in ((ref + 0.5, cur - 50), (ref + 1.0, cur + 5), (ref + 3.0, cur + 15), (ref - 1.0, cur + 25),
+    for price, at in ((ref + 0.5, cur - 2), (ref + 1.0, cur + 5), (ref + 3.0, cur + 15), (ref - 1.0, cur + 25),
                       (ref + 0.25, cur + 35)):
         assert fl.record("BTCUSD", price, at, received=at)
     clock.now = cur + 36

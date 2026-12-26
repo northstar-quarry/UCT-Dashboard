@@ -60,6 +60,8 @@
      that repaints nothing under the scrim and leaves the pointer's target as it was */
   will-change: opacity;
 }
+/* opened from the menu of a stock, which stays open under it (TickerActions.module.css, 10000) */
+.overMenu { z-index: 10010; }
 
 .dialog {
   /* Centered in the viewport by the backdrop's flex, exactly like Chart Settings. */
