@@ -65,6 +65,7 @@ import { UCT_DEFAULT_OFFERED } from './layoutDockPins'
 import { WORKSPACE_DOC_URL } from './VersionHistory'
 import { BOARD_APPLY_URL } from './boardDocument'
 import { __setWorkspaceDocStampForTests } from '../../lib/workspaceDoc'
+import { setBoardCommittedHandler } from '../../lib/workspaceConflict'
 import { publishPrefsUser, __resetPrefsSessionForTests } from '../../lib/prefsSession'
 import { WATCHLIST_DEFAULTS } from '../watchlist/watchlistSettings'
 import { themeTrackerDefaultsForTheme } from '../theme-tracker/themeTrackerSettings'
@@ -220,6 +221,34 @@ describe('ARMED: a board change is ONE compare-and-set document write', () => {
     expect(refreshPreferences).toHaveBeenCalledTimes(1)
     expect(screen.getByTestId('body-scanner')).toBeInTheDocument()
     expect(localStorage.getItem('uct.watchlist.cols')).toBeNull()
+  })
+
+  test('(review-6508 #1) an APPLIED change is noted as this window\'s base at the version the apply answered', async () => {
+    const noted = []
+    setBoardCommittedHandler((patch, version) => noted.push({ patch, version }))
+    try {
+      __setWorkspaceDocStampForTests('document; v=3')
+      global.fetch = armedServer()
+      refreshPreferences.mockResolvedValue(null)                 // the follow-up re-read never lands: the note must not depend on it
+      renderWS('?openLayout=7')
+      await flush()
+      expect(applyPosts()).toHaveLength(1)
+      const sent = JSON.parse(applyPosts()[0][1].body).prefs
+      expect(noted).toEqual([{ patch: sent, version: 4 }])
+    } finally { setBoardCommittedHandler(null) }
+  })
+
+  test('⛔ CONTROL: a refused (409) change is not noted', async () => {
+    const noted = []
+    setBoardCommittedHandler((patch, version) => noted.push({ patch, version }))
+    try {
+      __setWorkspaceDocStampForTests('document; v=3')
+      global.fetch = armedServer({ apply: () => res(409, { detail: { error: 'version_conflict', base_version: 3, head_version: 4 } }) })
+      refreshPreferences.mockResolvedValue({ charts_workspace_layout: CHART_BOARD })
+      renderWS('?openLayout=7')
+      await flush()
+      expect(noted).toEqual([])
+    } finally { setBoardCommittedHandler(null) }
   })
 
   test('a personal template carries its columns INTO the document, and they reach localStorage after the commit', async () => {
