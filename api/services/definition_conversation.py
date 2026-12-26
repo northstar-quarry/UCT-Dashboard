@@ -16584,6 +16584,7 @@ JS_STEP_FLAGS = (
     "cluster_count_repaired", "cluster_count_said",    # (2026-12-25) `door_cluster_count`
     "blanket_settings_cut",                            # (2026-12-24) `reply_claims.blanket_settings_cut`
     "none_in_view_repaired", "none_in_view_said",      # (2026-12-25) `door_in_view_repair.MANY`
+    "followup_offer_cut",                              # (2026-12-25) `reply_brief`
     "reply_colour_words", "reply_colour_fixed_cut",    # (2026-12-26) `door_reply_colours`
     "alpha_mended",
     "edit_propagated", "edit_unpropagated_said",
