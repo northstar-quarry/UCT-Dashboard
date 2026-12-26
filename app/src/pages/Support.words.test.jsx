@@ -195,15 +195,20 @@ describe('one conversation', () => {
   it.each([
     [{ resolved_by: 'member', status_word: 'Answered' }],
     [{ resolved_by: 'admin', status_word: 'Answered' }],
-    [{ resolved_by: 'admin', status_word: 'Fixed' }],
+    [{ resolved_by: 'admin', status_word: 'Fixed', fix_confirmed: false }],   // asked "Is it fixed for you?"
+    [{ resolved_by: 'admin', status_word: 'Fixed', fix_confirmed: true }],    // the member said yes
+    [{ resolved_by: 'admin', status_word: 'Fixed' }],                         // an older server: it does not say, so it is not asked
     [{ resolved_by: 'admin', status_word: 'Planned', kind: 'idea' }],
     [{ resolved_by: 'admin', status_word: 'Not planned', kind: 'idea' }],
     [{ resolved_by: 'admin', status_word: 'Answered', kind: 'message', category: 'account', rating: 3 }],
   ])('closed: %j', async (over) => {
     thread = conversation({ status: 'resolved', ...over })
     open('/support?t=a')
-    await screen.findByRole('button', { name: 'Reopen' })
-    if (!over.rating) fireEvent.click(screen.getByRole('button', { name: 'Not good' }))     // the rating card, opened
+    const asked = over.status_word === 'Fixed' && over.fix_confirmed === false
+    await screen.findByRole('button', { name: asked ? 'Yes, it’s fixed' : 'Reopen' })
+    // the rating card, opened (it waits while "Is it fixed for you?" is still open: one question at a time)
+    if (asked) expect(screen.queryByRole('button', { name: 'Not good' })).toBeNull()
+    else if (!over.rating) fireEvent.click(screen.getByRole('button', { name: 'Not good' }))
     expect(offending()).toEqual([])
   })
 
@@ -231,9 +236,19 @@ describe('one conversation', () => {
     await screen.findByText(/We couldn’t mark it solved/)
     expect(offending()).toEqual([])
     first.unmount()
-    thread = conversation({ status: 'resolved', resolved_by: 'admin', status_word: 'Fixed' })
-    open('/support?t=a')
+    thread = conversation({ status: 'resolved', resolved_by: 'admin', status_word: 'Answered' })
+    const second = open('/support?t=a')
     fireEvent.click(await screen.findByRole('button', { name: 'Reopen' }))
+    await screen.findByText(/We couldn’t reopen it/)
+    expect(offending()).toEqual([])
+    second.unmount()
+    // "Is it fixed for you?": a yes and a "Still wrong" the server refuses
+    thread = conversation({ status: 'resolved', resolved_by: 'admin', status_word: 'Fixed', fix_confirmed: false })
+    open('/support?t=a')
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, it’s fixed' }))
+    await screen.findByText(/We couldn’t save that/)
+    expect(offending()).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'Still wrong' }))
     await screen.findByText(/We couldn’t reopen it/)
     expect(offending()).toEqual([])
   })
