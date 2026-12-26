@@ -1,0 +1,27 @@
+//@version=6
+indicator("Hist Check 607")
+T = syminfo.tickerid
+m(int n) =>
+    ticker.modify(T, session = n == 1 ? session.regular : session.extended)
+f(tf) =>
+    s = ticker.modify(syminfo.tickerid, session.regular)
+    request.security(s, tf, close)
+g(sess, tf) => request.security(ticker.modify(T, sess), tf, high)
+h(sym, tf) =>
+    t = ticker.modify(sym, session = session.regular, adjustment = adjustment.splits)
+    request.security(t, tf, close[1], lookahead = barmerge.lookahead_on)
+k(sym) => ticker.standard(sym)
+plot(f("W"), "A1")
+plot(f("D"), "A2")
+plot(g(session.regular, "M"), "A3")
+plot(g(session.regular, "D"), "A4")
+plot(h(T, "W"), "A5")
+plot(h("AMEX:SPY", "W"), "A6")
+plot(request.security(k(T), "W", low), "A7")
+plot(request.security(ticker.modify(T, adjustment = adjustment.splits), "W", low), "A8")
+plot(request.security(ticker.modify(T, adjustment = adjustment.none), "D", low), "A9")
+plot(request.security(ticker.modify("AMEX:SPY", session.regular), "D", close), "A10")
+plot(request.security(ticker.new("AMEX", "SPY"), "D", close), "A11")
+plot(request.security(ticker.new(syminfo.prefix, syminfo.ticker, session.regular), "W", close), "A12")
+plot(request.security(ticker.new("AMEX", "SPY", session.regular, adjustment.dividends), "D", close), "A13")
+plot(request.security(ticker.inherit(T, "AMEX:SPY"), "D", close), "A14")

@@ -41,7 +41,7 @@ export function barIndexControlRow(capture) {
  *  bar 8172, which is exactly right. (First version compared each value to its ROW number and refuted those.) */
 export function startsAtBar0Refuted(capture) {
   if (!(capture && capture.history && capture.history.startsAtBar0 === true)) return null
-  return contradictedByItsRow(capture)
+  return contradictedByItsRow(capture) || contradictedByItsWords(capture)
 }
 
 function contradictedByItsRow(capture) {
@@ -66,9 +66,27 @@ function contradictedByItsRow(capture) {
   return null
 }
 
+/** ⭐⭐ (2026-12-24) THE CLAIM'S OWN SENTENCE, HELD TO THE CHART. `why` reads "NYSE:RDDT listed 2024-03-21; the first loaded bar is that day": it is
+ *  refuted where the chart is another symbol, or where its first bar stands past the listing day (a day's chart: past the next session; a week's or
+ *  a month's: past that week or month). ⚰️ Ten captures of December 22 to 24 carried that sentence pasted onto charts that open in 2021, 2025 and
+ *  2026 (`hist-check-61-spy-1d`, `hist-check-304-rddt-15`), with no bar_index row to refute it. A sentence that names no day keeps its claim,
+ *  and so does a capture whose own row counts from 0 (`vw-nvi-pvi-spy-1d-full` carries RDDT's sentence, and does start at SPY's listing). */
+const DAYS_PAST = Object.freeze({ '1W': 8, '1M': 32 })
+function contradictedByItsWords(capture) {
+  if (barIndexControlRow(capture)) return null
+  const m = /^\s*(?:([A-Z0-9_.!]+:[A-Z0-9_.!]+)\s+)?listed (\d{4}-\d{2}-\d{2})\b/.exec(String((capture.history || {}).why || ''))
+  if (!m) return null
+  const chart = capture.symbol && typeof capture.symbol === 'object' ? capture.symbol.full_name || capture.symbol.pro_name : null
+  if (m[1] && chart && m[1] !== chart) return `history.startsAtBar0 is REFUTED by its own words, which are about ${m[1]}: the chart is ${chart}`
+  const first = capture.bars && Array.isArray(capture.bars.rows) && capture.bars.rows.length ? capture.bars.rows[0][0] : null
+  const listed = Date.parse(`${m[2]}T00:00:00Z`) / 1000
+  if (!Number.isFinite(first) || !Number.isFinite(listed) || first - listed <= 86400 * (DAYS_PAST[capture.timeframe] || 5)) return null
+  return `history.startsAtBar0 is REFUTED by its own words, "listed ${m[2]}": its first bar is ${new Date(first * 1000).toISOString().slice(0, 10)}`
+}
+
 /** ⭐ The claim as every grader must read it: asserted, or proved for this very first bar by another capture of the same
  *  chart (`listing_witness.mjs`); and in either case not contradicted by the capture's own numbers. */
 export function startsAtBar0Holds(capture) {
   const asserted = !!(capture && capture.history && capture.history.startsAtBar0 === true)
-  return (asserted || !!listingWitnessOf(capture)) && !contradictedByItsRow(capture)
+  return ((asserted && !contradictedByItsWords(capture)) || !!listingWitnessOf(capture)) && !contradictedByItsRow(capture)
 }

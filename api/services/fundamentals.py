@@ -221,6 +221,11 @@ def _build_fundamentals(ticker: str) -> dict[str, Any]:
         _CACHE.set(cache_key, err, ttl=300)
         return err
 
+    # One date for one report, here and in the Screener (`report_date`): Yahoo's is kept for the night's pick.
+    from api.services import report_date
+    yahoo_day = _next_earnings_iso(info)
+    report_date.remember(sym, yahoo_day, info)
+
     result = {
         "ticker": sym,
         "name": info.get("longName") or info.get("shortName") or sym,
@@ -283,8 +288,8 @@ def _build_fundamentals(ticker: str) -> dict[str, Any]:
         "analyst_target_mean": _round(info.get("targetMeanPrice")),
         "analyst_recommendation": info.get("recommendationKey"),
         "analyst_count": info.get("numberOfAnalystOpinions"),
-        # Next earnings (free from .info) — surfaced in the snapshot header
-        "next_earnings": _next_earnings_iso(info),
+        # Next earnings — surfaced in the snapshot header
+        "next_earnings": report_date.shown(sym, yahoo_day),
         # Share structure + short interest (free from .info)
         "float_shares": info.get("floatShares"),
         "shares_outstanding": info.get("sharesOutstanding"),

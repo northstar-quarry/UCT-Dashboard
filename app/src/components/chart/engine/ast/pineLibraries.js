@@ -191,6 +191,26 @@ function classify(stmt) {
 
 const tokensOf = (stmt) => [...stmt.header, ...stmt.body]
 
+const FIXED_WORDS = /^(true|false|and|or|not|int|float|str\.(tostring|upper|lower)|color\.\w+|syminfo\.\w+|timeframe\.(period|main_period|multiplier|is\w+|in_seconds|from_seconds)|math\.(abs|max|min|round|floor|ceil|pow|sqrt|log|log10|exp|sign|pi|e|phi))$/
+const FIXED_MARKS = new Set(['+', '-', '*', '/', '%', '(', ')', ',', '?', ':', '==', '!=', '<', '>', '<=', '>='])
+/** ⭐⭐ ENGINE 154 — IS A `var` OF A LIBRARY'S TOP LEVEL ONE VALUE FOR THE WHOLE RUN? `var int MS_IN_MIN = 60 * 1000`, `var simple int one_bar =
+ *  timeframe.in_seconds()`: written of numbers, texts, colours, facts of the chart and other such values, and no line of the library writes
+ *  it again. It is then the line without its `var`: worked out on the first bar or on each, it is the same. */
+function fixedKept(d, defs, on = new Set()) {
+  if (d.kind !== 'value' || on.has(d.name) || (d.stmt.sub && d.stmt.sub.length) || (d.stmt.body && d.stmt.body.length)) return false
+  if (d.state && d.h[0].value !== 'var') return false
+  const next = new Set([...on, d.name])
+  const written = defs.some((x) => tokensOf(x.stmt).some((t, i, all) => isWord(t, d.name) && all[i + 1] && all[i + 1].kind === 'punct'
+    && /^([-+*/%]|:)=$/.test(all[i + 1].value)))
+  return !written && d.h.slice(topFindEq(d.h) + 1).every((t) => {
+    if (t.kind === 'punct') return FIXED_MARKS.has(t.value)
+    if (t.kind !== 'ident') return true
+    if (FIXED_WORDS.test(String(t.value))) return true
+    const other = defs.filter((x) => x.name === t.value)
+    return other.length === 1 && fixedKept(other[0], defs, next)
+  })
+}
+
 /** The names a definition DECLARES for itself — parameters, locals, loop
  *  variables, tuple targets — each with the position (in `tokensOf(stmt)`) of its
  *  first declaration and that token. Pine scoping, read positionally: a reference
@@ -347,17 +367,18 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
       }
       // ⭐⭐ U15 Phase B — A v5 LIBRARY IN A v6 SCRIPT IS LINKED, held to the v6 migration guide: at
       // emit, the code the script reaches must hold no construct whose meaning v6 changed
-      // (`crossVersionDifference`), or the import line is refused naming it. Every other pair (a v6
-      // library in a v5 script, any older version) stays refused: TradingView runs each at its own
-      // version and this engine compiles one program at one version.
-      const crossVersion = lib.version === 5 && mainVersion === 6
+      // (`crossVersionDifference`), or the import line is refused naming it. ENGINE 154: and a v6 library in a v5
+      // script, held to the same list read the other way: a construct the guide never changed means one thing in both.
+      // Any older version stays refused: TradingView runs each at its own version and this engine compiles one
+      // program at one version.
+      const crossVersion = (lib.version === 5 && mainVersion === 6) || (lib.version === 6 && mainVersion === 5)
       if (lib.version !== mainVersion && !crossVersion) {
         throw new LinkRefusal(`the library \`${imp.path}\` is written in Pine v${lib.version} and this script in v${mainVersion}; TradingView runs each at its own version and this engine compiles one program at one version`)
       }
       // ⭐⭐ U15 Phase B (coordinator ruling 2026-11-16) — and only for a version on the admission table
       // (`pineLibraryCrossVersion.json`; since 2026-12-23 every version the store serves)
       if (crossVersion && !crossVersionAdmitted(imp.path, admission)) {
-        throw new LinkRefusal(`the library \`${imp.path}\` is written in Pine v5 and this script in v6. TradingView runs a library at its own version and this engine compiles one program at one version, so a v5 library is linked into a v6 script only for a version graded against TradingView in v6 scripts, and \`${imp.path}\` has not been`, LIBRARY_VERSION)
+        throw new LinkRefusal(`the library \`${imp.path}\` is written in Pine v${lib.version} and this script in v${mainVersion}. TradingView runs a library at its own version and this engine compiles one program at one version, so a library of the other version is linked only where it was graded against TradingView in such a script, and \`${imp.path}\` has not been`, LIBRARY_VERSION)
       }
       const stmts = blockStatements(lib.tokens, lib.indents, 0)
       const defs = stmts.map((s) => ({ stmt: s, ...classify(s) }))
@@ -423,6 +444,15 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
         const all = tokensOf(d.stmt)
         for (let i = 0; i < all.length; i += 1) {
           const t = all[i]
+          // (engine 153) a type named only as what a list holds (`array<collectedData>`) is needed too
+          for (const w of Array.isArray(t.typeArgs) ? t.typeArgs : []) {
+            const [head, sub] = String(w).split('.')
+            if (byName.has(head)) queue.push(head)
+            else if (sub && unit.nested.has(head)) {
+              if (!nestedNeeds.has(head)) nestedNeeds.set(head, new Set())
+              nestedNeeds.get(head).add(sub)
+            }
+          }
           if (t.kind !== 'ident' || fields.has(i)) continue
           const v = String(t.value)
           const parts = v.split('.')
@@ -455,10 +485,10 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
   const emit = (unit) => {
     const kept = unit.defs.filter((d) => unit.keep.has(d))
     if (unit.crossVersion) {
-      const diff = crossVersionDifference(kept, unit.lib.indents, { skip: islandFamilies })
+      const diff = crossVersionDifference(kept, unit.lib.indents, { skip: islandFamilies, wroteV6: unit.lib.version === 6 })
       if (diff) {
         const at = diff.tok && Number.isFinite(diff.tok.line) ? `, line ${diff.tok.line}` : ''
-        throw new LinkRefusal(`the library \`${unit.imp.path}\` is written in Pine v5 and this script in v6, and the code this script uses holds ${diff.what}${at}: ${diff.why}. TradingView runs a library at its own version; this engine compiles one program at one version, so it links a v5 library only where the two versions mean the same thing`, LIBRARY_VERSION)
+        throw new LinkRefusal(`the library \`${unit.imp.path}\` is written in Pine v${unit.lib.version} and this script in v${mainVersion}, and the code this script uses holds ${diff.what}${at}: ${diff.why}. TradingView runs a library at its own version; this engine compiles one program at one version, so it links a library of the other version only where the two versions mean the same thing`, LIBRARY_VERSION)
       }
     }
     const values = new Map()
@@ -470,7 +500,7 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
       if (d.kind === 'fn' && unit.keep.has(d)) fns.add(d.name)
     }
     for (const [name, d] of values) {
-      if (d.state) throw new LinkRefusal(`the library \`${unit.imp.path}\` keeps \`${name}\` across bars at its top level, and its exports read it`)
+      if (d.state && !fixedKept(d, unit.defs)) throw new LinkRefusal(`the library \`${unit.imp.path}\` keeps \`${name}\` across bars at its top level, and its exports read it`)
     }
     // a kept value reassigned by the library's own top-level code
     for (const d of unit.defs) {
@@ -509,7 +539,7 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
       let depth = 0
       for (let i = 0; i < stmtToks.length; i += 1) {
         const t = stmtToks[i]
-        if (t === skip) continue
+        if (t === skip || (d.kind === 'value' && d.state && t === d.h[0])) continue
         if (isPunct(t, '(') || isPunct(t, '[')) depth += 1
         else if (isPunct(t, ')') || isPunct(t, ']')) depth = Math.max(0, depth - 1)
         // ⭐⭐ the version island: a token of a library in another Pine version carries that version (`versionAt`)
@@ -531,6 +561,16 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
               c.value = rewriteAlias(nunit, parts.slice(1), next) || v
             }
           }
+        }
+        // ⭐⭐ ENGINE 153 — and the type words a collection is written with (`method avg(array<collectedData> id)`): left as
+        // the library wrote them, an item of such a list was a record of no known type, and nothing it holds could be read
+        if (Array.isArray(t.typeArgs)) {
+          c.typeArgs = t.typeArgs.map((w) => {
+            const parts = String(w).split('.')
+            if (typesAndEnums.has(parts[0]) && parts.length === 1) return mangle(unit, parts[0])
+            const nested = parts.length === 2 && unit.nested.has(parts[0]) ? unit.nested.get(parts[0]).unit : null
+            return (nested && rewriteAlias(nested, parts.slice(1), null)) || w
+          })
         }
         if (t.line > maxLine) maxLine = t.line
         out.push(c)
@@ -565,6 +605,10 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
   const mainMethods = new Set()
   for (const t of tokens) {
     if (t.kind !== 'ident') continue
+    for (const w of Array.isArray(t.typeArgs) ? t.typeArgs : []) {
+      const [head, sub] = String(w).split('.')
+      if (sub && aliasOf.has(head)) needs.set(head, new Set([...(needs.get(head) || []), sub]))
+    }
     const parts = String(t.value).split('.')
     if (!t.member && aliasOf.has(parts[0]) && parts[1]) {
       if (!needs.has(parts[0])) needs.set(parts[0], new Set())
@@ -642,7 +686,16 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
   // ── the script's own `alias.X` → the spliced names ────────────────────────
   const names = new Map()
   for (let i = 0; i < newTokens.length; i += 1) {
-    const t = newTokens[i]
+    let t = newTokens[i]
+    // (engine 153) `array<lib.Pivot>`: the type a list holds is the library's, as `lib.Pivot p` is
+    if (!t.lib && Array.isArray(t.typeArgs)) {
+      const own = t.typeArgs.map((w) => {
+        const parts = String(w).split('.')
+        const unit = parts.length === 2 ? unitOfAlias.get(parts[0]) : null
+        return (unit && rewriteAlias(unit, parts.slice(1), null)) || w
+      })
+      if (own.some((w, k) => w !== t.typeArgs[k])) { t = { ...t, typeArgs: own }; newTokens[i] = t }
+    }
     if (t.lib || t.kind !== 'ident' || t.member) continue
     const parts = String(t.value).split('.')
     const unit = unitOfAlias.get(parts[0])

@@ -107,8 +107,15 @@ FOLLOWER_ROUTES: dict[str, str] = {
     "/api/chart/markers/{ticker}": "HIT-ONLY: peek_chart_markers (memory, then a disk copy the leader would not "
                                    "refresh); else hands off (the leader builds / refreshes)",
     "/api/chart-markers/{ticker}": "the same handler as /api/chart/markers/{ticker}: HIT-ONLY, else hands off",
-    "/api/research/snapshot/{sym}": "HIT-ONLY: peek_snapshot (memory, then a FRESH fund_snapshots row); stale or "
-                                    "missing hands off (the leader serves stale and schedules the rebuild)",
+    "/api/ticker-logo/{sym}": "HIT-ONLY (2026-12-25): the PNG the leader wrote to the shared volume (logo_cache), read "
+                              "once on the route's own lane and held in memory for HIT_HOLD_S; a miss, or a coin whose "
+                              "picture is being replaced, hands off (the resolve's cap and dedup, _INFLIGHT 8, are the "
+                              "leader's). The leader served 379 of these in one minute on 2026-12-25 16:48Z and froze",
+    "/api/research/snapshot/{sym}": "STALE-WHILE-REVALIDATE (2026-12-25): peek_snapshot (memory, then a FRESH "
+                                    "fund_snapshots row), else peek_stale_snapshot (a stored row within the leader's "
+                                    "own 2-day stale-serve window) answered at once with ONE background kick to the "
+                                    "leader (leader_refresh_kick, per symbol per 120 s), which rebuilds; a MISSING "
+                                    "row hands off (the leader builds)",
     # ── ⭐ (2026-12-08) the other research GETs: HIT-ONLY off the answer the LEADER kept (api/services/research_answers.py:
     #    its own answer, as encoded, until its cache entry expires, of this build), else hands off. Keyed by symbol and
     #    query only: none reads the caller. Rail: tests/test_research_answers_follower.py ──
@@ -157,7 +164,31 @@ FOLLOWER_ROUTES: dict[str, str] = {
                          "ranks by a market read) hands off",
     "/api/single-stock-etfs/{symbol}": "require_paid (DB) + ss.read_family: a read-only SQLite read every time, no "
                                        "_LOOKUP_CACHE (so no rebuild lag) and no self-heal; unreadable hands off",
+    # ── ⭐ (2026-12-24) THE SCREENER'S FIRST OPEN. Every one of its requests went to the leader, so an evening of
+    #    background work there held up a member's first list (45 opens: 2.1 s in the middle, 15.6 s at worst). Its scans
+    #    are POSTs (READ_POSTS below). Rail: tests/test_screener_follower.py ──
+    "/api/screener/saved-screens": "the member's saved screens in SQLite + the starters in code; the RS caution line, the "
+                                   "first-night line and the RS alert toggle are rows of screener.db read per request: "
+                                   "nothing in memory",
+    "/api/screener/grammar": "the grammar as code (grammar.describe): the field registry and env flags, the same in "
+                             "every process",
 }
+
+#: ⭐ (2026-12-24) A POST THAT ONLY READS: a screen to run is sent in a body because it does not fit an address. Template
+#: -> why a FOLLOWER answers it as the leader would, by the same rule as FOLLOWER_ROUTES. ⛔ Never a route that writes,
+#: starts a job or asks a vendor. The follower keeps the body it read, so a hand-off sends the leader the same request.
+_SCAN = ("screener.db + the member's own lists in auth.db, read per request; the two facts only the leader holds come from "
+         "screener/shared_state.py (the live sweep's receipt, in RAM) and the buyout set the leader saves to the volume; "
+         "either one missing hands off (query.another_process_must_answer)")
+READ_POSTS: dict[str, str] = {
+    "/api/screener/scan": _SCAN,
+    "/api/screener/scan/batch": _SCAN,
+    "/api/screener/analyze": "the same reads as a scan, grouped in SQL: " + _SCAN,
+    "/api/screener/count/batch": "the same reads as a scan, counted; its 60 s count cache is per process and keyed on "
+                                 "the member and the snapshot: " + _SCAN,
+}
+#: The biggest body a follower keeps. A bigger or endless one goes straight on to the leader.
+READ_POST_MAX_BODY = 256 * 1024
 
 #: Templates a follower tries only for a symbol shaped like a coin pair (the last part of the path).
 COIN_ONLY = frozenset({"/api/bars/{ticker}", "/api/crypto/quote/{symbol}"})
@@ -174,7 +205,6 @@ NOT_ON_FOLLOWER: dict[str, str] = {
     "/api/watchlists/{wl_id}": "VENDOR-ON-MISS: warm_bars_async provider fetches on a per-process pool",
     "/api/bars-today-pack": "VENDOR-ON-MISS: a whole-market Massive snapshot per process per 15 s",
     "/api/etf/symbols": "VENDOR-ON-MISS: a cold paginated Massive ETF listing per process",
-    "/api/ticker-logo/{sym}": "VENDOR-ON-MISS: resolve cap and dedup are in-process (_INFLIGHT 8)",
     # ── 2026-11-30 audit of the next most-requested GETs (web-front's logs, the open): stay on the leader ──
     "/api/r/chart-settings": "_check_token's _rate_limit counts hits in an in-process list: a follower would double "
                              "the render routes' per-minute budget",
@@ -311,7 +341,10 @@ def _template_cached(_app_id, app, method: str, path: str):
 
 def follower_serves(app, method: str, path: str) -> bool:
     """True iff a follower answers (method, path) itself: a read method AND an allowlisted route template AND no
-    published maintenance window (during one the leader answers everything, so its 503 reaches every member)."""
+    published maintenance window (during one the leader answers everything, so its 503 reaches every member). A POST
+    only when its own template is one of READ_POSTS: a GET entry never lets a write through."""
+    if method == "POST":
+        return _template_of(app, "POST", path) in READ_POSTS and not web_roles.maintenance_on()
     if method not in READ_METHODS:
         return False
     template = _template_of(app, "GET", path)
@@ -322,6 +355,30 @@ def follower_serves(app, method: str, path: str) -> bool:
         if not crypto_mirror.shaped(path.rsplit("/", 1)[-1]):
             return False
     return not web_roles.maintenance_on()
+
+
+async def _read_ahead(receive, limit: int):
+    """(the body's messages as they came, whether that is the whole body). Stops at `limit` bytes."""
+    kept, size = [], 0
+    while True:
+        m = await receive()
+        kept.append(m)
+        size += len(m.get("body", b""))
+        if m["type"] == "http.disconnect" or not m.get("more_body", False):
+            return kept, True
+        if size > limit:
+            return kept, False
+
+
+def _again(kept: list, receive):
+    """A `receive` that gives `kept` first and then whatever still comes: the same request, readable once more."""
+    left = iter(kept)
+
+    async def one():
+        for m in left:
+            return m
+        return await receive()
+    return one
 
 
 def _asks_the_leader(scope) -> bool:
@@ -359,6 +416,12 @@ class WebRoleMiddleware:
                                    or _asks_the_leader(scope)):
             await proxy_to_leader(scope, receive, send, is_feed=feed)
             return
+        kept = None
+        if role == "follower" and scope.get("method") == "POST":
+            kept, whole = await _read_ahead(receive, READ_POST_MAX_BODY)
+            if not whole:
+                await proxy_to_leader(scope, _again(kept, receive), send, is_feed=feed)
+                return
         tag = web_roles.served_by().encode()
         handed = False
         follower = role == "follower"
@@ -375,9 +438,9 @@ class WebRoleMiddleware:
                 message["headers"] = [*message.get("headers", ()), (SERVED_BY, tag)]
             await send(message)
 
-        await guard_drain(self.app, scope, receive, send_tagged, is_feed=feed)
+        await guard_drain(self.app, scope, receive if kept is None else _again(kept, receive), send_tagged, is_feed=feed)
         if handed:
-            await proxy_to_leader(scope, receive, send, is_feed=feed, handed=True)
+            await proxy_to_leader(scope, receive if kept is None else _again(kept, receive), send, is_feed=feed, handed=True)
 
 
 def hand_off_response():
@@ -500,7 +563,7 @@ async def _hand_off(scope, receive, send, port, disconnected: asyncio.Event, is_
         headers.append((HANDED_HEADER, b"1"))
     has_body = any(k.lower() == b"content-length" and v.strip() not in (b"", b"0") for k, v in headers)
     has_body = has_body or any(k.lower() == b"transfer-encoding" for k, _ in scope.get("headers", ()))
-    if handed:
+    if handed and scope.get("method", "GET") in READ_METHODS:   # a handed POST brings its kept body along (_again)
         # ⛔ (review of #3542, N1) A hand-off re-sends a GET the follower ALREADY ran: whatever body it carried was
         # either read there or never will be, so re-streaming it from `receive` would wait for the client to
         # disconnect. The leader gets the request without a body (these are bodiless GET reads).

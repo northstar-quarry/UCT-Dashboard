@@ -28,26 +28,16 @@ export function lowerTfServingEnabled() {
   try { return _gate() === true } catch { return false }
 }
 
-let _gate5 = null
-
-/** ⭐ "closes only" (2026-12-22) — the 5-minute bars' OWN switch, registered the same way and off the same way. */
-export function registerLowerTf5Gate(fn) {
-  _gate5 = typeof fn === 'function' ? fn : null
+/** ⭐⭐ ENGINE 155 — OUR OWN INTRADAY BARS ARE SERVED, every price, the volume and every length, once the gate above is on (the owner's
+ *  ruling of 2026-12-25, which takes the place of "closes only" and of the odd-lot ruling of 2026-11-26). What is known to differ from
+ *  TradingView's is written down in docs/pine/evidence/lower-tf-closes-only-2026-12-22.md: a high or a low that holds a print they leave
+ *  out, odd lots in the volume, the first trade of the day. Kept as functions, so one place takes the ruling back.
+ *  Why OUR bars at `code` are not served although the gate is on (the end of a sentence), or null when they are. */
+export function lowerTfCodeUnproven() {
+  return null
 }
 
-/** May a read at 5 minutes be served too? Never on its own: the gate above is asked first (`lowerTfRefusal`). */
-export function lowerTf5ServingEnabled() {
-  if (!_gate5) return false
-  try { return _gate5() === true } catch { return false }
-}
-
-/** The timeframes whose closes were compared on both symbols, each over more than 340 sessions. */
-export const LOWER_TF_PROVEN_CODES = Object.freeze(['15', '60', '240'])
-
-/** Why OUR bars at `code` are not served although the gate is on (the end of a sentence), or null when they are. */
-export function lowerTfCodeUnproven(code) {
-  const c = String(code)
-  if (LOWER_TF_PROVEN_CODES.includes(c)) return null
-  if (c !== '5') return 'they have not been compared with TradingView\'s on enough symbols'
-  return lowerTf5ServingEnabled() ? null : 'part of our 5-minute history is rounded to a whole cent'
+/** May our own intraday VOLUME not be read? */
+export function lowerTfVolumeUnproven() {
+  return false
 }

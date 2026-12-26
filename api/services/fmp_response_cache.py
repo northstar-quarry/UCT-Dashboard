@@ -31,6 +31,7 @@ import os
 import sqlite3
 import threading
 import time
+from contextlib import contextmanager
 from datetime import date
 
 _log = logging.getLogger(__name__)
@@ -93,6 +94,22 @@ def _db():
     return c
 
 
+@contextmanager
+def _writing():
+    """The one connection, for a write. ⛔ A write that fails is ROLLED BACK (2026-12-24): python's sqlite3 opens a
+    transaction before an INSERT and leaves it open when the INSERT fails ("database is locked": the other web
+    processes write this file too). The next read then ran inside that transaction, on the file as it was, and every
+    write after it failed at once as out of date: 1,080 lost writes in five minutes on web, each one bought from FMP
+    again."""
+    with _lock:
+        c = _db()
+        try:
+            yield c
+        except Exception:
+            c.rollback()
+            raise
+
+
 def _key(path: str, params: dict) -> str:
     clean = {k: str(v) for k, v in (params or {}).items() if k != "apikey"}
     return path + "?" + json.dumps(clean, sort_keys=True)
@@ -148,8 +165,7 @@ def put(path: str, params: dict, body, now: float | None = None) -> None:
         if len(text) > MAX_BODY:
             return
         now = time.time() if now is None else now
-        with _lock:
-            c = _db()
+        with _writing() as c:
             c.execute("INSERT OR REPLACE INTO r (k, body, expires) VALUES (?, ?, ?)",
                       (_key(path, params), text, now + ttl))
             c.commit()
@@ -167,8 +183,7 @@ def drop(path: str, params: dict | None = None, *, symbol: str | None = None) ->
     if not enabled():
         return
     try:
-        with _lock:
-            c = _db()
+        with _writing() as c:
             if symbol:
                 c.execute("DELETE FROM r WHERE k >= ? AND k < ? AND instr(k, ?) > 0",
                           (path + "?", path + "@", f'"symbol": "{symbol.upper()}"'))

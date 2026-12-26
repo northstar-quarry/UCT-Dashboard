@@ -1,0 +1,60 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-23 (set d pine_edit-D002): a candle's colour ('only on green bars', 'skipped every red bar') is not a colour the script draws, unless the script paints bars or the clause says it paints them; an unbacked adjective colour loses its word, not its sentence. DOOR_CANDLE_COLOUR_WORDS=off restores master.",
+  "mutants": [
+    {
+      "id": "CC-1",
+      "mutant": "a bar after a condition word is read as a drawn colour again",
+      "file": "api/services/reply_claims.py",
+      "from": "        return True                                       # \"only on green bars\", \"skipped every red bar\"",
+      "to": "        return False",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_candle_colours.py",
+      "expectRed": "a_candle_colour_is_no_colour_claim"
+    },
+    {
+      "id": "CC-2",
+      "mutant": "a script that paints its bars no longer has bar colours judged",
+      "file": "api/services/reply_claims.py",
+      "from": "    if _PAINTS_BARS_CODE.search(code) or re.search(r\"\\bbarcolou?r\\b\", sentence, re.I):",
+      "to": "    if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_candle_colours.py",
+      "expectRed": "a_script_that_paints_bars"
+    },
+    {
+      "id": "CC-3",
+      "mutant": "a sentence saying the script paints bars a colour passes",
+      "file": "api/services/reply_claims.py",
+      "from": "    return not (_PAINT_VERB.search(clause) or after)",
+      "to": "    return True",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_candle_colours.py",
+      "expectRed": "said_to_paint_bars"
+    },
+    {
+      "id": "CC-4",
+      "mutant": "an unbacked adjective colour cuts its clause again",
+      "file": "api/services/reply_claims.py",
+      "from": "        edits.append((a, b, words))",
+      "to": "        pass",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_candle_colours.py",
+      "expectRed": "loses_its_word_not_its_sentence"
+    },
+    {
+      "id": "CC-5",
+      "mutant": "a line's colour after 'every bar' is read as a candle",
+      "file": "api/services/reply_claims.py",
+      "from": "        return False                                      # \"on every bar a green line\": the colour is the line's",
+      "to": "        pass",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_candle_colours.py",
+      "expectRed": "condition_word_does_not_hide"
+    },
+    {
+      "id": "CC-6",
+      "mutant": "the Lab colour reader renames candle colours again",
+      "file": "api/services/reply_claims.py",
+      "from": "                if not _claim_said(s, at) or _is_candle_colour(s, m.start(), m.end(), text):",
+      "to": "                if not _claim_said(s, at):",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_candle_colours.py",
+      "expectRed": "a_candle_colour_is_no_colour_claim"
+    }
+  ]
+}

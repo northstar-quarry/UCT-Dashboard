@@ -1,0 +1,31 @@
+//@version=6
+indicator("Hist Check 579", overlay = false)
+string kind = input.string("Traditional", "Kind")
+count(bool on) =>
+    var int n = 0
+    if on and bar_index > 0
+        n += 1
+    n
+levels(int every) =>
+    bool turn = timeframe.change(timeframe.period) and year(time_tradingday, syminfo.timezone) % every == 0
+    request.security(ticker.modify(syminfo.tickerid, settlement_as_close = settlement_as_close.on), "M", [ta.pivot_point_levels(kind, turn), ta.pivot_point_levels(kind, turn, developing = true), count(turn)], lookahead = barmerge.lookahead_on)
+[a, b, n] = levels(1)
+[a2, b2, n2] = levels(2)
+plot(na(a) ? -1 : a.size(), "A1")
+plot(na(a) ? na : a.get(0), "A2")
+plot(na(a) ? na : a.get(1), "A3")
+plot(na(a) ? na : a.get(10), "A4")
+plot(na(b) ? na : b.get(0), "A5")
+plot(na(b) ? na : b.get(2), "A6")
+plot(n, "A7")
+plot(na(a2) ? na : a2.get(0), "A8")
+plot(na(b2) ? na : b2.get(0), "A9")
+plot(n2, "A10")
+plot(request.security(ticker.modify(syminfo.tickerid, settlement_as_close = settlement_as_close.on), "M", close, lookahead = barmerge.lookahead_on), "A11")
+plot(request.security(syminfo.tickerid, "M", close, lookahead = barmerge.lookahead_on), "A12")
+x = request.security(syminfo.tickerid, "W", ta.pivot_point_levels("Fibonacci", timeframe.change("M")))
+plot(na(x) ? na : x.get(3), "A13")
+y = request.security(syminfo.tickerid, "W", timeframe.change(timeframe.period) ? 1 : 0)
+plot(y, "A14")
+plot(request.security(syminfo.tickerid, "W", timeframe.change("M") ? 1 : 0), "A15")
+plot(request.security(syminfo.tickerid, "M", year(time_tradingday, syminfo.timezone) * 100 + month(time_tradingday, syminfo.timezone)), "A16")

@@ -194,7 +194,7 @@ def test_embed_header_row_aligns_with_data_rows():
     head = next(l for l in rows if "TICKER" in l)
     data = next(l for l in rows if " BZ " in l)
     assert head.index("TICKER") == data.index("BZ")
-    assert head.index("WHERE") == data.index("15.78")
+    assert head.index("WHERE") == data.index("$15.78")   # the $ is part of the cell
 
 
 def test_embed_all_etf_headline_falls_back():
@@ -208,13 +208,22 @@ def test_embed_all_etf_headline_falls_back():
 
 # ── coalescing (one embed per window) ──────────────────────────────────────
 def _capture_posts(monkeypatch):
-    """Stub the Discord post + record lookup so a flush 'succeeds' without network."""
+    """Stub the Discord post + record lookup so a flush 'succeeds' without network.
+
+    Stubs BOTH surfaces: the flush renders a PNG card and falls back to the text
+    embed only if rendering raises, so a test that stubbed one would silently let
+    the other reach the network."""
     posts = []
+
+    def _fake_card(png, caption):
+        posts.append({"png": png, "caption": caption})
+        return True
 
     def _fake_post(embed):
         posts.append(embed)
         return True
 
+    monkeypatch.setattr(bb, "_post_card", _fake_card)
     monkeypatch.setattr(bb, "_post_embed", _fake_post)
     import api.darkpool_records as dr
     monkeypatch.setattr(dr, "record_notionals", lambda *a, **k: {})
@@ -368,12 +377,16 @@ def test_print_context_filters_to_requested_tickers(tmp_path, monkeypatch):
 
 
 def test_fmt_where_single_range_and_flat_cross():
-    assert bb._fmt_where({"lo": 168.94, "hi": 168.94, "prints": 18}) == "168.94 x18"
-    assert bb._fmt_where({"lo": 168.94, "hi": 168.94, "prints": 1}) == "168.94"
-    assert bb._fmt_where({"lo": 350.57, "hi": 352.90, "prints": 42}) == "350.57-352.90"
+    # The $ reads as a PRICE, not a count — members take these as support and
+    # resistance levels, and a bare 168.94 beside "18 prints" was ambiguous.
+    assert bb._fmt_where({"lo": 168.94, "hi": 168.94, "prints": 18}) == "$168.94 x18"
+    assert bb._fmt_where({"lo": 168.94, "hi": 168.94, "prints": 1}) == "$168.94"
+    assert bb._fmt_where({"lo": 350.57, "hi": 352.90, "prints": 42}) == "$350.57-$352.90"
     # no context → fall back to the single stored print price
-    assert bb._fmt_where({"price": 20.30}) == "20.30"
+    assert bb._fmt_where({"price": 20.30}) == "$20.30"
     assert bb._fmt_where({}) == ""
+    # both ends carry it, matching the EOD card's PRICE ZONE column
+    assert bb._fmt_where({"lo": 1234.5, "hi": 1240.0, "prints": 3}).count("$") == 2
 
 
 def test_fmt_window():
@@ -419,3 +432,65 @@ def test_embed_footer_no_longer_reprints_the_legend():
                           "2026-08-20T19:12:00+00:00")
     assert emb["footer"]["text"] == "UCT Intelligence \u00b7 Dark Pool"
     assert "50-day" not in emb["footer"]["text"]
+
+
+def _table_rows(desc):
+    inb, out = False, []
+    for line in desc.splitlines():
+        if line.startswith("```"):
+            inb = not inb
+            continue
+        if inb:
+            out.append(line)
+    return out
+
+
+def test_rows_fit_one_line_in_discord():
+    """REGRESSION, PR #5638 test post: at ~54 chars the trailing ★ wrapped onto
+    its own line in the embed, on every starred row. The budget is 46."""
+    events = [_ev("BRK.B", 2.55e9, 576.18, 150), _ev("ODFL", 977e6, 168.94, 246)]
+    for e, (lo, hi, n) in zip(events, [(566.62, 576.18, 9), (168.94, 168.94, 18)]):
+        e.update(lo=lo, hi=hi, prints=n, t0=960, t1=992, close_pct=100.0)
+    d = bb._build_embed(events, {"BRK.B": 1e6, "ODFL": 1e6},
+                        "2026-08-20T19:12:00+00:00")["description"]
+    rows = _table_rows(d)
+    assert rows, "expected a rendered table"
+    assert max(len(r) for r in rows) <= 46
+
+
+def test_dashboard_link_lands_on_the_dark_pool_tab():
+    assert bb._dashboard_url().endswith("/options-flow?view=darkpool")
+
+
+# ── the card is a PNG, so the TEXT has to carry the tickers ────────────────
+# Discord search indexes message content and never the pixels of an attachment.
+# Moving from a monospace embed to a rendered card silently cost ticker search;
+# these guard the line that buys it back.
+def test_search_line_dedupes_and_skips_blanks():
+    from api.darkpool_eod import ticker_search_line
+    assert ticker_search_line([]) == ""
+    assert ticker_search_line([None, "  ", ""]) == ""
+    assert ticker_search_line(["hlt", "HLT", None, " gm "]) == "-# HLT GM"
+
+
+def test_search_line_trims_to_budget_and_discloses_the_tail():
+    from api.darkpool_eod import ticker_search_line
+    line = ticker_search_line([f"T{i:03d}" for i in range(300)])
+    assert len(line) < 1100                      # fits Discord's content cap
+    assert "+120 more, searchable on the dashboard" in line
+    assert "T000" in line and "T299" not in line  # rank order, head kept
+
+
+def test_card_caption_carries_every_ticker_for_search():
+    events = [_ev("VOO", 1.05e9, 700.65, 19, is_etf=True),
+              _ev("IQMM", 320e6, 100.10, 174),
+              _ev("MCHP", 977e6, 63.60, 94),
+              _ev("TINY", 1e6, 5.00, 3)]
+    _png, caption = bb.build_card(events, {})
+    for t in ("VOO", "IQMM", "MCHP", "TINY"):
+        assert t in caption, f"{t} is unsearchable: not in the message text"
+
+
+def test_card_renders_a_real_png():
+    _png, _ = bb.build_card([_ev("IQMM", 320e6, 100.10, 174)], {})
+    assert _png[:8] == b"\x89PNG\r\n\x1a\n"

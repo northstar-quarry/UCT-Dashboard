@@ -195,8 +195,10 @@ def test_the_expiry_reaches_massive_as_M_D_YYYY_including_a_year_less_one(rig):
                                                 ("TSLA", "C", 200.0, "1/15/2027")])
 
 
-def test_the_cap_the_chunks_and_the_pause_are_the_sweeps_own(rig):
-    assert (tracker.SNAPSHOT_CAP, tracker.SNAPSHOT_CHUNK, tracker.SNAPSHOT_CHUNK_PAUSE_S) == (200, 50, 2)
+def test_the_cap_the_chunks_and_the_pause_are_the_sweeps_own(rig, monkeypatch):
+    # 2026-12-26: the cap went from 200 to 1000 when ten picks a day began to be saved (it would fill in a month).
+    assert (tracker.SNAPSHOT_CAP, tracker.SNAPSHOT_CHUNK, tracker.SNAPSHOT_CHUNK_PAUSE_S) == (1000, 50, 2)
+    monkeypatch.setattr(tracker, "SNAPSHOT_CAP", 200)
     assert massive.MAX_CONCURRENCY <= 20        # no looser than the Schwab chain bound this replaced
     picks = [_pick(f"S{i:03d}", saved=f"2026-{1 + i % 11:02d}-{1 + i % 27:02d}") for i in range(230)]
     active = rig.load(*picks)

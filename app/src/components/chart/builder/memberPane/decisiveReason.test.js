@@ -2,7 +2,8 @@
 //
 // ⭐⭐ ENGINE 130 (E) — THE SENTENCE NAMES WHAT WOULD ACTUALLY HAVE TO CHANGE.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { decisiveReasonOf } from './decisiveReason.js'
+import { decisiveReasonOf, requestInPlainWords, NOTHING_TO_DRAW } from './decisiveReason.js'
+import { DOOR_NOTHING_TO_DRAW } from '../editorStatus.js'
 import { memberPaneDefinition } from './memberPaneDefinition.js'
 import { __allowEveryRuntimeScriptForTests, __resetRuntimeAllowList, latchRuntimeAdmission, runtimeSourceHash,
   setRuntimeCapabilityAdmission } from '../../engine/runtimeKill.js'
@@ -114,4 +115,47 @@ describe('the rule', () => {
   it('a work-note reference never reaches the member', () => {
     expect(decisiveReasonOf({ ...H, why: 'a walk over `m` is not yet captured (W6-F1) in this lane' }).reason).not.toMatch(/W6-F1|this lane/)
   })
+})
+
+describe('⭐ ENGINE 153 — a script the formula lane found nothing to draw in', () => {
+  const N = { hostGuard: null, hostReason: NOTHING_TO_DRAW }
+  it('reads what stops its drawing, not that it declares nothing', () => {
+    const r = decisiveReasonOf({ ...N, code: 'pine:type', why: 'pine:type — a user-defined type — `a.b`', line: 7 })
+    expect(r.replaces).toBe(true)
+    expect(r.reason).toContain('a field or method of a type of its own')
+    expect(r.reason).toContain('(line 7)')
+    expect(r.reason).not.toContain('declares nothing')
+    expect(decisiveReasonOf({ ...N, code: 'runtime:object-op', why: 'runtime:object-op — a — `line.x`' }).reason).toContain('draws with an operation')
+  })
+  it('CONTROL: a decline that is not about the script leaves the sentence, and so does another reason with no guard', () => {
+    for (const code of ['runtime:killed', 'runtime:nothing-drawn', 'runtime:build']) expect(decisiveReasonOf({ ...N, code, why: 'x' })).toBe(null)
+    expect(decisiveReasonOf({ hostGuard: null, hostReason: 'another reason', code: 'pine:type', why: 'x' })).toBe(null)
+    expect(decisiveReasonOf({ ...H, code: 'runtime:object-op', why: 'runtime:object-op — a — `line.x`' })).toBe(null)
+  })
+  it('smaller bars in a member\'s words: their size, and why, with no code and no file of ours', () => {
+    const say = (code, why) => decisiveReasonOf({ ...N, code, why }).reason
+    const plain = say('lower-tf:store-unmeasured', '`60` is below this chart\'s timeframe (`storeIntradayAgreement`)')
+    expect(plain).toContain('it reads 60-minute bars inside each bar of the chart. UCT is still checking its intraday bars')
+    expect(say('lower-tf:store-unmeasured', '`1` is below')).toContain('1-minute bars')
+    expect(say('lower-tf:lookahead', 'look-ahead on at `120`')).toMatch(/120-minute bars .* with look-ahead on/)
+    expect(say('lower-tf:unwitnessed', '`tf` is not settled')).toContain('bars smaller than the chart\'s own')
+    for (const s of [plain]) expect(s).not.toMatch(/lower-tf|vw-|storeIntraday/)
+  })
+  it('a request\'s refusal inside another sentence is put the same way; every other sentence is left as it is', () => {
+    expect(requestInPlainWords('this request could not be read: lower-tf:store-unmeasured: `15` is below (`vw-x`)'))
+      .toBe('this script reads 15-minute bars inside each bar of the chart. UCT is still checking its intraday bars against TradingView\'s, so it does not read them yet')
+    expect(requestInPlainWords('This indicator reads `A:B`: other-symbol:venue-foreign — `A:B` names an exchange')).toBe('This indicator reads `A:B`: `A:B` names an exchange')
+    expect(requestInPlainWords('`x` is reassigned')).toBe('`x` is reassigned')
+  })
+  it('a table sentence with a dash of its own is not read back to the member', () => {
+    const why = 'runtime:history-expression — history over an EXPRESSION — `(a + b)[1]` needs its own series, and it is only right when nothing inside carries state'
+    expect(decisiveReasonOf({ ...N, code: 'runtime:history-expression', why }).reason).not.toContain('(a + b)')
+    expect(decisiveReasonOf({ ...N, code: 'runtime:history-expression', why: `${why} — \`ta.change\` over it` }).reason).toContain('`ta.change` over it')
+  })
+  it('⭐ through the door: a script of boxes built on 60-minute bars', () => {
+    const r = refuse('h = request.security_lower_tf(syminfo.tickerid, "60", high)', 'if barstate.islast', '    box.new(bar_index - 3, array.max(h), bar_index, low)')
+    expect(r.reason).not.toContain('declares nothing')
+    expect(r.reason).not.toMatch(/lower-tf:|vw-/)
+  })
+  it('the editor reads the same sentence', () => { expect(DOOR_NOTHING_TO_DRAW).toBe(NOTHING_TO_DRAW) })
 })

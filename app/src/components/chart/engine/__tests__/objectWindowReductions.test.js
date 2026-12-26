@@ -295,6 +295,49 @@ describe('⭐⭐ C11c — a growing unshift window (newest in front, pop past a 
   })
 })
 
+describe('⭐⭐ engine 152 — a long growing window is written once a slot', () => {
+  const kinds = ['sum', 'avg', 'max', 'min']
+  const body = (cap) => `var w = array.new_float()
+if close > open
+    w.unshift(high)
+if w.size() > ${cap}
+    w.pop()
+if close < open
+${kinds.map((k) => `    label.new(bar_index, w.${k}(), "${k}")`).join('\n')}`
+  it('a window of 12 answers bar for bar, and one of 20 is not 2^20 copies (it held a member\'s door for five minutes and 5 GB)', () => {
+    const size = (cap) => JSON.stringify(tr(body(cap)).objects).length
+    // (6 first: with the copies back, this line fails before the long one is built)
+    expect(size(9) / size(6)).toBeLessThan(3)
+    expect(tr(body(20)).objectDiagnostics.droppedOps).toBe(0) // (its labels are the run's: `routeByCost.test.js`)
+    const t = tr(body(12))
+    expect(t.objectDiagnostics.droppedOps).toBe(0)
+    const ours = byText(run(t))
+    const want = Object.fromEntries(kinds.map((k) => [k, []]))
+    const arr = []
+    for (let i = 0; i < N; i += 1) {
+      if (up(i)) arr.unshift(BARS[i].h)
+      if (arr.length > 12) arr.pop()
+      if (!down(i) || !arr.length) continue
+      const sum = arr.reduce((x, y) => x + y)
+      want.sum.push([i, sum]); want.avg.push([i, sum / arr.length]); want.max.push([i, Math.max(...arr)]); want.min.push([i, Math.min(...arr)])
+    }
+    for (const k of kinds) {
+      expect(want[k].length, k).toBeGreaterThan(10)
+      expect(ours[k] || [], k).toEqual(want[k])
+    }
+  })
+})
+
+describe('⭐⭐ engine 152 — a call inside a call inside a call', () => {
+  it.each([['math.max', ', close[1]'], ['math.min', ', close[1]'], ['math.round', ''], ['math.abs', '']])('%s forty deep is read once a level', (name, rest) => {
+    let e = 'high'
+    for (let i = 0; i < 40; i += 1) e = `${name}(${e}${rest})`
+    const t0 = Date.now()
+    const t = translatePine(`${HEAD}plot(${e})\n`)
+    expect([t.ok, Date.now() - t0 < 4000]).toEqual([true, true])
+  })
+})
+
 describe('⛔ C11c — what stays refused', () => {
   it('a reduction the plot lane reads is not a window read there (plots hold no arrays)', () => {
     const t = translatePine(`${HEAD}var top = array.new_float(3)

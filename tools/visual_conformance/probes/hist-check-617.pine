@@ -1,0 +1,34 @@
+//@version=6
+indicator("Hist Check 617")
+// dates written as text, a method of a yes/no, a period handed to a function
+plot(timestamp("1 Jan 2017 00:00:00"), "a1")
+plot(timestamp("01 Jan 2024 00:00 +0000"), "a2")
+plot(timestamp("2024-01-05"), "a3")
+plot(timestamp("5 Mar 2024 13:30"), "a4")
+plot(timestamp("Jan 5 2024"), "a5")
+plot(timestamp("20 Feb 2020 15:30 +0200"), "a6")
+plot(timestamp("5 Mar 2024 13:30:15"), "a7")
+plot(timestamp("2024-01-05 13:30"), "a8")
+plot(timestamp("2024-01-05T13:30"), "a9")
+method pick(bool this, float a, float b) =>
+    this ? a : b
+plot(true.pick(high, low), "b1")
+up = close > open
+plot(up.pick(high, low), "b2")
+plot(false.pick(high, low), "b3")
+turn(tf) => timeframe.change(tf)
+plot(turn("W") ? 1 : 0, "c1")
+plot(turn("M") ? 1 : 0, "c2")
+since(string tf) =>
+    var int n = 0
+    n := timeframe.change(tf) ? 0 : n + 1
+    n
+plot(since("W"), "c3")
+plot(since("3M"), "c4")
+g(tf) =>
+    fresh = timeframe.change(tf)
+    var float o = na
+    if fresh
+        o := open
+    o
+plot(g("M"), "c5")

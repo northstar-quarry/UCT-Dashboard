@@ -25,10 +25,10 @@ import Input from '../../../../components/ui/Input'
 const THESIS_RESEARCH_TYPES = new Set(['long_thesis', 'short_thesis'])
 
 /** Checkpoint decision 4/39: a note only grows this section once it is
- * genuinely being used as a thesis -- Research Type set to Long/Short
+ * genuinely being used as a thesis -- Research type set to Long/Short
  * Thesis, the legacy Wave 3 'thesis' tag, OR it already carries evidence/
  * changelog activity (so the section never vanishes out from under a
- * thesis whose Research Type gets cleared later). An ordinary note never
+ * thesis whose Research type gets cleared later). An ordinary note never
  * shows an "Add evidence" invitation it has no use for (north star:
  * "not administrative," no giant panel on every note). */
 /** The server's own `list_candidates` default page size. Named here so the
@@ -55,7 +55,7 @@ function isThesisHistory(e) {
   if (THESIS_HISTORY_EVENTS.has(e.type)) return true
   if (e.type !== 'property_changed') return false
   if (THESIS_PROPERTIES.has(e.propertyId)) return true
-  // Research Type moved to or from Long/Short Thesis (an earnings play being set is not a thesis).
+  // Research type moved to or from Long/Short Thesis (an earnings play being set is not a thesis).
   return e.propertyId === 'builtin:research_type'
     && (THESIS_RESEARCH_TYPES.has(e.from) || THESIS_RESEARCH_TYPES.has(e.to))
 }
@@ -172,7 +172,7 @@ function eventLabel(e) {
     case 'property_changed': {
       const names = {
         'builtin:thesis_status': 'Status', 'builtin:confidence': 'Confidence',
-        'builtin:research_type': 'Research Type', 'builtin:review_date': 'Review Date',
+        'builtin:research_type': 'Research type', 'builtin:review_date': 'Review date',
       }
       const label = names[e.propertyId] || e.propertyId
       return `${label} changed${e.to ? ` to ${e.to}` : ''}`

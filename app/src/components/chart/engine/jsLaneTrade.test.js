@@ -294,6 +294,23 @@ describe('bar.trade: scaling in (size and add)', () => {
     expect(c('eq')[1]).toBe(105)        // marked on bar 1: only the first half has moved (10% on half)
     expect(c('eq')[2]).toBe(115.5)
   })
+  it('⚰️ exit() with no pct closes all that is held, past one full position too; exit({ pct: 100 }) closes one full position', () => {
+    const body = (exit) => `if (i === 0) t.enter('long', { size: 100 })
+      if (i === 1) ok = t.add({ pct: 100 })
+      if (i === 2) ${exit}`
+    const all = run(body('t.exit()'))
+    expect(all('size')[2]).toBe(2)
+    expect(all('entry').slice(2)).toEqual([null, null, null, null, null, null])
+    expect(all('pct')[2]).toBe(31)                                    // 1 * 21% + 1 * 10%
+    expect(all('eq')[2]).toBe(131)
+    const one = run(body('t.exit({ pct: 100 })'))
+    expect(one('pct')[2]).toBe(null)
+    expect(one('entry')[2]).toBe(r6(2 / (1 / 100 + 1 / 110)))
+    const big = run(`if (i === 0) t.enter('long', { size: 150 })
+      if (i === 2) t.exit()`)
+    expect(big('pct')[2]).toBe(31.5)
+    expect(big('entry')[3]).toBe(null)
+  })
   it('an add may carry the stop: both parts leave at it, and the return is each part\'s own', () => {
     const c = run(`if (i === 3) t.enter('long', { stop: 90 })
       if (i === 4) t.add({ stop: 100 })`)

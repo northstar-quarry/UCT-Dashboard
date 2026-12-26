@@ -36,7 +36,9 @@ describe('M017: a short form in a name ends no sentence', () => {
   it('the choice stands in view whole, and nothing of it is under the fold', () => {
     const d = dockText({ kind: 'script-js', said: M017, lines: [''], jsScript: { runs: true } })
     const shown = d.text.join('\n')
-    expect(shown).toContain(CHOICE)
+    // (2026-12-22) the dock says the offer without its lead (`dockText.ownLinesInMemberWords`): the sentence itself, whole
+    expect(shown).toContain(CHOICE.replace('A choice for you: ', ''))
+    expect(shown).not.toContain('A choice for you')
     expect(shown).not.toMatch(/A choice for you: Est\.\s*(?:\n|$)/)
     expect(d.more).not.toMatch(/^buying volume runs to|\. buying volume runs to/)
     // the writer's own sentence with two such names is one sentence too

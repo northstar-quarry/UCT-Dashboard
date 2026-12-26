@@ -1,0 +1,93 @@
+/* The owner's "From Discord" card in the Support inbox (Release 6 spec B5), UCT Signature: the inbox's own card, hairline
+   rows, gold only under the chosen tab. No green: a mark is a filing step, not a win. Breakpoints: 640 and 1024. */
+.card {
+  background: var(--set-card); border: 1px solid var(--set-edge); border-radius: 11px; padding: 14px 16px; min-width: 0;
+  scroll-margin-top: 72px;
+}
+/* Focus lands here after a mark (the row that was pressed has left the tab). */
+.card:focus { outline: none; }
+.card:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
+.cardHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.cardTitle { margin: 0; font: 600 14px var(--font-sans); color: var(--set-bright); font-variant-numeric: tabular-nums; }
+.lede { margin: 0 0 10px; font-size: 12.5px; line-height: 1.5; color: var(--set-dim); }
+.empty { margin: 10px 0 4px; font-size: 13px; color: var(--set-faint); }
+
+.filters { display: flex; gap: 2px; flex-wrap: wrap; }
+.filter {
+  min-height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--set-dim);
+  font: 600 12px var(--font-sans); cursor: pointer;
+}
+.filter:hover { background: var(--set-soft); color: var(--set-bright); }
+.filterOn { color: var(--set-bright); background: var(--set-soft-hi); box-shadow: inset 0 -2px 0 var(--ut-gold); }
+
+/* the list could not be read: the line and its way to try again */
+.failed { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 4px; font-size: 13px; color: var(--set-text); }
+/* the list is on its way: three grey lines */
+.wait { display: flex; flex-direction: column; gap: 9px; padding: 10px 0 6px; }
+.bar { display: block; height: 10px; border-radius: 5px; background: var(--set-soft-hi); }
+.bar:nth-child(1) { width: 38%; }
+.bar:nth-child(2) { width: 82%; }
+.bar:nth-child(3) { width: 61%; }
+
+.list { list-style: none; margin: 0; padding: 0; }
+.item { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; min-width: 0; }
+.item:first-child { padding-top: 4px; }
+.item + .item { border-top: 1px solid var(--set-line); }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.head { font: 600 12px var(--font-sans); color: var(--set-dim); font-variant-numeric: tabular-nums; }
+.pill { font: 600 11px var(--font-sans); padding: 2px 8px; border-radius: 6px; background: var(--set-soft); color: var(--set-rest); white-space: nowrap; }
+
+/* the report, as it was typed */
+.wordsBox { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.words { margin: 0; max-width: 100%; font-size: 13px; line-height: 1.5; color: var(--set-text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.wordsFolded { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow: hidden; }
+
+.from { display: flex; align-items: baseline; gap: 4px 14px; flex-wrap: wrap; margin: 0; font-size: 12.5px; line-height: 1.5; }
+.name { font-weight: 600; color: var(--set-text); overflow-wrap: anywhere; min-width: 0; }
+.link, .linkBtn {
+  color: var(--set-rest); font: 500 12.5px/1.5 var(--font-sans); text-decoration: underline; text-decoration-color: var(--set-line);
+  text-underline-offset: 2px;
+}
+.link:hover, .linkBtn:hover { color: var(--set-bright); text-decoration-color: currentColor; }
+.linkBtn { border: 0; background: none; padding: 0; cursor: pointer; text-align: left; }
+.keep { margin: 0; font-size: 12px; line-height: 1.5; color: var(--set-dim); font-variant-numeric: tabular-nums; }
+.hint { margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--set-faint); }
+
+.buttons { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+.btn, .quiet {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 0 12px; border-radius: 8px; border: 0;
+  font: 600 12.5px var(--font-sans); cursor: pointer; transition: background .14s, color .14s; white-space: nowrap;
+}
+.btn { background: var(--set-soft); color: var(--set-text); }
+.btn:hover:not([aria-disabled="true"]) { background: var(--set-soft-hi); color: var(--set-bright); }
+.quiet { background: transparent; color: var(--set-text); padding: 0 10px; box-shadow: inset 0 0 0 1px var(--set-line); }
+.quiet:hover { background: var(--set-soft); color: var(--set-bright); }
+/* aria-disabled, never the disabled attribute: the button keeps focus while a mark is out */
+.btn[aria-disabled="true"] { opacity: .45; cursor: default; }
+.btn:focus-visible, .quiet:focus-visible, .filter:focus-visible, .link:focus-visible, .linkBtn:focus-visible {
+  outline: 2px solid var(--set-ring); outline-offset: 1px;
+}
+.link:focus-visible, .linkBtn:focus-visible { border-radius: 4px; }
+
+/* what the last tap did. It is always in the page (a screen reader hears it change); empty, it takes no room. */
+.said { margin: 8px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--set-rest); overflow-wrap: anywhere; }
+.said:empty { margin: 0; }
+.saidBad { color: var(--set-bad); }
+
+@media (max-width: 1024px) {
+  .btn, .quiet, .filter { min-height: var(--tap-min, 44px); }
+  .filter { padding: 0 14px; }
+  .link, .linkBtn { display: inline-flex; align-items: center; min-height: var(--tap-min, 44px); }
+  .from { align-items: center; }
+  .words { font-size: 14px; }
+  /* the 44 px rows bring their own air */
+  .item { gap: 2px; }
+  .keep { margin-bottom: 6px; }
+}
+@media (max-width: 640px) {
+  .card { padding: 12px 12px; }
+  .cardHead { align-items: flex-start; }
+  .buttons { gap: 8px; }
+  /* the name on its own line, the two links side by side under it */
+  .name { flex-basis: 100%; margin-top: 8px; }
+}

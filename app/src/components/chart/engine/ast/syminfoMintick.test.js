@@ -41,6 +41,8 @@ const LF = String.fromCharCode(10)
 const SPY = Object.freeze({ ticker: 'SPY', exchange: 'NYSE Arca' })
 const AAPL = Object.freeze({ ticker: 'AAPL', exchange: 'NASDAQ' })
 const IMO = Object.freeze({ ticker: 'IMO', exchange: 'NYSE American' })
+/** An exchange our store may name and no capture has read. */
+const UNREAD = Object.freeze({ ticker: 'IMO', exchange: 'Frankfurt' })
 const AITX = Object.freeze({ ticker: 'AITX', exchange: 'OTC' })
 
 const MINTICK = Object.freeze({
@@ -172,7 +174,9 @@ describe('⭐⭐ per SYMBOL — the binding decides, and an uncovered exchange r
   it('production table: listed witnessed exchanges answer, everything else is absent', () => {
     expect(symbolConstants(SPY)['syminfo.mintick']).toBe('0.01')
     expect(symbolConstants(AAPL)['syminfo.mintick']).toBe('0.01')
-    expect(symbolConstants(IMO)).not.toHaveProperty('syminfo.mintick')
+    expect(symbolConstants(IMO)['syminfo.mintick']).toBe('0.01')
+    expect(symbolConstants({ ticker: 'ARKK', exchange: 'Cboe BZX' })['syminfo.mintick']).toBe('0.01')
+    expect(symbolConstants(UNREAD)).not.toHaveProperty('syminfo.mintick')
     expect(symbolConstants(AITX)).not.toHaveProperty('syminfo.mintick')
     expect(symbolConstants({ ticker: 'SPY', exchange: null })).not.toHaveProperty('syminfo.mintick')
     expect(symbolConstants({ ticker: 'X', exchange: 'NASDAQ Global Select' })).not.toHaveProperty('syminfo.mintick')
@@ -195,12 +199,12 @@ describe('⭐⭐ per SYMBOL — the binding decides, and an uncovered exchange r
 
   it('⛔ an uncovered exchange STOPS the fold on `syminfo.mintick`, with the reason', () => {
     let err = null
-    try { foldScalar(MINTICK, bindingConstants({ symbol: IMO })) } catch (e) { err = e }
+    try { foldScalar(MINTICK, bindingConstants({ symbol: UNREAD })) } catch (e) { err = e }
     expect(err).toBeInstanceOf(NotFoldable)
     expect(err.what).toContain('syminfo.mintick')
     expect(err.what).toContain('tick_size')
     // and foldBound leaves it EXACTLY as it was, for the evaluator to refuse by name
-    expect(foldBound(MINTICK, bindingConstants({ symbol: IMO }))).toBe(MINTICK)
+    expect(foldBound(MINTICK, bindingConstants({ symbol: UNREAD }))).toBe(MINTICK)
   })
 })
 
@@ -260,11 +264,11 @@ describe('⭐⭐ the HOST lane end to end — computeFor with the chart\'s own s
     for (let i = 0; i < BARS.length; i += 1) expect(cols[key][i]).toBeCloseTo(BARS[i].c + 1, 10)
   })
 
-  it('⛔ IMO (NYSE American, no capture) and no symbol at all: refused NAMING the field', () => {
+  it('⛔ an exchange with no capture and no symbol at all: refused NAMING the field', () => {
     // ⭐ A single-plot definition THROWS its refusal (`computeFor`'s one-tree
     // path); a multi-plot one records it per column. Either way the sentence
     // must name the field — collect both shapes rather than assume one.
-    for (const symbol of [IMO, null]) {
+    for (const symbol of [UNREAD, null]) {
       let said = []
       try {
         const { errs } = run(symbol)
@@ -293,7 +297,7 @@ describe('⭐⭐ the RUNTIME lane — state carried over the real tick', () => {
     const out = Array.from(r.outputs[0])
     for (let i = 0; i < N; i += 1) expect(out[i], `bar ${i}`).toBeCloseTo(0.01 * (i + 1), 12)
 
-    for (const symbol of [IMO, undefined]) {
+    for (const symbol of [UNREAD, undefined]) {
       const refused = buildRuntimeIr(SRC, { bars: BARS, inputs: {}, symbol })
       expect(refused.ok).toBe(false)
       expect(String(refused.refusal.message)).toContain('syminfo.mintick')
@@ -310,7 +314,7 @@ describe('⭐⭐ the RUNTIME lane — state carried over the real tick', () => {
     const opts = { ...runtimeClockOpts(false), tf: 'D' }
     const without = buildRuntimeIr(src, opts)
     const withSym = buildRuntimeIr(src, { ...opts, symbol: SPY })
-    const unwitnessed = buildRuntimeIr(src, { ...opts, symbol: IMO })
+    const unwitnessed = buildRuntimeIr(src, { ...opts, symbol: UNREAD })
     expect(String(without.refusal && without.refusal.message)).toContain('syminfo.mintick')
     expect(String(unwitnessed.refusal && unwitnessed.refusal.message)).toContain('syminfo.mintick')
     if (!withSym.ok) {

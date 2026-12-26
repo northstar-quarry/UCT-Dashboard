@@ -78,7 +78,7 @@ import sqlite3
 import time
 from datetime import date, timedelta
 
-from api.services.screener import (candle_catalog, contention_trace_temp, snapshot_db,
+from api.services.screener import (candle_catalog, contention_trace_temp, shared_state, snapshot_db,
                                    technicals, volume_curve)
 
 log = logging.getLogger(__name__)
@@ -286,6 +286,10 @@ def live_columns_effective() -> tuple:
     direction is deliberate — a column silently missing from the claim is a
     smaller lie than a nightly column wearing a live label, and it self-heals.
     """
+    if shared_state.on_follower():
+        said = (shared_state.get(SHARED_NAME) or {}).get("effective")
+        if said:
+            return tuple(said)
     if _EFFECTIVE_COLUMNS is not None:
         return _EFFECTIVE_COLUMNS
     return tuple(c for c in LIVE_COLUMNS
@@ -451,7 +455,7 @@ def min_serve_asof(now=None) -> float | None:
     the D−1 values underneath them, and the session-date predicate already
     stops them being served once tonight's build lands.
     """
-    if _session() != "regular" or _calendar_session() == "post":
+    if not _in_session():
         return None
     return (time.time() if now is None else now) - max_age_s()
 
@@ -464,14 +468,47 @@ def _calendar_session(now=None) -> str | None:
     """`session_calendar.session_at` -- 'pre' | 'rth' | 'post' | 'closed' -- or None.
 
     The clock above (`_session`) knows weekdays and 09:30-16:00; the CALENDAR also knows
-    13:00 early closes and holidays. It is consulted only to answer "has today's session
-    ended", which the clock gets wrong on a half day (it says regular until 16:00 while
-    every print after 13:00 is after hours)."""
+    13:00 early closes and holidays. It is consulted to answer "is the exchange open",
+    which the clock gets wrong on a half day (it says regular until 16:00 while every
+    print after 13:00 is after hours) and on a holiday (it says regular all day)."""
     try:
         from api.services import session_calendar
         return session_calendar.session_at(now or _now_et())
     except Exception:  # noqa: BLE001 -- unknown means "trust the clock", never a pass
         return None
+
+
+def _in_session(now=None) -> bool:
+    """The clock says regular and the calendar does not say otherwise.
+
+    ⚰️ 2026-12-25. The clock alone let the sweep run through Christmas Day. The feed still
+    answered with Thursday's session, so the holiday abort (`_abort_reason`, which looks for an
+    EMPTY day) saw a normal market, and 10,573 rows were stored as a session of 12-25 over a
+    snapshot that already held 12-24. The multi-day changes then started a session late: 98% of
+    stocks over $5 had a wrong one-week change (AAPL +2.30%, really +5.15%), about as many a wrong
+    month and year, and 978 a late trade for the official close, under "Live · 3:59 PM". Nothing
+    would have retired those rows before Monday's session."""
+    return _session() == "regular" and _calendar_session(now) in ("rth", None)
+
+
+_CLOSED_DAYS_DROPPED = False
+
+
+def _drop_closed_day_rows() -> None:
+    """Once per process: remove live rows stamped with a day the exchange was shut (the ones the
+    2026-12-25 sweep left). No session retires them before the next trading day's bars do."""
+    global _CLOSED_DAYS_DROPPED
+    if _CLOSED_DAYS_DROPPED:
+        return
+    try:
+        from api.services.nyse_calendar import NYSE_HOLIDAYS_YYYYMMDD
+        from api.services.screener import snapshot_db
+        n = snapshot_db.drop_live_rows_of(NYSE_HOLIDAYS_YYYYMMDD)
+        _CLOSED_DAYS_DROPPED = True
+        if n:
+            log.warning("[screener-live] removed %s live rows stamped with a day the market was closed", n)
+    except Exception as e:  # noqa: BLE001 -- the next cycle tries again; never the sweep's problem
+        log.warning("[screener-live] closed-day rows not checked: %s: %s", type(e).__name__, e)
 
 
 def closing_pass_due(now=None) -> bool:
@@ -1016,11 +1053,12 @@ def run_sweep() -> dict:
     now = _now_et()
     ymd = session_ymd(now)
     receipt = _blank_receipt(session=session, session_ymd=ymd)
+    _drop_closed_day_rows()
     closing = closing_pass_due(now)
     if closing:
         receipt["pass"] = "closing"
-    elif session != "regular" or _calendar_session(now) == "post":
-        # (the second half: a 13:00 close, where the clock still says regular)
+    elif not _in_session(now):
+        # (the clock, and the two things it does not know: a 13:00 close and a holiday)
         receipt["skipped_reason"] = "not_regular_session"
         return _finish(receipt, t0)
 
@@ -1470,8 +1508,18 @@ def _timed_touch(fn, *args, **kwargs) -> tuple:
 _LAST_RECEIPT: dict | None = None
 
 
+#: The leader's receipt and measured columns, for the web processes that never sweep (`shared_state`).
+SHARED_NAME = "live_sweep"
+
+
 def last_receipt() -> dict | None:
+    if shared_state.on_follower():
+        return dict((shared_state.get(SHARED_NAME) or {}).get("receipt") or {}) or None
     return dict(_LAST_RECEIPT) if _LAST_RECEIPT else None
+
+
+def _share() -> None:
+    shared_state.put(SHARED_NAME, {"receipt": _LAST_RECEIPT, "effective": _EFFECTIVE_COLUMNS})
 
 
 #: [(monotonic end, seconds of work)] of the last cycle that did work.
@@ -1539,10 +1587,12 @@ def sweep_job() -> dict:
         # tell — a status surface reading healthy through a total failure.
         _LAST_RECEIPT = _blank_receipt(skipped_reason="error",
                                        aborted=f"{type(exc).__name__}: {exc}")
+        _share()
         log.warning("[screener-live] cycle RAISED (%s: %s) — the overlay ages "
                     "out and the status endpoint now says so", type(exc).__name__, exc)
         raise
     _LAST_RECEIPT = receipt
+    _share()
     # Only a cycle that did work owes rest; an out-of-session no-op never does.
     if receipt["skipped_reason"] is None:
         _LAST_WORK[:] = [(time.monotonic(), receipt["duration_ms"] / 1000.0)]

@@ -126,6 +126,8 @@ describe('ScannerShell', () => {
       const { unmount } = render(<ScannerShell />)
       expect(screen.getByRole('alert')).toHaveTextContent(words)
       expect(screen.queryByText(/unknown filter|ValueError/)).not.toBeInTheDocument()
+      // "Report this" beside a failure and a scan the server could not apply; never beside "too many at once"
+      expect(Boolean(screen.queryByRole('link', { name: 'Report this' }))).toBe(status !== 429)
       unmount()
     }
   })

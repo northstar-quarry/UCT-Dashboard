@@ -160,7 +160,7 @@ export const TOPICS = [
     caps: ['screener.run', 'screener.state', 'screener.page', 'screener.openSaved', 'periodSort.run', 'periodSort.dock',
       'screener.board', 'screener.openBoard', 'screener.addWidget', 'screener.changeWidget', 'screener.arrangeBoard', 'screener.create'], productHas: true,
     // said on the Screener's page of boards alone: not every member has it, and the boards can only be changed there
-    onBoards: 'on this page, say what is on your board, open another of your boards, a ready-made one or a blank one, add, move, resize, swap, link, copy and remove widgets, arrange the whole board, and open Create with your words to make a screen, a column or a widget',
+    onBoards: 'on this page, say what is on your board, open another of your boards, a ready-made one or a blank one, add, move, resize, swap, link, copy and remove widgets, arrange the whole board, and open Create with your words to make a board, a screen, a column or a widget',
     canDo: 'run screens on UCT’s numeric, yes/no and category fields (sector, industry, theme…) and the latest session’s close, volume and dollar volume, with one sort, refine the last screen, and send all the results to a watchlist or open them as charts; on the Screener page, say what screen is on it and open one of your saved screens there; and on Charts, run Period Sort (Tools menu) — rank US stocks, themes, sectors or industries by their % change between two dates you give me, in its results panel (a view, not saved; Undo closes it) — and dock that panel onto the board as a widget',
     known: () => ['field-vs-field comparisons', 'formula logic and ranking in new screens', 'preset scans'],
     planned: { when: 'Batch 9', what: 'advanced conditions and ranking' },

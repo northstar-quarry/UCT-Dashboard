@@ -5,10 +5,8 @@
 // graded by the harness as a member sees it: the production lane (objects-only pane, runtime dark) and the
 // runtime-on lane (both panes, as a permitted member).
 //
-// Every row agrees with TradingView on every bar. A row whose value is the same on every bar (two literals compared:
-// the constant rows) is drawn by no series on our pane (`hidden (constant)`, the pre-existing pane rule for a column
-// that reads no bar, as rt1-na-test's A05 and rt3-na-logic's B07), so its per-bar colour cannot be compared and it
-// grades INCONCLUSIVE on colour with its values agreeing, never DIVERGE. Those rows are named here, by title.
+// Every row agrees with TradingView on every bar, the constant ones (two literals compared) included: engine 152 draws
+// them, as TradingView does. ⚰️ They were drawn by no series here and graded INCONCLUSIVE on colour; they stay named, by title.
 //
 // On BOTH lanes the member door draws these probes on the HOST lane (the runtime pane takes what the host cannot),
 // so the runtime lane's own comparisons are measured by driving it over the same captures directly:
@@ -36,48 +34,43 @@ const grade = (cap, lane) => {
 }
 
 const D = '1d-2026-11-18'
-const FORM_HIDDEN = ['T49_const_center_3e-10', 'T50_const_straddle_1']
-const CONST_HIDDEN = ['C01_literals', 'C02_named_consts', 'C03_literal_sum', 'C04_named_sum', 'C09_reassigned',
+const FORM_CONSTANTS = ['T49_const_center_3e-10', 'T50_const_straddle_1']
+const CONST_CONSTANTS = ['C01_literals', 'C02_named_consts', 'C03_literal_sum', 'C04_named_sum', 'C09_reassigned',
   'C10_function_result', 'C11_ternary_of_consts', 'C12_int_vs_float', 'C13_tie_literals', 'C14_tie_inline']
-const QFCMP_HIDDEN = ['F01_sum_eq_point3', 'F02_sum_gt_point3', 'F03_y_gt_x_3e-14', 'F04_y_eq_x_3e-14',
+const QFCMP_CONSTANTS = ['F01_sum_eq_point3', 'F02_sum_gt_point3', 'F03_y_gt_x_3e-14', 'F04_y_eq_x_3e-14',
   'F11_tie_literals_gt', 'F12_tie_literals_eq']
 const GRADED = {
-  [`vw-float-compare-tolerance-spy-${D}`]: QFCMP_HIDDEN,
-  [`vw-float-compare-tolerance-rddt-${D}`]: QFCMP_HIDDEN,
-  [`vw-fcmp-form-spy-${D}`]: FORM_HIDDEN,
-  [`vw-fcmp-form-rddt-${D}`]: FORM_HIDDEN,
-  [`vw-fcmp-form-v4-spy-${D}`]: FORM_HIDDEN,
-  [`vw-fcmp-form-v4-rddt-${D}`]: FORM_HIDDEN,
-  [`vw-fcmp-form-v5-spy-${D}`]: FORM_HIDDEN,
-  [`vw-fcmp-form-v3-spy-${D}`]: FORM_HIDDEN,
-  [`vw-fcmp-form-v2-spy-${D}`]: FORM_HIDDEN,
-  [`vw-fcmp-form-v1-spy-${D}`]: FORM_HIDDEN,
+  [`vw-float-compare-tolerance-spy-${D}`]: QFCMP_CONSTANTS,
+  [`vw-float-compare-tolerance-rddt-${D}`]: QFCMP_CONSTANTS,
+  [`vw-fcmp-form-spy-${D}`]: FORM_CONSTANTS,
+  [`vw-fcmp-form-rddt-${D}`]: FORM_CONSTANTS,
+  [`vw-fcmp-form-v4-spy-${D}`]: FORM_CONSTANTS,
+  [`vw-fcmp-form-v4-rddt-${D}`]: FORM_CONSTANTS,
+  [`vw-fcmp-form-v5-spy-${D}`]: FORM_CONSTANTS,
+  [`vw-fcmp-form-v3-spy-${D}`]: FORM_CONSTANTS,
+  [`vw-fcmp-form-v2-spy-${D}`]: FORM_CONSTANTS,
+  [`vw-fcmp-form-v1-spy-${D}`]: FORM_CONSTANTS,
   [`vw-fcmp-magnitude-spy-${D}`]: [],
   [`vw-fcmp-magnitude-rddt-${D}`]: [],
-  [`vw-fcmp-const-v4-spy-${D}`]: CONST_HIDDEN,
-  [`vw-fcmp-const-v5-spy-${D}`]: CONST_HIDDEN,
+  [`vw-fcmp-const-v4-spy-${D}`]: CONST_CONSTANTS,
+  [`vw-fcmp-const-v5-spy-${D}`]: CONST_CONSTANTS,
 }
 const REFUSED = ['spy', 'rddt'].flatMap((s) => [`vw-fcmp-builtins-${s}-${D}`, `vw-fcmp-builtins-v2-${s}-${D}`])
 
 for (const lane of Object.keys(LANES)) {
   describe(`Pine's tolerant compare, ${lane} lane: every committed Q-FCMP / Q-FCMP2 row agrees on every bar`, () => {
-    for (const [id, hidden] of Object.entries(GRADED)) {
+    for (const [id, constants] of Object.entries(GRADED)) {
       it(id, () => {
         const v = grade(load(id), lane)
         expect(v.plots.length, v.reason).toBeGreaterThan(10)
         for (const p of v.plots) {
           expect(p.verdict, `${p.title}: ${p.reason}`).not.toBe('DIVERGE')
           if (p.stats && p.stats.steady) expect(p.stats.steady.divergent, p.title).toBe(0)
-          if (hidden.includes(p.title)) {
-            expect(p.verdict, p.title).toBe('INCONCLUSIVE')
-            expect(p.reason, p.title).toMatch(/^values agree, .*hidden \(constant\)/)
-          } else {
-            expect(p.verdict, `${p.title}: ${p.reason}`).toBe('MATCH')
-          }
+          expect(p.verdict, `${p.title}: ${p.reason}`).toBe('MATCH')
         }
-        // every named row exists (a renamed row cannot leave the list silently)
-        for (const t of hidden) expect(v.plots.map((p) => p.title), t).toContain(t)
-        expect(v.verdict).toBe(hidden.length ? 'INCONCLUSIVE' : 'MATCH')
+        // every constant row is among them (a renamed row cannot leave the list silently)
+        for (const t of constants) expect(v.plots.map((p) => p.title), t).toContain(t)
+        expect(v.verdict).toBe('MATCH')
       })
     }
     it('the door draws every graded probe on the host lane (with the runtime pane on too: the host can draw them)', () => {

@@ -65,9 +65,9 @@ BUILTIN_PROPERTY_DEFS: list[dict[str, Any]] = [
     {"id": "builtin:sector", "name": "Sector", "type": "text", "source": "financial_derived"},
     {"id": "builtin:industry", "name": "Industry", "type": "text", "source": "financial_derived"},
     {"id": "builtin:theme", "name": "Theme", "type": "text", "source": "financial_derived"},
-    {"id": "builtin:trade_ref", "name": "Linked Trade", "type": "text", "source": "financial_derived"},
+    {"id": "builtin:trade_ref", "name": "Linked trade", "type": "text", "source": "financial_derived"},
     {
-        "id": "builtin:thesis_status", "name": "Thesis Status", "type": "select",
+        "id": "builtin:thesis_status", "name": "Thesis status", "type": "select",
         "source": "user_set",
         "options": [
             {"id": "watching", "label": "Watching", "color": "blue"},
@@ -86,17 +86,17 @@ BUILTIN_PROPERTY_DEFS: list[dict[str, Any]] = [
         ],
     },
     {
-        "id": "builtin:research_type", "name": "Research Type", "type": "select",
+        "id": "builtin:research_type", "name": "Research type", "type": "select",
         "source": "user_set",
         "options": [
-            {"id": "long_thesis", "label": "Long Thesis", "color": "green"},
-            {"id": "short_thesis", "label": "Short Thesis", "color": "red"},
-            {"id": "earnings_play", "label": "Earnings Play", "color": "amber"},
-            {"id": "sector_note", "label": "Sector Note", "color": "blue"},
-            {"id": "watchlist_note", "label": "Watchlist Note", "color": "gray"},
+            {"id": "long_thesis", "label": "Long thesis", "color": "green"},
+            {"id": "short_thesis", "label": "Short thesis", "color": "red"},
+            {"id": "earnings_play", "label": "Earnings play", "color": "amber"},
+            {"id": "sector_note", "label": "Sector note", "color": "blue"},
+            {"id": "watchlist_note", "label": "Watchlist note", "color": "gray"},
         ],
     },
-    {"id": "builtin:review_date", "name": "Review Date", "type": "date", "source": "user_set"},
+    {"id": "builtin:review_date", "name": "Review date", "type": "date", "source": "user_set"},
     # Notebook P1: the note's CURRENT kind (note_kinds.py). Static options are the built-in kinds;
     # `_builtin_def` adds the member's own. ⛔ Registered unconditionally (spec P1.7c).
     {

@@ -144,7 +144,7 @@ export default function NoteCalendarView({
     return (
       <div className={styles.state}>
         A calendar lays notes out by a <b>date</b> property, and this notebook
-        has none yet. Add one — Review Date is a good first calendar — and it
+        has none yet. Add one — Review date is a good first calendar — and it
         will appear here.
       </div>
     )

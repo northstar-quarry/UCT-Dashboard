@@ -1,0 +1,20 @@
+//@version=6
+indicator("Hist Check 563", overlay = false)
+ext(string sym) => sym != "" ? ticker.modify(sym, session.extended) : ""
+reg(string sym) => sym != "" ? ticker.modify(sym, session.regular) : ""
+string t = "NASDAQ:AAPL"
+t := syminfo.type == "futures" ? ticker.modify(t, session = syminfo.session, backadjustment = backadjustment.on) : t
+plot(request.security(ext("NASDAQ:AAPL"), "D", close), "A1")
+plot(request.security(ext("NASDAQ:AAPL"), "D", high), "A2")
+plot(request.security(ext("NASDAQ:AAPL"), "D", open), "A3")
+plot(request.security(ext("NASDAQ:AAPL"), "D", volume), "A4")
+plot(request.security(reg("NASDAQ:AAPL"), "D", close), "A5")
+plot(request.security(reg("NASDAQ:AAPL"), "D", high), "A6")
+plot(request.security(reg("NASDAQ:AAPL"), "D", volume), "A7")
+plot(request.security(t, "D", close), "A8")
+plot(request.security(t, "D", high), "A9")
+plot(request.security(t, "D", volume), "A10")
+plot(request.security(ext("NASDAQ:AAPL"), "W", close), "A11")
+plot(request.security(ext(syminfo.tickerid), "D", close), "A12")
+plot(request.security(ext(syminfo.tickerid), "D", high), "A13")
+plot(request.security(ext(syminfo.tickerid), "D", open), "A14")

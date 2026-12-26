@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22, logic-misreads class 7) a rule over every line of a build reaches the line a follow-up adds (door_edit_propagation): the finding, its words, the one repair, the member's sentence when the build ships with the rule short, and the edit task's one fact.",
+ "mutants": [
+  {
+   "id": "EP-1",
+   "mutant": "an output whose variable an earlier output already returned counts as added",
+   "file": "api/services/door_edit_propagation.py",
+   "from": "added = [(k, v) for k, v in now.items() if k not in was and v not in was.values()]",
+   "to": "added = [(k, v) for k, v in now.items() if k not in was]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_edit_propagation.py",
+   "expectRed": "a-line-under-a-new-key-is-not-added"
+  },
+  {
+   "id": "EP-2",
+   "mutant": "a rule naming only some of the earlier lines is read as a rule over all of them",
+   "file": "api/services/door_edit_propagation.py",
+   "from": "not all(_names(v, line) for v in old_vars)",
+   "to": "not any(_names(v, line) for v in old_vars)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_edit_propagation.py",
+   "expectRed": "a-rule-over-one-line"
+  },
+  {
+   "id": "EP-3",
+   "mutant": "an added line of another call family is held to the rule",
+   "file": "api/services/door_edit_propagation.py",
+   "from": " or _family(now_code, var) not in families:",
+   "to": ":",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_edit_propagation.py",
+   "expectRed": "another-call-family"
+  },
+  {
+   "id": "EP-4",
+   "mutant": "the member's words that keep the rule to some lines are not read",
+   "file": "api/services/door_edit_propagation.py",
+   "from": " or scoped(message):",
+   "to": ":",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_edit_propagation.py",
+   "expectRed": "kept-by-words"
+  },
+  {
+   "id": "EP-5",
+   "mutant": "the turn never sends the repair",
+   "file": "api/services/script_js_conversation.py",
+   "from": "if (unreached and not propagation_tried and extra_state",
+   "to": "if (False and unreached and not propagation_tried and extra_state",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_edit_propagation.py",
+   "expectRed": "test_THE_TURN_a_left_out_line_gets_one_repair_and_the_reached_rule_ships"
+  },
+  {
+   "id": "EP-6",
+   "mutant": "a build that ships with the rule short never says so",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                said = f\"{said} {left}\".strip()\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_edit_propagation.py",
+   "expectRed": "test_THE_TURN_with_no_room_for_a_call_the_edit_ships_and_says_what_was_left"
+  },
+  {
+   "id": "EP-7",
+   "mutant": "the edit task never carries the fact",
+   "file": "api/services/script_conversation.py",
+   "from": "fact = f\" {_dep.EDIT_FACT}\" if lane == \"js\" and _dep.on() else \"\"",
+   "to": "fact = \"\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_edit_propagation.py",
+   "expectRed": "test_the_edit_task_carries_one_short_fact_on_the_javascript_lane_only"
+  },
+  {
+   "id": "EP-8",
+   "mutant": "a reply that says why the rule stays is not read",
+   "file": "api/services/door_edit_propagation.py",
+   "from": "if _KEPT_WORD.search(sentence) and (_RULE_WORD.search(sentence)",
+   "to": "if False and _KEPT_WORD.search(sentence) and (_RULE_WORD.search(sentence)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_edit_propagation.py",
+   "expectRed": "test_THE_TURN_a_repair_that_says_why_the_rule_stays_is_accepted"
+  }
+ ]
+}

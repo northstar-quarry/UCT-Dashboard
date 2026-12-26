@@ -77,6 +77,21 @@ describe('a drawing must come close to price to count (2026-12-17, K012 and K020
 })
 
 // (2026-12-19) the lines a script plots on the price chart, near price
+describe('a Pine script\'s level within 3% of price (2026-12-25, member census)', () => {
+  const c = { min: 495, max: 504 }                    // a tenth of the range is 0.9 points; 3% of price is 15
+  const at = (state) => drawingsRangeNearPrice(state, 0, 100, c)
+  it('⭐⭐ THE CASE: a horizontal line and a label 2.5% under price are on the scale, at their own value', () => {
+    expect(at({ lines: [{ bx1: 0, y1: 482.5, bx2: 100, y2: 482.5 }] })).toEqual({ min: 482.5, max: 482.5 })
+    expect(at({ labels: [{ bx: 50, y: 516 }] })).toEqual({ min: 516, max: 516 })
+  })
+  it('CONTROL: beyond 3%, slanted, a zone, or a flat stretch of a path: the near-price rule as it was', () => {
+    expect(at({ lines: [{ bx1: 0, y1: 479, bx2: 100, y2: 479 }] })).toBeNull()
+    expect(at({ lines: [{ bx1: 0, y1: 482, bx2: 100, y2: 483 }] })).toBeNull()
+    expect(at({ boxes: [{ bleft: 0, bright: 90, top: 483, bottom: 482 }] })).toBeNull()
+    expect(at({ polylines: [{ points: [{ bx: 0, y: 483 }, { bx: 50, y: 483 }, { bx: 90, y: 470 }] }] })).toBeNull()
+  })
+})
+
 describe('linesRangeNearPrice', () => {
   it('⭐ (2026-12-20, HL1220 multi_timeframe-D005) on a 5-minute view, yesterday\'s S1 2.5% under price is near', async () => {
     const { linesRangeNearPrice } = await import('./drawingAnchor.js')

@@ -126,7 +126,7 @@ vi.mock('./HubScrim', () => ({ default: () => null }))
 vi.mock('./HubActionsButton', () => ({
   default: (props) => { hoisted.actionsDoor.current = props; return null },
 }))
-vi.mock('../components/FeedbackWidget', () => ({ default: () => null }))
+vi.mock('../components/help/HelpHost', () => ({ default: () => null }))
 
 // The two DATA hooks behind the Screener's ActionsBridge. The bridge itself is real — it is what
 // publishes `createAlert` onto the section's ref, and stubbing it would put a probe where the

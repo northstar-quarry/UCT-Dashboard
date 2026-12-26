@@ -78,7 +78,7 @@ describe('PropertiesSection', () => {
     notePropsResult = {
       properties: [
         {
-          id: 'builtin:thesis_status', name: 'Thesis Status', type: 'select', source: 'user_set',
+          id: 'builtin:thesis_status', name: 'Thesis status', type: 'select', source: 'user_set',
           value: 'active', options: [{ id: 'active', label: 'Active' }, { id: 'closed', label: 'Closed' }],
         },
       ],
@@ -93,20 +93,20 @@ describe('PropertiesSection', () => {
   })
 
   it('a property control is programmatically associated with its label, not just visually adjacent', () => {
-    // A screen reader tabbing to the control must announce "Thesis Status" --
+    // A screen reader tabbing to the control must announce "Thesis status" --
     // not an unlabeled combobox -- so the label span and its control share an
     // aria-labelledby link, not just DOM/visual proximity.
     notePropsResult = {
       properties: [
         {
-          id: 'builtin:thesis_status', name: 'Thesis Status', type: 'select', source: 'user_set',
+          id: 'builtin:thesis_status', name: 'Thesis status', type: 'select', source: 'user_set',
           value: 'active', options: [{ id: 'active', label: 'Active' }],
         },
       ],
       isLoading: false, refresh: vi.fn(),
     }
     render(<PropertiesSection noteId="n1" updateNote={updateNoteSpy} />)
-    expect(screen.getByRole('combobox', { name: 'Thesis Status' })).toBeTruthy()
+    expect(screen.getByRole('combobox', { name: 'Thesis status' })).toBeTruthy()
   })
 
   it('a text property commits on blur, never on every keystroke', () => {
@@ -194,7 +194,7 @@ describe('PropertiesSection', () => {
 // list layout, and the focused button went with it. Walked with the keyboard.
 describe('Add property keeps focus (F4, A2R-07)', () => {
   const STATUS = {
-    id: 'builtin:thesis_status', name: 'Thesis Status', type: 'select', source: 'user_set',
+    id: 'builtin:thesis_status', name: 'Thesis status', type: 'select', source: 'user_set',
     value: null, options: [{ id: 'active', label: 'Active' }, { id: 'closed', label: 'Closed' }],
   }
   beforeEach(() => {
@@ -208,7 +208,7 @@ describe('Add property keeps focus (F4, A2R-07)', () => {
     await user.keyboard('{Enter}')
     const toggle = await screen.findByRole('button', { name: 'Add property', expanded: true })
     expect(document.activeElement).toBe(toggle)
-    expect(screen.getByRole('button', { name: 'Thesis Status' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Thesis status' })).toBeInTheDocument()
   })
 
   it('picking a property puts focus on its control', async () => {
@@ -217,9 +217,9 @@ describe('Add property keeps focus (F4, A2R-07)', () => {
     screen.getByRole('button', { name: 'Add property' }).focus()
     await user.keyboard('{Enter}')
     await user.tab()
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Thesis Status' }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Thesis status' }))
     await user.keyboard('{Enter}')
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Thesis Status' })))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Thesis status' })))
   })
 
   it('Escape closes the picker and focus goes back to "Add property"', async () => {
@@ -229,7 +229,7 @@ describe('Add property keeps focus (F4, A2R-07)', () => {
     await user.keyboard('{Enter}')
     await user.tab()
     await user.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Thesis Status' })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Thesis status' })).toBeNull())
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add property' }))
   })
 })

@@ -102,7 +102,10 @@ describe('`syminfo.ticker(symbol)`: the symbol without its exchange', () => {
   it('with and without a prefix', () => {
     const said = (name) => { const r = label(name); expect(r.ok, r.reason).toBe(true); return r.objects.live[0].props.text }
     expect(said('syminfo.ticker("NASDAQ:AAPL")')).toBe('AAPL')
-    expect(said('syminfo.ticker("SPY")')).toBe('SPY')
+    // ⭐ ENGINE 152 (hist-check-462): a text with no exchange answers `na`, drawn as no words; letters keep their case
+    expect(said('syminfo.ticker("SPY")')).toBe('')
+    expect(said('syminfo.ticker(input.symbol("SPY", "S"))')).toBe('SPY')
+    expect(said('syminfo.ticker("nyse:ko") + " " + syminfo.prefix("nyse:ko")')).toBe('ko nyse')
   })
   it('⛔ of a symbol that changes from bar to bar: the label is not drawn, and the note says which built-in', () => {
     const r = label('syminfo.ticker(close > open ? "NYSE:A" : "NYSE:B")')

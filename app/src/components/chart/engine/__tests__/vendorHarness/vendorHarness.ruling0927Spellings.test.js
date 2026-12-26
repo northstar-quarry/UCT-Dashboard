@@ -89,7 +89,7 @@ describe('RULING-0927 spellings — what stays refused, by name', () => {
     '18 May 2022 00:00 GMT',          // zone name with no offset
     '18 May 2022 00:00 EST',          // a named zone
     'Wed, 18 May 2022 00:00 +0000',   // a weekday
-    '01 Jan 2023 00:00:00',           // seconds with no zone
+    // (seconds with no zone, '01 Jan 2023 00:00:00', was here until engine 154: read since, midnight UTC, `hist-check-619` c1, c2)
     '2022-05-18 09:30-04:00',         // space-separated ISO WITH an offset
     '2022-05-18T09:30:15-0400',       // ISO offset without the colon
     '2022-05-18T09:30:15+05',         // ISO offset with hours only

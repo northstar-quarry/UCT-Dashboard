@@ -312,12 +312,14 @@ function GlobalVoiceGateForUser() {
   // Wave 0 measured the hub's 84px box overlapping this cluster's AgentPicker and VisionAttach
   // satellites by 36-42px horizontally and 42px vertically.
   //
-  // This gate could NOT live in Layout.jsx with the feedback FAB's, because GlobalVoiceGate mounts
+  // This gate could NOT live in Layout.jsx (where the feedback FAB's was), because GlobalVoiceGate mounts
   // HERE — a sibling of the routed <Layout/> tree, never a descendant. That mismatch is what made
   // the corner decision half-delivered through Phase 2 (requests.md R-03).
   //
-  // `useHubActive()` is the SAME predicate Layout uses for FeedbackWidget, imported from the one
-  // place that owns it, so the two gates cannot drift into disagreeing about whether the hub is up.
+  // `useHubActive()` is the SAME predicate HubRoot renders on, imported from the one place that owns
+  // it, so the two cannot drift into disagreeing about whether the hub is up. (Layout gated the old
+  // corner Help button, FeedbackWidget, on it too, until that button was deleted in Release 2 of Help,
+  // 2026-12-23; Layout mounts the Help host with or without the hub.)
   // It is fully gated (capability + viewport + settings), not just `settings.enabled` — so on a
   // device that fails the backdrop-filter/visualViewport floor the orb still renders rather than
   // leaving a dead corner.
@@ -426,6 +428,11 @@ function OptionsFlowRoute() {
   // Terminal's GEX function). Seeds initial state only; a bad ticker falls back to SPY.
   const t = (params.get('ticker') || '').toUpperCase()
   const ticker = /^[A-Z][A-Z.-]{0,6}$/.test(t) ? t : null
+  // The Discord dark-pool cards link here, so the Dark Pool tab must be
+  // reachable by URL the way GEX already is.
+  if (params.get('view') === 'darkpool') {
+    return <OptionsFlow initialMode="darkpool" />
+  }
   if (params.get('view') === 'gex') {
     return <OptionsFlow initialMode="gex" initialGexTicker={ticker} />
   }

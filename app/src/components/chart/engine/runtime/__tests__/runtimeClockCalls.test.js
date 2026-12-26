@@ -164,9 +164,11 @@ describe('census-fn2 — `clockFns.js` over an IANA zone, against offsets writte
     const [o] = runAll(`${HEAD5}${STATE}f(simple string tz, int y) => timestamp(tz, y, 1, 2, 15, 0, 0)\nplot(f("UTC", 2024) - timestamp(syminfo.timezone, 2024, 1, 2, 10, 0) + x * 0)\n`)
     expect(o[0]).toBe(0)
   })
-  it('⛔ seven arguments whose zone is not fixed before bar 0 refuse by the zone, not the count', () => {
-    const r = refusalOf(`${HEAD5}${STATE}tz = close > open ? "UTC" : "UTC+1"\nplot(timestamp(tz, 2024, 1, 2, 15, 0, 0) + x)\n`)
-    expect(r.guard).toBe('runtime:clock-zone')
+  // ⚰️ refused `runtime:clock-zone` until engine 153 read a zone the bars choose where the call runs
+  it('seven arguments whose zone the bars choose read each bar\'s own zone', () => {
+    const [o, up] = runAll(`${HEAD5}${STATE}tz = bar_index % 2 == 0 ? "UTC" : "UTC+1"\nplot(timestamp(tz, 2024, 1, 2, 15, 0, 0) + x * 0)\nplot(bar_index % 2 == 0 ? 1 : 0)\n`)
+    expect(new Set(up).size).toBe(2)
+    expect(Array.from(o)).toEqual(Array.from(up, (u) => Date.UTC(2024, 0, 2, u ? 15 : 14)))
   })
   it('⛔ the script\'s own `timestamp` is never replaced', () => {
     const [o] = runAll(`//@version=4\nstudy("t")\n${STATE}timestamp(a, b, c) => a + b + c\nplot(timestamp(1, 2, 3) + x * 0)\n`)

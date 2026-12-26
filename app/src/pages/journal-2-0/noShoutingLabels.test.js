@@ -59,6 +59,7 @@ const OLD_LABELS = [
   'Share to Floor', 'Stop Dist', 'Stop Price', 'Summary Stats', 'This Month', 'This Week',
   'Toggle Filters panel', 'Total Trades', 'Trading Report', 'Undo Replace all', 'Win Rate', 'Win/Loss Streaks',
   'Your First Edge Report', 'Your Position',
+  'Thesis Status', 'Research Type', 'Review Date', 'Linked Trade', 'Exposure Backdrop', 'Exposure-Backdrop',
 ]
 const withoutComments = src => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 const oldLabelsIn = src => OLD_LABELS.filter(l => new RegExp(`(?<![A-Za-z])${l.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}(?![A-Za-z])`).test(src))

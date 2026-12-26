@@ -219,12 +219,40 @@ describe('the past of a broker value, broker on', () => {
     }
   })
 
-  it('⛔ a read with no place to commit it once per bar refuses in words: a nested block, a function body', () => {
+  // ⭐⭐ ENGINE 153 (`hist-check-525`, a2 to c4: every bar of NYSE:RDDT) — a block, a loop, a function's body, and a built-in handed one.
+  // Each is drawn beside the same strategy with the position (or the equity) kept in the script's own variable at the top level.
+  const ORDERS = 'if close > open and strategy.position_size == 0\n    strategy.entry("L", strategy.long)\n'
+    + 'if close < open and close[1] < open[1]\n    strategy.close("L")\n'
+  const OWN = 'var float held = na\nheld := strategy.position_size\nvar float eq = na\neq := strategy.equity\n'
+  const drawnBy = (body) => {
+    const { cols, keys } = runOn(src(`${HEAD}${ORDERS}${body}`))
+    return Array.from(cols[keys.out], (v) => (Number.isFinite(v) ? v : null))
+  }
+  const beside = (written, kept) => {
+    const want = drawnBy(OWN + kept)
+    expect(new Set(want).size, 'the row moves').toBeGreaterThan(1)
+    expect(drawnBy(written)).toEqual(want)
+  }
+  it.each([
+    ['in an `if`: bars, not the block\'s runs', 'float r = 0\nif close > open\n    r := strategy.position_size[1]\nplot(r, "out")',
+      'plot(close > open ? held[1] : 0, "out")'],
+    ['in an `if` in an `if`', 'float r = 0\nif close > open\n    if high > high[1]\n        r := strategy.position_size[3]\nplot(r, "out")',
+      'plot(close > open and high > high[1] ? held[3] : 0, "out")'],
+    ['at a loop\'s counter', 'n = 0\nfor i = 0 to 5\n    if strategy.position_size[i] > 0\n        n := n + 1\nplot(n, "out")',
+      'plot((held > 0 ? 1 : 0) + (held[1] > 0 ? 1 : 0) + (held[2] > 0 ? 1 : 0) + (held[3] > 0 ? 1 : 0) + (held[4] > 0 ? 1 : 0) + (held[5] > 0 ? 1 : 0), "out")'],
+    ['in a function', 'before() => strategy.position_size[1]\nplot(before(), "out")', 'plot(held[1], "out")'],
+    ['an expression of it, in a function', 'was() =>\n    r = (strategy.position_size > 0)[1]\n    r\nplot(was() ? 1 : 0, "out")', 'plot(held[1] > 0 ? 1 : 0, "out")'],
+    ['in a function called on some bars: what the call before saw', 'before() => strategy.position_size[1]\nfloat r = 0\nif close > open\n    r := before()\nplot(r, "out")',
+      'float r = 0\nif close > open\n    r := (held + 0)[1]\nplot(r, "out")'],
+    ['handed to an average, a highest, a change and a deviation',
+      'plot(ta.sma(strategy.equity, 5) + ta.highest(strategy.equity, 4) + ta.change(strategy.equity) + ta.stdev(strategy.equity / 10, 6), "out")',
+      'plot(ta.sma(eq, 5) + ta.highest(eq, 4) + ta.change(eq) + ta.stdev(eq / 10, 6), "out")'],
+  ])('⭐ %s', (_, written, kept) => beside(written, kept))
+
+  it('⛔ and a strategy whose fills can land after the run on a bar still refuses there, in a block and in a function', () => {
     for (const s of [NESTED, IN_FUNCTION]) {
-      const built = brokerBuild(src(s))
-      expect(built.ok).toBe(false)
-      expect(built.refusal.guard).toBe('runtime:strategy-value')
-      expect(built.refusal.message).toMatch(/no place to commit one \(inside a nested block or a function body\)/)
+      expect(brokerBuild(src(s)).ok).toBe(true)
+      expect(brokerBuild(src(s, { decl: ', process_orders_on_close=true' })).refusal.message).toMatch(/process_orders_on_close/)
     }
   })
 

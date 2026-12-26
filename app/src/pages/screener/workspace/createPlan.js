@@ -3,6 +3,7 @@
 import { cleanColumns } from '../focus/tableColumns'
 import { compactDigits } from '../focus/whyItsHere'
 import { focusChipLabel } from '../focus/plainWords'
+import { handlesOf, joinScans, ownOf, savedOf, scanOf, withoutScan } from '../focus/ownRules'
 import { bothEnds, endsOf, ruleOf } from './ranges'
 
 const some = (names, joint) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${joint} ${names.at(-1)}`)
@@ -13,6 +14,7 @@ const again = (n, where) => `Picks the best ${n} again from the stocks that pass
 // What the person said about a field goes for the ends it names; the screen's own rule keeps the other one ("Tight, but
 // under $20"). [rules for the screen, a rule beside them when one cannot say both ends]
 function joined(was, add) {
+  if (was && add.key === 'scan') return [joinScans(was, add), null] // a stock passes both
   const own = endsOf(was), said = endsOf(add)
   if (!own || !said) return [add, null]
   const ends = { lo: said.lo || own.lo, hi: said.hi || own.hi }, rule = ruleOf(ends)
@@ -27,6 +29,10 @@ function joined(was, add) {
  *  its best few is that screen too, and the added rules pick from those few (`only`): "UCT 50, but only tech" is the
  *  technology stocks of the fifty, never the best fifty technology stocks. */
 export function onNamed(plan, find) {
+  if (plan.more?.length) { // a board's other lists: each is a plan like this one
+    const more = plan.more.map(m => onNamed(m, find)), own = onNamed({ ...plan, more: [] }, find)
+    return [own, ...more].find(p => p.kind === 'cannot') || { ...own, more }
+  }
   const named = (plan.screens || []).map(n => find(n) || null)
   const lost = named.indexOf(null)
   if (lost >= 0) return { kind: 'cannot', name: '', notes: [], say: `There is no screen called ${plan.screens[lost]} any more.` }
@@ -45,15 +51,16 @@ export function onNamed(plan, find) {
     sort: add.sort || (add.rank ? null : was.sort) || null, rank: add.rank || was.rank || null } }
 }
 const ruled = s => partsOf(s.spec.logic).map(() => ({ text: `A rule of ${s.name}`, sub: [] }))
-const wholeOf = s => ({ filters: s.filters || [], logic: s.logic || null, sort: s.sort || null, rank: s.rank || null })
+export const wholeOf = s => ({ filters: s.filters || [], logic: s.logic || null, sort: s.sort || null, rank: s.rank || null })
 // What picks from a list already cut: what did before, and what was said now, which goes where both are about one field.
 // "The whole market" cannot add to such a list.
-const ofThose = (had, more) => [...had.filter(f => !more.some(m => m.key === f.key)), ...more].filter(f => !(f.key === 'universe' && f.value === 'all'))
+const ofThose = (had, more) => [...had.filter(f => !more.some(m => m.key === f.key)), ...more.map(m => { const was = m.key === 'scan' && had.find(f => f.key === 'scan'); return was ? joinScans(was, m) : m })].filter(f => !(f.key === 'universe' && f.value === 'all'))
 
 const plainRule = ({ key, op, min, max, value, values }) => (op === 'eq' && typeof value === 'string' ? { key, op: 'in', values: [value] } : { key, op, ...(min != null ? { min } : {}), ...(max != null ? { max } : {}), ...(value != null ? { value } : {}), ...(values ? { values } : {}) })
 const text = JSON.stringify
 /** Does `now` leave only stocks that `was` leaves too? */
 function within(now, was) {
+  if (was.key === 'scan') return handlesOf(was).every(h => handlesOf(now).includes(h))
   const p = plainRule(now), q = plainRule(was)
   if (text(p) === text(q)) return true
   if (p.op === 'in' && q.op === 'in' && p.values && q.values) return p.values.every(v => q.values.includes(v))
@@ -69,13 +76,14 @@ export function afterCut(plan, open, had = []) {
   const was = open.filters || [], next = now.filters || []
   const kept = was.every(w => next.some(f => f.key === w.key && within(f, w))) && text(now.logic || null) === text(open.logic || null)
   const more = next.filter(f => !was.some(w => text(plainRule(w)) === text(plainRule(f))))
+    .map(f => (f.key === 'scan' ? handlesOf(was.find(w => w.key === 'scan')).reduce((left, h) => left && withoutScan(left, h), f) : f)).filter(Boolean)
   const only = ofThose(had, kept ? more : [])
   return { ...(kept ? { ...plan, spec: wholeOf(open) } : noted(plan, again(best, 'on the list now'))), ...(only.length ? { only } : {}) }
 }
 /** The rules of `only` still ticked. */
 export const onlyOf = (plan, out = new Set()) => (plan?.only || []).filter((_, i) => !out.has(`o${i}`))
-/** Is the plan still the named screen itself? What picks from it does not change it. */
-export const isItself = (plan, out = new Set()) => !!plan?.item && ![...out].some(id => id[0] !== 'o')
+/** Is the plan still the named screen itself? What picks from it does not change it, nor does a widget taken off its board. */
+export const isItself = (plan, out = new Set()) => !!plan?.item && ![...out].some(id => !/^[ow]\d/.test(id))
 
 /** What a plan is about, once parts were taken out of it: the named screen when it is still that one, else a new one. */
 export const aboutPlan = (plan, spec, name, out = new Set()) => (!spec ? null : isItself(plan, out) ? plan.item : { ...screenItem(name), spec })
@@ -85,12 +93,24 @@ export const onList = (plan, open) => (plan.kind !== 'widget' || !open || plan.n
 
 const nameOf = (key, meta) => focusChipLabel((meta?.filters || []).find(f => f.key === key) || { key, label: key, presets: [] }, {}).replace(/[:\s]+$/, '') || key
 
+// A saved scan by its name now, or by the one it had when the list was made.
+function scanWords(f, meta) {
+  const known = (meta?.filters || []).find(d => d.key === 'scan')?.scans || [], names = savedOf(f).map(h => known.find(s => s.def_hash === h)?.name).filter(Boolean)
+  const said = names.length ? some(names, 'and') : !ownOf(f).length && typeof f.label === 'string' ? f.label : ''
+  return `Passes your scan${said ? ` ${said}` : ''}`
+}
+// What a rule of its own was read as, unless its name says just that.
+const linesOf = r => (r.lines || []).filter(l => l !== r.name)
+/** The one scan filter as parts: a line for each rule of its own, and one for the saved scans beside them. */
+const scanParts = (f, i, meta) => [...ownOf(f).map((r, j) => ({ id: `f${i}r${j}`, text: r.name, sub: linesOf(r) })), ...(savedOf(f).length ? [{ id: `f${i}s`, text: scanWords(f, meta), sub: [] }] : [])]
+const scanLeft = (f, i, out) => scanOf(ownOf(f).filter((_, j) => !out.has(`f${i}r${j}`)), out.has(`f${i}s`) ? [] : savedOf(f))
+
 function filterWords(f, plan, meta) {
   const { key, ...v } = f
   if (key === 'universe') return v.value === 'uct' ? 'Liquid stocks only (the UCT Universe)' : 'The whole market'
   if (key === 'tickers') { const all = v.values || []; return `Only ${some(all.length > 8 ? [...all.slice(0, 7), `${all.length - 7} more`] : all, 'and')}` }
   if (key === 'list') return plan.lists?.length ? `On your list ${some(plan.lists, 'or')}` : 'On the list it searched before'
-  if (key === 'scan') return `Passes your scan${typeof v.label === 'string' && v.label ? ` ${v.label}` : ''}`
+  if (key === 'scan') return ownOf(f).length ? some(ownOf(f).map(r => r.name), 'and') : scanWords(f, meta)
   const def = (meta?.filters || []).find(d => d.key === key)
   return compactDigits(focusChipLabel(def || { key, label: key, presets: [] }, v) || key)
 }
@@ -103,11 +123,11 @@ export function planParts(plan, meta) {
   const { filters = [], logic, sort, rank } = plan.spec || {}
   const order = (rank?.criteria || []).map(c => nameOf(c.key, meta))
   return [
-    ...filters.map((f, i) => ({ id: `f${i}`, text: filterWords(f, plan, meta), sub: [] })),
+    ...filters.flatMap((f, i) => (ownOf(f).length ? scanParts(f, i, meta) : [{ id: `f${i}`, text: filterWords(f, plan, meta), sub: [] }])),
     ...partsOf(logic).map((rule, i) => ({ id: `l${i}`, text: (plan.rules?.[i]?.text || (rule.key ? filterWords(rule, plan, meta) : 'A group of rules')).replace(/^NOT: /, 'Not: '), sub: plan.rules?.[i]?.sub || [] })),
     ...(order.length ? [{ id: 'rank', text: rank.top_n ? `The top ${rank.top_n} by ${some(order, 'and')}` : `Ranked by ${some(order, 'and')}`, sub: [] }] : []),
     ...(sort?.key && !order.length ? [{ id: 'sort', text: `Ordered by ${nameOf(sort.key, meta)}, ${sort.dir === 'asc' ? 'lowest' : 'highest'} first`, sub: [] }] : []),
-    ...(plan.only || []).map((f, i) => ({ id: `o${i}`, text: `Of those, only ${thoseWords(f, plan, meta)}`, sub: [] })),
+    ...(plan.only || []).map((f, i) => ({ id: `o${i}`, text: `Of those, only${ownOf(f).length ? ':' : ''} ${thoseWords(f, plan, meta)}`, sub: ownOf(f).flatMap(linesOf) })),
   ]
 }
 
@@ -115,7 +135,7 @@ export function planParts(plan, meta) {
 export function planSpec(plan, out = new Set()) {
   if (!plan?.spec) return null
   const { filters = [], logic, sort, rank } = plan.spec
-  const left = filters.filter((_, i) => !out.has(`f${i}`))
+  const left = filters.map((f, i) => (ownOf(f).length ? scanLeft(f, i, out) : out.has(`f${i}`) ? null : f)).filter(Boolean)
   const rules = partsOf(logic).filter((_, i) => !out.has(`l${i}`))
   const keptRank = rank && !out.has('rank') ? rank : null
   const keptSort = sort && !out.has('sort') ? sort : null
@@ -132,7 +152,7 @@ export function partOf(plan, meta, out) {
   return filters.length ? { text: filters.map(f => thoseWords(f, plan, meta)).join(', '), filters } : null
 }
 /** What is left of a plan once the parts in `out` are gone, as a plan. */
-export const leftOf = (plan, out) => { const spec = planSpec(plan, out); return { ...plan, spec: spec && wholeOf(spec), rules: (plan.rules || []).filter((_, i) => !out.has(`l${i}`)), only: onlyOf(plan, out), item: isItself(plan, out) ? plan.item : undefined } }
+export const leftOf = (plan, out) => { const spec = planSpec(plan, out); return { ...plan, spec: spec && wholeOf(spec), rules: (plan.rules || []).filter((_, i) => !out.has(`l${i}`)), only: onlyOf(plan, out), item: isItself(plan, out) ? plan.item : undefined, ...(plan.board ? { board: plan.board.filter((_, i) => !out.has(`w${i}`)) } : {}) } }
 /** "Show short interest too", "as charts", "as it was on December 1", said of a plan on show: that plan, shown so. */
 export const shownSo = (plan, how) => ({ ...plan, columns: cleanColumns([...(plan.columns || []), ...(how.columns || [])]) || [], rows: how.rows || (how.columns?.length ? 'table' : plan.rows), day: how.day || plan.day, notes: how.notes || [] })
 

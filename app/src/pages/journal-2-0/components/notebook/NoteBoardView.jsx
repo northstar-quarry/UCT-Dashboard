@@ -270,7 +270,7 @@ export default function NoteBoardView({
     return (
       <div className={styles.state}>
         A board groups notes by a <b>select</b> property, and this notebook has
-        none yet. Add one to a note — Thesis Status is a good first board — and
+        none yet. Add one to a note — Thesis status is a good first board — and
         it will appear here.
       </div>
     )

@@ -529,8 +529,8 @@ plot(ta.dmiplusleg(x, 105))
   it('⛔ a non-value namespace cannot reach a window reducer', () => {
     // `str.` is not stripped, so nothing there can collide with a table entry.
     // ⚰️ P3 WS-B serves `str.tostring` in every run, so the text specimen is
-    // `str.format` with a date element, which this lane still does not serve (engine 135 serves the plain one).
-    const r = refusalOf(`${head}var x = 0.0\nx := close\nplot(str.length(str.format("{0,date,long}", x)) + ta.sma(x, 2))\n`)
+    // `str.format` with a `choice` element, which this lane does not serve (engine 135 serves the plain one, 153 the dates).
+    const r = refusalOf(`${head}var x = 0.0\nx := close\nplot(str.length(str.format("{0,choice,0#a|1#b}", x)) + ta.sma(x, 2))\n`)
     expect(r.guard).toBe('runtime:call-text-state')
   })
 })

@@ -508,6 +508,44 @@ export function isOwnNewMap(list, name, { isPunct, fnDefs }, family = 'map') {
   return open > 0 && closeOf(rhs, open) === rhs.length - 1
 }
 
+/** The members of a list that answer a number, a yes/no or a text about it: nothing they give can be the list. */
+const PLAIN_MEMBERS = new Set(['size', 'sum', 'avg', 'max', 'min', 'median', 'mode', 'range', 'stdev', 'variance', 'indexof',
+  'lastindexof', 'includes', 'binary_search', 'binary_search_leftmost', 'binary_search_rightmost', 'some', 'every', 'join'])
+/** Is every mention of the list in `toks` such a question of it (`xs.size()`, `array.sum(xs)`)? `flat`: its elements are plain values
+ *  (numbers, texts, yes/no), so one read out of it is one too. */
+const onlyAsked = (toks, name, { isPunct, isDefined, flat }) => {
+  const plain = (m) => PLAIN_MEMBERS.has(m) || (flat && (m === 'get' || m === 'first' || m === 'last'))
+  return toks.every((x, k) => {
+    if (!x || x.kind !== 'ident' || String(x.value).split('.')[0] !== name) return true
+    const v = String(x.value)
+    if (v !== name) {
+      const m = v.slice(name.length + 1)
+      return isPunct(toks[k + 1], '(') && plain(m) && !isDefined(m)
+    }
+    const f = isPunct(toks[k - 1], '(') && toks[k - 2] && toks[k - 2].kind === 'ident' ? String(toks[k - 2].value) : ''
+    return f.startsWith('array.') && plain(f.slice(6))
+  })
+}
+
+/** Is `name` in this function its own: a parameter, or a name its first line naming it declares? */
+const namesItsOwn = (def, name, isPunct) => {
+  if (!def || def.overloaded) return false
+  if ((def.params || []).some((p) => p.name === name)) return true
+  const first = (items) => {
+    for (const s2 of items || []) {
+      const ts = s2.header || []
+      const at = ts.findIndex((x) => x && x.kind === 'ident' && String(x.value).split('.')[0] === name)
+      if (at >= 0) return { ts, at, top: items === def.body }
+      const under = first(s2.sub)
+      if (under) return { ...under, top: false }
+    }
+    return null
+  }
+  const f = first(def.body)
+  return !!f && f.top && String(f.ts[f.at].value) === name && isPunct(f.ts[f.at + 1], '=')
+    && !f.ts.slice(f.at + 1).some((x) => x && x.kind === 'ident' && String(x.value).split('.')[0] === name)
+}
+
 export function bodyMayWriteList(list, name, opts) {
   const { allowed = null, isPunct, isDefined, fnDefs, reassignKeepsWalk = false, followHelpers = false } = opts
   const seenFns = new Set()
@@ -516,16 +554,20 @@ export function bodyMayWriteList(list, name, opts) {
   /** Does the helper `fn` change what it was handed for `name`? `call` holds the call's arguments. */
   const helperChanges = (fn, toks, i, m) => {
     const def = fnDefs.get(fn)
-    if (!def || def.overloaded) return true
+    if (!def) return true
     const args = splitCallArgs(toks, i + 1, isPunct)
     // the receiver of a script's method is its first parameter
-    if (m && m.recv === name && fn === m.method && !fnDefs.has(String(toks[i].value))) {
-      args.unshift({ name: null, toks: [{ kind: 'ident', value: name }] })
+    // (⚰️ engine 155: only where it was the list itself: `d.log(xs)` was read by what `log` does to `d`)
+    if (m && fn === m.method && !fnDefs.has(String(toks[i].value))) {
+      args.unshift({ name: null, toks: [{ kind: 'ident', value: m.recv }] })
     }
+    if (def.overloaded) return args.some((a) => !onlyAsked(a.toks, name, opts))
     for (let k = 0; k < args.length; k += 1) {
       const a = args[k]
       const names = a.toks.some((x) => x && x.kind === 'ident' && String(x.value).split('.')[0] === name)
       if (!names) continue
+      // ⭐ ENGINE 155 — a number asked of the list (`say(xs.size())`) hands on a number. ⚰️ It counted as the list handed on
+      if (onlyAsked(a.toks, name, opts)) continue
       // only the list ITSELF is followed; `f(name.copy())`, `f(array.get(name, 0))` still count
       if (a.toks.length !== 1 || String(a.toks[0].value) !== name) return true
       const p = a.name !== null ? def.params.find((q) => q.name === a.name) : def.params[k]
@@ -569,7 +611,7 @@ export function bodyMayWriteList(list, name, opts) {
       }
       if (!seenFns.has(fn)) {
         seenFns.add(fn)
-        if (scan(fnDefs.get(fn).body)) return true
+        if (!namesItsOwn(fnDefs.get(fn), name, isPunct) && scan(fnDefs.get(fn).body)) return true
       }
     }
     return false

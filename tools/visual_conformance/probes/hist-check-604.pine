@@ -1,0 +1,31 @@
+//@version=6
+indicator("Hist Check 604", overlay = false)
+gap = close < open ? na : close
+late = ta.sma(close, 20)
+f(x) =>
+    q = x * 2 + 1
+    ta.vwap(q)
+g(x) =>
+    float r = na
+    if close > open
+        r := ta.vwap(x + high)
+    r
+wk = timeframe.change("D")
+mo = timeframe.change("W")
+[v1, u1, l1] = ta.vwap(close * 2 + high, mo, 1.0)
+plot(ta.vwap(close * 2), "A1")
+plot(ta.vwap(gap), "A2")
+plot(ta.vwap(late), "A3")
+plot(ta.vwap(ta.change(close)), "A4")
+plot(ta.vwap(close * 2 + high, wk), "A5")
+plot(ta.vwap(gap, wk), "A6")
+plot(ta.vwap(late, mo), "A7")
+plot(f(close), "A8")
+plot(g(close), "A9")
+plot(close > open ? ta.vwap(high - low) : na, "A10")
+plot(ta.vwap(volume), "A11")
+plot(u1, "A12")
+plot(l1, "A13")
+plot(ta.vwap(math.log(close), mo), "A14")
+plot(ta.vwap(close), "A15")
+plot(ta.vwap(close > open ? na : hl2, mo), "A16")

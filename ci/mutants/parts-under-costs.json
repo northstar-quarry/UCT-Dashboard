@@ -177,7 +177,7 @@
    "id": "PARTCOST-20",
    "mutant": "a part closed without its own exit fee",
    "file": "app/src/components/chart/engine/runtime/broker.js",
-   "from": "commission: share + feeOf(units, price)",
+   "from": "commission: share + exitFee",
    "to": "commission: share",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
    "expectRed": "a limit part does not slip"

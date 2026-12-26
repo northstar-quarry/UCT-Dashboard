@@ -24,13 +24,13 @@ import PropertiesSection from './PropertiesSection'
 const OPTS = [{ id: 'watching', label: 'Watching' }, { id: 'active', label: 'Active' }]
 const PROPS = [
   { id: 'builtin:ticker', name: 'Ticker', type: 'text', source: 'financial_derived', value: 'NVDA' },
-  { id: 'builtin:thesis_status', name: 'Thesis Status', type: 'select', source: 'user_set', value: null, options: OPTS },
-  { id: 'builtin:review_date', name: 'Review Date', type: 'date', source: 'user_set', value: null },
+  { id: 'builtin:thesis_status', name: 'Thesis status', type: 'select', source: 'user_set', value: null, options: OPTS },
+  { id: 'builtin:review_date', name: 'Review date', type: 'date', source: 'user_set', value: null },
 ]
 const SUGGESTIONS = [
-  { propertyId: 'builtin:thesis_status', name: 'Thesis Status', type: 'select', value: 'active',
+  { propertyId: 'builtin:thesis_status', name: 'Thesis status', type: 'select', value: 'active',
     display: 'Active', evidence: 'Long NVDA into earnings', source: 'compass' },
-  { propertyId: 'builtin:review_date', name: 'Review Date', type: 'date', value: '2026-10-14',
+  { propertyId: 'builtin:review_date', name: 'Review date', type: 'date', value: '2026-10-14',
     display: '2026-10-14', evidence: 'earnings on 2026-10-14', source: 'compass' },
 ]
 
@@ -72,7 +72,7 @@ describe('PropertiesSection — Suggest values (wave 10, G-165)', () => {
     expect(within(panel).getByText('Suggested by Compass from this note · claude-sonnet-5')).toBeTruthy()
     expect(within(panel).getByText('Nothing is saved until you accept a value.')).toBeTruthy()
     const row = panel.querySelector('[data-suggestion="builtin:thesis_status"]')
-    expect(within(row).getByText('Thesis Status')).toBeTruthy()
+    expect(within(row).getByText('Thesis status')).toBeTruthy()
     expect(within(row).getByText('Active')).toBeTruthy()
     expect(within(row).getByText('Long NVDA into earnings')).toBeTruthy()
   })
@@ -81,7 +81,7 @@ describe('PropertiesSection — Suggest values (wave 10, G-165)', () => {
     const panel = await openSuggestions()
     expect(updateNoteSpy).not.toHaveBeenCalled()
     expect(writes()).toEqual([])
-    fireEvent.click(within(panel).getByRole('button', { name: 'Accept Thesis Status: Active' }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'Accept Thesis status: Active' }))
     await waitFor(() => expect(updateNoteSpy).toHaveBeenCalledTimes(1))
     expect(updateNoteSpy).toHaveBeenCalledWith({ properties: { 'builtin:thesis_status': 'active' } })
     // the accepted one leaves the list; the other is still only a suggestion
@@ -93,8 +93,8 @@ describe('PropertiesSection — Suggest values (wave 10, G-165)', () => {
 
   it('Dismiss writes nothing, and the last one handled closes the panel', async () => {
     const panel = await openSuggestions()
-    fireEvent.click(within(panel).getByRole('button', { name: 'Dismiss Thesis Status' }))
-    fireEvent.click(within(panel).getByRole('button', { name: 'Dismiss Review Date' }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'Dismiss Thesis status' }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'Dismiss Review date' }))
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Suggested values' })).toBeNull())
     expect(updateNoteSpy).not.toHaveBeenCalled()
   })
@@ -102,7 +102,7 @@ describe('PropertiesSection — Suggest values (wave 10, G-165)', () => {
   it('a save that fails keeps the suggestion on screen with the door\'s error', async () => {
     updateNoteSpy.mockImplementationOnce(() => Promise.reject(new Error('note changed - refresh and retry')))
     const panel = await openSuggestions()
-    fireEvent.click(within(panel).getByRole('button', { name: 'Accept Review Date: 2026-10-14' }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'Accept Review date: 2026-10-14' }))
     expect(await screen.findByText('note changed - refresh and retry')).toBeTruthy()
     expect(panel.querySelector('[data-suggestion="builtin:review_date"]')).toBeTruthy()
   })
@@ -126,8 +126,8 @@ describe('PropertiesSection — Suggest values (wave 10, G-165)', () => {
     const panel = await openSuggestions()
     const filled = PROPS.map((p) => (p.id === 'builtin:thesis_status' ? { ...p, value: 'watching' } : p))
     refreshSpy.mockImplementationOnce(() => Promise.resolve({ properties: filled }))
-    fireEvent.click(within(panel).getByRole('button', { name: 'Accept Thesis Status: Active' }))
-    expect(await screen.findByText('Thesis Status already has a value, so the suggestion was not applied.')).toBeTruthy()
+    fireEvent.click(within(panel).getByRole('button', { name: 'Accept Thesis status: Active' }))
+    expect(await screen.findByText('Thesis status already has a value, so the suggestion was not applied.')).toBeTruthy()
     expect(updateNoteSpy).not.toHaveBeenCalled()
     expect(panel.querySelector('[data-suggestion="builtin:thesis_status"]')).toBeNull()
     expect(panel.querySelector('[data-suggestion="builtin:review_date"]')).toBeTruthy()
@@ -143,8 +143,8 @@ describe('PropertiesSection — Suggest values (wave 10, G-165)', () => {
       isLoading: false, refresh: refreshSpy,
     }
     rerender(<PropertiesSection noteId="n1" updateNote={updateNoteSpy} autofillOn />)
-    fireEvent.click(within(panel).getByRole('button', { name: 'Accept Review Date: 2026-10-14' }))
-    expect(await screen.findByText('Review Date already has a value, so the suggestion was not applied.')).toBeTruthy()
+    fireEvent.click(within(panel).getByRole('button', { name: 'Accept Review date: 2026-10-14' }))
+    expect(await screen.findByText('Review date already has a value, so the suggestion was not applied.')).toBeTruthy()
     expect(updateNoteSpy).not.toHaveBeenCalled()
   })
 
@@ -179,7 +179,7 @@ describe('writing_help_used — an accepted autofill counts itself, and nothing 
 
   it('Accept sends ONE writing_help_used {autofill, property}', async () => {
     const panel = await openSuggestions()
-    fireEvent.click(within(panel).getByRole('button', { name: 'Accept Thesis Status: Active' }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'Accept Thesis status: Active' }))
     await waitFor(() => expect(telemetry()).toHaveLength(1))
     expect(telemetry()).toEqual([
       { event: 'writing_help_used', props: { action: 'autofill', scope: 'property', replaced: false } },
@@ -190,9 +190,9 @@ describe('writing_help_used — an accepted autofill counts itself, and nothing 
   it('Dismiss and a failed save send nothing', async () => {
     updateNoteSpy.mockImplementationOnce(() => Promise.reject(new Error('note changed - refresh and retry')))
     const panel = await openSuggestions()
-    fireEvent.click(within(panel).getByRole('button', { name: 'Accept Review Date: 2026-10-14' }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'Accept Review date: 2026-10-14' }))
     expect(await screen.findByText('note changed - refresh and retry')).toBeTruthy()
-    fireEvent.click(within(panel).getByRole('button', { name: 'Dismiss Thesis Status' }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'Dismiss Thesis status' }))
     expect(telemetry()).toEqual([])
   })
 })

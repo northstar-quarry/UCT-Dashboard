@@ -10,11 +10,14 @@
 // So the question is asked of the RUN. Two facts, both required:
 //   1. SOMETHING IS MISSING: a plot with no value on the last bar, or a family of drawings withheld;
 //   2. THE RUN NAMES A HISTORY REASON FOR IT (`OLDER_BARS_CODES`, "off the listing", "not from the listing"), or the plot
-//      is blank on every bar and its own formula reaches back past the first one.
+//      is blank on every bar and its own formula reaches back past the first one. A JavaScript indicator has no formula to
+//      read: its run says it asked for a window longer than the chart (`prelude.js`, `meta.reach`). ⛔ "Blank on every bar"
+//      alone is no reason there either: a setting, or a read with no data, blanks a plot too.
 // ⛔ "NOT COMPUTABLE" ALONE IS NEVER A REASON (coordinator ruling 2026-12-22): it also covers a read of another symbol
 //    this chart cannot answer (smt-divergence), where no history helps.
 // ⛔ A FEATURE THIS CHART DOES NOT DRAW YET (`objects:not-carried`) AND A COLLECTOR CUT (`objects:collector-all`) ARE NOT
 //    REASONS EITHER.
+import { scriptReachOf } from './jsLane/scriptWindow.js'
 import { LISTING_LATER_NOTES, HISTORY_BEFORE_CHART_CODE, maxLookback } from './ast/interpret.js'
 
 /** The sentence (coordinator ruling 2026-12-22): said once older bars were tried, or cannot be asked for here. */
@@ -35,7 +38,8 @@ function treeOf(def, key) {
   if (!c || c.kind !== 'ast') return null
   return (c.trees && c.trees[key]) || (c.trees ? null : c.ast) || null
 }
-function reachesPast(def, key, bars) {
+function reachesPast(def, key, bars, cols) {
+  if (def && def.compute && def.compute.kind === 'script') return scriptReachOf(cols) > bars
   const tree = treeOf(def, key)
   if (!tree) return false
   // a formula whose reach cannot be read (a window a setting decides) claims nothing
@@ -59,7 +63,7 @@ export function plotsWantOlderBars(def, cols, rows, perBar) {
   const named = new Set((rows || []).flatMap((r) => (r && !OLDER_BARS_CODES.has(r.code) ? r.plots || [] : [])))
   for (const [key, col] of Object.entries(cols || {})) {
     if (named.has(key)) continue
-    if (col && typeof col.length === 'number' && blankLast(col) && blankAll(col) && reachesPast(def, key, col.length)) return true
+    if (col && typeof col.length === 'number' && blankLast(col) && blankAll(col) && reachesPast(def, key, col.length, cols)) return true
   }
   return false
 }

@@ -1,0 +1,13 @@
+//@version=6
+indicator("Hist Check 561", overlay = false)
+plot(close % 0.05, "A1", precision = 16)
+plot(close % 0.1, "A2", precision = 16)
+plot(close % 2.5, "A3", precision = 16)
+plot((close - open) % 0.3, "A4", precision = 16)
+plot((close - open) % -0.3, "A5", precision = 16)
+plot(bar_index % 0.1, "A6", precision = 16)
+plot((bar_index - 300) % 7, "A7")
+plot(close % (bar_index % 5), "A8", precision = 16)
+plot(1 % 0.1, "A9", precision = 16)
+plot(close % 0.01, "A10", precision = 16)
+plot((close * 100) % 5, "A11", precision = 16)

@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A function reads a variable of the script as it stands where it is called (functionReadsAtTheCall.test.js; hist-check-666 to -668).",
+  "mutants": [
+    {
+      "id": "FC-1",
+      "mutant": "a function is folded once, where it is declared",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "    if (!readAgain.length && si < stmts.length) askAgain(stmts[si])\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/functionReadsAtTheCall.test.js",
+      "expectRed": "a formula reads it so by itself"
+    },
+    {
+      "id": "FC-2",
+      "mutant": "a write a block made is not looked for at the call",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "      if (now && now !== binding && now.kind !== 'param' && !OWN_NAMES.has(now)) return name\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/functionReadsAtTheCall.test.js",
+      "expectRed": "a write and a call in one block"
+    },
+    {
+      "id": "FC-3",
+      "mutant": "a name of a function own is taken for the script variable",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "now.kind !== 'param' && !OWN_NAMES.has(now)) return name",
+      "to": "now.kind !== 'param') return name",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/functionReadsAtTheCall.test.js",
+      "expectRed": "a formula reads it so by itself"
+    },
+    {
+      "id": "FC-4",
+      "mutant": "a request in a function reads the variable where the function is declared",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "  if (!atObjectDoor) try { stmts = withRequestsReadAtTheCall(stmts) }",
+      "to": "  if (false) try { stmts = withRequestsReadAtTheCall(stmts) }",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/functionReadsAtTheCall.test.js",
+      "expectRed": "by the run"
+    },
+    {
+      "id": "FC-5",
+      "mutant": "a call below a later write keeps the copy made for the one above",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      if (changes && !pending) { pending = def; copies += 1; called = `${name} read again ${copies}` }\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/functionReadsAtTheCall.test.js",
+      "expectRed": "by the run"
+    }
+  ]
+}

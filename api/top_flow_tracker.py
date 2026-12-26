@@ -1,8 +1,9 @@
 """
 top_flow_tracker.py — Persistent Top Flow performance tracker.
 
-Saves Top Flow picks when new CSV data loads, tracks daily price snapshots,
-and auto-archives expired contracts.
+Saves the day's Top 10 Flow Picks after each close (`save_top_ten`, owner
+2026-12-26), tracks daily price snapshots, and auto-archives expired contracts.
+An admin's Discord push of the watchlist adds its picks too.
 
 Storage: /data/top_flow_picks.json
 {
@@ -32,7 +33,7 @@ import asyncio
 import json
 import logging
 import os
-from datetime import date, datetime
+from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
 logger = logging.getLogger(__name__)
@@ -43,7 +44,9 @@ PICKS_FILE = os.environ.get(
     "TOP_FLOW_PICKS_FILE", "/data/top_flow_picks.json")
 ET = ZoneInfo("America/New_York")
 
+# "top_ten_day" beside the two lists: the last session whose Top 10 is saved.
 _data: dict = {"active": [], "archived": []}
+_unread = False                 # the file is there and could not be read: nothing is written over it
 
 # ─── Snapshot pacing ──────────────────────────────────────────────────────────
 # The daily price recording reads Massive only (see the module docstring). The
@@ -51,10 +54,12 @@ _data: dict = {"active": [], "archived": []}
 # 2026-11-17 with the Schwab backup it selected; a value left on Railway is inert
 # (docs/feature_flags.json, `retired`).
 #
-# Vendor pacing. The cap, the chunk and the pause are the ones this sweep has
-# always had. Within a chunk Massive makes one small single-contract call per
+# Vendor pacing. The chunk and the pause are the ones this sweep has always had.
+# The cap was 200: with ten picks a day, half of them a year or more from expiry,
+# that fills in about a month and the older picks would silently stop being
+# priced. Within a chunk Massive makes one small single-contract call per
 # pick, at most massive_oi_snapshots.MAX_CONCURRENCY (8) at once.
-SNAPSHOT_CAP = 200              # newest open picks priced per run
+SNAPSHOT_CAP = 1000             # newest open picks priced per run
 SNAPSHOT_CHUNK = 50             # picks per vendor batch
 SNAPSHOT_CHUNK_PAUSE_S = 2      # pause between batches
 # One Massive chunk is at most 50 calls of <= 12 s, 8 at a time: ~84 s worst case.
@@ -74,7 +79,8 @@ def snapshot_in_flight() -> bool:
 # ─── Persistence ──────────────────────────────────────────────────────────────
 
 def _load() -> None:
-    global _data
+    global _data, _unread
+    _unread = False
     if not os.path.exists(PICKS_FILE):
         _data = {"active": [], "archived": []}
         return
@@ -87,9 +93,13 @@ def _load() -> None:
     except Exception as e:
         logger.error("[top-flow] Failed to load picks file: %s", e)
         _data = {"active": [], "archived": []}
+        _unread = True
 
 
 def _save() -> None:
+    if _unread:                 # a day's ten picks must not replace the whole record
+        logger.error("[top-flow] Not saved: the picks file could not be read at startup.")
+        return
     try:
         os.makedirs(os.path.dirname(PICKS_FILE), exist_ok=True)
         tmp = PICKS_FILE + ".tmp"
@@ -111,7 +121,7 @@ def _pick_key(sym: str, cp: str, strike, exp: str) -> str:
     return f"{sym.upper()}|{cp.upper()}|{float(strike)}|{exp}"
 
 
-# ─── Save Picks (auto-called when CSV loads) ─────────────────────────────────
+# ─── Save Picks ──────────────────────────────────────────────────────────────
 
 def save_picks(picks: list[dict]) -> dict:
     """
@@ -166,6 +176,125 @@ def save_picks(picks: list[dict]) -> dict:
         _save()
     logger.info("[top-flow] save_picks: %d added, %d updated, %d total active.", added, updated, len(_data["active"]))
     return {"added": added, "updated": updated, "total": len(_data["active"])}
+
+
+# ─── The day's Top 10 (called by daily_tracker after the close) ──────────────
+#
+# The list is the page's own: flow-worker computes TOP 10 FLOW PICKS with the
+# browser's code (`flowTopPicksProduct.js`) and the page draws the first ten
+# candidates of the view it opens on. Nothing is ranked here.
+#
+# It replaces nothing that was right: until the summer of 2026 the page saved
+# the top 20 of a broader list on every load, which filled the record with weak
+# picks (700+ contracts), and was removed. The Top 10 was then to be saved by
+# hand, once a day; the last pick is from 2026-08-05.
+
+TOP_TEN_VARIANT = "stocks|All"
+TOP_TEN_TRIES = 6               # the worker answers 503 while it builds (about 16 to 30 s)
+TOP_TEN_WAIT_S = 20
+SESSION_OVER = time(16, 20)     # stock options trade to 4:00, a few to 4:15 PM ET; the 4:30 timer may wake early
+
+
+class TopTenUnavailable(Exception):
+    """The flow service did not answer with a Top 10. Says why, never the address or the credential."""
+
+
+def _fetch_top_ten() -> dict:
+    """The Top 10 product as the page gets it. Raises TopTenUnavailable."""
+    import httpx
+    from api import flow_proxy
+    from api.services.flow_aggregate import DEFAULT_VIEW
+    if not flow_proxy.WORKER_INTERNAL_URL:
+        raise TopTenUnavailable("no flow service configured")
+    source, days, date_filter = DEFAULT_VIEW
+    try:
+        r = httpx.get(f"{flow_proxy.WORKER_INTERNAL_URL}/api/flow/aggregate",
+                      params={"source": source, "days": days, "date_filter": date_filter, "part": "TOP_PICKS"},
+                      headers=flow_proxy.internal_read_headers(), timeout=60)
+        if r.status_code != 200:
+            raise TopTenUnavailable(f"HTTP {r.status_code}")
+        return r.json()
+    except (httpx.HTTPError, ValueError) as e:
+        raise TopTenUnavailable(type(e).__name__) from None
+
+
+def _top_ten_grade(c: dict) -> str:
+    """The grade on the Top 10's own row. The page works it out as it draws (OptionsFlow.jsx, `const grade=`);
+    tests/test_top_ten_saved.py holds the two together."""
+    purity, both, sure = c.get("purity") or 0, bool(c.get("hasBoth")), c.get("confirmed") or 0
+    if purity >= 95 and both and sure >= 3:
+        return "A+"
+    if purity >= 85 and both:
+        return "A"
+    return "B+" if purity >= 75 and sure >= 2 else "B"
+
+
+def top_ten_picks(product: dict) -> tuple[str, list[dict]]:
+    """(the session's day, its picks to save) of a Top 10 product. A contract that expired that day has nothing left
+    to follow and is left out. Entry = premium over volume, the average price paid, as for every pick in this record."""
+    rows = (((product or {}).get("variants") or {}).get(TOP_TEN_VARIANT) or {}).get("candidates") or []
+    day = max((str(c.get("lastDate") or "")[:10] for c in rows), default="")
+    saved = _parse_iso_date(day)
+    if saved is None:
+        return "", []
+    out = []
+    for c in rows[:10]:
+        k = c.get("topC") or {}
+        expires = resolve_expiry(k.get("exp"), saved)
+        if not c.get("sym") or not k.get("cp") or not k.get("K") or expires is None or expires <= saved:
+            continue
+        vol, prem = k.get("vol") or 0, k.get("prem") or 0
+        out.append({
+            "sym": c["sym"], "cp": k["cp"], "strike": float(k["K"]), "exp": k["exp"],
+            "entry": round(prem / (vol * 100), 4) if vol > 0 and prem > 0 else float(c.get("entry") or 0),
+            "grade": _top_ten_grade(c), "dir": c.get("dir") or "", "cap": c.get("band") or "",
+            "hits": c.get("topCDisplayHits") or 0, "prem": c.get("topCDisplayPrem") or prem, "dateSaved": day,
+        })
+    return day, out
+
+
+async def save_top_ten(now: datetime | None = None) -> dict:
+    """Save the Top 10 of the last FINISHED session, once. On a holiday or a weekend that is the session before, saved
+    already. Never raises."""
+    if _unread:
+        return {"status": "error", "reason": "the picks file could not be read"}
+    why = ""
+    for i in range(TOP_TEN_TRIES):
+        if i:
+            await asyncio.sleep(TOP_TEN_WAIT_S)
+        try:
+            day, picks = top_ten_picks(await asyncio.to_thread(_fetch_top_ten))
+        except TopTenUnavailable as e:
+            why = str(e)
+            continue
+        except Exception as e:  # noqa: BLE001 - a changed shape must not stop the prices that follow
+            why = type(e).__name__
+            break
+        at = now or datetime.now(ET)
+        if not day or not picks:
+            why = "an empty Top 10"
+            break
+        if day <= str(_data.get("top_ten_day") or ""):
+            logger.info("[top-flow] Top 10 of %s is already saved.", day)
+            return {"status": "skipped", "reason": "already saved", "day": day}
+        if day >= at.date().isoformat() and at.time() < SESSION_OVER:
+            return {"status": "skipped", "reason": "the session is not over", "day": day}
+        _data["top_ten_day"] = day          # before the save, which writes both
+        result = save_picks(picks)
+        _save()
+        logger.info("[top-flow] Top 10 of %s saved: %s", day, result)
+        return {"status": "ok", "day": day, **result}
+    logger.error("[top-flow] Top 10 not saved: %s", why)
+    return {"status": "error", "reason": why}
+
+
+def needs_prices(now: datetime | None = None) -> bool:
+    """Today's session is over and saved, and no open pick has today's price: the 4:30 run was cut short."""
+    at = now or datetime.now(ET)
+    if at.time() < SESSION_OVER or _data.get("top_ten_day") != at.date().isoformat():
+        return False
+    today = f"{at.month}/{at.day}/{at.year}"
+    return not any((p.get("history") or [{}])[-1].get("date") == today for p in _data.get("active", []))
 
 
 # ─── Get Data ─────────────────────────────────────────────────────────────────

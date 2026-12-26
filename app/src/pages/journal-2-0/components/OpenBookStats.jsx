@@ -3,6 +3,7 @@
 import { money, moneySigned, percent } from '../../../lib/journal-2-0'
 import useOpenBook from '../hooks/useOpenBook'
 import { hiddenBook } from '../lib/openBook'
+import LoadFailed from './LoadFailed'
 import styles from '../tabs/OpenPositionsTab.module.css'
 
 // `loading`: nothing has been read yet. "0 positions, $0.00" is a statement about the account, never a way to wait.
@@ -71,8 +72,9 @@ export default function OpenBookStats({ aggregates, noPrices, loading = false })
 /** The board widget: the same strip, from the same hook the holdings read. */
 export function OpenBookSummary({ settings }) {
   const book = useOpenBook(settings)
-  const { aggregates, noPrices, isLoading, error } = book
-  if (error) return <p role="alert">Your open positions could not be loaded.</p>
+  const { aggregates, noPrices, isLoading, error, failed, refreshPositions } = book
+  // Only a book that was never read: one failed refresh (every 15 seconds) must not take the figures off the board.
+  if (failed) return <LoadFailed compact what="your open positions" error={error} onRetry={refreshPositions} />
   if (isLoading) return <p role="status">Loading your open positions…</p>
   return aggregates.count ? <OpenBookStats aggregates={aggregates} noPrices={noPrices} /> : <p>{hiddenBook(book) || 'No open positions.'}</p>
 }

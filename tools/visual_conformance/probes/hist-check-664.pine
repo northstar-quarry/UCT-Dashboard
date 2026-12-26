@@ -1,0 +1,36 @@
+//@version=6
+strategy("Hist Check 664", overlay = false, pyramiding = 3, default_qty_type = strategy.fixed, default_qty_value = 1)
+k = bar_index % 40
+if k == 1
+    strategy.entry("Aa", strategy.long, 2)
+if k == 4
+    strategy.entry("Bbb", strategy.long, 3)
+if k == 8
+    strategy.close("Aa")
+if k == 12
+    strategy.entry("Cccc", strategy.short, 1)
+if k == 16
+    strategy.close_all()
+if k == 20
+    strategy.order("Ordre", strategy.long, 2)
+if k == 23
+    strategy.entry("Aa", strategy.long, 1)
+if k == 26
+    strategy.order("Seven77", strategy.short, 2)
+if k == 30
+    strategy.close_all()
+if k == 33
+    strategy.order("Eeeeeeee", strategy.short, 1)
+if k == 36
+    strategy.close_all()
+n = strategy.position_entry_name
+plot(k, "k")
+plot(str.length(n), "len")
+plot(na(n) ? 1 : 0, "isna")
+plot(n == "" ? 1 : 0, "empty")
+plot(strategy.position_size, "size")
+plot(strategy.opentrades, "open")
+plot(n == "Aa" ? 1 : n == "Bbb" ? 2 : n == "Cccc" ? 3 : n == "Ordre" ? 4 : n == "Seven77" ? 5 : n == "Eeeeeeee" ? 6 : 0, "which")
+plot(strategy.opentrades > 0 ? str.length(strategy.opentrades.entry_id(0)) : -1, "first")
+plot(strategy.opentrades > 0 ? str.length(strategy.opentrades.entry_id(strategy.opentrades - 1)) : -1, "last")
+plot(str.length(str.format("{0}", n)), "shown")

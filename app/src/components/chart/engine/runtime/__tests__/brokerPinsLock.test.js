@@ -36,7 +36,7 @@ const SRC = path.resolve(here, '../../../../..') // app/src
 // lock appends 92, so this is the digest of the older entries 17, 60, 66, 68, 80 and 89
 // (brokerPinsLock.js::olderEntriesDigest over the committed lock).
 // Engine 110 (broker-from-held-captures, 21 rules pinned): the lock appends 110, so this is the digest of every entry before it.
-const COMMITTED_OLDER_DIGEST = 'd42e6b2534853873c7f8f65bcfadf78e092049b16cf6ade1f65b1b3cf1bd2f65'
+const COMMITTED_OLDER_DIGEST = 'ffbfa2f5cb0ffd77990c7cca50a7fa1bff60e131017913d45c50216923d28480'
 
 const ledgerA = canonicalJson({ schema: 'uct.broker-pins.resolved/v1', rules: {} })
 const ledgerB = canonicalJson({ schema: 'uct.broker-pins.resolved/v1', rules: { 'B-PATH': ['fx-1'] } })

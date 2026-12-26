@@ -11,7 +11,7 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { __otherCaptureIndexForTests } from './ourSide'
+import { __listingForTests, __otherCaptureIndexForTests } from './ourSide'
 
 const DIR = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/harness')
 const sessions = new Map()
@@ -22,7 +22,8 @@ const sessionOf = (f) => {
 
 describe("another symbol's intraday supply never merges two sessions", () => {
   let index
-  beforeAll(() => { index = __otherCaptureIndexForTests() }, 600000)
+  let whole
+  beforeAll(() => { whole = __otherCaptureIndexForTests(); index = whole.otherIndex }, 600000)
 
   it('control: the committed captures hold SPY 60 in both sessions, so there is something to mix', () => {
     const spy60 = index.get('SPY|60')
@@ -50,6 +51,13 @@ describe("another symbol's intraday supply never merges two sessions", () => {
       expect(new Set(e.setAside.map(sessionOf)), key).toEqual(new Set(['0400-2000']))
     }
   })
+
+  it('a listing read from its own files alone is what the whole folder gives, for every listing', () => {
+    expect(index.size).toBeGreaterThan(50)
+    const bars = (slot) => slot && Object.fromEntries(['regular', 'other'].map((p) => [p, slot[p] && { files: slot[p].files, byT: [...slot[p].byT] }]))
+    for (const [key, entry] of index) expect(__listingForTests(key).otherIndex.get(key), key).toEqual(entry)
+    for (const [key, slot] of whole.intradayIndex) expect(bars(__listingForTests(key).intradayIndex.get(key)), key).toEqual(bars(slot))
+  }, 600000)
 
   it('a daily entry is still the union of every capture of the listing (sessions do not split a daily chart)', () => {
     const spyD = index.get('SPY|D')

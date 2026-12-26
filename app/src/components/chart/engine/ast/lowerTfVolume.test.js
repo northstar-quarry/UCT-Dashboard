@@ -9,7 +9,7 @@
 // the definition sentence. A price read is served. While the gate is off the gate's own refusal answers first.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { translatePine } from './pine.js'
-import { LOWER_TF_REFUSAL as R, LOWER_TF_VOLUME_DEFINITION } from '../lowerTf.js'
+import { LOWER_TF_REFUSAL as R } from '../lowerTf.js'
 
 const pine = (line) => ['//@version=6', 'indicator("e98 lower-tf volume")', line].join('\n')
 const HOST = { strict: true }
@@ -20,18 +20,10 @@ afterEach(() => vi.unstubAllEnvs())
 describe('e98 — with the lower-timeframe gate ON', () => {
   const on = () => vi.stubEnv('VITE_PINE_LOWER_TF_ENABLED', '1')
 
-  it('`volume` read at "15" on a daily chart: withheld by name, with the definition sentence', () => {
+  // ⭐⭐ ENGINE 155 — the owner's ruling of 2026-12-25 takes the place of 2026-11-26's: our own volume is read, odd lots and all
+  it('`volume`, a windowed function of it, and a function that reads it itself, are served', () => {
     on()
-    const t = read('plot(request.security(syminfo.tickerid, "15", volume))')
-    expect(t.ok).toBe(false)
-    expect(t.refusal.message).toContain(R.VOLUME_DEFINITION)
-    expect(t.refusal.message).toContain(LOWER_TF_VOLUME_DEFINITION)
-  })
-
-  it('a windowed function OF volume, and a closed-table function that reads volume itself, are withheld too', () => {
-    on()
-    expect(read('plot(request.security(syminfo.tickerid, "60", ta.sma(volume, 5)))').refusal.message).toContain(R.VOLUME_DEFINITION)
-    expect(read('plot(request.security(syminfo.tickerid, "60", ta.vwap))').refusal.message).toContain(R.VOLUME_DEFINITION)
+    for (const x of ['volume', 'ta.sma(volume, 5)', 'ta.vwap']) expect(read(`plot(request.security(syminfo.tickerid, "15", ${x}))`).ok, x).toBe(true)
   })
 
   it('CONTROL: a price read at the same timeframe is served', () => {

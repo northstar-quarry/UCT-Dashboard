@@ -1,0 +1,33 @@
+//@version=6
+indicator("Hist Check 606")
+f() =>
+    t = syminfo.ticker
+    t == "SPY" ? 1 : t == "RDDT" ? 2 : 0
+g() => syminfo.prefix == "AMEX" ? 1 : syminfo.prefix == "BATS" ? 2 : syminfo.prefix == "NYSE" ? 3 : 0
+h() => syminfo.tickerid == "AMEX:SPY" ? 1 : syminfo.tickerid == "BATS:SPY" ? 2 : syminfo.tickerid == "NYSE:RDDT" ? 3 : syminfo.tickerid == "BATS:RDDT" ? 4 : 0
+k() => syminfo.type == "stock" ? 1 : syminfo.type == "fund" ? 2 : 0
+m() => syminfo.main_tickerid == "NYSE:RDDT" ? 1 : syminfo.main_tickerid == "AMEX:SPY" ? 2 : syminfo.main_tickerid == "BATS:RDDT" ? 3 : 0
+n() => str.length(syminfo.description)
+o() => syminfo.session == session.regular ? 1 : syminfo.session == session.extended ? 2 : 0
+S = "AMEX:SPY"
+T = syminfo.tickerid
+plot(request.security(S, "D", f()), "A1")
+plot(request.security(T, "W", f()), "A2")
+plot(request.security(S, "W", g()), "A3")
+plot(request.security(T, "W", g()), "A4")
+plot(request.security(S, "D", h()), "A5")
+plot(request.security(T, "W", h()), "A6")
+plot(request.security(S, "D", k()), "A7")
+plot(request.security(T, "W", k()), "A8")
+plot(request.security(S, "D", m()), "A9")
+plot(request.security(S, "D", n()), "A10")
+plot(request.security(S, "D", syminfo.mintick), "A11")
+plot(request.security(S, "D", syminfo.pointvalue), "A12")
+plot(request.security(S, "D", o()), "A13")
+plot(request.security(S, "D", syminfo.currency == "USD" ? 1 : 0), "A14")
+plot(request.security("NYSE:BRK.A", "D", syminfo.mintick), "A15")
+plot(request.security(S, "D", syminfo.root == "SPY" ? 1 : 0), "A16")
+plot(str.length(request.security(S, "D", syminfo.ticker)), "A17")
+plot(str.length(request.security(S, "D", syminfo.sector)), "A18")
+plot(str.length(request.security("NYSE:GE", "D", syminfo.sector)), "A19")
+plot(str.length(request.security("NYSE:GE", "D", syminfo.industry)), "A20")

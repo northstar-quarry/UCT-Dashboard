@@ -1,0 +1,44 @@
+//@version=5
+indicator("Hist Check 516", overlay=true)
+// ta.sar in the body of a function that runs on every bar
+f(simple float a, simple float b, simple float c) =>
+    v = ta.sar(a, b, c)
+    up = ta.crossover(close, v)
+    dn = ta.crossunder(close, v)
+    var int s = 0
+    s := up ? 1 : dn ? -1 : nz(s[1], 0)
+    [v, s]
+g(simple float a) =>
+    [x, y] = f(a, 0.02, 0.2)
+    x + y / 100
+one() => ta.sar(0.02, 0.02, 0.2)
+two(k) =>
+    p = ta.sar(0.02, 0.02, 0.2)
+    q = ta.sar(k, k, 0.1)
+    p - q
+[x1, y1] = f(0.02, 0.02, 0.2)
+plot(ta.sar(0.02, 0.02, 0.2), "a1")
+plot(x1, "a2")
+plot(y1, "a3", display=display.data_window)
+plot(g(0.03), "a4")
+plot(g(0.05), "a5")
+plot(one(), "a6")
+plot(two(0.01), "a7", display=display.data_window)
+[s1, s2] = request.security(syminfo.tickerid, "W", f(0.02, 0.02, 0.2))
+plot(s1, "b1")
+plot(s2, "b2", display=display.data_window)
+plot(request.security(syminfo.tickerid, "W", one()), "b3")
+plot(request.security(syminfo.tickerid, "W", ta.sar(0.02, 0.02, 0.2)), "b4")
+[m1, m2] = request.security("AMEX:SPY", timeframe.period, f(0.02, 0.02, 0.2))
+plot(m1, "b5", display=display.data_window)
+plot(m2, "b6", display=display.data_window)
+h(simple float a) =>
+    float r = na
+    if a > 0
+        r := ta.sar(a, 0.02, 0.2)
+    r
+plot(h(0.02), "c1")
+t(simple bool on) =>
+    z = on ? ta.sar(0.02, 0.02, 0.2) : 0.0
+    z
+plot(t(true), "c2")

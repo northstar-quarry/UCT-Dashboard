@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A switch that shows or hides a line is a setting that works, and a JavaScript indicator has one name (2026-12-22, set n N045 / N070). `door_lints.inert_settings` counts an output's showWhen: '<setting>' as a read of that setting; `door_one_name.one` makes the tool's name and the program's own name the same as the answer ships (the program's on a first build and when the program was renamed this turn, the shown one when the program keeps its name). Every rule, broken once, must turn its rail red; the controls must stay green.",
+ "mutants": [
+  {
+   "id": "SN-1",
+   "mutant": "a showWhen switch is no longer a read of its setting",
+   "file": "api/services/door_lints.py",
+   "from": "            unpacked |= set(re.findall(r\"\\bshowWhen\\s*:\\s*['\\\"`](\\w+)['\\\"`]\", rest))\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest tests/test_door_inert_setting_showwhen.py -q -p no:cacheprovider -k \"test_a_show_hide_switch_is_not_inert\"",
+   "expectRed": "test_a_show_hide_switch_is_not_inert"
+  },
+  {
+   "id": "SN-2",
+   "mutant": "a rename written in the program loses to a tool name left as it was",
+   "file": "api/services/door_one_name.py",
+   "from": "        if renamed or not tool:\n",
+   "to": "        if not tool:\n",
+   "rail": "python -m pytest tests/test_door_one_name.py -q -p no:cacheprovider -k \"test_a_rename_written_in_the_program_wins\"",
+   "expectRed": "test_a_rename_written_in_the_program_wins_over_a_tool_name_left_as_it_was"
+  },
+  {
+   "id": "SN-3",
+   "mutant": "the rename is judged on the program after the door moved its title, not as the writer sent it",
+   "file": "api/services/door_one_name.py",
+   "from": "        renamed = name_of(written) != name_of(before)",
+   "to": "        renamed = name_of(source) != name_of(before)",
+   "rail": "python -m pytest tests/test_door_one_name.py -q -p no:cacheprovider -k \"test_the_rename_is_judged_on_the_program_as_written\"",
+   "expectRed": "test_the_rename_is_judged_on_the_program_as_written_not_as_retitled_by_the_door"
+  },
+  {
+   "id": "SN-4",
+   "mutant": "the JS lane ships without making the two names one",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            source, name, one_name = door_one_name.one(prior, written, source, name, NAME_MAX_CHARS)\n",
+   "to": "            one_name = \"\"\n",
+   "rail": "python -m pytest tests/test_door_one_name.py -q -p no:cacheprovider -k \"test_THE_WIRE_a_first_build_ships_one_name\"",
+   "expectRed": "test_THE_WIRE_a_first_build_ships_one_name"
+  }
+ ]
+}

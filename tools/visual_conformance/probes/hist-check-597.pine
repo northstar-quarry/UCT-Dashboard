@@ -1,0 +1,42 @@
+//@version=6
+indicator("Hist Check 597")
+T = syminfo.tickerid
+tfs = array.from("W", "M", "3M")
+a = array.new_float()
+b = array.new_float()
+c = array.new_float()
+d = array.new_float()
+e = array.new_float()
+g(tf) =>
+    r = request.security(T, tf, close)
+    ta.ema(r, 3)
+h(tf) =>
+    r = request.security(T, tf, close)
+    r[1]
+k(tf) =>
+    var int n = 0
+    n += 1
+    n + 0 * nz(request.security(T, tf, close))
+for i = 0 to 2
+    tf = tfs.get(i)
+    a.push(g(tf))
+    b.push(h(tf))
+    c.push(k(tf))
+    x = request.security(T, tf, close)
+    d.push(x[1])
+    e.push(ta.change(x))
+plot(a.get(0), "A1")
+plot(a.get(1), "A2")
+plot(a.get(2), "A3")
+plot(b.get(0), "A4")
+plot(b.get(1), "A5")
+plot(b.get(2), "A6")
+plot(c.get(0), "A7")
+plot(c.get(1), "A8")
+plot(c.get(2), "A9")
+plot(d.get(0), "A10")
+plot(d.get(1), "A11")
+plot(d.get(2), "A12")
+plot(e.get(0), "A13")
+plot(e.get(1), "A14")
+plot(e.get(2), "A15")

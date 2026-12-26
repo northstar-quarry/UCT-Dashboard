@@ -10,11 +10,9 @@
  *
  * ⛔ A tick, an add or a remove sends ONLY `rules`. Today is the page a member keeps open all session, and its
  * copy of the day is read once and never refreshed, so the prep, mid-day and recap it holds can be hours old.
- * DayRulesChecklist builds its save from every field it is handed, and fills a field it was not handed with
- * its own '' / [] defaults; forwarding that whole body would send this tab's old narrative (or blanks) and the
- * server would write it, because a key that is present is the member's word. The save hook sends only the keys
- * it is given, and the server keeps every key a PUT leaves out (calendar.upsert_day_notes), so the narrative
- * and the attachments written anywhere else stand.
+ * DayRulesChecklist saves the rules alone (since 2026-12-25), and `saveRules` below holds this panel to that: a key
+ * that is present is the member's word, and the server writes it. It keeps every key a PUT leaves out
+ * (calendar.upsert_day_notes), so the narrative and the attachments written anywhere else stand.
  *
  * ⛔ The checklist is NOT shown when the day could not be read: its rules would read as an empty list, and the
  * next tick or add would write that list over the day's real rules.

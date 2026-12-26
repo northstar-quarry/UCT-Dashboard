@@ -88,5 +88,28 @@ def test_the_exit_codes_and_the_report():
     answers[("SPX", "60")]["holes"] = [_et(FEB2, "09:30")]
     assert scan.run("x", ["SPX", "NDX"], ["60"], now=NOW, fetcher=fetcher)[0] == 0
 
-    code, lines = scan.run("x", ["SPX", "RUT"], ["60"], now=NOW, fetcher=fetcher)
+    waits = []
+    code, lines = scan.run("x", ["SPX", "RUT"], ["60"], now=NOW, fetcher=fetcher, sleep=waits.append)
     assert code == 2 and lines[-1].startswith("NOT CHECKED RUT 60: OSError")
+    assert waits == [scan.RETRY_S] * (scan.TRIES - 1)            # asked again, then reported
+
+
+def test_one_failed_read_is_asked_again_and_a_hole_is_still_reported():
+    """2026-12-25: one 401 while the bars tier restarted turned a clean night red."""
+    whole = {"bars": _session(JAN30) + _session(FEB2), "holes": []}
+    for first in (OSError("HTTP 401 (stub)"), {"bars": []}):
+        left = [first, whole]
+
+        def fetcher(base, sym, tf):
+            got = left.pop(0)
+            if isinstance(got, Exception):
+                raise got
+            return got
+
+        code, lines = scan.run("x", ["RUT"], ["60"], now=NOW, fetcher=fetcher, sleep=lambda s: None)
+        assert (code, len(lines), left) == (0, 1, []), lines     # the second answer is the one judged
+    code, lines = scan.run("x", ["RUT"], ["60"], now=NOW, fetcher=lambda *a: {"bars": []}, sleep=lambda s: None)
+    assert code == 2 and lines[-1].startswith("NOT CHECKED RUT 60: ValueError")      # nothing is never clean
+    holed = [{"bars": _session(JAN30) + _session(FEB2, skip=("09:30",)), "holes": []}]
+    code, _ = scan.run("x", ["RUT"], ["60"], now=NOW, fetcher=lambda *a: holed.pop(), sleep=lambda s: None)
+    assert code == 1 and not holed                               # an answer with a hole is an answer: never asked twice

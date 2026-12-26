@@ -34,6 +34,9 @@ const NORMAL = path.join(REPO, 'tests/fixtures/pine/10-supertrend.pine')
 const SAR = path.join(REPO, 'corpus/committed/parabolic-sar__xoeoPMOWGJ.pine')
 const normal = fs.readFileSync(NORMAL, 'utf8')
 
+/** A script whose reading nests `n` names deep. (Until engine 156 the parabolic SAR and cc-yata nested without end, and stood here.) */
+const chain = (n) => `//@version=5\nindicator("t")\nx0 = close\n${Array.from({ length: n }, (_, i) => `x${i + 1} = x${i} + 1`).join('\n')}\nplot(x${n})\n`
+
 const guardsOf = (r) => [...new Set((r.refusals || []).map((x) => x.guard))]
 const timeoutsOf = (r) => (r.refusals || []).filter((x) => x.guard === 'pine:timeout')
 
@@ -84,13 +87,21 @@ describe('pine:timeout — the depth bound', () => {
 })
 
 describe('the SAR file answers promptly instead of thrashing', () => {
-  it('⭐⭐ refuses in well under a second, naming the file', () => {
+  it('⭐⭐ in well under a second, and by its own reason: no budget runs out (engine 156)', () => {
     const src = fs.readFileSync(SAR, 'utf8')
     const t0 = Date.now()
     const r = translatePine(src, { strict: true, sourcePath: 'corpus/committed/parabolic-sar__xoeoPMOWGJ.pine' })
     const ms = Date.now() - t0
+    expect(guardsOf(r)).toEqual(['pine:state'])
+    expect(ms).toBeLessThan(1000)
+  })
+
+  it('⭐⭐ and one that does nest past the bound refuses in well under a second, naming the file', () => {
+    const t0 = Date.now()
+    const r = translatePine(chain(420), { strict: true, sourcePath: 'chain.pine' })
+    const ms = Date.now() - t0
     expect(guardsOf(r)).toContain('pine:timeout')
-    expect(timeoutsOf(r)[0].message).toContain('parabolic-sar__xoeoPMOWGJ.pine')
+    expect(timeoutsOf(r)[0].message).toContain('chain.pine')
     // ⭐ THE REGRESSION CEILING. It measures 43ms; 1,000ms is the ceiling the
     // directive set, and a change that re-explodes resolution blows through it
     // as a NUMBER rather than as a hang somebody has to sit through.

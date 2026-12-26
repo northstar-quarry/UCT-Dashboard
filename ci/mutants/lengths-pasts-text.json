@@ -105,8 +105,8 @@
    "id": "LP12",
    "mutant": "a rank counts a tie as above",
    "file": "app/src/components/chart/engine/runtime/condHistory.js",
-   "from": "v(q) <= value) hits += 1 }\n    return 100 * hits / len",
-   "to": "v(q) < value) hits += 1 }\n    return 100 * hits / (len + 1)",
+   "from": "hits + (q > 0 && pineLe(v, value) ? 1 : 0), 0) / len",
+   "to": "hits + (q > 0 && v < value ? 1 : 0), 0) / (len + 1)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/missingTextAndPasts.test.js",
    "expectRed": "a"
   },
@@ -123,8 +123,8 @@
    "id": "LP15",
    "mutant": "a pivot takes an equal newer bar",
    "file": "app/src/components/chart/engine/runtime/condHistory.js",
-   "from": "if (x === c && q < len) return NaN",
-   "to": "if (x === c && q < 0) return NaN",
+   "from": "    if (x === c && j < at) return NaN\n",
+   "to": "    if (x === c && j < 0) return NaN\n",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledLengths.test.js",
    "expectRed": "a pivot whose"
   },

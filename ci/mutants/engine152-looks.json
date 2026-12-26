@@ -1,0 +1,609 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Engine 152: what a script draws, as TradingView draws it (hist-check-463 to 515). Each fault takes one rule out.",
+ "mutants": [
+  {
+   "id": "LK-1",
+   "mutant": "a histogram is drawn in wide columns again",
+   "file": "app/src/components/chart/engine/pointInkPrimitive.js",
+   "from": "return plot.bars === 'width' ? 'sticks' : null",
+   "to": "return null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/sticksAndAreas.test.js",
+   "expectRed": "plot.style_columns"
+  },
+  {
+   "id": "LK-2",
+   "mutant": "a stick is one pixel whatever its width",
+   "file": "app/src/components/chart/engine/pointInkPrimitive.js",
+   "from": "      const w = Math.max(1, Math.round(width * ratio)) / ratio\n",
+   "to": "      const w = 1\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/sticksAndAreas.test.js",
+   "expectRed": "pixels wide at any zoom"
+  },
+  {
+   "id": "LK-3",
+   "mutant": "an area is the fading tint again",
+   "file": "app/src/components/chart/engine/pointInkPrimitive.js",
+   "from": "return plot.fillTo === 'base' ? 'area' : null",
+   "to": "return null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/sticksAndAreas.test.js",
+   "expectRed": "histbase"
+  },
+  {
+   "id": "LK-4",
+   "mutant": "an area with breaks bridges its gap",
+   "file": "app/src/components/chart/engine/pointInkPrimitive.js",
+   "from": "      if (o.breaks && live[k].i !== live[k - 1].i + 1) { k += 1; continue }\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/sticksAndAreas.test.js",
+   "expectRed": "left open"
+  },
+  {
+   "id": "LK-5",
+   "mutant": "an area with breaks brings its base into the scale",
+   "file": "app/src/components/chart/engine/pointInkPrimitive.js",
+   "from": "(ink === 'area' && plot.sparse !== true)",
+   "to": "ink === 'area'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/sticksAndAreas.test.js",
+   "expectRed": "with breaks leaves it out"
+  },
+  {
+   "id": "LK-6",
+   "mutant": "the base is lost where the pane has levels",
+   "file": "app/src/components/chart/engine/pool.js",
+   "from": "    return outer === autoscaleProvider(mode) ? withBase : (own) => outer(() => withBase(own))\n",
+   "to": "    return outer === autoscaleProvider(mode) ? withBase : outer\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/sticksAndAreas.test.js",
+   "expectRed": "levels of the same pane"
+  },
+  {
+   "id": "LK-7",
+   "mutant": "a one-colour band stops at the newest bar",
+   "file": "app/src/components/chart/engine/fillPrimitive.js",
+   "from": "    if (opts.across !== true ||",
+   "to": "    if (true ||",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/sticksAndAreas.test.js",
+   "expectRed": "edge to edge"
+  },
+  {
+   "id": "LK-8",
+   "mutant": "a band of many colours runs across the pane too",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "...(look.fill.colorMode ? {} : { across: true })",
+   "to": "across: true",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/sticksAndAreas.test.js",
+   "expectRed": "stops at the newest bar"
+  },
+  {
+   "id": "LK-9",
+   "mutant": "a setting only a level band reads is lost",
+   "file": "app/src/components/chart/builder/builderInputs.js",
+   "from": "  for (const f of (((t.presentation || {}).levelFills) || [])) take(f)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/sticksAndAreas.test.js",
+   "expectRed": "keeps that setting"
+  },
+  {
+   "id": "LK-10",
+   "mutant": "v5 and v6 candles have no default colours",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "version >= 3 && Object.hasOwn(V4_CANDLE_DEFAULT_COLOURS",
+   "to": "version === 4 && Object.hasOwn(V4_CANDLE_DEFAULT_COLOURS",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/candleV4DefaultColours.test.js",
+   "expectRed": "same three"
+  },
+  {
+   "id": "LK-11",
+   "mutant": "a candle's `show_last` is not carried",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "        ...(Number.isInteger(showLast) ? { showLast } : {}),\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/w4T13CandlePane.test.js",
+   "expectRed": "limits the bars drawn"
+  },
+  {
+   "id": "LK-12",
+   "mutant": "a list of bar times is built for every line of every pass",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "  if (!d) return null\n  // ⛔ asked only",
+   "to": "  if (!d) timesOf()\n  if (!d) return null\n  // ⛔ asked only",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/binder.plotWindow.test.js",
+   "expectRed": "one point per bar per line"
+  },
+  {
+   "id": "OS-1",
+   "mutant": "a bare style name is a plain line",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "  return { ...arg, value: { ...v, name: `plot.style_${v.name}` } }\n",
+   "to": "  return arg\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
+   "expectRed": "mean what"
+  },
+  {
+   "id": "OS-2",
+   "mutant": "a script's own variable is read as a style",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "  if (env && typeof env.get === 'function' && env.get(v.name)) return arg\n  return { ...arg, value: { ...v, name: `plot",
+   "to": "  return { ...arg, value: { ...v, name: `plot",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
+   "expectRed": "own variable"
+  },
+  {
+   "id": "OS-3",
+   "mutant": "an unstyled level of v2 has no colour",
+   "file": "app/src/components/chart/engine/hlineLevels.js",
+   "from": "  2: Object.freeze({ color: '#808080', lineStyle",
+   "to": "  2: Object.freeze({ lineStyle",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
+   "expectRed": "grey dashed"
+  },
+  {
+   "id": "WL-1",
+   "mutant": "a line that begins with a colon is a statement",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "new Set(['and', 'or', '?', ':', '*',",
+   "to": "new Set(['and', 'or', '?', '*',",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
+   "expectRed": "begins with `:`"
+  },
+  {
+   "id": "WL-2",
+   "mutant": "a line that begins with a sign is a statement wherever it stands",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": " && (opened || !wrapsBySign(tok, ln))) break\n",
+   "to": ") break\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
+   "expectRed": "begins with a sign"
+  },
+  {
+   "id": "WL-3",
+   "mutant": "a sign at a block's own indent carries on the line above",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "(tok.value === '+' || tok.value === '-') && indent % 4 !== 0",
+   "to": "(tok.value === '+' || tok.value === '-')",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
+   "expectRed": "begins with a sign"
+  },
+  {
+   "id": "DS-1",
+   "mutant": "a drawing keeps the same few pixels at every width",
+   "file": "app/src/components/chart/engine/tvDashes.js",
+   "from": "DRAWING[style].map((n) => n * width)",
+   "to": "DRAWING[style].slice()",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
+   "expectRed": "at its own width"
+  },
+  {
+   "id": "DS-2",
+   "mutant": "a pasted indicator's drawings take TradingView's dashes",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "state && state.pine === true ? drawingDash : (style) => DASH[style] || []",
+   "to": "drawingDash",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
+   "expectRed": "keeps its own"
+  },
+  {
+   "id": "DS-3",
+   "mutant": "a level's dots are a drawing's",
+   "file": "app/scripts/chartLibraryPatch.mjs",
+   "from": "case 6:return[i,3*i]",
+   "to": "case 6:return[i,2*i]",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
+   "expectRed": "3 apart"
+  },
+  {
+   "id": "DS-4",
+   "mutant": "every document asks for them",
+   "file": "app/src/components/chart/engine/tvDashes.js",
+   "from": "!!(def && def.meta && Object",
+   "to": "!!(def || Object",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
+   "expectRed": "only a Pine document"
+  },
+  {
+   "id": "RB-1",
+   "mutant": "the run's band between levels stops at the newest bar",
+   "file": "app/src/components/chart/builder/memberPane/runFills.js",
+   "from": "...(across ? { across } : {}), ",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
+   "expectRed": "fills the pane"
+  },
+  {
+   "id": "RB-2",
+   "mutant": "the run's band of many colours runs across the pane",
+   "file": "app/src/components/chart/builder/memberPane/runFills.js",
+   "from": "!colour.packed && level(ro.upper)",
+   "to": "level(ro.upper)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
+   "expectRed": "fills the pane"
+  },
+  {
+   "id": "AB-1",
+   "mutant": "a colour is moved twice past the newest bar",
+   "file": "app/src/components/chart/engine/aheadOfNewest.js",
+   "from": "  const least = Math.min(own, other)\n",
+   "to": "  const least = Math.max(own, other)\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/aheadOfNewest.test.js",
+   "expectRed": "is as much longer as"
+  },
+  {
+   "id": "AB-2",
+   "mutant": "a value past the newest bar stands one bar early",
+   "file": "app/src/components/chart/engine/aheadOfNewest.js",
+   "from": "x + t.ahead * spacing",
+   "to": "x + (t.ahead - 1) * spacing",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/aheadOfNewest.test.js",
+   "expectRed": "whole bar spacings"
+  },
+  {
+   "id": "MK-1",
+   "mutant": "a mark stands at the bar, not a side and a half from it",
+   "file": "app/src/components/chart/engine/pineMarks.js",
+   "from": "1.5 * side - 1",
+   "to": "0.5 * side",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineMarks.test.js",
+   "expectRed": "one and a half sides"
+  },
+  {
+   "id": "MK-2",
+   "mutant": "`size.auto` no longer follows the zoom",
+   "file": "app/src/components/chart/engine/pineMarks.js",
+   "from": "0.5 * (Number.isFinite(barSpacing) ? barSpacing : 14) + 1",
+   "to": "8",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineMarks.test.js",
+   "expectRed": "auto"
+  },
+  {
+   "id": "PI-1",
+   "mutant": "a step changes level at its bar",
+   "file": "app/src/components/chart/engine/pointInkPrimitive.js",
+   "from": "half = (Number(o.spacing) || 0) / 2",
+   "to": "half = 0",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pointInk.test.js",
+   "expectRed": "half way"
+  },
+  {
+   "id": "PI-2",
+   "mutant": "a join crosses a gap",
+   "file": "app/src/components/chart/engine/pointInkPrimitive.js",
+   "from": "      if (b.i === a.i + 1) line(",
+   "to": "      line(",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pointInk.test.js",
+   "expectRed": "stops at a gap"
+  },
+  {
+   "id": "PW-1",
+   "mutant": "a word a plot is settled with refuses the whole script",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "  return ALERT_FREQ_NAMES.has(name) || PLOT_WORD_NAMES.has(name) ? name : undefined\n",
+   "to": "  return ALERT_FREQ_NAMES.has(name) ? name : undefined\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/plotWords.test.js",
+   "expectRed": "the script is drawn"
+  },
+  {
+   "id": "PW-2",
+   "mutant": "a number setting that says where it is shown is taken for a word",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "return !(inInput && PLOT_WORD_NAMES.has(n.name))",
+   "to": "return true",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/plotWords.test.js",
+   "expectRed": "still a number"
+  },
+  {
+   "id": "LK-13",
+   "mutant": "`size.auto` is `normal` again",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "auto ? 0.24 * (barPx > 0 ? barPx : 14) : typeof",
+   "to": "auto ? 12 : typeof",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "follows the bars"
+  },
+  {
+   "id": "LK-14",
+   "mutant": "a pointer is half the font",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "const pointer = Math.round((2 * px) / 3)",
+   "to": "const pointer = Math.round(px / 2)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "body and pointer are TradingView"
+  },
+  {
+   "id": "LK-15",
+   "mutant": "body heights are rounded one way",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "m > 0.5 && m <= 1.25 ? Math.ceil(raw) : m >= 3.5 && m < 4.5 ? Math.floor(raw) : Math.round(raw)",
+   "to": "Math.round(raw)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "body and pointer are TradingView"
+  },
+  {
+   "id": "LK-16",
+   "mutant": "an arrow's arms are as long as they like",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "Math.min(5 * w, 0.35 * len)",
+   "to": "5 * w",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "two open arms"
+  },
+  {
+   "id": "LK-17",
+   "mutant": "a stroke stands between two pixels",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "Math.round(v) + (Math.round(w) % 2 ? 0.5 : 0)",
+   "to": "v",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "whole pixels"
+  },
+  {
+   "id": "LK-18",
+   "mutant": "a pasted Deepvue indicator is drawn as Pine's too",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "def.compute.kind === 'ast' && !!def.meta && def.meta.recurrenceOrigin === 'pine'",
+   "to": "def.compute.kind === 'ast' || !!def.meta && def.meta.recurrenceOrigin === 'pine'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "look"
+  },
+  {
+   "id": "LK-19",
+   "mutant": "`yloc.abovebar` puts an upward label through its bar",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "if (at.stands(lb)) {",
+   "to": "if (false) {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "abovebar"
+  },
+  {
+   "id": "LK-20",
+   "mutant": "monospace is not the browser's own",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "family === 'monospace' ? 'monospace' : PINE_FONT",
+   "to": "PINE_FONT",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "monospace"
+  },
+  {
+   "id": "LK-21",
+   "mutant": "`size.auto` looks across only",
+   "file": "app/src/components/chart/engine/boxText.js",
+   "from": "Math.max(1, Math.min(across, down))",
+   "to": "Math.max(1, across)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "largest size that fits"
+  },
+  {
+   "id": "LK-22",
+   "mutant": "a long word runs out of its box",
+   "file": "app/src/components/chart/engine/boxText.js",
+   "from": "while (rest.length > 1 && measure(rest) > room)",
+   "to": "while (false)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "cuts a word"
+  },
+  {
+   "id": "LK-23",
+   "mutant": "`size.auto` wraps",
+   "file": "app/src/components/chart/engine/boxText.js",
+   "from": "o.wrap === 'auto' && o.size !== null",
+   "to": "o.wrap === 'auto'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "only when asked"
+  },
+  {
+   "id": "LK-24",
+   "mutant": "the border runs round the table's right side too",
+   "file": "app/src/components/chart/engine/pineTable.js",
+   "from": "const right = across[across.length - 1] === cols[cols.length - 1] ? 0 : border",
+   "to": "const right = border",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "between cells only"
+  },
+  {
+   "id": "LK-25",
+   "mutant": "a cell asked for no words is no wider than nothing",
+   "file": "app/src/components/chart/engine/pineTable.js",
+   "from": "Math.max(BLANK_PX, Math.ceil((2 * px) / 3))",
+   "to": "0",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "has its room"
+  },
+  {
+   "id": "LK-26",
+   "mutant": "clipped words forget their side",
+   "file": "app/src/components/chart/engine/pineTable.js",
+   "from": "alignItems: at[cell.text_halign] || 'center'",
+   "to": "alignItems: 'center'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "their own alignment"
+  },
+  {
+   "id": "LK-27",
+   "mutant": "a merged cell spans rows that are not there",
+   "file": "app/src/components/chart/engine/pineTable.js",
+   "from": "td.colSpan = across.length",
+   "to": "td.colSpan = cell.colspan",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "rows and columns that are there"
+  },
+  {
+   "id": "LK-28",
+   "mutant": "boxes are painted under the lines",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "const pine = state.pine === true",
+   "to": "const pine = false",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineDrawings.test.js",
+   "expectRed": "bottom to top"
+  },
+  {
+   "id": "LK-29",
+   "mutant": "TradingView's dashes reach every indicator",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "state && state.pine === true ? drawingDash : (style) => DASH[style] || []",
+   "to": "drawingDash",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/labelGeometry.test.js",
+   "expectRed": "every case of the matrix"
+  },
+  {
+   "id": "LK-30",
+   "mutant": "eight tables again",
+   "file": "app/src/components/chart/engine/ast/objectProgram.js",
+   "from": "table: 9",
+   "to": "table: 8",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/drawingWords.test.js",
+   "expectRed": "nine places"
+  },
+  {
+   "id": "LK-31",
+   "mutant": "a number size is one of the words' own again",
+   "file": "app/src/components/chart/engine/objectPointSizes.js",
+   "from": "Number.isInteger(pt) && pt >= 0",
+   "to": "[0, 8, 10, 12, 14, 18, 20, 24, 36].includes(pt)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/drawingWords.test.js",
+   "expectRed": "any whole number is a size"
+  },
+  {
+   "id": "ST-1",
+   "mutant": "a script's lines stay over the candles",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "if (ctx.candlesOnTop === true && typeof ctx.priceSeries === 'function') attempt(",
+   "to": "if (false) attempt(",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "stands behind the candles whole"
+  },
+  {
+   "id": "ST-2",
+   "mutant": "its drawings hang under its own lines",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "const hangInTurn = hangUnderlay('normal')",
+   "to": "const hangInTurn = hangUnderlay('bottom')",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "stands behind the candles whole"
+  },
+  {
+   "id": "ST-3",
+   "mutant": "the chart is stacked again on every pass",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "if (rising && stands.every((v) => (side === 'front' ? v > over : v < over))) continue",
+   "to": "if (false) continue",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "nothing is written a second time"
+  },
+  {
+   "id": "ST-4",
+   "mutant": "one moved to its own pane is drawn nowhere it can be seen",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "const fit = hosts && !hosts.over ? priceFits.get(id) : null",
+   "to": "const fit = hosts ? priceFits.get(id) || { series: hosts.own } : null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "the canvas draws it"
+  },
+  {
+   "id": "ST-5",
+   "mutant": "`behind_chart = false` is not listened to",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "def.placement.target === 'price' && def.placement.inFront !== true",
+   "to": "def.placement.target === 'price'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "puts all of it in front"
+  },
+  {
+   "id": "ST-6",
+   "mutant": "a forced plot stays behind",
+   "file": "app/src/components/chart/engine/pineDrawings.js",
+   "from": "(def.placement.target === 'price' || (plot && plot.pane === 'price')) ? 'front'",
+   "to": "def.placement.target === 'price' ? 'front'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "force_overlay"
+  },
+  {
+   "id": "ST-7",
+   "mutant": "marks are painted over everything",
+   "file": "app/src/components/chart/engine/markerPrimitive.js",
+   "from": "zOrder: () => (scale ? 'normal' : 'top')",
+   "to": "zOrder: () => 'top'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "stands behind the candles whole"
+  },
+  {
+   "id": "ST-8",
+   "mutant": "a front script's bands stay behind",
+   "file": "app/src/components/chart/engine/fillPrimitive.js",
+   "from": "opts.front === true ? 'normal' : 'bottom'",
+   "to": "'bottom'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "its bands too"
+  },
+  {
+   "id": "ST-9",
+   "mutant": "`behind_chart` counts in a pane of its own",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "...(overlay === true && inFront ? { inFront: true } : {}),\n",
+   "to": "...(inFront ? { inFront: true } : {}),\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "says nothing where"
+  },
+  {
+   "id": "ST-10",
+   "mutant": "polylines stay over the candles",
+   "file": "app/src/components/chart/engine/portedUnderlay.js",
+   "from": "const underOf = (state) => (state.behind === true ? PINE_UNDER : UNDER)",
+   "to": "const underOf = () => UNDER",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/pineBehindCandles.test.js",
+   "expectRed": "polylines go behind"
+  },
+  {
+   "id": "LO-1",
+   "mutant": "the arm a declaration leaves out is not named",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (left !== value) noteLeftOut(",
+   "to": "if (false) noteLeftOut(",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/runHalfLeftOutArm.test.js",
+   "expectRed": "of two arms that each make a table"
+  },
+  {
+   "id": "LO-2",
+   "mutant": "the arm a settled test leaves out is not named",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    noteLeftOut(yes ? node.no : node.yes)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/runHalfLeftOutArm.test.js",
+   "expectRed": "is named by the run"
+  },
+  {
+   "id": "LO-3",
+   "mutant": "the arm taken is the one named",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "noteLeftOut(yes ? node.no : node.yes)",
+   "to": "noteLeftOut(yes ? node.yes : node.no)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/runHalfLeftOutArm.test.js",
+   "expectRed": "is named by the run"
+  },
+  {
+   "id": "SF-1",
+   "mutant": "a function of the script is not read",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "if (fn) return version >= 3 && fn",
+   "to": "if (fn) return false && fn",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/taSar.test.js",
+   "expectRed": "the captured script answers"
+  },
+  {
+   "id": "SF-2",
+   "mutant": "the calls of the function are not looked at",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "  return calls.every((i) => ",
+   "to": "  return true || calls.every((i) => ",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/taSar.test.js",
+   "expectRed": "one of whose calls sits in an arm"
+  },
+  {
+   "id": "SF-4",
+   "mutant": "an arm in the body counts as always run",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "  if (!alwaysReached(tokens, line, at, version, settled)) return false\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/taSar.test.js",
+   "expectRed": "in an arm in a function"
+  }
+ ]
+}

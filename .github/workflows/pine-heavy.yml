@@ -112,6 +112,8 @@ on:
       - 'api/services/running_values.py'
       - 'api/services/runtime_*.py'
       - 'api/services/screener/backtest.py'
+      # (2026-12-25) tests/test_screener_own_rules.py, a census file, imports the rules in a member's own words (#6479)
+      - 'api/services/screener/own_rules.py'
       - 'api/services/script_conversation.py'
       - 'api/services/script_server_lane.py'
       - 'api/services/code_paste.py'

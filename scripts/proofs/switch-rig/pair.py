@@ -2,7 +2,7 @@
 runner, then both sessions signed out, both browser profiles removed, and a checked copy of the rows exported.
 
     python scripts/proofs/switch-rig/pair.py --pair N --base-dist DIR --cand-dist DIR --raw DIR --out DIR
-        [--minutes 12] [--seed N] [--device slow|normal] [--aa] [--chrome-version X.Y.Z.W] [--run-id ID]
+        [--minutes 12] [--seed N] [--device slow|normal] [--aa] [--mix core|all] [--chrome-version X.Y.Z.W] [--run-id ID]
     python scripts/proofs/switch-rig/pair.py --signout-leftovers --raw DIR     (the workflow's `if: always()` step)
 
 Both sides run sweep.mjs with the same seed (the same tickers), each in its own new browser profile under --raw, each
@@ -48,6 +48,37 @@ MAIN_WAIT_MIN = 15
 # without Chrome's software GL (a measurement of the rig's own CPU cost). normal = the runner as it is.
 SLOW = ["--cpu-target-ms", "470", "--device-memory", "4", "--cores", "4"]
 TIERS = {"slow": SLOW, "slow-soft": [*SLOW, "--chrome-flag=--disable-gpu"], "normal": []}
+# THE TRIGGER MIX (2026-12-24). core = /charts alone: clicks, arrows, typed tickers and timeframe presses (every A/B before this
+# date). all = the PC rig's range board too: range presets and a date typed into the go-to-date box, each followed by the way
+# back to the present. (2026-12-25) TIME-BOXED, not counted by tickers: rounds of 600 s of the clock, the range board the first
+# 360 s of each and /charts the 240 s after, from ONE epoch both sides take when both are ready (sweep.mjs --timebox, --sync:
+# lib meetPeers), so the two sides are on the same board at the same moment. Counted by tickers (range=16,charts=100) the
+# first mix=all A/A gave each side's range board a different time (and its /charts stages never loaded: sweep.mjs loadBoard). The share is sized from that A/A's own rows (a range-board
+# ticker ~10 s: one date jump and two range presses; a /charts switch ~2.4 s): a 20-minute slow side makes ~27 date jumps
+# (24 at least), ~105 range presses, and >= 23 of each of typed, click and arrow (verdict.py's MIN_PER_TRIGGER 15); a normal
+# side ~33 dates, >= 31 of each. plan_ab.py asks 20 minutes or more of a mix-all run (18 left arrow at 14 a side on slow).
+# The range board's rows carry `board: range` (its clicks and tf presses are never timed with the core's). A mix-all A/B needs
+# 8 pairs (plan_ab.py) and reads only a mix-all A/A's noise (noise.json `device.<device>/all`; verdict.py's self-check holds
+# these two tables to its own).
+MIXES = {"core": ["--surfaces", "charts"], "all": ["--surfaces", "range,charts", "--timebox", "600", "--box-share", "range=0.6"]}
+#: the triggers each mix asks verdict.py to grade beyond typed / click / arrow (recorded in pair.json)
+MIX_TRIGGERS = {"core": ["tf"], "all": ["tf", "date", "range"]}
+#: THE RIG DESIGN of each mix (recorded in pair.json `design`; verdict.py keeps noise per design and never reads one design's A/A
+#: for another's A/B). all 3 (2026-12-26): the date jumps of the two sides are taken in TURNS through --sync (lib.mjs dateTurn),
+#: each side's page SETTLED (no long frame, no bars request, for 1 s; at most 8 s) before it hands over, and each row stamped
+#: quiet AFTER the jump only when no jump of the other side overlapped it. Design 1 timed them side by side: the mix=all A/A of
+#: 2026-12-25 had slot 2 faster on every pair's date p50 (-40 ms normal, -55 slow; slow p90 -545), the other browser's CPU (the
+#: other side's own date jump), not production warmed by one side for the other (lib.mjs THE QUIET DATE TURN). Design 2 was the
+#: turns with no settle and a stamp predicted before the jump (its A/A stays readable). Design 3 locksteps the whole range
+#: board, so every range-board trigger's contention differs from design 1, not only date's. The turns and settles cost each side
+#: a share of its range-board steps; expect ~20-25 date jumps a 20-minute side (verdict.py MIN_EXTRA 8, counted on quiet rows).
+#: Design 4 (2026-12-26): both sides drive ONE ticker / date sequence, the range plan drawn from the seed before anything is timed
+#: (lib.mjs THE RANGE PLAN); design 3's two slots clicked different tickers (each account's list as shown, each side's own queue).
+#: Design 5 (2026-12-26, review R5): the plan is drawn from the rig's own range-universe.json by (seed, pair) alone, a miss skips
+#: its step; and BOTH MIXES start both sides from ONE synthetic member snapshot (member-snapshot.json, answered in the browser as
+#: the account's preferences: a saved layout, groups, a drawings doc), so core is design 2: its sides no longer start from the two
+#: bench accounts' own boards. Each design reads only its own A/A noise (`<device>/core@2`, `<device>/all@5`).
+MIX_DESIGN = {"core": 2, "all": 5}
 SIDES = ("base", "cand")
 
 
@@ -140,6 +171,9 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=1797480000)
     ap.add_argument("--device", choices=sorted(TIERS), default="slow")
     ap.add_argument("--aa", action="store_true")
+    # (round 7) a SMOKE (rig-ab.yml `smoke`): recorded in pair.json, so verdict.py never grades it nor keeps its noise
+    ap.add_argument("--smoke", action="store_true")
+    ap.add_argument("--mix", choices=sorted(MIXES), default="core")
     ap.add_argument("--chrome-version", default="")
     ap.add_argument("--run-id", default="local")
     ap.add_argument("--signout-leftovers", action="store_true")
@@ -162,8 +196,14 @@ def main() -> int:
     dists = {"base": a.base_dist, "cand": a.cand_dist}
     run_tag = "".join(c for c in str(a.run_id) if c.isalnum() or c in "-_")[:24] or "local"
     procs, logs, profiles = {}, {}, {}
+    # (a time-boxed mix) where the two sides meet before the box starts: a new folder each pair
+    sync = os.path.join(a.raw, "sync")
+    shutil.rmtree(sync, ignore_errors=True)
+    os.makedirs(sync)
+    boxed = "--timebox" in MIXES[a.mix]
     t0 = time.time()
     record = {"pair": a.pair, "aa": bool(a.aa), "device": a.device, "minutes": a.minutes, "seed": a.seed, "slots": slots,
+              "mix": a.mix, "triggers": MIX_TRIGGERS[a.mix], "design": MIX_DESIGN[a.mix], "smoke": bool(a.smoke),
               "accounts": len(accts), "account": {s: (slots[s] - 1) % len(accts) + 1 for s in SIDES}, "sides": {},
               "runner": {"name": "github" if os.environ.get("GITHUB_ACTIONS") else "local", "cores": os.cpu_count()}}
     code = 0
@@ -173,9 +213,11 @@ def main() -> int:
             env = clean_env()
             env.update({"BENCH_EMAIL": email, "BENCH_PASSWORD": password, "CLICK_REST_MS": "200", "RIG_SLOT": str(slots[side])})
             profiles[side] = os.path.join(a.raw, f"prof-{side}")
-            cmd = ["node", os.path.join(HERE, "sweep.mjs"), "--full", "--popular", "--surfaces", "charts", "--minutes", str(a.minutes), "--seed", str(a.seed),
-                   "--out", os.path.join(a.raw, side), "--dist", dists[side], "--slot", str(slots[side]), "--tag", f"r{run_tag}-p{a.pair}-{side}",
+            cmd = ["node", os.path.join(HERE, "sweep.mjs"), "--full", "--popular", *MIXES[a.mix], "--minutes", str(a.minutes), "--seed", str(a.seed),
+                   "--out", os.path.join(a.raw, side), "--dist", dists[side], "--slot", str(slots[side]), "--pair", str(a.pair), "--tag", f"r{run_tag}-p{a.pair}-{side}",
                    "--profile", profiles[side], "--require-packs", PACKS, "--main-wait", str(MAIN_WAIT_MIN), *TIERS[a.device]]
+            if boxed:
+                cmd += ["--sync", sync]
             if a.chrome_version:
                 cmd += ["--chrome-version", a.chrome_version]
             logs[side] = open(os.path.join(a.raw, f"{side}.stdout.log"), "w", encoding="utf-8")
@@ -241,7 +283,7 @@ def main() -> int:
         except (OSError, ValueError):
             meta = {}
         rec.update({"rows": wrote.get("results.jsonl", 0), "exported": sorted(wrote), "refused": len(refused), "ended": ended_as(meta.get("stopWhy")) if meta else "no-record",
-                    "meta": {k: meta.get(k) for k in ("chrome", "runner", "tier", "packsWaitSec", "mainWaitSec", "calib", "rows", "isolation", "served", "load", "seed", "minutes")}})
+                    "meta": {k: meta.get(k) for k in ("chrome", "runner", "tier", "packsWaitSec", "mainWaitSec", "calib", "rows", "isolation", "served", "load", "seed", "minutes", "box", "turns", "rangePlan", "bootCheck", "packsMissing", "packReopens", "packStall", "stopWhy")}})
         if not rec["rows"] or rec["ended"] not in ("limit", "tickers"):
             code = code or 1
         print(f"── pair {a.pair} {side}: exit {rec.get('exit')}, ended by {rec['ended']}, {rec['rows']} rows, packs held after {meta.get('packsWaitSec')} s, session signed out {rec.get('signOut') or '-'}")

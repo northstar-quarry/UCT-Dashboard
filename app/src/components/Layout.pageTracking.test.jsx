@@ -10,6 +10,7 @@ import { render, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { vi, test, expect, beforeEach, afterEach } from 'vitest'
 import Layout from './Layout'
+import { readTrail, resetTrail } from '../lib/reportTrail'
 
 // `NAV_ITEMS` must survive this mock: `surfaces/pageTitle.js` (imported by
 // Layout since S1 CP2, 8baca199b) builds its label map from the REAL
@@ -25,7 +26,7 @@ vi.mock('./NavBar', async (importOriginal) => ({
   default: () => null,
 }))
 vi.mock('./MobileNav', () => ({ default: () => null }))
-vi.mock('./FeedbackWidget', () => ({ default: () => null }))
+vi.mock('./help/HelpHost', () => ({ default: () => null }))
 vi.mock('./mobile/MoreSheet', () => ({ default: () => null }))
 vi.mock('./mobile/TickerHubSheet', () => ({ default: () => null }))
 // `parsePref` is included so this mock reflects the REAL module surface —
@@ -47,6 +48,7 @@ vi.mock('../hooks/usePreferences', () => ({
 vi.mock('../lib/barsPackClient', () => ({ initBarsPack: () => {} }))
 
 beforeEach(() => { global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => ({}) })) })
+beforeEach(() => { resetTrail() })
 afterEach(() => { vi.restoreAllMocks() })
 
 test('posts a page view even though document.cookie is empty (HttpOnly session)', async () => {
@@ -57,4 +59,15 @@ test('posts a page view even though document.cookie is empty (HttpOnly session)'
     expect(calls).toHaveLength(1)
     expect(JSON.parse(calls[0][1].body)).toEqual({ page: '/dashboard' })
   })
+})
+
+// Help, Release 2: the same hook notes the page for the short trail a report carries (lib/reportTrail.js).
+test('notes the page for a report: the pathname only, never the query string', async () => {
+  expect(readTrail().trail).toEqual([])     // control: the trail starts empty
+  render(<MemoryRouter initialEntries={['/dashboard?q=my+private+search#frag']}><Layout /></MemoryRouter>)
+  await waitFor(() => expect(readTrail().trail).toHaveLength(1))
+  const [row] = readTrail().trail
+  expect(row.path).toBe('/dashboard')
+  expect(typeof row.at).toBe('number')
+  expect(JSON.stringify(readTrail())).not.toMatch(/private|frag|\?/)
 })

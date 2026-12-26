@@ -757,7 +757,7 @@ function carryHandoffs(from, to) {
   // `colourOnlyInputs` below.
   // `_offsetWritten` / `_authorHidden` (H4): a REFUSED row's offset and
   // `display.none`, read by the runtime document (`memberPaneDefinition`).
-  for (const k of ['_displaceFrom', '_displaceParams', '_treeShift', '_colourInputs', '_offsetWritten', '_authorHidden']) {
+  for (const k of ['_displaceFrom', '_displaceParams', '_treeShift', '_colourInputs', '_offsetWritten', '_offsetSettled', '_authorHidden']) {
     if (Object.prototype.hasOwnProperty.call(from, k)) {
       Object.defineProperty(to, k, { value: from[k], enumerable: false })
     }
@@ -1205,6 +1205,8 @@ function colourRulesOf(t) {
     for (const a of o.lineStyleWhen) if (a && a.when) rules.push({ ast: a.when, formula: [...seriesNamesOf(a.when)].join(' + ') || 'linestyle' })
   }
   for (const f of (((t.presentation || {}).fills) || [])) take(f)
+  // ⭐ ENGINE 152 — a band between two levels wears a rule too now (`memberPaneDefinition.js`, `levelBandLook`)
+  for (const f of (((t.presentation || {}).levelFills) || [])) take(f)
   for (const p of (((t.presentation || {}).paints) || [])) take(p)
   // ⭐ e97 U7 — and a band's, a paint's or a level's display a setting decides (`hiddenWhen`, the same ONE reader)
   const pres = t.presentation || {}

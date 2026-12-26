@@ -28,7 +28,7 @@ import path from 'node:path'
 import { translatePine } from './pine.js'
 import { parseFormula } from './parse.js'
 import {
-  interpret, FN, CHART_CLOCK_WITHHELD, STOCH_FLAT_WINDOW, STOCH_LEFT_EDGE, RCI_LEFT_EDGE, stochFlatPinned,
+  interpret, FN, CHART_CLOCK_WITHHELD, STOCH_FLAT_WINDOW, STOCH_LEFT_EDGE, RCI_LEFT_EDGE,
   rciCol, stochPineCol, stochPineScan,
 } from './interpret.js'
 import { buildRuntimeIr } from './pineRuntimeFrontend.js'
@@ -335,15 +335,10 @@ describe('ta.stoch lands on `stochPine` (S6 builtin `stochastic-rsi`, S1 probe P
     expect([screen, pane, door]).toEqual(['OK', 'OK', 'OK'])
     expect(runtime).toBe(STOCH_FLAT_WINDOW)
     expect(doorColumns(src).clock).toEqual([STOCH_FLAT_WINDOW])
-    expect(CHART_CLOCK_WITHHELD[STOCH_FLAT_WINDOW]()).toMatch(/strictly between 0 and 100/)
+    expect(CHART_CLOCK_WITHHELD[STOCH_FLAT_WINDOW]()).toMatch(/infinite/)
   })
 
-  it('`stochFlatPinned`: pinned only by provenance (the kept value computed at the high or low) with the source on the level', () => {
-    expect(stochFlatPinned(true, true)).toBe(true)
-    expect([stochFlatPinned(false, true), stochFlatPinned(true, false), stochFlatPinned(false, false)]).toEqual([false, false, false])
-  })
-
-  it('review N2: a kept 100 that is not the double 100 is pinned by provenance; a kept 40 is not', () => {
+  it('a flat window with the source on its level keeps the answer before, a 100 that is not the double 100 or a 40 (engine 152: 0 / 0)', () => {
     // a (lo, hi) pair whose 100 * (hi - lo) / (hi - lo) is not exactly 100
     let pair = null
     for (let t = 0; t < 5000 && !pair; t += 1) {
@@ -362,13 +357,13 @@ describe('ta.stoch lands on `stochPine` (S6 builtin `stochastic-rsi`, S1 probe P
     expect(Math.abs(near100.out[4] - 100)).toBeLessThan(1e-12)
     expect(Array.from(near100.flags)).toEqual([0, 0, 0, 0, 0, 0, 0])
     expect(near100.out[5]).toBe(near100.out[4])
-    // a 40 kept through two `na` sources, then a flat window on its level: no capture pins it
+    // a 40 kept through two `na` sources, then a flat window on its level: 0 / 0, missing as they are
     const H2 = Float64Array.from([10, 10, 10, 5, 5, 5])
     const L2 = Float64Array.from([0, 0, 0, 5, 5, 5])
     const C2 = Float64Array.from([4, 4, 4, NaN, NaN, 5])
     const kept40 = stochPineScan(H2, L2, C2, 3)
     expect(kept40.out[5]).toBe(40)
-    expect(Array.from(kept40.flags)).toEqual([0, 0, 0, 0, 0, 1])
+    expect(Array.from(kept40.flags)).toEqual([0, 0, 0, 0, 0, 0])
   })
 })
 

@@ -1,0 +1,14 @@
+//@version=3
+study("Hist Check 630")
+// a built-in on the right of an and / or, version 3
+up = close > open
+plot(up and sar(0.02, 0.02, 0.2) < low ? 1 : 0, "a1")
+plot(up or sar(0.02, 0.02, 0.2) < low ? 1 : 0, "a2")
+plot(up and ema(close, 5) > close ? 1 : 0, "a3")
+plot(up or ema(close, 5) > close ? 1 : 0, "a4")
+plot(up and crossover(close, sma(close, 5)) ? 1 : 0, "a5")
+plot(up and change(close) > 0 ? 1 : 0, "a6")
+plot(up and rsi(close, 5) > 50 ? 1 : 0, "a7")
+plot(up and barssince(close > open) < 2 ? 1 : 0, "a8")
+plot(up and cum(volume) > 0 and mom(close, 3) > 0 ? 1 : 0, "a9")
+plot(up and valuewhen(high > high[1], close, 1) < close ? 1 : 0, "a10")

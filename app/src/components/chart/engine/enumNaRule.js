@@ -52,11 +52,9 @@ export const TEXT_SIZE_POINTS_SENTENCE = 'the text size of this drawing is an in
 export const PROP_UNREADABLE_SENTENCE = 'a colour, width, count or tooltip of this drawing is a value this '
   + 'door cannot read; the drawing is withheld rather than drawn with a default colour, width or count'
 
-// ⛔ Engine 52 (review M5) — an int point size the reference does NOT equate with a `size.*`
-// word: no capture records its pixels, so it is withheld rather than drawn at a guessed size.
-export const TEXT_SIZE_POINTS_UNWITNESSED_SENTENCE = 'the text size of this drawing is an integer point '
-  + 'size that is not one of the sizes the Pine reference equates with a named size; no capture shows how '
-  + 'TradingView draws it, so the drawing is withheld rather than drawn at a guessed size'
+// ⛔ A number size Pine does not take (below 0, or not whole): no capture shows one, so it is withheld rather than drawn at a guessed size.
+export const TEXT_SIZE_POINTS_UNWITNESSED_SENTENCE = 'the text size of this drawing is a number below zero or not whole; '
+  + 'no capture shows how TradingView draws it, so the drawing is withheld rather than drawn at a guessed size'
 
 export const ENUM_DROPS = Object.freeze({
   na: Object.freeze({ guard: 'pine:enum-na', drop: 'enum:na', sentence: ENUM_NA_SENTENCE }),

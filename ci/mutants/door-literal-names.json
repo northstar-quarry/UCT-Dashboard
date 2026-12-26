@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A follow-up that makes a fixed exchange or symbol a setting while the name still says it is sent back once (door_literal_names, 2026-12-24). Each rule, broken once, turns the rail red: the switch, the member's own name (this message or an earlier one), a word that was already a setting, a name that never named the word, a name naming every choice, a data read read by its catalog name, a look choice, a one-option choice, and the turn's call.",
+ "mutants": [
+  {
+   "id": "LN1",
+   "mutant": "the switch off is ignored",
+   "file": "api/services/door_literal_names.py",
+   "from": "        if not on() or not isinstance(prior_source, str)",
+   "to": "        if not isinstance(prior_source, str)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_literal_names.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LN2",
+   "mutant": "a name the member asks for in this message is sent back",
+   "file": "api/services/door_literal_names.py",
+   "from": "        if reply_claims._asks_a_name(message):\n            return []\n",
+   "to": "        pass\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_literal_names.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LN3",
+   "mutant": "a word an old setting already offered counts as newly made a setting",
+   "file": "api/services/door_literal_names.py",
+   "from": " or word.lower() in had:\n",
+   "to": ":\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_literal_names.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LN4",
+   "mutant": "a name the old program never gave the fixed word is sent back",
+   "file": "api/services/door_literal_names.py",
+   "from": "            if not any(_holds(n, word) for n in old_names):\n                continue\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_literal_names.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LN5",
+   "mutant": "a name that names every choice is sent back",
+   "file": "api/services/door_literal_names.py",
+   "from": " and not any(_holds(n, o) for o in others)\n",
+   "to": "\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_literal_names.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LN6",
+   "mutant": "a name an earlier member message asked for is sent back",
+   "file": "api/services/door_literal_names.py",
+   "from": "\n                     and not reply_claims._member_named_it(n, earlier)]",
+   "to": "]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_literal_names.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LN7",
+   "mutant": "a data read option is not read by its catalog name",
+   "file": "api/services/door_literal_names.py",
+   "from": "        return words or option\n",
+   "to": "        return option\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_literal_names.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LN8",
+   "mutant": "a look choice counts as a fixed thing made a setting",
+   "file": "api/services/door_literal_names.py",
+   "from": "            if all(w.lower() in _LOOK for w in _words(word)):\n                continue\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_literal_names.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LN9",
+   "mutant": "a choice of one option counts as a setting",
+   "file": "api/services/door_literal_names.py",
+   "from": " or len(texts) < 2 or",
+   "to": " or",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_literal_names.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LN10",
+   "mutant": "the turn never calls the check",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                named = [] if note else door_literal_names.found(prior.get(\"source\"), source, message, asked_before)\n",
+   "to": "                named = []\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_literal_names.py",
+   "expectRed": "failed"
+  }
+ ]
+}

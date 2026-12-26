@@ -30,6 +30,8 @@ import { OWN_DAILY_ASK, ownDailyReplyOf } from './ownDailyProbe.js'
 // ⭐⭐ (Fred RS run half, 2026-11-26) the worker's lifecycle words (`workerReady.js`)
 import { RUNTIME_WORKER_READY, RUNTIME_WORKER_READY_ASK, RUNTIME_WORKER_WARM } from './workerReady.js'
 registerStrategyBrokerGate(strategyBrokerEnabled)
+// ⭐⭐ ENGINE 155 — the same for reads below the chart: importing the gate hands it to this graph's front end (`lowerTfServing.js`)
+import '../lowerTfGate.js'
 
 // ⭐ P3 WS-H (S8) — how long the run took, IN the worker (a stop's beacon reports
 // it; the main thread's own clock would also count the queue and the bundle load).
@@ -47,13 +49,15 @@ self.onmessage = (event) => {
   const startedAt = clock()
   try {
     // ⭐ RS RATING L5 — the other-symbol cache crosses as plain entries (`runtimeAsync.js::messageOf`)
-    const ctx = plainCtx && Array.isArray(plainCtx.secondaryEntries)
+    const ctx0 = plainCtx && Array.isArray(plainCtx.secondaryEntries)
       ? (() => {
         const { secondaryEntries, ...rest } = plainCtx
         const secondary = new Map(secondaryEntries)
         return { ...rest, secondary, exchangeOf: (k) => { const e = secondary.get(k); return (e && e.exchange) || null } }
       })()
       : plainCtx
+    // ⭐⭐ ENGINE 155 — and so do this symbol's intraday bars
+    const ctx = ctx0 && Array.isArray(ctx0.lowerTfEntries) ? { ...ctx0, lowerTf: new Map(ctx0.lowerTfEntries) } : ctx0
     // ⭐⭐ (coordinator ruling 2026-11-19) off the main thread the budget scales with the bars the run covers
     // (`runtimeColumns.js::runtimePaneBudgetFor`); every main-thread door keeps 1,000 ms. ⭐⭐ (engine 86, A2) and
     // here alone the VM's `WALL_TIME` follows that budget (`runLimitsOf`): every other caller keeps 5,000

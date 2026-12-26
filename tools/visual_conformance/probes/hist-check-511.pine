@@ -1,0 +1,24 @@
+//@version=6
+indicator("Hist Check 511", overlay=false, max_boxes_count=300, max_labels_count=100)
+plot(0, "Z", display=display.none)
+plot(60, "T", display=display.none)
+if barstate.islast
+    string[] sz = array.from(size.tiny, size.small, size.normal, size.large, size.huge)
+    string[] ha = array.from(text.align_left, text.align_center, text.align_right)
+    string[] va = array.from(text.align_top, text.align_center, text.align_bottom)
+    int b = bar_index
+    for i = 0 to 4
+        for j = 0 to 2
+            box.new(b - 40 + 9 * i, 60 - 12 * j, b - 33 + 9 * i, 50 - 12 * j, border_width=j + 1, bgcolor=color.new(color.blue, 95), text="H" + str.tostring(i) + "\nk", text_size=sz.get(i), text_halign=ha.get(j), text_valign=va.get(j), text_color=color.black)
+    string t = "the quick brown fox jumps over extraordinarily lazy dogs"
+    for i = 0 to 4
+        box.new(b - 40 + 9 * i, 24, b - 33 + 9 * i, 14, text=t, text_size=sz.get(i), text_wrap=text.wrap_auto, text_color=color.black, bgcolor=na)
+        box.new(b - 40 + 9 * i, 24, b - 36 + 9 * i, 14, text=t, text_size=sz.get(i), text_wrap=text.wrap_auto, text_halign=text.align_left, text_valign=text.align_top, text_color=color.red, bgcolor=na)
+        label.new(b - 40 + 9 * i, 8, "Lb", size=sz.get(i), color=color.green, textcolor=color.black, style=label.style_label_down)
+        label.new(b - 36 + 9 * i, 8, "Lb", size=sz.get(i), color=color.green, textcolor=color.black, style=label.style_label_left)
+    label.new(b - 40, 3, "Lb", color=color.green, textcolor=color.black, style=label.style_label_up)
+    label.new(b - 34, 3, "Lb", color=color.green, textcolor=color.black, style=label.style_label_right)
+    label.new(b - 28, 3, "Lb", color=color.green, textcolor=color.black, style=label.style_label_center)
+    label.new(b - 22, 3, "Lb", color=color.green, textcolor=color.black, style=label.style_label_upper_left)
+    label.new(b - 16, 3, "Lb", color=color.green, textcolor=color.black, style=label.style_label_lower_right)
+    label.new(b - 10, 3, "", color=color.green, textcolor=color.black)

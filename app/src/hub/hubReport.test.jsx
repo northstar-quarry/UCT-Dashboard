@@ -159,3 +159,25 @@ describe('⛔ sendReport never throws — a rejected promise would show the owne
     expect(res.error).toMatch(/403/)
   })
 })
+
+describe('it is a tab on the screen edge, not a box over the page', () => {
+  const css = readFileSync(path.join(HERE, 'hub.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const rule = name => css.match(new RegExp(`\\.${name} \\{([^}]*)\\}`))[1]
+
+  it('paints 18px at most, inside a full-size target flush with the edge', () => {
+    expect(rule('reportButton')).toMatch(/left: 0;/)
+    expect(rule('reportButton')).toMatch(/background: none;/)
+    expect(rule('reportButton')).toMatch(/width: var\(--tap-min\);[\s\S]*min-height: var\(--tap-min\);/)
+    expect(Number(rule('reportGrip').match(/width: (\d+)px/)[1])).toBeLessThanOrEqual(18)
+  })
+
+  it('stands on the side the joystick is not on', () => {
+    const { rerender } = render(<HubReportButton />)
+    const button = screen.getByTestId('hub-report-button')
+    expect(button.style.right).toBe('')
+    rerender(<HubReportButton mirrored />)
+    expect([button.style.left, button.style.right]).toEqual(['auto', '0px'])
+    // the joystick's root hands its own side over, so the two can never share one
+    expect(readFileSync(path.join(HERE, 'HubRoot.jsx'), 'utf8')).toMatch(/<HubReportButton mirrored=\{mirrored\}/)
+  })
+})

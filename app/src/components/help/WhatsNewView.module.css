@@ -1,0 +1,88 @@
+/* The "What's new" list inside the Help menu (Release 6 spec B6). The menu's own graphite (--signature-*), fixed on
+   every app theme. Three parts in a column: a head and a foot that stay put, and the weeks between them, which scroll.
+   Wider than 1024 it fills the menu's popover; at 1024 and narrower it fills the house bottom sheet's body
+   (HelpMenu.module.css gives it the room in each). No gold, no green. Breakpoints: 640 and 1024 only. */
+.view {
+  display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0;
+  font-family: var(--font-sans); color: var(--signature-text);
+}
+
+.head {
+  flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 4px;
+  border-bottom: 1px solid var(--signature-line);
+}
+.title {
+  flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 600 14px/1.25 var(--font-sans); letter-spacing: -0.005em; color: var(--signature-bright);
+}
+.title:focus { outline: none; }
+.title:focus-visible { outline: 2px solid var(--signature-dim); outline-offset: 3px; border-radius: 4px; }
+
+/* back, and the sheet's close: a square the size of a row */
+.iconBtn {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  width: 32px; height: 32px; min-width: 32px; min-height: 32px; padding: 0;
+  border: 0; border-radius: 7px; background: none; color: var(--signature-rest); cursor: pointer;
+  transition: background .12s, color .12s;
+}
+.iconBtn:hover { background: var(--signature-card); color: var(--signature-bright); }
+.iconBtn:focus-visible { background: var(--signature-card); color: var(--signature-bright); outline: 2px solid var(--signature-dim); outline-offset: -2px; }
+
+.scroll {
+  flex: 1 1 auto; min-height: 0; padding: 12px 14px 14px;
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; -webkit-overflow-scrolling: touch;
+}
+.scroll:focus { outline: none; }
+.scroll:focus-visible { outline: 2px solid var(--signature-dim); outline-offset: -2px; }
+
+/* loading: three grey lines, still (nothing here animates) */
+.wait { display: flex; flex-direction: column; gap: 10px; padding: 4px 0; }
+.bar { display: block; height: 11px; border-radius: 6px; background: var(--signature-raised); }
+.bar:nth-child(1) { width: 46%; }
+.bar:nth-child(2) { width: 88%; }
+.bar:nth-child(3) { width: 70%; }
+
+/* nothing yet, or the load failed */
+.note { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 4px 0; }
+.noteLine { margin: 0; font: 400 13px/1.45 var(--font-sans); color: var(--signature-rest); }
+
+.foot {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 8px 8px 8px 14px; border-top: 1px solid var(--signature-line);
+}
+.ask { font: 400 12.5px/1.35 var(--font-sans); color: var(--signature-dim); }
+.btn {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  min-height: 30px; padding: 5px 11px; border: 1px solid var(--signature-outline); border-radius: 7px;
+  background: var(--signature-card); cursor: pointer; white-space: nowrap;
+  font: 500 12.5px/1.2 var(--font-sans); color: var(--signature-text);
+  transition: background .12s, color .12s, border-color .12s;
+}
+.btn:hover { background: var(--signature-raised); color: var(--signature-bright); }
+.btn:focus-visible { outline: 2px solid var(--signature-dim); outline-offset: 2px; }
+
+/* a wide touch screen (a tablet on its side) gets the popover: its controls are still a finger's size. Above the
+   width rule on purpose, as in HelpMenu.module.css (styles/tapFloor.test.js reads the last floor that applies). */
+@media (pointer: coarse) {
+  .iconBtn { min-width: var(--tap-min); min-height: var(--tap-min); }
+  .btn { min-height: var(--tap-min); }
+}
+@media (max-width: 1024px) {
+  .head { gap: 2px; padding: 0 6px 6px; }
+  .title { font: 700 17px/1.25 var(--font-sans); letter-spacing: -0.01em; }
+  .iconBtn { width: var(--tap-min); height: var(--tap-min); min-width: var(--tap-min); min-height: var(--tap-min); border-radius: 9px; }
+  .iconBtn:active { background: var(--signature-card); color: var(--signature-bright); }
+  .scroll { padding: 14px 16px 16px; }
+  .noteLine { font-size: 15px; }
+  .foot { padding: 10px 12px 10px 16px; }   /* the sheet pads the home indicator's inset itself */
+  .ask { font-size: 14px; }
+  .btn { min-height: var(--tap-min); padding: 8px 14px; border-radius: 9px; font-size: 15px; }
+  .btn:active { background: var(--signature-raised); color: var(--signature-bright); }
+}
+@media (max-width: 640px) {
+  .title { font-size: 18px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .iconBtn, .btn { transition: none; }
+}

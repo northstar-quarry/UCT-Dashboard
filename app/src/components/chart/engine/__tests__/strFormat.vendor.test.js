@@ -63,10 +63,25 @@ describe('A — the pattern grammar: what a capture pins is admitted, the rest r
     // a date is the bar-by-bar run's to print
     expect(why('{0,date,short}')).toBe('format:element:date')
     expect(compileMessagePattern('{0,date,short}', 1, { dates: true })).toEqual({ ok: true, parts: [{ arg: 0, date: 'M/d/yy' }] })
-    expect(compileMessagePattern('{0,date,long}', 1, { dates: true }).why).toBe('format:date-pattern:long')
+    expect(compileMessagePattern('{0,date,longer}', 1, { dates: true }).why).toBe('format:date-pattern:longer')
     expect(compileMessagePattern('{0,date,yyyy Q}', 1, { dates: true }).why).toBe('format:date-pattern:yyyy Q')
     // ⛔ CONTROL — the refusals are not the whole answer
     expect(compileMessagePattern('no slots at all', 0)).toEqual({ ok: true, parts: [{ lit: 'no slots at all' }] })
+  })
+})
+
+describe('`hist-check-562` — the four styles of a date and of a time, a blank one, and spaces around the words', () => {
+  it('17 of 17 labels', () => {
+    const d = JSON.parse(fs.readFileSync(path.join(HARNESS_DIR, 'hist-check-562-rddt-1d-2026-12-24.json'), 'utf8'))
+    const at = { a: Date.UTC(2024, 0, 5, 15, 7, 9), b: Date.UTC(2023, 10, 25, 3, 40, 0), 'int(na)': NaN, time: d.bars.rows.at(-1)[0] * 1000 }
+    const said = [...d.source.text.matchAll(/put\((\d+), str\.format\("([^"]*)", (.+)\)\)/g)].map(([, k, p, of]) => {
+      const read = compileMessagePattern(p, 1, { dates: true })
+      expect(read.ok, p).toBe(true)
+      return [Number(k), read.parts.map((x) => (x.lit !== undefined ? x.lit : messageDateText(at[of], x.date))).join('')]
+    })
+    const theirs = d.objects.records.labels.map((l, k) => [k, l.t])
+    expect(said).toHaveLength(17)
+    expect(said).toEqual(theirs)
   })
 })
 

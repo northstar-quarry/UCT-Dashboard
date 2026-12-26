@@ -27,7 +27,7 @@
 
 import { formatNumber, formatNumberWhy } from '../objectRuntime.js'
 import { tickNumberText, tickNumberWhy, volumeNumberText, formatMessageNumber, messageNumberWhy, isPlainNumberPattern, messageDateText } from '../pineTextFormat.js'
-import { timestampMs, canonicalZone, instantField, INSTANT_FIELDS, sessionOf, sessionInstant, sessionInstantFrom, barAhead, PICKED_TFS, pickedTfAt } from './clockFns.js'
+import { timestampMs, canonicalZone, instantField, INSTANT_FIELDS, sessionOf, sessionInstant, sessionInstantFrom, periodInstantFrom, barAhead, PICKED_TFS, pickedTfAt } from './clockFns.js'
 // ⭐ ONE AUTHORITY for "a Pine runtime error, the script stops here": `collections.js`'s
 // `PineRuntimeError` (name 'runtime.error', guard 'runtime:runtime.error'). The pane
 // pipeline (`runtimeColumns.js`) tells a reached runtime error from an engine failure by
@@ -352,24 +352,13 @@ export const RUN_TEXT_FNS = Object.freeze({
     fn: (v, tick) => (typeof v === 'string' ? v : typeof v === 'number' ? runTickText(v, tick) : ''),
   },
   // ⭐⭐ CENSUS-RT-TEXT — `str.tostring(x, format.volume)`: the host lane's ONE volume formatter
-  // (`pineTextFormat.js::volumeNumberText`, H5 step 84: the M / B renderings captures pin). Where it
-  // withholds (below one million, a trimmed third decimal, a tie, …) the run stops BY NAME
-  // (`format:volume-uncaptured`), never prints a guess.
+  // (`pineTextFormat.js::volumeNumberText`).
   'str.tostring/volume': {
     args: ['any'],
     returns: 'string',
-    fn: (v) => (typeof v === 'string' ? enumTitleOf(v) : typeof v === 'number' ? runVolumeText(v) : ''),
+    fn: (v) => (typeof v === 'string' ? enumTitleOf(v) : typeof v === 'number' ? volumeNumberText(v) : ''),
   },
 })
-
-/** ⭐ CENSUS-RT-TEXT — a number in volume units, or a NAMED stop (`runNumberText`'s rule). */
-function runVolumeText(v) {
-  const s = volumeNumberText(v)
-  if (s !== null) return s
-  const err = new Error(`\`str.tostring\` of ${v} through \`format.volume\` has no text a capture settles (format:volume-uncaptured), so it is not printed rather than printed differently`)
-  err.guard = 'format:volume-uncaptured'
-  throw err
-}
 
 /** ⭐⭐ CBC-FMT — a number this lane prints, or a NAMED stop. ⛔ The one formatter answers
  *  `null` where no capture settles the text (`formatNumberWhy`: a tie the two readings
@@ -436,6 +425,9 @@ export const CLOCK_TEXT_FNS = Object.freeze({
   // (engine 148) the daily bar, the one before it, -1 / 1 for the day before or after it, 1 for the close
   'time/sessions': { args: ['number', 'number', 'number', 'number'], returns: 'number',
     fn: (t, before, step, closing) => sessionInstantFrom(t, before, step, closing === 1) },
+  // (engine 153) the daily bar, the period, how many of them back (ahead where negative), 1 for the close
+  'time/periods': { args: ['number', 'string', 'number', 'number'], returns: 'number',
+    fn: (t, code, step, closing) => periodInstantFrom(t, code, step, closing === 1) },
   // (engine 148) `timeframe.change(tf)` with a timeframe that itself changes: where the text is another than on the bar before, the bar's
   // opening time on its own timeframe against that bar's on its own (`hist-check-300` a5)
   'timeframe/changed': { args: ['string', 'any', 'number', 'number', 'number'], returns: 'number',

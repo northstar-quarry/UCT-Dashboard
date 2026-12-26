@@ -729,6 +729,12 @@ ACKNOWLEDGED_FRONTEND_GATES = {
     "app/src/pages/terminal/terminalGate.js":
         "THE TERMINAL-NEXT GATE: admits a member only when `cohorts` on the auth payload names "
         "the cohort, so the master switch (which empties `cohorts`) closes it",
+    # 2026-12-25: "Open in Terminal" on a stock. The ticker menu and popup ask the gate above (components/TerminalDoor.jsx,
+    # which names no cohort); the watchlist row reads the same field with the same predicate.
+    "app/src/pages/Watchlists.jsx":
+        "the row menu's Open in Terminal: drawn only when `terminalNextOpen(cohorts)`, so the master switch removes it",
+    "app/src/pages/Watchlists.rowmenu.test.jsx": "TEST: fakes `cohorts` to drive the row menu's Open in Terminal",
+    "app/src/components/TerminalDoor.test.jsx": "TEST: fakes `cohorts` to drive Open in Terminal in the ticker menu",
     "app/src/components/chart/builder/studio/createIndicatorFlag.js":
         "THE CREATE INDICATOR GATE (2026-10-07): admits a MEMBER only when `cohorts` names "
         "`create-indicator`, which its own switch (CREATE_INDICATOR_COHORT_ENABLED) empties",

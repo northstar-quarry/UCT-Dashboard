@@ -1067,6 +1067,18 @@
       ]
     },
     {
+      "key": "whats_new_seen",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Help",
+      "kind": "state",
+      "label": "The newest What's new week already opened",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/components/help/useWhatsNew.js"
+      ]
+    },
+    {
       "key": "uct_bars_v1/bars",
       "store": "indexedDB",
       "scope": "device-local",
@@ -4529,6 +4541,18 @@
       ]
     },
     {
+      "key": "uct.reportShot.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Help",
+      "kind": "internal",
+      "label": "How fast this device takes a page picture",
+      "files": [
+        "app/src/components/help/shot/shotPolicy.js",
+        "app/src/lib/persistence/safeStorage.js"
+      ]
+    },
+    {
       "key": "uct.restgate.off",
       "store": "localStorage",
       "scope": "device-local",
@@ -5526,6 +5550,17 @@
       "files": [
         "app/src/lib/persistence/memberScope.js",
         "app/src/pages/screener/focus/FocusScreener.jsx"
+      ]
+    },
+    {
+      "key": "uct.screener.marketNoteRead",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Screener",
+      "kind": "state",
+      "label": "Which market note over a list has been read (one word, the market's state)",
+      "files": [
+        "app/src/pages/screener/workspace/marketNote.js"
       ]
     },
     {

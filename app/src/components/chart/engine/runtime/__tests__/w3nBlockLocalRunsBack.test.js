@@ -94,8 +94,8 @@ describe('W3N-D1d — k BARS back, a skipped bar holding the last run\'s value: 
     ['a local carrying its own history', ['if close > open', '    x = ta.highest(close, 3)', '    label.new(bar_index, x[1], "x")'], back(hi3, 1)],
     ['a local carrying an average', ['if close > open', '    x = ta.sma(close, 3)', '    label.new(bar_index, x[1], "x")'], back(sma3, 1)],
     ['a local built from another local\'s past', ['if close > open', '    w = close * 2', '    x = w[1] + 1', '    label.new(bar_index, x[1], "x")'], back(back(cl2, 1).map((v) => v + 1), 1)],
-    // (off the listing, whether a run came before the first one is not known: blank)
-    ['a bool local', ['if close > open', '    x = close > 1', '    label.new(bar_index, x[1] ? 1 : 0, "x")'], UP.map((u, i) => (u ? (i > UP.indexOf(true) ? 1 : NaN) : NaN))],
+    // (a v6 `bool` is `false` before its history begins, never missing: `vw-v6-bool-history-bar0-*`, `hist-check-603`)
+    ['a bool local', ['if close > open', '    x = close > 1', '    label.new(bar_index, x[1] ? 1 : 0, "x")'], UP.map((u, i) => (u ? (i > UP.indexOf(true) ? 1 : 0) : NaN))],
   ])('%s: every label', (_n, body, want) => {
     const got = run(SRC(...body, 'plot(close)').replace(/, "x"\)/, ', str.tostring(bar_index))'), bars, true)
     expect(got.refused, got.why).toBeUndefined()

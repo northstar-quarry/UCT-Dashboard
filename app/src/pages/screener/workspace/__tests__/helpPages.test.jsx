@@ -98,6 +98,8 @@ const DOES = {
         expect([k, chosen(), screen.getByTestId('chart-A').dataset.sym]).toEqual([k, to, to])
       }
     },
+    'The next stock': () => { key(list(), ' '); expect([chosen(), screen.getByTestId('chart-A').dataset.sym]).toEqual(['LLY', 'LLY']) },
+    'Open the stock’s menu, as a right-click does': () => { fireEvent.contextMenu(list()); expect(screen.getByRole('button', { name: 'Full Research' })).toBeInTheDocument() }, // what the browser sends for it
     'Open the stock on the Charts page': () => { key(list(), 'Enter'); expect(screen.getByTestId('address')).toHaveTextContent(/^\/charts\?.*NVDA/) },
     'Add the stock to your watchlist': async () => {
       await waitFor(() => expect(fetch.mock.calls.some(([u]) => String(u) === '/api/watchlists?include_prebuilt=0')).toBe(true))
@@ -132,6 +134,7 @@ const DOES = {
     },
   },
   'The board': {
+    'On a chart: step through the list it follows': () => { for (const [k, to] of [['ArrowDown', 'LLY'], [' ', 'AMD'], ['ArrowUp', 'LLY']]) { key(screen.getByTestId('chart-A'), k); expect([k, chosen()]).toEqual([k, to]) } },
     'On a board’s tab: the board beside it': async () => { key(screen.getByRole('tab', { name: 'Mine' }), 'ArrowRight'); await waitFor(() => expect(screen.getByRole('tab', { name: 'Other' })).toHaveAttribute('aria-selected', 'true')) },
     'On a widget’s move button, which Tab reaches: move the widget': () => { expect(mover().tabIndex).toBe(0); const was = boxOf(); key(mover(), 'ArrowRight'); said('Breakdown moved right.'); expect(boxOf()).toEqual({ ...was, left: expect.not.stringMatching(was.left) }) },
     'On the same button: resize it, with any arrow key': () => { const was = boxOf(); key(mover(), 'ArrowDown', { shiftKey: true }); said('Breakdown is taller.'); expect(boxOf()).toEqual({ ...was, height: expect.not.stringMatching(was.height) }) },

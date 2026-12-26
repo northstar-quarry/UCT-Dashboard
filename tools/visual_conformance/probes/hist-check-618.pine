@@ -1,0 +1,21 @@
+//@version=6
+indicator("Hist Check 618")
+// another symbol read at the chart's own timeframe: what it knows of its bars
+s = "AMEX:SPY"
+[o, h, l, c, i, t, a] = request.security(s, timeframe.period, [open, high, low, close, bar_index, time, ta.atr(20)])
+plot(c, "a1")
+plot(a, "a2")
+plot(i - i[1], "a3")
+plot(t == time ? 1 : 0, "a4")
+v = request.security(s, timeframe.period, ta.vwap)
+plot(v, "b1")
+plot(request.security(s, "W", ta.vwap), "b2")
+plot(request.security(syminfo.tickerid, "W", ta.vwap), "b3")
+plot(request.security(syminfo.tickerid, "W", bar_index), "b4")
+plot(request.security(s, "W", ta.vwap(hlc3)), "b5")
+k = request.security(s, timeframe.period, bar_index)
+plot(ta.change(k), "c1")
+b = request.security(s, "W", bar_index)
+plot(ta.change(b), "c2")
+plot(request.security(s, "W", bar_index - ta.valuewhen(close > open, bar_index, 0)), "c3")
+plot(request.security(syminfo.tickerid, timeframe.period, bar_index), "c4")

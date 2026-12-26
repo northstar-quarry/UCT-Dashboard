@@ -1,0 +1,8 @@
+//@version=5
+indicator("Hist Check 611", overlay = false, max_lines_count = 100, max_labels_count = 100)
+k(float x) => x * 0 + 1.0
+k(bool x) => x ? 2.0 : 3.0
+k(string x) => 4.0
+h(y) => k(y)
+plot(h(close), "a1")
+plot(h(close > open), "a2")

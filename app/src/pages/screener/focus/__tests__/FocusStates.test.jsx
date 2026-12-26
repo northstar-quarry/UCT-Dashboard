@@ -33,12 +33,20 @@ test('empty without a known change has no undo', () => {
   expect(screen.getByText('No stocks match this filter')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Undo that change' })).toBeNull()
 })
-test('error has one action', () => {
+test('error has one button, and a quiet link to report it', () => {
   const onRetry = vi.fn()
   render(<ErrorState message="The server took too long to answer." onRetry={onRetry} />)
   expect(screen.getByRole('alert')).toHaveTextContent("The screen didn't load")
+  expect(screen.getAllByRole('button')).toHaveLength(1)
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
   expect(onRetry).toHaveBeenCalled()
+  // "Report this": a link, never a second button (components/ReportThis.jsx)
+  expect(screen.getByRole('link', { name: 'Report this' })).toHaveAttribute('href', '/support?view=new')
+})
+test('error: no report link where the sentence is not a failure (sign in, a paid plan)', () => {
+  render(<ErrorState message="Running scans requires a paid plan." onRetry={vi.fn()} report={false} />)
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Report this' })).toBeNull()
 })
 test('skeleton is announced as loading', () => {
   render(<ListSkeleton />)
@@ -86,6 +94,14 @@ test('clicking a pill removes that filter', async () => {
   emptyWith({ onRemoveFilter })
   fireEvent.click(await screen.findByRole('button', { name: /^Remove Price: ≥ \$10/ }))
   expect(onRemoveFilter).toHaveBeenCalledWith('price')
+})
+test('one of two rules in the member\'s own words comes off and the other stays', async () => {
+  fetch.mockResolvedValue({ ok: true, json: async () => ({ counts: [{ count: 4 }, { count: 5 }] }) })
+  const own = [{ handle: 'sha256:a', name: 'Quiet days', rule: 'x' }, { handle: 'sha256:b', name: 'Second try', rule: 'y' }], onRemoveFilter = vi.fn()
+  render(<EmptyState filterCount={2} lastChange={null} onUndo={vi.fn()} onOpenFilters={vi.fn()} meta={META} onRemoveFilter={onRemoveFilter}
+    spec={{ filters: [{ key: 'scan', op: 'in', value: ['sha256:a', 'sha256:b'], label: 'Both', own }] }} />)
+  fireEvent.click(await screen.findByRole('button', { name: /^Remove Second try/ }))
+  expect(onRemoveFilter).toHaveBeenCalledWith('scan', { op: 'in', value: 'sha256:a', label: 'Quiet days', own: [own[0]] })
 })
 test('a failed or pending count never reads as 0; a real 0 does', async () => {
   let release

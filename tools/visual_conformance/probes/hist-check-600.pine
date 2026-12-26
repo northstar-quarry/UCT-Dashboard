@@ -1,0 +1,18 @@
+//@version=6
+indicator("Hist Check 600")
+s = array.from("AMEX:SPY", "NASDAQ:QQQ")
+a = array.new_float()
+b = array.new_float()
+scan(sym, tf) =>
+    [c, m] = request.security(sym, tf, [close, ta.sma(close, 5)], ignore_invalid_symbol = true)
+    c > m ? 1 : -1
+for i = 0 to 1
+    a.push(request.security(s.get(i), timeframe.period, close))
+    for tf in array.from("D", "W")
+        b.push(scan(s.get(i), tf))
+plot(a.get(0), "A1")
+plot(a.get(1), "A2")
+plot(b.get(0), "A3")
+plot(b.get(1), "A4")
+plot(b.get(2), "A5")
+plot(b.get(3), "A6")

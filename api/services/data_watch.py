@@ -157,7 +157,14 @@ def _darkpool():
     with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=20)) as c:
         days = [darkpool_db.parse_date_to_sortable(r[0]) for r in c.execute("SELECT DISTINCT date FROM darkpool_trades")]
     days = [str(d) for d in days if d]
-    return {"newest": max(days)} if days else None
+    if not days:
+        return None
+    from api import darkpool_flatfile_jobs
+    owed = darkpool_flatfile_jobs.late(datetime.now(ET))
+    if owed:                                    # the watched names are in; every other stock's prints are not
+        return {"bad": "the file with every stock's prints is not in for "
+                       + ", ".join(_said(when(d.isoformat())) for d in owed)}
+    return {"newest": max(days)}
 
 
 def _cot():
