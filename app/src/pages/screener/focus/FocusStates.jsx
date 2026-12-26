@@ -4,6 +4,7 @@ import useLazyCounts from './useLazyCounts'
 import { dropOptions, MAX_DROP_PILLS, LOGIC_ID } from './drawerFilters'
 import { capToTopN } from './counts'
 import { emptyReason, presenceKeys, usePresence, reasonHead, reasonBody } from './emptyReason'
+import ReportThis from '../../../components/ReportThis'
 
 export function ListSkeleton() {
   return (
@@ -87,7 +88,11 @@ export function ErrorState({ message, onRetry }) {
     <div className={styles.stateBox} role="alert">
       <p className={styles.stateHead}>The screen didn&apos;t load</p>
       <p className={styles.stateBody}>{msg ? <span>{`${msg}.`}</span> : null}{msg ? ' ' : null}<span>Your filters are kept.</span></p>
-      <button type="button" className={styles.btn} onClick={onRetry}>Try again</button>
+      <div className={styles.stateActions}>
+        <button type="button" className={styles.btn} onClick={onRetry}>Try again</button>
+        {/* a screen that keeps failing is worth a report: the sentence above goes in the box (ReportThis.jsx) */}
+        <ReportThis said={msg ? `The screen didn't load. ${msg}.` : "The screen didn't load."} />
+      </div>
     </div>
   )
 }

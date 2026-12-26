@@ -11,13 +11,19 @@
 // or argument) · 'paused' (the panel is elsewhere, e.g. popped out). Colours are app tokens only.
 // An error never paints the sentence red — red means "price down" in this product; the error
 // kind is marked by its icon and a leading bar instead.
+//
+// "Report this" (2026-12-26): the error kind ends with a quiet link that opens the report panel with the title in
+// the box (components/ReportThis.jsx). Only 'error': the other kinds are not the app failing. `report={false}`
+// leaves it out.
 import UIcon from '../ui/UIcon'
+import ReportThis from '../ReportThis'
 import styles from './PanelState.module.css'
 
 const ICON = { empty: 'document', error: 'warning', locked: 'lock', input: 'search', paused: 'pause' }
 
-export default function PanelState({ kind = 'empty', title, children, action, role, testId, compact = false }) {
+export default function PanelState({ kind = 'empty', title, children, action, role, testId, compact = false, report = true }) {
   const icon = ICON[kind] || ICON.empty
+  const reportable = report && kind === 'error'
   return (
     <div
       className={`${styles.state} ${compact ? styles.compact : ''}`}
@@ -29,7 +35,12 @@ export default function PanelState({ kind = 'empty', title, children, action, ro
       <div className={styles.text}>
         {title != null && <p className={styles.title}>{title}</p>}
         {children != null && <div className={styles.hint}>{children}</div>}
-        {action != null && <div className={styles.action}>{action}</div>}
+        {(action != null || reportable) && (
+          <div className={styles.action}>
+            {action}
+            {reportable && <ReportThis said={typeof title === 'string' ? title : ''} />}
+          </div>
+        )}
       </div>
     </div>
   )

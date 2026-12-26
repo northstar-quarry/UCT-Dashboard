@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import AppToast from './AppToast'
 import { dismissAppToast, showAppToast } from '../lib/appToast'
+import { OPEN_REPORT_EVENT, markFeedbackMenuMounted } from './feedbackDoor'
 import { saveFileOrSay, NATIVE_MAX_BYTES, TOO_BIG, COULD_NOT_SAVE } from '../lib/saveFile'
 
 afterEach(() => { act(() => dismissAppToast()); delete window.uctNative; vi.restoreAllMocks(); vi.useRealTimers() })
@@ -30,6 +31,31 @@ describe('AppToast', () => {
     expect(screen.getByRole('status')).toHaveTextContent('second')
     act(() => { vi.advanceTimersByTime(3000) })
     expect(screen.queryByRole('status')).toBeNull()
+  })
+})
+
+describe('AppToast: Report this', () => {
+  it('a toast that says something failed offers the link, with its sentence as the report\'s first words', async () => {
+    const release = markFeedbackMenuMounted()
+    render(<AppToast />)
+    act(() => { showAppToast("The export didn't download. Try again.") })
+    const opened = new Promise((resolve) => {
+      window.addEventListener(OPEN_REPORT_EVENT, (e) => resolve(e.detail), { once: true })
+    })
+    fireEvent.click(screen.getByRole('link', { name: 'Report this' }))
+    const detail = await opened
+    release()
+    expect(detail.kind).toBe('problem')
+    expect(detail.prefill).toBe('I got this message: "The export didn\'t download. Try again." ')
+    // Dismiss is still the toast's one button
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+  })
+
+  it('a toast that only says something happened has no link', () => {
+    render(<AppToast />)
+    act(() => { showAppToast("Your widget shows Today's list.", 'info') })
+    expect(screen.getByRole('status')).toHaveTextContent("Your widget shows Today's list.")
+    expect(screen.queryByRole('link')).toBeNull()
   })
 })
 

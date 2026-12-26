@@ -33,12 +33,15 @@ test('empty without a known change has no undo', () => {
   expect(screen.getByText('No stocks match this filter')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Undo that change' })).toBeNull()
 })
-test('error has one action', () => {
+test('error has one button, and a quiet link to report it', () => {
   const onRetry = vi.fn()
   render(<ErrorState message="The server took too long to answer." onRetry={onRetry} />)
   expect(screen.getByRole('alert')).toHaveTextContent("The screen didn't load")
+  expect(screen.getAllByRole('button')).toHaveLength(1)
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
   expect(onRetry).toHaveBeenCalled()
+  // "Report this": a link, never a second button (components/ReportThis.jsx)
+  expect(screen.getByRole('link', { name: 'Report this' })).toHaveAttribute('href', '/support?view=new')
 })
 test('skeleton is announced as loading', () => {
   render(<ListSkeleton />)
