@@ -205,6 +205,8 @@ describe('restore through the workspace', () => {
 
     // The restore route wrote user_preferences; the client RE-READ them...
     expect(refreshPreferences).toHaveBeenCalledTimes(1)
+    // ...as a re-read the board re-seeds from: its held keys take the restored base (review-6522 R3-3)
+    expect(refreshPreferences).toHaveBeenCalledWith({ reseed: true })
     // ...and the board is the restored one.
     expect(screen.getByTestId('body-scanner')).toBeInTheDocument()
     expect(screen.queryByTestId('body-chart')).toBeNull()

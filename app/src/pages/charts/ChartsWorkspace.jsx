@@ -15,7 +15,7 @@ import syncWidthProvider from './grid/syncWidthProvider'
 import 'react-grid-layout/css/styles.css'
 import usePreferences, { parsePref, refreshPreferences, mergeIntoPreferenceCache, settlePreferenceWrites } from '../../hooks/usePreferences'
 import { beginPrefsOp, onPrefsUserChange, prefsUser } from '../../lib/prefsSession'
-import { onWorkspaceConflict, hasWorkspaceConflict, onWorkspaceAdopt, noteBoardCommitted, onPreferenceSaveFailed } from '../../lib/workspaceConflict'
+import { onWorkspaceConflict, hasWorkspaceConflict, onWorkspaceAdopt, noteBoardCommitted, onPreferenceSaveFailed, noteBoardSeeded, releaseBoardSeeds } from '../../lib/workspaceConflict'
 import { registerMainChartWriter } from '../../components/chart/pane/mainChartWriter'
 import { markDeskHidden } from './deskKeyGate'
 import { whenWritesSettle } from '../../hooks/usePreferences'
@@ -1394,6 +1394,18 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // (review of #3128) the adoption as a render input: the record below may first run before prefs land (the library
   // answered first), and nothing else it reads need change when they do
   const [loadedBoardSeq, setLoadedBoardSeq] = useState(0)
+  // (review-6522 R3-3) this board seeds its layout, origin and linked symbols ONCE and holds its own copy: it says so to
+  // the preferences hook, so a refresh that does not re-seed it (UCT Agent's digest, the journal layout editor while
+  // this board is kept alive) leaves their base as this screen was built from it (usePreferences `_seedHolders`)
+  const seedHolderRef = useRef(null)
+  if (seedHolderRef.current === null) seedHolderRef.current = { seeded: {} }
+  const seedBoard = (values) => { const h = seedHolderRef.current; Object.assign(h.seeded, values); noteBoardSeeded(h, values) }
+  // held while mounted (a StrictMode re-mount holds the same seeds again: the seed effects below are one-shot)
+  useEffect(() => {
+    const h = seedHolderRef.current
+    if (Object.keys(h.seeded).length) noteBoardSeeded(h, h.seeded)
+    return () => releaseBoardSeeds(h)
+  }, [])
   useEffect(() => {
     if (loadedFromPrefsRef.current) return
     // ⛔ (board snapshot) the device's copy standing in for the preferences is never a load: only the server's answer is
@@ -1401,6 +1413,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // this page's own write coming back is not a load (above): the board on screen and its origin stand
     if (typeof prefs?.charts_workspace_layout === 'string' && ownBoardWritesRef.current.includes(prefs.charts_workspace_layout)) {
       loadedFromPrefsRef.current = true
+      seedBoard({ charts_workspace_layout: prefs?.charts_workspace_layout, charts_active_template: prefs?.charts_active_template })
       return
     }
     const parsed = parseLayout(prefs?.charts_workspace_layout)
@@ -1414,6 +1427,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
         if (loadedLayoutRef.current == null) { loadedLayoutRef.current = layoutRef.current; setLoadedBoardSeq((n) => n + 1) }
         boardOriginRef.current = parsePref(prefs?.charts_active_template, null)?.id ?? null
         loadedFromPrefsRef.current = true
+        seedBoard({ charts_workspace_layout: prefs?.charts_workspace_layout, charts_active_template: prefs?.charts_active_template })
         setBoardProvisional(false)
         return
       }
@@ -1431,6 +1445,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       boardOriginRef.current = parsePref(prefs?.charts_active_template, null)?.id ?? null
       switchLayout(parsed)
       loadedFromPrefsRef.current = true
+      seedBoard({ charts_workspace_layout: prefs?.charts_workspace_layout, charts_active_template: prefs?.charts_active_template })
       if (seed) setBoardProvisional(false)
     }
   }, [prefs?.charts_workspace_layout, prefs?.charts_active_template, switchLayout, prefsProvisional])   // eslint-disable-line react-hooks/exhaustive-deps
@@ -1640,6 +1655,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       // (board snapshot) a first frame seeded with the device's groups, and the server holds none: the groups go back
       if (snapshotSeed && snapshotSeed.groups != null && !prefsLoadingRaw) {
         groupsLoadedFromPrefsRef.current = true
+        seedBoard({ charts_workspace_groups: raw })
         setGroupSymsState({ A: null, B: null, C: null, D: null })
       }
       return
@@ -1651,6 +1667,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
         // (board snapshot) the same groups already on screen are not set again: an adoption changes nothing
         if (!jsonEqual(groupSymsStore.get(), next)) setGroupSymsState(next)
         groupsLoadedFromPrefsRef.current = true
+        seedBoard({ charts_workspace_groups: raw })
       }
     } catch { /* malformed pref → keep current */ }
   }, [prefs?.charts_workspace_groups, setGroupSymsState, prefsProvisional, prefsLoadingRaw])   // eslint-disable-line react-hooks/exhaustive-deps
@@ -3076,7 +3093,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // A later switch already replaced this board: its own write decides what stays.
     if (!latest) return r.status === 'conflict' ? 'conflict' : 'failed'
     if (r.status === 'conflict') {
-      const fresh = await refreshPreferences()
+      const fresh = await refreshPreferences({ reseed: true })   // the board re-seeds from it (below)
       const current = fresh ? parseLayout(fresh.charts_workspace_layout) : null
       putColsBack()
       // the board is re-seeded from the preferences just read: their pointer is its origin (or the one before)
@@ -3850,7 +3867,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     userRemovedRef.current = false
     suppressAutoSave()
     const v = res?.restored_from
-    const fresh = await refreshPreferences()
+    const fresh = await refreshPreferences({ reseed: true })   // the board re-seeds from it (below)
     if (!fresh) {
       showWorkspaceNotice(`Version ${v} was restored, but the board could not be reloaded. Reload the page to see it.`)
       return

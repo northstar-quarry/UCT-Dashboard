@@ -44,7 +44,7 @@ vi.mock('../../hooks/useChartLayouts', () => ({
 }))
 
 import ChartsWorkspace from './ChartsWorkspace'
-import { emitWorkspaceAdopt } from '../../lib/workspaceConflict'
+import { emitWorkspaceAdopt, setBoardSeedHandlers } from '../../lib/workspaceConflict'
 
 const CHART_BOARD = JSON.stringify({ widgets: [{ id: 'c1', type: 'chart', color: 'A', x: 0, y: 0, w: 24, h: 20, opts: {} }], cols: 24, version: 1 })
 const SCANNER_BOARD = JSON.stringify({ widgets: [{ id: 's1', type: 'scanner', color: 'C', x: 0, y: 0, w: 24, h: 20, opts: {} }], cols: 24, version: 1 })
@@ -64,6 +64,30 @@ beforeEach(() => {
   mqMatches = false
 })
 afterEach(() => { vi.useRealTimers() })
+
+// review-6522 R3-3 ("Q5"): the board tells the preferences hook which keys it seeded ONCE and holds its own copy of, so
+// a refresh that does not re-seed it leaves their base alone; and that it no longer holds them once it is gone.
+describe('the board holds the keys it seeded once', () => {
+  test('mount: the layout, its origin and the linked symbols, with the values the board was built from; unmount: released', () => {
+    const seeded = []
+    const released = []
+    setBoardSeedHandlers({ seeded: (h, v) => seeded.push([h, v]), released: (h) => released.push(h) })
+    try {
+      const PTR = JSON.stringify({ id: 7, name: 'Mine', scope: 'user' })
+      const GROUPS = JSON.stringify({ A: 'AAPL', B: null, C: null, D: null })
+      mockPrefs = { charts_workspace_layout: CHART_BOARD, charts_active_template: PTR, charts_workspace_groups: GROUPS }
+      const { unmount } = renderWS()
+      expect(screen.getByTestId('body-chart')).toBeInTheDocument()
+      const all = Object.assign({}, ...seeded.map(([, v]) => v))
+      expect(all).toEqual({ charts_workspace_layout: CHART_BOARD, charts_active_template: PTR, charts_workspace_groups: GROUPS })
+      const holder = seeded[0][0]
+      expect(seeded.every(([h]) => h === holder)).toBe(true)     // one board, one holder
+      expect(released).toEqual([])
+      unmount()
+      expect(released).toEqual([holder])
+    } finally { setBoardSeedHandlers(null) }
+  })
+})
 
 // review-6504 #10 / review-6508: usePreferences refused to re-apply this window's pending save onto a board another
 // window REPLACED (adoptReplacedBoard) and reports three phases: pending (held), loaded (the server copy), kept.

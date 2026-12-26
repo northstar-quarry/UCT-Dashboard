@@ -219,6 +219,9 @@ describe('ARMED: a board change is ONE compare-and-set document write', () => {
     })
     expect(boardWrites()).toEqual([])                         // not one per-key write
     expect(refreshPreferences).toHaveBeenCalledTimes(1)
+    // (review-6522 R3-3) the applied board is already on screen and is NOT re-seeded from this re-read: no `reseed`, so
+    // the board's held keys keep the applied base (noteBoardCommitted) rather than whatever the re-read finds
+    expect(refreshPreferences.mock.calls[0][0]?.reseed).toBeFalsy()
     expect(screen.getByTestId('body-scanner')).toBeInTheDocument()
     expect(localStorage.getItem('uct.watchlist.cols')).toBeNull()
   })
@@ -273,6 +276,8 @@ describe('ARMED: a board change is ONE compare-and-set document write', () => {
     expect(applyPosts()).toHaveLength(1)
     expect(boardWrites()).toEqual([])
     expect(refreshPreferences).toHaveBeenCalledTimes(1)
+    // the board re-seeds from this re-read (below), so it says so: its held keys take this answer as their base (R3-3)
+    expect(refreshPreferences).toHaveBeenCalledWith({ reseed: true })
     expect(screen.getByTestId('body-chart')).toBeInTheDocument()
     expect(screen.queryByTestId('body-scanner')).toBeNull()
     expect(JSON.parse(localStorage.getItem('uct.watchlist.cols'))).toEqual(COLS)
