@@ -450,6 +450,31 @@ def test_a_second_recording_answers_the_first_and_leaves_one_file_on_disk(env, m
     assert _files(env.fallback) == []
 
 
+def test_a_write_that_fails_part_way_leaves_no_file_and_no_row(env, monkeypatch):
+    """A full volume stops the write part way: the part that was written is taken back, so nothing is left that no
+    row names (no sweep would ever find it), and a second try starts clean."""
+    report = _report(env)
+    real_write = Path.write_bytes
+    written = []
+
+    def half_then_full(self, data):
+        real_write(self, data[: len(data) // 2])
+        written.append((self.suffix, self.exists()))
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(Path, "write_bytes", half_then_full)
+    with pytest.raises(OSError):
+        rec.save_recording(env.who.member["id"], report["id"], report["message_id"], WEBM)
+    assert written == [(".webm", True)]                             # CONTROL: a part of it WAS on the disk
+    assert _files(env.folder) == [] and _files(env.fallback) == []
+    assert _count("report_recordings") == 0
+
+    monkeypatch.setattr(Path, "write_bytes", real_write)
+    again = _recording(env, report, seconds=5)
+    assert _count("report_recordings") == 1 and _files(env.folder) == [_name(again)]
+    assert (env.folder / _name(again)).read_bytes() == WEBM
+
+
 def test_one_row_a_report_is_the_tables_own_rule(env):
     report = _report(env)
     first = _recording(env, report)

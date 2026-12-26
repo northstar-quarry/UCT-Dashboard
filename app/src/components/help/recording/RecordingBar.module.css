@@ -36,7 +36,9 @@
   border-radius: 50%;
   background: var(--signature-down);
 }
-.bar[data-phase="recording"] .dot { animation: beat 1.4s ease-in-out infinite; }
+/* It beats for as long as a recording can last and no longer (22 beats of 1.4 s cover the 30 seconds): nothing in
+   the app animates without an end (styles/endlessAnimations.test.js). */
+.bar[data-phase="recording"] .dot { animation: beat 1.4s ease-in-out 22; }
 .bar[data-phase="countdown"] .dot, .bar[data-phase="saving"] .dot { background: var(--signature-faint); }
 @keyframes beat { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 

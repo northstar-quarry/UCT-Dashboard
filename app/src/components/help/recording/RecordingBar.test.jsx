@@ -1,9 +1,15 @@
 // The bar that is on screen while the tab records (recording/RecordingBar.jsx): what it says, that Stop is always
 // reachable, and that it never has to be found with a pointer.
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import RecordingBar, { BAR_Z } from './RecordingBar'
-import { createRecordingKeeper } from './recordingKeeper'
+import { MAX_SECONDS, createRecordingKeeper } from './recordingKeeper'
+
+const CSS = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'RecordingBar.module.css'), 'utf8')
+  .replace(/\/\*[\s\S]*?\*\//g, '')
 
 const bar = () => document.querySelector('[data-recording-bar]')
 const button = () => bar().querySelector('[data-recording-stop]')
@@ -92,10 +98,36 @@ describe('⛔ always reachable', () => {
     expect(bar().hasAttribute('data-report-skip')).toBe(true)
   })
 
+  it('⛔ over an open dialog it is Stop that takes focus: that dialog keeps Tab to itself, so from the bar a keyboard could not reach Stop', () => {
+    const dialog = document.createElement('div')
+    dialog.setAttribute('data-sheet-panel', '')
+    document.body.appendChild(dialog)
+    try {
+      mount({ phase: 'recording', seconds: 1 })
+      expect(document.activeElement).toBe(button())
+    } finally { dialog.remove() }
+  })
+
   it('it takes focus itself as it appears (not its button: a Space meant for the page must not stop the recording)', () => {
     mount({ phase: 'countdown', left: 3 })
     expect(document.activeElement).toBe(bar())
     expect(bar().getAttribute('role')).toBe('group')
     expect(bar().getAttribute('aria-label')).toBe('Recording this tab')
+  })
+})
+
+describe('the stylesheet', () => {
+  it('⛔ the dot beats for as long as a recording can last and then rests: nothing animates without an end', () => {
+    expect(CSS).not.toMatch(/\binfinite\b/)
+    const beat = CSS.match(/\.bar\[data-phase="recording"\] \.dot \{ animation: beat ([\d.]+)s ease-in-out (\d+); \}/)
+    expect(beat).not.toBeNull()
+    expect(Number(beat[1]) * Number(beat[2])).toBeGreaterThanOrEqual(MAX_SECONDS)
+    expect(Number(beat[1]) * (Number(beat[2]) - 1)).toBeLessThan(MAX_SECONDS)      // and not one beat more than it needs
+  })
+
+  it('reduced motion: the bar does not slide in and the dot does not beat', () => {
+    const block = CSS.slice(CSS.indexOf('@media (prefers-reduced-motion: reduce)'))
+    expect(block).toContain('.bar { animation: none; }')
+    expect(block).toContain('.bar[data-phase="recording"] .dot { animation: none; }')
   })
 })

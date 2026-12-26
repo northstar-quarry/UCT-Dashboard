@@ -50,6 +50,7 @@ import {
 } from '../lib/supportThread'
 import { knownIssueLine } from '../components/help/knownIssue'
 import ClipChip from '../components/help/recording/ClipChip'
+import { onRecordingArrived } from '../components/help/reportOutbox'
 import useSupportStatus from '../hooks/useSupportStatus'
 
 // Kept as this module's exports: the tests and the Help chunks read them from the page.
@@ -1530,6 +1531,18 @@ export default function Support() {
     if (activeTicketId) fetchThread(activeTicketId)
     else { setThread(null); setReply(''); setReplyError(''); setThreadState('idle') }
   }, [activeTicketId, fetchThread])
+
+  // A recording goes up after the report's words, and takes a while: a conversation opened meanwhile shows it the
+  // moment it has arrived (the panel's own conversation does the same: components/help/Conversations.jsx).
+  useEffect(() => {
+    if (!activeTicketId) return undefined
+    let gone = false
+    const stop = onRecordingArrived((reportId) => {
+      if (String(reportId) !== String(activeTicketId)) return
+      fetchRecording(activeTicketId).then((clip) => { if (!gone && clip) setThreadClip({ of: String(activeTicketId), clip }) })
+    })
+    return () => { gone = true; stop() }
+  }, [activeTicketId])
 
   useEffect(() => {
     if (thread && messagesEndRef.current) messagesEndRef.current.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })

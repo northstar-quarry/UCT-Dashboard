@@ -1,6 +1,9 @@
 // The member's own conversations inside the report panel (2026-12-26): the list, one conversation, the reply box,
 // and the answers that take one press ("Yes, it's fixed", "Yes, it's solved", a rating). The same routes and the
 // same rules as the Support page (lib/supportThread.js).
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { useState } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -398,6 +401,8 @@ describe('"Is it fixed for you?"', () => {
     const ask = document.querySelector('[data-thread-fix]')
     expect(within(ask).getByText('Is it fixed for you?')).toBeTruthy()
     expect(within(ask).getAllByRole('button').map((b) => b.textContent)).toEqual(['Yes, it’s fixed', 'Still wrong'])
+    // the answer we hope for is marked as the lead (it stands a step above the other on the card)
+    expect(within(ask).getAllByRole('button').map((b) => b.hasAttribute('data-lead'))).toEqual([true, false])
     // one question at a time: "How did we do?" waits for this answer
     expect(screen.queryByRole('group', { name: 'Rate this conversation' })).toBeNull()
     expect(document.querySelector('[data-thread-closed]')).toBeNull()
@@ -488,6 +493,7 @@ describe('"Did this answer it?"', () => {
     await openThread()
     const ask = document.querySelector('[data-thread-solved]')
     expect(within(ask).getByText('Did this answer it?')).toBeTruthy()
+    expect(within(ask).getAllByRole('button').map((b) => b.hasAttribute('data-lead'))).toEqual([true, false])
     fireEvent.click(within(ask).getByRole('button', { name: 'Yes, it’s solved' }))
     expect(await screen.findByText('You marked this solved. Still stuck? Reopen it, or just reply.')).toBeTruthy()
     expect(s.posts(/resolve$/)).toHaveLength(1)
@@ -674,5 +680,48 @@ describe('the report’s recording (2026-12-26)', () => {
     await act(async () => { xhrs[0].status = 200; xhrs[0].responseText = '{}'; xhrs[0].onload(); await Promise.resolve() })
     await waitFor(() => expect(chip()).not.toBeNull())
     clearOutbox()
+  })
+})
+
+// The answers sit ON a card. The panel's quiet button is the card's own colour, so without these rules "Great",
+// "Okay", "Not good" and "Reopen" were bare words (seen on a real screen, 2026-12-26).
+describe('the stylesheet', () => {
+  const HERE = path.dirname(fileURLToPath(import.meta.url))
+  const CSS = fs.readFileSync(path.join(HERE, 'Conversations.module.css'), 'utf8').replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '')
+  const PANEL = fs.readFileSync(path.join(HERE, 'ReportPanel.module.css'), 'utf8').replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '')
+  const block = (css, head) => {
+    const from = css.indexOf(head)
+    if (from === -1) return ''
+    let depth = 0
+    for (let i = css.indexOf('{', from); i < css.length; i += 1) {
+      if (css[i] === '{') depth += 1
+      if (css[i] === '}') { depth -= 1; if (depth === 0) return css.slice(from, i + 1) }
+    }
+    return ''
+  }
+
+  it('an answer on a card is a step above the card, and the one we hope for a step above that', () => {
+    // what the buttons would be without it: the card's own colour
+    expect(/\.ask \{[^}]*background: var\(--signature-card\)/.test(CSS)).toBe(true)
+    expect(/\.btn \{ background: var\(--signature-card\);/.test(PANEL)).toBe(true)
+    expect(CSS).toMatch(/\.ask button:not\(\.quiet\) \{ background: var\(--signature-raised\); \}/)
+    expect(CSS).toMatch(/\.ask button\[data-lead\] \{ background: var\(--signature-sel\); box-shadow: inset 0 0 0 1px var\(--signature-outline\); \}/)
+    // "Change" (a rating already given) stays the quiet underlined word it is
+    expect(CSS).not.toMatch(/\.ask \.quiet \{[^}]*background: var\(--signature-(raised|sel)\)/)
+    // an answer that is off shows no hover
+    expect(CSS).toMatch(/\.ask button:not\(\.quiet\):hover:not\(\[aria-disabled="true"\]\) \{/)
+  })
+
+  it('a press on a report row is answered, and nothing moves for a member who asked for less motion', () => {
+    expect(CSS).toMatch(/\.row:active \{ background: var\(--signature-sel\); \}/)
+    expect(CSS).toMatch(/\.attach:active \{/)
+    expect(block(CSS, '@media (prefers-reduced-motion: reduce)')).toMatch(/\.row, \.link, \.quiet, \.attach, \.diagToggle \{ transition: none; \}/)
+    expect(CSS).not.toMatch(/infinite|@keyframes/)
+  })
+
+  it('640 and 1024 are the only widths it asks about, and gold is nowhere in it', () => {
+    const widths = [...CSS.matchAll(/(?:max|min)-width:\s*(\d+)px/g)].map((m) => Number(m[1]))
+    expect(widths.every((w) => w === 640 || w === 1024)).toBe(true)
+    expect(CSS).not.toMatch(/--ut-gold/)
   })
 })

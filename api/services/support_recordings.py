@@ -162,7 +162,13 @@ def save_recording(user_id: str, ticket_id: str, message_id: str, raw_bytes: byt
 
         # The name is ours from end to end: who, which conversation, and a random part. Nothing of the browser's.
         filename = f"{user_id}_{ticket_id}_{uuid.uuid4().hex}.{EXTENSIONS[mime]}"
-        (att._dir() / filename).write_bytes(raw_bytes)
+        try:
+            (att._dir() / filename).write_bytes(raw_bytes)
+        except BaseException:
+            # ⛔ A write that failed part way (a full volume) leaves a part of a file and no row: it is taken back
+            # here, for the same reason as below. Each "Try the recording again" would otherwise leave another.
+            att._remove_stored_file(filename)
+            raise
         row = {"id": str(uuid.uuid4()), "ticket_id": ticket_id, "message_id": message_id, "user_id": user_id,
                "filename": filename, "mime": mime, "bytes": len(raw_bytes), "seconds": clean_seconds(seconds),
                "amounts_hidden": 1 if hidden else 0}

@@ -95,20 +95,33 @@ export function startMask({ hide = true, doc = document, win = window } = {}) {
     doc.head.appendChild(style)
   }
   root.setAttribute(RECORDING_ATTR, hide ? 'hide' : 'show')
+  const isBook = (pathname) => hide && NUMBER_BLANK_PATHS.includes(String(pathname || ''))
   // the member may change page while it records: the page is read again a few times a second
   const page = () => {
-    const book = hide && NUMBER_BLANK_PATHS.includes(String(win.location?.pathname || ''))
-    if (book) root.setAttribute(BOOK_ATTR, '')
+    if (isBook(win.location?.pathname)) root.setAttribute(BOOK_ATTR, '')
     else root.removeAttribute(BOOK_ATTR)
   }
   page()
   const timer = win.setInterval(page, 250)
+  // ⛔ A page whose every number is the member's own must be covered BEFORE it is drawn, not a quarter of a second
+  // after (its figures can come straight from memory, and a recording keeps every frame). The browser says where it
+  // is about to go, before the page changes; every engine that can record one tab has this. It only ever puts the
+  // cover ON: taking it off is the timer's, once the page it covered has gone.
+  const nav = win.navigation
+  const onNavigate = (e) => {
+    let path = ''
+    try { path = new URL(e?.destination?.url, win.location?.href).pathname } catch { return }
+    if (isBook(path)) root.setAttribute(BOOK_ATTR, '')
+  }
+  const hears = hide && typeof nav?.addEventListener === 'function'
+  if (hears) nav.addEventListener('navigate', onNavigate)
   const release = hide ? holdPrivacy(root) : () => {}
   let done = false
   return () => {
     if (done) return
     done = true
     win.clearInterval(timer)
+    if (hears) { try { nav.removeEventListener('navigate', onNavigate) } catch { /* it is going away */ } }
     release()
     root.removeAttribute(RECORDING_ATTR)
     root.removeAttribute(BOOK_ATTR)

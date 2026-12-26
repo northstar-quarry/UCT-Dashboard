@@ -7,6 +7,7 @@
 //    panel closes.
 // ⛔ ONE MEMBER'S. Another member on the page, or a sign-out, stops whatever is recording and drops what was recorded
 //    (dropRecordings, called by reportDraft.js resetDrafts).
+import { isDesktopApp } from '../../../lib/desktopBridge'
 import { isChromium } from '../shot/shotPolicy'
 
 /** The longest a recording runs: it stops by itself here. The server keeps a little room over it. */
@@ -58,6 +59,8 @@ export const isLive = (phase) => phase === 'countdown' || phase === 'recording' 
  * So: the two browser features the recording is made with, in a Chromium engine (shot/shotPolicy.js isChromium:
  * the engine alone, never the name of a device). A phone's browser has no screen sharing, so it answers no here by
  * itself.
+ * ⛔ Not in the desktop app. It is the same engine in its own shell, and whether that shell lets a page share one tab
+ * (and only one tab) has not been tried: a button that might share a whole window, or never work, is not offered.
  */
 export function canRecordTab(win = typeof window !== 'undefined' ? window : null) {
   try {
@@ -65,6 +68,7 @@ export function canRecordTab(win = typeof window !== 'undefined' ? window : null
     if (!nav || typeof nav.mediaDevices?.getDisplayMedia !== 'function') return false
     const Recorder = win.MediaRecorder
     if (typeof Recorder !== 'function' || typeof Recorder.isTypeSupported !== 'function') return false
+    if (isDesktopApp()) return false
     return isChromium(nav)
   } catch { return false }
 }

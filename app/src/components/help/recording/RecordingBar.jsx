@@ -9,6 +9,11 @@
 //    Stop can always be pressed. The browser shows its own Stop too, and the recording ends by itself at 30 seconds.
 // ⛔ FOCUS. The bar takes focus itself (not its button: a Space meant for the page must not stop the recording), so a
 //    screen reader says what has started and Tab reaches Stop next. Escape on the bar stops.
+//    Over an open dialog (the panel was opened from inside one) it is the button that takes focus: that dialog keeps
+//    Tab inside itself and answers Escape first (components/mobile/Sheet.jsx listens on the document), so from the
+//    bar itself a keyboard could never reach Stop. The page behind such a dialog takes no keys, so no Space is meant
+//    for it. Known limit there: Escape closes that dialog first; Stop, the Help shortcut, the browser's own
+//    "Stop sharing" and the 30 seconds all still end the recording.
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { BAR_CANCEL, BAR_NAME, BAR_RECORDING, BAR_SAVING, BAR_STOP, barStarts, clipLength } from '../reportCopy'
@@ -21,7 +26,12 @@ export const BAR_Z = 9000
 export default function RecordingBar({ keeper }) {
   const { phase, left, seconds } = useSyncExternalStore(keeper.subscribe, keeper.get, keeper.get)
   const barRef = useRef(null)
-  useEffect(() => { barRef.current?.focus({ preventScroll: true }) }, [])
+  const stopRef = useRef(null)
+  useEffect(() => {
+    const overDialog = !!document.querySelector('[data-sheet-panel]')
+    const first = overDialog ? stopRef.current : barRef.current
+    first?.focus({ preventScroll: true })
+  }, [])
   const stage = phase === 'recording' || phase === 'saving' ? phase : 'countdown'
   const saving = stage === 'saving'
   const stop = () => { if (!saving) keeper.stop() }
@@ -57,7 +67,7 @@ export default function RecordingBar({ keeper }) {
       {/* said once per change, never once a second: the countdown's three numbers, that it records, that it saves */}
       <span role="status" className={css.srOnly}>{said}</span>
       {/* never `disabled`: it may hold focus while the recording is saved */}
-      <button type="button" className={css.stop} data-recording-stop="" aria-disabled={saving ? 'true' : undefined} onClick={stop}>
+      <button ref={stopRef} type="button" className={css.stop} data-recording-stop="" aria-disabled={saving ? 'true' : undefined} onClick={stop}>
         {stage === 'countdown' ? BAR_CANCEL : (<><span className={css.square} aria-hidden="true" />{BAR_STOP}</>)}
       </button>
       <span className={css.track} aria-hidden="true">

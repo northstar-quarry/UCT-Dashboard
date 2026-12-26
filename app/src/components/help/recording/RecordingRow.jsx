@@ -57,8 +57,13 @@ export default function RecordingRow({ keeper, mode = 'on', locked = false, clas
   const addRef = useRef(null)
   const startRef = useRef(null)
   const watchRef = useRef(null)
+  const lineRef = useRef(null)
   const inRow = useRef(false)          // focus is in the row (or was, when its control left the page)
   const mine = useRef(false)           // Start was pressed here, and what came of it has not been shown yet
+  // Which press of Start is waiting for the recorder's code. A Cancel, or the row leaving the page, makes it void:
+  // code that arrives late (a slow connection) must not put the browser's question up after the member backed out.
+  const press = useRef(0)
+  useEffect(() => () => { press.current += 1 }, [])
 
   // the recording's address for the first frame and the player (the keeper made it, and takes it back)
   const url = clip?.url || ''
@@ -96,7 +101,10 @@ export default function RecordingRow({ keeper, mode = 'on', locked = false, clas
     const row = rowRef.current
     if (!row || !inRow.current || watching || !settled) return
     if (row.contains(document.activeElement)) return
-    const target = state === 'ready' ? watchRef.current : state === 'ask' ? startRef.current : addRef.current
+    // 'gone' (this browser would not record the tab) has no control left in the row: the line that says why takes
+    // the focus, so it is read out and Escape still closes the panel. Never the page's body.
+    const target = state === 'ready' ? watchRef.current : state === 'ask' ? startRef.current
+      : state === 'gone' ? lineRef.current : addRef.current
     target?.focus?.({ preventScroll: true })
   }, [state, watching, settled])
 
@@ -123,16 +131,25 @@ export default function RecordingRow({ keeper, mode = 'on', locked = false, clas
   const cancelAsk = () => {
     if (phase !== 'ask') return
     inRow.current = true
+    press.current += 1
     keeper.set({ phase: 'idle', line: '' })
   }
   const start = () => {
     if (locked || phase !== 'ask') return
     inRow.current = true
     mine.current = true
-    keeper.set({ line: '' })
+    // ⛔ What the switch SHOWS is what is recorded. With the app's privacy mode on the switch reads on and locked
+    // whatever it was set to before, so the recording hides amounts too (the mask reads the keeper, not the switch).
+    keeper.set({ line: '', hide: privacyOn ? true : hide })
+    press.current += 1
+    const mark = press.current
     // (the chunk is here already: it was asked for when the button was pressed, and the browser's question must
     // come from this press)
-    loadRecorder().then((m) => m.startRecording(keeper), () => { mine.current = false; keeper.set({ line: RECORD_FAILED }) })
+    loadRecorder().then((m) => {
+      // it came late, and the member has cancelled or the panel has closed meanwhile: the browser is not asked
+      if (press.current !== mark || keeper.get().phase !== 'ask') { mine.current = false; return }
+      m.startRecording(keeper)
+    }, () => { mine.current = false; keeper.set({ line: RECORD_FAILED }) })
   }
   const toggleHide = () => {
     if (locked || privacyOn || phase !== 'ask') return
@@ -223,7 +240,7 @@ export default function RecordingRow({ keeper, mode = 'on', locked = false, clas
         onFocus={onFocus} onBlur={onBlur} onKeyDown={onKeyDown}>
         {content}
       </div>
-      <p role="status" className={css.line}>{shown ? line : ''}</p>
+      <p ref={lineRef} role="status" tabIndex={-1} className={css.line}>{shown ? line : ''}</p>
       <p role="status" className={css.srOnly}>{shown ? added : ''}</p>
       {watching && clip && url && shown ? (
         <ClipSheet url={url} onClose={() => setWatching(null)} returnFocusTo={watchRef} zIndex={watching.z} />

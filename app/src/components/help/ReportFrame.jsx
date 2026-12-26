@@ -110,11 +110,12 @@ function Slot({ node, className, skip = false }) {
   return <div ref={hostRef} className={className} data-report-skip={skip ? '' : undefined} />
 }
 
-function Card({ title, subtitle, returnTo, lift, tall, onBack, backLabel, onClose, node }) {
+function Card({ title, subtitle, returnTo, before, lift, tall, onBack, backLabel, onClose, node }) {
   const titleId = useId()
   const cardRef = useRef(null)
-  // where focus was before the card took it: the fallback when no opener was named (the command bar)
-  const [before] = useState(activeEl)
+  // `before`: where focus was before the PANEL took it (read once by the frame, below): the fallback when no opener
+  // was named (the command bar). Not read here, as this card mounts: a card that comes back after a recording
+  // mounts while the recording's bar holds focus, and the bar is gone by the time the panel closes.
   const returnRef = useRef(returnTo)
   useLayoutEffect(() => { returnRef.current = returnTo }, [returnTo])
   // what the cleanup below took focus from (see there)
@@ -138,7 +139,9 @@ function Card({ title, subtitle, returnTo, lift, tall, onBack, backLabel, onClos
       const back = named && named.isConnected ? named : before
       if (back && back.isConnected && back !== document.body && typeof back.focus === 'function') {
         took.current = at && at !== document.body ? at : null
-        back.focus()
+        // (without moving the page: the member may have scrolled it with the card open, and the card also leaves
+        // when a recording starts, when a jump to its opener would be the recording's first picture)
+        back.focus({ preventScroll: true })
       }
     }
   }, [before])
@@ -183,6 +186,11 @@ export default function ReportFrame({
     const opener = returnTo || activeEl()
     return { card: liftAbove(opener, CARD_Z), sheet: liftAbove(opener, MODAL_Z) }
   })
+  // Where focus was as the panel opened, read once: where it goes back to when no opener was named. Whichever
+  // frame is up when the panel closes uses this one, also a frame that came back after a recording.
+  const [origin] = useState(activeEl)
+  // (the Sheet takes a ref or an element; an element that has left the page is passed over for its own record)
+  const sheetReturn = returnTo || (origin && origin !== document.body ? origin : null)
   // The content's own node, made once: it has no box (display: contents), so the content is laid out by whichever
   // frame holds it, exactly as if it were written there.
   const [node] = useState(() => {
@@ -214,7 +222,7 @@ export default function ReportFrame({
   if (where === 'card') {
     return (
       <>
-        <Card title={title} subtitle={subtitle} returnTo={returnTo} lift={lift.card} tall={tall} onBack={onBack}
+        <Card title={title} subtitle={subtitle} returnTo={returnTo} before={origin} lift={lift.card} tall={tall} onBack={onBack}
           backLabel={backLabel} onClose={onClose} node={node} />
         {content}
       </>
@@ -222,7 +230,7 @@ export default function ReportFrame({
   }
   return (
     <>
-    <Sheet open onClose={onClose} variant={where} maxWidth={420} labelledByTitle returnFocusTo={returnTo}
+    <Sheet open onClose={onClose} variant={where} maxWidth={420} labelledByTitle returnFocusTo={sheetReturn}
       zIndex={lift.sheet ?? undefined}
       // with a back button in the head, the dialog is named by the title's words alone (never "Back ... Your reports")
       ariaLabel={onBack && typeof title === 'string' ? title : undefined}

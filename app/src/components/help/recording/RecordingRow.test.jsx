@@ -121,6 +121,21 @@ describe('the card that asks', () => {
     expect(keeper.get().hide).toBe(true)
   })
 
+  it('⛔ privacy mode turned on after the switch was set to off: what is recorded is what the switch shows (amounts hidden)', async () => {
+    const { keeper } = mount()
+    fireEvent.click(add())
+    fireEvent.click(hideSwitch())
+    expect(keeper.get().hide).toBe(false)                          // CONTROL: the member chose to show them
+    document.documentElement.dataset.privacy = 'on'
+    await waitFor(() => expect(hideSwitch().disabled).toBe(true))
+    expect(hideSwitch().getAttribute('aria-checked')).toBe('true')
+    let hiddenAtStart = null
+    rec.startRecording.mockImplementation((k) => { hiddenAtStart = k.get().hide })
+    fireEvent.click(start())
+    await started()
+    expect(hiddenAtStart).toBe(true)
+  })
+
   it('Cancel, and Escape, go back to the button with focus on it; Escape goes no further (the panel stays)', () => {
     mount()
     fireEvent.click(add())
@@ -145,6 +160,43 @@ describe('the card that asks', () => {
     await started()
     expect(rec.startRecording).toHaveBeenCalledTimes(1)
     expect(rec.startRecording).toHaveBeenCalledWith(keeper)
+  })
+
+  it('⛔ Start, then Cancel before the recorder\'s code has arrived: the browser is never asked', async () => {
+    mount()
+    fireEvent.click(add())
+    fireEvent.click(start())
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0) }) })
+    expect(rec.startRecording).not.toHaveBeenCalled()
+    expect(state()).toBe('button')
+    // CONTROL: the next press of Start is its own, and does reach the recorder
+    fireEvent.click(add())
+    fireEvent.click(start())
+    await started()
+    expect(rec.startRecording).toHaveBeenCalledTimes(1)
+  })
+
+  it('⛔ Start, then the panel closes before the recorder\'s code has arrived: the same, the browser is never asked', async () => {
+    const { unmount } = mount()
+    fireEvent.click(add())
+    fireEvent.click(start())
+    unmount()
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0) }) })
+    expect(rec.startRecording).not.toHaveBeenCalled()
+  })
+
+  it('⛔ the browser would not record the tab after Start: the line that says why has focus, never the page\'s body', async () => {
+    const { keeper } = mount()
+    fireEvent.click(add())
+    fireEvent.click(start())
+    await started()
+    act(() => keeper.set({ phase: 'idle', off: true, line: 'Recording isn’t available in this browser.' }))
+    expect(state()).toBe('gone')
+    expect(screen.queryByRole('button')).toBeNull()
+    const said = screen.getByText('Recording isn’t available in this browser.')
+    expect(document.activeElement).toBe(said)
+    expect(said.getAttribute('tabindex')).toBe('-1')              // reachable by the row, not a Tab stop
   })
 
   it('while the browser asks its own question Start says so, keeps focus, and takes no second press', async () => {

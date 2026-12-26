@@ -189,6 +189,14 @@ describe('who is offered a recording: a Chromium engine that can share one tab',
     expect(canRecordTab(win(CHROME, { MediaRecorder: function NoTypes() {} }))).toBe(false)
   })
 
+  it('no: the desktop app (the same engine in its own shell, where sharing one tab has not been tried)', () => {
+    window.uctDesktop = { bridgeVersion: 1, capabilities: [] }
+    try {
+      expect(canRecordTab(win(CHROME))).toBe(false)
+    } finally { delete window.uctDesktop }
+    expect(canRecordTab(win(CHROME))).toBe(true)                   // CONTROL: the same browser outside it
+  })
+
   it('no window, or one that throws when asked: no, and never an error', () => {
     expect(canRecordTab(null)).toBe(false)
     const angry = { get navigator() { throw new Error('no') } }

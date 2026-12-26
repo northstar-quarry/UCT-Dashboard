@@ -484,7 +484,7 @@ function ThreadPage({ id, layout, onTicket }) {
           <div className={css.ask} data-thread-fix="">
             <span>{FIX_ASK}</span>
             <span className={css.askActions}>
-              <button type="button" className={panel.btnBright} aria-disabled={off} onClick={yesFixed}>{FIX_YES}</button>
+              <button type="button" className={panel.btnBright} data-lead="" aria-disabled={off} onClick={yesFixed}>{FIX_YES}</button>
               <button type="button" className={panel.btn} aria-disabled={off} onClick={stillWrong}>{FIX_NO}</button>
             </span>
           </div>
@@ -497,7 +497,7 @@ function ThreadPage({ id, layout, onTicket }) {
           <div className={css.ask} data-thread-solved="">
             <span>{SOLVED_ASK}</span>
             <span className={css.askActions}>
-              <button type="button" className={panel.btnBright} aria-disabled={off} onClick={solved}>{SOLVED_YES}</button>
+              <button type="button" className={panel.btnBright} data-lead="" aria-disabled={off} onClick={solved}>{SOLVED_YES}</button>
               <button type="button" className={panel.btn}
                 onClick={() => textRef.current?.focus({ preventScroll: true })}>{SOLVED_NO}</button>
             </span>

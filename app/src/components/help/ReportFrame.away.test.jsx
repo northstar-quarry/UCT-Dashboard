@@ -1,8 +1,8 @@
 // Out of the way (ReportFrame.jsx `away`, 2026-12-26): while the tab is recorded for a report the frame is taken down,
 // the page under it is usable, and what the panel holds is NOT mounted again: its words are there when it comes back.
-import { StrictMode, useLayoutEffect, useRef, useState } from 'react'
+import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { __resetSheetHistory } from '../mobile/useSheetHistory'
 import ReportFrame from './ReportFrame'
 import { flip, narrow, restoreWindow, wide } from './testing/reportWindow'
@@ -107,6 +107,58 @@ describe('focus', () => {
       rerender(<Strict opener={opener} />)
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Watch' }))
     } finally { opener.remove() }
+  })
+
+  it('⛔ the card stepping away hands focus to where it came from without moving the page (a jump would be the recording\'s first picture)', () => {
+    const opener = document.createElement('button')
+    document.body.appendChild(opener)
+    opener.focus()
+    const focus = vi.spyOn(opener, 'focus')
+    try {
+      const go = show()
+      screen.getByLabelText('Words').focus()
+      go(true)
+      expect(document.activeElement).toBe(opener)
+      expect(focus).toHaveBeenCalledTimes(1)
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+    } finally { opener.remove() }
+  })
+
+  describe.each([
+    ['the card', () => wide()],
+    ['the sheet', () => narrow()],
+  ])('⛔ closed after it came back from a recording, with no opener named (%s)', (_name, size) => {
+    it('focus goes to where it was before the panel opened, not to the bar that has gone and not to the page\'s body', () => {
+      size()
+      const origin = document.createElement('button')
+      document.body.appendChild(origin)
+      origin.focus()
+      /** The bar that stands in while it is away takes focus as the recording's own does: once it is on the page,
+       *  after the frame that left has handed focus back (recording/RecordingBar.jsx). */
+      function Bar() {
+        const ref = useRef(null)
+        useEffect(() => { ref.current?.focus() }, [])
+        return <button ref={ref} type="button">Stop</button>
+      }
+      function Host({ open = true, away = false }) {
+        if (!open) return null
+        return (
+          <ReportFrame title="Report a problem" away={away} aside={away ? <Bar /> : null} onClose={() => {}}>
+            <Words />
+          </ReportFrame>
+        )
+      }
+      try {
+        const { rerender } = render(<Host />)
+        screen.getByLabelText('Words').focus()
+        rerender(<Host away />)
+        expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Stop' }))   // CONTROL: the bar has it
+        rerender(<Host />)
+        screen.getByLabelText('Words').focus()
+        rerender(<Host open={false} />)
+        expect(document.activeElement).toBe(origin)
+      } finally { origin.remove() }
+    })
   })
 
   it('the window crossing 1024 while it is away changes nothing until it is back, and then the right frame is up', () => {

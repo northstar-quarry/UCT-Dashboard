@@ -134,6 +134,50 @@ describe('a page whose every number is the member\'s own', () => {
     expect(root.hasAttribute(BOOK_ATTR)).toBe(false)              // the timer went with it
   })
 
+  it('⛔ the member goes to it mid-recording: it is covered as the browser says where it is going, before the page is drawn', () => {
+    vi.useFakeTimers()
+    const heard = new Set()
+    const win = {
+      ...page('/charts'),
+      location: { pathname: '/charts', href: 'https://app.test/charts' },
+      navigation: {
+        addEventListener: (type, fn) => { if (type === 'navigate') heard.add(fn) },
+        removeEventListener: (type, fn) => { if (type === 'navigate') heard.delete(fn) },
+      },
+    }
+    const go = (url) => { for (const fn of [...heard]) fn({ destination: { url } }) }
+    const off = mask({ hide: true, win })
+    expect(heard.size).toBe(1)
+    expect(root.hasAttribute(BOOK_ATTR)).toBe(false)
+    go('https://app.test/portfolio-heat?tab=risk')
+    expect(root.hasAttribute(BOOK_ATTR)).toBe(true)               // at once: no timer has run
+    win.location.pathname = '/portfolio-heat'
+    vi.advanceTimersByTime(300)
+    expect(root.hasAttribute(BOOK_ATTR)).toBe(true)
+    // away again: the page it covers is still drawn as the browser says so, and the cover goes once it has left
+    go('/charts')
+    expect(root.hasAttribute(BOOK_ATTR)).toBe(true)
+    win.location.pathname = '/charts'
+    vi.advanceTimersByTime(300)
+    expect(root.hasAttribute(BOOK_ATTR)).toBe(false)
+    // a move that did not happen (the address never changed) is uncovered by the same timer
+    go('/portfolio-heat')
+    expect(root.hasAttribute(BOOK_ATTR)).toBe(true)
+    vi.advanceTimersByTime(300)
+    expect(root.hasAttribute(BOOK_ATTR)).toBe(false)
+    // an address that cannot be read is passed over, and never throws
+    expect(() => go('http://[')).not.toThrow()
+    off()
+    expect(heard.size).toBe(0)                                     // it stopped listening
+  })
+
+  it('amounts showing: where the member goes is not listened to at all', () => {
+    const heard = new Set()
+    const win = { ...page('/charts'), navigation: { addEventListener: (_t, fn) => heard.add(fn), removeEventListener: (_t, fn) => heard.delete(fn) } }
+    mask({ hide: false, win })
+    expect(heard.size).toBe(0)
+  })
+
   it('is not marked when the member chose to show their amounts, or on any other page', () => {
     mask({ hide: false, win: page('/portfolio-heat') })
     expect(root.hasAttribute(BOOK_ATTR)).toBe(false)
