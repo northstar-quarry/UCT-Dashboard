@@ -7,6 +7,8 @@
 //
 // Pure: the scaling rule is testable without rendering.
 
+import { formatCompact, TERMINAL_COMPACT_TIERS } from '../../lib/presentation/presentationPrimitives'
+
 /** Cells below this share of the strongest cell are drawn as empty. */
 export const NOISE_FLOOR = 0.02
 
@@ -42,15 +44,19 @@ export function cellIntensity(v, absMax) {
   return t < -1 ? -1 : t > 1 ? 1 : t
 }
 
-/** Compact GEX for a cell tooltip: 1.2B, -340M, 5.1K. */
+/**
+ * Compact GEX for a cell: 1.24B, -340M, 5K.
+ *
+ * ⛔ DELEGATES, AND MUST KEEP DELEGATING. An earlier version rolled its own
+ * toFixed + K/M/B suffix ladder here, and `handRolledFormatters.census.test.js`
+ * (TERM-066) failed it: `lib/presentation/presentationPrimitives.js` is the one
+ * module that turns a number into text for a member, so the same quantity reads
+ * the same in every panel. The terminal ladder is the house money grammar
+ * (B two decimals, M one, K none); `trim` drops a trailing zero because a
+ * heatmap cell is narrow.
+ */
 export function formatGexShort(v) {
-  if (typeof v !== 'number' || !isFinite(v)) return '--'
-  const a = Math.abs(v)
-  const sign = v < 0 ? '-' : ''
-  if (a >= 1e9) return sign + (a / 1e9).toFixed(a / 1e9 >= 10 ? 0 : 1) + 'B'
-  if (a >= 1e6) return sign + (a / 1e6).toFixed(a / 1e6 >= 10 ? 0 : 1) + 'M'
-  if (a >= 1e3) return sign + (a / 1e3).toFixed(a / 1e3 >= 10 ? 0 : 1) + 'K'
-  return sign + a.toFixed(0)
+  return formatCompact(v, { tiers: TERMINAL_COMPACT_TIERS, trim: true, absent: '--' })
 }
 
 /** "0DTE" / "3d" / "45d" for a column header. */

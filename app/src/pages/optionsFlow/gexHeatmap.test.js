@@ -38,18 +38,28 @@ describe('cellIntensity', () => {
 })
 
 describe('formatGexShort', () => {
-  it('abbreviates by magnitude', () => {
-    expect(formatGexShort(1.24e9)).toBe('1.2B')
+  // The house terminal ladder: B two decimals, M one, K none, `trim` drops a
+  // trailing zero. These are presentationPrimitives' numbers, not ours — the
+  // point of the delegation is that a GEX cell reads like every other panel.
+  it('abbreviates on the shared terminal ladder', () => {
+    expect(formatGexShort(1.24e9)).toBe('1.24B')
     expect(formatGexShort(-3.4e8)).toBe('-340M')
-    expect(formatGexShort(5120)).toBe('5.1K')
+    expect(formatGexShort(5120)).toBe('5K')
     expect(formatGexShort(12)).toBe('12')
   })
-  it('drops the decimal once the number is wide', () => {
-    expect(formatGexShort(4.4e10)).toBe('44B')
-  })
-  it('handles junk', () => {
+
+  it('handles junk with the shared absent marker', () => {
     expect(formatGexShort(null)).toBe('--')
     expect(formatGexShort(NaN)).toBe('--')
+    expect(formatGexShort(Infinity)).toBe('--')
+  })
+
+  it('⛔ rolls no ladder of its own — TERM-066', () => {
+    // If this file ever reintroduces toFixed or a K/M/B suffix,
+    // handRolledFormatters.census.test.js fails; this says why in place.
+    const src = formatGexShort.toString()
+    expect(src).toContain('formatCompact')
+    expect(src).not.toContain('toFixed')
   })
 })
 
