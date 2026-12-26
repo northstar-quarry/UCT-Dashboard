@@ -14259,10 +14259,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   /** (engine 157) When this bar and the one before opened, for `time/picked` to count periods from; -1 where `countedPeriodOf` counts none. */
   const openedTwice = (node, scope) => {
+    const none = [num(-1), num(-1)]
     try {
-      if (!countsPeriods()) throw new RuntimeRefusal('runtime:unsupported', 'not a daily chart', locate(node.tok))
+      if (!countsPeriods()) return none
       requireNewYorkExchange(locate(node.tok), node.name)
-    } catch { return [num(-1), num(-1)] }
+    } catch { return none }
     const opened = { type: 'name', name: 'time', tok: node.tok }
     return [lowerExpr(opened, scope), node.name === 'timeframe.change' ? lowerExpr({ type: 'offset', arg: opened, n: 1, tok: node.tok }, scope) : num(-1)]
   }
