@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import pathlib
 import sqlite3
 import threading
@@ -117,8 +118,18 @@ def test_start_schedules_and_never_opens_flow_db_inline(flow_db, monkeypatch):
     _make_db(flow_db, ["reconcile_bbs"])
     opened = []
     real = sqlite3.connect
-    monkeypatch.setattr(frp.sqlite3, "connect", lambda *a, **k: (opened.append(threading.current_thread().name),
-                                                                    real(*a, **k))[1])
+    # `frp.sqlite3.connect` IS the process-wide `sqlite3.connect`: a thread another test left running (the real lifespan's
+    # `breadth-bars-warm` in test_boot_does_not_wait_on_bars_db) connects to ITS database inside this patch. Only a connect
+    # to flow.db counts (review-6508 R4-3).
+    want = os.path.normcase(os.path.abspath(str(flow_db)))
+
+    def counting_connect(*a, **k):
+        target = a[0] if a else k.get("database")
+        if target is not None and os.path.normcase(os.path.abspath(os.fspath(target))) == want:
+            opened.append(threading.current_thread().name)
+        return real(*a, **k)
+
+    monkeypatch.setattr(frp.sqlite3, "connect", counting_connect)
     t = frp.start(delay_s=60)
     try:
         assert isinstance(t, threading.Timer) and t.daemon and t.name == "flow-reconcile-purge"

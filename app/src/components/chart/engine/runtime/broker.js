@@ -99,6 +99,8 @@ export const BROKER_OPS = Object.freeze({
   // ── values ──
   'strategy.position_size': { params: [], returns: 'number' },
   'strategy.position_avg_price': { params: [], returns: 'number' },
+  // ⭐ ENGINE 155 — a TEXT: the id of the order that opened the oldest trade still open (`hist-check-664`)
+  'strategy.position_entry_name': { params: [], returns: 'string' },
   'strategy.opentrades': { params: [], returns: 'number' },
   'strategy.closedtrades': { params: [], returns: 'number' },
   'strategy.wintrades': { params: [], returns: 'number' },
@@ -2807,6 +2809,11 @@ export function makeBroker(cfg, data) {
         if (!open.length) return NaN // [B-VAL] flat -> NaN
         exactOpen('`strategy.position_avg_price`')
         return sum(open, (t) => t.price * t.qty) / sum(open, (t) => t.qty)
+      }
+      // ⭐ ENGINE 155 — [B-ENTRY-NAME] the oldest trade STILL open: `Bbb` once `Aa` is closed; the empty text when flat
+      case 'strategy.position_entry_name': {
+        rule('B-ENTRY-NAME')
+        return open.length ? idOfRow(rowOf(open[0].oid), fn) : ''
       }
       case 'strategy.opentrades': return open.length
       case 'strategy.closedtrades': return closed.length

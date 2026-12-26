@@ -508,6 +508,13 @@ function messageOf(id, def, rows, ctx) {
           || (typeof ctx.exchangeOf === 'function' ? ctx.exchangeOf(k) : null) || null,
       }]),
     } : {}),
+    // ⭐⭐ ENGINE 155 — and this symbol's intraday bars, for a run that reads inside its chart bars (`requestSupply.js::listRead`)
+    ...(ctx && ctx.lowerTf && typeof ctx.lowerTf.entries === 'function' ? {
+      // (another symbol's, `SPY@15`, to a script that reads that symbol)
+      lowerTfEntries: [...ctx.lowerTf.entries()].filter(([k]) => !String(k).includes('@')
+        || ((def && def.meta && def.meta.lowerTfOther) || []).some((x) => String(x).split('@')[0] === String(k).split('@')[0])).map(([k, e]) => [k, { ...plainFieldsOf(e), status: e && e.status,
+        bars: e && Array.isArray(e.bars) ? e.bars.map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })) : [] }]),
+    } : {}),
   }
   const plainRows = rows.map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }))
   return { id, def: plainDef, rows: plainRows, ctx: plainCtx }

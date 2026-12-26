@@ -91,6 +91,24 @@ describe('what it draws', () => {
     open()
     expect(entry('RSI 14')).toBeTruthy()
   })
+  it('⭐ two levels of one name keep it: no number is shown, only spoken; two lines of one name are still numbered', () => {
+    const level = (key, label, levels) => ({ key, label, style: 'hlines', levels, color: '#888888' })
+    installAs({ a: 'rsi(close, 14)', b: 'sma(rsi(close, 14), 9)' }, (d) => ({ ...d, plots: [
+      ...d.plots.filter((p) => p.style !== 'hlines'), level('ob', 'Overbought', [70]), level('ob2', 'Overbought', [80]), level('sig', 'Signal', [50])] }),
+    { op: 'rename_output', output: 'b', label: 'Signal' })
+    const panel = open()
+    const shown = [...panel.querySelectorAll('[data-drawn]')].map((e) => [e.dataset.drawn, e.querySelector('[class*="drawnName"]').textContent])
+    expect(shown).toEqual([['a', 'RSI 14'], ['b', 'Signal'], ['ob', 'Overbought'], ['ob2', 'Overbought'], ['sig', 'Signal']])
+    const button = (id) => within(panel.querySelector(`[data-drawn="${id}"]`)).getAllByRole('button')[0]
+    expect(['ob', 'ob2', 'b', 'sig'].map((id) => button(id).getAttribute('aria-label') || button(id).textContent)).toEqual(['Overbought', 'Overbought 2', 'Signal', 'Signal 2'])
+    // each row still writes its own level
+    fireEvent.click(button('ob2'))
+    fireEvent.change(screen.getByLabelText(/Overbought 2 width$/), { target: { value: '3' } })
+    expect(inst().presentation.drawn).toEqual({ ob2: { width: 3 } })
+    cleanup(); registry.clearUserDefinitions()
+    installAs({ a: 'rsi(close, 14)', b: 'sma(rsi(close, 14), 9)' }, (d) => ({ ...d, plots: d.plots.map((p) => (p.style === 'hlines' ? p : { ...p, label: 'Line' })) }))
+    expect([...open().querySelectorAll('[data-drawn] [class*="drawnName"]')].map((e) => e.textContent).slice(0, 2)).toEqual(['Line', 'Line 2'])
+  })
   it('lines named by their numbers alone are said as levels', () => {
     expect([guideName({ label: '70 / 30', levels: [70, 30] }), guideName({ label: '50', levels: [50] }), guideName({ label: 'Oversold', levels: [30] })]).toEqual(['Levels 70 / 30', 'Level 50', 'Oversold'])
   })

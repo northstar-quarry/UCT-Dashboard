@@ -1,0 +1,43 @@
+//@version=5
+indicator("Hist Check 667")
+len = 10
+fval() => len
+fsma(s) => ta.sma(s, len)
+if bar_index >= 0
+    len := 5
+b1 = fval()
+b2 = fsma(close)
+t = 0.0
+ft() => t
+for i = 1 to 3
+    t := t + ft() + 1
+b3 = ft()
+s = "D"
+fs() => str.length(s)
+s := "DDDD"
+b4 = fs()
+x = close
+fx() =>
+    y = x * 2
+    y[1]
+if close > open
+    x := low
+b5 = fx()
+q = open
+fq() => request.security(syminfo.tickerid, "W", q)
+q := high
+b6 = fq()
+z = close
+fz(n) => math.sum(z, n)
+z := volume > volume[1] ? high : low
+b7 = fz(4)
+z := 1.0
+b8 = fz(4)
+plot(b1, "b1")
+plot(b2, "b2")
+plot(b3, "b3")
+plot(b4, "b4")
+plot(b5, "b5")
+plot(b6, "b6")
+plot(b7, "b7")
+plot(b8, "b8")

@@ -125,6 +125,8 @@ describe('AskAiTab', () => {
     const err = await screen.findByTestId('ask-ai-error')
     expect(err.textContent).toMatch(/could not answer right now/)
     expect(within(err).getByRole('button', { name: 'Ask again' })).toBeInTheDocument()
+    // and a quiet way to tell the team (components/ReportThis.jsx)
+    expect(within(err).getByRole('link', { name: 'Report this' })).toBeInTheDocument()
     expect(screen.queryByText(/temporarily unavailable/)).toBeNull()
   })
 

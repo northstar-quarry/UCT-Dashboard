@@ -365,6 +365,8 @@ const STRATEGY_CAPTURE_ROWS = Object.freeze({
   'hist-check-539-rddt-1d-2026-12-24': 'W9-V1',
   'hist-check-540-rddt-1d-2026-12-24': 'W9-V1',
   'hist-check-541-rddt-1d-2026-12-24': 'Q-S1h',
+  // (engine 155) the position's entry name, flat, pyramided, part closed and reversed
+  'hist-check-664-rddt-1d-2026-12-25': 'W9-V1',
   'hist-check-542-rddt-1d-2026-12-24': 'Q-S1h',
   'hist-check-543-rddt-1d-2026-12-24': 'Q-S1e',
   'hist-check-544-rddt-1d-2026-12-24': 'Q-S1h',

@@ -117,13 +117,13 @@ action is dispatched, so a `?` is a place to look rather than a shrug.
 | scan | `scan.voice` “Voice” | run | inner | yes |  |  | ? | HubRoot.jsx:204 |  |
 | scan | `scan.home` “Home” | home | inner | yes |  |  | — (route only) | — |  |
 | **chart** | _mode_ · /charts · chip “tap: next timeframe” · Primary (tap) · Reverse (double-tap) · Scrub (drag y) · Scrub commit (release) · Chip readout | | | | | | | chartSection.js | **LEFT PREVIEW** |
-| chart | `chart.planTrade` “Plan trade” | run | outer | yes |  | symbol | ? | sections/chartSection.js:196 | **newly reachable** |
-| chart | `chart.alert` “Alert” | confirm | outer | yes | yes | symbol | ? | sections/chartSection.js:159 | **newly reachable** |
-| chart | `chart.flag` “Flag” | run | outer | yes |  | symbol | ? | sections/chartSection.js:183 | **newly reachable** |
-| chart | `chart.draw` “Draw” | run | outer | yes |  | chart | ? | sections/chartSection.js:146 | **NEW action** |
-| chart | `chart.compare` “Compare” | run | outer | yes |  | chart | ? | sections/chartSection.js:202 |  |
-| chart | `chart.logTrade` “Log trade” | run | inner | yes |  | symbol | ? | sections/chartSection.js:203 |  |
-| chart | `chart.note` “Note” | run | inner | yes |  | symbol | ? | sections/chartSection.js:190 |  |
+| chart | `chart.planTrade` “Plan trade” | run | outer | yes |  | symbol | ? | sections/chartSection.js:197 | **newly reachable** |
+| chart | `chart.alert` “Alert” | confirm | outer | yes | yes | symbol | ? | sections/chartSection.js:160 | **newly reachable** |
+| chart | `chart.flag` “Flag” | run | outer | yes |  | symbol | ? | sections/chartSection.js:184 | **newly reachable** |
+| chart | `chart.draw` “Draw” | run | outer | yes |  | chart | ? | sections/chartSection.js:147 | **NEW action** |
+| chart | `chart.compare` “Compare” | run | outer | yes |  | chart | ? | sections/chartSection.js:203 |  |
+| chart | `chart.logTrade` “Log trade” | run | inner | yes |  | symbol | ? | sections/chartSection.js:204 |  |
+| chart | `chart.note` “Note” | run | inner | yes |  | symbol | ? | sections/chartSection.js:191 |  |
 | chart | `chart.voice` “Voice” | run | inner | yes |  |  | ? | HubRoot.jsx:204 |  |
 | chart | `chart.home` “Home” | home | inner | yes |  |  | — (route only) | — |  |
 | **journal** | _mode_ · /journal/trades · chip “tap: next position” · Primary (tap) · Reverse (double-tap) · Scrub (drag y) · Scrub commit (release) · Chip readout · cursor `journal` | | | | | | | journalSection.js |  |

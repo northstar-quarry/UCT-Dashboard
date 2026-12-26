@@ -79,6 +79,7 @@ SYMS = ["QZSA", "QZSB", "QZSC"]
 @pytest.fixture(autouse=True)
 def _fresh(monkeypatch, tmp_path):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr("api.index_bars._refresh", lambda sym, tf: [])        # never a vendor from a test
     S.reset_for_tests()
     monkeypatch.setattr(S, "_universe", lambda: list(SYMS))
     monkeypatch.setattr(S, "_market", lambda wait_s: _market())
@@ -405,6 +406,30 @@ def test_the_worker_waits_for_index_declines_that_reach_the_session(monkeypatch)
     assert W._index_ready(sleep=lambda s: None) and answers == []
     monkeypatch.setattr(S, "_market", lambda wait_s: old)
     assert W._index_ready(wait_s=0.0, sleep=lambda s: None) is False
+
+
+@pytest.mark.parametrize("held_to, asked", [("2031-05-02", 1), (None, 1), (KEY, 0)])
+def test_the_worker_reads_the_index_closes_again_before_it_asks_for_the_declines(monkeypatch, held_to, asked):
+    """2026-12-26: the worker's S&P 500 copy was a month old, so the study held no market phase after 11-27."""
+    from datetime import datetime, timezone
+    from api import index_bars
+    from api.services import setup_history_worker as W
+    bar = held_to and [{"t": int(datetime.fromisoformat(held_to).replace(tzinfo=timezone.utc).timestamp()), "c": 1.0}]
+    did = []
+    monkeypatch.setattr(S, "evening_key", lambda now: KEY)
+    monkeypatch.setattr(index_bars, "held_index_bars", lambda sym, tf, bars: bar)
+    monkeypatch.setattr(index_bars, "_refresh", lambda sym, tf: did.append((sym, tf)) or [])
+    monkeypatch.setattr(S, "_market", lambda wait_s: did.append("declines") or _market())
+    assert W._index_ready(sleep=lambda s: None)
+    assert did == [("SPX", "D")] * asked + ["declines"]
+
+
+def test_a_vendor_that_does_not_answer_leaves_the_held_closes(monkeypatch):
+    from api import index_bars
+    from api.services import setup_history_worker as W
+    monkeypatch.setattr(index_bars, "held_index_bars", lambda *a, **k: None)
+    monkeypatch.setattr(index_bars, "_refresh", lambda *a: (_ for _ in ()).throw(RuntimeError("down")))
+    assert W._index_ready(sleep=lambda s: None)
 
 
 # ── one stock ──────────────────────────────────────────────────────────────────────────────────

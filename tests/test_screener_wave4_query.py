@@ -80,6 +80,18 @@ def test_never_swept_hash_is_INERT_and_disclosed_not_a_silent_universe(env):
     assert joins[H2] == {"def_hash": H2, "as_of": None, "applied": False}
 
 
+def test_a_rule_in_the_members_own_words_finds_nothing_until_it_is_checked(env):
+    """It is run when its list is opened (own_run.py). Until then the list is empty, never every stock."""
+    _, scan_store, query = env
+    f = {"key": "scan", "op": "in", "value": H2, "label": "Quiet", "own": [{"handle": H2, "name": "Quiet", "rule": "close > 1", "lines": []}]}
+    for spec in ({"filters": [f]}, {"filters": [], "only": [f]}):
+        out = query.run_scan(spec)
+        assert out["rows"] == [] and out["total"] == 0
+        assert {"def_hash": H2, "as_of": None, "applied": False} in out["scan_joins"]
+    _sweep(scan_store, H2, 20260820, ["AMD"])
+    assert [r["ticker"] for r in query.run_scan({"filters": [f]})["rows"]] == ["AMD"]
+
+
 def test_empty_or_malformed_value_REFUSES_never_the_silent_noop(env):
     _, _, query = env
     for bad in (None, "", [], [""], [None], 7, [7]):

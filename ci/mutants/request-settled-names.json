@@ -321,8 +321,8 @@
    "id": "LA36",
    "mutant": "a request with gaps is computed as one without",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "if (t.type === 'sym' || t.runOnly === true) return true",
-   "to": "if (t.type === 'sym') return true",
+   "from": "if (t.type === 'sym' || t.type === 'ltf' || t.runOnly === true) return true",
+   "to": "if (t.type === 'sym' || t.type === 'ltf') return true",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestPeriodCaptures.test.js",
    "expectRed": "hist-check-74"
   },

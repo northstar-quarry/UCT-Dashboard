@@ -1,0 +1,22 @@
+//@version=6
+indicator("Hist Check 676", overlay=false)
+never = ta.barssince(volume > 1e15)
+b = ta.barssince(bar_index == 10)
+plot(ta.barssince(volume > 1e15) > 3 ? 1 : 0, "p1")
+plot(3 < never ? 1 : 0, "p2")
+plot(never >= 2 ? 1 : 0, "p3")
+plot(never < 3 ? 1 : 0, "p4")
+plot(b > 5 ? 1 : 0, "p5")
+plot(b >= 5 ? 1 : 0, "p6")
+plot(nz(b, 1000) > 5 ? 1 : 0, "p7")
+plot(nz(ta.barssince(bar_index == 10), 0) >= 5 ? 1 : 0, "p8")
+plot(not (never > 3) ? 1 : 0, "p9")
+var pos = 0
+if bar_index == 30
+    pos := 1
+hit = pos == 1 and pos[1] == 0
+plot(ta.barssince(hit) > 5 ? 1 : 0, "p10")
+v = close
+if 5 < never
+    v := never
+plot(v, "p11")

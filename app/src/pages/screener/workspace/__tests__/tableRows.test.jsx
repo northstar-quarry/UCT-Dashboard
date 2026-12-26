@@ -59,6 +59,16 @@ describe('a table', () => {
     expect(screen.getByRole('grid', { name: 'Screen results' })).toContainElement(row)
     expect(row).toHaveAttribute('aria-selected', 'true')
   })
+  test('a row shows the color the member gave the stock, and has the stock\'s menu', async () => {
+    const plain = globalThis.fetch
+    globalThis.fetch = vi.fn((u, o) => (String(u) === '/api/ticker-tags' ? Promise.resolve({ ok: true, json: async () => ({ AMD: 'teal' }) }) : plain(u, o)))
+    await open({ ...kept(ONE), cols: ['price'] })
+    const amd = screen.getByTestId('focus-row-AMD')
+    expect(await within(amd).findByRole('img', { name: /^Tagged/ })).toBeInTheDocument()
+    expect(within(screen.getByTestId('focus-row-NVDA')).queryByRole('img', { name: /^Tagged/ })).toBeNull()
+    fireEvent.contextMenu(within(amd).getByText('AMD'))
+    expect(await screen.findByRole('button', { name: /about AMD/ })).toBeInTheDocument()
+  })
   test('a header sorts, and says so; again reverses it', async () => {
     await open({ ...kept(ONE), cols: ['price', 'rs_rank'] })
     fireEvent.click(head('Price').querySelector('button'))

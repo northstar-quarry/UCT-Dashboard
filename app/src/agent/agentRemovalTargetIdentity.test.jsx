@@ -158,8 +158,14 @@ describe('REMOVAL TARGET · two independent SPY charts', () => {
 // ── KEPT BEHAVIOUR: words naming no chart, the bare ticker, the removal gate, the additive rule ──
 describe('REMOVAL TARGET · existing protections unchanged', () => {
   const B = () => boardOf(['SPY', 'QQQ', 'IWM'])
-  it.each(['close a chart', 'remove one of the charts', 'get rid of a chart please'])('"%s" names no chart → as before (applies)', (words) => {
-    for (const j of [0, 1, 2]) expect(rail(B(), `c${j + 1}`, words)).toBeNull()
+  // (W1, C1 probe 2026-12-05) CHANGED: words naming no chart on 2+ chart objects used to apply whichever chart the plan named — a
+  // wrong-chart close. Now asked, nothing closed (agentWrongChartSetAside.test.jsx holds the panel-level class)
+  it.each(['close a chart', 'remove one of the charts', 'get rid of a chart please'])('"%s" names no chart → asked (W1), whichever chart the plan names', (words) => {
+    for (const j of [0, 1, 2]) expect(rail(B(), `c${j + 1}`, words)).toMatch(/^Which chart should I close\? Your words don’t say which one/)
+  })
+  it('W1 pass-through (golden plan): "close a chart" on a ONE-chart board still applies; "close the charts" (the set) too', () => {
+    expect(rail(boardOf(['SPY']), 'c1', 'close a chart')).toBeNull()
+    for (const j of [0, 1, 2]) expect(rail(B(), `c${j + 1}`, 'close the charts')).toBeNull()
   })
   it('the bare ticker ("remove SPY") is still asked to say "chart"', () => {
     expect(rail(B(), 'c1', 'remove SPY')).toMatch(/alone doesn’t say to close a chart/)

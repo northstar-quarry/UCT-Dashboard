@@ -1,0 +1,35 @@
+//@version=6
+indicator("Hist Check 644")
+// periods and sessions worked out inside a request
+sec() => timeframe.in_seconds()
+a = request.security(syminfo.tickerid, "W", sec() / 86400)
+plot(a, "a1")
+b = request.security_lower_tf(syminfo.tickerid, "60", timeframe.isintraday and session.ismarket ? hour * 100 + minute : -1)
+plot(b.first(), "b1")
+plot(b.last(), "b2")
+c = request.security_lower_tf(syminfo.tickerid, "60", session.isfirstbar ? 1 : session.islastbar ? 2 : 0)
+plot(c.first(), "c1")
+plot(c.last(), "c2")
+plot(c.sum(), "c3")
+d = request.security_lower_tf(syminfo.tickerid, "60", syminfo.session == session.regular ? 1 : 0)
+plot(d.sum(), "d1")
+s = request.security_lower_tf(syminfo.tickerid, "60", ta.sar(0.02, 0.02, 0.2))
+plot(s.last(), "s1")
+s2 = request.security(syminfo.tickerid, "W", close > open ? ta.sar(0.02, 0.02, 0.2) : na)
+plot(s2, "s2")
+p = request.security(syminfo.tickerid, "W", ta.pvt)
+plot(p, "p1")
+o = request.security(syminfo.tickerid, "W", ta.tsi(close, 5, 8))
+plot(o, "o1")
+run() =>
+    var float x = 0.0
+    x := x * 0.9 + close
+    [ta.tsi(x, 5, 8), ta.sar(0.02, 0.02, 0.2) + x, ta.pvt + x, ta.mfi(x, 5), ta.cmo(x, 5)]
+[q, r, t, u, v] = request.security(syminfo.tickerid, "W", run())
+plot(q, "q1")
+plot(r, "q2")
+plot(t, "q3")
+plot(u, "q4")
+plot(v, "q5")
+i = request.security_lower_tf(syminfo.tickerid, "60", (last_bar_index - bar_index) < 5 ? 1 : 0)
+plot(i.sum(), "i1")

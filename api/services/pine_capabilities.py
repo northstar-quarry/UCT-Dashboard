@@ -78,7 +78,7 @@ _COND_TA_BARE = ("sma|ema|rma|wma|vwma|swma|hma|alma|linreg|rsi|atr|tr|stdev|dev
                  "cross|valuewhen|barssince|pivothigh|pivotlow|rising|falling|correlation|percentrank|"
                  "percentile_linear_interpolation|percentile_nearest_rank|median|mode|range|stoch|cci|"
                  "mfi|cmo|tsi|bb|bbw|kc|kcw|macd|dmi|sar|supertrend|vwap|wpr|cog")
-_COND_TA_CALL_RX = re.compile(r"(?<![\w.])(?:ta\.\w+|(?:%s))\s*\(" % _COND_TA_BARE)
+_COND_TA_CALL_RX = re.compile(r"(?<![\w.])(?:ta\.\w+|math\.sum|(?:%s))\s*\(" % _COND_TA_BARE)
 #: A block header, matched at the START of one logical line (indentation removed).
 _COND_TA_HEADER_RX = re.compile(r"(?:[\w\[\], ]+=[ \t]*)?(?:if|for|while|switch)\b|else\b"
                                 r"|(?:export\s+)?(?:method\s+)?\w+\s*\([^()]*\)\s*=>")
@@ -546,7 +546,7 @@ def capabilities_of(source):
 # changed regex can never be served from sets an older detector computed.
 #: how `strip_code` reads a text; code, not a pattern, so it is named here for the fingerprint to see it change
 STRIP_RULE = "quotes and triple quotes, both over lines"
-DETECTOR_VERSION = 8
+DETECTOR_VERSION = 9
 DETECTOR_FINGERPRINTS = {1: "797670b04011de780dc26555ee667c87098abb697632e422988b96b5681a5bbf",
                          # U15: one `library:Author/Library/N` capability per imported version
                          2: "339c2da47bb157266da82837801cc1695ae7a00bcd38ad692d53aefa694039cf",
@@ -566,7 +566,9 @@ DETECTOR_FINGERPRINTS = {1: "797670b04011de780dc26555ee667c87098abb697632e422988
                          # engine 149: a text in one quote runs over a line break too, as the engine reads it
                          # (engine 150: still 8, by another fingerprint: the repaint rules name `timenow`'s clock leaf `nowtime`, which
                          # declares the reach `lastbartime` does, so every answer is the one it was)
-                         8: "dc51bdaed67aeeae555926f7cc7e51eae3d806c1f36d92bfbcb2e69defd000de"}
+                         8: "dc51bdaed67aeeae555926f7cc7e51eae3d806c1f36d92bfbcb2e69defd000de",
+                         # engine 155: `math.sum` in an arm or a block keeps its own history, as `ta.sma` does
+                         9: "c66b498477666ebc0060fe2a315c69adfd1300c6dbbde5b10cc8ba5784e836d1"}
 
 
 def reads_breadth(strings) -> bool:

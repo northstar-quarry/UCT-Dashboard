@@ -126,6 +126,12 @@ export class NoRoomError extends IngestError {
 class BadPackError extends IngestError {
   constructor(message) { super(message); this.badPack = true }
 }
+/** No response, or no next chunk, for DOWNLOAD_STALL_MS: the request was aborted, its bytes kept (DOWNLOAD_STALL_MS). */
+export class StallError extends IngestError {
+  constructor(message) { super(message); this.name = 'StallError'; this.stalled = true }
+}
+/** What `_orStall` answers when the watchdog fired first. */
+const STALLED = Symbol('stalled')
 
 /** M5: free quota a pack download must leave untouched (see the header). 256 MiB: the seed is ~80 MB and replacing a
  *  timeframe briefly holds two generations, so a browser needs ~340 MB free to take a first seed; the bars pack's
@@ -162,6 +168,20 @@ export function diskFloorOf(total, ext = false) {
  *  this long per pause, then at least one chunk before the next one (it always finishes). */
 export const DOWNLOAD_PAUSE_MAX_MS = 10_000
 export const DOWNLOAD_PAUSE_STEP_MS = 100
+/**
+ * ⭐ (2026-12-26) THE NO-PROGRESS WATCHDOG. A download whose response or next chunk does not arrive for this long, while
+ * the engine is WAITING for it (never during a busy pause above: the body is then not being read on purpose), is a stall:
+ * its request is aborted, what arrived stays on disk (.prog, as for a network cut) and the same ingest asks again from
+ * there, at most DOWNLOAD_RETRIES times. Before it, a body that stopped arriving without an error held `reader.read()`
+ * forever, so that ingest never ended, and the leader runs ONE ingest at a time: every later pack (and the next build)
+ * waited for a page reload (rig c-d5t: a pack of a timeframe on screen missing 5 to 15 minutes; 1 browser of 56 never got D).
+ * 45 s: far past any healthy gap between chunks of a `priority: 'low'` download, short enough that a stalled first seed
+ * is asked again within a minute.
+ */
+export const DOWNLOAD_STALL_MS = 45_000
+/** ...and how many times one ingest of a pack asks again after a stall, a body that ended short, or a resumed file whose
+ *  sha256 failed (then from byte 0), before the failure stands. */
+export const DOWNLOAD_RETRIES = 2
 /** M7: wait after the 1st and the 2nd failure of a pack (same build + sha256); the 3rd is the last try for that build. */
 export const BAD_PACK_RETRY_MS = Object.freeze([3_600_000, 6 * 3_600_000])
 export const BAD_PACK_MAX_TRIES = 3
@@ -362,8 +382,44 @@ function _absentOf(m) {
 export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEvent = null, flushEvery = 8 << 20, now = () => Date.now(), deltaSliceMs = DELTA_SLICE_MS,
   // `spare`: async () => bytes: gives up what the store keeps beside its packs (today's frames: workerCore), the first to go
   estimate = _estimate, headroomBytes = HEADROOM_MARGIN_BYTES, codeId = '', spare = null,
-  busy = null, pauseMaxMs = DOWNLOAD_PAUSE_MAX_MS, pauseStepMs = DOWNLOAD_PAUSE_STEP_MS, pauseWait = (ms) => _sleep(ms) } = {}) {
+  busy = null, pauseMaxMs = DOWNLOAD_PAUSE_MAX_MS, pauseStepMs = DOWNLOAD_PAUSE_STEP_MS, pauseWait = (ms) => _sleep(ms),
+  // the no-progress watchdog (DOWNLOAD_STALL_MS; 0: none) and its timer
+  stallMs = DOWNLOAD_STALL_MS, stallTimer = (fn, ms) => setTimeout(fn, ms), stallClear = (t) => clearTimeout(t) } = {}) {
   if (!io) throw new Error('device engine: no io')
+  /** Diagnostics: how many downloads the watchdog ended (DOWNLOAD_STALL_MS), and the last ({at, slot, have}). */
+  let stalls = 0
+  let lastStall = null
+  /** Diagnostics: how many times an ingest asked again within itself (_writeAny, DOWNLOAD_RETRIES). */
+  let retries = 0
+  /** `p`, or STALLED when it has not settled within stallMs (then `onStall` runs: abort the request). A rejection of `p`
+   *  after that is swallowed (the request it belongs to is gone). Only ever awaited while the engine WAITS for the network
+   *  (a response, a chunk), never across a busy pause. */
+  async function _orStall(p, onStall) {
+    if (!(stallMs > 0)) return p
+    Promise.resolve(p).catch(() => {})
+    let t = null
+    const r = await Promise.race([p, new Promise((resolve) => { t = stallTimer(() => resolve(STALLED), stallMs) })])
+      .finally(() => { try { stallClear(t) } catch { /* gone */ } })
+    if (r === STALLED) { try { onStall?.() } catch { /* the stall stands */ } }
+    return r
+  }
+  /** An AbortController that also aborts when `outer` does (the caller's signal), and its unlink. */
+  function _linked(outer) {
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null
+    if (!ctl || !outer) return { ctl, signal: ctl?.signal ?? outer ?? null, unlink: () => {} }
+    const on = () => { try { ctl.abort() } catch { /* done */ } }
+    if (outer.aborted) on()
+    else outer.addEventListener?.('abort', on, { once: true })
+    return { ctl, signal: ctl.signal, unlink: () => { try { outer.removeEventListener?.('abort', on) } catch { /* gone */ } } }
+  }
+  /** A stall of `slot`'s download (at `have` bytes): counted, the request aborted, its reader cancelled. */
+  function _stalled(slot, have, ctl, reader, what) {
+    stalls++
+    lastStall = { at: now(), slot: String(slot), have, what }
+    try { ctl?.abort() } catch { /* gone */ }
+    try { reader?.cancel?.().catch?.(() => {}) } catch { /* gone */ }
+    return new StallError(`${what}: ${slot} sent nothing for ${stallMs} ms (at ${have} bytes)`)
+  }
   /** M5 / M7 records (INGEST_STATE_FILE), read at open(). */
   let state = _emptyState()
   /** M5b: the PC's real free disk where the host can tell (setDisk: {free, total, at}), less what downloads since then
@@ -1043,6 +1099,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       }
     },
 
+    /** Diagnostics (workerCore `info`.downloads): the no-progress watchdog's stalls (DOWNLOAD_STALL_MS) and the ingests'
+     *  own retries (DOWNLOAD_RETRIES). */
+    downloads() { return { stalls, retries, lastStall: lastStall ? { ...lastStall } : null, stallMs } },
+
     /** Attach (or detach, null) today's overlay (live.js), read by every read() after this. */
     attachLive(o) { overlay = o || null },
     /** The name a held file uses for `sym` ('BRK-B' or 'BRK.B' spelling), or null when none holds it. */
@@ -1604,41 +1664,58 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     // (2026-12-23) a CHAIN step (_ingestOnce) is taken by its delta or not at all: never its full pack
     if (opts.deltaOnly) return { tf, status: 'not-taken', delta: why ?? 'no-delta' }
     let r
-    try { r = await _ingest(entry, opts) } catch (e) {
-      // a quota refusal anywhere in the download (its .prog / .ok files included) is "no room" too, never a loop
-      if (_isQuota(e)) return _noRoom(tf, 'write', { error: String(e?.message || e).slice(0, 200), bytes: entry.bytes })
-      throw e
+    // ⭐ (2026-12-26) ONE INGEST ASKS AGAIN (DOWNLOAD_RETRIES) after a stall (DOWNLOAD_STALL_MS), a body that ended short the
+    // first time, or a file put together across resumes that failed its sha256 (then from byte 0): each resumes from the
+    // bytes on disk, so a dead connection costs a member a minute, not the rest of the page load. Never after the
+    // caller's own abort (a D first seed yielding: workerCore asks again itself), nor after any other failure.
+    const tries = { short: 0 }
+    for (let k = 0; ; k++) {
+      try { r = await _ingest(entry, opts, tries); break } catch (e) {
+        // a quota refusal anywhere in the download (its .prog / .ok files included) is "no room" too, never a loop
+        if (_isQuota(e)) return _noRoom(tf, 'write', { error: String(e?.message || e).slice(0, 200), bytes: entry.bytes })
+        const again = e?.stalled === true || e?.short === true || e?.retryWhole === true
+        if (!again || k >= DOWNLOAD_RETRIES || opts.signal?.aborted) throw e
+        if (e.short === true) tries.short++
+        retries++
+      }
     }
     return why && r.status === 'ingested' ? { ...r, delta: why } : r
   }
 
   /** The delta file, whole, in memory: exactly `d.bytes`, sha256 `d.sha256`, or IngestError. */
-  async function _fetchDelta(tf, d, signal) {
-    const res = await fetchFn(d.url, { signal, credentials: 'same-origin', cache: 'no-store', priority: 'low' })   // L3
-    if (res.status !== 200) throw new IngestError(`delta: ${tf} answered ${res.status}`, res.status)
-    if (!res.body) throw new IngestError('delta: no body')
-    const buf = new Uint8Array(d.bytes)
-    const hasher = createSha256()
-    let have = 0
-    const reader = res.body.getReader()
-    let sliceT0 = _clock()   // the download hands the worker back too (see the full pack's loop)
+  async function _fetchDelta(tf, d, outer) {
+    // (the no-progress watchdog, DOWNLOAD_STALL_MS: a stalled delta throws, and the full pack is the fallback as on any doubt)
+    const { ctl, signal, unlink } = _linked(outer)
     try {
-      for (;;) {
-        const { value, done } = await reader.read()
-        if (done) break
-        if (signal?.aborted) throw new IngestError('delta: aborted')
-        if (have + value.length > d.bytes) throw new IngestError('delta: longer than the manifest says')
-        buf.set(value, have)
-        hasher.update(value)
-        have += value.length
-        if (_clock() - sliceT0 >= deltaSliceMs) { await _turn(); sliceT0 = _clock() }
+      const res = await _orStall(fetchFn(d.url, { signal, credentials: 'same-origin', cache: 'no-store', priority: 'low' }), () => {})   // L3
+      if (res === STALLED) throw _stalled(tf, 0, ctl, null, 'delta')
+      if (res.status !== 200) throw new IngestError(`delta: ${tf} answered ${res.status}`, res.status)
+      if (!res.body) throw new IngestError('delta: no body')
+      const buf = new Uint8Array(d.bytes)
+      const hasher = createSha256()
+      let have = 0
+      const reader = res.body.getReader()
+      let sliceT0 = _clock()   // the download hands the worker back too (see the full pack's loop)
+      try {
+        for (;;) {
+          const got = await _orStall(reader.read())
+          if (got === STALLED) throw _stalled(tf, have, ctl, reader, 'delta')
+          const { value, done } = got
+          if (done) break
+          if (signal?.aborted) throw new IngestError('delta: aborted')
+          if (have + value.length > d.bytes) throw new IngestError('delta: longer than the manifest says')
+          buf.set(value, have)
+          hasher.update(value)
+          have += value.length
+          if (_clock() - sliceT0 >= deltaSliceMs) { await _turn(); sliceT0 = _clock() }
+        }
+      } finally {
+        try { reader.releaseLock() } catch { /* done */ }
       }
-    } finally {
-      try { reader.releaseLock() } catch { /* done */ }
-    }
-    if (have !== d.bytes) throw new IngestError(`delta: ${tf} is ${have} bytes, the manifest says ${d.bytes}`)
-    if (hasher.hex() !== d.sha256) throw new IngestError(`delta: ${tf} sha256 mismatch`)
-    return buf
+      if (have !== d.bytes) throw new IngestError(`delta: ${tf} is ${have} bytes, the manifest says ${d.bytes}`)
+      if (hasher.hex() !== d.sha256) throw new IngestError(`delta: ${tf} sha256 mismatch`)
+      return buf
+    } finally { unlink() }
   }
 
   /**
@@ -1759,7 +1836,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     return { tf, status: 'ingested', build: entry.build, count: want.count, via: 'delta', bytes: d.bytes }
   }
 
-  async function _ingest(entry, { signal = null, onProgress = null } = {}) {
+  /** `tries`: what earlier attempts of THIS ingest saw (_writeAny's retries): {short} bodies that ended short. */
+  async function _ingest(entry, { signal: outer = null, onProgress = null } = {}, tries = { short: 0 }) {
     const tf = _checkEntry(entry)
     await api.open()
     const cur = live.get(tf)
@@ -1783,6 +1861,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     }
 
     let h = await _open(packName(tf, gen), { create: true })
+    // (the watchdog's own abort, linked to the caller's signal: DOWNLOAD_STALL_MS)
+    const { ctl, signal, unlink } = _linked(outer)
+    let resumedFrom = 0
     try {
       let have = h.size()
       let hasher = createSha256()
@@ -1801,13 +1882,17 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
           if (_clock() - t0 >= deltaSliceMs) { await _turn(); t0 = _clock() }
         }
       }
+      resumedFrom = have
       if (have < entry.bytes) {
         const gz = entry.encoding === 'gzip'
         // a gzip FILE cannot resume mid-stream (the inflater's state is gone): start it over
-        if (gz && have > 0) { h.truncate(0); have = 0; hasher = createSha256() }
+        if (gz && have > 0) { h.truncate(0); have = 0; hasher = createSha256(); resumedFrom = 0 }
         const headers = have > 0 ? { Range: `bytes=${have}-` } : {}
-        const res = await fetchFn(entry.url, { headers, signal, credentials: 'same-origin', cache: 'no-store', priority: 'low' })   // L3
-        if (have > 0 && res.status === 200) { h.truncate(0); have = 0; hasher = createSha256() }   // range ignored
+        const res = await _orStall(fetchFn(entry.url, { headers, signal, credentials: 'same-origin', cache: 'no-store', priority: 'low' }))   // L3
+        if (res === STALLED) throw _stalled(tf, have, ctl, null, 'ingest')
+        // a resume past the object's end: the object at the edge is SHORTER than the manifest says (M7)
+        if (have > 0 && res.status === 416) throw new BadPackError(`ingest: ${tf} has no bytes from ${have}, the manifest says ${entry.bytes}`)
+        if (have > 0 && res.status === 200) { h.truncate(0); have = 0; hasher = createSha256(); resumedFrom = 0 }   // range ignored
         else if (have > 0 && res.status === 206) {
           const m = /bytes\s+(\d+)-/i.exec(res.headers?.get?.('content-range') || '')
           if (!m || Number(m[1]) !== have) throw new IngestError('ingest: resume answered another range')
@@ -1830,7 +1915,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
             // stream requests have the connection. At most pauseMaxMs a pause, then one chunk: it always finishes, and
             // what arrived stays on disk for the resume (.prog).
             if (busy) for (let k = 0; k * pauseStepMs < pauseMaxMs && _isBusy(); k++) await pauseWait(pauseStepMs)
-            const { value, done } = await reader.read()
+            // ⭐ (2026-12-26) ...and only the wait for a chunk is watched (DOWNLOAD_STALL_MS), never the pause above
+            const got = await _orStall(reader.read())
+            if (got === STALLED) throw _stalled(tf, have, ctl, reader, 'ingest')
+            const { value, done } = got
             if (done) break
             if (signal?.aborted) throw new IngestError('ingest: aborted')
             if (have + value.length > entry.bytes) throw new BadPackError('ingest: longer than the manifest says')
@@ -1848,12 +1936,22 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
           try { reader.releaseLock() } catch { /* done */ }
         }
         if (writeErr) throw writeErr
-        // the body ENDED (no network error) short of the manifest's size: the object at the edge is not the manifest's
-        if (have !== entry.bytes) throw new BadPackError(`ingest: ${tf} is ${have} bytes, the manifest says ${entry.bytes}`)
+        // the body ENDED (no network error) short of the manifest's size. ⭐ (2026-12-26) The FIRST time in an ingest it is
+        // read as a cut (an edge or proxy that closed the response early ends it cleanly too): its bytes stay and the ingest
+        // asks for the rest (_writeAny). Again in the same ingest, or a resume the edge answers 416 (above): the object at
+        // the edge is not the manifest's (M7, discarded whole and recorded).
+        if (have !== entry.bytes) {
+          if (!(tries.short > 0)) throw Object.assign(new IngestError(`ingest: ${tf} ended at ${have} bytes, the manifest says ${entry.bytes}`), { short: true })
+          throw new BadPackError(`ingest: ${tf} is ${have} bytes, the manifest says ${entry.bytes}`)
+        }
       }
       if (have !== entry.bytes) throw new IngestError(`ingest: ${tf} is ${have} bytes, the manifest says ${entry.bytes}`)
-      // never resumed: the bytes on disk are wrong somewhere (discarded whole and recorded below)
-      if (hasher.hex() !== entry.sha256) throw new BadPackError(`ingest: ${tf} sha256 mismatch`)
+      // never resumed: the bytes on disk are wrong somewhere (discarded whole and recorded below).
+      // ⭐ (2026-12-26) A file put together across RESUMES (a reload, a stall, a yield) that fails is discarded whole but
+      // NOT recorded: the ingest takes it once more from byte 0 (_writeAny), and only a failure of a file downloaded in
+      // one go counts against the build (M7). The watchdog makes resumes common, and a range the edge answered from
+      // another copy of the object would otherwise cost a member an hour of that pack.
+      if (hasher.hex() !== entry.sha256) throw Object.assign(new BadPackError(`ingest: ${tf} sha256 mismatch`), resumedFrom > 0 ? { retryWhole: true } : {})
       // A whole, verified file that is still not USABLE is discarded whole too (never resumed): its
       // trailer must parse for this tf, it must be the build the manifest named (a stale edge copy, a
       // mixed-up URL), and ONE record must decode (a store that answers null for every symbol is never
@@ -1883,11 +1981,12 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       if (e?.badPack === true || _writeFailed(e) || _isQuota(e)) {
         if (h) { try { h.close() } catch { /* gone */ } h = null }
         await _removeGen(tf, gen)
-        if (e?.badPack === true) await _noteBad(tf, entry, e)
+        if (e?.badPack === true && e.retryWhole !== true) await _noteBad(tf, entry, e)
         else if (e instanceof NoRoomError || _isQuota(e)) return _noRoom(tf, 'write', { error: String(e?.message || e).slice(0, 200), bytes: entry.bytes })
       }
       throw e
     } finally {
+      unlink()
       if (h) h.close()
     }
   }

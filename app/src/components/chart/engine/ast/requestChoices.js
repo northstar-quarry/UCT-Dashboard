@@ -175,6 +175,47 @@ export function makeRequestChoices({ stmts, parse, fieldsOf, settled = () => nul
   }
   const readAll = (toksList, f) => union(toksList.map((toks) => { const n = read(toks); return n ? f(n) : null }))
 
+  /** a test the settings and the chart fix before the first bar, as true / false, else null. ⛔ Asked of the script's top level, so not of a
+   *  test that reads a name of a function or a block. */
+  const fixed = (test) => {
+    let ours = true
+    // (a name is read as the line that declares it: the function that asks may stand above that line)
+    const look = (n, d) => {
+      if (!n || typeof n !== 'object' || !ours) return n
+      if (d > 40) { ours = false; return n }
+      if (Array.isArray(n)) return n.map((x) => look(x, d + 1))
+      if (n.type === 'name' && !String(n.name).includes('.')) {
+        const m = at(n) === null ? null : meaningOf(String(n.name), at(n))
+        if (!m) return n
+        if (m.kind !== 'value' || m.within) { ours = false; return n }
+        const value = m.list[m.k].sub && m.list[m.k].sub.length || writtenAgain(String(n.name)) ? null : read(m.toks)
+        return value ? look(value, d + 1) : n
+      }
+      return Object.fromEntries(Object.entries(n).map(([k, v]) => [k, k === 'tok' || k === 'endTok' ? v : look(v, d + 1)]))
+    }
+    const whole = look(test, 0)
+    return ours && test ? settled(whole) : null
+  }
+  /** does any line write this name again (`x := …`, `x += …`)? */
+  const writtenAgain = (name) => {
+    let is = false
+    everyLine((st) => (st.header || []).forEach((t, i, h) => {
+      if (word(t, name) && h[i + 1] && h[i + 1].kind === 'punct' && /^([-+*/%]|:)=$/.test(h[i + 1].value)) is = true
+    }))
+    return is
+  }
+  /** The arms a block can take, in order: one whose test is fixed false is never taken, and none after one that is fixed true. ⭐ ENGINE 155:
+   *  TradingView's own Volume Delta picks its period by `useTicks => "1T"`, off, among periods of minutes. */
+  const armsTaken = (arms) => {
+    const out = []
+    for (const [toks, values] of arms) {
+      const t = toks && toks.length ? fixed(read(toks)) : null
+      if (t === false) continue
+      out.push(values())
+      if (t === true || !toks) break
+    }
+    return out.length ? union(out) : null
+  }
   /** the values a block hands back (`x = if …`, `x = switch …`, a function's last line) */
   const blockValues = (list, k, toks, f) => {
     const last = (sub) => {
@@ -187,17 +228,22 @@ export function makeRequestChoices({ stmts, parse, fieldsOf, settled = () => nul
     }
     const st = list[k]
     if (word(toks[0], 'if')) {
-      const arms = [last(st.sub)]
-      for (let j = k + 1; j < list.length && word((list[j].header || [])[0], 'else'); j += 1) arms.push(last(list[j].sub))
-      return union(arms)
+      const arms = [[toks.slice(1), () => last(st.sub)]]
+      for (let j = k + 1; j < list.length && word((list[j].header || [])[0], 'else'); j += 1) {
+        arms.push([word(list[j].header[1], 'if') ? list[j].header.slice(2) : null, () => last(list[j].sub)])
+      }
+      return armsTaken(arms)
     }
     if (word(toks[0], 'switch')) {
-      return union((st.sub || []).map((arm) => {
+      const values = (arm) => {
         const h = arm.header || []
         const arrow = topOf(h, (t) => punct(t, '=>'))
         if (arrow < 0) return null
         return arrow + 1 < h.length ? readAll([h.slice(arrow + 1)], f) : last(arm.sub)
-      }))
+      }
+      if (toks.length > 1) return union((st.sub || []).map(values))   // (`switch x`: its arms are values of `x`)
+      return armsTaken((st.sub || []).map((arm) => [(arm.header || []).slice(0, Math.max(0, topOf(arm.header || [], (t) => punct(t, '=>')))), () => values(arm)])
+        .map(([test, get]) => [test.length ? test : null, get]))
     }
     if (st.sub && st.sub.length) return null
     return readAll([toks], f)
@@ -255,7 +301,7 @@ export function makeRequestChoices({ stmts, parse, fieldsOf, settled = () => nul
 
   /** the arm a setting picks, or both */
   const taken = (node, f) => {
-    const t = settled(node.test)
+    const t = fixed(node.test)
     return t === null ? union([f(node.yes), f(node.no)]) : f(t ? node.yes : node.no)
   }
   const asText = (n) => (n.type === 'string' ? n.value : textOf(n))

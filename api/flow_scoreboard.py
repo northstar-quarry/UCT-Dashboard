@@ -8,8 +8,9 @@ GET /api/flow-scoreboard  (also /api/flow-scoreboard/)
       api.top_flow_tracker's active + archived picks.
 
 Where the numbers come from (two sources, both named on the page):
-  * The picks and their entry prices come from UCT's options flow tape (saved by
-    the Options Flow page through POST /api/top-flow/save).
+  * The picks and their entry prices come from UCT's options flow tape: the day's
+    Top 10 Flow Picks, saved after each close (`top_flow_tracker.save_top_ten`),
+    and the watchlist an admin pushes to Discord (POST /api/top-flow/save).
   * Every gain, win rate and OI confirmation is computed from the daily option
     price and open interest recorded each weekday after the close by
     api.top_flow_tracker.snapshot_prices: from Massive
@@ -66,11 +67,12 @@ MIN_HISTORY_SNAPSHOTS = 2         # fewer than this = "too new"
 CACHE_TTL_SECONDS = 300           # 5 min
 
 METHODOLOGY = (
-    "Every Top Flow pick is saved the day it is flagged on UCT's options flow tape "
+    "The day's Top 10 Flow Picks, flagged on UCT's options flow tape, are saved after each close "
     "and tracked until expiration with the option contract's price and open interest, "
     "recorded each weekday after the close from Massive. "
-    "Results recorded before November 2026 came from Schwab and stay as recorded. Entry = the contract's "
-    "price when the pick was flagged. All gains "
+    "Results recorded before November 2026 came from Schwab and stay as recorded; "
+    "picks up to August 5, 2026 were saved in other ways. Entry = the average price paid for the "
+    "contract in the flow that flagged it. All gains "
     "are contract-price gains (the option's price, not the underlying stock's move). "
     "Peak gain = the best daily closing price since the flag versus entry; current "
     "gain = the latest snapshot versus entry. A pick counts as OI-confirmed when its "
@@ -87,11 +89,12 @@ _GRADE_RE = re.compile(r"^(A\+|A|B|C|D)$")
 
 
 def clean_grade(raw) -> str:
-    """Normalize a stored grade ('A+ 🚀', 'A', 'b') to one of GRADE_ORDER, or ''."""
+    """Normalize a stored grade ('A+ 🚀', 'A', 'b') to one of GRADE_ORDER, or ''. The Top 10's 'B+' counts as a B."""
     if not raw or not isinstance(raw, str):
         return ""
     token = raw.strip().split()[0] if raw.strip() else ""
     token = re.sub(r"[^A-Za-z+]", "", token).upper()
+    token = "B" if token == "B+" else token
     return token if _GRADE_RE.match(token) else ""
 
 

@@ -1208,6 +1208,7 @@ def _migrate_support(conn, sleep=time.sleep, tries=None):
         ("support_tickets", "outcome_reason", "TEXT"),        # the line sent with planned / not_planned (first 300 characters)
         ("support_tickets", "seen_at", "TIMESTAMP"),          # first time a real admin opened it; written once
         ("support_tickets", "client_token", "TEXT"),          # the draft's idempotency token
+        ("support_tickets", "fix_confirmed_at", "TIMESTAMP"), # the member pressed "Yes, it's fixed" on a report closed as fixed
     ]
     for table, col, decl in adds:
         cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
@@ -1217,6 +1218,13 @@ def _migrate_support(conn, sleep=time.sleep, tries=None):
         "CREATE TABLE IF NOT EXISTS support_saved_replies ("
         " id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, created_by TEXT,"
         " created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"
+    )
+    # The one-line notice the owner posts for members (api/services/support_member_notice.py). One row at most,
+    # and nothing about a member in it: who posted it is in the activity log.
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS support_member_notice ("
+        " id INTEGER PRIMARY KEY CHECK (id = 1), text TEXT NOT NULL,"
+        " posted_at TIMESTAMP NOT NULL, expires_at TIMESTAMP NOT NULL)"
     )
     conn.commit()
     _migrate_support_reports(conn, sleep, tries)

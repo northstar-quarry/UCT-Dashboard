@@ -7,7 +7,7 @@ vi.mock('../../../components/community/ShareToFloor', () => ({ default: () => <b
 // The ⚙ appearance settings read prefs; stub the hook so it doesn't add a
 // /api/auth/preferences fetch that would shift the fetch-call assertions below.
 vi.mock('../../../hooks/usePreferences', () => ({ default: () => ({ prefs: {}, setPref: vi.fn() }), parsePref: (v, d) => d }))
-import AiSearchWidget from './AiSearchWidget'
+import AiSearchWidget, { AnswerBody } from './AiSearchWidget'
 
 // Plain JSON mock — has no .body stream, so run() falls back to the
 // single-shot endpoint (which this same mock also serves).
@@ -429,4 +429,10 @@ describe('AiSearchWidget', () => {
       expect(screen.getByText('and now?')).toBeTruthy()
     })
   })
+})
+
+it('a range of percents is not coloured as a loss; a real move still is', () => {
+  render(<AnswerBody text="It swings ±4-5.6% on reports, and fell -3.2% today." onTicker={() => {}} />)
+  expect(screen.getByText('-3.2%').style.color).toBe('var(--danger-ink)')
+  expect(screen.getByText('-5.6%').style.color).toBe('')
 })

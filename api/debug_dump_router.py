@@ -134,4 +134,8 @@ async def leader_latency(authorization: str = Header(default="")):
            "loop_lag_ms": round((time.perf_counter() - t0) * 1000.0, 2)}
     if out["role"] == "follower":
         out.update(await asyncio.to_thread(_leader_round_trip_ms))
+        # the follower's background refresh kicks to the leader (api/services/leader_refresh_kick.py): sent, dropped,
+        # and failures by kind (a 403 / 429 / timeout from the leader shows here)
+        from api.services import leader_refresh_kick
+        out["refresh_kicks"] = leader_refresh_kick.stats()
     return out

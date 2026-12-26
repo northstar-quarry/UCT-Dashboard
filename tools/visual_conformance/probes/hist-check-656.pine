@@ -1,0 +1,50 @@
+//@version=6
+indicator("Hist Check 656", overlay = true, max_lines_count = 10, max_labels_count = 10, max_boxes_count = 10, max_polylines_count = 10)
+var array<int> n1 = array.new<int>()
+var array<int> n2 = array.new<int>()
+var array<int> n3 = array.new<int>()
+var array<int> n4 = array.new<int>()
+var array<int> n5 = array.new<int>()
+var array<int> f1 = array.new<int>()
+var line held = na
+var array<label> all3 = array.new<label>()
+if bar_index < 60 and bar_index % 10 == 0
+    line.new(bar_index, low, bar_index + 1, high)
+if bar_index == 100 or bar_index == 160
+    for i = 0 to 39
+        l = line.new(bar_index - 40 + i, low, bar_index - 39 + i, high)
+        n1.push(line.all.size())
+        f1.push(line.all.first().get_x1())
+        if bar_index == 160 and i == 5
+            held := l
+if bar_index >= 101 and bar_index < 141
+    for i = 0 to 19
+        x = label.new(bar_index, high, str.tostring(i))
+        if bar_index < 103
+            n2.push(label.all.size())
+            all3.push(x)
+if bar_index == 200
+    for i = 0 to 39
+        b = box.new(bar_index - 40 + i, high, bar_index - 39 + i, low)
+        if i % 7 == 3
+            b.delete()
+        n3.push(box.all.size())
+if bar_index == 210
+    for i = 0 to 39
+        polyline.new(array.from(chart.point.from_index(bar_index - i, high), chart.point.from_index(bar_index - i - 3, low)))
+        n4.push(polyline.all.size())
+if bar_index == 220
+    for x in all3
+        n5.push(na(x) ? 0 : 1)
+g(array<int> a) => bar_index >= 300 and bar_index - 300 < a.size() ? a.get(bar_index - 300) : na
+plot(g(n1), "a1")
+plot(g(f1), "a2")
+plot(g(n2), "a3")
+plot(g(n3), "a4")
+plot(g(n4), "a5")
+plot(g(n5), "a6")
+plot(line.all.size(), "b1")
+plot(label.all.size(), "b2")
+plot(box.all.size(), "b3")
+plot(polyline.all.size(), "b4")
+plot(na(held) ? 0 : 1, "b5")

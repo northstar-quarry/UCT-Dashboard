@@ -1260,6 +1260,8 @@
   --widget-canvas: var(--pg-bg-elevated);
   --widget-divider: var(--pg-border);
   --widget-divider-strong: var(--pg-border-accent);
+  /* the ticker beside a company's name: a dark canvas's white was white on this white row */
+  --chart-title-ink: var(--pg-text-bright);
   --widget-text: var(--pg-text-muted);
   --widget-text-strong: var(--pg-text-bright);
   --widget-accent: var(--pg-ut-gold);

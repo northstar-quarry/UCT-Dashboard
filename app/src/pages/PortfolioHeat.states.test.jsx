@@ -16,6 +16,17 @@ describe('Portfolio Risk states', () => {
     expect(screen.queryByText(/Retrying/)).toBeNull()
     screen.getByRole('button', { name: 'Retry' }).click()
     expect(mutate).toHaveBeenCalled()
+    // a read that failed can be reported from the line itself (components/ReportThis.jsx)
+    expect(screen.getByRole('link', { name: 'Report this' })).toBeTruthy()
+    cleanup()
+  })
+
+  it('"needs a paid plan" is not a failure: no Retry and no report link', () => {
+    state = { data: undefined, error: Object.assign(new Error('x'), { status: 402 }) }
+    render(<PortfolioHeat />)
+    expect(screen.getByRole('status').textContent).toMatch(/part of a paid plan/)
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Report this' })).toBeNull()
     cleanup()
   })
 
@@ -26,6 +37,16 @@ describe('Portfolio Risk states', () => {
     expect(screen.getByRole('status').textContent).toMatch(/could not be computed: no account size on file/)
     screen.getByRole('button', { name: 'Retry' }).click()
     expect(mutate).toHaveBeenCalled()
+    // the reason is the member's to fix, so there is nothing to report
+    expect(screen.queryByRole('link', { name: 'Report this' })).toBeNull()
+    cleanup()
+  })
+
+  it('a computation that failed with no reason given can be reported', () => {
+    state = { data: { ok: false }, error: undefined }
+    render(<PortfolioHeat />)
+    expect(screen.getByRole('status').textContent).toMatch(/could not be computed right now/)
+    expect(screen.getByRole('link', { name: 'Report this' })).toBeTruthy()
     cleanup()
   })
 

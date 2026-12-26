@@ -134,6 +134,26 @@ def _probe_voice() -> Dict[str, Any]:
     return {"name": "Compass voice", "status": OPERATIONAL, "detail": None}
 
 
+def _notice() -> Optional[Dict[str, Any]]:
+    """The owner's one-line notice for members, while it stands (api/services/support_member_notice.py):
+    {"text", "posted_at"}, or None. A notice that cannot be read is no notice: the board still answers."""
+    try:
+        from api.services import support_member_notice
+        held = support_member_notice.get_notice()
+        return {"text": held["text"], "posted_at": held["posted_at"]} if held else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def forget_cached_status() -> None:
+    """The notice was posted or taken down: the next read is built fresh, not answered from the 30 s cache."""
+    try:
+        from api.services.cache import cache
+        cache.invalidate(_cache_key())
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _worst(states):
     if any(s == "outage" for s in states):
         return "outage"
@@ -172,6 +192,8 @@ def get_support_status():
         "label": label,
         "checked_at": _now(),
         "components": probes,
+        # what the owner posted for members, if anything ("Charts are slow right now. We are on it.")
+        "notice": _notice(),
     }
     try:
         cache.set(_cache_key(), body, ttl=30)

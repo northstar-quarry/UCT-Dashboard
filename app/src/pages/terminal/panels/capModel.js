@@ -72,6 +72,14 @@ export const GAP_WORDS = Object.freeze({
   HISTORICAL_SPLIT_EVIDENCE_UNRESOLVED: 'old split history that cannot be proven',
   TRADING_BREAK_RECOUNT_PENDING: 'a long trading break: waiting for a fresh share count',
   PRE_LISTING_EVIDENCE_ONLY: 'only share counts dated before trading began',
+  REGISTERED_ISSUANCE_EXCEEDS_SHARE_STATE: 'the company registered far more new shares than it had, so its count may be out of date',
+  SUCCESSOR_ISSUER_RELATIONSHIP_UNRESOLVED: 'trading from before this company existed in its present form, and the link is not proven',
+  PREDECESSOR_DIFFERENT_ECONOMIC_ENTITY: 'before a merger or spin-off, when it was a different company',
+  PRICE_BASIS_INCONSISTENT_WITH_CORPORATE_ACTION: 'the price and the share count moved the same way around a split, so one of them is off',
+  LEDGER_SPLIT_UNRESOLVED: 'a recorded split that the share counts neither confirm nor rule out',
+  FOREIGN_MULTI_CLASS_UNRESOLVED: 'a foreign company with several share classes, and how they add up is not settled',
+  BUG: 'held back after a check failed',
+  OTHER_EXPLAINED: 'held back for a reason noted in the build',
 })
 export const gapWords = (reason) => GAP_WORDS[reason] || `held back (${String(reason || 'no reason given')})`
 

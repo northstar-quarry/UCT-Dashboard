@@ -46,7 +46,7 @@ STEP = 1_000_000
 #: device holding the clamped history (only the candles formed since the chart opened) keeps it until this rises.
 EPOCH = 1_000_000
 #: source_digest() of the serve code EPOCH was set for
-SOURCE_SHA = "927f80ff9985acd4597d9ec18e2d222d047f1d7d8aea142d8e361e53515abfd3"
+SOURCE_SHA = "b32bc13e7cfd0db85c9d348cf5fd857db49b5b8bee9af732bfe03fe09d2bae16"
 #: environment variables the intraday serve transforms read -> their default. Off its default, the pair is not served.
 SERVE_FLAGS = {"BARS_OFFGRID_GUARD": "1"}
 

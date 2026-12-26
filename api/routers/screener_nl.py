@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from api.middleware.auth_middleware import get_current_user_with_plan, is_paid_user
+from api.services.entitlements import Limits, limits_dependency
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -117,6 +118,8 @@ class CreateIn(BaseModel):
     #: this page can make a whole board (a build from before that says nothing, and is never sent one)
     boards: bool = False
     board: PlannedBoard | None = None
+    #: this page can run a rule no field holds (`own_rules`) before it shows a list of it
+    own: bool = False
 
 
 def _boards_armed(user: dict = Depends(require_paid)) -> None:
@@ -130,8 +133,62 @@ def _boards_armed(user: dict = Depends(require_paid)) -> None:
 def create_from_words(body: CreateIn, user: dict = Depends(require_paid)):
     """One sentence -> a plan for the Screener's board (`nl_create`): a screen, columns, a widget, a whole board or a formula. It changes
     nothing; the page shows the plan and the member places it. Spends the same daily allowance as `/compile`."""
-    from api.services.screener import nl_create
+    from api.services.screener import nl_create, own_run
     return _metered(user["id"], lambda: nl_create.create(
         body.text, screen=body.screen.model_dump() if body.screen else None,
         widgets=[w.model_dump() for w in body.widgets], screens=body.screens, user_id=user["id"],
-        boards=body.boards, board=body.board.model_dump() if body.board else None))
+        boards=body.boards, board=body.board.model_dump() if body.board else None, own=body.own and own_run.enabled()))
+
+
+# ── rules of its own: words the page got from a plan, compiled again here, never a formula it sends ──
+
+class OwnRule(BaseModel):
+    rule: str = Field(max_length=600)
+    name: str = Field("", max_length=60)
+
+
+class OwnRulesIn(BaseModel):
+    rules: list[OwnRule] = Field(min_length=1, max_length=3)
+
+
+class WhyIn(OwnRulesIn):
+    symbol: str = Field(min_length=1, max_length=12)
+
+
+def _own_armed() -> None:
+    from api.services.screener import own_run
+    if not own_run.enabled():
+        raise HTTPException(status_code=404, detail="Not Found")
+
+
+def _compiled(body: OwnRulesIn) -> list[dict]:
+    from api.services.screener import own_rules
+    try:
+        return [own_rules.definition(r.rule, r.name) for r in body.rules]
+    except own_rules.RuleError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/api/screener/rules/run", dependencies=[Depends(_own_armed), Depends(_boards_armed)])
+def run_own_rules(body: OwnRulesIn, user: dict = Depends(require_paid)):
+    """Each rule, and how its run over every stock stands (`own_run`). The first question starts it; the page asks again until it is done."""
+    from api.services.screener import own_rules, own_run
+    return {"rules": [{**own_run.standing(user["id"], d), "lines": own_rules.say(d["compute"]["ast"])} for d in _compiled(body)]}
+
+
+@router.post("/api/screener/rules/why", dependencies=[Depends(_own_armed), Depends(_boards_armed)])
+def why_own_rules(body: WhyIn, user: dict = Depends(require_paid)):
+    """One stock against each rule: the lines it was read as, with the days each was true on."""
+    from api.services.screener import own_run
+    try:
+        with own_run.reading(user["id"]):
+            return {"rules": [own_run.why(body.symbol, d) for d in _compiled(body)]}
+    except own_run.RunRefused as e:
+        raise HTTPException(status_code=429, detail=str(e))
+
+
+@router.post("/api/screener/rules/keep", dependencies=[Depends(_own_armed), Depends(_boards_armed)])
+def keep_own_rules(body: OwnRulesIn, user: dict = Depends(require_paid), limits: Limits = Depends(limits_dependency)):
+    """The rules of a list the member placed, among their saved scans. One that cannot be saved says why; the list works without it."""
+    from api.services.screener import own_run
+    return {"rules": own_run.keep(user["id"], _compiled(body), limits=limits, role=user.get("role"))}

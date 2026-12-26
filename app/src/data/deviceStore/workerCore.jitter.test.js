@@ -61,7 +61,7 @@ describe('the download start is jittered (DOWNLOAD_JITTER_MS)', () => {
     await settle()
     expect(A.waits.map((w) => w.ms)).toEqual([Math.floor(0.37 * 600_000)])
     expect(edge.packs()).toBe(0)                                     // nothing downloads during the wait
-    expect((await A.ask({ op: 'info' })).jitter).toEqual({ waiting: true, lastMs: 222_000 })
+    expect((await A.ask({ op: 'info' })).jitter).toEqual({ waiting: true, lastMs: 222_000, until: clock.t + 222_000, kept: false })
     A.waits[0].resolve()
     await A.core.ingesting()
     expect(edge.packs()).toBe(1)
