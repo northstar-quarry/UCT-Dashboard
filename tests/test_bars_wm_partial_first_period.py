@@ -93,11 +93,12 @@ def test_the_stored_whole_month_survives_a_shallow_refetch(store, monkeypatch):
     assert after[20031001][1] == oct_[0]["o"], "the later, whole periods are the fetch's (they still replace)"
 
 
-def test_a_deep_fetch_whose_daily_starts_inside_its_first_month_does_not_replace_it(store, monkeypatch):
-    """A deep fetch whose join added nothing older (yfinance empty): its daily is Massive's alone, the same partial month."""
-    _deep(monkeypatch, WHOLE)
-    S.put_bars("AKAM", "M", F._fetch_monthly("AKAM", 2000, deep=True), date_tf=True)
-    whole = {r[0]: r for r in S.get_bars("AKAM", "M", 100)}[20030901]
+def test_a_deep_fetch_still_replaces_its_first_period(store, monkeypatch):
+    """The deep fetch's oldest period is the ticker's own (or the deepest held): its write is how a restatement (a split
+    re-adjustment, a consolidation) reaches it, so it is never add-only (tests/test_bars_own_from.py)."""
     _deep(monkeypatch, MASSIVE)
-    S.put_bars("AKAM", "M", F._fetch_monthly("AKAM", 2000, deep=True), date_tf=True)
-    assert {r[0]: r for r in S.get_bars("AKAM", "M", 100)}[20030901] == whole
+    out = F._fetch_monthly("AKAM", 2000, deep=True)
+    assert out[0]["t"] == "2003-09-01" and not isinstance(out[0], S.AddOnlyBar)
+    _deep(monkeypatch, WHOLE)
+    out = F._fetch_weekly("AKAM", 2000, deep=True)
+    assert not any(isinstance(b, S.AddOnlyBar) for b in out)

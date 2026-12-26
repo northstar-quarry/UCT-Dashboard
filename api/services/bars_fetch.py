@@ -7340,7 +7340,14 @@ def _first_period_partial_add_only(daily: list[dict], periods: list[dict], tf: s
     THE RULE: when some NYSE session of the oldest period falls BEFORE the fetch's first daily row, that period is an
     `AddOnlyBar`. A store that holds the period keeps its row (the deep fetch's whole month, or the earlier answer);
     a store that does not gets this one (a listing's first period is partial by nature and is the server's answer, as
-    before). Every later period is whole and replaces as before."""
+    before). Every later period is whole and replaces as before.
+
+    ⛔ THE SHALLOW FETCH ONLY, NEVER THE DEEP ONE. The shallow fetch's window is a truncation (Massive's start, or its
+    lookback), so its oldest period is never a better answer than the stored one. The deep fetch's oldest period is the
+    ticker's own first period (a listing month) or the deepest the sources hold, and a deep write of it is how a
+    restatement reaches it: a split re-adjustment, a first-source-own (`bars_identity`) consolidation. Add-only there
+    left the consolidation's jump stored in the first W / M period (tests/test_bars_own_from.py, SKM / UMC, the PR's
+    own bars rails)."""
     if not daily or not periods:
         return periods
     try:
@@ -7392,7 +7399,7 @@ def _fetch_weekly(ticker: str, max_bars: int, deep: bool = False) -> list[dict]:
         # Build deep daily series first, then resample. Need enough daily bars
         # to cover max_bars weeks: ~5 trading days/week + buffer.
         daily = _fetch_daily(ticker, max_bars * 7, deep=True)
-        weekly = _first_period_partial_add_only(daily, _add_only_periods(daily, _resample_weekly_iso(daily), "W"), "W")
+        weekly = _add_only_periods(daily, _resample_weekly_iso(daily), "W")
         return weekly[-max_bars:]
     # Fast path: Massive recent + yfinance tail-fill when stale, resampled.
     from api.services.massive import get_agg_bars
@@ -7436,7 +7443,7 @@ def _fetch_monthly(ticker: str, max_bars: int, deep: bool = False) -> list[dict]
     _roles.leader_only("provider fetch")   # a follower hands this request to the leader
     if deep:
         daily = _fetch_daily(ticker, max_bars * 25, deep=True)  # ~21 trading days/month
-        monthly = _first_period_partial_add_only(daily, _add_only_periods(daily, _resample_monthly_iso(daily), "M"), "M")
+        monthly = _add_only_periods(daily, _resample_monthly_iso(daily), "M")
         return monthly[-max_bars:]
     # Fast path: Massive recent + yfinance tail-fill when stale, resampled.
     from api.services.massive import get_agg_bars
