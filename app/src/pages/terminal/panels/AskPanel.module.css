@@ -12,4 +12,4 @@
 .tools small { color: var(--text-muted); font-size: var(--text-sm); }
 .fresh { font: inherit; color: var(--text-muted); background: none; border: 0; padding: 4px 0; cursor: pointer; text-decoration: underline; white-space: nowrap; }
 .fresh:hover { color: var(--text); }
-@media (pointer: coarse) { .tools button, .fresh { min-height: 44px; } }
+@media (pointer: coarse) { .tools button, .fresh { min-height: var(--tap-min); } }
