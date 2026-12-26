@@ -12730,6 +12730,10 @@ def _is_gzip_exempt(path: str) -> bool:
         or (path.startswith("/api/j2/accounts/") and "/coach/chat/" in path)
         or path == "/api/live/massive/curated-stream"
         or path == "/api/j2/notes/export"        # already-DEFLATE zip, streamed
+        # A report's screen recording (api/routers/auth.py, serve_report_recording): a video is compressed
+        # already, and a video element seeks in it with Range requests. This layer would compress the 206's
+        # part and leave its Content-Range standing, which no player can read.
+        or (path.startswith("/api/auth/tickets/") and "/recordings/" in path)
         or path.startswith("/assets/")
         or path.startswith("/fonts/")   # .woff2 is already compressed
     )

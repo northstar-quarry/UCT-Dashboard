@@ -29,6 +29,9 @@ RULES OF ITS OWN. What no field says ("crossed the 50-day, then three quiet days
 `own_rules`, beside the fields. The rule is compiled here and goes into the list as a scan, by the name the saved scan will
 have, with its words and what it was read as; the page has it run over every stock (`own_run`) before it shows a count.
 A page that cannot does not say `own`.
+
+OPTIONS. Contracts, IV rank and unusual options volume are the options widgets', never rules: a screen is about stocks. What one
+of those widgets is set to is text too (`option_widgets`), read by the option screener's own checks.
 """
 from __future__ import annotations
 
@@ -40,7 +43,7 @@ from datetime import date, datetime
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
-from . import filters, grammar, logic, nl_compile, own_rules, ranking, snapshot_db
+from . import filters, grammar, logic, nl_compile, option_widgets, own_rules, ranking, snapshot_db
 from .nl_compile import CompileError
 
 TOOL_NAME = "emit_plan"
@@ -100,6 +103,14 @@ THE NAMED SCREENS
 - A widget about a named screen puts it in screens. A comparison of two names both, the first named first; with one name, the other is the open screen.
 - You cannot see the rules of a named screen. If the request takes something out of one that is not open, answer cannot and say it has to be opened first.
 
+WIDGETS ABOUT OPTIONS
+- The widgets whose key starts with screenOpt show option contracts, not stocks, as they stood at the last close. Contracts, calls, puts, strikes, expirations, open interest, IV rank, implied volatility and unusual options volume are theirs: kind is widget, or board when several things are wanted, never screen. A screen's rules are about stocks and cannot say these; only what a field in the tables says (options net premium, bullish premium) is a rule.
+- options is what such a widget is set to, in OPTIONS below. Its fields and measures stay empty, and options stays empty for every other widget.
+- The options of stocks that have to be found first ("calls on the strongest chip stocks") are kind board: a list of those stocks in the screen parts, the options widget with of=list, and a chart.
+- A board about options has the options widgets that suit it, a chart, and the one-contract widget beside a list of contracts. It needs no list of stocks.
+- If the message has an OPTIONS WIDGET, the person is reading that plan now. A change to it ("only puts", "under $2", "at least 30 days") is kind widget again with the WHOLE of its options, only what was asked changed. Anything else is a request of its own.
+- A limit you chose yourself ("cheap", "about a month out") goes in notes. A live price, an order, whether to buy one, and a spread of several contracts are cannot. So is all of this when the WIDGETS list has no such widget.
+
 THE PARTS OF A SCREEN
 - name: two to five words a trader would use for it, sentence case. No quotes.
 - criteria: the rules in the LANGUAGE below, or empty. "The strongest", "leaders" or "the best" ones, with no number and no count said, are RS Rank at least 80, ordered by RS Rank.
@@ -128,7 +139,10 @@ LANGUAGE (for criteria)
 """ + _LANGUAGE + """
 
 OWN RULES (for own_rules only; no field key works in them)
-""" + own_rules.LANGUAGE + "\n"
+""" + own_rules.LANGUAGE + """
+
+OPTIONS (for options only)
+""" + option_widgets.LANGUAGE + "\n"
 
 #: what one widget is set to, alone or as one of a board's
 _WIDGET = {
@@ -139,6 +153,7 @@ _WIDGET = {
         "properties": {"stat": {"type": "string", "enum": list(STATS)}, "field": {"type": "string"}}, "required": ["stat", "field"]}},
     "past_days": {"type": "integer"},
     "changes": {"type": "boolean"},
+    "options": {"type": "string"},
 }
 #: conditions no field holds, in the language of `own_rules`
 _OWN = {"type": "array", "items": {"type": "object", "additionalProperties": False,
@@ -315,6 +330,12 @@ def _split_open(screen: dict) -> tuple[str, list[dict], dict | None]:
     return " and ".join(said), kept, tree or None
 
 
+def _widget_text(w: dict) -> dict:
+    """A widget of the plan on show, in the words the model answers in."""
+    said = {k: v for k, v in w.items() if k not in ("options", "stock")}
+    return {**said, "options": option_widgets.write(w.get("widget"), w.get("options"), w.get("stock"))}
+
+
 def _board_text(board: dict) -> str:
     """The board plan the member is reading, in the words the model answers in."""
     more = []
@@ -323,10 +344,11 @@ def _board_text(board: dict) -> str:
         by = (rank.get("criteria") or [{}])[0]
         more.append({"name": s.get("name") or "", "criteria": _split_open(s)[0], "own_rules": _own_of(s), "sort_key": by.get("key") or sort.get("key") or "",
                      "sort_dir": ("asc" if by.get("ascending") else "desc") if by.get("key") else sort.get("dir") or "desc", "top_n": rank.get("top_n") or 0})
-    return "BOARD PLAN\n" + json.dumps({"name": board.get("name") or "", "board": board.get("widgets") or [], "more_lists": more})
+    return "BOARD PLAN\n" + json.dumps({"name": board.get("name") or "", "board": [_widget_text(w) for w in board.get("widgets") or []], "more_lists": more})
 
 
-def _message(text: str, screen: dict | None, widgets: list[dict], screens: list[str], board: dict | None = None, own: bool = False) -> str:
+def _message(text: str, screen: dict | None, widgets: list[dict], screens: list[str], board: dict | None = None, own: bool = False,
+             widget: dict | None = None) -> str:
     parts = []
     if screen:
         rules, kept, tree = _split_open(screen)
@@ -340,6 +362,8 @@ def _message(text: str, screen: dict | None, widgets: list[dict], screens: list[
               if kept or tree else ""))
     if board:
         parts.append(_board_text(board))
+    if widget and widget.get("widget") in option_widgets.KINDS:
+        parts.append("OPTIONS WIDGET\n" + json.dumps({k: v for k, v in _widget_text(widget).items() if k in ("widget", "options")}))
     if widgets:
         parts.append("WIDGETS (key | name | what it shows)\n" + "\n".join(f"{w['type']} | {w['name']} | {w['about']}" for w in widgets))
     if screens:
@@ -418,6 +442,10 @@ def _set_to(raw: dict, widgets: list[dict], problems: list[str]) -> dict:
     out = {"widget": str(raw.get("widget") or "").strip(), "fields": [str(k).strip() for k in raw.get("fields") or [] if str(k).strip()][:4]}
     if out["widget"] not in {w["type"] for w in widgets}:
         problems.append(f"'{out['widget']}' is not one of the WIDGETS")
+    if out["widget"] in option_widgets.KINDS:
+        opts, stock, wrong = option_widgets.read(out["widget"], raw.get("options"))
+        problems += [f"options: {w}" for w in wrong]
+        return {**out, "fields": [], "measures": [], "past_days": 0, "changes": False, "options": opts, "stock": stock}
     problems += [f"'{k}' is not a field{_near(k, list(filters.FILTERS))}" for k in out["fields"] if k not in filters.FILTERS]
     out.update(past_days=max(0, int(raw.get("past_days") or 0)), changes=bool(raw.get("changes")))
     return {**out, "measures": [_measure(m, problems) for m in (raw.get("measures") or [])[:MAX_MEASURES]]}
@@ -613,6 +641,15 @@ def check(raw: dict, *, screen: dict | None, widgets: list[dict], screens: list[
     if kind == "screen" and not has_screen and not (from_open or named or pool in ("all", "uct")):
         problems.append("a screen needs at least one rule, ranking, order, ticker or list")
     asked_for = bool(text("criteria") or ruled or rank or tickers or lists)
+    if kind == "widget" and plan["widget"] in option_widgets.KINDS:
+        # It is about contracts: a set of stocks is another widget's. Symbols are in its options too, and need no second say.
+        if text("criteria") or ruled or rank or lists or (named and named != [(screen or {}).get("name")]):
+            problems.append("an options widget holds no list of stocks: plan a board with that list, this widget with of=list, and a chart")
+        elif plan["options"].get("of") == "list" and not screen:
+            problems.append("of=list, and no list is open: name the stocks, leave of= out, or plan a board with the list it is about")
+        return {**plan, "screens": []}, problems
+    if kind == "board" and not (has_screen or screen or named) and any(w["of_list"] == 1 and (w.get("options") or {}).get("of") == "list" for w in plan["board"]):
+        problems.append("of=list, and this board has no list of its own: fill the screen parts, or leave of= out")
     if kind == "board" and from_open and not asked_for:
         plan["from_open"] = True                        # its list stays as it is, and the page has it
     elif kind == "screen" or asked_for or (kind == "board" and has_screen):
@@ -639,15 +676,17 @@ def _call(messages: list[dict]) -> dict:
 
 
 def create(text: str, *, screen: dict | None = None, widgets: list[dict] | None = None, screens: list[str] | None = None, user_id=None,
-           boards: bool = False, board: dict | None = None, own: bool = False, caller: Callable[[list[dict]], dict] | None = None) -> dict[str, Any]:
-    """The sentence -> a plan (see `check`). Raises CompileError with a sentence for the member. Does not meter."""
+           boards: bool = False, board: dict | None = None, own: bool = False, widget: dict | None = None,
+           caller: Callable[[list[dict]], dict] | None = None) -> dict[str, Any]:
+    """The sentence -> a plan (see `check`). Raises CompileError with a sentence for the member. Does not meter.
+    `board`, `widget`: the board or the options widget of the plan on show, for a sentence that changes it."""
     text = (text or "").strip()
     if not text:
         raise CompileError("Say what you want to see.")
     if len(text) > nl_compile.MAX_ENGLISH:
         raise CompileError(f"Keep it under {nl_compile.MAX_ENGLISH} characters.")
     caller, widgets = caller or _call, widgets or []
-    messages = [{"role": "user", "content": _message(text, screen, widgets, screens or [], board if boards else None, own)}]
+    messages = [{"role": "user", "content": _message(text, screen, widgets, screens or [], board if boards else None, own, widget)}]
     out = caller(messages)
     plan, problems = check(out["input"], screen=screen, widgets=widgets, screens=screens, user_id=user_id, boards=boards, own=own)
     if problems:

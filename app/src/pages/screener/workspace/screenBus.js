@@ -24,6 +24,8 @@ export function createScreenBus() {
   const lists = new Map() // widget id -> what it said: { color, ...anything the readers use }
   const names = new Map() // widget id -> the screen it last had open, also while it is not drawn (a phone draws one list)
   const parts = new Map() // widget id -> [{ by, text, filters, mark }]: the part of it on show, a new array for every change
+  const markets = new Map() // colour -> the options lists of the whole market on it, in the order they came
+  const picks = new Map() // colour -> the option contract last pressed on it, as its list had it (options/)
   const used = {} // colour -> the id the member last used on it
   const subs = new Set()
   let order = []
@@ -52,6 +54,14 @@ export function createScreenBus() {
     // Its tab went behind another (or the widget left: `arrange` says so next). What it last said stands.
     hide(id) { const v = lists.get(id); if (v && !v.hidden) { lists.set(id, { ...v, hidden: true }); tell() } },
     use(id) { const c = lists.get(id)?.color; if (c && (used[c] !== id || lastUsed !== id)) { used[c] = id; lastUsed = id; tell() } },
+    // The one that may put a stock on the colour by itself: the Results list that leads it, else the first options list there.
+    leader: color => lead(color) ?? markets.get(color)?.[0] ?? null,
+    join(color, id) {
+      markets.set(color, [...(markets.get(color) || []), id])
+      return () => { const left = markets.get(color).filter(x => x !== id); if (left.length) markets.set(color, left); else markets.delete(color) }
+    },
+    picked: color => picks.get(color) || null,
+    pick(color, contract) { if ((picks.get(color)?.contract || null) !== (contract?.contract || null)) { if (contract) picks.set(color, contract); else picks.delete(color); tell() } },
     parts: id => parts.get(id) || WHOLE,
     // `by`: the widget it was pressed in; its last part goes. Without a part that is all; without `by` the whole list is back.
     show(id, by = null, part = null) {
@@ -78,7 +88,7 @@ export function createScreenBus() {
 // The same bus to look through but not speak on: a second drawing of a widget (the settings window's
 // preview) has that widget's id, and must not answer for it or take it off when it goes.
 const nothing = () => {}
-export const readOnlyBus = bus => ({ ...bus, say: nothing, drop: nothing, hide: nothing, use: nothing, show: nothing, arrange: nothing })
+export const readOnlyBus = bus => ({ ...bus, say: nothing, drop: nothing, hide: nothing, use: nothing, show: nothing, pick: nothing, join: () => nothing, arrange: nothing })
 
 // { bus, ask, askAbout, wanted, places, visitFor(id), onKept(id), addResults(color, opts) } for the widgets of one board.
 // `askAbout` asks the questions of the widgets that draw a list (analysis/askAbout.js); `wanted`: colour -> the fields

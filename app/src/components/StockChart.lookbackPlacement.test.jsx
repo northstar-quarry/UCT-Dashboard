@@ -115,6 +115,18 @@ describe('the lookback bar appears only at the anchor it keeps', () => {
     expect(rangeBar().hasAttribute('data-placed')).toBe(true)
   })
 
+  it('in a short price pane it waits for the pointer, and in a taller one it does not (2026-12-26)', async () => {
+    mount()
+    await vi.waitFor(() => expect(rangeBar()).not.toBeNull(), { timeout: 5000 })
+    const tight = (is) => vi.waitFor(() => expect(rangeBar().hasAttribute('data-tight')).toBe(is), { timeout: 3000 }) // a still chart looks every 250 ms
+    S.paneHeights = [240, 60]; S.volPane = 1
+    await tight(true)
+    S.paneHeights = [320, 60]
+    await tight(false)
+    const css = readFileSync(join(process.cwd(), 'src/components/StockChart.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css).toMatch(/@media \(hover: hover\) \{ \.wrapper:not\(:hover\) \.rangeBar\[data-tight\]:not\(:has\(:focus-visible\)\) \{ opacity: 0; \} \}/)
+  })
+
   it('a host axis reserve that has not landed yet holds it hidden too', async () => {
     const style = document.createElement('style')
     style.textContent = '.axis-host { --time-axis-min-height: 80px; }'

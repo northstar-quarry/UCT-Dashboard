@@ -4,7 +4,8 @@
                                                 latest logged session that pass the
                                                 filters (or a preset)
   GET /api/options-screener/unusual-volume   -- today's option volume / own average
-  GET /api/options-screener/iv-percentile    -- today's ATM IV in its own history
+                                                (?min_volume= ?symbols= ?sort= ?order= take a part of it)
+  GET /api/options-screener/iv-percentile    -- today's ATM IV in its own history (?symbols=)
   GET /api/options-screener/iv-rank          -- the highest and lowest IV rank across the
                                                 log (OSCR RICH / OSCR CHEAP), built once an
                                                 evening, only ever read here
@@ -75,13 +76,13 @@ def options_screen(request: Request, _user: dict = Depends(require_paid)):
 
 
 @router.get("/unusual-volume", dependencies=[Depends(_armed)])
-def options_unusual_volume(_user: dict = Depends(require_paid)):
-    return _read(svc.cached, "unusual_volume", svc.unusual_volume)
+def options_unusual_volume(request: Request, _user: dict = Depends(require_paid)):
+    return _read(svc.volume_list, dict(request.query_params))
 
 
 @router.get("/iv-percentile", dependencies=[Depends(_armed)])
-def options_iv_percentile(_user: dict = Depends(require_paid)):
-    return _read(svc.cached, "iv_percentile", svc.iv_percentile)
+def options_iv_percentile(request: Request, _user: dict = Depends(require_paid)):
+    return _read(svc.iv_list, dict(request.query_params))
 
 
 @router.get("/iv-rank", dependencies=[Depends(_armed)])

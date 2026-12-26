@@ -545,12 +545,14 @@ def test_the_support_clock_runs_the_sweep_at_three_in_new_york(env):
 
 def test_the_options_route_answers_the_picture_switch_as_it_is_set_right_now(env, monkeypatch):
     door = "/api/auth/reports/options"
-    assert env.client.get(door).json() == {"picture": "auto"}       # unset is auto
+    # The same answer carries the recording's switch (tests/test_support_recordings.py): unset here, so "on".
+    monkeypatch.delenv("SUPPORT_RECORDING_MODE", raising=False)
+    assert env.client.get(door).json() == {"picture": "auto", "recording": "on"}       # unset is auto
     for value, mode in (("auto", "auto"), ("button", "button"), ("off", "off"), (" OFF ", "off"), ("Button", "button"),
                         ("", "auto"), ("   ", "auto"),
                         ("on", "button"), ("1", "button"), ("0", "button"), ("true", "button"), ("automatic", "button")):
         monkeypatch.setenv(att.PICTURE_MODE_ENV, value)             # read per call: no restart between these
-        assert env.client.get(door).json() == {"picture": mode}, repr(value)
+        assert env.client.get(door).json() == {"picture": mode, "recording": "on"}, repr(value)
         assert att.picture_mode() == mode
     assert att.PICTURE_MODE_ENV == "SUPPORT_PICTURE_MODE"
 
@@ -558,7 +560,7 @@ def test_the_options_route_answers_the_picture_switch_as_it_is_set_right_now(env
     monkeypatch.setenv(att.PICTURE_MODE_ENV, "off")
     for who in ("member", "other", "smoke", "admin"):
         env.who.as_(who)
-        assert env.client.get(door).json() == {"picture": "off"}, who
+        assert env.client.get(door).json() == {"picture": "off", "recording": "on"}, who
     app.dependency_overrides.clear()
     assert env.client.get(door).status_code == 401
 

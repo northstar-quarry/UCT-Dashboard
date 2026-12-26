@@ -13,7 +13,7 @@ from api.services import daily_counters
 from api.services.screener import grammar, logic, nl_compile, nl_create as nc, own_rules, own_run
 
 EMPTY = {"kind": "screen", "from_open": False, "name": "", "criteria": "", "own_rules": [], "sort_key": "", "sort_dir": "desc", "rank": [], "top_n": 0,
-         "pool": "default", "tickers": [], "lists": [], "columns": [], "rows": "same", "day": "", "past_days": 0, "changes": False, "widget": "", "fields": [], "measures": [], "board": [], "list_name": "", "more_lists": [], "screens": [], "formula": "", "notes": [], "say": ""}
+         "pool": "default", "tickers": [], "lists": [], "columns": [], "rows": "same", "day": "", "past_days": 0, "changes": False, "widget": "", "options": "", "fields": [], "measures": [], "board": [], "list_name": "", "more_lists": [], "screens": [], "formula": "", "notes": [], "say": ""}
 WIDGETS = [{"type": "chart", "name": "Chart", "about": ""}]
 OPEN = {"name": "Leaders", "filters": [{"key": "rs_rank", "op": "gte", "min": 90}, {"key": "scan", "op": "eq", "value": "mine"},
                                        {"key": "universe", "op": "eq", "value": "uct"}],
@@ -299,6 +299,14 @@ def test_the_route_answers_the_plan_and_spends_one_of_the_day(client, monkeypatc
     assert seen["user_id"] == "u1" and seen["screen"]["name"] == "L" and seen["widgets"] == WIDGETS and seen["screens"] == ["UCT 50"]
 
 
+def test_the_options_widget_of_the_plan_on_show_goes_along(client, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(nc, "create", lambda text, **k: seen.update(k) or {"kind": "widget"})
+    shown = {"widget": "screenOptList", "options": {"rules": {"type": "call"}}, "stock": "NVDA"}
+    assert client.post("/api/screener/create", json={"text": "only puts", "widget": shown, "board": {"name": "B", "widgets": [shown]}}).status_code == 200
+    assert {k: seen["widget"][k] for k in shown} == shown and seen["board"]["widgets"][0]["options"] == shown["options"]
+
+
 def test_a_failure_gives_the_day_back(client, monkeypatch):
     def fail(*a, **k):
         raise nc.CompileError("Say what you want to see.")
@@ -340,7 +348,7 @@ OFFERED = [{"type": t, "name": t, "about": ""} for t in ("screenResults", "chart
 
 
 def on_board(widget, **k):
-    return {"widget": widget, "fields": [], "measures": [], "past_days": 0, "changes": False, "of_list": 1, **k}
+    return {"widget": widget, "fields": [], "measures": [], "past_days": 0, "changes": False, "options": "", "of_list": 1, **k}
 
 
 def a_list(**k):

@@ -35,6 +35,40 @@ export function extractDiagnostics(text) {
   return { body: m[1].trim(), diag: m[2].trim() }
 }
 
+// ── A report's recording (2026-12-26) ───────────────────────────────────────────────────────────────────────────
+//
+// A report can carry one short recording of the tab. The server says where its file is; a conversation shows it under
+// the report's first message (components/help/recording/ClipChip.jsx).
+const RECORDING_ROUTE = '/api/auth/tickets/'
+
+/** What the server said about a report's recording, as a conversation shows it: { id, url, seconds, hidden,
+ *  messageId }, or null for none. ⛔ The address must be the server's own route for a report's file: anything else
+ *  (another site, a page) is treated as no recording, so a strange answer never makes the page load it. */
+export function recordingOf(said) {
+  if (!said || typeof said !== 'object' || typeof said.url !== 'string' || !said.url.startsWith(RECORDING_ROUTE)) return null
+  const seconds = Number(said.seconds)
+  return {
+    id: String(said.id || ''), url: said.url, seconds: Number.isFinite(seconds) && seconds > 0 ? seconds : 0,
+    hidden: said.amounts_hidden === true, messageId: String(said.message_id || ''),
+  }
+}
+
+/** Asks for a report's recording. null for none, and for an answer that did not come: the conversation shows
+ *  without it, and never fails because of it. */
+export function fetchRecording(ticketId) {
+  return fetch(`${RECORDING_ROUTE}${encodeURIComponent(ticketId)}/recording`)
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => recordingOf(d?.recording))
+    .catch(() => null)
+}
+
+/** The id of the message a recording is shown under: the one the server names when it is in the conversation,
+ *  else the first (a report's recording always went with its first message). '' when there is nothing to place. */
+export function recordingHolder(messages, recording) {
+  if (!recording || !Array.isArray(messages) || messages.length === 0) return ''
+  return messages.some((m) => m.id === recording.messageId) ? recording.messageId : messages[0].id
+}
+
 // Enter sends a reply only where there is a real keyboard; on a phone or tablet Enter is a new line.
 export function hasFinePointer() {
   try { return window.matchMedia?.('(pointer: fine)')?.matches !== false } catch { return true }

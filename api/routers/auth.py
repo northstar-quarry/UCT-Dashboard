@@ -2404,6 +2404,7 @@ def _cascade_delete_user(conn, user_id: str) -> None:
         for orphan_sql in (
             "DELETE FROM ticket_messages    WHERE ticket_id    NOT IN (SELECT id FROM support_tickets)",
             "DELETE FROM ticket_attachments WHERE ticket_id    NOT IN (SELECT id FROM support_tickets)",
+            "DELETE FROM report_recordings  WHERE ticket_id    NOT IN (SELECT id FROM support_tickets)",
             "DELETE FROM report_context     WHERE ticket_id    NOT IN (SELECT id FROM support_tickets)",
             "DELETE FROM watchlist_items    WHERE watchlist_id NOT IN (SELECT id FROM watchlists)",
         ):
@@ -2952,9 +2953,12 @@ def get_report_options(user: dict = Depends(get_current_user)):
 
     `picture`: "auto", "button" or "off" (support_attachments.picture_mode: the SUPPORT_PICTURE_MODE switch,
     read on every call, so setting it needs no deploy). ⛔ It is asked HERE and not through the unread-count
-    poll: that poll is read by always-loaded code, and this answer is only ever needed by the panel."""
-    from api.services import support_attachments as att
-    return {"picture": att.picture_mode()}
+    poll: that poll is read by always-loaded code, and this answer is only ever needed by the panel.
+
+    `recording`: "on" or "off" (support_recordings.recording_mode: the SUPPORT_RECORDING_MODE switch, read the
+    same way). The two switches are separate: either can be off with the other on."""
+    from api.services import support_attachments as att, support_recordings as rec
+    return {"picture": att.picture_mode(), "recording": rec.recording_mode()}
 
 
 # What a member's own routes answer for a conversation that is not theirs or not there. ⛔ A member never reads
@@ -3303,6 +3307,140 @@ def delete_ticket_attachment(attachment_id: str, user: dict = Depends(get_curren
     if not ok:
         raise HTTPException(404, "Attachment not found")
     return {"ok": True}
+
+
+# ── The report's recording (one short screen recording) ────────────────────
+#
+# A report can carry ONE recording beside its ONE picture (api/services/support_recordings.py). It goes the way
+# the picture goes: under the report's first message, once, from the member who sent the report. What a video
+# changes: the file is stored as it came (its container is read from its first bytes, there is no video tool
+# here), it has its own row and its own three routes, and it is served so a video element can seek in it.
+
+# The upload is taken through `request_body_cap` like the picture (see _TICKET_UPLOAD above): capped WHILE it is
+# read, and declared AFTER the auth dependency, so an anonymous caller reads nothing.
+def _recording_cap() -> int:
+    from api.services import support_recordings as rec
+    return rec.MAX_RECORDING_BYTES
+
+
+def _recording_sentence() -> str:
+    from api.services import support_recordings as rec
+    return rec.TOO_BIG_SENTENCE
+
+
+_RECORDING_UPLOAD = body_cap.capped_upload("file", _recording_cap, _recording_sentence)
+
+# What the upload answers when the message is not the report's first. A member can read it (the panel prints a
+# refused upload's words).
+_REPORT_RECORDING_FIRST_ONLY = "A report’s recording goes with its first message"
+# What the upload answers while SUPPORT_RECORDING_MODE is off. The server holds the switch too: a panel opened
+# before the switch was thrown still offers a recording, and its words still go.
+_REPORT_RECORDINGS_OFF = "Recordings are turned off for now"
+_RECORDING_NOT_FOUND = "Recording not found"
+
+
+def _report_recording_slot(ticket_id: str) -> tuple[bool, dict | None]:
+    """(is it a report with a context row, the recording it already has). Two reads of auth.db: the upload route
+    runs this in the threadpool."""
+    from api.services import support_attachments as att, support_recordings as rec
+    return att.has_report(ticket_id), rec.get_recording(ticket_id)
+
+
+@router.post("/tickets/{ticket_id}/messages/{message_id}/recording")
+@limiter.shared_limit("20/hour", scope="support-recordings")
+async def upload_report_recording(
+    request: Request,
+    ticket_id: str,
+    message_id: str,
+    hidden: int = 0,
+    seconds: str = "",
+    user: dict = Depends(get_current_user),
+    file: UploadFile = Depends(_RECORDING_UPLOAD),
+):
+    """Store the report's recording: one short screen recording, WebM or MP4, at most 15 MB. Owner-only.
+
+    Two query parameters, not form fields (the capped upload reads the one file field while it caps the body):
+    `hidden=1` says the member's amounts were hidden in it; `seconds` is how long the browser says it is, a whole
+    number kept for display only (0 to 35; missing or unreadable is 0, never a refusal).
+      * It goes under the report's first message and nowhere else, and only a conversation with a context row
+        has one.
+      * A report carries ONE. A repeat (a retry after a timeout whose first try did arrive) stores nothing and
+        answers with the first recording, `created` false. So does the loser of two uploads that raced.
+      * What it is comes from the file's own first bytes, never from the type the browser claimed: anything that
+        is not WebM or MP4 is refused (400)."""
+    from api.services import support_recordings as rec
+
+    # ⛔ This handler is async (the capped upload is read with await), so it runs ON the event loop: every read
+    # of auth.db and the write of up to 15 MB go to the threadpool.
+    # Ownership + membership check, exactly the picture's: the conversation must belong to the caller, and the
+    # message must be one the caller wrote in it.
+    thread = await run_in_threadpool(get_ticket_thread, ticket_id, user_id=user["id"])
+    if not thread:
+        raise HTTPException(404, _REPORT_NOT_FOUND)
+    if not any(m["id"] == message_id and m.get("sender_id") == user["id"] for m in thread["messages"]):
+        raise HTTPException(404, "Message not found")
+
+    if rec.recording_mode() == "off":
+        raise HTTPException(403, _REPORT_RECORDINGS_OFF)
+    if thread["messages"][0]["id"] != message_id:
+        raise HTTPException(400, _REPORT_RECORDING_FIRST_ONLY)
+    is_report, held = await run_in_threadpool(_report_recording_slot, ticket_id)
+    if not is_report:
+        raise HTTPException(404, _REPORT_NOT_FOUND)
+    if held:                           # it has its recording: nothing is read into memory, nothing is stored
+        return {**rec.recording_said(ticket_id, held), "created": False}
+
+    raw = await file.read()
+    try:
+        row, created = await run_in_threadpool(
+            rec.save_recording, user["id"], ticket_id, message_id, raw, seconds, hidden == 1)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except LookupError:                # the conversation went away while it was stored
+        raise HTTPException(404, _REPORT_NOT_FOUND)
+    return {**rec.recording_said(ticket_id, row), "created": created}
+
+
+@router.get("/tickets/{ticket_id}/recording")
+def get_report_recording(ticket_id: str, user: dict = Depends(get_current_user)):
+    """The report's recording, or {"recording": null} when it has none. The member who owns the conversation,
+    and a real admin: anybody else is answered as if there were no such conversation (the smoke account too,
+    like the picture's doors)."""
+    from api.services import support_recordings as rec
+    owner = rec.ticket_owner(ticket_id)
+    if owner is None or not (owner == user["id"] or _sees_every_picture(user)):
+        raise HTTPException(404, _REPORT_NOT_FOUND)
+    row = rec.get_recording(ticket_id)
+    return {"recording": rec.recording_said(ticket_id, row) if row else None}
+
+
+@router.get("/tickets/{ticket_id}/recordings/{filename}")
+def serve_report_recording(ticket_id: str, filename: str, user: dict = Depends(get_current_user)):
+    """Serve the recording's file. The member who owns the conversation, and a real admin.
+
+    A video element seeks with Range requests: FileResponse answers them (206 with Content-Range), and the path
+    is kept out of the gzip layer (api/main.py, _is_gzip_exempt), which would otherwise compress a part of a file
+    that is already compressed and break the seek.
+    ⛔ The file is a member's upload, stored as it came. It is only ever sent as the video type its first bytes
+    named when it was stored, never sniffed, never as a download name of the member's choosing, and with a policy
+    that lets it load nothing and run nothing if it is ever opened as a page."""
+    from api.services import support_recordings as rec
+    is_admin = _sees_every_picture(user)
+    found = rec.stored_file(ticket_id, filename, user_id=None if is_admin else user["id"])
+    if not found:
+        raise HTTPException(404, _RECORDING_NOT_FOUND)
+    path, row = found
+    return FileResponse(
+        str(path),
+        media_type=row["mime"],
+        headers={
+            # no-store: a member's recording is not kept by the browser after they sign out on a shared machine.
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": f'inline; filename="recording.{rec.EXTENSIONS[row["mime"]]}"',
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+    )
 
 
 # ── Danger zone: request account deletion ──────────────────────────────────

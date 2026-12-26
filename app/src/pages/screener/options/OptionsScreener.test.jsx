@@ -3,7 +3,8 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { AuthContext } from '../../../context/AuthContext'
-import OptionsScreener, { screenUrl, contractLabel } from './OptionsScreener'
+import OptionsScreener, { screenUrl } from './OptionsScreener'
+import { contractLabel } from './contractLabel'
 import Screener from '../../Screener'
 
 // COV-02/03 — the Screener's Options view. Seeded payloads, no network.
