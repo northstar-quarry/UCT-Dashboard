@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "not_built_said (2026-12-26, challenge-X044): an item of UCT's 'Not included' line that one denying clause of the reply already holds (0.7 of its stemmed content words) is left off; a clause that does not deny, the closing question and UCT's own lines never count; contract rule 2 builds a market-scan ask on the chart's own symbol with the named-symbols table as its one closing offer. Each rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "NBS-1",
+   "mutant": "the step is not called from with_not_built",
+   "file": "api/services/script_conversation.py",
+   "from": "    parts = not_built_said.unsaid(parts, said)\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_not_built_said_once.py -q -p no:cacheprovider -k \"already_denies\"",
+   "expectRed": "test_an_item_the_reply_already_denies_is_left_off_the_line"
+  },
+  {
+   "id": "NBS-2",
+   "mutant": "any clause counts, not only a denying one",
+   "file": "api/services/not_built_said.py",
+   "from": "        out.extend(_content(c) for c in _CLAUSE.split(s) if c and _DENIES.search(c))\n",
+   "to": "        out.extend(_content(c) for c in _CLAUSE.split(s) if c)\n",
+   "rail": "python -m pytest tests/test_not_built_said_once.py -q -p no:cacheprovider -k \"CONTROL_an_item_the_reply_does_not_deny\"",
+   "expectRed": "test_CONTROL_an_item_the_reply_does_not_deny_is_still_said"
+  },
+  {
+   "id": "NBS-3",
+   "mutant": "half the words are enough",
+   "file": "api/services/not_built_said.py",
+   "from": "SAID_SHARE = 0.7\n",
+   "to": "SAID_SHARE = 0.5\n",
+   "rail": "python -m pytest tests/test_not_built_said_once.py -q -p no:cacheprovider -k \"share_is_the_threshold\"",
+   "expectRed": "test_the_share_is_the_threshold"
+  },
+  {
+   "id": "NBS-4",
+   "mutant": "the closing question counts as said",
+   "file": "api/services/not_built_said.py",
+   "from": "        if not s or s.endswith(\"?\") or reply_claims.DOOR_LINE.search(s):\n",
+   "to": "        if not s:\n",
+   "rail": "python -m pytest tests/test_not_built_said_once.py -q -p no:cacheprovider -k \"door_line_or_the_closing\"",
+   "expectRed": "test_CONTROL_a_door_line_or_the_closing_question_never_counts_as_said"
+  },
+  {
+   "id": "NBS-5",
+   "mutant": "no stem: scanning never meets scan",
+   "file": "api/services/not_built_said.py",
+   "from": "    w = re.sub(r\"(?:ing|ed|es|s)$\", \"\", word) if len(word) > 4 else word\n",
+   "to": "    w = word\n",
+   "rail": "python -m pytest tests/test_not_built_said_once.py -q -p no:cacheprovider -k \"already_denies\"",
+   "expectRed": "test_an_item_the_reply_already_denies_is_left_off_the_line"
+  },
+  {
+   "id": "NBS-6",
+   "mutant": "the market-scan offer is gone from rule 2",
+   "file": "api/data/script_lane_contract.md",
+   "from": "   whole market) is built on the chart's own symbol, and the reply's one closing offer is the same rule over up to\n",
+   "to": "   whole market) is built on the chart's own symbol.\n",
+   "rail": "python -m pytest tests/test_not_built_said_once.py -q -p no:cacheprovider -k \"market_scan_rule\"",
+   "expectRed": "test_the_writer_reads_the_market_scan_rule_inside_rule_2"
+  }
+ ]
+}
