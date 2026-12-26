@@ -49,6 +49,8 @@ const ASKED_NONE = Symbol("no-interaction-fetch-yet");
 import { planDelta, adoptVersion, snapshotKey, getErCache, setErCache, baseFetchUrl, shouldFetchVersion, inFlowMarketWindow, shouldRefetchRange, shouldSkipStaleParse, firstPassWaitMs, processedKey, shouldFetchTape, PREHYDRATE_FALLBACK_MS } from "./optionsFlow/flowLoadPolicy";
 import { fetchPrehydrate } from "./optionsFlow/flowPrehydrate";
 import { fetchPartsBundle, SERVER_TOPPICKS_PARTS, TOP_PICK_RAW_PARTS, INTERACTION_PARTS } from "./optionsFlow/flowParts";
+import { useTabLists } from "./optionsFlow/useTabLists";
+import TabListsNote from "./optionsFlow/TabListsNote";
 import { topPicksUsable, topPickVariant, reviveTopPickVariant } from "./optionsFlow/flowTopPicksProduct";
 import { fetchSearchProduct } from "./optionsFlow/flowRecentWindow";  // wave 5: asks for a labelled recent window
 import { traceDataset, markFirstContent } from "./optionsFlow/flowKeyTrace";
@@ -1953,6 +1955,9 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
       .catch(() => {});
     return () => { cancelled = true; };
   }, [D, servedTopPicks, top5Detail, etfGeneration, csvFile, dateFilter]);
+
+  // Every other tab's lists come when the tab is opened (`DEFERRED_KEYS_BY_SURFACE`).
+  const tabLists = useTabLists({ enabled: USE_PARTS, D, setD, tab, batch: batchMode, csvFile, dateFilter, versionRef: dataVersionRef });
 
   const FD = useMemo(() => {
     // ⛔ FD IS TRACED SEPARATELY. The last branch returns a PLAIN copy of D, and
@@ -6381,6 +6386,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
             range (see flowBootstrap.test.js). The panel is self-contained — it
             fetches /api/options/market-tide, renders nothing until
             OPTIONS_MARKET_TIDE_ENABLED, and reads no flow (D/FD) state. */}
+        <TabListsNote lists={tabLists} />
         {tab==="Market Tide" && (
           <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
             <MarketTidePanel />
@@ -8785,10 +8791,9 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     const isEtf = isETF(w.S, "");
                     return dataMode === "stocks" ? !isEtf : isEtf;
                   };
-                  // ⛔ WATCH is a DEFERRED part that no fetch site requests on the
-                  // parts path (same gap as ALL_SYMS), so `D.WATCH` is undefined
-                  // and a bare `.filter` crashed the OI Check tab on open. Guard so
-                  // the tab renders empty instead of throwing until WATCH is wired.
+                  // ⛔ WATCH arrives when this tab is opened (useTabLists), so
+                  // `D.WATCH` is undefined until it lands and a bare `.filter`
+                  // would crash the tab in that moment.
                   const visible = oiSearch ? (D.WATCH||[]).filter(w=>(w.S||"").includes(oiSearch)&&w.OI>=5).filter(_tabOk).sort((a,b)=>b.P-a.P).slice(0,40)
                     : (D.WATCH||[]).filter(w=>w.OI>=5&&(capFilter==="All"||w.cap===capFilter)).filter(_tabOk).slice(0,100);
                   fetchPrices(visible.map(w=>({sym:w.S,cp:w.CP,strike:w.K,exp:w.E})));
@@ -8807,9 +8812,8 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                 const isEtf = isETF(w.S, "");
                 return dataMode === "stocks" ? !isEtf : isEtf;
               };
-              // ⛔ WATCH is never fetched on the parts path (see the button guard
-              // above) — this render-time `.filter` is what actually blanked the
-              // OI Check tab on open. Guard against the undefined deferred key.
+              // ⛔ Undefined until this tab's list lands (see the button guard
+              // above): a bare `.filter` here once crashed the tab on open.
               const watchAll = oiSearch ? (D.WATCH||[]).filter(w=>(w.S||"").includes(oiSearch)&&w.OI>=5).filter(_tabOk).sort((a,b)=>b.P-a.P).slice(0,40)
                 : (D.WATCH||[]).filter(w=>w.OI>=5&&(capFilter==="All"||w.cap===capFilter)).filter(_tabOk).slice(0,100);
               // Enrich with live OI data

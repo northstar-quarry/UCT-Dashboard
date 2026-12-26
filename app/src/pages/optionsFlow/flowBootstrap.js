@@ -18,7 +18,7 @@
 //   all_trades        11.43 MB / 29,514  only to build `contractTotals` for the
 //                                        single "TOP 10 FLOW PICKS" table
 //   all_directional    5.01 MB / 12,893  only to build `tkMap` for that SAME table
-//   WATCH              3.17 MB /  9,499  NO - Tracker/Watchlist tabs only
+//   WATCH              3.17 MB /  9,499  NO - OI Check and Tracker tabs only
 //   ALL_SYMS           -                 NO - Search tab only (7078, 7087)
 //   UOA_TRADES         -                 NO - zero references in the entire page
 //   darkPool           -                 NO - zero references in the entire page
@@ -121,7 +121,12 @@ export function splitAggregate(D) {
  * Which deferred keys a given surface needs, so a tab fetches once for
  * everything it will read rather than once per array.
  *
- * Derived from the same audit. A surface not listed needs nothing deferred.
+ * ⚰️ UNTIL 2026-12-26 NOTHING READ THIS TABLE. `useTabLists` does now. Before it,
+ * the raw lists were fetched only when the server's TOP 10 was declined, so on an
+ * ordinary open the Leaderboard and OI Check were blank, Batch Search did nothing,
+ * and the Tracker showed the last saved open interest instead of the day's. `flowBootstrap.test.js` re-derives the tabs' own reads from the page.
+ *
+ * A surface not listed needs nothing deferred.
  */
 export const DEFERRED_KEYS_BY_SURFACE = Object.freeze({
   // "TOP 10 FLOW PICKS" is the ONLY first-paint reader, and it reads both.
@@ -129,22 +134,37 @@ export const DEFERRED_KEYS_BY_SURFACE = Object.freeze({
   // only on Watchlist. Listed for accuracy — in practice both arrive with the
   // post-paint INTERACTION_KEYS fetch long before any of these surfaces opens.
   marketRead: Object.freeze(['all_directional', 'all_trades', 'TICKER_DB']),
-  leaderboard: Object.freeze(['all_directional', 'all_trades', 'TICKER_DB']),
+  leaderboard: Object.freeze(['all_directional', 'TICKER_DB']),
   topFlow: Object.freeze(['all_trades', 'TICKER_DB']),
-  search: Object.freeze(['all_directional', 'ALL_SYMS', 'TICKER_DB']),
+  // One ticker has its own source (`/api/flow/ticker-product`); Batch Search reads the list.
+  batchSearch: Object.freeze(['all_directional', 'TICKER_DB']),
+  oiCheck: Object.freeze(['WATCH']),
   tracker: Object.freeze(['WATCH']),
-  watchlist: Object.freeze(['WATCH', 'all_directional', 'CONV', 'TICKER_DB']),
+  watchlist: Object.freeze(['all_directional', 'CONV', 'TICKER_DB']),
 })
 
+const SURFACE_BY_TAB = Object.freeze({
+  'Leaderboard': 'leaderboard',
+  'Top Flow': 'topFlow',
+  'OI Check': 'oiCheck',
+  'Tracker': 'tracker',
+  'Watchlist': 'watchlist',
+})
+
+/** The surface an open tab is, or null for a tab that needs nothing more. */
+export function surfaceOf(tab, { batch = false } = {}) {
+  if (tab === 'Search') return batch ? 'batchSearch' : null
+  return SURFACE_BY_TAB[tab] || null
+}
+
 /**
- * True when `D` is a bootstrap payload still missing keys the surface reads.
- * Callers use this to decide whether to fetch the deferred half — never to
- * decide whether to RENDER something reduced.
+ * The lists `surface` reads that `D` does not hold yet. INTERACTION_KEYS are left out:
+ * the page fetches those two for itself right after first paint.
  */
-export function needsDeferred(D, surface) {
+export function listsMissing(D, surface) {
   const need = DEFERRED_KEYS_BY_SURFACE[surface]
-  if (!D || !need) return false
-  return need.some((k) => D[k] === undefined)
+  if (!D || !need) return []
+  return need.filter((k) => !INTERACTION_KEYS.includes(k) && D[k] === undefined)
 }
 
 /** Merge a deferred payload into a bootstrap one, returning a new object. */
@@ -161,7 +181,7 @@ export function mergeDeferred(bootstrap, deferred) {
  * move the problem — the member would trade "download the whole tape at startup"
  * for "download most of the tape on the first tab click". Per-key parts let a
  * surface request exactly what it reads (see DEFERRED_KEYS_BY_SURFACE): the
- * Tracker asks for WATCH alone and never receives `all_trades`, and each part
+ * OI Check asks for WATCH alone and never receives `all_trades`, and each part
  * gets its own cacheable URL rather than sharing one that changes whenever any
  * of its members do.
  *
