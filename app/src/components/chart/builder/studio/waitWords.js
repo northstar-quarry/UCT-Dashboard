@@ -11,6 +11,9 @@
 //   * how long this one has been going, in round words (never a ticking counter: the 2026-12-01 rule stands);
 //   * that it has gone past what is usual here.
 //
+// (2026-12-25) A turn asked for as a stream now hears the server's own stage (`turnStages.js`, announced by `WaitLine`);
+// these words are what the wait says when no stage was named.
+//
 // No React and no clock of its own: every function takes the time it is asked about.
 
 /** The line while a turn is in flight and nothing says it is slow. */
