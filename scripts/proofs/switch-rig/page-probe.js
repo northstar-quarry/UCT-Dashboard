@@ -550,12 +550,15 @@
     const out = {}
     try {
       const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('uct-device-store')
+      let usage
       for await (const [n] of d.entries()) {
         const m = /^([xey]?[0-9A-Z]+)\.(\d+)\.prog$/.exec(n); if (!m) continue
-        let of = null, have = null
+        let of = null, have = null, open = false
         try { of = JSON.parse(await (await (await d.getFileHandle(n)).getFile()).text()).bytes ?? null } catch { /* unread */ }
-        try { have = (await (await d.getFileHandle(`${m[1]}.${m[2]}.pack`)).getFile()).size } catch { /* held open by the worker */ }
-        out[m[1]] = { have, of }
+        try { have = (await (await d.getFileHandle(`${m[1]}.${m[2]}.pack`)).getFile()).size } catch { open = true /* held open by the worker */ }
+        // (round 11, review G2) a pack the worker holds open cannot be sized: the store's usage stands in for its growth
+        if (open && usage === undefined) { try { usage = (await navigator.storage.estimate()).usage ?? null } catch { usage = null } }
+        out[m[1]] = open ? { have, of, open, usage } : { have, of }
       }
     } catch { /* no store yet */ }
     return JSON.stringify(out)

@@ -68,8 +68,10 @@
   background: transparent;
   color: var(--signature-dim);
   cursor: pointer;
+  transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out);
 }
 .close:hover { background: var(--signature-card); color: var(--signature-bright); }
+.close:active { background: var(--signature-raised); color: var(--signature-bright); }
 
 .cardBody { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 
@@ -96,7 +98,7 @@
 }
 /* the card's inner width: its 400 less the 1 px edge and the 20 px padding on each side (two classes, so it wins
    over the text box's own width: 100%, which is for the sheets) */
-.scroll > .text, .scroll > .fold, .scroll > .picture { flex: none; box-sizing: border-box; width: calc(var(--report-w) - 42px); }
+.scroll > .text, .scroll > .fold, .scroll > .attach { flex: none; box-sizing: border-box; width: calc(var(--report-w) - 42px); }
 /* the reported bar (Release 4) keeps the same width, for the same reason */
 .scroll > .bar { flex: none; box-sizing: border-box; width: calc(var(--report-w) - 42px); }
 .foot { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 12px 20px 18px; }
@@ -227,6 +229,17 @@
 
 /* ── The picture row (Release 3, PictureRow.jsx): its own stylesheet draws it; here is only where it sits ──────── */
 .picture { min-width: 0; }
+/* The picture row and the recording row (recording/RecordingRow.jsx) share one place. While each is one quiet
+   button they stand side by side; as soon as either has more to show it takes the whole width and the other goes
+   under it. */
+.attach { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; }
+.attach > * { flex: 1 1 100%; min-width: 0; }
+.attach > [data-state="button"] { flex: 0 1 auto; max-width: 100%; }
+/* Until the server has said whether a recording may be sent, its row shows nothing. It takes a line of its own only
+   where the picture row is the tall one (a picture is being taken there, so the button could never stand beside it):
+   then nothing moves when the answer comes. */
+.attach > .record[data-state="waiting"], .attach > .record[data-state="off"] { display: none; }
+.attach[data-tall] > .record[data-state="waiting"], .attach[data-tall] > .record[data-state="off"] { display: flex; }
 /* what the panel puts inside the app's Sheet, marked so a picture of the page leaves the panel out (ReportFrame.jsx):
    the wrapper has no box of its own, so the Sheet's body lays the panel out exactly as before */
 .skip { display: contents; }
@@ -256,6 +269,7 @@
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
+  transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out);
 }
 .send { flex: 1 1 auto; }
 /* the primary: a soft button one step brighter, soft white words (Signature: never a solid white pill) */
@@ -263,6 +277,12 @@
 .send:hover:not([aria-disabled="true"]), .btnBright:hover { background: var(--signature-sel); }
 .btn { background: var(--signature-card); color: var(--signature-text); }
 .btn:hover { background: var(--signature-raised); color: var(--signature-bright); }
+/* Pressed: one step past the hover. On glass nothing hovers, so this is the only answer a tap gets before the
+   screen changes. */
+.send:active:not([aria-disabled="true"]), .btnBright:active:not([aria-disabled="true"]) {
+  background: color-mix(in srgb, var(--signature-sel) 88%, var(--signature-bright));
+}
+.btn:active:not([aria-disabled="true"]) { background: var(--signature-sel); color: var(--signature-bright); }
 /* Send with nothing to send yet, or sending: dim, and still focusable (never `disabled`: ReportPanel.jsx) */
 .send[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 /* "Edit" while a try is on its way: dim, and still there (the focus it holds is never dropped) */
@@ -277,7 +297,11 @@
 }
 
 /* ── The receipt: takes the form's place at the form's height, and stays until closed ───────────────────────── */
-.receipt { box-sizing: border-box; display: flex; flex-direction: column; align-items: stretch; }
+/* It arrives: the words settle in, the mark a touch after them. Once, and never for a member who asked for less
+   motion (the block below). */
+.receipt { box-sizing: border-box; display: flex; flex-direction: column; align-items: stretch; animation: receiptIn 180ms var(--ease-out) 1; }
+@keyframes receiptIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes markIn { from { opacity: 0; transform: scale(0.84); } to { opacity: 1; transform: scale(1); } }
 .cardBody .receipt { padding: 16px 20px 20px; }
 .sentMark {
   align-self: flex-start;
@@ -289,6 +313,7 @@
   background: var(--signature-raised);
   border: 1px solid var(--signature-outline);
   color: var(--signature-bright);
+  animation: markIn 260ms var(--ease-out) 1;
 }
 .receiptHeading {
   margin: 14px 0 0;
@@ -331,7 +356,19 @@
 .pictureState { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 12px; }
 .pictureLine { margin: 0; font: 500 13px/1.4 var(--font-sans); color: var(--signature-dim); }
 .pictureLine:empty { display: none; }
-.receiptActions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
+/* how much of the recording has left: a hairline, like the one on the bar that recorded it */
+.progress { display: block; width: 100%; height: 2px; border-radius: 1px; background: var(--signature-card); overflow: hidden; }
+.progressFill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--signature-rest);
+  transform-origin: left center;
+  transition: transform 200ms linear;
+}
+/* The two ways on sit at the foot, where Send was: the receipt is as tall as the form it replaced (ReportPanel.jsx),
+   and room left over goes above them, not under them. */
+.receiptActions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: auto; padding-top: 16px; }
 
 /* ── Focus: every control shows a ring to the keyboard ────────────────────────────────────────────────────────── */
 .close:focus-visible, .foldSummary:focus-visible, .send:focus-visible, .btn:focus-visible, .btnBright:focus-visible {
@@ -360,8 +397,11 @@
 
 @media (prefers-reduced-motion: reduce) {
   .card { animation: none; }
+  .receipt, .sentMark { animation: none; }
+  .send, .btn, .btnBright, .close { transition: none; }
   .foldRegion { animation: none; }
   .foldChevron { transition: none; }
+  .progressFill { transition: none; }
 }
 
 /* A touch screen wider than 1024 (a large tablet on its side, a touch laptop) gets the card: its controls are still a
@@ -409,8 +449,10 @@
   background: transparent;
   color: var(--signature-dim);
   cursor: pointer;
+  transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out);
 }
 .back:hover { background: var(--signature-card); color: var(--signature-bright); }
+.back:active { background: var(--signature-raised); color: var(--signature-bright); }
 .back:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.45); outline-offset: 1px; }
 .sheetHead { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .sheetHead > .back { margin-left: -6px; }
@@ -437,6 +479,7 @@
   font: 500 13px/1 var(--font-sans);
   color: var(--signature-dim);
   cursor: pointer;
+  transition: color 120ms var(--ease-out);
 }
 .kind:hover { color: var(--signature-text); }
 .kind[aria-checked="true"] { font-weight: 600; color: var(--signature-bright); cursor: default; }
@@ -529,6 +572,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .suggestChevron { transition: none; }
+  .back, .kind { transition: none; }
 }
 @media (pointer: coarse) {
   .back, .kind, .suggestHide, .suggestQ, .suggestToggle { min-height: var(--tap-min); }

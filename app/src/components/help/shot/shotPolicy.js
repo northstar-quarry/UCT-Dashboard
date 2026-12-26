@@ -73,7 +73,7 @@ export function noteShot({ ms, ok } = {}) {
 // a Mac. So "not Chromium" already answers the button for them, as it does for Safari on a Mac and for Firefox
 // anywhere, and the desktop app and the Android app get exactly what any other Chromium gets. No platform is named
 // here, so no app can drift from another by this rule (tests/test_platform_branch_parity.py).
-const isChromium = (nav) => {
+export const isChromium = (nav) => {
   const brands = nav?.userAgentData?.brands
   if (Array.isArray(brands) && brands.some((b) => /chromium/i.test(String(b?.brand || '')))) return true
   return /Chrome\//.test(String(nav?.userAgent || ''))

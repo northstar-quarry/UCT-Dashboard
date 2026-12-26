@@ -29,6 +29,11 @@ export const FORMULA_LIMITS = Object.freeze(new Set([
   'pine:tuple', 'pine:statement', 'pine:drawing', 'pine:text-value', 'pine:colour-value', 'pine:na', 'pine:history-ref',
   'pine:offset-literal', 'pine:window', 'pine:roundtrip', 'pine:budget', 'pine:no-output', 'pine:objects-only',
   'pine:presentation-only', 'pine:constant-only', 'pine:hidden-only', 'pine:fn-history-in-block',
+  // ⭐⭐ ENGINE 157 — a drawing's style, place or colour worked out by lines, drawings removed as the script runs, a strategy's orders, and how long one
+  // formula or its history may be: the bar-by-bar lane has none of these walls. ⚰️ A table of futures was told first that its position "is a value
+  // this door cannot read", and only then that the script reads an exchange UCT does not hold: fifteen scripts of 1,321, and 27 like them.
+  'pine:enum-unreadable', 'pine:prop-unreadable', 'pine:object-removal-lost', 'pine:strategy-call', 'pine:timeout', 'pine:install',
+  'budget:lookback', 'budget:nodes',
 ]))
 
 /** Formula-lane refusals that are the whole answer: the script is held by a comparison with TradingView it failed. */

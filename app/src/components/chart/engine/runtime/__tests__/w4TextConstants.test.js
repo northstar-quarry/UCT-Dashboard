@@ -129,12 +129,13 @@ period := close > 0 ? "15" : "5"
       + `timeinrange(res, sess) => time(res, sess) != 0
 plot(timeinrange(period, "0930-1000:23456") ? 1 : 0)
 `)
-    expect(r.guard).toBe('runtime:history-dynamic-offset')
+    // (engine 157 reads a timeframe that changes from bar to bar, `hist-check-685`; not on this chart, which runs through the night)
+    expect(r.guard).toBe('runtime:chart-clock')
   })
   it('CONTROL: a timeframe written per bar is not fixed', () => {
     const r = refuse5(`${HEAD5}var string t = "5"\nt := close > 0 ? "5" : "15"\n`
       + `inS(r, s) => not na(time(r, s))\nplot(inS(t, "0930-1000:23456") ? 1 : 0)\n`)
-    expect(r.guard).toBe('runtime:history-dynamic-offset')
+    expect(r.guard).toBe('runtime:chart-clock') // (engine 157, as above)
   })
 })
 
@@ -367,10 +368,10 @@ describe('what stays refused BY NAME', () => {
     const want = BARS5.map((_, i) => (i >= 102 && i < 198 ? 1 : 0))
     expect(o).toEqual(want)
   })
-  it('a week in the session clock, by name; 15 minutes on a chart that runs through the night, by its clock (engine 139)', () => {
+  it('15 minutes on a chart that runs through the night, by its clock (engine 139); a week with a session is read (engine 157, `hist-check-685`)', () => {
     const at = (tf) => refuse5(`${HEAD5}${STATE}inS(r, s) => not na(time(r, s))\nplot(inS("${tf}", "0930-1000:23456") ? 1 : 0)\n`)
-    expect(at('W').guard).toBe('pine:function')
-    expect(at('W').message).toMatch(/this asks for "W"/)
+    const [week] = run5(`${HEAD5}${STATE}inS(r, s) => not na(time(r, s))\nplot(inS("W", "0930-1000:23456") ? 1 : 0)\n`)
+    expect(week).toHaveLength(BARS5.length)
     expect(at('15').guard).toBe('runtime:chart-clock')
   })
   it('a malformed day list', () => {

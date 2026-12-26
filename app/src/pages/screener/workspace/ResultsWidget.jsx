@@ -33,7 +33,7 @@ import useActs from './useActs'
 import useMarketNote from './marketNote'
 import { createWidgetHome, keptIn } from './widgetHome'
 import { WAITING, readPart, useBus, useScreenerBoard } from './screenBus'
-import { inkStyle, lookStyle } from './widgetLook'
+import { inkStyle, lookStyle, showsIn } from './widgetLook'
 import { nextSort } from '../../../lib/presentation/dataGrid'
 import { cleanColumns, columnsForScreen, describeColumns, sortShownAs, tableLayout } from '../focus/tableColumns'
 import ColumnChooser from './ColumnChooser'
@@ -289,7 +289,8 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const pickCols = keys => (asLine ? asTableNow([...keys.filter(k => !LINE_NUMBERS.includes(k)), ...keys.filter(k => LINE_NUMBERS.includes(k))], true) : setCols(keys))
   const setSetup = on => (asLine ? asTableNow(LINE_NUMBERS, on) : setOpts({ setup: on || undefined }))
   const sortBy = (key, dir) => ed.setSort(dir ? { key, dir } : nextSort(s.rank ? null : s.sort, key, k => (k === 'ticker' ? 'asc' : 'desc')))
-  const shape = { logos: !!opts.logos, spark: !!opts.spark, place: !!x.rsRowShown?.place, setup: !!opts.setup }
+  const logos = showsIn('logos', opts), spark = showsIn('spark', opts)
+  const shape = { logos, spark, place: !!x.rsRowShown?.place, setup: !!opts.setup }
   const layout = tableCols && tableLayout(tableCols, opts.widths, shape)
   const table = tableCols && {
     Row: TableRow, columns: tableCols, className: tableCss.list, style: { '--tcols': layout.cols, '--tmin': layout.min },
@@ -302,7 +303,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
     table, marks, setup: !!opts.setup, style: asLine ? lineStyle(opts.lineWidths) : undefined,
     cols: asLine && !phone ? <LineHead sort={s.rank ? null : sortShownAs(s.sort)} widths={opts.lineWidths} shape={shape} onSort={sortBy} onWidths={w => setOpts({ lineWidths: Object.keys(w).length ? w : undefined })}
       onChoose={() => setChoosing(v => !v)} choosing={choosing} addRef={chooseBtn} /> : null,
-    rows, head: false, logos: !!opts.logos, spark: !!opts.spark, group: !!opts.group, seen: !!opts.seen, hints: !!opts.hints, roomy: !!opts.roomy,
+    rows, head: false, logos, spark, group: !!opts.group, seen: !!opts.seen, hints: !!opts.hints, roomy: !!opts.roomy,
   }
   // On a phone it stands in the title row, where every widget there has its own (`more`, phone/PhoneWidget.jsx).
   const menu = (
@@ -355,7 +356,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
     body = (
       <Suspense fallback={<ListSkeleton />}>
         <PastDay id={id} color={color} day={past} name={current?.name || 'Custom screen'} spec={s.baseSpec} sort={s.sort} metaFilters={x.meta?.filters} earliest={earliest}
-          settings={opts.settings || null} logos={!!opts.logos} onDay={setDay} onCount={countPast} onUse={() => bus.use(id)} onPress={phone?.stock} />
+          settings={opts.settings || null} logos={logos} onDay={setDay} onCount={countPast} onUse={() => bus.use(id)} onPress={phone?.stock} />
       </Suspense>
     )
   } else if (x.error) {

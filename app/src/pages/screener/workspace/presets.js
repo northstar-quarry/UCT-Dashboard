@@ -21,14 +21,17 @@ export const PRESETS = Object.freeze([
   { id: 'groups', name: 'Groups first', blurb: 'The themes a list is made of. Press one to see its stocks, then a stock to see its chart.',
     widgets: [W(GROUPS, 0, 0, 6, 20, 'A', { by: 'theme' }), W(RESULTS, 6, 0, 6, 20, 'A', { rows: 'line' }), W('chart', 12, 0, 12, 13), W(WHY, 12, 13, 12, 7)] },
   { id: 'inside', name: 'Inside a list', blurb: 'A list in figures: its averages, its sectors, how strong its stocks are and how far they move in a day.',
-    widgets: [W(RESULTS, 0, 0, 6, 20, 'A', { rows: 'line' }), W(NUMBERS, 6, 0, 18, 4), W(GROUPS, 6, 4, 8, 8), W(PLOT, 14, 4, 10, 8), W(SPREAD, 6, 12, 8, 8, 'A', { field: 'adr_pct' }), W('chart', 14, 12, 10, 8)] },
+    widgets: [W(RESULTS, 0, 0, 6, 20, 'A', { rows: 'line' }), W(NUMBERS, 6, 0, 18, 3), W(GROUPS, 6, 3, 8, 8), W(PLOT, 14, 3, 10, 8), W(SPREAD, 6, 11, 8, 9, 'A', { field: 'adr_pct' }), W('chart', 14, 11, 10, 9)] },
   { id: 'days', name: 'Day by day', blurb: 'How many stocks a screen found on each past day. Press a day to see its list.',
     widgets: [W(RESULTS, 0, 0, 6, 20, 'A', { rows: 'line' }), W(DAYS, 6, 0, 18, 8), W('chart', 6, 8, 18, 12)] },
 ])
 
-// "Board" gave its list more height on 2026-12-24. A board nobody has rearranged since it was made is on the new arrangement too;
+// "Board" gave its list more height on 2026-12-24, and "Inside a list" its pictures some of the figures' on 2026-12-26. A board nobody has rearranged since it was made is on the new arrangement too;
 // one that was changed in any way is the member's own and stays as it is.
-const WAS = { board: { '17,0,7,12': { h: 13 }, '17,12,7,8': { y: 13, h: 7 } } }
+const WAS = {
+  board: { '17,0,7,12': { h: 13 }, '17,12,7,8': { y: 13, h: 7 } },
+  inside: { '6,0,18,4': { h: 3 }, '6,4,8,8': { y: 3 }, '14,4,10,8': { y: 3 }, '6,12,8,8': { y: 11, h: 9 }, '14,12,10,8': { y: 11, h: 9 } },
+}
 export function redrawn(board) {
   const to = board.changed ? null : WAS[board.preset]
   if (!to) return board

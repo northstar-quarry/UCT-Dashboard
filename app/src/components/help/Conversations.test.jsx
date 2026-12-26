@@ -1,11 +1,15 @@
 // The member's own conversations inside the report panel (2026-12-26): the list, one conversation, the reply box,
 // and the answers that take one press ("Yes, it's fixed", "Yes, it's solved", a rating). The same routes and the
 // same rules as the Support page (lib/supportThread.js).
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { useState } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Conversations from './Conversations'
 import { replyDraft, resetDrafts } from './reportDraft'
+import { REPORTS_URL, clearOutbox, deliver } from './reportOutbox'
 import { pointer, restorePointer, supportServer } from './testing/supportServer'
 
 const T1 = () => ({
@@ -397,6 +401,8 @@ describe('"Is it fixed for you?"', () => {
     const ask = document.querySelector('[data-thread-fix]')
     expect(within(ask).getByText('Is it fixed for you?')).toBeTruthy()
     expect(within(ask).getAllByRole('button').map((b) => b.textContent)).toEqual(['Yes, it’s fixed', 'Still wrong'])
+    // the answer we hope for is marked as the lead (it stands a step above the other on the card)
+    expect(within(ask).getAllByRole('button').map((b) => b.hasAttribute('data-lead'))).toEqual([true, false])
     // one question at a time: "How did we do?" waits for this answer
     expect(screen.queryByRole('group', { name: 'Rate this conversation' })).toBeNull()
     expect(document.querySelector('[data-thread-closed]')).toBeNull()
@@ -487,6 +493,7 @@ describe('"Did this answer it?"', () => {
     await openThread()
     const ask = document.querySelector('[data-thread-solved]')
     expect(within(ask).getByText('Did this answer it?')).toBeTruthy()
+    expect(within(ask).getAllByRole('button').map((b) => b.hasAttribute('data-lead'))).toEqual([true, false])
     fireEvent.click(within(ask).getByRole('button', { name: 'Yes, it’s solved' }))
     expect(await screen.findByText('You marked this solved. Still stuck? Reopen it, or just reply.')).toBeTruthy()
     expect(s.posts(/resolve$/)).toHaveLength(1)
@@ -589,5 +596,132 @@ describe('a closed conversation', () => {
     render(<Harness />)
     await openThread()
     expect(screen.queryByRole('group', { name: 'Rate this conversation' })).toBeNull()
+  })
+})
+
+describe('the report’s recording (2026-12-26)', () => {
+  const CLIP = () => ({ id: 'v1', url: '/api/auth/tickets/t1/recordings/one.webm', bytes: 204800, seconds: 7, mime: 'video/webm', amounts_hidden: true, message_id: 'm1' })
+  const chip = () => document.querySelector('[data-recording-chip]')
+
+  it('sits under the report’s first message, and plays in place over the panel', async () => {
+    supportServer({ tickets: LIST(), threads: { t1: THREAD1() }, recordings: { t1: CLIP() } })
+    render(<Harness />)
+    await openThread()
+    await waitFor(() => expect(chip()).not.toBeNull())
+    expect(chip().getAttribute('aria-label')).toBe('Watch the recording, 0:07, amounts hidden')
+    const first = screen.getByRole('list', { name: 'Messages' }).querySelector('li')
+    expect(first.contains(chip())).toBe(true)
+    expect(document.querySelectorAll('[data-recording-chip]')).toHaveLength(1)
+    fireEvent.click(chip())
+    const player = screen.getByRole('dialog', { name: 'Your recording' })
+    expect(player.querySelector('video').getAttribute('src')).toBe('/api/auth/tickets/t1/recordings/one.webm')
+  })
+
+  it('a report without one shows none, and the conversation reads as it always did', async () => {
+    const s = supportServer({ tickets: LIST(), threads: { t1: THREAD1() } })
+    render(<Harness />)
+    await openThread()
+    await waitFor(() => expect(s.calls.some((c) => c.url === '/api/auth/tickets/t1/recording')).toBe(true))
+    expect(chip()).toBeNull()
+    expect(screen.getByText('Try it now.')).toBeTruthy()
+  })
+
+  it('a recording that cannot be asked for never fails the conversation', async () => {
+    const s = supportServer({ tickets: LIST(), threads: { t1: THREAD1() } })
+    s.fail['GET /api/auth/tickets/t1/recording'] = { status: 500 }
+    render(<Harness />)
+    await openThread()
+    expect(screen.getByText('Try it now.')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(chip()).toBeNull()
+  })
+
+  it('⛔ an address that is not the server’s own route for the file is not shown', async () => {
+    supportServer({ tickets: LIST(), threads: { t1: THREAD1() }, recordings: { t1: { ...CLIP(), url: 'https://elsewhere.example/one.webm' } } })
+    render(<Harness />)
+    await openThread()
+    await screen.findByText('Try it now.')
+    expect(chip()).toBeNull()
+    expect(document.querySelector('video')).toBeNull()
+  })
+
+  it('⛔ one conversation’s recording is never shown in another', async () => {
+    const T2 = { ticket: { ...T1(), id: 't2', public_no: 1043, subject: 'Billing question' }, messages: [{ id: 'n1', sender_role: 'member', message: 'A question.', created_at: '2026-12-25 09:00:00' }] }
+    supportServer({ tickets: LIST(), threads: { t1: THREAD1(), t2: T2 }, recordings: { t1: CLIP() } })
+    render(<Harness />)
+    await openThread('t1')
+    await waitFor(() => expect(chip()).not.toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'Back to your reports' }))
+    await openThread('t2')
+    await screen.findByText('A question.')
+    expect(chip()).toBeNull()
+  })
+
+  it('one that is still on its way when the conversation opens shows the moment it has arrived', async () => {
+    const s = supportServer({ tickets: LIST(), threads: { t1: THREAD1() } })
+    const threadFetch = globalThis.fetch
+    // the report's words answer as the report t1; its recording goes by XMLHttpRequest, answered by hand
+    const xhrs = []
+    globalThis.XMLHttpRequest = class { constructor() { this.upload = {}; xhrs.push(this) } open() {} send() {} abort() {} }
+    globalThis.fetch = vi.fn(async (url, init) => (String(url) === REPORTS_URL
+      ? new Response(JSON.stringify({ id: 't1', message_id: 'm1', public_no: 1042, kind: 'problem' }), { status: 200 })
+      : threadFetch(url, init)))
+    await deliver({
+      kind: 'problem', message: 'It froze.', token: 'report-000000000000000000000009', context: { v: 1 }, picture: null,
+      recording: { blob: new Blob(['clip'], { type: 'video/webm' }), seconds: 7, hidden: true },
+    })
+    expect(xhrs).toHaveLength(1)
+    render(<Harness />)
+    await openThread()
+    await screen.findByText('Try it now.')
+    expect(chip()).toBeNull()
+    // it arrives: the server has it now, and the open conversation asks again
+    s.recordings.t1 = CLIP()
+    await act(async () => { xhrs[0].status = 200; xhrs[0].responseText = '{}'; xhrs[0].onload(); await Promise.resolve() })
+    await waitFor(() => expect(chip()).not.toBeNull())
+    clearOutbox()
+  })
+})
+
+// The answers sit ON a card. The panel's quiet button is the card's own colour, so without these rules "Great",
+// "Okay", "Not good" and "Reopen" were bare words (seen on a real screen, 2026-12-26).
+describe('the stylesheet', () => {
+  const HERE = path.dirname(fileURLToPath(import.meta.url))
+  const CSS = fs.readFileSync(path.join(HERE, 'Conversations.module.css'), 'utf8').replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '')
+  const PANEL = fs.readFileSync(path.join(HERE, 'ReportPanel.module.css'), 'utf8').replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '')
+  const block = (css, head) => {
+    const from = css.indexOf(head)
+    if (from === -1) return ''
+    let depth = 0
+    for (let i = css.indexOf('{', from); i < css.length; i += 1) {
+      if (css[i] === '{') depth += 1
+      if (css[i] === '}') { depth -= 1; if (depth === 0) return css.slice(from, i + 1) }
+    }
+    return ''
+  }
+
+  it('an answer on a card is a step above the card, and the one we hope for a step above that', () => {
+    // what the buttons would be without it: the card's own colour
+    expect(/\.ask \{[^}]*background: var\(--signature-card\)/.test(CSS)).toBe(true)
+    expect(/\.btn \{ background: var\(--signature-card\);/.test(PANEL)).toBe(true)
+    expect(CSS).toMatch(/\.ask button:not\(\.quiet\) \{ background: var\(--signature-raised\); \}/)
+    expect(CSS).toMatch(/\.ask button\[data-lead\] \{ background: var\(--signature-sel\); box-shadow: inset 0 0 0 1px var\(--signature-outline\); \}/)
+    // "Change" (a rating already given) stays the quiet underlined word it is
+    expect(CSS).not.toMatch(/\.ask \.quiet \{[^}]*background: var\(--signature-(raised|sel)\)/)
+    // an answer that is off shows no hover
+    expect(CSS).toMatch(/\.ask button:not\(\.quiet\):hover:not\(\[aria-disabled="true"\]\) \{/)
+  })
+
+  it('a press on a report row is answered, and nothing moves for a member who asked for less motion', () => {
+    expect(CSS).toMatch(/\.row:active \{ background: var\(--signature-sel\); \}/)
+    expect(CSS).toMatch(/\.attach:active \{/)
+    expect(block(CSS, '@media (prefers-reduced-motion: reduce)')).toMatch(/\.row, \.link, \.quiet, \.attach, \.diagToggle \{ transition: none; \}/)
+    expect(CSS).not.toMatch(/infinite|@keyframes/)
+  })
+
+  it('640 and 1024 are the only widths it asks about, and gold is nowhere in it', () => {
+    const widths = [...CSS.matchAll(/(?:max|min)-width:\s*(\d+)px/g)].map((m) => Number(m[1]))
+    expect(widths.every((w) => w === 640 || w === 1024)).toBe(true)
+    expect(CSS).not.toMatch(/--ut-gold/)
   })
 })

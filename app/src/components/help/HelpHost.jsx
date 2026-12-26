@@ -96,6 +96,9 @@ export default function HelpHost() {
       // closing as the panel opens, so with the menu open what counts is what was up under IT; a panel that is
       // already open keeps its answer.
       const { menu: openMenu, panel: openPanel } = live.current
+      // The tab is being recorded for the panel that is open (it is out of the way meanwhile): a Help door pressed
+      // now stops the recording and brings that panel back with it. A new panel in its place would drop it.
+      if (openPanel && panelDoor.loaded()?.default?.stopRecording?.()) { setMenu(null); return }
       const overModal = openMenu ? openMenu.under : openPanel ? openPanel.overModal : bodyLocked()
       panelDoor.reset()
       setMenu(null)

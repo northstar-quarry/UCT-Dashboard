@@ -7,8 +7,8 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import SupportInbox, {
-  digestResultLine, fillSavedReply, isLongWait, matchesSearch, onTimeLine, pictureLine, refNo, sentRows, shotAlt, sortForInbox,
-  waitedFor,
+  digestResultLine, fillSavedReply, isLongWait, matchesSearch, onTimeLine, pictureLine, recordingLine, refNo, sentRows, shotAlt,
+  sortForInbox, waitedFor,
 } from './SupportInbox'
 import { KIND_COPY } from '../help/reportCopy'
 
@@ -731,6 +731,84 @@ describe('the report’s picture (Release 3)', () => {
     expect(await within(d).findByAltText('Picture of the page')).toBeInTheDocument()
     const fold = within(d).getByText('What was sent').closest('details')
     expect([...fold.querySelectorAll('dt')].map(dt => dt.textContent)).toContain('Picture')
+  })
+})
+
+describe('the report’s recording (2026-12-26)', () => {
+  const stored = { id: 'v1', url: '/api/auth/tickets/t1/recordings/one.webm', bytes: 204800, seconds: 18, mime: 'video/webm', amounts_hidden: true, message_id: 'm1' }
+  const base = { page_path: '/charts', page_name: 'Charts', client: { v: 1, board: 'My board', screen: { w: 1440, h: 900 } }, server: {}, flags: '' }
+  const row = (recording) => sentRows({ ...base, recording }).find(r => r.label === 'Recording')?.value
+  const chip = (d) => d.querySelector('[data-recording-chip]')
+
+  async function openWith(context) {
+    tickets = [{ id: 't1', public_no: 1042, subject: 'Chart froze', status: 'open', updated_at: '2026-12-10 11:00:00', waiting_since: null, message_count: 2 }]
+    threads = { t1: { ...thread, context } }
+    renderInbox({})
+    fireEvent.click(await screen.findByRole('button', { name: 'Open: R-1042 Chart froze' }))
+    const d = await screen.findByRole('dialog', { name: 'Conversation' })
+    await within(d).findByText('Try now')
+    return d
+  }
+
+  it('"What was sent" says a recording went, how long it is and whether amounts were hidden in it', () => {
+    expect(row(stored)).toBe('Attached, 0:18, amounts hidden')
+    expect(row({ ...stored, amounts_hidden: false, seconds: 75 })).toBe('Attached, 1:15, amounts showing')
+    // a length the browser did not say is left out, never shown as 0:00
+    expect(row({ ...stored, seconds: 0 })).toBe('Attached, amounts hidden')
+    expect(row({ expired: true, amounts_hidden: true })).toBe('Deleted after 180 days')
+    expect(recordingLine(stored)).toBe('Attached, 0:18, amounts hidden')
+  })
+
+  it('no recording is no row; a report from before recordings reads as it did', () => {
+    for (const none of [null, undefined, '', 7]) expect(row(none)).toBeUndefined()
+    expect(sentRows({ ...base, recording: null }).map(r => r.label)).toEqual(['Page', 'Board', 'Screen'])
+    expect(recordingLine(null)).toBe('')
+  })
+
+  it('the row sits after Picture, in the drawer’s folded block', async () => {
+    const d = await openWith({ ...base, recording: stored, picture: { id: 'a1', url: '/api/auth/tickets/t1/attachments/one.webp', amounts_hidden: true, source: 'page' } })
+    const fold = within(d).getByText('What was sent').closest('details')
+    expect([...fold.querySelectorAll('dt')].map(dt => dt.textContent)).toEqual(['Page', 'Board', 'Picture', 'Recording', 'Screen'])
+  })
+
+  it('it plays from under the member’s first message, in the team’s words', async () => {
+    const d = await openWith({ ...base, recording: stored })
+    const button = chip(d)
+    expect(button.getAttribute('aria-label')).toBe('Watch the recording, 0:18, amounts hidden')
+    expect(within(button).getByText('Member’s recording')).toBeInTheDocument()
+    expect(button.closest('li')).toBe(within(d).getByText('It froze').closest('li'))
+    expect(d.querySelectorAll('[data-recording-chip]')).toHaveLength(1)
+    fireEvent.click(button)
+    const player = screen.getByRole('dialog', { name: 'Member’s recording' })
+    expect(player.querySelector('video').getAttribute('src')).toBe('/api/auth/tickets/t1/recordings/one.webm')
+    expect(within(player).getByText('Recorded by the member and sent with this report.')).toBeInTheDocument()
+  })
+
+  it('one that has expired is a row, and nothing to play', async () => {
+    const d = await openWith({ ...base, recording: { expired: true, amounts_hidden: false } })
+    const fold = within(d).getByText('What was sent').closest('details')
+    expect([...fold.querySelectorAll('dt')].map(dt => dt.textContent)).toContain('Recording')
+    expect(chip(d)).toBeNull()
+  })
+
+  it('⛔ an address that is not the server’s own route for the file is never played', async () => {
+    const d = await openWith({ ...base, recording: { ...stored, url: 'https://elsewhere.example/one.webm' } })
+    expect(chip(d)).toBeNull()
+    expect(d.querySelector('video')).toBeNull()
+  })
+
+  it('a recording that arrives after the drawer opened (it uploads after the words) shows without reopening', async () => {
+    const looks = []
+    const realSet = globalThis.setInterval
+    vi.spyOn(globalThis, 'setInterval').mockImplementation((fn, ms, ...rest) => {
+      if (ms === 4000) { looks.push(fn); return 0 }
+      return realSet(fn, ms, ...rest)
+    })
+    const d = await openWith({ ...base, recording: null })
+    expect(chip(d)).toBeNull()
+    threads = { t1: { ...thread, context: { ...base, recording: stored } } }
+    await act(async () => { looks.at(-1)(); await Promise.resolve() })
+    await waitFor(() => expect(chip(d)).not.toBeNull())
   })
 })
 

@@ -5406,6 +5406,18 @@
       "values": ["unset / empty / auto = the report panel may take a picture of the page by itself where the device allows it, and offers the 'Add a picture' button everywhere else", "button = no automatic picture on any device: a picture is added only when the member taps the button", "off = no picture row in the report panel at all, and the server refuses a report picture (403); ordinary Support-form attachments are not affected", "anything else = button (a typing mistake never leaves automatic pictures on)"],
       "owner": "support (help and feedback, Release 3)",
       "note": "The remote off switch for the picture a problem report can carry (ruling R3-3). On by default and set on no service. Set it to button if automatic pictures misbehave in production, or to off to take the picture row away, without a deploy: the answer is read per request, and a browser asks again on its next page load (the panel keeps the answer for the page session; until it has answered, or if it fails, the panel behaves as button). It is answered by its own small route (any signed-in member, with or without a plan) and NOT through the unread-count poll, which always-loaded code reads. With off the server also refuses a report picture that a panel loaded earlier still tries to send (403 'Pictures are turned off for now'; the words of the report are kept, and the panel says so and offers no second try). It does not delete a stored picture and does not stop the 180-day delete of report pictures (support_attachments.sweep_expired, on the support clock). Rails: tests/test_support_pictures.py."
+    },
+    "SUPPORT_RECORDING_MODE": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-26",
+      "read_at": "api/services/support_recordings.py::recording_mode, read on every GET /api/auth/reports/options (the report panel asks once per page session, when its code is warmed) and on every upload of a report's recording",
+      "kind": "mode",
+      "status": "armed",
+      "where": [],
+      "default": "unset = on",
+      "values": ["unset / empty / on = the report panel may offer a short screen recording, and the server stores one per report", "off = no recording in the report panel at all, and the server refuses a report's recording (403); the report's picture and ordinary Support-form attachments are not affected", "anything else = off (a typing mistake never leaves recordings on)"],
+      "owner": "support (help and feedback, the report's recording)",
+      "note": "The remote off switch for the short screen recording a problem report can carry (one per report, WebM or MP4, at most 15 MB, stored as it came beside the report's picture; api/services/support_recordings.py). On by default and set on no service. Set it to off to take recordings away at once, without a deploy: the answer is read per request, GET /api/auth/reports/options says \"recording\": \"off\" to the next panel that asks, and the server also refuses a recording that a panel loaded earlier still tries to send (403 'Recordings are turned off for now'; the words of the report are kept). Only the two words are read: on and off. Anything else is off. It is separate from SUPPORT_PICTURE_MODE: either can be off with the other on. It does not delete a stored recording, does not stop the team or the member from playing one, and does not stop the 180-day delete of report recordings (support_recordings.sweep_expired_recordings, on the support clock, in the same 03:00 ET job as the pictures). Rails: tests/test_support_recordings.py."
     }
   }
 }

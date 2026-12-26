@@ -26,13 +26,18 @@ test('a whole set handed back keeps only the colour that changed, and never the 
   fireEvent.click(screen.getByText('theme'))
   expect(kept).toHaveBeenCalledWith({ rows: 'line', settings: { fontSize: 13, bg: '#123456' } })
 })
-test('rows and switches are the list\'s own options, and a switch that is off is not kept', async () => {
+test('rows and switches are the list\'s own options, and one that is as it comes is not kept', async () => {
   const kept = await open({ list: true, opts: { spark: true } })
   fireEvent.click(screen.getByText('rows'))
-  expect(kept).toHaveBeenLastCalledWith({ spark: true, rows: 'cards', logos: true })
+  expect(kept).toHaveBeenLastCalledWith({ spark: true, rows: 'cards' })
   fireEvent.click(screen.getByText('no spark'))
-  expect(kept.mock.lastCall[0].spark).toBeUndefined()
+  expect(kept.mock.lastCall[0].spark).toBe(false) // a one-line list shows it until told not to
   expect(screen.getByText('Text size,Rows')).toBeInTheDocument()
+})
+test('what a list shows until it is told otherwise can be switched off, and is then remembered as off', async () => {
+  const kept = await open({ list: true, opts: { rows: 'line' } })
+  fireEvent.click(screen.getByText('no spark'))
+  expect(kept).toHaveBeenLastCalledWith({ rows: 'line', spark: false })
 })
 test('a widget that is not a list has no rows to set', async () => {
   await open({ type: WHY, title: 'Why', opts: null })

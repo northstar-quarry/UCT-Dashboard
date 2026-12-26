@@ -54,6 +54,7 @@
   text-decoration-color: var(--signature-outline);
 }
 .link:hover { color: var(--signature-bright); text-decoration-color: currentColor; }
+.link, .quiet, .attach, .diagToggle { transition: color 120ms var(--ease-out), background-color 120ms var(--ease-out); }
 
 /* ── the list ── */
 .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -71,8 +72,12 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background-color 120ms var(--ease-out);
 }
 .row:hover { background: var(--signature-raised); }
+/* pressed: on glass nothing hovers, so this is what a tap is answered with before the conversation opens */
+.row:active { background: var(--signature-sel); }
+.row:active .word { background: var(--signature-raised); }
 .rowTop, .kicker { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; }
 .no { flex: none; font: 600 12px/1.2 var(--font-sans); color: var(--signature-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .when { flex: 1; min-width: 0; text-align: right; font: 500 12px/1.2 var(--font-sans); color: var(--signature-faint); white-space: nowrap; }
@@ -187,6 +192,14 @@
 }
 .ask > span:first-child { flex: 1 1 140px; min-width: 0; }
 .askActions { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+/* The answers are buttons ON a card. The panel's quiet button is the card's own colour (it is drawn for the panel's
+   darker ground) and read here as bare words: on a card each one sits a step up, and the answer we hope for a step
+   above that, with a hairline. */
+.ask button:not(.quiet) { background: var(--signature-raised); }
+.ask button:not(.quiet):hover:not([aria-disabled="true"]) { background: var(--signature-sel); color: var(--signature-bright); }
+.ask button[data-lead] { background: var(--signature-sel); box-shadow: inset 0 0 0 1px var(--signature-outline); }
+.ask button[data-lead]:hover:not([aria-disabled="true"]),
+.ask button[data-lead]:active:not([aria-disabled="true"]) { background: color-mix(in srgb, var(--signature-sel) 88%, var(--signature-bright)); }
 .ask button[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .ask button[aria-pressed="true"] { background: var(--signature-sel); color: var(--signature-bright); }
 .quiet {
@@ -252,6 +265,7 @@
   cursor: pointer;
 }
 .attach:hover { background: var(--signature-raised); color: var(--signature-bright); }
+.attach:active { background: var(--signature-sel); color: var(--signature-bright); }
 .keys { flex: 1; min-width: 0; text-align: right; font: 500 12px/1 var(--font-sans); color: var(--signature-faint); white-space: nowrap; }
 .sendReply { flex: none; margin-left: auto; }
 .keys + .sendReply { margin-left: 0; }
@@ -281,6 +295,9 @@
   outline-offset: 1px;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .row, .link, .quiet, .attach, .diagToggle { transition: none; }
+}
 @media (pointer: coarse) {
   .quiet, .attach { min-height: var(--tap-min); }
   .attach { min-width: var(--tap-min); }

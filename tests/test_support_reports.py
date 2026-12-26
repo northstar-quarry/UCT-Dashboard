@@ -1061,6 +1061,7 @@ def test_admin_thread_carries_what_was_sent(env):
         "server": {"errors_24h": 0, "plan": "free", "client": client_errors.client_of_user_agent(ua), "ua": ua},
         "flags": "",
         "picture": None,                                           # Release 3: tests/test_support_pictures.py
+        "recording": None,                                         # the recording: tests/test_support_recordings.py
     }
     assert (thread["ticket"]["public_no"], thread["ticket"]["kind"]) == (1001, "problem")
     # A conversation with nothing stored beside it (every one from before this release): null, not an empty shell.
