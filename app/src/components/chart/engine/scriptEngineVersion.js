@@ -1019,7 +1019,10 @@
  *  bar-by-bar run, which refused it while the same count under a name was drawn; `ta.highestbars` and `ta.lowestbars` of one name the newest of a tie
  *  there too. `ta.correlation` with a series that does not vary in its window is 0, not blank. `ta.range` over a source with days missing starts once it
  *  has its `length` values. `ta.cci` of a window whose values are all the same keeps its last answer: it was blank, or a made-up 66.67 where the mean
- *  rounds. Not on a screen, which has no history to keep an answer from. */
+ *  rounds. Not on a screen, which has no history to keep an answer from.
+ *  ⚰️ A LINE THAT DECLARES ITS OWN `g` AND READS THE SCRIPT'S (`g = close`, then `g = nz(g[1]) + 1` in a function or an `if`) read the new variable's own
+ *  past, so it counted the bars where TradingView adds 1 to yesterday's close, on every day and with no word (`hist-check-682`, `-683`; from version 5,
+ *  `pineShadows.js`). Several of them in one script also took seconds to build. */
 export const SCRIPT_ENGINE_VERSION = 157
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

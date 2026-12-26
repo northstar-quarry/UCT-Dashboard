@@ -1,0 +1,54 @@
+//@version=5
+indicator("Hist Check 682", overlay=false)
+g = close
+h = close
+m = close
+n = close
+f1() =>
+    g = nz(g[1]) + 1
+    g
+f2() =>
+    h = h[1] + 1
+    h
+f3() =>
+    m = m + 1
+    m
+f4() =>
+    m = m + 1
+    m[1]
+f5() =>
+    n = ta.sma(n, 3)
+    n[1]
+f6() =>
+    y = m[1]
+    m = y + 1
+    m[1]
+f7() =>
+    g = nz(g[1]) + 1
+    g := g + 1
+    g
+f8() =>
+    h = nz(h[1], 5) + h
+    h
+u = 0.0
+if close > open
+    k = nz(g[1]) + 1
+    g = nz(g[1]) + 1
+    u := g + k
+w = 0.0
+if close > open
+    h = h[1] + 1
+    w := h
+plot(f1(), "p1")
+plot(f2(), "p2")
+plot(f3(), "p3")
+plot(f4(), "p4")
+plot(f5(), "p5")
+plot(f6(), "p6")
+plot(f7(), "p7")
+plot(f8(), "p8")
+plot(u, "p9")
+plot(w, "p10")
+plot(g[1], "p12")
+plot(m, "p13")
+plot(h, "p14")

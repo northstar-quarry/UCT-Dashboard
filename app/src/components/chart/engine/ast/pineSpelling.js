@@ -15,6 +15,8 @@
 // ⛔ A NAME THE SCRIPT DECLARES IS ITS OWN, whatever it is spelled like.
 // ⛔ `max(a, b)` and `round(x)` were read already and keep their tree: only the arity that was refused is spelled anew.
 
+import { ownNamesForShadows } from './pineShadows.js'
+
 const isP = (t, v) => !!t && t.kind === 'punct' && t.value === v
 const isI = (t, v) => !!t && t.kind === 'ident' && t.value === v
 const ASSIGNS = new Set(['=', ':=', '+=', '-=', '*=', '/=', '%='])
@@ -207,7 +209,7 @@ function linesBeforeFill(tokens) {
 /** `tokens` with the spellings above in the form the lanes read; the same array when there is none. A new array keeps the one it
  *  was read from as `written`: the script's identity (`scriptKey`, where a member's saved settings are) is what was typed. */
 export function pineSpellingTokens(written, version, v1Declared = false) {
-  const tokens = respelled(written, version, v1Declared)
+  const tokens = ownNamesForShadows(respelled(written, version, v1Declared), version)
   if (tokens !== written) Object.defineProperty(tokens, 'written', { value: written, enumerable: false })
   return tokens
 }
