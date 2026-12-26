@@ -5383,6 +5383,9 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                 if on_conflict != "ignore" and rows:
                     _n = len(rows)
                     rows = _without_restatements(c, ticker, tf, rows)
+                    if tf in ("W", "M"):                 # a period the split repair corrected stays corrected
+                        from api.services import bars_split_repair
+                        rows = bars_split_repair.keep_corrected(c, ticker, tf, rows)
                     _kept += _n - len(rows)              # held already (or at the grain): accepted, as a kept wick is
                 if not rows and not snapped_rows:
                     if began and _recorded:

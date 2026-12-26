@@ -180,6 +180,12 @@ export const NOT_A_GRID = new Map([
     why: 'the Pine strategy broker\'s TRADE direction (+1 long / -1 short; profit is (exit - entry) * dir * qty), '
       + 'negated for a stop-loss exit: the fill slips against the position the exit closes (3a3bd91eeb). Nothing is sorted and there is no grid.',
   }]],
+  ['app/src/components/chart/engine/runtime/brokerExtremes.js', [{
+    signal: 'NEGATE',
+    text: '-t.dir',
+    why: 'the side of the fill that closes a strategy trade (+1 long / -1 short, so leaving one is the opposite side), kept '
+      + 'with the tick\'s other fills for the highest and lowest equity (b53d48ed94). Nothing is sorted and there is no grid.',
+  }]],
   ['app/src/components/chart/engine/objectLabelSpread.js', [{
     signal: 'NEGATE',
     text: '-b.dir',
