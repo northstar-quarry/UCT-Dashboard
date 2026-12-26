@@ -18,7 +18,10 @@ Storage layout in /data/contract_history.json:
 
 Registered contracts are replaced each time the dashboard loads new flow data.
 Snapshots accumulate across days — one entry per trading day per contract.
-The cron job runs at 4:30 PM ET Monday–Friday (after close).
+The cron job runs at 4:30 PM ET Monday–Friday (after close). It first saves the
+day's Top 10 Flow Picks (`top_flow_tracker.save_top_ten`), so they are priced
+the day they are picked. A server that was restarting at 4:30 catches up
+(`_catch_up`).
 
 Where a day's entry comes from: Massive, the licensed options feed (since
 2026-11-17, when Schwab was retired from the product by the owner's instruction;
@@ -48,6 +51,8 @@ ET = ZoneInfo("America/New_York")
 
 _data: dict = {"registered": [], "snapshots": {}}
 _scheduler_task: asyncio.Task | None = None
+_catch_up_task: asyncio.Task | None = None
+CATCH_UP_AFTER_S = 180          # after a start, once the boot's own work is done
 
 
 # ─── Persistence ──────────────────────────────────────────────────────────────
@@ -257,6 +262,29 @@ async def _store_daily_snapshot() -> dict:
 
 # ─── Scheduler ────────────────────────────────────────────────────────────────
 
+async def _save_top_ten() -> None:
+    try:
+        from api.top_flow_tracker import save_top_ten
+        await save_top_ten()
+    except Exception as e:  # noqa: BLE001 - the prices are recorded either way
+        logger.error("[tracker] Top 10 save error (non-fatal): %s", type(e).__name__)
+
+
+async def _catch_up() -> None:
+    """Once after a start: the Top 10 of the last finished session if it is not saved, and today's prices if the 4:30
+    run was cut short. The loop below only looks ahead, so a restart at 4:30 lost the day."""
+    try:
+        await asyncio.sleep(CATCH_UP_AFTER_S)
+        await _save_top_ten()
+        from api import top_flow_tracker as tft
+        if tft.needs_prices():
+            await tft.snapshot_prices()
+    except asyncio.CancelledError:
+        return
+    except Exception as e:  # noqa: BLE001
+        logger.error("[tracker] Catch-up error (non-fatal): %s", type(e).__name__)
+
+
 async def _snapshot_loop() -> None:
     """Background task: fire store_daily_snapshot() every weekday at 4:30 PM ET."""
     logger.info("[tracker] Snapshot scheduler started.")
@@ -287,6 +315,7 @@ async def _snapshot_loop() -> None:
             await asyncio.sleep(max(wait_secs, 1))
             # Double-check it's still a weekday (handles DST edge cases)
             if datetime.now(ET).weekday() < 5:
+                await _save_top_ten()
                 await store_daily_snapshot()
                 # Also snapshot Top Flow tracker picks
                 try:
@@ -304,16 +333,20 @@ async def _snapshot_loop() -> None:
 
 def start_snapshot_scheduler() -> None:
     """Call from lifespan startup. Loads history and starts the 4:30 PM cron."""
-    global _scheduler_task
+    global _scheduler_task, _catch_up_task
     _load()
     loop = asyncio.get_event_loop()
     _scheduler_task = loop.create_task(_snapshot_loop())
+    _catch_up_task = loop.create_task(_catch_up())
     logger.info("[tracker] Snapshot scheduler task created.")
 
 
 def stop_snapshot_scheduler() -> None:
     """Call from lifespan shutdown."""
-    global _scheduler_task
+    global _scheduler_task, _catch_up_task
+    if _catch_up_task and not _catch_up_task.done():
+        _catch_up_task.cancel()
+    _catch_up_task = None
     if _scheduler_task and not _scheduler_task.done():
         _scheduler_task.cancel()
         logger.info("[tracker] Snapshot scheduler cancelled.")

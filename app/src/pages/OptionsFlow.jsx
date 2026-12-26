@@ -3121,9 +3121,8 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
       fetch("/api/watchlist/dates").then(r=>r.json()).then(d=>setWlDates(d));
     }).catch(()=>{});
     // NOTE: removed previous push of watchlist top 10 bull/bear to /api/top-flow/save.
-    // Watchlist saves are now decoupled from Tracker — Tracker is fed only from
-    // the cap-weighted Top 10 Flow Picks via the manual "💾 Save Top 10" button
-    // in Market Read.
+    // Watchlist saves are now decoupled from Tracker. The server saves the day's Top 10 Flow
+    // Picks there after each close (api/top_flow_tracker.py `save_top_ten`).
   };
 
   // ─── Discord Push ───────────────────────────────────────────────────
@@ -3316,9 +3315,8 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
   // NOTE: Auto-save of "top 20 per CSV date from D.CONV" was REMOVED. It
   // pulled from the broader confirmed-cluster list (D.CONV), which mixed in
   // weak picks and watchlist-bear noise — caused 700+ active contracts of
-  // mostly losing far-OTM puts. The Tracker is now fed exclusively from
-  // the cap-weighted "Top 10 Flow Picks" via the manual "💾 Save Top 10"
-  // button in Market Read. One click per trading day (or per backfill date).
+  // mostly losing far-OTM puts. The Tracker now gets the day's
+  // Top 10 Flow Picks, saved by the server after each close (api/top_flow_tracker.py).
 
   // Market data is FIRST-PAINT CONTENT now, so it no longer waits 800 ms.
   // ⛔ That delay was correct when this strip lived inside the `D &&` body: it
@@ -9280,7 +9278,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                 <div style={{ width:3, background:P.ac, borderRadius:2, alignSelf:"stretch", flexShrink:0 }} />
                 <div style={{ flex:1 }}>
                   <div style={{ fontSize:13, fontWeight:700, color:P.ac, marginBottom:5 }}>Top Flow Tracker</div>
-                  <div style={{ fontSize:11, color:P.dm, lineHeight:1.7 }}>Tracks performance of Top Flow conviction picks over time. Picks are auto-saved when new flow data loads. Daily snapshots at 4:30 PM ET update prices. Expired contracts auto-archive.</div>
+                  <div style={{ fontSize:11, color:P.dm, lineHeight:1.7 }}>Follows the Top 10 Flow Picks after the day they were picked. Each day's ten are saved here after the close, and prices update every trading day at 4:30 PM ET. Expired contracts auto-archive.</div>
                 </div>
               </div>
               <div style={{ display:"flex", gap:4, marginTop:10, flexWrap:"wrap", alignItems:"center" }}>
