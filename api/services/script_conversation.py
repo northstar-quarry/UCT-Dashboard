@@ -1124,6 +1124,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
     def verified(pine: str) -> Any:
         """⭐⭐ (2026-12-07) THIS script, as the chart door turns it, run on the chart's own bars and checked, once."""
         if pine not in verdicts:
+            from api.services import door_turn_events   # noqa: PLC0415 -- (2026-12-25) said only while a run is made
+            door_turn_events.stage(door_turn_events.TESTING)
             from api.services import runtime_definitions as _rd   # (2026-12-10) the member's own runtime-lane answer
             verdicts[pine] = door_self_verify.verify_pine(pine, message, chart,
                                                           runtime_permitted=_rd.pane_permitted(None, user_id))
@@ -1318,6 +1320,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             return ship(*fallback) if fallback is not None else _refused("cost:user", **extra())
         attempts += 1
         door_repair_log.note("script", attempts, messages, trace.get("script"), logged)
+        from api.services import door_turn_events   # noqa: PLC0415 -- (2026-12-25) a streamed turn's stage
+        door_turn_events.stage(door_turn_events.WRITING if attempts == 1 and not refused else door_turn_events.FIXING)
         from api.services import definition_conversation as _dcn
         request = {"system": system_blocks(), "tools": [TOOL], "messages": _dcn.priced_messages(messages)}
         try:

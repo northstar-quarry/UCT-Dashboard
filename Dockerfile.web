@@ -123,6 +123,8 @@ ARG VITE_PINE_MEMBER_PANE_ENABLED
 ARG VITE_PINE_OBJECTS_ONLY_PANE_ENABLED
 ARG VITE_PINE_RUNTIME_PANE_ENABLED
 ARG VITE_SAVED_SCRIPT_UPGRADE
+# (2026-12-25) the streamed Create Indicator turn; unset = ON, "0" = the plain /converse turn (docs/feature_flags.json)
+ARG VITE_DOOR_TURN_STREAM
 # ⭐⭐ DEFAULT ON (owner ruling 2026-11-17, delegated: serve the Strategy Tester report only where the pin ledger
 # witnesses every broker rule; every other strategy refused by name). An UNSET Railway variable bakes "1"; Railway's
 # VITE_PINE_STRATEGY_BROKER_ENABLED stays the override (any other value, "0" or "" included, bakes the gate OFF).
@@ -161,6 +163,7 @@ ENV VITE_BARSTORE=$VITE_BARSTORE \
     VITE_PINE_OBJECTS_ONLY_PANE_ENABLED=$VITE_PINE_OBJECTS_ONLY_PANE_ENABLED \
     VITE_PINE_RUNTIME_PANE_ENABLED=$VITE_PINE_RUNTIME_PANE_ENABLED \
     VITE_SAVED_SCRIPT_UPGRADE=$VITE_SAVED_SCRIPT_UPGRADE \
+    VITE_DOOR_TURN_STREAM=$VITE_DOOR_TURN_STREAM \
     VITE_PINE_STRATEGY_BROKER_ENABLED=$VITE_PINE_STRATEGY_BROKER_ENABLED \
     VITE_REACT_PROFILING=$VITE_REACT_PROFILING \
     VITE_REALTIME_BARS=$VITE_REALTIME_BARS \
