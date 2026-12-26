@@ -5,8 +5,9 @@
 import { BASE_GROUPS } from '../../charts/colorGroups'
 import { aboutPlan, listOptions, planSpec, screenItem, wholeOf } from './createPlan'
 import { optionsFrom } from './analysis/asks'
+import { LIST, cleanOptions, leads } from './options/asks'
 import { COLS, ROWS, rowOf } from './boardModel'
-import { COMPARE, NUMBERS, RESULTS, SCREENS, WHY, isScreenerType } from './widgetTypes'
+import { COMPARE, CONTRACT, NUMBERS, RESULTS, SCREENS, WHY, isOptionType, isScreenerType } from './widgetTypes'
 
 // ── where they stand ──
 // The house arrangement: the chart (or what stands in for it) is the biggest, each list is a tall column at the side
@@ -58,7 +59,10 @@ export function arrange(widgets, types, { tablet = false, wide = false } = {}) {
     const under = take(w => w.type === WHY && w.of === list.of) || (left.some(w => !NARROW.includes(w.type)) ? take(w => NARROW.includes(w.type) && w.type !== WHY) : null)
     return { side: 'list', all: under ? [list, under] : [list] }
   })
-  if (!lists.length && left.length > 1 && left.some(w => !NARROW.includes(w.type))) {
+  // On a board about options the first of their lists is the tall column, at the left as on the ready-made ones.
+  const lead = !lists.length && left.length > 1 ? take(w => isOptionType(w.type) && w.type !== CONTRACT) : null
+  if (lead) columns.push({ side: 'options', all: [lead] })
+  if (!lead && !lists.length && left.length > 1 && left.some(w => !NARROW.includes(w.type))) {
     const feeds = [take(w => NARROW.includes(w.type)), left.length > 1 ? take(w => NARROW.includes(w.type)) : null].filter(Boolean)
     if (feeds.length) columns.push({ side: 'feed', all: feeds })
   }
@@ -71,14 +75,14 @@ export function arrange(widgets, types, { tablet = false, wide = false } = {}) {
   const across = [...(screens ? [{ side: 'screens', all: [screens] }] : []), ...columns]
   const minOf = c => Math.max(...c.all.map(w => types[w.type].minW))
   const listW = lists.length > 2 ? 5 : lists.length === 2 ? 6 : tablet ? 9 : wide ? 10 : 7
-  const wanted = c => Math.max(minOf(c), c.side === 'screens' ? 4 : c.side === 'feed' ? 7 : listW)
+  const wanted = c => Math.max(minOf(c), c.side === 'screens' ? 4 : c.side === 'feed' ? 7 : c.side === 'options' ? 9 : listW)
   const need = middle.length || strip.length ? 24 - sum(across.map(wanted)) : 0
   const widths = need > 0 ? across.map(wanted) : share(COLS, across.map(c => ({ min: minOf(c), weight: wanted(c) })))
   if (!widths) return null
 
   // One list is at the right of the chart, as on the ready-made board; of two, the first is at the left.
   const order = across.map((c, i) => ({ ...c, w: widths[i] }))
-  const atLeft = lists.length > 1 ? order.filter((c, i) => c.side === 'screens' || i === order.findIndex(o => o.side === 'list')) : order.filter(c => c.side === 'screens')
+  const atLeft = lists.length > 1 ? order.filter((c, i) => c.side === 'screens' || i === order.findIndex(o => o.side === 'list')) : order.filter(c => c.side === 'screens' || c.side === 'options')
   const atRight = order.filter(c => !atLeft.includes(c))
   const out = []
   let x = 0
@@ -112,14 +116,14 @@ const inStrip = widgets => [...widgets.filter(w => w.type === RESULTS), ...widge
 // ── the plan ──
 const LIST_KEYS = ['spec', 'rules', 'lists', 'item', 'named', 'only', 'kept', 'columns', 'rows', 'listName']
 const listPart = plan => Object.fromEntries(LIST_KEYS.map(k => [k, plan[k]]))
-const itemOf = ({ widget, fields = [], measures = [], past_days = 0, changes = false }) => ({ widget, fields, measures, past_days, changes, of_list: 1 })
+const itemOf = ({ widget, fields = [], measures = [], past_days = 0, changes = false, options, stock }) => ({ widget, fields, measures, past_days, changes, of_list: 1, ...(isOptionType(widget) ? { options: options || {}, stock: stock || null } : {}) })
 const plain = name => String(name || '').replace(/\s+(board|workspace|page|layout|dashboard)$/i, '').trim()
-const readsList = type => isScreenerType(type) && type !== SCREENS
+const readsList = w => (isOptionType(w.widget) ? w.options?.of === LIST : isScreenerType(w.widget) && w.widget !== SCREENS)
 
 /** A board plan with every list it names on it: a list nobody can see is no list. `open`: the list in use ({ name, spec, columns,
  *  item }), for a board that is about that one. */
 export function wholeBoard(plan, open) {
-  const about = !plan.spec && open?.spec && (plan.from_open || plan.board.some(w => w.of_list === 1 && readsList(w.widget)))
+  const about = !plan.spec && open?.spec && (plan.from_open || plan.board.some(w => w.of_list === 1 && readsList(w)))
     ? { ...plan, spec: wholeOf(open.spec), rules: [], listName: open.name, item: open.item || undefined, columns: plan.columns?.length ? plan.columns : [] } : plan
   const missing = [about.spec ? 1 : 0, ...(about.more || []).map((_, i) => i + 2)].filter(n => n && !about.board.some(w => w.widget === RESULTS && w.of_list === n))
   return { ...about, listName: about.listName || about.list_name || undefined, from_open: false, board: [...missing.map(n => ({ ...itemOf({ widget: RESULTS }), of_list: n })), ...about.board] }
@@ -151,15 +155,25 @@ export function setTo(plan, w, lists, { fields, meta, out }) {
   const at = w.of_list - 1, list = lists[at]
   if (w.widget === RESULTS) return { rows: 'line', nth: at, ...(list ? at ? listOptions(plan.more[at - 1], list) : listOptions(plan, list, { rows: plan.rows }, meta, out) : {}) }
   if (w.widget === COMPARE) { const other = lists.find((l, i) => l && i !== at); return other ? { with: other } : {} }
-  return optionsFrom(w.widget, w, null, fields) || null
+  return (isOptionType(w.widget) ? cleanOptions(w.widget, w.options) : optionsFrom(w.widget, w, null, fields)) || null
 }
-/** The plan as a ready-made board: { name, widgets: [{ type, x, y, w, h, color, opts }] }. Null when nothing is left on it, or it
+/** The color of a widget that has not its list's: another stock than the first one named, and beside a named stock a list of
+ *  the whole market, which would put its own first row in that stock's place. Null: its list's. */
+function ownColors(widgets, many) {
+  const all = [...new Set(widgets.map(w => w.stock).filter(Boolean))], free = many + Math.max(0, all.length - 1)
+  return w => (all.indexOf(w.stock) > 0 ? BASE_GROUPS[many + all.indexOf(w.stock) - 1] : all.length && !w.stock && leads(w.type, w.opts) ? BASE_GROUPS[free] : null)
+}
+/** The plan as a ready-made board: { name, widgets: [{ type, x, y, w, h, color, opts }], stocks?: { color: the stock on it } }. Null when nothing is left on it, or it
  *  does not fit. `types`: what this page can draw. */
 export function boardFrom(plan, name, { fields, meta, out = new Set(), types, tier = 'desktop' }) {
   const lists = listsOf(plan, out, name)
-  const all = widgetsLeft(plan, out).filter(w => types[w.widget]).map(w => ({ type: w.widget, of: w.of_list - 1, opts: setTo(plan, w, lists, { fields, meta, out }) }))
+  const all = widgetsLeft(plan, out).filter(w => types[w.widget]).map(w => ({ type: w.widget, of: w.of_list - 1, stock: w.stock || null, opts: setTo(plan, w, lists, { fields, meta, out }) }))
   if (!all.length) return null
   const wide = plan.rows === 'table' && (plan.columns || []).length > 3
   const placed = tier === 'phone' ? inStrip(all) : arrange(all, types, { tablet: tier === 'tablet', wide })
-  return placed && { name: String(name || plan.name || 'My board'), widgets: placed.map(({ of, opts, ...w }) => ({ ...w, color: tier === 'phone' ? 'A' : BASE_GROUPS[of] || 'A', ...(opts && Object.keys(opts).length ? { opts } : {}) })) }
+  if (!placed) return null
+  const own = ownColors(all, Math.max(1, lists.filter(Boolean).length)), colorOf = w => (tier === 'phone' ? 'A' : own(w) || BASE_GROUPS[w.of] || 'A')
+  const stocks = Object.fromEntries(placed.filter(w => w.stock).map(w => [colorOf(w), w.stock]))
+  return { name: String(name || plan.name || 'My board'), ...(Object.keys(stocks).length ? { stocks } : {}),
+    widgets: placed.map(({ of, opts, stock, ...w }) => ({ ...w, color: colorOf({ ...w, of, stock, opts }), ...(opts && Object.keys(opts).length ? { opts } : {}) })) }
 }

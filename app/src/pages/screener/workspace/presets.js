@@ -5,7 +5,7 @@
 // (focus/board/boardModel.js PRESETS), so a member who was on one of those opens on the same page.
 // Every widget is on a colour link, as on Charts: a Results widget drives what shares its colour.
 // ⛔ No ready-made board has a table or a heat map (owner, 2026-11-17); a member can add either.
-import { DAYS, GROUPS, NUMBERS, PLOT, RESULTS, SCREENS, SPREAD, WHY } from './widgetTypes'
+import { CONTRACT, CONTRACTS, DAYS, GROUPS, INTEREST, IV_RANK, NUMBERS, PLOT, RESULTS, SCREENS, SPREAD, VOLUME, WHY } from './widgetTypes'
 
 const W = (type, x, y, w, h, color = 'A', opts = null) => ({ type, x, y, w, h, color, ...(opts ? { opts } : {}) })
 
@@ -24,6 +24,16 @@ export const PRESETS = Object.freeze([
     widgets: [W(RESULTS, 0, 0, 6, 20, 'A', { rows: 'line' }), W(NUMBERS, 6, 0, 18, 3), W(GROUPS, 6, 3, 8, 8), W(PLOT, 14, 3, 10, 8), W(SPREAD, 6, 11, 8, 9, 'A', { field: 'adr_pct' }), W('chart', 14, 11, 10, 9)] },
   { id: 'days', name: 'Day by day', blurb: 'How many stocks a screen found on each past day. Press a day to see its list.',
     widgets: [W(RESULTS, 0, 0, 6, 20, 'A', { rows: 'line' }), W(DAYS, 6, 0, 18, 8), W('chart', 6, 8, 18, 12)] },
+])
+
+// The Options side's (sides.js). Pressing a row in any of the lists puts its stock on the chart and its contract on the card.
+export const OPTION_PRESETS = Object.freeze([
+  { id: 'opt-contracts', name: 'Contracts', starter: true, blurb: 'Every listed option by the numbers you choose; the chart, and the one you press up close.',
+    widgets: [W(CONTRACTS, 0, 0, 11, 20), W('chart', 11, 0, 13, 12), W(CONTRACT, 11, 12, 13, 8)] },
+  { id: 'opt-volume', name: 'Unusual volume', starter: true, blurb: 'The stocks whose options traded far more than usual, what was opened there, and the news.',
+    widgets: [W(VOLUME, 0, 0, 8, 20), W('chart', 8, 0, 16, 12), W(INTEREST, 8, 12, 9, 8, 'A', { of: 'stock' }), W('news', 17, 12, 7, 8)] },
+  { id: 'opt-volatility', name: 'Volatility', starter: true, blurb: 'Where options are dear or cheap for the stock itself, and the contracts to look at there.',
+    widgets: [W(IV_RANK, 0, 0, 7, 20), W('chart', 7, 0, 17, 11), W(CONTRACTS, 7, 11, 10, 9, 'A', { of: 'stock' }), W(CONTRACT, 17, 11, 7, 9)] },
 ])
 
 // "Board" gave its list more height on 2026-12-24, and "Inside a list" its pictures some of the figures' on 2026-12-26. A board nobody has rearranged since it was made is on the new arrangement too;

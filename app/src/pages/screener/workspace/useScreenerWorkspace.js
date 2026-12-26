@@ -15,15 +15,17 @@ import * as model from './boardModel'
 import { WORKSPACE_PREF, WORKSPACE_PREF_PHONE, WORKSPACE_PREF_TABLET } from './boardModel'
 import { askSaved, mergeBoards, readBoards, shownHere } from './boardSync'
 import { carryOver } from './carryOver'
-import { presetsFor } from './presets'
+import { OPTION_PRESETS, presetsFor } from './presets'
+import { OPTIONS, STOCKS, sideOf } from './sides'
 import { typesFor } from './widgetTypes'
 
 export const SAVE_MS = 500
 export const UNDO_DEPTH = 30
 const seed = () => `${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`
 
-// `tier` is 'tablet', 'phone' or null, fixed for the life of the component that calls this.
-export default function useScreenerWorkspace(tier = null) {
+// `tier` is 'tablet', 'phone' or null, fixed for the life of the component that calls this. `start`: the set of boards it
+// opens on (sides.js); only a computer has more than the one.
+export default function useScreenerWorkspace(tier = null, start = STOCKS) {
   const { prefs, setPref, loading, readFailed } = usePreferences()
   const tablet = tier === 'tablet', phone = tier === 'phone'
   const key = phone ? WORKSPACE_PREF_PHONE : tablet ? WORKSPACE_PREF_TABLET : WORKSPACE_PREF
@@ -35,7 +37,9 @@ export default function useScreenerWorkspace(tier = null) {
       : carryOver({ board: tablet ? p?.[BOARD_PREF_TABLET] : p?.[BOARD_PREF], chart: p?.[SCREENER_CHART_PREF] }, ctx)
   }
   const [ready] = useState(() => !loading && !readFailed)
-  const [state, setState] = useState(() => read(ready ? prefs : null))
+  const openSide = (from, side) => model.openSide(from, side, side === OPTIONS ? OPTION_PRESETS : ctx.presets, ctx.types)
+  const [first] = useState(() => { const kept = read(ready ? prefs : null); return { kept, shown: openSide(kept, start) } })
+  const [state, setState] = useState(first.shown)
   const [undoCount, setUndoCount] = useState(0)
   const [answered, setAnswered] = useState(ready)
   // 'saved' | 'saving' | 'failed' | 'too-big' | 'unread' (the preferences could not be read, so nothing is saved)
@@ -49,7 +53,7 @@ export default function useScreenerWorkspace(tier = null) {
   const writes = useRef(0)
   // Another window may save these boards too (boardSync.js). `held`: what the server was last known to hold (null: nothing);
   // `from`: this window's boards when it last agreed with it, so what is different since is this window's own doing.
-  const held = useRef(null), from = useRef(state), open = useRef(0)
+  const held = useRef(null), from = useRef(first.kept), open = useRef(0)
   const take = useCallback(saved => {
     const now = stateRef.current, next = shownHere(saved, now)
     from.current = now
@@ -100,6 +104,15 @@ export default function useScreenerWorkspace(tier = null) {
     clearTimeout(timer.current)
     timer.current = setTimeout(() => writeRef.current?.(true), SAVE_MS)
   }, [])
+  const commit = useCallback((next) => {
+    stateRef.current = next
+    setState(next)
+    dirty.current = true
+    setSave('saving')
+    arm()
+  }, [arm])
+  // A side opened for the first time has its boards from then on: they are saved, before another window's save is looked at.
+  useEffect(() => { if (ready && first.shown.boards !== first.kept.boards) commit(first.shown) }, [ready, first, commit]) // eslint-disable-line react-hooks/set-state-in-effect -- once, as the page opens
   useEffect(() => {
     if (hydrated.current || loading || readFailed) return
     hydrated.current = true
@@ -108,9 +121,10 @@ export default function useScreenerWorkspace(tier = null) {
     dirty.current = false
     clearTimeout(timer.current)
     undoRef.current = []
-    const next = read(prefs)
+    // The side the member is on stays in front, one they went to before their boards had been read too.
+    const kept = read(prefs), next = openSide(kept, sideOf(model.currentBoard(stateRef.current)))
     stateRef.current = next
-    from.current = next
+    from.current = kept
     // Once per mount, when an external store (the preferences) answers.
     /* eslint-disable react-hooks/set-state-in-effect */
     setUndoCount(0)
@@ -118,6 +132,7 @@ export default function useScreenerWorkspace(tier = null) {
     setSave('saved')
     setState(next)
     /* eslint-enable react-hooks/set-state-in-effect */
+    if (next.boards !== kept.boards) commit(next)
   }, [loading, readFailed]) // eslint-disable-line react-hooks/exhaustive-deps -- `prefs` is read at the one moment it answers
   // What another window saved comes in with the preferences (lib/memberSync.js asks as this window is come back to). With a
   // change of this window's own still to go out, it is laid under that one as it is sent.
@@ -141,13 +156,6 @@ export default function useScreenerWorkspace(tier = null) {
     }
   }, [])
 
-  const commit = useCallback((next) => {
-    stateRef.current = next
-    setState(next)
-    dirty.current = true
-    setSave('saving')
-    arm()
-  }, [arm])
   // `remember: false` is for a change Undo should not walk back through (which board is open).
   const apply = useCallback((fn, args, remember = true) => {
     const prev = stateRef.current
@@ -171,6 +179,8 @@ export default function useScreenerWorkspace(tier = null) {
   const { types } = ctx
   const api = useMemo(() => ({
     pickBoard: id => apply(model.pickBoard, [id], false),
+    // Answers whether it is in front now (not when the list of boards is full and this side has none).
+    openSide: side => { apply(model.openSide, [side, side === OPTIONS ? OPTION_PRESETS : ctx.presets, types], false); return sideOf(model.currentBoard(stateRef.current)) === side },
     addWidget: (type, extra, chosen) => apply(model.addWidget, [type, seed(), types, extra, chosen]),
     removeWidget: id => apply(model.removeWidget, [id]),
     // Both answer where the widget went (`widget:tab`, or its new id), or null when it stayed: a list keeps its stock.
@@ -196,7 +206,7 @@ export default function useScreenerWorkspace(tier = null) {
     deleteBoard: id => apply(model.deleteBoard, [id, Date.now()]),
     restoreBoard: id => apply(model.restoreBoard, [id, types]),
     moveBoard: (id, to) => apply(model.moveBoard, [id, to]),
-    resetBoard: id => apply(model.resetBoard, [id, ctx.presets, types]),
+    resetBoard: id => apply(model.resetBoard, [id, [...ctx.presets, ...OPTION_PRESETS], types]),
     clearBoard: id => apply(model.clearBoard, [id]),
     setSetting: (key, value) => apply(model.setSetting, [key, value], false),
     // For UCT Agent: the boards as they are this moment, and a change to them worked out whole. One step to undo.
@@ -206,7 +216,7 @@ export default function useScreenerWorkspace(tier = null) {
     saveNow: () => { setSave('saving'); clearTimeout(timer.current); writeRef.current?.(true) },
   }), [apply, undo, ctx, types])
 
-  const workspace = useMemo(() => ({ ...state, board: model.currentBoard(state), deleted: model.deletedBoards(state), canUndo: undoCount > 0, save: readFailed ? 'unread' : save,
+  const workspace = useMemo(() => ({ ...state, board: model.currentBoard(state), side: sideOf(model.currentBoard(state)), deleted: model.deletedBoards(state), canUndo: undoCount > 0, save: readFailed ? 'unread' : save,
     // the member's own boards are still being read: a page draws no board yet (the default ones would flash, and scan)
     waiting: !answered && !readFailed }), [state, undoCount, save, readFailed, answered])
   return [workspace, api]

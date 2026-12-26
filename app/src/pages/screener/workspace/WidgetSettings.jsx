@@ -10,7 +10,7 @@ import gear from '../../charts/widgets/NewHighsLowsWidget.module.css'
 import { mergeNhnlSettings } from '../../charts/widgets/nhnlSettings'
 import { SWITCHES } from '../focus/board/boardModel'
 import { LIST_STYLES, TEXT_SIZES, shownByDefault, showsIn } from './widgetLook'
-import { COMPARE, DAYS, GROUPS, HEAT, NUMBERS, PLOT, SPREAD } from './widgetTypes'
+import { COMPARE, CONTRACT, CONTRACTS, DAYS, GROUPS, HEAT, INTEREST, IV_RANK, NUMBERS, PLOT, SPREAD, VOLUME } from './widgetTypes'
 
 const NewsSettingsPanel = lazy(() => import('../../charts/widgets/NewsSettingsPanel'))
 const ON_OFF = [{ key: 'on', label: 'On' }, { key: 'off', label: 'Off' }]
@@ -21,8 +21,8 @@ const ROWS = { label: 'Rows', rows: [
 ] }
 const STYLE = { ...ROWS, rows: ROWS.rows.slice(0, 1) } // charts have no rows for the switches to change
 const SWITCH_KEYS = SWITCHES.map(([key]) => key)
-// What the pictures of a list say with their text color, and with up and down: these four have nothing green or red in them.
-const PICTURES = [NUMBERS, GROUPS, SPREAD, PLOT, HEAT, DAYS, COMPARE], NO_SIGNS = [SPREAD, PLOT, DAYS, COMPARE]
+// What the pictures of a list say with their text color, and with up and down: the ones in NO_SIGNS have nothing green or red in them.
+const PICTURES = [NUMBERS, GROUPS, SPREAD, PLOT, HEAT, DAYS, COMPARE, CONTRACTS, VOLUME, IV_RANK, INTEREST, CONTRACT], NO_SIGNS = [SPREAD, PLOT, DAYS, COMPARE, CONTRACTS, VOLUME, IV_RANK]
 
 export default function WidgetSettings({ type, title, opts, onOptsChange, list = false }) {
   const [open, setOpen] = useDockedSettingsState()

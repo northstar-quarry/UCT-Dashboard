@@ -3,7 +3,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-vi.mock('../../../charts/widgets/ChartWidget', () => ({ default: () => <div data-testid="a-chart" /> }))
+vi.mock('../../../charts/widgets/ChartWidget', async () => {
+  const { useWorkspace } = await import('../../../charts/WorkspaceContext')
+  const Chart = ({ color }) => <div data-testid="a-chart" data-sym={useWorkspace().groupSyms[color] || ''} />
+  return { default: Chart }
+})
 vi.mock('../../../../components/StockChart', () => ({ default: () => null }))
 vi.mock('../../shell/ScannerShell', () => ({ default: () => null }))
 vi.mock('../../../../hooks/useRealtimePrices', () => ({ default: () => ({ prices: {} }) }))
@@ -18,7 +22,7 @@ import { __resetCountCache } from '../../focus/useLazyCounts'
 import { META, installFetch, net, pin, prefPosts, resetNet } from '../../focus/__tests__/rsHarness'
 import { PLAIN_STARTERS } from '../../focus/__tests__/rsScreensFixture'
 import { WORKSPACE_PREF } from '../boardModel'
-import { RESULTS } from '../widgetTypes'
+import { CONTRACTS, RESULTS } from '../widgetTypes'
 import { SCREENER_BOARD_CHUNKS, preloadLazyChunks } from '../../../../testing/lazyChunks'
 
 preloadLazyChunks(...SCREENER_BOARD_CHUNKS)
@@ -49,6 +53,7 @@ beforeEach(() => {
     if (String(u) === '/api/screener/compile') return shut ? { ok: false, status: 404, json: async () => ({}) } : { ok: true, status: 200, json: async () => ({ available: true }) }
     if (String(u) === '/api/screener/count/batch') return { ok: true, status: 200, json: async () => ({ counts: JSON.parse(o.body).specs.map(sp => ({ count: net.count ? net.count(sp) : 2 })) }) }
     if (String(u).startsWith('/api/screener/rules/')) { const what = String(u).split('/').at(-1), body = JSON.parse(o.body); ruled.push([what, body]); return { ok: true, status: 200, json: async () => ({ rules: rules[what](body) }) } }
+    if (String(u).startsWith('/api/options-screener/')) return { ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }), json: async () => ({ status: 'ok', session: '2026-12-24', rows: [], ranked: [], matched: 0, source: 'log' }) }
     if (String(u) === '/api/screener/days') return { ok: true, status: 200, json: async () => ({ days: [], left: 0 }) }
     if (String(u) !== '/api/screener/create') return plain(u, o)
     sent.push(JSON.parse(o.body))
@@ -60,8 +65,9 @@ beforeEach(() => {
 const settle = ms => act(() => new Promise(r => setTimeout(r, ms)))
 afterEach(async () => { await settle(550); for (const [k, d] of Object.entries(real)) if (d) Object.defineProperty(Element.prototype, k, d) })
 
+let withOptions = false
 const open = async () => {
-  render(<MemoryRouter><AuthContext.Provider value={{ user: { id: 'member-a' } }}><SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><ScreenerWorkspace /></SWRConfig></AuthContext.Provider></MemoryRouter>)
+  render(<MemoryRouter><AuthContext.Provider value={{ user: { id: 'member-a' }, optionsScreenerEnabled: withOptions }}><SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><ScreenerWorkspace /></SWRConfig></AuthContext.Provider></MemoryRouter>)
   await screen.findByTestId('a-chart')
 }
 const panel = () => screen.findByRole('dialog', { name: 'Create' })
@@ -562,6 +568,45 @@ describe('a whole board', () => {
     render(<MemoryRouter><AuthContext.Provider value={{ user: { id: 'member-a' } }}><SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><ScreenerWorkspace /></SWRConfig></AuthContext.Provider></MemoryRouter>)
     fireEvent.click(await screen.findByRole('button', { name: 'Describe the board' }))
     expect(await panel()).toBeInTheDocument()
+  })
+})
+
+describe('about options', () => {
+  const TSLA = { kind: 'widget', name: '', notes: [], columns: [], rows: null, widget: CONTRACTS, fields: [], measures: [], stock: 'TSLA', options: { of: 'stock', rules: { type: 'call', dte_max: 60 } } }
+  beforeEach(() => { withOptions = true; answer = TSLA })
+  afterEach(() => { withOptions = false })
+  test('a sentence is a widget set to it, said in words, about the stock that was named', async () => {
+    const plan = await start('TSLA calls within two months')
+    expect(plan.getByText(/^TSLA/)).toHaveTextContent('TSLA · calls · 60 days or less')
+    expect(plan.getByText('From the options log of the last close, not live.')).toBeInTheDocument()
+    expect(sent[0].widgets.map(w => w.type)).toContain(CONTRACTS)
+    fireEvent.click(plan.getByRole('button', { name: 'Add Option contracts' }))
+    expect((await kept()).find(w => w.type === CONTRACTS)).toMatchObject({ color: 'A', opts: { of: 'stock', rules: { type: 'call', dte_max: 60 } } })
+    expect(screen.getByTestId('a-chart')).toHaveAttribute('data-sym', 'TSLA')
+  })
+  test('the next sentence is about that widget', async () => {
+    await start('TSLA calls within two months')
+    answer = { ...TSLA, options: { of: 'stock', rules: { type: 'call', dte_max: 60, ask_max: 5 } } }
+    await say('under $5')
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent[1].widget).toEqual({ widget: CONTRACTS, stock: 'TSLA', options: { of: 'stock', rules: { type: 'call', dte_max: 60 } } })
+    expect(await screen.findByText(/ask \$5 or less/)).toBeInTheDocument()
+  })
+  test('a board of them opens on the Options side, its stock on the colour of what is about it', async () => {
+    answer = { ...PLAN, kind: 'board', name: 'TSLA options', columns: [], more: [], spec: undefined, board: [{ widget: CONTRACTS, stock: 'TSLA', options: { of: 'stock' } }, { widget: 'chart', stock: 'TSLA' }].map(w => ({ fields: [], measures: [], past_days: 0, changes: false, of_list: 1, ...w })) }
+    const plan = await start('an options board for TSLA')
+    fireEvent.click(plan.getByRole('button', { name: 'Make this board' }))
+    await waitFor(() => expect(screen.getByTestId('a-chart')).toHaveAttribute('data-sym', 'TSLA'))
+    await waitFor(() => expect(prefPosts(WORKSPACE_PREF).length).toBeGreaterThan(0), { timeout: 3000 })
+    const now = prefPosts(WORKSPACE_PREF).at(-1), made = now.boards.find(b => b.id === now.boardId)
+    expect(made.id.startsWith('b-opt-')).toBe(true)
+    expect(made.widgets.map(w => [w.type, w.x])).toEqual(expect.arrayContaining([[CONTRACTS, 0], ['chart', 9]]))
+  })
+  test('where option data is off its widgets are not offered to the reader', async () => {
+    withOptions = false
+    answer = PLAN
+    await start('cheap leaders')
+    expect(sent[0].widgets.map(w => w.type)).not.toContain(CONTRACTS)
   })
 })
 
