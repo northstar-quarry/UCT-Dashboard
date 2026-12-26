@@ -14046,6 +14046,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (minutes === null) return null
     const long = tfText !== null || minutes > 1440
     if (long && /[WM]$/.test(String(lanePeriod))) return null // (a week's or a month's own bar: not read)
+    // (an empty session is no session: the period's own column, `hist-check-36` d3)
+    if (long && tfText === null && constantArgOf(session, scope).text === '') return null
     const named = zn === undefined || isExchangeZoneNode(zn, scope) ? null : constantArgOf(zn, scope).text
     // ⭐ ENGINE 149 — and a zone the script holds in a record's field or takes as a parameter (`time(tf, this.sess, this.tz)`): a
     // text, read where the call runs (`text.js` `zone/of`)
@@ -17418,8 +17420,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
                 // (engine 157) the newest of a tie over ANY source, as `pine.js` marks it for the page: `ta.highestbars(ta.barssince(up), 5)`
                 // was refused here for its ties (`hist-check-680` p9, p10, p20, p21)
                 if (FINITE_WINDOW[win.table].reduceNewest) {
-                  const source = makeResolver().resolve(given[0])
-                  if (!isBarPriceTree(source)) {
+                  // (a source only the run can read, a Heikin-Ashi request: `hist-check-445` H, is the per-bar window's below, as it was)
+                  let source = null
+                  try { source = makeResolver().resolve(given[0]) } catch { source = null }
+                  if (source !== null && !isBarPriceTree(source)) {
                     return column(columnOfTree({ type: 'call', name: win.table,
                       args: [{ type: 'call', name: 'tieNewest', args: [source] }, { type: 'num', value: len.value }] }, at))
                   }
@@ -21968,7 +21972,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
                 + 'risk command applies irrespective of its location; no TradingView capture witnesses one that is not at the '
                 + 'top level of the script)', locate(first))
             }
-            try { readRiskCall(word, parseWholeExpression(toks), pineVersion, brokerDecl, (n) => settledConstantOf(n, scope)) } catch (e) {
+            try { readRiskCall(word, parseWholeExpression(toks), pineVersion, brokerDecl, (n) => settledConstantOf(n, scope), (n) => constantArgOf(n, scope).value) } catch (e) {
               throw brokerRefusal(e, first)
             }
             continue
@@ -23215,7 +23219,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // ⭐ W6-E1 — `E m = na` binds a macro of `na`: the WRITTEN enum type rides on it, so `m == E.a`, a `switch`
           // on `m` and `str.tostring(m)` read `m` as a value of `E` (vw-w6-enum N01-N04)
           const dTy = enumDecls.size && Number.isInteger(eq) ? declaredTyAt(toks, eq) : null
-          env.set(nameTok.value, { kind: 'expr', node: value, env: new Map(env), at: locate(nameTok), depth: condDepth, owner, r4: r4Level(), region: r4Region,
+          // ⭐ ENGINE 157 — `string e = na` is a TEXT that is missing, and prints as nothing (`hist-check-48`: `str.tostring(e)` is "", `str.format("<{0}>", e)`
+          // is "<>"). ⚰️ Both printed "NaN", a missing NUMBER's text.
+          const missingText = !atObjectDoor && isNaName(value) && (declWords.get(nameTok.index) || []).includes('string') && !definedNames.has('string')
+          env.set(nameTok.value, { kind: 'expr', node: missingText ? { type: 'call', name: 'string', args: [{ name: null, value }], tok: value.tok } : value, env: new Map(env), at: locate(nameTok), depth: condDepth, owner, r4: r4Level(), region: r4Region,
             ...(dTy && dTy.kind === 'enum' ? { enumTy: dTy.name } : {}) })
           continue
         }

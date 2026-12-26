@@ -165,7 +165,8 @@ export function readStrategyDeclaration(call, version, symbolCurrency = null) {
       case 'commission_value': need(key, Number.isFinite(n) && n >= 0, 'is not a non-negative literal'); cfg.commission.value = n; break
       case 'commission_type': {
         // read past, as before W9-T5, unless a non-zero `commission_value` makes the type matter (checked below)
-        const nm = nameOf(node)
+        // (engine 158: the constant's own text too, `commission_type = "percent"`: `hist-check-695` in v5, `-698` in v3)
+        const nm = nameOf(node) || (literalText(node) && `strategy.commission.${literalText(node)}`)
         cfg.commission.type = nm === 'strategy.commission.percent' || nm === 'strategy.commission.cash_per_contract'
           || nm === 'strategy.commission.cash_per_order' ? nm.slice('strategy.commission.'.length) : null
         break
@@ -235,25 +236,20 @@ export function readStrategyDeclaration(call, version, symbolCurrency = null) {
 // script executions. Irrespective of a risk management command's location, the command always applies to the
 // strategy unless the programmer removes the call from the code." Its arguments are `simple` (R6 `allowedTypeIDs`),
 // so the value is fixed for the run. ⛔ This reader serves only what a capture row's probe witnesses: a v6 call,
-// at the top level of the script (the probes' shape), with literal arguments, once per command.
+// at the top level of the script (the probes' shape), once per command. (Engine 158: v5 too, `hist-check-692` to `-695`,
+// and an argument a setting gives, `m = input.int(2)`.)
 //
 // Each command's rule is asked by `runtime/broker.js` when a run REACHES it (B-RISK-ALLOW, B-RISK-DDOWN,
-// B-RISK-INTRADAY-ORDERS; `runtime/brokerRules.js`). The three commands below have no probe that calls them, so
-// they refuse here, at build, by name (`runtime:strategy-option`): a pure hypothesis is not a rule.
+// and the five of engine 158; `runtime/brokerRules.js`).
 /** R6 `syntax` lines, v6: the parameters of the risk commands this reader serves. */
 const RISK_SIGNATURES = Object.freeze({
   'strategy.risk.allow_entry_in': ['value'],
   'strategy.risk.max_drawdown': ['value', 'type', 'alert_message'],
   'strategy.risk.max_intraday_filled_orders': ['count', 'alert_message'],
-})
-/** The risk commands no queued capture witnesses, and why (W9 design 5.2 names no probe that calls them). */
-const RISK_UNWITNESSED = Object.freeze({
-  'strategy.risk.max_intraday_loss': 'is not served: capture row W9-R1i\'s probe (`w9-r1-risk-intraday.pine`) calls '
-    + 'only `strategy.risk.max_intraday_filled_orders`, so no queued TradingView capture witnesses an intraday loss limit',
-  'strategy.risk.max_cons_loss_days': 'is not served: no TradingView capture row is queued for it (W9 design 5.2 '
-    + 'names W9-R1 for allow_entry_in and max_drawdown only)',
-  'strategy.risk.max_position_size': 'is not served: no TradingView capture row is queued for it (W9 design 5.2 '
-    + 'names W9-R1 for allow_entry_in and max_drawdown only)',
+  // ⭐⭐ ENGINE 158 — the other three, measured (`hist-check-692` and `-701`, `-693`, `-699`, `-700`, `-705`, `-706`, and `-702`)
+  'strategy.risk.max_intraday_loss': ['value', 'type', 'alert_message'],
+  'strategy.risk.max_cons_loss_days': ['count', 'alert_message'],
+  'strategy.risk.max_position_size': ['contracts'],
 })
 /** R6 `strategy.direction.*` constants, as the broker reads them. */
 const RISK_DIRECTIONS = Object.freeze({ 'strategy.direction.all': 'all', 'strategy.direction.long': 'long', 'strategy.direction.short': 'short' })
@@ -268,13 +264,13 @@ const RISK_DIRECTIONS = Object.freeze({ 'strategy.direction.all': 'all', 'strate
  * @param {(node: object) => string|null} settle the constant's name an argument comes to, once the settings are known
  * @param {object|null} cfg the declaration `readStrategyDeclaration` returned (null: none read yet)
  */
-export function readRiskCall(fn, call, version, cfg, settle = (n) => nameOf(n)) {
+export function readRiskCall(fn, call, version, cfg, settle = (n) => nameOf(n), settleNumber = () => NaN) {
   const tok = call && call.tok
-  if (Object.prototype.hasOwnProperty.call(RISK_UNWITNESSED, fn)) throw new StrategyOptionError(`\`${fn}()\` ${RISK_UNWITNESSED[fn]}`, tok)
   const sig = RISK_SIGNATURES[fn]
   if (!sig) throw new StrategyOptionError(`\`${fn}()\` is not a risk command this broker reads`, tok)
   // every W9-R1 / W9-R1i probe is v6. ⭐ ENGINE 150: `allow_entry_in` was read in v4 and v5 too (`hist-check-404`, `-403`)
-  if (Number(version) !== 6 && !(fn === 'strategy.risk.allow_entry_in' && (Number(version) === 4 || Number(version) === 5))) throw new StrategyOptionError(`\`${fn}()\` in Pine version ${version} (only the v6 reference was read)`, tok)
+  // (engine 158: and in v3, `-698`; every command in v5)
+  if (![5, 6].includes(Number(version)) && !(fn === 'strategy.risk.allow_entry_in' && [3, 4].includes(Number(version)))) throw new StrategyOptionError(`\`${fn}()\` in Pine version ${version} (only the v6 reference was read)`, tok)
   if (!cfg) throw new StrategyOptionError(`\`${fn}()\` before the strategy() declaration`, tok)
   const got = new Map()
   ;(call.args || []).forEach((a, i) => {
@@ -290,6 +286,7 @@ export function readRiskCall(fn, call, version, cfg, settle = (n) => nameOf(n)) 
   }
   const need = (ok, why, node) => { if (!ok) throw new StrategyOptionError(`\`${fn}\` ${why}`, (node && node.tok) || tok) }
   const risk = cfg.risk || (cfg.risk = {})
+  const number = (n) => { const v = numOf(n); return Number.isFinite(v) ? v : Number(settleNumber(n) ?? NaN) }
   const once = (key) => need(risk[key] === undefined, 'is called more than once (which call wins is not stated)')
   if (fn === 'strategy.risk.allow_entry_in') {
     once('allow')
@@ -297,23 +294,26 @@ export function readRiskCall(fn, call, version, cfg, settle = (n) => nameOf(n)) 
     const dir = RISK_DIRECTIONS[settle(v)] // (or a choice the settings settle: `d == "Long" ? strategy.direction.long : …`)
     need(!!dir, '`value` is not strategy.direction.all / long / short', v)
     risk.allow = dir
-  } else if (fn === 'strategy.risk.max_drawdown') {
-    once('maxDrawdown')
+  } else if (fn === 'strategy.risk.max_drawdown' || fn === 'strategy.risk.max_intraday_loss') {
+    const key = fn === 'strategy.risk.max_drawdown' ? 'maxDrawdown' : 'intradayLoss'
+    once(key)
     const v = got.get('value')
     const t = got.get('type')
-    const n = numOf(v)
+    const n = number(v)
     const type = nameOf(t) === 'strategy.percent_of_equity' ? 'percent_of_equity' : (nameOf(t) === 'strategy.cash' ? 'cash' : null)
     need(!!t && type !== null, '`type` is not strategy.percent_of_equity / strategy.cash (it is a required parameter)', t)
     // R6 `value`: "For % of equity the range of allowed values is from 0 to 100."
-    need(Number.isFinite(n) && n > 0 && (type === 'cash' || n <= 100), type === 'cash' ? '`value` is not a positive literal'
-      : '`value` is not a literal above 0 and at most 100', v)
-    risk.maxDrawdown = { value: n, type }
+    need(Number.isFinite(n) && n > 0 && (type === 'cash' || n <= 100), type === 'cash' ? '`value` is not a positive number the settings give'
+      : '`value` is not a number above 0 and at most 100 the settings give', v)
+    risk[key] = { value: n, type }
   } else {
-    once('intradayOrders')
-    const v = got.get('count')
-    const n = numOf(v)
-    need(Number.isInteger(n) && n > 0, '`count` is not a positive whole-number literal', v)
-    risk.intradayOrders = n
+    const [key, arg] = { 'strategy.risk.max_intraday_filled_orders': ['intradayOrders', 'count'],
+      'strategy.risk.max_cons_loss_days': ['lossDays', 'count'], 'strategy.risk.max_position_size': ['maxPosition', 'contracts'] }[fn]
+    once(key)
+    const v = got.get(arg)
+    const n = number(v)
+    need((arg === 'contracts' ? Number.isFinite(n) : Number.isInteger(n)) && n > 0, `\`${arg}\` is not a positive ${arg === 'contracts' ? '' : 'whole '}number the settings give`, v)
+    risk[key] = n
   }
   return risk
 }
