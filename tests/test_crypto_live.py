@@ -334,7 +334,7 @@ def test_the_forming_bar_moves_with_each_live_price(fmp, inline, keyed, clock):
     _, before = crypto_bars.serve_bars("BTCUSD", "1", 100)
     fmp_last = before["bars"][-1]
     ref = fmp_last["c"]
-    rec(ref + 0.5, cur - 50)                             # the minute before (FMP has not sent it)
+    rec(ref + 0.5, cur - 2)                              # the minute before (FMP has not sent it)
     rec(ref + 1.0, cur + 5)
     rec(ref + 3.0, cur + 15)
     rec(ref - 1.0, cur + 25)
