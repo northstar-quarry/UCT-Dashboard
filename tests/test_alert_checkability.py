@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from api.routers import indicator_alerts, live_prices as lp, notebook_chart_alerts, watchlist_alerts
 from api.services import alert_bars_freshness, alert_checkability as ac, auth_db, bars_fetch, bars_sqlite, breadth_symbols
 from api.services import indicator_alert_evaluator as iev, indicator_alert_service as ias
-from api.services import price_alert_evaluator as ev, voice_watchlist_tools, watchlist_alert_service as wls
+from api.services import price_alert_evaluator as ev, session_calendar, voice_watchlist_tools, watchlist_alert_service as wls
 
 INDEXES = ["SPX", "VIX", "NDX", "RUT", "DJX"]
 OTHERS = ["ECON:CPI", "FRED:CPIAUCSL", "$IDX:SEMIS"]
@@ -156,7 +156,7 @@ def test_a_price_service_failure_says_try_again(client, vendor, monkeypatch, how
 
 def test_an_outage_does_not_stop_a_stock_this_server_holds_bars_for(client, vendor):
     day = datetime.now(timezone.utc).date() - timedelta(days=1)
-    while day.weekday() > 4:
+    while not session_calendar.is_trading_day(day):       # (weekends AND holidays: the store refuses a Christmas bar)
         day -= timedelta(days=1)
     day = day.isoformat()
     bars_sqlite.put_bars("AAPL", "D", [{"t": day, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}], date_tf=True)

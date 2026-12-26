@@ -137,13 +137,30 @@ def test_an_old_price_never_fires(db, told, how):
 
 
 def test_one_coins_fault_never_costs_the_next_its_check(db, told, monkeypatch):
-    monkeypatch.setattr(ev, "_is_coin", lambda s: s in ("AAAUSD", "BTCUSD"))
+    monkeypatch.setattr(cb, "is_pair", lambda s: s in ("AAAUSD", "BTCUSD"))
     real = cb.alert_quote
     monkeypatch.setattr(cb, "alert_quote", lambda s, ask=True: real(s, ask) if s == "BTCUSD" else 1 / 0)
     wls.create_alert("u1", "AAAUSD", 1.0, "above")
     wls.create_alert("u1", "BTCUSD", 50000.0, "above")
     price("BTCUSD", 50001.0)
     assert look()["triggered"] == 1
+
+
+def test_a_coin_no_longer_listed_is_never_asked_of_the_stock_service(db, told):
+    """(`no_vendor` raises when it is asked)"""
+    wls.create_alert("u1", "GONEUSD", 1.0, "above")
+    r = look()
+    assert (r["error"], r["symbols"], r["fetched"]) == (None, 1, 0)
+
+
+def test_a_ratio_of_two_coins_goes_off_from_their_own_prices(client, told, monkeypatch):
+    monkeypatch.setitem(cb.PAIRS, "ETHUSD", {**cb.PAIRS["BTCUSD"], "fmp": "ETHUSD", "name": "Ethereum", "base": "ETH"})
+    price("BTCUSD", 50000.0)
+    price("ETHUSD", 2000.0)
+    assert _set(client, "BTCUSD/ETHUSD", 26.0).status_code == 200
+    assert look()["triggered"] == 0
+    price("ETHUSD", 1900.0)
+    assert look()["triggered"] == 1 and "BTCUSD/ETHUSD crossed above 26.0000" in told[0][2]
 
 
 def test_a_move_on_the_day_is_measured_from_the_coins_own_close(db, told):
@@ -168,7 +185,7 @@ def test_a_recorded_coin_costs_no_further_read_and_another_joins_the_list_feed(d
 def test_many_unrecorded_coins_take_turns_and_none_is_left_out(db, monkeypatch):
     names = [f"C{i:02d}USD" for i in range(7)]
     monkeypatch.setattr(ev, "MAX_UNRECORDED_COINS", 3)
-    monkeypatch.setattr(ev, "_is_coin", lambda s: True)
+    monkeypatch.setattr(cb, "is_pair", lambda s: True)
     clock = [6_000.0]
     monkeypatch.setattr(ev.time, "time", lambda: clock[0])
     asked: set = set()

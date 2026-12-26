@@ -223,14 +223,6 @@ def default_fetch_prices(symbols: list[str]) -> dict:
     return rows
 
 
-def _is_coin(sym: str) -> bool:
-    from api.services import crypto_rows
-    if not crypto_rows.pair_shaped(sym):
-        return False
-    from api import crypto_bars
-    return crypto_bars.is_pair(sym)
-
-
 def coin_row(pair: str, q: dict | None, now: float | None = None) -> dict | None:
     """A coin's price row from its quote, or None while there is no price that is current (an old one never fires an alert)."""
     try:
@@ -247,19 +239,22 @@ def coin_row(pair: str, q: dict | None, now: float | None = None) -> dict | None
 
 def _coin_rows(symbols: list[str]) -> dict:
     """`{pairs: the coins among symbols, rows: {coin: row}}`. No vendor request is made here; one coin's fault never costs
-    the others their check."""
-    pairs = {s for s in symbols if _is_coin(s)}
+    the others their check. A pair UCT no longer lists is named too, with no row: asked of the stock service, an alert left on
+    one would cost a request every look."""
+    from api.services import crypto_rows
+    pairs = {s for s in symbols if crypto_rows.pair_shaped(s)}
     rows: dict = {}
     if not pairs:
         return {"pairs": pairs, "rows": rows}
     from api import crypto_bars
     from api.services import crypto_recorder
-    loose = sorted(p for p in pairs if not crypto_recorder.holds(p))
+    served = [p for p in pairs if crypto_bars.is_pair(p)]
+    loose = sorted(p for p in served if not crypto_recorder.holds(p))
     turn = set(loose)
     if len(loose) > MAX_UNRECORDED_COINS:
         start = int(time.time() // UNRECORDED_TURN_S) * MAX_UNRECORDED_COINS % len(loose)
         turn = set((loose + loose)[start:start + MAX_UNRECORDED_COINS])
-    for p in pairs:
+    for p in served:
         try:
             row = coin_row(p, crypto_bars.alert_quote(p, ask=p in turn or p not in loose))
         except Exception as e:  # noqa: BLE001
