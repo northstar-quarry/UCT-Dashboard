@@ -39,8 +39,15 @@ describe('one plain instruction, in the words the rails read', () => {
     const k = spatialConstraints(t, live(FOUR), null, {})
     expect([[...k.allowed].sort(), [...excludedCharts(t, live(FOUR), null)].sort()]).toEqual([['c2', 'c3'], ['c0', 'c1']])
     expect(plan(FOUR, t, ['c2', 'c3'])).toBeNull()
-    for (const refs of [['c0', 'c1'], ['c0', 'c2'], ['c0', 'c1', 'c2', 'c3']]) expect(plan(FOUR, t, refs)?.ask, refs.join()).toBeTruthy()
+    for (const refs of [['c0', 'c1'], ['c0', 'c2'], ['c0', 'c1', 'c2', 'c3'], ['c2'], ['c3']]) expect(plan(FOUR, t, refs)?.ask, refs.join()).toBeTruthy()
   })
+})
+
+it('half a plan is asked, whichever shape the sentence has', () => {
+  for (const [t, whole] of [['make the bottom two hourly', ['c2', 'c3']], ['leave the top two alone and make the bottom two hourly', ['c2', 'c3']], ['make everything hourly but leave the top two alone', ['c2', 'c3']], ['set every chart to hourly except the left two', ['c1', 'c3']]]) {
+    expect(plan(FOUR, t, whole), t).toBeNull()
+    for (const r of whole) expect(plan(FOUR, t, [r])?.ask, `${t}: ${r} only`).toBeTruthy()
+  }
 })
 
 describe('⛔ anything else is null: the rails read the member\'s own words, as before', () => {

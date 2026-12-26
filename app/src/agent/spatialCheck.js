@@ -2095,7 +2095,8 @@ export function relationAnchor(text, charts = [], sel = null) {
  * `allowed` null = the words state no target set (the plan is left to the screens before this one).
  */
 export function spatialConstraints(text00, charts = [], sel = null, opts = {}) {
-  const text0 = countedLineForm(text00, charts) ?? text00
+  const counted = countedLineForm(text00, charts)
+  const text0 = counted ?? text00
   const out = { allowed: null, excluded: new Set(), count: null, plural: false, why: [] }
   // (H-RDR-1 follow-up) an ANCHOR-RELATIVE exclusion ("except the chart under the top-right one") states no target and no
   // relation from the click: blanked for every reader here (its chart is excludedCharts' — read on the words as said, below)
@@ -2163,6 +2164,8 @@ export function spatialConstraints(text00, charts = [], sel = null, opts = {}) {
   const exc = excludedCharts(text0, charts, sel, opts)
   for (const r of exc) out.excluded.add(r)
   out.unoffered = exc.unoffered
+  // the member counted the charts: a plan on only some of them ("the bottom two", one chart planned) is asked, never half done
+  if (counted) out.count = out.allowed?.size ?? charts.length - exc.size
   // (AUDIT probe 3) "leave this alone …", "don't touch this chart …": the click is excluded, whatever the plan
   if (sel && negatedClick(text).excludes) out.excluded.add(sel)
   // "… leave the ones around it alone", "not the one under it": a negated RELATION — its charts are excluded

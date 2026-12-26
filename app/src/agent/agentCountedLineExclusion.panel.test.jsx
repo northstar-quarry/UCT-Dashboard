@@ -120,6 +120,8 @@ describe('(g) review: words that protect a chart, a plan that touches it → not
     [GRID, 'the top two are perfect, switch the bottom two to hourly', [0, 1]],
     [GRID, 'the top two look good, change the bottom two to hourly', [0, 1, 2, 3]],
     [GRID, 'make every chart hourly but leave the quarterly exactly as is', [0, 1, 2, 3]],
+    [GRID, 'make the bottom two charts hourly', [2]],
+    [GRID, 'Change the bottom two charts to hourly timeframes and leave the top two exactly as they are.', [3]],
     [GRID, 'the top two charts are perfect, switch the bottom two charts to hourly', [0, 1, 2, 3]],
     [GRID, 'I love the top two charts, switch the bottom two charts to hourly', [0, 1]],
     [GRID, 'load the top two charts from my watchlist', [0, 1]],
