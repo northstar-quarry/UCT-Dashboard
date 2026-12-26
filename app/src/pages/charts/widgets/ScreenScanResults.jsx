@@ -2,12 +2,13 @@
 // in the REAL watchlist table in read-only scan mode — the same rows, columns, sort, flag star
 // and live prices as the Watchlist widget (owner 11-28: "looks the same as our watchlist").
 // The scan's criteria are its first-open columns (scanColumns.js).
-import { useCallback, useEffect, useId, useMemo } from 'react'
+import { useEffect, useId, useMemo } from 'react'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import Watchlists from '../../Watchlists'
 import UIcon from '../../../components/ui/UIcon'
 import { ChartsSymContext } from '../ChartsSymContext'
 import { useWorkspace } from '../WorkspaceContext'
+import { useListSymContext } from '../listSymTracker'
 import { WL_COLS_LS } from '../../watchlist/watchlistTemplates'
 import { runScan } from './scanLibrary'
 import { fmtScanTime } from './captures/scannerCapture'
@@ -26,13 +27,12 @@ const hashOf = (str) => { let h = 5381; for (let i = 0; i < str.length; i++) h =
 const fmtTime = (v) => fmtScanTime(v) || null
 
 export default function ScreenScanResults({ scanKey, scanName, spec, metaByKey, color, settingsOverride = null, onSettingsPersist = null, onExit, titleBefore = null, titleAfter = null, onCount = null }) {
-  const { groupSyms, setGroupSym, groupTfs, activeWatchlistRef } = useWorkspace() || {}
+  const ws = useWorkspace() || {}
+  const { setGroupSym, groupTfs, activeWatchlistRef } = ws
   const widgetId = useId()
-  const setSym = useCallback((s) => { if (color) setGroupSym?.(color, s) }, [color, setGroupSym])
-  const scopedSymContext = useMemo(
-    () => ({ sym: color ? groupSyms?.[color] : null, setSym, tf: color ? groupTfs?.[color] : undefined }),
-    [groupSyms, groupTfs, color, setSym],
-  )
+  // ⭐ (2026-12-26, listSymTracker.useListSymContext) the list follows its colour's symbol through a store: this widget
+  // never renders for a switch, its own row's publish reaches the list at once and any other switch after the charts' paint
+  const scopedSymContext = useListSymContext(ws, color, setGroupSym, color ? groupTfs?.[color] : undefined)
 
   const crit = useMemo(() => criteriaColumns(spec, metaByKey || {}), [spec, metaByKey])
   const fetchCols = useMemo(() => columnsToFetch(crit), [crit])
