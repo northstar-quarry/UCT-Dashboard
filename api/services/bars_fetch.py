@@ -8117,11 +8117,14 @@ def _vendor_intraday_before(ticker_up: str, tf: str, to_key: int) -> tuple:
             raise RuntimeError(f"vendor probe status {data.get('status') if isinstance(data, dict) else type(data)}")
         res = data.get("results")
         if res:
+            # the NEWEST readable bar time (ms -> s) over what came back: `limit=1` asks one, and a vendor that ignored
+            # `sort=desc` or the limit can never hand the oldest one in as the newest
             last = None
             try:
-                t = res[0].get("t") if isinstance(res, list) and isinstance(res[0], dict) else None
-                if isinstance(t, (int, float)) and not isinstance(t, bool) and t > 0:
-                    last = int(t) // 1000
+                ts = [b.get("t") for b in res if isinstance(b, dict)] if isinstance(res, list) else []
+                ts = [int(t) for t in ts if isinstance(t, (int, float)) and not isinstance(t, bool) and t > 0]
+                if ts:
+                    last = max(ts) // 1000
             except Exception:  # noqa: BLE001 - a bar without a readable time is still a bar
                 last = None
             return True, last

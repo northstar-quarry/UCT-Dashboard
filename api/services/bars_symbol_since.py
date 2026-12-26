@@ -33,6 +33,7 @@ once. Such a window now settles at once too, with the SAME answer (0 rows, `no_i
   * the symbol is not one whose history the lake STITCHES (META from FB's 2012 bars: the device holds the company's
     own bars before the symbol's run, so "nothing before" would be false) and has no curated identity window
     (`bars_identity`: META, CALY, CCC, MSGE ... keep their own rules);
+  * the rule's own switch, BARS_REUSED_PRELISTING_SETTLE_ENABLED, is not "0" (default on; "0" = today's answers);
   * the vendor's NEWEST bar before that day (the same one probe, which now also reads its time) is at least
     EARLIER_HOLDER_GAP_DAYS (150) before it: the earlier holder was gone, not handing the symbol over.
 The earlier holder's bars are never served: not as the window, and not as `earliest` (the rows beside the answer start
@@ -58,6 +59,7 @@ from __future__ import annotations
 import datetime as _dt
 import functools
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -69,6 +71,10 @@ from api.services import listing_break as _listing_break
 TABLE = Path(__file__).resolve().parents[1] / "data" / "bars_symbol_since.json"
 INTRADAY_TFS = ("1", "5", "15", "30", "60")
 DATE_TFS = ("D", "W", "M")
+#: THE RULE'S OWN SWITCH (2026-12-26, review of #6524), read on every call: "1" (the default: on) | "0" (off: today's
+#: answers, for the intraday settle and `daily_settles` alike). It is the series-start table's first member-facing use
+#: and is independent of BARS_SERIES_START (that switch's "0" does not stop it; this one does).
+ENV = "BARS_REUSED_PRELISTING_SETTLE_ENABLED"
 #: An earlier holder whose newest bar under the symbol is at least this many calendar days before the current company's
 #: first day was GONE (module doc: the measured gaps); a shorter gap keeps today's slow path.
 EARLIER_HOLDER_GAP_DAYS = _listing_break.GAP_STANDALONE_DAYS
@@ -164,10 +170,17 @@ def _probe(sym: str, tf: str, before_key: int):
     return _verdict(key)
 
 
+def enabled() -> bool:
+    """ENV is not "0" (the default is on)."""
+    return os.environ.get(ENV, "1").strip() != "0"
+
+
 def reused_start(sym: str) -> Optional[tuple]:
     """(day, 00:00 New York key) of a REUSED symbol's current company's first day, for the symbols this rule may settle
     (module doc): in `bars_series_start`'s table (read whatever its switch says), not stitched, no `bars_identity`
-    window. None otherwise (today's path)."""
+    window, and the rule's own switch (ENV) not "0". None otherwise (today's path)."""
+    if not enabled():
+        return None
     from api.services import bars_identity as _identity
     from api.services import bars_series_start as _start
     sym = str(sym or "").upper()
@@ -225,23 +238,23 @@ def daily_settles(ticker: str, tf: str, to_str: str) -> bool:
 
 def _reused_window(sym: str, tf: str, bars: int, to_day: str, to_key: int, start: tuple):
     """The settled answer for an intraday window before a reused symbol's current company whose earlier holder was gone
-    EARLIER_HOLDER_GAP_DAYS before it (module doc), or None (today's path). Rows the store holds at or before the
-    cutoff are the earlier holder's (the vendor's newest bar before the company is older than the gap): they are not
-    served, and `earliest` starts at the company's first day."""
+    EARLIER_HOLDER_GAP_DAYS before it (module doc), or None (today's path). Rows the store holds before the company
+    are the earlier holder's when none is newer than the vendor's newest bar before it: they are not served, and
+    `earliest` starts at the company's first day. The store is read up to the company's first day, as `daily_settles`
+    reads it (review of #6524: a row between the cutoff and the start that the vendor does not know of proves nothing)."""
     from api.services import bars_fetch as _bf
     got = _probe(sym, tf, start[1] - 1)
     if not got:
         return None
     verdict, last = got
+    held = _bf._sqlite.get_bars_before(sym, tf, 1, start[1] - 1)
     if verdict == "none":
-        if _bf._sqlite.get_bars_before(sym, tf, 1, to_key):
+        if held:
             return None                                    # (as before: held rows the vendor does not know of)
     elif verdict != "has" or not _gone_before(last, start[1]):
         return None
-    else:
-        held = _bf._sqlite.get_bars_before(sym, tf, 1, to_key)
-        if held and int(held[-1][0]) > int(last):
-            return None                                    # the store holds a row newer than the vendor's: not proven
+    elif held and int(held[-1][0]) > int(last):
+        return None                                        # the store holds a row newer than the vendor's: not proven
     return _bf._no_intraday_response(sym, tf, sym, bars, "no_intraday_history", earliest_from=start[1])
 
 

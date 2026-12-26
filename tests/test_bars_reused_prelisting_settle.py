@@ -246,3 +246,107 @@ def test_a_short_daily_gap_is_unchanged(dated, monkeypatch):
                          date_tf=True)
     b = _body(bars_fetch._get_bars_to_response("HANDOFF", "D", 500, "2015-08-03"))
     assert b["bars"] and not b.get("no_data")
+
+
+# ── Round 2 (review of #6524): the fail-safe paths, the probe's real parse, the rule's own switch ─────────────────────
+
+def test_a_probe_that_raises_keeps_the_slow_path(since, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("vendor probe status ERROR")
+    monkeypatch.setattr(bars_fetch, "_vendor_intraday_before", boom)
+    r = bars_router.serve_bars_http("APP", "1", ASK, to="2020-08-01")
+    assert r.status_code == 503 and not _body(r).get("no_data") and len(since) == 1
+    r = bars_router.serve_bars_http("APP", "1", ASK, to="2020-08-01")          # the fault verdict stands: still slow
+    assert r.status_code == 503 and len(since) == 2
+
+
+def test_a_has_whose_bar_time_cannot_be_read_is_not_gone(since, monkeypatch):
+    monkeypatch.setattr(bars_fetch, "_vendor_intraday_before", lambda *a, **k: (True, None))
+    r = bars_router.serve_bars_http("APP", "1", ASK, to="2020-08-01")
+    assert r.status_code == 503 and len(since) == 1
+    assert bars_symbol_since._gone_before(None, APP_START) is False
+    assert bars_symbol_since._gone_before(0, APP_START) is False
+
+
+def test_a_symbol_with_only_an_identity_window_keeps_the_slow_path(since, monkeypatch):
+    """ADPT: in the series-start table, NOT stitched, with a bars_identity window (the real tables)."""
+    bars_series_start._reset_for_tests()
+    hit = bars_series_start.start_of("ADPT")
+    assert hit and "ADPT" not in bars_series_start._stitched()
+    from api.services import bars_identity
+    assert bars_identity.windows_for("ADPT")
+    assert bars_symbol_since.reused_start("ADPT") is None
+    monkeypatch.setattr(bars_fetch, "_vendor_intraday_before", lambda *a, **k: (True, hit[1] - 5 * 365 * 86400))
+    cutoff = _dt.datetime.fromtimestamp(hit[1] - 2 * 365 * 86400, ET).date().isoformat()
+    r = bars_router.serve_bars_http("ADPT", "15", ASK, to=cutoff)
+    assert r.status_code == 503 and len(since) == 1
+
+
+def test_a_store_row_between_the_cutoff_and_the_start_newer_than_the_vendors_proves_nothing(since, monkeypatch):
+    _vendor(monkeypatch, {"RKT": RKT_GONE})
+    bars_sqlite.put_bars("RKT", "60", _rows(_key(2019, 1, 2), n=7, step=3600))   # after the cutoff, before the start
+    r = bars_router.serve_bars_http("RKT", "60", ASK, to="2017-04-17")
+    assert r.status_code == 503 and len(since) == 1
+
+
+class _Client:
+    def __init__(self, answers):
+        self.answers, self._api_key = list(answers), "k"
+
+    def _get(self, url):
+        return self.answers.pop(0)
+
+
+@pytest.mark.parametrize("answers,want", [
+    ([{"status": "OK", "results": [{"t": 1444075140000}]}], (True, 1444075140)),          # the vendor's ms -> s
+    ([{"status": "DELAYED", "results": [{"t": 1000 * APP_GONE}]}], (True, APP_GONE)),
+    ([{"status": "OK", "results": [{"t": 1000 * (APP_GONE - 86400)}, {"t": 1000 * APP_GONE}]}], (True, APP_GONE)),
+    ([{"status": "OK", "results": [{"t": 1000 * APP_GONE}, {"t": 1000 * (APP_GONE - 86400)}]}], (True, APP_GONE)),
+    ([{"status": "OK", "results": [{"o": 1.0}]}], (True, None)),                         # a bar with no time
+    ([{"status": "OK", "results": [{"t": "x"}]}], (True, None)),
+    ([{"status": "OK", "results": []}, {"status": "OK", "resultsCount": 0, "results": []}], (False, None)),
+])
+def test_the_probe_reads_the_newest_bars_time_from_the_vendors_own_payload(monkeypatch, answers, want):
+    from api.services import massive
+    monkeypatch.setattr(massive, "_get_client", lambda: _Client(answers))
+    assert bars_fetch._vendor_intraday_before("APP", "1", APP_START - 1) == want
+    from api.services import massive as _m                          # (its yes / no is the first element, unchanged)
+    monkeypatch.setattr(_m, "_get_client", lambda: _Client(answers))
+    assert bars_fetch._vendor_has_intraday_before("APP", "1", APP_START - 1) is want[0]
+
+
+@pytest.mark.parametrize("sym,tf,to,last,settles", [
+    ("APP", "1", "2020-08-01", APP_GONE, True),                 # American Apparel, 2,019 days before AppLovin
+    ("RKT", "60", "2017-04-17", RKT_START - 132 * 86400, False),  # a handoff 132 days before Rocket
+])
+def test_the_real_parse_decides_end_to_end(since, monkeypatch, sym, tf, to, last, settles):
+    """The vendor's ms payload through the REAL probe (no fake of `_vendor_intraday_before`): a wrong time unit would
+    make every earlier holder look gone."""
+    from api.services import massive
+    monkeypatch.setattr(massive, "_get_client", lambda: _Client([{"status": "OK", "results": [{"t": last * 1000}]}]))
+    r = bars_router.serve_bars_http(sym, tf, ASK, to=to)
+    if settles:
+        _settled_empty(r)
+        assert since == []
+    else:
+        assert r.status_code == 503 and len(since) == 1
+
+
+def test_the_rules_own_switch_off_gives_the_old_answers(since, monkeypatch):
+    monkeypatch.setenv(bars_symbol_since.ENV, "0")
+    probes = _vendor(monkeypatch, {"APP": APP_GONE})
+    r = bars_router.serve_bars_http("APP", "1", ASK, to="2020-08-01")
+    assert r.status_code == 503 and len(since) == 1
+    assert probes == [("APP", "1", _key(2021, 4, 15) - 1)]        # today's run-start probe ('since'), its "has" kept
+    assert bars_symbol_since.reused_start("APP") is None
+    monkeypatch.setenv(bars_symbol_since.ENV, "1")
+    assert bars_symbol_since.reused_start("APP") == ("2021-04-15", APP_START)
+    monkeypatch.delenv(bars_symbol_since.ENV)
+    assert bars_symbol_since.enabled() is True                     # (unset = on)
+
+
+@pytest.mark.parametrize("tf", ("D", "W", "M"))
+def test_the_rules_own_switch_off_serves_d_w_m_as_before(dated, monkeypatch, tf):
+    monkeypatch.setenv(bars_symbol_since.ENV, "0")
+    b = _body(bars_fetch._get_bars_to_response("RKT", tf, 500, "2017-04-17"))
+    assert b["bars"] and not b.get("no_data")                      # (today's answer: the stored rows, as before)
