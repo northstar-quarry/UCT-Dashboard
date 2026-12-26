@@ -323,7 +323,8 @@ function GexProvenance({ gexData }) {
   // contract; measured against the vendor on SPY it lands within 10% for 95.4%
   // of contracts, median absolute error 4.12%.
   if (Number(gexData.gammaDerived) > 0) {
-    parts.push(gexData.gammaDerived + " greeks computed by us, not vendor-supplied");
+    parts.push(gexData.gammaDerived + (Number(gexData.gammaDerived) === 1 ? " greek" : " greeks")
+               + " computed by us, not vendor-supplied");
   }
   if (gexData.chainTruncated) parts.push("chain truncated, levels may be incomplete");
   if (!parts.length) return null;
@@ -697,14 +698,39 @@ function GexLevelStrip({ gexData }) {
               {lv.name}
             </div>
             <div style={{ fontSize:14, fontWeight:800, color:hexFor(lv), marginTop:2 }}>
-              ${lv.strike >= 100 ? Math.round(lv.strike) : lv.strike.toFixed(2)}
+              {/* never round: the card row showed $744.59 while this showed $745,
+                  which reads as two different levels */}
+              ${Number.isInteger(lv.strike) ? lv.strike : lv.strike.toFixed(2)}
             </div>
             <div style={{ fontSize:10, color:P.dm, marginTop:1 }}>
               {lv.kind === "spot" ? (gexData.ticker || "")
                 : (lv.pctFromSpot >= 0 ? "+" : "") + lv.pctFromSpot.toFixed(2) + "%"}
             </div>
+            {lv.gex != null && lv.gex !== 0 && (
+              <div style={{ fontSize:10, fontWeight:700, marginTop:1,
+                            color: lv.gex > 0 ? P.bu : P.be }}>
+                {fmtGex(lv.gex)}
+              </div>
+            )}
           </div>
         ))}
+      </div>
+      {/* Total GEX sums EVERY strike and expiry, so it is not a level and sits
+          apart from the cards rather than among them. */}
+      <div style={{ display:"flex", alignItems:"center", gap:10, flexWrap:"wrap",
+                    marginTop:12, paddingTop:10, borderTop:"1px solid "+P.bd,
+                    fontSize:10, color:P.dm }}>
+        <span style={{ textTransform:"uppercase", letterSpacing:0.8 }}>Total GEX</span>
+        <span style={{ fontSize:13, fontWeight:800, color:gexData.totalGex > 0 ? P.bu : P.be }}>
+          {fmtGex(gexData.totalGex)}
+        </span>
+        <span>
+          {(gexData.warnings ? gexData.warnings.below_danger_active
+                             : (gexData.zeroGamma && gexData.spot < gexData.zeroGamma))
+            ? <><FlowIcon name="warning"/> Below danger line</>
+            : gexData.totalGex > 0 ? "Safety net ON" : "Safety net OFF"}
+        </span>
+        <GexAssumptionNote adjusted={gexData.adjusted} />
       </div>
     </div>
   );
@@ -716,7 +742,7 @@ function GexLevelStrip({ gexData }) {
 // that repeats across months look identical there. This is the only view in
 // the app that separates them. Scaling lives in optionsFlow/gexHeatmap.js.
 function GexHeatmap({ gexData }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   const mx = gexData?.matrix;
   const cells = mx?.cells;
   if (!mx || !Array.isArray(cells) || !cells.length || !Array.isArray(mx.expiries) || !mx.expiries.length) {
@@ -4728,38 +4754,6 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                 <GexLevelStrip gexData={gexData} />
 
                 <GexHeatmap gexData={gexData} />
-
-                {/* Key Level Cards */}
-                <div style={{ display:"grid", gridTemplateColumns:"repeat(5, 1fr)", gap:8 }}>
-                  <div style={{ background:P.cd, border:"1px solid "+P.bd, borderRadius:8, padding:14, borderLeft:"3px solid "+P.wh }}>
-                    <div style={{ fontSize:10, color:P.dm, marginBottom:3, textTransform:"uppercase", letterSpacing:1 }}>Spot</div>
-                    <div style={{ fontSize:18, fontWeight:900, color:P.wh }}>${gexData.spot?.toFixed(2)}</div>
-                    <div style={{ fontSize:10, color:P.dm, marginTop:3 }}>{gexData.ticker}</div>
-                  </div>
-                  <div style={{ background:P.cd, border:"1px solid "+P.bd, borderRadius:8, padding:14, borderLeft:"3px solid "+(gexData.zeroGamma ? gexLevelHex((gexData.levels&&gexData.levels.zero_gamma&&gexData.levels.zero_gamma.role)||"danger") : P.ac) }}>
-                    <div style={{ fontSize:10, color:P.dm, marginBottom:3, textTransform:"uppercase", letterSpacing:1 }}>{gexData.zeroGamma ? gexLevelName((gexData.levels&&gexData.levels.zero_gamma&&gexData.levels.zero_gamma.role),"Danger Line") : "Danger Line"}</div>
-                    <div style={{ fontSize:18, fontWeight:900, color:gexData.zeroGamma ? gexLevelHex((gexData.levels&&gexData.levels.zero_gamma&&gexData.levels.zero_gamma.role)||"danger") : P.ac }}>{gexData.zeroGamma ? "$"+gexData.zeroGamma.toFixed(2) : "—"}</div>
-                    <div style={{ fontSize:10, color:P.dm, marginTop:3 }}>
-                      {gexData.zeroGamma && gexData.spot ? Math.abs((gexData.spot - gexData.zeroGamma)/gexData.zeroGamma*100).toFixed(2)+"% "+(gexData.spot>=gexData.zeroGamma?"above":"below") : ""}
-                    </div>
-                  </div>
-                  <div style={{ background:P.cd, border:"1px solid "+P.bd, borderRadius:8, padding:14, borderLeft:"3px solid "+(gexData.callWall ? gexLevelHex((gexData.levels&&gexData.levels.call_wall&&gexData.levels.call_wall.role)||"resistance") : P.be) }}>
-                    <div style={{ fontSize:10, color:P.dm, marginBottom:3, textTransform:"uppercase", letterSpacing:1 }}>{gexLevelName((gexData.levels&&gexData.levels.call_wall&&gexData.levels.call_wall.role),"Ceiling")}</div>
-                    <div style={{ fontSize:18, fontWeight:900, color:gexData.callWall ? gexLevelHex((gexData.levels&&gexData.levels.call_wall&&gexData.levels.call_wall.role)||"resistance") : P.wh }}>{gexData.callWall ? "$"+gexData.callWall.strike : "—"}</div>
-                    <div style={{ fontSize:10, color:P.dm, marginTop:3 }}>{gexData.callWall ? fmtGex(gexData.callWall.gex) : ""}</div>
-                  </div>
-                  <div style={{ background:P.cd, border:"1px solid "+P.bd, borderRadius:8, padding:14, borderLeft:"3px solid "+(gexData.putWall ? gexLevelHex((gexData.levels&&gexData.levels.put_wall&&gexData.levels.put_wall.role)||"support") : P.bu) }}>
-                    <div style={{ fontSize:10, color:P.dm, marginBottom:3, textTransform:"uppercase", letterSpacing:1 }}>{gexLevelName((gexData.levels&&gexData.levels.put_wall&&gexData.levels.put_wall.role),"Floor")}</div>
-                    <div style={{ fontSize:18, fontWeight:900, color:gexData.putWall ? gexLevelHex((gexData.levels&&gexData.levels.put_wall&&gexData.levels.put_wall.role)||"support") : P.wh }}>{gexData.putWall ? "$"+gexData.putWall.strike : "—"}</div>
-                    <div style={{ fontSize:10, color:P.dm, marginTop:3 }}>{gexData.putWall ? fmtGex(gexData.putWall.gex) : ""}</div>
-                  </div>
-                  <div style={{ background:P.cd, border:"1px solid "+P.bd, borderRadius:8, padding:14, borderLeft:"3px solid #dcbb5e" }}>
-                    <div style={{ fontSize:10, color:P.dm, marginBottom:3, textTransform:"uppercase", letterSpacing:1 }}>Total GEX</div>
-                    <div style={{ fontSize:18, fontWeight:900, color:gexData.totalGex>0?P.bu:P.be }}>{fmtGex(gexData.totalGex)}</div>
-                    <div style={{ fontSize:10, color:P.dm, marginTop:3 }}>{(gexData.warnings ? gexData.warnings.below_danger_active : (gexData.zeroGamma && gexData.spot < gexData.zeroGamma)) ? <><FlowIcon name="warning"/> Below danger line</> : gexData.totalGex > 0 ? "Safety net ON" : "Safety net OFF"}</div>
-                    <GexAssumptionNote adjusted={gexData.adjusted} />
-                  </div>
-                </div>
 
                 <GexProvenance gexData={gexData} />
 
