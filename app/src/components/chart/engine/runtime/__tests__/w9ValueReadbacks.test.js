@@ -268,8 +268,8 @@ describe('[B-ROUND] a fill on a bar OPEN off the tick grid is that open rounded 
       { bars: base([98.005, 99.5, 97.5, 98.5]) })
     expect(le.used).toContain('B-LIMIT-LEVEL')
     expect(le.trades[0].entry.price).toBe(98.01)
-    // ⛔ a percent size taken from a limit's own level is still unwitnessed
-    expect([pinned('B-LIMIT-LEVEL'), pinned('B-LIMIT-ENTRY')]).toEqual([true, false])
+    // both witnessed: the level between ticks, and a percent size taken from a limit's own level (engine 158)
+    expect([pinned('B-LIMIT-LEVEL'), pinned('B-LIMIT-ENTRY')]).toEqual([true, true])
     // controls: on the grid both fill, as before
     expect(served(`${DECL()}if bar_index == 1\n    strategy.entry("L", strategy.long, limit = 99)\nplot(strategy.position_size)\n`,
       { bars: base([98, 99.5, 97.5, 98.5]) }).trades[0].entry.price).toBe(98)

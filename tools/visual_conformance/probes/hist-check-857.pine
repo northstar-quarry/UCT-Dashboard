@@ -1,0 +1,32 @@
+//@version=6
+strategy("Hist Check 857", overlay = false, initial_capital = 100000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100, pyramiding = 1)
+r = ta.rsi(close, 4)
+hh = ta.highest(high, 6)[1]
+ll = ta.lowest(low, 6)[1]
+if ta.crossover(r, 30)
+    strategy.entry("RL", strategy.long)
+if ta.crossunder(r, 70)
+    strategy.entry("RS", strategy.short)
+if close > hh
+    strategy.entry("BL", strategy.long)
+if close < ll
+    strategy.entry("BS", strategy.short)
+if r > 80
+    strategy.close("RL")
+if r < 20
+    strategy.close("RS")
+strategy.exit("XL", from_entry = "BL", trail_points = 80 * ta.atr(5), trail_offset = 80 * ta.atr(5))
+strategy.exit("XS", from_entry = "BS", trail_points = 80 * ta.atr(5), trail_offset = 80 * ta.atr(5))
+plot(strategy.position_size, "size")
+plot(strategy.position_avg_price, "avg")
+plot(strategy.netprofit, "net")
+plot(strategy.openprofit, "open")
+plot(strategy.equity, "eq")
+plot(strategy.opentrades, "ot")
+plot(strategy.closedtrades, "ct")
+n1 = strategy.closedtrades - 1
+plot(n1 >= 0 ? strategy.closedtrades.entry_bar_index(n1) : na, "eb")
+plot(n1 >= 0 ? strategy.closedtrades.exit_bar_index(n1) : na, "xb")
+plot(n1 >= 0 ? strategy.closedtrades.entry_price(n1) : na, "ep")
+plot(n1 >= 0 ? strategy.closedtrades.exit_price(n1) : na, "xp")
+plot(n1 >= 0 ? strategy.closedtrades.size(n1) : na, "sz")

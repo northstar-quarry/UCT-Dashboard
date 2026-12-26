@@ -30,6 +30,7 @@
   "B-EXIT-FIFO",
   "B-EXIT-GAP-ORDER",
   "B-EXIT-LIFE",
+  "B-EXIT-OWN",
   "B-EXTREMES",
   "B-FIFO",
   "B-FILL",

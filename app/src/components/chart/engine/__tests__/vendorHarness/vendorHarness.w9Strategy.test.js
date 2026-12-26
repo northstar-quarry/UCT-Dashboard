@@ -221,9 +221,10 @@ describe('W9-T3a · 2b · the required Properties inputs depend on the source\'s
     expect(errs(withProps(SRC, noTick))).toMatch(/lacks 1 required input\(s\): calc_on_every_history_tick/)
   })
 
-  it('⛔ a source with no //@version is held to every key (a missing annotation can only make the gate stricter)', () => {
+  // (engine 158: no version line IS version 1, whose Properties hold no such input: TradingView's own of `hist-check-863`)
+  it('a source with no //@version is version 1; a version that cannot be read is held to every key', () => {
     const noTick = props().filter((p) => p.name !== HISTORY_TICK)
-    expect(errs(withProps(SRC_NONE, noTick))).toMatch(/lacks 1 required input\(s\): calc_on_every_history_tick/)
+    expect(validateCapture(withProps(SRC_NONE, noTick))).toEqual({ ok: true, errors: [] })
     expect(requiredPropertyKeys(null)).toEqual(REQUIRED_PROPERTY_KEYS)
     expect(requiredPropertyKeys(5)).not.toContain('calc_on_every_history_tick')
     expect(requiredPropertyKeys(6)).toContain('calc_on_every_history_tick')

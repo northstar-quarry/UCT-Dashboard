@@ -138,10 +138,17 @@ describe('MK-LOOK — on EVERY MATCH strategy capture: one marker per TradingVie
       if (got.status !== 'ok') { tally.refused[got.guard] = (tally.refused[got.guard] || 0) + 1; return }
       // TradingView lists only the orders on its loaded bars; ours ends at the run's last closed bar
       const n = Math.min(fo.length, got.markers.length)
-      expect(Math.abs(fo.length - got.markers.length), `${id}: ${fo.length} vs ${got.markers.length}`).toBeLessThanOrEqual(1)
+      // (of one tick's orders the report lists the buys first, `hist-check-712`, order 243; which of a buy and a sell is listed first draws nothing: they stand
+      // at the bar's two ends)
+      const ours = got.markers.slice()
+      for (let i = 1; i < ours.length; i += 1) {
+        const [a, b] = [ours[i - 1], ours[i]]
+        if (fo[i] && a.time === b.time && a.price === b.price && a.side === 'sell' && b.side === 'buy' && fo[i - 1].b && !fo[i].b) { ours[i - 1] = b; ours[i] = a }
+      }
+      expect(Math.abs(fo.length - ours.length), `${id}: ${fo.length} vs ${ours.length}`).toBeLessThanOrEqual(1)
       for (let i = 0; i < n; i += 1) {
         const o = fo[i]
-        const m = got.markers[i]
+        const m = ours[i]
         expect([m.label, m.qtyText, m.side, m.role], `${id} order ${i}`)
           .toEqual([o.c, qtyTextOf(o.b ? 'buy' : 'sell', o.q), o.b ? 'buy' : 'sell', o.e ? 'entry' : 'exit'])
       }
