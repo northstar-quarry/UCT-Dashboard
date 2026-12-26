@@ -79,6 +79,7 @@ from api.services import style_capabilities                  # (step 3c) the mar
 from api.services import code_paste
 from api.services import already_there                           # (2026-12-21) a follow-up asking for what is there
 from api.services import followup_edits                          # ⭐⭐ (2026-12-21) a follow-up that changes the script stays an edit
+from api.services import pine_followup                           # ⭐⭐ (2026-12-22) a follow-up on the member's Pine stays Pine
 from api.services import door_call_times                         # (2026-12-12) the seconds of every call of a turn
 from api.services import kept_build                              # ⭐⭐ (2026-12-12) a finished build is never lost
 from api.services import named_indicators
@@ -16558,6 +16559,8 @@ def reset_conversation_usage() -> None:
 #: each route fires for members, to set beside what the recorded canary turns gave. Counts only: nothing reads them back.
 ROUTE_FLAGS = ("bench_to_js", "bench_to_pine", "withheld_to_js", "pine_declined_to_js", "named_pine_kept",
                "patch_lane_limit_rerouted", "unserved_stands", "no_room_for_script_lane", "no_second_lane_after_timeout",
+               "pine_followup_read", "pine_followup_edit", "pine_followup_cannot_run",
+               "pine_followup_edit_refused", "pine_followup_undrawn", "pine_followup_unchecked",
                "handed_off", "carried_new", "unplaced_kept_edit")
 
 
@@ -19062,6 +19065,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                   if stand_in is not None else CARRIED_EDIT)
         if unplaced.get("unplaced"):
             trace["unplaced_kept_edit"] = True     # (2026-12-23) kept as an edit of the carried script
+        if intent == CARRIED_NEW and pine_followup.edits_it(message, prior, chart, can_add):
+            trace["pine_followup_read"] = True     # (2026-12-22) a change of the member's Pine script: `pine_followup`
+            intent = CARRIED_EDIT
         if intent == CARRIED_NEW:
             trace["carried_new"] = True
             prior, prior_refusal = None, None
@@ -19411,8 +19417,15 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # edit of a carried Pine script the member's chart still cannot draw (`door_self_verify.chart_cannot_draw`, after
         # the lane's own repair) is written by the JavaScript lane from that script; never when the words name Pine.
         edited = script()
+        # ⭐⭐ (2026-12-22) the member's Pine is kept only when the chart draws all of it (`pine_followup.ruling`): an edit
+        # that broke a script the chart drew is not applied; a rewrite of one it never drew says what it is; (2026-12-24)
+        # an edit taken from the intent read whose check did not run is not known to draw (`ruled.not_known`)
+        ruled = pine_followup.ruling(pine_prior, edited, words, chart, user_id, trace)
+        if ruled.not_applied:
+            return ruled.kept(edited, revision)
         if (js_open and edited.get("ok") and isinstance(edited.get("script"), Mapping) and not asks_for_pine(words)
-                and door_self_verify.chart_cannot_draw((trace.get("script") or {}).get("verify_findings"))
+                and (door_self_verify.chart_cannot_draw((trace.get("script") or {}).get("verify_findings"))
+                     or ruled.not_known)
                 and another_call_fits() and not (cancelled is not None and cancelled.is_set())):
             trace["withheld_to_js"] = True
             trace["handed_off"] = True
@@ -19420,8 +19433,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             written = js(words=f"{words}\n\nThe indicator this is about is this Pine script, which this chart cannot draw. "
                                f"Write that whole indicator with this change in it:\n{source}", prior=None)
             if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
-                return written
-        return edited
+                return ruled.rebuilt(written)           # (2026-12-22) said plainly: a rewrite, and why
+        return ruled.shipped(edited)
     # ⛔ A DRAWING WORD DOES NOT TAKE A BUILT-IN'S NAME AWAY FROM THE DOOR (review 2026-11-19). "draw" is a script
     # word, and it is also how members ask for anything: "draw vwap bands" went to a paid script while "show vwap
     # bands" got the one-tap offer, and "draw ATR Bands" was improvised where UCT has the indicator. The same holds
