@@ -685,6 +685,11 @@ def _resolve(days: dict, today_str: str | None, budget_s: float) -> Counter:
                                           6, "tbd-nq").items()):
                 for sym, (sess, src) in (m or {}).items():
                     nasdaq.setdefault(sym, (ds, sess, src))   # earliest confirmed date wins
+            from api.services import report_date
+            for sym, (ds, _, src) in list(nasdaq.items()):    # two confirmed days for one report: the whole site's
+                at = report_date.overruled(sym, ds) if src == "earningswhispers" else None
+                if at:
+                    nasdaq[sym] = (*at, "yahoo")
         # 2. Yahoo and SEC, in parallel, for whatever is still open.
         need_y = [s for s in future_syms if s not in nasdaq]
         yahoo = _run_pool(_yahoo, need_y, deadline, 4, "tbd-yf")
