@@ -49,7 +49,7 @@ test('a failed delete says so in the app toast, and the row stays', async () => 
   try {
     ui()
     fireEvent.click(await screen.findByRole('button', { name: /Delete the NVDA alert/ }))
-    await waitFor(() => expect(seen.some((t) => t && /Could not delete it/.test(t.message) && t.tone === 'error')).toBe(true))
+    await waitFor(() => expect(seen.some((t) => t && /Could not delete it/.test(t.message) && t.tone === 'error' && t.report === true)).toBe(true))
     expect(screen.getByRole('link', { name: /NVDA: When it goes above/ })).toBeTruthy()
     expect(screen.queryByText(/Could not delete it/), 'not a line in the page').toBeNull()
   } finally { off() }

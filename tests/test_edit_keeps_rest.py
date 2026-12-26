@@ -145,7 +145,8 @@ def test_PINE_CONTROL_a_converted_script_is_not_judged():
 
 # ------------------------------------------------------------------------------------------------------ the turn
 def test_THE_FINDING_an_edit_that_drifts_is_sent_back_once_naming_each_change(conv, clean_env, model, lane):
-    client = model([writes_js(DRIFTED, reply="The 70 is now a setting."), writes_js(ASKED, reply="The 70 is now a setting.")])
+    client = model([writes_js(DRIFTED, reply="The 70 is now a setting.", name=CARRIED["name"]),
+                    writes_js(ASKED, reply="The 70 is now a setting.", name=CARRIED["name"])])
     r = ask(conv, WORDS, accepts=ACCEPTS_JS, script=CARRIED)
     assert len(client.calls) == 2
     repair = client.calls[1]["messages"][-1]["content"][0]["content"]
@@ -154,13 +155,14 @@ def test_THE_FINDING_an_edit_that_drifts_is_sent_back_once_naming_each_change(co
 
 
 def test_CONTROL_the_asked_change_alone_is_not_sent_back(conv, clean_env, model, lane):
-    client = model([writes_js(ASKED, reply="The 70 is now a setting.")])
+    client = model([writes_js(ASKED, reply="The 70 is now a setting.", name=CARRIED["name"])])
     r = ask(conv, WORDS, accepts=ACCEPTS_JS, script=CARRIED)
     assert len(client.calls) == 1 and r["ok"] is True and r["script"]["source"] == ASKED
 
 
 def test_a_writer_that_insists_ships_its_program(conv, clean_env, model, lane):
-    client = model([writes_js(DRIFTED, reply="Done."), writes_js(DRIFTED, reply="Done; the scale had to go.")])
+    client = model([writes_js(DRIFTED, reply="Done.", name=CARRIED["name"]),
+                    writes_js(DRIFTED, reply="Done; the scale had to go.", name=CARRIED["name"])])
     r = ask(conv, WORDS, accepts=ACCEPTS_JS, script=CARRIED)
     assert len(client.calls) == 2 and r["ok"] is True and r["script"]["source"] == DRIFTED
 

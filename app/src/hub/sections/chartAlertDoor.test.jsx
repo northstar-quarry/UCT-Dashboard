@@ -186,6 +186,13 @@ describe('D-03 — Alert at last price', () => {
     expect(alertAction().kind).toBe('confirm')
   })
 
+  it('a small coin keeps its price: cents set the alert at 0', async () => {
+    state.prices = { PEPEUSD: { price: 0.000003612 } }
+    renderPage('PEPEUSD')
+    await pressCreate()
+    expect(state.createAlert).toHaveBeenCalledWith('PEPEUSD', 0.000003612, 'above')
+  })
+
   it('⛔⛔ creates the alert at the SAME number the page calls "Last price"', async () => {
     renderPage()
     await pressCreate()

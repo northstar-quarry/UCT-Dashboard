@@ -133,7 +133,7 @@ CARRIED = {"lane": "js", "source": BUY, "name": "MACD buy"}
 
 
 def test_THE_TURN_an_asked_green_ships_green_with_no_second_call(conv, clean_env, model, lane):
-    client = model([writes_js(SMALL, reply="The buy signal is now a small green triangle under the bar.")])
+    client = model([writes_js(SMALL, reply="The buy signal is now a small green triangle under the bar.", name="MACD buy")])
     r = ask(conv, "put the signal as a small green triangle under the bar", accepts=ACCEPTS_JS, script=CARRIED)
     assert len(client.calls) == 1 and r["ok"] is True
     assert r["script"]["source"] == ac.mended(SMALL, "a small green triangle") and GREEN in r["script"]["source"]
@@ -141,7 +141,8 @@ def test_THE_TURN_an_asked_green_ships_green_with_no_second_call(conv, clean_env
 
 def test_THE_TURN_another_asked_colour_that_is_missing_goes_back_once(conv, clean_env, model, lane):
     red = SMALL.replace("#26a69a", "#ef5350")
-    client = model([writes_js(SMALL, reply="The buy marker is now red."), writes_js(red, reply="The buy marker is now red.")])
+    client = model([writes_js(SMALL, reply="The buy marker is now red.", name="MACD buy"),
+                    writes_js(red, reply="The buy marker is now red.", name="MACD buy")])
     r = ask(conv, "make the buy marker red", accepts=ACCEPTS_JS, script=CARRIED)
     assert len(client.calls) == 2
     repair = client.calls[1]["messages"][-1]["content"][0]["content"]
@@ -151,6 +152,6 @@ def test_THE_TURN_another_asked_colour_that_is_missing_goes_back_once(conv, clea
 
 def test_CONTROL_THE_TURN_a_build_in_the_asked_colour_is_one_call(conv, clean_env, model, lane):
     red = SMALL.replace("#26a69a", "#ef5350")
-    client = model([writes_js(red, reply="The buy marker is now red.")])
+    client = model([writes_js(red, reply="The buy marker is now red.", name="MACD buy")])
     r = ask(conv, "make the buy marker red", accepts=ACCEPTS_JS, script=CARRIED)
     assert len(client.calls) == 1 and r["script"]["source"] == red
