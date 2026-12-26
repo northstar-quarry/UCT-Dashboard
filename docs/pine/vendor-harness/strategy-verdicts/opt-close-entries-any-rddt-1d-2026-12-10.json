@@ -88,7 +88,7 @@
   }
  ],
  "ungradedTexts": [],
- "markersDiverge": "markers: ours 82, TradingView 83",
+ "markersDiverge": "ours: runtime:strategy-markers-tie-order",
  "firstDifference": null,
  "prefixExact": null,
  "culprit": null,

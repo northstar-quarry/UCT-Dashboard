@@ -188,13 +188,11 @@ describe('W9-T6 [B-FILLS] calc_on_order_fills on history: extra executions, roll
     // CONTROL: the close is placed on bar 3's close and fills at O[4] = 104
     expect(trades(served(src.replace(', calc_on_order_fills = true', '')))).toEqual([['L', 3, 103, 'B-MARKET', 4, 104, 'B-CLOSE']])
   })
-  it('a price order an extra execution places already past its level at that tick is refused by name (Q-S1e)', () => {
+  it('an exit an extra execution places already past its level fills at that same open (engine 158, hist-check-850)', () => {
     // L fills at the open 103; extra #1 places a stop-loss at 103.2, which a long's fall has already passed at 103
     const src = ['//@version=5', 'strategy("t", calc_on_order_fills = true)', 'if bar_index == 2', '    strategy.entry("L", strategy.long)',
       'if strategy.position_size > 0', '    strategy.exit("x", "L", stop = 103.2)', 'plot(strategy.position_size)', ''].join(NL)
-    const { err } = attempt(src)
-    expect(err.guard).toBe('runtime:strategy-unsettled')
-    expect(err.message).toMatch(/already past its level 103\.2.*Q-S1e/)
+    expect(trades(served(src))[0].slice(0, 6)).toEqual(['L', 3, 103, 'B-MARKET', 3, 103])
     // CONTROL: default timing places it on bar 3's close (103.5); bar 4 falls 104 -> 103 through it
     expect(trades(served(src.replace(', calc_on_order_fills = true', '')))).toEqual([['L', 3, 103, 'B-MARKET', 4, 103.2, 'B-PATH']])
   })

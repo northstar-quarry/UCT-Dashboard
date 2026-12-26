@@ -473,6 +473,7 @@ export function makeBroker(cfg, data) {
     for (const m of markets) if (m.immediate && m.type !== 'stop') { if (m.type === 'limit') limitEntry(); else unwitnessed(`the ${m.type} entry \`${m.id}\``) }
     for (const g of gaps) {
       if (g.kind === 'entry' && g.o.type === 'stop') continue
+      if (g.kind === 'activate') continue // (nothing fills: `hist-check-846`, an open of 102.295)
       if (g.kind === 'trigger') continue // (engine 158: asked as a stop, `hist-check-834` and `-835`)
       if (g.kind === 'exit' && g.leg === 'sl') continue
       if (g.kind === 'entry' && g.o.type === 'limit') { limitEntry(); continue }
@@ -1671,6 +1672,14 @@ export function makeBroker(cfg, data) {
     rule('B-EXIT-PLACED')
     return [...list.filter((g) => !cut(g)), ...list.filter(cut)]
   }
+  /** ⭐⭐ ENGINE 158 [B-EXIT-OWN] several exits, each of its own trade, past at one open or met at one level: the level nearest the price first, exits at one level in the
+   *  order of their trades (`hist-check-851`: `X2` to `X5` with one stop and four targets, 46 opens and bars) */
+  const ownEach = (list, px) => {
+    if (list.length < 2 || !list.every((g) => g.kind === 'exit' && (g.leg === 'sl' || g.leg === 'tp') && g.leg === list[0].leg && !g.maybe && !g.x.all && !g.x.qtySpec)) return null
+    if (new Set(list.map((g) => g.t)).size !== list.length || new Set(list.map((g) => g.x)).size !== list.length) return null
+    rule('B-EXIT-OWN')
+    return list.slice().sort((a, b) => Math.abs(px - a.level) - Math.abs(px - b.level) || a.t.seq - b.t.seq)
+  }
   const sameStop = (list) => {
     if (!(list.length > 1 && list.every((g) => g.kind === 'exit' && (g.leg === 'sl' || g.leg === 'tp') && g.leg === list[0].leg
       && !g.maybe && g.t === list[0].t && g.level === list[0].level && g.x.res.has(g.t)) && new Set(list.map((g) => g.x)).size === list.length)) return null
@@ -1914,7 +1923,7 @@ export function makeBroker(cfg, data) {
       if (new Set(at.values()).size !== at.size) return null
       return list.slice().sort((a, b) => Math.abs(px - a.level) - Math.abs(px - b.level) || a.t.seq - b.t.seq)
     }
-    const stopOrder = n > 1 && mode === 'open' && markets.length + cls.length === 0 ? sameStop(gaps) : null
+    const stopOrder = n > 1 && mode === 'open' && markets.length + cls.length === 0 ? sameStop(gaps) || ownEach(gaps, px) : null
     let gapOrder = null
     if (n > 1 && !oneCommand && mode === 'open' && markets.length + cls.length === 0
       && (gaps.every((g) => g.kind === 'exit' && g.leg === 'tp' && !g.maybe && g.t === gaps[0].t && g.x.res.has(g.t))
@@ -1942,7 +1951,8 @@ export function makeBroker(cfg, data) {
     // called first is rejected at the pyramiding limit, then `S` reverses the long; had `S` gone first, `L2` would have reversed it back)
     // ⛔ Never where the script runs again after a fill (`calc_on_order_fills`): w9-p1b-on-close-fills-nv fills another set there
     // (ENGINE 158: but a close and the opposite entry an extra execution called together are taken so, on its next tick: `hist-check-784`)
-    const turnAfterFill = coof && !poc && gaps.length === 0 && cls.length === 1 && markets.length === 1 && cls[0].placed < markets[0].placed && open.length > 0
+    // (and the entry called before the close, which then finds nothing: `hist-check-847`, bar 338)
+    const turnAfterFill = coof && !poc && gaps.length === 0 && cls.length === 1 && markets.length === 1 && open.length > 0
       && markets[0].dir !== open[0].dir
     // (ENGINE 158: `strategy.order` market orders among them, `hist-check-797`)
     // (engine 158: entries of one side fill in the order of their calls on an extra execution's tick too, the pyramiding limit asked of each: `w9-p2-order-fills-nv`, bar 287)
@@ -1965,7 +1975,7 @@ export function makeBroker(cfg, data) {
     const stopFirst = open.length > 0 && entriesHeld() < maxEntries && open[0].dir < 0 && gaps.every((g) => g.leg === 'sl')
     // (on the close, `process_orders_on_close`, the same: `-826`, bar 1: 27 bought, then the 20 and the 27 stopped out there; bar 4: 12 of 41 closed, 29 stopped out)
     const again = n > 1 && (mode === 'open' || atClose) && !coof && cls.length === 0 && markets.length === 1 && markets[0].kind === 'entry' && markets[0].type === 'market' && !markets[0].immediate
-      && open.length > 0 && open.every((t) => t.dir === markets[0].dir) && gaps.every((g) => g.kind === 'exit' && !g.maybe)
+      && open.length > 0 && open.every((t) => t.dir === markets[0].dir) && gaps.every((g) => (g.kind === 'exit' || g.kind === 'activate') && !g.maybe) // (a trail that starts there: `hist-check-846`, bar 16)
       && (gaps.length === 1 || (gaps.every((g) => g.x === gaps[0].x) && new Set(gaps.map((g) => g.t)).size === gaps.length) || sameStop(gaps) !== null || partsByNear(gaps) !== null)
       && (entriesHeld() >= maxEntries || !finite(markets[0].qty) || !fundsShort({ ...markets[0], qty: markets[0].qty + sum(open, (t) => t.qty) }, px))
     // ⭐⭐ ENGINE 158 [B-GAP-AFTER-MARKET] the open that fills market orders and closes also reaches stop or limit entries, waiting or called beyond the
@@ -1987,7 +1997,8 @@ export function makeBroker(cfg, data) {
       && (gE.o.type === (gX.leg === 'sl' ? 'stop' : 'limit') || (gX.leg === 'sl' && gE.o.type === 'limit')) && gX.level !== gE.level && open.length === 1 && exits.filter((x) => x.trades.size || x.maybe.size).length === 1 && !gX.x.qtySpec && !claims.size
     // ⭐⭐ ENGINE 158 [B-CLOSE-GAP-EXIT] a `strategy.close_all()` at an open that is also past an exit's level: the close, and the exit goes with the position
     // (`hist-check-777`, bar 189; `-786`, bar 272)
-    const closeOverExit = n > 1 && mode === 'open' && !coof && markets.length === 0 && cls.length === 1 && cls[0].kind === 'all' && !cls[0].spec && gaps.every((g) => (g.kind === 'exit' || g.kind === 'activate') && !g.maybe)
+    const closeOverExit = n > 1 && mode === 'open' && !coof && markets.length === 0 && cls.length === 1 && (cls[0].kind === 'all' || open.every((t) => t.entryId === cls[0].id)) && !cls[0].spec && gaps.every((g) => (g.kind === 'exit' || g.kind === 'activate') && !g.maybe)
+    // (a close by name of all that is held, the same: `hist-check-845`, bar 92)
     if (closeOverExit) rule('B-CLOSE-GAP-EXIT')
     // (engine 158: closes by name, whole or in part, the same: they fill, and the exits past there take what is left of their trades: `hist-check-825`, bar 102: 236 of 590
     // closed, the trailing stop sells 354)
@@ -1996,7 +2007,7 @@ export function makeBroker(cfg, data) {
     // ⭐⭐ ENGINE 158 [B-GAP-EXIT-TURN] a market entry the other way at an open that is also past an exit's level of the trade it closes: the entry, and the exit goes
     // with that trade (`hist-check-782`, bar 601: 75 bought against 25 short, whose stop of 167.95 the open of 175.78 is past, and no buy of 25)
     const turnOverExit = n > 1 && mode === 'open' && !coof && cls.length === 0 && markets.length === 1 && markets[0].kind === 'entry' && markets[0].type === 'market'
-      && !markets[0].immediate && open.length > 0 && gaps.every((g) => g.kind === 'exit' && !g.maybe && !g.x.all && g.t.dir !== markets[0].dir)
+      && !markets[0].immediate && open.length > 0 && gaps.every((g) => g.kind === 'exit' && !g.maybe && g.t.dir !== markets[0].dir) // (an exit of no entry's name too: `hist-check-846`, bar 272)
     const twoTurn = mode === 'open' && !coof && cls.length === 0 && markets.length === 2 && markets[0].dir !== markets[1].dir && allow === null && maxPos === null && !claims.size
       && markets.every((m) => m.kind === 'entry' && m.type === 'market' && !m.immediate && finite(m.qty) && !m.lazySize && !finite(m.sizeEquity) && !finite(m.reverseEquity) && !(m.oca))
       && exits.length > 0 && exits.every((x) => !x.all && !x.qtySpec && !x.trail && !x.maybe.size) && gaps.every((g) => g.kind === 'exit' && !g.maybe)
@@ -2231,10 +2242,20 @@ export function makeBroker(cfg, data) {
     riskAt(o, bar)
     const afterOpen = raw.h - raw.o < raw.o - raw.l ? h : raw.o - raw.l < raw.h - raw.o ? l : NaN
     if (coof && !opened.filled && calledAtOpen) rule('B-FILLS-CALL')
-    if (coof && (opened.filled || calledAtOpen)) { nextPx = opened.filled ? o : open.length || poc ? afterOpen : o; tickPx = o; yield o; afterExtra(o) }
+    if (coof && (opened.filled || calledAtOpen)) { nextPx = opened.filled ? o : open.length || poc ? afterOpen : o; tickPx = o; yield o; closesNowWait(); if (!opened.filled || waiting()) afterExtra(o) }
     // ⭐⭐ ENGINE 158 [B-FILLS-REENTER] THE OPEN IS TWO TICKS: what the script calls on the fill made there fills at that same open, whether that fill opened a position or
     // closed one; what it calls on the second waits for the path's next point (`w9-p2-order-fills`: 20 of 20 second entries at the open, and bars 287, 446 and 629, whose
     // open closes, buys, and buys again at the nearer extreme; `hist-check-785`, bars 133 and 497; under `process_orders_on_close` too, `-829`, bar 57)
+    // (and an exit called there with its level already past: `hist-check-850`, 113 of them, stops and limits)
+    const pastNow = coof && opened.filled && !waiting() ? liveOrders().filter((lo) => reachedAt(lo, o)) : []
+    if (pastNow.length) {
+      const due = pastNow.length === 1 ? pastNow : sameStop(pastNow) || ownEach(pastNow, o)
+      if (due === null || !due.every((g) => g.kind === 'exit' && !g.maybe)) afterExtra(o)
+      rule('B-FILLS-REENTER')
+      fillRule = 'B-GAP'; rule(fillRule); costTick = 'open'
+      for (const g of due) if (open.includes(g.t)) fire(g, o, bar, true)
+      nextPx = afterOpen; tickPx = o; yield o; afterExtra(o)
+    }
     if (coof && opened.filled && waiting()) {
       rule('B-FILLS-REENTER')
       const again = tickFill(o, bar, 'vertex')
@@ -2292,7 +2313,7 @@ export function makeBroker(cfg, data) {
         if (!lows.length) break
         const best = up ? Math.min(...lows.map((x) => x.level)) : Math.max(...lows.map((x) => x.level))
         const at = lows.filter((x) => x.level === best)
-        const stops = sameStop(at)
+        const stops = sameStop(at) || ownEach(at, best)
         const hit = stops || at
         const turned = stops || best === target ? null : levelTurn(hit)
         if (turned) {
@@ -2367,11 +2388,14 @@ export function makeBroker(cfg, data) {
   }
   /** [B-FILLS] after an extra execution at `px`: a price order it placed already past its level there would
    *  fill on the next tick at a price that is not stated - the run stops by name. */
+  const closesNowWait = () => {
+    for (const c of closesNow) if (!closes.some((o) => o.kind === c.kind && o.id === c.id)) closes.push(c)
+    closesNow = []
+  }
   const afterExtra = (px) => {
     // (called on a fill inside the bar, a close `immediately` has the path's next point, as any market order called there: `hist-check-838`, bar 188: a short
     // sold at 163.51 is bought back at the low, 157.75; at the open that next point is the open)
-    for (const c of closesNow) if (!closes.some((o) => o.kind === c.kind && o.id === c.id)) closes.push(c)
-    closesNow = []
+    closesNowWait()
     for (const lo of liveOrders()) {
       if (reachedAt(lo, px)) {
         throw new BrokerRefusal(`an order an extra execution placed is already past its level ${lo.level} at that tick, `
@@ -2644,8 +2668,10 @@ export function makeBroker(cfg, data) {
     let qty = qtyV
     // [B-QTY] na -> the declaration's default order size (W9-T4: fixed, cash or percent of equity)
     const sized = {}
+    // (a stop the price is already past fills as a market order and is sized as one, from the close it was called at: `hist-check-840`, bar 45: 3,638 at 54.16. One AT the close is
+    // sized from its own level, on the tick grid: `s2-breakout-stop-aapl`, a stop and a close of 0.133928, filled at 0.14)
     // (a stop-limit is sized from its stop: `hist-check-836`, bars 6, 13 and 22)
-    if (!finite(qty)) qty = defaultSize(type === 'stoplimit' ? 'stop' : type, id, bar, dir, kind, sized, level)
+    if (!finite(qty)) qty = defaultSize(type === 'stoplimit' ? 'stop' : type === 'stop' && (dir > 0 ? level < cl : level > cl) ? 'market' : type, id, bar, dir, kind, sized, level)
     if (sized.none) {
       const waits = entries.find((e) => e.id === id && e.kind === kind)
       if (waits) dropEntry(waits, 'funds')
@@ -2659,7 +2685,7 @@ export function makeBroker(cfg, data) {
     if (!sized.lazy && finite(qty) && kind === 'entry' && minContract === 1 && Math.trunc(qty) !== qty) { rule('B-QTY-NONE'); qty = Math.trunc(qty) }
     if (!sized.lazy && qty === 0 && kind === 'entry') {
       rule('B-QTY-NONE')
-      if (!(open.length && open[0].dir !== dir && type === 'market')) {
+      if (!(open.length && open[0].dir !== dir && (type === 'market' || type === 'stop' || type === 'limit'))) {
         const waits = entries.find((e) => e.id === id && e.kind === kind)
         if (waits) dropEntry(waits, 'funds')
         return
@@ -2695,7 +2721,7 @@ export function makeBroker(cfg, data) {
     const flatMarket = type === 'market' && !open.length
     if (kind === 'entry' && !sized.lazy && cfg.marginUnread !== true && (ahead || flatMarket || (type === 'market' && open[0].dir !== dir) || facingNew > 0 || beside > 0)) {
       const ratio = (dir > 0 ? cfg.marginLong : cfg.marginShort) / 100
-      if (ratio > 0 && (qty + facingNew + beside) * cl * ratio * pointvalue > equityAt(bar, fn) + 1e-6) {
+      if (ratio > 0 && (qty + facingNew + beside) * cl * ratio * pointvalue > equityAt(bar, fn, tickPx) + 1e-6) {
         needSymbol()
         rule('B-FUNDS-CALL'); rule('B-MARGIN')
         if (defaulted.margin) rule('B-DEFAULTS')
@@ -2737,7 +2763,7 @@ export function makeBroker(cfg, data) {
     if (facingNew > 0) o.facingNew = facingNew
     if (cfg.marginUnread !== true) o.beside = beside
     o.callWorth = NaN
-    if (type !== 'market' && kind === 'entry' && cfg.marginUnread !== true) o.callWorth = equityAt(bar, fn)
+    if (type !== 'market' && kind === 'entry' && cfg.marginUnread !== true) o.callWorth = equityAt(bar, fn, tickPx)
     if (!funded) { o.qty = 0; o.sizeEquity = NaN; o.reverseEquity = NaN }
     // [B-MODIFY] an unfilled order with the same id is modified, not duplicated
     const prev = entries.find((e) => e.id === id)
@@ -2933,7 +2959,7 @@ export function makeBroker(cfg, data) {
       if (!(pctV > 0 && pctV < 100)) throw new BrokerRefusal(`\`strategy.exit\` with qty_percent ${pctV}`, 'W9-X2')
       qtySpec = { pct: pctV }
     }
-    if (qtySpec) { rule('B-EXIT-QTY'); t7DefaultTimingOnly('a partial `strategy.exit`', qtySpec.pct !== undefined) }
+    if (qtySpec) { rule('B-EXIT-QTY'); t7DefaultTimingOnly('a partial `strategy.exit`', true) } // (a number of units pays as a percentage does: `hist-check-849`)
     // ⭐⭐ ENGINE 158 [B-EXIT-SAME-ID] one exit id called for two entries is two exits, each keeping its own levels (`hist-check-782` and `-783`)
     let x = exits.find((e) => e.id === id && e.fromEntry === from)
     const namesake = exits.find((e) => e.id === id && e.fromEntry !== from)
@@ -2964,6 +2990,9 @@ export function makeBroker(cfg, data) {
     x.calledAt = cutCount
     x.tp = tp
     x.sl = sl
+    // ⭐⭐ ENGINE 158 [B-TRAIL-CHANGED] a trailing stop called again with ANOTHER distance or activation is a new one: it starts where the price is now, and the best
+    // price so far is gone (`hist-check-846`, bar 67: bought at 60.50, a high of 63.88, called again at a close of 63.61: 62.38 is 1.23 behind the close)
+    if (x.trail && trail && x.trailState.size && JSON.stringify(x.trail) !== JSON.stringify(trail)) { rule('B-TRAIL-CHANGED'); x.trailState.clear() }
     x.trail = trail
     x.qtySpec = qtySpec
     x.called = ++exitCalls
@@ -3403,7 +3432,7 @@ export function makeBroker(cfg, data) {
         if (!sameSide && open.every((t) => t.dir !== dir) && kind === 'entry' && type === 'market' && v === 100
           && cfg.marginLong === 100 && cfg.marginShort === 100 && allow === null) {
           rule('B-QTY-REVERSE')
-          const eq = equityAt(bar, '`strategy.entry` sized as a percent of equity')
+          const eq = tickPx === null ? equityAt(bar, '`strategy.entry` sized as a percent of equity') : sizingEquity(bar) // (on a fill, that point's: `hist-check-847`, bar 338)
           if (out) out.sizeEquity = eq
           money = eq * v / 100
         } else if (!sameSide && open.every((t) => t.dir !== dir) && kind === 'entry' && type === 'market' && v === 100
@@ -3416,7 +3445,7 @@ export function makeBroker(cfg, data) {
           // 19 + floor(1,211.28 / 62.36) = 38), and NONE is rejected for funds: bar 385's new 27 x 212.02 = 5,724.54 is
           // past the 5,497.18 it was sized from, and TradingView fills it. So no [B-FUNDS-REVERSE] check at margin 0.
           rule('B-QTY-REVERSE-M0')
-          const eq = equityAt(bar, '`strategy.entry` sized as a percent of equity')
+          const eq = tickPx === null ? equityAt(bar, '`strategy.entry` sized as a percent of equity') : sizingEquity(bar) // (on a fill, that point's: `hist-check-847`, bar 338)
           out.reverseEquity = eq
           money = eq
         } else if (sameSide && kind === 'entry' && type === 'market' && out) {
@@ -3425,7 +3454,7 @@ export function makeBroker(cfg, data) {
           // `L2` (placed every fourth bar while long, never filled). An order of this kind that WOULD fill stops there
           // by name, with this sentence (`fillEntry`): which equity sizes it is still not stated (Q-S1a).
           // (a close already called on this bar may make room before it fills: sized now, as [B-QTY-OPEN], [B-PLACED-ORDER])
-          if (open.length >= maxEntries && !closes.length) { out.lazy = unstated; return NaN }
+          // (engine 158: sized at its call at the pyramiding limit too, where another order may make room before it fills: `hist-check-840`)
           // ⭐⭐ [B-QTY-OPEN] (2026-12-12) an order that will fill beside (or against) an open trade is sized as any other: the
           // signal bar's `strategy.equity`, the open trade's profit included, what it holds not taken off
           // (s1q-q-s1a-pyr-pct-comm: the second entry; s1q-q-s1a-reverse-pct50: each reversal)
@@ -3455,9 +3484,15 @@ export function makeBroker(cfg, data) {
     const units = Math.floor((money - perOrder) / (px * (pctFee || pctBoth ? 1 + comm.value / 100 : 1) * pointvalue + perContract) + (ledger ? 0 : 1e-9))
     // (ENGINE 158: a percent of equity that buys less than one share, called flat: no order is placed, `hist-check-766` from bar 603 on)
     // (a cash size too, `hist-check-791`; and against an open position the order only closes it)
-    if (units === 0 && money > 0 && out && kind === 'entry' && type === 'market') {
-      if (!open.length) { out.none = true; return 0 }
-      if (open[0].dir !== dir) return 0
+    // (a stop entry the same: `hist-check-844`, bars 154 to 294)
+    if (units === 0 && money > 0 && out && kind === 'entry') {
+      if (!open.length) out.none = true
+      return 0 // (beside a trade of its own side it buys nothing either: less than one unit is no order)
+    }
+    // (called at the pyramiding limit with nothing left to size it from: only an order that WOULD fill stops the run)
+    if (!(units >= 1) && out && kind === 'entry' && open.length >= maxEntries && open[0].dir === dir && !closes.length) {
+      out.lazy = `the entry \`${id}\` takes a ${unit} default size of less than one whole unit (${money} at a close of ${px})`
+      return NaN
     }
     if (!(units >= 1)) {
       throw new BrokerRefusal(`the entry \`${id}\` takes a ${unit} default size of less than one whole unit `

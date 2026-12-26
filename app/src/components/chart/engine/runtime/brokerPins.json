@@ -121,8 +121,7 @@
    "hist-check-664-rddt-1d-2026-12-25"
   ],
   "B-ENTRY-ORDER": [
-   "w9-q-s1b-defaults-v5-rddt-1d-2026-11-15",
-   "w9-q-s1b-defaults-v6-rddt-1d-2026-11-15"
+   "w9-q-s1b-defaults-v5-rddt-1d-2026-11-15"
   ],
   "B-EXEC": [
    "supertrend-strategy-is-rddt-1d-2026-11-18"
@@ -161,6 +160,10 @@
   "B-EXIT-NA-CANCEL": [
    "hist-check-727-rddt-1d-2026-12-25",
    "hist-check-733-rddt-1d-2026-12-25"
+  ],
+  "B-EXIT-OWN": [
+   "hist-check-549-rddt-1d-2026-12-24",
+   "hist-check-851-rddt-1d-2026-12-26"
   ],
   "B-EXIT-PART-TICKS": [
    "hist-check-776-rddt-1d-2026-12-26"
@@ -240,7 +243,6 @@
    "hist-check-805-rddt-1d-2026-12-26"
   ],
   "B-FILLS-LAST": [
-   "hist-check-784-rddt-1d-2026-12-26",
    "hist-check-805-rddt-1d-2026-12-26",
    "hist-check-806-rddt-1d-2026-12-26",
    "hist-check-829-rddt-1d-2026-12-26"
@@ -502,8 +504,7 @@
   ],
   "B-PYR": [
    "w9-d11-late-first-use-rpt-rddt-1d-2026-11-16",
-   "w9-q-s1b-defaults-v5-rddt-1d-2026-11-15",
-   "w9-q-s1b-defaults-v6-rddt-1d-2026-11-15"
+   "w9-q-s1b-defaults-v5-rddt-1d-2026-11-15"
   ],
   "B-PYR-CALL": [
    "hist-check-748-rddt-1d-2026-12-25",
@@ -723,6 +724,9 @@
   "B-TRAIL-AT-ENTRY": [
    "hist-check-807-rddt-1d-2026-12-26",
    "s1q-w9-x1-trail-price-rddt-1d-2026-12-10"
+  ],
+  "B-TRAIL-CHANGED": [
+   "hist-check-846-rddt-1d-2026-12-26"
   ],
   "B-TRAIL-HALF": [
    "hist-check-786-rddt-1d-2026-12-26",

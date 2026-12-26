@@ -114,6 +114,9 @@ function buildAsTheDoorDoes(capture, bars, member = null) {
   // the lowering alone, so a weekly read built as a pure column was blank through the first listed week, on this grade only
   // (`hist-check-423`: one trade short of TradingView, where the member's run has them all).
   if (runsFromTradingViewsFirstBar(capture, bars)) opts.historyFromListing = true
+  // (engine 158: and built as the chart pane a member's run is, `runtimeColumns.js::COMPILE_ON_A_PANE`: without it `timeframe.change` and the session clocks
+  // refused here and nowhere else)
+  opts.pane = true
   // the capture says whether its newest bar had finished; the build is told through the one producer
   // (`pineRuntimeFrontendGate`: no file reaches the runtime lane without it), unknown stays unknown
   const drawing = buildRuntimeIr(capture.source.text, { ...opts, objectsInRun: true })

@@ -397,7 +397,7 @@ describe('W9-T7 [B-EXIT-LEVELS] profit and limit together, by version (Q-S1k)', 
 describe('W9-T7 x W9-T6: the T7 kinds are served on the default timing only', () => {
   const kinds = [
     ['a trailing stop', `    strategy.exit("x", "L", trail_points = 200, trail_offset = 100)\n`],
-    ['a partial exit', `    strategy.exit("x", "L", qty = 1, limit = 103)\n`],
+    // (a partial exit is served under both since engine 158: hist-check-785 and -794)
     ['strategy.order', `    strategy.order("O", strategy.long, qty = 1)\n`],
     ['a stop-limit', `    strategy.entry("S", strategy.long, qty = 1, stop = 102, limit = 101.5)\n`],
     ['an OCA group', `    strategy.entry("S", strategy.long, qty = 1, stop = 102, oca_name = "g", oca_type = strategy.oca.cancel)\n`],

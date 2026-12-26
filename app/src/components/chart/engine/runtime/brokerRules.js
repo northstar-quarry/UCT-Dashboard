@@ -80,6 +80,8 @@ export const BROKER_RULES = Object.freeze({
   'B-COMM-ORDER': Object.freeze({ capture: 'W9-K3', what: 'commission_type = strategy.commission.cash_per_order: each filled order pays commission_value; a trade profit is net of its entry and exit fees' }),
   'B-LIMIT-TICKS': Object.freeze({ capture: 'Q-S1c', what: 'backtest_fill_limits_assumption: a limit order waits until the price is that many ticks past it, then fills at its own level' }),
   'B-EXIT-PLACED': Object.freeze({ capture: 'Q-S1d', what: 'one exit over several trades met at one level: the trades in order, one that lost units to a partial close since then last' }),
+  'B-EXIT-OWN': Object.freeze({ capture: 'Q-S1d', what: 'several exits, each of its own trade, past at one open or met at one level: the nearest level first, then the order of their trades' }),
+  'B-TRAIL-CHANGED': Object.freeze({ capture: 'W9-X1', what: 'a trailing stop called again with another distance or activation starts anew at that price' }),
   'B-CLOSE-ANY': Object.freeze({ capture: 'Q-S1h', what: 'close_entries_rule = "ANY": a close or an exit closes the trades of its own entry, whatever older trades are open' }),
   'B-SLIPPAGE': Object.freeze({ capture: 'W9-K4', what: 'slippage (ticks): a market order fills that many ticks less favorably than its price (higher for a buy, lower for a sell)' }),
   'B-POC-COST': Object.freeze({ capture: 'W9-P1', what: 'process_orders_on_close with costs: a fill at the bar close pays its commission and takes its slippage there, from the close price' }),

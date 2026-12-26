@@ -524,6 +524,17 @@ const STRATEGY_CAPTURE_ROWS = Object.freeze({
   'hist-check-837-rddt-1d-2026-12-26': 'Q-S1h',
   'hist-check-838-rddt-1d-2026-12-26': 'W9-X4',
   'hist-check-839-rddt-1d-2026-12-26': 'W9-P1',
+  'hist-check-840-rddt-1d-2026-12-26': 'Q-S1b',
+  'hist-check-841-rddt-1d-2026-12-26': 'W9-X1',
+  'hist-check-842-rddt-1d-2026-12-26': 'Q-S1c',
+  'hist-check-843-rddt-1d-2026-12-26': 'Q-S1c',
+  'hist-check-844-rddt-1d-2026-12-26': 'Q-S1a',
+  'hist-check-845-rddt-1d-2026-12-26': 'Q-S1e',
+  'hist-check-846-rddt-1d-2026-12-26': 'W9-X1',
+  'hist-check-847-rddt-1d-2026-12-26': 'Q-S1g',
+  'hist-check-849-rddt-1d-2026-12-26': 'W9-K4',
+  'hist-check-850-rddt-1d-2026-12-26': 'Q-S1e',
+  'hist-check-851-rddt-1d-2026-12-26': 'Q-S1d',
 })
 
 function committedReportCaptures() {
