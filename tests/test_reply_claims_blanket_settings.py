@@ -141,7 +141,8 @@ def test_THE_TURN_the_shipped_reply_is_cut_and_the_offer_stays_last(model, monke
     trace = {}
     out = sjs.js_turn("A table grading RSI and volume", user_id="u1", chart={"sym": "AAPL", "tf": "D"}, cap_usd=3.0,
                       calls=[], revision=0, contract_id="uct.authoring.patch/1", trace=trace)
-    assert out["ok"] and out["script"]["source"] == FIXED
+    # the program ships as written, but for the legend reading the door gives a value nothing else shows (`door_legend_reading`)
+    assert out["ok"] and out["script"]["source"].replace("legend: true, ", "") == FIXED
     assert "every length, threshold" not in out["reply"]
     assert "the cut-offs at 60, 40 and 1 are fixed in the script" in out["reply"]
     assert out["reply"].endswith(OFFER)
