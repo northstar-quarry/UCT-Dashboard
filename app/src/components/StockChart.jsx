@@ -36,7 +36,7 @@ import useBoundDrawingAlerts from './chart/useBoundDrawingAlerts'
 import { RENDER_UNAVAILABLE } from '../lib/captureSafety'
 import { touchTodayPack } from '../lib/todayPackClient'
 import useSWR from 'swr'
-import { createWindowedChart, createWindowedMarkers, renderWindowRows } from './chart/windowedChart'
+import { createWindowedChart, createWindowedMarkers, renderWindowRows, rawOf } from './chart/windowedChart'
 import { MIN_BAR_SPACING } from './chart/zoomOutLimit'
 /** Apply a render-window decision (rows, or null for every bar) to a facade chart once. */
 function applyRenderWindow(chart, rw) {
@@ -1603,6 +1603,33 @@ function _aimNow(until) {
   try { return (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) < until } catch { return false }
 }
 
+function dateJumpClearOn() {
+  try { return typeof localStorage === 'undefined' || localStorage.getItem(DATE_JUMP_CLEAR_OFF_KEY) !== '1' } catch { return true }
+}
+/** (2026-12-24) A date jump's full pass empties every series first (`chart/windowedChart.js` clearForJump): '1' keeps the
+ *  series-by-series re-set. */
+export const DATE_JUMP_CLEAR_OFF_KEY = 'uct.dateJumpClear.off'
+/**
+ * Do the rows a pass is about to hand the candles share no time with the rows the library holds now? Read off the library
+ * series itself (its first and last held rows: two lookups, no copy). Numeric (intraday) times only; false whenever it
+ * cannot tell.
+ */
+export function rowsClearOfHeld(rawSeries, rows) {
+  if (!rawSeries || !Array.isArray(rows) || !rows.length || typeof rawSeries.dataByIndex !== 'function') return false
+  let a = null
+  let b = null
+  try { a = rawSeries.dataByIndex(0, 1); b = rawSeries.dataByIndex(Number.MAX_SAFE_INTEGER, -1) } catch { return false }
+  const f = rows[0]?.time
+  const l = rows[rows.length - 1]?.time
+  if (!a || !b || typeof a.time !== 'number' || typeof b.time !== 'number' || typeof f !== 'number' || typeof l !== 'number') return false
+  return l < a.time || f > b.time
+}
+function dateJumpPlaceOnceOn() {
+  try { return typeof localStorage === 'undefined' || localStorage.getItem(DATE_JUMP_PLACE_ONCE_OFF_KEY) !== '1' } catch { return true }
+}
+/** (2026-12-24) A date jump that brings new rows is framed once, by the pass that hands them (StockChart's anchor effect
+ *  leaves it): '1' frames it in the effect too, as before. */
+export const DATE_JUMP_PLACE_ONCE_OFF_KEY = 'uct.dateJumpPlaceOnce.off'
 function splitHiddenPassOn() {
   try { return typeof localStorage === 'undefined' || localStorage.getItem('uct.splitHidden.off') !== '1' } catch { return true }
 }
@@ -12851,7 +12878,7 @@ function StockChartBody({
         anchorIdx: c.anchorIdx, earliest: !!c.anchorEarliest, moved: !!userViewMovedRef.current, ...(extra || {}) }
     })
   }
-  const applyAnchorFrame = (chart, setFrame = null, where = 'update') => {
+  const applyAnchorFrame = (chart, setFrame = null, where = 'update', placeOnly = null) => {
     const c = anchorCfgRef.current
     if (!chart || c.anchorIdx < 0) return false
     // (owner, 2026-11-27) the date box's anchor: the day's last bar AT the right edge (+0.5 bar, Go to date's own
@@ -12866,8 +12893,9 @@ function StockChartBody({
     // ⚡ (2026-12-20, GO TO A DATE) a date-box frame with no bar inside the render window re-places the window for it (one
     // re-set of a few screens), never extends it: an extension re-set every series with every row from the date to the
     // window's end, 34-75 ms before the chart's draw (chart/windowedChart.js replaceFor). A window that holds the frame
-    // already (this pass cut it there: the render window decision above) is left alone.
-    if (c.anchorWidth > 0) { try { chart.window?.placeFor?.(from, to) } catch { /* the window's own */ } }
+    // already (this pass cut it there: the render window decision above) is left alone. `placeOnly` (a Set of series): the
+    // window is placed all the same, and only those are re-set (the anchor effect on rows the next pass hands, below).
+    if (c.anchorWidth > 0) { try { chart.window?.placeFor?.(from, to, placeOnly || undefined) } catch { /* the window's own */ } }
     try { if (setFrame) setFrame({ from, to }); else chart.timeScale().setVisibleLogicalRange({ from, to }) } catch { _noteFrame(where, 'threw'); return false }
     _noteFrame(where, 'framed', { from, to })
     scheduleAnchorReassert()
@@ -12911,7 +12939,20 @@ function StockChartBody({
       // it: kept (re-framing would snap the right edge to the day's last bar, up to a session on intraday)
       if (anchorFromView && userViewMovedRef.current) { _noteFrame('anchor', 'kept'); return }
       userViewMovedRef.current = false
-      if (applyAnchorFrame(chart, null, 'anchor')) reReportAtAnchor()
+      // ⚡ (2026-12-24, GO TO A DATE: 15-25 ms of the Enter's task at 4x CPU on a 250-bar view, a third of it) ROWS THIS
+      // COMMIT BROUGHT ARE HANDED ONCE, BY THE PASS. This effect runs before updateChart's in the same flush, while the
+      // library still holds the OUTGOING rows: its frame re-placed the old rows' window around the new rows' indices
+      // (chart/windowedChart.js placeFor: a re-set of every series), and the pass right after emptied all of it, handed the
+      // new rows and framed the anchor itself. That pass is next when its own plan for the committed rows is a full re-set
+      // (the same `barsRenderPlan` it makes, against the rows it last painted: rows it already handed, or rows of the same
+      // content in a new array, plan noop and hand nothing). Then the frame here re-sets only the one series that pass does
+      // not write: the future axis, written by its own effect before this one (`_applyFutureWs`), keeps the cut this frame
+      // gives it. Everything else is as before: the window placed, the view set (the pass reads it: a view left at the
+      // present's newest bar would follow it). Rows the pass does not re-hand are framed in full here, as before.
+      const _only = dateJumpPlaceOnceOn() && barsRenderPlan(prevPaintBarsRef.current, __heavy.committed.displayBars).mode === 'full'
+        ? new Set(futureWsSeriesRef.current ? [futureWsSeriesRef.current] : []) : null
+      if (_only) _noteFrame('anchor', 'pass-hands')
+      if (applyAnchorFrame(chart, null, 'anchor', _only)) reReportAtAnchor()
       return
     }
     if (!prev) return   // never anchored → nothing to restore
@@ -13196,6 +13237,7 @@ function StockChartBody({
     // chart whose view already came near the window start, and a browser with the switch set.
     let _plotStart = 0
     let _plotFrom = null
+    let _anchorJump = false   // this pass's rows carry the date box's anchor (the member's go-to-date frame): see `_clearFirst`
     {
       const _pw = plotWindowRef.current
       const _pwKey = _exKey   // this render's symbol+timeframe key (the one-key census counts sites)
@@ -13233,6 +13275,7 @@ function StockChartBody({
       const _nRows = __heavy.committed.filteredBars.length
       const _rwAnch = _ac && _ac.anchorWidth > 0 && _ac.anchorDate && _ac.anchorIdx >= 0 && _ac.anchorIdx < _nRows
         && _ac.barsLen === _nRows && !userViewMovedRef.current ? `${_ac.anchorDate}|${_ac.anchorWidth}` : null
+      _anchorJump = _rwAnch != null
       // ...and a NEW anchor on NEW rows (a date jump: the window key at the date, the rows read there) decides the window
       // again, as a new load does. Never on rows already placed (D/W/M keep the plain key at a date: no pass hands them
       // again, so a decision made there would wait for a setData that never comes; the facade re-places for that frame).
@@ -14218,6 +14261,22 @@ function StockChartBody({
     // (the newest bar the series holds; a render window cut on the right answers none, so the newest painted row then)
     const _newestNow = (rows) => newestSeriesBar(candleSeriesRef.current)?.time ?? (rows?.length ? adjustTime(rows[rows.length - 1].t) : null)
     const _appendFollow = _append ? captureFollow(chartRef.current, _newestNow(prevPaintBarsRef.current)) : null
+    // ⚡ (2026-12-24, GO TO A DATE on a wide view: the Enter's task 143-177 ms at 4x CPU, 102 ms of it the library merging the
+    // new window into a time scale still holding the old view, series by series) A DATE JUMP TO ROWS CLEAR OF WHAT THE
+    // LIBRARY HOLDS EMPTIES EVERY SERIES FIRST (chart/windowedChart.js clearForJump), then this pass re-sets them on a scale
+    // that holds only the new window. All in this task: the facade hands back, in a microtask before any paint, every
+    // series this pass did not re-set. Only a full pass on a visible chart (never a split hidden pass, whose series land in
+    // later tasks: they would be drawn empty in between), with the date box's anchor on these rows, and rows that share no
+    // time with the held ones (so never a noop, a live tick or an append, which hand rows the library holds). The future-
+    // axis line, written by its own effect before this pass, is emptied with the rest and handed its rows back by the
+    // facade (the same rows, cut by the window this pass placed: what it holds after the series-by-series pass too).
+    // The frame below is set after the series, exactly as before (StockChart.dateJumpClear.test.jsx: the same library
+    // state, drawing and rows as the series-by-series pass, and no frame with a series empty). `uct.dateJumpClear.off`
+    // = '1' turns it off.
+    if (_anchorJump && !_splitQ && dateJumpClearOn()
+      && rowsClearOfHeld(rawOf(candleSeriesRef.current), isOhlcType(cs.chartType) ? __heavy.committed._big.ohlcData : __heavy.committed._big.closeData)) {
+      try { chartRef.current?.window?.clearForJump?.() } catch { /* the window's own: the series-by-series pass below */ }
+    }
     if (_applyData(candleSeriesRef.current, isOhlcType(cs.chartType) ? __heavy.committed._big.ohlcData : __heavy.committed._big.closeData)) {
       drawnSeriesRef.current = { sym, tf: String(resolvedTf) }
     }
@@ -18552,6 +18611,9 @@ function StockChartBody({
     if (typeof subscribeTimeRange === 'function') {
       const exact = () => {
         if (applyingExternalRangeRef.current) return
+        // (review of #6418, F3) a date jump emptying its series (chart/windowedChart.js clearForJump): the range the library
+        // reports while some series still hold the old view is no view of this chart; the jump's own frame follows
+        try { if (chartRef.current?.window?.clearing?.()) return } catch { /* no window */ }
         const logical = ts.getVisibleLogicalRange()
         const range = ts.getVisibleRange()
         if (!logical || !range) return
