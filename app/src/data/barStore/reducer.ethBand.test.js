@@ -18,7 +18,7 @@
 //       alone (a thin day is whole, painted rows never go); F3 `rthShown` defers the cut; F9 the cut's marks and seals
 //   EB8 a device copy superseding a saved copy of both sessions (`_deviceOverSaved`) keeps the saved pre/post-market rows
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { reduce, initialState } from './reducer'
+import { reduce, initialState, ingestCounts } from './reducer'
 import { keyOf, ACTION } from './types'
 import { etUnix } from './__fixtures__/seededSeries'
 import { isRthBar } from '../../components/chart/barTime'
@@ -392,6 +392,42 @@ describe('the extended-hours band (1/5/15/30 shared keys)', () => {
     s = reduce(s, answer(ANS), ctx)
     expect(s.extCut).toBe(0)
     expect(s.bars[0].t).toBe(thinLake[0].t)
+  })
+
+  it('R7 (review R3, Q6) a lake on ANOTHER basis is refused whole: the same entry, every device mark kept, the band still cut', () => {
+    const s = reduce(initialState(K, ctx), device(DEV), ctx)
+    const marks = s.bars.filter((b) => b.dv).length
+    expect(marks, 'NON-VACUITY').toBe(DEV.length)
+    // (a corporate action between the two builds: every price of the lake's twice the device's)
+    const other = LAKE.map((r) => ({ ...r, o: r.o * 2, h: r.h * 2, l: r.l * 2, c: r.c * 2 }))
+    const r = reduce(s, lake(other), ctx)
+    expect(r).toBe(s)
+    const a = reduce(r, answer(ANS), ctx)
+    expect(a.extCut).toBe(DEV.filter((x) => x.t < ANS[0].t).length)
+    expect(a.bars[0].t).toBe(ANS[0].t)
+    // CONTROL: the same lake on the device's basis joins, and its shared buckets lose the mark
+    const j = reduce(s, lake(LAKE), ctx)
+    expect(j.bars.filter((b) => b.dv).length).toBeLessThan(marks)
+  })
+
+  it('R8 (review R3, cost) the strip walks the held rows and looks up only marked ones: a join onto an entry with none looks up nothing', () => {
+    const look = () => ingestCounts().dvLookups || 0
+    const big = both(0, LAST)                                              // (every row of the fixture, both sessions)
+    const plain = reduce(initialState(K, ctx), lake(big.filter((r) => r.t < ANS[0].t)), ctx)
+    expect(plain.bars.filter((b) => b.dv)).toEqual([])
+    let n0 = look()
+    reduce(plain, { type: ACTION.IDB_HIT, payload: { bars: big } }, ctx)    // (a saved copy over all of it: no device row held)
+    expect(look() - n0).toBe(0)
+    // a device-held entry: one lookup per MARKED held row, never one per incoming row
+    const s = reduce(initialState(K, ctx), device(DEV), ctx)
+    n0 = look()
+    const j = reduce(s, lake(big), ctx)
+    expect(look() - n0).toBe(DEV.length)
+    expect(big.length, 'NON-VACUITY: many more incoming rows than marked ones').toBeGreaterThan(2 * DEV.length)
+    // ⛔ (Q7) a held device row keeps its mark beside an incoming row that is the device's too (`d: 1`, a saved copy)
+    const saved = reduce(s, { type: ACTION.IDB_HIT, payload: { bars: DEV.map((r) => ({ ...r, d: 1 })) } }, ctx)
+    expect(saved.bars.filter((b) => b.dv).length).toBe(DEV.length)
+    expect(j.bars.filter((b) => b.dv).length).toBe(0)
   })
 
   it('R5 (F9) the cut takes the device\'s whole-series mark, the seals and the hole mark below it', () => {

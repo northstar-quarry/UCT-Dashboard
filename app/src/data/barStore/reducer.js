@@ -1063,15 +1063,20 @@ function _notDeviceAlone(held, rows) {
   }
   return out ?? rows
 }
-/** (extBand.js) `held` with the device mark taken off every row whose bucket `rows` also hold (binary lookups: a 20k-row
- *  lake join costs ~15 compares a row); the SAME array when no held device row is shared. */
+/** (extBand.js) `held` with the device mark taken off every row whose bucket an UNMARKED row of `rows` (sorted) also
+ *  holds; the SAME array when none is. ⚡ (review R3) The walk is over the HELD rows, a flag read each; only a marked row is
+ *  looked up (`_idx`): a 384k-row 1m lake join onto an entry with no device row does no lookup at all (it was one per
+ *  incoming row, +20-40 ms). Not gated on `deviceRows`: rows restored from IndexedDB with `d: 1` carry the mark without it. */
 function _heldNotDeviceAlone(held, rows) {
   let out = null
-  for (let i = 0; i < rows.length; i++) {
-    const k = _idx(held, rows[i].t)
-    if (k < held.length && held[k].t === rows[i].t && held[k].dv === true) {
+  for (let k = 0; k < held.length; k++) {
+    const b = held[k]
+    if (b.dv !== true) continue
+    _ingestCount.dvLookups = (_ingestCount.dvLookups || 0) + 1
+    const i = _idx(rows, b.t)
+    if (i < rows.length && rows[i].t === b.t && rows[i].dv !== true) {
       if (!out) out = held.slice()
-      const r = { ...held[k] }
+      const r = { ...b }
       delete r.dv
       out[k] = Object.freeze(r)
     }
@@ -1911,17 +1916,6 @@ function _applyLocal(state, action, ctx, source) {
   if (!rows.length) return state
   // (extBand.js) ...and a bucket another source already holds is not the device's ALONE, whichever row the merge keeps
   if (extra.dv && state.bars.length) rows = _notDeviceAlone(state.bars, rows)
-  // ...and the same the other way (review R2-F1, the COMMON order: the device copy lands first, the lake decodes later): a
-  // held device row whose bucket another copy also holds is no longer the device's alone, whichever row the merge keeps
-  // (`_wins` keeps the device's regular-session row over the lake's). Else a thin name's real no-ETH lake day inside the
-  // device's span read as a band day, and the first extended answer cut it with all the lake's depth below it.
-  else if (state.bars.length && sharedSessionKey(state.key)) {
-    const held = _heldNotDeviceAlone(state.bars, rows)
-    if (held !== state.bars) {
-      state = Object.freeze({ ...state, bars: Object.freeze(held) })
-      working = { ...working, bars: state.bars }
-    }
-  }
   // ⭐ (2026-12-13) THE DEVICE COPY SUPERSEDES THE SAVED ONE (`_deviceOverSaved`): the saved rows from the device copy's first
   // on go, and the device's take their place; the deeper saved rows stay where the rows the two share prove one basis
   // (`basisVerdict`, prices only: a volume the server rewrote since the save is no other basis). 'built' unproven is the
@@ -2079,6 +2073,16 @@ function _applyLocal(state, action, ctx, source) {
   if (!lastRow._sealed && (namedForming || bucketEnd(lastRow.t, working) > nowSec)) { devIn = lastRow; rows = rows.slice(0, -1) }
   // (a device copy: a closed row the stream or a tick left behind yields to the copy's closed row of its bucket)
   if (source === 'device') working = _withoutLiveBehind(working, rows, numOrNull(p.through))
+  // ...and the same the other way (review R2-F1, the COMMON order: the device copy lands first, the lake decodes later): a
+  // held device row whose bucket another copy also holds is no longer the device's alone, whichever row the merge keeps
+  // (`_wins` keeps the device's regular-session row over the lake's). Else a thin name's real no-ETH lake day inside the
+  // device's span read as a band day, and the first extended answer cut it with all the lake's depth below it.
+  // ⛔ (review R3, Q6) ONLY HERE, where the copy is ACCEPTED into the union: a copy refused above (another basis) returns the
+  // same entry, its marks untouched, so the band it still holds is cut by the extended answer as before.
+  if (!extra.dv && working.bars.length && sharedSessionKey(state.key)) {
+    const held = _heldNotDeviceAlone(working.bars, rows)
+    if (held !== working.bars) working = { ...working, bars: Object.freeze(held) }
+  }
   let bars = mergeRows(working, rows)
   if (spans !== state.sealedSpans) {
     // Absences inside a restored span are the server's: drop earlier local-only rows there.
