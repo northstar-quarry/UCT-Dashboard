@@ -220,6 +220,20 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists, s
   const effLists = (lists || fetchedLists)?.filter(wl => !wl?.is_prebuilt)
   const effMutate = mutateLists || mutateFetched
 
+  // The menu has the keyboard while it is open, so Esc closes it, and gives the keyboard back when it goes. Not with a skin,
+  // whose page does both (the Screener's StockMenu.jsx), nor on touch, where the sheet does.
+  const boxRef = useRef(null)
+  const openOn = menu && !skin && !isTouch ? menu : null
+  useEffect(() => {
+    if (!openOn) return undefined
+    const back = document.activeElement
+    if (!boxRef.current?.contains(back)) boxRef.current?.focus({ preventScroll: true })
+    return () => {
+      const at = document.activeElement
+      if ((!at || at === document.body) && back?.isConnected) back.focus?.({ preventScroll: true })
+    }
+  }, [openOn])
+
   if (!menu) return null
   const { sym, x, y } = menu
   const flagged = isFlagged(sym)
@@ -395,9 +409,8 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists, s
           </div>
         )}
 
-        {/* Compare — same bespoke-toggle pattern as Add to list / Set alert. */}
-        {/* A page with a skin: the line opens the search itself, and stays. */}
-        {!compare ? null : !showCompare || skin ? (
+        {/* Compare: the line opens the symbol search itself, over the menu, and stays. In the touch sheet it opens a section. */}
+        {!compare ? null : !showCompare || !isTouch ? (
           <button className={styles.item} onClick={() => setShowCompare(n => Number(n) + 1)}>
             <UIcon name="columns" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compare {sym} with...
           </button>
@@ -406,7 +419,7 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists, s
             <CompareSymbolSearch sym={sym} onSymbolChange={goToCompare} />
           </div>
         )}
-        {skin && showCompare ? <span hidden><CompareSymbolSearch key={showCompare} sym={sym} onSymbolChange={goToCompare} openAtOnce /></span> : null}
+        {!isTouch && showCompare ? <span hidden><CompareSymbolSearch key={showCompare} sym={sym} onSymbolChange={goToCompare} openAtOnce overMenu boundsRef={skin ? null : boxRef} /></span> : null}
 
         {/* Send chart to note (Wave R R-2e) — same bespoke-toggle pattern as
             Add to list / Compare / Set alert. */}
@@ -502,7 +515,8 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists, s
   return (
     // touch-menu: the backdrop only CLOSES the menu; longPressProps above is the touch door
     <div className={styles.backdrop} onClick={onClose} onContextMenu={e => { e.preventDefault(); onClose() }}>
-      <div className={styles.menu} style={{ top: y, left: x }} onClick={e => e.stopPropagation()}>
+      <div ref={boxRef} tabIndex={-1} className={styles.menu} style={{ top: y, left: x }} onClick={e => e.stopPropagation()}
+        onKeyDown={skin ? undefined : e => { if (e.key === 'Escape' && !e.nativeEvent.isComposing) { e.preventDefault(); e.stopPropagation(); onClose() } }}>
         <div className={styles.header}>{sym}</div>
         {body}
       </div>
