@@ -79,7 +79,7 @@ describe('the first seed of a timeframe on screen skips the jitter', () => {
     expect(edge.packs()).toEqual(['15'])                              // downloaded: nothing waited for
     const info = await A.ask({ op: 'info' })
     expect(Object.keys(info.tfs)).toEqual(['15'])
-    expect(info.jitter).toEqual({ waiting: true, lastMs: 300_000 })   // D and 5 are waiting their jitter
+    expect(info.jitter).toEqual({ waiting: true, lastMs: 300_000, until: CLOCK().t + 300_000, kept: false })   // D and 5 are waiting their jitter
     expect(A.waits.map((w) => w.ms)).toEqual([300_000])
     A.waits[0].resolve()
     const out = await A.core.ingesting()

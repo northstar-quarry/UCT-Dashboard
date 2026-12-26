@@ -95,6 +95,19 @@ STORED_FIELD = {
 #: stored `dockerfilePath` is what selects it.
 NAMED_BUILDERS = ("NIXPACKS", "RAILPACK", "HEROKU", "PAKETO")
 
+READ = """query Read($serviceId: String!, $environmentId: String!) {
+  serviceInstance(serviceId: $serviceId, environmentId: $environmentId) {
+    builder dockerfilePath buildCommand watchPatterns
+    startCommand preDeployCommand healthcheckPath healthcheckTimeout
+    restartPolicyType restartPolicyMaxRetries drainingSeconds overlapSeconds
+  }
+}"""
+
+#: Stored fields this schema does NOT expose, by (section, key). A config file that
+#: declares one cannot be checked, so the run is INCONCLUSIVE rather than quietly
+#: "same" — see read_stored.
+UNREADABLE = {("deploy", "numReplicas")}
+
 UPDATE = """mutation Update($serviceId: String!, $environmentId: String!, $input: ServiceInstanceUpdateInput!) {
   serviceInstanceUpdate(serviceId: $serviceId, environmentId: $environmentId, input: $input)
 }"""
@@ -131,6 +144,33 @@ def stored_replicas(deploy: dict):
     if regions:
         return sum(int((r or {}).get("numReplicas") or 0) for r in regions.values())
     return (deploy or {}).get("numReplicas")
+
+
+def unreadable_keys(config: dict, stored: dict) -> list[str]:
+    """Settings this config file declares that the READ could not report at all.
+
+    ⛔ FAILS CLOSED, BUT ONLY WHEN THE READ IS ACTUALLY BLIND. `numReplicas` is not a
+    field of `ServiceInstance` on the schema this CLI talks to, so it comes back absent
+    and comparing against it would print "the file says 1, Railway has stored nothing"
+    for a service whose replica count is very likely already 1 — and `--apply` would
+    then write from a difference that was never real.
+
+    The test is "stored has no value for it", NOT "the file declares it": a reader that
+    CAN supply the key (an older graph, a future schema field, a fake in a test) must
+    still be compared normally, or this guard would blind the tool to a real drift.
+    """
+    blind = []
+    for sec, key in UNREADABLE:
+        if key not in (config.get(sec) or {}):
+            continue
+        have = (stored or {}).get(sec) or {}
+        if key == "numReplicas" and (have.get("numReplicas") is not None
+                                     or have.get("multiRegionConfig")):
+            continue
+        if key != "numReplicas" and key in have:
+            continue
+        blind.append(f"{sec}.{key}")
+    return blind
 
 
 def differences(config: dict, stored: dict) -> list[str]:
@@ -202,18 +242,55 @@ def _run(args: list[str], cwd: str | None = None) -> str:
     if p.returncode != 0:
         tail = " ".join((p.stderr or p.stdout).split())[-300:]
         if "unrecognized subcommand" in tail or "isn't valid" in tail or "unexpected argument" in tail:
-            raise Inconclusive("this Railway CLI is too old (version 5 or newer is needed): set RAILWAY_CLI "
-                               "to a newer railway.exe")
+            raise Inconclusive(f"this Railway CLI does not accept `{' '.join(args[:2])}` ({tail[:120]}). The CLI's "
+                               "surface has changed before: `config pull` became an Infrastructure-as-Code "
+                               "command in 5.x. Check the command, not just the version.")
         raise Inconclusive(f"the Railway CLI refused `{' '.join(args[:3])}`: {tail}")
     return p.stdout
 
 
-def read_stored(cwd: str | None = None) -> dict:
-    """service name -> {'build': {...}, 'deploy': {...}} as Railway has them stored. Variable values
-    are never part of this output (`--variables unmanaged`, and no `--include-variables`)."""
-    graph = json.loads(_run(["config", "pull", "--json", "--variables", "unmanaged"], cwd))
-    return {r["name"]: {"build": r.get("build") or {}, "deploy": r.get("deploy") or {}}
-            for r in graph.get("resources", []) if r.get("type") == "service"}
+def read_stored(cwd: str | None = None, services=None) -> dict:
+    """service name -> {'build': {...}, 'deploy': {...}} as Railway has them stored.
+
+    ⚠️ REWRITTEN 2026-12-26. This used `railway config pull --json --variables unmanaged`.
+    On CLI 5.30.1 that is a DIFFERENT command: `config` now means Infrastructure-as-Code
+    from `.railway/railway.ts`, `--variables` is gone, and a bare `config pull` answers
+    "Could not find Railway configuration support for this project. Install the Railway
+    TypeScript SDK". The old code read that as "unrecognized subcommand" and reported
+    "this Railway CLI is too old" — the opposite of the truth, and it made EVERY service
+    inconclusive, not just one.
+
+    It now asks the public GraphQL API (`railway api`, which the write path already uses)
+    for the fields it compares. Variable values are still never part of this output: the
+    query selects settings fields only and never `variables`/`serviceInstance.variables`.
+    """
+    ids, env = service_ids(cwd)
+    wanted = set(services or SERVICES)
+    out: dict = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        doc = os.path.join(tmp, "read.graphql")
+        with open(doc, "w", encoding="utf-8") as f:
+            f.write(READ)
+        for name, sid in ids.items():
+            if name not in wanted:
+                continue
+            var = os.path.join(tmp, "vars.json")
+            with open(var, "w", encoding="utf-8") as f:
+                json.dump({"serviceId": sid, "environmentId": env}, f)
+            answer = json.loads(_run(["api", "-f", doc, "--variables", "@" + var, "--compact"], cwd))
+            if answer.get("errors"):
+                raise Inconclusive(f"Railway refused the settings query for {name}: "
+                                   f"{json.dumps(answer['errors'])[:200]}")
+            si = (answer.get("data") or {}).get("serviceInstance")
+            if si is None:
+                raise Inconclusive(f"Railway returned no stored settings for {name}")
+            out[name] = {
+                "build": {k: si.get(k) for k in ("builder", "dockerfilePath", "buildCommand", "watchPatterns")},
+                "deploy": {k: si.get(k) for k in ("startCommand", "preDeployCommand", "healthcheckPath",
+                                                  "healthcheckTimeout", "restartPolicyType",
+                                                  "restartPolicyMaxRetries", "drainingSeconds", "overlapSeconds")},
+            }
+    return out
 
 
 def service_ids(cwd: str | None = None) -> tuple[dict, str]:
@@ -254,7 +331,13 @@ def check(out=print, cwd: str | None = None, root: str = ROOT, services=None) ->
         if service not in stored:
             out(f"INCONCLUSIVE: Railway reports no service named {service}")
             return 2
-        found = differences(load_config(name, root), stored[service])
+        cfg = load_config(name, root)
+        blind = unreadable_keys(cfg, stored[service])
+        if blind:
+            out(f"INCONCLUSIVE: {service} declares {', '.join(blind)}, which this Railway "
+                f"schema does not expose; it cannot be compared or stored")
+            return 2
+        found = differences(cfg, stored[service])
         total += len(found)
         out(f"{'same     ' if not found else 'DIFFERENT'} {service:12} {name}")
         for line in found:
@@ -283,6 +366,12 @@ def apply(out=print, cwd: str | None = None, root: str = ROOT, services=None) ->
         ids, environment = service_ids(cwd)
         for service, name in chosen.items():
             config = load_config(name, root)
+            blind = unreadable_keys(config, stored.get(service) or {})
+            if blind:
+                out(f"REFUSED: {service} declares {', '.join(blind)}, which this Railway schema does "
+                    f"not expose. Storing from a difference that cannot be read is how a setting gets "
+                    f"written from a false reading; nothing was stored.")
+                return 2
             if not differences(config, stored.get(service) or {}):
                 out(f"same      {service:12} nothing to store")
                 continue
