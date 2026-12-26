@@ -2,7 +2,7 @@
 // Right-click (desktop) or long-press (touch) → color tagging, flag toggle,
 // add to watchlist, set price alert. On touch it renders as a bottom-sheet.
 import { light as hapticLight } from './mobile/haptics'
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import useSWR from 'swr'
 import { useFlagged } from '../hooks/useFlagged'
@@ -72,6 +72,9 @@ export function tickerChartCapture(sym, nowMs = Date.now()) {
 /** How long a finger stays on a ticker before it reads as a press and not a scroll (`longPressProps` onRest). */
 export const FINGER_REST_MS = 80
 
+/** The least room between the menu and an edge of the screen, in pixels. */
+const EDGE = 8
+
 export function useTickerActions() {
   const [menu, setMenu] = useState(null) // { sym, x, y }
   const [alertForm, setAlertForm] = useState(null) // { sym }
@@ -93,9 +96,7 @@ export function useTickerActions() {
   function openMenu(e, sym, { section = null } = {}) {
     e.preventDefault?.()
     e.stopPropagation?.()
-    const x = Math.min(e.clientX ?? 0, window.innerWidth - 220)
-    const y = Math.min(e.clientY ?? 0, window.innerHeight - 350)
-    setMenu({ sym: String(sym).toUpperCase(), x, y, ...(section ? { section } : {}) })
+    setMenu({ sym: String(sym).toUpperCase(), x: e.clientX ?? 0, y: e.clientY ?? 0, ...(section ? { section } : {}) })
   }
 
   function closeMenu() { setMenu(null) }
@@ -232,6 +233,25 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists, s
       const at = document.activeElement
       if ((!at || at === document.body) && back?.isConnected) back.focus?.({ preventScroll: true })
     }
+  }, [openOn])
+  // At the pointer and whole on the screen, by its own measured size, whatever it opens to. The page around it can be enlarged
+  // (Options Flow is drawn at 118%), and then a pixel here is not a pixel of the screen: the menu stood 18% off its stock,
+  // its lower half past the bottom edge.
+  useLayoutEffect(() => {
+    const box = boxRef.current
+    if (!openOn || !box) return undefined
+    const View = box.ownerDocument.defaultView
+    const fit = () => {
+      box.style.left = box.style.top = '0px'
+      const r = box.getBoundingClientRect(), scale = (box.offsetWidth && r.width / box.offsetWidth) || 1
+      const put = (at, size, room, from) => `${(Math.max(EDGE, Math.min(at, room - size - EDGE)) - from) / scale}px`
+      box.style.left = put(openOn.x, r.width, View.innerWidth, r.left)
+      box.style.top = put(openOn.y, r.height, View.innerHeight, r.top)
+    }
+    fit()
+    const sized = View.ResizeObserver ? new View.ResizeObserver(fit) : null
+    sized?.observe(box)
+    return () => sized?.disconnect()
   }, [openOn])
 
   if (!menu) return null
