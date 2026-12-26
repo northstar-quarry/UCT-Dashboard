@@ -9983,14 +9983,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // series does not vary: `(cov / (d + (1 - v))) * v` is `cov / d` to the last bit, and 0 there.
       const bin = (op, left, right) => ({ type: 'binary', op, left, right, tok })
       const lit = (value) => ({ type: 'number', value, tok })
-      // (a side varies where its variance is more than a rounding trace: the page's own test, `hist-check-680` p22)
-      const MAX = v5 ? 'math.max' : 'max'
-      if (definedNames.has(MAX) || isUserFn(MAX)) return null
-      const moves = (s) => {
-        const mean = { type: 'call', name: SPELL.sma, args: s.args, tok }
-        return { type: 'call', name: MAX, args: [arg(lit(0)), arg(bin('-', bin('*', s, s), bin('*', lit(1e-15), bin('*', mean, mean))))], tok }
-      }
-      const varies = () => ({ type: 'call', name: SIGN, args: [arg(bin('*', moves(quotient.right.left), moves(quotient.right.right)))], tok })
+      // (a side varies where the highest of its window is not the lowest: the page's own test, `hist-check-680` p22)
+      const [HIGH, LOW] = v5 ? ['ta.highest', 'ta.lowest'] : ['highest', 'lowest']
+      if ([HIGH, LOW].some((f) => definedNames.has(f) || isUserFn(f))) return null
+      const range = (s) => bin('-', { type: 'call', name: HIGH, args: s.args, tok }, { type: 'call', name: LOW, args: s.args, tok })
+      const varies = () => ({ type: 'call', name: SIGN, args: [arg(bin('*', range(quotient.right.left), range(quotient.right.right)))], tok })
       return bin('*', bin('/', quotient.left, bin('+', quotient.right, bin('-', lit(1), varies()))), varies())
     }
     // ⭐⭐ P3 WS-B — `hma(src, n)`: Alan Hull's average, `wma` THREE TIMES —
@@ -14047,7 +14044,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // ⭐⭐ ENGINE 157 — a week and longer too (`longSpanOf`), and a timeframe that is itself a text of the run: a record's field, a name an `if`
     // wrote, a parameter this call hands one that changes (`hist-check-685` p5 to p15). A parameter its call fixes stays fixed.
     const handedText = (n) => n.type === 'name' && frameSeries !== null && frameSeries.has(scope.lookup(n.name)) && untypedOrText(n, scope)
-    const tfText = !own && typeof c.text !== 'string' && (handedText(tf) || (typeof c.frameName !== 'string' && isTextHere(tf, scope))) ? tf : null
+    // (a name of the chart's own timeframe, `res = timeframe.period`, is the chart's own, however it is reached)
+    const tfText = !own && typeof c.ownTf !== 'string' && typeof c.text !== 'string' && (handedText(tf) || (typeof c.frameName !== 'string' && isTextHere(tf, scope))) ? tf : null
     const minutes = tfText ? -1 : typeof c.ownTf === 'string' || c.text === '' ? 0
       : typeof c.text === 'string' ? minutesOfTf(c.text) ?? longSpanOf(periodCodeOf(c.text)) : null
     if (minutes === null) return null
@@ -14187,7 +14185,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (a && a.name && a.name !== 'timeframe') return null
     const { text } = constantArgOf(a && a.value !== undefined ? a.value : a, scope)
     const code = typeof text === 'string' ? periodCodeOf(text) : null
-    if (code === null) return null
+    // (one day, week or month on a symbol of another zone keeps the column's own reason)
+    if (code === null || (/^1?[DWM]$/.test(code) && bars.length > 0 && bindConsts['syminfo.timezone'] !== 'America/New_York')) return null
     if (!countedPeriods.has(node)) {
       let held = true
       try { columnOf({ type: 'call', name: node.name, args: [{ name: null, value: { type: 'string', value: text, tok: node.tok } }], tok: node.tok }, locate(node.tok)) } catch { held = false }

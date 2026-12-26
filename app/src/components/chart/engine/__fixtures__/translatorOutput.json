@@ -44,7 +44,7 @@
   "154": "8fa24f8bc0e02364",
   "155": "8fa24f8bc0e02364",
   "156": "73cea035e32812e1",
-  "157": "a539a93d1f1b0f31"
+  "157": "7fc026eac48af381"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -85,7 +85,7 @@
   ],
   "committed/anchored-vwap-pinch-handoff-intervals-and-signals__2174489a80.pine": [
    "refused:pine:block",
-   "refused:runtime:clock-zone"
+   "012fe33065fcbc52"
   ],
   "committed/artemis-oscillator-pro__ea1097ca9e.pine": [
    "c4af469def6bdd1b",
@@ -145,7 +145,7 @@
   ],
   "committed/average-day-range-adr-pivots__38b8c996e9.pine": [
    "6fecbdd4045b2166",
-   "refused:runtime:clock-zone"
+   "refused:pine:builtin"
   ],
   "committed/banknifty-mcclellan-oscillator__A2qCyYWwcs.pine": [
    "refused:pine:request",
@@ -293,7 +293,7 @@
   ],
   "committed/dual-view-htf-candlestick-patterns-theultimator5__e0385fb61b.pine": [
    "de946b8a9806d20b",
-   "refused:runtime:clock-zone"
+   "refused:pine:window-dependent"
   ],
   "committed/elliot-wave-detector-pro__ce1cc9553e.pine": [
    "refused:pine:collection",
@@ -337,7 +337,7 @@
   ],
   "committed/fibonacci-retracement-mtflog__54a8dbfa8e.pine": [
    "refused:pine:statement",
-   "refused:runtime:clock-zone"
+   "refused:runtime:chart-clock"
   ],
   "committed/fibonacci-retracement-statistics-by-volprofex__999c924fce.pine": [
    "refused:pine:prop-unreadable",
@@ -364,7 +364,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/heat-map-seasons__53acdf3223.pine": [
-   "e38145491a9dc12d",
+   "c73f6a6cb86d1930",
    "27639a39d9dac190"
   ],
   "committed/heikin-ashi-supertrend__2fb7267210.pine": [
@@ -377,7 +377,7 @@
   ],
   "committed/high-low-open-mid-ranges__5715509e0b.pine": [
    "refused:null",
-   "refused:runtime:clock-zone"
+   "refused:pine:function"
   ],
   "committed/higher-time-frame-fair-value-gap-zeroherotrading__202f1347b8.pine": [
    "refused:pine:no-output",
@@ -389,7 +389,7 @@
   ],
   "committed/htf-candle-footprint-cartel-console__ca3ff4e904.pine": [
    "refused:pine:objects-only",
-   "refused:runtime:clock-zone"
+   "refused:pine:builtin"
   ],
   "committed/htf-liquidity-dashboard-tfo__ec8f8316a4.pine": [
    "refused:pine:objects-only",
@@ -441,7 +441,7 @@
   ],
   "committed/ipda-standard-deviations-dexterlab-x-tfo-x-toodegrees__7366c2d2c0.pine": [
    "refused:pine:no-output",
-   "refused:runtime:clock-zone"
+   "refused:pine:function"
   ],
   "committed/k-clustering__8e82f5aa4b.pine": [
    "refused:null",
@@ -685,7 +685,7 @@
   ],
   "committed/pa-zigzag-fibonacci-fan__2001.pine": [
    "61c0f5bf2109fcc8",
-   "refused:runtime:clock-zone"
+   "refused:runtime:chart-clock"
   ],
   "committed/parabolic-sar__xoeoPMOWGJ.pine": [
    "refused:pine:state",
@@ -725,7 +725,7 @@
   ],
   "committed/previous-day-high-and-low-separators-dailyweekly__0ef3e35a9d.pine": [
    "refused:pine:no-output",
-   "refused:runtime:clock-zone"
+   "refused:pine:builtin"
   ],
   "committed/previous-n-daysweeksmonths-high-low__78f5b05522.pine": [
    "refused:pine:request",
@@ -1057,7 +1057,7 @@
   ],
   "committed/volume-profile-auto-line-v2__b0e947fd20.pine": [
    "refused:pine:no-output",
-   "refused:runtime:clock-zone"
+   "refused:pine:function"
   ],
   "committed/volume-profile-bar-magnified-order-blocks-jacobmagleby__3b3ebba156.pine": [
    "refused:pine:tuple",
@@ -1089,7 +1089,7 @@
   ],
   "committed/vwap-fibo-dev-extensions-strategy__mR2vfyGjUv.pine": [
    "refused:budget:series",
-   "refused:runtime:clock-zone"
+   "refused:pine:function"
   ],
   "committed/williams-fractal-trailing-stops__UOOIN5REYl.pine": [
    "refused:pine:reassign",
@@ -1109,7 +1109,7 @@
   ],
   "committed/zigzag-multi-time-frame-with-fibonacci-retracement__ppvz14qunp.pine": [
    "refused:pine:no-output",
-   "refused:runtime:clock-zone"
+   "refused:runtime:chart-clock"
   ],
   "corpus/arrays_basic.pine": [
    "refused:pine:collection",
@@ -1333,7 +1333,7 @@
   ],
   "probe/map-walk-mode-correlation": [
    "refused:pine:reassign",
-   "81ca7c96e4ed0cac"
+   "ace36ad8578d0ba3"
   ],
   "probe/call-run-comma-line": [
    "d15e911aee71fa32",
