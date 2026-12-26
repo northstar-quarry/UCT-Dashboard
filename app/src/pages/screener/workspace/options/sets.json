@@ -1,0 +1,9 @@
+[
+  { "key": "high_iv_short_premium", "label": "High IV, short premium", "hint": "Out of the money, two weeks to two months out", "rules": { "dte_min": 14, "dte_max": 60, "delta_min": 0.15, "delta_max": 0.35, "otm_min": 0, "iv_min": 60, "bid_min": 0.2, "spread_max": 10, "oi_min": 500 }, "sort": "iv" },
+  { "key": "cheap_far_otm_calls", "label": "Cheap far calls", "hint": "Fifty cents or less, 15 to 50% away", "rules": { "type": "call", "otm_min": 15, "otm_max": 50, "dte_min": 14, "dte_max": 90, "ask_max": 0.5, "oi_min": 100 }, "sort": "open_interest" },
+  { "key": "tight_spread_liquid", "label": "Tight and liquid", "hint": "A narrow spread and plenty of open interest", "rules": { "spread_max": 2, "oi_min": 5000 }, "sort": "open_interest" },
+  { "key": "near_the_money", "label": "Near the money", "hint": "Within 10% of the price, one week to two months out", "rules": { "dte_min": 7, "dte_max": 60, "otm_min": -10, "otm_max": 10, "oi_min": 100 }, "sort": "open_interest" },
+  { "key": "this_week", "label": "Within a week", "hint": "Expiring in seven days or less, close to the price", "rules": { "dte_max": 7, "otm_min": -5, "otm_max": 10, "oi_min": 500 }, "sort": "open_interest" },
+  { "key": "protective_puts", "label": "Protective puts", "hint": "Puts 3 to 15% below, one to four months out", "rules": { "type": "put", "dte_min": 30, "dte_max": 120, "otm_min": 3, "otm_max": 15, "spread_max": 10, "oi_min": 250 }, "sort": "open_interest" },
+  { "key": "deep_calls", "label": "Calls that move like stock", "hint": "Delta of 0.70 or more, two months or longer", "rules": { "type": "call", "dte_min": 60, "delta_min": 0.7, "spread_max": 5, "oi_min": 100 }, "sort": "open_interest" }
+]

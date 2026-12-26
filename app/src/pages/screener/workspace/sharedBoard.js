@@ -6,9 +6,12 @@
 // (api/services/screener/shared_boards.py; tests/test_screener_shared_boards.py holds the two together).
 import { SWITCHES } from '../focus/board/boardModel'
 import { asColumn, cleanWidgets, inOrder } from './boardModel'
-import { DAYS, GROUPS, HEAT, NUMBERS, PLOT, RESULTS, SCREENS, SPREAD, WHY, isScreenerType } from './widgetTypes'
+import { NAMED } from './options/asks'
+import { CONTRACTS, DAYS, GROUPS, HEAT, INTEREST, IV_RANK, NUMBERS, PLOT, RESULTS, SCREENS, SPREAD, VOLUME, WHY, isScreenerType } from './widgetTypes'
 
 export const SHARED_VERSION = 2
+// Of an options list: which stocks, by the kind of it only (the ones a member named stay behind), and a ready-made set of
+// filters, never filters of their own.
 const TRAVELS = {
   [RESULTS]: ['rows', 'cols', 'widths', 'setup', 'lineWidths', 'grid', ...SWITCHES.map(([k]) => k)],
   [NUMBERS]: ['figures'],
@@ -17,6 +20,10 @@ const TRAVELS = {
   [PLOT]: ['x', 'y', 'size'],
   [HEAT]: ['by', 'size', 'tint'],
   [DAYS]: ['look', 'show'],
+  [CONTRACTS]: ['of', 'set', 'sort'],
+  [VOLUME]: ['of', 'floor', 'sort'],
+  [IV_RANK]: ['of', 'end', 'sort'],
+  [INTEREST]: ['of', 'by', 'side', 'sort'],
   chart: ['tf'],
 }
 const COLORS = ['bgMode', 'bg', 'bgGradient', 'textColor', 'upColor', 'downColor']
@@ -26,6 +33,7 @@ const bag = opts => (Object.keys(opts).length ? { opts } : {})
 /** `eachOwn`: on this board every widget wears its own colours, so they count without having stepped out of the board's. */
 function optsToShare(type, opts, eachOwn) {
   const out = pick(opts, TRAVELS[type] || [])
+  if (out.of === NAMED) delete out.of
   if (!isScreenerType(type)) return out // a Charts widget's colours are the chart's of whoever uses the board
   const own = opts?.ownLook === true || eachOwn
   const settings = pick(opts?.settings, own ? [...COLORS, 'fontSize'] : ['fontSize'])

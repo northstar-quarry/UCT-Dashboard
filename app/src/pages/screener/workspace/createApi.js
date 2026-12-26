@@ -7,8 +7,8 @@ async function failed(r) {
   return Object.assign(new Error(detail || `compile ${r.status}`), { status: r.status, detail })
 }
 
-export async function createPlan(text, { screen = null, widgets = [], screens = [], board = null, signal } = {}) {
-  const r = await post('/api/screener/create', { text, screen, widgets, screens, boards: true, own: true, board }, signal)
+export async function createPlan(text, { screen = null, widgets = [], screens = [], board = null, widget = null, signal } = {}) {
+  const r = await post('/api/screener/create', { text, screen, widgets, screens, boards: true, own: true, board, widget }, signal)
   if (r.ok) return r.json()
   throw await failed(r)
 }

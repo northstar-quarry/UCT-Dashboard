@@ -100,6 +100,9 @@ class PlannedWidget(BaseModel):
     past_days: int = Field(0, ge=0, le=400)
     changes: bool = False
     of_list: int = Field(1, ge=1, le=3)
+    #: of a widget about options: what it is set to, as the plan had it, and the one stock it turns the board to
+    options: dict = {}
+    stock: str | None = Field(None, max_length=12)
 
 
 class PlannedBoard(BaseModel):
@@ -118,6 +121,8 @@ class CreateIn(BaseModel):
     #: this page can make a whole board (a build from before that says nothing, and is never sent one)
     boards: bool = False
     board: PlannedBoard | None = None
+    #: the options widget of the plan on show, for a sentence that changes it
+    widget: PlannedWidget | None = None
     #: this page can run a rule no field holds (`own_rules`) before it shows a list of it
     own: bool = False
 
@@ -137,7 +142,8 @@ def create_from_words(body: CreateIn, user: dict = Depends(require_paid)):
     return _metered(user["id"], lambda: nl_create.create(
         body.text, screen=body.screen.model_dump() if body.screen else None,
         widgets=[w.model_dump() for w in body.widgets], screens=body.screens, user_id=user["id"],
-        boards=body.boards, board=body.board.model_dump() if body.board else None, own=body.own and own_run.enabled()))
+        boards=body.boards, board=body.board.model_dump() if body.board else None, own=body.own and own_run.enabled(),
+        widget=body.widget.model_dump() if body.widget else None))
 
 
 # ── rules of its own: words the page got from a plan, compiled again here, never a formula it sends ──

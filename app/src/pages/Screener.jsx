@@ -18,6 +18,7 @@ const FocusScreener = lazy(() => import('./screener/focus/FocusScreener'))
 // Through doors of their own: this chunk would otherwise carry the names of all their files, and a phone loads it.
 const ScannerShell = lazy(() => import('./screener/shell/door').then(m => m.open()))
 const ScreenerWorkspace = lazy(() => import('./screener/workspace/door').then(m => m.open()))
+const loadOptionBoards = () => import('./screener/workspace/door').then(m => m.options())
 // The Options tab is one press away from most visits, and most never press it: it loads as the pointer reaches the tab.
 const loadOptions = () => import('./screener/options/OptionsScreener')
 const OptionsScreener = lazy(loadOptions)
@@ -99,7 +100,7 @@ export default function Screener({ embedded = false }) {
   // so the member lands on the tab they asked for rather than always Stocks. Read once, at
   // mount, as the initial tab — the in-page strip still owns the tab after that (never
   // re-synced from the URL on every render, which would fight the strip's own clicks).
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [mode, setMode] = useState(() => (searchParams.get('tab') === 'options' ? 'options' : 'stocks'))
   const showOptions = optionsOn && mode === 'options'
   // A terminal panel's header says where the numbers come from; the lists under it say which day they are of.
@@ -116,6 +117,15 @@ export default function Screener({ embedded = false }) {
   // of their own, so turning into one starts afresh.
   const workspaceOn = useScreenerWorkspaceFlag() && focusOn
   const tier = useIsTablet() ? 'tablet' : null
+  // On a computer the Options side is boards too, in the same workspace (workspace/sides.js). Everywhere else it is the
+  // page it has been.
+  const optionBoards = optionsOn && workspaceOn && !isPhone && tier === null
+  const optionPage = showOptions && !optionBoards
+  // The side goes in the address, so a reload and a bookmark open on it.
+  const pickMode = k => {
+    setMode(k)
+    if (optionBoards && k !== mode) setSearchParams(q => { const next = new URLSearchParams(q); if (k === 'options') next.set('tab', k); else next.delete('tab'); return next }, { replace: true })
+  }
 
   const containerCls = `${styles.containerFull} ${embedded ? styles.pageEmbedded : ''}`.trim()
   const showHeading = !embedded && !inPanel && !focusOn
@@ -125,7 +135,7 @@ export default function Screener({ embedded = false }) {
   const modeTabs = optionsOn ? (
     <div role="tablist" aria-label="Screener mode" className={focusMenus.modeTabs}>
       {[['stocks', 'Stocks'], ['options', 'Options']].map(([k, label]) => (
-        <button key={k} type="button" role="tab" aria-selected={mode === k} onPointerEnter={k === 'options' ? () => { loadOptions().catch(() => {}) } : undefined} onClick={() => setMode(k)} className={focusMenus.modeTab}>{label}</button>
+        <button key={k} type="button" role="tab" aria-selected={mode === k} onPointerEnter={k === 'options' ? () => { (optionBoards ? loadOptionBoards : loadOptions)().catch(() => {}) } : undefined} onClick={() => pickMode(k)} className={focusMenus.modeTab}>{label}</button>
       ))}
     </div>
   ) : null
@@ -150,25 +160,25 @@ export default function Screener({ embedded = false }) {
           approved this surface's copy (components/howTo). Full page only. The Focus layout
           carries the Stocks checklist under its ? menu ("How to use this screen"), so the
           bar steps aside there; the Options tab keeps it. */}
-      {focusOn && showOptions && <div className={focusMenus.modeBar}>{modeTabs}</div>}
+      {focusOn && optionPage && <div className={focusMenus.modeBar}>{modeTabs}</div>}
 
-      {!embedded && !(focusOn && !showOptions) && (
+      {!embedded && !(focusOn && !optionPage) && (
         <HowToChecklist surface={showOptions ? 'screener.options' : 'screener.stocks'} />
       )}
 
-      {showOptions && (
+      {optionPage && (
         <ErrorBoundary key={shellKey} fallback={<ScannerShellErrorFallback onRetry={() => setShellKey(k => k + 1)} />}>
           <Suspense fallback={<SkeletonTable rows={12} cols={6} />}><OptionsScreener /></Suspense>
         </ErrorBoundary>
       )}
 
-      {!showOptions && (
+      {!optionPage && (
         <ErrorBoundary
           key={shellKey}
           fallback={<ScannerShellErrorFallback onRetry={() => setShellKey(k => k + 1)} />}
         >
           <Suspense fallback={<SkeletonTable rows={12} cols={6} />}>
-            {workspaceOn ? (isPhone ? <PhoneWorkspace modeTabs={modeTabs} /> : <ScreenerWorkspace key={tier || 'desktop'} tier={tier} modeTabs={modeTabs} />)
+            {workspaceOn ? (isPhone ? <PhoneWorkspace modeTabs={modeTabs} /> : <ScreenerWorkspace key={tier || 'desktop'} tier={tier} modeTabs={modeTabs} side={optionBoards ? mode : 'stocks'} onSide={optionBoards ? pickMode : null} />)
               : focusOn ? <FocusScreener modeTabs={modeTabs} /> : <ScannerShell embedded={embedded} />}
           </Suspense>
         </ErrorBoundary>

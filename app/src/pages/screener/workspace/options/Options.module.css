@@ -1,0 +1,90 @@
+/* The options widgets (widgets.jsx, ContractCard.jsx). Their rows are the Results list's table (../Table.module.css) and their
+   frame is the list pictures' (../analysis/Analysis.module.css); this is what only they have. */
+.widget { min-width: 0; }
+.head { gap: 2px; }
+.title { flex: none; padding: 0 5px 0 7px; font: 600 12.5px/1.3 var(--font-sans); color: var(--scr-text); white-space: nowrap; }
+@container uctw (max-width: 260px) { .title { display: none; } }
+@container uctw (min-width: 601px) { .title { display: none; } }
+.set { color: var(--scr-text) !important; font-weight: 600 !important; flex: 0 1 auto; }
+
+/* ── the line of choices ── */
+.rules { flex: 0 1 auto; }
+.choice { display: inline-flex; align-items: center; gap: 7px; min-width: 0; font-size: 12px; color: var(--scr-faint); }
+
+/* ── the filters ── */
+.panel { overflow: hidden; }
+.lines { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 10px 14px 12px; }
+.line, .lineHead { display: grid; grid-template-columns: minmax(0, 1fr) 82px 82px; align-items: center; gap: 8px; min-height: 36px; font-size: 13px; color: var(--scr-text); }
+.line i { font-style: normal; color: var(--scr-faint); }
+.lineHead { min-height: 22px; font-size: 11.5px; color: var(--scr-faint); }
+.kind { grid-column: 2 / 4; }
+.kind > * { width: 100%; }
+.end { width: 100%; height: 30px; box-sizing: border-box; padding: 0 9px; border: 1px solid var(--scr-outline); border-radius: 8px; background: var(--scr-well); color: var(--scr-text); font: 500 13px/1 var(--font-sans); font-variant-numeric: tabular-nums; text-align: right; }
+.end::placeholder, .stocks::placeholder { color: var(--scr-faint); }
+.stocks { width: 132px; height: 26px; box-sizing: border-box; padding: 0 9px; border: 1px solid var(--scr-outline); border-radius: 8px; background: var(--scr-well); color: var(--scr-text); font: 500 12.5px/1 var(--font-sans); text-transform: none; }
+.end:focus-visible, .stocks:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: 1px; }
+
+/* ── the rows ── */
+.holder { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.list { flex: 1 1 0; min-height: 0; scrollbar-width: thin; scroll-padding-top: calc(30px * var(--scr-size, 1)); }
+.list:focus { outline: none; }
+.list:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: -2px; }
+.row > [data-way='up'] { color: var(--success-ink); }
+.row > [data-way='down'] { color: var(--danger-ink); }
+.after { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--scr-dim); font-variant-numeric: tabular-nums; }
+.row[aria-selected='true'] .after { color: var(--scr-text); }
+/* Calls and puts, in the colors they have on Options Flow. */
+.widget em[data-type] { font-style: normal; color: var(--success-ink); }
+.widget em[data-type='put'] { color: var(--danger-ink); }
+.still { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: flex-end; padding: 0 8px; }
+.wide { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; font-size: calc(12px * var(--scr-size, 1)); color: var(--scr-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.split, .range { position: relative; flex: 1 1 0; min-width: 24px; height: 6px; border-radius: 3px; background: var(--scr-soft-hi); }
+.split { display: flex; gap: 2px; background: none; }
+.split > i { flex: 0 1 0; min-width: 2px; border-radius: 3px; background: var(--success-ink); opacity: 0.75; }
+.split > i[data-type='put'] { background: var(--danger-ink); }
+.splitText { flex: none; min-width: 58px; text-align: right; }
+.place { display: flex; align-items: center; gap: 8px; flex: 1 1 0; min-width: 0; }
+.place > span:first-child { min-width: calc(37px * var(--scr-size, 1)); text-align: right; }
+.place > span:last-child { min-width: calc(37px * var(--scr-size, 1)); text-align: left; }
+.range { height: 4px; }
+.range > i { position: absolute; top: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: var(--scr-bright); box-shadow: 0 0 0 2px var(--scr-pane, var(--bg-elevated)); }
+
+/* ── one contract ── */
+.card { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 10px; overflow-y: auto; scrollbar-width: thin; }
+.cardHead { flex: none; display: flex; align-items: center; gap: 11px; min-width: 0; }
+.cardHead > div { min-width: 0; }
+.cardHead h3 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 calc(16px * var(--scr-size, 1))/1.3 var(--font-sans); letter-spacing: -0.005em; color: var(--scr-text); font-variant-numeric: tabular-nums; }
+.cardHead h3 b { font-weight: 700; color: var(--scr-bright); }
+.cardHead p { margin: 1px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(12px * var(--scr-size, 1)); color: var(--scr-dim); font-variant-numeric: tabular-nums; }
+.cardBody { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.figures { flex: none; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(122px * var(--scr-size, 1)), 1fr)); gap: 9px 14px; }
+.figure { min-width: 0; }
+.figure dt { font-size: calc(11.5px * var(--scr-size, 1)); color: var(--scr-faint); }
+.figure dd { margin: 1px 0 0; display: flex; flex-direction: column; min-width: 0; font-variant-numeric: tabular-nums; }
+.figure b { font-size: calc(16px * var(--scr-size, 1)); font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; color: var(--scr-bright); }
+.figure dd span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(11.5px * var(--scr-size, 1)); color: var(--scr-dim); }
+.expiry { flex: 1 1 150px; min-height: 150px; min-width: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.expiry figcaption { flex: none; display: flex; align-items: center; gap: 14px; font-size: calc(11.5px * var(--scr-size, 1)); color: var(--scr-faint); }
+.expiry figcaption span { display: inline-flex; align-items: center; gap: 6px; }
+.expiry figcaption i { width: 12px; height: 10px; border-radius: 3px; background: var(--scr-soft-hi); }
+.expiry > div { flex: 1 1 0; min-height: 0; }
+.expected { fill: var(--scr-soft-hi); }
+.won { fill: var(--success-ink); fill-opacity: 0.16; }
+.lost { fill: var(--danger-ink); fill-opacity: 0.16; }
+.wonLine, .lostLine { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.wonLine { stroke: var(--success-ink); }
+.lostLine { stroke: var(--danger-ink); }
+/* Beside each other where there is the width for it; the picture goes first when there is no height. */
+@container list-analysis (min-width: 640px) {
+  .cardBody { flex-direction: row; gap: 22px; }
+  .figures { flex: 0 0 42%; align-content: start; }
+  .expiry { min-height: 120px; }
+}
+@container list-analysis (max-width: 639px) and (max-height: 330px) { .expiry { display: none; } }
+/* With height for the picture or for every line under a figure, not both, the picture stays. */
+@container list-analysis (max-width: 639px) and (min-height: 331px) and (max-height: 410px) {
+  .figure dd span, .figure:last-child:nth-child(3n + 1) { display: none; }
+  .expiry { min-height: 120px; }
+}
+@container list-analysis (min-width: 640px) and (max-height: 300px) { .figure dd span, .figure:last-child:nth-child(2n + 1) { display: none; } }
+@container list-analysis (max-height: 210px) { .expiry { display: none; } .figures { flex: 1 1 auto; } }
