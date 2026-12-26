@@ -171,6 +171,8 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=1797480000)
     ap.add_argument("--device", choices=sorted(TIERS), default="slow")
     ap.add_argument("--aa", action="store_true")
+    # (round 7) a SMOKE (rig-ab.yml `smoke`): recorded in pair.json, so verdict.py never grades it nor keeps its noise
+    ap.add_argument("--smoke", action="store_true")
     ap.add_argument("--mix", choices=sorted(MIXES), default="core")
     ap.add_argument("--chrome-version", default="")
     ap.add_argument("--run-id", default="local")
@@ -201,7 +203,7 @@ def main() -> int:
     boxed = "--timebox" in MIXES[a.mix]
     t0 = time.time()
     record = {"pair": a.pair, "aa": bool(a.aa), "device": a.device, "minutes": a.minutes, "seed": a.seed, "slots": slots,
-              "mix": a.mix, "triggers": MIX_TRIGGERS[a.mix], "design": MIX_DESIGN[a.mix],
+              "mix": a.mix, "triggers": MIX_TRIGGERS[a.mix], "design": MIX_DESIGN[a.mix], "smoke": bool(a.smoke),
               "accounts": len(accts), "account": {s: (slots[s] - 1) % len(accts) + 1 for s in SIDES}, "sides": {},
               "runner": {"name": "github" if os.environ.get("GITHUB_ACTIONS") else "local", "cores": os.cpu_count()}}
     code = 0

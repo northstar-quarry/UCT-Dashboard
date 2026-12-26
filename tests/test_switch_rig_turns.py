@@ -512,7 +512,8 @@ def test_the_member_snapshot_is_synthetic_and_parses_as_the_app_reads_it():
     auth = (ROOT / "api/routers/auth.py").read_text(encoding="utf-8")
     for k, v in prefs.items():
         assert isinstance(v, str), f"{k}: the server answers preferences as strings"
-        assert re.search(r'^\s+"%s": _PREF_' % re.escape(k), auth, re.M), f"{k} is a key the server allows"
+        # (an opaque key, or one with its own named schema: `"notebook_tips": "notebook_tips"`, checked by its validator)
+        assert re.search(r'^\s+"%s": (_PREF_|"%s")' % (re.escape(k), re.escape(k)), auth, re.M), f"{k} is a key the server allows"
     text = json.dumps(prefs)
     for bad in ("@", "bench", "token", "secret", "password", "Bearer"):
         assert bad.lower() not in text.lower(), f"no {bad!r} in a synthetic snapshot"
@@ -548,11 +549,21 @@ def test_the_paired_date_estimator():
     assert V.phl_pair(pair(3, k=7)) is None, "3 steps in a stratum: not read"
     rd = V.phl_reading([pair(i + 1, cand=lambda j, i=i: 100.0 * (1.0 + 0.01 * i)) for i in range(4)], None, 100.0)
     assert rd["pairs"] == 4 and rd["vetoOnly"] and rd["from"] == "pairs" and rd["tol"] >= V.PHL_FLOOR and rd["slotTerm"] is not None
-    rd = V.phl_reading([pair(i + 1, cand=lambda j: 140.0) for i in range(4)], {"pairs": 8, "sd": {("date", "phl"): 0.05}}, 100.0)
+    aa = lambda sd_, n_e=8: {"pairs": 12, "sd": {("date", "phl"): sd_}, "paired": {("date", "phl"): {"sd": sd_, "n": n_e}}}  # noqa: E731
+    rd = V.phl_reading([pair(i + 1, cand=lambda j: 140.0) for i in range(4)], aa(0.05), 100.0)
     assert rd["reading"] == "worse" and not rd["vetoOnly"] and rd["from"] == "aa" and rd["ms"] == pytest.approx(40.0, abs=0.5)
-    # an odd number of pairs whose slot term is past the tolerance: flagged (never an ARM)
+    # (round 7, R6-4a) df = n_e - 1, the A/A pairs that YIELDED an e_p, never the A/A's pair count; no n_e: not read
+    assert rd["df"] == 7 and V.phl_reading([pair(i + 1) for i in range(4)], aa(0.05, n_e=3), 100.0)["df"] == 2
+    assert V.phl_reading([pair(i + 1) for i in range(4)], {"pairs": 12, "sd": {("date", "phl"): 0.05}, "paired": {("date", "phl"): {"sd": 0.05}}}, 100.0)["vetoOnly"]
+    # (R6-4b) THE SLOT BOUND for any k: |slot| * imbalance / k past tol / 2 is flagged (never an ARM)
     odd = [pair(i + 1, cand=lambda j, i=i: 100.0 * (1.2 if i % 2 == 0 else 1.0), slot_cand=2 if i % 2 == 0 else 1) for i in range(3)]
-    assert V.phl_reading(odd, {"pairs": 8, "sd": {("date", "phl"): 0.01}}, 100.0)["oddSlot"]
+    r3 = V.phl_reading(odd, aa(0.01), 100.0)
+    assert r3["slotImbalance"] == 1 and r3["slotUnbalanced"]
+    even = [pair(i + 1, cand=lambda j, i=i: 100.0 * (1.2 if i < 3 else 1.0), slot_cand=2 if i < 3 else 1) for i in range(4)]
+    r4 = V.phl_reading(even, aa(0.01), 100.0)
+    assert r4["pairs"] == 4 and r4["slotImbalance"] == 2 and r4["slotUnbalanced"], "an EVEN k can be slot-unbalanced too"
+    bal = [pair(i + 1, cand=lambda j, i=i: 100.0 * (1.2 if i % 2 == 0 else 1.0), slot_cand=2 if i % 2 == 0 else 1) for i in range(4)]
+    assert V.phl_reading(bal, aa(0.01), 100.0)["slotImbalance"] == 0 and not V.phl_reading(bal, aa(0.01), 100.0)["slotUnbalanced"], "balanced: the slot cancels"
     # unmatched rows are excluded: the candidate's dates moved
     m = pair(5)
     for r in m["cand"]:
@@ -588,16 +599,156 @@ def test_the_boot_check_records_overlays_without_a_screenshot_or_text():
     assert "bootCheck: meta.bootCheck ?? null" in src and '"rangePlan", "bootCheck")' in (RIG / "pair.py").read_text(encoding="utf-8")
 
 
-def test_the_paired_decision_veto_only_and_the_odd_slot_term():
-    base = {"reading": "better", "vetoOnly": True, "oddSlot": False, "pairs": 8, "slotTerm": 0.0, "tol": 0.03}
+def test_the_paired_decision_veto_only_the_slot_bound_and_its_aa():
+    base = {"reading": "better", "vetoOnly": True, "slotUnbalanced": False, "pairs": 8, "slotTerm": 0.0, "slotImbalance": 0, "slotBias": 0.0, "tol": 0.03}
     d = V.paired_decision(base)
     assert d["gain"] and not d["gainCounts"] and "not counted" in d["gain"][0], "no A/A of date|phl yet: a gain is printed, never counted"
     d = V.paired_decision({**base, "vetoOnly": False})
     assert d["gain"] and d["gainCounts"]
     d = V.paired_decision({**base, "reading": "worse"})
     assert d["worse"] == ["paired worse"], "a WORSE counts even veto-only"
-    d = V.paired_decision({**base, "reading": "within noise", "oddSlot": True, "pairs": 7, "slotTerm": 0.08})
-    assert d["unresolved"] and "slot term" in d["unresolved"][0], "an odd k with its slot term past the tolerance: never an ARM"
+    d = V.paired_decision({**base, "reading": "within noise", "slotUnbalanced": True, "pairs": 6, "slotTerm": 0.08, "slotImbalance": 2, "slotBias": 0.027})
+    assert d["unresolved"] and "slot term" in d["unresolved"][0] and "a bound" in d["unresolved"][0], "a slot bias past tol / 2: never an ARM"
     assert V.paired_decision(None)["unresolved"], "not read: never an ARM"
+    # (round 7, R6-3) design 5 is never an ARM until a design-5 A/A holding date|phl AND date|pos is on file
+    d = V.paired_decision({**base, "vetoOnly": False, "reading": "within noise"}, ("date|pos",))
+    assert any("needs its A/A" in u and "date|pos" in u for u in d["unresolved"]) and "needs its A/A" in d["marks"]
+    assert V.paired_decision(None, ("date|phl", "date|pos"))["unresolved"][-1].startswith("date: design 5 needs its A/A")
+    assert not V.paired_decision({**base, "vetoOnly": False, "reading": "within noise"})["unresolved"], "the control: with both on file, nothing"
     src = (RIG / "verdict.py").read_text(encoding="utf-8")
     assert 'elif g and not (paired and not pd["gainCounts"]):' in src and "unresolved += pd[\"unresolved\"]" in src, "run_ab applies it"
+
+
+def _p5(n, k=12, cand=lambda j, first: 100.0, base=lambda j, first: 100.0, slot_cand=2):
+    p = _p3(n, n_date=k, ms=lambda s, j: 100.0)
+    p["meta"]["design"] = 5
+    p["meta"]["slots"] = {"cand": slot_cand, "base": 3 - slot_cand}
+    for s in V.SIDES:
+        for j, r in enumerate(p[s]):
+            r["turn"]["design"] = 5
+            r["turn"]["first"] = first = (j % 2 == 0) == (s == "base")
+            r.update(plan=j, date=f"2020-01-{j + 1:02d}", ms=(cand if s == "cand" else base)(j, first))
+    V.mark_quiet([p])
+    return p
+
+
+def test_the_position_rule_reads_both_sides_second_jump_penalties_on_the_matched_steps():
+    """(round 7, review R6-3) d_p = (HL(base first) - HL(cand first)) / 2 = (pi_c + pi_b) / 2; e_p = delta + (pi_c - pi_b) / 2"""
+    pen = lambda m: (lambda j, first: 100.0 * (1.0 if first else m))  # noqa: E731
+    p = _p5(1, cand=pen(1.2), base=pen(1.2))
+    assert V.pos_pair(p) == pytest.approx(math.log(1.2), abs=1e-9) and V.phl_pair(p) == pytest.approx(0.0, abs=1e-9)
+    q = _p5(2, cand=pen(1.0), base=pen(1.4))   # cross-billing: only base's second jumps slower
+    assert V.pos_pair(q) == pytest.approx(math.log(1.4) / 2, abs=1e-9) and V.phl_pair(q) == pytest.approx(-math.log(1.4) / 2, abs=1e-9)
+    aa = {"paired": {("date", "pos"): {"mean": 0.0, "sd": 0.02, "n": 8}}}
+    rd, why = V.pos_reading([_p5(i + 1, cand=pen(1.0), base=pen(1.4)) for i in range(4)], aa)
+    assert why and "position" in why and rd["d"] == pytest.approx(math.log(1.4) / 2, abs=1e-4) and rd["alpha"] == V.ALPHA["order"]
+    rd, why = V.pos_reading([_p5(i + 1, cand=pen(1.4), base=pen(1.0)) for i in range(4)], aa)
+    assert why, "the candidate's second jumps billed too"
+    rd, why = V.pos_reading([_p5(i + 1) for i in range(4)], {"paired": {("date", "pos"): {"mean": math.log(1.3), "sd": 0.02, "n": 8}}})
+    assert why and rd["d"] < 0, "two-sided: a penalty that FELL off the A/A's (one side's second jumps billed less) fires too"
+    rd, why = V.pos_reading([_p5(i + 1, cand=pen(1.2), base=pen(1.2)) for i in range(4)], {"paired": {("date", "pos"): {"mean": math.log(1.2), "sd": 0.02, "n": 8}}})
+    assert rd and why is None, "the control: the same penalty as its A/A's MEAN (a real penalty, not 0) is no reading"
+    assert V.pos_reading([_p5(i + 1) for i in range(4)], None) == (None, None), "no A/A of date|pos: not read (and design 5 is never an ARM)"
+    src = (RIG / "verdict.py").read_text(encoding="utf-8")
+    assert 'tol = q * aa["sd"] * math.sqrt(1.0 / k + 1.0 / n_aa)' in src and "t_q(1 - ALPHA[\"order\"] / 2, max(1, n_aa - 1))" in src
+    assert "if design >= 5:   # (round 7, R6-3: the position rule holds the order's slice" in src, "the order's slice, never a new one"
+
+
+def test_an_aa_of_design_five_keeps_phl_with_n_e_and_pos_with_its_mean():
+    good = [_p5(i + 1, cand=lambda j, first: 100.0 * (1.0 if first else 1.1), base=lambda j, first: 100.0 * (1.0 if first else 1.1 + 0.01 * i)) for i in range(4)]
+    for p in good:
+        p["meta"].update(mix="all", triggers=["date"])
+    src = (RIG / "verdict.py").read_text(encoding="utf-8")
+    assert 'paired["date|phl"] = {"sd": round(rms(es), 4), "n": len(es)}' in src
+    assert 'paired["date|pos"] = {"mean": round(sum(ds) / len(ds), 4), "sd": round(sd(ds), 4), "n": len(ds)}' in src
+    n = V.noise_of_entry({"sd": {"date|phl": 0.03}, "pairs": 10, "paired": {"date|phl": {"sd": 0.03, "n": 7}, "date|pos": {"mean": 0.05, "sd": 0.02, "n": 7}}}, "all", 5)
+    assert V.aa_phl(n) == (0.03, 7) and V.aa_pos(n)["mean"] == 0.05
+    assert V.aa_pos({"paired": {("date", "pos"): {"sd": 0.02, "n": 8}}}) is None, "an sd without its MEAN: the rule cannot be read"
+    assert V.aa_pos({"paired": {("date", "pos"): {"mean": 0.0, "sd": 0.02, "n": 1}}}) is None and V.aa_phl({"paired": {("date", "phl"): {"sd": 0.02, "n": 1}}}) == (None, None)
+
+
+@pytest.mark.parametrize("boot,miss,why_cand,want", [
+    ({"dialogs": 0, "rows": 20, "covered": 0}, (0, 0), {}, None),
+    ({"dialogs": 1, "dialogNames": ["div.tour"], "rows": 20, "covered": 0}, (0, 0), {}, "1 dialog(s) open"),
+    ({"dialogs": 0, "rows": 20, "covered": 2}, (0, 0), {}, "2 of 20 list rows covered"),
+    ({"err": "x"}, (0, 0), {}, "boot check failed"),
+    (None, (0, 0), {}, "no boot check"),
+    ({"dialogs": 0, "rows": 20, "covered": 0}, (0, 1), {"not hittable": 1}, "plan misses not hittable 1"),
+    ({"dialogs": 0, "rows": 20, "covered": 0}, (0, 1), {"no list rows": 1}, "plan misses no list rows 1"),
+    ({"dialogs": 0, "rows": 20, "covered": 0}, (1, 4), {"not in the list": 4}, "more than 2 apart"),
+    ({"dialogs": 0, "rows": 20, "covered": 0}, (0, 2), {"clicked already": 2}, None),
+])
+def test_the_boot_and_the_plans_misses_gate_date_and_range(boot, miss, why_cand, want):
+    """(round 7, review R6-1) a dialog, covered rows, a failed or missing boot check, a covered / not hittable / empty-list miss, or
+    miss counts more than 2 apart: date AND range not graded (MORE)"""
+    p = _p5(1)
+    clean = {"dialogs": 0, "rows": 20, "covered": 0}
+    for s in V.SIDES:
+        m = p["meta"].setdefault("sides", {}).setdefault(s, {}).setdefault("meta", {})
+        m["bootCheck"] = (boot if s == "cand" else clean)
+        m["rangePlan"] = {"hash": "h", "miss": miss[0] if s == "base" else miss[1], "missWhy": why_cand if s == "cand" else ({"not in the list": miss[0]} if miss[0] else {})}
+    got = V.boot_why([p])
+    assert (got is None) if want is None else (want in got), got
+    src = (RIG / "verdict.py").read_text(encoding="utf-8")
+    assert '(boot_why(good) if t in ("date", "range") else None)' in src, "both the date and the range rows"
+    assert V.BAD_MISSES == ("covered", "not hittable", "no list rows") and V.MISS_GAP_MAX == 2
+
+
+def test_the_member_snapshot_marks_every_first_run_offer_done_and_carries_indicators():
+    """(round 7, review R6-2) an ORDINARY member: every first-run / seen key the app reads, in the value its reader takes as done"""
+    prefs = json.loads((RIG / "member-snapshot.json").read_text(encoding="utf-8"))["prefs"]
+    assert prefs["app_onboarding"] == "done" and prefs["whats_new_seen"] == "2099-12-31"
+    for k in ("journal_onboarding_dismissed", "terminal_orientation_seen", "screener_rs_note_seen"):
+        assert prefs[k] == "1", k
+    assert json.loads(prefs["notebook_tour"])["state"] == "done" and json.loads(prefs["notebook_getting_started"])["state"] == "done"
+    assert json.loads(prefs["notebook_starter_pack"])["state"] == "dismissed" and prefs["notebook_kind_mapping"] == "dismissed"
+    assert "rsLine" in json.loads(prefs["indicator_tours_seen"])
+    # every registered notebook tour beyond the base one, read from the tour files (asking the module, not a list kept here)
+    tours = ROOT / "app" / "src" / "pages" / "journal-2-0" / "components" / "notebook" / "onboarding" / "tours"
+    ids = {m for f in tours.glob("*.js") if not f.name.endswith((".steps.js", ".test.js")) and f.name != "index.js"
+           for m in re.findall(r"^    id: '([a-z0-9-]+)'", f.read_text(encoding="utf-8"), re.M)}
+    seen = json.loads(prefs["notebook_tours"])
+    assert len(ids) >= 20 and ids <= set(seen) and all(v["state"] == "done" for v in seen.values()), sorted(ids - set(seen))
+    tips = json.loads(prefs["notebook_tips"])
+    auth = (ROOT / "api" / "routers" / "auth.py").read_text(encoding="utf-8")
+    tip_ids = set(re.findall(r'"([a-z-]+)"', auth[auth.index("NOTEBOOK_TIP_IDS = ("):auth.index("_NOTEBOOK_TIPS_MAX_BYTES")]))
+    assert set(tips["seen"]) == tip_ids and tips["v"] == 1
+    cs = json.loads(prefs["chart_settings"])
+    assert cs["settingsVersion"] == 2, "never re-run the v1 -> v2 fold"
+    assert [o["type"] + str(o["period"]) for o in cs["overlays"] if o.get("enabled")] == ["EMA21", "SMA50"] and len(cs["overlays"]) == 4
+    assert cs["volume"]["visible"] and [i["defId"] for i in cs["indicatorInstances"]] == ["rsi"]
+    iso = (RIG / "isolate.mjs").read_text(encoding="utf-8")
+    assert "INVISIBLE to core and to all" in iso and "--account-state account" in iso, "the trade-off is documented"
+
+
+def test_a_smoke_is_never_graded_and_never_noise(tmp_path):
+    """(round 7) rig-ab.yml `smoke`: 1-2 pairs, any mix; pair.py stamps it; verdict.py reads SMOKE whatever is asked"""
+    assert V.smoke_self_check() == 0
+    import plan_ab as PA
+    ok = {"tag": "T", "base_sha": "a" * 40, "pairs": "1", "mix": "all", "minutes": "8", "smoke": "true"}
+    assert PA.plan(ok)["smoke"] and not PA.plan({**ok, "smoke": "false", "pairs": "8", "minutes": "20"})["smoke"]
+    for bad in ({"pairs": "3"}, {"smoke": "false"}, {"smoke": "perhaps"}):
+        with pytest.raises(PA.Refused):
+            PA.plan({**ok, **bad})
+    wf = (ROOT / ".github" / "workflows" / "rig-ab.yml").read_text(encoding="utf-8")
+    assert '[ "$SMOKE" = "true" ] && extra+=(--smoke)' in wf, "every smoke pair.json says so"
+    i = wf.index('if [ "$SMOKE" = "true" ]; then')
+    assert wf.index("verdict.py", i) > wf.index("else", i), "under a smoke the verdict job runs no verdict"
+    assert '"smoke": bool(a.smoke)' in (RIG / "pair.py").read_text(encoding="utf-8")
+
+
+def test_a_smokes_stamp_reads_no_verdict_even_one_left_in_the_folder(tmp_path, monkeypatch):
+    """(round 7) plan_ab.py --stamp under a smoke: SMOKE, whatever verdict.json says; the control without the smoke reads it"""
+    import plan_ab as PA
+    ev = tmp_path / "event.json"
+    d = tmp_path / "v"
+    d.mkdir()
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(ev))
+    for smoke, want in ((True, "SMOKE"), (False, "ARM")):
+        ev.write_text(json.dumps({"inputs": {"tag": "T", "base_sha": "a" * 40, "pairs": "1" if smoke else "8", "mix": "all", "minutes": "8" if smoke else "20", "smoke": smoke}}), encoding="utf-8")
+        (d / "verdict.json").write_text(json.dumps({"verdict": "ARM"}), encoding="utf-8")
+        (d / "table.md").write_text("| x |\n", encoding="utf-8")
+        PA.cmd_stamp(str(d), 0)
+        v = json.loads((d / "verdict.json").read_text(encoding="utf-8"))
+        assert v["verdict"] == want and v["smoke"] is smoke, v
+        assert ("SMOKE" in (d / "summary.md").read_text(encoding="utf-8")) is smoke

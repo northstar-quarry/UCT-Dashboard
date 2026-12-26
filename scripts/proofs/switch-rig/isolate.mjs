@@ -129,6 +129,13 @@ export function familyOf(path) {
 // read on both sides, in every mix: the account's own keys are dropped, the snapshot's laid in, and what this browser wrote since
 // on top. Nothing is written to the account: it is the same in-browser answer as the rest of the isolation. isoFacts records the
 // dropped keys by name and count (never a value), the snapshot's hash, and the writes passed on as before.
+// Round 7 (review R6-2): the snapshot is an ORDINARY member, not a new one. Every first-run offer is marked done or seen (the app
+// onboarding, what's new, the indicator tour, the notebook tours, checklist, tips and offers, the journal, terminal and screener
+// first-visit cards), so no side boots into a tour or a welcome card. Its chart_settings carries a modest indicator set (EMA 21,
+// SMA 50, volume, RSI) instead of the default one. ⚠️ THE TRADE-OFF, ACCEPTED: both sides now start from one LIGHT board, so a
+// regression that grows with the size of a member's own prefs (a big layout, many drawings, templates, a long indicator list) is
+// INVISIBLE to core and to all. `--account-state account` keeps the account's own board: run it now and then as a lane that is
+// never graded. The /charts stages are not changed: the sweep lays its own board over the snapshot each stage.
 /** (design 5) the board revision both sides start from under the member snapshot */
 export const SNAPSHOT_VERSION = 1000
 export async function installNet({ c, run, base, dist = null, isolate = 'browser', snapshot = null, snapshotHash = null, say = () => {} }) {
