@@ -1022,7 +1022,9 @@
  *  rounds. Not on a screen, which has no history to keep an answer from.
  *  ⚰️ A LINE THAT DECLARES ITS OWN `g` AND READS THE SCRIPT'S (`g = close`, then `g = nz(g[1]) + 1` in a function or an `if`) read the new variable's own
  *  past, so it counted the bars where TradingView adds 1 to yesterday's close, on every day and with no word (`hist-check-682`, `-683`; from version 5,
- *  `pineShadows.js`). Several of them in one script also took seconds to build. */
+ *  `pineShadows.js`). Several of them in one script also took seconds to build.
+ *  ⚰️ A SCRIPT WITH NO VERSION LINE IS VERSION 1 (`hist-check-684`): `time("D")` was seconds, a thousandth of the number, a pivot was drawn before the
+ *  bars that confirm it, and `valuewhen` was refused by argument order. */
 export const SCRIPT_ENGINE_VERSION = 157
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

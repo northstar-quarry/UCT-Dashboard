@@ -3489,8 +3489,7 @@ export const legacyBarsSignUnstated = (pineName, pineVersion) => (
  *  `strategy(`, `pineV1Declared`) is Pine v1, as TradingView runs it: its bare `highestbars` / `lowestbars` take
  *  the v1 sign (Q-HS2, `vw-hs2-v1-highestbars-spy-1d-2026-12-11`, a source with no version line: 0, -1, -2, …).
  *  UCT's own formula box (no `//@version`, no Pine declaration) is NOT Pine and keeps the house column: never
- *  inferred v1. Scoped to these two names: other bare v1-v4 names keep their own rules (`pineNamespacedName` is
- *  re-routed only by a stated version). The version both lanes ask the bars rules with. */
+ *  inferred v1. (Engine 157: so do all the other names, `Resolver.pineVersion`.) The version both lanes ask the bars rules with. */
 export const barsSignVersion = (pineName, pineVersion, pineV1) => (
   (pineVersion === null || pineVersion === undefined) && pineV1 === true
     && (pineName === 'highestbars' || pineName === 'lowestbars') ? 1 : pineVersion)
@@ -9588,15 +9587,16 @@ export class Resolver {
      *  `pivothigh` emits ON the pivot bar and Pine emits at the CONFIRMATION
      *  bar. That is not an offset — it is LOOK-AHEAD, and `PINE_NAMESPACED_TREE`
      *  says so itself: the `[R]` shift is what cancels it. */
-    this.pineVersion = Number.isFinite(opts.pineVersion) ? opts.pineVersion : null
+    // ⭐⭐⭐ ENGINE 157 — …AND A PINE SCRIPT WITH NO VERSION LINE IS VERSION 1, for every rule (`hist-check-684`: `time("D")` was seconds here, a thousandth
+    // of TradingView's number, and `pivothigh` was drawn before the bars that confirm it). Only the formula box and thinkScript have no version.
+    this.pineVersion = Number.isFinite(opts.pineVersion) ? opts.pineVersion : opts.pineV1 === true ? 1 : null
     /** ⭐ ENGINE 56 — this Resolver reads a PINE script (`translatePine`, the runtime lane's
      *  pure subtrees), where a missing `//@version` is v1; `null` without it is the house
      *  language (thinkScript), whose `na` conditions keep their answer. */
     this.pineScript = opts.pineScript === true
     /** ⭐⭐ LEGACY SEMANTICS (B2) — a pragma-less source that declares itself Pine (`study(`), i.e. v1
-     *  (`pineV1Declared`, carried on the lex). `pineVersion` stays `null` for it, so every rule that
-     *  reads `null` as the formula box is unchanged; a rule that is Pine v1's asks this too. */
-    this.pineV1 = this.pineVersion === null && opts.pineV1 === true
+     *  (`pineV1Declared`, carried on the lex). */
+    this.pineV1 = !Number.isFinite(opts.pineVersion) && opts.pineV1 === true
     /** ⭐ F1 — `declarationWordsOf` this script's tokens, for a Resolver built
      *  outside `translatePine` (the runtime lane's pure subtrees); inside it the
      *  translation's own `DECL_WORDS_SINK` answers. */
