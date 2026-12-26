@@ -466,3 +466,77 @@ def test_period_grammar():
     q = S("USX", "Z1", "X.Q", "Q", "Millions USD")
     assert fed_ddp.period_of("2026Q2", q) == ("2026-04-01", "2026-06-30")
     assert fed_ddp.period_of("2026-06-30", q) == ("2026-04-01", "2026-06-30")
+
+
+# ─────────────────────────────── a business-day series the Board stops filling ──
+
+PRIME = S("USPRIME", "H15", "RIFSPBLP_N.B", "D", "Percent", dataset="H15", no_data_from="RIFSPBLP_N.D")
+
+
+def h15_zip(**series) -> bytes:
+    """A release zip in the Board's own shape. {mnemonic with _ for .: {day: value or None for ND}}"""
+    body = "".join(
+        f'<kf:Series CURRENCY="NA" FREQ="9" SERIES_NAME="{mn.replace("__", ".")}" UNIT="{unit}" UNIT_MULT="1">'
+        + "".join(f'<frb:Obs OBS_STATUS="{"ND" if v is None else "A"}" OBS_VALUE="{-9999 if v is None else v}" '
+                  f'TIME_PERIOD="{d}" />' for d, v in rows.items()) + "</kf:Series>"
+        for mn, (unit, rows) in series.items())
+    xml = ('<?xml version="1.0"?><m xmlns:frb="urn:f" xmlns:kf="urn:k"><frb:DataSet id="H15">' + body
+           + "</frb:DataSet></m>")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("H15_data.xml", xml)
+    return buf.getvalue()
+
+
+# the file of 2026-12-23, trimmed
+STOPPED = {"2026-12-09": 7.0, "2026-12-10": 7.25, "2026-12-11": 7.25, "2026-12-14": 7.25, "2026-12-15": None,
+           "2026-12-16": None, "2026-12-17": None, "2026-12-18": None, "2026-12-21": None, "2026-12-22": None}
+EVERY_DAY = {f"2026-12-{d:02d}": 7.0 if d < 10 else 7.25 for d in range(9, 23)}
+P_ = "Percent:_Per_Year"
+
+
+def prime(stopped=STOPPED, every_day=EVERY_DAY, spec=PRIME, unit=P_):
+    twin = {"RIFSPBLP_N__D": (unit, every_day)} if every_day is not None else {}
+    parsed = fed_ddp.parse_sdmx_zip(h15_zip(RIFSPBLP_N__B=(P_, stopped), **twin), fed_ddp.wanted_of([spec]))
+    return {o.period_start: o.value for o in fed_ddp.to_obs(spec, fed_ddp.fill_tail(
+        spec, fed_ddp.select_series(parsed, spec), parsed))}
+
+
+def test_the_days_the_board_left_out_come_from_the_every_day_series():
+    got = prime()
+    assert sorted(got) == sorted(STOPPED)                                   # its business days, no weekend
+    assert [got[d] for d in ("2026-12-09", "2026-12-14", "2026-12-15", "2026-12-22")] == [7.0, 7.25, 7.25, 7.25]
+    assert "2026-12-19" in EVERY_DAY and "2026-12-19" not in got
+
+
+@pytest.mark.parametrize("why, kw", [
+    ("no twin named", {"spec": S("USPRIME", "H15", "RIFSPBLP_N.B", "D", "Percent", dataset="H15")}),
+    ("the twin left the file", {"every_day": None}),
+    ("the twin counts something else", {"unit": "Currency"}),
+    ("the two disagree on the last value", {"every_day": {**EVERY_DAY, "2026-12-14": 7.5}}),
+    ("the twin does not know the last value", {"every_day": {k: v for k, v in EVERY_DAY.items() if k != "2026-12-14"}}),
+    ("the twin stopped too", {"every_day": {k: v for k, v in EVERY_DAY.items() if k < "2026-12-15"}}),
+])
+def test_without_a_twin_that_agrees_nothing_is_filled(why, kw):
+    assert max(prime(**kw)) == "2026-12-14", why
+
+
+def test_a_holiday_a_lone_gap_and_an_older_gap_stay_empty():
+    days = {f"2027-01-{d:02d}": 7.25 for d in range(1, 32)}
+    friday = {"2027-01-14": 7.25, "2027-01-15": None}                       # one day: it can be Good Friday
+    assert max(prime(friday, days)) == "2027-01-14"
+    over_mlk = {"2027-01-14": 7.25, "2027-01-15": None, "2027-01-18": None, "2027-01-19": None}
+    assert sorted(prime(over_mlk, days)) == ["2027-01-14", "2027-01-15", "2027-01-19"]
+    older = {"2027-01-11": 7.25, "2027-01-12": None, "2027-01-13": None, "2027-01-14": 7.25}
+    assert sorted(prime(older, days)) == ["2027-01-11", "2027-01-14"]
+
+
+def test_the_registry_names_the_twin_and_the_request_reads_it():
+    from api.services.econ import registry
+    spec = SeriesSpec(registry.get("USPRIME"))
+    assert fed_ddp.twin_of(spec) == "RIFSPBLP_N.D"
+    key = fed_ddp.FedDdpAdapter.request_key("release_xml", "H15", "", [spec, UST10Y], "latest", None, None)
+    assert "RIFSPBLP_N.B,RIFSPBLP_N.D" in key                               # a new key: the next poll reads the file
+    router = Router({"FRB_h15_xml.zip": Resp(200, h15_zip(RIFSPBLP_N__B=(P_, STOPPED), RIFSPBLP_N__D=(P_, EVERY_DAY)))})
+    (res,) = fed_ddp.FedDdpAdapter().fetch([spec], http=client(router))
+    assert max(o.period_start for o in res.observations) == "2026-12-22" and len(router.sent) == 1

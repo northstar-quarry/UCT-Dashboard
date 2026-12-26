@@ -1081,7 +1081,7 @@ describe('⭐⭐ run-owned drawings: the loss verdict is the bound run\'s', () =
   const DRAWS = `${H}var float acc = 0\nacc += close\nplot(acc)\nif bar_index % 50 == 0\n`
     + '    label.new(bar_index, close, str.tostring(acc, "#"))\n'
   // the same, with a box whose text size is a bare point size: the run's store holds the box family back by name
-  const HOLDS_BACK = `${DRAWS}if bar_index % 50 == 0\n    box.new(bar_index, high, bar_index + 1, low, text = str.tostring(acc, "#"), text_size = 7)\n`
+  const HOLDS_BACK = `${DRAWS}if bar_index % 50 == 0\n    box.new(bar_index, high, bar_index + 1, low, text = str.tostring(acc, "#"), text_size = 7.5)\n`
   // the same, stopped by the script itself on its last bar: the run draws nothing
   const STOPS = `${DRAWS}if barstate.islast\n    runtime.error("stopped")\n`
   // the run's store stops by name (`na()` of a deleted drawing, which no capture settles): it ends with no drawings

@@ -22,7 +22,6 @@ import { objectReaderFor } from '../../objectColumns'
 import { evaluateObjects } from '../../objectRuntime'
 import { hostObjectRun, hostObjectReaderOpts } from '../../runHalfObjectRail'
 import { runtimeUnknownSentence, RUNTIME_UNKNOWN_KEY } from '../../ast/objectLoss'
-import { TF_MERGE_NEWEST_CODE } from '../../ast/interpret'
 
 const H = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/harness')
 const grade = (f) => gradeCapture(loadCapture(path.join(H, f)).capture)
@@ -31,9 +30,9 @@ beforeAll(() => { vi.stubEnv('VITE_PINE_OBJECTS_ONLY_PANE_ENABLED', '1') })
 afterAll(() => { vi.unstubAllEnvs() })
 
 // ⭐ REVIEW L3 — both captures end on a FRIDAY (2026-10-02), a finished bar that certainly closes
-// its week: the WEEKLY plots now draw and grade it; October is not over, so the MONTHLY plots
-// still withhold that one bar by name.
-describe('1 — S&R multi time frame: every plot MATCHES; a newest bar not certain to close its period is withheld by name', () => {
+// its week: the WEEKLY plots now draw and grade it. ⭐⭐ ENGINE 151 — the MONTHLY plots do too: October is not over, so the
+// bar reads September's value, and TradingView drew the same in both captures.
+describe('1 — S&R multi time frame: every plot MATCHES, the newest finished bar included', () => {
   for (const f of ['support-and-resistance-multi-time-frame-rddt-1d-2026-10-02.json',
     'support-and-resistance-multi-time-frame-spy-1d-2026-10-02.json']) {
     it(f, () => {
@@ -45,9 +44,8 @@ describe('1 — S&R multi time frame: every plot MATCHES; a newest bar not certa
       const htf = plots.filter((p) => /Weekly|Monthly/.test(p.title))
       expect(htf.length).toBe(4)
       for (const p of htf) {
-        const monthly = /Monthly/.test(p.title)
-        expect(p.withheldNewest, p.title).toBe(monthly ? TF_MERGE_NEWEST_CODE : undefined)
-        expect(p.stats.oursUnread, p.title).toBe(monthly ? 1 : 0)   // the one bar not compared
+        expect(p.withheldNewest, p.title).toBe(undefined)
+        expect(p.stats.oursUnread, p.title).toBe(0)                 // every bar compared
         expect(p.stats.steady.compared, p.title).toBeGreaterThan(500)
       }
     }, 120000)

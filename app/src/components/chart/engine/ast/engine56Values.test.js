@@ -457,15 +457,16 @@ describe('A3 — the fallback marker, for a `bool` whose `na` this engine does n
   })
 })
 
-describe('S4-1 — pivots ignore an `na` on the LEFT side', () => {
-  it('synthetic: a pivot whose left span holds an `na` is found; a right-side `na` still blanks', () => {
+describe('S4-1 — a missing value takes no place in a pivot\'s window (engine 152: `hist-check-456`, `-457`)', () => {
+  it('synthetic: the window is the last left + right + 1 values there were, on either side of the pivot', () => {
     const s = Float64Array.from([NaN, NaN, 3, 9, 2, 1, NaN, 8, 4, 5])
     const hi = FN.pivothigh(s, 3, 2)
-    expect(hi[3]).toBe(9) // left = na, na, 3: the two na are skipped
-    expect(hi[7]).toBe(8) // left = 2, 1, na: skipped; right = 4, 5
+    expect(hi[3]).toBe(9) // left = 3, and no value before it
+    expect(hi[7]).toBeNaN() // left = 1, 2, 9: past the missing one the window reaches the 9
+    expect(FN.pivothigh(s, 2, 2)[7]).toBe(8) // left = 1, 2
     const lo = FN.pivotlow(Float64Array.from([NaN, 5, 4, 1, 3, 6, NaN, 0]), 2, 2)
     expect(lo[3]).toBe(1)
-    expect(Number.isNaN(FN.pivothigh(Float64Array.from([1, 2, 9, NaN, 3]), 1, 2)[2])).toBe(true) // right na
+    expect(FN.pivothigh(Float64Array.from([1, 2, 9, NaN, 3]), 1, 2)[2]).toBe(9) // right = 3; left = 2, 1
     expect(Number.isNaN(FN.pivothigh(Float64Array.from([9, 1, 1]), 1, 1)[0])).toBe(true) // bar < left
   })
   it('the runtime kernel (`pivotHighPine`) answers the same at the confirmation bar', () => {
@@ -478,7 +479,7 @@ describe('S4-1 — pivots ignore an `na` on the LEFT side', () => {
     const s = [NaN, NaN, 3, 9, 2, 1, NaN, 8, 4, 5]
     const out = s.map((v) => k.step(st, 0, v, n, 0, right))
     expect(out[5]).toBe(9) // the pivot of bar 3, confirmed 2 bars later
-    expect(out[9]).toBe(8) // the pivot of bar 7
+    expect(out[9]).toBeNaN() // bar 7's window reaches the 9
   })
   it('v4 `pivothigh(close - sma(close, 10), 10, 2)` on RDDT: the pivots of bars 10 and 14 (left spans in the warm-up)', () => {
     const { col } = hostColumn('//@version=4\nstudy("e56 piv")\nplot(pivothigh(close - sma(close, 10), 10, 2))')

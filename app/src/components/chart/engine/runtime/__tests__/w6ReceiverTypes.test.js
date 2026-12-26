@@ -26,8 +26,7 @@
 // only for its own receiver type); a record's shallow `copy`.
 // Refused by name: an overload the receiver's type cannot settle; two overloads this lane
 // cannot tell apart; an unreadable receiver type; a script's method beside a built-in member
-// of the same name that could take the same call (W6-U1); a copy of a value read more than
-// once. The object door keeps master's answers (`objectDoorGate.test.js`).
+// of the same name that could take the same call (W6-U1). The object door keeps master's answers (`objectDoorGate.test.js`).
 import { describe, it, expect } from 'vitest'
 
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
@@ -182,10 +181,10 @@ describe('⭐ 4. a record\'s own `copy` (shallow)', () => {
     expect(v[0]).toEqual(Array(N).fill(7))
     expect(v[1]).toEqual([1, 2, 3, 4, 5, 6])
   })
-  it('⛔ a copy of a value read off a call refuses by name (it would be computed once per field)', () => {
-    const r = refusal('type Z\n    float s = 0\nvar zs = array.new<Z>()\nzs.push(Z.new(close))\nplot(zs.last().copy().s)\n')
-    expect(r.guard).toBe('runtime:udt')
-    expect(r.message).toMatch(/once per field/)
+  it('a copy of a value read off a call is worked out once (engine 154; it was refused, being read once per field): changing it leaves the list alone', () => {
+    const src = 'type Z\n    float s = 0\nvar zs = array.new<Z>()\nzs.push(Z.new(close))\nplot(zs.last().copy().s)\nc = zs.last().copy()\nc.s := -1\nplot(zs.last().s)\n'
+    const closes = BARS.map((b) => b.c)
+    expect(run(src)).toEqual([closes, closes])
   })
 })
 

@@ -1553,6 +1553,23 @@
   cursor: pointer; min-height: 32px;
 }
 :global(.rd-note-save:hover) { filter: brightness(1.08); }
+/* The rundown strips every background inside it (.rundownWrap *, above: the engine's HTML was made for a white page).
+   That took this button's fill away and left its dark words on the dark panel, where they could not be read. The
+   button is the app's own, not the engine's, so it keeps its fill. */
+.rundownWrap :global(.rd-note-save) { background: var(--ut-gold) !important; }
+/* Help & Feedback Release 4 (F2): after a member's note is saved, the offer to send the same words to support.
+   A quiet text button beside "Saved": it asks for nothing unless it is pressed. */
+:global(.rd-note-support) {
+  background: none; border: none; border-radius: var(--radius-md);
+  padding: 6px 4px; min-height: 32px;
+  font: inherit; font-size: var(--text-sm); font-weight: 500; color: var(--ut-gold);
+  text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+:global(.rd-note-support:hover) { filter: brightness(1.12); }
+:global(.rd-note-support:focus-visible) { outline: 2px solid var(--ut-gold); outline-offset: 2px; }
+@media (max-width: 1024px) {
+  :global(.rd-note-support) { min-height: 44px; padding: 0 8px; }
+}
 
 /* Per-SETUP feedback on the board cards + the missed-setup box (owner only) */
 :global(.rd-setup-fb) {

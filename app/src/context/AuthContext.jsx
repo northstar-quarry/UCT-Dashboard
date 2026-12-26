@@ -10,6 +10,7 @@ import { noteBootUser, setSignedInHint, takeBootMe } from '../lib/bootFetch'
 import { clearBoardSnapshot, reconcileBoardSnapshot } from '../lib/boardSnapshot'
 import { readAuthSnapshot, writeAuthSnapshot, clearAuthSnapshot, noteAuthSeedFailure, authSeedWindowLeft, AUTH_PROVISIONAL_RETRY_MS } from '../lib/authSnapshot'
 import { clearCachedDefinitions } from '../lib/userDefsForget'
+import { resetTrail } from '../lib/reportTrail'
 import { readFeatureStatus } from '../components/featureStatus/featureStatus'
 import { readResearchDepth } from '../pages/research/depth/researchDepthFlags'
 import { readResearchNotices } from '../pages/research/notices/researchNoticeFlags'
@@ -32,6 +33,17 @@ export const AuthContext = createContext(null)
 // (throttled to once per AUTH_RECHECK_MIN_MS).
 export const AUTH_PING_KEY = 'uct.auth.ping'
 export const AUTH_RECHECK_MIN_MS = 30000
+// (Help, 2026-12-23) A sign-out forgets what a report of the member's would have carried: the pages they opened and the
+// requests that failed (lib/reportTrail.js), and the words of a report they wrote and did not send. The drafts live in
+// the report panel's lazy chunk, which this file must not import: when that chunk has loaded it hears this event and
+// drops them (components/help/reportDraft.js SIGNED_OUT_EVENT; AuthContext.reportPanel.test.jsx holds the two names
+// equal). A function declaration out here, not an arrow inside `logout`: the kept-list rail
+// (hooks/useUserDefinitions.keptList.test.jsx) reads a sign-out's synchronous run back to the last arrow body.
+function forgetReports() {
+  resetTrail()
+  window.dispatchEvent(new Event('uct:signed-out'))
+}
+
 function pingOtherTabs() {
   try { localStorage.setItem(AUTH_PING_KEY, `${Date.now()}:${Math.random().toString(36).slice(2, 8)}`) } catch { /* storage blocked: the visibility re-check still covers it */ }
 }
@@ -585,6 +597,8 @@ export function AuthProvider({ children }) {
     clearBoardSnapshot()   // (2026-11-29) the member's board copy never outlives their session on this device
     // (2026-12-02) ...nor the kept definitions list: only the 401 path forgot it; a pressed sign-out left it in storage
     clearCachedDefinitions()
+    // (Help, 2026-12-23) ...nor what a report of theirs would have carried (forgetReports, above the provider)
+    forgetReports()
     setSignedInHint(false)
     provisionalRef.current = false
     setAuthProvisional(false)
@@ -609,6 +623,7 @@ export function AuthProvider({ children }) {
     // (useUserDefinitions `_defsCacheOwner`), so a list read answering in that window (a mount, the 15 s poll, a mutate)
     // wrote the kept list back. From setUser(null) on nobody owns it and nothing writes it
     clearCachedDefinitions()
+    forgetReports()   // ...and again: a page opened or a line written while the request was out
     setUser(null)
     pingOtherTabs()
     setPlan('free')

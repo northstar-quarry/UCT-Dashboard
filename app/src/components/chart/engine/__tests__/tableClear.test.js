@@ -114,14 +114,14 @@ describe('⛔⛔ GAP 2 — the root cause, named before it is fixed', () => {
     expect(clears[0].row2).toEqual({ v: 'const', value: 1 })
   })
 
-  it('⛔ CONTROL — `table.cell_set_text_font_family`, a sibling in the same reference section, is STILL a named refusal', () => {
+  it('⛔ CONTROL — a `table.*` call the reader does not carry is STILL a named refusal', () => {
     // Without this, "unsupported no longer contains table.clear" would also pass
     // for a build that stopped reporting unsupported methods at all.
     // ⚰️ This control was `table.merge_cells` until 2026-09-28, when that
     // sibling was carried too (`tableMergeCells.test.js`); re-pointed at one
-    // the reader still does not carry, rather than deleted.
-    const { t } = wire(script('    table.cell_set_text_font_family(t, 0, 0, font.family_monospace)'))
-    expect(t.objectDiagnostics.unsupported).toContain('table.cell_set_text_font_family')
+    // the reader still does not carry, rather than deleted. (Engine 152 carries every setter there is: this one is made up.)
+    const { t } = wire(script('    table.cell_set_text_outline(t, 0, 0, color.red)'))
+    expect(t.objectDiagnostics.unsupported).toContain('table.cell_set_text_outline')
   })
 })
 

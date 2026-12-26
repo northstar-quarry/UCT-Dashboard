@@ -19,6 +19,7 @@ import { formatETDate } from '../../../../utils/timeAgo'
 import useJ2OptionMarks from '../../hooks/useJ2OptionMarks'
 import UIcon from '../../../../components/ui/UIcon'
 import StrategyIcon from './StrategyIcon'
+import LoadFailed from '../LoadFailed'
 import styles from './OptionStrategiesSection.module.css'
 
 /**
@@ -88,11 +89,7 @@ export default function OptionStrategiesSection({
         )}
       </header>
 
-      {error && (
-        <div className={styles.errorBanner} role="alert">
-          Failed to load option strategies: {String(error.message || error)}
-        </div>
-      )}
+      <LoadFailed what="your option strategies" error={error} />
 
       {summary && (
         <div className={styles.summaryBar}>

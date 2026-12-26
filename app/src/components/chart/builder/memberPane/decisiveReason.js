@@ -16,6 +16,8 @@
 //     is the one that would have to change, so it is the sentence;
 //   * the formula lane named something either lane needs (an unknown built-in, a cycle, an undefined name): both, that
 //     one first, then where the bar-by-bar lane stopped;
+//   * ⭐ (engine 153) the formula lane read NOTHING to draw (`saysNothing`) and the bar-by-bar lane named what stops the drawing: that one.
+//     ⚰️ A script of sixteen boxes was told it "declares nothing a chart can draw", one that needs 1-minute bars that it "offers no plot";
 //   * the script was held before it was tried, for a part of Pine not yet compared with TradingView: that part, by name;
 //   * the bar-by-bar lane declined for a reason that is not in the script (a kill list, an allowlist, a failed build):
 //     the formula lane's sentence, as before; and so it does where a failed comparison holds the script (`HELD`).
@@ -31,6 +33,12 @@ export const FORMULA_LIMITS = Object.freeze(new Set([
 
 /** Formula-lane refusals that are the whole answer: the script is held by a comparison with TradingView it failed. */
 const HELD = Object.freeze(new Set(['pine:known-divergence']))
+
+/** The chart door's sentence for a script it found no drawing in (its one refusal with no guard). */
+export const NOTHING_TO_DRAW = 'this script declares nothing a chart can draw'
+
+/** Did the formula lane only say it found nothing to draw? True of that lane's reading, never of a script the other lane found a drawing in. */
+const saysNothing = (guard, reason) => guard === 'pine:no-output' || (!guard && reason === NOTHING_TO_DRAW)
 
 /** Declines that are not about anything the member wrote. */
 const NOT_THE_SCRIPT = Object.freeze(new Set([
@@ -48,10 +56,23 @@ const PLAIN = Object.freeze({
   'runtime:call-conversion-state': 'it converts a value it works out bar by bar in a way UCT does not compute there yet',
   'runtime:array': 'it uses an array, matrix or map operation UCT does not compute yet',
   'runtime:loop': 'it has a loop UCT does not run yet',
+  // ENGINE 153
+  'runtime:object-op': 'it draws with an operation UCT does not run yet',
+  'pine:type': 'it uses a field or method of a type of its own that UCT does not read yet',
+  'pine:strategy-call': 'it uses a strategy order or value UCT does not simulate yet',
+  'runtime:strategy-value': 'it reads a strategy value UCT does not work out yet',
+  'runtime:history-expression': 'it reads the past of a value it works out on the spot, where UCT keeps no past for it yet',
+  'runtime:history-dynamic-offset': 'it uses a length that changes from bar to bar where UCT needs a fixed one',
   // ENGINE 135 (#6128): a request of a value the script builds up runs the lines that build it on the requested bars
   // (`pineRuntimeFrontend.js` "A REQUEST OF A VALUE THE SCRIPT BUILDS UP", `requestBuiltUp.test.js`); the code is
   // left only where those lines cannot be run there, so the sentence names that, not the request itself
   'runtime:request-with-state': 'it asks for another symbol’s or timeframe’s data with a value it works out bar by bar, in a way UCT cannot yet work out on those bars',
+})
+
+/** How the bar-by-bar lane's own sentence for a code ends, where that sentence holds a dash of its own. */
+const TABLE_ENDS = Object.freeze({
+  'runtime:history-expression': 'only right when nothing inside carries state',
+  'runtime:history-dynamic-offset': 'would answer `na` where Pine answers a number',
 })
 
 /** The formula lane's clause for a request whose symbol or timeframe came in through a function's parameter
@@ -79,15 +100,54 @@ const tail = (s) => { const at = s.lastIndexOf(' — '); return at < 0 ? s : s.s
 const quoted = (s) => new Set([...String(s).matchAll(/`([^`]+)`/g)].map((m) => m[1]))
 const suffixOf = (guard) => String(guard || '').replace(/^[^:]*:/, '')
 
+/** ⭐ ENGINE 153 — a read of bars smaller than the chart's own, by its code (`lowerTf.js::LOWER_TF_REFUSAL`), in a member's words.
+ *  ⚰️ The door's sentence named our capture files and a check of our own store, neither of which a member can act on. */
+const SMALLER_BARS = Object.freeze({
+  'lower-tf:lookahead': (tf) => `it reads ${tf} with look-ahead on, which gives a bar the first price inside it before that bar is over, and UCT does not read that`,
+  'lower-tf:session': (tf) => `it chooses a trading session for ${tf}, and which of them that covers is not settled yet, so UCT does not read them`,
+  'lower-tf:volume-definition': (tf) => `it reads the volume of ${tf}: UCT's volume includes odd lots and TradingView's leaves them out, so the numbers would differ`,
+  'lower-tf:other-symbols': (tf) => `it reads ${tf} of more other symbols than one chart loads at once`,
+  'lower-tf:other-symbol': (tf) => `it reads ${tf} of another symbol, and which one is not a symbol UCT can read there`,
+})
+/** (engine 155) What the formula lane cannot read of them and the bar-by-bar one can: what stops the script there is the run's own reason. */
+const THE_RUN_READS = new Set(['lower-tf:other-symbol', 'lower-tf:session', 'lower-tf:lookahead', 'lower-tf:intrabar-array', 'lower-tf:runtime-lane'])
+const smallerBars = (code, text) => {
+  const m = /`"?(\d+)([SDWM]?)"?`/.exec(text)
+  const tf = !m || m[2] ? 'bars smaller than the chart\'s own' : m[1] === '1' ? '1-minute bars inside each bar of the chart'
+    : `${m[1]}-minute bars inside each bar of the chart`
+  const say = Object.prototype.hasOwnProperty.call(SMALLER_BARS, code) ? SMALLER_BARS[code] : null
+  // (engine 155: these say what stops the script in words of their own)
+  const own = /^lower-tf:(?:expression|list-argument|not-served|above-chart)$/.test(code) ? String(text).replace(/^(?:lower-tf:[a-z-]+(?: — |: ))+/, '') : ''
+  if (own) return `it reads ${tf}, and ${own}`
+  return say ? say(tf) : `it reads ${tf}. UCT is still checking its intraday bars against TradingView's, so it does not read them yet`
+}
+/** A sentence with a request's refusal in it, the refusal in a member's words: the codes and our own files' names are not theirs. */
+export function requestInPlainWords(reason) {
+  const s = String(reason || '')
+  const at = s.search(/\blower-tf:[a-z-]+: /)
+  if (at >= 0) {
+    const code = /^lower-tf:[a-z-]+/.exec(s.slice(at))[0]
+    return smallerBars(code, s.slice(at)).replace(/^it/, 'this script')
+  }
+  const beside = /reads this chart's own symbol at the `([^`]+)` timeframe, in a form the host lane does not read/.exec(s)
+  if (beside) return `this script asks for its own symbol's \`${beside[1]}\` bars in a way UCT does not read yet`
+  return s.replace(/\bother-symbol:[a-z-]+ — /g, '')
+}
+
 /** The bar-by-bar lane's reason in a member's words: no code, no work-note reference, no name for the lane. */
 function sentenceOf(code, why) {
   let s = String(why || '')
   const fromTable = s.startsWith(`${code} — `)
   while (s.startsWith(`${code} — `)) s = s.slice(code.length + 3)
+  if (/^lower-tf:/.test(code)) return smallerBars(code, s)
+  s = requestInPlainWords(s)
   if (fromTable && Object.prototype.hasOwnProperty.call(PLAIN, code)) {
     // the table's sentence first, then the detail (`RuntimeRefusal`: `<sentence> — <detail>`)
+    // (engine 153: the table's own sentence can hold a dash; what follows its last clause is the detail)
+    const own = TABLE_ENDS[code] ? s.indexOf(TABLE_ENDS[code]) : -1
+    const detail = own >= 0 ? s.slice(own + TABLE_ENDS[code].length).replace(/^ — /, '') : null
     const at = s.search(/ — [^—]*`/)
-    s = at < 0 ? PLAIN[code] : `${PLAIN[code]} — ${s.slice(at + 3)}`
+    s = detail === '' || (detail === null && at < 0) ? PLAIN[code] : `${PLAIN[code]} — ${detail === null ? s.slice(at + 3) : detail}`
   }
   return s.replace(/\s*\((?:[^()]*\b(?:W\d+|Q|DY|S|H|G|IMP)-?[A-Z]*\d+[^()]*)\)/g, '')
     .replace(/; the host lane's drawing of this script lost [^;]*$/, '')
@@ -103,10 +163,13 @@ export function decisiveReasonOf({ hostGuard, hostReason, code, why, line = null
   if (code === 'runtime:not-yet-graded' && hostReason && limit && missing && missing.length) {
     return { guard: code, line: null, replaces: true, reason: waitingFor(missing) }
   }
-  if (!hostReason || !hostGuard || !why || !/^(?:runtime|pine):/.test(String(code)) || NOT_THE_SCRIPT.has(code)) return null
+  const lower = (/\blower-tf:[a-z-]+/.exec(hostReason || '') || [hostGuard])[0]
+  const nothing = saysNothing(hostGuard, hostReason) || (THE_RUN_READS.has(lower) && code !== lower)
+  if (!hostReason || (!hostGuard && !nothing) || !why || !(nothing ? /^[a-z-]+:/ : /^(?:runtime|pine):/).test(String(code)) 
+    || (NOT_THE_SCRIPT.has(code) && !(nothing && code === 'runtime:object-op'))) return null
   if (HELD.has(hostGuard)) return null
   const throughParam = hostGuard === 'pine:request' && THROUGH_A_PARAMETER.test(hostReason)
-  if (!throughParam) {
+  if (!throughParam && !nothing) {
     if (suffixOf(code) === suffixOf(hostGuard)) return null
     const mine = quoted(tail(String(why)))
     for (const q of quoted(tail(String(hostReason)))) if (mine.has(q)) return null
@@ -114,10 +177,10 @@ export function decisiveReasonOf({ hostGuard, hostReason, code, why, line = null
   const said = sentenceOf(code, why)
   if (!said) return null
   const at = Number.isInteger(line) && !/\bline \d+\b/.test(said) ? ` (line ${line})` : ''
-  const replaces = throughParam || FORMULA_LIMITS.has(hostGuard)
+  const replaces = nothing || throughParam || FORMULA_LIMITS.has(hostGuard)
   return {
     guard: code, line: Number.isInteger(line) ? line : null, replaces,
     reason: replaces ? `UCT runs this script bar by bar, and what stops it there is this: ${said}${at}`
-      : `${String(hostReason).replace(/[.\s]+$/, '')}. Run bar by bar, it also stops here: ${said}${at}`,
+      : `${requestInPlainWords(hostReason).replace(/[.\s]+$/, '')}. Run bar by bar, it also stops here: ${said}${at}`,
   }
 }

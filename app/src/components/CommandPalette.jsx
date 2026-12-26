@@ -544,7 +544,7 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
     if (isHelp || !qLower) return []
     const ctx = { location, createIndicatorOn }
     return [...NOTEBOOK_COMMANDS, ...INDICATOR_COMMANDS].filter((cmd) => commandMatches(cmd, qLower, ctx))
-      .map((cmd) => ({ kind: 'command', ...cmd })).concat(pageRows.lead)
+      .map((cmd) => ({ kind: 'command', ...cmd })).concat(pageRows.lead).sort((a, b) => !a.top - !b.top)
   }, [isHelp, qLower, location, createIndicatorOn, pageRows])
 
   const notebookNoteRows = useMemo(() => {

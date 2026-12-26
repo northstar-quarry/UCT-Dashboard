@@ -1,8 +1,8 @@
 {
-  "measured_at": "2026-11-16",
+  "measured_at": "2026-12-25",
   "scripts": 266,
-  "host_ok": 83,
-  "screener_ok": 68,
+  "host_ok": 91,
+  "screener_ok": 71,
   "threw": [],
   "rows": [
     {
@@ -10,7 +10,7 @@
       "host": false,
       "screener": true,
       "hostGuards": [
-        "pine:function"
+        "pine:request"
       ],
       "screenerGuards": [
         "pine:function"
@@ -121,11 +121,13 @@
     {
       "file": "anchored-vwap-pinch-handoff-intervals-and-signals__2174489a80.pine",
       "host": false,
-      "screener": false,
+      "screener": true,
       "hostGuards": [
+        "pine:block",
         "pine:tuple"
       ],
       "screenerGuards": [
+        "pine:block",
         "pine:tuple"
       ]
     },
@@ -141,7 +143,7 @@
       "host": false,
       "screener": false,
       "hostGuards": [
-        "pine:no-output"
+        "pine:objects-only"
       ],
       "screenerGuards": [
         "pine:no-output"
@@ -208,11 +210,9 @@
     },
     {
       "file": "atr-trailing-stoploss-strategy__oayb1wVXkZ.pine",
-      "host": false,
+      "host": true,
       "screener": false,
-      "hostGuards": [
-        "pine:statement"
-      ],
+      "hostGuards": [],
       "screenerGuards": [
         "pine:declaration-strategy",
         "pine:function"
@@ -309,10 +309,10 @@
       "host": false,
       "screener": false,
       "hostGuards": [
-        "pine:library-denied"
+        "pine:module"
       ],
       "screenerGuards": [
-        "pine:library-denied"
+        "pine:module"
       ]
     },
     {
@@ -415,13 +415,10 @@
     },
     {
       "file": "camarilla__jw9faob08r.pine",
-      "host": false,
+      "host": true,
       "screener": true,
-      "hostGuards": [
-        "pine:window"
-      ],
+      "hostGuards": [],
       "screenerGuards": [
-        "pine:window",
         "pine:function"
       ]
     },
@@ -474,11 +471,9 @@
     },
     {
       "file": "chart-champions-part-1-npoc-levels-vwaps__wdeUFJ4ZD2.pine",
-      "host": false,
+      "host": true,
       "screener": false,
-      "hostGuards": [
-        "pine:function"
-      ],
+      "hostGuards": [],
       "screenerGuards": [
         "pine:builtin",
         "pine:function"
@@ -510,13 +505,11 @@
     },
     {
       "file": "correlation-matrix__dzN3DMCFJL.pine",
-      "host": false,
+      "host": true,
       "screener": false,
-      "hostGuards": [
-        "pine:no-output"
-      ],
+      "hostGuards": [],
       "screenerGuards": [
-        "pine:no-output"
+        "pine:objects-only"
       ]
     },
     {
@@ -652,12 +645,10 @@
       "host": false,
       "screener": false,
       "hostGuards": [
-        "pine:library-denied",
         "pine:module",
         "pine:tuple"
       ],
       "screenerGuards": [
-        "pine:library-denied",
         "pine:module",
         "pine:tuple"
       ]
@@ -901,9 +892,7 @@
       "file": "high-low-open-mid-ranges__5715509e0b.pine",
       "host": true,
       "screener": false,
-      "hostGuards": [
-        "pine:constant-only"
-      ],
+      "hostGuards": [],
       "screenerGuards": [
         "pine:constant-only"
       ]
@@ -972,11 +961,9 @@
     },
     {
       "file": "ict-killzone-index-version__28962c02dd.pine",
-      "host": false,
+      "host": true,
       "screener": false,
-      "hostGuards": [
-        "pine:no-output"
-      ],
+      "hostGuards": [],
       "screenerGuards": [
         "pine:no-output"
       ]
@@ -1199,13 +1186,11 @@
     {
       "file": "liquidity-engulfing-displacement-msf__58824c94f0.pine",
       "host": false,
-      "screener": false,
+      "screener": true,
       "hostGuards": [
-        "pine:builtin",
         "pine:request"
       ],
       "screenerGuards": [
-        "pine:builtin",
         "pine:request"
       ]
     },
@@ -1274,10 +1259,10 @@
       "host": false,
       "screener": false,
       "hostGuards": [
-        "pine:request"
+        "pine:tuple"
       ],
       "screenerGuards": [
-        "pine:request"
+        "pine:tuple"
       ]
     },
     {
@@ -1415,11 +1400,11 @@
       "host": false,
       "screener": false,
       "hostGuards": [
-        "pine:statement",
+        "pine:input-kind",
         "pine:hidden-only"
       ],
       "screenerGuards": [
-        "pine:statement",
+        "pine:input-kind",
         "pine:hidden-only"
       ]
     },
@@ -1758,11 +1743,11 @@
       "screener": false,
       "hostGuards": [
         "pine:module",
-        "pine:arity"
+        "pine:type"
       ],
       "screenerGuards": [
         "pine:module",
-        "pine:arity"
+        "pine:type"
       ]
     },
     {
@@ -1798,13 +1783,13 @@
     },
     {
       "file": "position-size-calculator__28sGm8JqI3.pine",
-      "host": false,
+      "host": true,
       "screener": false,
       "hostGuards": [
-        "pine:roundtrip"
+        "pine:constant-only"
       ],
       "screenerGuards": [
-        "pine:roundtrip"
+        "pine:constant-only"
       ]
     },
     {
@@ -1832,13 +1817,11 @@
     {
       "file": "previous-n-daysweeksmonths-high-low__78f5b05522.pine",
       "host": false,
-      "screener": false,
+      "screener": true,
       "hostGuards": [
         "pine:request"
       ],
-      "screenerGuards": [
-        "pine:request"
-      ]
+      "screenerGuards": []
     },
     {
       "file": "price-action-as-in-book-fibonacci-supportresistant-trendline__31c2c4b9a7.pine",
@@ -1998,12 +1981,10 @@
       "screener": false,
       "hostGuards": [
         "pine:module",
-        "pine:arity",
         "pine:type"
       ],
       "screenerGuards": [
         "pine:module",
-        "pine:arity",
         "pine:type"
       ]
     },
@@ -2014,7 +1995,6 @@
       "hostGuards": [],
       "screenerGuards": [
         "pine:declaration-strategy",
-        "pine:budget",
         "pine:strategy-call"
       ]
     },
@@ -2059,7 +2039,7 @@
       "host": false,
       "screener": false,
       "hostGuards": [
-        "pine:function"
+        "pine:hidden-only"
       ],
       "screenerGuards": [
         "pine:function"
@@ -2085,11 +2065,9 @@
     },
     {
       "file": "sessions__2677.pine",
-      "host": false,
+      "host": true,
       "screener": false,
-      "hostGuards": [
-        "pine:function"
-      ],
+      "hostGuards": [],
       "screenerGuards": [
         "pine:function"
       ]
@@ -2138,7 +2116,6 @@
       "host": false,
       "screener": true,
       "hostGuards": [
-        "pine:function",
         "pine:collection",
         "pine:reassign",
         "pine:builtin",
@@ -2261,11 +2238,11 @@
       "host": false,
       "screener": false,
       "hostGuards": [
-        "pine:library-denied",
+        "pine:module",
         "pine:block"
       ],
       "screenerGuards": [
-        "pine:library-denied",
+        "pine:module",
         "pine:block"
       ]
     },
@@ -2608,11 +2585,9 @@
     },
     {
       "file": "vdubus-pattern-gen-v2-restored-refined__66dc68412e.pine",
-      "host": false,
+      "host": true,
       "screener": false,
-      "hostGuards": [
-        "pine:objects-only"
-      ],
+      "hostGuards": [],
       "screenerGuards": [
         "pine:objects-only"
       ]
@@ -2861,7 +2836,7 @@
       "host": false,
       "screener": false,
       "hostGuards": [
-        "pine:function"
+        "pine:request"
       ],
       "screenerGuards": [
         "pine:function"

@@ -1,0 +1,18 @@
+//@version=6
+indicator("Hist Check 508", overlay=false, max_labels_count=100, max_lines_count=100)
+plot(0, "Z", display=display.none)
+plot(60, "T", display=display.none)
+if barstate.islast
+    int b = bar_index
+    for w = 1 to 4
+        line.new(b - 40, 60 - 3 * w, b - 34, 60 - 3 * w, color=color.black, width=w, style=line.style_arrow_right)
+        line.new(b - 32, 60 - 3 * w, b - 26, 60 - 3 * w, color=color.black, width=w, style=line.style_arrow_left)
+        line.new(b - 24, 60 - 3 * w, b - 18, 60 - 3 * w, color=color.black, width=w, style=line.style_arrow_both)
+        line.new(b - 14, 62 - 5 * w, b - 6, 58 - 5 * w, color=color.black, width=w, style=line.style_arrow_right)
+    line.new(b - 4, 58, b - 4, 48, color=color.black, width=2, style=line.style_arrow_right)
+    line.new(b - 2, 48, b - 1, 48, color=color.black, width=2, style=line.style_arrow_both)
+    string[] st = array.from(label.style_cross, label.style_xcross, label.style_flag, label.style_arrowup, label.style_arrowdown)
+    string[] sz = array.from(size.tiny, size.small, size.normal, size.large, size.huge)
+    for i = 0 to 4
+        for j = 0 to 4
+            label.new(b - 40 + 8 * j, 40 - 8 * i, i == 0 and j == 1 ? "t" : i == 3 and j == 1 ? "up" : i == 4 and j == 1 ? "dn" : "", style=st.get(i), size=sz.get(j), color=color.red, textcolor=color.black)

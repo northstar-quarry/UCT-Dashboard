@@ -1,9 +1,20 @@
 import os
+
+import pytest
 from unittest import mock
 from fastapi.testclient import TestClient
 from api.main import app
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _no_held_logos():
+    """The route holds hits and recent misses in memory (2026-12-25): every test starts and ends with none held."""
+    from api.services import ticker_logos as _tl
+    _tl._reset_serving_for_tests()
+    yield
+    _tl._reset_serving_for_tests()
 
 
 def test_logo_served_when_cached(tmp_path):

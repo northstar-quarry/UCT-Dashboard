@@ -1,0 +1,11 @@
+//@version=5
+indicator("Hist Check 556", overlay = false)
+int N = 20
+max_bars_back(close, N - 1)
+max_bars_back(time, N)
+plot(close[60], "A1")
+plot(time[60], "A2")
+plot(ta.sma(close, 60), "A3")
+k = bar_index % 15
+plot(close[k], "A4")
+plot(time[k], "A5")

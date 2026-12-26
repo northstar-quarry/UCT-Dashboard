@@ -233,13 +233,10 @@ describe('W34-I6b item 3 — ternary and logical arms (typed by T14; gated on Q-
   it('CONTROL v5: unmatched is na', () => {
     expect(run(B4A(5))).toEqual([5, 5, 7, 5, 5, 7, 7, 7])
   })
-  it('UNTYPABLE: a ternary with an untyped branch keeps the refusal, gate lifted', () => {
-    serveOpt = { w4t14ServeUnmatchedFalse: true }
-    try {
-      const r = refusalOf(`${head(6)}b = switch bar_index % 3\n    0 => close > 103 ? timeframe.isdaily : false\n${PROBE}`)
-      expect(r.guard).toBe('runtime:block-value')
-      expect(r.message).toMatch(V6_SENTENCE)
-    } finally { serveOpt = {} }
+  it('(engine 153) `timeframe.isdaily` is a bool by its name: the ternary holding it is one, and an unmatched bar is false', () => {
+    serveOpt = {}
+    const src = (x) => `${head(6)}b = switch bar_index % 3\n    0 => close > 103 ? ${x} : false\n${PROBE}`
+    expect(run(src('timeframe.isdaily'))).toEqual(run(src('true')))
   })
 })
 

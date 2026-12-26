@@ -48,6 +48,7 @@ import { createCrossTab } from './crossTab'
 import { createLiveOverlay } from './live'
 import { createLiveFeed } from './liveFeed'
 import { createDayKeep, KEEP_FILE } from '../../lib/minuteFrames/dayKeep'
+import { jitterMoment } from './jitterKeep'
 import { workerServesTf, PACK_TFS, FILE_TFS, FIRST_SEED_TFS, FIRST_SEED_D, IN_VIEW_TFS, EXT_TFS, extSlot, isExtSlot, isEthSlot, tfOfSlot } from './tfs'
 import { MINUTE_APPLIED_CHANNEL, appliedSignal } from '../../lib/minuteFrames/applied'
 import { OFFSET_MAX_MS } from '../../lib/serverClock'
@@ -77,7 +78,9 @@ export const MANIFEST_RECHECK_MIN_MS = 25 * 60_000
  * members opening the app at the bell then spread their downloads over ten minutes instead of starting together, and
  * the member's own first charting minutes keep the connection. Nothing else waits: reads keep serving the held
  * generation, the minute feed starts on a seed that serves (`_live`), and a manifest that names nothing new waits for
- * nothing. A page that reloads during the wait draws a new one (no state is kept: a wait is never owed).
+ * nothing. ⭐ (2026-12-26) THE MOMENT IS KEPT PER BUILD (jitterKeep.js): a page that reloads during the wait waits only for
+ * what is left of it, and once it has passed nothing of that build waits again. (It was drawn again on every page load,
+ * so a member who reloaded kept pushing the download back: rig c-d5t, PR #6536.) The next build draws a new one.
  * The worker entry (deviceStore.worker.js) passes it; a core made without `jitterMs` (the tests' fakes) waits nothing.
  * ⭐ ONE EXCEPTION, THE FIRST SEED OF A TIMEFRAME ON SCREEN (2026-12-04). A new browser held no device copy at all for up
  * to ten minutes (measured: zero files after 480 s on the charts page, every switch 'no-file'), the member's first
@@ -134,6 +137,14 @@ export const MANIFEST_RECHECK_MIN_MS = 25 * 60_000
 export const DOWNLOAD_JITTER_MS = 10 * 60_000
 /** The fourth exception's own short jitter (see above): its start is spread over this, not DOWNLOAD_JITTER_MS. */
 export const EXPIRED_D_JITTER_MS = 60_000
+/** ⭐ (2026-12-26) A FIRST SEED THAT FAILED IS ASKED ONCE MORE in the same ingest, this long after (the engine already asks
+ *  again within its own ingest after a stall or a short body: engine DOWNLOAD_RETRIES; this is for any other failure, a
+ *  5xx or a connection reset). Before, the slot was `tried` and fell to the jitter, and a reload that named it no longer
+ *  (a chart moved) left the timeframe on screen with no device copy for up to ten minutes. */
+export const FIRST_SEED_RETRY_MS = 5_000
+/** ⭐ (2026-12-26) The manifest's answer (and its body) within this long, or the ingest ends with an error: a hung manifest
+ *  request held the leader's ONE ingest, and with it every download, until a reload. */
+export const MANIFEST_TIMEOUT_MS = 30_000
 
 /**
  * ⭐ (2026-12-08, owner: "users have all of it ideally, but make sure they have the space and can handle it on their PCs")
@@ -296,7 +307,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   feedQuietMs = FEED_QUIET_MS, feedQuietMaxMs = FEED_QUIET_MAX_MS, quietClock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()),
   quietWait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   downloadQuietMs = 0, connection = () => (typeof navigator !== 'undefined' ? navigator.connection ?? null : null), stamp = opClock,
-  yieldTask = taskYield() } = {}) {
+  yieldTask = taskYield(), manifestTimeoutMs = MANIFEST_TIMEOUT_MS, firstSeedRetryMs = FIRST_SEED_RETRY_MS } = {}) {
   let engine = null
   let disk = null            // the engine's files (io.js), the leader's
   let ready = null
@@ -308,6 +319,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   let ingesting = null
   let jittering = false      // the ingest in flight is waiting out its download jitter (DOWNLOAD_JITTER_MS)
   let lastJitterMs = null    // the last wait drawn (diagnostics: `info`)
+  let jitterUntil = null     // ...and the moment it ends (wall ms; kept per build across page loads: jitterKeep.js)
+  let jitterKept = null      // ...and whether that moment came from an earlier page load
   let firstWant = new Set()  // the ingest in flight: the timeframes its asks named as on screen (the first seed)
   let wake = null            // ...and what ends its jitter wait early, for one named meanwhile
   let smallWake = null      // the expired D's short jitter, woken by a smaller first seed named (_yieldD)
@@ -596,6 +609,26 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     return !!d && !!w && d === manifest.build && w !== d
   }
 
+  /** A result of engine.ingestAll as the slot it is of ('x5' for the 5m ext pack). */
+  const _slotOf = (r) => (r?.ext === true ? extSlot(String(r.tf)) : String(r?.tf))
+
+  /** The manifest at `url` ({r, json}), its answer and its body within manifestTimeoutMs (MANIFEST_TIMEOUT_MS), else a throw
+   *  (the request aborted): the ingest then ends with an error, and the next ask (a page load, the re-check) asks again. */
+  async function _manifestOf(url) {
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null
+    let t = null
+    const late = new Promise((resolve, reject) => {
+      if (!(manifestTimeoutMs > 0)) return
+      t = setTimeout(() => { try { ctl?.abort() } catch { /* gone */ } reject(new Error(`manifest: no answer in ${manifestTimeoutMs} ms`)) }, manifestTimeoutMs)
+    })
+    late.catch(() => {})
+    try {
+      const r = await Promise.race([fetchFn(url, { credentials: 'same-origin', cache: 'no-cache', ...(ctl ? { signal: ctl.signal } : {}) }), late])
+      if (!r.ok) return { r, json: null }
+      return { r, json: await Promise.race([r.json(), late]) }
+    } finally { if (t != null) clearTimeout(t) }
+  }
+
   async function _kickIngest(manifestUrl, recheck = false, inView = null, ext = true, eth = false, expiredD = true) {
     if (!engine) return { status: 'unsupported' }
     const named = Array.isArray(inView) ? IN_VIEW_TFS.filter((tf) => inView.includes(tf)) : []
@@ -627,15 +660,28 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     if (useEth) ethManifest = true
     extOff = ext === false ? 'page' : saveData ? 'save-data' : null
     ingesting = (async () => {
-      const r = await fetchFn(manifestUrl, { credentials: 'same-origin', cache: 'no-cache' })
+      const { r, json: manifest } = await _manifestOf(manifestUrl)
       if (!r.ok) return [{ status: 'error', error: `manifest ${r.status}` }]
-      const manifest = await r.json()
       if (!manifest || manifest.v !== 1 || manifest.kind !== 'ffseed' || !manifest.build || !manifest.tfs) return [{ status: 'error', error: 'manifest shape' }]
       seedSeen = { at: now(), m: manifest }
       // ⭐ THE FIRST SEED (DOWNLOAD_JITTER_MS): each timeframe named as on screen of which NO generation is held, now,
-      // each tried once per ingest; the feed starts on the first one that serves, as after any ingest
+      // each tried once per ingest (one that FAILED once more: FIRST_SEED_RETRY_MS); the feed starts on the first one that
+      // serves, as after any ingest
       const first = []
       const tried = new Set()
+      const retried = new Set()   // the first seeds already asked once more after a failure (FIRST_SEED_RETRY_MS)
+      /** `slots` whose answer in `got` is a failure, and not asked again yet, are asked once more: true when one is. */
+      const retryFailed = async (slots, got) => {
+        let any = false
+        for (const slot of slots) {
+          if (retried.has(slot) || !got.some((r) => r?.status === 'error' && _slotOf(r) === slot)) continue
+          retried.add(slot)
+          tried.delete(slot)
+          any = true
+        }
+        if (any && firstSeedRetryMs > 0) await wait(firstSeedRetryMs)
+        return any
+      }
       let expiredDAt = null       // the expired D's start (EXPIRED_D_JITTER_MS), drawn once per ingest
       /** The slots to first-seed now, D's own rule aside (`held`: engine.info()). */
       const smallFirst = (held) => {
@@ -666,8 +712,10 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
           const only = smallFirst(held)
           if (only.length) {
             for (const slot of only) tried.add(slot)
-            first.push(...await engine.ingestAll(manifest, { base: manifestUrl, only, ext: useExt }))
+            const got = await engine.ingestAll(manifest, { base: manifestUrl, only, ext: useExt })
+            first.push(...got)
             _startFeedWhenQuiet()
+            await retryFailed(only, got)
             continue
           }
           // ⭐ D, LAST (tfs.FIRST_SEED_D): named on screen, NO generation of it held, nothing smaller due. Main pack only.
@@ -704,15 +752,18 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
           if (ctl?.signal.aborted && !out.some(isIt)) { tried.delete(slot); continue }
           first.push(...out)
           _startFeedWhenQuiet()
+          await retryFailed([slot], out)
         }
       }
       await seedFirst()
       // a download is due (some timeframe's build is not held): its start is jittered (DOWNLOAD_JITTER_MS)
       if (jitterMs > 0 && engine?.due(manifest, { ext: useExt }).length) {
-        let r = 0
-        try { r = Number(random()) } catch { r = 0 }
-        const ms = Math.floor(Math.min(1, Math.max(0, Number.isFinite(r) ? r : 0)) * jitterMs)
+        // ⭐ the moment is KEPT for this build across page loads (jitterKeep.js): a reload waits only for what is left
+        const m = await jitterMoment(disk, { build: manifest.build, nowMs: now(), spreadMs: jitterMs, random })
+        const ms = Math.max(0, m.at - now())
         lastJitterMs = ms
+        jitterUntil = m.at
+        jitterKept = m.kept
         jittering = true
         try {
           let over = false
@@ -780,7 +831,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     if (req?.op === 'ds') return engine ? _dsFacts() : { supported: false }
     if (!engine || !req) return null
     switch (req.op) {
-      case 'info': return { ...engine.info(), ...(pieces && pieces.stats().asked ? { pieces: pieces.stats() } : {}), lastIngest, live: feed?.status() ?? null, ingestState: engine.ingestState(), crossTab: xt.stats(), jitter: { waiting: jittering, lastMs: lastJitterMs }, space: _space() }
+      case 'info': return { ...engine.info(), ...(pieces && pieces.stats().asked ? { pieces: pieces.stats() } : {}), lastIngest, live: feed?.status() ?? null, ingestState: engine.ingestState(), crossTab: xt.stats(), jitter: { waiting: jittering, lastMs: lastJitterMs, until: jitterUntil, kept: jitterKept }, downloads: engine.downloads(), space: _space() }
       // M5b: the PC's free disk, where the page's host measured it (the desktop app), for this and the next ingests
       case 'ingest': if (req.disk) engine.setDisk(req.disk); _noteEth(req); return _kickIngest(req.manifestUrl, req.recheck === true, req.inView, req.ext !== false, req.eth === true, req.expiredD !== false)
       case 'live': _noteEth(req); return _live(req.visible, { atOpen: req.atOpen === true, openedAt: req.openedAt, sentAt: req.sentAt, keepToday: req.keepToday === true })

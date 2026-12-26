@@ -59,20 +59,25 @@ export function describeColumns(keys, meta, rows = []) {
   })
 }
 
-const autoWidth = c => (c.text ? (c.key === 'company' ? 160 : 132) : Math.max(76, Math.min(124, Math.round(c.label.length * 7.2) + 26)))
+export const SETUP = 'setup' // not a column the server has: the list's own words
+const NARROW = { rs_rank: 48, chg_pct_1d: 64, price: 72 } // what their longest value takes
+const autoWidth = c => NARROW[c.key] || (c.text ? (c.key === 'company' ? 160 : 132) : Math.max(76, Math.min(124, Math.round(c.label.length * 7.2) + 26)))
 export const clampWidth = w => Math.round(Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, w)))
 
 /** { cols, min }: grid-template-columns for every row, and the width under which the table scrolls sideways.
- *  A column without a width of its own grows with the text size and shares the room that is left. */
-export function tableLayout(columns, widths = null, { logos = false, spark = false, place = false } = {}) {
+ *  A column without a width of its own grows with the text size and shares the room that is left. `setup`: the setup's words stand after the symbol, as in a list, with twice the share. */
+export function tableLayout(columns, widths = null, { logos = false, spark = false, place = false, setup = false } = {}) {
   const sym = 78 + (logos ? 26 : 0) + (place ? 26 : 0)
   const scaled = px => `calc(${px}px * var(--scr-size, 1))`
   let grows = sym, fixed = spark ? 64 : 0
-  const cols = [scaled(sym), ...(spark ? ['64px'] : [])]
-  for (const c of columns) {
-    const own = Number(widths?.[c.key])
-    if (own) { fixed += clampWidth(own); cols.push(`${clampWidth(own)}px`) } else { const w = autoWidth(c); grows += w; cols.push(`minmax(${scaled(w)}, 1fr)`) }
+  const cols = [scaled(sym)]
+  const put = (key, auto, share) => {
+    const own = Number(widths?.[key])
+    if (own) { fixed += clampWidth(own); cols.push(`${clampWidth(own)}px`) } else { grows += auto; cols.push(`minmax(${scaled(auto)}, ${share}fr)`) }
   }
+  if (setup) put(SETUP, 86, 2)
+  if (spark) cols.push('64px')
+  for (const c of columns) put(c.key, autoWidth(c), 1)
   return { cols: cols.join(' '), min: `calc(${grows}px * var(--scr-size, 1) + ${fixed}px)` }
 }
 

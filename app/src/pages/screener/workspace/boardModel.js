@@ -248,6 +248,9 @@ export function addWidget(state, type, seed, types, extra = null, chosen = null)
 }
 // Closing a widget moves nothing else: its space is left empty (Charts' rule, an owner decision).
 export const removeWidget = (state, id) => onCurrent(state, board => (board.widgets.some(w => w.id === id) ? edited(board, board.widgets.filter(w => w.id !== id)) : board))
+/** The tab of a widget that is in front: the widget itself, or one of its tabs. */
+export const inFront = w => w.wtabs?.[(w.activeWtab || 0) - 1] || w
+
 // A widget put in another's tabs, as the last one and in front. Tabs of its own come along, in their order.
 export function tabInto(state, id, into, seed) {
   return onCurrent(state, board => {

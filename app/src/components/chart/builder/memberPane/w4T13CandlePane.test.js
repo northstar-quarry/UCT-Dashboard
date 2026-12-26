@@ -103,10 +103,8 @@ describe('W4-T13 - the document', () => {
       return d.definition.meta.disclosures.map((n) => n.note).join(' | ')
     }
     const full = 'open, high, low, close, "C", color.green, color.green, bordercolor = color.green'
-    // a colour the call did not write: TradingView's default is NOT CAPTURED (W4-P1)
-    expect(why('plotcandle(open, high, low, close, "C", color = color.green)'))
-      .toMatch(/`C` is not drawn: it does not write `wickcolor =`.*not captured/)
-    expect(why(`plotcandle(${full}, show_last = 5)`)).toMatch(/show_last/)
+    // (engine 152) `show_last = 5` is drawn (below); one that is not a number is not
+    expect(why(`plotcandle(${full}, show_last = bar_index)`)).toMatch(/`C` is not drawn: its `show_last` is not a number/)
     // an unread force_overlay is still withheld by name
     expect(why(`plotcandle(${full}, force_overlay = close > open)`)).toMatch(/force_overlay/)
     // ⭐ (2026-12-11) a v4 candle is captured (`vw-candle-v4-colours`), its defaults included: one that leaves a colour
@@ -116,6 +114,14 @@ describe('W4-T13 - the document', () => {
     const row = v4.definition.plots.find((p) => p.style === 'candles')
     expect(row, JSON.stringify(v4.definition.plots.map((p) => p.style))).toBeTruthy()
     expect(Object.keys(row.ohlcColors).sort()).toEqual(['body', 'border', 'wick'])
+  })
+
+  it('⭐ (engine 152) a v5 / v6 candle that leaves a colour to its default is drawn in it, and `show_last` limits the bars drawn', () => {
+    const d = door(`${H}plotcandle(open, high, low, close, "C", color = color.green, show_last = 5)\nplot(mn, "mn")\n`, 'u_t13_d6')
+    expect(d.ok, JSON.stringify(d.runtimeDeclined)).toBe(true)
+    const row = d.definition.plots.find((p) => p.style === 'candles')
+    expect(Object.keys(row.ohlcColors).sort()).toEqual(['body', 'border', 'wick'])
+    expect(row.showLast).toBe(5)
   })
 
   it('⭐ (2026-12-17) force_overlay from a script that is NOT an overlay: the candle is drawn on the PRICE CHART, its columns with it', () => {

@@ -13,6 +13,8 @@ must turn it RED, because that is exactly the bug being closed.
 from __future__ import annotations
 
 import json
+import threading
+import time
 
 import pytest
 
@@ -207,6 +209,70 @@ def test_the_health_payload_carries_the_record_beside_the_window():
     Both, never one instead of the other."""
     snap = observe._live_stall_record()
     assert "lifetime_max_ms" in snap and "recent" in snap
+
+
+# ── a stall is written and paged off the loop (2026-12-25) ───────────────────
+
+def _threads_of_note(monkeypatch, readings):
+    """[(ms, thread name, now, uptime)] of every `note` a LoopWatch made for `readings`, in order."""
+    from api.services.discord_render import loopwatch
+    seen, real = [], stall_record.note
+
+    def spy_note(ms, **kw):
+        seen.append((ms, threading.current_thread().name, kw["now"], kw["uptime_s"], kw["commit"]))
+        return real(ms, **kw)
+
+    monkeypatch.setattr(stall_record, "note", spy_note)
+    w = loopwatch.LoopWatch()
+    w.started_at = time.time() - 5000.0
+    for ms in readings:
+        w.record(ms)
+    loopwatch._NOTES.submit(lambda: None).result(timeout=10)       # everything handed over before this is done
+    return seen
+
+
+def test_a_stall_is_noted_on_its_own_thread_and_a_small_reading_inline(spy, monkeypatch):
+    """The page commits to SQLite on the volume. Inline, it held the loop 541 ms after the stall it reported."""
+    here = threading.current_thread().name
+    limit = observe.LOOP_STALL_ALERT_MS
+    seen = {ms: who for ms, who, *_ in _threads_of_note(monkeypatch, [3.0, limit - 1.0, limit, 4000.0])}
+    assert seen[3.0] == here and seen[limit - 1.0] == here, "a reading that writes nothing needs no thread"
+    assert seen[limit].startswith("loop-stall-note") and seen[4000.0].startswith("loop-stall-note")
+
+
+def test_a_page_that_blocks_does_not_block_the_loop(monkeypatch):
+    """The behaviour itself: the record call returns while the page is still waiting for its disk."""
+    import api.services.chart_health_alerts as cha
+    from api.services.discord_render import loopwatch
+    entered, release = threading.Event(), threading.Event()
+
+    def stuck(*a, **k):
+        entered.set()
+        assert release.wait(10)
+        return True
+
+    monkeypatch.setattr(cha, "emit", stuck)
+    w = loopwatch.LoopWatch()
+    try:
+        w.record(9000.0)                                            # would never return if the page ran here
+        assert entered.wait(10), "the stall was never paged"
+        assert not release.is_set() and w.samples == [9000.0]
+    finally:
+        release.set()
+    loopwatch._NOTES.submit(lambda: None).result(timeout=10)
+    assert json.loads(stall_record.record_path().read_text(encoding="utf-8"))["paged"] is True
+
+
+def test_stalls_seconds_apart_keep_their_order_their_time_and_one_page(spy, monkeypatch):
+    before = time.time()
+    seen = _threads_of_note(monkeypatch, [4000.0, 5000.0, 6000.0])
+    after = time.time()
+    assert [s[0] for s in seen] == [4000.0, 5000.0, 6000.0]
+    assert all(before <= s[2] <= after for s in seen) and [s[2] for s in seen] == sorted(s[2] for s in seen)
+    assert all(4999.0 <= s[3] <= 5100.0 for s in seen), "the pod's age when the stall was seen"
+    assert len(spy.calls) == 1, "the second and third stall must see the first one's cooldown"
+    rows = [json.loads(x) for x in stall_record.record_path().read_text(encoding="utf-8").splitlines()]
+    assert [r["ms"] for r in rows] == [4000.0, 5000.0, 6000.0] and [r["paged"] for r in rows] == [True, False, False]
 
 
 # ── owner ruling 2026-11-27: only a stall that breaks something emails ───────

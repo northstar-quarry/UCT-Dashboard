@@ -1,0 +1,13 @@
+//@version=4
+study("Hist Check 474", overlay = false)
+up = close > open
+g = bar_index % 40
+in1 = g < 10
+in2 = g >= 10 and g < 20
+in3 = g >= 20 and g < 30
+in4 = g >= 30
+col = up ? color.green : color.red
+plotcandle(in1 ? open : na, high, low, in1 ? close : na, "A none")
+plotcandle(in2 ? open : na, high, low, in2 ? close : na, "B colour", color = col)
+plotcandle(in3 ? open : na, high, low, in3 ? close : na, "C wick", color = col, wickcolor = color.purple)
+plotbar(in4 ? open : na, high, low, in4 ? close : na, "D bar")

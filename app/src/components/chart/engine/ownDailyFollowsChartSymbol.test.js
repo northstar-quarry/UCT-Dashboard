@@ -275,7 +275,8 @@ describe('DERIVATION: every `request.security` site of the document reads an ent
     expect(built.ok, JSON.stringify(built.refusal)).toBe(true)
     const requests = built.ir.requests || []
     // its three `request.security` sites (lines 89, 187, 188) and the seed's read: none may be dropped
-    expect(requests.length, 'Fred RS\'s request sites').toBeGreaterThanOrEqual(3)
+    // (on a daily chart lines 89 and 188 ask for one thing, the index's daily close: engine 152 reads it once)
+    expect(requests.length, 'Fred RS\'s request sites').toBeGreaterThanOrEqual(tf === 'D' ? 2 : 3)
     return runtimeRequestSupply(requests, rows, ctxOf(tf, map))
   }
   // ⭐ The supply refuses at its FIRST unknown read, so here SP:SPX is held from the chart's first regular bar (no depth

@@ -14,8 +14,8 @@
    "id": "E3-O2",
    "mutant": "the shift applied to the VALUES instead of the drawing (a setting's offset folded into the tree)",
    "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "      const ast = shift > 0 && !displaceSetting ? { type: 'offset', value: shift, args: [base] } : base",
-   "to": "      const ast = shift > 0 ? { type: 'offset', value: shift, args: [base] } : base",
+   "from": "const inTree = shift > 0 && !displaceSetting && !(",
+   "to": "const inTree = shift > 0 && !(",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/plotOffsetSetting.test.js",
    "expectRed": "the SERIES is never shifted"
   },

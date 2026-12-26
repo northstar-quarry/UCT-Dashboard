@@ -81,6 +81,8 @@ const refusal = (src, v = 6, extra = {}) => {
 // every table entry the lane serves, with the Pine v6 spelling the reference uses
 const FNS = ['ta.sma', 'ta.wma', 'ta.stdev', 'math.sum', 'ta.dev', 'ta.median', 'ta.highest', 'ta.lowest',
   'ta.highestbars', 'ta.lowestbars']
+/** One window whose length moves; but `ta.dev` (engine 152) is worked out by a program of its own, and holds none. */
+const oneMovingWindow = (f, program) => (f === 'ta.dev' ? program.windows.length === 0 : program.windows.length === 1 && program.windows[0].dynamic === true)
 
 describe('⭐⭐ the qualifier is read from the reference, not typed', () => {
   it('every served window says `series int`; `ta.ema` and `ta.rsi` say `simple int`', () => {
@@ -106,8 +108,7 @@ describe('⭐⭐ a per-bar length equals the fixed-length kernel at that bar\'s 
   for (const f of FNS) {
     it(`⭐ ${f}(x, bar_index % 7 + 1) over a runtime series`, () => {
       const { outs, program } = run(`${X}plot(${f}(x, ${LEN}))\n`)
-      expect(program.windows.length).toBe(1)
-      expect(program.windows[0].dynamic).toBe(true)
+      expect(oneMovingWindow(f, program)).toBe(true)
       same(outs[0], reference(f, 'close', lenAt), f)
     })
   }
@@ -168,7 +169,7 @@ describe('v5: served where the v5 reference declares `series int`', () => {
   for (const f of FNS) {
     it(`v5 ${f}(x, bar_index % 7 + 1) equals the fixed-length kernel at each bar`, () => {
       const { outs, program } = run(`${X}plot(${f}(x, ${LEN}))\n`, 5)
-      expect(program.windows[0].dynamic).toBe(true)
+      expect(oneMovingWindow(f, program)).toBe(true)
       same(outs[0], reference(f, 'close', lenAt), `v5 ${f}`)
     })
   }
@@ -285,8 +286,7 @@ describe('⭐⭐ W34-I6c v4: served where the v4 reference declares `series[inte
     const f4 = V4_FNS[f]
     it(`⭐ v4 ${f4}(x, bar_index % 7 + 1) equals the v4 fixed-length kernel at each bar`, () => {
       const { outs, program } = run(`${X}plot(${f4}(x, ${LEN}))\n`, 4)
-      expect(program.windows.length).toBe(1)
-      expect(program.windows[0].dynamic).toBe(true)
+      expect(oneMovingWindow(f, program)).toBe(true)
       same(outs[0], reference(f4, 'close', lenAt, 4), `v4 ${f4}`)
     })
   }

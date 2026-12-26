@@ -64,33 +64,36 @@ describe('barstate.isnew: the captures fix history and leave the newest bar open
     expect(new Set(rows.map((r) => r.symbol + r.tf + r.chartSession)).size).toBe(1)
   })
 
-  // ⭐⭐ RULING-ISNEW-CLOSED (2026-12-11): the history half is witnessed, so it is served; the
-  // newest bar is the half this describe block shows undetermined, so it stays BLANK.
-  it('so the pane, the screen and the runtime lane serve history as the capture reads it and blank the newest bar', () => {
-    const d = load('barstate-full-spy-1d-closed-2026-09-10.json')
-    const col = 1 + d.columns.indexOf('N25_isnew')
-    const tail = d.payload.tail
-    const bars = tail.map((r) => ({ t: r[0], o: 1, h: 2, l: 0.5, c: 1.5, v: 1 }))
-    const want = tail.map((r, i) => (i < tail.length - 1 ? r[col] : null))
-    const asCol = (xs) => Array.from(xs, (x) => (Number.isNaN(x) ? null : x))
-    const src = `${V5}plot(barstate.isnew ? 1 : 0)\nplot(close)\n`
-    for (const t of [pane(src), screen(src)]) {
-      expect(refusalText(t), 'isnew refused').toBe('')
-      expect(asCol(interpret(t.outputs[0].ast, bars, {}, undefined, undefined, CLOSED)), 'translator lane').toEqual(want)
-    }
-    const out = computeRuntimeColumns(runtimeDoc(src, { a: 0, b: 1 }), bars, CLOSED)
-    expect(asCol(out.a), 'runtime lane').toEqual(want)
-    // non-vacuity: the capture's history really is 1 and its newest bar is the 0 we withhold
-    expect(want.slice(0, -1)).toEqual([1, 1, 1, 1])
-    expect(tail[tail.length - 1][col]).toBe(0)
+  // ⭐⭐ ENGINE 153: what the two say of the newest bar is ONE fact, so ours are one too. ⚰️ RULING-ISNEW-CLOSED (2026-12-11) served
+  // history and left the newest bar blank, and a script that reads the name lost its whole newest bar.
+  it('every reading of a newest bar has `isnew` equal to `ishistory`, on every period, both ways round', () => {
+    const rows = [...load('barstate-daily-timeline.json').rows.map((r) => r.vendor), ...load('barstate-evening-2026-12-23.json').rows.map((r) => r.newestBar)]
+    expect(rows.length).toBeGreaterThan(20)
+    for (const r of rows) expect(r.isnew).toBe(r.ishistory)
+    expect(new Set(rows.map((r) => r.isnew))).toEqual(new Set([0, 1]))
   })
 
-  it('vendor barstate mode serves the same column: history 1, the newest bar blank at every instant', () => {
+  it('so the pane, the screen and the runtime lane answer it with the chart\'s own `ishistory`, the newest bar\'s too', () => {
+    const d = load('barstate-full-spy-1d-closed-2026-09-10.json')
+    const bars = d.payload.tail.map((r) => ({ t: r[0], o: 1, h: 2, l: 0.5, c: 1.5, v: 1 }))
+    const src = `${V5}plot(barstate.isnew ? 1 : 0)\nplot(close)\n`
+    for (const [ctx, want] of [[CLOSED, [1, 1, 1, 1, 1]], [{ ...CLOSED, newestBarIsForming: true }, [1, 1, 1, 1, 0]]]) {
+      for (const t of [pane(src), screen(src)]) {
+        expect(refusalText(t), 'isnew refused').toBe('')
+        expect(Array.from(interpret(t.outputs[0].ast, bars, {}, undefined, undefined, ctx)), 'translator lane').toEqual(want)
+      }
+      const out = computeRuntimeColumns(runtimeDoc(src, { a: 0, b: 1 }), bars, ctx)
+      expect(Array.from(out.a), 'runtime lane').toEqual(want)
+      expect(Array.from(out.b), 'and the newest bar of everything else').toEqual([1.5, 1.5, 1.5, 1.5, 1.5])
+    }
+  })
+
+  it('vendor barstate mode serves the same: what that instant says of `ishistory`', () => {
     const bars = Array.from({ length: 4 }, (_, i) => ({ t: 1788442200 + i * 86400, o: 1, h: 2, l: 0, c: 1, v: 1 }))
     for (const historical of [false, true]) {
       for (const confirmed of [false, true]) {
         const c = computeClock(bars, 'D', false, { mode: BARSTATE_MODE_VENDOR, confirmed, historical })
-        expect(Array.from(c.isnew, (x) => (Number.isNaN(x) ? null : x)), `${historical}/${confirmed}`).toEqual([1, 1, 1, null])
+        expect(Array.from(c.isnew), `${historical}/${confirmed}`).toEqual([1, 1, 1, historical ? 1 : 0])
       }
     }
   })

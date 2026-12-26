@@ -65,6 +65,7 @@ import { UCT_DEFAULT_OFFERED } from './layoutDockPins'
 import { WORKSPACE_DOC_URL } from './VersionHistory'
 import { BOARD_APPLY_URL } from './boardDocument'
 import { __setWorkspaceDocStampForTests } from '../../lib/workspaceDoc'
+import { setBoardCommittedHandler, setBoardSeedHandlers } from '../../lib/workspaceConflict'
 import { publishPrefsUser, __resetPrefsSessionForTests } from '../../lib/prefsSession'
 import { WATCHLIST_DEFAULTS } from '../watchlist/watchlistSettings'
 import { themeTrackerDefaultsForTheme } from '../theme-tracker/themeTrackerSettings'
@@ -218,8 +219,39 @@ describe('ARMED: a board change is ONE compare-and-set document write', () => {
     })
     expect(boardWrites()).toEqual([])                         // not one per-key write
     expect(refreshPreferences).toHaveBeenCalledTimes(1)
+    // (review-6522 R3-3) the applied board is already on screen and is NOT re-seeded from this re-read: no `reseed`, so
+    // the board's held keys keep the applied base (noteBoardCommitted) rather than whatever the re-read finds
+    expect(refreshPreferences.mock.calls[0][0]?.reseed).toBeFalsy()
     expect(screen.getByTestId('body-scanner')).toBeInTheDocument()
     expect(localStorage.getItem('uct.watchlist.cols')).toBeNull()
+  })
+
+  test('(review-6508 #1) an APPLIED change is noted as this window\'s base at the version the apply answered', async () => {
+    const noted = []
+    setBoardCommittedHandler((patch, version) => noted.push({ patch, version }))
+    try {
+      __setWorkspaceDocStampForTests('document; v=3')
+      global.fetch = armedServer()
+      refreshPreferences.mockResolvedValue(null)                 // the follow-up re-read never lands: the note must not depend on it
+      renderWS('?openLayout=7')
+      await flush()
+      expect(applyPosts()).toHaveLength(1)
+      const sent = JSON.parse(applyPosts()[0][1].body).prefs
+      expect(noted).toEqual([{ patch: sent, version: 4 }])
+    } finally { setBoardCommittedHandler(null) }
+  })
+
+  test('⛔ CONTROL: a refused (409) change is not noted', async () => {
+    const noted = []
+    setBoardCommittedHandler((patch, version) => noted.push({ patch, version }))
+    try {
+      __setWorkspaceDocStampForTests('document; v=3')
+      global.fetch = armedServer({ apply: () => res(409, { detail: { error: 'version_conflict', base_version: 3, head_version: 4 } }) })
+      refreshPreferences.mockResolvedValue({ charts_workspace_layout: CHART_BOARD })
+      renderWS('?openLayout=7')
+      await flush()
+      expect(noted).toEqual([])
+    } finally { setBoardCommittedHandler(null) }
   })
 
   test('a personal template carries its columns INTO the document, and they reach localStorage after the commit', async () => {
@@ -237,13 +269,21 @@ describe('ARMED: a board change is ONE compare-and-set document write', () => {
   test('409 (stale base): nothing retried, no per-key fallback — the board goes back to what the server holds and the member is told', async () => {
     __setWorkspaceDocStampForTests('document; v=3')
     global.fetch = armedServer({ apply: () => res(409, { detail: { error: 'version_conflict', base_version: 3, head_version: 4 } }) })
-    refreshPreferences.mockResolvedValue({ charts_workspace_layout: CHART_BOARD })
+    refreshPreferences.mockResolvedValue({ charts_workspace_layout: CHART_BOARD, charts_workspace_groups: JSON.stringify({ A: 'NVDA' }) })
     localStorage.setItem('uct.watchlist.cols', JSON.stringify(COLS))
+    const seeded = []
+    setBoardSeedHandlers({ seeded: (h, v) => seeded.push(v), released: () => {} })
     renderWS('?openLayout=7')
+    const atMount = seeded.length
     await flush()
+    setBoardSeedHandlers(null)
     expect(applyPosts()).toHaveLength(1)
     expect(boardWrites()).toEqual([])
     expect(refreshPreferences).toHaveBeenCalledTimes(1)
+    // (review-6531 F1) the board says what it redrew from this re-read: the layout and its pointer, NEVER the linked
+    // symbols (a refused apply does not redraw them), so the groups keep the base the screen was built from
+    const drawn = Object.assign({}, ...seeded.slice(atMount))
+    expect(drawn).toEqual({ charts_workspace_layout: CHART_BOARD, charts_active_template: undefined })
     expect(screen.getByTestId('body-chart')).toBeInTheDocument()
     expect(screen.queryByTestId('body-scanner')).toBeNull()
     expect(JSON.parse(localStorage.getItem('uct.watchlist.cols'))).toEqual(COLS)

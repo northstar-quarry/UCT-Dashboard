@@ -13,8 +13,8 @@ import { useBoardScope } from '../lib/boardScope'
 import { narrowBook, optionToRow } from '../lib/openBook'
 
 export default function useOpenBook(settings) {
-  const { positions: held, isLoading, error, refresh: refreshPositions } = useJ2Positions()
-  const { strategies: written, isLoading: optionsLoading, refresh: refreshOptions } = useJ2OptionStrategies({ status: 'open' })
+  const { positions: held, isLoading, error, failed, refresh: refreshPositions } = useJ2Positions()
+  const { strategies: written, isLoading: optionsLoading, error: optionsError, failed: optionsFailed, refresh: refreshOptions } = useJ2OptionStrategies({ status: 'open' })
   const { account } = useJ2SelectedAccount()
   // On a board: its side, setup and symbol. Positions carry no mistake or feeling, and "now" has no date range.
   const scope = useBoardScope()?.scope || null
@@ -69,6 +69,6 @@ export default function useOpenBook(settings) {
   // `held` / `heldOptions`: the whole book whatever the bar says. The account's value is cash plus ALL of it.
   return {
     held, heldOptions: written, positions, optionStrategies, optionRows, optionMarks, prices, isStreaming, preferBrokerMarks, priceMap, noPrices, aggregates, accountSize,
-    isLoading, optionsLoading, error, refreshPositions, refreshOptions,
+    isLoading, optionsLoading, error, failed, optionsError, optionsFailed, refreshPositions, refreshOptions,
   }
 }

@@ -331,7 +331,7 @@ describe('⭐⭐ engine 50 — controls: nothing here reads an undeclared variab
     // engine 55: the screen door names the block local's history read (`x[1]` of the INNER `x`, a
     // previous-RUN read) before `pine:state` is reached; it refused before and refuses now
     // (`lenientBlockLocalHistory.test.js`)
-    blockInnerDecl: [() => ['x = if close > open', '    x = close', '    x[1]', 'else', '    0.0', 'plot(x)'], ['pine:block', 'pine:state', 'OK', 'pine:state']],
+    blockInnerDecl: [() => ['x = if close > open', '    x = close', '    x[1]', 'else', '    0.0', 'plot(x)'], ['pine:block', 'OK', 'OK', 'OK']],   // (engine 156: `x[1]` is the block's own `x`, close[1], on every bar)
     blockVar: [() => ['var x = if close > open', '    nz(x[1]) + 1', 'else', '    0.0', 'plot(x)'], ['pine:block', 'pine:block', 'OK', 'pine:block']],
     blockMutable: [() => ['x = 0.0', 'x := if close > open', '    nz(x[1]) + 1', 'else', '    0.0', 'plot(x)'], ['OK', 'OK', 'OK', 'OK']],
     blockString: [() => ['x = if close > open', '    str.length("x[1]") * 1.0', 'else', '    0.0', 'plot(x)'], ['OK', 'OK', 'OK', 'OK']],

@@ -33,8 +33,9 @@ const INNER_GAP_PX = 6
  * x[114..158] y[88..132]; the coach mark sits at y[162..] out to x 234; the edge tab (hidden
  * state only) owns x[0..44] y[92..136]. The band BELOW the Actions button in its own column —
  * y[38..82], x[114..158] — is the one rest-state rectangle no hub element claims, and it is the
- * band the app already reserves for a FAB: the voice orb and the old Feedback FAB both sat there,
- * and both are unmounted while the hub is up (`Layout.jsx`'s gate reads `hubWouldRender`).
+ * band the app already reserves for a FAB: the voice orb sits there (as the old Feedback FAB did
+ * until it was deleted, Release 2 of Help, 2026-12-23), and it is unmounted while the hub is up
+ * (`Layout.jsx`'s gate reads `hubWouldRender`).
  *
  * ⛔ IT MIRRORS WITH THE HUB, on the pad's edge — NOT on the far one. The deferred row remembers
  * the old FAB as bottom-LEFT and "never actually collided", and putting it back there would be
@@ -237,8 +238,12 @@ export default function HubActionsButton({
       </button>
 
       {/* ⛔ D-25 — FEEDBACK IS ONE TAP AGAIN. The gate decision moved it behind the two-finger
-          Peek, which made it a gesture plus two taps; and with the hub up, `Layout.jsx` stops
-          mounting `<FeedbackWidget/>`, so that WAS the only feedback path a mobile member had.
+          Peek, which made it a gesture plus two taps; and with the hub up, `Layout.jsx` stopped
+          mounting the old corner Help button (`<FeedbackWidget/>`, deleted in Release 2 of Help,
+          2026-12-23), so that WAS the only feedback path a mobile member had.
+          ⭐ BOTH DOORS ARE NAMED "Report a problem" (Release 2): they open the report panel on
+          "Report a problem" (`HubRoot` wires `openReport({ kind: 'problem' })`), and a door is
+          named for what it opens, the same words the rail's Help menu and the More sheet use.
           The row offered "reverse the decision, or promote Feedback to an inner-ring action" —
           the ring is not available: measured against the registry, six of ten modes already sit
           at `INNER_MAX` (scan, chart, journal, catalysts, notebook, home all have 4), so
@@ -258,7 +263,7 @@ export default function HubActionsButton({
             minWidth: MIN_TAP_PX,
             minHeight: MIN_TAP_PX,
           }}
-          aria-label="Send feedback"
+          aria-label="Report a problem"
           onClick={() => {
             // The same cue the sheet's own rows fire for a non-escalating pick — now through
             // `escalateCue` with no action, which IS the non-escalating branch. ⭐ That keeps the
@@ -304,7 +309,7 @@ export default function HubActionsButton({
           <li role="listitem" className={styles.actionListItem}>
             <button type="button" className={styles.actionListButton} onClick={handleFeedback}>
               <UIcon name="chat" size={18} />
-              <span>Feedback</span>
+              <span>Report a problem</span>
             </button>
           </li>
           {onHide ? (

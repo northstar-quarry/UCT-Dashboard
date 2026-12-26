@@ -196,8 +196,28 @@ describe('small spellings', () => {
     expect(same(got[2], at.map((k) => sums[k]), 1e-6)).toEqual([])
     expect(same(got[3], at.map((k) => list[k].l * Math.PI))).toEqual([])
   })
-  it('refused by name: another symbol’s bars counted by `syminfo.ticker`', () => {
-    expect(why(`${RUN}plot(n)\ng() => syminfo.ticker == "SPY" ? close : open\nplot(request.security("SPY", "D", g()))`)).toMatch(/request|syminfo/)
+  it.each(['', RUN])('a timeframe in a record that the bars choose between two is the one chosen, as each written out (`hist-check-596`) %#', (run) => {
+    const at = (tf) => `request.security(syminfo.tickerid, ${tf}, close)`
+    const TWO = `w = ${at('"W"')}\nm = ${at('"M"')}\n`
+    const REC = `${run}type conf\n    string tf = "W"\n    float top\n`
+    const by = run ? ' + 0 * n' : ''
+    const alike = (body, want) => {
+      const [a, b] = go(`${REC}${body}${TWO}plot(${at('r.tf')}${by})\nplot((${want})${by})`, { v: 6 })
+      expect(new Set(a).size).toBeGreaterThan(20)
+      expect(same(a, b)).toEqual([])
+    }
+    alike('r = conf.new(close > open ? "W" : "M", 0.0)\n', 'close > open ? w : m')
+    alike('conf r = conf.new("W", 0.0)\nif close > open\n    r := conf.new("M", 0.0)\n', 'close > open ? m : w')
+    alike('var conf r = conf.new("W", 0.0)\nif close > open\n    r := conf.new("M", 0.0)\nif close < open * 0.99\n    r := conf.new("W", 0.0)\n'
+      + 'var t = "W"\nif close > open\n    t := "M"\nif close < open * 0.99\n    t := "W"\n', 't == "M" ? m : w')
+    // (v5 fixes what a request reads before the first bar)
+    expect(why(`${REC}r = conf.new(close > open ? "W" : "M", 0.0)\nplot(${at('r.tf')}${by})`)).toMatch(/pine:request|runtime:request/)
+  })
+  it('in a request `syminfo.ticker` is the symbol asked for, and the chart\'s own beside it (`hist-check-606`)', () => {
+    const G = 'g() => syminfo.ticker == "SPY" ? close : open\n'
+    const [a, b, c, d] = go(`${RUN}${G}plot(request.security("SPY", "D", g()) + 0 * n)\nplot(request.security("SPY", "D", close) + 0 * n)\nplot(g() + 0 * n)\nplot(open + 0 * n)`)
+    expect(a.some((v) => !Number.isNaN(v))).toBe(true)
+    expect([same(a, b), same(c, d)]).toEqual([[], []])
   })
   it('a label size taken from a v4 input, and `show_last` from an input', () => {
     const p = paste(src(`${RUN}s = input(size.normal, options = [size.large, size.normal])\nk = input(50)\nif barstate.islast\n    label.new(bar_index, high, "x", size = s)\nplot(n, show_last = k)`, 4), { bars: ALL })

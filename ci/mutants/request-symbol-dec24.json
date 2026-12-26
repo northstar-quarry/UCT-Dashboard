@@ -1,0 +1,69 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Engine 154: the symbol of a request, settled by a setting or a helper: one mutant a rule.",
+  "mutants": [
+    {
+      "id": "SY-1",
+      "mutant": "the arm a setting picks is not followed for a symbol",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "    if (node.type === 'ternary') {\n      const taken = this.settledBranchOf(node)\n      return taken ? fn(taken) : null\n    }\n    if (node.type === 'call') return this.throughSettledCall(node, fn)",
+      "to": "    if (node.type === 'call') return this.throughSettledCall(node, fn)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSymbolSettled.test.js",
+      "expectRed": "a setting"
+    },
+    {
+      "id": "SY-2",
+      "mutant": "the ticker a helper hands back is not read",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "    if (node.type === 'call') return this.throughSettledCall(node, fn)\n    const bound = node.type === 'name' && this.frames",
+      "to": "    const bound = node.type === 'name' && this.frames",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSymbolSettled.test.js",
+      "expectRed": "a helper that reads the setting"
+    },
+    {
+      "id": "SY-3",
+      "mutant": "what a helper was handed is not read",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "return bound && bound.kind === 'param' ? this.throughBinding(bound, (b) => fn(b.node)) : null",
+      "to": "return null",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSymbolSettled.test.js",
+      "expectRed": "a helper handed the symbol and the choice"
+    },
+    {
+      "id": "SY-4",
+      "mutant": "another symbol's Heikin-Ashi candles are the chart's",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "if (!of || this.ownSymbolNameOf(of) !== null) return of &&",
+      "to": "if (true) return of &&",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSymbolSettled.test.js",
+      "expectRed": "another symbol, its Heikin-Ashi candles"
+    },
+    {
+      "id": "SY-5",
+      "mutant": "renko bricks a helper names are not read",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "    const through = this.throughSettledSymbol(node, (n) => this.renkoOwnTickerOf(n, depth + 1))\n    if (through) return through\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSymbolSettled.test.js",
+      "expectRed": "renko bricks and a"
+    },
+    {
+      "id": "SY-6",
+      "mutant": "a symbol a helper gives is taken for a bar's own value",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "!tfReachesSlot(t.positional[0], scope)\n",
+      "to": "!reachesSlotThroughEnv(t.positional[0], scope)\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSymbolSettled.test.js",
+      "expectRed": "a helper that reads the setting"
+    },
+    {
+      "id": "SY-7",
+      "mutant": "the session a setting picks is not read",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "return this.builtinNameThrough(node) || (this.requestSettledFunctions ? this.settledWordOf(node) : null)",
+      "to": "return this.builtinNameThrough(node)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSymbolSettled.test.js",
+      "expectRed": "the session a setting picks"
+    }
+  ]
+}

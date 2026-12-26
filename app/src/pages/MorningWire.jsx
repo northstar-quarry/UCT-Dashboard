@@ -26,6 +26,7 @@ import { panelAsOf, useInTerminalPanel, usePanelFreshness } from '../components/
 // names the page, and the full-bleed PageHeader bar was a second title (lane C audit 2026-10-08).
 import SurfaceHeader from './SurfaceHeader'
 import { useAuth } from '../context/AuthContext'
+import { feedbackMenuMounted, openReport } from '../components/feedbackDoor'
 import { injectSetupControls, setupAnchor, missedSymFrom, loggedMisses, topPickSyms } from './setupFeedback'
 import MemberInterestNotice from '../components/memberInterest/MemberInterestNotice'
 import { useMemberInterestSurface } from '../lib/memberInterest'
@@ -191,6 +192,44 @@ export function wireProvenance(rundown) {
   return { source: WIRE_SOURCE, age: { dataClass: 'end_of_day', asOfDate: date } }
 }
 
+// ── Help & Feedback Release 4 (spec F2, ruling R4-3): a member's saved note can ALSO go to support, if they ask ──
+// A note on the wire is logged for the wire's own nightly review and nobody answers it. After a save, a member (never
+// an admin, never one of the owner's setup controls) is offered "Send to support too": pressing it opens the report
+// panel as an idea with the same words in it. Nothing is sent by itself, and the wire's log is written as before.
+export const SUPPORT_OFFER_MS = 6000    // how long the saved panel stays while the offer is on it (700 without)
+export const SUPPORT_NOTE_MAX = 2000    // how much of the note the panel's first words carry
+
+/** The segment's own title as a member reads it: "THE TAPE" -> "The tape"; the bar under the brief -> "The whole brief". */
+function wireSegLabel(root, seg) {
+  if (seg === 'overall') return 'The whole brief'
+  let raw = ''
+  try {
+    const label = root?.querySelector(`section.rd-seg[data-seg="${seg}"] > .rd-seg-label`)
+    if (label) {
+      const copy = label.cloneNode(true)
+      copy.querySelectorAll('.rd-fb, button, svg').forEach((n) => n.remove())   // the controls injected into the label
+      raw = copy.textContent || ''
+    }
+  } catch { raw = '' }
+  const words = raw.replace(/[^\p{L}\p{N}&'’\- ]+/gu, ' ').replace(/\s+/g, ' ').trim() || String(seg || '').trim()
+  // the engine writes its titles in capitals: read as a sentence here
+  if (words && words === words.toUpperCase()) return words.charAt(0) + words.slice(1).toLowerCase()
+  return words
+}
+
+/** What the report panel opens with. */
+function wireSupportPrefill(label, note) {
+  const said = Array.from(String(note || '').trim()).slice(0, SUPPORT_NOTE_MAX).join('')
+  return `Morning Wire, ${label}: ${said}`
+}
+
+/** Is the offer shown for this save? Only to a member, with words to send, where the Help host is on the page. */
+function wireSupportOffer(seg, note, isAdmin) {
+  if (isAdmin || !note) return false
+  if (typeof seg !== 'string' || seg.startsWith('setup:') || seg.startsWith('missed:')) return false
+  try { return feedbackMenuMounted() } catch { return false }
+}
+
 export default function MorningWire() {
   // In a UCT Terminal panel the panel header names WIRE; the masthead title steps aside.
   const inPanel = useInTerminalPanel()
@@ -341,7 +380,29 @@ export default function MorningWire() {
       body: JSON.stringify({ market_date: date, ...payload }),
     })
 
+    // one removal timer per note panel: saving again restarts it
+    const closing = new WeakMap()
+    const closeLater = (panel, ms) => {
+      if (!panel) return
+      clearTimeout(closing.get(panel))
+      closing.set(panel, setTimeout(() => panel.remove(), ms))
+    }
+
     const onClick = async (e) => {
+      // Release 4 F2: the offer on a saved note. Opens the report panel with the saved words; sends nothing itself.
+      const supportBtn = e.target.closest('[data-fb-note-support]')
+      if (supportBtn) {
+        const seg = supportBtn.dataset.fbNoteSupport
+        const panel = supportBtn.closest('.rd-note-panel')
+        const note = hydrated[seg]?.note || ''
+        const label = wireSegLabel(root, seg)
+        clearTimeout(closing.get(panel))
+        panel?.remove()
+        let toggle = null
+        root.querySelectorAll('[data-fb-note]').forEach((b) => { if (!toggle && b.dataset.fbNote === seg) toggle = b })
+        try { openReport({ kind: 'idea', prefill: wireSupportPrefill(label, note), returnTo: toggle }) } catch { /* the door is extra */ }
+        return
+      }
       const missedBtn = e.target.closest('[data-fb-missed]')
       if (missedBtn) {
         const box = missedBtn.closest('.rd-missed-fb')
@@ -379,7 +440,17 @@ export default function MorningWire() {
           hydrated[seg] = { ...(hydrated[seg] || {}), note }
           if (status) status.textContent = 'Saved'
           paint()
-          setTimeout(() => panel?.remove(), 700)
+          const offer = wireSupportOffer(seg, note, isAdmin)
+          const shown = panel?.querySelector('.rd-note-support')
+          if (offer && status && !shown) {
+            const more = document.createElement('button')
+            more.type = 'button'
+            more.className = 'rd-note-support'
+            more.dataset.fbNoteSupport = seg
+            more.textContent = 'Send to support too'
+            status.insertAdjacentElement('afterend', more)
+          } else if (!offer && shown) shown.remove()
+          closeLater(panel, offer ? SUPPORT_OFFER_MS : 700)
         } catch { if (status) status.textContent = 'Save failed — try again' }
         return
       }

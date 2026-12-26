@@ -1,0 +1,46 @@
+//@version=6
+indicator("Hist Check 616", max_lines_count = 500)
+// what a live count was on the bar before, a record copied out of a list, a request that hands back one value in a list
+type Zone
+    float top
+    float bot
+    int at
+    bool hit = false
+var zones = array.new<Zone>()
+if close > open and close > close[1]
+    zones.push(Zone.new(high, low, bar_index))
+if zones.size() > 5
+    zones.shift()
+if bar_index % 7 == 0
+    line.new(bar_index - 1, low, bar_index, high)
+if bar_index % 50 == 49 and line.all.size() > 2
+    line.all.get(0).delete()
+plot(line.all.size() > line.all.size()[1] ? 1 : 0, "a1")
+plot(line.all.size()[1], "a2")
+plot(line.all.size()[3], "a3")
+grown = line.all.size() > line.all.size()[1] and line.all.size() > 2
+plot(grown ? bar_index : na, "a4")
+wide(Zone z) =>
+    z.top := z.top * 2
+    z.top - z.bot
+float s = 0.0
+if zones.size() > 0
+    for j = 0 to zones.size() - 1
+        n = wide(Zone.copy(zones.get(j)))
+        s += n
+plot(s, "b1")
+plot(zones.size() > 0 ? zones.get(0).top : na, "b2")
+c = zones.size() > 0 ? Zone.copy(zones.last()) : Zone.new(0, 0, 0)
+c.bot := -1
+plot(c.top + c.bot, "b3")
+plot(zones.size() > 0 ? zones.last().bot : na, "b4")
+d = zones.size() > 1 ? zones.get(1).copy() : na
+plot(na(d) ? na : d.at, "b5")
+[atr] = request.security(syminfo.tickerid, timeframe.period, [ta.atr(20)])
+[w] = request.security(syminfo.tickerid, "W", [ta.sma(close, 3)])
+plot(atr, "c1")
+plot(w, "c2")
+one(x) =>
+    [x * 2]
+[o] = one(close)
+plot(o, "c3")

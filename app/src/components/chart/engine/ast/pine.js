@@ -102,9 +102,10 @@ import { yieldsOf, compileRules, SENTENCE_RULES, didYouMean } from './sentence.j
 // 4 that would drift the day the interpreter moves. A translated body that
 // looked back further would build a tree that translates and then refuses at
 // evaluation time, which is a refusal at the wrong door.
-import { FN, MAX_SELF_LAG, SEED_RESIDUAL_TOLERANCE, TF_RESAMPLABLE, TF_LADDER, BASE_TF, isIntradayTf, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal, sessionAnchoredIn, ambiguousVarSeed, switchedVarSeed, heldFalseSeed, naConditionIsFalse, periodFirstCondition, readingSeed, periodCloseNode, PERIOD_CLOSE_CODES, periodAnchorNode, dayAnchorNode, minuteBarOpenNode, dayClockGateNode, minuteBarCloseNode, dayCloseNode, halfDayNode, PERIOD_ANCHOR_WITNESSED_TF, PERIOD_CLOSE_WITNESSED_TF, requestBaseNode, treeReadsLowerTf, listingSeedIsUnpinned, isBarPriceTree, chartOwnTimeNode, OWN_TIME_WITNESSED_TF, chartSixtyTimeNode, sessionDayGateNode, sessionDayWindowNode, SIXTY_WITNESSED_TF } from './interpret.js'
+import { FN, MAX_SELF_LAG, SEED_RESIDUAL_TOLERANCE, TF_RESAMPLABLE, TF_LADDER, BASE_TF, isIntradayTf, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal, sessionAnchoredIn, ambiguousVarSeed, switchedVarSeed, heldFalseSeed, naConditionIsFalse, periodFirstCondition, readingSeed, periodCloseNode, PERIOD_CLOSE_CODES, periodAnchorNode, dayAnchorNode, minuteBarOpenNode, dayClockGateNode, minuteBarCloseNode, dayCloseNode, halfDayNode, PERIOD_ANCHOR_WITNESSED_TF, PERIOD_CLOSE_WITNESSED_TF, requestBaseNode, requestBaseOf, treeReadsLowerTf, listingSeedIsUnpinned, isBarPriceTree, chartOwnTimeNode, OWN_TIME_WITNESSED_TF, chartSixtyTimeNode, sessionDayGateNode, sessionDayWindowNode, SIXTY_WITNESSED_TF } from './interpret.js'
 import { lowerTfSeriesUnproven } from '../lowerTfProven.js'
 import { isLowerTfRequest, lowerTfRefusal, LOWER_TF_REFUSAL, LOWER_TF_VOLUME_DEFINITION } from '../lowerTf.js'
+import { lowerTfServingEnabled, lowerTfVolumeUnproven } from '../lowerTfServing.js'
 import { staticallyUnservable, spellingUnservable, staticOtherSymbolMessage, US_EQUITY_VENUES, witnessRowOf, SEED_SPELLING } from '../otherSymbols.js'
 // ⭐⭐ T4 E2 — `request.earnings` / `request.dividends` / `request.splits` (`eventAsSecurity`, `otherSymbolOf`)
 import { eventCallParts, eventOtherSymbolTicker, eventReadOf, EVENT_VENUE } from '../pineEvents.js'
@@ -161,7 +162,7 @@ import { wholeTransparency, unpackColor } from '../colorInt.js'
 import { hexToPacked, byteTransparency, gradientChannelTree, objectHexToPacked, GRADIENT_ZERO_COLOUR, fromGradient, packedToObjectHex } from '../runtime/colours.js'
 import { writtenNaColours } from './colourOfNa.js'
 import { THEME_NAMES, themeColourWithTransparency, parseThemeColour } from '../objectTheme.js'
-import { POINT_SIZE_ANCHORS } from '../objectPointSizes.js'
+import { isPointSize } from '../objectPointSizes.js'
 import { VERSIONS_WITH_OBJECT_DEFAULTS } from '../objectDefaults.js'
 
 // ⭐⭐ KIND 4 — the symbol-scoped vocabulary, as DATA. Every value in
@@ -322,7 +323,7 @@ export const REFUSALS = Object.freeze({
     'this library version is withheld until its drawing is verified against TradingView',
   // ⭐⭐ U15 Phase B — a v5 library in a v6 script, where the code it reaches changed meaning in v6
   'pine:library-version':
-    'the imported library is written in Pine v5 and uses something whose meaning changed in v6',
+    'the imported library and this script are written in different Pine versions, and it uses something whose meaning changed between them',
   'pine:strategy-call':
     'a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy (orders, fills, positions), which this engine does not simulate',
   // ⚰️ IT SAID "another symbol or another timeframe is outside what one screened
@@ -871,12 +872,19 @@ const TF_SECONDS_DAILY_AND_ABOVE = Object.freeze({
 })
 
 /** `timeframe.in_seconds("<n>M")` — n months, measured as n × the one-month
- *  length (the vendor's "12M" is exactly 12 × "M"). Null for anything else. */
-const monthsSeconds = (text) => {
-  const m = /^([0-9]+)M$/.exec(String(text).trim().toUpperCase())
+ *  length (the vendor's "12M" is exactly 12 × "M"). ENGINE 154: days and weeks count the same way (`hist-check-608`
+ *  A18 to A21: "3D" is 259,200 and "2W" is 1,209,600, asked by name and from inside such a request). The most of
+ *  each is what Pine takes for a timeframe: 365 days, 52 weeks, 12 months. Null for anything else. */
+const MOST_OF_UNIT = Object.freeze({ D: 365, W: 52, M: 12 })
+const multipleSeconds = (text) => {
+  const m = /^([0-9]+)([DWM])$/.exec(String(text).trim().toUpperCase())
   const n = m ? Number(m[1]) : 0
-  return n >= 1 && n <= 12 ? n * TF_SECONDS_DAILY_AND_ABOVE.M : null
+  return n >= 1 && n <= MOST_OF_UNIT[m[2]] ? n * TF_SECONDS_DAILY_AND_ABOVE[m[2]] : null
 }
+
+/** ⭐⭐ ENGINE 154 — how long a bar of a requested timeframe is, in seconds (`hist-check-605` A12, A13: `timeframe.in_seconds()` in a request is
+ *  the REQUESTED bars'); null: a length nothing here has read. */
+export const requestedSeconds = (code) => timeframeSeconds(code) ?? multipleSeconds(code)
 
 /** `timeframe.multiplier` for a code, or `null` when this engine does not hold
  *  the code at all.
@@ -1095,6 +1103,7 @@ const TICKER_CHART_TYPES = Object.freeze({
 })
 
 /** ⭐ e97 U1 — `ticker.modify`'s positional parameters, Pine's reference order. */
+const SETTLEMENT_WORDS = new Set(['settlement_as_close.on', 'settlement_as_close.off', 'settlement_as_close.inherit'])
 const REQUEST_TICKER_MODIFY_ARGS = Object.freeze(['tickerid', 'session', 'adjustment', 'backadjustment', 'settlement_as_close'])
 
 /** The sessions our bars are: the regular one, and the chart's own (this engine's charts are the regular session's). */
@@ -2374,6 +2383,9 @@ export const BUILTIN_SYMBOL_SCOPED = Object.freeze({
   'syminfo.currency': 'currency',
   'syminfo.timezone': 'timezone',
   'syminfo.session': 'session',
+  // ⭐ ENGINE 152 (hist-check-459, 462)
+  'syminfo.volumetype': 'volumetype',
+  'syminfo.country': 'country',
   // ⭐ RS RATING L3 (2026-11-15) — the classification fields (`symbolScope.json::classification`).
   // They settle per BINDING from the symbol's class and strings: TradingView's where a capture
   // witnesses it, else OUR string tagged substituted (`bind.js::classificationWith`), else refused
@@ -2414,6 +2426,9 @@ export const BUILTIN_SYMBOL_NUMERIC = Object.freeze({
   'syminfo.mintick': 'mintick',
   // ⭐ C29 — 1 on every US listing captured 2026-09-30, per witnessed exchange.
   'syminfo.pointvalue': 'pointvalue',
+  // ⭐ ENGINE 152 (hist-check-459, 462): `mintick` in its two parts
+  'syminfo.pricescale': 'pricescale',
+  'syminfo.minmove': 'minmove',
   // ⭐ W9-T4-F1 — per witnessed exchange (`symbolScope.json::min_contract`); no row
   // is served until a capture lands, so today it refuses by name from the fold.
   'syminfo.mincontract': 'mincontract',
@@ -2685,10 +2700,6 @@ function pivotAtConfirmation(name, args) {
     return { refusal: `\`${name}\` returns its value \`rightbars\` after the pivot, so this `
       + 'engine has to know that number when it builds the formula — write it '
       + 'as a plain whole number' }
-  }
-  // (no bar on either side: every bar would be a pivot, and no reading says so)
-  if (Number(right.value) === 0 && left && left.type === 'num' && Number(left.value) === 0) {
-    return { refusal: `\`${name}\` with no bar on either side is not one this engine has read on TradingView` }
   }
   const call = cCall(name, [src, left, right])
   if (Number(right.value) === 0) return call
@@ -3107,18 +3118,14 @@ const CHART_RULED = Object.freeze({
   // ⭐ Engine 66 (#1473) (bt) — THE FOUR `chart.*` NAMES THE CORPUS READS, RULED. The two visible-bar
   // times are the VIEWPORT: TradingView's user manual (Time, "Visible bar times"): "Each time the
   // visible window changes, the script re-executes automatically to update the variables' values
-  // on all available bars." This engine computes an indicator once for the bars, not once per
-  // scroll position, so no value it could hold is the one TradingView would draw.
+  // on all available bars." This lane computes an indicator once for the bars, not once per
+  // scroll position. ⭐ ENGINE 153: the run lane is computed for the view (`visibleBars.js`).
   'chart.left_visible_bar_time':
-    'It is the opening time of the leftmost bar VISIBLE on the chart, and TradingView re-runs the '
-    + 'whole script every time the member scrolls or zooms ("Each time the visible window changes, the '
-    + 'script re-executes", user manual). This engine computes an indicator once for its bars, not once '
-    + 'per view, so any value served here would be a different chart window than the one on screen.',
+    'It is the opening time of the leftmost bar VISIBLE on the chart. A script is computed for it on a chart, where '
+    + 'it runs again after the view moves; here there is no view to read it from, so it is not guessed.',
   'chart.right_visible_bar_time':
-    'It is the opening time of the rightmost bar VISIBLE on the chart, and TradingView re-runs the '
-    + 'whole script every time the member scrolls or zooms ("Each time the visible window changes, the '
-    + 'script re-executes", user manual). This engine computes an indicator once for its bars, not once '
-    + 'per view, so any value served here would be a different chart window than the one on screen.',
+    'It is the opening time of the rightmost bar VISIBLE on the chart. A script is computed for it on a chart, where '
+    + 'it runs again after the view moves; here there is no view to read it from, so it is not guessed.',
   // ⛔ The two theme colours are the MEMBER'S chart settings (TradingView: "the chart's background "
   // color, as defined by the "Background" inputs"; `chart.fg_color` is #dbdbdb on a dark background
   // and #0f0f0f on a light one). As a colour something is PAINTED with they are already carried as
@@ -3326,6 +3333,15 @@ export const PINE_INEXPRESSIBLE = Object.freeze({
 const BLOCK_KEYWORDS = Object.freeze(new Set(['if', 'for', 'while', 'switch']))
 const TYPE_KEYWORDS = Object.freeze(new Set(['type', 'method', 'enum']))
 const STATE_KEYWORDS = Object.freeze(new Set(['var', 'varip']))
+/** ⭐ ENGINE 153 — `var p1 = plot(high)`: a plot handle is fixed before the first bar, so `var` in front of one changes nothing. ⚰️ The
+ *  line was read as a value held across bars and the plot, with every band on it, was lost (three real scripts write it). */
+export const heldPlotHandle = (toks) => {
+  if (!toks || !toks[0] || !STATE_KEYWORDS.has(toks[0].value)) return false
+  const at = toks.findIndex((t) => isPunct(t, '='))
+  const call = at > 0 ? toks[at + 1] : null
+  return !!call && call.kind === 'ident' && isPunct(toks[at + 2], '(')
+    && (own(OUTPUT_CALLS, call.value) || call.value === 'hline') && call.value !== 'alertcondition'
+}
 
 /** Pine type qualifiers and type names that may sit between `var` and the bound
  *  name, or in front of a plain declaration (`float x = 0.0`). */
@@ -3771,7 +3787,22 @@ export function legacyCarryStatements(stmts, version) {
  *  that gives such a name a value of its own keeps it, everywhere it stands. (`tickerid(prefix, ticker)` is a call, and stays one.) */
 const LEGACY_NAMES = Object.freeze([['n', 'bar_index'], ['ticker', 'syminfo.ticker'], ['tickerid', 'syminfo.tickerid']])
 export function legacyNameTokens(tokens, version, v1Declared = false) {
-  return LEGACY_NAMES.reduce((toks, [was, is]) => legacyBarIndexTokens(toks, version, v1Declared, was, is), tokens)
+  return LEGACY_NAMES.reduce((toks, [was, is]) => legacyBarIndexTokens(toks, version, v1Declared, was, is), wordNamedValue(symbolAliasTokens(tokens), version))
+}
+/** ⭐ ENGINE 153 — `switch = input(true, title = …)`: before Pine 5 `switch` is an ordinary name (v5 brought the statement). A script that
+ *  gives it a value has it as a name everywhere. (`enum`, `method`, `type` ask for the shape of a declaration, and need nothing here.) */
+function wordNamedValue(tokens, version) {
+  if (version >= 5) return tokens
+  const is = (t) => !!t && t.kind === 'ident' && t.value === 'switch'
+  if (!tokens.some((t, k) => is(t) && tokens[k + 1] && tokens[k + 1].kind === 'punct' && ['=', ':='].includes(tokens[k + 1].value))) return tokens
+  return tokens.map((t) => (is(t) ? { ...t, value: 'switch_' } : t))
+}
+/** ⭐ ENGINE 152 (hist-check-459, 462): `syminfo.main_tickerid` is the chart's own `tickerid`, and `syminfo.current_contract` is `na` on
+ *  everything but a continuous future, which this site has no chart of. */
+const SYMBOL_ALIASES = Object.freeze({ 'syminfo.main_tickerid': 'syminfo.tickerid', 'syminfo.current_contract': 'na' })
+function symbolAliasTokens(tokens) {
+  const is = (t) => t.kind === 'ident' && Object.prototype.hasOwnProperty.call(SYMBOL_ALIASES, t.value)
+  return tokens.some(is) ? tokens.map((t) => (is(t) ? { ...t, value: SYMBOL_ALIASES[t.value], ofChart: true } : t)) : tokens
 }
 
 export function legacyBarIndexTokens(tokens, version, v1Declared = false, was = 'n', is = 'bar_index') {
@@ -4121,9 +4152,16 @@ const danglesIntoNextLine = (tok) => {
 
 /** ⭐ SMALL BUILT-INS — and the same fact from the other side: no statement BEGINS with an operator that needs a left operand, so
  *  such a line is the rest of the one above, whatever its indent (`if a` / ` and b` / ` or c`, as published scripts wrap a
- *  condition). `+` and `-` may begin an expression and `not` does, so they are not asked. */
-const NEEDS_LEFT = new Set(['and', 'or', '?', '*', '/', '%', '==', '!=', '<', '>', '<=', '>='])
+ *  condition). `+` and `-` may begin an expression and `not` does, so they are not asked here.
+ *  ⭐ ENGINE 152: `:` too, how old scripts wrap a chain of colours in a function (`? lime` / `     :red`). ⚰️ It was read as a
+ *  statement of its own there: the whole ribbon lost its colours, and a function of values was refused (`hist-check-492`, `-495`). */
+const NEEDS_LEFT = new Set(['and', 'or', '?', ':', '*', '/', '%', '==', '!=', '<', '>', '<=', '>='])
 const continuesLineAbove = (tok) => (tok.kind === 'punct' || tok.kind === 'ident') && NEEDS_LEFT.has(tok.value)
+
+/** ⭐⭐ ENGINE 152: a line that begins with `+` or `-` is the rest of the line above when its indent is not a multiple of four: Pine never
+ *  starts a statement there (User Manual, "Line wrapping"; `hist-check-492` and `-495`, functions `p` and `q`). ⚰️ `m` / `     + r` as a
+ *  function's last lines returned `+ r` alone, a wrong number with nothing said. */
+const wrapsBySign = (tok, indent) => tok.kind === 'punct' && (tok.value === '+' || tok.value === '-') && indent % 4 !== 0
 
 /** Does the line that starts at token `i` hold a `=>` outside brackets? */
 const startsArm = (toks, i) => {
@@ -4166,13 +4204,15 @@ export function blockStatements(toks, indents, indent) {
       // An arm of a `switch` that ends in a comma, above the next arm: the comma ends the arm's statement and nothing follows it
       // (`'Dashed' => line.style_dashed ,` / `'Dotted' => …`, as a published script writes them). No statement holds a `=>`
       // after a comma, so the line below can only be the next arm.
-      if (firstOnLine && depth === 0 && ln === indent && isPunct(last, ',') && !isPunct(header[header.length - 2], ',') && startsArm(toks, i)
-        && findTop(header, (t) => isPunct(t, '=>')) >= 0) { header.pop(); break }
+      // ⭐ ENGINE 154: or a function, below a line of bindings that ends in one (`a = close - open,` / `f(x) =>`, published v4 scripts).
+      // ⚰️ The two were read as one statement and the names above were never given a value.
+      if (firstOnLine && depth === 0 && ln === indent && isPunct(last, ',') && !isPunct(header[header.length - 2], ',')
+        && startsArm(toks, i)) { header.pop(); break }
       // ⛔ THE DANGLE TEST IS THE LAST CLAUSE, so it can only ever KEEP a
       // statement open — it never opens one the indent rule had already closed
       // for a reason of its own.
       if (firstOnLine && depth === 0 && (ln <= indent || opened)
-        && !danglesIntoNextLine(last) && !continuesLineAbove(tok)) break
+        && !danglesIntoNextLine(last) && !continuesLineAbove(tok) && (opened || !wrapsBySign(tok, ln))) break
       header.push(tok)
       if (tok.kind === 'punct') {
         if (tok.value === '(' || tok.value === '[') depth += 1
@@ -4278,7 +4318,14 @@ export function blockStatements(toks, indents, indent) {
     out.push({
       header,
       body,
-      sub: body.length ? blockStatements(body, indents, bodyIndent) : [],
+      ...(() => {
+        const sub = body.length ? blockStatements(body, indents, bodyIndent) : []
+        // ⭐ ENGINE 154 — `f(x) => switch x` with its arms below: a function whose body is that one line
+        const arrow = indent === 0 && sub.length ? findTop(header, (t) => isPunct(t, '=>')) : -1
+        return arrow > 2 && isPunct(header[arrow - 1], ')') && header[0].kind === 'ident' && header[arrow + 1] && header[arrow + 1].kind === 'ident'
+          && ['switch', 'for', 'while'].includes(header[arrow + 1].value)
+          ? { header: header.slice(0, arrow + 1), body: [...header.slice(arrow + 1), ...body], sub: [{ header: header.slice(arrow + 1), body, sub }] } : { sub }
+      })(),
     })
   }
   return out
@@ -4599,7 +4646,7 @@ const PINE_TUPLE_BUILTINS = Object.freeze({
   kc: {
     arity: [3, 4],
     parts: 3,
-    build: (a, tok) => {
+    build: (a, tok, isSetting = () => false) => {
       const pc = (n, args) => ({ type: 'call', name: n, args: args.map((v) => ({ value: v })), tok })
       const bin = (op, left, right) => ({ type: 'binary', op, left, right, tok })
       const nm = (name) => ({ type: 'name', name, tok })
@@ -4609,11 +4656,13 @@ const PINE_TUPLE_BUILTINS = Object.freeze({
       // `span = useTrueRange ? ta.tr : high - low`, but the flag must be a `simple bool`, and this builder
       // cannot tell an input from a per-bar series (`f = close > open`, which TradingView refuses to
       // compile), so writing the ternary here would accept a script the vendor rejects.
+      // ⭐ ENGINE 154: a name that IS a yes/no setting (`isYesNoSetting`) writes that ternary, so the setting stays the member's.
       const flag = a[3]
       const isNum = (n, v) => n && n.type === 'number' && Number(n.value) === v
       let span = null
       if (flag === undefined || isNum(flag, 1)) span = nm('ta.tr')
       else if (isNum(flag, 0)) span = bin('-', nm('high'), nm('low'))
+      else if (isSetting(flag)) span = { type: 'ternary', test: flag, yes: nm('ta.tr'), no: bin('-', nm('high'), nm('low')), tok }
       else return null
       const mid = pc('ta.ema', [a[0], a[1]])
       const band = bin('*', a[2], pc('ta.ema', [span, a[1]]))
@@ -4689,6 +4738,23 @@ const PINE_TUPLE_BUILTINS = Object.freeze({
   },
 })
 
+/** Is this node a name bound to a yes/no setting (`input.bool(…)`, or `input(true)`), or to a test of settings (`mode == 'On'`)? */
+function isYesNoSetting(node, env, depth = 0) {
+  const boundOf = (n) => (n && n.type === 'name' && env && typeof env.get === 'function' && env.get(n.name) || {}).node
+  const fixed = (n, d = 0) => !!n && d < 8 && (n.type === 'number' || n.type === 'string'
+    || (n.type === 'call' && /^input(\.\w+)?$/.test(String(n.name)) && n.name !== 'input.source')
+    || (n.type === 'name' && fixed(boundOf(n), d + 1)))
+  const call = boundOf(node) || (depth > 0 ? node : null)
+  if (!call || depth > 8) return false
+  if (call.type === 'binary' && (call.op === '==' || call.op === '!=')) return fixed(call.left) && fixed(call.right)
+  if (call.type === 'name') return isYesNoSetting(call, env, depth + 1)
+  if (call.type !== 'call') return false
+  if (call.name === 'input.bool') return true
+  const first = (call.args || []).find((a) => a && (a.name === 'defval' || !a.name))
+  const word = first && first.value && first.value.tok ? first.value.tok.value : null
+  return call.name === 'input' && (word === 'true' || word === 'false')
+}
+
 /** `[a, b, c] = ta.bb(...)` / `ta.macd(...)` → three bindings, or `null`.
  *
  *  ⛔ IT RETURNS `null` RATHER THAN REFUSING on every mismatch — a wrong part
@@ -4718,7 +4784,7 @@ function builtinTupleParts(toks, close, names, env, first) {
   // ⛔ AND A BUILDER MAY DECLINE. `ta.kc`'s flag has to be a literal to be read
   // statically; anything else falls through to the ordinary refusal rather than
   // being guessed at.
-  const built = spec.build(raw.map((a) => a.value), first)
+  const built = spec.build(raw.map((a) => a.value), first, (n) => isYesNoSetting(n, env))
   if (!built) return null
   // ⭐ RMA-SEED — an entry that names every argument has each one resolved with any part (`mintArgs`, `resolveBinding`)
   if (spec.resolveEveryArg) {
@@ -4735,7 +4801,7 @@ function builtinTupleParts(toks, close, names, env, first) {
  *  take `ta.bb`/`ta.macd`/`ta.kc`/`ta.supertrend` apart differently. Returns the
  *  parse-shaped part nodes, or `null` — the caller keeps its own refusal.
  *  Additive: nothing in this file calls it. */
-export function pineTupleBuiltinCallParts(call, names, tok) {
+export function pineTupleBuiltinCallParts(call, names, tok, env = null) {
   if (!call || call.type !== 'call') return null
   const bare = normaliseName(String(call.name).split('.').pop())
   if (!own(PINE_TUPLE_BUILTINS, bare)) return null
@@ -4744,7 +4810,7 @@ export function pineTupleBuiltinCallParts(call, names, tok) {
   if (raw.some((a) => a && a.name != null)) return null
   const arities = Array.isArray(spec.arity) ? spec.arity : [spec.arity]
   if (!arities.includes(raw.length) || (names != null && names !== spec.parts)) return null
-  const built = spec.build(raw.map((a) => a.value), tok)
+  const built = spec.build(raw.map((a) => a.value), tok, (n) => isYesNoSetting(n, env))
   return built || null
 }
 
@@ -5173,14 +5239,14 @@ function selfOutsideTheStepLoop(node, table) {
  *  outside that binding, are walked like anything else. Used by
  *  `Resolver.partialStateRead`; returns new nodes and never mutates `tree`.
  */
-function previousBarOf(tree, column, table) {
+function previousBarOf(tree, column, table, entering = null) {
   const spec = table && table.functions && table.functions.accum
   if (!spec || !spec.recurrence) return tree
   const bind = spec.recurrence.binds
   const isSelf = (n) => !!n && typeof n === 'object' && n.type === 'series' && n.name === bind
   const walk = (n) => {
     if (!n || typeof n !== 'object') return n
-    if (isSelf(n)) return { type: 'offset', value: 1, args: [column] }
+    if (isSelf(n)) return entering || { type: 'offset', value: 1, args: [column] }
     if (n.type === 'offset' && isSelf(n.args && n.args[0])) {
       return { type: 'offset', value: n.value + 1, args: [column] }
     }
@@ -5851,9 +5917,9 @@ export const locate = (tok) => (tok
 // DEFAULT window would be the silent cap the ruling rightly refuses.
 //
 //   barssince(c) <  K   ==  barssince(c, K)   <  K      (K bars: offsets 0..K-1)
-//   barssince(c) >= K   ==  barssince(c, K)   >= K      (the sentinel IS >= K)
+//   barssince(c) >= K   ==  barssince(c, K)   >= K      (the sentinel IS >= K; ⛔ once `c` has been true: `neverIsRead`)
 //   barssince(c) <= K   ==  barssince(c, K+1) <= K
-//   barssince(c) >  K   ==  barssince(c, K+1) >  K
+//   barssince(c) >  K   ==  barssince(c, K+1) >  K      (⛔ the same)
 //   obv > obv[k]        ==  obvN(k) > 0                 (seed cancels)
 //   obv - obv[k]        ==  obvN(k)
 //
@@ -6536,6 +6602,12 @@ function nzSentinelSound(op, sentinel, k) {
   return actual === impliedTrue
 }
 
+/** ⛔⛔ "NEVER YET TRUE" IS `na` IN PINE, AND A COMPARISON WITH `na` IS FALSE (engine 156). The capped count answers `n` there, so `> K` and `>= K` read
+ *  TRUE on every bar before the first hit (`ta.barssince(buy) > 10` before the first buy) where TradingView's are false; `<` and `<=` are false either
+ *  way. On a chart those two are therefore asked of the exact count (`barindex - valuewhenOccurrence(…)`, blank until the first hit). A screen has no
+ *  whole history to say "never" from and keeps the capped form. `nz(…, S)` goes with them: the capped count is blank for its first bars, where Pine reads `S`. */
+const neverIsRead = (op) => op === '>' || op === '>='
+
 const FLIP = Object.freeze({ '<': '>', '>': '<', '<=': '>=', '>=': '<=' })
 
 /**
@@ -6549,7 +6621,7 @@ const FLIP = Object.freeze({ '<': '>', '>': '<', '<=': '>=', '>=': '<=' })
  * line number at all. The caller emits ENGINE-GRAMMAR nodes (`cOp`/`cCall`/`cNum`)
  * instead, which have no tokens and no source positions to get wrong.
  */
-function contextBoundedPlan(node) {
+function contextBoundedPlan(node, exactNever = false) {
   if (!node || node.type !== 'binary') return null
   let { op, left, right } = node
 
@@ -6564,7 +6636,7 @@ function contextBoundedPlan(node) {
   const k = litInt(right)
   if (k !== null && own(FLIP, op)) {
     const cond = oneArgBarssince(left)
-    if (cond) {
+    if (cond && !(exactNever && neverIsRead(op))) {
       // `< K` and `>= K` split at K, so K bars of window put the sentinel
       // exactly on the boundary; `<= K` and `> K` split at K+1 and need one
       // bar more.
@@ -6575,7 +6647,7 @@ function contextBoundedPlan(node) {
     // member wrote both halves in one expression). Sound ONLY when `S` agrees
     // with the capped window's own answer — see `nzSentinelSound`.
     const wrapped = nzWrappedBarssince(left)
-    if (wrapped) {
+    if (wrapped && !(exactNever && neverIsRead(op))) {
       const s = litInt(wrapped.sentinel)
       if (s !== null && nzSentinelSound(op, s, k)) {
         const window = (op === '<' || op === '>=') ? k : k + 1
@@ -6869,9 +6941,16 @@ function parseOffsetIndex(cur, openTok) {
   // reports the OFFSET rule it broke instead of "this line is not a shape the
   // translator reads" — the literal is the first token of a computed index, and a
   // guard that only looks at the first token names the wrong mistake.
+  // ⭐⭐ ENGINE 153 — `c[2 + t]`, `close[390/d]`, `hkClose[0 + offset]`: a number that only BEGINS the index is read with
+  // the rest of it, exactly as `c[t + 2]` above is.
   if (!isPunct(cur.peek(), ']')) {
-    throw new PineRefusal('pine:offset-literal', REFUSALS['pine:offset-literal'],
-      locate(cur.peek() || tok))
+    cur.i -= negative ? 2 : 1
+    const expr = parseExpression(cur, 0)
+    if (!isPunct(cur.peek(), ']')) {
+      throw new PineRefusal('pine:offset-literal', REFUSALS['pine:offset-literal'],
+        locate(cur.peek() || tok))
+    }
+    return { expr, tok }
   }
   if (negative) {
     throw new PineRefusal('pine:offset-negative',
@@ -7087,7 +7166,18 @@ function eventAsSecurityOne(node) {
 
 /** The parse's request rewrites, in one place: a seed, then a corporate-events read. */
 function requestRewrite(node) {
-  return eventAsSecurity(seedAsSecurity(node))
+  return eventAsSecurity(seedAsSecurity(timestampByPlace(node)))
+}
+
+/** ⭐ ENGINE 153 — `timestamp(month = 3, year = y, day = 1, hour = 9)` with its parts by name, in any order, is the call with them in
+ *  their places; a part not given is 0 (`hist-check-565` A6-A8). A name that is no part of it leaves the call as it is written. */
+const TIMESTAMP_PARTS = Object.freeze(['timezone', 'year', 'month', 'day', 'hour', 'minute', 'second'])
+function timestampByPlace(node) {
+  if (!node || node.name !== 'timestamp' || !(node.args || []).length || !node.args.every((a) => a && TIMESTAMP_PARTS.includes(a.name))) return node
+  const by = new Map(node.args.map((a) => [a.name, a.value]))
+  if (by.size !== node.args.length || !['year', 'month', 'day'].every((k) => by.has(k))) return node
+  const values = TIMESTAMP_PARTS.slice(1).map((k) => by.get(k) || { type: 'number', value: 0, tok: node.tok })
+  return { ...node, args: (by.has('timezone') ? [by.get('timezone'), ...values] : values).map((value) => ({ name: null, value })) }
 }
 
 export function parseWholeExpression(toks) {
@@ -7934,7 +8024,10 @@ export const v6BoolHistoryServed = () => v6BoolHistoryOn
 function v6BoolHistory(tree, back, version) {
   if (!v6BoolHistoryOn) return tree
   if (!(Number(version) >= 6) || !Number.isInteger(back) || back < 1) return tree
-  if (!tree || typeof tree !== 'object' || tree.type === 'num' || !isBoolishTree(tree)) return tree
+  // (engine 154: on a pane a request stands behind the gate of the chart it was translated for, `requestBaseNode`; the value is behind it)
+  const read = tree && tree.type === 'offset' && Array.isArray(tree.args) ? tree.args[0] : tree
+  const value = requestBaseOf(read) !== null ? read.args[2] : read
+  if (!value || typeof value !== 'object' || value.type === 'num' || !isBoolishTree(value)) return tree
   return cOp('?:', [cCall('na', [{ type: 'offset', value: back, args: [cSeries('close')] }]), cNum(0), tree])
 }
 
@@ -8124,6 +8217,8 @@ export function isBoolishTree(t, selfIsBool = false) {
     return isBoolishTree(t.args && t.args[1], selfIsBool)
   }
   if (t.type === 'call' && t.name === 'accum' && Array.isArray(t.args)) {
+    // (engine 156) one that starts missing and only ever keeps itself says nothing of its kind (`f := f[1]`: `hist-check-669`, `a1 past`)
+    if (isStaticNa(t.args[0]) && t.args[1] && t.args[1].type === 'series' && t.args[1].name === 'self') return false
     return isBoolishTree(t.args[0], true) && isBoolishTree(t.args[1], true)
   }
   return treeYieldsBool(t)
@@ -9731,6 +9826,7 @@ export class Resolver {
      *  ⛔ CONFINED, and the confinement is the point: the host translator never sets it, so no plot-lane
      *  translation moves and no parameter id is minted in a new order (the C10 reason the plot lane keeps 4;
      *  `requestTimeframeReader.test.js` holds the plot lane byte-identical over the committed corpus). */
+    this.settledLength = typeof opts.settledLength === 'function' ? opts.settledLength : null
     this.runtimeRequestTimeframes = opts.requestTimeframeReader === 'runtime'
     /** ⭐⭐ (request unit PR 2, engine 90) — THE SCRIPT'S FUNCTIONS, SETTLED, FOR THAT READER ALONE. The runtime
      *  lane's resolver environment holds pure expression bindings and no user function, so a timeframe written as a
@@ -10082,7 +10178,20 @@ export class Resolver {
         this.selfReads = prevReads
         this.partialSelf = prevPartial
       }
+      // ⭐⭐ (engine 156) ON THE FIRST BAR THERE IS NO BAR BEFORE, AND THE `var` HOLDS WHAT IT WAS DECLARED WITH (`old := new` above
+      // `new := high`: `old` is `new`'s start on bar 0, `hist-check-672` to `-674`, `before write`). ⚰️ It was missing there, and `old` kept
+      // that until the next time it was written. The first bar is told as a v6 `bool`'s history tells it (`v6BoolHistory`), so off the
+      // listing it stays withheld by name. ⛔ Never on a screen, which has no first bar.
+      let entering = null
+      if (!this.screen) {
+        this.env = bound.seedEnv || prevEnv
+        let start
+        try { start = this.resolve(bound.seed) } finally { this.env = prevEnv }
+        if (!isNaNLiteral(start)) entering = cOp('?:', [cCall('na', [{ type: 'offset', value: 1, args: [cSeries('close')] }]), start, { type: 'offset', value: 1, args: [column] }])
+      }
       tree = previousBarOf(update, column, this.table)
+      // ⛔ …and never where it would make a large formula larger (`pastReadsStated`)
+      if (entering && termsOf(tree) <= PAST_READS_STATED_MAX_TERMS) tree = previousBarOf(update, column, this.table, entering)
     } catch (error) {
       if (cacheable && error instanceof PineRefusal && error.guard !== 'pine:timeout') {
         this.partialReadCache.set(bound, { error })
@@ -10383,7 +10492,9 @@ export class Resolver {
    *  (`staleLastWord`); a parameter or a local that shares the name is not in
    *  the historic set and is untouched. */
   staleSnapshotRead(bound, name) {
-    if (!name || bound.kind !== 'expr') return
+    // ⛔ EVERY KIND BUT A `var` (engine 156): asked of plain values only, `[a, b] = f()`, `b := …`, `if up` / `x := b` drew the FUNCTION's `b`, with no
+    // word, because a value of a tuple (or of a request's) is not a plain one. The set below is by identity, so nothing else is reached.
+    if (!name || bound.kind === 'state') return
     const fin = this.finalBindings.get(name)
     if (!fin || fin.kind !== 'opaque' || !fin.stale || !fin.stale.bindings.has(bound)) return
     if (this.frames.length === 0 && Number.isFinite(this.readAt) && this.readAt < fin.stale.cut) return
@@ -10398,7 +10509,7 @@ export class Resolver {
       if (clockKey) {
         // ⭐ AN EXACT RECONCILIATION BEATS THE REFUSAL, and only for a source
         // that declares a `//@version` — see `clockTransformFor`.
-        const reconciled = clockTransformFor(name, this.pineVersion)
+        const reconciled = clockTransformFor(name, this.pineV1 ? 1 : this.pineVersion)
         if (reconciled) return reconciled
         if (own(PINE_CLOCK_MISMATCH, name)) {
           throw new PineRefusal('pine:builtin',
@@ -10427,6 +10538,17 @@ export class Resolver {
       // `partialStateRead` for the rule and the capture it was derived from.
       const finalState = this.finalStateOf(bound, name)
       if (finalState) return this.partialStateRead(bound, finalState, tok, name)
+      // ⭐⭐ (engine 156) A RUNNING VALUE THAT IS BEING BUILT IS NOT BUILT AGAIN INSIDE ITSELF: two that read each other (`v := f()`, where a
+      // `var` of `f` starts at `v[1]` and `f` reads `v[1]` beside it) each asked for the other until the depth limit, at every read: a
+      // script of 13 lines never ended. One running value holds one past, so the bar-by-bar run draws it (`partialStateRead`'s `coupled`).
+      // ⛔ At the SECOND time: the first re-entry is `partialStateRead`'s own case (`a := b + close`, `b := a - open`), which it answers or names.
+      if (this.finalBindings.get(name) === bound && this.stateBuilds.filter((b) => b === bound.seed).length > 1) {
+        const coupled = new PineRefusal('pine:state',
+          `${REFUSALS['pine:state']} — \`${name}\` and another running value of this script are each made from the other's past, and one accumulator holds only one`,
+          bound.at || locate(tok))
+        // ⛔ not `route`: a routed document is not held to the listing (`memberPaneDefinition`), and this one's first bars depend on where it starts
+        throw coupled
+      }
       // ⛔⛔ C11c — A `var` WHOSE LATER REASSIGNMENT THIS ENGINE COULD NOT FOLD IS
       // NOT THE VALUE IT HELD HERE. `bound` is the binding where this read stands
       // (a statement's START, the positional read); when the program's last
@@ -10592,13 +10714,16 @@ export class Resolver {
         // count until its first reset — trend-duration's `TrendCount` on the bar
         // of its first flip, pushed into the window every later text reads.
         const bareOnly = reads.history === 0 && reads.guarded === 0 && reads.bare > 0
-        args[spec.recurrence.seed] = boolLatch ? boolLatch.seed : switchedState
+        const stated = boolLatch || barCounter ? null : pastReadsStated(update, seed, reads, this)
+        args[spec.recurrence.seed] = boolLatch ? boolLatch.seed : stated
+          ? (switchedState ? switchedVarSeed(readingSeed(stated.seed, 'update')) : stated.seed)
+          : switchedState
           ? switchedVarSeed(bareOnly ? readingSeed(varSeedOf(seed, reads), 'update') : varSeedOf(seed, reads))
           : barCounter && containsSelfSeries(update, this.table)
             && !forgetsItsSeed(update, this.table, PINE_STATE_WARMUP)
             ? switchedVarSeed(readingSeed(varSeedOf(seed, reads), 'update'))
             : varSeedOf(seed, reads)
-        args[spec.recurrence.body] = update
+        args[spec.recurrence.body] = stated ? stated.update : update
         args[spec.recurrence.warmup] = cNum(PINE_STATE_WARMUP)
         return cCall('accum', args)
       } finally { this.env = prevEnv }
@@ -10680,7 +10805,7 @@ export class Resolver {
           this.frames.push(bound.args.map((a) => ({ kind: 'expr', node: a.value, env: bound.env })))
           const innerEnv = this.env
           this.env = part.env || innerEnv
-          try { return this.resolve(part.node) } finally { this.frames.pop(); this.env = innerEnv }
+          try { this.askedNumber = this.numberWritten(part.node); return this.resolve(part.node) } finally { this.frames.pop(); this.env = innerEnv }
         })
         if (!out) {
           // ⭐ C27 — a tuple element of a request below the chart names why.
@@ -10786,7 +10911,14 @@ export class Resolver {
     // ⭐ A PLAIN RECURRENCE IS AN ACCUMULATOR WITH ITS OWN `self` TOO, so it
     // goes on the build stack as its own marker: a `var` read inside it cannot
     // inline its partial update there (`partialStateRead`).
-    const buildMarker = (isFinalOfMutable || isSelfRef) ? { plain: name } : null
+    const buildMarker = (isFinalOfMutable || isSelfRef) ? { plain: name, of: bound, local: isLocalFinal } : null
+    // (engine 156) …and one that is being built is not built again inside itself, as a `var` is not (`coupled`, above)
+    if (isFinalOfMutable && !isLocalFinal && this.stateBuilds.filter((b) => b && b.plain === name && b.of === bound).length > 1) {
+      const coupled = new PineRefusal('pine:state',
+        `${REFUSALS['pine:state']} — \`${name}\` and another running value of this script are each made from the other's past, and one accumulator holds only one`,
+        bound.at || locate(tok))
+      throw coupled
+    }
     if (isFinalOfMutable || isSelfRef) {
       this.buildingRecurrence = name
       this.stack = new Set()
@@ -10799,6 +10931,14 @@ export class Resolver {
     if (bound.at && Number.isFinite(bound.at.index)) this.readAt = bound.at.index
     try {
       const body = this.resolve(bound.node)
+      // ⭐ (engine 156) …and the step loop's own limit, as a `var` is asked it: `x := ta.change(x[1])` built a document the chart then threw on
+      const outsideStep = isFinalOfMutable || isSelfRef ? selfOutsideTheStepLoop(body, this.table) : null
+      if (outsideStep) {
+        const unsteppable = new PineRefusal('pine:state',
+          `${REFUSALS['pine:state']} — \`${name}\` reads its own running value inside ${outsideStep} within its own update, and the bar-by-bar `
+          + 'accumulator keeps that value, not a window over its past', bound.at || locate(tok))
+        throw unsteppable
+      }
       if (isFinalOfMutable && this.recurrenceSeeds.has(name)
           && containsSelfSeries(body, this.table)) {
         // 🔴🔴 THE CONVERGENCE GATE — see `forgetsItsSeed`; a switched body is
@@ -11098,6 +11238,7 @@ export class Resolver {
     if (!tableOp || !own(this.table.operators, tableOp)) return null
 
     return this.throughBinding(binding, (b) => {
+      if (this.strict && neverIsRead(op)) return null
       const cond = oneArgBarssince(b.node)
       if (cond) {
         return cOp(tableOp, [
@@ -11382,6 +11523,35 @@ export class Resolver {
       this.stack.delete(binding)
       this.env = prevEnv
     }
+  }
+
+  /** ⭐⭐ ENGINE 154 — IS THIS VALUE WRITTEN AS A NUMBER? `x = close > open ? 1 : 0` comes to the same tree as the yes/no `close > open`, and is
+   *  none: before the listing `x[1]` is missing (`hist-check-605` A18 on a request; `vw-v6-bool-history-bar0`), where a yes/no is false.
+   *  ⚰️ `nz(x[1], 5)` was 0 on the first bar. A name, a function's result and a request's value are read through; `false`: not shown to be one. */
+  numberWritten(node, depth = 0) {
+    if (!node || typeof node !== 'object' || depth > 32) return false
+    const next = (n) => this.numberWritten(n && n.value !== undefined && n.type === undefined ? n.value : n, depth + 1)
+    if (node.type === 'number') return !(node.tok && node.tok.kind === 'ident')
+    if (node.type === 'unary') return node.op !== 'not'
+    if (node.type === 'binary') return ['+', '-', '*', '/', '%'].includes(node.op)
+    if (node.type === 'ternary') return next(node.yes) || next(node.no)
+    if (node.type === 'offset') return next(node.arg)
+    // (engine 156) …and a `var` is what it is declared with (`var x = 0.0`, then `(c ? x[1] : x)[1]`: 0 on the first bar, which is missing)
+    const through = (b) => (b && b.kind === 'expr' && b.node ? this.numberWritten(b.node, depth + 1)
+      : b && b.kind === 'state' && b.seed ? this.numberWritten(b.seed, depth + 1) : false)
+    if (node.type === 'bound') return this.throughBinding(node.binding, through) === true
+    if (node.type === 'name') return this.env.has(node.name) && this.throughBinding(this.env.get(node.name), through) === true
+    if (node.type !== 'call') return false
+    const fn = this.env.get(node.name)
+    if (fn && fn.kind === 'fn') {
+      if (!fn.value || fn.value.kind !== 'expr' || !fn.value.node || this.frames.length >= MAX_CALL_DEPTH) return false
+      const callerEnv = this.env
+      this.frames.push((node.args || []).map((a) => ({ kind: 'expr', node: a.value, env: callerEnv })))
+      this.env = fn.value.env || callerEnv
+      try { return this.numberWritten(fn.value.node, depth + 1) } finally { this.frames.pop(); this.env = callerEnv }
+    }
+    if (node.name === 'request.security') return next((node.args || [])[2])
+    return node.name === 'nz' && next((node.args || [])[0])
   }
 
   /** Walk into a binding the way `resolveBinding` does, but for a QUESTION about
@@ -11840,6 +12010,110 @@ export class Resolver {
     try { return this.formatTextOf(fn.value.node, depth + 1) } finally { this.frames.pop(); this.env = callerEnv }
   }
 
+  /** ⭐⭐⭐ ENGINE 152 — WHAT A PLOT'S `linewidth`, `style`, `location` OR `size` SETTLES TO AT THE SCRIPT'S OWN SETTINGS: a `number` node, or the
+   *  built-in word itself as a `name` node (`plot.style_cross`), or null where it does not settle.
+   *  ⚰️ Only a literal was read, so `linewidth = lw` over `lw = input.int(3)` and `style = pick == "Columns" ? plot.style_columns : …` were each drawn
+   *  as a plain 1 px line, and nothing said so (99 and 50 real scripts). Pine takes no per-bar value in these places, so each is known before bar 0:
+   *  through a name, a setting at its default, a `? :`, a `switch`, and a one-expression function of the script's own. ⛔ It reads and mints nothing. */
+  settledLookOf(node, env = null, colour = false) {
+    const kept = { env: this.env, mint: this.paramMint, sink: this.noteSink, knobs: this.knobReads, enums: this.enumInputs, colours: this.lookColours }
+    this.lookColours = colour
+    const sets = [this.usedInputs, this.windowBoundInputs, this.displacementBoundInputs]
+    const held = sets.map((x) => [...x])
+    this.paramMint = null
+    this.noteSink = () => {}
+    this.knobReads = new Set()
+    this.enumInputs = false
+    if (env) this.env = env
+    try { return this.lookArmOf(node, 0) } catch (err) { if (isStackOverflow(err)) throw err; return null } finally {
+      this.env = kept.env
+      this.paramMint = kept.mint
+      this.noteSink = kept.sink
+      this.knobReads = kept.knobs
+      this.enumInputs = kept.enums
+      this.lookColours = kept.colours
+      sets.forEach((x, i) => { x.clear(); for (const v of held[i]) if (x instanceof Map) x.set(v[0], v[1]); else x.add(v) })
+    }
+  }
+
+  /** A number a settled expression comes to, its settings at their defaults, or null. */
+  lookNumberOf(node) {
+    let tree = null
+    try { tree = this.resolve(node) } catch (err) { if (isStackOverflow(err)) throw err; return null }
+    if (!tree) return null
+    const v = constantValueOf(tree) ?? knobTestValue(tree, knobDefaultsOf(tree))
+    return typeof v === 'boolean' ? Number(v) : Number.isFinite(v) ? v : null
+  }
+
+  lookArmOf(node, depth) {
+    if (!node || typeof node !== 'object' || depth > 64) return null
+    if (node.type === 'number' || node.type === 'string') return node
+    // (engine 153) a level's colour, read the same way: the colour itself, or `color.new` / `color.rgb` of what its parts settle to
+    if (this.lookColours && node.type === 'colour') return node
+    if (this.lookColours && node.type === 'call' && (node.name === 'color.new' || node.name === 'color.rgb')) {
+      const args = node.args.map((a) => ({ ...a, value: this.lookArmOf(a.value, depth + 1) }))
+      return args.every((a) => a.value) ? { ...node, args } : null
+    }
+    const through = (b) => {
+      if (!b) return null
+      if (b.kind === 'switch') return this.fixedSwitchArmOf(b, depth + 1)
+      return b.kind === 'expr' && b.node ? this.lookArmOf(b.node, depth + 1) : null
+    }
+    if (node.type === 'bound') return this.throughBinding(node.binding, through)
+    if (node.type === 'name' && !own(this.table.series, node.name)) {
+      const b = this.env.get(node.name)
+      if (!b) return node
+      if (b.colourSwitch && b.colourSwitch.node) {   // a `name = switch` with no subject: the chain its declaration hung
+        const prev = this.env
+        this.env = b.colourSwitch.env || prev
+        try { return this.lookArmOf(b.colourSwitch.node, depth + 1) } finally { this.env = prev }
+      }
+      // (a colour held by a `var` nothing reassigns is that colour, the C37 rule)
+      const fixed = this.fixedVarBinding(b, node.name)
+        || (this.lookColours && this.mutatedKnown && b.kind === 'state' ? neverReassignedVarSeed(b, node.name, this.mutated) : null)
+      return fixed ? this.lookArmOf(fixed.node, depth + 1) : this.throughBinding(b, through)
+    }
+    if (node.type === 'ternary') {
+      const v = this.lookNumberOf(node.test)
+      return v === null ? null : this.lookArmOf(v ? node.yes : node.no, depth + 1)
+    }
+    const fn = node.type === 'call' && Array.isArray(node.args) ? this.env.get(node.name) : null
+    if (fn && fn.kind === 'fn' && fn.value && Array.isArray(fn.params)) {
+      if (node.args.some((a) => a.name) || node.args.length !== fn.params.length || this.frames.length >= MAX_CALL_DEPTH) return null
+      const callerEnv = this.env
+      this.frames.push(node.args.map((a) => ({ kind: 'expr', node: a.value, env: callerEnv })))
+      this.env = fn.value.env || callerEnv
+      try { return through(fn.value) } finally { this.frames.pop(); this.env = callerEnv }
+    }
+    const v = this.lookNumberOf(node)
+    if (v !== null) return { type: 'number', value: v, tok: node.tok }
+    const text = this.stringValueOf(node)
+    return typeof text === 'string' ? { type: 'string', value: text, tok: node.tok } : null
+  }
+
+  /** The arm a `switch` settles on before bar 0, as `lookArmOf` reads it: by its subject (a text or a number), or, with none, the first arm whose
+   *  own test holds; else its default. */
+  fixedSwitchArmOf(bound, depth) {
+    if (!Array.isArray(bound.arms)) return null
+    const prev = this.env
+    if (bound.env) this.env = bound.env
+    try {
+      const text = bound.subject ? this.stringValueOf(bound.subject) : null
+      const num = bound.subject && text === null ? this.lookNumberOf(bound.subject) : null
+      if (bound.subject && text === null && num === null) return null
+      let picked = bound.fallback
+      for (const arm of bound.arms) {
+        let label = null
+        try { label = parseWholeExpression(arm.match) } catch { return null }
+        const is = text !== null ? this.stringValueOf(label) : this.lookNumberOf(label)
+        if (is === null) return null
+        if (bound.subject ? is === (text !== null ? text : num) : is) { picked = arm.binding; break }
+      }
+      return picked ? this.throughBinding(picked, (b) => (b && b.kind === 'expr' && b.node ? this.lookArmOf(b.node, depth + 1)
+        : b && b.kind === 'switch' ? this.fixedSwitchArmOf(b, depth + 1) : null)) : null
+    } finally { this.env = prev }
+  }
+
   /** ⭐⭐ e95 — a `switch` binding as a format: the arm its fixed subject takes (a text this Resolver fixes, or
    *  a fixed whole number against numeric labels), else its default, folded by `formatTextOf`; null otherwise. */
   formatSwitchOf(bound, depth) {
@@ -11959,6 +12233,17 @@ export class Resolver {
     return out
   }
 
+  /** ⭐⭐ ENGINE 154 — the chart's own symbol, read where another symbol is asked for (`syminfo.main_tickerid`, `hist-check-606` A9: the
+   *  chart's there too). The binding folds a `symtext` under a request as the REQUESTED symbol's (`bind.js::symbolConstsWithin`), so it is
+   *  not said here; the run holds the two apart. ⚰️ It was the other symbol's name. */
+  symText(name, tok) {
+    if (tok && tok.ofChart && this.requestOther) {
+      throw new PineRefusal('pine:request', `${REFUSALS['pine:request']} — \`syminfo.main_tickerid\` in a request for \`${this.requestOther.ticker}\` is `
+        + 'the chart\'s own symbol, and this reading of the script holds one symbol at a time', locate(tok)).withCause('request:symbol-in-context', name)
+    }
+    return { type: 'symtext', name: BUILTIN_SYMBOL_SCOPED[name] }
+  }
+
   /** A node as the SYMBOL's text — a `symtext` — reached through names and
    *  parameters only, else null. `stringValueOf`'s walk, for the one kind of
    *  text that is settled at bind time rather than here. ⛔ The binding is
@@ -11974,7 +12259,7 @@ export class Resolver {
     const bound = this.env.get(node.name)
     if (bound) return this.throughBinding(bound, (b) => this.symTextOf(b.node, depth + 1))
     return own(BUILTIN_SYMBOL_SCOPED, node.name)
-      ? { type: 'symtext', name: BUILTIN_SYMBOL_SCOPED[node.name] } : null
+      ? this.symText(node.name, node.tok) : null
   }
 
   /** A node as BIND-TIME TEXT: a `string` node for something already known, or a
@@ -12016,7 +12301,7 @@ export class Resolver {
       // namespace guards for a name already decided, so a member who had written
       // `syminfo = 5` would get a confusing refusal from inside a text predicate.
       // The map is the authority; ask it directly.
-      return { type: 'symtext', name: BUILTIN_SYMBOL_SCOPED[node.name] }
+      return this.symText(node.name, node.tok)
     }
     return null
   }
@@ -12801,8 +13086,8 @@ export class Resolver {
     } else {
       // a growing window: slots 0 … size−1 are filled, so a fold carries the
       // running value only through slots that exist (`has`).
-      // ⭐ door-deadline — THESE FOLDS ARE BUILT BY COPYING, AND THE UNSHIFT ONE DOUBLES EVERY SLOT (its running
-      // value appears in both arms), so it is the one walk of a translation no budget bounded: measured, most of a
+      // ⭐ door-deadline — THESE FOLDS ARE BUILT BY COPYING, AND THE UNSHIFT ONE DOUBLED EVERY SLOT until
+      // engine 152 (its running value stood in both arms), so it was the one walk of a translation no budget bounded: measured, most of a
       // member-door call that ran for minutes on a public script. Each step of the fold is charged to the door BEFORE
       // its copies are made, by the tokens it carries (`tickDoorOnly` in `step`, which both orders call once a slot: a
       // no-op with no door window, so the tokens and every answer are unchanged), and the copies themselves are the
@@ -12810,24 +13095,28 @@ export class Resolver {
       // ⚰️ MEASURED, BOTH WAYS IT WENT WRONG: a copy token by token, ticking each, ran one public script's call on to
       // the deadline where the spread had finished; a bulk `concat` made the worker exit at once, every time. Keep the
       // spreads.
-      const step = (acc, j) => {
+      const step = (acc, slot) => {
         tickDoorOnly(acc.length)
         return member === 'max' || member === 'min'
-          ? [I(`math.${member}`), P('('), ...acc, P(','), ...v(j), P(')')]
-          : [P('('), ...acc, P('+'), ...v(j), P(')')]
+          ? [I(`math.${member}`), P('('), ...acc, P(','), ...slot, P(')')]
+          : [P('('), ...acc, P('+'), ...slot, P(')')]
       }
       if (w.order === 'unshift') {
-        // index order j = 0, 1, …: acc_j = has(j) ? step(acc_{j-1}, j) : acc_{j-1}
+        // index order j = 0, 1, …: a slot that is not there adds nothing to a sum, and is the first slot again to an extreme
+        // (⚰️ engine 152: `has(j) ? step(acc, j) : acc` wrote the running value out twice a slot, 2^cap copies of it: a window of
+        // 20 held a member's door for five minutes and 5 GB before it was refused. The same numbers, one copy.)
         body = v(0)
         for (let j = 1; j < w.cap; j += 1) {
-          body = [P('('), ...has(j), P('=='), N(1), P('?'), ...step(body, j), P(':'), ...body, P(')')]
+          const none = member === 'max' || member === 'min' ? v(0) : [N(0)]
+          const slot = [P('('), ...has(j), P('=='), N(1), P('?'), ...v(j), P(':'), ...none, P(')')]
+          body = step(body, slot)
         }
       } else {
         // index order is oldest first — j = size−1 down to 0:
         // acc_j = has(j+1) ? step(acc_{j+1}, j) : v(j)
         body = v(w.cap - 1)
         for (let j = w.cap - 2; j >= 0; j -= 1) {
-          body = [P('('), ...has(j + 1), P('=='), N(1), P('?'), ...step(body, j), P(':'), ...v(j), P(')')]
+          body = [P('('), ...has(j + 1), P('=='), N(1), P('?'), ...step(body, v(j)), P(':'), ...v(j), P(')')]
         }
       }
       if (member === 'avg') body = [P('('), ...body, P(')'), P('/'), ...sizeToks()]
@@ -13171,7 +13460,7 @@ export class Resolver {
         // because resolving `ta.obv` or a one-argument `ta.barssince` IS the
         // refusal this is deciding not to need. See `contextBoundedPlan` for why
         // each rewrite is an identity rather than a convenience.
-        const bounded = contextBoundedPlan(node)
+        const bounded = contextBoundedPlan(node, this.strict)
         if (bounded) {
           const boundedOp = PINE_OP_TO_TABLE[bounded.op]
           if (boundedOp && own(this.table.operators, boundedOp)) {
@@ -13258,7 +13547,10 @@ export class Resolver {
         // returns null for the number and this falls through to the ordinary
         // refusal, which names the operand.
         if (node.op === '==' || node.op === '!=') {
-          const lt = this.textOperandOf(node.left)
+          // ⚰️ ENGINE 152 — `syminfo.mintick == 0.01` was refused as "a text question asked of a number": a comparison with a NUMBER
+          // field on either side is an ordinary one, and only `str.*` asks for its text (`textOperandOf`'s refusal stays there).
+          const numField = (n) => !!n && n.type === 'name' && own(BUILTIN_SYMBOL_NUMERIC, n.name)
+          const lt = numField(node.left) || numField(node.right) ? null : this.textOperandOf(node.left)
           const rt = lt ? this.textOperandOf(node.right) : null
           if (lt && rt && (lt.type === 'symtext' || rt.type === 'symtext')) {
             return { type: 'textop', name: node.op === '==' ? 'eq' : 'ne', args: [lt, rt] }
@@ -13598,7 +13890,12 @@ export class Resolver {
             else this.selfReads.history += 1
           }
           const base = cSeries(spec.recurrence.binds)
-          return lag === 0 ? base : { type: 'offset', value: lag, args: [base] }
+          // (engine 156) `x[1]` where the chain's start-of-bar value is about to be put (`previousBarOf`): the same bar's value, and missing on the
+          // first one, where the bare name is what it was declared with
+          const written = lag === 0 && this.partialSelf && this.stateBuilds.length === this.partialSelf.depth
+          const read = lag === 0 && !written ? { ...base } : { type: 'offset', value: lag, args: [base] }
+          if (!written) SELF_PAST_READS.set(read, node.n)
+          return read
         }
         const blockRead = this.blockLocalHistory(node)
         if (blockRead !== null) return blockRead
@@ -13616,7 +13913,8 @@ export class Resolver {
         // reach the seam the same way and nesting needs no special case.
         const child = this.resolve(node.arg)
         const wrote = node.arg.type === 'name' ? `${node.arg.name}[${node.n}]` : null
-        return v6BoolHistory(barOffsetNode(child, node.n, this.table, node.tok, wrote), node.n, histVersion)
+        const past = barOffsetNode(child, node.n, this.table, node.tok, wrote)
+        return this.numberWritten(node.arg) ? past : v6BoolHistory(past, node.n, histVersion)
       }
       case 'name': return this.resolveName(node)
       case 'call': return this.resolveCall(node)
@@ -13764,6 +14062,13 @@ export class Resolver {
     return bound.node && bound.node.type === 'selfref' ? node.n - 1 : null
   }
 
+  /** (engine 156) Is `name`, where this read stands, a variable a function or a block declared for itself, and not the script's? */
+  isAnother(name) {
+    const here = this.env.get(name)
+    const top = this.finalBindings.get(name)
+    return !!here && (here.kind === 'param' || OWN_NAMES.has(here) || (here.kind === 'state' && !(top && top.kind === 'state' && top.seed === here.seed)))
+  }
+
   /** `name[k]` where `name` is a PLAIN name the script reassigns later. It means
    *  TWO different trees depending on WHERE it is read — `self` inside that
    *  name's own update, the whole accumulator offset k bars anywhere else. Four
@@ -13780,6 +14085,18 @@ export class Resolver {
     if (!this.mutated.has(name) && this.buildingRecurrence !== name) return null
     const spec = this.table.functions.accum
     if (!spec) return null
+    // ⭐⭐ (engine 156) IN A FUNCTION, WHAT THE CALLS BEFORE THIS ONE SAW: the variable as it stood at the call, some bars back, and not as each
+    // bar ended (`prev() => q[1]` called above the last `q := …`: `hist-check-672` to `-674`, `read above`; blank on every bar before).
+    if (FN_PAST_READS.has(node.arg.tok)) {
+      const here = this.env.get(name)
+      if (here && here.kind === 'expr' && this.finalBindings.get(name) !== here) return barOffsetNode(this.resolve(node.arg), node.n, this.table, node.tok, `${name}[${node.n}]`)
+    }
+    // (engine 156) a function's own variable is not the script's of that name, being built or not (`v := f()`, where `f` keeps a `var v` of its own)
+    // ⛔ …unless it is the one the variable being built was written over (`f(x) =>`, `x = nz(x[1]) + 1`): that past is its own. A line
+    // of the script (`at`), and not an argument: `p` handed `nz(p[1], close)` of the caller's own `p` is no running value
+    const read = this.env.get(name)
+    const overThis = (b) => b && b.plain === name && (b.local || (read && read.kind === 'param' && b.of && b.of.at && b.of.env instanceof Map && b.of.env.get(name) === read))
+    if (this.buildingRecurrence === name && !this.stateBuilds.some(overThis) && this.isAnother(name)) return null
     if (this.buildingRecurrence === name) {
       // ⛔ SEED-BY-PRIOR-BINDING IS THE MUTABLE FORM'S ANSWER ONLY. A plain
       // self-reference states its seed in the `na` arm, and a same-named outer
@@ -13789,6 +14106,15 @@ export class Resolver {
       if (bound && !this.recurrenceSeeds.has(name)) {
         this.recurrenceSeeds.set(name, bound)
         this.recurrenceSeedAt.set(name, locate(tok))
+      }
+      // ⭐⭐ (engine 156) …AND ONLY ITS OWN BUILD MAY WRITE ITS `self`. A held value made from this one's past (`v1 := v2[1]`, then `v1[1]` inside `v2`'s
+      // update) is an accumulator nested in this one, and a `self` written there is the nested one's own: `v1` read its own past for `v2`'s and
+      // never moved. Two carried values, so the bar-by-bar run draws it.
+      const building = this.stateBuilds[this.stateBuilds.length - 1]
+      if (building && building.plain !== name) {
+        const nested = new PineRefusal('pine:state',
+          `${REFUSALS['pine:state']} — \`${name}\` is read a bar back by another running value inside its own update, and one accumulator holds only one`, locate(tok))
+        throw nested
       }
       const base = cSeries(spec.recurrence.binds)
       return node.n === 1 ? base : { type: 'offset', value: node.n - 1, args: [base] }
@@ -13813,6 +14139,9 @@ export class Resolver {
         return { type: 'offset', value: node.n, args: [column] }
       }
     }
+    // ⭐ (engine 156) …and one it never writes again is itself: the script's variable of that name is another one. ⚰️ `d = p` in a function
+    // beside `d := d[1]` of the script read the script's past, which is blank on every bar (`hist-check-669` to `-671`, `keep`)
+    if (this.isAnother(name)) return null
     if (this.recurrenceColumns.has(name)) {
       return { type: 'offset', value: node.n, args: [this.recurrenceColumns.get(name)] }
     }
@@ -14310,7 +14639,7 @@ export class Resolver {
       // the moment a symbol is chosen; without a symbol it does not fold and the
       // check downstream refuses NAMING the operand.
       if (own(BUILTIN_SYMBOL_SCOPED, name)) {
-        return { type: 'symtext', name: BUILTIN_SYMBOL_SCOPED[name] }
+        return this.symText(name, node.tok)
       }
       // ⭐⭐ (2026-09-28) A NUMBER A SYMBOL SETTLES — `syminfo.mintick`. See
       // `BUILTIN_SYMBOL_NUMERIC`: same bind-time channel as `ticker`, one
@@ -14427,7 +14756,7 @@ export class Resolver {
       // two resolution paths is the `lesson_rail_the_mirror_not_just_the_lane`
       // shape, and RC-E in `PARITY-ROOT-CAUSE.md` is this programme paying for
       // exactly that (RC-A reached one lane of two).
-      const reconciled = clockTransformFor(name, this.pineVersion)
+      const reconciled = clockTransformFor(name, this.pineV1 ? 1 : this.pineVersion)
       if (reconciled) return reconciled
       if (own(PINE_CLOCK_MISMATCH, name)) {
         throw new PineRefusal('pine:builtin',
@@ -14561,6 +14890,16 @@ export class Resolver {
     }
     const offer = this.mintickGuardOffer(node)
     if (offer) throw offer
+    // ⭐ ENGINE 153 — inside a settled number, a script function handed settled values is the number it answers (`toText(atLeast(n))`)
+    if (this.settlingNumber) {
+      const v = this.throughSettledCall(node, (n) => this.settledNumberOf(n))
+      if (v !== null) return cNum(v)
+      // …and `str.tonumber(input.string("30"))` the number its text spells (digits alone: any other spelling is left as it is)
+      if (node.name === 'str.tonumber' && (node.args || []).length === 1 && !node.args[0].name) {
+        const text = this.stringValueOf(node.args[0].value)
+        if (typeof text === 'string' && /^\d{1,15}(\.\d{1,15})?$/.test(text)) return cNum(Number(text))
+      }
+    }
     const name = node.name
     const barsBack = this.strict && !this.shadowedByDefinition(name) ? barsBackOf(node) : null
     if (barsBack) {
@@ -15361,8 +15700,18 @@ export class Resolver {
   /** ⭐ ENGINE 138 — the number an expression is before the first bar, or null: every part of it a number written into the
    *  script, an input, or the chart's own timeframe. `na(x)` and `nz(x)` of such a number are settled too. */
   settledNumberOf(node) {
+    // ⭐ ENGINE 153 — `sessionOpen and timeframe.isweekly` on a daily chart is false whatever the first side is on a bar
+    if (node && node.type === 'binary' && (node.op === 'and' || node.op === 'or') && this.requestSettledFunctions) {
+      const decides = (v) => v !== null && (node.op === 'and' ? v === 0 : v !== 0)
+      if (decides(this.settledNumberOf(node.left)) || decides(this.settledNumberOf(node.right))) return node.op === 'and' ? 0 : 1
+    }
+    const symbolTest = this.requestSettledFunctions && this.requestSettledFunctions.symbolTest
     const plain = (t) => {
       if (!t || typeof t !== 'object' || !Array.isArray(t.args)) return t
+      if (t.type === 'textop' && symbolTest) {
+        const v = symbolTest(t)
+        if (Number.isFinite(v)) return { type: 'num', value: Number(v) }
+      }
       const args = t.args.map(plain)
       if (t.type === 'call' && (t.name === 'na' || t.name === 'nz') && args.length) {
         const v = args[0] && args[0].type === 'num' ? args[0].value : constantTestValue(args[0])
@@ -15372,7 +15721,9 @@ export class Resolver {
       return Number.isFinite(v) ? { type: 'num', value: v } : { ...t, args }
     }
     let tree = null
-    try { tree = plain(this.resolve(node)) } catch (err) { if (isStackOverflow(err)) throw err; return null }
+    const was = this.settlingNumber
+    this.settlingNumber = true
+    try { tree = plain(this.resolve(node)) } catch (err) { if (isStackOverflow(err)) throw err; return null } finally { this.settlingNumber = was }
     if (!tree) return null
     const v = tree.type === 'num' ? tree.value : constantTestValue(tree)
     return Number.isFinite(v) ? v : null
@@ -15433,7 +15784,12 @@ export class Resolver {
       // the chart's own on any timeframe and is not a folded period VALUE.
       this.periodCodeRead = (this.periodCodeRead || 0) + 1
       let lit
-      try { lit = this.stringValueOf(raw) } finally { this.periodCodeRead -= 1 }
+      try { lit = this.stringValueOf(raw) } catch (err) { if (!this.settlingNumber || isStackOverflow(err)) throw err; lit = null } finally { this.periodCodeRead -= 1 }
+      // ⭐ ENGINE 153 — inside a settled number, a timeframe the script works out is read as a request's is (`in_seconds(auto ? pick() : manual)`)
+      if (lit === null && this.settlingNumber) {
+        const reach = this.requestTimeframeReach()
+        lit = this.ownTimeframeOf(raw, 0, reach) !== null ? this.periodInForce(name, node && node.tok) : this.timeframeLiteralOf(raw, 0, reach)
+      }
       // ⭐ THE SPELLING MAP IS ASKED, NOT COPIED. `'1H'`, `'1D'` and `'4H'` are
       // Pine spellings of codes this engine already holds, and recognising them
       // here rather than only their bare forms is free.
@@ -15451,13 +15807,13 @@ export class Resolver {
       // loop — and the door then refused the whole script
       // (`pine:object-removal-lost`) on a daily chart where those blocks never run.
       // ⛔ It waits for the object lane to fold a timeframe-dead branch per rung.
-      // ⭐ A MULTI-MONTH CODE ("3M", "12M") IS NOT A TIMEFRAME THIS ENGINE
+      // ⭐ A MULTI-MONTH CODE ("3M", "12M"; "3D" and "2W" since 154) IS NOT A TIMEFRAME THIS ENGINE
       // SERVES, but its LENGTH is measured — "12M" read exactly 12 × "M" on the
       // vendor (vw-time-tf, T15) — so the number is answered without pretending
       // the code is one the charts hold.
       if (code === null && lit !== null) {
-        const months = monthsSeconds(lit)
-        if (months !== null) return cNum(months)
+        const several = multipleSeconds(lit)
+        if (several !== null) return cNum(several)
       }
     }
     if (code === null) return null
@@ -15985,6 +16341,12 @@ export class Resolver {
       const taken = this.constantBranchOf(node)
       return taken ? this.sessionTextOf(taken, depth + 1) : null
     }
+    // ⭐ ENGINE 153 — …and as v1 to v4 write a choice: `iff(DST == 0, "0000-0900", "0100-1000")`
+    if (node.type === 'call' && node.name === 'iff' && this.pineVersion < 5 && !this.env.get('iff')
+        && (node.args || []).length === 3 && !node.args.some((a) => a && a.name)) {
+      const [test, yes, no] = node.args.map((a) => a.value)
+      return this.sessionTextOf({ type: 'ternary', test, yes, no, tok: node.tok }, depth + 1)
+    }
     if (node.type === 'name') {
       const bound = this.env.get(node.name)
       return bound ? this.throughBinding(bound, (b) => this.sessionTextOf(b.node, depth + 1)) : null
@@ -16020,6 +16382,8 @@ export class Resolver {
     }
     // ⭐⭐ (request unit PR 2) — a call to a script function the runtime lane handed over settled
     if (reach && reach.calls && node.type === 'call') {
+      // (engine 152: `str.tostring(timeframe.period)` is the text it was given)
+      if ((node.name === 'str.tostring' || node.name === 'tostring') && node.args.length === 1 && !node.args[0].name) return this.ownTimeframeOf(node.args[0].value, depth + 1, reach)
       return this.throughSettledCall(node, (n) => this.ownTimeframeOf(n, depth + 1, reach))
     }
     if (node.type === 'name') {
@@ -16068,8 +16432,8 @@ export class Resolver {
     let s = null
     try { s = this.requestSettledFunctions.get(node.name) } catch { s = null }
     if (!s || !s.node || !Array.isArray(s.params)) return null
-    const args = node.args || []
-    if (args.some((a) => !a || a.name) || args.length !== s.params.length) return null
+    const args = settledArgsOf(node.args, s.params, s.defaults)
+    if (!args) return null
     if (this.stack.has(s)) this.cycleReads += 1
     if (this.frames.length >= MAX_CALL_DEPTH || this.stack.has(s)) return null
     if (this.touchedReads) this.touchedReads.names.add(s)
@@ -16079,7 +16443,7 @@ export class Resolver {
     s.params.forEach((p, k) => bodyEnv.set(p, { kind: 'param', index: k, name: p }))
     for (const ln of s.lines || []) bodyEnv.set(ln.name, { kind: 'expr', node: ln.node })
     this.stack.add(s)
-    this.frames.push(args.map((a) => ({ kind: 'expr', node: a.value, env: callerEnv })))
+    this.frames.push(args.map((a) => ({ kind: 'expr', node: a.node, env: a.given ? callerEnv : new Map(s.env || []) })))
     this.env = bodyEnv
     try { return fn(s.node) } finally { this.frames.pop(); this.env = callerEnv; this.stack.delete(s) }
   }
@@ -16116,7 +16480,7 @@ export class Resolver {
       if (text !== null) return text
       const n = this.settledNumberOf(node.args[0].value)
       // (a whole number: its digits, whatever the locale or the symbol's own number format)
-      return Number.isInteger(n) && n > 0 ? String(n) : null
+      return Number.isInteger(n) && (reach.anyText ? n >= 0 : n > 0) ? String(n) : null   // (a clock time's `0`: `"0" + str.tostring(m)`)
     }
     // (`runtime/text.js::timeframeText`, read on TradingView for 99 numbers of seconds)
     if (reach && reach.calls && node.type === 'call' && node.name === 'timeframe.from_seconds' && node.args.length === 1
@@ -16287,7 +16651,7 @@ export class Resolver {
     if (kw === 'true') return 'on'
     if (kw === 'false') return 'off'
     // ⭐ REQ — the constant written through a plain binding (`igaps = barmerge.gaps_off`)
-    const through = this.builtinNameThrough(v)
+    const through = this.settledWordOf(v)
     if (through === 'barmerge.gaps_off') return 'off'
     if (through === 'barmerge.gaps_on') return 'on'
     // A name bound to a constant (`gaps = igaps`, an `input.bool`): ask the
@@ -16678,7 +17042,10 @@ export class Resolver {
       // ⛔ REQ — a symbol written through `ticker.modify(…)` now reads as the chart's own where
       // nothing is modified (`unmodifiedTickerArg`); BELOW the chart it keeps the refusal it had
       // (a ticker-building call names a session), so no lower read is newly served by that rule.
-      asked.session = call ? call.name : (asked.symbolNode ? this.tickerModifierIn(asked.symbolNode) : null)
+      // ⭐⭐ ENGINE 155 — `symbolNode` is there only where the call hands back the chart's own symbol with nothing changed (`ownSymbolNameOf`),
+      // the regular session named among them: `hist-check-659` a5 and a7 are what it is unnamed, on every bar
+      const name = call ? call.name : (asked.symbolNode ? this.tickerModifierIn(asked.symbolNode) : null)
+      asked.session = ['ticker.modify', 'ticker.new', 'tickerid'].includes(name) ? null : name
     }
     const shape = lowerTfRefusal({
       code,
@@ -16758,7 +17125,7 @@ export class Resolver {
     // series, so once the gate is on it stays WITHHELD BY NAME with that sentence, whatever the price criteria say.
     // (Asked after every reason above, and only reached when the read is otherwise served: the gate's own refusal,
     // `lower-tf:store-unmeasured`, answers first while it is off.)
-    if (!what && volumeRead) {
+    if (!what && volumeRead && lowerTfVolumeUnproven()) {
       return { code: LOWER_TF_REFUSAL.VOLUME_DEFINITION,
         why: `${LOWER_TF_REFUSAL.VOLUME_DEFINITION}: the expression read at \`${code}\`, below this chart's timeframe, `
           + `reads ${volumeRead} — ${LOWER_TF_VOLUME_DEFINITION}, so it is not TradingView's value` }
@@ -16813,8 +17180,7 @@ export class Resolver {
       if (!isSession) continue
       // ⭐ REQ — the constant may be written through a plain binding (`isess = session.regular`,
       // then `session = isess`): `builtinNameThrough` follows it, and nothing else.
-      const spelled = this.builtinNameThrough(a.value)
-      if (!REGULAR_SESSIONS.has(spelled)) return null
+      if (!REGULAR_SESSIONS.has(this.sessionWordOf(a.value))) return null
     }
     // ⛔⛔ e97 U4 — THE ADJUSTMENT IS READ, NEVER IGNORED. It was: `ticker.new(prefix, sym, session.regular,
     // adjustment.dividends)` folded onto the plain symbol, a real and DIFFERENT number on every bar before an
@@ -16886,8 +17252,10 @@ export class Resolver {
     }
     if (node.name !== 'ticker.modify') return null
     const given = tickerArgsOf(node, REQUEST_TICKER_MODIFY_ARGS)
-    if (!given || !given.tickerid || given.backadjustment || given.settlement_as_close) return null
-    if (given.session && !REGULAR_SESSIONS.has(this.builtinNameThrough(given.session))) return null
+    // (engine 153: a settlement is a future's; a share's close is its close, `hist-check-579` A11 against A12 on 694 of 694 bars, and no
+    // future's bars are read here)
+    if (!given || !given.tickerid || given.backadjustment || (given.settlement_as_close && !SETTLEMENT_WORDS.has(this.builtinNameThrough(given.settlement_as_close)))) return null
+    if (given.session && !REGULAR_SESSIONS.has(this.sessionWordOf(given.session))) return null
     if (given.adjustment && this.requestAdjustmentDecline(node)) return null
     return given.tickerid
   }
@@ -16966,6 +17334,29 @@ export class Resolver {
    *  arguments that are Pine CONSTANTS and that scripts hoist into a name: a ticker call's `session`
    *  and `lookahead`. ⛔ It folds nothing and resolves nothing: a binding is followed only while it
    *  is a bare name. */
+  /** ⭐⭐ ENGINE 152 — the built-in word a request's `gaps` / `lookahead` settles to: through plain bindings (`builtinNameThrough`), a `? :`
+   *  whose test is settled, and a script function handed settled values (`f_barmergeGaps(setting)`: rotation-factor-buysell-pressure), as the
+   *  timeframe beside it is read. Null where any of it is only known on a bar. */
+  settledWordOf(node, depth = 0) {
+    if (!node || depth > 8) return null
+    if (node.type === 'ternary') {
+      const taken = this.settledBranchOf(node)
+      return taken ? this.settledWordOf(taken, depth + 1) : null
+    }
+    if (node.type === 'call') return this.throughSettledCall(node, (n) => this.settledWordOf(n, depth + 1))
+    if (node.type !== 'name') return null
+    const bound = this.env && this.env.get(node.name)
+    if (bound && bound.kind === 'param') return this.throughBinding(bound, (b) => this.settledWordOf(b.node, depth + 1))
+    if (bound && bound.kind === 'expr' && bound.node) return this.settledWordOf(bound.node, depth + 1)
+    const aliased = bound ? null : this.settledAliasOf(node.name)
+    return aliased ? this.settledWordOf(aliased, depth + 1) : bound ? null : node.name
+  }
+
+  /** ⭐ ENGINE 154 — the session a ticker call names; in the run lane the one a setting picks too (`rth ? session.regular : syminfo.session`). */
+  sessionWordOf(node) {
+    return this.builtinNameThrough(node) || (this.requestSettledFunctions ? this.settledWordOf(node) : null)
+  }
+
   builtinNameThrough(node, depth = 0) {
     if (!node || node.type !== 'name' || depth > 4) return null
     const bound = this.env && this.env.get(node.name)
@@ -16983,19 +17374,34 @@ export class Resolver {
    *  plain bindings, with nothing else named? Pine's reference, `ticker.heikinashi(symbol)`: "Creates a ticker identifier
    *  for requesting Heikin Ashi bar values." The symbol is this chart's own by `ownSymbolNameOf` (the same reader every
    *  request asks, so a shadowed `tickerid` keeps its meaning). ⛔ Read only where `runtimeHeikinAshiOwnDaily` is set. */
-  heikinAshiOwnTickerOf(node, depth = 0) {
-    if (!node || depth > 4) return false
+  heikinAshiOwnTickerOf(node) {
+    const symbol = this.heikinAshiSymbolOf(node)
+    return symbol !== null && this.ownSymbolNameOf(symbol) !== null
+  }
+
+  /** ⭐⭐ (engine 152) — the symbol a Heikin-Ashi ticker is made of, this chart's own or another (`hist-check-447`: AAPL's, by day,
+   *  week and month, on an RDDT chart), or null for any other node. */
+  heikinAshiSymbolOf(node, depth = 0) {
+    if (!node || depth > 4) return null
+    // (what it is made of is handed on by name: a helper's parameter is a name of the helper's)
+    const through = this.throughSettledSymbol(node, (n) => {
+      const of = this.heikinAshiSymbolOf(n, depth + 1)
+      if (!of || this.ownSymbolNameOf(of) !== null) return of && { type: 'name', name: 'syminfo.tickerid', tok: node.tok }
+      const other = this.otherSymbolOf(of)
+      return other && /^[A-Z]*$/.test(other.venue) ? { type: 'string', value: other.venue ? `${other.venue}:${other.ticker}` : other.ticker, tok: node.tok } : null
+    })
+    if (through) return through
     if (node.type === 'name') {
       const bound = this.env && this.env.get(node.name)
-      return !!bound && bound.kind === 'expr' && this.heikinAshiOwnTickerOf(bound.node, depth + 1)
+      return bound && bound.kind === 'expr' ? this.heikinAshiSymbolOf(bound.node, depth + 1) : null
     }
-    if (node.type !== 'call' || (node.name !== 'ticker.heikinashi' && node.name !== 'heikinashi')) return false
+    if (node.type !== 'call' || (node.name !== 'ticker.heikinashi' && node.name !== 'heikinashi')) return null
     // ⛔ v4 and older spell it `heikinashi` (v5 renamed it `ticker.heikinashi`); from v5 a bare `heikinashi` is no
     // built-in, so it is never read as one
-    if (node.name === 'heikinashi' && !(this.pineVersion === null || this.pineVersion <= 4)) return false
+    if (node.name === 'heikinashi' && !(this.pineVersion === null || this.pineVersion <= 4)) return null
     const args = (node.args || []).filter(Boolean)
-    if (args.length !== 1 || (args[0].name && args[0].name !== 'symbol')) return false
-    return this.ownSymbolNameOf(args[0].value) !== null
+    if (args.length !== 1 || (args[0].name && args[0].name !== 'symbol')) return null
+    return args[0].value
   }
 
   /** ⭐⭐ RENKO-OWN — `ticker.renko(<this chart's symbol>, style, param)` (v4 and older: `renko(sym, "close", style,
@@ -17004,6 +17410,8 @@ export class Resolver {
    *  another symbol, a style or a box this cannot fold: null. Read only where `runtimeRenkoOwnDaily` is set. */
   renkoOwnTickerOf(node, depth = 0) {
     if (!node || depth > 4) return null
+    const through = this.throughSettledSymbol(node, (n) => this.renkoOwnTickerOf(n, depth + 1))
+    if (through) return through
     if (node.type === 'name') {
       const bound = this.env && this.env.get(node.name)
       return bound && bound.kind === 'expr' ? this.renkoOwnTickerOf(bound.node, depth + 1) : null
@@ -17011,10 +17419,13 @@ export class Resolver {
     if (node.type !== 'call') return null
     const legacy = node.name === 'renko' && (this.pineVersion === null || this.pineVersion <= 4)
     if (node.name !== 'ticker.renko' && !legacy) return null
-    const NAMES = legacy ? ['symbol', 'source', 'style', 'param'] : ['symbol', 'style', 'param', 'request_wicks', 'source']
+    const args = (node.args || []).filter(Boolean)
+    // (engine 152) v4 writes v5's order (`renko(syminfo.tickerid, "Traditional", 5)`, `hist-check-448`); the older one names the
+    // source first. Which it is, the second argument says: a style is never a source
+    const sourceFirst = legacy && !(args[1] && !args[1].name && ['Traditional', 'ATR'].includes(this.stringValueOf(args[1].value)))
+    const NAMES = sourceFirst ? ['symbol', 'source', 'style', 'param'] : ['symbol', 'style', 'param', 'request_wicks', 'source']
     const given = {}
     let named = false
-    const args = (node.args || []).filter(Boolean)
     for (let i = 0; i < args.length; i += 1) {
       const a = args[i]
       if (a.name) {
@@ -17029,7 +17440,7 @@ export class Resolver {
     if (!given.symbol || !given.style || !given.param) return null
     if (this.ownSymbolNameOf(given.symbol) === null) return null
     if (given.source !== undefined && this.stringValueOf(given.source) !== 'close') return null
-    if (legacy && given.source === undefined) return null
+    if (sourceFirst && given.source === undefined) return null
     if (given.request_wicks !== undefined) {
       const w = given.request_wicks
       if (!(w && w.type === 'number' && w.tok && w.tok.value === 'false')) return null
@@ -17046,6 +17457,31 @@ export class Resolver {
     return { style, box }
   }
 
+  /** ⭐⭐ ENGINE 155 — the trading session a ticker-building call asks for this chart's own symbol in: `'extended'`, `'regular'`, or null for
+   *  anything else. `ticker.modify(syminfo.tickerid, session.extended)`, `ticker.new(syminfo.prefix, syminfo.ticker, …)` and v4's
+   *  `tickerid(…)`, through a name, a helper and a setting that picks the session. ⛔ Nothing else modified (an adjustment is another series). */
+  ownSessionOf(node, depth = 0) {
+    if (!node || depth > 4) return null
+    const through = this.throughSettledSymbol(node, (n) => this.ownSessionOf(n, depth + 1))
+    if (through) return through
+    if (node.type === 'ternary') return this.ownSessionOf(this.constantBranchOf(node), depth + 1)
+    if (node.type === 'name') {
+      const bound = this.env && this.env.get(node.name)
+      return bound && bound.kind === 'expr' ? this.ownSessionOf(bound.node, depth + 1) : null
+    }
+    const parts = node.type !== 'call' ? null : node.name === 'ticker.modify' ? ['tickerid', 'session']
+      : node.name === 'ticker.new' || node.name === 'tickerid' ? ['prefix', 'ticker', 'session'] : null
+    const args = parts ? (node.args || []).filter(Boolean) : []
+    if (!parts || args.length !== parts.length || args.some((a) => a.name && !parts.includes(a.name))) return null
+    const at = (i) => { const a = args.find((x) => x.name === parts[i]) || (args[i] && !args[i].name ? args[i] : null); return a && a.value }
+    const word = (n) => (n ? this.settledWordOf(n) || this.builtinNameThrough(n) : null)
+    const own = parts.length === 2 ? this.ownSymbolNameOf(at(0)) !== null
+      : word(at(0)) === 'syminfo.prefix' && word(at(1)) === 'syminfo.ticker'
+    const said = word(at(parts.length - 1))
+    // (`syminfo.session`: a daily chart here is the regular session's)
+    return own && (said === 'session.extended' || said === 'session.regular') ? said.slice(8) : own && said === 'syminfo.session' && this.basePeriod === 'D' ? 'regular' : null
+  }
+
   extendedOwnTickerOf(node) {
     const call = this.tickerCallIn(node)
     if (!call || call.name !== 'ticker.new') return false
@@ -17058,8 +17494,24 @@ export class Resolver {
       && builtin(slotOf('session', 2)) === 'session.extended'
   }
 
+  /** ⭐⭐ ENGINE 154 — what `fn` reads in the symbol a request's argument settles to, in the run lane: the arm a setting picks
+   *  (`useHA ? ticker.heikinashi(syminfo.tickerid) : syminfo.tickerid`), what a helper of the script's hands back (`getTicker()`), and what
+   *  that helper was handed. The timeframe beside it was read so since 145. Null for any other node, and wherever a bar decides. */
+  throughSettledSymbol(node, fn) {
+    if (!this.requestSettledFunctions) return null
+    if (node.type === 'ternary') {
+      const taken = this.settledBranchOf(node)
+      return taken ? fn(taken) : null
+    }
+    if (node.type === 'call') return this.throughSettledCall(node, fn)
+    const bound = node.type === 'name' && this.frames.length && this.env ? this.env.get(node.name) : null
+    return bound && bound.kind === 'param' ? this.throughBinding(bound, (b) => fn(b.node)) : null
+  }
+
   ownSymbolNameOf(node, depth = 0) {
     if (!node || depth > 4) return null
+    const through = this.throughSettledSymbol(node, (n) => this.ownSymbolNameOf(n, depth + 1))
+    if (through) return through
     // ⭐ A CONSTANT-CONDITION TERNARY PICKS ITS BRANCH — the idiom `ownTimeframeOf`
     // and `timeframeLiteralOf` have carried all along, applied to the other axis.
     // A test that does NOT fold returns null and the request refuses: a symbol that
@@ -17134,6 +17586,8 @@ export class Resolver {
    *  ticker is a fact about the store (`engine/otherSymbols.js`). */
   otherSymbolOf(node, depth = 0) {
     if (!node || depth > 4) return null
+    const through = this.throughSettledSymbol(node, (n) => this.otherSymbolOf(n, depth + 1))
+    if (through) return through
     // ⭐ THE SAME TWO SHAPES, ON THE OTHER SIDE OF THE QUESTION.
     // `26-spy-to-es` writes `t = is_spy ? ticker.new('AMEX','SPY',…) :
     // ticker.new('NASDAQ','QQQ',…)` with `is_spy` an `input.bool` defaulting true,
@@ -17233,7 +17687,12 @@ export class Resolver {
     // tried: pmax-explorer's twenty `type = input.symbol` inputs then translated twenty per-symbol requests and
     // its PMax plot moved MATCH -> DIVERGE on the production lane (`vendorHarness.coverageAudit`). Any
     // `type =` argument is its own declaration and ends the read, as before.
-    if (untyped && args.some((a) => a && a.name === 'type')) return undefined
+    if (untyped) {
+      const typed = args.find((a) => a && a.name === 'type')
+      const kind = typed && typed.value && typed.value.type === 'name' ? String(typed.value.name) : null
+      if (typed && !(['input.symbol', 'input.string'].includes(kind) && this.pineVersion === 4)
+        && !(['symbol', 'string'].includes(kind) && this.env && !this.env.get(kind) && (this.pineVersion === null || this.pineVersion < 4))) return undefined
+    }
     for (let i = 0; i < args.length; i += 1) {
       const a = args[i]
       if (a && (a.name === 'defval' || (!a.name && i === 0))) {
@@ -17278,6 +17737,14 @@ export class Resolver {
     if (target.chartType) return null
     const { other, code, live } = target
     const positional = target.positional
+    // ⭐⭐⭐ ENGINE 155 — INSIDE ANOTHER REQUEST'S VALUE the same period is the same bars, and any other one is lined up with the bars of the
+    // request around it (`hist-check-642`), which the run does and this lane has no column for. ⚰️ A day inside a week drew nothing, unsaid.
+    if (this.requestPeriod) {
+      const asOwn = this.ownTimeframeOf(positional[1]) !== null || this.timeframeLiteralOf(positional[1]) === ''
+      if (!asOwn && (code || this.basePeriod || 'D') !== this.requestPeriod) return null
+      if (other || this.requestOther) return null
+      return resolveInner ? resolveInner() : this.resolve(positional[2])
+    }
 
     // 4. compose, innermost first.
     // ⭐ THE ONE SUBSTITUTION POINT. A TUPLE request resolves element k of its
@@ -17289,11 +17756,19 @@ export class Resolver {
     // `requestPeriod`. The identity (`code` null) leaves the context unchanged.
     const outerPeriod = this.requestPeriod
     if (code) this.requestPeriod = code
+    const outerNumber = this.askedNumber
+    const outerOther = this.requestOther
+    if (other) this.requestOther = other
+    let isNumber = false
     let out
     try {
+      if (!resolveInner) this.askedNumber = this.numberWritten(positional[2])
       out = resolveInner ? resolveInner() : this.resolve(positional[2])
     } finally {
       this.requestPeriod = outerPeriod
+      isNumber = this.askedNumber === true
+      this.askedNumber = outerNumber
+      this.requestOther = outerOther
     }
     if (code && target.lower === true) {
       // ⭐⭐ C41 — THE READ BELOW THE CHART: the child, resolved in the requested
@@ -17343,6 +17818,11 @@ export class Resolver {
       && !!code && isIntradayHtfCode(code)
     const gateBase = ihAgnostic ? null : (target.below === true || target.above === true) ? 'D'
       : this.strict ? (target.folded || (code ? this.basePeriod : null)) : null
+    // ⭐⭐ ENGINE 154 — A v6 YES/NO READ FROM ANOTHER TIMEFRAME IS `false` BEFORE ITS FIRST PERIOD CLOSES, never missing (`hist-check-603` A2, A4,
+    // A6, NYSE:RDDT from its listing). ⛔ This chart's own symbol alone: a bar another symbol's supply lacks is unknown, not a no.
+    if (!other && out && (out.type === 'tf_merge' || out.type === 'tf_live') && versionAt(node.tok, this.pineVersion) >= 6 && !isNumber && isBoolishTree(out)) {
+      out = cOp('?:', [cCall('na', [out]), cNum(0), out])
+    }
     if (gateBase && !other) out = requestBaseNode(gateBase, out)
     if (other) {
       out = { type: 'sym', value: other, args: [out] }
@@ -17494,11 +17974,15 @@ export class Resolver {
     const heikinAshiOwn = own === null && !extendedOwn && this.runtimeHeikinAshiOwnDaily && this.basePeriod === 'D'
       && this.heikinAshiOwnTickerOf(positional[0])
     if (heikinAshiOwn) own = 'syminfo.tickerid'
+    // ⭐⭐ (engine 152) — and another symbol's, likewise the run's alone
+    const heikinAshiOther = own === null && !extendedOwn && this.runtimeHeikinAshiOwnDaily && this.basePeriod === 'D'
+      ? this.heikinAshiSymbolOf(positional[0]) : null
+    const heikinAshi = heikinAshiOwn || heikinAshiOther !== null
     // ⭐⭐ RENKO-OWN — the chart's own symbol as renko bricks, likewise held to the chart's own daily timeframe
-    const renkoOwn = own === null && !extendedOwn && !heikinAshiOwn && this.runtimeRenkoOwnDaily && this.basePeriod === 'D'
+    const renkoOwn = own === null && !extendedOwn && !heikinAshi && this.runtimeRenkoOwnDaily && this.basePeriod === 'D'
       ? this.renkoOwnTickerOf(positional[0]) : null
     if (renkoOwn) own = 'syminfo.tickerid'
-    const otherSym = own === null ? this.otherSymbolOf(positional[0]) : null
+    const otherSym = own === null ? this.otherSymbolOf(heikinAshiOther || positional[0]) : null
     const other = otherSym ? otherSym.ticker : null
     const venue = otherSym ? otherSym.venue : null
     if (own === null && other === null) return null
@@ -17540,8 +18024,9 @@ export class Resolver {
       if (!code && raw !== null && this.intradayHtfReads && ['120', '2H'].includes(String(raw).trim().toUpperCase())) code = '120'
       // ⛔ (request unit PR 2, EXT-OWN) — an extended-session ticker is read at the chart's own daily timeframe only
       if (extendedOwn && code !== this.basePeriod) return null
-      // ⛔ (HA-OWN) — and a Heikin-Ashi ticker at the chart's own daily timeframe only
-      if (heikinAshiOwn && code !== this.basePeriod) return null
+      // ⛔ (HA-OWN) — and a Heikin-Ashi ticker at the chart's own daily timeframe, ⭐⭐ (engine 152) or a period above it: the days are
+      // put together first and the periods transformed, from the first one (`hist-check-447` A-K, U)
+      if (heikinAshi && code && code !== this.basePeriod && !TF_RESAMPLABLE.includes(code) && !REQUEST_LONG_PERIODS.includes(code)) return null
       // ⛔ (RENKO-OWN) — and a renko ticker at the chart's own daily timeframe only (R05/R06's weekly reads unserved)
       if (renkoOwn && code !== this.basePeriod) return null
       // ⭐⭐ C47 — THE QUARTER, `'3M'`, FOR A LOOK-AHEAD REQUEST ON A DAILY CHART.
@@ -17676,11 +18161,10 @@ export class Resolver {
 
     // ⭐⭐ HA-OWN — `chartType` says the request reads the chart's own bars TRANSFORMED: no reader may take it for the
     // identity (the host's `securityAsNode` refuses it; the run's supply builds the Heikin-Ashi rows)
-    if (heikinAshiOwn) return { own, other, venue, code, live, positional, folded, chartType: 'heikinashi' }
     if (renkoOwn) return { own, other, venue, code, live, positional, folded, chartType: 'renko', chartParam: renkoOwn }
     // ⭐⭐⭐ ENGINE 138 — `gaps = barmerge.gaps_on` on another period: read by the run's reader alone (`requestArgsDecline`)
     const gapsOn = code !== null && this.requestGapsOf(placed[REQUEST_SECURITY_ARGS.indexOf('gaps')]) === 'on'
-    return { own, other, venue, code, live, positional, folded, ...(gapsOn ? { gapsOn: true } : {}), ...(gapsOn || long || this.asksPeriodOver(positional[2], code, live) ? { runOnly: true } : {}) }
+    return { own, other, venue, code, live, positional, folded, ...(heikinAshi ? { chartType: 'heikinashi' } : {}), ...(gapsOn ? { gapsOn: true } : {}), ...(gapsOn || long || this.asksPeriodOver(positional[2], code, live) ? { runOnly: true } : {}) }
   }
 
   /** ⭐⭐ E105 — is this request, on a resolver not told the chart, an intraday HIGHER-timeframe read rather than a
@@ -17695,7 +18179,10 @@ export class Resolver {
     if (this.objectPass) return false
     if (!this.chartAgnostic || !this.intradayHtfReads || !isIntradayHtfCode(code)) return false
     if (other !== null || own === null) return false
-    return this.lowerTfDeclineOf(node) !== null
+    const why = this.lowerTfDeclineOf(node)
+    // ⭐⭐ ENGINE 155 — and a look-ahead read below a daily chart is the bar-by-bar run's, which answers it on every chart: the first bar inside
+    // the day here, the hour a five-minute bar is in there. ⚰️ This lane's document answered the second and left the daily chart empty.
+    return why !== null && !(why.code === LOWER_TF_REFUSAL.LOOKAHEAD && lowerTfServingEnabled() && !isIntradayTf(this.basePeriod))
   }
 
   /** ⭐⭐ RS RATING L11 (Q-RS7, `rs-weekly-2026-11-17`) — A DAILY READ ON A WEEKLY CHART, look-ahead
@@ -17918,7 +18405,7 @@ export class Resolver {
       // captures. ⭐⭐ GRADED (2026-12-23): `barmerge.gaps_on` there is look-ahead ON in v4. Its weekly and monthly plots
       // read the period the bar is inside (RDDT 1D 647 of 647 bars, SPY 1D 8,488); off misses 249 and 3,505 of the
       // weekly highs. `barmerge.gaps_off` there is in no capture, and v5 types the two apart: both still decline.
-      const through = a.name === 'lookahead' ? this.builtinNameThrough(v) : null
+      const through = a.name === 'lookahead' ? this.settledWordOf(v) : null
       if (through === 'barmerge.lookahead_on') { live = true; continue }
       if (through === 'barmerge.lookahead_off') { live = false; continue }
       if (this.pineVersion === 4 && through === 'barmerge.gaps_on') { live = true; continue }
@@ -18066,8 +18553,9 @@ export class Resolver {
     const stale = staleOuterStateRead(bound, callerEnv, everyBarOnly)
     if (!stale) return
     const fn = name ? `\`${name}\`` : 'a function'
+    const kept = (bound.outerStateReads || []).some((r) => r.name === stale)
     throw new PineRefusal('pine:reassign',
-      `${REFUSALS['pine:reassign']} — ${fn} reads \`${stale}\`, a \`var\` written after ${fn} is declared: `
+      `${REFUSALS['pine:reassign']} — ${fn} reads \`${stale}\`, a ${kept ? '\`var\`' : 'variable'} written after ${fn} is declared: `
       + 'Pine reads it where the function is called, and this engine where the function is declared',
       tok ? locate(tok) : null)
   }
@@ -18180,19 +18668,14 @@ export class Resolver {
   /** ⭐⭐ e95 (unit 2) — PINE'S ANCHORED `ta.vwap(source, anchor)` (and, with `dev`, the standard deviation its
    *  `stdev_mult` bands are drawn from): `vwapAnchor(source, anchor, volume)` / `vwapAnchorDev(…)`, summed from
    *  each bar the anchor fires as TradingView sums them (`interpret.js::vwapAnchorAccumulate`), `na` before the
-   *  first. ⛔ The source is a price the bar itself holds (`isBarPriceSource`, the one-argument form's own rule):
-   *  a computed source can be `na`, and what TradingView's sums do with an `na` term is not measured, so it is
-   *  refused by name. */
+   *  first. ⭐⭐ ENGINE 154 — of any source: an `na` term blanks the sums until the anchor fires again (`hist-check-601` A6, A7, A16 and
+   *  `-602` A6: 0 of 694 and of 300 bars apart; holding the sum, or skipping the term, is wrong on 9 to 326). */
   anchoredVwapTree(args, dev, tok) {
     const val = (a) => (a && a.value !== undefined ? a.value : a)
     const src = this.resolve(val(args[0]))
-    if (!isBarPriceSource(src, this.table) || !own(this.table.functions, 'vwapAnchor')
-        || !own((this.table && this.table.series) || {}, 'volume')) {
+    if (!own(this.table.functions, 'vwapAnchor') || !own((this.table && this.table.series) || {}, 'volume')) {
       throw new PineRefusal('pine:arity',
-        REFUSALS['pine:arity'] + ' — `ta.vwap(source, anchor)` was given a source this engine cannot weigh: the '
-        + 'anchored VWAP is carried for a price the bar itself holds (`close`, `open`, `high`, `low`, `hl2`, '
-        + '`hlc3`, `ohlc4`, `hlcc4`). A computed source can be `na` on a bar, and what TradingView\'s sums do with '
-        + 'an `na` term has not been measured. TO UNBLOCK: weigh a bar price, e.g. `ta.vwap(hlc3, anchor)`',
+        REFUSALS['pine:arity'] + ' — `ta.vwap(source, anchor)`: this table carries no anchored VWAP',
         locate(tok))
     }
     const anchor = this.condition(this.resolve(val(args[1])), 'ta.vwap', tok)
@@ -18408,7 +18891,8 @@ export class Resolver {
       // (measured: the built-in Bollinger Bands lost its StdDev setting once its MA type reached the switch, whose VWMA
       // arm reads the length). Folded the way the table path folds a window, and recorded (`windowBoundInputs`): an
       // input that reaches a window is not a member knob.
-      if (bare === 'vwma' && built[1] && built[1].type !== 'num') {
+      // ⭐ ENGINE 153 — `mom` and `roc` read theirs once too (`ta.mom(close, n - 1)`): ⚰️ `mom` answered no tree at all ("not a canonical node")
+      if ((bare === 'vwma' || bare === 'mom' || bare === 'roc') && built[1] && built[1].type !== 'num') {
         for (const n of declaredInputNames(built[1])) this.windowBoundInputs.add(n)
         built[1] = foldWindow(built[1])
       }
@@ -18657,6 +19141,9 @@ export class Resolver {
       throw new PineRefusal('pine:builtin', `\`${pineName}\`: ${LEGACY_BARS_SIGN_SENTENCE}`, locate(tok))
     }
     const namespacedName = pineNamespacedName(pineName, barsVersion)
+    // ⭐⭐ ENGINE 152 — what this branch resolved for a shape it then does not rewrite, handed on to the table's own path below
+    // (⚰️ which resolved it again: twice a level, so 16 `math.max` one inside the other were 2^16 readings and `pine:timeout`)
+    const alreadyResolved = new Map()
     if (namespacedName) {
       // ⛔ NAMES REFUSE BEFORE ANYTHING IS RESOLVED — see `refuseUnmeasuredNamedArgs`.
       // `ta.pivothigh(source = high, rightbars = 3, leftbars = 7)` translated to
@@ -18666,6 +19153,7 @@ export class Resolver {
       // and this gate sits outside it. Same call, same order — spelled out rather
       // than reached for, so the two cannot quietly become different lists.
       const resolvedRaw = args.map((a) => this.resolve(a.value !== undefined ? a.value : a))
+      args.forEach((a, k) => alreadyResolved.set(a, resolvedRaw[k]))
       // ⭐ PHASE 1 (2026-10-30) — `ta.highestbars(high, length + 1)` (TradingView's
       // own Aroon) FOLDS ITS LENGTH HERE, the way the table path folds a window.
       // Unfolded, the `length + 1` tree translated and was then refused AT THE
@@ -19084,22 +19572,12 @@ export class Resolver {
           // `vw-clock-vwap-spy-5-ext-2026-09-28` on every 5-minute bar (sessions
           // reset across extended hours) and `N14 + N12` of the 1D group-B capture
           // (one bar, one session: the close itself) — `vendorHarness.h3VwapSource`.
-          // ⛔ ONLY A PRICE THE BAR ITSELF CARRIES: `open` / `high` / `low` / `close`
-          // or one of their means. A computed source can be `na`, and what Pine's
-          // session sum does with an `na` term is unwitnessed, so it keeps the
-          // refusal below rather than a guess.
-          // ⭐ W1 — asked of `isBarPriceSource`, the one place the question is answered
-          // (`ta.cmo` asks it too); `hlc3` itself never reaches here (it is `want`).
-          const barPrice = isBarPriceSource(got, this.table)
-          if (barPrice && own(this.table.functions, 'vwapOf')) return cCall('vwapOf', [got])
+          // ⭐⭐ ENGINE 154 — AND ANY COMPUTED SOURCE. An `na` term blanks the rest of its session and the next one starts clean
+          // (`computeVWAP`'s own rule): read on `hist-check-601` (1D) and `-602` (60 minutes), NYSE:RDDT, every bar.
+          if (own(this.table.functions, 'vwapOf')) return cCall('vwapOf', [got])
           throw new PineRefusal('pine:arity',
             REFUSALS['pine:arity'] + ' — ' + '`' + pineName + '`' + ' was given a '
-            + 'source this table cannot weigh: the session VWAP is carried for a price '
-            + 'the bar itself holds (`close`, `open`, `high`, `low`, `hl2`, `hlc3`, '
-            + '`ohlc4`, `hlcc4`) — ' + signatureOf(key, spec) + ' / vwapOf(series). '
-            + 'A computed source can be `na` on a bar, and what TradingView\'s session '
-            + 'sum does with an `na` term has not been measured. TO UNBLOCK: weigh a '
-            + 'bar price, e.g. `ta.vwap(close)`',
+            + 'source this table does not carry — ' + signatureOf(key, spec),
             locate(tok))
         }
         plan = []
@@ -19139,6 +19617,10 @@ export class Resolver {
               + 'series asks whether it changed, which is not a difference this engine '
               + 'writes for it — TO UNBLOCK: compare it yourself, `x != x[length]`', locate(tok))
           }
+          if (built[1] && built[1].type !== 'num') { // (engine 153) `ta.change(close, n - 1)`, folded as `ta.mom`'s is
+            for (const n of declaredInputNames(built[1])) this.windowBoundInputs.add(n)
+            built[1] = foldWindow(built[1])
+          }
           const tree = CALL_EXPANSIONS.mom.build(built)
           if (tree) return tree
         }
@@ -19165,7 +19647,9 @@ export class Resolver {
         }
         resolved = cSeries(slot.series)
       } else {
-        resolved = this.resolve(args[slot.pine].value)
+        const given = args[slot.pine]
+        resolved = alreadyResolved.get(given) || this.resolve(given.value)
+        alreadyResolved.delete(given)
       }
       if (declaredArgs[i] === 'int') {
         // ⭐ FOLDED FIRST, THEN CHECKED BY THE RULE THAT WAS ALWAYS HERE. `len / 2`
@@ -19188,6 +19672,11 @@ export class Resolver {
         // UNKNOWN for an `argK` that is not a `num` node, so a computed length
         // fails closed to `repaints` and the save door refuses it. Refusing here
         // names the length; refusing there would name the badge.
+        // ⭐ ENGINE 153 — the run's lane is built for one chart: a length its parts settle there (`isintraday ? 60 / interval : 7`) is that number
+        if (resolved.type !== 'num' && this.settledLength && !own(slot, 'series')) {
+          const n = this.settledLength(args[slot.pine].value)
+          if (n !== null) resolved = cNum(n)
+        }
         if (resolved.type !== 'num' || !Number.isInteger(resolved.value)) {
           // ⭐⭐⭐ THE BIND-TIME ESCAPE, AND IT IS THE ONLY WAY LINE 233 EVER OPENS.
           // `ta.sma(v, isWeekly ? lenWeekly : lenDaily)` cannot reduce HERE — there
@@ -20388,8 +20877,12 @@ function parseReadsName(node, name) {
  *  A name the body declares for itself is not the global (a parameter is in
  *  `beforeFn` as a `param`, never a `state`); a function the body calls
  *  contributes the reads it recorded. */
+/** (engine 156) where a function's own lines read the past of a variable of the script (`q[1]`). */
+const FN_PAST_READS = new WeakSet()
+
 function outerStateReadsOf(headToks, sub, beforeFn, fnEnv) {
   const names = new Set()
+  const past = new Set() // (engine 155) names read only some bars back: `plainOuterReads` counts them, the `var` reads do not
   // ⛔⛔ AN OFFSET READ IS NOT THIS READ (review F1). `s[k]` with `k` a literal
   // integer >= 1 reads the var's HISTORY: past bars' values, the same series
   // wherever the function is declared, so this sentence ("reads `s`, a `var`
@@ -20420,7 +20913,10 @@ function outerStateReadsOf(headToks, sub, beforeFn, fnEnv) {
     const list = toks || []
     for (let i = 0; i < list.length; i += 1) {
       const t = list[i]
-      if (t && t.kind === 'ident' && !historyOnly(list, i) && !namedArg(list, i)) names.add(t.value)
+      if (!t || t.kind !== 'ident' || namedArg(list, i)) continue
+      const back = historyOnly(list, i)
+      if (back && beforeFn.has(t.value) && fnEnv.get(t.value) === beforeFn.get(t.value)) FN_PAST_READS.add(t)
+      ;(back ? past : names).add(t.value)
     }
   }
   walk(headToks)
@@ -20439,8 +20935,22 @@ function outerStateReadsOf(headToks, sub, beforeFn, fnEnv) {
     if (b.kind === 'state' && fnEnv.get(name) === b) add(name, b)
     else if (b.kind === 'fn' && Array.isArray(b.outerStateReads)) for (const r of b.outerStateReads) add(r.name, r.binding)
   }
+  // ⭐⭐⭐ ENGINE 155 — and every other variable of the script it reads (`len = 10`, no `var`), its past included: read again once the
+  // name is written (`readAgain` in the statement walk), refused where only a block has written it (`staleOuterStateRead`).
+  out.plain = []
+  const plain = (name, binding) => { if (!out.plain.some((r) => r.name === name)) out.plain.push({ name, binding }) }
+  for (const name of new Set([...names, ...past])) {
+    const b = beforeFn.get(name)
+    if (!b) continue
+    if (b.kind === 'fn') { for (const r of b.outerPlainReads || []) plain(r.name, r.binding) } else if (b.kind !== 'param' && b.kind !== 'state' && fnEnv.get(name) === b) plain(name, b)
+  }
   return out
 }
+
+/** ⭐ ENGINE 155 — the bindings a function or a block declared for itself: one that shares its spelling with a variable of the script
+ *  is not that variable (`staleOuterStateRead`). */
+const OWN_NAMES = new WeakSet()
+const keepsOwn = (prior, now) => { if (prior && now && OWN_NAMES.has(prior)) OWN_NAMES.add(now) }
 
 /** ⭐ C48 — the first `var` a function reads (`outerStateReads`) whose value at
  *  this call is not the one the body was folded with, or null. The same value
@@ -20456,8 +20966,15 @@ function outerStateReadsOf(headToks, sub, beforeFn, fnEnv) {
  *  (`obLabelText()` reads `last_actual_label_hh_price`, written in an `if` block
  *  after the call) — 35 TradingView-exact objects (C17 / F6). */
 function staleOuterStateRead(bound, callerEnv, everyBarOnly = false) {
+  if (!(callerEnv instanceof Map)) return null
+  if (!everyBarOnly && bound && Array.isArray(bound.outerPlainReads)) {
+    for (const { name, binding } of bound.outerPlainReads) {
+      const now = callerEnv.get(name)
+      if (now && now !== binding && now.kind !== 'param' && !OWN_NAMES.has(now)) return name
+    }
+  }
   const reads = bound && Array.isArray(bound.outerStateReads) ? bound.outerStateReads : null
-  if (!reads || !(callerEnv instanceof Map)) return null
+  if (!reads) return null
   for (const { name, binding } of reads) {
     const now = callerEnv.get(name)
     if (everyBarOnly && !(now && now[EVERY_BAR_WRITE])) continue
@@ -20795,6 +21312,36 @@ const v6BoolNaLatch = (seedNode, update, resolver) => {
   return { seed: switchedVarSeed(heldFalseSeed()) }
 }
 
+/** (engine 156) The reads `x[k]` of a `var`'s own past inside its own update, as written: a bare `x` there is the same `self`. */
+const SELF_PAST_READS = new WeakMap()
+/** ⭐⭐ (engine 156) A `var` READ BOTH WAYS IN ITS OWN UPDATE (`if high > x[1]` / `x := high`: the test reads yesterday's, the untaken
+ *  `if` keeps today's) holds two values on the first bar: `x[1]` is missing there, `x` is what it was declared with. One start could not
+ *  say both (`ambiguousVarSeed`), so the whole line was withheld until the two agreed, and where the missing one stays missing, for good.
+ *  The update says it instead: `x[k]` is `na(close[k]) ? na : …` (`v6BoolHistory`'s test for "no such bar"), and the start is the
+ *  declared value ON THE FIRST BAR (`na(close[1]) ? S : na`). ⛔ Only there: a window that starts later starts missing, as it always did,
+ *  or `x` would hold `S` hundreds of bars after TradingView's `x` had left it. Null where there is nothing to say (one kind of read, a start that is missing anyway, a screen, which has no first bar). */
+const PAST_READS_STATED_MAX_TERMS = 40
+const termsOf = (n) => (!n || typeof n !== 'object' ? 0 : 1 + (Array.isArray(n.args) ? n.args.reduce((s, a) => s + termsOf(a), 0) : 0))
+function pastReadsStated(update, seed, reads, resolver) {
+  if (resolver.screen || !reads || !(reads.history + reads.guarded > 0) || !(reads.bare > 0) || isStaticNa(seed)) return null
+  let stated = 0
+  const walk = (n) => {
+    if (!n || typeof n !== 'object') return n
+    const back = SELF_PAST_READS.get(n)
+    if (back !== undefined) {
+      stated += 1
+      return cOp('?:', [cCall('na', [{ type: 'offset', value: back, args: [cSeries('close')] }]), historySeed(), n])
+    }
+    if (!Array.isArray(n.args)) return n
+    const args = n.args.map(walk)
+    return args.every((a, i) => a === n.args[i]) ? n : carryArmRuns(n, { ...n, args })
+  }
+  const tree = walk(update)
+  // ⛔ a large formula is left as it was: each statement is seven terms, and one past the node budget is withheld whole (`trend-duration-forecast`)
+  if (stated === 0 || termsOf(tree) > PAST_READS_STATED_MAX_TERMS) return null
+  // read through `nz(…)` alone, the start was the declared value already (`varSeedOf`)
+  return { update: tree, seed: reads.history > 0 ? cOp('?:', [cCall('na', [{ type: 'offset', value: 1, args: [cSeries('close')] }]), seed, ambiguousVarSeed()]) : seed }
+}
 const historySeed = () => cOp('/', [cNum(0), cNum(0)])
 const varSeedOf = (seed, reads) => {
   if (!reads) return seed
@@ -20899,7 +21446,9 @@ function ifBranches(stmts, i) {
  *  assignment, a tuple, a `varip`) leaves `{type: 'unsettled', why}` in the name, which no reader reads.
  *  @returns {{value: object|null, names: Map<string, object>}} the last statement's value, and the names at the end */
 const SETTLED_NODE_CAP = 6000
-export function settledStatementsOf(stmts, tracked = null, fields = null, tupleOf = null) {
+const SETTLED_BUILTIN_WORDS = new Set(['period', 'multiplier', 'isseconds', 'isminutes', 'isintraday', 'isdaily', 'isweekly', 'ismonthly', 'isdwm', 'isticks']
+  .map((w) => `timeframe.${w}`))
+export function settledStatementsOf(stmts, tracked = null, fields = null, tupleOf = null, kept = null) {
   let size = 0
   const unsettled = (why, tok = null) => ({ type: 'unsettled', why, tok })
   const naNode = (tok) => ({ type: 'name', name: 'na', tok })
@@ -20912,7 +21461,8 @@ export function settledStatementsOf(stmts, tracked = null, fields = null, tupleO
     if (x.type === 'name' && typeof x.name === 'string') {
       if (names.has(x.name)) return names.get(x.name)
       const root = x.name.split('.')[0]
-      return root !== x.name && names.has(root) ? unsettled(`it reads \`${x.name}\``, x.tok) : x
+      // (a script's own text called `timeframe` does not hide `timeframe.isseconds`: only an object has fields)
+      return root !== x.name && names.has(root) && !SETTLED_BUILTIN_WORDS.has(x.name) ? unsettled(`it reads \`${x.name}\``, x.tok) : x
     }
     const out = {}
     for (const [k, v] of Object.entries(x)) out[k] = k === 'tok' ? v : sub(v, names)
@@ -20951,7 +21501,9 @@ export function settledStatementsOf(stmts, tracked = null, fields = null, tupleO
     const after = new Map([...names.keys()].map((n) => [n, tail ? tail.arm.at(n) : names.get(n)]))
     for (const { test, arm: one, tok } of arms.reverse()) {
       value = choose(test, one.value, value, tok)
-      for (const n of names.keys()) after.set(n, choose(test, one.at(n), after.get(n), tok))
+      // ⭐ ENGINE 153 — `var tf = "5"` that `if barstate.isfirst` writes, and nothing else does there: what the first bar wrote, on every bar
+      const once = kept && test && test.type === 'name' && test.name === 'barstate.isfirst'
+      for (const n of names.keys()) after.set(n, once && kept(n) && after.get(n) === names.get(n) ? one.at(n) : choose(test, one.at(n), after.get(n), tok))
     }
     for (const [n, v] of after) names.set(n, v)
     return value
@@ -21072,6 +21624,21 @@ function tuplePartOf(node, k, tupleOf, depth = 0) {
  *  `settledStatementsOf` (engine 138: `if` and `switch`, a name written more than once), its last statement's value.
  *  ⛔ It READS nothing and decides nothing: the reader asks `constantBranchOf` of each test, so a test that varies
  *  per bar answers null there, as the same ternary written out does. */
+/** A call's arguments put at the parameters they are for: written in order, then by name, then the default the header declares (engine 153:
+ *  `secondsToTfString(s, mult = 1.0)`), or null: too many, a name the function has not, one given twice, one left out with no default. */
+export function settledArgsOf(args, params, defaults = null) {
+  const at = params.map(() => null)
+  let named = false
+  for (const [i, a] of (args || []).entries()) {
+    if (!a || (named && !a.name)) return null
+    named = named || !!a.name
+    const k = a.name ? params.indexOf(a.name) : i
+    if (k < 0 || k >= params.length || at[k]) return null
+    at[k] = { node: a.value !== undefined ? a.value : a, given: true }
+  }
+  params.forEach((p, k) => { if (!at[k] && defaults && defaults[k]) at[k] = { node: defaults[k], given: false } })
+  return at.every(Boolean) ? at : null
+}
 export function settledRequestFunctionOf(inl) {
   if (!inl || !Array.isArray(inl.params)) return { refused: 'its body was not kept' }
   if (inl.result && Array.isArray(inl.lines)) return { params: inl.params, lines: inl.lines, node: inl.result }
@@ -21438,6 +22005,7 @@ function foldIfChain(stmts, i, ctx, env) {
         .flatMap((b) => (b && Array.isArray(b.stateRuns) ? b.stateRuns : []))
         .filter((r, k, all) => all.indexOf(r) === k)
       if (stateRuns.length) env.get(name).stateRuns = stateRuns
+      keepsOwn(wasState, env.get(name))
       if (wasState.blockLocal) { env.get(name).blockLocal = wasState.blockLocal; env.get(name).execGuard = wasState.execGuard }
       recordReassign(ctx, stmts[i], name, env)
       continue
@@ -21451,6 +22019,7 @@ function foldIfChain(stmts, i, ctx, env) {
       node = { type: 'ternary', test: arms[k].cond, yes: armBinding(arms[k]), no: node, tok: arms[k].tok }
     }
     env.set(name, exprBinding(node, before, locate(chain.branches[0].tok)))
+    keepsOwn(before.get(name), env.get(name))
     // ⭐ C48 — a block local a nested chain rewrites is still that block's local.
     if (before.get(name) && before.get(name).blockLocal) {
       env.get(name).blockLocal = before.get(name).blockLocal
@@ -23383,6 +23952,7 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
    *  `ctx.bindingByStatement` is the object pass's ONLY source for a block
    *  local's value. See `scopeFor`'s header for the defect this replaces. */
   const record = (st2, name) => {
+    own155(st2, name)
     if (!ctx || !ctx.bindingByStatement || !env.has(name)) return
     // ⭐ A STATEMENT CAN BIND MORE THAN ONE NAME — `[u, d] = f()` binds two —
     // so the record is a per-statement MAP, not a single binding. R2 step 2.
@@ -23390,6 +23960,10 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
     if (!byName) { byName = new Map(); ctx.bindingByStatement.set(st2, byName) }
     markAfterLoop(ctx, env.get(name))
     byName.set(name, env.get(name))
+  }
+  const own155 = (st2, name) => { // a line that DECLARES the name; never an `if` whose arms wrote it
+    const h = st2.header
+    if (env.has(name) && findTop(h, (t) => isPunct(t, '=')) > 0 && !(h[0].kind === 'ident' && /^(if|for|while|switch)$/.test(h[0].value))) OWN_NAMES.add(env.get(name))
   }
   while (i < stmts.length) {
     const st = stmts[i]
@@ -23662,6 +24236,7 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
       }
       if (prior.kind === 'state') {
         env.set(nameTok.value, reassignState(prior, env, toks, mut, nameTok))
+        keepsOwn(prior, env.get(nameTok.value))
         // ⭐ C42 — a `var` written from a `ta.*` call in a block that runs exactly
         // ONCE holds that call's one-run answer from then on; no one-execution
         // binding is built for a running variable, so the object lane refuses it
@@ -23735,6 +24310,7 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
         }
         if (built) {
           env.set(nameTok.value, built)
+          keepsOwn(prior, built)
           if (prior.blockLocal) {
             env.get(nameTok.value).blockLocal = prior.blockLocal
             if (!env.get(nameTok.value).execGuard) env.get(nameTok.value).execGuard = prior.execGuard
@@ -23763,6 +24339,7 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
       const mark = condCallMark(ctx, toks.slice(mut + 1), nameTok.value)
       const priorEnv = new Map(env)
       env.set(nameTok.value, exprBinding(node, priorEnv, locate(nameTok)))
+      keepsOwn(prior, env.get(nameTok.value))
       // ⭐ F1 — a reassignment keeps what the name was DECLARED as (`float x = 5`).
       env.get(nameTok.value).declAt = prior.declAt || prior.at
       if (mark && mark.node) env.get(nameTok.value).oneExecution = exprBinding(asWrite(mark.node), priorEnv, locate(nameTok))
@@ -24310,11 +24887,6 @@ function staticBuiltin(name, v) {
     default: return null
   }
 }
-/** The int sizes the reference equates with a `size.*` word, per family (0 is `size.auto`). */
-const POINT_SIZE_ANCHOR_SET = Object.freeze({
-  label: new Set([0, ...Object.values(POINT_SIZE_ANCHORS.label)]),
-  boxTable: new Set([0, ...Object.values(POINT_SIZE_ANCHORS.boxTable)]),
-})
 /** ⛔ A helper body run before bar 0 stops after this many loop passes in all. */
 const STATIC_HELPER_MAX_PASSES = 1000
 
@@ -26939,7 +27511,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
   // `CELL_PROPS`) whose vocabulary is `objectEnumValue`'s. `width`/`height` are
   // deliberately absent: they are numbers.
   const ENUM_SLOTS = new Set(['position', 'text_size', 'size', 'style', 'border_style',
-    'text_halign', 'text_valign', 'text_align', 'xloc', 'yloc', 'extend', 'text_formatting'])
+    'text_halign', 'text_valign', 'text_wrap', 'text_align', 'xloc', 'yloc', 'extend', 'text_formatting', 'text_font_family'])
 
   /** An enum-valued expression, read with `textNodeOf`'s walk and enum leaves.
    *  Returns a `text` template because that is what the object runtime already
@@ -28175,11 +28747,8 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       if (slot === 'text_size' || slot === 'size') {
         const pt = staticPropValue(node, scopeEnv)
         if (pt && 'n' in pt) {
-          // ⛔ Engine 52 (review M5) — only a size the reference EQUATES with a word is served
-          // (`POINT_SIZE_ANCHORS`: labels 0/7/10/12/18/24, boxes and cells 0/8/10/14/20/36);
-          // any other int's pixels are unwitnessed, so it is withheld by name.
-          const anchors = POINT_SIZE_ANCHOR_SET[slot === 'size' ? 'label' : 'boxTable']
-          if (Number.isFinite(pt.n) && anchors.has(pt.n)) {
+          // ⭐ Engine 152 — any whole number is that many pixels (`objectPointSizes.js`); one below 0 or not whole is withheld by name.
+          if (isPointSize(pt.n)) {
             diagnostics.textSizePointsServed = (diagnostics.textSizePointsServed || 0) + 1
             return { v: 'const', value: pt.n }
           }
@@ -32024,6 +32593,7 @@ function translatePineResult(source, opts = {}) {
   try {
   // ⭐ WAVE B accumulators: what the script says about how it LOOKS.
   let overlay = null
+  let inFront = false
   // PRICE-SCALE JOIN: which scale the declaration puts the script on (`declarationScale`).
   let declScale = null
   // How the declaration says every plot's number reads (`declarationFormat`): `'percent'`, or null.
@@ -32599,6 +33169,8 @@ function translatePineResult(source, opts = {}) {
       // ⭐ (pine/show-last-drawn) a plot's, a shape's and a char's `show_last` is CARRIED (`outputShowLast`): the row
       // draws its last bars only. It is named here only where the row builder could not read it (below, by the row).
       if (argName === 'show_last' && Object.hasOwn(SHOW_LAST_POSITION, callTok.value)) continue
+      // ⭐ ENGINE 152 — a candle's is its own fact (`candleFactsOf`), drawn or named by the one candle rule
+      if (argName === 'show_last' && Object.hasOwn(CANDLE_POSITIONAL, callTok.value)) continue
       const a = callNamedArgToks(h.slice(k), argName)
       if (!a) continue
       notes.push(noteOf('pine:chart-only', chartOnlyNote(callTok.value, { arg: argName }), a.nameTok))
@@ -32622,18 +33194,40 @@ function translatePineResult(source, opts = {}) {
   // ⭐⭐ e98 E3 — the int inputs a plot's `offset` alone reads (`offsetSettingInputs`): each is the member's setting,
   // drawn at draw time as TradingView shifts the drawing (the series a scan or an alert reads is unshifted).
   const offsetSettings = offsetSettingInputs(stmts, tokens)
+  // ⭐⭐⭐ ENGINE 155 — A FUNCTION READS A VARIABLE OF THE SCRIPT AS IT STANDS WHERE THE FUNCTION IS CALLED (hist-check-666 to -668, v4, v5
+  // and v6, all 694 days). ⚰️ `len = 10` / `f(s) => ta.sma(s, len)` / `len := 5` / `plot(f(close))` averaged 10 bars here, silently: the
+  // body is folded once, where it is declared. So its definition is read again before the next statement that calls it once a variable it
+  // reads has been written (`readers`, in the order declared, so a function that calls another finds it read again); a statement above
+  // keeps the function as it was. A write only a block has made is refused by name at the call (`staleOuterStateRead`), and the run,
+  // which reads a variable where it stands, takes the script.
+  const readers = new Map()
+  const readAgain = []
+  const staleReaders = () => [...readers].filter(([name]) => {
+    const fn = env.get(name)
+    return fn && fn.kind === 'fn' && (fn.outerPlainReads || []).some((r) => env.get(r.name) !== r.binding)
+  })
+  const mentions = (st, names) => (st.header || []).some((t) => t.kind === 'ident' && names.has(t.value))
+    || (st.sub || []).some((x) => mentions(x, names))
+  const askAgain = (st) => {
+    if (!readers.size) return
+    const stale = staleReaders()
+    if (!stale.length || (st && !mentions(st, new Set(stale.map(([name]) => name))))) return
+    for (const [name, def] of stale) { definedFunctions.delete(name); readAgain.push(def) }
+  }
   let si = 0
-  while (si < stmts.length) {
-    const stmt = stmts[si]
-    si += 1
+  while (si < stmts.length || (askAgain(null), readAgain.length)) {
+    if (!readAgain.length && si < stmts.length) askAgain(stmts[si])
+    const again = readAgain.length > 0
+    const stmt = again ? readAgain.shift() : stmts[si]
+    if (!again) si += 1
     // ⭐ C11b — a window's reads resolve in the scope its add stood in.
-    if (windowEnvAt.has(stmt)) for (const m of windowEnvAt.get(stmt)) m.env = new Map(env)
+    if (!again && windowEnvAt.has(stmt)) for (const m of windowEnvAt.get(stmt)) m.env = new Map(env)
     // ⭐ C43 — a `runtime.error` site's conditions read the names as they stand here.
-    if (runtimeErrorHeads.has(stmt)) runtimeErrorEnvAt.set(stmt, new Map(env))
+    if (!again && runtimeErrorHeads.has(stmt)) runtimeErrorEnvAt.set(stmt, new Map(env))
     const toks = stmt.header
     const first = toks[0]
     logPos = first && Number.isFinite(first.index) ? first.index : null
-    if (logPos !== null) walkStarts.push(logPos)
+    if (logPos !== null && !again) walkStarts.push(logPos)
 
     // `[a, b] = f()` — a tuple destructure, read by the SHARED reader so this
     // walk and `foldStatements` can never disagree about one construct.
@@ -32729,6 +33323,7 @@ function translatePineResult(source, opts = {}) {
       // ⭐⭐ WAVE B: THE AUTHOR'S PANE INTENT IS NOW READ. It always sat right
       // here in the tokens and was walked past.
       overlay = declarationOverlay(toks)
+      inFront = declarationInFront(toks)
       declScale = declarationScale(toks)
       declFormat = declarationFormat(toks)
       notes.push(noteOf('pine:declaration',
@@ -32772,6 +33367,7 @@ function translatePineResult(source, opts = {}) {
         const firstString = toks.find((t) => t.kind === 'string')
         title = firstString ? firstString.value : null
         overlay = declarationOverlay(toks)
+        inFront = declarationInFront(toks)
         declScale = declarationScale(toks)
         declFormat = declarationFormat(toks)
         notes.push(noteOf('pine:strategy-chart', STRATEGY_CHART_NOTE, first))
@@ -32798,7 +33394,7 @@ function translatePineResult(source, opts = {}) {
     }
 
     // ── things that bind a name this engine cannot fold ────────────────────
-    if (STATE_KEYWORDS.has(word)) {
+    if (STATE_KEYWORDS.has(word) && !heldPlotHandle(toks)) {
       const eq = findTop(toks, (t) => isPunct(t, '='))
       const nameTok = eq > 0 ? boundName(toks, eq) : null
       // ⭐ THE SAME BINDING THE BODY WALKER MAKES — see `stateBinding`. ⛔ And the
@@ -33044,6 +33640,10 @@ function translatePineResult(source, opts = {}) {
       consumeMutators(ctx, stmt.body)
       try {
         if (!nameTok || !params) {
+          // ⚰️ ENGINE 154 — a definition this lane cannot read is still a definition: `k(int[] x) => 1` above `k(string x) => 3` left
+          // the second one answering every call, so `plot(k(ids))` drew 3 (`hist-check-610` w, `-615` cnt).
+          if (nameTok && definedFunctions.has(nameTok.value)) env.delete(nameTok.value)
+          if (nameTok) definedFunctions.add(nameTok.value)
           throw new PineRefusal('pine:function-def', REFUSALS['pine:function-def'], locate(toks[arrow]))
         }
         if (definedFunctions.has(nameTok.value)) {
@@ -33150,6 +33750,10 @@ function translatePineResult(source, opts = {}) {
         // here (`outerStateReadsOf`), for `staleOuterStateRead` at each call.
         const outerReads = outerStateReadsOf(toks.slice(arrow + 1), stmt.sub, beforeFn, fnEnv)
         if (outerReads.length) Object.defineProperty(self, 'outerStateReads', { value: outerReads, enumerable: false })
+        if (outerReads.plain.length) {
+          Object.defineProperty(self, 'outerPlainReads', { value: outerReads.plain, enumerable: false })
+          readers.set(nameTok.value, stmt)
+        }
         // ⭐⭐ C47 — a body read through `name = switch …` is readable by the
         // DRAWING lane only (see the door in `foldStatements`). Everywhere else
         // the function is the refusal the legacy parse gave it — the same guard,
@@ -34020,7 +34624,10 @@ function translatePineResult(source, opts = {}) {
       // ⭐⭐ e98 E3 — an offset a SETTING decides is never put in the tree: the drawing moves, the series does not
       // (Pine User Manual v4, `plot` annotation: "the shift is only cosmetic; the actual values in the series are not
       // moved"). `displaceSetting` rides on the row and the chart draws it at the member's value.
-      const ast = shift > 0 && !displaceSetting ? { type: 'offset', value: shift, args: [base] } : base
+      // ⭐⭐ ENGINE 152 — and at the member's chart (`displaceAhead`) a WRITTEN one is drawn the same way, so the values past
+      // the newest bar are there to be drawn (`aheadOfNewest.js`); every other reader keeps the tree's `x[N]`.
+      const inTree = shift > 0 && !displaceSetting && !(opts.displaceAhead === true && OFFSET_SETTINGS_ON)
+      const ast = inTree ? { type: 'offset', value: shift, args: [base] } : base
       // ⭐ 2026-09-26 — A POSITIVE DISPLACEMENT THAT IS AN INPUT'S OWN VALUE CARRIES
       // THAT INPUT'S PARAMETER ID, on the OFFSET NODE (a bare number cannot hold a
       // property). `pineParamManifest` turns it into a locator ending at `'value'`
@@ -34028,7 +34635,7 @@ function translatePineResult(source, opts = {}) {
       // so a member's edit moves the displacement with the rest of the input's
       // uses instead of leaving it at the author's default. Non-enumerable, like
       // every other tag: `astHash` and every persisted copy never see it.
-      if (shift > 0 && !displaceSetting && shiftParamId !== undefined) {
+      if (inTree && shiftParamId !== undefined) {
         Object.defineProperty(ast, '__uctParamId',
           { value: shiftParamId, enumerable: false, configurable: true })
       }
@@ -34205,7 +34812,7 @@ function translatePineResult(source, opts = {}) {
         // ⚠️ NEGATIVE ONLY — a positive displacement is IN the tree above, so
         // recording it here too would be the same fact in two places and a
         // renderer would shift a column that has already been shifted.
-        displace: shift < 0 && !displaceSetting ? shift : 0,
+        displace: !inTree && !displaceSetting ? shift : 0,
         // ⭐⭐ (pine/show-last-drawn) `show_last = N`: the drawing is the last N bars of the loaded series, the values
         // every bar's (a scan, an alert and the legend read the column, which is not touched). A DRAWING fact, like
         // `displace`; the member door carries it as `plots[].showLast`.
@@ -34216,7 +34823,8 @@ function translatePineResult(source, opts = {}) {
         // ⭐⭐ WAVE B: what the AUTHOR said this output should look like.
         // ⭐ C1-A: the env and this output's resolver, so a colour CONDITION can
         // be resolved into a real tree here rather than guessed at downstream.
-        presentation: displacedPresentation(outputPresentation(args, { env, resolver, kind: out.kind }), shift),
+        // ⚰️ ENGINE 152 — a colour rule beside a drawing the CHART moves was moved here too, so it stood twice as far off
+        presentation: displacedPresentation(outputPresentation(args, { env, resolver, kind: out.kind }), inTree ? shift : 0),
         // ⭐ THE HANDLE TRAVELS WITH THE ROW so a hidden column can be labelled by the
         // name its author gave it (`mPlot`) rather than by the SCRIPT's title, which is
         // the label that made this a mistranslation in the first place.
@@ -34267,12 +34875,12 @@ function translatePineResult(source, opts = {}) {
       // TradingView exports the first UNSHIFTED (the vendor harness, `leadBy`).
       // Non-enumerable like `_bareRole`: a hand-off, not part of the row's shape,
       // so no digest and no persisted copy sees it.
-      if (shift > 0 && !displaceSetting) Object.defineProperty(row, '_treeShift', { value: shift, enumerable: false })
+      if (inTree) Object.defineProperty(row, '_treeShift', { value: shift, enumerable: false })
       // ⭐ 2026-09-26 — A LEFTWARD DISPLACEMENT'S RELATION TO ITS INPUT, for the
       // chart door (`memberPaneDefinition`) to carry onto the saved plot so a
       // definition-parameter edit moves the drawing too. Non-enumerable, like
       // `_bareRole`: it is a hand-off to one reader, not part of the row's shape.
-      if (shift < 0 && !displaceSetting) {
+      if (shift !== 0 && !inTree && !displaceSetting) {
         Object.defineProperty(row, '_displaceFrom', { value: displaceFrom, enumerable: false })
         Object.defineProperty(row, '_displaceParams', { value: displaceParams, enumerable: false })
       }
@@ -34427,6 +35035,12 @@ function translatePineResult(source, opts = {}) {
             const written = pargs.some((a) => a && a.name === 'offset')
               || (Number.isInteger(at) && pargs.filter((a) => a && !a.name).length > at)
             Object.defineProperty(row, '_offsetWritten', { value: written, enumerable: false })
+            // ⭐ ENGINE 152 — and the whole number it settles to at the script's own settings, through a `switch` or an `if` on one
+            const byName = pargs.find((a) => a && a.name === 'offset')
+            const settled = byName ? resolver.settledLookOf(byName.value, env) : null
+            if (settled && settled.type === 'number' && Number.isInteger(settled.value)) {
+              Object.defineProperty(row, '_offsetSettled', { value: settled.value, enumerable: false })
+            }
             // ⭐ H4 — and whether its author hid it (`display = display.none`), read
             // by the reader a translated row's `hidden` comes from. A refused row
             // never carried `hidden`, so the runtime document drew a plot
@@ -35007,7 +35621,7 @@ function translatePineResult(source, opts = {}) {
       : refusalValue(guard, noOutputSentence(guard, objectPass.diagnostics), null)
     return {
       ok: false, version, declaration, title, outputs: [], selected: -1,
-      presentation: { overlay, levels, ...(levelsWithheld.length ? { levelsWithheld } : {}), ...(paintRecs ? { paints: paintRecs } : {}),
+      presentation: { overlay, ...(overlay === true && inFront ? { inFront: true } : {}), levels, ...(levelsWithheld.length ? { levelsWithheld } : {}), ...(paintRecs ? { paints: paintRecs } : {}),
         ...(inputActive.length ? { inputActive } : {}) },
       notes: withExcerpts(notes, lines),
       refusal: hardRefusals[0] || r,
@@ -35074,7 +35688,7 @@ function translatePineResult(source, opts = {}) {
   // drawing that moves on every bar (high-low-open-mid-ranges: 171 ops, 0 dropped, 7 such rows).
   // A plot of `na` draws nothing on TradingView (the reference: `na` is "not available", no
   // value is plotted) and nothing here. ⛔ ONLY `na`: a constant NUMBER (`plot(50)`) is a line
-  // TradingView draws and this pane hides as `constant`, so it keeps the refusal. Host lane
+  // TradingView draws, so the script has a plot to answer for and keeps the refusal. Host lane
   // only: the screener contract is unchanged (still no column to filter on).
   const naOnlyObjectsWin = isHostLane(opts) && resolved.length > 0
     && resolved.every((r) => r.refusal === null && r.hidden && r.hiddenReason === 'constant' && isNaConstantTree(r.ast))
@@ -35141,14 +35755,15 @@ function translatePineResult(source, opts = {}) {
   const presentationFills = resolveFillHandles(fills, outputs, resolved, { env, resolver: makeResolver(), carried: carriedFills, withheld: withheldFills, hiddenBands, version, hostLane: isHostLane(opts) })
   // ⭐⭐ e96 — A BAND BETWEEN TWO LEVELS (`h1 = hline(70)`, `h2 = hline(30)`, `fill(h1, h2)`), read by the SAME
   // `resolveFillHandles` a band between two plots is (its colour, its static opacity rule), with each level's call
-  // standing as the edge: `a` / `b` are the two `hline` ordinals. A level that is not read, or hidden by its author,
-  // is not an edge, so the band is not carried and says why. The member door draws it on the existing band mechanism
+  // standing as the edge: `a` / `b` are the two `hline` ordinals. A level that is not read is not an edge, so the band is
+  // not carried and says why. ⭐ ENGINE 153 — one its author hides (`display.none`) IS one, and one that is `na` stands at 0
+  // (`hist-check-518` f3 and f2: TradingView fills to both). ⚰️ Neither band was drawn. The member door draws it on the existing band mechanism
   // (`memberPaneDefinition.js`: two hidden rows at the two levels).
   const levelHandles = new Map(hlineCalls.filter((h) => h.handle).map((h) => [h.handle, h.ordinal]))
   const levelFillRecs = fills.filter((f) => levelHandles.has(f.a) && levelHandles.has(f.b))
   const presentationLevelFills = levelFillRecs.length
     ? resolveFillHandles(levelFillRecs, hlineCalls.map((h) => ({ handle: h.handle })),
-      hlineReads.map((h) => (h.level && !h.level.hidden ? { refusal: null } : { refusal: 'not an edge' })),
+      hlineReads.map((h) => (h.level ? { refusal: null } : { refusal: 'not an edge' })),
       { env, resolver: makeResolver(), carried: carriedFills, withheld: withheldFills, hiddenBands, version, hostLane: isHostLane(opts) })
     : []
   for (const p of chartOnlyPending) if (p.fillRec && levelFillRecs.includes(p.fillRec)) p.how.levels = true
@@ -35184,6 +35799,7 @@ function translatePineResult(source, opts = {}) {
     // half-carried: a band with one edge is not a band.
     presentation: {
       overlay,
+      ...(overlay === true && inFront ? { inFront: true } : {}),
       // Present only when the declaration passes `scale =`, so every other result keeps its shape.
       ...(declScale ? { scale: declScale } : {}),
       // Present only when the declaration passes `format = format.percent` (`declarationFormat`).
@@ -35505,13 +36121,29 @@ const PINE_PLOT_STYLES = Object.freeze({
   'plot.style_area': 'area',
   'plot.style_areabr': 'area',
   'plot.style_circles': 'markers',
+  // ⭐⭐ ENGINE 152 (hist-check-461): drawn by their own layer, `pointInkPrimitive.js`
+  'plot.style_cross': 'markers',
+  'plot.style_steplinebr': 'stepline',
+  'plot.style_stepline_diamond': 'stepline',
 })
 
+/** ⭐⭐ ENGINE 152: v1 to v3 write a plot's style as a bare word (`style=histogram`; `hist-check-489` v3, `-490` v1, where `stepline` does not exist
+ *  yet). It means what `plot.style_histogram` means. ⚰️ Each was drawn as a plain line, with a note. A name the script itself declares is that
+ *  variable and never a style (`-493`). */
+const PINE_BARE_STYLES = Object.freeze(new Set(['line', 'linebr', 'stepline', 'histogram', 'columns', 'area', 'areabr', 'circles', 'cross']))
+function fullStyleArg(arg, version, env) {
+  const v = arg && arg.value
+  if (!v || v.type !== 'name' || !PINE_BARE_STYLES.has(v.name) || (Number.isInteger(version) ? version > 3 : version !== null)) return arg
+  if (env && typeof env.get === 'function' && env.get(v.name)) return arg
+  return { ...arg, value: { ...v, name: `plot.style_${v.name}` } }
+}
+
 /** The plot styles whose `na` bars are a BREAK, not a bridge (User Manual, `plot()`
- *  `style`): `linebr` and `areabr`. `plot.style_steplinebr` is not mapped at all
- *  (its na handling is stated nowhere beyond its name, presentation spec U8), so it
- *  stays `styleUncarried`. */
-const PINE_BREAKING_STYLES = Object.freeze(new Set(['plot.style_linebr', 'plot.style_areabr']))
+ *  `style`): `linebr` and `areabr`; and `steplinebr`, seen on TradingView's own chart (hist-check-461 D1; the diamond step
+ *  line beside it, D3, bridges as the plain one does). */
+const PINE_BREAKING_STYLES = Object.freeze(new Set(['plot.style_linebr', 'plot.style_areabr', 'plot.style_steplinebr']))
+/** ⭐⭐ ENGINE 152: the mark a style draws at each value beyond its shape. */
+const PINE_STYLE_DOTS = Object.freeze({ 'plot.style_cross': 'cross', 'plot.style_stepline_diamond': 'diamond' })
 
 // ⭐ BOTH SPELLINGS, ONE ANSWER. A bare `red` is only a colour when nothing in
 // the script has bound that name to something else — a member's own variable
@@ -37491,8 +38123,14 @@ function resolvePaint(p, ctx) {
     if (d.hidden === true) rec.hidden = true
     else if (d.when) rec.hiddenWhen = d.when
   }
-  for (const [k, code] of [['overlay', 'paint:overlay'], ['force_overlay', 'paint:overlay']]) {
-    if (named.has(k)) return withhold(code, `\`${k}\` on \`${p.kind}\` has no capture (${PAINT_PROBE})`)
+  if (named.has('overlay')) return withhold('paint:overlay', `\`overlay\` on \`${p.kind}\` has no capture (${PAINT_PROBE})`)
+  // ⭐⭐ ENGINE 152: `force_overlay = true` shades the price chart's bars from a script in its own pane (hist-check-463)
+  if (named.has('force_overlay')) {
+    const v = named.get('force_overlay')
+    const r = v && ctx && ctx.resolver ? ctx.resolver.settledLookOf(v, p.env || null) || v : v
+    const on = r && r.type === 'name' ? (r.name === 'true' ? true : r.name === 'false' ? false : null) : r && r.type === 'number' ? r.value !== 0 : null
+    if (on === null) return withhold('paint:overlay', `a \`force_overlay\` that is not \`true\` or \`false\` on \`${p.kind}\` (${PAINT_PROBE})`)
+    if (on) rec.forceOverlay = true
   }
   // ⭐⭐ F1 — `offset` AND `show_last` ARE RENDER-TIME ONLY (CAP round 4,
   // `vw-bgcolor-barcolor-spy-1d-2026-10-02`): every row's per-bar colour sits on the
@@ -37700,7 +38338,8 @@ const HLINE_POSITIONAL = Object.freeze(['price', 'title', 'color', 'linestyle', 
 const HLINE_STYLE_OF = Object.freeze({
   'hline.style_solid': 'solid', 'hline.style_dotted': 'dotted', 'hline.style_dashed': 'dashed',
 })
-const HLINE_BARE_STYLE_OF = Object.freeze({ solid: 'solid', dotted: 'dotted', dashed: 'dashed' })
+// (`line`, a plot's style word, is number 0 there as `solid` is: a solid level, `hist-check-517`, 9 real scripts)
+const HLINE_BARE_STYLE_OF = Object.freeze({ solid: 'solid', dotted: 'dotted', dashed: 'dashed', line: 'solid' })
 
 /** An `hline(…)` call's arguments (the tokens after its `(`), or null when they do not parse. */
 function hlineArgsOf(toks) {
@@ -37767,6 +38406,133 @@ function resolveInputActives(calls, { makeResolver, notes }) {
   return out
 }
 
+const isNaName = (n) => !!n && ((n.type === 'name' && n.name === 'na')
+  || (n.type === 'call' && n.name === 'color' && Array.isArray(n.args) && n.args.length === 1 && isNaName(n.args[0].value)))
+
+/** What `node` stands for: through plain bindings (`x1 = show ? 70 : na`), never through a variable the script changes. */
+function boundLevelNode(node, env, depth = 0) {
+  if (!node || node.type !== 'name' || depth > 8 || !env) return node
+  const b = env.get(node.name)
+  return b && b.kind === 'expr' && b.node ? boundLevelNode(b.node, env, depth + 1) : node
+}
+
+/** Is `node` one input itself, by its name or written in place? (`math.max(thr, 5)` can equal its setting and is not it.) */
+function readsOneInput(node, env) {
+  const n = boundLevelNode(node, env)
+  return !!n && n.type === 'call' && /^input(\.|$)/.test(String(n.name || ''))
+}
+
+/** ⭐⭐ ENGINE 153 — A LEVEL THAT IS THERE ONLY WHILE A SETTING SAYS SO: `show ? 70 : na`, `mode == "Index" ? na : 0`, one inside
+ *  another. `{node, hiddenWhen, inputs}` (the price itself; the knob test under which it is hidden, the shape `display` writes;
+ *  the settings that test reads), or `{none: true}` when it is `na` at every setting. A choice this cannot read is left to the
+ *  price reader, which names it. */
+function levelChoiceOf(node, env, { makeResolver, notes }) {
+  let at = node
+  let hiddenWhen = null
+  const inputs = []
+  for (let depth = 0; depth < 8; depth += 1) {
+    const n = boundLevelNode(at, env)
+    if (isNaName(n)) return { none: true, node, hiddenWhen, inputs }
+    if (!n || n.type !== 'ternary') break
+    const yes = isNaName(boundLevelNode(n.yes, env))
+    const no = isNaName(boundLevelNode(n.no, env))
+    let r = null
+    try { r = makeResolver(env) } catch { r = null }
+    if (!r) break
+    const n0 = notes.length
+    const minted = r.paramMint
+    r.paramMint = null
+    let choice
+    try {
+      try { r.resolve(n.test) } catch (err) { if (isStackOverflow(err)) throw err }
+      choice = r.settingChoiceTestOf(n, r.displayKnobLeafOf(n.test))
+    } finally {
+      r.paramMint = minted
+      notes.length = n0
+    }
+    if (choice.unread) break
+    if (choice.constant !== undefined) { at = choice.constant ? n.yes : n.no; continue }
+    if (yes === no) break
+    const hides = yes ? choice.test : { type: 'op', name: '!', args: [choice.test] }
+    hiddenWhen = hiddenWhen ? knobOr(hiddenWhen, hides) : hides
+    inputs.push(...r.usedInputs.values())
+    at = yes ? n.no : n.yes
+  }
+  return { node: hiddenWhen || at !== node ? at : node, hiddenWhen, inputs }
+}
+
+const LEVEL_OPS = new Set(['+', '-', '*', '/'])
+
+/** Is this input a whole number to Pine: `input.int`, `input(5)`, `input(5.0, type = input.integer)`? */
+function wholeInput(call) {
+  if (call.name === 'input.int') return true
+  if (call.name !== 'input') return false
+  const args = call.args || []
+  const type = args.find((a) => a.name === 'type')
+  if (type) return !!type.value && (type.value.name === 'input.integer' || type.value.name === 'integer')
+  let d = (args.find((a) => a.name === 'defval') || args.find((a) => !a.name) || {}).value
+  if (d && d.type === 'unary') d = d.arg
+  return !!d && d.type === 'number' && !!d.tok && /^\d+$/.test(String(d.tok.raw))
+}
+
+/** ⭐⭐ ENGINE 153 — a price made of number settings and numbers, as `levelTree.js` holds it: `{tree, value, entries}` (its value at the
+ *  settings' defaults; the settings it reads), or null when any part of it is something else.
+ *  ⭐ Before v6 a whole number over a whole number drops its fraction AT the division, a setting's too (`hist-check-518`, `-520`, `-521`:
+ *  `hline(n / 2 * 2)` over `n = input.int(5)` is 4, where `plot(n / 2)` is 2.5); from v6 it keeps it (`hist-check-519`). */
+function levelSumOf(node, env, { makeResolver, notes, numberOf, version }) {
+  const entries = []
+  const walk = (raw, depth) => {
+    if (!raw || depth > 14) return null
+    let r = null
+    try { r = makeResolver(env) } catch { r = null }
+    if (!r) return null
+    const n0 = notes.length
+    r.paramMint = null
+    let ast = null
+    try { ast = r.resolve(raw) } catch (err) { if (isStackOverflow(err)) throw err } finally { notes.length = n0 }
+    const used = [...r.usedInputs.values()]
+    const num = numberOf(ast)
+    const n = boundLevelNode(raw, env)
+    if (num !== null && !used.length && !(n && n.type === 'binary')) {
+      return { tree: num < 0 ? { type: 'op', name: 'u-', args: [{ type: 'num', value: -num }] } : { type: 'num', value: num }, value: num,
+        whole: pineConstIntValue(n, (k) => (env ? env.get(k) : undefined), { version }) !== null }
+    }
+    const folded = used.length === 1 ? Number(used[0].folded) : NaN
+    if (Number.isFinite(folded) && readsOneInput(raw, env)
+        && (num === folded || (ast && ast.type === 'series' && ast.name === used[0].name))) {
+      const e = used[0]
+      // `input.int(20)` written in the call itself has no name to key a setting by: the level at the number it starts from
+      const whole = wholeInput(n)
+      if (!e.name) return { tree: { type: 'num', value: folded }, value: folded, whole }
+      if (!entries.some((x) => x.name === e.name)) entries.push(e)
+      return { tree: { type: 'series', name: e.name }, value: folded, whole }
+    }
+    if (n && n.type === 'unary' && n.op === '-') {
+      const a = walk(n.arg, depth + 1)
+      return a && { tree: { type: 'op', name: 'u-', args: [a.tree] }, value: -a.value, whole: a.whole }
+    }
+    if (n && n.type === 'call' && /^(math\.)?(max|min)$/.test(n.name) && n.args.length > 1 && !(env && env.get(n.name))) {
+      const parts = n.args.map((a) => walk(a.value, depth + 1))
+      if (!parts.every(Boolean)) return null
+      const name = n.name.replace('math.', '')
+      return parts.reduce((a, b) => ({ tree: { type: 'op', name, args: [a.tree, b.tree] }, value: Math[name](a.value, b.value), whole: a.whole && b.whole }))
+    }
+    if (n && n.type === 'binary' && LEVEL_OPS.has(n.op)) {
+      const a = walk(n.left, depth + 1)
+      const b = a && walk(n.right, depth + 1)
+      if (!b) return null
+      const whole = !!(a.whole && b.whole)
+      const name = n.op === '/' && whole && constIntDivisionTruncates(version) ? 'idiv' : n.op
+      const value = name === '+' ? a.value + b.value : name === '-' ? a.value - b.value : name === '*' ? a.value * b.value
+        : name === 'idiv' ? Math.trunc(a.value / b.value) + 0 : a.value / b.value
+      return { tree: { type: 'op', name, args: [a.tree, b.tree] }, value, whole: whole && (n.op !== '/' || name === 'idiv') }
+    }
+    return n && n !== raw ? walk(n, depth + 1) : null
+  }
+  const got = walk(node, 0)
+  return got && Number.isFinite(got.value) ? { ...got, entries } : null
+}
+
 function resolveHlineLevels(calls, { makeResolver, version, notes }) {
   return calls.map((rec) => {
     const at = locate(rec.tok)
@@ -37781,6 +38547,11 @@ function resolveHlineLevels(calls, { makeResolver, version, notes }) {
     const priceArg = byName.get('price')
     if (!priceArg) return { withheld: 'it names no price' }
     // ── the price ──
+    // ⭐⭐ ENGINE 153 — `show ? 70 : na` is the level 70, drawn while the setting says so (the `hiddenWhen` a `display` writes), and a
+    // sum of settings and numbers is the level's own tree (`levelTree.js`). ⚰️ Both were "computed from settings" and not drawn.
+    const chosen = levelChoiceOf(priceArg.value, rec.env, { makeResolver, notes })
+    if (chosen.none) return { level: { value: 0, title: null, hidden: true, na: true, ...(rec.handle ? { handle: rec.handle } : {}), ordinal: rec.ordinal, line } }
+    const priceNode = chosen.node
     let r = null
     try { r = makeResolver(rec.env) } catch { r = null }
     if (!r) return { withheld: 'its price is not a fixed number this door can read' }
@@ -37789,7 +38560,7 @@ function resolveHlineLevels(calls, { makeResolver, version, notes }) {
     r.paramMint = null
     const before = new Set(r.usedInputs.keys())
     let ast = null
-    try { ast = r.resolve(priceArg.value) } catch { ast = null } finally {
+    try { ast = r.resolve(priceNode) } catch { ast = null } finally {
       r.paramMint = minted
       notes.length = n0
     }
@@ -37802,9 +38573,14 @@ function resolveHlineLevels(calls, { makeResolver, version, notes }) {
       + '`), and a level follows one setting or none' })
     let value = numberOf(ast)
     let input = null
-    if (value !== null) {
-      if (used.length === 1 && used[0].name && Number(used[0].folded) === value) input = used[0]
-      else if (used.length) return fromSettings()
+    let sum = null
+    if (value !== null && !used.length) {
+      // a plain number
+    } else if (value !== null && used.length === 1 && used[0].name && Number(used[0].folded) === value && readsOneInput(priceNode, rec.env)) {
+      input = used[0]
+    } else if ((sum = levelSumOf(priceNode, rec.env, { makeResolver, notes, numberOf, version }))) {
+      value = sum.value
+      if (sum.tree.type === 'series') { input = sum.entries[0]; sum = null } else if (!sum.entries.length) sum = null
     } else if (ast && ast.type === 'series' && used.length === 1 && used[0].name === ast.name
         && Number.isFinite(Number(used[0].folded))) {
       value = Number(used[0].folded)
@@ -37818,9 +38594,22 @@ function resolveHlineLevels(calls, { makeResolver, version, notes }) {
     const titleArg = byName.get('title')
     const title = titleArg && titleArg.value && titleArg.value.type === 'string' ? titleArg.value.value : null
     const unread = []
-    const presArgs = ['color', 'linewidth'].filter((n) => byName.has(n)).map((n) => ({ ...byName.get(n), name: n }))
-    let pres = {}
-    try { pres = outputPresentation(presArgs, { env: rec.env }) || {} } catch { pres = {} }
+    // ⭐⭐ ENGINE 153 — `on ? color.gray : na` is the grey, drawn while the setting says so; a colour a setting picks (a theme) is the one
+    // the settings start with, and the member is told. ⚰️ Either drew the whole level in the neutral ink.
+    const tint = byName.has('color') ? levelChoiceOf(byName.get('color').value, rec.env, { makeResolver, notes }) : null
+    if (tint && tint.none) return { level: { value, title, hidden: true, ...(rec.handle ? { handle: rec.handle } : {}), ordinal: rec.ordinal, line } }
+    const looksOf = (colour) => {
+      const presArgs = ['color', 'linewidth'].filter((n) => byName.has(n)).map((n) => ({ ...byName.get(n), ...(n === 'color' ? { value: colour } : {}), name: n }))
+      try { return outputPresentation(presArgs, { env: rec.env, looks: r, themeColours: true }) || {} } catch { return {} }
+    }
+    const drawnColour = (p) => typeof p.color === 'string' && !p.colorWithheld
+    let pres = looksOf(tint && tint.node)
+    let colourFixed = false
+    if (tint && !drawnColour(pres)) {
+      const settled = r.settledLookOf(tint.node, rec.env || null, true)
+      const again = settled ? looksOf(settled) : null
+      if (again && drawnColour(again)) { pres = again; colourFixed = lookReadsInput(tint.node, rec.env) }
+    }
     const colour = {}
     if (byName.has('color')) {
       if (typeof pres.color === 'string' && !pres.colorWithheld) {
@@ -37835,15 +38624,16 @@ function resolveHlineLevels(calls, { makeResolver, version, notes }) {
     }
     let lineStyle
     if (byName.has('linestyle')) {
-      const sn = byName.get('linestyle').value
+      const sn = r.settledLookOf(byName.get('linestyle').value, rec.env || null) || byName.get('linestyle').value
       const nm = sn && sn.type === 'name' ? sn.name : null
       const legacyBare = !Number.isInteger(version) || version <= 3
       lineStyle = (nm && HLINE_STYLE_OF[nm]) || (nm && legacyBare && HLINE_BARE_STYLE_OF[nm]) || undefined
       if (!lineStyle) unread.push('lineStyle')
     }
     let hidden = false
-    let hiddenWhen = null
-    let displayInputs = null
+    let hiddenWhen = chosen.hiddenWhen
+    if (tint && tint.hiddenWhen) hiddenWhen = hiddenWhen ? knobOr(hiddenWhen, tint.hiddenWhen) : tint.hiddenWhen
+    let displayInputs = chosen.inputs.length || (tint && tint.inputs.length) ? [...chosen.inputs, ...((tint && tint.inputs) || [])] : null
     if (byName.has('display')) {
       // ⭐⭐ e97 U7 — through the ONE display reader (`Resolver.displayOfNode`): off the pane at every setting is hidden;
       // a setting's choice rides as `hiddenWhen` (true = hidden) onto the level's guide row, decided per instance at
@@ -37857,10 +38647,10 @@ function resolveHlineLevels(calls, { makeResolver, version, notes }) {
       if (d.unread) return { withheld: d.unread }
       if (d.hidden === true) hidden = true
       else if (d.when) {
-        hiddenWhen = d.when
+        hiddenWhen = hiddenWhen ? knobOr(hiddenWhen, d.when) : d.when
         // the inputs ONLY the display read: a presentation input, declared by the door as the member's control
         // (`builderInputs.js::withColourInputs`, through `presentation.levels._colourInputs`)
-        displayInputs = [...r.usedInputs.entries()].filter(([k]) => !keysBefore.has(k)).map(([, e]) => e)
+        displayInputs = [...(displayInputs || []), ...[...r.usedInputs.entries()].filter(([k]) => !keysBefore.has(k)).map(([, e]) => e)]
       }
     }
     return {
@@ -37872,8 +38662,11 @@ function resolveHlineLevels(calls, { makeResolver, version, notes }) {
         ...(lineStyle ? { lineStyle } : {}),
         ...(hidden ? { hidden: true } : {}),
         ...(hiddenWhen ? { hiddenWhen } : {}),
+        ...(chosen.hiddenWhen ? { naWhen: chosen.hiddenWhen } : {}),
         ...(input ? { input: { ...input } } : {}),
+        ...(sum ? { tree: sum.tree, treeInputs: sum.entries.map((e) => ({ ...e })) } : {}),
         ...(unread.length ? { unread } : {}),
+        ...(colourFixed ? { colourFixed: true } : {}),
         ...(rec.handle ? { handle: rec.handle } : {}),
         ordinal: rec.ordinal,
         line,
@@ -37952,11 +38745,14 @@ function packedColourTreeOf(pres) {
  *  (`true` / `false` / `'unread'`), and `colours[param]` for each colour the call WRITES (absent when it does not). */
 /** ⭐⭐ (2026-12-11) THE v4 CANDLE / BAR DEFAULT COLOURS, as TradingView draws a colour the call does not write:
  *  `vw-candle-v4-colours-{rddt,spy}-1d-2026-12-11` (#4836), the capture's own `study.ohlcPlotState` (body / bar
- *  #2962FF, wick #737375, border #000000; opaque). Captured for v4 only: v5 / v6 keep the refusal until a capture
- *  names theirs. ONE table, read by both lanes (the host's `candleFactsOf`, the run's candle lowering). */
+ *  #2962FF, wick #737375, border #000000; opaque). ⭐ ENGINE 152: v5 and v6 give the SAME three (`hist-check-473` v6,
+ *  `hist-check-479` v5, `hist-check-474` v4: `study.ohlcPlotState`, and the pictures). ⚰️ They were captured for v4 only,
+ *  so a v5 / v6 `plotcandle(o, h, l, c, color = c)` with no wick or border colour (most of them) was not drawn at all.
+ *  ⭐ ENGINE 154: and v3 (`hist-check-629`).
+ *  ONE table, read by both lanes (the host's `candleFactsOf`, the run's candle lowering). */
 export const V4_CANDLE_DEFAULT_COLOURS = Object.freeze({ color: '#2962FF', wickcolor: '#737375', bordercolor: '#000000' })
 export const candleDefaultColourOf = (version, param) => (
-  version === 4 && Object.hasOwn(V4_CANDLE_DEFAULT_COLOURS, param) ? V4_CANDLE_DEFAULT_COLOURS[param] : null)
+  Number.isInteger(version) && version >= 3 && Object.hasOwn(V4_CANDLE_DEFAULT_COLOURS, param) ? V4_CANDLE_DEFAULT_COLOURS[param] : null)
 
 function candleFactsOf(args, kind, ctx) {
   const byName = new Map()
@@ -37968,7 +38764,15 @@ function candleFactsOf(args, kind, ctx) {
   const facts = { call: kind, colours: {} }
   const titleArg = byName.get('title')
   if (titleArg && titleArg.value && titleArg.value.type === 'string') facts.title = titleArg.value.value
-  if (byName.has('show_last')) facts.showLast = true
+  // ⭐ ENGINE 152 — `show_last = N`: the whole number, folded as a plot's is (`hist-check-476`: the last N candles are
+  // drawn and nothing before them), `true` when it is written and cannot be read (withheld by name), nothing for `na`
+  if (byName.has('show_last')) {
+    const v = byName.get('show_last').value
+    if (v && !isNaColourLeaf(v)) {
+      const n = paintIntLiteral(v) ?? paintFoldedOffset(v, { resolver: ctx.resolver })
+      facts.showLast = Number.isInteger(n) && n >= 0 ? n : true
+    }
+  }
   if (byName.has('display')) {
     const d = byName.get('display').value
     facts.display = d && d.type === 'name' ? d.name : 'unread'
@@ -38288,11 +39092,15 @@ function resolveColourTree(resolver, cond, tree) {
  *  itself and is never presentation. */
 const POSITIONAL_PRESENTATION = Object.freeze({
   plot: Object.freeze([null, 'title', 'color', 'linewidth', 'style']),
-  plotshape: Object.freeze([null, 'title', 'style', 'location', 'color']),
-  plotchar: Object.freeze([null, 'title', 'char', 'location', 'color']),
+  // (engine 152) …and past the colour: a mark's words, their colour and its size by position
+  plotshape: Object.freeze([null, 'title', 'style', 'location', 'color', null, 'text', 'textcolor', null, 'size']),
+  plotchar: Object.freeze([null, 'title', 'char', 'location', 'color', null, 'text', 'textcolor', null, 'size']),
+  plotarrow: Object.freeze([null, 'title', 'colorup', 'colordown', null, 'minheight', 'maxheight']),
 })
 const POSITIONAL_PRESENTATION_LEGACY = Object.freeze(Object.fromEntries(
-  Object.entries(POSITIONAL_PRESENTATION).map(([k, sig]) => [k, Object.freeze([...sig, 'transp'])])))
+  Object.entries(POSITIONAL_PRESENTATION).map(([k, sig]) => [k, Object.freeze(k === 'plot' ? [...sig, 'transp']
+    : k === 'plotarrow' ? [null, 'title', 'colorup', 'colordown', 'transp', null, 'minheight', 'maxheight']
+    : [...sig.slice(0, 5), 'transp', null, 'text', 'textcolor', null, null, 'size'])])))
 
 /** The positional signature of a series output at a script's version. */
 function seriesPositionalSignature(kind, version) {
@@ -38377,6 +39185,14 @@ function displacedPresentation(pres, shift) {
   return pres
 }
 
+/** Does a look's expression read a setting (through a name, a `switch`, a function's argument)? */
+function lookReadsInput(node, env) {
+  if (alphaReadsInput(node, env)) return true
+  const b = node && node.type === 'name' && env && typeof env.get === 'function' ? env.get(node.name) : null
+  if (b && b.colourSwitch) return alphaReadsInput(b.colourSwitch.node, b.colourSwitch.env || env)
+  return !!(b && b.kind === 'switch' && alphaReadsInput(b.subject, b.env || env))
+}
+
 function outputPresentation(args, ctx) {
   const pres = {}
   const kind = ctx && ctx.kind
@@ -38397,6 +39213,17 @@ function outputPresentation(args, ctx) {
     if (named || !signature) return named
     const at = signature.indexOf(n)
     return at > 0 ? positional[at] : undefined
+  }
+  /** ⭐⭐⭐ ENGINE 152 — …and what it settles to at the script's own settings (`Resolver.settledLookOf`); as written where that is unknown. */
+  const look = (n) => {
+    const a = n === 'style' && !MARKER_CALLS.has(kind) ? fullStyleArg(arg(n), seriesVersion, ctx && ctx.env) : arg(n)
+    if (!a || !a.value || a.value.type === 'number' || a.value.type === 'string' || !(ctx && (ctx.looks || ctx.resolver))) return a
+    const settled = (ctx.looks || ctx.resolver).settledLookOf(a.value, ctx.env || null)
+    // …and the member is told of one this could not read, and of one a setting they can move would change (`lookNotesOf`)
+    const known = !!settled && (settled.type !== 'name' || settled.name !== a.value.name || settled.name.includes('.') || n === 'join' || n === 'force_overlay')
+    const list = !known ? 'looksUnread' : lookReadsInput(a.value, ctx.env) ? 'looksFixed' : null
+    if (list) pres[list] = [...(pres[list] || []), n]
+    return settled ? { ...a, value: settled } : a
   }
 
   // ⛔ NO COLOUR AT ALL STAYS ABSENT HERE. This function reports what the AUTHOR
@@ -38447,7 +39274,7 @@ function outputPresentation(args, ctx) {
         pres.opacity = opacityOfTransparency(t)
         stampTransparency(pres, t, 'color')
       }
-    } else if (THEME_COLOUR_KINDS.has(kind) && themePlotColourOf(c.value, ctx && ctx.env, ctx)) {
+    } else if ((THEME_COLOUR_KINDS.has(kind) || (ctx && ctx.themeColours === true)) && themePlotColourOf(c.value, ctx && ctx.env, ctx)) {
       // ⭐⭐ ENGINE 58 — `chart.fg_color` / `chart.bg_color` (optionally through
       // `color.new(…, T)`) on a PLOT is a THEME REFERENCE, carried as the Pine name
       // (`chart.fg_color@85`) and resolved against the chart it is drawn on
@@ -38577,10 +39404,10 @@ function outputPresentation(args, ctx) {
     }
   }
 
-  const w = numberValue((arg('linewidth') || {}).value)
+  const w = numberValue((look('linewidth') || {}).value)
   if (w !== null) pres.width = w
   // ⭐⭐ (2026-12-14, set d picture-D005) `histbase`: where a histogram's bars grow from (`presentation.histogramBaseline`)
-  const hb = numberValue((arg('histbase') || {}).value)
+  const hb = numberValue((look('histbase') || {}).value)
   if (hb !== null) pres.base = hb
   // `plot(..., format = format.percent)`: this one plot's number reads as a percent, whatever the declaration says; any
   // other format constant it names keeps it off the declaration's percent (`PLOT_FORMATS`). Absent stays absent.
@@ -38596,8 +39423,9 @@ function outputPresentation(args, ctx) {
   // recorded as `styleUncarried: 'shape.triangleup'` — the author's glyph filed
   // as an unsupported plot style. The translator's own header said as much
   // ("WHAT IS NOT CLAIMED: the GLYPH"); this is the wave that claims it.
+  if (kind === 'plotarrow') return arrowPresentation(pres, arg, look, ctx, seriesVersion)
   const isMarker = MARKER_CALLS.has(kind)
-  const st = arg('style')
+  const st = look('style')
   if (isMarker) {
     const m = {}
     if (st && st.value && st.value.type === 'name') {
@@ -38612,7 +39440,7 @@ function outputPresentation(args, ctx) {
         pres.styleUncarried = st.value.name
       }
     }
-    const loc = arg('location')
+    const loc = look('location')
     if (loc && loc.value && loc.value.type === 'name') {
       const hit = PINE_MARKER_LOCATIONS[loc.value.name]
       if (hit) {
@@ -38622,21 +39450,35 @@ function outputPresentation(args, ctx) {
         pres.locationUncarried = loc.value.name
       }
     }
-    const size = arg('size')
+    const size = look('size')
+    // ⭐⭐ ENGINE 152: drawn at TradingView's own size for the word (`pineMarks.js`), `size.auto` where there is none
+    m.pine = 'auto'
     if (size && size.value && size.value.type === 'name'
         && Object.hasOwn(PINE_MARKER_SIZES, size.value.name)) {
       m.size = PINE_MARKER_SIZES[size.value.name]
+      m.pine = size.value.name.slice('size.'.length)
     }
     // ⭐ `text=` ON `plotshape`, `char=` ON `plotchar` — the same field to a
     // reader, two spellings in Pine, one name here.
-    const txt = arg('text') || (kind === 'plotchar' ? arg('char') : null)
-    if (txt && txt.value && txt.value.type === 'string' && txt.value.value) {
-      m.text = String(txt.value.value).slice(0, 24)
+    // ⭐⭐ ENGINE 152: they are two things, and both are drawn: the character is the mark, the words stand beside it.
+    const said = (a) => (a && a.value && a.value.type === 'string' ? String(a.value.value) : null)
+    const words = said(look('text'))
+    if (words) m.text = words.slice(0, 24)
+    // `textcolor`: the words' colour, blue where the script names none; `na` hides them
+    const tc = arg('textcolor')
+    if (tc && tc.value) {
+      const env = ctx && ctx.env
+      const settled = ctx && ctx.resolver && env ? { ...ctx, foldSelectors: { n: 0 } } : null
+      const ink = staticColourOf(tc.value, env, 0, settled)
+      if (ink) {
+        const t = ink.length === 7 && settled ? colourHelperTransparency(tc.value, env, settled) : null
+        m.textColor = withTransparency(ink, t)
+      }
+      else if (isNaColourLeaf(tc.value)) delete m.text
+      else (pres.looksUnread = pres.looksUnread || []).push('textcolor')
     }
-    // ⚠️ A `plotchar` WITH NO `char=` STILL DRAWS SOMETHING IN PINE (its default
-    // is the star). Carrying that default here rather than leaving the marker
-    // textless keeps the member's chart recognisable.
-    if (kind === 'plotchar' && m.text === undefined) m.text = '★'
+    // ⚠️ A `plotchar` WITH NO `char=` STILL DRAWS SOMETHING IN PINE (its default is the star).
+    if (kind === 'plotchar') m.char = (said(look('char')) || '★').slice(0, 8)
     // ⭐ DEFAULTS ARE PINE'S OWN, stated rather than left to the renderer: both
     // calls default to `location.abovebar`, and `plotshape`'s default shape is
     // `shape.xcross`.
@@ -38665,8 +39507,21 @@ function outputPresentation(args, ctx) {
       // design" (`binder.js`: one render series per valued run, because
       // lightweight-charts 5.2 joins whitespace).
       if (PINE_BREAKING_STYLES.has(st.value.name)) pres.sparse = true
+      if (own(PINE_STYLE_DOTS, st.value.name)) pres.dot = PINE_STYLE_DOTS[st.value.name]
+      // Pine's step line changes level half way between two bars, not at the bar
+      if (pres.style === 'stepline') pres.stepAt = 'mid'
+      // ⭐ ENGINE 152 — a histogram's bars are as wide as its `linewidth`, a column's as wide as the bar; an area is one flat
+      // colour down to `histbase` (`pointInkPrimitive.js`, `hist-check-479` to `488`)
+      if (st.value.name === 'plot.style_histogram') pres.bars = 'width'
+      if (pres.style === 'area') pres.fillTo = 'base'
+      const join = pres.style === 'markers' ? (look('join') || {}).value : null
+      if (join && (join.type === 'name' ? join.name === 'true' : join.type === 'number' && join.value !== 0)) pres.join = true
     } else pres.styleUncarried = st.value.name
   }
+
+  // ⭐⭐⭐ ENGINE 152: this one output is drawn on the price chart, whatever pane its script draws in (`forcedPaneOf`)
+  const forced = Object.hasOwn(POSITIONAL_PRESENTATION, kind || '') ? (look('force_overlay') || {}).value : null
+  if (forced && (forced.type === 'name' ? forced.name === 'true' : forced.type === 'number' && forced.value !== 0)) pres.forceOverlay = true
 
   const trArg = arg('transp')
   let tr = numberValue((trArg || {}).value)
@@ -38710,6 +39565,40 @@ function outputPresentation(args, ctx) {
     legacyPlotDefault(pres)
   }
   return pres
+}
+
+/** ⭐⭐⭐ ENGINE 152 (hist-check-468 to 470): `plotarrow`: an arrow up under the bar where its value is above 0, down over the bar where it
+ *  is below, `minheight` to `maxheight` px long by the value's share of the largest one the script has. Lime and red where it names no colour,
+ *  and 35 see-through on v1 to v4 (a `transp` written there replaces it). ⚰️ It was not drawn at all, and said so.
+ *  A colour this cannot read leaves the row withheld by name (`memberPaneDefinition.plotarrowWithheld`). */
+function arrowPresentation(pres, arg, look, ctx, version) {
+  const env = ctx && ctx.env
+  const settled = ctx && ctx.resolver && env ? { ...ctx, foldSelectors: { n: 0 } } : null
+  const legacy = version === null || version <= 4
+  const written = legacy ? arg('transp') : null
+  const tr = written ? numberValue((look('transp') || {}).value) : legacy ? LEGACY_PLOT_DEFAULT_TRANSP : 0
+  const inkOf = (n, fallback) => {
+    const a = arg(n)
+    if (a && isNaColourLeaf(a.value)) return '#00000000'
+    const hex = a ? staticColourOf(a.value, env, 0, settled) : fallback
+    if (!hex || tr === null) return null
+    const t = (hex.length === 7 && a && settled ? colourHelperTransparency(a.value, env, settled) : null) ?? tr
+    return withTransparency(hex, t)
+  }
+  const up = inkOf('colorup', '#00FF00')
+  const down = inkOf('colordown', '#FF0000')
+  const px = (n, dflt) => { const v = arg(n) ? numberValue((look(n) || {}).value) : dflt; return v === null ? dflt : Math.min(400, Math.max(1, v)) }
+  const min = px('minheight', 5)
+  const max = Math.max(min, px('maxheight', 100))
+  const forced = (look('force_overlay') || {}).value
+  if (forced && (forced.type === 'name' ? forced.name === 'true' : forced.type === 'number' && forced.value !== 0)) pres.forceOverlay = true
+  if (!up || !down) return pres
+  return Object.assign(pres, { color: up, style: 'markers', marker: { shape: 'arrowUp', position: 'belowBar', arrow: { down, min, max } } })
+}
+/** An opaque `#RRGGBB` at this transparency (0 to 100); a colour with an alpha of its own keeps it. */
+function withTransparency(hex, t) {
+  return !t || hex.length !== 7 ? hex
+    : hex + Math.round(255 * (1 - Math.min(100, Math.max(0, t)) / 100)).toString(16).padStart(2, '0').toUpperCase()
 }
 
 /** ⭐⭐ ENGINE 58 — a plot colour that is `chart.fg_color` / `chart.bg_color`, or
@@ -38826,9 +39715,12 @@ function foldStyleTransparency(pres, t, via) {
  *  ⛔ A TOKEN SCAN, NOT A PARSE. A declaration carries arguments this grammar has
  *  no node for (`max_lines_count`, `format`, `scale`), and parsing it to reach
  *  one boolean would make an unrelated argument able to refuse the whole script. */
-function declarationOverlay(toks) {
+function declarationOverlay(toks) { return declarationBool(toks, 'overlay') }
+/** `behind_chart = false` (Pine 5 and 6): the script stands in front of the candles. Anything else is Pine's default, behind them. */
+const declarationInFront = (toks) => declarationBool(toks, 'behind_chart') === false
+function declarationBool(toks, name) {
   for (let i = 0; i < toks.length - 2; i += 1) {
-    if (toks[i].kind === 'ident' && toks[i].value === 'overlay' && isPunct(toks[i + 1], '=')) {
+    if (toks[i].kind === 'ident' && toks[i].value === name && isPunct(toks[i + 1], '=')) {
       const v = toks[i + 2]
       if (v && v.kind === 'ident' && (v.value === 'true' || v.value === 'false')) {
         return v.value === 'true'
@@ -39676,7 +40568,7 @@ function treeNodeCount(tree, stop = Infinity) {
   return n
 }
 
-const DISPLAY_PLACES = Object.freeze({
+export const DISPLAY_PLACES = Object.freeze({
   'display.none': Object.freeze([]),
   'display.all': Object.freeze(['pane', 'data_window', 'price_scale', 'status_line']),
   'display.pane': Object.freeze(['pane']),

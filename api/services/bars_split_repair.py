@@ -54,7 +54,7 @@ from __future__ import annotations
 
 import logging
 import os
-from datetime import date
+from datetime import date, timedelta
 from typing import Iterable, Optional, Sequence
 
 from api.services import bars_sanitize as _san
@@ -252,6 +252,69 @@ def _log_undo(ticker: str, tf: str, plan: dict) -> int:
             bars_sqlite._rolled_back(c)
             raise
     return at_ms
+
+
+KEEP_ENV = "BARS_KEEP_CORRECTED_PERIODS"
+SAME_ROW = 1e-3          # an incoming price is the replaced one within this share of it
+DAILY_AGREES = 5e-3      # the stored daily close names a period's price within this share
+DAILY_DIFFERS = 2e-2     # and does not name the incoming one when it is at least this far away
+
+
+def _apart(a, b) -> float:
+    return abs(float(a) / float(b) - 1.0)
+
+
+def keep_corrected(c, ticker: str, tf: str, rows: list) -> list:
+    """`rows` (a replacing W / M write, store tuples; `bars_sqlite.put_bars` asks for no other timeframe) without those
+    that put back a period this repair corrected.
+
+    ⛔ WHY (2026-12-26, RUSHA and RUSHB monthly on the worker, every night from 12-21 to 12-26): a boot's warm pass reads
+    a series' whole monthly history from the vendor again, whose rows before RUSHA's split of 2007-10-11 are still on the
+    old price. The write replaced the 49 months the night's pass had corrected; the next night corrected them again and
+    said so in its alert ("repaired late"), for good.
+
+    A row is left out only when ALL of it holds: the stored row is exactly what a repair not undone wrote, the incoming
+    row is the one that repair replaced, and the store's own DAILY close of the period names the corrected price and not
+    the incoming one. ⛔ The daily is asked because a repair can be wrong (IMMP, FCDH, PPCB, 2026-12-23): there the daily
+    was set right, so the old month is let in. A later split moves every incoming row, so nothing is held then.
+    `undo_repair` writes past this door. Never raises: what cannot be read leaves the write as it is.
+    Off: BARS_KEEP_CORRECTED_PERIODS=0."""
+    if not rows or os.environ.get(KEEP_ENV, "1").strip() == "0":
+        return rows
+    try:
+        keys = [int(r[2]) for r in rows]
+        was: dict = {}
+        for r in c.execute(
+                "SELECT u.ts, u.o, u.h, u.l, u.c, u.c2 FROM split_repair_undo u "
+                "JOIN split_repair_log g ON g.ticker=u.ticker AND g.tf=u.tf AND g.at_ms=u.at_ms "
+                "JOIN ohlcv x ON x.ticker=u.ticker AND x.tf=u.tf AND x.ts=u.ts "
+                "WHERE u.ticker=? AND u.tf=? AND u.ts>=? AND u.ts<=? AND g.reverted_at_ms IS NULL "
+                "AND x.o IS u.o2 AND x.h IS u.h2 AND x.l IS u.l2 AND x.c IS u.c2",
+                (ticker, tf, min(keys), max(keys))):
+            was.setdefault(int(r[0]), []).append(r[1:])
+        if not was:
+            return rows
+        out = [r for r in rows if not any(_puts_back(c, ticker, tf, r, w) for w in was.get(int(r[2]), ()))]
+        if len(out) == len(rows):
+            return rows
+        _log.info("[split-repair] %s tf=%s: %d corrected rows kept, the vendor's old prices not written",
+                  ticker, tf, len(rows) - len(out))
+        return out
+    except Exception:  # noqa: BLE001 - no repair ever ran here, or unreadable: the write goes ahead as asked
+        return rows
+
+
+def _puts_back(c, ticker: str, tf: str, row, was) -> bool:
+    """Is `row` the pre-image `was` (o, h, l, c, corrected c), with the stored daily on the corrected side?"""
+    if any(_apart(a, b) > SAME_ROW for a, b in zip(row[3:7], was[:4])):
+        return False
+    ts = int(row[2])
+    day = date(ts // 10000, ts // 100 % 100, ts % 100)
+    first = ts if tf == "M" else int((day - timedelta(days=day.weekday())).strftime("%Y%m%d"))
+    last = ts // 100 * 100 + 31 if tf == "M" else int((day + timedelta(days=6 - day.weekday())).strftime("%Y%m%d"))
+    d = c.execute("SELECT c FROM ohlcv WHERE ticker=? AND tf='D' AND ts>=? AND ts<=? ORDER BY ts DESC LIMIT 1",
+                  (ticker, first, last)).fetchone()
+    return bool(d) and _apart(d[0], was[4]) <= DAILY_AGREES and _apart(d[0], row[6]) >= DAILY_DIFFERS
 
 
 def undo_repair(ticker: str, tf: str, at_ms: Optional[int] = None) -> dict:

@@ -49,7 +49,7 @@ import { symbolConstants, minContractOf } from '../ast/bind.js'
 // ⭐ RS RATING L3 — the symbol fields the fold reads, from the one list that names them.
 import { bindSymbolOf, bindConstsFor, showsExtendedHours } from '../ast/bind.js'
 import { strategyBrokerGateOn } from '../strategyBrokerGateRegistry.js'
-import { Budget, RuntimeLimitError, DEFAULT_LIMITS, LIMIT_PLAIN, runBarCapCut, RUN_BAR_CAP_CODE, runBarCapSentence } from './limits.js'
+import { Budget, RuntimeLimitError, insideBarsOf, DEFAULT_LIMITS, LIMIT_PLAIN, runBarCapCut, RUN_BAR_CAP_CODE, runBarCapSentence } from './limits.js'
 import { MAX_COLLECTION_CAP as ITER_SLOTS, rtLoopId } from '../ast/objectProgram.js'
 // ⭐ W5-T2 — through the leaf seam, never `objectColumns.js` (which reaches the registry)
 import { registerObjectRuntimeValues } from '../objectRuntimeSeam.js'
@@ -70,8 +70,7 @@ export { RUNTIME_FRONTEND_LANGUAGE, RUNTIME_FRONTEND_VERSION }
 // ⭐⭐ CBC-FMT — `calc_bars_count`: ONE window for both lanes (`engine/calcBarsWindow.js`), read
 // off the document's own stamp (`meta.calcBarsCount`, `pine.js::declarationCalcBars`).
 import { rememberRuntimeBudgetStop, askRuntimeBudgetStop, runtimeBudgetGeneration, onRuntimeBudgetStopsChange, resetRuntimeBudgetStops } from '../runtimeBudgetStops.js'
-import { calcBarsWindowOf, widenToChart, windowContext, withCalcBarsRecord,
-  CALC_BARS_REQUEST_GUARD, CALC_BARS_REQUEST_SOURCE, calcBarsRequestSentence } from '../calcBarsWindow.js'
+import { calcBarsWindowOf, calcBarsCountOf, widenToChart, windowContext, withCalcBarsRecord, CALC_BARS_REQUEST_SOURCE } from '../calcBarsWindow.js'
 import { strippedForScan, withTranslateClock } from '../ast/pine.js'
 import { withAmbientRunClock } from './vm.js'
 import { dailyExpressionAdmitted } from '../dailyExpressionGate.js'
@@ -212,6 +211,8 @@ export function probeRuntimeProgram(source, { objectsInRun = false } = {}) {
     // member door can prove every host create site has the same call in the run.
     objectSites: (program.objectOps || []).filter((o) => typeof o.site === 'string')
       .map((o) => ({ site: o.site, fn: o.fn })),
+    // ⭐ ENGINE 152 — …and those in an arm a settled test leaves out: calls the run read and never makes
+    ...((built.diagnostics || {}).objectSitesLeftOut ? { objectSitesLeftOut: built.diagnostics.objectSitesLeftOut } : {}),
     // ⭐⭐ W9-T11 — the program holds a strategy broker (only when the broker gate is on:
     // `buildRuntimeIr` retries into broker mode only then), so the member door stamps the
     // document `STRATEGY_WINDOW_HISTORY`.
@@ -377,8 +378,8 @@ export function runtimePaneBudgetFor(bars, floorMs = RUNTIME_PANE_TIME_BUDGET_MS
 }
 /** The budget this run is held to: scaled by the bars it covers when its caller asked (`budgetScales`), else as
  *  passed. Read where the run's rows are final, once: the curtain hands its two runs fixed numbers. */
-const budgetFor = (opts, bars) => (opts && opts.budgetScales === true && Number.isFinite(opts.budgetMs)
-  ? runtimePaneBudgetFor(bars, opts.budgetMs) : (opts ? opts.budgetMs : undefined))
+const budgetFor = (opts, bars, inside = 0) => (opts && opts.budgetScales === true && Number.isFinite(opts.budgetMs)
+  ? runtimePaneBudgetFor(bars + inside, opts.budgetMs) : (opts ? opts.budgetMs : undefined))
 /** ⭐⭐ (engine 86, option A2) — THE LIMITS A RUN HANDS THE VM. In the worker (a run whose budget scales,
  *  `budgetScales`, and the curtain's two runs of one, `wallFollowsBudget`) the VM's `WALL_TIME` is the run's budget
  *  where that is the larger, or a budget above 5,000 ms would be stopped at 5,000 by the VM first. Every other caller
@@ -476,7 +477,7 @@ function runKey(def, ctx, withSupply = true) {
 function requestSupplyKey(compute, ctx) {
   const plain = requestSeriesKey(compute, ctx)
   // ⭐⭐ and a script that reads lists of intraday bars: those bars (`requestSupply.js::listRead`)
-  if (!lowerTfServingEnabled() || !/\brequest\.security_lower_tf\b/.test(String((compute && compute.source) || ''))) return plain
+  if (!lowerTfServingEnabled() || !/\bsecurity(?:_lower_tf)?\b/.test(String((compute && compute.source) || ''))) return plain
   return `${plain}|ltf${lowerTfSignature({ meta: { lowerTf: Object.keys(LOWER_TF_SOURCE) } }, ctx && ctx.lowerTf)}`
 }
 function requestSeriesKey(compute, ctx) {
@@ -951,18 +952,17 @@ function computeRuntimeColumnsAll(def, rows, ctx, opts = {}) {
   // ⭐⭐ CBC-FMT — `bar_index` on the window's first bar is WITNESSED (0, `vw-cs1-calc-bars`),
   // so the second run that probed for a dependence on its base is gone (review D3):
   // `plot(bar_index)` is drawn, as are `last_bar_index` and `barstate.isfirst` (the window's
-  // own, S10). What a window still does not witness is refused by name BEFORE the run: any
-  // request of other bars.
+  // own, S10). ⭐⭐ ENGINE 155: what it requests is handed the whole chart to line up with (`requestSupply.js`), and a count
+  // longer than the chart limits it as well.
   const win = calcBarsWindowOf(def, rows)
+  const count = calcBarsCountOf(def)
+  const asks = count !== null && CALC_BARS_REQUEST_SOURCE.test(strippedForScan(String(((def && def.compute) || {}).source || '')))
+  if (asks && !win && !(ctx && ctx.calcBarsOf)) ctx = { ...(ctx || {}), calcBarsOf: { rows, count, listing: !!(ctx && ctx.historyFromListing === true) } }
   if (win) {
-    const stripped = strippedForScan(String(((def && def.compute) || {}).source || ''))
-    if (CALC_BARS_REQUEST_SOURCE.test(stripped)) {
-      throw refusal(CALC_BARS_REQUEST_GUARD, calcBarsRequestSentence(win.count))
-    }
     let cols
     try {
       // ⛔ P3 WS-F — the window slides: a `varip` is refused by name
-      cols = computeRuntimeColumns(def, win.rows, windowContext(ctx), { ...opts, slidingWindow: true })
+      cols = computeRuntimeColumns(def, win.rows, windowContext(ctx, asks ? { rows, count } : null), { ...opts, slidingWindow: true })
     } catch (err) {
       if (err && Number.isInteger(err.bar)) err.bar += win.cut
       throw err
@@ -1539,6 +1539,8 @@ function factsSessionFor(factsKey, sessionKey, ir, source) {
  *  requests), only across a supply that agrees (`acrossSupplyBlocked`). */
 export function resumableFrom(prev, rows, program, supply = null) {
   if (!prev || !prev.checkpoint) return { why: 'no checkpoint' }
+  // (a list a request handed back may have been changed since: the requested bar's own copy is no part of a checkpoint)
+  if ((program.requests || []).some((r) => r.held && r.held.includes('object'))) return { why: 'a request that hands back a list' }
   const cp = prev.checkpoint
   if (cp.bar >= rows.length) return { why: 'fewer bars than the checkpoint' }
   if (!sameRowsTo(prev.rows, rows, cp.bar)) return { why: 'the bars before the checkpoint changed' }
@@ -1859,7 +1861,7 @@ function snapBytes(snap) {
     if (seen.has(x)) continue
     seen.add(x)
     if (ArrayBuffer.isView(x)) { bytes += 8 * x.length; continue }
-    const vals = Array.isArray(x) ? x : Object.values(x)
+    const vals = Array.isArray(x) ? x : x instanceof Map ? [...x.keys(), ...x.values()] : Object.values(x)
     bytes += 16 * vals.length
     for (const v of vals) stack.push(v)
   }
@@ -1954,9 +1956,15 @@ function realtimeDecision(e, bar, rows, forming, lastConfirmed) {
   if (seen) return { from: seen.start, record: null, isNew: seen.first === true }
   return { from: e.end, record: { confirmed: confirmedNow, first: false, sig }, isNew: false }
 }
-/** The run's `varip` slots (top-level persists declared `varip`). */
-const varipSlotsOf = (ir) => (ir.slots || []).filter((sl) => sl && sl.varip === true && sl.owner === null && sl.kind === SLOT.PERSIST)
-  .map((sl) => sl.index)
+/** The run's `varip` cells: the script's own, and (engine 154) one for each call of a function that declares one, each call keeping its
+ *  own as with `var` (`callPaths.js` gives every path of calls its block). */
+const varipSlotsOf = (ir) => {
+  const kept = (ir.slots || []).filter((sl) => sl && sl.varip === true && sl.kind === SLOT.PERSIST)
+  const own = kept.filter((sl) => sl.owner === null).map((sl) => sl.index)
+  if (own.length === kept.length) return own
+  const inCalls = (ir.callSites || []).flatMap((cs) => (cs.idle ? [] : kept.filter((sl) => sl.owner === cs.fn).map((sl) => cs.persistBase + sl.index)))
+  return [...new Set([...own, ...inCalls])]
+}
 /** ⭐ Does a run keep a realtime ledger: it declares a `varip` or reads `barstate.isnew`. ONE predicate, read by
  *  `realtimeRun` and by the facts resume (`factsSessionFor`), which never serves a run that keeps one. */
 const keepsLedger = (varip, source) => varip.length > 0 || readsIsNew(source)
@@ -2213,11 +2221,10 @@ function computeRuntimeColumnsOnce(def, rows, ctx, opts = {}) {
   // by the host's rules: the host's reading of the request, the host bind's decision over the
   // chart's own other-symbol cache, the host evaluator's alignment. ⚰️ It was refused here
   // whatever the request ("handed only the chart's own bars").
-  // ⛔ EXCEPT OVER A WINDOW THAT SLIDES (a `calc_bars_count` window or a framed instance):
-  // where its first bar lands is not where a merge's first period does. Out of scope; it
-  // keeps the refusal it had.
+  // ⛔ EXCEPT OVER A FRAMED INSTANCE: where its first bar lands is not where a merge's first period does. (ENGINE 155: a
+  // `calc_bars_count` window hands its requests the whole chart, `ctx.calcBarsOf`.)
   const requestSites = built.ir.requests || []
-  if (requestSites.length && slides) {
+  if (requestSites.length && slides && !(ctx && ctx.calcBarsOf && ctx.framed !== true)) {
     throw refusal('runtime:request', 'this script requests another symbol or timeframe, and this run is over a '
       + 'window that slides with each new bar, so its requested bars are not aligned here; nothing is drawn '
       + 'rather than a blank line')
@@ -2374,7 +2381,8 @@ function computeRuntimeColumnsOnce(def, rows, ctx, opts = {}) {
   // ⭐⭐ RT1 — THE TIME BUDGET, checked at the end of every bar through the VM's
   // own per-bar hook (no VM change): past it the run stops by name.
   // ⭐⭐ (coordinator ruling 2026-11-19) scaled by the bars this run covers when its caller asked (`budgetFor`)
-  const budgetMs = Number.isFinite(opts.budgetMs) ? budgetFor(opts, rows.length) : null
+  // ⭐⭐ ENGINE 155: and by the intraday bars its requests run on, each request's own (`limits.js::insideBarsOf`)
+  const budgetMs = Number.isFinite(opts.budgetMs) ? budgetFor(opts, rows.length, insideBarsOf(reqSupply && reqSupply.supply)) : null
   // ⭐⭐ (engine 86) in the worker the VM's `WALL_TIME` follows this budget (`runLimitsOf`); elsewhere `opts.limits` as passed
   const runLimits = runLimitsOf(opts, budgetMs)
   const now = clockOf(opts)
@@ -2587,19 +2595,6 @@ function computeRuntimeColumnsOnce(def, rows, ctx, opts = {}) {
       value: Object.freeze({ bar: rows.length - 1, codes: [...reqSupply.codes], sentences: [...reqSupply.sentences],
         keys: newestHeld.keys === null ? null : Object.freeze([...newestHeld.keys]) }) })
   }
-  // ⭐⭐ RULING-ISNEW-CLOSED (2026-12-11) — `barstate.isnew` is the clock column `isnew`: 1 on history, BLANK on the
-  // newest bar (RULING-0927's reason: there the vendor's value is its own `ishistory`, which our inputs cannot tell).
-  // ⛔ A blank bool reads FALSE in a condition on this lane, so the column alone would answer the newest bar as 0 —
-  // a guess. So a run that reads it withholds its WHOLE newest bar, by name: every column and every drawing.
-  const isnewHeld = rows.length > 0 && readsIsNew(compute.source)
-  if (isnewHeld) {
-    for (const k of Object.keys(out)) if (out[k] && out[k].length === rows.length) out[k][rows.length - 1] = NaN
-    const prior = out[RUNTIME_REQUEST_WITHHELD_KEY] || null
-    Object.defineProperty(out, RUNTIME_REQUEST_WITHHELD_KEY, { enumerable: false, configurable: true,
-      value: Object.freeze({ bar: rows.length - 1,
-        codes: [...(prior ? prior.codes : []), RUNTIME_ISNEW_NEWEST_CODE],
-        sentences: [...(prior ? prior.sentences : []), RUNTIME_ISNEW_NEWEST_SENTENCE], keys: null }) })
-  }
   Object.defineProperty(out, RUNTIME_INCREMENTAL_KEY, { enumerable: false, configurable: true,
     value: { resumedFrom: Number.isInteger(res.resumedFrom) ? res.resumedFrom : null,
       why: resumeFrom ? null : resumable.why, ranBars: rows.length - (resumeFrom ? resumeFrom.bar + 1 : 0),
@@ -2630,8 +2625,7 @@ function computeRuntimeColumnsOnce(def, rows, ctx, opts = {}) {
     // drawing (a last-bar label would carry that read), and says why
     const held = newestHeld && newestHeld.keys === null
       ? { status: 'WITHHELD', guard: reqSupply.codes[0] || 'runtime:request', reason: reqSupply.sentences[0] || '' }
-      : isnewHeld ? { status: 'WITHHELD', guard: RUNTIME_ISNEW_NEWEST_CODE, reason: RUNTIME_ISNEW_NEWEST_SENTENCE }
-        : null
+      : null
     withRuntimeObjects(out, held || { ...fin, pineVersion: Number.isFinite(program.version) ? program.version : null })
   }
   return out
@@ -2650,11 +2644,6 @@ export function brokerBarTimes(rows, tf) {
 /** ⭐ RS RATING L5 — where a run's newest-bar request withholding rides (non-enumerable): `{bar, codes, sentences,
  *  keys}`, `keys` the plot keys blanked on that bar, or `null` when every column (and every drawing) was. */
 export const RUNTIME_REQUEST_WITHHELD_KEY = '__runtimeRequestWithheld'
-/** ⭐⭐ RULING-ISNEW-CLOSED — the code and sentence a run reading `barstate.isnew` withholds its newest bar under. */
-export const RUNTIME_ISNEW_NEWEST_CODE = 'runtime:isnew-newest'
-export const RUNTIME_ISNEW_NEWEST_SENTENCE = '`barstate.isnew` on the newest bar is not known: TradingView answers it '
-  + 'from whether it still holds that bar live, which this chart is not told (RULING-0927), so that bar is left blank'
-
 /** ⭐⭐ HTF-NEWEST-NARROW (2026-11-19) — which outputs a run blanks on its newest bar for the request sites that
  *  cannot know it: `{keys: [plot keys]}` (the union of each site's `newestReach.withheld`), or `{keys: null}` (every
  *  column and every drawing) when any such site carries no reach or a refused one. `outputs` is plot key -> index. */

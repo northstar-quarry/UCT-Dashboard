@@ -2,8 +2,10 @@
  * D-25 — Feedback is a ONE-TAP affordance again, and it does not collide with anything.
  *
  * ⛔ WHAT WAS WRONG. The gate moved Feedback behind the two-finger Peek, so reaching it was a
- * gesture plus two taps — and with the hub up, `Layout.jsx` stops mounting `<FeedbackWidget/>`,
- * which makes that the ONLY feedback path a mobile member has. The row's own note is that the old
+ * gesture plus two taps — and with the hub up, `Layout.jsx` stopped mounting `<FeedbackWidget/>`
+ * (the corner Help button, deleted in Release 2 of Help, 2026-12-23), which made that the ONLY
+ * feedback path a mobile member had. Since Release 2 both doors are NAMED for what they open:
+ * "Report a problem" (the report panel, on that kind). The row's own note is that the old
  * FAB "was bottom-LEFT and never actually collided", i.e. the collision the move was made to avoid
  * was never measured. So this file measures it, in both handedness settings, instead of repeating
  * the claim.
@@ -95,7 +97,8 @@ describe('⛔ ONE tap, from rest', () => {
     const onFeedback = vi.fn()
     render(<HubActionsButton mode="Scan" actions={scan.fan} onFeedback={onFeedback} />)
 
-    const btn = screen.getByRole('button', { name: /send feedback/i })
+    // Release 2 of Help: named for what it opens. `HubRoot` wires it to the report panel on "Report a problem".
+    const btn = screen.getByRole('button', { name: 'Report a problem' })
     // ⭐ THE CONTROL THAT MAKES THIS MEAN "ONE TAP". Without it this assertion passes for a button
     // inside an already-open sheet, which is exactly the state the row is complaining about.
     expect(screen.queryByRole('dialog'), 'a sheet was open, so this was not a tap from rest')
@@ -121,7 +124,8 @@ describe('⛔ ONE tap, from rest', () => {
     const onFeedback = vi.fn()
     render(<HubActionsButton mode="Scan" actions={scan.fan} onFeedback={onFeedback} />)
     fireEvent.click(screen.getByRole('button', { name: /actions/i }))
-    fireEvent.click(screen.getByText('Feedback').closest('button'))
+    // the sheet's row carries the same name as the rest button: one destination, one name
+    fireEvent.click(screen.getByText('Report a problem').closest('button'))
     expect(onFeedback).toHaveBeenCalledTimes(1)
   })
 

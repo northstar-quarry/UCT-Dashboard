@@ -7,6 +7,7 @@ import { chipLabel } from '../chipLabel'
 
 // "ADR" collides with the "ADRs" type filter, so the range is spelled out.
 export const PLAIN_COLUMN_LABELS = {
+  ticker: 'Symbol', // as the lists' own heading has it
   vol_ratio: 'Volume vs avg',
   // Live only: today's volume against what the stock usually trades by this minute.
   rvol_live: 'Volume vs usual by now',

@@ -85,7 +85,7 @@ vi.mock('./HubFan', () => ({ default: () => null }))
 vi.mock('./HubChip', () => ({ default: () => null }))
 vi.mock('./HubScrim', () => ({ default: () => null }))
 vi.mock('./HubActionsButton', () => ({ default: () => null }))
-vi.mock('../components/FeedbackWidget', () => ({ default: () => null }))
+vi.mock('../components/help/HelpHost', () => ({ default: () => null }))
 
 /** Every capability HubRoot's own `useHubActive()` checks, forced ON — same shape as
  *  hubWiring.test.jsx's `stubHubCapable`, so "the hub is active" means what HubRoot means. */

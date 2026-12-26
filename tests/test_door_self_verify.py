@@ -441,7 +441,9 @@ def test_every_line_uct_adds_is_known_as_ucts_own(monkeypatch):
     ("D", [(2, 200), (0, None)], "; scroll back on the chart to see them; `S1` has not fired."), ("240", [(1, 999)], None)])
 def test_a_signal_further_back_than_the_chart_first_shows_says_so(tf, backs, says):
     events = [{"label": f"S{i}", "count": n, "last": "1 Dec" if n else None, **({"back": b} if n else {})} for i, (n, b) in enumerate(backs)]
-    line = dsv.verified_line({"sym": "AAPL", "tf": tf, "bars": 1499, "events": events})
+    with pytest.MonkeyPatch.context() as mp:      # the line's own clause; a far kind beside one in view: `door_far_marks`
+        mp.setenv("DOOR_FAR_MARK_SAID", "off")
+        line = dsv.verified_line({"sym": "AAPL", "tf": tf, "bars": 1499, "events": events})
     assert (says in line) if says else ("croll back" not in line), line
 
 

@@ -20,6 +20,7 @@ import { hasPaletteInputs, storedRuleColours } from './paletteInputs'
 import { treesHash, worstRepaint, stalestFreshness } from '../engine/ast/trees'
 import { chipName } from '../engine/labelText'
 import { NEW_LINE_FLAG, rowIsNewLine } from '../engine/lineIdentity'
+import { pointInkFieldsOf } from '../engine/pointInkPrimitive'
 
 /** The plot key `levels` is minted by this form, so nobody else may claim it. */
 export const LEVELS_PLOT_KEY = 'levels'
@@ -288,11 +289,9 @@ export function buildDefinition({ defId, name, source, ast, mode, rev = 1, versi
       // two renderers over one column. A row whose style the member has since
       // changed drops its marker rather than making the document unsaveable.
       ...(r.marker && r.marker.shape && r.style === 'markers' ? { marker: r.marker } : {}),
-      // ⭐ 2026-09-26 — A LEFTWARD PLOT DISPLACEMENT (Pine `offset = -N`), a DRAWING
-      // fact the binder applies; the tree and its column stay undisplaced. Only a
-      // negative whole number is carried — a rightward one is already `x[N]` in the
-      // tree, and carrying it here too would shift it twice.
-      ...(Number.isInteger(r.displace) && r.displace < 0 ? { displace: r.displace } : {}),
+      // ⭐ 2026-09-26 — A PLOT'S DISPLACEMENT (Pine `offset = N`, either side), a DRAWING fact the binder
+      // applies; the tree and its column stay undisplaced. ⛔ A row whose tree holds the shift (`x[N]`) says 0 here.
+      ...(Number.isInteger(r.displace) && r.displace !== 0 ? { displace: r.displace } : {}),
       // ⭐ (pine/show-last-drawn) Pine `show_last = N`: the last N bars are drawn (`binder.js::lastBarsColumn`), the
       // column is every bar's
       ...(Number.isInteger(r.showLast) && r.showLast >= 0 ? { showLast: r.showLast } : {}),
@@ -315,6 +314,7 @@ export function buildDefinition({ defId, name, source, ast, mode, rev = 1, versi
             ...(r.fill.gradient ? { gradient: { ...r.fill.gradient } } : {}),
             // ⭐ e97 U7 — the band drawn as the instance's settings decide (`binder.fillActiveFor` → `plotHiddenAt`)
             ...(r.fill.hiddenWhen ? { hiddenWhen: r.fill.hiddenWhen } : {}),
+            ...(r.fill.across === true ? { across: true } : {}),
             // ⭐⭐ (j) j.3b(b) / R34 — THE BAND'S OWN CONDITIONAL COLOUR, in the
             // SAME three field names a plot uses twenty lines above. That is not a
             // convenience: `pool.columnColorsForPlot` is handed the fill verbatim,
@@ -374,9 +374,11 @@ export function buildDefinition({ defId, name, source, ast, mode, rev = 1, versi
       // `set_style.breaks`. Only a row that carries `true` writes it, so every
       // document whose rows do not stays byte-identical and keeps drawing joined.
       ...(r.sparse === true ? { sparse: true } : {}),
+      // ⭐⭐ ENGINE 152: a cross, a step between bars, its diamonds, a joined dot: only on the shape that draws each
+      ...pointInkFieldsOf(r, r.style),
       // ⭐⭐ (2026-12-14, set d picture-D005) a histogram's base (Pine `histbase`, the JS lane's `base`): its bars grow
       // from it, not from zero (`pool` -> the series' `base`). This projection names every field it keeps.
-      ...(Number.isFinite(r.base) && r.style === 'histogram' ? { base: r.base } : {}),
+      ...(Number.isFinite(r.base) && (r.style === 'histogram' || r.style === 'area') ? { base: r.base } : {}),
       // ⭐⭐ LINE IDENTITY (owner decision 2026-11-02) — a row ADDED in this edit (or
       // re-keyed) tells the store it is a NEW line, so a key removed and typed again
       // before one save does not inherit the removed line's references or alerts

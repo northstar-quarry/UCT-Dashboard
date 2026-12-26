@@ -1,0 +1,12 @@
+//@version=6
+indicator("Hist Check 468", overlay=true)
+t = last_bar_index - bar_index
+M = #FF00FF
+B = #0000FF
+v = t == 3 ? 10 : t == 8 ? -10 : t == 13 ? 5 : t == 18 ? -2 : t == 23 ? 1 : t == 28 ? -0.1 : t == 33 ? 0 : na
+plotarrow(v, "A1", M, B)
+w = t == 38 ? 4 : t == 43 ? -4 : t == 48 ? 1 : t == 53 ? -1 : na
+plotarrow(w, "A2", M, B, minheight=20, maxheight=60)
+h = t == 4 or t == 39 or t == 9 or t == 44
+plotshape(t + 1 == 8 or t + 1 == 18 or t + 1 == 28 or t + 1 == 43 or t + 1 == 53 ? high[1] : na, "RH", shape.square, location.absolute, #FFA500, size=size.tiny)
+plotshape(t + 1 == 3 or t + 1 == 13 or t + 1 == 23 or t + 1 == 33 or t + 1 == 38 or t + 1 == 48 ? low[1] : na, "RL", shape.square, location.absolute, #FFA500, size=size.tiny)

@@ -6,7 +6,9 @@
 // row of dots whose COLOUR is the signal. `pine.js` marks the row `hiddenReason: 'constant'` (its VALUE reads no bar),
 // a screening judgement (never offered as a column), and the host lane's `paneHides` left it undrawn, so the member got
 // the momentum histogram and no dots, with no word. TradingView draws it. The runtime lane already draws a constant
-// (B7); the host lane now draws one whose colour follows the bars, and a plain constant stays as before.
+// (B7); the host lane now draws one whose colour follows the bars.
+// ⭐⭐ ENGINE 152: and a plain one: `plot(0, "Zero")`, `plot(70, …)`, the lines 215 real scripts write (hist-check-472). Only `na` on
+// every bar draws nothing.
 import { describe, it, expect } from 'vitest'
 import { memberPaneDefinition } from './memberPaneDefinition.js'
 
@@ -28,10 +30,22 @@ describe('the host lane draws a constant plot whose colour follows the bars', ()
     expect(drawnOf(r)).toContainEqual(['Squeeze dots', true])
   })
 
-  it('CONTROL: a plain constant with one fixed colour stays as the host lane had it (not drawn)', () => {
-    const plain = SQUEEZE.replace('color = sqz ? color.red : color.green', 'color = color.gray')
+  it('⭐ a plain constant with one fixed colour is drawn too, in its own colour and width', () => {
+    const plain = SQUEEZE.replace('color = sqz ? color.red : color.green, style = plot.style_circles', 'color = #787B86')
     const r = memberPaneDefinition({ source: plain, id: 'u_squeeze_plain', name: 'Squeeze' })
     expect(r.ok, r.reason).toBe(true)
-    expect(drawnOf(r).find(([label]) => label === 'Squeeze dots') || ['Squeeze dots', false]).toEqual(['Squeeze dots', false])
+    expect(drawnOf(r)).toContainEqual(['Squeeze dots', true])
+    const at = Object.fromEntries(r.definition.inputs.map((i) => ['$' + i.key, i.default]))
+    const line = r.definition.plots.find((p) => p.label === 'Squeeze dots')
+    expect([line.style, at[line.color], at[line.width]]).toEqual(['line', '#787B86', 3])
+    // …and is still never offered as a column to screen on
+    expect(r.translation.outputs.find((o) => o.title === 'Squeeze dots')).toMatchObject({ hidden: true, hiddenReason: 'constant' })
   })
+
+  it.each([['na', 'plot(na, "Nothing")'], ['the author\'s own display.none', 'plot(0, "Nothing", display = display.none)']])(
+    'CONTROL: %s draws nothing', (_why, line) => {
+      const r = memberPaneDefinition({ source: `${SQUEEZE}${line}\n`, id: 'u_squeeze_na', name: 'Squeeze' })
+      expect(r.ok, r.reason).toBe(true)
+      expect((drawnOf(r).find(([label]) => label === 'Nothing') || ['Nothing', false])[1]).toBe(false)
+    })
 })

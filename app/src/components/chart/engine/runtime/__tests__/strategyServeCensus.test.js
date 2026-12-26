@@ -87,6 +87,8 @@ const ARMED_COMMITTED = Object.freeze([
   // (2026-12-23, engine 147) every broker rule it uses is pinned; the run reads a fill's transparency from a setting since this engine
   'atr-trailing-stoploss-strategy__oayb1wVXkZ',
   'buy-monday-exit-tuesday__8f2f69cc99',
+  // (2026-12-24, engine 153) its declared `currency = currency.USD` is the chart's own on a share quoted in dollars
+  'flawless-victory-strategy__1BVZuaaWOU',
   'highlow-channel-swing__e3692e253c',
   // (2026-12-23, engine 142) every broker rule it uses is pinned; the run reads the whole script since this engine
   'linear-regression-channel-breakout-strategy__3a1cf28800',

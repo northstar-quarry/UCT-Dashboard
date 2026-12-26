@@ -4,9 +4,10 @@
  * catch-all. Each section has its own collapsible card + debounced
  * auto-save (1.5s) and immediate save-on-blur.
  *
- * All four narratives share the same save mutation — each change
- * writes the full day-notes bundle so the server sees the latest
- * state across all fields.
+ * ⛔ A section saves ONLY its own field; the server keeps every field a save leaves out. It used to send all six,
+ * so a page left open on one device put its old copy of the other five over what another device had written since.
+ * ⛔ Words not saved yet are the member's: nothing read from the server replaces them, and leaving the page (or the
+ * app, on a phone) inside the autosave wait saves them. The page gives each date its own copy (`key={date}`).
  */
 
 import { useEffect, useRef, useState } from 'react'
@@ -35,11 +36,7 @@ export default function DayReflection({
   initialPrep = '',
   initialMidDay = '',
   initialRecap = '',
-  attachments = [],
-  rules = [],
   onSave,
-  saving,
-  error,
   optionsActivity = '',
   date = '',
 }) {
@@ -58,16 +55,7 @@ export default function DayReflection({
             s.key === 'midDayNotes' ? initialMidDay :
             initialRecap
           }
-          attachments={attachments}
-          rules={rules}
-          currentAll={{
-            notes: initialNotes,
-            prepNotes: initialPrep,
-            midDayNotes: initialMidDay,
-            recapNotes: initialRecap,
-          }}
           onSave={onSave}
-          externalError={error}
           suggestion={s.key === 'recapNotes' ? optionsActivity : ''}
           date={date}
         />
@@ -77,8 +65,7 @@ export default function DayReflection({
 }
 
 function Section({
-  sectionKey, label, icon, placeholder, initialValue,
-  attachments, rules, currentAll, onSave, externalError,
+  sectionKey, label, icon, placeholder, initialValue, onSave,
   suggestion = '',
   date = '',
 }) {
@@ -91,9 +78,13 @@ function Section({
   const sectionRef = useRef(null)
   useFieldsSaved(sectionRef, status === 'saved' || status === 'idle')
   const lastSavedRef = useRef(initialValue)
+  const textRef = useRef(initialValue)      // what the box holds now, for the timers and the leave handlers
+  const sendingRef = useRef(null)           // the words on their way to the server
   const debounceRef = useRef(null)
 
   useEffect(() => {
+    if (textRef.current !== lastSavedRef.current) return      // unsaved words stay (a failed save re-reads the day)
+    textRef.current = initialValue
     setText(initialValue)
     lastSavedRef.current = initialValue
     setStatus('idle')
@@ -106,17 +97,12 @@ function Section({
       return
     }
     setStatus('saving')
-    const merged = { ...currentAll, [sectionKey]: nextText }
-    const ok = await onSave({
-      notes: merged.notes,
-      prepNotes: merged.prepNotes,
-      midDayNotes: merged.midDayNotes,
-      recapNotes: merged.recapNotes,
-      attachments,
-      rules,
-    })
+    sendingRef.current = nextText
+    const ok = await onSave({ [sectionKey]: nextText })
+    if (sendingRef.current === nextText) sendingRef.current = null
     if (ok) {
       lastSavedRef.current = nextText
+      if (textRef.current !== nextText) { setStatus('typing'); return }    // typed on meanwhile: its own save is coming
       setStatus('saved')
       setTimeout(() => setStatus((s) => (s === 'saved' ? 'idle' : s)), 2000)
     } else {
@@ -124,23 +110,30 @@ function Section({
     }
   }
 
-  const handleChange = (e) => {
-    const v = e.target.value
-    setText(v)
+  const change = (next) => {
+    textRef.current = next
+    setText(next)
     setStatus('typing')
     clearTimeout(debounceRef.current)
-    debounceRef.current = setTimeout(() => triggerSave(v), AUTOSAVE_DEBOUNCE_MS)
+    debounceRef.current = setTimeout(() => saveRef.current(next), AUTOSAVE_DEBOUNCE_MS)
   }
 
-  const handleBlur = () => {
+  // The words still waiting, saved now: on blur, when the app goes to the background, and when the page is left.
+  const flush = () => {
     clearTimeout(debounceRef.current)
-    triggerSave(text)
+    if (textRef.current !== sendingRef.current) triggerSave(textRef.current)
   }
-
-  useEffect(() => () => clearTimeout(debounceRef.current), [])
+  const saveRef = useRef(triggerSave)
+  const flushRef = useRef(flush)
+  useEffect(() => { saveRef.current = triggerSave; flushRef.current = flush })
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState === 'hidden') flushRef.current() }
+    document.addEventListener('visibilitychange', onHide)
+    return () => { document.removeEventListener('visibilitychange', onHide); flushRef.current() }
+  }, [])
 
   const indicator =
-    externalError || status === 'error' ? <span className={styles.error}>· couldn't save</span>
+    status === 'error' ? <span className={styles.error}>· couldn't save</span>
     : status === 'saving' ? <span className={styles.muted}>· saving…</span>
     : status === 'saved'  ? <span className={styles.saved}>· saved</span>
     : status === 'typing' ? <span className={styles.muted}>· unsaved</span>
@@ -170,13 +163,7 @@ function Section({
           <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
             <VoiceInputButton
               hintInFlow
-              onTranscript={(spoken) => {
-                const next = text ? `${text} ${spoken}` : spoken
-                setText(next)
-                setStatus('typing')
-                clearTimeout(debounceRef.current)
-                debounceRef.current = setTimeout(() => triggerSave(next), AUTOSAVE_DEBOUNCE_MS)
-              }}
+              onTranscript={(spoken) => change(textRef.current ? `${textRef.current} ${spoken}` : spoken)}
             />
             <CompassAssistButton
               className={styles.assist}
@@ -186,13 +173,7 @@ function Section({
               <button
                 type="button"
                 className={styles.suggestBtn}
-                onClick={() => {
-                  const next = text ? `${suggestion}\n\n${text}` : suggestion
-                  setText(next)
-                  setStatus('typing')
-                  clearTimeout(debounceRef.current)
-                  debounceRef.current = setTimeout(() => triggerSave(next), AUTOSAVE_DEBOUNCE_MS)
-                }}
+                onClick={() => change(text ? `${suggestion}\n\n${text}` : suggestion)}
                 title="Prepend an auto-generated summary of today's options activity"
               >
                 <UIcon name="sparkle" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Insert today's options summary
@@ -202,8 +183,8 @@ function Section({
           <Textarea aria-label={label}
             className={styles.textarea}
             value={text}
-            onChange={handleChange}
-            onBlur={handleBlur}
+            onChange={(e) => change(e.target.value)}
+            onBlur={flush}
             placeholder={placeholder}
             rows={6}
             maxLength={10000}

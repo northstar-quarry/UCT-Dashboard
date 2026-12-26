@@ -64,6 +64,7 @@ import { printFormula } from '../engine/ast/pine.js'
 import { parseFormula, astHash } from '../engine/ast/parse.js'
 import { treesHash } from '../engine/ast/trees.js'
 import { getTree, readAt, literalValueOf } from '../engine/paramLiteral.js'
+import { guidesAtParam } from '../engine/levelTree.js'
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 
@@ -299,8 +300,14 @@ export function applyParamEdit(definition, paramId, newValue) {
   // requires ("if re-translating or re-analyzing ANY affected tree fails...
   // the entire parameter change is refused and NOTHING saves").
   const updatedByTreeIndex = new Map()
+  // ⭐⭐ ENGINE 153 — A NULL `treeIndex` NAMES THE SCAN PLOT'S TREE, and a document of several trees draws that plot from
+  // `trees[scanPlot]` (`paramInputs.specializeParams` reads it so). ⚰️ One plot with a band between two levels (every RSI) is such a
+  // document: an edit of its length was written to a tree named "null", and the plot kept the old length.
+  const scanKey = definition.compute && isPlainObject(definition.compute.trees) && typeof definition.compute.scanPlot === 'string'
+    && definition.compute.trees[definition.compute.scanPlot] !== undefined ? definition.compute.scanPlot : null
   const updatedFormulaByTreeIndex = new Map()
-  for (const loc of locators) {
+  for (const locator of locators) {
+    const loc = scanKey !== null && (locator.treeIndex === null || locator.treeIndex === undefined) ? { ...locator, treeIndex: scanKey } : locator
     // ⛔⛔ 2026-09-26 — TWO LOCATORS IN ONE TREE MUST COMPOSE. This read the ORIGINAL
     // tree for every locator, so each mutation started from the unedited tree and
     // the LAST one written won: `sma(close, len) - sma(close, len * 2)` edited to 21
@@ -342,14 +349,13 @@ export function applyParamEdit(definition, paramId, newValue) {
     return { ok: false, error: `paramEdit: ${entry.title || paramId} — every locator is detached; nothing to update` }
   }
 
-  // ⭐⭐ 2026-09-26 — A LEFTWARD DISPLACEMENT THAT IS A FUNCTION OF THIS PARAMETER
+  // ⭐⭐ 2026-09-26 — A DISPLACEMENT THAT IS A FUNCTION OF THIS PARAMETER
   // MOVES WITH IT. It lives on the plot (`plots[].displace`), not in a tree, so no
   // locator reaches it; `plots[].displaceFrom` records `scale * value + add` and it
   // is recomputed here, in the same atomic edit. Without this an edit to a pivot's
   // `rightbars` moved the pivot and its confirmation shift and left the MARKER drawn
   // at the old distance — a drawing that disagrees with its own maths.
-  // ⛔ A displacement that would turn rightward is refused whole: that is a bar
-  // offset in the tree, a different translation, not a new number on the plot.
+  // (engine 152: either side of its own bar, as the chart draws it)
   let plots = definition.plots
   if (Array.isArray(plots) && plots.some((p) => p && p.displaceFrom && p.displaceFrom.param === paramId)) {
     const next = []
@@ -357,10 +363,9 @@ export function applyParamEdit(definition, paramId, newValue) {
       const f = p && p.displaceFrom
       if (!f || f.param !== paramId) { next.push(p); continue }
       const d = f.scale * newValue + f.add
-      if (!Number.isInteger(d) || d > 0) {
+      if (!Number.isInteger(d)) {
         return { ok: false, error: `paramEdit: ${entry.title || paramId} = ${newValue} would draw `
-          + `\`${p.key}\` ${d} bars to the RIGHT; a rightward displacement is a different translation — `
-          + 'change it in the script and paste it again' }
+          + `\`${p.key}\` ${d} bars from its own bar, which is not a whole number of bars` }
       }
       const moved = { ...p }
       if (d === 0) delete moved.displace
@@ -369,6 +374,8 @@ export function applyParamEdit(definition, paramId, newValue) {
     }
     plots = next
   }
+  // (engine 153) and so does a level worked out from it
+  plots = guidesAtParam(plots, definition.inputs, paramId, newValue)
 
   const compute = { ...definition.compute }
   const hasMultiTree = isPlainObject(compute.trees)

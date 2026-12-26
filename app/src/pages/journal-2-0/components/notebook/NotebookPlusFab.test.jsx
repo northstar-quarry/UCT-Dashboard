@@ -107,8 +107,10 @@ describe('the stylesheets: phone-only, and the five floating buttons give way on
     expect(css('components/voice/FloatingOrb.module.css'))
       .toMatch(/@media \(max-width: 640px\) \{\s*:global\(html\[data-notebook-route\]\) \.orbCluster:not\(\[data-in-session\]\) \{\s*display: none;/)
   })
-  it('the Help "?" gives way on the phone Notebook', () => {
-    expect(css('components/FeedbackWidget.module.css'))
-      .toMatch(/@media \(max-width: 640px\) \{\s*:global\(html\[data-notebook-route\]\) \.fab \{\s*display: none !important;/)
+  // Release 2 of Help (2026-12-23): the corner Help "?" is deleted on every page, so it has nothing left to give
+  // way with. The "+" sheet's "Help & feedback" row (above) still opens the Help menu.
+  it('the Help "?" is gone: no stylesheet of it is left', () => {
+    expect(() => css('components/FeedbackWidget.module.css')).toThrow(/ENOENT/)
+    expect(() => css('components/voice/FloatingOrb.module.css')).not.toThrow()   // CONTROL: the probe reads the tree
   })
 })

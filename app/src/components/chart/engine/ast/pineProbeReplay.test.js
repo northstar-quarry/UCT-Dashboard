@@ -181,7 +181,11 @@ describe('C24 — the comparison probe is replayed, not resolved twice', () => {
         // ⭐ (2026-12-08, census `pine:state`) +1 Resolver: the state-scalar probe asks the columnar
         // lane, ONCE per script over the top-level env, whether a top-level `var` a drawing reads is
         // refused `pine:state`; here it is read, so it keeps that reading (outputs unchanged). Pre: [921, 495433, '7e1baffe7253eb79'] / [921, 495441, '8d57525eb9f9798a'].
-        plain: [922, 512561, '7fb6ac810a50b228'], manifest: [922, 512569, '168d70ebdbb53ff5'] },
+        // ⭐ (engine 153) +2 Resolvers, 4 steps: the colours of its two setting levels (`thOb`, `thOs`) are read through the
+        // theme's own names. Pre-153: [922, 471588, 'b68367a78743550a'] / [922, 471596, '97fb27efd93ad074'].
+        // ⭐ (engine 156) +118 steps, the same 924 Resolvers: a `var` read above its last write also reads what it was declared with (its first bar).
+        // Pre-156: [924, 471592, '6ae5dc5100f09bc8'] / [924, 471600, '6bfd6cea2a7b3181']; pro-trading-art +2 (was [85, 356314, 'dbbd7e6aeccfdddc']).
+        plain: [924, 471710, '1518979940dedfdc'], manifest: [924, 471718, '1347d4b0a583805c'] },
       // ⭐ C22 moved htf-liquidity (7fc4c8cc5 — its window reads now resolve
       // where they stand; drawing identical, no refusal moved). Re-pinned from
       // the C22 tree WITHOUT C24 (783ed6a50), which reads 5704 / 83d96de7…
@@ -215,7 +219,7 @@ describe('C24 — the comparison probe is replayed, not resolved twice', () => {
         // steps per lane; plot outputs byte-identical. Pre: [836, 7154, '8441e633c5739170'].
         plain: [848, 7166, '42633e7b31f8d177'], manifest: [848, 7166, '42633e7b31f8d177'] },
       'pro-trading-art-double-top-bottom-with-alert__5321f25fcb': {
-        plain: [85, 356778, '9fcabbf403bf29e0'], manifest: [85, 356778, '9fcabbf403bf29e0'] },
+        plain: [85, 356316, '5f521744a27fd705'], manifest: [85, 356316, '5f521744a27fd705'] },
       // ⭐ WAVE 16 (H5 B, 2026-10-03) moved adaptive-trend: default parameters now
       // resolve on the plot lane, so its `pine:function-def` wall is gone and the walk
       // goes further before `pine:block` (corpus_metric guards: function-def dropped,
@@ -233,7 +237,7 @@ describe('C24 — the comparison probe is replayed, not resolved twice', () => {
         // ⭐ (2026-12-08, census `pine:state`) +1 Resolver: the state-scalar probe asks the columnar
         // lane, ONCE per script over the top-level env, whether a top-level `var` a drawing reads is
         // refused `pine:state`; here it is read, so it keeps that reading (outputs unchanged). Pre: [32, 95998, '93c5816875eff5c2'] / [32, 96004, 'b7609f093d01161c'].
-        plain: [33, 98365, 'e6acab8013dd82cd'], manifest: [33, 98371, '31dd269186f0047c'] },
+        plain: [33, 85275, 'c47276e219aabb62'], manifest: [33, 85281, '305d9fadcd17e901'] },
       // ⭐ C43 moved 72s-strategy: `label.set_x(pvtLabel, label.get_x(pvtLabel) +
       // ((time-time[1]) * 21))` — a getter in `+` arithmetic as a bar coordinate —
       // is read now (`pine.js::stateArith`), so one more Resolver is built for the
@@ -259,6 +263,8 @@ describe('C24 — the comparison probe is replayed, not resolved twice', () => {
       '72s-strategy-adaptive-hull-moving-average-pt1__58ujcjLFIt': {
         plain: [92, 1511, 'e58cfba34b2c17d0'], manifest: [92, 1511, 'e58cfba34b2c17d0'] },
     }
+    // ⭐ Engine 152 moved the counts of the scripts above that read `ta.dev` or a window's value (artemis, adaptive-trend): fewer steps,
+    // the same number of Resolvers. No capture of either grades worse.
     const got = {}
     for (const name of Object.keys(PINNED)) {
       const file = path.join(REPO, 'corpus/committed', `${name}.pine`)

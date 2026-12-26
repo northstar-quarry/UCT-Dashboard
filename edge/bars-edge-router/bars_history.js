@@ -38,9 +38,11 @@ export function isBarsHistoryPath(pathname) {
  * Answer one `/api/bars-history/` request.
  *   classify(request) -> Promise<"entitled" | "not-entitled">   (worker.js: the cryptographic check, never the shape)
  *   strip(headers)     removes the edge cookie and the service header (worker.js, one implementation)
+ *   standin(url, ask)  a COIN's read, entitled GET only (2026-12-25, coins.js): `ask(signal)` is the read below; it
+ *                      answers that, or bars-api's while web restarts
  * `fetchImpl(request, init)` is the platform fetch (a parameter so the rails can see the init).
  */
-export async function handleBarsHistory(request, { classify, strip, fetchImpl = fetch } = {}) {
+export async function handleBarsHistory(request, { classify, strip, fetchImpl = fetch, standin = null } = {}) {
   const url = new URL(request.url);
   if (!ZONE_HOST_RE.test(url.hostname)) {
     return new Response(JSON.stringify({ error: "not_found" }), {
@@ -57,10 +59,14 @@ export async function handleBarsHistory(request, { classify, strip, fetchImpl = 
   const out = new Request(url.toString(), { method: request.method, headers, redirect: "manual" });
   // ⭐ ENTITLED: the zone's cache, exactly as before this Worker had the route.
   if (entitled && readable) {
-    const r = await fetchImpl(out);
-    const res = new Response(r.body, r);
-    res.headers.set("X-Bars-Edge", "history-cache");
-    return res;
+    const ask = async (signal) => {
+      const r = await (signal ? fetchImpl(out, { signal }) : fetchImpl(out));
+      const res = new Response(r.body, r);
+      res.headers.set("X-Bars-Edge", "history-cache");
+      return res;
+    };
+    if (!standin || method !== "GET") return ask();
+    return standin(url, ask);
   }
   // ⛔ NOT ENTITLED (or not a read): the origin decides, and the cache is neither read nor written.
   const r = await fetchImpl(out, { cache: "no-store" });

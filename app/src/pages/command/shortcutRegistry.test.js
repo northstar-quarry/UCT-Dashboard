@@ -97,7 +97,7 @@ describe('TERM-063 — the declarations are well formed', () => {
     const ids = SHORTCUTS.map((d) => d.id)
     expect(ids).toEqual(expect.arrayContaining([
       'palette.toggle', 'palette.close', 'palette.trapTab',
-      'voice.talk', 'voice.trainMe',
+      'voice.talk', 'voice.trainMe', 'help.report',
       'video.playPause', 'video.seekBack', 'video.seekForward',
       'video.fullscreen', 'video.mute', 'video.escape',
     ]))
@@ -538,6 +538,78 @@ describe('video shortcuts never steal a modified chord', () => {
   it('Alt+Left is browser Back, never a seek', () => {
     expect(fires('video.seekBack', key('ArrowLeft', { altKey: true }))).toBe(false)
     expect(fires('video.seekForward', key('ArrowRight', { altKey: true }))).toBe(false)
+  })
+})
+
+// Release 2 of Help (2026-12-23, spec B7c): one chord opens "Report a problem" from any page.
+describe('Report a problem: Ctrl/Cmd+Shift+U (help.report)', () => {
+  const key = (k, code, mods = {}) => ({ type: 'keydown', key: k, code, repeat: false, ...mods })
+  const on = (isMac, activeElement = null) => ({ document: { activeElement }, isMac })
+  const d = shortcutById('help.report')
+
+  it('is declared exactly as the spec writes it', () => {
+    expect(d).toBeTruthy()
+    expect(d.chord).toEqual({ code: 'KeyU', mod: 'platform', shift: true })
+    expect(d).toMatchObject({ id: 'help.report', target: 'window', capture: false, inEditable: true, repeat: false })
+    expect(d.why).toBe('Cmd+Shift+U (Mac) / Ctrl+Shift+U opens Report a problem.')
+    expect(SHORTCUTS.filter((x) => x.id === 'help.report')).toHaveLength(1)
+  })
+
+  it('answers Ctrl+Shift+U off a Mac and Cmd+Shift+U on one, by the physical key', () => {
+    expect(bindingMatches(d, key('U', 'KeyU', { ctrlKey: true, shiftKey: true }), on(false))).toBe(true)
+    expect(bindingMatches(d, key('U', 'KeyU', { metaKey: true, shiftKey: true }), on(true))).toBe(true)
+    // the physical key: a layout that types another letter there still opens it
+    expect(bindingMatches(d, key('g', 'KeyU', { ctrlKey: true, shiftKey: true }), on(false))).toBe(true)
+    // and the letter U on another key does not
+    expect(bindingMatches(d, key('U', 'KeyF', { ctrlKey: true, shiftKey: true }), on(false))).toBe(false)
+  })
+
+  it('never without Shift (Ctrl+U is the browser\'s), never the other platform\'s modifier, never a bare U', () => {
+    expect(bindingMatches(d, key('u', 'KeyU', { ctrlKey: true }), on(false))).toBe(false)
+    expect(bindingMatches(d, key('u', 'KeyU', { metaKey: true }), on(true))).toBe(false)
+    expect(bindingMatches(d, key('U', 'KeyU', { shiftKey: true }), on(false))).toBe(false)
+    expect(bindingMatches(d, key('u', 'KeyU'), on(false))).toBe(false)
+    expect(bindingMatches(d, key('U', 'KeyU', { metaKey: true, shiftKey: true }), on(false))).toBe(false)
+    expect(bindingMatches(d, key('U', 'KeyU', { ctrlKey: true, shiftKey: true }), on(true))).toBe(false)
+  })
+
+  it('fires from inside a text field (a member reports from wherever they are typing), and not on auto-repeat', () => {
+    const field = document.createElement('textarea')
+    document.body.appendChild(field)
+    field.focus()
+    expect(isEditableFocus(document)).toBe(true)                       // CONTROL: this is an editable focus
+    const press = key('U', 'KeyU', { ctrlKey: true, shiftKey: true })
+    expect(bindingMatches(d, press, { document, isMac: false })).toBe(true)
+    // CONTROL: a chord that is NOT declared inEditable stays quiet there
+    const talk = shortcutById('voice.talk')
+    expect(bindingMatches(talk, key('V', 'KeyV', { ctrlKey: true, shiftKey: true }), { document, isMac: false })).toBe(false)
+    // a held chord does not open and close the panel in a loop
+    expect(bindingMatches(d, { ...press, repeat: true }, on(false))).toBe(false)
+  })
+
+  it('collides with nothing: no other declaration, and no chart chord, answers its key on either platform', () => {
+    const takers = []
+    for (const other of DECLARED.filter((x) => x.id !== 'help.report' && !x.observe)) {
+      for (const [mods, isMac] of [[{ ctrlKey: true }, false], [{ metaKey: true }, true]]) {
+        for (const k of ['U', 'u']) {
+          if (chordMatches(other.chord, key(k, 'KeyU', { shiftKey: true, ...mods }), { isMac })) takers.push(other.id)
+        }
+      }
+    }
+    expect(takers).toEqual([])
+    // and the registry's own conflict finder agrees, over the whole live set
+    const mine = findShortcutConflicts(DECLARED).filter((c) => JSON.stringify(c).includes('help.report'))
+    expect(mine).toEqual([])
+    // it needs no acknowledged overlap
+    expect(JSON.stringify(ACKNOWLEDGED_OVERLAPS)).not.toContain('help.report')
+  })
+
+  it('CONTROL: the collision check SEES a second declaration on the same chord', () => {
+    const twin = { id: 'x.twin', type: 'keydown', target: 'window', capture: false, inEditable: true, repeat: false,
+      chord: { code: 'KeyU', mod: 'platform', shift: true }, why: 'a control fixture' }
+    const found = findShortcutConflicts([d, twin])
+    expect(found.length).toBeGreaterThan(0)
+    expect(JSON.stringify(found)).toContain('help.report')
   })
 })
 

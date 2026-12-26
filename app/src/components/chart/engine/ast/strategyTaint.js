@@ -341,18 +341,20 @@ const isRequestCallWord = (v) => v === 'request.security' || v === 'security'
  * emitted, and a tainted sink with no row (`fill`, `hline`, `alert`), a tainted drawing, an unplaced output, a trace
  * that threw or did not settle, or a site whose call is not found on its line keeps the whole-bar rule (`refused`).
  * @param {Array} stmts  the build's ORIGINAL statements (`blockStatements`), as the broker taint reads them
- * @param {?number} line  the site's source line (`target.line`)
+ * @param {?number|Array<?number>} line  the site's source line (`target.line`), or every line the one request is asked on
  * @returns {{refused: null | {why: string}, withheld: Array<{index: number}>}}
  */
 export function requestNewestReachOf(stmts, line, outputs, lines) {
-  const refuse = (why) => ({ refused: { word: null, name: null, line: Number.isInteger(line) ? line : null, why },
+  const at = new Set(Array.isArray(line) ? line : [line])
+  const [first] = at
+  const refuse = (why) => ({ refused: { word: null, name: null, line: Number.isInteger(first) ? first : null, why },
     withheld: [] })
-  if (!Number.isInteger(line)) return refuse('unplaced-site')
-  const isSource = (t) => isIdent(t) && t.line === line && isRequestCallWord(t.value)
-  let seeded = false
-  const look = (list) => { for (const s of list || []) { if (s.header.some(isSource)) seeded = true; look(s.sub) } }
+  if (![...at].every(Number.isInteger)) return refuse('unplaced-site')
+  const isSource = (t) => isIdent(t) && at.has(t.line) && isRequestCallWord(t.value)
+  const seeded = new Set()
+  const look = (list) => { for (const s of list || []) { for (const t of s.header) if (isSource(t)) seeded.add(t.line); look(s.sub) } }
   look(stmts)
-  if (!seeded) return refuse('unseeded')
+  if (seeded.size !== at.size) return refuse('unseeded')
   let taint
   try { taint = strategyTaintSinks(stmts, { isSource, cutHistory: true, mustConverge: true }) } catch { taint = null }
   return strategyDisarmOf(taint, outputs, lines)

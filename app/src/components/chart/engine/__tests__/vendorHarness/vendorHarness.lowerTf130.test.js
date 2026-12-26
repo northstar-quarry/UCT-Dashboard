@@ -66,8 +66,9 @@ describe('lower timeframes "30" and "1" below SPY 1D, graded against TradingView
       console.log('LTF130', row, JSON.stringify({ compared: g.compared, withheld: g.withheld, wrong: g.wrong.length, naV: g.numberWhereVendorNa }))
       expect(g.wrong.slice(0, 3)).toEqual([])
       expect(g.numberWhereVendorNa).toBe(0)
-      // every day the supply holds whole (EVIDENCE c04be9561d: 641/641 at 30m, 23/23 at 1m), the rest withheld
-      const want = row === 'M02' || row === 'M03' ? 641 : 23
+      // every day the supply holds (EVIDENCE c04be9561d: 641 at 30m, 23 at 1m; engine 155 adds a short day to each, 2024-03-13 and
+      // 2026-08-31, equal to TradingView's), the rest withheld
+      const want = row === 'M02' || row === 'M03' ? 642 : 24
       expect(g.compared).toBe(want)
       expect(g.withheld).toBe(1800 - want)
     })

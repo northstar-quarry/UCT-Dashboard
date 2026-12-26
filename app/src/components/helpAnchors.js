@@ -1,5 +1,5 @@
 // S14 (audit 2026-11-05): where Help lives on the Support page. ONE authority for each anchor, read by the page
-// that owns it (pages/Support.jsx), the one Help menu (FeedbackWidget.jsx) and every in-feature "?"
+// that owns it (pages/Support.jsx), the one Help menu (components/help/HelpMenu.jsx) and every in-feature "?"
 // (HelpAnswerLink.jsx). (The Notebook's Learn menu linked here too until go-live wave 1 deleted it.) Tiny and eager
 // on purpose: the Help menu is on every page.
 export const SUPPORT_PATH = '/support'

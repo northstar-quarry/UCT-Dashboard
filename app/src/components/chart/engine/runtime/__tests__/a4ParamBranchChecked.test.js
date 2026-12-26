@@ -92,8 +92,7 @@ const kNeverOne = BARS.map((_, i) => (i > 10 ? 5 : 2))
 
 describe('A4 — support-and-resistance\'s Variance: a per-bar branch parameter, drawn while the arm runs every call', () => {
   it('the S&R shape builds and every bar equals Pine\'s value (the arm ran on every bar)', () => {
-    const { outs, built } = run(v4(`${SR}${K_NEVER_ONE}plot(Variance(close, k))\n`))
-    expect(built.diagnostics.checkedSpecialisedCalls).toBeGreaterThanOrEqual(1)
+    const { outs } = run(v4(`${SR}${K_NEVER_ONE}plot(Variance(close, k))\n`))
     expect(same(outs[0], varianceOf(C, kNeverOne), 'Variance')).toBeGreaterThan(60)
   })
   it('⚰️ THE WALL IT WAS: refused at the call, naming `p` (no call site fixes a per-bar value)', () => {
@@ -157,10 +156,21 @@ describe('A4 — what keeps the refusal by name', () => {
     const { outs } = run(v4(`${SR}${K_NEVER_ONE}s = 0.0\nfor i = 0 to 1\n    s := s + Variance(close, k)\nplot(s)\n`))
     expect(same(outs[0], varianceOf(C, kNeverOne).map((v) => 2 * v), 'two passes')).toBeGreaterThan(60)
   })
-  it('the drawing build (HIST-S3 runs on the value lane only)', () => {
-    const drawn = probeRuntimeProgram(v4(`${SR}${K_NEVER_ONE}var line l = na\nif barstate.islast\n    l := line.new(bar_index - 1, 0, bar_index, Variance(close, k))\n`), { objectsInRun: true })
-    expect(drawn.ok).toBe(false)
-    expect(drawn.refusal.guard).toBe(R4)
-    expect(String(drawn.refusal.message)).toMatch(/`p` decides a branch of `Variance`/)
+  it('CONTROL: not the drawing build either: a line drawn at that value is where the plot is (⚰️ stopped by name before engine 154)', () => {
+    const script = (last) => v4(`${SR}${K_NEVER_ONE}v = Variance(close, k)\n${last}\n`)
+    const inline = v4(`${SR}${K_NEVER_ONE}var line l = na\nif barstate.islast\n    l := line.new(bar_index - 1, 0, bar_index, Variance(close, k))\n`)
+    const named = script('var line l = na\nif barstate.islast\n    l := line.new(bar_index - 1, 0, bar_index, v)')
+    const y2 = (source) => {
+      const built = build(source, { objectsInRun: true, tf: 'D', basePeriod: 'D' })
+      expect(built.ok, built.ok ? '' : built.refusal.message).toBe(true)
+      const program = lowerIrProgram(built.ir, { historyFromListing: true })
+      const series = ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(BARS.map((b) => b[k])))
+      const { live } = execute(program, { bars: N, series, columns: program.columns, confirmed: true, barTimes: BARS.map((b) => b.t) }).objects.finish()
+      expect(live).toHaveLength(1)
+      return live[0].props.y2
+    }
+    expect(y2(named)).toBeCloseTo(varianceOf(C, kNeverOne).at(-1), 6)
+    // written in the block that draws, the call's own runs are what its `cum` and its past count (one run: nothing 5 runs back)
+    expect(y2(inline)).toBeNaN()
   })
 })

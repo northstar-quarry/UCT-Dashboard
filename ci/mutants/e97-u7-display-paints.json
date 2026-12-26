@@ -68,7 +68,7 @@
    "id": "U7-M8",
    "mutant": "a level's setting-decided display is not carried",
    "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "        hiddenWhen = d.when",
+   "from": "        hiddenWhen = hiddenWhen ? knobOr(hiddenWhen, d.when) : d.when",
    "to": "        hiddenWhen = null",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/displayPaints.test.js",
    "expectRed": "the guide carries `hiddenWhen`"

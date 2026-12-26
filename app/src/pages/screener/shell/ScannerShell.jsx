@@ -12,7 +12,8 @@ import { BoardFromList, usePanelList } from '../../../components/terminal'
 import useScreenerMeta from '../hooks/useScreenerMeta'
 import useScreenerScan from '../hooks/useScreenerScan'
 import { LIVE_REFRESH_MS } from '../hooks/liveRefresh'
-import { scanErrorText } from './scanErrorText'
+import { scanErrorText, scanErrorReportable } from './scanErrorText'
+import ReportThis from '../../../components/ReportThis'
 import useColumnPresets from '../hooks/useColumnPresets'
 import useScreenerCount from '../hooks/useScreenerCount'
 import FilterChips from '../FilterChips'
@@ -600,6 +601,8 @@ export default function ScannerShell({ embedded = false, toolbarLead = null, api
           <div className={styles.scanError} role="alert">
             {scanErrorText(error)}
             <button type="button" className="btn btn-secondary btn-sm" onClick={retry}>Retry</button>
+            {/* a scan that keeps failing is worth a report (components/ReportThis.jsx); never under sign in or a plan line */}
+            {scanErrorReportable(error) && <ReportThis said={scanErrorText(error)} />}
           </div>
         )}
         {!result && isLoading ? (

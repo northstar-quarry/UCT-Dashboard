@@ -1,0 +1,111 @@
+/* The preview of a report's picture (Release 3 spec B5), UCT Signature like the report panel it opens from.
+   Breakpoints: 640 and 1024 only; at 1024 or narrower every control is a finger's height (var(--tap-min)). */
+
+/* the app's Sheet in the panel's graphite (the same remap as ReportPanel.module.css .sheet) */
+.sheet.sheet {
+  --bg-surface: var(--signature-panel);
+  --border: var(--signature-line);
+  --border-accent: var(--signature-outline);
+  --text-heading: var(--signature-bright);
+  --text-bright: var(--signature-bright);
+  --text-muted: var(--signature-dim);
+  --bg-hover: var(--signature-card);
+  background: var(--signature-panel);
+  border-color: var(--signature-outline);
+  color: var(--signature-text);
+  color-scheme: dark;
+  font-family: var(--font-sans);
+}
+.title {
+  margin: 0;
+  font: 700 17px/1.25 var(--font-sans);
+  letter-spacing: -0.01em;
+  color: var(--signature-bright);
+}
+.body.body { padding: 12px 16px 14px; }
+.inner { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.hint { margin: 0; font: 500 13px/1.4 var(--font-sans); color: var(--signature-dim); }
+
+/* The picture, fitted to the room and never taller than the screen less the Sheet's own chrome. The stage has the
+   picture's own shape (its inline aspect-ratio and width), so the boxes are placed on it in percent. */
+.fit { display: flex; justify-content: center; min-width: 0; }
+.stage {
+  position: relative;
+  flex: none;
+  max-width: 100%;
+  border: 1px solid var(--signature-outline);
+  border-radius: 6px;
+  background: var(--signature-well);
+  overflow: hidden;
+  /* a finger on the picture draws: it never scrolls or zooms the page under it */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: crosshair;
+}
+.picture { display: block; width: 100%; height: 100%; pointer-events: none; }
+
+/* Boxes take no pointer events, so a new box can start over an old one. */
+.box { position: absolute; box-sizing: border-box; pointer-events: none; }
+/* The edge is the preview's only: on a black page a black box would not show where it sits. The file that is sent
+   gets the plain black block (shot/shotEncode.js). */
+.box[data-tool="hide"] { background: #000; box-shadow: 0 0 0 1px var(--signature-outline); }
+/* a 2 px yellow line with a 1 px dark edge outside it, so it reads on a light page and on a dark one */
+.box[data-tool="highlight"] { border: 2px solid #ffd60a; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.85); }
+.box[data-draft] { opacity: 0.75; }
+.box:focus { outline: none; }
+/* a focused box: the panel's ring, kept clear of the box's own line */
+.box:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.9); outline-offset: 3px; }
+
+/* ── the footer: exactly Highlight, Hide, Undo, Done ─────────────────────────────────────────────────────────── */
+.tools { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tool, .done {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  height: 38px;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font: 600 13.5px/1 var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tool { background: var(--signature-card); color: var(--signature-text); }
+.tool:hover:not([aria-disabled="true"]) { background: var(--signature-raised); color: var(--signature-bright); }
+/* the tool that is on: one step brighter with an edge (never by colour alone: aria-pressed says it too) */
+.tool[aria-pressed="true"] { background: var(--signature-sel); border-color: var(--signature-faint); color: var(--signature-bright); }
+.tool[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+.swatch { flex: none; box-sizing: border-box; width: 14px; height: 10px; border-radius: 2px; }
+.swatch[data-tool="highlight"] { border: 2px solid #ffd60a; }
+.swatch[data-tool="hide"] { background: #000; border: 1px solid var(--signature-faint); }
+.done { margin-left: auto; background: var(--signature-raised); color: var(--signature-bright); }
+.done:hover { background: var(--signature-sel); }
+
+.srOnly {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+.tool:focus-visible, .done:focus-visible {
+  outline: 2px solid rgba(248, 247, 243, 0.55);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .tool, .done { min-height: var(--tap-min); }
+}
+@media (max-width: 1024px) {
+  .tool, .done { min-height: var(--tap-min); font-size: 15px; }
+  .hint { font-size: 13.5px; }
+}
+@media (max-width: 640px) {
+  .title { font-size: 18px; }
+  .body.body { padding: 10px 12px 12px; }
+  .tools { gap: 6px; }
+  .tool, .done { padding: 0 10px; }
+}

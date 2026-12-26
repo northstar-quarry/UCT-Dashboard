@@ -175,7 +175,8 @@ export default function useJ2CoachChat(accountId) {
       onboarding_mode: false,
     },
     isLoading,
-    error: error || streamError,
+    error: streamError,   // what was sent went unanswered: a sentence
+    loadError: error,     // the earlier messages did not load (LoadFailed says it; `refresh` asks again)
     isStreaming,
     streamingTokens,
     pendingAction,

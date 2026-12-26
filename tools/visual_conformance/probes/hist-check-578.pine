@@ -1,0 +1,51 @@
+//@version=6
+indicator("Hist Check 578", overlay = false)
+one() => array.from(close, open)
+grow() =>
+    var array<float> a = array.new<float>()
+    a.push(close)
+    a
+grid() =>
+    var matrix<float> m = matrix.new<float>(0, 2)
+    m.add_row()
+    m.set(m.rows() - 1, 0, high)
+    m.set(m.rows() - 1, 1, low)
+    m
+book() =>
+    var map<string, float> k = map.new<string, float>()
+    k.put(close > open ? "up" : "down", close)
+    k
+h = request.security(syminfo.tickerid, "W", one())
+if not na(h)
+    h.push(bar_index)
+plot(na(h) ? -1 : h.size(), "A1")
+plot(na(h) ? na : h.last(), "A2")
+array<float> was = h[1]
+plot(na(was) ? -1 : was.size(), "A3")
+g = request.security(syminfo.tickerid, "W", grow())
+plot(na(g) ? -1 : g.size(), "A4")
+if not na(g) and bar_index % 3 == 0
+    g.clear()
+plot(na(g) ? -1 : g.size(), "A5")
+m = request.security(syminfo.tickerid, "M", grid())
+plot(na(m) ? -1 : m.rows(), "A6")
+plot(na(m) ? na : m.get(m.rows() - 1, 1), "A7")
+k = request.security(syminfo.tickerid, "W", book())
+plot(na(k) ? -1 : k.size(), "A8")
+plot(na(k) ? na : k.get("up"), "A9")
+[p, q, c, w] = request.security(syminfo.tickerid, "W", [one(), array.from(high), bar_index, close > open ? "rise" : "fall"], lookahead = barmerge.lookahead_on)
+plot(na(p) ? na : p.first(), "A10")
+plot(na(q) ? na : q.get(0), "A11")
+plot(c, "A12")
+plot(w == "rise" ? 1 : 0, "A13")
+d = request.security(syminfo.tickerid, "D", grow())
+plot(na(d) ? -1 : d.size(), "A14")
+d2 = request.security(syminfo.tickerid, "D", grow())
+if not na(d2)
+    d2.pop()
+plot(na(d) ? -1 : d.size(), "A15")
+var array<float> kept = na
+if bar_index % 10 == 0
+    kept := h
+plot(na(kept) ? -1 : kept.size(), "A16")
+plot(na(kept) ? na : kept.first(), "A17")

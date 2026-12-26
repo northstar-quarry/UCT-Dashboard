@@ -47,6 +47,7 @@ import DayDetailDrawer from './calendar/DayDetailDrawer'
 import MineNotice from './calendar/MineNotice'
 import styles from './calendar/Calendar.module.css'
 import { useCalendarAgentHost } from '../agent/hosts/usePageAgentHosts'
+import ReportThis from '../components/ReportThis'
 
 // ── Helpers ported verbatim from the original Calendar.jsx ──────────────────
 // These keep EarningsModal rendering identical to the old page.
@@ -882,6 +883,8 @@ export default function Calendar({ mine = false } = {}) {
         <div className={styles.error} role="alert">
           Couldn&apos;t load that week.{' '}
           <button className="btn btn-secondary btn-sm" onClick={() => mutate()}>Retry</button>
+          {/* a week that keeps failing is worth a report: the sentence above goes in the box (ReportThis.jsx) */}
+          <ReportThis said="Couldn't load that week." />
         </div>
       </div>
     )

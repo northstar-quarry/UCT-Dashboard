@@ -125,6 +125,20 @@ def test_parse_press_pdftotext_letter_spacing_and_misaligned_change():
     assert pr.prose_nsa == 163811.0
 
 
+@pytest.mark.parametrize("held,ok", [("198,000", True), ("199,000", False)])
+def test_a_week_with_nothing_revised_is_read_from_its_own_paragraph(held, ok):
+    """2026-12-10 and 2026-12-23: "from the previous week's unrevised level of 181,000". The reader took the next "previous
+    week's level", insured unemployment's, and refused a release whose table agreed with it."""
+    text, n = re.subn(r"previous week's revised level\. The previous week's level wa s revised up by 2,000 from 196,000 to\s+198,000\.",
+                      f"previous week's unrevised level of {held}.", PDFTOTEXT, count=1)
+    assert n == 1 and "level was revised down by 13,000" in text        # insured unemployment's sentence is still there
+    if ok:
+        assert dol.parse_press_text(text).prose_prev_sa == 198000.0
+    else:
+        with pytest.raises(MalformedPayload, match="prior-week"):
+            dol.parse_press_text(text)
+
+
 @pytest.mark.parametrize("old,new,match", [
     ("claims  was 197,000", "claims  was 199,000", "prose advance SA"),
     ("to \n198,000", "to \n199,000", "prior-week"),

@@ -1298,6 +1298,29 @@ def _build_news_command() -> dict:
     return build_news_command()
 
 
+REPORT_COMMAND = "report"
+REPORT_KIND_OPTION = "kind"
+REPORT_KIND_CHOICES = (("problem", "Problem"), ("idea", "Idea"), ("question", "Question"))
+
+
+def build_report_command() -> dict:
+    """`/report` - tell the team about a problem, an idea or a question (Release 6). One optional choice, the
+    kind; leaving it out means a problem. The command opens a modal with one text box and the person gets a
+    private reply with a report number (api/services/discord_reports.py owns all of that).
+
+    In the DEFAULT set, so a later full registration can never drop it. ⛔ Nothing registers it on deploy:
+    adding it to a server is the owner's step (`tools/discord_chart_commands.py add report`), and until then
+    nobody can run it."""
+    return {
+        "name": REPORT_COMMAND, "type": 1,
+        "description": "Tell the team about a problem, an idea or a question",
+        "options": [
+            {"type": 3, "name": REPORT_KIND_OPTION, "description": "What is it?", "required": False,
+             "choices": [{"name": label, "value": value} for value, label in REPORT_KIND_CHOICES]},
+        ],
+    }
+
+
 def build_commands(activity: bool = False, renderhealth: bool = False) -> list:
     """Every application command this bot registers (one authority).
     `activity=True` adds the Entry Point command (only valid once Activities
@@ -1309,7 +1332,7 @@ def build_commands(activity: bool = False, renderhealth: bool = False) -> list:
     cmds = [build_chart_command(), build_alias_command(),
             build_settings_command(), build_buzz_command(), build_flow_command(),
             build_lesson_command(), build_cot_command(), build_study_command(),
-            _build_news_command()]
+            _build_news_command(), build_report_command()]
     if activity:
         cmds.append(build_launch_command())
     if renderhealth:

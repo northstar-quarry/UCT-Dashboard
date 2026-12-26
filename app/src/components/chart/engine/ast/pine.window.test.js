@@ -392,10 +392,7 @@ describe('C9 — the BAR-OFFSET door folds exactly as the window door does', () 
       .toBe('pivothigh(high, 7, 7)[7]')
   })
 
-  it('⛔ a WRITTEN arithmetic index keeps its parse-time refusal (unchanged)', () => {
-    // `close[20 / 2]` never reaches the fold: the parser reads a literal first
-    // and names the offset rule (`pine.offset.test.js`, `close[1 + 1]`).
-    // Recorded so a later change to that door is deliberate.
-    expect(refusal('plot(close[20 / 2])').guard).toBe('pine:offset-literal')
+  it('⭐ a WRITTEN arithmetic index folds as well (engine 153: the parser reads the whole index)', () => {
+    expect(formula('plot(close[20 / 2])')).toBe('close[10]')
   })
 })

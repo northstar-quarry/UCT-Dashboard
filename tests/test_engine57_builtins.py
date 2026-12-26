@@ -163,11 +163,9 @@ def test_stoch_unpinned_flat_run_is_withheld_by_name():
     assert col[108] == 100          # kept through the run as in S10, but the source is off the level
     assert all(col[i] is None for i in range(109, 120))
     assert col[120] is not None
-    assert ast_interpret._stoch_flat_pinned(True, True)
-    assert not ast_interpret._stoch_flat_pinned(False, True) and not ast_interpret._stoch_flat_pinned(True, False)
 
 
-def test_n2_a_kept_100_that_is_not_the_double_100_is_pinned_by_provenance():
+def test_a_flat_window_with_the_source_on_its_level_keeps_the_answer_before():
     pair = None
     for t in range(5000):
         lo = 1 + t * 0.37
@@ -182,7 +180,7 @@ def test_n2_a_kept_100_that_is_not_the_double_100_is_pinned_by_provenance():
     assert flags == [0] * 7 and out[5] == out[4]
     out2, flags2, _ = ast_interpret._stoch_pine_scan([10, 10, 10, 5, 5, 5], [0, 0, 0, 5, 5, 5],
                                                      [4, 4, 4, math.nan, math.nan, 5], 3)
-    assert out2[5] == 40 and flags2 == [0, 0, 0, 0, 0, 1]
+    assert out2[5] == 40 and flags2 == [0] * 6      # 0 / 0 is missing (engine 152)
 
 
 def test_n1_a_left_edge_under_ema_withholds_only_its_reach():

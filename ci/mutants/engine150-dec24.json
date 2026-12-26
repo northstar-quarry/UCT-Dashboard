@@ -285,8 +285,8 @@
       "id": "TICKER-3",
       "mutant": "a back-adjustment is ignored",
       "file": "app/src/components/chart/engine/ast/pine.js",
-      "from": "|| given.backadjustment || given.settlement_as_close",
-      "to": "|| given.settlement_as_close",
+      "from": "if (!given || !given.tickerid || given.backadjustment || (given.settlement_as_close &&",
+      "to": "if (!given || !given.tickerid || (given.settlement_as_close &&",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pine.tickerStandard.test.js",
       "expectRed": "a back-adjustment"
     }

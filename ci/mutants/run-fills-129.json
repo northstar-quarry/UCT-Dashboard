@@ -30,10 +30,10 @@
   },
   {
    "id": "RF4",
-   "mutant": "edges drawn at different displacements are joined",
+   "mutant": "two plots moved by different amounts lose their band again",
    "file": "app/src/components/chart/builder/memberPane/runFills.js",
-   "from": "if (a.shift !== b.shift || (a.by || null) !== (b.by || null)) {",
-   "to": "if (false) {",
+   "from": "const bad = !a.ok ? a : !b.ok ? b : null",
+   "to": "const bad = !a.ok ? a : !b.ok ? b : a.shift !== b.shift ? { why: 'moved apart' } : null",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runFills.test.js",
    "expectRed": "what moves the band is named"
   },
@@ -50,8 +50,8 @@
    "id": "RF6",
    "mutant": "the second run band of a shared plot replaces the first",
    "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
-   "from": "const host = edges.find((k) => !bandOf.has(k)) || mint(f.upper)",
-   "to": "const host = edges[0]",
+   "from": "edges.find((k) => !bandOf.has(k)) || mint(f.upper, pane)",
+   "to": "edges[0]",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runFills.test.js",
    "expectRed": "bands that share a plot are all drawn"
   },

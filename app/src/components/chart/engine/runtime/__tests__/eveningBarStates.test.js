@@ -102,11 +102,9 @@ describe('the server\'s clock answers the same', () => {
 describe('hist-check-249 (RDDT 1D, read 17:16 ET): the bar states on every bar', () => {
   const NAMES = [['a1 islast', 'islast'], ['a2 isrealtime', 'isrealtime'], ['a3 ishistory', 'ishistory'],
     ['a4 isconfirmed', 'isconfirmed'], ['a5 islastconfirmedhistory', 'islastconfirmedhistory'], ['a6 isnew', 'isnew']]
-  it.each(NAMES)('%s: the clock column', (title, name) => {
+  it.each(NAMES)('%s: the clock column, the newest bar included', (title, name) => {
     const got = Array.from(computeClock(CAP_BARS, 'D', false, { unconfirmed: true })[name])
     const want = readOf(title)
-    // `isnew` stays blank on the newest bar: what TradingView answers there depends on when the chart was loaded
-    if (name === 'isnew') { expect(got.pop()).toBeNaN(); want.pop() }
     expect(got).toEqual(want)
   })
   it('through the run', () => {
@@ -120,9 +118,9 @@ describe('hist-check-249 (RDDT 1D, read 17:16 ET): the bar states on every bar',
     }
     const now = run(true)
     const newest = CAP_BARS.length - 1
-    NAMES.forEach(([title, name], k) => {
+    NAMES.forEach(([title], k) => {
       const want = readOf(title)
-      const off = want.flatMap((v, i) => (Object.is(v, now[k][i]) || (name === 'isnew' && i === newest) ? [] : [i]))
+      const off = want.flatMap((v, i) => (Object.is(v, now[k][i]) ? [] : [i]))
       expect(off, title).toEqual([])
     })
     // CONTROL: without the fact the two states differ from the reading, and only on the newest two bars

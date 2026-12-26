@@ -29,10 +29,13 @@ describe('the v4 defaults, packed', () => {
     const b = translatePine(BAR, { strict: true }).outputs.find((o) => o.candle).candle.colours
     expect(b.color.formula).toBe(String(PACKED.color))
   })
-  it('🔴 CONTROL: a v5 candle gets no default (not captured)', () => {
-    const c = translatePine(CANDLE.replace('@version=4', '@version=5').replace('study(', 'indicator('), { strict: true })
-      .outputs.find((o) => o.candle).candle.colours
-    expect(c.wickcolor).toBeUndefined()
+  it('⭐ (engine 152) v5 and v6 have the same three (`hist-check-479`, `hist-check-473`)', () => {
+    for (const v of [5, 6]) {
+      const c = translatePine(CANDLE.replace('@version=4', `@version=${v}`).replace('study(', 'indicator('), { strict: true })
+        .outputs.find((o) => o.candle).candle.colours
+      expect(c.wickcolor.formula, `v${v}`).toBe(String(PACKED.wickcolor))
+      expect(c.bordercolor.formula, `v${v}`).toBe(String(PACKED.bordercolor))
+    }
   })
   it('runtime lane: the close descriptor carries wick / border outputs holding the default on every bar', () => {
     for (const [src, want] of [[CANDLE, { wick: PACKED.wickcolor, border: PACKED.bordercolor }], [BAR, { colour: PACKED.color }]]) {

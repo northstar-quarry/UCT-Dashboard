@@ -17,7 +17,7 @@ vi.mock('./NavBar', async (importOriginal) => ({
   default: () => <div data-testid="nav-marker">nav</div>,
 }))
 vi.mock('./MobileNav', () => ({ default: () => null }))
-vi.mock('./FeedbackWidget', () => ({ default: () => null }))
+vi.mock('./help/HelpHost', () => ({ default: () => null }))
 vi.mock('./mobile/MoreSheet', () => ({ default: () => null }))
 vi.mock('./mobile/TickerHubSheet', () => ({ default: () => null }))
 // `parsePref` is included so this mock reflects the REAL module surface —

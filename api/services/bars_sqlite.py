@@ -3681,12 +3681,13 @@ def get_bars_before(ticker: str, tf: str, max_bars: int, to_key: int) -> list[tu
         _PACKED_BEFORE_SQL, (ticker.upper(), tf, int(to_key), max_bars)))
 
 
-def get_bars_first(ticker: str, tf: str, max_bars: int) -> list[tuple]:
+def get_bars_first(ticker: str, tf: str, max_bars: int, floor: int = 0) -> list[tuple]:
     """The series' FIRST max_bars rows held, oldest-first (a past-date window before its first bar: the earliest bars
-    the chart shows beside the empty answer, bars_fetch._get_bars_to_response). D/W/M rows pass the read door."""
+    the chart shows beside the empty answer, bars_fetch._get_bars_to_response). D/W/M rows pass the read door.
+    `floor` (2026-12-26): no row keyed before it either (a reused symbol's current company, bars_symbol_since)."""
     return _door(ticker, tf, _conn().execute(
         "SELECT ts,o,h,l,c,v FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? ORDER BY ts ASC LIMIT ?",
-        (ticker.upper(), tf, _series_floor(ticker, tf), int(max_bars)),
+        (ticker.upper(), tf, max(_series_floor(ticker, tf), int(floor or 0)), int(max_bars)),
     ).fetchall())
 
 
@@ -5382,6 +5383,9 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                 if on_conflict != "ignore" and rows:
                     _n = len(rows)
                     rows = _without_restatements(c, ticker, tf, rows)
+                    if tf in ("W", "M"):                 # a period the split repair corrected stays corrected
+                        from api.services import bars_split_repair
+                        rows = bars_split_repair.keep_corrected(c, ticker, tf, rows)
                     _kept += _n - len(rows)              # held already (or at the grain): accepted, as a kept wick is
                 if not rows and not snapped_rows:
                     if began and _recorded:

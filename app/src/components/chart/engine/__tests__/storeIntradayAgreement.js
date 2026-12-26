@@ -75,12 +75,14 @@ export function barsOf(doc) {
  *   `fullyEqual` (same slots, every O/H/L/C/V equal) · `priceEqual` (O/H/L/C) ·
  *   `lastCloseEqual` (the session's LAST bar on each side has one slot and one
  *   close — the value `request.security(…, "<code>", close)` reads for the day) ·
- *   `storeComplete` / `vendorComplete` (`intrabarSeries`' own completeness).
+ *   `storeComplete` / `vendorComplete` (every bar of the session is there).
  */
 export function compareIntraday(storeBars, vendorBars, code = '15', { oddLotPrintBars = null } = {}) {
   // ⭐ e98 — the bars an ACTIVE odd-lot-print line names (`PENDING_KNOWN_DIFFERENCES.oddLotPrint`); inactive, none move
   const oddLot = PENDING_KNOWN_DIFFERENCES.oddLotPrint.active && oddLotPrintBars ? new Set(oddLotPrintBars) : null
   const src = String(code)
+  // every bar of the session's length is there
+  const whole = (s, ymd) => { const d = s.sessions.get(ymd); return !!d && d.to - d.from === Math.ceil((d.close - 570) / Number(src)) }
   const ours = intrabarSeries(storeBars, src, src)
   const theirs = intrabarSeries(vendorBars, src, src)
   const span = (s) => { const k = [...s.sessions.keys()]; return k.length ? [Math.min(...k), Math.max(...k)] : null }
@@ -107,8 +109,8 @@ export function compareIntraday(storeBars, vendorBars, code = '15', { oddLotPrin
     const sAt = new Map(sb.map((x) => [x.t, x]))
     const row = {
       day: isoOf(ymd), both: 0, onlyStore: 0, onlyVendor: 0,
-      storeComplete: !!(ours.sessions.get(ymd) && ours.sessions.get(ymd).complete),
-      vendorComplete: !!(theirs.sessions.get(ymd) && theirs.sessions.get(ymd).complete),
+      storeComplete: whole(ours, ymd),
+      vendorComplete: whole(theirs, ymd),
       fields: Object.fromEntries(FIELDS.map((f) => [f, { equal: 0, differ: 0, maxAbs: 0, maxRel: 0 }])),
       sessionOpen: null,
     }
