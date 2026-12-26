@@ -6,7 +6,7 @@
   * `NUMBER_FORMAT_RULE` (every lane): a share count to buy or hold is exact, a value that could not be read is n/a, a
     table's header names the columns of every row under it. Its K / M / B clause keeps the exact text open PR #6512's
     money rule is cut from, so the two merge with no change.
-  * Contract rules 1 and 22: a preload that leaves part out is said; a choice that flips with the side names both.
+  * Contract rules 1 and 28: a preload that leaves part out is said; a level setting that flips with the side names both.
 """
 from __future__ import annotations
 
@@ -60,4 +60,4 @@ def test_the_k_m_b_clause_open_pr_6512_cuts_its_money_rule_from_is_unchanged():
 def test_a_preload_and_a_side_choice_are_said_in_the_contract():
     text = js.contract()
     assert "A list you preload is the whole set the member named" in text
-    assert "a choice that flips with a long or short side names both" in text
+    assert "A level setting whose choice flips with a long or short side is labelled with both" in text

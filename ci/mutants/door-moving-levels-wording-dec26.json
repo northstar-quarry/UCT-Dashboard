@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "What the JavaScript writer reads about levels that move during a trade (contract rule 28), a stop buffer under a low (STOP_RESTART_RULE), exact share counts, n/a for an unread value and a table header that names every row's columns (NUMBER_FORMAT_RULE), a preload that leaves part out and a side choice that names both (contract rules 1 and 22). Each sentence, taken out, must turn its rail red; the K / M / B clause open PR #6512 cuts from is pinned.",
+ "about": "What the JavaScript writer reads about levels that move during a trade (contract rule 28), a stop buffer under a low (STOP_RESTART_RULE), exact share counts, n/a for an unread value and a table header that names every row's columns (NUMBER_FORMAT_RULE), a preload that leaves part out (contract rule 1) and a level setting that flips with the side (contract rule 28). Each sentence, taken out, must turn its rail red; the K / M / B clause open PR #6512 cuts from is pinned.",
  "mutants": [
   {
    "id": "MLW-1",
