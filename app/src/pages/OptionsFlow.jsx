@@ -96,6 +96,7 @@ import { loadFlow, processFlow, mergeToday, getLoadedKey, getLoadedMeta, setLoad
 // GitHub web UI and stale-tab saves have reverted shipped work four times.
 // A clobber that drops these call sites also drops this import -> CI fails.
 import { flowBaseFor, gexPayloadDte, gexDteLabel, applyStillOpenOverlay, capNoticeFor } from "./optionsFlow/flowViewPolicy";
+import "./OptionsFlow.desk.css";  // look only, every screen: rides on of-* hooks
 import "./OptionsFlow.mobile.css";  // phone layer — rides on .of-mroot, @media ≤640 only
 import MarketTidePanel from "./optionsAnalytics/MarketTidePanel";  // FT-056, dark: renders nothing until OPTIONS_MARKET_TIDE_ENABLED
 import { narrativeText } from "./optionsFlow/marketNarrative";  // D10: the server placeholder sentence is not a narrative
@@ -6331,7 +6332,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     </div>
                     <div style={{ display:"flex", alignItems:"center", gap:10 }}>
                       <span style={{ fontSize:10, color:P.dm }}>{top5Filter==="Unusual"?"Cap-weighted · sweep required":top5Filter==="Standout"?"Single-strike sweeps · ignores ticker balance":"Ranked by net premium · sweep required"}</span>
-                      <button className="of-fetchpl" onClick={()=>fetchPrices(allContracts)} disabled={fetchLoading}
+                      <button className="of-fetchpl of-live" onClick={()=>fetchPrices(allContracts)} disabled={fetchLoading}
                         style={{ padding:"3px 10px", borderRadius:6, border:"none", cursor:fetchLoading?"not-allowed":"pointer",
                           fontSize:10, fontWeight:700, fontFamily:"inherit", background:fetchLoading?P.bd:P.sw, color:fetchLoading?P.dm:P.bg }}>
                         {fetchLoading?"Fetching…":<><FlowIcon name="bolt"/> Fetch Live P/L</>}
@@ -7453,7 +7454,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   <div style={{ fontSize:11, color:P.dm, lineHeight:1.7 }}>All confirmed clean flow ranked by conviction score across all timeframes. Grade + Hits + Premium weighted. Click any row for full detail.</div>
                 </div>
                 <div style={{ display:"flex", alignItems:"center", gap:8 }}>
-                  <button onClick={()=>fetchPrices(ranked.map(c=>({sym:c.sym,cp:c.cp,strike:c.K,exp:c.exp})))} disabled={fetchLoading}
+                  <button className="of-live" onClick={()=>fetchPrices(ranked.map(c=>({sym:c.sym,cp:c.cp,strike:c.K,exp:c.exp})))} disabled={fetchLoading}
                     style={{ padding:"6px 16px", borderRadius:6, border:"none", cursor:fetchLoading?"not-allowed":"pointer",
                       fontSize:10, fontWeight:700, fontFamily:"inherit", background:fetchLoading?P.bd:P.sw, color:fetchLoading?P.dm:P.bg }}>
                     {fetchLoading?"Fetching…":<><FlowIcon name="bolt"/> Fetch Live Prices</>}
@@ -7525,7 +7526,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                         onMouseLeave={e=>e.currentTarget.style.background=r._rank<=3?(P.ac+"06"):"transparent"}>
                         <td style={{ padding:"5px 5px", fontWeight:800, color:r._rank<=3?P.ac:P.dm, fontSize:12 }}>{r._rank}</td>
                         <ChartHoldCell sym={r.sym} onOpen={tickerActions.openMenu}
-                          style={{ padding:"5px 5px", fontWeight:800, color:P.wh }}>{r.sym}{r.er && <span style={{ fontSize:10, fontWeight:800, marginLeft:3, padding:"0px 4px", borderRadius:2, background:"#ff6d0033", color:"#ff6d00", verticalAlign:"super" }}>ER</span>}{_isExit && <span style={{ fontSize:10, fontWeight:800, marginLeft:3, padding:"0px 4px", borderRadius:2, background:"#df464633", color:"#df4646", verticalAlign:"super" }}>EXIT</span>}{(r.patterns||[]).map((p,pi)=><span key={pi} style={{ fontSize:10, fontWeight:800, marginLeft:3, padding:"0px 4px", borderRadius:2, verticalAlign:"super", background:p.type==="IV_SURGE"?"#dcbb5e22":p.type==="SIDE_FLIP"?"#ff980022":p.type==="HEAVY"?"#2faf6822":"#29b6f622", color:p.type==="IV_SURGE"?"#dcbb5e":p.type==="SIDE_FLIP"?"#ff9800":p.type==="HEAVY"?"#2faf68":"#29b6f6" }}>{p.type==="IV_SURGE"?"IV↑":p.type==="SIDE_FLIP"?"FLIP":p.type==="HEAVY"?"HEAVY":"PX↑"}</span>)}</ChartHoldCell>
+                          style={{ padding:"5px 5px", fontWeight:800, color:P.wh }}>{r.sym}{r.er && <span className="of-after" style={{ fontSize:10, fontWeight:800, marginLeft:3, padding:"0px 4px", borderRadius:2, background:"#ff6d0033", color:"#ff6d00", verticalAlign:"super" }}>ER</span>}{_isExit && <span className="of-after" style={{ fontSize:10, fontWeight:800, marginLeft:3, padding:"0px 4px", borderRadius:2, background:"#df464633", color:"#df4646", verticalAlign:"super" }}>EXIT</span>}{(r.patterns||[]).map((p,pi)=><span key={pi} style={{ fontSize:10, fontWeight:800, marginLeft:3, padding:"0px 4px", borderRadius:2, verticalAlign:"super", background:p.type==="IV_SURGE"?"#dcbb5e22":p.type==="SIDE_FLIP"?"#ff980022":p.type==="HEAVY"?"#2faf6822":"#29b6f622", color:p.type==="IV_SURGE"?"#dcbb5e":p.type==="SIDE_FLIP"?"#ff9800":p.type==="HEAVY"?"#2faf68":"#29b6f6" }}>{p.type==="IV_SURGE"?"IV↑":p.type==="SIDE_FLIP"?"FLIP":p.type==="HEAVY"?"HEAVY":"PX↑"}</span>)}</ChartHoldCell>
                         <td style={{ padding:"5px 5px", fontWeight:700, color:P.wh }}>{r.exp}</td>
                         <td style={{ padding:"5px 5px", fontWeight:800, color:P.wh }}>${r.K}</td>
                         <td style={{ padding:"5px 5px" }}><Tag c={r.cp==="C"?P.bu:P.be}>{r.cp}</Tag></td>
@@ -8972,7 +8973,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     </div>
                   </div>
                   <div style={{ display:"flex", alignItems:"center", gap:10, flexWrap:"wrap" }}>
-                    <button onClick={_fetchAllSearchOI} disabled={fetchLoading}
+                    <button className="of-live" onClick={_fetchAllSearchOI} disabled={fetchLoading}
                       style={{ padding:"6px 16px", borderRadius:6, border:"none", cursor:fetchLoading?"not-allowed":"pointer",
                         fontSize:10, fontWeight:700, fontFamily:"inherit", background:fetchLoading?P.bd:P.sw, color:fetchLoading?P.dm:P.bg }}>
                       {fetchLoading?"Fetching…":<><FlowIcon name="bolt"/> Fetch Live OI &amp; Prices</>}
@@ -9038,7 +9039,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                 />
               </div>
               <div style={{ display:"flex", alignItems:"center", gap:8 }}>
-                <button onClick={()=>{
+                <button className="of-live" onClick={()=>{
                   // 2026-07-04: honor the Stocks tab. watchMap doesn't carry
                   // stocketf, so fall back to ticker-symbol check only.
                   const _tabOk = (w) => {
@@ -9332,7 +9333,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     })}
                   </div>
                   <div style={{ display:"flex", alignItems:"center" }}>
-                    <button onClick={()=>{
+                    <button className="of-live" onClick={()=>{
                       const contracts = cappedActive.map(p=>({sym:p.sym,cp:p.cp,strike:p.strike,exp:p.exp}));
                       fetchPrices(contracts).then(()=>{
                         fetch("/api/top-flow/snapshot",{method:"POST"}).then(()=>fetch("/api/top-flow/history").then(r=>r.ok?r.json():null).then(d=>{if(d)setTopFlowPicks(d);})).catch(()=>{});
@@ -9412,7 +9413,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                           style={{ borderBottom:"1px solid "+P.bd+"10", textAlign:"center", cursor:"pointer" }}
                           onMouseEnter={e=>e.currentTarget.style.background=P.ac+"08"}
                           onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
-                          <td style={{ padding:"5px 5px", fontWeight:800, color:P.wh }}>{p.sym}{isExit && <span style={{ fontSize:10, fontWeight:800, marginLeft:3, padding:"1px 4px", borderRadius:2, background:"#df464633", color:"#df4646", verticalAlign:"super" }}>EXIT</span>}</td>
+                          <td style={{ padding:"5px 5px", fontWeight:800, color:P.wh }}>{p.sym}{isExit && <span className="of-after" style={{ fontSize:10, fontWeight:800, marginLeft:3, padding:"1px 4px", borderRadius:2, background:"#df464633", color:"#df4646", verticalAlign:"super" }}>EXIT</span>}</td>
                           <td style={{ padding:"5px 5px", fontWeight:700, color:P.wh }}>{p.exp}</td>
                           <td style={{ padding:"5px 5px", fontWeight:800, color:P.wh }}>${p.strike}</td>
                           <td style={{ padding:"5px 5px" }}><Tag c={p.cp==="C"?P.bu:P.be}>{p.cp}</Tag></td>
@@ -9421,7 +9422,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                           <td style={{ padding:"5px 5px", fontWeight:700, color:P.ac }}>{p.entry>0?"$"+p.entry.toFixed(2):"—"}</td>
                           <td style={{ padding:"5px 5px", fontWeight:700, color:now>0?P.wh:P.mt }}>{now>0?"$"+now.toFixed(2):"—"}</td>
                           <td style={{ padding:"5px 5px", fontWeight:800, color:pnlC }}>{now>0?(pnl>=0?"+":"")+pnl.toFixed(1)+"%":"—"}</td>
-                          <td style={{ padding:"5px 5px", fontWeight:700, color:peakPnl>0?(peakRetrace?"#FFB300":P.bu):P.dm, fontSize:peakRetrace?9:10 }}>{peakPrice>0?"↑"+(peakPnl>=0?"+":"")+peakPnl.toFixed(1)+"%":"—"}</td>
+                          <td style={{ padding:"5px 5px", fontWeight:700, color:peakPnl>0?(peakRetrace?"#FFB300":P.bu):P.dm, fontSize:peakRetrace?9:10 }}>{peakPrice>0?(peakPnl>0?"↑+":"")+peakPnl.toFixed(1)+"%":"—"}</td>
                           <td style={{ padding:"5px 5px", fontSize:14, fontWeight:800, color:trendC }}>{trend}</td>
                           <td style={{ padding:"5px 5px", color:P.dm, fontSize:10 }}>{p.dateSaved||"—"}</td>
                         </tr>
@@ -9998,7 +9999,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
         })()}
 
         <div style={{ marginTop:16, padding:"10px 0", borderTop:"1px solid "+P.bd, display:"flex", justifyContent:"space-between" }}>
-          <span style={{ fontSize:10, color:P.mt }}>Options Flow Dashboard · {D.dateRange}</span>
+          <span style={{ fontSize:10, color:P.mt }}>Options Flow Dashboard{D ? " · "+D.dateRange : ""}</span>
         </div>
         </>)}
 

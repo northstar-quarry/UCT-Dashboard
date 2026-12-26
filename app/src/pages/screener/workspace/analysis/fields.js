@@ -43,7 +43,7 @@ export const wordOf = (field, value) => {
   return said === String(value) ? valueWord(field, `,${value},`).replace(/^,|,$/g, '') : said
 }
 
-const whole = v => /^[-+]?\$?\d+$/.test(v)
+const whole = v => /^[-+]?\$?\d+%?$/.test(v)
 /** The minus the lists print, and none on a number that rounds to zero. */
 const signed = said => (/^[-+]\D*[0.]+\D*$/.test(said) ? said.slice(1) : said.replace(/^-/, MINUS))
 /** One value of a field, as its column prints it. An average between two whole numbers keeps a digit when it is small. */
@@ -51,8 +51,9 @@ export function sayValue(field, value, stat = null) {
   if (!Number.isFinite(value)) return ABSENT
   if (stat === 'share') return formatPercent(value, { decimals: value > 0 && value < 1 ? 1 : 0 })
   const print = COLUMN_DEFS[field?.key]?.fmt
-  const said = print ? String(print(value, {})) : formatNumberMax(value)
-  return signed((stat === 'avg' || stat === 'median') && !Number.isInteger(value) && Math.abs(value) < 10 && whole(said) ? formatNumber(value, { decimals: 1 }) : said)
+  const bare = print ? String(print(value, {})) : formatNumberMax(value)
+  const said = field?.unit === '%' && /\d$/.test(bare) ? `${bare}%` : bare // its column says it in the header; here nothing else does
+  return signed((stat === 'avg' || stat === 'median') && !Number.isInteger(value) && Math.abs(value) < 10 && whole(said) ? `${formatNumber(value, { decimals: 1 })}${said.endsWith('%') ? '%' : ''}` : said)
 }
 
 const TIERS = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']]

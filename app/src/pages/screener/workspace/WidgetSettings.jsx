@@ -9,7 +9,7 @@ import { headerScaleFor, useUctHeaderScale } from '../../charts/uctHeaderSlot'
 import gear from '../../charts/widgets/NewHighsLowsWidget.module.css'
 import { mergeNhnlSettings } from '../../charts/widgets/nhnlSettings'
 import { SWITCHES } from '../focus/board/boardModel'
-import { LIST_STYLES, TEXT_SIZES } from './widgetLook'
+import { LIST_STYLES, TEXT_SIZES, shownByDefault, showsIn } from './widgetLook'
 import { COMPARE, DAYS, GROUPS, HEAT, NUMBERS, PLOT, SPREAD } from './widgetTypes'
 
 const NewsSettingsPanel = lazy(() => import('../../charts/widgets/NewsSettingsPanel'))
@@ -31,14 +31,14 @@ export default function WidgetSettings({ type, title, opts, onOptsChange, list =
   const shown = useMemo(() => {
     const s = mergeNhnlSettings(own)
     const colors = { ...s, textColor: s.textColor || '#ededed', upColor: s.upColor || '#34d17c', downColor: s.downColor || '#f24b42' }
-    return list ? { ...colors, rows: opts?.rows || 'line', ...Object.fromEntries(SWITCH_KEYS.map(k => [k, opts?.[k] ? 'on' : 'off'])) } : colors
+    return list ? { ...colors, rows: opts?.rows || 'line', ...Object.fromEntries(SWITCH_KEYS.map(k => [k, showsIn(k, opts) ? 'on' : 'off'])) } : colors
   }, [own, opts, list])
   // Only what the member changed is kept, so the rest goes on following the page.
   const change = patch => {
     const bag = {}, look = {}
     for (const [k, v] of Object.entries(patch)) {
       if (list && k === 'rows') bag.rows = v
-      else if (list && SWITCH_KEYS.includes(k)) bag[k] = v === 'on' ? true : undefined
+      else if (list && SWITCH_KEYS.includes(k)) bag[k] = (v === 'on') === shownByDefault(k, { ...opts, ...bag }) ? undefined : v === 'on'
       else if (JSON.stringify(v) !== JSON.stringify(shown[k])) look[k] = v
     }
     onOptsChange({ ...(opts || {}), ...bag, ...(Object.keys(look).length ? { settings: { ...(own || {}), ...look } } : {}) })

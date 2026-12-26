@@ -21,7 +21,8 @@
 // axis, plus every pane below Volume's top edge, plus the inset.
 
 import { describe, it, expect } from 'vitest'
-import { lookbackBottomFor, chromePlan, PANE_SEPARATOR_PX as SEP } from '../chromeGeometry'
+import { lookbackBottomFor, lookbackTight, chromePlan, PANE_SEPARATOR_PX as SEP, TIGHT_PANE_PX } from '../chromeGeometry'
+import { badgeRowPx } from '../badgeScale'
 
 const AXIS = 28
 const INSET = 6
@@ -80,6 +81,33 @@ describe('⭐⭐ with a separate Volume pane, the bar rides Volume’s top edge'
     expect(at([420, 150, 90], 1)).toBe(at([420, 150, 90], 1))
     // Price above vs Price below, Volume's position from the bottom unchanged:
     expect(at([90, 420, 150], 2)).toBe(at([420, 90, 150], 2))
+  })
+})
+
+describe('⭐ in Price\'s pane the bar stands above the events\' badges (2026-12-26)', () => {
+  const plan = (paneHeights, priceIndex, volumeIndex, paneWidth) => chromePlan({ paneHeights, priceIndex, volumeIndex, timeAxisHeight: AXIS, separatorPx: SEP, paneWidth })
+  it('PRICE / VOLUME: up by exactly the badges\' row, and the legend gives way by as much', () => {
+    for (const [h, w] of [[500, 1200], [180, 460]]) {
+      const before = plan([h, 150], 0, 1), now = plan([h, 150], 0, 1, w)
+      expect(now.lookbackBottom - before.lookbackBottom).toBe(badgeRowPx(w, h))
+      expect(before.collapseThresholdPx - now.collapseThresholdPx).toBe(badgeRowPx(w, h))
+    }
+  })
+  it('a short pane is a tight one, and only where the bar is in it', () => {
+    const tight = (paneHeights, priceIndex, volumeIndex) => lookbackTight({ paneHeights, priceIndex, volumeIndex, paneWidth: 460 })
+    expect(tight([TIGHT_PANE_PX - 1, 80], 0, 1)).toBe(true)
+    expect(tight([TIGHT_PANE_PX, 80], 0, 1)).toBe(false)
+    expect(tight([400, 200, 80], 1, 2)).toBe(true) // Price second, and it is Price's height that counts
+    expect(tight([200, 90, 150], 0, 2)).toBe(false)
+    expect(tight([], 0, null)).toBe(false)
+  })
+  it('one pane alone: the badges are at the bottom of it too', () => {
+    expect(plan([650], 0, null, 1200).lookbackBottom).toBe(FALLBACK + badgeRowPx(1200, 650))
+  })
+  it('over another pane, where there are no badges, it stays where it was', () => {
+    expect(plan([420, 90, 150], 0, 2, 1200)).toEqual(plan([420, 90, 150], 0, 2))
+    expect(plan([90, 150, 420], 2, 1, 1200)).toEqual(plan([90, 150, 420], 2, 1))
+    expect(plan([90, 420], 1, null, 1200)).toEqual(plan([90, 420], 1, null))
   })
 })
 

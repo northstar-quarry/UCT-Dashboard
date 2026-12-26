@@ -1,6 +1,6 @@
 // Event badges are sized for the pane they sit on (owner 2026-12-22).
 import { describe, it, expect } from 'vitest'
-import { badgeScale, BADGE_SCALE_MIN } from './badgeScale'
+import { badgeRowPx, badgeScale, BADGE_SCALE_MIN } from './badgeScale'
 import { createEarningsBadgePrimitive } from './earningsBadgePrimitive'
 
 // Draws one frame of the badge row on a pane of this size; returns the pills drawn (media px) and the controller.
@@ -34,6 +34,13 @@ describe('badgeScale', () => {
 })
 
 describe('the badge row', () => {
+  it('is as high as `badgeRowPx` says, at any size: what stands over it is placed by that', () => {
+    for (const [w, h] of [[1400, 700], [520, 272], [300, 140]]) {
+      const top = draw(w, h).pills[0].y
+      expect(h - top).toBeLessThanOrEqual(badgeRowPx(w, h))
+      expect(badgeRowPx(w, h) - (h - top)).toBeLessThan(1)
+    }
+  })
   it('the whole pill scales: letter, width and height together', () => {
     const main = draw(1400, 700), card = draw(520, 272)
     const k = badgeScale(520, 272)

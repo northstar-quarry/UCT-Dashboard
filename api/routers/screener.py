@@ -437,6 +437,7 @@ class Ask(BaseModel):
     bins: int | None = None
     of_all: bool = False
     largest: str | None = None
+    tint: str | None = None
 
 
 class Asks(BaseModel):

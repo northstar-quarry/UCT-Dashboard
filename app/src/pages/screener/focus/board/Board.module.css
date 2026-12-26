@@ -80,9 +80,23 @@
 .cPrice { flex: none; width: calc(60px * var(--scr-size, 1)); text-align: right; font-variant-numeric: tabular-nums; color: var(--scr-text); }
 .cols .cRs, .cols .cChg, .cols .cPrice { font-weight: 600; color: var(--scr-faint); font-size: calc(11.5px * var(--scr-size, 1)) !important; }
 .softTag { flex: none; padding: 0 6px; border-radius: 5px; background: var(--scr-soft-hi); font-size: calc(10.5px * var(--scr-size, 1)); font-weight: 600; line-height: 16px; color: var(--scr-text); white-space: nowrap; }
+/* A narrower list says its setups in fewer words (shortWords.js) before it cuts one. */
+@container screener-results (max-width: 620px) {
+  .rLine .cSetupText[data-short] > span { display: none; }
+  .rLine .cSetupText[data-short]::after { content: attr(data-short); }
+}
 /* "Extended" and the caution beside it ("One-day move") both whole: the cells stand closer, then the row's number goes. */
 @container screener-results (max-width: 460px) { .rLine { gap: 6px; padding-right: 8px; } }
 @container screener-results (min-width: 400.1px) and (max-width: 436px) { .rLine .cPlace { display: none; } }
+/* With a mini chart in the row the number goes sooner, then the caution is a dot with its words in the title (as in the table). */
+@container screener-results (min-width: 400.1px) and (max-width: 560px) { [data-spark] .rLine .cPlace { display: none; } }
+@container screener-results (max-width: 520px) {
+  [data-spark] .rLine .softTag { width: 5px; height: 5px; padding: 0; border-radius: 50%; background: var(--scr-dim); }
+  [data-spark] .rLine .softTag > span { display: none; }
+}
+@container screener-results (max-width: 460px) { [data-spark] .rLine .cSpark { width: 44px; } }
+@container screener-results (max-width: 365px) { [data-spark] .rLine .cPlace { display: none; } }
+@container screener-results (max-width: 345px) { [data-spark] .rLine .cSpark { display: none; } }
 /* widths the member dragged (workspace/LineHead.jsx); a narrow list keeps its own */
 @container screener-results (min-width: 400.1px) {
   .rLine .cTicker { width: var(--w-ticker, calc(60px * var(--scr-size, 1))); }
