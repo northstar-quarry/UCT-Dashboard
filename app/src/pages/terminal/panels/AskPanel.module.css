@@ -1,0 +1,15 @@
+/* ASK: the answers fill the panel and scroll on their own; the Terminal's own tools sit on one line under them. The page is laid over
+   the panel's body because the body's height is its flex share, which a percentage height cannot read on a phone. */
+.hold { min-height: 300px; }
+.page { position: absolute; inset: var(--panel-inset); min-height: 280px; display: flex; flex-direction: column; min-width: 0; }
+.answers { flex: 1; min-height: 0; position: relative; }
+.quiet { margin: 0; padding: var(--space-lg); color: var(--text-muted); }
+/* the room on the right is the floating voice button's, which otherwise sits on the last control */
+.after { display: flex; align-items: center; gap: var(--space-md); min-height: 52px; padding: var(--space-xs) 72px 0 0; font-size: var(--text-md); color: var(--text-muted); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.tools { display: flex; align-items: center; gap: var(--space-xs); white-space: nowrap; }
+.tools button { font: inherit; color: var(--text); background: var(--bg-hover); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 4px 10px; cursor: pointer; }
+.tools button:hover { border-color: var(--text-muted); }
+.tools small { color: var(--text-muted); font-size: var(--text-sm); }
+.fresh { font: inherit; color: var(--text-muted); background: none; border: 0; padding: 4px 0; cursor: pointer; text-decoration: underline; white-space: nowrap; }
+.fresh:hover { color: var(--text); }
+@media (pointer: coarse) { .tools button, .fresh { min-height: 44px; } }
