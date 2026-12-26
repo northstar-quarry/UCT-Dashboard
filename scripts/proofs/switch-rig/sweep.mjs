@@ -56,7 +56,7 @@ import os from 'node:os'
 import { BASE, browserVersion, chromeBinary, sleep, startApp } from '../speed-rig/launch.mjs'
 import { chromeFileVersion, chromeUserAgent, chromeVersionOf, headlessArgs, installNet, makeScrub, rigToken } from './isolate.mjs'
 import { paceLine, paceOf, typeAt } from './pace.mjs'
-import { probeLine, probeStretches, bodyLine, bodyTimes, clockError, clockLine, answerFacts, answersOf, markUnreliable, tickersLine, unreliableWhy, packsFile, LONG_WATCH_MS, STAGED_RULES, asksThePast, deepLine, drawPlan, atDate, atPresent, boxPlan, boxWindow, meetPeers, goneFromSync, dateTurn, skipTurn, turnSteps, leaveTurns, rejoinTurns, TURN_DESIGN, RANGE_BLOCK, rangePlan, planBlock, planAt, planKey, planHash, planSeed, failLines, freshLedger, invisibleLines, judge, loadLedger, netOf, noteLedger, packOf, rng, roundingLines, shuffle, splitLines, summaryText, wantsNet, lostOrShifted } from './lib.mjs'
+import { probeLine, probeStretches, bodyLine, bodyTimes, clockError, clockLine, answerFacts, answersOf, markUnreliable, tickersLine, unreliableWhy, packsFile, LONG_WATCH_MS, STAGED_RULES, asksThePast, deepLine, drawPlan, atDate, atPresent, boxPlan, boxWindow, meetPeers, goneFromSync, dateTurn, skipTurn, turnSteps, leaveTurns, rejoinTurns, TURN_DESIGN, RANGE_BLOCK, bootRows, rangePlan, planBlock, planAt, planKey, planHash, planSeed, failLines, freshLedger, invisibleLines, judge, loadLedger, netOf, noteLedger, packOf, rng, roundingLines, shuffle, splitLines, summaryText, wantsNet, lostOrShifted } from './lib.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 // ── THE SCRUB: every line printed and every file written passes through it
@@ -699,8 +699,10 @@ async function walkBoard(ctx, ps, widgetsOf, { share = 0.25, pattern, ms = 12000
     first = false
     // (design 5, review R5-2) THE BOOT CHECK: after the first board, is anything over the page (a first-run dialog, a tour, a modal)?
     // Open dialogs, and the list rows a hit test does not reach with what covers them: tag, test id and class only, never text
+    // (round 8, review B2) the rows are lib.mjs bootRows': clipped to the list's scroll viewport first (off it = not shown, `hidden`),
+    // hit at the clipped centre, and only something outside the list covers one (the list's own subtree, or nothing, never does)
     try {
-      meta.bootCheck = { surface: ctx.surface, ...JSON.parse(await ask(`(()=>{const vis=(e)=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(e).visibility!=='hidden'};const dialogs=[...document.querySelectorAll('[role="dialog"],[role="alertdialog"],[aria-modal="true"],dialog[open]')].filter(vis);const name=(e)=>e?(e.tagName.toLowerCase()+(e.getAttribute('data-testid')?'[testid='+e.getAttribute('data-testid')+']':'')+(typeof e.className==='string'&&e.className?'.'+e.className.trim().split(/\\s+/).slice(0,3).join('.'):'')).slice(0,120):null;const w=${J(ctx.list)}?document.querySelector(${J(ctx.list)}):null;let rows=0,covered=0;const by={};if(w){for(const el of w.querySelectorAll(${J(ctx.rows)})){const r=el.getBoundingClientRect();if(r.width<20||r.height<8||r.bottom<0||r.top>innerHeight)continue;rows++;const h=document.elementFromPoint(r.left+Math.min(40,r.width/2),r.top+r.height/2);if(!(h&&(h===el||el.contains(h)))){covered++;const n=name(h)||'nothing';by[n]=(by[n]||0)+1}}}return JSON.stringify({dialogs:dialogs.length,dialogNames:dialogs.slice(0,5).map(name),rows,covered,coveredBy:by})})()`)) }
+      meta.bootCheck = { surface: ctx.surface, ...JSON.parse(await ask(`(()=>{const vis=(e)=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(e).visibility!=='hidden'};const dialogs=[...document.querySelectorAll('[role="dialog"],[role="alertdialog"],[aria-modal="true"],dialog[open]')].filter(vis);const name=(e)=>e?(e.tagName.toLowerCase()+(e.getAttribute('data-testid')?'[testid='+e.getAttribute('data-testid')+']':'')+(typeof e.className==='string'&&e.className?'.'+e.className.trim().split(/\\s+/).slice(0,3).join('.'):'')).slice(0,120):null;const w=${J(ctx.list)}?document.querySelector(${J(ctx.list)}):null;let got={rows:0,covered:0,coveredBy:{},hidden:0};if(w){const els=[...w.querySelectorAll(${J(ctx.rows)})];const sc=(e)=>{for(let x=e&&e.parentElement;x&&x!==document.body;x=x.parentElement){const o=getComputedStyle(x).overflowY;if((o==='auto'||o==='scroll')&&x.scrollHeight>x.clientHeight)return x}return w};const vr=(els.length?sc(els[0]):w).getBoundingClientRect();const view={left:Math.max(0,vr.left),top:Math.max(0,vr.top),right:Math.min(innerWidth,vr.right),bottom:Math.min(innerHeight,vr.bottom)};got=(${bootRows})(els.map((e)=>e.getBoundingClientRect()),view,(i,x,y)=>{const h=document.elementFromPoint(x,y);return !h?null:els[i].contains(h)?'self':w.contains(h)?'list':name(h)})}return JSON.stringify({dialogs:dialogs.length,dialogNames:dialogs.slice(0,5).map(name),...got})})()`)) }
       say(`   boot check: ${meta.bootCheck.dialogs} dialog(s) open, ${meta.bootCheck.covered} of ${meta.bootCheck.rows} list rows covered${meta.bootCheck.covered ? ' by ' + J(meta.bootCheck.coveredBy) : ''}`)
     } catch (e) { meta.bootCheck = { err: String(e.message).slice(0, 120) } }
     say(`   device store: ${await ask(`JSON.stringify({choice:localStorage.getItem('uct.deviceStore'),mouse:matchMedia('(hover: hover) and (pointer: fine)').matches,size:innerWidth+'x'+innerHeight,deviceMemory:navigator.deviceMemory??null,cores:navigator.hardwareConcurrency??null,keys:Object.fromEntries(${J([...Object.keys(LS_SET), ...LS_UNSET, 'uct.deviceStore.ext', 'uct.deviceStore.piece'])}.map(k=>[k,localStorage.getItem(k)]))})`)}`)
@@ -808,12 +810,18 @@ const STAGE = {
             const got = await clickNext(i === 0 ? 'click' : 'click-wide', turnStep)
             if (got === PLAN_MISS) { i++; continue }   // (design 5) a miss: this step's turn is skipped (finally), never the stage's end
             if (!got) break
-            if (kk % 2) await tfSwitch(ctx, null)
-            const at = kk % 2 ? B : A
+            // (round 8, review B1) the pane and the timeframe press on the step's SECOND bit, never its first: lib.mjs turnFirst is
+            // (round + step) % 2, so on `kk % 2` every odd step was pane B AND base-first, and a stratum of the paired estimator was
+            // a pane. The DATE is always jumped on pane A: pane B (11 of 24 columns, the 60m pane) folds its Time Navigator away
+            // (ChartPane's one-row header ladder, rowHideDateNav), so its date box was never there to click and every step that
+            // drew B lost its date on both sides ("no date box that can be clicked")
+            const bit = (kk >> 1) % 2
+            if (bit) await tfSwitch(ctx, null)
+            const at = bit ? B : A
             for (const r of [RANGES[kk % RANGES.length], RANGES[(kk + 3) % RANGES.length]]) { if (ending()) return; await rangePress(ctx, at, r); await sleep(300) }
             if (ending()) return
             const dr = keyedRnd(RANGE_PLAN ? `range-date-p${PAIR_N}` : 'range-date', kk), ymd = [2016 + Math.floor(dr() * 10), 1 + Math.floor(dr() * 12), 1 + Math.floor(dr() * 28)]
-            const jump = async () => { if (await dateJump(ctx, at, ymd)) await toPresent(ctx) }   // both panes, before the next scored switch
+            const jump = async () => { if (await dateJump(ctx, A, ymd)) await toPresent(ctx) }   // (pane A: see `bit`) both panes back, before the next scored switch
             if (SYNC) {
               // THE QUIET DATE TURN (lib.mjs): settled, in turns, the row written after the turn with what really happened during it
               took = true

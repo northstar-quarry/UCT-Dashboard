@@ -34,6 +34,8 @@ MIN_MINUTES_ALL = 20
 #: verdict.py refuses to grade it or write its noise wherever it is read (verdict.py THE SMOKE), and the verdict job here runs no
 #: verdict at all: it stamps SMOKE.
 SMOKE_MAX_PAIRS = 2
+#: verdict.py SMOKE_EXIT: the `exit` a smoke's stamped verdict.json carries (never 0, which is ARM's)
+SMOKE_EXIT = 5
 
 
 def truthy(v) -> bool:
@@ -146,7 +148,7 @@ def cmd_stamp(d: str, rc: int) -> int:
     if smoke:   # (THE SMOKE: no verdict was run, and none is read even if a file is there)
         table = "(a SMOKE: 1-2 pairs to prove the rig boots and drives. NOTHING IS GRADED and no noise is written: read the pairs' rows and rig-meta, rig-ab-pair-*)\n"
         v = {"verdict": "SMOKE", "why": "a diagnostic smoke: never graded, never noise"}
-        rc = 0
+        rc = SMOKE_EXIT   # (verdict.py's SMOKE exit: a script that reads `exit` can never take a smoke for an ARM, 0)
     else:
         v = json.load(open(vpath, encoding="utf-8")) if os.path.isfile(vpath) else {"verdict": "FAILED", "why": "no verdict was computed"}
     # the table and the record are numbers and tickers: checked like every other file that leaves a runner

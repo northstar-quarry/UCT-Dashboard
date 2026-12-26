@@ -987,7 +987,7 @@ def tripwires(good, noise, design, ext, asked):
 def turn_lines(pairs):
     """(design >= 3) THE TURNS per pair and side, for the table: jumps, not quiet (share rule's count), alone, timeouts, settle
     done p50 / p90, arrive p90, capped share; and the rig-meta turn facts (taken, stopped, skipped, settleSec, settleCapped, waitSec)"""
-    L = ["", "THE TURNS (design 3; per side: date jumps stamped; not quiet of the share rule; alone; turns it waited out the other side's "
+    L = ["", "THE TURNS (design 3 and later; per side: date jumps stamped; not quiet of the share rule; alone; turns it waited out the other side's "
          f"({TURN_WAIT_MS // 1000} s, rows or rig-meta); settle done p50 / p90 and arrive p90 ms; settles at the {SETTLE_CAP_MS // 1000} s cap; rig-meta taken / stopped / skipped, settleSec, settleCapped, waitSec):", "",
          "| pair | side | jumps | not quiet | alone | waited out | settle done p50 / p90 | arrive p90 | capped | taken / stopped / skipped | settleSec | settleCapped | waitSec | "
          "server touched first / second (design 4+) | cold p50 / warm p50 ms, first; second | asked() threw |",
@@ -1086,6 +1086,26 @@ def boot_why(pairs):
     return (f"a side's board at boot or its plan's misses (pair side: {'; '.join(bad)})") if bad else None
 
 
+def strata_counts(p):
+    """(design >= 5) a pair's matched date steps per stratum: (cand first, base first)"""
+    st = phl_steps(p)
+    return sum(1 for _x, f in st if f == "cand"), sum(1 for _x, f in st if f == "base")
+
+
+def strata_why(pairs):
+    """(design >= 5, round 8, review B1c) why the paired estimator's two strata are not both filled, or None: a pair whose matched
+    date steps hold PHL_MIN_STRATUM or more in one stratum (who went first) and NONE in the other. That is a pattern, not chance
+    (c-d5s: pane B never jumped and the pane shared the turn's bit, so every matched step was cand-first): date not graded"""
+    bad = []
+    for p in pairs:
+        if design_of_pair(p) < 5:
+            continue
+        c, b = strata_counts(p)
+        if min(c, b) == 0 and max(c, b) >= PHL_MIN_STRATUM:
+            bad.append(f"{p['n']} cand first {c} / base first {b}")
+    return (f"its matched date steps fill one stratum of who went first and not the other (a pane or parity pattern; pair: {'; '.join(bad)})") if bad else None
+
+
 def turns_why(pairs):
     """(design >= 2) why a side's date jumps were not taken in turns, or None: more than TURN_ALONE_MAX of them not quiet
     (design 3: another jump of the other side over them; design 2: alone) or with no turn stamped on the row"""
@@ -1126,7 +1146,7 @@ def gradable(good):
         # (design >= 2: n_of counts the QUIET date jumps, scored(); the turns' own failure is named first)
         short = [f"{p['n']} {s} {n_of(p[s], t)}" for p in good for s in SIDES if n_of(p[s], t) < MIN_EXTRA]
         bad = [f"{p['n']} {s}" for p in good for s in SIDES if t in DATED and (p.get("unreliable") or {}).get(s)]
-        out[t] = (turns_why(good) if t == "date" else None) or (plan_why(good) if t == "date" else None) or (boot_why(good) if t in ("date", "range") else None) or \
+        out[t] = (turns_why(good) if t == "date" else None) or (plan_why(good) if t == "date" else None) or (strata_why(good) if t == "date" else None) or (boot_why(good) if t in ("date", "range") else None) or \
                  (f"fewer than {MIN_EXTRA} scored{' quiet' if t == 'date' and any(design_of_pair(p) >= 2 for p in good) else ''} switches a side (pair side n: {', '.join(short)})" if short else None) or \
                  (f"its rows are unreliable on pair {', '.join(bad)} (run.json: a chart not seen back at the present after a date)" if bad else None)
     return out
@@ -1424,27 +1444,35 @@ def smoke_pairs(pairs):
 
 
 def run_smoke(pairs, device):
-    """THE SMOKE's reading: facts only (exit SMOKE_EXIT, verdict SMOKE, no `noise`, no ARM / NO-ARM)"""
+    """THE SMOKE's reading: facts only (exit SMOKE_EXIT, verdict SMOKE, no `noise`, no ARM / NO-ARM). Round 8 (review B3): every fact
+    is read over ALL the pairs, valid or not (a smoke's pair is usually too short to be valid), and a gate says "clear" only when
+    it was evaluated on at least one pair"""
     good = [p for p in pairs if p["ok"]]
     lines = [f"## SMOKE ({device} device): {len(pairs)} pair(s), {len(good)} valid. NOT GRADED: no ARM, no NO-ARM, no noise (a smoke only shows the rig boots and drives)", ""]
     for p in pairs:
         if not p["ok"]:
-            lines.append(f"- pair {p['n']} not valid: {'; '.join(p['why'])}")
-    mark_quiet(good)
-    for p in good:
+            lines.append(f"- pair {p['n']} not valid (its facts are read below all the same): {'; '.join(p['why'])}")
+    mark_quiet(pairs)
+    for p in pairs:
         if design_of_pair(p) >= 4:
             lines.append(pair_facts_line(p))
         if design_of_pair(p) >= 2:
             lines.append(f"- pair {p['n']} date jumps NOT quiet: base {not_quiet_share(p, 'base')}, cand {not_quiet_share(p, 'cand')}")
-    for p in good:
+    for p in pairs:
         n = {s: {t: n_of(p[s], t) for t in (*TRIGGERS, *EXTRA)} for s in SIDES}
-        lines.append(f"- pair {p['n']} scored switches: " + "; ".join(f"{s} " + ", ".join(f"{t} {v}" for t, v in n[s].items()) for s in SIDES))
+        lines.append(f"- pair {p['n']} scored switches: " + "; ".join(f"{s} " + ", ".join(f"{t} {v}" for t, v in n[s].items()) for s in SIDES)
+                     + f" (a valid side needs {MIN_PER_TRIGGER} of each of {', '.join(TRIGGERS)} and {MIN_ROWS} rows)")
+        c, b = strata_counts(p)
         st = phl_strata(p)
-        lines.append(f"- pair {p['n']} matched date steps {len(phl_steps(p))} (" + ("under the stratum minimum" if st is None else f"e_p {phl_pair(p):+.4f}, d_p {pos_pair(p):+.4f}") + ")")
-    bw = boot_why(good)
-    lines.append(f"- the boot and plan gate (R6-1): {bw or 'clear'}")
-    lines += turn_lines(good)
-    return SMOKE_EXIT, lines, {"verdict": "SMOKE", "why": "a diagnostic smoke: never graded, never noise", "smokePairs": smoke_pairs(pairs), "valid": len(good), "bootGate": bw}
+        lines.append(f"- pair {p['n']} matched date steps: cand first {c}, base first {b} (" + (f"a stratum under {PHL_MIN_STRATUM}: e_p and d_p not read" if st is None else f"e_p {phl_pair(p):+.4f}, d_p {pos_pair(p):+.4f}") + ")")
+    d5 = [p for p in pairs if design_of_pair(p) >= 5]
+    bw = boot_why(pairs) if d5 else None
+    sw = strata_why(pairs) if d5 else None
+    for lab, why in (("the boot and plan gate (R6-1)", bw), ("the strata gate (B1)", sw)):
+        lines.append(f"- {lab}: " + (why or f"clear (evaluated on {len(d5)} pair(s))") if d5 else f"- {lab}: NOT EVALUATED (no design-5 pair)")
+    lines += turn_lines(pairs)
+    return SMOKE_EXIT, lines, {"verdict": "SMOKE", "why": "a diagnostic smoke: never graded, never noise", "smokePairs": smoke_pairs(pairs), "valid": len(good),
+                               "bootGate": bw, "strataGate": sw, "gatesEvaluatedOn": len(d5)}
 
 
 def run_aa(pairs, device, minutes):

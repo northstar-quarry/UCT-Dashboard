@@ -876,6 +876,53 @@ export function planSelfCheck() {
   if (planHash(p) !== planHash([...p]) || planHash(p) === planHash(rangePlan(src.slice(1), 3))) fails.push('planHash')
   return fails
 }
+/** (round 8, review B2) THE BOOT CHECK's rows, PURE so it runs both in the page (sweep.mjs embeds its source) and in the self-check.
+ *  `rects` the list rows' boxes, `view` the list's scroll viewport already cut to the window ({left, top, right, bottom}),
+ *  `hitAt(i, x, y)` what the page has at a point: 'self' (row i or inside it), 'list' (the list's own subtree), null (nothing),
+ *  else a name. A row is clipped to the viewport first: one that shows less than 8 x 20 px of itself is NOT SHOWN (scrolled
+ *  off, under the widget's edge), never covered. A shown row is hit at the centre of its CLIPPED box; only something outside the
+ *  list there covers it (the list's own body or padding is not a cover, nor a point with nothing). Must stay self-contained. */
+export function bootRows(rects, view, hitAt) {
+  let rows = 0, covered = 0, hidden = 0
+  const by = {}
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i]
+    const l = Math.max(r.left, view.left), t = Math.max(r.top, view.top), rr = Math.min(r.left + r.width, view.right), b = Math.min(r.top + r.height, view.bottom)
+    if (rr - l < 20 || b - t < 8) { hidden++; continue }
+    rows++
+    const h = hitAt(i, l + Math.min(40, (rr - l) / 2), (t + b) / 2)
+    if (h === 'self' || h === 'list' || h == null) continue
+    covered++
+    by[h] = (by[h] || 0) + 1
+  }
+  return { rows, covered, coveredBy: by, hidden }
+}
+// node lib.mjs --self-check: the boot check's rows, calibrated on the c-d5s smoke (run 51925460954): 0 dialogs and 3 of 7 rows read
+// "covered" by the list's own body (pick mode), the widget's resize handle and nothing, while the plan clicked every ticker
+export function bootRowsSelfCheck() {
+  const fails = []
+  const view = { left: 0, top: 100, right: 300, bottom: 296 }   // the list's scroll viewport: 7 rows of 28 px
+  const rects = Array.from({ length: 10 }, (_, i) => ({ left: 0, top: 100 + 28 * i, width: 300, height: 28 }))
+  // the page as the smoke saw it: rows 0-6 in view answer themselves; below the viewport the list body (pick mode, its own
+  // subtree), then the widget's resize handle, then nothing (past the window)
+  const smoke = (i, x, y) => y < 296 ? 'self' : y < 324 ? 'list' : y < 352 ? 'div._rzHandle_x' : null
+  const got = bootRows(rects, view, smoke)
+  if (got.covered !== 0 || got.rows !== 7 || got.hidden !== 3) fails.push(`bootRows: the c-d5s board read ${got.covered} covered of ${got.rows} (hidden ${got.hidden}), wanted 0 of 7 ("clear")`)
+  // the old reading, for the record: the UNclipped centres of the rows below the viewport land on those three
+  const old = rects.slice(7).map((r) => smoke(0, 20, r.top + r.height / 2))
+  if (old.join() !== 'list,div._rzHandle_x,') fails.push(`bootRows: the smoke's fixture no longer reproduces its three "covers": ${old}`)
+  // the control: a real cover (a tour card over rows 2-3) is still covered
+  const tour = (i, x, y) => (y > 150 && y < 210 ? 'div.tourCard' : 'self')
+  const t = bootRows(rects, view, tour)
+  if (t.covered !== 2 || t.coveredBy['div.tourCard'] !== 2) fails.push(`bootRows: a tour over two rows read ${t.covered} covered ${JSON.stringify(t.coveredBy)}`)
+  // a shown row whose centre lands on the list's own body (pick mode's overlay, a gap in the row) is not covered by it
+  const own = bootRows(rects.slice(0, 7), view, (i, x, y) => (i === 2 ? 'list' : 'self'))
+  if (own.covered !== 0 || own.rows !== 7) fails.push(`bootRows: the list's own subtree read as a cover: ${JSON.stringify(own)}`)
+  // a row half under the viewport's edge is hit at its CLIPPED centre (inside the view)
+  const edge = bootRows([{ left: 0, top: 280, width: 300, height: 28 }], view, (i, x, y) => (y < 296 ? 'self' : 'div._rzHandle_x'))
+  if (edge.rows !== 1 || edge.covered !== 0) fails.push(`bootRows: a row cut by the viewport's edge read ${JSON.stringify(edge)}`)
+  return fails
+}
 /** the slot that takes the first date jump of step `step` of box round `round` */
 export const turnFirst = (round, step) => ((round + step) % 2) + 1
 const turnFile = (dir, what, key, slot) => join(dir, `turn-${what}-${key}-${slot}.json`)
@@ -1132,8 +1179,8 @@ if (process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('/switch-rig
   const { mkdtempSync } = await import('node:fs'), { tmpdir } = await import('node:os')
   const tmpDir = mkdtempSync(join(tmpdir(), 'rig-box-'))
   let fails
-  try { fails = [...halfDaySelfCheck(), ...await boxSelfCheck({ tmpDir }), ...await turnSelfCheck({ tmpDir }), ...planSelfCheck()] } finally { rmSync(tmpDir, { recursive: true, force: true }) }
+  try { fails = [...halfDaySelfCheck(), ...await boxSelfCheck({ tmpDir }), ...await turnSelfCheck({ tmpDir }), ...planSelfCheck(), ...bootRowsSelfCheck()] } finally { rmSync(tmpDir, { recursive: true, force: true }) }
   for (const f of fails) console.log('self-check FAILED:', f)
-  console.log(fails.length ? `${fails.length} failure(s)` : 'lib self-check: a half day drawn to 13:00 matches its post-market server, a stalled one is behind by 12, a full day closes at 16:00 both ways; the time box: its windows and refusals, two sides ready 7 minutes apart on one epoch, a gone or absent peer; the quiet date turn: first by turns, each jump after the other side settled, a truthful stamp, lost and back, gone / departed / stopped / skipped peers, steps per window; the range plan (design 5): one plan in the order of its source, one per (seed, pair), a block a round, keyed by (round, step)')
+  console.log(fails.length ? `${fails.length} failure(s)` : 'lib self-check: a half day drawn to 13:00 matches its post-market server, a stalled one is behind by 12, a full day closes at 16:00 both ways; the time box: its windows and refusals, two sides ready 7 minutes apart on one epoch, a gone or absent peer; the quiet date turn: first by turns, each jump after the other side settled, a truthful stamp, lost and back, gone / departed / stopped / skipped peers, steps per window; the range plan (design 5): one plan in the order of its source, one per (seed, pair), a block a round, keyed by (round, step); the boot check: the c-d5s board clear, a real cover caught, rows clipped to the viewport')
   process.exit(fails.length ? 1 : 0)
 }

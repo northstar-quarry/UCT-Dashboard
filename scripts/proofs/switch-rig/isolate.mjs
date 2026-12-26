@@ -136,6 +136,11 @@ export function familyOf(path) {
 // regression that grows with the size of a member's own prefs (a big layout, many drawings, templates, a long indicator list) is
 // INVISIBLE to core and to all. `--account-state account` keeps the account's own board: run it now and then as a lane that is
 // never graded. The /charts stages are not changed: the sweep lays its own board over the snapshot each stage.
+// ⚠️ WHAT STILL FOLLOWS THE SLOT (round 8, review R7 note): only the preferences are the snapshot's. The account's own server
+// objects are not: its board revision (isoFacts `accountVersion`: 195941 on bench account 1 against 2 on account 2 in c-d5s) and
+// its watchlists, alerts and the like stay the account's, and the rig's own list is created on and deleted from the account
+// (watchlists pass through). The account follows the slot, and the slots alternate by pair, so this cancels over an even k and
+// sits inside verdict.py's slot bound (any k); it is a reason to keep k even, not a measured zero.
 /** (design 5) the board revision both sides start from under the member snapshot */
 export const SNAPSHOT_VERSION = 1000
 export async function installNet({ c, run, base, dist = null, isolate = 'browser', snapshot = null, snapshotHash = null, say = () => {} }) {

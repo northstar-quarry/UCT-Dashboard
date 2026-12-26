@@ -356,7 +356,7 @@ def test_design_five_drives_one_sequence_from_the_range_plan():
     assert "return miss(seen ? 'covered' : 'not hittable')" in body, "a row on the page never hit-testable is COVERED (an overlay)"
     assert "if (got === PLAN_MISS) { i++; continue }" in body and "if (!got) break" in body, "a miss skips its step, never ends the stage"
     assert "const kk = RANGE_PLAN && turnStep != null ? planKey(roundNow, turnStep) : i" in body
-    for x in ("if (kk % 2) await tfSwitch(ctx, null)", "const at = kk % 2 ? B : A", "RANGES[kk % RANGES.length], RANGES[(kk + 3) % RANGES.length]",
+    for x in ("if (bit) await tfSwitch(ctx, null)", "const at = bit ? B : A", "const bit = (kk >> 1) % 2", "RANGES[kk % RANGES.length], RANGES[(kk + 3) % RANGES.length]",
               "keyedRnd(RANGE_PLAN ? `range-date-p${PAIR_N}` : 'range-date', kk)", "extra: { plan: planKey(roundNow, k), scrolled }", "plan: kk, scrolled"):
         assert x in body, x
     assert "rangePlan: meta.rangePlan ?? null" in src, "rig-meta records the plan"
@@ -591,8 +591,8 @@ def test_the_boot_check_records_overlays_without_a_screenshot_or_text():
     """(design 5, review R5-2) after the first board: open dialogs and covered list rows, named by tag / test id / class only"""
     src = (RIG / "sweep.mjs").read_text(encoding="utf-8")
     i = src.index("THE BOOT CHECK")
-    blk = src[i:i + 2200]
-    for x in ("[role=\"dialog\"],[role=\"alertdialog\"],[aria-modal=\"true\"],dialog[open]", "document.elementFromPoint", "coveredBy:by"):
+    blk = src[i:i + 3200]
+    for x in ("[role=\"dialog\"],[role=\"alertdialog\"],[aria-modal=\"true\"],dialog[open]", "document.elementFromPoint", "(${bootRows})("):
         assert x in blk, x
     assert "innerText" not in blk and "textContent" not in blk, "never a page's text"
     assert "captureScreenshot" not in src, "the rig still takes no screenshot (sweep.mjs header)"
@@ -751,4 +751,65 @@ def test_a_smokes_stamp_reads_no_verdict_even_one_left_in_the_folder(tmp_path, m
         PA.cmd_stamp(str(d), 0)
         v = json.loads((d / "verdict.json").read_text(encoding="utf-8"))
         assert v["verdict"] == want and v["smoke"] is smoke, v
+        assert (v["exit"] == PA.SMOKE_EXIT == V.SMOKE_EXIT == 5) if smoke else v["exit"] == 0, "a smoke's stamped exit is never ARM's 0"
         assert ("SMOKE" in (d / "summary.md").read_text(encoding="utf-8")) is smoke
+
+
+def test_the_pane_and_who_goes_first_are_two_bits_and_the_date_is_jumped_where_its_box_is():
+    """(round 8, review B1) on `kk % 2` every odd step was pane B AND base-first (lib turnFirst = (round + step) % 2), and pane B
+    (the narrow 60m pane, its Time Navigator folded away) never had a date box: c-d5s matched 10 cand-first steps and 0 base-first"""
+    src = (RIG / "sweep.mjs").read_text(encoding="utf-8")
+    assert "const bit = (kk >> 1) % 2" in src and "if (bit) await tfSwitch(ctx, null)" in src and "const at = bit ? B : A" in src
+    assert "if (kk % 2) await tfSwitch" not in src and "const at = kk % 2 ? B : A" not in src
+    assert "if (await dateJump(ctx, A, ymd)) await toPresent(ctx)" in src, "the date on pane A, the pane whose date box is there"
+    # the two bits are independent over a block: each (pane, first) cell is filled
+    first = lambda rnd, step: (rnd + step) % 2   # noqa: E731  (lib.mjs turnFirst - 1)
+    cells = {(((r - 1) * 60 + st) >> 1) % 2 == 1 for r in (1,) for st in range(60)}
+    both = {((((1 - 1) * 60 + st) >> 1) % 2, first(1, st)) for st in range(60)}
+    assert cells == {True, False} and both == {(0, 0), (0, 1), (1, 0), (1, 1)}
+
+
+def test_the_strata_gate_refuses_a_pair_with_one_stratum_empty():
+    """(round 8, review B1c) a pattern that fills one stratum of who went first and not the other: date not graded"""
+    full = _p5(1)
+    assert V.strata_counts(full) == (6, 6) and V.strata_why([full]) is None, "the control: both strata filled"
+    one = _p5(2)
+    for s_ in V.SIDES:
+        one[s_] = [r for r in one[s_] if r["plan"] % 2 == 0]   # (the c-d5s pattern: only every other step jumped)
+    c, b = V.strata_counts(one)
+    assert min(c, b) == 0 and max(c, b) == 6 and "one stratum" in V.strata_why([one])
+    src = (RIG / "verdict.py").read_text(encoding="utf-8")
+    assert '(strata_why(good) if t == "date" else None)' in src
+
+
+def test_the_smoke_reads_its_facts_over_every_pair_and_never_a_vacuous_clear():
+    """(round 8, review B3) a smoke's pair is usually not valid: its facts are read all the same; "clear" only once evaluated"""
+    p = _p5(1)
+    p["ok"], p["why"] = False, ["base: 125 rows, too few scored switches"]
+    p["meta"]["smoke"] = True
+    for s_ in V.SIDES:
+        p["meta"].setdefault("sides", {}).setdefault(s_, {})["meta"] = {"bootCheck": {"dialogs": 0, "rows": 7, "covered": 3}, "rangePlan": {"hash": "h", "miss": 0, "missWhy": {}}}
+    _c, L, o = V.run_smoke([p], "normal")
+    assert o["gatesEvaluatedOn"] == 1 and o["bootGate"] and "3 of 7 list rows covered" in o["bootGate"], "an invalid pair is still read"
+    assert any("matched date steps: cand first 6, base first 6" in x for x in L)
+    q = {**_p5(2), "ok": False, "why": ["x"]}
+    q["meta"] = {**q["meta"], "design": 3, "smoke": True}
+    _c, L, o = V.run_smoke([q], "normal")
+    assert o["gatesEvaluatedOn"] == 0 and any("NOT EVALUATED" in x for x in L) and not any(": clear" in x for x in L)
+
+
+def test_the_boot_check_clips_rows_to_the_list_viewport_and_the_list_is_no_cover():
+    """(round 8, review B2) lib.mjs bootRows, embedded in the page: the c-d5s board reads clear (its self-check), a tour still covers"""
+    src = (RIG / "sweep.mjs").read_text(encoding="utf-8")
+    i = src.index("THE BOOT CHECK")
+    blk = src[i:i + 3200]
+    assert "(${bootRows})(" in blk and "els[i].contains(h)?'self':w.contains(h)?'list':name(h)" in blk
+    assert "innerText" not in blk and "textContent" not in blk
+    lib = (RIG / "lib.mjs").read_text(encoding="utf-8")
+    assert "...planSelfCheck(), ...bootRowsSelfCheck()]" in lib
+    assert "if (h === 'self' || h === 'list' || h == null) continue" in lib
+
+
+def test_the_rig_doc_says_what_still_follows_the_slot():
+    iso = (RIG / "isolate.mjs").read_text(encoding="utf-8")
+    assert "WHAT STILL FOLLOWS THE SLOT" in iso and "accountVersion" in iso and "watchlists" in iso
