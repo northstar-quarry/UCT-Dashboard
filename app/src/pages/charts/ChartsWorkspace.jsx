@@ -1397,14 +1397,21 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // (review-6522 R3-3) this board seeds its layout, origin and linked symbols ONCE and holds its own copy: it says so to
   // the preferences hook, so a refresh that does not re-seed it (UCT Agent's digest, the journal layout editor while
   // this board is kept alive) leaves their base as this screen was built from it (usePreferences `_seedHolders`)
+  // Every RE-seed from a re-read says so too, with exactly the values it drew (review-6531 F1): only those keys take the
+  // re-read's answer as their base; a key the re-seed did not draw (the refused apply's linked symbols) keeps its own.
   const seedHolderRef = useRef(null)
   if (seedHolderRef.current === null) seedHolderRef.current = { seeded: {} }
-  const seedBoard = (values) => { const h = seedHolderRef.current; Object.assign(h.seeded, values); noteBoardSeeded(h, values) }
-  // held while mounted (a StrictMode re-mount holds the same seeds again: the seed effects below are one-shot)
+  const seedBoard = useCallback((values) => { const h = seedHolderRef.current; Object.assign(h.seeded, values); noteBoardSeeded(h, values) }, [])
+  // Held while this board holds its copy. A StrictMode/HMR re-mount, or the <Activity> route keep's reveal, connects
+  // this effect again: it holds the same seeds again (the seed effects below are one-shot). (review-6531 F2) An
+  // <Activity> HIDE runs the cleanup too, but the hidden board keeps its state, so it keeps the hold: `routeHiddenRef`
+  // already says hidden in that commit (the host writes it during its render). Only a real unmount releases. (A board
+  // unmounted WHILE hidden keeps a stale hold: its keys keep their base until the next board seeds — a 409 and a merge
+  // at worst, never a loss.)
   useEffect(() => {
     const h = seedHolderRef.current
     if (Object.keys(h.seeded).length) noteBoardSeeded(h, h.seeded)
-    return () => releaseBoardSeeds(h)
+    return () => { if (!routeHiddenRef.current) releaseBoardSeeds(h) }
   }, [])
   useEffect(() => {
     if (loadedFromPrefsRef.current) return
@@ -3093,12 +3100,14 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // A later switch already replaced this board: its own write decides what stays.
     if (!latest) return r.status === 'conflict' ? 'conflict' : 'failed'
     if (r.status === 'conflict') {
-      const fresh = await refreshPreferences({ reseed: true })   // the board re-seeds from it (below)
+      const fresh = await refreshPreferences()
       const current = fresh ? parseLayout(fresh.charts_workspace_layout) : null
       putColsBack()
       // the board is re-seeded from the preferences just read: their pointer is its origin (or the one before)
       boardOriginRef.current = current ? (parsePref(fresh?.charts_active_template, null)?.id ?? null) : beforeOrigin
       switchLayout(current || beforeLayout, back)
+      // (review-6531 F1) what was redrawn from the answer: the layout and its pointer, never the linked symbols
+      if (current) seedBoard({ charts_workspace_layout: fresh.charts_workspace_layout, charts_active_template: fresh.charts_active_template })
       workspaceNoticeRef.current?.('Your board changed in another tab or window before this could be applied, so nothing was changed. Try again.')
       return 'conflict'
     }
@@ -3116,7 +3125,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     restoreDroppedGroupsSave(droppedGroupsSave)
     workspaceNoticeRef.current?.('That did not go through, and your board was not changed. Try again in a moment.')
     return 'failed'
-  }, [setPref, switchLayout, flushDeferredCommit, scheduleSave, dropPendingGroupsSave, restoreDroppedGroupsSave])
+  }, [setPref, switchLayout, flushDeferredCommit, scheduleSave, dropPendingGroupsSave, restoreDroppedGroupsSave, seedBoard])
 
   // Apply a saved/prebuilt layout: restore the arrangement (+ its color-group
   // tickers) and persist so it sticks across refreshes. Runs through parseLayout
@@ -3867,7 +3876,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     userRemovedRef.current = false
     suppressAutoSave()
     const v = res?.restored_from
-    const fresh = await refreshPreferences({ reseed: true })   // the board re-seeds from it (below)
+    const fresh = await refreshPreferences()   // the board re-seeds from it (below), and says which keys it drew
     if (!fresh) {
       showWorkspaceNotice(`Version ${v} was restored, but the board could not be reloaded. Reload the page to see it.`)
       return
@@ -3877,11 +3886,13 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       boardOriginRef.current = parsePref(fresh.charts_active_template, null)?.id ?? null
       switchLayout(restoredLayout)
       loadedFromPrefsRef.current = true
+      seedBoard({ charts_workspace_layout: fresh.charts_workspace_layout, charts_active_template: fresh.charts_active_template })
     }
     const g = parsePref(fresh.charts_workspace_groups, null)
     if (g && typeof g === 'object') {
       setGroupSymsState({ A: null, B: null, C: null, D: null, ...g })
       groupsLoadedFromPrefsRef.current = true
+      seedBoard({ charts_workspace_groups: fresh.charts_workspace_groups })
     }
     // TERM-021: a version that carries a Watchlist column layout puts it back where the
     // widget reads it. A version without one leaves localStorage as it is — never a removal.
@@ -3899,7 +3910,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     } else {
       showWorkspaceNotice(`Restored version ${v}. Your board now matches it.`)
     }
-  }, [showWorkspaceNotice, suppressAutoSave, setGroupSymsState, switchLayout, dropPendingGroupsSave])
+  }, [showWorkspaceNotice, suppressAutoSave, setGroupSymsState, switchLayout, dropPendingGroupsSave, seedBoard])
   // ⛔ (review-6504 #10, review-6508) THE BOARD WAS REPLACED IN ANOTHER WINDOW OR DEVICE (a template applied, a layout
   // opened there) while a save of this window's board was pending. That save was refused and NOT merged onto the new
   // board (usePreferences `adoptReplacedBoard`, lib/boardRebase.js). Three phases, from usePreferences:
@@ -3944,11 +3955,13 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       boardOriginRef.current = parsePref(fresh.charts_active_template, null)?.id ?? null
       switchLayout(current)
       loadedFromPrefsRef.current = true
+      seedBoard({ charts_workspace_layout: fresh.charts_workspace_layout, charts_active_template: fresh.charts_active_template })
     }
     const g = parsePref(fresh.charts_workspace_groups, null)
     if (g && typeof g === 'object') {
       setGroupSymsState({ A: null, B: null, C: null, D: null, ...g })
       groupsLoadedFromPrefsRef.current = true
+      seedBoard({ charts_workspace_groups: fresh.charts_workspace_groups })
     }
     // (review-6508 #5) the board's Watchlist columns come with it, as a restore puts them back: left as they were, the next
     // autosave's column fold would write this window's OLD columns over the other window's
@@ -3958,7 +3971,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     }
     adoptRef.current = { ...adoptRef.current, loaded: true }
     adoptNotice()
-  }, [showWorkspaceNotice, adoptNotice, suppressAutoSave, setGroupSymsState, switchLayout, dropPendingGroupsSave, settleTfPresses])
+  }, [showWorkspaceNotice, adoptNotice, suppressAutoSave, setGroupSymsState, switchLayout, dropPendingGroupsSave, settleTfPresses, seedBoard])
   useEffect(() => onWorkspaceAdopt(adoptServerBoard), [adoptServerBoard])
   const historyAvailableForNotice = useVersionHistoryAvailable(storedLayoutUnreadable && !isMobile)
   // (Flyout grace-timer machinery removed: Multi Chart is now its own header

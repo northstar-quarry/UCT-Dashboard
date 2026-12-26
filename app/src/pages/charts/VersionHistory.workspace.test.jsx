@@ -49,6 +49,7 @@ vi.mock('../../hooks/useChartLayouts', () => ({
 import ChartsWorkspace, { isUnreadableStoredLayout } from './ChartsWorkspace'
 import { UCT_DEFAULT_OFFERED } from './layoutDockPins'
 import { WORKSPACE_DOC_URL } from './VersionHistory'
+import { setBoardSeedHandlers } from '../../lib/workspaceConflict'
 
 const CORRUPT = '{"widgets":[{"id":"c1","type":"chart"'   // a truncated write
 const CHART_BOARD = JSON.stringify({ widgets: [{ id: 'c1', type: 'chart', color: 'A', x: 0, y: 0, w: 24, h: 20, opts: {} }], cols: 24, version: 1 })
@@ -192,8 +193,11 @@ describe('restore through the workspace', () => {
     global.fetch = armedFetch()
     mockPrefs = { charts_workspace_layout: CHART_BOARD }
     refreshPreferences.mockResolvedValue({ theme: 'oled', charts_workspace_layout: SCANNER_BOARD })
+    const seeded = []
+    setBoardSeedHandlers({ seeded: (h, v) => seeded.push(v), released: () => {} })
     renderWS()
     expect(screen.getByTestId('body-chart')).toBeInTheDocument()
+    seeded.length = 0
 
     openLayoutsMenu()
     fireEvent.click(await screen.findByRole('button', { name: /version history/i }))
@@ -205,8 +209,11 @@ describe('restore through the workspace', () => {
 
     // The restore route wrote user_preferences; the client RE-READ them...
     expect(refreshPreferences).toHaveBeenCalledTimes(1)
-    // ...as a re-read the board re-seeds from: its held keys take the restored base (review-6522 R3-3)
-    expect(refreshPreferences).toHaveBeenCalledWith({ reseed: true })
+    // ...and the board says what it re-seeded from it: the restored layout (and its pointer), so those keys take the
+    // restored base; the answer carries no groups, so the groups are not named (review-6522 R3-3, review-6531 F1)
+    setBoardSeedHandlers(null)
+    const drawn = Object.assign({}, ...seeded)
+    expect(drawn).toEqual({ charts_workspace_layout: SCANNER_BOARD, charts_active_template: undefined })
     // ...and the board is the restored one.
     expect(screen.getByTestId('body-scanner')).toBeInTheDocument()
     expect(screen.queryByTestId('body-chart')).toBeNull()

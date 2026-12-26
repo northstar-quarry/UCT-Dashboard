@@ -2,6 +2,7 @@
 // Same mock shape as VersionHistory.workspace.test.jsx (heavy children stubbed, prefs hook controlled); the event
 // module (lib/workspaceConflict) is real.
 import { render, screen, act } from '@testing-library/react'
+import { Activity, StrictMode, useRef } from 'react'
 import { vi, describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
@@ -85,6 +86,81 @@ describe('the board holds the keys it seeded once', () => {
       expect(released).toEqual([])
       unmount()
       expect(released).toEqual([holder])
+    } finally { setBoardSeedHandlers(null) }
+  })
+
+  // a log of what the hook is told, in order: ['seed', holder, values] | ['release', holder]
+  function seedLog() {
+    const log = []
+    setBoardSeedHandlers({ seeded: (h, v) => log.push(['seed', h, v]), released: (h) => log.push(['release', h]) })
+    return log
+  }
+  const heldAfter = (log, h) => {
+    let held = false
+    for (const [what, who] of log) if (who === h) held = what === 'seed'
+    return held
+  }
+
+  test('(review-6531 F3) under StrictMode (mount, unmount, mount): the board holds its seeds again after the re-mount', () => {
+    const log = seedLog()
+    try {
+      mockPrefs = { charts_workspace_layout: CHART_BOARD }
+      const { unmount } = render(<StrictMode><MemoryRouter><ChartsWorkspace /></MemoryRouter></StrictMode>)
+      expect(screen.getByTestId('body-chart')).toBeInTheDocument()
+      const holder = log.find(([w]) => w === 'seed')[1]
+      expect(log.some(([w, h]) => w === 'release' && h === holder)).toBe(true)     // StrictMode's simulated unmount ran
+      expect(heldAfter(log, holder)).toBe(true)                                       // ...and the re-mount held again
+      const last = [...log].reverse().find(([w, h]) => w === 'seed' && h === holder)
+      expect(last[2].charts_workspace_layout).toBe(CHART_BOARD)
+      unmount()
+      expect(heldAfter(log, holder)).toBe(false)
+    } finally { setBoardSeedHandlers(null) }
+  })
+
+  test('(review-6531 F2) the <Activity> route keep: hiding the board keeps the hold; only the real unmount releases it', () => {
+    const log = seedLog()
+    try {
+      mockPrefs = { charts_workspace_layout: CHART_BOARD }
+      // the host as ChartsDeskHost is: it tells the workspace 'hidden' in ITS render, before the commit whose <Activity>
+      // hide tears the workspace's effects down
+      function Host({ hidden }) {
+        const disposeRef = useRef(null)
+        const last = useRef(false)
+        if (hidden !== last.current) { last.current = hidden; disposeRef.current?.setRouteHidden?.(hidden) }
+        return <Activity mode={hidden ? 'hidden' : 'visible'}><ChartsWorkspace routeHidden={hidden} disposeRef={disposeRef} /></Activity>
+      }
+      const ui = (hidden) => <MemoryRouter><Host hidden={hidden} /></MemoryRouter>
+      const { rerender, unmount } = render(ui(false))
+      const holder = log.find(([w]) => w === 'seed')[1]
+      expect(heldAfter(log, holder)).toBe(true)
+      act(() => { rerender(ui(true)) })                                                // hidden: every effect torn down
+      expect(log.some(([w, h]) => w === 'release' && h === holder)).toBe(false)
+      expect(heldAfter(log, holder)).toBe(true)
+      act(() => { rerender(ui(false)) })                                               // revealed
+      expect(heldAfter(log, holder)).toBe(true)
+      unmount()
+      expect(heldAfter(log, holder)).toBe(false)
+    } finally { setBoardSeedHandlers(null) }
+  })
+
+  test('(review-6531 F1) an adopt re-seed says exactly what it drew: the layout and pointer, and the groups when the answer has them', async () => {
+    const log = seedLog()
+    try {
+      mockPrefs = { charts_workspace_layout: CHART_BOARD }
+      renderWS()
+      const PTR = JSON.stringify({ id: 9, name: 'Theirs', scope: 'user' })
+      act(() => { emitWorkspaceAdopt({ key: 'charts_workspace_layout', phase: 'pending' }) })
+      log.length = 0
+      act(() => { emitWorkspaceAdopt({ key: 'charts_workspace_layout', phase: 'loaded', fresh: { charts_workspace_layout: SCANNER_BOARD, charts_active_template: PTR } }) })
+      const drawn = Object.assign({}, ...log.filter(([w]) => w === 'seed').map(([, , v]) => v))
+      expect(drawn).toEqual({ charts_workspace_layout: SCANNER_BOARD, charts_active_template: PTR })   // no groups in the answer: none named
+      log.length = 0
+      const G = JSON.stringify({ A: 'NVDA' })
+      act(() => { emitWorkspaceAdopt({ key: 'charts_workspace_layout', phase: 'pending' }) })
+      act(() => { emitWorkspaceAdopt({ key: 'charts_workspace_layout', phase: 'loaded', fresh: { charts_workspace_layout: CHART_BOARD, charts_workspace_groups: G } }) })
+      const drawn2 = Object.assign({}, ...log.filter(([w]) => w === 'seed').map(([, , v]) => v))
+      expect(drawn2.charts_workspace_groups).toBe(G)
+      expect(drawn2.charts_workspace_layout).toBe(CHART_BOARD)
     } finally { setBoardSeedHandlers(null) }
   })
 })

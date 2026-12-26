@@ -5,9 +5,10 @@
 // server's copy, also when the caller did not re-seed the board from it (UCT Agent's digest, the journal layout editor
 // and adopt sheet while the board is kept alive, the re-read after this window's own apply). The board on screen then
 // read as having DELETED whatever another window had added, and its next ordinary save (or a failed save's resend,
-// through the rebase) dropped it. Now only a refresh whose caller re-seeds the board (`{ reseed: true }`, or one that
-// lifts an adopt hold) moves the held keys' base; any other leaves it, so the next save names the old revision, answers
-// 409 if another window wrote meanwhile, and goes through the one reconciler (`rebaseRefused`).
+// through the rebase) dropped it. Now a refresh leaves the held keys' base, and only the keys the board then RE-SEEDS
+// from the answer (it says `noteBoardSeeded` with what it drew: review-6531 F1) take it; any other keeps it, so the next
+// save names the old revision, answers 409 if another window wrote meanwhile, and goes through the one reconciler
+// (`rebaseRefused`).
 //
 // The "board" here is a holder seeded through lib/workspaceConflict (what ChartsWorkspace calls), so the rails also
 // prove the hook registered its handlers there.
@@ -39,6 +40,7 @@ let supersedes
 let answers
 let changedAt
 let holder
+let reads          // queued answers for the next GETs (a function); empty => the server's own
 
 const ok = (version) => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({ ok: true, version }) })
 const status = (s, body = {}) => ({ ok: s >= 200 && s < 300, status: s, headers: { get: () => null }, json: async () => body })
@@ -69,6 +71,8 @@ function install() {
       const next = answers.shift()
       return next ? next(body) : serverAnswer(body)
     }
+    const nextRead = reads.shift()
+    if (nextRead) return nextRead()
     const v = readVersion
     const snapshot = { ...server }
     return { ok: true, status: 200, headers: { get: (n) => (n.toLowerCase() === 'x-workspace-doc' ? `document; v=${v}` : null) },
@@ -103,7 +107,7 @@ beforeEach(async () => {
   __setAdoptTimingForTests({ base: 5, cap: 20, spacing: 0 })
   __setResendTimingForTests({ base: BASE, cap: CAP, window: WINDOW, resume: 0 })
   await mutateGlobal(PREFS_URL, undefined, { revalidate: false })
-  posts = []; supersedes = []; answers = []; changedAt = {}
+  posts = []; supersedes = []; answers = []; changedAt = {}; reads = []
   server = { [LAYOUT]: board(['w-chart', 'w-watchlist']), [POINTER]: ptr(1), [GROUPS]: JSON.stringify({ A: 'AAPL', B: 'MSFT' }), theme: 'oled' }
   readVersion = 7
   holder = {}
@@ -215,6 +219,47 @@ describe('a refresh that does not redraw the board (digest, journal layout edito
     expect(ids(server[LAYOUT])).toBe('w-chart:D,w-watchlist:D')
   })
 
+  it('(review-6531 F2) the <Activity> route keep hides the board WITHOUT releasing it: a refresh while hidden, then reveal + edit keeps w-other', async () => {
+    const { result } = await mount()
+    const seeded = { [LAYOUT]: server[LAYOUT], [POINTER]: server[POINTER], [GROUPS]: server[GROUPS] }
+    noteBoardSeeded(holder, seeded)
+    // hidden: the hold effect's cleanup runs but keeps the hold (ChartsWorkspace `routeHiddenRef`; its own rail is in
+    // ChartsWorkspace.adoptBoard.test.jsx). A digest / journal editor refresh while hidden:
+    otherWindowAdds('w-other')
+    await act(async () => { await refreshPreferences() })
+    noteBoardSeeded(holder, seeded)                              // revealed: the hold effect holds the same seeds again
+    await act(async () => { await result.current.setPref(LAYOUT, board(['w-chart', 'w-watchlist'], 'E')) })   // never redrew
+    expect(ids(server[LAYOUT])).toBe('w-chart:E,w-watchlist:E,w-other:D')
+  })
+
+  it('(review-6531 F4) a 200 with no object body moves nothing, not the revision either: the next edit still merges', async () => {
+    const { result } = await mount()
+    seedBoard()
+    otherWindowAdds('w-other')                                   // version 8
+    const v = readVersion
+    reads.push(() => ({ ok: true, status: 200, headers: { get: (n) => (n.toLowerCase() === 'x-workspace-doc' ? `document; v=${v}` : null) },
+      json: async () => null }))
+    let got
+    await act(async () => { got = await refreshPreferences() })
+    expect(got).toBeNull()
+    await act(async () => { await result.current.setPref(LAYOUT, board(['w-chart', 'w-watchlist'], 'E')) })
+    expect(posts[0].body.base_version).toBe(7)                   // the revision the board was built from
+    expect(ids(server[LAYOUT])).toBe('w-chart:E,w-watchlist:E,w-other:D')
+  })
+
+  it('(review-6531 F4) a 200 with no object body, no board mounted: a cache-driven key keeps its revision too', async () => {
+    const K = 'chart_settings'
+    server = { ...server, [K]: '{"v":0}' }
+    const { result } = await mount()
+    serverSets({ [K]: '{"v":5}' }, readVersion + 1)
+    const v = readVersion
+    reads.push(() => ({ ok: true, status: 200, headers: { get: (n) => (n.toLowerCase() === 'x-workspace-doc' ? `document; v=${v}` : null) },
+      json: async () => 'not an object' }))
+    await act(async () => { await refreshPreferences() })
+    await act(async () => { await result.current.setPref(K, '{"v":6}') })
+    expect(posts[0].body.base_version).toBe(7)                   // never paired with a version this window did not read
+  })
+
   it('CONTROL: a remount built from anything else (the cache moved on since) keeps the old base; the 409 merge decides', async () => {
     const { result } = await mount()
     seedBoard()
@@ -230,12 +275,16 @@ describe('a refresh that does not redraw the board (digest, journal layout edito
   })
 })
 
-describe('a refresh the board re-seeds from: unchanged', () => {
-  it('version restore / refused apply ({ reseed: true }): the board shows the answer, so the answer is the base', async () => {
+describe('a refresh the board re-seeds from: only the keys it re-seeds move', () => {
+  /** What ChartsWorkspace does after a restore / refused apply / adopt re-read: says which values it redrew. */
+  const reseed = (keys) => noteBoardSeeded(holder, Object.fromEntries(keys.map((k) => [k, server[k]])))
+
+  it('version restore / refused apply (layout re-seeded): the board shows the answer, so the answer is the base', async () => {
     const { result } = await mount()
     seedBoard()
     otherWindowAdds('w-other')
-    await act(async () => { await refreshPreferences({ reseed: true }) })
+    await act(async () => { await refreshPreferences() })
+    reseed([LAYOUT, POINTER])
     // the board now shows w-other; the member removes it: that IS a deletion, sent at the refreshed revision
     await act(async () => { await result.current.setPref(LAYOUT, board(['w-chart', 'w-watchlist'])) })
     expect(posts).toHaveLength(1)
@@ -252,7 +301,7 @@ describe('a refresh the board re-seeds from: unchanged', () => {
       answers.push(http500)
       await act(async () => { await result.current.setPref(LAYOUT, board(['w-chart', 'w-watchlist'], 'W')) })
       serverSets({ [LAYOUT]: board(['r1']) }, readVersion + 2)                          // /restore wrote the restored board
-      await act(async () => { await refreshPreferences({ reseed: true }) })
+      await act(async () => { await refreshPreferences(); reseed([LAYOUT, POINTER]) })  // handleVersionRestored re-seeds
       await sleep(120)
       expect(posts).toHaveLength(1)                                                       // only the first, failed attempt
       expect(ids(server[LAYOUT])).toBe('r1:D')
@@ -264,7 +313,11 @@ describe('a refresh the board re-seeds from: unchanged', () => {
     const { result } = await mount()
     seedBoard()
     const phases = []
-    const off = onWorkspaceAdopt((e) => phases.push(e.phase))
+    // the board's 'loaded' handler re-seeds the layout and its pointer from the adopted answer
+    const off = onWorkspaceAdopt((e) => {
+      phases.push(e.phase)
+      if (e.phase === 'loaded') noteBoardSeeded(holder, { [LAYOUT]: e.fresh[LAYOUT], [POINTER]: e.fresh[POINTER] })
+    })
     try {
       // the other window REPLACED the board (another layout opened): this window's save is adopted, not merged
       serverSets({ [LAYOUT]: board(['t1', 't2']), [POINTER]: ptr(2) }, readVersion + 1)
@@ -277,5 +330,26 @@ describe('a refresh the board re-seeds from: unchanged', () => {
       expect(posts.length - n).toBe(1)
       expect(ids(server[LAYOUT])).toBe('t1:D')
     } finally { off() }
+  })
+
+  it('(review-6531 F1, probe P1) the refused apply re-seeds the layout and pointer, NOT the linked symbols: the other device\'s symbol survives', async () => {
+    const { result } = await mount()
+    seedBoard()
+    serverSets({ [GROUPS]: JSON.stringify({ A: 'AAPL', B: 'NVDA' }) }, readVersion + 1)   // the desktop app moved B
+    await act(async () => { await refreshPreferences(); reseed([LAYOUT, POINTER]) })      // ChartsWorkspace r.status === 'conflict'
+    // groupSymsStore still {A:AAPL,B:MSFT}; the member picks C (writeGroups writes the whole store)
+    await act(async () => { await result.current.setPref(GROUPS, JSON.stringify({ A: 'AAPL', B: 'MSFT', C: 'TSLA' })) })
+    expect(JSON.parse(server[GROUPS])).toEqual({ A: 'AAPL', B: 'NVDA', C: 'TSLA' })
+  })
+
+  it('(review-6531 F1) a restore that DOES re-seed the linked symbols: they take the answer (a change there is a change)', async () => {
+    const { result } = await mount()
+    seedBoard()
+    serverSets({ [GROUPS]: JSON.stringify({ A: 'AAPL', B: 'NVDA' }) }, readVersion + 1)
+    await act(async () => { await refreshPreferences(); reseed([LAYOUT, POINTER, GROUPS]) })   // the board shows B=NVDA now
+    await act(async () => { await result.current.setPref(GROUPS, JSON.stringify({ A: 'AAPL', B: 'AMD' })) })
+    expect(posts).toHaveLength(1)
+    expect(posts[0].body.base_version).toBe(8)
+    expect(JSON.parse(server[GROUPS])).toEqual({ A: 'AAPL', B: 'AMD' })
   })
 })

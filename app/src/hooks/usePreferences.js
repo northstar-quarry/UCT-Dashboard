@@ -363,7 +363,7 @@ const _writeChains = new Map()
 // revision then would let the board, built from the OLD values, be saved over newer ones. Only
 // `refreshPreferences()` — an explicit "take the server's state", after which its callers
 // re-seed the board — adopts the newer revision. ⛔ Not every caller re-seeds (review-6522 R3-3, "Q5"): for the
-// board's one-shot keys only a refresh that says `{ reseed: true }` does (`_seedHolders` below).
+// board's one-shot keys only the keys the board then re-seeds from the answer move (`_seedHolders` below).
 let _revBaseline = null            // the document version this tab loaded at; null = store dark
 const _keyRev = new Map()          // key -> version of this tab's last confirmed write of it
 const _conflicted = new Set()      // keys refused as stale: no further writes until a reload
@@ -387,17 +387,22 @@ const _serverVals = new Map()      // key -> serialized value the server holds a
 // A key's base (`_baseVals`, with its `_serverVals` copy and its revision) is ONE thing: the value, and the version,
 // that what this window SHOWS for the key was built from. For a key the screen reads from the cache, that is every
 // read that lands. The Charts board is different: it seeds its layout, its origin pointer and its linked symbols ONCE
-// (`noteBoardSeeded`) and holds its own copy. So a refresh moves those keys' base only when its caller re-seeds the
-// board from the answer (`refreshPreferences({ reseed: true })`: a version restore, a refused apply; an adopt's
-// re-read, which re-seeds through 'loaded'). Any other refresh — UCT Agent's digest, the journal layout editor and
-// adopt sheet, the re-read after this window's own apply — leaves the held keys' base, server copy and revision exactly
-// as they were. The board's next save then names the OLD revision, a change made elsewhere meanwhile answers 409, and
+// (`noteBoardSeeded`) and holds its own copy. So a refresh NEVER moves a held key's base by itself: it keeps the key's
+// base, server copy and revision exactly as they were and remembers its answer (`_deferredBase`). The base moves to
+// that answer only for the keys the board then RE-SEEDS from it — re-seeding is seeding: the board says
+// `noteBoardSeeded` with the values it drew, and a value equal to the remembered answer takes it, with its revision.
+// (review-6531 F1) so the keys are named by what the board actually redrew, not by the caller's intent: the refused
+// apply redraws the layout and its pointer but not the linked symbols, so the symbols keep their base; a restore or an
+// adopt whose answer has no readable board or groups moves nothing it did not draw. Any refresh nobody re-seeds from —
+// UCT Agent's digest, the journal layout editor and adopt sheet, the re-read after this window's own apply — moves
+// none of them. The board's next save then names the OLD revision, a change made elsewhere meanwhile answers 409, and
 // the one reconciler there is (`rebaseRefused`: the three-way merge, or the adopt of a replaced board) keeps it.
 // Before this, such a refresh moved the base under a board that never redrew, and the next ordinary save (or a
 // resend's rebase) read the other window's widgets as deleted here and dropped them.
 const _seedHolders = new Map()     // holder (one mounted board) -> Set of keys it seeded once and holds its own copy of
 // key -> { ser, rev }: the answer of a refresh that left a held key's base behind. It becomes the base only when a board
-// seeds from exactly that value (`noteBoardSeeded`: a remount); anything else that moves the base forgets it.
+// seeds from exactly that value (`noteBoardSeeded`: a re-seed from the answer, or a remount); anything else that moves
+// the base forgets it.
 const _deferredBase = new Map()
 const seedHeld = (key) => { for (const keys of _seedHolders.values()) if (keys.has(key)) return true; return false }
 const REBASE_TRIES = 3
@@ -960,10 +965,10 @@ export function noteBoardCommitted(patch, version) {
 }
 setBoardCommittedHandler(noteBoardCommitted)
 
-/** (review-6522 R3-3) The Charts board seeded `values` (key -> the preference value it built its screen from) ONCE and
- *  holds its own copy of them from now on (`_seedHolders`): a refresh without `{ reseed: true }` leaves their base
- *  alone. `holder` is one mounted board (any object; `releaseBoardSeeds` at unmount). A board that seeds from exactly
- *  the answer a refresh deferred (a remount after it) takes that answer, and its revision, as the base now. */
+/** (review-6522 R3-3) The Charts board seeded `values` (key -> the preference value it built its screen from) and
+ *  holds its own copy of them from now on (`_seedHolders`): a refresh leaves their base alone. `holder` is one mounted
+ *  board (any object; `releaseBoardSeeds` when it is gone). A board that seeds from exactly the answer a refresh
+ *  deferred (it re-seeded from that answer, or a remount after it) takes that answer, and its revision, as the base. */
 export function noteBoardSeeded(holder, values) {
   if (!holder || !values || typeof values !== 'object') return
   let keys = _seedHolders.get(holder)
@@ -1152,12 +1157,12 @@ function resolveWriteValue(key, current, next) {
  * `signal` (optional) aborts the read. An aborted read is a failed read: it
  * returns `null` and can never land in the cache later.
  *
- * `reseed` (review-6522 R3-3): the caller re-seeds the Charts board from the
- * answer (a version restore, a refused apply). Only then does the board's
- * held copy (`noteBoardSeeded`) take the answer as its base; without it the
- * board's keys keep the base and revision its screen was built from.
+ * (review-6522 R3-3) The keys the Charts board holds (`noteBoardSeeded`) keep
+ * the base and revision its screen was built from; a caller that re-seeds the
+ * board from the answer says `noteBoardSeeded` with what it drew, and only
+ * those keys take the answer as their base.
  */
-export async function refreshPreferences({ signal, reseed = false } = {}) {
+export async function refreshPreferences({ signal } = {}) {
   // ⛔ A refresh that answers after the member changed returns NULL and touches nothing: its data is
   // the previous member's, and its callers re-seed boards from what it returns (review: B's cache
   // tagged as the server's with A's fields, then posted into B's account).
@@ -1184,10 +1189,10 @@ export async function refreshPreferences({ signal, reseed = false } = {}) {
   if (signal?.aborted) return null       // a read the caller gave up on never lands, even if the fetch ignored the abort
   // (review-6504 #10) the keys whose board this answer adopts: writable again once it has landed
   const adopted = [..._adopting].filter((k) => heldAtStart.has(k))
-  // (review-6522 R3-3) the board's held keys keep their base unless the board re-seeds from this answer: the caller
-  // says so (`reseed`), or the answer lifts an adopt hold (`finishAdopt` -> 'loaded' re-seeds the board)
+  // (review-6522 R3-3) the board's held keys keep their base; the ones it re-seeds from this answer (a restore, a
+  // refused apply, an adopt's 'loaded') take it then, through `noteBoardSeeded`
   const keep = new Map()
-  if (!reseed && !adopted.length && _baseTaken && res && res.ok) {
+  if (_baseTaken && res && res.ok) {
     for (const k of _baseVals.keys()) {
       if (!seedHeld(k)) continue
       const rev = _keyRev.has(k) ? _keyRev.get(k) : _revBaseline
@@ -1195,9 +1200,11 @@ export async function refreshPreferences({ signal, reseed = false } = {}) {
     }
   }
   noteWorkspaceDocResponse(res)
+  // (review-6531 F4) a 200 with nothing to take (no object body) moves nothing: not the revision either, which would
+  // otherwise pair every base this window holds with a version it never read
+  if (res && res.ok && (!data || typeof data !== 'object')) return null
   noteRevision(res, true)
   if (!res || !res.ok) return null
-  if (!data || typeof data !== 'object') return null
   _lastReadOk = true
   _lastGoodAnswer = data
   if (_revBaseline !== null) takeBaseValues(data, keep)
