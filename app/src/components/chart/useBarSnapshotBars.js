@@ -28,7 +28,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, use
 import { useBarSnapshot, sameNonBarFields } from '../../data/barStore/useBarSnapshot'
 import { barsContentEqual } from './doubleBuffer'
 import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
-import { windowReadRows, WINDOW_ROWS_STEP } from '../../data/barStore/coverRows'
+import { windowReadRows, windowDrawnRows, WINDOW_ROWS_STEP } from '../../data/barStore/coverRows'
 import { windowHeldPastEnd } from '../../data/barStore/historyFeed'
 import { listingStartOf } from './engine/listingSeed'
 import { forwardWhileShown, useLayerBoard, boardHiddenNow, whileBoardShown } from './boardVisibility'
@@ -396,10 +396,17 @@ export function useBarSnapshotBars({
   // ⛔ (a window, `_windowDepth`) ...NEVER MORE THAN AN ANSWERED WINDOW HOLDS: those rows are painted now, and a deeper read
   // of them would fill in after the paint. (The date box's read-ahead and the switch's prepare ask the view's own count.)
   // ...in whole steps, as every window's read (coverRows windowReadRows): under one step, the first-paint count.
+  // ⚡ (2026-12-26, R4) ...and the drawn rows that view needs (coverRows windowDrawnRows): the read lands only those
+  // (network `_trimWindow`). Per key, as the depth is: a new value would subscribe the key again.
+  const _subDrawn = useMemo(() => (_windowDepth && !_isCustomTf ? windowDrawnRows(rowsLeftOfDate(anchorWidth), !!showExtended) : 0),
+    [key])  // eslint-disable-line react-hooks/exhaustive-deps
   const _subDepth = useMemo(() => {
     if (!_windowDepth || _isCustomTf) return _wantDepth
     let held = null
     try { held = store.peek?.(key) ?? null } catch { held = null }
+    // (2026-12-26) rows that already hold the drawn rows this view needs (a read landed as them: network `_trimWindow`) stand
+    // for this read: its own depth, never a shallower one whose read would then land fewer drawn rows than the view draws
+    if (held?.restSeen && _subDrawn > 0 && Array.isArray(held.bars) && rthRowCount(held.bars, null, _subDrawn) >= _subDrawn) return _windowDepth
     return held?.restSeen && held.bars?.length ? Math.min(_windowDepth, Math.floor(held.bars.length / WINDOW_ROWS_STEP) * WINDOW_ROWS_STEP) : _windowDepth
   }, [key])  // eslint-disable-line react-hooks/exhaustive-deps
   // ⭐ THE BASE SNAPSHOT (wake 'base', the registry's split notify): this hook — and so the whole
@@ -410,7 +417,7 @@ export function useBarSnapshotBars({
   // ⛔ (#3753) A FIELD OF `snap` THIS HOOK RENDERS FROM MUST BE COMPARED by useBarSnapshot's sameNonBarFields
   // (SNAPSHOT_FIELDS_COMPARED): a flip that proved the bars defers the shown chart's catch-up only when every other field
   // is equal too. A new `snap.<field>` read here fails useBarSnapshot.snapshotFields.test.js until it is classified there.
-  const snap = useBarSnapshot(key, { depth: _subDepth, session: _session, priority: 'visible', store, wake: 'base' })
+  const snap = useBarSnapshot(key, { depth: _subDepth, session: _session, priority: 'visible', store, wake: 'base', ...(_subDrawn > 0 ? { drawn: _subDrawn } : {}) })
   useEffect(() => {
     if (!key || isIntraday || !snap?.restSeen) return
     if (_wantDepth > (snap.depth || 0) && snap.status !== STATUS.UNAVAILABLE) {

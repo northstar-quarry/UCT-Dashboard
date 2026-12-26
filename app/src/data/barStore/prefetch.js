@@ -59,7 +59,7 @@
 // the list from the app's import graph), plus `peekBars` (the memPeek readers' replacement).
 
 import { getBarStore } from './index'
-import { COVER_ROWS, windowReadRows } from './coverRows'
+import { COVER_ROWS, windowReadRows, windowDrawnRows } from './coverRows'
 import { keyOf, parseKey, normTf, isIntradayTf, isDateTf, isBreadthSymbol, PERIOD_SEC, STATUS, ACTION, unixToDateLabel } from './types'
 import { bucketOf } from './reducer'
 import { DAILY_POLL_MS, barsCountFor } from './network'
@@ -748,6 +748,7 @@ export function createPrefetch(o = {}) {
   async function ensure(key, {
     until = PREPARED, depth = 0, priority = 'urgent', signal = null, session: sess = session(),
     warm = false, front = false, local = true, _s0 = null, own = false, full = false, _trace = 0, cover = 0, beside = false,
+    drawn = 0,
   } = {}) {
     const s0 = _s0 ?? await _hydrate(key)   // a caller that already hydrated passes its snapshot
     if (_satisfied(s0, until, depth) && (local || s0.restSeen)) {
@@ -766,7 +767,9 @@ export function createPrefetch(o = {}) {
     if (own) a.own = true
     // `beside` (2026-12-14): a `since=` ask that goes out beside a full read in flight rather than ride it (network
     // `_besideDelta`); the full re-ask below never names it
-    let s = await S().ensure(key, { until, depth, priority, signal, session: sess, hydrated: true, warm, front, full, cover, beside })
+    // (`drawn`, 2026-12-26: a dated window's view, the drawn rows it needs: network `_trimWindow`)
+    const dr = drawn > 0 ? { drawn } : {}
+    let s = await S().ensure(key, { until, depth, priority, signal, session: sess, hydrated: true, warm, front, full, cover, beside, ...dr })
     // ⭐ (2026-11-25) A DELTA REFUSED FOR A NEW HISTORY IS READ IN FULL, NOW, ONCE (live session-open test: the biggest wait
     // class, 12 presses, was a FULL ask at the press on rows warmed 5 s before). The warm's own since= answer carried a
     // higher history_rev (the open's gap fills bump it), another cache_key or price basis, or voided restored seals:
@@ -774,7 +777,7 @@ export function createPrefetch(o = {}) {
     // has nobody to repair it, and this answer would start its cooldown: the press then asked in full itself. So the same
     // ask is made again here, in the same lane, without since= (`until: []`: asked whatever the entry's status says).
     if (s && !full && s.needsFull && FULL_READ_FOR.has(s.invalidatedFor) && !signal?.aborted && !s.error) {
-      s = await S().ensure(key, { until: [], depth, priority, signal, session: sess, hydrated: true, warm, front, full: true, cover })
+      s = await S().ensure(key, { until: [], depth, priority, signal, session: sess, hydrated: true, warm, front, full: true, cover, ...dr })
     }
     // Only an ANSWER starts the cooldown: an aborted request or a shed / failed one gives
     // the slot back (the lane's 503 backoff is what paces a shedding server).
@@ -1879,12 +1882,15 @@ export function createPrefetch(o = {}) {
       // ⭐ (2026-12-10) A DATED WINDOW IS ASKED FOR THE ROWS ITS VIEW DRAWS: it is read once and never scrolls back, so a wide
       // view read at the first-paint count (600 rows under a 5,800-bar zoom) stayed part empty for good
       const depth = viewWindow && !date ? windowReadRows(need, extOf(showExtended)) : 0
+      // ⚡ (2026-12-26, R4) ...and lands only the drawn rows that view needs (coverRows windowDrawnRows; network `_trimWindow`)
+      const drawn = viewWindow && !date ? windowDrawnRows(need, extOf(showExtended)) : 0
+      const dr = drawn > 0 ? { drawn } : {}
       const shortAsk = (from) => (stillShort()
-        ? ensure(key, { depth, until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: from, session: session(showExtended), own: true, full: true })
+        ? ensure(key, { depth, ...dr, until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: from, session: session(showExtended), own: true, full: true })
         : null)
       const s0 = await _on(key, 'hydrate', Promise.race([hyd, new Promise((resolve) => setTimer(() => resolve(undefined), HYDRATE_WAIT_MS))]))
       if (s0 === undefined) {
-        const req = ensure(key, { depth, until: date ? DAILY_PREPARED : PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: S().peek(key) || {}, session: session(showExtended), own: true, beside: !date })
+        const req = ensure(key, { depth, ...dr, until: date ? DAILY_PREPARED : PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: S().peek(key) || {}, session: session(showExtended), own: true, beside: !date })
         // ⭐⭐ (2026-12-14, the live pre-market sweep: ALAB 60m waited 3,450 ms on a FULL page, CCL 1,911, ROP 1,963) ...AND THE
         // HELD COPY'S `since=` TAIL ONCE IT IS READ. The request above left while the saved copy was still being read, over an
         // entry holding nothing: a full page, a 1-3 s cold server read. The copy that lands a moment later takes a `since=`
@@ -1898,7 +1904,7 @@ export function createPrefetch(o = {}) {
             let asking = null
             try { asking = S().network?.asking?.(key) ?? null } catch { asking = null }
             if (String(asking ?? '').split('|')[0] !== 'full') return
-            ensure(key, { depth, until: PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: S().peek(key) || {}, session: session(showExtended), own: true, beside: true }).catch(() => {})
+            ensure(key, { depth, ...dr, until: PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: S().peek(key) || {}, session: session(showExtended), own: true, beside: true }).catch(() => {})
           }, () => {})
         }
         // a local copy behind the clock paints after ROLL_HOLD_MAX_MS if the answer has not won by then (UPDATING: _markShort)
@@ -1963,7 +1969,7 @@ export function createPrefetch(o = {}) {
       // warmers' two lane slots and their backoff (first candles 353 ms median against the
       // legacy path's 30 ms). At `visible` rank it leaves at once, and the chart's own request
       // for the same URL joins it.
-      const req = ensure(key, { depth, until: date ? DAILY_PREPARED : PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: s0, session: session(showExtended), own: true, beside: !date })
+      const req = ensure(key, { depth, ...dr, until: date ? DAILY_PREPARED : PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: s0, session: session(showExtended), own: true, beside: !date })
       // (a D/W/M key never paints from the lake: network.lakeSeed carries intraday keys only)
       // ⭐ (2026-12-14) ...and an intraday one commits on its held copy the moment an answer proves it current and covering
       // the view (`_coverWatch`), whatever request is still out for it

@@ -48,7 +48,8 @@ import {
 } from '../../utils/intradayTailPoll'
 import { classifyIntradayTail } from '../../utils/marketSession'
 import { fullBarsFor, FIRST_PAINT_BARS, dateCoverMaxFor, dateCoverFor } from '../../utils/barsBackfill'
-import { barsSessionQuery, drawnInRth } from '../../components/chart/barTime'
+import { barsSessionQuery, drawnInRth, rthRowCount } from '../../components/chart/barTime'
+import { inExtendedSession, sessionClampApplies } from './extendedSession'
 import { RTH_VISIBLE_FRACTION } from '../../utils/barsBackfill'
 // THE /api/bars URL and count: the one builder, a leaf the page's boot imports too (./barsUrl.js)
 import { barsCountOf, barsUrlOf } from './barsUrl'
@@ -60,6 +61,7 @@ import { notePressure } from './serverPressure'
 import { pairCandidate } from '../../lib/cryptoPairs'
 import { joinPartial } from './partialRows'
 import { windowEndOf } from './historyFeed'
+import { windowKeepFrom } from './windowTrim'
 import { seriesStartOf, provenLakeFloor } from './seriesStart'
 import { _closeMismatch } from '../../utils/barsMerge'
 // (the date-window diagnostics' switch: the device diagnostics' key, the one the rig sets; diag.js imports nothing)
@@ -618,6 +620,8 @@ export function createNetwork({
       r = {
         key, refs: 0, sessions: new Map(), priority: 'background', depth: 0,
         cover: 0,                 // D/W/M: the rows a view of this key will draw (barsCountFor `cover`)
+        drawn: 0,                 // a dated window: the drawn rows its views asked for (coverRows windowDrawnRows; `_trimWindow`)
+        plainDepth: 0,            // ...and the deepest ask of it that named rows, not a view's drawn rows (never trimmed)
         inflight: null,           // { ac, kind, promise }
         side: null,               // the edge fallback's cover tail, beside `inflight` (see _armEdgeFallback)
         back: null,               // a scroll-back / history read a chart's own tail took the slot from (see _takeSlot)
@@ -832,6 +836,7 @@ export function createNetwork({
     const plainDg = !viaLake && p?.window && isIntradayTf(p.tf)
       ? _dateWindowDiag(r.key, bars, warm, { source: 'origin', lake: r.windowLakeOff ? 'lake-off' : 'no-lake-path', gate: 'not-tried' }) : null
     const plainDgAt = steady()
+    if (p?.window) r.dateDg = plainDg   // (`_trimWindow` stamps the record of the read that lands; a lake read's own: `_windowRead`)
     return _send(r, 'tail', url, priority, async (json) => {
       if (plainDg) { plainDg.ms = Math.round(steady() - plainDgAt); plainDg.rows = Array.isArray(json?.bars) ? json.bars.length : null }
       // ⭐ (2026-12-22) A DATE BEFORE THE SERIES STARTS IS SETTLED, AND SHOWS THE FIRST BARS (`_beforeStartRows`)
@@ -848,6 +853,9 @@ export function createNetwork({
         registry.dispatch(r.key, { type: ACTION.REST_ERROR, key: r.key, gen, payload: { error: json?.error || 'bad_answer' } })
         return { error: true, retryAfterSec: json?.retry_after ?? null }
       }
+      // ⚡ (2026-12-26, R4) a dated window lands the rows its views draw, not the whole read (`_trimWindow`)
+      const trimmedFrom = !early && !delta ? _trimWindow(r, p, json) : null
+      if (trimmedFrom) json = trimmedFrom.json
       // (2026-12-14, `_besideDelta`) a delta asked beside a full read that the entry would refuse is not applied, nor counted
       // as an answer (`notAnswer`: `_send`): the full read in flight brings the new history
       // (only the job `_besideDelta` sent: a caller's `beside` that found no full read in flight asks as any other ask)
@@ -887,9 +895,19 @@ export function createNetwork({
       // (2026-12-08, diagnostics) a refusal of this answer is named for the switch's record (`tailEnd`)
       const refused = answerRefusal(registry.getSnapshot(r.key), json, { type, gen })
       _noteAnsweredKind(r.key, delta ? 'since' : p?.window ? 'to' : stage ? (isDateTf(p.tf) ? 'full+history' : 'full+to') : 'full')
-      const after = registry.dispatch(r.key, { type, key: r.key, gen, payload: delta ? { ...json, since: from } : json,
+      let after = registry.dispatch(r.key, { type, key: r.key, gen, payload: delta ? { ...json, since: from } : json,
         ...(delta ? {} : { neverShrink: true, ...(staged?.riseEnd ? { riseEnd: true } : {}) }),
         ...(landed ? { deeper: landed.lake ? { bars: landed.lake.bars, ..._lakeMark(landed.lake) } : { json: landed.server, asked: landed.asked } } : {}) })
+      // (the rows held stand for the read of `bars` while they are these rows: `windowStands`)
+      if (trimmedFrom && _trimFellShort(trimmedFrom, after)) {
+        json = trimmedFrom.whole
+        after = registry.dispatch(r.key, { type, key: r.key, gen, payload: json, neverShrink: true, ...(staged?.riseEnd ? { riseEnd: true } : {}),
+          ...(landed ? { deeper: landed.lake ? { bars: landed.lake.bars, ..._lakeMark(landed.lake) } : { json: landed.server, asked: landed.asked } } : {}) })
+        if (r.dateDg) r.dateDg.trim = 'short-whole'
+      } else if (trimmedFrom && Array.isArray(after?.bars)) {
+        _noteWindowStands(r.key, after.bars, bars)
+        if (r.dateDg) { r.dateDg.kept = after.bars.length; r.dateDg.drawn = trimmedFrom.drawn }
+      }
       // ⛔⛔ (2026-11-30) A RISE THE REDUCER STAGED (reducer `_riseNeverShrinks`: the re-read did not cover the held span) keeps
       // the held frame under the OLD history_rev: nothing is deepened here (a window at the new rev would only ask another
       // full read); after the backoff (reducer RISE_RETRY_POLLS: deltas merge meanwhile) a poll's delta asks the full read,
@@ -984,6 +1002,60 @@ export function createNetwork({
   //     taken (the lake's adjustment is the present basis, the origin's).
   // `windowLakeOff`: a key whose lake read fell back asks the origin for the rest of its record's life (a later life asks
   // the lake again: the index is held, so a refusal costs nothing).
+  /**
+   * ⚡⚡ (2026-12-26, the cloud A/A rig's R4: 739 late date jumps, read p50 ~316 ms then ~235 ms of main-thread merge) A DATED
+   * WINDOW LANDS THE ROWS ITS VIEWS DRAW. A wide regular-hours view asks its drawn rows grossed up by a busy name's
+   * regular-hours share (coverRows windowReadRows: 7,519 drawn rows -> 19,000), and the answer, the lake's, the origin's or
+   * the held rows', landed whole: a thin 1m name's 19,000 rows hold ~18,000 drawn rows, a 60m regular-session grid's 6,000
+   * every one of them, for a view drawing 7,119 or 1,849. Every row was merged into the entry and handed to the chart
+   * before the paint. Now the answer keeps its newest rows holding `r.drawn` drawn rows (windowTrim.windowKeepFrom), the
+   * share a busy name's answer always gave the view, and the rows deeper than that are not landed: the URL, the race and
+   * the lake's pieces are exactly as before; only what lands is smaller.
+   *   - only where a view asked by its drawn rows (`r.drawn`: the chart's subscription, the switch's prepare, the date
+   *     box's read-ahead; coverRows windowDrawnRows) and the read is a regular-hours one (the read's own session, as
+   *     `_windowFromHeld` reads it, and no extended-hours ask of the record): an extended view draws every row;
+   *   - never fewer whole rows than an ask that named ROWS (`r.plainDepth`: a replay's or a neighbour's warm of 4,000);
+   *   - ⛔ never short: the rows kept are a suffix holding the newest `r.drawn` drawn rows bar for bar, and an answer with
+   *     fewer is landed whole. A view draws at most its width plus the averages' lookback, which `r.drawn` covers.
+   * Returns `{ json, from }` (the trimmed answer, the first row kept), or null: nothing cut.
+   */
+  function _trimWindow(r, p, json) {
+    if (!p?.window || !isIntradayTf(p.tf) || !(r.drawn > 0) || !Array.isArray(json?.bars)) return null
+    if ((p.session ?? _session(r)) !== 'rth' || r.ethOnce > 0) return null
+    // (counted as the store keeps them: a row outside its day's extended session, a closed day's, never enters the entry,
+    // reducer `_finishRows` clampToExtendedSession)
+    const clamp = sessionClampApplies(p.sym)
+    const kept = (b) => drawnInRth(b) && (!clamp || inExtendedSession(b.t))
+    const from = windowKeepFrom(json.bars, r.drawn, r.plainDepth, kept)
+    if (!(from > 0)) return null
+    return { json: { ...json, bars: json.bars.slice(from) }, whole: json, from, drawn: r.drawn }
+  }
+  /** ⛔ THE GUARD (never a short view): the entry `after` a trimmed landing draws fewer than the drawn rows kept (the
+   *  reducer refused a row the count took: a duplicate, an off-grid fold, a bar it cannot read). Then the WHOLE answer is
+   *  landed at once, in the same task (no frame between the two), exactly as before this rule. True when it did. */
+  function _trimFellShort(t, after) {
+    return !!t && Array.isArray(after?.bars) && rthRowCount(after.bars, null, t.drawn) < t.drawn
+  }
+  // window key -> { rows, depth }: a trimmed answer's rows (the entry's array as landed) and the read of `depth` rows they
+  // stand for (`windowStands`): store.ensure counts them as that depth, so an ask of the same view never reads it again
+  const windowStood = new Map()
+  /** An ask of `r` (`start` / `fetchOnce`): a view's drawn rows raise `r.drawn`; an ask naming rows only, `r.plainDepth`. */
+  function _noteDrawn(r, depth, drawn) {
+    if (drawn > 0) r.drawn = Math.max(r.drawn || 0, Math.floor(drawn))
+    else if (depth > 0) r.plainDepth = Math.max(r.plainDepth || 0, Math.floor(depth))
+  }
+  function _noteWindowStands(key, rows, depth) {
+    windowStood.delete(key)
+    windowStood.set(key, { rows, depth })
+    if (windowStood.size > 500) windowStood.delete(windowStood.keys().next().value)
+  }
+  /** The depth the rows `key` holds stand for (a trimmed window's read), while they are the rows it landed; else 0. */
+  function windowStands(key) {
+    const w = windowStood.get(key)
+    if (!w) return 0
+    if (registry.peek(key)?.bars !== w.rows) { windowStood.delete(key); return 0 }
+    return w.depth
+  }
   const windowSources = new Map()   // window key -> 'lake' | 'origin' | 'held': where its last read was answered (bounded)
   function _noteWindowSource(key, src) {
     windowSources.delete(key)
@@ -1092,6 +1164,7 @@ export function createNetwork({
   }
   async function _windowRead(r, url, bars, priority, signal, opts) {
     const dg = _dateWindowDiag(r.key, bars, opts?.warm)
+    r.dateDg = dg
     if (!dg) return _windowReadOne(r, url, bars, priority, signal, opts, null)
     const t0 = steady()
     try {
@@ -2652,7 +2725,8 @@ export function createNetwork({
     /** (review of #2938, T1) the slow history answers of this page (diagnostics; the rig reads it). */
     slowHistory: () => slowHistory.slice(),
     /** Start (refcount) the loop for `key`. First start requests immediately. */
-    start(key, { session = 'rth', priority = 'visible', depth = 0, hidden = false } = {}) {
+    // `drawn` (2026-12-26): the drawn rows the asking view needs (coverRows windowDrawnRows), on a dated window: `_trimWindow`
+    start(key, { session = 'rth', priority = 'visible', depth = 0, hidden = false, drawn = 0 } = {}) {
       const r = _rec(key)
       r.refs++
       // (hidden-only depth) this ref's visibility; a shown ref pays any depth the key owes (below)
@@ -2665,6 +2739,7 @@ export function createNetwork({
       r.sessions.set(session, (r.sessions.get(session) || 0) + 1)
       r.priority = _best(r.priority, priority)
       r.depth = Math.max(r.depth, depth || 0)
+      _noteDrawn(r, depth, drawn)
       if (r.refs === 1) {
         _onHold(key)
         _schedule(r, 0)
@@ -3273,6 +3348,9 @@ export function createNetwork({
     lakeCarriesWindow(key) { return lakeCarriesWindow(key) },
     /** Where window `key`'s last read was answered on this page: 'lake' | 'origin' | null (diagnostics, the rig). */
     windowSource(key) { return windowSources.get(key) ?? null },
+    /** (2026-12-26) The depth a dated window's held rows stand for when its answer was trimmed to its views' drawn rows
+     *  (`_trimWindow`), while the entry holds those rows; 0 otherwise. store.ensure reads it as the held depth. */
+    windowStands(key) { return windowStands(key) },
     /** Poll `key` now. `abort`: drop the request in flight first (invalidate). `again`: a request that has been out too
      *  long is not trusted (STALE_ASK_MS: the stream reconnected, or the member's Retry); `spread`: at a random moment. */
     kick(key, { abort = false, again = false, spread = false } = {}) {
@@ -3307,12 +3385,13 @@ export function createNetwork({
     // whole answer lands. Sticks to the record (a later chart's read of the key races anyway).
     // `wanted` (2026-12-22, the date box's read-ahead of the FRONT chart's own window): the lake pieces of this warm are asked
     // as a waiting chart's (`_windowReadOne`: at once, never among the background places). Sticks to the record too.
-    fetchOnce(key, { priority = 'urgent', depth = 0, session = 'rth', signal = null, warm = false, front = false, full = false, cover = 0, newest = false, beside = false, race = false, wanted = false } = {}) {
+    fetchOnce(key, { priority = 'urgent', depth = 0, session = 'rth', signal = null, warm = false, front = false, full = false, cover = 0, newest = false, beside = false, race = false, wanted = false, drawn = 0 } = {}) {
       if (signal?.aborted) return Promise.resolve({ aborted: true })
       const r = _rec(key)
       if (race) r.raceWarm = true
       if (wanted) r.wantedWarm = true
       r.depth = Math.max(r.depth, depth || 0)
+      _noteDrawn(r, depth, drawn)
       // ⛔ (review of #3093) THE ONE GUARD: a D/W/M key's cover never sticks beyond one page (DATE_COVER_MAX); the cover page
       // and every tail read it from here, and the deep join brings the rest of a dated need
       const _c = Number.isFinite(cover) ? cover : 0

@@ -136,7 +136,8 @@ export function createBarStore(o = {}) {
   // `unseen` (2026-12-11): this subscriber's chart is one no member sees, a hidden double-buffer LAYER (useBarSnapshot
   // boardVisibility.layerOwnHidden: the layer's OWN state). Default `hidden`. Not the same: `hidden` is the EFFECTIVE state (a
   // front chart on a hidden kept board is hidden for the network, and seen: its saved copy is never replaced under it)
-  function _start(key, { session = 'rth', priority = 'visible', depth = 0, hidden = false, unseen = hidden } = {}) {
+  // `drawn` (2026-12-26): a dated window's view, the drawn rows it needs (network `_trimWindow`)
+  function _start(key, { session = 'rth', priority = 'visible', depth = 0, hidden = false, unseen = hidden, drawn = 0 } = {}) {
     noteChartSession(key, session === 'eth')   // (the device copy this chart's read asks for: deviceStore/extHours.js)
     let a = active.get(key)
     const fresh = !a
@@ -177,7 +178,7 @@ export function createBarStore(o = {}) {
     // this subscriber's network ref (refcounted inside), its own: a `retune` swaps it, the unsubscribe stops it
     // (2026-12-01) `hidden`: this subscriber is a hidden layer's chart (its key's depth waits: network `_owe`)
     let hid = !!hidden
-    let net = network.start(key, { session, priority, depth, hidden: hid })
+    let net = network.start(key, { session, priority, depth, hidden: hid, ...(drawn > 0 ? { drawn } : {}) })
     let cur = session
     a.n++
     _countSession(a, cur, +1)
@@ -224,7 +225,7 @@ export function createBarStore(o = {}) {
     }
     stop.retune = ({ session: next = cur } = {}) => {
       if (done || next === cur) return
-      const n = network.start(key, { session: next, priority, depth, hidden: hid })
+      const n = network.start(key, { session: next, priority, depth, hidden: hid, ...(drawn > 0 ? { drawn } : {}) })
       try { net?.() } catch { /* ignore */ }
       net = n
       _countSession(a, cur, -1)
@@ -281,6 +282,9 @@ export function createBarStore(o = {}) {
      *  key's `subscribe` owns that). */
     subscribeDeveloping: (key, cb) => registry.subscribe(key, cb, { wake: 'dev' }),
     peek: (key) => registry.peek(key),
+    /** (2026-12-26) The depth a dated window's held rows stand for (network `windowStands`: its answer trimmed to its views'
+     *  drawn rows), 0 for any other key. */
+    windowStands: (key) => network.windowStands?.(key) ?? 0,
     // `hydrated`: the caller already hydrated the key (prefetch.js) — never read the caches twice.
     // `warm` / `front`: the request's shed-ability (`&warm=1`) and its place in its lane rank. `full`: no `since=` delta.
     // ⭐ An answer is PERSISTED whether or not anyone subscribes: with no subscriber (no
@@ -289,11 +293,12 @@ export function createBarStore(o = {}) {
     // IDB and survives the registry's LRU.
     async ensure(key, {
       depth = 0, until = DEFAULT_UNTIL, signal = null, priority = 'urgent', session = 'rth',
-      hydrated = false, warm = false, front = false, full = false, cover = 0, beside = false, race = false, wanted = false,
+      hydrated = false, warm = false, front = false, full = false, cover = 0, beside = false, race = false, wanted = false, drawn = 0,
     } = {}) {
       registry.acquire(key)
       try {
-        const ok = (s) => until.includes(s.status) && (!depth || s.depth >= depth || s.status === STATUS.UNAVAILABLE)
+        // (2026-12-26) a dated window landed as its views' drawn rows stands for the read it trimmed (network `windowStands`)
+        const ok = (s) => until.includes(s.status) && (!depth || s.depth >= depth || s.status === STATUS.UNAVAILABLE || (session !== 'eth' && (network.windowStands?.(key) ?? 0) >= depth))
         if (!active.has(key) && !hydrated) await persist.hydrate(key)
         let s = registry.getSnapshot(key)
         if (ok(s) && s.restSeen) return s
@@ -303,7 +308,7 @@ export function createBarStore(o = {}) {
         // `beside` (2026-12-14): a `since=` ask that may go out beside a full read in flight (network `_besideDelta`)
         // `race` (2026-12-19): a warm of a dated window races the lake against the server's `to=` read (network fetchOnce)
         // `wanted` (2026-12-22): a warm the member is about to go to asks its lake pieces as a waiting chart's (network fetchOnce)
-        const req = network.fetchOnce(key, { priority, depth, session, signal, warm, front, full, cover, beside, ...(race ? { race: true } : {}), ...(wanted ? { wanted: true } : {}) })
+        const req = network.fetchOnce(key, { priority, depth, session, signal, warm, front, full, cover, beside, ...(race ? { race: true } : {}), ...(wanted ? { wanted: true } : {}), ...(drawn > 0 ? { drawn } : {}) })
         req.then(() => {
           const cur = registry.peek(key)
           // (after the debounce and at idle, never in the task that handled the answer: persist.writeSoon)

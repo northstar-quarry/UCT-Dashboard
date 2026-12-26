@@ -48,7 +48,7 @@ import useSymbolHandoff from '../../../hooks/useSymbolHandoff'
 import PendingSwitchCue, { usePendingCue } from '../../../components/chart/PendingSwitchCue'
 import { chartGroupKey } from '../../../hooks/handoffGroups'
 import { PaintMemberContext, rowsLeftOfDate } from '../../../components/chart/paintLog'
-import { windowReadRows } from '../../../data/barStore/coverRows'
+import { windowReadRows, windowDrawnRows } from '../../../data/barStore/coverRows'
 import { noteMemberDate } from '../../../components/chart/viewDate'
 import { registerViewDate, takeRestoredViewDate } from '../../../lib/restoredView'
 import { groupChartEntry, noteGroupChartWhileShown } from '../../../components/chart/groupViewDate'
@@ -384,7 +384,9 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     const tfs = [c.tf, ...Array.from(c.tfs || [])]
     // (`depth`: the rows the view Go gives draws, its width and the lookback: chart/dateWarm)
     const width = Number.isFinite(ms) ? dateNavRef.current?.anchorFor?.(ms)?.width : null
-    dateWarm.draft(Number.isFinite(ms) ? ms : null, { sym: c.sym, neighbors: scanNeighborsFor(c.sym), tfs, showExtended: !!paneExtRef.current, tf: c.tf, depth: width > 0 ? windowReadRows(rowsLeftOfDate(width), !!paneExtRef.current) : 0 })
+    // (`drawn`, 2026-12-26: the drawn rows of that view, all the read-ahead lands: network `_trimWindow`)
+    dateWarm.draft(Number.isFinite(ms) ? ms : null, { sym: c.sym, neighbors: scanNeighborsFor(c.sym), tfs, showExtended: !!paneExtRef.current, tf: c.tf,
+      depth: width > 0 ? windowReadRows(rowsLeftOfDate(width), !!paneExtRef.current) : 0, drawn: width > 0 ? windowDrawnRows(rowsLeftOfDate(width), !!paneExtRef.current) : 0 })
     // ⚡ (2026-12-22) ...and while it is still typed: the edge is asked to hold the pieces of every date the draft can
     // still become (chart/dateWarm `ahead`: HEADs, no body), so the read-ahead above, which starts with the whole year,
     // reads a warm edge. The same rows as Go's view (the member's span does not depend on the date: dateBoxNav anchorFor).
