@@ -7322,6 +7322,43 @@ def _add_only_periods(daily: list[dict], periods: list[dict], tf: str) -> list[d
     return out
 
 
+def _first_period_partial_add_only(daily: list[dict], periods: list[dict], tf: str) -> list[dict]:
+    """⛔ (2026-12-26) THE OLDEST W / M PERIOD OF A FETCH THAT STARTS INSIDE IT IS ADD-ONLY: it fills a key the store
+    lacks and never replaces a row the store holds.
+
+    WHY. A fetch resamples the daily IT read, and that daily starts where its source starts: Massive's history begins
+    on 2003-09-10 for every older series, and on a ticker's own first day for a later one (SOXX 2010-10-15, GOOGL
+    2014-04-03, TRV 2007-02-27, MP 2020-11). Its oldest period then holds only the days from there: a PARTIAL month
+    (week) whose open, high, low and volume are not the period's. The shallow fetch (`deep` False: Massive alone) is
+    the stale-while-revalidate full fetch of every M / W read under the deep threshold, and it REPLACED the stored row,
+    which the deep fetch (yfinance joined, every day of the month) had written whole. So the stored row flipped with
+    the depth of the last read (production 2026-12-26, AKAM M 2003-09: bars=2000 -> open 4.13 volume 30,077,338;
+    bars=600 -> 4.48 / 20,673,238, one history_rev), and a chart painted the whole month from the device or this
+    browser's copy, then restated it to the partial one when the answer landed (the cloud rig 12-26: SOXX M 2010-10
+    open 5.29 -> 5.01, volume -40%; HON / DVN / ADP / F / AKAM M 2003-09; 79 staged switches).
+
+    THE RULE: when some NYSE session of the oldest period falls BEFORE the fetch's first daily row, that period is an
+    `AddOnlyBar`. A store that holds the period keeps its row (the deep fetch's whole month, or the earlier answer);
+    a store that does not gets this one (a listing's first period is partial by nature and is the server's answer, as
+    before). Every later period is whole and replaces as before."""
+    if not daily or not periods:
+        return periods
+    try:
+        first = min(_iso_day_dt(str(b["t"])[:10]) for b in daily)
+        p = _iso_day_dt(str(periods[0]["t"])[:10])
+        start = p - timedelta(days=4) if tf == "W" else p.replace(day=1)   # a week is keyed by its Friday
+    except (KeyError, TypeError, ValueError):
+        return periods
+    d = start
+    while d < first:
+        if _is_trading_day_ymd(d):
+            if isinstance(periods[0], _sqlite.AddOnlyBar):
+                return periods
+            return [_sqlite.AddOnlyBar(periods[0]), *periods[1:]]
+        d += timedelta(days=1)
+    return periods
+
+
 def _fetch_daily(ticker: str, max_bars: int, deep: bool = False) -> list[dict]:
     """Fetch daily bars from Massive API. If deep=True, also pull yfinance
     period='max' and merge for full pre-2006 history. The deep path is only
@@ -7355,7 +7392,7 @@ def _fetch_weekly(ticker: str, max_bars: int, deep: bool = False) -> list[dict]:
         # Build deep daily series first, then resample. Need enough daily bars
         # to cover max_bars weeks: ~5 trading days/week + buffer.
         daily = _fetch_daily(ticker, max_bars * 7, deep=True)
-        weekly = _add_only_periods(daily, _resample_weekly_iso(daily), "W")
+        weekly = _first_period_partial_add_only(daily, _add_only_periods(daily, _resample_weekly_iso(daily), "W"), "W")
         return weekly[-max_bars:]
     # Fast path: Massive recent + yfinance tail-fill when stale, resampled.
     from api.services.massive import get_agg_bars
@@ -7363,7 +7400,7 @@ def _fetch_weekly(ticker: str, max_bars: int, deep: bool = False) -> list[dict]:
     lookback = min(max_bars * 8, 10950)
     from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
     daily = _fill_daily_tail_with_yf(ticker, _massive_raw_to_iso(get_agg_bars(ticker.upper(), from_date, to_date), ticker))
-    return _resample_weekly_iso(daily)[-max_bars:]
+    return _first_period_partial_add_only(daily, _resample_weekly_iso(daily), "W")[-max_bars:]
 
 
 def _resample_monthly(daily_bars: list[dict]) -> list[dict]:
@@ -7399,7 +7436,7 @@ def _fetch_monthly(ticker: str, max_bars: int, deep: bool = False) -> list[dict]
     _roles.leader_only("provider fetch")   # a follower hands this request to the leader
     if deep:
         daily = _fetch_daily(ticker, max_bars * 25, deep=True)  # ~21 trading days/month
-        monthly = _add_only_periods(daily, _resample_monthly_iso(daily), "M")
+        monthly = _first_period_partial_add_only(daily, _add_only_periods(daily, _resample_monthly_iso(daily), "M"), "M")
         return monthly[-max_bars:]
     # Fast path: Massive recent + yfinance tail-fill when stale, resampled.
     from api.services.massive import get_agg_bars
@@ -7407,7 +7444,7 @@ def _fetch_monthly(ticker: str, max_bars: int, deep: bool = False) -> list[dict]
     lookback = min(max_bars * 35, 10950)  # ~35 calendar days per month
     from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
     daily = _fill_daily_tail_with_yf(ticker, _massive_raw_to_iso(get_agg_bars(ticker.upper(), from_date, to_date), ticker))
-    return _resample_monthly_iso(daily)[-max_bars:]
+    return _first_period_partial_add_only(daily, _resample_monthly_iso(daily), "M")[-max_bars:]
 
 
 def _bar_volume(bar: dict) -> float:

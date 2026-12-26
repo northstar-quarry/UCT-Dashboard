@@ -56,6 +56,19 @@ MAX_ROWS rows a pass; the quiet condition is checked before every session read a
 COST: no per-ticker read at all: the SESSIONS grouped answers (one vendor read a session a day for all three servers,
 the same R2 copies the phantom pass reads).
 
+⭐ (2026-12-26) THE DEEP PASS: ONCE A WEEK THE MORNING PASS JUDGES DEEP_SESSIONS (MAX_SESSIONS) SESSIONS, NOT SESSIONS.
+WHY. A session leaves the window SESSIONS sessions after it traded, and nothing compares it after that: a row that differed
+then (a late-reported block one tier took and the other did not, or every session older than the window on the day this
+pass was armed) differs for good. The cloud rig of 2026-12-26 drew the device's D copy (the worker's) and then the
+server's answer (bars-api's) on exactly those rows: WMB D 2026-12-02 volume 8,810,228 -> 9,593,929 (+8.9%), BKNG D
+2026-12-02 9,247,348 -> 10,979,549 (+18.7%), NVO 12-01, GLD 11-20, PNC 11-19, ATI / KO / KKR 10-13: every one older than
+the window, on 113 staged switches (the week and month in progress built from them moved with them: WMB W 2026-12-04).
+So the first morning pass, and then one a week (DEEP_EVERY_DAYS, counted from the last deep pass that FINISHED: one
+capped or cut short is taken again the next morning), judges the last DEEP_SESSIONS sessions by the same rules, on both
+tiers, so both hold the vendor's bar and the next build's D pack is what /api/bars serves. Its cost is the deeper
+sessions' grouped answers (shared through R2 as every session's) and their comparison. BARS_DAILY_SETTLE_DEEP_SESSIONS
+(0 = no deep pass; at most MAX_SESSIONS).
+
 ONE SWITCH: BARS_DAILY_SETTLE = "dry" (default, on web only when set by name, `bars_daily_holes.wanted`: the same reads and comparison; ONE line `[daily-settle] dry ...` with the
 counts and the largest differences; the list kept in DATA_DIR/bars_daily_settle.json; writes nothing) | "1" | "undo"
 (every logged row put back, once a day) | "0" (off: no read).
@@ -80,6 +93,7 @@ _ET = ZoneInfo("America/New_York")
 ENV = "BARS_DAILY_SETTLE"
 SESSIONS_DEFAULT = 10
 MAX_SESSIONS = 60
+DEEP_EVERY_DAYS = 7              # the deep pass (see the header), at most once in this many days
 ROWS_DEFAULT = 20000
 AGREE = 0.005                    # the stored open is the vendor's, to this much: one price basis
 SUBPENNY = 0.01
@@ -116,6 +130,26 @@ def _knob(name: str, default: int, top: Optional[int] = None) -> int:
 
 def sessions_back() -> int:
     return _knob("BARS_DAILY_SETTLE_SESSIONS", SESSIONS_DEFAULT, MAX_SESSIONS)
+
+
+def deep_sessions() -> int:
+    """The deep pass's window (the header): BARS_DAILY_SETTLE_DEEP_SESSIONS, 0 = none, default and at most MAX_SESSIONS."""
+    try:
+        n = int(os.environ.get("BARS_DAILY_SETTLE_DEEP_SESSIONS") or MAX_SESSIONS)
+    except ValueError:
+        n = MAX_SESSIONS
+    return max(0, min(n, MAX_SESSIONS))
+
+
+def deep_due(today: date, st: dict) -> bool:
+    """Is a deep pass due today, by the record `st` (`deep_on`: the day the last finished one ran)?"""
+    if deep_sessions() <= sessions_back():
+        return False
+    try:
+        last = date.fromisoformat(str(st.get("deep_on")))
+    except ValueError:
+        return True
+    return (today - last).days >= DEEP_EVERY_DAYS
 
 
 def max_rows() -> int:
@@ -466,11 +500,13 @@ def run(today: date, how: str, *, grouped: Callable[[int], Dict[str, tuple]],
         write: Optional[Callable[[str, int, int, Dict[int, tuple], Dict[str, list]], bool]] = None,
         plan: Optional[Callable[[str, Dict[int, tuple]], Tuple[Dict[str, list], int]]] = None,
         busy: Callable[[str], bool] = lambda s: False, ask: Optional[Callable[[str], bool]] = None,
-        pending: Optional[Callable[[], Optional[set]]] = None, at_ms: Optional[int] = None) -> dict:
-    """One pass over this store. Returns the record (counts, the largest differences, the tickers settled or to settle)."""
+        pending: Optional[Callable[[], Optional[set]]] = None, at_ms: Optional[int] = None,
+        sessions: Optional[int] = None) -> dict:
+    """One pass over this store, over the last `sessions` sessions (None: SESSIONS). Returns the record (counts, the largest
+    differences, the tickers settled or to settle)."""
     stored, write, plan, ask = stored or stored_day, write or settle, plan or periods, ask or askable
     night, at_ms = _ymd(today), int(at_ms if at_ms is not None else time.time() * 1000)
-    cands, n = find(window(today), grouped=grouped, stored=stored, ask=ask, go=go)
+    cands, n = find(window(today, sessions), grouped=grouped, stored=stored, ask=ask, go=go)
     n.update(tickers=len(cands), rows=sum(len(v) for v in cands.values()), settled=0, to_settle=0, vol=0, grain=0,
              price=0, raced=0, failed=0, wm_settled=0, wm_left=0, **dict.fromkeys(_LEFT, 0), ended="done")
     top: List[tuple] = []
@@ -591,10 +627,17 @@ def _pass(now: datetime, how: str, go: Callable[[], bool]) -> Optional[dict]:
         if how == "undo":
             rec = {"day": today.isoformat(), "mode": how, "undo": undo(None), "count": {"ended": "done"}}
         else:
+            deep = slot(now) == "am" and deep_due(today, st)
             rec = run(today, how, grouped=lambda d: dh.shared_session(d, today.isoformat()), go=go,
-                      busy=bars_rebuild.active)
-            _log.warning(line(rec, server, slot(now)))
+                      busy=bars_rebuild.active, sessions=deep_sessions() if deep else None)
+            if deep:
+                rec["deep"] = deep_sessions()
+            _log.warning(line(rec, server, slot(now) + (f" deep {deep_sessions()}" if deep else "")))
         rec.update(key=key, attempts=attempts, server=server, done=rec["count"]["ended"] in ("done", "cap"))
+        # the last FINISHED deep pass (one capped or cut short is taken again: `deep_due`)
+        finished = rec.get("deep") and rec["count"]["ended"] == "done"
+        if finished or st.get("deep_on"):
+            rec["deep_on"] = today.isoformat() if finished else st.get("deep_on")
         _save(rec)
         _status.update(running=False, ended=rec["count"]["ended"])
         return rec
