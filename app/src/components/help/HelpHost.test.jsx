@@ -23,6 +23,8 @@ const ctl = vi.hoisted(() => ({
   takeFocus: null,
   takeFocusAnswer: false,
   noTakeFocus: false,
+  stopRecording: null,
+  recordingLive: false,
   unreadAsked: [],
   shortcuts: null,
   unbound: 0,
@@ -85,6 +87,9 @@ const panelChunk = () => {
   // the real one answers true when it moved focus into the panel, false when focus was already inside it
   ctl.takeFocus = vi.fn(() => ctl.takeFocusAnswer)
   if (!ctl.noTakeFocus) Stub.takeFocus = ctl.takeFocus
+  // the real one stops a recording that is live and answers true; with none, false
+  ctl.stopRecording = vi.fn(() => ctl.recordingLive)
+  Stub.stopRecording = ctl.stopRecording
   return { default: Stub }
 }
 
@@ -138,7 +143,8 @@ beforeEach(() => {
   wide()
   Object.assign(ctl, {
     user: { id: 'm1' }, failMenu: false, failPanel: false, realPanel: false, menuProps: null, panelProps: null,
-    resetDrafts: null, takeFocus: null, takeFocusAnswer: false, noTakeFocus: false, unreadAsked: [], shortcuts: null,
+    resetDrafts: null, takeFocus: null, takeFocusAnswer: false, noTakeFocus: false, stopRecording: null, recordingLive: false,
+    unreadAsked: [], shortcuts: null,
     unbound: 0, shortcutsThrow: false, isPaid: undefined, status: null, statusAsked: [],
   })
   ctl.loads = { menu: 0, panel: 0 }
@@ -210,6 +216,25 @@ describe('the report panel', () => {
     openReport({ kind: 'idea' })
     await panel('idea')
     expect(screen.getAllByRole('dialog')).toHaveLength(1)
+  })
+
+  it('⛔ asking again while the tab is being recorded for the open one: the recording is stopped and that panel stays', async () => {
+    await mount()
+    openReport({ kind: 'problem' })
+    await panel('problem')
+    const first = ctl.panelProps
+    ctl.recordingLive = true
+    openReport({ kind: 'idea', prefill: 'something else' })          // (a door fires on the next frame)
+    await waitFor(() => expect(ctl.stopRecording).toHaveBeenCalledTimes(1))
+    await frame()
+    expect(await panel('problem')).toBeTruthy()
+    expect(screen.queryByRole('dialog', { name: 'panel:idea' })).toBeNull()
+    expect(ctl.panelProps.kind).toBe(first.kind)
+    expect(ctl.loads.panel).toBe(1)
+    // and once nothing is live, a door replaces the panel as it always did
+    ctl.recordingLive = false
+    openReport({ kind: 'idea' })
+    expect(await panel('idea')).toBeTruthy()
   })
 
   it('stays open across a change of page (a report being written is not lost)', async () => {

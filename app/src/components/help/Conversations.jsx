@@ -17,10 +17,13 @@ import { SUPPORT_MESSAGE_MAX, refusalLine } from '../../lib/supportLimits'
 import {
   ACCEPTED_IMAGE_TYPES, FIX_ASK, FIX_NO, FIX_YES, FIX_YES_FAILED, FIX_YES_HEARD, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES,
   RATING_OPTIONS, STILL_WRONG_MESSAGE, STILL_WRONG_NEXT, asksIfFixed, closedLine, confirmFixed, extractDiagnostics,
-  hasFinePointer, hasNewReply, isClosed, markSeen, releaseAll, reportNote, restAfterSend, splitUrgent, uploadAll,
+  fetchRecording, hasFinePointer, hasNewReply, isClosed, markSeen, recordingHolder, releaseAll, reportNote, restAfterSend,
+  splitUrgent, uploadAll,
 } from '../../lib/supportThread'
 import { knownIssueLine } from './knownIssue'
+import ClipChip from './recording/ClipChip'
 import { replyDraft, setReplyDraft } from './reportDraft'
+import { onRecordingArrived } from './reportOutbox'
 import {
   CONV_EMPTY, CONV_LOADING, CONV_LOAD_FAILED, CONV_NEW, CONV_NEW_REPLY, CONV_OPEN_PAGE, CONV_RETRY, RATE_ASK,
   RATE_CHANGE, RATE_FAILED, RATE_GROUP, REOPEN_FAILED, REOPEN_LABEL, REOPEN_MESSAGE, REPLY_ADD_PICTURES, REPLY_FAILED,
@@ -99,7 +102,7 @@ function ListPage({ layout, status, list, onRetry, onOpen, onWrite, onSupport })
 
 // ── One message ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-function Message({ m, pictures, receipt }) {
+function Message({ m, pictures, recording, receipt }) {
   const [showDiag, setShowDiag] = useState(false)
   const [bigId, setBigId] = useState(null)
   const { body, diag } = extractDiagnostics(m.message)
@@ -131,6 +134,7 @@ function Message({ m, pictures, receipt }) {
           ))}
         </div>
       ) : null}
+      {recording ? <ClipChip recording={recording} /> : null}
       {receipt ? <div className={css.seen}><UIcon name="check" size={11} gold={false} /> {receipt}</div> : null}
     </li>
   )
@@ -203,6 +207,7 @@ function QuickRating({ ticketId, rating, onRated }) {
 function ThreadPage({ id, layout, onTicket }) {
   const [thread, setThread] = useState(null)
   const [pictures, setPictures] = useState({})
+  const [recording, setRecording] = useState(null)    // { of, clip }: the recording of the report `of`, as the server has it
   const [state, setState] = useState('loading')       // 'loading' | 'idle' | 'missing' | 'error'
   const [reply, setReply] = useState(() => replyDraft(id))
   const [files, setFiles] = useState([])
@@ -234,8 +239,9 @@ function ThreadPage({ id, layout, onTicket }) {
         return r.json()
       }),
       fetch(`/api/auth/tickets/${id}/attachments`).then((r) => (r.ok ? r.json() : { attachments: [] })).catch(() => ({ attachments: [] })),
+      fetchRecording(id),
     ])
-      .then(([t, atts]) => {
+      .then(([t, atts, clip]) => {
         if (mine !== loads.current) return
         if (t === 'missing') { setThread(null); setState('missing'); return }
         setThread(t)
@@ -248,10 +254,22 @@ function ThreadPage({ id, layout, onTicket }) {
         const map = {}
         for (const a of atts?.attachments || []) (map[a.message_id] ||= []).push(a)
         setPictures(map)
+        // one that did not answer this time keeps the one already shown
+        if (clip) setRecording({ of: id, clip })
       })
       .catch(() => { if (!quiet && mine === loads.current) setState('error') })
   }, [id, onTicket])
   useEffect(() => { load() }, [load])
+  // A recording goes up after the report's words, and takes a while: a conversation opened meanwhile shows it the
+  // moment it has arrived.
+  useEffect(() => {
+    let gone = false
+    const stop = onRecordingArrived((reportId) => {
+      if (String(reportId) !== String(id)) return
+      fetchRecording(id).then((clip) => { if (!gone && clip) setRecording({ of: id, clip }) })
+    })
+    return () => { gone = true; stop() }
+  }, [id])
   const retry = () => { setState('loading'); load() }
 
   // While it is open, look for a new message or a change of status every 5 s, only while the app is visible.
@@ -432,6 +450,9 @@ function ThreadPage({ id, layout, onTicket }) {
   const ticket = thread.ticket
   const head = splitUrgent(ticket.subject)
   const msgs = thread.messages || []
+  // the report's recording sits under its first message (never one kept from another conversation)
+  const clip = recording?.of === id ? recording.clip : null
+  const clipUnder = recordingHolder(msgs, clip)
   const closed = isClosed(ticket)
   // "Seen by support" sits under the member's latest message once the team has opened the thread after it.
   const lastMine = [...msgs].reverse().find((m) => m.sender_role !== 'admin')
@@ -455,14 +476,15 @@ function ThreadPage({ id, layout, onTicket }) {
         </div>
         <ol className={css.messages} aria-label={THREAD_MESSAGES}>
           {msgs.map((m) => (
-            <Message key={m.id} m={m} pictures={pictures[m.id]} receipt={seen && m === lastMine ? SEEN_BY_SUPPORT : null} />
+            <Message key={m.id} m={m} pictures={pictures[m.id]} recording={m.id === clipUnder ? clip : null}
+              receipt={seen && m === lastMine ? SEEN_BY_SUPPORT : null} />
           ))}
         </ol>
         {fixAsk ? (
           <div className={css.ask} data-thread-fix="">
             <span>{FIX_ASK}</span>
             <span className={css.askActions}>
-              <button type="button" className={panel.btnBright} aria-disabled={off} onClick={yesFixed}>{FIX_YES}</button>
+              <button type="button" className={panel.btnBright} data-lead="" aria-disabled={off} onClick={yesFixed}>{FIX_YES}</button>
               <button type="button" className={panel.btn} aria-disabled={off} onClick={stillWrong}>{FIX_NO}</button>
             </span>
           </div>
@@ -475,7 +497,7 @@ function ThreadPage({ id, layout, onTicket }) {
           <div className={css.ask} data-thread-solved="">
             <span>{SOLVED_ASK}</span>
             <span className={css.askActions}>
-              <button type="button" className={panel.btnBright} aria-disabled={off} onClick={solved}>{SOLVED_YES}</button>
+              <button type="button" className={panel.btnBright} data-lead="" aria-disabled={off} onClick={solved}>{SOLVED_YES}</button>
               <button type="button" className={panel.btn}
                 onClick={() => textRef.current?.focus({ preventScroll: true })}>{SOLVED_NO}</button>
             </span>
