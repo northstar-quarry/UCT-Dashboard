@@ -47,6 +47,7 @@ from api.services import reply_voice
 from api.services import own_data_units
 from api.services import style_capabilities
 from api.services import door_repair_choice
+from api.services import door_reply_wording   # (2026-12-25) a wording fault goes to the reply check
 from api.services import door_repair_record   # (2026-12-25) what started a repair, and what shipped
 from api.services import door_repair_carry
 from api.services import door_threw                         # (2026-12-24) a build that stops with an error
@@ -152,7 +153,8 @@ def contract() -> str:
     text = CONTRACT_PATH.read_text(encoding="utf-8")
     for name, value in _contract_values().items():
         text = text.replace("{{" + name + "}}", value)
-    return text
+    from api.services import reply_brief           # (2026-12-25) rule 6, the reply: what is on the chart first
+    return reply_brief.contract_text(text)
 
 
 def _contract_values() -> Dict[str, str]:
@@ -1335,7 +1337,8 @@ def reply_fidelity_problems(reply: Any, source: Any) -> List[Dict[str, Any]]:
                 and _claimed(sentence, hist.start(), hist.end())
                 and not _read_not_drawn(sentence, hist.start(), hist.end())):
             whys.append("declares no histogram output")
-        painted = _CANDLES_COLOURED.search(sentence)
+        # (2026-12-25) "a background shades every bar where ..." is the program's own background output (`door_reply_wording`)
+        painted = door_reply_wording.paint_claim(_CANDLES_COLOURED, sentence, types)
         # the statement is itself the claim (no draw verb needed: "candles are tinted"); an offer, a question, a
         # condition or a denial just before it claims nothing
         if (painted and "barcolor" not in types and "barcolor" not in source and not sentence.rstrip().endswith("?")
@@ -2618,6 +2621,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             trace["js"]["edit"] = True
         verdicts: Dict[str, Any] = {}
         verify_repaired = False
+        wording_only: List[Any] = []   # (2026-12-25) [the draft, its flagged sentences] sent to the reply check
         picture_read = None     # ⭐⭐ (2026-12-21) what this turn's first answer said the picture prints (`picture_reads`)
         picture_fit: Dict[str, Any] = {}   # (2026-12-22) the turn's one fit to the picture (`door_picture_fit`)
         spec_tried = None       # ⭐⭐ (2026-12-10, DOOR_SPEC=check) the original's run, while a spec repair is judged
@@ -2716,7 +2720,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # ⭐⭐ (2026-12-17) the writer's reply is checked against the code it ships with (`script_reply.checked_reply`):
             # one reply-only call while the turn has room; no answer leaves the reply as written. DOOR_REPLY_CHECK=off
             elif reply and source and not held:
+                flagged = wording_only[1] if wording_only and wording_only[0] is answer else None
                 got = script_reply.checked_reply(message, source, reply, "js", prior_code=(prior or {}).get("source"),
+                                                 notes=door_reply_wording.notes_block(flagged) if flagged else "",
                                                  last_call_s=extra_state["last_call_s"], user_id=user_id,
                                                  market_date=market_date, cap_usd=cap_usd, calls=calls,
                                                  trace=trace["js"], cap_chars=REPLY_MAX_CHARS)
@@ -2738,6 +2744,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             from api.services import script_conversation as _sc
             offer = reply_voice.closing_offer(said)    # (2026-12-20) kept last, after every door line below
             said = reply_claims.blanket_settings_cut(said, source, trace["js"])   # (2026-12-24) "every threshold is a setting"
+            # (2026-12-26) a colour word is a colour the program draws; a drawn colour is never "fixed" (`door_reply_colours`)
+            from api.services import door_reply_colours   # noqa: PLC0415 -- read where it is used
+            said = door_reply_colours.mended(said, source, trace["js"])
             # ⭐⭐ (2026-12-09, communication audit D2 / D3) how to read it, and the numbers chosen on a first build
             drawn_before = set(reply_voice.legend_items_js((prior or {}).get("source"), turns))   # an edit: only what is new
             legend = reply_voice.legend_line(reply, [i for i in reply_voice.legend_items_js(source, turns)
@@ -3222,11 +3231,19 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # is sent back while a call is left; the last attempt ships with the sentence cut (`ship`)
                 unfaithful = reply_fidelity_problems(reply, source)
                 if unfaithful and extra_state["attempts"] < MAX_CALLS:
-                    trace["js"]["reply_fidelity"] = True
                     # ⭐⭐ (2026-12-21, set m ask M024: 7 of 7 builds shipped with "its lengths are fixed in the code" had
                     # spent the turn's one repair here) the draft's self-check findings ride the same call
                     # (`door_repair_choice.with_self_check`): no further call, and none on a turn with no finding
                     drafted = verified(source)
+                    # ⭐⭐ (2026-12-25) a clean draft whose only fault is its wording keeps its program: the sentences go
+                    # to the reply check (`door_reply_wording`), and the rest of this step runs as for any clean draft
+                    if door_reply_wording.to_check(drafted):
+                        trace["js"][door_reply_wording.ROUTE] = True
+                        wording_only[:] = [answer, unfaithful]
+                        unfaithful = []
+                    else:
+                        trace["js"]["reply_fidelity"] = True
+                if unfaithful and extra_state["attempts"] < MAX_CALLS:
                     wording = reply_fidelity_repair(unfaithful)
                     if drafted.findings:
                         trace["js"]["reply_fidelity_with_verify"] = list(door_repair_choice.codes_said(drafted.findings))

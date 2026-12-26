@@ -30,6 +30,7 @@ import { AuthContext } from '../../context/AuthContext'
 import { useFlagged } from '../../hooks/useFlagged'
 import useWatchlistAlerts from '../../hooks/useWatchlistAlerts'
 import { alertRefusal } from '../../lib/priceAlert'
+import { priceInput } from '../../lib/presentation/quoteFormat'
 import useRealtimePrices from '../../hooks/useRealtimePrices'
 import { createNoteViaApi } from '../../pages/journal-2-0/lib/noteCreation'
 import { JournalToast } from '../../pages/journal-2-0/lib/useJournalToast'
@@ -379,9 +380,10 @@ export default function useChartHubSection({ tf, symbol, customTfs, onTf, onDraw
     if (!api?.createAlert) { onToast('Sign in to set an alert'); return }
     const price = api.priceFor?.(symbol)
     if (price == null) { onToast(`No live price for ${symbol}`); return }
-    const at = Number(price.toFixed(2))
-    Promise.resolve(api.createAlert(symbol, at, 'above'))
-      .then((r) => onToast(alertRefusal(r) || `Alert set on ${symbol} at ${at.toFixed(2)}`))
+    // the number the page's own alert sheet starts from (cents set a small coin's alert at 0)
+    const at = priceInput(price)
+    Promise.resolve(api.createAlert(symbol, Number(at), 'above'))
+      .then((r) => onToast(alertRefusal(r) || `Alert set on ${symbol} at ${at}`))
       .catch(() => onToast('Could not set the alert'))
   }, [symbol, onToast])
 

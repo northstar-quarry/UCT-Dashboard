@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-25) a clean draft whose only fault is its reply's wording keeps its program (the reply check is told the flagged sentences); a background shading every bar is no candle claim when the program declares one.",
+ "mutants": [
+  {
+   "id": "RW-1",
+   "mutant": "a clean draft's wording fault is sent back to the writer again",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                    if door_reply_wording.to_check(drafted):",
+   "to": "                    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_wording.py",
+   "expectRed": "test_THE_TURN_a_clean_draft_with_a_wrong_sentence_keeps_its_program"
+  },
+  {
+   "id": "RW-2",
+   "mutant": "a draft with a code finding skips the writer's repair too",
+   "file": "api/services/door_reply_wording.py",
+   "from": "                and not getattr(drafted, \"findings\", None))",
+   "to": "                )",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_wording.py",
+   "expectRed": "test_CONTROL_a_draft_with_a_code_finding_still_gets_the_writers_repair"
+  },
+  {
+   "id": "RW-3",
+   "mutant": "a draft whose check did not run is taken as clean",
+   "file": "api/services/door_reply_wording.py",
+   "from": "script_reply.reply_check_on() and getattr(drafted, \"ran\", False)",
+   "to": "script_reply.reply_check_on()",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_wording.py",
+   "expectRed": "test_CONTROL_a_draft_whose_check_did_not_run"
+  },
+  {
+   "id": "RW-4",
+   "mutant": "the reply check is not told which sentences were flagged",
+   "file": "api/services/script_reply.py",
+   "from": "    if notes:\n        parts.append(notes)\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_wording.py",
+   "expectRed": "test_the_check_is_told_the_flagged_sentences"
+  },
+  {
+   "id": "RW-5",
+   "mutant": "the turn passes no notes to the reply check",
+   "file": "api/services/script_js_conversation.py",
+   "from": "notes=door_reply_wording.notes_block(flagged) if flagged else \"\",",
+   "to": "notes=\"\",",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_wording.py",
+   "expectRed": "test_THE_TURN_a_clean_draft_with_a_wrong_sentence_keeps_its_program"
+  },
+  {
+   "id": "RW-6",
+   "mutant": "a true background sentence is read as coloured candles again",
+   "file": "api/services/door_reply_wording.py",
+   "from": "        if not background_shade(sentence, m, types):",
+   "to": "        if True:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_wording.py",
+   "expectRed": "test_a_background_shading_every_bar_is_no_candle_claim"
+  },
+  {
+   "id": "RW-7",
+   "mutant": "a background sentence is passed without the program declaring a background",
+   "file": "api/services/door_reply_wording.py",
+   "from": "painted.group(\"noun3\") and \"background\" in types",
+   "to": "painted.group(\"noun3\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_wording.py",
+   "expectRed": "test_a_background_shading_every_bar_is_no_candle_claim"
+  },
+  {
+   "id": "RW-8",
+   "mutant": "the switch no longer restores today's path",
+   "file": "api/services/door_reply_wording.py",
+   "from": "    return (os.environ.get(ENV) or \"on\")",
+   "to": "    return (os.environ.get(ENV + \"_UNREAD\") or \"on\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_wording.py",
+   "expectRed": "test_CONTROL_with_either_switch_off_the_writer_repairs_the_wording_as_before"
+  }
+ ]
+}
