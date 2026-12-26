@@ -39,7 +39,7 @@ import { isStreamPath, handleStream } from "./stream.js";
 import { isBarsHistoryPath, handleBarsHistory, BARS_HISTORY_PREFIX } from "./bars_history.js";
 import { referenceRouteOf, handleReference, GATE_PAID, underReferencePrefix, referencePassThrough } from "./reference.js";
 import { isPackPath, handlePack } from "./packs.js";
-import { coinRead, COIN_HISTORY_WEB_TIMEOUT_MS } from "./coins.js";
+import { coinRead, isCoinApiPath, COIN_HISTORY_WEB_TIMEOUT_MS, COIN_LIVE_HEDGE_MS } from "./coins.js";
 import { BARS_TIER_ORIGIN, readTail, TIER_FAILED, TIER_SHED_HEADER, isDeliberateTierShed, tierAuthHeaders,
          TIER_ORIGIN_HEADER, TIER_HANDOFF, isTierHandoff } from "./tail.js";
 
@@ -711,6 +711,26 @@ export default {
         cache: typeof caches !== "undefined" ? caches.default : null,
         waitUntil: ctx && ctx.waitUntil ? (p) => ctx.waitUntil(p) : null,
       });
+    }
+    // A coin's prices (coins.js, 2026-12-26): the board, a header's quote, a list's rows. Web answers, as before; while it
+    // restarts, an entitled member's read is answered by bars-api. Reaches this Worker only once its route exists.
+    if (isCoinApiPath(url.pathname)) {
+      const h = new Headers(request.headers);
+      h.delete("host");
+      h.delete(TIER_ORIGIN_HEADER);
+      let entitled = false;
+      try {
+        const cls = await classifyRequest(request, env && env.CHART_EDGE_SECRET);
+        entitled = cls === VALID || cls === SERVICE_VALID;
+        const kept = stripEdgeCookie(request.headers.get("cookie"));
+        if (kept === null) h.delete("cookie"); else h.set("cookie", kept);
+        h.delete(SERVICE_HEADER);
+      } catch (_e) { /* not entitled: web decides alone */ }
+      const web = WEB_ORIGIN + url.pathname + url.search;
+      const opts = { method: request.method, headers: h, redirect: "manual" };
+      if (request.method !== "GET") return fetch(web, { ...opts, body: request.body });
+      return (await coinRead(url, { askWeb: (signal) => fetch(web, { ...opts, signal }), fetchImpl: (u, o) => fetch(u, o),
+                                    env, entitled, hedgeMs: COIN_LIVE_HEDGE_MS })) || webUnreachableShed();
     }
     // anything else under a reference prefix: untouched, but never with the edge-only stale directive (review of #4850 M1)
     if (underReferencePrefix(url.pathname)) return referencePassThrough(request);

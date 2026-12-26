@@ -24,6 +24,7 @@ def client(monkeypatch, tmp_path):
         t0 = int(NOW) // 3600 * 3600
         return {t0 - i * 3600: {"t": t0 - i * 3600, "o": 1.0, "h": 1.1, "l": 0.9, "c": 1.0, "v": 1.0} for i in range(48)}
     monkeypatch.setattr(cb, "_read_intraday", read)
+    monkeypatch.setattr(cb, "_ensure_list", lambda: None)
     c = TestClient(bam._build_app())                                            # no lifespan: no warmers start
     c.asked = asked
     yield c
@@ -71,7 +72,7 @@ def test_with_no_secret_configured_nobody_is_answered(client, monkeypatch):
     assert client.asked == []
 
 
-@pytest.mark.parametrize("path", ["bars/AAPL", "bars/USD", "bars-pack/BTCUSD", "quote/BTCUSD"])
+@pytest.mark.parametrize("path", ["bars/AAPL", "bars/USD", "bars-pack/BTCUSD", "quote/BTCUSD"])   # prices: /coin-live
 def test_only_a_coin_and_only_the_two_chart_reads(client, path):
     assert client.get("/internal/coin/%s?tf=60" % path, headers=EDGE).status_code == 404
     assert client.asked == []
@@ -84,8 +85,18 @@ def test_the_public_routes_still_hand_a_coin_to_web(client):
     assert client.asked == []
 
 
-def test_no_live_feed_starts_here(client, monkeypatch):
-    from api.services import crypto_fmp_live, crypto_live
-    monkeypatch.setattr(crypto_fmp_live, "_launch", lambda: pytest.fail("a live feed was started"))
-    monkeypatch.setattr(crypto_live, "_spawn", lambda *a: pytest.fail("a live feed was started"))
-    assert client.get("/internal/coin/bars/BTCUSD?tf=60", headers=EDGE).status_code == 200
+def test_the_public_routes_hand_a_coin_to_web_also_while_this_server_stands_in(client):
+    cb._listed["SOLUSD"] = {"name": "Solana", "base": "SOL", "quote": "USD"}
+    cb.stand_in(True)
+    for p in ("bars/BTCUSD", "bars/SOLUSD", "bars-history/SOLUSD"):
+        assert client.get("/api/%s?tf=60" % p, headers=EDGE).status_code == 501
+    assert cb.enabled() is False and cb.allowed({"plan": "pro"}) is False
+
+
+def test_a_visitor_cannot_start_the_live_feed(client, monkeypatch):
+    from api.services import crypto_fmp_live
+    monkeypatch.setattr(crypto_fmp_live, "watch", lambda *a: pytest.fail("the feed was started"))
+    monkeypatch.setattr(crypto_fmp_live, "watch_list", lambda *a: pytest.fail("the feed was started"))
+    for p in ("coin/bars/BTCUSD?tf=60", "coin-live/markets", "coin-live/quote?symbol=BTCUSD", "coin-live/rows?tickers=BTCUSD"):
+        assert client.get("/internal/" + p).status_code == 404
+    assert cb.serving() is False                                                # and coins stay off in this process
