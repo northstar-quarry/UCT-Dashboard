@@ -2189,6 +2189,14 @@ def start_screener_snapshot_warm():
             print(f"[startup] screener self-warm: early init_db failed "
                   f"(warm/build path will retry): {type(e).__name__}: {e}")
         try:
+            # ALSO before the delay: the first member to open the Screener after a deploy
+            # waited on the disk for this (see `read_into_memory`).
+            began = time.monotonic()
+            read = snapshot_db.read_into_memory()
+            print(f"[startup] screener tables read into memory in {time.monotonic() - began:.1f} s: {read}")
+        except Exception as e:
+            print(f"[startup] screener tables NOT read into memory: {type(e).__name__}: {e}")
+        try:
             time.sleep(delay)
             # Imported HERE, not closed over from the caller. The previous cut
             # of this block referenced a `snapshot_builder` bound in another
