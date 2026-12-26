@@ -13,7 +13,7 @@ import { addableRows } from './capabilities/indicatorEdits'
 import { resolvedTicker, isReservedWord, PRONOUNS } from './nl/tickers'
 import { sanitizeChartTabs } from '../pages/charts/chartTabs'
 import { CLICK_ACT_NP } from './clickRef'
-import { exclusionObjectSpans, namedAnchorRelation, wholeLinesNamed, clickLineMatch, clickLineHits, activeText, relationAnchor, blankStated, negatedClick, withoutExclusions, excludedCharts, everyExceptSet, withoutAnchorRel } from './spatialCheck'
+import { exclusionObjectSpans, namedAnchorRelation, wholeLinesNamed, countedLineForm, clickLineMatch, clickLineHits, activeText, relationAnchor, blankStated, negatedClick, withoutExclusions, excludedCharts, everyExceptSet, withoutAnchorRel } from './spatialCheck'
 
 // Words that point at "the chart in front of me". "it" counts only for a CHART-kind op ("make it
 // weekly"), never on its own ("put it in Momentum", "what is it" are not about a chart).
@@ -1246,8 +1246,9 @@ function clickFits(said, charts, sel) {
 export function screenUnnamedTargets({ host, ops, text, context = null, pickedRefs = [], getTargetKind, getCapability, subject = null, ignoreCount = false }) {
   if (pointsAtChart(text, { chartOp: true, charts: host?.charts?.list?.() || [] })) return null
   // an ANSWER to the model's question is read with the words that question was about (`context`)
-  const words = context ? `${text} ${context}` : String(text || '')
   const charts = host?.charts?.list?.() || []
+  // "the bottom two" is the bottom row, when the board and the whole sentence settle it (spatialCheck.countedLineForm)
+  const words = context ? `${text} ${context}` : countedLineForm(text, charts) ?? String(text || '')
   if (charts.length < 2) return null
   // ⛔ D23 / probe 50e1: charts that all follow ONE link colour are one object (a change to one moves them all) — never asked which
   if (new Set(charts.map(c => (typeof c.group === 'string' && c.group && !c.group.startsWith('N') ? `g:${c.group}` : `c:${c.ref}`))).size === 1) return null
