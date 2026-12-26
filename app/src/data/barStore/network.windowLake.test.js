@@ -49,7 +49,7 @@ function periodOf(tf, t) {
   const d = new Date((t - 5 * 3600) * 1000).toISOString()   // (an ET-ish calendar is enough to cut pieces)
   const y = d.slice(0, 4), m = Number(d.slice(5, 7))
   if (tf === 1) return `${y}-${String(m).padStart(2, '0')}`
-  if (tf === 5) return `${y}-Q${Math.ceil(m / 3)}`
+  if (tf === 5) return `${y}Q${Math.ceil(m / 3)}`   // (FORMAT.md's names: `YYYY-MM`, `YYYYQn`, `YYYY`)
   return y
 }
 /** A fake history source over `market` ({ SYM: { tf: rows } }): loadIndex / loadBars as historyLake/source.js answers them
@@ -1320,6 +1320,57 @@ describe('W16 — a young listing\'s short window is whole when its rows begin o
     expect(h.network.windowSource(K)).toBe('lake')
   })
 
+  it('⛔ (review of #6552, item 4) a lake read whose pieces skip a calendar period (`contiguous` not stated) waits for the origin', async () => {
+    const o = gatedOrigin(Y)
+    const feed = createHistoryFeed({ source: fakeSource(Y, { through: LAKE_THROUGH }) })
+    const history = { ...feed, windowBars: async (...a) => { const got = await feed.windowBars(...a); if (!got) return got; const { contiguous, ...rest } = got; return rest } }
+    const h = net({ request: o.request, history, listingOf: listed() })
+    const K = winKey('ABC', '5', ISO)
+    h.network.start(K)
+    await h.run()
+    expect(h.registry.peek(K)?.restSeen === true).toBe(false)
+    expect(o.pend.length).toBe(1)
+  })
+  it('(review of #6552, item 2) the first trade day is the ET day: a first row at 19:00 ET (the next day in UTC) still proves it', async () => {
+    const late = young.filter((b) => b.t >= etMidnightEpoch(LIST_ISO) + 19 * 3600)
+    expect(new Date(late[0].t * 1000).toISOString().slice(0, 10), 'NON-VACUITY: the UTC day is the next one').toBe('2006-03-02')
+    const { h, o, K, landed } = await chartRead(listed(), { lake: { ABC: { 5: late } } })
+    expect(landed, 'landed on the ET day').toBe(true)
+    expect(o.pend.length).toBe(0)
+    expect(h.registry.peek(K).bars[0].t).toBe(late[0].t)
+    // and the mirror: a listing stated for the UTC day is not the first row's day
+    const m = await chartRead(listed({ first_trade_date: '2006-03-02' }), { lake: { ABC: { 5: late } } })
+    expect(m.landed).toBe(false)
+  })
+  it('(review of #6552, item 3) the race: an origin that answers SHORT first, the proven lake after it, inside the ceiling: the lake lands once', async () => {
+    const { WINDOW_LAKE_HEAD_START_MS, WINDOW_LAKE_MAX_WAIT_MS } = await import('./network')
+    const source = fakeSource(Y, { through: LAKE_THROUGH })
+    let open
+    const gate = new Promise((r) => { open = r })
+    const inner = source.loadIndex
+    source.loadIndex = vi.fn(async (sym) => { await gate; return inner(sym) })
+    const o = gatedOrigin(Y)
+    const h = net({ request: o.request, history: createHistoryFeed({ source }), listingOf: listed() })
+    const K = winKey('ABC', '5', ISO)
+    const seen = draws(h, K)
+    h.network.start(K)
+    await h.run()
+    const i = h.timers.findIndex((t) => t.ms === WINDOW_LAKE_HEAD_START_MS)
+    expect(i, 'the head start').toBeGreaterThanOrEqual(0)
+    const [hs] = h.timers.splice(i, 1); hs.fn(); await h.flush()
+    expect(o.pend.length, 'the origin asked beside the slow lake').toBe(1)
+    const want = originTo(young, ISO, 100000)
+    o.pend[0].go()   // (its `to=` answer: SHORT of the asked rows, as the series is)
+    await h.flush()
+    expect(h.registry.peek(K)?.restSeen ?? false, 'the short origin waits for the lake (the ceiling)').toBe(false)
+    expect(h.timers.some((t) => t.ms === WINDOW_LAKE_MAX_WAIT_MS)).toBe(true)
+    open()
+    await h.flush()
+    expect(h.network.windowSource(K)).toBe('lake')
+    expect(ohlcv(h.registry.peek(K).bars)).toEqual(want)
+    expect(seen.length, 'one draw').toBe(1)
+    expect(h.timers.some((t) => t.ms === WINDOW_LAKE_MAX_WAIT_MS), 'the ceiling went with the lake').toBe(false)
+  })
   // the held rows (`_windowFromHeld`): the present key holds the young series from its first row, no `series_from` stated
   it('the present key\'s rows that begin on the first trade day answer the window: no /api/bars, no lake read', async () => {
     const NOON = Date.UTC(2026, 10, 24, 17)
@@ -1343,10 +1394,40 @@ describe('W16 — a young listing\'s short window is whole when its rows begin o
     expect(g.bars).toEqual(ohlcv(want))
     expect((await go(undefined)).from, 'CONTROL no listing kept: refused (rows-back-short), as before').not.toBe('held')
     expect((await go(listed({ first_trade_date: '2006-02-28' }))).from, 'another first trade day').not.toBe('held')
+    // (review of #6552, item 3) the held path takes the same proof, and refuses the same way
+    expect((await go(listed({ first_trade_final: false }))).from, 'a listing not FINAL').not.toBe('held')
+    expect((await go(listed({ history_from_first_trade: false }))).from, 'the history said NOT to start on the first trade day').not.toBe('held')
+    expect((await go(listed({ history_from_first_trade: undefined }))).from, 'no statement').not.toBe('held')
   })
 })
 
 describe('W17 — historyFeed windowBars says when a short window is ALL the lake holds before the date (`complete`)', () => {
+  it('(review of #6552, item 4) `contiguous`: no calendar period skipped between the pieces read; a skipped quarter is a hole', async () => {
+    const whole = { ABC: { 5: makeSeries(21, 5, '2005-12-27', '2006-01-05') } }                // 2005Q4, 2006Q1
+    const holed = { ABC: { 5: [...makeSeries(21, 5, '2005-07-05', '2005-07-08'), ...makeSeries(22, 5, '2006-01-03', '2006-01-05')] } }   // 2005Q3, 2006Q1
+    const read = (m) => createHistoryFeed({ source: fakeSource(m) }).windowBars(winKey('ABC', '5', '2006-01-05'), { bars: 50000 })
+    const a = await read(whole)
+    expect(a).toMatchObject({ complete: true, contiguous: true })
+    const b = await read(holed)
+    expect(b.complete, 'every piece the index names was read').toBe(true)
+    expect(b.contiguous, '2005Q4 has no piece: not proven').toBeUndefined()
+  })
+  it('periodsContiguous / periodOrdinal: FORMAT.md\'s three calendars, one at a time', async () => {
+    const { periodsContiguous, periodOrdinal } = await import('./historyFeed')
+    const P = (...ps) => ps.map((period) => ({ period }))
+    expect(periodsContiguous(P('2025-11', '2025-12', '2026-01'))).toBe(true)
+    expect(periodsContiguous(P('2025Q4', '2026Q1'))).toBe(true)
+    expect(periodsContiguous(P('2024', '2025', '2026'))).toBe(true)
+    expect(periodsContiguous(P('2026'))).toBe(true)
+    expect(periodsContiguous(P('2025-11', '2026-01')), 'a month skipped').toBe(false)
+    expect(periodsContiguous(P('2025Q2', '2025Q4')), 'a quarter skipped').toBe(false)
+    expect(periodsContiguous(P('2024', '2026')), 'a year skipped').toBe(false)
+    expect(periodsContiguous(P('2025', '2025')), 'the same period twice (a stitched predecessor)').toBe(false)
+    expect(periodsContiguous(P('2025Q4', '2026-01')), 'two calendars').toBe(false)
+    expect(periodsContiguous(P('2026-Q1')), 'a name it cannot read').toBe(false)
+    expect(periodsContiguous([])).toBe(false)
+    expect(periodOrdinal('2026-13')).toBe(null)
+  })
   const young = M.ABC[5].filter((b) => b.t >= etMidnightEpoch('2006-03-01'))
   it('short, every piece read: complete; whole: not stamped', async () => {
     const feed = createHistoryFeed({ source: fakeSource({ ABC: { 5: young } }, { through: LAKE_THROUGH }) })
@@ -1358,12 +1439,12 @@ describe('W17 — historyFeed windowBars says when a short window is ALL the lak
     expect(whole.complete).toBeUndefined()
   })
   it('⛔ an older piece that comes back EMPTY (a deficit pass that read nothing): not complete', async () => {
-    const two = { ABC: { 5: makeSeries(9, 5, '2005-12-01', '2006-01-31') } }   // two pieces: 2005-Q4, 2006-Q1
+    const two = { ABC: { 5: makeSeries(9, 5, '2005-12-01', '2006-01-31') } }   // two pieces: 2005Q4, 2006Q1
     const src = fakeSource(two)
     const inner = src.loadBars
     const innerIdx = src.loadIndex
     // an index that over-counts the newest piece, so the first pass takes it alone and a deficit pass reads the older one
-    src.loadIndex = vi.fn(async (sym) => { const ix = await innerIdx(sym); return { ...ix, series: { 5: { ...ix.series[5], '2006-Q1': { ...ix.series[5]['2006-Q1'], bars: 10000000 } } } } })
+    src.loadIndex = vi.fn(async (sym) => { const ix = await innerIdx(sym); return { ...ix, series: { 5: { ...ix.series[5], '2006Q1': { ...ix.series[5]['2006Q1'], bars: 10000000 } } } } })
     const run = async (emptyOlder) => {
       let n = 0
       const empty = { t: new Float64Array(0), o: new Float64Array(0), h: new Float64Array(0), l: new Float64Array(0), c: new Float64Array(0), v: new Float64Array(0) }

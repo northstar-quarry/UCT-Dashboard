@@ -1167,8 +1167,10 @@ export function createNetwork({
         if (got && got.newestUnknown && plainHeld) transient = true
         if (!(got && Array.isArray(got.bars) && got.bars.length && _windowSeamOk(r.key, got))) return null
         const out = { ticker: p.sym, tf: p.tf, bars: got.bars, source: 'lake', ..._lakeMark(got) }
-        // ⭐ (2026-12-26) every piece before the date read (`complete`) and its first row on the first trade day
-        if (got.bars.length < bars && got.complete === true && _listingWhole(p.sym, got.bars[0].t)) {
+        // ⭐ (2026-12-26) every piece before the date read (`complete`), no calendar period between them skipped
+        // (`contiguous`, review of #6552 item 4: no interior hole the index could hide), and its first row on the first
+        // trade day
+        if (got.bars.length < bars && got.complete === true && got.contiguous === true && _listingWhole(p.sym, got.bars[0].t)) {
           shortWhole.add(out)
           if (dg) dg.whole = 'listing'
         }
