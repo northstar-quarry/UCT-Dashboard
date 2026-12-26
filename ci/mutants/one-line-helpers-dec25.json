@@ -1,0 +1,33 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Engine 154: a function whose body is one line with lines of its own, and one that adds to a list it is handed: one mutant a rule.",
+  "mutants": [
+    {
+      "id": "OL-1",
+      "mutant": "a function that is a `switch` has no arms",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "? { header: header.slice(0, arrow + 1), body: [...header.slice(arrow + 1), ...body], sub: [{ header: header.slice(arrow + 1), body, sub }] } : { sub }",
+      "to": "? { sub } : { sub }",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/oneLineHelpers.test.js",
+      "expectRed": "switch"
+    },
+    {
+      "id": "OL-2",
+      "mutant": "only a `switch` may follow the arrow",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "['switch', 'for', 'while'].includes(header[arrow + 1].value)",
+      "to": "['switch'].includes(header[arrow + 1].value)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/oneLineHelpers.test.js",
+      "expectRed": "for"
+    },
+    {
+      "id": "OL-3",
+      "mutant": "a helper adding to a list it is handed is a call of nothing",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    return dot !== null && !isUserFn(dot[2]) && scope.lookup(dot[1]) !== null && slotTy(scope.lookup(dot[1])) === null\n",
+      "to": "    return false\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/oneLineHelpers.test.js",
+      "expectRed": "list"
+    }
+  ]
+}

@@ -202,15 +202,6 @@
   color: var(--text-bright);
 }
 
-.errorBanner {
-  margin-bottom: 14px;
-  padding: 10px 12px;
-  background: var(--loss-bg);
-  border: 1px solid var(--loss-border);
-  border-radius: var(--radius-lg);
-  color: var(--error);
-  font-size: 12px;
-}
 
 /* ── Primary nav (5 surfaces) ─────────────────────────────────────────────── */
 

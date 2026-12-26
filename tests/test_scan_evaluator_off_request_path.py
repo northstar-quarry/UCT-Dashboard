@@ -622,6 +622,11 @@ _CATCHUP_SCHEDULER_SITE = "api/main.py::_run_scan_sweep_catchup"
 #: exists so that the sweep never shares an interpreter with a request again.
 _CHILD_PROCESS_SITE = "api/services/screener/scan_sweep_jobs.py::run_child"
 
+#: A rule just written in the Create box, run over every stock (2026-12-25): `own_run`'s helper process, at low priority,
+#: on-demand mode, so it writes nothing. ⛔ NOT A REQUEST PATH: the web side (`own_run`) starts it by its module name and never
+#: imports it, and `tests/test_screener_own_run.py::test_the_web_side_never_names_the_evaluator` holds that.
+_OWN_RULE_HELPER_SITE = "api/services/screener/own_run_child.py::answer"
+
 
 def _sweep_call_sites(overlay=None) -> set:
     """Every `api/**` call of an `_ENTRY_POINTS` function, as ``path::function``.
@@ -678,7 +683,7 @@ def _expected_sweep_call_sites() -> set:
     `main.py` would make the expectation equal the measurement and this whole
     census would assert nothing. A named door is the point.
     """
-    out = {_SCHEDULER_SITE, _LIVE_SCHEDULER_SITE, _CATCHUP_SCHEDULER_SITE, _CHILD_PROCESS_SITE}
+    out = {_SCHEDULER_SITE, _LIVE_SCHEDULER_SITE, _CATCHUP_SCHEDULER_SITE, _CHILD_PROCESS_SITE, _OWN_RULE_HELPER_SITE}
     for module, func in _BOUNDED_CALLERS:
         path = _MODULES.get(module)
         assert path is not None, f"{module} is not a module under api/"

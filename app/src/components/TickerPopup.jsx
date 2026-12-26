@@ -30,6 +30,7 @@ import { CHART_FIT_TARGET, fitChartHeightPx, chartHeightCss, shouldUpdateFit } f
 import { chordById, matchesChord } from '../pages/command/chords.js'
 import { openLayers, layerOpenedSince } from '../lib/topLayer'
 import { registerShortcuts } from '../pages/command/shortcutRegistry'
+import TerminalDoor from './TerminalDoor'
 
 // The SAME chart the /charts workspace renders — identity row, session toggle,
 // market clock, timeframe bar, market-cap/earnings/UCT-rating meta, settings
@@ -630,6 +631,10 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
                 >
                   <UIcon name="book" size={14} />
                 </button>
+                <TerminalDoor sym={activeSym} className={styles.actionBtn} onLeave={closeModal}
+                  title="Open in Terminal" aria-label={`Open ${activeSym} in the Terminal`}>
+                  <UIcon name="board" size={14} />
+                </TerminalDoor>
                 <button
                   className={styles.actionBtn}
                   onClick={goToAskAi}

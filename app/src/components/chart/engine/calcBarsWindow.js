@@ -40,10 +40,30 @@
 //
 // ⛔ WHAT IS NOT WITNESSED, AND IS NEVER GUESSED (each named, each a probe in
 // `docs/pine/capture-queue-2026-11-15-calc-bars.md`):
-//   · `request.*` inside a window — REFUSED by name (`CALC_BARS_REQUEST_GUARD`);
+//   · `request.*` inside a window on the HOST lane — REFUSED by name (`CALC_BARS_REQUEST_GUARD`); the run reads it (below);
 //   · REALTIME: TradingView fixes the INITIAL window and appends new bars to it; this
 //     window is re-taken on every run. Until the live probe lands the newest bar of a
 //     windowed run, while it is forming, is WITHHELD by name (`CALC_BARS_FORMING_GUARD`).
+
+// ⭐⭐ ENGINE 155 — HOW MANY BARS A REQUEST INSIDE A WINDOW HAS (`hist-check-649` to `653`, NYSE:RDDT 1D, counts of 100, 110, 600 and
+// 800 over 694 bars, and the control without a count; 15 timeframes of the chart's symbol and of AMEX:SPY): the last
+// floor(N x the chart's period / the requested one), the one still forming among them, with a month of 31 days. So 100 days are 14
+// weeks, 3 months and 2,400 hours. Its first bar is `bar_index` 0 of the request, and nothing reads before it. ⭐ A COUNT LONGER THAN
+// THE CHART LIMITS ITS REQUESTS ALL THE SAME: 800 over 694 days gives 114 of the 145 weeks held.
+const UNIT_SECONDS = Object.freeze({ D: 86400, W: 604800, M: 31 * 86400 })
+const periodSeconds = (code, month = UNIT_SECONDS.M) => {
+  const m = /^([0-9]*)([DWM]?)$/.exec(String(code))
+  if (!m || !(m[1] || m[2])) return null
+  return Number(m[1] || 1) * (m[2] === 'M' ? month : UNIT_SECONDS[m[2]] || 60)
+}
+/** The bars a request of `code` has inside a window of `count` bars of `chartCode` (null: its own period), or null where the
+ *  captures leave two answers (several months as months of 31 days or as parts of a year), and where it would have none. */
+export function requestCountOf(count, code, chartCode) {
+  if (code === null || code === chartCode) return count
+  const of = (month) => { const [a, b] = [periodSeconds(chartCode, month), periodSeconds(code, month)]; return a && b ? Math.floor((count * a) / b) : 0 }
+  const n = of(UNIT_SECONDS.M)
+  return n > 0 && (!/^[0-9]+M$/.test(code) || n === of(365 * 86400 / 12)) ? n : null
+}
 
 /** The non-enumerable record a windowed run's columns carry: `{count, cut, rows}`. */
 export const CALC_BARS_KEY = '__calcBarsWindow'
@@ -86,9 +106,9 @@ export function calcBarsWindowOf(def, rows) {
 }
 
 /** The context a windowed run is handed: its first bar is the history's first bar and
- *  TradingView's `bar_index` 0 (both witnessed, see the header). */
-export function windowContext(ctx) {
-  return { ...(ctx || {}), historyFromListing: true, barIndexFromFirstBar: true }
+ *  TradingView's `bar_index` 0 (both witnessed, see the header). `whole`: every row of the chart and the count, for what it requests. */
+export function windowContext(ctx, whole = null) {
+  return { ...(ctx || {}), historyFromListing: true, barIndexFromFirstBar: true, ...(whole ? { calcBarsOf: { ...whole, listing: !!(ctx && ctx.historyFromListing === true) } } : {}) }
 }
 
 /** Is the newest bar of a windowed run withheld? Unless the caller states it is CLOSED

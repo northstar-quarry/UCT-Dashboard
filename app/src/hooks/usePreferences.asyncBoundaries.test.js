@@ -46,6 +46,10 @@ const ALLOWED = {
     'assigns a local; the stale check follows the try statement',
   'refreshPreferences|catch-body|catch {\n    return null\n  }':
     'returns null; touches nothing',
+  'scheduleKeep|setTimeout|setTimeout(runKeep, wait)':
+    '(review-6508) runKeep serves queued entries of possibly different operations: it checks EACH entry\'s own op.stale() before its request and after every await, and resetPreferencesState clears the queue and this timer on a member change',
+  'scheduleResend|setTimeout|setTimeout(runResends, wait)':
+    '(review-6508 follow-up, the failed-write resend) runResends serves failure records of possibly different operations: it drops a record whose own op is stale before queueing it, each resend is postPref(…, f.op, f), whose first statement is the stale check, and its .then handlers begin with f.op.stale(); resetPreferencesState clears the records and this timer on a member change',
 }
 
 function parse(src) {

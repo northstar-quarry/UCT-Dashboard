@@ -276,8 +276,8 @@
    "id": "TN-31",
    "mutant": "the service stops saying it is told no moment",
    "file": "services/pine_runtime/job.mjs",
-   "from": "'newestBarUnconfirmed', 'momentMs']",
-   "to": "'newestBarUnconfirmed']",
+   "from": "'newestBarUnconfirmed', 'momentMs', 'lowerTfEntries']",
+   "to": "'newestBarUnconfirmed', 'lowerTfEntries']",
    "rail": "node --test services/pine_runtime/test/adapter.test.mjs",
    "expectRed": "the service adapter builds the browser worker"
   },

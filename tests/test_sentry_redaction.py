@@ -10,6 +10,7 @@ import copy
 import json
 import pathlib
 
+import pytest
 import sentry_sdk
 from sentry_sdk.transport import Transport
 
@@ -89,6 +90,68 @@ def test_main_wires_both_hooks_into_sentry_init():
     kws = {k.arg: ast.unparse(k.value) for k in inits[0].keywords}
     assert kws["before_send"] == "_sentry_redaction.before_send"
     assert kws["before_send_transaction"] == "_sentry_redaction.before_send_transaction"
+
+
+# ── What people type never rides along (Release 6 review, finding 3) ─────────
+#
+# The SDK attaches the request body to error events and to transaction samples. On the doors below that body
+# is what a person typed (a Discord /report, a support report, a conversation), so it is dropped there, with
+# the cookies, and kept everywhere else.
+
+TYPED = "The orange fox chart froze when I pressed the purple button"
+NICK = "Pat in the trading room"
+TYPED_DOORS = ["/api/discord/interactions", "/api/auth/reports", "/api/auth/tickets", "/api/auth/tickets/t-1/messages",
+               "/api/auth/feedback", "/api/auth/admin/tickets/t-1/reply", "/api/auth/admin/feedback/f-1/reply"]
+
+
+def _typed_event(path, host="https://uctintelligence.com"):
+    return {"request": {"url": f"{host}{path}", "method": "POST",
+                        "data": {"type": 5, "member": {"nick": NICK}, "data": {"components": [{"value": TYPED}]}},
+                        "cookies": {"uct_session": "a-made-up-cookie"},
+                        "headers": {"User-Agent": "Discord-Interactions/1.0"}},
+            "transaction": path, "level": "error", "tags": {"route": "typed"}}
+
+
+@pytest.mark.parametrize("hook", ["before_send", "before_send_transaction"])
+@pytest.mark.parametrize("path", TYPED_DOORS)
+def test_what_a_person_typed_never_leaves_with_an_event(hook, path):
+    out = getattr(sr, hook)(_typed_event(path))
+    blob = json.dumps(out)
+    seen = {"the body": "data" in out["request"], "the cookies": "cookies" in out["request"],
+            "the words or the name": TYPED in blob or NICK in blob,
+            "the rest": (out["request"]["url"], out["request"]["method"], out["request"]["headers"], out["transaction"],
+                         out["level"], out["tags"])}
+    assert seen == {"the body": False, "the cookies": False, "the words or the name": False,
+                    "the rest": (f"https://uctintelligence.com{path}", "POST", {"User-Agent": "Discord-Interactions/1.0"},
+                                 path, "error", {"route": "typed"})}
+
+
+@pytest.mark.parametrize("hook", ["before_send", "before_send_transaction"])
+@pytest.mark.parametrize("path", ["/api/bars/NVDA", "/api/discord/interactions-log", "/api/auth/reportsx",
+                                  "/api/auth/preferences", "/x/api/auth/reports"])
+def test_a_path_nobody_types_into_keeps_its_body(hook, path):
+    """The control: only the named doors lose their body, and a path that merely starts the same way is not one."""
+    event = _typed_event(path)
+    assert getattr(sr, hook)(copy.deepcopy(event)) == event
+
+
+def test_the_typed_doors_are_one_short_list_and_a_query_does_not_hide_a_door():
+    assert getattr(sr, "TYPED_BODY_PATHS", None) == (
+        "/api/discord/interactions", "/api/auth/reports", "/api/auth/tickets", "/api/auth/feedback",
+        "/api/auth/admin/tickets", "/api/auth/admin/feedback")
+    with_query = sr.before_send(_typed_event("/api/auth/reports?from=menu"))
+    no_address = _typed_event("/api/discord/interactions")
+    del no_address["request"]["url"]                                       # the route's name still says which door
+    seen = {"with a query": "data" in with_query["request"], "named by the route": "data" in sr.before_send(no_address)["request"]}
+    assert seen == {"with a query": False, "named by the route": False}
+
+
+def test_a_failure_while_looking_at_the_path_drops_the_body(monkeypatch):
+    def boom(_event):
+        raise RuntimeError("boom")
+    monkeypatch.setattr(sr, "_typed_door", boom, raising=False)
+    out = sr.before_send(_typed_event("/api/bars/NVDA"))
+    assert ("data" in out["request"], "cookies" in out["request"], out["level"]) == (False, False, "error")
 
 
 class _Capture(Transport):

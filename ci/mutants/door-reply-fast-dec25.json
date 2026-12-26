@@ -1,0 +1,24 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-25) the reply calls (reply check, empty reply) run in fast mode through door_speed.send like every other door call; DOOR_REPLY_FAST=off sends them directly.",
+ "mutants": [
+  {
+   "id": "RFAST-1",
+   "mutant": "the reply call is sent directly again, never fast",
+   "file": "api/services/script_reply.py",
+   "from": "            sender = (lambda **r: door_speed.send(send, r)) if reply_fast_on() else send",
+   "to": "            sender = send",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_fast.py",
+   "expectRed": "test_THE_CASE_the_reply_check_goes_through_door_speed"
+  },
+  {
+   "id": "RFAST-2",
+   "mutant": "the switch no longer restores the direct call",
+   "file": "api/services/script_reply.py",
+   "from": "    return (os.environ.get(REPLY_FAST_ENV) or \"on\")",
+   "to": "    return (os.environ.get(REPLY_FAST_ENV + \"_UNREAD\") or \"on\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_fast.py",
+   "expectRed": "test_CONTROL_DOOR_REPLY_FAST_off_is_the_direct_call_as_before"
+  }
+ ]
+}

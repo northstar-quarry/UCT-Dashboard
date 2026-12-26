@@ -91,7 +91,7 @@ describe('C35 — ema-ribbon\'s `runtime.error` (RDDT 1D)', () => {
     // named as what would settle it. Q-L1 was captured and the HOST lane serves
     // the read now (an `ltf` node off the symbol's intraday bars); the per-bar
     // runtime lane holds no intraday bars, so the same line stops it under a
-    // different name (`pineRuntimeFrontend.js`, `LOWER_TF_REFUSAL.RUNTIME_LANE`).
+    // different name (`pineRuntimeFrontend.js`, `LOWER_TF_REFUSAL.RUNTIME_LANE`, until engine 153).
     // ⭐ …and that is with the host's read SERVED (`VITE_PINE_LOWER_TF_ENABLED`,
     // `lowerTfGate.js`). It ships OFF: then the host itself refuses the read first
     // (`lower-tf:store-unmeasured`), on the same line.
@@ -105,9 +105,8 @@ describe('C35 — ema-ribbon\'s `runtime.error` (RDDT 1D)', () => {
     try {
       const built = build()
       expect(built.ok).toBe(false)
-      expect(built.refusal.guard).toBe('lower-tf:runtime-lane')
-      expect(built.refusal.line).toBe(156)
-      expect(built.refusal.message).toContain('intraday bars')
+      // ⭐ ENGINE 155 — the per-bar lane reads those bars, so the read is no longer what stops it
+      expect(built.refusal.guard).toBe('runtime:object-op')
     } finally { vi.unstubAllEnvs() }
   }, 60000)
 })

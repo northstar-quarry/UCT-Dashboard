@@ -7,7 +7,8 @@ import {
   DEFERRED_KEYS_BY_SURFACE,
   splitAggregate,
   mergeDeferred,
-  needsDeferred,
+  listsMissing,
+  surfaceOf,
   partsFrom,
   PART_NAMES,
   isPartName,
@@ -101,13 +102,21 @@ describe('what may be deferred', () => {
     // it during render, so deferring it would break the cap filter, not delay it.
   })
 
-  it('needsDeferred spots a bootstrap payload a surface cannot render from', () => {
+  it('listsMissing names what an open tab still has to fetch', () => {
     const { bootstrap } = splitAggregate(makeD())
-    expect(needsDeferred(bootstrap, 'marketRead')).toBe(true)
-    expect(needsDeferred(bootstrap, 'tracker')).toBe(true)
-    expect(needsDeferred(makeD(), 'marketRead')).toBe(false)
-    expect(needsDeferred(bootstrap, 'notASurface')).toBe(false)
-    expect(needsDeferred(null, 'marketRead')).toBe(false)
+    expect(listsMissing(bootstrap, surfaceOf('Leaderboard'))).toEqual(['all_directional'])
+    expect(listsMissing(bootstrap, surfaceOf('OI Check'))).toEqual(['WATCH'])
+    expect(listsMissing(makeD(), surfaceOf('Leaderboard'))).toEqual([])
+    expect(listsMissing(null, surfaceOf('Leaderboard'))).toEqual([])
+    // An EMPTY list has arrived; only an absent one is missing.
+    expect(listsMissing({ ...bootstrap, WATCH: [] }, surfaceOf('OI Check'))).toEqual([])
+  })
+
+  it('the default tab, and Search for one ticker, ask for nothing more', () => {
+    const { bootstrap } = splitAggregate(makeD())
+    expect(listsMissing(bootstrap, surfaceOf('Market Read'))).toEqual([])
+    expect(listsMissing(bootstrap, surfaceOf('Search'))).toEqual([])
+    expect(listsMissing(bootstrap, surfaceOf('Search', { batch: true }))).toEqual(['all_directional'])
   })
 })
 
@@ -203,6 +212,30 @@ describe('the deferral claim is re-derived from OptionsFlow.jsx', () => {
     }
   })
 
+  /** The deferred lists read inside one tab's own block of the page. */
+  function listsReadBy(tab) {
+    const at = lines.map((l, i) => [i + 1, l.match(/^ {8}\{tab\s*===\s*"([A-Za-z ]+)"/)]).filter(([, m]) => m)
+    const i = at.findIndex(([, m]) => m[1] === tab)
+    expect(i, `no block for the ${tab} tab`).toBeGreaterThan(-1)
+    const keys = keysReadIn([at[i][0], i + 1 < at.length ? at[i + 1][0] - 1 : lines.length])
+    return DEFERRED_KEYS.filter((k) => keys.has(k) && !INTERACTION_KEYS.includes(k))
+  }
+
+  it('⛔ every list a tab reads is one the page fetches when that tab opens', () => {
+    // On production the Leaderboard and OI Check were blank: each read a list nothing asked for.
+    const absent = splitAggregate(makeD()).bootstrap
+    expect(listsReadBy('Leaderboard')).toEqual(['all_directional'])   // CONTROL: the reader finds reads
+    for (const tab of ['Leaderboard', 'Top Flow', 'Leaders', 'Confluence', 'OI Check', 'Tracker', 'Watchlist']) {
+      const fetched = listsMissing(absent, surfaceOf(tab))
+      for (const k of listsReadBy(tab)) {
+        expect(fetched, `the ${tab} tab reads D.${k} and nothing fetches it`).toContain(k)
+      }
+    }
+    // Suggestions fall back to TICKER_DB, so ALL_SYMS stays unfetched on purpose.
+    const search = listsMissing(absent, surfaceOf('Search', { batch: true }))
+    for (const k of listsReadBy('Search')) if (k !== 'ALL_SYMS') expect(search).toContain(k)
+  })
+
   it('the never-referenced keys really are referenced nowhere in the page', () => {
     // UOA_TRADES and darkPool are computed on every build and read by nothing.
     for (const k of ['UOA_TRADES', 'darkPool']) {
@@ -226,15 +259,15 @@ describe('parts — one per deferred key, never one deferred blob', () => {
   })
 
   it('⛔ a surface can take ONE part without dragging the rest', () => {
-    // The Tracker reads WATCH and nothing else deferred. If asking for WATCH
+    // OI Check reads WATCH and nothing else deferred. If asking for WATCH
     // returned anything of all_trades, we would have rebuilt the same problem
     // one click later.
     const parts = partsFrom(makeD())
-    const trackerNeeds = DEFERRED_KEYS_BY_SURFACE.tracker
-    expect(trackerNeeds).toEqual(['WATCH'])
-    for (const k of trackerNeeds) expect(parts[k]).toBeDefined()
-    expect(trackerNeeds).not.toContain('all_trades')
-    expect(trackerNeeds).not.toContain('all_directional')
+    const needs = DEFERRED_KEYS_BY_SURFACE.oiCheck
+    expect(needs).toEqual(['WATCH'])
+    for (const k of needs) expect(parts[k]).toBeDefined()
+    expect(needs).not.toContain('all_trades')
+    expect(needs).not.toContain('all_directional')
   })
 
   it('omits a part whose key D never had', () => {

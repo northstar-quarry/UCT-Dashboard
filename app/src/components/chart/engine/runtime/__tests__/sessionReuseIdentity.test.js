@@ -134,7 +134,8 @@ const keptOf = (tree, interpretOpts) => ({ ir: { columns: [] }, trees: [{ tree, 
 // first bars (a left edge off the listing)
 const osc = (flatAt = -1, holes = 0) => weekdays(300).map((t, i) => {
   const flat = i >= flatAt && i < flatAt + 10
-  const c = flat ? 100 : 100 + Math.sin(i / 3) * 5
+  // (the source off the flat level: infinite, `stochPineScan`)
+  const c = flat ? (flatAt > 0 ? 101 : 100) : 100 + Math.sin(i / 3) * 5
   return { t, o: c, h: i < holes ? NaN : (flat ? 100 : c + 3), l: flat ? 100 : c - 3, c, v: 1000 }
 })
 const SINK_CASES = [
@@ -150,6 +151,7 @@ const BLANK_CASES = [
   // (off the listing a stoch's warm-up is a left edge on any chart, so it has no quiet control)
   ['a blank stoch left edge', call('cum', call('stochPine', s('high'), s('low'), s('close'), num(5))), {}, null, osc(-1, 3), 'stoch:left-edge'],
   ['a blank rci left edge', call('cum', call('rci', s('high'), num(5))), {}, osc(), osc(-1, 3), 'rci:left-edge'],
+  ['a blank percentile left edge', call('cum', call('percentileNearestRank', s('high'), num(5), num(50))), {}, osc(), osc(-1, 3), 'percentile:left-edge'],
 ]
 
 describe('(2) the reuse path refuses what the build refuses: each code, one authority', () => {

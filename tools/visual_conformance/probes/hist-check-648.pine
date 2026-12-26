@@ -1,0 +1,16 @@
+//@version=6
+indicator("Hist Check 648", overlay = true, max_labels_count = 200)
+v(x) => str.tostring(x, format.volume)
+if barstate.islast
+    label.new(bar_index - 0, high, v(0.0) + "|" + v(1.0) + "|" + v(1.5) + "|" + v(12.34) + "|" + v(12.345) + "|" + v(12.3456) + "|" + v(99.9) + "|" + v(123.456))
+    label.new(bar_index - 8, high, v(999.0) + "|" + v(999.4) + "|" + v(999.5) + "|" + v(999.9) + "|" + v(999.99) + "|" + v(1000.0) + "|" + v(1000.4) + "|" + v(1001.0))
+    label.new(bar_index - 16, high, v(1049.0) + "|" + v(1050.0) + "|" + v(1234.0) + "|" + v(1234.5) + "|" + v(1235.0) + "|" + v(9994.0) + "|" + v(9995.0) + "|" + v(9999.0))
+    label.new(bar_index - 24, high, v(10000.0) + "|" + v(12345.0) + "|" + v(12355.0) + "|" + v(99994.0) + "|" + v(99999.0) + "|" + v(100000.0) + "|" + v(123456.0) + "|" + v(123500.0))
+    label.new(bar_index - 32, high, v(999499.0) + "|" + v(999500.0) + "|" + v(999900.0) + "|" + v(999949.0) + "|" + v(999994.0) + "|" + v(999999.0) + "|" + v(1000000.0) + "|" + v(1000500.0))
+    label.new(bar_index - 40, high, v(1049999.0) + "|" + v(1234567.0) + "|" + v(1235000.0) + "|" + v(9999999.0) + "|" + v(10000000.0) + "|" + v(12345678.0) + "|" + v(28400500.0) + "|" + v(28400000.0))
+    label.new(bar_index - 48, high, v(99999999.0) + "|" + v(123456789.0) + "|" + v(873911500.0) + "|" + v(999499999.0) + "|" + v(999999999.0) + "|" + v(1000000000.0) + "|" + v(1234567890.0) + "|" + v(12345678901.0))
+    label.new(bar_index - 56, high, v(123456789012.0) + "|" + v(999999999999.0) + "|" + v(1000000000000.0) + "|" + v(1234567890123.0) + "|" + v(12345678901234.0) + "|" + v(1000000000000000.0) + "|" + v(0.5) + "|" + v(0.05))
+    label.new(bar_index - 64, high, v(0.004) + "|" + v(0.0004) + "|" + v(0.00005) + "|" + v(-5.0) + "|" + v(-1234.0) + "|" + v(-1234567.0) + "|" + v(-0.5))
+    label.new(bar_index - 100, high, v(volume) + "|" + v(ta.sma(volume, 20)) + "|" + v(ta.sma(volume, 3)) + "|" + v(math.sum(volume, 100)) + "|" + v(float(na)) + "|" + str.format("{0}", volume))
+    label.new(bar_index - 110, high, str.tostring(1234.5, format.volume) + "|" + str.tostring(12345678, format.volume) + "|" + str.tostring(873911500, format.volume) + "|" + str.tostring(volume, format.volume))
+plot(close, "a1")

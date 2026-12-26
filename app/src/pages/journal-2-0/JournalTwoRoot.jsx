@@ -37,6 +37,7 @@ import GenerateReportModal from './components/GenerateReportModal'
 // (rail: components/notebook/RefusedCopyOffer.lazy.test.js).
 import ShortcutCheatSheet from './components/ShortcutCheatSheetDoor'
 import { money } from '../../lib/journal-2-0'
+import LoadFailed from './components/LoadFailed'
 import styles from './JournalTwoRoot.module.css'
 
 const NESTED_TABS = [
@@ -58,7 +59,7 @@ export default function JournalTwoRoot() {
   // The change signal (see hooks/useJournalDataVersion.js): keeps this open page current.
   const { recheck: recheckJournalData } = useJournalDataVersion({ enabled: useFeatureFlag('dataSignal') })
   useBrokerSync(recheckJournalData)
-  const { settings, isLoading, error, save, accountName, noSpecificAccount, noAccountReason } = useJ2Settings()
+  const { settings, isLoading, error, refresh: refreshSettings, save, accountName, noSpecificAccount, noAccountReason } = useJ2Settings()
   const { accountId } = useJ2SelectedAccount()
   const { unviewed } = useJ2UnviewedEOD(accountId)
   const { markViewed } = useJ2EODRecaps(accountId)
@@ -162,11 +163,7 @@ export default function JournalTwoRoot() {
         </div>
       </div>
 
-      {error && (
-        <div className={styles.errorBanner} role="alert">
-          Failed to load Journal 2.0 settings: {String(error.message || error)}
-        </div>
-      )}
+      <LoadFailed what="your journal settings" error={error} onRetry={refreshSettings} />
 
       {unviewed && isPaid && (
         <EODRecapBanner

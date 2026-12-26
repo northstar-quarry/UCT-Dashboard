@@ -31,7 +31,7 @@ copy it back into `worker.js` in the same change.
 | a GET/HEAD after web answered for a failing or out-waited tier (the CIRCUIT BREAKER, 2026-11-21) | straight to web for 5 s in that isolate (`BARS_BREAKER_MS`, `X-Bars-Edge: web-breaker`; 20 s until 2026-12-22, when the open windows were the amplifier that filled web during a bars-api restart); a web failure still tries the tier. A tier restart (~11-15 s: a volume cannot be mounted twice) then costs a few hedges per isolate, not one per read |
 | web answers a 5xx (its `X-Bars-Shed: web-busy` 503 included, 2026-12-22) | a web FAILURE, never a win: the race keeps waiting for the tier; web's 5xx reaches the browser only when the tier failed too, and it never opens the breaker |
 | web has not answered within 8 s (`BARS_WEB_TIMEOUT_MS`, 2026-12-22) | the web leg is aborted (a failure); with the tier failed too the browser gets a retryable 503 (`X-Bars-Shed: edge-timeout`, `Retry-After: 2`, `X-Bars-Edge: web-timeout`), never a 20-48 s wait. A web leg that failed under an open breaker is never asked again for the same read (the tier alone answers; a tier win closes the breaker), and tier + web both unreachable is a 503 `edge-unreachable`, not a Worker exception |
-| a GET/HEAD for a symbol shaped like a currency pair (`isPairShaped`: BTCUSD, 2026-12-23) | web, at once (`X-Bars-Edge: web-handoff`): the tier only ever answers a pair "ask web", and asking it first cost ~70 ms |
+| a GET/HEAD for a symbol shaped like a currency pair (`isPairShaped`: BTCUSD, 2026-12-23) | web, at once (`X-Bars-Edge: web-handoff`): the tier only ever answers a pair "ask web", and asking it first cost ~70 ms. (2026-12-25) When web fails, or has not answered in 2.5 s, an ENTITLED member's read is answered by bars-api's private coin route (`coin-standin`, `coins.js`; needs `TIER_ORIGIN_SECRET`) |
 | a GET/HEAD while the breaker is open and web has not answered within 400 ms (`BARS_BREAKER_PROBE_MS`, 2026-12-01) | also asked of the tier; the first real answer (< 500) is served. A tier that answers first CLOSES the breaker (`X-Bars-Edge: tier-probe`): a deploy that restarts web and bars-api together no longer pins 20 s of reads on a booting web leader (measured 2026-12-01: 3-11 s `web-breaker` reads while the restarted tier answered in 90-300 ms) |
 | `/api/bars/<symbol>` (carries `history_rev`) | hedged only at **2.5 s** (`BARS_HISTORY_REV_HEDGE_MS`, ~2.9x the tier's measured p99 of 868 ms through the edge, 2026-11-21), so a normal read never leaves the tier; a FAILURE or that long hedge opens a breaker window these reads honour, a window opened by a short-hedge win does not. `history_rev` is comparable only within one store, and web's and bars-api's differ for every series measured (70/70), so a web answer re-points the browser at web's history and it then refuses the tier's. A 10-20 s bars-api swap costs at most 2.5 s on the first read per isolate. `/api/bars-history` keeps the 1.2 s hedge |
 
@@ -56,6 +56,16 @@ the entitlement signal is reliable.
 ⚰️ This said the regex's latent `/api/bars-history/...` branch must never be activated by a route. Since
 2026-11-29 the route EXISTS (`uctintelligence.com/api/bars-history/*`) and the path has its OWN branch,
 checked before that regex: `bars_history.js`, below. The regex branch is no longer reachable for it.
+
+## A coin's prices: `/api/crypto/*` (coins.js, 2026-12-26)
+
+The coins board (`markets`), a header's quote (`quote/<pair>`), a list's rows (`rows?tickers=`) and "is this a pair"
+(`pairs?symbol=`) asked web alone, so every web restart (about 25 s) stopped them while the coin CHARTS went on. Web still
+answers them all. When it fails, or says nothing for 1.2 s (`COIN_LIVE_HEDGE_MS`; 150 ms for the 5 s after that), bars-api
+answers at `/internal/coin-live/<kind>` with the tier secret (`api/services/crypto_standin.py`), ONLY for a member whose edge
+cookie verified; `X-Bars-Edge: coin-standin`. Everyone else, and the whole pair list, gets web's own answer or its failure.
+The edge cookie gains the path `/api/crypto` (`CRYPTO_COOKIE_PATH`), so web is released before this Worker is deployed.
+**Undo:** `npx wrangler@4.166.0 rollback <version>`; web's own answers never depended on it.
 
 ## Deep sealed history: `/api/bars-history/*` (bars_history.js, 2026-11-29)
 

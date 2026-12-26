@@ -39,6 +39,8 @@ import { logStudioAction, logReadingFlip } from '../authoring/studioTelemetry'
 import { keepAssistantName, keepAssistantLabel } from '../authoring/readableName'
 import { withWhatChanged, priorProgram } from './whatChanged'
 import { noteGivenUp, withStillFinishing } from './stoppedTurn'
+import { drawsEarly, earlyDefinition } from './earlyDraw'
+import { stageWords } from './turnStages'
 // ⭐ M3 S1 — the turn / Undo / Save / restore steps live in `authoring/authoringSession.js`
 // (moved verbatim) so the dock and UCT Agent run ONE pipeline. This hook is the React
 // wrapper: it holds the state, numbers the transcript entries and keeps the session.
@@ -97,6 +99,13 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
   }, [converse])
   /** ⭐ STOP — the in-flight turn's abort handle (null between turns). */
   const abortRef = useRef(null)
+  // (2026-12-25, speed census) WHAT THE DOOR SAYS WHILE IT WORKS (`converseClient.CONVERSE_STREAM_ENDPOINT`): the stage it
+  // is in, and the program it will answer with drawn ahead of its words (`earlyDraw.js`). Both belong to ONE turn
+  // (`turnRef`) and both go when it ends, whatever it ended with: nothing of them is kept, applied or saved.
+  const [turnStage, setTurnStage] = useState(null)
+  const [provisional, setProvisional] = useState(null)
+  const turnRef = useRef(0)
+  const endHeard = useCallback(() => { setTurnStage(null); setProvisional(null) }, [])
   const [saving, setSaving] = useState(false)
   const [acked, setAcked] = useState(() => !!(initial && initial.acked))
   /** Bumped on every applied change — the "Updated preview" cue keys off it. */
@@ -199,10 +208,26 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     const ctl = typeof AbortController === 'function' ? new AbortController() : null
     abortRef.current = ctl
     setBusy(true)
+    const mine = ++turnRef.current
+    const early = drawsEarly({ before, script, picture, asNew, chartOf })
+    let over = false                     // the turn has ended: nothing it says after that is heard
+    const live = () => !over && turnRef.current === mine && !(ctl && ctl.signal.aborted)
+    const onEvent = (e) => {
+      if (!e || !live()) return
+      if (e.event === 'stage') { if (stageWords(e.stage)) setTurnStage(e.stage); return }
+      if (e.event === 'reset') { endHeard(); return }
+      if (e.event !== 'program_ready') return
+      setTurnStage(null)                 // the stage that came before it is over; the next one is said by the server
+      if (!early || e.turn !== 'js' || !e.script) return
+      earlyDefinition(e.script, chartOf()).then((definition) => {
+        if (definition && live()) setProvisional({ source: e.script.source, definition })
+      }, () => {})
+    }
     try {
       const out = await modelTurn(before, () => stateRef.current, words,
         // ⭐ a new indicator keeps the assistant's name only where the derived one is unreadable
         { snippets, gateCtx, converse: converseTracked, signal: ctl ? ctl.signal : null, keepCreateName: keepAssistantName, keepCreateLabel: keepAssistantLabel,
+          onEvent,
           ...(script ? { script } : {}),
           ...(asNew ? { asNew: true } : {}),
           ...(picture ? { image: picture } : {}),
@@ -212,10 +237,12 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
       // (2026-12-22) a `rate:busy` answer just after a Stop says the stopped request is still finishing (`stoppedTurn.js`)
       return take(withStillFinishing(withWhatChanged(out, { before: before.working, priorJs: priorProgram(prior, script, open && open.def), tf })))
     } finally {
+      over = true
       if (abortRef.current === ctl) abortRef.current = null
+      if (turnRef.current === mine) endHeard()   // the provisional drawing goes with the turn; the answer draws its own
       setBusy(false)
     }
-  }, [busy, converseTracked, gateCtx, sym, tf, say, take, chartOf, open])
+  }, [busy, converseTracked, gateCtx, sym, tf, say, take, chartOf, open, endHeard])
 
   /**
    * ⭐⭐ G5 IN THE DOCK (2026-12-01, ruling C) — A CHOICE THE TOOL MADE, CHANGED BY ONE TAP. The flip's request
@@ -258,9 +285,10 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     const ctl = abortRef.current
     if (!ctl || ctl.signal.aborted) return false
     ctl.abort()
+    endHeard()                                      // a drawing ahead of the answer goes with the wait
     noteGivenUp()                                   // the door goes on with it: the next answer may be "busy" (`stoppedTurn.js`)
     return true
-  }, [])
+  }, [endHeard])
   // A dock closed mid-turn gives the request up too: nothing is left to apply it to.
   useEffect(() => () => { if (abortRef.current) { abortRef.current.abort(); noteGivenUp() } }, [])
 
@@ -504,6 +532,8 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
 
   return {
     state, transcript, rb, busy, saving, acked, setAcked, needsAck, questions, changeSeq,
+    // (2026-12-25) the stage the door says it is in, and the program drawn ahead of its words (`earlyDraw.js`), or null
+    turnStage, provisional,
     previewDefinition, send, flipTo, readingTo, stop, undo, goBackTo, goBackToEntry, makeSeparate, stepActionOf, steps, save, discard, dirty, restored, recovered, dropped, editing,
     setStyle, setLooks, checkCode, applyCode,
     settleOffer, startNew,

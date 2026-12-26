@@ -49,13 +49,18 @@ MAIN_WAIT_MIN = 15
 SLOW = ["--cpu-target-ms", "470", "--device-memory", "4", "--cores", "4"]
 TIERS = {"slow": SLOW, "slow-soft": [*SLOW, "--chrome-flag=--disable-gpu"], "normal": []}
 # THE TRIGGER MIX (2026-12-24). core = /charts alone: clicks, arrows, typed tickers and timeframe presses (every A/B before this
-# date). all = the PC rig's range board too, FIRST in each round (so a short run reaches it): range presets and a date typed into
-# the go-to-date box, each followed by the way back to the present. Its shares: per round 16 tickers of the range board (one
-# date jump and two range presses each, ~15 s) and 100 of /charts (~2.3 s a switch), so a 12-minute side makes ~25 date jumps,
-# ~50 range presses, and still >= 15 of each of typed, click and arrow (verdict.py's MIN_PER_TRIGGER). The range board's rows
-# carry `board: range` (its clicks and tf presses are never timed with the core's). A mix-all A/B needs 8 pairs (plan_ab.py) and
-# reads only a mix-all A/A's noise (noise.json `device.<device>/all`; verdict.py's self-check holds these two tables to its own).
-MIXES = {"core": ["--surfaces", "charts"], "all": ["--surfaces", "range,charts", "--share", "range=16,charts=100"]}
+# date). all = the PC rig's range board too: range presets and a date typed into the go-to-date box, each followed by the way
+# back to the present. (2026-12-25) TIME-BOXED, not counted by tickers: rounds of 600 s of the clock, the range board the first
+# 360 s of each and /charts the 240 s after, from ONE epoch both sides take when both are ready (sweep.mjs --timebox, --sync:
+# lib meetPeers), so the two sides are on the same board at the same moment. Counted by tickers (range=16,charts=100) the
+# first mix=all A/A gave each side's range board a different time (and its /charts stages never loaded: sweep.mjs loadBoard). The share is sized from that A/A's own rows (a range-board
+# ticker ~10 s: one date jump and two range presses; a /charts switch ~2.4 s): a 20-minute slow side makes ~27 date jumps
+# (24 at least), ~105 range presses, and >= 23 of each of typed, click and arrow (verdict.py's MIN_PER_TRIGGER 15); a normal
+# side ~33 dates, >= 31 of each. plan_ab.py asks 20 minutes or more of a mix-all run (18 left arrow at 14 a side on slow).
+# The range board's rows carry `board: range` (its clicks and tf presses are never timed with the core's). A mix-all A/B needs
+# 8 pairs (plan_ab.py) and reads only a mix-all A/A's noise (noise.json `device.<device>/all`; verdict.py's self-check holds
+# these two tables to its own).
+MIXES = {"core": ["--surfaces", "charts"], "all": ["--surfaces", "range,charts", "--timebox", "600", "--box-share", "range=0.6"]}
 #: the triggers each mix asks verdict.py to grade beyond typed / click / arrow (recorded in pair.json)
 MIX_TRIGGERS = {"core": ["tf"], "all": ["tf", "date", "range"]}
 SIDES = ("base", "cand")
@@ -173,6 +178,11 @@ def main() -> int:
     dists = {"base": a.base_dist, "cand": a.cand_dist}
     run_tag = "".join(c for c in str(a.run_id) if c.isalnum() or c in "-_")[:24] or "local"
     procs, logs, profiles = {}, {}, {}
+    # (a time-boxed mix) where the two sides meet before the box starts: a new folder each pair
+    sync = os.path.join(a.raw, "sync")
+    shutil.rmtree(sync, ignore_errors=True)
+    os.makedirs(sync)
+    boxed = "--timebox" in MIXES[a.mix]
     t0 = time.time()
     record = {"pair": a.pair, "aa": bool(a.aa), "device": a.device, "minutes": a.minutes, "seed": a.seed, "slots": slots,
               "mix": a.mix, "triggers": MIX_TRIGGERS[a.mix],
@@ -188,6 +198,8 @@ def main() -> int:
             cmd = ["node", os.path.join(HERE, "sweep.mjs"), "--full", "--popular", *MIXES[a.mix], "--minutes", str(a.minutes), "--seed", str(a.seed),
                    "--out", os.path.join(a.raw, side), "--dist", dists[side], "--slot", str(slots[side]), "--tag", f"r{run_tag}-p{a.pair}-{side}",
                    "--profile", profiles[side], "--require-packs", PACKS, "--main-wait", str(MAIN_WAIT_MIN), *TIERS[a.device]]
+            if boxed:
+                cmd += ["--sync", sync]
             if a.chrome_version:
                 cmd += ["--chrome-version", a.chrome_version]
             logs[side] = open(os.path.join(a.raw, f"{side}.stdout.log"), "w", encoding="utf-8")
@@ -253,7 +265,7 @@ def main() -> int:
         except (OSError, ValueError):
             meta = {}
         rec.update({"rows": wrote.get("results.jsonl", 0), "exported": sorted(wrote), "refused": len(refused), "ended": ended_as(meta.get("stopWhy")) if meta else "no-record",
-                    "meta": {k: meta.get(k) for k in ("chrome", "runner", "tier", "packsWaitSec", "mainWaitSec", "calib", "rows", "isolation", "served", "load", "seed", "minutes")}})
+                    "meta": {k: meta.get(k) for k in ("chrome", "runner", "tier", "packsWaitSec", "mainWaitSec", "calib", "rows", "isolation", "served", "load", "seed", "minutes", "box")}})
         if not rec["rows"] or rec["ended"] not in ("limit", "tickers"):
             code = code or 1
         print(f"── pair {a.pair} {side}: exit {rec.get('exit')}, ended by {rec['ended']}, {rec['rows']} rows, packs held after {meta.get('packsWaitSec')} s, session signed out {rec.get('signOut') or '-'}")

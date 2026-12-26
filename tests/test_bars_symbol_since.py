@@ -45,8 +45,9 @@ def _vendor(monkeypatch, answer):
         probes.append((sym, tf, key))
         if isinstance(answer, Exception):
             raise answer
-        return answer
-    monkeypatch.setattr(bars_fetch, "_vendor_has_intraday_before", probe)
+        return answer if isinstance(answer, tuple) else (bool(answer), None)
+    # (the run-start probe reads the vendor's newest bar beside its yes / no: `_vendor_intraday_before`)
+    monkeypatch.setattr(bars_fetch, "_vendor_intraday_before", probe)
     return probes
 
 

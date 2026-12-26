@@ -31,7 +31,8 @@ import { handToBuilder } from './arrival'
 import { themeAllChartWidgets } from '../../../components/chart/chartThemes'
 import { boardColors, dress, rejoin, undress, withValues } from './boardColors'
 import BoardTabs from './BoardTabs'
-import { MAX_BOARDS, MAX_TABS, MAX_WIDGETS, roomBeside, roomFor } from './boardModel'
+import { OwnChart } from './ChartKeys'
+import { MAX_BOARDS, MAX_TABS, MAX_WIDGETS, inFront, roomBeside, roomFor } from './boardModel'
 import { createPlan } from './createApi'
 import { screenItem } from './createPlan'
 import useBoardLook from './boardLook'
@@ -254,7 +255,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                   <LayoutsMenu workspace={workspace} api={api} presets={presetsFor(tier)} onPick={pickBoard} onRename={nameBoard} onNew={newBoard} community={community} />
                   <span className={styles.tbSep} aria-hidden="true" />
                   <AddWidgetMenu widgets={board.widgets} onAdd={type => addWidget(type)} open={adding} setOpen={setAdding} />
-                  {door.available && <button type="button" className={styles.tbSoft} aria-haspopup="dialog" aria-expanded={!!creating} data-guide="screener.create" title="Describe a board, a list, a column or a widget in your own words" onClick={() => setCreating(true)}><UIcon name="sparkle" size={13} gold={false} />Create</button>}
+                  {door.available && <button type="button" className={styles.tbSoft} aria-haspopup="dialog" aria-expanded={!!creating} data-guide="screener.create" title="Describe any scan, board, column or widget in your own words" onClick={() => setCreating(true)}><UIcon name="sparkle" size={13} gold={false} />Create</button>}
                   <button type="button" className={styles.tbSoft} aria-haspopup="dialog" aria-expanded={!!page} aria-label="Widget settings" title="Widget settings" onClick={() => setPage(p => (p ? null : 'looks'))}><UIcon name="sliders" size={13} gold={false} /><span className={css.wideOnly}>Widget settings</span></button>
                   <ToolsMenu items={[
                     ['screener', 'Scan builder', () => setBuilder({ sent: handToBuilder(bus.get(bus.main())?.acts.screenNow()) })],
@@ -311,7 +312,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                 {creating !== null && (
                   <Suspense fallback={null}>
                     <CreatePanel key={asked.n} start={asked.words} open={creating} onClose={() => setCreating(false)} bus={bus} door={door} tier={tier}
-                      place={{ fits, newList: opts => addWidget(RESULTS, opts), add: addWidget, formula: setFormula, newBoard: openMade, roomForBoard: boards.length < MAX_BOARDS }} />
+                      place={{ fits, newList: opts => addWidget(RESULTS, opts), add: addWidget, formula: setFormula, newBoard: openMade, roomForBoard: boards.length < MAX_BOARDS, say: setNote }} />
                   </Suspense>
                 )}
                 {formula && <Suspense fallback={null}><FormulaDoor words={formula} onClose={() => setFormula(null)} onScan={openScan} /></Suspense>}
@@ -321,6 +322,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
               {!waiting && widgets.filter(w => away.includes(w.id)).map(w => (
                 <PopoutWindow key={w.id} title={`UCT — ${typeName(w.type)}`} width={900} height={700} onClose={() => back(w.id)} onBlocked={() => { back(w.id); setNote(WINDOW_BLOCKED) }}>
                   <PopoutShell theme={chartsTheme}><BoardWidget widget={w} acts={acts} merged={false} /></PopoutShell>
+                  {inFront(w).type === 'chart' && <OwnChart color={inFront(w).color} />}
                 </PopoutWindow>
               ))}
             </ScreenerBoardContext.Provider>

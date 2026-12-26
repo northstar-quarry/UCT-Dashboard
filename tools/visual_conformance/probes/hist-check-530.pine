@@ -1,0 +1,22 @@
+//@version=6
+indicator("Hist Check 530")
+// the same question with the wider one written first
+f(float s = close, float n = 9) => s * 3 + n
+f(float s) => s * 2
+g(float x) => 2.0
+g(int x) => 1.0
+h(float a, bool up, float n = 3) => up ? a + n : a
+h(float a, float m, float n = 4) => a - m - n
+m(int a, float b) => 1.0
+m(float a, float b) => 2.0
+plot(f(close), "a1")
+plot(f(s = high), "a2")
+plot(g(5), "b1")
+plot(g(bar_index), "b2")
+plot(g(close), "b3")
+plot(h(close, close > open), "c1")
+plot(h(close, 7), "c2")
+plot(h(close, m = 1, n = 2), "c3")
+plot(m(5, 5), "d1")
+plot(m(bar_index, close), "d2")
+plot(m(close, bar_index), "d3")

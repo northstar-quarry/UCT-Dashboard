@@ -1,0 +1,34 @@
+//@version=6
+indicator("Hist Check 573", overlay = false)
+import TradingView/ta/8 as lib
+t = syminfo.tickerid
+signed() =>
+    var bool rising = true
+    if close != open
+        rising := close > open
+    else if close != nz(close[1], close)
+        rising := close > close[1]
+    rising ? volume : -volume
+v15 = request.security_lower_tf(t, "15", signed())
+[u1, d1, n1] = lib.requestUpAndDownVolume("60")
+v60 = request.security_lower_tf(t, "60", signed())
+float up60 = 0.0
+float dn60 = 0.0
+for x in v60
+    if x > 0
+        up60 += x
+    else
+        dn60 += x
+[o2, h2, l2, c2] = lib.requestVolumeDelta("15")
+[o3, h3, l3, c3] = lib.requestVolumeDelta("15", "W")
+var float run = 0.0
+run := timeframe.change("W") ? v15.sum() : run + v15.sum()
+plot(u1 - up60, "A1")
+plot(d1 - dn60, "A2")
+plot(n1 - v60.sum(), "A3")
+plot(o2, "A4")
+plot(c2 - v15.sum(), "A5")
+plot(h2, "A6")
+plot(l2, "A7")
+plot(c3 - run, "A8")
+plot(o3 - c3 + v15.sum(), "A9")

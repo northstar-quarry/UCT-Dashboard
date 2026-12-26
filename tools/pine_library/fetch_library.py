@@ -77,13 +77,29 @@ def _norm(s: str) -> str:
     return re.sub(r"[^a-z0-9]", "", (s or "").lower())
 
 
+#: Accounts renamed after publishing: the name an import still carries -> the name the search answers with (read 2026-12-25
+#: for every stored library).
+RENAMED = {
+    "hewhomustnotbenamed": "trendoscope",
+    "tflab": "tradingfinder",
+    "wallneradam": "pynesys",
+    "quantrasystems": "cryptosystems",
+}
+
+
+def same_author(author: str, published_by: str) -> bool:
+    a, p = author.lower(), (published_by or "").lower()
+    return bool(p) and (a == p or RENAMED.get(a) == p)
+
+
 def find_candidates(author: str, name: str) -> list[str]:
-    """PUB ids of publications that MAY be the library `author/name`, best first.
+    """PUB ids of this AUTHOR's publications that MAY be the library `author/name`, best first.
 
     A publication's display name is not its import name (`Simple Trendlines` is
-    imported as `SimpleTrendlines`) and an author can be renamed after publishing
-    (`TFlab` -> `TradingFinder`), so the search only nominates. `fetch` decides, by
+    imported as `SimpleTrendlines`), so the search only nominates. `fetch` decides, by
     reading the candidate's own `library("<name>")` declaration.
+    Only the author's own (`same_author`): another account's library of the same name is other code
+    (`HeWhoMustNotBeNamed/utils/1` was once filled with a stranger's `utils`).
     """
     seen: list[str] = []
     # `type=3` narrows the search to libraries; without it a short name (`ta`,
@@ -97,9 +113,8 @@ def find_candidates(author: str, name: str) -> list[str]:
             if extra.get("kind") != "library" or not r.get("scriptIdPart"):
                 continue
             who = ((r.get("author") or {}).get("username") or "")
-            score = (2 if who.lower() == author.lower() else 0) + (1 if _norm(r.get("scriptName")) == _norm(name) else 0)
-            if score:
-                ranked.append((-score, r["scriptIdPart"]))
+            if same_author(author, who):
+                ranked.append((0 if _norm(r.get("scriptName")) == _norm(name) else 1, r["scriptIdPart"]))
         for _s, pid in sorted(ranked):
             if pid not in seen:
                 seen.append(pid)
@@ -130,6 +145,7 @@ def fetch(path: str, pub_id: str | None = None) -> dict:
         raise LookupError("%s: the public search did not surface a library %s by %s - "
                           "pass --pub-id" % (path, name, author))
     reasons = []
+    found = []
     for pub in candidates:
         try:
             data = _get_version(pub, version)
@@ -149,9 +165,14 @@ def fetch(path: str, pub_id: str | None = None) -> dict:
         elif not declares(source, name):
             reasons.append("%s does not declare library(%r)" % (pub, name))
         else:
-            break
-    else:
+            found.append((pub, source))
+    if not found:
         raise LookupError("%s: no candidate is that library at that version (%s)" % (path, "; ".join(reasons)))
+    if len(found) > 1:
+        # one account can hold two publications of a name: the one from before it was renamed, and a later rewrite
+        raise LookupError("%s: %s by %s was published %d times (%s) - pass --pub-id"
+                          % (path, name, author, len(found), ", ".join(p for p, _s in found)))
+    pub, source = found[0]
     licence = corpus_licence.detect(source)
     basis = "header"
     if licence == corpus_licence.NONE_FOUND:

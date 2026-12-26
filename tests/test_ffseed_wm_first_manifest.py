@@ -255,11 +255,15 @@ def test_w10_the_build_devices_hold_is_never_pruned_by_the_next_publish(night):
 
 
 def test_w11_the_room_is_the_last_measured_step(night, monkeypatch, tmp_path):
+    # (2026-12-25) a step is judged contended by the clock it ran at: pinned quiet here (test_ffseed_wm_hold_resume N1
+    # pins the contended case), so this rail is no function of the hour it runs at
+    monkeypatch.setattr(ffseed, "_wm_contended", lambda start, end: False)
     assert ffseed.wm_need_s() == ffseed.WM_DEFAULT_S                # never measured here
     _export(["AAA"])
     ffseed.build_and_publish(asof=WED)
     rec = json.loads((tmp_path / ffseed._WM_SECS_FILE).read_text())
     assert rec["build"] == BUILD and rec["secs"] >= 0
+    (tmp_path / ffseed._WM_SECS_FILE).unlink()                    # (the median of the newest quiet steps: one alone)
     ffseed.note_wm_secs(40 * 60)
     assert ffseed.wm_need_s() == 40 * 60 * 1.25 + 120
     ffseed.note_wm_secs(2 * 3600)

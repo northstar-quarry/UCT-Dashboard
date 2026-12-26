@@ -1,0 +1,159 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Engine 155: what a script writes for a chart of ticks, a helper whose last line names a block, a period picked by settings, and the volume inside a day.",
+ "mutants": [
+  {
+   "id": "NT-1",
+   "mutant": "`bid` and `ask` are left unread",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "        if (v < 6) return\n        put.set(k, [as(t, 'float'",
+   "to": "        if (v < 9) return\n        put.set(k, [as(t, 'float'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/noTicks.test.js",
+   "expectRed": "both are missing"
+  },
+  {
+   "id": "NT-2",
+   "mutant": "v5 is given them",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "if (v < 6) return\n        put",
+   "to": "if (v < 5) return\n        put",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/noTicks.test.js",
+   "expectRed": "v5 has neither"
+  },
+  {
+   "id": "NT-3",
+   "mutant": "a typed name is not the script's own",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "!BEFORE_VALUE.has(typed.value)",
+   "to": "false",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/noTicks.test.js",
+   "expectRed": "fields of a record keeps"
+  },
+  {
+   "id": "NT-4",
+   "mutant": "a tick arm of a `switch` stays",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "if (!isI(t, 'timeframe.isticks') || !isP(tokens[k + 1], '=>')",
+   "to": "if (true || !isP(tokens[k + 1], '=>')",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/noTicks.test.js",
+   "expectRed": "an arm of a `switch`"
+  },
+  {
+   "id": "NT-5",
+   "mutant": "a block for ticks stays",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "if (!isI(t, 'if') || !isI(tokens[k + 1], 'timeframe.isticks')",
+   "to": "if (true || !isI(tokens[k + 1], 'timeframe.isticks')",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/noTicks.test.js",
+   "expectRed": "nor inside a request"
+  },
+  {
+   "id": "NT-6",
+   "mutant": "the `else if` after it is taken for an `else`",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "if (isI(tokens[end + 1], 'if') && tokens[end + 1].line === tokens[end].line) drop.add(end)\n    else put",
+   "to": "put",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/noTicks.test.js",
+   "expectRed": "an `else if`"
+  },
+  {
+   "id": "NT-7",
+   "mutant": "a test beside `timeframe.isticks` is dropped with it",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "!tokens[k + 2] || tokens[k + 2].line === t.line ||",
+   "to": "!tokens[k + 2] ||",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/noTicks.test.js",
+   "expectRed": "a test beside it"
+  },
+  {
+   "id": "NT-8",
+   "mutant": "a last line `x = switch` is refused again",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "} else if (!(opts && opts.multi) && namedBlock(all[from])) {",
+   "to": "} else if (false) {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/noTicks.test.js",
+   "expectRed": "is the bare `switch`"
+  },
+  {
+   "id": "NT-9",
+   "mutant": "an arm ruled out by a setting stays in",
+   "file": "app/src/components/chart/engine/ast/requestChoices.js",
+   "from": "if (t === false) continue",
+   "to": "if (t === 7) continue",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/noTicks.test.js",
+   "expectRed": "a `switch`: only what the settings pick"
+  },
+  {
+   "id": "NT-10",
+   "mutant": "a setting is not followed to its line",
+   "file": "app/src/components/chart/engine/ast/requestChoices.js",
+   "from": "return value ? look(value, d + 1) : n",
+   "to": "return n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/noTicks.test.js",
+   "expectRed": "a `switch`: only what the settings pick"
+  },
+  {
+   "id": "NT-11",
+   "mutant": "a name written again counts as fixed",
+   "file": "app/src/components/chart/engine/ast/requestChoices.js",
+   "from": "|| writtenAgain(String(n.name)) ? null",
+   "to": "? null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/noTicks.test.js",
+   "expectRed": "writes again picks on the bar"
+  },
+  {
+   "id": "NT-12",
+   "mutant": "the chart's new bar is not known in a request",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const text = main ? String(lanePeriod) : fixedTextOf(given[0], scope)",
+   "to": "const text = fixedTextOf(given[0], scope)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/insideVolume.test.js",
+   "expectRed": "thirteen columns"
+  },
+  {
+   "id": "NN-1",
+   "mutant": "one value of the hours may be only a number again",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const other = pick ? null : parts.find(",
+   "to": "const other = parts.find(",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/insideVolume.test.js",
+   "expectRed": "hist-check-636"
+  },
+  {
+   "id": "NN-2",
+   "mutant": "a list of lists is let through",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "!['num', 'bool', 'text', 'colour', 'udt'].includes(ty.elem.kind)",
+   "to": "false",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+   "expectRed": "a list of lists is refused by name"
+  },
+  {
+   "id": "NN-3",
+   "mutant": "what a list holds is taken for numbers",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const heldTys = handedTysOf(node, results, scope)",
+   "to": "const heldTys = list && !list.pick ? [] : handedTysOf(node, results, scope)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/insideVolume.test.js",
+   "expectRed": "hist-check-636"
+  },
+  {
+   "id": "NN-4",
+   "mutant": "every hour is copied, read or not",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "if (heldAt === null || heldAt[bar]) outputs",
+   "to": "outputs",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/insideVolume.test.js",
+   "expectRed": "hist-check-637"
+  },
+  {
+   "id": "NN-5",
+   "mutant": "an hour a day reads is not marked",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "heldAt[supply.index[i]] = 1",
+   "to": "heldAt[i] = 1",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/insideVolume.test.js",
+   "expectRed": "hist-check-637"
+  }
+ ]
+}

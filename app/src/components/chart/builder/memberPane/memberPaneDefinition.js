@@ -23,8 +23,10 @@
 // path rather than a first attempt: the rows, the manifest placements and the
 // `buildDefinition` call are the shapes it already proved land a valid document.
 import { staticPlotRefusalsOf } from '../../engine/otherSymbols.js'
+import { lowerTfSourceOf } from '../../engine/lowerTf.js'
+import { lowerTfServingEnabled } from '../../engine/lowerTfServing.js'
 import { checkDoorDeadline } from '../../engine/ast/doorDeadline'
-import { printFormula, translatePine, lexPine, blockStatements, parseWholeExpression, findTop, isPunct, boundName, PAINT_RUNTIME_COLOUR, strippedForScan, OBJECT_SITE_SOURCES, COLOUR_UNREAD, COLOUR_DEFAULT_UNWITNESSED, FILL_DISPLAYS, isPreV4PineVersion, LEGACY_PLOT_DEFAULT_TRANSP, NO_VERSION_GUARD, modernPineSyntaxIn, noVersionSentence, withDoorDeadline } from '../../engine/ast/pine'
+import { isNaConstantTree, printFormula, translatePine, lexPine, blockStatements, parseWholeExpression, findTop, isPunct, boundName, PAINT_RUNTIME_COLOUR, strippedForScan, OBJECT_SITE_SOURCES, COLOUR_UNREAD, COLOUR_DEFAULT_UNWITNESSED, FILL_DISPLAYS, isPreV4PineVersion, LEGACY_PLOT_DEFAULT_TRANSP, NO_VERSION_GUARD, modernPineSyntaxIn, noVersionSentence, withDoorDeadline } from '../../engine/ast/pine'
 import { withAlphaByte } from '../../designTokens'
 import { DEFAULT_SERIES_COLOUR } from '../../engine/pinePalette'
 import { THEME_FG } from '../../engine/objectTheme'
@@ -41,7 +43,7 @@ import { checkBudget, documentBudget } from '../../engine/ast/budget'
 import { pineNaConditionIsFalse } from '../../engine/ast/interpret'
 import { probeRuntimeProgram, probeObjectRuntime, runtimeVersionStamp, colourInputsTheRunReads, libraryPinsOf, withMemberDoorClock } from '../../engine/runtime/runtimeColumns'
 import { requestTargetsUnservable } from '../../engine/runtime/requestSupply'
-import { decisiveReasonOf } from './decisiveReason.js'
+import { decisiveReasonOf, requestInPlainWords, NOTHING_TO_DRAW } from './decisiveReason.js'
 import { STRATEGY_WINDOW_HISTORY } from '../../engine/runtime/strategyRecord'
 import { runtimeRepaintOf } from '../../engine/runtime/runtimeRepaint'
 import { OHLC_DEF_STYLES } from '../../engine/defSchema'
@@ -52,7 +54,7 @@ import { warmRuntimeLane, runtimeLaneWarmAsks } from '../../engine/runtime/runti
  *  (`engine/__tests__/memberPaneGate.test.js`). */
 export { warmRuntimeLane, runtimeLaneWarmAsks }
 // ⭐⭐ RT5 — a runtime document may draw its OWN objects (`runtimeObjectsDoor.js`).
-import { runtimeOwnObjectsOf, valueBuildDefersToDrawing } from './runtimeObjectsDoor'
+import { runtimeOwnObjectsOf } from './runtimeObjectsDoor'
 import { runtimeFamilyLedger, FAMILY_WORDS } from './runtimeFamilyLedger'
 // ⭐⭐ ENGINE 53 — ONE row pairing for both lanes (the runtime document and the run half).
 import { pairRunRows } from './runRowPairing'
@@ -65,6 +67,7 @@ import { heldWithholdsOf, heldWithholdSentence, heldDrawingsNote, objectFamilies
 import { hostLaneCostOf } from '../../engine/hostLaneCost'
 import { blockRunsGateReadsBars } from '../../engine/blockRuns'
 import { sameDrawnSurface } from './costRoute'
+import { objectReaderFor } from '../../engine/objectColumns'
 import { readsAsPercent, withPercentRead } from './declaredFormat'
 import { objectLossNote, RUN_HALF_DRAWING_SENTENCE } from '../../engine/ast/objectLoss'
 // ⭐ ENGINE 53 — the run half's door reads the store's cap as the save door counts it.
@@ -92,14 +95,18 @@ import { evaluateFormula } from '../FormulaField'
 // No module the sheet reaches imports the sheet: `memberDoorNoSheetCycle.test.js`.
 import { BUILDER_INPUT_SCOPE, seriesNamesOf, memberInputKey, inputsFromFolded } from '../builderInputs'
 // ⭐⭐ e96 — a Pine `hline` drawn as the level it is, one authority for both doors.
-import { hlineGuides, hlineNotReproducedNote, hlineWithheldNote, hlineOrdinalOf } from '../../engine/hlineLevels'
+import { levelFormula, levelParamPaths } from '../../engine/levelTree.js'
+import { hlineGuides, hlineColourFixedNote, hlineNotReproducedNote, hlineWithheldNote, hlineOrdinalOf } from '../../engine/hlineLevels'
 import { hiddenAtLeafDefaults, knobTestAtLeafDefaults } from '../../engine/knobBind.js'
 import { runFillPlan } from './runFills.js'
 // ⭐ e98 E3 — a displacement setting keyed where the old parameter's projected setting was (no member edit is lost)
 import { paramInputKey } from '../../engine/paramInputs.js'
 // ⭐ RS RATING L3 — the substituted-value disclosure (`syminfo.industry` / `sector` from UCT data).
 import { substitutionNotesFor, otherSymbolSourceNotesFor } from '../../engine/ast/symbolSubstitution'
+import { randomNotesFor } from '../../engine/ast/pineBuiltinSources'
+import { CALC_BARS_REQUEST_GUARD, calcBarsRequestSentence } from '../../engine/calcBarsWindow.js'
 import { intradayHtfAdmitted } from '../../engine/intradayHtfGate.js'
+import { pointInkFieldsOf } from '../../engine/pointInkPrimitive.js'
 
 // ─── ⭐⭐ SERVE OR REFUSE BY NAME (owner ruling 2026-11-17, delegated): A STRATEGY DRAWN WITHOUT ITS BACKTEST ─────
 //
@@ -267,7 +274,7 @@ function pineRowPresentation(output) {
     return withheldColour(p, {
       code: output.kind === 'plotarrow' ? COLOUR_UNREAD : COLOUR_DEFAULT_UNWITNESSED,
       reason: output.kind === 'plotarrow'
-        ? 'the up and down colours of a `plotarrow` are not carried by this door yet'
+        ? PLOTARROW_NOT_DRAWN
         : `the colour TradingView gives a \`${output.kind}\` that names none is not captured`,
     })
   }
@@ -326,13 +333,33 @@ function lineStyleRowOf(o, style, notes) {
   return {}
 }
 
+/** ⭐⭐⭐ ENGINE 152: the pane an output's `force_overlay = true` puts it in: the PRICE CHART, from a script that draws in a pane of its own
+ *  (`paneParts.js` draws one indicator in both). ⚰️ Its arrows and lines were drawn in the script's own pane (53 real scripts: a price of
+ *  200 beside an oscillator of 0 to 100), and nothing said so. In an `overlay = true` script it asks for the pane it is in already. */
+const forcedPaneOf = (t, o) => (o && !(t && t.presentation && t.presentation.overlay === true)
+  && (o.forceOverlay === true || (o.presentation && o.presentation.forceOverlay === true)) ? 'price' : null)
+
+/** ⭐⭐ ENGINE 152: a row's looks this engine could not read (drawn at the default), and, where the script's own settings are the
+ *  controls (the run lane), the looks a setting names: carried at that setting's default, so the member is told where to change
+ *  them. ⚰️ `linewidth = lw` drew 1 px and `style = pick` a plain line, and nothing said so. */
+const LOOK_WORDS = Object.freeze({ force_overlay: 'pane', text: 'words', char: 'character', textcolor: 'colour of its words', linewidth: 'width', style: 'style', location: 'place', size: 'size', histbase: 'base', join: 'joining line' })
+function lookNotesOf(o, notes, { settingsShown = false } = {}) {
+  const p = (o && o.presentation) || {}
+  if (!o || o.offPane === true || (o.hidden === true && o.hiddenReason === 'author')) return {}
+  const name = o.title || 'Plot'
+  const said = (list) => list.map((n) => LOOK_WORDS[n] || n).join(' and ')
+  if (Array.isArray(p.looksUnread)) notes.push({ name, note: `\`${name}\` is drawn with this chart's default ${said(p.looksUnread)}: the script works it out in a way this engine could not read.` })
+  if (settingsShown && Array.isArray(p.looksFixed)) notes.push({ name, note: `The ${said(p.looksFixed)} of \`${name}\` ${p.looksFixed.length > 1 ? 'are the ones' : 'is the one'} the script's settings open with. Change ${p.looksFixed.length > 1 ? 'them' : 'it'} in this line's own style settings.` })
+  return {}
+}
+
 /** ⭐⭐ e98 E3 — THE DISPLACEMENT A SETTING DECIDES, ONTO THE DOCUMENT'S ROWS (both lanes). A row whose translation
  *  output read its `offset` from an input that nothing else reads (`pine.js::offsetSettingInputs`, the row's
  *  `displaceSetting` `{name, scale, add, at}`) gets `plots[].displaceInput = {key, scale, add}`, the member's own int
  *  setting, drawn at draw time either side (`binder.drawShiftOf`), as TradingView shifts the DRAWING ("the shift is only
  *  cosmetic; the actual values in the series are not moved", Pine User Manual v4, `plot` annotation).
- *  ⛔ A setting this document does not declare (its name cannot key an input) is drawn at its default: leftward as
- *  `displace` (today's field); a rightward or zero default draws at the bar that computed it, and is SAID by name.
+ *  ⛔ A setting this document does not declare (its name cannot key an input) is drawn at its default, as `displace`; a
+ *  zero default draws at the bar that computed it, and is SAID by name.
  *  `pending`: Map row -> the output's `displaceSetting`. */
 const DISPLACE_PENDING = Symbol('e98 E3 displace pending')
 export function settleDisplaceInputs(rows, pending, inputs, notes, { entries = null, byParam = false } = {}) {
@@ -385,10 +412,10 @@ export function settleDisplaceInputs(rows, pending, inputs, notes, { entries = n
       row.displaceInput = { key: spec.key, scale: s.scale, add: s.add }
       continue
     }
-    if (Number.isInteger(s.at) && s.at < 0) { row.displace = s.at; continue }
+    if (Number.isInteger(s.at) && s.at !== 0) { row.displace = s.at; continue }
     const name = row.label || row.key
     notes.push({ name, note: `\`${name}\` is drawn at the bar that computed it: its \`offset\` setting \`${s.name}\` `
-      + 'cannot be offered as a setting here' + (s.at > 0 ? `, so its default shift of ${s.at} bars to the right is not drawn` : '') + '.' })
+      + 'cannot be offered as a setting here.' })
   }
   return out
 }
@@ -509,37 +536,44 @@ function levelNotesOf(plan) {
   for (const n of (plan && plan.notReproduced) || []) {
     out.push({ name: n.title, note: hlineNotReproducedNote(n), line: n.line, withheld: COLOUR_DEFAULT_UNWITNESSED })
   }
+  for (const n of (plan && plan.fixed) || []) out.push({ name: n.title, note: hlineColourFixedNote(n), line: n.line })
   for (const w of (plan && plan.withheld) || []) out.push({ name: w.title, note: hlineWithheldNote(w), line: w.line, withheld: 'pine:chart-only' })
   return out.sort((a, b) => (a.line ?? 1e9) - (b.line ?? 1e9)).map(({ name, note, withheld }) => ({ name, note, withheld }))
 }
 
 /** ⭐⭐ e96 — THE HOST DOCUMENT'S KEY FOR A LEVEL'S SETTING (`hlineLevels.hlineGuides`' `bindInput`): the member
  *  input a value row already declares, or one declared here for the level alone (the setting's own folded entry,
- *  through the same `inputsFromFolded` every member input goes through). ⛔ A setting this document edits as a
- *  PARAMETER of its formulas (`paramManifest`: an edit rewrites the trees) is not a member input, and a level would
- *  not follow that edit: withheld by name, never drawn at a value the member's edit leaves behind. */
-function hostLevelInputKey(entry, { t, declared, extra }) {
+ *  through the same `inputsFromFolded` every member input goes through).
+ *  ⭐⭐ ENGINE 153 — a setting this document edits as a PARAMETER of its formulas (`paramManifest`) is named by that parameter
+ *  (`{param}`, `levelTree.js`): one control, and the level follows it. ⚰️ It was "not drawn". A name that cannot key a setting here
+ *  (`Up`, `_low`) and that no formula reads is declared under the first legal, free spelling, as a displacement's is
+ *  (`settleDisplaceInputs`), titled as the author titled it. */
+function hostLevelInputKey(entry, { manifest, declared, extra, made }) {
   const name = entry && entry.name
-  const key = memberInputKey(name)
-  if (!key) return { withheld: `its price is the setting \`${name}\`, whose name cannot key a setting here` }
-  const has = (list) => (list || []).find((s) => s && s.key === key)
-  const got = has(declared) || has(extra)
+  if (made.has(name)) return made.get(name)
+  const own = memberInputKey(name)
+  const taken = (k) => [...(declared || []), ...extra].some((x) => x && x.key === k)
+  const got = own && [...(declared || []), ...extra].find((x) => x && x.key === own)
   if (got) {
-    return got.type === 'int' || got.type === 'float' ? key
-      : { withheld: `its price is the setting \`${key}\`, which is not a number setting here` }
+    return got.type === 'int' || got.type === 'float' ? own
+      : { withheld: `its price is the setting \`${own}\`, which is not a number setting here` }
   }
-  if ((t.inputParams || []).some((p) => p && p.sourceName === name)) {
-    return { withheld: `its price is the setting \`${key}\`, which this chart changes by rewriting the script's `
-      + 'formulas, and a level does not follow that edit yet' }
+  const param = Object.keys(manifest || {}).find((id) => manifest[id] && manifest[id].sourceName === name)
+  if (param) return { param }
+  const base = String(name || '').replace(/^_+/, '').replace(/[^A-Za-z0-9_]/g, '_')
+  const first = own || memberInputKey(base && base[0].toLowerCase() + base.slice(1)) || 'level'
+  // the level's own formula IS the setting, so the input is admitted where it lands; `_low` cannot be `low`, a price, so it is `low2`
+  let spec = null
+  for (let k = 1; !spec && k < (own ? 2 : 20); k += 1) {
+    const key = k === 1 ? first : `${first}${k}`
+    if (!taken(key)) spec = inputsFromFolded([{ ...entry, name: key, title: entry.title || name }], key).inputs[0]
   }
-  // the level's own formula IS the setting, so the input is admitted where it lands
-  const { inputs } = inputsFromFolded([entry], key)
-  const spec = inputs[0]
   if (!spec || (spec.type !== 'int' && spec.type !== 'float')) {
-    return { withheld: `its price is the setting \`${key}\`, which this chart cannot offer as a number setting` }
+    return { withheld: `its price is the setting \`${name}\`, which this chart cannot offer as a number setting` }
   }
   extra.push(spec)
-  return key
+  made.set(name, spec.key)
+  return spec.key
 }
 
 /** ⭐⭐ e96 — the RUNTIME document's key for a level's setting: the run's own input of that name
@@ -669,6 +703,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
         // ⭐⭐ E105 — an intraday higher timeframe a script requests (`"60"`), read on each chart above it
         // (`pine.js::chartAgnosticIntradayRead`), only while the capability is admitted (`intradayHtfGate.js`)
         intradayHtfReads: intradayHtfAdmitted(),
+        displaceAhead: true,
         // ⭐⭐ `input.string(…, options = [...])` as a LIVE dropdown knob
         // (`pine.js::enumCompare`), not welded to the author's default.
         // (`enumInputs: false` is the pre-enum door, kept for the saved-document rail.)
@@ -754,13 +789,19 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       // ⭐⭐ (2026-12-21) …AND A SCRIPT WHOSE EVERY PLOT IS A CONSTANT IS ASKED OF IT TOO (`runtimeConstantOf`): the
       // host lane translated it and offers no row (a constant is not a column to screen on), while the per-bar lane
       // draws a constant and computes its colour. Its decline leaves this refusal as it was.
-      if (routed || runtimeFallbackOf(t) || runtimeConstantOf(t)) {
+      if (routed || runtimeFallbackOf(t) || runtimeConstantOf(t) || (gate.reason === NOTHING_TO_DRAW && (lostEveryDrawing(t) || drawsAConstant(t)))) {
         return withDrawingForm(runtimeLaneDefinition({
           source, id, name, t, hostReason: gate.reason, hostGuard: gate.guard, routed, no,
         }), { source, id, name, t, enumInputs })
       }
     }
     return no(gate.reason, gate.guard, t)
+  }
+  // ⭐⭐ ENGINE 155 — `calc_bars_count` and a request of other bars: only the run knows how many of them such a script reads
+  // (`calcBarsWindow.js::requestCountOf`). Its decline leaves the host document, whose plots say why they are not drawn.
+  if (t && Number.isInteger(t.calcBarsCount) && t.calcBarsRequest === true && runtimePaneEnabled()) {
+    const run = runtimeLaneDefinition({ source, id, name, t, hostReason: calcBarsRequestSentence(t.calcBarsCount), hostGuard: CALC_BARS_REQUEST_GUARD, routed: false, no })
+    if (run && run.ok) return run
   }
   // ⭐⭐ W9 ARMED ROUTE (coordinator ruling 2026-11-16) — WITH THE DARK BROKER ON, A STRATEGY THAT PLACES ORDERS
   // IS RUN BY THE BROKER, though the host lane can draw its plots: its trades are its output. The runtime lane
@@ -815,6 +856,11 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // plot-only document (`objects: null` is every script without drawings), so
   // withholding is a narrowing of what it draws, never a new render path.
   const objectsGate = paneObjectsGate(t)
+  // ⭐⭐ ENGINE 154 — A SCRIPT WHOSE ONLY DRAWING THIS LANE WITHHOLDS (a candle or an arrow whose colour it cannot read) IS ASKED
+  // OF THE BAR-BY-BAR LANE, as any other refusal is. ⚰️ It was refused here without being asked, though that lane reads the
+  // colour: `plotcandle(…, color = r > 2 ? hot : r > 1 ? warm : dry)`. Its decline leaves the refusal the member had.
+  const askedOfTheRun = (hostReason, hostGuard) => (runtimePaneEnabled()
+    ? runtimeLaneDefinition({ source, id, name, t, hostReason, hostGuard, routed: false, no }) : no(hostReason, hostGuard, t))
   // ⭐⭐ HELD WITHHOLDS (coordinator rulings 2026-11-19, `engine/heldWithholds.js`) — the NARROWEST withholds a
   // licence-held capture asks for on THIS door. A drawing family that differs from TradingView's is withheld by
   // name (its plots, and every other correct element, keep drawing). A withhold this door cannot yet honour as
@@ -898,11 +944,21 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     if (windowed && hostObjectsWouldDraw) return no(CALC_BARS_DRAWINGS_NOTE, 'pine:calc-bars-objects', t)
     // ⭐ PLOTARROW — a script whose only drawing is a `plotarrow` is refused by that name, never "nothing".
     if (carryable.some(plotarrowWithheld)) {
-      return no(`this script is not drawn: ${PLOTARROW_NOT_DRAWN}`, 'pine:plotarrow-not-drawn', t)
+      return askedOfTheRun(`this script is not drawn: ${PLOTARROW_NOT_DRAWN}`, 'pine:plotarrow-not-drawn')
     }
     // ⭐⭐ e97 U6 — …UNLESS ITS AUTHOR HID EVERY OUTPUT: served, drawing nothing, as on TradingView
     // (`paneGate.everyOutputAuthorHidden`). The hidden rows are carried; nothing is drawn from them.
-    if (!everyOutputAuthorHidden(t)) return no('this script declares nothing a chart can draw', null, t)
+    if (!everyOutputAuthorHidden(t)) {
+      // ⭐⭐ ENGINE 153 — THE BAR-BY-BAR LANE IS ASKED HERE TOO: an alert condition was read, so the gate above passed, while the
+      // script's only drawing was one the formula lane lost, or its plots are constants (a level the member has yet to set).
+      // ⚰️ A script that draws a label beside three alert conditions "declares nothing a chart can draw".
+      if (runtimePaneEnabled() && (lostEveryDrawing(t) || drawsAConstant(t))) {
+        return withDrawingForm(runtimeLaneDefinition({
+          source, id, name, t, hostReason: NOTHING_TO_DRAW, hostGuard: null, routed: false, no,
+        }), { source, id, name, t, enumInputs })
+      }
+      return no(NOTHING_TO_DRAW, null, t)
+    }
   }
   // ⭐⭐ (2026-12-13) A PANE SCRIPT WHOSE ONLY DRAWING IS A BACKGROUND IS DRAWN. It was refused by name
   // (`pine:paint-pane`): its pane existed here only when a series was bound in it, and it binds none. Its pane now keeps
@@ -971,10 +1027,12 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   const docPaints = []
   /** ⭐⭐ The `input.color` specs a band's hue reads, by key (see the fills loop). */
   const fillColourSpecs = new Map()
-  const conditionColumnFor = (cc) => {
+  // a column belongs to one pane (`paneParts.js`): a rule read in two is two columns
+  const conditionColumnFor = (cc, pane = null) => {
     if (!cc || typeof cc.formula !== 'string' || !cc.ast) return null
     const formula = cc.formula
-    let key = conditionKeyByFormula.get(formula)
+    const keyedBy = pane ? `${pane}|${formula}` : formula
+    let key = conditionKeyByFormula.get(keyedBy)
     if (!key) {
       key = keyAt(drawable.length + conditionRows.length)
       const ev = evaluateFormula(formula, lintScope)
@@ -1001,8 +1059,9 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
         // The marker that makes this row identifiable as DERIVED rather than
         // authored, for anything that counts outputs.
         conditionFor: formula,
+        ...(pane ? { pane } : {}),
       })
-      conditionKeyByFormula.set(formula, key)
+      conditionKeyByFormula.set(keyedBy, key)
     }
     // ⭐ H1 — see `colourGatesByFormula`: the gates go with the column, by formula
     if (colourGatesByFormula.has(formula)) colourBlockRunKeys.set(key, colourGatesByFormula.get(formula))
@@ -1014,19 +1073,20 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   const inputActiveNotes = []
   const rows = drawable.map((o, i) => {
     let p = pineRowPresentation(o)
+    const pane = forcedPaneOf(t, o)
     // A plot coloured by a condition between two static colours draws per point.
     const condKey = (typeof p.colorUp === 'string' && typeof p.colorDown === 'string')
-      ? conditionColumnFor(p.colorCondition) : null
+      ? conditionColumnFor(p.colorCondition, pane) : null
     // ⭐⭐ …and so does an N-way chain: a palette, and a column holding which
     // entry each bar uses (ATR Trailing Stoploss's green/red/black line).
     const paletteKey = (!condKey && Array.isArray(p.colorPalette) && p.colorPalette.length >= 2)
-      ? conditionColumnFor(p.colorIndex) : null
+      ? conditionColumnFor(p.colorIndex, pane) : null
     // ⭐⭐ C37 — …and a GRADIENT: the column holds the bar's POSITION between two
     // static colours (`pine.js::colourGradientRule`; RVOL's line, gold on 611
     // bars before this). Same hidden-column mint as the two rules above.
     const g = p.colorGradient
     const gradientKey = (!condKey && !paletteKey && g && typeof g.from === 'string' && typeof g.to === 'string')
-      ? conditionColumnFor(g) : null
+      ? conditionColumnFor(g, pane) : null
     // ⭐⭐ ENGINE 58 — a row left with NO colour of its own and no rule carried
     // (a rule whose column could not be minted) would draw the sheet's gold:
     // withheld by name instead. A carried rule draws nothing where it has no colour.
@@ -1064,6 +1124,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       // ⭐⭐ Engine 75 (#1788, fix/fill-anchor-display) — the AUTHOR's statement only
       // (`paneHides`): an untitled fill anchor with no `display.none` is drawn.
       hidden: paneHides(o),
+      ...(pane ? { pane } : {}),
       // ⭐ e97 U6 — drawn or hidden as the member's settings decide (`pine.js::outputDisplayOf`), resolved per
       // instance at bind (`knobBind.js::plotHiddenAt`)
       ...(o && o.hiddenWhen && !paneHides(o) ? { hiddenWhen: o.hiddenWhen } : {}),
@@ -1085,13 +1146,15 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       // Clamped to the width input's own [1, 4], the Builder's Pine-import rule.
       ...(Number.isFinite(p.width) ? { width: pineLineWidth(p.width) } : {}),
       // (2026-12-14) Pine's `histbase`: a histogram's bars grow from it, not from zero
-      ...(Number.isFinite(p.base) && p.style === 'histogram' ? { base: p.base } : {}),
+      ...(Number.isFinite(p.base) && (p.style === 'histogram' || p.style === 'area') ? { base: p.base } : {}),
       ...(p.marker && p.marker.shape ? { marker: p.marker } : {}),
       // ⭐ ROW 42 — `plot.style_linebr` / `style_areabr` break at `na` (`pine.js`
       // `PINE_BREAKING_STYLES`); every other style bridges, as TradingView draws it.
       ...(p.sparse === true ? { sparse: true } : {}),
+      ...pointInkFieldsOf(p, typeof p.style === 'string' ? p.style : 'line'),
       // ⭐⭐ e98 E1 — the plot's `linestyle` (`pine.js::outputLineStyleOf`), on a style that draws a line
       ...lineStyleRowOf(o, typeof p.style === 'string' ? p.style : 'line', lineStyleNotes),
+      ...lookNotesOf(o, lineStyleNotes),
       ...(condKey ? { colorMode: `column:${condKey}`, colorUp: p.colorUp, colorDown: p.colorDown } : {}),
       ...(paletteKey ? { colorMode: `column:${paletteKey}`, colorPalette: p.colorPalette.slice() } : {}),
       ...(gradientKey ? {
@@ -1161,8 +1224,9 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       Object.assign(row, { style: RUNTIME_CANDLE_STYLE[o.kind], hidden: false, color: COLOUR_NONE, label: o.candle.title || row.label })
       // ⭐ e97 U6 — drawn or hidden as the instance's settings decide (the close output's display, `outputDisplayOf`)
       if (o.hiddenWhen) row.hiddenWhen = o.hiddenWhen
+      if (Number.isInteger(rule.showLast)) row.showLast = rule.showLast
       const ohlcColors = {}
-      for (const [part, tree] of Object.entries(rule.colours)) ohlcColors[part] = conditionColumnFor(tree)
+      for (const [part, tree] of Object.entries(rule.colours)) ohlcColors[part] = conditionColumnFor(tree, rule.pane || null)
       hostCandleOf.set(row.key, {
         ohlc: { open: rows[armIdx[0]].key, high: rows[armIdx[1]].key, low: rows[armIdx[2]].key },
         ohlcColors,
@@ -1176,7 +1240,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   }
   // ⛔ A SCRIPT WHOSE ONLY DRAWING IS A CANDLE THE RULE WITHHOLDS IS REFUSED BY NAME, never served blank.
   if (candleNotes.length && !rows.some((r) => r && !r.hidden) && !drawsObjects && !drawsPaints) {
-    return no(`this script is not drawn: ${candleNotes.map((n) => n.note).join(' ')}`, 'pine:candle-not-drawn', t)
+    return askedOfTheRun(`this script is not drawn: ${candleNotes.map((n) => n.note).join(' ')}`, 'pine:candle-not-drawn')
   }
 
   // ⭐⭐ (j) j.1 — THE FILLS, CARRIED BY THE ANCHORS THEY ALREADY NAME.
@@ -1198,6 +1262,8 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // which is the honest shape and exactly what j.3 has to close.
   const bandsLeftOut = []
   const bandsTinted = []
+  // (engine 152) a band between two LEVELS wears what the one carrier writes for it; it is put on its edges below
+  const levelBandLook = new Map()
   {
     const keyOfOutput = new Map()
     drawable.forEach((o, i) => { keyOfOutput.set((t.outputs || []).indexOf(o), keyAt(i)) })
@@ -1241,7 +1307,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       // against the document cap, and twenty chances for them to disagree. Keyed by
       // formula it mints one, and the second fill REUSES it.
       const fillKey = (typeof f.colorUp === 'string' && typeof f.colorDown === 'string')
-        ? conditionColumnFor(f.colorCondition) : null
+        ? conditionColumnFor(f.colorCondition, row.pane) : null
       if (fillKey) {
         row.fill.colorMode = `column:${fillKey}`
         row.fill.colorUp = f.colorUp
@@ -1262,7 +1328,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
           }
         }
       } else if (Array.isArray(f.colorPalette) && f.colorPalette.length >= 2) {
-        const palKey = conditionColumnFor(f.colorIndex)
+        const palKey = conditionColumnFor(f.colorIndex, row.pane)
         if (palKey) {
           row.fill.colorMode = `column:${palKey}`
           row.fill.colorPalette = f.colorPalette.slice()
@@ -1311,20 +1377,21 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
         ...(Number.isInteger(p.showLast) ? { showLast: p.showLast } : {}),
         // ⭐ e97 U7 — drawn as the member's settings decide (`pine.js::resolvePaint`, the ONE display reader)
         ...(p.hiddenWhen ? { hiddenWhen: p.hiddenWhen } : {}),
+        ...(forcedPaneOf(t, p) ? { pane: forcedPaneOf(t, p) } : {}),
       }
       if (typeof p.color === 'string') doc.color = p.color
       if (Number.isFinite(p.opacity)) doc.opacity = p.opacity
       if (typeof p.colorUp === 'string' && typeof p.colorDown === 'string') {
-        const k = conditionColumnFor(p.colorCondition)
+        const k = conditionColumnFor(p.colorCondition, doc.pane)
         if (!k) continue
         Object.assign(doc, { colorMode: `column:${k}`, colorUp: p.colorUp, colorDown: p.colorDown })
       } else if (Array.isArray(p.colorPalette) && p.colorPalette.length >= 2) {
-        const k = conditionColumnFor(p.colorIndex)
+        const k = conditionColumnFor(p.colorIndex, doc.pane)
         if (!k) continue
         Object.assign(doc, { colorMode: `column:${k}`, colorPalette: p.colorPalette.slice() })
       } else if (p.colorGradient && typeof p.colorGradient.from === 'string') {
         const g = p.colorGradient
-        const k = conditionColumnFor(g)
+        const k = conditionColumnFor(g, doc.pane)
         if (!k) continue
         Object.assign(doc, {
           colorMode: `column:${k}`,
@@ -1358,6 +1425,13 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       else bandsLeftOut.push({ f, why: 'both of its plots carry another band already' })
     }
     for (const r of conditionRows.slice(mintedBefore)) r.sharedBand = true
+    // …written here, before the colour columns are listed, so each has a name of its own and its settings are declared
+    for (const f of ((t.presentation || {}).levelFills || [])) {
+      if (!f || f.hidden === true || colourUnread(f)) continue
+      const look = {}
+      carryBand(f, look, null)
+      levelBandLook.set(f, look)
+    }
     for (const cr of conditionRows) rows.push(cr)
   }
 
@@ -1419,8 +1493,9 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     // ⭐ (pine/show-last-drawn) the row draws its last N bars only (`pine.js::outputShowLast`)
     if (o && Number.isInteger(o.showLast) && o.showLast >= 0 && rows[i]) rows[i].showLast = o.showLast
     const d = o && o.displace
-    if (!Number.isInteger(d) || d >= 0) return
-    rows[i].displace = d
+    if (!Number.isInteger(d) || !rows[i]) return
+    if (d !== 0) rows[i].displace = d
+    if (d === 0) return
     const from = o._displaceFrom
     const tracked = from && manifest[from.param] ? from.param : null
     if (tracked) rows[i].displaceFrom = { param: from.param, scale: from.scale, add: from.add }
@@ -1435,24 +1510,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // the settings minted for a name that cannot key an input (`settleDisplaceInputs`), appended after every other input
   const displaceSpecs = []
   const displaceDropped = new Set()
-  // ⛔ A BAND BETWEEN TWO PLOTS DRAWN AT DIFFERENT DISPLACEMENTS IS REFUSED BY NAME.
-  // Each edge would be drawn where its own plot is, but which bar's colour a band
-  // takes when its edges disagree is not something this door has measured against
-  // TradingView — drawing one guess would be a band that looks right and is not.
-  // No committed corpus script does this (measured 2026-09-26).
-  for (const r of rows) {
-    const w = r.fill && r.fill.with
-    if (!w) continue
-    const other = rows.find((x) => x.key === w)
-    const a = r.displace || 0
-    const b = (other && other.displace) || 0
-    if (a !== b) {
-      return no(`a fill joins two plots drawn at different displacements (${a} and ${b} bars), `
-        + 'and which bar\'s colour such a band takes has not been measured against TradingView — '
-        + 'so it is not drawn as a guess. TO UNBLOCK: give both plots the same `offset`.',
-      'pine:plot-offset', t)
-    }
-  }
+  // (a band between two plots drawn at different displacements: each edge where its own plot is, measured, `aheadOfNewest.js::bandAhead`)
 
   // ⭐⭐ AN OBJECTS-ONLY SCRIPT NEEDS AN ANCHOR ROW, AND ITS PEERS ALREADY WROTE
   // ONE. A definition's primary `source`/`ast` come from its first plot, and a
@@ -1514,6 +1572,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   for (const p of docPaints) if (p && p.hiddenWhen) seriesNamesOf(p.hiddenWhen, colourRead)
   for (const h of [...((t.presentation || {}).levels || []), ...((t.presentation || {}).levelFills || [])]) {
     if (h && h.hiddenWhen) seriesNamesOf(h.hiddenWhen, colourRead)
+    if (h && h.naWhen) seriesNamesOf(h.naWhen, colourRead)
   }
   // ⭐ e98 E2 — and a setting an input's `active =` reads, ONLY where that input is itself declared (what TradingView
   // greys must be a setting this document offers; a test greying nothing declares nothing). Two rounds: a declared
@@ -1543,53 +1602,54 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // too. A level bound to a setting names that setting's key; a setting no other line of this document reads is
   // declared here, after every other input, so the inputs a document already declared keep their order.
   const levelSpecs = []
+  const levelKeys = new Map()
   const levelPlan = hlineGuides((t.presentation || {}).levels, {
     version: t.version, neutralInk: WITHHELD_COLOUR_INK, withAlphaByte,
-    bindInput: (entry) => hostLevelInputKey(entry, { t, declared: docInputsBase, extra: levelSpecs }),
+    bindInput: (entry) => hostLevelInputKey(entry, { manifest, declared: docInputsBase, extra: levelSpecs, made: levelKeys }),
   })
   const docInputs = levelSpecs.length ? [...(docInputsBase || []), ...levelSpecs] : docInputsBase
   // ⭐⭐ e96 — A BAND BETWEEN TWO LEVELS (`fill(h1, h2)`, `presentation.levelFills`), ON THE EXISTING BAND MECHANISM:
   // two hidden rows at the two levels (a level bound to a setting reads that setting, so the band follows the
   // member's value as the lines do) and the band between them, exactly as a band between two hidden plots is drawn.
-  // ⛔ A band one of whose levels is not drawn is not drawn; a band whose colour changes bar by bar is not carried
-  // here yet; both are said by name.
+  // ⛔ A band one of whose levels is not drawn is not drawn, and says so by name.
   const levelBandNotes = []
   {
-    const guideByOrdinal = new Map(levelPlan.guides.map((g) => [hlineOrdinalOf(g.key), g]))
     const scope = { ...lintScope, ...Object.fromEntries(levelSpecs.map((s) => [s.key, true])) }
     const anchorOf = (g) => {
-      const lv = g.levels[0]
-      const ast = typeof lv === 'string' ? { type: 'series', name: lv.slice(1) }
-        : lv < 0 ? { type: 'op', name: 'u-', args: [{ type: 'num', value: -lv }] } : { type: 'num', value: lv }
+      const lv = g.level
+      let ast = levelFormula(g.levelTree || (typeof lv === 'string' ? { type: 'series', name: lv.slice(1) } : { type: 'num', value: lv }))
+      // (engine 153) a level that is `na` while a setting says so stands at 0 then, for its band (`hist-check-518` f2)
+      if (g.naWhen) ast = { type: 'op', name: '?:', args: [plainTree(g.naWhen), { type: 'num', value: 0 }, ast] }
       const formula = printFormula(ast)
       const ev = evaluateFormula(formula, scope)
       const row = { key: keyAt(rows.length), label: '', source: formula, ast,
         mode: (ev && ev.verdict && ev.verdict.mode) || 'non-repainting', readback: (ev && ev.readback) || '',
         style: 'line', hidden: true, color: COLOUR_NONE }
+      // (engine 153) a parameter the level reads is written into the band's edge with the formulas (`paramManifest` locators)
+      if (g.levelTree) for (const [pid, astPath] of levelParamPaths(g.levelTree)) manifest[pid].locators.push({ treeIndex: row.key, astPath: g.naWhen ? ['args', 2, ...astPath] : astPath })
       rows.push(row)
       return row
     }
     for (const f of ((t.presentation || {}).levelFills || [])) {
       // ⭐ e97 U7 — a band its author keeps off the pane at every setting draws nothing on TradingView, nor here
       if (f && f.hidden === true) continue
-      const ga = guideByOrdinal.get(f.a)
-      const gb = guideByOrdinal.get(f.b)
+      const ga = levelPlan.edges.get(f.a)
+      const gb = levelPlan.edges.get(f.b)
       const name = `\`fill\` (${(ga && ga.label) || `hline ${f.a + 1}`} / ${(gb && gb.label) || `hline ${f.b + 1}`})`
       if (!ga || !gb) { levelBandNotes.push({ name, note: `${name} is not drawn: one of its two levels is not drawn.` }); continue }
-      if (typeof f.color !== 'string') {
-        const why = typeof f.colorUp === 'string' || Array.isArray(f.colorPalette)
-          ? 'its colour changes bar by bar, which a band between two levels does not carry here yet'
-          : 'it names no colour, and TradingView\'s default for a band between two levels is not captured'
-        levelBandNotes.push({ name, note: `${name} is not drawn: ${why}.` })
+      // ⭐ ENGINE 152 — A BAND BETWEEN TWO LEVELS MAY CHANGE COLOUR BAR BY BAR, exactly as one between two plots does
+      // (`hist-check-478`: each bar's colour, nothing where it is `na`, and it stops at the newest bar where a
+      // one-colour band runs to the edge of the pane), so the same carrier writes both. ⚰️ It was "not drawn".
+      const look = levelBandLook.get(f)
+      if (!look) {
+        levelBandNotes.push({ name, note: `${name} is not drawn: its colour is an expression this door cannot read yet.` })
         continue
       }
       const ra = anchorOf(ga)
       const rb = anchorOf(gb)
-      ra.fill = { with: rb.key, ...(f.hiddenWhen ? { hiddenWhen: f.hiddenWhen } : {}) }
-      ra.fillColor = f.color
-      if (Number.isFinite(f.opacity)) ra.fillOpacity = f.opacity
-      if (f.transparency && typeof f.transparency.via === 'string') ra.fillTransparency = { ...f.transparency }
+      Object.assign(ra, look, { fill: { ...look.fill, with: rb.key, ...(look.fill.colorMode ? {} : { across: true }) } })
     }
+
   }
   // ⭐ e97 U6 — a display a setting decides needs that setting DECLARED to be the member's control; one whose setting
   // did not come across (the colour-inputs proof declined it) is decided HERE, at the setting's default
@@ -1676,7 +1736,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       // author asked for the price pane. `visualParitySet.test.js::documentOf`
       // still reads it the wrong way; the overlay case below is the rail.
       placement: (t.presentation && t.presentation.overlay === true)
-        ? { target: 'price', ...(joinsPriceScale(t) ? { joinPriceScale: true } : {}) }
+        ? { target: 'price', ...(joinsPriceScale(t) ? { joinPriceScale: true } : {}), ...((t.presentation || {}).inFront === true ? { inFront: true } : {}) }
         : { target: 'pane', pane: { height: MEMBER_PANE_HEIGHT } },
       paramManifest: Object.keys(manifest).length ? manifest : null,
       // ⭐⭐ R2 STEP 6 — THE OBJECT PROGRAM RIDES ON THE PANE DOCUMENT TOO, OR
@@ -1741,6 +1801,8 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // reads through a function's parameter (`otherSymbolsOfRun`), which the translation cannot name.
   const otherSymbolRows = runHalf && runHalf.runtimeObjects ? runHalf.otherSymbols
     : (Array.isArray(t.otherSymbols) ? t.otherSymbols : [])
+  // ⭐⭐ ENGINE 155 — and the intraday bars either half reads (`lowerTfOfRun`)
+  const lowerTfRows = runHalf && runHalf.runtimeObjects ? { lowerTf: runHalf.lowerTf, lowerTfOther: runHalf.lowerTfOther, lowerTfBySetting: runHalf.lowerTfBySetting } : { lowerTf: t.lowerTf }
   if (runHalf && runHalf.runtimeObjects) {
     definition.compute = { ...definition.compute, runtimeObjects: runHalf.runtimeObjects }
     // the document's own script, by hash: what the bind and the store check the run half against
@@ -1966,7 +2028,9 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     // them and the bind decides which are served (`engine/lowerTf.js`); absent
     // for every script that reads none, so no other document changes and no
     // other chart fetches anything.
-    ...(Array.isArray(t.lowerTf) && t.lowerTf.length ? { lowerTf: t.lowerTf } : {}),
+    ...(Array.isArray(lowerTfRows.lowerTf) && lowerTfRows.lowerTf.length ? { lowerTf: lowerTfRows.lowerTf } : {}),
+    ...(lowerTfRows.lowerTfOther ? { lowerTfOther: lowerTfRows.lowerTfOther } : {}),
+    ...(lowerTfRows.lowerTfBySetting ? { lowerTfBySetting: true } : {}),
     // ⭐⭐ e95 unit 2b — the knob arms the translation refused (`pine.js::Resolver.refusedArmLeaf`), each quoted by the
     // bind when a member's setting picks it (`engine/knobBind.js::armRefusalOfTree`): a `refusedArm(k)` leaf is entry
     // `k - 1`. Absent for every script with none, so no other document changes.
@@ -2157,6 +2221,16 @@ function withOversizeKeep(answer, { source, id, name, t, no }) {
     runtimeDeclined: declined } }
 }
 
+/** Does a drawing of this host document read a formula past the size one may have? Asked of the drawings' own reader over two bars:
+ *  the size is the tree's, never the chart's. */
+function drawingsPastNodeBudget(def) {
+  if (!def || !def.objects) return false
+  try {
+    const bars = [1, 2].map((d) => ({ t: `2024-01-0${d}`, o: 1, h: 1, l: 1, c: 1, v: 1 }))
+    return objectReaderFor(def, bars, { tf: 'D', newestBarIsForming: false }).refusals.some((r) => r && r.guard === 'budget:nodes')
+  } catch { return false }
+}
+
 /** ⭐⭐ ROUTE BY COST (Engine 73 (#1711), docs/pine/evidence/2026-11-17-host-lane-cost/EVIDENCE.md) —
  *  THE HOST LANE'S ANSWER, OR THE SAME SCRIPT DRAWN BY THE RUNTIME LANE WHEN THE HOST ONE IS TOO DEAR.
  *
@@ -2178,15 +2252,20 @@ function routeByCost({ host, source, id, name, t, no }) {
   // such plot on every chart whose bars skip its block (`pine:block`), and the per-bar run counts the call as
   // TradingView does (docs/pine/evidence/2026-12-22-history-per-run). ⚰️ `hist-check-9` drew 10 of its 17 plots.
   const skips = blockRunsGateReadsBars(host.definition)
-  if (!cost.over && !skips) return host
+  // ⭐⭐ ENGINE 152 — …OR WHEN A DRAWING READS A FORMULA PAST THE SIZE ONE MAY HAVE HERE (`budget:nodes`): the formula lane withholds
+  // that drawing on every chart, and the run holds the list it came from (`w.max()` over a window of 20).
+  const oversize = !cost.over && !skips && drawingsPastNodeBudget(host.definition)
+  if (!cost.over && !skips && !oversize) return host
   // ⛔ The refusal `runtimeLaneDefinition` builds on a decline is never read (the host answer stands),
   // so it carries no guard of its own: a code nobody can be shown is not minted. (A HELD refusal, below, is read.)
   const { heldFull, ...run } = runtimeLaneDefinition({
     source, id, name, t, no, routed: false, hostGuard: null, keepHeldFull: true,
     hostReason: cost.over ? `its formula lane would hold the chart for about ${cost.stepsPerBar} steps a bar`
-      : 'one of its calculations sits in code that runs on some bars only',
+      : skips ? 'one of its calculations sits in code that runs on some bars only'
+        : 'one of its drawings reads a formula longer than its formula lane computes',
     drawnBecause: cost.over ? 'because drawn as formulas it would hold the chart for a noticeable time on every update'
-      : 'because one of its calculations sits in code that runs on some bars only, and is counted over those bars',
+      : skips ? 'because one of its calculations sits in code that runs on some bars only, and is counted over those bars'
+        : 'because one of its drawings reads a value too long to be drawn as one formula',
   }) || {}
   // ⭐⭐ e89 — A HELD WITHHOLD NEVER DECIDES THE LANE. Whether the script moves is decided WITHOUT the list (`heldFull`:
   // the run with its held withholds ignored, the picture the host document is compared with); once it moves, the list
@@ -2453,12 +2532,12 @@ function hostPartialRunHalf({ source, id, t, objectsGate, drawable, definition, 
   // object only through this map, so a host site with no source call, or whose call the run did
   // not lower as a drawing of the same family, declines the run half here: that site could
   // never be compared, and a run half that cannot be compared is not drawn.
-  const sites = runHalfSites(t, definition.objects, probe.objectSites)
+  const sites = runHalfSites(t, definition.objects, [...(probe.objectSites || []), ...(probe.objectSitesLeftOut || [])])
   if (!sites.ok) return declined('run-half:site-unpaired', sites.why)
   // ⛔ The store's cap is asked of the FINISHED document, as the store will count it
   // (`storedBytes.js`), at the end of `memberPaneDefinition` (`runHalfOverCap`).
   return { runtimeObjects: { source, outputs, sites: sites.sites, ...runtimeVersionStamp(probe.outputs) },
-    otherSymbols: otherSymbolsOfRun(t, probe.requestTargets) }
+    otherSymbols: otherSymbolsOfRun(t, probe.requestTargets), ...lowerTfOfRun(t, probe.requestTargets) }
 }
 
 /** ⭐⭐ ENGINE 54 — `{host site id: source call}` for every create op of the host object program
@@ -2519,6 +2598,10 @@ function withoutRunHalf(definition, t) {
   // ⭐ ENGINE 130 — and the symbols only the run half reads
   if (Array.isArray(t.otherSymbols) && t.otherSymbols.length) meta.otherSymbols = t.otherSymbols
   else delete meta.otherSymbols
+  if (Array.isArray(t.lowerTf) && t.lowerTf.length) meta.lowerTf = t.lowerTf
+  else delete meta.lowerTf
+  delete meta.lowerTfBySetting
+  delete meta.lowerTfOther
   return { ...definition, compute, meta }
 }
 /** ⭐ ENGINE 130 — keeps every note but the ones naming a symbol only the run half reads. */
@@ -2624,13 +2707,10 @@ const RUNTIME_CANDLE_STYLE = Object.freeze({ plotcandle: OHLC_DEF_STYLES[0], plo
  *
  *  Drawn from the run's own columns: the four prices and the colours the call wrote. Withheld,
  *  each with its reason, rather than drawn in a stand-in:
- *  - below Pine v5 (no capture of v4's `transp` default for a candle);
- *  - `show_last` (a window of bars the renderer is not told), `force_overlay = true` over a
- *    script that is not an overlay (it asks for the price pane; this document is a pane), a
- *    `display` other than `display.all` / `display.pane`;
- *  - a colour the call did not write (`color`, and for a candle `wickcolor` and `bordercolor`):
- *    what TradingView draws then is NOT CAPTURED (docs/pine/capture-queue-2026-11-04-w4-t13.md,
- *    W4-P1), so it is not guessed; a colour this lane could not compute.
+ *  - below version 4 (Pine had no candle there);
+ *  - a `show_last` that is not a number this door can read, a `display` other than `display.all` / `display.pane`;
+ *  - a colour this lane could not compute. One the call does not write is TradingView's own default
+ *    (`pine.js::V4_CANDLE_DEFAULT_COLOURS`, the same three in versions 4, 5 and 6).
  *  A `display.none` candle draws nothing on TradingView either and is skipped by the caller.
  *
  *  @param {string} kind  'plotcandle' | 'plotbar'
@@ -2638,12 +2718,13 @@ const RUNTIME_CANDLE_STYLE = Object.freeze({ plotcandle: OHLC_DEF_STYLES[0], plo
  *  @param {object} ro  the run's descriptor of the candle's CLOSE output
  *  @param {boolean} overlay  the script is an `overlay = true` one
  *  @returns {{ok: true, colours: object} | {ok: false, why: string}} */
-function runtimeCandlePresentation(kind, version, ro, overlay, { displayRead = false } = {}) {
+function runtimeCandlePresentation(kind, version, ro, overlay, { displayRead = false, hostCandle = null } = {}) {
   const c = (ro && ro.candle) || {}
   const field = { color: 'colour', wickcolor: 'wick', bordercolor: 'border' }
   return candleRule(kind, version, {
     // ⭐ e97 U6 — the display read already, through the host row (`displayRead`): the run's descriptor only without one
-    showLast: c.showLast, display: displayRead ? undefined : c.display, forceOverlay: c.forceOverlay,
+    // ⭐ ENGINE 152 — `show_last` as the host row folded it: the run's descriptor says only that one is written
+    showLast: c.showLast === true && hostCandle ? hostCandle.showLast : c.showLast, display: displayRead ? undefined : c.display, forceOverlay: c.forceOverlay,
     colour: (param) => {
       const f = ro && ro[field[param]]
       if (!f) return { absent: true }
@@ -2662,14 +2743,16 @@ function candleRule(kind, version, facts, overlay, couldNot) {
   // ⭐ (2026-12-11) v4 is captured: `vw-candle-v4-colours-{rddt,spy}-1d-2026-12-11` (docs/pine/evidence/2026-12-11-
   // capture-gated-top5/EVIDENCE.md, item 4). A v4 candle / bar carries the colours it writes as written, through the v4
   // palette (`pinePalette.js`: `color.blue` #2196F3, `color.red` #FF5252), opaque (no default transparency in the
-  // vendor's own state), and a per-bar colour is one colorer column over that palette. Below v4 `plotcandle` /
-  // `plotbar` do not exist. ⭐ A colour a v4 call does not write arrives here already as the captured default (body /
+  // vendor's own state), and a per-bar colour is one colorer column over that palette. ⭐ A colour a call does not write arrives here already as the captured default (body /
   // bar #2962FF, wick #737375, border #000000: `pine.js::V4_CANDLE_DEFAULT_COLOURS`, written by both lanes' facts),
-  // so the refusal below is reached only by a v5 / v6 call, whose defaults are not captured.
-  if (!(Number.isInteger(version) && version >= 4)) {
+  // so the refusal below is reached only by facts that carry no colour at all (engine 152: v5 / v6 have the same three).
+  // ⭐ (engine 154) v3 has them, with the same three defaults and its own palette (`hist-check-629`, six candles and bars)
+  if (!(Number.isInteger(version) && version >= 3)) {
     return why(`the colour rules of a v${version ?? '1'} candle have no capture here`)
   }
-  if (facts.showLast === true) return why('its `show_last` limits the candle to the last bars, which this pane does not apply')
+  // ⭐ ENGINE 152 — `show_last = N` is drawn (`plots[].showLast`, the binder's one reader); one that is not a whole number
+  // this door can read is withheld by name
+  if (facts.showLast === true) return why('its `show_last` is not a number this door can read')
   if (facts.display !== undefined && facts.display !== 'display.all' && facts.display !== 'display.pane') {
     return why(`its \`display = ${facts.display}\` is not a place this pane reads`)
   }
@@ -2689,7 +2772,8 @@ function candleRule(kind, version, facts, overlay, couldNot) {
     if (f.refused !== undefined) return why(`${couldNot} its \`${param} =\` (${f.refused})`)
     colours[part] = f.value
   }
-  return { ok: true, colours, ...(onPrice ? { pane: 'price' } : {}) }
+  return { ok: true, colours, ...(onPrice ? { pane: 'price' } : {}),
+    ...(Number.isInteger(facts.showLast) ? { showLast: facts.showLast } : {}) }
 }
 
 /** ⭐⭐ e96 — the host door's question to `candleRule`, from the close row's own facts (`row.candle`). */
@@ -2921,17 +3005,15 @@ function shiftValueOf(node, ctx, keys, depth = 0) {
  * input at 0), and the swing-pivot family, each drawing a correct value on the
  * wrong bar or nothing at all.
  *
- * ⭐ A LEFTWARD displacement is now CARRIED, as `plots[].displace` — the field a
+ * ⭐ A displacement is CARRIED, as `plots[].displace` — the field a
  * host row already carries (2026-09-26) and the binder already draws
  * (`binder.drawShiftOf` → `displacedColumn`: bar i's value at bar i + d, Pine's
  * rule), so ONE renderer draws both lanes' shifts. Zero is no displacement.
  *
  * ⛔ WHAT STAYS WITHHELD, BY NAME:
- *   · a RIGHTWARD displacement — the binder draws only leftward ones (a host row
- *     puts a rightward one in its tree as `x[N]`, and a runtime row has no tree);
- *   · an `offset` that reads anything but integer literals and the script's own
- *     literal `input.int` settings (a variable, `na`, a call) — its value per run
- *     is not known here;
+ *   · an `offset` that does not settle to a whole number before the first bar (integer
+ *     literals, the script's own settings, and what a `switch`, a `? :` or a one-expression
+ *     function makes of them: `_offsetSettled`, `pine.js::settledLookOf`);
  *   · a positional `offset` below v5 (`transp` moves it one place).
  *
  * ⛔⛔ AN OFFSET THAT READS A SETTING PINS THAT SETTING. The document's displacement
@@ -2963,14 +3045,37 @@ function runtimeRowShift(o, ctx) {
   }
   if (!arg) return { ok: true, displace: 0, keys: [] }
   const keys = new Set()
-  const v = shiftValueOf(arg.value !== undefined ? arg.value : arg, ctx, keys)
+  let v = shiftValueOf(arg.value !== undefined ? arg.value : arg, ctx, keys)
+  if (v === null && Number.isInteger(o._offsetSettled)) {
+    v = o._offsetSettled
+    for (const k of settingsBehind(arg.value !== undefined ? arg.value : arg, ctx)) keys.add(k)
+  }
   if (v === null) {
     return { ok: false, why: `${OFFSET_WITHHELD}; its \`offset\` is not a whole number this door can read before the run` }
   }
-  if (v > 0) {
-    return { ok: false, why: `it is drawn ${v} bar${v === 1 ? '' : 's'} to the RIGHT of the bar that computed it (\`offset\`), which this pane does not draw yet` }
-  }
   return { ok: true, displace: v, keys: [...keys] }
+}
+
+/** Every setting an expression's value can follow: the names it reads, and those of every statement that gives one of them a value. */
+function settingsBehind(node, ctx) {
+  const seen = new Set()
+  const names = []
+  const note = (name) => { if (typeof name === 'string' && !seen.has(name)) { seen.add(name); names.push(name) } }
+  const walk = (n) => {
+    if (!n || typeof n !== 'object') return
+    if (n.type === 'name') note(n.name)
+    for (const v of Object.values(n)) if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object' && v.type) walk(v)
+  }
+  walk(node)
+  const wordsOf = (st) => [...(st.header || []), ...(st.body || [])]   // a statement's own tokens, its block's included
+  for (let i = 0; i < names.length; i += 1) {
+    for (const st of ctx.stmts || []) {
+      const words = wordsOf(st)
+      if (!words.some((t, k) => t.kind === 'ident' && t.value === names[i] && words[k + 1] && words[k + 1].kind === 'punct' && /^(=|:=|\+=|-=|\*=|\/=|%=)$/.test(words[k + 1].value))) continue
+      for (const t of words) if (t.kind === 'ident') note(t.value)
+    }
+  }
+  return names.filter((name) => ctx.settings.has(name))
 }
 
 /** The script's statements and literal whole-number settings, read once per document
@@ -3013,8 +3118,17 @@ function runtimeShiftContext(source, version, specs) {
   // on the bar the offset reads it: not read here either, so the row is withheld.
   for (const k of reassigned) ints.delete(k)
   for (const k of ints.keys()) binds.delete(k)
-  return { stmts, version: Number.isInteger(version) ? version : null, ints, binds }
+  return { stmts, version: Number.isInteger(version) ? version : null, ints, binds, settings: new Set((specs || []).map((s) => s && s.key).filter(Boolean)) }
 }
+
+/** ⭐ ENGINE 153 — did the formula lane read a drawing it could not keep? Then "nothing to draw" is that lane's reading alone, and the
+ *  bar-by-bar lane is asked. */
+function lostEveryDrawing(t) {
+  const lost = (t && t.objectDiagnostics) || {}
+  return lost.attemptedOps > 0 || lost.collectedOps > 0 || (lost.unsupported || []).length > 0
+}
+/** …or a plot that is one number (a level the member has yet to set), beside an alert condition the formula lane kept? */
+const drawsAConstant = (t) => ((t && t.outputs) || []).some((o) => o && o.hiddenReason === 'constant' && !o.refusal)
 
 /**
  * ⭐⭐ THE RUNTIME-LANE DOCUMENT — a member's script drawn by the per-bar lane.
@@ -3110,6 +3224,22 @@ function otherSymbolsOfRun(t, targets) {
   return [...byTicker.keys()].sort().map((ticker) => ({ ticker, spellings: [...byTicker.get(ticker)].sort() }))
 }
 
+/** ⭐⭐ ENGINE 155 — THE INTRADAY BARS A RUN READS, for the chart to fetch (`engine/lowerTf.js::lowerTfWindowsNeeded`): the host translation's
+ *  own codes, and each list of lower bars or read below the chart the run lowered (`requestTargets`). `lowerTfBySetting`: the run asks
+ *  for a timeframe and the script has settings, so a member's own choice of one may name other bars. `lowerTfOther`: another symbol's,
+ *  `"SPY@60"` each. All absent otherwise. */
+export function lowerTfOfRun(t, targets) {
+  const codes = new Set((Array.isArray(t && t.lowerTf) ? t.lowerTf : []).map(String))
+  const asked = (targets || []).filter(Boolean)
+  const others = new Set()
+  for (const r of asked) {
+    if (r.list !== true || r.code === null || r.code === undefined || !lowerTfSourceOf(String(r.code))) continue
+    if (r.ticker) others.add(`${String(r.ticker).trim().toUpperCase()}@${r.code}`)
+    else codes.add(String(r.code))
+  }
+  return { ...(others.size ? { lowerTfOther: [...others].sort() } : {}), ...(codes.size ? { lowerTf: [...codes].sort((a, b) => Number(a) - Number(b)) } : {}), ...(asked.length && lowerTfServingEnabled() ? { lowerTfBySetting: true } : {}) }
+}
+
 function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null, routed = true, no, drawnBecause = null, ignoreHeld = false }) {
   const decline = (code, why, line = null) => {
     const refusal = routed
@@ -3119,7 +3249,8 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     // guard and `runtimeDeclined` stay what they were. `decisive` says which code that reason is, where it differs.
     const decisive = routed ? null : decisiveReasonOf({ hostGuard, hostReason, code, why, line,
       missing: (code === 'runtime:not-yet-graded' && (runtimeAdmissionOf({ source }) || {}).missing) || [] })
-    return { ...refusal, ...(decisive ? { reason: decisive.reason, decisive, hostReason } : {}), runtimeDeclined: { code, why } }
+    const plain = decisive ? decisive.reason : requestInPlainWords(refusal.reason)
+    return { ...refusal, ...(decisive || plain !== refusal.reason ? { reason: plain, hostReason } : {}), ...(decisive ? { decisive } : {}), runtimeDeclined: { code, why } }
   }
   // ⛔ RT1 — THE PER-SCRIPT KILL SWITCH, FIRST. A script the server lists
   // (`PINE_RUNTIME_KILL_LIST`, delivered on the auth payload) falls back off this
@@ -3160,7 +3291,9 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     const r = probe.refusal || {}
     // RT5: a drawing the value build cannot hold is the drawing build's to explain.
     // ⭐ W3W4-D2 — and `runtime:no-output`: a script that only draws has no output in the value build.
-    if (valueBuildDefersToDrawing(r.guard) && own.guard) return decline(own.guard, own.why)
+    // ⭐⭐ ENGINE 154 — and any other: with the drawings built and refused, that build's reason is the script's. ⚰️ The build without
+    // them stops at the first line that touches a drawing (`pivot.ln.set_xy1(…)`), so scripts were told of a line that runs.
+    if (own.guard) return decline(own.guard, own.why, Number.isInteger(own.line) ? own.line : null)
     // ⭐ ENGINE 130 — a request in a function this call hands a value not fixed for the whole run: the call, by name
     if (/^runtime:request/.test(String(r.guard)) && probe.requestParamsUnfixed) {
       return decline(r.guard, unfixedRequestSentence(probe.requestParamsUnfixed))
@@ -3229,6 +3362,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   const shiftPinned = new Set()
   // the families of elements skipped as hidden BY THEIR AUTHOR (the family ledger: hidden is not "not drawn")
   const authorSkipped = new Set()
+  const hiddenPlots = []   // (a `plot` its author wrote `display.none`: computed, never drawn)
   // ⭐ e97 U5 — each candle / bar this document does NOT draw, by its four host output indexes, and why: hidden by its
   // author (`display = display.none` at the inputs' defaults) or withheld by name (`runtimeCandlePresentation`).
   // `candlesNotDrawn` on the answer, for a reader that grades a candle (the vendor harness).
@@ -3265,6 +3399,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     const offPaneOnly = o.offPane === true && !o.hidden && !o.displayUnread && !plotarrowWithheld(o)
     if (!offPaneOnly && ((paneHides(o) && o.hiddenReason !== 'constant') || o._authorHidden === true)) {
       if (o._authorHidden === true || o.hiddenReason === 'author') authorSkipped.add(o.kind)
+      if (o.kind === 'plot' && o.hiddenReason === 'author' && !o.refusal && runOutputOf.has(index)) hiddenPlots.push({ o, index, out: runOutputOf.get(index) })
       continue
     }
     const label = o.title || `${o.kind} ${ord + 1}`
@@ -3330,7 +3465,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
         return
       }
       const pres = runtimeCandlePresentation(kind, t && t.version, run.ro, !!(t.presentation && t.presentation.overlay === true),
-        { displayRead: !!hostClose })
+        { displayRead: !!hostClose, hostCandle: (hostClose && hostClose.candle) || null })
       if (!pres.ok) {
         withheld.push({ label, why: pres.why, o: group[3] && group[3].o })
         candlesNotDrawn.push({ outputs: group.map((g) => g.index), by: 'withheld', label, why: pres.why })
@@ -3345,6 +3480,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
         parts: { open: run.byRole.open, high: run.byRole.high, low: run.byRole.low },
         colours: pres.colours,
         ...(pres.pane ? { pane: pres.pane } : {}),
+        ...(Number.isInteger(pres.showLast) ? { showLast: pres.showLast } : {}),
         ...(hostClose && hostClose.hiddenWhen ? { hiddenWhen: hostClose.hiddenWhen } : {}),
       })
     })
@@ -3375,8 +3511,10 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   // W4-T13 - a candle's price columns are minted by the same function but are NOT colour outputs
   // (`colourInputsTheRunReads` is told which outputs are colours), so they keep a map of their own.
   const ohlcKeyByOutput = new Map()
-  const colourKeyOf = (outputIndex, tag = 'colourFor') => {
-    const keyed = tag === 'ohlcFor' ? ohlcKeyByOutput : colourKeyByOutput
+  // …and a colour read by a row on the price chart is a column of that pane (`paneParts.js`), its own beside this one's
+  const priceKeyByOutput = new Map()
+  const colourKeyOf = (outputIndex, tag = 'colourFor', pane = null) => {
+    const keyed = pane ? priceKeyByOutput : tag === 'ohlcFor' ? ohlcKeyByOutput : colourKeyByOutput
     if (keyed.has(outputIndex)) return keyed.get(outputIndex)
     // ⭐ F1 — a document with NO drawn row keeps `value` for the RT5 anchor row
     // (below), so its colour columns start one slot later. Reached once F1 carried a
@@ -3397,6 +3535,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
       hidden: true,
       // `colourFor` (a colour column) or `ohlcFor` (a candle's price column): which output it holds.
       [tag]: outputIndex,
+      ...(pane ? { pane } : {}),
       // ⭐ (2026-12-12) and so it has no colour or width SETTING of its own ("out4 colour" named a key no member knows):
       // the row that draws with it keeps its settings. Written as themselves (`buildDefinition`), read back settingless
       // when the saved indicator is reopened (`paletteInputs.isSettinglessColumn`).
@@ -3414,7 +3553,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   const inputActiveNotes = []
   // ⭐ e98 E3 — the rows whose displacement a setting decides, settled once the run's inputs are known
   const displacePending = new Map()
-  const rows = drawnRows.map(({ o, index, p, out, colourOutput, displace, candle, label, parts, colours, hiddenWhen, displaceSetting, pane }, i) => {
+  const rows = drawnRows.map(({ o, index, p, out, colourOutput, displace, candle, label, parts, colours, hiddenWhen, showLast, displaceSetting, pane }, i) => {
     const key = keyAt(i)
     outputs[key] = out
     if (candle) {
@@ -3426,12 +3565,12 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
           high: colourKeyOf(parts.high, 'ohlcFor'),
           low: colourKeyOf(parts.low, 'ohlcFor'),
         },
-        ohlcColors: Object.fromEntries(Object.entries(colours).map(([part, outIdx]) => [part, colourKeyOf(outIdx)])),
+        ohlcColors: Object.fromEntries(Object.entries(colours).map(([part, outIdx]) => [part, colourKeyOf(outIdx, 'colourFor', pane || null)])),
       })
       // a candle on the price chart takes its price and colour columns there with it (`paneParts.partDefinition`)
       if (pane) {
         const c = candleOf.get(key)
-        for (const k of [...Object.values(c.ohlc), ...Object.values(c.ohlcColors)]) {
+        for (const k of Object.values(c.ohlc)) {
           const col = colourRows.find((r) => r.key === k)
           if (col) col.pane = pane
         }
@@ -3448,12 +3587,15 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
         hidden: false,
         // ⭐ e97 U6 — drawn or hidden as the instance's settings decide (`knobBind.js::plotHiddenAt`)
         ...(hiddenWhen ? { hiddenWhen } : {}),
+        ...(Number.isInteger(showLast) ? { showLast } : {}),
         output: index,
       }
     }
-    if (Number.isInteger(colourOutput)) packedOf.set(key, { colorMode: `column:${colourKeyOf(colourOutput)}`, colorPacked: p.colorPacked })
+    const forced = forcedPaneOf(t, o)
+    if (Number.isInteger(colourOutput)) packedOf.set(key, { colorMode: `column:${colourKeyOf(colourOutput, 'colourFor', forced)}`, colorPacked: p.colorPacked })
     return {
       key,
+      ...(forced ? { pane: forced } : {}),
       label: o.title || '',
       // ⛔ A PLACEHOLDER TREE, never a formula a reader could mistake for the
       // computation: `buildDefinition` shapes the document around one, and the
@@ -3473,14 +3615,16 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
       // `linewidth`, as the host lane's rows carry it (see that projection).
       ...(Number.isFinite(p.width) ? { width: pineLineWidth(p.width) } : {}),
       // (2026-12-14) Pine's `histbase`: a histogram's bars grow from it, not from zero
-      ...(Number.isFinite(p.base) && p.style === 'histogram' ? { base: p.base } : {}),
+      ...(Number.isFinite(p.base) && (p.style === 'histogram' || p.style === 'area') ? { base: p.base } : {}),
       ...(p.marker && p.marker.shape ? { marker: p.marker } : {}),
       // ⭐ ROW 42 — a "with breaks" style breaks at `na`, as the host lane's rows say.
       ...(p && p.sparse === true ? { sparse: true } : {}),
+      ...pointInkFieldsOf(p, typeof p.style === 'string' ? p.style : 'line'),
       // ⭐⭐ e98 E1 — the plot's `linestyle`, read from the host row (`pine.js::outputLineStyleOf`), as the host lane's rows
       ...lineStyleRowOf(o, typeof p.style === 'string' ? p.style : 'line', lineStyleNotes),
-      // ⭐ WS-E — a leftward `offset`, drawn by the binder as a host row's is.
-      ...(Number.isInteger(displace) && displace < 0 ? { displace } : {}),
+      ...lookNotesOf(o, lineStyleNotes, { settingsShown: true }),
+      // ⭐ WS-E — an `offset`, drawn by the binder as a host row's is.
+      ...(Number.isInteger(displace) && displace !== 0 ? { displace } : {}),
       // ⭐ (pine/show-last-drawn) `show_last = N`, from the host row as the host lane's rows carry it: a candle's is
       // its own fact (`runtimeCandlePresentation`, withheld by name)
       ...(!candle && o && Number.isInteger(o.showLast) && o.showLast >= 0 ? { showLast: o.showLast } : {}),
@@ -3542,7 +3686,8 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
           kind,
           ...(Number.isInteger(p.line) ? { line: p.line } : {}),
           ...(typeof p.title === 'string' && p.title ? { title: p.title } : {}),
-          colorMode: p.na ? null : `column:${colourKeyOf(rk[i])}`,
+          ...(forcedPaneOf(t, p) ? { pane: forcedPaneOf(t, p) } : {}),
+          colorMode: p.na ? null : `column:${colourKeyOf(rk[i], 'colourFor', forcedPaneOf(t, p))}`,
           colorPacked: c.colorPacked,
           ...(Number.isInteger(p.offset) && p.offset !== 0 ? { offset: p.offset } : {}),
           ...(Number.isInteger(p.showLast) ? { showLast: p.showLast } : {}),
@@ -3564,7 +3709,9 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     const ro = probe.outputs[out] || {}
     if (ro.call === 'hline') {
       const lv = levelEdgesKnown ? levelsReadAll[runLevels.indexOf(out)] : null
-      return lv && lv.hidden !== true ? { ok: true, shift: 0 } : { ok: false, why: 'one of its two levels is not drawn' }
+      // (engine 153: one its author hides still edges its band; one that can be `na` stands at 0 then, which the run's own column does not say)
+      if (lv && (lv.na === true || lv.naWhen)) return { ok: false, why: 'one of its two levels can be missing (`na`)' }
+      return lv ? { ok: true, shift: 0 } : { ok: false, why: 'one of its two levels is not drawn' }
     }
     const row = rowAt.get(out)
     const o = row ? row.o : hostRowOf.get(out)
@@ -3635,7 +3782,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     const colourKeys = runtimeInputs.specs.filter((s) => s.type === 'color').map((s) => s.key)
     if (colourKeys.length) {
       const read = colourInputsTheRunReads(source, colourKeys,
-        { objectsInRun: ownObjects, outputs: [...colourKeyByOutput.keys()] })
+        { objectsInRun: ownObjects, outputs: [...new Set([...colourKeyByOutput.keys(), ...priceKeyByOutput.keys()])] })
       const dead = colourKeys.filter((k) => !read.has(k))
       if (dead.length) {
         runtimeInputs.specs = runtimeInputs.specs.filter((s) => !dead.includes(s.key))
@@ -3701,23 +3848,26 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   // carries one band: `fill(mid, up)` and `fill(mid, dn)` ride on `mid` and on `dn`.
   const bandOf = new Map()
   const bandEdges = []
-  const mint = (out) => {
+  const mint = (out, pane = null) => {
     const key = keyAt(Math.max(drawnRows.length, 1) + colourRows.length)
     outputs[key] = out
     colourRows.push({ key, label: '', source: '0', ast: { type: 'num', value: 0 }, mode: repaint.mode, readback: '',
-      style: 'line', hidden: true, settingless: true, color: WITHHELD_COLOUR_INK, width: 1 })
+      style: 'line', hidden: true, settingless: true, color: WITHHELD_COLOUR_INK, width: 1, ...(pane ? { pane } : {}) })
     return key
   }
-  for (const { at, out } of latePaints) docPaints[at].colorMode = `column:${mint(out)}`
+  for (const { at, out } of latePaints) docPaints[at].colorMode = `column:${mint(out, docPaints[at].pane)}`
   if (fillPlan.fills.length) {
     const minted = new Map()
-    const edgeKey = (out) => {
-      if (rowAt.has(out)) return rowAt.get(out).key
-      if (!minted.has(out)) {
-        minted.set(out, mint(out))
-        if (hostIndexOf.has(out)) bandEdges.push({ output: hostIndexOf.get(out), key: minted.get(out) })
+    // a band and its two edges are drawn in one pane (`defSchema.validatePlotPanes`): an edge drawn in the other rides as a copy
+    const paneOfEdge = (out) => forcedPaneOf(t, hostRowOf.get(out))
+    const edgeKey = (out, pane) => {
+      if (rowAt.has(out) && paneOfEdge(out) === pane) return rowAt.get(out).key
+      const by = pane ? `${pane}|${out}` : out
+      if (!minted.has(by)) {
+        minted.set(by, mint(out, pane))
+        if (hostIndexOf.has(out)) bandEdges.push({ output: hostIndexOf.get(out), key: minted.get(by) })
       }
-      return minted.get(out)
+      return minted.get(by)
     }
     const declared = new Set((runDocInputs || []).map((x) => x && x.key))
     for (const f of fillPlan.fills) {
@@ -3726,16 +3876,26 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
         if (hiddenAtLeafDefaults(when)) continue
         when = null
       }
-      const edges = [edgeKey(f.upper), edgeKey(f.lower)]
+      const pane = paneOfEdge(f.upper) || paneOfEdge(f.lower)
+      const edges = [edgeKey(f.upper, pane), edgeKey(f.lower, pane)]
       // (three bands between the same two plots: the third rides on a copy of its first edge)
-      const host = edges.find((k) => !bandOf.has(k)) || mint(f.upper)
+      const host = edges.find((k) => !bandOf.has(k)) || mint(f.upper, pane)
       const other = host === edges[1] ? edges[0] : edges[1]
       bandOf.set(host, {
-        fill: { with: other, ...(when ? { hiddenWhen: when } : {}),
-          ...(f.packed ? { colorMode: `column:${colourKeyByOutput.get(f.out) || mint(f.out)}`, colorPacked: f.packed } : {}) },
+        fill: { with: other, ...(f.across ? { across: true } : {}), ...(when ? { hiddenWhen: when } : {}),
+          ...(f.packed ? { colorMode: `column:${(pane ? priceKeyByOutput : colourKeyByOutput).get(f.out) || mint(f.out, pane)}`, colorPacked: f.packed } : {}) },
         ...(f.fixed ? { fillColor: f.fixed.color, fillOpacity: f.fixed.opacity, fillTransparency: f.fixed.transparency } : {}),
       })
     }
+  }
+  // ⭐ ENGINE 153 — A `plot` ITS AUTHOR HID (`display = display.none`) IS A HIDDEN COLUMN, as the host lane's document carries it: never drawn,
+  // its values still there for an alert, a scan and the grade. Minted after everything else, so no key moves; the drawn rows come first.
+  for (const { o, index, out } of hiddenPlots) {
+    if (drawnRows.length + colourRows.length >= CARRY_MAX) break
+    if (bandEdges.some((e) => e.output === index)) continue
+    const key = mint(out)
+    colourRows[colourRows.length - 1].label = String(o.title || '').slice(0, 60)
+    bandEdges.push({ output: index, key })
   }
   let definition
   try {
@@ -3750,7 +3910,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
       inputs: withInputActive(runDocInputs, (t.presentation || {}).inputActive, { notes: inputActiveNotes }),
       plots: [...rows, ...colourRows],
       placement: (t.presentation && t.presentation.overlay === true) || brokerOnly
-        ? { target: 'price', ...(joinsPriceScale(t) ? { joinPriceScale: true } : {}) }
+        ? { target: 'price', ...(joinsPriceScale(t) ? { joinPriceScale: true } : {}), ...((t.presentation || {}).inFront === true ? { inFront: true } : {}) }
         : { target: 'pane', pane: { height: MEMBER_PANE_HEIGHT } },
       paramManifest: null,
       objects: drawsObjects ? t.objects : null,
@@ -3920,6 +4080,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   }
   // ⭐⭐ RS RATING L3 — the substituted-value disclosure, the same sentence the host document says.
   notes.push(...substitutionNotesFor(source))
+  notes.push(...randomNotesFor(source, { lexPine }))
   // ⭐⭐ (2026-11-20) — and an other symbol's bars are UCT's own, said by name, as the host document says it
   notes.push(...otherSymbolSourceNotesFor(otherSymbols))
   if (drawingNote) notes.unshift(drawingNote)
@@ -3956,6 +4117,8 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     // ⭐⭐ (2026-12-10) the spelling table of every other symbol the run reads (the host translation's own), so the chart
     // fetches its bars for the run's supply (`otherSymbols.js::fetchableOtherSymbols`)
     ...(otherSymbols.length ? { otherSymbols } : {}),
+    // ⭐⭐ ENGINE 155 — and the intraday bars inside each chart bar
+    ...lowerTfOfRun(t, probe.requestTargets),
     // ⭐⭐ THE HOST'S OBJECT PROGRAM RIDES HERE WITH THE FACTS ITS TREES ARE EVALUATED UNDER
     // (`pineTreeStamps`): without them its `var` recurrences ran as 250-bar windows and drew
     // trades on the wrong bars. Only when the program rides (`drawsObjects`): a runtime
@@ -4253,38 +4416,25 @@ function guardInputSpecs(t, stamp, existing) {
  * `supertrend-strategy-{rddt,spy}-1d-2026-10-02`), while pmax-explorer's identical line with
  * `display=display.none` reads back `display: 0, visible: false`, and that one is 'author' here, hidden as
  * before. So a fill anchor's visibility follows ONLY its own `display` argument.
- * ('constant' keeps its lane's rule: the runtime lane draws it (B7), the host lane hides it as before, EXCEPT a
- * constant whose COLOUR follows the bars (`colouredConstant`).)
+ * ⭐⭐ ENGINE 152: and 'constant' is a SCREENING judgement too ("this column cannot move"): `plot(0, "Zero")`, `plot(70)`
+ * are lines TradingView draws (hist-check-472's sixteen), and the run always drew them (B7). ⚰️ The host lane left them out
+ * without a word: the zero line or the levels of 215 real scripts. Only one that is `na` on every bar draws nothing.
  */
 function paneHides(o) {
   // ⭐ e97 U6 — and a display that keeps it off the pane at every setting (`offPane`), or one this engine cannot read
   // (`displayUnread`, withheld by name: never guessed as drawn)
-  return (!!(o && o.hidden) && o.hiddenReason !== 'fill-anchor' && !colouredConstant(o)) || plotarrowWithheld(o)
+  return (!!(o && o.hidden) && o.hiddenReason !== 'fill-anchor' && !(o.hiddenReason === 'constant' && !isNaConstantTree(o.ast))) || plotarrowWithheld(o)
     || !!(o && (o.offPane === true || o.displayUnread))
-}
-
-/** ⭐⭐ (2026-12-10, house gallery `squeeze`) A CONSTANT WHOSE COLOUR FOLLOWS THE BARS IS DRAWN. `plot(0, "Squeeze dots",
- *  color = sqz ? color.red : color.green, style = plot.style_circles)` reads no bar for its VALUE, so `pine.js` marks it
- *  `'constant'` (never offered as a column: screening), but its colour IS the signal and TradingView draws it. The host
- *  lane left it undrawn with no word (the member got the histogram and no dots). A plain constant (one fixed colour)
- *  keeps the host lane's rule. */
-function colouredConstant(o) {
-  if (!o || o.hiddenReason !== 'constant') return false
-  const p = pineRowPresentation(o)
-  return (typeof p.colorUp === 'string' && typeof p.colorDown === 'string' && !!p.colorCondition)
-    || (Array.isArray(p.colorPalette) && p.colorPalette.length >= 2) || !!p.colorGradient
 }
 
 /** ⭐⭐ PLOTARROW, WITHHELD BY NAME (coordinator ruling 2026-11-19). The reference: `plotarrow` "Plots up and down
  *  arrows on the chart. Up arrow is drawn at every indicator positive value, down arrow is drawn at every negative
  *  value." This door drew it as a LINE of its value (in the neutral ink, its colours withheld): a picture TradingView
- *  never draws. Until arrows are built it is not drawn, on either lane, and says so; the translation still offers its
- *  value as a column to screen on (`chooseOutput` reads the translator's own `hidden`, never this predicate), and
- *  `plotshapeEndToEnd.test.js` still pins that it is not drawn as a marker either. */
-const PLOTARROW_NOT_DRAWN = 'TradingView draws a `plotarrow` as up and down arrows at its positive and negative '
-  + 'values, which this chart does not draw yet, so it is not drawn as a line of its value'
+ *  never draws. ⭐⭐⭐ ENGINE 152: arrows are built (`pine.js::arrowPresentation`), on both lanes; one whose colours cannot be read is
+ *  still not drawn, and says so. */
+const PLOTARROW_NOT_DRAWN = 'the colours of its up and down arrows are worked out in a way this engine could not read'
 function plotarrowWithheld(o) {
-  return !!o && o.kind === 'plotarrow'
+  return !!o && o.kind === 'plotarrow' && !(o.presentation && o.presentation.marker)
 }
 
 /** A host translation row the host document CARRIES (a translated formula, not refused, not an alert condition). */

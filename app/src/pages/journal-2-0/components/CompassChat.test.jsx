@@ -231,3 +231,15 @@ describe('the end of the conversation stays in view', () => {
     expect(box(container).scrollTop).toBe(0)
   })
 })
+
+describe('CompassChat when the earlier messages do not load', () => {
+  it('says so in words with Try again, never the status code', async () => {
+    const refresh = vi.fn()
+    useJ2CoachChat.mockReturnValue(_hookReturn({ loadError: new Error('429'), refresh }))
+    render(<CompassChat accountId="acc1" />)
+    expect(screen.getByText("Couldn't load your earlier messages.")).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/429/)
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }))
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+})

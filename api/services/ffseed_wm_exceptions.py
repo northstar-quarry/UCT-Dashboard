@@ -51,6 +51,21 @@ there yet, a failure, a caller with no time: ffseed_preopen near the open) the b
 follow AFTER it is published and marked done (ffseed `wm_step`, `after_publish`: tried again each tick; a restart
 meanwhile costs only these), the manifest published again with W and M added. Off: FFSEED_WM=0; the whole served W / M
 packs instead: FFSEED_WM=full.
+
+⭐ (2026-12-25) A STEP A RESTART CUTS RESUMES WHERE IT STOPPED (`_Journal`). Build 20261225T1302Z (the holiday pre-open
+re-read) ran past its first-manifest budget 3,119 tickers into the version 1 pass; `after_publish` began again from the
+first ticker, and a worker redeploy 70 minutes on threw that away too: no step finished, and every device read its W / M
+from the server. Each ticker's outcome (`exceptions`: the bars to ship, or why not) is now appended to a journal on the
+worker's disk as it is made, one file per build and pass (`<DATA_DIR>/ffseed_wm_journal/`, keyed by bars-api's rows,
+the split list and the floor; each record by the D pack's sha256: a pass with other inputs reads none of it). A step
+begun again (past the budget, after a restart, at the next tick) replays the tickers the journal holds and computes only
+the rest: the packs are the same bytes as one uninterrupted step's, as long as this worker's sealed W / M history
+(`older_rows`) did not change between the attempts. Each attempt's span (its start and its last flush) is kept beside the
+journal (`<journal>.t`), so a step that replayed an earlier attempt's outcomes is timed as the SUM of the attempts
+(`ffseed.wm_need_s` keeps learning: a step that always resumes never freezes the need at an old figure).
+The key carries a digest of the deciding code (`code_key`), so a redeploy that changed it replays nothing. A timeframe that failed (`error-*`) is never
+journaled (it is tried again). A build's journals are removed once the manifest naming its packs is out, and every other build's
+when a step begins. Off: FFSEED_WM_JOURNAL=0.
 """
 from __future__ import annotations
 
@@ -225,29 +240,197 @@ def _without(st: dict, sym: str, why: str) -> None:
     st["main"]["without"].setdefault(why, []).append(sym)
 
 
+#: (2026-12-25) the outcomes journal (see the header, A STEP A RESTART CUTS RESUMES): its folder, its version (raise it when
+#: `exceptions` changes what it decides, so a step begun again never replays an older rule), tickers between flushes
+JOURNAL_DIR = "ffseed_wm_journal"
+JOURNAL_VERSION = 1
+JOURNAL_EVERY = 100
+#: off: FFSEED_WM_JOURNAL=0 (no journal is read or written: every step computes every ticker, as before 2026-12-25)
+JOURNAL_ENV = "FFSEED_WM_JOURNAL"
+_CODE_KEY: List[str] = []
+
+
+def journal_enabled() -> bool:
+    return os.environ.get(JOURNAL_ENV, "1").strip() != "0"
+
+
+def _journal_dir() -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), JOURNAL_DIR)
+
+
+def code_key() -> str:
+    """(2026-12-25) A digest of the code a ticker's outcome depends on: `exceptions` and what it calls, and the constants
+    they read. A resume comes after a redeploy; one that changed any of them reads none of the old outcomes (never a
+    manual JOURNAL_VERSION bump to forget). Not the commit: that would defeat the resume after every deploy."""
+    if not _CODE_KEY:
+        import inspect
+        parts = []
+        for fn in (exceptions, derive, _rows, _label, split_window, older_rows, ffseed._seam_refuses, ffseed.store_read):
+            try:
+                parts.append(inspect.getsource(fn))
+            except (OSError, TypeError):
+                parts.append(fn.__code__.co_code.hex())
+        parts.append(repr((MAX_ROWS, SPLIT_TOL, ffseed.PACK_FLOOR_ISO, ffseed.V1_FLOOR_ISO)))
+        _CODE_KEY.append(hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()[:16])
+    return _CODE_KEY[0]
+
+
+def journal_path(m: dict, tails: dict, splits: frozenset, floor: Optional[str]) -> Optional[str]:
+    """The journal of one pass (`build`) of build `m`, keyed by what its outcomes depend on beside the D pack (each record
+    carries that pack's sha256) and by the code that decides them (`code_key`): a pass with other inputs, or run by other
+    code, never reads it. None with the journal off (`journal_enabled`)."""
+    if not journal_enabled():
+        return None
+    key = json.dumps([JOURNAL_VERSION, code_key(), floor or "", sorted(splits),
+                      {tf: hashlib.sha256(tails[tf][0]).hexdigest() for tf in sorted(tails)}], separators=(",", ":"))
+    return os.path.join(_journal_dir(), f"{m['build']}.{hashlib.sha256(key.encode('ascii')).hexdigest()[:16]}.jsonl")
+
+
+def journals_drop(keep_build: Optional[str] = None, only_build: Optional[str] = None) -> None:
+    """Remove the journals of every build but `keep_build`, or (`only_build`) those of that build alone. Never raises."""
+    try:
+        names = os.listdir(_journal_dir())
+    except OSError:
+        return
+    for n in names:
+        b = n.split(".", 1)[0]
+        if (b == only_build) if only_build is not None else (b != keep_build):
+            try:
+                os.remove(os.path.join(_journal_dir(), n))
+            except OSError:
+                pass
+
+
+class _Journal:
+    """{(D pack sha256, ticker): {tf: [why, rows]}} read from `path`, and this pass's new outcomes appended to it. A line a
+    kill cut short is skipped. Never raises: a journal that cannot be read or written is no journal (the pass computes)."""
+
+    def __init__(self, path: str):
+        self.path, self.held, self._buf, self._f, self.replayed = path, {}, [], None, 0
+        self.start, self.spans = time.time(), []          # (this attempt's start; the earlier attempts' [start, end])
+        try:
+            ends: Dict[float, float] = {}
+            with open(path + ".t", encoding="ascii") as f:
+                for line in f:
+                    try:
+                        a, e = json.loads(line)
+                        ends[float(a)] = max(float(e), ends.get(float(a), float(a)))
+                    except Exception:  # noqa: BLE001 - a torn line
+                        continue
+            self.spans = sorted(ends.items())
+        except OSError:
+            pass
+        torn = False
+        try:
+            with open(path, encoding="ascii") as f:
+                for line in f:
+                    torn = not line.endswith("\n")
+                    try:
+                        r = json.loads(line)
+                        # (a ticker's timeframes may come from two steps: W decided, M failed, then M decided)
+                        self.held.setdefault((r["d"], r["s"]), {}).update(r["o"])
+                    except Exception:  # noqa: BLE001 - the torn last line of a killed step
+                        continue
+        except OSError:
+            pass
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            self._f = open(path, "a", encoding="ascii")    # ⛔ APPEND: what earlier steps wrote is never truncated
+            if torn:
+                self._f.write("\n")                      # (the next record never glues onto a torn line)
+        except OSError:
+            self._f = None
+
+    def get(self, d: str, sym: str) -> Optional[dict]:
+        return self.held.get((d, sym))
+
+    def put(self, d: str, sym: str, out: dict) -> None:
+        if self._f is None or not out:
+            return
+        self._buf.append(json.dumps({"d": d, "s": sym, "o": out}, separators=(",", ":")))
+        if len(self._buf) >= JOURNAL_EVERY:
+            self.flush()
+
+    def prior_s(self) -> float:
+        """The time the earlier attempts of this pass spent (their spans)."""
+        return sum(max(0.0, e - a) for a, e in self.spans)
+
+    def flush(self) -> None:
+        if self._f is None or not self._buf:
+            return
+        try:
+            self._f.write("\n".join(self._buf) + "\n")
+            self._f.flush()
+        except Exception:  # noqa: BLE001
+            pass
+        self._buf = []
+        self._span()
+
+    def _span(self) -> None:
+        try:
+            with open(self.path + ".t", "a", encoding="ascii") as f:
+                f.write(json.dumps([self.start, time.time()]) + "\n")
+        except Exception:  # noqa: BLE001
+            pass
+
+    def close(self) -> None:
+        self.flush()
+        if self._f is not None:
+            self._span()
+        try:
+            if self._f is not None:
+                self._f.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _packed_rows(rows: Optional[list]) -> Optional[list]:
+    return None if rows is None else [[r["t"], r["o"], r["h"], r["l"], r["c"], r["v"]] for r in rows]
+
+
+def _unpacked_rows(rows: Optional[list]) -> Optional[list]:
+    return None if rows is None else [{"t": r[0], **dict(zip("ohlcv", r[1:]))} for r in rows]
+
+
 class OverBudget(Exception):
     """The packs were not built by the caller's deadline (`before_publish`: the manifest goes out without them)."""
 
 
 def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: frozenset, *, older=older_rows,
-          floor: Optional[str] = None, left: Optional[dict] = None, deadline: Optional[float] = None) -> dict:
+          floor: Optional[str] = None, left: Optional[dict] = None, deadline: Optional[float] = None,
+          journal: Optional[str] = None, replayed: Optional[list] = None) -> dict:
     """{tf: (pack bytes, stats)}. `dailies()`: the D packs of build `m`, main then ext, one at a time (each is large).
     `splits`: the vendor's names with a recent split (ffseed.wm_recent_splits). `floor`: the oldest row a pack may hold
     (default the format's; ffseed.V1_FLOOR_ISO for the version 1 copy, from the version 1 D packs).
     `stats["main"]` (see the header, EVERY MAIN TICKER IS COUNTED): {"of": the main D pack's tickers, "have": those with
     a copy in this pack, "without": {reason: [EVERY ticker]}}. The main D pack is the one whose bytes the manifest names
     (`_main_shas`); where the manifest states no sha256, the first of `dailies()`. `left`: {tf: {ticker: why bars-api
-    published no rows of it}} (`_left_out`), told beside `not-served`."""
-    from api.services.massive import to_polygon_symbol
+    published no rows of it}} (`_left_out`), told beside `not-served`. `journal`: the path of this pass's outcomes journal
+    (`journal_path`; see the header, A STEP A RESTART CUTS RESUMES): the tickers it holds are replayed, the rest computed
+    and appended. `replayed`: a list {"n": tickers replayed, "prior_s": the earlier attempts' time, "spans": theirs}
+    is appended to."""
     pbs = {tf: fmt.PackBuilder(tf, asof=m["asof"], build=m["build"], depth=ffseed.depth_for(tf)) for tf in ffseed.WM_TFS}
     bound = {tf: _label(tf, tails[tf][1]["asof"]) for tf in pbs}
     span_from = fmt._day_seconds((date.fromisoformat(m["asof"]) - timedelta(days=ffseed.WM_SPLIT_SPAN_DAYS)).isoformat())
     stats = {tf: {"tickers": 0, "bars": 0, "why": {}, "named": {}, "main": {"of": 0, "have": 0, "without": {}}}
              for tf in pbs}
     shas = _main_shas(m)
+    jr = _Journal(journal) if journal else None
+    try:
+        return _build(m, dailies, tails, splits, older, floor, left, deadline, jr, pbs, bound, span_from, stats, shas)
+    finally:
+        if jr is not None:
+            jr.close()                                     # (past the budget, or failing: what was decided is kept)
+            if replayed is not None:
+                replayed.append({"n": jr.replayed, "prior_s": jr.prior_s(), "spans": jr.spans})
+
+
+def _build(m, dailies, tails, splits, older, floor, left, deadline, jr, pbs, bound, span_from, stats, shas) -> dict:
+    from api.services.massive import to_polygon_symbol
     for at, data in enumerate(dailies()):
         tr = fmt.read_trailer(data)
-        main = hashlib.sha256(data).hexdigest() in shas if shas else at == 0
+        dsha = hashlib.sha256(data).hexdigest()
+        main = dsha in shas if shas else at == 0
         whole = fmt.whole_symbols(tr)
         for sym in sorted(tr["symbols"] if main else whole):
             if deadline is not None and time.monotonic() > deadline:
@@ -257,6 +440,8 @@ def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: froz
                     _without(st, sym, "d-partial")
                 continue
             daily = None
+            held = jr.get(dsha, sym) if jr is not None else None
+            made: dict = {}
             for tf, pb in pbs.items():
                 st = stats[tf]
                 st["tickers"] += 1
@@ -264,18 +449,23 @@ def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: froz
                 why = "not-served"
                 if sym in ttr["symbols"] and sym in (ttr.get("series_from") or {}):
                     try:
-                        daily = daily or fmt.decode_symbol_fast(data, tr, sym)
                         end = (ttr.get("ended") or {}).get(sym)
-                        rows, why = exceptions(sym, tf, daily, fmt.decode_symbol_fast(blob, ttr, sym), bound[tf], older=older,
-                                               split=to_polygon_symbol(sym).upper() in splits, ended=end,
-                                               span_from=span_from, floor=floor)
+                        if held is not None and tf in held:     # decided by an earlier step of this very pass
+                            why, rows = held[tf][0], _unpacked_rows(held[tf][1])
+                            jr.replayed += 1
+                        else:
+                            daily = daily or fmt.decode_symbol_fast(data, tr, sym)
+                            rows, why = exceptions(sym, tf, daily, fmt.decode_symbol_fast(blob, ttr, sym), bound[tf],
+                                                   older=older, split=to_polygon_symbol(sym).upper() in splits,
+                                                   ended=end, span_from=span_from, floor=floor)
+                            made[tf] = [why, _packed_rows(rows)]
                         if rows:
                             if end is not None:
                                 pb.mark_ended(sym, end)
                             st["bars"] += pb.add_served(sym, rows)["bars"]
                             pb.mark_series_from(sym, ttr["series_from"][sym])
                     except Exception as e:  # noqa: BLE001 - one ticker never ends the packs; it is left out
-                        why = f"error-{type(e).__name__}"
+                        why = f"error-{type(e).__name__}"      # (never in `made`: a step begun again tries it again)
                 st["why"][why] = st["why"].get(why, 0) + 1
                 if why != "ok" and len(st["named"].setdefault(why, [])) < NAMED:
                     st["named"][why].append(sym)
@@ -285,6 +475,8 @@ def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: froz
                 elif main:
                     said = ((left or {}).get(tf) or {}).get(sym) if why == "not-served" else None
                     _without(st, sym, f"{why}:{said}" if said else why)
+            if jr is not None and made:
+                jr.put(dsha, sym, made)
     return {tf: (pb.finish(), {**stats[tf], "symbols": len(pb)}) for tf, pb in pbs.items()}
 
 
@@ -348,10 +540,14 @@ def _packs(m: dict, dailies: Callable[[], List[bytes]], dailies_v2: Optional[Cal
         return None                                        # (it has said why)
     dual = ffseed.dual_v1_enabled()
     left = _left_out(data_sync.get_bytes, m["asof"])
+    journals_drop(keep_build=m["build"])                   # (another build's outcomes are never replayed)
+    replayed: List[dict] = []
     v1: Dict[str, Tuple[bytes, dict]] = {}
     if dual:
-        v1 = build(m, dailies, tails, splits, floor=ffseed.V1_FLOOR_ISO, left=left, deadline=deadline)
-    v2 = build(m, dailies_v2 or dailies, tails, splits, left=left, deadline=deadline)
+        v1 = build(m, dailies, tails, splits, floor=ffseed.V1_FLOOR_ISO, left=left, deadline=deadline,
+                   journal=journal_path(m, tails, splits, ffseed.V1_FLOOR_ISO), replayed=replayed)
+    v2 = build(m, dailies_v2 or dailies, tails, splits, left=left, deadline=deadline,
+               journal=journal_path(m, tails, splits, None), replayed=replayed)
     entries, over = {}, {}
     for tf in v2:
         for ver, (data, st) in (("v1", v1[tf]), ("v2", v2[tf])) if dual else (("v2", v2[tf]),):
@@ -370,7 +566,23 @@ def _packs(m: dict, dailies: Callable[[], List[bytes]], dailies_v2: Optional[Cal
             ffseed._upload_pack(over[tf], v2[tf][0])
         entries[tf] = _entry(m, tf, *(v1 if dual else v2)[tf])
         ffseed._upload_pack(entries[tf], (v1 if dual else v2)[tf][0])
-    ffseed.note_wm_secs(time.monotonic() - t0, m.get("build"))
+    # ⛔ (2026-12-25) A RESUMED STEP IS TIMED AS ITS ATTEMPTS TOGETHER: the tickers an earlier attempt decided cost this one
+    # nothing, so its own time alone is a fraction of the step's and would shrink the next build's room; not noting it
+    # at all would freeze `ffseed.wm_need_s` (every night overrunning its budget and resuming, the room never learning
+    # the step grew). So: this attempt plus the earlier attempts of each pass that replayed them, contended if any part
+    # was. (Its journal is removed by the caller, once the manifest naming these packs is out.)
+    secs, end = time.monotonic() - t0, time.time()
+    used = [r for r in replayed if r["n"]]
+    if used:
+        prior = sum(r["prior_s"] for r in used)
+        spans = [s for r in used for s in r["spans"]]
+        contended = ffseed._wm_contended(end - secs, end) or any(ffseed._wm_contended(a, e) for a, e in spans)
+        log.warning("[ffseed-wm] %s: %d ticker outcomes replayed from %d earlier attempt span(s): timed as %.0f s (this "
+                    "attempt %.0f s + %.0f s before)", m.get("build"), sum(r["n"] for r in used), len(spans),
+                    secs + prior, secs, prior)
+        ffseed.note_wm_secs(secs + prior, m.get("build"), at=end, contended=contended)
+    else:
+        ffseed.note_wm_secs(secs, m.get("build"))
     return entries, over
 
 
@@ -421,6 +633,29 @@ def before_publish(m: dict, dailies: Callable[[], List[bytes]],
         return False
 
 
+def for_held(m: dict, dailies: Callable[[], List[bytes]],
+             dailies_v2: Optional[Callable[[], List[bytes]]] = None, deadline: Optional[float] = None) -> bool:
+    """(2026-12-25) THE W / M OF A HELD BUILD (ffseed `_held_step`: a rebuild of the published session whose manifest waits
+    for them and is never published without them). Builds and uploads them and names them in `m` (published by the caller).
+    Returns whether `m` now names them. `deadline` (time.monotonic): the hold's release (ffseed `release_at`); past it
+    the build stops (its outcomes kept in the journal). NEVER RAISES."""
+    t0 = time.monotonic()
+    try:
+        got = _packs(m, dailies, dailies_v2, deadline)
+        if got is None:
+            return False
+        _name(m, *got)
+        log.warning("[ffseed-wm] built for the held build %s in %.0f s", m["build"], time.monotonic() - t0)
+        return True
+    except OverBudget as e:
+        log.warning("[ffseed-wm] the held build %s: not built by its release (%s, %.0f s)", m.get("build"), e,
+                    time.monotonic() - t0)
+        return False
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed-wm] failed for the held build %s (it stays held; the next turn tries again)", m.get("build"))
+        return False
+
+
 def after_publish(m: dict, dailies: Callable[[], List[bytes]],
                   dailies_v2: Optional[Callable[[], List[bytes]]] = None) -> dict:
     """The step itself (ffseed.wm_step, its manifest `m` already published). Returns the manifest devices now read. NEVER
@@ -439,6 +674,7 @@ def after_publish(m: dict, dailies: Callable[[], List[bytes]],
             body = json.dumps(now, sort_keys=True, separators=(",", ":")).encode("ascii")
             if not data_sync.put_bytes(f"{ffseed.PREFIX}/latest.json", body, "application/json"):
                 return m
+        journals_drop(only_build=m["build"])               # (2026-12-25) only once the manifest naming them is out
         log.warning("[ffseed-wm] published beside %s in %.0f s", m["build"], time.monotonic() - t0)
         return now
     except Exception:  # noqa: BLE001

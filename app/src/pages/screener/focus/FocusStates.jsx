@@ -39,7 +39,7 @@ export function EmptyState({ filterCount, lastChange, onUndo, onOpenFilters, spe
   // remaining pills read "counting…" until their own answer lands, never the previous screen's.
   const countKey = o => `${o.id}|${JSON.stringify(o.spec)}`
   const counts = useLazyCounts(Object.fromEntries(shown.map(o => [countKey(o), o.spec])), shown.length > 0)
-  const remove = id => (id === LOGIC_ID ? onRemoveLogic() : onRemoveFilter(id))
+  const remove = o => (o.id === LOGIC_ID ? onRemoveLogic() : o.left ? onRemoveFilter(o.key, o.left) : onRemoveFilter(o.key))
   return (
     <div className={`${styles.stateBox} ${pending ? styles.stateBusy : ''}`} aria-busy={pending || undefined} data-testid="focus-empty">
       {/* Only the verdict is a live region; the pills' eight async counts must not be announced. */}
@@ -60,7 +60,7 @@ export function EmptyState({ filterCount, lastChange, onUndo, onOpenFilters, spe
               const n = capToTopN(counts[countKey(o)], o.spec)
               return (
                 <li key={o.id}>
-                  <button type="button" className={own.dropPill} aria-label={`Remove ${o.label}, ${countText(n)}`} onClick={() => remove(o.id)}>
+                  <button type="button" className={own.dropPill} aria-label={`Remove ${o.label}, ${countText(n)}`} onClick={() => remove(o)}>
                     <span>{o.label}</span>
                     <span className={`${own.dropGain} ${n > 0 ? own.dropGainSome : ''}`}>{`remove → ${countText(n)}`}</span>
                   </button>

@@ -113,10 +113,38 @@
   flex-shrink: 0;
 }
 
+/* ── Footer: the two help doors (Release 2 spec B7b; mock-up 05) ──
+   Side by side under the list, in the sheet's own footer, so they never scroll away and never push the list off a
+   short phone (the list is the part that scrolls). "Report a problem" is the wider one. */
+.footer { display: flex; gap: var(--space-sm); }
+.footBtn {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: calc(var(--tap-min) + 4px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  padding: 0 var(--space-md);
+  border: none;
+  border-radius: 14px;
+  background: var(--bg-elevated);
+  color: var(--text-heading);
+  font-family: var(--font-sans);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out);
+}
+.footBtnMain { flex-grow: 1.6; background: var(--bg-hover); }
+.footBtn:active { background: var(--border-accent); }
+
 /* Sign out, armed by the first tap (MoreSheet.jsx signOut): the warn tone says the next tap acts. */
 .signOutArmed, .signOutArmed .icon { color: var(--warn); }
 
 /* A pointer that hovers (an iPad trackpad): the row under it lights, as it does on press (lane R2). */
 @media (hover: hover) {
   .item:hover { background: var(--bg-hover); }
+  .footBtn:hover { background: var(--border-accent); }
 }

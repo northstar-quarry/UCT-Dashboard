@@ -1,0 +1,16 @@
+//@version=6
+indicator("Hist Check 478", overlay = false)
+k = bar_index % 3
+c = k == 0 ? color.new(color.red, 0) : k == 1 ? color.new(color.lime, 50) : na
+h1 = hline(1)
+h2 = hline(2)
+fill(h1, h2, color = c)
+h3 = hline(3)
+h4 = hline(4)
+fill(h3, h4, color = close > open ? color.new(color.green, 80) : color.new(color.red, 80))
+h5 = hline(5)
+h6 = hline(6)
+fill(h5, h6)
+h7 = hline(7)
+p8 = plot(8 + (bar_index % 2) * 0.5, "w")
+plot(9.5 + bar_index % 2, "t")

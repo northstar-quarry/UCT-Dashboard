@@ -62,6 +62,8 @@
 import { lexPine, blockStatements, parseWholeExpression, findTop, isPunct, boundName, objectEnumValue } from '../ast/pine.js'
 import { KEY_RE } from '../ast/parse.js'
 import { pineColourHex } from '../pinePalette.js'
+import { chartColoursIn } from '../objectTheme.js'
+import { visibleBarsIn } from '../visibleBars.js'
 import { isSessionString, TIME_INPUT_MAX_ABS_MS } from '../defSchema.js'
 import { dateStringMs, instantField, zoneMinutes } from './clockFns.js'
 
@@ -368,7 +370,8 @@ const RFC_DATE = '\\d{1,2} [A-Z][a-z]{2} \\d{4}'
 const MONTH_WORD = '[A-Za-z]{3,9}'
 export const WITNESSED_TIME_DEFAULTS = Object.freeze([
   new RegExp(`^${RFC_DATE}$`),
-  new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}$`),
+  // (with seconds too: `1 Jan 2017 00:00:00` is 1483228800000 and `15 Aug 2025 09:30:15` 1755250215000, `hist-check-619` c1, c2)
+  new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})?$`),
   // a numeric offset, either sign (`+0000`, `+0530`, `+530`; `-0400`, `-400`, `-0530`: the spellings capture)
   new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})? [+-]\\d{3,4}$`),
   new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})? GMT[+-]\\d{1,2}$`),
@@ -579,9 +582,19 @@ export function constantVarsOf(stmts) {
   return onceVarsOf(stmts, isLiteralNode)
 }
 
+/** ⭐⭐ ENGINE 153 — THE NAMED TEXTS AN INPUT MAY BE WRITTEN WITH: `kEma = "EMA"` (or `S = size.small`), declared once at the
+ *  top level and never written again, beside the constant `var`s. ⚰️ v4's `input(kEma, options = [kEma, kSma])` names no
+ *  type, so its default says it is a text, and only a quoted default was read as one: a script handing that setting to a
+ *  helper that tests it was refused as a text our chart does not render. For an input's own arguments alone
+ *  (`foldConstantVarsIntoInputs`). */
+export function inputConstantsOf(stmts) {
+  const texts = onceVarsOf(stmts, (n) => !!n && (n.type === 'string' || (n.type === 'name' && typeof objectEnumValue(n.name) === 'string')), true)
+  return new Map([...texts, ...constantVarsOf(stmts)])
+}
+
 /** `var NAME = <initialiser>` declared ONCE at the top level and never reassigned, whose initialiser
  *  `keep` accepts: `Map<name, parse node>`. The one walk `constantVarsOf` and `textInputVarsOf` share. */
-function onceVarsOf(stmts, keep) {
+function onceVarsOf(stmts, keep, plain = false) {
   const decl = new Map()
   const count = new Map()
   const reassigned = scanReassigned(stmts)
@@ -596,7 +609,8 @@ function onceVarsOf(stmts, keep) {
       if (tup && tup.op === '=') for (const n of tup.names) count.set(n, (count.get(n) || 0) + 1)
       if (nameTok) {
         count.set(nameTok.value, (count.get(nameTok.value) || 0) + 1)
-        if (top && toks[0] && toks[0].kind === 'ident' && toks[0].value === 'var') {
+        const isVar = !!toks[0] && toks[0].kind === 'ident' && toks[0].value === 'var'
+        if (top && (plain ? !isVar && toks[0].value !== 'varip' : isVar)) {
           let node = null
           try { node = parseWholeExpression(toks.slice(eq + 1)) } catch { node = null }
           if (keep(node, nameTok.value)) decl.set(nameTok.value, node)
@@ -716,8 +730,8 @@ function specOf(name, node, rhsToks, version, lookup, opts = {}) {
   // them. A default that is not a session string TradingView writes is skipped by name.
   if (call === 'input.session' || legacy === 'input.session') {
     if (!def || def.type !== 'string') return { skip: 'its default is not literal text' }
-    if (!isSessionString(def.value)) return { skip: `its default "${def.value}" is not a session (HHMM-HHMM)` }
     const opts = argOf(node, 'options', null)
+    if (!isSessionString(def.value) && !opts) return { skip: `its default "${def.value}" is not a session (HHMM-HHMM)` }
     if (opts && opts.type === 'collection' && Array.isArray(opts.elements)) {
       const strs = opts.elements.filter((x) => x && x.type === 'string').map((x) => x.value)
       if (strs.length !== opts.elements.length || !strs.length) return { skip: 'its options are not literal text' }
@@ -834,6 +848,7 @@ export function runtimeInputSpecsOf(source, opts = {}) {
   // input's arguments (`foldConstantVarsIntoInputs`), and a time default followed through a
   // top-level binding bound once (`timeInputDefaultOf`'s `lookup`).
   const consts = constantVarsOf(stmts)
+  const inputTexts = inputConstantsOf(stmts)
   const topBindings = new Map()
   const bindCount = new Map()
   for (const st of stmts || []) {
@@ -858,7 +873,7 @@ export function runtimeInputSpecsOf(source, opts = {}) {
         const rhs = toks.slice(eq + 1)
         let node = null
         try { node = parseWholeExpression(rhs) } catch { node = null }
-        if (node) foldConstantVarsIntoInputs(node, consts)
+        if (node) foldConstantVarsIntoInputs(node, inputTexts)
         if (node && node.type === 'call' && typeof node.name === 'string'
           && (node.name === 'input' || node.name.startsWith('input.'))) {
           const name = nameTok.value
@@ -897,7 +912,9 @@ export function runtimeInputValues(def, given) {
       && v.toUpperCase() === spec.default.toUpperCase()) continue
     out[spec.key] = spec.type === 'bool' ? (v === true ? 1 : v === false ? 0 : v) : v
   }
-  return out
+  // ⭐ ENGINE 153 — and the chart's own two colours, for a script that computes with them (`objectTheme.withChartColours`),
+  // and the times of the visible bars, for one that reads them (`visibleBars.withVisibleBars`)
+  return Object.assign(out, chartColoursIn(given), visibleBarsIn(given))
 }
 
 /** ⭐⭐ PICK ON THE CHART — the first input (source order) that asks the member to pick a value on
@@ -928,7 +945,10 @@ export function runtimeBuildInputs(def, values) {
   const inputs = {}
   const inputDefaults = {}
   const byKey = new Map((def && Array.isArray(def.inputs) ? def.inputs : []).map((s) => [s && s.key, s]))
+  const chartColours = chartColoursIn(values)
+  const visibleBars = visibleBarsIn(values)
   for (const [k, raw] of Object.entries(values || {})) {
+    if ((chartColours && Object.hasOwn(chartColours, k)) || (visibleBars && Object.hasOwn(visibleBars, k))) continue
     // ⭐ (2026-12-12) a checkbox is 1 / 0 to the build. The chart hands it so (`runtimeInputValues`); the server lanes
     // (alerts, scans) hand the stored `true` / `false`, which was refused as "not a number"
     const v = typeof raw === 'boolean' ? (raw ? 1 : 0) : raw
@@ -944,7 +964,7 @@ export function runtimeBuildInputs(def, values) {
     // for a caller that hands no declared inputs: `applyMemberDefault`)
     if (spec && spec.timeframe === true && typeof v === 'string') inputDefaults[k] = v
   }
-  return { inputs, inputDefaults }
+  return { inputs, inputDefaults, ...(chartColours ? { chartColours } : {}), ...(visibleBars ? { visibleBars } : {}) }
 }
 
 // ⭐⭐ SETTINGS PARITY (timeframe) — A MOVED TIMEFRAME IS DRAWN ONLY ON RECORDED EVIDENCE, the rule a run

@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 #: How often to take a reading. Small enough to catch a one-second stall, large enough to be free.
 INTERVAL_S = 0.5
@@ -37,6 +38,11 @@ WINDOW = 600
 #: 1–4 ms; 50 ms is well clear of that and well under the 3 s that costs a member their reply.
 NOISE_MS = 50.0
 ENV = "DISCORD_RENDER_LOOPWATCH_ENABLED"
+
+
+#: Where a stall is written down and paged: one thread, so two stalls seconds apart keep their order
+#: and the second sees the first one's cooldown. Its thread starts with the first stall.
+_NOTES = ThreadPoolExecutor(max_workers=1, thread_name_prefix="loop-stall-note")
 
 
 def enabled() -> bool:
@@ -74,8 +80,14 @@ class LoopWatch:
         # attribution needs. It also carries the only page path that is not V2-gated (OI-45).
         try:
             from api.services.discord_render import stall_record
-            stall_record.note(max(0.0, overshoot_ms), uptime_s=self.uptime_s(),
-                              commit=(os.environ.get("RAILWAY_GIT_COMMIT_SHA") or "")[:12])
+            ms = max(0.0, overshoot_ms)
+            seen = {"uptime_s": self.uptime_s(), "now": time.time(),
+                    "commit": (os.environ.get("RAILWAY_GIT_COMMIT_SHA") or "")[:12]}
+            if stall_record.is_stall(ms):
+                # ⛔ never inline: the page commits to a database on the volume (stall_record's docstring)
+                _NOTES.submit(stall_record.note, ms, **seen)
+            else:
+                stall_record.note(ms, **seen)
         except Exception:  # noqa: BLE001 — the probe must never be what breaks the loop
             pass
 

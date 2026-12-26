@@ -61,6 +61,7 @@ import time
 from datetime import date, datetime
 
 from api.services import fundamentals_snapshot_store as snap_store
+from api.services import report_date
 from api.services.cache import cache
 from api.services.fiscal_calendar import FiscalCalendar, label as fiscal_label
 
@@ -1826,6 +1827,10 @@ def get_earnings(ticker: str) -> dict:
     sym = (ticker or "").upper().strip()
     if not sym:
         return {"error": "ticker required"}
+    return report_date.recorded(sym, _get_earnings(sym))
+
+
+def _get_earnings(sym: str) -> dict:
     ck = f"{_KIND}::{sym}"
     hit = cache.get(ck)
     if hit is not None and not _superseded(sym, hit):
@@ -1897,11 +1902,11 @@ def get_earnings_held(ticker: str) -> dict | None:
         return None
     hit = cache.get(f"{_KIND}::{sym}")
     if isinstance(hit, dict) and _has_quarterly(hit):
-        return hit
+        return report_date.recorded(sym, hit)
     stored = snap_store.get(_KIND, sym)
     if stored is None:
         return None
     payload, age, _ttl = stored
     if isinstance(payload, dict) and _has_quarterly(payload) and age <= _STALE_MAX:
-        return payload
+        return report_date.recorded(sym, payload)
     return None

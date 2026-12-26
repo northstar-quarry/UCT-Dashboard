@@ -21,6 +21,7 @@ writes (a number, or a setting's default), never run. The chart still names a li
 from __future__ import annotations
 
 import json
+import os
 import re
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
@@ -1127,7 +1128,8 @@ def build_visuals(lane: str, built: Any, working: Any = None) -> Optional[frozen
             return None
         kinds = set(art.visuals)
         text = art.text or ""
-        if re.search(r"\bstrategy\s*\.\s*(?:entry|order)\s*\(|\bbar\s*\.\s*(?:order|entry|buy|sell)\s*\(", text):
+        if re.search(r"\bstrategy\s*\.\s*(?:entry|order)\s*\(|\bbar\s*\.\s*(?:order|entry|buy|sell)\s*\("
+                     r"|\bbar\s*\.\s*trade\s*\.\s*(?:enter|add|exit|move)\s*\(", text):   # (2026-12-25) `bar.trade`
             kinds.add("strategy")
         if re.search(r"style_circles|style_cross|['\"](?:circles|dots|cross|dotted)['\"]|line\.style_dotted|"
                      r"\"(?:style|lineStyle)\":\s*\"(?:circles|dots|cross|dotted)\"", text):
@@ -1161,6 +1163,41 @@ def _boolean_output(built: Any) -> bool:
 #: the drawing families the run counts (`door_self_verify.run_record` drawings), as a drawn-claim kind
 _RUN_FAMILIES = {"label": "label", "box": "box", "line_drawing": "line", "table": "table"}
 
+#: ⭐⭐ (2026-12-25, rig P6475n N086: "A table shows the candle's date, entry, stop ..." was cut from a build that drew the
+#: table with `bar.rows`) THE RUN'S OWN DRAWINGS BACK A CLAIM. A kind of drawing the run made is never cut as
+#: undeclared, whatever helper drew it; the build's static list (`build_visuals`) is the fallback when there is no run.
+#: Each claim kind, and the run's drawing kinds that back it. ``DOOR_TRUTH_TRUSTS_RUN=off``: the static list alone.
+TRUST_RUN_ENV = "DOOR_TRUTH_TRUSTS_RUN"
+RUN_BACKS: Dict[str, frozenset] = {
+    "table": frozenset({"table"}), "label": frozenset({"label"}), "box": frozenset({"box", "polyline"}),
+    "fill": frozenset({"linefill", "box"}), "line_drawing": frozenset({"line", "polyline"}),
+}
+
+
+def trusts_run() -> bool:
+    try:
+        return (os.environ.get(TRUST_RUN_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+    except Exception:                                   # noqa: BLE001
+        return True
+
+
+def run_kinds(record: Any) -> frozenset:
+    """The drawing kinds a run made at least one of (`door_self_verify.run_record`: Pine's ``live`` counts, the
+    JavaScript lane's ``kinds`` with a ``count`` above 0); empty when the run said nothing. Never raises."""
+    try:
+        draw = record.get("drawings") if isinstance(record, Mapping) else None
+        if not isinstance(draw, Mapping):
+            return frozenset()
+        live = draw.get("live")
+        if isinstance(live, Mapping):
+            return frozenset(str(k) for k, n in live.items() if isinstance(n, (int, float)) and n > 0)
+        kinds = draw.get("kinds")
+        if isinstance(kinds, list) and int(draw.get("count") or 0) > 0:
+            return frozenset(str(k) for k in kinds)
+    except Exception:                                   # noqa: BLE001
+        pass
+    return frozenset()
+
 
 def run_drawn(record: Any) -> Dict[str, int]:
     """``{claim kind: how many the run drew}`` for the drawing families a run counts (labels, boxes, drawn lines,
@@ -1188,8 +1225,8 @@ def run_drawn(record: Any) -> Dict[str, int]:
     return out
 
 
-def drawn_claims(reply: Any, visuals: Optional[frozenset], drawn: Optional[Mapping[str, int]] = None
-                 ) -> List[Dict[str, Any]]:
+def drawn_claims(reply: Any, visuals: Optional[frozenset], drawn: Optional[Mapping[str, int]] = None,
+                 ran: Optional[frozenset] = None) -> List[Dict[str, Any]]:
     """Each drawn thing the reply CLAIMS (not offers, denies or asks) that the build does not declare (``visuals``), or
     that the run drew none of (``drawn``), as ``{"sentence", "start", "end", "kind", "why"}``. A sentence UCT's door
     wrote (`DOOR_LINE`) is never judged. [] when there is nothing to read. Never raises."""
@@ -1204,9 +1241,13 @@ def drawn_claims(reply: Any, visuals: Optional[frozenset], drawn: Optional[Mappi
                 continue
             in_table = bool(visuals and "table" in visuals
                             and re.search(r"\btables?\b|\brows?\b|\bcells?\b|\bcolumns?\b|\bpanel\b", s, re.I))
+            in_table = in_table or bool(ran and trusts_run() and "table" in ran
+                                        and re.search(r"\btables?\b|\brows?\b|\bcells?\b|\bcolumns?\b", s, re.I))
             for kind, rx, backers, why in DRAWN_CLAIMS:
                 if in_table and kind in ("marker", "label", "background", "box", "fill"):
                     continue                               # an arrow or a word inside a table the build draws
+                if ran and trusts_run() and RUN_BACKS.get(kind, frozenset()) & ran:
+                    continue                               # (2026-12-25) the run drew one: the claim is backed
                 for m in rx.finditer(s):
                     if not _claim_said(s, m.start()):
                         continue

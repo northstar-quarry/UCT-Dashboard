@@ -36,6 +36,7 @@ import { summaryStats } from '../../../lib/journal-2-0'
 import { DEFAULT_PAGE_SIZE, scopeToSearchParams } from '../../../lib/journal-2-0/scope'
 import { optionClosedToRow } from '../lib/optionCalcs'
 import UIcon from '../../../components/ui/UIcon'
+import LoadFailed from '../components/LoadFailed'
 import styles from './TradeJournalTab.module.css'
 
 const COLUMN_STORAGE_KEY = 'uct.j2.tradeJournal.columns'
@@ -129,7 +130,7 @@ export default function TradeJournalTab({ settings }) {
     [apiParams, offset],
   )
 
-  const { trades, total, window: days, isLoading, error, refresh, mutate: mutateTrades } =
+  const { trades, total, window: days, isLoading, error, failed, refresh, mutate: mutateTrades } =
     useJ2Trades(pagedParams)
 
   // ── Full-book KPI summary (B5 pagination-leak fix) ──────────────────────────
@@ -163,6 +164,9 @@ export default function TradeJournalTab({ settings }) {
   const {
     strategies: closedStrategies,
     isLoading: stratLoading,
+    error: stratError,
+    failed: stratFailed,
+    refresh: refreshStrategies,
   } = useJ2OptionStrategies({ status: 'closed' })
   const { accountId: selectedAccountId, accounts } = useJ2SelectedAccount()
   const { mutate } = useSWRConfig()
@@ -334,10 +338,19 @@ export default function TradeJournalTab({ settings }) {
     </button>
   )
 
-  if (error) {
+  const loadFailed = (
+    <LoadFailed failures={[
+      { what: 'your trades', error, retry: refresh, stale: !failed },
+      { what: 'your closed options', error: stratError, retry: refreshStrategies, stale: !stratFailed },
+    ]} />
+  )
+  // Only a log that was never read is replaced by the notice (the filters stay, so a member can change the one that
+  // failed); a refresh that failed leaves the trades already read on screen.
+  if (failed) {
     return (
-      <div className={styles.errorBanner} role="alert">
-        Failed to load trades: {String(error.message || error)}
+      <div className={styles.wrap}>
+        <ScopeBar surface="journal" />
+        {loadFailed}
       </div>
     )
   }
@@ -355,6 +368,7 @@ export default function TradeJournalTab({ settings }) {
 
   return (
     <div className={styles.wrap}>
+      {loadFailed}
       {warming && <BrokerImportingBanner broker={warmingBroker} />}
       {!onBoard && <StatsGrid summary={summary} />}
 

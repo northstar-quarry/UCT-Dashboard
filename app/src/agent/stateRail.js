@@ -424,7 +424,7 @@ const POINTS = /^(?:it|them|both(?= of them|\s*$)|all of them|(?:the|that|this|t
 const OBJ_END = /\s(?:with|for|by|using|like|as|and|onto|into|to|at|than)\s/i
 const SAVE_END = /\s(?:with|for|by|using|like|and|at|than)\s/i
 // a NEW object ("a 20 ema", "another line", "some notes"): never an existing one to destroy or change
-const INDEFINITE = /^(?:a|an|another|some|any|new|one more|more|extra)\b/i
+export const INDEFINITE = /^(?:a|an|another|some|any|new|one more|more|extra)\b/i
 // a VERBLESS style command on a named / pointed-at object: "the 9 green, the 20 yellow", "fast one green and the slow one yellow"
 const STYLE_VALUE = String.raw`(?:red|green|blue|yellow|orange|purple|pink|white|black|gr[ae]y|teal|cyan|gold|brown|thicker|thinner|dashed|dotted|solid|bolder|bigger|smaller|hidden|visible|\d{1,4})`
 const VERBLESS = new RegExp(String.raw`(?:^|\s)(?:the\s+)?(?:\w+\s+){0,2}?(?:ones?|\d{1,3}|emas?|smas?|rsi|macd|lines?|fib|trendline|vwap)\s+(?:a\s+)?${STYLE_VALUE}\b`, 'i')

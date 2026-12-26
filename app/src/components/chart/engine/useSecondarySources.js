@@ -23,7 +23,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { symbolsNeeded } from './sourceRef'
 import { fetchableOtherSymbols, isPineOriginDoc, heldKeyParts, heldDepthOf, OWN_DAILY_KEY, BARS_ASK_MAX, eventsNeeded, financialNeeded,
   financialSymbolsNeeded,
-  heldFetchOf, CHART_SESSION_KEY, chartSessionEntryOf } from './otherSymbols'
+  heldFetchOf, CHART_SESSION_KEY, chartSessionEntryOf, storeTickerOf } from './otherSymbols'
 import { resampleSpec } from '../timeframes'
 // ⭐⭐ T4 E2 — the chart's own corporate events: one door (`/api/pine/events/<symbol>`), never `/api/bars`
 import { EVENTS_KEY } from './pineEvents'
@@ -173,7 +173,7 @@ export function ensureChartSources(keys, tf, barCount, fetcher, chartSymbol = nu
   }
   return out
 }
-import { lowerTfWindowsNeeded } from './lowerTf'
+import { lowerTfWindowsNeeded, lowerTfKeyOf } from './lowerTf'
 import { isAppVisible } from '../../../lib/deskVisibility'
 
 /** ⭐⭐ RS RATING L11 PR 2 — how often a forming series is re-read (`secondaryBars.refreshSecondaryTail`). */
@@ -468,7 +468,7 @@ export function useLowerTfSources(instances, defOf, symbol, tf, barCount, fetche
   useEffect(() => {
     const sym = typeof symbol === 'string' ? symbol.trim().toUpperCase() : ''
     const windows = sym ? lowerTfWindowsNeeded(instances ? instances() : null, defOf, tf, barCount) : []
-    const key = `${sym}|${tf}|${windows.map((w) => `${w.tf}:${w.bars}`).join(',')}`
+    const key = `${sym}|${tf}|${windows.map((w) => `${lowerTfKeyOf(w)}:${w.bars}`).join(',')}`
     let alive = true
 
     const apply = () => {
@@ -477,8 +477,9 @@ export function useLowerTfSources(instances, defOf, symbol, tf, barCount, fetche
       if (windows.length) {
         map = new Map()
         for (const w of windows) {
-          const entry = ensureSecondaryBars(sym, w.tf, w.bars, fetcher)
-          if (entry) map.set(w.tf, entry)
+          // (another symbol's, engine 155: under its own name, `SPY@15`)
+          const entry = ensureSecondaryBars(w.symbol ? storeTickerOf(w.symbol) : sym, w.tf, w.bars, fetcher)
+          if (entry) map.set(lowerTfKeyOf(w), entry)
         }
       }
       setState((prev) => {

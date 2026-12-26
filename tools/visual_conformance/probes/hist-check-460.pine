@@ -1,0 +1,49 @@
+//@version=5
+indicator("Hist Check 460")
+// averages with a moving length or settings handed through a function, in a chosen arm
+ma(src, len, kind) =>
+    switch kind
+        "a" => ta.alma(src, len, 0.85, 6)
+        "s" => ta.swma(src)
+        "v" => ta.vwma(src, len)
+        "h" => ta.hma(src, len)
+        => ta.sma(src, len)
+kind1 = close > open ? "a" : "s"
+plot(ma(close, 9, kind1), "A1")
+plot(ma(ta.tr(true), 5, "z"), "A2")
+plot(ma(ta.tr, 5, "v"), "A3")
+plot(ma(ta.tr(true), 5, "a"), "A4")
+plot(ma(close, 6, bar_index % 3 == 0 ? "h" : "a"), "A5")
+n = 2 + bar_index % 5
+plot(ta.alma(close, n, 0.85, 6), "B1")
+b4 = 0.0
+if close > open
+    b4 := ta.alma(close, n, 0.85, 6)
+plot(b4, "B4")
+b5 = 0.0
+for i = 2 to 5
+    b5 := b5 + nz(ta.alma(close, i, 0.85, 6))
+plot(b5, "B5")
+plot(ta.wpr(n), "C1")
+c2 = 0.0
+if close > open
+    c2 := ta.wpr(n)
+plot(c2, "C2")
+plot(ta.bbw(close, n, 2.0), "C3")
+[m, u, l] = ta.bb(close, n, 2.0)
+plot(u, "C4")
+plot(ta.vwap(close, bar_index % 20 == 0), "D1")
+[v, vu, vl] = ta.vwap(hlc3, timeframe.change("1M"), 2.0)
+plot(v, "D2")
+plot(vu, "D3")
+plot(vl, "D4")
+// a request handed the whole list
+w = array.from(close, open, high)
+r = request.security(syminfo.tickerid, "D", w)
+plot(na(r) ? -1 : r.size(), "E1")
+plot(na(r) ? -1 : r.get(2), "E2")
+s = array.sort_indices(w)
+e3 = 0.0
+for k = math.min(5, s.size()) - 1 to 0
+    e3 := e3 * 10 + s.get(k)
+plot(e3, "E3")

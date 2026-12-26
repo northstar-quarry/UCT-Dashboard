@@ -189,25 +189,25 @@ describe('the wall clock bounds the SCRIPT, not each Resolver', () => {
   // reported itself satisfied. Measured effect of fixing it on the pathological
   // script: 38.7s -> 31s -> 14.5s as the output loop and then the object pass
   // were brought under the one deadline.
+  // ⭐ Engine 156: that script no longer runs away (a running value being built is not built again inside itself), so none of the corpus stands
+  // here, and a script that nests past the bound does.
   const SAR = path.join(REPO, 'corpus/committed/parabolic-sar__xoeoPMOWGJ.pine')
+  const chain = `//@version=5\nindicator("t")\nx0 = close\n${Array.from({ length: 600 }, (_, i) => `x${i + 1} = x${i} + 1`).join('\n')}\n${Array.from({ length: 40 }, (_, i) => `plot(x600 + ${i})`).join('\n')}\n`
 
-  it('⛔ the named corpus script refuses as pine:timeout, bounded', () => {
-    const src = fs.readFileSync(SAR, 'utf8')
+  it('⛔ a runaway script refuses as pine:timeout, bounded over all its outputs', () => {
     const t0 = Date.now()
-    const r = translatePine(src, { strict: true, budgetMs: 1500, maxSteps: 200000, sourcePath: 'corpus/committed/parabolic-sar__xoeoPMOWGJ.pine' })
+    const r = translatePine(chain, { strict: true, budgetMs: 1500, maxSteps: 200000, sourcePath: 'chain.pine' })
     const ms = Date.now() - t0
     expect(guardsOf(r)).toContain('pine:timeout')
-    expect(timeoutsOf(r)[0].message).toContain('parabolic-sar__xoeoPMOWGJ.pine')
+    expect(timeoutsOf(r)[0].message).toContain('chain.pine')
     // ⭐ THE BOUND IS THE POINT. Generous, because the guard can only stop NEW
     // work — one resolution already in flight still runs to its step cap.
     expect(ms).toBeLessThan(20000)
   })
 
-  it('⭐ and it is the ONLY corpus script that does', () => {
-    // Measured over all 266: one script, three refusals — one per resolution
-    // entry, NOT three scripts. Recorded so a second name appearing here is
-    // visible as a regression rather than absorbed into a count.
-    expect(path.basename(SAR)).toBe('parabolic-sar__xoeoPMOWGJ.pine')
+  it('⭐ and the one corpus script that did no longer does', () => {
+    const r = translatePine(fs.readFileSync(SAR, 'utf8'), { strict: true, budgetMs: 1500, maxSteps: 200000 })
+    expect(guardsOf(r)).toEqual(['pine:state'])
   })
 
   it('the loop-level bound refuses for the WHOLE SCRIPT, by message', () => {

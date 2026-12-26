@@ -85,12 +85,14 @@ describe('TF-FOLD: a timeframe settled through a chain deeper than the plot lane
     // control: the literal translates on the plot lane, so the refusal above is the chain's, not the request's
     expect(refusedGuards(plotLane(chainSource('D', "'D'")))).not.toContain('pine:request')
   })
+  // (engine 152: the run's own reader of a fixed text follows the names too, so the bound is its 64, no longer the plot lane's 16)
   it('⛔ CONTROL: a chain past the bound is still refused (a binding cycle stays a refusal, never a hang)', () => {
     const deep = ['//@version=4', 'study("deep", overlay=true)', 'r0 = "W"']
-    for (let k = 1; k <= 20; k += 1) deep.push(`r${k} = r${k - 1}`)
-    deep.push('x = security(syminfo.tickerid, r20, close[1], barmerge.gaps_off, barmerge.lookahead_on)', 'plot(x)')
+    for (let k = 1; k <= 80; k += 1) deep.push(`r${k} = r${k - 1}`)
+    deep.push('x = security(syminfo.tickerid, r80, close[1], barmerge.gaps_off, barmerge.lookahead_on)', 'plot(x)')
     const p = probeRuntimeProgram(deep.join(LF))
     expect(p.ok).toBe(false)
+    expect(probeRuntimeProgram(deep.join(LF).replace('r80,', 'r40,')).ok).toBe(true)
   })
 })
 

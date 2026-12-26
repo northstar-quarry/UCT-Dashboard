@@ -845,6 +845,27 @@ def _ymd_text(v) -> str:
     return f"{s[:4]}-{s[4:6]}-{s[6:8]}" if len(s) == 8 and s.isdigit() else s
 
 
+#: The most rules in a member's own words one filter has worked out again: the rest are read by the handle they came with.
+OWN_READ_AGAIN = 12
+
+
+def _own_handles(f, named) -> dict:
+    """{the handle a list holds: the handle its rule is filed under today}, for the rules in the member's own words.
+
+    ⛔ A LIST KEEPS THE WORDS, AND THE HANDLE OF THE DAY IT WAS MADE. The run files a rule under the handle its words give
+    TODAY (`own_run.ask`), so when a rule is read better than it was, a list that joined on its old handle would say that no
+    stock passes. `scan_joins` still names the handle the list holds: that is the one the page knows."""
+    own = [r for r in f.get("own") or [] if isinstance(r, dict) and isinstance(r.get("handle"), str) and r["handle"] in named]
+    if not own:
+        return {}
+    from . import own_rules
+    out = {r["handle"]: r["handle"] for r in own}
+    for r in own[:OWN_READ_AGAIN]:
+        if isinstance(r.get("rule"), str):
+            out[r["handle"]] = own_rules.handle_now(r["rule"]) or r["handle"]
+    return out
+
+
 def _scan_clauses(f, clauses, params, scan_joins):
     """The my_scans join: the nightly hits-store intersected with screener_rows,
     disclosed per hash.
@@ -869,19 +890,28 @@ def _scan_clauses(f, clauses, params, scan_joins):
     # to one clause. First-seen order preserved.
     seen = set()
     hashes = [h for h in hashes if not (h in seen or seen.add(h))]
+    own = _own_handles(f, seen)
     # ONE batched read for every hash (the primitive's own contract: meta()
     # and this request path both run on the one shared loop — no N+1).
-    covered = scan_store.latest_coverage_for(hashes, scan_store.SCAN_JOIN_TF)
+    covered = scan_store.latest_coverage_for(
+        list(dict.fromkeys([*hashes, *own.values()])), scan_store.SCAN_JOIN_TF)
+    day_of = lambda x: (covered.get(x) or {}).get("as_of")      # noqa: E731
     for h in hashes:
-        latest = (covered.get(h) or {}).get("as_of")
+        # The newer answer of the two; on the same day, the one its words give today.
+        filed = max((own.get(h, h), h), key=lambda x: day_of(x) or 0)
+        latest = day_of(filed)
         if latest is None:
             # Never swept (withheld is indistinguishable at the store, by
             # design): INERT and disclosed, per spec §4(c).
+            # One of the member's own words (own_rules.py) is run when its list is opened: until then it has found nothing, and the
+            # list is empty, never the whole market.
+            if h in own:
+                clauses.append("0")
             if scan_joins is not None:
                 scan_joins.append({"def_hash": h, "as_of": None, "applied": False})
             continue
         frag, frag_params = scan_store.join_clause(
-            h, scan_store.SCAN_JOIN_TF, latest)
+            filed, scan_store.SCAN_JOIN_TF, latest)
         clauses.append(frag)
         params.extend(frag_params)
         if scan_joins is not None:

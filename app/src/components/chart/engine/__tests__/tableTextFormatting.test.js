@@ -225,17 +225,16 @@ plot(close)
 
   it('⛔⛔ and a cell property OUTSIDE the vocabulary is named too — the bare `continue` is gone', () => {
     // ⚰️ `if (!OBJECT_CELL_PROPS.includes(k)) continue` was the whole of gap 1's
-    // silence: `text_font_family` is a real Pine argument this door does not
-    // implement, and the only record that a member had written one was that
+    // silence: an argument this door does not implement (`text_font_family` was one until engine 152), and the only record that a member had written one was that
     // their cell looked wrong. A refusal nobody can read is not a refusal.
     const { t } = wire(`//@version=6
 indicator("fmt3", overlay = true)
 var table t = table.new(position.top_right, 1, 1)
 if barstate.islast
-    table.cell(t, 0, 0, "X", text_font_family = font.family_monospace)
+    table.cell(t, 0, 0, "X", text_outline = color.red)
 plot(close)
 `)
-    expect(t.objectDiagnostics.unsupportedProps).toContain('cell.text_font_family@5')
-    expect(t.objects.ops.filter((o) => o.k === 'cell')).toHaveLength(1)
+    // (engine 152 carries every argument `table.cell` has, so what is left is a name it has not: TradingView refuses the script)
+    expect(t.objectDiagnostics.unsupported).toContain('table.cell(named argument `text_outline`)')
   })
 })

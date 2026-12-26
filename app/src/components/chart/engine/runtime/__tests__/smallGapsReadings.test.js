@@ -127,9 +127,9 @@ describe('what TradingView printed', () => {
 })
 
 describe('pivots', () => {
-  it('no bars on either side is refused by name', () => {
-    const r = paste(V5('plot(ta.pivothigh(high, 0, 0))'), { bars: BARS })
-    expect(r.ok).toBe(false)
+  it('no bars on either side: every bar is one (engine 152: `hist-check-456` C1, C2)', () => {
+    same(V5('plot(ta.pivothigh(high, 0, 0))'), V5('plot(high)'))
+    same(V5('var s = 0.0\ns := nz(s[1]) + close\nplot(ta.pivotlow(low, 0, 0))\nplot(s)'), V5('var s = 0.0\ns := nz(s[1]) + close\nplot(low)\nplot(s)'))
   })
   it('in a run bar by bar too', () => {
     same(V5('var s = 0.0\ns := nz(s[1]) + close\nplot(ta.pivothigh(high, 3, 0))\nplot(s)'), V5('var s = 0.0\ns := nz(s[1]) + close\nt = high >= ta.highest(high, 4) and bar_index >= 3 ? high : na\nplot(t)\nplot(s)'))
@@ -205,9 +205,13 @@ describe('drawings and records', () => {
   it("a field's window in a block a setting chooses", () => {
     same(V6('type R\n    float v\nshow = input.bool(true, "s")\nvar r = R.new(0.0)\nr.v := close\nx = 0.0\nif show\n    x := ta.sma(r.v, 5)\nplot(x)'), V6('plot(ta.sma(close, 5))'))
   })
-  it('and is refused by name where a called function writes it first', () => {
-    const r = paste(V6('type R\n    float v\nshow = input.bool(true, "s")\nvar r = R.new(0.0)\nput(x) =>\n    r.v := x\n    x\nx = 0.0\nif show\n    y = put(close)\n    x := ta.sma(r.v, 5) + y * 0\nplot(x)'), { bars: BARS })
+  it('and where a called function writes it first, on the same bar: the window reads what it wrote, and a past of it is refused by name', () => {
+    const src = (read) => V6(`type R\n    float v\nshow = input.bool(true, "s")\nvar r = R.new(0.0)\nput(x) =>\n    r.v := x\n    x\nx = 0.0\nif show\n    y = put(close)\n    x := ${read} + y * 0\nplot(x)`)
+    same(src('ta.sma(r.v, 5)'), V6('plot(ta.sma(close, 5))'))
+    // what the field held above the `if` is not what it holds at the read
+    const r = paste(src('r.v[1]'), { bars: BARS })
     expect(r.ok).toBe(false)
+    expect(r.declined.why).toMatch(/^runtime:function-global-state/)
   })
 })
 

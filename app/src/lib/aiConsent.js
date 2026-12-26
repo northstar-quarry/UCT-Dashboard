@@ -11,6 +11,12 @@
 //   * Every other answer passes through untouched; nothing is read or delayed.
 //   * Many requests refused at once share ONE sheet.
 // Existing members keep working: the first AI request after this ships shows the sheet once.
+//
+// The same wrapper also keeps the short list of failed requests a problem report carries (Help, Release 2):
+// a same-origin answer that is not ok, or a request that never got an answer, is noted as pathname + status in
+// memory (lib/reportTrail.js: no query string, no body, nothing written anywhere). The answer itself is untouched.
+
+import { noteFailedRequest } from './reportTrail'
 
 export const CONSENT_CODE = 'ai_consent_required'
 
@@ -121,12 +127,24 @@ export function wrapFetch(rawFetch) {
     if (!sameOrigin(input)) return rawFetch(input, init)
     const isReq = typeof Request !== 'undefined' && input instanceof Request
     const again = isReq ? input.clone() : input
-    const resp = await rawFetch(input, init)
+    const send = async (what) => {
+      let resp
+      try {
+        resp = await rawFetch(what, init)
+      } catch (err) {
+        // no answer at all (offline, dropped). A request the page itself cancelled is not a failure.
+        if (!(err && err.name === 'AbortError')) noteFailedRequest(what, 0)
+        throw err
+      }
+      if (resp && resp.ok === false) noteFailedRequest(what, resp.status)
+      return resp
+    }
+    const resp = await send(input)
     const refusal = await consentRefusal(resp)
     if (!refusal) return resp
     const allowed = await requestConsent(refusal)
     if (!allowed) return resp
-    return rawFetch(again, init)
+    return send(again)
   }
 }
 

@@ -1,0 +1,96 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A request inside the value of another (engine 155; hist-check-642, -643, -644).",
+  "mutants": [
+    {
+      "id": "NR-1",
+      "mutant": "an inner bar is read once it has opened, not closed",
+      "file": "app/src/components/chart/engine/runtime/vm.js",
+      "from": "(ahead ? open[j + 1] <= from[i] : close[j + 1] <= to[i])",
+      "to": "(ahead ? open[j + 1] <= from[i] : open[j + 1] <= to[i])",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestInsideRequest.test.js",
+      "expectRed": "hist-check-642"
+    },
+    {
+      "id": "NR-2",
+      "mutant": "look-ahead inside a request is not told apart",
+      "file": "app/src/components/chart/engine/runtime/vm.js",
+      "from": "const ahead = t.ahead === true || t.pick === 'first'",
+      "to": "const ahead = t.pick === 'first'",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestInsideRequest.test.js",
+      "expectRed": "b1"
+    },
+    {
+      "id": "NR-3",
+      "mutant": "a list leaves out the bar that closes with its bar",
+      "file": "app/src/components/chart/engine/runtime/vm.js",
+      "from": "for (; j < m && open[j] < to[i]; j += 1) list.push(j)",
+      "to": "for (; j < m && close[j] < to[i]; j += 1) list.push(j)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestInsideRequest.test.js",
+      "expectRed": "hist-check-643"
+    },
+    {
+      "id": "NR-6",
+      "mutant": "the inner period is taken for the chart's own",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (identity && !nested) {",
+      "to": "    if (identity) {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestInsideRequest.test.js",
+      "expectRed": "an average of days"
+    },
+    {
+      "id": "NR-8",
+      "mutant": "gaps inside a request are read as none",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (!own || !regionOwn || (hostTarget && hostTarget.gapsOn === true)) {",
+      "to": "if (!own || !regionOwn) {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestInsideRequest.test.js",
+      "expectRed": "gaps is refused"
+    },
+    {
+      "id": "NR-9",
+      "mutant": "an inner request of another symbol is taken",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (!own || !regionOwn || (hostTarget && hostTarget.gapsOn === true)) {",
+      "to": "if (!regionOwn || (hostTarget && hostTarget.gapsOn === true)) {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestInsideRequest.test.js",
+      "expectRed": "another symbol inside"
+    },
+    {
+      "id": "NR-10",
+      "mutant": "the first bar of the price-volume trend is counted",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "ternary(binary('==', regionBarIndex(), num(0)), num(0), step))))",
+      "to": "step)))",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestInsideRequest.test.js",
+      "expectRed": "p1"
+    },
+    {
+      "id": "NR-11",
+      "mutant": "the page lane reads any inner period as the one around it",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "if (!asOwn && (code || this.basePeriod || 'D') !== this.requestPeriod) return null",
+      "to": "if (false) return null",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestInsideRequest.test.js",
+      "expectRed": "an average of days"
+    },
+    {
+      "id": "NR-12",
+      "mutant": "an older spelling with a request in its value goes to the page lane",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "        || (bareRequest(node) && (node.args || []).some((a) => asksBareRequest(a && a.value !== undefined ? a.value : a)))\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestInsideRequest.test.js",
+      "expectRed": "in version 4"
+    },
+    {
+      "id": "NR-13",
+      "mutant": "the chart's own bars say nothing of when they open",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "      const own = target.moments ? requestAlignment({ chartBars: rows, srcBars: rows, code: null, other: null, live: false, moments: chartCode === 'D',\n        opts: { tf: ctx && ctx.tf } }).moments : null\n      if (target.moments && !own && !clocked",
+      "to": "      const own = null\n      if (target.moments && !own && !clocked",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestInsideRequest.test.js",
+      "expectRed": "an average of days"
+    }
+  ]
+}

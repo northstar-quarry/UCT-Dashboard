@@ -93,14 +93,12 @@ describe('⭐ ta.percentile_linear_interpolation is a declared, window, cross-la
     expect(out[4]).toBeCloseTo(3.5, 9)
   })
 
-  it('⛔ na PROPAGATES — one na in the window blanks the whole answer, unlike sma/stdev/median beside it which SKIP', () => {
-    const series = [10, 20, NaN, 40, 50, 60, 70]
-    const out = FN.percentileLinearInterpolation(series, 3, 50)
-    // every window touching index 2 is contaminated: [10,20,na] at i=2,
-    // [20,na,40] at i=3, [na,40,50] at i=4.
-    expect(out[2]).toBeNaN()
+  it('⭐⭐ engine 152: a missing value keeps its place in the sorted list and counts (`hist-check-456` B1, B2)', () => {
+    const out = FN.percentileLinearInterpolation([10, 20, NaN, 40, 50, 60, 70], 3, 50)
+    // [10, 20, na], then [20, na, 40] and [na, 40, 50]: the missing one stays where it was left
+    expect(out[2]).toBe(20)
     expect(out[3]).toBeNaN()
-    expect(out[4]).toBeNaN()
+    expect(out[4]).toBe(40)
     // the window is clean again from i=5 onward: [40,50,60] -> median 50.
     expect(out[5]).toBeCloseTo(50, 9)
     expect(out[6]).toBeCloseTo(60, 9)

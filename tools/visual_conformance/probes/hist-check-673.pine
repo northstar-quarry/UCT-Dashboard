@@ -1,0 +1,61 @@
+//@version=5
+indicator("Hist Check 673", overlay = false)
+var a = 0.0
+a := a * 0.5 + close
+plot(a, title = "decay")
+var b = 1.0
+if bar_index % 5 == 0
+    b := 10
+plot(b, title = "level")
+var c = 1.0
+if close < open
+    c := close
+plot(c, title = "held")
+plot(nz(c[1], 7.0), title = "held past")
+var d = 100.0
+d := nz(d[1], 50.0) * 0.5 + open
+plot(d, title = "guarded")
+var e = 5.0
+e := math.max(e[1], close * 0.5)
+plot(e, title = "past max")
+var g = 3.0
+g := g + (g[1] * 0.25)
+plot(math.min(g, 1000.0), title = "bare and past")
+once(p) =>
+    var k = p
+    k
+plot(once(b), title = "once")
+plot(once(close[1]), title = "once past")
+start(p) =>
+    var k = 0.0
+    k := k * 0.5 + p
+    k[1]
+plot(start(high), title = "fn decay past")
+var h = close
+i = 7.0
+if close > open
+    h := 3.0
+else
+    i := h
+plot(i, title = "other arm")
+var j = close
+u = j * 2.0
+j := ta.sma(hl2, 2)
+plot(u, title = "before write")
+f = 5.0
+f := f[1]
+past() => f[1]
+plot(past(), title = "na past")
+w = hl2
+if timeframe.isdaily
+    w := ta.change(w[1])
+plot(w, title = "own change")
+q = 5.0
+if timeframe.isdaily
+    q := 2.0 + q
+prev(p) => q[1] + p
+r = prev(1.0)
+if timeframe.isdaily
+    q := prev(q)
+plot(r, title = "read above")
+plot(q, title = "sum of past")
