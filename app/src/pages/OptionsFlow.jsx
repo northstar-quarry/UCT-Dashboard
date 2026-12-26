@@ -690,7 +690,7 @@ function GexLevelStrip({ gexData }) {
           <div key={lv.key} style={{ flex:"1 1 110px", minWidth:102, background:P.bg || "transparent",
                                      border:"1px solid "+P.bd, borderLeft:"3px solid "+hexFor(lv),
                                      borderRadius:6, padding:"7px 9px" }}>
-            <div style={{ fontSize:9, color:P.dm, textTransform:"uppercase", letterSpacing:0.8,
+            <div style={{ fontSize:10, color:P.dm, textTransform:"uppercase", letterSpacing:0.8,
                           whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>
               <span style={{ display:"inline-block", width:5, height:5, borderRadius:"50%",
                              background:hexFor(lv), marginRight:5, verticalAlign:"middle" }} />
@@ -699,7 +699,7 @@ function GexLevelStrip({ gexData }) {
             <div style={{ fontSize:14, fontWeight:800, color:hexFor(lv), marginTop:2 }}>
               ${lv.strike >= 100 ? Math.round(lv.strike) : lv.strike.toFixed(2)}
             </div>
-            <div style={{ fontSize:9, color:P.dm, marginTop:1 }}>
+            <div style={{ fontSize:10, color:P.dm, marginTop:1 }}>
               {lv.kind === "spot" ? (gexData.ticker || "")
                 : (lv.pctFromSpot >= 0 ? "+" : "") + lv.pctFromSpot.toFixed(2) + "%"}
             </div>
@@ -769,7 +769,7 @@ function GexHeatmap({ gexData }) {
                   <th key={e} style={{ padding:"2px 4px", color:P.dm, fontWeight:600, whiteSpace:"nowrap",
                                        minWidth:46, textAlign:"center" }}>
                     <div>{expiryLabel(e)}</div>
-                    <div style={{ fontSize:8, color:P.mt }}>{dteLabel(mx.dtes?.[j])}</div>
+                    <div style={{ fontSize:10, color:P.mt }}>{dteLabel(mx.dtes?.[j])}</div>
                   </th>
                 ))}
               </tr>
