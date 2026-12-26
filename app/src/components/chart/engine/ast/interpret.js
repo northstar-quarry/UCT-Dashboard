@@ -1823,19 +1823,21 @@ const listingKey = (v) => {
 
 /** The listing pass. Returns the column, or `null` when it is not taken (over
  *  the step ceiling), in which case the caller runs the bounded window. */
-function listingPass({ seed, ambiguousSeed, warmup, length, maxSelfLag, out, windowAt, sink, prefixProbe, stepT, windowFrom = warmup, reading = null, zeroBeforeListing = false }) {
+function listingPass({ seed, ambiguousSeed, warmup, length, maxSelfLag, out, windowAt, sink, prefixProbe, stepT, windowFrom = warmup, reading = null, zeroBeforeListing = false, runsUpdate = false }) {
   const s0 = seed[0]
   // A guarded read has two candidates only when the seed is a number; with an
   // `na` seed both readings are `na`.
   const twoWay = !ambiguousSeed && !Number.isNaN(s0)
-  const beforeBar0 = () => new Array(maxSelfLag + 1).fill(LISTING_UNKNOWN)
+  // ⭐ (engine 156) …and so has a lag that reaches before bar 0: `na`, or that seed (`if x > x[3]`: blank for half its bars before)
+  const beyond = runsUpdate && !ambiguousSeed && Number.isNaN(s0) ? NaN : LISTING_UNKNOWN
+  const beforeBar0 = () => new Array(maxSelfLag + 1).fill(beyond)
 
   // Bar 0, first reading: every read is the seed (or unknown, for the marked
   // seed and for a lag that reaches before bar 0); a guarded one is counted so
   // it can be enumerated below.
   let guardedReads = 0
   const firstRead = (lag, guarded) => {
-    if (lag > 0 || ambiguousSeed) return LISTING_UNKNOWN
+    if (lag > 0 || ambiguousSeed) return beyond
     if (guarded && twoWay) guardedReads += 1
     return s0
   }
@@ -1847,7 +1849,8 @@ function listingPass({ seed, ambiguousSeed, warmup, length, maxSelfLag, out, win
       // needs no start of its own: its arms are literals or the held value, so
       // the two candidates differ only on a bar where an arm FIRES — and there
       // the switched window answers the literal whatever the state was.
-      : [s0, stepT(0, beforeBar0(), firstRead)]
+      // ⭐⭐ (engine 156) a document whose every running value runs its lines on the first bar has the second alone (`listingRunsUpdateFor`)
+      : runsUpdate ? [stepT(0, beforeBar0(), firstRead)] : [s0, stepT(0, beforeBar0(), firstRead)]
   if (!reading && twoWay && guardedReads > 0) {
     if (guardedReads > LISTING_MAX_GUARDED_READS) {
       starts.push(stepT(0, beforeBar0(), (lag, guarded) => (lag > 0 || guarded ? LISTING_UNKNOWN : s0)))
@@ -13241,6 +13244,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         // ⭐⭐ W34-I4b — the caller states the script's version leaves bar 0's
         // history unpinned (`listingSeedIsUnpinned`); never inferred here.
         ...(opts.listingSeedUnpinned === true ? { zeroBeforeListing: true } : {}),
+        ...(opts.listingRunsUpdate === true ? { runsUpdate: true } : {}),
       })
       if (listed) return listed
     }

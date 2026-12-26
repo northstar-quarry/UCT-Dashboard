@@ -51,8 +51,8 @@
    "id": "B7",
    "mutant": "the columnar lane answers one bar too many",
    "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "[{ type: 'offset', value: back, args: [cSeries('close')] }]",
-   "to": "[{ type: 'offset', value: back + 1, args: [cSeries('close')] }]",
+   "from": "[{ type: 'offset', value: back, args: [cSeries('close')] }]), cNum(0), tree])",
+   "to": "[{ type: 'offset', value: back + 1, args: [cSeries('close')] }]), cNum(0), tree])",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.qbh0Controls.test.js",
    "expectRed": "the twin"
   },
