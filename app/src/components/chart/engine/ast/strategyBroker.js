@@ -122,7 +122,7 @@ export function readStrategyDeclaration(call, version, symbolCurrency = null) {
     processOrdersOnClose: false, calcOnOrderFills: false,
     // ⭐⭐ W9-T5: costs at their documented defaults. R6 `strategy()` `commission_type`: "The default is
     // strategy.commission.percent"; `commission_value`: "The default is 0"; `slippage`: "The default is 0".
-    commission: { type: 'percent', value: 0 }, slippage: 0, limitTicks: 0,
+    commission: { type: 'percent', value: 0 }, slippage: 0, limitTicks: 0, closeAny: false,
   }
   let qtyType = d ? d.qtyType : null
   let qtyValue = d ? d.qtyValue : null
@@ -170,7 +170,7 @@ export function readStrategyDeclaration(call, version, symbolCurrency = null) {
         break
       }
       case 'calc_bars_count': need(key, n === 0, 'other than 0 is not served'); break
-      case 'close_entries_rule': need(key, literalText(node) === 'FIFO', 'other than "FIFO" is not served'); break
+      case 'close_entries_rule': need(key, literalText(node) === 'FIFO' || literalText(node) === 'ANY', 'is neither "FIFO" nor "ANY"'); cfg.closeAny = literalText(node) === 'ANY'; break
       // ⭐ The account currency the symbol is quoted in converts nothing: `currency.USD` on NYSE:RDDT is the report without it, trade
       // for trade (`opt-currency-usd-rddt-1d-2026-12-10`, `s1b-v4-margin-g6-rddt-1d-2026-12-10`). ⛔ Any other one converts at a
       // rate this engine does not hold, and one on a symbol whose own currency is not known here cannot be told from it.

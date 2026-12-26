@@ -51,6 +51,13 @@ describe('W9-T1 pinned(): the committed ledger holds the rules the captures witn
       'B-AVERAGES', 'B-EXIT-FIFO', 'B-EXTREMES', 'B-GAP-BESIDE-ENTRY', 'B-LIMIT-LEVEL', 'B-LIQUIDATION', 'B-NO-COMMENT', 'B-NO-TRADE', 'B-PAST-MID-BAR', 'B-TRADE-OPEN',
       'B-TXT-ENTRY-CLOSE-COMMENT',
       'B-ENTRY-NAME', // engine 155
+      // engine 158 (hist-check-689 to -839): how TradingView fills, sizes and lists strategies
+      'B-CARRIED', 'B-CLOSE-ANY', 'B-CLOSE-GAP-EXIT', 'B-CLOSE-QTY', 'B-COMM-ORDER-SHARE', 'B-ENTRIES-EXITS', 'B-EXIT-NA-CANCEL', 'B-EXIT-PART-TICKS',
+      'B-EXIT-PLACED', 'B-EXIT-REVERSAL', 'B-EXIT-SAME-ID', 'B-FEE-ANY-ORDER', 'B-FILLS', 'B-FILLS-CALL', 'B-FILLS-LAST', 'B-FILLS-REENTER',
+      'B-FILLS-SIZE', 'B-FUNDS-CALL', 'B-GAP-AFTER-MARKET', 'B-GAP-AGAIN', 'B-GAP-EXIT-ENTRY', 'B-GAP-EXIT-TURN', 'B-IMMEDIATELY', 'B-LEVEL-EXIT-ENTRY',
+      'B-LIMIT-ENTRY', 'B-LIMIT-TICKS', 'B-MARGIN-CALL-CLOSE', 'B-MARGIN-CALL-MANY', 'B-MARGIN-CALL-PARTS', 'B-PART-EACH', 'B-POC-FILLS', 'B-POC-PRICE',
+      'B-PYR-CALL', 'B-QTY-FEE', 'B-QTY-NONE', 'B-REVERSE-DROPS-EXITS', 'B-RISK-DAY-LOSS', 'B-RISK-DAY-ORDERS', 'B-RISK-DDOWN-HALT', 'B-RISK-LOSS-DAYS',
+      'B-RISK-MAX-SIZE', 'B-STOP-LIMIT', 'B-STOP-TRAIL', 'B-TRAIL-AT-ENTRY', 'B-TRAIL-HALF', 'B-TRAIL-PART-TICKS',
       // ⭐ MK-LOOK (engine 105): the presentation rule, pinned by w9-mk1-markers-rddt-1d-2026-12-10 (41 markers equal)
       'MK-LOOK',
     ].sort())
@@ -60,10 +67,11 @@ describe('W9-T1 pinned(): the committed ledger holds the rules the captures witn
     const { err, res } = attempt(SCRIPT) // no brokerPinned: the committed ledger
     expect(err).toBeUndefined()
     expect(res.broker.record.rulesUsed).toEqual(expect.arrayContaining(['B-VAL', 'B-FILL', 'B-MARKET']))
-    // a script that exercises an UNPINNED rule (B-CLOSE-QTY, a close of part of the position) still stops
+    // a script that exercises an UNPINNED rule (here B-CLOSE-QTY, a close of part of the position, taken out of the ledger) stops
     const PART = '//@version=5\nstrategy("t")\nif bar_index == 3\n    strategy.entry("L", strategy.long, qty = 4)\n'
       + 'if bar_index == 6\n    strategy.close("L", qty = 1)\nplot(strategy.position_size)\n'
-    const r = attempt(PART)
+    expect(attempt(PART).err).toBeUndefined()
+    const r = attempt(PART, { pins: (id) => id !== 'B-CLOSE-QTY' })
     expect(r.err && r.err.guard).toBe('runtime:strategy-unpinned')
     expect(r.err.rule).toBe('B-CLOSE-QTY')
   })

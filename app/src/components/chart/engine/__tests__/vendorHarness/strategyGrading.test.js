@@ -505,6 +505,7 @@ const STRATEGY_CAPTURE_ROWS = Object.freeze({
   'hist-check-820-rddt-1d-2026-12-26': 'W9-R1',
   'hist-check-821-rddt-1d-2026-12-26': 'Q-S1d',
   'hist-check-822-rddt-1d-2026-12-26': 'Q-S1d',
+  'hist-check-691-rddt-1d-2026-12-25': 'Q-S1h',
   'hist-check-697-rddt-1d-2026-12-25': 'Q-S1c',
   'hist-check-823-rddt-1d-2026-12-26': 'Q-S1d',
   'hist-check-824-rddt-1d-2026-12-26': 'Q-S1d',
@@ -515,6 +516,14 @@ const STRATEGY_CAPTURE_ROWS = Object.freeze({
   'hist-check-829-rddt-1d-2026-12-26': 'W9-P2',
   'hist-check-830-rddt-1d-2026-12-26': 'Q-S1c',
   'hist-check-831-rddt-1d-2026-12-26': 'W9-K4',
+  'hist-check-832-rddt-1d-2026-12-26': 'W9-X4',
+  'hist-check-833-rddt-1d-2026-12-26': 'W9-X4',
+  'hist-check-834-rddt-1d-2026-12-26': 'Q-S1j',
+  'hist-check-835-rddt-1d-2026-12-26': 'Q-S1j',
+  'hist-check-836-rddt-1d-2026-12-26': 'Q-S1j',
+  'hist-check-837-rddt-1d-2026-12-26': 'Q-S1h',
+  'hist-check-838-rddt-1d-2026-12-26': 'W9-X4',
+  'hist-check-839-rddt-1d-2026-12-26': 'W9-P1',
 })
 
 function committedReportCaptures() {
@@ -597,12 +606,11 @@ function mirrorRun(capture, { mutateFills = null, mutatePlots = null, mutateLabe
 }
 
 describe('U14 (b) our broker on s25, graded fill by fill', () => {
-  it('today our broker builds the probe and stops at RUN by name (two orders on one opening tick, Q-S1d): DIVERGE at step 1', () => {
-    // ⭐ a refusal against a TradingView value is a DIVERGE (design T2 step 1); the verdict file pins it.
+  it('our broker runs it and MATCHes through step 8 (engine 158: two orders on one opening tick)', () => {
+    // ⚰️ Until engine 158 it stopped at RUN by name (Q-S1d) and was a DIVERGE at step 1.
     // ⚰️ Before the value read-backs unit it refused at BUILD (`runtime:call-undeclared-builtin-state`, the value
     // build's `math.round_to_mintick`): the build that draws, the member door's own for this script, serves it.
-    expect(S25).toMatchObject({ verdict: 'DIVERGE', step: 1, referenceTrades: 47, rulesExercised: [] })
-    expect(S25.rule).toBe('runtime:strategy-unsettled')
+    expect(S25).toMatchObject({ verdict: 'MATCH', step: 8, referenceTrades: 47 })
   })
 
   it('CONTROL: a run that answers exactly TradingView\'s trades, fills, plots and label texts MATCHes through step 8', () => {
@@ -1014,8 +1022,7 @@ describe('ruling D12b: the two Pine v4 captures run at the margin TradingView re
     expect(g.rulesExercised).toContain('B-V4-MARGIN0')
   })
   it('⛔ any other broker refusal against a TradingView value is still a DIVERGE (only a SETTING is expected)', () => {
-    expect(S25.verdict === 'DIVERGE' ? S25.rule : 'runtime:strategy-unsettled').toBe('runtime:strategy-unsettled')
-    const x = JSON.parse(fs.readFileSync(path.join(HARNESS_DIR, 'w9-q-s1j-stop-limit-rddt-1d-2026-11-15.json'), 'utf8'))
+    const x = JSON.parse(fs.readFileSync(path.join(HARNESS_DIR, 'hist-check-804-rddt-1d-2026-12-26.json'), 'utf8'))
     const run = runOurBroker(x)
     expect(run.refusal).toMatchObject({ guard: 'runtime:strategy-unsettled', expected: false })
   })

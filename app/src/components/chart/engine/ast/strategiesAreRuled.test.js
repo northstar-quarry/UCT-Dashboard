@@ -189,9 +189,10 @@ describe('D7: the strategy-backtest scorecard wording', () => {
     // B-EXIT-QTY-BASE, B-EXIT-GAP-ORDER (W9-X2), each capture grading MATCH
     // 98 since 2026-12-24 (engine 153): what a strategy says of itself and the exits of several trades (hist-check-531 to -549)
     // 99 since 2026-12-25 (engine 155): which trade a position is named after (hist-check-664)
-    expect(pinnedBrokerRules()).toHaveLength(99)
+    // 145 since engine 158 (hist-check-689 to -839): every rule the broker has
+    expect(pinnedBrokerRules()).toHaveLength(145)
     expect(strategyScorecardWording()).toBe(
-      `99 of ${BROKER_RULE_IDS.length} broker rules are pinned, each verified against a TradingView capture. `
+      `145 of ${BROKER_RULE_IDS.length} broker rules are pinned, each verified against a TradingView capture. `
       + 'A backtest that reaches an unpinned rule stops and refuses by name (runtime:strategy-unpinned). '
       + 'Strategy backtests are not served to members yet.')
     // ⭐ THE ONE PLACE THE VOCABULARY'S SIZE IS PINNED (dated 2026-11-08): 22 S1/T1 rules + 6 W9-T6
@@ -239,7 +240,7 @@ describe('D7: the strategy-backtest scorecard wording', () => {
     // + 6 (dated 2026-12-24, engine 150): B-PLACED-ORDER, B-CLOSE-FIFO, B-FUNDS-TURN, B-MARGIN-CALL-ONE, B-MARGIN-CALL-LAST,
     // B-MARGIN-CALL-LONG (hist-check-426 to -438)
     // + 11 (dated 2026-12-24, engine 153): a strategy's own figures and pyramided exits (hist-check-531 to -549)
-    expect(BROKER_RULE_IDS.length).toBe(108)
+    expect(BROKER_RULE_IDS.length).toBe(145)
   })
 
   it('counts a pin only when the ledger holds it, and only for a rule the broker names', () => {

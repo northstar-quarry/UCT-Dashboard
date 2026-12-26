@@ -1,4 +1,4 @@
-// ⭐⭐⭐ ENGINE 158 — STRATEGIES AS TRADINGVIEW RUNS THEM (hist-check-692 to -831, NYSE:RDDT 1D from its listing, read 2026-12-25 and -26).
+// ⭐⭐⭐ ENGINE 158 — STRATEGIES AS TRADINGVIEW RUNS THEM (hist-check-691 to -839, NYSE:RDDT 1D from its listing, read 2026-12-25 and -26).
 // Each capture is graded here whole: every plot, every one of its 694 bars, against what TradingView drew. (`strategyGrading.test.js` grades the same
 // captures by TradingView's own report: trades, fills and figures.) What each group measured is said in `docs/pine/strategy-broker-spec.md`, "Engine 158".
 import { describe, it, expect } from 'vitest'
@@ -35,6 +35,10 @@ const GROUPS = [
   ['trailing stops', [786, 787, 794, 807, 809]],
   ['a script run again on its own fills', [770, 784, 785, 803, 805, 806, 829]],
   ['a limit that waits for ticks past its level', [697, 830]],
+  ['a close at once', [832, 833, 838]],
+  ['an entry with a stop and a limit', [834, 835, 836]],
+  ['a close that takes its own entry first', [691, 837]],
+  ['margin calls where orders fill at the close', [839]],
   ['sizes of nothing', [790, 791, 795, 813]],
 ]
 const capture = (n) => JSON.parse(readFileSync(['25', '26'].map((d) => path.join(DIR, `hist-check-${n}-rddt-1d-2026-12-${d}.json`)).find(existsSync), 'utf8'))

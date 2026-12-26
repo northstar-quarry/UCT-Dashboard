@@ -228,7 +228,6 @@ describe('⭐⭐ version, declaration and `when` [B-DEFAULTS] [B-SIG] [B-WHEN] [
     // w9T6FillTiming.test.js); the July-2026 history-tick menu off its default still refuses at build
     ['calc_on_every_history_tick = true', 'calc_on_every_history_tick'],
     ['slippage = 1.5', 'slippage'],
-    ['close_entries_rule = "ANY"', 'close_entries_rule'],
   ]) {
     it(`declaration \`${decl}\` refuses by name at build`, () => {
       const b = build(`//@version=5\nstrategy("t", ${decl})\nplot(strategy.position_size)\n`, QUIET)

@@ -237,7 +237,7 @@ describe('W9-T7 [B-CLOSE-QTY] partial strategy.close (W9-X2)', () => {
     const got = served('//@version=5\nstrategy("t", pyramiding = 2)\nif bar_index == 1\n    strategy.entry("A", strategy.long, qty = 2)\n'
       + 'if bar_index == 2\n    strategy.entry("B", strategy.long, qty = 2)\n'
       + 'if bar_index == 3\n    strategy.close("B", qty = 1)\nplot(strategy.position_size)\n')
-    expect(got.trades.map((t) => [t.id, t.qty, t.exit ? t.exit.price : null])).toEqual([['A', 1, 104], ['A', 1, null], ['B', 2, null]])
+    expect(got.trades.map((t) => [t.id, t.qty, t.exit ? t.exit.price : null])).toEqual([['A', 1, 103.5], ['A', 1, null], ['B', 2, null]])
   })
   it('refuses by name (W9-X2): a percent that is not a whole number of units', () => {
     unsettled(`${V5}if bar_index == 1\n    strategy.entry("L", strategy.long, qty = 3)\n`
@@ -339,8 +339,9 @@ describe('W9-T7 [B-IMMEDIATELY] close(immediately = true) (W9-X4)', () => {
     const { trades } = served(`${V5}plot(strategy.position_size)\n${ENTER}if bar_index == 3\n    strategy.close_all(immediately = true)\n`)
     expect(trades[0].exit).toEqual({ time: at(3), price: 103.5, rule: 'B-IMMEDIATELY' })
   })
-  it('refuses by name (W9-X4): a value read after the immediate fill on the same bar', () => {
-    unsettled(`${V5}${ENTER}if bar_index == 3\n    strategy.close("L", immediately = true)\nplot(strategy.position_size)\n`, 'W9-X4')
+  it('a value read after the close is called is still from before it (`hist-check-832`: 262 closes)', () => {
+    const r = served(`${V5}${ENTER}if bar_index == 3\n    strategy.close("L", immediately = true)\nplot(strategy.position_size)\n`)
+    expect(r.trades[0].exit.time).toBe(at(3))
   })
 })
 
@@ -361,11 +362,14 @@ describe('W9-T7 [B-STOP-LIMIT] stop-limit entries and orders (Q-S1j)', () => {
     const { trades } = served(`${V5}if bar_index == 1\n    strategy.order("L", strategy.long, qty = 1, stop = 102, limit = 101.5)\nplot(strategy.position_size)\n`, { bars: SB })
     expect(trades[0].entry.price).toBe(101.5)
   })
-  it('refuses by name (Q-S1j): a limit at or beyond the stop', () => {
-    unsettled(`${V5}if bar_index == 1\n    strategy.entry("L", strategy.long, qty = 1, stop = 102, limit = 102.5)\nplot(strategy.position_size)\n`, 'Q-S1j', { bars: SB })
+  it('a limit at or beyond the stop fills as the stop is reached, at the stop (`w9-q-s1j-stop-limit`)', () => {
+    const { trades } = served(`${V5}if bar_index == 1\n    strategy.entry("L", strategy.long, qty = 1, stop = 102, limit = 102.5)\nplot(strategy.position_size)\n`, { bars: SB })
+    expect(trades[0].entry.price).toBe(102)
   })
-  it('refuses by name (Q-S1j): the stop already reached at the signal close', () => {
-    unsettled(`${V5}if bar_index == 1\n    strategy.entry("L", strategy.long, qty = 1, stop = 99, limit = 98)\nplot(strategy.position_size)\n`, 'Q-S1j', { bars: SB })
+  it('a stop the signal close is past is reached at the next open, and the limit waits from there (`hist-check-835`)', () => {
+    // SB never comes back to 98
+    const { trades } = served(`${V5}if bar_index == 1\n    strategy.entry("L", strategy.long, qty = 1, stop = 99, limit = 98)\nplot(strategy.position_size)\n`, { bars: SB })
+    expect(trades).toEqual([])
   })
 })
 
@@ -420,15 +424,14 @@ const SAMPLES = {
   'B-EXIT-LEVELS': [`//@version=6\nstrategy("t")\n${ENTER}    strategy.exit("x", "L", profit = 150, limit = 104)\nplot(strategy.position_size)\n`],
 }
 
-const LEDGER_T7 = ['B-OCA', 'B-ORDER', 'B-TRAIL', 'B-EXIT-QTY', 'B-EXIT-LEVELS']
+const LEDGER_T7 = T7_RULES // (all eight since engine 158: hist-check-826, -832 and -834)
 describe('W9-T7 pin before serve (D1): nothing T7 adds serves without its own pin', () => {
   afterEach(() => registerStrategyBrokerGate(() => false))
   // coverage C (2026-12-06, engine 99): W9-X1 and W9-X2 MATCH, so B-TRAIL and B-EXIT-QTY join B-OCA and B-ORDER
-  it('each T7 rule is named; the ledger pins B-OCA, B-ORDER, B-TRAIL, B-EXIT-QTY and B-EXIT-LEVELS and leaves the three others unpinned', () => {
+  it('each T7 rule is named; the ledger pins all eight', () => {
     expect(T7_RULES.map((r) => BROKER_RULES[r].capture))
       .toEqual(['W9-X1', 'W9-X2', 'W9-X2', 'W9-X3', 'W9-X4', 'W9-X4', 'Q-S1j', 'Q-S1k'])
     for (const r of LEDGER_T7) expect(Object.keys(RESOLVED.rules), r).toContain(r)
-    for (const r of T7_RULES) if (!LEDGER_T7.includes(r)) expect(Object.keys(RESOLVED.rules), r).not.toContain(r)
   })
   for (const rule of T7_RULES) {
     const [src] = SAMPLES[rule]
@@ -441,21 +444,18 @@ describe('W9-T7 pin before serve (D1): nothing T7 adds serves without its own pi
       expect(err.rule).toBe(rule)
       expect(err.message).toContain(BROKER_RULES[rule].capture)
     })
-    it(`${rule}: with the committed ledger - the pinned T7 rules run; the three unpinned rules still stop by name`, () => {
+    it(`${rule}: with the committed ledger the rule runs`, () => {
       const r = attempt(src, { pins: 'ledger' })
-      if (LEDGER_T7.includes(rule)) { expect(r.err, r.err && r.err.message).toBeUndefined(); expect(r.res.broker.record.rulesUsed).toContain(rule); return }
-      expect(r.err && r.err.guard).toBe('runtime:strategy-unpinned')
-      expect(BROKER_RULE_IDS).toContain(r.err.rule)
+      expect(r.err, r.err && r.err.message).toBeUndefined()
+      expect(r.res.broker.record.rulesUsed).toContain(rule)
     })
-    it(`${rule}: the member door (gate on, committed ledger) - pinned rules run; the unpinned ones stop by name`, () => {
+    it(`${rule}: the member door (gate on, committed ledger) runs it`, () => {
       registerStrategyBrokerGate(() => true)
       const doc = { id: `w9t7-${rule}`, meta: { runtimeHistory: 'strategy-window' },
         compute: { kind: 'runtime', fn: `runtime:w9t7-${rule}`, outputs: { p: 0 }, source: src } }
       let err
       try { computeRuntimeColumns(doc, A, { tf: 'D', newestBarIsForming: false, historyFromListing: true, symbol: SYMBOL, historyWindowBars: 30 }) } catch (e) { err = e }
-      if (LEDGER_T7.includes(rule)) { expect(err, err && err.message).toBeUndefined(); return }
-      expect(err && err.guard).toBe('runtime:strategy-unpinned')
-      expect(err.message).toMatch(/is not pinned by a matching TradingView capture/)
+      expect(err, err && err.message).toBeUndefined()
     })
   }
   it('B-TRAIL and B-ORDER stop the run at the CALL, even when nothing ever activates or fills', () => {

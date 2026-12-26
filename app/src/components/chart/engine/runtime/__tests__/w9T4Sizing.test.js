@@ -279,10 +279,10 @@ describe('W9-T4 what the sizing hypothesis does not reach refuses by name (Q-S1a
     expect(r.err.message).toMatch(/Q-S1a/)
     return r.err
   }
-  it('a percent stop-limit entry placed while a trade is open (a market one is witnessed: [B-QTY-OPEN])', () => {
+  it('a percent stop-limit entry placed while a trade is open is sized from its stop (`hist-check-836`), a market one [B-QTY-OPEN]', () => {
     const src = (args) => '//@version=5\nstrategy("t", pyramiding = 2, default_qty_type = strategy.percent_of_equity, default_qty_value = 10)\n'
       + `if bar_index == 3 or bar_index == 6\n    strategy.entry("L", strategy.long${args})\nplot(strategy.position_size)\n`
-    stop(src(', stop = bar_index == 6 ? close + 1 : na, limit = bar_index == 6 ? close + 0.5 : na'))
+    expect(attempt(src(', stop = bar_index == 6 ? close + 1 : na, limit = bar_index == 6 ? close + 0.5 : na')).err).toBeUndefined()
     const r = attempt(src(''))
     expect(r.err).toBeUndefined()
     expect(r.res.broker.record.rulesUsed).toContain('B-QTY-OPEN')
@@ -484,14 +484,12 @@ describe('W9-T4 the member door (gate on, committed ledger)', () => {
     expect(err, err && err.message).toBeUndefined()
     expect(cols).toBeTruthy()
   })
-  it('a rule the ledger does not pin still refuses runtime:strategy-unpinned by name (B-CLOSE-QTY)', () => {
-    expect(Object.keys(RESOLVED.rules)).not.toContain('B-CLOSE-QTY')
+  it('a close of part of a position is served from the committed ledger (B-CLOSE-QTY, engine 158)', () => {
+    expect(Object.keys(RESOLVED.rules)).toContain('B-CLOSE-QTY')
     const { err } = door('//@version=6\nstrategy("t", default_qty_type = strategy.fixed, default_qty_value = 2)\n'
       + 'if bar_index == 3\n    strategy.entry("L", strategy.long)\nif bar_index == 6\n    strategy.close("L", qty = 1)\n'
       + 'plot(strategy.position_size)\n')
-    expect(err && err.guard).toBe('runtime:strategy-unpinned')
-    expect(err.rule).toBe('B-CLOSE-QTY')
-    expect(err.message).toMatch(/is not pinned by a matching TradingView capture/)
+    expect(err, err && err.message).toBeUndefined()
   })
 })
 
