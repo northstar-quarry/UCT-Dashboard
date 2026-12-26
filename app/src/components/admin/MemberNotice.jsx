@@ -99,7 +99,8 @@ export default function MemberNotice() {
       <h2 id={`${id}-title`} className={s.title}>Notice to members</h2>
       <p className={s.lede}>
         One line every member sees at the top of the Help menu, above the report box and on the Support page.
-        It clears itself after {hours} hours.
+        It clears itself after {hours} hours. It can be read without signing in, like a status page, so write
+        nothing here that is not for everyone.
       </p>
       {notice ? (
         <div className={s.live} data-member-notice-live="">

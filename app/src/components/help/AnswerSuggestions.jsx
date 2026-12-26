@@ -9,7 +9,7 @@
 import { useId, useState } from 'react'
 import UIcon from '../ui/UIcon'
 import useHeldPlace from './useHeldPlace'
-import { ANSWERED_LABEL, ANSWERS_HIDE, ANSWERS_TITLE, answersCount } from './reportCopy'
+import { ANSWERED_LABEL, ANSWERS_HIDE, ANSWERS_TITLE } from './reportCopy'
 import css from './ReportPanel.module.css'
 
 export default function AnswerSuggestions({ matches, roomy = true, onHide, onAnswered }) {
@@ -39,8 +39,8 @@ export default function AnswerSuggestions({ matches, roomy = true, onHide, onAns
           <UIcon name="x" size={14} gold={false} />
         </button>
       </div>
-      {/* said politely as they appear: a screen reader hears that there is something to read, and how many */}
-      <p role="status" className={css.srOnly}>{answersCount(matches.length)}</p>
+      {/* that they appeared, and how many, is said by the form's own status line (ReportPanel.jsx): it is there before
+          these are, so a screen reader announces it */}
       <div id={listId} hidden={!expanded}>
         {expanded ? matches.map((f) => {
           const open = openId === f.id

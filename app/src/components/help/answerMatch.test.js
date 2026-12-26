@@ -20,6 +20,11 @@ describe('termsOf: the words that carry meaning', () => {
     expect(termsOf("can't   see\nalerts")).toEqual(['see', 'alert'])
   })
 
+  it('"settings" and "setting" are one word: the plural comes off first, then the -ing', () => {
+    expect(termsOf('settings')).toEqual(termsOf('setting'))
+    expect(termsOf('listings')).toEqual(termsOf('list'))
+  })
+
   it('leaves a word ending in "ss" whole, and a short "-ing" word too', () => {
     expect(termsOf('class access bring')).toEqual(['class', 'access', 'bring'])
   })
@@ -73,6 +78,14 @@ describe('suggestFaqs', () => {
   it('a report matches whole words only; a search box also matches the start of a word', () => {
     expect(suggestFaqs('watch', FAQS)).toEqual([])
     expect(ids(suggestFaqs('watch', FAQS, 8, { prefix: true }))).toEqual(['watchlist'])
+  })
+
+  it('a search box keeps its answers while a longer form of the word is being typed', () => {
+    // "loading" is kept as "load": every step on the way to typing it must still find the answer
+    for (const typed of ['loa', 'load', 'loadi', 'loadin', 'loading']) {
+      expect(ids(suggestFaqs(typed, FAQS, 8, { prefix: true }))).toEqual(['chart-blank'])
+    }
+    expect(suggestFaqs('loadi', FAQS)).toEqual([])         // a report matches whole words only
   })
 
   it('a list that is not a list, an answer with no id, and nothing typed all give nothing', () => {

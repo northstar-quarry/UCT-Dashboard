@@ -14,12 +14,16 @@ let messages
 let posts
 let status
 let refuse          // a POST whose address ends with this is answered 500
+let wait            // a POST whose address ends with this waits for `letGo()`
+let letGo
 
 beforeEach(() => {
   __resetNotebookFlags()
   window.localStorage.clear()
   posts = []
   refuse = ''
+  wait = ''
+  letGo = () => {}
   status = { status: 'operational', components: [], notice: null }
   ticket = { id: 't1', public_no: 1042, kind: 'problem', subject: 'Chart froze', status: 'resolved', status_word: 'Fixed',
     resolved_by: 'admin', fix_confirmed: false, category: 'bug', created_at: '2026-12-10 10:00:00',
@@ -32,6 +36,7 @@ beforeEach(() => {
     const u = String(url)
     if (init?.method === 'POST') {
       posts.push({ url: u, body: init.body ? JSON.parse(init.body) : null })
+      if (wait && u.endsWith(wait)) await new Promise((resolve) => { letGo = resolve })
       if (refuse && u.endsWith(refuse)) return { ok: false, status: 500, json: async () => ({}) }
       if (u.endsWith('/fix-confirmed')) ticket = { ...ticket, fix_confirmed: true }
       if (u.endsWith('/messages')) {
@@ -84,6 +89,27 @@ describe('"Is it fixed for you?" on the Support page', () => {
     expect(posts.map((p) => p.url)).toEqual(['/api/auth/tickets/t1/fix-confirmed'])
     expect(ask()).toBeNull()
     expect(screen.getByRole('button', { name: 'Reopen' })).toBeInTheDocument()
+    // the two buttons left with the answer: the page says it was heard, and focus goes to the line that took their
+    // place (never to the page's body)
+    expect(screen.getByText('Thanks for confirming.')).toBeInTheDocument()
+    const line = screen.getByText('Fixed, and you confirmed it. Wrong again? Reply here.').closest('[tabindex="-1"]')
+    await waitFor(() => expect(document.activeElement).toBe(line))
+  })
+
+  it('while "Yes" is on its way the two buttons dim but keep the focus they hold', async () => {
+    wait = '/fix-confirmed'
+    open()
+    await screen.findByText('Fixed, try now')
+    const yes = within(ask()).getByRole('button', { name: 'Yes, it’s fixed' })
+    yes.focus()
+    fireEvent.click(yes)
+    await waitFor(() => expect(yes.getAttribute('aria-disabled')).toBe('true'))
+    expect(yes.disabled).toBe(false)
+    expect(document.activeElement).toBe(yes)
+    fireEvent.click(yes)                                   // pressed again meanwhile: still one answer
+    letGo()
+    expect(await screen.findByText('Fixed, and you confirmed it. Wrong again? Reply here.')).toBeInTheDocument()
+    expect(posts.map((p) => p.url)).toEqual(['/api/auth/tickets/t1/fix-confirmed'])
   })
 
   it('"Still wrong" is a reply: it reopens the report and asks what the member still sees', async () => {
@@ -120,9 +146,70 @@ describe('"Is it fixed for you?" on the Support page', () => {
     expect(ask()).toBeNull()
     first.unmount()
     ticket = { ...ticket, fix_confirmed: false, status_word: 'Planned' }
-    open()
+    const second = open()
     await screen.findByText('Planned. More to add? Reply here.')
     expect(ask()).toBeNull()
+    second.unmount()
+    // a server from before the question existed says nothing about it: "Yes" would have nowhere to go
+    const { fix_confirmed: _gone, ...older } = ticket
+    ticket = { ...older, status_word: 'Fixed' }
+    open()
+    await screen.findByText('Fixed, try now')
+    expect(ask()).toBeNull()
+    expect(screen.getByRole('button', { name: 'Reopen' })).toBeInTheDocument()
+  })
+
+  it('a rating given before the question was asked stays on the page, beside the question', async () => {
+    ticket = { ...ticket, rating: 3 }
+    open()
+    await screen.findByText('Fixed, try now')
+    expect(ask()).not.toBeNull()
+    expect(screen.getByText(/You rated this conversation/)).toBeInTheDocument()
+  })
+})
+
+describe('the reply box on the Support page', () => {
+  beforeEach(() => { ticket = { ...ticket, status: 'open', status_word: 'We replied', resolved_by: null } })
+
+  it('what is typed while a reply is on its way stays in the box: it is the next reply', async () => {
+    wait = '/messages'
+    open()
+    const box = await screen.findByLabelText('Your reply')
+    fireEvent.change(box, { target: { value: 'Still frozen' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send reply' }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    fireEvent.change(box, { target: { value: 'Still frozen\nOn the weekly chart too' } })
+    letGo()
+    expect(await screen.findByText('Still frozen')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send reply' })).toBeInTheDocument())
+    expect(box.value).toBe('On the weekly chart too')
+    expect(posts.map((p) => p.body.message)).toEqual(['Still frozen'])
+  })
+
+  it('a reply sent with nothing typed after it leaves the box empty', async () => {
+    open()
+    const box = await screen.findByLabelText('Your reply')
+    fireEvent.change(box, { target: { value: 'Still frozen' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send reply' }))
+    expect(await screen.findByText('Still frozen')).toBeInTheDocument()
+    await waitFor(() => expect(box.value).toBe(''))
+  })
+
+  it('Enter that belongs to an input method does not send', async () => {
+    const real = window.matchMedia
+    window.matchMedia = (q) => ({ matches: q === '(pointer: fine)', media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })
+    try {
+      open()
+      const box = await screen.findByLabelText('Your reply')
+      fireEvent.change(box, { target: { value: 'A line' } })
+      expect(fireEvent.keyDown(box, { key: 'Enter', keyCode: 229 })).toBe(true)
+      expect(posts).toHaveLength(0)
+      // CONTROL: a plain Enter does send here
+      expect(fireEvent.keyDown(box, { key: 'Enter' })).toBe(false)
+      await waitFor(() => expect(posts).toHaveLength(1))
+    } finally {
+      window.matchMedia = real
+    }
   })
 })
 

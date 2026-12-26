@@ -6,7 +6,7 @@ import { __resetSheetHistory } from '../mobile/useSheetHistory'
 import { setPlaceDetail } from '../../lib/places'
 import { resetTrail } from '../../lib/reportTrail'
 import ReportPanel from './ReportPanel'
-import { resetDrafts } from './reportDraft'
+import { keepReceipt, resetDrafts, unseenReceipt } from './reportDraft'
 import { flip, narrow, restoreWindow, wide } from './testing/reportWindow'
 import { supportServer } from './testing/supportServer'
 
@@ -89,6 +89,24 @@ describe('opened on the member’s reports', () => {
     expect(dialog()).toHaveAccessibleName('Your reports')
   })
 
+  it('"Report a problem" from the list is an empty form, also while an earlier report’s receipt is kept for later', async () => {
+    // a receipt is kept for the next panel when its picture was still uploading as the last one closed
+    const kept = { kind: 'idea', no: 1050, words: 'A weekly line' }
+    keepReceipt(kept)
+    supportServer({ tickets: [T1()], threads: { t1: THREAD1() } })
+    const first = render(<ReportPanel view="reports" onClose={() => {}} />)
+    await listShown()
+    fireEvent.click(screen.getByRole('button', { name: 'Report a problem' }))
+    expect(dialog()).toHaveAccessibleName('Report a problem')
+    expect(screen.getByRole('textbox').value).toBe('')
+    expect(document.querySelector('[data-report-receipt]')).toBeNull()
+    expect(unseenReceipt()).toBe(kept)                     // still kept: the next panel opened by itself shows it
+    first.unmount()
+    render(<ReportPanel onClose={() => {}} />)
+    expect(document.querySelector('[data-report-receipt]')).toBeTruthy()
+    expect(unseenReceipt()).toBeNull()
+  })
+
   it('"Open the Support page" goes there through the app and closes the panel', async () => {
     supportServer({ tickets: [] })
     const onNavigate = vi.fn()
@@ -125,6 +143,9 @@ describe('from the form', () => {
     const status = { components: [{ name: 'Charts', status: 'degraded', detail: 'Prices are delayed' }] }
     const first = render(<ReportPanel status={status} onClose={() => {}} />)
     expect(document.querySelector('[data-report-known]').textContent).toBe('Charts: Prices are delayed')
+    // it is there before the box takes focus, so it is read as the box's description (a line that arrives with its
+    // words is not announced by itself)
+    expect(screen.getByRole('textbox')).toHaveAccessibleDescription('Charts: Prices are delayed')
     first.unmount()
     narrow()
     render(<ReportPanel status={status} onClose={() => {}} />)
@@ -135,6 +156,7 @@ describe('from the form', () => {
     supportServer({ tickets: [] })
     render(<ReportPanel status={{ components: [{ name: 'Charts', status: 'operational' }] }} onClose={() => {}} />)
     expect(document.querySelector('[data-report-known]')).toBeNull()
+    expect(screen.getByRole('textbox').hasAttribute('aria-describedby')).toBe(false)
   })
 })
 

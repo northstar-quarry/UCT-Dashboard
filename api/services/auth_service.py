@@ -1852,13 +1852,25 @@ def count_unread_tickets(user_id: str) -> int:
 RATINGS = {1: "Not good", 2: "Okay", 3: "Great"}
 
 
-def rate_ticket(ticket_id: str, rating: int, comment: str = "") -> dict:
-    """The member's rating of how we handled a resolved conversation (3 great, 2 okay, 1 not good)."""
+def rate_ticket(ticket_id: str, rating: int, comment: str | None = "") -> dict:
+    """The member's rating of how we handled a resolved conversation (3 great, 2 okay, 1 not good).
+
+    `comment=None`: no comment was offered (the one tap in the report panel has no box for one). The comment on
+    file stays while the rating is the same, and goes with a rating that changed: it was said of the other one."""
     if rating not in RATINGS:
         raise ValueError("rating must be 1, 2 or 3")
     from api.services.support_notices import clean_typed
     conn = get_connection()
     try:
+        if comment is None:
+            # every right-hand side reads the row as it was, so the CASE compares with the rating being replaced
+            conn.execute(
+                "UPDATE support_tickets SET rating_comment = CASE WHEN rating = ? THEN rating_comment ELSE NULL END, "
+                "rating = ?, rated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (rating, rating, ticket_id),
+            )
+            conn.commit()
+            return {"ok": True, "rating": rating}
         conn.execute(
             "UPDATE support_tickets SET rating = ?, rating_comment = ?, rated_at = CURRENT_TIMESTAMP WHERE id = ?",
             (rating, clean_typed(comment).strip()[:2000] or None, ticket_id),
@@ -2080,10 +2092,10 @@ def update_ticket_status(ticket_id: str, status: str, priority: str = None, reso
     who = resolved_by if status == "resolved" else None
     conn = get_connection()
     try:
+        was = conn.execute("SELECT status, outcome, outcome_reason FROM support_tickets WHERE id = ?", (ticket_id,)).fetchone()
         if status != "resolved":
             outcome = outcome_reason = None
         elif outcome is None:
-            was = conn.execute("SELECT status, outcome, outcome_reason FROM support_tickets WHERE id = ?", (ticket_id,)).fetchone()
             if was and was["status"] == "resolved":
                 outcome, outcome_reason = was["outcome"], was["outcome_reason"]
         if outcome is None:
@@ -2101,8 +2113,11 @@ def update_ticket_status(ticket_id: str, status: str, priority: str = None, reso
                 "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
                 (status, who, outcome, reason, ticket_id),
             )
-        if status != "resolved":
-            # open again: "Yes, it's fixed" was said of the closing that has just been undone
+        # "Yes, it's fixed" was said of ONE closing as fixed, and stands only while that closing does. Open again, or
+        # closed again as something else, and it goes: the next closing as fixed asks its member again.
+        same_fix = bool(status == "resolved" and outcome == "fixed"
+                        and was and was["status"] == "resolved" and was["outcome"] == "fixed")
+        if not same_fix:
             conn.execute("UPDATE support_tickets SET fix_confirmed_at = NULL WHERE id = ? AND fix_confirmed_at IS NOT NULL",
                          (ticket_id,))
         conn.commit()

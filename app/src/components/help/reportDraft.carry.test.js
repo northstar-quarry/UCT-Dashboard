@@ -1,7 +1,9 @@
 // The words go with the member when they change what kind of report this is, and a reply being written to a
 // conversation is kept while the panel is closed (reportDraft.js, 2026-12-26). In memory only, like every draft.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { carryDraft, getDraft, replyDraft, resetDrafts, setDraft, setReplyDraft, startSend, startText } from './reportDraft'
+import {
+  carryDraft, dropUntyped, getDraft, replyDraft, resetDrafts, setDraft, setReplyDraft, startSend, startText,
+} from './reportDraft'
 
 beforeEach(() => { resetDrafts() })
 afterEach(() => { resetDrafts() })
@@ -57,6 +59,65 @@ describe('carryDraft: changing the kind', () => {
     setDraft('problem', 'A problem')
     expect(carryDraft('problem', 'problem', 'A problem')).toBe(false)
     expect(getDraft('problem').text).toBe('A problem')
+  })
+})
+
+describe('what a panel was opened with, and nobody typed over', () => {
+  it('stays under its kind when the kind chosen holds words of its own: coming back shows it again', () => {
+    setDraft('idea', 'An old idea')
+    expect(carryDraft('problem', 'idea', 'About 1042: ')).toBe(false)
+    expect(startText('problem', '')).toBe('About 1042: ')
+    // and the old idea does not move into the problem on the way back
+    expect(carryDraft('idea', 'problem', 'An old idea')).toBe(false)
+    expect(getDraft('idea').text).toBe('An old idea')
+    expect(startText('problem', '')).toBe('About 1042: ')
+  })
+
+  it('goes along to an empty kind, and back again with the member', () => {
+    expect(carryDraft('problem', 'idea', 'About 1042: ')).toBe(true)
+    expect(startText('idea', '')).toBe('About 1042: ')
+    expect(carryDraft('idea', 'problem', 'About 1042: ')).toBe(true)
+    expect(startText('problem', '')).toBe('About 1042: ')
+    expect(startText('idea', '')).toBe('')
+  })
+
+  it('is forgotten when the panel closes: it never turns up later as a draft the member did not write', () => {
+    carryDraft('problem', 'idea', 'About 1042: ')
+    dropUntyped()
+    expect(getDraft('idea')).toBeNull()
+    expect(startText('idea', '')).toBe('')
+  })
+
+  it('typed over, it is the member’s own, and is kept', () => {
+    carryDraft('problem', 'idea', 'About 1042: ')
+    setDraft('idea', 'About 1042: a weekly line')
+    dropUntyped()
+    expect(getDraft('idea').text).toBe('About 1042: a weekly line')
+  })
+
+  it('the member’s own words are never touched by a panel closing', () => {
+    setDraft('problem', 'The chart froze')
+    carryDraft('problem', 'question', 'The chart froze')
+    dropUntyped()
+    expect(getDraft('question').text).toBe('The chart froze')
+  })
+
+  it('a kind whose send has not answered keeps everything', () => {
+    carryDraft('problem', 'idea', 'About 1042: ')
+    startSend('idea', () => new Promise(() => {}))
+    dropUntyped()
+    expect(getDraft('idea').text).toBe('About 1042: ')
+  })
+})
+
+describe('a send that failed, then a change of kind', () => {
+  it('why it failed goes with the words: the kind they left opens clean, not empty under an alert', async () => {
+    setDraft('problem', 'The chart froze')
+    await startSend('problem', () => ({ line: 'It did not send.' }))
+    expect(getDraft('problem').line).toBe('It did not send.')
+    carryDraft('problem', 'question', 'The chart froze')
+    expect(getDraft('problem')).toEqual({ text: '', line: '' })
+    expect(getDraft('question').text).toBe('The chart froze')
   })
 })
 

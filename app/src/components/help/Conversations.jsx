@@ -15,9 +15,9 @@ import { isAppVisible } from '../../lib/deskVisibility'
 import { timeAgo } from '../../lib/serverTime'
 import { SUPPORT_MESSAGE_MAX, refusalLine } from '../../lib/supportLimits'
 import {
-  ACCEPTED_IMAGE_TYPES, FIX_ASK, FIX_NO, FIX_YES, FIX_YES_FAILED, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, RATING_OPTIONS,
-  STILL_WRONG_MESSAGE, STILL_WRONG_NEXT, asksIfFixed, closedLine, confirmFixed, extractDiagnostics, hasFinePointer,
-  hasNewReply, isClosed, markSeen, releaseAll, reportNote, splitUrgent, uploadAll,
+  ACCEPTED_IMAGE_TYPES, FIX_ASK, FIX_NO, FIX_YES, FIX_YES_FAILED, FIX_YES_HEARD, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES,
+  RATING_OPTIONS, STILL_WRONG_MESSAGE, STILL_WRONG_NEXT, asksIfFixed, closedLine, confirmFixed, extractDiagnostics,
+  hasFinePointer, hasNewReply, isClosed, markSeen, releaseAll, reportNote, restAfterSend, splitUrgent, uploadAll,
 } from '../../lib/supportThread'
 import { knownIssueLine } from './knownIssue'
 import { replyDraft, setReplyDraft } from './reportDraft'
@@ -160,7 +160,8 @@ function QuickRating({ ticketId, rating, onRated }) {
       const r = await fetch(`/api/auth/tickets/${ticketId}/rating`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rating: value, comment: '' }),
+        // no comment is offered here, so none is sent: one written on the Support page is the server's to keep
+        body: JSON.stringify({ rating: value }),
       })
       if (!r.ok) throw new Error(String(r.status))
       moved.current = 'change'
@@ -208,17 +209,24 @@ function ThreadPage({ id, layout, onTicket }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [said, setSaid] = useState('')                 // a line over the reply box ("Reopened. Tell us what you still see.")
+  const [heard, setHeard] = useState('')               // said to a screen reader alone: an answer whose buttons left with it
   const [settle, setSettle] = useState(0)              // goes up when an answer took its own buttons away
   const [fine] = useState(hasFinePointer)
   const pageRef = useRef(null)
   const scrollRef = useRef(null)
   const textRef = useRef(null)
   const fileRef = useRef(null)
+  const replyNow = useRef(reply)                       // what the box holds now, for a send that lands after more was typed
+  const sending = useRef(null)                         // the words on their way to the server, or null
+  const loads = useRef(0)                              // how many loads have been asked for: only the newest is shown
   const latest = useRef({ thread: null, files: [] })
   useEffect(() => { latest.current = { thread, files } }, [thread, files])
   useEffect(() => () => releaseAll(latest.current.files), [])
 
   const load = useCallback(({ quiet = false } = {}) => {
+    // an older load that answers late must not cover a message that has just been sent
+    loads.current += 1
+    const mine = loads.current
     return Promise.all([
       fetch(`/api/auth/tickets/${id}`).then((r) => {
         if (r.status === 404) return 'missing'
@@ -228,6 +236,7 @@ function ThreadPage({ id, layout, onTicket }) {
       fetch(`/api/auth/tickets/${id}/attachments`).then((r) => (r.ok ? r.json() : { attachments: [] })).catch(() => ({ attachments: [] })),
     ])
       .then(([t, atts]) => {
+        if (mine !== loads.current) return
         if (t === 'missing') { setThread(null); setState('missing'); return }
         setThread(t)
         setState('idle')
@@ -240,13 +249,14 @@ function ThreadPage({ id, layout, onTicket }) {
         for (const a of atts?.attachments || []) (map[a.message_id] ||= []).push(a)
         setPictures(map)
       })
-      .catch(() => { if (!quiet) setState('error') })
+      .catch(() => { if (!quiet && mine === loads.current) setState('error') })
   }, [id, onTicket])
   useEffect(() => { load() }, [load])
   const retry = () => { setState('loading'); load() }
 
   // While it is open, look for a new message or a change of status every 5 s, only while the app is visible.
   useEffect(() => {
+    if (state === 'missing') return undefined        // it is gone: there is nothing to look for
     let stopped = false
     const tick = () => {
       if (!isAppVisible()) return
@@ -264,7 +274,7 @@ function ThreadPage({ id, layout, onTicket }) {
     }
     const timer = setInterval(tick, 5000)
     return () => { stopped = true; clearInterval(timer) }
-  }, [id, load])
+  }, [id, load, state])
 
   // The newest message is the one in view: as it opens, and as one arrives.
   const count = thread?.messages?.length || 0
@@ -288,7 +298,13 @@ function ThreadPage({ id, layout, onTicket }) {
     ;(to || scrollRef.current)?.focus({ preventScroll: true })
   }, [settle, fine])
 
-  const write = (value) => { setReply(value); setReplyDraft(id, value) }
+  // The draft a closed panel keeps is what has NOT gone: while a reply is on its way, only the words typed after it.
+  // (A member who leaves before it answers and comes back finds an empty box, never the reply to send a second time.)
+  const write = (value) => {
+    replyNow.current = value
+    setReply(value)
+    setReplyDraft(id, sending.current == null ? value : restAfterSend(value, sending.current))
+  }
 
   const addFiles = (picked) => {
     setError('')
@@ -339,17 +355,25 @@ function ThreadPage({ id, layout, onTicket }) {
   const empty = !reply.trim() && files.length === 0
   async function send() {
     if (busy || empty) return
+    const words = reply
+    const sentFiles = files
     setBusy(true)
     setError('')
     setSaid('')
+    sending.current = words
+    setReplyDraft(id, '')
     try {
-      const failed = await post(reply.trim() || '(screenshot attached)', files)
-      releaseAll(files)
-      setFiles([])
-      write('')
+      const failed = await post(words.trim() || '(screenshot attached)', sentFiles)
+      sending.current = null
+      releaseAll(sentFiles)
+      // the box stays open while it sends: what was typed, and a picture added, meanwhile is the next reply
+      setFiles((now) => now.filter((p) => !sentFiles.includes(p)))
+      write(restAfterSend(replyNow.current, words))
       if (failed) setError(uploadFailedLine(failed))
       await load({ quiet: true })
     } catch (e) {
+      sending.current = null
+      setReplyDraft(id, replyNow.current)             // it did not go: every word is a draft again
       setError(e?.why ? `${e.why} ${REPLY_KEPT}` : REPLY_FAILED)
     } finally {
       setBusy(false)
@@ -359,6 +383,7 @@ function ThreadPage({ id, layout, onTicket }) {
     if (busy) return
     setBusy(true)
     setError('')
+    setHeard('')
     try {
       await run()
       await load({ quiet: true })
@@ -369,13 +394,22 @@ function ThreadPage({ id, layout, onTicket }) {
       setBusy(false)
     }
   }
-  const yesFixed = () => act(async () => { if (!(await confirmFixed(id))) throw new Error('fix') }, FIX_YES_FAILED)
+  const yesFixed = () => act(async () => {
+    if (!(await confirmFixed(id))) throw new Error('fix')
+    setHeard(FIX_YES_HEARD)
+  }, FIX_YES_FAILED)
   const stillWrong = () => act(async () => { await post(STILL_WRONG_MESSAGE, []); setSaid(STILL_WRONG_NEXT) }, REOPEN_FAILED)
   const solved = () => act(async () => {
     const r = await fetch(`/api/auth/tickets/${id}/resolve`, { method: 'POST' })
     if (!r.ok) throw new Error(String(r.status))
   }, SOLVED_FAILED)
-  const reopen = () => act(async () => { await post(reply.trim() || REOPEN_MESSAGE, []); write('') }, REOPEN_FAILED)
+  const reopen = () => {
+    const words = reply
+    return act(async () => {
+      await post(words.trim() || REOPEN_MESSAGE, [])
+      write(restAfterSend(replyNow.current, words))
+    }, REOPEN_FAILED)
+  }
 
   if (!loaded) {
     return (
@@ -407,7 +441,10 @@ function ThreadPage({ id, layout, onTicket }) {
   const off = busy ? 'true' : undefined
   return (
     <div ref={pageRef} className={css.page} data-layout={layout} data-report-page="thread">
-      <div ref={scrollRef} className={css.scroll} tabIndex={-1} data-report-focus={fine ? undefined : ''}>
+      {/* named: on a touch screen this is what takes focus when the conversation opens and when an answer's
+          buttons leave, and a screen reader says where that is */}
+      <div ref={scrollRef} className={css.scroll} tabIndex={-1} role="region"
+        aria-label={reportLabel(ticket.kind, ticket.public_no)} data-report-focus={fine ? undefined : ''}>
         <div className={css.threadHead}>
           <p className={css.kicker}>
             <StatusWord word={ticket.status_word} />
@@ -445,10 +482,12 @@ function ThreadPage({ id, layout, onTicket }) {
           </div>
         ) : null}
         {/* one question at a time: "How did we do?" waits until "Is it fixed for you?" has its answer */}
-        {closed && !fixAsk ? <QuickRating ticketId={ticket.id} rating={ticket.rating} onRated={() => load({ quiet: true })} /> : null}
+        {/* (a rating already given is a line, not a question: it stays where it was) */}
+        {closed && (!fixAsk || ticket.rating) ? <QuickRating ticketId={ticket.id} rating={ticket.rating} onRated={() => load({ quiet: true })} /> : null}
       </div>
       <div className={css.composer}>
         <p role="status" className={css.said}>{said}</p>
+        <p role="status" className={panel.srOnly} data-thread-heard="">{heard}</p>
         {files.length > 0 ? (
           <ul className={css.thumbs}>
             {files.map((p) => (
@@ -466,7 +505,8 @@ function ThreadPage({ id, layout, onTicket }) {
           data-thread-reply="" value={reply} rows={2} maxLength={SUPPORT_MESSAGE_MAX} placeholder={REPLY_PLACEHOLDER}
           onChange={(e) => write(e.target.value)} onPaste={onPaste}
           onKeyDown={(e) => {
-            if (fine && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) {
+            // an input method is still composing: the Enter is its own (Safari says so only with keyCode 229)
+            if (fine && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing && e.keyCode !== 229) {
               e.preventDefault()
               send()
             }

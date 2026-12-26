@@ -43,9 +43,9 @@ import { feedbackMenuMounted, openReport } from '../components/feedbackDoor'
 import { REPORT_KINDS, SEND_FAILED, reportLabel } from '../components/help/reportCopy'
 import { collectReportContext } from '../components/help/reportContext'
 import {
-  ACCEPTED_IMAGE_TYPES, FIX_ASK, FIX_NO, FIX_YES, FIX_YES_FAILED, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, RATING_OPTIONS,
-  STILL_WRONG_MESSAGE, STILL_WRONG_NEXT, asksIfFixed, closedLine, confirmFixed, extractDiagnostics, hasFinePointer,
-  hasNewReply, isClosed, markSeen, releaseAll, reportNote, splitUrgent, uploadAll,
+  ACCEPTED_IMAGE_TYPES, FIX_ASK, FIX_NO, FIX_YES, FIX_YES_FAILED, FIX_YES_HEARD, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES,
+  RATING_OPTIONS, STILL_WRONG_MESSAGE, STILL_WRONG_NEXT, asksIfFixed, closedLine, confirmFixed, extractDiagnostics,
+  hasFinePointer, hasNewReply, isClosed, markSeen, releaseAll, reportNote, restAfterSend, splitUrgent, uploadAll,
 } from '../lib/supportThread'
 import { knownIssueLine } from '../components/help/knownIssue'
 import useSupportStatus from '../hooks/useSupportStatus'
@@ -1412,6 +1412,7 @@ export default function Support() {
   const [replyFiles, setReplyFiles] = useState([])
   const [attachmentsByMsg, setAttachmentsByMsg] = useState({})
   const messagesEndRef = useRef(null)
+  const closedRef = useRef(null)     // the line over a closed conversation: it takes focus when "Yes, it's fixed" leaves
   const threadRef = useRef(null)
   useEffect(() => { threadRef.current = thread }, [thread])
   const finePointer = useMemo(hasFinePointer, [])
@@ -1663,11 +1664,14 @@ export default function Support() {
     setReplying(true)
     setReplyError('')
     setNotice(null)
+    const words = reply
+    const sentFiles = replyFiles
     try {
-      const failed = await sendMessage(reply.trim() || '(screenshot attached)', replyFiles)
-      releaseAll(replyFiles)
-      setReplyFiles([])
-      setReply('')
+      const failed = await sendMessage(words.trim() || '(screenshot attached)', sentFiles)
+      releaseAll(sentFiles)
+      // the box stays open while it sends: what was typed, and a picture added, meanwhile is the next reply
+      setReplyFiles((now) => now.filter((p) => !sentFiles.includes(p)))
+      setReply((now) => restAfterSend(now, words))
       if (failed) setReplyError(`${failed === 1 ? 'One screenshot' : `${failed} screenshots`} didn’t upload. Try adding ${failed === 1 ? 'it' : 'them'} again.`)
       await fetchThread(activeTicketId, { quiet: true })
     } catch (e) {
@@ -1701,6 +1705,9 @@ export default function Support() {
     try {
       if (!(await confirmFixed(activeTicketId))) throw new Error('fix')
       await fetchThread(activeTicketId, { quiet: true })
+      setNotice({ tone: 'good', text: FIX_YES_HEARD })
+      // the two buttons are gone: focus goes to the line that took their place, never to the page's body
+      requestAnimationFrame(() => closedRef.current?.focus({ preventScroll: true }))
     } catch {
       setReplyError(FIX_YES_FAILED)
     } finally {
@@ -1897,12 +1904,13 @@ export default function Support() {
               <div className={styles.resolved} data-fix-ask="">
                 <span>{FIX_ASK}</span>
                 <span className={styles.solvedActions}>
-                  <button type="button" className={styles.btnPrimary} onClick={handleFixed} disabled={replying}>{FIX_YES}</button>
-                  <button type="button" className={styles.btn} onClick={handleStillWrong} disabled={replying}>{FIX_NO}</button>
+                  {/* aria-disabled, never disabled: a disabled button drops the focus it holds to the page's body */}
+                  <button type="button" className={styles.btnPrimary} onClick={handleFixed} aria-disabled={replying ? 'true' : undefined}>{FIX_YES}</button>
+                  <button type="button" className={styles.btn} onClick={handleStillWrong} aria-disabled={replying ? 'true' : undefined}>{FIX_NO}</button>
                 </span>
               </div>
             ) : isClosed(thread.ticket) && (
-              <div className={styles.resolved}>
+              <div ref={closedRef} className={styles.resolved} tabIndex={-1}>
                 <span>{closedLine(thread.ticket)}</span>
                 <button type="button" className={styles.btn} onClick={handleReopen} disabled={replying}>Reopen</button>
               </div>
@@ -1925,7 +1933,8 @@ export default function Support() {
               </div>
             )}
             {/* one question at a time: "How did we do?" waits until "Is it fixed for you?" has its answer */}
-            {isClosed(thread.ticket) && !asksIfFixed(thread.ticket) && (
+            {/* (a rating already given is a line, not a question: it stays where it was) */}
+            {isClosed(thread.ticket) && (!asksIfFixed(thread.ticket) || thread.ticket.rating) && (
               <RatingCard ticketId={thread.ticket.id} rating={thread.ticket.rating}
                 onRated={() => fetchThread(activeTicketId, { quiet: true })} />
             )}
@@ -1939,7 +1948,8 @@ export default function Support() {
                 placeholder="Write a reply"
                 maxLength={SUPPORT_MESSAGE_MAX}
                 onKeyDown={e => {
-                  if (finePointer && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) {
+                  // an input method is still composing: the Enter is its own (Safari says so only with keyCode 229)
+                  if (finePointer && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing && e.keyCode !== 229) {
                     e.preventDefault()
                     handleReply()
                   }

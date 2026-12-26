@@ -11,7 +11,9 @@ What this file pins:
 
 - the yes is the member's own (another member gets 404), only for a report closed as fixed (400 otherwise),
   written once, and it moves neither the list's order nor "New reply";
-- a reopen clears it, so the next fix asks again; a member's JSON says only fix_confirmed (true or false);
+- a reopen clears it, and so does closing it again as something else, so the next fix asks again; a member's
+  JSON says only fix_confirmed (true or false);
+- a rating sent with no comment (the panel's one tap) keeps the comment on file while the rating is the same;
 - the notice: 3 to 160 characters on one line; posting replaces; it is gone after 24 hours without anyone
   taking it down; the status board carries {text, posted_at} and nothing else of it, at once (not after the
   30 s cache);
@@ -226,6 +228,48 @@ def test_a_stamp_left_on_a_report_closed_another_way_is_never_read_as_confirmed(
         conn.close()
     assert _mine(env, ticket)["fix_confirmed"] is False
     assert _listed(env, ticket)["fix_confirmed"] is False
+
+
+def test_closed_again_as_something_else_the_yes_goes_and_the_next_fix_asks_again(env):
+    ticket = _fixed(env)
+    assert _yes(env, ticket).status_code == 200
+    # the team closes it again, never opening it, as answered: the yes was said of the closing as fixed
+    _team(env, ticket, "reply", {"outcome": "answered"})
+    assert _row(ticket)["fix_confirmed_at"] is None
+    _team(env, ticket, "reply", {"outcome": "fixed"})
+    assert _mine(env, ticket)["status_word"] == "Fixed" and _mine(env, ticket)["fix_confirmed"] is False
+
+
+def test_saving_the_same_closing_again_keeps_the_yes(env):
+    ticket = _fixed(env)
+    assert _yes(env, ticket).status_code == 200
+    stamp = _row(ticket)["fix_confirmed_at"]
+    _team(env, ticket, "status", {"status": "resolved"})          # no outcome named: it keeps "fixed"
+    _team(env, ticket, "reply", {"outcome": "fixed"})
+    assert _row(ticket)["fix_confirmed_at"] == stamp
+    assert _mine(env, ticket)["fix_confirmed"] is True
+
+
+# ── the one-tap rating ───────────────────────────────────────────────────────────────────────────────────────
+
+def test_a_rating_with_no_comment_offered_keeps_the_comment_while_the_rating_is_the_same(env):
+    ticket = _fixed(env)
+    door = f"/api/auth/tickets/{ticket}/rating"
+    assert env.client.post(door, json={"rating": 3, "comment": "fast, thank you"}).status_code == 200
+    # the report panel's one tap sends the rating alone
+    assert env.client.post(door, json={"rating": 3}).status_code == 200
+    assert (_row(ticket)["rating"], _row(ticket)["rating_comment"]) == (3, "fast, thank you")
+    # a rating that changed: the comment was said of the other one
+    env.pings.clear()
+    assert env.client.post(door, json={"rating": 1}).status_code == 200
+    assert (_row(ticket)["rating"], _row(ticket)["rating_comment"]) == (1, None)
+    assert len(env.pings) == 1                                   # a new "not good": the team hears
+    assert env.client.post(door, json={"rating": 1}).status_code == 200
+    assert len(env.pings) == 1                                   # the same thing said again: nobody is told twice
+    # an empty comment that WAS offered (the Support page's form, its box cleared) still clears it
+    assert env.client.post(door, json={"rating": 1, "comment": "slow"}).status_code == 200
+    assert env.client.post(door, json={"rating": 1, "comment": ""}).status_code == 200
+    assert _row(ticket)["rating_comment"] is None
 
 
 # ── the notice ───────────────────────────────────────────────────────────────────────────────────────────────

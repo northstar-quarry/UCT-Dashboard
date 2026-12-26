@@ -8,7 +8,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import UIcon from '../ui/UIcon'
 import { HELP_SEARCH_HREF } from '../helpAnchors'
-import { suggestFaqs } from './answerMatch'
+import { suggestFaqs, termsOf } from './answerMatch'
 import { answersForPath, loadAnswers } from './helpAnswers'
 import {
   HELP_SEARCH_TITLE, SEARCH_ALL, SEARCH_ASK, SEARCH_ASK_LEAD, SEARCH_FAILED, SEARCH_HERE, SEARCH_HINT, SEARCH_LABEL,
@@ -54,7 +54,8 @@ export default function HelpSearchView({ pathname = '', onBack, onAsk, onGo, onL
   }, [tries])
 
   const typed = q.trim()
-  const searching = typed.length >= MIN_LETTERS
+  // "how do I" is three words that say nothing yet: the member is still on their way to the word that does
+  const searching = typed.length >= MIN_LETTERS && termsOf(typed).length > 0
   const results = useMemo(() => {
     if (!faqs) return []
     return searching ? suggestFaqs(typed, faqs, RESULTS_MAX, { prefix: true }) : answersForPath(faqs, pathname)

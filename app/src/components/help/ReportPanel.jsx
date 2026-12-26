@@ -46,7 +46,7 @@ import { loadAnswers, voteHelpful } from './helpAnswers'
 import { knownIssueLine } from './knownIssue'
 import { collectReportContext, contextLine, foldRows, foldSummary, foldSummaryList } from './reportContext'
 import {
-  carryDraft, clearDraft, getDraft, keepReceipt, pictureRemoved, resetDrafts, seenReceipt, sendInFlight, sendSettler,
+  carryDraft, clearDraft, dropUntyped, getDraft, keepReceipt, pictureRemoved, resetDrafts, seenReceipt, sendInFlight, sendSettler,
   setDraft, setPictureRemoved, startSend, startText, tokenFor, unseenReceipt,
 } from './reportDraft'
 import {
@@ -57,7 +57,7 @@ import {
   BACK_TO_REPORTS, DONE_LABEL, EDIT_LABEL, FOLD_TITLE, KIND_COPY, KIND_SWITCH_NAME, NEVER_SENT_LEAD, NEVER_SENT_REST,
   NEVER_SENT_WITH_PICTURE, OFFLINE_LINE, PICTURE_FAILED, PICTURE_RETRY, PICTURE_SENDING, PICTURE_SENT, REPLY_PROMISE,
   REPORT_KINDS, REPORTS_HREF, REPORTS_TITLE, SEE_REPORTS_LABEL, SEND_FAILED, SEND_LABEL, SENDING_LABEL, SENT_WORD,
-  TOO_SHORT, WAITING_LABEL, enoughToSend, isMacLike, panelKind, receiptHeading, sendHint,
+  TOO_SHORT, WAITING_LABEL, answersCount, enoughToSend, isMacLike, panelKind, receiptHeading, sendHint,
 } from './reportCopy'
 import { shotInputs, shotMode } from './shot/shotPolicy'
 import css from './ReportPanel.module.css'
@@ -185,7 +185,7 @@ function KindSwitch({ kind, locked, onPick }) {
  * tells the shell which kind's receipt is on screen (its title), `onSeeReports` opens the member's list in the panel.
  */
 function WriteView({
-  kind, prefill = '', ctx, layout, standalone = false, status = null, answers = false, focusKinds = false,
+  kind, prefill = '', ctx, layout, standalone = false, status = null, answers = false, focusKinds = false, fresh = false,
   onKind, onReceiptKind, onSeeReports, onNavigate, onClose,
 }) {
   // a card or a modal on a wide screen; a sheet where a soft keyboard can cover the bottom of the screen
@@ -204,7 +204,9 @@ function WriteView({
   // What the last panel left behind (reportDraft.js): the receipt of a send that answered after it closed, shown
   // first whichever door opened this one; or this kind's send still on its way. Read without changing anything (a
   // render may run twice); the effects below take them.
-  const [late] = useState(unseenReceipt)
+  // `fresh`: the member asked for a new one from their list. A receipt kept for the next panel (its picture was
+  // still uploading) stays kept: here they get the empty form they asked for.
+  const [late] = useState(() => (fresh ? null : unseenReceipt()))
   const [flying] = useState(() => (late ? null : sendInFlight(kind)))
   // this kind's report that waits for the browser to be online again (reportOutbox.js): { flying } or null
   // (read live from the queue, so a report that goes between this panel's paint and its effects is never missed)
@@ -234,6 +236,7 @@ function WriteView({
   const typed = useRef(0)
   const alertId = useId()
   const barId = useId()
+  const knownId = useId()
   const hold = useHeldPlace()
   useKeyboardInset(formRef, !wide)
 
@@ -365,7 +368,8 @@ function WriteView({
     let on = true
     loadAnswers().then((list) => { if (on && list) { holdRef.current(textRef.current); setFaqs(list) } })
     return () => { on = false }
-  }, [needAnswers])
+    // `query`: a load that failed is asked for again as the member types on (one that is still out is the same one)
+  }, [needAnswers, query])
   const matches = useMemo(
     () => (wantAnswers && faqs && !answersHidden ? suggestFaqs(query, faqs, 3) : []),
     [wantAnswers, faqs, answersHidden, query],
@@ -532,11 +536,12 @@ function WriteView({
       {barWords.notes.map((note) => <p key={note} className={css.barNote}>{note}</p>)}
     </div>
   ) : null
-  const describedBy = [barWords ? barId : '', said ? alertId : ''].filter(Boolean).join(' ') || undefined
   // Said up front when something is known to be wrong (the owner's notice, or a part of the service that is not
-  // working): a member about to report it reads that we know.
+  // working): a member about to report it reads that we know. It is there before the box takes focus, so a screen
+  // reader hears it as the box's description (a line that mounts with its words is not announced by itself).
   const knownLine = knownIssueLine(status)
-  const known = knownLine ? <p role="status" className={css.known} data-report-known="">{knownLine}</p> : null
+  const known = knownLine ? <p id={knownId} role="status" className={css.known} data-report-known="">{knownLine}</p> : null
+  const describedBy = [knownLine ? knownId : '', barWords ? barId : '', said ? alertId : ''].filter(Boolean).join(' ') || undefined
   // A report opened about one thing (a bar, a crash) is that kind and no other.
   const kinds = typeof onKind === 'function' && !barWords && !crash
     ? <KindSwitch kind={kind} locked={sending || !!waiting} onPick={(next, keys) => onKind(next, text, keys)} />
@@ -579,8 +584,10 @@ function WriteView({
     </div>
   )
   const promise = <p className={css.promise}>{REPLY_PROMISE}</p>
-  // said to a screen reader as it starts (the button's own words change too, which not every reader announces)
-  const statusLine = <p role="status" className={css.srOnly} data-report-status="">{busy ? SENDING_LABEL : ''}</p>
+  // said to a screen reader as it starts (the button's own words change too, which not every reader announces), and
+  // as answers come up over the box ("2 answers that might help"). One line that is always there: words that change
+  // inside it are announced, a line that arrives with its words may not be.
+  const statusLine = <p role="status" className={css.srOnly} data-report-status="">{busy ? SENDING_LABEL : answersCount(matches.length)}</p>
 
   let body
   if (receipt) {
@@ -679,6 +686,8 @@ export default function ReportPanel({
   const [page, setPage] = useState(() => ({ name: view === 'reports' && !standalone ? 'reports' : 'write', from: '' }))
   // the conversations page names itself: "Your reports", or the report that is open
   const [head, setHead] = useState({ title: REPORTS_TITLE, onBack: null })
+  // closing: what the panel was opened with, where nobody typed over it, is not a draft (reportDraft.js carryDraft)
+  useEffect(() => () => dropUntyped(), [])
 
   const switchKind = useCallback((next, words, keys) => {
     if (!REPORT_KINDS.includes(next) || next === kind) return
@@ -709,6 +718,7 @@ export default function ReportPanel({
       layout={layout} overModal={overModal} returnTo={returnTo}
       onBack={page.from === 'reports' && !receiptKind ? openReports : undefined} backLabel={BACK_TO_REPORTS} onClose={onClose}>
       <WriteView key={kind} kind={kind} prefill={chosen.moved ? '' : prefill} ctx={ctx} layout={layout}
+        fresh={page.from === 'reports'}
         standalone={standalone} status={status} answers={answers} focusKinds={chosen.keys}
         onKind={switchKind} onReceiptKind={setReceiptKind} onSeeReports={standalone ? undefined : openReports}
         onNavigate={onNavigate} onClose={onClose} />

@@ -184,6 +184,30 @@ describe('one conversation', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('We couldn’t find that. It may belong to another account.')
   })
 
+  it('one that is gone is not looked for again; one that is open is looked at every few seconds', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      const s = supportServer({ tickets: [T1(), { ...T1(), id: 't9', public_no: 1049 }], threads: { t1: THREAD1() } })
+      const reads = (id) => s.calls.filter((c) => c.method === 'GET' && c.url === '/api/auth/tickets/' + id).length
+      const first = render(<Harness />)
+      await waitFor(() => expect(row('t9')).toBeTruthy())
+      fireEvent.click(row('t9'))
+      await screen.findByRole('alert')
+      const gone = reads('t9')
+      await act(async () => { vi.advanceTimersByTime(16000) })
+      expect(reads('t9')).toBe(gone)
+      first.unmount()
+      // CONTROL: the same clock does look again at a conversation that is there
+      render(<Harness />)
+      await openThread()
+      const open = reads('t1')
+      await act(async () => { vi.advanceTimersByTime(16000) })
+      expect(reads('t1')).toBeGreaterThan(open)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('one that does not load says so, and "Try again" loads it', async () => {
     const s = supportServer({ tickets: [T1()], threads: { t1: THREAD1() } })
     s.fail['GET /api/auth/tickets/t1'] = { status: 500 }
@@ -241,6 +265,70 @@ describe('replying', () => {
     expect(s.posts(/messages$/)).toEqual([{ method: 'POST', url: '/api/auth/tickets/t1/messages', body: { message: 'Still blank on the 5 minute chart' } }])
     expect(replyBox().value).toBe('')
     expect(replyDraft('t1')).toBe('')
+  })
+
+  it('what is typed while a reply is on its way stays in the box: it is the next reply', async () => {
+    const s = supportServer({ tickets: [T1()], threads: { t1: THREAD1() } })
+    render(<Harness />)
+    await openThread()
+    const go = s.hold('POST /api/auth/tickets/t1/messages')
+    fireEvent.change(replyBox(), { target: { value: 'Still blank' } })
+    fireEvent.click(sendReply())
+    await waitFor(() => expect(s.posts(/messages$/)).toHaveLength(1))
+    // the box stays open while it sends
+    fireEvent.change(replyBox(), { target: { value: 'Still blank\nAnd the volume pane too' } })
+    expect(replyDraft('t1')).toBe('And the volume pane too')          // only what has not gone is a draft
+    await act(async () => { go() })
+    expect(await screen.findByText('Still blank')).toBeTruthy()
+    await waitFor(() => expect(isOff(sendReply())).toBe(false))
+    expect(replyBox().value).toBe('And the volume pane too')
+    expect(replyDraft('t1')).toBe('And the volume pane too')
+    expect(s.posts(/messages$/).map((c) => c.body.message)).toEqual(['Still blank'])
+  })
+
+  it('a member who closes the panel while a reply is on its way finds an empty box, not the reply to send again', async () => {
+    const s = supportServer({ tickets: [T1()], threads: { t1: THREAD1() } })
+    const first = render(<Harness />)
+    await openThread()
+    const go = s.hold('POST /api/auth/tickets/t1/messages')
+    fireEvent.change(replyBox(), { target: { value: 'Still blank' } })
+    fireEvent.click(sendReply())
+    await waitFor(() => expect(s.posts(/messages$/)).toHaveLength(1))
+    expect(replyDraft('t1')).toBe('')
+    first.unmount()
+    await act(async () => { go() })
+    render(<Harness />)
+    await openThread()
+    expect(await screen.findByText('Still blank')).toBeTruthy()         // it went, once
+    expect(replyBox().value).toBe('')
+    expect(s.posts(/messages$/)).toHaveLength(1)
+  })
+
+  it('a reply that did not go is a draft again, with what was typed after it', async () => {
+    const s = supportServer({ tickets: [T1()], threads: { t1: THREAD1() } })
+    s.fail['POST /api/auth/tickets/t1/messages'] = { status: 500 }
+    const go = s.hold('POST /api/auth/tickets/t1/messages')
+    render(<Harness />)
+    await openThread()
+    fireEvent.change(replyBox(), { target: { value: 'Still blank' } })
+    fireEvent.click(sendReply())
+    await waitFor(() => expect(s.posts(/messages$/)).toHaveLength(1))
+    fireEvent.change(replyBox(), { target: { value: 'Still blank, and slow' } })
+    await act(async () => { go() })
+    await screen.findByRole('alert')
+    expect(replyBox().value).toBe('Still blank, and slow')
+    expect(replyDraft('t1')).toBe('Still blank, and slow')
+  })
+
+  it('Enter that belongs to an input method (it is still composing a word) does not send', async () => {
+    const s = supportServer({ tickets: [T1()], threads: { t1: THREAD1() } })
+    render(<Harness />)
+    await openThread()
+    fireEvent.change(replyBox(), { target: { value: 'A line' } })
+    // Safari reports the Enter that picks a candidate with keyCode 229 and no isComposing
+    expect(fireEvent.keyDown(replyBox(), { key: 'Enter', keyCode: 229 })).toBe(true)
+    expect(fireEvent.keyDown(replyBox(), { key: 'Enter', isComposing: true })).toBe(true)
+    expect(s.posts(/messages$/)).toHaveLength(0)
   })
 
   it('Enter sends where there is a keyboard; Shift+Enter is a new line', async () => {
@@ -327,6 +415,37 @@ describe('"Is it fixed for you?"', () => {
     expect(s.posts(/messages$/)).toHaveLength(0)
     expect(document.querySelector('[data-thread-fix]')).toBeNull()
     await waitFor(() => expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true))
+    // the buttons left with the answer: a screen reader is told it was heard
+    expect(document.querySelector('[data-thread-heard]').textContent).toBe('Thanks for confirming.')
+    expect(document.querySelector('[data-thread-heard]').getAttribute('role')).toBe('status')
+  })
+
+  it('the messages are a named place: it is what takes focus on a touch screen, and a screen reader says where that is', async () => {
+    pointer(false)
+    supportServer({ tickets: [T1()], threads: { t1: fixedThread() } })
+    render(<Harness />)
+    await openThread()
+    const place = screen.getByRole('region', { name: 'Report 1042' })
+    expect(place.contains(screen.getByRole('list', { name: 'Messages' }))).toBe(true)
+    expect(document.activeElement).toBe(place)
+  })
+
+  it('a server from before the question existed (it says nothing about it) is not asked on behalf of', async () => {
+    // mid-release the page can be newer than the server: "Yes" would have nowhere to go
+    supportServer({ tickets: [T1()], threads: { t1: THREAD1({ status: 'resolved', status_word: 'Fixed' }) } })
+    render(<Harness />)
+    await openThread()
+    expect(document.querySelector('[data-thread-fix]')).toBeNull()
+    expect(document.querySelector('[data-thread-closed]')).toBeTruthy()
+    expect(screen.getByRole('group', { name: 'Rate this conversation' })).toBeTruthy()
+  })
+
+  it('a rating given before the question was asked stays where it was, beside the question', async () => {
+    supportServer({ tickets: [T1()], threads: { t1: THREAD1({ status: 'resolved', status_word: 'Fixed', fix_confirmed: false, rating: 3 }) } })
+    render(<Harness />)
+    await openThread()
+    expect(document.querySelector('[data-thread-fix]')).toBeTruthy()
+    expect(within(document.querySelector('[data-thread-rated]')).getByText('You rated this great. Thank you.')).toBeTruthy()
   })
 
   it('"Still wrong" is a reply: it reopens the report and asks what the member still sees', async () => {
@@ -415,7 +534,8 @@ describe('a closed conversation', () => {
     expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual(['Great', 'Okay', 'Not good'])
     fireEvent.click(within(group).getByRole('button', { name: 'Great' }))
     expect(await screen.findByText('You rated this great. Thank you.')).toBeTruthy()
-    expect(s.posts(/rating$/).map((c) => c.body)).toEqual([{ rating: 3, comment: '' }])
+    // no comment is offered here, so none is sent: one written on the Support page is the server's to keep
+    expect(s.posts(/rating$/).map((c) => c.body)).toEqual([{ rating: 3 }])
     const change = screen.getByRole('button', { name: 'Change' })
     await waitFor(() => expect(document.activeElement).toBe(change))
     fireEvent.click(change)
@@ -432,6 +552,36 @@ describe('a closed conversation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Okay' }))
     expect((await screen.findByRole('alert')).textContent).toBe('Your rating didn’t send. Try again.')
     expect(screen.getByRole('group', { name: 'Rate this conversation' })).toBeTruthy()
+  })
+
+  it('an older read that answers late does not cover what has happened since', async () => {
+    const s = supportServer({ tickets: [T1()], threads: { t1: closedThread() } })
+    render(<Harness />)
+    await openThread()
+    // the next read of this conversation answers late, with what was true when it was asked for
+    const real = globalThis.fetch
+    let late = null
+    let reads = 0
+    globalThis.fetch = vi.fn((url, init) => {
+      if (url === '/api/auth/tickets/t1' && !init?.method) {
+        reads += 1
+        if (reads === 1) {
+          const stale = JSON.stringify(s.threads.t1)
+          return new Promise((resolve) => {
+            late = () => resolve(new Response(stale, { status: 200, headers: { 'Content-Type': 'application/json' } }))
+          })
+        }
+      }
+      return real(url, init)
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Great' }))        // rated: the conversation is read again (held)
+    await waitFor(() => expect(late).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen' }))       // and meanwhile it is reopened
+    expect(await screen.findByText('Reopening this.')).toBeTruthy()
+    await waitFor(() => expect(document.querySelector('[data-thread-closed]')).toBeNull())
+    await act(async () => { late(); await new Promise((r) => setTimeout(r, 0)) })
+    expect(screen.getByText('Reopening this.')).toBeTruthy()
+    expect(document.querySelector('[data-thread-closed]')).toBeNull()
   })
 
   it('an open conversation is not rated', async () => {

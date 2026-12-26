@@ -78,9 +78,23 @@ export const STILL_WRONG_MESSAGE = 'It is still wrong.'
 /** Said once "Still wrong" has reopened it, over the reply box. */
 export const STILL_WRONG_NEXT = 'Reopened. Tell us what you still see.'
 export const FIX_YES_FAILED = 'We couldn’t save that. Try again.'
+/** Said to a screen reader once "Yes" is kept (the buttons that were pressed are gone). */
+export const FIX_YES_HEARD = 'Thanks for confirming.'
 
-/** Is the question still open: closed as fixed, and the member has not said yes. */
-export const asksIfFixed = (t) => isClosed(t) && t?.status_word === 'Fixed' && t?.fix_confirmed !== true
+/** Is the question still open: closed as fixed, and the server says the member has not said yes. A server that says
+ *  nothing about it (one from before this question existed, during a release) is not asked on behalf of. */
+export const asksIfFixed = (t) => isClosed(t) && t?.status_word === 'Fixed' && t?.fix_confirmed === false
+
+/**
+ * What is left in a reply box once `sent` has gone: the words typed while it was on its way. Nothing when the box
+ * still holds exactly what was sent; what follows it when the member typed on; all of it when they changed it.
+ */
+export function restAfterSend(now, sent) {
+  const box = typeof now === 'string' ? now : ''
+  const gone = typeof sent === 'string' ? sent : ''
+  if (box === gone) return ''
+  return gone && box.startsWith(gone) ? box.slice(gone.length).replace(/^\s+/, '') : box
+}
 
 /** "Yes, it's fixed". Resolves true when the server kept it. */
 export async function confirmFixed(ticketId) {

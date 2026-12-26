@@ -20,7 +20,11 @@
 // frame can change, and the pages inside can change, and neither remounts the other. Two things follow:
 //   - a key pressed in the content does not pass through the card in React's tree, so the card's Escape is also
 //     heard on the content's own wrapper (the Sheet listens on the document and needs nothing);
-//   - focus that was in the content when the frame changed is put back once the new frame has it.
+//   - focus that was in the content when the frame changed is put back once the new frame has it;
+//   - an event in the content reaches React's handlers ABOVE this frame twice: once through the portal that renders
+//     the content, and once from the node the frame took it into. Nothing above the Help host handles events today
+//     (HelpHost.jsx is mounted beside the page, not around it). A handler added up there must not count on running
+//     once for one press; handlers inside the content, on the card and on the Sheet run once each.
 // Focus: the panel focuses its own text box; closing hands focus back to the opener when it is still on the page.
 // The card can hold focus itself (tabIndex -1): a press on its own padding leaves focus in the card, never on the
 // page's body, where Escape would be dead.

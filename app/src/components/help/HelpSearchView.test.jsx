@@ -79,6 +79,19 @@ describe('searching', () => {
     expect(screen.queryByText('About this page')).toBeNull()
   })
 
+  it('small words alone ("how do I") are not a search yet: the page’s own answers stay, and nothing says "no answer"', async () => {
+    ans.here = ['billing']
+    view()
+    await loaded()
+    type('how do I')
+    expect(rows()).toEqual(['billing'])
+    expect(document.querySelector('[data-help-search-none]')).toBeNull()
+    expect(screen.getByRole('status').textContent).toBe('')
+    type('how do I change my card')
+    expect(rows()).toContain('billing')
+    expect(screen.queryByText('About this page')).toBeNull()
+  })
+
   it('says how many answers there are, politely, as they change', async () => {
     view()
     await loaded()

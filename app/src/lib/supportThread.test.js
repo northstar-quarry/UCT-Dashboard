@@ -2,8 +2,8 @@
 // for each, so the page and the panel never say two things.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  FIX_ASK, FIX_NO, FIX_YES, RATING_OPTIONS, STILL_WRONG_MESSAGE, asksIfFixed, closedLine, confirmFixed,
-  extractDiagnostics, hasNewReply, isClosed, markSeen, reportNote, splitUrgent, uploadAll,
+  FIX_ASK, FIX_NO, FIX_YES, FIX_YES_HEARD, RATING_OPTIONS, STILL_WRONG_MESSAGE, asksIfFixed, closedLine, confirmFixed,
+  extractDiagnostics, hasNewReply, isClosed, markSeen, reportNote, restAfterSend, splitUrgent, uploadAll,
 } from './supportThread'
 
 const fixed = (more = {}) => ({ id: 't1', status: 'resolved', status_word: 'Fixed', ...more })
@@ -51,12 +51,18 @@ describe('"New reply"', () => {
 describe('"Is it fixed for you?"', () => {
   it('the words', () => {
     expect([FIX_ASK, FIX_YES, FIX_NO, STILL_WRONG_MESSAGE]).toEqual(['Is it fixed for you?', 'Yes, it’s fixed', 'Still wrong', 'It is still wrong.'])
+    expect(FIX_YES_HEARD).toBe('Thanks for confirming.')
   })
 
   it('is asked of a report closed as fixed, until the member has said yes', () => {
-    expect(asksIfFixed(fixed())).toBe(true)
     expect(asksIfFixed(fixed({ fix_confirmed: false }))).toBe(true)
     expect(asksIfFixed(fixed({ fix_confirmed: true }))).toBe(false)
+  })
+
+  it('a server that says nothing about it (one from before the question existed) is not asked on behalf of', () => {
+    // during a release the page can be newer than the server: "Yes" would have nowhere to go
+    expect(asksIfFixed(fixed())).toBe(false)
+    expect(asksIfFixed(fixed({ fix_confirmed: null }))).toBe(false)
   })
 
   it('is not asked of an open report, or of one closed any other way', () => {
@@ -74,6 +80,28 @@ describe('"Is it fixed for you?"', () => {
     expect(await confirmFixed('t1')).toBe(false)
     globalThis.fetch = vi.fn(async () => { throw new Error('offline') })
     expect(await confirmFixed('t1')).toBe(false)
+  })
+})
+
+describe('what is left in a reply box once a reply has gone', () => {
+  it('nothing, when the box still holds what was sent', () => {
+    expect(restAfterSend('Still blank', 'Still blank')).toBe('')
+    expect(restAfterSend('', '')).toBe('')
+  })
+
+  it('what the member typed on after it, while it was on its way', () => {
+    expect(restAfterSend('Still blank\nAnd the volume pane too', 'Still blank')).toBe('And the volume pane too')
+    expect(restAfterSend('Still blank and more', 'Still blank')).toBe('and more')
+  })
+
+  it('all of it, when they changed what was there', () => {
+    expect(restAfterSend('Something else', 'Still blank')).toBe('Something else')
+    expect(restAfterSend('Sti', 'Still blank')).toBe('Sti')
+  })
+
+  it('a reply that was pictures alone leaves the words written since', () => {
+    expect(restAfterSend('Here is another', '')).toBe('Here is another')
+    expect(restAfterSend(undefined, undefined)).toBe('')
   })
 })
 

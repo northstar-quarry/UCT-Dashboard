@@ -179,7 +179,8 @@ function tuckHookFaults(hostSrc, hostFile = at(HOST)) {
 const entry = entryModule()
 const entryClosure = staticClosure(entry)
 const roots = alwaysMountedRoots()
-const hostSrc = fs.readFileSync(at(HOST), 'utf8')
+// LF whatever the checkout: the proofs below cut whole lines out of this text by their LF ending.
+const hostSrc = fs.readFileSync(at(HOST), 'utf8').replace(/\r\n/g, '\n')
 
 describe('NON-VACUITY: the walk sees the app', () => {
   it('starts at the module index.html loads and reaches the always-mounted shell', () => {

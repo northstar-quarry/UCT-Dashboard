@@ -3032,7 +3032,7 @@ def post_confirm_my_fix(request: Request, ticket_id: str, user: dict = Depends(g
 
 class TicketRatingRequest(BaseModel):
     rating: int          # 3 great, 2 okay, 1 not good
-    comment: TypedText = ""
+    comment: TypedText | None = None     # left out by the one tap in the report panel: see rate_ticket
 
 
 SUPPORT_RATING_COMMENT_MAX = 2000     # the rating form's own limit (Support.jsx)
@@ -3042,6 +3042,7 @@ SUPPORT_RATING_COMMENT_MAX = 2000     # the rating form's own limit (Support.jsx
 @limiter.shared_limit("20/hour", scope="support-rating")
 def post_rate_my_ticket(request: Request, ticket_id: str, req: TicketRatingRequest, user: dict = Depends(get_current_user)):
     """How did we do? Only on a resolved conversation, only by its member. A rating can be changed."""
+    offered = req.comment is not None
     comment = (req.comment or "").strip()
     if len(comment) > SUPPORT_RATING_COMMENT_MAX:
         raise HTTPException(400, "Comment must be 2000 characters or fewer")
@@ -3050,13 +3051,16 @@ def post_rate_my_ticket(request: Request, ticket_id: str, req: TicketRatingReque
         raise HTTPException(404, _REPORT_NOT_FOUND)
     if thread["ticket"]["status"] != "resolved":
         raise HTTPException(400, "Rate a conversation once it is closed")
+    said_before = (thread["ticket"].get("rating"), thread["ticket"].get("rating_comment") or "")
     try:
-        result = rate_ticket(ticket_id, req.rating, comment)
+        result = rate_ticket(ticket_id, req.rating, comment if offered else None)
     except ValueError:
         raise HTTPException(400, "Rating must be 1, 2 or 3")
+    if not offered:
+        # no comment was offered: what stands is the one on file, and only while the rating is the same
+        comment = said_before[1] if said_before[0] == req.rating else ""
     # A member unhappy with how we handled it: the team hears at once, not at the next review. Once per thing said:
     # sending the same "not good" again posts nothing, so the button cannot fill the channel.
-    said_before = (thread["ticket"].get("rating"), thread["ticket"].get("rating_comment") or "")
     if req.rating == 1 and said_before != (1, comment):
         try:
             from api.services.discord_notify import _send_webhook

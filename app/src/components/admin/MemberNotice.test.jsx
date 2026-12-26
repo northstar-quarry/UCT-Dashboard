@@ -52,6 +52,8 @@ describe('the card', () => {
     expect(screen.getByRole('heading', { name: 'Notice to members' })).toBeTruthy()
     expect(card().textContent).toContain('One line every member sees at the top of the Help menu, above the report box and on the Support page.')
     expect(card().textContent).toContain('It clears itself after 24 hours.')
+    // the line rides the status board, which needs no sign-in: the owner is told before writing one
+    expect(card().textContent).toContain('It can be read without signing in, like a status page, so write nothing here that is not for everyone.')
     expect(screen.getByText('No notice is showing.')).toBeTruthy()
   })
 

@@ -71,8 +71,10 @@ describe('when they are offered', () => {
     expect(rows()).toEqual(['chart-blank', 'chart-slow'])
     const head = within(region).getByRole('button', { name: /This might answer it/ })
     expect(head.getAttribute('aria-expanded')).toBe('true')
-    // said politely, with how many
-    expect(within(region).getByRole('status').textContent).toBe('2 answers that might help')
+    // said politely, with how many, by the form's own status line: it was there before the answers were, so a
+    // screen reader announces the change (a line that arrives with its words may not be read)
+    expect(document.querySelector('[data-report-status]').textContent).toBe('2 answers that might help')
+    expect(within(region).queryByRole('status')).toBeNull()
   })
 
   it('for a question too', async () => {
@@ -131,6 +133,24 @@ describe('when they are offered', () => {
     await settle()
     expect(answers()).toBeNull()
     expect(box().value).toBe('My chart is not loading')
+  })
+
+  it('answers that could not load are asked for again as the member types on', async () => {
+    ans.list = null
+    render(<ReportPanel answers onClose={() => {}} />)
+    type('My chart is not')
+    await settle()
+    expect(ans.loads).toBe(1)
+    expect(answers()).toBeNull()
+    ans.list = FAQS                                        // the connection is back
+    type('My chart is not loading')
+    await shown()
+    expect(ans.loads).toBe(2)
+    expect(rows()).toEqual(['chart-blank', 'chart-slow'])
+    // and once they are here they are not fetched again
+    type('My chart is not loading at all')
+    await settle()
+    expect(ans.loads).toBe(2)
   })
 
   it('nothing the member types is sent anywhere for this', async () => {

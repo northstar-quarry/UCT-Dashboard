@@ -13,13 +13,16 @@ const STOP = new Set((
 ).split(' '))
 
 const norm = (s) => String(s ?? '').toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim()
-/** "charts" and "chart", "loading" and "load" are one word here. */
+/** "charts" and "chart", "loading" and "load", "settings" and "setting" are one word here: the plural goes first,
+ *  then the -ing, so both ends of a word like "settings" come off. */
 const stem = (w) => {
-  if (w.length > 5 && w.endsWith('ing')) return w.slice(0, -3)
-  if (w.length > 3 && w.endsWith('s') && !w.endsWith('ss')) return w.slice(0, -1)
-  return w
+  let s = w
+  if (s.length > 3 && s.endsWith('s') && !s.endsWith('ss')) s = s.slice(0, -1)
+  if (s.length > 5 && s.endsWith('ing')) s = s.slice(0, -3)
+  return s
 }
-const wordsOf = (s) => norm(s).split(' ').filter((w) => w.length >= 3 && !STOP.has(w)).map(stem)
+const rawWordsOf = (s) => norm(s).split(' ').filter((w) => w.length >= 3 && !STOP.has(w))
+const wordsOf = (s) => rawWordsOf(s).map(stem)
 
 /** How many typed words are looked at: a long report is not searched to its end. */
 const TERMS_MAX = 24
@@ -50,8 +53,10 @@ export function suggestFaqs(text, faqs, limit = 3, { prefix = false } = {}) {
   const scored = []
   faqs.forEach((f, at) => {
     if (!f || !f.id) return
-    const inQ = new Set(wordsOf(f.q))
-    const all = new Set([...inQ, ...wordsOf(f.keywords)])
+    // a word half typed is matched against the answer's words as written too: "loadi" is on its way to "loading",
+    // which is kept here as "load"
+    const inQ = new Set(prefix ? [...wordsOf(f.q), ...rawWordsOf(f.q)] : wordsOf(f.q))
+    const all = new Set(prefix ? [...inQ, ...wordsOf(f.keywords), ...rawWordsOf(f.keywords)] : [...inQ, ...wordsOf(f.keywords)])
     let hits = 0
     let qHits = 0
     for (const t of terms) {
