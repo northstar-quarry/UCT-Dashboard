@@ -163,6 +163,7 @@ def test_the_day_a_company_has_confirmed_comes_before_every_guess_and_yahoos_con
     did = R.settle(rows, TODAY)
     assert {s: (r["date"], r["session"]) for s, r in rows.items()} == {"KIM": ("2027-02-11", "bmo"), "WFRD": ("2027-02-02", "amc"),
         "NXPI": ("2027-02-09", "amc"), "AAPL": ("2027-01-28", "tbd"), "NEW": ("2027-02-09", "tbd")}
+    assert {s: r["over"] for s, r in rows.items() if "over" in r} == {"WFRD": "2027-02-03"}      # two confirmed days, one passed over
     assert did == {"yahoo": 3, "announced": 4, "moved": 3, "added": 1}
     assert min(asked) == "2026-12-28" and max(asked) == "2027-03-18" and len(asked) == 59 and "2027-02-13" not in asked
 
@@ -202,6 +203,45 @@ def test_the_calendars_rows_stand_on_the_picked_day_and_on_that_week_alone(tmp_p
     assert R.place(None, *WEEK, add=True) is None
     twice = R.place([{"symbol": "AAPL", "date": "2027-01-27"}, {"symbol": "AAPL", "date": "2027-01-29"}], *WEEK)
     assert [r["date"] for r in twice] == ["2027-01-28"]
+
+
+BALY = ["2026-11-09", "2026-08-14", "2026-05-18", "2026-03-16", "2025-11-10"]
+FRMI = ["2026-11-12", "2026-08-13", "2026-05-14", "2026-03-30", "2025-11-11", None]
+CHRN = ["2026-10-15", "2026-04-28", "2026-02-23", "2025-10-28"]
+
+
+@pytest.mark.parametrize("name, past, guess, pick, want", [
+    ("days apart, no habit asked", [], "2027-01-27", "2027-01-28", True),
+    ("a February guess at a March report", BALY, "2027-02-15", "2027-03-15", True),
+    ("the same, 46 days apart", FRMI, "2027-02-11", "2027-03-29", True),
+    ("45 days apart and the next quarter's", FRMI, "2027-05-13", "2027-03-29", False),
+    ("the pick on no day of its habit: a late report, and the one after it", CHRN, "2027-02-22", "2026-12-29", False),
+    ("weeks apart, no habit known", [], "2027-02-15", "2027-03-15", False),
+    ("a quarter apart", BALY, "2027-05-17", "2027-03-15", False),
+    ("further than one report can be", BALY, "2027-01-13", "2027-03-15", False),
+    ("not a day", BALY, "", "2027-03-15", False),
+])
+def test_two_days_are_one_report_by_the_companys_own_habit(name, past, guess, pick, want):
+    _reported("X", past)
+    assert R.same("X", guess, pick) is want
+
+
+def test_a_guess_weeks_from_the_picked_day_does_not_stand_beside_it(tmp_path):
+    """BALY, 2026-12-26: on Feb 15 as a guess and on Mar 15 as the pick, two weeks of one Calendar."""
+    _reported("BALY", BALY); _reported("CHRN", CHRN)
+    _file(tmp_path, rows={"BALY": {"date": "2027-03-15"}, "CHRN": {"date": "2026-12-29"}})
+    assert R.place([{"symbol": "BALY", "date": "2027-02-15"}], "2027-02-15", "2027-02-19", TODAY, add=True) == []
+    assert [r["date"] for r in R.place([], "2027-03-15", "2027-03-19", TODAY, add=True)] == ["2027-03-15"]
+    late = [{"symbol": "CHRN", "date": "2027-02-22"}]
+    assert R.place(late, "2027-02-22", "2027-02-26", TODAY, add=True) == late
+
+
+def test_the_day_passed_over_is_known_until_the_list_names_another(tmp_path):
+    _file(tmp_path, rows={"WFRD": {"date": "2027-02-02", "session": "amc", "over": "2027-02-03"}, "KIM": {"date": "2027-02-11", "session": "bmo"},
+                          "DONE": {"date": "2026-12-01", "over": "2026-12-02"}, "BARE": {"date": "2027-02-02", "over": "2027-02-03"}})
+    assert R.overruled("wfrd", "2027-02-03") == ("2027-02-02", "amc") and R.overruled("BARE", "2027-02-03") == ("2027-02-02", "tbd")
+    assert R.overruled("WFRD", "2027-02-09") is None                         # said since: news
+    assert R.overruled("KIM", "2027-02-12") is None and R.overruled("DONE", "2026-12-02") is None and R.overruled("ZZ", "2027-02-03") is None
 
 
 def test_today_and_the_past_stay_where_the_vendor_has_them(tmp_path, monkeypatch):
@@ -279,11 +319,52 @@ def test_an_earnings_record_is_given_the_picked_day_on_its_summary_and_its_own_e
     assert held == was                                                       # the held copy is not written on
     same = _record("2027-01-28")
     assert R.recorded("AAPL", same) is same
-    for day in (None, "2026-12-20", "2027-04-29"):                          # gone, waiting for its result, another quarter's
+    for day in (None, "2026-12-20"):                                         # gone, waiting for its result
         r = _record(day)
         assert R.recorded("AAPL", r) is r
     assert R.recorded("ZZZZ", held) is held and R.recorded("AAPL", None) is None
     assert R.recorded("AAPL", {"next_report_date": "2027-01-27"})["summary"] == {"next_report_date": "2027-01-28"}
+
+
+def _epac(**undated):
+    """EPAC as it was read on 2026-12-26: November's quarter, reported Jan 5, with no day on it."""
+    return {"next_report_date": "2027-03-23",
+            "summary": {"next_report_date": "2027-03-23", "next_report_label": "FY2027 Q2", "next_eps_estimate": 0.48, "next_revenue_estimate": 207e6, "eps_beats": 5},
+            "estimates": [{"label": "FY2027 Q3", "period_end": "2027-05-31", "report_date": None, "eps_estimate": 0.6, "revenue_estimate": 1.0},
+                          {"label": "FY2027 Q2", "period_end": "2027-02-28", "report_date": "2027-03-23", "eps_estimate": 0.48, "revenue_estimate": 207e6},
+                          {"label": "FY2027 Q1", "period_end": "2026-11-30", "report_date": None, "eps_estimate": 0.34, "revenue_estimate": 150e6, **undated}]}
+
+
+def test_a_record_that_skipped_the_picked_report_speaks_of_it(tmp_path):
+    _file(tmp_path, rows={"EPAC": {"date": "2027-01-05"}, "FAST": {"date": "2026-12-28"}})
+    held = _epac(); was = json.loads(json.dumps(held))
+    got = R.recorded("EPAC", held)
+    assert got["next_report_date"] == "2027-01-05" and held == was
+    assert got["summary"] == {"next_report_date": "2027-01-05", "next_report_label": "FY2027 Q1", "next_eps_estimate": 0.34,
+                              "next_revenue_estimate": 150e6, "eps_beats": 5}
+    assert [e["report_date"] for e in got["estimates"]] == [None, "2027-03-23", "2027-01-05"]
+
+
+@pytest.mark.parametrize("name, sym, undated", [
+    ("it has its result", "EPAC", {"reported": True}),
+    ("it has a day of its own", "EPAC", {"report_date": "2026-12-20"}),
+    ("its quarter is not over", "EPAC", {"period_end": "2027-01-31"}),
+    ("its quarter ended days before", "EPAC", {"period_end": "2026-12-31"}),
+    ("nothing says when it ended", "EPAC", {"period_end": None}),
+])
+def test_with_no_estimate_of_the_picked_report_the_day_stands_alone(tmp_path, name, sym, undated):
+    _file(tmp_path, rows={"EPAC": {"date": "2027-01-05"}})
+    held = _epac(**undated)
+    got = R.recorded(sym, held)
+    assert got["next_report_date"] == got["summary"]["next_report_date"] == "2027-01-05"
+    assert (got["summary"]["next_report_label"], got["summary"]["next_eps_estimate"], got["summary"]["next_revenue_estimate"]) == (None, None, None)
+    assert got["estimates"] == held["estimates"]
+
+
+def test_a_record_a_quarter_early_keeps_its_day(tmp_path):
+    _file(tmp_path, rows={"AAPL": {"date": "2027-04-29"}})
+    r = _record("2027-01-28")
+    assert R.recorded("AAPL", r) is r
 
 
 def test_every_read_of_the_earnings_record_gives_the_picked_day(tmp_path, monkeypatch):
