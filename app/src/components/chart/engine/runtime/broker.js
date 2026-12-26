@@ -1942,9 +1942,10 @@ export function makeBroker(cfg, data) {
       && ((cfg.marginLong === 0 && cfg.marginShort === 0) || cfg.marginUnread === true) && reached.every((g) => g.kind === 'activate' && open.includes(g.t)) ? [] : reached
     // (where the script runs again on fills, the close of the one trade held and an entry of ITS side called with it at the pyramiding limit: that entry is
     // not there at all, as any at that limit, and the close fills; the script then runs on that fill and calls it again: at an open it fills at that same open (`hist-check-879`, bar 26:
-    // 2,711 sold and 2,709 bought at 46.05), inside the bar at the path's next point (bar 91: bought back at the high of 64.64, sold again at the low of 59.20))
+    // 2,711 sold and 2,709 bought at 46.05), inside the bar at the path's next point (bar 91: bought back at the high of 64.64, sold again at the low of 59.20).
+    // ⛔ The entry called before the close, as there: the other way round is not witnessed)
     if (coof && !poc && (mode === 'open' || mode === 'vertex') && cls.length === 1 && markets.length === 1 && gaps.length === 0 && open.length === 1 && maxEntries === 1 && !cls[0].spec
-      && markets[0].kind === 'entry' && markets[0].type === 'market' && !markets[0].immediate && markets[0].dir === open[0].dir && markets[0].qty > 0 && (cls[0].kind === 'all' || cls[0].id === open[0].entryId)) {
+      && markets[0].kind === 'entry' && markets[0].type === 'market' && !markets[0].immediate && markets[0].dir === open[0].dir && markets[0].qty > 0 && markets[0].placed < cls[0].placed && (cls[0].kind === 'all' || cls[0].id === open[0].entryId)) {
       rule('B-PYR'); dropEntry(markets[0], 'pyramiding'); markets.length = 0
     }
     const n = markets.length + cls.length + gaps.length

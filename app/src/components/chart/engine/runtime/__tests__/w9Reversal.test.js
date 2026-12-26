@@ -80,12 +80,12 @@ describe('[B-FUNDS-REVERSE] past the equity it was sized from: rejected whole', 
 })
 
 describe('the same side while a trade is open: sized only if it fills', () => {
-  it('at the pyramiding limit the order is rejected without a size (no stop)', () => {
+  it('at the pyramiding limit nothing is bought and nothing stops the run', () => {
     const { err, rec, cols } = run(SCRIPT('', '    strategy.entry("L2", strategy.long)\n'), BARS(109))
     expect(err, err && err.message).toBeUndefined()
     expect(cols[0][8]).toBe(1000)
-    const l2 = rec.orders.find((o) => o.id === 'L2')
-    expect([l2.status, l2.why, l2.qty]).toEqual(['rejected', 'pyramiding', null])
+    expect(rec.orders.filter((o) => o.id === 'L2' && o.status !== 'rejected')).toEqual([])
+    expect(rec.trades.map((t) => [t.id, t.qty, Boolean(t.exit)])).toEqual([['L', 1000, false]])
   })
   it('with room to pyramid it is sized from the signal bar\'s equity ([B-QTY-OPEN]); here the funds cannot carry it, and it is not placed (engine 158, [B-FUNDS-CALL])', () => {
     const { err, rec } = run(SCRIPT(', pyramiding = 2', '    strategy.entry("L2", strategy.long)\n'), BARS(109))
@@ -95,20 +95,32 @@ describe('the same side while a trade is open: sized only if it fills', () => {
 })
 
 describe('[B-ENTRY-ORDER] several market entries on one opening tick, in the order they were placed', () => {
+  const TEN = ', default_qty_type = strategy.fixed, default_qty_value = 10' // (sizes the money carries side by side)
+  const L2 = '    strategy.entry("L2", strategy.long)\n'
+  const S = '    strategy.entry("S", strategy.short)\n'
+  const orders = (rec) => rec.orders.filter((o) => o.id !== 'L').map((o) => [o.id, o.status, o.why || null])
   it('`L2` placed first is rejected at the pyramiding limit, then `S` reverses the long', () => {
-    const { err, rec, cols } = run(SCRIPT('', '    strategy.entry("L2", strategy.long)\n    strategy.entry("S", strategy.short)\n'), BARS(109))
+    const { err, rec, cols } = run(SCRIPT(TEN, L2 + S), BARS(109))
     expect(err, err && err.message).toBeUndefined()
-    expect(cols[0][8]).toBe(-1009)
-    expect(rec.orders.filter((o) => o.id !== 'L').map((o) => [o.id, o.status])).toEqual([['L2', 'rejected'], ['S', 'filled']])
+    expect(cols[0].slice(7, 10)).toEqual([10, -10, -10])
+    expect(orders(rec)).toEqual([['L2', 'rejected', 'pyramiding'], ['S', 'filled', null]])
     expect(rec.rulesUsed).toEqual(expect.arrayContaining(['B-ENTRY-ORDER', 'B-PYR']))
   })
+  it('at the v6 default the money does not carry `L2` beside the long, so it is never placed, first or last (engine 158, [B-FUNDS-CALL])', () => {
+    for (const lines of [L2 + S, S + L2]) {
+      const { err, rec, cols } = run(SCRIPT('', lines), BARS(109))
+      expect(err, err && err.message).toBeUndefined()
+      expect(cols[0][8]).toBe(-1009)
+      expect(orders(rec)).toEqual([['S', 'filled', null]])
+      expect(rec.rulesUsed).toContain('B-FUNDS-CALL')
+    }
+  })
   it('`S` placed first fills with `L2` still waiting on the tick: not witnessed, stops by name (Q-S1d)', () => {
-    const { err } = run(SCRIPT('', '    strategy.entry("S", strategy.short)\n    strategy.entry("L2", strategy.long)\n'), BARS(109))
+    const { err } = run(SCRIPT(TEN, S + L2), BARS(109))
     expect(err && err.probe).toBe('Q-S1d')
   })
   it('with B-ENTRY-ORDER unpinned the tick stops by name', () => {
-    const { err } = run(SCRIPT('', '    strategy.entry("L2", strategy.long)\n    strategy.entry("S", strategy.short)\n'), BARS(109),
-      { pins: (id) => id !== 'B-ENTRY-ORDER' })
+    const { err } = run(SCRIPT(TEN, L2 + S), BARS(109), { pins: (id) => id !== 'B-ENTRY-ORDER' })
     expect(err && err.rule).toBe('B-ENTRY-ORDER')
   })
 })
