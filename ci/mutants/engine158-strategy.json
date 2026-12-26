@@ -5,8 +5,8 @@
    "id": "SO-1",
    "mutant": "a short past its stop sells again before it is bought back",
    "file": "app/src/components/chart/engine/runtime/broker.js",
-   "from": "const stopFirst = open.length > 0 && open[0].dir < 0 && gaps.every((g) => g.leg === 'sl')",
-   "to": "const stopFirst = false",
+   "from": "const stopFirst = open.length > 0 && entriesHeld() < maxEntries",
+   "to": "const stopFirst = false && entriesHeld() < maxEntries",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine158Strategy.test.js -t \"hist-check-814,\"",
    "expectRed": "hist-check-814, every plot on every bar"
   },
@@ -14,7 +14,7 @@
    "id": "SO-2",
    "mutant": "the stop that filled takes up the new short",
    "file": "app/src/components/chart/engine/runtime/broker.js",
-   "from": "        for (const g of gaps) g.x.orders.delete(markets[0])\n",
+   "from": "        if (flat) for (const x of exits) x.orders.delete(markets[0])\n",
    "to": "",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine158Strategy.test.js -t \"hist-check-814,\"",
    "expectRed": "hist-check-814, every plot on every bar"
@@ -32,8 +32,8 @@
    "id": "SO-4",
    "mutant": "a stop sells only what is left of its trade",
    "file": "app/src/components/chart/engine/runtime/broker.js",
-   "from": "      exitOpens(w, w.units - left, w.row, px, bar, true)\n",
-   "to": "",
+   "from": "      exitOpens(w, w.units - left, w.row, px, bar, true, w.units)",
+   "to": "      if (left < -9) exitOpens(w, w.units - left, w.row, px, bar, true, w.units)",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine158Strategy.test.js -t \"hist-check-821,\"",
    "expectRed": "hist-check-821, every plot on every bar"
   },
@@ -133,8 +133,8 @@
    "file": "app/src/components/chart/engine/runtime/broker.js",
    "from": "      if (coof && last && waiting()) rule('B-FILLS-LAST')\n      else if (coof && waiting()) {",
    "to": "      if (coof && waiting()) {",
-   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine158Strategy.test.js -t \"hist-check-804,\"",
-   "expectRed": "hist-check-804, every plot on every bar"
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine158Strategy.test.js -t \"hist-check-805,\"",
+   "expectRed": "hist-check-805, every plot on every bar"
   },
   {
    "id": "SR-8",
@@ -149,8 +149,8 @@
    "id": "SR-9",
    "mutant": "a position closed at the open is entered again only later in the bar",
    "file": "app/src/components/chart/engine/runtime/broker.js",
-   "from": "if (coof && !poc && opened.filled && !open.length && waiting() && !liveOrders().length) {",
-   "to": "if (coof && !poc && opened.filled && !open.length && waiting() && liveOrders().length < 0) {",
+   "from": "closesNowWait(); if (!opened.filled || waiting()) afterExtra(o) }",
+   "to": "closesNowWait(); if (!opened.filled) afterExtra(o) }",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine158Strategy.test.js -t \"hist-check-785,\"",
    "expectRed": "hist-check-785, every plot on every bar"
   },

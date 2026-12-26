@@ -59,7 +59,9 @@ function symbolOf(capture) {
   const s = capture.symbol || {}
   const pro = String(s.pro_name || s.full_name || s.name || '')
   const tv = s.exchange || (pro.includes(':') ? pro.split(':')[0] : null)
-  return { ticker: pro.includes(':') ? pro.split(':').pop() : (s.name || pro), exchange: storeExchangeOfCapture(capture, tv) || tv }
+  return { ticker: pro.includes(':') ? pro.split(':').pop() : (s.name || pro), exchange: storeExchangeOfCapture(capture, tv) || tv,
+    // (engine 158: and its class as our store names it, which `syminfo.type` settles from)
+    ...(s.type === 'stock' ? { securityType: 'Stock' } : s.type === 'fund' ? { securityType: 'ETF' } : {}) }
 }
 
 /** The capture's bars, oldest first, in the broker's shape (bar times in epoch seconds). */
@@ -117,6 +119,8 @@ function buildAsTheDoorDoes(capture, bars, member = null) {
   // (engine 158: and built as the chart pane a member's run is, `runtimeColumns.js::COMPILE_ON_A_PANE`: without it `timeframe.change` and the session clocks
   // refused here and nowhere else)
   opts.pane = true
+  // (and with the colours of its plots, `runtimeIrOptions`: without them `plotcandle` refused here and nowhere else)
+  opts.plotColours = true
   // the capture says whether its newest bar had finished; the build is told through the one producer
   // (`pineRuntimeFrontendGate`: no file reaches the runtime lane without it), unknown stays unknown
   const drawing = buildRuntimeIr(capture.source.text, { ...opts, objectsInRun: true })

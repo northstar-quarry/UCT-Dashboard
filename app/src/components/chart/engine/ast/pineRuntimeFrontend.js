@@ -19341,6 +19341,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** A call that tells the user something and returns nothing: a log, or `alert` (`tell(c, m) =>` / `if c` / `alert(m)`; the
    *  reference gives `alert` no value). It ends a body as any call without a value does. */
   const tellsOnly = (name) => LOG_FNS.has(name) || (name === 'alert' && !atObjectDoor && !definedNames.has('alert'))
+    // ⭐⭐ ENGINE 158 — an order (`leave() =>` / `if long` / `strategy.close("L")`) hands nothing back either
+    || (brokerMode && !atObjectDoor && STRATEGY_ORDER_CALLS.has(name))
   /** Is this one-line function body a single call that returns nothing: a list or map write, a log, a drawing's `delete` /
    *  `set_…`, in either spelling? (`label.new(…)` has a value: `isVoidObjectMethodStmt` asks the call's own table.) */
   /** ENGINE 154 — `add(l, x) => l.push(x)`: the list named by a parameter with no type written. Adding to one has no value. */

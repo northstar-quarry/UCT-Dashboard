@@ -40,10 +40,10 @@
   },
   {
    "id": "BVH-5",
-   "mutant": "`process_orders_on_close` is no longer one of the settings that let a fill follow the run",
+   "mutant": "`calc_on_order_fills` is no longer one of the settings that let a fill follow the run",
    "file": "app/src/components/chart/engine/ast/strategyBroker.js",
-   "from": "if (decl && decl.processOrdersOnClose === true) return 'sets `process_orders_on_close`'",
-   "to": "if (decl && decl.processOrdersOnClose === 'never') return 'sets `process_orders_on_close`'",
+   "from": "if (decl && decl.calcOnOrderFills === true) return 'sets `calc_on_order_fills`'",
+   "to": "if (decl && decl.calcOnOrderFills === 'never') return 'sets `calc_on_order_fills`'",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/brokerValueHistory.test.js",
    "expectRed": "a strategy whose fills can land after the script ran on a bar refuses in words"
   },

@@ -278,9 +278,9 @@ export function readRiskCall(fn, call, version, cfg, settle = (n) => nameOf(n), 
     }
     got.set(key, a.value)
   })
-  // `alert_message` labels an alert and changes no broker value; a literal only (an expression could carry an effect)
-  if (got.has('alert_message') && got.get('alert_message').type !== 'string') {
-    throw new StrategyOptionError(`\`${fn}\`'s \`alert_message\` is not a text literal`, got.get('alert_message').tok)
+  // `alert_message` labels an alert and changes no broker value; a literal, or a name that holds one (an expression could carry an effect)
+  if (got.has('alert_message') && !['string', 'name'].includes(got.get('alert_message').type)) {
+    throw new StrategyOptionError(`\`${fn}\`'s \`alert_message\` is not a text literal or a name`, got.get('alert_message').tok)
   }
   const need = (ok, why, node) => { if (!ok) throw new StrategyOptionError(`\`${fn}\` ${why}`, (node && node.tok) || tok) }
   const risk = cfg.risk || (cfg.risk = {})
@@ -298,7 +298,8 @@ export function readRiskCall(fn, call, version, cfg, settle = (n) => nameOf(n), 
     const v = got.get('value')
     const t = got.get('type')
     const n = number(v)
-    const type = nameOf(t) === 'strategy.percent_of_equity' ? 'percent_of_equity' : (nameOf(t) === 'strategy.cash' ? 'cash' : null)
+    const named = nameOf(t) || (t ? settle(t) : null) // (or a choice the settings settle, as `allow_entry_in`'s)
+    const type = named === 'strategy.percent_of_equity' ? 'percent_of_equity' : (named === 'strategy.cash' ? 'cash' : null)
     need(!!t && type !== null, '`type` is not strategy.percent_of_equity / strategy.cash (it is a required parameter)', t)
     // R6 `value`: "For % of equity the range of allowed values is from 0 to 100."
     need(Number.isFinite(n) && n > 0 && (type === 'cash' || n <= 100), type === 'cash' ? '`value` is not a positive number the settings give'
