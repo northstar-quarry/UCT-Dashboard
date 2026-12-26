@@ -28,7 +28,7 @@
 import { pinned } from './brokerPins.js'
 import { createExtremes } from './brokerExtremes.js'
 import { ruleCapture, UNPINNED_GUARD, COMMISSION_NET_VALUES, commissionRulesOf, RISK_RULES, BROKER_UNSETTLED_GUARD } from './brokerRules.js'
-import { exitIdOf, witnessedExitIdOf } from './strategyRecord.js'
+import { exitIdOf, RISK_CLOSE_LABELS, witnessedExitIdOf } from './strategyRecord.js'
 
 // declared in brokerRules.js (one authority); re-exported here under its old name for every importer
 export { BROKER_UNSETTLED_GUARD }
@@ -803,8 +803,9 @@ export function makeBroker(cfg, data) {
   const marginCallUnwitnessed = (dir = -1) => {
     if (!(open.length && open[0].dir === dir)) return 'a long position'
     if (open.length > 1 && !callsMany) return 'more than one open trade'
-    if (dir > 0 ? cfg.marginLong !== 100 : cfg.marginShort !== 100) {
-      return dir > 0 ? `a margin_long of ${cfg.marginLong}` : `a margin_short of ${cfg.marginShort} (witnessed at 100 only)`
+    // (engine 158: any percent above 0, the manual's own ratio: `hist-check-764` at 50, s1q-q-s1i-short-m50, s1q-q-s1i-long-call-m25)
+    if (!((dir > 0 ? cfg.marginLong : cfg.marginShort) > 0)) {
+      return dir > 0 ? `a margin_long of ${cfg.marginLong}` : `a margin_short of ${cfg.marginShort} `
     }
     if (poc || coof) return poc ? 'process_orders_on_close' : 'calc_on_order_fills'
     if (riskOn) return 'a strategy.risk.* command'
@@ -888,7 +889,8 @@ export function makeBroker(cfg, data) {
     // NYSE:RDDT 1D, 56 of its 56 such calls, from 0.001 to 0.95 of a unit; its 17 larger ones are the manual's size)
     if (units === 0) { rule('B-MARGIN-CALL-ONE'); units = 1 }
     if (units > held) { rule('B-MARGIN-CALL-ALL'); units = held }
-    marginCallFill(open[0], units, fill, bar)
+    // (a margin call is a market order: the declared slippage is taken from it as from any other, `hist-check-770`, bar 263)
+    marginCallFill(open[0], units, slipTicks ? slipped(fill, -open[0].dir) : fill, bar)
   }
   const marginCallFill = (t, units, fill, bar) => {
     unmeasured = unmeasured || 'a margin call'
@@ -1121,7 +1123,7 @@ export function makeBroker(cfg, data) {
         }
       }
       // ⭐⭐ ENGINE 158: and a stop or a limit entry whose OWN size (not what it carries, `hist-check-736`, bar 633) no longer fits at the price it fills at is dropped whole, the position stays (`hist-check-749`, bar 645)
-      if (o.against !== undefined && cfg.marginUnread !== true) {
+      if ((o.against !== undefined || (o.kind === 'entry' && o.qty > 0)) && cfg.marginUnread !== true) {
         needSymbol()
         const ratio = (o.dir > 0 ? cfg.marginLong : cfg.marginShort) / 100
         const mark = bar > 0 && finite(C[bar - 1]) ? C[bar - 1] : price0
@@ -1140,6 +1142,14 @@ export function makeBroker(cfg, data) {
       orderUnits = sum(open, (t) => t.qty) + o.qty
       closingWith(o.row, () => { for (const t of open.slice()) closeTrade(t, price, bar, exact) })
       reversed = true
+      // (a market entry whose own size was past the funds when it was called closes the position and opens nothing: `hist-check-764`, bar 256)
+      if (o.qty === 0) {
+        rule('B-FUNDS-CALL')
+        logFill(o.row, bar, price, orderUnits)
+        afterPositionChange()
+        ocaAfterFill(o, orderUnits)
+        return null
+      }
     } else if (open.length >= maxEntries && o.against === undefined) {
       // [B-PYR] at the pyramiding limit a market entry does not execute
       rule('B-PYR')
@@ -1149,6 +1159,7 @@ export function makeBroker(cfg, data) {
       endRow(o.row, 'rejected', 'pyramiding')
       return null
     }
+    if (o.qty === 0) { rule('B-FUNDS-CALL'); endRow(o.row, 'rejected', 'funds'); return null }
     if (!reversed) price = entryFillPx(o, price0)
     // ⭐⭐ Q-S1i [B-FUNDS] (2026-11-16) — an entry the strategy's funds cannot carry is REJECTED: no trade, no smaller
     // size, no margin call, and it is not kept waiting. Witnessed by w9-q-s1a-size-v6 (NYSE:RDDT 1D, report ok, the
@@ -1787,7 +1798,15 @@ export function makeBroker(cfg, data) {
         if (g.o.dir > 0 && g.o.type === 'stop') {
           for (const c of closed.slice(before)) {
             if (c.dir > 0 || c.bar !== bar || c.price !== c.exitPrice) continue
+            const sold = log[c.oid - 1]
+            const bought = log[c.xid - 1]
             Object.assign(c, { dir: 1, entryId: g.o.id, oid: c.xid, xid: c.oid })
+            // …and each order's log row says what the list then shows it filled: the buy opened these units too, the sell closed them
+            if (bought) bought.fillQty += c.qty
+            if (sold) {
+              sold.fillQty = [...open, ...closed].some((t) => t.oid === sold.n) ? sold.fillQty - c.qty
+                : sum(closed.filter((t) => t.xid === sold.n), (t) => t.qty)
+            }
           }
         }
       }
@@ -2233,6 +2252,11 @@ export function makeBroker(cfg, data) {
     // [B-QTY] na -> the declaration's default order size (W9-T4: fixed, cash or percent of equity)
     const sized = {}
     if (!finite(qty)) qty = defaultSize(type === 'stoplimit' ? 'stop-limit' : type, id, bar, dir, kind, sized, level)
+    if (sized.none) {
+      const waits = entries.find((e) => e.id === id && e.kind === kind)
+      if (waits) dropEntry(waits, 'funds')
+      return
+    }
     if (!sized.lazy && !(qty > 0)) throw new BrokerRefusal(`${fn} with a quantity of ${qty}`, 'Q-S1a')
     // ⭐⭐⭐ ENGINE 158 [B-FUNDS-CALL] A WAITING ENTRY'S COST IS CHECKED WHEN IT IS CALLED, AT THAT BAR'S CLOSE: size x close past the equity, and it is never
     // placed. So a strategy of 100% of equity with a buy stop above and a sell stop below the bar never sells short (`hist-check-724`, `-731`: 100 shorts
@@ -2244,14 +2268,21 @@ export function makeBroker(cfg, data) {
     // one side both fill and are margin-called at once (`-744`)
     const facingNew = kind === 'entry' && !sized.lazy ? sum(entries.filter((e) => e.type === 'market' && e.kind === 'entry' && e.dir !== dir && e.id !== id && !open.length), (e) => e.qty) : 0
     const beside = kind === 'entry' && open.length && open[0].dir === dir ? sum(open, (t) => t.qty) : 0
-    if (kind === 'entry' && !sized.lazy && cfg.marginUnread !== true && (ahead || facingNew > 0 || beside > 0)) {
+    // (a MARKET entry called flat too: `hist-check-765`, 100,000 of cash on an equity of 82,427 at a close of 129.60, never placed though the next bar
+    // opened at 100.25, where it would have fitted; the margin counted, `-764` at 50%. Against a position it stays, to close it and open nothing: `-764`, bar 256)
+    const flatMarket = type === 'market' && !open.length
+    if (kind === 'entry' && !sized.lazy && cfg.marginUnread !== true && (ahead || flatMarket || (type === 'market' && open[0].dir !== dir) || facingNew > 0 || beside > 0)) {
       const ratio = (dir > 0 ? cfg.marginLong : cfg.marginShort) / 100
       if (ratio > 0 && (qty + facingNew + beside) * cl * ratio * pointvalue > equityAt(bar, fn) + 1e-6) {
         needSymbol()
         rule('B-FUNDS-CALL'); rule('B-MARGIN')
         if (defaulted.margin) rule('B-DEFAULTS')
         funded = false
-        if (!(ahead && ahead.units * dir < 0 && !facingNew)) {
+        if (flatMarket) {
+          const row = logRow({ kind, id, ...entryRowOf({ dir, qty, type, level, limit: NaN, oca: null }, limV, stpV, cmt) })
+          endRow(row, 'rejected', 'funds')
+        }
+        if (!(((ahead && ahead.units * dir < 0) || (type === 'market' && open.length > 0 && open[0].dir !== dir)) && !facingNew)) {
           const waits = entries.find((e) => e.id === id && e.kind === kind)
           if (waits) {
             entries = entries.filter((e) => e !== waits)
@@ -2650,12 +2681,12 @@ export function makeBroker(cfg, data) {
   /** the order a limit sends: `units` of a position that stood `dir`, sold (or bought back) at `px`. What is left of them opens the other way (`-700`) */
   const riskClose = (id, units, dir, px, bar) => {
     const row = logRow({ kind: 'risk', id: null, side: dir > 0 ? 'sell' : 'buy', qty: units, qtyPercent: null, type: 'market', limit: null, stop: null,
-      from: null, oca: null, comment: null, commentRecorded: false })
+      from: null, oca: null, comment: RISK_CLOSE_LABELS[id], commentRecorded: true })
     const keep = fillRule
     fillRule = id
     orderFees = 0; orderUnits = NaN
     unmeasured = unmeasured || 'an order of `strategy.risk.*`'
-    fillOrder({ id: '', kind: 'order', dir: -dir, qty: units, type: 'market', placedBar: bar, row }, px, bar, true)
+    fillOrder({ id: RISK_CLOSE_LABELS[id], kind: 'order', dir: -dir, qty: units, type: 'market', placedBar: bar, row }, px, bar, true)
     fillRule = keep
   }
   let lossDaysRun = 0
@@ -2907,9 +2938,7 @@ export function makeBroker(cfg, data) {
     let money
     if (qtyType === 'cash') money = v
     else {
-      if (v > 100) {
-        throw new BrokerRefusal(`a percent-of-equity default size of ${v} (more than 100) is not served`, 'Q-S1a')
-      }
+      // (ENGINE 158: more than 100 too, where the margin lets it be carried: `hist-check-766`, 250 at a margin of 25; `s1q-q-s1i-short-m50`, `-long-call-m25`)
       if (open.length) {
         const unstated = `the entry \`${id}\` takes a percent-of-equity default size while trades are open, `
           + 'and whether "available equity" excludes what they hold is not stated'
@@ -2949,7 +2978,7 @@ export function makeBroker(cfg, data) {
           // (s1q-q-s1a-pyr-pct-comm: the second entry; s1q-q-s1a-reverse-pct50: each reversal)
           rule('B-QTY-OPEN')
           money = sizingEquity(bar) * v / 100
-        } else if (!sameSide && open.every((t) => t.dir !== dir) && kind === 'entry' && type === 'market' && v < 100 && allow === null) {
+        } else if (!sameSide && open.every((t) => t.dir !== dir) && kind === 'entry' && type === 'market' && v !== 100 && allow === null) {
           rule('B-QTY-OPEN')
           money = sizingEquity(bar) * v / 100
         } else if (kind === 'entry' && atLevel && allow === null) {
@@ -2971,6 +3000,8 @@ export function makeBroker(cfg, data) {
     if (pctFee) rule('B-QTY-COMM')
     const ledger = qtyType === 'percent_of_equity' && v < 100 && !costOn && pointvalue === 1
     const units = Math.floor((money - perOrder) / (px * (pctFee || pctBoth ? 1 + comm.value / 100 : 1) * pointvalue + perContract) + (ledger ? 0 : 1e-9))
+    // (ENGINE 158: a percent of equity that buys less than one share, called flat: no order is placed, `hist-check-766` from bar 603 on)
+    if (units === 0 && money > 0 && out && qtyType === 'percent_of_equity' && kind === 'entry' && type === 'market' && !open.length) { out.none = true; return 0 }
     if (!(units >= 1)) {
       throw new BrokerRefusal(`the entry \`${id}\` takes a ${unit} default size of less than one whole unit `
         + `(${money} at a close of ${px})`, 'Q-S1a')
@@ -3008,7 +3039,7 @@ export function makeBroker(cfg, data) {
    *  ("an entry or exit ID"); every other closing order's id TradingView generates (`exitIdOf`). */
   const idOfRow = (r, fn, asExit) => {
     if (!r) throw new BrokerRefusal(`\`${fn}\` reads a trade with no order in this broker's log`)
-    const id = asExit ? exitIdOf(r) : r.id
+    const id = asExit ? exitIdOf(r) : r.kind === 'risk' ? r.comment : r.id
     if (typeof id === 'string') return id
     // ⭐⭐ value read-backs — an exit id no text states, WITNESSED by the std set's labels on the committed
     // captures (`strategyRecord.js::witnessedExitIdOf`): served behind the rule of its own witness, asked here
