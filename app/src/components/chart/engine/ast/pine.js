@@ -25796,6 +25796,25 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     return null
   }
 
+  /** ⭐ ENGINE 157 — WHAT IS MISSING IN A NAME DECLARED `na`: a `string`'s text prints as nothing, a number as "NaN" (`hist-check-48`: `str.tostring(e)` is ""
+   *  and `str.format("<{0}>", e)` is "<>"; `hist-check-39`, a `float`: "NaN|true|it"). ⚰️ This lane printed each the other way round. → 'text', 'number' or null */
+  const missingAs = (node, scope) => {
+    let at = node
+    let from = scope
+    let word = null
+    for (let hop = 0; hop < 8 && at && at.type === 'name'; hop += 1) {
+      const bound = from && typeof from.get === 'function' ? from.get(at.name) : null
+      if (!bound) return at.name === 'na' ? word : null
+      const words = (bound.kind === 'expr' && bound.at && DECL_WORDS_SINK && DECL_WORDS_SINK.get(bound.at.index)) || []
+      if (word === null) word = words.includes('string') ? 'text' : words.includes('float') || words.includes('int') ? 'number' : null
+      const opened = openName(at, from, 0)
+      if (!opened) return null
+      at = opened.node
+      from = opened.env
+    }
+    return null
+  }
+
   /**
    * ⭐⭐ A TEXT EXPRESSION — the half of the reachable corpus a numeric model
    * could not reach. See `objectProgram.js`'s own note: 19 of the 27 reachable
@@ -26397,6 +26416,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       textRefuse('pine:text-value', `this text nests deeper than the reader follows (${entry})`)
       return null
     }
+    if (messageNumber && missingAs(node, scope) === 'number') return numNode(canonicalOf({ type: 'name', name: 'na', tok: node.tok }), undefined, true)
     if (node.type === 'string') return { t: 'lit', s: String(node.value) }
     if (node.type === 'number' && node.tok && node.tok.kind === 'ident') return { t: 'lit', s: Number(node.value) ? 'true' : 'false' }
     if (node.type === 'number') return numNode({ type: 'num', value: Number(node.value) }, undefined, true)
@@ -26406,6 +26426,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       const arg0 = node.args && node.args[0] && node.args[0].value
       if (arg0 && arg0.type === 'name' && own(BUILTIN_SYMBOL_SCOPED, arg0.name)
         && !(node.args[1])) return { t: 'sym', name: arg0.name }
+      if (!enumLeaves && node.args.length === 1 && missingAs(arg0, scope) === 'text') return { t: 'lit', s: '' }
       // ⭐ CENSUS-CAUSES (pine:text-value) — AND OF A STRING LITERAL, THAT LITERAL.
       // `tostring("RSI over EMA")` (v4) / `str.tostring("…")` with no format is the
       // text itself; it went to `canonicalOf`, the numeric reader, which refuses
