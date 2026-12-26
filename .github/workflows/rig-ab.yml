@@ -17,6 +17,8 @@
 #   gh workflow run rig-ab.yml -R northstar-quarry/UCT-Dashboard -f tag=T -f base_sha=<40 hex> -f cand_sha=<40 hex> -f branch=<branch holding cand>
 #   A/A (the noise floor; run it after any change of runner, Chrome or rig): leave cand_sha empty. Both sides are then
 #   the base commit, and the verdict job prints the noise per metric and how many pairs the goal needs.
+#   SMOKE (round 7: does the rig boot and drive?): -f smoke=true -f pairs=1 (or 2), any mix, from 3 minutes. Never graded, no
+#   noise (plan_ab.py THE SMOKE; verdict.py refuses a smoke's pairs wherever they are read); read rig-ab-pair-<n>'s rows and meta.
 #
 # ⛔ COST: STANDARD runners only, named exactly (`ubuntu-24.04`, free for this public repository): never the paid larger
 # runner, never `vars.FAST_RUNNER`, never self-hosted. workflow_dispatch only for anything that measures; a pull request
@@ -97,6 +99,11 @@ on:
         type: choice
         options: [core, all]
         default: core
+      smoke:
+        description: "a SMOKE: 1-2 pairs (any mix, from 3 minutes) that only show the rig boots and drives. NEVER graded, no noise: the verdict job stamps SMOKE and runs no verdict; the pairs' rows and rig-meta are uploaded as always"
+        required: false
+        type: boolean
+        default: false
   pull_request:
     paths:
       - 'scripts/proofs/switch-rig/**'
@@ -171,6 +178,7 @@ jobs:
       seed: ${{ steps.plan.outputs.seed }}
       device: ${{ steps.plan.outputs.device }}
       mix: ${{ steps.plan.outputs.mix }}
+      smoke: ${{ steps.plan.outputs.smoke }}
       tag: ${{ steps.plan.outputs.tag }}
       timeout: ${{ steps.plan.outputs.timeout }}
     steps:
@@ -353,10 +361,13 @@ jobs:
           DEVICE: ${{ needs.plan.outputs.device }}
           MIX: ${{ needs.plan.outputs.mix }}
           AA: ${{ needs.plan.outputs.aa }}
+          SMOKE: ${{ needs.plan.outputs.smoke }}
         run: |
           set +e -uo pipefail
           extra=(--mix "$MIX")
           [ "$AA" = "true" ] && extra+=(--aa)
+          # (a smoke's every pair.json says so: verdict.py refuses to grade it or keep its noise wherever it is read)
+          [ "$SMOKE" = "true" ] && extra+=(--smoke)
           python3 scripts/proofs/switch-rig/pair.py --pair "$PAIR" --base-dist "$RUNNER_TEMP/dist-base" --cand-dist "$RUNNER_TEMP/dist-cand" \
             --raw "$RUNNER_TEMP/rig-raw" --out "$RUNNER_TEMP/rig-export" --minutes "$MINUTES" --seed "$SEED" --device "$DEVICE" \
             --chrome-version "$CHROME_VERSION" --run-id "$GITHUB_RUN_ID" "${extra[@]}"
@@ -406,6 +417,7 @@ jobs:
       - name: The verdict
         env:
           AA: ${{ needs.plan.outputs.aa }}
+          SMOKE: ${{ needs.plan.outputs.smoke }}
           DEVICE: ${{ needs.plan.outputs.device }}
           TAG: ${{ needs.plan.outputs.tag }}
           SHA_BASE: ${{ needs.plan.outputs.base_sha }}
@@ -415,8 +427,13 @@ jobs:
           set +e -uo pipefail
           out="$RUNNER_TEMP/verdict"; mkdir -p "$out"
           mode=(); [ "$AA" = "true" ] && mode=(--aa)
-          python3 scripts/proofs/switch-rig/verdict.py "$RUNNER_TEMP/pooled" --device "$DEVICE" "${mode[@]}" --md "$out/table.md" --json "$out/verdict.json" > /dev/null
-          rc=$?
+          if [ "$SMOKE" = "true" ]; then
+            # THE SMOKE: no verdict, no noise. plan_ab.py --stamp writes SMOKE (it reads no verdict.json under a smoke)
+            rc=0
+          else
+            python3 scripts/proofs/switch-rig/verdict.py "$RUNNER_TEMP/pooled" --device "$DEVICE" "${mode[@]}" --md "$out/table.md" --json "$out/verdict.json" > /dev/null
+            rc=$?
+          fi
           python3 scripts/proofs/switch-rig/plan_ab.py --stamp "$out" --exit "$rc"
           cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
           cat "$out/summary.md"

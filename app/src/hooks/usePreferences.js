@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'r
 import { resolveThemePrefs, useDeviceIsLight, SYSTEM_THEME } from '../lib/theme/systemTheme'
 import { mergeSettingsOverride } from '../components/chart/instanceShape'
 import { noteWorkspaceDocResponse, noteWorkspaceDocVersion } from '../lib/workspaceDoc'
-import { emitWorkspaceConflict, emitWorkspaceAdopt, setBoardCommittedHandler, emitPreferenceSaveFailed } from '../lib/workspaceConflict'
+import { emitWorkspaceConflict, emitWorkspaceAdopt, setBoardCommittedHandler, setBoardSeedHandlers, emitPreferenceSaveFailed } from '../lib/workspaceConflict'
 import { boardReplacedElsewhere } from '../lib/boardRebase'
 import { onPrefsUserChange, prefsUser, beginPrefsOp } from '../lib/prefsSession'
 import { takeBootPreferences } from '../lib/bootFetch'
@@ -362,7 +362,8 @@ const _writeChains = new Map()
 // read; a later SWR refetch refreshes the cache, not the board on screen. Advancing the
 // revision then would let the board, built from the OLD values, be saved over newer ones. Only
 // `refreshPreferences()` — an explicit "take the server's state", after which its callers
-// re-seed the board — adopts the newer revision.
+// re-seed the board — adopts the newer revision. ⛔ Not every caller re-seeds (review-6522 R3-3, "Q5"): for the
+// board's one-shot keys only the keys the board then re-seeds from the answer move (`_seedHolders` below).
 let _revBaseline = null            // the document version this tab loaded at; null = store dark
 const _keyRev = new Map()          // key -> version of this tab's last confirmed write of it
 const _conflicted = new Set()      // keys refused as stale: no further writes until a reload
@@ -382,6 +383,54 @@ const _conflicted = new Set()      // keys refused as stale: no further writes u
 const _baseVals = new Map()        // key -> serialized value this window's state was built from (its read, then its writes)
 let _baseTaken = false             // the first read's values are recorded once (a background re-read does not move them)
 const _serverVals = new Map()      // key -> serialized value the server holds after this window's last MERGED save
+// ─── ⛔⛔ (review-6522 R3-3, "Q5") A REFRESH THAT DOES NOT REDRAW THE BOARD DOES NOT MOVE THE BOARD'S BASE ───────────────
+// A key's base (`_baseVals`, with its `_serverVals` copy and its revision) is ONE thing: the value, and the version,
+// that what this window SHOWS for the key was built from. For a key the screen reads from the cache, that is every
+// read that lands. The Charts board is different: it seeds its layout, its origin pointer and its linked symbols ONCE
+// (`noteBoardSeeded`) and holds its own copy. So a refresh NEVER moves a held key's base by itself: it keeps the key's
+// base, server copy and revision exactly as they were and remembers its answer (`_deferredBase`). The base moves to
+// that answer only for the keys the board then RE-SEEDS from it — re-seeding is seeding: the board says
+// `noteBoardSeeded` with the values it drew, and a value equal to the remembered answer takes it, with its revision.
+// (review-6531 F1) so the keys are named by what the board actually redrew, not by the caller's intent: the refused
+// apply redraws the layout and its pointer but not the linked symbols, so the symbols keep their base; a restore or an
+// adopt whose answer has no readable board or groups moves nothing it did not draw. Any refresh nobody re-seeds from —
+// UCT Agent's digest, the journal layout editor and adopt sheet, the re-read after this window's own apply — moves
+// none of them. The board's next save then names the OLD revision, a change made elsewhere meanwhile answers 409, and
+// the one reconciler there is (`rebaseRefused`: the three-way merge, or the adopt of a replaced board) keeps it.
+// Before this, such a refresh moved the base under a board that never redrew, and the next ordinary save (or a
+// resend's rebase) read the other window's widgets as deleted here and dropped them.
+const _seedHolders = new Map()     // holder (one mounted board) -> Set of keys it seeded once and holds its own copy of
+// key -> { ser, rev }: the answer of a refresh that left a held key's base behind. It becomes the base only when a board
+// seeds from exactly that value (`noteBoardSeeded`: a re-seed from the answer, or a remount); anything else that moves
+// the base forgets it.
+const _deferredBase = new Map()
+// ⛔⛔ (review-6531 R2-1) A HOLD WITHOUT A BOARD MUST NEVER FREEZE A BASE. With no board on screen nothing re-seeds, so a
+// held layout's base and revision would stay frozen, and once the board was replaced elsewhere every cache-driven
+// layout write (a popup's settings) went to Version History, silently, until a reload. So a hold ends whenever its board
+// does: `releaseBoardSeeds` (the board's unmount, and the route keep's `dispose` for a board dropped while hidden),
+// `resetPreferencesState` (sign-out, member change), and — belt and braces — a holder whose `isAlive()` says its board
+// is gone is dropped the next time a hold is consulted. A key no board holds any more is the cache's again: the answer a
+// refresh deferred for it becomes its base then (`settleUnheld`), unless a write of the key is still on its way (that
+// write names the old revision; its 409 merges, and its success moves the base).
+const holderAlive = (h) => { try { return typeof h.isAlive !== 'function' || h.isAlive() !== false } catch { return true } }
+function pruneDeadHolders() {
+  for (const [h, keys] of [..._seedHolders]) if (!holderAlive(h)) { _seedHolders.delete(h); settleUnheld(keys) }
+}
+const seedHeld = (key) => { for (const keys of _seedHolders.values()) if (keys.has(key)) return true; return false }
+const _openWrites = new Map()      // key -> writes of it queued or in flight (queueWrite)
+/** Keys that no board holds any more: the answer a refresh deferred for each becomes its base (see above). */
+function settleUnheld(keys) {
+  for (const k of keys || []) {
+    if (seedHeld(k)) continue
+    const d = _deferredBase.get(k)
+    if (!d) continue
+    _deferredBase.delete(k)
+    if ((_openWrites.get(k) || 0) > 0 || _failedWrites.has(k)) continue
+    _baseVals.set(k, d.ser)
+    _serverVals.delete(k)
+    if (Number.isInteger(d.rev)) _keyRev.set(k, d.rev); else _keyRev.delete(k)
+  }
+}
 const REBASE_TRIES = 3
 // ─── (review-6504 #10) A BOARD REPLACED IN ANOTHER WINDOW IS ADOPTED, NOT MERGED INTO ──────────────────────────────────
 // The merge above is right for an EDIT of the board this window started from. When the other window REPLACED the board
@@ -416,9 +465,19 @@ let _keepNextAt = 0
 let SUPERSEDE_SPACING_MS = 10000
 let KEEP_RETRY_WINDOW_MS = 5 * 60 * 1000
 const serOf = (v) => (v === undefined ? undefined : typeof v === 'string' ? v : JSON.stringify(v))
-function takeBaseValues(data) {
-  _baseVals.clear(); _serverVals.clear()
+/** Take `data` as this window's base. `keep` (key -> revision): held board keys this refresh does not re-seed. Their
+ *  base, server copy and revision stay as they were; the answer is remembered in `_deferredBase` (`_seedHolders`). */
+function takeBaseValues(data, keep = null) {
+  const kept = []
+  if (keep) for (const [k, rev] of keep) kept.push([k, _baseVals.get(k), _serverVals.get(k), rev])
+  _baseVals.clear(); _serverVals.clear(); _deferredBase.clear()
   if (data && typeof data === 'object') for (const [k, v] of Object.entries(data)) _baseVals.set(k, serOf(v))
+  for (const [k, base, server, rev] of kept) {
+    _deferredBase.set(k, { ser: _baseVals.get(k), rev: _revBaseline })
+    _baseVals.set(k, base)
+    if (server !== undefined) _serverVals.set(k, server)
+    _keyRev.set(k, rev)
+  }
   _baseTaken = true
 }
 /** The value to send for `ours`, given what this window started from and what the server holds: JSON-shaped objects
@@ -696,7 +755,8 @@ export function whenWritesSettle(keys) {
 /** Clear every piece of module state this hook keeps (not the SWR cache: see setPreferencesUser). */
 export function resetPreferencesState() {
   _revBaseline = null; _keyRev.clear(); _conflicted.clear(); _writeChains.clear(); _lastReadOk = null
-  _baseVals.clear(); _serverVals.clear(); _baseTaken = false; _adopting.clear(); _adoptHeld.clear()
+  _baseVals.clear(); _serverVals.clear(); _deferredBase.clear(); _baseTaken = false; _adopting.clear(); _adoptHeld.clear()
+  _seedHolders.clear(); _openWrites.clear()   // (review-6531 R2-1) the next member inherits no board's hold
   if (_adoptTimer) clearTimeout(_adoptTimer)
   _adoptTimer = null; _adoptAttempts = 0; _adoptOp = null
   if (_keepTimer) clearTimeout(_keepTimer)
@@ -790,7 +850,7 @@ async function rebaseRefused(key, serialized, op) {
       }
       if (op.stale()) return { ok: true, stale: true }
       if (j && Number.isInteger(j.version)) { _keyRev.set(key, j.version); noteWorkspaceDocVersion(j.version) }
-      _baseVals.set(key, serialized)
+      _baseVals.set(key, serialized); _deferredBase.delete(key)
       if (sendSer !== serialized) _serverVals.set(key, sendSer); else _serverVals.delete(key)
       return { ok: true, merged: sendSer !== serialized }
     }
@@ -805,7 +865,7 @@ async function rebaseRefused(key, serialized, op) {
 function adoptReplacedBoard(key, serialized, v, op) {
   _adopting.add(key)
   _localWrites.delete(key)          // this window's value is not the server's: no read may hold it over the answer
-  _serverVals.delete(key)
+  _serverVals.delete(key); _deferredBase.delete(key)
   _failedWrites.delete(key)
   scheduleResend()
   dropPendingFor(key)
@@ -923,7 +983,7 @@ export function noteBoardCommitted(patch, version) {
   const v = Number.isInteger(version) ? version : null
   for (const [k, val] of Object.entries(patch)) {
     const ser = serOf(val)
-    _baseVals.set(k, ser)
+    _baseVals.set(k, ser); _deferredBase.delete(k)
     _lastQueued.set(k, ser)   // (review-6522 #1) the apply IS this window's newest intent: an older failed value never goes over it
     _serverVals.delete(k)
     if (v !== null) _keyRev.set(k, v)
@@ -932,10 +992,38 @@ export function noteBoardCommitted(patch, version) {
 }
 setBoardCommittedHandler(noteBoardCommitted)
 
+/** (review-6522 R3-3) The Charts board seeded `values` (key -> the preference value it built its screen from) and
+ *  holds its own copy of them from now on (`_seedHolders`): a refresh leaves their base alone. `holder` is one mounted
+ *  board (any object; `releaseBoardSeeds` when it is gone). A board that seeds from exactly the answer a refresh
+ *  deferred (it re-seeded from that answer, or a remount after it) takes that answer, and its revision, as the base. */
+export function noteBoardSeeded(holder, values) {
+  if (!holder || !values || typeof values !== 'object') return
+  let keys = _seedHolders.get(holder)
+  if (!keys) { keys = new Set(); _seedHolders.set(holder, keys) }
+  for (const [k, raw] of Object.entries(values)) {
+    keys.add(k)
+    const d = _deferredBase.get(k)
+    if (!d || d.ser !== serOf(raw)) continue
+    _deferredBase.delete(k)
+    _baseVals.set(k, d.ser)
+    _serverVals.delete(k)
+    if (Number.isInteger(d.rev)) _keyRev.set(k, d.rev); else _keyRev.delete(k)
+  }
+}
+/** The board that seeded as `holder` is gone: nothing on screen holds its copy any more. */
+export function releaseBoardSeeds(holder) {
+  const keys = _seedHolders.get(holder)
+  if (!keys) return
+  _seedHolders.delete(holder)
+  settleUnheld(keys)
+}
+setBoardSeedHandlers({ seeded: noteBoardSeeded, released: releaseBoardSeeds })
+
 /** The POST body for `serialized` of `key`, as THIS window would send it now: its base revision, and — once this
  *  window's copy and the server's differ (an earlier merged save) — re-applied onto the server's copy. One authority
  *  for `postPref` and the pagehide send. */
 function prefPostBody(key, serialized, rec = null) {
+  pruneDeadHolders()
   const base = _keyRev.has(key) ? _keyRev.get(key) : _revBaseline
   const known = _serverVals.get(key)
   // a failed value resent after a re-read cleared `_serverVals` (its base unchanged: failureSuperseded) is the merged
@@ -995,7 +1083,7 @@ async function postPref(key, serialized, op = beginPrefsOp(), resendOf = null) {
       if (op.stale()) return { ok: true, stale: true }
       if (j && Number.isInteger(j.version)) { _keyRev.set(key, j.version); noteWorkspaceDocVersion(j.version) }
     } catch { /* an answer without a version (dark store, non-board key) changes nothing */ }
-    _baseVals.set(key, serialized)
+    _baseVals.set(key, serialized); _deferredBase.delete(key)
     if (sendSer !== serialized) _serverVals.set(key, sendSer); else _serverVals.delete(key)
     return { ok: true }
   }
@@ -1040,8 +1128,10 @@ export function preferenceWritesOpen() {
 function queueWrite(key, task) {
   const previous = _writeChains.get(key) || Promise.resolve()
   _writesOpen++
+  _openWrites.set(key, (_openWrites.get(key) || 0) + 1)
   const next = previous.then(task)
-  next.then(() => { _writesOpen-- }, () => { _writesOpen-- })
+  const closed = () => { _writesOpen--; const n = (_openWrites.get(key) || 1) - 1; if (n > 0) _openWrites.set(key, n); else _openWrites.delete(key) }
+  next.then(closed, closed)
   // Store a NEUTRALISED handle, never `next` itself. If a failed write stayed in
   // the chain as a rejected promise, every later write for that key would be
   // skipped behind it — one flaky POST and settings silently stop saving until
@@ -1101,6 +1191,11 @@ function resolveWriteValue(key, current, next) {
  *
  * `signal` (optional) aborts the read. An aborted read is a failed read: it
  * returns `null` and can never land in the cache later.
+ *
+ * (review-6522 R3-3) The keys the Charts board holds (`noteBoardSeeded`) keep
+ * the base and revision its screen was built from; a caller that re-seeds the
+ * board from the answer says `noteBoardSeeded` with what it drew, and only
+ * those keys take the answer as their base.
  */
 export async function refreshPreferences({ signal } = {}) {
   // ⛔ A refresh that answers after the member changed returns NULL and touches nothing: its data is
@@ -1127,16 +1222,29 @@ export async function refreshPreferences({ signal } = {}) {
   // over a cache that never got its data, and the next write would pass the server's staleness
   // check on stale data (P4b-T8 m1, P4b final A1). A non-ok answer still gets its notes.
   if (signal?.aborted) return null       // a read the caller gave up on never lands, even if the fetch ignored the abort
-  noteWorkspaceDocResponse(res)
-  noteRevision(res, true)
-  if (!res || !res.ok) return null
-  if (!data || typeof data !== 'object') return null
-  _lastReadOk = true
-  _lastGoodAnswer = data
-  if (_revBaseline !== null) takeBaseValues(data)
-  noteServerBase()
   // (review-6504 #10) the keys whose board this answer adopts: writable again once it has landed
   const adopted = [..._adopting].filter((k) => heldAtStart.has(k))
+  // (review-6522 R3-3) the board's held keys keep their base; the ones it re-seeds from this answer (a restore, a
+  // refused apply, an adopt's 'loaded') take it then, through `noteBoardSeeded`
+  const keep = new Map()
+  pruneDeadHolders()
+  if (_baseTaken && res && res.ok) {
+    for (const k of _baseVals.keys()) {
+      if (!seedHeld(k)) continue
+      const rev = _keyRev.has(k) ? _keyRev.get(k) : _revBaseline
+      if (Number.isInteger(rev)) keep.set(k, rev)
+    }
+  }
+  noteWorkspaceDocResponse(res)
+  // (review-6531 F4) a 200 with nothing to take (no object body) moves nothing: not the revision either, which would
+  // otherwise pair every base this window holds with a version it never read
+  if (res && res.ok && (!data || typeof data !== 'object')) return null
+  noteRevision(res, true)
+  if (!res || !res.ok) return null
+  _lastReadOk = true
+  _lastGoodAnswer = data
+  if (_revBaseline !== null) takeBaseValues(data, keep)
+  noteServerBase()
   const landed = landRead(data, startSeq)
   await mutateGlobal(PREFS_URL, tagServer(landed), { revalidate: false })
   if (op.stale()) return null

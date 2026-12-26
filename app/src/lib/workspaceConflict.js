@@ -81,5 +81,17 @@ export function noteBoardCommitted(patch, version) {
   try { if (boardCommittedHandler) boardCommittedHandler(patch, version) } catch { /* never breaks the board change */ }
 }
 
+// (review-6522 R3-3) "the Charts board seeded these keys ONCE and holds its own copy" / "that board is gone": the hook
+// keeps those keys' base under a refresh that does not re-seed the board (usePreferences `_seedHolders`). Here for the
+// same reason as `noteBoardCommitted` (a page without the hook loaded: a no-op).
+let boardSeedHandlers = null
+export function setBoardSeedHandlers(h) { boardSeedHandlers = h && typeof h.seeded === 'function' && typeof h.released === 'function' ? h : null }
+export function noteBoardSeeded(holder, values) {
+  try { if (boardSeedHandlers) boardSeedHandlers.seeded(holder, values) } catch { /* never breaks the board */ }
+}
+export function releaseBoardSeeds(holder) {
+  try { if (boardSeedHandlers) boardSeedHandlers.released(holder) } catch { /* never breaks the board */ }
+}
+
 /** Tests only. */
 export function __resetWorkspaceConflictsForTests() { conflicted.clear() }

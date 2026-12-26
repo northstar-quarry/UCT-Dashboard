@@ -103,3 +103,17 @@ def test_a_moved_date_is_a_move_and_a_new_quarter_or_one_day_is_not(tmp_path, mo
     assert cdi.moves_to_show(["META", "STZ", "PG"]) == {"PG": {"from": "2027-01-20", "to": "2027-01-26"}}
     assert set(cdi.get_moves(["META", "STZ", "PG"])) == {"META", "STZ", "PG"}      # the prune still sees them all
     assert (cdi.MOVE_MIN_DAYS, cdi.ROLLOVER_DAYS) == (em._MIN_MOVE_DAYS, em._ROLLOVER_DAYS)      # one rule, two readers
+
+
+def test_a_guess_that_changed_is_not_a_report_that_moved(tmp_path, monkeypatch):
+    """2026-12-26: the first night of the site's own pick put 55 new "date moved" marks on the Calendar, 51 of them on guesses."""
+    monkeypatch.setattr(cdi, "_DB_PATH", str(tmp_path / "d.db"))
+    monkeypatch.setattr(cdi, "_INIT_DONE", False)
+    was = {"GUESS": "estimated", "TAKEN": "confirmed", "SAID": "estimated", "MOVED": "confirmed", "BARE": "unstated"}
+    now = {"GUESS": "estimated", "TAKEN": "estimated", "SAID": "confirmed", "MOVED": "confirmed", "BARE": "unstated"}
+    cdi.observe_many([(s, "2027-01-20", st, "t") for s, st in was.items()])
+    cdi.observe_many([(s, "2027-01-26", st, "t") for s, st in now.items()])
+    assert set(cdi.moves_to_show(list(was))) == {"SAID", "MOVED", "BARE"}
+    assert set(cdi.get_moves(list(was))) == set(was)                         # the record and the prune keep every change
+    cdi.observe_many([("GUESS", "2027-01-26", "confirmed", "t")])            # announced for the new day: now it has moved
+    assert set(cdi.moves_to_show(["GUESS"])) == {"GUESS"}

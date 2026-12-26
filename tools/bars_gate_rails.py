@@ -53,7 +53,12 @@ NAMED = ("tests/test_index_developing_bar.py", "tests/test_intraday_tail_current
          "tests/test_history_rev_content_base.py",
          # 2026-12-20: bars_fetch's daily tail fill lays a session only on Massive's grouped proof (BARS_YF_TAIL_PROOF,
          # on by default); its rails are not named test_bars_*, and the old fill stored 393 phantom rows in the replay
-         "tests/test_daily_tail_proof.py")
+         "tests/test_daily_tail_proof.py",
+         # 2026-12-25 (#6493): the device packs' W / M (the weekly / monthly bars members draw from the device): a rebuild
+         # never publishes a manifest without the W / M the build devices hold names, the step resumes after a restart,
+         # and the first-manifest room. Their names are test_ffseed_*, so no gated lane ran them (the PR's own review)
+         "tests/test_ffseed_wm_hold_resume.py",
+         "tests/test_ffseed_wm_first_manifest.py")
 REQUIRED = ("tests/test_bar_contract.py", "tests/test_bars_server_include_today.py",
             "tests/test_index_developing_bar.py", "tests/test_intraday_tail_currentness.py")
 #: path -> why it is not gated. Each one is red on a clean runner (`tools/remote_tests.py`), named here so

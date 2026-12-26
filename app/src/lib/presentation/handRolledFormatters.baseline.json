@@ -10,6 +10,7 @@
     "asserts these bytes are exactly what its writer produces."
   ],
   "sites": {
+    "app/src/lib/barWords.js": 3,
     "app/src/pages/DarkPool.jsx": 10,
     "app/src/pages/LiveFlow.jsx": 2,
     "app/src/pages/LiveFlow_admin.jsx": 2,
