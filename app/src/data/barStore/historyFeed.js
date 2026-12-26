@@ -240,7 +240,7 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     const newestP = newest
       ? newestSession(ls, index, through, signal, use).then((rows) => (rows && rows.length ? rows : UNKNOWN), () => (signal?.aborted ? null : UNKNOWN))
       : null
-    const bars = await windowRows(ls, index, want, signal, yieldTask, use)
+    const { rows: bars, all } = await windowRows(ls, index, want, signal, yieldTask, use)
     if (!bars.length) return null
     const asOf = typeof index.splits_as_of === 'string' ? Date.parse(`${index.splits_as_of}T00:00:00Z`) / 1000 : NaN
     // (review of #2986, F-C) measured against the wall clock too: a lake whose publishing stopped stalls its newest bar
@@ -253,7 +253,10 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     // a window only where that comparison was actually made (network `_windowSeamOk`: shared bars, a server answer).
     const lag = (x) => Number.isFinite(asOf) && x - asOf > LAKE_SPLITS_STALE_DAYS * 86400
     const splitsStale = lag(through)
-    const out = { bars, through, splitsStale, ...(!splitsStale && lag(now() / 1000) ? { publishStopped: true } : {}) }
+    // `complete` (2026-12-26, the date sweeps' "rows-back-short"): the read took EVERY piece the index names at or before
+    // the cutoff and none came back empty, so a window short of `want` is all the LAKE holds before the date. Not by itself
+    // a proof that nothing older exists anywhere (a lake that starts later than the origin): network `_listingWhole` adds it
+    const out = { bars, through, splitsStale, ...(all && bars.length < want ? { complete: true } : {}), ...(!splitsStale && lag(now() / 1000) ? { publishStopped: true } : {}) }
     // (F-A) the newest-session read is bounded like the window's wait: no answer in time, no check (the other checks stand)
     if (newestP) {
       let t = null
@@ -282,12 +285,14 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
 
   /** ⛔ EXACTLY the newest `want` bars at or before `ls.to` (the origin's count, not scroll-back's "about that many"). The
    *  piece the cutoff falls in holds only part of its bars before it: estimated by its share of the piece's span, and when
-   *  the read comes up short with older pieces left, the deficit is read from them (oldest pieces first, prepended). */
+   *  the read comes up short with older pieces left, the deficit is read from them (oldest pieces first, prepended).
+   *  `{ rows, all }`: `all` when every piece at or before the cutoff was read (none came back empty, the passes' cap unspent). */
   async function windowRows(ls, index, want, signal, yieldTask, use) {
     const periods = periodsFor(index, ls.series, { to: ls.to })
     const ok = (b) => b.o > 0 && b.h > 0 && b.l > 0 && b.c > 0   // the origin's serve drops a non-positive price
     let rows = []
     let i = periods.length - 1
+    let broke = false
     for (let pass = 0; pass < 8 && i >= 0 && rows.length < want; pass++) {
       const pick = []
       let have = rows.length
@@ -295,7 +300,7 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
       const to = rows.length ? rows[0].t - 1 : ls.to
       const got = await source.loadBars(ls.sym, ls.tf, { from: pick[0].first, to, extended: ls.extended, signal, ...(yieldTask !== undefined ? { yieldTask } : {}), ...use })
       if (signal?.aborted) throw signal.reason ?? new DOMException('The load was aborted', 'AbortError')
-      if (!got || !got.t.length) break
+      if (!got || !got.t.length) { broke = true; break }
       const { t } = got
       const more = []
       for (let k = 0; k < t.length; k++) {
@@ -305,7 +310,7 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
       }
       rows = more.concat(rows)
     }
-    return rows.length > want ? rows.slice(rows.length - want) : rows
+    return { rows: rows.length > want ? rows.slice(rows.length - want) : rows, all: !broke && i < 0 }
   }
   /** Does the lake hold `sym` at all (its index exists)? A 404 is "no such ticker": the typed warm's
    *  second authority when the daily pack does not know a real ticker. Never rejects. */
