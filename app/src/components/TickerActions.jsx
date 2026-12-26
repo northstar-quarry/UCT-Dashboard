@@ -25,6 +25,7 @@ import { captureEnabled } from '../widgets/captureRelease'
 import ownStyles from './TickerActions.module.css'
 import { writeListIntoCaches, addItemInCaches } from '../lib/watchlistCache'
 import { notePositiveMoment } from '../lib/reviewMoments'
+import { alertPriceText } from '../lib/alertPrice'
 import { chartsLinkPath } from '../lib/chartDeepLink'
 import TerminalDoor from './TerminalDoor'
 
@@ -508,7 +509,7 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists, s
             {alertRefused && <div role="alert" className={styles.alertRefused}>{alertRefused}</div>}
             {getAlertsForSym(sym).map(a => (
               <div key={a.id} className={styles.alertItem}>
-                <span>{a.direction} ${a.target_price.toFixed(2)}</span>
+                <span>{a.direction} {alertPriceText(sym, a.target_price)}</span>
                 <button className={styles.alertDel} onClick={() => deleteAlert(a.id)}>×</button>
               </div>
             ))}

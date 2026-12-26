@@ -2407,6 +2407,17 @@ def list_quote(symbol) -> dict:
     return _utc_day(pair, _with_live_price(pair, _fmp_quote(pair, wait=False, kick=_quote_missing(pair))))
 
 
+def alert_quote(symbol, ask: bool = True) -> dict:
+    """`list_quote()` for the price alerts, which look every few seconds, day and night (`price_alert_evaluator`). A
+    recorded pair (`crypto_recorder`, the ~200 on the board) is read from memory and costs FMP nothing more; any other one
+    rides the list feed, and `ask` False leaves even that alone."""
+    pair = normalize(symbol)
+    from api.services import crypto_recorder
+    if ask and not (crypto_recorder.holds(pair) and live_now(pair)):
+        return list_quote(pair)
+    return _utc_day(pair, _with_live_price(pair, _fmp_quote(pair, wait=False, kick=False)))
+
+
 def _list_watch(pairs) -> bool:
     """Tell the live feed that list rows show `pairs`. True when it will price them. Never raises."""
     try:

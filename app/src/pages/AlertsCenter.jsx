@@ -26,7 +26,8 @@ import PullToRefresh from '../components/PullToRefresh'
 import { useTickerHub } from '../components/mobile/TickerHubContext'
 import useMediaQuery from '../hooks/useMediaQuery'
 import { MQ } from '../styles/breakpoints'
-import { quoteNumber, quotePrice } from '../lib/presentation/quoteFormat'
+import { quoteNumber } from '../lib/presentation/quoteFormat'
+import { alertPriceText } from '../lib/alertPrice'
 import { etDate, etTime } from '../lib/presentation/marketTime'
 import ErrorState from '../components/ErrorState'
 import NewAlertDoor from './NewAlertDoor'
@@ -41,7 +42,7 @@ const fetcher = (url) => fetch(url, { credentials: 'same-origin' })
   .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
 
 // lib/presentation/quoteFormat: "$1,234.56", "$0.0045", the same text as every other phone screen.
-const money = (v) => quotePrice(quoteNumber(v), { dollar: true })
+const money = (r) => alertPriceText(r.sym, quoteNumber(r.target_price))
 // When it went off, in the market's time with its zone: "Dec 22 at 9:32 AM ET" (it said the day only, with no zone).
 const day = (iso) => (etDate(iso) ? `${etDate(iso)} at ${etTime(iso)}` : '')
 
@@ -65,7 +66,7 @@ export function describeRow(r, now = new Date()) {
   if (alertState(r, now) === 'expired') {
     const what = isMoveAlert(r)
       ? `${side === 'above' ? 'up' : 'down'} ${fmtPct(r.target_price)} on the day`
-      : `${side} ${money(r.target_price)}`
+      : `${side} ${money(r)}`
     return `Expired${expiredOn(r) ? ` ${expiredOn(r)}` : ''} before it went off: ${what}`
   }
   if (isMoveAlert(r)) {
@@ -75,8 +76,8 @@ export function describeRow(r, now = new Date()) {
     return `Was ${move}${on ? ` on ${on}` : ''}`
   }
   const kind = r.alert_type === 'trendline' ? ' (follows a line)' : r.drawing_id ? ' (a line on your chart)' : ''
-  if (r.is_active) return `When it goes ${side} ${money(r.target_price)}${kind}${optionTags(r)}`
-  return `${side === 'above' ? 'Crossed above' : 'Dropped below'} ${money(r.target_price)}${on ? ` on ${on}` : ''}`
+  if (r.is_active) return `When it goes ${side} ${money(r)}${kind}${optionTags(r)}`
+  return `${side === 'above' ? 'Crossed above' : 'Dropped below'} ${money(r)}${on ? ` on ${on}` : ''}`
 }
 
 function Row({ r, onRemove, onRenew, busy, docked, shown, onShow }) {
@@ -102,7 +103,7 @@ function Row({ r, onRemove, onRenew, busy, docked, shown, onShow }) {
           aria-label={`Renew the ${sym} alert`}>Renew</button>
       )}
       <button type="button" className={styles.del} onClick={() => onRemove(r.id)} disabled={busy}
-        aria-label={`Delete the ${sym} alert at ${isMoveAlert(r) ? fmtPct(r.target_price) : money(r.target_price)}`}>Delete</button>
+        aria-label={`Delete the ${sym} alert at ${isMoveAlert(r) ? fmtPct(r.target_price) : money(r)}`}>Delete</button>
     </li>
   )
 }

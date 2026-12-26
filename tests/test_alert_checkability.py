@@ -15,7 +15,7 @@ from api.services import indicator_alert_evaluator as iev, indicator_alert_servi
 from api.services import price_alert_evaluator as ev, voice_watchlist_tools, watchlist_alert_service as wls
 
 INDEXES = ["SPX", "VIX", "NDX", "RUT", "DJX"]
-OTHERS = ["ECON:CPI", "FRED:CPIAUCSL", "$IDX:SEMIS", "BTCUSD"]
+OTHERS = ["ECON:CPI", "FRED:CPIAUCSL", "$IDX:SEMIS"]
 
 
 @pytest.fixture
@@ -91,13 +91,13 @@ def test_a_price_alert_nothing_can_price_is_refused_and_nothing_is_stored(client
 
 
 @pytest.mark.parametrize("sym,alt", [("SPX", "SPY"), ("NDX", "QQQ"), ("RUT", "IWM"), ("VIX", "VIXY"), ("CBOE:VIX", "VIXY"),
-                                     ("DJX", "DIA"), ("BTCUSD", "IBIT")])
+                                     ("DJX", "DIA")])
 def test_the_refusal_names_what_to_use_instead(client, vendor, sym, alt):
     assert f"set it on {alt} instead" in _price(client, sym).json()["detail"]
 
 
 @pytest.mark.parametrize("tf", ["D", "5"])
-@pytest.mark.parametrize("sym", ["SPX", "VIX", "NDX", "RUT", "UCTA50", "US:A50"] + OTHERS)
+@pytest.mark.parametrize("sym", ["SPX", "VIX", "NDX", "RUT", "UCTA50", "US:A50", "BTCUSD"] + OTHERS)
 def test_an_indicator_alert_with_no_bars_ever_is_refused(client, vendor, sym, tf):
     r = _ind(client, sym, tf)
     assert r.status_code == 400 and "keeps no bars for alerts" in r.json()["detail"]
