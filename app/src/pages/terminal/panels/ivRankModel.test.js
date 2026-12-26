@@ -101,8 +101,8 @@ describe('the words', () => {
     const v = ivRankRead(OK)
     expect(countsText(v)).toBe('4,812 symbols ranked on the Nov 20 session. 1,022 symbols have fewer than 20 logged sessions and are '
       + 'left out. 3 symbols left out because the ATM IV has not moved across their sessions, so there is no rank. 41 symbols logged '
-      + 'before had no ATM IV on Nov 20 and are left out. 156 of the 6,034 underlyings logged on Nov 20 had no ATM IV (no expiry 7 to '
-      + '90 days out).')
+      + 'before had no ATM IV on Nov 20 and are left out. 156 of the 6,034 underlyings logged on Nov 20 had no reading: no call '
+      + 'and put near the price, 7 to 90 days out, with quotes tight enough to use.')
     const one = ivRankRead({ ...OK, counts: { ranked: 1, below_min: 1, flat: 0, not_in_latest: 0, latest_rows: 2, latest_no_atm_iv: 0 } })
     expect(countsText(one)).toBe('1 symbol ranked on the Nov 20 session. 1 symbol has fewer than 20 logged sessions and is left out.')
     expect(rankedText(one)).toBe('1 symbol ranked on the Nov 20 session.')
@@ -127,7 +127,7 @@ describe('the words', () => {
   it('the log: where it began, the rule, and every day not counted', () => {
     const v = ivRankRead({ ...OK, unread_sessions: ['2026-11-03'] })
     expect(logText(v)).toBe('The log began Sep 30; 35 sessions are read under the current ATM rule, and a rank uses each symbol\'s last 252 '
-      + 'at most. Sep 30 was read under the first run\'s 20 to 45 day rule and is not counted. Nov 3 could not be read and is not counted. '
+      + 'at most. Sep 30 was read under an older rule and is not counted. Nov 3 could not be read and is not counted. '
       + '1 trading session was not logged (Oct 1); a missed day is a gap, never filled in.')
   })
 

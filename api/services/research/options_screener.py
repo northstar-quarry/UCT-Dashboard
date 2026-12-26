@@ -86,7 +86,7 @@ IV_METHOD = ("IV percentile = the share of the symbol's own prior logged session
 
 _VOL_KEY_RE = re.compile(
     r"options_log/\d{4}/(\d{4}-\d{2}-\d{2})\."
-    r"(manifest\.json|underlyings\.csv\.gz|volume\.csv\.gz|screen\.sqlite\.gz)$")
+    r"(manifest\.json|(?:readings|underlyings)\.csv\.gz|volume\.csv\.gz|screen\.sqlite\.gz)$")
 _TAPE_KEY_RE = re.compile(r"options_log/tape_volume/\d{4}/\d{4}-\d{2}-\d{2}\.csv\.gz$")
 
 VOLUME_FIELDS = ("underlying", "volume", "call_volume", "put_volume", "contracts",
@@ -542,7 +542,7 @@ class R2Store(LocalStore):
             if self._listed_at and time.monotonic() - self._listed_at < self.LIST_TTL_S:
                 return
             client, bucket = self._client()
-            screens = {}
+            screens, small = {}, {}
             for page in client.get_paginator("list_objects_v2").paginate(
                     Bucket=bucket, Prefix="options_log/"):
                 for o in page.get("Contents") or []:
@@ -555,7 +555,9 @@ class R2Store(LocalStore):
                     if m.group(2) == "screen.sqlite.gz":
                         screens[m.group(1)] = (o["Key"], o.get("ETag", ""))
                     else:
-                        self._fetch(client, bucket, o["Key"], o.get("ETag", ""))
+                        small[o["Key"]] = o.get("ETag", "")
+            for key, etag in iv_history.without_replaced(small).items():
+                self._fetch(client, bucket, key, etag)
             self._screen_keys = screens
             self._listed_at = time.monotonic()
 
@@ -863,7 +865,9 @@ def _read_csv(path: str) -> list:
         return hit[1]
     with gzip.open(path, "rt", newline="", encoding="utf-8") as fh:
         reader = csv.DictReader(fh)
-        legacy = "atm_dte" not in (reader.fieldnames or []) and "atm_iv" in (reader.fieldnames or [])
+        # a day's file read under an older rule never ranks (`iv_history.summary_rule`, the one place the rule lives)
+        legacy = ("atm_iv" in (reader.fieldnames or [])
+                  and iv_history.summary_rule(reader.fieldnames) != iv_history.CURRENT_RULE)
         rows = list(reader)
     for r in rows:
         r["_legacy"] = legacy
@@ -1025,7 +1029,7 @@ def iv_percentile(*, store: Optional[LocalStore] = None, now=None, limit: int = 
                 f"read; the percentile needs {IV_MIN_SESSIONS}.")
         if legacy_days:
             note += (f" {', '.join(legacy_days)} {'were' if len(legacy_days) > 1 else 'was'} read "
-                     "under the first run's 20-45 day rule and is not counted.")
+                     f"under an older rule and {'are' if len(legacy_days) > 1 else 'is'} not counted.")
     buckets = {}
     for r in ranked:
         buckets[r["bucket"]] = buckets.get(r["bucket"], 0) + 1

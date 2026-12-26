@@ -340,9 +340,14 @@ def job_options_log():
     never a crashed cron run that says nothing."""
     from api.services import options_universe_log as log
     try:
-        return log.receipt_text(log.run())
+        title, body, alert = log.receipt_text(log.run())
     except Exception as e:  # noqa: BLE001 -- surfaced as an alert, by name
         return ("Options log: FAILED", f"{type(e).__name__}: {e}", True)
+    try:
+        late = log.readings_text(log.run_catch_up_readings())
+    except Exception as e:  # noqa: BLE001 -- the day itself is recorded; this names what is not
+        late = (f"The readings of earlier sessions could not be checked: {type(e).__name__}: {e}.", True)
+    return (title, f"{body} {late[0]}".strip(), alert or late[1])
 
 
 def job_options_screen():
