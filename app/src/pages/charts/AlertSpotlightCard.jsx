@@ -25,6 +25,7 @@ import { useAlertSpotlight, setAlertSpotlight, updateAlertSpotlight } from '../.
 import { createPriceAlert } from '../../hooks/useWatchlistAlerts'
 import { editPriceAlert, deletePriceAlert } from '../../hooks/priceAlertEdits'
 import { alertRefusal } from '../../lib/priceAlert'
+import { alertPriceText } from '../../lib/alertPrice'
 import {
   ALL_ALERTS_KEY, PCT_MOVE, alertState, expiredOn, expiryFor, fmtDay, fmtPct, isMoveAlert, levelOk as levelIsOk,
   newAlertBody, optionTags, renewExpiry,
@@ -36,11 +37,7 @@ import styles from './AlertSpotlightCard.module.css'
 export const SPOTLIGHT_ALERTS_KEY = ALL_ALERTS_KEY
 const fetcher = (url) => fetch(url, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : []))
 
-const money = (v) => {
-  const n = Number(v)
-  if (!Number.isFinite(n)) return '—'
-  return `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 4 : 2 })}`
-}
+const levelText = (row) => alertPriceText(row.sym, row.target_price)
 
 function whenText(iso) {
   if (!iso) return ''
@@ -65,15 +62,15 @@ export function describeAlert(row, now = new Date()) {
   const pct = fmtPct(row.target_price)
   let line
   if (expired) {
-    line = `Expired before it went off: ${move ? `${side === 'above' ? 'up' : 'down'} ${pct} on the day` : `${side} ${money(row.target_price)}`}`
+    line = `Expired before it went off: ${move ? `${side === 'above' ? 'up' : 'down'} ${pct} on the day` : `${side} ${levelText(row)}`}`
   } else if (move) {
     line = armed
       ? `Alerts when it is ${side === 'above' ? 'up' : 'down'} ${pct} on the day`
       : `Was ${side === 'above' ? 'up' : 'down'} ${pct} on the day`
   } else {
     line = armed
-      ? `Alerts when ${side === 'above' ? 'it rises above' : 'it drops below'} ${money(row.target_price)}${sloped ? ' (follows your line)' : ''}`
-      : `${side === 'above' ? 'Crossed above' : 'Dropped below'} ${money(row.target_price)}`
+      ? `Alerts when ${side === 'above' ? 'it rises above' : 'it drops below'} ${levelText(row)}${sloped ? ' (follows your line)' : ''}`
+      : `${side === 'above' ? 'Crossed above' : 'Dropped below'} ${levelText(row)}`
   }
   return {
     armed,

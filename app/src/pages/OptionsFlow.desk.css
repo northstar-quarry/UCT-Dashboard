@@ -1,0 +1,27 @@
+/* Look only, on every screen size: className hooks in OptionsFlow.jsx (`of-*`), never its inline styles, which these
+   override. Phone and tablet rules are in OptionsFlow.mobile.css. (2026-12-26) */
+
+/* EXIT / ER beside a ticker takes no room in its centered cell, so every ticker in the column stands on one line. */
+.of-mroot .of-after {
+  position: absolute;
+  margin-top: 1px;
+  margin-left: 5px !important;
+  padding: 1px 4px !important;
+  border-radius: 4px !important;
+  font-size: 8.5px !important;
+  font-weight: 700 !important;
+  line-height: 11px;
+  vertical-align: baseline !important;
+}
+.of-mroot .of-after + .of-after { margin-left: 32px !important; }
+
+/* "Fetch live ...": a quiet button like the rest of the site's, not the page's only blue one. */
+.of-mroot .of-live {
+  background: rgba(255, 255, 255, 0.04) !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  color: #d9d6cc !important;
+  font-weight: 600 !important;
+  transition: background 0.12s ease;
+}
+.of-mroot .of-live:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09) !important; color: #ffffff !important; }
+.of-mroot .of-live:disabled { opacity: 0.55; }

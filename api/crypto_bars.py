@@ -157,6 +157,32 @@ PAGE_DAYS = 365 * 3
 #: series served is the newest run WITHOUT one (older rows are dropped, never bridged), and a
 #: series whose newest bar is older than this is not Bitcoin's chart today: not served.
 MAX_GAP_DAYS = 3
+
+#: Days FMP's rows of a coin are KNOWN to be another market's or frozen: {pair: ((first day, last day), ...)}. They are
+#: never served, on any timeframe. "" is the start of the history.
+#: ⭐⭐ (2026-12-25) Found by comparing every daily close with Coinbase's: 179,765 days of 119 coins. All but two agree
+#: (99.3% of days within 5%, and nearly all the rest is these two): XCNUSD stood at 0.00104 for a year and a half while
+#: the coin traded at 0.004 to 0.03, and BEAMUSD's days of 13 October to 27 November were 1.3 to 3.5 times its price (its
+#: hours are wrong on the same dates).
+#: The others are not on Coinbase or not that far back: WBTUSD's days at 80,000 to 109,000 dollars are Bitcoin's (the coin
+#: trades at 28), WUSD and IMXUSD have rows from before the coin existed (Wormhole 2024-04-03, Immutable 2021-11), and
+#: BTTUSD's before 2022-07-07 are the old BitTorrent token, worth 1,000 of today's. The 82 coins Coinbase does not list
+#: were compared with CoinGecko's year: QUBICUSD stood at a rounded 0.000001 for 14 days (0.00000048 to 0.0000007 on
+#: Gate). CKBUSD and XVSUSD differ there too, and theirs is the wrong one (KuCoin's closes of CKB are ours).
+#: ⛔ A LIST, NOT A RULE: BEAMUSD jumps 3.5x INTO its wrong days and slides out of them, so "keep what comes after the
+#: jump" would have kept the wrong month and dropped three right years.
+WRONG_DAYS: Dict[str, Tuple[Tuple[str, str], ...]] = {
+    "BEAMUSD": (("2026-10-13", "2026-11-27"),),
+    "BTTUSD": (("", "2022-07-06"),),
+    "IMXUSD": (("", "2021-11-05"),),
+    "QUBICUSD": (("2026-09-29", "2026-10-12"),),
+    "WBTUSD": (("2025-01-24", "2025-02-07"), ("2025-04-08", "2025-04-08")),
+    "WUSD": (("", "2024-04-02"),),
+    "XCNUSD": (("", "2022-12-31"), ("2023-11-05", "2024-10-13"), ("2025-01-01", "2025-01-01"), ("2025-02-08", "2026-09-26")),
+}
+#: A stretch of wrong days up to this long is stepped over and the history before it is served; a longer one is a hole
+#: like any other (`_newest_run`), and the history starts after it.
+WRONG_DAYS_BRIDGE = 60
 #: A refresh of a held series re-reads this many days before its newest bar and merges them.
 TAIL_OVERLAP_DAYS = 7
 #: Older than this, a held daily copy is served as it is and refreshed in the background.
@@ -205,6 +231,20 @@ _quote_inflight: Dict[str, threading.Event] = {}
 
 # ── the pair table and the switch ───────────────────────────────────────────────────────
 
+_stands_in = False
+
+
+def stand_in(on: bool) -> None:
+    """bars-api answers coins while web restarts (`crypto_standin.arm`): the pairs are known and the live feed may run in
+    this process, though web's switch is not set here. `enabled` / `allowed` (who may read) are not touched by it."""
+    global _stands_in
+    _stands_in = bool(on)
+
+
+def serving() -> bool:
+    return _stands_in or enabled()
+
+
 def normalize(symbol) -> str:
     return symbol.strip().upper() if isinstance(symbol, str) else ""
 
@@ -217,7 +257,7 @@ def is_pair(symbol) -> bool:
     s = normalize(symbol)
     if s in PAIRS:
         return True
-    if not s.endswith("USD") or not enabled():
+    if not s.endswith("USD") or not serving():
         return False
     _ensure_list()
     return s in _listed and not _is_site_ticker(s)
@@ -379,7 +419,7 @@ def _refresh_list() -> bool:
         _list_state["failed_at"] = None
     try:
         os.makedirs(_DISK_DIR, exist_ok=True)
-        tmp = _list_path() + ".tmp"
+        tmp = _part(_list_path())
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump({"saved_at": now, "pairs": rows}, fh, separators=(",", ":"))
         os.replace(tmp, _list_path())
@@ -673,14 +713,28 @@ def _read_back(pair: str, start: _dt.date, end: _dt.date) -> Optional[Dict[_dt.d
     return by_date
 
 
-def _newest_run(by_date: Dict[_dt.date, dict], today: _dt.date) -> List[dict]:
+def _is_wrong_day(pair: str, day: str) -> bool:
+    return any(a <= day <= b for a, b in WRONG_DAYS.get(pair, ()))
+
+
+def _bridged(pair: str, before: _dt.date, after: _dt.date) -> bool:
+    """Is the hole between two served days exactly a short stretch of known wrong ones?"""
+    return any(a and (_dt.date.fromisoformat(b) - _dt.date.fromisoformat(a)).days < WRONG_DAYS_BRIDGE
+               and (_dt.date.fromisoformat(a) - before).days <= MAX_GAP_DAYS
+               and (after - _dt.date.fromisoformat(b)).days <= MAX_GAP_DAYS
+               for a, b in WRONG_DAYS.get(pair, ()))
+
+
+def _newest_run(by_date: Dict[_dt.date, dict], today: _dt.date, pair: str = "") -> List[dict]:
     """The newest stretch of daily bars with no hole (`MAX_GAP_DAYS`), oldest first. []
-    when the newest bar itself is older than that: a series that stopped is not served."""
-    dates = sorted(by_date)
+    when the newest bar itself is older than that: a series that stopped is not served.
+    The days known to be wrong (`WRONG_DAYS`) are left out first."""
+    dates = sorted(d for d in by_date if not _is_wrong_day(pair, d.isoformat()))
     if not dates or (today - dates[-1]).days > MAX_GAP_DAYS:
         return []
     first = len(dates) - 1
-    while first > 0 and (dates[first] - dates[first - 1]).days <= MAX_GAP_DAYS:
+    while first > 0 and ((dates[first] - dates[first - 1]).days <= MAX_GAP_DAYS
+                         or _bridged(pair, dates[first - 1], dates[first])):
         first -= 1
     if first > 0:
         logger.warning("[crypto_bars] daily rows before %s are across a hole (%s -> %s): "
@@ -713,7 +767,7 @@ def _build(pair: str, held: Optional[dict], now: float) -> Optional[dict]:
         by_date.update(tail)
     if by_date is None:
         return None
-    run = _newest_run(by_date, today)
+    run = _newest_run(by_date, today, pair)
     if not run:
         return None
     return {"saved_at": now, "full_at": full_at, "series": run}
@@ -840,6 +894,8 @@ def _drop_other_coins(pair: str, series: List[dict]) -> List[dict]:
 
 def _clean_intraday(pair: str, series: List[dict]) -> List[dict]:
     """What a held intraday copy is kept as."""
+    if pair in WRONG_DAYS:                        # (the newest bar stays: a series is never emptied here)
+        series = [b for b in series[:-1] if not _is_wrong_day(pair, _date_of(b["t"]).isoformat())] + series[-1:]
     try:
         series = _drop_other_coins(pair, series)
     except Exception as e:                        # noqa: BLE001 - the vendor's rows stand
@@ -887,15 +943,23 @@ def _packed_path(key: str) -> str:
     return _key_path(key)[:-len(".json")] + ".pack"
 
 
+def _part(path: str) -> str:
+    """The name a file is written under before it takes its own. ⛔ ONE PER PROCESS (2026-12-25): bars-api answers coins
+    from many processes while web restarts (`routers/crypto.standin_answer`), and two saving one coin under one name mix
+    their bytes or take the file away from each other."""
+    return "%s.%d.tmp" % (path, os.getpid())
+
+
 def _save_packed_file(key: str, got: tuple, json_at: int) -> None:
     """The packed rows of the JSON whose time is `json_at` (ns). A failure costs speed only."""
     meta, flat, whole = got
     path = _packed_path(key)
     try:
-        with open(path + ".tmp", "wb") as fh:
+        tmp = _part(path)
+        with open(tmp, "wb") as fh:
             fh.write(json.dumps([PACKED_FORMAT, json_at, len(flat), whole, meta], separators=(",", ":")).encode() + b"\n")
             fh.write(flat.tobytes())
-        os.replace(path + ".tmp", path)
+        os.replace(tmp, path)
     except Exception as e:                        # noqa: BLE001 - the JSON answers
         logger.warning("[crypto_bars] packed save failed %s: %s", key, type(e).__name__)
 
@@ -999,7 +1063,7 @@ def _save_disk_key(key: str, entry: dict) -> None:
     got = _pack(key, entry)
     try:
         os.makedirs(_DISK_DIR, exist_ok=True)
-        tmp = _key_path(key) + ".tmp"
+        tmp = _part(_key_path(key))
         with open(tmp, "w", encoding="utf-8") as fh:
             # dumps, not dump: `json.dump` always walks the rows in Python (43 ms of the GIL for a 1-minute copy
             # against 12, on every refresh and every preload job); the bytes are the same.
@@ -1438,6 +1502,9 @@ def _serve_intraday(pair: str, tf: str, bars, since, to) -> Tuple[int, dict]:
             "refreshed_at": float(saved_at) if saved_at else None,
             "refresh_state": _state(key, saved_at, now, INTRADAY_TTL_S),
             "newest_bar_is_forming": forming if newest else None, **body_extra}
+    partial = _partial_from(tf, out, saved_at, forming)
+    if partial is not None:
+        body["partial_from"] = partial
     if since_t is not None:
         body["delta"] = True
     body.update(_contract_fields(pair, tf, newest if forming else None, now))
@@ -1822,6 +1889,9 @@ def serve_bars(symbol, tf="D", bars=200, since=None, to=None) -> Tuple[int, dict
             "refreshed_at": float(saved_at) if saved_at else None,
             "refresh_state": _state(pair, saved_at, now),
             "newest_bar_is_forming": forming if newest else None}
+    partial = _partial_from(tf_s, out, saved_at, forming)
+    if partial is not None:
+        body["partial_from"] = partial
     if since_s is not None:
         body["delta"] = True
     body.update(_contract_fields(pair, tf_s, newest if forming else None, now))
@@ -2019,6 +2089,14 @@ def _live_fold_daily(pair, series, now):
             day, series = own, [b for b in series if b["t"] < int(now) - int(now) % DAY_S]
         elif own is None:
             _want_hours(pair, now)
+            if _stands_in and day:
+                # bars-api for web: no hours held to judge the quote's day by, but web's own opening price of today is. A
+                # quote opened elsewhere is the last 24 hours': its range is not today's (web's answer widens the candle)
+                from api.services import crypto_standin
+                opened = crypto_standin.open_of(pair, now)
+                if crypto_days._off(day["o"], opened):
+                    day = {**day, "o": opened, "h": max(opened, day["c"]), "l": min(opened, day["c"])}
+                    series = [b for b in series if b["t"] < int(now) - int(now) % DAY_S]
         # FMP's live quote when held; else the overlay measures against the newest daily close with the wide band
         return crypto_live.overlay_daily(pair, series, now, DAY_S, ref=_live_ref(pair, now), day=day)
     except Exception as e:                        # noqa: BLE001
@@ -2239,7 +2317,23 @@ def quote(symbol) -> dict:
 
 def _utc_day(pair: str, q: dict) -> dict:
     from api.services import crypto_days
-    return crypto_days.quote_day(pair, q)
+    q = crypto_days.quote_day(pair, q)
+    if _stands_in:
+        from api.services import crypto_standin
+        q = crypto_standin.with_web_open(pair, q)
+    return q
+
+
+def _partial_from(tf: str, rows: List[dict], saved_at, forming: bool):
+    """bars-api's answer while web restarts: from this candle on, its candles are made of part of what traded (this server's
+    feed began when it was first asked), so the chart keeps the open and the range it had already seen (the page's
+    `partialRows.js`). None: every candle is whole."""
+    if not _stands_in or not rows:
+        return None
+    if tf in INTRADAY:
+        step, whole = INTRADAY[tf][1], float(saved_at or 0) - VENDOR_LAG_S
+        return next((b["t"] for b in rows if b["t"] + step > whole), None)
+    return rows[-1]["t"] if forming else None
 
 
 def _with_live_price(pair: str, q: dict) -> dict:
@@ -2311,6 +2405,17 @@ def list_quote(symbol) -> dict:
     # (2026-12-07) the live feed prices every list pair in ONE call every few seconds and holds the answer
     # (`accept_quote`); this row's own read is started only while the feed has not delivered one
     return _utc_day(pair, _with_live_price(pair, _fmp_quote(pair, wait=False, kick=_quote_missing(pair))))
+
+
+def alert_quote(symbol, ask: bool = True) -> dict:
+    """`list_quote()` for the price alerts, which look every few seconds, day and night (`price_alert_evaluator`). A
+    recorded pair (`crypto_recorder`, the ~200 on the board) is read from memory and costs FMP nothing more; any other one
+    rides the list feed, and `ask` False leaves even that alone."""
+    pair = normalize(symbol)
+    from api.services import crypto_recorder
+    if ask and not (crypto_recorder.holds(pair) and live_now(pair)):
+        return list_quote(pair)
+    return _utc_day(pair, _with_live_price(pair, _fmp_quote(pair, wait=False, kick=False)))
 
 
 def _list_watch(pairs) -> bool:
@@ -2386,6 +2491,7 @@ def _reset_for_tests() -> None:
         _inflight.clear()
         _quotes.clear()
         _quote_inflight.clear()
+    stand_in(False)
     _failed_at.clear()
     _quote_failed_at.clear()
     _deep_floor.clear()

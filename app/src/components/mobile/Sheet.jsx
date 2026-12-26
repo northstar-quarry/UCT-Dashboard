@@ -397,7 +397,7 @@ export default function Sheet({
           </div>
         )}
         {title != null && (
-          <div className={styles.header} {...drag}>
+          <div className={styles.header} data-sheet-head="" {...drag}>
             <div className={styles.title} id={nameFromTitle ? titleId : undefined}>{title}</div>
             <button className={styles.close} onClick={onClose} aria-label="Close">×</button>
           </div>

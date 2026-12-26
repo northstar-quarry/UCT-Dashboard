@@ -7,24 +7,26 @@ import { ariaSortFor } from '../../../lib/presentation/dataGrid'
 import { COLUMN_DEFS } from '../columnDefs'
 import { fmtPrice, fmtChg } from '../focus/rowNumbers'
 import Menu, { MenuDivider, MenuItem } from '../focus/Menu'
+import { Mark } from '../focus/board/BoardRow'
 import focus from '../focus/FocusScreener.module.css'
 import board from '../focus/board/Board.module.css'
-import { clampWidth, moveColumn, tableLayout } from '../focus/tableColumns'
+import { SETUP, clampWidth, moveColumn, tableLayout } from '../focus/tableColumns'
 import css from './Table.module.css'
 
 const inkOf = v => (v > 0 ? focus.up : v < 0 ? focus.down : focus.flat)
 
-export const TableRow = memo(function TableRow({ idBase, r, i, sel, price, chg, onRadar, onSelect, hubProps, columns, tag, place, hasPlace, spark, logos, showSpark, seen }) {
+export const TableRow = memo(function TableRow({ idBase, r, i, sel, price, chg, onRadar, onSelect, hubProps, columns, setup = false, caption, tag, place, hasPlace, spark, logos, showSpark, seen, mark = null }) {
   return (
-    <div id={`${idBase}-opt-${r.ticker}`} role="row" aria-selected={sel} data-index={i} data-testid={`focus-row-${r.ticker}`} data-seen={seen && !sel ? '' : undefined}
+    <div id={`${idBase}-opt-${r.ticker}`} role="row" aria-selected={sel} data-index={i} data-stock={r.ticker} data-testid={`focus-row-${r.ticker}`} data-seen={seen && !sel ? '' : undefined}
       className={`${board.row} ${css.row} ${sel ? board.rowSel : ''}`} onClick={() => onSelect(i)} {...(hubProps || {})}>
       <span role="rowheader" className={css.sym}>
         <span className={onRadar ? focus.dotOn : focus.dotOff} {...(onRadar ? { 'aria-label': 'On your radar', role: 'img' } : { 'aria-hidden': true })} />
         {hasPlace && <span className={board.cPlace}>{place != null ? place.toLocaleString('en-US') : ''}</span>}
         {logos && <span className={board.cLogo}><CompanyLogo sym={r.ticker} size={18} round loading="lazy" /></span>}
-        <span className={css.ticker}>{r.ticker}</span>
-        {tag && <span className={css.tag} title={tag} aria-label={tag} role="img" />}
+        <span className={css.ticker}>{r.ticker}</span><Mark mark={mark} />
+        {tag && !setup && <span className={css.tag} title={tag} aria-label={tag} role="img" />}
       </span>
+      {setup && <span role="gridcell" className={css.setup} title={caption || undefined}><span className={board.cSetupText}>{(caption || '').split(' · ')[0]}</span>{tag && <span className={board.softTag}>{tag}</span>}</span>}
       {showSpark && <span role="gridcell" className={css.spark} title="Last 3 months, daily closes">{spark && spark.length > 1 && <Sparkline values={spark} width={52} height={16} fill={false} />}</span>}
       {columns.map(c => <Cell key={c.key} c={c} r={r} price={price} chg={chg} />)}
     </div>
@@ -44,7 +46,7 @@ function Cell({ c, r, price, chg }) {
 }
 
 /** `onColumns(keys)`, `onWidths(widths)`, `onSort(key, dir?)`: what the member changed. */
-export function TableHead({ columns, sort, widths, shape, onSort, onColumns, onWidths, onChoose }) {
+export function TableHead({ columns, sort, widths, shape, onSort, onColumns, onWidths, onSetup, onChoose }) {
   const head = useRef(null)
   const press = useRef(null) // the header being dragged: { key, x, moved }
   const swallow = useRef(false) // the click that ends a drag is not a sort
@@ -74,29 +76,48 @@ export function TableHead({ columns, sort, widths, shape, onSort, onColumns, onW
   // While an edge is dragged only the list's own style changes; the width is kept when it is let go.
   const grab = (e, key) => {
     e.preventDefault(); e.stopPropagation()
-    const grip = e.currentTarget, list = head.current.parentElement, from = e.clientX, was = grip.parentElement.getBoundingClientRect().width
+    const edge = e.currentTarget, list = head.current.parentElement, from = e.clientX, was = edge.parentElement.getBoundingClientRect().width
     let now = null
     const draw = w => { const l = tableLayout(columns, { ...widths, [key]: w }, shape); list.style.setProperty('--tcols', l.cols); list.style.setProperty('--tmin', l.min) }
     const drag = ev => { now = clampWidth(was + ev.clientX - from); draw(now) }
     const done = ev => {
-      for (const t of ['pointermove', 'pointerup', 'pointercancel']) grip.removeEventListener(t, t === 'pointermove' ? drag : done)
+      for (const t of ['pointermove', 'pointerup', 'pointercancel']) edge.removeEventListener(t, t === 'pointermove' ? drag : done)
       if (now == null) return
       if (ev.type === 'pointerup') onWidths({ ...widths, [key]: now })
       else draw(widths?.[key])
     }
-    grip.setPointerCapture?.(e.pointerId)
-    grip.addEventListener('pointermove', drag); grip.addEventListener('pointerup', done); grip.addEventListener('pointercancel', done)
+    edge.setPointerCapture?.(e.pointerId)
+    edge.addEventListener('pointermove', drag); edge.addEventListener('pointerup', done); edge.addEventListener('pointercancel', done)
   }
   const keyDown = (e, key) => {
     if (!e.altKey || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return
     e.preventDefault()
     onColumns(moveColumn(keys, key, keys.indexOf(key) + (e.key === 'ArrowLeft' ? -1 : 1)))
   }
+  const resetWidth = key => { const { [key]: _own, ...rest } = widths; onWidths(rest) }
+  const grip = key => <span className={css.grip} aria-hidden="true" onPointerDown={e => grab(e, key)} onDoubleClick={() => { if (widths?.[key]) resetWidth(key) }} />
+  const bySymbol = sort?.key === 'ticker'
   const left = drop ? keys.filter(k => k !== drop.key) : null
   return (
     // The list hears its own keys; a header button or its menu must not move the selection.
     <div ref={head} role="row" className={css.head} data-list-head="" onKeyDown={e => e.stopPropagation()}>
-      <span role="columnheader" className={css.sym}>Symbol</span>
+      <span role="columnheader" aria-sort={ariaSortFor(sort, 'ticker', 'none')} data-text="" data-on={bySymbol ? '' : undefined} className={`${css.sym} ${css.cell}`}>
+        <button type="button" className={css.name} title="Symbol" onClick={() => onSort('ticker')}><span className={css.label}>Symbol</span>{bySymbol && <span aria-hidden="true">{sort.dir === 'asc' ? '↑' : '↓'}</span>}</button>
+      </span>
+      {shape.setup && (
+        <span role="columnheader" className={css.cell} data-text="">
+          <span className={css.still}>Setup</span>
+          <span className={css.more}>
+            <Menu label="Setup column" trigger="⋯" triggerClassName={css.moreBtn} align="right" width={200}>
+              {widths?.[SETUP] && <MenuItem onSelect={() => resetWidth(SETUP)}>Reset width</MenuItem>}
+              <MenuItem onSelect={() => onSetup(false)}>Remove column</MenuItem>
+              <MenuDivider />
+              <MenuItem onSelect={onChoose}>Choose columns</MenuItem>
+            </Menu>
+          </span>
+          {grip(SETUP)}
+        </span>
+      )}
       {shape.spark && <span role="columnheader" className={css.spark} aria-label="Last 3 months" />}
       {columns.map((c, i) => {
         const on = sort?.key === c.key
@@ -117,13 +138,13 @@ export function TableHead({ columns, sort, widths, shape, onSort, onColumns, onW
                 <MenuDivider />
                 {i > 0 && <MenuItem onSelect={() => onColumns(moveColumn(keys, c.key, i - 1))}>Move left</MenuItem>}
                 {i < keys.length - 1 && <MenuItem onSelect={() => onColumns(moveColumn(keys, c.key, i + 1))}>Move right</MenuItem>}
-                {widths?.[c.key] && <MenuItem onSelect={() => { const { [c.key]: _own, ...rest } = widths; onWidths(rest) }}>Reset width</MenuItem>}
+                {widths?.[c.key] && <MenuItem onSelect={() => resetWidth(c.key)}>Reset width</MenuItem>}
                 {keys.length > 1 && <MenuItem onSelect={() => onColumns(keys.filter(k => k !== c.key))}>Remove column</MenuItem>}
                 <MenuDivider />
                 <MenuItem onSelect={onChoose}>Choose columns</MenuItem>
               </Menu>
             </span>
-            <span className={css.grip} aria-hidden="true" onPointerDown={e => grab(e, c.key)} onDoubleClick={() => { if (widths?.[c.key]) { const { [c.key]: _own, ...rest } = widths; onWidths(rest) } }} />
+            {grip(c.key)}
           </span>
         )
       })}

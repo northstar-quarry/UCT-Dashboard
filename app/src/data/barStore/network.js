@@ -58,6 +58,7 @@ import { nextTask } from '../historyLake/source'
 import { lakeCopyAddsNothing, preIngestLocal, answerReplacesHistory, answerRefusal, answerOldestT, riseKeepFloor, BASIS_EPS, besideDeltaFits } from './reducer'
 import { notePressure } from './serverPressure'
 import { pairCandidate } from '../../lib/cryptoPairs'
+import { joinPartial } from './partialRows'
 import { windowEndOf } from './historyFeed'
 import { seriesStartOf, provenLakeFloor } from './seriesStart'
 import { _closeMismatch } from '../../utils/barsMerge'
@@ -864,6 +865,7 @@ export function createNetwork({
         json = full
         bars = page
       }
+      if (json.partial_from != null && pairCandidate(p.sym)) json = joinPartial(registry.getSnapshot(r.key), json)
       const type = delta ? ACTION.REST_DELTA : ACTION.REST_FULL
       if (!delta) {
         heldFrom.delete(r.key)

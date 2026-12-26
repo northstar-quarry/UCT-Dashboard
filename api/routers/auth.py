@@ -41,7 +41,8 @@ from api.services import rollout_gate
 from api.services import workspace_doc_store
 from api.services import board_bound
 from api.services import save_timing
-from api.services import report_context, support_digest, support_handoff, support_notices
+from api.services import report_context, support_digest, support_handoff, support_member_notice, support_notices
+from api.services import bar_report_check
 from api.services.request_ip import client_ip
 from api.services.auth_db import SupportNotReady as _SupportNotReady
 from api.services.auth_service import (
@@ -104,6 +105,7 @@ from api.services.auth_service import (
     IDEA_OUTCOMES,
     count_unread_tickets,
     rate_ticket,
+    confirm_fix,
     response_time_summary,
     member_support_context,
     list_saved_replies,
@@ -2402,6 +2404,7 @@ def _cascade_delete_user(conn, user_id: str) -> None:
         for orphan_sql in (
             "DELETE FROM ticket_messages    WHERE ticket_id    NOT IN (SELECT id FROM support_tickets)",
             "DELETE FROM ticket_attachments WHERE ticket_id    NOT IN (SELECT id FROM support_tickets)",
+            "DELETE FROM report_recordings  WHERE ticket_id    NOT IN (SELECT id FROM support_tickets)",
             "DELETE FROM report_context     WHERE ticket_id    NOT IN (SELECT id FROM support_tickets)",
             "DELETE FROM watchlist_items    WHERE watchlist_id NOT IN (SELECT id FROM watchlists)",
         ):
@@ -2950,9 +2953,12 @@ def get_report_options(user: dict = Depends(get_current_user)):
 
     `picture`: "auto", "button" or "off" (support_attachments.picture_mode: the SUPPORT_PICTURE_MODE switch,
     read on every call, so setting it needs no deploy). ⛔ It is asked HERE and not through the unread-count
-    poll: that poll is read by always-loaded code, and this answer is only ever needed by the panel."""
-    from api.services import support_attachments as att
-    return {"picture": att.picture_mode()}
+    poll: that poll is read by always-loaded code, and this answer is only ever needed by the panel.
+
+    `recording`: "on" or "off" (support_recordings.recording_mode: the SUPPORT_RECORDING_MODE switch, read the
+    same way). The two switches are separate: either can be off with the other on."""
+    from api.services import support_attachments as att, support_recordings as rec
+    return {"picture": att.picture_mode(), "recording": rec.recording_mode()}
 
 
 # What a member's own routes answer for a conversation that is not theirs or not there. ⛔ A member never reads
@@ -3014,9 +3020,23 @@ def post_resolve_my_ticket(ticket_id: str, user: dict = Depends(get_current_user
     return {"ok": True, "status": "resolved"}
 
 
+@router.post("/tickets/{ticket_id}/fix-confirmed")
+@limiter.shared_limit("30/hour", scope="support-fix-confirmed")
+def post_confirm_my_fix(request: Request, ticket_id: str, user: dict = Depends(get_current_user)):
+    """"Yes, it's fixed": the member answers a report we closed as fixed. It stays closed, and neither page asks
+    again. ("Still wrong" needs no route of its own: it is a reply, and a reply reopens the report.)"""
+    thread = get_ticket_thread(ticket_id, user_id=user["id"])
+    if not thread:
+        raise HTTPException(404, _REPORT_NOT_FOUND)
+    ticket = thread["ticket"]
+    if ticket.get("status") != "resolved" or ticket.get("outcome") != "fixed":
+        raise HTTPException(400, "Only a report marked fixed can be confirmed")
+    return confirm_fix(ticket_id)
+
+
 class TicketRatingRequest(BaseModel):
     rating: int          # 3 great, 2 okay, 1 not good
-    comment: TypedText = ""
+    comment: TypedText | None = None     # left out by the one tap in the report panel: see rate_ticket
 
 
 SUPPORT_RATING_COMMENT_MAX = 2000     # the rating form's own limit (Support.jsx)
@@ -3026,6 +3046,7 @@ SUPPORT_RATING_COMMENT_MAX = 2000     # the rating form's own limit (Support.jsx
 @limiter.shared_limit("20/hour", scope="support-rating")
 def post_rate_my_ticket(request: Request, ticket_id: str, req: TicketRatingRequest, user: dict = Depends(get_current_user)):
     """How did we do? Only on a resolved conversation, only by its member. A rating can be changed."""
+    offered = req.comment is not None
     comment = (req.comment or "").strip()
     if len(comment) > SUPPORT_RATING_COMMENT_MAX:
         raise HTTPException(400, "Comment must be 2000 characters or fewer")
@@ -3034,13 +3055,16 @@ def post_rate_my_ticket(request: Request, ticket_id: str, req: TicketRatingReque
         raise HTTPException(404, _REPORT_NOT_FOUND)
     if thread["ticket"]["status"] != "resolved":
         raise HTTPException(400, "Rate a conversation once it is closed")
+    said_before = (thread["ticket"].get("rating"), thread["ticket"].get("rating_comment") or "")
     try:
-        result = rate_ticket(ticket_id, req.rating, comment)
+        result = rate_ticket(ticket_id, req.rating, comment if offered else None)
     except ValueError:
         raise HTTPException(400, "Rating must be 1, 2 or 3")
+    if not offered:
+        # no comment was offered: what stands is the one on file, and only while the rating is the same
+        comment = said_before[1] if said_before[0] == req.rating else ""
     # A member unhappy with how we handled it: the team hears at once, not at the next review. Once per thing said:
     # sending the same "not good" again posts nothing, so the button cannot fill the channel.
-    said_before = (thread["ticket"].get("rating"), thread["ticket"].get("rating_comment") or "")
     if req.rating == 1 and said_before != (1, comment):
         try:
             from api.services.discord_notify import _send_webhook
@@ -3283,6 +3307,140 @@ def delete_ticket_attachment(attachment_id: str, user: dict = Depends(get_curren
     if not ok:
         raise HTTPException(404, "Attachment not found")
     return {"ok": True}
+
+
+# ── The report's recording (one short screen recording) ────────────────────
+#
+# A report can carry ONE recording beside its ONE picture (api/services/support_recordings.py). It goes the way
+# the picture goes: under the report's first message, once, from the member who sent the report. What a video
+# changes: the file is stored as it came (its container is read from its first bytes, there is no video tool
+# here), it has its own row and its own three routes, and it is served so a video element can seek in it.
+
+# The upload is taken through `request_body_cap` like the picture (see _TICKET_UPLOAD above): capped WHILE it is
+# read, and declared AFTER the auth dependency, so an anonymous caller reads nothing.
+def _recording_cap() -> int:
+    from api.services import support_recordings as rec
+    return rec.MAX_RECORDING_BYTES
+
+
+def _recording_sentence() -> str:
+    from api.services import support_recordings as rec
+    return rec.TOO_BIG_SENTENCE
+
+
+_RECORDING_UPLOAD = body_cap.capped_upload("file", _recording_cap, _recording_sentence)
+
+# What the upload answers when the message is not the report's first. A member can read it (the panel prints a
+# refused upload's words).
+_REPORT_RECORDING_FIRST_ONLY = "A report’s recording goes with its first message"
+# What the upload answers while SUPPORT_RECORDING_MODE is off. The server holds the switch too: a panel opened
+# before the switch was thrown still offers a recording, and its words still go.
+_REPORT_RECORDINGS_OFF = "Recordings are turned off for now"
+_RECORDING_NOT_FOUND = "Recording not found"
+
+
+def _report_recording_slot(ticket_id: str) -> tuple[bool, dict | None]:
+    """(is it a report with a context row, the recording it already has). Two reads of auth.db: the upload route
+    runs this in the threadpool."""
+    from api.services import support_attachments as att, support_recordings as rec
+    return att.has_report(ticket_id), rec.get_recording(ticket_id)
+
+
+@router.post("/tickets/{ticket_id}/messages/{message_id}/recording")
+@limiter.shared_limit("20/hour", scope="support-recordings")
+async def upload_report_recording(
+    request: Request,
+    ticket_id: str,
+    message_id: str,
+    hidden: int = 0,
+    seconds: str = "",
+    user: dict = Depends(get_current_user),
+    file: UploadFile = Depends(_RECORDING_UPLOAD),
+):
+    """Store the report's recording: one short screen recording, WebM or MP4, at most 15 MB. Owner-only.
+
+    Two query parameters, not form fields (the capped upload reads the one file field while it caps the body):
+    `hidden=1` says the member's amounts were hidden in it; `seconds` is how long the browser says it is, a whole
+    number kept for display only (0 to 35; missing or unreadable is 0, never a refusal).
+      * It goes under the report's first message and nowhere else, and only a conversation with a context row
+        has one.
+      * A report carries ONE. A repeat (a retry after a timeout whose first try did arrive) stores nothing and
+        answers with the first recording, `created` false. So does the loser of two uploads that raced.
+      * What it is comes from the file's own first bytes, never from the type the browser claimed: anything that
+        is not WebM or MP4 is refused (400)."""
+    from api.services import support_recordings as rec
+
+    # ⛔ This handler is async (the capped upload is read with await), so it runs ON the event loop: every read
+    # of auth.db and the write of up to 15 MB go to the threadpool.
+    # Ownership + membership check, exactly the picture's: the conversation must belong to the caller, and the
+    # message must be one the caller wrote in it.
+    thread = await run_in_threadpool(get_ticket_thread, ticket_id, user_id=user["id"])
+    if not thread:
+        raise HTTPException(404, _REPORT_NOT_FOUND)
+    if not any(m["id"] == message_id and m.get("sender_id") == user["id"] for m in thread["messages"]):
+        raise HTTPException(404, "Message not found")
+
+    if rec.recording_mode() == "off":
+        raise HTTPException(403, _REPORT_RECORDINGS_OFF)
+    if thread["messages"][0]["id"] != message_id:
+        raise HTTPException(400, _REPORT_RECORDING_FIRST_ONLY)
+    is_report, held = await run_in_threadpool(_report_recording_slot, ticket_id)
+    if not is_report:
+        raise HTTPException(404, _REPORT_NOT_FOUND)
+    if held:                           # it has its recording: nothing is read into memory, nothing is stored
+        return {**rec.recording_said(ticket_id, held), "created": False}
+
+    raw = await file.read()
+    try:
+        row, created = await run_in_threadpool(
+            rec.save_recording, user["id"], ticket_id, message_id, raw, seconds, hidden == 1)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except LookupError:                # the conversation went away while it was stored
+        raise HTTPException(404, _REPORT_NOT_FOUND)
+    return {**rec.recording_said(ticket_id, row), "created": created}
+
+
+@router.get("/tickets/{ticket_id}/recording")
+def get_report_recording(ticket_id: str, user: dict = Depends(get_current_user)):
+    """The report's recording, or {"recording": null} when it has none. The member who owns the conversation,
+    and a real admin: anybody else is answered as if there were no such conversation (the smoke account too,
+    like the picture's doors)."""
+    from api.services import support_recordings as rec
+    owner = rec.ticket_owner(ticket_id)
+    if owner is None or not (owner == user["id"] or _sees_every_picture(user)):
+        raise HTTPException(404, _REPORT_NOT_FOUND)
+    row = rec.get_recording(ticket_id)
+    return {"recording": rec.recording_said(ticket_id, row) if row else None}
+
+
+@router.get("/tickets/{ticket_id}/recordings/{filename}")
+def serve_report_recording(ticket_id: str, filename: str, user: dict = Depends(get_current_user)):
+    """Serve the recording's file. The member who owns the conversation, and a real admin.
+
+    A video element seeks with Range requests: FileResponse answers them (206 with Content-Range), and the path
+    is kept out of the gzip layer (api/main.py, _is_gzip_exempt), which would otherwise compress a part of a file
+    that is already compressed and break the seek.
+    ⛔ The file is a member's upload, stored as it came. It is only ever sent as the video type its first bytes
+    named when it was stored, never sniffed, never as a download name of the member's choosing, and with a policy
+    that lets it load nothing and run nothing if it is ever opened as a page."""
+    from api.services import support_recordings as rec
+    is_admin = _sees_every_picture(user)
+    found = rec.stored_file(ticket_id, filename, user_id=None if is_admin else user["id"])
+    if not found:
+        raise HTTPException(404, _RECORDING_NOT_FOUND)
+    path, row = found
+    return FileResponse(
+        str(path),
+        media_type=row["mime"],
+        headers={
+            # no-store: a member's recording is not kept by the browser after they sign out on a shared machine.
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": f'inline; filename="recording.{rec.EXTENSIONS[row["mime"]]}"',
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+    )
 
 
 # ── Danger zone: request account deletion ──────────────────────────────────
@@ -3609,6 +3767,44 @@ def admin_ticket_thread(ticket_id: str, user: dict = Depends(get_current_user)):
     return thread
 
 
+class BarCheckBody(BaseModel):
+    """POST bar-check: {}. It carries nothing; it is here so that this route takes only a JSON object (FastAPI
+    answers 422 to a text/plain body, to no body and to a list), the way the reply route does."""
+
+
+BAR_CHECK_NOT_FOR_THIS_ACCOUNT = "This account cannot run a bar check"
+BAR_CHECK_NO_SUCH_REPORT = "This report was not found"
+REPORT_HAS_NO_BAR = "This report has no bar"
+
+
+# shared_limit, not limit: the path holds an id (see the note beside scope="support-messages"). A refused press
+# (403, 404) counts toward the twenty; a body that is not a JSON object (422) never reaches the count.
+@router.post("/admin/tickets/{ticket_id}/bar-check")
+@limiter.shared_limit("20/hour", scope="support-bar-check")
+def admin_ticket_bar_check(request: Request, ticket_id: str, body: BarCheckBody,
+                           user: dict = Depends(get_current_user)):
+    """Admin-only (Release 4): compare the bar a report carries with the bar we store and the data provider's.
+    READ ONLY: one read of our store and at most one request to the provider (8 seconds at worst); it writes
+    nothing, sends nothing to the member or to anybody else, and changes no report. A plain `def`, so it runs
+    in the thread pool, off the event loop. 200 for every verdict; the answer is api/services/bar_report_check.py's."""
+    _require_admin(user)
+    if not _is_real_admin(user):          # the smoke account is an admin by role: it spends no provider request
+        raise HTTPException(403, BAR_CHECK_NOT_FOR_THIS_ACCOUNT)
+    thread = get_ticket_thread(ticket_id)
+    if not thread:
+        raise HTTPException(404, BAR_CHECK_NO_SUCH_REPORT)        # the owner's screen prints this sentence as it is
+    context = get_report_context(ticket_id)
+    bar = context.get("bar") if context else None
+    if not bar:
+        raise HTTPException(404, REPORT_HAS_NO_BAR)
+    try:
+        # When the report was made: the bar's "forming" flag counts only when that is before the bar ended.
+        made = bar_report_check.reported_seconds((thread.get("ticket") or {}).get("created_at"))
+        return bar_report_check.check_ticket_bar(ticket_id, bar, reported_at=made)
+    except bar_report_check.NoBar:
+        raise HTTPException(404, REPORT_HAS_NO_BAR)
+
+
 def _is_real_admin(user: dict) -> bool:
     """False for the one synthetic account automation signs in as (`_smoke_user_id`, the smoke-login allow-list)."""
     return user.get("id") != _smoke_user_id()
@@ -3894,6 +4090,53 @@ def admin_delete_saved_reply(reply_id: str, user: dict = Depends(get_current_use
     _require_admin(user)
     if not delete_saved_reply(reply_id):
         raise HTTPException(404, "Saved reply not found")
+    return {"ok": True}
+
+
+# ── The one-line notice for members (api/services/support_member_notice.py) ──
+# Read by everyone through GET /api/support/status. Posting and taking down are the owner's: a person, never the
+# synthetic account automation signs in as.
+
+class MemberNoticeRequest(BaseModel):
+    text: TypedText
+
+
+def _notice_changed():
+    from api.routers.support_status import forget_cached_status
+    forget_cached_status()
+
+
+@router.get("/admin/support/notice")
+def admin_get_member_notice(user: dict = Depends(get_current_user)):
+    _require_admin(user)
+    return {"notice": support_member_notice.get_notice(), "hours": support_member_notice.NOTICE_HOURS,
+            "max": support_member_notice.NOTICE_MAX}
+
+
+@router.post("/admin/support/notice")
+def admin_post_member_notice(req: MemberNoticeRequest, user: dict = Depends(get_current_user)):
+    """Admin-only: post the notice members read in the Help menu, the report panel and on the Support page."""
+    _require_admin(user)
+    if not _is_real_admin(user):
+        raise HTTPException(403, "Admin access required")
+    try:
+        notice = support_member_notice.set_notice(req.text)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    _notice_changed()
+    log_activity(user["id"], "support_notice_posted", details=notice["text"])
+    return {"notice": notice}
+
+
+@router.delete("/admin/support/notice")
+def admin_clear_member_notice(user: dict = Depends(get_current_user)):
+    _require_admin(user)
+    if not _is_real_admin(user):
+        raise HTTPException(403, "Admin access required")
+    cleared = support_member_notice.clear_notice()
+    _notice_changed()
+    if cleared:
+        log_activity(user["id"], "support_notice_cleared")
     return {"ok": True}
 
 
@@ -4753,7 +4996,8 @@ def enforce_board_bound(user_id, key: str, value) -> None:
     bound's own sentence). An over-bound board that keeps its size or shrinks still saves; the
     stored value is read only when the new one is over the bound. ``api/services/board_bound.py``
     owns the rule; every door that writes the board (this router, ``/api/workspace/doc/apply`` and
-    ``/api/workspace/doc/restore``) calls this one function."""
+    ``/api/workspace/doc/restore``, and ``/api/workspace/doc/supersede`` for the history-only copy) calls this one
+    function."""
     refusal = board_bound.check(key, value, lambda: get_user_preferences(user_id).get(key))
     if refusal:
         raise HTTPException(status_code=400, detail=refusal)

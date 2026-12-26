@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Many drawings made on one bar: which ones the clean-up past the maximum takes (engine 155, hist-check-654 to -656).",
+  "mutants": [
+    {
+      "id": "BD-1",
+      "mutant": "the running bar's own are spared everywhere again",
+      "file": "app/src/components/chart/engine/objectPool.js",
+      "from": "return (old.length ? old : loose)",
+      "to": "return loose.filter((o) => o.createdBar !== bar)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/burstsOfDrawings.test.js",
+      "expectRed": "hist-check-654"
+    },
+    {
+      "id": "BD-2",
+      "mutant": "the last bar is cleared like any other",
+      "file": "app/src/components/chart/engine/objectPool.js",
+      "from": "bar === lastBar ? loose.filter",
+      "to": "false ? loose.filter",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/burstsOfDrawings.test.js",
+      "expectRed": "hist-check-654"
+    },
+    {
+      "id": "BD-3",
+      "mutant": "a past bar is cleared like the last one",
+      "file": "app/src/components/chart/engine/objectPool.js",
+      "from": "bar === lastBar ? loose.filter",
+      "to": "true ? loose.filter",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/burstsOfDrawings.test.js",
+      "expectRed": "hist-check-656"
+    },
+    {
+      "id": "BD-4",
+      "mutant": "one a variable holds is taken",
+      "file": "app/src/components/chart/engine/objectPool.js",
+      "from": "all.filter((o) => !held(o.id))",
+      "to": "all",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/burstsOfDrawings.test.js",
+      "expectRed": "one a variable holds"
+    },
+    {
+      "id": "BD-5",
+      "mutant": "the page lane does not know its last bar",
+      "file": "app/src/components/chart/engine/objectRuntime.js",
+      "from": "cap, bar, barCount - 1,",
+      "to": "cap, bar, null,",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/burstsOfDrawings.test.js",
+      "expectRed": "the page lane"
+    }
+  ]
+}

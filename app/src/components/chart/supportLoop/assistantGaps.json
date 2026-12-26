@@ -190,13 +190,10 @@
    "kind": "data",
    "cannot": "A value read from a lower timeframe than the chart's",
    "source": "//@version=5\nindicator(\"probe\", overlay=true)\nv = request.security(syminfo.tickerid, \"5\", close)\nplot(v, \"5 minute close\")\n",
-   "runs": false,
+   "runs": true,
    "lane": "host",
-   "state": "not-yet",
-   "headline": "Not yet: Data from another symbol or timeframe",
-   "guard": "pine:request",
-   "family": "request",
-   "why": "this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly (and `2D`, `3D`, `4D`, `5D`, `10D`, `15D`, `2W`, `3W`,"
+   "state": "runs",
+   "headline": "Runs on the chart; not in alerts, screens or scans"
   },
   {
    "id": "linefill",

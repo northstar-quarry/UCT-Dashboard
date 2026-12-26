@@ -23,6 +23,8 @@ const Pick = ({ label, pairs, value, onPick }) => (
 )
 const showOf = about => about.set.show || (about.spec?.rank?.top_n ? 'moves' : 'found')
 const known = d => Number.isFinite(d.n)
+/** The days before the first one on file have nothing to draw, so the picture starts at that one. */
+const firstOnFile = all => Math.max(0, all.findIndex(d => known(d) || d.wait))
 const days = n => `${formatNumber(n)} ${n === 1 ? 'day' : 'days'}`
 const listed = words => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0])
 
@@ -45,18 +47,19 @@ function Days({ about }) {
       <Picture about={about} got={got} box={box} size={size}
         legend={x => x.failed && counted.length > 0 && <button type="button" className={focus.linkBtn} onClick={again}>Retry</button>}
         notes={x => {
-          const gaps = x.days.filter(d => !known(d) && !d.wait).length, cut = x.days.findLast(d => d.cut)
+          const first = firstOnFile(x.days), gaps = x.days.slice(first).filter(d => !known(d) && !d.wait).length, cut = x.days.findLast(d => d.cut)
           return [
             x.left > 0 && (x.failed ? `${days(x.left)} could not be counted` : `Counting, ${days(x.left)} to go`),
             about.narrowed && 'Of the whole screen, not only the part on show',
             cut && `${stocks(cut.of)} on file from ${formatSessionDate(cut.d)}, ${formatNumber(cut.cut)} before`,
+            first > 0 && `No day before ${formatSessionDate(x.days[first].d)} is on file`,
             gaps > 0 && `${days(gaps)} not on file`,
           ]
         }}>
         {x => {
           if (x.refused) return <Say text={`This screen cannot be counted on past days. There is no history of ${listed(x.refused.map(r => (about.fields.of(r.key) ? midLabel(labelOf(about.fields.of(r.key))) : r.label)))}.`} />
           if (!counted.length) return x.failed ? <Say text="The past days could not be counted just now." button="Retry" onClick={again} /> : <Say text={x.left ? 'Counting the past days.' : 'None of these days is on file.'} />
-          return <Timeline about={about} days={x.days} live={x.live} moves={showOf(about) === 'moves'} size={size} />
+          return <Timeline about={about} days={x.days.slice(firstOnFile(x.days))} live={x.live} moves={showOf(about) === 'moves'} size={size} />
         }}
       </Picture>
       {told && !got.late && <CameAndWent about={about} day={told} />}
@@ -70,7 +73,7 @@ function Timeline({ about, days: all, live, moves, size }) {
   const left = 34, right = 10, top = 20, bottom = 24
   const w = Math.max(40, width - left - right), h = Math.max(30, height - top - bottom)
   const slot = w / all.length, X = i => left + slot * (i + 0.5)
-  const stick = Math.max(0.75, Math.min(26, slot - (slot >= 5 ? 2 : slot >= 3 ? 1 : slot * 0.28)))
+  const stick = Math.max(0.75, Math.min(Math.max(26, slot * 0.55), slot - (slot >= 5 ? 2 : slot >= 3 ? 1 : slot * 0.28)))
   const most = Math.max(1, ...all.map(d => (moves ? d.new : d.n) ?? 0)), least = moves ? Math.max(1, ...all.map(d => d.gone ?? 0)) : 0
   const Y = v => top + h * (most - v) / (most + least)
   const base = Y(0)
@@ -79,6 +82,7 @@ function Timeline({ about, days: all, live, moves, size }) {
   const runs = moves ? [] : stretchesOf(all, d => d.n)
   const last = runs.at(-1)
   const at = all.findIndex(d => d.d === over), seen = all[at] || null, mine = all.findIndex(d => d.d === about.onDay)
+  const here = mine >= 0 ? mine : all.findIndex(d => d.d === live) // the day the list is on: today's, when it is on no other
   const cut = all.findLastIndex(d => d.cut), cutX = cut > 0 ? left + slot * cut : null
   const medianText = last?.median != null ? `Median ${formatNumberMax(last.median)}` : '', end = medianText && placeEnd(X((last.from + last.to) / 2), medianText, width)
   const cutText = cut > 0 ? (all[cut].of > all[cut].cut ? 'More stocks on file' : 'Fewer stocks on file') : ''
@@ -91,7 +95,7 @@ function Timeline({ about, days: all, live, moves, size }) {
     if (next !== null) { e.preventDefault(); e.stopPropagation(); setOver(all[next].d) } else if (e.key === 'Enter' && seen) { e.preventDefault(); go(seen) }
   }
   const bar = (d, i, v, kind) => v > 0 && (
-    <path key={`${d.d}${kind}`} data-day={d.d} className={css.stick} data-kind={kind} data-on={i === mine ? '' : undefined} data-over={i === at ? '' : undefined}
+    <path key={`${d.d}${kind}`} data-day={d.d} className={css.stick} data-kind={kind} data-on={i === here ? '' : undefined} data-over={i === at ? '' : undefined}
       d={kind === 'gone' ? hung(X(i) - stick / 2, stick, base, Y(-v)) : barPath(X(i) - stick / 2, stick, Y(v), base)} />
   )
   return (

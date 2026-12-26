@@ -18,7 +18,7 @@
 // No chart sets it, so the chart's `interpret` options are the ones they were.
 import { specializeNumbers } from './numberSettings.js'
 import { documentBudget } from './ast/budget'   // ⭐⭐ E1b: a document's trees run under its class
-import { interpret, monthReadSymbols, listingSeedIsUnpinned, SERIES_EVENT_RECORD, SERIES_UNKNOWN_BEFORE_FIRST, SERIES_FRESHNESS, isoDay } from './ast/interpret'
+import { interpret, monthReadSymbols, listingSeedIsUnpinned, LISTING_SEED_PINNED_FROM_VERSION, SERIES_EVENT_RECORD, SERIES_UNKNOWN_BEFORE_FIRST, SERIES_FRESHNESS, isoDay } from './ast/interpret'
 import { ENGINE_ERROR, isRefusal } from './ast/parse'
 import { monthReadNotes } from './monthsOnWeeks.js'
 import { foldBound, bindConstsFor } from './ast/bind'
@@ -795,7 +795,17 @@ export function listingOptsFor(def, ctx) {
   }
   return { historyFromListing: true,
     ...(def.meta.naConditionFalse === true ? { naConditionFalse: true } : {}),
-    ...(listingSeedUnpinnedFor(def) ? { listingSeedUnpinned: true } : {}) }
+    ...(listingSeedUnpinnedFor(def) ? { listingSeedUnpinned: true } : {}),
+    ...(listingRunsUpdateFor(def) ? { listingRunsUpdate: true } : {}) }
+}
+
+/** ⭐⭐ (engine 156) IS EVERY RUNNING VALUE OF THIS DOCUMENT RUN FROM BAR 0? The one spelling whose first bar IS its start,
+ *  `x = na(x[1]) ? S : U`, is a v1/v2 one (v3 took a declaration that reads itself out of the language), so a v3+ script's
+ *  `var x = S` runs its lines on the first bar like on any other. ⚰️ Both readings were kept for every version, and
+ *  `var x = 0.0` / `x := x * 0.5 + close` was blank for its first 250 bars from the listing (`hist-check-672` to `-674`). */
+export function listingRunsUpdateFor(def) {
+  const meta = def && def.meta
+  return !!meta && Number.isInteger(meta.doorVersion) && Number(meta.pineVersion) >= LISTING_SEED_PINNED_FROM_VERSION
 }
 
 /** ⭐⭐ W34-I4b — does this document's Pine version leave bar 0's history

@@ -160,7 +160,7 @@ describe('with "Hide my amounts" on', () => {
   })
 
   it('every private panel code is covered, by its own code', () => {
-    expect(PRIVATE_PANEL_CODES).toEqual(['SIZE', 'CHK', 'PLAN', 'PERF', 'MYH', 'RISK', 'DROP', 'ALRT', 'RSCH'])
+    expect(PRIVATE_PANEL_CODES).toEqual(['SIZE', 'CHK', 'PLAN', 'PERF', 'MYH', 'RISK', 'DROP', 'ALRT', 'RSCH', 'ASK'])
     for (const code of PRIVATE_PANEL_CODES) {
       const page = masked(`<section data-code="${code}"><p>Equity 104,220.18</p></section><section data-code="x${code}"><p>Volume 9,000</p></section>`)
       expect(page.querySelectorAll('p')[0].textContent).toBe(`Equity ${M}`)

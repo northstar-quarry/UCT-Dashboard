@@ -316,7 +316,7 @@
    "sha256": "5f1f127ace05ae3ac71fdb5d2d12429741ad9213dfc5a8db5bcbbee20b4cc365",
    "title": "Hist Check 40",
    "source": "tools/visual_conformance/probes/hist-check-40.pine",
-   "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-40-rddt-1d-2026-12-22) it draws something that differs from TradingView: labels text of label #35: TradingView \"12.3\", ours null",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-40-rddt-1d-2026-12-22) it draws something that differs from TradingView: labels text of label #46: TradingView \"12.3\", ours null",
    "evidence": {
     "diverge": [
      {
@@ -324,7 +324,7 @@
       "symbol": "NYSE:RDDT",
       "timeframe": "1D",
       "kind": "drawn",
-      "firstDiverging": "labels text of label #35: TradingView \"12.3\", ours null"
+      "firstDiverging": "labels text of label #46: TradingView \"12.3\", ours null"
      }
     ],
     "match": [],

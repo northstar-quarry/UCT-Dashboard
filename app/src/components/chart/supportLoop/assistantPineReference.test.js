@@ -58,6 +58,8 @@ const flagOf = (rel) => (fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8
   .match(/source\.(VITE_[A-Z0-9_]+)\s*===\s*'1'/) || [])[1]
 vi.stubEnv(flagOf('src/components/chart/engine/objectsOnlyPaneGate.js'), '1')
 vi.stubEnv(flagOf('src/components/chart/engine/runtimePaneGate.js'), '1')
+// (2026-12-25) bars inside the day: on in production since that day, so the assistant is told they are read
+vi.stubEnv('VITE_PINE_LOWER_TF_ENABLED', '1')
 // WHAT IS GENERATED MUST NOT DEPEND ON BOX LOAD EITHER: a recipe stopped by the wall clock on a busy runner
 // would be written (or compared) as one that does not run. Every run in this file reads a stepping clock.
 let runClock = null

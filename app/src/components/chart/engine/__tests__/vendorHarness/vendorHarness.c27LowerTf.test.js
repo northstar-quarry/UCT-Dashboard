@@ -68,10 +68,8 @@ describe('C27 witness 1 — TradingView\'s 60m regular-session bars are its 5m b
       equal++
     }
     expect(equal).toBe(12) // 2026-09-24 from 11:30 (5) + 2026-09-25 whole (7)
-    // the 5m capture starts 2026-09-24 10:55, so the 10:30 bucket is short: absent,
-    // and that session incomplete — the vendor's own 10:30 bar differs from it
-    expect(built.sessions.get(20260924).complete).toBe(false)
-    expect(built.sessions.get(20260925).complete).toBe(true)
+    // the 5m capture starts 2026-09-24 10:55, inside the 10:30 bucket, so that one is
+    // absent — the vendor's own 10:30 bar differs from what is left of it
     expect(built.bars.some((b) => b.t === 1790260200)).toBe(false) // 2026-09-24 10:30 ET
     // the bucket opens: 09:30 + 60k, the last one 15:30 — never the clock hour
     expect([...new Set(rows(SPY_60_RTH).map((b) => hhmm(b.t)))].sort((a, b) => a - b))
@@ -123,6 +121,7 @@ describe('C27 mechanism — replayed on TradingView\'s SPY 1D chart with its own
       if (readClose.unknown[i]) continue
       known++
       const last = lastByDay.get(keyOf(chart[i]))
+      if (!last) continue
       expect(readClose.column[i], chart[i].t).toBe(last.c)
       if (readClose.column[i] !== chart[i].c) differs++
     }
@@ -130,28 +129,28 @@ describe('C27 mechanism — replayed on TradingView\'s SPY 1D chart with its own
     expect(differs).toBeGreaterThan(2700)
   })
 
-  it('⛔ every day before the intraday history, and the partial newest session, is UNKNOWN — never `na`', () => {
+  it('every day before the intraday history has none and reads `na`; a short day has the bars it has', () => {
     const first = Math.min(...byDay.keys())
     let before = 0
     for (let i = 0; i < chart.length; i++) {
-      if (keyOf(chart[i]) < first) { expect(readClose.unknown[i], chart[i].t).toBe(1); before++ }
+      if (keyOf(chart[i]) < first) { expect([readClose.unknown[i], readClose.column[i], readClose.arrays[i]], chart[i].t).toEqual([0, NaN, []]); before++ }
     }
     expect(before).toBeGreaterThan(5000)
-    // every session the capture holds SHORT of TradingView's own calendar for that
-    // day is unknown — pre-2019 half-days, whose session TradingView keeps at 16:00
+    // a session the capture holds SHORT of TradingView's own calendar for that
+    // day reads its last bar all the same — pre-2019 half-days, whose session TradingView keeps at 16:00
     // while trading stopped at 13:00 (2017-11-24 holds 5 of 7 buckets)
     const short = [...byDay].filter(([k, bs]) => bs.length < Math.ceil((tradingViewCloseMinute(k) - 570) / 60))
     expect(short.map(([k]) => k)).toContain(20171124)
     for (const [k] of short) {
       const j = chart.findIndex((b) => keyOf(b) === k)
-      if (j >= 0) expect(readClose.unknown[j], k).toBe(1)
+      if (j >= 0) expect(readClose.column[j], k).toBe(lastByDay.get(k).c)
     }
-    // a half-day TradingView DOES apply (13:00 close, four buckets) is COMPLETE
+    // and so does a half-day TradingView DOES apply (13:00 close, four buckets)
     const half = [...byDay].filter(([k, bs]) => tradingViewCloseMinute(k) === 780 && bs.length === 4)
     expect(half.length).toBeGreaterThan(5)
     for (const [k] of half) {
       const j = chart.findIndex((b) => keyOf(b) === k)
-      expect(readClose.unknown[j], k).toBe(0)
+      expect(readClose.arrays[j], k).toHaveLength(4)
     }
   })
 
@@ -159,8 +158,9 @@ describe('C27 mechanism — replayed on TradingView\'s SPY 1D chart with its own
     let checked = 0
     for (let i = 0; i < chart.length; i++) {
       if (readClose.unknown[i]) { expect(readClose.arrays[i]).toBe(null); continue }
-      expect(readClose.arrays[i], chart[i].t).toEqual(byDay.get(keyOf(chart[i])).map((b) => b.c))
-      checked++
+      const held = byDay.get(keyOf(chart[i])) || []
+      expect(readClose.arrays[i], chart[i].t).toEqual(held.map((b) => b.c))
+      if (held.length) checked++
     }
     expect(checked).toBeGreaterThan(2900)
   })
@@ -186,25 +186,19 @@ describe('C27 mechanism — replayed on TradingView\'s SPY 1D chart with its own
     expect(compared).toBeGreaterThan(2900)
   })
 
-  it('⛔ a missing 60m bar poisons exactly the days within the expression\'s reach', () => {
+  it('without one 60m bar the average reads the five there are, and only the bars that would have read it differ', () => {
     const tree = parseFormula('sma(close, 5)').ast
     const cutAt = store.findIndex((b) => ymdOf(b.t) === 20250505 && hhmm(b.t) === 690)
     expect(cutAt).toBeGreaterThan(0)
     const cut = store.slice(0, cutAt).concat(store.slice(cutAt + 1))
-    const whole = readLowerTf({ tree, code: '60', sourceCode: '60', chartTf: 'D', chartBars: chart, storeBars: store })
-    const hurt = readLowerTf({ tree, code: '60', sourceCode: '60', chartTf: 'D', chartBars: chart, storeBars: cut })
-    const at = (k) => chart.findIndex((b) => keyOf(b) === k)
-    expect(hurt.unknown[at(20250505)]).toBe(1) // its own session is incomplete
-    expect(hurt.unknown[at(20250502)]).toBe(0) // the day before is untouched
-    // sma(5) at the next day's last bar reads 5 of its own 7 buckets: past the gap
-    expect(hurt.unknown[at(20250506)]).toBe(0)
-    let same = 0
-    for (let i = at(20250506); i < chart.length; i++) {
-      if (hurt.unknown[i] || whole.unknown[i]) continue
-      expect(hurt.column[i], chart[i].t).toBe(whole.column[i])
-      same++
-    }
-    expect(same).toBeGreaterThan(300)
+    const read = (storeBars) => readLowerTf({ tree, code: '60', sourceCode: '60', chartTf: 'D', chartBars: chart, storeBars })
+    const [whole, less] = [read(store), read(cut)]
+    const differ = chart.flatMap((b, i) => (Object.is(whole.column[i], less.column[i]) ? [] : [keyOf(b)]))
+    expect(differ).toEqual([20250505])   // (its last bar reads 11:30, the fifth back; the next day's reads its own)
+    const five = byDay.get(20250505)
+    const at = less.arrays[chart.findIndex((b) => keyOf(b) === 20250505)]
+    expect(at).toHaveLength(6)
+    expect(at[4]).toBeCloseTo((five[1].c + five[3].c + five[4].c + five[5].c + five[0].c) / 5, 9)
   })
 })
 

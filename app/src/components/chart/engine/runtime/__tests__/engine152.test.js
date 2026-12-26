@@ -136,10 +136,11 @@ describe('a request read by many lines is one request', () => {
     expect(one.filter((v) => v !== null).length).toBeGreaterThan(150)
     expect(drawn(`${K}c = ${HA}\nplot(ta.sma(c, 5))\n${twenty('c')}`)).toEqual(one)
   })
-  it('forty different ones are allowed, as on TradingView, and the forty-first stops the script by name', () => {
+  // (engine 155: 64, the most TradingView's own plans allow; 40 before)
+  it('sixty-four different ones are allowed, as on TradingView, and the sixty-fifth stops the script by name', () => {
     const lots = (n) => `${K}${Array.from({ length: n }, (_, i) => `plot(${ask('W', `close * ${i + 1}`)} + k)`).join('\n')}`
-    expect(drawn(lots(40)).some((v) => v !== null)).toBe(true)
-    expect(() => drawn(lots(41))).toThrow(/other symbols or timeframes a script may request/)
+    expect(drawn(lots(64)).some((v) => v !== null)).toBe(true)
+    expect(() => drawn(lots(65))).toThrow(/other symbols or timeframes a script may request/)
   })
 })
 

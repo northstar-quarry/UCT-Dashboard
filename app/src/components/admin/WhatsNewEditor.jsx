@@ -40,6 +40,7 @@ import {
   linesOf, movedLine, postedLine, publishAsk, publishedLine, weekOption, withEntry,
 } from './whatsNewEditorCopy'
 import s from './WhatsNewEditor.module.css'
+import { failureDetail } from '../../lib/responseBody'
 
 export const WHATS_NEW_ADMIN_URL = '/api/auth/admin/whats-new'
 export const CARD_ID = 'whats-new-editor'
@@ -68,8 +69,8 @@ async function call(url, method, body) {
   const refused = new Error(String(r.status))
   refused.status = r.status
   if (SAYS_WHY.includes(r.status)) {
-    const said = await r.json().catch(() => null)
-    if (typeof said?.detail === 'string' && said.detail.trim()) refused.sentence = said.detail.trim()
+    const said = await failureDetail(r)
+    if (said && said.trim()) refused.sentence = said.trim()
   }
   throw refused
 }

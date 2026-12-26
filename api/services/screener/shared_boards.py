@@ -6,8 +6,9 @@ side of it is `app/src/pages/screener/workspace/sharedBoard.js`; the lists below
 `tests/test_screener_shared_boards.py`.
 
   * WHAT LEAVES: which widgets, where, on which color link, their tabs, and the settings named in `_OPTIONS`: how rows are
-    drawn, which columns and figures, a widget's own colors and text size, a chart's timeframe.
-  * WHAT NEVER DOES: a screen or its filters, a part of a list, a stock, a past day, a formula, a name typed on a widget or a
+    drawn, which columns and figures, a widget's own colors and text size, a chart's timeframe, and of an options widget its
+    ready-made filters, its order and the kind of stocks it is about.
+  * WHAT NEVER DOES: a screen or its filters, option filters of a member's own, a part of a list, a stock, a past day, a formula, a name typed on a widget or a
     tab. They have no entry in `_OPTIONS`, and an option without an entry is left out here as it is by the client.
   * A board that is not one is REFUSED (`BoardRefused`, a sentence for the member). A setting this server cannot read (a
     column it does not have) is left out, so the widget shows what it shows by itself.
@@ -18,7 +19,7 @@ from __future__ import annotations
 import re
 from typing import Any, Callable
 
-from api.services.screener import filters, match_days, snapshot_db
+from api.services.screener import filters, match_days, option_widgets, snapshot_db
 from api.services.screener.workspace_prefs import COLS, MAX_TABS, MAX_WIDGETS, ROWS
 
 VERSION = 2
@@ -30,6 +31,9 @@ DAY_SHOWS = ("found", "moves")
 MAX_FIGURES = 6
 MAX_COLUMNS = 30
 WIDTHS = (44, 480)
+#: The columns of a list in its own row style, and how wide one can be (lineColumns.js).
+LINE_COLUMNS = ("ticker", "rs_rank", "chg_pct_1d", "price")
+LINE_WIDTHS = (28, 240)
 TEXT_SIZES = (10, 14)
 
 S_UNREADABLE = "That board can't be read."
@@ -88,11 +92,11 @@ def _columns(v: Any) -> Any:
     return kept or _LEFT_OUT
 
 
-def _widths(v: Any) -> Any:
-    if not isinstance(v, dict):
-        return _LEFT_OUT
-    kept = {k: w for k, w in v.items() if _known_column(k) and _is_int(w, *WIDTHS)}
-    return dict(list(kept.items())[:MAX_COLUMNS]) or _LEFT_OUT
+def _widths(known: Callable, bounds: tuple[int, int]) -> Callable:
+    def check(v: Any) -> Any:
+        kept = {k: w for k, w in v.items() if known(k) and _is_int(w, *bounds)} if isinstance(v, dict) else {}
+        return dict(list(kept.items())[:MAX_COLUMNS]) or _LEFT_OUT
+    return check
 
 
 def _measure(v: Any) -> dict | None:
@@ -115,6 +119,23 @@ def _gradient(v: Any) -> Any:
     return ends if ends and all(isinstance(c, str) and _HEX.fullmatch(c) for c in ends.values()) else _LEFT_OUT
 
 
+def _sort(kind: str, *also: str) -> Callable:
+    """The order of an options list: `{key, dir}`, by one of its own columns."""
+    keys = (*option_widgets.SORTS[kind], *also)
+
+    def check(v: Any) -> Any:
+        ok = isinstance(v, dict) and v.get("key") in keys and v.get("dir") in ("asc", "desc")
+        return {"key": v["key"], "dir": v["dir"]} if ok else _LEFT_OUT
+    return check
+
+
+def _of_options(kind: str, *also: str) -> dict[str, Callable]:
+    return {"of": _one_of(option_widgets.SCOPES[kind][1:]), "sort": _sort(kind, *also)}
+
+
+#: The ready-made filters of an options list (options/sets.json; `tests/test_screener_shared_boards.py` holds them equal).
+OPTION_SETS = ("high_iv_short_premium", "cheap_far_otm_calls", "tight_spread_liquid", "near_the_money", "this_week", "protective_puts", "deep_calls")
+
 _LOOK = {"bgMode": _one_of(("solid", "gradient")), "bg": _text(_HEX), "bgGradient": _gradient, "textColor": _text(_HEX),
          "upColor": _text(_HEX), "downColor": _text(_HEX), "fontSize": _whole(*TEXT_SIZES)}
 
@@ -129,7 +150,10 @@ def _pick(raw: Any, checks: dict[str, Callable]) -> dict[str, Any]:
 #: The settings that travel, by widget type. The look of a widget (`settings`, `ownLook`) goes with every one of the
 #: Screener's own (`screen...`). A type that is not here, every other Charts widget among them, travels without settings.
 _OPTIONS: dict[str, dict[str, Callable]] = {
-    "screenResults": {"rows": _one_of(ROW_STYLES), "cols": _columns, "widths": _widths, "grid": _text(_GRID),
+    "screenResults": {"rows": _one_of(ROW_STYLES), "cols": _columns, "grid": _text(_GRID),
+                      # "setup" is the list's own words, a column of the table and none of the server's
+                      "widths": _widths(lambda k: k == "setup" or _known_column(k), WIDTHS), "setup": _one_of((True,)),
+                      "lineWidths": _widths(lambda k: k in LINE_COLUMNS, LINE_WIDTHS),
                       "nth": _whole(1, MAX_WIDGETS), **{k: _one_of((True,)) for k in SWITCHES}},
     "screenNumber": {"figures": _figures},
     "screenGroups": {"by": _field("enum")},
@@ -137,6 +161,10 @@ _OPTIONS: dict[str, dict[str, Callable]] = {
     "screenPlot": {"x": _field("range"), "y": _field("range"), "size": _field("range")},
     "screenHeat": {"by": _field("enum", "none"), "size": _field("range", "none"), "tint": _field("range")},
     "screenDays": {"look": _one_of(match_days.LOOKS), "show": _one_of(DAY_SHOWS)},
+    option_widgets.CONTRACTS: {**_of_options(option_widgets.CONTRACTS), "set": _one_of(OPTION_SETS)},
+    option_widgets.VOLUME: {**_of_options(option_widgets.VOLUME), "floor": _one_of(option_widgets.FLOORS)},
+    option_widgets.RANK: {**_of_options(option_widgets.RANK, "iv_rank", "iv", "open_interest", "underlying"), "end": _one_of(("low",))},
+    option_widgets.INTEREST: {**_of_options(option_widgets.INTEREST), "by": _one_of(("contracts",)), "side": _one_of(("call", "put"))},
     "chart": {"tf": _text(_TF)},
 }
 

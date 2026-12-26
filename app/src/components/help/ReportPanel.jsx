@@ -21,31 +21,53 @@
 // at 1024 px or narrower, and the row is mounted again when the window crosses that line: the picture, its boxes,
 // "Hide my amounts" and Remove are held in a keeper made here, in memory, next to the draft, so they survive it. And
 // once the member has used the row, no picture is ever taken by itself again for this open panel.
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+//
+// ⛔ A SHORT RECORDING OF THIS TAB (2026-12-26, recording/). Where the browser can record one tab, the form offers it
+// under the picture row. The recorder lives in the SHELL (recordingKeeper.js): it outlives a change of kind, and the
+// panel getting out of the way while the tab records (ReportFrame.jsx `away`), when a small bar with Stop stands in
+// its place (recording/RecordingBar.jsx). Like the picture, the recording is shown first, lives in memory only, and
+// is uploaded after the words, under the report's first message.
+//
+// ONE FRAME, SEVERAL PAGES (2026-12-26). The default export is the shell: it owns the frame (ReportFrame.jsx), the
+// context collected as the panel opens, which kind is being written, and which page is on screen:
+//   write     the form and its receipt (WriteView, below), mounted again when the member changes the kind: their words
+//             go with them (reportDraft.js carryDraft), a picture does not (an idea never carries one by itself)
+//   reports   the member's own conversations, and one of them with its reply box (Conversations.jsx, a lazy chunk)
+// The frame is never mounted again between them: a sheet does not slide away and back, and focus never visits the page.
+import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import Textarea from '../ui/Textarea'
 import UIcon from '../ui/UIcon'
 import { SUPPORT_MESSAGE_MAX } from '../../lib/supportLimits'
 import { BAR_COPY, barNotes, barSentence } from '../../lib/barWords'
+import AnswerSuggestions from './AnswerSuggestions'
 import PictureRow from './PictureRow'
 import ReportFrame from './ReportFrame'
 import { createPictureKeeper } from './pictureKeeper'
+import RecordingBar from './recording/RecordingBar'
+import RecordingRow from './recording/RecordingRow'
+import { canRecordTab, createRecordingKeeper, isLive, makeClip, stopLiveRecording } from './recording/recordingKeeper'
 import useHeldPlace from './useHeldPlace'
 import useKeyboardInset from './useKeyboardInset'
 import useReportLayout from './useReportLayout'
+import useRoomAbove from './useRoomAbove'
+import { suggestFaqs } from './answerMatch'
+import { loadAnswers, voteHelpful } from './helpAnswers'
+import { knownIssueLine } from './knownIssue'
 import { collectReportContext, contextLine, foldRows, foldSummary, foldSummaryList } from './reportContext'
 import {
-  getDraft, keepReceipt, pictureRemoved, resetDrafts, seenReceipt, sendInFlight, sendSettler, setDraft,
-  setPictureRemoved, startSend, startText, tokenFor, unseenReceipt,
+  carryDraft, clearDraft, dropUntyped, getDraft, keepReceipt, pictureRemoved, resetDrafts, seenReceipt, sendInFlight, sendSettler,
+  setDraft, setPictureRemoved, startSend, startText, tokenFor, unseenReceipt,
 } from './reportDraft'
 import {
-  askOptions, deliver, isOffline, onOutbox, pictureSetting, queueReport, releaseUpload, retryUpload, takeBack,
-  uploadState, waitingReport, watchUpload,
+  askOptions, deliver, isOffline, onOutbox, pictureSetting, queueReport, recordingSetting, releaseUpload, retryUpload,
+  takeBack, uploadState, waitingReport, watchUpload,
 } from './reportOutbox'
 import {
-  DONE_LABEL, EDIT_LABEL, FOLD_TITLE, KIND_COPY, NEVER_SENT_LEAD, NEVER_SENT_REST, NEVER_SENT_WITH_PICTURE,
-  OFFLINE_LINE, PICTURE_FAILED, PICTURE_RETRY, PICTURE_SENDING, PICTURE_SENT, REPLY_PROMISE, REPORTS_HREF,
-  SEE_REPORTS_LABEL, SEND_FAILED, SEND_LABEL, SENDING_LABEL, SENT_WORD, TOO_SHORT, WAITING_LABEL, enoughToSend,
-  isMacLike, panelKind, receiptHeading, sendHint,
+  BACK_TO_REPORTS, DONE_LABEL, EDIT_LABEL, FOLD_TITLE, KIND_COPY, KIND_SWITCH_NAME, NEVER_SENT_LEAD, NEVER_SENT_REST,
+  NEVER_SENT_WITH_BOTH, NEVER_SENT_WITH_PICTURE, NEVER_SENT_WITH_RECORDING, OFFLINE_LINE, PICTURE_FAILED, PICTURE_RETRY,
+  PICTURE_SENDING, PICTURE_SENT, RECORDING_FAILED, RECORDING_RETRY, RECORDING_SENDING, RECORDING_SENT, REPLY_PROMISE,
+  REPORT_KINDS, REPORTS_HREF, REPORTS_TITLE, SEE_REPORTS_LABEL, SEND_FAILED, SEND_LABEL, SENDING_LABEL, SENT_WORD,
+  TOO_SHORT, WAITING_LABEL, answersCount, enoughToSend, isMacLike, panelKind, receiptHeading, sendHint,
 } from './reportCopy'
 import { shotInputs, shotMode } from './shot/shotPolicy'
 import css from './ReportPanel.module.css'
@@ -55,6 +77,12 @@ import css from './ReportPanel.module.css'
 export const REPORTS_URL = '/api/auth/reports'
 
 const NO_PICTURE = Object.freeze({ shot: 'none', hidden: true, attached: false })
+const NO_RECORDING = Object.freeze({ attached: false, hidden: true, seconds: 0 })
+const noStore = () => () => {}
+const idle = () => 'idle'
+
+// The member's conversations: a chunk of its own, fetched when that page is first asked for.
+const Conversations = lazy(() => import('./Conversations'))
 
 const doc = () => (typeof document !== 'undefined' ? document : null)
 
@@ -69,12 +97,15 @@ function focusIsOurs(el) {
 /**
  * The shortcut pressed while a panel is open and focus is elsewhere in the page: focus goes to the panel's text box
  * (or its receipt). False when there is no panel, or focus is already in it: the host then closes it (HelpHost.jsx).
+ * While the tab is being recorded the panel is out of the way: the shortcut stops the recording, and the panel is
+ * back with it.
  */
 function takeFocus() {
-  const inner = doc()?.querySelector('[data-report-form], [data-report-receipt]')
+  if (stopLiveRecording()) return true
+  const inner = doc()?.querySelector('[data-report-form], [data-report-receipt], [data-report-page]')
   const panel = inner?.closest('[role="dialog"]')
   if (!panel || panel.contains(document.activeElement)) return false
-  const target = inner.querySelector('[data-report-text], [data-report-heading]')
+  const target = inner.querySelector('[data-report-text], [data-report-heading], [data-report-focus]')
   target?.focus({ preventScroll: true })
   return panel.contains(document.activeElement)
 }
@@ -82,8 +113,8 @@ function takeFocus() {
 /** The "What we send" fold: a real disclosure (a button that says whether it is open, and the region it opens).
  *  `up`: the panel is anchored to the bottom of the screen, so the rows open ABOVE the row that was pressed and it
  *  stays under the finger. The order in the document is the same either way (the button, then what it opens).
- *  `withPicture`: a picture goes with this report, and the last line says so. */
-function WhatWeSend({ rows, up, withPicture }) {
+ *  `withPicture`, `withRecording`: a picture, a recording or both go with this report, and the last line says so. */
+function WhatWeSend({ rows, up, withPicture, withRecording }) {
   const [open, setOpen] = useState(false)
   const regionId = useId()
   const hold = useHeldPlace()
@@ -113,16 +144,19 @@ function WhatWeSend({ rows, up, withPicture }) {
               </div>
             ))}
           </dl>
-          {withPicture
-            ? <p className={css.never} data-with-picture="">{NEVER_SENT_WITH_PICTURE}</p>
-            : <p className={css.never}><strong>{NEVER_SENT_LEAD}</strong> {NEVER_SENT_REST}</p>}
+          {withPicture || withRecording ? (
+            <p className={css.never} data-with-picture={withPicture ? '' : undefined} data-with-recording={withRecording ? '' : undefined}>
+              {withPicture && withRecording ? NEVER_SENT_WITH_BOTH : withRecording ? NEVER_SENT_WITH_RECORDING : NEVER_SENT_WITH_PICTURE}
+            </p>
+          ) : <p className={css.never}><strong>{NEVER_SENT_LEAD}</strong> {NEVER_SENT_REST}</p>}
         </div>
       </div>
     </div>
   )
 }
 
-/** How a sent report's picture is doing (reportOutbox.js uploadState), followed live. Null when it had none. */
+/** How a sent report's picture, or its recording, is doing (reportOutbox.js uploadState), followed live. Null when
+ *  it had none. */
 function useUpload(key) {
   const subscribe = useCallback((fn) => watchUpload(key, fn), [key])
   const read = useCallback(() => uploadState(key), [key])
@@ -136,20 +170,50 @@ const waitingWord = (kind) => {
   return entry ? (entry.flying === true ? 'flying' : 'waiting') : ''
 }
 
-export default function ReportPanel({
-  kind: asked = 'problem', prefill = '', context = null, returnTo = null, overModal = false, standalone = false,
-  onNavigate, onClose,
+/**
+ * Problem, idea or question: the member can change their mind without starting over. Three words in a row, the
+ * chosen one bright (docs/uct-signature-style.md: text only, no pill, no track, no gold). A radio group: the arrow
+ * keys move the choice. `locked` while a send is on its way or waits: the buttons stay where they are and do nothing.
+ */
+function KindSwitch({ kind, locked, onPick }) {
+  const pick = (next, keys) => { if (!locked && next !== kind) onPick(next, keys) }
+  const onKeyDown = (e) => {
+    const at = REPORT_KINDS.indexOf(kind)
+    let to = -1
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') to = (at + 1) % REPORT_KINDS.length
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') to = (at - 1 + REPORT_KINDS.length) % REPORT_KINDS.length
+    if (to < 0) return
+    e.preventDefault()
+    pick(REPORT_KINDS[to], true)
+  }
+  return (
+    <div role="radiogroup" aria-label={KIND_SWITCH_NAME} className={css.kinds} data-report-kinds="" onKeyDown={onKeyDown}>
+      {REPORT_KINDS.map((k) => (
+        <button key={k} type="button" role="radio" aria-checked={k === kind} tabIndex={k === kind ? 0 : -1}
+          aria-disabled={locked ? 'true' : undefined} data-kind={k} className={css.kind} onClick={() => pick(k, false)}>
+          {KIND_COPY[k].short}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * The form and its receipt, for one kind. The shell (the default export, below) mounts it again when the kind
+ * changes. `ctx` and `layout` are the shell's; `onKind(next, words, byKeys)` asks for another kind, `onReceiptKind`
+ * tells the shell which kind's receipt is on screen (its title), `onSeeReports` opens the member's list in the panel.
+ * `recorder`: the shell's recording keeper (recording/recordingKeeper.js), or null where this browser cannot record
+ * one tab.
+ */
+function WriteView({
+  kind, prefill = '', ctx, layout, standalone = false, status = null, answers = false, focusKinds = false, fresh = false,
+  recorder = null, onKind, onReceiptKind, onSeeReports, onNavigate, onClose,
 }) {
-  const kind = panelKind(asked)
-  const layout = useReportLayout(overModal)
   // a card or a modal on a wide screen; a sheet where a soft keyboard can cover the bottom of the screen
   const wide = layout === 'card' || layout === 'modal'
   // anchored to the bottom of the screen: what opens in it opens upward (the docked pane hangs from the top)
   const fromBottom = layout === 'card' || layout === 'bottom-sheet'
 
-  // Collected ONCE, as the panel opens, and frozen: what the fold shows is what Send sends. (The one word that says
-  // what became of the picture, `shot`, is set at Send from the row: reportContext.js SHOT_WORDS.)
-  const [ctx] = useState(() => collectReportContext(context))
   const where = contextLine(ctx)
   // The bar a chart menu reported (Release 4): its words are made once, from the frozen context, so the block above
   // the text box reads the same in every layout, and when the window crosses 1024 px and the layout changes.
@@ -161,7 +225,9 @@ export default function ReportPanel({
   // What the last panel left behind (reportDraft.js): the receipt of a send that answered after it closed, shown
   // first whichever door opened this one; or this kind's send still on its way. Read without changing anything (a
   // render may run twice); the effects below take them.
-  const [late] = useState(unseenReceipt)
+  // `fresh`: the member asked for a new one from their list. A receipt kept for the next panel (its picture was
+  // still uploading) stays kept: here they get the empty form they asked for.
+  const [late] = useState(() => (fresh ? null : unseenReceipt()))
   const [flying] = useState(() => (late ? null : sendInFlight(kind)))
   // this kind's report that waits for the browser to be online again (reportOutbox.js): { flying } or null
   // (read live from the queue, so a report that goes between this panel's paint and its effects is never missed)
@@ -191,6 +257,7 @@ export default function ReportPanel({
   const typed = useRef(0)
   const alertId = useId()
   const barId = useId()
+  const knownId = useId()
   const hold = useHeldPlace()
   useKeyboardInset(formRef, !wide)
 
@@ -199,6 +266,9 @@ export default function ReportPanel({
   const [server, setServer] = useState(pictureSetting)        // '' until the server has answered
   const [asking, setAsking] = useState(() => !pictureSetting())
   const [info, setInfo] = useState(NO_PICTURE)                // what the row would send: { shot, hidden, attached }
+  // the recording: whether the server lets this build send one ('' until it has answered), and what the row holds
+  const [recServer, setRecServer] = useState(recordingSetting)
+  const [clipInfo, setClipInfo] = useState(NO_RECORDING)      // { attached, hidden, seconds }
   const [seeded, setSeeded] = useState(null)        // { at, picture }: the picture that waits, and the keeper's drops then
   const crash = ctx.crash === true
   // what this device would do if the server lets it; and what it does (until the server has said, never by itself)
@@ -242,12 +312,13 @@ export default function ReportPanel({
     askOptions().then((value) => {
       if (!on) return
       if (value) setServer(value)
+      setRecServer(recordingSetting())
       setAsking(false)
     })
     return () => { on = false }
   }, [])
 
-  const rows = useMemo(() => foldRows(ctx, mode === 'none' ? null : info), [ctx, info, mode])
+  const rows = useMemo(() => foldRows(ctx, mode === 'none' ? null : info, clipInfo), [ctx, info, mode, clipInfo])
 
   // a late receipt belongs to the kind that was sent, whichever door opened this panel
   const copy = KIND_COPY[receipt ? panelKind(receipt.kind) : kind]
@@ -261,8 +332,15 @@ export default function ReportPanel({
   // The panel takes focus the moment it opens, in every layout (the card and the docked pane move no focus
   // themselves): the text box, with the caret after any words already there, or the heading of a receipt it opened
   // on. Again if the layout changes under it (a rotation).
+  const kindsFirst = useRef(focusKinds)
   useEffect(() => {
     const box = textRef.current
+    // the kind was changed with the arrow keys: focus stays on the switch, on the kind now chosen
+    if (kindsFirst.current) {
+      kindsFirst.current = false
+      const chosen = formRef.current?.querySelector('[data-report-kinds] [aria-checked="true"]')
+      if (chosen) { chosen.focus({ preventScroll: true }); return }
+    }
     const el = box || headingRef.current
     if (!el) return
     el.focus({ preventScroll: true })
@@ -286,6 +364,53 @@ export default function ReportPanel({
     if (nudge && el && focusIsOurs(el)) el.focus({ preventScroll: true })
   }, [nudge])
 
+  // which kind's receipt is on screen, for the shell's title (a late receipt can be another kind's)
+  const shownKind = receipt ? panelKind(receipt.kind) : null
+  useLayoutEffect(() => { onReceiptKind?.(shownKind) }, [shownKind, onReceiptKind])
+
+  // ── answers that might already help (2026-12-26) ──────────────────────────────────────────────────────────────
+  // For a problem or a question, from the Support page's own Quick Answers, matched here in the browser: nothing the
+  // member types leaves it for this. The answers are fetched as code once there are words to match, and shown only
+  // above the text box in the layouts that grow upward, so the box does not move (the card, the bottom sheet). With
+  // a phone's keyboard up they are one folded line (AnswerSuggestions.jsx).
+  const [faqs, setFaqs] = useState(null)
+  const [query, setQuery] = useState('')
+  // the two effects below hold the box's place from a timer and from a promise: they read the latest `hold` here
+  const holdRef = useRef(hold)
+  useLayoutEffect(() => { holdRef.current = hold })
+  const [answersHidden, setAnswersHidden] = useState(false)
+  const roomy = useRoomAbove(layout)
+  const wantAnswers = answers && !standalone && kind !== 'idea' && !ctx.bar && !ctx.crash
+  useEffect(() => {
+    if (!wantAnswers) return undefined
+    // the answers come and go above the box: where the panel is as tall as it may be, the box keeps its place
+    const t = setTimeout(() => { holdRef.current(textRef.current); setQuery(text) }, 250)
+    return () => clearTimeout(t)
+  }, [text, wantAnswers])
+  const needAnswers = wantAnswers && !faqs && enoughToSend(query)
+  useEffect(() => {
+    if (!needAnswers) return undefined
+    let on = true
+    loadAnswers().then((list) => { if (on && list) { holdRef.current(textRef.current); setFaqs(list) } })
+    return () => { on = false }
+    // `query`: a load that failed is asked for again as the member types on (one that is still out is the same one)
+  }, [needAnswers, query])
+  const matches = useMemo(
+    () => (wantAnswers && faqs && !answersHidden ? suggestFaqs(query, faqs, 3) : []),
+    [wantAnswers, faqs, answersHidden, query],
+  )
+  // "Hide these answers": gone for this panel, and focus is back in the box (the button went with them)
+  const hideAnswers = () => {
+    hold(textRef.current)
+    setAnswersHidden(true)
+    textRef.current?.focus({ preventScroll: true })
+  }
+  const answered = (faqId) => {
+    voteHelpful(faqId)
+    clearDraft(kind)            // the question is answered: its words are not kept for the next panel
+    onClose?.()
+  }
+
   const ready = enoughToSend(text)
 
   /** The alert line appears, changes or goes: Send (the control under the finger) keeps its place. */
@@ -301,6 +426,8 @@ export default function ReportPanel({
     if (result.receipt) {
       seenReceipt(result.receipt)
       shown.current = result.receipt
+      // the recording went with it (its upload has its own copy): the next report from this panel starts without one
+      recorder?.set({ clip: null, line: '' })
       // the receipt takes the form's place at the form's own height: nothing on screen moves as it arrives
       const height = Math.round(formRef.current?.getBoundingClientRect?.().height || 0)
       setReceipt({ ...result.receipt, height })
@@ -346,6 +473,13 @@ export default function ReportPanel({
     return () => { on = false }
   }, [held, keeper])
 
+  // And the recording that waits with it: the row shows it, locked, until the report has gone.
+  useEffect(() => {
+    const clip = held?.recording
+    if (!clip?.blob || !recorder || recorder.get().clip) return
+    recorder.set({ clip: makeClip(clip.blob, clip.seconds, clip.hidden, { waited: true }) })
+  }, [held, recorder])
+
   // The sent report's picture (B6): followed while this panel shows the receipt. When the panel closes, an upload
   // still running keeps going and its receipt is shown again by the next panel; a failed one is dropped (R3-8).
   const uploadKey = receipt?.upload || ''
@@ -355,6 +489,14 @@ export default function ReportPanel({
     const kept = shown.current
     return () => releaseUpload(uploadKey, () => keepReceipt(kept))
   }, [uploadKey])
+  // and its recording, the same way
+  const clipKeyOf = receipt?.clip || ''
+  const clipUpload = useUpload(clipKeyOf)
+  useEffect(() => {
+    if (!clipKeyOf) return undefined
+    const kept = shown.current
+    return () => releaseUpload(clipKeyOf, () => keepReceipt(kept))
+  }, [clipKeyOf])
 
   const onText = (e) => {
     const next = e.target.value
@@ -376,7 +518,10 @@ export default function ReportPanel({
     // The row hands over what goes: the word for the report, and the flattened picture (or none). A capture that is
     // not done is stopped here: the words never wait for a picture.
     const { shot, picture } = pictureRef.current?.forSend() ?? { shot: 'none', picture: null }
-    const report = { kind, message: words, token: tokenFor(kind, words), context: { ...ctx, shot }, picture }
+    // and the recording, when the member made one and left it there
+    const clip = recorder?.get().clip || null
+    const recording = clip ? { blob: clip.blob, seconds: clip.seconds, hidden: clip.hidden !== false } : null
+    const report = { kind, message: words, token: tokenFor(kind, words), context: { ...ctx, shot }, picture, recording }
     // Made on the press: it belongs to the member who pressed. (One made after the words had answered would belong
     // to whoever is on the page by then, and would hand them this member's report.)
     const settle = sendSettler(kind)
@@ -406,8 +551,14 @@ export default function ReportPanel({
   }
 
   const seeReports = (e) => {
-    if (standalone || typeof onNavigate !== 'function') return   // a plain link: the page loads fresh
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button > 0) return   // a new tab is the member's call
+    if (typeof onSeeReports === 'function') {
+      // the list opens here, in the panel: the page under it stays where it is
+      e.preventDefault()
+      onSeeReports()
+      return
+    }
+    if (standalone || typeof onNavigate !== 'function') return   // a plain link: the page loads fresh
     e.preventDefault()
     onNavigate(REPORTS_HREF)
     onClose?.()
@@ -417,6 +568,10 @@ export default function ReportPanel({
     // the button goes while the picture is on its way again: focus is moved first, so it never falls to the body
     headingRef.current?.focus({ preventScroll: true })
     retryUpload(uploadKey)
+  }
+  const retryRecording = () => {
+    headingRef.current?.focus({ preventScroll: true })
+    retryUpload(clipKeyOf)
   }
 
   const busy = sending || !!waiting?.flying
@@ -430,7 +585,19 @@ export default function ReportPanel({
       {barWords.notes.map((note) => <p key={note} className={css.barNote}>{note}</p>)}
     </div>
   ) : null
-  const describedBy = [barWords ? barId : '', said ? alertId : ''].filter(Boolean).join(' ') || undefined
+  // Said up front when something is known to be wrong (the owner's notice, or a part of the service that is not
+  // working): a member about to report it reads that we know. It is there before the box takes focus, so a screen
+  // reader hears it as the box's description (a line that mounts with its words is not announced by itself).
+  const knownLine = knownIssueLine(status)
+  const known = knownLine ? <p id={knownId} role="status" className={css.known} data-report-known="">{knownLine}</p> : null
+  const describedBy = [knownLine ? knownId : '', barWords ? barId : '', said ? alertId : ''].filter(Boolean).join(' ') || undefined
+  // A report opened about one thing (a bar, a crash) is that kind and no other.
+  const kinds = typeof onKind === 'function' && !barWords && !crash
+    ? <KindSwitch kind={kind} locked={sending || !!waiting} onPick={(next, keys) => onKind(next, text, keys)} />
+    : null
+  const suggest = matches.length
+    ? <AnswerSuggestions matches={matches} roomy={roomy} onHide={hideAnswers} onAnswered={answered} />
+    : null
   const box = (
     <Textarea ref={textRef} className={css.text} rows={4} value={text} onChange={onText} onKeyDown={onKeyDown}
       placeholder={barWords ? BAR_COPY.placeholder : copy.placeholder} aria-label={copy.ask} aria-describedby={describedBy}
@@ -443,7 +610,17 @@ export default function ReportPanel({
       tall={own === 'auto'} removed={removed} locked={sending || !!waiting} seed={seed} typedAt={typedAt}
       onChange={setInfo} onRemoved={onRemoved} />
   ) : null
-  const fold = <WhatWeSend rows={rows} up={fromBottom} withPicture={mode !== 'none' && info.attached} />
+  // The recording row: only where this browser can record one tab and the server lets a recording be sent. Until
+  // the server has said, it shows nothing; 'off' is the answer no for a panel that had already drawn the row.
+  const recMode = !recorder ? '' : recServer === 'on' ? 'on' : asking ? 'pending' : reserved ? 'off' : ''
+  const record = recMode ? (
+    <RecordingRow keeper={recorder} className={css.record} mode={recMode} locked={sending || !!waiting} onChange={setClipInfo} />
+  ) : null
+  // side by side while each is one quiet button; one under the other once either has more to show
+  const attach = picture || record ? (
+    <div className={css.attach} data-tall={own === 'auto' ? '' : undefined} data-report-attach="">{picture}{record}</div>
+  ) : null
+  const fold = <WhatWeSend rows={rows} up={fromBottom} withPicture={mode !== 'none' && info.attached} withRecording={clipInfo.attached} />
   let alert = null
   if (said) alert = <p id={alertId} role="alert" className={css.problem}>{problem}</p>
   else if (problem) alert = <p className={css.problem} data-spent="" aria-hidden="true">{problem}</p>
@@ -466,8 +643,10 @@ export default function ReportPanel({
     </div>
   )
   const promise = <p className={css.promise}>{REPLY_PROMISE}</p>
-  // said to a screen reader as it starts (the button's own words change too, which not every reader announces)
-  const status = <p role="status" className={css.srOnly} data-report-status="">{busy ? SENDING_LABEL : ''}</p>
+  // said to a screen reader as it starts (the button's own words change too, which not every reader announces), and
+  // as answers come up over the box ("2 answers that might help"). One line that is always there: words that change
+  // inside it are announced, a line that arrives with its words may not be.
+  const statusLine = <p role="status" className={css.srOnly} data-report-status="">{busy ? SENDING_LABEL : answersCount(matches.length)}</p>
 
   let body
   if (receipt) {
@@ -496,6 +675,24 @@ export default function ReportPanel({
             ) : null}
           </div>
         ) : null}
+        {clipUpload ? (
+          <div className={css.pictureState} data-recording-state={clipUpload.state}>
+            <p role="status" className={css.pictureLine}>
+              {clipUpload.state === 'sending' ? RECORDING_SENDING : clipUpload.state === 'sent' ? RECORDING_SENT : ''}
+            </p>
+            {clipUpload.state === 'sending' ? (
+              <span className={css.progress} aria-hidden="true">
+                <span className={css.progressFill} style={{ transform: `scaleX(${Math.max(0.02, clipUpload.progress / 100)})` }} />
+              </span>
+            ) : null}
+            {clipUpload.state === 'failed' ? (
+              <p role="alert" className={css.problem}>{clipUpload.extra ? `${RECORDING_FAILED} ${clipUpload.extra}` : RECORDING_FAILED}</p>
+            ) : null}
+            {clipUpload.state === 'failed' && clipUpload.canRetry ? (
+              <button type="button" className={css.btn} onClick={retryRecording}>{RECORDING_RETRY}</button>
+            ) : null}
+          </div>
+        ) : null}
         <div className={css.receiptActions}>
           <a className={css.btn} href={REPORTS_HREF} onClick={seeReports}>{SEE_REPORTS_LABEL}</a>
           <button type="button" className={css.btnBright} onClick={() => onClose?.()}>{DONE_LABEL}</button>
@@ -507,14 +704,14 @@ export default function ReportPanel({
     // never moves
     body = (
       <div ref={formRef} className={css.form} data-report-form="">
-        <div className={css.scroll} data-report-scroll="">{barEl}{box}{picture}{fold}</div>
-        <div className={css.foot}>{offline}{alert}{sendRow}{promise}{status}</div>
+        <div className={css.scroll} data-report-scroll="">{known}{kinds}{suggest}{barEl}{box}{attach}{fold}</div>
+        <div className={css.foot}>{offline}{alert}{sendRow}{promise}{statusLine}</div>
       </div>
     )
   } else if (wide) {
     body = (
       <div ref={formRef} className={css.stack} data-report-form="">
-        {contextEl}{barEl}{box}{picture}{fold}{offline}{alert}{sendRow}{promise}{status}
+        {contextEl}{known}{kinds}{barEl}{box}{suggest}{attach}{fold}{offline}{alert}{sendRow}{promise}{statusLine}
       </div>
     )
   } else {
@@ -523,16 +720,98 @@ export default function ReportPanel({
     // Send in the bottom sheet (it grows upward), under it in the docked pane (it hangs from the top).
     body = (
       <div ref={formRef} className={css.stack} data-report-form="">
-        {barEl}{box}{fromBottom ? offline : null}{fromBottom ? alert : null}{sendRow}{fromBottom ? null : offline}
-        {fromBottom ? null : alert}{picture}{contextEl}{fold}{promise}{status}
+        {known}{kinds}{fromBottom ? suggest : null}{barEl}{box}{fromBottom ? offline : null}{fromBottom ? alert : null}{sendRow}
+        {fromBottom ? null : offline}{fromBottom ? null : alert}{fromBottom ? null : suggest}{attach}{contextEl}{fold}{promise}{statusLine}
       </div>
     )
   }
 
+  return body
+}
+
+/** While the conversations' code loads: it holds focus (the control that asked for the page is gone), so Escape
+ *  still closes the panel and focus never visits the page under it. */
+function PageWait() {
+  const ref = useRef(null)
+  useEffect(() => { ref.current?.focus({ preventScroll: true }) }, [])
+  return <div ref={ref} tabIndex={-1} className={css.pageWait} data-report-page="" data-report-focus="" aria-busy="true" />
+}
+
+/**
+ * The panel: one frame, and in it the form for a kind, or the member's conversations.
+ *   kind      'problem' | 'idea' | 'question': what the form opens as
+ *   view      'reports': open on the member's conversations instead of the form
+ *   status    GET /api/support/status as the host has it (the notice, and what is not working), or null
+ *   answers   may the form offer Quick Answers as the member types (the host says: a member with a plan)
+ */
+export default function ReportPanel({
+  kind: asked = 'problem', view = '', prefill = '', context = null, returnTo = null, overModal = false,
+  standalone = false, status = null, answers = false, onNavigate, onClose,
+}) {
+  const layout = useReportLayout(overModal)
+  // Collected ONCE, as the panel opens, and frozen: what the fold shows is what Send sends. (The one word that says
+  // what became of the picture, `shot`, is set at Send from the row: reportContext.js SHOT_WORDS.)
+  const [ctx] = useState(() => collectReportContext(context))
+  const [first] = useState(() => panelKind(asked))
+  // the kind being written, and whether it was chosen with the arrow keys (focus then stays on the switch)
+  // `moved`: the member has changed kind, or come back from their list: what the panel was opened with (the prefill)
+  // has had its turn, and from here the box holds their own words only
+  const [chosen, setChosen] = useState({ kind: first, keys: false, moved: false })
+  const kind = chosen.kind
+  const [receiptKind, setReceiptKind] = useState(null)
+  // which page is on screen: { name: 'write' | 'reports', from } ('from' the list: the form shows a way back to it)
+  const [page, setPage] = useState(() => ({ name: view === 'reports' && !standalone ? 'reports' : 'write', from: '' }))
+  // the conversations page names itself: "Your reports", or the report that is open
+  const [head, setHead] = useState({ title: REPORTS_TITLE, onBack: null })
+  // closing: what the panel was opened with, where nobody typed over it, is not a draft (reportDraft.js carryDraft)
+  useEffect(() => () => dropUntyped(), [])
+
+  // The recorder, where this browser can record one tab (never from the error screen: there is no app to show).
+  // It is the shell's, so a recording outlives a change of kind and the panel stepping out of the way for it.
+  const [recorder] = useState(() => (!standalone && ctx.crash !== true && canRecordTab() ? createRecordingKeeper() : null))
+  useEffect(() => {
+    if (!recorder) return undefined
+    recorder.attach()
+    return () => recorder.release()
+  }, [recorder])
+  const readPhase = useCallback(() => recorder.get().phase, [recorder])
+  const phase = useSyncExternalStore(recorder ? recorder.subscribe : noStore, recorder ? readPhase : idle, recorder ? readPhase : idle)
+  // the tab is being recorded: the panel is out of the way, and the bar with Stop is on the page in its place
+  const away = isLive(phase)
+
+  const switchKind = useCallback((next, words, keys) => {
+    if (!REPORT_KINDS.includes(next) || next === kind) return
+    carryDraft(kind, next, words)
+    setReceiptKind(null)
+    setChosen({ kind: next, keys: keys === true, moved: true })
+  }, [kind])
+  const openReports = useCallback(() => setPage({ name: 'reports', from: '' }), [])
+  const writeNew = useCallback((as) => {
+    setChosen((c) => ({ kind: REPORT_KINDS.includes(as) ? as : c.kind, keys: false, moved: true }))
+    setReceiptKind(null)
+    setPage({ name: 'write', from: 'reports' })
+  }, [])
+
+  if (page.name === 'reports') {
+    return (
+      <ReportFrame title={head.title} layout={layout} overModal={overModal} returnTo={returnTo} tall
+        onBack={head.onBack || undefined} backLabel={BACK_TO_REPORTS} onClose={onClose}>
+        <Suspense fallback={<PageWait />}>
+          <Conversations layout={layout} status={status} onHead={setHead} onWrite={writeNew} onNavigate={onNavigate}
+            onClose={onClose} />
+        </Suspense>
+      </ReportFrame>
+    )
+  }
   return (
-    <ReportFrame title={copy.title} subtitle={layout === 'card' ? where : ''} layout={layout} overModal={overModal}
-      returnTo={returnTo} onClose={onClose}>
-      {body}
+    <ReportFrame title={KIND_COPY[receiptKind || kind].title} subtitle={layout === 'card' ? contextLine(ctx) : ''}
+      layout={layout} overModal={overModal} returnTo={returnTo} away={away} aside={away ? <RecordingBar keeper={recorder} /> : null}
+      onBack={page.from === 'reports' && !receiptKind ? openReports : undefined} backLabel={BACK_TO_REPORTS} onClose={onClose}>
+      <WriteView key={kind} kind={kind} prefill={chosen.moved ? '' : prefill} ctx={ctx} layout={layout}
+        fresh={page.from === 'reports'} recorder={recorder}
+        standalone={standalone} status={status} answers={answers} focusKinds={chosen.keys}
+        onKind={switchKind} onReceiptKind={setReceiptKind} onSeeReports={standalone ? undefined : openReports}
+        onNavigate={onNavigate} onClose={onClose} />
     </ReportFrame>
   )
 }
@@ -541,5 +820,8 @@ export default function ReportPanel({
 // itself: that would put the panel's code in the entry.
 //   resetDrafts  another member has taken the page: every draft, receipt and send still out is dropped
 //   takeFocus    the shortcut pressed while a panel is open and focus is elsewhere in the page
+//   stopRecording  a Help door pressed while the tab is being recorded: the recording stops (what it has is kept) and
+//                the panel comes back. True when there was one.
 ReportPanel.resetDrafts = resetDrafts
 ReportPanel.takeFocus = takeFocus
+ReportPanel.stopRecording = stopLiveRecording

@@ -170,6 +170,8 @@ export const BROKER_RULES = Object.freeze({
   'B-TRADE-OPEN': Object.freeze({ capture: 'W9-V1', what: 'the profit of one open trade has its entry fee and the fee of leaving at this close taken off; the percent of a trade is of its entry value and entry fee together' }),
   'B-AVERAGES': Object.freeze({ capture: 'W9-V1', what: 'the averages and percents of the results: the average trade is the net profit over the trades closed, and the percent fee an open trade has paid counts in the gross loss and so in the average losing trade' }),
   'B-LIMIT-LEVEL': Object.freeze({ capture: 'Q-S1e', what: 'a limit entry whose level falls between two ticks fills on the tick beyond it, a buy below and a sell above; one the open is past fills at that open on the nearest tick' }),
+  // ── 2026-12-25, ENGINE 155
+  'B-ENTRY-NAME': Object.freeze({ capture: 'W9-V1', what: 'the position\'s entry name: the id of the order that opened the oldest trade still open, the empty text when flat' }),
 })
 
 export const BROKER_RULE_IDS = Object.freeze(Object.keys(BROKER_RULES))

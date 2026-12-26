@@ -39,6 +39,8 @@ from api.dealer_positioning import (
 
 logger = logging.getLogger("gex")
 
+from api import bs_iv
+
 # ── Wall-search distance cap (2026-07-23) ────────────────────────────────────
 # The call/put wall used to be the global max/min over the ENTIRE chain for the
 # DTE filter, with no distance constraint. On a high-IV name that lets a far-OTM
@@ -66,6 +68,17 @@ WALL_MAX_DIST_PCT = float(os.environ.get("GEX_WALL_MAX_DIST_PCT", "15.0"))
 # was written against (callExpDateMap / putExpDateMap keyed "YYYY-MM-DD:dte" -> strike ->
 # [contract]), so every line of the GEX arithmetic below is unchanged.
 MASSIVE_STRIKE_BAND_PCT = 15.0   # the same band WALL_MAX_DIST_PCT searches
+
+# --- GEX heatmap (strike x expiration), added 2026-12-25 -------------------
+# `strikes` is summed ACROSS expiries, which cannot answer the question the
+# heatmap exists for: is this level structural, or is it one 0DTE expiry? The
+# per-expiry numbers already exist inside process_chain and were simply thrown
+# away. These caps keep the payload small: a dozen expiries by thirty strikes
+# is 360 numbers, where the ungated matrix on a name like SPX would be
+# thousands.
+MATRIX_MAX_EXPIRIES = 12
+MATRIX_MAX_STRIKES = 30
+MATRIX_BAND_PCT = 0.05
 _MASSIVE_MAX_PAGES = 48          # 48 x 250 contracts
 _MASSIVE_BUDGET_S = 25.0
 
@@ -76,6 +89,37 @@ def chain_source() -> str:
     return "massive"
 
 
+# Widest bid/ask we will derive a gamma from, as a fraction of the mid. A wide
+# book means nobody is really quoting that strike; the solved vol is then noise,
+# and a noisy gamma on a levels product is worse than an absent one.
+_DERIVE_MAX_SPREAD_PCT = 0.35
+# Solved vols outside this are treated as unsolvable rather than trusted.
+_DERIVE_IV_MIN, _DERIVE_IV_MAX = 0.01, 3.0
+
+
+def _derived_gamma(c: dict, spot: float, strike: float, dte: int, is_call: bool):
+    """Gamma from the contract's own quote when the vendor sent none, else None.
+
+    ONLY FILLS A HOLE. A vendor gamma is always preferred, so every surface that
+    works today is untouched: this runs for index options, where Massive sends
+    no greeks at all (0 of 250 SPX contracts measured 2026-12-25), and for the
+    occasional equity contract it could not price.
+    """
+    q = c.get("last_quote") or {}
+    bid, ask = q.get("bid"), q.get("ask")
+    if not (isinstance(bid, (int, float)) and isinstance(ask, (int, float))):
+        return None
+    if bid <= 0 or ask <= bid or dte <= 0:
+        return None
+    mid = (bid + ask) / 2.0
+    if mid <= 0 or (ask - bid) / mid > _DERIVE_MAX_SPREAD_PCT:
+        return None
+    iv = bs_iv.iv_for_row(mid, spot, strike, dte, "C" if is_call else "P")
+    if iv is None or not (_DERIVE_IV_MIN <= iv <= _DERIVE_IV_MAX):
+        return None
+    return bs_iv.black_scholes_gamma(spot, strike, dte / 365.0, bs_iv._DEFAULT_R, iv)
+
+
 def to_schwab_shape(results: list, spot: float, today) -> dict:
     """Massive snapshot rows -> the chain shape the GEX arithmetic reads (the only fields GEX
     reads). The shape, and this function's name, are the ones Schwab's /chains response had:
@@ -83,6 +127,7 @@ def to_schwab_shape(results: list, spot: float, today) -> dict:
     from datetime import date as _date
     from api.services.polygon_options import is_standard_contract
     out = {"underlyingPrice": spot, "callExpDateMap": {}, "putExpDateMap": {}}
+    derived = 0
     for c in results:
         d = c.get("details") or {}
         if not is_standard_contract(d.get("ticker")):
@@ -95,18 +140,24 @@ def to_schwab_shape(results: list, spot: float, today) -> dict:
         except ValueError:
             continue
         g = c.get("greeks") or {}
+        gamma = g.get("gamma")
+        if gamma is None:
+            gamma = _derived_gamma(c, spot, float(strike), dte, typ == "call")
+            if gamma is not None:
+                derived += 1
         side = out["callExpDateMap" if typ == "call" else "putExpDateMap"]
         # ⛔ A field the snapshot did not send stays None. Massive omits `greeks` on contracts it
         # cannot price (no quote, deep ITM); writing that as 0 made the contract read as ZERO
         # GAMMA. None reaches get_gex_data, which names the strike as not computable instead.
         side.setdefault(f"{exp}:{dte}", {}).setdefault(str(float(strike)), []).append({
             "openInterest": c.get("open_interest"),
-            "gamma": g.get("gamma"),
+            "gamma": gamma,
             "delta": g.get("delta"),
             # The chain shape's key for the session's contract volume. GEX never reads it; the
             # options positioning surfaces (NOPE) do. Absent stays None, never 0.
             "totalVolume": (c.get("day") or {}).get("volume"),
         })
+    out["gamma_derived"] = derived
     return out
 
 
@@ -115,6 +166,53 @@ async def _fetch_chain_massive(ticker: str, from_date: str, to_date: str) -> tup
     (api/services/gex_massive.py) so one window is walked at most once per CHAIN_TTL_S."""
     from api.services import gex_massive
     return await gex_massive.cached_chain(ticker, from_date, to_date, _walk_chain_massive)
+
+
+# --- Cash-index spot -------------------------------------------------------
+# MASSIVE CANNOT PRICE AN INDEX, AND OUR PLAN MAY NOT ASK IT TO. The options
+# snapshot serves the SPX/NDX/RUT chain perfectly well, but its
+# `underlying_asset` holds ONLY {"ticker": "I:SPX"}: no `price` key at all,
+# where an equity underlying carries price/last_updated/timeframe. Measured on
+# production 2026-12-25. Asking Massive for the level instead is a dead end,
+# /v3/snapshot/indices and /v2/aggs/ticker/I:SPX/prev both answer
+# 403 NOT_AUTHORIZED on our plan.
+#
+# So the level comes from FMP, which is also the owner ruling of 2026-11-14
+# recorded in api/index_bars.py: "FMP primary for index data, no Massive".
+# fmp_client maps entity_type="index" onto FMP's caret convention; ^SPX and
+# ^GSPC measured IDENTICAL on 2026-12-25 (7430.93, same timestamp) and
+# SPX/SPY came to 10.0387, the ratio we expect.
+#
+# ONLY 1:1 INDICES LIVE HERE. DJX (Dow/100), XSP (SPX/10) and XND (NDX/100)
+# quote against a DIVIDED strike scale, so each needs index_bars.INDEX_MAP's
+# divisor AND a different vendor symbol (^DJI, never ^DJX). None of them is
+# offered on the GEX tab, so they stay out rather than ship a level that is
+# silently off by a factor of ten.
+_CASH_INDEX_TICKERS = frozenset({"SPX", "NDX", "RUT"})
+
+
+def _cash_index_spot(ticker: str):
+    """(spot, observed_at_epoch) for a 1:1 cash index, else (0.0, None).
+
+    NEVER raises. A failure here must degrade into the caller's existing
+    "No spot price" error, not a 500 on the GEX route.
+    """
+    t = (ticker or "").upper().strip()
+    if t not in _CASH_INDEX_TICKERS:
+        return 0.0, None
+    try:
+        from api.services import fmp_client
+        res = fmp_client.get_quote(t, entity_type="index")
+        val = getattr(res, "value", None)
+        row = (val[0] if isinstance(val, list) and val else val) or {}
+        if not isinstance(row, dict):
+            return 0.0, None
+        px = float(row.get("price") or 0)
+        ts = row.get("timestamp")
+        return (px if px > 0 else 0.0), (float(ts) if isinstance(ts, (int, float)) else None)
+    except Exception as e:  # noqa: BLE001 - provider failure is not a crash
+        logger.warning("[gex] cash-index spot failed for %s: %s", ticker, e)
+        return 0.0, None
 
 
 async def _walk_chain_massive(ticker: str, from_date: str, to_date: str) -> tuple:
@@ -139,6 +237,12 @@ async def _walk_chain_massive(ticker: str, from_date: str, to_date: str) -> tupl
                 return None, f"Massive API error: {first.status_code}"
             rows = first.json().get("results") or []
             spot = float(((rows[0] if rows else {}).get("underlying_asset") or {}).get("price") or 0)
+            spot_source, spot_as_of = ("chain", None) if spot > 0 else ("", None)
+            if spot <= 0:
+                # An index underlying carries no price on the snapshot; FMP has the level.
+                spot, spot_as_of = _cash_index_spot(ticker)
+                if spot > 0:
+                    spot_source = "fmp_index"
             if spot <= 0:
                 return None, f"No spot price for {ticker}"
             band = spot * MASSIVE_STRIKE_BAND_PCT / 100.0
@@ -172,7 +276,11 @@ async def _walk_chain_massive(ticker: str, from_date: str, to_date: str) -> tupl
         logger.error(f"[gex] massive fetch failed: {e}")
         return None, str(e)
     data = to_schwab_shape(results, spot, _date.today())
-    data.update(massive_contracts=len(results), massive_pages=pages, massive_truncated=truncated)
+    # `fetched_at` is stamped HERE, inside the uncached walk, so a chain served from
+    # gex_massive's CHAIN_TTL_S cache still reports when the VENDOR was actually read
+    # rather than when this response happened to be assembled. The GEX tab shows it.
+    data.update(massive_contracts=len(results), massive_pages=pages, massive_truncated=truncated,
+                spot_source=spot_source, spot_as_of=spot_as_of, fetched_at=_time.time())
     return data, None
 
 
@@ -355,6 +463,62 @@ def classify_gex_state(
     }
 
 
+def _build_matrix(matrix_map: dict, spot: float) -> dict:
+    """{expiries, dtes, strikes, cells} for the heatmap, or empty.
+
+    Trimmed on BOTH axes, nearest expiries and strikes nearest spot, because
+    the whole matrix on a name like SPX is thousands of numbers that no reader
+    would look at and every reader would pay to download.
+
+    cells[i][j] is the net GEX of strikes[i] at expiries[j]; a pair with no
+    contracts is None, NOT 0, so the frontend can render "no contracts here"
+    differently from "the gamma cancels out here".
+    """
+    from datetime import date as _d
+    if not matrix_map or not spot or spot <= 0:
+        return {}
+    try:
+        exps = sorted(matrix_map.keys())[:MATRIX_MAX_EXPIRIES]
+        if not exps:
+            return {}
+        # every strike that appears in the kept expiries
+        seen: dict = {}
+        for e in exps:
+            for k, v in matrix_map[e].items():
+                seen[k] = seen.get(k, 0.0) + abs(v)
+        band = [k for k in seen if abs(k - spot) / spot <= MATRIX_BAND_PCT]
+        pool = band or list(seen.keys())
+        # when the band is still too wide, keep the strikes that carry the gamma
+        if len(pool) > MATRIX_MAX_STRIKES:
+            pool = sorted(pool, key=lambda k: seen[k], reverse=True)[:MATRIX_MAX_STRIKES]
+        strikes = sorted(pool)
+        today = _et_date_for_matrix()
+        dtes = []
+        for e in exps:
+            try:
+                dtes.append((_d.fromisoformat(e) - today).days)
+            except (ValueError, TypeError):
+                dtes.append(None)
+        cells = []
+        for k in strikes:
+            row = []
+            for e in exps:
+                v = matrix_map[e].get(k)
+                row.append(None if v is None else round(v))
+            cells.append(row)
+        return {"expiries": exps, "dtes": dtes, "strikes": strikes, "cells": cells,
+                "truncated": len(seen) > len(strikes) or len(matrix_map) > len(exps)}
+    except Exception as e:  # noqa: BLE001 - the heatmap must never break GEX
+        logger.warning("[gex] matrix build failed (non-fatal): %s", e)
+        return {}
+
+
+def _et_date_for_matrix():
+    from datetime import datetime as _dt
+    from zoneinfo import ZoneInfo as _Z
+    return _dt.now(_Z("America/New_York")).date()
+
+
 async def get_gex_data(ticker: str, dte_filter: str = "all", adjusted: bool = False) -> dict:
     """
     Fetch full options chain and compute GEX per strike.
@@ -403,6 +567,7 @@ async def get_gex_data(ticker: str, dte_filter: str = "all", adjusted: bool = Fa
     avg_confidence = 0.0
     contracts_with_dp = 0
     contracts_without_dp = 0
+    matrix_map: dict = {}   # exp_iso -> {strike: net gex}
 
     if adjusted:
         attribution_days = get_attribution_days_for_ticker(ticker)
@@ -499,6 +664,11 @@ async def get_gex_data(ticker: str, dte_filter: str = "all", adjusted: bool = Fa
                     else:
                         s["putGex"] += gex_contrib
                         s["putOI"] += oi
+                    # Same contribution, kept per EXPIRY for the heatmap. The
+                    # key is the ISO date off the chain key ("2026-12-28:3").
+                    exp_iso = str(exp_key).split(":")[0]
+                    matrix_map.setdefault(exp_iso, {})
+                    matrix_map[exp_iso][strike] = matrix_map[exp_iso].get(strike, 0.0) + gex_contrib
 
     process_chain(data.get("callExpDateMap", {}), is_call=True)
     process_chain(data.get("putExpDateMap", {}), is_call=False)
@@ -509,6 +679,8 @@ async def get_gex_data(ticker: str, dte_filter: str = "all", adjusted: bool = Fa
             return {"error": f"GEX not computable for {ticker}: {missing_contracts} contracts "
                              f"came back without gamma or open interest", "chainSource": src}
         return {"error": f"No options data with greeks for {ticker}"}
+
+    gex_matrix = _build_matrix(matrix_map, spot)
 
     strikes_list = sorted(strikes_map.values(), key=lambda x: x["strike"])
     for s in strikes_list:
@@ -665,8 +837,20 @@ async def get_gex_data(ticker: str, dte_filter: str = "all", adjusted: bool = Fa
         "asymmetryPct": classification["asymmetry_pct"],
         "warnings": classification["warnings"],
         # ── LCQ-02: which chain produced these numbers ────────────────
+        "matrix": gex_matrix,
         "chainSource": src,
         "chainTruncated": bool(data.get("massive_truncated")),
+        # Provenance for the GEX tab's "as of" line. chainFetchedAt is when the
+        # vendor was actually walked (cache-safe); spotSource names where spot
+        # came from, which is "fmp_index" for SPX/NDX/RUT because Massive does
+        # not price an index and our plan is not entitled to ask.
+        "chainFetchedAt": data.get("fetched_at"),
+        # How many contracts' gamma WE computed because the vendor sent none
+        # (every index contract, and the odd unpriceable equity one). Surfaced
+        # so the tab can say so: a derived number is ours to answer for.
+        "gammaDerived": data.get("gamma_derived") or 0,
+        "spotSource": data.get("spot_source") or "chain",
+        "spotAsOf": data.get("spot_as_of"),
         "contractsMissingGreeksOrOi": missing_contracts,
         "strikesUncomputable": strikes_uncomputable,
     }

@@ -1,0 +1,68 @@
+/* A report's recording, played (ClipSheet.jsx): the app's Sheet in the panel's graphite (the same remap as
+   PicturePreview.module.css .sheet). UCT Signature: two greys, a quiet button, no gold.
+   Breakpoints: 640 and 1024 only. */
+.sheet.sheet {
+  --bg-surface: var(--signature-panel);
+  --border: var(--signature-line);
+  --border-accent: var(--signature-outline);
+  --text-heading: var(--signature-bright);
+  --text-bright: var(--signature-bright);
+  --text-muted: var(--signature-dim);
+  --bg-hover: var(--signature-card);
+  background: var(--signature-panel);
+  border-color: var(--signature-outline);
+  color: var(--signature-text);
+  color-scheme: dark;
+  font-family: var(--font-sans);
+}
+.title { margin: 0; font: 700 17px/1.25 var(--font-sans); letter-spacing: -0.01em; color: var(--signature-bright); }
+.body.body { padding: 12px 16px 14px; }
+.inner { display: flex; justify-content: center; min-width: 0; }
+/* never taller than the screen less the Sheet's own head and foot */
+.video {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100vh - 220px);
+  max-height: calc(100dvh - 220px);
+  border: 1px solid var(--signature-outline);
+  border-radius: 6px;
+  background: #000;
+}
+.cant {
+  margin: 0;
+  padding: 28px 12px;
+  max-width: 44ch;
+  text-align: center;
+  font: 500 14px/1.5 var(--font-sans);
+  color: var(--signature-text);
+}
+.foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.hint { min-width: 0; font: 500 13px/1.4 var(--font-sans); color: var(--signature-dim); }
+.done {
+  flex: none;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  margin: 0;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--signature-raised);
+  font: 600 13.5px/1 var(--font-sans);
+  color: var(--signature-bright);
+  cursor: pointer;
+}
+.done:hover { background: var(--signature-sel); }
+.done:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.55); outline-offset: 2px; }
+
+/* A touch screen wider than 1024 still gets a finger's height. Above the width rule on purpose
+   (styles/tapFloor.test.js reads the LAST floor that applies at 390 and 820). */
+@media (pointer: coarse) {
+  .done { min-height: var(--tap-min); }
+}
+@media (max-width: 1024px) {
+  .done { min-height: var(--tap-min); font-size: 14.5px; }
+  .hint { font-size: 13.5px; }
+}

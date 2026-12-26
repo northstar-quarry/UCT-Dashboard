@@ -143,7 +143,9 @@ def remove_member_files(conn, user_id: str) -> dict:
         serves to anyone without a session, so a deleted member's picture stayed public;
       * the images on their support tickets, `<ATTACH_DIR>/<filename>`: every file a
         `ticket_attachments` row of theirs names (their own uploads, and what staff attached on
-        their tickets), plus any file still carrying their id as its prefix (rows already gone).
+        their tickets), plus any file still carrying their id as its prefix (rows already gone);
+      * the screen recordings on their reports, in the same folder: every file a `report_recordings`
+        row of theirs names (`support_recordings.member_filenames`), counted with the images.
     The cascade deletes the rows; this deletes the bytes, and must run before it. Idempotent.
     Also the member's entries in the retired personal trade log file (`_scrub_legacy_trades`).
     Returns {ok, avatar, support_attachments, legacy_trades, errors}; never raises for a missing file or
@@ -176,6 +178,9 @@ def remove_member_files(conn, user_id: str) -> dict:
     except sqlite3.OperationalError as e:
         if "no such table" not in str(e).lower():
             raise
+    # A report's screen recording lives in the same folder, named by its own table (report_recordings).
+    from api.services import support_recordings
+    names.update(support_recordings.member_filenames(conn, uid))
     # Read at call time, and never through `_dir()`: that creates the folder and writes a marker.
     for folder in (Path(support_attachments.ATTACH_DIR), support_attachments._fallback_dir()):
         if not folder.is_dir():

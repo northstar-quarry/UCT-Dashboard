@@ -1,22 +1,31 @@
 // The member's side of a support conversation (2026-12-10): where it stands, "Seen by support", "Yes, it's solved",
 // "How did we do?", unread kept on the server, and the reply time promised being the measured one.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import Support, { hasNewReply, replyPromise } from './Support'
 import { AuthContext } from '../context/AuthContext'
 import { __resetNotebookFlags } from './journal-2-0/lib/offline/notebookFlags'
 
+// The outbox says when a report's recording has arrived at the server; here the test says it.
+const arrivals = vi.hoisted(() => new Set())
+vi.mock('../components/help/reportOutbox', async (original) => ({
+  ...(await original()),
+  onRecordingArrived: (fn) => { arrivals.add(fn); return () => { arrivals.delete(fn) } },
+}))
+
 let ticket
 let messages
 let posts
 let responseTime
+let recording
 
 beforeEach(() => {
   __resetNotebookFlags()
   posts = []
   responseTime = { median_minutes: null, sample: 0 }
+  recording = null
   ticket = { id: 't1', subject: 'Chart froze', status: 'in_progress', category: 'bug', created_at: '2026-12-10 10:00:00',
     updated_at: '2026-12-10 11:00:00', admin_seen_at: null, rating: null }
   messages = [
@@ -34,6 +43,7 @@ beforeEach(() => {
     if (u === '/api/auth/support/response-time') return { ok: true, json: async () => responseTime }
     if (u === '/api/auth/tickets/t1') return { ok: true, status: 200, json: async () => ({ ticket, messages }) }
     if (u === '/api/auth/tickets/t1/attachments') return { ok: true, json: async () => ({ attachments: [] }) }
+    if (u === '/api/auth/tickets/t1/recording') return { ok: true, json: async () => ({ recording }) }
     if (u === '/api/auth/tickets') return { ok: true, json: async () => [] }
     if (u === '/api/auth/faq-votes') return { ok: true, json: async () => ({ votes: [] }) }
     if (u === '/api/support/status') return { ok: true, json: async () => ({ status: 'operational', components: [] }) }
@@ -77,6 +87,38 @@ describe('a conversation shows where it stands', () => {
     open()
     await screen.findByText('It froze')
     expect(screen.queryByText('Seen by support')).toBeNull()
+  })
+})
+
+describe('the report’s recording (2026-12-26)', () => {
+  it('sits under the report’s first message, as in the report box, and plays in place', async () => {
+    recording = { id: 'v1', url: '/api/auth/tickets/t1/recordings/one.webm', seconds: 7, amounts_hidden: false, message_id: 'm1' }
+    open()
+    const chip = await screen.findByRole('button', { name: 'Watch the recording, 0:07, amounts showing' })
+    expect(chip.closest('li')).toBe(screen.getByText('It froze').closest('li'))
+    fireEvent.click(chip)
+    expect(screen.getByRole('dialog', { name: 'Your recording' }).querySelector('video').getAttribute('src'))
+      .toBe('/api/auth/tickets/t1/recordings/one.webm')
+  })
+
+  it('⛔ one that arrives after the conversation was opened (it goes up after the words) shows then, with no reload', async () => {
+    open()
+    await screen.findByText('Fixed, try now')
+    expect(document.querySelector('[data-recording-chip]')).toBeNull()
+    expect(arrivals.size).toBe(1)
+    recording = { id: 'v1', url: '/api/auth/tickets/t1/recordings/one.webm', seconds: 9, amounts_hidden: true, message_id: 'm1' }
+    // another report's recording changes nothing here
+    await act(async () => { for (const fn of [...arrivals]) fn('t2') })
+    expect(document.querySelector('[data-recording-chip]')).toBeNull()
+    await act(async () => { for (const fn of [...arrivals]) fn('t1') })
+    const chip = await screen.findByRole('button', { name: /Watch the recording, 0:09/ })
+    expect(chip.closest('li')).toBe(screen.getByText('It froze').closest('li'))
+  })
+
+  it('a report without one shows none', async () => {
+    open()
+    await screen.findByText('Fixed, try now')
+    expect(document.querySelector('[data-recording-chip]')).toBeNull()
   })
 })
 

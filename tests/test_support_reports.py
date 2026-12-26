@@ -58,9 +58,9 @@ NEVER_SAID = re.compile(r"ticket|resolved|in progress", re.I)
 # What a member's own JSON carries, key by key (auth_service.MEMBER_*_FIELDS). ⛔ Typed out here, never imported:
 # a key added to the server's tuple must fail this file until somebody decides the member's page reads it.
 LIST_KEYS = {"id", "subject", "status", "kind", "public_no", "status_word", "status_note", "updated_at", "unread",
-             "last_sender", "last_message"}
+             "last_sender", "last_message", "fix_confirmed"}
 THREAD_KEYS = {"id", "subject", "category", "status", "kind", "public_no", "status_word", "status_note", "created_at",
-               "updated_at", "resolved_by", "rating", "admin_seen_at"}
+               "updated_at", "resolved_by", "rating", "admin_seen_at", "fix_confirmed"}
 MESSAGE_KEYS = {"id", "message", "sender_role", "display_name", "created_at"}
 ELLIPSIS = chr(0x2026)
 FFFD = chr(0xFFFD)                                   # what half of a character pair is replaced with
@@ -1061,6 +1061,7 @@ def test_admin_thread_carries_what_was_sent(env):
         "server": {"errors_24h": 0, "plan": "free", "client": client_errors.client_of_user_agent(ua), "ua": ua},
         "flags": "",
         "picture": None,                                           # Release 3: tests/test_support_pictures.py
+        "recording": None,                                         # the recording: tests/test_support_recordings.py
     }
     assert (thread["ticket"]["public_no"], thread["ticket"]["kind"]) == (1001, "problem")
     # A conversation with nothing stored beside it (every one from before this release): null, not an empty shell.

@@ -4,7 +4,7 @@
  * day metrics + trades table + (Steps 4-6) notes/attachments/rules.
  */
 
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import useJ2DayDetail from '../../hooks/useJ2DayDetail'
 import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
@@ -92,10 +92,10 @@ export default function DayDetailPage() {
   const effectiveBasis = effectiveDayBasis(account, prefs)
   const valid = isValidDate(date || '')
   const { metrics, trades, strategies, notes, isLoading, error, failed, refresh } = useJ2DayDetail(valid ? date : null, accountId, effectiveBasis)
-  const { save, saving, error: saveError } = useJ2DayNotesMutation(valid ? date : null)
-  // ⛔ The writing boxes, the images and the rules wait for the day to be read. Every one of them saves ALL SIX
-  // fields (useJ2DayNotesMutation), so a box drawn before the read, or after a failed one, holds blanks, and one
-  // word typed in it wrote those blanks over the member's saved prep, mid-day, recap, images and rules.
+  const { save, saving } = useJ2DayNotesMutation(valid ? date : null)
+  // ⛔ The writing boxes, the images and the rules wait for the day to be read: drawn before the read, or after a
+  // failed one, they hold blanks, and a save from one of them writes over what the member had there. Each box saves
+  // only its own field, and each date gets its own boxes (`key={date}`): words typed for one day never show on another.
   const dayRead = !isLoading && !failed
   const notesText = notes?.notes ?? ''
   const prepText = notes?.prepNotes ?? ''
@@ -164,44 +164,30 @@ export default function DayDetailPage() {
             </div>
           )}
 
-          {dayRead && <>
+          {dayRead && <Fragment key={date}>
           <DayReflection
             initialNotes={notesText}
             initialPrep={prepText}
             initialMidDay={midDayText}
             initialRecap={recapText}
-            attachments={attachments}
-            rules={rules}
             onSave={save}
-            saving={saving}
-            error={saveError}
             optionsActivity={buildOptionsActivitySummary(strategies)}
             date={date}
           />
 
           <DayAttachments
             date={date}
-            notes={notesText}
-            prepNotes={prepText}
-            midDayNotes={midDayText}
-            recapNotes={recapText}
             attachments={attachments}
-            rules={rules}
             onSave={save}
             saving={saving}
           />
 
           <DayRulesChecklist
-            notes={notesText}
-            prepNotes={prepText}
-            midDayNotes={midDayText}
-            recapNotes={recapText}
-            attachments={attachments}
             rules={rules}
             onSave={save}
             saving={saving}
           />
-          </>}
+          </Fragment>}
         </main>
 
         <aside className={styles.sidebar}>

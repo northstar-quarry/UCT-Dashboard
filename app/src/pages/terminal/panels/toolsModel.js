@@ -18,7 +18,7 @@ const PLACED = [
     CIQ: 'What the chart is setting up|Levels, bases, buy points', TECH: 'Technical read|', METR: 'Any metric over time|P/E, short interest, strength and more', DES: 'What the company does|', CN: 'Company news|', UCN: 'News wire history|',
     CATS: 'Past catalysts|', PEER: 'Against its peers|', CMP: 'Compare two stocks|', REL: 'Relative performance|One stock against another', CORR: 'What it moves with|Correlation of daily returns', STAT: 'Volatility, beta and drawdowns|',
     SEAS: 'Best and worst months|', VFP: 'Volume footprint and gaps|Signs of buying and selling', FCTX: 'What drives it|Market, growth, value, momentum', EVTS: 'Timeline of events|', HIS: 'Everything UCT has said on it|', RES: 'Full research page|Opens its own page',
-    ASK: 'Ask the UCT Agent|', TWT: 'Posts about it on X|', ATTN: 'How much the room mentions it|', DPTH: 'All the research panels at once|', LEARN: 'Lessons on this stock|', MB: 'Model Book examples|',
+    ASK: 'Ask a question|In plain English, about any stock or the market', TWT: 'Posts about it on X|', ATTN: 'How much the room mentions it|', DPTH: 'All the research panels at once|', LEARN: 'Lessons on this stock|', MB: 'Model Book examples|',
   }],
   ['Company numbers', {
     FA: 'Financials|Income, balance sheet, cash flow', FUND: 'Company numbers over the years|From its own SEC filings', SEG: 'Where its sales come from|By product and region', CAP: 'What the company has been worth|', EE: 'Earnings estimates|',
@@ -71,10 +71,10 @@ export function toolGroups({ auth = null, functions = FUNCTIONS } = {}) {
       const f = by.get(code)
       by.delete(code)
       const [name, about] = text.split('|')
-      return { code, name, about, stock: !f.market, words: f.keywords || [] }
+      return { code, name, about, stock: !f.market, takesStock: !!f.ticker, words: f.keywords || [] }
     }),
   }))
-  const rest = [...by.values()].map((f) => ({ code: f.code, name: f.label, about: '', stock: !f.market, words: f.keywords || [] }))
+  const rest = [...by.values()].map((f) => ({ code: f.code, name: f.label, about: '', stock: !f.market, takesStock: !!f.ticker, words: f.keywords || [] }))
   if (rest.length) out.push({ group: 'Everything else', tools: rest })
   return out.filter((g) => g.tools.length)
 }

@@ -83,12 +83,14 @@ export const OBJECT_KINDS = Object.freeze(Object.keys(POOL_LIMITS))
  * The "approximate" limit is a BATCHED collector, and it is exact once read by
  * id. A family is collected only when a create takes its live count past
  * `capacity + GC_BATCH`; the collection then deletes the OLDEST objects until
- * `capacity` remain, skipping two kinds of object:
+ * `capacity` remain, skipping one a drawing variable currently holds (a
+ * `var box b = box.new(…)` is never collected — it still COUNTS toward the total).
  *
- *   · one created on the bar that is running (the bar's own creates are spared,
- *     so a bar that creates more than `capacity` keeps all of them)
- *   · one a drawing variable currently holds (a `var box b = box.new(…)` is
- *     never collected — it still COUNTS toward the total)
+ * ⭐⭐ ENGINE 155 — THE RUNNING BAR'S OWN (`hist-check-654` to `-656`, NYSE:RDDT 1D, the count and the oldest one left read after every
+ * create). On a past bar they are collected like any other, oldest first: 40 lines made on one bar at cap 10 count 10 to 15 throughout. On
+ * the chart's last bar a collection takes the ones of earlier bars first, and stops there; one that finds none of those takes the bar's own.
+ * So 14 old lines and 3,000 new ones at cap 500 leave 504, and 10,000 at cap 20 leave 22. ⚰️ They were spared everywhere, read off bursts
+ * no longer than `capacity + GC_BATCH`, which either rule keeps whole: a script that draws thousands on its last bar held them all.
  *
  * ⭐ W-C22-DEL r6 — an object held only in an ARRAY: for BOXES it is WITNESSED —
  * it is collected like any other box (not spared). `sonarlab-order-blocks-spy-1d`
@@ -122,6 +124,14 @@ export const GC_BATCH = 5
  *  `deletesBefore`: the family's own deletes on the bars before the last one. */
 export function lastBarShift(deletesBefore) {
   return deletesBefore % GC_BATCH
+}
+
+/** The drawings of one family a collection deletes, oldest first (`GC_BATCH`): `all` in the order they were made, `count` of them live,
+ *  `cap` to be left, `held(id)` one a variable holds. */
+export function toCollect(all, count, cap, bar, lastBar, held) {
+  const loose = all.filter((o) => !held(o.id))
+  const old = bar === lastBar ? loose.filter((o) => o.createdBar !== bar) : loose
+  return (old.length ? old : loose).slice(0, Math.max(0, count - cap))
 }
 
 /** The live count above which a create triggers a collection — see `GC_BATCH`. */

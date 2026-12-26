@@ -1,0 +1,36 @@
+//@version=6
+indicator("Hist Check 634")
+// the bid and the ask on a chart that is not made of ticks, and a test that asks whether it is
+plot(bid, "a1")
+plot(ask, "a2")
+plot(na(bid) ? 1 : 0, "a3")
+plot(nz(ask, -1), "a4")
+plot(close > bid ? 1 : 0, "a5")
+plot(request.security(syminfo.tickerid, "W", bid), "b1")
+plot(request.security(syminfo.tickerid, "W", na(ask) ? 1 : 0), "b2")
+side() =>
+    var bool up = close >= open
+    if timeframe.isticks
+        float avg = math.avg(ask, bid)
+        up := switch
+            close >= ask => true
+            close <= bid => false
+            => close > avg
+    else
+        up := close > open
+    up ? 1 : 0
+plot(side(), "c1")
+plot(request.security(syminfo.tickerid, "W", side()), "c2")
+plot(math.avg(ask, bid), "c3")
+var int n = 0
+if close >= ask
+    n += 1
+plot(n, "c4")
+wk() =>
+    var float v = 0.0
+    bool fresh = switch
+        timeframe.isticks => ta.change(request.security("", timeframe.main_period, time)) > 0
+        => timeframe.change("M")
+    v := fresh ? volume : v + volume
+    v
+plot(wk(), "d1")

@@ -12,6 +12,7 @@ import { fmtDay } from '../../charts/widgets/scanLibrary'
 import { lookStyle } from './widgetLook'
 import WidgetSettings from './WidgetSettings'
 import { SCREENS, WHY } from './widgetTypes'
+import { useOwnWhy } from './useOwnRules'
 import css from './Widgets.module.css'
 
 const useLead = color => {
@@ -29,12 +30,14 @@ const Dressed = ({ type, title, opts, onOptsChange, children }) => (
 export const WhyWidget = p => <Dressed type={WHY} title="Why it's here" {...p}><Why color={p.color} /></Dressed>
 export const ScreensWidget = p => <Dressed type={SCREENS} title="Screens" {...p}><Screens color={p.color} /></Dressed>
 
+const NONE = []
 function Why({ color }) {
   const v = useLead(color)
   const { groupSyms } = useWorkspace()
   const linked = groupSyms?.[color] || null
   const { bus, addResults } = useScreenerBoard()
   const unopened = useBus(bus, b => b.unopened(color)) != null
+  const rules = v?.own || NONE, told = useOwnWhy(rules, v?.day || v?.busy ? null : v?.row?.ticker)
   if (!v && unopened) return <div className={css.empty}><p>This says why the stock you pick in a Results widget is there. The one on this color is in a tab that has not been opened yet: open that tab once.</p></div>
   if (!v) {
     return (
@@ -66,6 +69,7 @@ function Why({ color }) {
   }
   return (
     <DetailsCard framed={false} row={v.row} livePx={v.livePx} liveChg={v.liveChg} why={v.why} theme={v.theme} isFlagged={v.isFlagged} structures={v.structures} busy={v.busy} called={v.called}
+      own={rules.length ? rules.map(r => ({ id: r.handle, name: r.name, parts: told?.[r.handle]?.parts || null })) : null}
       onOpenFilters={v.acts.openFilters} onFlag={v.acts.flag} onWatch={v.acts.watch} />
   )
 }

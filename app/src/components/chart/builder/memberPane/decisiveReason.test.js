@@ -82,6 +82,18 @@ describe('the rule', () => {
     expect(d.reason).toContain('(line 9)')
     expect(d.reason).not.toContain('user-defined type')
   })
+  it.each([
+    ['pine:enum-unreadable', 'this script has no plot or alert condition, and the table it draws at line 4 is withheld: the style, size or position of this drawing is a value this door cannot read'],
+    ['pine:object-removal-lost', 'This script\'s drawing can\'t be shown yet. It removes drawings as it runs'],
+    ['pine:strategy-call', 'a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy'],
+    ['budget:lookback', 'this script is not drawn: one of its plots needs 5271 bars of history'],
+  ])('⭐ %s: what the bar-by-bar lane stopped on is the whole reason (engine 157)', (hostGuard, hostReason) => {
+    const r = decisiveReasonOf({ hostGuard, hostReason, code: 'pine:request', line: 7,
+      why: 'This indicator reads `CME_MINI:ES1!`: other-symbol:venue-foreign — `CME_MINI:ES1!` names the exchange `CME_MINI`, outside the US stock listings our bar store holds, so what this indicator draws from it is not computed.' })
+    expect(r.replaces).toBe(true)
+    expect(r.reason).toMatch(/^UCT runs this script bar by bar, and what stops it there is this: This indicator reads `CME_MINI:ES1!`/)
+    expect(r.reason).not.toMatch(/withheld|removes drawings|simulated broker|5271/)
+  })
   it('a reason either lane needs is kept and the other is added', () => {
     const d = decisiveReasonOf({ ...H, hostGuard: 'pine:unknown-builtin', hostReason: '`ta.nope` is not a built-in' })
     expect(d.replaces).toBe(false)

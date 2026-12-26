@@ -16,7 +16,8 @@ import { resetDrafts } from './reportDraft'
 import { narrow, restoreWindow, wide } from './testing/reportWindow'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const CSS = fs.readFileSync(path.join(HERE, 'ReportPanel.module.css'), 'utf8')
+// A Windows checkout hands this file over with CRLF endings; the rules below are written against LF.
+const CSS = fs.readFileSync(path.join(HERE, 'ReportPanel.module.css'), 'utf8').replace(/\r\n/g, '\n')
 const cssNoComments = CSS.replace(/\/\*[\s\S]*?\*\//g, '')
 const TOKENS = fs.readFileSync(path.join(HERE, '..', '..', 'styles', 'tokens.css'), 'utf8')
 
@@ -435,7 +436,8 @@ describe('the stylesheet', () => {
     expect(rule('.card')).toMatch(/--report-w: 400px;\s*width: var\(--report-w\);/)
     // (two classes on purpose: the rule must win over the text box's own `width: 100%`, which would follow the
     // narrower content box and re-wrap the member's words as the scrollbar appears)
-    expect(cssNoComments).toMatch(/\.scroll > \.text, \.scroll > \.fold, \.scroll > \.picture \{ flex: none; box-sizing: border-box; width: calc\(var\(--report-w\) - 42px\); \}/)
+    // (the picture row and the recording row stand in one place, `.attach`, which is what the scroller holds)
+    expect(cssNoComments).toMatch(/\.scroll > \.text, \.scroll > \.fold, \.scroll > \.attach \{ flex: none; box-sizing: border-box; width: calc\(var\(--report-w\) - 42px\); \}/)
     expect(rule('.text')).toMatch(/width: 100%;/)
     // what scrolls up under the head fades over the scroller's own (empty) top padding, and no further
     expect(scroll).toMatch(/padding: 14px 20px 2px;/)
@@ -479,6 +481,27 @@ describe('the stylesheet', () => {
     for (const a of animations) expect(a === 'none' || /\s1$/.test(a), a).toBe(true)
   })
 
+  it('the receipt arrives once, its mark a touch after it, and never for a member who asked for less motion', () => {
+    expect(rule('.receipt')).toMatch(/animation: receiptIn 180ms var\(--ease-out\) 1;/)
+    expect(rule('.sentMark')).toMatch(/animation: markIn 260ms var\(--ease-out\) 1;/)
+    expect(blockOf('@media (prefers-reduced-motion: reduce)')).toMatch(/\.receipt, \.sentMark \{ animation: none; \}/)
+  })
+
+  it('the receipt\'s two ways on sit at its foot, where Send was: room left over goes above them', () => {
+    expect(rule('.receipt')).toMatch(/display: flex; flex-direction: column;/)
+    expect(rule('.receiptActions')).toMatch(/margin-top: auto; padding-top: 16px;/)
+  })
+
+  it('a press is answered: every button has a pressed look, and its change of shade is off with reduced motion', () => {
+    expect(cssNoComments).toMatch(/\.send:active:not\(\[aria-disabled="true"\]\), \.btnBright:active:not\(\[aria-disabled="true"\]\) \{/)
+    expect(cssNoComments).toMatch(/\.btn:active:not\(\[aria-disabled="true"\]\) \{ background: var\(--signature-sel\);/)
+    for (const control of ['close', 'back']) expect(cssNoComments, control).toMatch(new RegExp(`\\.${control}:active \\{`))
+    // a button that is off (aria-disabled, never `disabled`) shows no press
+    expect(cssNoComments).not.toMatch(/\.(send|btn|btnBright):active \{/)
+    expect(blockOf('@media (prefers-reduced-motion: reduce)')).toMatch(/\.send, \.btn, \.btnBright, \.close \{ transition: none; \}/)
+    expect(cssNoComments).toMatch(/\.back, \.kind \{ transition: none; \}/)
+  })
+
   it('reduced motion turns the entrance and the chevron\'s turn off', () => {
     const at = cssNoComments.indexOf('@media (prefers-reduced-motion: reduce)')
     expect(at).toBeGreaterThan(-1)
@@ -495,9 +518,9 @@ describe('the stylesheet', () => {
     // never the box-shadow token as an outline (styles/focusRingOutline.test.js), and never outline: none on a control
     expect(cssNoComments).not.toMatch(/outline:[^;]*var\(--focus-ring\)/)
     const silenced = [...cssNoComments.matchAll(/([^{}]+)\{[^}]*outline:\s*none/g)].map((m) => m[1].trim())
-    // the two things the panel focuses that are not controls: the card itself (a press on its padding) and the
-    // receipt's heading (so it is read out)
-    expect(silenced).toEqual(['.card:focus', '.receiptHeading:focus'])
+    // the three things the panel focuses that are not controls: the card itself (a press on its padding), the
+    // receipt's heading (so it is read out), and the place a page of the panel loads into
+    expect(silenced).toEqual(['.card:focus', '.receiptHeading:focus', '.pageWait:focus'])
   })
 
   it('at 1024 or narrower every control is at least the 44 px tap floor, and the text box is 16 px', () => {

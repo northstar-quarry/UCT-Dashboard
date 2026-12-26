@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "door_reply_colours (2026-12-26): a colour word in a JavaScript reply is a colour the program draws (generous at family borders: green for a teal is fair, lime or red for it is not), the one marker output is read for its own colour, a label's own text is never rewritten, a 'cannot be changed' colour clause goes only when it names an output the program draws, and the step is wired into the JavaScript turn. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "RC-1",
+   "mutant": "no slack at family borders: a fair word next to the colour's hue is rewritten",
+   "file": "api/services/door_reply_colours.py",
+   "from": "HUE_SLACK = 60\n",
+   "to": "HUE_SLACK = 0\n",
+   "rail": "python -m pytest tests/test_door_reply_colours.py -q -p no:cacheprovider -k \"fair_is_generous\"",
+   "expectRed": "test_fair_is_generous_at_family_borders_and_strict_across_them"
+  },
+  {
+   "id": "RC-2",
+   "mutant": "every hued word is fair for every hued colour: nothing is ever rewritten",
+   "file": "api/services/door_reply_colours.py",
+   "from": "    return min(diff, 360 - diff) <= HUE_SLACK\n",
+   "to": "    return True\n",
+   "rail": "python -m pytest tests/test_door_reply_colours.py -q -p no:cacheprovider -k \"one_family or one_marker or lime_for_a_teal\"",
+   "expectRed": "test_a_word_no_colour_of_the_program_is_becomes_the_one_family_it_draws"
+  },
+  {
+   "id": "RC-3",
+   "mutant": "a 'cannot be changed' clause goes whatever it names",
+   "file": "api/services/door_reply_colours.py",
+   "from": "            if c and c.start() == 0 and _names_drawn(what, source):\n",
+   "to": "            if c:\n",
+   "rail": "python -m pytest tests/test_door_reply_colours.py -q -p no:cacheprovider -k \"CONTROL_what_names_no_drawn_output\"",
+   "expectRed": "test_CONTROL_what_names_no_drawn_output_or_is_true_is_left_as_written"
+  },
+  {
+   "id": "RC-4",
+   "mutant": "the one marker is never read for its own colour",
+   "file": "api/services/door_reply_colours.py",
+   "from": "        own = marker if (m.group(\"mark\") and marker) else None\n",
+   "to": "        own = None\n",
+   "rail": "python -m pytest tests/test_door_reply_colours.py -q -p no:cacheprovider -k \"one_marker\"",
+   "expectRed": "test_the_one_marker_is_read_for_its_own_colour_even_when_the_word_is_drawn_elsewhere"
+  },
+  {
+   "id": "RC-5",
+   "mutant": "a label's own text (quoted or in capitals) is rewritten",
+   "file": "api/services/door_reply_colours.py",
+   "from": "        if word.isupper() and len(word) > 1 or _quoted(sentence, m.start()) or not reply_claims._said(sentence, m.start()):\n",
+   "to": "        if not reply_claims._said(sentence, m.start()):\n",
+   "rail": "python -m pytest tests/test_door_reply_colours.py -q -p no:cacheprovider -k \"CONTROL_a_fair_word\"",
+   "expectRed": "test_CONTROL_a_fair_word_or_one_about_no_drawn_thing_is_left_as_written"
+  },
+  {
+   "id": "RC-6",
+   "mutant": "the step is not wired into the JavaScript turn",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            said = door_reply_colours.mended(said, source, trace[\"js\"])\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest tests/test_door_reply_colours.py -q -p no:cacheprovider -k \"THE_TURN_the_shipped\"",
+   "expectRed": "test_THE_TURN_the_shipped_reply_says_the_colour_drawn_and_the_offer_stays_last"
+  }
+ ]
+}

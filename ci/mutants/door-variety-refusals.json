@@ -42,8 +42,8 @@
       "id": "VR-5",
       "mutant": "the script lane never sends a contradicted reply back (V144)",
       "file": "api/services/script_js_conversation.py",
-      "from": "                if unfaithful and extra_state[\"attempts\"] < MAX_CALLS:\n",
-      "to": "                if False:\n",
+      "from": "                if unfaithful and extra_state[\"attempts\"] < MAX_CALLS:\n                    wording = reply_fidelity_repair(unfaithful)\n",
+      "to": "                if False:\n                    wording = reply_fidelity_repair(unfaithful)\n",
       "rail": "python -m pytest tests/test_door_variety_refusals_dec2.py -q -p no:cacheprovider -k test_THE_RAIL_the_script_lane_sends_a_faked_reply_back",
       "expectRed": "test_THE_RAIL_the_script_lane_sends_a_faked_reply_back"
     },

@@ -522,7 +522,8 @@ def test_a_script_that_reads_where_the_chart_ends_is_said_to_wait_for_the_bar(co
     assert r["script"]["waits_for_the_bar"] is False and pine_authoring.FINISHED_BARS_LINE not in r["reply"]
 
 
-def test_a_last_bar_recipe_is_handed_over_with_the_reason_it_waits(conv, clean_env, model, lane):
+def test_a_last_bar_recipe_is_handed_over_with_the_reason_it_waits(conv, clean_env, model, lane, monkeypatch):
+    monkeypatch.setenv("DOOR_REPLY_BRIEF", "off")      # (2026-12-25) the settings line is said with the switch off
     turn = lambda words: sc.script_turn(words, user_id="u1", chart=CHART, cap_usd=5.0, calls=[], revision=0,   # noqa: E731
                                         contract=conv.PATCH_CONTRACT)
     profile = _recipe("volume-profile")

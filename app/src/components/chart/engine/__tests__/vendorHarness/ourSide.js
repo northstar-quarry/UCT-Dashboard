@@ -90,15 +90,13 @@ import { plotHiddenAt } from '../../knobBind.js'
 // is missing.
 
 const OTHER_CAPTURE_DIR = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/harness')
-let otherIndex = null
 // ⭐⭐ C41 — THE CHART SYMBOL'S OWN INTRADAY BARS, FROM COMMITTED CAPTURES ONLY: the
 // supply an `ltf` read (`request.security(syminfo.tickerid, "60", …)` on a daily
 // chart) needs. `TICKER|minutes` → the union of every capture of that listing at
 // that intraday timeframe, REGULAR session (`symbol.session` `0930-1600`) kept
 // apart from every other: a 60-minute bar of an extended-hours chart opens on the
 // clock hour, off the 09:30 grid, and mixing the two would mark its days
-// incomplete. Filled in the same pass as `otherIndex`.
-let intradayIndex = null
+// incomplete. Filled in the same pass as the other symbols' (`captureIndexOf`).
 const REGULAR_SESSION = '0930-1600'
 
 /** ⭐⭐ THE ONE SESSION PARTITION of every INTRADAY supply built from committed captures: the chart's own
@@ -117,14 +115,11 @@ function sessionPartPick(slot) { return slot.regular ? 'regular' : slot.other ? 
 /** `TICKER|tf` → `{bars, exchange, file, last}` over the committed native
  *  captures (receipt-verified). Where two captures hold one listing at one
  *  timeframe, the one reaching the later bar wins (then the deeper one). */
-function otherCaptureIndex() {
-  if (otherIndex) return otherIndex
-  otherIndex = new Map()
-  intradayIndex = new Map()
+function captureIndexOf(names) {
+  const otherIndex = new Map()
+  const intradayIndex = new Map()
   const otherParts = new Map() // `TICKER|minutes|part` → an intraday union of ONE session partition
-  if (!fs.existsSync(OTHER_CAPTURE_DIR)) return otherIndex
-  for (const name of fs.readdirSync(OTHER_CAPTURE_DIR).sort()) {
-    if (!name.endsWith('.json')) continue
+  for (const name of names) {
     let cap
     try { cap = JSON.parse(fs.readFileSync(path.join(OTHER_CAPTURE_DIR, name), 'utf8')) } catch { continue }
     if (!cap || cap.schema !== 'uct.vendor-capture/v1' || !cap.bars || !Array.isArray(cap.bars.rows)) continue
@@ -189,8 +184,23 @@ function otherCaptureIndex() {
     entry.bars = [...entry.byT.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, v]) => v.b)
     entry.file = entry.files.join(', ')
   }
-  return otherIndex
+  return { otherIndex, intradayIndex }
 }
+
+// ⭐⭐ (2026-12-25) ONLY THE CAPTURES THAT HOLD THE LISTING ASKED FOR ARE OPENED. Reading and re-sealing every committed capture (1,659 files,
+// 1.2 GB) took about 28 s in every test file whose script names a second symbol, and grew with each capture until a test timed out on pull
+// requests that touch no engine code. Which file holds which listing comes from the metadata index the warm bars already keep
+// (`warmCandidates`: checked by each file's size and time); what a listing's entry holds is the same `captureIndexOf`, on its files alone.
+// `otherSymbolSession.test.js` holds each entry equal to the one the whole folder gives.
+const listings = new Map() // `TICKER|tf` → `captureIndexOf` of its files
+const listingOf = (key) => {
+  if (!listings.has(key)) listings.set(key, captureIndexOf([...new Set((warmCandidates().get(key) || []).map((m) => m.file))].sort()))
+  return listings.get(key)
+}
+const otherCaptureOf = (key) => listingOf(key).otherIndex.get(key)
+/** Every intraday timeframe the captures of `ticker` hold: `[key, its two session partitions]`. */
+const intradayCapturesOf = (ticker) => [...warmCandidates().keys()].filter((k) => k.slice(0, k.lastIndexOf('|')) === ticker && /\|[0-9]+$/.test(k))
+  .map((k) => [k, listingOf(k).intradayIndex.get(k)]).filter(([, slot]) => slot)
 
 // OUR STORE's exchange spelling for a captured listing: `storeExchange.js` (one authority, shared with the
 // strategy harness since 2026-11-16).
@@ -205,12 +215,10 @@ function otherCaptureIndex() {
 function lowerTfSupply(def, capture) {
   const codes = lowerTfCodesOf(def)
   if (!codes.length) return { lowerTf: null, notes: [] }
-  otherCaptureIndex()
   const { ticker } = symbolOf(capture)
   const held = new Map() // minutes → {bars, files}
-  for (const [key, slot] of intradayIndex) {
-    const [t, tf] = key.split('|')
-    if (t !== String(ticker).toUpperCase()) continue
+  for (const [key, slot] of intradayCapturesOf(String(ticker).toUpperCase())) {
+    const tf = key.slice(key.lastIndexOf('|') + 1)
     const pick = slot[sessionPartPick(slot)]
     if (!pick.bars) {
       pick.bars = [...pick.byT.entries()].sort(([a], [b]) => a - b).map(([, v]) => v.b)
@@ -486,7 +494,11 @@ function recordedClassificationOf(capture) {
 }
 
 /** The committed-capture index another symbol's bars are supplied from (`otherSymbolSupply`), for its rails. */
-export function __otherCaptureIndexForTests() { return otherCaptureIndex() }
+/** The whole folder's index, opened file by file: what every listing's own entry must equal. */
+export function __otherCaptureIndexForTests() {
+  return captureIndexOf(fs.readdirSync(OTHER_CAPTURE_DIR).filter((n) => n.endsWith('.json')).sort())
+}
+export function __listingForTests(key) { return listingOf(key) }
 
 /** ⭐⭐ INDEX ROUNDING (coordinator ruling 2026-11-23, `compare.mjs::indexRoundingOf`) — X(t): the index close OUR run
  *  read on each chart bar, aligned with `bars`, or null when the document reads no index (a request whose witness row is
@@ -515,7 +527,7 @@ export function otherSymbolSupply(def, capture) {
   const requests = otherSymbolRequestsOf(def)
   if (!requests.length) return { secondary: null, exchangeOf: null, notes: [] }
   const tf = tfCodeOf(capture.timeframe)
-  const index = otherCaptureIndex()
+  const index = { get: otherCaptureOf }
   const secondary = new Map()
   const notes = []
   // ⭐ RS RATING L8 — a recorded server supply beside this capture answers first, for the
@@ -676,7 +688,7 @@ const OHLCV_FIELDS = ['time', 'open', 'high', 'low', 'close', 'volume']
 // ⭐ RC1 — `TICKER|tf` → what each committed capture spans (metadata only, so the index
 // costs one parse of the directory and holds no bars). A candidate's own rows are read
 // back, and its receipt validated, only once it is actually considered.
-// ⛔ Deliberately NOT `otherCaptureIndex`: that validates every capture's receipt up
+// ⛔ Deliberately NOT `captureIndexOf`: that validates every capture's receipt up
 // front (measured ~57 s for the directory), which every paint capture would then pay.
 const warmCandidateIndexes = new Map() // `${dir}|${useIndex}` → Map(key → metas)
 const warmCandidateRows = new Map()

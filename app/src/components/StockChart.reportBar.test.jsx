@@ -18,11 +18,11 @@ import intraday5m from '../pages/parityBars/intraday5m.json'
 
 const T = vi.hoisted(() => ({
   containers: [], series: [], cross: [], logical: 0,
-  openReport: vi.fn(), picks: [], items: [], throwOn: null,
+  openReport: vi.fn(), picks: [], items: [], throwOn: null, noHost: false,
   j2: { markers: [], priceLines: [] },
   reset() {
     T.containers.length = 0; T.series.length = 0; T.cross.length = 0; T.logical = 0
-    T.openReport.mockClear(); T.picks.length = 0; T.items.length = 0; T.throwOn = null
+    T.openReport.mockClear(); T.picks.length = 0; T.items.length = 0; T.throwOn = null; T.noHost = false
     T.j2 = { markers: [], priceLines: [] }
   },
 }))
@@ -103,7 +103,10 @@ vi.mock('../context/AuthContext', () => ({
 // the Journal's overlay (the member's own trades on the chart): what it returns is this file's to say
 vi.mock('../pages/journal-2-0/hooks/useJ2ChartMarkers', () => ({ default: () => T.j2 }))
 // the door: the real module, with the one call this feature makes recorded instead of dispatched
-vi.mock('./feedbackDoor', async (importOriginal) => ({ ...(await importOriginal()), openReport: (...a) => T.openReport(...a) }))
+// (and a report panel is mounted on the page, as it is on every page of the app shell, unless a test says otherwise)
+vi.mock('./feedbackDoor', async (importOriginal) => ({
+  ...(await importOriginal()), openReport: (...a) => T.openReport(...a), feedbackMenuMounted: () => T.noHost !== true,
+}))
 // the REAL picker and builder, recorded (and made to throw for M8)
 vi.mock('./chart/barReport', async (importOriginal) => {
   const real = await importOriginal()
@@ -435,6 +438,98 @@ describe('M9 a line chart: the crosshair gives the time and no price', () => {
     const bar = sent(row).context.bar
     expect(bar).toMatchObject({ start: '2025-07-31', c: 103.82, vol: 1711362, style: 'line', pick: 'held' })
     expect(['o', 'h', 'l'].filter((k) => k in bar)).toEqual([])
+  })
+})
+
+describe('M10 a row that could do nothing is not offered', () => {
+  it('no report panel on the page (a route outside the app shell): the menu opens with no row', () => {
+    T.noHost = true
+    const onBar = vi.fn()
+    const view = mount({ onBarContextMenu: onBar })
+    pointAt(BARS[JUL31])
+    rightClick()
+    expect(onBar).toHaveBeenCalledTimes(1)
+    expect(onBar.mock.calls[0][0].bar).toBeTruthy()
+    expect(onBar.mock.calls[0][0].reportItem).toBeNull()
+    expect(T.items, 'the builder was asked, and said no').toHaveLength(1)
+    // the same chart once a panel is there: the row is back (it is decided as each menu opens)
+    T.noHost = false
+    onBar.mockClear()
+    pressDoor(view)
+    expect(rowOf(onBar).label).toBe('Report this bar (Jul 31, 2025)')
+  })
+
+  it('a chart whose symbol a report cannot carry (a theme index): no row; an ordinary symbol on the same bars has one', () => {
+    const onBar = vi.fn()
+    render(<StockChart sym="$IDX:AI" tf="D" barsOverride={BARS} onBarContextMenu={onBar} />)
+    pointAt(BARS[JUL31])
+    rightClick()
+    expect(onBar).toHaveBeenCalledTimes(1)
+    expect(onBar.mock.calls[0][0].reportItem).toBeNull()
+    expect(T.items).toHaveLength(1)
+    expect(T.items[0].sym).toBe('$IDX:AI')
+    cleanup()
+    const plain = vi.fn()
+    render(<StockChart sym="BRK-B" tf="D" barsOverride={BARS} onBarContextMenu={plain} />)
+    pointAt(BARS[JUL31])
+    rightClick()
+    expect(sent(rowOf(plain)).context.bar.sym).toBe('BRK-B')
+  })
+})
+
+describe('M11 "still forming" is the clock\'s word, at the moment the values were captured', () => {
+  const NEWEST = FIVES[FIVES.length - 1]
+  const five = (onBar) => render(<StockChart sym="NVDA" tf="5" barsOverride={FIVES} forceExtendedHours onBarContextMenu={onBar} />)
+
+  it('NON-VACUITY: the newest drawn five-minute bar is the last row of the fixture', () => {
+    const onBar = vi.fn()
+    const view = five(onBar)
+    pressDoor(view, 'NVDA')
+    expect(sent(rowOf(onBar)).context.bar).toMatchObject({ start: new Date(NEWEST.t * 1000).toISOString().slice(0, 19) + 'Z', pick: 'newest', forming: false })
+  })
+
+  it('a bar held on while it formed, reported 20 seconds later when it had ended: forming, as its values are', () => {
+    const onBar = vi.fn()
+    const view = five(onBar)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue((NEWEST.t + 290) * 1000)      // ten seconds before the bar ends
+    pointAt(NEWEST, { intraday: true })
+    lift()
+    clock.mockReturnValue((NEWEST.t + 310) * 1000)                                    // ten seconds after
+    pressDoor(view, 'NVDA')
+    expect(sent(rowOf(onBar)).context.bar).toMatchObject({ pick: 'held', forming: true, c: NEWEST.c })
+  })
+
+  it('held on after it had ended: not forming', () => {
+    const onBar = vi.fn()
+    const view = five(onBar)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue((NEWEST.t + 301) * 1000)
+    pointAt(NEWEST, { intraday: true })
+    lift()
+    clock.mockReturnValue((NEWEST.t + 310) * 1000)
+    pressDoor(view, 'NVDA')
+    expect(sent(rowOf(onBar)).context.bar).toMatchObject({ pick: 'held', forming: false })
+  })
+
+  it('pointed at as the menu opens: the press is the moment, before the end forming and after it not', () => {
+    const onBar = vi.fn()
+    five(onBar)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue((NEWEST.t + 290) * 1000)
+    pointAt(NEWEST, { intraday: true })
+    rightClick()
+    expect(sent(rowOf(onBar)).context.bar).toMatchObject({ pick: 'pointed', forming: true })
+    onBar.mockClear()
+    clock.mockReturnValue((NEWEST.t + 310) * 1000)
+    rightClick()
+    expect(sent(rowOf(onBar)).context.bar).toMatchObject({ pick: 'pointed', forming: false })
+  })
+
+  it('an older bar is never forming, whatever the clock says', () => {
+    const onBar = vi.fn()
+    five(onBar)
+    vi.spyOn(Date, 'now').mockReturnValue((FIVES[100].t + 10) * 1000)
+    pointAt(FIVES[100], { intraday: true })
+    rightClick()
+    expect(sent(rowOf(onBar)).context.bar).toMatchObject({ start: '2025-10-31T16:20:00Z', forming: false })
   })
 })
 

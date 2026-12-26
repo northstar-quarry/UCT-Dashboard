@@ -1577,13 +1577,18 @@ def create_ticket(user_id: str, subject: str, message: str, category: str = "gen
                 )
                 if context is not None or server is not None:
                     cleaned = report_context.clean_context(context, route_of=route_of)
+                    # Release 4: the bar a member pointed at is stored beside the context (payload_json), never
+                    # in client_json. ⛔ Storing it is ALL that happens: no bars are read, no provider is asked,
+                    # nothing is queued and no notice changes (tests/test_bar_report.py).
+                    bar = cleaned.pop("bar", None)
                     cols = report_context.columns(cleaned)
                     conn.execute(
                         "INSERT INTO report_context (ticket_id, schema_v, page_path, page_name, symbol, timeframe, build_id,"
-                        " client_json, server_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        " client_json, server_json, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (ticket_id, report_context.SCHEMA_V, cols["page_path"], cols["page_name"], cols["symbol"],
                          cols["timeframe"], cols["build_id"], report_context.encoded(cleaned),
-                         json.dumps(server if isinstance(server, dict) else {}, ensure_ascii=True, separators=(",", ":"))),
+                         json.dumps(server if isinstance(server, dict) else {}, ensure_ascii=True, separators=(",", ":")),
+                         report_context.encoded({"bar": bar}) if bar else None),
                     )
                 conn.commit()
                 break
@@ -1632,10 +1637,11 @@ def member_status_word(status, outcome, seen_at, last_sender, has_admin_reply) -
 # (admin_seen_at and resolved_by ARE read: "Seen by support" under the member's last message, and "You marked
 # this solved". status_note is on the thread as well as the list because the four member fields are one contract
 # for both shapes (spec-r2, section D): the thread page does not print it today.)
+# fix_confirmed (2026-12-26): the member has pressed "Yes, it's fixed" on this closing, so neither page asks again.
 MEMBER_LIST_FIELDS = ("id", "subject", "status", "kind", "public_no", "status_word", "status_note", "updated_at",
-                      "unread", "last_sender", "last_message")
+                      "unread", "last_sender", "last_message", "fix_confirmed")
 MEMBER_TICKET_FIELDS = ("id", "subject", "category", "status", "kind", "public_no", "status_word", "status_note",
-                        "created_at", "updated_at", "resolved_by", "rating", "admin_seen_at")
+                        "created_at", "updated_at", "resolved_by", "rating", "admin_seen_at", "fix_confirmed")
 MEMBER_MESSAGE_FIELDS = ("id", "message", "sender_role", "display_name", "created_at")
 
 
@@ -1649,6 +1655,9 @@ def _member_words(ticket: dict, last_sender, has_admin_reply) -> dict:
         ticket.get("status"), ticket.get("outcome"), ticket.get("seen_at"), last_sender, bool(has_admin_reply))
     closed_with_a_reason = ticket.get("status") == "resolved" and ticket.get("outcome") in IDEA_OUTCOMES
     ticket["status_note"] = (ticket.get("outcome_reason") or None) if closed_with_a_reason else None
+    # Only while it stands closed as fixed: a reopen clears the stamp, and a closing of another kind never reads it.
+    ticket["fix_confirmed"] = bool(ticket.get("status") == "resolved" and ticket.get("outcome") == "fixed"
+                                   and ticket.get("fix_confirmed_at"))
     return ticket
 
 
@@ -1753,14 +1762,20 @@ def _report_picture_said(ticket_id: str, stored, flags: str) -> dict | None:
 
 def get_report_context(ticket_id: str) -> dict | None:
     """What was sent with a report (the admin's "What was sent"): the page, symbol, timeframe and build as their
-    own values, `client` (what the browser sent, cleaned), `server` (what we attached) and `picture`
-    (_report_picture_said). None for a conversation that has no context row (everything before Release 2, and
-    what the team opens itself)."""
+    own values, `client` (what the browser sent, cleaned), `server` (what we attached), `picture`
+    (_report_picture_said), `recording` (support_recordings.report_recording_said: the stored recording, that it
+    has expired, or None). A report on one chart bar (Release 4) also has `bar` (the bar as the member's chart
+    drew it, report_context.clean_bar) and `bar_line` (the sentence the member read above the text box,
+    bar_words.sentence); every other report has neither key. None for a conversation that has no context row
+    (everything before Release 2, and what the team opens itself).
+
+    ⛔ For the team only: the one caller is the admin's thread. A member's own thread is a whitelist
+    (member_thread) and carries no context at all."""
     conn = get_connection()
     try:
         row = conn.execute(
-            "SELECT page_path, page_name, symbol, timeframe, build_id, client_json, server_json, flags, attachment_id "
-            "FROM report_context WHERE ticket_id = ?", (ticket_id,)).fetchone()
+            "SELECT page_path, page_name, symbol, timeframe, build_id, client_json, server_json, flags, attachment_id, "
+            "payload_json FROM report_context WHERE ticket_id = ?", (ticket_id,)).fetchone()
         # A pointer whose row is gone (or is on another conversation) reads as no picture.
         stored = conn.execute(
             "SELECT id, filename, width, height, bytes FROM ticket_attachments WHERE id = ? AND ticket_id = ?",
@@ -1777,10 +1792,19 @@ def get_report_context(ticket_id: str) -> dict | None:
             return {}
         return value if isinstance(value, dict) else {}
 
-    return {"page_path": row["page_path"], "page_name": row["page_name"], "symbol": row["symbol"],
+    # The stored bar goes through the cleaner again on the way out: what the owner's screen and the check read
+    # is the declared shape whatever a row holds.
+    from api.services import bar_words, report_context, support_recordings
+    bar = report_context.clean_bar(_dict(row["payload_json"]).get("bar"))
+    said = {"page_path": row["page_path"], "page_name": row["page_name"], "symbol": row["symbol"],
             "timeframe": row["timeframe"], "build_id": row["build_id"],
             "client": _dict(row["client_json"]), "server": _dict(row["server_json"]), "flags": row["flags"] or "",
-            "picture": _report_picture_said(ticket_id, stored, row["flags"] or "")}
+            "picture": _report_picture_said(ticket_id, stored, row["flags"] or ""),
+            # Its own read, after the context's: a database from before recordings answers None, not an error.
+            "recording": support_recordings.report_recording_said(ticket_id)}
+    if bar:
+        said.update(bar=bar, bar_line=bar_words.sentence(bar))
+    return said
 
 
 def mark_ticket_first_seen(ticket_id: str) -> None:
@@ -1831,19 +1855,50 @@ def count_unread_tickets(user_id: str) -> int:
 RATINGS = {1: "Not good", 2: "Okay", 3: "Great"}
 
 
-def rate_ticket(ticket_id: str, rating: int, comment: str = "") -> dict:
-    """The member's rating of how we handled a resolved conversation (3 great, 2 okay, 1 not good)."""
+def rate_ticket(ticket_id: str, rating: int, comment: str | None = "") -> dict:
+    """The member's rating of how we handled a resolved conversation (3 great, 2 okay, 1 not good).
+
+    `comment=None`: no comment was offered (the one tap in the report panel has no box for one). The comment on
+    file stays while the rating is the same, and goes with a rating that changed: it was said of the other one."""
     if rating not in RATINGS:
         raise ValueError("rating must be 1, 2 or 3")
     from api.services.support_notices import clean_typed
     conn = get_connection()
     try:
+        if comment is None:
+            # every right-hand side reads the row as it was, so the CASE compares with the rating being replaced
+            conn.execute(
+                "UPDATE support_tickets SET rating_comment = CASE WHEN rating = ? THEN rating_comment ELSE NULL END, "
+                "rating = ?, rated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (rating, rating, ticket_id),
+            )
+            conn.commit()
+            return {"ok": True, "rating": rating}
         conn.execute(
             "UPDATE support_tickets SET rating = ?, rating_comment = ?, rated_at = CURRENT_TIMESTAMP WHERE id = ?",
             (rating, clean_typed(comment).strip()[:2000] or None, ticket_id),
         )
         conn.commit()
         return {"ok": True, "rating": rating}
+    finally:
+        conn.close()
+
+
+def confirm_fix(ticket_id: str) -> dict:
+    """The member pressed "Yes, it's fixed" on a report we closed as fixed. Written once per closing: a reopen
+    clears it (update_ticket_status), so the next fix asks again. `updated_at` is left alone: the list's order
+    and "New reply" must not move for a press that tells the member nothing new."""
+    from api.services.auth_db import ensure_support_ready
+    ensure_support_ready()            # fix_confirmed_at is a later column: see create_ticket
+    conn = get_connection()
+    try:
+        conn.execute(
+            "UPDATE support_tickets SET fix_confirmed_at = CURRENT_TIMESTAMP "
+            "WHERE id = ? AND status = 'resolved' AND outcome = 'fixed' AND fix_confirmed_at IS NULL",
+            (ticket_id,),
+        )
+        conn.commit()
+        return {"ok": True, "fix_confirmed": True}
     finally:
         conn.close()
 
@@ -2040,10 +2095,10 @@ def update_ticket_status(ticket_id: str, status: str, priority: str = None, reso
     who = resolved_by if status == "resolved" else None
     conn = get_connection()
     try:
+        was = conn.execute("SELECT status, outcome, outcome_reason FROM support_tickets WHERE id = ?", (ticket_id,)).fetchone()
         if status != "resolved":
             outcome = outcome_reason = None
         elif outcome is None:
-            was = conn.execute("SELECT status, outcome, outcome_reason FROM support_tickets WHERE id = ?", (ticket_id,)).fetchone()
             if was and was["status"] == "resolved":
                 outcome, outcome_reason = was["outcome"], was["outcome_reason"]
         if outcome is None:
@@ -2061,6 +2116,13 @@ def update_ticket_status(ticket_id: str, status: str, priority: str = None, reso
                 "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
                 (status, who, outcome, reason, ticket_id),
             )
+        # "Yes, it's fixed" was said of ONE closing as fixed, and stands only while that closing does. Open again, or
+        # closed again as something else, and it goes: the next closing as fixed asks its member again.
+        same_fix = bool(status == "resolved" and outcome == "fixed"
+                        and was and was["status"] == "resolved" and was["outcome"] == "fixed")
+        if not same_fix:
+            conn.execute("UPDATE support_tickets SET fix_confirmed_at = NULL WHERE id = ? AND fix_confirmed_at IS NOT NULL",
+                         (ticket_id,))
         conn.commit()
         return {"ok": True}
     finally:

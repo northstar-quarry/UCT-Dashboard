@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-25) Many drawings made and none in view gets one repair (`door_in_view_repair.MANY`): the measured count, the share expected in view, none in view, the member's asked removal, the finding's own switch, the repair note, the turn's one repair and its tags, the scroll-back sentence kept. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "NV-1",
+   "mutant": "the count bar is lowered to a rare rule's",
+   "file": "api/services/door_in_view_repair.py",
+   "from": "MANY_MADE = 20\n",
+   "to": "MANY_MADE = 5\n",
+   "rail": "python -m pytest tests/test_door_none_in_view_repair.py -q -p no:cacheprovider -k \"test_the_count_and_the_share or CONTROL_a_rare_rule\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "NV-2",
+   "mutant": "the share expected in view is not read",
+   "file": "api/services/door_in_view_repair.py",
+   "from": "            and made * first / bars >= MANY_EXPECTED)",
+   "to": "            and True)",
+   "rail": "python -m pytest tests/test_door_none_in_view_repair.py -q -p no:cacheprovider -k \"test_the_count_and_the_share\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "NV-3",
+   "mutant": "a build with some in view is judged",
+   "file": "api/services/door_in_view_repair.py",
+   "from": "    return (made >= MANY_MADE and int(got.get(\"in_view\") or 0) == 0 and bars > 0 and first > 0",
+   "to": "    return (made >= MANY_MADE and bars > 0 and first > 0",
+   "rail": "python -m pytest tests/test_door_none_in_view_repair.py -q -p no:cacheprovider -k \"test_the_count_and_the_share or CONTROL_a_rare_rule_and_one_in_view\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "NV-4",
+   "mutant": "the member's asked removal is not read",
+   "file": "api/services/door_in_view_repair.py",
+   "from": "        elif many_on() and _many(got) and not asked_removal(message, earlier):",
+   "to": "        elif many_on() and _many(got):",
+   "rail": "python -m pytest tests/test_door_none_in_view_repair.py -q -p no:cacheprovider -k \"CONTROL_what_it_cannot_read\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "NV-5",
+   "mutant": "the finding's own switch is ignored",
+   "file": "api/services/door_in_view_repair.py",
+   "from": "        return on() and (os.environ.get(MANY_ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "        return on()",
+   "rail": "python -m pytest tests/test_door_none_in_view_repair.py -q -p no:cacheprovider -k \"kill_switch or KILL_SWITCH\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "NV-6",
+   "mutant": "the finding is never made",
+   "file": "api/services/door_in_view_repair.py",
+   "from": "            out.append({\"code\": MANY, \"made\": int(got[\"made\"])})",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_door_none_in_view_repair.py -q -p no:cacheprovider -k \"ON_A_RUN_many_made or one_repair_and_the_fixed\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "NV-7",
+   "mutant": "the repair note says nothing for it",
+   "file": "api/services/door_in_view_repair.py",
+   "from": "            elif f.get(\"code\") == MANY:",
+   "to": "            elif f.get(\"code\") == \"none\":",
+   "rail": "python -m pytest tests/test_door_none_in_view_repair.py -q -p no:cacheprovider -k \"repair_note_is_plain or one_repair_and_the_fixed\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "NV-8",
+   "mutant": "the said tag is never written",
+   "file": "api/services/door_in_view_repair.py",
+   "from": "                trace[\"none_in_view_said\"] = True",
+   "to": "                pass",
+   "rail": "python -m pytest tests/test_door_none_in_view_repair.py -q -p no:cacheprovider -k \"still_empty_keeps or no_call_left\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "NV-9",
+   "mutant": "the repaired tag is never written",
+   "file": "api/services/door_in_view_repair.py",
+   "from": "                trace[\"none_in_view_repaired\"] = True",
+   "to": "                pass",
+   "rail": "python -m pytest tests/test_door_none_in_view_repair.py -q -p no:cacheprovider -k \"one_repair_and_the_fixed\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "NV-10",
+   "mutant": "the tags are not route names",
+   "file": "api/services/definition_conversation.py",
+   "from": "    \"none_in_view_repaired\", \"none_in_view_said\",      # (2026-12-25) `door_in_view_repair.MANY`\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_none_in_view_repair.py -q -p no:cacheprovider -k \"tags_are_route_names or one_repair_and_the_fixed\"",
+   "expectRed": "failed"
+  }
+ ]
+}

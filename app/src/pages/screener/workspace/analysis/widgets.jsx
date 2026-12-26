@@ -7,7 +7,7 @@ import { formatNumber, formatPercent } from '../../../../lib/presentation/presen
 import focus from '../../focus/FocusScreener.module.css'
 import { COMPARE, GROUPS, HEAT, NUMBERS, PLOT, SPREAD } from '../widgetTypes'
 import {
-  EVERY_STOCK, MAX_FIGURES, MOST_DOTS, MOST_TILES, STATS, askCompare, askGroups, askNumber, askPoints, askSpread,
+  EVERY_STOCK, MAX_FIGURES, MOST_DOTS, MOST_TILES, STATS, TINT, askCompare, askGroups, askNumber, askPoints, askSpread,
   barPart, barsLit, boxPart, groupPart, nameIn, namesPart, sayMeasure, yesPart,
 } from './asks'
 import { isList, isSigned, labelOf, lastClose, midLabel, sayTick, sayValue, stocks, tileColor, wordOf } from './fields'
@@ -21,6 +21,8 @@ import css from './Analysis.module.css'
 export { MatchDays } from './MatchDays'
 
 const way = (field, v) => (isSigned(field) && v ? (v > 0 ? 'up' : 'down') : undefined)
+/** A bar's color by an average move: none for one that reads 0.0%, stronger up to 3%. */
+const moved = v => (Number.isFinite(v) && Math.abs(v) >= 0.05 ? { way: v > 0 ? 'up' : 'down', ink: `${Math.round(36 + 40 * Math.min(1, Math.abs(v) / 3))}%` } : null)
 /** Under a picture that holds only so many stocks. */
 const cut = (a, asked) => [a.with_values > a.points.length && `The ${asked.largest ? 'largest' : 'first'} ${formatNumber(a.points.length)} of ${formatNumber(a.with_values)}`, a.blank > 0 && `${stocks(a.blank)} without a value`]
 const nameOf = (about, key) => nameIn(about.fields, key)
@@ -101,7 +103,9 @@ export const Breakdown = p => (
 )
 function Groups({ about }) {
   const { by, stat, field: of } = about.set
-  const got = useAnswer(useMemo(() => askGroups(about.spec, { by, stat, field: of }), [about.spec, by, stat, of]))
+  // By the day's move, unless the bars are already of a number with an up and a down.
+  const tint = about.fields.of(TINT) && !(of && isSigned(about.fields.of(of))) ? TINT : null
+  const got = useAnswer(useMemo(() => askGroups(about.spec, { by, stat, field: of }, tint), [about.spec, by, stat, of, tint]))
   return (
     <Picture about={about} got={got} notes={(a, asked) => [
       a.rest && `${formatNumber(a.rest.groups)} more ${a.rest.groups === 1 ? 'group' : 'groups'} not shown`,
@@ -116,24 +120,27 @@ function Groups({ about }) {
         const known = rows.map(r => r.v).filter(Number.isFinite)
         const lo = Math.min(0, ...known), hi = Math.max(0, ...known), wide = hi - lo || 1
         const lit = about.lit?.mark || null
+        const day = asked.tint && a.groups.some(g => Number.isFinite(g.tint)) ? about.fields.of(asked.tint) : null
         const press = (key, more) => { // with Ctrl or Shift, one more group or one less
           const keys = more && lit ? (lit.includes(key) ? lit.filter(k => k !== key) : [...lit, key]) : [key]
           if (keys.length) about.press(groupPart(group, keys))
           else about.whole()
         }
         return (
-          <div className={css.rows} role="group" aria-label={`${sayMeasure(about.fields, about.set)} by ${midLabel(labelOf(group))}`} onKeyDown={stepMarks} data-lit={lit ? '' : undefined}>
-            <div className={css.rowHead} aria-hidden="true"><span>{labelOf(group)}</span><span /><span>{how ? sayMeasure(about.fields, asked.of_all ? { stat: 'of_all' } : asked) : 'Stocks'}</span><span>{how ? 'Stocks' : 'Of the list'}</span></div>
+          <div className={css.rows} role="group" aria-label={`${sayMeasure(about.fields, about.set)} by ${midLabel(labelOf(group))}`} onKeyDown={stepMarks} data-lit={lit ? '' : undefined} data-day={day ? '' : undefined}>
+            <div className={css.rowHead} aria-hidden="true"><span>{labelOf(group)}</span><span /><span>{how ? sayMeasure(about.fields, asked.of_all ? { stat: 'of_all' } : asked) : 'Stocks'}</span><span>{how ? 'Stocks' : 'Of the list'}</span>{day && <span title={sayMeasure(about.fields, { stat: 'avg', field: day.key })}>Today</span>}</div>
             {rows.map((r, i) => {
               const word = wordOf(group, r.key), value = how ? sayValue(field, r.v, how) : formatNumber(r.n), on = !!lit?.includes(r.key)
               const beside = asked.of_all ? `${formatNumber(r.n)} of ${formatNumber(r.of)}` : how ? formatNumber(r.n) : formatPercent(100 * r.n / a.n, { decimals: 0 })
+              const move = day ? moved(r.tint) : null, moves = day ? sayValue(day, r.tint, 'avg') : ''
               return (
                 <button key={r.key} type="button" data-mark="" tabIndex={i ? -1 : 0} className={css.row} aria-pressed={on} title={word}
-                  aria-label={`${word}: ${value}, ${how ? stocks(r.n) : `${beside} of the list`}`} onClick={e => press(r.key, e.ctrlKey || e.metaKey || e.shiftKey)}>
+                  aria-label={`${word}: ${value}, ${how ? stocks(r.n) : `${beside} of the list`}${day ? `, ${moves} today on average` : ''}`} onClick={e => press(r.key, e.ctrlKey || e.metaKey || e.shiftKey)}>
                   <span className={css.rowName}>{word}</span>
-                  <span className={css.track}>{Number.isFinite(r.v) && <i data-way={how === 'share' ? undefined : way(field, r.v)} data-left={r.v < 0 ? '' : undefined} style={{ left: `${100 * (Math.min(0, r.v) - lo) / wide}%`, width: `${100 * Math.abs(r.v) / wide}%` }} />}</span>
+                  <span className={css.track}>{Number.isFinite(r.v) && <i data-way={day ? move?.way : how === 'share' ? undefined : way(field, r.v)} data-left={r.v < 0 ? '' : undefined} style={{ '--ink': move?.ink, left: `${100 * (Math.min(0, r.v) - lo) / wide}%`, width: `${100 * Math.abs(r.v) / wide}%` }} />}</span>
                   <span className={css.rowValue}>{value}</span>
                   <span className={css.rowBeside}>{beside}</span>
+                  {day && <span className={css.rowMove} data-way={move?.way}>{moves}</span>}
                 </button>
               )
             })}
@@ -180,6 +187,8 @@ function Histogram({ about, a, field, size }) {
   const middleOf = i => (across(bins[i][0]) + across(bins[i][1])) / 2
   const row = about.list?.row, at = row?.ticker && row.ticker === about.stock ? row[field.column || field.key] : null
   const mark = Number.isFinite(at) ? across(at < hi ? at + half : at) : null
+  const mine = mark == null ? -1 : at < lo ? 0 : at >= hi ? bins.length - 1 : bins.findIndex(([b0, b1]) => at >= b0 && at < b1)
+  const sign = ([b0, b1]) => (!isSigned(field) ? undefined : b0 >= 0 ? 'up' : b1 <= 0 ? 'down' : undefined) // one across zero is neither
   const middle = across(a.median + half)
   const say = i => barPart(field, a, i, i)?.text ?? labelOf(field)
   const press = (i, more) => {
@@ -194,7 +203,7 @@ function Histogram({ about, a, field, size }) {
       onPointerUp={() => { if (drag && drag[0] !== drag[1]) about.press(barPart(field, a, Math.min(...drag), Math.max(...drag))); from.current = null; setDrag(null) }}>
       <svg width={width} height={height} aria-hidden="true">
         {ticksOf(0, most, h > 110 ? 4 : 2).ticks.filter(n => Number.isInteger(n)).map(n => <g key={n}><line className={n ? css.grid : css.base} x1={left} x2={left + w} y1={up(n)} y2={up(n)} /><text className={css.tick} x={left - 6} y={up(n) + 4} textAnchor="end">{formatNumber(n)}</text></g>)}
-        {bins.map(([b0, b1, n], i) => { const wide = Math.min(across(b1) - across(b0) - 2, each ? 44 : Infinity), y = up(n); return n > 0 && <path key={b0} className={css.stick} data-on={lit?.[i] ? '' : undefined} data-off={lit && !lit[i] ? '' : undefined} data-over={over === i ? '' : undefined} d={barPath(middleOf(i) - wide / 2, Math.max(1, wide), y, top + h)} /> })}
+        {bins.map(([b0, b1, n], i) => { const wide = Math.min(across(b1) - across(b0) - 2, each ? 44 : Infinity), y = up(n); return n > 0 && <path key={b0} className={css.stick} data-on={lit?.[i] ? '' : undefined} data-off={lit && !lit[i] ? '' : undefined} data-over={over === i ? '' : undefined} data-mine={i === mine ? '' : undefined} data-way={sign(bins[i])} d={barPath(middleOf(i) - wide / 2, Math.max(1, wide), y, top + h)} /> })}
         {each ? bins.map(([b0], i) => (i % every === 0 ? <text key={b0} className={css.tick} x={middleOf(i)} y={top + h + 15} textAnchor="middle">{sayTick(field, b0, 1)}</text> : null)) : edges.map((e, i) => (said(e, i) ? <text key={e} className={css.tick} x={across(e)} y={top + h + 15} textAnchor={i === 0 ? 'start' : i === edges.length - 1 ? 'end' : 'middle'}>{sayTick(field, e, a.times ? e : step)}</text> : null))}
         <line className={css.median} x1={middle} x2={middle} y1={top} y2={top + h} />
         {!clash && <text className={css.lineName} x={mid.x} y={12} textAnchor={mid.anchor}>{middleText}</text>}

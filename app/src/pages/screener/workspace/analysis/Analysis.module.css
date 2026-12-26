@@ -1,5 +1,5 @@
-/* The widgets that draw a list (widgets.jsx). Marks are neutral ink; green and red are for numbers above and below zero;
-   gold is for what is chosen and for the selected stock, never a fill. Type grows with the widget's text size (--scr-size). */
+/* The widgets that draw a list (widgets.jsx). Marks are neutral ink; green and red are for numbers above and below zero, and
+   for how a group moved on the day; gold is for what is chosen and for where the selected stock is (owner, 2026-12-26). Type grows with the widget's text size (--scr-size). */
 .widget { container: list-analysis / size; display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--scr-text); font-family: var(--font-sans); --mark: color-mix(in srgb, var(--scr-text) 46%, var(--scr-pane, var(--bg-elevated))); --mark-hi: color-mix(in srgb, var(--scr-text) 78%, var(--scr-pane, var(--bg-elevated))); }
 
 /* what it is about, in the frame's title row */
@@ -42,11 +42,13 @@
 .figure:hover, .figure[aria-expanded='true'] { background: var(--scr-soft); }
 .figure:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: -2px; }
 .figureName { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(12px * var(--scr-size, 1)); color: var(--scr-dim); }
-.figureValue { min-height: 1.15em; font-size: calc(26px * var(--scr-size, 1)); font-weight: 600; line-height: 1.15; letter-spacing: -0.01em; color: var(--scr-bright); }
+.figureValue { min-height: 1.15em; font-size: calc(var(--big) * var(--scr-size, 1)); font-weight: 600; line-height: 1.15; letter-spacing: -0.01em; color: var(--scr-bright); }
 .figureValue[data-late] { opacity: 0.55; }
 .figureValue[data-small] { font-size: calc(13px * var(--scr-size, 1)); font-weight: 500; line-height: 2.3; color: var(--scr-dim); }
 .figureValue[data-way='up'], .rowValue[data-way='up'] { color: var(--success-ink); }
 .figureValue[data-way='down'], .rowValue[data-way='down'] { color: var(--danger-ink); }
+.figures { --big: 26px; }
+@container list-analysis (min-height: 118px) and (min-width: 900px) { .figures { --big: 32px; gap: 4px 10px; } .figure { gap: 5px; } }
 .figureOf { min-height: 1.3em; font-size: calc(11.5px * var(--scr-size, 1)); line-height: 1.3; color: var(--scr-faint); }
 .missed { display: grid; min-width: 0; }
 .missed > * { grid-area: 1 / 1; }
@@ -55,9 +57,11 @@
 .add:hover, .add[aria-expanded='true'] { background: var(--scr-soft-hi); color: var(--scr-bright); }
 
 /* ── groups ── */
-.rows { height: 100%; box-sizing: border-box; overflow-y: auto; scrollbar-width: thin; padding: 0 6px 6px; }
+/* A few groups stand further apart, to fill the widget; many keep the least height and scroll. */
+.rows { height: 100%; box-sizing: border-box; overflow-y: auto; scrollbar-width: thin; padding: 0 6px 6px; display: grid; align-content: start; grid-template-rows: auto; grid-auto-rows: minmax(calc(27px * var(--scr-size, 1)), calc(38px * var(--scr-size, 1))); }
 .rowHead, .row { display: grid; grid-template-columns: minmax(64px, 40%) minmax(20px, 1fr) minmax(48px, auto) 62px; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; padding: 0 8px; }
 .rowHead { position: sticky; top: 0; z-index: 1; min-height: 28px; background: var(--scr-pane, var(--widget-canvas, var(--bg-elevated))); font-size: calc(11.5px * var(--scr-size, 1)); color: var(--scr-faint); }
+.rows[data-day] :is(.rowHead, .row) { grid-template-columns: minmax(64px, 36%) minmax(20px, 1fr) minmax(40px, auto) 62px 52px; }
 .rowHead > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rowHead > :nth-child(n + 3) { text-align: right; }
 .row { min-height: calc(27px * var(--scr-size, 1)); border: 0; border-radius: 6px; background: transparent; color: var(--scr-text); font: inherit; font-size: calc(12.5px * var(--scr-size, 1)); text-align: left; cursor: pointer; font-variant-numeric: tabular-nums; }
@@ -66,10 +70,13 @@
 .track { position: relative; height: 12px; }
 .track > i { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--mark); }
 .track > i[data-left] { border-radius: 4px 0 0 4px; }
-.track > i[data-way='up'] { background: color-mix(in srgb, var(--success-ink) 72%, var(--scr-pane, var(--bg-elevated))); }
-.track > i[data-way='down'] { background: color-mix(in srgb, var(--danger-ink) 72%, var(--scr-pane, var(--bg-elevated))); }
+.track > i[data-way='up'] { background: color-mix(in srgb, var(--success-ink) var(--ink, 72%), var(--scr-pane, var(--bg-elevated))); }
+.track > i[data-way='down'] { background: color-mix(in srgb, var(--danger-ink) var(--ink, 72%), var(--scr-pane, var(--bg-elevated))); }
 .row:hover .track > i:not([data-way]), .row[aria-pressed='true'] .track > i:not([data-way]) { background: var(--mark-hi); }
 .rowValue { text-align: right; color: var(--scr-bright); }
+.rowMove { text-align: right; font-size: calc(12px * var(--scr-size, 1)); color: var(--scr-dim); white-space: nowrap; }
+.rowMove[data-way='up'] { color: var(--success-ink); }
+.rowMove[data-way='down'] { color: var(--danger-ink); }
 .rowBeside { text-align: right; font-size: calc(11.5px * var(--scr-size, 1)); color: var(--scr-faint); white-space: nowrap; }
 .row[aria-pressed='true'] { background: var(--scr-selected); }
 .row[aria-pressed='true'] .rowName { color: var(--ut-gold); font-weight: 600; }
@@ -86,7 +93,11 @@
 .tick, .axisName, .lineName, .mineName, .dotName { font-family: var(--font-sans); font-size: calc(11px * var(--scr-size, 1)); fill: var(--scr-faint); font-variant-numeric: tabular-nums; }
 .axisName { font-weight: 600; fill: var(--scr-dim); paint-order: stroke; stroke: var(--scr-pane, var(--bg-elevated)); stroke-width: 3px; }
 .stick { fill: var(--mark); }
-.stick[data-over], .stick[data-on] { fill: var(--mark-hi); }
+.stick[data-way='up'] { fill: color-mix(in srgb, var(--success-ink) 58%, var(--scr-pane, var(--bg-elevated))); }
+.stick[data-way='down'] { fill: color-mix(in srgb, var(--danger-ink) 58%, var(--scr-pane, var(--bg-elevated))); }
+.stick[data-mine] { fill: color-mix(in srgb, var(--ut-gold) 68%, var(--scr-pane, var(--bg-elevated))); }
+.stick[data-over] { fill: var(--mark-hi); }
+.stick[data-on] { fill: color-mix(in srgb, var(--ut-gold) 90%, var(--scr-pane, var(--bg-elevated))); }
 .stick[data-off] { opacity: 0.4; }
 .median { stroke: var(--scr-dim); stroke-width: 1.5; stroke-dasharray: 6 4; }
 .lineName { fill: var(--scr-dim); }
@@ -127,7 +138,8 @@ button.mapHead:hover { background: var(--scr-soft-hi); color: var(--scr-bright);
 /* ── days ── */
 .chart[data-days] { cursor: pointer; }
 .stick[data-kind='gone'] { fill: color-mix(in srgb, var(--scr-text) 27%, var(--scr-pane, var(--bg-elevated))); }
-.stick[data-kind='gone'][data-over], .stick[data-kind='gone'][data-on] { fill: var(--mark); }
+.stick[data-kind='gone'][data-over] { fill: var(--mark); }
+.stick[data-kind='gone'][data-on] { fill: color-mix(in srgb, var(--ut-gold) 46%, var(--scr-pane, var(--bg-elevated))); }
 .at { fill: var(--scr-soft); }
 .cut { stroke: var(--scr-faint); stroke-width: 1; }
 .picked { fill: var(--ut-gold); }
@@ -163,10 +175,12 @@ button.mapHead:hover { background: var(--scr-soft-hi); color: var(--scr-bright);
 @container list-analysis (max-height: 300px) { .came { display: none; } }
 @container list-analysis (max-height: 210px) { .foot { display: none; } }
 @container list-analysis (max-height: 170px) { .bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-height: 28px; } }
-@container list-analysis (max-height: 118px) { .figureOf { display: none; } .figure { padding: 4px 10px; } .missed > :last-child { margin-top: 18px; } }
-@container list-analysis (max-width: 340px) { .rowHead, .row { grid-template-columns: minmax(64px, 46%) minmax(16px, 1fr) auto; } .rowBeside, .rowHead > :last-child { display: none; } }
+@container list-analysis (max-height: 118px) { .figureOf { display: none; } .figure { padding: 4px 6px 4px 10px; } .figureName { font-size: calc(11.5px * var(--scr-size, 1)); letter-spacing: -0.02em; } .missed > :last-child { margin-top: 18px; } }
+@container list-analysis (max-width: 420px) { .rows[data-day] :is(.rowHead, .row) { grid-template-columns: minmax(64px, 42%) minmax(16px, 1fr) minmax(32px, auto) 52px; } .rows[data-day] :is(.rowBeside, .rowHead > :nth-child(4)) { display: none; } }
+@container list-analysis (max-width: 340px) { .rows:not([data-day]) :is(.rowHead, .row) { grid-template-columns: minmax(64px, 46%) minmax(16px, 1fr) auto; } .rows:not([data-day]) :is(.rowBeside, .rowHead > :last-child) { display: none; } }
 
 @media (max-width: 1024px) {
+  .rows { grid-auto-rows: minmax(var(--tap-min), auto); }
   .row, .option, .overlap h3 { min-height: var(--tap-min); }
   .source, .choice, .first button { min-height: var(--tap-min); }
   .names button, .add { min-width: var(--tap-min); min-height: var(--tap-min); }

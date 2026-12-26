@@ -1,6 +1,6 @@
 // The Help menu's rows and where its popover goes (Release 2 spec B6). Pure: no React, no DOM reads, so both can be
 // tested as plain values. HelpMenu.jsx draws what these return.
-import { HELP_SEARCH_HREF, HELP_WALKTHROUGHS_HREF } from '../helpAnchors'
+import { HELP_WALKTHROUGHS_HREF } from '../helpAnchors'
 import { KIND_COPY, REPORTS_HREF } from './reportCopy'
 import { WHATS_NEW_TITLE } from './whatsNewCopy'
 
@@ -10,6 +10,8 @@ export const MENU_WIDTH = 248
 export const VIEW_WIDTH = 340
 /** The view the "What's new" row opens inside the menu. */
 export const WHATS_NEW_VIEW = 'whats-new'
+/** The view the "Search help" row opens inside the menu (HelpSearchView.jsx). A view's name is its row's key. */
+export const HELP_SEARCH_VIEW = 'search'
 /** The page's edge is never closer than this. */
 export const MENU_GUTTER = 8
 /** Under a page's own "?": this far below it. */
@@ -31,6 +33,8 @@ export const HELP_MENU_EVENT = 'uct:help-menu'
  * The menu's groups, in order: [{ key, label, rows }]. A row is one of
  *   { key, label, report }      opens the report panel as that kind
  *   { key, label, href }        goes to a place on the Support page
+ *   { key, label, href, reports }  opens the member's conversations in the report panel; `href` is where the row goes
+ *                               where there is no panel to open them in
  *   { key, label, shortcuts }   opens the page's own keyboard-shortcut sheet
  *   { key, label, view, icon }  swaps the menu's rows for a view of its own (the menu stays open); `icon` is a UIcon name
  * - `paid`: a member without a plan gets "Tell us", "Your reports" and "What's new" only (the Help group describes
@@ -49,7 +53,7 @@ export function helpMenuRows({ paid = true, hasShortcuts = false, toursOn = fals
     ],
   }]
   if (paid) {
-    const rows = [{ key: 'search', label: 'Search help', href: HELP_SEARCH_HREF }]
+    const rows = [{ key: HELP_SEARCH_VIEW, label: 'Search help', view: HELP_SEARCH_VIEW }]
     if (hasShortcuts && !phoneTouch) rows.push({ key: 'shortcuts', label: 'Keyboard shortcuts', shortcuts: true })
     if (toursOn) rows.push({ key: 'tours', label: 'Tours', href: HELP_WALKTHROUGHS_HREF })
     groups.push({ key: 'help', label: 'Help', rows })
@@ -58,7 +62,7 @@ export function helpMenuRows({ paid = true, hasShortcuts = false, toursOn = fals
     key: 'reports',
     label: 'Your reports',
     rows: [
-      { key: 'reports', label: 'Your reports', href: REPORTS_HREF },
+      { key: 'reports', label: 'Your reports', href: REPORTS_HREF, reports: true },
       { key: WHATS_NEW_VIEW, label: WHATS_NEW_TITLE, view: WHATS_NEW_VIEW, icon: 'sparkle' },
     ],
   })

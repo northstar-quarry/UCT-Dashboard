@@ -520,6 +520,15 @@ const LEDGER = [
   { file: 'api/services/ask_part_evidence.py',
     region: 'FAMILIES — what a part of an ask names that a program declares, studies by name included, with what in a program shows each',
     anchor: 'FAMILIES: Tuple[Tuple[str, Any, Any], ...] = (', fate: 'keep' },
+  // ⭐ RULES IN A MEMBER'S OWN WORDS (2026-12-25, #6479): `screener/own_rules.py::VALUES`, the small language a Screener rule is
+  // written in (sma(50), rsi, macd, bb_upper ...): each word with its parts, the formula tree it stands for and the words a member
+  // reads it back in. ⛔ NOTHING CAN DERIVE IT: the closed table has a function's name and count of inputs, not which of them a
+  // rule leaves out (`atr(14)` is `atr(high, low, close, 14)`), not a word made of several (`bb_upper`), nor how it is said. The
+  // trees use the closed table's functions alone and `tests/test_screener_own_rules.py` runs every word through the engine, so a
+  // row cannot name one that is not there; a missing row refuses a rule, in a sentence, and never answers a wrong one. `keep`.
+  { file: 'api/services/screener/own_rules.py',
+    region: 'VALUES — the words of a Screener rule in a member`s own words that have a value, each with its formula and how it reads',
+    anchor: 'VALUES: dict[str, Word] = {', fate: 'keep' },
   { file: 'api/services/signature/rs_provider.py',
     region: 'rs_*_envelope — one provider per RS split row, each naming its own id (an over-match: no list)',
     anchor: 'def rs_rating_envelope(', fate: 'keep' },
@@ -1409,7 +1418,8 @@ const RETIRED_BY_B4_ALERTS = [
 // ⭐ 32 -> 33 AT ASK PART EVIDENCE (2026-12-22, #6025): `ask_part_evidence.py::FAMILIES`, what a part of an ask names that
 // a program declares, studies by name included; ledgered `keep`, see its row.
 // ⭐ 33 -> 34 AT ENGINE 135 (2026-12-23): `pineRuntimeFrontend.js::OPEN_LENGTH_AT`, the built-ins whose length may move from bar to bar.
-const SITE_COUNT = 34  // 27 -> 28 (2026-11-29): the script lane's TA helpers (jsLane/prelude.js)
+// ⭐ 34 -> 35 AT RULES IN A MEMBER'S OWN WORDS (2026-12-25, #6479): `screener/own_rules.py::VALUES`; ledgered `keep`, see its row.
+const SITE_COUNT = 35  // 27 -> 28 (2026-11-29): the script lane's TA helpers (jsLane/prelude.js)
 
 describe('the enumeration ledger — the count is a test, not a comment', () => {
   it(`holds ${SITE_COUNT} live sites, and every one of them is still where it says it is`, () => {
@@ -1594,7 +1604,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
     // server-side rows above, every one `keep`.
     // ⭐ `{keep: 20}` -> `{keep: 21}` AT FIX LANE F1 (2026-11-10): the public RS
     // glossary's `RS_INDICATORS` table joins as a `keep`. See its LEDGER row.
-    expect(counts).toEqual({ keep: 34 })  // 33 -> 34: engine 135's OPEN_LENGTH_AT (pineRuntimeFrontend.js); 32 -> 33: ask part evidence's FAMILIES (ask_part_evidence.py); 31 -> 32: the finding words' HELPER_SAID (door_finding_words.py); 30 -> 31: the house lines (houseLines.js); 29 -> 30: H14's own-data PRICE_CALLS (own_data_units.py); 28 -> 29: G13's Pine export CALL_TABLE (pineExport.js); 23 -> 24: COND-TA's Pine v1-v4 bare-name roster (legacyTaNames.js); 24 -> 25: header custom stats' QUICK_PICKS (CustomStatBuilder.jsx); 25 -> 26: the function words' CALL_WORDS (derivedName.js); 26 -> 27: the compare family's NOT_TICKERS (comparePhrases.js)
+    expect(counts).toEqual({ keep: 35 })  // 34 -> 35: a member's own rules' VALUES (screener/own_rules.py); 33 -> 34: engine 135's OPEN_LENGTH_AT (pineRuntimeFrontend.js); 32 -> 33: ask part evidence's FAMILIES (ask_part_evidence.py); 31 -> 32: the finding words' HELPER_SAID (door_finding_words.py); 30 -> 31: the house lines (houseLines.js); 29 -> 30: H14's own-data PRICE_CALLS (own_data_units.py); 28 -> 29: G13's Pine export CALL_TABLE (pineExport.js); 23 -> 24: COND-TA's Pine v1-v4 bare-name roster (legacyTaNames.js); 24 -> 25: header custom stats' QUICK_PICKS (CustomStatBuilder.jsx); 25 -> 26: the function words' CALL_WORDS (derivedName.js); 26 -> 27: the compare family's NOT_TICKERS (comparePhrases.js)
     // …and by NAME, because a histogram cannot tell an absent bucket from a
     // bucket somebody renamed.
     expect(LEDGER.filter(s2 => s2.fate === 'phase'),
@@ -1692,6 +1702,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       ["api/services/indicator_alert_evaluator.py::ALERT_CONDITIONS — which conditions each address offers, a product decision nothing derives","keep"],
       ["api/services/indicator_compute.py::_CASE_COLUMNS — the golden-fixture kind→columns dispatch","keep"],
       ["api/services/own_data_units.py::PRICE_CALLS — the formula calls whose value is a price level, so a member series held against one is refused","keep"],
+      ["api/services/screener/own_rules.py::VALUES — the words of a Screener rule in a member`s own words that have a value, each with its formula and how it reads","keep"],
       ["api/services/signature/registry_defs.py::RS_SPLIT_DEFS — the server lane`s own row registry for the RS split (rsRating, rsPhases, rsVsEma)","keep"],
       ["api/services/signature/rs_provider.py::rs_*_envelope — one provider per RS split row, each naming its own id (an over-match: no list)","keep"],
       ["api/services/voice_client_action_tools.py::_INDICATOR_ALIASES — the voice add_chart_indicator phrase map","keep"],
@@ -2685,6 +2696,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       'api/services/indicator_alert_evaluator.py',
       'api/services/indicator_compute.py',
       'api/services/own_data_units.py',  // H14 (2026-12-02): PRICE_CALLS, see its row
+      'api/services/screener/own_rules.py',  // #6479 (2026-12-25): VALUES, see its row
       'api/services/signature/registry_defs.py',
       'api/services/signature/rs_provider.py',
       'api/services/voice_client_action_tools.py',
@@ -2732,6 +2744,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       'api/services/indicator_alert_evaluator.py',
       'api/services/indicator_compute.py',
       'api/services/own_data_units.py',  // H14 (2026-12-02): PRICE_CALLS, see its row
+      'api/services/screener/own_rules.py',  // #6479 (2026-12-25): VALUES, see its row
       'api/services/signature/registry_defs.py',
       'api/services/signature/rs_provider.py',
       'api/services/voice_client_action_tools.py',

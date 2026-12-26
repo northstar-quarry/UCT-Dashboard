@@ -66,6 +66,61 @@ function pickLine(lines, word, axis) {
   if (v === 'middle') return lines.length >= 3 && lines.length % 2 === 1 ? lines[(lines.length - 1) / 2] : null
   return lines[v] || null
 }
+/**
+ * ⭐ (owner 2026-12-05: "Change the bottom two charts to hourly timeframes and leave the top two exactly as they are") ONE plain
+ * instruction that names a row or column by its side and its COUNT. No reader knew "the top two", so the correct plan was asked
+ * about. → the same instruction in the words every rail already reads ("set the bottom row to hourly, leave the top row alone"),
+ * or null: the caller then reads the member's own words, exactly as before.
+ *
+ * ⛔ STRICT ON PURPOSE. Two looser readers (#4019, #4174) read the count wherever it stood; a review found a protected chart written
+ * in five families of sentences ("the top two charts are perfect, switch …", "leave my Firefly alone"). So the WHOLE sentence must
+ * be one of three shapes, with nothing left over: "<set> <these> to <this>[, leave <those> <as they are>]", the same with the keep
+ * first, or "<set> <every chart> to <this> except <those>". The board must agree too: the line holds exactly that many charts,
+ * each of them sits on that side by its own `position`, no other chart does, and two lines in one sentence are on one axis and
+ * share no chart. Any other words, or any other board, is null.
+ */
+let COUNTED = null
+const countedShapes = () => {
+  if (COUNTED) return COUNTED
+  const line = String.raw`(?:the|my)\s+(top|upper|bottom|lower|left|right)\s+(${Object.keys(N_COUNT).join('|')}|row|column)(?:\s+charts)?`
+  const set = String.raw`(?:change|make|set|switch|put|turn)`
+  const to = String.raw`(?:(?:to|on)\s+)?(${KEEP_SETTING})(?:\s+timeframes?)?`
+  const all = String.raw`(?:everything|(?:every|each)\s+chart|all\s+(?:the\s+|my\s+)?charts)`
+  const keep = String.raw`(?:leave|keep)\s+${line}\s+([a-z]{4,}ly\s+)?(?:alone|untouched|unchanged|the\s+same|as\s+(?:they\s+are|is))`
+  const join = String.raw`(?:\s*[,;.]\s*(?:(?:and|but)\s+)?|\s+(?:and|but)\s+)`
+  const whole = (s) => new RegExp(String.raw`^\s*(?:please\s+)?${s}\s*[.!]*\s*$`, 'i')
+  return (COUNTED = {
+    first: whole(`${set}\\s+(?:${line}|${all})\\s+${to}(?:${join}${keep})?`),
+    last: whole(`${keep}${join}${set}\\s+(?:${line}|${all})\\s+${to}`),
+    except: whole(`${set}\\s+${all}\\s+${to}\\s*,?\\s*(?:except(?:\\s+for)?|but\\s+not)\\s+${line}`),
+  })
+}
+/** The charts of one said line → { name: "bottom row", refs } | null when the board does not settle it. */
+function countedLine(side0, what0, charts) {
+  const side = side0.toLowerCase(), what = what0.toLowerCase()
+  const axis = ROW_WORD[side] === undefined ? 'column' : 'row', ends = axis === 'row' ? ROW_WORD : COL_WORD
+  const line = pickLine(linesOf(charts, axis), side, axis)
+  if (!line || (N_COUNT[what] ? line.length !== N_COUNT[what] : what !== axis)) return null
+  const sits = (c) => String(c.position || '').split('-').some(p => ends[p] === ends[side])
+  if (charts.some(c => (line.includes(c) ? c.position && !sits(c) : sits(c)))) return null
+  return { name: `${side} ${axis}`, axis, refs: line.map(c => c.ref) }
+}
+export function countedLineForm(text, charts = []) {
+  const t = String(text ?? '')
+  if (!Array.isArray(charts) || charts.length < 2 || charts.some(c => !c?.cell)) return null
+  const { first, last, except } = countedShapes()
+  let m, target = [], to, keep = [], adverb = ''
+  if ((m = first.exec(t))) { target = [m[1], m[2]]; to = m[3]; keep = [m[4], m[5]]; adverb = m[6] }
+  else if ((m = last.exec(t))) { keep = [m[1], m[2]]; adverb = m[3]; target = [m[4], m[5]]; to = m[6] }
+  else if ((m = except.exec(t))) { to = m[1]; keep = [m[2], m[3]] }
+  else return null
+  // words the rails read already (rows and columns only, no adverb in the way) stay the member's own
+  if (![target[1], keep[1]].some(w => w && N_COUNT[w.toLowerCase()]) && !adverb) return null
+  const a = target[0] ? countedLine(...target, charts) : null, b = keep[0] ? countedLine(...keep, charts) : null
+  if ((target[0] && !a) || (keep[0] && !b)) return null
+  if (a && b && (a.axis !== b.axis || a.refs.some(r => b.refs.includes(r)))) return null
+  return `set ${a ? `the ${a.name}` : 'every chart'} to ${to}${b ? `, leave the ${b.name} alone` : ''}`
+}
 /** The neighbours of `a` on `side` (the nearest cells sharing its row / column span). */
 function neighbours(charts, a, side) {
   if (side === 'diag-in') {
@@ -1047,7 +1102,8 @@ function withoutNonChartSetCues(text) {
  *  a set that is not charts excludes no chart (withoutNonChartSetCues). */
 export const gateExcludedCharts = (text, charts = [], sel = null, opts = {}) => excludedCharts(charts.length === 1 ? withoutNonChartSetCues(text) : text, charts, sel, opts)
 /** The charts an exclusion in the words names (by symbol, position, order, or "this one" = the click). */
-export function excludedCharts(text0, charts = [], sel = null, opts = {}) {
+export function excludedCharts(text00, charts = [], sel = null, opts = {}) {
+  const text0 = countedLineForm(text00, charts) ?? text00
   // (H-RDR-1 follow-up) an ANCHOR-RELATIVE exclusion ("except the one left of AAPL") is read whole, first, and blanked for every
   // reader below — none of them may read its anchor as the exclusion or its relation as one from the click
   const anchorRel = anchorRelExclusions(text0, charts, sel, opts?.subject || null)
@@ -1460,6 +1516,8 @@ const XO_STAY_END = /^(?:\s+(?:as\s+(?:it|they)\s+(?:is|are)|as\s+is|the\s+same|
 const XO_UNK_SCAN =new RegExp(String.raw`\b(?:(?:the|my|any|all(?:\s+the)?)\s+)?(?:[A-Za-z-]+\s+)?(?:${XO_UNK_HEAD}|${XO_UNK_MOD}[\s-]+(?:${XO_NOUN}|${XO_UNK_HEAD}))\b`, 'i')
 const xoUnk = (charts) => ({ kind: 'unplaced', unk: true, unoffered: charts.map(c => c.ref) })
 const XO_CIRCUM = /\b(leav(?:e|ing)|keep(?:ing)?|let)\s+(?!out\b)/gi
+// W2: the relative clause that sets a chart aside ("the one that is not …", "the chart which isn't …")
+const XO_REL_NOT = new RegExp(String.raw`\b${XO_NOUN}\s+(?:that|which)\s+(?:(?:is|are)\s+not|(?:isn|aren)['’]?t)\s+`, 'gi')
 const XO_NOT = /(?:^|[,;:—–]|\b(?:and|though|just)\b)\s*not\s+(?!(?:just|only|merely|simply|sure|yet|now|too|so|really|quite|very|even|that\s+(?:much|many)|this\s+time|anymore|necessarily|exactly|any)\b)/gi
 const XO_SEP_BUT = /\bbut\s+(?!not\b|leave|keep|skip|ignore|exclude|spare|don|do\b|never|please|also|then|make|set|put|switch|change|add)/gi
 const XO_STAY = new RegExp(String.raw`(?:^|[,;:.!?—–]\s*|\b(?:but|though|while|so|and)\s+)((?:the|my|both|all|those|these)\s+[^,;:.!?—–()]{1,80}?|\$?[A-Z]{1,5}(?:\s*(?:,|\band\b|&)\s*\$?[A-Z]{1,5})*|(?:[A-Za-z-]+\s+)?${XO_UNK_HEAD}|[A-Za-z]{6,14}(?:['’]s)?(?:\s+(?:chart|one))?)\s+(?:(?:can|should|will|may|must|could)\s+)?(?:stay|stays|remain|remains|(?:is|are)\s+(?:just\s+|already\s+)?(?:fine|good|ok(?:ay)?|perfect|alright))\b`, 'gi')
@@ -1792,6 +1850,13 @@ export function readExclusionObjects(text0, charts = [], opts = {}, place = null
   }
   for (const m of s.matchAll(XO_CIRCUM)) cues.push({ at: m.index, bodyAt: m.index + m[0].length, form: 'circum' })
   for (const m of s.matchAll(XO_NOT)) cues.push({ at: m.index, bodyAt: m.index + m[0].length, form: 'not' })
+  // ⛔ W2 (C1 probe 2026-12-05): a chart described by what it is NOT ("the one that is not NVDA or TSLA", "the chart that isn't
+  // NVDA") sets those charts aside exactly as "not NVDA or TSLA" does — the plan's op on one is never applied
+  // …never inside a STAY clause: "the ones that are not SPY stay as they are" already names the charts kept (the complement)
+  if (!off.has('relNot')) {
+    const stays = [...s.matchAll(XO_STAY)].map(m => [m.index, m.index + m[0].length])
+    for (const m of s.matchAll(XO_REL_NOT)) if (!stays.some(([a, b]) => m.index >= a && m.index < b)) cues.push({ at: m.index, bodyAt: m.index + m[0].length, form: 'not', aside: true })
+  }
   if (wide) {
     for (const m of s.matchAll(XO_SEP_BUT)) {
       // (pl-exclneg) "… the ones that are anything but daily": a negation inside the object, never a "but X" cue of its own
@@ -1916,7 +1981,7 @@ export function readExclusionObjects(text0, charts = [], opts = {}, place = null
     for (const v of got) take(v)
     const whole = got.every(v => v.kind === 'placed' || v.kind === 'none') && got.some(v => v.kind === 'placed')
     // (pl-exclneg) neg: the span holds a negated object the negation reader read — no negation-blind legacy reader re-reads it
-    res.spans.push({ index: k.at, end: k.bodyAt + end, form: k.form, verdicts: got.map(v => v.kind), whole, ...(got.some(v => v.neg) ? { neg: true } : {}) })
+    res.spans.push({ index: k.at, end: k.bodyAt + end, form: k.form, verdicts: got.map(v => v.kind), whole, ...(got.some(v => v.neg) ? { neg: true } : {}), ...(k.aside ? { aside: true } : {}) })
   }
   // an ADDITIVE tail after an exclusion ("…leave the daily ones alone, and the weekly one too"): the legacy additive reader finds
   // it (additiveRefs); its object is read here like any other item
@@ -2029,7 +2094,9 @@ export function relationAnchor(text, charts = [], sel = null) {
  * The constraints the words state over a board → { allowed: Set|null, excluded: Set, count: N|null, plural: bool, notes }.
  * `allowed` null = the words state no target set (the plan is left to the screens before this one).
  */
-export function spatialConstraints(text0, charts = [], sel = null, opts = {}) {
+export function spatialConstraints(text00, charts = [], sel = null, opts = {}) {
+  const counted = countedLineForm(text00, charts)
+  const text0 = counted ?? text00
   const out = { allowed: null, excluded: new Set(), count: null, plural: false, why: [] }
   // (H-RDR-1 follow-up) an ANCHOR-RELATIVE exclusion ("except the chart under the top-right one") states no target and no
   // relation from the click: blanked for every reader here (its chart is excludedCharts' — read on the words as said, below)
@@ -2097,6 +2164,8 @@ export function spatialConstraints(text0, charts = [], sel = null, opts = {}) {
   const exc = excludedCharts(text0, charts, sel, opts)
   for (const r of exc) out.excluded.add(r)
   out.unoffered = exc.unoffered
+  // the member counted the charts: a plan on only some of them ("the bottom two", one chart planned) is asked, never half done
+  if (counted) out.count = out.allowed?.size ?? charts.length - exc.size
   // (AUDIT probe 3) "leave this alone …", "don't touch this chart …": the click is excluded, whatever the plan
   if (sel && negatedClick(text).excludes) out.excluded.add(sel)
   // "… leave the ones around it alone", "not the one under it": a negated RELATION — its charts are excluded

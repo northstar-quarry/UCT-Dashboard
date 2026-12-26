@@ -24,6 +24,12 @@
  * Release 5 (2026-12-24): a report can be sent to the developers. The drawer carries the hand-off panel under "What
  * was sent" (HandoffPanel: send, take back, the steps, "Tell the reporter"), a row carries a small mark while its
  * report is with them ("Dev: queued" ... and, in gold, "Fixed, tell them"), and the "With developers" tab lists those.
+ *
+ * Release 4 (2026-12-24): a report about one chart bar carries that bar. "What was sent" has a "Bar" row (the sentence
+ * the member read), and directly under that block sits "Check this bar" (BarCheck: read only, and it sends nothing).
+ *
+ * 2026-12-26: a report can carry one short recording of the member's tab. "What was sent" has a "Recording" row, and
+ * the recording itself plays from under the report's first message (ClipChip), beside its picture.
  */
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -32,6 +38,9 @@ import Select from '../ui/Select'
 import Textarea from '../ui/Textarea'
 import { isAppVisible } from '../../lib/deskVisibility'
 import { parseServerTime, timeAgo } from '../../lib/serverTime'
+import { recordingHolder, recordingOf } from '../../lib/supportThread'
+import ClipChip from '../help/recording/ClipChip'
+import BarCheck from './BarCheck'
 import HandoffPanel from './HandoffPanel'
 import { WITH_DEVELOPERS_LABEL, handoffMark, isWithDevelopers } from './handoffCopy'
 import s from './SupportInbox.module.css'
@@ -40,6 +49,8 @@ import s from './SupportInbox.module.css'
 // fetched after the inbox has painted, so neither is paid for by the list the owner came for.
 const DiscordReports = lazy(() => import('./DiscordReports'))
 const WhatsNewEditor = lazy(() => import('./WhatsNewEditor'))
+// 2026-12-26: the one-line notice members read in the Help menu, the report box and on the Support page.
+const MemberNotice = lazy(() => import('./MemberNotice'))
 
 // One name for one thing: the status the server calls `resolved` reads "Closed" everywhere here (the tab, the pill,
 // the drawer's status box, "Closed by us.").
@@ -142,6 +153,24 @@ export function pictureLine(picture, shot) {
   return NO_PICTURE_LINE.get(shot) || ''
 }
 
+/**
+ * The "Recording" row of "What was sent". `recording` is the admin thread's `context.recording`: null, a stored
+ * recording ({ id, url, seconds, amounts_hidden, message_id }) or one deleted by the 180-day rule ({ expired: true }).
+ * '' is no row.
+ */
+export function recordingLine(recording) {
+  if (!recording || typeof recording !== 'object') return ''
+  if (recording.expired) return 'Deleted after 180 days'
+  const secs = Math.round(Number(recording.seconds) || 0)
+  const parts = ['Attached']
+  if (secs > 0) parts.push(`${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`)   // (0 is "the browser did not say")
+  parts.push(recording.amounts_hidden ? 'amounts hidden' : 'amounts showing')
+  return parts.join(', ')
+}
+// What the recording is called here: it is the member's, and the reader is the team.
+const RECORDING_LABEL = 'Member’s recording'
+const RECORDING_HINT = 'Recorded by the member and sent with this report.'
+
 /** What a thumbnail under a message is called: the report's own picture is named for what it is. */
 export function shotAlt(attachment, picture) {
   if (!picture?.id || attachment?.id !== picture.id) return 'Screenshot'
@@ -150,7 +179,7 @@ export function shotAlt(attachment, picture) {
 
 /**
  * "What was sent": the rows of a report's context, in reading order. `ctx` is the admin thread's `context`
- * ({ page_path, page_name, symbol, timeframe, build_id, client, server, picture }); a part with nothing in it is left
+ * ({ page_path, page_name, symbol, timeframe, build_id, client, server, picture, bar_line }); a part with nothing in it is left
  * out, and a value that is a list (recent pages, failed requests) comes back as an array, newest first.
  */
 export function sentRows(ctx) {
@@ -168,9 +197,12 @@ export function sentRows(ctx) {
   add('Page', name && path ? `${name} (${path})` : name || path)
   add('Symbol', ctx.symbol || c.symbol)
   add('Timeframe', ctx.timeframe || c.timeframe)
+  // Release 4: the server's sentence for the bar a report is about. The row is already named "Bar", so its lead word goes.
+  add('Bar', typeof ctx.bar_line === 'string' ? ctx.bar_line.replace(/^Bar:\s*/, '') : '')
   add('Indicators', Array.isArray(c.indicators) ? c.indicators.join(', ') : '')
   add('Board', c.board)
   add('Picture', pictureLine(ctx.picture, c.shot))
+  add('Recording', recordingLine(ctx.recording))
   const sc = c.screen
   add('Screen', sc?.w && sc?.h
     ? `${sc.w} × ${sc.h}${sc.dpr && sc.dpr !== 1 ? `, ${sc.dpr}x` : ''}${sc.touch ? ', touch' : ''}`
@@ -314,6 +346,8 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
           || d.ticket?.status !== prev.ticket?.status || d.ticket?.rating !== prev.ticket?.rating
           // A report's picture is uploaded a moment AFTER its words: a drawer opened in between gets it here.
           || (d.context?.picture?.id || null) !== (prev.context?.picture?.id || null)
+          // ... and so is its recording, which takes longer still.
+          || (d.context?.recording?.id || null) !== (prev.context?.recording?.id || null)
           // The hand-off moves without a message: a coding session picks it up, records the fix, marks it live.
           || handoffStamp(d.handoff) !== handoffStamp(prev.handoff))) load(true)
       }).catch(() => {})
@@ -413,6 +447,9 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
   const sent = sentRows(thread?.context)
   // The report's picture is one of the thumbnails under the first message (shotAlt names it).
   const picture = thread?.context?.picture || null
+  // The report's recording plays from under the first message too (one that has expired is only a row above).
+  const clip = recordingOf(thread?.context?.recording)
+  const clipUnder = recordingHolder(thread?.messages, clip)
   // Planned and Not planned answer an idea. `kind` is the server's; a row from before kinds reads its category.
   const isIdea = t?.kind ? t.kind === 'idea' : t?.category === 'feature'
   const showCloseAs = mode === 'reply' && t?.status !== 'resolved'
@@ -481,6 +518,9 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
                 </dl>
               </details>
             )}
+            {thread.context?.bar && (
+              <BarCheck ticketId={ticketId} barLine={thread.context.bar_line} onUseReply={takeLine} />
+            )}
             <HandoffPanel ticketId={ticketId} handoff={thread.handoff} kind={isIdea ? 'idea' : 'problem'}
               onChanged={handoffChanged} onUseLine={takeLine} />
 
@@ -502,6 +542,8 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
               <p className={s.faint}>
                 {t.resolved_by === 'member' ? 'Closed by the member.'
                   : OUTCOME_LABEL[t.outcome] ? `Closed as ${OUTCOME_LABEL[t.outcome]} by us.` : 'Closed by us.'}
+                {/* the member pressed "Yes, it's fixed" on this closing (2026-12-26) */}
+                {t.outcome === 'fixed' && t.fix_confirmed_at ? <strong className={s.good} data-fix-confirmed=""> The member confirmed it is fixed.</strong> : null}
                 {t.rating ? <> Rated <strong className={t.rating === 1 ? s.bad : t.rating === 3 ? s.good : undefined}>{RATING_LABEL[t.rating]}</strong>{t.rating_comment ? `: “${t.rating_comment}”` : ''}</> : ' Not rated yet.'}
               </p>
             )}
@@ -525,6 +567,7 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
                         ))}
                       </div>
                     )}
+                    {m.id === clipUnder ? <ClipChip recording={clip} label={RECORDING_LABEL} hint={RECORDING_HINT} /> : null}
                     {seenByMember && m === lastOurs && <div className={s.receipt}><UIcon name="check" size={11} gold={false} /> Seen by member</div>}
                   </li>
                 )
@@ -942,6 +985,10 @@ export default function SupportInbox({ stats, onStatsChanged }) {
           </ul>
         )}
       </section>
+
+      {/* One line every member reads when something is wrong (2026-12-26). Above the old feedback: it is the card
+          he reaches for when the same report starts arriving twice. */}
+      <Suspense fallback={null}><MemberNotice /></Suspense>
 
       <section className={s.card} aria-labelledby="fb-title">
         <div className={s.cardHead}>

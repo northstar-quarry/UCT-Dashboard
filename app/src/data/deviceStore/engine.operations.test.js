@@ -320,7 +320,9 @@ describe('M7 (review of #2563, test gaps): a body of the wrong size is a bad pac
       expect(packFiles(disk)).toEqual([])                                 // never resumed
       t = T0 + 59 * 60_000
       expect(await eng.ingest(entryOf('D', 'u', pack))).toMatchObject({ status: 'backoff', tries: 1, until: T0 + HOUR })
-      expect(edge).toHaveBeenCalledTimes(1)
+      // (2026-12-26) a body that ends SHORT is read as a cut the first time and asked again within the same ingest
+      // (engine DOWNLOAD_RETRIES); short again there, it is the bad pack. One that runs long is bad at once.
+      expect(edge).toHaveBeenCalledTimes(how === 'short' ? 2 : 1)
     })
 })
 
