@@ -48,7 +48,7 @@ def test_pair_records_the_design_of_its_mix_and_it_is_the_verdicts():
     assert P.MIX_DESIGN == V.DESIGN == {"core": 2, "all": 5}
     src = (RIG / "pair.py").read_text(encoding="utf-8")
     assert '"design": MIX_DESIGN[a.mix]' in src, "pair.json must record the design"
-    assert '"box", "turns", "rangePlan", "bootCheck")' in src, "pair.json must carry the sweep's turn facts (rig-meta turns) and its range plan"
+    assert '"box", "turns", "rangePlan", "bootCheck",' in src, "pair.json must carry the sweep's turn facts (rig-meta turns) and its range plan"
 
 
 def test_noise_is_keyed_per_design_and_core_stays_the_bare_device():
@@ -360,7 +360,7 @@ def test_design_five_drives_one_sequence_from_the_range_plan():
               "keyedRnd(RANGE_PLAN ? `range-date-p${PAIR_N}` : 'range-date', kk)", "extra: { plan: planKey(roundNow, k), scrolled }", "plan: kk, scrolled"):
         assert x in body, x
     assert "rangePlan: meta.rangePlan ?? null" in src, "rig-meta records the plan"
-    assert '"turns", "rangePlan", "bootCheck")' in (RIG / "pair.py").read_text(encoding="utf-8"), "pair.json carries it"
+    assert '"turns", "rangePlan", "bootCheck",' in (RIG / "pair.py").read_text(encoding="utf-8"), "pair.json carries it"
     assert '"--pair", str(a.pair)' in (RIG / "pair.py").read_text(encoding="utf-8") and "'pair', 'account-state'," in src, "pair.py passes the pair; the sweep knows the flag"
 
 
@@ -596,7 +596,7 @@ def test_the_boot_check_records_overlays_without_a_screenshot_or_text():
         assert x in blk, x
     assert "innerText" not in blk and "textContent" not in blk, "never a page's text"
     assert "captureScreenshot" not in src, "the rig still takes no screenshot (sweep.mjs header)"
-    assert "bootCheck: meta.bootCheck ?? null" in src and '"rangePlan", "bootCheck")' in (RIG / "pair.py").read_text(encoding="utf-8")
+    assert "bootCheck: meta.bootCheck ?? null" in src and '"rangePlan", "bootCheck",' in (RIG / "pair.py").read_text(encoding="utf-8")
 
 
 def test_the_paired_decision_veto_only_the_slot_bound_and_its_aa():
@@ -806,10 +806,134 @@ def test_the_boot_check_clips_rows_to_the_list_viewport_and_the_list_is_no_cover
     assert "(${bootRows})(" in blk and "els[i].contains(h)?'self':w.contains(h)?'list':name(h)" in blk
     assert "innerText" not in blk and "textContent" not in blk
     lib = (RIG / "lib.mjs").read_text(encoding="utf-8")
-    assert "...planSelfCheck(), ...bootRowsSelfCheck()]" in lib
+    assert "...planSelfCheck(), ...bootRowsSelfCheck()" in lib
     assert "if (h === 'self' || h === 'list' || h == null) continue" in lib
 
 
 def test_the_rig_doc_says_what_still_follows_the_slot():
     iso = (RIG / "isolate.mjs").read_text(encoding="utf-8")
     assert "WHAT STILL FOLLOWS THE SLOT" in iso and "accountVersion" in iso and "watchlists" in iso
+
+
+def _wrongp(n, cand_wrong_ms=150.0, wrong=lambda j: j % 4 < 2, clean=lambda j: 100.0):
+    """a design-5 pair whose candidate drew wrong bars (checks.c false) on the steps `wrong` picks, `cand_wrong_ms` there and `clean(j)`
+    on its other steps (base 100 ms everywhere); a range row beside every date step, the same"""
+    ms = lambda j: cand_wrong_ms if wrong(j) else clean(j)  # noqa: E731
+    p = _p5(n, k=16, cand=lambda j, first: ms(j))
+    for j, r in enumerate(p["cand"]):
+        r["checks"] = {"c": not wrong(j)}
+    for s_ in V.SIDES:
+        p[s_] += [{"surface": "charts", "trigger": "range", "board": "range", "plan": j, "sym": f"S{j}", "range": "1Y", "status": "shown",
+                   "ms": (ms(j) if s_ == "cand" else 100.0), "charts": [], "checks": {"c": not (s_ == "cand" and wrong(j))}} for j in range(16)]
+    return p
+
+
+T_GUARD = {("date", "p90"): 20.0, ("range", "p90"): 20.0}
+
+
+def test_wrong_bars_that_hide_a_loss_are_more_and_slow_wrong_bars_keep_their_class():
+    """(round 9, review guard a; round 10, G1 ONE-DIRECTIONAL) the paired date estimate and the date / range p90 on matched steps, read
+    again without the steps where either side drew wrong bars. MORE only where the clean reading is WORSE for the candidate; where it
+    is better (slow wrong-bar switches: what members get) the class with them stands"""
+    slow = [_wrongp(i + 1) for i in range(3)]   # the candidate 50% slower on its wrong-bar steps only
+    phl = V.phl_reading(slow, None)
+    assert phl["reading"] == "worse" and V.phl_reading(slow, None, drop_wrong=True)["reading"] == "within noise"
+    assert V.matched_tail(slow, "date") == (50.0, 48) and V.matched_tail(slow, "date", drop_wrong=True) == (0.0, 24)
+    assert V.matched_tail(slow, "range") == (50.0, 48) and V.matched_tail(slow, "range", drop_wrong=True) == (0.0, 24)
+    lines, un = V.wrong_bar_guard(slow, None, phl, T_GUARD, ("date", "range"))
+    assert un == [], "the clean reading is BETTER: the class with the wrong bars (worse) stands, never MORE"
+    assert any("the class with them stands (worse)" in x for x in lines), lines
+    # hidden by fast wrong bars: the paired estimate with them reads better, clean it reads worse -> MORE
+    fast = [_wrongp(i + 1, cand_wrong_ms=50.0, clean=lambda j: 150.0) for i in range(3)]
+    ph2 = V.phl_reading(fast, None)
+    assert ph2["reading"] != "worse" and V.phl_reading(fast, None, drop_wrong=True)["reading"] == "worse"
+    un2 = V.wrong_bar_guard(fast, None, ph2, T_GUARD, ("date", "range"))[1]
+    assert len(un2) == 1 and un2[0].startswith(f"date paired estimate reads {ph2['reading']} with the wrong-bar steps and worse without them"), un2
+    # a GAIN the wrong bars carry: fast only where they are wrong reads better with them and within noise without -> MORE
+    gain = [_wrongp(i + 1, cand_wrong_ms=50.0) for i in range(3)]
+    assert V.phl_reading(gain, None)["reading"] == "better" and V.phl_reading(gain, None, drop_wrong=True)["reading"] == "within noise"
+    assert V.wrong_bar_guard(gain, None, V.phl_reading(gain, None), T_GUARD, ("date", "range"))[1] == [
+        "date paired estimate reads better with the wrong-bar steps and within noise without them: the wrong bars carry the reading"]
+    # a tail the wrong bars dilute: one slow clean step a pair is under the p90 with them, past it without -> MORE, date and range
+    tail = [_wrongp(i + 1, cand_wrong_ms=100.0, clean=lambda j: 300.0 if j == 2 else 100.0) for i in range(3)]
+    assert V.matched_tail(tail, "date")[0] <= 20.0 < V.matched_tail(tail, "date", drop_wrong=True)[0]
+    un3 = V.wrong_bar_guard(tail, None, V.phl_reading(tail, None), T_GUARD, ("date", "range"))[1]
+    assert [x.split(" p90")[0] for x in un3] == ["date", "range"] and all("reads within with the wrong-bar steps and worse without them" in x for x in un3), un3
+    # the control: the same wrong bars at the same speed carry nothing; a trigger not graded is not read
+    ctl = [_wrongp(i + 1, cand_wrong_ms=100.0) for i in range(3)]
+    assert V.wrong_bar_guard(ctl, None, V.phl_reading(ctl, None), T_GUARD, ("date", "range"))[1] == []
+    assert V.wrong_bar_guard(tail, None, V.phl_reading(tail, None), T_GUARD, ("range",))[1] == [un3[1]]
+    src = (RIG / "verdict.py").read_text(encoding="utf-8")
+    assert "gl, gu = wrong_bar_guard(good, noise, phl, T, ext," in src and "unresolved.extend(gu)" in src, "the grade reads the guard and counts it"
+
+
+def test_the_guards_same_build_rate_is_read_in_pseudo_ab_and_the_budget(monkeypatch):
+    """(round 10, review G1) guard (a) is outside the tripwires' budget, so its same-build MORE rate is printed beside it: --pseudo-ab
+    (guardA, falseMoreWithGuard) and the budget self-check (GUARD_MAX alone, ALPHA_TOTAL with the tripwires; a hidden loss the clean
+    reading sees is always MORE; slow wrong bars never)"""
+    import random as _r
+    aa = V.sim_pairs(_r.Random(5), 8, 20, wrong_rate=0.3)
+    res = V.pseudo_ab(aa, None, n=20, seed=3)
+    assert 0.0 <= res["guardA"] <= res["falseMoreWithGuard"] <= 1.0 and res["falseMoreWithGuard"] >= res["falseMore"]
+    monkeypatch.setattr(V, "guard_run", lambda pairs, noise: ["guard"])   # (every run's guard fires: each is counted)
+    hot = V.pseudo_ab(aa, None, n=20, seed=3)
+    assert hot["guardA"] == 1.0 and hot["falseMoreWithGuard"] == 1.0 and hot["falseMore"] == res["falseMore"], "the guard is counted apart from the tripwires"
+    monkeypatch.undo()
+    hid = V.sim_pairs(_r.Random(9), 10, 20, wrong_rate=0.4, cand_wrong=0.5, cand_clean=1.5)
+    ratio = lambda keep: sorted(c["ms"] / b["ms"] for p in hid for b, c in zip(p["base"], p["cand"]) if keep(c))  # noqa: E731
+    cl, wr = ratio(lambda c: c["checks"]["c"]), ratio(lambda c: not c["checks"]["c"])
+    assert cl[len(cl) // 2] > 1.25 and wr[len(wr) // 2] < 0.6, "the simulation's hidden loss: the candidate's clean steps slower, its wrong-bar ones faster"
+    assert V.guard_run(hid, None) == [] or V.guard_run(hid, None)[0].startswith("date paired estimate reads")
+    assert all("checks" not in r for p in V.sim_pairs(_r.Random(1), 2, 4) for s_ in V.SIDES for r in p[s_]), "the other simulations draw as before"
+    # guard_run reads the GRADE's tolerances (an A/A's p90 sd of 20 ms here: about 19 ms at k = 3): a diluted tail is MORE through it
+    tail = [_wrongp(i + 1, cand_wrong_ms=100.0, clean=lambda j: 300.0 if j == 2 else 100.0) for i in range(3)]
+    for p in tail:
+        p["meta"]["sides"] = {s_: {"meta": {"bootCheck": {"dialogs": 0, "rows": 7, "covered": 0}, "rangePlan": {"hash": "h" + p["n"], "miss": 0, "missWhy": {}},
+                                             "isolation": {"accountState": "snapshot", "snapshotHash": "x"}}} for s_ in V.SIDES}
+    noise = {"sd": {("date", "p90"): 20.0, ("range", "p90"): 20.0}, "mix": "all", "design": 5}
+    assert [x.split(" p90")[0] for x in V.guard_run(tail, noise)] == ["date", "range"]
+    src = (RIG / "verdict.py").read_text(encoding="utf-8")
+    assert "if gh > GUARD_MAX:" in src and "if either > ALPHA_TOTAL:" in src and "if missed or gp == 0:" in src and "if gr > GUARD_MAX:" in src
+    assert "guard (a) (wrong bars, outside the budget) same-build MORE" in src
+    assert "T, src, own_ext, floored = tolerance_table(good, ext, other, noise, k, mix, design)" in src, "guard_run reads the grade's own tolerances"
+
+
+def test_a_smoke_with_no_matched_step_says_not_read_never_clear():
+    """(round 9, nit) 0 / 0 matched date steps: the strata gate read nothing"""
+    p = _p5(1)
+    for s_ in V.SIDES:
+        p[s_] = [r for r in p[s_] if s_ == "base"]   # (c-d5t: the candidate drove nothing)
+    p["ok"], p["why"], p["meta"]["smoke"] = False, ["cand: no rows exported"], True
+    _c, L, o = V.run_smoke([p], "normal")
+    assert any(x == "- the strata gate (B1): not read: 0 matched steps" for x in L) and o["strataGate"] == "not read: 0 matched steps"
+    _c, L, o = V.run_smoke([{**_p5(2), "ok": False, "why": ["x"], "meta": {**_p5(2)["meta"], "smoke": True}}], "normal")
+    assert any(x == "- the strata gate (B1): clear (evaluated on 1 pair(s))" for x in L) and o["strataGate"] is None, "the control: steps read, clear"
+
+
+def test_pair_facts_name_each_sides_pack_wait_and_what_was_missing():
+    """(round 9) pair_facts_line prints packsWaitSec and what was still missing, read from rig-meta (pair.py carries them)"""
+    assert V.packs_fact({"packsWaitSec": 824, "packsMissing": [], "packReopens": 4}) == "824 s, all held, 4 reopen(s)"
+    assert V.packs_fact({"packsWaitSec": 903, "packsMissing": ["60", "D", "x60"], "packStall": "jitter WAITING"}) == "903 s, still missing 60 D x60 (jitter WAITING)"
+    assert V.packs_fact({"stopWhy": "error: after 903 s the device still lacks the required packs 60 D x60"}) == "903 s, still missing 60 D x60"
+    assert V.packs_fact({}) == "not read"
+    p = _p5(1)
+    p["meta"]["sides"] = {"base": {"meta": {"packsWaitSec": 824, "packsMissing": []}}, "cand": {"meta": {"packsWaitSec": 903, "packsMissing": ["D"]}}}
+    assert "; packs wait base 824 s, all held, cand 903 s, still missing D" in V.pair_facts_line(p)
+    src = (RIG / "pair.py").read_text(encoding="utf-8")
+    assert '"packsMissing", "packReopens", "packStall", "stopWhy")}' in src
+    sw = (RIG / "sweep.mjs").read_text(encoding="utf-8")
+    assert "packsMissing: meta.packsMissing ?? null" in sw and "meta.packsMissing = left" in sw
+
+
+def test_the_pack_wait_never_reopens_the_page_while_the_device_waits_its_jitter():
+    """(round 9, c-d5t) a reopen draws the device's 0-10 min start jitter again: 60 / x60 (named by no chart under extended hours) came
+    after 824 s on base and never on cand. The reopen is lib packReopen's call, and the stop names the device's own record"""
+    sw = (RIG / "sweep.mjs").read_text(encoding="utf-8")
+    body = sw[sw.index("async function waitForPacks()"):sw.index("async function main()")]
+    assert "rule = packReopen(info, Date.now() - moved)" in body and "if (rule.reopen) {" in body
+    assert body.count("await app.charts()") == 1, "the page is opened again in one place, under the rule"
+    assert "packStallFacts(await deviceInfo(), prog)" in body and "if (left.length === was && packGrew(prog, pg)) moved = Date.now()" in body, "bytes arriving are no quiet wait"
+    assert "api.packProgress = async () =>" in (RIG / "page-probe.js").read_text(encoding="utf-8")
+    lib = (RIG / "lib.mjs").read_text(encoding="utf-8")
+    assert "...bootRowsSelfCheck(), ...packWaitSelfCheck()]" in lib, "lib's --self-check (test_the_lib_self_check_of_the_turn_passes runs it) holds the rule's cases"
+    assert "if (jit && quietMs < JITTER_QUIET_MS) return { reopen: false" in lib and "JITTER_QUIET_MS = (DOWNLOAD_JITTER_MIN + 1) * 60000" in lib

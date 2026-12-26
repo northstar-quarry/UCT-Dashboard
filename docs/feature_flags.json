@@ -4435,6 +4435,14 @@
       "default": "1",
       "note": "2026-11-20 (price-data unit, owner decisions D1-D6): per-bar corrections of served D/W/M history from ONE private ledger published to the bars bucket (daily-corrections/manifest.json + daily-corrections/v<N>/<SYM>.json.gz, manifest last), synced to <DATA_DIR>/bars_corrections/ at boot and every 15 min. Each entry is compare-and-set PER FIELD: it moves a value only while the bar still holds the value the ledger says is wrong, so a re-fetch, a vendor fix or a split makes it a no-op. Applied first in bars_sanitize.sanitize_daily_bars (stored rows) and inside bars_rebuild.apply (rebuilt dailies, before the W/M resample). Versions only rise; the history_rev epoch covers corrected AND retired symbols, so a revert is a higher version and browsers still replace their copies. Store SQL readers keep the raw rows until the store-door unit (U4). Off under pytest unless a test turns it on (conftest.py). Rails: tests/test_bars_corrections.py."
     },
+    "BARS_KEEP_CORRECTED_PERIODS": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/bars_split_repair.py::keep_corrected (read per replacing W / M write, inside bars_sqlite.put_bars). `0` turns it off: a vendor re-read writes the old prices over a corrected month as before, and the next night's split pass corrects them again. Anything else or unset leaves it on",
+      "kind": "config",
+      "status": "armed",
+      "default": "1",
+      "note": "2026-12-26 (the dev-alert clean-up): RUSHA's and RUSHB's monthly rows before their 2007 split were corrected by the nightly split pass and put back by the next boot's full monthly re-read, six nights in a row, each one an alert line. A W / M row is not written when it is exactly the row a standing repair replaced, the store still holds the repair's row, and the stored daily close of that period names the corrected price. Rails: tests/test_corrected_periods_stay.py."
+    },
     "BARS_DROP_NO_TRADE_FILLERS": {
       "repo": "uct-dashboard",
       "read_at": "api/services/bars_fillers.py::enabled (read per serve: bars_sanitize.sanitize_daily_bars drops the days, bar_contract adds the epoch to every daily history_rev). `0`/false/no/off turns it off: daily answers carry the filler days exactly as before. Anything else or unset leaves it on",

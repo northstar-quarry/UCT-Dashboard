@@ -27,9 +27,17 @@ const ctl = vi.hoisted(() => ({
   shortcuts: null,
   unbound: 0,
   shortcutsThrow: false,
+  isPaid: undefined,
+  status: null,
+  statusAsked: [],
 }))
 
-vi.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: ctl.user }) }))
+vi.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: ctl.user, isPaid: ctl.isPaid }) }))
+// What is known to be wrong (2026-12-26): the hook's answer is set here, so this file reads nothing over the network.
+vi.mock('../../hooks/useSupportStatus', () => ({
+  SUPPORT_STATUS_KEY: '/api/support/status',
+  default: (enabled) => { ctl.statusAsked.push(enabled); return enabled ? ctl.status : null },
+}))
 vi.mock('../../hooks/useSupportUnread', () => ({
   default: (enabled) => { ctl.unreadAsked.push(enabled); return enabled ? 2 : 0 },
 }))
@@ -131,7 +139,7 @@ beforeEach(() => {
   Object.assign(ctl, {
     user: { id: 'm1' }, failMenu: false, failPanel: false, realPanel: false, menuProps: null, panelProps: null,
     resetDrafts: null, takeFocus: null, takeFocusAnswer: false, noTakeFocus: false, unreadAsked: [], shortcuts: null,
-    unbound: 0, shortcutsThrow: false,
+    unbound: 0, shortcutsThrow: false, isPaid: undefined, status: null, statusAsked: [],
   })
   ctl.loads = { menu: 0, panel: 0 }
   globalThis.fetch = vi.fn(async () => new Response('{}', { status: 200 }))
@@ -578,18 +586,85 @@ describe('with the real panel', () => {
     } finally { popup.remove() }
   })
 
-  it('a sent report\'s "See your reports" goes to /support through the router and closes the panel', async () => {
+  it('a sent report\'s "See your reports" opens the member\'s list in the panel: the page under it does not change', async () => {
     ctl.realPanel = true
-    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ id: 'r1', public_no: 7, kind: 'problem' }), { status: 200 }))
+    globalThis.fetch = vi.fn(async (url) => new Response(
+      JSON.stringify(url === '/api/auth/tickets' ? [] : { id: 'r1', public_no: 7, kind: 'problem' }), { status: 200 },
+    ))
     const HelpHost = await freshHost()
     render(<Page HelpHost={HelpHost} />)
+    const at = screen.getByTestId('where').textContent
     fireEvent.click(screen.getByRole('button', { name: 'Help' }))
     const box = await screen.findByRole('textbox')
     fireEvent.change(box, { target: { value: 'Through the host' } })
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     fireEvent.click(await screen.findByRole('link', { name: 'See your reports' }))
-    expect(screen.getByTestId('where').textContent).toBe('/support')
-    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(await screen.findByRole('dialog', { name: 'Your reports' })).toBeTruthy()
+    expect(screen.getByTestId('where').textContent).toBe(at)
+  })
+})
+
+describe('what the host hands the menu and the panel (2026-12-26)', () => {
+  it('what is known to be wrong is asked for only while the menu or the panel is open, and handed to both as it came', async () => {
+    ctl.status = { notice: { text: 'Charts are slow right now. We are on it.' } }
+    await mount()
+    await frame()
+    expect(ctl.statusAsked.every((asked) => asked === false)).toBe(true)
+    openFeedback('menu', one())
+    await screen.findByRole('menu', { name: 'Help' })
+    expect(ctl.menuProps.status).toBe(ctl.status)
+    act(() => { ctl.menuProps.onReport('problem') })
+    await panel('problem')
+    expect(ctl.panelProps.status).toBe(ctl.status)
+    fireEvent.click(screen.getByText('close panel'))
+    expect(ctl.statusAsked.at(-1)).toBe(false)
+  })
+
+  it('"Your reports" in the menu opens the panel on the member’s list, closes the menu, and keeps the menu’s opener', async () => {
+    await mount()
+    openFeedback('menu', one())
+    await screen.findByRole('menu', { name: 'Help' })
+    act(() => { ctl.menuProps.onReports() })
+    await screen.findByRole('dialog')
+    expect(ctl.panelProps.view).toBe('reports')
+    expect(ctl.panelProps.returnTo).toBe(one())
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('openReport({ view: "reports" }) opens it on the list; any other word is the form', async () => {
+    await mount()
+    openReport({ view: 'reports' })
+    await screen.findByRole('dialog')
+    expect(ctl.panelProps.view).toBe('reports')
+    openReport({ kind: 'idea', view: 'everything' })
+    await panel('idea')
+    expect(ctl.panelProps.view).toBe('')
+    openReport({ kind: 'question' })
+    await panel('question')
+    expect(ctl.panelProps.view).toBe('')
+  })
+
+  it('a question asked from the menu’s search arrives holding the words typed', async () => {
+    await mount()
+    openFeedback('menu', one())
+    await screen.findByRole('menu', { name: 'Help' })
+    act(() => { ctl.menuProps.onReport('question', 'how do alerts work') })
+    await panel('question')
+    expect(ctl.panelProps).toMatchObject({ kind: 'question', prefill: 'how do alerts work', view: '' })
+  })
+
+  it.each([
+    ['a member with a plan', { id: 'm1' }, true, true],
+    ['a member whose plan is not known yet', { id: 'm1' }, undefined, true],
+    ['a member without a plan', { id: 'm1' }, false, false],
+    ['nobody signed in', null, undefined, false],
+  ])('Quick Answers while typing: %s', async (_who, user, isPaid, offered) => {
+    ctl.user = user
+    ctl.isPaid = isPaid
+    await mount()
+    openReport({ kind: 'problem' })
+    await panel('problem')
+    expect(ctl.panelProps.answers).toBe(offered)
   })
 })
 

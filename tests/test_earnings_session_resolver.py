@@ -243,6 +243,53 @@ def test_an_unconfirmed_no_10q_filer_is_dropped():                # HKD
     assert act[0] == "drop"
 
 
+# 2026-12-26: a foreign company's unannounced date is shown, as an estimate, on the day the whole site shows for it.
+FAR = {"2027-03-08", "2027-03-09", "2027-03-10", "2027-03-11", "2027-03-12"}
+
+
+@pytest.mark.parametrize("yahoo", [None, {"date": None, "session": None, "confirmed": False},
+                                   {"date": "2027-03-29", "session": "amc", "confirmed": False}])
+def test_an_unannounced_foreign_report_stays_whatever_yahoo_says_or_fails_to(yahoo):
+    assert r.decide("2027-03-08", FAR, True, None, yahoo, None, True, no_10q=True, today_str="2026-12-26", unannounced=True) is None
+
+
+def test_an_unannounced_foreign_report_takes_yahoos_time_when_the_day_is_the_same():
+    y = {"date": "2027-03-08", "session": "bmo", "confirmed": False}
+    act = r.decide("2027-03-08", FAR, True, None, y, None, True, no_10q=True, today_str="2026-12-26", unannounced=True)
+    assert act == ("place", "2027-03-08", "bmo", "yahoo_estimate", False)
+
+
+def test_a_confirmed_day_outranks_an_unannounced_one():
+    act = r.decide("2027-03-08", FAR, True, ("2027-03-10", "amc"), None, None, True, no_10q=True, today_str="2026-12-26", unannounced=True)
+    assert act == ("place", "2027-03-10", "amc", "nasdaq", True)
+
+
+@pytest.mark.parametrize("ds, co, at, want", [
+    ("2027-03-08", {"no_10q": True, "foreign": True}, "2027-03-08", True),
+    ("2027-01-03", {"no_10q": True, "foreign": True}, "2027-01-03", True),       # eight days ahead
+    ("2027-01-02", {"no_10q": True, "foreign": True}, "2027-01-02", False),      # the week the public cards are drawn from
+    ("2027-03-08", {"no_10q": True, "foreign": True}, "2027-03-09", False),      # not the day the site shows
+    ("2027-03-08", {"no_10q": True, "foreign": True}, None, False),
+    ("2027-03-08", {"no_10q": True, "foreign": False}, "2027-03-08", False),     # a closed-end fund (PEO)
+    ("2027-03-08", {"no_10q": False, "foreign": True}, "2027-03-08", False),
+    ("2027-03-08", {}, "2027-03-08", False),
+])
+def test_which_reports_are_shown_unannounced(monkeypatch, ds, co, at, want):
+    from api.services import report_date
+    monkeypatch.setattr(report_date, "picked", lambda sym, today=None: at)
+    assert r._unannounced("STNE", ds, co, "2026-12-26") is want
+
+
+def test_an_unannounced_report_has_no_time_to_know_so_the_week_is_not_degraded(monkeypatch):
+    monkeypatch.setattr(r, "last_run_failures", lambda: [])
+    rows = [{"sym": f"F{i}", "date_est": True, "unannounced": True} for i in range(9)]
+    q = r.quality({"2027-03-08": {"bmo": [], "amc": [], "tbd": rows}}, "range_finnhub+fmp")
+    assert (q["degraded"], q["tbd"], q["unconfirmed"]) == (False, 0, 9)
+    for e in rows:
+        e.pop("unannounced")
+    assert r.quality({"2027-03-08": {"bmo": [], "amc": [], "tbd": rows}}, "range_finnhub+fmp")["degraded"] is True
+
+
 def test_a_stale_yahoo_date_is_not_evidence():                      # PBAM
     y = {"date": "2025-07-18", "session": "bmo", "confirmed": False}
     act = r.decide("2026-10-16", WEEK, True, None, y, HIST_BMO, True, today_str="2026-10-10")
@@ -260,7 +307,7 @@ def test_foreign_flag_end_to_end(monkeypatch):
     monkeypatch.setattr(r, "_sec_fetch", lambda c: {"filings": {"recent": {
         "form": ["6-K", "20-F"], "items": ["", ""],
         "acceptanceDateTime": ["2026-09-30T13:15:00.000Z"] * 2, "filingDate": ["2026-09-30"] * 2}}})
-    assert r._company("HKD")["no_10q"] is True
+    assert r._company("HKD")["no_10q"] is True and r._company("HKD")["foreign"] is True
 
 
 def test_yahoo_answering_with_no_date_drops_an_fmp_only_projection():   # ALOY

@@ -51,6 +51,7 @@ import { editsOwnLook } from './matchChartLook'
 import { effectiveGroup } from './colorGroups'
 import useExtraGroupsEnabled from './useExtraGroupsEnabled'
 import ErrorBoundary from '../../components/ErrorBoundary'
+import ReportThis from '../../components/ReportThis'
 import { noteChartFault } from './chartFaults'
 import { useWorkspace } from './WorkspaceContext'
 import usePlacedTheme, { PlacedThemeContext } from '../../hooks/usePlacedTheme'
@@ -138,9 +139,10 @@ export const WORKSPACE_WIDGETS = {
 function WidgetErrorFallback({ type, onRemove, withHeader = false }) {
   const host = useContext(HostWidgetsContext)
   const label = TYPE_LABEL[type] || host?.types[type]?.label || type || 'widget'
+  const said = `This ${label} hit an error. Remove and re-add it, or reload the page.`
   const message = (
     <div className={styles.unknownWidget} role="alert" data-widget-error-type={type || ''}>
-      This {label} hit an error. Remove and re-add it, or reload the page.
+      {said} <ReportThis said={said} />
     </div>
   )
   if (!withHeader) return message

@@ -78,6 +78,18 @@ def test_of_two_confirmed_days_the_calendar_shows_the_one_picked_for_the_whole_s
     assert shown("2027-02-03", "nasdaq") == ("2027-02-03", "bmo", False)     # the exchange's own list was not the one passed over
 
 
+@pytest.mark.parametrize("sec_answers", [True, False])
+def test_a_foreign_companys_unannounced_report_is_there_whether_or_not_the_sec_answered_in_time(week, monkeypatch, sec_answers):
+    """STNE and ZGN, 2026-12-26: in one build of a far week and gone from the next."""
+    monkeypatch.setenv("CALENDAR_TBD_RESOLVER", "1")
+    monkeypatch.setattr(S, "_confirmed_day", lambda ds: {}); monkeypatch.setattr(S, "_yahoo", lambda s: None)
+    monkeypatch.setattr(S, "_company", lambda s: {"filings": [], "no_10q": True, "foreign": s != "PEO"} if sec_answers else None)
+    monkeypatch.setattr(S, "_press", lambda s, today: {}); monkeypatch.setattr(S, "_persist_health", lambda: None)
+    got = week("2027-03-08", [], [fmp("STNE", "2027-03-08"), fmp("PEO", "2027-03-09")], {"STNE": "2027-03-08", "PEO": "2027-03-09"})
+    assert got["STNE"] == ("2027-03-08", "tbd", True)
+    assert ("PEO" in got) is not sec_answers            # a fund is still removed
+
+
 def test_the_last_step_keeps_a_guess_on_the_picked_day_and_takes_a_confirmed_one_to_the_companys(week, monkeypatch):
     said = {"XERS": {"date": "2027-03-04", "session": "bmo", "confirmed": False}, "KIM": {"date": "2027-03-04", "session": "bmo", "confirmed": True}}
     monkeypatch.setenv("CALENDAR_TBD_RESOLVER", "1")

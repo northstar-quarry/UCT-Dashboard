@@ -337,7 +337,8 @@ describe('one conversation', () => {
 
   it.each([
     [{ resolved_by: 'member', status_word: 'Answered' }, 'You marked this solved. Still stuck? Reopen it, or just reply.'],
-    [{ resolved_by: 'admin', status_word: 'Fixed' }, 'Fixed. Still wrong? Reply here.'],
+    // a fixed report the member has confirmed; one they have not is asked "Is it fixed for you?" (Support.ease.test.jsx)
+    [{ resolved_by: 'admin', status_word: 'Fixed', fix_confirmed: true }, 'Fixed, and you confirmed it. Wrong again? Reply here.'],
     [{ resolved_by: 'admin', status_word: 'Planned' }, 'Planned. More to add? Reply here.'],
     [{ resolved_by: 'admin', status_word: 'Not planned' }, 'Not planned. More to add? Reply here.'],
     [{ resolved_by: 'admin', status_word: 'Answered' }, 'We closed this. Still stuck? Reopen it, or just reply.'],
@@ -361,7 +362,7 @@ describe('one conversation', () => {
   })
 
   it('Reopen with an empty box sends "Reopening this."', async () => {
-    threads = { t2: thread({ status: 'resolved', resolved_by: 'admin', status_word: 'Fixed' }) }
+    threads = { t2: thread({ status: 'resolved', resolved_by: 'admin', status_word: 'Answered' }) }
     open('/support?t=t2')
     fireEvent.click(await screen.findByRole('button', { name: 'Reopen' }))
     await waitFor(() => expect(posts[0]).toEqual({ url: '/api/auth/tickets/t2/messages', body: { message: 'Reopening this.' } }))
@@ -398,11 +399,14 @@ describe('the form', () => {
     expect(screen.getByText('Adds your browser, screen size, app version, recent pages and failed requests.')).toBeInTheDocument()
   })
 
-  it('the answer about a blank chart: plain words, and it names the box that helps us reproduce it', () => {
+  // 2026-12-26: this answer is also offered in the report panel and the Help menu's search, where there is no
+  // "Include diagnostic info" box to name. It asks for the two things that help in every one of those places.
+  it('the answer about a blank chart: plain words, and it asks for what helps us reproduce it', () => {
     const { container } = render(<p>{FAQS.find(f => f.id === 'chart-blank').a}</p>)
     const said = container.textContent.replace(/\s+/g, ' ')
     expect(said).toContain('close it and open it again). That fixes most chart problems. Still broken?')
-    expect(said).toMatch(/leave "Include diagnostic info" ticked so we can reproduce it\.$/)
+    expect(said).toMatch(/Still broken\? Report it with the ticker\. A picture of the screen helps us reproduce it\.$/)
+    expect(said).not.toMatch(/Include diagnostic info|Write to support/)
     expect(said).not.toMatch(/Ninety|oddities|fresh bundle|we attach/)
   })
 
