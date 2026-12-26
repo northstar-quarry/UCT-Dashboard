@@ -85,6 +85,14 @@ def test_the_public_routes_still_hand_a_coin_to_web(client):
     assert client.asked == []
 
 
+def test_the_public_routes_hand_a_coin_to_web_also_while_this_server_stands_in(client):
+    cb._listed["SOLUSD"] = {"name": "Solana", "base": "SOL", "quote": "USD"}
+    cb.stand_in(True)
+    for p in ("bars/BTCUSD", "bars/SOLUSD", "bars-history/SOLUSD"):
+        assert client.get("/api/%s?tf=60" % p, headers=EDGE).status_code == 501
+    assert cb.enabled() is False and cb.allowed({"plan": "pro"}) is False
+
+
 def test_a_visitor_cannot_start_the_live_feed(client, monkeypatch):
     from api.services import crypto_fmp_live
     monkeypatch.setattr(crypto_fmp_live, "watch", lambda *a: pytest.fail("the feed was started"))

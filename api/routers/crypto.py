@@ -216,9 +216,9 @@ def rows(access: dict = Depends(require_bars_access), tickers: str = Query(..., 
     that poll fails: this path is the one the edge can have answered by bars-api while web restarts."""
     if not crypto_bars.allowed(access):
         raise HTTPException(status_code=404, detail="Not found")
-    from api.routers import live_prices
+    from api.services.crypto_rows import pair_rows
     names = list(dict.fromkeys(t.strip().upper() for t in tickers.split(",") if t.strip()))[:250]
-    return _no_store(JSONResponse(content=live_prices._pair_rows([t for t in names if crypto_bars.is_pair(t)])))
+    return _no_store(JSONResponse(content=pair_rows([t for t in names if crypto_bars.is_pair(t)])))
 
 
 @router.get("/quote/{symbol}")

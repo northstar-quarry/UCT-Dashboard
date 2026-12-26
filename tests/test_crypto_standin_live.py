@@ -272,10 +272,11 @@ def test_a_day_whose_quote_is_the_last_24_hours_is_opened_at_webs_price(bars_api
 # ── web's own door for the rows ─────────────────────────────────────────────────────────
 
 def test_webs_rows_are_the_list_polls_rows(monkeypatch):
-    from api.routers import crypto, live_prices
+    from api.routers import crypto
+    from api.services import crypto_rows
     monkeypatch.setattr(crypto.crypto_bars, "allowed", lambda a: True)
     monkeypatch.setattr(crypto.crypto_bars, "is_pair", lambda s: s != "AAPL")
-    monkeypatch.setattr(live_prices, "_pair_rows", lambda p: {x: {"price": 1} for x in p})
+    monkeypatch.setattr(crypto_rows, "pair_rows", lambda p: {x: {"price": 1} for x in p})
     r = crypto.rows({"plan": "x"}, "BTCUSD, ethusd,AAPL,BTCUSD")
     assert json.loads(r.body) == {"BTCUSD": {"price": 1}, "ETHUSD": {"price": 1}}
     monkeypatch.setattr(crypto.crypto_bars, "allowed", lambda a: False)

@@ -221,15 +221,15 @@ def _priced_board(body: dict) -> dict:
 
 async def list_rows(symbols: List[str]) -> dict:
     """{pair: row} as `/api/live-prices` writes a coin's row, for the coins the feed has a price of."""
-    from api.routers.live_prices import _pair_row
     from api.services import crypto_fmp_live as live
+    from api.services.crypto_rows import pair_row
     pairs = [p for p in dict.fromkeys(_coin(s) for s in symbols[:MAX_ROWS]) if p]
     if not pairs:
         return {}
     live.watch_list(pairs)
     await _priced(pairs)
     import anyio
-    out = await anyio.to_thread.run_sync(lambda: {p: _pair_row(_quote_held(p)) for p in pairs})
+    out = await anyio.to_thread.run_sync(lambda: {p: pair_row(_quote_held(p)) for p in pairs})
     return {p: row for p, row in out.items() if row is not None}
 
 

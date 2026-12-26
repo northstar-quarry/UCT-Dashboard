@@ -41,7 +41,22 @@ describe('a coin candle that closed', () => {
     await vi.advanceTimersByTimeAsync(11_500)
     st.rows = [{ t: C, o: 100, h: 111, l: 94, c: 107.5, v: 70 }]
     st.dev = { t: C + 300, o: 107, h: 108, l: 107, c: 108, v: 1 }
-    await vi.advanceTimersByTimeAsync(5000)
+    for (let ms = 0; ms < 5000 && !shown(C + 300); ms += 50) await vi.advanceTimersByTimeAsync(50)
+    expect(shown(C)).toEqual([100, 111, 94, 107.5])                 // in the very answer that closed it
+    net.stop(key)
+  })
+
+  it('also when the answer that opened the next candle did not have it yet', async () => {
+    const { st, key, net, shown } = chart('5', (C + 290) * 1000)
+    st.rows = []
+    st.dev = { t: C, o: 100, h: 110, l: 95, c: 105, v: 50 }
+    net.start(key)
+    await vi.advanceTimersByTimeAsync(11_500)
+    st.dev = { t: C + 300, o: 107, h: 108, l: 107, c: 108, v: 1 }
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(shown(C)).toEqual([100, 110, 95, 105])
+    st.rows = [{ t: C, o: 100, h: 111, l: 94, c: 107.5, v: 70 }]
+    await vi.advanceTimersByTimeAsync(3000)
     expect(shown(C)).toEqual([100, 111, 94, 107.5])
     net.stop(key)
   })
