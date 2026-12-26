@@ -7,6 +7,7 @@ import { loadSandbox, runScript, ScriptLaneError } from './jsLane/jsSandbox.js'
 import { definitionFromScript } from '../builder/authoring/jsScriptAnswer.js'
 import { validateDefinition } from './defSchema'
 import { markersFor, percentText } from './markerPrimitive'
+import { chipValueText } from './readout'
 import TABLE from './jsLane/helperTable.json'
 import './jsLane/install.js'
 
@@ -86,6 +87,14 @@ describe('a marker\'s text from a percent output', () => {
     expect(declared.textFormat).toBe('pct')
     expect(labelled.textFormat).toBe('pct')
     expect(texts(labelled)).toEqual(['0.17%', '-0.54%', '0.00%', '0.00%', '12.50%'])
+  })
+  // (2026-12-22) the contract's sentence "A percent output holds 25 for 25%, never 0.25": the chart writes the number it is
+  // handed, on a marker and in the legend alike, so a fraction reads as a fraction of one percent
+  it('a percent output HOLDS the percent number: 25 is written 25.00%, and 0.25 is written 0.25%', () => {
+    const m = markerOf(`{ type: 'value', label: 'Gap', format: 'percent' }`, 'u_jstr000007')
+    const said = (v) => markersFor({ column: [1], times: [1], color: '#fff', marker: m, textColumn: [v] })[0].text
+    expect([said(25), said(0.25)]).toEqual(['25.00%', '0.25%'])
+    expect([25, 0.25].map((value) => chipValueText({ value, percent: true }))).toEqual(['25.00%', '0.25%'])
   })
   it('CONTROL: any other output is written compactly as before, fixed text first', () => {
     const plain = markerOf(`{ type: 'value', label: 'Volume' }`, 'u_jstr000004')

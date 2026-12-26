@@ -17,6 +17,9 @@ that sit near it in words. Six rows are pinned as NOT widened (the fixture's `he
   - rank ("which sector ETF is leading", "sorted from strongest to weakest", "the strongest first"): widened too,
     then put back after a second build comparison. Every build passed either way, the writer used the rank helper in
     none of them, and the builds that were shown the row graded a little lower.
+(2026-12-22, later) eventStats and divergence each gained an option (#6016: `base: 'before'`, `tf`) and are widened for
+the asks that option serves and no others: returns after an earnings report, and a divergence named on a daily, weekly or
+monthly timeframe. Their other held asks stay held (`tests/test_js_helper_new_options.py` runs the options).
 `jsLaneHelperGateAsks.test.js` holds the browser's RegExp to the same answers (the file ships in the app)."""
 import json
 import re
@@ -35,14 +38,16 @@ TRADE_ASKS = json.loads((Path(__file__).parent / "fixtures" / "js_trade_gate_ask
 
 
 def test_the_lists_are_big_enough_to_mean_something():
-    assert set(ROWS) == {"trade.stop", "seasonality", "swings"}
+    assert set(ROWS) == {"trade.stop", "seasonality", "swings", "eventStats", "divergence"}
     for row, asks in ROWS.items():
         assert len(asks["yes"]) >= 8 and len(asks["no"]) >= 8, row
         assert not set(asks["yes"]) & set(asks["no"]), row
         assert row in js._helper_doc()["gated"], row
     assert set(DOC["held"]) == {"linefill", "trade.results", "eventStats", "divergence", "volumeProfile", "rank"}
     for row, asks in DOC["held"].items():
-        assert asks and row in js._helper_doc()["gated"] and row not in ROWS, row
+        assert asks and row in js._helper_doc()["gated"], row
+        # a row widened for ONE kind of ask keeps its other held asks: no ask is on both lists
+        assert row not in ROWS or (row in ("eventStats", "divergence") and not set(asks) & set(ROWS[row]["yes"])), row
 
 
 @pytest.mark.parametrize("row,ask", YES)
@@ -85,6 +90,10 @@ def test_what_each_newly_named_ask_is_told():
     told = js.gated_tools_text(ROWS["seasonality"]["yes"][0])[0]
     assert "| `seasonality(" in told and "never hand-kept calendar sums" in told
     assert "| `swings(" in js.gated_tools_text(ROWS["swings"]["yes"][0])[0]
+    told = js.gated_tools_text(ROWS["eventStats"]["yes"][0])[0]
+    assert "| `eventStats(event, horizon = 5, { base = 'event' })" in told and "base: 'before' measures from the close before the event" in told
+    told = js.gated_tools_text(ROWS["divergence"]["yes"][1])[0]
+    assert "on = 'price', tf })" in told and "reads the swings off that timeframe's finished periods" in told
 
 
 def test_no_trigger_holds_a_lookbehind_and_every_one_compiles_and_is_lower_case():
