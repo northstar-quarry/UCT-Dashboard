@@ -65,14 +65,26 @@
    "minutes": 20,
    "mix": "all",
    "paired": {
+    "date|p90clean": {
+     "n": 8,
+     "sd": 183.154
+    },
     "date|phl": {
      "n": 8,
      "sd": 0.201
+    },
+    "date|phl_clean": {
+     "n": 8,
+     "sd": 0.2339
     },
     "date|pos": {
      "mean": 0.0819,
      "n": 8,
      "sd": 0.1452
+    },
+    "range|p90clean": {
+     "n": 8,
+     "sd": 59.369
     }
    },
    "pairs": 8,
@@ -235,14 +247,26 @@
    "minutes": 20,
    "mix": "all",
    "paired": {
+    "date|p90clean": {
+     "n": 8,
+     "sd": 273.562
+    },
     "date|phl": {
      "n": 8,
      "sd": 0.1679
+    },
+    "date|phl_clean": {
+     "n": 8,
+     "sd": 0.142
     },
     "date|pos": {
      "mean": 0.0033,
      "n": 8,
      "sd": 0.1414
+    },
+    "range|p90clean": {
+     "n": 8,
+     "sd": 299.855
     }
    },
    "pairs": 8,

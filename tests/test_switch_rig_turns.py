@@ -894,7 +894,7 @@ def test_the_guards_same_build_rate_is_read_in_pseudo_ab_and_the_budget(monkeypa
     noise = {"sd": {("date", "p90"): 20.0, ("range", "p90"): 20.0}, "mix": "all", "design": 5}
     assert [x.split(" p90")[0] for x in V.guard_run(tail, noise)] == ["date", "range"]
     src = (RIG / "verdict.py").read_text(encoding="utf-8")
-    assert "if gh > GUARD_MAX:" in src and "if either > ALPHA_TOTAL:" in src and "if missed or gp < 0.75:" in src and "if gr > GUARD_MAX:" in src
+    assert "if ga < 0.5:" in src and "if gh > GUARD_MAX:" in src and "if either > GUARD_EITHER_MAX:" in src and "GUARD_SEEDS = 600" in src and "GUARD_EITHER_MAX = 0.09" in src and "if missed or gp < 0.75:" in src and "if gr > GUARD_MAX:" in src
     assert "guard (a) (wrong bars, outside the budget) same-build MORE" in src and "; date paired (its own level " in src
     assert "T, src, own_ext, floored = tolerance_table(good, ext, other, noise, k, mix, design)" in src, "guard_run reads the grade's own tolerances"
 
@@ -947,7 +947,40 @@ def test_guard_a_reads_the_clean_stratum_on_its_own_spread_and_says_when_it_is_t
     assert V.wrong_bar_guard(fast, None, V.phl_reading(fast, None), T_GUARD, ("date", "range"))[1][0].startswith("date paired estimate reads")
     src = (RIG / "verdict.py").read_text(encoding="utf-8")
     assert 'b = "worse" if clean["E"] > tol0 else "better" if clean["E"] < -tol_b else "within noise"' in src, "less resolution never moves a gain"
-    assert "GUARD_ALPHA = 0.06" in src and "GUARD_TESTS = 3" in src and "GUARD_MIN_PAIRS = 4" in src
+    assert "GUARD_ALPHA = 0.04" in src and "GUARD_TESTS = 3" in src and "GUARD_MIN_PAIRS = 4" in src
+
+
+def test_guard_a_takes_the_clean_spread_from_the_aa_so_a_loss_cannot_widen_its_own_tolerance():
+    """(round 12, review H2) with an A/A on file the clean tolerance comes from ITS clean spreads (date|phl_clean, date|p90clean,
+    range|p90clean), never from the A/B being judged: a loss that varies across pairs no longer widens its own tolerance. The A/B's
+    own spread is the fallback only without one"""
+    import math as _m
+    T1 = {("date", "p90"): 1.0, ("range", "p90"): 1.0}
+    sp = _spreadp([False, False, False, True, True])   # (its own clean spread hides the move: no MORE, the test above)
+    assert V.wrong_bar_guard(sp, None, None, T1, ("date",))[1] == []
+    tight = {"paired": {("date", "p90clean"): {"sd": 5.0, "n": 8}}}
+    lines, un = V.wrong_bar_guard(sp, tight, None, T1, ("date",))
+    tol = V.t_q(1 - V.GUARD_ALPHA / V.GUARD_TESTS, 7) * 5.0 / _m.sqrt(K_GUARD)
+    assert [x.split(" p90")[0] for x in un] == ["date"] and any(f"the A/A's clean tolerance {tol:.0f} ms" in x for x in lines), lines
+    wide = {"paired": {("date", "p90clean"): {"sd": 500.0, "n": 8}}}
+    assert V.wrong_bar_guard(sp, wide, None, T1, ("date",))[1] == [], "a wide A/A clean spread: within"
+    # the paired estimate: its clean class on the A/A's date|phl_clean
+    mid = [_wrongp(i + 1, cand_wrong_ms=100.0, clean=(lambda c: (lambda j: c))(c)) for i, c in enumerate((90.0, 115.0, 130.0, 130.0, 130.0))]
+    within = {"reading": "within noise"}
+    nz = lambda s_: {"paired": {("date", "phl"): {"sd": 0.2, "n": 8}, ("date", "phl_clean"): {"sd": s_, "n": 8}}}  # noqa: E731
+    assert V.wrong_bar_guard(mid, nz(0.05), within, {("date", "p90"): 1000.0}, ("date",))[1][0].startswith("date paired estimate reads within noise")
+    assert V.wrong_bar_guard(mid, nz(0.6), within, {("date", "p90"): 1000.0}, ("date",))[1] == []
+    assert "(the A/A's clean spread)" in V.wrong_bar_guard(mid, nz(0.05), within, {("date", "p90"): 1000.0}, ("date",))[0][0]
+    # the A/A keeps them: the clean e_p's rms and each tail's clean per-pair p90 difference
+    ce = V.clean_aa_entries(sp)
+    assert set(ce) == {("date", "phl_clean"), ("date", "p90clean"), ("range", "p90clean")} and all(v["n"] == K_GUARD for v in ce.values())
+    ds0 = [V.matched_tail([p], "date", drop_wrong=True)[0] for p in sp]
+    assert ce[("date", "p90clean")]["sd"] == round(V.rms(ds0), 3)
+    e_c, e_f = [V.phl_pair(p, True) for p in mid], [V.phl_pair(p) for p in mid]
+    assert V.clean_aa_entries(mid)[("date", "phl_clean")]["sd"] == round(V.rms(e_c), 4) != round(V.rms(e_f), 4), "the CLEAN e_p's, not the full ones"
+    assert set(V.sim_noise(V.sim_pairs(__import__("random").Random(3), 8, 20, wrong_steps=0.3))["paired"]) >= {("date", "phl_clean"), ("date", "p90clean")}
+    src = (RIG / "verdict.py").read_text(encoding="utf-8")
+    assert 'paired.update({f"{t}|{k}": v for (t, k), v in clean_aa_entries(good).items() if t in ext})' in src, "run_aa writes them"
 
 
 def test_the_simulation_draws_the_real_wrong_bar_pattern_and_the_budget_reads_it():
@@ -1004,6 +1037,8 @@ def test_the_design_5_noise_is_on_file_for_both_devices():
         e = dev[key]
         assert e["design"] == 5 and e["mix"] == "all" and e["run"] == run and e["pairs"] == 8, key
         assert e["paired"]["date|phl"] == {"n": 8, "sd": phl} and e["paired"]["date|pos"]["n"] == 8, key
+        # (round 12, H2) guard (a)'s clean spreads, from the same runs
+        assert all(e["paired"][c]["n"] == 8 and e["paired"][c]["sd"] > 0 for c in ("date|phl_clean", "date|p90clean", "range|p90clean")), key
         assert V.load_noise(str(RIG / "noise.json"), key.split("/")[0], "all", 5)["run"] == run
 
 

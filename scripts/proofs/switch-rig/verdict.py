@@ -830,8 +830,33 @@ GUARD_MIN_STEPS = 8
 GUARD_MIN_PAIRS = 4
 #: (round 11) THE GUARD'S OWN SLICE: its (up to) three clean readings share GUARD_ALPHA one-sided, Bonferroni: each clean class is
 #: read at 1 - GUARD_ALPHA / 3 instead of the grade's 95% (three tests at 5% each made about 12% same-build MORE on their own)
-GUARD_ALPHA = 0.06
+GUARD_ALPHA = 0.04
 GUARD_TESTS = 3
+
+
+#: (round 12, review H2) THE CLEAN SPREAD COMES FROM THE A/A: the noise entries of the clean readings, (trigger, name) in `paired`
+CLEAN_AA = {"phl": ("date", "phl_clean"), "date": ("date", "p90clean"), "range": ("range", "p90clean")}
+
+
+def clean_aa_entries(pairs):
+    """(round 12, review H2) the A/A's clean spreads, the same build: the rms over the pairs of the clean e_p (date|phl_clean) and of
+    each tail's clean matched-step p90 difference (date|p90clean, range|p90clean: pairs with GUARD_MIN_STEPS clean matched steps).
+    {(trigger, name): {"sd", "n"}} with at least 2 pairs each"""
+    out = {}
+    es = [e for e in (phl_pair(p, True) for p in pairs if design_of_pair(p) >= 5) if e is not None]
+    if len(es) >= 2:
+        out[CLEAN_AA["phl"]] = {"sd": round(rms(es), 4), "n": len(es)}
+    for t in ("date", "range"):
+        ds = [x for x, m in (matched_tail([p], t, drop_wrong=True) for p in pairs) if m >= GUARD_MIN_STEPS and x is not None]
+        if len(ds) >= 2:
+            out[CLEAN_AA[t]] = {"sd": round(rms(ds), 3), "n": len(ds)}
+    return out
+
+
+def aa_clean(noise, which):
+    """(round 12) the A/A's clean spread `which` (phl / date / range): (sd, n) or (None, None)"""
+    e = ((noise or {}).get("paired") or {}).get(CLEAN_AA[which]) or {}
+    return (float(e["sd"]), int(e["n"])) if e.get("sd") is not None and e.get("n") and int(e["n"]) >= 2 else (None, None)
 
 
 def _tol_finite(*xs):
@@ -867,13 +892,20 @@ def wrong_bar_guard(pairs, noise, phl, T, ext, base_median=None):
                              f"{PHL_MIN_STRATUM} clean steps in each stratum, {GUARD_MIN_PAIRS} needed)")
         else:
             es = clean["perPair"]
-            own0 = t_q(q_g, len(es) - 1) * sd(es) / math.sqrt(len(es)) if len(es) >= 2 and sd(es) is not None else None
-            tol0 = _tol_finite(None if clean["tol"] is None else clean["tol"] * t_q(q_g, clean["df"]) / t_q(PHL_Q, clean["df"]), own0)
+            sc, nc = aa_clean(noise, "phl")
+            if sc is not None:
+                # (round 12, H2) THE A/A's CLEAN SPREAD is the clean reading's one authority (df n - 1 of the A/A, floor PHL_FLOOR):
+                # never the A/B's own, which a loss varying across pairs would widen; nor the full reading's
+                tol0, src0 = max(PHL_FLOOR, t_q(q_g, nc - 1) * sc / math.sqrt(len(es))), "the A/A's clean spread"
+                tol_b = max(PHL_FLOOR, t_q(PHL_Q, nc - 1) * sc / math.sqrt(len(es)))
+            else:   # (no clean A/A on file: round 11's rule, the larger of the full tolerance and the A/B's own clean spread)
+                own0, src0 = (t_q(q_g, len(es) - 1) * sd(es) / math.sqrt(len(es)) if len(es) >= 2 and sd(es) is not None else None), "its own spread"
+                tol0 = _tol_finite(None if clean["tol"] is None else clean["tol"] * t_q(q_g, clean["df"]) / t_q(PHL_Q, clean["df"]), own0)
+                tol_b = clean["tol"] if clean["tol"] is not None else tol0
             # (a gain is LOST without the wrong bars only if the clean estimate is not better at its own 95% tolerance: a wider
             # tolerance alone, less resolution, never moves "better" to "within noise")
-            tol_b = clean["tol"] if clean["tol"] is not None else tol0
             b = "worse" if clean["E"] > tol0 else "better" if clean["E"] < -tol_b else "within noise"
-            lines.append(f"- date paired, without the wrong-bar steps: {clean['E']:+.4f} against {'-' if math.isinf(tol0) else '%.4f' % tol0} (its own spread), {b} "
+            lines.append(f"- date paired, without the wrong-bar steps: {clean['E']:+.4f} against {'-' if math.isinf(tol0) else '%.4f' % tol0} ({src0}), {b} "
                          f"(with them: {a})" + (": MORE" if phl is not None and up(a, b) else f": the class with them stands ({a})" if a != b else ""))
             if phl is not None and up(a, b):
                 unresolved.append(f"date paired estimate reads {a} with the wrong-bar steps and {b} without them: the wrong bars carry the reading")
@@ -891,10 +923,14 @@ def wrong_bar_guard(pairs, noise, phl, T, ext, base_median=None):
             lines.append(f"- {t} p90 on matched steps: {d:+.0f} ms over {n} ({cls(d, tol)}); guard (a) not read (clean strata too thin: "
                          f"{len(ds0)} pair(s) with {GUARD_MIN_STEPS} clean matched steps, {GUARD_MIN_PAIRS} needed)")
             continue
-        own0 = t_q(q_g, len(ds0) - 1) * (sd(ds0) or 0.0) / math.sqrt(len(ds0))
-        tol0 = _tol_finite(None if math.isinf(tol) else tol * widen(len(pairs) - 1), own0)
+        sc, nc = aa_clean(noise, t)
+        if sc is not None:   # (round 12, H2) the A/A's clean spread alone (floor FLOOR p90): a loss varying across pairs cannot widen it
+            tol0, src0 = max(FLOOR["p90"], t_q(q_g, nc - 1) * sc / math.sqrt(len(ds0))), "the A/A's clean"
+        else:   # (no clean A/A on file: round 11's rule)
+            own0, src0 = t_q(q_g, len(ds0) - 1) * (sd(ds0) or 0.0) / math.sqrt(len(ds0)), "its own"
+            tol0 = _tol_finite(None if math.isinf(tol) else tol * widen(len(pairs) - 1), own0)
         lines.append(f"- {t} p90 on matched steps: {d:+.0f} ms over {n} ({cls(d, tol)}" + ("" if math.isinf(tol) else f", tolerance {tol:.0f} ms")
-                     + f"); without the wrong-bar steps {d0:+.0f} ms over {n0} ({cls(d0, tol0)}" + ("" if math.isinf(tol0) else f", its own tolerance {tol0:.0f} ms") + ")")
+                     + f"); without the wrong-bar steps {d0:+.0f} ms over {n0} ({cls(d0, tol0)}" + ("" if math.isinf(tol0) else f", {src0} tolerance {tol0:.0f} ms") + ")")
         if up(cls(d, tol), cls(d0, tol0)):
             unresolved.append(f"{t} p90 on matched steps reads {cls(d, tol)} with the wrong-bar steps and {cls(d0, tol0)} without them ({n - n0} removed): the wrong bars carry the reading")
     return lines, unresolved
@@ -1645,6 +1681,8 @@ def run_aa(pairs, device, minutes):
     ds = [d for d in (pos_pair(p) for p in good if design_of_pair(p) >= 5) if d is not None] if "date" in ext else []
     if len(ds) >= 2:   # (round 7, R6-3: THE POSITION RULE's A/A, d_p's MEAN (the same build's second-jump penalty is real) and its sd)
         paired["date|pos"] = {"mean": round(sum(ds) / len(ds), 4), "sd": round(sd(ds), 4), "n": len(ds)}
+    if design_of(good) == 5:   # (round 12, review H2) guard (a)'s clean spreads, the same build
+        paired.update({f"{t}|{k}": v for (t, k), v in clean_aa_entries(good).items() if t in ext})
     SD = settle_diffs(good)   # (design >= 3: THE SETTLE's noise, cand - base of settle-done p50 / p90 and the capped share)
     for m, v in SD.items():
         if len(v) >= 2:
@@ -2264,6 +2302,7 @@ def sim_noise(pairs):
     ds = [d for d in (pos_pair(p) for p in pairs) if d is not None]
     if len(ds) >= 2:
         paired[("date", "pos")] = {"mean": sum(ds) / len(ds), "sd": sd(ds), "n": len(ds)}
+    paired.update(clean_aa_entries(pairs))   # (round 12, H2) guard (a)'s clean spreads
     # (round 11) the date / range tails' sd_d, as run_aa keeps them (the per-pair cand - base p90 of the scored rows): the grade's
     # tail tolerance, which guard (a)'s tails read. Without it a simulated run had no tail tolerance and the tail guard never fired
     for t in ("date", "range"):
@@ -2278,8 +2317,11 @@ def sim_noise(pairs):
 
 
 #: (round 10, review G1) guard (a)'s budget self-check: the same-build runs it reads, and the most of them it may call MORE
-GUARD_SEEDS = 150
+GUARD_SEEDS = 600
 GUARD_MAX = 0.08
+#: (round 12, review H1) the tripwires and the guard together, at most, over GUARD_SEEDS (about 1.2 points SE at 600): under the
+#: 10% budget by a margin the rail can see, so it can fail
+GUARD_EITHER_MAX = 0.09
 
 
 def budget_self_check(seeds=300) -> int:
@@ -2351,14 +2393,20 @@ def budget_self_check(seeds=300) -> int:
                   and (phl_reading(good_, None) or {}).get("reading") != "worse")
         missed += hidden and not fired
     gp /= 40
+    # (round 12, H2) the same hidden loss read with an A/A of the same pattern (the clean spreads from it, not from the A/B), k 8:
+    # it must still be caught more often than not
+    ga = sum(bool(guard_run(sim_pairs(random.Random(71000 + i), 8, 20, wrong_steps=0.35, cand_wrong=0.5, cand_clean=1.5),
+                            sim_noise(sim_pairs(random.Random(900 + i), 8, 20, wrong_steps=0.35)))) for i in range(40)) / 40
     gr = sum(bool(guard_run(sim_pairs(random.Random(72000 + i), 10, 20, wrong_steps=0.35, cand_wrong=1.6), None)) for i in range(40)) / 40
-    rates["guard (a), outside the budget"] = (gh, {"tripwires or guard": either, "hidden loss caught": gp, "slow wrong bars (no MORE)": gr})
+    rates["guard (a), outside the budget"] = (gh, {"tripwires or guard": either, "hidden loss caught": gp, "hidden loss caught (an A/A's clean spread)": ga, "slow wrong bars (no MORE)": gr})
     if gh > GUARD_MAX:
         fails.append(f"guard (a): same-build MORE {gh:.1%} over {GUARD_MAX:.0%}")
-    if either > ALPHA_TOTAL:
-        fails.append(f"guard (a) with the tripwires: same-build MORE {either:.1%} over the budget {ALPHA_TOTAL:.0%}")
+    if either > GUARD_EITHER_MAX:
+        fails.append(f"guard (a) with the tripwires: same-build MORE {either:.1%} over {GUARD_EITHER_MAX:.0%} (the budget {ALPHA_TOTAL:.0%}, its margin)")
     if missed or gp < 0.75:
         fails.append(f"guard (a): {missed} of 40 runs hid a clear loss behind fast wrong-bar steps and were not MORE (fired in {gp:.0%}, 75% needed)")
+    if ga < 0.5:
+        fails.append(f"guard (a): with an A/A's clean spreads the hidden loss was MORE in only {ga:.0%} of 40 runs (50% needed)")
     if gr > GUARD_MAX:
         fails.append(f"guard (a): slow wrong-bar steps (the clean reading BETTER) read MORE in {gr:.0%} of 40 runs: the class with them must stand")
     for f in fails:
@@ -2742,7 +2790,7 @@ def extra_self_check() -> int:
     aa5 = mk(0.0, k=10, u=U1, edit=turns5(aa_settle=True))
     _c, _l, aa5o = run_aa(aa5, "slow", 12)
     n_all5 = noise_of(aa5)
-    if aa5o["noise"].get("design") != 5 or "date|phl" not in aa5o["noise"]["sd"] or set((aa5o["noise"].get("paired") or {})) != {"date|phl", "date|pos"} \
+    if aa5o["noise"].get("design") != 5 or "date|phl" not in aa5o["noise"]["sd"] or not {"date|phl", "date|pos"} <= set((aa5o["noise"].get("paired") or {})) \
             or aa5o["noise"]["paired"]["date|phl"].get("n") != 10 or "mean" not in aa5o["noise"]["paired"]["date|pos"]:
         fails.append(f"an A/A of design 5 did not keep date|phl with its n_e and date|pos with its mean: {aa5o['noise'].get('design')} {aa5o['noise'].get('paired')}")
     n_all5_phl_only = {**n_all5, "paired": {k: v for k, v in n_all5["paired"].items() if k != ("date", "pos")}}
