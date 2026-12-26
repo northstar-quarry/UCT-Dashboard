@@ -2856,7 +2856,8 @@ def test_the_propose_route_is_MOUNTED_and_PAID_GATED_like_every_other(app, conci
     # 2026-12-12 (a member's indicator as a scan condition): 41 -> 46 with `GET`/`POST /scans`,
     # `DELETE /scans/{scan_id}`, `POST /scans/run` and `GET /scans/run/{job_id}`.
     # 2026-12-20 (owner's ruling): 46 -> 47 with `POST /open-paste` (a bare pasted script with AI features off, no call).
-    assert len(routes) == 47
+    # 2026-12-25 (speed census): 47 -> 48 with `POST /converse/stream` (`/converse` said as it goes, same gates).
+    assert len(routes) == 48
     propose = [r for r in routes if r.path.endswith("/propose")]
     assert len(propose) == 1 and propose[0].methods == {"POST"}
     assert router_mod.require_paid in [d.call for d in propose[0].dependant.dependencies]
