@@ -13175,16 +13175,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     for (const name of barred) own.delete(name)
     return own
   }
-  /** `expr` with every stepped name in it replaced by what it holds at this line. */
+  /** `expr` with every stepped name in it replaced by what it holds at this line. ⛔ One whose line could not be kept (`n := nz(src[1]) > 0 ? 3 : 4`)
+   *  is `lost`: left as a name it was read again further down, as whatever a later line gave it (an average of 7 bars for one of 3). */
   const asOfThisLine = (expr, scope) => {
-    if (!steppedDefs.size) return expr
+    if (!steppedNames || !steppedNames.size) return expr
     const sub = (x, d) => {
       if (!x || typeof x !== 'object' || d > 64) return x
       if (Array.isArray(x)) return x.map((y) => sub(y, d + 1))
       if (x.type === 'name' && typeof x.name === 'string') {
         const s = scope.lookup(x.name)
         const def = s === null ? undefined : steppedDefs.get(s)
-        return def ? def.expr : x
+        return def ? def.expr : s !== null && steppedNames.has(x.name) && slots[s].owner === owner ? { ...x, lost: true } : x
       }
       return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, k === 'tok' ? v : sub(v, d + 1)]))
     }
@@ -13236,8 +13237,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     let series = null
     let chosen = false
     let room = 4000   // (a choice read through choices grows with each: past this it is one the frame cannot fix)
+    // ⛔ ENGINE 159 — and so does a local read through locals: `b = a + a`, `c = b + b`, … doubles at every line, and twenty-six such lines never came
+    // back. Past this many places it is a name the frame cannot fix.
+    let left = 20000
     const sub = (x, sc, d) => {
       if (!x || typeof x !== 'object' || d > 64) return x
+      left -= 1
       if (Array.isArray(x)) return x.map((y) => sub(y, sc, d + 1))
       if (x.type === 'name' && typeof x.name === 'string') {
         const s = sc.lookup(x.name)
@@ -13251,7 +13256,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             return x
           }
           const def = atObjectDoor ? undefined : frameLocalDefs.get(s) || steppedDefs.get(s)
-          if (def !== undefined && !(def.chosen && room <= 0)) {
+          if (def !== undefined && !x.lost && left > 0 && !(def.chosen && room <= 0)) {
             if (def.chosen) { chosen = true; room -= 200 }
             return sub(def.expr, def.scope, d + 1)
           }
@@ -13288,7 +13293,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // (the check a script is accepted by holds no bars and names no timeframe: it reads the period this build is for, as
   // `timeframe.multiplier` does. ⛔ A build over bars of an unnamed timeframe settles nothing.)
   const settledConsts = opts.tf || (opts.bars && opts.bars.length) ? bindConsts : { ...(opts.symbolAtBind === true ? { 'syminfo.type': 'stock' } : {}), ...bindConstsFor({ tf: lanePeriod, inputs,
-    symbol: opts.symbol || (opts.symbolAtBind === true ? SHARE_BEFORE_A_CHART : undefined), bars: opts.bars }) }
+    symbol: opts.symbol || (opts.symbolAtBind === true ? SHARE_BEFORE_A_CHART : undefined) }) }
   const BARE_TIMEFRAME = Object.freeze({ isdaily: 'isdaily', isweekly: 'isweekly', ismonthly: 'ismonthly', isintraday: 'isintraday', isdwm: 'isdwm', interval: 'multiplier' })
   const chartConsts = () => (atObjectDoor ? {} : inRequestValue ? requestedConsts() : settledConsts)
   /** ⭐⭐ ENGINE 159 — …and inside a request, what the bars it asks for settle: the timeframe asked for, and the symbol asked for (`requestedFacts`).
@@ -24902,13 +24907,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     if (!beforeBars) beforeBars = { leaf: null, read: null }
     if (!beforeBars.read) {
-      // ⛔ ENGINE 159 — a setting is what the member chose, on these lines as on the script's own (`applyMemberDefault`): the author's default was read
+      // ⛔ ENGINE 159 — a setting is what the member chose, on these lines as on the script's own: read by its name, as every reader of an input reads it
       const parse = (toks, name) => {
         const e = parseWholeExpression(toks)
-        if (name && e && e.type === 'call' && (e.name === 'input' || String(e.name).startsWith('input.'))) {
-          e.boundName = name
-          applyMemberDefault(e, name, null)
-        }
+        if (name && e && e.type === 'call' && (e.name === 'input' || String(e.name).startsWith('input.'))) e.boundName = name
         return e
       }
       beforeBars.read = linesBeforeBars({ stmts, parse, split: splitStatementCommas, leaf: (n) => beforeBars.leaf(n), sixth: pineVersion >= 6 })

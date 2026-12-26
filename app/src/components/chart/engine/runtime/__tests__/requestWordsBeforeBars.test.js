@@ -50,15 +50,16 @@ describe('the chart\'s own symbol put together by hand', () => {
 
 describe('⛔ a setting is what the member chose, not what the author wrote', () => {
   const at = (body, inputs) => run(`${body}\n${BY_BAR}`, { inputs })
-  const TEXT = 'opt = input.string("Week", options = ["Week", "Month"])\nvar string t = "W"\nif opt == "Month"\n    t := "M"\nplot(request.security(syminfo.tickerid, t, high))'
-  const NUMBER = 'n = input.int(1)\nstring t = "W"\nif n > 2\n    t := "M"\nplot(request.security(syminfo.tickerid, t, high))'
-  const YES = 'big = input.bool(false)\nstring t = "W"\nif big\n    t := "M"\nplot(request.security(syminfo.tickerid, t, high))'
-  it.each([['a text', TEXT, { opt: 'Month' }], ['a number', NUMBER, { n: 5 }], ['a yes or no', YES, { big: true }]])('%s', (_, body, chosen) => {
-    const [week, month] = ['W', 'M'].map((tf) => at(`plot(${ASK(tf, 'high')})`).plots[0])
-    expect(week).not.toEqual(month)
+  const ASKED = 'plot(request.security(syminfo.tickerid, str.tostring(k) + "M", high))'
+  const TEXT = `opt = input.string("One", options = ["One", "Three"])\nint k = 1\nif opt == "Three"\n    k := 3\n${ASKED}`
+  const NUMBER = `n = input.int(1)\nint k = 1\nif n > 2\n    k := 3\n${ASKED}`
+  const YES = `big = input.bool(false)\nint k = 1\nif big\n    k := 3\n${ASKED}`
+  it.each([['a text', TEXT, { opt: 'Three' }], ['a number', NUMBER, { n: 5 }], ['a yes or no', YES, { big: true }]])('%s', (_, body, chosen) => {
+    const [one, three] = ['1M', '3M'].map((tf) => at(`plot(${ASK(tf, 'high')})`).plots[0])
+    expect(one).not.toEqual(three)
     const as = (inputs) => { const r = at(body, inputs); expect(r.ok, r.reason).toBe(true); expect(r.errors).toEqual({}); return r.plots[0] }
-    expect(as(undefined)).toEqual(week)
-    expect(as(chosen)).toEqual(month)
+    expect(as(undefined)).toEqual(one)
+    expect(as(chosen)).toEqual(three)
   })
 })
 

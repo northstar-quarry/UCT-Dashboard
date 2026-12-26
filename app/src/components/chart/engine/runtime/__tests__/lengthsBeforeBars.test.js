@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { closeDoor, openDoor, paste } from './memberDoorRun.js'
+import { closeDoor, openDoor, paste, walk } from './memberDoorRun.js'
 
 vi.setConfig({ testTimeout: 120000 })
 beforeEach(openDoor)
@@ -148,4 +148,24 @@ describe('a text the script settles, for a session and its zone', () => {
   it('a zone that changes from bar to bar is each bar\'s own', () => equal(
     `o(string S) =>\n    string TZ = close > open ? "America/New_York" : "UTC"\n    na(time(timeframe.period, S, TZ)) ? 0 : close\nplot(o("0930-1000"))`,
     'plot(na(close > open ? time(timeframe.period, "0930-1000", "America/New_York") : time(timeframe.period, "0930-1000", "UTC")) ? 0 : close)'))
+})
+
+describe('⛔ a local read through the locals above it', () => {
+  // each line names the one before it twice, so written out in full it doubles at every one
+  it('is a value worked out on the bar past a size, not a sum written out for ever', () => {
+    const lines = Array.from({ length: 25 }, (_, k) => `    x${k + 1} = x${k} + x${k} - x${k}\n`).join('')
+    const r = paste(`//@version=5\nindicator("a")\nf(src, len) =>\n    x0 = len\n${lines}    s = 0.0\n    for i = 0 to x25\n        s += src[i]\n    s\nplot(f(close, 5))\n`, { bars: walk(7, 60) })
+    expect(r.ok, r.reason).toBe(true)
+    expect(Array.from(r.plots[0]).slice(5)).toEqual(Array.from(paste('//@version=5\nindicator("a")\ns = 0.0\nfor i = 0 to 5\n    s += close[i]\nplot(s)\n', { bars: walk(7, 60) }).plots[0]).slice(5))
+  })
+  it.each([
+    ['an average', 'ta.sma(src, m)', 'ta.sma(close, 3)'],
+    ['a bar back', 'src[m]', 'close[3]'],
+  ])('is what its line gave it, not what a later line gives the name it read: %s', (_, body, plain) => {
+    // (`n` turns on a bar where `m` reads it, so nothing before the first bar says what it is there)
+    const r = paste(`//@version=5\nindicator("a")\nf(src, len) =>\n    n = len\n    n := nz(src[1]) > 0 ? 3 : 4\n    m = n * 1\n    n := len + 5\n    ${body}\nplot(f(close, 2))\n`, { bars: walk(7, 60) })
+    const want = paste(`//@version=5\nindicator("a")\nplot(${plain})\n`, { bars: walk(7, 60) })
+    expect(r.ok, r.reason).toBe(true)
+    Array.from(r.plots[0]).slice(5).forEach((v, k) => expect(v).toBeCloseTo(want.plots[0][k + 5], 9))
+  })
 })

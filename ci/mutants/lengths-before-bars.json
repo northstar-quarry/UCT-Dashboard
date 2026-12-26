@@ -6,8 +6,8 @@
       "id": "LB1",
       "mutant": "a length the symbol decides has no share to be checked with",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "(opts.symbolAtBind === true ? SHARE_BEFORE_A_CHART : undefined), bars",
-      "to": "(undefined), bars",
+      "from": "(opts.symbolAtBind === true ? SHARE_BEFORE_A_CHART : undefined) }) }",
+      "to": "(undefined) }) }",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/lengthsBeforeBars.test.js",
       "expectRed": "every plot"
     },
@@ -181,6 +181,24 @@
       "to": "_UNIT_FLAG.get(unit.group(1), \"isdaily\")",
       "rail": "python -m pytest tests/test_ast_bind_parity.py -q -p no:cacheprovider",
       "expectRed": "whole_PINNED_tree"
+    },
+    {
+      "id": "LB22",
+      "mutant": "a local read through its lines is written out for ever",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "!x.lost && left > 0 && ",
+      "to": "!x.lost && ",
+      "rail": "cd app && NODE_OPTIONS=--max-old-space-size=1500 npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/lengthsBeforeBars.test.js -t \"for ever\"",
+      "expectRed": "for ever"
+    },
+    {
+      "id": "LB23",
+      "mutant": "a name whose line could not be kept is read again further down",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "!x.lost && left > 0",
+      "to": "left > 0",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/lengthsBeforeBars.test.js",
+      "expectRed": "an average"
     }
   ]
 }

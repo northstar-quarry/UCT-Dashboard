@@ -97,7 +97,7 @@
       "mutant": "a period picked from a long menu is lost on the way",
       "file": "app/src/components/chart/engine/ast/pine.js",
       "from": "const CLOCK_TF_REACH = Object.freeze({ hops: TF_READ_HOPS })",
-      "to": "const CLOCK_TF_REACH = Object.freeze({ hops: 4 })",
+      "to": "const CLOCK_TF_REACH = undefined",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestWordsBeforeBars.test.js",
       "expectRed": "a period"
     },
@@ -123,17 +123,8 @@
       "id": "RW16",
       "mutant": "a setting is read as the author wrote it, not as the member chose",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "          applyMemberDefault(e, name, null)\n",
-      "to": "",
-      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestWordsBeforeBars.test.js",
-      "expectRed": "a text"
-    },
-    {
-      "id": "RW17",
-      "mutant": "a number the member chose is not known by its name",
-      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "          e.boundName = name\n          applyMemberDefault(e, name, null)",
-      "to": "          applyMemberDefault(e, name, null)",
+      "from": "String(e.name).startsWith('input.'))) e.boundName = name",
+      "to": "String(e.name).startsWith('input.'))) e.boundName = ''",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestWordsBeforeBars.test.js",
       "expectRed": "a number"
     }
