@@ -12,3 +12,11 @@ export function scanErrorText(error) {
   if (s === 429) return 'Too many scans at once. Wait a few seconds, then Retry.'
   return "The screener couldn't run this scan right now."
 }
+
+/** Whether "Report this" belongs beside the sentence (components/ReportThis.jsx). A scan that failed, or one the
+ *  page built that the server could not apply, is the app's fault. Signed out, no paid plan and too many at once
+ *  are not: the sentence already says what to do. */
+export function scanErrorReportable(error) {
+  const s = error?.status
+  return !(s === 401 || s === 402 || s === 403 || s === 429)
+}

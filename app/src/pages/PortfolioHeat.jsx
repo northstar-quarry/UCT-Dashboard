@@ -13,6 +13,7 @@ import styles from './PortfolioHeat.module.css'
 // utils/jsonFetcher.js's own header comment (the Traders.jsx idiom).
 import fetcher from '../utils/jsonFetcher'
 import { DEFAULT_SIZE_SENTENCE } from '../lib/accountSize'
+import ReportThis from '../components/ReportThis'
 
 // A null percentage renders "—", never a bare "%" (and never throws on .toFixed).
 // The shared formatter owns the rounding and the missing-value glyph.
@@ -103,7 +104,8 @@ export default function PortfolioHeat() {
               error. A real Retry instead (quality pass 2026-10-05). */}
           {refused
             ? 'Portfolio risk is part of a paid plan.'
-            : <>Portfolio risk could not be read right now.{' '}<button type="button" onClick={() => mutate()}>Retry</button></>}
+            : <>Portfolio risk could not be read right now.{' '}<button type="button" onClick={() => mutate()}>Retry</button>
+                <ReportThis said="Portfolio risk could not be read right now." /></>}
         </p>
       </div>
     )
@@ -125,11 +127,12 @@ export default function PortfolioHeat() {
     // terminal panel) the same PanelState as a failed request (completeness audit 2026-10-07).
     const why = data.reason ? `Portfolio risk could not be computed: ${data.reason}.` : 'Portfolio risk could not be computed right now.'
     const retry = <button type="button" onClick={() => mutate()}>Retry</button>
-    if (inPanel) return <div className={pageCls}><PanelState kind="error" role="status" title={why} action={retry} /></div>
+    // "Report this" only when no reason came with it: a reason ("no account size on file") is the member's to fix
+    if (inPanel) return <div className={pageCls}><PanelState kind="error" role="status" title={why} action={retry} report={!data.reason} /></div>
     return (
       <div className={pageCls}>
         {heading}
-        <p className={styles.loading} role="status">{why}{' '}{retry}</p>
+        <p className={styles.loading} role="status">{why}{' '}{retry}{!data.reason && <ReportThis said={why} />}</p>
       </div>
     )
   }

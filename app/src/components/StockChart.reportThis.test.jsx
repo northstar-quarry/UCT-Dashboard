@@ -91,7 +91,7 @@ describe('StockChart: a chart that did not load', () => {
 
   it('a study chart never names its item in the report either', async () => {
     const release = markFeedbackMenuMounted()
-    render(<StockChart sym="item-secret" tf="D" studyMode />)
+    render(<StockChart sym="study-item-1" tf="D" studyMode />)
     const said = await screen.findByText('Failed to load the chart', {}, { timeout: 15000 })
     const opened = new Promise((resolve) => {
       window.addEventListener(OPEN_REPORT_EVENT, (e) => resolve(e.detail), { once: true })
@@ -100,6 +100,6 @@ describe('StockChart: a chart that did not load', () => {
     const detail = await opened
     release()
     expect(detail.prefill).toBe('I got this message: "Failed to load the chart" ')
-    expect(detail.prefill).not.toContain('item-secret')
+    expect(detail.prefill).not.toContain('study-item-1')
   }, 30000)
 })

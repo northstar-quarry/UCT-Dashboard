@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import AppToast from './AppToast'
-import { dismissAppToast, showAppToast } from '../lib/appToast'
+import { dismissAppToast, showAppToast, FAILED_TOAST } from '../lib/appToast'
 import { OPEN_REPORT_EVENT, markFeedbackMenuMounted } from './feedbackDoor'
 import { saveFileOrSay, NATIVE_MAX_BYTES, TOO_BIG, COULD_NOT_SAVE } from '../lib/saveFile'
 
@@ -38,7 +38,7 @@ describe('AppToast: Report this', () => {
   it('a toast that says something failed offers the link, with its sentence as the report\'s first words', async () => {
     const release = markFeedbackMenuMounted()
     render(<AppToast />)
-    act(() => { showAppToast("The export didn't download. Try again.") })
+    act(() => { showAppToast("The export didn't download. Try again.", 'error', FAILED_TOAST) })
     const opened = new Promise((resolve) => {
       window.addEventListener(OPEN_REPORT_EVENT, (e) => resolve(e.detail), { once: true })
     })
@@ -51,10 +51,14 @@ describe('AppToast: Report this', () => {
     expect(screen.getAllByRole('button')).toHaveLength(1)
   })
 
-  it('a toast that only says something happened has no link', () => {
+  it('the caller decides it, never the tone: good news and a refusal sent with the default tone have no link', () => {
     render(<AppToast />)
-    act(() => { showAppToast("Your widget shows Today's list.", 'info') })
+    act(() => { showAppToast("Your widget shows Today's list.") })
     expect(screen.getByRole('status')).toHaveTextContent("Your widget shows Today's list.")
+    expect(screen.queryByRole('link')).toBeNull()
+    act(() => { showAppToast('That file is too large to save from the app.', 'error') })
+    expect(screen.queryByRole('link')).toBeNull()
+    act(() => { showAppToast('Saved.', 'info') })
     expect(screen.queryByRole('link')).toBeNull()
   })
 })
@@ -69,6 +73,8 @@ describe('saveFileOrSay', () => {
     await act(async () => { out = await saveFileOrSay(big, 'big.csv') })
     expect(out).toBe('refused')
     expect(screen.getByRole('status')).toHaveTextContent(TOO_BIG)
+    // the app's own limit, said in the sentence: nothing to report
+    expect(screen.queryByRole('link')).toBeNull()
     expect(alertSpy).not.toHaveBeenCalled()
   })
 
@@ -81,6 +87,8 @@ describe('saveFileOrSay', () => {
     await act(async () => { await saveFileOrSay(unreadable, 'x.txt') })
     expect(screen.getByRole('status')).toHaveTextContent(COULD_NOT_SAVE)
     expect(screen.getByRole('status')).not.toHaveTextContent('0xdead')
+    // a save that failed can be reported from the toast
+    expect(screen.getByRole('link', { name: 'Report this' })).toBeTruthy()
     expect(alertSpy).not.toHaveBeenCalled()
   })
 })

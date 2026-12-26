@@ -8,6 +8,9 @@
   display: flex;
   align-items: center;
   gap: 12px;
+  /* `left: 50%` leaves a shrink-to-fit box only half the screen to size in, so on a phone the sentence was
+     squeezed to a word a line once "Report this" sat beside it. Its own width, up to the cap below. */
+  width: max-content;
   max-width: min(560px, calc(100vw - 24px));
   padding: 10px 8px 10px 14px;
   background: var(--bg-elevated, var(--bg));

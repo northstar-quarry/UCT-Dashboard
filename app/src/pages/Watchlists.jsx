@@ -294,7 +294,7 @@ import { chordById, matchesChord } from './command/chords.js'
 // skipped and the consumer throws on an error object. See utils/jsonFetcher.js.
 import fetcher from '../utils/jsonFetcher'
 import ErrorState from '../components/ErrorState'
-import { showAppToast } from '../lib/appToast'
+import { showAppToast, FAILED_TOAST } from '../lib/appToast'
 import { readSuccessBody } from '../lib/responseBody'
 import { nextSort } from '../lib/presentation/dataGrid'
 import { saveFileOrSay } from '../lib/saveFile'
@@ -3742,7 +3742,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const onRowSwipeRemove = useCallback((sym, wlId) => {
     const r = rowStateRef.current
     if (!wlId) return
-    const failed = () => showAppToast(`Couldn't remove ${sym}. Check your connection and try again.`)
+    const failed = () => showAppToast(`Couldn't remove ${sym}. Check your connection and try again.`, 'error', FAILED_TOAST)
     Promise.resolve(r.handleRemoveSym(wlId, sym))
       .then((ok) => { if (ok) r.setSwipeUndo({ sym, listId: wlId, at: Date.now() }); else failed() })
       .catch(failed)
@@ -5292,7 +5292,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                 const id = ctxMenu.id
                 setCtxMenu(null)
                 downloadExport(`/api/exports/watchlists/${encodeURIComponent(id)}`, { format: 'xlsx' })
-                  .catch(() => showAppToast("The export didn't download. Try again."))
+                  .catch(() => showAppToast("The export didn't download. Try again.", 'error', FAILED_TOAST))
               }}>Export Excel</button>
             )}
             {ctxMenu.isOwner && ctxMenu.id !== 'flagged' && !isLinkedList(myLists?.find(w => w.id === ctxMenu.id)) && (

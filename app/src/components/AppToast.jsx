@@ -19,8 +19,9 @@ export default function AppToast() {
     <div className={`${styles.toast} ${toast.tone === 'error' ? styles.error : ''}`} role="status" aria-live="polite"
       data-testid="app-toast">
       <span className={styles.msg}>{toast.message}</span>
-      {/* something did not work: a quiet way to tell the team, with the sentence in the box (ReportThis.jsx) */}
-      {toast.tone === 'error' && <ReportThis said={toast.message} className={styles.report} />}
+      {/* the caller said this sentence is a failure (lib/appToast.js FAILED_TOAST): a quiet way to tell the team,
+          with the sentence in the box (ReportThis.jsx). The tone does not decide it. */}
+      {toast.report && <ReportThis said={toast.message} className={styles.report} />}
       <button type="button" className={styles.dismiss} onClick={() => dismissAppToast(toast.id)} aria-label="Dismiss">
         ×
       </button>

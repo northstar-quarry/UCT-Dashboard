@@ -43,6 +43,11 @@ test('error has one button, and a quiet link to report it', () => {
   // "Report this": a link, never a second button (components/ReportThis.jsx)
   expect(screen.getByRole('link', { name: 'Report this' })).toHaveAttribute('href', '/support?view=new')
 })
+test('error: no report link where the sentence is not a failure (sign in, a paid plan)', () => {
+  render(<ErrorState message="Running scans requires a paid plan." onRetry={vi.fn()} report={false} />)
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Report this' })).toBeNull()
+})
 test('skeleton is announced as loading', () => {
   render(<ListSkeleton />)
   expect(screen.getByRole('status')).toHaveTextContent('Loading results')
