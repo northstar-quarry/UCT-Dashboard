@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'r
 import { resolveThemePrefs, useDeviceIsLight, SYSTEM_THEME } from '../lib/theme/systemTheme'
 import { mergeSettingsOverride } from '../components/chart/instanceShape'
 import { noteWorkspaceDocResponse, noteWorkspaceDocVersion } from '../lib/workspaceDoc'
-import { emitWorkspaceConflict, emitWorkspaceAdopt, setBoardCommittedHandler } from '../lib/workspaceConflict'
+import { emitWorkspaceConflict, emitWorkspaceAdopt, setBoardCommittedHandler, emitPreferenceSaveFailed } from '../lib/workspaceConflict'
 import { boardReplacedElsewhere } from '../lib/boardRebase'
 import { onPrefsUserChange, prefsUser, beginPrefsOp } from '../lib/prefsSession'
 import { takeBootPreferences } from '../lib/bootFetch'
@@ -466,8 +466,30 @@ function noteRevision(res, adopt) {
 // that SAME value again is answered without a request until its retry time, which doubles with
 // each consecutive failure (RETRY_BASE_MS, 2x, 4x ... capped at RETRY_CAP_MS). A DIFFERENT value
 // for the key is a new edit that supersedes the failed one and is sent at once; a confirmed write
-// clears the record. There is no timer and no automatic resend: a retry is still a caller asking
-// again, this only bounds how often an identical ask reaches the network.
+// clears the record.
+//
+// ⭐ (review-6508 follow-up) A FAILED SAVE IS RESENT BY ITSELF, ON THE SAME CLOCK. Before this, a save
+// that failed (a 5xx during a deploy, a dropped connection) reached the server only with the member's
+// NEXT different edit of the key, so the last edit before closing the tab was lost. Now:
+//   * one timer (`_resendTimer`) resends the failed value when its retry time comes (2 s, 4 s … capped
+//     at 30 s), for RESEND_WINDOW_MS (5 min) from its first failure. It exists only while a resendable
+//     failure does: nothing failed ⇒ no timer, no request.
+//   * a return to the page (`visibilitychange` to visible) or the network coming back (`online`) brings
+//     the resend forward (RESUME_RESEND_DELAY_MS, so a phone has its network back), once more even after
+//     the window is over.
+//   * `pagehide` sends it one last time with a keepalive POST (cookies, no CSRF token here: the same
+//     request as a normal save), within the browser's 64 KiB keepalive budget.
+//   * ⛔ a resend is a normal save of the key: queued behind the key's other writes, sent by `postPref`
+//     with the key's base revision, so a 409 takes the conflict path (re-apply, adopt, or refuse-and-tell)
+//     and a board another window changed is never overwritten. It sends only the NEWEST value asked for
+//     the key (`_lastQueued`); a newer edit supersedes it. A held key (`_adopting`) or a refused one
+//     (`_conflicted`) is never resent.
+//   * ⛔ only a network error, a 5xx or a 429 is resent (a 429 waits out its `retry_after`). Any other
+//     4xx is a refusal a retry cannot change: never resent.
+//   * once it will not be resent (window over, or refused), the member is told
+//     (`emitPreferenceSaveFailed`), and the value still counts as not yet saved (`preferenceWritesOpen`).
+// The H14 loop stays closed: a resend that fails touches no cache (it is not `setPref`), and its next
+// try is at least RETRY_BASE_MS away, doubling.
 //
 // A 409 conflict is NOT recorded here: `_conflicted` already refuses every later write of the key
 // without a request, per the revision design above.
@@ -478,9 +500,16 @@ function noteRevision(res, adopt) {
 // first cut of this guard and broke LayoutLibrary's Try again). So every pointer, touch or click
 // anywhere in the document advances `_inputSeq`, and an identical re-send is held only while
 // no input has happened since that value's failure.
-const RETRY_BASE_MS = 1000
-const RETRY_CAP_MS = 60000
-const _failedWrites = new Map()    // key -> { serialized, failures, retryAt, inputSeq }
+let RETRY_BASE_MS = 2000
+let RETRY_CAP_MS = 30000
+let RESEND_WINDOW_MS = 5 * 60 * 1000
+let RESUME_RESEND_DELAY_MS = 400
+const KEEPALIVE_BUDGET_BYTES = 60000   // the browser refuses keepalive bodies past 64 KiB in flight
+// key -> { serialized, baseSer, failures, retryAt, inputSeq, op, firstFailedAt, retryable, givenUp, told, extraTry }
+const _failedWrites = new Map()
+const _lastQueued = new Map()      // key -> the newest serialized value a write was asked for (what a resend may send)
+const _resendInFlight = new Set()  // keys whose resend is queued or out
+let _resendTimer = null
 let _inputSeq = 0
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   const bump = () => { _inputSeq += 1 }
@@ -488,6 +517,12 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
   // through the shortcut registry — keyListenerCensus.test.js)
   for (const ev of ['pointerdown', 'touchstart', 'click']) {
     window.addEventListener(ev, bump, { capture: true, passive: true })
+  }
+  // (each does nothing at all while no write has failed)
+  window.addEventListener('online', () => { bringResendsForward() })
+  window.addEventListener('pagehide', () => { sendFailedWritesOnPagehide() })
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') bringResendsForward() })
   }
 }
 
@@ -499,11 +534,147 @@ function backoffHolds(key, serialized) {
   return Date.now() < f.retryAt
 }
 
-function noteWriteFailed(key, serialized) {
+/** The retry wait a 429 names (`detail.retry_after` seconds, or the `Retry-After` header), in ms; 0 when none. */
+function retryAfterMs(res, detail) {
+  let s = detail && Number(detail.retry_after)
+  if (!Number.isFinite(s)) {
+    try { s = Number(res && res.headers && typeof res.headers.get === 'function' ? res.headers.get('Retry-After') : NaN) } catch { s = NaN }
+  }
+  return Number.isFinite(s) && s > 0 ? s * 1000 : 0
+}
+
+/** `status`: the HTTP status, or 0 for a network error. `waitMs`: a 429's retry_after. */
+function noteWriteFailed(key, serialized, op, { status = 0, waitMs = 0, sendSer = serialized } = {}) {
   const prev = _failedWrites.get(key)
-  const failures = prev && prev.serialized === serialized ? prev.failures + 1 : 1
-  const delay = Math.min(RETRY_CAP_MS, RETRY_BASE_MS * 2 ** (failures - 1))
-  _failedWrites.set(key, { serialized, failures, retryAt: Date.now() + delay, inputSeq: _inputSeq })
+  const same = !!prev && prev.serialized === serialized
+  const failures = same ? prev.failures + 1 : 1
+  const now = Date.now()
+  const delay = Math.max(Math.min(RETRY_CAP_MS, RETRY_BASE_MS * 2 ** (failures - 1)), waitMs)
+  // a network error, a 5xx or a 429 may succeed later; every other answer is a refusal a retry cannot change
+  const retryable = status === 0 || status === 429 || status >= 500
+  const firstFailedAt = same ? prev.firstFailedAt : now
+  const givenUp = !retryable || now - firstFailedAt >= RESEND_WINDOW_MS
+  const told = same && prev.told
+  _failedWrites.set(key, {
+    // `baseSer`: the base this value was built on (review-6522 #1): a resend is current only while the key still has it.
+    // `sendSer`: what was sent for it (merged onto the server's copy in the merged-save state, review-6522 R2-5)
+    serialized, baseSer: baseNow(key), sendSer, failures, retryAt: now + delay, inputSeq: _inputSeq, op,
+    firstFailedAt, retryable, givenUp, told: told || givenUp, extraTry: false, waitUntil: waitMs ? now + waitMs : 0,
+  })
+  if (givenUp && !told) emitPreferenceSaveFailed({ key, phase: 'failed', retryable })
+  scheduleResend()
+}
+
+/** A confirmed write of `key`: the failure record goes (and a member told it failed is told it is saved now). */
+function clearFailedWrite(key) {
+  const f = _failedWrites.get(key)
+  if (!f) return
+  _failedWrites.delete(key)
+  if (f.told) emitPreferenceSaveFailed({ key, phase: 'saved' })
+  scheduleResend()
+}
+
+/** ⛔ THE ONE authority for "is this failed value still this window's current intent for the key" — asked by the resend
+ *  (postPref) and the pagehide send alike, never restated (review-6522 #1). null = current; else why not:
+ *  'newer' (a newer value was asked for the key, or this window applied a board over it),
+ *  'rebased' (the key's base moved since the value failed: a restore, a re-read of another window's board). A re-read
+ *  that found nothing moved (a deploy) leaves the base as it was, so the value is still resent. */
+function failureSuperseded(key, f) {
+  if (!isNewestIntent(key, f.serialized)) return 'newer'
+  if (baseNow(key) !== f.baseSer) return 'rebased'
+  return null
+}
+/** Is `serialized` the newest value this window asked for the key (sent, queued, held, or applied)? */
+const isNewestIntent = (key, serialized) => _lastQueued.get(key) === serialized
+/** (review-6522 R2-5) the key's base as this window knows the SERVER holds it: after a merged save that is the merged
+ *  copy (`_serverVals`), not this window's own value, so a re-read that finds that copy unchanged is not "rebased". */
+const baseNow = (key) => (_serverVals.has(key) ? _serverVals.get(key) : _baseVals.get(key))
+
+const resendable = (key, f) => f.retryable && (!f.givenUp || f.extraTry) && !_resendInFlight.has(key)
+  && !_conflicted.has(key) && !_adopting.has(key)
+
+/** (Re)arm the one resend timer for the earliest failed write due; none due ⇒ no timer. */
+function scheduleResend() {
+  if (_resendTimer) { clearTimeout(_resendTimer); _resendTimer = null }
+  let due = Infinity
+  for (const [key, f] of _failedWrites) if (resendable(key, f)) due = Math.min(due, f.retryAt)
+  if (due === Infinity) return
+  const wait = Math.max(0, due - Date.now())
+  _resendTimer = setTimeout(runResends, wait)
+}
+
+/** Resend every failed write that is due, each through the key's queue and `postPref` (a normal save). */
+function runResends() {
+  _resendTimer = null
+  const now = Date.now()
+  for (const [key, f] of [..._failedWrites]) {
+    if (!resendable(key, f) || now < f.retryAt) continue
+    if (f.op.stale()) { _failedWrites.delete(key); continue }
+    f.extraTry = false
+    _resendInFlight.add(key)
+    queueWrite(key, () => postPref(key, f.serialized, f.op, f)).then((r) => {
+      if (f.op.stale()) return r
+      _resendInFlight.delete(key)
+      // (review-6522 #2) a setting the throw path reverted on screen shows what was just saved, so it never flips "by
+      // itself" at the next read (the board keeps its own state, and its cache value is this window's already)
+      // ⛔ (review-6522 R2-4) only while the resent value is still the newest asked for the key, and only over the
+      // reverted server value: a newer edit made while the resend was out (or a door's answer) is never overwritten
+      if (r && r.ok && !r.stale && !r.merged && key !== BOARD_LAYOUT_KEY && key !== BOARD_POINTER_KEY && isNewestIntent(key, f.serialized)) {
+        const reverted = serOf(_lastGoodAnswer && typeof _lastGoodAnswer === 'object' ? _lastGoodAnswer[key] : undefined)
+        mergeIntoPreferenceCache(key, f.serialized, f.op, { whenCacheIs: reverted })
+      }
+      // the record survived untouched (a resend refused before any request): it waits for its next turn
+      if (_failedWrites.get(key) === f) f.retryAt = Math.max(f.retryAt, Date.now() + RETRY_BASE_MS)
+      scheduleResend()
+      return r
+    }, () => {
+      if (f.op.stale()) return
+      _resendInFlight.delete(key)
+      scheduleResend()
+    })
+  }
+  scheduleResend()
+}
+
+/** The member is back (the page visible again, or the network back): resend soon, once more even past the window. */
+function bringResendsForward() {
+  if (!_failedWrites.size) return
+  const soon = Date.now() + RESUME_RESEND_DELAY_MS
+  for (const f of _failedWrites.values()) {
+    if (!f.retryable) continue
+    // a 429's wait still stands (`retryAt` already holds it, and is only brought FORWARD here)
+    if (f.givenUp) { f.extraTry = true; f.retryAt = Math.max(f.waitUntil || 0, soon) } else f.retryAt = Math.min(f.retryAt, Math.max(f.waitUntil || 0, soon))
+  }
+  scheduleResend()
+}
+
+/** The page is going away: one last keepalive send of each failed write (the newest value, its own base). */
+function sendFailedWritesOnPagehide() {
+  if (!_failedWrites.size || typeof fetch !== 'function') return
+  let budget = KEEPALIVE_BUDGET_BYTES
+  const now = Date.now()
+  for (const [key, f] of _failedWrites) {
+    if (!f.retryable || _conflicted.has(key) || _adopting.has(key) || (f.waitUntil && now < f.waitUntil)) continue
+    if (failureSuperseded(key, f)) continue
+    const { body } = prefPostBody(key, f.serialized, f)
+    const text = JSON.stringify(body)
+    const bytes = typeof TextEncoder === 'function' ? new TextEncoder().encode(text).length : text.length * 3
+    if (bytes > budget) continue
+    budget -= bytes
+    let p
+    try {
+      p = fetch(PREFS_URL, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: text })
+    } catch { p = null }
+    // (a page kept in the back-forward cache reads the answer: a confirmed save clears the record)
+    if (p && typeof p.then === 'function') {
+      p.then((res) => {
+        if (f.op.stale()) return
+        if (res && res.ok && _failedWrites.get(key) === f) clearFailedWrite(key)
+      }, () => {
+        if (f.op.stale()) return
+      })
+    }
+  }
 }
 
 /** Resolves once every write queued so far for these keys has answered (success or not). */
@@ -531,6 +702,9 @@ export function resetPreferencesState() {
   if (_keepTimer) clearTimeout(_keepTimer)
   _keepTimer = null; _keepNextAt = 0; _keepQueue.length = 0; _keepInFlight = null
   _failedWrites.clear(); _inflightRead = null; _lastGoodAnswer = null
+  _lastQueued.clear(); _resendInFlight.clear()
+  if (_resendTimer) clearTimeout(_resendTimer)
+  _resendTimer = null
   if (_rereadTimer) clearTimeout(_rereadTimer)
   _rereadTimer = null; _rereadAttempts = 0; _rereadTotal = 0; _pendingMerges.length = 0
   _localWrites.clear(); _heldWrites.clear()
@@ -557,6 +731,14 @@ export function __setAdoptTimingForTests(t) {
   ADOPT_REREAD_CAP_MS = t?.cap ?? 30000
   SUPERSEDE_SPACING_MS = t?.spacing ?? 10000
   KEEP_RETRY_WINDOW_MS = t?.keepWindow ?? 5 * 60 * 1000
+}
+
+/** Tests only: the failed-write resend clock, in ms (the defaults restored by `null`). */
+export function __setResendTimingForTests(t) {
+  RETRY_BASE_MS = t?.base ?? 2000
+  RETRY_CAP_MS = t?.cap ?? 30000
+  RESEND_WINDOW_MS = t?.window ?? 5 * 60 * 1000
+  RESUME_RESEND_DELAY_MS = t?.resume ?? 400
 }
 
 /** Tests only. */
@@ -599,7 +781,7 @@ async function rebaseRefused(key, serialized, op) {
     }
     if (op.stale()) return { ok: !!(w && w.ok), stale: true }
     if (w && w.ok) {
-      _failedWrites.delete(key)
+      clearFailedWrite(key)
       dropPendingFor(key)
       let j = null
       try { j = await w.json() } catch {
@@ -625,6 +807,7 @@ function adoptReplacedBoard(key, serialized, v, op) {
   _localWrites.delete(key)          // this window's value is not the server's: no read may hold it over the answer
   _serverVals.delete(key)
   _failedWrites.delete(key)
+  scheduleResend()
   dropPendingFor(key)
   _adoptOp = op
   keepInHistory(key, serialized, v, op)
@@ -741,6 +924,7 @@ export function noteBoardCommitted(patch, version) {
   for (const [k, val] of Object.entries(patch)) {
     const ser = serOf(val)
     _baseVals.set(k, ser)
+    _lastQueued.set(k, ser)   // (review-6522 #1) the apply IS this window's newest intent: an older failed value never goes over it
     _serverVals.delete(k)
     if (v !== null) _keyRev.set(k, v)
   }
@@ -748,22 +932,46 @@ export function noteBoardCommitted(patch, version) {
 }
 setBoardCommittedHandler(noteBoardCommitted)
 
+/** The POST body for `serialized` of `key`, as THIS window would send it now: its base revision, and — once this
+ *  window's copy and the server's differ (an earlier merged save) — re-applied onto the server's copy. One authority
+ *  for `postPref` and the pagehide send. */
+function prefPostBody(key, serialized, rec = null) {
+  const base = _keyRev.has(key) ? _keyRev.get(key) : _revBaseline
+  const known = _serverVals.get(key)
+  // a failed value resent after a re-read cleared `_serverVals` (its base unchanged: failureSuperseded) is the merged
+  // value it was, never this window's whole copy over the other window's changes (review-6522 R2-5)
+  const sendSer = known !== undefined ? mergedSer(_baseVals.get(key), serialized, known)
+    : rec && rec.sendSer !== undefined ? rec.sendSer : serialized
+  const body = { key, value: sendSer }
+  if (base !== null && base !== undefined) body.base_version = base
+  return { body, sendSer }
+}
+
 // THE one POST. Runs inside the per-key queue, so the revision is read at SEND time — after this
 // tab's previous write of the key has answered — and a tab's rapid edits never refuse each other.
-async function postPref(key, serialized, op = beginPrefsOp()) {
+// `resendOf` (the failed-write resend): the failure record this send retries. It is sent only while that record is
+// still the key's and its value is still the newest asked for, and it is never held by the backoff (it IS the retry).
+async function postPref(key, serialized, op = beginPrefsOp(), resendOf = null) {
   if (op.stale()) return { ok: false, stale: true }     // made for another member: never sent
+  if (resendOf) {
+    const why = _failedWrites.get(key) !== resendOf ? 'gone' : failureSuperseded(key, resendOf)
+    if (why) {
+      // superseded: the record goes, so no timer keeps waking for a value that will never be sent
+      if (why !== 'gone') { _failedWrites.delete(key); scheduleResend() }
+      // (review-6522 #1) the key's base moved under it (a restore, another window, a re-read that found a newer board):
+      // the value was built on a board that is no longer there, so it is NOT sent, and the member is told it was not saved
+      if (why === 'rebased' && !resendOf.told) emitPreferenceSaveFailed({ key, phase: 'failed', retryable: true, superseded: true })
+      return { ok: false, superseded: true }
+    }
+  }
+  if (resendOf && (_conflicted.has(key) || _adopting.has(key))) return { ok: false, held: true }
   if (_conflicted.has(key)) return { ok: false, conflict: true }
   // (review-6504 #10) made on a board that was replaced elsewhere and not yet re-read: never sent, never held over the read
   if (_adopting.has(key)) { _localWrites.delete(key); _adoptHeld.set(key, serialized); return { ok: false, adopted: true } }
   // Resolves (never throws) so a held write keeps the optimistic value and does NOT take the
   // throw path's re-read — the re-read is what re-arms the loop this guard exists to break.
-  if (backoffHolds(key, serialized)) return { ok: false, backoff: true }
-  const base = _keyRev.has(key) ? _keyRev.get(key) : _revBaseline
-  // once this window's copy and the server's differ (an earlier merged save), every save is re-applied onto the server's
-  const known = _serverVals.get(key)
-  const sendSer = known !== undefined ? mergedSer(_baseVals.get(key), serialized, known) : serialized
-  const body = { key, value: sendSer }
-  if (base !== null && base !== undefined) body.base_version = base
+  if (!resendOf && backoffHolds(key, serialized)) return { ok: false, backoff: true }
+  const { body, sendSer } = prefPostBody(key, serialized, resendOf)
   let res
   try {
     res = await fetch(PREFS_URL, {
@@ -773,14 +981,14 @@ async function postPref(key, serialized, op = beginPrefsOp()) {
     })
   } catch (err) {
     if (op.stale()) throw err
-    noteWriteFailed(key, serialized)
+    noteWriteFailed(key, serialized, op, { sendSer })
     throw err
   }
   // The member changed while this POST was in flight: its answer is about the previous member's
   // account and must not touch this member's revision, conflict or backoff state.
   if (op.stale()) return { ok: !!(res && res.ok), stale: true }
   if (res && res.ok) {
-    _failedWrites.delete(key)
+    clearFailedWrite(key)
     dropPendingFor(key)
     try {
       const j = await res.json()
@@ -806,7 +1014,14 @@ async function postPref(key, serialized, op = beginPrefsOp()) {
       return { ok: false, conflict: true }
     }
   }
-  noteWriteFailed(key, serialized)
+  let waitMs = 0
+  if (res && res.status === 429) {
+    let d = null
+    try { d = (await res.json())?.detail } catch { d = null }
+    if (op.stale()) return { ok: false, stale: true }
+    waitMs = retryAfterMs(res, d)
+  }
+  noteWriteFailed(key, serialized, op, { status: res ? res.status : 0, waitMs, sendSer })
   return { ok: false }
 }
 
@@ -948,10 +1163,12 @@ export async function refreshPreferences({ signal } = {}) {
 // operation starts at the call.
 // `{ pending: true }`: the value is the caller's OWN write still on its way to the server (the workspace's
 // one-write board apply): it holds over every read until the caller calls `settlePreferenceWrites`.
-export async function mergeIntoPreferenceCache(key, updater, op = beginPrefsOp(), { pending = false } = {}) {
+// `{ whenCacheIs }` (the failed-write resend): merged only while the cache still holds exactly that stored value.
+export async function mergeIntoPreferenceCache(key, updater, op = beginPrefsOp(), { pending = false, ...when } = {}) {
   await mutateGlobal(PREFS_URL, (prev) => {
     if (op.stale()) return prev
     if (!prev || typeof prev !== 'object') return prev
+    if ('whenCacheIs' in when && serOf(prev[key]) !== when.whenCacheIs) return prev
     const current = parsePref(prev[key], undefined)
     const next = typeof updater === 'function' ? updater(current) : updater
     if (next === undefined) return prev
@@ -1091,6 +1308,7 @@ export default function usePreferences(enabled = true, { keys = null } = {}) {
       mutate(prev => (op.stale() ? prev : derive(prev, { ...DEFAULTS, ...prev, [key]: serialized })), false)
       _heldWrites.delete(key)
       _heldWrites.set(key, { op, run: () => { setPrefRef.current?.(key, value) } })
+      _lastQueued.set(key, serialized)   // the newest intent for the key: an older failed value is never resent over it
       dropPendingFor(key)   // the newest intent for the key: an older held merge never replays over it
       scheduleReread(() => mutateGlobal(PREFS_URL))
       return false
@@ -1137,6 +1355,7 @@ export default function usePreferences(enabled = true, { keys = null } = {}) {
       // Queued per key (see `postPref`): the revision it sends is read after this tab's previous
       // write of the key answered. A refused stale write keeps the local value on screen and
       // returns false — it is NOT saved and nothing claims it was.
+      _lastQueued.set(key, serialized)
       const r = await queueWrite(key, () => postPref(key, serialized, op))
       if (op.stale()) return false
       if (noted != null) settleLocalWrite(key, noted, { ok: !!(r && r.ok && !r.stale), op })
@@ -1263,6 +1482,7 @@ export default function usePreferences(enabled = true, { keys = null } = {}) {
     // resolves would make that handling unreachable. The revert therefore hangs
     // off the returned promise, which still resolves — a fire-and-forget caller
     // never gets an unhandled rejection.
+    _lastQueued.set(key, serialized)
     return queueWrite(key, () => postPref(key, serialized, op)).then((r) => {
       if (op.stale()) return r
       if (noted != null) settleLocalWrite(key, noted, { ok: !!(r && r.ok && !r.stale), op })
