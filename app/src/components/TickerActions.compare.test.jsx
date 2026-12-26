@@ -49,17 +49,20 @@ test('the menu offers a Compare toggle for the symbol', () => {
   expect(screen.getByRole('button', { name: /compare nvda with/i })).toBeInTheDocument()
 })
 
-test('clicking Compare reveals the "+ Compare" symbol picker', async () => {
+// The door is drawn hidden: the line itself opens the search (TickerActions.overTheMenu.test.jsx, with the real one).
+const door = () => screen.findByRole('button', { name: '+ Compare', hidden: true })
+
+test('clicking Compare mounts the symbol picker', async () => {
   render(<TickerActionsMenu menu={MENU} onClose={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: /compare nvda with/i }))
-  expect((await screen.findByRole('button', { name: '+ Compare' }))).toBeInTheDocument()
+  expect(await door()).toBeInTheDocument()
 })
 
 test('picking a comparator navigates to the exact canonical compare route (uppercased) and closes the menu', async () => {
   const onClose = vi.fn()
   render(<TickerActionsMenu menu={MENU} onClose={onClose} />)
   fireEvent.click(screen.getByRole('button', { name: /compare nvda with/i }))
-  fireEvent.click((await screen.findByRole('button', { name: '+ Compare' })))
+  fireEvent.click(await door())
   expect(navigateMock).toHaveBeenCalledWith('/research/NVDA/compare/AMD')
   expect(onClose).toHaveBeenCalledTimes(1)
 })
@@ -67,7 +70,7 @@ test('picking a comparator navigates to the exact canonical compare route (upper
 test('the Compare picker receives the real current sym, not null (Identity Normalization Hardening V1)', async () => {
   render(<TickerActionsMenu menu={MENU} onClose={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: /compare nvda with/i }))
-  expect((await screen.findByRole('button', { name: '+ Compare' }))).toHaveAttribute('data-sym', 'NVDA')
+  expect(await door()).toHaveAttribute('data-sym', 'NVDA')
 })
 
 test('unrelated actions (Full Research, Ask AI, Flag) still work alongside the new Compare toggle', () => {
