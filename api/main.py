@@ -5545,6 +5545,21 @@ async def lifespan(app: FastAPI):
         _frp.start()
     except Exception as e:
         print(f"[startup] Reconcile purge scheduling (non-fatal): {e}")
+
+    # (review-6508 R3-1) The workspace document store's schema, built HERE, before the pod serves, while nothing else
+    # connects: a step that builds something (idx_workspace_doc_source over a 274 MB table) holds SQLite's write lock,
+    # and every connect overlapping it in a serving pod waited out the 2 s busy timeout and failed. Once per process
+    # from here on (workspace_doc_store._connect). A failure never stops the boot: it is logged, and the first request
+    # runs the same step lazily (waiting up to SCHEMA_BUSY_MS, never failing on the lock).
+    try:
+        from api.services import workspace_doc_store as _wds_boot
+        if _wds_boot.is_enabled():
+            _wds_s = _wds_boot.ensure_schema()
+            print(f"[startup] workspace document store schema ready in {_wds_s * 1000:.0f} ms")
+    except Exception as e:  # noqa: BLE001 - never block the start on it
+        logging.getLogger(__name__).error(
+            "[startup] workspace document store schema NOT built at boot (the first request builds it): %s: %s",
+            type(e).__name__, e)
     _boot_mark("store-inits")
 
     # Initialize tweets.db schema unconditionally -- the schema is tiny and

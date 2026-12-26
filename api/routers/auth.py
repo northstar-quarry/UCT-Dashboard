@@ -4792,7 +4792,8 @@ def enforce_board_bound(user_id, key: str, value) -> None:
     bound's own sentence). An over-bound board that keeps its size or shrinks still saves; the
     stored value is read only when the new one is over the bound. ``api/services/board_bound.py``
     owns the rule; every door that writes the board (this router, ``/api/workspace/doc/apply`` and
-    ``/api/workspace/doc/restore``) calls this one function."""
+    ``/api/workspace/doc/restore``, and ``/api/workspace/doc/supersede`` for the history-only copy) calls this one
+    function."""
     refusal = board_bound.check(key, value, lambda: get_user_preferences(user_id).get(key))
     if refusal:
         raise HTTPException(status_code=400, detail=refusal)
