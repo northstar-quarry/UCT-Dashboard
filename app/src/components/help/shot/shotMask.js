@@ -53,9 +53,10 @@ import { CHART_HIDDEN, CHART_HIDDEN_TRADES } from '../reportCopy'
  * TerminalShell.jsx puts data-code={panel.code} on each panel's <section>. These panels print the member's book:
  * SIZE position size, CHK the pre-trade check, PLAN the trade plan, PERF performance, MYH the member's own trades,
  * RISK portfolio risk, DROP what a market drop would cost the open positions, ALRT the member's price alerts (their
- * levels), RSCH the member's own research (position and trade counts, their figures).
+ * levels), RSCH the member's own research (position and trade counts, their figures), ASK the member's conversation (an
+ * answer about their own positions states them).
  */
-export const PRIVATE_PANEL_CODES = ['SIZE', 'CHK', 'PLAN', 'PERF', 'MYH', 'RISK', 'DROP', 'ALRT', 'RSCH']
+export const PRIVATE_PANEL_CODES = ['SIZE', 'CHK', 'PLAN', 'PERF', 'MYH', 'RISK', 'DROP', 'ALRT', 'RSCH', 'ASK']
 /** Pages that are the member's book from top to bottom: every number in <main> is blanked. */
 export const NUMBER_BLANK_PATHS = ['/portfolio-heat']
 /** Rule 4. The second selector is the newly made token in the Journal's Personal API card: that file belongs to

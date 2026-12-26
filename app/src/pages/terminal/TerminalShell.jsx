@@ -83,6 +83,7 @@ import { brandedTitle } from '../../surfaces/brand'
 import styles from './TerminalShell.module.css'
 import { AgentDockButton } from '../../agent/AgentProvider'
 import { useTerminalAgentHost } from './terminalAgentHost'
+import { sendQuestion } from './askQueue'
 
 /** Pure: what a stored panel renders — the variant, the panel it names (a component, or a
  *  panel-set page), its security, the props its honoured args produce, and why not if it can't.
@@ -971,11 +972,21 @@ export default function TerminalShell() {
           text: err?.memberText || `The alert for ${plan.sym} could not be saved. Nothing was set; try again.` }))
       return opened
     }
-    countCommand(cmd)
-    if (cmd.type === 'ask') {
-      go(`/ai-search?q=${encodeURIComponent(cmd.question)}`)
-      return null
+    if (cmd.type === 'ask' && !fromUrl) {
+      // Typed here, it is answered here (2026-12-25): in the ASK panel already on screen, else one beside the work in hand.
+      const lay = layoutRef.current
+      const there = lay.panels.slice(0, lay.count).findIndex((p) => {
+        const r = resolvePanel(p, symsRef.current, auth)
+        return !p.popout && r.state === 'ready' && r.name === 'Ask'
+      })
+      const opened = there >= 0 && !cmd.channel ? run('ASK', { slot: there + 1 })
+        : run(cmd.channel ? `@${cmd.channel} ASK` : 'ASK', { next: !cmd.channel, from })
+      if (opened) sendQuestion(cmd.question)
+      return opened
     }
+    countCommand(cmd)
+    // A question that ARRIVED in a link opens the AI Search page, as before: a link never writes on the member's board.
+    if (cmd.type === 'ask') { go(`/ai-search?q=${encodeURIComponent(cmd.question)}`); return null }
     if (cmd.type === 'address') {
       if (auth.addressSpaceEnabled !== true) {
         setNotice({ kind: 'error', text: `Saved-item addresses (${cmd.address}) are not enabled for your account yet.` })
@@ -1155,6 +1166,8 @@ export default function TerminalShell() {
       code: cmd.code,
       args: cmd.args || [],
       sym: !channel && scope === 'ticker' ? sym : prev.sym,
+      // The conversation is about anything, so its panel follows no group: linked, it would turn into the one-stock ASK.
+      ...(name === 'Ask' ? { channel: null, sym: null } : {}),
     }
     let next = { ...cur, focus: target, panels }
     if (scope === 'ticker' && channel) next = commitChannelSym(next, channel, sym)
