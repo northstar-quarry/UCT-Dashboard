@@ -2930,7 +2930,11 @@ export const BUILTIN_CALL_TREE = Object.freeze({
     const plain = CALL_EXPANSIONS.correlation.build(a)
     if (!plain || plain.refusal || plain.type !== 'op' || plain.name !== '/') return plain
     const [cov, d] = plain.args
-    const varies = cCall('sign', [d])
+    // ⚰️ `sign(d)` alone: the deviation of a flat window is a rounding trace, not 0, on 5 of the 39 flat bars of `hist-check-680` p22 (125.32 five times
+    // over), and TradingView's correlation is 0 on all 39. So a side varies where its variance is more than the trace a flat one can leave (one part in
+    // 10^15 of the square of its mean; a one-cent step at 100,000 is above it)
+    const moves = (s) => cCall('max', [cNum(0), cOp('-', [cOp('*', [s, s]), cOp('*', [cNum(1e-15), cOp('*', [cCall('sma', s.args), cCall('sma', s.args)])])])])
+    const varies = cCall('sign', [cOp('*', [moves(d.args[0]), moves(d.args[1])])])
     return cOp('*', [cOp('/', [cov, cOp('+', [d, cOp('-', [cNum(1), varies])])]), varies])
   },
   // the two legs of `ta.supertrend` (`PINE_TUPLE_BUILTINS.supertrend`) — the native

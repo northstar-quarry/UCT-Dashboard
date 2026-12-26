@@ -320,11 +320,12 @@ describe('five published scripts, as TradingView drew them', () => {
     const r = replay(`anchored-vwap-pinch-handoff-intervals-and-signals-${s}-1d-2026-11-14`)
     expect([r.columns, r.off]).toEqual([20, []])
   }, 60000)
-  it('… switched on it refuses by name', () => {
+  it('… switched on, two days are counted on the exchange\'s calendar (engine 157; refused until then)', () => {
     const src = (on) => `on = input.bool(${on})\nx = on and close > 0 ? ta.vwap(close, timeframe.change("2D")) : close\nplot(x)\nplot(close)`
     alike(src('false'))
-    expect(why(src('true'))).toMatch(/"2D" is not one of those measured/)
-    expect(why('on = input.bool(true)\nx = on ? ta.vwap(close, timeframe.change("2D")) : close\nplot(x)')).toMatch(/"2D" is not one of those measured/)
+    const plain = 'plot(ta.vwap(close, time("2D") != time("2D")[1]))\n'
+    alike(`${src('true').replace('and close > 0 ', '').replace('\nplot(close)', '')}\n${plain}`)
+    expect(why(src('true'))).toBeNull()
   })
   it('relative-volume: what a helper is handed and never reads stops nothing', () => {
     const r = replay('relative-volume-rddt-1d-2026-11-14')

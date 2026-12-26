@@ -9983,7 +9983,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // series does not vary: `(cov / (d + (1 - v))) * v` is `cov / d` to the last bit, and 0 there.
       const bin = (op, left, right) => ({ type: 'binary', op, left, right, tok })
       const lit = (value) => ({ type: 'number', value, tok })
-      const varies = () => ({ type: 'call', name: SIGN, args: [arg(quotient.right)], tok })
+      // (a side varies where its variance is more than a rounding trace: the page's own test, `hist-check-680` p22)
+      const MAX = v5 ? 'math.max' : 'max'
+      if (definedNames.has(MAX) || isUserFn(MAX)) return null
+      const moves = (s) => {
+        const mean = { type: 'call', name: SPELL.sma, args: s.args, tok }
+        return { type: 'call', name: MAX, args: [arg(lit(0)), arg(bin('-', bin('*', s, s), bin('*', lit(1e-15), bin('*', mean, mean))))], tok }
+      }
+      const varies = () => ({ type: 'call', name: SIGN, args: [arg(bin('*', moves(quotient.right.left), moves(quotient.right.right)))], tok })
       return bin('*', bin('/', quotient.left, bin('+', quotient.right, bin('-', lit(1), varies()))), varies())
     }
     // ⭐⭐ P3 WS-B — `hma(src, n)`: Alan Hull's average, `wma` THREE TIMES —
@@ -14174,7 +14181,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const countsPeriods = () => !atObjectDoor && !inRequestValue && pineVersion !== null && /^1?D$/.test(String(lanePeriod))
   const countedPeriodOf = (node, scope) => {
     if (!node || node.type !== 'call' || !['time', 'time_close', 'timeframe.change'].includes(node.name) || (node.args || []).length !== 1) return null
-    if (!countsPeriods()) return null
+    // (⛔ a screen has no bars of its own to change: `timeframe.change` there keeps its own sentence)
+    if (!countsPeriods() || (node.name === 'timeframe.change' && opts.pane !== true)) return null
     const a = node.args[0]
     if (a && a.name && a.name !== 'timeframe') return null
     const { text } = constantArgOf(a && a.value !== undefined ? a.value : a, scope)
