@@ -260,10 +260,13 @@ ${RT}plot(acc * (seen == "0930-1600" ? close : seen == "0800-1200" ? open : 0))
     const { installed } = registry.installUserDefinitions([built.definition])
     expect(refusalOf(installed[0], { sess: '9:30 to 4' })).toMatch(/sess.*not a session/)
   })
-  it('⛔ an AUTHOR default that is not a session is refused by name (the setting is skipped, the run refuses)', () => {
-    const built = mint(SRC.replace('input.session("0930-1600"', 'input.session("9:30 to 4"'))
-    expect(built.ok).toBe(false)
-    expect(built.runtimeDeclined.why).toMatch(/"9:30 to 4", which is not a session/)
+  // (⭐ `input.session("Top Right")` with no list is plain text on TradingView, read as any other: refused here until engine 153)
+  it('an AUTHOR default that is not a session is that text; asked of the clock it is refused by name', () => {
+    const plain = SRC.replace('input.session("0930-1600"', 'input.session("9:30 to 4"')
+    expect(column(runtimeOf(plain.replace('"0800-1200" ? open', '"9:30 to 4" ? open')))).toEqual(bars.map((b) => b.o))
+    const asked = mint(`${plain}plot(na(time(timeframe.period, sess)) ? 0 : 1)\n`)
+    expect(asked.ok).toBe(false)
+    expect(asked.reason).toMatch(/session/)
   })
   it('with `options`, it is a menu of the author\'s sessions', () => {
     const { specs } = runtimeInputSpecsOf(`//@version=5

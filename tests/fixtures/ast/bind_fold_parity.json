@@ -221,9 +221,9 @@
     },
     {
       "id": "mintick_on_an_UNWITNESSED_exchange_STOPS_and_names_itself",
-      "why": "⛔ NYSE American shares SPY's Pine prefix (`AMEX`) and has NO tick-size capture of its own, so SPY's reading is not evidence for it. The fold must stop on `syminfo.mintick` with the measurement reason, never fall back to a guessed 0.01.",
+      "why": "⛔ An exchange no capture has read a tick size on is not answered from its neighbours. The fold must stop on `syminfo.mintick` with the measurement reason, never fall back to a guessed 0.01. (NYSE American was this row's example until engine 154 read it, `hist-check-608`.)",
       "tree": {"type": "textop", "name": "tonumber", "args": [{"type": "symtext", "name": "mintick"}]},
-      "symbol": {"ticker": "IMO", "exchange": "NYSE American"},
+      "symbol": {"ticker": "IBKR", "exchange": "IEX"},
       "notFoldableOn": "syminfo.mintick",
       "notFoldableSays": ["tick_size"]
     },

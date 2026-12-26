@@ -46,6 +46,8 @@ const ALLOWED = {
     'assigns a local; the stale check follows the try statement',
   'refreshPreferences|catch-body|catch {\n    return null\n  }':
     'returns null; touches nothing',
+  'scheduleKeep|setTimeout|setTimeout(runKeep, wait)':
+    '(review-6508) runKeep serves queued entries of possibly different operations: it checks EACH entry\'s own op.stale() before its request and after every await, and resetPreferencesState clears the queue and this timer on a member change',
 }
 
 function parse(src) {

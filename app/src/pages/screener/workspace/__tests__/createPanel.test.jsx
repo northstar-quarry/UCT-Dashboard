@@ -1,5 +1,5 @@
 // The Create box on the board: a sentence becomes a plan, and nothing on the board changes until the member says so.
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -33,7 +33,7 @@ const PLAN = { kind: 'screen', name: 'Cheap leaders', notes: ['Read cheap as und
   spec: { filters: [{ key: 'price', op: 'lte', max: 50 }, { key: 'rs_rank', op: 'gte', min: 80 }], logic: null, sort: { key: 'rs_rank', dir: 'desc' }, rank: null } }
 const box = { clientWidth: 1200, clientHeight: 800 }
 const real = Object.fromEntries(Object.keys(box).map(k => [k, Object.getOwnPropertyDescriptor(Element.prototype, k)]))
-let sent, answer, shut
+let sent, answer, shut, ruled, rules
 beforeEach(() => {
   __resetCountCache(); __resetRevisionStateForTests(); localStorage.clear(); sessionStorage.clear(); resetNet()
   window.history.replaceState(null, '', '/screener')
@@ -43,11 +43,12 @@ beforeEach(() => {
   net.scan = body => (body.filters.some(f => f.max === 50) ? [row('F', 12), row('T', 20)] : [row('NVDA', 100), row('AMD', 90)])
   pin([ONE.id, TWO.id])
   installFetch()
-  sent = []; answer = PLAN; shut = false
+  sent = []; answer = PLAN; shut = false; ruled = []; rules = {}
   const plain = globalThis.fetch
   globalThis.fetch = vi.fn(async (u, o) => {
     if (String(u) === '/api/screener/compile') return shut ? { ok: false, status: 404, json: async () => ({}) } : { ok: true, status: 200, json: async () => ({ available: true }) }
     if (String(u) === '/api/screener/count/batch') return { ok: true, status: 200, json: async () => ({ counts: JSON.parse(o.body).specs.map(sp => ({ count: net.count ? net.count(sp) : 2 })) }) }
+    if (String(u).startsWith('/api/screener/rules/')) { const what = String(u).split('/').at(-1), body = JSON.parse(o.body); ruled.push([what, body]); return { ok: true, status: 200, json: async () => ({ rules: rules[what](body) }) } }
     if (String(u) === '/api/screener/days') return { ok: true, status: 200, json: async () => ({ days: [], left: 0 }) }
     if (String(u) !== '/api/screener/create') return plain(u, o)
     sent.push(JSON.parse(o.body))
@@ -257,7 +258,7 @@ describe('changing a plan', () => {
     expect(sent[1].screen).toMatchObject({ name: 'Cheap leaders', filters: PLAN.spec.filters, columns: ['short_ratio'] })
     plan = within(screen.getByRole('region', { name: 'The plan' }))
     expect(plan.getByRole('button', { name: 'Open as a new list' })).toBeInTheDocument() // still new: it never was the open list
-    expect(plan.getByRole('checkbox', { name: /^As a table with/ })).toBeInTheDocument() // and its columns are still there
+    expect(plan.getByRole('checkbox', { name: /^As a table:/ })).toBeInTheDocument() // and its columns are still there
     fireEvent.click(screen.getByRole('button', { name: 'Back to the plan before' }))
     expect(await screen.findByDisplayValue('Cheap leaders')).toBeInTheDocument()
   })
@@ -315,6 +316,20 @@ describe('the other kinds of answer', () => {
     expect(opts.cols.slice(0, 3)).toEqual(['short_ratio', 'days_to_earnings', 'price']) // in front, so a narrow list shows them
     expect(opts.cols.length).toBeGreaterThan(4)
   })
+  test('columns are said by their plain names, never the short ones a table heads them with', async () => {
+    answer = { kind: 'columns', name: '', notes: [], columns: ['rs_rank', 'vol_ratio'], rows: 'table' }
+    const plan = await start('show strength and volume')
+    expect(plan.getByText('Columns to show').closest('p')).toHaveTextContent('Columns to show RS rank, Volume vs avg')
+    // The next sentence is not about this answer, so the box does not say "change it".
+    const words = screen.getByRole('textbox', { name: 'What do you want to see?' })
+    expect(words.placeholder).not.toMatch(/Change it/)
+    expect(screen.getByRole('button', { name: 'Show the plan' })).toBeInTheDocument()
+    answer = { ...PLAN, columns: ['rs_rank', 'vol_ratio'] }
+    await say('cheap leaders')
+    expect(await screen.findByText('As a table: RS rank, Volume vs avg')).toBeInTheDocument()
+    expect(words.placeholder).toMatch(/Change it/)
+    expect(screen.getByRole('button', { name: 'Change the plan' })).toBeInTheDocument()
+  })
   test('the list in use is shown as charts, on a past day, and as a plain list again', async () => {
     answer = { kind: 'columns', name: '', notes: [], columns: [], rows: 'charts', day: '2026-12-01' }
     const plan = await start('as charts, on December 1')
@@ -362,7 +377,7 @@ describe('the other kinds of answer', () => {
     answer = { kind: 'widget', name: '', notes: [], columns: [], rows: null, widget: 'screenGroups', fields: ['sector'], measures: [{ stat: 'median', field: 'rs_rank' }], screens: [TWO.name] }
     const plan = await start('median RS by sector')
     expect(sent[0].screens).toEqual(expect.arrayContaining([ONE.name, TWO.name]))
-    expect(plan.getByText(/Median RS rank by sector/)).toHaveTextContent(`Breakdown Median RS rank by sector · ${TWO.name}`)
+    expect(plan.getByText(/Median RS rank by sector/).closest('p')).toHaveTextContent(`Breakdown Median RS rank by sector · ${TWO.name}`)
     expect(await plan.findByText('2')).toBeInTheDocument() // how many stocks that is, before it is added
     fireEvent.click(plan.getByRole('button', { name: 'Add Breakdown' }))
     expect((await kept()).find(w => w.type === 'screenGroups').opts).toEqual({ by: 'sector', stat: 'median', field: 'rs_rank', of: { id: TWO.id, name: TWO.name, kind: 'starter', spec: TWO.spec } })
@@ -392,6 +407,18 @@ describe('the other kinds of answer', () => {
     globalThis.fetch = vi.fn(async (u, o) => (String(u) === '/api/screener/scan' && o.body.includes('"max":50') ? { ok: false, status: 400, json: async () => ({ detail: 'nested too deep' }) } : was(u, o)))
     const plan = await start('cheap leaders')
     expect(await plan.findByText('The Screener cannot run all of this together. Take a part out.')).toBeInTheDocument()
+    expect(plan.queryByRole('button', { name: 'Try again' })).toBeNull() // asked again it would be refused again
+  })
+  test('a plan that could not be counted just now can be counted again', async () => {
+    const was = globalThis.fetch
+    let down = true
+    globalThis.fetch = vi.fn(async (u, o) => (down && String(u) === '/api/screener/scan' && o.body.includes('"max":50') ? { ok: false, status: 503, json: async () => ({}) } : was(u, o)))
+    const plan = await start('cheap leaders')
+    expect(await plan.findByText(/This plan could not be run just now/)).toBeInTheDocument()
+    down = false
+    fireEvent.click(plan.getByRole('button', { name: 'Try again' }))
+    expect(await plan.findByText('2')).toBeInTheDocument()
+    expect(plan.queryByText(/could not be run/)).toBeNull()
   })
   test('a formula goes to the formula builder in the member\'s words, and opens as a list once it is saved', async () => {
     answer = { kind: 'formula', name: '', notes: [], columns: [], rows: null, formula: 'crossed the 50-day within 10 days' }
@@ -430,6 +457,14 @@ describe('the other kinds of answer', () => {
   })
 })
 
+test('its window is the one Widget settings has, and its top stays where it is while the plan grows', async () => {
+  await open(); fireEvent.click(await screen.findByRole('button', { name: 'Create' }))
+  const p = await panel()
+  expect(p.className).toMatch(/window/)
+  expect(p.className).toMatch(/fromTop/)
+  expect(p.querySelector('[data-sheet-head]')).toHaveTextContent('Create') // what Window.module.css draws the heading by
+})
+
 describe('when it does not work', () => {
   test('the server\'s sentence is shown, and the words stay in the box', async () => {
     answer = { status: 422, detail: 'That could not be turned into a screen.' }
@@ -442,8 +477,15 @@ describe('when it does not work', () => {
     answer = signal => new Promise((_, no) => signal.addEventListener('abort', () => no(Object.assign(new Error('stopped'), { name: 'AbortError' }))))
     await open(); fireEvent.click(await screen.findByRole('button', { name: 'Create' }))
     await say('slow one')
-    fireEvent.click(await screen.findByRole('button', { name: 'Stop' }))
+    const stop = await screen.findByRole('button', { name: 'Stop' })
+    // While it reads, the window keeps its size: the examples stay, out of use. Stop stands where the arrow was.
+    const examples = within(screen.getByRole('list', { name: 'Examples' })).getAllByRole('button')
+    expect(examples.length).toBeGreaterThan(3)
+    examples.forEach(b => expect(b).toBeDisabled())
+    expect(screen.queryByRole('button', { name: 'Show the plan' })).toBeNull()
+    fireEvent.click(stop)
     expect(await screen.findByRole('button', { name: 'Show the plan' })).toBeEnabled()
+    examples.forEach(b => expect(b).toBeEnabled())
     expect(screen.queryByRole('alert')).toBeNull()
   })
   test('no Create button while its door is shut', async () => {
@@ -476,6 +518,7 @@ describe('a whole board', () => {
     const plan = await start('a board of cheap leaders with a chart, sectors and news')
     expect(sent[0]).toMatchObject({ boards: true, board: null })
     expect(onIt(plan).map(c => c.closest('label').textContent.split(' ')[0])).toEqual(['Results', 'Chart', 'Breakdown', 'News'])
+    expect(onIt(plan).filter(c => /\.$/.test(c.closest('label').textContent))).toEqual([]) // what each one is, never a full sentence beside one that is not
     expect(plan.getByRole('heading', { name: 'Cheap' })).toBeInTheDocument()
     expect(await plan.findByText('2')).toBeInTheDocument()
     await settle(700)
@@ -519,5 +562,88 @@ describe('a whole board', () => {
     render(<MemoryRouter><AuthContext.Provider value={{ user: { id: 'member-a' } }}><SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><ScreenerWorkspace /></SWRConfig></AuthContext.Provider></MemoryRouter>)
     fireEvent.click(await screen.findByRole('button', { name: 'Describe the board' }))
     expect(await panel()).toBeInTheDocument()
+  })
+})
+
+describe('a rule in the member\'s own words', () => {
+  const OWN = { handle: 'sha256:dry', name: 'Quiet after a cross', rule: 'count_since(volume < sma(volume, 50), crossed_above(close, sma(50)), 15) >= 3', lines: ['Volume below its 50-day average on 3 or more days since the cross'] }
+  const SCAN = { key: 'scan', op: 'in', value: OWN.handle, label: OWN.name, own: [OWN] }
+  const DRY = { ...PLAN, name: 'Dry up', notes: [], columns: [], spec: { filters: [SCAN], logic: null, sort: null, rank: null } }
+  const going = { handle: OWN.handle, state: 'running', checked: 1240, of: 3639, found: 23 }, over = { handle: OWN.handle, state: 'done', checked: 3639, of: 3639, found: 41, day: 20261224 }
+  let ready
+  const isDry = body => body.filters.some(f => f.key === 'scan')
+  beforeEach(() => {
+    answer = DRY; ready = false
+    rules = { run: () => [ready ? over : going], keep: () => [{ handle: OWN.handle, saved: true }], why: () => [{ day: '2026-12-24', parts: [{ text: OWN.lines[0], days: ['2026-12-17', '2026-12-22', '2026-12-23'], n: 5 }] }] }
+    const was = net.scan
+    const dry = () => { const rows = ready ? [row('KNF', 70), row('FIVE', 90)] : []; return { rows, total: rows.length, joins: [{ def_hash: OWN.handle, as_of: ready ? 20261224 : null, applied: ready }] } }
+    net.scan = body => (isDry(body) ? dry() : was(body))
+  })
+  test('it is checked on every stock while the plan is read, then counted, placed and saved', async () => {
+    const plan = await start('crossed the 50-day and went quiet')
+    expect(sent[0].own).toBe(true)
+    expect(await plan.findByText('Checked 1,240 of 3,639 stocks, 23 found so far')).toBeTruthy()
+    expect(plan.getByRole('progressbar', { name: 'Stocks checked' }).value).toBe(1240)
+    expect(plan.getByRole('checkbox', { name: /Quiet after a cross/ })).toBeTruthy()
+    expect(plan.getByText(OWN.lines[0])).toBeTruthy()
+    expect(plan.queryByText(/right now/)).toBeNull() // no count stands before every stock was checked
+    ready = true
+    expect(await plan.findByText('KNF', {}, { timeout: 3000 })).toBeTruthy()
+    expect(plan.getByText('This rule is checked on daily closes, last on Thu, Dec 24, 2026.')).toBeTruthy()
+    fireEvent.click(plan.getByRole('button', { name: 'Open as a new list' }))
+    await waitFor(() => expect(ruled.some(([what]) => what === 'keep')).toBe(true))
+    expect(ruled.find(([what]) => what === 'keep')[1]).toEqual({ rules: [{ rule: OWN.rule, name: OWN.name }] })
+    const made = (await kept()).find(w => w.opts?.screen?.name === 'Dry up')
+    expect(made.opts.spec.filters).toEqual([SCAN]) // its words are kept with the list
+  })
+  test('stocks it could not judge are said beside the count, and over a list that found none', async () => {
+    const most = '2,400 of 3,639 stocks could not be checked: too little price history, or no price that day.'
+    ready = true; rules.run = () => [{ ...over, missing: 100, unjudged: 2300 }]
+    const plan = await start('crossed the 50-day and went quiet')
+    expect(await plan.findByText(`This rule is checked on daily closes, last on Thu, Dec 24, 2026. ${most}`)).toBeTruthy()
+    cleanup()
+    net.scan = () => ({ rows: [], total: 0, joins: [{ def_hash: OWN.handle, as_of: 20261224, applied: true }] })
+    net.prefs = board([{ ...LIST, opts: { spec: { filters: [SCAN] }, screen: { id: 'made-Dry up', name: 'Dry up', kind: 'made', spec: { filters: [SCAN] } } } }, CHART])
+    await open()
+    expect(await screen.findByText(most, {}, { timeout: 3000 })).toBeTruthy()
+  })
+  test('one that cannot be saved still opens, and says so', async () => {
+    ready = true; rules.keep = () => [{ handle: OWN.handle, saved: false, why: 'You have 50 scans, the most there can be.' }]
+    const plan = await start('crossed the 50-day and went quiet')
+    await plan.findByText('KNF')
+    fireEvent.click(plan.getByRole('button', { name: 'Open as a new list' }))
+    expect(await screen.findByText('Quiet after a cross works in its list, but it is not among your saved scans. You have 50 scans, the most there can be.')).toBeTruthy()
+    await waitFor(() => expect(lists().some(el => el.textContent.includes('KNF'))).toBe(true))
+  })
+  test('one that could not be checked says why and can be tried again', async () => {
+    rules.run = () => [{ handle: OWN.handle, state: 'failed', checked: 0, of: 0, why: 'This scan could not be checked. Try again.' }]
+    const plan = await start('crossed the 50-day and went quiet')
+    expect((await plan.findByRole('alert')).textContent).toContain('This scan could not be checked.')
+    rules.run = () => [over]; ready = true
+    fireEvent.click(plan.getByRole('button', { name: 'Try again' }))
+    expect(await plan.findByText('KNF')).toBeTruthy()
+  })
+  test('a list opened with one waits for its check, fills by itself, and says the days it was true on', async () => {
+    const list = { ...LIST, opts: { spec: { filters: [SCAN] }, screen: { id: 'made-Dry up', name: 'Dry up', kind: 'made', spec: { filters: [SCAN] } } } }
+    net.prefs = board([list, CHART, { id: 'w-y', type: 'screenWhy', x: 0, y: 8, w: 10, h: 8, color: 'A' }])
+    await open()
+    expect(await screen.findByText('Checked 1,240 of 3,639 stocks, 23 found so far')).toBeTruthy()
+    expect(screen.queryByText(/No stocks match/)).toBeNull()
+    ready = true
+    expect(await screen.findByTestId('focus-row-KNF', {}, { timeout: 3000 })).toBeTruthy()
+    expect(await screen.findByText(/Volume below its 50-day average on 3 or more days since the cross: Dec 17, Dec 22, Dec 23 and 2 earlier/, {}, { timeout: 3000 })).toBeTruthy()
+  })
+  test('a list last checked on an older day keeps its stocks while the newest close is checked, then is read again', async () => {
+    let newest = false
+    const asked = []
+    net.scan = body => { asked.push(body); const rows = [row(newest ? 'FIVE' : 'KNF', 70)]; return { rows, total: 1, joins: [{ def_hash: OWN.handle, as_of: newest ? 20261224 : 20261223, applied: true }] } }
+    net.prefs = board([{ ...LIST, opts: { spec: { filters: [SCAN] }, screen: { id: 'made-Dry up', name: 'Dry up', kind: 'made', spec: { filters: [SCAN] } } } }, CHART])
+    await open()
+    expect(await screen.findByTestId('focus-row-KNF', {}, { timeout: 3000 })).toBeTruthy()
+    expect(await screen.findByText('Checking the newest close: 1,240 of 3,639 stocks, 23 found so far')).toBeTruthy()
+    expect(screen.getByTestId('focus-row-KNF')).toBeTruthy()
+    newest = ready = true
+    expect(await screen.findByTestId('focus-row-FIVE', {}, { timeout: 3000 })).toBeTruthy()
+    expect(screen.queryByText(/Checking the newest close/)).toBeNull()
   })
 })

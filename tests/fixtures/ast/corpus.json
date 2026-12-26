@@ -6275,7 +6275,7 @@
     {
       "id": "barstate_isnew",
       "source": "isnew + 0",
-      "why": "(2026-12-11, RULING-ISNEW-CLOSED) 1 on every bar before the newest (a fetched history bar runs once, and that run is its first: barstate-full-spy-1d-closed-2026-09-10); BLANK on the newest bar, here the forming one, for RULING-0927's reason. Both lanes must blank the same bar.",
+      "why": "(engine 153) the bar's own `ishistory`: 1 on every bar that arrived as history, 0 on the newest bar, here the forming one. Both lanes must answer the same bar.",
       "opts": {
         "tf": "5",
         "newest_bar_is_forming": true

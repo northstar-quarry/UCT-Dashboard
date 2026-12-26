@@ -22,11 +22,9 @@ const DIR = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/frac-length
 const FILES = fs.readdirSync(DIR).filter((f) => f.endsWith('.json')).sort()
 const T = 240000
 const barsOf = (cap) => cap.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v: v == null ? 0 : v }))
-// ⛔ `close[21 / 2 + 1]`, the division written inside the brackets with bare numbers, is still refused where it is parsed
-const WRITTEN_OFFSET = /LIT_21div2p1/
 const programOf = (cap) => {
   const lines = cap.source.text.split('\n').filter((l) => l.trim() && !/^\/\/(?!@)/.test(l))
-  const plots = lines.filter((l) => /^plot\(.*"R\d\d_/.test(l) && !WRITTEN_OFFSET.test(l))
+  const plots = lines.filter((l) => /^plot\(.*"R\d\d_/.test(l))
   return { source: [...lines.filter((l) => !/^plot\(/.test(l)), ...plots].join('\n'), titles: plots.map((l) => l.match(/"(R\d\d_[^"]*)"/)[1]) }
 }
 function runLane(source, bars) {
@@ -111,8 +109,14 @@ describe('⛔ what no capture proves still refuses', () => {
     return [host !== null || !(t.outputs || []).length, !b.ok]
   }
   it.each([
-    [6, 'ta.sma(close, len * 0.5)'], [6, 'ta.sma(close, 4.5)'], [6, 'ta.sma(close, 1 / len)'], [6, 'ta.wma(close, math.sqrt(len + 1) / 1)'],
+    [6, 'ta.sma(close, len * 0.5)'], [6, 'ta.sma(close, 4.5)'], [6, 'ta.wma(close, math.sqrt(len + 1) / 1)'],
   ])('Pine v%s: %s', (version, call) => { expect(guard(version, call)).toEqual([true, true]) })
+  // (`hist-check-583`: a length cut to 0 stops the script where the call runs, "Invalid value of the 'length' argument (0)")
+  it('Pine v6: ta.sma(close, 1 / len) runs and stops at the call', () => {
+    const TEN = Array.from({ length: 10 }, (_, i) => ({ t: 1700000000 + i * 86400, o: 10, h: 12, l: 9, c: 11, v: 5 }))
+    expect(guard(6, 'ta.sma(close, 1 / len)')).toEqual([true, false])
+    expect(() => runLane('//@version=6\nindicator("t")\nlen = input(9)\nvar float x = 0.0\nx := nz(x[1]) + close\nplot(ta.sma(x, 1 / len))\n', TEN)).toThrow(/length/)
+  })
   it.each([[6, 'ta.sma(close, len / 2)'], [6, 'ta.stdev(close, len / 2)'], [6, 'ta.sma(close, len / 2 * 3)'], [4, 'rma(close, len / 2)'], [2, 'lowest(close, len / 2)'], [3, 'sma(close, len / 2)'], [4, 'close[len / 2 + 1]']])('CONTROL: Pine v%s: %s is served', (version, call) => {
     expect(guard(version, call)).toEqual([false, false])
   })

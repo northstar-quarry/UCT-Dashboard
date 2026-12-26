@@ -402,7 +402,10 @@ from api.routers.breadthpack_router import router as breadthpack_router
 from api.routers.earningspack_router import router as earningspack_router
 from api.routers.intradaypack_router import router as intradaypack_router
 from api.discord_watchlist import register_discord_routes
-from api.services.auth_db import init_db as _init_auth_db
+# ⛔ The start-up form, not a bare init_db: it tries again, logs an ERROR that names what failed, and never raises
+# (api/services/auth_db.py, "Start-up, and what happens when it did not work"). The name is kept: two rails read
+# the lifespan for a call to `_init_auth_db()`.
+from api.services.auth_db import init_db_at_startup as _init_auth_db
 from api.services.voice_audio_cache import purge_expired as _voice_cache_purge
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse as StarletteJSONResponse
@@ -2186,6 +2189,14 @@ def start_screener_snapshot_warm():
             print(f"[startup] screener self-warm: early init_db failed "
                   f"(warm/build path will retry): {type(e).__name__}: {e}")
         try:
+            # ALSO before the delay: the first member to open the Screener after a deploy
+            # waited on the disk for this (see `read_into_memory`).
+            began = time.monotonic()
+            read = snapshot_db.read_into_memory()
+            print(f"[startup] screener tables read into memory in {time.monotonic() - began:.1f} s: {read}")
+        except Exception as e:
+            print(f"[startup] screener tables NOT read into memory: {type(e).__name__}: {e}")
+        try:
             time.sleep(delay)
             # Imported HERE, not closed over from the caller. The previous cut
             # of this block referenced a `snapshot_builder` bound in another
@@ -2250,7 +2261,7 @@ def _nightly_shortfall(stats: dict):
     current = sb.get("current_rows")
     if sb.get("error"):
         return f"the settled bars for {sb.get('session')} could not be fetched ({sb['error']})"
-    if current is not None and built and current < built * NIGHTLY_CURRENT_SHARE:
+    if current is not None and built and current + _quiet_rows(sb) < built * NIGHTLY_CURRENT_SHARE:
         return (f"only {current:,} of {built:,} rows end on the last session "
                 f"({sb.get('session')}); the rest were built on older prices")
     return None
@@ -2260,6 +2271,20 @@ def _nightly_shortfall(stats: dict):
 #: delistings inside the stale window and names the grouped frame does not carry
 #: legitimately fall short; measured below 1% on 2026-10-16 once caught up.
 NIGHTLY_CURRENT_SHARE = 0.95
+#: The session's frame must be at least this share of the largest earlier one before a name it lacks counts as not traded.
+NIGHTLY_WHOLE_FRAME_SHARE = 0.9
+
+
+def _quiet_rows(sb: dict) -> int:
+    """Rows as current as they can be: their stored newest bar is the settled one, and no later frame holds a trade
+    (`catchup_outcome` "no_trades"). Christmas Eve 2026, a half day: 10,634 of 11,219 rows ended on the session (94.8%)
+    and 202 more had not traded, so a good build was called stale and the day's record was not kept. A cut-off frame lacks
+    names that did trade, so it proves nothing: 0 unless the session's frame is whole beside the earlier ones."""
+    caught = sb.get("catchup") or {}
+    sizes = [n for n in (caught.get("frames") or {}).values() if isinstance(n, int)]
+    if not sizes or (sb.get("fetched") or 0) < max(sizes) * NIGHTLY_WHOLE_FRAME_SHARE:
+        return 0
+    return int(caught.get("no_trades") or 0)
 
 
 def _alert_if_nightly_short(stats: dict) -> None:
@@ -5483,10 +5508,15 @@ async def lifespan(app: FastAPI):
         # a failed boot is not. This can never be fatal.
         print(f"[startup] cache snapshot restore failed (non-fatal, booting cold): {e}")
 
+    # ⚰️ This was `try: init_db() / except: print("... (non-fatal)")`: one locked database at start and the process
+    # served for the rest of its life without the support tables, with one stdout line to show for it. It now tries
+    # more than once and says so at ERROR; what still fails is healed (or answered 503) by the first request that
+    # needs it. The except is a belt: the call does not raise.
     try:
-        _init_auth_db()
-    except Exception as e:
-        print(f"[startup] Auth DB init error (non-fatal): {e}")
+        if not _init_auth_db():
+            logging.getLogger(__name__).error("[startup] auth database is NOT ready: see the lines above")
+    except Exception:
+        logging.getLogger(__name__).exception("[startup] auth database init raised")
 
     # Promote any ADMIN_EMAILS user already in the DB to role='admin' on boot,
     # so admin grants take effect immediately without requiring the user to
@@ -5523,6 +5553,21 @@ async def lifespan(app: FastAPI):
         _frp.start()
     except Exception as e:
         print(f"[startup] Reconcile purge scheduling (non-fatal): {e}")
+
+    # (review-6508 R3-1) The workspace document store's schema, built HERE, before the pod serves, while nothing else
+    # connects: a step that builds something (idx_workspace_doc_source over a 274 MB table) holds SQLite's write lock,
+    # and every connect overlapping it in a serving pod waited out the 2 s busy timeout and failed. Once per process
+    # from here on (workspace_doc_store._connect). A failure never stops the boot: it is logged, and the first request
+    # runs the same step lazily (waiting up to SCHEMA_BUSY_MS, never failing on the lock).
+    try:
+        from api.services import workspace_doc_store as _wds_boot
+        if _wds_boot.is_enabled():
+            _wds_s = _wds_boot.ensure_schema()
+            print(f"[startup] workspace document store schema ready in {_wds_s * 1000:.0f} ms")
+    except Exception as e:  # noqa: BLE001 - never block the start on it
+        logging.getLogger(__name__).error(
+            "[startup] workspace document store schema NOT built at boot (the first request builds it): %s: %s",
+            type(e).__name__, e)
     _boot_mark("store-inits")
 
     # Initialize tweets.db schema unconditionally -- the schema is tiny and
@@ -8364,22 +8409,19 @@ async def lifespan(app: FastAPI):
         # job scans the WHOLE prior-day US-stocks flat file (us_stocks_sip/
         # trades_v1, T+1, ~3.5GB, streamed) and captures EVERY ticker's
         # off-exchange >= $4M prints — dark pool matters most on off-radar names
-        # the universe can't see. Runs 11:45 ET (after the ~11:00 T+1 publish),
-        # WEB-side (owns darkpool.db). Self-gates on DARKPOOL_FLATFILE_ENABLED=1
-        # (ships DARK — a deploy alone does nothing). Dedup makes it safe beside
-        # the per-ticker pass.
+        # the universe can't see. ⛔ The scan is a CHILD PROCESS and web's jobs
+        # process starts it (jobs_split "darkpool_flatfile", api/darkpool_flatfile_jobs.py:
+        # what is owed, when, and the retries). This hourly look is the stand-in for when
+        # the jobs process is off or gave up: it steps aside at run time otherwise.
+        # Self-gates on DARKPOOL_FLATFILE_ENABLED=1.
         try:
-            from api.darkpool_flatfile_ingest import scheduled_run as _dp_ff_run
+            from api.darkpool_flatfile_jobs import leader_tick as _dp_ff_tick
             _scheduler.add_job(
-                _dp_ff_run,
-                # Mon-SAT (2026-08-29): Friday's T+1 flat file publishes on
-                # Saturday (verified 2026-08-29), so Saturday backfills Friday
-                # instead of waiting for Monday. Monday's run is the backstop if
-                # the file publishes after 11:45 ET.
-                trigger=CronTrigger(day_of_week="mon-sat", hour=11, minute=45, timezone=_ET),
+                _dp_ff_tick,
+                trigger=CronTrigger(minute=45, timezone=_ET),
                 id="darkpool_flatfile_ingest", max_instances=1, replace_existing=True,
-                misfire_grace_time=7200)
-            print("[startup] darkpool ALL-SYMBOLS flat-file ingest scheduled (Mon-Sat 11:45 ET, gated)")
+                misfire_grace_time=1800, coalesce=True)
+            print("[startup] darkpool ALL-SYMBOLS flat-file ingest: the jobs process runs it; stand-in look hourly")
         except Exception as _e_dpff:
             print(f"[startup] darkpool flat-file ingest job skip: {_e_dpff}")
 
@@ -11932,6 +11974,20 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"[startup] indicator support digest job registration failed (non-fatal): {e}")
 
+        # Support: the owner's morning digest (08:00 ET) and the overdue alarm (16:30 ET), weekdays
+        # (api/services/support_digest.py). ⛔ Not an APScheduler job here: new scheduled work does not go
+        # beside member requests (tests/test_web_jobs_census.py). It runs on its own clock in web's jobs
+        # process (jobs_split "support_digest"); this leader runs the same loop only when no jobs process
+        # has it, and after a hand-back (registered below). SUPPORT_DIGEST_POST=off silences both.
+        _boot_mark("support-digest")
+        try:
+            from api.services import jobs_split as _js_sd, support_digest as _support_digest
+            if not _light_skip("support-digest"):        # a developer PC posts no digest
+                if _js_sd.leader_runs(_support_digest.JOB_NAME):
+                    _support_digest.start_loop()
+        except Exception as e:
+            print(f"[startup] support digest start failed (non-fatal): {e}")
+
         # Chart-data monitor dead-man (P0a): the worker-side synthetic monitor POSTs a heartbeat
         # here after every cycle; this job pages ops once when the beats stop (chart_monitor/deadman.py).
         _boot_mark("S10259")
@@ -11974,6 +12030,8 @@ async def lifespan(app: FastAPI):
             _js.on_handback(_js_mt.JOB_NAME, _js_mt.start_after_handback)
             from api.services import theme_index as _js_ti
             _js.on_handback(_js_ti.JOB_NAME, _js_ti.start_after_handback)
+            from api.services import support_digest as _js_sdg
+            _js.on_handback(_js_sdg.JOB_NAME, _js_sdg.start_loop)
             if _js.start_handback_watch():
                 print(f"[startup] jobs process tasks {_js.moved()}: the leader watches for a hand-back")
         except Exception as e:  # noqa: BLE001
@@ -12658,6 +12716,7 @@ def _is_gzip_exempt(path: str) -> bool:
         or path == "/api/community/chat/stream"          # Floor live-chat SSE
         or path == "/api/trade-exchange-news/stream"     # Trade Exchange News SSE
         or path == "/api/ai-search/stream"               # AI Search token stream
+        or path == "/api/user-definitions/converse/stream"  # Create Indicator turn, said as it goes (SSE)
         or path == "/api/agent/turn/stream"              # UCT Agent turn (answer streaming)
         or path == "/api/agent/turn/resume"              # UCT Agent turn resumed after an approval card (same SSE)
         or path == "/api/j2/ask/stream"                  # unified Ask token stream
@@ -12714,6 +12773,11 @@ from api.services.web_follower_proxy import WebRoleMiddleware as _WebRole  # noq
 app.add_middleware(_WebRole)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+# The support tables could not be migrated at start and the request that needed them could not do it either: a 503
+# with words a member can read, never a 500 ("no such table") or a traceback. Raised by auth_db.ensure_support_ready.
+from api.services.auth_db import SupportNotReady as _SupportNotReady  # noqa: E402
+from api.routers.auth import support_not_ready_response as _support_not_ready_response  # noqa: E402
+app.add_exception_handler(_SupportNotReady, _support_not_ready_response)
 # A custom-breadth store that cannot be used right now (damaged, being repaired, shutting down) answers 503 with a
 # rate-limited log line, never an ASGI traceback (incident 2026-12-12).
 from api.services import breadth_custom_recover as _bc_recover  # noqa: E402
@@ -13566,6 +13630,15 @@ app.include_router(pine_runtime_telemetry_router.router)  # /api/pine-runtime-te
 from api.routers import indicator_support as indicator_support_router  # noqa: E402
 app.include_router(indicator_support_router.router)  # /api/indicator-support/* — Pine support loop Phase A: gap counts + opt-in mismatch reports (docs/pine/support-loop/PHASE-A.md)
 app.include_router(indicator_support_router.internal_router)  # /api/internal/indicator-support/* — Phase B digest + triage door, PUSH_SECRET bearer (docs/pine/support-loop/PHASE-B.md)
+from api.routers import support_handoff as support_handoff_router  # noqa: E402
+app.include_router(support_handoff_router.internal_router)  # /api/internal/support-handoff/*: Release 5, the developers' hand-off. The machine door, PUSH_SECRET bearer (the indicator-support door's own guard)
+app.include_router(support_handoff_router.admin_router)  # /api/auth/admin/tickets/{id}/handoff: Release 5, the owner sends a report to the developers and takes it back
+from api.routers import discord_reports as discord_reports_router  # noqa: E402
+app.include_router(discord_reports_router.admin_router)  # /api/auth/admin/discord-reports*: Release 6, the owner's list of what people sent with /report in Discord
+from api.routers import whats_new as whats_new_router  # noqa: E402
+app.include_router(whats_new_router.member_router)  # /api/auth/whats-new: Release 6, the published weeks of product news; session only, a member without a plan reads it too
+app.include_router(whats_new_router.admin_router)  # /api/auth/admin/whats-new*: Release 6, the owner writes, publishes and (only when he ticks the box) posts the week in Discord
+app.include_router(whats_new_router.internal_router)  # /api/internal/whats-new/drafts*: Release 6, a session drafts lines and nothing else. The machine door, PUSH_SECRET bearer
 from api.routers import pine_libraries as pine_libraries_router  # noqa: E402
 app.include_router(pine_libraries_router.router)  # /api/pine/libraries/* — L1: an imported Pine library's source + licence, from a data-dir store (never git)
 app.include_router(theme_index_router.router)

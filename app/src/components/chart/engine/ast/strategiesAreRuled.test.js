@@ -187,9 +187,11 @@ describe('D7: the strategy-backtest scorecard wording', () => {
     // SPY 1D from 1993 and AAPL 1D from 1980, each scrolled back to its listing) grading MATCH
     // 53 since 2026-12-06 (coverage C, engine 99): B-TRAIL, B-ROUND-TRAIL, B-TRAIL-PLACED (W9-X1) and B-EXIT-QTY,
     // B-EXIT-QTY-BASE, B-EXIT-GAP-ORDER (W9-X2), each capture grading MATCH
-    expect(pinnedBrokerRules()).toHaveLength(87)
+    // 98 since 2026-12-24 (engine 153): what a strategy says of itself and the exits of several trades (hist-check-531 to -549)
+    // 99 since 2026-12-25 (engine 155): which trade a position is named after (hist-check-664)
+    expect(pinnedBrokerRules()).toHaveLength(99)
     expect(strategyScorecardWording()).toBe(
-      `87 of ${BROKER_RULE_IDS.length} broker rules are pinned, each verified against a TradingView capture. `
+      `99 of ${BROKER_RULE_IDS.length} broker rules are pinned, each verified against a TradingView capture. `
       + 'A backtest that reaches an unpinned rule stops and refuses by name (runtime:strategy-unpinned). '
       + 'Strategy backtests are not served to members yet.')
     // ⭐ THE ONE PLACE THE VOCABULARY'S SIZE IS PINNED (dated 2026-11-08): 22 S1/T1 rules + 6 W9-T6
@@ -236,7 +238,8 @@ describe('D7: the strategy-backtest scorecard wording', () => {
     // + 4 (dated 2026-12-22, engine 128): B-QTY-COST, B-QTY-PART, B-SAME-STOP, B-PART-COST; + 2 of the same captures: B-ENTER-CLOSE, B-CLOSE-PCT
     // + 6 (dated 2026-12-24, engine 150): B-PLACED-ORDER, B-CLOSE-FIFO, B-FUNDS-TURN, B-MARGIN-CALL-ONE, B-MARGIN-CALL-LAST,
     // B-MARGIN-CALL-LONG (hist-check-426 to -438)
-    expect(BROKER_RULE_IDS.length).toBe(96)
+    // + 11 (dated 2026-12-24, engine 153): a strategy's own figures and pyramided exits (hist-check-531 to -549)
+    expect(BROKER_RULE_IDS.length).toBe(108)
   })
 
   it('counts a pin only when the ledger holds it, and only for a rule the broker names', () => {

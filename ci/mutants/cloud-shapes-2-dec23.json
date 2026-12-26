@@ -168,8 +168,8 @@
    "id": "CU-2",
    "mutant": "the symbol's own currency is refused",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "pineVersion, bindConsts['syminfo.currency'] || null)",
-   "to": "pineVersion, null)",
+   "from": "const quoted = bindConsts['syminfo.currency'] || (",
+   "to": "const quoted = null || (",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'trade for trade'",
    "expectRed": "cloudShapes2"
   },

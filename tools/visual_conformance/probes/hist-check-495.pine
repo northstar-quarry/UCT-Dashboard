@@ -1,0 +1,26 @@
+//@version=6
+indicator("Hist Check 495", overlay = false)
+v = (bar_index % 5 + 1) / 6
+p(m, r) =>
+     m
+     + r
+q(m, r) =>
+    x = m > 0.5 ? r
+     : -r
+    x
+     - 0.25
+s(m) =>
+      m > 0.5 ? 1
+     : m > 0.3 ? 2
+     : 3
+w(m) =>
+    y = m
+    y > 0.5
+     and y < 0.9 ? 5 : 6
+t = v
+ + 10
+plot(p(v, 1), "p")
+plot(q(v, 2), "q", color.red)
+plot(s(v), "s", color.green)
+plot(w(v), "w", color.purple)
+plot(t, "t", color.orange)

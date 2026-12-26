@@ -1,6 +1,6 @@
 /**
  * Day rules checklist — user-defined trading rules with checkboxes.
- * Persists via the shared day-notes mutation.
+ * Persists via the shared day-notes mutation, and saves ONLY the rules (the server keeps the rest).
  */
 
 import { useState } from 'react'
@@ -11,18 +11,12 @@ import Input from '../../../../components/ui/Input'
 const MAX_RULES = 25
 
 export default function DayRulesChecklist({
-  notes = '',
-  prepNotes = '',
-  midDayNotes = '',
-  recapNotes = '',
-  attachments = [],
   rules = [],
   onSave,
   saving,
   // The member's standing rules (labels), offered for a day that does not have them yet.
   myRules = [],
 }) {
-  const narrativeBundle = { notes, prepNotes, midDayNotes, recapNotes }
   const [newLabel, setNewLabel] = useState('')
   const [error, setError] = useState(null)
 
@@ -38,7 +32,7 @@ export default function DayRulesChecklist({
       ...rules,
       { id: uid(), label, checked: false },
     ]
-    const ok = await onSave({ ...narrativeBundle, attachments, rules: next })
+    const ok = await onSave({ rules: next })
     if (ok) setNewLabel('')
     else setError("Couldn't save rule.")
   }
@@ -47,13 +41,13 @@ export default function DayRulesChecklist({
     const next = rules.map((r, i) =>
       i === idx ? { ...r, checked: !r.checked } : r
     )
-    const ok = await onSave({ ...narrativeBundle, attachments, rules: next })
+    const ok = await onSave({ rules: next })
     if (!ok) setError("Couldn't update rule.")
   }
 
   const removeRule = async (idx) => {
     const next = rules.filter((_, i) => i !== idx)
-    const ok = await onSave({ ...narrativeBundle, attachments, rules: next })
+    const ok = await onSave({ rules: next })
     if (!ok) setError("Couldn't remove rule.")
   }
 
@@ -64,7 +58,7 @@ export default function DayRulesChecklist({
   const addMine = async () => {
     setError(null)
     const next = [...rules, ...offered.map((label) => ({ id: uid(), label, checked: false }))]
-    const ok = await onSave({ ...narrativeBundle, attachments, rules: next })
+    const ok = await onSave({ rules: next })
     if (!ok) setError("Couldn't add your rules.")
   }
 

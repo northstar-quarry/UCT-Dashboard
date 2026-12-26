@@ -212,9 +212,8 @@ describe('⛔⛔ `barstate.*` folds for a screen and is EVALUATED for a pane', (
 
   it('⭐ barstate.isnew is a COLUMN on BOTH — never the screener\'s constant fold', () => {
     // ⚰️ IT USED TO FOLD TO `close` FOR THE SCREENER (the constant 1), then refused by name
-    // (RULING-0927). RULING-ISNEW-CLOSED (2026-12-11): a column, 1 on history and BLANK on
-    // the newest bar, on both contracts; the screener gets no fold because its newest bar
-    // is exactly the blank one.
+    // (RULING-0927). Now a column on both contracts (engine 153: the bar's own `ishistory`); the
+    // screener gets no fold because its newest bar is exactly the one that may still be forming.
     for (const opts of [{}, { strict: true }]) {
       const r = translatePine(each('isnew'), opts)
       expect(r.ok, `isnew refused on ${JSON.stringify(opts)}`).toBe(true)

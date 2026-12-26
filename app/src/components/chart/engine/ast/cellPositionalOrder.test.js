@@ -107,9 +107,9 @@ describe('rail 2 — a positional cell and the same cell written with names are 
     expect(props.bgcolor.node.hex).toBe('#F23645')
     expect(props.tooltip).toEqual({ v: 'text', node: { t: 'lit', s: 'tip' } })
     expect(props.text_formatting).toEqual({ v: 'const', value: 'bold' })
-    // `text_font_family` is named unsupported on both spellings, never silently lost.
-    expect(diag(p).unsupportedProps).toEqual(diag(n).unsupportedProps)
-    expect((diag(p).unsupportedProps || []).some((s) => s.startsWith('cell.text_font_family'))).toBe(true)
+    // `text_font_family` is carried on both spellings (engine 152; it was named unsupported before)
+    expect(props.text_font_family).toEqual({ v: 'const', value: 'default' })
+    expect([diag(p).unsupportedProps || [], diag(n).unsupportedProps || []]).toEqual([[], []])
   })
 
   it('eight positional arguments: size and background land where the named call puts them', () => {

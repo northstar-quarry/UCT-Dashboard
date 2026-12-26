@@ -25,6 +25,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
 from api.middleware.auth_middleware import get_current_user
 from api.services.cache import TTLCache
+from api.services.crypto_rows import pair_rows as _pair_rows
 from api.services.massive import _get_client, _detect_session, _ext_price_for, to_polygon_symbol
 
 router = APIRouter()
@@ -990,71 +991,6 @@ def _is_pair(tk: str) -> bool:
         return bool(crypto_bars.is_pair(tk))
     except Exception:
         return False
-
-
-def _px(v):
-    """A pair's price for a list row, with the decimals the lists write it in (`app/src/lib/priceDecimals.js`): cents from
-    10 up, four decimals from 1 to 10 (rounded to cents, XRP at 2.1436 read "2.1400"), six significant digits below one."""
-    if v is None:
-        return None
-    v = float(v)
-    if abs(v) < 1:
-        return float(f"{v:.6g}")
-    return round(v, 2 if abs(v) >= 10 else 4)
-
-
-def _pair_row(q: dict) -> dict | None:
-    """One `/api/live-prices` row from a pair's quote, or None while it has no price. The stock row's fields, read the
-    way a market that never closes reads them: one session (`regular`), no extended-hours price."""
-    try:
-        price = float(q.get("price") or 0)
-    except (TypeError, ValueError):
-        return None
-    if price <= 0:
-        return None
-    as_of = q.get("as_of")
-    fetched = q.get("fetched_at")
-    hi, lo = q.get("day_high"), q.get("day_low")
-    pct = q.get("change_pct")
-    return {
-        "price": _px(price),
-        "change_pct": round(float(pct), 4) if pct is not None else None,
-        "change": _px(q.get("change")),
-        "volume": int(q["volume"]) if q.get("volume") is not None else None,
-        "day_open": _px(q.get("open")),
-        "day_high": _px(max(float(hi), price)) if hi is not None else None,
-        "day_low": _px(min(float(lo), price)) if lo is not None else None,
-        "prev_close": _px(q.get("prev_close")),
-        "day_close": _px(price),
-        "ext_price": None, "ext_session": None,
-        "market_session": "regular", "ext_fresh": False, "ext_volume": None,
-        "rth_close": None, "rth_volume": None,
-        "observed_at": int(as_of) if as_of else None,
-        "observed_ms": int(float(as_of) * 1000) if as_of else None,
-        "last_trade_ms": None,
-        "fetched_at_ms": int(float(fetched) * 1000) if fetched else None,
-        "asset_class": "crypto",
-        "source": q.get("source"),
-    }
-
-
-def _pair_rows(pairs: list) -> dict:
-    """{pair: row} for the pairs that have a price now. Never raises, never waits on a vendor."""
-    out: dict = {}
-    if not pairs:
-        return out
-    try:
-        from api import crypto_bars
-    except Exception:
-        return out
-    for tk in pairs:
-        try:
-            row = _pair_row(crypto_bars.list_quote(tk))
-        except Exception:
-            row = None
-        if row is not None:
-            out[tk] = row
-    return out
 
 
 def get_live_prices(

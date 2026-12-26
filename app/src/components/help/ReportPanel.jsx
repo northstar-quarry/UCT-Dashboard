@@ -1,0 +1,545 @@
+// The report panel (Release 2 spec B1 to B5; Release 3 adds the picture): "Report a problem", "Share an idea", "Ask a
+// question", over the page the member is on. A lazy chunk: the host (HelpHost.jsx) and the error screen
+// (AppErrorFallback.jsx) each load it on a press. It uses no router and no auth hook, so it also works when the whole
+// app tree has fallen: navigation is the `onNavigate` prop, or a plain link when `standalone`.
+//
+// States: writing -> sending -> sent (the receipt REPLACES the form and stays until closed), or back to writing with
+// one line saying why it did not send (the words are kept, and pressing Send again with the same words is the same
+// report: reportDraft.js tokenFor). Offline, a report WAITS (reportOutbox.js) and goes when the browser is back.
+//
+// ⛔ FOCUS NEVER FALLS TO THE PAGE'S BODY WHILE THE PANEL IS OPEN. Send is never `disabled` (a disabled button drops
+// the focus it holds, and from the body Escape is dead and Tab starts at the top of the page): it is `aria-disabled`
+// and keeps focus while it sends. After a send that failed, focus goes to the text box; after one that worked, to the
+// receipt's heading. The panel moves focus only when focus is already in it or nowhere: a member who has clicked back
+// into the page (the card and the docked pane leave it live) keeps their place.
+// ⛔ A SEND OUTLIVES THE PANEL. Closing the panel while it sends loses nothing: the send is kept in reportDraft.js, and
+// the next panel to open, by any door, shows its receipt first (or the words again, with why it did not send).
+// ⛔ THE PICTURE (Release 3). The row (PictureRow.jsx) shows it before anything is sent. The words go first and the
+// receipt never waits for the picture: it is uploaded after them, under the report's first message, and the receipt
+// says how that went. What is uploaded is the flattened picture the row hands over at Send, and nothing else.
+// ⛔ THE PICTURE LIVES HERE, ABOVE THE ROW (pictureKeeper.js). This component is a card on a wide window and a sheet
+// at 1024 px or narrower, and the row is mounted again when the window crosses that line: the picture, its boxes,
+// "Hide my amounts" and Remove are held in a keeper made here, in memory, next to the draft, so they survive it. And
+// once the member has used the row, no picture is ever taken by itself again for this open panel.
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import Textarea from '../ui/Textarea'
+import UIcon from '../ui/UIcon'
+import { SUPPORT_MESSAGE_MAX } from '../../lib/supportLimits'
+import { BAR_COPY, barNotes, barSentence } from '../../lib/barWords'
+import PictureRow from './PictureRow'
+import ReportFrame from './ReportFrame'
+import { createPictureKeeper } from './pictureKeeper'
+import useHeldPlace from './useHeldPlace'
+import useKeyboardInset from './useKeyboardInset'
+import useReportLayout from './useReportLayout'
+import { collectReportContext, contextLine, foldRows, foldSummary, foldSummaryList } from './reportContext'
+import {
+  getDraft, keepReceipt, pictureRemoved, resetDrafts, seenReceipt, sendInFlight, sendSettler, setDraft,
+  setPictureRemoved, startSend, startText, tokenFor, unseenReceipt,
+} from './reportDraft'
+import {
+  askOptions, deliver, isOffline, onOutbox, pictureSetting, queueReport, releaseUpload, retryUpload, takeBack,
+  uploadState, waitingReport, watchUpload,
+} from './reportOutbox'
+import {
+  DONE_LABEL, EDIT_LABEL, FOLD_TITLE, KIND_COPY, NEVER_SENT_LEAD, NEVER_SENT_REST, NEVER_SENT_WITH_PICTURE,
+  OFFLINE_LINE, PICTURE_FAILED, PICTURE_RETRY, PICTURE_SENDING, PICTURE_SENT, REPLY_PROMISE, REPORTS_HREF,
+  SEE_REPORTS_LABEL, SEND_FAILED, SEND_LABEL, SENDING_LABEL, SENT_WORD, TOO_SHORT, WAITING_LABEL, enoughToSend,
+  isMacLike, panelKind, receiptHeading, sendHint,
+} from './reportCopy'
+import { shotInputs, shotMode } from './shot/shotPolicy'
+import css from './ReportPanel.module.css'
+
+/** Where the words go. The one that sends them is reportOutbox.js sendReport (ReportPanel.picture.test.jsx holds the
+ *  two addresses equal). */
+export const REPORTS_URL = '/api/auth/reports'
+
+const NO_PICTURE = Object.freeze({ shot: 'none', hidden: true, attached: false })
+
+const doc = () => (typeof document !== 'undefined' ? document : null)
+
+/** May the panel move focus to `el`? When focus is already in the panel, or nowhere. */
+function focusIsOurs(el) {
+  const at = doc()?.activeElement
+  if (!at || at === document.body || at === document.documentElement) return true
+  const panel = el.closest('[role="dialog"]')
+  return !!panel && panel.contains(at)
+}
+
+/**
+ * The shortcut pressed while a panel is open and focus is elsewhere in the page: focus goes to the panel's text box
+ * (or its receipt). False when there is no panel, or focus is already in it: the host then closes it (HelpHost.jsx).
+ */
+function takeFocus() {
+  const inner = doc()?.querySelector('[data-report-form], [data-report-receipt]')
+  const panel = inner?.closest('[role="dialog"]')
+  if (!panel || panel.contains(document.activeElement)) return false
+  const target = inner.querySelector('[data-report-text], [data-report-heading]')
+  target?.focus({ preventScroll: true })
+  return panel.contains(document.activeElement)
+}
+
+/** The "What we send" fold: a real disclosure (a button that says whether it is open, and the region it opens).
+ *  `up`: the panel is anchored to the bottom of the screen, so the rows open ABOVE the row that was pressed and it
+ *  stays under the finger. The order in the document is the same either way (the button, then what it opens).
+ *  `withPicture`: a picture goes with this report, and the last line says so. */
+function WhatWeSend({ rows, up, withPicture }) {
+  const [open, setOpen] = useState(false)
+  const regionId = useId()
+  const hold = useHeldPlace()
+  const toggle = (e) => {
+    hold(e.currentTarget)
+    setOpen((v) => !v)
+  }
+  return (
+    <div className={css.fold} data-open={open ? '' : undefined} data-opens={up ? 'up' : 'down'}>
+      <button type="button" className={css.foldSummary} aria-expanded={open} aria-controls={regionId}
+        aria-label={foldSummary(rows)} onClick={toggle}>
+        <UIcon name="chevronRight" size={14} gold={false} className={css.foldChevron} />
+        <span className={css.foldTitle}>{FOLD_TITLE}</span>
+        {/* kept in the row while open (only hidden), so the row's height and the title's place never change */}
+        <span className={css.foldList} data-hidden={open ? '' : undefined}>{foldSummaryList(rows)}</span>
+      </button>
+      <div id={regionId} className={css.foldRegion} hidden={!open}>
+        <div className={css.foldInner}>
+          <dl className={css.rows}>
+            {rows.map((r) => (
+              <div key={r.key} className={css.row}>
+                <dt className={css.rowLabel}>{r.label}</dt>
+                <dd className={css.rowValue}>
+                  {r.value}
+                  {r.note ? <span className={css.rowNote}>{r.note}</span> : null}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {withPicture
+            ? <p className={css.never} data-with-picture="">{NEVER_SENT_WITH_PICTURE}</p>
+            : <p className={css.never}><strong>{NEVER_SENT_LEAD}</strong> {NEVER_SENT_REST}</p>}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** How a sent report's picture is doing (reportOutbox.js uploadState), followed live. Null when it had none. */
+function useUpload(key) {
+  const subscribe = useCallback((fn) => watchUpload(key, fn), [key])
+  const read = useCallback(() => uploadState(key), [key])
+  return useSyncExternalStore(subscribe, read, read)
+}
+
+/** This kind's report in the offline queue, as one word a store can hand out: '' (none), 'waiting', or 'flying'
+ *  (a try is on its way). */
+const waitingWord = (kind) => {
+  const entry = waitingReport(kind)
+  return entry ? (entry.flying === true ? 'flying' : 'waiting') : ''
+}
+
+export default function ReportPanel({
+  kind: asked = 'problem', prefill = '', context = null, returnTo = null, overModal = false, standalone = false,
+  onNavigate, onClose,
+}) {
+  const kind = panelKind(asked)
+  const layout = useReportLayout(overModal)
+  // a card or a modal on a wide screen; a sheet where a soft keyboard can cover the bottom of the screen
+  const wide = layout === 'card' || layout === 'modal'
+  // anchored to the bottom of the screen: what opens in it opens upward (the docked pane hangs from the top)
+  const fromBottom = layout === 'card' || layout === 'bottom-sheet'
+
+  // Collected ONCE, as the panel opens, and frozen: what the fold shows is what Send sends. (The one word that says
+  // what became of the picture, `shot`, is set at Send from the row: reportContext.js SHOT_WORDS.)
+  const [ctx] = useState(() => collectReportContext(context))
+  const where = contextLine(ctx)
+  // The bar a chart menu reported (Release 4): its words are made once, from the frozen context, so the block above
+  // the text box reads the same in every layout, and when the window crosses 1024 px and the layout changes.
+  const [barWords] = useState(() => {
+    const line = ctx.bar ? barSentence(ctx.bar) : ''
+    return line ? { line, notes: barNotes(ctx.bar) } : null
+  })
+
+  // What the last panel left behind (reportDraft.js): the receipt of a send that answered after it closed, shown
+  // first whichever door opened this one; or this kind's send still on its way. Read without changing anything (a
+  // render may run twice); the effects below take them.
+  const [late] = useState(unseenReceipt)
+  const [flying] = useState(() => (late ? null : sendInFlight(kind)))
+  // this kind's report that waits for the browser to be online again (reportOutbox.js): { flying } or null
+  // (read live from the queue, so a report that goes between this panel's paint and its effects is never missed)
+  const readWaiting = useCallback(() => (late ? '' : waitingWord(kind)), [kind, late])
+  const waitWord = useSyncExternalStore(onOutbox, readWaiting, readWaiting)
+  const waiting = useMemo(() => (waitWord ? { flying: waitWord === 'flying' } : null), [waitWord])
+  const [held] = useState(() => (late ? null : waitingReport(kind)))
+
+  // The member's own words are never dropped, and neither is what this panel was opened about (reportDraft.startText).
+  const [text, setText] = useState(() => startText(kind, prefill))
+  const [sending, setSending] = useState(!!flying)
+  // why it did not send (a send that failed while the panel was closed says so when its words are opened again)
+  const [problem, setProblem] = useState(() => (late || flying || held ? '' : getDraft(kind)?.line || ''))
+  // "Write a few words first." once the words are there: its line keeps its room (nothing moves under the member's
+  // typing) and says nothing, until the next Send
+  const [spent, setSpent] = useState(false)
+  const [receipt, setReceipt] = useState(() => (late ? { ...late, height: 0 } : null))   // { kind, no, words, height }
+  const [nudge, setNudge] = useState(0)          // goes up when focus belongs back in the text box
+  const textRef = useRef(null)
+  const formRef = useRef(null)
+  const sendRef = useRef(null)
+  const headingRef = useRef(null)
+  const pictureRef = useRef(null)
+  const alive = useRef(true)
+  const watching = useRef(null)
+  const shown = useRef(late)                     // the receipt on screen, as reportDraft.js holds it
+  const typed = useRef(0)
+  const alertId = useId()
+  const barId = useId()
+  const hold = useHeldPlace()
+  useKeyboardInset(formRef, !wide)
+
+  // ── the picture: who gets what (shot/shotPolicy.js), and what the server lets this build do (ruling R3-3) ──────
+  const [inputs] = useState(() => shotInputs())
+  const [server, setServer] = useState(pictureSetting)        // '' until the server has answered
+  const [asking, setAsking] = useState(() => !pictureSetting())
+  const [info, setInfo] = useState(NO_PICTURE)                // what the row would send: { shot, hidden, attached }
+  const [seeded, setSeeded] = useState(null)        // { at, picture }: the picture that waits, and the keeper's drops then
+  const crash = ctx.crash === true
+  // what this device would do if the server lets it; and what it does (until the server has said, never by itself)
+  const own = shotMode({ ...inputs, kind, crash, server: 'auto' })
+  const mode = shotMode({ ...inputs, kind, crash, server: server || 'button' })
+  const removed = pictureRemoved(kind)
+  // The picture, its boxes and what the member did with the row: held here, so the row can be mounted again (the
+  // window crossing 1024 px swaps the card for a sheet) without losing them. In memory only; gone when this closes.
+  const [keeper] = useState(() => createPictureKeeper({ removed: pictureRemoved(kind), tall: own === 'auto' }))
+  useEffect(() => {
+    keeper.attach()
+    return () => keeper.release()
+  }, [keeper])
+  // another member took the page while this panel was open: the keeper has dropped its picture, and the one that
+  // came back from the queue for the member before goes from here too
+  const readDrops = useCallback(() => keeper.get().drops, [keeper])
+  const drops = useSyncExternalStore(keeper.subscribe, readDrops, readDrops)
+  const seed = seeded && seeded.at === drops ? seeded.picture : null
+  // and the bytes themselves are let go of: a picture is not kept in memory for a member who has gone
+  useEffect(() => {
+    let seen = keeper.get().drops
+    return keeper.subscribe(() => {
+      if (keeper.get().drops === seen) return
+      seen = keeper.get().drops
+      setSeeded(null)
+    })
+  }, [keeper])
+  // This panel drew its picture row before the server had said whether pictures are on. If the answer is no, the
+  // row's room stays (empty) for as long as this panel is open, so nothing jumps under the member. A panel opened
+  // once the answer is known reserves nothing.
+  const [reserved] = useState(() => !pictureSetting())
+  const typedAt = useCallback(() => typed.current, [])
+  const onRemoved = useCallback((v) => setPictureRemoved(kind, v), [kind])
+
+  useEffect(() => {
+    if (pictureSetting()) return undefined      // known since an earlier panel: the two states above started with it
+    // Nothing about a picture is offered or claimed until the server has said (ruling R3-3): the row shows nothing,
+    // at its own height. The row keeps the clock: 3 s after its first paint it offers the button, and an answer that
+    // comes later takes nothing by itself (PictureRow.jsx).
+    let on = true
+    askOptions().then((value) => {
+      if (!on) return
+      if (value) setServer(value)
+      setAsking(false)
+    })
+    return () => { on = false }
+  }, [])
+
+  const rows = useMemo(() => foldRows(ctx, mode === 'none' ? null : info), [ctx, info, mode])
+
+  // a late receipt belongs to the kind that was sent, whichever door opened this panel
+  const copy = KIND_COPY[receipt ? panelKind(receipt.kind) : kind]
+
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
+  useEffect(() => { if (late) seenReceipt(late) }, [late])
+
+  // The panel takes focus the moment it opens, in every layout (the card and the docked pane move no focus
+  // themselves): the text box, with the caret after any words already there, or the heading of a receipt it opened
+  // on. Again if the layout changes under it (a rotation).
+  useEffect(() => {
+    const box = textRef.current
+    const el = box || headingRef.current
+    if (!el) return
+    el.focus({ preventScroll: true })
+    if (!box) return
+    try {
+      box.setSelectionRange(box.value.length, box.value.length)
+      // words taller than the box (a prefill on a phone): the line the caret is on is the one shown
+      box.scrollTop = box.scrollHeight
+    } catch { /* not a text control here */ }
+  }, [layout])
+  // The receipt takes focus on its heading, so a screen reader says it and Tab starts at its buttons. (Send, which
+  // held focus, has just left the page with the form.) A layout effect, like the next one: focus moves in the same
+  // commit as what it moves for, so there is no frame in which it sits on the body.
+  useLayoutEffect(() => {
+    const el = headingRef.current
+    if (receipt && el && focusIsOurs(el)) el.focus({ preventScroll: true })
+  }, [receipt])
+  // It did not send, or there is too little to send: back to the words.
+  useLayoutEffect(() => {
+    const el = textRef.current
+    if (nudge && el && focusIsOurs(el)) el.focus({ preventScroll: true })
+  }, [nudge])
+
+  const ready = enoughToSend(text)
+
+  /** The alert line appears, changes or goes: Send (the control under the finger) keeps its place. */
+  const say = (line) => {
+    hold(sendRef.current)
+    setProblem(line)
+    setSpent(false)
+  }
+
+  /** A send has answered, by either road (its own flight, or the queue it waited in): the receipt, or why not. */
+  const arrived = (result) => {
+    if (!alive.current || shown.current) return
+    if (result.receipt) {
+      seenReceipt(result.receipt)
+      shown.current = result.receipt
+      // the receipt takes the form's place at the form's own height: nothing on screen moves as it arrives
+      const height = Math.round(formRef.current?.getBoundingClientRect?.().height || 0)
+      setReceipt({ ...result.receipt, height })
+    } else if ('line' in result) {
+      say(result.line || SEND_FAILED)
+      setNudge((n) => n + 1)
+    }
+  }
+  const arrivedRef = useRef(arrived)
+  useLayoutEffect(() => { arrivedRef.current = arrived })
+
+  /** This panel follows a send to its answer. A panel that has closed by then does nothing (reportDraft keeps it). */
+  const watch = (flight) => {
+    if (watching.current === flight) return
+    watching.current = flight
+    flight.then((result) => {
+      if (!alive.current || watching.current !== flight) return
+      watching.current = null
+      setSending(false)
+      arrivedRef.current(result)
+    })
+  }
+  // opened while this kind's send was still on its way: the same send, never a second one. (`watch` reads only refs
+  // and setters, so the effect has nothing else to follow.)
+  useEffect(() => { if (flying) watch(flying) }, [flying])
+
+  // The report that waits (offline) has finally gone: this panel shows its answer.
+  useEffect(() => {
+    if (late) return undefined
+    return onOutbox((event) => {
+      if (alive.current && event && event.kind === kind && event.result) arrivedRef.current(event.result)
+    })
+  }, [kind, late])
+  // Opened while one waits: the row shows the picture that waits with it (the flattened one; the page has moved on).
+  useEffect(() => {
+    const picture = held?.picture
+    if (!picture) return undefined
+    let on = true
+    const at = keeper.get().drops                   // a change of member after this point leaves the row without it
+    Promise.resolve(picture.flat).then((blob) => {
+      if (on && blob) setSeeded({ at, picture: { blob, width: picture.width, height: picture.height, source: picture.source, hidden: picture.hidden } })
+    }, () => {})
+    return () => { on = false }
+  }, [held, keeper])
+
+  // The sent report's picture (B6): followed while this panel shows the receipt. When the panel closes, an upload
+  // still running keeps going and its receipt is shown again by the next panel; a failed one is dropped (R3-8).
+  const uploadKey = receipt?.upload || ''
+  const upload = useUpload(uploadKey)
+  useEffect(() => {
+    if (!uploadKey) return undefined
+    const kept = shown.current
+    return () => releaseUpload(uploadKey, () => keepReceipt(kept))
+  }, [uploadKey])
+
+  const onText = (e) => {
+    const next = e.target.value
+    typed.current = typeof performance !== 'undefined' ? performance.now() : 0
+    setText(next)
+    setDraft(kind, next, typeof prefill === 'string' ? prefill : '')
+    if (problem === TOO_SHORT && enoughToSend(next)) setSpent(true)
+  }
+
+  function send() {
+    if (sending || waiting) return
+    if (!enoughToSend(text)) {
+      say(TOO_SHORT)
+      setNudge((n) => n + 1)
+      return
+    }
+    say('')
+    const words = text
+    // The row hands over what goes: the word for the report, and the flattened picture (or none). A capture that is
+    // not done is stopped here: the words never wait for a picture.
+    const { shot, picture } = pictureRef.current?.forSend() ?? { shot: 'none', picture: null }
+    const report = { kind, message: words, token: tokenFor(kind, words), context: { ...ctx, shot }, picture }
+    // Made on the press: it belongs to the member who pressed. (One made after the words had answered would belong
+    // to whoever is on the page by then, and would hand them this member's report.)
+    const settle = sendSettler(kind)
+    if (isOffline()) {
+      queueReport(report, settle)
+      return
+    }
+    setSending(true)
+    // A send that fails because the connection went waits, on the same token, instead of asking the member again:
+    // deliver puts it in the queue itself, and does nothing at all once another member has taken the page.
+    watch(startSend(kind, () => deliver(report, { waitWith: settle })))
+  }
+
+  /** "Edit": the report that waits comes back out of the queue, and the words can be changed. */
+  const edit = () => {
+    if (!takeBack(kind)) return
+    setNudge((n) => n + 1)
+  }
+
+  const onKeyDown = (e) => {
+    if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey)) return
+    // an input method is still composing: the key is its own (Safari says so only with keyCode 229)
+    if (e.nativeEvent?.isComposing || e.keyCode === 229) return
+    e.preventDefault()
+    if (e.repeat) return   // a held key sends once
+    send()
+  }
+
+  const seeReports = (e) => {
+    if (standalone || typeof onNavigate !== 'function') return   // a plain link: the page loads fresh
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button > 0) return   // a new tab is the member's call
+    e.preventDefault()
+    onNavigate(REPORTS_HREF)
+    onClose?.()
+  }
+
+  const retryPicture = () => {
+    // the button goes while the picture is on its way again: focus is moved first, so it never falls to the body
+    headingRef.current?.focus({ preventScroll: true })
+    retryUpload(uploadKey)
+  }
+
+  const busy = sending || !!waiting?.flying
+  const said = problem && !spent
+  const contextEl = where ? <p className={css.context}>{where}</p> : null
+  // The reported bar, directly above the text box in every layout: which bar, its values as the chart drew them,
+  // and then only the notes that apply. The text box is described by it (and by the alert, when one shows).
+  const barEl = barWords ? (
+    <div id={barId} className={css.bar} data-report-bar="">
+      <p className={css.barLine}>{barWords.line}</p>
+      {barWords.notes.map((note) => <p key={note} className={css.barNote}>{note}</p>)}
+    </div>
+  ) : null
+  const describedBy = [barWords ? barId : '', said ? alertId : ''].filter(Boolean).join(' ') || undefined
+  const box = (
+    <Textarea ref={textRef} className={css.text} rows={4} value={text} onChange={onText} onKeyDown={onKeyDown}
+      placeholder={barWords ? BAR_COPY.placeholder : copy.placeholder} aria-label={copy.ask} aria-describedby={describedBy}
+      maxLength={SUPPORT_MESSAGE_MAX} readOnly={sending || !!waiting} data-report-text="" />
+  )
+  // 'off': the server said no after the row was drawn. It keeps its room and shows nothing (PictureRow.jsx).
+  const rowMode = mode !== 'none' ? mode : reserved && own !== 'none' ? 'off' : ''
+  const picture = rowMode ? (
+    <PictureRow ref={pictureRef} keeper={keeper} className={css.picture} mode={rowMode} pending={asking && own !== 'none'}
+      tall={own === 'auto'} removed={removed} locked={sending || !!waiting} seed={seed} typedAt={typedAt}
+      onChange={setInfo} onRemoved={onRemoved} />
+  ) : null
+  const fold = <WhatWeSend rows={rows} up={fromBottom} withPicture={mode !== 'none' && info.attached} />
+  let alert = null
+  if (said) alert = <p id={alertId} role="alert" className={css.problem}>{problem}</p>
+  else if (problem) alert = <p className={css.problem} data-spent="" aria-hidden="true">{problem}</p>
+  // said while a report waits for the connection; it takes room only while it says something
+  const offline = <p role="status" className={css.offline}>{waiting ? OFFLINE_LINE : ''}</p>
+  const off = sending || !ready || !!waiting
+  const sendRow = (
+    <div className={css.sendRow}>
+      {/* never `disabled`: a disabled button drops the focus it holds. Pressed with too little to send, it says so. */}
+      <button ref={sendRef} type="button" className={css.send} onClick={send} aria-disabled={off ? 'true' : undefined}>
+        {busy ? SENDING_LABEL : waiting ? WAITING_LABEL : SEND_LABEL}
+      </button>
+      {/* "Edit" stays where it is while a try is on its way (it only dims), so the focus it holds is never dropped */}
+      {waiting ? (
+        <button type="button" className={css.btn} onClick={edit} aria-disabled={waiting.flying ? 'true' : undefined}>
+          {EDIT_LABEL}
+        </button>
+      ) : null}
+      {wide && !waiting ? <span className={css.hint}>{sendHint(isMacLike())}</span> : null}
+    </div>
+  )
+  const promise = <p className={css.promise}>{REPLY_PROMISE}</p>
+  // said to a screen reader as it starts (the button's own words change too, which not every reader announces)
+  const status = <p role="status" className={css.srOnly} data-report-status="">{busy ? SENDING_LABEL : ''}</p>
+
+  let body
+  if (receipt) {
+    const failed = upload?.state === 'failed'
+    body = (
+      <div className={css.receipt} data-report-receipt="" style={receipt.height ? { minHeight: receipt.height } : undefined}>
+        <span className={css.sentMark}><UIcon name="check" size={20} gold={false} /></span>
+        <h3 ref={headingRef} tabIndex={-1} className={css.receiptHeading} data-report-heading="">
+          {receiptHeading(receipt.kind, receipt.no)}
+        </h3>
+        <p className={css.receiptPromise}>{REPLY_PROMISE}</p>
+        <div className={css.quiet}>
+          <span className={css.sentWord}>{SENT_WORD}</span>
+          <p className={css.quietWords}>{receipt.words}</p>
+        </div>
+        {upload ? (
+          <div className={css.pictureState} data-picture-state={upload.state}>
+            <p role="status" className={css.pictureLine}>
+              {upload.state === 'sending' ? PICTURE_SENDING : upload.state === 'sent' ? PICTURE_SENT : ''}
+            </p>
+            {failed ? (
+              <p role="alert" className={css.problem}>{upload.extra ? `${PICTURE_FAILED} ${upload.extra}` : PICTURE_FAILED}</p>
+            ) : null}
+            {failed && upload.canRetry ? (
+              <button type="button" className={css.btn} onClick={retryPicture}>{PICTURE_RETRY}</button>
+            ) : null}
+          </div>
+        ) : null}
+        <div className={css.receiptActions}>
+          <a className={css.btn} href={REPORTS_HREF} onClick={seeReports}>{SEE_REPORTS_LABEL}</a>
+          <button type="button" className={css.btnBright} onClick={() => onClose?.()}>{DONE_LABEL}</button>
+        </div>
+      </div>
+    )
+  } else if (layout === 'card') {
+    // the card: its head carries the context line; the words, the picture and the fold scroll if they must; Send
+    // never moves
+    body = (
+      <div ref={formRef} className={css.form} data-report-form="">
+        <div className={css.scroll} data-report-scroll="">{barEl}{box}{picture}{fold}</div>
+        <div className={css.foot}>{offline}{alert}{sendRow}{promise}{status}</div>
+      </div>
+    )
+  } else if (wide) {
+    body = (
+      <div ref={formRef} className={css.stack} data-report-form="">
+        {contextEl}{barEl}{box}{picture}{fold}{offline}{alert}{sendRow}{promise}{status}
+      </div>
+    )
+  } else {
+    // a sheet over a soft keyboard: Send sits right under the words, so it stays above the keyboard, and the picture
+    // comes after it. A line goes on the side the panel grows toward, so Send does not move when it appears: ABOVE
+    // Send in the bottom sheet (it grows upward), under it in the docked pane (it hangs from the top).
+    body = (
+      <div ref={formRef} className={css.stack} data-report-form="">
+        {barEl}{box}{fromBottom ? offline : null}{fromBottom ? alert : null}{sendRow}{fromBottom ? null : offline}
+        {fromBottom ? null : alert}{picture}{contextEl}{fold}{promise}{status}
+      </div>
+    )
+  }
+
+  return (
+    <ReportFrame title={copy.title} subtitle={layout === 'card' ? where : ''} layout={layout} overModal={overModal}
+      returnTo={returnTo} onClose={onClose}>
+      {body}
+    </ReportFrame>
+  )
+}
+
+// The host reaches the loaded chunk through these two (HelpHost.jsx). It may not import this file or reportDraft.js
+// itself: that would put the panel's code in the entry.
+//   resetDrafts  another member has taken the page: every draft, receipt and send still out is dropped
+//   takeFocus    the shortcut pressed while a panel is open and focus is elsewhere in the page
+ReportPanel.resetDrafts = resetDrafts
+ReportPanel.takeFocus = takeFocus

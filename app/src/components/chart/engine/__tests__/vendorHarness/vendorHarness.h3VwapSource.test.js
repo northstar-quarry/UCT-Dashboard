@@ -115,13 +115,15 @@ describe('H3 — ta.vwap(close) is TradingView\'s on every bar of a 5-minute cap
     }
   })
 
-  it('⛔ a computed source keeps its refusal, by name', () => {
+  it('a computed source is summed as a price is (engine 154, `hist-check-601` and `-604`), and a source that is no number is refused', () => {
     for (const s of ['ta.sma(close, 5)', 'close * 2', 'volume']) {
       const t = translatePine(`//@version=6\nindicator("h3")\nplot(ta.vwap(${s}))\n`, { strict: true })
-      expect(t.ok, s).toBe(false)
-      expect(t.refusal.guard, s).toBe('pine:arity')
-      expect(t.refusal.message, s).toMatch(/has not been measured/)
+      expect(t.ok, s).toBe(true)
     }
+    const twice = interpret(vwapOf({ type: 'op', name: '*', args: [series('close'), { type: 'num', value: 2 }] }), bars, {})
+    const once = interpret(vwapOf(series('close')), bars, {})
+    for (let i = 0; i < bars.length; i++) if (Number.isFinite(once[i])) expect(twice[i]).toBeCloseTo(once[i] * 2, 9)
+    expect(translatePine('//@version=6\nindicator("h3")\nplot(ta.vwap("a"))\n', { strict: true }).ok).toBe(false)
   })
 
   it('a non-finite price blanks the rest of its session and the next session starts clean', () => {

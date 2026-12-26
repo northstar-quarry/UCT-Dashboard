@@ -198,7 +198,11 @@
 .voteBtnOn svg { color: var(--ut-gold); }
 .voteCount { font-variant-numeric: tabular-nums; }
 
-/* ── Your tickets ── */
+/* ── Your reports ──
+   A row reads top to bottom: the report's number and where it stands, what it was about, when it last moved. Calm on
+   purpose: the status is a quiet chip (green for Fixed alone), and gold marks one thing, a reply not yet read. */
+.reportsIntro { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; margin: -4px 0 12px; }
+.reportsIntro .cardLede { margin: 0; flex: 1 1 280px; }
 .ticketList { list-style: none; margin: 0 -10px; padding: 0; }
 .ticketList > li + li { border-top: 1px solid var(--set-line); }
 .ticketRow {
@@ -207,29 +211,46 @@
   transition: background .14s;
 }
 .ticketRow:hover { background: var(--set-soft); }
-.ticketTop { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.ticketSubject { font-size: 14px; font-weight: 600; color: var(--set-bright); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ticketRowFresh .ticketSubject::before {
-  content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%;
-  background: var(--ut-gold); vertical-align: 1px;
+.ticketTop { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; min-width: 0; }
+.reportNo { font-size: 12.5px; font-weight: 600; color: var(--set-rest); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The subject is shown as the server gives it (the server shortens a long first line at a word). A long one wraps
+   and stops after two lines with the browser's own ellipsis; nothing is cut in JS. */
+.ticketSubject {
+  font-size: 14px; font-weight: 600; line-height: 1.35; color: var(--set-bright); min-width: 0; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
-.ticketPreview { font-size: 12.5px; line-height: 1.5; color: var(--set-faint); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.ticketMeta { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 12px; color: var(--set-faint); }
+.reportNote { font-size: 12.5px; line-height: 1.5; color: var(--set-faint); overflow-wrap: anywhere; }
+.ticketMeta { font-size: 12px; color: var(--set-faint); }
 .skeleton { height: 58px; margin: 6px 10px; border-radius: 8px; background: var(--set-soft); }
 
+/* the status word, as the server gave it */
 .badge {
-  display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 8px; border-radius: 6px;
-  font-size: 11.5px; font-weight: 600; background: var(--set-soft); color: var(--set-text); white-space: nowrap;
+  flex: none; display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 8px; border-radius: 6px;
+  font-size: 11.5px; font-weight: 600; background: var(--set-soft); color: var(--set-dim); white-space: nowrap;
 }
 .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .9; }
-.badgeOpen { color: var(--set-bright); }
-.badgeWorking { color: var(--set-warn); }
+.badgeOurs { color: var(--set-bright); }
 .badgeDone { color: var(--set-good); }
+/* Light: the faint grey reads 4.43:1 on a card and the gain green 4.45:1 on the chip, a hair under 4.5:1. Each takes
+   the next ink up from the tokens (5.8:1 and 5.1:1; 5.3:1 and 4.6:1 on a hovered row). Dark keeps its own
+   (Support.look.test.js works the ratios out from the token files). */
+:global([data-theme='light']) .reportNote,
+:global([data-theme='light']) .ticketMeta { color: var(--set-dim); }
+:global([data-theme='light']) .badgeDone { color: var(--success-ink); }
+/* The house dropdown button (the filter above the list, Topic on the form) is drawn for dark boards: near-white words
+   on a faint white wash. On the light theme that all but vanished on a card, so there it takes the page's own ink,
+   wash and ring. Its menu stays the house's dark one. */
+:global([data-theme='light']) .choiceBtn { background: var(--set-soft); color: var(--set-text); --menu-text-dim: var(--set-dim); }
+:global([data-theme='light']) .choiceBtn:hover,
+:global([data-theme='light']) .choiceBtn[aria-expanded='true'] { background: var(--set-soft-hi); }
+:global([data-theme='light']) .choiceBtn:focus-visible { outline-color: var(--set-ring); }
+/* "New reply": the one gold mark on the page */
 .freshTag {
-  flex: none; height: 20px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 6px;
+  flex: none; height: 20px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 6px;
   font-size: 11.5px; font-weight: 650; color: var(--set-bright); background: var(--set-selected);
   box-shadow: inset 0 0 0 1px var(--set-square-on);
 }
+.freshTag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ut-gold); }
 .urgentTag {
   flex: none; height: 20px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 6px;
   font-size: 11.5px; font-weight: 600; color: var(--set-bad); background: var(--set-bad-soft);
@@ -303,7 +324,8 @@
 
 /* ── One conversation ── */
 .threadHead { display: flex; flex-direction: column; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--set-line); }
-.threadSubject { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3; color: var(--set-bright); }
+.threadKicker { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; margin: 0; }
+.threadSubject { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3; color: var(--set-bright); overflow-wrap: anywhere; }
 .threadMeta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--set-faint); }
 .resolved {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
@@ -376,18 +398,7 @@
 }
 
 /* ── Touch (tablet and phone): one column, answers first; every control at least 44 px ── */
-/* ── Where a conversation stands; closing the loop (2026-12-10) ── */
-.progress { list-style: none; margin: 4px 0 0; padding: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.step { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--set-faint); }
-.step + .step::before { content: ''; width: 18px; height: 1px; background: var(--set-line); margin-right: 2px; }
-.stepDot {
-  display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 50%;
-  border: 1px solid var(--set-square-ring); color: var(--set-panel);
-}
-.stepDone { color: var(--set-rest); }
-.stepDone .stepDot { background: var(--set-good); border-color: var(--set-good); }
-.stepNow { color: var(--set-bright); }
-.stepNow .stepDot { border-color: var(--ut-gold); box-shadow: inset 0 0 0 3px var(--set-panel), inset 0 0 0 8px var(--ut-gold); }
+/* ── Closing the loop (2026-12-10) ── */
 .receipt { display: flex; align-items: center; gap: 4px; justify-content: flex-end; margin-top: 6px; font-size: 11px; color: var(--set-faint); }
 .solvedAsk {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
@@ -427,7 +438,8 @@
   /* QA L8: the Topic and "Show tickets" dropdown buttons (the house ChoiceMenu, 28px tall) sat under the floor.
      The class rides the menu's own `btnClassName`; min-height wins over its fixed height. */
   .choiceBtn { min-height: var(--tap-min, 44px); }
-  .searchInput, .input { height: var(--tap-min, 44px); font-size: 16px; }
+  /* ".searchSmall .searchInput" too: its 36 px above outranks a bare ".searchInput" here ("Search your reports") */
+  .searchInput, .searchSmall .searchInput, .input { height: var(--tap-min, 44px); font-size: 16px; }
   .textarea { font-size: 16px; }
 }
 
@@ -439,6 +451,9 @@
   .msg { max-width: 94%; }
   .faqA { padding-left: 4px; }
   .formActions .btnPrimary { flex: 1; }
+  /* "Report a problem" spans the card under its one line of words: a full-width target for a thumb */
+  .reportsIntro .cardLede { flex-basis: 100%; }
+  .reportsIntro .btn { width: 100%; }
   .statusPop { left: 0; right: auto; min-width: min(300px, calc(100vw - 28px)); }
 }
 

@@ -18,7 +18,7 @@ import { TEXT_IMPL as TEXT_FNS } from './text.js'
 import { COLOUR_FNS, colourArgKind } from './colours.js'
 import { isMap } from './maps.js'
 import { ARRAY_FNS, kindOf, argKind, CollectionError } from './collections.js'
-import { SLICES, freshArgs, wrote } from './slices.js'
+import { SLICES, fresh, freshArgs, wrote } from './slices.js'
 import { isMatrix } from './matrices.js'
 import {
   udtRecord, fieldGet as recFieldGet, fieldSet as recFieldSet, isUdtRecord,
@@ -26,18 +26,18 @@ import {
 import { makeObjectStore } from './objectStore.js'
 import { makeBroker, BrokerRefusal, BrokerStart, BROKER_ORDER_OPS } from './broker.js'
 import { isDrawingHandle } from './handles.js'
-import { Budget, RuntimeLimitError, LIVE_OBJECT_BYTES } from './limits.js'
+import { Budget, RuntimeLimitError, LIVE_OBJECT_BYTES, insideBarsOf } from './limits.js'
 import { workPulse } from '../workPulse.js'
 import { etClockAt } from '../../indicators.js'
 import { encodeState, cloneValues } from './vmState.js'
 import { MAX_COLLECTION_CAP as ITER_SLOTS } from '../ast/objectProgram.js'
 import { TAG, tRange as tRange$, branchTableOf as branchTableOf$, taintBranch as taintBranch$ } from './taintTags.js'
-import { ADD as ADD$, AND as AND$, CLOCK_GETTER as CLOCK_GETTER$, CUMULATIVE_LIMITS as CUMULATIVE_LIMITS$, DISARMED_NO_OPS as DISARMED_NO_OPS$, DIV as DIV$, DisarmedBrokerRead as DisarmedBrokerRead$, EQ as EQ$, GE as GE$, GT as GT$, LE as LE$, LT as LT$, MUL as MUL$, NE as NE$, NEG as NEG$, NOT as NOT$, NO_OUTPUT as NO_OUTPUT$, OP_HALT as OP_HALT$, OR as OR$, PW as PW$, SUB as SUB$, VmError as VmError$, chargedSince as chargedSince$, countsOf as countsOf$, requestRegionScopeOf as requestRegionScopeOf$, runListRequest as runListRequest$, runNow as runNow$, runRequest as runRequest$, _regionScopeOff } from './vm.js'
+import { ADD as ADD$, AND as AND$, CLOCK_GETTER as CLOCK_GETTER$, CUMULATIVE_LIMITS as CUMULATIVE_LIMITS$, DISARMED_NO_OPS as DISARMED_NO_OPS$, DIV as DIV$, DisarmedBrokerRead as DisarmedBrokerRead$, EQ as EQ$, GE as GE$, GT as GT$, LE as LE$, LT as LT$, MUL as MUL$, NE as NE$, NEG as NEG$, NOT as NOT$, NO_OUTPUT as NO_OUTPUT$, OP_HALT as OP_HALT$, OR as OR$, PW as PW$, SUB as SUB$, VmError as VmError$, chargedSince as chargedSince$, countsOf as countsOf$, handedCopy as handedCopy$, insideRequest as insideRequest$, requestRegionScopeOf as requestRegionScopeOf$, runListRequest as runListRequest$, runNow as runNow$, runRequest as runRequest$, _regionScopeOff } from './vm.js'
 
 export { TAG }
 
 export function executeTainted(program, ctx, limits, opts) {
-  const ADD = ADD$, AND = AND$, CLOCK_GETTER = CLOCK_GETTER$, CUMULATIVE_LIMITS = CUMULATIVE_LIMITS$, DISARMED_NO_OPS = DISARMED_NO_OPS$, DIV = DIV$, DisarmedBrokerRead = DisarmedBrokerRead$, EQ = EQ$, GE = GE$, GT = GT$, LE = LE$, LT = LT$, MUL = MUL$, NE = NE$, NEG = NEG$, NOT = NOT$, NO_OUTPUT = NO_OUTPUT$, OP_HALT = OP_HALT$, OR = OR$, PW = PW$, SUB = SUB$, VmError = VmError$, chargedSince = chargedSince$, countsOf = countsOf$, requestRegionScopeOf = requestRegionScopeOf$, runListRequest = runListRequest$, runNow = runNow$, runRequest = runRequest$, tRange = tRange$, branchTableOf = branchTableOf$, taintBranch = taintBranch$
+  const ADD = ADD$, AND = AND$, CLOCK_GETTER = CLOCK_GETTER$, CUMULATIVE_LIMITS = CUMULATIVE_LIMITS$, DISARMED_NO_OPS = DISARMED_NO_OPS$, DIV = DIV$, DisarmedBrokerRead = DisarmedBrokerRead$, EQ = EQ$, GE = GE$, GT = GT$, LE = LE$, LT = LT$, MUL = MUL$, NE = NE$, NEG = NEG$, NOT = NOT$, NO_OUTPUT = NO_OUTPUT$, OP_HALT = OP_HALT$, OR = OR$, PW = PW$, SUB = SUB$, VmError = VmError$, chargedSince = chargedSince$, countsOf = countsOf$, handedCopy = handedCopy$, insideRequest = insideRequest$, requestRegionScopeOf = requestRegionScopeOf$, runListRequest = runListRequest$, runNow = runNow$, runRequest = runRequest$, tRange = tRange$, branchTableOf = branchTableOf$, taintBranch = taintBranch$
   // ⛔ START-TAINT — the taint run is a top-level run from this chart's first bar, nothing resumed, probed or live
   if (opts && (opts.resume || opts.probe || opts.realtime || Number.isInteger(opts.checkpointAt) || opts.entry !== undefined)) {
     throw new VmError('runtime:taint — a taint run is a whole top-level run (no resume, probe, checkpoint, realtime or request entry)')
@@ -46,7 +46,7 @@ export function executeTainted(program, ctx, limits, opts) {
     throw new VmError('runtime:taint — a taint run does not trade a broker (the broker is part 5)')
   }
   const budget = (opts && opts.budget) || new Budget(limits)
-  if (!(opts && Number.isInteger(opts.entry) && opts.entry > 0)) budget.coverBars(ctx.bars)
+  if (!(opts && Number.isInteger(opts.entry) && opts.entry > 0)) budget.coverBars(ctx.bars, insideBarsOf(ctx.requestSupply))
   const entryPc = (opts && Number.isInteger(opts.entry)) ? opts.entry : 0
   const scope = entryPc > 0 && !_regionScopeOff ? requestRegionScopeOf(program, entryPc) : null
   const requested = (opts && opts.requested) || new Set()
@@ -73,6 +73,34 @@ export function executeTainted(program, ctx, limits, opts) {
     }
   } else {
     for (let i = 0; i < nOut; i += 1) outputs.push(new Float64Array(ctx.bars).fill(NaN))
+  }
+  const heldOut = (opts && opts.held) || null
+  const heldAt = (opts && opts.heldAt) || null
+  if (heldOut) heldOut.forEach((on, k) => { if (on) outputs[k] = new Array(ctx.bars).fill(NaN) })
+  const handed = (program.requests || []).some((r) => r.held && r.held.includes('object')) ? new WeakSet() : null
+  /** ⭐⭐ ENGINE 153 — A LIST A `var` HOLDS, READ AT ANOTHER BAR (`hist-check-581`, NYSE:RDDT 1D; `-578` A3, A16). Three rules, at the end of a bar:
+   *   · the past of a name holds the list as the bar left it, where a `var` was ever given that list (A15 / A17: 5, then 4 a bar back);
+   *     a list no `var` was given is the same list at every bar (A3 / A5 before bar 12)
+   *   · a `var` given, on this bar, the list a name with a past holds goes on with its own copy (A7 stays 5 while A6 grows; `-581` A10)
+   *   · a record is the same record in all three (A12 to A14), and with no past read a list is too (A1 / A2, all of `-580`).
+   *  ⚰️ All three were one list here, so `f[1].size()` answered this bar's size. */
+  const keptLists = new WeakSet()
+  const givenNow = []
+  const pastOfList = (list) => {
+    if (!keptLists.has(list) && !persist.includes(list)) return list
+    budget.charge('ARRAY_OPERATIONS', 1 + (list.length >> 4))
+    return fresh(list, budget).slice()
+  }
+  const partKept = () => {
+    for (const slot of givenNow) {
+      const list = persist[slot]
+      if (!Array.isArray(list)) continue
+      const named = histPlan.some((p) => p.site === null && !(p.persist && p.slot === slot) && (p.persist ? persist[p.slot] : locals[p.slot]) === list)
+      if (!named) continue
+      keptLists.add(list)
+      persist[slot] = fresh(list, budget).slice()
+    }
+    givenNow.length = 0
   }
   const iterSpecs = program.iterOutputs || []
   const iters = iterSpecs.map((o) => (o.kind === 'text'
@@ -166,13 +194,15 @@ export function executeTainted(program, ctx, limits, opts) {
     budget.peak('CARRIED_CELLS', carCells + car2Cells)
   }
   const winNa = winPlan.map((w) => FINITE_WINDOW[w.fn].na)
-  const winObs = winPlan.map((w) => (FINITE_WINDOW[w.fn].na === 'skip' ? new Float64Array(w.span)
+  const heldRing = (w) => w.dynamic === true && FINITE_WINDOW[w.fn].na !== 'propagate'
+  const winObs = winPlan.map((w) => (heldRing(w) ? new Float64Array((FINITE_WINDOW[w.fn].arg === true ? 4 : 2) * w.span + 1)
+    : FINITE_WINDOW[w.fn].na === 'skip' ? new Float64Array(w.span)
     : FINITE_WINDOW[w.fn].na === 'finite' ? new Float64Array(FINITE_WINDOW[w.fn].arg === true ? 2 * w.span : w.span)
       : FINITE_WINDOW[w.fn].na === 'ffill' ? new Float64Array(w.span).fill(NaN) : null))
   const winArg = winPlan.map((w) => FINITE_WINDOW[w.fn].arg === true)
   const winObsN = new Int32Array(winPlan.length)
   const loopSites = (plan, size) => plan.map((e, i) => (e.loop === true ? { bar: -1, cells: new Float64Array(size(i)), n: 0 } : null))
-  const winLoop = loopSites(winPlan, (i) => (winObs[i] ? winObs[i].length : 0))
+  const winLoop = loopSites(winPlan, (i) => (winObs[i] && !heldRing(winPlan[i]) ? winObs[i].length : 0))
   const carLoop = loopSites(carPlan, carCellsOf)
   const car2Loop = loopSites(car2Plan, (i) => car2Spec[i].cells(car2Plan[i].n))
   const forgetLoops = () => { for (const set of [winLoop, carLoop, car2Loop]) for (const s of set) if (s) s.bar = -1 }
@@ -181,6 +211,11 @@ export function executeTainted(program, ctx, limits, opts) {
     if (save.bar === bar) { state.set(cells, off); return }
     save.bar = bar
     for (let k = 0; k < cells.length; k += 1) cells[k] = state[off + k]
+  }
+  const makeRoom = (obs, span) => {
+    obs.copyWithin(0, span, 2 * span)
+    if (obs.length > 2 * span + 1) obs.copyWithin(2 * span, 3 * span, 4 * span)
+    obs[obs.length - 1] = span
   }
   const winReduce = winPlan.map((w) => {
     const spec = FINITE_WINDOW[w.fn]
@@ -229,7 +264,8 @@ export function executeTainted(program, ctx, limits, opts) {
   let dynLowSeries = Infinity
   let dynLowCol = Infinity
   const resume = opts && opts.resume && entryPc === 0 && !broker ? opts.resume : null
-  const checkpointAt = opts && Number.isInteger(opts.checkpointAt) && entryPc === 0 && !broker ? opts.checkpointAt : -1
+  const checkpointAt = opts && Number.isInteger(opts.checkpointAt) && entryPc === 0 && !broker
+    && !(program.requests || []).some((r) => r.target && r.target.nested) ? opts.checkpointAt : -1
   let checkpoint = null
   let startBar = 0
   if (resume) {
@@ -549,6 +585,7 @@ export function executeTainted(program, ctx, limits, opts) {
         case 53 /* OP.STORE_PERSIST */: tp[persistBase + a] = rTop > 0 ? 2 : ts[sp - 1];
           persist[persistBase + a] = stack[--sp]
           initialised[persistBase + a] = 1
+          if (nHist && typeof stack[sp] === 'object' && Array.isArray(stack[sp])) { keptLists.add(stack[sp]); givenNow.push(persistBase + a) }
           break
         case 60 /* OP.JUMP */: pc = a; break
         case 61 /* OP.JUMP_IF_FALSE */: if (ts[sp - 1] !== 0) { rTop = taintBranch(TS, pc - 1, localsBase, persistBase, callBase, bar, depth, rTop, sp - 1); rJT = rTop > 0 ? rJoin[rTop - 1] : -3 } {
@@ -704,6 +741,10 @@ export function executeTainted(program, ctx, limits, opts) {
             try { out = spec.fn(args, budget, op.typeArg) } finally { budget.opVersion = outer }
           }
           if (SLICES.any && spec.writes !== 'none') wrote(args[0], budget)
+          if (handed !== null && spec.writes !== 'none' && typeof args[0] === 'object' && broker && handed.has(args[0])) {
+            throw new CollectionError(`\`${op.fn}\` changes a list a data request handed back in a strategy: `
+              + 'what TradingView holds after an order is worked out was not measured, and this chart does not guess it')
+          }
           if (spec.returns !== 'void') stack[sp++] = out
           break
         }
@@ -737,23 +778,45 @@ export function executeTainted(program, ctx, limits, opts) {
           }
           const live = stack[--sp]
           const policy = winNa[wi]
-          if (winLoop[wi] !== null && winObs[wi]) {
+          if (w.dynamic === true && policy !== 'propagate') {
+            const obs = winObs[wi]
+            const end = obs.length - 1
+            const missing = Number.isNaN(live)
+            const save = winLoop[wi]
+            if (save !== null && !(policy === 'finite' && save.bar === committed && missing)) {
+              if (save.bar === committed) { obs[end] = save.at; winObsN[wi] = save.n } else {
+                if (obs[end] === 2 * w.span) makeRoom(obs, w.span)
+                save.bar = committed
+                save.at = obs[end]
+                save.n = winObsN[wi]
+              }
+            }
+            const there = Number.isFinite(live)
+            if (there || policy === 'ffill') {
+              if (obs[end] === 2 * w.span) makeRoom(obs, w.span)
+              const to = obs[end]
+              obs[to] = there ? live : to > 0 ? obs[to - 1] : NaN
+              if (winArg[wi]) obs[2 * w.span + to] = committed
+              obs[end] = to + 1
+              if (there && winObsN[wi] < w.span) winObsN[wi] += 1
+            }
+            if ((cWin += span) > capWin) { bc.WINDOW_CELLS = cWin - span; budget.charge('WINDOW_CELLS', span) }
+            const last = obs[end] - 1
+            if (policy !== 'finite') {
+              stack[sp++] = winObsN[wi] < span || (policy === 'ffill' && !there) ? NaN : winReduce[wi](obs, last - span + 1, last)
+              break
+            }
+            const have = Math.min(winObsN[wi], span)
+            if (committed < span - 1 || have === 0) { stack[sp++] = NaN; break }
+            const r = winReduce[wi](obs, last - have + 1, last)
+            stack[sp++] = !winArg[wi] ? r : Number.isFinite(r) ? committed - obs[2 * w.span + last - r] : NaN
+            break
+          }
+          if (winLoop[wi] !== null && winObs[wi] && !(policy === 'finite' && winLoop[wi].bar === committed && Number.isNaN(live))) {
             const save = winLoop[wi]
             if (save.bar === committed) winObsN[wi] = save.n
             else save.n = winObsN[wi]
             passFrom(save, winObs[wi], 0, committed)
-          }
-
-          if (policy === 'skip' && w.dynamic === true) {
-            const obs = winObs[wi]
-            if (Number.isFinite(live)) {
-              obs.copyWithin(0, 1)
-              obs[w.span - 1] = live
-              if (winObsN[wi] < w.span) winObsN[wi] += 1
-            }
-            if ((cWin += span) > capWin) { bc.WINDOW_CELLS = cWin - span; budget.charge('WINDOW_CELLS', span) }
-            stack[sp++] = winObsN[wi] < span ? NaN : winReduce[wi](obs, w.span - span, w.span - 1)
-            break
           }
 
           if (policy === 'skip') {
@@ -856,12 +919,13 @@ export function executeTainted(program, ctx, limits, opts) {
         }
         case 40 /* OP.EMIT */: outT[a][bar] = rTop > 0 ? 2 : ((ts[sp - 1] === 0 ? 0 : 2)); {
           const v = stack[--sp]
+          if (heldOut !== null && heldOut[a]) { if (heldAt === null || heldAt[bar]) outputs[a][bar] = handedCopy(v, budget); break }
           if (typeof v !== 'number') {
             throw new VmError(
               `pc ${pc - 1}: output ${a} must carry a number, got ${typeof v} — `
               + 'a non-numeric value reached a plot')
           }
-          outputs[a][bar] = Number.isFinite(v) ? v : NaN
+          outputs[a][bar] = Number.isFinite(v) && (scope || v < 1e100) ? v : NaN
           break
         }
         case 42 /* OP.EMIT_ITER */: { const _ix = stack[sp - 2]; if (ts[sp - 2] !== 0) iterT[a].fill(2); else if (typeof _ix === 'number' && Number.isInteger(_ix) && _ix >= 0 && _ix < ITER_SLOTS) iterT[a][_ix] = rTop > 0 ? 2 : ts[sp - 1] } {
@@ -906,9 +970,11 @@ export function executeTainted(program, ctx, limits, opts) {
               `pc ${pc - 1}: request.security takes a symbol as text, got ${kindOf(symbol)}`)
           }
           const key = `${symbol}|${site.timeframe}`
-          let series2 = requestCache.get(`${a}::${key}`)
+          const kept = `${a}::${key}`   // (a site built inside a request stands in that one alone)
+          let series2 = requestCache.get(kept)
           if (series2 === undefined) {
-            const prepared = ctx.requestSupply ? ctx.requestSupply[a] : undefined
+            const given = ctx.requestSupply ? ctx.requestSupply[a] : undefined
+            const prepared = given && ctx.inside ? insideRequest(given, site, ctx.inside) : given
             const other = prepared || (ctx.requestBars && ctx.requestBars[key])
             if (!other || !(prepared ? prepared.runBars.length : other.length)) {
               budget.peak('REQUEST_COUNT', requested.size + 1)
@@ -926,18 +992,27 @@ export function executeTainted(program, ctx, limits, opts) {
               if (before) reqLog.push({ a, key, b, charged: chargedSince(before, budget.counts) })
               else if (reqLog) reqLog.push({ a, key, b, unprepared: true })
             }
-            requestCache.set(`${a}::${key}`, series2)
+            requestCache.set(kept, series2)
+            if (ctx.inside && other && other.lists) requestCache.set(`${kept} lists`, other.lists)
           }
           if (series2 === null) {
             for (let k = 0; k < b; k += 1) stack[sp++] = NaN
-          } else if (site.target && site.target.list) {
-            const inside = ctx.requestSupply[a].lists[bar]
+          } else if (site.target && site.target.list && !site.target.pick) {
+            const inside = (ctx.inside ? requestCache.get(`${kept} lists`) : ctx.requestSupply[a].lists)[bar]
             if (!inside) throw new VmError(`request ${a}: the intraday bars inside bar ${bar} are not known`)
             budget.charge('ARRAY_OPERATIONS', Math.max(1, b * inside.length))
             budget.peak('ARRAY_ELEMENTS', inside.length)
-            for (let k = 0; k < b; k += 1) stack[sp++] = Array.from(inside, (j) => series2[k][j])
+            for (let k = 0; k < b; k += 1) {
+              const made = Array.from(inside, (j) => series2[k][j])
+              if (handed !== null) for (const v of made) if (typeof v === 'object') handed.add(v)
+              stack[sp++] = made
+            }
           } else {
-            for (let k = 0; k < b; k += 1) stack[sp++] = series2[k][bar]
+            for (let k = 0; k < b; k += 1) {
+              const v = series2[k][bar]
+              if (typeof v === 'object' && handed !== null) handed.add(v)
+              stack[sp++] = v
+            }
           }
           break
         }
@@ -979,18 +1054,21 @@ export function executeTainted(program, ctx, limits, opts) {
       for (let r = 0; r < scopeRings.length; r += 1) {
         const i = scopeRings[r]
         const plan = histPlan[i]
-        hist[histOffset[i] + (committed % plan.depth)] = plan.site === null
+        const v = plan.site === null
           ? (plan.persist ? persist[plan.slot] : locals[plan.slot])
           : held[i]
+        hist[histOffset[i] + (committed % plan.depth)] = typeof v === 'object' && Array.isArray(v) ? pastOfList(v) : v
       }
     } else if (nHist) {
       for (let i = 0; i < nHist; i += 1) {
         const plan = histPlan[i]
         const cell = histOffset[i] + (committed % plan.depth)
-        hist[cell] = plan.site === null
+        const v = plan.site === null
           ? (plan.persist ? persist[plan.slot] : locals[plan.slot])
           : held[i]
+        hist[cell] = typeof v === 'object' && Array.isArray(v) ? pastOfList(v) : v
       }
+      if (givenNow.length) partKept()
     }
     if (nHist) {
       for (let i = 0; i < nHist; i += 1) {

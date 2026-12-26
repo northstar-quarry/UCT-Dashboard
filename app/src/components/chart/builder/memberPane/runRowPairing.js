@@ -16,7 +16,7 @@
 // (`runHalf.pairing.rail.test.js`) refuses a second copy in the door.
 
 /** The Pine outputs a runtime document draws as a chart row: the ones paired one to one. */
-export const RUNTIME_ROW_KINDS = new Set(['plot', 'plotshape', 'plotchar'])
+export const RUNTIME_ROW_KINDS = new Set(['plot', 'plotshape', 'plotchar', 'plotarrow'])
 
 /** The calls paired as a candle: four host outputs (open, high, low, close, in that order:
  *  `pine.js::MULTI_OUTPUT_CALLS`) against one run group whose outputs name their `role`. */

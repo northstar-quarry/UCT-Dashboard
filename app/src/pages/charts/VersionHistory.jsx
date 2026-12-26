@@ -64,6 +64,10 @@ export function sourceLabel(v) {
     case 'write': return 'Board saved'
     case 'restore': return v.restored_from != null ? `Restored from version ${v.restored_from}` : 'Restored'
     case 'delete': return 'Board history cleared'
+    // (review-6504 #10) a window's board that was not saved because another window had replaced the board
+    case 'superseded': return 'Not saved: changed in another window'
+    // ...and the copy of the board as the other window left it, appended right after (review-6508)
+    case 'adopted': return 'Board as another window left it'
     default: return 'Saved'
   }
 }
@@ -156,7 +160,8 @@ export default function VersionHistoryPanel({ onClose, onRestored, onUnavailable
   useEffect(() => () => { aliveRef.current = false }, [])
 
   const load = useCallback(async () => {
-    const r = await requestJson(`${WORKSPACE_DOC_URL}/versions?board=${BOARD}&limit=${LIST_LIMIT}`)
+    // (review-6508 #6) `kept=1`: a board kept from another window stays listed even after the newest 50 move past it
+    const r = await requestJson(`${WORKSPACE_DOC_URL}/versions?board=${BOARD}&limit=${LIST_LIMIT}&kept=1`)
     if (!aliveRef.current) return false
     if (r.status === 404) { setPhase('dark'); onUnavailable?.(); return false }
     if (!r.ok || !Array.isArray(r.body?.versions)) { setPhase('error'); return false }

@@ -3065,6 +3065,7 @@ export default function ChartDrawingOverlay({
     <>
       <canvas
         ref={canvasRef}
+        data-drawing-held={selectedId ? '' : undefined /* the arrow keys are this drawing's: a page's own arrow keys ask */}
         style={{
           position: 'absolute',
           inset: 0,

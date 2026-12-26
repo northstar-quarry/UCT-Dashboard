@@ -347,7 +347,7 @@ function StudioBody({
   const { state, transcript, rb, busy, saving, previewDefinition } = conv
   const [message, setMessage] = useState(() => (!conv.restored && typeof seed === 'string' ? seed : ''))
   // the wait: what is usual here for this kind of turn, and each answered turn's time kept for the next (`waitWords.js`)
-  const waitClock = useTurnClock(busy, transcript)
+  const waitClock = useTurnClock(busy, transcript, { editing: editMode })
   // ⭐⭐ (2026-12-10) A PICTURE OF A CHART FOR THE NEXT TURN (`picturePick.js`), sent through the same conversation as the
   // words: the door reads it beside them and every lane can answer it, scripts with boxes, labels and tables included.
   // "From a screenshot" opens this picker (it once opened the separate picture reader, which offers formulas only).
@@ -556,7 +556,11 @@ function StudioBody({
   // the rewrite is an ordinary script answer, and the saved formula must not come back beside it.
   const tookBench = !!(standIn && conv.originalAside)
   const takesPlaceOf = tookBench && open && !scriptEdit ? open.defId : null
-  const shownPreview = previewDefinition || standInPreview
+  // (2026-12-25, speed census) the program the door says it will answer with, drawn ahead of its words (`earlyDraw.js`):
+  // shown as a stand-in is, until the turn ends (then the answer's own stand-in, or nothing, takes its place)
+  const early = conv.provisional && conv.provisional.definition
+  const earlyPreview = useMemo(() => (early ? { ...early, id: STUDIO_PREVIEW_DEF_ID } : null), [early])
+  const shownPreview = previewDefinition || earlyPreview || standInPreview
 
   // ─── THE PREVIEW (unchanged): one id, re-installed per working revision ───
   const [previewToken] = useState(() => ({ surface: 'dock' }))
@@ -569,11 +573,11 @@ function StudioBody({
       return
     }
     claimPreview(previewToken, previewChartRef, () => removePreview(engineRegistry, onPreviewRef.current), 'dock')
-    const isStandIn = shownPreview === standInPreview
+    const isStandIn = shownPreview === standInPreview || shownPreview === earlyPreview
     installPreview({ definition: shownPreview, edit: open && !isStandIn ? { defId: open.defId } : null, base: isStandIn ? null : previewBase,
       calcTf: isStandIn ? null : previewCalcTf, settings: settingsRef.current, registry: engineRegistry, onPreview: onPreviewRef.current, shapeEdit: withPendingInputs,
-      ...(isStandIn && takesPlaceOf ? { replaces: takesPlaceOf } : {}) })
-  }, [shownPreview, standInPreview, previewBase, open, previewCalcTf, previewChartRef, previewToken, takesPlaceOf])
+      ...(shownPreview === standInPreview && takesPlaceOf ? { replaces: takesPlaceOf } : {}) })
+  }, [shownPreview, standInPreview, earlyPreview, previewBase, open, previewCalcTf, previewChartRef, previewToken, takesPlaceOf])
   const clearPreview = useCallback(() => { removePreview(engineRegistry, onPreviewRef.current); releasePreview(previewToken) }, [previewToken])
   useEffect(() => clearPreview, [clearPreview])
 
@@ -1529,7 +1533,8 @@ function StudioBody({
             )))}
           </div>
         )}
-        {busy && <WaitLine onStop={conv.stop} typical={waitClock.typical} kind={waitClock.kind || 'words'} />}
+        {busy && <WaitLine onStop={conv.stop} typical={waitClock.typical} kind={waitClock.kind || 'words'} stage={waitClock.stage || 'followup'}
+          serverStage={conv.turnStage} drawn={!!early} />}
         {!busy && reportsCfg && reportsCfg.reportsEnabled && hasSomethingToSend(transcript) && (
           <button type="button" className={styles.sendLink} data-testid="create-indicator-send-to-uct" onClick={() => setSendOpen(true)}>Something not right? Send this conversation to UCT</button>
         )}

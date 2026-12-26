@@ -47,6 +47,10 @@ describe('W9-T1 pinned(): the committed ledger holds the rules the captures witn
       // engine 128 (docs/pine/evidence/2026-12-22-size-checks)
       'B-CLOSE-PCT', 'B-ENTER-CLOSE', 'B-PART-COST', 'B-QTY-COST', 'B-QTY-PART', 'B-SAME-STOP',
       'B-ORDER-TURN', 'B-PLACED-ORDER', 'B-CLOSE-FIFO', 'B-FUNDS-TURN', 'B-MARGIN-CALL-ONE', 'B-MARGIN-CALL-LAST', 'B-MARGIN-CALL-LONG', // engine 150
+      // engine 153 (docs/pine/evidence/2026-12-24-strategy-figures)
+      'B-AVERAGES', 'B-EXIT-FIFO', 'B-EXTREMES', 'B-GAP-BESIDE-ENTRY', 'B-LIMIT-LEVEL', 'B-LIQUIDATION', 'B-NO-COMMENT', 'B-NO-TRADE', 'B-PAST-MID-BAR', 'B-TRADE-OPEN',
+      'B-TXT-ENTRY-CLOSE-COMMENT',
+      'B-ENTRY-NAME', // engine 155
       // ⭐ MK-LOOK (engine 105): the presentation rule, pinned by w9-mk1-markers-rddt-1d-2026-12-10 (41 markers equal)
       'MK-LOOK',
     ].sort())

@@ -107,10 +107,10 @@ export const FAMILY_PROPS = Object.freeze({
   // the painter already draws them (`objectCanvas.js`); the vocabulary was the gap,
   // so `box.new(…, text_halign = text.align_left)` was named unsupported and drawn centred.
   label: Object.freeze(['x', 'y', 'text', 'xloc', 'yloc', 'color', 'style', 'textcolor',
-    'size', 'textalign', 'tooltip', 'text_formatting', 'force_overlay']),
+    'size', 'textalign', 'tooltip', 'text_formatting', 'text_font_family', 'force_overlay']),
   box: Object.freeze(['left', 'top', 'right', 'bottom', 'xloc', 'extend',
     'border_color', 'border_width', 'border_style', 'bgcolor', 'text', 'text_color', 'text_size',
-    'text_halign', 'text_valign', 'text_formatting', 'force_overlay']),
+    'text_halign', 'text_valign', 'text_wrap', 'text_formatting', 'text_font_family', 'force_overlay']),
   table: Object.freeze(['position', 'columns', 'rows', 'bgcolor',
     'border_color', 'border_width', 'frame_color', 'frame_width']),
   linefill: Object.freeze(['line1', 'line2', 'color']),
@@ -128,12 +128,10 @@ export const FAMILY_PROPS = Object.freeze({
  *  0.6% of the measured constant demand (`docs/pine/demand-constants.md:194`),
  *  which for a table-shaped corpus is a header row in a great many dashboards.
  *
- *  ⛔ `text_font_family` IS STILL NOT HERE AND THAT IS A DECISION. A font this
- *  renderer does not have is a font it would have to substitute, and a
- *  substituted typeface silently changes every column width in the table. It is
- *  named in `objectDiagnostics.unsupportedProps` instead. */
+ *  ⭐ ENGINE 152 — and `text_font_family` (`hist-check-512`, `-513`): Pine has two, its own and `font.family_monospace`, which
+ *  TradingView draws in the browser's own `monospace`, so nothing is substituted. */
 export const CELL_PROPS = Object.freeze(['text', 'text_color', 'text_size', 'text_halign',
-  'text_valign', 'bgcolor', 'width', 'height', 'tooltip', 'text_formatting'])
+  'text_valign', 'bgcolor', 'width', 'height', 'tooltip', 'text_formatting', 'text_font_family'])
 
 /** Properties whose VALUE IS ANOTHER OBJECT. ⛔ These may only ever hold a
  *  `refExpr` of the stated family — this is where cross-family misuse is
@@ -232,8 +230,9 @@ export const OBJECT_OP_KINDS = Object.freeze([
  * enough that no reachable script approaches it and low enough to stop a
  * runaway.
  */
+// ⭐ ENGINE 152 (`hist-check-512`): 9 tables, one a corner, as TradingView shows. ⚰️ It was 8, and a script with one in every corner drew NOTHING.
 export const DEFAULT_OBJECT_LIMITS = Object.freeze({
-  line: 500, label: 500, box: 500, table: 8, linefill: 500, opsPerBar: 2000,
+  line: 500, label: 500, box: 500, table: 9, linefill: 500, opsPerBar: 2000,
 })
 
 /** A collection's own ceiling. Bounded BY CONSTRUCTION — the wave forbids "a

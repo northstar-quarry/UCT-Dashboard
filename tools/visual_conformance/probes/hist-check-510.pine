@@ -1,0 +1,19 @@
+//@version=6
+indicator("Hist Check 510", overlay=false, max_boxes_count=300)
+plot(0, "Z", display=display.none)
+plot(60, "T", display=display.none)
+b(int x, float y, int w, float h, string t, string s) =>
+    box.new(bar_index - x, y, bar_index - x + w, y - h, bgcolor=color.new(color.blue, 95), border_color=na, text=t, text_color=color.black, text_size=s)
+if barstate.islast
+    for i = 1 to 24
+        b(40, 60, 40, i * 0.5 + i * i * 0.08, "x", size.auto)
+    for i = 1 to 12
+        b(40, 60, 40, i * 1.1 + i * i * 0.25, "x\ny", size.auto)
+    for i = 1 to 8
+        b(40, 60, 40, i * 2.1 + i * i * 0.5, "x\ny\nz\nq", size.auto)
+    for i = 1 to 30
+        b(40, 60, i, 60, "m" + str.tostring(i), size.auto)
+    for i = 1 to 20
+        b(40, 60, 2 * i, 60, "Box one", size.auto)
+    for i = 1 to 12
+        b(40, 60, 3 * i, 60, "a longer text that has to wrap", size.auto)

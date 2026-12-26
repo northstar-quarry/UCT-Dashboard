@@ -31,10 +31,10 @@
     },
     {
       "id": "CD-3",
-      "mutant": "the default is served for a version no capture names (v5)",
+      "mutant": "the default is served for v4 only again",
       "file": "app/src/components/chart/engine/ast/pine.js",
-      "from": "  version === 4 && Object.hasOwn(V4_CANDLE_DEFAULT_COLOURS, param) ? V4_CANDLE_DEFAULT_COLOURS[param] : null)",
-      "to": "  version >= 4 && Object.hasOwn(V4_CANDLE_DEFAULT_COLOURS, param) ? V4_CANDLE_DEFAULT_COLOURS[param] : null)",
+      "from": "version >= 3 && Object.hasOwn(V4_CANDLE_DEFAULT_COLOURS",
+      "to": "version === 4 && Object.hasOwn(V4_CANDLE_DEFAULT_COLOURS",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/e96CandleAuthority.test.js",
       "expectRed": "REFUSED by name"
     },

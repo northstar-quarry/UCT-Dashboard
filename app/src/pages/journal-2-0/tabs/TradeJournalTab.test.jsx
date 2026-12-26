@@ -398,3 +398,21 @@ describe('TradeJournalTab — page controls', () => {
     })
   })
 })
+
+describe('TradeJournalTab — a read that failed', () => {
+  const fails = () => Promise.resolve({ ok: false, status: 429, json: () => Promise.resolve({}) })
+  it('never read: words and Try again with the filters still there, no code, no empty table; Try again brings the trades', async () => {
+    globalThis.fetch = vi.fn(fails)
+    renderTab()
+    expect(await screen.findByText("Couldn't load your trades.")).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/429/)
+    expect(document.body.textContent).not.toMatch(/No trades yet|No trades match/)
+    expect(screen.queryByTestId('trades-table')).toBeNull()
+    expect(screen.getByTestId('scope-bar')).toBeInTheDocument()
+    mockEnvelope = { trades: [{ id: 't1', symbol: 'AAPL', side: 'Long', entryDate: '2026-06-01' }], total: 1 }
+    globalThis.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve(mockEnvelope) }))
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByTestId('trades-table')).toHaveTextContent('1 rows')
+    expect(screen.queryByText("Couldn't load your trades.")).toBeNull()
+  })
+})

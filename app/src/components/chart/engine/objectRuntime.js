@@ -44,7 +44,7 @@ const BAR_COORDS = new Set(BAR_COORD_PROPS)
 // (fallback 50, ceiling 500, per family) with tests since R0.2 and was imported
 // by nothing — parked on the reachability allowlist with an expiry that had
 // passed. This is the seam it was built for.
-import { POOL_LIMITS, resolveCapacity, collectsAbove, lastBarShift, COUNT_AT_CAP_FAMILIES, HISTORY_SETTLES_AT } from './objectPool'
+import { POOL_LIMITS, resolveCapacity, collectsAbove, toCollect, lastBarShift, COUNT_AT_CAP_FAMILIES, HISTORY_SETTLES_AT } from './objectPool'
 import { writeCell, spanned } from './objectCells.js'
 import { NOT_SHOWN, notShownSentence, partlyNotComputableSentence, stoppedRunSentence, STOPPED_KEY, RUNTIME_UNKNOWN_KEY } from './ast/objectLoss.js'
 // ⭐ A GUARD THAT READS OBJECT STATE (`{v:'bool'|'cmp'|'cross'|'get'|'size'}`, see
@@ -873,9 +873,7 @@ export function beginObjects(program, ctx) {
     }
     const held = new Set()
     for (const id of regs.values()) if (id !== null && id !== undefined) held.add(id)
-    for (const inst of live.values()) {
-      if (counts[family] <= cap) break
-      if (inst.family !== family || inst.createdBar === bar || held.has(inst.id)) continue
+    for (const inst of toCollect([...live.values()].filter((o) => o.family === family), counts[family], cap, bar, barCount - 1, (id) => held.has(id))) {
       reap(inst)
       evicted += 1
       collectedBy[family] += 1
@@ -1009,12 +1007,8 @@ export function beginObjects(program, ctx) {
             if (Number.isFinite(n)) { textsWithheld += 1; fmtWhyNow = t.fmtUnread; return null }
             return 'NaN'
           }
-          // ⭐⭐ H5 — `format.volume`: the witnessed M / B rendering or nothing.
-          if (t.volume === true) {
-            const s = volumeNumberText(n)
-            if (s === null) { textsWithheld += 1; fmtWhyNow = 'number:format.volume' }
-            return s
-          }
+          // ⭐⭐ H5 — `format.volume`
+          if (t.volume === true) return volumeNumberText(n)
           // ⭐⭐ F3 — `format.mintick`: the binding's tick or nothing.
           if (typeof t.tick === 'string') {
             const s = tickNumberText(n, t.tickText)

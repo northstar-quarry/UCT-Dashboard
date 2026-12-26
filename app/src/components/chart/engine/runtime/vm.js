@@ -31,7 +31,7 @@ import { COLOUR_FNS, colourArgKind } from './colours.js'
 // ⭐ W6-T8 — a map's values hold drawings too (Pine's collector, `heldNow`)
 import { isMap } from './maps.js'
 import { ARRAY_FNS, kindOf, argKind, CollectionError } from './collections.js'
-import { SLICES, freshArgs, wrote } from './slices.js'
+import { SLICES, fresh, freshArgs, wrote } from './slices.js'
 import { isMatrix } from './matrices.js'
 // ⭐ ALIASED AT THE IMPORT. `vm.js` already has local `fieldGet`-shaped names in
 // scope in other arms, and a record accessor silently shadowed by one of them
@@ -44,7 +44,7 @@ import { makeObjectStore } from './objectStore.js'
 // ⭐⭐ S1 — the strategy broker (`broker.js`).
 import { makeBroker, BrokerRefusal, BrokerStart, BROKER_ORDER_OPS } from './broker.js'
 import { isDrawingHandle } from './handles.js'
-import { Budget, RuntimeLimitError, LIVE_OBJECT_BYTES } from './limits.js'
+import { Budget, RuntimeLimitError, LIVE_OBJECT_BYTES, insideBarsOf } from './limits.js'
 // ⭐⭐ e96 — the member door's worker's heartbeat, driven from each bar's instruction charge (a leaf: no clock of its own)
 import { workPulse } from '../workPulse.js'
 
@@ -168,14 +168,54 @@ export function makeContext({ bars, series, columns, confirmed = true }) {
  *  merge's answer mid-session): on a same-timeframe other symbol it handed each daily bar
  *  YESTERDAY's value, where Pine's look-ahead-off answers the same day's bar, and on a
  *  weekly read it lagged the bar that closes the week.
- *  ⛔ A nested request is handed no supply: it is recorded in `requested` and answers `na`,
- *  and the caller refuses a run that recorded one (`runtimeColumns.js`). */
+ *  ⛔ A nested request is handed its supply only where both were built as such (`insideRequest`): any other is recorded in
+ *  `requested` and answers `na`, and the caller refuses a run that recorded one (`runtimeColumns.js`). */
+/** ⭐⭐⭐ ENGINE 155 — THE BARS OF A REQUEST AS THE REQUEST AROUND IT READS THEM (`hist-check-642`, `-643`): each outer bar has the last inner
+ *  bar closed by its own close, or with look-ahead on the last one open when it opens; a list holds the inner bars that open inside it.
+ *  `null` where either's moments are not known, or the site was not built inside a request. */
+function insideRequest(supply, site, within) {
+  const t = site.target
+  if (!t || t.nested !== true || !supply.moments || !within.moments) return null
+  const [open, close] = [supply.moments.open, supply.moments.close]
+  const [from, to] = [within.moments.open, within.moments.close]
+  const n = from.length
+  const m = supply.runBars.length
+  if (t.list && !t.pick) {
+    const lists = []
+    let j = 0
+    for (let i = 0; i < n; i += 1) {
+      while (j < m && open[j] < from[i]) j += 1
+      const list = []
+      for (; j < m && open[j] < to[i]; j += 1) list.push(j)
+      lists.push(list)
+    }
+    return { ...supply, lists }
+  }
+  const ahead = t.ahead === true || t.pick === 'first'
+  const index = new Int32Array(n)
+  let j = -1
+  for (let i = 0; i < n; i += 1) {
+    while (j + 1 < m && (ahead ? open[j + 1] <= from[i] : close[j + 1] <= to[i])) j += 1
+    index[i] = j
+  }
+  return { ...supply, index, lists: undefined }
+}
 /** ⭐⭐ THE VALUES A LIST REQUEST READS (`request.security_lower_tf`): its region run once over the intraday bars, one
  *  column a result, NOT lined up with the chart. Which of them each chart bar's list holds is the supply's `lists`. */
 function runListRequest(program, site, supply, ctx, budget, requested, requestCache, results, requestDepth, now) {
   const n = supply.runBars.length
-  return runRequest(program, site, { runBars: supply.runBars, moments: supply.moments, index: Int32Array.from({ length: n }, (_, j) => j) },
+  return runRequest(program, site, { runBars: supply.runBars, moments: supply.moments, state: supply.state, index: Int32Array.from({ length: n }, (_, j) => j) },
     { ...ctx, bars: n }, budget, requested, requestCache, results, requestDepth, now)
+}
+/** ⭐⭐ ENGINE 153 — A LIST, A MATRIX, A MAP OR A RECORD OUT OF A REQUEST (`hist-check-564`, `-578`, `-579`, NYSE:RDDT 1D): what the
+ *  expression holds when a requested bar ends, copied then. Every chart bar that reads that requested bar reads ONE object: what the
+ *  script changes in it stays changed until the next requested bar, whose own copy knows nothing of it (`h.push(…)`: 3, 4, 5, 6, 7, 3),
+ *  nor do another request's (`-578` A14 / A15). Kept in a `var` it stays that object (`-580`), unless its past is read (`keptLists`). */
+const handedCopy = (v, budget) => {
+  if (typeof v === 'number') return Number.isNaN(v) ? NaN : v
+  const [[out]] = cloneValues([[Array.isArray(v) ? fresh(v, budget) : v]])
+  budget.charge('ARRAY_OPERATIONS', 1 + (Array.isArray(out) ? out.length : isMatrix(out) ? out.rows * out.cols : isMap(out) ? out.m.size : 1))
+  return out
 }
 /** The bar fields `runRequest` hands a request's series in, by `READ_SERIES` index (`SERIES_NAMES` order); after them come the
  *  two moments of a requested bar and whether its period is over (`REQUEST_SERIES_NAMES`, `supply.moments`). */
@@ -261,6 +301,9 @@ function runRequest(program, site, otherBars, ctx, budget, requested, requestCac
     return out
   }
   const pick = (k) => Float64Array.from(bars.map((b) => b[k]))
+  // (engine 155: copied only where a chart bar reads it. ⚰️ A list that grows by the hour was copied on all 4,831 of them for 694 days)
+  const heldAt = site.held ? new Uint8Array(n) : null
+  if (heldAt) for (let i = 0; i < ctx.bars; i += 1) if (supply.index[i] >= 0 && supply.index[i] < n) heldAt[supply.index[i]] = 1
   const sub = execute(program, {
     bars: n,
     series: [pick('o'), pick('h'), pick('l'), pick('c'), pick('v'), ...(moments || [after, after]), ...now3],
@@ -269,12 +312,15 @@ function runRequest(program, site, otherBars, ctx, budget, requested, requestCac
     // (a clock field reads the moment the requested bar opens: `dayofweek` of a week is its first session's)
     barTimes: moments ? Array.from(moments[0], (ms) => ms / 1000) : bars.map((b) => b.t),
     requestBars: plain ? ctx.requestBars : undefined,
+    requestSupply: supply.moments ? ctx.requestSupply : undefined,
+    inside: supply.moments ? { moments: supply.moments } : undefined,
   }, undefined, {
-    entry: site.entry, budget, requested, requestCache, requestDepth, now,
+    entry: site.entry, budget, requested, requestCache, requestDepth, now, held: site.held, heldAt,
   })
 
   const aligned = []
-  for (let k = 0; k < results; k += 1) aligned.push(new Float64Array(ctx.bars).fill(NaN))
+  // (engine 153: a list, a matrix, a map or a record is held as itself, one for each requested bar: `handedCopy`)
+  for (let k = 0; k < results; k += 1) aligned.push(site.held && site.held[k] ? new Array(ctx.bars).fill(NaN) : new Float64Array(ctx.bars).fill(NaN))
   for (let i = 0; i < ctx.bars; i += 1) {
     const j = supply.index[i]
     if (j >= 0 && j < n) for (let k = 0; k < results; k += 1) aligned[k][i] = sub.outputs[k][j]
@@ -467,7 +513,7 @@ export function execute(program, ctx, limits, opts) {
   const budget = (opts && opts.budget) || new Budget(limits)
   // ⭐⭐ (coordinator ruling 2026-11-19, engine 84) — a ceiling that scales with the chart is set from the bars
   // THIS top-level run covers, once (`Budget.coverBars`): a request's sub-run shares its caller's
-  if (!(opts && Number.isInteger(opts.entry) && opts.entry > 0)) budget.coverBars(ctx.bars)
+  if (!(opts && Number.isInteger(opts.entry) && opts.entry > 0)) budget.coverBars(ctx.bars, insideBarsOf(ctx.requestSupply))
   // ⭐ A REQUEST RUNS THE SAME PROGRAM FROM A DIFFERENT ENTRY, over another
   // symbol's series. Sharing the BUDGET is deliberate: a script that requests
   // forty symbols has done forty symbols' worth of work, and a per-run budget
@@ -514,6 +560,35 @@ export function execute(program, ctx, limits, opts) {
     }
   } else {
     for (let i = 0; i < nOut; i += 1) outputs.push(new Float64Array(ctx.bars).fill(NaN))
+  }
+  const heldOut = (opts && opts.held) || null
+  const heldAt = (opts && opts.heldAt) || null
+  if (heldOut) heldOut.forEach((on, k) => { if (on) outputs[k] = new Array(ctx.bars).fill(NaN) })
+  // the objects requests handed to THIS run (`handedCopy`)
+  const handed = (program.requests || []).some((r) => r.held && r.held.includes('object')) ? new WeakSet() : null
+  /** ⭐⭐ ENGINE 153 — A LIST A `var` HOLDS, READ AT ANOTHER BAR (`hist-check-581`, NYSE:RDDT 1D; `-578` A3, A16). Three rules, at the end of a bar:
+   *   · the past of a name holds the list as the bar left it, where a `var` was ever given that list (A15 / A17: 5, then 4 a bar back);
+   *     a list no `var` was given is the same list at every bar (A3 / A5 before bar 12)
+   *   · a `var` given, on this bar, the list a name with a past holds goes on with its own copy (A7 stays 5 while A6 grows; `-581` A10)
+   *   · a record is the same record in all three (A12 to A14), and with no past read a list is too (A1 / A2, all of `-580`).
+   *  ⚰️ All three were one list here, so `f[1].size()` answered this bar's size. */
+  const keptLists = new WeakSet()
+  const givenNow = []
+  const pastOfList = (list) => {
+    if (!keptLists.has(list) && !persist.includes(list)) return list
+    budget.charge('ARRAY_OPERATIONS', 1 + (list.length >> 4))
+    return fresh(list, budget).slice()
+  }
+  const partKept = () => {
+    for (const slot of givenNow) {
+      const list = persist[slot]
+      if (!Array.isArray(list)) continue
+      const named = histPlan.some((p) => p.site === null && !(p.persist && p.slot === slot) && (p.persist ? persist[p.slot] : locals[p.slot]) === list)
+      if (!named) continue
+      keptLists.add(list)
+      persist[slot] = fresh(list, budget).slice()
+    }
+    givenNow.length = 0
   }
   // ⭐⭐ PER-ITERATION BUFFERS — INDEXED BY LOOP COUNTER, NOT BY BAR.
   //
@@ -813,7 +888,13 @@ export function execute(program, ctx, limits, opts) {
   // (capped at `w.span`). An `arg` member (`highestbars` / `lowestbars`, S17) counts its offset in
   // BARS, so its ring is twice as long: cells `[w.span, 2 * w.span)` hold each kept value's bar,
   // right-aligned beside it. One array, so resume / rollback / the state encoder carry both halves.
-  const winObs = winPlan.map((w) => (FINITE_WINDOW[w.fn].na === 'skip' ? new Float64Array(w.span)
+  // ⭐⭐ (engine 152) — A `dynamic` WINDOW'S STORE IS WRITTEN ONCE A VALUE. It holds Pine's 5,000 bars whatever this bar's length is, and
+  // moving them all along by one took five seconds of a run over 8,500 bars. So the values stand in twice that room, in the order they
+  // came, and the last 5,000 are put back at the front when it is full; the last cell says where the next one goes. An `arg` member's
+  // bars stand in the second half. One array, so resume / rollback / the state encoder carry it whole.
+  const heldRing = (w) => w.dynamic === true && FINITE_WINDOW[w.fn].na !== 'propagate'
+  const winObs = winPlan.map((w) => (heldRing(w) ? new Float64Array((FINITE_WINDOW[w.fn].arg === true ? 4 : 2) * w.span + 1)
+    : FINITE_WINDOW[w.fn].na === 'skip' ? new Float64Array(w.span)
     : FINITE_WINDOW[w.fn].na === 'finite' ? new Float64Array(FINITE_WINDOW[w.fn].arg === true ? 2 * w.span : w.span)
       : FINITE_WINDOW[w.fn].na === 'ffill' ? new Float64Array(w.span).fill(NaN) : null))
   const winArg = winPlan.map((w) => FINITE_WINDOW[w.fn].arg === true)
@@ -822,7 +903,8 @@ export function execute(program, ctx, limits, opts) {
   // site's state, every later pass starts from it again, so what the next bar sees is the last pass's. `loopBar` is the bar
   // the save belongs to; a run put back to an earlier bar forgets it (`forgetLoops`).
   const loopSites = (plan, size) => plan.map((e, i) => (e.loop === true ? { bar: -1, cells: new Float64Array(size(i)), n: 0 } : null))
-  const winLoop = loopSites(winPlan, (i) => (winObs[i] ? winObs[i].length : 0))
+  // (a held ring's pass is put back by where it stood: nothing is copied)
+  const winLoop = loopSites(winPlan, (i) => (winObs[i] && !heldRing(winPlan[i]) ? winObs[i].length : 0))
   const carLoop = loopSites(carPlan, carCellsOf)
   const car2Loop = loopSites(car2Plan, (i) => car2Spec[i].cells(car2Plan[i].n))
   const forgetLoops = () => { for (const set of [winLoop, carLoop, car2Loop]) for (const s of set) if (s) s.bar = -1 }
@@ -831,6 +913,11 @@ export function execute(program, ctx, limits, opts) {
     if (save.bar === bar) { state.set(cells, off); return }
     save.bar = bar
     for (let k = 0; k < cells.length; k += 1) cells[k] = state[off + k]
+  }
+  const makeRoom = (obs, span) => {
+    obs.copyWithin(0, span, 2 * span)
+    if (obs.length > 2 * span + 1) obs.copyWithin(2 * span, 3 * span, 4 * span)
+    obs[obs.length - 1] = span
   }
   const winReduce = winPlan.map((w) => {
     const spec = FINITE_WINDOW[w.fn]
@@ -929,7 +1016,9 @@ export function execute(program, ctx, limits, opts) {
   // `opts.checkpointAt` names the bar at whose end this run's state is copied OUT
   // (`res.checkpoint`) — the last CONFIRMED bar, so no forming value is ever saved.
   const resume = opts && opts.resume && entryPc === 0 && !broker ? opts.resume : null
-  const checkpointAt = opts && Number.isInteger(opts.checkpointAt) && entryPc === 0 && !broker ? opts.checkpointAt : -1
+  // (engine 155: none of a run with a request inside another: what the outer one read of the inner is not kept)
+  const checkpointAt = opts && Number.isInteger(opts.checkpointAt) && entryPc === 0 && !broker
+    && !(program.requests || []).some((r) => r.target && r.target.nested) ? opts.checkpointAt : -1
   let checkpoint = null
   let startBar = 0
   if (resume) {
@@ -1341,6 +1430,7 @@ export function execute(program, ctx, limits, opts) {
         case 53 /* OP.STORE_PERSIST */:
           persist[persistBase + a] = stack[--sp]
           initialised[persistBase + a] = 1
+          if (nHist && typeof stack[sp] === 'object' && Array.isArray(stack[sp])) { keptLists.add(stack[sp]); givenNow.push(persistBase + a) }
           break
         case 60 /* OP.JUMP */: pc = a; break
         case 61 /* OP.JUMP_IF_FALSE */: {
@@ -1556,6 +1646,10 @@ export function execute(program, ctx, limits, opts) {
             try { out = spec.fn(args, budget, op.typeArg) } finally { budget.opVersion = outer }
           }
           if (SLICES.any && spec.writes !== 'none') wrote(args[0], budget)
+          if (handed !== null && spec.writes !== 'none' && typeof args[0] === 'object' && broker && handed.has(args[0])) {
+            throw new CollectionError(`\`${op.fn}\` changes a list a data request handed back in a strategy: `
+              + 'what TradingView holds after an order is worked out was not measured, and this chart does not guess it')
+          }
           // ⛔ A VOID CALL PUSHES NOTHING. `array.push` is a statement in Pine;
           // pushing an `undefined` for it would put a value on the stack that
           // nothing pops and that no kind check would recognise later.
@@ -1619,26 +1713,48 @@ export function execute(program, ctx, limits, opts) {
           }
           const live = stack[--sp]
           const policy = winNa[wi]
-          if (winLoop[wi] !== null && winObs[wi]) {
+          if (w.dynamic === true && policy !== 'propagate') {
+            const obs = winObs[wi]
+            const end = obs.length - 1
+            const missing = Number.isNaN(live)
+            const save = winLoop[wi]
+            if (save !== null && !(policy === 'finite' && save.bar === committed && missing)) {
+              if (save.bar === committed) { obs[end] = save.at; winObsN[wi] = save.n } else {
+                if (obs[end] === 2 * w.span) makeRoom(obs, w.span)
+                save.bar = committed
+                save.at = obs[end]
+                save.n = winObsN[wi]
+              }
+            }
+            const there = Number.isFinite(live)
+            // `skip` and `finite` keep the finite values; `ffill` (`ta.wma`) every bar's, a missing one as the one before it
+            if (there || policy === 'ffill') {
+              if (obs[end] === 2 * w.span) makeRoom(obs, w.span)
+              const to = obs[end]
+              obs[to] = there ? live : to > 0 ? obs[to - 1] : NaN
+              if (winArg[wi]) obs[2 * w.span + to] = committed
+              obs[end] = to + 1
+              if (there && winObsN[wi] < w.span) winObsN[wi] += 1
+            }
+            if ((cWin += span) > capWin) { bc.WINDOW_CELLS = cWin - span; budget.charge('WINDOW_CELLS', span) }
+            const last = obs[end] - 1
+            if (policy !== 'finite') {
+              stack[sp++] = winObsN[wi] < span || (policy === 'ffill' && !there) ? NaN : winReduce[wi](obs, last - span + 1, last)
+              break
+            }
+            const have = Math.min(winObsN[wi], span)
+            if (committed < span - 1 || have === 0) { stack[sp++] = NaN; break }
+            const r = winReduce[wi](obs, last - have + 1, last)
+            stack[sp++] = !winArg[wi] ? r : Number.isFinite(r) ? committed - obs[2 * w.span + last - r] : NaN
+            break
+          }
+          // (engine 152: an extreme's pass with no value leaves what an earlier pass of the bar put in, a mean's does not:
+          // `hist-check-453` K, `ta.highest(src[i], 3)` on the first bars)
+          if (winLoop[wi] !== null && winObs[wi] && !(policy === 'finite' && winLoop[wi].bar === committed && Number.isNaN(live))) {
             const save = winLoop[wi]
             if (save.bar === committed) winObsN[wi] = save.n
             else save.n = winObsN[wi]
             passFrom(save, winObs[wi], 0, committed)
-          }
-
-          if (policy === 'skip' && w.dynamic === true) {
-            // ⭐ THE SAME MEASURED RULE (the last `span` FINITE observations, answering even ON the
-            // `na` bar), over a ring that keeps the LAST `w.span` finite values RIGHT-ALIGNED, so the
-            // window of this bar's length is its tail: `[w.span - span, w.span - 1]`.
-            const obs = winObs[wi]
-            if (Number.isFinite(live)) {
-              obs.copyWithin(0, 1)
-              obs[w.span - 1] = live
-              if (winObsN[wi] < w.span) winObsN[wi] += 1
-            }
-            if ((cWin += span) > capWin) { bc.WINDOW_CELLS = cWin - span; budget.charge('WINDOW_CELLS', span) }
-            stack[sp++] = winObsN[wi] < span ? NaN : winReduce[wi](obs, w.span - span, w.span - 1)
-            break
           }
 
           if (policy === 'skip') {
@@ -1817,6 +1933,7 @@ export function execute(program, ctx, limits, opts) {
           // An Infinity that reached a screener comparison would win every `<`
           // test in the universe while meaning "we could not compute this".
           const v = stack[--sp]
+          if (heldOut !== null && heldOut[a]) { if (heldAt === null || heldAt[bar]) outputs[a][bar] = handedCopy(v, budget); break }
           // ⛔⛔ AND SINCE A SLOT CAN NOW HOLD A STRING, THE KIND IS CHECKED
           // BEFORE THE FINITENESS IS. `Number.isFinite('abc')` is false, so the
           // laundering line below would have turned a string into `na` — the
@@ -1829,7 +1946,8 @@ export function execute(program, ctx, limits, opts) {
               `pc ${pc - 1}: output ${a} must carry a number, got ${typeof v} — `
               + 'a non-numeric value reached a plot')
           }
-          outputs[a][bar] = Number.isFinite(v) ? v : NaN
+          // TradingView plots nothing from 1e100 up (`hist-check-559` A6); what a request answers is the value itself
+          outputs[a][bar] = Number.isFinite(v) && (scope || v < 1e100) ? v : NaN
           break
         }
         case 42 /* OP.EMIT_ITER */: {
@@ -1892,11 +2010,13 @@ export function execute(program, ctx, limits, opts) {
               `pc ${pc - 1}: request.security takes a symbol as text, got ${kindOf(symbol)}`)
           }
           const key = `${symbol}|${site.timeframe}`
-          let series2 = requestCache.get(`${a}::${key}`)
+          const kept = `${a}::${key}`   // (a site built inside a request stands in that one alone)
+          let series2 = requestCache.get(kept)
           if (series2 === undefined) {
             // ⭐ RS RATING L5 — a prepared supply for THIS site (`requestSupply.js`) wins; the
             // keyed `requestBars` is the discovery path a supplier-less caller uses
-            const prepared = ctx.requestSupply ? ctx.requestSupply[a] : undefined
+            const given = ctx.requestSupply ? ctx.requestSupply[a] : undefined
+            const prepared = given && ctx.inside ? insideRequest(given, site, ctx.inside) : given
             const other = prepared || (ctx.requestBars && ctx.requestBars[key])
             if (!other || !(prepared ? prepared.runBars.length : other.length)) {
               // ⛔ NOT AN ERROR AND NOT A GUESS — a symbol this run has no bars
@@ -1919,20 +2039,29 @@ export function execute(program, ctx, limits, opts) {
               if (before) reqLog.push({ a, key, b, charged: chargedSince(before, budget.counts) })
               else if (reqLog) reqLog.push({ a, key, b, unprepared: true })
             }
-            requestCache.set(`${a}::${key}`, series2)
+            requestCache.set(kept, series2)
+            if (ctx.inside && other && other.lists) requestCache.set(`${kept} lists`, other.lists)
           }
           if (series2 === null) {
             for (let k = 0; k < b; k += 1) stack[sp++] = NaN
-          } else if (site.target && site.target.list) {
+          } else if (site.target && site.target.list && !site.target.pick) {
             // ⭐⭐ one new list per result, all of one length: the values of the intraday bars inside this chart bar, oldest
             // first (`hist-check-407`, `-398`). A new one each time it is asked for, so a script that changes it changes its own
-            const inside = ctx.requestSupply[a].lists[bar]
+            const inside = (ctx.inside ? requestCache.get(`${kept} lists`) : ctx.requestSupply[a].lists)[bar]
             if (!inside) throw new VmError(`request ${a}: the intraday bars inside bar ${bar} are not known`)
             budget.charge('ARRAY_OPERATIONS', Math.max(1, b * inside.length))
             budget.peak('ARRAY_ELEMENTS', inside.length)
-            for (let k = 0; k < b; k += 1) stack[sp++] = Array.from(inside, (j) => series2[k][j])
+            for (let k = 0; k < b; k += 1) {
+              const made = Array.from(inside, (j) => series2[k][j])
+              if (handed !== null) for (const v of made) if (typeof v === 'object') handed.add(v)
+              stack[sp++] = made
+            }
           } else {
-            for (let k = 0; k < b; k += 1) stack[sp++] = series2[k][bar]
+            for (let k = 0; k < b; k += 1) {
+              const v = series2[k][bar]
+              if (typeof v === 'object' && handed !== null) handed.add(v)
+              stack[sp++] = v
+            }
           }
           break
         }
@@ -2013,9 +2142,10 @@ export function execute(program, ctx, limits, opts) {
       for (let r = 0; r < scopeRings.length; r += 1) {
         const i = scopeRings[r]
         const plan = histPlan[i]
-        hist[histOffset[i] + (committed % plan.depth)] = plan.site === null
+        const v = plan.site === null
           ? (plan.persist ? persist[plan.slot] : locals[plan.slot])
           : held[i]
+        hist[histOffset[i] + (committed % plan.depth)] = typeof v === 'object' && Array.isArray(v) ? pastOfList(v) : v
       }
     } else if (nHist) {
       for (let i = 0; i < nHist; i += 1) {
@@ -2032,10 +2162,12 @@ export function execute(program, ctx, limits, opts) {
         // ⭐ A MAIN series reads its LIVE slot; a call-site series commits what
         // that site HELD. One loop, two lifetimes, and the branch is the
         // vendor ruling rather than an optimisation.
-        hist[cell] = plan.site === null
+        const v = plan.site === null
           ? (plan.persist ? persist[plan.slot] : locals[plan.slot])
           : held[i]
+        hist[cell] = typeof v === 'object' && Array.isArray(v) ? pastOfList(v) : v
       }
+      if (givenNow.length) partKept()
     }
     // ⭐⭐ engine 82 — `committed` IS THE BAR'S ORDINAL, SO IT ADVANCES ON EVERY BAR, ring or no ring.
     // ⚰️ It advanced only inside `if (nHist)`. A program with no history slot kept `committed = 0` for the whole
@@ -2110,6 +2242,6 @@ export function execute(program, ctx, limits, opts) {
 
 // ⭐ START-TAINT: for vmTaint.js — the module-level names `execute` reads, for its generated twin
 // (`app/scripts/gen-vm-taint.mjs` refuses to generate while one is missing here). Nothing else imports them.
-export { ADD, SUB, MUL, DIV, LT, GT, LE, GE, EQ, NE, AND, OR, NOT, NEG, PW, CLOCK_GETTER, DISARMED_NO_OPS, runNow, runRequest, runListRequest, NO_OUTPUT, _regionScopeOff, countsOf, chargedSince, OP_HALT }
+export { handedCopy, ADD, SUB, MUL, DIV, LT, GT, LE, GE, EQ, NE, AND, OR, NOT, NEG, PW, CLOCK_GETTER, DISARMED_NO_OPS, runNow, runRequest, runListRequest, insideRequest, NO_OUTPUT, _regionScopeOff, countsOf, chargedSince, OP_HALT }
 // ⭐⭐ START-TAINT PART 2 — the off-listing taint run (`docs/pine/START-TAINT.md`), chosen once per run by its caller
 export { executeTainted } from './vmTaint.js'

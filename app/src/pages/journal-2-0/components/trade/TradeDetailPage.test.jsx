@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { MemoryRouter, Routes, Route } from 'react-router-dom'
+import { MemoryRouter, Routes, Route, Link } from 'react-router-dom'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import TradeDetailPage from './TradeDetailPage'
 import { MQ } from '../../../../styles/breakpoints'
@@ -480,6 +480,20 @@ describe('TradeDetailPage — trade-card PNG actions', () => {
           body: JSON.stringify({ notes: 'unsaved thought' }),
         }),
       )
+    })
+
+    it('saves the edit to ITS trade when the member moves to the next one without the box ever blurring', async () => {
+      // An iPhone keeps the box focused through a tap on a button, and Previous / Next reuse this page: only `id` changes.
+      render(
+        <MemoryRouter initialEntries={['/journal-2-0/trade/t1']}><Link to="/journal-2-0/trade/t2">to the second</Link>
+          <Routes><Route path="/journal-2-0/trade/:id" element={<TradeDetailPage />} /></Routes>
+        </MemoryRouter>,
+      )
+      fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'for the first trade' } })
+      fireEvent.click(screen.getByText('to the second'))      // no blur: fireEvent.click moves no focus
+      await waitFor(() => expect(globalThis.fetch.mock.calls.filter(([u]) => u === '/api/j2/telemetry')).toHaveLength(2))   // CONTROL: the page did move
+      const saves = globalThis.fetch.mock.calls.filter(([, i]) => i?.method === 'PATCH').map(([u, i]) => [u, i.body])
+      expect(saves).toEqual([['/api/j2/trades/t1', JSON.stringify({ notes: 'for the first trade' })]])
     })
 
     it('does not fire a PATCH on unmount when the Notes draft was never edited', () => {

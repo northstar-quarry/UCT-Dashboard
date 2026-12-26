@@ -1,0 +1,35 @@
+//@version=6
+indicator("Hist Check 576", overlay = false)
+last(float[] a) => a.size() > 0 ? a.last() : na
+l1 = request.security_lower_tf(syminfo.tickerid, "60", close, ignore_invalid_symbol = true)
+l2 = request.security_lower_tf(syminfo.tickerid, "60", close, ignore_invalid_symbol = false)
+l3 = request.security_lower_tf(syminfo.tickerid, "60", close, currency = currency.NONE)
+l4 = request.security_lower_tf(syminfo.tickerid, "60", close, currency = currency.USD)
+l5 = request.security_lower_tf(syminfo.tickerid, "60", close, currency = syminfo.currency)
+l6 = request.security_lower_tf(syminfo.tickerid, "60", close, currency = currency.EUR)
+l7 = request.security_lower_tf("NYSE:NOTATICKERX", "60", close, ignore_invalid_symbol = true)
+l8 = request.security_lower_tf(syminfo.tickerid, "60", bid)
+g() =>
+    nd = ta.change(time("M")) != 0
+    var int c = 0
+    if nd
+        c += 1
+    c
+plot(l1.size(), "A1")
+plot(last(l1), "A2")
+plot(last(l2), "A3")
+plot(last(l3), "A4")
+plot(last(l4), "A5")
+plot(last(l5), "A6")
+plot(last(l6), "A7")
+plot(na(l7) ? -1 : l7.size(), "A8")
+plot(last(l8), "A9")
+plot(request.security(syminfo.tickerid, "W", time("M")), "A10")
+plot(request.security(syminfo.tickerid, "W", time("W")), "A11")
+plot(request.security(syminfo.tickerid, "W", time), "A12")
+plot(request.security(syminfo.tickerid, "W", g()), "A13")
+plot(request.security(syminfo.tickerid, "M", time("12M")), "A14")
+plot(request.security(syminfo.tickerid, "W", time("D")), "A15")
+plot(request.security(syminfo.tickerid, "W", timeframe.change("M") ? 1 : 0), "A16")
+plot(request.security(syminfo.tickerid, "M", timeframe.change("12M") ? 1 : 0), "A17")
+plot(request.security(syminfo.tickerid, "W", timeframe.change("D") ? 1 : 0), "A18")

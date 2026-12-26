@@ -2094,7 +2094,7 @@ export function computeClock(bars, tf, newestBarIsForming = null, opts = {}) {
         // bar". @@ Row 7 completes the shape rather than contradicting it: with
         // no realtime bar to sit behind, it lands ON the last bar.
         cols.islastconfirmedhistory[i] = (lchI >= 0 && i === lchI) ? 1 : 0
-        cols.isnew[i] = i < lastI ? 1 : NA
+        cols.isnew[i] = cols.ishistory[i]
       }
     }
   } else if (newestBarIsForming === true || newestBarIsForming === false) {
@@ -2121,11 +2121,10 @@ export function computeClock(bars, tf, newestBarIsForming = null, opts = {}) {
     const lch = forming || unconfirmed ? lastI - 1 : lastI
     for (let i = 0; i < length; i++) {
       cols.islastconfirmedhistory[i] = (lch >= 0 && i === lch) ? 1 : 0
-      // ⭐⭐ RULING-ISNEW-CLOSED (2026-12-11): a fetched history bar runs once and that run is
-      // its first, so `isnew` is 1 there (barstate-full-spy-1d-closed-2026-09-10's tail). The
-      // NEWEST bar stays BLANK, closed or forming: the vendor's value there is its own
-      // `ishistory`, which our inputs cannot tell (RULING-0927, `closedTable.json::_barstate`).
-      cols.isnew[i] = i === lastI ? NA : 1
+      // ⭐⭐ ENGINE 153 — `isnew` IS THIS BAR'S OWN `ishistory`, the newest bar's too: 1 where the chart ran the bar
+      // once, 0 on one still forming (its later runs). Every reading of TradingView's newest bar has the two equal,
+      // forming, closed and confirmed (`closedTable.json::_barstate._isnew_ruling`). ⚰️ Blank there from 2026-12-11 until now.
+      cols.isnew[i] = cols.ishistory[i]
     }
   }
 

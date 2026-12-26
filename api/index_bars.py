@@ -174,17 +174,9 @@ def _fetch_yf(yahoo_sym: str, interval: str, period: str,
     price ÷ divisor). [] on any failure. No slice / no since-filter here — the cache
     stores the whole series and the serve fn slices."""
     try:
-        import yfinance as yf
-    except ImportError:
-        logger.error("[index_bars] yfinance not installed")
-        return []
-    try:
-        df = yf_util.bounded_call(
-            lambda: yf.download(yahoo_sym, period=period, interval=interval,
-                                auto_adjust=False, prepost=False, progress=False,
-                                threads=False),
-            None,
-        )
+        # ⛔ `yf_util.download`, never `yf.download`: two of those at once mix their answers (`yf_util._own_download`).
+        df = yf_util.download(yahoo_sym, period=period, interval=interval,
+                              auto_adjust=False, prepost=False, progress=False, threads=False)
     except Exception as e:
         logger.error(f"[index_bars] yfinance.download failed {yahoo_sym} {interval} {period}: {e}")
         return []
@@ -223,14 +215,9 @@ def _proxy_ratio(target_yahoo: str, etf_sym: str) -> Optional[float]:
     if hit is not None:
         return hit
     try:
-        import yfinance as yf
-
         def _daily(sym):
-            return yf_util.bounded_call(
-                lambda: yf.download(sym, period="5d", interval="1d",
-                                    auto_adjust=False, progress=False, threads=False),
-                None,
-            )
+            return yf_util.download(sym, period="5d", interval="1d",
+                                    auto_adjust=False, progress=False, threads=False)
         idx_df = _daily(target_yahoo)
         etf_df = _daily(etf_sym)
         if idx_df is None or idx_df.empty or etf_df is None or etf_df.empty:
@@ -393,13 +380,22 @@ def _fetch_full_series(sym: str, tf: str, info: Optional[dict] = None) -> List[D
     period = PERIOD_MAP.get(interval, "60d")
     out = _fetch_yf(yahoo_sym, interval, period, divisor)
     is_proxy = False
-    if (interval in INTRADAY_INTERVALS and len(out) < INTRADAY_SPARSE_THRESHOLD
-            and sym in ETF_PROXY):
+    sparse = interval in INTRADAY_INTERVALS and len(out) < INTRADAY_SPARSE_THRESHOLD and sym in ETF_PROXY
+    if sparse:
+        # One read that came back empty is not a vendor without the index: ask again before the ETF takes its place.
+        again = _fetch_yf(yahoo_sym, interval, period, divisor)
+        out = again if len(again) > len(out) else out
+        sparse = len(out) < INTRADAY_SPARSE_THRESHOLD
+    if sparse:
         etf_sym, ratio_target = ETF_PROXY[sym]
         ratio = _proxy_ratio(ratio_target, etf_sym)
         if ratio is not None:
             proxy_out = _fetch_yf(etf_sym, interval, period, divisor / ratio)
             if len(proxy_out) > len(out):
+                # ⚰️ 2026-12-25: nothing said so. RUT's and DJX's hourly history was the ETF's, 17 bars short and never
+                # repaired, on three nights, and only the nightly gap scan showed it.
+                logger.warning(f"[index_bars] {sym} {tf}: Yahoo gave {len(out)} bars of {yahoo_sym} twice; "
+                               f"{len(proxy_out)} of {etf_sym}'s, scaled by {ratio:.4f}, stand in until the next refresh")
                 out = proxy_out
                 is_proxy = True
                 if info is not None:
@@ -913,6 +909,9 @@ DEEP_FILL_ENV = "INDEX_INTRADAY_DEEP_FILL_ENABLED"
 DEEP_FILL_VERSION = 2
 _DEEP_T0 = time.monotonic()
 _deep_prefix: Dict[tuple, tuple] = {}
+#: Store path -> (its version, unix s): a pass found nothing to ask in that version, and nothing can become due
+#: before that moment. Until then a pass leaves the file alone (see `deep_backfill_pass`).
+_deep_idle: Dict[str, tuple] = {}
 _deep_prefix_lock = threading.Lock()
 _deep_seam_logged: Dict[tuple, Any] = {}
 _deep_locks: Dict[str, threading.Lock] = {}
@@ -1017,11 +1016,31 @@ def _deep_due(held: Optional[dict], now: float) -> bool:
     return now - asked >= DEEP_NEGATIVE_TTL_S
 
 
+def _deep_retry_at(held: dict) -> Optional[float]:
+    """When a session `_deep_due` just refused comes due again by the clock; None = never (complete)."""
+    if held.get("state") == "complete":
+        return None
+    wait = DEEP_ERROR_RETRY_S if held.get("state") == "error" else DEEP_NEGATIVE_TTL_S
+    return float(held.get("asked_at") or 0) + wait
+
+
+def _next_settle_at(now: float) -> float:
+    """When the next session that has not settled yet will have: the first moment a pass can want a new one."""
+    import datetime as _dt
+    d = _et_date(now)
+    for _ in range(14):
+        if _is_session_day(d) and _close_ts(d) + REPAIR_SETTLE_S > now:
+            return float(_close_ts(d) + REPAIR_SETTLE_S)
+        d += _dt.timedelta(days=1)
+    return now + 86400.0
+
+
 def deep_step(yahoo_sym: str, now: Optional[float] = None, max_fetches: int = DEEP_MAX_FETCHES,
               turn=None, lane: str = "5") -> dict:
     """ONE backfill pass for a vendor symbol: ask FMP for the settled sessions the store lacks, newest first, in
     pages of `DEEP_PAGE_DAYS` calendar days, at most `max_fetches` calls; each call inside `turn()` when given (the
-    background lane). Returns the pass's counts. NEVER call this on a request thread."""
+    background lane). Returns the pass's counts, and `next_due`: when a pass can have something to ask again (now,
+    while it has). NEVER call this on a request thread."""
     import contextlib
     import datetime as _dt
     from api.services import fmp_client
@@ -1041,6 +1060,8 @@ def deep_step(yahoo_sym: str, now: Optional[float] = None, max_fetches: int = DE
             d += _dt.timedelta(days=1)
         due = [d for d in reversed(wanted) if _deep_due(days.get(d.isoformat()), now)]
         stats["due"] = len(due)
+        stats["next_due"] = now if due else min(
+            [_next_settle_at(now)] + [at for d in wanted if (at := _deep_retry_at(days[d.isoformat()])) is not None])
         bars_changed = False
         i = 0
         while i < len(due) and stats["asked"] < max_fetches:
@@ -1190,7 +1211,8 @@ def _fill_session(d, have: Dict[int, dict], proxy_bars: Dict[int, dict], lane: s
 def deep_fill_step(yahoo_sym: str, now: Optional[float] = None, max_reads: int = DEEP_FILL_MAX_PER_PASS,
                    turn=None, lane: str = "5") -> dict:
     """Complete from the ETF every session FMP still answers partial after its retries (see THE ETF FILL). Returns
-    the pass's counts. NEVER call this on a request thread."""
+    the pass's counts, with `next_due` (when it is asked again) if a refused fill is waiting. NEVER call this on a
+    request thread."""
     import contextlib
     import datetime as _dt
     now = float(now if now is not None else time.time())
@@ -1214,6 +1236,8 @@ def deep_fill_step(yahoo_sym: str, now: Optional[float] = None, max_reads: int =
                 continue
             if (f.get("state") == "refused" and int(f.get("v") or 1) >= DEEP_FILL_VERSION
                     and now - float(f.get("at") or 0) < DEEP_NEGATIVE_TTL_S):
+                again = float(f.get("at") or 0) + DEEP_NEGATIVE_TTL_S
+                stats["next_due"] = min(stats.get("next_due", again), again)
                 continue
             d = _dt.date.fromisoformat(iso)
             have = {int(b["t"]): b for b in e.get("bars") or [] if isinstance(b, dict)}
@@ -1445,18 +1469,33 @@ def _deep_turn():
 
 def deep_backfill_pass(now: Optional[float] = None) -> List[dict]:
     """One pass over every vendor symbol, sharing `DEEP_MAX_FETCHES` calls; then the series that changed are
-    refreshed (their prefix is rebuilt off the request)."""
+    refreshed (their prefix is rebuilt off the request).
+
+    ⛔ A STORE WITH NOTHING DUE IS NOT READ (2026-12-25). Parsing one holds the GIL from start to end, and the four
+    are 28 MB of JSON. Every pass read each of them twice, every 2 minutes, all day, to find nothing to ask: about
+    1.5 s of CPU a pass on web's leader. Under traffic its event loop froze past 1 s in step with it (23:32:14Z,
+    which paged Discord, and 23:54:36Z). A store changes about once a day, after the close."""
+    now = float(now if now is not None else time.time())
     passes = []
     for lane in DEEP_LANE_TFS:
         budget = DEEP_MAX_FETCHES                  # per lane: the 1-minute backfill never starves the 5-minute one
         for ysym in deep_vendor_symbols():
             if budget <= 0:
                 break
+            path = _deep_path(ysym, lane)
+            sig = _deep_sig(path)
+            idle = _deep_idle.get(path)
+            if idle and sig is not None and idle[0] == (sig, deep_fill_enabled()) and now < idle[1]:
+                continue
             st = deep_step(ysym, now=now, max_fetches=budget, turn=_deep_turn, lane=lane)
             budget -= st["asked"]
             fill = deep_fill_step(ysym, now=now, turn=_deep_turn, lane=lane)
             if fill["read"]:
                 st["fill"] = fill
+            if st["asked"] or fill["read"]:
+                _deep_idle.pop(path, None)
+            else:                                      # `sig` was read before the store: a write since is seen
+                _deep_idle[path] = ((sig, deep_fill_enabled()), min(st["next_due"], fill.get("next_due", st["next_due"])))
             passes.append(st)
     # A served series whose prefix was not built for the store as it stands (the store changed, or this process
     # never built it: after a restart a tf refreshed only by member reads would otherwise wait for the next change)

@@ -736,6 +736,91 @@ def test_the_abort_control_a_normal_session_writes(live_env, monkeypatch):
 
 
 # --------------------------------------------------------------------------- #
+# A HOLIDAY THE FEED ANSWERS (2026-12-25)
+# --------------------------------------------------------------------------- #
+
+def _christmas(monkeypatch, hh=11):
+    monkeypatch.setattr(live_tier, "_now_et",
+                        lambda: datetime.datetime(2026, 12, 25, hh, 0, tzinfo=ET))
+
+
+def test_a_holiday_is_no_session_even_when_the_feed_still_answers_with_the_day_before(
+        live_env, monkeypatch):
+    """The abort above looks for a feed with an EMPTY day. On 2026-12-25 the feed carried the
+    whole of 12-24, so nothing aborted and 12-24 was stored a second time as a session of 12-25."""
+    snapshot_db.upsert_rows([_nightly_row("AAA", bars_asof="20261224")])
+    _feed(monkeypatch, {"AAA": _quote(last=110.0)})
+    _christmas(monkeypatch)
+
+    receipt = live_tier.run_sweep()
+
+    assert receipt["skipped_reason"] == "not_regular_session"
+    assert _overlay("AAA") is None
+    assert live_tier.min_serve_asof() is None
+    # control: the same feed and the same clock on the trading day before
+    monkeypatch.setattr(live_tier, "_now_et",
+                        lambda: datetime.datetime(2026, 12, 24, 11, 0, tzinfo=ET))
+    snapshot_db.upsert_rows([_nightly_row("AAA", bars_asof="20261223")])
+    assert live_tier.run_sweep()["rows_written"] == 1
+    assert live_tier.min_serve_asof() is not None
+
+
+def test_a_calendar_that_cannot_be_read_leaves_the_clock_in_charge(live_env, monkeypatch):
+    snapshot_db.upsert_rows([_nightly_row()])
+    _feed(monkeypatch, {"AAA": _quote(last=110.0)})
+    monkeypatch.setattr(live_tier, "_calendar_session", lambda now=None: None)
+    assert live_tier.run_sweep()["rows_written"] == 1
+
+
+def _stamped(ymd, ticker):
+    snapshot_db.upsert_live_rows([{**_overlay("AAA"), "ticker": ticker, "live_session_ymd": ymd}])
+
+
+def test_rows_stamped_with_a_closed_day_are_removed_and_the_page_is_nightly_again(
+        live_env, monkeypatch):
+    snapshot_db.upsert_rows([_nightly_row("AAA", bars_asof="20260821"),
+                             _nightly_row("XMAS", bars_asof="20261224")])
+    _feed(monkeypatch, {"AAA": _quote(last=110.0)})
+    live_tier.run_sweep()
+    _stamped(20261225, "XMAS")
+    assert _served("XMAS")["price"] == 110.0                      # the fault: served as live
+    monkeypatch.setattr(live_tier, "_CLOSED_DAYS_DROPPED", False)
+    monkeypatch.setattr(live_tier, "_now_et",                     # the Saturday after: no sweep, still cleaned
+                        lambda: datetime.datetime(2026, 12, 26, 11, 0, tzinfo=ET))
+
+    assert live_tier.run_sweep()["skipped_reason"] == "not_regular_session"
+
+    assert _overlay("XMAS") is None
+    assert _served("XMAS")["price"] == 100.0
+    assert _overlay("AAA") is not None                            # a real session's rows stay
+
+
+def test_looking_for_closed_days_happens_once_and_never_takes_the_sweep_down(live_env, monkeypatch):
+    calls = []
+    monkeypatch.setattr(live_tier, "_CLOSED_DAYS_DROPPED", False)
+
+    def drop(days):
+        calls.append(20261225 in days)
+        if len(calls) == 1:
+            raise RuntimeError("locked")
+        return 0
+    monkeypatch.setattr(snapshot_db, "drop_live_rows_of", drop)
+    snapshot_db.upsert_rows([_nightly_row()])
+    _feed(monkeypatch, {"AAA": _quote(last=110.0)})
+    assert live_tier.run_sweep()["rows_written"] == 1             # the first look failed, the sweep did not
+    live_tier.run_sweep()
+    live_tier.run_sweep()
+    assert calls == [True, True]                                  # tried again once, then done
+
+
+def test_no_live_table_yet_is_nothing_to_remove(live_env):
+    with snapshot_db.connect() as conn:
+        conn.execute(f"DROP TABLE {live_tier.LIVE_TABLE}")
+        conn.commit()
+    assert snapshot_db.drop_live_rows_of({20261225}) == 0
+
+
+# --------------------------------------------------------------------------- #
 # THE RECEIPT — the thing the controller reads before arming
 # --------------------------------------------------------------------------- #
 

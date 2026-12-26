@@ -183,24 +183,19 @@ describe('⭐ `barstate.isnew` — the producer and the ledger (the name reads t
     const o = runtimeRealtimeOf(run(COUNTERS, rows)).isNew
     expect([o[29], o[30]], 'the close of 29 is not new; 30\'s first update is').toEqual([0, 1])
   })
-  it('⭐ `barstate.isnew` reads the clock column on this lane: 1 on history, BLANK on the newest bar (RULING-ISNEW-CLOSED)', () => {
-    // ⛔ NOT the ledger's per-tick answer: the newest bar stays withheld (RULING-0927's reason),
-    // so a forming bar's ticks and a closed newest bar both read blank.
-    for (const ctx of [LIVE, CLOSED]) {
+  it('⭐ `barstate.isnew` reads the clock column on this lane: the bar\'s own `ishistory`, the newest bar\'s too (engine 153)', () => {
+    // ⛔ NOT the ledger's per-tick answer. ⚰️ The whole newest bar was withheld until engine 153.
+    for (const [ctx, newest] of [[LIVE, 0], [CLOSED, 1]]) {
       const out = run(doc('plot(barstate.isnew ? 1 : 0)\nplot(close)\n'), mk(10), ctx)
       expect(Array.from(out.a.slice(0, 9)), JSON.stringify(ctx)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1])
-      expect(Number.isNaN(out.a[9]), 'the newest bar was answered').toBe(true)
+      expect(out.a[9], 'the newest bar').toBe(newest)
+      expect(out.b[9], 'and what else the script draws there').toBe(mk(10)[9].c)
     }
   })
 })
 
 describe('⛔ `varip` the ledger cannot carry is refused by name', () => {
-  it('inside a function body', () => {
-    let err = null
-    try { run(doc('f() =>\n    varip int n = 0\n    n += 1\n    n\nplot(f())\nplot(close)\n'), mk(10)) } catch (e) { err = e }
-    expect(err && err.guard).toBe('runtime:varip')
-    expect(String(err.message)).toMatch(/inside a function/)
-  })
+  // (inside a function it is carried since engine 154: `varipInFunction.test.js`)
   it('holding a drawing', () => {
     const src = '//@version=5\nindicator("t")\nvarip line l = na\nif na(l)\n    l := line.new(bar_index, close, bar_index + 1, close)\nplot(close)\n'
     const built = buildRuntimeIr(src, { bars: mk(10), objectsInRun: true, pane: true, realtimeLedger: true })

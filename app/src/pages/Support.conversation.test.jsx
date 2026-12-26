@@ -55,10 +55,13 @@ function open(entry = '/support?t=t1') {
 }
 
 describe('a conversation shows where it stands', () => {
-  it('Received and Answered are done; Resolved is the current step', async () => {
+  it('its number and the server\'s word lead the head (Release 2: the three-step strip is gone)', async () => {
+    ticket = { ...ticket, public_no: 1042, kind: 'problem', status_word: 'We replied' }
     open()
-    const steps = await screen.findByRole('list', { name: 'Where this conversation is' })
-    expect(steps.querySelector('[aria-current="step"]').textContent).toBe('Resolved')
+    const subject = await screen.findByRole('heading', { level: 2, name: 'Chart froze' })
+    const lead = subject.previousElementSibling
+    expect(lead.textContent).toBe('Report 1042We replied')
+    expect(screen.queryByRole('list', { name: 'Where this conversation is' })).toBeNull()
   })
 
   it('"Seen by support" sits under the member\'s latest message once the team has opened it after that', async () => {
@@ -116,5 +119,61 @@ describe('unread and the promised reply time', () => {
     responseTime = { median_minutes: 125, sample: 12 }
     open('/support')
     expect(await screen.findByText(/We usually reply in about 2 hours, and email you when we do/)).toBeInTheDocument()
+  })
+})
+
+describe('when the server refuses what was sent', () => {
+  // A limit is not a connection problem: saying it is one sends the member to check the wrong thing.
+  const TOO_MANY = 'You’ve sent a lot in the last hour. Give it a little while, then try again.'
+  function onPost(match, answer) {
+    const real = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url, init) => {
+      if (init?.method === 'POST' && match(String(url))) return answer()
+      return real(url, init)
+    })
+  }
+
+  it('a reply over the hourly limit says so, and the reply stays in the box', async () => {
+    onPost(u => u.endsWith('/messages'), () => ({ ok: false, status: 429, json: async () => ({ error: 'Rate limit exceeded: 60 per 1 hour' }) }))
+    open()
+    const box = await screen.findByLabelText('Your reply')
+    expect(box).toHaveAttribute('maxlength', '5000')
+    fireEvent.change(box, { target: { value: 'Any news?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send reply' }))
+    expect(await screen.findByText(`${TOO_MANY} Your reply is still in the box.`)).toBeInTheDocument()
+    expect(box.value).toBe('Any news?')
+  })
+
+  it('CONTROL: a reply that never reached the server still says it did not send', async () => {
+    onPost(u => u.endsWith('/messages'), () => { throw new TypeError('Failed to fetch') })
+    open()
+    const box = await screen.findByLabelText('Your reply')
+    fireEvent.change(box, { target: { value: 'Any news?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send reply' }))
+    expect(await screen.findByText('Your reply didn’t send. Try again; it is still in the box.')).toBeInTheDocument()
+    expect(box.value).toBe('Any news?')
+  })
+
+  it('a new conversation the server refuses says the server’s sentence, not the "it didn’t send" line', async () => {
+    onPost(u => u === '/api/auth/tickets', () => ({ ok: false, status: 400, json: async () => ({ detail: 'Message must be 1-5000 characters' }) }))
+    open('/support?view=new')
+    const subject = await screen.findByPlaceholderText('In a few words, what’s happening?')
+    const message = screen.getByPlaceholderText('What did you do, what did you expect, and what happened instead?')
+    expect([subject.getAttribute('maxlength'), message.getAttribute('maxlength')]).toEqual(['200', '5000'])
+    fireEvent.change(subject, { target: { value: 'Chart froze' } })
+    fireEvent.change(message, { target: { value: 'It froze at the open.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send to support' }))
+    expect(await screen.findByText('Message must be 1-5000 characters. What you wrote is still here.')).toBeInTheDocument()
+    expect(screen.queryByText(/It didn’t send/)).toBeNull()
+    expect([subject.value, message.value]).toEqual(['Chart froze', 'It froze at the open.'])
+  })
+
+  it('CONTROL: a new conversation that never reached the server says it didn’t send and that the words are kept', async () => {
+    onPost(u => u === '/api/auth/tickets', () => { throw new TypeError('Failed to fetch') })
+    open('/support?view=new')
+    fireEvent.change(await screen.findByPlaceholderText('In a few words, what’s happening?'), { target: { value: 'Chart froze' } })
+    fireEvent.change(screen.getByPlaceholderText('What did you do, what did you expect, and what happened instead?'), { target: { value: 'It froze.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send to support' }))
+    expect(await screen.findByText('It didn’t send. Your words are still here. Try again.')).toBeInTheDocument()
   })
 })

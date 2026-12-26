@@ -40,6 +40,11 @@
 //                     timeframe press. Its code is the PC rig's (rig-coverage sweep.mjs STAGE.range), its draws keyed by step;
 //                     every row it writes carries `board: 'range'` (verdict.py keeps its clicks and tf presses off the core).
 //     --share K=N[,K=N]  tickers a surface takes per round (default charts 320, range 10): the surfaces take turns
+//     --timebox S --box-share K=F[,K=F]  (2026-12-25, rig-ab.yml `mix: all`) the surfaces share each round of S seconds of WALL
+//                     time instead: K its fraction F of it, in --surfaces order, the last surface the rest (lib boxPlan). A
+//                     stage ends at its window's end; one with under 45 s of its window left is not started.
+//     --sync DIR      (with --timebox) the two sides of a pair meet in DIR before the box starts and take one epoch (lib
+//                     meetPeers), so they switch boards at the same moments; --timed minutes then count from that epoch
 //   A file named STOP in --out, or SIGTERM / Ctrl-C, stops it cleanly.
 // Sign-in: BENCH_EMAIL / BENCH_PASSWORD from the environment (speed-rig/launch.mjs: never printed, the session signed out
 // by close()). ⛔ The repo is PUBLIC: every line printed and every file written passes scrub() (isolate.mjs), and only
@@ -51,7 +56,7 @@ import os from 'node:os'
 import { BASE, browserVersion, chromeBinary, sleep, startApp } from '../speed-rig/launch.mjs'
 import { chromeFileVersion, chromeUserAgent, chromeVersionOf, headlessArgs, installNet, makeScrub, rigToken } from './isolate.mjs'
 import { paceLine, paceOf, typeAt } from './pace.mjs'
-import { probeLine, probeStretches, bodyLine, bodyTimes, clockError, clockLine, answerFacts, answersOf, markUnreliable, tickersLine, unreliableWhy, packsFile, LONG_WATCH_MS, STAGED_RULES, asksThePast, deepLine, drawPlan, atDate, atPresent, failLines, freshLedger, invisibleLines, judge, loadLedger, netOf, noteLedger, packOf, rng, roundingLines, shuffle, splitLines, summaryText, wantsNet, lostOrShifted } from './lib.mjs'
+import { probeLine, probeStretches, bodyLine, bodyTimes, clockError, clockLine, answerFacts, answersOf, markUnreliable, tickersLine, unreliableWhy, packsFile, LONG_WATCH_MS, STAGED_RULES, asksThePast, deepLine, drawPlan, atDate, atPresent, boxPlan, boxWindow, meetPeers, goneFromSync, failLines, freshLedger, invisibleLines, judge, loadLedger, netOf, noteLedger, packOf, rng, roundingLines, shuffle, splitLines, summaryText, wantsNet, lostOrShifted } from './lib.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 // ── THE SCRUB: every line printed and every file written passes through it
@@ -66,7 +71,7 @@ for (let i = 2, v = process.argv; i < v.length; i++) {
   opt[m[1]] = m[2] !== undefined ? m[2] : v[i + 1] !== undefined && !v[i + 1].startsWith('--') ? v[++i] : true
 }
 const KNOWN = new Set(['smoke', 'full', 'minutes', 'dist', 'ledger', 'fresh', 'list', 'observe', 'hang', 'strict', 'seed', 'out', 'settle', 'type-gap', 'enter-gap', 'pace', 'wide', 'surfaces', 'popular', 'settle-grace-min',
-  'profile', 'cpu-throttle', 'device-memory', 'cores', 'no-wait-main', 'require-packs', 'main-wait', 'packs-from', 'pack-timeline', 'typed-only', 'ls', 'ls-unset', 'ls-keep', 'info-every', 'slot', 'tag', 'isolate', 'headless', 'chrome-version', 'fps-floor', 'cpu-target-ms', 'chrome-flag', 'share'])
+  'profile', 'cpu-throttle', 'device-memory', 'cores', 'no-wait-main', 'require-packs', 'main-wait', 'packs-from', 'pack-timeline', 'typed-only', 'ls', 'ls-unset', 'ls-keep', 'info-every', 'slot', 'tag', 'isolate', 'headless', 'chrome-version', 'fps-floor', 'cpu-target-ms', 'chrome-flag', 'share', 'timebox', 'box-share', 'sync', 'sync-wait'])
 for (const k of Object.keys(opt)) if (!KNOWN.has(k)) { console.log(`unknown option --${k}`); process.exit(2) }
 const num = (k, d) => {
   if (opt[k] === undefined || opt[k] === true) return d
@@ -90,6 +95,22 @@ const SHARE = Object.fromEntries((opt.share && opt.share !== true ? String(opt.s
   return [m[1], Number(m[2])]
 }))
 const MINUTES = num('minutes', opt.full ? 600 : 60)
+// the time box (lib boxPlan): rounds of BOX_SEC seconds of the clock, each surface its fraction
+const BOX_SEC = opt.timebox === undefined ? null : num('timebox', 600)
+let BOX = null
+if (BOX_SEC != null) {
+  const sh = {}
+  for (const x of (opt['box-share'] && opt['box-share'] !== true ? String(opt['box-share']).split(',').filter(Boolean) : [])) {
+    const m = /^([a-z]+)=(0?\.\d{1,3})$/.exec(x); if (!m) { console.log(`--box-share K=F (F a fraction, 0.6), not ${x}`); process.exit(2) }
+    sh[m[1]] = Number(m[2])
+  }
+  if (!(BOX_SEC >= 120 && BOX_SEC <= 3600) || opt.share !== undefined || opt.smoke !== undefined) { console.log('--timebox S: 120-3600 seconds, with --full, and not with --share'); process.exit(2) }
+  try { BOX = boxPlan(SURFACES, sh) } catch (e) { console.log(e.message); process.exit(2) }
+}
+const SYNC = opt.sync && opt.sync !== true ? resolve(String(opt.sync)) : null
+if (SYNC && !BOX) { console.log('--sync DIR goes with --timebox'); process.exit(2) }
+// a side that ends before the box starts says so, so the other side does not wait for it (after both were ready it is never read)
+if (SYNC) { mkdirSync(SYNC, { recursive: true }); process.on('exit', () => goneFromSync(SYNC, SLOT)) }
 let PACE
 try { PACE = paceOf({ pace: opt.pace === undefined ? 'stress' : String(opt.pace), typeGap: num('type-gap', null), enterGap: num('enter-gap', null) }) } catch (e) { console.log(e.message); process.exit(2) }
 if (!opt.dist || opt.dist === true) { console.log('say --dist <app/dist> or --dist live'); process.exit(2) }
@@ -167,6 +188,9 @@ let stopWhy = null
 const T0 = Date.now()
 let T_END = T0 + MINUTES * 60000   // (moved on by the wait for the extended-hours packs)
 const stopping = () => { if (stopWhy) return true; if (Date.now() >= T_END) stopWhy = `the ${MINUTES} minute limit`; else if (existsSync(STOPFILE)) stopWhy = 'the STOP file'; return !!stopWhy }
+// (--timebox) the end of the window a stage runs in: its walk stops there, the run goes on (Infinity: no box)
+let STAGE_END = Infinity
+const ending = () => stopping() || Date.now() >= STAGE_END
 for (const s of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP']) { try { process.on(s, () => { stopWhy = stopWhy || s; say(`stopping (${s}) after this switch`) }) } catch { /* not on this platform */ } }
 
 
@@ -477,14 +501,37 @@ async function settleBoard(ctx, name, ms) {
   say(`   ${ctx.surface} up: ${name}, ${ctx.ids.length} chart(s), ${raf} frames/s, load ${load}%`)
   if (raf < floor && !stopping()) throw new Error(`the window draws ${raf} frames/s: not measured`)
 }
+/** what the account holds as the board and what the list shows, when the list put up shows no rows (the log's evidence) */
+async function boardFacts(ctx, widgets) {
+  const ours = (widgets.find((w) => w.type === 'watchlist') || {}).opts?.watchKey ?? null
+  try {
+    const f = JSON.parse(await ask(`(async()=>{let key=null,ids=null;try{const p=await (await fetch('/api/auth/preferences?keys=charts_workspace_layout',{credentials:'include',cache:'no-store'})).json();const l=typeof p.charts_workspace_layout==='string'?JSON.parse(p.charts_workspace_layout):p.charts_workspace_layout;const w=((l&&l.widgets)||[]);key=(w.find(x=>x.type==='watchlist')||{}).opts?.watchKey??null;ids=w.map(x=>x.id+'@'+x.x+','+x.y).join(' ')}catch(e){key='unread: '+String(e&&e.message).slice(0,60)}const el=document.querySelector(${J(ctx.list || '[data-widget-id="sw-watch"]')});return JSON.stringify({key,ids,list:!!el,text:el?(el.innerText||'').replace(/\\s+/g,' ').slice(0,100):null})})()`, 15000))
+    return `the account's board ${f.key === ours ? 'IS the one put up' : `is NOT the one put up (its list ${J(f.key)}, ours ${J(ours)}; its widgets ${f.ids})`}; the list ${f.list ? `shows "${f.text}"` : 'is not on the page'}`
+  } catch (e) { return `not read: ${String(e.message).slice(0, 80)}` }
+}
 async function loadBoard(ctx, widgets, name, ms, groups = { A: 'SPY', B: null, C: null, D: null }) {
-  const r = await post('/api/workspace/doc/apply', { base_version: await headVersion(), board: 'charts', prefs: { charts_workspace_layout: J({ cols: 24, version: 1, widgets }), charts_workspace_groups: J(groups) } })
-  if (r.status !== 200) throw new Error(`the board was refused: ${r.status}`)
-  await ask(`(()=>{const ks=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.indexOf('uct.charts.viewLock')===0&&k.indexOf('Heal')<0)ks.push(k)}ks.forEach(k=>localStorage.removeItem(k));return ks.length})()`)
-  await app.charts()
-  await app.waitFor(upExpr(ctx), 90000)
-  if (ctx.list) await app.waitFor(`document.querySelectorAll(${J(`${ctx.list} ${ctx.rows}`)}).length>0`, 60000)
-  await settleBoard(ctx, name, ms)
+  for (let t = 0; ; t++) {
+    // (2026-12-25) the app is LEFT before the board is put up: a page still on a board can write that board after the apply
+    // (ChartsWorkspace saves a layout change up to 3.5 s later), and the next page then opens the LAST stage's board, its
+    // list deleted. In the first mix=all A/A every /charts stage after a range stage (32 of 32) found no list rows in 60 s,
+    // and each stage after a failed one (a page left idle) loaded. The first board is put up from the blank page already.
+    if (await ask(`location.pathname`).catch(() => '') !== '/api/auth/me') { await goBlank(); await sleep(1500) }
+    const r = await post('/api/workspace/doc/apply', { base_version: await headVersion(), board: 'charts', prefs: { charts_workspace_layout: J({ cols: 24, version: 1, widgets }), charts_workspace_groups: J(groups) } })
+    if (r.status !== 200) throw new Error(`the board was refused: ${r.status}`)
+    await ask(`(()=>{const ks=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.indexOf('uct.charts.viewLock')===0&&k.indexOf('Heal')<0)ks.push(k)}ks.forEach(k=>localStorage.removeItem(k));return ks.length})()`)
+    await app.charts()
+    await app.waitFor(upExpr(ctx), 90000)
+    if (ctx.list) {
+      try { await app.waitFor(`document.querySelectorAll(${J(`${ctx.list} ${ctx.rows}`)}).length>0`, 60000) } catch (e) {
+        // once more from the blank page; the second time it is the stage's failure
+        say(`   ${ctx.surface}: the list shows no rows after 60 s: ${await boardFacts(ctx, widgets)}${t ? '' : '; the board is put up again'}`)
+        if (t || ending()) throw e
+        await goBlank(); await sleep(1500); continue
+      }
+    }
+    await settleBoard(ctx, name, ms)
+    return
+  }
 }
 class NoList extends Error {}
 /** (2026-12-12) The device must hold the server's CURRENT main build (every main / ext slot it holds) before anything is timed:
@@ -561,7 +608,7 @@ async function walk(ctx, { listed = null, held = new Map(), typed = [], limit = 
   let k = 0, n = 0, errs = 0, last = null, listOver = !ctx.list, wheels = 0, sinceTyped = 0
   const typedQ = typed.slice(), fresh = (r) => !!r && !used.has(r.sym) && (listed ? listed.has(r.sym) : okSym(r.sym) && inList(r.sym))
   const heldIs = (s) => held.get(s) ?? (heldSet.size ? heldSet.has(s) : null)
-  while (!stopping() && errs < 5 && n < limit) {
+  while (!ending() && errs < 5 && n < limit) {
     while (typedQ.length && used.has(typedQ[0])) typedQ.shift()
     if (listOver && !typedQ.length) break
     let trig = pattern[k++ % pattern.length], target = null
@@ -662,13 +709,13 @@ const STAGE = {
         return null
       }
       let errs = 0
-      while (!stopping() && errs < 5) {
+      while (!ending() && errs < 5) {
         try {
           if (!(await clickNext(i === 0 ? 'click' : 'click-wide'))) break
           if (i % 2) await tfSwitch(ctx, null)
           const at = i % 2 ? B : A
-          for (const r of [RANGES[i % RANGES.length], RANGES[(i + 3) % RANGES.length]]) { if (stopping()) return; await rangePress(ctx, at, r); await sleep(300) }
-          if (stopping()) return
+          for (const r of [RANGES[i % RANGES.length], RANGES[(i + 3) % RANGES.length]]) { if (ending()) return; await rangePress(ctx, at, r); await sleep(300) }
+          if (ending()) return
           const dr = keyedRnd('range-date', i)
           if (await dateJump(ctx, at, [2016 + Math.floor(dr() * 10), 1 + Math.floor(dr() * 12), 1 + Math.floor(dr() * 28)])) await toPresent(ctx)   // both panes, before the next scored switch
           i++; errs = 0
@@ -850,6 +897,7 @@ async function main() {
   universe = queue.map((p) => p.sym)
   if (!queue.length) { stopWhy = 'every ticker has been used (--fresh starts over)'; return }
 
+  if (BOX) { await boxedRounds(); return }
   // ── round after round: each surface in turn. A smoke run gives each its share once, and /charts what is left
   const share = { ...(SMOKE == null ? { charts: Math.ceil(LIST_N * 4 / 3), range: 10, linked: 45, grid: 24, breadth: 40, terminal: 24, session: 60 }
     : Object.fromEntries(Object.entries({ charts: 0.45, range: 0.08, linked: 0.17, grid: 0.1, breadth: 0.12, terminal: 0.08, session: 1 }).map(([k, w]) => [k, Math.max(4, Math.min(Math.ceil(SMOKE * w), Math.ceil(LIST_N * 4 / 3)))]))), ...SHARE }
@@ -877,6 +925,44 @@ async function main() {
     if (!ran) await sleep(20000)
   }
   if (!stopWhy) stopWhy = INJECT ? 'the injections are done' : 'the tickers are done'
+}
+
+// ── (--timebox) the boards by the clock: rounds of BOX_SEC s from one epoch (both sides of a pair hold it, --sync), each surface
+// its window of each round. A stage takes about as many tickers as its window can use (BOX_TICKER_SEC: the fastest seen, a
+// range-board ticker every ~10 s, a /charts switch every ~2.4 s) and gives back the rest; its walk stops at its window's end.
+const BOX_TICKER_SEC = { charts: 2, range: 6 }, BOX_MIN_WINDOW_MS = 45000
+async function boxedRounds() {
+  holding = true   // (the wait for the other side is a wait for its packs: the hard stop gives it --main-wait)
+  let met
+  try {
+    met = SYNC ? await meetPeers({ dir: SYNC, slot: SLOT, waitMs: num('sync-wait', num('main-wait', 25) + 5) * 60000, sleep, stop: () => stopping() })
+      : { epoch: Date.now() + 5000, alone: true, why: 'no --sync', waitedMs: 0 }
+  } finally { holding = false }
+  T_END = met.epoch + MINUTES * 60000   // the timed minutes count from the epoch: both sides end together too
+  meta.box = { roundSec: BOX_SEC, windows: BOX.map((p) => ({ s: p.s, sec: Math.round((p.to - p.from) * BOX_SEC) })), epoch: new Date(met.epoch).toISOString(), alone: met.alone, why: met.why ?? null, waitedSec: Math.round(met.waitedMs / 1000), stages: [] }
+  say(`   time box: rounds of ${BOX_SEC} s (${meta.box.windows.map((w) => `${w.s} ${w.sec} s`).join(', ')}) from ${meta.box.epoch}${met.alone ? `, ALONE (${met.why})` : `, the other side's epoch too (waited ${meta.box.waitedSec} s for it)`}; the run ends ${new Date(T_END).toISOString()}`)
+  const failed = {}
+  const waitTill = async (t) => { while (!stopping() && Date.now() < t) await sleep(Math.min(1000, t - Date.now())) }
+  await waitTill(met.epoch)
+  while (!stopping()) {
+    queue = queue.filter((p) => !used.has(p.sym))
+    if (!queue.length) break
+    if (BOX.every((p) => (failed[p.s] || 0) >= 3)) throw new Error(`no surface ran: ${J(Object.fromEntries(notRun))}`)
+    const now = Date.now(), w = boxWindow(BOX, met.epoch, BOX_SEC * 1000, now), end = Math.min(w.end, T_END), left = end - now
+    if (left < BOX_MIN_WINDOW_MS || (failed[w.s] || 0) >= 3) { await waitTill(end); continue }
+    const before = recs.length
+    STAGE_END = end
+    try { say(`── ${w.s} (box round ${w.k + 1}, ${Math.round(left / 1000)} s of its window left, ${queue.length} tickers left)`); stageNow = w.s; roundNow = w.k + 1; await STAGE[w.s](Math.min(320, Math.ceil(left / 1000 / BOX_TICKER_SEC[w.s]))); failed[w.s] = 0; notRun.delete(w.s) } catch (e) {
+      failed[w.s] = (failed[w.s] || 0) + 1; say(`   SURFACE ${w.s} stopped: ${e.message}`); notRun.set(w.s, e.message)
+    } finally { STAGE_END = Infinity }
+    meta.box.stages.push({ s: w.s, round: w.k + 1, from: Math.round((now - met.epoch) / 1000), to: Math.round((Date.now() - met.epoch) / 1000), rows: recs.length - before, failed: !!failed[w.s] })
+    await ask('window.__sweep?__sweep.cleanup():0').catch(() => {})
+    if (listId) { await dropList(listId).catch((e) => say(`   list not deleted: ${e.message}`)); listId = null; savePending() }
+    if (app.exited()) throw new Error('the browser is gone')
+    if (failed[w.s]) await sleep(5000)
+    else if (recs.length === before) await waitTill(end)   // (no ticker it could take: the rest of its window waits)
+  }
+  if (!stopWhy) stopWhy = 'the tickers are done'
 }
 
 
@@ -909,7 +995,7 @@ try { await main() } catch (e) { exitCode = 1; stopWhy = stopWhy || `error: ${St
   }
   if (app && lsWas && !opt['ls-keep']) { try { await ask(`(()=>{const w=${J(lsWas)};for(const k in w){if(w[k]==null)localStorage.removeItem(k);else localStorage.setItem(k,w[k])}return 1})()`, 8000); say('   page keys put back as found') } catch (e) { say(`   page keys not put back: ${e.message}`) } }
   // what this run was and what it asked of production (counts and names only), then the browser: close() SIGNS OUT first
-  try { writeFileSync(join(OUT, 'rig-meta.json'), J({ run: stamp, tag: TAG, slot: SLOT, seed: SEED, minutes: MINUTES, build: DIST === 'live' ? 'live' : 'dist', tier: { cpuThrottle: CPU, deviceMemory: DEVMEM, cores: CORES }, headless: HEADLESS, chrome: meta.chrome ?? null, runner: { github: !!process.env.GITHUB_ACTIONS, cores: os.cpus().length, cpu: os.cpus()[0]?.model ?? null, memGB: Math.round(os.totalmem() / 1e9) }, packsWaitSec: meta.packsWaitSec, mainWaitSec: meta.mainWaitSec, calib, rows: recs.length, stopWhy, exitCode, served: net?.info.dist ?? null, isolation: net ? net.isoFacts() : null, load: net ? net.load() : null })) } catch (e) { say(`   rig-meta.json not written: ${e.message}`) }
+  try { writeFileSync(join(OUT, 'rig-meta.json'), J({ run: stamp, tag: TAG, slot: SLOT, seed: SEED, minutes: MINUTES, build: DIST === 'live' ? 'live' : 'dist', tier: { cpuThrottle: CPU, deviceMemory: DEVMEM, cores: CORES }, headless: HEADLESS, chrome: meta.chrome ?? null, runner: { github: !!process.env.GITHUB_ACTIONS, cores: os.cpus().length, cpu: os.cpus()[0]?.model ?? null, memGB: Math.round(os.totalmem() / 1e9) }, packsWaitSec: meta.packsWaitSec, mainWaitSec: meta.mainWaitSec, calib, rows: recs.length, box: meta.box ?? null, stopWhy, exitCode, served: net?.info.dist ?? null, isolation: net ? net.isoFacts() : null, load: net ? net.load() : null })) } catch (e) { say(`   rig-meta.json not written: ${e.message}`) }
   if (app) await app.close({ graceful: !!lsWas }).catch(() => {})
   say(writeSummary())
   say(`results ${resFile}\nfails   ${failFile}\ndeep    ${deepFile}`)

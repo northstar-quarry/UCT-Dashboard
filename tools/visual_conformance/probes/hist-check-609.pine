@@ -1,0 +1,27 @@
+//@version=5
+indicator("Hist Check 609")
+import TradingView/ta/11 as tl
+import HeWhoMustNotBeNamed/FibRatios/1 as fr
+[s1, u1] = tl.vStop(close, 20, 2)
+[s2, u2] = tl.vStop2(close, 10 + bar_index % 3, 1.5)
+var int t0 = time
+var float p0 = close
+bool c = na
+if close > open
+    c := true
+plot(s1, "A1")
+plot(u1 ? 1 : 0, "A2")
+plot(na(u1[1]) ? 1 : 0, "A3")
+plot(s2, "A4")
+plot(tl.stc(close, 12, 26, 10, 3, 3), "A5")
+plot(tl.cagr(t0, p0, time, close), "A6")
+plot(tl.dema(close, 9), "A7")
+plot(tl.highestSince(close > open, high), "A8")
+plot(tl.highestSince(c, high), "A9")
+plot(tl.uo(7, 14, 28), "A10")
+plot(fr.retracement(low, high, 0.618), "A11")
+plot(fr.retracementRatio(low, high, close, true, 2), "A12")
+plot(fr.extension(low, high, close, 1.618, true), "A13")
+plot(fr.extensionRatio(open, high, low, close), "A14")
+plot(tl.rms(close, 5 + bar_index % 4), "A18")
+plot(na(c) ? 1 : 0, "A19")

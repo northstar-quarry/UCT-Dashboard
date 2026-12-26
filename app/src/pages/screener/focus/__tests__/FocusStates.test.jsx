@@ -87,6 +87,14 @@ test('clicking a pill removes that filter', async () => {
   fireEvent.click(await screen.findByRole('button', { name: /^Remove Price: ≥ \$10/ }))
   expect(onRemoveFilter).toHaveBeenCalledWith('price')
 })
+test('one of two rules in the member\'s own words comes off and the other stays', async () => {
+  fetch.mockResolvedValue({ ok: true, json: async () => ({ counts: [{ count: 4 }, { count: 5 }] }) })
+  const own = [{ handle: 'sha256:a', name: 'Quiet days', rule: 'x' }, { handle: 'sha256:b', name: 'Second try', rule: 'y' }], onRemoveFilter = vi.fn()
+  render(<EmptyState filterCount={2} lastChange={null} onUndo={vi.fn()} onOpenFilters={vi.fn()} meta={META} onRemoveFilter={onRemoveFilter}
+    spec={{ filters: [{ key: 'scan', op: 'in', value: ['sha256:a', 'sha256:b'], label: 'Both', own }] }} />)
+  fireEvent.click(await screen.findByRole('button', { name: /^Remove Second try/ }))
+  expect(onRemoveFilter).toHaveBeenCalledWith('scan', { op: 'in', value: 'sha256:a', label: 'Quiet days', own: [own[0]] })
+})
 test('a failed or pending count never reads as 0; a real 0 does', async () => {
   let release
   fetch.mockImplementation(() => new Promise(r => { release = () => r({ ok: true, json: async () => ({ counts: [{ count: 0 }, { error: 'boom' }, {}] }) }) }))

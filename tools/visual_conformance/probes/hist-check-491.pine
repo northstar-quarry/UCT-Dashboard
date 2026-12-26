@@ -1,0 +1,11 @@
+//@version=2
+study("Hist Check 491", overlay=false)
+f(x, r) => change(x) >= 0 and close > r ? lime : change(x) < 0 and close > r ? maroon : change(x) <= 0 and close < r ? red : change(x) >= 0 and close < r ? green : gray
+a = sma(close, 5)
+b = sma(close, 20)
+plot(a, title="a", color=f(a, b), style=line, linewidth=2)
+plot(b, title="b", color=f(b, a), style=linebr, linewidth=2)
+plot(a - 20, title="c", color=close > b ? yellow : fuchsia, style=circles, linewidth=3, transp=0)
+plot(a - 30, title="d", color=silver)
+plotshape(cross(close, b), title="s", style=shape.xcross, location=location.top, color=black)
+bgcolor(close > b ? green : na, transp=90)

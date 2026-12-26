@@ -1,0 +1,55 @@
+//@version=6
+indicator("Hist Check 636")
+// what one value of the hours in a day hands back when it is no number: a list, a record, a text, a colour
+hours() =>
+    var array<float> kept = array.new<float>()
+    kept.push(close)
+    if kept.size() > 5
+        kept.shift()
+    kept
+a = request.security(syminfo.tickerid, "60", hours())
+plot(na(a) ? -1 : a.size(), "a1")
+plot(na(a) ? -1 : a.last(), "a2")
+plot(na(a) ? -1 : a.first(), "a3")
+plot(na(a) ? -1 : a.sum(), "a4")
+type Bar
+    float o
+    float c
+    int n
+made() =>
+    var int k = 0
+    k += 1
+    Bar.new(open, close, k)
+r = request.security(syminfo.tickerid, "60", made())
+plot(na(r) ? -1 : r.o, "b1")
+plot(na(r) ? -1 : r.c, "b2")
+plot(na(r) ? -1 : r.n, "b3")
+plot(na(r[1]) ? -1 : (r[1]).n, "b4")
+t = request.security(syminfo.tickerid, "60", close > open ? "up" : "down")
+plot(t == "up" ? 1 : t == "down" ? 0 : -1, "c1")
+k = request.security(syminfo.tickerid, "60", close > open ? color.rgb(10, 20, 30) : color.rgb(40, 50, 60))
+plot(color.r(k), "c2")
+[x, s] = request.security(syminfo.tickerid, "60", [close, str.tostring(hour)])
+plot(x, "c3")
+plot(str.tonumber(s), "c4")
+// lists of them
+lr = request.security_lower_tf(syminfo.tickerid, "60", made())
+plot(lr.size(), "d1")
+plot(lr.size() > 0 ? lr.first().o : na, "d2")
+plot(lr.size() > 0 ? lr.last().c : na, "d3")
+plot(lr.size() > 0 ? lr.last().n : na, "d4")
+float total = 0.0
+for one in lr
+    total += one.c - one.o
+plot(total, "d5")
+lt = request.security_lower_tf(syminfo.tickerid, "60", close > open ? "up" : "down")
+int ups = 0
+for w in lt
+    ups += w == "up" ? 1 : 0
+plot(ups, "e1")
+plot(str.length(array.join(lt, ",")), "e2")
+lk = request.security_lower_tf(syminfo.tickerid, "60", close > open ? color.rgb(10, 20, 30) : color.rgb(40, 50, 60))
+plot(lk.size() > 0 ? color.g(lk.last()) : na, "e3")
+[la, lb] = request.security_lower_tf(syminfo.tickerid, "60", [close, close > open ? "up" : "down"])
+plot(la.size() > 0 ? la.max() : na, "f1")
+plot(lb.size() > 0 and lb.first() == "up" ? 1 : 0, "f2")

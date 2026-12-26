@@ -171,6 +171,8 @@ describe('⭐⭐ a `var` on bar 0: `x[1]` is `na`, bare `x` is the initializer',
   })
 
   it('⚠️ read BOTH ways with an UNGUARDED `x[k]`: seeds `na` — the direction that never invents a number', () => {
+    // ⭐⭐ (engine 156) …past the first bar. ON it both reads are stated: the start is the initializer there and `m[1]` is missing
+    // (`pine.js::pastReadsStated`), so from the listing the line is Pine's; a window that starts later starts `na`, as below.
     // One seed slot cannot be the initializer for the bare read and `na` for the
     // history read on the same step. Seeded `init`, the history arm taken on a
     // window's first step draws a value Pine never draws; seeded `na`, a BARE arm
@@ -182,9 +184,13 @@ describe('⭐⭐ a `var` on bar 0: `x[1]` is `na`, bare `x` is the initializer',
     // `-(0 / 0)` (`interpret.js::ambiguousVarSeed`) — the same value to the bounded
     // window, and the one seed the listing pass must not read as its bare-read value.
     for (const strict of [true, false]) {
-      expect(formulaOf(mixed, strict)).toBe('accum(-(0 / 0), close > open ? (self + close) / 2 : self, 250)')
+      expect(formulaOf(mixed, strict)).toBe(!strict ? 'accum(-(0 / 0), close > open ? (self + close) / 2 : self, 250)' // a screen (not `strict`) has no first bar
+        : 'accum(na(close[1]) ? 0 : -(0 / 0), close > open ? (self + close) / 2 : na(close[1]) ? 0 / 0 : self, 250)')
     }
-    expect(run(formulaOf(mixed), barsWith([270])).filter(Number.isFinite)).toEqual([])
+    // the one window that starts on the first bar handed over holds the initializer; every later one starts `na`. (Whether that bar IS the
+    // listing is the chart's to say: `twoEnginesAgree.test.js`, "on a chart that starts later".)
+    const got = run(formulaOf(mixed), barsWith([270]))
+    expect(got.flatMap((v, i) => (Number.isFinite(v) ? [[i, v]] : []))).toEqual([[W, 0]])
   })
 
   it('⭐ read BOTH ways with only nz-GUARDED `x[k]`: keeps the initializer, and equals Pine', () => {
@@ -193,7 +199,7 @@ describe('⭐⭐ a `var` on bar 0: `x[1]` is `na`, bare `x` is the initializer',
     // blank until a down bar reset it; seeded `init` this is Pine, bar for bar.
     const guarded = 'var m = 0.0\nm := close > open ? (m + close) / 2 : nz(m[1])\nplot(m)\n'
     const f = formulaOf(guarded)
-    expect(f).toBe('accum(0, close > open ? (self + close) / 2 : nz(self, 0), 250)')
+    expect(f).toBe('accum(0, close > open ? (self + close) / 2 : nz(na(close[1]) ? 0 / 0 : self, 0), 250)')
     // Up on every bar but bar 0, so the BARE arm is what every window's first
     // step takes — the only fixture on which the two seeds can disagree.
     const bars = barsWith(Array.from({ length: N - 1 }, (_, k) => k + 1))
@@ -218,7 +224,7 @@ describe('⭐⭐ a `var` on bar 0: `x[1]` is `na`, bare `x` is the initializer',
     // ⭐ C12w: a mixed `var` whose initializer is not `na` seeds the MARKED `na`,
     // `-(0 / 0)` (`interpret.js::ambiguousVarSeed`) — the same value to the bounded
     // window, and the one seed the listing pass must not read as its bare-read value.
-    expect(formulaOf(src)).toBe('accum(-(0 / 0), close > open ? nz(self, 0) : close < open ? self : (self + close) / 2, 250)')
+    expect(formulaOf(src)).toBe('accum(na(close[1]) ? 0 : -(0 / 0), close > open ? nz(na(close[1]) ? 0 / 0 : self, 0) : close < open ? (na(close[1]) ? 0 / 0 : self) : (self + close) / 2, 250)')
   })
 
   it('⭐ an `na(x[1])` test is NOT a guard — it exists to see bar 0, so it needs the `na` seed', () => {
@@ -228,6 +234,6 @@ describe('⭐⭐ a `var` on bar 0: `x[1]` is `na`, bare `x` is the initializer',
     // ⭐ C12w: a mixed `var` whose initializer is not `na` seeds the MARKED `na`,
     // `-(0 / 0)` (`interpret.js::ambiguousVarSeed`) — the same value to the bounded
     // window, and the one seed the listing pass must not read as its bare-read value.
-    expect(formulaOf(src)).toBe('accum(-(0 / 0), na(self) ? close : (self + close) / 2, 250)')
+    expect(formulaOf(src)).toBe('accum(na(close[1]) ? 0 : -(0 / 0), na(na(close[1]) ? 0 / 0 : self) ? close : (self + close) / 2, 250)')
   })
 })

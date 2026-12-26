@@ -1,0 +1,150 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "door_short_line (2026-12-24): a build whose only standing lines are one-bar flat stubs (made no more than stand, at most 3) gets ONE repair or, with no call left, one plain line, never both; per-event stubs, long or carried-on lines and a tick the member asked for are not found. Also the default rule's sentence: a default shows the asked output (account size and risk percent start at a sample).",
+ "mutants": [
+  {
+   "id": "SL-1",
+   "mutant": "a line carried on to the right counts as short",
+   "file": "api/services/door_short_line.py",
+   "from": "or row.get(\"e\") not in (None, \"\", \"none\"):",
+   "to": "or False:",
+   "rail": "python -m pytest tests/test_door_short_line.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_no_finding"
+  },
+  {
+   "id": "SL-2",
+   "mutant": "a line of any length counts as short",
+   "file": "api/services/door_short_line.py",
+   "from": "abs(x2 - x1) > LONG_MAX",
+   "to": "abs(x2 - x1) > 10 ** 9",
+   "rail": "python -m pytest tests/test_door_short_line.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_no_finding"
+  },
+  {
+   "id": "SL-3",
+   "mutant": "a run that made more lines than stand (per-event stubs) is found",
+   "file": "api/services/door_short_line.py",
+   "from": "or made > len(lines):",
+   "to": "or made > 10 ** 9:",
+   "rail": "python -m pytest tests/test_door_short_line.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_no_finding"
+  },
+  {
+   "id": "SL-4",
+   "mutant": "any number of standing stubs is found",
+   "file": "api/services/door_short_line.py",
+   "from": "len(lines) > STANDING_MAX",
+   "to": "len(lines) > 10 ** 9",
+   "rail": "python -m pytest tests/test_door_short_line.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_no_finding"
+  },
+  {
+   "id": "SL-5",
+   "mutant": "a sloped one-bar line counts as a level",
+   "file": "api/services/door_short_line.py",
+   "from": "y1 != y2 or abs",
+   "to": "abs",
+   "rail": "python -m pytest tests/test_door_short_line.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_no_finding"
+  },
+  {
+   "id": "SL-6",
+   "mutant": "a long line beside a stub is left out, so the stub alone is found",
+   "file": "api/services/door_short_line.py",
+   "from": "levels = [_short(r) for r in lines]",
+   "to": "levels = [y for y in (_short(r) for r in lines) if y is not None]",
+   "rail": "python -m pytest tests/test_door_short_line.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_no_finding"
+  },
+  {
+   "id": "SL-7",
+   "mutant": "the member's own words (a tick) no longer win",
+   "file": "api/services/door_short_line.py",
+   "from": " or asked_short(message, earlier):",
+   "to": ":",
+   "rail": "python -m pytest tests/test_door_short_line.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_the_member_who_asked_for_a_tick_gets_no_finding"
+  },
+  {
+   "id": "SL-8",
+   "mutant": "a dashed style reads as an ask for a dash",
+   "file": "api/services/door_short_line.py",
+   "from": "dash(?:es)?|stubs?|",
+   "to": "dash\\w*|stubs?|",
+   "rail": "python -m pytest tests/test_door_short_line.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_a_dashed_style_or_a_marker_verb_is_no_short_mark"
+  },
+  {
+   "id": "SL-9",
+   "mutant": "the kill switch no longer switches it off",
+   "file": "api/services/door_short_line.py",
+   "from": "return (os.environ.get(ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "return (os.environ.get(ENV) or \"on\").strip().lower() not in ()",
+   "rail": "python -m pytest tests/test_door_short_line.py -q -x -p no:cacheprovider",
+   "expectRed": "test_KILL_SWITCH_off_leaves_the_facts_and_findings_as_they_were"
+  },
+  {
+   "id": "SL-10",
+   "mutant": "a repaired turn also says the line (both)",
+   "file": "api/services/door_short_line.py",
+   "from": "\n                or (isinstance(trace, Mapping) and trace.get(REPAIRED))):",
+   "to": "):",
+   "rail": "python -m pytest tests/test_door_short_line.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_TURN_a_repair_that_leaves_the_dash_ships_with_no_line_and_no_second_repair"
+  },
+  {
+   "id": "SL-11",
+   "mutant": "the check's run keeps no short-line fact",
+   "file": "api/services/door_in_view.py",
+   "from": "        out = door_short_line.with_fact(out, drawings)\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_short_line.py -q -x -p no:cacheprovider",
+   "expectRed": "test_a_build_whose_only_line_is_a_one_bar_dash_is_found"
+  },
+  {
+   "id": "SL-12",
+   "mutant": "the turn never sends the short-line repair",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                if (short and not verify_repaired and fallback is None and extra_state[\"attempts\"] < MAX_CALLS\n",
+   "to": "                if (False and short and not verify_repaired and fallback is None and extra_state[\"attempts\"] < MAX_CALLS\n",
+   "rail": "python -m pytest tests/test_door_short_line.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_TURN_a_dash_takes_exactly_one_repair_and_the_fixed_build_ships"
+  },
+  {
+   "id": "SL-13",
+   "mutant": "the note no longer rides the self-check's own repair call",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                    note = door_short_line.also_note(note, verdict.facts, message, asked_before, trace[\"js\"])\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_short_line.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_TURN_the_note_rides_the_self_checks_own_repair_call"
+  },
+  {
+   "id": "SL-14",
+   "mutant": "a finding still standing on a build shipped unrepaired is not said",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            said = door_short_line.with_said(said, verdict, message, asked_before, trace[\"js\"])   # unless repaired\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_short_line.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_TURN_with_no_call_left_the_build_ships_with_one_line"
+  },
+  {
+   "id": "SL-15",
+   "mutant": "the turn's short-line steps are not route names",
+   "file": "api/services/definition_conversation.py",
+   "from": "    \"short_line_repaired\", \"short_line_said\",        # (2026-12-24) `door_short_line`\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_short_line.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_TURN_a_dash_takes_exactly_one_repair_and_the_fixed_build_ships"
+  },
+  {
+   "id": "SL-16",
+   "mutant": "the writer is told a default of 0 equity is fine",
+   "file": "api/services/door_build_rules.py",
+   "from": "start at a sample (100,000 and 1%), never 0;",
+   "to": "start at 0 until the member fills them;",
+   "rail": "python -m pytest tests/test_contract_writer_shortfalls.py -q -x -p no:cacheprovider",
+   "expectRed": "test_a_default_shows_the_asked_output_in_every_lane"
+  }
+ ]
+}

@@ -78,9 +78,9 @@ describe('bar.ta.pivothigh / pivotlow', () => {
 describe('bar.rows', () => {
   it('formats each kind', () => {
     expect(texts(`[['P', 1234.5, 'price'], ['Penny', 0.1234, 'price'], ['Minus', -3.456, 'price'], ['Pct', 12.345, 'pct'], ['Up', 1.5, 'signedPct'], ['Down', -1.5, 'signedPct'],
-      ['Flat', -0.001, 'signedPct'], ['Sh', 1234567, 'shares'], ['Big', 1234567, 'big'], ['Bn', 4560000000, 'big'], ['Edge', 999999, 'big'], ['Small', 950, 'big'], ['Words', 'Uptrend'], ['Yes', true], ['Title']]`))
+      ['Flat', -0.001, 'signedPct'], ['Sh', 1234567, 'shares'], ['Big', 1234567, 'big'], ['Bn', 4560000000, 'big'], ['Edge', 999999, 'big'], ['Small', 950, 'big'], ['Words', 'Uptrend'], ['Yes', true], ['Equity', 32010.4, 'money'], ['Lost', -1250, 'money'], ['Fee', 4.2, 'money'], ['Title']]`))
       .toEqual([['P', '1,234.50'], ['Penny', '0.1234'], ['Minus', '-3.46'], ['Pct', '12.35%'], ['Up', '+1.50%'], ['Down', '-1.50%'],
-        ['Flat', '0.00%'], ['Sh', '1,234,567'], ['Big', '1.23M'], ['Bn', '4.56B'], ['Edge', '1.00M'], ['Small', '950'], ['Words', 'Uptrend'], ['Yes', 'Yes'], ['Title']])
+        ['Flat', '0.00%'], ['Sh', '1,234,567'], ['Big', '1.23M'], ['Bn', '4.56B'], ['Edge', '1.00M'], ['Small', '950'], ['Words', 'Uptrend'], ['Yes', 'Yes'], ['Equity', '$32,010'], ['Lost', '-$1,250'], ['Fee', '$4.20'], ['Title']])
   })
   it('a value there is none of is n/a, never 0', () => {
     expect(texts('[["A", null, "price"], ["B", undefined, "big"], ["C", bar.pct(1, 0), "pct"], ["D", bar.pct(null, 5), "signedPct"], ["E", null]]').map((r) => r[1])).toEqual(Array(5).fill('n/a'))
@@ -97,7 +97,7 @@ describe('bar.rows', () => {
     expect(t[1][1].text_color).toBe('#FFFFFF')
   })
   it('⛔ a format it does not know, or a word where a number goes, is said', () => {
-    expect(() => table('[["A", 1, "dollars"]]')).toThrow(/one of price, pct, signedPct, shares, big/)
+    expect(() => table('[["A", 1, "dollars"]]')).toThrow(/one of price, pct, signedPct, shares, big, money/)
     expect(() => table('[["A", "1.2%", "pct"]]')).toThrow(/formats a number/)
   })
 })

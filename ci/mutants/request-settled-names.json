@@ -60,7 +60,7 @@
    "id": "LA7",
    "mutant": "a `var` written again is read as if each bar began anew",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "return w.declared === 1 && !(w.kept && w.again) ? w : null",
+   "from": "return w.declared === 1 && (!(w.kept && w.again) || keptUnread(name, w)) ? w : null",
    "to": "return w.declared === 1 ? w : null",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
    "expectRed": "a second name read between two writes"
@@ -78,8 +78,8 @@
    "id": "LA9",
    "mutant": "a block that declares the name again reads the outer text",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "      if (aliased) return !!scope && scope.lookup(node.name) !== root.lookup(node.name)",
-   "to": "      if (aliased) return false",
+   "from": "if (aliased) return here !== null && here !== root.lookup(node.name)",
+   "to": "if (aliased) return false",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
    "expectRed": "in a block that declares the name again"
   },
@@ -123,8 +123,8 @@
    "id": "LA14",
    "mutant": "a number put into a timeframe is printed one too high",
    "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "      return Number.isInteger(n) && n > 0 ? String(n) : null",
-   "to": "      return Number.isInteger(n) && n > 0 ? String(n + 1) : null",
+   "from": "(reach.anyText ? n >= 0 : n > 0) ? String(n) : null",
+   "to": "(reach.anyText ? n >= 0 : n > 0) ? String(n + 1) : null",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
    "expectRed": "put together from settled parts"
   },
@@ -321,8 +321,8 @@
    "id": "LA36",
    "mutant": "a request with gaps is computed as one without",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "if (t.type === 'sym' || t.runOnly === true) return true",
-   "to": "if (t.type === 'sym') return true",
+   "from": "if (t.type === 'sym' || t.type === 'ltf' || t.runOnly === true) return true",
+   "to": "if (t.type === 'sym' || t.type === 'ltf') return true",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestPeriodCaptures.test.js",
    "expectRed": "hist-check-74"
   },

@@ -4,10 +4,10 @@
  "mutants": [
   {
    "id": "SG1",
-   "mutant": "no bar on either side of a pivot is read",
-   "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "if (Number(right.value) === 0 && left && left.type === 'num' && Number(left.value) === 0) {",
-   "to": "if (false) {",
+   "mutant": "no bar on either side of a pivot answers nothing",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  for (let i = left; i < series.length - right; i++) {\n    const v = series[i]\n    if (Number.isNaN(v)) continue\n",
+   "to": "  for (let i = left; i < series.length - right; i++) {\n    const v = series[i]\n    if (Number.isNaN(v) || span === 1) continue\n",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
    "expectRed": "no bars on either side"
   },

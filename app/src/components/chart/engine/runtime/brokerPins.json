@@ -1,6 +1,13 @@
 {
  "schema": "uct.broker-pins/v1",
  "rules": {
+  "B-AVERAGES": [
+   "hist-check-536-rddt-1d-2026-12-24",
+   "hist-check-537-rddt-1d-2026-12-24",
+   "hist-check-538-rddt-1d-2026-12-24",
+   "hist-check-539-rddt-1d-2026-12-24",
+   "hist-check-540-rddt-1d-2026-12-24"
+  ],
   "B-CANCEL": [
    "hist-check-400-rddt-1d-2026-12-24",
    "hist-check-410-rddt-1d-2026-12-24",
@@ -75,6 +82,9 @@
   "B-ENTER-CLOSE": [
    "size-check-8-rddt-1d-2026-12-22"
   ],
+  "B-ENTRY-NAME": [
+   "hist-check-664-rddt-1d-2026-12-25"
+  ],
   "B-ENTRY-ORDER": [
    "w9-q-s1b-defaults-v5-rddt-1d-2026-11-15",
    "w9-q-s1b-defaults-v6-rddt-1d-2026-11-15"
@@ -87,6 +97,16 @@
    "w9-q-s1k-exit-levels-rddt-1d-2026-11-15",
    "w9-q-s1k-exit-levels-v6-rddt-1d-2026-11-15",
    "w9-x5-cancel-rddt-1d-2026-11-15"
+  ],
+  "B-EXIT-FIFO": [
+   "hist-check-534-rddt-1d-2026-12-24",
+   "hist-check-541-rddt-1d-2026-12-24",
+   "hist-check-542-rddt-1d-2026-12-24",
+   "hist-check-544-rddt-1d-2026-12-24",
+   "hist-check-545-rddt-1d-2026-12-24",
+   "hist-check-546-rddt-1d-2026-12-24",
+   "hist-check-548-rddt-1d-2026-12-24",
+   "hist-check-549-rddt-1d-2026-12-24"
   ],
   "B-EXIT-GAP-ORDER": [
    "w9-x2-partial-rddt-1d-2026-11-15"
@@ -108,6 +128,17 @@
   ],
   "B-EXIT-QTY-BASE": [
    "w9-x2-partial-rddt-1d-2026-11-15"
+  ],
+  "B-EXTREMES": [
+   "hist-check-531-rddt-1d-2026-12-24",
+   "hist-check-532-rddt-1d-2026-12-24",
+   "hist-check-533-rddt-1d-2026-12-24",
+   "hist-check-536-rddt-1d-2026-12-24",
+   "hist-check-537-rddt-1d-2026-12-24",
+   "hist-check-538-rddt-1d-2026-12-24",
+   "hist-check-539-rddt-1d-2026-12-24",
+   "hist-check-540-rddt-1d-2026-12-24",
+   "hist-check-542-rddt-1d-2026-12-24"
   ],
   "B-FIFO": [
    "w9-k1-commission-pct-rddt-1d-2026-11-15",
@@ -161,6 +192,9 @@
    "w9-q-s1k-exit-levels-v6-rddt-1d-2026-11-15",
    "w9-x3-oca-rddt-1d-2026-11-15"
   ],
+  "B-GAP-BESIDE-ENTRY": [
+   "hist-check-546-rddt-1d-2026-12-24"
+  ],
   "B-IMMEDIATE": [
    "s1q-b-immediate-rddt-1d-2026-12-10",
    "s2-breakout-stop-aapl-1d-2026-12-12"
@@ -180,6 +214,14 @@
    "w9-q-s1k-exit-levels-rddt-1d-2026-11-15",
    "w9-q-s1k-exit-levels-v6-rddt-1d-2026-11-15",
    "w9-x2-partial-rddt-1d-2026-11-15"
+  ],
+  "B-LIMIT-LEVEL": [
+   "hist-check-534-rddt-1d-2026-12-24",
+   "hist-check-543-rddt-1d-2026-12-24"
+  ],
+  "B-LIQUIDATION": [
+   "hist-check-535-rddt-1d-2026-12-24",
+   "w9-d1-margin50-rpt-rddt-1d-2026-11-16"
   ],
   "B-MARGIN": [
    "w9-k1-commission-pct-rddt-1d-2026-11-15",
@@ -238,6 +280,12 @@
    "opt-slippage-price-orders-rddt-1d-2026-12-10",
    "s2-breakout-stop-aapl-1d-2026-12-12"
   ],
+  "B-NO-COMMENT": [
+   "hist-check-535-rddt-1d-2026-12-24"
+  ],
+  "B-NO-TRADE": [
+   "hist-check-535-rddt-1d-2026-12-24"
+  ],
   "B-OCA": [
    "w9-x3-oca-rddt-1d-2026-11-15"
   ],
@@ -257,6 +305,10 @@
   "B-PAST-AT-ENTRY": [
    "s2-exit-with-entry-aapl-1d-2026-12-12",
    "s2-slippage-aapl-1d-2026-12-12"
+  ],
+  "B-PAST-MID-BAR": [
+   "hist-check-534-rddt-1d-2026-12-24",
+   "hist-check-543-rddt-1d-2026-12-24"
   ],
   "B-PATH": [
    "w9-q-s1e-live-past-rddt-1d-2026-11-15",
@@ -446,6 +498,11 @@
    "s1q-q-s1a-reverse-pct50-rddt-1d-2026-12-10",
    "s1q-q-s1d-close-and-enter-rddt-1d-2026-12-10"
   ],
+  "B-TRADE-OPEN": [
+   "hist-check-532-rddt-1d-2026-12-24",
+   "hist-check-536-rddt-1d-2026-12-24",
+   "hist-check-537-rddt-1d-2026-12-24"
+  ],
   "B-TRAIL": [
    "w9-x1-trail-rddt-1d-2026-11-15"
   ],
@@ -463,6 +520,9 @@
    "w9-k4-slippage-rddt-1d-2026-11-15",
    "w9-p3-every-tick-history-rddt-1d-2026-11-15",
    "w9-q-s1p-when-rddt-1d-2026-11-15"
+  ],
+  "B-TXT-ENTRY-CLOSE-COMMENT": [
+   "hist-check-535-rddt-1d-2026-12-24"
   ],
   "B-TXT-ENTRY-CLOSE-ID": [
    "w9-r1-risk-allow-rddt-1d-2026-11-15",

@@ -1,0 +1,38 @@
+//@version=6
+indicator("Hist Check 502", overlay=true, max_labels_count=100, max_boxes_count=100, max_lines_count=100)
+plot(close, "C", color=color.new(color.gray, 70))
+if barstate.islast
+    float p = close
+    float u = high * 0.02
+    int b = bar_index
+    box.new(b - 38, p, b - 30, p - 3 * u, text="Box one", text_color=color.black)
+    box.new(b - 28, p, b - 20, p - 3 * u, border_color=color.red, border_width=2, bgcolor=color.new(color.red, 80), text="small left top", text_size=size.small, text_halign=text.align_left, text_valign=text.align_top, text_color=color.red)
+    box.new(b - 18, p, b - 10, p - 3 * u, border_color=color.green, border_style=line.style_dashed, bgcolor=color.new(color.green, 90), text="a longer text that has to wrap here", text_size=size.normal, text_wrap=text.wrap_auto, text_color=color.green)
+    box.new(b - 38, p - 4 * u, b - 30, p - 6 * u, text="large", text_size=size.large, text_halign=text.align_right, text_valign=text.align_bottom, bgcolor=color.new(color.orange, 70), border_width=0)
+    box.new(b - 28, p - 4 * u, b - 20, p - 6 * u, text="14 pt", text_size=14, bgcolor=color.new(color.blue, 70), text_formatting=text.format_bold)
+    line l1 = line.new(b - 18, p - 4 * u, b - 10, p - 5 * u, color=color.blue, width=2, style=line.style_arrow_right)
+    line l2 = line.new(b - 18, p - 6 * u, b - 10, p - 6 * u, color=color.red, width=1, style=line.style_arrow_both)
+    linefill.new(l1, l2, color.new(color.yellow, 60))
+    line.new(b - 8, p - 5 * u, b - 4, p - 5 * u, color=color.purple, width=3, style=line.style_arrow_left)
+    line.new(b - 38, p - 7 * u, b - 30, p - 7 * u, color=color.black, extend=extend.right)
+    line.new(b - 28, p - 8 * u, b - 24, p - 7.5 * u, color=color.maroon, extend=extend.both, style=line.style_dotted, width=2)
+    var pts = array.new<chart.point>()
+    pts.push(chart.point.from_index(b - 38, p - 9 * u))
+    pts.push(chart.point.from_index(b - 34, p - 11 * u))
+    pts.push(chart.point.from_index(b - 28, p - 9.5 * u))
+    pts.push(chart.point.from_index(b - 22, p - 11 * u))
+    polyline.new(pts, curved=true, line_color=color.fuchsia, line_width=2)
+    polyline.new(pts, closed=true, line_color=color.gray, fill_color=color.new(color.aqua, 80))
+table t = table.new(position.bottom_right, 3, 4, bgcolor=color.new(color.gray, 85), frame_color=color.black, frame_width=2, border_color=color.gray, border_width=1)
+if barstate.islast
+    table.cell(t, 0, 0, "Head", text_color=color.white, bgcolor=color.blue)
+    table.cell(t, 1, 0, "Two", text_color=color.white, bgcolor=color.blue, text_size=size.small)
+    table.cell(t, 2, 0, "Three", text_color=color.white, bgcolor=color.blue, text_size=size.large)
+    table.cell(t, 0, 1, "left", text_halign=text.align_left)
+    table.cell(t, 1, 1, "1,234.50", text_halign=text.align_right, text_color=color.green)
+    table.cell(t, 2, 1, "a\nb")
+    table.cell(t, 0, 2, "tiny", text_size=size.tiny)
+    table.cell(t, 1, 2, "wide", width=10, bgcolor=color.new(color.red, 70))
+    table.cell(t, 2, 2, "tall", height=8, text_valign=text.align_bottom)
+    table.merge_cells(t, 0, 3, 2, 3)
+    table.cell(t, 0, 3, "merged across", text_size=size.huge, text_formatting=text.format_italic)

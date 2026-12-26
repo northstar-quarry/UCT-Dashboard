@@ -1,0 +1,51 @@
+//@version=5
+indicator("Hist Check 526", overlay=false, max_labels_count=500)
+n = input.int(9, "Length")
+trend = close > ta.sma(close, 10) ? "up" : close < ta.sma(close, 10) * 0.97 ? "down" : "flat"
+tint = close > open ? color.teal : color.maroon
+float changed = 0
+if close > open
+    changed := trend != trend[1] ? 1 : 2
+float back3 = 0
+if high > high[1]
+    if trend[3] == "up"
+        back3 := 1
+flips = 0
+for i = 0 to 9
+    if trend[i] != trend[i + 1]
+        flips := flips + 1
+float tintSame = 0
+if low < low[1]
+    tintSame := tint == tint[1] ? 1 : 2
+plot(ta.mom(close, n - 1), "a1")
+plot(ta.roc(close, n - 1), "a2")
+plot(ta.change(close, n - 1), "a3")
+plot(ta.mom(close, n / 2), "a4")
+plot(changed, "a5")
+plot(back3, "a6")
+plot(flips, "a7")
+plot(tintSame, "a8")
+if barstate.islast
+    label.new(bar_index, close, trend + "|" + trend[1] + "|" + trend[5], color = tint[1])
+var p1 = plot(high - close, "b1", color = color.new(color.blue, 0))
+var p2 = plot(low - close, "b2", color = color.new(color.orange, 0))
+fill(p1, p2, color.new(color.red, 80))
+other = request.security(syminfo.tickerid, "W", close)
+sum = 0.0
+for i = 0 to 4
+    sum := sum + other[i]
+plot(sum, "b3")
+float oth = 0
+if close > open
+    oth := other[2]
+plot(oth, "b4")
+float byStep = 0
+if high > high[1]
+    byStep := other[bar_index % 3]
+plot(byStep, "b5")
+var float steady = 0
+if n > 3
+    float s = close - open
+    s := s * 2
+    steady := ta.change(s + high) + (s + low)[2]
+plot(steady, "b6")

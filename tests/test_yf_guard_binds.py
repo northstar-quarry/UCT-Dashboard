@@ -238,10 +238,10 @@ def test_yf_util_request_helpers_reach_yfinance_only_through_the_guard(spy):
 
 # Modules covered by a behavioural binding test in THIS file.
 # (breadth_eod_extras / earnings_session_resolver left this set when TERM-022 moved
-# their yfinance reads into yf_util's request helpers: they import no yfinance now,
-# and their tests above still prove the guard fires from those call sites.)
+# their yfinance reads into yf_util's request helpers, and index_bars on 2026-12-25:
+# they import no yfinance now, and their tests above still prove the guard fires from
+# those call sites.)
 BOUND_HERE = {
-    "api/index_bars.py",
     "api/routers/charts.py",
     "api/services/catalyst/ticker_metadata.py",
     "api/services/engine.py",

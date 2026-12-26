@@ -31,6 +31,8 @@ export const PUSH_HEALTHY_POLL_MS = 15000
 const _MAX_TICKERS_PER_REQUEST = 250
 // TERM-033: a chunk that failed (network, abort, non-OK). Its tickers keep last-good.
 const CHUNK_FAILED = Object.freeze({ ok: false })
+// ... and one the server refused (401, 400): web is up and has answered, so nobody else is asked.
+const CHUNK_REFUSED = Object.freeze({ ok: false, refused: true })
 const chunkFailed = () => CHUNK_FAILED
 
 const _refcounts = new Map() // ticker -> number of live subscribers
@@ -142,6 +144,83 @@ function _sameEntry(a, b) {
   return true
 }
 
+/** Rows just read (`{ SYM: row }`) into the store. */
+function _applyRows(next) {
+  // MERGE, don't wholesale-replace. A poll that momentarily omits a ticker
+  // (Massive timeout / partial batch) or returns a degraded entry (no real
+  // price) must NOT wipe the last-good value — that's what made every quote
+  // flash to 0.00% and the after-hours "Post" price vanish every few minutes.
+  // We keep the last-good entry for anything missing/degraded and only apply
+  // entries that carry a real price (the WHOLE prior entry — incl. its ext /
+  // after-hours price — is preserved when this poll's entry is degraded).
+  const merged = { ..._prices }
+  // Lane w9-10 (render storms): a poll whose entries did not move keeps the PREVIOUS entry
+  // objects, and a poll that moved nothing at all emits nothing. Every subscriber re-rendered
+  // on every 2 s poll even after hours (four terminal panels, four headlines, all static), and
+  // a reused entry is what lets `useLivePrices` skip a caller whose own slice is unchanged.
+  let changed = false
+  const qp = getQuotePush()
+  const pushOn = !!qp && qp.isHealthy()
+  for (const sym in next) {
+    const nv = next[sym]
+    if (!nv || typeof nv !== 'object') continue
+    const price = Number(nv.price)
+    if (!Number.isFinite(price) || price <= 0) continue // degraded → keep last-good
+    const prev = merged[sym]
+    // Preserve the after-hours "Post" price if this poll momentarily dropped it
+    // while nothing actually traded (identical price) — Massive intermittently
+    // omits lastTrade on the weekend / after hours. A real new session MOVES the
+    // price, so this never pins a stale ext once regular trading resumes.
+    let entry = (prev && nv.ext_price == null && prev.ext_price != null && price === Number(prev.price))
+      ? { ...nv, ext_price: prev.ext_price, ext_session: prev.ext_session }
+      : nv
+    // A healthy push is newer than this (server-cached) answer: keep its price on the row.
+    if (pushOn) {
+      const q = qp.getPushedQuote(sym)
+      if (q) entry = qp.overlayPushed(entry, q)
+    }
+    if (_sameEntry(prev, entry)) continue          // keep `prev` (already in `merged`)
+    merged[sym] = entry
+    changed = true
+  }
+  if (!changed) return                              // nothing moved: no new snapshot, no renders
+  _prices = merged
+  _emit()
+}
+
+// ⭐ (2026-12-26) COINS KEEP THEIR PRICES WHILE WEB RESTARTS. This poll is web's alone, and a release takes web away for
+// about 25 s. A coin's rows have a second door that the edge can have answered by another server (GET /api/crypto/rows,
+// edge/bars-edge-router/coins.js), so a poll that fails, or has said nothing for PAIR_ROWS_AFTER_MS, asks for its coins
+// there, and again every PAIR_LIST_POLL_MS while it still hangs. A list without a coin asks nothing more than it did, and
+// a poll that answers in time never does.
+export const PAIR_ROWS_URL = '/api/crypto/rows?tickers='
+export const PAIR_ROWS_AFTER_MS = 1500
+const PAIR_ROWS_TIMEOUT_MS = 8000
+let _pollFailed = false // the last poll failed: the next one asks for its coins at once
+async function _askPairRows(pairs) {
+  const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const t = ac ? setTimeout(() => { try { ac.abort() } catch { /* noop */ } }, PAIR_ROWS_TIMEOUT_MS) : null
+  try {
+    const r = await fetch(PAIR_ROWS_URL + pairs.join(','), ac ? { signal: ac.signal } : undefined)
+    const body = r.ok ? await r.json() : null
+    if (body && typeof body === 'object' && _refcounts.size > 0) _applyRows(body)
+  } catch { /* the next poll asks again */ } finally { if (t) clearTimeout(t) }
+}
+/** Watch one poll of `tickers` for its coins. Returns what to call when it settles (`failed`: no answer from web). */
+function _pairRowsBeside(tickers) {
+  const pairs = tickers.filter((s) => s.length > 4 && _PAIR_SHAPE.test(s)).slice(0, _MAX_TICKERS_PER_REQUEST)
+  if (!pairs.length) return () => {}
+  let asked = false
+  let timer = null
+  const ask = () => { asked = true; _askPairRows(pairs); timer = setTimeout(ask, PAIR_LIST_POLL_MS) }
+  timer = setTimeout(ask, _pollFailed ? 0 : PAIR_ROWS_AFTER_MS)
+  return (failed) => {
+    clearTimeout(timer)
+    if (failed && !asked) _askPairRows(pairs)
+    _pollFailed = failed
+  }
+}
+
 async function _poll() {
   // If a poll is already running, mark that another is wanted (e.g. the union
   // just grew) and re-run once it finishes — so newly-added tickers populate
@@ -160,6 +239,8 @@ async function _poll() {
   // freezes until a manual refresh. The AbortController guarantees the promise
   // settles (rejects) so `finally` always runs.
   const _ac = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const settled = _pairRowsBeside(tickers)
+  let failed = true
   const _timeout = _ac ? setTimeout(() => { try { _ac.abort() } catch { /* noop */ } }, 10000) : null
   try {
     // Split into ≤250-ticker chunks — the backend hard-rejects (400) an oversized
@@ -187,11 +268,12 @@ async function _poll() {
             _unauthorizedFired = true
             _onUnauthorized?.()
           }
-          if (!r.ok) return CHUNK_FAILED
+          if (!r.ok) return r.status < 500 ? CHUNK_REFUSED : CHUNK_FAILED
           return r.json().then((body) => ({ ok: true, body }))
         })
         .catch(chunkFailed)
     }))
+    failed = parts.some((p) => !p.ok && !p.refused)
     // TERM-033: each chunk is a TAGGED outcome, never a null that looks like an empty
     // answer. Every chunk failed → keep last prices, retry next tick.
     if (parts.every((p) => !p.ok)) return
@@ -199,50 +281,12 @@ async function _poll() {
     for (const part of parts) {
       if (part.ok && part.body && typeof part.body === 'object') Object.assign(next, part.body)
     }
-    // MERGE, don't wholesale-replace. A poll that momentarily omits a ticker
-    // (Massive timeout / partial batch) or returns a degraded entry (no real
-    // price) must NOT wipe the last-good value — that's what made every quote
-    // flash to 0.00% and the after-hours "Post" price vanish every few minutes.
-    // We keep the last-good entry for anything missing/degraded and only apply
-    // entries that carry a real price (the WHOLE prior entry — incl. its ext /
-    // after-hours price — is preserved when this poll's entry is degraded).
-    const merged = { ..._prices }
-    // Lane w9-10 (render storms): a poll whose entries did not move keeps the PREVIOUS entry
-    // objects, and a poll that moved nothing at all emits nothing. Every subscriber re-rendered
-    // on every 2 s poll even after hours (four terminal panels, four headlines, all static), and
-    // a reused entry is what lets `useLivePrices` skip a caller whose own slice is unchanged.
-    let changed = false
-    const qp = getQuotePush()
-    const pushOn = !!qp && qp.isHealthy()
-    for (const sym in next) {
-      const nv = next[sym]
-      if (!nv || typeof nv !== 'object') continue
-      const price = Number(nv.price)
-      if (!Number.isFinite(price) || price <= 0) continue // degraded → keep last-good
-      const prev = merged[sym]
-      // Preserve the after-hours "Post" price if this poll momentarily dropped it
-      // while nothing actually traded (identical price) — Massive intermittently
-      // omits lastTrade on the weekend / after hours. A real new session MOVES the
-      // price, so this never pins a stale ext once regular trading resumes.
-      let entry = (prev && nv.ext_price == null && prev.ext_price != null && price === Number(prev.price))
-        ? { ...nv, ext_price: prev.ext_price, ext_session: prev.ext_session }
-        : nv
-      // A healthy push is newer than this (server-cached) answer: keep its price on the row.
-      if (pushOn) {
-        const q = qp.getPushedQuote(sym)
-        if (q) entry = qp.overlayPushed(entry, q)
-      }
-      if (_sameEntry(prev, entry)) continue          // keep `prev` (already in `merged`)
-      merged[sym] = entry
-      changed = true
-    }
-    if (!changed) return                              // nothing moved: no new snapshot, no renders
-    _prices = merged
-    _emit()
+    _applyRows(next)
   } catch {
     // transient (network blip / brief restart / timeout-abort) — keep last prices, retry next tick
   } finally {
     if (_timeout) clearTimeout(_timeout)
+    settled(failed)
     _inflight = false
     if (_pollAgain) {
       _pollAgain = false
@@ -398,6 +442,7 @@ export function __resetForTest() {
   _stopTimer()
   _inflight = false
   _pollAgain = false
+  _pollFailed = false
   _onUnauthorized = null
   _unauthorizedFired = false
 }

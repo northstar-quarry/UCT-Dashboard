@@ -1,0 +1,34 @@
+//@version=6
+strategy("Hist Check 544", overlay = false, initial_capital = 100000, default_qty_type = strategy.fixed, default_qty_value = 100, pyramiding = 3)
+k = bar_index % 24
+if k == 1
+    strategy.entry("A", strategy.long, qty = 10)
+if k == 4
+    strategy.entry("B", strategy.long, qty = 25)
+if k == 7
+    strategy.entry("C", strategy.long, qty = 40)
+if k == 20
+    strategy.close_all()
+if k == 5
+    strategy.exit("XB", "B", limit = close + 1, stop = close - 1)
+if k >= 9 and k < 16
+    strategy.exit("XA", "A", limit = close + 1, stop = close - 1)
+n = strategy.opentrades
+c = strategy.closedtrades
+plot(c, "A1")
+plot(n, "A2")
+plot(strategy.position_size, "A3")
+plot(strategy.netprofit, "A4")
+plot(strategy.max_drawdown, "A5")
+plot(strategy.max_runup, "A6")
+plot(strategy.closedtrades.entry_price(c - 1), "A7")
+plot(strategy.closedtrades.exit_price(c - 1), "A8")
+plot(strategy.closedtrades.size(c - 1), "A9")
+plot(strategy.closedtrades.entry_price(c - 2), "A10")
+plot(strategy.closedtrades.size(c - 2), "A11")
+plot(strategy.opentrades.entry_price(0), "A12")
+plot(strategy.opentrades.size(0), "A13")
+plot(strategy.opentrades.entry_price(1), "A14")
+plot(strategy.opentrades.size(1), "A15")
+plot(strategy.closedtrades.max_drawdown(c - 1), "A16")
+plot(strategy.closedtrades.max_runup(c - 1), "A17")

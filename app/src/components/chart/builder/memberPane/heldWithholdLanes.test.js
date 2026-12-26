@@ -236,8 +236,8 @@ describe('e89: the W9 armed route (broker on) — a held row never hands the mem
     expect(d.definition.meta.heldWithholds).toEqual([heldWithholdKey(W)])
   })
   it('where the member keeps the HOST document without the list, the list changes nothing (its note included)', () => {
-    // a second row drawn forward (`offset = 3`): the broker document would take it away, so the host document stands
-    const TAKES = PLOTS.replace('plot(ta.sma(close, 3), "sma")', 'plot(ta.sma(close, 3), "sma")\nplot(ta.sma(close, 5), "late", offset = 3)')
+    // a second row whose `offset` a function works out: the broker document would take it away, so the host document stands
+    const TAKES = PLOTS.replace('plot(ta.sma(close, 3), "sma")', 'plot(ta.sma(close, 3), "sma")\nf(n) => n + 1\nplot(ta.sma(close, 5), "late", offset = f(2))')
     __ignoreHeldWithholdsForTests()
     const without = mint(TAKES)
     expect(without.ok, without.reason).toBe(true)

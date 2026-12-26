@@ -49,6 +49,7 @@ const ACTION_COLORS = {
   tag_removed: 'muted',
   ticket_replied: 'green',
   ticket_status_changed: 'muted',
+  support_digest_sent: 'muted',
   totp_enabled: 'blue',
   totp_disabled: 'amber',
 }
@@ -64,6 +65,7 @@ export const ACTION_LABELS = {
   ticket_status_changed: 'Ticket status',
   ticket_note_added: 'Ticket note',
   feedback_replied: 'Feedback replied',
+  support_digest_sent: 'Support digest sent',
   totp_enabled: 'Two-step on',
   totp_disabled: 'Two-step off',
 }
@@ -666,7 +668,7 @@ function RevenueChart({ data }) {
 export const ADMIN_ACTIONS = new Set([
   'comp_granted', 'comp_revoked', 'force_verified', 'user_deleted', 'password_set_by_admin', 'password_reset_sent',
   'announcement_sent', 'maintenance_toggled', 'tag_added', 'tag_removed', 'ticket_replied', 'ticket_status_changed',
-  'ticket_note_added', 'feedback_replied',
+  'ticket_note_added', 'ticket_closed', 'feedback_replied', 'support_digest_sent',
 ])
 
 function AuditLogSection({ activity }) {
@@ -1202,7 +1204,7 @@ function UserDetailDrawer({ userId, onClose, onAction, confirm }) {
 export const ADMIN_SECTIONS = [
   { id: 'overview', label: 'Overview', icon: 'dashboard', lede: 'Members, revenue and signups at a glance, and the team\u2019s to-do list.' },
   { id: 'members', label: 'Members', icon: 'user', lede: 'Find a member, open their account, comp or revoke access. Every change is logged.' },
-  { id: 'support', label: 'Support inbox', icon: 'chat', lede: 'Member tickets and feedback. A reply emails the member a link to the conversation.' },
+  { id: 'support', label: 'Support inbox', icon: 'chat', lede: 'Member reports and feedback. A reply emails the member a link to the conversation.' },
   { id: 'community', label: 'Community', icon: 'community', lede: 'Announcements to members, reports from The Floor and chat moderation.' },
   { id: 'growth', label: 'Growth', icon: 'graph', lede: 'Where members go, referrals, what they ask AI Search and how often they come back.' },
   { id: 'health', label: 'Health', icon: 'wave', lede: 'Maintenance mode, billing sync, and every data pipeline\u2019s last run.' },
@@ -1230,7 +1232,12 @@ export default function Admin() {
   const section = SECTION_IDS.includes(params.get('section')) ? params.get('section') : 'overview'
   const sectionMeta = ADMIN_SECTIONS.find(s => s.id === section)
   const goSection = useCallback((id) => {
-    setParams(prev => { const next = new URLSearchParams(prev); if (id === 'overview') next.delete('section'); else next.set('section', id); return next })
+    setParams(prev => {
+      const next = new URLSearchParams(prev)
+      if (id === 'overview') next.delete('section'); else next.set('section', id)
+      next.delete('t')   // the open Support conversation (SupportInbox) belongs to that section only
+      return next
+    })
   }, [setParams])
   const [confirm, confirmDialog] = useConfirm()
   const [notice, setNotice] = useState('')
@@ -1626,10 +1633,10 @@ export default function Admin() {
     ? ((stats.pro_subscribers / stats.total_users) * 100).toFixed(1)
     : '0.0'
 
-  const openTickets = ticketStats ? (ticketStats.open ?? 0) : 0
-  // Waiting = the member wrote and we have not answered since (server-derived; an older server without the field
-  // falls back to the open count). The oldest wait is what members feel, so the overview leads with it.
-  const waitingTickets = ticketStats ? (ticketStats.waiting ?? openTickets) : 0
+  // Waiting = the member wrote and we have not answered since (server-derived). It is the one count this page shows
+  // for Support: the rail badge, the phone section menu and the overview all read it, so an open ticket we already
+  // answered never reads as someone waiting. The oldest wait is what members feel, so the overview leads with it.
+  const waitingTickets = ticketStats?.waiting ?? 0
   const oldestWaitAt = ticketStats?.oldest_waiting_at ? parseServerTime(ticketStats.oldest_waiting_at) : null
   const oldestWaitH = oldestWaitAt && !Number.isNaN(oldestWaitAt.getTime()) ? (Date.now() - oldestWaitAt.getTime()) / 3.6e6 : null
   const oldestWaitText = oldestWaitH == null ? null
@@ -1692,8 +1699,8 @@ export default function Admin() {
                 >
                   <UIcon name={s.icon} size={15} gold={false} />
                   <span className={styles.railLabel}>{s.label}</span>
-                  {s.id === 'support' && openTickets > 0 && (
-                    <span className={styles.railCount} aria-label={`${openTickets} open`}>{openTickets}</span>
+                  {s.id === 'support' && waitingTickets > 0 && (
+                    <span className={styles.railCount} aria-label={`${waitingTickets} waiting on us`}>{waitingTickets}</span>
                   )}
                 </Link>
               </li>
@@ -1706,7 +1713,7 @@ export default function Admin() {
             value={section}
             onChange={goSection}
             ariaLabel="Admin section"
-            options={ADMIN_SECTIONS.map(s => ({ value: s.id, label: s.id === 'support' && openTickets ? `${s.label} (${openTickets} open)` : s.label }))}
+            options={ADMIN_SECTIONS.map(s => ({ value: s.id, label: s.id === 'support' && waitingTickets > 0 ? `${s.label} (${waitingTickets} waiting on us)` : s.label }))}
           />
         </div>
 

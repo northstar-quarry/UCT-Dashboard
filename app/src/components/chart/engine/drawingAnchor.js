@@ -63,22 +63,47 @@ export const NEAR_PRICE_BAND_STEP = 0.25
 export const NEAR_PRICE_PCT = 0.03
 
 /**
+ * ⭐⭐ (2026-12-25, member census: one level, drawn two ways, was on the scale one way and off it the other) HOW FAR FROM THE
+ * CANDLES IN VIEW A SCRIPT'S LINE MAY LIE AND STILL JOIN THEIR SCALE. THE ONE AUTHORITY: every rule in this file reads its
+ * ranges here, and so does any other module that must say whether a level will be on the scale.
+ *   level    a flat DRAWING (a horizontal bar.line or line.new, a label at its price): within NEAR_PRICE_PCT of price it
+ *            joins as a plotted line does, whatever that leaves the candles. Beyond it a drawing keeps its own limit
+ *            (`drawingsRangeWithRoom`: the candles keep half of the pane; `drawingsRangeNearPrice`: a tenth of the candles).
+ *   line     a plotted line: the wider of `reach` of the candles' range and NEAR_PRICE_PCT of price
+ *   riding   a plotted line that never jumps: the candles' whole range (NEAR_PRICE_BAND_REACH). A flat plotted line is one.
+ * @param candles  `{min, max}` of the candles in view
+ * @returns {{level:{min,max}, line:{min,max}, riding:{min,max}}|null} the ranges a value must lie in, or null without candles
+ */
+export function nearPriceBands(candles, reach = NEAR_PRICE_REACH) {
+  if (!candles || !(Number.isFinite(candles.min) && Number.isFinite(candles.max) && candles.max > candles.min)) return null
+  const span = candles.max - candles.min
+  const pct = Math.abs((candles.max + candles.min) / 2) * NEAR_PRICE_PCT
+  const wider = (room) => ({ min: candles.min - room, max: candles.max + room })
+  return { level: wider(pct), line: wider(Math.max(span * reach, pct)), riding: wider(span * Math.max(reach, NEAR_PRICE_BAND_REACH)) }
+}
+const within = (range, lo, hi) => lo >= range.min && hi <= range.max
+/** Is this part of a picture a level: one value all along it (a path is judged whole, never by one flat stretch). */
+const flat = (kind, ya, yb) => kind !== 'path' && ya === yb
+
+/**
  * @param state    the layer's render state (`objectRenderState.toRenderState`)
  * @param from,to  the bar positions in view (the time scale's logical range; fractions are fine)
  * @param candles  `{min, max}`: the lowest low and highest high of the candles in view
  * @returns {{min:number,max:number}|null} the part of the drawings near price, or null when none is
  */
 export function drawingsRangeNearPrice(state, from, to, candles, reach = NEAR_PRICE_REACH) {
-  if (!candles) return null
-  if (!(Number.isFinite(candles.min) && Number.isFinite(candles.max) && candles.max > candles.min)) return null
+  const near = nearPriceBands(candles)
+  if (!near) return null
   const room = (candles.max - candles.min) * reach
   const lo = candles.min - room
   const hi = candles.max + room
   let min = Infinity
   let max = -Infinity
   const touch = (candles.max - candles.min) * NEAR_PRICE_TOUCH
-  const band = (ya, yb) => {
+  const band = (ya, yb, o, kind) => {
     if (!Number.isFinite(ya) || !Number.isFinite(yb)) return
+    // (2026-12-25) a level near price joins at its own value, as the same level plotted does
+    if (flat(kind, ya, yb) && within(near.level, ya, ya)) { if (ya < min) min = ya; if (ya > max) max = ya; return }
     if ((ya > hi && yb > hi) || (ya < lo && yb < lo)) return
     // (its nearest point to the candles: nothing counts that stays further off than `touch`)
     if (Math.min(ya, yb) > candles.max + touch || Math.max(ya, yb) < candles.min - touch) return
@@ -133,6 +158,10 @@ export const CANDLES_KEEP = 0.5
 // ⛔ NO JUMPING AT THE LIMIT. A pan or a tick moves the candles' range a little each frame, and a drawing right at the
 // limit would come and go with it. So one that was left out comes back only when the candles would keep a little more.
 export const CANDLES_KEEP_TO_REJOIN = 0.55
+// ⭐ (2026-12-25) A LEVEL WITHIN 3% OF PRICE IS NOT UNDER THAT LIMIT: it joins as the same level plotted does
+// (`nearPriceBands(candles).level`). One the scale holds stays until it is this much further off, so a tick at the edge
+// does not take it out and bring it back.
+const LEVEL_HOLD = 1.1
 /** ...and of two drawings about as far from price, the one already shown is taken first (a part of the candles' range). */
 const SHOWN_FIRST = 0.05
 
@@ -150,12 +179,16 @@ export const fitsFarDrawings = (def) => fitsLinesNearPrice(def) && def.compute.k
 export function drawingsRangeWithRoom(pictures, from, to, candles, base, inner, was = new Map()) {
   if (!candles || !(candles.max > candles.min) || !(inner > 0)) return null
   const span = candles.max - candles.min
+  const bands = nearPriceBands(candles)
+  if (!bands) return null
+  const { level } = bands
+  const stays = { min: candles.min - (candles.min - level.min) * LEVEL_HOLD, max: candles.max + (level.max - candles.max) * LEVEL_HOLD }
   const parts = new Map()
   for (const { id, state } of pictures) {
     eachPartInView(state, from, to, (ya, yb, o, kind) => {
       if (!Number.isFinite(ya) || !Number.isFinite(yb)) return
       const key = `${id}|${kind}|${o.id}`
-      const p = parts.get(key) || { key, min: Infinity, max: -Infinity }
+      const p = parts.get(key) || { key, kind, min: Infinity, max: -Infinity }
       p.min = Math.min(p.min, ya, yb)
       p.max = Math.max(p.max, ya, yb)
       parts.set(key, p)
@@ -174,6 +207,7 @@ export function drawingsRangeWithRoom(pictures, from, to, candles, base, inner, 
     const grows = next.max > held.max || next.min < held.min
     const keep = was.get(p.key) === false ? CANDLES_KEEP_TO_REJOIN : CANDLES_KEEP
     const joins = !grows || (span * inner) / (next.max - next.min) >= keep
+      || (flat(p.kind, p.min, p.max) && within(was.get(p.key) === true ? stays : level, p.min, p.max))
     was.set(p.key, joins)
     if (joins) { held = next; out = rangesTogether(out, { min: p.min, max: p.max }) }
   }
@@ -235,20 +269,14 @@ export const boxTextInView = (def) => !!(def && def.compute && def.compute.kind 
 export function linesRangeNearPrice(columns, from, to, candles, reach = NEAR_PRICE_REACH, { whole = false } = {}) {
   if (!Array.isArray(columns) || !columns.length || !candles) return null
   if (!(Number.isFinite(from) && Number.isFinite(to) && to > from)) return null
-  if (!(Number.isFinite(candles.min) && Number.isFinite(candles.max) && candles.max > candles.min)) return null
+  const bands = nearPriceBands(candles, reach)
+  if (!bands) return null
   const span = candles.max - candles.min
-  const pctRoom = Math.abs((candles.max + candles.min) / 2) * NEAR_PRICE_PCT
-  const room = Math.max(span * reach, pctRoom)
-  const lo = candles.min - room
-  const hi = candles.max + room
   // ⭐⭐ (2026-12-19, the owner's ATR% cloud vs Deepvue: the 13X line and its label ran under the toolbar) A LINE THAT RIDES
   // WITH PRICE MAY CARRY THE SCALE FURTHER: a band or cloud drawn as multiples of a volatility (7 to 13 ATRs over an
   // average) lies 0.5 to 0.8 of the candles' range above them, and Deepvue and TradingView fit it whole. It counts out to
   // NEAR_PRICE_BAND_REACH when it never jumps (no bar-to-bar step over NEAR_PRICE_BAND_STEP of the range): a cumulative
   // line is still far, a level 30% away still beyond the band, and a stop that plunges still jumps.
-  const bandRoom = span * Math.max(reach, NEAR_PRICE_BAND_REACH)
-  const bandLo = candles.min - bandRoom
-  const bandHi = candles.max + bandRoom
   const stepMax = span * NEAR_PRICE_BAND_STEP
   let min = Infinity
   let max = -Infinity
@@ -269,8 +297,8 @@ export function linesRangeNearPrice(columns, from, to, candles, reach = NEAR_PRI
       prev = v
     }
     if (cmin > cmax) continue
-    const near = cmin >= lo && cmax <= hi
-    const rides = cmin >= bandLo && cmax <= bandHi && step <= stepMax
+    const near = within(bands.line, cmin, cmax)
+    const rides = within(bands.riding, cmin, cmax) && step <= stepMax
     if (!whole && !near && !rides) continue      // a Deepvue port's lines all count (`fitsWholeLines`)
     if (cmin < min) min = cmin
     if (cmax > max) max = cmax

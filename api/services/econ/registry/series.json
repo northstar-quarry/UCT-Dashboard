@@ -11612,7 +11612,8 @@
       "params": {
         "release": "H15",
         "dataset": "H15",
-        "series": "RIFSPBLP_N.B"
+        "series": "RIFSPBLP_N.B",
+        "no_data_from": "RIFSPBLP_N.D"
       },
       "official_url": "https://www.federalreserve.gov/releases/h15/",
       "verified": true,

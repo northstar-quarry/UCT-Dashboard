@@ -26,6 +26,7 @@ import {
 import { __resetHostKnownDivergence, hostKnownDivergenceActive } from '../engine/hostKnownDivergence'
 import { asMember, grantRuntimeGate } from '../../../testing/runtimeGate'
 import { RUNTIME_OUTPUT_CALLS } from '../engine/ast/pineRuntimeFrontend'
+import { ARRAY_FNS } from '../engine/runtime/collections'
 import DOOR_NAMES from './doorNameCoverage.json'
 import EXAMPLE_INDEX from './assistantExamples/index.json'
 import GAP_PROBES from './assistantGapProbes.json'
@@ -57,6 +58,8 @@ const flagOf = (rel) => (fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8
   .match(/source\.(VITE_[A-Z0-9_]+)\s*===\s*'1'/) || [])[1]
 vi.stubEnv(flagOf('src/components/chart/engine/objectsOnlyPaneGate.js'), '1')
 vi.stubEnv(flagOf('src/components/chart/engine/runtimePaneGate.js'), '1')
+// (2026-12-25) bars inside the day: on in production since that day, so the assistant is told they are read
+vi.stubEnv('VITE_PINE_LOWER_TF_ENABLED', '1')
 // WHAT IS GENERATED MUST NOT DEPEND ON BOX LOAD EITHER: a recipe stopped by the wall clock on a busy runner
 // would be written (or compared) as one that does not run. Every run in this file reads a stepping clock.
 let runClock = null
@@ -666,9 +669,34 @@ describe('assistantPineReference.json is the current build\'s answer', () => {
     const noArrays = { ...ALLOWLIST.capabilities, 'collections:array': { admitted: false } }
     expect(build({ allowlist: { ...ALLOWLIST, capabilities: noArrays } }).arrays).toEqual([])
     expect(ref.arrays).toEqual(expect.arrayContaining(['array.push', 'array.new_float', 'array.size']))
-    // matrices are admitted (2026-12-22) and not offered to the assistant yet (`pine_authoring.NOT_FOR_THE_ASSISTANT`)
-    expect(ALLOWLIST.capabilities['collections:matrix'].admitted).toBe(true)
     expect(ref.arrays.some((x) => x.startsWith('map.') || x.startsWith('matrix.') || x.includes(' '))).toBe(false)
+    // ⭐ matrices are admitted (engine 133) and offered: every `matrix.*` member the run serves, listed apart, and no
+    // map name anywhere (`collections:map` is admitted for a member's own script since engine 145, not offered)
+    expect(ALLOWLIST.capabilities['collections:matrix'].admitted).toBe(true)
+    expect(ref.matrices).toEqual(Object.keys(ARRAY_FNS).filter((k) => k.startsWith('matrix.')).sort())
+    expect(ref.matrices).toEqual(expect.arrayContaining(['matrix.new', 'matrix.get', 'matrix.set', 'matrix.rows', 'matrix.mult']))
+    expect(ALLOWLIST.capabilities['collections:map'].admitted).toBe(true)
+    expect(JSON.stringify(ref).includes('"map.')).toBe(false)
+    // CONTROL: take the matrix admission away and none is listed
+    const noMatrix = { ...ALLOWLIST.capabilities, 'collections:matrix': { admitted: false } }
+    expect(build({ allowlist: { ...ALLOWLIST, capabilities: noMatrix } }).matrices).toEqual([])
+  }, 300_000)
+
+  it('⭐ (engine 133) a matrix script of the kind the assistant is now offered runs fully on the member\'s path, by value', () => {
+    // (the server's twin is `tests/test_pine_authoring.py::MATRIX_SCRIPT`, held by the server's own gates)
+    const MATRIX = ['//@version=5', 'indicator("Change grid", overlay=false)', 'var m = matrix.new<float>(2, 3, 0.0)',
+      'k = bar_index % 6', 'matrix.set(m, math.floor(k / 3), k % 3, close - close[1])', 'plot(matrix.avg(m), "Average change")',
+      'var t = table.new(position.top_right, 3, 2)', 'for r = 0 to matrix.rows(m) - 1', '    for c = 0 to matrix.columns(m) - 1',
+      '        table.cell(t, c, r, str.tostring(matrix.get(m, r, c), "#.##"))', ''].join(LF)
+    const v = verdictOf(MATRIX)
+    expect(v.ok, v.headline).toBe(true)
+    expect(RUNS_STATES).toContain(v.state)
+    const got = computeOf(MATRIX, 'daily', 'fromListing')
+    expect(got.ok, got.why).toBe(true)
+    // the last bar's plot is the mean of the six cells, which hold the last six close-to-close changes
+    const C = RECIPE_BARS.daily.map((b) => b.c)
+    const last6 = C.slice(-6).map((c, i) => c - C[C.length - 7 + i])
+    expect(Math.abs(got.last - last6.reduce((a, b) => a + b, 0) / 6)).toBeLessThan(1e-9)
   }, 300_000)
 
   it('a value function is listed with the call the door itself proved', () => {
@@ -763,10 +791,12 @@ describe('assistantPineReference.json is the current build\'s answer', () => {
   it('a pitfall stands only while the engine still does not draw it', () => {
     const ref = build()
     expect(ref.pitfalls.map((p) => p.id)).toEqual(Object.keys(PITFALL_PROBES).sort())
-    // today this one stands: a candle that writes one of its three colours is withheld.
+    // today this one stands: lines and labels beside plots.
     // (Named, not the whole list: a probe added for a shape the engine will withhold LATER stands the day it does.)
     const standing = ref.pitfalls.filter((p) => p.standing).map((p) => p.id)
-    expect(standing).toContain('candle-one-colour')
+    expect(standing).toContain('drawings-beside-plain-plots')
+    // ⭐ engine 152: a candle that writes one of its three colours is drawn, the others in TradingView's defaults (`hist-check-474`, `-479`)
+    expect(standing).not.toContain('candle-one-colour')
     // ⭐ engine 129: a band between two untitled plots is drawn by the run (`runFills.js`), so its pitfall no longer stands
     expect(standing).not.toContain('untitled-fill-anchor')
     // ⭐ e96 (HLINE_DEFAULTS[3|4|5], Q-HLINE-3 witnessed by #2596's vw-hline-defaults-v{3,4,5}): the v5 `hline` probe
@@ -799,7 +829,7 @@ describe('assistantPineReference.json is the current build\'s answer', () => {
   it('names the engine refuses are listed apart, never among what is served', () => {
     const ref = build()
     // syminfo-type (feat/time-session-iana-zone): syminfo.type is served by witnessed class now; description stays refused
-    // RULING-ISNEW-CLOSED (2026-12-11): barstate.isnew is a column now (history 1, newest blank)
+    // RULING-ISNEW-CLOSED (2026-12-11): barstate.isnew is a column now
     expect(ref.refusedNames).toEqual(expect.arrayContaining(['syminfo.description']))
     expect(ref.refusedNames).not.toContain('barstate.isnew')
     expect(ref.barstate).toContain('barstate.isnew')

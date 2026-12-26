@@ -143,9 +143,9 @@ def test_a_symbol_the_schedule_already_placed_is_never_added_on_another_day(monk
     assert days[WED.isoformat()]["bmo"] == [] and days[TUE.isoformat()]["tbd"] == []
 
 
-def test_finnhub_beats_fmp_when_the_two_disagree_about_the_day(monkeypatch):
-    """Neither leg's date is confirmed, so precedence decides — and Finnhub
-    goes first because it also carries the session."""
+def test_the_day_is_fmps_and_the_session_finnhubs_when_the_two_disagree(monkeypatch):
+    """Neither leg's date is confirmed. Finnhub went first here until 2026-12-24, when its guesses were measured a day
+    early for 1,073 of 1,532 large companies and FMP right wherever the company had spoken (calendar_date_agree)."""
     _no_finviz(monkeypatch)
     days = _week()
     fh = {"earningsCalendar": [_fh_row("NTES", WED.isoformat(), "bmo")]}
@@ -155,8 +155,9 @@ def test_finnhub_beats_fmp_when_the_two_disagree_about_the_day(monkeypatch):
         added = cal._supplement_live_days(days, SUNDAY_S, CAP)
 
     assert added == 1
-    assert [e["sym"] for e in days[WED.isoformat()]["bmo"]] == ["NTES"]
-    assert days[THU.isoformat()]["tbd"] == []
+    assert days[WED.isoformat()]["bmo"] == [] and days[THU.isoformat()]["tbd"] == []
+    [e] = days[THU.isoformat()]["bmo"]
+    assert (e["sym"], e["date_est"]) == ("NTES", True)
 
 
 def test_a_name_that_already_reported_earlier_this_week_is_not_re_added_ahead(monkeypatch):
