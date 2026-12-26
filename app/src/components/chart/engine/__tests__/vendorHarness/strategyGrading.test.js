@@ -535,6 +535,32 @@ const STRATEGY_CAPTURE_ROWS = Object.freeze({
   'hist-check-849-rddt-1d-2026-12-26': 'W9-K4',
   'hist-check-850-rddt-1d-2026-12-26': 'Q-S1e',
   'hist-check-851-rddt-1d-2026-12-26': 'Q-S1d',
+  'hist-check-848-rddt-1d-2026-12-26': 'Q-S1h',
+  'hist-check-852-rddt-1d-2026-12-26': 'Q-S1a',
+  'hist-check-853-rddt-1d-2026-12-26': 'Q-S1a',
+  'hist-check-854-rddt-1d-2026-12-26': 'Q-S1d',
+  'hist-check-855-rddt-1d-2026-12-26': 'W9-X2',
+  'hist-check-856-rddt-1d-2026-12-26': 'Q-S1a',
+  'hist-check-857-rddt-1d-2026-12-26': 'Q-S1i',
+  'hist-check-858-rddt-1d-2026-12-26': 'W9-R1',
+  'hist-check-859-rddt-1d-2026-12-26': 'W9-R1i',
+  'hist-check-860-rddt-1d-2026-12-26': 'W9-P2',
+  'hist-check-861-rddt-1d-2026-12-26': 'W9-P2',
+  'hist-check-862-rddt-1d-2026-12-26': 'W9-P2',
+  'hist-check-863-rddt-1d-2026-12-26': 'Q-S1c',
+  'hist-check-864-rddt-1d-2026-12-26': 'Q-S1c',
+  'hist-check-872-rddt-1d-2026-12-26': 'Q-S1h',
+  'hist-check-873-rddt-1d-2026-12-26': 'Q-S1a',
+  'hist-check-874-rddt-1d-2026-12-26': 'Q-S1a',
+  'hist-check-875-rddt-1d-2026-12-26': 'W9-X2',
+  'hist-check-876-rddt-1d-2026-12-26': 'W9-X2',
+  'hist-check-877-rddt-1d-2026-12-26': 'W9-X2',
+  'hist-check-879-rddt-1d-2026-12-26': 'W9-P2',
+  'hist-check-880-rddt-1d-2026-12-26': 'Q-S1a',
+  'hist-check-881-rddt-1d-2026-12-26': 'W9-R1i',
+  'hist-check-882-rddt-1d-2026-12-26': 'Q-S1d',
+  'hist-check-883-rddt-1d-2026-12-26': 'Q-S1d',
+  'hist-check-884-rddt-1d-2026-12-26': 'Q-S1h',
 })
 
 function committedReportCaptures() {
@@ -1033,7 +1059,7 @@ describe('ruling D12b: the two Pine v4 captures run at the margin TradingView re
     expect(g.rulesExercised).toContain('B-V4-MARGIN0')
   })
   it('⛔ any other broker refusal against a TradingView value is still a DIVERGE (only a SETTING is expected)', () => {
-    const x = JSON.parse(fs.readFileSync(path.join(HARNESS_DIR, 'hist-check-804-rddt-1d-2026-12-26.json'), 'utf8'))
+    const x = JSON.parse(fs.readFileSync(path.join(HARNESS_DIR, 'hist-check-780-rddt-1d-2026-12-26.json'), 'utf8'))
     const run = runOurBroker(x)
     expect(run.refusal).toMatchObject({ guard: 'runtime:strategy-unsettled', expected: false })
   })

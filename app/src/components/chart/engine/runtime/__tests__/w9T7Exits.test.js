@@ -207,10 +207,11 @@ describe('W9-T7 [B-EXIT-QTY] partial and multi-level exits (W9-X2; hypothesis: c
     unsettled(`${V5}if bar_index == 1\n    strategy.entry("L", strategy.long, qty = 3)\n`
       + '    strategy.exit("x", "L", qty_percent = 50, limit = 103)\nplot(strategy.position_size)\n', 'W9-X2')
   })
-  it('refuses by name (W9-X2): a partial size over more than one trade', () => {
-    unsettled('//@version=5\nstrategy("t", pyramiding = 2)\nif bar_index == 1 or bar_index == 2\n'
+  it('a partial size over two trades is taken of EACH of them (engine 158, `hist-check-875`)', () => {
+    const { cols } = served('//@version=5\nstrategy("t", pyramiding = 2)\nif bar_index == 1 or bar_index == 2\n'
       + '    strategy.entry("L", strategy.long, qty = 2)\nif bar_index == 3\n'
-      + '    strategy.exit("x", "L", qty = 1, limit = 110)\nplot(strategy.position_size)\n', 'W9-X2')
+      + '    strategy.exit("x", "L", qty = 1, limit = 103)\nplot(strategy.position_size)\n')
+    expect(cols[0].slice(1, 6)).toEqual([0, 2, 4, 2, 2])
   })
 })
 

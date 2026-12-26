@@ -24,21 +24,23 @@ const none = (x) => x === null || x === undefined || Number.isNaN(x)
 const same = (a, b) => (none(a) || none(b) ? none(a) && none(b) : Math.abs(a - b) <= 1e-7 * Math.max(1, Math.abs(b)))
 
 const GROUPS = [
-  ['the limits of strategy.risk', [692, 693, 694, 695, 698, 699, 700, 701, 702, 703, 704, 705, 706, 707, 708, 796, 797, 819, 820]],
-  ['a waiting entry has the size and the funds of its call', [709, 710, 711, 712, 713, 714, 715, 716, 723, 724, 729, 730, 731, 734, 735, 736, 739, 740, 741, 743, 828, 831]],
+  ['the limits of strategy.risk', [692, 693, 694, 695, 698, 699, 700, 701, 702, 703, 704, 705, 706, 707, 708, 796, 797, 819, 820, 858, 859, 881]],
+  ['a waiting entry has the size and the funds of its call', [709, 710, 711, 712, 713, 714, 715, 716, 723, 724, 729, 730, 731, 734, 735, 736, 739, 740, 741, 743, 828, 831, 853, 856]],
   ['the pyramiding limit is asked at the call', [717, 718, 719, 721, 722]],
-  ['several orders at one open', [720, 725, 726, 727, 728, 777, 779, 781, 782, 798, 802, 808, 811, 814, 815, 816, 817, 818, 821, 822, 823, 824, 825]],
+  ['several orders at one open', [720, 725, 726, 727, 728, 777, 779, 781, 782, 798, 802, 808, 811, 814, 815, 816, 817, 818, 821, 822, 823, 824, 825, 854, 882, 883]],
   ['two market entries of one bar, their sizes together', [737, 738, 744, 765]],
-  ['fees, slippage and cash in a size', [747, 748, 749, 750, 751, 752, 754, 755, 756, 757, 758, 759, 760, 761, 762, 774, 775]],
-  ['margin calls, at any margin, over several trades, beside exits', [732, 733, 745, 763, 764, 766, 767, 768, 799, 801]],
-  ['exits: blanks, parts, one id for two entries, a stop beside a trail', [746, 753, 771, 772, 773, 776, 778, 783, 788, 789, 793, 800, 810, 812, 826, 827]],
+  ['fees, slippage and cash in a size', [747, 748, 749, 750, 751, 752, 754, 755, 756, 757, 758, 759, 760, 761, 762, 774, 775, 852, 873, 874, 880]],
+  ['margin calls, at any margin, over several trades, beside exits', [732, 733, 745, 763, 764, 766, 767, 768, 799, 801, 857]],
+  ['exits: blanks, parts, one id for two entries, a stop beside a trail', [746, 753, 771, 772, 773, 776, 778, 783, 788, 789, 793, 800, 810, 812, 826, 827, 855, 875, 876, 877]],
   ['trailing stops', [786, 787, 794, 807, 809]],
-  ['a script run again on its own fills', [770, 784, 785, 803, 805, 806, 829]],
+  ['a script run again on its own fills', [770, 784, 785, 803, 804, 805, 806, 829, 860, 861, 862, 879]],
   ['a limit that waits for ticks past its level', [697, 830]],
   ['the shapes published strategies use for their stops', [840, 841, 842, 843, 844, 845, 846, 847, 849, 850, 851]],
   ['a close at once', [832, 833, 838]],
   ['an entry with a stop and a limit', [834, 835, 836]],
-  ['a close that takes its own entry first', [691, 837]],
+  ['a close that takes its own entry first', [691, 837, 848, 872, 884]],
+  ['Pine version 1, and a script that names no version', [863, 864]],
+  ['dates written in words', [865]],
   ['margin calls where orders fill at the close', [839]],
   ['sizes of nothing', [790, 791, 795, 813]],
 ]
@@ -60,7 +62,6 @@ describe.each(GROUPS)('%s', (_, numbers) => {
 describe('what stays unanswered, by name', () => {
   it.each([
     [780, /trades of different sizes meet on one level/],
-    [804, /a margin call is due at 168\.7 on the same tick as an order's fill/],
   ])('hist-check-%i', (n, says) => {
     const d = capture(n)
     const bars = d.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v }))

@@ -424,7 +424,9 @@ export function strategyRecordShapeErrors(rec) {
     need(t.open || typeof t.exitRule === 'string', `trades[${i}].exitRule`)
     if (!Object.prototype.hasOwnProperty.call(unserved, 'orders')) {
       const op = opener.get(t.n)
-      need(!!op && (op.kind === 'risk' ? op.comment : op.id) === t.entryId && op.fillTime === t.entryTime, `trades[${i}] has no opening order`)
+      // (ENGINE 158: a close whose units a margin call at the same point had already taken opens a trade of its own, under TradingView's name for it, `hist-check-853`)
+      const openedBy = !op ? null : op.kind === 'risk' ? op.comment : op.kind === 'close' ? `Close entry(s) order ${op.from}` : op.kind === 'close_all' ? 'Close position order' : op.id
+      need(!!op && openedBy === t.entryId && op.fillTime === t.entryTime, `trades[${i}] has no opening order`)
       const cl = closer.get(t.n)
       need(t.open ? !cl : !!cl && cl.fillTime === t.exitTime, `trades[${i}] has no closing order`)
       if (!Object.prototype.hasOwnProperty.call(unserved, 'trades.exitId')) {

@@ -247,6 +247,11 @@
    "hist-check-806-rddt-1d-2026-12-26",
    "hist-check-829-rddt-1d-2026-12-26"
   ],
+  "B-FILLS-LEVELS": [
+   "hist-check-785-rddt-1d-2026-12-26",
+   "hist-check-838-rddt-1d-2026-12-26",
+   "hist-check-862-rddt-1d-2026-12-26"
+  ],
   "B-FILLS-REENTER": [
    "hist-check-784-rddt-1d-2026-12-26",
    "hist-check-785-rddt-1d-2026-12-26",
@@ -546,6 +551,9 @@
   "B-QTY-LEVEL": [
    "s2-breakout-stop-aapl-1d-2026-12-12"
   ],
+  "B-QTY-MARGIN0": [
+   "hist-check-852-rddt-1d-2026-12-26"
+  ],
   "B-QTY-NONE": [
    "hist-check-790-rddt-1d-2026-12-26",
    "hist-check-791-rddt-1d-2026-12-26",
@@ -654,6 +662,9 @@
   ],
   "B-ROUND-TRAIL": [
    "w9-x1-trail-rddt-1d-2026-11-15"
+  ],
+  "B-SAME-LIMIT": [
+   "hist-check-883-rddt-1d-2026-12-26"
   ],
   "B-SAME-STOP": [
    "size-check-3-rddt-1d-2026-12-22",

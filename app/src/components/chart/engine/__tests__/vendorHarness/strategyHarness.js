@@ -662,7 +662,7 @@ export function gradeStrategyCapture(capture, { slotMap = null, run = runOurBrok
   const pairedOnce = () => { if (!paired) { const r = runOnce(); paired = r.ok ? valueSeriesOf(capture, r.plots) : { status: 'unpaired', reason: 'our run refused' } } return paired }
 
   const agreement = settingsAgreement(capture)
-  const { found } = propertiesByKey(capture.provenance.strategySettings, pineVersionOf(capture.source.text))
+  const { found } = propertiesByKey(capture.provenance.strategySettings, pineVersionOf(capture.source.text) ?? 1)
   const settings = {
     ...agreement,
     get effectiveDisagreements() {

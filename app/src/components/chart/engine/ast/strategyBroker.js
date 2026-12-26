@@ -45,6 +45,8 @@ export const DECLARATION_DEFAULTS = Object.freeze({
   // committed v2 / v3 report captures (w9-q-s1a-size-v2, w9-g1-v3-properties: "Default entry/order Qty Type" fixed,
   // "Qty Value" 1, "Initial Capital" 100000, "pyramiding" 1, commission percent 0, slippage 0), served behind the rule
   // B-V3 (`runtime/brokerRules.js`). Neither version has a margin input at all (`margin: null`, `marginUnread`).
+  // ⭐ ENGINE 158: and version 1 the same (`hist-check-864`), which is also what a script with no version line is (`hist-check-863`)
+  1: Object.freeze({ qtyType: 'fixed', qtyValue: 1, initialCapital: 100000, margin: null }),
   2: Object.freeze({ qtyType: 'fixed', qtyValue: 1, initialCapital: 100000, margin: null }),
   3: Object.freeze({ qtyType: 'fixed', qtyValue: 1, initialCapital: 100000, margin: null }),
   4: Object.freeze({ qtyType: 'fixed', qtyValue: 1, initialCapital: 100000, margin: 100 }),
@@ -107,7 +109,7 @@ export function v4Margin0ShapeOf(named) {
  *   commission:{type:(string|null), value:number, typeDefaulted:boolean}, slippage:number}}  (W9-T5 costs)
  */
 export function readStrategyDeclaration(call, version, symbolCurrency = null) {
-  const v = Number(version)
+  const v = Number(version) || 1
   const d = DECLARATION_DEFAULTS[v] || null
   const named = new Map()
   ;(call.args || []).forEach((a, i) => {
@@ -200,7 +202,8 @@ export function readStrategyDeclaration(call, version, symbolCurrency = null) {
   }
   // ⭐⭐ (2026-11-17) Pine v2 / v3 read back no margin setting: the broker serves a run only where a margin could not
   // change it (`broker.js` marginCheck, B-V3)
-  cfg.marginUnread = v === 2 || v === 3
+  // (engine 158: a version 1 one the same, and one with no version line, which is version 1: `hist-check-864` and `-863`)
+  cfg.marginUnread = v < 4
   // W9-T5: a commission whose TYPE is the default rests on B-DEFAULTS too (`brokerRules.js` commissionRulesOf)
   cfg.commission.typeDefaulted = !named.has('commission_type')
   // ⭐⭐ RULING D12b (coordinator, owner-delegated, 2026-11-17; docs/pine/W9-DECISIONS-2026-11-07.md D12) — the capture
@@ -353,8 +356,8 @@ const SIGNATURES = Object.freeze({
 const V3_SIGNATURES = Object.freeze(Object.fromEntries(Object.entries(SIGNATURES[4])
   .map(([fn, names]) => [fn, Object.freeze(names.filter((n) => n !== 'alert_message'))])))
 const signatureOf = (version, fn) => {
-  const v = Number(version)
-  if (v === 2 || v === 3) return V3_SIGNATURES[fn] || null
+  const v = Number(version) || 1 // (no version line is version 1)
+  if (v < 4) return V3_SIGNATURES[fn] || null
   const table = v === 4 ? SIGNATURES[4] : (v === 5 || v === 6 ? SIGNATURES[5] : null)
   return table ? table[fn] || null : null
 }
@@ -384,7 +387,7 @@ export function orderArgsOf(fn, call, version) {
   const got = new Map()
   ;(call.args || []).forEach((a, i) => {
     const key = a.name || sig[i]
-    const v3 = Number(version) === 2 || Number(version) === 3
+    const v3 = (Number(version) || 1) < 4
     if (!key) {
       throw new StrategyOptionError(`\`${fn}\` argument ${i + 1}: more arguments than its parameters`, a.value && a.value.tok)
     }

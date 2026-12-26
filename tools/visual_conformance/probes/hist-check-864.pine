@@ -1,0 +1,13 @@
+//@version=1
+strategy(title="Hist Check 864", overlay=false, initial_capital=1000, default_qty_type=strategy.percent_of_equity, default_qty_value=100)
+r = rsi(close, 4)
+strategy.entry(id="long", long=true, when=r > 60)
+tp = strategy.position_avg_price * 1.06
+strategy.close("long", when=r < 40 or close > tp)
+plot(strategy.position_size, title="size")
+plot(strategy.position_avg_price, title="avg")
+plot(strategy.netprofit, title="net")
+plot(strategy.openprofit, title="open")
+plot(strategy.equity, title="eq")
+plot(strategy.opentrades, title="ot")
+plot(strategy.closedtrades, title="ct")

@@ -390,6 +390,9 @@ The last number in each row names readings that show the rule; `brokerPins.json`
 | B-TRAIL-AT-ENTRY | W9-X1 | a trailing stop whose activation the entry is already at or past follows the price from the entry on | 807 |
 | B-GAP-AGAIN | Q-S1d | an entry called again on the side already held, at an open past the exits of what is held: the entry first (dropped at the pyramiding limit), then the exits; a short past its stop is bought back first, that stop is used up, and the entry then sells | 816, 817, 818, 823, 824, 826 |
 | B-REVERSE-DROPS-EXITS | Q-S1i | a market reversal the funds refuse puts the exits of the held trade to sleep until the script calls them again or a margin call wakes them, and cancels a strategy.close called after it | 798, 799, 805 |
+| B-SAME-LIMIT | Q-S1d | limit entries of one side waiting at one price fill there in the order of their calls | 883 |
+| B-FILLS-LEVELS | W9-P2 | under calc_on_order_fills an exit already waiting on a trade and called again on a fill between two points of the path takes its new levels at the next point | 785, 838, 862 |
+| B-QTY-MARGIN0 | Q-S1a | a percent-of-equity default size above 100 where the side margin is 0 is 100 | 852 |
 | B-FILLS-CALL | W9-P2 | under calc_on_order_fills a margin call is a fill: the script runs again on it | 805 |
 | B-FILLS-LAST | W9-P2 | under calc_on_order_fills an order called at the bar's last extreme fills at the next open, never at the close | 805, 806, 829 |
 | B-MARGIN-CALL-PARTS | Q-S1i | a margin call takes its units out of the share of the exit called last | 799 |
