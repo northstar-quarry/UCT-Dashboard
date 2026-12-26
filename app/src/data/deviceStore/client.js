@@ -244,8 +244,9 @@ export const HELD_ANSWER_MAX_MS = 400
  *   2. A TYPED-THROUGH ANSWER IS NOT DECODED WHILE THE MEMBER IS STILL TYPING. An answer held for an idle page (readSchedule
  *      answerMayWait: a name typed through, a completion the member is not on) was handed over at the first idle callback,
  *      at most HELD_ANSWER_MAX_MS later even on a busy page: its asker then built ~15-20 ms of store rows, often just before
- *      Enter. Now its idle callback looks again: still off the path of a live session, it waits for the next one (at most
- *      HELD_TYPING_MAX_MS in all). A session that ENDS (Enter, the search closed) hands its held answers over at the next
+ *      Enter. Now, for a read of the TYPED LANE (urgent, asked while its name was on the path), its idle callback looks
+ *      again: still off the path of a live session, it waits for the next one (at most HELD_TYPING_MAX_MS in all). A plain
+ *      read of such a name (a board panel's refresh, a completion's background read) goes at its first idle callback. A session that ENDS (Enter, the search closed) hands its held answers over at the next
  *      idle moment, never inside that key's task. Typed back, asked for in earnest, or dispose: at once, as before. The copy
  *      is in the cache all along (Enter on it paints from the peek); never null in its place.
  * `localStorage['uct.deviceStore.inputFirst'] = '0'` turns both off in this browser (read once per client).
@@ -595,18 +596,20 @@ export function createDeviceClient({
     if (dead) return null
     if (worker) return worker
     try { worker = makeWorker() } catch { dead = true; return null }
+    const me = worker
     worker.onmessage = (e) => {
       const at = stamp()
       const m = e?.data
       if (!m) return
       // ⭐ (2026-12-26) INPUT FIRST (see INPUT_FIRST_KEY): nothing waiting and no input queued, handled now, as before
       if (!firstOn) { _handle(m, at); return }
-      inbox.push({ m, at, defers: 0, pre: false })
+      inbox.push({ m, at, defers: 0, pre: false, w: me })
+      // (round 2) behind a deferred message it waits too, but its answers are in the cache in THIS task, for the input's peek
       if (!drainQueued) _drain()
+      else _precache()
     }
     worker.onerror = () => {
       dead = true
-      inbox.length = 0
       for (const r of pending.values()) r(null)
       pending.clear()
       sentOf.clear()
@@ -625,17 +628,24 @@ export function createDeviceClient({
    *  is one message, never split. */
   function _drain() {
     drainQueued = false
+    // (round 2) a message of a worker this client let go of (dispose or an error, then a new worker: `w` is the worker it
+    // came from) is never handled: its pack generation would drop the NEW worker's copies. The one guard for it.
+    while (inbox.length && inbox[0].w !== worker) inbox.shift()
     if (!inbox.length || dead) return
     const u = inbox[0]
     if (!(u.defers < REPLY_DEFERS_MAX && _inputWaiting())) {
       inbox.shift()
-      _handle(u.m, u.at)
-      if (!inbox.length) return
-    } else {
-      u.defers++
-      sched.yields++
-      _precache()
+      // (round 2) a throw in one message's handling never strands the ones behind it
+      try { _handle(u.m, u.at) } finally { if (inbox.length && !drainQueued) _again() }
+      return
     }
+    u.defers++
+    sched.yields++
+    _precache()
+    _again()
+  }
+  /** The next _drain, in a later task. */
+  function _again() {
     drainQueued = true
     try { replyYield(_drain) } catch { drainQueued = false; Promise.resolve().then(_drain) }   // (no task to yield to: after this one's microtasks)
   }
@@ -739,7 +749,7 @@ export function createDeviceClient({
       const onQuiet = () => {
         if (done) return
         let still = false
-        if (firstOn && !dead) { try { still = answerMayWait(sym) && now() - since < HELD_TYPING_MAX_MS } catch { still = false } }
+        if (firstOn && !dead && st.typed === true) { try { still = answerMayWait(sym) && now() - since < HELD_TYPING_MAX_MS } catch { still = false } }
         if (!still) { release(false); return }
         sched.rehold++
         try { quiet(onQuiet) } catch { release(false) }
@@ -1067,7 +1077,9 @@ export function createDeviceClient({
       // read of what was then its top): never held
       let offPath = false
       if (urgent === true) { try { offPath = answerMayWait(sym) } catch { offPath = false } }
-      const st = { dropped: false, p: null, hot: handNow === true || offPath }
+      // (`typed`, round 2: an URGENT read asked while its name was on the typing path, the typed lane's own: only such a read is
+      // held past its first idle callback; a plain read of a `seen` name, a board panel's refresh, is not: INPUT FIRST rule 2)
+      const st = { dropped: false, p: null, hot: handNow === true || offPath, typed: urgent === true }
       const S = String(sym).toUpperCase()
       const p = _read(k, S, tf, urgent === true, st).then((res) => {
         let out = null

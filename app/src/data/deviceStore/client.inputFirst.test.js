@@ -18,6 +18,11 @@
 //   IF2c a needed reply is never dropped: asked for in earnest (Enter's urgent read of it) it is handed over at once; typed
 //        back to, at once; held too long (HELD_TYPING_MAX_MS) it is handed over at idle; never null
 //   IF2d (negative) the key '0': handed over at the first idle callback, as before
+//   IF2e (negative) only the typed lane's reads are held past the first idle: a plain read of a seen name (a board panel's
+//        refreshDevice) is handed over at its first idle callback
+// Round 2 (review of 15c0c6edbb): IF1k a message behind a deferred one is cached in its own task; IF1l a throw in one
+// message's handling does not strand the rest; IF1m an answer with no rows is never cached; IF1n dispose: a restarted
+// client never handles the old worker's leftover messages
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createDeviceClient, REPLY_DEFERS_MAX, HELD_TYPING_MAX_MS } from './client'
 import { noteTypedNames, _resetReadSchedule } from './readSchedule'
@@ -190,6 +195,61 @@ describe('IF1 a queued input runs before the remaining replies', () => {
     w.answer('XLF', 'D')
     expect(c.peekBars('XLF', 'D')).toBe(null)
   })
+  it('IF1k a message arriving behind a deferred one is cached in its own task (the input\'s peek finds it)', async () => {
+    const { w, c, input } = boot()
+    const a = c.getBars('AAA', 'D', { urgent: true })
+    const b = c.getBars('BBB', 'D', { urgent: true })
+    input.pending = true
+    w.answer('AAA', 'D', COLS(1))
+    w.answer('BBB', 'D', COLS(2))
+    expect(c.peekBars('BBB', 'D')?.c[0]).toBe(2)
+    expect(await stateOf(a)).toBe('pending')
+    expect(await stateOf(b)).toBe('pending')
+  })
+
+  it('IF1l a throw in one message\'s handling does not strand the messages behind it', async () => {
+    const { w, c, input, tasks } = boot({ stamp: () => 1 })
+    const b = c.getBars('BBB', 'D', { urgent: true })
+    input.pending = true
+    w.onmessage({ data: { type: 'status', get info() { throw new Error('boom') } } })
+    w.answer('BBB', 'D', COLS(2))
+    input.pending = false
+    expect(() => tasks.shift()()).toThrow('boom')
+    expect(tasks.length, 'the next message is still scheduled').toBe(1)
+    tasks.shift()()
+    expect((await stateOf(b)).v?.c[0]).toBe(2)
+  })
+
+  it('IF1m (negative) a deferred answer with no rows is never cached', async () => {
+    const { w, c, input } = boot()
+    c.getBars('EMPTY', 'D', { urgent: true })
+    input.pending = true
+    w.answer('EMPTY', 'D', { ...COLS(), t: new Float64Array([]) })
+    expect(c.peekBars('EMPTY', 'D')).toBe(null)
+    expect(c.readScheduleStats().precached).toBe(0)
+  })
+
+  it('IF1n dispose: the inbox is cleared, and a restarted client never handles the old worker\'s leftover messages', async () => {
+    const workers = []
+    const { c, input, tasks } = boot({ makeWorker: () => { const x = manualWorker(); workers.push(x); return x } })
+    c.getBars('OLD', '5', { urgent: true })
+    const w0 = workers[0]
+    input.pending = true
+    w0.answer('OLD', '5')
+    w0.onmessage({ data: { type: 'event', event: { type: 'gen', tf: '5' } } })   // the old worker's generation, deferred
+    c.dispose()
+    expect(c.readScheduleStats().inbox).toBe(0)
+    input.pending = false
+    const p = c.getBars('NEW', '5', { urgent: true })                          // a new worker
+    const w1 = workers[1]
+    expect(w1).toBeTruthy()
+    w0.onmessage({ data: { type: 'event', event: { type: 'gen', tf: '5' } } })   // a straggler from the old one
+    while (tasks.length) tasks.shift()()
+    w1.answer('NEW', '5', COLS(6))
+    expect((await stateOf(p)).v?.c[0]).toBe(6)
+    while (tasks.length) tasks.shift()()
+    expect(c.peekBars('NEW', '5')?.c[0], 'no old generation dropped the new copy').toBe(6)
+  })
 })
 
 describe('IF2 a typed-through answer is not decoded while the member is typing', () => {
@@ -255,6 +315,19 @@ describe('IF2 a typed-through answer is not decoded while the member is typing',
     noteTypedNames({ top: 'AMDL' })                  // (still typing: the session stays live)
     runIdle()
     expect((await stateOf(p)).v?.c[0]).toBe(8)
+  })
+
+  it('IF2e (negative) a plain read of a seen name (a board panel\'s refresh) goes at its first idle callback; the typed lane\'s is held', async () => {
+    const { w, c, runIdle } = boot()
+    noteTypedNames({ top: 'AAP' })
+    const typed = c.getBars('AAP', '5', { urgent: true })    // the typed lane's read of the top
+    noteTypedNames({ top: 'AAPL' })
+    const plain = c.getBars('AAP', 'D')                       // a board panel's plain refreshDevice of a seen name
+    w.answer('AAP', '5'); w.answer('AAP', 'D')
+    await hops()
+    runIdle()
+    expect(typeof (await stateOf(plain)), 'not held past its first idle').toBe('object')
+    expect(await stateOf(typed), 'the typed lane\'s still is').toBe('pending')
   })
 
   it('IF2d (negative) the key off: handed over at the first idle callback, as before', async () => {
