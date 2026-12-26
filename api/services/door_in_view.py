@@ -456,12 +456,12 @@ def with_fact(facts: Any, tf: Any, bars: Sequence[Mapping[str, Any]], meta: Any,
     try:
         out = {k: v for k, v in dict(facts).items() if k != FACT}
         got = fact(tf, bars, meta, columns, drawings)
+        from api.services import door_line_cuts        # (2026-12-26) a candle's high (low) across a sloped line
+        out = door_line_cuts.with_fact(out, tf, bars, meta, drawings)
         from api.services import door_in_view_repair   # (2026-12-23) how many it made, and how many are in view
         out = door_in_view_repair.with_check(out, tf, bars, meta, drawings)
         from api.services import door_short_line       # (2026-12-24) its only lines one-bar stubs
         out = door_short_line.with_fact(out, drawings)
-        from api.services import door_line_cuts        # (2026-12-26) a candle's high (low) across a sloped line
-        out = door_line_cuts.with_fact(out, tf, bars, meta, drawings)
         return {**out, FACT: got} if got else out
     except Exception:                                  # noqa: BLE001
         return facts
