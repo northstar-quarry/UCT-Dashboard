@@ -544,7 +544,7 @@ function retryAfterMs(res, detail) {
 }
 
 /** `status`: the HTTP status, or 0 for a network error. `waitMs`: a 429's retry_after. */
-function noteWriteFailed(key, serialized, op, { status = 0, waitMs = 0 } = {}) {
+function noteWriteFailed(key, serialized, op, { status = 0, waitMs = 0, sendSer = serialized } = {}) {
   const prev = _failedWrites.get(key)
   const same = !!prev && prev.serialized === serialized
   const failures = same ? prev.failures + 1 : 1
@@ -556,8 +556,9 @@ function noteWriteFailed(key, serialized, op, { status = 0, waitMs = 0 } = {}) {
   const givenUp = !retryable || now - firstFailedAt >= RESEND_WINDOW_MS
   const told = same && prev.told
   _failedWrites.set(key, {
-    // `baseSer`: the base this value was built on (review-6522 #1): a resend is current only while the key still has it
-    serialized, baseSer: _baseVals.get(key), failures, retryAt: now + delay, inputSeq: _inputSeq, op,
+    // `baseSer`: the base this value was built on (review-6522 #1): a resend is current only while the key still has it.
+    // `sendSer`: what was sent for it (merged onto the server's copy in the merged-save state, review-6522 R2-5)
+    serialized, baseSer: baseNow(key), sendSer, failures, retryAt: now + delay, inputSeq: _inputSeq, op,
     firstFailedAt, retryable, givenUp, told: told || givenUp, extraTry: false, waitUntil: waitMs ? now + waitMs : 0,
   })
   if (givenUp && !told) emitPreferenceSaveFailed({ key, phase: 'failed', retryable })
@@ -579,10 +580,15 @@ function clearFailedWrite(key) {
  *  'rebased' (the key's base moved since the value failed: a restore, a re-read of another window's board). A re-read
  *  that found nothing moved (a deploy) leaves the base as it was, so the value is still resent. */
 function failureSuperseded(key, f) {
-  if (_lastQueued.get(key) !== f.serialized) return 'newer'
-  if (_baseVals.get(key) !== f.baseSer) return 'rebased'
+  if (!isNewestIntent(key, f.serialized)) return 'newer'
+  if (baseNow(key) !== f.baseSer) return 'rebased'
   return null
 }
+/** Is `serialized` the newest value this window asked for the key (sent, queued, held, or applied)? */
+const isNewestIntent = (key, serialized) => _lastQueued.get(key) === serialized
+/** (review-6522 R2-5) the key's base as this window knows the SERVER holds it: after a merged save that is the merged
+ *  copy (`_serverVals`), not this window's own value, so a re-read that finds that copy unchanged is not "rebased". */
+const baseNow = (key) => (_serverVals.has(key) ? _serverVals.get(key) : _baseVals.get(key))
 
 const resendable = (key, f) => f.retryable && (!f.givenUp || f.extraTry) && !_resendInFlight.has(key)
   && !_conflicted.has(key) && !_adopting.has(key)
@@ -611,8 +617,11 @@ function runResends() {
       _resendInFlight.delete(key)
       // (review-6522 #2) a setting the throw path reverted on screen shows what was just saved, so it never flips "by
       // itself" at the next read (the board keeps its own state, and its cache value is this window's already)
-      if (r && r.ok && !r.stale && !r.merged && key !== BOARD_LAYOUT_KEY && key !== BOARD_POINTER_KEY) {
-        mergeIntoPreferenceCache(key, f.serialized, f.op)
+      // ⛔ (review-6522 R2-4) only while the resent value is still the newest asked for the key, and only over the
+      // reverted server value: a newer edit made while the resend was out (or a door's answer) is never overwritten
+      if (r && r.ok && !r.stale && !r.merged && key !== BOARD_LAYOUT_KEY && key !== BOARD_POINTER_KEY && isNewestIntent(key, f.serialized)) {
+        const reverted = serOf(_lastGoodAnswer && typeof _lastGoodAnswer === 'object' ? _lastGoodAnswer[key] : undefined)
+        mergeIntoPreferenceCache(key, f.serialized, f.op, { whenCacheIs: reverted })
       }
       // the record survived untouched (a resend refused before any request): it waits for its next turn
       if (_failedWrites.get(key) === f) f.retryAt = Math.max(f.retryAt, Date.now() + RETRY_BASE_MS)
@@ -647,7 +656,7 @@ function sendFailedWritesOnPagehide() {
   for (const [key, f] of _failedWrites) {
     if (!f.retryable || _conflicted.has(key) || _adopting.has(key) || (f.waitUntil && now < f.waitUntil)) continue
     if (failureSuperseded(key, f)) continue
-    const { body } = prefPostBody(key, f.serialized)
+    const { body } = prefPostBody(key, f.serialized, f)
     const text = JSON.stringify(body)
     const bytes = typeof TextEncoder === 'function' ? new TextEncoder().encode(text).length : text.length * 3
     if (bytes > budget) continue
@@ -926,10 +935,13 @@ setBoardCommittedHandler(noteBoardCommitted)
 /** The POST body for `serialized` of `key`, as THIS window would send it now: its base revision, and — once this
  *  window's copy and the server's differ (an earlier merged save) — re-applied onto the server's copy. One authority
  *  for `postPref` and the pagehide send. */
-function prefPostBody(key, serialized) {
+function prefPostBody(key, serialized, rec = null) {
   const base = _keyRev.has(key) ? _keyRev.get(key) : _revBaseline
   const known = _serverVals.get(key)
-  const sendSer = known !== undefined ? mergedSer(_baseVals.get(key), serialized, known) : serialized
+  // a failed value resent after a re-read cleared `_serverVals` (its base unchanged: failureSuperseded) is the merged
+  // value it was, never this window's whole copy over the other window's changes (review-6522 R2-5)
+  const sendSer = known !== undefined ? mergedSer(_baseVals.get(key), serialized, known)
+    : rec && rec.sendSer !== undefined ? rec.sendSer : serialized
   const body = { key, value: sendSer }
   if (base !== null && base !== undefined) body.base_version = base
   return { body, sendSer }
@@ -959,7 +971,7 @@ async function postPref(key, serialized, op = beginPrefsOp(), resendOf = null) {
   // Resolves (never throws) so a held write keeps the optimistic value and does NOT take the
   // throw path's re-read — the re-read is what re-arms the loop this guard exists to break.
   if (!resendOf && backoffHolds(key, serialized)) return { ok: false, backoff: true }
-  const { body, sendSer } = prefPostBody(key, serialized)
+  const { body, sendSer } = prefPostBody(key, serialized, resendOf)
   let res
   try {
     res = await fetch(PREFS_URL, {
@@ -969,7 +981,7 @@ async function postPref(key, serialized, op = beginPrefsOp(), resendOf = null) {
     })
   } catch (err) {
     if (op.stale()) throw err
-    noteWriteFailed(key, serialized, op)
+    noteWriteFailed(key, serialized, op, { sendSer })
     throw err
   }
   // The member changed while this POST was in flight: its answer is about the previous member's
@@ -1009,7 +1021,7 @@ async function postPref(key, serialized, op = beginPrefsOp(), resendOf = null) {
     if (op.stale()) return { ok: false, stale: true }
     waitMs = retryAfterMs(res, d)
   }
-  noteWriteFailed(key, serialized, op, { status: res ? res.status : 0, waitMs })
+  noteWriteFailed(key, serialized, op, { status: res ? res.status : 0, waitMs, sendSer })
   return { ok: false }
 }
 
@@ -1151,10 +1163,12 @@ export async function refreshPreferences({ signal } = {}) {
 // operation starts at the call.
 // `{ pending: true }`: the value is the caller's OWN write still on its way to the server (the workspace's
 // one-write board apply): it holds over every read until the caller calls `settlePreferenceWrites`.
-export async function mergeIntoPreferenceCache(key, updater, op = beginPrefsOp(), { pending = false } = {}) {
+// `{ whenCacheIs }` (the failed-write resend): merged only while the cache still holds exactly that stored value.
+export async function mergeIntoPreferenceCache(key, updater, op = beginPrefsOp(), { pending = false, ...when } = {}) {
   await mutateGlobal(PREFS_URL, (prev) => {
     if (op.stale()) return prev
     if (!prev || typeof prev !== 'object') return prev
+    if ('whenCacheIs' in when && serOf(prev[key]) !== when.whenCacheIs) return prev
     const current = parsePref(prev[key], undefined)
     const next = typeof updater === 'function' ? updater(current) : updater
     if (next === undefined) return prev

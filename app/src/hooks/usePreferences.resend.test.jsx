@@ -13,6 +13,7 @@ import { mutate as mutateGlobal } from 'swr'
 import usePreferences, {
   PREFS_URL, onWorkspaceConflict, onWorkspaceAdopt, preferenceWritesOpen,
   __resetRevisionStateForTests, __setAdoptTimingForTests, __setResendTimingForTests, noteBoardCommitted, refreshPreferences,
+  mergeIntoPreferenceCache,
 } from './usePreferences'
 import { onPreferenceSaveFailed } from '../lib/workspaceConflict'
 
@@ -413,5 +414,98 @@ describe('a resent setting is put back on screen', () => {
     await waitFor(() => expect(result.current.prefs.theme).toBe('oled'))      // the throw path's revert re-read
     await waitFor(() => expect(server.theme).toBe('light'))
     await waitFor(() => expect(result.current.prefs.theme).toBe('light'))     // the screen matches the server
+  })
+})
+
+// review-6522 R2-4 — the cache is set to the resent value only while it is still the newest intent AND the cache still
+// shows the reverted server value: a newer edit made while the resend was out is never put back to the older value.
+describe('the resend\'s cache update never overwrites a newer value (review-6522 R2-4)', () => {
+  const K = 'chart_settings'
+  const slow = (body) => new Promise((res) => { setTimeout(() => res(serverAnswer(body)), 50) })
+
+  it('⭐ Q3 a newer edit made while the resend is in flight survives it, and so does a later functional edit on it', async () => {
+    server = { ...server, [K]: '{"v":0}' }
+    const { result } = await mount()
+    answers.push(http500)
+    await act(async () => { await result.current.setPref(K, '{"v":1}') })
+    answers.push(slow)
+    await sleep(BASE + 5)                                       // the resend is out now
+    let p
+    act(() => { p = result.current.setPref(K, '{"v":2}') })    // the member's newer edit, queued behind it
+    await sleep(200)
+    await act(async () => { await p })
+    expect(result.current.prefs[K]).toBe('{"v":2}')
+    await act(async () => { await result.current.setPrefMerged(K, (cur) => ({ ...(cur || {}), extra: true })) })
+    expect(sentValues()).toEqual(['{"v":1}', '{"v":1}', '{"v":2}', '{"v":2,"extra":true}'])
+    expect(server[K]).toBe('{"v":2,"extra":true}')
+  })
+
+  it('⭐ a newer edit BACK to the old value while the resend is out: the screen keeps it (the cache alone cannot tell)', async () => {
+    const { result } = await mount()
+    answers.push(netError)
+    await act(async () => { await result.current.setPref('theme', 'light') })
+    await waitFor(() => expect(result.current.prefs.theme).toBe('oled'))     // reverted
+    answers.push((body) => new Promise((res) => { setTimeout(() => res(serverAnswer(body)), 50) }))
+    await sleep(BASE + 5)                                                     // the resend is out
+    let p
+    act(() => { p = result.current.setPref('theme', 'oled') })               // the member changes it back
+    await sleep(200)
+    await act(async () => { await p })
+    expect(sentValues()).toEqual(['light', 'light', 'oled'])
+    expect(server.theme).toBe('oled')
+    expect(result.current.prefs.theme).toBe('oled')                          // never the resent 'light'
+  })
+
+  it('a value put into the cache by a door meanwhile (no write of the key) is kept over the resend', async () => {
+    const { result } = await mount()
+    answers.push(netError)
+    await act(async () => { await result.current.setPref('theme', 'light') })
+    await waitFor(() => expect(result.current.prefs.theme).toBe('oled'))     // reverted
+    answers.push((body) => new Promise((res) => { setTimeout(() => res(serverAnswer(body)), 50) }))
+    await sleep(BASE + 5)                                                     // the resend is out
+    await act(async () => { await mergeIntoPreferenceCache('theme', 'midnight') })
+    await waitFor(() => expect(server.theme).toBe('light'))
+    await sleep(50)
+    expect(result.current.prefs.theme).toBe('midnight')
+  })
+})
+
+// review-6522 R2-5 — in the merged-save state the base is the server's merged copy, not this window's own value.
+describe('a failed edit in the merged-save state (review-6522 R2-5)', () => {
+  const ids = (ser) => JSON.parse(ser).widgets.map((w) => w.id)
+  const tfOf = (ser, id) => JSON.parse(ser).widgets.find((w) => w.id === id).opts.tf
+
+  /** Another window adds a widget; this window's next save is refused and re-applied (merged) onto it. */
+  async function intoMergedState(result) {
+    serverSets({ [LAYOUT]: board(['w-chart', 'w-watchlist', 'w-news']) }, 9)
+    await act(async () => { await result.current.setPref(LAYOUT, board(['w-chart', 'w-watchlist'], 'W')) })
+    expect(ids(server[LAYOUT])).toEqual(['w-chart', 'w-watchlist', 'w-news'])   // merged
+  }
+
+  it('⭐ resent and lands (not dropped as "rebased"), still merged onto the other window\'s board', async () => {
+    const { result } = await mount()
+    await intoMergedState(result)
+    const ev = failedEvents()
+    answers.push(http500)
+    await act(async () => { await result.current.setPref(LAYOUT, board(['w-chart', 'w-watchlist'], 'M')) })
+    await waitFor(() => expect(tfOf(server[LAYOUT], 'w-chart')).toBe('M'))
+    ev.off()
+    expect(ids(server[LAYOUT])).toEqual(['w-chart', 'w-watchlist', 'w-news'])
+    expect(ev.seen).toEqual([])
+  })
+
+  it('⭐ a re-read with no other writer meanwhile keeps the resend, and it still carries the other window\'s widget', async () => {
+    __setResendTimingForTests({ base: 100, cap: 100, window: WINDOW * 100, resume: 0 })
+    const { result } = await mount()
+    await intoMergedState(result)
+    const ev = failedEvents()
+    answers.push(http500)
+    await act(async () => { await result.current.setPref(LAYOUT, board(['w-chart', 'w-watchlist'], 'M')) })
+    await act(async () => { await refreshPreferences() })       // nothing moved since the failure
+    await waitFor(() => expect(tfOf(server[LAYOUT], 'w-chart')).toBe('M'))
+    ev.off()
+    expect(ids(server[LAYOUT])).toEqual(['w-chart', 'w-watchlist', 'w-news'])   // never this window's whole copy
+    expect(ev.seen).toEqual([])
+    expect(preferenceWritesOpen()).toBe(null)
   })
 })
