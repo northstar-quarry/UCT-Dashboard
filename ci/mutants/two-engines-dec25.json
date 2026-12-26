@@ -51,7 +51,7 @@
       "id": "TW-6",
       "mutant": "a function's own variable is the script's of that name while that one is built",
       "file": "app/src/components/chart/engine/ast/pine.js",
-      "from": "    if (this.buildingRecurrence === name && !this.stateBuilds.some((b) => b && b.plain === name && b.local) && this.isAnother(name)) return null\n",
+      "from": "    if (this.buildingRecurrence === name && !this.stateBuilds.some(overThis) && this.isAnother(name)) return null\n",
       "to": "",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.test.js",
       "expectRed": "script 3702"

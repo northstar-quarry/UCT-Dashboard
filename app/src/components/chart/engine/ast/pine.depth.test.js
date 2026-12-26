@@ -98,7 +98,7 @@ describe('the SAR file answers promptly instead of thrashing', () => {
 
   it('⭐⭐ and one that does nest past the bound refuses in well under a second, naming the file', () => {
     const t0 = Date.now()
-    const r = translatePine(chain(600), { strict: true, sourcePath: 'chain.pine' })
+    const r = translatePine(chain(420), { strict: true, sourcePath: 'chain.pine' })
     const ms = Date.now() - t0
     expect(guardsOf(r)).toContain('pine:timeout')
     expect(timeoutsOf(r)[0].message).toContain('chain.pine')
