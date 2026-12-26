@@ -68,6 +68,17 @@ WALL_MAX_DIST_PCT = float(os.environ.get("GEX_WALL_MAX_DIST_PCT", "15.0"))
 # was written against (callExpDateMap / putExpDateMap keyed "YYYY-MM-DD:dte" -> strike ->
 # [contract]), so every line of the GEX arithmetic below is unchanged.
 MASSIVE_STRIKE_BAND_PCT = 15.0   # the same band WALL_MAX_DIST_PCT searches
+
+# --- GEX heatmap (strike x expiration), added 2026-12-25 -------------------
+# `strikes` is summed ACROSS expiries, which cannot answer the question the
+# heatmap exists for: is this level structural, or is it one 0DTE expiry? The
+# per-expiry numbers already exist inside process_chain and were simply thrown
+# away. These caps keep the payload small: a dozen expiries by thirty strikes
+# is 360 numbers, where the ungated matrix on a name like SPX would be
+# thousands.
+MATRIX_MAX_EXPIRIES = 12
+MATRIX_MAX_STRIKES = 30
+MATRIX_BAND_PCT = 0.05
 _MASSIVE_MAX_PAGES = 48          # 48 x 250 contracts
 _MASSIVE_BUDGET_S = 25.0
 
@@ -452,6 +463,62 @@ def classify_gex_state(
     }
 
 
+def _build_matrix(matrix_map: dict, spot: float) -> dict:
+    """{expiries, dtes, strikes, cells} for the heatmap, or empty.
+
+    Trimmed on BOTH axes, nearest expiries and strikes nearest spot, because
+    the whole matrix on a name like SPX is thousands of numbers that no reader
+    would look at and every reader would pay to download.
+
+    cells[i][j] is the net GEX of strikes[i] at expiries[j]; a pair with no
+    contracts is None, NOT 0, so the frontend can render "no contracts here"
+    differently from "the gamma cancels out here".
+    """
+    from datetime import date as _d
+    if not matrix_map or not spot or spot <= 0:
+        return {}
+    try:
+        exps = sorted(matrix_map.keys())[:MATRIX_MAX_EXPIRIES]
+        if not exps:
+            return {}
+        # every strike that appears in the kept expiries
+        seen: dict = {}
+        for e in exps:
+            for k, v in matrix_map[e].items():
+                seen[k] = seen.get(k, 0.0) + abs(v)
+        band = [k for k in seen if abs(k - spot) / spot <= MATRIX_BAND_PCT]
+        pool = band or list(seen.keys())
+        # when the band is still too wide, keep the strikes that carry the gamma
+        if len(pool) > MATRIX_MAX_STRIKES:
+            pool = sorted(pool, key=lambda k: seen[k], reverse=True)[:MATRIX_MAX_STRIKES]
+        strikes = sorted(pool)
+        today = _et_date_for_matrix()
+        dtes = []
+        for e in exps:
+            try:
+                dtes.append((_d.fromisoformat(e) - today).days)
+            except (ValueError, TypeError):
+                dtes.append(None)
+        cells = []
+        for k in strikes:
+            row = []
+            for e in exps:
+                v = matrix_map[e].get(k)
+                row.append(None if v is None else round(v))
+            cells.append(row)
+        return {"expiries": exps, "dtes": dtes, "strikes": strikes, "cells": cells,
+                "truncated": len(seen) > len(strikes) or len(matrix_map) > len(exps)}
+    except Exception as e:  # noqa: BLE001 - the heatmap must never break GEX
+        logger.warning("[gex] matrix build failed (non-fatal): %s", e)
+        return {}
+
+
+def _et_date_for_matrix():
+    from datetime import datetime as _dt
+    from zoneinfo import ZoneInfo as _Z
+    return _dt.now(_Z("America/New_York")).date()
+
+
 async def get_gex_data(ticker: str, dte_filter: str = "all", adjusted: bool = False) -> dict:
     """
     Fetch full options chain and compute GEX per strike.
@@ -500,6 +567,7 @@ async def get_gex_data(ticker: str, dte_filter: str = "all", adjusted: bool = Fa
     avg_confidence = 0.0
     contracts_with_dp = 0
     contracts_without_dp = 0
+    matrix_map: dict = {}   # exp_iso -> {strike: net gex}
 
     if adjusted:
         attribution_days = get_attribution_days_for_ticker(ticker)
@@ -596,6 +664,11 @@ async def get_gex_data(ticker: str, dte_filter: str = "all", adjusted: bool = Fa
                     else:
                         s["putGex"] += gex_contrib
                         s["putOI"] += oi
+                    # Same contribution, kept per EXPIRY for the heatmap. The
+                    # key is the ISO date off the chain key ("2026-12-28:3").
+                    exp_iso = str(exp_key).split(":")[0]
+                    matrix_map.setdefault(exp_iso, {})
+                    matrix_map[exp_iso][strike] = matrix_map[exp_iso].get(strike, 0.0) + gex_contrib
 
     process_chain(data.get("callExpDateMap", {}), is_call=True)
     process_chain(data.get("putExpDateMap", {}), is_call=False)
@@ -606,6 +679,8 @@ async def get_gex_data(ticker: str, dte_filter: str = "all", adjusted: bool = Fa
             return {"error": f"GEX not computable for {ticker}: {missing_contracts} contracts "
                              f"came back without gamma or open interest", "chainSource": src}
         return {"error": f"No options data with greeks for {ticker}"}
+
+    gex_matrix = _build_matrix(matrix_map, spot)
 
     strikes_list = sorted(strikes_map.values(), key=lambda x: x["strike"])
     for s in strikes_list:
@@ -762,6 +837,7 @@ async def get_gex_data(ticker: str, dte_filter: str = "all", adjusted: bool = Fa
         "asymmetryPct": classification["asymmetry_pct"],
         "warnings": classification["warnings"],
         # ── LCQ-02: which chain produced these numbers ────────────────
+        "matrix": gex_matrix,
         "chainSource": src,
         "chainTruncated": bool(data.get("massive_truncated")),
         # Provenance for the GEX tab's "as of" line. chainFetchedAt is when the
