@@ -35,10 +35,11 @@ export const OPEN_REPORT_EVENT = 'uct:open-report'
 export const HELP_DOORS = Object.freeze({ problem: 'help:problem', idea: 'help:idea', question: 'help:question' })
 
 /** Opens the report panel over the current page. `prefill` is used only when that kind has no draft; `context` is
- *  laid over what the panel collects itself ({ crash: true } from the error screen); `returnTo` takes focus back. */
-export function openReport({ kind = 'problem', prefill = '', context = null, returnTo = null } = {}) {
+ *  laid over what the panel collects itself ({ crash: true } from the error screen); `returnTo` takes focus back.
+ *  `view: 'reports'` opens it on the member's own conversations instead of the form. */
+export function openReport({ kind = 'problem', prefill = '', context = null, returnTo = null, view = '' } = {}) {
   if (typeof window === 'undefined') return
-  nextFrame(() => window.dispatchEvent(new CustomEvent(OPEN_REPORT_EVENT, { detail: { kind, prefill, context, returnTo } })))
+  nextFrame(() => window.dispatchEvent(new CustomEvent(OPEN_REPORT_EVENT, { detail: { kind, prefill, context, returnTo, view } })))
 }
 
 // What a page shows that its URL does not. A getter, read ONCE when the panel opens: nothing is copied or kept here.

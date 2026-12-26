@@ -44,6 +44,8 @@ import s from './SupportInbox.module.css'
 // fetched after the inbox has painted, so neither is paid for by the list the owner came for.
 const DiscordReports = lazy(() => import('./DiscordReports'))
 const WhatsNewEditor = lazy(() => import('./WhatsNewEditor'))
+// 2026-12-26: the one-line notice members read in the Help menu, the report box and on the Support page.
+const MemberNotice = lazy(() => import('./MemberNotice'))
 
 // One name for one thing: the status the server calls `resolved` reads "Closed" everywhere here (the tab, the pill,
 // the drawer's status box, "Closed by us.").
@@ -511,6 +513,8 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
               <p className={s.faint}>
                 {t.resolved_by === 'member' ? 'Closed by the member.'
                   : OUTCOME_LABEL[t.outcome] ? `Closed as ${OUTCOME_LABEL[t.outcome]} by us.` : 'Closed by us.'}
+                {/* the member pressed "Yes, it's fixed" on this closing (2026-12-26) */}
+                {t.outcome === 'fixed' && t.fix_confirmed_at ? <strong className={s.good} data-fix-confirmed=""> The member confirmed it is fixed.</strong> : null}
                 {t.rating ? <> Rated <strong className={t.rating === 1 ? s.bad : t.rating === 3 ? s.good : undefined}>{RATING_LABEL[t.rating]}</strong>{t.rating_comment ? `: “${t.rating_comment}”` : ''}</> : ' Not rated yet.'}
               </p>
             )}
@@ -951,6 +955,10 @@ export default function SupportInbox({ stats, onStatsChanged }) {
           </ul>
         )}
       </section>
+
+      {/* One line every member reads when something is wrong (2026-12-26). Above the old feedback: it is the card
+          he reaches for when the same report starts arriving twice. */}
+      <Suspense fallback={null}><MemberNotice /></Suspense>
 
       <section className={s.card} aria-labelledby="fb-title">
         <div className={s.cardHead}>

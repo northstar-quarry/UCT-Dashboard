@@ -87,6 +87,8 @@ describe('ResearchComparePage', () => {
     expect(screen.queryByTestId('research-compare-page')).not.toBeInTheDocument()
     fireEvent.click(within(box).getByRole('button', { name: 'Retry' }))
     expect(retry).toHaveBeenCalledTimes(1)
+    // and a quiet way to tell the team (components/ReportThis.jsx)
+    expect(within(box).getByRole('link', { name: 'Report this' })).toBeInTheDocument()
   })
 
   it('control: a loaded comparison shows no failure notice', () => {

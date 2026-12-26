@@ -34,6 +34,7 @@ import useBoundDrawingAlerts from './chart/useBoundDrawingAlerts'
 // to freeze an error card or a loading skeleton as the snapshot. Inert on every
 // other surface — it is a data attribute nothing styles.
 import { RENDER_UNAVAILABLE } from '../lib/captureSafety'
+import ReportThis from './ReportThis'
 import { touchTodayPack } from '../lib/todayPackClient'
 import useSWR from 'swr'
 import { createWindowedChart, createWindowedMarkers, renderWindowRows } from './chart/windowedChart'
@@ -23437,6 +23438,8 @@ function StockChartBody({
         <div className={styles.error} {...RENDER_UNAVAILABLE}>
           <span>{error?.historyShort ? `Couldn't load the full price history for ${sym}.` : _study ? 'Failed to load the chart' : `Failed to load chart for ${sym}`}</span>
           <button className="btn btn-secondary btn-sm" onClick={() => retryBars()}>Retry</button>
+          {/* a chart that keeps failing is worth a report: the sentence above goes in the box (ReportThis.jsx) */}
+          <ReportThis said={error?.historyShort ? `Couldn't load the full price history for ${sym}.` : _study ? 'Failed to load the chart' : `Failed to load chart for ${sym}`} />
         </div>
       )}
       {showNoData && (

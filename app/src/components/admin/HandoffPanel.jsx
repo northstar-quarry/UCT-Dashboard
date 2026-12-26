@@ -45,6 +45,7 @@ import {
   wordsLine,
 } from './handoffCopy'
 import s from './HandoffPanel.module.css'
+import { failureDetail } from '../../lib/responseBody'
 
 const WITH_STEPS = new Set(['queued', 'picked', 'merged', 'live', 'told'])
 const KNOWN = new Set(['none', 'off', ...WITH_STEPS])
@@ -63,8 +64,8 @@ async function call(url, method, body, saysWhy = SAYS_WHY) {
   if (r.ok) return r.json().catch(() => ({}))
   const refused = new Error(String(r.status))
   if (saysWhy.includes(r.status)) {
-    const said = await r.json().catch(() => null)
-    if (typeof said?.detail === 'string' && said.detail.trim()) refused.sentence = said.detail.trim()
+    const said = await failureDetail(r)
+    if (said && said.trim()) refused.sentence = said.trim()
   }
   throw refused
 }

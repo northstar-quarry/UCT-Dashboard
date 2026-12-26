@@ -609,6 +609,17 @@ tbody tr { cursor: pointer; }
   flex-shrink: 0;
 }
 
+/* Retry and "Report this" stay together on the right; on a phone they stack so the sentence keeps its width. */
+.errorActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+@media (max-width: 640px) {
+  .errorActions { flex-direction: column; gap: 2px; }
+}
+
 .errorRetryBtn {
   flex-shrink: 0;
   font-family: var(--font-sans);

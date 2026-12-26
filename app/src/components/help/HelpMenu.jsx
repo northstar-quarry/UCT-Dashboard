@@ -10,29 +10,42 @@
 // "What's new" (Release 6 spec B6) does not leave the menu: its row swaps the rows for the list of published weeks
 // (WhatsNewView.jsx, a lazy chunk of its own), in the same popover or the same sheet. Which of the two is on screen is
 // held HERE, so it survives the window crossing 1024 in either direction. The view's back button and Escape return
-// to the rows with focus on the row; a second Escape closes the menu.
+// to the rows with focus on the row; a second Escape closes the menu. "Search help" (2026-12-26) is a second such
+// view (HelpSearchView.jsx): the same frame, the same way back.
+//
+// Said first when something is known to be wrong (the owner's notice, or a part of the service that is not working):
+// one row above the others, which goes to the Support page's status. Focus still opens on "Report a problem".
 //
 // ⛔ No backdrop: a press outside closes the menu and still reaches what was pressed (a capture listener that never
 // stops the event). ⛔ No key listener on the document: Escape and the arrows are handled on the menu itself, where
 // the focus is (pages/command/keyListenerCensus.test.js).
 import { Suspense, lazy, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { useIsTouch } from '../../hooks/useBreakpoint'
 import Sheet from '../mobile/Sheet'
 import { trapTabKey } from '../mobile/useFocusTrap'
 import UIcon from '../ui/UIcon'
 import { shortcutsHostOpen, subscribeHelpHosts } from '../feedbackDoor'
+import { SUPPORT_PATH } from '../helpAnchors'
 import { notebookFlag } from '../../pages/journal-2-0/lib/offline/notebookFlags'
 import { checklistEnabled } from '../../pages/journal-2-0/components/notebook/onboarding/gettingStartedPref'
-import { isMacLike, shortcutHint } from './reportCopy'
-import { HELP_MENU_EVENT, MENU_WIDTH, VIEW_WIDTH, WHATS_NEW_VIEW, helpMenuRows, placeMenu, reportsRowName, unreadWords } from './helpMenuRows'
+import { REPORTS_HREF, isMacLike, shortcutHint } from './reportCopy'
+import {
+  HELP_MENU_EVENT, HELP_SEARCH_VIEW, MENU_WIDTH, VIEW_WIDTH, WHATS_NEW_VIEW, helpMenuRows, placeMenu, reportsRowName,
+  unreadWords,
+} from './helpMenuRows'
+import { HELP_SEARCH_TITLE } from './helpSearchCopy'
+import { knownIssueLine } from './knownIssue'
 import useWhatsNew from './useWhatsNew'
 import { WHATS_NEW_TITLE, whatsNewRowName } from './whatsNewCopy'
 import styles from './HelpMenu.module.css'
 
 // The list of weeks is fetched as code on the first press of its row: the menu's own chunk stays as small as it was.
 const WhatsNewView = lazy(() => import('./WhatsNewView'))
+// The search, with the matcher and the answers' loader, comes the same way on the first press of "Search help".
+const HelpSearchView = lazy(() => import('./HelpSearchView'))
+const VIEW_TITLE = { [WHATS_NEW_VIEW]: WHATS_NEW_TITLE, [HELP_SEARCH_VIEW]: HELP_SEARCH_TITLE }
 
 const phoneTouchNow = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
   && window.matchMedia('(pointer: coarse) and (max-width: 640px)').matches
@@ -46,9 +59,11 @@ function railRow() {
   return r && (r.width > 0 || r.height > 0) ? el : null
 }
 
-export default function HelpMenu({ returnTo = null, anchored = false, unread = 0, onClose, onReport }) {
+export default function HelpMenu({ returnTo = null, anchored = false, unread = 0, status = null, onClose, onReport, onReports }) {
   const { isPaid, user } = useAuth()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const known = knownIssueLine(status)
   const inSheet = useIsTouch()                       // 1024 and narrower: the bottom sheet
   const hasShortcuts = useSyncExternalStore(subscribeHelpHosts, hasShortcutsHost, () => false)
   const listRef = useRef(null)
@@ -130,7 +145,8 @@ export default function HelpMenu({ returnTo = null, anchored = false, unread = 0
     const row = key ? box?.querySelector(`[data-help-item="${key}"]`) : null
     if (row) { row.focus({ preventScroll: true }); return }
     if (inSheet) return
-    box?.querySelector('[role="menuitem"]')?.focus({ preventScroll: true })
+    // the first row to act on, not the line that says what is known to be wrong
+    box?.querySelector('[role="menuitem"]:not([data-help-known])')?.focus({ preventScroll: true })
   }, [inSheet, inView])
   // A press outside closes it and still lands on what was pressed. The opener closes it with its own press (a toggle).
   useEffect(() => {
@@ -152,10 +168,10 @@ export default function HelpMenu({ returnTo = null, anchored = false, unread = 0
     if (listShown && weekUnread) markSeen()
   }, [listShown, weekUnread, markSeen])
   const back = useCallback(() => {
-    rowToFocus.current = WHATS_NEW_VIEW
+    rowToFocus.current = view          // a view's name is its row's key (helpMenuRows.js)
     setListShown(false)
     setView('rows')
-  }, [])
+  }, [view])
   // ⛔ The sheet answers Escape itself, on the document, and calls onClose without saying why (mobile/Sheet.jsx), and
   // this file may hold no key listener of its own on the document. So the event being handled is asked: Escape with
   // the list open goes back to the rows; the backdrop, a drag, the browser's Back and the close button really close.
@@ -189,6 +205,12 @@ export default function HelpMenu({ returnTo = null, anchored = false, unread = 0
       open?.()
       return
     }
+    if (row.reports && typeof onReports === 'function' && pathname !== REPORTS_HREF) {
+      // the member's conversations open in the report panel, over the page they are on. ⛔ Only onReports, never
+      // onClose, for the reason above. On the Support page itself the list is already the page: the row goes there.
+      onReports()
+      return
+    }
     onClose?.()
     navigate(row.href)
   }
@@ -219,6 +241,16 @@ export default function HelpMenu({ returnTo = null, anchored = false, unread = 0
     chosen.current = true
     onReport?.('problem')
   }
+  // The search's foot, "Ask a question": the panel opens as a question, holding what was typed.
+  function askFromSearch(words) {
+    if (chosen.current) return
+    chosen.current = true
+    onReport?.('question', typeof words === 'string' ? words : '')
+  }
+  function goFromView(href) {
+    onClose?.()
+    navigate(href)
+  }
   function onViewKeyDown(e) {
     if (inSheet) return                                  // the sheet owns Escape (closeSheet above) and Tab
     if (e.key === 'Escape') {
@@ -241,7 +273,7 @@ export default function HelpMenu({ returnTo = null, anchored = false, unread = 0
     <div
       ref={listRef}
       role={inSheet ? undefined : 'dialog'}
-      aria-label={inSheet ? undefined : WHATS_NEW_TITLE}
+      aria-label={inSheet ? undefined : VIEW_TITLE[view]}
       tabIndex={-1}
       data-help-menu=""
       data-help-view={view}
@@ -252,8 +284,13 @@ export default function HelpMenu({ returnTo = null, anchored = false, unread = 0
       onKeyDown={onViewKeyDown}
     >
       <Suspense fallback={<div className={styles.viewWait} aria-busy="true" />}>
-        <WhatsNewView weeks={whatsNew.weeks} state={whatsNew.state} onBack={back} onReport={reportFromView}
-          onRetry={whatsNew.retry} onShown={onListShown} onClose={inSheet ? onClose : undefined} />
+        {view === HELP_SEARCH_VIEW ? (
+          <HelpSearchView pathname={pathname} onBack={back} onAsk={askFromSearch} onGo={goFromView} onLeave={onClose}
+            onClose={inSheet ? onClose : undefined} />
+        ) : (
+          <WhatsNewView weeks={whatsNew.weeks} state={whatsNew.state} onBack={back} onReport={reportFromView}
+            onRetry={whatsNew.retry} onShown={onListShown} onClose={inSheet ? onClose : undefined} />
+        )}
       </Suspense>
     </div>
   ) : (
@@ -270,6 +307,12 @@ export default function HelpMenu({ returnTo = null, anchored = false, unread = 0
       style={inSheet ? undefined : pos || undefined}
       onKeyDown={onKeyDown}
     >
+      {known ? (
+        <button type="button" role="menuitem" data-help-item="known" data-help-known="" className={`${styles.item} ${styles.known}`}
+          aria-label={`Known problem: ${known}`} onClick={() => choose({ key: 'known', href: SUPPORT_PATH })}>
+          <span className={styles.knownText}>{known}</span>
+        </button>
+      ) : null}
       {groups.map((g) => {
         // "Your reports" and "What's new" sit under a hairline with no label of their own: a group named by its first
         // row is read out twice ("Your reports, group, Your reports"), so that one is a plain wrapper.
@@ -314,7 +357,7 @@ export default function HelpMenu({ returnTo = null, anchored = false, unread = 0
     return (
       <Sheet open onClose={closeSheet} variant="bottom-sheet" labelledByTitle returnFocusTo={returnTo}
         title={inView ? undefined : <h2 className={styles.sheetTitle}>Help</h2>}
-        ariaLabel={inView ? WHATS_NEW_TITLE : undefined}
+        ariaLabel={inView ? VIEW_TITLE[view] : undefined}
         className={`uct-sig ${styles.sheet}`} bodyClassName={inView ? styles.sheetBodyView : styles.sheetBody}>
         {list}
       </Sheet>

@@ -8,7 +8,7 @@ import UIcon from '../../../components/ui/UIcon'
 import lazy from '../../../utils/lazyWithRetry'
 import { UctHeaderSlotContext, useUctHeaderSlotAlways } from '../../charts/uctHeaderSlot'
 import { useWorkspace } from '../../charts/WorkspaceContext'
-import { scanErrorText } from '../shell/scanErrorText'
+import { scanErrorText, scanErrorReportable } from '../shell/scanErrorText'
 import FlaggedActions from '../shell/FlaggedActions'
 import { useIsTouch } from '../../../hooks/useBreakpoint'
 import useFocusScreen from '../focus/useFocusScreen'
@@ -360,7 +360,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
     )
   } else if (x.error) {
     // The list is unmounted on a scan error, as on the page: mounted, it would ask for more in a loop.
-    body = <ErrorState message={scanErrorText(x.error)} onRetry={() => x.setRetryNonce(n => n + 1)} />
+    body = <ErrorState message={scanErrorText(x.error)} report={scanErrorReportable(x.error)} onRetry={() => x.setRetryNonce(n => n + 1)} />
   } else if (!x.result) {
     body = <ListSkeleton />
   } else if (checked.unread) {

@@ -58,6 +58,8 @@ describe('the breadth-monitor error banner offers a manual retry, not just the 5
     expect(screen.queryByText(/Retrying in 5m/)).toBeNull()
     expect(screen.getByRole('alert').textContent).not.toMatch(/502/)
     expect(screen.getByRole('button', { name: 'Retry now' })).toBeInTheDocument()
+    // and a quiet way to tell the team, beside the retry (components/ReportThis.jsx)
+    expect(screen.getByRole('link', { name: 'Report this' })).toBeInTheDocument()
   })
 
   it('clicking it revalidates every breadth-monitor SWR key immediately', () => {

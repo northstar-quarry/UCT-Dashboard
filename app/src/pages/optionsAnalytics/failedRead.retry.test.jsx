@@ -43,6 +43,8 @@ async function retryClears(seen, sentence) {
   const state = block.closest('[data-kind="error"]')
   expect(state, 'the failure is the shared error block').toBeTruthy()
   expect(seen.n).toBe(1)
+  // a failed read can be reported from the block itself (components/ReportThis.jsx)
+  expect(within(state).getByRole('link', { name: 'Report this' })).toBeInTheDocument()
   fireEvent.click(within(state).getByRole('button', { name: 'Retry' }))
   await waitFor(() => expect(seen.n).toBe(2))
   await waitFor(() => expect(screen.queryByText(sentence)).toBeNull())

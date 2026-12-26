@@ -9,6 +9,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import useHideOnScroll from '../../hooks/useHideOnScroll'
 import useScrollLocked from '../../hooks/useScrollLocked'
+import useSupportStatus from '../../hooks/useSupportStatus'
 import useSupportUnread from '../../hooks/useSupportUnread'
 import { registerShortcuts } from '../../pages/command/shortcutRegistry'
 import { onNotebookDoor } from '../../pages/journal-2-0/lib/notebookDoors'
@@ -61,12 +62,15 @@ function DoorMissed({ href, label, returnTo, onClose }) {
 }
 
 export default function HelpHost() {
-  const { user } = useAuth()
+  const { user, isPaid } = useAuth()
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [menu, setMenu] = useState(null)     // { returnTo, anchored, under, n } while the Help menu is open
-  const [panel, setPanel] = useState(null)   // { kind, prefill, context, returnTo, overModal, n } while the panel is open
+  const [panel, setPanel] = useState(null)   // { kind, view, prefill, context, returnTo, overModal, n } while the panel is open
   const unread = useSupportUnread(Boolean(user) && menu != null)
+  // What is known to be wrong right now (the owner's notice, a part that is not working): asked for only while the
+  // menu or the panel is open, and handed to them as it came. This file holds no words of its own.
+  const status = useSupportStatus(menu != null || panel != null)
   // what the listeners below read: written after every commit, before the browser can deliver the next key or press
   const live = useRef({})
   useLayoutEffect(() => { live.current = { menu, panel } })
@@ -96,8 +100,8 @@ export default function HelpHost() {
       panelDoor.reset()
       setMenu(null)
       setPanel({
-        kind: d.kind, prefill: d.prefill || '', context: d.context || null, returnTo: d.returnTo || null,
-        overModal, n: (n += 1),
+        kind: d.kind, view: d.view === 'reports' ? 'reports' : '', prefill: d.prefill || '', context: d.context || null,
+        returnTo: d.returnTo || null, overModal, n: (n += 1),
       })
     }
     const onReport = (e) => showPanel(e.detail || {})
@@ -146,8 +150,10 @@ export default function HelpHost() {
         <DoorBoundary key={menu.n} door={menuDoor}
           fallback={() => <DoorMissed href="/support" label="Open the Support page" returnTo={menu.returnTo} onClose={closeMenu} />}>
           <Suspense fallback={null}>
-            <DoorBody door={menuDoor} returnTo={menu.returnTo} anchored={menu.anchored} unread={unread} onClose={closeMenu}
-              onReport={(kind) => openReport({ kind, returnTo: menu.returnTo })} />
+            <DoorBody door={menuDoor} returnTo={menu.returnTo} anchored={menu.anchored} unread={unread} status={status}
+              onClose={closeMenu}
+              onReport={(kind, prefill) => openReport({ kind, prefill: prefill || '', returnTo: menu.returnTo })}
+              onReports={() => openReport({ view: 'reports', returnTo: menu.returnTo })} />
           </Suspense>
         </DoorBoundary>
       )}
@@ -155,8 +161,9 @@ export default function HelpHost() {
         <DoorBoundary key={panel.n} door={panelDoor}
           fallback={() => <DoorMissed href="/support?view=new" label="Report this on the Support page" returnTo={panel.returnTo} onClose={closePanel} />}>
           <Suspense fallback={null}>
-            <DoorBody door={panelDoor} kind={panel.kind} prefill={panel.prefill} context={panel.context}
-              returnTo={panel.returnTo} overModal={panel.overModal} onNavigate={navigate} onClose={closePanel} />
+            <DoorBody door={panelDoor} kind={panel.kind} view={panel.view} prefill={panel.prefill} context={panel.context}
+              returnTo={panel.returnTo} overModal={panel.overModal} status={status}
+              answers={Boolean(user) && isPaid !== false} onNavigate={navigate} onClose={closePanel} />
           </Suspense>
         </DoorBoundary>
       )}

@@ -79,6 +79,7 @@ import { formatNumber, formatNumberMax } from '../lib/presentation/presentationP
 import { AgentDockButton } from '../agent/AgentProvider'
 import { useBreadthAgentHost } from '../agent/hosts/usePageAgentHosts'
 import { saveFileOrSay } from '../lib/saveFile'
+import ReportThis from '../components/ReportThis'
 
 // The SAME chart the /charts workspace renders — identity row, session
 // toggle, market clock, timeframe bar, market-cap/earnings/UCT-rating meta,
@@ -1373,14 +1374,18 @@ export default function Breadth() {
           already knows the network recovered staring at a stale error for
           up to five more minutes. `onManualRefresh` is the same
           revalidation the header's refresh icon fires. */}
-      <button
-        type="button"
-        className={styles.errorRetryBtn}
-        onClick={onManualRefresh}
-        disabled={refreshing}
-      >
-        {refreshing ? 'Retrying…' : 'Retry now'}
-      </button>
+      <span className={styles.errorActions}>
+        <button
+          type="button"
+          className={styles.errorRetryBtn}
+          onClick={onManualRefresh}
+          disabled={refreshing}
+        >
+          {refreshing ? 'Retrying…' : 'Retry now'}
+        </button>
+        {/* a read that keeps failing is worth a report (components/ReportThis.jsx); "requires a paid plan" is not a failure */}
+        {error?.status !== 402 && <ReportThis said={breadthErrorText(error)} />}
+      </span>
     </div>
   ) : null
 

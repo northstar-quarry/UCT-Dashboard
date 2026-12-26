@@ -170,6 +170,8 @@ test('a throwing HEADER is isolated too: siblings stay mounted and the fallback 
   const alerts = screen.getAllByRole('alert')
   expect(alerts).toHaveLength(1)
   expect(alerts[0]).toHaveTextContent(/This Themes hit an error/)
+  // and a quiet way to tell the team, with that sentence as the report's first words (components/ReportThis.jsx)
+  expect(within(alerts[0]).getByRole('link', { name: 'Report this' })).toBeInTheDocument()
   // The fallback still renders a header: a close control for the failed panel
   // beside the two real headers' close buttons, and a drag handle to move it.
   expect(screen.getAllByRole('button', { name: 'Close widget' })).toHaveLength(3)
