@@ -1399,19 +1399,37 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // this board is kept alive) leaves their base as this screen was built from it (usePreferences `_seedHolders`)
   // Every RE-seed from a re-read says so too, with exactly the values it drew (review-6531 F1): only those keys take the
   // re-read's answer as their base; a key the re-seed did not draw (the refused apply's linked symbols) keeps its own.
+  // (review-6531 R2-1) `isAlive`: the board's root element is still in the document. An <Activity> hide keeps it there
+  // (hidden, state kept); a real unmount — shown or hidden, a route-keep drop, a sign-out, a member change — removes it,
+  // so a hold this board left behind can never freeze a base (usePreferences drops a holder that is not alive).
   const seedHolderRef = useRef(null)
-  if (seedHolderRef.current === null) seedHolderRef.current = { seeded: {} }
-  const seedBoard = useCallback((values) => { const h = seedHolderRef.current; Object.assign(h.seeded, values); noteBoardSeeded(h, values) }, [])
-  // Held while this board holds its copy. A StrictMode/HMR re-mount, or the <Activity> route keep's reveal, connects
-  // this effect again: it holds the same seeds again (the seed effects below are one-shot). (review-6531 F2) An
-  // <Activity> HIDE runs the cleanup too, but the hidden board keeps its state, so it keeps the hold: `routeHiddenRef`
-  // already says hidden in that commit (the host writes it during its render). Only a real unmount releases. (A board
-  // unmounted WHILE hidden keeps a stale hold: its keys keep their base until the next board seeds — a 409 and a merge
-  // at worst, never a loss.)
+  if (seedHolderRef.current === null) {
+    const h = { node: null, connected: false }
+    h.isAlive = () => h.node == null || h.node.isConnected !== false
+    seedHolderRef.current = h
+  }
+  const noteBoardNode = useCallback((n) => { if (n) seedHolderRef.current.node = n }, [])
+  const seedBoard = useCallback((values) => { noteBoardSeeded(seedHolderRef.current, values) }, [])
+  // Held for as long as this board lives, and only then released. HIDE OR UNMOUNT is told by the LIFECYCLE, not by a
+  // flag (review-6531 F2, R2-1): this cleanup runs for an <Activity> hide, StrictMode's simulated unmount and a real
+  // unmount alike, but only a real unmount has removed the board's root element from the document by the time passive
+  // cleanups run, and only it never connects the effect again. The check waits one task, so the unmount flush of an
+  // unsaved board (a later cleanup) is already queued and names the old revision; the hold's deferred answer then waits
+  // for that write (`settleUnheld`). A board that renders no root element (the phone layout) falls back to the route
+  // keep's word. A board dropped or unmounted WHILE hidden runs no cleanup at all (its hide ran it): the route keep's
+  // `dispose` below releases it, and `isAlive` covers any other path. (So a living board is never released, and needs
+  // no re-hold when its effects reconnect.)
   useEffect(() => {
     const h = seedHolderRef.current
-    if (Object.keys(h.seeded).length) noteBoardSeeded(h, h.seeded)
-    return () => { if (!routeHiddenRef.current) releaseBoardSeeds(h) }
+    h.connected = true
+    return () => {
+      h.connected = false
+      const hiddenNow = routeHiddenRef.current
+      setTimeout(() => {
+        if (h.connected) return                                  // reconnected: a StrictMode cycle, an <Activity> reveal
+        if (h.node == null ? !hiddenNow : !h.isAlive()) releaseBoardSeeds(h)
+      }, 0)
+    }
   }, [])
   useEffect(() => {
     if (loadedFromPrefsRef.current) return
@@ -4116,6 +4134,9 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       for (const k of keptBoardsRef.current) k.vis.dispose()
       const v = currentBoardRef.current?.vis
       if (v && v.ownState !== 'disposed') v.dispose()
+      // (review-6531 R2-1) the host lets this workspace go (an age-out drop, the host's own unmount while hidden): its
+      // hide already ran the hold effect's cleanup, which kept the hold, so the hold ends here
+      releaseBoardSeeds(seedHolderRef.current)
     }
     // the host's hide / show of the route keep (above), before the commit that applies it
     dispose.setRouteHidden = setRouteHidden
@@ -5513,7 +5534,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       {/* the page title names the linked symbol: "Charts · QQQ" (renders nothing) */}
       <ChartsTitleSync store={groupSymsStore} active={!boardHidden} tf={placeTf} />
       <ChartsReportContext active={!boardHidden} board={layoutTitle} />
-      <div className={styles.workspace} data-charts-theme={chartsTheme} {...densityDom} style={boardHidden ? BOARD_HIDDEN_STYLE : undefined}>
+      <div ref={noteBoardNode} className={styles.workspace} data-charts-theme={chartsTheme} {...densityDom} style={boardHidden ? BOARD_HIDDEN_STYLE : undefined}>
         {!boardHidden && (<>
         {/* Workspace-level capture-hotkey hint (fixed: it answers a keypress
             that has no widget anchor). Below the popup band (8500+). */}

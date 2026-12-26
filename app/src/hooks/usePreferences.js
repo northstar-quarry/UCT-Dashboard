@@ -404,7 +404,33 @@ const _seedHolders = new Map()     // holder (one mounted board) -> Set of keys 
 // seeds from exactly that value (`noteBoardSeeded`: a re-seed from the answer, or a remount); anything else that moves
 // the base forgets it.
 const _deferredBase = new Map()
+// ⛔⛔ (review-6531 R2-1) A HOLD WITHOUT A BOARD MUST NEVER FREEZE A BASE. With no board on screen nothing re-seeds, so a
+// held layout's base and revision would stay frozen, and once the board was replaced elsewhere every cache-driven
+// layout write (a popup's settings) went to Version History, silently, until a reload. So a hold ends whenever its board
+// does: `releaseBoardSeeds` (the board's unmount, and the route keep's `dispose` for a board dropped while hidden),
+// `resetPreferencesState` (sign-out, member change), and — belt and braces — a holder whose `isAlive()` says its board
+// is gone is dropped the next time a hold is consulted. A key no board holds any more is the cache's again: the answer a
+// refresh deferred for it becomes its base then (`settleUnheld`), unless a write of the key is still on its way (that
+// write names the old revision; its 409 merges, and its success moves the base).
+const holderAlive = (h) => { try { return typeof h.isAlive !== 'function' || h.isAlive() !== false } catch { return true } }
+function pruneDeadHolders() {
+  for (const [h, keys] of [..._seedHolders]) if (!holderAlive(h)) { _seedHolders.delete(h); settleUnheld(keys) }
+}
 const seedHeld = (key) => { for (const keys of _seedHolders.values()) if (keys.has(key)) return true; return false }
+const _openWrites = new Map()      // key -> writes of it queued or in flight (queueWrite)
+/** Keys that no board holds any more: the answer a refresh deferred for each becomes its base (see above). */
+function settleUnheld(keys) {
+  for (const k of keys || []) {
+    if (seedHeld(k)) continue
+    const d = _deferredBase.get(k)
+    if (!d) continue
+    _deferredBase.delete(k)
+    if ((_openWrites.get(k) || 0) > 0 || _failedWrites.has(k)) continue
+    _baseVals.set(k, d.ser)
+    _serverVals.delete(k)
+    if (Number.isInteger(d.rev)) _keyRev.set(k, d.rev); else _keyRev.delete(k)
+  }
+}
 const REBASE_TRIES = 3
 // ─── (review-6504 #10) A BOARD REPLACED IN ANOTHER WINDOW IS ADOPTED, NOT MERGED INTO ──────────────────────────────────
 // The merge above is right for an EDIT of the board this window started from. When the other window REPLACED the board
@@ -730,6 +756,7 @@ export function whenWritesSettle(keys) {
 export function resetPreferencesState() {
   _revBaseline = null; _keyRev.clear(); _conflicted.clear(); _writeChains.clear(); _lastReadOk = null
   _baseVals.clear(); _serverVals.clear(); _deferredBase.clear(); _baseTaken = false; _adopting.clear(); _adoptHeld.clear()
+  _seedHolders.clear(); _openWrites.clear()   // (review-6531 R2-1) the next member inherits no board's hold
   if (_adoptTimer) clearTimeout(_adoptTimer)
   _adoptTimer = null; _adoptAttempts = 0; _adoptOp = null
   if (_keepTimer) clearTimeout(_keepTimer)
@@ -984,13 +1011,19 @@ export function noteBoardSeeded(holder, values) {
   }
 }
 /** The board that seeded as `holder` is gone: nothing on screen holds its copy any more. */
-export function releaseBoardSeeds(holder) { _seedHolders.delete(holder) }
+export function releaseBoardSeeds(holder) {
+  const keys = _seedHolders.get(holder)
+  if (!keys) return
+  _seedHolders.delete(holder)
+  settleUnheld(keys)
+}
 setBoardSeedHandlers({ seeded: noteBoardSeeded, released: releaseBoardSeeds })
 
 /** The POST body for `serialized` of `key`, as THIS window would send it now: its base revision, and — once this
  *  window's copy and the server's differ (an earlier merged save) — re-applied onto the server's copy. One authority
  *  for `postPref` and the pagehide send. */
 function prefPostBody(key, serialized, rec = null) {
+  pruneDeadHolders()
   const base = _keyRev.has(key) ? _keyRev.get(key) : _revBaseline
   const known = _serverVals.get(key)
   // a failed value resent after a re-read cleared `_serverVals` (its base unchanged: failureSuperseded) is the merged
@@ -1095,8 +1128,10 @@ export function preferenceWritesOpen() {
 function queueWrite(key, task) {
   const previous = _writeChains.get(key) || Promise.resolve()
   _writesOpen++
+  _openWrites.set(key, (_openWrites.get(key) || 0) + 1)
   const next = previous.then(task)
-  next.then(() => { _writesOpen-- }, () => { _writesOpen-- })
+  const closed = () => { _writesOpen--; const n = (_openWrites.get(key) || 1) - 1; if (n > 0) _openWrites.set(key, n); else _openWrites.delete(key) }
+  next.then(closed, closed)
   // Store a NEUTRALISED handle, never `next` itself. If a failed write stayed in
   // the chain as a rejected promise, every later write for that key would be
   // skipped behind it — one flaky POST and settings silently stop saving until
@@ -1192,6 +1227,7 @@ export async function refreshPreferences({ signal } = {}) {
   // (review-6522 R3-3) the board's held keys keep their base; the ones it re-seeds from this answer (a restore, a
   // refused apply, an adopt's 'loaded') take it then, through `noteBoardSeeded`
   const keep = new Map()
+  pruneDeadHolders()
   if (_baseTaken && res && res.ok) {
     for (const k of _baseVals.keys()) {
       if (!seedHeld(k)) continue

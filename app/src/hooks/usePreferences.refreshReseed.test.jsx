@@ -18,6 +18,7 @@ import { renderHook, waitFor, act } from '@testing-library/react'
 import { mutate as mutateGlobal } from 'swr'
 import usePreferences, {
   PREFS_URL, __resetRevisionStateForTests, __setAdoptTimingForTests, __setResendTimingForTests, refreshPreferences,
+  resetPreferencesState,
 } from './usePreferences'
 import { onPreferenceSaveFailed, onWorkspaceAdopt, noteBoardSeeded, releaseBoardSeeds } from '../lib/workspaceConflict'
 
@@ -210,9 +211,10 @@ describe('a refresh that does not redraw the board (digest, journal layout edito
     seedBoard()
     otherWindowAdds('w-other')
     await act(async () => { await refreshPreferences() })        // deferred: the mounted board still shows the old copy
-    releaseBoardSeeds(holder)
+    const kept = holder                                          // (it stays held: a seed, not a release, moves the base here)
     holder = {}
-    seedBoard()                                                  // the new board is built from the cache = that answer
+    seedBoard()                                                  // a new board is built from the cache = that answer
+    releaseBoardSeeds(kept)
     await act(async () => { await result.current.setPref(LAYOUT, board(['w-chart', 'w-watchlist'])) })   // it removed w-other
     expect(posts).toHaveLength(1)
     expect(posts[0].body.base_version).toBe(8)
@@ -260,18 +262,19 @@ describe('a refresh that does not redraw the board (digest, journal layout edito
     expect(posts[0].body.base_version).toBe(7)                   // never paired with a version this window did not read
   })
 
-  it('CONTROL: a remount built from anything else (the cache moved on since) keeps the old base; the 409 merge decides', async () => {
+  it('CONTROL: another board built from anything else (the cache moved on since) takes nothing; the 409 merge decides', async () => {
     const { result } = await mount()
-    seedBoard()
+    seedBoard()                                                  // a board that still holds its copy (kept, hidden)
     otherWindowAdds('w-other')
     await act(async () => { await refreshPreferences() })        // deferred answer: ...,w-other
-    releaseBoardSeeds(holder)
     otherWindowAdds('w-y')                                       // landed in the cache by another route (member sync)
-    holder = {}
-    seedBoard()                                                  // the new board is built from ...,w-other,w-y: not that answer
-    await act(async () => { await result.current.setPref(LAYOUT, board(['w-chart', 'w-watchlist', 'w-other', 'w-y'], 'E')) })
-    expect(posts[0].body.base_version).toBe(7)                   // not the deferred answer's 8
-    expect(ids(server[LAYOUT])).toBe('w-chart:E,w-watchlist:E,w-other:E,w-y:E')
+    const h2 = {}
+    try {
+      seedBoard(h2)                                              // a second board built from ...,w-other,w-y: not that answer
+      await act(async () => { await result.current.setPref(LAYOUT, board(['w-chart', 'w-watchlist', 'w-other', 'w-y'], 'E')) })
+      expect(posts[0].body.base_version).toBe(7)                 // not the deferred answer's 8
+      expect(ids(server[LAYOUT])).toBe('w-chart:E,w-watchlist:E,w-other:E,w-y:E')
+    } finally { releaseBoardSeeds(h2) }
   })
 })
 
@@ -351,5 +354,73 @@ describe('a refresh the board re-seeds from: only the keys it re-seeds move', ()
     expect(posts).toHaveLength(1)
     expect(posts[0].body.base_version).toBe(8)
     expect(JSON.parse(server[GROUPS])).toEqual({ A: 'AAPL', B: 'AMD' })
+  })
+})
+
+describe('(review-6531 R2-1) a hold ends with its board: never a frozen base', () => {
+  /** The other device opened another layout; a digest refresh ran while this board held its copy. */
+  async function replacedElsewhereWhileHeld() {
+    serverSets({ [LAYOUT]: board(['t1', 't2']), [POINTER]: ptr(2) }, readVersion + 1)
+    await act(async () => { await refreshPreferences() })
+  }
+  /** Three cache-driven layout writes (mainChartWriter route 2: a popup's settings patched onto the cached t1,t2). */
+  async function threeCacheWrites(result) {
+    for (let i = 0; i < 3; i += 1) {
+      await act(async () => { await result.current.setPref(LAYOUT, board(['t1', 't2'], `S${i}`)) })
+      await sleep(80)
+    }
+  }
+
+  it('R2-P2 belt and braces: the board is gone by a path that released nothing: the hold is dropped, the writes SAVE', async () => {
+    const { result } = await mount()
+    let alive = true
+    holder = { isAlive: () => alive }
+    seedBoard()
+    await replacedElsewhereWhileHeld()
+    alive = false                                                // its root element left the document
+    await threeCacheWrites(result)
+    expect(ids(server[LAYOUT])).toBe('t1:S2,t2:S2')
+    // the hold is found dead at the FIRST write's send, which already counts as owed, so that one write still names the
+    // old revision (it could be the gone board's own unmount flush: never sent whole at the new one) and is kept in
+    // Version History; its adopt re-read finds no hold, and every later write saves. At most one, never "every write".
+    expect(supersedes.length).toBeLessThanOrEqual(1)
+    expect(posts.slice(-2).every((p) => p.body.base_version >= 8)).toBe(true)
+  })
+
+  it('the route keep drops the hidden board (dispose -> releaseBoardSeeds): the deferred answer is the base, all three writes save', async () => {
+    const { result } = await mount()
+    seedBoard()
+    await replacedElsewhereWhileHeld()
+    releaseBoardSeeds(holder)
+    await threeCacheWrites(result)
+    expect(ids(server[LAYOUT])).toBe('t1:S2,t2:S2')
+    expect(supersedes).toHaveLength(0)
+    expect(posts[0].body.base_version).toBe(8)                   // the answer the hold had deferred, at its revision
+  })
+
+  it('a release while a write of the key is still owed keeps the old base: that write 409s and merges (never sent whole at the new one)', async () => {
+    const { result } = await mount()
+    seedBoard()
+    otherWindowAdds('w-other')                                   // v8
+    await act(async () => { await refreshPreferences() })        // deferred: ...,w-other
+    answers.push(http500)                                        // this board's save fails: owed, resent later
+    await act(async () => { await result.current.setPref(LAYOUT, board(['w-chart', 'w-watchlist'], 'U')) })
+    releaseBoardSeeds(holder)                                    // the board goes (its unsaved board is still owed)
+    await sleep(150)                                             // the resend
+    expect(ids(server[LAYOUT])).toBe('w-chart:U,w-watchlist:U,w-other:D')
+  })
+
+  it('sign-out / member change (resetPreferencesState): the next member inherits no hold', async () => {
+    await mount()
+    seedBoard()                                                  // member A's board, never released
+    resetPreferencesState()
+    await mutateGlobal(PREFS_URL, undefined, { revalidate: false })
+    const { result } = await mount()                             // member B's first read
+    await act(async () => { await refreshPreferences() })        // B's base is taken for certain
+    otherWindowAdds('w-other')
+    await act(async () => { await refreshPreferences() })
+    await act(async () => { await result.current.setPref(LAYOUT, board(['w-chart', 'w-watchlist', 'w-other'], 'E')) })
+    expect(posts).toHaveLength(1)
+    expect(posts[0].body.base_version).toBe(8)                   // not held: the refresh moved it, as for any cache key
   })
 })

@@ -2,7 +2,7 @@
 // Same mock shape as VersionHistory.workspace.test.jsx (heavy children stubbed, prefs hook controlled); the event
 // module (lib/workspaceConflict) is real.
 import { render, screen, act } from '@testing-library/react'
-import { Activity, StrictMode, useRef } from 'react'
+import { Activity, StrictMode, useEffect, useRef } from 'react'
 import { vi, describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
@@ -69,26 +69,6 @@ afterEach(() => { vi.useRealTimers() })
 // review-6522 R3-3 ("Q5"): the board tells the preferences hook which keys it seeded ONCE and holds its own copy of, so
 // a refresh that does not re-seed it leaves their base alone; and that it no longer holds them once it is gone.
 describe('the board holds the keys it seeded once', () => {
-  test('mount: the layout, its origin and the linked symbols, with the values the board was built from; unmount: released', () => {
-    const seeded = []
-    const released = []
-    setBoardSeedHandlers({ seeded: (h, v) => seeded.push([h, v]), released: (h) => released.push(h) })
-    try {
-      const PTR = JSON.stringify({ id: 7, name: 'Mine', scope: 'user' })
-      const GROUPS = JSON.stringify({ A: 'AAPL', B: null, C: null, D: null })
-      mockPrefs = { charts_workspace_layout: CHART_BOARD, charts_active_template: PTR, charts_workspace_groups: GROUPS }
-      const { unmount } = renderWS()
-      expect(screen.getByTestId('body-chart')).toBeInTheDocument()
-      const all = Object.assign({}, ...seeded.map(([, v]) => v))
-      expect(all).toEqual({ charts_workspace_layout: CHART_BOARD, charts_active_template: PTR, charts_workspace_groups: GROUPS })
-      const holder = seeded[0][0]
-      expect(seeded.every(([h]) => h === holder)).toBe(true)     // one board, one holder
-      expect(released).toEqual([])
-      unmount()
-      expect(released).toEqual([holder])
-    } finally { setBoardSeedHandlers(null) }
-  })
-
   // a log of what the hook is told, in order: ['seed', holder, values] | ['release', holder]
   function seedLog() {
     const log = []
@@ -100,46 +80,164 @@ describe('the board holds the keys it seeded once', () => {
     for (const [what, who] of log) if (who === h) held = what === 'seed'
     return held
   }
+  const releasedOnce = (log, h) => log.filter(([w, who]) => w === 'release' && who === h).length
+  // the release waits one task after the cleanup (the unmount flush is queued first)
+  const tick = () => act(async () => { await new Promise((r) => { setTimeout(r, 5) }) })
+  // The host as ChartsDeskHost is: it tells the workspace 'hidden' in ITS render, before the commit whose <Activity> hide
+  // tears the workspace's effects down; its unmount while the workspace is hidden calls `dispose`; `drop()` (the age-out)
+  // calls `dispose`, forgets it, and unmounts the workspace. `withDispose: false` models a path that never calls it.
+  function makeHost({ withDispose = true } = {}) {
+    const api = {}
+    function Host({ hidden, kept = true }) {
+      const disposeRef = useRef(null)
+      const last = useRef(false)
+      const hiddenRef = useRef(hidden)
+      hiddenRef.current = hidden
+      useEffect(() => () => { if (withDispose && hiddenRef.current) disposeRef.current?.() }, [])
+      if (hidden !== last.current) { last.current = hidden; disposeRef.current?.setRouteHidden?.(hidden) }
+      api.drop = () => { if (withDispose) disposeRef.current?.(); disposeRef.current = null }
+      if (!kept) return null
+      return <Activity mode={hidden ? 'hidden' : 'visible'}><ChartsWorkspace routeHidden={hidden} disposeRef={disposeRef} /></Activity>
+    }
+    api.ui = (hidden, kept = true) => <MemoryRouter><Host hidden={hidden} kept={kept} /></MemoryRouter>
+    return api
+  }
 
-  test('(review-6531 F3) under StrictMode (mount, unmount, mount): the board holds its seeds again after the re-mount', () => {
+  test('mount: the layout, its origin and the linked symbols, with the values the board was built from; unmount: released', async () => {
+    const log = seedLog()
+    try {
+      const PTR = JSON.stringify({ id: 7, name: 'Mine', scope: 'user' })
+      const GROUPS = JSON.stringify({ A: 'AAPL', B: null, C: null, D: null })
+      mockPrefs = { charts_workspace_layout: CHART_BOARD, charts_active_template: PTR, charts_workspace_groups: GROUPS }
+      const { unmount } = renderWS()
+      expect(screen.getByTestId('body-chart')).toBeInTheDocument()
+      const seeds = log.filter(([w]) => w === 'seed')
+      expect(Object.assign({}, ...seeds.map(([, , v]) => v))).toEqual({ charts_workspace_layout: CHART_BOARD, charts_active_template: PTR, charts_workspace_groups: GROUPS })
+      const holder = seeds[0][1]
+      expect(seeds.every(([, h]) => h === holder)).toBe(true)    // one board, one holder
+      expect(holder.isAlive()).toBe(true)
+      unmount()
+      await tick()
+      expect(releasedOnce(log, holder)).toBe(1)
+      expect(holder.isAlive()).toBe(false)                       // its root element left the document
+    } finally { setBoardSeedHandlers(null) }
+  })
+
+  test('(review-6531 F3) under StrictMode (mount, unmount, mount) the living board is never released; its real unmount is', async () => {
     const log = seedLog()
     try {
       mockPrefs = { charts_workspace_layout: CHART_BOARD }
       const { unmount } = render(<StrictMode><MemoryRouter><ChartsWorkspace /></MemoryRouter></StrictMode>)
-      expect(screen.getByTestId('body-chart')).toBeInTheDocument()
+      await tick()
       const holder = log.find(([w]) => w === 'seed')[1]
-      expect(log.some(([w, h]) => w === 'release' && h === holder)).toBe(true)     // StrictMode's simulated unmount ran
-      expect(heldAfter(log, holder)).toBe(true)                                       // ...and the re-mount held again
-      const last = [...log].reverse().find(([w, h]) => w === 'seed' && h === holder)
-      expect(last[2].charts_workspace_layout).toBe(CHART_BOARD)
+      expect(releasedOnce(log, holder)).toBe(0)
+      expect(heldAfter(log, holder)).toBe(true)
       unmount()
+      await tick()
+      expect(releasedOnce(log, holder)).toBe(1)
+    } finally { setBoardSeedHandlers(null) }
+  })
+
+  test('(review-6531 F3) the phone layout (no board root element) under StrictMode: still held after the simulated unmount', async () => {
+    const log = seedLog()
+    try {
+      mqMatches = true
+      mockPrefs = { charts_workspace_layout: CHART_BOARD }
+      const { unmount } = render(<StrictMode><MemoryRouter><ChartsWorkspace /></MemoryRouter></StrictMode>)
+      await tick()
+      const holder = log.find(([w]) => w === 'seed')[1]
+      expect(heldAfter(log, holder)).toBe(true)
+      unmount()
+      await tick()
+      expect(releasedOnce(log, holder)).toBe(1)
+    } finally { setBoardSeedHandlers(null) }
+  })
+
+  test('(review-6531 F2) the <Activity> route keep: hiding the board keeps the hold; reveal keeps it; the real unmount releases', async () => {
+    const log = seedLog()
+    try {
+      mockPrefs = { charts_workspace_layout: CHART_BOARD }
+      const host = makeHost()
+      const { rerender, unmount } = render(host.ui(false))
+      const holder = log.find(([w]) => w === 'seed')[1]
+      act(() => { rerender(host.ui(true)) })                     // hidden: every effect torn down
+      await tick()
+      expect(releasedOnce(log, holder)).toBe(0)
+      expect(holder.isAlive()).toBe(true)                        // hidden, not gone
+      act(() => { rerender(host.ui(false)) })                    // revealed
+      await tick()
+      expect(heldAfter(log, holder)).toBe(true)
+      unmount()
+      await tick()
+      expect(releasedOnce(log, holder)).toBe(1)
+    } finally { setBoardSeedHandlers(null) }
+  })
+
+  test('(review-6531 F2) the phone layout (no board root element) under the <Activity> route keep: a hide keeps the hold', async () => {
+    const log = seedLog()
+    try {
+      mqMatches = true
+      mockPrefs = { charts_workspace_layout: CHART_BOARD }
+      const host = makeHost()
+      const { rerender, unmount } = render(host.ui(false))
+      const holder = log.find(([w]) => w === 'seed')[1]
+      act(() => { rerender(host.ui(true)) })
+      await tick()
+      expect(releasedOnce(log, holder)).toBe(0)
+      act(() => { rerender(host.ui(false)) })
+      unmount()
+      await tick()
+      expect(releasedOnce(log, holder)).toBe(1)
+    } finally { setBoardSeedHandlers(null) }
+  })
+
+  test('(review-6531 R2-1) unmounted WHILE hidden (sign-out, the host going): dispose releases it', async () => {
+    const log = seedLog()
+    try {
+      mockPrefs = { charts_workspace_layout: CHART_BOARD }
+      const host = makeHost()
+      const { rerender, unmount } = render(host.ui(false))
+      const holder = log.find(([w]) => w === 'seed')[1]
+      act(() => { rerender(host.ui(true)) })
+      await tick()
+      expect(releasedOnce(log, holder)).toBe(0)
+      unmount()
+      await tick()
+      expect(releasedOnce(log, holder)).toBe(1)
       expect(heldAfter(log, holder)).toBe(false)
     } finally { setBoardSeedHandlers(null) }
   })
 
-  test('(review-6531 F2) the <Activity> route keep: hiding the board keeps the hold; only the real unmount releases it', () => {
+  test('(review-6531 R2-1) the route keep ages the hidden board out (drop: dispose, forget, unmount): released', async () => {
     const log = seedLog()
     try {
       mockPrefs = { charts_workspace_layout: CHART_BOARD }
-      // the host as ChartsDeskHost is: it tells the workspace 'hidden' in ITS render, before the commit whose <Activity>
-      // hide tears the workspace's effects down
-      function Host({ hidden }) {
-        const disposeRef = useRef(null)
-        const last = useRef(false)
-        if (hidden !== last.current) { last.current = hidden; disposeRef.current?.setRouteHidden?.(hidden) }
-        return <Activity mode={hidden ? 'hidden' : 'visible'}><ChartsWorkspace routeHidden={hidden} disposeRef={disposeRef} /></Activity>
-      }
-      const ui = (hidden) => <MemoryRouter><Host hidden={hidden} /></MemoryRouter>
-      const { rerender, unmount } = render(ui(false))
+      const host = makeHost()
+      const { rerender } = render(host.ui(false))
       const holder = log.find(([w]) => w === 'seed')[1]
-      expect(heldAfter(log, holder)).toBe(true)
-      act(() => { rerender(ui(true)) })                                                // hidden: every effect torn down
-      expect(log.some(([w, h]) => w === 'release' && h === holder)).toBe(false)
-      expect(heldAfter(log, holder)).toBe(true)
-      act(() => { rerender(ui(false)) })                                               // revealed
-      expect(heldAfter(log, holder)).toBe(true)
+      act(() => { rerender(host.ui(true)) })
+      await tick()
+      act(() => { host.drop() })
+      act(() => { rerender(host.ui(false, false)) })             // setKept(false): the workspace unmounts
+      await tick()
+      expect(releasedOnce(log, holder)).toBe(1)
+      expect(holder.isAlive()).toBe(false)
+    } finally { setBoardSeedHandlers(null) }
+  })
+
+  test('(review-6531 R2-1) belt and braces: a board gone by a path that never calls dispose reads as not alive', async () => {
+    const log = seedLog()
+    try {
+      mockPrefs = { charts_workspace_layout: CHART_BOARD }
+      const host = makeHost({ withDispose: false })
+      const { rerender, unmount } = render(host.ui(false))
+      const holder = log.find(([w]) => w === 'seed')[1]
+      act(() => { rerender(host.ui(true)) })
+      await tick()
+      expect(holder.isAlive()).toBe(true)
       unmount()
-      expect(heldAfter(log, holder)).toBe(false)
+      await tick()
+      expect(holder.isAlive()).toBe(false)                       // usePreferences drops this holder when it next looks
     } finally { setBoardSeedHandlers(null) }
   })
 
