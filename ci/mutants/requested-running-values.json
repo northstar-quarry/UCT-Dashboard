@@ -118,6 +118,24 @@
       "to": "      return inRegion || (folded && folded.value !== undefined) || !seriesLengthFn(node.name, node) ? null",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
       "expectRed": "ta.vwma(close, n)"
+    },
+    {
+      "id": "RV15",
+      "mutant": "a call of the script goes to the first of a library's two functions",
+      "file": "app/src/components/chart/engine/ast/pineLibraries.js",
+      "from": "newTokens[i + 1], byCount(parts[1], newTokens, i))",
+      "to": "newTokens[i + 1])",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "hands as many arguments"
+    },
+    {
+      "id": "RV16",
+      "mutant": "a library calling another goes to the first of its two",
+      "file": "app/src/components/chart/engine/ast/pineLibraries.js",
+      "from": "next, byCount(parts[1], stmtToks, i)) || v",
+      "to": "next) || v",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "a call of another library"
     }
   ]
 }

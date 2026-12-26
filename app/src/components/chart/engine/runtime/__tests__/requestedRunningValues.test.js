@@ -4,6 +4,8 @@
 //   a requested value built in a block that also keeps drawings; a length that moves inside a requested value.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { closeDoor, openDoor, paste, walk } from './memberDoorRun.js'
+import { fixtureLibrary } from '../../ast/__tests__/libraryFixture.js'
+import { clearPineLibraries, registerPineLibrary } from '../../ast/pineLibraryStore.js'
 
 vi.setConfig({ testTimeout: 120000 })
 beforeEach(openDoor)
@@ -113,5 +115,25 @@ describe('a length that moves, inside a requested value', () => {
   it('of a value the script keeps itself', () => {
     sameAs('int n = math.max(int(close / 100000), 1)\nn := math.min(n, 1)\np = ta.pivothigh(high, n, n)\nvar float s = na\nif not na(p)\n    s := p\n' + W('s'),
       'p = ta.pivothigh(high, 1, 1)\nvar float s = na\nif not na(p)\n    s := p\n' + W('s'))
+  })
+})
+
+describe("a library's function written twice, by its number of parameters", () => {
+  const ONE = 'export g(float[] p, int len, int hl, int trend) =>\n    x = array.get(p, 0) * len + hl + trend\n    x\nexport g(float[] p, int first, int last) =>\n    x = array.get(p, 0) + first + last\n    x\n'
+  const put = (name, source) => registerPineLibrary(fixtureLibrary({ path: `tester/${name}/1`, author: 'tester', name, version: 1, licence: 'MPL-2.0',
+    source: `// This Pine Script code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/\n//@version=6\nlibrary("${name}")\n${source}` }))
+  beforeEach(() => {
+    clearPineLibraries()
+    put('two', ONE)
+    put('over', 'import tester/two/1 as t\nexport h(float[] p, int n) => t.g(p, n, 2) * 10 + t.g(p, n, 2, 3)\n')
+  })
+  afterEach(clearPineLibraries)
+  const A = 'array<float> a = array.from(close, open)\n'
+  it('is the one a call of the script hands as many arguments', () => {
+    sameAs(`import tester/two/1 as t\n${A}plot(t.g(a, 1, 2))\nplot(t.g(a, 4, 2, 3))\nf(float[] p, int k) =>\n    n = p.size()\n    z = t.g(p, k, n)\n    z\nplot(f(a, 7))`,
+      'plot(close + 3)\nplot(close * 4 + 5)\nplot(close + 9)')
+  })
+  it('and a call of another library', () => {
+    sameAs(`import tester/over/1 as o\n${A}plot(o.h(a, 3))`, 'plot((close + 5) * 10 + close * 3 + 5)')
   })
 })
