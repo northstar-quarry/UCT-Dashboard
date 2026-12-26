@@ -68,6 +68,8 @@ export function canRecordTab(win = typeof window !== 'undefined' ? window : null
     if (!nav || typeof nav.mediaDevices?.getDisplayMedia !== 'function') return false
     const Recorder = win.MediaRecorder
     if (typeof Recorder !== 'function' || typeof Recorder.isTypeSupported !== 'function') return false
+    // parity:exempt recording one tab is offered only where it has been tried: the desktop shell has not been (it may
+    // hand the page a whole window, not one tab), and a phone's browser cannot share a tab at all
     if (isDesktopApp()) return false
     return isChromium(nav)
   } catch { return false }
