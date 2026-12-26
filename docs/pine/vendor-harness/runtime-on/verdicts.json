@@ -430329,8 +430329,8 @@
      "title": "p22",
      "ours": "out22",
      "rule": "M1-title",
-     "verdict": "DIVERGE",
-     "reason": "5 steady-state bars disagree; first at bar 291 (value: vendor 0 vs ours 1.4020544079226222e-7) — scattered, last at bar 537",
+     "verdict": "MATCH",
+     "reason": "694 steady-state bars agree",
      "warmupBars": 0,
      "warmupSource": "capture starts at bar 0 — no warm-up excuse",
      "derivedLookback": 6,
@@ -430343,24 +430343,18 @@
       "withheldVendorValued": 0,
       "withheldWarmupVendorValued": 0,
       "floatOrderFloorUsed": 0,
-      "matching": 689,
+      "matching": 694,
       "vendorRowsMissing": 0,
       "naMismatches": 0,
-      "valueMismatches": 5,
+      "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 683,
+      "colorCompared": 688,
       "colorWithheld": 0,
       "colorComparable": 688,
       "valued": 688,
-      "maxAbs": 4.6029636912758473e-7,
+      "maxAbs": 2.220446049250313e-16,
       "maxRel": 3.710358573488926e-16,
-      "firstDivergence": {
-       "bar": 291,
-       "time": 1747747800,
-       "kind": "value",
-       "vendor": 0,
-       "ours": 1.4020544079226222e-7
-      },
+      "firstDivergence": null,
       "warmup": {
        "bars": 0,
        "compared": 0,
@@ -430370,25 +430364,10 @@
       "steady": {
        "bars": 694,
        "compared": 694,
-       "divergent": 5,
-       "first": {
-        "bar": 291,
-        "time": 1747747800,
-        "kind": "value",
-        "vendor": 0,
-        "ours": 1.4020544079226222e-7
-       },
-       "last": {
-        "bar": 537,
-        "time": 1778679000,
-        "kind": "value",
-        "vendor": 0,
-        "ours": -4.6029636912758473e-7
-       },
-       "pattern": {
-        "kind": "scattered",
-        "lastDivergentBar": 537
-       }
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
       },
       "vendorRowGapsAfterStart": 0
      }
@@ -430981,8 +430960,8 @@
     "verdict": "MATCH",
     "reason": "neither side draws an object"
    },
-   "verdict": "DIVERGE",
-   "reason": "1 of 35 compared items diverge",
+   "verdict": "MATCH",
+   "reason": "all 35 items agree",
    "ourNotes": [
     "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0, or its witness); there is no history before bar 0"
    ],
@@ -432051,8 +432030,8 @@
      "title": "p22",
      "ours": "out22",
      "rule": "M1-title",
-     "verdict": "DIVERGE",
-     "reason": "5 steady-state bars disagree; first at bar 291 (value: vendor 0 vs ours 1.4020544079226222e-7) — scattered, last at bar 537",
+     "verdict": "MATCH",
+     "reason": "694 steady-state bars agree",
      "warmupBars": 0,
      "warmupSource": "capture starts at bar 0 — no warm-up excuse",
      "derivedLookback": 6,
@@ -432065,24 +432044,18 @@
       "withheldVendorValued": 0,
       "withheldWarmupVendorValued": 0,
       "floatOrderFloorUsed": 0,
-      "matching": 689,
+      "matching": 694,
       "vendorRowsMissing": 0,
       "naMismatches": 0,
-      "valueMismatches": 5,
+      "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 683,
+      "colorCompared": 688,
       "colorWithheld": 0,
       "colorComparable": 688,
       "valued": 688,
-      "maxAbs": 4.6029636912758473e-7,
+      "maxAbs": 2.220446049250313e-16,
       "maxRel": 3.710358573488926e-16,
-      "firstDivergence": {
-       "bar": 291,
-       "time": 1747747800,
-       "kind": "value",
-       "vendor": 0,
-       "ours": 1.4020544079226222e-7
-      },
+      "firstDivergence": null,
       "warmup": {
        "bars": 0,
        "compared": 0,
@@ -432092,25 +432065,10 @@
       "steady": {
        "bars": 694,
        "compared": 694,
-       "divergent": 5,
-       "first": {
-        "bar": 291,
-        "time": 1747747800,
-        "kind": "value",
-        "vendor": 0,
-        "ours": 1.4020544079226222e-7
-       },
-       "last": {
-        "bar": 537,
-        "time": 1778679000,
-        "kind": "value",
-        "vendor": 0,
-        "ours": -4.6029636912758473e-7
-       },
-       "pattern": {
-        "kind": "scattered",
-        "lastDivergentBar": 537
-       }
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
       },
       "vendorRowGapsAfterStart": 0
      }
@@ -432703,8 +432661,8 @@
     "verdict": "MATCH",
     "reason": "neither side draws an object"
    },
-   "verdict": "DIVERGE",
-   "reason": "1 of 35 compared items diverge",
+   "verdict": "MATCH",
+   "reason": "all 35 items agree",
    "ourNotes": [
     "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0, or its witness); there is no history before bar 0"
    ],

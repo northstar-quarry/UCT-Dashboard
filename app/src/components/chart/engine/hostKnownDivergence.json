@@ -543,48 +543,6 @@
    "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-619-rddt-1d-2026-12-25 DIVERGE (MATCH, or INCONCLUSIVE by name)"
   },
   {
-   "slug": "hist-check-680",
-   "sha256": "5ea4454e9c3e9962bb6c10b50377a12780c320e0e3e9578b8c24b7fb4b16c20b",
-   "title": "Hist Check 680",
-   "source": "tools/visual_conformance/probes/hist-check-680.pine",
-   "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-680-rddt-1d-2026-12-25) it draws something that differs from TradingView: plot `p22`: 5 steady-state bars disagree; first at bar 291 (value: vendor 0 vs ours 1.4020544079226222e-7); scattered, last at bar 537",
-   "evidence": {
-    "diverge": [
-     {
-      "capture": "hist-check-680-rddt-1d-2026-12-25",
-      "symbol": "NYSE:RDDT",
-      "timeframe": "1D",
-      "kind": "drawn",
-      "firstDiverging": "plot `p22`: 5 steady-state bars disagree; first at bar 291 (value: vendor 0 vs ours 1.4020544079226222e-7) — scattered, last at bar 537"
-     }
-    ],
-    "match": [],
-    "inconclusive": []
-   },
-   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-680-rddt-1d-2026-12-25 DIVERGE (MATCH, or INCONCLUSIVE by name)"
-  },
-  {
-   "slug": "hist-check-681",
-   "sha256": "fa136fc137cc0569ef40e494cefa414c7f1260fe97563a9c7fad138671ef8ae2",
-   "title": "Hist Check 681",
-   "source": "tools/visual_conformance/probes/hist-check-681.pine",
-   "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-681-rddt-1d-2026-12-25) it draws something that differs from TradingView: plot `p22`: 5 steady-state bars disagree; first at bar 291 (value: vendor 0 vs ours 1.4020544079226222e-7); scattered, last at bar 537",
-   "evidence": {
-    "diverge": [
-     {
-      "capture": "hist-check-681-rddt-1d-2026-12-25",
-      "symbol": "NYSE:RDDT",
-      "timeframe": "1D",
-      "kind": "drawn",
-      "firstDiverging": "plot `p22`: 5 steady-state bars disagree; first at bar 291 (value: vendor 0 vs ours 1.4020544079226222e-7) — scattered, last at bar 537"
-     }
-    ],
-    "match": [],
-    "inconclusive": []
-   },
-   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-681-rddt-1d-2026-12-25 DIVERGE (MATCH, or INCONCLUSIVE by name)"
-  },
-  {
    "slug": "hist-check-996",
    "sha256": "19467caeda7d5f2b375259e7fea94884700edebe3706950d86c670a61ca5a066",
    "title": "Hist Check 996",

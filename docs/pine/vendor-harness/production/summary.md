@@ -2502,7 +2502,7 @@ hist-check-674-rddt-1d-2026-12-25            NYSE:RDDT 1D     0      INCONCLUSIV
 hist-check-676-rddt-1d-2026-12-25            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:function): `ta.barssince` is the number of bars since a condition was last true, UNBOUNDED. This table declares `barssince(condition, n)`, and it is NOT the same function: ours saturates at a declared window and answers `n` for "not true within the last n bars", while Pine's counts back as far as the condition requires. Translating the one-argument form onto it would silently cap the count — a different number wearing the same name — unless something bounds it. Comparing it with a whole number DOES: `ta.barssince(cond) < 5` is read as `barssince(cond, 5) < 5`, which is exact, because every count the window caps is a count that comparison already answers the same way. Here nothing bounds it, so write `barssince(condition, n)` with the window you actually mean.
 hist-check-678-rddt-1d-2026-12-25            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:reassign): a name that is reassigned later cannot be folded into one expression — `d`
 hist-check-679-rddt-1d-2026-12-25            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:reassign): a name that is reassigned later cannot be folded into one expression — `b`
-hist-check-680-rddt-1d-2026-12-25            NYSE:RDDT 1D     34     DIVERGE           p22: bar 291 t=1747747800 value vendor=0 ours=1.4020544079226222e-7
+hist-check-680-rddt-1d-2026-12-25            NYSE:RDDT 1D     34     MATCH             all 35 items agree
     p1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
     p2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
     p3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
@@ -2524,7 +2524,7 @@ hist-check-680-rddt-1d-2026-12-25            NYSE:RDDT 1D     34     DIVERGE    
     p19                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
     p20                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
     p21                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
-    p22                                      DIVERGE           cmp 694 ok 689 warm 0/0 steady 5/694 maxRel 3.71e-16 — 5 steady-state bars disagree; first at bar 291 (value: vendor 0 vs ours 1.4020544079226222e-7) — scattered, last at bar 537
+    p22                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 3.71e-16
     p23                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
     p24                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
     p25                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
@@ -2538,7 +2538,7 @@ hist-check-680-rddt-1d-2026-12-25            NYSE:RDDT 1D     34     DIVERGE    
     p33                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
     p34                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
-hist-check-681-rddt-1d-2026-12-25            NYSE:RDDT 1D     34     DIVERGE           p22: bar 291 t=1747747800 value vendor=0 ours=1.4020544079226222e-7
+hist-check-681-rddt-1d-2026-12-25            NYSE:RDDT 1D     34     MATCH             all 35 items agree
     p1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
     p2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
     p3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
@@ -2560,7 +2560,7 @@ hist-check-681-rddt-1d-2026-12-25            NYSE:RDDT 1D     34     DIVERGE    
     p19                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
     p20                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
     p21                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
-    p22                                      DIVERGE           cmp 694 ok 689 warm 0/0 steady 5/694 maxRel 3.71e-16 — 5 steady-state bars disagree; first at bar 291 (value: vendor 0 vs ours 1.4020544079226222e-7) — scattered, last at bar 537
+    p22                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 3.71e-16
     p23                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
     p24                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
     p25                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
@@ -8209,10 +8209,10 @@ w2-warmup-spy-12m-2026-09-22                 SPY 12M          14     MATCH      
     W14_sma1_DEGENERATE_WINDOW               MATCH             cmp 34 ok 34 warm 0/0 steady 0/34 maxRel 0.00e+0
 
 INDEX ROUNDING (4 captures; bars within one index tick through the ratio, |rel| <= 0.0101 / X(t), counted apart, never into a MATCH): rs-rating-fred6724-m-nvda-1m-2026-11-18 DIVERGE 41 rounding-equal bars (sub-tick 1); rs-rating-fred6724-nvda-1d-2026-11-15 DIVERGE 918 rounding-equal bars (sub-tick 14); rs-rating-fred6724-w-nvda-1w-2026-11-17 DIVERGE 192 rounding-equal bars (sub-tick 3); rs-rating-fred6724-w-nvda-1w-2026-11-21 DIVERGE 192 rounding-equal bars (sub-tick 3)
-TOTAL 1763 captures — MATCH 426 · DIVERGE 168 · INCONCLUSIVE 1169
-WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 215 captures) — MATCH 429 · DIVERGE 165 · INCONCLUSIVE 1169
+TOTAL 1763 captures — MATCH 428 · DIVERGE 166 · INCONCLUSIVE 1169
+WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 215 captures) — MATCH 431 · DIVERGE 163 · INCONCLUSIVE 1169
 CHANGED BY OBJECT COLOUR (3): hist-check-500-rddt-1d-2026-12-24b MATCH → DIVERGE; hist-check-502-rddt-1d-2026-12-24b MATCH → DIVERGE; hist-check-513-rddt-1d-2026-12-24b MATCH → DIVERGE
-WITHOUT PAINTS (the verdict before B1; paints graded on 53 captures) — MATCH 436 · DIVERGE 168 · INCONCLUSIVE 1159
+WITHOUT PAINTS (the verdict before B1; paints graded on 53 captures) — MATCH 438 · DIVERGE 166 · INCONCLUSIVE 1159
 CHANGED BY PAINTS (10): supertrend-strategy-alab-1d-2026-11-17 MATCH → INCONCLUSIVE; supertrend-strategy-deep-aapl-1d-2026-11-19 MATCH → INCONCLUSIVE; supertrend-strategy-deep-spy-1d-2026-11-19 MATCH → INCONCLUSIVE; supertrend-strategy-is-rddt-1d-2026-11-18 MATCH → INCONCLUSIVE; supertrend-strategy-rddt-1d-2026-10-02 MATCH → INCONCLUSIVE; supertrend-strategy-rddt-1d-2026-11-17 MATCH → INCONCLUSIVE; supertrend-strategy-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-barcolor-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-state-rddt-1d-2026-12-11 MATCH → INCONCLUSIVE; vw-bgcolor-state-spy-1d-2026-12-11 MATCH → INCONCLUSIVE
 ```
 
