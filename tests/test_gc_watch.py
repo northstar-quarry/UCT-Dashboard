@@ -126,32 +126,35 @@ def test_the_switch_keeps_the_timing_and_drops_the_relief(clean, monkeypatch):
     assert len(lines) == 1 and clean == [] and w.stats()["relief"] is False
 
 
-def test_python_starts_no_full_pass_of_its_own(monkeypatch):
-    """What the first version got wrong: set aside, the heap looks small, and Python walks it again and again."""
-    monkeypatch.undo()
-    was, seen = gc.get_threshold(), []
-    note = lambda phase, info: seen.append(info["generation"]) if phase == "stop" else None      # noqa: E731
-    gc.collect()
-    gc.freeze()
-    gc.callbacks.append(note)
-    try:
-        def churn():
-            seen.clear()
-            held = []
-            for i in range(600_000):
-                held.append([i])
-                if len(held) > 200_000:
-                    held = held[100_000:]
-            return seen.count(2)
-        gc.set_threshold(700, 10, 10)
-        by_itself = churn()
-        gc.set_threshold(*w.THRESHOLDS)
-        assert by_itself >= 1 and churn() == 0
-        assert 0 in seen and 1 in seen                             # the young ones still run
-    finally:
-        gc.callbacks.remove(note)
-        gc.set_threshold(*was)
-        gc.unfreeze()
+_CHURN = """
+import gc, sys
+seen = []
+gc.collect()
+gc.freeze()
+gc.callbacks.append(lambda phase, info: seen.append(info["generation"]) if phase == "stop" else None)
+def churn(*thresholds):
+    gc.set_threshold(*thresholds)
+    seen.clear()
+    held = []
+    for i in range(600_000):
+        held.append([i])
+        if len(held) > 200_000:
+            held = held[100_000:]
+    return seen.count(2), seen.count(1), seen.count(0)
+print(*churn(700, 10, 10), *churn(*map(int, sys.argv[1:4])))
+"""
+
+
+def test_python_starts_no_full_pass_of_its_own():
+    """What the first version got wrong: set aside, the heap looks small, and Python walks it again and again.
+    In a process of its own: what decides a full pass is the whole heap and every thread, other tests' included."""
+    import subprocess
+    import sys
+    r = subprocess.run([sys.executable, "-c", _CHURN, *map(str, w.THRESHOLDS)], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr
+    by_itself, _, _, full, middle, young = map(int, r.stdout.split())
+    assert by_itself >= 1 and full == 0
+    assert young >= 1 and middle >= 1                              # the young ones still run
 
 
 def test_the_callback_only_notes_numbers(monkeypatch):

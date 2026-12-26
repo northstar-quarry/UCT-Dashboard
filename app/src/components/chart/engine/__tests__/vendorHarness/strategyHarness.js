@@ -110,6 +110,10 @@ function buildAsTheDoorDoes(capture, bars, member = null) {
     ? { bars: member.bars, inputs: {}, symbol: symbolOf(capture), strategyBroker: true, basePeriod: member.tf, tf: member.tf,
       ...runtimeClockOpts(capture.newestBarIsForming, { tf: member.tf }) }
     : { bars, inputs: {}, symbol: symbolOf(capture), strategyBroker: true, ...runtimeClockOpts(capture.newestBarIsForming) }
+  // ⭐⭐ ENGINE 151 — the listing fact goes to the build too, as the member's does (`runtimeColumns.js::runtimeIrOptions`). ⚰️ It went to
+  // the lowering alone, so a weekly read built as a pure column was blank through the first listed week, on this grade only
+  // (`hist-check-423`: one trade short of TradingView, where the member's run has them all).
+  if (runsFromTradingViewsFirstBar(capture, bars)) opts.historyFromListing = true
   // the capture says whether its newest bar had finished; the build is told through the one producer
   // (`pineRuntimeFrontendGate`: no file reaches the runtime lane without it), unknown stays unknown
   const drawing = buildRuntimeIr(capture.source.text, { ...opts, objectsInRun: true })

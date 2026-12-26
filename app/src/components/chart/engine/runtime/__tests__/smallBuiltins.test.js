@@ -123,10 +123,11 @@ describe('texts', () => {
     expect(run(pine(5, ['plot(str.length(string(syminfo.currency)))'])).at(-1)).toBe(3)
     expect(refusal(pine(5, [...COUNT, 'plot(str.length(string(close * k)))']))).toMatch(/casts a text or `na`/)
   })
-  it('a list of choices none of which is a session is a choice of text', () => {
+  it('a default that is no session is a choice of text, with a list or without one (`hist-check-587`, `-589`)', () => {
     const pick = (d, more = '') => pine(5, [`s = input.session("${d}"${more})`, 'plot(s == "Top Right" ? close : 0)'])
     expect(run(pick('Top Right', ', options = ["Top Right", "Middle Right"]'))).toEqual(CHART.map((b) => b.c))
-    expect(refusal(pick('Top Right')), 'with no list it asks for a session').toMatch(/not a session/)
+    expect(run(pick('Top Right'))).toEqual(CHART.map((b) => b.c))
+    expect(run(pick('0930-1600'))).toEqual(CHART.map(() => 0))
   })
 })
 
@@ -138,10 +139,12 @@ describe('a statement and its names', () => {
     same(5, ['f(a, b) => a + b', 'f(a, b, c) => f(a, b) * c', 'f() => 7', 'plot(f(open, close) * 100 + f(high, low, 5) + f())'], ['plot((open + close) * 100 + (high + low) * 5 + 7)'])
   })
   it('⚰️ two that a call tells apart by type are refused: the later one answered every call', () => {
-    for (const defs of [['f(float a) => a + 1', 'f(string a) => 2.0'], ['f(a, b) => a + b', 'f(a, b, c = 5) => a * b * c'], ['f(int a) => 1', 'f(float a) => 2']]) {
+    for (const defs of [['f(float a) => a + 1', 'f(string a) => 2.0'], ['f(int a) => 1', 'f(float a) => 2']]) {
       expect(refusal(pine(5, [...COUNT, ...defs, 'plot(f(close * k, 2))']))).toMatch(/`f` is defined twice/)
     }
     same(5, [...COUNT, 'f(float a) => a + 1', 'f(string a) => 2.0', 'plot(close + 0 * k)'], ['plot(close)']) // never called
+    // ⭐ engine 153 — the one that takes as many values as the call hands (`hist-check-528`), not the one with a default to fill
+    same(5, [...COUNT, 'f(a, b) => a + b', 'f(a, b, c = 5) => a * b * c', 'plot(f(close * k, 2))'], [...COUNT, 'plot(close * k + 2)'])
     same(5, ['f(int[] a) =>', '    array.get(a, 0)', 'f(float[] a) =>', '    array.get(a, 0)', 'plot(f(array.from(close, 1.0)))'], ['plot(close)'])
   })
   it('`map`, `matrix` and `input` are names a script may take', () => {
@@ -231,7 +234,7 @@ describe('a function whose last line makes a drawing hands that drawing back', (
   it('a helper that ends by changing one, through another, has nothing to hand back', () => {
     const two = ['g(line l) =>', '    line.set_width(l, 3)', 'f(line l) =>', '    line.set_color(l, color.red)', '    g(l)']
     eq([...two, 'if k % 5 == 0', `    f(line.new(bar_index - 1, close, bar_index, close))`], ['if k % 5 == 0', '    line.new(bar_index - 1, close, bar_index, close, color = color.red, width = 3)'])
-    const read = paste(pine(5, [...COUNT, 'var u = array.new<float>()', 'u.push(close)', ...two, 'q = f(line.new(bar_index - 1, close, bar_index, close))', 'plot(u.size())']), { bars: CHART })
+    const read = paste(pine(5, [...COUNT, 'var u = array.new<float>()', 'u.push(close)', ...two, 'q = f(line.new(bar_index - 1, close, bar_index, close))', 'plot(na(q) ? 1 : u.size())']), { bars: CHART })
     expect(read.ok).toBe(false)
     expect(JSON.stringify(read.declined)).toContain('`f` ends in a drawing')
   })

@@ -1,0 +1,15 @@
+//@version=6
+indicator("Hist Check 504", overlay=true)
+plot(hl2, "P", color=color.orange, linewidth=8)
+up = plot(high + 2, "U", color=color.black)
+dn = plot(low - 2, "D", color=color.black)
+fill(up, dn, color=color.new(color.yellow, 40))
+plotshape(close > open, "S", shape.circle, location.absolute, color.maroon, size=size.small)
+plotshape(close < open, "A", shape.square, location.abovebar, color.purple, size=size.tiny)
+if barstate.islast
+    int b = bar_index
+    label.new(b - 7, 104, "LABEL", style=label.style_label_center, color=color.blue, textcolor=color.white, size=size.large)
+    box.new(b - 9, 112, b - 2, 100, bgcolor=color.green, border_color=color.black, border_width=2)
+    line la = line.new(b - 12, 108, b, 108, color=color.red, width=6)
+    line lb = line.new(b - 12, 101, b, 101, color=color.red, width=6)
+    linefill.new(la, lb, color.new(color.aqua, 0))

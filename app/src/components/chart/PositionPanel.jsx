@@ -33,7 +33,7 @@ export default function PositionPanel({
   const fmtMoney = (n) => `$${Math.round(n).toLocaleString()}`
 
   return (
-    <div className={styles.panel}>
+    <div className={styles.panel} data-report-private="">
       <div className={styles.header}>
         <span className={styles.title}>Position Calculator</span>
         <button onClick={onClose} className={styles.close} aria-label="Close">×</button>

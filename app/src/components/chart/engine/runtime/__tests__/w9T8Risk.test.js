@@ -348,8 +348,8 @@ describe('W9-T8 pin before serve (D1): nothing T8 adds serves without its own pi
       expect(err.message).toMatch(/is not pinned by a matching TradingView capture/)
     })
   }
-  it('the D7 scorecard stays derived: 87 of every named rule', () => {
+  it('the D7 scorecard stays derived: 99 of every named rule', () => {
     for (const r of T8_RULES) expect(BROKER_RULE_IDS).toContain(r)
-    expect(strategyScorecardWording()).toMatch(new RegExp(`^87 of ${BROKER_RULE_IDS.length} broker rules are pinned`))
+    expect(strategyScorecardWording()).toMatch(new RegExp(`^99 of ${BROKER_RULE_IDS.length} broker rules are pinned`))
   })
 })

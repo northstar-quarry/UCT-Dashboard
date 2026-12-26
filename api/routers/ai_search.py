@@ -1630,7 +1630,12 @@ def _ctx_breadth() -> str:
     nh, nl = b.get("new_highs"), b.get("new_lows")
     if nh is not None and nl is not None:
         bits.append(f"52wk NH/NL {nh}/{nl}")
-    return "Breadth (UCT): " + ", ".join(bits) if bits else ""
+    if not bits:
+        return ""
+    # The day these numbers belong to, said: undated, the model told a member they were "not date-specific" and set them against a
+    # web figure for the same day (seen live 2026-12-25). An unknown day stays unsaid, never borrowed.
+    day = str(b.get("wire_date") or "").strip()
+    return f"Breadth (UCT{f', Morning Wire of {day}' if day else ''}): " + ", ".join(bits)
 
 
 def _ctx_earnings() -> str:

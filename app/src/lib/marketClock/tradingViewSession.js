@@ -24,7 +24,8 @@ function _closeParts(hhmm) {
 // real NYSE dates above (`market_calendar.json`) and the four measured facts:
 //   * no closure before 2000 is in the vendor's session (a weekly bar reads
 //     Monday 09:30 / Friday 16:00 on every week before 2000), nor September 11
-//     2001 nor Hurricane Sandy 2012;
+//     2001 nor Hurricane Sandy 2012 nor 5 December 2018 (read on 3-day bars:
+//     `volatility-stop-mtf-spy-1d-2026-11-15`);
 //   * no half-day before 2019 is, nor 2020-11-27 / 2020-12-24.
 export const TRADINGVIEW_CLOSURES_FROM = '2000-01-01'
 export const TRADINGVIEW_EARLY_CLOSES_FROM = '2019-01-01'
@@ -35,6 +36,7 @@ export const TRADINGVIEW_UNAPPLIED_CLOSURES = Object.freeze([
   { date: '2001-09-14', name: 'September 11' },
   { date: '2012-10-29', name: 'Hurricane Sandy' },
   { date: '2012-10-30', name: 'Hurricane Sandy' },
+  { date: '2018-12-05', name: 'National Day of Mourning (President George H. W. Bush)' },
 ])
 export const TRADINGVIEW_UNAPPLIED_EARLY_CLOSES = Object.freeze([
   { date: '2020-11-27', name: 'Day after Thanksgiving' },

@@ -1,0 +1,29 @@
+//@version=6
+indicator("Hist Check 528")
+// two functions of one name: which one a call runs
+f(float s) => s * 2
+f(float s = close, float n = 9) => s * 3 + n
+g(int x) => 1.0
+g(float x) => 2.0
+h(float s, simple int n, series bool c) => c ? 10.0 : 20.0
+h(float s, simple int n, simple string t) => 30.0
+k(series float x) => 1.0
+k(series bool x) => 2.0
+k(series string x) => 3.0
+k(series color x) => 4.0
+plot(f(close), "a1")
+plot(f(close, 5), "a2")
+plot(f(n = 5), "a3")
+plot(f(s = high), "a4")
+plot(g(5), "b1")
+plot(g(close), "b2")
+plot(g(bar_index), "b3")
+plot(g(5.0), "b4")
+plot(g(bar_index / 2), "b5")
+plot(h(close, 5, close > open), "c1")
+plot(h(close, 5, "D"), "c2")
+plot(k(close > open), "d1")
+plot(k("x"), "d2")
+plot(k(color.red), "d3")
+plot(k(bar_index), "d4")
+plot(f(), "e1")

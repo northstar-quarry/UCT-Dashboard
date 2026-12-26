@@ -1,0 +1,204 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Engine 154: built-ins over a running value in every version of Pine, random numbers, ta.sar where the settings choose, version 3 candles, and exit() in the JavaScript trade book.",
+ "mutants": [
+  {
+   "id": "EV-1",
+   "mutant": "version 1 left out of the calls per run",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "return v === null || v >= 1 }",
+   "to": "return v !== null && v >= 2 }",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/everyVersion.test.js",
+   "expectRed": "hist-check-633"
+  },
+  {
+   "id": "EV-2",
+   "mutant": "version 2 has no `sar`",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "[2, Object.freeze({ sar: SAR_ENTRY })], ",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/everyVersion.test.js",
+   "expectRed": "hist-check-624"
+  },
+  {
+   "id": "EV-3",
+   "mutant": "no function before version 4 holds one",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "if (fn) return version >= 3 && fn.arrow",
+   "to": "if (fn) return version >= 4 && fn.arrow",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/everyVersion.test.js",
+   "expectRed": "hist-check-628"
+  },
+  {
+   "id": "EV-4",
+   "mutant": "an `and` leaves its right side out in every version",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "version >= 6 && ['and', 'or']",
+   "to": "['and', 'or']",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/everyVersion.test.js",
+   "expectRed": "hist-check-631"
+  },
+  {
+   "id": "EV-5",
+   "mutant": "the generator adds another number",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "float x1 = l * 15525485.0 + 11.0",
+   "to": "float x1 = l * 15525485.0 + 13.0",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/everyVersion.test.js",
+   "expectRed": "seed 1"
+  },
+  {
+   "id": "EV-6",
+   "mutant": "the high half of the seed is not folded",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "float p = 1502.0",
+   "to": "float p = 0.0",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/everyVersion.test.js",
+   "expectRed": "seed 1"
+  },
+  {
+   "id": "EV-7",
+   "mutant": "a negative seed keeps its sign",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "float a = math.floor(seed / 16777216.0)",
+   "to": "float a = math.abs(math.floor(seed / 16777216.0))",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/everyVersion.test.js",
+   "expectRed": "seed -1"
+  },
+  {
+   "id": "EV-8",
+   "mutant": "no seed is seed 0",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "bool own = na(seed) or seed == 0",
+   "to": "bool own = na(seed)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/everyVersion.test.js",
+   "expectRed": "no two calls agree"
+  },
+  {
+   "id": "EV-9",
+   "mutant": "every seed of a call shares one sequence",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "map.contains(highs, seed)",
+   "to": "map.size(highs) > 0",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/everyVersion.test.js",
+   "expectRed": "one sequence a call and a seed"
+  },
+  {
+   "id": "EV-10",
+   "mutant": "the note is not written on the document",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "  notes.push(...randomNotesFor(source, { lexPine }))\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/everyVersion.test.js",
+   "expectRed": "the member is told"
+  },
+  {
+   "id": "EV-11",
+   "mutant": "a setting of 0 counts as a seed",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "Number(tokens[k + 4].value) === 0)",
+   "to": "Number(tokens[k + 4].value) === -7)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/everyVersion.test.js",
+   "expectRed": "a setting that is 0"
+  },
+  {
+   "id": "EV-12",
+   "mutant": "any name is a setting",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "|| !settledName(tokens, i, fn)) return false\n    named",
+   "to": "|| false) return false\n    named",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/everyVersion.test.js",
+   "expectRed": "a test of the bar beside the setting"
+  },
+  {
+   "id": "EV-13",
+   "mutant": "an `else` does not ask the tests before it",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "if (!(isElse && test === h + 1) && !settledTest(tokens, test, endOf(k), fn)) return -1\n        if (!isElse) break",
+   "to": "if (!(isElse && test === h + 1) && !settledTest(tokens, test, endOf(k), fn)) return -1\n        break",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/everyVersion.test.js",
+   "expectRed": "an `else` after a bar"
+  },
+  {
+   "id": "EV-14",
+   "mutant": "only the nearest block is asked",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "    n = up\n  }\n  return from",
+   "to": "    break\n  }\n  return from",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/everyVersion.test.js",
+   "expectRed": "a bar's block round the setting"
+  },
+  {
+   "id": "EV-15",
+   "mutant": "one call that hands a setting is enough",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "return calls.length > 0 && calls.every((k) => {",
+   "to": "return calls.length > 0 && calls.some((k) => {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/everyVersion.test.js",
+   "expectRed": "one of whose calls hands it a bar"
+  },
+  {
+   "id": "EV-16",
+   "mutant": "a name written again is still a setting",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "(isPunct(tokens[k + 1], '=') || isPunct(tokens[k + 1], ':='))",
+   "to": "isPunct(tokens[k + 1], '=')",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/everyVersion.test.js",
+   "expectRed": "a name the script writes again"
+  },
+  {
+   "id": "EV-17",
+   "mutant": "an arm is reached whatever chooses it",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "if (!settled || !isPunct(tokens[ask], '?') || !settled(from, ask)) return false",
+   "to": "if (!isPunct(tokens[ask], '?')) return false",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/everyVersion.test.js",
+   "expectRed": "an arm of a bar"
+  },
+  {
+   "id": "EV-18",
+   "mutant": "a `switch` of anything is settled",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "if (asks && !settledTest(tokens, what, endOf(up), fn)) return -1\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/everyVersion.test.js",
+   "expectRed": "a `switch` of a bar"
+  },
+  {
+   "id": "EV-19",
+   "mutant": "the last arm of a `switch` reads as a definition",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": " && tokens[i + 1].line === tokens[i].line\n",
+   "to": "\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/everyVersion.test.js",
+   "expectRed": "hist-check-627"
+  },
+  {
+   "id": "EV-20",
+   "mutant": "candles begin at version 4",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "if (!(Number.isInteger(version) && version >= 3)) {",
+   "to": "if (!(Number.isInteger(version) && version >= 4)) {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/everyVersion.test.js",
+   "expectRed": "hist-check-629"
+  },
+  {
+   "id": "EV-21",
+   "mutant": "`isdwm` is not read",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "else if (t.value === 'isdwm' && v <= 3)",
+   "to": "else if (t.value === 'isdwm' && v <= 2)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/everyVersion.test.js",
+   "expectRed": "hist-check-628"
+  },
+  {
+   "id": "EV-22",
+   "mutant": "exit() closes one full position",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "\"bar.trade.exit's pct\") / 100 : Infinity;",
+   "to": "\"bar.trade.exit's pct\") / 100 : 1;",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/jsLaneTrade.test.js",
+   "expectRed": "closes all that is held"
+  }
+ ]
+}

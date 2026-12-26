@@ -1,0 +1,19 @@
+//@version=5
+indicator("Hist Check 586")
+Z = "America/New_York"
+s = "0930-1600"
+plot((time("", s, Z)) / 60000, "A1")
+plot((time("", s, Z, 1)) / 60000, "A2")
+plot((time("", s, Z, bars_back = 1)) / 60000, "A3")
+plot((time(timeframe.period, s, Z, 2)) / 60000, "A4")
+plot((time("", "1800-2000", Z, 1)) / 60000, "A5")
+plot((time("", "0930-1600:246", Z)) / 60000, "A6")
+plot((time("", "0930-1600:246", Z, 1)) / 60000, "A7")
+plot((time_close("", s, Z, 1)) / 60000, "A8")
+plot((time_close("", "0930-1600:246", Z, 1)) / 60000, "A9")
+plot((time("D", "1000-1100", Z, 1)) / 60000, "A10")
+plot((time("", s, bars_back = 3)) / 60000, "A11")
+plot((time("D", s, Z)) / 60000, "A12")
+plot((time("W", s, Z)) / 60000, "A13")
+plot((time("60", s, Z)) / 60000, "A14")
+plot((time("W", s, Z, 1)) / 60000, "A15")

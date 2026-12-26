@@ -511,8 +511,10 @@ describe('C45 — ⛔ what stays drawn, TradingView\'s number where a capture ho
     for (const [key, n, off] of [['value', 13, 8], ['out2', 8, 5], ['out3', 5, 3]]) {
       const ref = smma(n)
       const col = Array.from(cols[key])
-      const bad = B.map((_, i) => (same(fin(col[i]), i - off >= 0 ? ref[i - off] : null) ? null : i)).filter((i) => i !== null)
+      const bad = B.map((_, i) => (same(fin(col[i]), ref[i]) ? null : i)).filter((i) => i !== null)
       expect(bad, key).toEqual([])
+      // ⭐ engine 152: an offset read from a setting is where the line is DRAWN (past the newest bar too), as a written one is
+      expect(door.def.plots.find((p) => p.key === key).displace, key).toBe(off)
     }
   })
 

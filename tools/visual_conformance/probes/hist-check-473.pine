@@ -1,0 +1,21 @@
+//@version=6
+indicator("Hist Check 473", overlay = false)
+up = close > open
+g = bar_index % 60
+o = open + 0
+h = high
+l = low
+c = close
+in1 = g < 10
+in2 = g >= 10 and g < 20
+in3 = g >= 20 and g < 30
+in4 = g >= 30 and g < 40
+in5 = g >= 40 and g < 50
+in6 = g >= 50
+col = up ? color.green : color.red
+plotcandle(in1 ? o : na, h, l, in1 ? c : na, "A none")
+plotcandle(in2 ? o : na, h, l, in2 ? c : na, "B colour", color = col)
+plotcandle(in3 ? o : na, h, l, in3 ? c : na, "C wick", color = col, wickcolor = color.purple)
+plotcandle(in4 ? o : na, h, l, in4 ? c : na, "D border", color = col, bordercolor = color.orange)
+plotcandle(in5 ? o : na, h, l, in5 ? c : na, "E clear", color = color.new(color.blue, 70))
+plotcandle(in6 ? o : na, h, l, in6 ? c : na, "F both", color = col, wickcolor = color.aqua, bordercolor = color.fuchsia)

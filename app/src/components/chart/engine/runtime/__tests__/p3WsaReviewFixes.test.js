@@ -281,8 +281,9 @@ describe('M3 — Pine 6 `bool` is never `na`', () => {
       `${v6}float x = 0.0\nf(v) =>\n    x = v > 100\n    x := if v > 102\n        true\n    else\n        false\n    x ? 1 : 0\nplot(f(close))\n`)
   })
   it('⛔⛔ M-1b: an arm reading the local bool x (a global float x elsewhere)', () => {
-    const r = refusalOf(`${v6}float x = 0.0\nf(v) =>\n    x = v > 100\n    y = if v > 102\n        x\n    y ? 1 : 0\nplot(f(close))\n`)
-    expect(r.message).toMatch(/v6 bool is never `na`/)
+    // (engine 153: the arm is known to be a bool, so its missing `else` is `false`, as every v6 bool's is)
+    drawsAsWritten(`${v6}float x = 0.0\nf(v) =>\n    x = v > 100\n    y = if v > 102\n        x\n    y == false ? 1 : 0\nb = f(close) == 0\nplot(b ? 1 : 0)\n`,
+      `${v6}float x = 0.0\nf(v) =>\n    x = v > 100\n    y = if v > 102\n        x\n    else\n        false\n    y == false ? 1 : 0\nb = f(close) == 0\nplot(b ? 1 : 0)\n`)
   })
   // ⭐ re-review H-2 — names are typed PER SCOPE: a local bool `x` inside f() does not
   // disqualify the main program's `float x` where the main program reads it
@@ -405,9 +406,10 @@ describe('M3 — Pine 6 `bool` is never `na`', () => {
     expect(run(v6 + body)).toEqual(five)
   })
   // ⛔ re-review 3 rails (b) — EVERY definition of a name must be numeric
-  it('⛔⛔ re-review 3 (b): a numeric overload beside a bool overload of the same name refuses', () => {
-    const r = refusalOf(`${v6}f(float v) => v * 2\nf(bool v) => v and close > 0\nx = if close > 104\n    f(close > open)\nplot(x ? 1 : 0)\n`)
-    expect(r.message).toMatch(/`f` is defined twice/) // (small built-ins: refused for what it is, not for the block it is in)
+  // ⭐ engine 153 — the value a call hands decides which of the two it runs (`hist-check-528`, `530`), and the bool one is a bool
+  it('⭐ re-review 3 (b): a numeric overload beside a bool overload of the same name: the bool one answers a bool', () => {
+    const two = `${v6}f(float v) => v * 2\nf(bool v) => v and close > 0\nx = if close > 104\n    f(close > 100)\n`
+    drawsAsWritten(`${two}plot(x ? 1 : 0)\n`, `${two}else\n    false\nplot(x ? 1 : 0)\n`)
   })
   // ⛔ re-review 3 rails (c) — a function ending in a block whose arms are bools
   it('⛔⛔ re-review 3 (c): a function whose body ends in an `if` with bool arms is a bool', () => {

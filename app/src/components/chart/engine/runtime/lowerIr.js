@@ -979,7 +979,9 @@ export function lowerIrProgram(ir, opts = {}) {
     // ⭐ RS RATING L5 — the host's reading of the request (`target`), for the run's supply
     return { timeframe: r.timeframe, entry, results, target: r.target || null,
       // ⭐⭐ HTF-NEWEST-NARROW — what the run withholds on its newest bar when this site cannot know it
-      ...(r.newestReach ? { newestReach: r.newestReach } : {}) }
+      ...(r.newestReach ? { newestReach: r.newestReach } : {}),
+      // ⭐⭐ ENGINE 153 — which of its results are lists, matrices, maps or records, not numbers (`vm.js::handedCopy`)
+      ...(r.held ? { held: r.held } : {}) }
   })
 
   const made = makeProgram({

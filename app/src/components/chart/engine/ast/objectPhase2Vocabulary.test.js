@@ -51,7 +51,7 @@ const ARG_FOR = {
   style: null, border_style: 'line.style_dotted', extend: 'extend.both', xloc: 'xloc.bar_index',
   yloc: 'yloc.abovebar', text: '"t"', tooltip: '"tip"', size: 'size.small', text_size: 'size.small',
   textalign: 'text.align_left', text_halign: 'text.align_left', text_valign: 'text.align_top',
-  text_formatting: 'text.format_bold', position: 'position.top_left',
+  text_formatting: 'text.format_bold', text_font_family: 'font.family_monospace', text_wrap: 'text.wrap_auto', position: 'position.top_left',
 }
 const STYLE_FOR = { line: 'line.style_dashed', label: 'label.style_label_up', box: 'line.style_dashed' }
 const CTOR = {
@@ -245,10 +245,11 @@ describe('⭐ 3. *.set_xloc, box text placement, text_formatting, every position
     expect(c.props.text_valign).toEqual({ v: 'const', value: 'top' })
     expect(diag(t).unsupportedProps || []).toEqual([])
   })
-  it('a slot whose property is not carried is NAMED (text_wrap), never silently lost', () => {
-    const t = T('box.new(bar_index - 2, high, bar_index, low, text = "z", text_wrap = text.wrap_auto)\n')
+  it('⭐ engine 152: `text_wrap` and the font family are carried; a slot that is not one is NAMED, never silently lost', () => {
+    const t = T('box.new(bar_index - 2, high, bar_index, low, text = "z", text_wrap = text.wrap_auto, text_font_family = font.family_monospace, text_outline = color.red)\n')
     ranCleanly(t)
-    expect(diag(t).unsupportedProps).toEqual([expect.stringMatching(/^box\.text_wrap@/)])
+    expect(opsOf(t)[0].props).toMatchObject({ text_wrap: { v: 'const', value: 'auto' }, text_font_family: { v: 'const', value: 'monospace' } })
+    expect(diag(t).unsupportedProps).toEqual([expect.stringMatching(/^box\.text_outline@/)])
   })
   it('label text_formatting is carried, and the painter reads it', () => {
     const t = T('label.new(bar_index, high, "b", text_formatting = text.format_bold)\n')

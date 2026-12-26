@@ -1,0 +1,20 @@
+//@version=5
+indicator("Hist Check 613", overlay = false, max_lines_count = 100, max_labels_count = 100)
+k(float x) => x * 0 + 1.0
+k(bool x) => x ? 2.0 : 3.0
+k(string x) => 4.0
+var fs = array.new_float()
+array.push(fs, close)
+if array.size(fs) > 4
+    array.shift(fs)
+var bs = array.new_bool()
+array.push(bs, close > open)
+if array.size(bs) > 4
+    array.shift(bs)
+each(arr) =>
+    float t = 0
+    for x in arr
+        t += k(x)
+    t
+plot(each(fs), "d1")
+plot(each(bs), "d2")

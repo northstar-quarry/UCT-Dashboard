@@ -2323,7 +2323,9 @@ var __parts = (function () {
       var a = Math.abs(v), u = ["", "K", "M", "B", "T"], k = 0;
       while (k < 4 && +(a / Math.pow(1000, k)).toFixed(2) >= 1000) k++;
       return k === 0 ? fixed(v, Math.floor(a) === a ? 0 : 2) : fixed(v / Math.pow(1000, k), 2) + u[k];
-    }
+    },
+    // (2026-12-25) an amount of money: $32,010 (whole dollars from 1,000 up), $12.50 and $0.42 below it, -$1,250
+    money: function (v) { var a = Math.abs(v), d = +a.toFixed(2) >= 1000 ? 0 : 2; return (v < 0 && shows(a, d) ? "-$" : "$") + fixed(a, d); }
   };
   // ⭐ (2026-12-12) CHEAP ON EVERY BAR: a call keeps the newest rows of its id, and they are checked, formatted and drawn once,
   // after the last bar ('flush', called by '__run'), on the bar of that newest call. A script that forgets 'bar.isLast' costs a
@@ -2501,9 +2503,9 @@ var __lib = (function () {
     return s / d;
   }
   // ── does an anchor restart on bar t: a New York period ('D' a session day, 'W', 'M', 'Q', 'Y'; the chart's first bar
-  // starts one) or the name of a series set with bar.set that is non-zero on the bars it restarts
+  // starts one), 'RTH' the regular session, or the name of a series set with bar.set that is non-zero on the bars it restarts
   function anchorKey(anchor, who) {
-    if (typeof anchor !== "string" || !anchor) throw new Error("bar.ta." + who + ": the anchor is 'D', 'W', 'M', 'Q', 'Y' or the name of a series set with bar.set");
+    if (typeof anchor !== "string" || !anchor) throw new Error("bar.ta." + who + ": the anchor is 'D', 'W', 'M', 'Q', 'Y', 'RTH' or the name of a series set with bar.set");
     return anchor;
   }
   function periodOf(unit, t) {
@@ -2516,13 +2518,24 @@ var __lib = (function () {
     var c = __at(anchor, t);
     return c !== null && c !== 0;
   }
+  // ⭐ (2026-12-25) THE ANCHOR 'RTH': the regular session alone. 'D' restarts on the New York day's first bar, 04:00 on an
+  // extended-hours chart, so its line carries the pre-market's volume into the open. 'RTH' restarts on the bar that holds
+  // the 09:30 open (or the day's first regular bar, when that one is missing) and has no value outside the session. Its
+  // bars are bar.session.regular's and .opens's own: an hourly chart's 09:00 bar holds the open, so the sum starts there.
+  // On daily and longer bars every bar is a session of its own. A series a script set as 'RTH' keeps that name.
+  function regularDay(t) {
+    var s = __sessionAt ? __sessionAt(t) : null;
+    return s && (s.regular || s.opens) ? s.day : null;
+  }
   // ── TradingView's anchored ta.vwap, summed from each restart: null before the first restart, and a bar with no price
   // or volume leaves no value until the next restart (Pine's na + x). The deviation is the volume-weighted one its bands use
   function vwapAt(src, anchor, j) {
     return walk("__vwap|" + src + "|" + anchor, j, function () { return { pv: NaN, v: NaN, ppv: NaN }; }, function (s, t) {
+      var rth = anchor === "RTH" && !__S[anchor], day = rth ? regularDay(t) : null;
+      if (rth && day === null) return null;
       var p = __at(src, t), vol = __at("volume", t);
       var pv = p === null || vol === null ? NaN : p * vol, ppv = p === null || vol === null ? NaN : vol * (p * p), vv = vol === null ? NaN : vol;
-      if (fires(anchor, t)) { s.pv = pv; s.v = vv; s.ppv = ppv; } else { s.pv += pv; s.v += vv; s.ppv += ppv; }
+      if (rth ? day !== regularDay(t - 1) : fires(anchor, t)) { s.pv = pv; s.v = vv; s.ppv = ppv; } else { s.pv += pv; s.v += vv; s.ppv += ppv; }
       if (!(s.v > 0) || !fin(s.pv)) return null;
       var w = s.pv / s.v, varc = s.ppv / s.v - w * w;
       return { vwap: w, dev: Math.sqrt(varc < 0 ? 0 : varc) };
@@ -4389,7 +4402,8 @@ var __trades = (function () {
       t.left += f; t.size += f; t.adds += 1; t.stop = stop; t.target = target;
       return true;
     },
-    // exit(): all of it at this bar's close. exit({ pct: 50 }): that share of a FULL position, the rest stays open
+    // exit(): all that is held, at this bar's close. ⚰️ (2026-12-25) It closed ONE full position: after an add, or an entry of more
+    // than 100, the rest stayed open under a call that says it is out. exit({ pct: 50 }): that share of a FULL position, the rest stays open
     exit: function (opts) {
       var late = null;
       if (!st.open) {
@@ -4401,7 +4415,7 @@ var __trades = (function () {
         late = z.inside; z.inside = null; st.closed.pop(); st.eq = late.eq; st.grossEq = late.grossEq; z.left = late.left; st.open = z; st.last = null;
       }
       var c = __at("close", __i); if (c === null) return false;
-      var part = opts && typeof opts === "object" && opts.pct !== undefined && opts.pct !== null ? amount(opts.pct, "bar.trade.exit's pct") / 100 : 1;
+      var part = opts && typeof opts === "object" && opts.pct !== undefined && opts.pct !== null ? amount(opts.pct, "bar.trade.exit's pct") / 100 : Infinity;
       var t = st.open;
       // (2026-12-16, K009 / K015: "entries fill at the next open while exits fill at the same close") an exit fills where its
       // entry may: this bar's close, or the price the script names when this bar traded there (price: bar.open, the bar after

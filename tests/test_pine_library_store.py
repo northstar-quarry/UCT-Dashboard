@@ -134,3 +134,38 @@ def test_fetch_tool_reads_the_library_declaration_exactly():
     assert not declares('library("tax")\n', "ta")
     assert not declares('indicator("ta")\n', "ta")
     assert imports_in("//@version=5\nimport A/b/7 as x\n  import C/d/2\nimport E / f / 3\n") == ["A/b/7", "E/f/3"]
+
+
+def _public_search(monkeypatch, publications):
+    """The public search and the source door, answered from `publications`: (pub id, account, name, source)."""
+    from tools.pine_library import fetch_library as fl
+
+    def answer(url):
+        if url.startswith(fl.SUGGEST):
+            return {"results": [{"scriptIdPart": p, "scriptName": n, "author": {"username": who},
+                                 "extra": {"kind": "library"}} for p, who, n, _s in publications]}
+        src = next(s for p, _w, _n, s in publications if p.replace(";", "%3B") in url)
+        return {"version": "1.0", "extra": {"kind": "library"}, "scriptAccess": "open_no_auth", "source": src}
+
+    monkeypatch.setattr(fl, "http_json", answer)
+    monkeypatch.setattr(fl, "DELAY", 0)
+    return fl
+
+
+def test_the_fetch_tool_never_takes_another_accounts_library_of_the_same_name(monkeypatch):
+    lib = '//@version=5\nlibrary("utils")\nexport f(float x) => x * %d\n'
+    stranger, own = ("PUB;s", "genius", "utils", lib % 9), ("PUB;o", "Trendoscope", "utils", lib % 1)
+    fl = _public_search(monkeypatch, [stranger, own])
+    # an import keeps the name an account had when it published
+    assert fl.fetch("HeWhoMustNotBeNamed/utils/1")["pubId"] == "PUB;o"
+    fl = _public_search(monkeypatch, [stranger])
+    with pytest.raises(LookupError, match="did not surface"):
+        fl.fetch("HeWhoMustNotBeNamed/utils/1")
+
+
+def test_the_fetch_tool_does_not_choose_between_two_publications_of_one_name(monkeypatch):
+    lib = '//@version=5\nlibrary("utils")\nexport f(float x) => x * %d\n'
+    fl = _public_search(monkeypatch, [("PUB;a", "Trendoscope", "utils", lib % 1), ("PUB;b", "Trendoscope", "utils", lib % 2)])
+    with pytest.raises(LookupError, match="published 2 times .*--pub-id"):
+        fl.fetch("HeWhoMustNotBeNamed/utils/1")
+    assert fl.fetch("HeWhoMustNotBeNamed/utils/1", "PUB;b")["pubId"] == "PUB;b"

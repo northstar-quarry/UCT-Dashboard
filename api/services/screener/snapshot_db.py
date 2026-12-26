@@ -714,6 +714,51 @@ def prune_live_rows(session_ymd: int, *, busy_timeout_ms: int = 5000) -> int:
         return cur.rowcount or 0
 
 
+def read_into_memory() -> dict:
+    """Read every stored value of the two tables each scan reads, once: ``{table: rows}``.
+
+    ⚰️ WHY (production, 2026-12-25). A deploy starts a new container with little of this file in
+    memory, and the first member to open the Screener waited while it was read: 11.0 and 13.7 s to
+    the first list after two deploys, over 6 of them inside the scan, with 2.3% of the file in memory
+    before it and 38% after. The 44 opens that followed took 1.6 to 2.0 s. The pages then stay, and
+    every web process shares them, so once per boot is enough.
+
+    ⛔ EVERY COLUMN IS COMPARED, so its value has to be read wherever it is stored. ``COUNT(*)`` is
+    answered from the ticker index and touches no row. The columns come from the table itself: a new
+    one is read without anyone adding it here.
+    One statement a table and one row back, so the interpreter lock is free while the disk works."""
+    from api.services.screener import live_tier
+    out = {}
+    with connect() as conn:
+        for table in ("screener_rows", live_tier.LIVE_TABLE):
+            cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
+            if cols:
+                out[table] = conn.execute(
+                    "SELECT COUNT(*), " + ", ".join(f'SUM("{c}" > 0)' for c in cols) + f" FROM {table}").fetchone()[0]
+    return out
+
+
+def drop_live_rows_of(days) -> int:
+    """Remove the overlay rows stamped with one of these ``YYYYMMDD`` days. Reads first: the write
+    lock is taken only when there is something to remove."""
+    from api.services.screener import live_tier
+    with connect() as conn:
+        try:
+            found = [r[0] for r in conn.execute(
+                f"SELECT DISTINCT live_session_ymd FROM {live_tier.LIVE_TABLE}") if r[0] in days]
+        except sqlite3.OperationalError as e:
+            if not _schema_refusal(e):
+                raise
+            return 0                                    # no live table yet: nothing was ever stamped
+    if not found:
+        return 0
+    with _WRITE_LOCK, connect() as conn:
+        cur = conn.execute(
+            f"DELETE FROM {live_tier.LIVE_TABLE} WHERE live_session_ymd IN ({','.join('?' * len(found))})", found)
+        conn.commit()
+        return cur.rowcount or 0
+
+
 def get_db_path() -> str:
     p = os.environ.get("SCREENER_DB_PATH")
     if p:

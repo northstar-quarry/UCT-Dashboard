@@ -3,8 +3,9 @@
  "version": 1,
  "counts": {
   "call-unmapped": 388,
-  "name-unknown": 196,
-  "reachable": 171
+  "name-unknown": 194,
+  "reachable": 172,
+  "unprobed": 1
  },
  "names": {
   "abs": {
@@ -2340,8 +2341,8 @@
    "guard": "pine:builtin"
   },
   "syminfo.current_contract": {
-   "status": "name-unknown",
-   "guard": "pine:builtin"
+   "status": "reachable",
+   "probe": "syminfo.current_contract(close)"
   },
   "syminfo.description": {
    "status": "name-unknown",
@@ -2364,8 +2365,7 @@
    "guard": "pine:builtin"
   },
   "syminfo.main_tickerid": {
-   "status": "name-unknown",
-   "guard": "pine:builtin"
+   "status": "unprobed"
   },
   "syminfo.mincontract": {
    "status": "name-unknown",

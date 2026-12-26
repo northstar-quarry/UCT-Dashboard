@@ -1,0 +1,123 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Engine 154: whose past a function reads, lengths that change or are cut to nothing, a session clock some bars back: one mutant a rule.",
+  "mutants": [
+    {
+      "id": "PF-1",
+      "mutant": "a function reading a global's past at an offset it is handed runs on every bar in an arm",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (loopDepth === 0 && !atObjectDoor && (fn.rt5Global || fn.condUnsafeCalls)) return true\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/pastInFunctions.test.js",
+      "expectRed": "hist-check-591"
+    },
+    {
+      "id": "PF-2",
+      "mutant": "a field's past in a block of a function counts the block's runs",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (called !== undefined) return called\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/pastInFunctions.test.js",
+      "expectRed": "hist-check-594"
+    },
+    {
+      "id": "PF-3",
+      "mutant": "a record the body writes is copied at the call all the same",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    return writes(def.body, new Set()) ? null : frameBarIndexCopy(",
+      "to": "    return frameBarIndexCopy(",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/pastInFunctions.test.js",
+      "expectRed": "is refused by name where the body"
+    },
+    {
+      "id": "PF-4",
+      "mutant": "only the body itself is asked whether it writes the record",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      return writes(forInFnDefs.get(fn).body, seen)\n",
+      "to": "      return false\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/pastInFunctions.test.js",
+      "expectRed": "is refused by name where the body"
+    },
+    {
+      "id": "PF-5",
+      "mutant": "a record handed in is taken for one the body declares",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": " && !def.params.some((p) => p.name === path.head)) return undefined",
+      "to": ") return undefined",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/pastInFunctions.test.js",
+      "expectRed": "is the call's"
+    },
+    {
+      "id": "PF-6",
+      "mutant": "a rise over a length that changes is not read",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    'ta.rising', 'ta.falling' /* engine 154: `hist-check-585`, 5 columns, 694 of 694 */].map(",
+      "to": "    ].map(",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/pastInFunctions.test.js",
+      "expectRed": "hist-check-585"
+    },
+    {
+      "id": "PF-7",
+      "mutant": "a length cut to nothing is not one",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "(read.value === 0 || cutToNothing(len, read.value, bare, scope))",
+      "to": "read.value === 0",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/pastInFunctions.test.js",
+      "expectRed": "cut to nothing"
+    },
+    {
+      "id": "PF-8",
+      "mutant": "a named half is not followed",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      return bound && bound.kind === 'expr' ? tree(bound.node, d + 1) : null\n",
+      "to": "      return null\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/pastInFunctions.test.js",
+      "expectRed": "cut to nothing"
+    },
+    {
+      "id": "PF-9",
+      "mutant": "a session clock some bars back is not read",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    const session = runSessionBack(node, scope) || runSessionClock(node, scope)\n",
+      "to": "    const session = runSessionClock(node, scope)\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/pastInFunctions.test.js",
+      "expectRed": "hist-check-586"
+    },
+    {
+      "id": "PF-10",
+      "mutant": "the bar asked is this one",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    const past = (e) => (back === 0 ? e : { type: 'offset', arg: e, n: back, tok: node.tok })",
+      "to": "    const past = (e) => e",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/pastInFunctions.test.js",
+      "expectRed": "keeps daylight saving"
+    },
+    {
+      "id": "PF-11",
+      "mutant": "a bar to come is taken for one gone by",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    return Number.isInteger(value) && value >= 0 ? { node: rest, back: value } : null",
+      "to": "    return Number.isInteger(value) ? { node: rest, back: Math.abs(value) } : null",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/pastInFunctions.test.js",
+      "expectRed": "of a bar to come"
+    },
+    {
+      "id": "PF-13",
+      "mutant": "a session input must hold a session",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    const plainChoice = !atObjectDoor && !isSessionString(fallback)\n",
+      "to": "    const plainChoice = false\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/pastInFunctions.test.js",
+      "expectRed": "hist-check-587"
+    },
+    {
+      "id": "PF-14",
+      "mutant": "what an inner call misses is not asked of the outer one",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      if (err && typeof err.frameName === 'string' && owner !== null && frameParameter(err.frameName, scope)) throw err\n      return null\n    } finally { perRunNext",
+      "to": "      return null\n    } finally { perRunNext",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/pastInFunctions.test.js",
+      "expectRed": "reads a global's past"
+    }
+  ]
+}

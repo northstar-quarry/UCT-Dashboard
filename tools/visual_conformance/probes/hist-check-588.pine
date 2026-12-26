@@ -1,0 +1,6 @@
+//@version=5
+indicator("Hist Check 588")
+q = input.session("", "Hours")
+plot(close, "A1")
+plot(na(time("", q)) ? 0 : 1, "A2")
+plot(time("", q) / 60000, "A3")

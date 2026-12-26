@@ -53,7 +53,7 @@
   "varip"
  ],
  "capabilityWords": {
-  "conditional-ta": "a `ta.*` call inside a block (an `if`, a `switch` arm, a `?:` arm) only where that block runs on every bar from the chart's first bar until, at most, it stops for good: the arms of a `switch` (or an `if`) over a setting, where the chosen arm runs on every bar and the others on none (for example `ma = switch kind` with `\"EMA\" => ta.ema(close, len)` and `=> ta.sma(close, len)` arms, `kind` an `input.string`). A block that skips a bar and runs again later, as an `if` on a price condition such as `if close > close[1]` does, is refused by name (`pine:block`): its call would see only the bars its block ran on"
+  "conditional-ta": "a `ta.*` call inside a block (an `if`, a `switch` arm, a `?:` arm) or a loop. A block that skips a bar and runs again later, as `if close > close[1]` does, counts its call over its own runs, as TradingView does: `ta.sma(close, 10)` there is the mean of the last ten bars the block ran on. It is drawn on daily and longer charts that begin at the listing; on other charts only where the bars before the chart cannot change it, else the plot is withheld by name (`pine:block`). To average over every bar, call it above the block. The arms of a `switch` (or an `if`) over a setting are drawn on every chart (`ma = switch kind` with `\"EMA\" => ta.ema(close, len)`, `kind` an `input.string`). In a `for` loop a call keeps one value a bar; `ta.rising`, `ta.falling`, `ta.valuewhen` and the `ta.percentile_*` calls count every pass. `ta.sar` inside a block is refused"
  },
  "families": [
   "line",
@@ -1323,6 +1323,10 @@
    "call": "sum(close, 14)"
   },
   {
+   "name": "syminfo.current_contract",
+   "call": "syminfo.current_contract(close)"
+  },
+  {
    "name": "ta.alma",
    "call": "ta.alma(close, 14, 0.85, 6)"
   },
@@ -1621,6 +1625,7 @@
   "array.new_line",
   "array.new_linefill",
   "array.new_string",
+  "array.new_table",
   "array.percentile_linear_interpolation",
   "array.percentile_nearest_rank",
   "array.percentrank",
@@ -1720,19 +1725,23 @@
  ],
  "symbol": [
   "syminfo.basecurrency",
+  "syminfo.country",
   "syminfo.currency",
   "syminfo.industry",
   "syminfo.mincontract",
+  "syminfo.minmove",
   "syminfo.mintick",
   "syminfo.pointvalue",
   "syminfo.prefix",
+  "syminfo.pricescale",
   "syminfo.root",
   "syminfo.sector",
   "syminfo.session",
   "syminfo.ticker",
   "syminfo.tickerid",
   "syminfo.timezone",
-  "syminfo.type"
+  "syminfo.type",
+  "syminfo.volumetype"
  ],
  "barstate": [
   "barstate.isconfirmed",
@@ -1791,10 +1800,10 @@
   },
   {
    "name": "plotarrow",
-   "ok": false,
+   "ok": true,
    "lane": "host",
-   "state": "runs-elsewhere",
-   "headline": "Runs in alerts; the chart cannot draw it yet: How it is drawn"
+   "state": "runs",
+   "headline": "Runs on the chart and in alerts; screens and scans need a threshold"
   },
   {
    "name": "plotchar",
@@ -1831,8 +1840,8 @@
  "pitfalls": [
   {
    "id": "candle-one-colour",
-   "state": "runs-elsewhere",
-   "standing": true
+   "state": "runs-with-notes",
+   "standing": false
   },
   {
    "id": "drawings-beside-plain-plots",

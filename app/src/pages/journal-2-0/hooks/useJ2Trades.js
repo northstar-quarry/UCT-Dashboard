@@ -61,6 +61,8 @@ export default function useJ2Trades(apiParams) {
     window: data?.window ?? null,
     isLoading,
     error,
+    // the read failed and there is nothing to show (an earlier good read stays on screen through a failed refresh)
+    failed: !!error && data === undefined,
     refresh: () => mutate(),
     mutate,
   }

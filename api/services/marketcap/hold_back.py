@@ -13,7 +13,8 @@ released only if every one passes. Nothing here approves a change of accepted hi
 
 GATE N TOO, WHEN IT NAMES ISSUERS (2026-12-25). The build joins a renamed company's price history; the second calculation
 of its 10x cap steps (step_records.py, sealed methodology) reads the bars of the CURRENT symbol only. PAPL became PTIV on
-2026-12-24, its recorded step of 2025 could not be found again, and one company refused the release for all. A few such
+2026-10-26; with its first PTIV price (2026-12-24) its recorded step of 2025 was not found again, and one company refused
+the release for all. A few such
 issuers (MAX_PARITY) are held like the others; the composed build must still pass N itself. Another step rule than the
 build's, or a served step nobody proved, is not about an issuer and refuses as before.
 

@@ -1,0 +1,141 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Engine 153: a length, an offset or a session the script's own lines settle before bar 0, worked out part by part (`foldedByParts`), and what must not be guessed.",
+ "mutants": [
+  {
+   "id": "LE-1",
+   "mutant": "both arms of a settled choice are asked, not the one it takes",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "return v === null ? null : partValue(v !== 0 ? yes : no, scope, depth + 1, cut)",
+   "to": "return v === null || partValue(yes, scope, depth + 1, cut) === null ? null : partValue(v !== 0 ? yes : no, scope, depth + 1, cut)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Lengths.test.js",
+   "expectRed": "nor one the bars decide"
+  },
+  {
+   "id": "LE-2",
+   "mutant": "a call of the script's own function is not read as its body",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      return body ? partValue(body, scope, depth + 1, cut) : null",
+   "to": "      return null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Lengths.test.js",
+   "expectRed": "over a key its own function gives"
+  },
+  {
+   "id": "LE-3",
+   "mutant": "a name the script's lines settle is not read part by part",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": ": settledNameOf(node.name, node.tok.index)\n      return n ?",
+   "to": ": null\n      return n ?",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Lengths.test.js",
+   "expectRed": "over a key its own function gives"
+  },
+  {
+   "id": "LE-4",
+   "mutant": "a quotient that leaves a fraction is a length",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (both && !cut && !both.exact && !Number.isInteger(both.value)) partsHeld.fraction = true",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Lengths.test.js",
+   "expectRed": "leaves a fraction on the way"
+  },
+  {
+   "id": "LE-5",
+   "mutant": "a `var` written on the first bar is read as its first value above the write",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (!shape || (shape.first !== null && at <= shape.first))",
+   "to": "if (!shape)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Lengths.test.js",
+   "expectRed": "read above the write"
+  },
+  {
+   "id": "LE-6",
+   "mutant": "a `var` an `else` writes on every later bar is read as the first bar left it",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "kept.every(onFirstBar)",
+   "to": "kept.some(onFirstBar)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Lengths.test.js",
+   "expectRed": "on every later bar"
+  },
+  {
+   "id": "LE-7",
+   "mutant": "a test on the first bar is asked as any other",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const v = shape.first !== null && onFirstBar(arm) ? 1 : simpleFoldToks(test, depth)",
+   "to": "const v = simpleFoldToks(test, depth)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Lengths.test.js",
+   "expectRed": "written on the first bar only"
+  },
+  {
+   "id": "LE-8",
+   "mutant": "a column's window is not asked part by part",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (resolved.type !== 'num' && this.settledLength && !own(slot, 'series')) {",
+   "to": "if (false) {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Lengths.test.js",
+   "expectRed": "the arm the chart does not take"
+  },
+  {
+   "id": "LE-9",
+   "mutant": "a call of the script's own function in a length reads as an unknown built-in",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "err.guard === 'pine:function' && callsOwnFunction(e)",
+   "to": "false",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Lengths.test.js",
+   "expectRed": "is the bar's"
+  },
+  {
+   "id": "LE-10",
+   "mutant": "`iff` between two texts is not a settled text for the run",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      return v === null ? null : fixedTextOf(v !== 0 ? yes : no, scope, depth + 1)\n",
+   "to": "      return null\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Lengths.test.js",
+   "expectRed": "handed through a function"
+  },
+  {
+   "id": "LE-11",
+   "mutant": "`iff` between two sessions is not read where it stands",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (node.type === 'call' && node.name === 'iff' && this.pineVersion < 5 && !this.env.get('iff')\n        && (node.args || []).length === 3",
+   "to": "if (false\n        && (node.args || []).length === 3",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Lengths.test.js",
+   "expectRed": "read where it stands"
+  },
+  {
+   "id": "LE-12",
+   "mutant": "a zone the bars choose is refused",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "typeof constantArgOf(zn, scope).text === 'string' || !isTextHere(zn, scope)) throw err",
+   "to": "true) throw err",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Lengths.test.js",
+   "expectRed": "a zone the bars choose"
+  },
+  {
+   "id": "LE-13",
+   "mutant": "a `var` text is no default",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      if (held) loweredDefault = text === null ? lowerExpr(held, root) : str(text)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Lengths.test.js",
+   "expectRed": "as a setting's default"
+  },
+  {
+   "id": "LE-14",
+   "mutant": "`wpr` is read off the closes alone",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (bare === 'wpr' && given.length === 1) {",
+   "to": "if (false) {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Lengths.test.js",
+   "expectRed": "with a length its function takes"
+  },
+  {
+   "id": "LE-15",
+   "mutant": "a list whose items are comparisons is not known to be one",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": " && (el || atObjectDoor || !listOfBool(given[0], scope))",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Lengths.test.js",
+   "expectRed": "over comparisons a function hands back"
+  }
+ ]
+}

@@ -42,7 +42,7 @@ export function isUntouchedRow(row) {
     && row.hidden !== true
     // ⭐ 2026-09-26 — a displaced plot is not the untouched default: the legacy
     // single-plot document has no `plots[].displace`, so it would drop it.
-    && !(Number.isInteger(row.displace) && row.displace < 0)
+    && !(Number.isInteger(row.displace) && row.displace !== 0)
     && String(row.label || '').trim() === ''
     && row.color === BUILDER_INPUTS[0].default
     && row.width === BUILDER_INPUTS[1].default

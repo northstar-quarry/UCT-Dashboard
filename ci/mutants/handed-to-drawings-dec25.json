@@ -1,0 +1,195 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "ENGINE 154 (2026-12-25): what reaches a drawing through a helper, a block, a request, a record or a list, and the small forms that stopped whole scripts (hist-check-616 to -622).",
+  "mutants": [
+    {
+      "id": "HD-1",
+      "mutant": "a theme helper says nothing of its colours",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (resultPaints) record.kinds = kindsHandedOn(armNode, fnScope)\n",
+      "to": "resultPaints = null\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToDrawings.test.js",
+      "expectRed": "a theme helper"
+    },
+    {
+      "id": "HD-2",
+      "mutant": "a block arm that names its value says nothing",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "const given = atObjectDoor ? null : boundNodesOf(ht)",
+      "to": "const given = null",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToDrawings.test.js",
+      "expectRed": "a block whose arm ends by naming it"
+    },
+    {
+      "id": "HD-3",
+      "mutant": "a requested colour is not one",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "return !!asked && asked.type !== 'collection' && holdsColour(asked, scope)",
+      "to": "return false",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToDrawings.test.js",
+      "expectRed": "one asked of another timeframe"
+    },
+    {
+      "id": "HD-4",
+      "mutant": "candles are not asked of the run",
+      "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+      "from": "return askedOfTheRun(`this script is not drawn: ${candleNotes",
+      "to": "return ((why, guard) => no(why, guard, t))(`this script is not drawn: ${candleNotes",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToDrawings.test.js",
+      "expectRed": "candles this door cannot colour"
+    },
+    {
+      "id": "HD-5",
+      "mutant": "a copy reads its original once per field",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (t && recv && recv.type !== 'name' && isUserFn(helper)) {",
+      "to": "if (false) {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToDrawings.test.js",
+      "expectRed": "a copy of a record taken off a list takes one"
+    },
+    {
+      "id": "HD-6",
+      "mutant": "a worked-out point is refused",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "pointFieldNode(v, xField, tok) || pointKept(v, xField, tok, scope)",
+      "to": "pointFieldNode(v, xField, tok)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToDrawings.test.js",
+      "expectRed": "a point a method works out"
+    },
+    {
+      "id": "HD-7",
+      "mutant": "a point is kept outside its arm",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "armDepth > 0 || inDrawArm > 0 || (v.type",
+      "to": "armDepth > 0 || (v.type",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToDrawings.test.js",
+      "expectRed": "but not in an arm"
+    },
+    {
+      "id": "HD-8",
+      "mutant": "no price of a line in an arm",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "&& (atObjectDoor || !isArmJumpObjectOp(fn))) refuseObject(fn, DRAW_IN_ARM_WHY, tok)",
+      "to": ") refuseObject(fn, DRAW_IN_ARM_WHY, tok)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToDrawings.test.js",
+      "expectRed": "reads a drawing only where it is taken"
+    },
+    {
+      "id": "HD-9",
+      "mutant": "a pushed arm is not written out",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "withLiteralReceivers(withBlockWrites(withSplitLines(stmts)))",
+      "to": "withLiteralReceivers(withBlockWrites(stmts))",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToDrawings.test.js",
+      "expectRed": "makes the drawing it pushes"
+    },
+    {
+      "id": "HD-10",
+      "mutant": "no helper in a drawing arm",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    EXPR.CALL])\n",
+      "to": "    ])\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToDrawings.test.js",
+      "expectRed": "may call a helper that keeps nothing"
+    },
+    {
+      "id": "HD-11",
+      "mutant": "a list item is no moving offset",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "err.guard === 'pine:collection' && readsHeldList(e, scope)",
+      "to": "err.guard === 'pine:collection' && false",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToDrawings.test.js",
+      "expectRed": "a past read at a place a list holds"
+    },
+    {
+      "id": "HD-12",
+      "mutant": "no list of tables in the run",
+      "file": "app/src/components/chart/engine/runtime/collections.js",
+      "from": "'linefill', 'table'])",
+      "to": "'linefill'])",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToDrawings.test.js",
+      "expectRed": "a list of tables"
+    },
+    {
+      "id": "HD-13",
+      "mutant": "a request for one value hands back none",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "arityOfLowered(lowered) === 1) lowered = tuple([lowered])",
+      "to": "arityOfLowered(lowered) === 0) lowered = tuple([lowered])",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToDrawings.test.js",
+      "expectRed": "a request for a bracket list of one value"
+    },
+    {
+      "id": "HD-14",
+      "mutant": "the bare vwap in a request is of the close",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "value: { type: 'name', name: 'hlc3', tok: node.tok } }] }, scope)\n        }\n        // ⭐⭐⭐ ENGINE 138",
+      "to": "value: { type: 'name', name: 'close', tok: node.tok } }] }, scope)\n        }\n        // ⭐⭐⭐ ENGINE 138",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToDrawings.test.js",
+      "expectRed": "the bare `ta.vwap` in a request"
+    },
+    {
+      "id": "HD-15",
+      "mutant": "another symbol's bar number says nothing of why",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (inRequestValue && !atObjectDoor && !regionOwn && (node.name === 'bar_index'",
+      "to": "if (false && (node.name === 'bar_index'",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToDrawings.test.js",
+      "expectRed": "bar number is refused for what it is"
+    },
+    {
+      "id": "HD-16",
+      "mutant": "no method on a yes or no written out",
+      "file": "app/src/components/chart/engine/ast/pineRecordCopies.js",
+      "from": "if (!methods.size) return stmts",
+      "to": "if (methods.size >= 0) return stmts",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToDrawings.test.js",
+      "expectRed": "a method on a yes or no written out"
+    },
+    {
+      "id": "HD-17",
+      "mutant": "a Keltner flag must be written",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "else if (isSetting(flag)) span",
+      "to": "else if (false) span",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToDrawings.test.js",
+      "expectRed": "the Keltner range chosen by a setting"
+    },
+    {
+      "id": "HD-18",
+      "mutant": "a Keltner flag may move",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "else if (isSetting(flag)) span",
+      "to": "else if (flag) span",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToDrawings.test.js",
+      "expectRed": "and by nothing that moves"
+    },
+    {
+      "id": "HD-19",
+      "mutant": "half a test of settings will do",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "return fixed(call.left) && fixed(call.right)",
+      "to": "return fixed(call.left) || fixed(call.right)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToDrawings.test.js",
+      "expectRed": "and by nothing that moves"
+    },
+    {
+      "id": "HD-20",
+      "mutant": "no seconds in a date setting",
+      "file": "app/src/components/chart/engine/runtime/runtimeInputs.js",
+      "from": "(?::\\\\d{2})?$`)",
+      "to": "$`)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToDrawings.test.js",
+      "expectRed": "a date setting written with seconds"
+    },
+    {
+      "id": "HD-21",
+      "mutant": "a trailing comma above a function joins it",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "        && startsArm(toks, i)) { header.pop(); break }",
+      "to": "        && startsArm(toks, i) && findTop(header, (t) => isPunct(t, '=>')) >= 0) { header.pop(); break }",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToDrawings.test.js",
+      "expectRed": "a comma left at the end"
+    }
+  ]
+}

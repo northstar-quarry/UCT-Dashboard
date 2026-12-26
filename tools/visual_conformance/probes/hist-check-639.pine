@@ -1,0 +1,33 @@
+//@version=4
+study("Hist Check 639")
+// true range beside a running value, in a function another timeframe runs
+f() =>
+    var int k = 0
+    k := k + 1
+    tr * 1000 + k
+plot(security(syminfo.tickerid, "W", f()), "a1")
+g() =>
+    var float s = 0.0
+    s := s + nz(tr, -100)
+    s
+plot(security(syminfo.tickerid, "W", g()), "a2")
+plot(g(), "a3")
+h(n) =>
+    var float m = 0.0
+    m := max(m, tr[n])
+    m
+plot(security(syminfo.tickerid, "W", h(1)), "a4")
+u(on) =>
+    var int k = 0
+    k := k + 1
+    r = on ? tr : high - low
+    sma(r, 5) + k
+plot(security(syminfo.tickerid, "M", u(true)), "b1")
+plot(security(syminfo.tickerid, "M", u(false)), "b2")
+v() =>
+    var float x = 0.0
+    if close > open
+        x := tr
+    x
+plot(security(syminfo.tickerid, "W", v()), "b3")
+plot(security(syminfo.tickerid, "W", na(tr) ? 1 : 0), "b4")

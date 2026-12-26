@@ -1,0 +1,27 @@
+//@version=6
+indicator("Hist Check 603", overlay = false)
+f() =>
+    t = close > open
+    [close, t]
+u = request.security(syminfo.tickerid, "W", close > open)
+v = request.security(syminfo.tickerid, "W", close > open, lookahead = barmerge.lookahead_on)
+[c, w] = request.security(syminfo.tickerid, "W", f())
+[c1, w1] = request.security(syminfo.tickerid, "M", f())
+g = request.security(syminfo.tickerid, "W", close > open, gaps = barmerge.gaps_on)
+h = request.security(syminfo.tickerid, "W", (close > open)[1])
+plot(u ? 1 : 0, "A1")
+plot(u == false ? 1 : 0, "A2")
+plot(u != u[1] ? 1 : 0, "A3")
+plot(not u ? 1 : 0, "A4")
+plot(w1 ? 1 : 0, "A5")
+plot(w1 != w1[1] ? 1 : 0, "A6")
+plot(w1 == true ? 1 : 0, "A7")
+plot(g ? 1 : 0, "A8")
+plot(g != g[1] ? 1 : 0, "A9")
+plot(g == false ? 1 : 0, "A10")
+plot(h ? 1 : 0, "A11")
+plot(h != h[1] ? 1 : 0, "A12")
+plot(w != w[1] ? 1 : 0, "A13")
+plot(ta.barssince(u != u[1]), "A14")
+plot(str.tostring(w1) == "false" ? 1 : 0, "A15")
+plot(v != v[1] ? 1 : 0, "A16")

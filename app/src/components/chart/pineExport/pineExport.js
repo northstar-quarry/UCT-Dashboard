@@ -585,7 +585,7 @@ const SHAPES = Object.freeze({ circle: 'shape.circle', square: 'shape.square', a
 const LOCATIONS = Object.freeze({ aboveBar: 'location.abovebar', belowBar: 'location.belowbar' })
 const HLINE_STYLE = Object.freeze({ solid: 'hline.style_solid', dotted: 'hline.style_dotted', sparseDotted: 'hline.style_dotted', dashed: 'hline.style_dashed', largeDashed: 'hline.style_dashed' })
 const PLOT_KEYS = new Set(['key', 'label', 'style', 'color', 'width', 'role', 'legend', 'hidden', 'colorMode', 'colorPalette', 'colorUp', 'colorDown', 'marker', 'levels', 'lineStyle', 'sparse', 'endLabel'])
-const MARKER_KEYS = new Set(['shape', 'position', 'size', 'text', 'textFrom'])
+const MARKER_KEYS = new Set(['shape', 'position', 'size', 'text', 'textFrom', 'pine', 'char', 'textColor'])
 const PAINT_KEYS = new Set(['kind', 'title', 'colorMode', 'colorUp', 'colorDown', 'colorPalette', 'opacity'])
 /** Top-level parts of a definition that carry nothing drawn (identity, prose, the Builder's expectations). */
 const QUIET_KEYS = new Set(['schemaVersion', 'id', 'version', 'meta', 'placement', 'inputs', 'plots', 'compute', 'paints', 'objects', 'expectations'])
@@ -808,11 +808,14 @@ export function exportPine(def, opts = {}) {
         }
         const colour = columnColour(p, base, cx, part.label, false)
         cx.helpers.add('uct_mark')
-        const args = [`uct_mark(${v})`, title, `style = ${shape}`, `location = ${loc}`]
+        // (engine 152) a script's own mark goes back as it was written: its character, its words' colour, its size word
+        const glyph = typeof m.char === 'string' && m.char ? m.char : null
+        const args = [`uct_mark(${v})`, title, glyph ? `char = ${strLit(glyph)}` : `style = ${shape}`, `location = ${loc}`]
         if (colour) args.push(`color = ${colour}`)
         if (typeof m.text === 'string' && m.text) args.push(`text = ${strLit(m.text)}`)
-        args.push(`size = ${markerSize(m.size)}`)
-        out.lines.push(`plotshape(${args.join(', ')})`)
+        if (typeof m.textColor === 'string') args.push(`textcolor = ${colourField(m.textColor, cx, part.label)}`)
+        args.push(`size = ${typeof m.pine === 'string' ? `size.${m.pine}` : markerSize(m.size)}`)
+        out.lines.push(`${glyph ? 'plotchar' : 'plotshape'}(${args.join(', ')})`)
         return out
       }
       let style = PLOT_STYLE[p.style || 'line']

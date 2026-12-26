@@ -50,8 +50,8 @@
    "id": "U8-M7",
    "mutant": "vwma's length is not folded (the declaring pass refuses, the script declares nothing)",
    "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "      if (bare === 'vwma' && built[1] && built[1].type !== 'num') {",
-   "to": "      if (false) {",
+   "from": "if ((bare === 'vwma' || bare === 'mom' || bare === 'roc') && built[1]",
+   "to": "if ((bare === 'mom' || bare === 'roc') && built[1]",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/enumKnobTruth.test.js",
    "expectRed": "the MA-family shape"
   },

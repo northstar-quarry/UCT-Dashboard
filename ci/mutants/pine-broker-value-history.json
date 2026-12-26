@@ -15,19 +15,19 @@
    "id": "BVH-2",
    "mutant": "`[1]` reads the bar's own value (the ring is skipped)",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "          if (brokerHistoryAt === null) brokerHistoryAt = offAt\n          return v6BoolHistoryIr(node, scope, histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, hb, offAt), hb), hb)",
-   "to": "          if (brokerHistoryAt === null) brokerHistoryAt = offAt\n          return read(hoisted.slot)",
+   "from": "          slotHistoryGuard(hoisted.slot, offAt)\n          return v6BoolHistoryIr(node, scope, histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, hb, offAt), hb), hb)\n        }\n        const offExpr =",
+   "to": "          slotHistoryGuard(hoisted.slot, offAt)\n          return read(hoisted.slot)\n        }\n        const offExpr =",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/brokerValueHistory.test.js",
    "expectRed": "is the value the script read on the bar before, on every bar"
   },
   {
    "id": "BVH-3",
-   "mutant": "a read inside a function body is committed per call instead of refused",
+   "mutant": "a read inside a function body is served though a fill can land after the script ran on the bar",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "const hoisted = owner === null ? hoistCommittedSeries(node.arg, scope, 'broker history') : null",
-   "to": "const hoisted = hoistCommittedSeries(node.arg, scope, 'broker history')",
+   "from": "          if (brokerHistoryAt === null) brokerHistoryAt = offAt\n",
+   "to": "          if (brokerHistoryAt === null && owner === null) brokerHistoryAt = offAt\n",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/brokerValueHistory.test.js",
-   "expectRed": "a read with no place to commit it once per bar refuses in words"
+   "expectRed": "still refuses there, in a block and in a function"
   },
   {
    "id": "BVH-4",

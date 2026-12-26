@@ -343,7 +343,7 @@ class TestTheTradingViewViewIsOneFactInTwoFiles:
         from api.services import tradingview_session as tv
         js_c = _js_dates_in_export("TRADINGVIEW_UNAPPLIED_CLOSURES")
         js_e = _js_dates_in_export("TRADINGVIEW_UNAPPLIED_EARLY_CLOSES")
-        assert js_c == set(tv.TRADINGVIEW_UNAPPLIED_CLOSURES_YYYYMMDD) and len(js_c) == 6
+        assert js_c == set(tv.TRADINGVIEW_UNAPPLIED_CLOSURES_YYYYMMDD) and len(js_c) == 7
         assert js_e == set(tv.TRADINGVIEW_UNAPPLIED_EARLY_CLOSES_YYYYMMDD) and len(js_e) == 2
         # an exception must name a date the DATASET holds, or it subtracts nothing
         # and reads as a rule that was applied

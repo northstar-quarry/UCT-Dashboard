@@ -111,7 +111,9 @@ describe('A. the indicator\'s pane stands above the price pane', () => {
     const pine = { ...r.definition, id: 'own_marks', plots: r.definition.plots }
     const got = draw(pine, { [keys.ln]: LINE, [keys.mk]: FLAG }, { price: 1, markKey: keys.mk })
     expect(got.held.series.getPane().paneIndex()).toBe(0)
-    expect(got.layers.map((l) => l.series.getPane().paneIndex())).toEqual([0])
+    // (a script's own marks are its glyph layer's, engine 152)
+    expect(got.held.markerLayer.host.getPane().paneIndex()).toBe(0)
+    expect(got.held.markerLayer.glyphMarks.length).toBeGreaterThan(0)
   })
   it('CONTROL: under the price pane it rode that line already', () => {
     const got = draw(def(line(), mark()), { ln: LINE, mk: FLAG })

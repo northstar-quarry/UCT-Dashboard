@@ -49,7 +49,7 @@ export default function ToolsPanel() {
               </section>
             ))}
           </div>
-        ) : <p className={styles.quiet} style={{ marginTop: 'var(--space-lg)' }}>No tool matches “{typed.trim()}”. Try one plain word, like “volume”.</p>}
+        ) : <p className={styles.quiet} style={{ marginTop: 'var(--space-lg)' }}>No tool matches “{typed.trim()}”. Try one plain word, like “volume”{open ? <>, or <button type="button" className={styles.retry} onClick={() => open(`ASK ${/\s/.test(typed.trim()) ? typed.trim() : `what is ${typed.trim()}?`}`)} data-testid="terminal-tools-ask">ask it as a question</button></> : null}.</p>}
       </div>
     </div>
   )

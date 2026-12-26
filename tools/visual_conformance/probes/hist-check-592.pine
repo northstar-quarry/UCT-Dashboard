@@ -1,0 +1,89 @@
+//@version=5
+indicator("Hist Check 592")
+type hold
+    float o
+    float c
+var hold ha = hold.new(na, na)
+ha.c := (nz(ha.o) + close) / 2
+ha.o := na(ha.o[1]) ? open : (nz(ha.o[1]) + nz(ha.c[1])) / 2
+float m = 0.0
+m := close > open ? high : low
+var float k = 0.0
+k += close
+_g = close * 2
+_t = ta.sma(close, 2)
+c = bar_index % 3 == 0
+q1() => close[1]
+q2(i) => close[i]
+q3() => _g[1]
+q4(i) => _g[i]
+q5() => m[1]
+q6(i) => m[i]
+q7() => ha.o[1]
+q8(i) => ha.o[i]
+q9() =>
+    x = _g
+    x[1]
+q10(s) => s[1]
+q11() => k[1]
+q12() => _t[1]
+float r1 = 0
+if c
+    r1 := q1()
+float r2 = 0
+if c
+    r2 := q2(1)
+float r3 = 0
+if c
+    r3 := q3()
+float r4 = 0
+if c
+    r4 := q4(1)
+float r5 = 0
+if c
+    r5 := q5()
+float r6 = 0
+if c
+    r6 := q6(1)
+float r7 = 0
+if c
+    r7 := q7()
+float r8 = 0
+if c
+    r8 := q8(1)
+float r9 = 0
+if c
+    r9 := q9()
+float r10 = 0
+if c
+    r10 := q10(close)
+float r11 = 0
+if c
+    r11 := q10(_g)
+float r12 = 0
+if c
+    r12 := q11()
+float r13 = 0
+if c
+    r13 := q12()
+float r14 = 0
+if c
+    r14 := q10(ha.o)
+float r15 = 0
+if c
+    r15 := q10(m)
+plot(r1, "A1")
+plot(r2, "A2")
+plot(r3, "A3")
+plot(r4, "A4")
+plot(r5, "A5")
+plot(r6, "A6")
+plot(r7, "A7")
+plot(r8, "A8")
+plot(r9, "A9")
+plot(r10, "A10")
+plot(r11, "A11")
+plot(r12, "A12")
+plot(r13, "A13")
+plot(r14, "A14")
+plot(r15, "A15")

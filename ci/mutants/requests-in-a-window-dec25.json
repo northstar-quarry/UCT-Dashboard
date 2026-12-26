@@ -1,0 +1,78 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Requests of a script computed on its last bars only (engine 155): how many bars each has, and what they are lined up with.",
+  "mutants": [
+    {
+      "id": "RW-1",
+      "mutant": "the count is rounded, not cut",
+      "file": "app/src/components/chart/engine/calcBarsWindow.js",
+      "from": "Math.floor((count * a) / b)",
+      "to": "Math.round((count * a) / b)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInAWindow.test.js",
+      "expectRed": "hist-check-650"
+    },
+    {
+      "id": "RW-2",
+      "mutant": "a month is a twelfth of a year",
+      "file": "app/src/components/chart/engine/calcBarsWindow.js",
+      "from": "M: 31 * 86400",
+      "to": "M: 2628003",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInAWindow.test.js",
+      "expectRed": "hist-check-652"
+    },
+    {
+      "id": "RW-3",
+      "mutant": "an unsettled count is guessed",
+      "file": "app/src/components/chart/engine/calcBarsWindow.js",
+      "from": "!/^[0-9]+M$/.test(code) || n === of(365 * 86400 / 12)",
+      "to": "true",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInAWindow.test.js",
+      "expectRed": "two answers"
+    },
+    {
+      "id": "RW-4",
+      "mutant": "a count longer than the chart limits nothing",
+      "file": "app/src/components/chart/engine/runtime/runtimeColumns.js",
+      "from": "if (asks && !win && !(ctx && ctx.calcBarsOf))",
+      "to": "if (false)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInAWindow.test.js",
+      "expectRed": "hist-check-652"
+    },
+    {
+      "id": "RW-5",
+      "mutant": "a request keeps every bar held",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "const keep = Math.max(0, drop)",
+      "to": "const keep = 0",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInAWindow.test.js",
+      "expectRed": "hist-check-649"
+    },
+    {
+      "id": "RW-6",
+      "mutant": "bars we do not hold are not missed",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "(drop <= 0 && !w.listing && (from.inside !== true || target.fromListing === true))",
+      "to": "false",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInAWindow.test.js",
+      "expectRed": "hours: the last 24"
+    },
+    {
+      "id": "RW-7",
+      "mutant": "a windowed run is refused its requests again",
+      "file": "app/src/components/chart/engine/runtime/runtimeColumns.js",
+      "from": " && !(ctx && ctx.calcBarsOf && ctx.framed !== true)",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInAWindow.test.js",
+      "expectRed": "hist-check-649"
+    },
+    {
+      "id": "RW-8",
+      "mutant": "the request is lined up with the window alone",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "supplyOver(requests, w.rows.slice(0, cut + rows.length), { ...ctx, historyFromListing: w.listing }, cut)",
+      "to": "supplyOver(requests, rows, ctx, 0)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInAWindow.test.js",
+      "expectRed": "hist-check-650"
+    }
+  ]
+}

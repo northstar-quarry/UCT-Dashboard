@@ -55,20 +55,19 @@ const FORMS = [
   ['vw-input-time-forms-ms-spy-1d-2026-12-10', 'F06_literal_ms_DAYS', '1652832000000', 'days'],
 ]
 
-// The harness grades each capture WHOLE, with no edit. A plot of the bare constant (`plot(t1)`) is a row our pane
-// hides (a constant draws no series), so the harness can grade its VALUE but not its colour: such a row reads
-// INCONCLUSIVE with "values agree", and is held to exactly that. The rows that decide a member's chart are the
-// `time >= t` rows (D01..D03): each must MATCH on every bar, on the daily and the 15-minute chart.
+// The harness grades each capture WHOLE, with no edit. A plot of the bare constant (`plot(t1)`) is a line our pane draws
+// (engine 152), so its value and its colour are graded on every bar like the `time >= t` rows (D01..D03), which decide a
+// member's chart.
 describe('RULING-0927 r3 — each witnessing capture, graded whole with no edit', () => {
   it.each(['vw-input-time-default-spy-1d-2026-12-10', 'vw-input-time-default-spy-15-2026-12-10',
-    'vw-input-time-zones-str-spy-1d-2026-12-10'])('%s: every `time >= t` row MATCHES; every constant row\'s values agree', (id) => {
+    'vw-input-time-zones-str-spy-1d-2026-12-10'])('%s: every `time >= t` row MATCHES; every constant row too', (id) => {
     const g = gradeCapture(capture(id))
     const rows = g.verdict.plots
     const d = rows.filter((p) => /^D0\d_/.test(p.title))
     const t = rows.filter((p) => /^T0\d_/.test(p.title))
     expect(d.length + t.length).toBeGreaterThanOrEqual(4)
     for (const p of d) expect(p.verdict, `${p.title}: ${p.reason}`).toBe('MATCH')
-    for (const p of t) expect(p.reason, p.title).toMatch(/^values agree, but .*hidden \(constant\)/)
+    for (const p of t) expect(p.verdict, `${p.title}: ${p.reason}`).toBe('MATCH')
     for (const p of rows) expect(p.verdict, `${p.title}: ${p.reason}`).not.toBe('MISMATCH')
   }, T)
 
@@ -116,7 +115,7 @@ describe('RULING-0927 r3 — what stays refused, by name', () => {
     '18 May 2022 00:00 EST',          // a named zone
     'Wed, 18 May 2022 00:00 +0000',   // a weekday
     // (month first, 'Jan 01 2023 00:00:00', was here until engine 147: read since, midnight UTC)
-    '01 Jan 2023 00:00:00',           // seconds with no zone
+    // (seconds with no zone, '01 Jan 2023 00:00:00', was here until engine 154: read since, midnight UTC, `hist-check-619` c1, c2)
   ])('⛔ CONTROL timestamp("%s") is not a witnessed form and refuses by name', (text) => {
     expect(witnessedTimeDefault(text), text).toBe(false)
     const r = reader(`timestamp("${text}")`)

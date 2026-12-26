@@ -216,15 +216,15 @@ def test_an_unknown_mode_RAISES_rather_than_defaulting():
         ic.compute_clock(bars, "D", newest_bar_is_forming=False, mode="vendorr")
 
 
-def test_the_confirmation_hour_is_measured_and_the_early_close_one_says_it_is_not():
+def test_the_confirmation_hours_say_what_was_measured_of_each():
     """20:00 was read on TradingView on 2026-12-23 (``test_bars_evening_confirmation.py`` replays the record). ⚠️ The
-    early-close hour must keep announcing that nobody has read it.
+    early-close hour has one reading, after it (2026-12-24): it must keep saying that nothing was read before.
     """
     src = io.open(ROOT / "api" / "services" / "nyse_calendar.py",
                   encoding="utf-8").read()
     assert nyse_calendar.EXTENDED_CLOSE_HOUR == 20
     assert nyse_calendar.EARLY_EXTENDED_CLOSE_HOUR == 17
-    assert "17:00 IS STILL A GUESS" in src
+    assert "ONE SIDE ONLY" in src and "17:00:35 ET" in src
     assert "(19:22, 20:55)" in src, "the bracket the hour has to sit inside"
 
 

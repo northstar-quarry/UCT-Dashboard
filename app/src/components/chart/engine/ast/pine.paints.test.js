@@ -80,7 +80,14 @@ describe('what no capture witnesses is withheld BY NAME', () => {
     expect(code('bgcolor(color.red, show_last = bar_index)')).toBe('paint:show-last')
     expect(code('f() => display.all\nbgcolor(color.red, display = f())')).toBe('paint:display')
     expect(code('bgcolor(color.red, overlay = true)')).toBe('paint:overlay')
-    expect(code('bgcolor(color.red, force_overlay = true)')).toBe('paint:overlay')
+    expect(code('bgcolor(color.red, force_overlay = close > open)')).toBe('paint:overlay')
+  })
+  it('⭐ ENGINE 152: `force_overlay = true` shades the price chart (hist-check-463)', () => {
+    const of = (v) => paintsOf(host(v5(`plot(close)\non = input.bool(true)\nbgcolor(color.red, force_overlay = ${v})`)))[0]
+    expect(of('true')).toMatchObject({ forceOverlay: true })
+    expect(of('on')).toMatchObject({ forceOverlay: true })
+    expect(of('false').forceOverlay).toBeUndefined()
+    expect(of('true').withheld).toBeUndefined()
   })
   // ⭐ e97 U7 — a display the ONE reader can place (`Resolver.displayOfNode`) is no longer "no capture": off the
   // chart's pane (`display.data_window`) the paint is not drawn, as a plot off the pane is not (U6)

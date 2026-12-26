@@ -2,7 +2,7 @@
 //
 // WHAT TIME IT WAS WHEN A CAPTURE WAS TAKEN, for the one bar state that needs it: a day's, a week's or a month's bar has
 // closed and TradingView still says `barstate.isconfirmed` = false, until 20:00 New York on its last session (0 at 19:59:41
-// and 1 at 20:00:17 on 2026-12-23; 17:00 on an early-close day is the same four hours after the close, not a reading). The
+// and 1 at 20:00:17 on 2026-12-23; 17:00 on an early-close day, read confirmed at 17:00:35 on 2026-12-24). The
 // server tells the page this (`newest_bar_unconfirmed`); here the capture's own stamp does.
 import { closeTime, covers, isTradingDay } from '../../../../../lib/marketClock/sessionCalendar.js'
 

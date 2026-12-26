@@ -54,8 +54,15 @@ def test_a_known_crash_stays(day):
 
 def test_a_move_the_next_day_confirms_stays():
     s = run("2026-11-18", h=55.0)
-    s[3] = {**s[3], "h": 50.0}
+    s[3] = {**s[3], "o": 45.0, "h": 50.0, "c": 48.0}                    # it TRADED there: the body is up too
     assert cb._trim_lone_prints(s) is s
+
+
+def test_a_run_of_impossible_wicks_does_not_vouch_for_itself():
+    s = run("2026-12-08", n=7)                      # JUPUSD, 2026-12-08: four hours in a row at a 1,500th of the price
+    for i in (2, 3, 4):
+        s[i] = {**s[i], "l": 0.0007}
+    assert [b["l"] for b in cb._trim_lone_prints(s)] == [0.9, 0.9, 0.9, 1.0, 0.9, 0.9, 0.9]
 
 
 def test_the_newest_bar_is_never_cut():

@@ -189,8 +189,8 @@ describe('the refusal names what stops the request', () => {
     })
   }
   it('a line of the function that does not run on the requested bars yet', () => {
-    const msg = refusal(script('n = input.int(3)', 'low3(k) =>', '    float m = na', '    for i = 0 to k', '        m := math.min(nz(m, low[i]), low[i])', '    m', `plot(${req('"W"', 'low3(n)')})`))
-    expect(msg).toMatch(/`low3` has to run on the requested bars, and a line of it does not yet \(line 7\)/)
+    const msg = refusal(script('n = input.int(3)', 'low3(k) =>', '    e = ta.ema(low, 4)', '    float m = 0.0', '    for i = 0 to k', '        m := m + ta.ema(e, 3)', '    m', `plot(${req('"W"', 'low3(n)')})`))
+    expect(msg).toMatch(/`low3` has to run on the requested bars, and a line of it does not yet: runtime:conditional-history/)
   })
 })
 

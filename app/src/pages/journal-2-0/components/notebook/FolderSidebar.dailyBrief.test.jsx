@@ -35,6 +35,16 @@ function renderSidebar(props = {}) {
     </MemoryRouter>,
   )
 }
+describe('All notes when the count was not read', () => {
+  it('draws no number (a 0 would say the notes are gone); CONTROL a read count of 0 is drawn', () => {
+    const { unmount } = renderSidebar({ notesTotal: null })
+    expect(screen.getByRole('treeitem', { name: 'All notes' }).textContent).toBe('All notes')
+    unmount()
+    renderSidebar({ notesTotal: 0 })
+    expect(screen.getByRole('treeitem', { name: 'All notes, 0' }).textContent).toBe('All notes0')
+  })
+})
+
 const treeRows = () => Array.from(screen.getByRole('tree', { name: 'Folders' }).querySelectorAll('[role="treeitem"]'))
   .map((el) => el.getAttribute('aria-label'))
 

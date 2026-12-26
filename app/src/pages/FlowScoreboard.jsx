@@ -137,7 +137,7 @@ export default function FlowScoreboard({ embedded = false, mine: mineProp = fals
         </div>
         <h1 className={styles.heroTitle}>Every pick, tracked. Every outcome, public.</h1>
         <p className={styles.heroSub}>
-          Every Top Flow pick is saved the moment it&rsquo;s flagged and snapshotted daily
+          The day&rsquo;s Top 10 Flow Picks are saved after each close and tracked daily
           until expiration — winners, losers, all of it. No cherry-picking, no deleted
           calls. This is the tape.
         </p>

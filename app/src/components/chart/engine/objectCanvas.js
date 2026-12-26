@@ -71,11 +71,13 @@ export const LABEL_ANCHOR = Object.freeze({
   *  adapter reads the SAME vocabulary — a `size = size.small` label on the
   *  canvas and a `text_size = size.small` cell in the table must mean one
   *  number, and two private copies is how they stop meaning one number. */
+import { drawingDash } from './tvDashes.js'
 import { spreadLabels, leftEdgeShift, paneEdgeShift, fitSideways } from './objectLabelSpread.js'
 import { staggerLabels, STAGGER_CAP } from './objectLabelStagger.js'
 import { POINT_SIZE_ANCHORS, pointSizeWord } from './objectPointSizes.js'
 import { paintTradeMarkers } from './tradeMarkerPaint.js'
 import { parseHex, contrastRatio } from './oklab.js'
+import { drawPineArrowhead, onPixel, paintPineBox, paintPineLabels } from './pineDrawings.js'
 import { isClearColour } from './paintPrimitive.js'
 
 /** ⭐⭐ visual step 12 — AUTO-CONTRAST LABEL TEXT. A label that names no text colour is written in white
@@ -131,6 +133,7 @@ export const fontStyleOf = (fmt) => {
   return `${f.includes('italic') ? 'italic ' : ''}${f.includes('bold') ? 'bold ' : ''}`
 }
 
+/** A pasted Deepvue indicator's dashes; a Pine script's are TradingView's (`tvDashes.js`). */
 const DASH = Object.freeze({
   solid: [], dashed: [6, 4], dotted: [2, 3], arrow_left: [], arrow_right: [], arrow_both: [],
 })
@@ -225,7 +228,7 @@ const labelLines = (text) => String(text).split('\n')
 /** ⭐ A MEASURED glyph (`GLYPH_BOX`), drawn to fill its measured box: `x` the anchor's x, `[w, h, top]`
  *  the box (top from the anchor's y). A triangle's apex is the box's far edge; a flag is a pennant on
  *  a pole down its left side. */
-function drawGlyphBox(ctx, style, x, y, [w, h, top], c) {
+export function drawGlyphBox(ctx, style, x, y, [w, h, top], c) {
   const x0 = x - w / 2
   const y0 = y + top
   ctx.fillStyle = c
@@ -688,6 +691,8 @@ const STACK_GAP = 2
  * @returns {{drawn:object, skipped:object}}
  */
 export function paintObjects(ctx, state, m) {
+  // ⛔ TradingView's dashes (`drawingDash`, measured) are a Pine script's: any other's are what they were
+  const dashOf = state && state.pine === true ? drawingDash : (style) => DASH[style] || []
   // ⛔ the polyline counters appear only when the state HOLDS a polyline: the painter's report is pinned by
   // golden (labelSingleLine / objectNonLabel), and a state with no polyline paints and reports exactly as before.
   const hasPolylines = !!(state && Array.isArray(state.polylines) && state.polylines.length > 0)
@@ -799,189 +804,217 @@ export function paintObjects(ctx, state, m) {
   // ── boxes first: they are backgrounds, and a line drawn under a box is a
   // line the author cannot see. Pine paints in creation order within a family,
   // and families in this order, which is what a member is used to.
-  for (const b of state.boxes || []) {
-    const a = xy(b.left, b.top, b.bleft)
-    const c = xy(b.right, b.bottom, b.bright)
-    if (!a || !c || a.y === null || c.y === null) { skipped.box += 1; continue }
-    let x1 = a.x
-    let x2 = c.x
-    if (b.extend !== 'right' && b.extend !== 'both') reachesAhead(c.x, b.bright)
-    if (b.extend === 'right' || b.extend === 'both') x2 = RIGHT
-    if (b.extend === 'left' || b.extend === 'both') x1 = LEFT
-    // ⭐ (2026-12-20, N154) a JavaScript box on ONE bar is that bar's width, centred on it (a Pine box keeps zero width)
-    if (b.bar_wide === true && x1 === x2) {
-      const sp = fr ? spacing(fr.prev, fr.last) || spacing(fr.first, fr.second) : null
-      const half = sp ? sp.dx / 2 : 3
-      x1 -= half; x2 += half
-    }
-    place(x1, x2, a.y, c.y)
-    ctx.save()
-    if (b.bgcolor) {
-      ctx.fillStyle = b.bgcolor
-      ctx.fillRect(x1, a.y, x2 - x1, c.y - a.y)
-    }
-    if (b.border_width > 0 && b.border_color) {
-      ctx.strokeStyle = b.border_color
-      ctx.lineWidth = b.border_width
-      ctx.setLineDash(DASH[b.border_style] || [])
-      ctx.strokeRect(x1, a.y, x2 - x1, c.y - a.y)
-    }
-    // ⭐⭐ UIE PHASE 2 (M5) — A BOX'S TEXT, where its author put it (`text_halign` /
-    // `text_valign`, centred unless said), one line per `\n`. It was carried into the
-    // render state and never painted.
-    if (b.text) {
-      const px = textSizePx(b.text_size, 'boxTable')
-      const lines = String(b.text).split('\n')
-      const left = Math.min(x1, x2)
-      const right = Math.max(x1, x2)
-      const top = Math.min(a.y, c.y)
-      const bottom = Math.max(a.y, c.y)
-      ctx.setLineDash([])
-      ctx.font = `${fontStyleOf(b.text_formatting)}${px}px -apple-system, Segoe UI, sans-serif`
-      ctx.fillStyle = b.text_color || '#000000'
-      ctx.textAlign = b.text_halign === 'left' ? 'left' : b.text_halign === 'right' ? 'right' : 'center'
-      ctx.textBaseline = 'middle'
-      // ⭐⭐ (2026-12-22, a support zone from 504 bars back: its middle is off the screen, and the member saw a band with no name)
-      // THE CHART'S OWN SCRIPT'S TEXT IS PLACED IN THE PART OF ITS BOX ON SCREEN, by its own alignment. It slides with the edge; its
-      // height and size are the box's. Where that part is too narrow for it, it is drawn where the whole box puts it. ⛔ Not a Pine
-      // script's, nor a ported one's.
-      let [from, to] = [left, right]
-      if (state.boxTextInView && (left < 0 || right > plotRight) && typeof ctx.measureText === 'function') {
-        const [l, r] = [Math.max(left, 0), Math.min(right, plotRight)]
-        const wide = r > l ? Math.max(...lines.map((t) => (t ? ctx.measureText(t).width : 0))) + (b.text_halign === 'left' || b.text_halign === 'right' ? 4 : 0) : Infinity
-        if (wide <= r - l) { from = l; to = r }
+  // ⭐⭐ ENGINE 152 (`hist-check-504`, `-513`, `-515`) — …BUT A PINE SCRIPT'S FAMILIES STAND, BOTTOM TO TOP: fills between lines, lines, polylines,
+  // boxes, labels. ⚰️ Its lines crossed a box TradingView draws over them.
+  const pine = state.pine === true
+  const paintBoxes = () => {
+    for (const b of state.boxes || []) {
+      const a = xy(b.left, b.top, b.bleft)
+      const c = xy(b.right, b.bottom, b.bright)
+      if (!a || !c || a.y === null || c.y === null) { skipped.box += 1; continue }
+      let x1 = a.x
+      let x2 = c.x
+      if (b.extend !== 'right' && b.extend !== 'both') reachesAhead(c.x, b.bright)
+      if (b.extend === 'right' || b.extend === 'both') x2 = RIGHT
+      if (b.extend === 'left' || b.extend === 'both') x1 = LEFT
+      // ⭐ (2026-12-20, N154) a JavaScript box on ONE bar is that bar's width, centred on it (a Pine box keeps zero width)
+      if (b.bar_wide === true && x1 === x2) {
+        const sp = fr ? spacing(fr.prev, fr.last) || spacing(fr.first, fr.second) : null
+        const half = sp ? sp.dx / 2 : 3
+        x1 -= half; x2 += half
       }
-      const tx = b.text_halign === 'left' ? from + 4 : b.text_halign === 'right' ? to - 4 : (from + to) / 2
-      const lh = px + 2
-      const block = lh * lines.length
-      const y0 = b.text_valign === 'top' ? top + 2 + lh / 2
-        : b.text_valign === 'bottom' ? bottom - 2 - block + lh / 2
-          : (top + bottom) / 2 - block / 2 + lh / 2
-      lines.forEach((t, i) => ctx.fillText(t, tx, y0 + i * lh))
+      place(x1, x2, a.y, c.y)
+      ctx.save()
+      if (pine) {
+        paintPineBox(ctx, b, { x1, x2, y1: a.y, y2: c.y }, dashOf)
+        ctx.restore()
+        seen(x1, a.y); seen(x2, c.y)
+        drawn.box += 1
+        continue
+      }
+      if (b.bgcolor) {
+        ctx.fillStyle = b.bgcolor
+        ctx.fillRect(x1, a.y, x2 - x1, c.y - a.y)
+      }
+      if (b.border_width > 0 && b.border_color) {
+        ctx.strokeStyle = b.border_color
+        ctx.lineWidth = b.border_width
+        ctx.setLineDash(dashOf(b.border_style, b.border_width))
+        ctx.strokeRect(x1, a.y, x2 - x1, c.y - a.y)
+      }
+      // ⭐⭐ UIE PHASE 2 (M5) — A BOX'S TEXT, where its author put it (`text_halign` /
+      // `text_valign`, centred unless said), one line per `\n`. It was carried into the
+      // render state and never painted.
+      if (b.text) {
+        const px = textSizePx(b.text_size, 'boxTable')
+        const lines = String(b.text).split('\n')
+        const left = Math.min(x1, x2)
+        const right = Math.max(x1, x2)
+        const top = Math.min(a.y, c.y)
+        const bottom = Math.max(a.y, c.y)
+        ctx.setLineDash([])
+        ctx.font = `${fontStyleOf(b.text_formatting)}${px}px -apple-system, Segoe UI, sans-serif`
+        ctx.fillStyle = b.text_color || '#000000'
+        ctx.textAlign = b.text_halign === 'left' ? 'left' : b.text_halign === 'right' ? 'right' : 'center'
+        ctx.textBaseline = 'middle'
+        // ⭐⭐ (2026-12-22, a support zone from 504 bars back: its middle is off the screen, and the member saw a band with no name)
+        // THE CHART'S OWN SCRIPT'S TEXT IS PLACED IN THE PART OF ITS BOX ON SCREEN, by its own alignment. It slides with the edge; its
+        // height and size are the box's. Where that part is too narrow for it, it is drawn where the whole box puts it. ⛔ Not a Pine
+        // script's, nor a ported one's.
+        let [from, to] = [left, right]
+        if (state.boxTextInView && (left < 0 || right > plotRight) && typeof ctx.measureText === 'function') {
+          const [l, r] = [Math.max(left, 0), Math.min(right, plotRight)]
+          const wide = r > l ? Math.max(...lines.map((t) => (t ? ctx.measureText(t).width : 0))) + (b.text_halign === 'left' || b.text_halign === 'right' ? 4 : 0) : Infinity
+          if (wide <= r - l) { from = l; to = r }
+        }
+        const tx = b.text_halign === 'left' ? from + 4 : b.text_halign === 'right' ? to - 4 : (from + to) / 2
+        const lh = px + 2
+        const block = lh * lines.length
+        const y0 = b.text_valign === 'top' ? top + 2 + lh / 2
+          : b.text_valign === 'bottom' ? bottom - 2 - block + lh / 2
+            : (top + bottom) / 2 - block / 2 + lh / 2
+        lines.forEach((t, i) => ctx.fillText(t, tx, y0 + i * lh))
+      }
+      ctx.restore()
+      seen(x1, a.y); seen(x2, c.y)
+      drawn.box += 1
     }
-    ctx.restore()
-    seen(x1, a.y); seen(x2, c.y)
-    drawn.box += 1
   }
 
-  for (const l of state.lines || []) {
-    const a = xy(l.x1, l.y1, l.bx1)
-    const b = xy(l.x2, l.y2, l.bx2)
-    if (!a || !b || a.y === null || b.y === null) { skipped.line += 1; continue }
-    let { x: x1, y: y1 } = a
-    let { x: x2, y: y2 } = b
-    if (l.extend !== 'right' && l.extend !== 'both') { reachesAhead(a.x, l.bx1); reachesAhead(b.x, l.bx2) }
-    // ⭐ EXTENDING A LINE KEEPS ITS SLOPE. Snapping the endpoint to the pane
-    // edge without following the slope turns a trend line into a horizontal
-    // one, which is a different claim about the market.
-    // ⚰️ (2026-12-12, impossible_refuse-026) A VERTICAL LINE EXTENDS UP AND DOWN. Both its ends have one x, so snapping them to
-    // the plot's left and right edges drew a near-flat diagonal across the chart instead of a line from top to bottom.
-    // (2026-12-20, set N N076) a POINT (both ends one place: yesterday's high drawn from today's bar) extended runs flat to the
-    // side, never up or down: as upright it drew a stray vertical stroke from its price to the pane's edge.
-    const upright = x1 === x2 && y1 !== y2
-    if (upright && l.extend && l.extend !== 'none') {
-      const down = y2 >= y1
-      const [far, near] = down ? [height, 0] : [0, height]
-      if (l.extend === 'right' || l.extend === 'both') y2 = far
-      if (l.extend === 'left' || l.extend === 'both') y1 = near
-    } else if (l.extend === 'right' || l.extend === 'both') {
-      if (x2 !== x1) { y2 += ((RIGHT - x2) * (y2 - y1)) / (x2 - x1) }
-      x2 = RIGHT
+  const paintLines = () => {
+    const placed = []
+    const strokes = () => {
+      for (const { l, x1, y1, x2, y2 } of placed) {
+        ctx.save()
+        ctx.strokeStyle = l.color
+        ctx.lineWidth = Math.max(1, l.width || 1)
+        ctx.setLineDash(dashOf(l.style, Math.max(1, l.width || 1)))
+        ctx.beginPath()
+        ctx.moveTo(x1, y1)
+        ctx.lineTo(x2, y2)
+        ctx.stroke()
+        ctx.restore()
+        // ⭐ UIE PHASE 2 (M5) — `line.style_arrow_*` were drawn as plain solid lines: the
+        // head sits on the end the style names, pointing along the line.
+        if (l.style === 'arrow_right' || l.style === 'arrow_left' || l.style === 'arrow_both') {
+          const w = Math.max(1, l.width || 1)
+          const [head, size] = pine ? [drawPineArrowhead, w] : [drawArrowhead, 5 + 2 * w]
+          if (l.style !== 'arrow_left') head(ctx, x1, y1, x2, y2, size, l.color)
+          if (l.style !== 'arrow_right') head(ctx, x2, y2, x1, y1, size, l.color)
+        }
+      }
     }
-    if (!upright && (l.extend === 'left' || l.extend === 'both')) {
-      if (x2 !== x1) { y1 -= ((x1 - LEFT) * (y2 - y1)) / (x2 - x1) }
-      x1 = LEFT
+    for (const l of state.lines || []) {
+      const a = xy(l.x1, l.y1, l.bx1)
+      const b = xy(l.x2, l.y2, l.bx2)
+      if (!a || !b || a.y === null || b.y === null) { skipped.line += 1; continue }
+      let { x: x1, y: y1 } = a
+      let { x: x2, y: y2 } = b
+      if (l.extend !== 'right' && l.extend !== 'both') { reachesAhead(a.x, l.bx1); reachesAhead(b.x, l.bx2) }
+      // ⭐ EXTENDING A LINE KEEPS ITS SLOPE. Snapping the endpoint to the pane
+      // edge without following the slope turns a trend line into a horizontal
+      // one, which is a different claim about the market.
+      // ⚰️ (2026-12-12, impossible_refuse-026) A VERTICAL LINE EXTENDS UP AND DOWN. Both its ends have one x, so snapping them to
+      // the plot's left and right edges drew a near-flat diagonal across the chart instead of a line from top to bottom.
+      // (2026-12-20, set N N076) a POINT (both ends one place: yesterday's high drawn from today's bar) extended runs flat to the
+      // side, never up or down: as upright it drew a stray vertical stroke from its price to the pane's edge.
+      const upright = x1 === x2 && y1 !== y2
+      if (upright && l.extend && l.extend !== 'none') {
+        const down = y2 >= y1
+        const [far, near] = down ? [height, 0] : [0, height]
+        if (l.extend === 'right' || l.extend === 'both') y2 = far
+        if (l.extend === 'left' || l.extend === 'both') y1 = near
+      } else if (l.extend === 'right' || l.extend === 'both') {
+        if (x2 !== x1) { y2 += ((RIGHT - x2) * (y2 - y1)) / (x2 - x1) }
+        x2 = RIGHT
+      }
+      if (!upright && (l.extend === 'left' || l.extend === 'both')) {
+        if (x2 !== x1) { y1 -= ((x1 - LEFT) * (y2 - y1)) / (x2 - x1) }
+        x1 = LEFT
+      }
+      place(x1, x2, y1, y2)
+      if (pine) [x1, y1, x2, y2] = [x1, y1, x2, y2].map((v) => onPixel(v, Math.max(1, l.width || 1)))
+      placed.push({ l, x1, y1, x2, y2 })
+      lineById.set(l.id, { x1, y1, x2, y2 })
+      seen(x1, y1); seen(x2, y2)
+      drawn.line += 1
     }
-    place(x1, x2, y1, y2)
-    ctx.save()
-    ctx.strokeStyle = l.color
-    ctx.lineWidth = Math.max(1, l.width || 1)
-    ctx.setLineDash(DASH[l.style] || [])
-    ctx.beginPath()
-    ctx.moveTo(x1, y1)
-    ctx.lineTo(x2, y2)
-    ctx.stroke()
-    ctx.restore()
-    // ⭐ UIE PHASE 2 (M5) — `line.style_arrow_*` were drawn as plain solid lines: the
-    // head sits on the end the style names, pointing along the line.
-    if (l.style === 'arrow_right' || l.style === 'arrow_left' || l.style === 'arrow_both') {
-      const size = 5 + 2 * Math.max(1, l.width || 1)
-      if (l.style !== 'arrow_left') drawArrowhead(ctx, x1, y1, x2, y2, size, l.color)
-      if (l.style !== 'arrow_right') drawArrowhead(ctx, x2, y2, x1, y1, size, l.color)
-    }
-    lineById.set(l.id, { x1, y1, x2, y2 })
-    seen(x1, y1); seen(x2, y2)
-    drawn.line += 1
-  }
 
-  // ── fills between two lines, as the quadrilateral they bound
-  for (const f of state.fills || []) {
-    const a = lineById.get(f.a)
-    const b = lineById.get(f.b)
-    if (!a || !b) { skipped.linefill += 1; continue }
-    ctx.save()
-    ctx.fillStyle = f.color
-    ctx.beginPath()
-    ctx.moveTo(a.x1, a.y1)
-    // ⭐⭐ (2026-12-16, capability K021) A WEDGE ENDS AT ITS POINT. Two lines that cross between their ends bound a crossed
-    // shape, and the plain quadrilateral shades both halves of it; a fill marked `wedge` is the half on the lines' starts.
-    const meet = f.wedge === true ? crossingOf(a, b) : null
-    if (meet) {
-      ctx.lineTo(meet.x, meet.y)
-    } else {
-      ctx.lineTo(a.x2, a.y2)
-      ctx.lineTo(b.x2, b.y2)
-    }
-    ctx.lineTo(b.x1, b.y1)
-    ctx.closePath()
-    ctx.fill()
-    ctx.restore()
-    drawn.linefill += 1
-  }
-
-  // ⭐⭐ ENGINE 102 — polylines, in creation order: the fill (a `closed` shape's inside) under its
-  // own outline. `curved = false` is straight segments point to point; `curved = true` passes
-  // through every point on a Catmull-Rom curve (drawn as cubic Béziers).
-  for (const pl of state.polylines || []) {
-    const pts = []
-    for (const q of pl.points || []) {
-      const at = xy(q.x, q.y, q.bx)
-      if (!at || at.y === null) { pts.length = 0; break }
-      reachesAhead(at.x, q.bx)
-      pts.push(at)
-    }
-    if (pts.length < 2) { skipped.polyline += 1; continue }
-    ctx.save()
-    ctx.beginPath()
-    ctx.moveTo(pts[0].x, pts[0].y)
-    const n = pts.length
-    const ring = pl.closed
-    const segs = ring ? n : n - 1
-    for (let i = 0; i < segs; i += 1) {
-      const p1 = pts[i]
-      const p2 = pts[(i + 1) % n]
-      if (!pl.curved) { ctx.lineTo(p2.x, p2.y); continue }
-      const p0 = i > 0 ? pts[i - 1] : (ring ? pts[n - 1] : p1)
-      const p3 = i + 2 < n ? pts[i + 2] : (ring ? pts[(i + 2) % n] : p2)
-      ctx.bezierCurveTo(p1.x + (p2.x - p0.x) / 6, p1.y + (p2.y - p0.y) / 6,
-        p2.x - (p3.x - p1.x) / 6, p2.y - (p3.y - p1.y) / 6, p2.x, p2.y)
-    }
-    if (ring) ctx.closePath()
-    if (pl.fill_color && ring) {
-      ctx.fillStyle = pl.fill_color
+    // a Pine script's fills lie under its lines (`hist-check-502`); another's over them, as they did
+    if (!pine) strokes()
+    // ── fills between two lines, as the quadrilateral they bound
+    for (const f of state.fills || []) {
+      const a = lineById.get(f.a)
+      const b = lineById.get(f.b)
+      if (!a || !b) { skipped.linefill += 1; continue }
+      ctx.save()
+      ctx.fillStyle = f.color
+      ctx.beginPath()
+      ctx.moveTo(a.x1, a.y1)
+      // ⭐⭐ (2026-12-16, capability K021) A WEDGE ENDS AT ITS POINT. Two lines that cross between their ends bound a crossed
+      // shape, and the plain quadrilateral shades both halves of it; a fill marked `wedge` is the half on the lines' starts.
+      const meet = f.wedge === true ? crossingOf(a, b) : null
+      if (meet) {
+        ctx.lineTo(meet.x, meet.y)
+      } else {
+        ctx.lineTo(a.x2, a.y2)
+        ctx.lineTo(b.x2, b.y2)
+      }
+      ctx.lineTo(b.x1, b.y1)
+      ctx.closePath()
       ctx.fill()
+      ctx.restore()
+      drawn.linefill += 1
     }
-    if (pl.line_color) {
-      ctx.strokeStyle = pl.line_color
-      // ⭐ (hist-check-248) a width of 0, below it or missing is TradingView's thinnest line, as for a `line` above
-      ctx.lineWidth = Math.max(1, pl.line_width || 1)
-      ctx.setLineDash(DASH[pl.line_style] || [])
-      ctx.stroke()
-    }
-    ctx.restore()
-    for (const q of pts) seen(q.x, q.y)
-    drawn.polyline += 1
+    if (pine) strokes()
   }
+
+  const paintPolylines = () => {
+    // ⭐⭐ ENGINE 102 — polylines, in creation order: the fill (a `closed` shape's inside) under its
+    // own outline. `curved = false` is straight segments point to point; `curved = true` passes
+    // through every point on a Catmull-Rom curve (drawn as cubic Béziers).
+    for (const pl of state.polylines || []) {
+      const pts = []
+      for (const q of pl.points || []) {
+        const at = xy(q.x, q.y, q.bx)
+        if (!at || at.y === null) { pts.length = 0; break }
+        reachesAhead(at.x, q.bx)
+        pts.push(at)
+      }
+      if (pts.length < 2) { skipped.polyline += 1; continue }
+      ctx.save()
+      ctx.beginPath()
+      ctx.moveTo(pts[0].x, pts[0].y)
+      const n = pts.length
+      const ring = pl.closed
+      const segs = ring ? n : n - 1
+      for (let i = 0; i < segs; i += 1) {
+        const p1 = pts[i]
+        const p2 = pts[(i + 1) % n]
+        if (!pl.curved) { ctx.lineTo(p2.x, p2.y); continue }
+        const p0 = i > 0 ? pts[i - 1] : (ring ? pts[n - 1] : p1)
+        const p3 = i + 2 < n ? pts[i + 2] : (ring ? pts[(i + 2) % n] : p2)
+        ctx.bezierCurveTo(p1.x + (p2.x - p0.x) / 6, p1.y + (p2.y - p0.y) / 6,
+          p2.x - (p3.x - p1.x) / 6, p2.y - (p3.y - p1.y) / 6, p2.x, p2.y)
+      }
+      if (ring) ctx.closePath()
+      if (pl.fill_color && ring) {
+        ctx.fillStyle = pl.fill_color
+        ctx.fill()
+      }
+      if (pl.line_color) {
+        ctx.strokeStyle = pl.line_color
+        // ⭐ (hist-check-248) a width of 0, below it or missing is TradingView's thinnest line, as for a `line` above
+        ctx.lineWidth = Math.max(1, pl.line_width || 1)
+        ctx.setLineDash(dashOf(pl.line_style, Math.max(1, pl.line_width || 1)))
+        ctx.stroke()
+      }
+      ctx.restore()
+      for (const q of pts) seen(q.x, q.y)
+      drawn.polyline += 1
+    }
+  }
+  for (const paint of pine ? [paintLines, paintPolylines, paintBoxes] : [paintBoxes, paintLines, paintPolylines]) paint()
 
   // ⭐ (2026-12-12) how far each body stands off its bar so that none covers another (`objectLabelSpread.js`)
   const levels = state.labelSpacing ? (state.ported ? EVERY_BAR : levelBars(state)) : null
@@ -1025,8 +1058,16 @@ export function paintObjects(ctx, state, m) {
     const tw = Math.max(...lines.map((t) => (t ? ctx.measureText(t).width : 0)))
     return inFromLeft(align === 'right' ? x - tw : x - tw / 2, x)
   }
+  if (pine) {
+    const sp = fr ? spacing(fr.prev, fr.last) || spacing(fr.first, fr.second) : null
+    const edgeY = (lb) => (m.band ? m.band.top : 0) + (m.band ? m.band.height : height) * (lb.yloc === 'abovebar' ? 0.12 : 0.88)
+    const said = paintPineLabels(ctx, state.labels || [], { barPx: sp ? sp.dx : null, takes, seen, overflows: overflowsAt,
+      place: (lb) => { const p = xy(lb.x, lb.y, lb.bx); if (!p) return null; const y = p.y !== null ? p.y : atBar(lb) ?? edgeY(lb); place(p.x, p.x, y, y); return { x: p.x, y } },
+      stands: (lb) => { const p = xy(lb.x, lb.y, lb.bx); return !!p && p.y === null && atBar(lb) !== null } })
+    drawn.label += said.drawn; skipped.label += said.skipped
+  }
   let penFont = null
-  for (const lb of state.labels || []) {
+  for (const lb of pine ? [] : state.labels || []) {
     const p0 = xy(lb.x, lb.y, lb.bx)
     if (!p0) { skipped.label += 1; continue }
     // ⭐ (2026-12-19, DRW-07) the program's pixel nudge moves the point the label is drawn at (absent: the same object)
@@ -1266,6 +1307,7 @@ export function layoutTables(state) {
     return {
       id: t.id,
       ...(state.ported ? { ported: true } : {}),
+      ...(state.pine === true ? { pine: true } : {}),
       anchor: TABLE_ANCHORS[t.position] || TABLE_ANCHORS.top_right,
       position: t.position,
       cols,

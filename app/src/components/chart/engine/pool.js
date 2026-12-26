@@ -60,6 +60,7 @@
 // placement at all.
 import { guidesStyled, withDrawnColours } from './drawnColours'
 import { withLevelNumbers } from './numberSettings.js'
+import { withLevelTree } from './levelTree.js'
 import { withLevelsInAutoscale } from './hlineLevels'
 import { ALPHA, withAlpha, withAlphaByte } from '../designTokens'
 import { fromGradient, objectHexToPacked, packedToObjectHex } from './runtime/colours'
@@ -77,6 +78,7 @@ import { MAIN_PRICE_SCALE_ID } from './placement'
 import { presentedPlot, plotHiddenByMember, histogramBaseline } from './presentation'
 import { LINE_WIDTH_HARD_MAX } from './defSchema'
 import { inputsAsServed, hasServerGate } from './legacyInputs'
+import { inkBaseOf, inkScalesBase, pointInkOf } from './pointInkPrimitive'
 import { isThemeColour, resolveThemeColour } from './objectTheme'
 
 /** The four LWC series constructors any v1 plot can need. */
@@ -131,6 +133,8 @@ export const OHLC_POOL_KEYS = Object.freeze(['candlestick', 'bar'])
  * @returns {'line'|'histogram'|'columns'|'area'|'baseline'|'candlestick'|'bar'|null}
  */
 export function poolKey(plot) {
+  // ⭐ ENGINE 152 — a Pine histogram's sticks and a Pine area are drawn by their own layer over a line that shows nothing
+  if (pointInkOf(plot)) return 'line'
   switch (plot && plot.style) {
     case 'line':
     case 'stepline':
@@ -245,7 +249,7 @@ export function effectiveColourFor(def, key, value) {
 }
 
 export function resolvePlotForInstance(rawPlot, inputs, { pickReplacesOpacity = false } = {}) {
-  const plot = withLevelNumbers(rawPlot, inputs)
+  const plot = withLevelNumbers(withLevelTree(rawPlot, inputs), inputs)
   const refs = plot && plot.$refs
   if (!refs || !inputs) return plot
 
@@ -669,7 +673,12 @@ export function nearLevelsProvider(levels, reach) {
 /** The provider a series gets: the declared fixed range when placement passed
  *  one on a self-owned scale; else the plot's own include range (rev 5); else the
  *  mode's singleton. A guest on another axis (`exclude`) is never widened. */
-function providerFor(mode, range, include, near) {
+function providerFor(mode, range, include, near, inkBase = null) {
+  // ⭐ ENGINE 152 — where a histogram's sticks and a flat area stand counts in the scale before anything else widens it
+  if (inkBase !== null && mode !== 'exclude') {
+    const outer = providerFor(mode, range, include, near), withBase = includeRangeProvider(inkBase, inkBase)
+    return outer === autoscaleProvider(mode) ? withBase : (own) => outer(() => withBase(own))
+  }
   if (range && range.within === true && Number.isFinite(range.min) && Number.isFinite(range.max) && mode !== 'exclude') {
     return boundedRangeProvider(range.min, range.max, providerFor(mode, null, include, near))
   }
@@ -886,7 +895,7 @@ export function seriesOptionsForPlot(plot, ctx) {
     // only thing that frames the pane.
     autoscaleInfoProvider: c.markerOnHost === true ? AUTOSCALE_EXCLUDE
       : providerFor((plot && plot.autoscale) || c.autoscale, c.autoscaleRange,
-        plot && plot.autoscaleInclude, plot && plot.autoscaleNear),
+        plot && plot.autoscaleInclude, plot && plot.autoscaleNear, inkScalesBase(plot) ? inkBaseOf(plot) : null),
   }
 
   // ── A CANDLESTICK, WHICH SHARES ONLY THE BASE ─────────────────────────
@@ -977,7 +986,10 @@ export function seriesOptionsForPlot(plot, ctx) {
   // (`presentation.lineLookPatch` never stamps it on a step).
   base.lineType = lineTypeValue(plot.style === 'stepline' ? 'WithSteps'
     : (plot.lineType === 'curved' ? 'Curved' : 'Simple'), c.LineType)
-  base.pointMarkersVisible = markers && !glyph
+  // ⭐⭐ ENGINE 152: a cross, a step line that steps between bars and its diamonds are drawn by their own layer
+  // (`pointInkPrimitive.js`), so the series keeps its data and draws nothing. Circles with `join` keep their dots.
+  const ownInk = pointInkOf(plot)
+  base.pointMarkersVisible = markers && !glyph && ownInk !== 'cross'
   base.pointMarkersRadius = (markers && Number.isFinite(plot.width)) ? plot.width : DEFAULT_DOT_RADIUS
   // ⭐ "Last value horizontal" (`presentation.presentedPlot` → `plot.levelOnly`): no
   // history ink, one level at the latest value. EMITTED ON EVERY LINE-FAMILY BIND, true
@@ -994,7 +1006,7 @@ export function seriesOptionsForPlot(plot, ctx) {
   // LWC's own switch for it: `_internal_lineType` goes undefined and nothing is
   // walked, while the point markers draw regardless (`drawSeriesPointMarkers` keys
   // on `pointMarkersRadius` alone).
-  base.lineVisible = !levelOnly && !markers
+  base.lineVisible = !levelOnly && !markers && !ownInk
   // ⭐⭐ (2026-12-17) A READING THE CHART DOES NOT DRAW (`jsLane/scriptDrawings.js`, a script's `value` output with
   // `legend: true`): the series is there for the legend's number alone. No line, no axis tag, and no part in the scale.
   const readingOnly = plot.readingOnly === true

@@ -85,7 +85,7 @@ import { saveFile, saveFileOrSay } from '../lib/saveFile'
 // identity, so an inline literal re-parses the QR SVG per keypress.
 function TotpQr({ svg }) {
   const html = useMemo(() => ({ __html: svg }), [svg])
-  return <div className={styles.totpQrBox} dangerouslySetInnerHTML={html} />
+  return <div className={styles.totpQrBox} data-report-mask="" dangerouslySetInnerHTML={html} />
 }
 
 const DIGEST_OPTIONS = [
@@ -939,7 +939,7 @@ function ActiveSessionsPanel() {
                 </div>
                 <div className={styles.sessionMeta}>
                   {s.is_current ? 'Active now' : <>Last seen {s.last_seen_at ? formatETDate(s.last_seen_at) : 'a while ago'}</>}
-                  {s.ip_address && <> · {s.ip_address}</>}
+                  {s.ip_address && <> · <span data-report-mask="">{s.ip_address}</span></>}
                 </div>
               </div>
               {!s.is_current && (
@@ -1072,7 +1072,7 @@ function TwoFactorPanel() {
           Two-factor is on. These backup codes get you in if you lose your phone. Each works once,
           and <strong style={{ color: 'var(--set-bright)' }}>this is the only time they're shown</strong>.
         </p>
-        <div className={styles.totpCodesGrid}>
+        <div className={styles.totpCodesGrid} data-report-mask="">
           {backupCodes.map(c => <span key={c} className={styles.totpCodeChip}>{c}</span>)}
         </div>
         <div className={styles.pwActions}>
@@ -1095,7 +1095,7 @@ function TwoFactorPanel() {
         <TotpQr svg={setup.qr_svg} />
         <p className={styles.prefDesc} style={{ margin: '0 0 12px' }}>
           Can't scan? Type this key into the app instead:{' '}
-          <span className={styles.totpSecret}>{setup.secret}</span>
+          <span className={styles.totpSecret} data-report-mask="">{setup.secret}</span>
         </p>
         <form onSubmit={confirm} className={styles.pwForm}>
           <Input
@@ -1309,7 +1309,7 @@ function DangerZoneTicketPanel() {
           <span className={styles.badgeWarn}>Deletion requested</span>
           <span className={styles.prefDesc}>
             We'll email you when it's done. To cancel, reply to{' '}
-            {pending.ticket_id ? <Link to={`/support?t=${pending.ticket_id}`}>the support ticket we opened</Link> : 'the support ticket we opened'}.
+            {pending.ticket_id ? <Link to={`/support?t=${pending.ticket_id}`}>the request we opened</Link> : 'the request we opened'}.
           </span>
         </div>
       </div>
@@ -1319,14 +1319,14 @@ function DangerZoneTicketPanel() {
   return (
     <div className={styles.section}>
       {!expanded ? (
-        <SetRow label="Delete your account" hint="Removes your journal, watchlists, tickets and broker connections, and cancels any subscription. This can't be undone.">
+        <SetRow label="Delete your account" hint="Removes your journal, watchlists, reports and broker connections, and cancels any subscription. This can't be undone.">
           <button type="button" className={styles.btnDanger} onClick={() => setExpanded(true)}>
             Delete account…
           </button>
         </SetRow>
       ) : (
         <form onSubmit={submit} className={styles.pwForm}>
-          <p className={styles.lede}>Removes your journal, watchlists, tickets and broker connections, and cancels any subscription. This can't be undone.</p>
+          <p className={styles.lede}>Removes your journal, watchlists, reports and broker connections, and cancels any subscription. This can't be undone.</p>
           <label className={styles.formCheckLabel} htmlFor="danger-reason">Why are you leaving? (optional)</label>
           <Textarea
             id="danger-reason"
@@ -2539,17 +2539,17 @@ export default function Settings() {
         <h1 className={styles.heading}>Settings</h1>
         <div className={styles.headerRight}>
           {/* ONE Help button (the member walk-through found a "?" and a "Support" side by side that went to the same
-              help). It opens the one Help menu: answers, keyboard shortcuts, feedback, and "Contact support". The corner
-              "?" steps aside while it is on screen, and `?` still opens the shortcut list directly. */}
+              help). It opens the one Help menu (components/help/HelpMenu.jsx): Tell us, Help (Search help, Keyboard
+              shortcuts), Your reports. `?` still opens the shortcut list directly. */}
           <button
             ref={helpBtnRef}
             type="button"
             className={styles.supportLink}
             onClick={openHelp}
-            title="Help and support (? for keyboard shortcuts)"
+            title="Help (? for keyboard shortcuts)"
             aria-haspopup="menu"
           >
-            <UIcon name="chat" size={14} gold={false} />
+            <UIcon name="help" size={14} gold={false} />
             Help
           </button>
         </div>

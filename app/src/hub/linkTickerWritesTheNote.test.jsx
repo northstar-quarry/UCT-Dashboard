@@ -109,7 +109,7 @@ vi.mock('./HubScrim', () => ({ default: () => null }))
 vi.mock('./HubActionsButton', () => ({
   default: (props) => { hoisted.actionsDoor.current = props; return null },
 }))
-vi.mock('../components/FeedbackWidget', () => ({ default: () => null }))
+vi.mock('../components/help/HelpHost', () => ({ default: () => null }))
 
 import HubRoot from './HubRoot'
 import { HubProvider, useHub } from './HubContext'

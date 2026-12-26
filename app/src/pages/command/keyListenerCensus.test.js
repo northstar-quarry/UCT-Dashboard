@@ -236,8 +236,10 @@ const total = (rows) => [...rows.values()].reduce((s, r) =>
 // onto `registerShortcuts` and delete (or lower) its row in the same commit.
 // `app/src/pages/OptionsFlow.jsx` is partner-owned; it has no raw key listener today.
 // ─────────────────────────────────────────────────────────────────────────────
+// 2026-12-23 (Release 2 of Help): components/FeedbackWidget.jsx is deleted, and its row with it (148 -> 147). Its
+// successor, components/help/HelpMenu.jsx, reads Escape and the arrow keys on the menu itself (a React handler where
+// the focus is), and the report chord is the registry's `help.report`: neither adds a row.
 const BASELINE = {
-  'app/src/components/FeedbackWidget.jsx': { literal: 1 },
   'app/src/components/IntradayDayPopover.jsx': { literal: 1 },
   'app/src/components/StockChart.jsx': { literal: 3 },
   'app/src/components/TickerPopup.jsx': { literal: 1 },
@@ -373,7 +375,7 @@ const BASELINE = {
 }
 
 // ⛔ THE STATED CEILING. Sum of every bucket in BASELINE. Only ever edited DOWN.
-const CEILING = 148
+const CEILING = 147
 
 // This is the test that runs the whole-tree AST walk first (census() is lazy and shared), so the
 // walk's cost lands here: about 5 s alone, and it went past the default 15 s inside a 70-file run.

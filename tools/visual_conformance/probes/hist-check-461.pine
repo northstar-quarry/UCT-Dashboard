@@ -1,0 +1,23 @@
+//@version=6
+indicator("Hist Check 461", overlay=false)
+b = bar_index
+t = last_bar_index - b
+x(k) => k * 10 + (b % 4)
+g(k) => b % 7 < 4 ? x(k) : na
+plot(x(1), "A1", color.red, 1, plot.style_cross)
+plot(x(2), "A2", color.red, 2, plot.style_cross)
+plot(x(3), "A3", color.red, 3, plot.style_cross)
+plot(x(4), "A4", color.red, 4, plot.style_cross)
+plot(x(5), "B1", color.blue, 1, plot.style_circles)
+plot(x(6), "B2", color.blue, 2, plot.style_circles)
+plot(x(7), "B3", color.blue, 4, plot.style_circles)
+plot(x(8), "C1", color.green, 1, plot.style_stepline_diamond)
+plot(x(9), "C2", color.green, 3, plot.style_stepline_diamond)
+plot(g(10), "D1", color.black, 1, plot.style_steplinebr)
+plot(g(11), "D2", color.black, 1, plot.style_stepline)
+plot(g(12), "D3", color.purple, 1, plot.style_stepline_diamond)
+plot(g(13), "D4", color.orange, 2, plot.style_cross)
+plot(g(14), "D5", color.black, 1, plot.style_linebr)
+plot(g(15), "D6", color.black, 1, plot.style_line)
+plot(g(16), "D7", color.teal, 2, plot.style_circles, join = true)
+plot(g(17), "D8", color.teal, 2, plot.style_cross, join = true)

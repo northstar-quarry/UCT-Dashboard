@@ -1,0 +1,40 @@
+//@version=5
+indicator("Hist Check 590")
+type hold
+    float o
+    float c
+var hold ha = hold.new(na, na)
+ha.c := (nz(ha.o) + close) / 2
+ha.o := na(ha.o[1]) ? open : (nz(ha.o[1]) + nz(ha.c[1])) / 2
+now() => ha.o + ha.c
+prev() => ha.o[1]
+prevc() =>
+    x = ha.c[1]
+    nz(x) + 1
+some() =>
+    r = 0.0
+    if bar_index % 3 == 0
+        r := nz(ha.o[1])
+    r
+_g = close * 2
+past(i) => _g[i]
+inloop() =>
+    s = 0.0
+    for i = 0 to 3
+        s += nz(_g[i])
+    s
+only() =>
+    r = 0.0
+    if bar_index % 3 == 0
+        r := nz(_g[1])
+    r
+plot(now(), "A1")
+plot(prev(), "A2")
+plot(prevc(), "A3")
+plot(some(), "A4")
+plot(past(2), "A5")
+plot(inloop(), "A6")
+plot(only(), "A7")
+plot(bar_index % 3 == 0 ? past(1) : 0, "A8")
+plot(ha.o[1], "A9")
+plot(ha.c[2], "A10")

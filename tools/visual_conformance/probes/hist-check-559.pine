@@ -1,0 +1,12 @@
+//@version=6
+indicator("Hist Check 559", overlay = false)
+var int a = 1
+a := a * 3 + 1
+var int f = 1
+f := bar_index < 90 ? f * 2 : 1
+plot(a % 1000, "A1")
+plot(a > 0 ? 1 : 0, "A2")
+plot(f, "A3")
+plot(f % 1000007, "A4")
+plot((f + 1) % 2, "A5")
+plot(a / 1e15, "A6")

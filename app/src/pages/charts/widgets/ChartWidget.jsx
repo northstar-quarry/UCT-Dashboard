@@ -79,6 +79,7 @@ import CaptureMenu from '../../journal-2-0/components/CaptureMenu'
 import { WORKSPACE_PICKER_TYPES, labelMap, catalogMeta } from '../../../widgets/registry'
 import { nextGroup, isSuspendedGroup } from '../colorGroups'
 import { resolveThemeColor } from '../../../lib/theme'
+import { alertPriceText } from '../../../lib/alertPrice'
 import useExtraGroupsEnabled from '../useExtraGroupsEnabled'
 import { useUctHeaderScale, headerScaleFor } from '../uctHeaderSlot'
 
@@ -1016,6 +1017,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
       resetView: p.resetView, openSettings: p.openSettings,
       clearDrawings: p.clearDrawings, hasDrawings: p.hasDrawings,
       onWatermark: p.onWatermark, region: p.region, onCandle: p.onCandle,
+      reportItem: p.reportItem || null,
       // B9: the pane owner's chip rows when the click landed in an indicator pane.
       paneIndicator: p.paneIndicator && Array.isArray(p.paneIndicator.items) && p.paneIndicator.items.length
         ? p.paneIndicator : null })
@@ -1034,7 +1036,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     closeCtx()
     // "Set" is the server's answer, never ours: it refuses a symbol it cannot check, and says why.
     Promise.resolve(createAlert(sym, price, dir))
-      .then((r) => setCtxToast(alertRefusal(r) || `Alert set: ${sym} ${dir} $${price.toFixed(2)}`))
+      .then((r) => setCtxToast(alertRefusal(r) || `Alert set: ${sym} ${dir} ${alertPriceText(sym, price)}`))
       .catch(() => setCtxToast('Could not set alert'))
   }, [ctxMenu, sym, createAlert, closeCtx])
 
@@ -1665,7 +1667,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
                     <div className={styles.chartCtxLabel} aria-hidden="true">At this price</div>
                     <button type="button" className={styles.chartCtxItem} data-menu-id="set-alert" onClick={handleSetAlert}>
                       <UIcon name="bell" size={14} className={styles.chartCtxIcon} />
-                      Set alert @ ${ctxMenu.price.toFixed(2)}
+                      Set alert @ {alertPriceText(sym, ctxMenu.price)}
                     </button>
                   </>
                 )}
@@ -1768,6 +1770,11 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
                 {ctxMenu.bar && (
                   <button type="button" className={`${styles.chartCtxItem} ${styles.chartCtxAi}`} data-menu-id="ask-ai" onClick={handleAiSearch}>
                     <UIcon name="compass" size={14} className={styles.chartCtxIcon} />Ask the UCT Agent about {sym}
+                  </button>
+                )}
+                {ctxMenu.reportItem && (
+                  <button type="button" className={styles.chartCtxItem} data-menu-id="report-bar" onClick={() => { const it = ctxMenu.reportItem; closeCtx(); it.onSelect() }}>
+                    <UIcon name="flag" size={14} className={styles.chartCtxIcon} />{ctxMenu.reportItem.label}
                   </button>
                 )}
               </>

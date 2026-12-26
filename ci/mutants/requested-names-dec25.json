@@ -1,0 +1,132 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Engine 154: names on the requested bars, a yes/no never missing, the volume-weighted average of any source: one mutant a rule.",
+  "mutants": [
+    {
+      "id": "RN-1",
+      "mutant": "a name is worked out where a block reads it",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "            return onItsLine !== null ? read(onItsLine) : lowerExpr(bound.node, scope)\n",
+      "to": "            return lowerExpr(bound.node, scope)\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedNames.test.js",
+      "expectRed": "an average"
+    },
+    {
+      "id": "RN-2",
+      "mutant": "a name of the script's top level is worked out where a function reads it",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    return b.owner === null || b.owner === undefined ? regionAt : null\n",
+      "to": "    return b.owner === null || b.owner === undefined ? bodyAt : null\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedNames.test.js",
+      "expectRed": "own top level"
+    },
+    {
+      "id": "RN-3",
+      "mutant": "a name read in an arm on the body's own line is worked out in the arm",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (!place || (hoistSink === place.out && r4Level() <= 0 && condDepth === 0)) return null\n",
+      "to": "    if (!place || hoistSink === place.out) return null\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedNames.test.js",
+      "expectRed": "one arm of a choice"
+    },
+    {
+      "id": "RN-5",
+      "mutant": "the region has no line of its own",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      bodyAt = regionAt = { out: hoistSink,",
+      "to": "      bodyAt = { out: hoistSink,",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedNames.test.js",
+      "expectRed": "own top level"
+    },
+    {
+      "id": "RN-6",
+      "mutant": "a yes/no a function hands back is not known as one",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": " : atObjectDoor || !boolGiven(node.arg, curTypeScope())) return h\n",
+      "to": " : true) return h\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedNames.test.js",
+      "expectRed": "read from another timeframe"
+    },
+    {
+      "id": "RN-7",
+      "mutant": "a yes/no read from another timeframe is missing before its first value",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "(results === 1 && isDataRequest(node) && handsBackBool(node, scope) ? neverMissing(ir) : ir)",
+      "to": "ir",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedNames.test.js",
+      "expectRed": "hist-check-603"
+    },
+    {
+      "id": "RN-8",
+      "mutant": "one of several a request hands back stays missing",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "tupleElement({ rhs: tupleToks, i: k }, curTypeScope(), boolGiven)",
+      "to": "false",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedNames.test.js",
+      "expectRed": "hist-check-603"
+    },
+    {
+      "id": "RN-9",
+      "mutant": "on a daily chart the sums of a function's own value read a clock no daily bar has",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "          if (['D', 'W', 'M'].includes(String(lanePeriod).replace(/^\\d+/, ''))) {\n",
+      "to": "          if (false) {\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedNames.test.js",
+      "expectRed": "hist-check-601"
+    },
+    {
+      "id": "RN-10",
+      "mutant": "within the day a call in a block is its own value every run",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "        if (args === 1 && !['D', 'W', 'M'].includes(String(lanePeriod).replace(/^\\d+/, ''))) {\n",
+      "to": "        if (args === 1 && false) {\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedNames.test.js",
+      "expectRed": "hist-check-604"
+    },
+    {
+      "id": "RN-14",
+      "mutant": "a request behind its gate is no yes/no",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "requestBaseOf(read) !== null ? read.args[2] : read\n",
+      "to": "read\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedNames.test.js",
+      "expectRed": "read from another timeframe"
+    },
+    {
+      "id": "RN-15",
+      "mutant": "the page lane reads a yes/no as missing before its first period",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "      out = cOp('?:', [cCall('na', [out]), cNum(0), out])\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedNames.test.js",
+      "expectRed": "read from another timeframe"
+    },
+    {
+      "id": "RN-11",
+      "mutant": "a price the bar holds is the only source",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "          if (own(this.table.functions, 'vwapOf')) return cCall('vwapOf', [got])\n",
+      "to": "          if (own(this.table.functions, 'vwapOf') && isBarPriceSource(got, this.table)) return cCall('vwapOf', [got])\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedNames.test.js",
+      "expectRed": "hist-check-601"
+    },
+    {
+      "id": "RN-12",
+      "mutant": "5 December 2018 is no session",
+      "file": "app/src/lib/marketClock/tradingViewSession.js",
+      "from": "  { date: '2018-12-05', name: 'National Day of Mourning (President George H. W. Bush)' },\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedNames.test.js",
+      "expectRed": "5 December 2018"
+    },
+    {
+      "id": "RN-13",
+      "mutant": "an average's missing first bars are read as no value of the anchor they fall in",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "node.name === 'vwapAnchorDev' ? maxLookback(args[0]) : 0\n",
+      "to": "node.name === 'vwapAnchorDev' ? 0 : 0\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedNames.test.js",
+      "expectRed": "is not known before the first anchor"
+    }
+  ]
+}

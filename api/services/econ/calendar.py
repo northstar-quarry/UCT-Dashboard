@@ -47,6 +47,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
@@ -536,6 +537,17 @@ def _closures(directory: Path = CALENDAR_DIR) -> frozenset:
     """One-off federal closures (executive orders, days of mourning, emergencies): no statutory rule knows them."""
     doc = json.loads((directory / CLOSURE_FILE).read_text(encoding="utf-8"))
     return frozenset(timeutil.as_date(r[0]) for r in doc["closures"])
+
+
+@lru_cache(maxsize=1)
+def _shipped_closures() -> frozenset:
+    return _closures()
+
+
+def federal_closed(d) -> bool:
+    """No federal office works that day: a weekend, a federal holiday, or a one-off closure of the shipped list."""
+    d = timeutil.as_date(d)
+    return not timeutil.is_business_day(d) or d in _shipped_closures()
 
 
 def rule_events(today, *, back_days: int = 70, fwd_days: int = 120, daily_back: int = 10,

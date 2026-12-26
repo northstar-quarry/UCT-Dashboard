@@ -28,6 +28,9 @@ const SHIPPED = readFileSync(path.join(APP, 'node_modules', 'lightweight-charts'
 const DRAW = PATCHES.filter((p) => p.name.startsWith('a draw paints what its own layout raised')).map((p) => p.name)
 const SIZE = PATCHES.filter((p) => p.name.startsWith('an applied canvas size asks for no second paint')).map((p) => p.name)
 
+// (an edit that changes what is drawn on purpose has its own rail, and is left out of a comparison with the shipped picture)
+const LOOKS = PATCHES.filter((p) => p.looks).map((p) => p.name)
+
 const libs = {}
 let log = null                       // every canvas call while an array: [canvas id, call]
 const queue = []                     // the library's animation frames, run by `frame()`
@@ -82,10 +85,10 @@ beforeAll(async () => {
     return new Function('uctCanvas', `"use strict";${body}`)(canvas)
   }
   libs.shipped = load(SHIPPED)
-  libs.patched = load(patchLightweightCharts(SHIPPED))
-  libs.without = load(patchLightweightCharts(SHIPPED, [...DRAW, ...SIZE]))
-  libs.withoutDraw = load(patchLightweightCharts(SHIPPED, DRAW))
-  libs.withoutSize = load(patchLightweightCharts(SHIPPED, SIZE))
+  libs.patched = load(patchLightweightCharts(SHIPPED, LOOKS))
+  libs.without = load(patchLightweightCharts(SHIPPED, [...LOOKS, ...DRAW, ...SIZE]))
+  libs.withoutDraw = load(patchLightweightCharts(SHIPPED, [...LOOKS, ...DRAW]))
+  libs.withoutSize = load(patchLightweightCharts(SHIPPED, [...LOOKS, ...SIZE]))
 })
 
 /**

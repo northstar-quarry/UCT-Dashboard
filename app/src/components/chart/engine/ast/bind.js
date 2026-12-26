@@ -179,13 +179,22 @@ export const SYMBOL_EXCHANGE_CONFIRMED = Object.freeze(Object.fromEntries(
     .map(([k, v]) => [k, String(v.pine)]),
 ))
 
+/** ⭐ ENGINE 152 — A NASDAQ WARRANT TRADES IN 0.0001 (`vw-mintick-dfliw`, `vw-mintick-grrrw`, 2026-10-02: `mintick` 0.0001 and
+ *  `pricescale` 10000 on every bar; a unit, `-yhnau`, is 0.01 like a share). Nasdaq marks one by a fifth letter, W, after the four of its
+ *  company. ⚰️ They answered 0.01, the exchange's. The Python twin: `ast_bind.is_nasdaq_warrant`. */
+const WARRANT_TICK = Object.freeze({ mintick: '0.0001', pricescale: '10000' })
+const isNasdaqWarrant = (stored, ticker) => stored.startsWith('NASDAQ') && /^[A-Z]{4}W$/.test(ticker)
+
 /** The listing fields a US listing answers (`syminfo.root`, `basecurrency`,
  *  `currency`, `timezone`, `session`, `pointvalue`), per our store's exchange,
  *  ONLY for an exchange whose `symbolScope.json::listing_fields` entry names
  *  witnesses (2026-09-30 captures, lane C29). `root` is `=ticker` in the data:
  *  it folds to the ticker text. Mirrors `ast_bind.py::SYMBOL_LISTING_FIELDS`;
  *  `symbolScopeListing.test.js` re-reads every witness capture. */
-export const LISTING_FIELD_NAMES = Object.freeze(['root', 'basecurrency', 'currency', 'timezone', 'session', 'pointvalue'])
+export const LISTING_FIELD_NAMES = Object.freeze(['root', 'basecurrency', 'currency', 'timezone', 'session', 'pointvalue',
+  'pricescale', 'minmove', 'volumetype', 'country'])
+/** ⭐ ENGINE 152: the ones that are a number (decimal text here, folded by `tonumber`, as `mintick`). */
+const LISTING_NUMBERS = new Set(['pointvalue', 'pricescale', 'minmove'])
 export const SYMBOL_LISTING_FIELDS = Object.freeze(Object.fromEntries(
   Object.entries((SYMBOL_SCOPE && SYMBOL_SCOPE.listing_fields) || {})
     .filter(([k, v]) => !k.startsWith('_') && v && typeof v === 'object'
@@ -354,7 +363,7 @@ export function symbolConstantsWith(confirmed, symbol, ticks = null, listing = n
   // of `confirmed`, and an exchange absent from it leaves `syminfo.mintick`
   // unsettled — refused by name, never defaulted.
   if (stored && ticks && Object.prototype.hasOwnProperty.call(ticks, stored)) {
-    out['syminfo.mintick'] = ticks[stored]
+    out['syminfo.mintick'] = isNasdaqWarrant(stored, ticker) ? WARRANT_TICK.mintick : ticks[stored]
   }
   // ⭐ C29 (2026-09-30) — THE LISTING FIELDS, ON THEIR OWN WITNESS TABLE. Same
   // key, independent evidence (a measured prefix or tick is not a measured
@@ -369,13 +378,14 @@ export function symbolConstantsWith(confirmed, symbol, ticks = null, listing = n
       const v = row[name]
       if (name === 'root') {
         if (v === '=ticker') out['syminfo.root'] = ticker
-      } else if (name === 'pointvalue') {
-        if (typeof v === 'number' && Number.isFinite(v)) out['syminfo.pointvalue'] = String(v)
+      } else if (LISTING_NUMBERS.has(name)) {
+        if (typeof v === 'number' && Number.isFinite(v)) out[`syminfo.${name}`] = String(v)
       } else if (typeof v === 'string') {
         out[`syminfo.${name}`] = v
       }
     }
   }
+  if (out['syminfo.pricescale'] !== undefined && isNasdaqWarrant(stored, ticker)) out['syminfo.pricescale'] = WARRANT_TICK.pricescale
   // ⭐ W9-T4-F1 — THE MINIMUM CONTRACT, ON ITS OWN WITNESS TABLE. Same key,
   // independent evidence: a measured tick or listing row is not a measured
   // minimum contract. An exchange absent from `minContracts` leaves
@@ -788,16 +798,16 @@ export function symbolConstsWithin(consts, value) {
   return Object.assign(out, consts[`sym:${who}`] || (/^[A-Z0-9]+$/.test(who) ? { 'syminfo.ticker': who } : {}))
 }
 /** `meta.otherSymbols`' rows (`{ticker: 'AAPL', spellings: ['NASDAQ']}`) → `{'sym:AAPL': {…}}`, for a symbol the script spells with one venue this table holds a witness for. */
-function otherSymbolConsts(others) {
+export function otherSymbolConsts(others) {
   const out = {}
   for (const row of Array.isArray(others) ? others : []) {
     const venues = [...new Set((row && row.spellings) || [])]
     const ticker = String((row && row.ticker) || '').trim().toUpperCase()
     if (venues.length !== 1 || !/^[A-Z0-9]+$/.test(ticker)) continue
-    // (AMEX is two of our store's exchanges: read where both settle the same)
+    // (AMEX is two of our store's exchanges: what both settle the same is known, the rest is not)
     const facts = Object.keys(SYMBOL_EXCHANGE_CONFIRMED).filter((k) => SYMBOL_EXCHANGE_CONFIRMED[k] === venues[0])
       .map((exchange) => symbolConstants({ ticker, exchange }))
-    if (facts.length && facts.every((f) => JSON.stringify(f) === JSON.stringify(facts[0]))) out[`sym:${ticker}`] = facts[0]
+    if (facts.length) out[`sym:${ticker}`] = Object.fromEntries(Object.entries(facts[0]).filter(([k, v]) => facts.every((f) => f[k] === v)))
   }
   return out
 }

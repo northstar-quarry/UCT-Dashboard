@@ -1,0 +1,4 @@
+//@version=6
+indicator("Hist Check 483", overlay = true)
+plot(ta.sma(close, 5), "a on price", color = color.new(color.blue, 80), style = plot.style_area)
+plot(ta.sma(close, 30), "h on price", color = color.new(color.red, 50), style = plot.style_histogram)

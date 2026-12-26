@@ -58,6 +58,8 @@ export default function useJ2Calendar({ view, year, month, week, accountId, basi
     week: data?.week ?? week,
     isLoading,
     error,
+    // the read failed and there is nothing to show (an earlier good read stays on screen through a failed refresh)
+    failed: !!error && data === undefined,
     refresh: () => mutate(),
   }
 }

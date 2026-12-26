@@ -85,7 +85,8 @@ def test_the_document_is_built_and_is_the_same_every_time():
     # 2026-12-10: 42.5k -> 44.5k for the house gallery's six readings (rules 3, 4 and 9) and rule 16's array reads
     # 2026-12-10: 44.5k -> 45k (rule 5's var-seed sentence; rule 4's plot-title sentence, #4620)
     # 2026-12-23: 45k -> 46.5k for matrices (engine 133): the MATRICES names (~0.9k) and their words (~0.8k)
-    assert 8_000 < len(doc) < 46_500
+    # 2026-12-25: 46.5k -> 47k (engine 154: what a `ta.*` call in a block or a loop counts, and the names it newly serves)
+    assert 8_000 < len(doc) < 47_000
     assert doc.startswith("You write ONE complete Pine Script indicator")
     for heading in ("LANGUAGE YOU MAY USE", "WHAT A SCRIPT CAN SHOW", "VALUE FUNCTIONS AND VARIABLES", "DRAWING: TABLE",
                     "DRAWING: LINE", "DRAWING: LABEL", "DRAWING: BOX", "DRAWING CONSTANTS", "LIMITS", "TEXT", "ARRAYS",
@@ -100,12 +101,11 @@ def test_an_output_is_listed_only_when_its_own_probe_ran():
     shown = section(pa.document(), "WHAT A SCRIPT CAN SHOW")
     assert re.findall(r"`([a-z]+)`", shown) == served
     withheld = [o["name"] for o in REF["outputs"] if o["name"] not in served]
-    assert "plotarrow" in withheld                                         # today: asked, and not drawn
+    assert "plotarrow" in served                                           # engine 152 draws it (`hist-check-443`)
     # e96 (HLINE_DEFAULTS[3|4|5], witnessed by #2596's vw-hline-defaults-v{3,4,5}): the v5 `hline` probe runs fully
     # now, so `hline` is SERVED; it was the withheld example while v5's hline defaults were unwitnessed.
     assert "hline" in served
-    for name in withheld:
-        assert f"`{name}`" not in shown
+    assert withheld == []
     # take one away in the reference and it leaves the document
     ref = copy.deepcopy(REF)
     next(o for o in ref["outputs"] if o["name"] == "fill")["state"] = "not-yet"
@@ -421,14 +421,16 @@ def test_gaps_md_is_what_the_probes_say_now():
 def test_a_probe_the_engine_runs_is_not_a_gap_and_one_it_refuses_is():
     rows = {r["id"]: r for r in pa.gap_rows()}
     assert set(rows) == {p["id"] for p in GAPS["probes"]}
-    # today: plotarrow's colours are withheld; a zigzag of lines runs
-    assert rows["plotarrow-colours"]["served"] is False and rows["plotarrow-colours"]["guard"] and rows["plotarrow-colours"]["says"]
+    # engine 152 draws plotarrow in its colours; what is still a gap says why; a zigzag of lines runs
+    assert rows["plotarrow-colours"]["served"] is True and rows["plotarrow-colours"]["guard"] is None
+    gaps = [r for r in rows.values() if not r["served"]]
+    assert gaps and all(r["guard"] and r["says"] for r in gaps)
     assert rows["zigzag-lines"]["served"] is True and rows["zigzag-lines"]["guard"] is None
     # e96 (HLINE_DEFAULTS[3|4|5], witnessed by #2596's vw-hline-defaults-v{3,4,5}): a horizontal level RUNS now; it was
     # the withheld example while v5's hline defaults were unwitnessed (pine:colour-default-unwitnessed)
     assert rows["hline"]["served"] is True and rows["hline"]["guard"] is None
     doc = pa.gaps_document()
-    assert "| `plotarrow-colours` |" in doc and "| `zigzag-lines` |" not in doc and "| `hline` |" not in doc
+    assert f"| `{gaps[0]['id']}` |" in doc and "| `plotarrow-colours` |" not in doc and "| `zigzag-lines` |" not in doc and "| `hline` |" not in doc
     serves_today = doc.split("## Probes the engine serves today")[1].split("## The probes")[0]
     assert "`zigzag-lines`" in serves_today and "`hline`" in serves_today
     # every probe's script is printed, whichever it is

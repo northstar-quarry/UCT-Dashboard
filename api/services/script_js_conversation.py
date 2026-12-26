@@ -33,6 +33,7 @@ from api.services import door_picture_fit                        # (2026-12-22) 
 from api.services import code_paste, cookbook
 from api.services import js_examples
 from api.services import door_repair_log, door_self_verify
+from api.services import door_turn_events                    # (2026-12-25) a streamed turn's stages and its program
 from api.services import door_followup_kept                  # (2026-12-22) an add-or-show follow-up keeps the rest's results
 from api.services import door_edit_propagation               # (2026-12-22) a rule over all the lines reaches an added one
 from api.services import door_reply_facts                    # (2026-12-22) the door's own lines, true and in plain words
@@ -46,7 +47,9 @@ from api.services import reply_voice
 from api.services import own_data_units
 from api.services import style_capabilities
 from api.services import door_repair_choice
+from api.services import door_repair_record   # (2026-12-25) what started a repair, and what shipped
 from api.services import door_repair_carry
+from api.services import door_threw                         # (2026-12-24) a build that stops with an error
 
 logger = logging.getLogger(__name__)
 
@@ -232,6 +235,8 @@ def gated_tools_text(named: Optional[str]) -> Tuple[str, Tuple[str, ...]]:
     gated = doc["gated"]
     rows = [row for key, row in _helper_rows(doc) if key in keys]
     said = [f"- {gated[k]['say']}" for k in keys if gated[k].get("say")]
+    from api.services import door_trade_sizing   # noqa: PLC0415 -- (2026-12-25) a size from risk reaches the results
+    said += door_trade_sizing.contract_lines(keys, named)
     text = TOOLS_HEAD + "\n| helper | returns | |\n|---|---|---|\n" + "\n".join(rows + said)
     wanted = [gated[k].get("example") for k in keys if gated[k].get("example")]
     if wanted:
@@ -2627,6 +2632,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         def verified(source: str) -> Any:
             """⭐⭐ (2026-12-07) THIS program run on the chart's own bars and checked against the ask, once per source."""
             if source not in verdicts:
+                door_turn_events.stage(door_turn_events.TESTING)     # (2026-12-25) said only while a run is made
                 verdicts[source] = door_self_verify.edit_keeps_colours(
                     door_self_verify.verify_js(source, message, chart, earlier=asked_before),
                     (prior or {}).get("source") if prior else None)
@@ -2656,9 +2662,27 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 note, "js", answer.get("source"), message, (door_self_verify.chart_of(chart) or (None, None))[1],
                 trace["js"])
 
+        def said_early(name: str, source: str, reply: str) -> None:
+            """(2026-12-25, speed census) THE PROGRAM IS FINAL: a streamed turn says it before its words are written or
+            checked (`door_turn_events.program_ready`), then the stage of those words. Not said where a later step of
+            this turn may still answer with another program: a picture turn (its build is compared with the picture and
+            may be rewritten, `picture_review`), a second indicator beside a formula change, a draft whose words hand the
+            turn to the formula lane (`says_formula_only`), a turn already past its ceiling."""
+            if (picture or (isinstance(trace, Mapping) and trace.get("second_indicator_js"))
+                    or (cancelled is not None and cancelled.is_set())
+                    or dconv.says_formula_only({"reply": reply})):
+                return
+            door_turn_events.program_ready({"name": name, "source": source, "data": declared_data(source), "round": rnd})
+            if not reply:
+                door_turn_events.stage(door_turn_events.EXPLAINING)
+            elif script_reply.reply_check_on():
+                door_turn_events.stage(door_turn_events.CHECKING)
+
         def ship(answer: Any, reply: str, source: str, held: bool = False) -> Dict[str, Any]:
             """The program the member is answered with (a new one, or the changed working program). ``held`` (`kept_build`):
             the same answer written with no further model call."""
+            if verify_repaired and fallback is not None:   # (2026-12-25) counted only (`door_repair_record`)
+                trace["js"][door_repair_record.KEPT_KEY] = "original" if answer is fallback[0] else "repair"
             name = answer.get("name")
             name = re.sub(r"\s+", " ", name).strip()[:NAME_MAX_CHARS] if isinstance(name, str) else ""
             # ⭐⭐ (2026-12-06, Deepvue h2h item 6) the title follows the edit: a moved setting, or a changed set of lines
@@ -2679,6 +2703,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # build's estimates and what it does not do follow it like any reply's (`with_not_built`)
             # ⭐⭐ (2026-12-07, empty-reply class) ONE cheap reply-only call while the turn has room (`script_reply`);
             # the template (with its fixed repaint / look-ahead sentences) only when that call is not made or says nothing
+            # (2026-12-25) ...and from here on only the WORDS change: a streamed turn says the program now (`program_ready`)
+            if source and not held:
+                said_early(name, source, reply)
             if not reply and source and not held:
                 got = script_reply.model_reply(message, source, "js", last_call_s=extra_state["last_call_s"],
                                                user_id=user_id, market_date=market_date, cap_usd=cap_usd, calls=calls,
@@ -2712,6 +2739,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             from api.services import script_conversation as _sc
             offer = reply_voice.closing_offer(said)    # (2026-12-20) kept last, after every door line below
             said = reply_claims.blanket_settings_cut(said, source, trace["js"])   # (2026-12-24) "every threshold is a setting"
+            # (2026-12-26) a colour word is a colour the program draws; a drawn colour is never "fixed" (`door_reply_colours`)
+            from api.services import door_reply_colours   # noqa: PLC0415 -- read where it is used
+            said = door_reply_colours.mended(said, source, trace["js"])
             # ⭐⭐ (2026-12-09, communication audit D2 / D3) how to read it, and the numbers chosen on a first build
             drawn_before = set(reply_voice.legend_items_js((prior or {}).get("source"), turns))   # an edit: only what is new
             legend = reply_voice.legend_line(reply, [i for i in reply_voice.legend_items_js(source, turns)
@@ -2809,6 +2839,15 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 ("check", checked), ("data", started), ("moved", moved), ("picture", told),
                 ("blanks", door_table_blanks.said_with("", getattr(verdict, "record", None)))],
                 REPLY_MAX_CHARS, verdict, trace["js"])
+            # (2026-12-25) a share size from risk the trade results still leave out: said, never silence
+            from api.services import door_trade_sizing   # noqa: PLC0415
+            said = door_trade_sizing.with_said(said, source, trace["js"])
+            # ⭐⭐ (2026-12-24, `door_threw`) a build that stops with an error is answered plainly: it does not run yet, and
+            # no sentence describing its drawings stays
+            plain = door_threw.said(verdict)
+            if plain:
+                trace["js"]["threw_said"] = True
+                said, offer = plain, None
             # ⭐⭐ (2026-12-19, dev asks M030 / M012) no sentence twice in one reply, and no closing offer the member
             # already left behind on an earlier turn (`reply_says_once`; DOOR_REPLY_SAYS_ONCE=off: as written)
             said = reply_voice.offer_last(said, offer)
@@ -2849,6 +2888,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 return ship(*fallback) if fallback is not None else _refused("cost:user", **extra())
             extra_state["attempts"] += 1
             door_repair_log.note("js", extra_state["attempts"], messages, trace.get("js"), logged)
+            # (2026-12-25) the stage a streamed turn says (`door_turn_events`): the first call writes, a later one repairs
+            # (a question about the working build is answered, not written: no stage is said for its first call)
+            if not run_facts or extra_state["attempts"] > 1:
+                door_turn_events.stage(door_turn_events.WRITING if extra_state["attempts"] == 1 and not refused
+                                       else door_turn_events.FIXING)
             from api.services import definition_conversation as _dcn
             request = {"system": system_blocks(_NAMED.get()), "tools": [TOOL], "messages": _dcn.priced_messages(messages)}
             try:
@@ -3191,7 +3235,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     if drafted.findings:
                         trace["js"]["reply_fidelity_with_verify"] = list(door_repair_choice.codes_said(drafted.findings))
                         wording = door_repair_choice.with_self_check(
-                            wording, door_self_verify.repair_note(drafted.facts, list(drafted.findings)))
+                            wording, door_threw.with_repair_hint(door_self_verify.repair_note(
+                                drafted.facts, list(drafted.findings)), drafted.findings))
                     messages = _with_repair(messages, tool_use_id, answer, wording)
                     continue
                 # ⭐⭐ (2026-12-07, self-verification) run on the chart's own bars: a finding gets ONE targeted repair
@@ -3239,6 +3284,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     if differs:
                         trace["js"]["picture_differs"] = [f"{d['kind']}:{d['key']}" for d in differs]
                         found = found + door_picture_facts.findings(differs)
+                # (2026-12-25, set x X079 / X036) a share size from risk that no trade is entered with (`door_trade_sizing`)
+                from api.services import door_trade_sizing   # noqa: PLC0415
+                found += door_trade_sizing.findings(source)
                 # ⭐⭐ (2026-12-21, rig P5712 rep 2) a finding that leaves the build wrong at its core
                 # (`door_self_verify.MUST_REPAIR`: a backtest that stops trading) is repaired whenever the call fits the
                 # turn, not only inside the hint budget: its first call took 35 s and it shipped with the finding said
@@ -3253,6 +3301,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # ⭐⭐ (2026-12-23) drawings off the first view by a cause the program's own code names (removed on a
                 # break, a level latched at the start of history): `door_in_view_repair`
                 in_view = door_in_view_repair.findings(verdict.facts, source, message, asked_before)
+                # ⭐⭐ (2026-12-24, `door_threw`) a build that stops with an error shows nothing: repaired whenever it fits
+                threw_must = (not must and not hint_fits and door_threw.must_repair(found)
+                              and dconv.another_call_fits("js_repair"))
+                must = must or threw_must
                 if (found and not verify_repaired and fallback is None
                         and extra_state["attempts"] < MAX_CALLS and (hint_fits or must)):
                     verify_repaired = True
@@ -3262,7 +3314,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         trace["js"]["verify_must_repair"] = True
                     if late:
                         trace["js"]["picture_repair_late"] = True
-                    note = door_self_verify.repair_note(verdict.facts, found)
+                    if any(f.code in (door_trade_sizing.CODE, door_trade_sizing.SCALE_CODE) for f in found):
+                        trace["js"]["sizing_repaired"] = True
+                    if threw_must:
+                        trace["js"]["threw_repair"] = True
+                    note = door_threw.with_repair_hint(door_self_verify.repair_note(verdict.facts, found), found)
                     also = door_in_view_repair.repair_note(verdict.facts, in_view)
                     if also:                           # the same one call says both
                         trace["js"]["in_view_repaired"] = [f["code"] for f in in_view]
@@ -3352,6 +3408,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if (verify_repaired and fallback is not None and door_repair_choice.repair_is_worse(
                         verified(fallback[2]).findings, verdict.findings)):
                     trace["js"]["verify_repair_worse"] = list(door_repair_choice.codes_said(verdict.findings))
+                    return ship(*fallback)
+                # ⭐⭐ (2026-12-24, `door_threw`) a repair that stops with an error never ships over a draft that ran
+                if fallback is not None and door_threw.keeps_draft(verified(fallback[2]), verdict):
+                    trace["js"]["threw_kept_draft"] = True
                     return ship(*fallback)
                 return ship(answer, reply, source)
             trace["js"]["shape"] = problem

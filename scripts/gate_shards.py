@@ -367,6 +367,9 @@ GATE_READ_PATHS = (
     # FAMILIES, what a part of an ask names that a program declares (studies by name included): a change here CAN
     # change a suite result. Exact path.
     "api/services/ask_part_evidence.py",
+    # READ BY app/src/components/chart/engine/__tests__/enumerationSites.test.js (#6479, 2026-12-25), which reads
+    # VALUES, the words of a Screener rule in a member's own words: a change here CAN change a suite result. Exact path.
+    "api/services/screener/own_rules.py",
     # READ BY app/src/components/chart/engine/jsLaneRankedTable.test.js and jsLaneChartPatterns.test.js (2026-12-16),
     # which run the worked examples the writer is handed: a change to an example CAN change a suite result. Exact path.
     "api/data/js_capability_examples.json",
@@ -416,6 +419,8 @@ GATE_READ_PATHS = (
     # a client list against the server's (grammar, rollout cohort, scatter args, RRG
     # sectors, workspace-doc keys), the agent roadmap, the Notebook door-enumeration
     # rail's ai_actions evidence, and the terminal parity generator it imports.
+    # capModel.test.js holds CAP's plain words to the server's list of reasons.
+    "api/services/marketcap/reasons.py",
     "api/services/address_space.py",
     "api/services/journal_two/ai_actions.py",
     "api/services/rollout_gate.py",
@@ -461,6 +466,8 @@ GATE_READ_PATHS = (
     # the same reasoning the parity corpus above is declared under.
     "tools/visual_conformance/probes",
     "docs/pine/target-scripts.json",
+    # plotWords.test.js checks its list of plot words against the reference's own names (engine 152)
+    "docs/pine/language-coverage-2026-11-02.json",
     "docs/formulas/GRAMMAR.md",
     "docs/plans/joystick/surface-matrix.md",
     "docs/plans/joystick/glass-acceptance-steps.md",

@@ -28,9 +28,8 @@
 // other properties pinned here. The replace itself is railed in
 // `tableCellReplace.test.js`. The op kinds were kept separate for exactly this day.
 //
-// ⭐ 11 setters exist; 10 are implemented. `cell_set_text_font_family` is the
-// one refusal and it is NAMED, for the reason `CELL_PROPS` gives: a substituted
-// typeface silently changes every column width in the table.
+// ⭐ 11 setters exist, and all are implemented (engine 152: `cell_set_text_font_family` was the
+// one refusal until its two typefaces were read off TradingView's canvas, `hist-check-512`).
 import { describe, it, expect } from 'vitest'
 import { translatePine } from '../ast/pine'
 import { bindObjectProgram } from '../ast/objectProgram'
@@ -95,11 +94,11 @@ describe('⛔⛔ GAP 3 — the root cause, named before it is fixed', () => {
     expect(Object.keys(patch.props)).toEqual(['text'])
   })
 
-  it('⛔ CONTROL — `cell_set_text_font_family` is STILL a named refusal', () => {
+  it('⛔ CONTROL — a `cell_set_*` that is not one is STILL a named refusal', () => {
     // Without this, "unsupported no longer contains the setters" would also
     // pass for a build that quietly accepted every `table.*` method it met.
-    const { t } = wire(script('    table.cell_set_text_font_family(t, 0, 0, font.family_monospace)'))
-    expect(t.objectDiagnostics.unsupported).toContain('table.cell_set_text_font_family')
+    const { t } = wire(script('    table.cell_set_text_outline(t, 0, 0, color.red)'))
+    expect(t.objectDiagnostics.unsupported).toContain('table.cell_set_text_outline')
   })
 })
 

@@ -1,0 +1,20 @@
+//@version=6
+indicator("Hist Check 643")
+// a list of a week's or a month's hours
+w = request.security(syminfo.tickerid, "W", request.security_lower_tf(syminfo.tickerid, "60", close))
+plot(na(w) ? -1 : w.size(), "w1")
+plot(na(w) or w.size() == 0 ? na : w.first(), "w2")
+plot(na(w) or w.size() == 0 ? na : w.last(), "w3")
+v = request.security(syminfo.tickerid, "W", request.security_lower_tf(syminfo.tickerid, "60", volume).sum())
+plot(v, "v1")
+tot() =>
+    u = request.security_lower_tf(syminfo.tickerid, "60", close > open ? 1.0 : -1.0)
+    var float cum = 0.0
+    cum += nz(u.sum())
+    [u.size(), cum]
+[p, q] = request.security(syminfo.tickerid, "W", tot())
+plot(p, "t1")
+plot(q, "t2")
+d = request.security(syminfo.tickerid, "M", request.security_lower_tf(syminfo.tickerid, "D", high))
+plot(na(d) ? -1 : d.size(), "d1")
+plot(na(d) or d.size() == 0 ? na : d.max(), "d2")

@@ -1,0 +1,41 @@
+//@version=6
+indicator("Hist Check 570", overlay = false)
+t = syminfo.tickerid
+var float acc = 0.0
+acc += close
+var int up = 0
+if close > open
+    up += 1
+total(float x) =>
+    var float s = 0.0
+    s += x
+    s
+ups() =>
+    var int n = 0
+    if close > open
+        n += 1
+    n
+last(array<float> l) => l.size() == 0 ? na : l.last()
+t2 = request.security_lower_tf(t, "2", time)
+t1 = request.security_lower_tf(t, "1", time)
+plot((request.security(t, "2", time, lookahead = barmerge.lookahead_on) - time) / 60000, "A1")
+plot(t2.size() == 0 ? na : (t2.first() - time) / 60000, "A2")
+plot((request.security(t, "1", time, lookahead = barmerge.lookahead_on) - time) / 60000, "A3")
+plot(t1.size() == 0 ? na : (t1.first() - time) / 60000, "A4")
+plot((request.security(t, "1", time) - time) / 60000, "A5")
+plot(request.security(t, "60", acc) - last(request.security_lower_tf(t, "60", total(close))), "A6")
+plot(request.security(t, "60", up) - last(request.security_lower_tf(t, "60", float(ups()))), "A7")
+plot((request.security(t, "60", time_close) - time) / 60000, "A8")
+plot((request.security(t, "240", time_close, lookahead = barmerge.lookahead_on) - time) / 60000, "A9")
+plot((request.security(t, "45", time_close) - time) / 60000, "A10")
+plot(request.security(t, "60", hour * 100 + minute), "A11")
+plot(request.security(t, "60", dayofweek), "A12")
+plot(request.security(t, "60", close > open) ? 1 : 0, "A13")
+plot(request.security(t, "60", close - open), "A14")
+[a, b, c] = request.security(t, "60", [close > open, close - open, acc])
+plot(a ? b : -b, "A15")
+plot(c - request.security(t, "60", acc), "A16")
+plot(request.security(t, "60", ta.vwap), "A17")
+plot(request.security(t, "60", ta.change(time("D")) != 0 ? 1 : 0, lookahead = barmerge.lookahead_on), "A18")
+plot(request.security(t, "60", bar_index), "A19")
+plot(request.security(t, "60", session.isfirstbar ? 1 : 0, lookahead = barmerge.lookahead_on), "A20")

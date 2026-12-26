@@ -55,11 +55,14 @@ def test_monthly_merge_may_ends_on_a_sunday_so_friday_closes_it():
     assert c[DATES.index("2026-05-29")] == 17
 
 
-@pytest.mark.parametrize("forming", [False, None])
-def test_the_newest_finished_or_unknown_bar_is_withheld(forming):
-    c = col(node("tf_merge", "W"), newest_bar_is_forming=forming)
+def test_a_newest_bar_of_unknown_state_is_withheld():
+    c = col(node("tf_merge", "W"), newest_bar_is_forming=None)
     assert c[N - 1] is None
     assert c[:N - 1] == W_MERGE
+
+
+def test_engine_151_a_finished_newest_bar_reads_the_last_completed_week():
+    assert col(node("tf_merge", "W"), newest_bar_is_forming=False) == W_MERGE + [17]
 
 
 def test_a_forming_newest_bar_reads_the_forming_week():
@@ -68,7 +71,7 @@ def test_a_forming_newest_bar_reads_the_forming_week():
 
 def test_withheld_at_the_root_nz_does_not_make_a_confident_zero():
     tree = {"type": "call", "name": "nz", "args": [node("tf_merge", "W"), {"type": "num", "value": 0}]}
-    c = col(tree, newest_bar_is_forming=False)
+    c = col(tree, newest_bar_is_forming=None)
     assert c[N - 1] is None
     assert c[0] == 0
 
@@ -87,10 +90,11 @@ def _last(tree, bars, **opts):
 def test_review_l3_a_finished_newest_bar_that_certainly_closes_its_period_is_served():
     # the SAME cases as engine55HtfMerge.test.js's review-L3 block
     assert _last(node("tf_merge", "W"), _up_to("2026-03-27")) == 5          # Friday
-    assert _last(node("tf_merge", "W"), _up_to("2026-04-02")) is None       # Thursday before Good Friday
+    assert _last(node("tf_merge", "W"), _up_to("2026-04-02")) == 9          # Thursday before Good Friday (ENGINE 151: the calendar)
+    assert _last(node("tf_merge", "W"), _up_to("2026-04-02"), newest_bar_is_forming=None) is None
     assert _last(node("tf_merge", "M"), _up_to("2026-03-31")) == 7          # month's last weekday
     assert _last(node("tf_merge", "M"), _up_to("2026-05-29")) == 17         # May ends on a Sunday
-    assert _last(node("tf_merge", "M"), _up_to("2026-05-28")) is None
+    assert _last(node("tf_merge", "M"), _up_to("2026-05-28")) == 14         # ENGINE 151: still May, so April's close
     assert _last(node("tf_merge", "W"), _up_to("2026-03-27"), tf="5") is None   # intraday
     weekend = [{"t": "2026-03-21", "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}] + _up_to("2026-03-27")
     # a series that trades weekends: its week ends on Sunday, so the newest bar is withheld

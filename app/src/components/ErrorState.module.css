@@ -36,6 +36,15 @@
   max-width: 360px;
 }
 
+/* Retry, then the quiet "Report this": side by side, one under the other where the tile is narrow */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs) var(--space-md);
+}
+
 .retryBtn {
   font-family: var(--font-mono);
   font-size: var(--text-sm);

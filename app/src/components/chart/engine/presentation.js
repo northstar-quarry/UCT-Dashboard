@@ -550,7 +550,11 @@ export function presentedPlot(plot, instance, ctx) {
       next.width = DOT_SIZES[resolveDotSize(instance, plot)]
     }
   }
-  if (ownMark && next.marker && typeof next.marker === 'object') next.marker = { ...next.marker, ...ownMark }
+  if (ownMark && next.marker && typeof next.marker === 'object') {
+    // a shape the member picks replaces a script's character (`pineMarks.js`)
+    const { char, ...rest } = next.marker
+    next.marker = { ...rest, ...(char && !ownMark.shape ? { char } : {}), ...ownMark }
+  }
   if (sign) {
     next.colorMode = 'sign'
     next.colorUp = sign.up
@@ -925,7 +929,8 @@ export function styleIrrelevantInputs(def, instance) {
     for (const field of ['width', 'lineStyle']) {
       const key = refs[field]
       if (!key) continue
-      if (stroked) keep.add(key)
+      // (engine 152) a Pine histogram's bars are as wide as its width says (`pointInkPrimitive.js`)
+      if (stroked || (field === 'width' && style === 'histogram' && plot.bars === 'width')) keep.add(key)
       else hide.add(key)
     }
   }
