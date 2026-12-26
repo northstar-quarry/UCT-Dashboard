@@ -16,7 +16,8 @@ afterAll(closeDoor)
 
 const LOOP = 'zzq = array.new_float(0)\nfor zzi = 0 to bar_index % 3\n    array.push(zzq, zzi)\nplot(array.size(zzq))\n'
 const missing = (x) => x == null || !Number.isFinite(x)
-const same = (a, b) => (missing(a) ? missing(b) : !missing(b) && Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a)))
+// (an answer of exactly 0 is 0: a rounding trace of 1.4e-7 in a correlation is not one)
+const same = (a, b) => (missing(a) ? missing(b) : !missing(b) && Math.abs(a - b) <= (a === 0 ? 1e-11 : 1e-6 * Math.max(1, Math.abs(a))))
 
 describe.each([680, 681])('hist-check-%i', (n) => {
   const cap = JSON.parse(readFileSync(path.resolve(process.cwd(), `../tests/fixtures/vendor/harness/hist-check-${n}-rddt-1d-2026-12-25.json`), 'utf8'))
