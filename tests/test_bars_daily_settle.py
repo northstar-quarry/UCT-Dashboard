@@ -292,8 +292,9 @@ def _old_ticker(sq, v):
     v["extra"]["OLDT"] = lambda d: bar(d)[:4] + (1777,) if d == OLD else bar(d)
 
 
-def _loop(monkeypatch, v, how="1"):
+def _loop(monkeypatch, v, how="1", deep="60"):
     monkeypatch.setenv(st.ENV, how)
+    monkeypatch.setenv("BARS_DAILY_SETTLE_DEEP_SESSIONS", deep)
     monkeypatch.setattr(dh, "quiet", lambda now: True)
     monkeypatch.setattr(dh, "shared_session", lambda d, today: v["grouped"](d))
     monkeypatch.setattr(st, "_split_pending", lambda: set())
@@ -346,6 +347,8 @@ def test_a_deep_pass_cut_short_is_taken_again_and_the_knob_turns_it_off(env, mon
     assert again["deep"] and again["deep_on"] == "2026-12-11"
     monkeypatch.setenv("BARS_DAILY_SETTLE_DEEP_SESSIONS", "0")
     assert st.deep_sessions() == 0 and not st.deep_due(date(2027, 1, 30), {})
+    monkeypatch.delenv("BARS_DAILY_SETTLE_DEEP_SESSIONS")
+    assert st.deep_sessions() == 0, "the deep pass is armed by setting its knob, never by a merge"
     monkeypatch.setenv("BARS_DAILY_SETTLE_DEEP_SESSIONS", "500")
     assert st.deep_sessions() == st.MAX_SESSIONS
 
@@ -362,3 +365,38 @@ def test_the_evening_pass_and_the_builds_pass_are_never_deep(env, monkeypatch):
     os.makedirs(os.environ["DATA_DIR"], exist_ok=True)
     rec = st.before_build(TODAY, now=datetime(2026, 12, 10, 20, 20, tzinfo=ET))
     assert "deep" not in rec and rec["count"]["sessions"] == 10
+
+
+def test_a_merge_alone_never_starts_the_deep_pass(env, monkeypatch):
+    """BARS_DAILY_SETTLE is "1" on both tiers: with the knob unset the morning pass stays the window."""
+    sq, v = env
+    _old_ticker(sq, v)
+    _loop(monkeypatch, v, deep="")
+    rec = st.tick(datetime(2026, 12, 10, 6, 0, tzinfo=ET))
+    assert "deep" not in rec and rec["count"]["sessions"] == 10 and rows(sq, "D", "OLDT")[OLD][4] == 1000
+
+
+def test_a_capped_deep_pass_is_unfinished_and_runs_again_the_next_morning(env, monkeypatch):
+    sq, v = env
+    _old_ticker(sq, v)
+    _loop(monkeypatch, v)
+    monkeypatch.setenv("BARS_DAILY_SETTLE_ROWS", "1")
+    cap = st.tick(datetime(2026, 12, 10, 6, 0, tzinfo=ET))
+    assert cap["deep"] and cap["count"]["ended"] == "cap" and "deep_on" not in cap
+    monkeypatch.delenv("BARS_DAILY_SETTLE_ROWS")
+    again = st.tick(datetime(2026, 12, 11, 6, 0, tzinfo=ET))
+    assert again["deep"] and again["count"]["ended"] == "done" and again["deep_on"] == "2026-12-11"
+    assert rows(sq, "D", "OLDT")[OLD][4] == 1777
+
+
+def test_a_dry_deep_pass_reports_and_never_spends_the_live_passs_week(env, monkeypatch):
+    sq, v = env
+    _old_ticker(sq, v)
+    _loop(monkeypatch, v, how="dry")
+    dry = st.tick(datetime(2026, 12, 10, 6, 0, tzinfo=ET))
+    assert dry["deep"] and dry["count"]["ended"] == "done" and "OLDT" in dry["tickers"] and "deep_on" not in dry
+    assert rows(sq, "D", "OLDT")[OLD][4] == 1000
+    assert st.tick(datetime(2026, 12, 11, 6, 0, tzinfo=ET))["deep"]                 # dry again the next morning
+    monkeypatch.setenv(st.ENV, "1")
+    live = st.tick(datetime(2026, 12, 12, 6, 0, tzinfo=ET))                           # armed: the live deep pass at once
+    assert live["deep"] and live["deep_on"] == "2026-12-12" and rows(sq, "D", "OLDT")[OLD][4] == 1777

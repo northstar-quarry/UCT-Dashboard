@@ -69,6 +69,13 @@ def test_a_fetch_that_starts_on_the_periods_first_session_replaces_as_before(mon
     assert not any(isinstance(b, S.AddOnlyBar) for b in out)
 
 
+def test_a_week_whose_daily_starts_on_the_tuesday_after_a_monday_session_is_add_only(monkeypatch):
+    """2003-09-16 is a Tuesday and 09-15 a Monday session: the week of Friday 09-19 starts on the Monday, so it is partial."""
+    _shallow(monkeypatch, [d for d in WHOLE if d >= "2003-09-16"])
+    out = F._fetch_weekly("AKAM", 600, deep=False)
+    assert out[0]["t"] == "2003-09-19" and isinstance(out[0], S.AddOnlyBar)
+
+
 def test_a_listing_fetched_whole_keeps_its_first_month_for_a_new_store(store, monkeypatch):
     _shallow(monkeypatch, MASSIVE)
     S.put_bars("NEWL", "M", F._fetch_monthly("NEWL", 600, deep=False), date_tf=True)

@@ -67,7 +67,12 @@ So the first morning pass, and then one a week (DEEP_EVERY_DAYS, counted from th
 capped or cut short is taken again the next morning), judges the last DEEP_SESSIONS sessions by the same rules, on both
 tiers, so both hold the vendor's bar and the next build's D pack is what /api/bars serves. Its cost is the deeper
 sessions' grouped answers (shared through R2 as every session's) and their comparison. BARS_DAILY_SETTLE_DEEP_SESSIONS
-(0 = no deep pass; at most MAX_SESSIONS).
+(at most MAX_SESSIONS) ⛔ DEFAULTS TO 0, NO DEEP PASS: BARS_DAILY_SETTLE is "1" on both tiers, so a default above the
+window would have written 60 sessions on bars-api the first morning after a merge, alone and undried. Arming is setting
+the knob (60) on bars-api AND the worker on one evening after the build, so both take their first deep pass the same
+morning and the next pack and /api/bars agree together. ⛔ Only a deep pass that WROTE ("on") and FINISHED ("done", not
+"cap" and not cut short) starts the 7 days: a dry one reports and runs again each morning until the switch is "1", so
+dry never spends the live pass's slot.
 
 ONE SWITCH: BARS_DAILY_SETTLE = "dry" (default, on web only when set by name, `bars_daily_holes.wanted`: the same reads and comparison; ONE line `[daily-settle] dry ...` with the
 counts and the largest differences; the list kept in DATA_DIR/bars_daily_settle.json; writes nothing) | "1" | "undo"
@@ -133,11 +138,11 @@ def sessions_back() -> int:
 
 
 def deep_sessions() -> int:
-    """The deep pass's window (the header): BARS_DAILY_SETTLE_DEEP_SESSIONS, 0 = none, default and at most MAX_SESSIONS."""
+    """The deep pass's window (the header): BARS_DAILY_SETTLE_DEEP_SESSIONS, at most MAX_SESSIONS; default and 0 = none."""
     try:
-        n = int(os.environ.get("BARS_DAILY_SETTLE_DEEP_SESSIONS") or MAX_SESSIONS)
+        n = int(os.environ.get("BARS_DAILY_SETTLE_DEEP_SESSIONS") or 0)
     except ValueError:
-        n = MAX_SESSIONS
+        n = 0
     return max(0, min(n, MAX_SESSIONS))
 
 
@@ -634,8 +639,8 @@ def _pass(now: datetime, how: str, go: Callable[[], bool]) -> Optional[dict]:
                 rec["deep"] = deep_sessions()
             _log.warning(line(rec, server, slot(now) + (f" deep {deep_sessions()}" if deep else "")))
         rec.update(key=key, attempts=attempts, server=server, done=rec["count"]["ended"] in ("done", "cap"))
-        # the last FINISHED deep pass (one capped or cut short is taken again: `deep_due`)
-        finished = rec.get("deep") and rec["count"]["ended"] == "done"
+        # the last deep pass that WROTE and FINISHED (a dry one, or one capped or cut short, is taken again: `deep_due`)
+        finished = rec.get("deep") and how == "on" and rec["count"]["ended"] == "done"
         if finished or st.get("deep_on"):
             rec["deep_on"] = today.isoformat() if finished else st.get("deep_on")
         _save(rec)
