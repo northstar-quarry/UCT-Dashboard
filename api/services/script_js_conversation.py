@@ -2814,6 +2814,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 said = f"{said} {left}".strip()
             from api.services import door_short_line   # noqa: PLC0415 -- (2026-12-24) its only lines one-bar stubs: said
             said = door_short_line.with_said(said, verdict, message, asked_before, trace["js"])   # unless repaired
+            from api.services import door_line_cuts   # noqa: PLC0415 -- (2026-12-26) a line a candle still cuts: said
+            said = door_line_cuts.with_said(said, verdict, message, asked_before, trace["js"])
             # ⭐⭐ (2026-12-21) the build that ships still differs from the member's picture: said, plainly
             pdiffs = (door_picture_facts.differences(answer, source, declared_outputs(source), verdict, chart,
                                                      message=message) if picture else [])
@@ -3322,6 +3324,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     # (2026-12-24) its only lines one-bar stubs: the same one call says it too (`door_short_line`)
                     from api.services import door_short_line   # noqa: PLC0415
                     note = door_short_line.also_note(note, verdict.facts, message, asked_before, trace["js"])
+                    # (2026-12-26) a line the member said may not cut a candle, cut: the same one call (`door_line_cuts`)
+                    from api.services import door_line_cuts   # noqa: PLC0415
+                    note = door_line_cuts.also_note(note, verdict.facts, message, asked_before, trace["js"])
                     messages = _with_repair(messages, tool_use_id, answer,        # keeps the fit
                                             door_picture_fit.with_note(note, picture_fit.get("fit")))
                     continue
@@ -3364,8 +3369,22 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         verify_repaired = True
                         fallback = (answer, reply, source)
                         trace["js"]["in_view_repaired"] = [f["code"] for f in in_view]
+                        from api.services import door_line_cuts   # noqa: PLC0415 -- (2026-12-26) the same one call
+                        note = door_line_cuts.also_note(note, verdict.facts, message, asked_before, trace["js"])
                         messages = _with_repair(messages, tool_use_id, answer, note)
                         continue
+                # ⭐⭐ (2026-12-26, rig N346) a line the member said may not cut a candle that bars' highs (lows) cross
+                # (`door_line_cuts`): ONE repair with the count and an example while a call fits the turn; this program
+                # is the fallback, and a build that still cuts ships with one plain sentence
+                from api.services import door_line_cuts   # noqa: PLC0415
+                cuts = door_line_cuts.finding(verdict.facts, message, asked_before)
+                if (cuts and not verify_repaired and fallback is None and extra_state["attempts"] < MAX_CALLS
+                        and dconv.another_call_fits("js_repair")):
+                    verify_repaired = True
+                    fallback = (answer, reply, source)
+                    trace["js"][door_line_cuts.REPAIRED] = True
+                    messages = _with_repair(messages, tool_use_id, answer, door_line_cuts.repair_note(cuts))
+                    continue
                 # ⭐⭐ (2026-12-22, rig grades "follow-up rewrite changed untouched logic") AN ADD-OR-SHOW FOLLOW-UP THAT
                 # MOVED A PART THAT WAS THERE (`door_followup_kept`): ONE repair naming the part and what it gave before,
                 # while a call is left and the turn has room; this program is the fallback, and it says so if it ships

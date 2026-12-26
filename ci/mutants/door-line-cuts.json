@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "door_line_cuts (2026-12-26): a sloped line taken from a high (low) that the member said may never cut a candle, crossed by a bar's high (low) between its two ends, gets ONE repair with the count and one example, or one plain line when it still cuts; flat levels, boxes, the bar a line ends on, a member who said nothing of it, and a wick after the last pivot where the member said a close ends it are left alone.",
+ "mutants": [
+  {
+   "id": "LC-1",
+   "mutant": "a cut is read on the close, not the high",
+   "file": "api/services/door_line_cuts.py",
+   "from": "key = \"h\" if side == \"over\" else \"l\"",
+   "to": "key = \"c\" if side == \"over\" else \"l\"",
+   "rail": "python -m pytest tests/test_door_line_cuts.py -q -x -p no:cacheprovider",
+   "expectRed": "test_a_wick_through_a_line_over_price_is_found_with_one_example"
+  },
+  {
+   "id": "LC-2",
+   "mutant": "the member's words are not read: every cut line is a finding",
+   "file": "api/services/door_line_cuts.py",
+   "from": "if not isinstance(got, Mapping) or not asked_no_cut(message, earlier):",
+   "to": "if not isinstance(got, Mapping):",
+   "rail": "python -m pytest tests/test_door_line_cuts.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_a_member_who_said_nothing_of_cutting_gets_no_finding"
+  },
+  {
+   "id": "LC-3",
+   "mutant": "a close end the member named is ignored: a wick after the last pivot is a cut",
+   "file": "api/services/door_line_cuts.py",
+   "from": "part = got.get(\"between\" if asked_close_end(message, earlier) else \"all\")",
+   "to": "part = got.get(\"all\")",
+   "rail": "python -m pytest tests/test_door_line_cuts.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_a_close_end_leaves_a_wick_after_the_last_pivot_alone"
+  },
+  {
+   "id": "LC-4",
+   "mutant": "a flat level is judged",
+   "file": "api/services/door_line_cuts.py",
+   "from": "x1 == x2 or y1 == y2:",
+   "to": "x1 == x2:",
+   "rail": "python -m pytest tests/test_door_line_cuts.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_no_fact"
+  },
+  {
+   "id": "LC-5",
+   "mutant": "the bar a line ends on counts as a cut",
+   "file": "api/services/door_line_cuts.py",
+   "from": "continue                                   # an anchor, and the bar a line ends on",
+   "to": "pass",
+   "rail": "python -m pytest tests/test_door_line_cuts.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_no_fact"
+  },
+  {
+   "id": "LC-6",
+   "mutant": "the tolerance swallows a visible wick (0.3% above the line)",
+   "file": "api/services/door_line_cuts.py",
+   "from": "TOLERANCE = 1e-4",
+   "to": "TOLERANCE = 1e-2",
+   "rail": "python -m pytest tests/test_door_line_cuts.py -q -x -p no:cacheprovider",
+   "expectRed": "test_a_wick_through_a_line_over_price_is_found_with_one_example"
+  },
+  {
+   "id": "LC-7",
+   "mutant": "the line's last pivot is never found: a close end hides a cut between the pivots",
+   "file": "api/services/door_line_cuts.py",
+   "from": "pivot = i                                  # the line passes through this bar's own high (low)",
+   "to": "pass",
+   "rail": "python -m pytest tests/test_door_line_cuts.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_a_close_end_leaves_a_wick_after_the_last_pivot_alone"
+  },
+  {
+   "id": "LC-8",
+   "mutant": "the turn makes no repair call for a cut line",
+   "file": "api/services/script_js_conversation.py",
+   "from": "cuts = door_line_cuts.finding(verdict.facts, message, asked_before)",
+   "to": "cuts = None",
+   "rail": "python -m pytest tests/test_door_line_cuts.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_TURN_a_cut_line_takes_exactly_one_repair_and_the_fixed_build_ships"
+  },
+  {
+   "id": "LC-9",
+   "mutant": "a build that still cuts ships silent",
+   "file": "api/services/script_js_conversation.py",
+   "from": "said = door_line_cuts.with_said(said, verdict, message, asked_before, trace[\"js\"])",
+   "to": "said = said",
+   "rail": "python -m pytest tests/test_door_line_cuts.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_TURN_a_repair_that_still_cuts_ships_with_one_plain_line_and_no_second_repair"
+  },
+  {
+   "id": "LC-10",
+   "mutant": "the kill switch does nothing",
+   "file": "api/services/door_line_cuts.py",
+   "from": "return (os.environ.get(ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "return True",
+   "rail": "python -m pytest tests/test_door_line_cuts.py -q -x -p no:cacheprovider",
+   "expectRed": "test_KILL_SWITCH_off_leaves_the_facts_and_findings_as_they_were"
+  }
+ ]
+}

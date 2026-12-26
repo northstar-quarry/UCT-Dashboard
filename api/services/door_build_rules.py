@@ -506,6 +506,15 @@ SHAPE_RULE = (
     "from its pivot until the bar price closes through it, then stops (or is removed); only unbroken ones reach the "
     "last bar.")
 ONLY_IN.update({k: ONLY_IN.get(k, ()) + (SHAPE_RULE,) for k in ("script", "js")})
+#: ⭐⭐ (2026-12-26, rig capability N346: every base sample failed) the member named when a line ends and the writer
+#: weakened it: a line ended only on a close through it (so wicks cut it), and an unbroken line was deleted when a newer
+#: pivot pair appeared (`STATE_EXIT_RULE`'s default for a held level when NO end is named). `door_line_cuts` checks the
+#: candles against the drawn lines. Gated in the JavaScript lane (`JS_GATES`).
+LINE_END_RULE = (
+    "A LINE'S END IS THE MEMBER'S. An end the member names (\"until price breaks it\") is its only end: a newer line "
+    "is drawn beside it, never in its place; only a stated or newest-N cap (named in the reply) removes others. "
+    "\"Never cut a candle\" is tested on each bar's high (a line over price) or low (under price), never its close.")
+ONLY_IN.update({k: ONLY_IN.get(k, ()) + (LINE_END_RULE,) for k in ("script", "js")})
 def _js_max_drawings() -> int:
     """The JavaScript sandbox's drawing cap, read from its one file (`drawingBounds.json`), never restated."""
     from api.services import script_server_lane
@@ -795,6 +804,8 @@ JS_GATES = (
     (LEVEL_GRID_RULE, r"round|level|ladder|grid|whole number"),
     (SWING_EXTREME_RULE, r"swing|pivot|zig.?zag|structure|higher high|lower low|higher low|lower high|wave|fractal"),
     (SHAPE_RULE, r"gap|fvg|imbalance|order.?block|channel|support|resistance|zone|level|box"),
+    (LINE_END_RULE, r"trend.?line|\bcut|wicks?\b|retire|\bbreaks? (it|them)\b|\bbroken\b|"
+                    r"until (price |a |the )?(close |candle |bar )?(break|close|cross)"),
     (MARKS_AND_STATS_RULE, r"trade|backtest|strategy|win.?rate|entr(y|ies)|exit|stats|statistic|hit.?rate|table"),
     (TABLE_HIGHLIGHT_RULE, _TABLE_HIGHLIGHT_WORDS),
     (OUTCOME_AFTER_EVENT_RULE, r"after|follow|hit.?rate|win|outcome|forward|next \d+|later|subsequent"),
