@@ -169,3 +169,28 @@ test('covers desktop health events: exactly the fields the app sends, the hashed
   expect(text).toMatch(/we delete these events after 90 days/)
   expect(text).toMatch(/Turning off Send crash reports does not stop these events/)
 })
+
+test('covers reports sent from the Help menu: what goes, the picture, the recording, who sees it and how long it is kept', () => {
+  // Each line traced to code on 2026-12-26: components/help/reportContext.js and reportCopy.js (what is sent, and
+  // what is never sent apart from a picture or a recording), help/shot/shotMask.js (what a picture always covers),
+  // help/recording/* (one tab, 30 seconds, no sound, amounts covered unless switched off),
+  // api/services/support_attachments.py and support_recordings.py (180 days after the conversation closed),
+  // api/services/discord_reports.py (180 days after it was handled, 545 days at most), support_notices.py (the
+  // staff notice: a first name and the first line, no email address), support_handoff.py (what developers see).
+  const { container } = renderWithProviders(<Privacy />)
+  const text = container.textContent.replace(/\s+/g, ' ')
+  expect(screen.getByRole('heading', { name: 'Reports You Send' })).toBeInTheDocument()
+  expect(text).toMatch(/includes what its "What we send" list shows before you send it: the page, symbol and timeframe, your app version and browser, your account, the last few pages you opened and any requests that failed/)
+  expect(text).toMatch(/Apart from a picture or a recording you choose to add, nothing from your notes, amounts, watchlist names or passwords is sent/)
+  expect(text).toMatch(/A picture of the page is included only if you add one/)
+  expect(text).toMatch(/Email addresses, account numbers and password fields are always covered/)
+  expect(text).toMatch(/A screen recording is included only if you add one\. It records the browser tab you are on for up to 30 seconds, with no sound/)
+  expect(text).toMatch(/Nothing is recorded until you press Start and your browser asks you to share the tab, and you watch it before it is sent/)
+  expect(text).toMatch(/Everything else on the page, such as text and email addresses, is recorded as you see it/)
+  expect(text).toMatch(/they see its number, type and page details, not your name, email address, picture, recording or the words you wrote/)
+  expect(text).toMatch(/a short notice with your first name and the first line of your message is posted there; your email address is not included/)
+  expect(text).toMatch(/our chart command or our report command in a Discord server, Discord also sends us your Discord ID and what you typed/)
+  expect(text).toMatch(/A report sent through Discord is not linked to an app account/)
+  expect(text).toMatch(/Report pictures and recordings — deleted 180 days after the conversation they belong to is closed/)
+  expect(text).toMatch(/Reports sent through Discord are deleted 180 days after we handle them and are never kept longer than 545 days/)
+})
