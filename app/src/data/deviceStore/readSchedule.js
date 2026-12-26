@@ -149,6 +149,15 @@ export function isTypedTop(sym) {
   return !!t && !!t.top && _up(sym) === t.top
 }
 
+/** (2026-12-26, client.js INPUT FIRST) Is `sym` on the path of the next key of a live typing session: its top, or its guess
+ *  (`ahead`)? Only such a held answer (the member typed back to it) is handed over inside the key's own task; one freed for
+ *  any other reason (the session ENDED: Enter, the search closed; another chart's search began) waits for an idle moment. */
+export function onTypedPath(sym) {
+  const t = _live()
+  const S = _up(sym)
+  return !!t && !!S && (S === t.top || S === t.ahead)
+}
+
 /** Tests only: the clock the session's staleness is read on. */
 export function _setReadScheduleClock(fn) { _clock = typeof fn === 'function' ? fn : _clock }
 
