@@ -742,6 +742,22 @@ function GexLevelStrip({ gexData }) {
 // that repeats across months look identical there. This is the only view in
 // the app that separates them. Scaling lives in optionsFlow/gexHeatmap.js.
 function GexHeatmap({ gexData }) {
+  // Defined inside the component on purpose: at module scope it would land
+  // inside the TERM-029 tile region, which is bounded by `function GexHeatmap`.
+  const READING_HELP = [
+    "Read rows, not just cells.",
+    "",
+    "A strike coloured the same way across EVERY expiry column is structural: it is",
+    "hedged on every expiry, so it keeps acting as a ceiling or floor.",
+    "",
+    "A strike bright in ONE column belongs to that expiry alone. The bar chart sums",
+    "expiries together, so it shows up there as a large wall, but it goes when that",
+    "expiry does.",
+    "",
+    "Green is call-dominated and caps rallies. Red is put-dominated and cushions",
+    "declines. The nearest column drives today's session; a far column shows where",
+    "price may be drawn later.",
+  ].join("\n");
   const [open, setOpen] = useState(true);
   const mx = gexData?.matrix;
   const cells = mx?.cells;
@@ -773,6 +789,10 @@ function GexHeatmap({ gexData }) {
       <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:4 }}>
         <span style={{ fontSize:11, fontWeight:700, color:P.dm, textTransform:"uppercase", letterSpacing:1.5 }}>
           GEX by strike and expiration
+          <span title={READING_HELP} aria-label={READING_HELP} role="img"
+                style={{ marginLeft:6, cursor:"help", color:P.mt, verticalAlign:"middle" }}>
+            <FlowIcon name="info" />
+          </span>
         </span>
         <button onClick={() => setOpen(!open)}
                 style={{ background:"none", border:"1px solid "+P.bd, borderRadius:4, color:P.mt,
