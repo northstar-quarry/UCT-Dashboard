@@ -1,6 +1,6 @@
 // THE PURE PARTS OF THE SWEEP (unit-tested in lib.test.mjs): New York time, the candle comparison, the staged-paint rule,
 // the verdict of one switch, the ledger, the PNG reader of the pixel check, and the tables.
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { inflateSync } from 'node:zlib'
 
@@ -817,6 +817,309 @@ export async function meetPeers({ dir, slot, peers = 2, leadMs = 5000, waitMs, n
 /** a side that ends before it was ready says so, so its peer does not wait for it */
 export function goneFromSync(dir, slot) { try { writeFileSync(join(dir, `gone-${slot}`), '') } catch { /* the peer's own limit ends its wait */ } }
 
+// ── THE QUIET DATE TURN (rig design 3 of the all mix, 2026-12-26) ──────────────────────────────────────────────────
+// The two sides of a pair are two browsers on ONE runner. In the mix=all A/A of 2026-12-25 (c-aaun normal, c-aaus slow),
+// slot 2 was faster on date jumps in 8 of 8 pairs on both devices (p50 -40 / -55 ms, slow p90 -545 ms).
+// It was NOT one side warming production for the other:
+//   * 97% (normal) and 85% (slow) of the date jumps made no network request;
+//   * a file the other side had already asked for came up in 1 of 250 / 35 of 1724 requests;
+//   * the side that reached a date SECOND (slot 1, a median 10-13 s behind in ~90% of the matched steps) was the SLOWER one.
+// It was the other browser's CPU. A date jump that overlapped the other side's own date jump took about 3x as long (normal p50
+// 270 against 77-80 ms with the other side on any other switch or idle). Slot 1, behind, landed its jumps on slot 2's.
+// So a date jump is taken in TURNS (dateTurn). At each step of the range board, each side first lets its own page go quiet
+// (settle: no long frame and no bars request in flight for 1 s, at most 8 s), then arrives. The side named first (turnFirst,
+// alternating by step) jumps and goes back to the present, then settles again, so its own tail is untimed and never lands on
+// the other's jump. Then it hands over, and the other jumps while the first waits idle.
+// The quiet stamp is TRUTHFUL. Every turn writes its own jump interval (start to after its settle) into the sync dir. After
+// the jump, the row is quiet only when no jump interval of the peer overlapped it, whatever the hand-over did (a peer that
+// timed out, a lost side's one look, the window's end). verdict.py grades date on quiet rows alone.
+// Design 3 locksteps the whole range board, not only its date jumps: both sides start each step together, so the contention of
+// its clicks, timeframe and range presses differs from design 1 too. Its noise is its own A/A's.
+// (Design 2, 2026-12-26 earlier: the same turns with no settle and a stamp predicted before the jump; its rows carry `quiet`.)
+//
+// THE RANGE PLAN (rig design 4, 2026-12-26). Design 3's A/A (c-d3n / c-d3s) took every date jump quiet, and the date noise did not
+// drop (normal sd_d 49.9 ms, slow 190; slot 2 - slot 1 -24 / -167): the two SLOTS drove DIFFERENT tickers. Round 1 of the range
+// board takes the same tickers on both sides, but its click picked a row of the list AS SHOWN (the visible rows, in the list's
+// display order, which is the bench ACCOUNT's), and round 2 took the next tickers of each side's own queue, which its time-boxed
+// /charts stage had used up by however many switches fitted. So slot 1 and slot 2 drew two different streams (TLT QQQ GLD .. or
+// ORCL APP CSCO .. against IWM QQQ SLV ..), the same in every pair. Design 4 draws ONE plan before anything is timed: every other
+// ticker of the queue as drawn (the popular list's order, or the packs' sorted tickers shuffled by the seed), RANGE_BLOCK of them
+// a box round, taken out of the /charts queue. Round r of the range board lists block r, and the click of turn step k is the plan's
+// ticker k of that block, found in the list by name (scrolled to), never by its place on screen; the date and the pane are keyed by
+// the same (round, step). Both sides of a pair drive the IDENTICAL ticker / date sequence, whatever the account or the clock.
+//
+// DESIGN 5 (2026-12-26, review R5). Design 4's plan came from the BUILD (the packs' tickers, or the popular queue after the
+// ledger), so a candidate that changed the packs' membership drew another plan and every such A/B read MORE; and every pair of a
+// run drove the same plan, so later pairs met windows earlier pairs had warmed and one ticker's bug sat in every pair. Design 5
+// draws the plan from RANGE_UNIVERSE (range-universe.json: a fixed, sorted list committed in the rig, read by no build and no
+// ledger), shuffled by (seed, pair) alone: the two sides of a pair drive one plan, the pairs of a run different ones. A planned
+// ticker this side cannot click is a MISS (counted by reason) and its turn is skipped, never the end of the stage. Both sides
+// start from ONE member snapshot (isolate.mjs, member-snapshot.json), in every mix.
+export const TURN_DESIGN = 5
+export const RANGE_BLOCK = 60
+/** the range plan: `src` in order, once each, RANGE_BLOCK for each of `rounds` box rounds (src is already the seed's shuffle) */
+export function rangePlan(src, rounds) {
+  const out = [], seen = new Set()
+  for (let j = 0; j < src.length && out.length < rounds * RANGE_BLOCK; j++) if (!seen.has(src[j])) { seen.add(src[j]); out.push(src[j]) }
+  return out
+}
+/** the seed of pair `pair`'s plan: (seed, pair) only, never the build, the packs, the ledger or the clock */
+export const planSeed = (seed, pair) => (Math.imul((seed >>> 0) ^ 0x9e3779b9, 2654435761) ^ Math.imul((pair >>> 0) + 1, 40503)) >>> 0
+/** the plan's tickers of box round `round` (from 1): the range board's list */
+export const planBlock = (plan, round) => plan.slice((round - 1) * RANGE_BLOCK, round * RANGE_BLOCK)
+/** the plan's key of turn step `step` of box round `round`: its click, date and pane are drawn from it */
+export const planKey = (round, step) => (round - 1) * RANGE_BLOCK + step
+/** the ticker turn step `step` of box round `round` clicks, or null past its block */
+export const planAt = (plan, round, step) => (step >= 0 && step < RANGE_BLOCK ? plan[planKey(round, step)] ?? null : null)
+/** a short fingerprint of a plan: the two sides' must be equal (verdict.py reads it) */
+export const planHash = (plan) => { let h = 2166136261; for (const c of plan.join(',')) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h.toString(16) }
+// node lib.mjs --self-check: the range plan
+export function planSelfCheck() {
+  const fails = [], src = Array.from({ length: 400 }, (_, i) => `T${i}`)
+  const p = rangePlan(src, 3)
+  if (p.length !== 3 * RANGE_BLOCK || p[0] !== 'T0' || p[1] !== 'T1' || new Set(p).size !== p.length) fails.push(`rangePlan: ${p.length} tickers, first ${p.slice(0, 3)}`)
+  if (planSeed(7, 1) !== planSeed(7, 1) || planSeed(7, 1) === planSeed(7, 2) || planSeed(7, 1) === planSeed(8, 1)) fails.push('planSeed: one per (seed, pair)')
+  if (rangePlan([...src].reverse(), 3).join() === p.join()) fails.push('rangePlan does not follow its source order')
+  const b1 = planBlock(p, 1), b2 = planBlock(p, 2)
+  if (b1.length !== RANGE_BLOCK || b1.some((x) => b2.includes(x))) fails.push('planBlock: the rounds\' blocks overlap or are short')
+  if (planAt(p, 2, 0) !== b2[0] || planAt(p, 1, 5) !== b1[5] || planAt(p, 1, RANGE_BLOCK) !== null || planKey(2, 3) !== RANGE_BLOCK + 3) fails.push('planAt / planKey')
+  if (planHash(p) !== planHash([...p]) || planHash(p) === planHash(rangePlan(src.slice(1), 3))) fails.push('planHash')
+  return fails
+}
+/** (round 8, review B2) THE BOOT CHECK's rows, PURE so it runs both in the page (sweep.mjs embeds its source) and in the self-check.
+ *  `rects` the list rows' boxes, `view` the list's scroll viewport already cut to the window ({left, top, right, bottom}),
+ *  `hitAt(i, x, y)` what the page has at a point: 'self' (row i or inside it), 'list' (the list's own subtree), null (nothing),
+ *  else a name. A row is clipped to the viewport first: one that shows less than 8 x 20 px of itself is NOT SHOWN (scrolled
+ *  off, under the widget's edge), never covered. A shown row is hit at the centre of its CLIPPED box; only something outside the
+ *  list there covers it (the list's own body or padding is not a cover, nor a point with nothing). Must stay self-contained. */
+export function bootRows(rects, view, hitAt) {
+  let rows = 0, covered = 0, hidden = 0
+  const by = {}
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i]
+    const l = Math.max(r.left, view.left), t = Math.max(r.top, view.top), rr = Math.min(r.left + r.width, view.right), b = Math.min(r.top + r.height, view.bottom)
+    if (rr - l < 20 || b - t < 8) { hidden++; continue }
+    rows++
+    const h = hitAt(i, l + Math.min(40, (rr - l) / 2), (t + b) / 2)
+    if (h === 'self' || h === 'list' || h == null) continue
+    covered++
+    by[h] = (by[h] || 0) + 1
+  }
+  return { rows, covered, coveredBy: by, hidden }
+}
+// node lib.mjs --self-check: the boot check's rows, calibrated on the c-d5s smoke (run 51925460954): 0 dialogs and 3 of 7 rows read
+// "covered" by the list's own body (pick mode), the widget's resize handle and nothing, while the plan clicked every ticker
+export function bootRowsSelfCheck() {
+  const fails = []
+  const view = { left: 0, top: 100, right: 300, bottom: 296 }   // the list's scroll viewport: 7 rows of 28 px
+  const rects = Array.from({ length: 10 }, (_, i) => ({ left: 0, top: 100 + 28 * i, width: 300, height: 28 }))
+  // the page as the smoke saw it: rows 0-6 in view answer themselves; below the viewport the list body (pick mode, its own
+  // subtree), then the widget's resize handle, then nothing (past the window)
+  const smoke = (i, x, y) => y < 296 ? 'self' : y < 324 ? 'list' : y < 352 ? 'div._rzHandle_x' : null
+  const got = bootRows(rects, view, smoke)
+  if (got.covered !== 0 || got.rows !== 7 || got.hidden !== 3) fails.push(`bootRows: the c-d5s board read ${got.covered} covered of ${got.rows} (hidden ${got.hidden}), wanted 0 of 7 ("clear")`)
+  // the old reading, for the record: the UNclipped centres of the rows below the viewport land on those three
+  const old = rects.slice(7).map((r) => smoke(0, 20, r.top + r.height / 2))
+  if (old.join() !== 'list,div._rzHandle_x,') fails.push(`bootRows: the smoke's fixture no longer reproduces its three "covers": ${old}`)
+  // the control: a real cover (a tour card over rows 2-3) is still covered
+  const tour = (i, x, y) => (y > 150 && y < 210 ? 'div.tourCard' : 'self')
+  const t = bootRows(rects, view, tour)
+  if (t.covered !== 2 || t.coveredBy['div.tourCard'] !== 2) fails.push(`bootRows: a tour over two rows read ${t.covered} covered ${JSON.stringify(t.coveredBy)}`)
+  // a shown row whose centre lands on the list's own body (pick mode's overlay, a gap in the row) is not covered by it
+  const own = bootRows(rects.slice(0, 7), view, (i, x, y) => (i === 2 ? 'list' : 'self'))
+  if (own.covered !== 0 || own.rows !== 7) fails.push(`bootRows: the list's own subtree read as a cover: ${JSON.stringify(own)}`)
+  // a row half under the viewport's edge is hit at its CLIPPED centre (inside the view)
+  const edge = bootRows([{ left: 0, top: 280, width: 300, height: 28 }], view, (i, x, y) => (y < 296 ? 'self' : 'div._rzHandle_x'))
+  if (edge.rows !== 1 || edge.covered !== 0) fails.push(`bootRows: a row cut by the viewport's edge read ${JSON.stringify(edge)}`)
+  return fails
+}
+/** the slot that takes the first date jump of step `step` of box round `round` */
+export const turnFirst = (round, step) => ((round + step) % 2) + 1
+const turnFile = (dir, what, key, slot) => join(dir, `turn-${what}-${key}-${slot}.json`)
+const keyOf = (scope, step) => `${scope}-${step}`
+const putTurn = (f, o) => { const t = `${f}.tmp`; writeFileSync(t, JSON.stringify(o)); renameSync(t, f) }
+const readTurn = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')) } catch { return null } }
+/** The steps of a stage: keyed by its box WINDOW (the same on both sides, from one epoch), counted on across a stage entered twice
+ *  in one window; every loop of the stage takes a step, a failed one too (skipTurn), so the two sides' counts stay together. */
+export function turnSteps() {
+  const next = new Map()
+  return { take: (scope) => { const n = next.get(scope) || 0; next.set(scope, n + 1); return n }, taken: (scope) => next.get(scope) || 0 }
+}
+/** wait for `file` of the peer: {got} or {why} (gone, left, stopped, late) */
+async function waitTurn({ dir, slot, scope, file, waitMs, now, sleep, stop, t0 }) {
+  for (;;) {
+    const got = readTurn(file)
+    if (got) return { got }
+    if (existsSync(join(dir, `gone-${3 - slot}`))) return { why: 'the other side has gone' }
+    if (existsSync(turnFile(dir, 'out', scope, 3 - slot))) return { why: 'the other side left the stage' }
+    if (stop()) return { why: 'stopped' }
+    if (now() - t0 > waitMs) return { why: `the other side did not answer in ${Math.round(waitMs / 1000)} s` }
+    await sleep(50)
+  }
+}
+/** every jump interval the peer wrote: [{key, start, end|null}] */
+function peerJumps(dir, slot) {
+  const out = [], re = new RegExp(`^turn-jump-(.+)-${3 - slot}\\.json$`)
+  for (const f of readdirSync(dir)) { const m = re.exec(f); if (m) { const j = readTurn(join(dir, f)); if (j && Number.isFinite(j.start)) out.push({ key: m[1], start: j.start, end: Number.isFinite(j.end) ? j.end : null }) } }
+  return out
+}
+/** ms of [a, b] covered by the peer's jumps (a jump still open runs to b) */
+export function overlapMs(jumps, a, b) { let ms = 0; for (const j of jumps) ms += Math.max(0, Math.min(b, j.end ?? b) - Math.max(a, j.start)); return ms }
+/** a step this side could not take (an error before its jump, no ticker left): said at once, so the peer never waits for it */
+export function skipTurn({ dir, slot, scope, step, now = Date.now }) {
+  const key = keyOf(scope, step), t = now()
+  putTurn(turnFile(dir, 'at', key, slot), { slot, at: t, skipped: true }); putTurn(turnFile(dir, 'done', key, slot), { slot, at: t, skipped: true, alone: true })
+}
+/**
+ * ONE date turn: settle, arrive, wait (first: for the peer to arrive; second: for the peer's turn to be over), jump, settle,
+ * hand over, (first) wait for the peer's turn to be over. `jump()` makes the date jump and the way back; `settle()` resolves
+ * the ms it waited for this side's page to go quiet. `state.lost` (per stage): a peer that did not ARRIVE once is looked for
+ * once a turn after that, never waited for; the wait for the peer's done is always the whole waitMs (only the stage's end at
+ * the ARRIVAL stops a turn: a first side never cuts the second's jump short).
+ * Returns { key, first, stopped, alone, quiet, overlapMs, settleMs: {arrive, done}, waitedMs, why, jumped }.
+ */
+// THE CROSS-WARM STAMP (design 4): one sequence means the side that jumps SECOND asks the server for the same date windows seconds
+// after the first did, so it can find the server's caches warm. `asked(start)` names the windows this side's jump fetched (lake or
+// origin, from `start`); they go into its jump file, and the second side's turn counts how many of its own the peer asked for
+// FIRST (`windows.peerFirst`, `peerAsked`). verdict.py holds the share of cross-warmed jumps equal between base and the candidate.
+export async function dateTurn({ dir, slot, scope, step, round, jump, settle = async () => 0, asked = null, state = {}, waitMs = 45000, now = Date.now, sleep, stop = () => false }) {
+  const first = turnFirst(round, step) === slot, key = keyOf(scope, step), t0 = now()
+  const out = { key, first, stopped: false, alone: false, quiet: false, overlapMs: 0, settleMs: { arrive: 0, done: 0 }, waitedMs: 0, why: null, jumped: null }
+  out.settleMs.arrive = await settle()
+  putTurn(turnFile(dir, 'at', key, slot), { slot, at: now() })
+  const tw = now()
+  const w = await waitTurn({ dir, slot, scope, file: turnFile(dir, first ? 'at' : 'done', key, 3 - slot), waitMs: first && state.lost ? 0 : waitMs, now, sleep, stop, t0: tw })
+  out.waitedMs = now() - tw
+  if (w.why === 'stopped') { out.stopped = true; out.why = 'stopped'; putTurn(turnFile(dir, 'done', key, slot), { slot, at: now(), stopped: true }); return out }
+  if (w.why) { out.alone = true; out.why = w.why; if (/did not answer/.test(w.why) && first) state.lost = true }
+  else { out.alone = !!w.got.alone; if (out.alone) out.why = 'the other side went alone'; if (first) state.lost = false }
+  const start = now(), jf = turnFile(dir, 'jump', key, slot)
+  putTurn(jf, { start })
+  let end = null
+  try { out.jumped = await jump() } finally {
+    out.settleMs.done = await settle()
+    end = now()
+    let mine = []
+    let askedError = false
+    try { mine = asked ? [...new Set(asked(start) || [])] : [] } catch { mine = []; askedError = true }
+    putTurn(jf, asked ? { start, end, asked: mine } : { start, end })
+    out.windows = asked ? { asked: mine.length, peerFirst: 0, ...(askedError ? { askedError: true } : {}) } : null
+    putTurn(turnFile(dir, 'done', key, slot), { slot, at: end, alone: out.alone })
+  }
+  if (first && !out.alone) {
+    const t1 = now(), e = await waitTurn({ dir, slot, scope, file: turnFile(dir, 'done', key, 3 - slot), waitMs, now, sleep, stop: () => false, t0: t1 })
+    out.waitedMs += now() - t1
+    if (e.why) { out.alone = true; out.why = e.why }
+  }
+  // THE STAMP, after the fact: quiet = no jump of the peer overlapped this one (start to the end of this side's settle)
+  out.overlapMs = Math.round(overlapMs(peerJumps(dir, slot), start, end))
+  out.quiet = out.overlapMs === 0
+  if (out.windows) {
+    const pj = readTurn(turnFile(dir, 'jump', key, 3 - slot)), theirs = new Set(pj && pj.start < start && Array.isArray(pj.asked) ? pj.asked : [])
+    const mine = (readTurn(jf) || {}).asked || []
+    out.peerAsked = mine.filter((k) => theirs.has(k))
+    out.windows.peerFirst = out.peerAsked.length
+  }
+  return out
+}
+/** this side's range stage of `scope` is over (a `finally`): a peer still at its turns of that scope goes on alone at once */
+export function leaveTurns(dir, slot, scope) { try { putTurn(turnFile(dir, 'out', scope, slot), { slot }) } catch { /* the peer's own limit ends its wait */ } }
+/** a stage of `scope` entered again in its window: this side is back, its earlier leave no longer holds */
+export function rejoinTurns(dir, slot, scope) { try { rmSync(turnFile(dir, 'out', scope, slot), { force: true }) } catch { /* the peer may wait once */ } }
+
+// node lib.mjs --self-check: the quiet date turn (two simulated sides on one clock)
+export async function turnSelfCheck({ turn = dateTurn, first = turnFirst, leave = leaveTurns, skip = skipTurn, steps = turnSteps, tmpDir }) {
+  const fails = []
+  let clock = 0
+  const tick = async (ms) => { clock += ms; await new Promise((r) => setImmediate(r)) }
+  const now = () => clock
+  const dirOf = (name) => { const d = join(tmpDir, `turn-${name}`); mkdirSync(d, { recursive: true }); return d }
+  const busy = async (ms) => { const end = clock + ms; while (clock < end) await tick(10) }
+  // (a) who goes first alternates by step, and each slot is first in half the steps of a round, in every round
+  for (let round = 1; round <= 3; round++) {
+    const f = Array.from({ length: 10 }, (_, i) => first(round, i))
+    if (f.filter((x) => x === 1).length !== 5 || f.some((x, i) => i && x === f[i - 1]) || f.some((x) => x !== 1 && x !== 2)) fails.push(`turnFirst of round ${round}: ${f.join(' ')}, wanted 1 and 2 by turns`)
+  }
+  // (b) two sides, four steps: each jump while the other side is idle, the first slot by turns, every row quiet; the second side's
+  // jump starts only after the first side's tail has SETTLED (its settle is inside its turn), and each side's own settle is waited
+  const d = dirOf('b'), log = []
+  const side = async (slot, arriveAt, jumpMs, settleMs) => {
+    const st = {}, res = []
+    for (let s = 0; s < 4; s++) {
+      while (clock < arriveAt + s * 1000) await tick(10)
+      res.push(await turn({ dir: d, slot, scope: 'w0', step: s, round: 1, state: st, now, sleep: tick, waitMs: 45000,
+        settle: async () => { await busy(settleMs); return settleMs },
+        jump: async () => { log.push([clock, 'jump', slot, s]); await busy(jumpMs); log.push([clock, 'over', slot, s]); return 'row' } }))
+    }
+    return res
+  }
+  const [r1, r2] = await Promise.all([side(1, 0, 2000, 400), side(2, 3000, 1500, 700)])
+  for (let s = 0; s < 4; s++) {
+    const f = first(1, s), a = log.find((x) => x[1] === 'over' && x[2] === f && x[3] === s), b = log.find((x) => x[1] === 'jump' && x[2] === 3 - f && x[3] === s)
+    const settleOfFirst = f === 1 ? 400 : 700
+    if (!a || !b || b[0] < a[0] + settleOfFirst) fails.push(`step ${s}: the second side jumped at ${b && b[0]}, the first's jump was over at ${a && a[0]} and settles ${settleOfFirst} ms: wanted the second after the first's settle`)
+    for (const [r, slot] of [[r1[s], 1], [r2[s], 2]]) if (!r.quiet || r.alone || r.first !== (f === slot) || r.overlapMs !== 0 || r.settleMs.arrive <= 0 || r.settleMs.done <= 0) fails.push(`step ${s} slot ${slot}: ${JSON.stringify(r)}, wanted quiet, not alone, first ${f === slot}, both settles waited`)
+  }
+  // (c) THE STAMP IS TRUTHFUL: a peer whose jump overlaps this one (it went on alone) makes this row NOT quiet, whatever the hand-over said
+  const dc = dirOf('c'); clock = 0
+  // (slot 1 is second at round 1 step 0: the peer's done says all is well, but its jump is still open)
+  putTurn(turnFile(dc, 'done', keyOf('w', 0), 2), { slot: 2, at: 0, alone: false }); putTurn(turnFile(dc, 'jump', keyOf('w', 0), 2), { start: 100 })
+  const c1 = await turn({ dir: dc, slot: 1, scope: 'w', step: 0, round: 1, now, sleep: tick, waitMs: 2000, jump: async () => { await busy(500) } })
+  if (c1.quiet || c1.alone || !(c1.overlapMs >= 300)) fails.push(`a peer's jump overlapping this one: ${JSON.stringify(c1)}, wanted not quiet (overlap >= 300 ms) though the hand-over held`)
+  // (d) a peer that never arrives: alone after the wait; the next turn as first is ONE look (lost), not another wait; a peer that
+  // never jumped leaves the rows quiet (the stamp is what happened, not the hand-over). (Round 0, even steps: slot 1 is first.)
+  const dd = dirOf('d'); clock = 0; const sd = {}
+  const d1 = await turn({ dir: dd, slot: 1, scope: 'w', step: 0, round: 0, state: sd, now, sleep: tick, waitMs: 30000, jump: async () => {} })
+  const d2 = await turn({ dir: dd, slot: 1, scope: 'w', step: 2, round: 0, state: sd, now, sleep: tick, waitMs: 30000, jump: async () => {} })
+  if (!d1.alone || d1.waitedMs < 30000 || !sd.lost || !d2.alone || d2.waitedMs > 200 || !d1.quiet) fails.push(`a peer that never arrives: ${JSON.stringify([d1, d2, sd])}, wanted alone after 30 s, then lost: one look`)
+  // (e) the peer answers again: a lost side that finds it on its one look is back in turns (lost cleared)
+  putTurn(turnFile(dd, 'at', keyOf('w', 4), 2), { slot: 2, at: clock }); putTurn(turnFile(dd, 'done', keyOf('w', 4), 2), { slot: 2, at: clock, alone: false })
+  const d3 = await turn({ dir: dd, slot: 1, scope: 'w', step: 4, round: 0, state: sd, now, sleep: tick, waitMs: 30000, jump: async () => {} })
+  if (d3.alone || sd.lost) fails.push(`a lost side whose peer is back: ${JSON.stringify([d3, sd])}, wanted lost cleared`)
+  // (f) a gone peer, a peer that left the stage: alone at once
+  const df = dirOf('f'); goneFromSync(df, 2); clock = 0
+  const f1 = await turn({ dir: df, slot: 1, scope: 'w', step: 0, round: 1, now, sleep: tick, jump: async () => {} })
+  const dg = dirOf('g'); leave(dg, 2, 'w'); clock = 0
+  const g1 = await turn({ dir: dg, slot: 1, scope: 'w', step: 0, round: 1, now, sleep: tick, waitMs: 30000, jump: async () => {} })
+  const g2 = await turn({ dir: dg, slot: 1, scope: 'x', step: 0, round: 1, now, sleep: tick, waitMs: 30000, jump: async () => {} })
+  if (!f1.alone || f1.waitedMs > 1000 || !g1.alone || g1.waitedMs > 1000 || !g2.alone || g2.waitedMs < 30000) fails.push(`a gone / departed peer: ${JSON.stringify([f1, g1, g2])}, wanted alone at once (another scope waited for)`)
+  // (g) the stage's end at the arrival: STOPPED (no jump, never "alone"); the stage's end during the first's wait for the second's done
+  // does NOT cut it short (the second's jump is still on)
+  const dh = dirOf('h'); clock = 0; let jumped = false
+  const h1 = await turn({ dir: dh, slot: 2, scope: 'w', step: 0, round: 1, now, sleep: tick, stop: () => true, jump: async () => { jumped = true } })
+  if (!h1.stopped || h1.alone || jumped || h1.why !== 'stopped') fails.push(`a stopped turn: ${JSON.stringify(h1)}, wanted stopped, not alone, no jump`)
+  const di = dirOf('i'); clock = 0; putTurn(turnFile(di, 'at', keyOf('w', 0), 2), { slot: 2, at: 0 })
+  const i1p = turn({ dir: di, slot: 1, scope: 'w', step: 0, round: 0, now, sleep: tick, waitMs: 30000, stop: () => clock > 50, jump: async () => {} })
+  const i2 = (async () => { while (clock < 3000) await tick(10); putTurn(turnFile(di, 'done', keyOf('w', 0), 2), { slot: 2, at: clock, alone: false }) })()
+  const [i1] = await Promise.all([i1p, i2])
+  if (i1.alone || i1.waitedMs < 2500) fails.push(`the stage's end during the first's wait for the second's done: ${JSON.stringify(i1)}, wanted the wait kept to the second's done`)
+  // (h) a skipped step answers at once: the peer neither waits as first nor as second
+  const dj = dirOf('j'); clock = 0; skip({ dir: dj, slot: 2, scope: 'w', step: 0, now }); skip({ dir: dj, slot: 2, scope: 'w', step: 1, now })
+  const j0 = await turn({ dir: dj, slot: 1, scope: 'w', step: 0, round: 1, now, sleep: tick, waitMs: 30000, jump: async () => {} })
+  const j1 = await turn({ dir: dj, slot: 1, scope: 'w', step: 1, round: 1, now, sleep: tick, waitMs: 30000, jump: async () => {} })
+  if (j0.waitedMs > 1000 || j1.waitedMs > 1000 || !j0.quiet || !j1.quiet) fails.push(`a skipped step of the peer: ${JSON.stringify([j0, j1])}, wanted no wait either way`)
+  // (i) the steps of a window count on across a second entry of the stage; another window counts from 0
+  const S = steps(); const a = [S.take('w1'), S.take('w1'), S.take('w1'), S.take('w2'), S.take('w1')]
+  if (a.join() !== '0,1,2,0,3') fails.push(`turnSteps: ${a.join()}, wanted 0,1,2,0,3`)
+  // THE CROSS-WARM STAMP: the second side counts the windows the first asked for before it; the first side counts none
+  {
+    const dw = join(tmpDir, 'turn-warm'); mkdirSync(dw, { recursive: true })
+    let clock = 0
+    const tick = async (ms) => { clock += Math.max(1, ms) }
+    const win = { 1: ['A_5@to=1', 'B_5@to=1'], 2: ['A_5@to=1', 'C_5@to=1'] }
+    const side = (sl) => dateTurn({ dir: dw, slot: sl, scope: 'w', step: 0, round: 1, now: () => clock, sleep: tick, waitMs: 5000, asked: () => win[sl], jump: async () => { await tick(50) } })
+    const [o1, o2] = await Promise.all([side(1), side(2)])   // (round 1, step 0: slot 2 first)
+    const [fst, snd] = o2.first ? [o2, o1] : [o1, o2]
+    if (!fst.windows || fst.windows.peerFirst !== 0 || !snd.windows || snd.windows.peerFirst !== 1 || snd.peerAsked[0] !== 'A_5@to=1' || snd.windows.asked !== 2)
+      fails.push(`cross-warm stamp: first ${JSON.stringify(fst.windows)}, second ${JSON.stringify(snd.windows)} ${JSON.stringify(snd.peerAsked)}`)
+    const bad = await dateTurn({ dir: dw, slot: 1, scope: 'u', step: 0, round: 1, now: () => clock, sleep: tick, waitMs: 0, asked: () => { throw new Error('x') }, jump: async () => {} })
+    if (!bad.windows || bad.windows.askedError !== true || bad.windows.asked !== 0) fails.push(`cross-warm stamp: a throwing asked() is not flagged (${JSON.stringify(bad.windows)})`)
+    const none = await dateTurn({ dir: dw, slot: 1, scope: 'v', step: 0, round: 1, now: () => clock, sleep: tick, waitMs: 0, jump: async () => {} })
+    if (none.windows !== null && none.windows !== undefined) fails.push('cross-warm stamp without `asked`: windows should be null (designs before 4)')
+  }
+  return fails
+}
+
 // node lib.mjs --self-check: the time box's windows and the sides' meeting
 export async function boxSelfCheck({ plan: planOf = boxPlan, windowOf = boxWindow, meet = meetPeers, tmpDir }) {
   const fails = []
@@ -883,11 +1186,11 @@ export function halfDaySelfCheck(compare = compareBars) {
   return fails
 }
 if (process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('/switch-rig/lib.mjs') && process.argv.includes('--self-check')) {
-  const { mkdtempSync, rmSync } = await import('node:fs'), { tmpdir } = await import('node:os')
+  const { mkdtempSync } = await import('node:fs'), { tmpdir } = await import('node:os')
   const tmpDir = mkdtempSync(join(tmpdir(), 'rig-box-'))
   let fails
-  try { fails = [...halfDaySelfCheck(), ...await boxSelfCheck({ tmpDir })] } finally { rmSync(tmpDir, { recursive: true, force: true }) }
+  try { fails = [...halfDaySelfCheck(), ...await boxSelfCheck({ tmpDir }), ...await turnSelfCheck({ tmpDir }), ...planSelfCheck(), ...bootRowsSelfCheck()] } finally { rmSync(tmpDir, { recursive: true, force: true }) }
   for (const f of fails) console.log('self-check FAILED:', f)
-  console.log(fails.length ? `${fails.length} failure(s)` : 'lib self-check: a half day drawn to 13:00 matches its post-market server, a stalled one is behind by 12, a full day closes at 16:00 both ways; the time box: its windows and refusals, two sides ready 7 minutes apart on one epoch, a gone or absent peer')
+  console.log(fails.length ? `${fails.length} failure(s)` : 'lib self-check: a half day drawn to 13:00 matches its post-market server, a stalled one is behind by 12, a full day closes at 16:00 both ways; the time box: its windows and refusals, two sides ready 7 minutes apart on one epoch, a gone or absent peer; the quiet date turn: first by turns, each jump after the other side settled, a truthful stamp, lost and back, gone / departed / stopped / skipped peers, steps per window; the range plan (design 5): one plan in the order of its source, one per (seed, pair), a block a round, keyed by (round, step); the boot check: the c-d5s board clear, a real cover caught, rows clipped to the viewport')
   process.exit(fails.length ? 1 : 0)
 }
