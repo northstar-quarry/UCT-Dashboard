@@ -16,9 +16,10 @@ THE PICK, for a report still ahead:
 
 `earnings_dates.run_pull` (02:50, before the Screener's build) calls `settle` on what it read and writes the result to its
 file, marked `picked`. Everything that shows a next report date reads that file: the Screener's columns, the header and what
-is built from it (`shown`), the earnings table and its readers (`picked`), and the Calendar's later weeks (`place`). Each keeps
-its own vendor's date only where the file has none. The Calendar goes on asking `earnings_session_resolver` what companies have
-confirmed, and hears of an announcement within the hour; the rest of the site has it the next morning.
+is built from it (`shown`; a stored answer is given its date as it is served, `dated`), the earnings table and its readers
+(`picked`), the earnings record and what is built from it (`recorded`), and the Calendar's later weeks (`place`). Each keeps
+its own vendor's date only where the file has none. The Calendar goes on asking `earnings_session_resolver` what companies
+have confirmed, and hears of an announcement within the hour; the rest of the site has it the next morning.
 """
 from __future__ import annotations
 
@@ -39,6 +40,8 @@ KIND = "report_date_yahoo"
 KEEP_S = 10 * 86400
 YEAR = 364          # days: 52 weeks, so the same weekday
 _NEAR = 21          # two dates this many days apart can be the same report
+_QUARTER = 45       # further apart than this, they are two quarters' reports
+_GIVE_UP = 3        # days EarningsWhispers failed to answer
 _STALE_DAYS = 4     # a file older than this is not asked (`earnings_dates._STALE_DAYS`)
 
 _file: dict = {"key": None, "rows": {}}
@@ -97,7 +100,8 @@ def _past(sym: str) -> list:
 
 
 def _announced(today: str) -> dict:
-    """{ticker: (day, session)} the companies have confirmed, over the file's span. A day that fails to answer is left out."""
+    """{ticker: (day, session)} the companies have confirmed, over the file's span. A day that fails to answer is left out,
+    and after `_GIVE_UP` of them the rest are not asked: a site that hangs must not hold the night's file back."""
     from api.services import earnings_session_resolver as R
     from api.services.screener.earnings_dates import _TOTAL_DAYS
     if not R.is_enabled():
@@ -105,10 +109,15 @@ def _announced(today: str) -> dict:
     first = date.fromisoformat(today)
     days = [d.isoformat() for d in (first + timedelta(i) for i in range(1, _TOTAL_DAYS)) if d.weekday() < 5]
 
+    failed: list = []
+
     def ask(ds):
+        if len(failed) >= _GIVE_UP:
+            return ds, []
         try:
             return ds, R._ew_fetch(ds)
         except Exception as e:  # noqa: BLE001
+            failed.append(ds)
             _log.info("[report-date] no confirmed dates for %s: %s", ds, type(e).__name__)
             return ds, []
     out: dict = {}
@@ -171,6 +180,28 @@ def picked(sym: str, today: str | None = None) -> str | None:
 def shown(sym: str, own: str | None) -> str | None:
     """The date to show for `sym`: the night's pick, else the caller's `own`."""
     return picked(sym) or own
+
+
+def dated(sym: str, payload):
+    """A STORED payload as it is served: its `next_earnings` is of the day it was built. A copy when it changes."""
+    if not isinstance(payload, dict) or "next_earnings" not in payload:
+        return payload
+    at = shown(sym, payload["next_earnings"])
+    return payload if at == payload["next_earnings"] else {**payload, "next_earnings": at}
+
+
+def recorded(sym: str, record):
+    """An earnings record (`earnings_intel`) as it is served: its next report on the picked day, in the summary and on the
+    estimate it belongs to. Read 2026-12-25: 343 of 1,081 stood on another day, most of them a day early. A record with no
+    date keeps none (the company is gone), one whose day has passed is waiting for its result, and one a quarter away
+    speaks of another report. A copy when it changes."""
+    old = str(record.get("next_report_date") or "")[:10] if isinstance(record, dict) else ""
+    at = picked(sym) if old >= _today() else None
+    if not at or at == old or abs((_day(at) or 0) - (_day(old) or 0)) > _QUARTER:
+        return record
+    return {**record, "next_report_date": at, "summary": {**(record.get("summary") or {}), "next_report_date": at},
+            "estimates": [{**e, "report_date": at} if str(e.get("report_date") or "")[:10] == old else e
+                          for e in record.get("estimates") or ()]}
 
 
 def near(a: str, b: str) -> bool:

@@ -125,6 +125,7 @@ def test_the_header_keeps_its_own_date_where_the_night_has_none_to_give(tmp_path
     assert R.shown("AAPL", own) == own and R.shown("MSFT", own) == own      # behind us, not a row
     _file(tmp_path)
     assert (R.shown("aapl ", own), R.shown("ZZZZ", own), R.shown("ZZZZ", None)) == ("2027-01-28", own, None)
+    assert (R.picked("AAPL", "2027-01-28"), R.picked("AAPL", "2027-01-29")) == ("2027-01-28", None)     # the day the caller is on
 
 
 def test_the_header_and_everything_built_from_it_show_the_picked_day(tmp_path, monkeypatch):
@@ -133,7 +134,7 @@ def test_the_header_and_everything_built_from_it_show_the_picked_day(tmp_path, m
         info = {**_info("2027-02-04"), "symbol": "AAPL", "longName": "Apple", "earningsGrowth": 0.1, "marketCap": 1e12}
         def __init__(self, sym): pass
     monkeypatch.setattr(fundamentals.yf, "Ticker", Ticker)
-    fundamentals._CACHE.delete("fund::AAPL") if hasattr(fundamentals._CACHE, "delete") else fundamentals._CACHE.clear()
+    fundamentals._CACHE.invalidate("fund::AAPL")
     assert fundamentals._build_fundamentals("AAPL")["next_earnings"] == "2027-01-28"
     assert store.get(R.KIND, "AAPL")[0] == {"date": "2027-02-04", "confirmed": False, "session": None}
 
@@ -164,6 +165,15 @@ def test_the_day_a_company_has_confirmed_comes_before_every_guess_and_yahoos_con
         "NXPI": ("2027-02-09", "amc"), "AAPL": ("2027-01-28", "tbd"), "NEW": ("2027-02-09", "tbd")}
     assert did == {"yahoo": 3, "announced": 4, "moved": 3, "added": 1}
     assert min(asked) == "2026-12-28" and max(asked) == "2027-03-18" and len(asked) == 59 and "2027-02-13" not in asked
+
+
+def test_a_site_that_does_not_answer_is_left_alone_for_the_night(monkeypatch):
+    days = [f"2027-01-{d:02d}" for d in range(1, 32)] + [f"2027-02-{d:02d}" for d in range(1, 29)]
+    asked = _says(monkeypatch, {**{d: OSError("timed out") for d in days}, "2026-12-28": [("KIM", True, 1)]})
+    rows = {"KIM": {"date": "2027-02-05", "session": "tbd"}, "AAPL": {"date": "2027-02-04", "session": "tbd"}}
+    did = R.settle(rows, TODAY)
+    assert (rows["KIM"]["date"], rows["AAPL"]["date"], did["announced"]) == ("2026-12-28", "2027-02-04", 1)
+    assert len(asked) <= 4 + 3 + 2           # the answered days of December, three failures, and what was already under way
 
 
 def test_the_confirmed_list_is_not_asked_when_the_calendars_own_reads_are_off(monkeypatch):
@@ -226,4 +236,76 @@ def test_the_earnings_table_and_the_stock_page_ask_for_the_picked_day_first(tmp_
         cache.set("calendar_next_report_AAPL", {"date": "2027-01-28", "timing": "amc"}, 60)
         assert C.next_earnings("AAPL", day) == {"date": "2027-01-28", "timing": "amc"}
     finally:
-        cache.delete("calendar_next_report_AAPL") if hasattr(cache, "delete") else cache.set("calendar_next_report_AAPL", None, 1)
+        cache.invalidate("calendar_next_report_AAPL")
+
+
+def test_a_stored_answer_is_given_the_picked_day_as_it_is_served(tmp_path, monkeypatch):
+    """The header, its two peeks (the other web processes answer from those) and the stock profile: fresh and stale."""
+    from api.routers import fundamentals as F
+    from api.services.cache import cache
+    from api.services.research import snapshot as P
+    _file(tmp_path)
+    monkeypatch.setattr(P, "_schedule_refresh", lambda s: None); monkeypatch.setattr(F, "_schedule_snapshot_refresh", lambda s: None)
+    monkeypatch.setattr(P, "_stale_missing_mcap", lambda p: False)
+    page = {"name": "Apple", "next_earnings": "2027-02-04", "status": "ok"}
+
+    def served(kind, key, read, ttl, sym="AAPL"):
+        store.put(kind, sym, page, ttl)
+        cache.invalidate(f"{key}::{sym}")
+        return read(sym)["next_earnings"]
+    for ttl in (1800, -1):
+        assert served(P._SNAP_KIND, "research_snapshot", P.get_snapshot, ttl) == "2027-01-28"
+        assert served(F._SNAP_KIND, "api_fund", F._fundamentals_payload, ttl) == "2027-01-28"
+    assert served(P._SNAP_KIND, "research_snapshot", P.peek_snapshot, 1800) == "2027-01-28"
+    assert served(P._SNAP_KIND, "research_snapshot", P.peek_stale_snapshot, -1) == "2027-01-28"
+    assert served(P._SNAP_KIND, "research_snapshot", P.get_snapshot, 1800, "MSFT") == "2027-02-04"
+    assert store.get(P._SNAP_KIND, "AAPL")[0]["next_earnings"] == "2027-02-04"      # what Yahoo said stays Yahoo's
+    assert R.dated("AAPL", None) is None and R.dated("AAPL", {"name": "x"}) == {"name": "x"}
+
+
+def _record(day, **more):
+    return {"ticker": "AAPL", "next_report_date": day, "summary": {"next_report_date": day, "next_report_label": "Q1 2027", "eps_beats": 4},
+            "estimates": [{"label": "Q2 2027", "report_date": "2027-04-29"}, {"label": "Q1 2027", "report_date": day}],
+            "quarters": [{"report_date": d, "reported": True} for d in AAPL], **more}
+
+
+def test_an_earnings_record_is_given_the_picked_day_on_its_summary_and_its_own_estimate(tmp_path):
+    _file(tmp_path)
+    held = _record("2027-01-27"); was = json.loads(json.dumps(held))
+    got = R.recorded("AAPL", held)
+    assert got["next_report_date"] == got["summary"]["next_report_date"] == "2027-01-28"
+    assert [e["report_date"] for e in got["estimates"]] == ["2027-04-29", "2027-01-28"]
+    assert (got["summary"]["next_report_label"], got["summary"]["eps_beats"], got["quarters"]) == ("Q1 2027", 4, was["quarters"])
+    assert held == was                                                       # the held copy is not written on
+    same = _record("2027-01-28")
+    assert R.recorded("AAPL", same) is same
+    for day in (None, "2026-12-20", "2027-04-29"):                          # gone, waiting for its result, another quarter's
+        r = _record(day)
+        assert R.recorded("AAPL", r) is r
+    assert R.recorded("ZZZZ", held) is held and R.recorded("AAPL", None) is None
+    assert R.recorded("AAPL", {"next_report_date": "2027-01-27"})["summary"] == {"next_report_date": "2027-01-28"}
+
+
+def test_every_read_of_the_earnings_record_gives_the_picked_day(tmp_path, monkeypatch):
+    """From memory, from the store, a fresh build, the read that never builds, and the sector pass over its own connection."""
+    from api.services import earnings_intel as I, sector_earnings as SE
+    from api.services.cache import cache
+    _file(tmp_path)
+    monkeypatch.setattr(I, "_schedule_refresh", lambda s: None); monkeypatch.setattr(I, "_superseded", lambda s, h: False)
+    monkeypatch.setattr(I, "_has_quarterly", lambda p: bool(p.get("quarters")))
+    monkeypatch.setattr(I, "_build", lambda s: _record("2027-01-27"))
+    key = f"{I._KIND}::AAPL"
+    def days():
+        cache.invalidate(key)
+        first = I.get_earnings("AAPL")                                       # the store's, or a build
+        out = [first, I.get_earnings("AAPL"), I.get_earnings_held("AAPL"), dict(SE.held_copies(["AAPL"]))["AAPL"]]     # memory's
+        cache.invalidate(key)
+        return [r["next_report_date"] for r in out + [I.get_earnings_held("AAPL"), dict(SE.held_copies(["AAPL"]))["AAPL"]]]
+    try:
+        assert days() == ["2027-01-28"] * 6                                  # built, kept, then read back from the store
+        for ttl in (3600, -1):
+            store.put(I._KIND, "AAPL", _record("2027-01-27"), ttl)
+            assert days() == ["2027-01-28"] * 6
+        assert store.get(I._KIND, "AAPL")[0]["next_report_date"] == "2027-01-27"
+    finally:
+        cache.invalidate(key)
