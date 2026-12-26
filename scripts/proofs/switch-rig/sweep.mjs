@@ -56,7 +56,7 @@ import os from 'node:os'
 import { BASE, browserVersion, chromeBinary, sleep, startApp } from '../speed-rig/launch.mjs'
 import { chromeFileVersion, chromeUserAgent, chromeVersionOf, headlessArgs, installNet, makeScrub, rigToken } from './isolate.mjs'
 import { paceLine, paceOf, typeAt } from './pace.mjs'
-import { probeLine, probeStretches, bodyLine, bodyTimes, clockError, clockLine, answerFacts, answersOf, markUnreliable, tickersLine, unreliableWhy, packsFile, LONG_WATCH_MS, STAGED_RULES, asksThePast, deepLine, drawPlan, atDate, atPresent, boxPlan, boxWindow, meetPeers, goneFromSync, dateTurn, skipTurn, turnSteps, leaveTurns, rejoinTurns, TURN_DESIGN, failLines, freshLedger, invisibleLines, judge, loadLedger, netOf, noteLedger, packOf, rng, roundingLines, shuffle, splitLines, summaryText, wantsNet, lostOrShifted } from './lib.mjs'
+import { probeLine, probeStretches, bodyLine, bodyTimes, clockError, clockLine, answerFacts, answersOf, markUnreliable, tickersLine, unreliableWhy, packsFile, LONG_WATCH_MS, STAGED_RULES, asksThePast, deepLine, drawPlan, atDate, atPresent, boxPlan, boxWindow, meetPeers, goneFromSync, dateTurn, skipTurn, turnSteps, leaveTurns, rejoinTurns, TURN_DESIGN, RANGE_BLOCK, rangePlan, planBlock, planAt, planKey, planHash, failLines, freshLedger, invisibleLines, judge, loadLedger, netOf, noteLedger, packOf, rng, roundingLines, shuffle, splitLines, summaryText, wantsNet, lostOrShifted } from './lib.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 // ── THE SCRUB: every line printed and every file written passes through it
@@ -218,6 +218,8 @@ const ethRecs = []   // the failed switches of an --eth run, with their traces
 const clock = {}, readClock = async (when) => { let x = null; try { x = clockError(JSON.parse(await ask('__sweep.clock()', 30000))) } catch { x = null } clock[when] = x }
 const back = { tried: 0, confirmed: 0, stuck: 0, unseen: 0 }, shortOf = []
 let universe = null, stageNow = null, roundNow = 0, windowNow = null   // windowNow: the box window's start (one epoch: the same on both sides)
+const FRESH_ACCOUNT = !!(SYNC && SURFACES.includes('range') && BOX && ISOLATE === 'browser')   // (design 4) isolate.mjs THE ACCOUNT'S STARTING STATE
+let RANGE_PLAN = null   // (rig design 4, --sync) THE RANGE PLAN (lib.mjs): the range board's tickers, the same on both sides
 const ranOut = () => !INJECT && /^(the tickers are done|every ticker has been used)/.test(stopWhy || '') && (SMOKE == null || !universe || universe.length < SMOKE)
 const tickersNow = () => (universe ? { left: universe.filter((x) => !used.has(x)).length, start: universe.length, ranOut: ranOut(), minutes: Math.round((Date.now() - T0) / 60000), asked: MINUTES, list: opt.popular ? 'popular' : opt.wide ? 'wide' : 'all', ledger: LEDGER, stages: shortOf } : null)
 const probeLines = (f) => { try { return readFileSync(join(OUT, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }
@@ -367,6 +369,8 @@ async function doSwitch({ ctx, sym, held, trigger, kind, charts, fire, view = nu
 const wsel = (id) => `[data-widget-id="${id}"]`
 const ctxOf = (o) => ({ sel: wsel, list: wsel(W), rows: '[data-watch-sym]', targets: {}, ...o })
 // the list's rows in the order they are shown; `in`: the pointer can really hit it
+/** (design 4) scroll the list's row of `sym` into view, by name: false when the list holds no such row on the page */
+const revealRow = async (ctx, sym) => { try { return !!JSON.parse(await ask(`(()=>{const w=document.querySelector(${J(ctx.list)});if(!w)return 'false';for(const el of w.querySelectorAll(${J(ctx.rows)})){const s=String(el.getAttribute('data-watch-sym')||String(el.getAttribute('data-testid')||'').replace(/^(panel-symbol-|terminal-movers-row-)/,'')).toUpperCase();if(s===${J(sym)}){el.scrollIntoView({block:'center'});return 'true'}}return 'false'})()`)) } catch { return false } }
 const rowsNow = async (ctx) => JSON.parse(await ask(`(()=>{const w=document.querySelector(${J(ctx.list)});if(!w)return '[]';const out=[],seen=new Set();for(const el of w.querySelectorAll(${J(ctx.rows)})){const s=String(el.getAttribute('data-watch-sym')||String(el.getAttribute('data-testid')||'').replace(/^(panel-symbol-|terminal-movers-row-)/,'')).toUpperCase();const r=el.getBoundingClientRect();if(!s||seen.has(s)||r.width<20||r.height<8)continue;seen.add(s);const x=r.left+Math.min(40,r.width/2),y=r.top+r.height/2;const hit=document.elementFromPoint(x,y);out.push({sym:s,x,y,in:!!(hit&&(hit===el||el.contains(hit)))})}return JSON.stringify(out)})()`))
 // WHAT EACH PANE IS ON. A pane with nothing to draw keeps its last DRAWN symbol and timeframe, so after a no-data ticker the
 // drawn state is the old chart's: the timeframe pressed on a pane is remembered here until the pane draws again.
@@ -707,8 +711,12 @@ async function settlePage() {
     await sleep(100)
   }
 }
-const turnStamp = (t) => t ? { design: TURN_DESIGN, first: t.first, quiet: t.quiet, alone: t.alone, overlapMs: t.overlapMs, settleMs: t.settleMs, waitedMs: t.waitedMs, ...(t.why ? { why: t.why } : {}) }
+const turnStamp = (t) => t ? { design: TURN_DESIGN, first: t.first, quiet: t.quiet, alone: t.alone, overlapMs: t.overlapMs, settleMs: t.settleMs, waitedMs: t.waitedMs, ...(t.windows ? { windows: t.windows } : {}), ...(t.why ? { why: t.why } : {}) }
   : { design: TURN_DESIGN, quiet: false, why: 'the turn did not finish' }
+/** (design 4) the date windows a turn's rows fetched from `start` (lake or origin: the server answered, not the device) */
+const windowsAsked = (rows, start) => rows.filter((r) => r.trigger === 'date').flatMap((r) => (r.dateWindow || []).filter((e) => e && e.key && e.key !== 'frame' && e.kind !== 'frame' && (e.source === 'lake' || e.source === 'origin') && (e.at == null || e.at >= start)).map((e) => e.key))
+/** (design 4) a date row with the windows the peer had asked the server for first marked `peerFirst` */
+const markPeerFirst = (row, t) => { if (!t || !t.peerAsked || !Array.isArray(row.dateWindow)) return row; const pf = new Set(t.peerAsked); return { ...row, dateWindow: row.dateWindow.map((e) => (e && pf.has(e.key) ? { ...e, peerFirst: true } : e)) } }
 function noteTurn(t) {
   const m = meta.turns || (meta.turns = { design: TURN_DESIGN, taken: 0, quiet: 0, notQuiet: 0, alone: 0, stopped: 0, skipped: 0, first: 0, waitSec: 0, settleSec: 0, settleCapped: 0, why: {} })
   if (!t) { m.skipped++; return }
@@ -725,12 +733,29 @@ const STAGE = {
   // STAGE.range, its draws keyed by step (keyedRnd). Every row it writes says `board: 'range'` (verdict.py never times its clicks
   // and timeframe presses with the /charts board's)
   async range(n) {
-    const ps = take(n)
+    // (design 4) the plan's block of this box round, the whole of it, on both sides; without a plan the queue's next tickers
+    const ps = RANGE_PLAN ? planBlock(RANGE_PLAN, roundNow).map((sym) => ({ sym, held: heldSet.size ? heldSet.has(sym) : null })) : take(n)
     await walkBoard({ ...pairCtx('charts'), board: 'range' }, ps, (o) => [chartW(A, 'A', 0, 0, 13, 14, '5'), chartW(B, 'A', 13, 0, 11, 14, '60'), listW(W, 'A', 0, 14, 9, 6, o)], { share: 0, after: async (ctx, { listed }) => {
       const mine = new Set(listed.map((p) => p.sym)), scope = `w${windowNow ?? roundNow}`, turnState = {}   // (the turns' scope: the box window)
       let i = 0, step = 0
       if (SYNC) rejoinTurns(SYNC, SLOT, scope)   // (a stage entered again in its window takes its turns again)
-      const clickNext = async (trigger) => {
+      const clickNext = async (trigger, k) => {
+        if (RANGE_PLAN) {
+          // (design 4) the plan's ticker of this turn step, found in the list BY NAME (scrolled to), never by its place on screen
+          const want = k == null ? null : planAt(RANGE_PLAN, roundNow, k)
+          if (!want || !mine.has(want) || used.has(want)) { meta.rangePlan.miss++; return null }
+          for (let w = 0; w < 30; w++) {
+            const rows = await rowsNow(ctx), p = rows.find((r) => r.sym === want)
+            if (p && p.in) { used.add(want); return doSwitch({ ctx, sym: want, held: heldSet.size ? heldSet.has(want) : null, trigger, kind: 'click', charts: await chartsNow(ctx), fire: () => clickAt(p.x, p.y), extra: { plan: planKey(roundNow, k) } }) }
+            if (!(await revealRow(ctx, want))) {
+              const vis = rows.filter((r) => r.in); if (!vis.length) break
+              await mouse('mouseWheel', vis[0].x, vis[0].y, { deltaX: 0, deltaY: (w < 15 ? 1 : -1) * (vis[vis.length - 1].y - vis[0].y) * 0.6 })
+            }
+            await sleep(220)
+          }
+          meta.rangePlan.miss++
+          return null
+        }
         for (let w = 0; w < 30; w++) {
           const rows = await rowsNow(ctx), pool = rows.filter((r) => r.in && mine.has(r.sym) && !used.has(r.sym))
           if (pool.length) { const p = pool[Math.floor(keyedRnd('range-row', step++)() * pool.length)]; used.add(p.sym); return doSwitch({ ctx, sym: p.sym, held: heldSet.size ? heldSet.has(p.sym) : null, trigger, kind: 'click', charts: await chartsNow(ctx), fire: () => clickAt(p.x, p.y) }) }
@@ -746,12 +771,14 @@ const STAGE = {
           const turnStep = SYNC ? STEPS.take(scope) : null
           let took = false
           try {
-            if (!(await clickNext(i === 0 ? 'click' : 'click-wide'))) break
-            if (i % 2) await tfSwitch(ctx, null)
-            const at = i % 2 ? B : A
-            for (const r of [RANGES[i % RANGES.length], RANGES[(i + 3) % RANGES.length]]) { if (ending()) return; await rangePress(ctx, at, r); await sleep(300) }
+            // (design 4) the click, the pane, the presses and the date of this step keyed by the plan's (round, step): one sequence
+            const kk = RANGE_PLAN && turnStep != null ? planKey(roundNow, turnStep) : i
+            if (!(await clickNext(i === 0 ? 'click' : 'click-wide', turnStep))) break
+            if (kk % 2) await tfSwitch(ctx, null)
+            const at = kk % 2 ? B : A
+            for (const r of [RANGES[kk % RANGES.length], RANGES[(kk + 3) % RANGES.length]]) { if (ending()) return; await rangePress(ctx, at, r); await sleep(300) }
             if (ending()) return
-            const dr = keyedRnd('range-date', i), ymd = [2016 + Math.floor(dr() * 10), 1 + Math.floor(dr() * 12), 1 + Math.floor(dr() * 28)]
+            const dr = keyedRnd('range-date', kk), ymd = [2016 + Math.floor(dr() * 10), 1 + Math.floor(dr() * 12), 1 + Math.floor(dr() * 28)]
             const jump = async () => { if (await dateJump(ctx, at, ymd)) await toPresent(ctx) }   // both panes, before the next scored switch
             if (SYNC) {
               // THE QUIET DATE TURN (lib.mjs): settled, in turns, the row written after the turn with what really happened during it
@@ -759,9 +786,9 @@ const STAGE = {
               const held = []
               let t = null
               rowHold = held
-              try { t = await dateTurn({ dir: SYNC, slot: SLOT, scope, step: turnStep, round: roundNow, state: turnState, waitMs: TURN_WAIT_MS, now: Date.now, sleep, stop: ending, settle: settlePage, jump }) } finally {
+              try { t = await dateTurn({ dir: SYNC, slot: SLOT, scope, step: turnStep, round: roundNow, state: turnState, waitMs: TURN_WAIT_MS, now: Date.now, sleep, stop: ending, settle: settlePage, jump, asked: RANGE_PLAN ? (start) => windowsAsked(held, start) : null }) } finally {
                 rowHold = null
-                for (const row of held) writeResult(row.trigger === 'date' ? { ...row, turn: turnStamp(t) } : row)
+                for (const row of held) writeResult(row.trigger === 'date' ? { ...markPeerFirst(row, t), turn: turnStamp(t), ...(RANGE_PLAN ? { plan: kk } : {}) } : row)
                 noteTurn(t || { first: false, quiet: false, alone: true, overlapMs: 0, settleMs: { arrive: 0, done: 0 }, waitedMs: 0, why: 'the turn did not finish' })
               }
               if (t.stopped) return
@@ -878,7 +905,8 @@ async function main() {
     writeFileSync(join(OUT, 'calib.json'), J(calib))
   }
   // the build this browser runs, the board it holds for itself, and the count of what it asks of production (isolate.mjs)
-  net = await installNet({ c: app.c, run, base: BASE, dist: DIST === 'live' ? null : DIST, isolate: ISOLATE, say })
+  // (design 4) the range board's runs start both accounts from ONE state, a new member's board (isolate.mjs THE ACCOUNT'S STARTING STATE)
+  net = await installNet({ c: app.c, run, base: BASE, dist: DIST === 'live' ? null : DIST, isolate: ISOLATE, fresh: FRESH_ACCOUNT, say })
   cacheOff = DIST !== 'live'
   if (net.info.dist) say(`   build: ${net.info.dist.files} files held in memory, entry ${net.info.dist.entry}`)
   if (net.info.iso) say(`   isolation: this browser holds its own board (the account's revision ${net.info.iso.version}, never written; origin round trip ${net.info.iso.rttMs} ms)`)
@@ -945,6 +973,16 @@ async function main() {
   }
   say(`tickers: the device packs hold ${heldL.length}; ${usedBefore} used already; this run ${queue.length} (${queue.filter((p) => !p.held).length} the packs do not hold)`)
   if (opt['typed-only']) { const was = queue.length; queue = queue.filter((p) => typable(p.sym)); say(`   typed only: ${queue.length} of ${was} tickers can be typed`) }
+  if (SYNC && SURFACES.includes('range') && BOX) {
+    // THE RANGE PLAN (rig design 4): drawn once, before anything is timed, from what both sides of a pair hold alike (the popular
+    // list's order, or the packs' sorted tickers shuffled by the seed); never from this account's list as shown or this run's clock
+    const src = opt.popular ? queue.map((p) => p.sym) : shuffle(heldL.filter(okSym), rng((SEED ^ tagHash('range-plan')) >>> 0))
+    RANGE_PLAN = rangePlan(src, Math.ceil(MINUTES * 60 / BOX_SEC) + 1)
+    const planned = new Set(RANGE_PLAN)
+    queue = queue.filter((p) => !planned.has(p.sym))   // (the /charts stage never times a planned ticker)
+    meta.rangePlan = { design: TURN_DESIGN, n: RANGE_PLAN.length, block: RANGE_BLOCK, hash: planHash(RANGE_PLAN), first: RANGE_PLAN.slice(0, 6), miss: 0 }
+    say(`   range plan (design ${TURN_DESIGN}): ${RANGE_PLAN.length} tickers, ${RANGE_BLOCK} a box round, hash ${meta.rangePlan.hash} (first ${RANGE_PLAN.slice(0, 6).join(' ')})`)
+  }
   universe = queue.map((p) => p.sym)
   if (!queue.length) { stopWhy = 'every ticker has been used (--fresh starts over)'; return }
 
@@ -1046,7 +1084,7 @@ try { await main() } catch (e) { exitCode = 1; stopWhy = stopWhy || `error: ${St
   }
   if (app && lsWas && !opt['ls-keep']) { try { await ask(`(()=>{const w=${J(lsWas)};for(const k in w){if(w[k]==null)localStorage.removeItem(k);else localStorage.setItem(k,w[k])}return 1})()`, 8000); say('   page keys put back as found') } catch (e) { say(`   page keys not put back: ${e.message}`) } }
   // what this run was and what it asked of production (counts and names only), then the browser: close() SIGNS OUT first
-  try { writeFileSync(join(OUT, 'rig-meta.json'), J({ run: stamp, tag: TAG, slot: SLOT, seed: SEED, minutes: MINUTES, build: DIST === 'live' ? 'live' : 'dist', tier: { cpuThrottle: CPU, deviceMemory: DEVMEM, cores: CORES }, headless: HEADLESS, chrome: meta.chrome ?? null, runner: { github: !!process.env.GITHUB_ACTIONS, cores: os.cpus().length, cpu: os.cpus()[0]?.model ?? null, memGB: Math.round(os.totalmem() / 1e9) }, packsWaitSec: meta.packsWaitSec, mainWaitSec: meta.mainWaitSec, calib, rows: recs.length, box: meta.box ?? null, turns: meta.turns ?? null, stopWhy, exitCode, served: net?.info.dist ?? null, isolation: net ? net.isoFacts() : null, load: net ? net.load() : null })) } catch (e) { say(`   rig-meta.json not written: ${e.message}`) }
+  try { writeFileSync(join(OUT, 'rig-meta.json'), J({ run: stamp, tag: TAG, slot: SLOT, seed: SEED, minutes: MINUTES, build: DIST === 'live' ? 'live' : 'dist', tier: { cpuThrottle: CPU, deviceMemory: DEVMEM, cores: CORES }, headless: HEADLESS, chrome: meta.chrome ?? null, runner: { github: !!process.env.GITHUB_ACTIONS, cores: os.cpus().length, cpu: os.cpus()[0]?.model ?? null, memGB: Math.round(os.totalmem() / 1e9) }, packsWaitSec: meta.packsWaitSec, mainWaitSec: meta.mainWaitSec, calib, rows: recs.length, box: meta.box ?? null, turns: meta.turns ?? null, rangePlan: meta.rangePlan ?? null, stopWhy, exitCode, served: net?.info.dist ?? null, isolation: net ? net.isoFacts() : null, load: net ? net.load() : null })) } catch (e) { say(`   rig-meta.json not written: ${e.message}`) }
   if (app) await app.close({ graceful: !!lsWas }).catch(() => {})
   say(writeSummary())
   say(`results ${resFile}\nfails   ${failFile}\ndeep    ${deepFile}`)

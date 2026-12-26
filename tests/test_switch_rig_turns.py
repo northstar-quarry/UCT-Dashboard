@@ -45,10 +45,10 @@ def _pair(n, design=None, quiet=None, n_date=20):
 
 
 def test_pair_records_the_design_of_its_mix_and_it_is_the_verdicts():
-    assert P.MIX_DESIGN == V.DESIGN == {"core": 1, "all": 3}
+    assert P.MIX_DESIGN == V.DESIGN == {"core": 1, "all": 4}
     src = (RIG / "pair.py").read_text(encoding="utf-8")
     assert '"design": MIX_DESIGN[a.mix]' in src, "pair.json must record the design"
-    assert '"box", "turns")' in src, "pair.json must carry the sweep's turn facts (rig-meta turns)"
+    assert '"box", "turns", "rangePlan")' in src, "pair.json must carry the sweep's turn facts (rig-meta turns) and its range plan"
 
 
 def test_noise_is_keyed_per_design_and_core_stays_the_bare_device():
@@ -113,7 +113,7 @@ def test_the_sweep_takes_every_timed_date_jump_in_a_turn():
     assert "if (SYNC) {" in body and "} else await jump()" in body, "a turn only with --sync"
     # the rows held during the turn, written after it with the stamp it RETURNED
     assert "rowHold = held" in body and "rowHold = null" in body
-    assert "writeResult(row.trigger === 'date' ? { ...row, turn: turnStamp(t) } : row)" in body
+    assert "writeResult(row.trigger === 'date' ? { ...markPeerFirst(row, t), turn: turnStamp(t), ...(RANGE_PLAN ? { plan: kk } : {}) } : row)" in body
     stamp = re.search(r"const turnStamp = \(t\) => t \? \{([^}]*)\}", src)
     assert stamp and "quiet: t.quiet" in stamp.group(1) and "first: t.first" in stamp.group(1) and "overlapMs: t.overlapMs" in stamp.group(1), "the stamp is the turn's own result"
     assert re.search(r"quiet: false, why: 'the turn did not finish'", src), "a turn that threw is never stamped quiet"
@@ -193,7 +193,7 @@ def test_the_share_rule_is_pooled_over_the_pairs_never_one_pair():
     assert V.share_why([_p3(i + 1, notq=(0,), cand_notq=()) for i in range(8)]) is None
     # the sum must reach SHARE_MIN_EXCESS: 2 pairs of 1 each (swap p 1/4 too) is not enough
     assert V.share_why([_p3(i + 1, cand_notq=(0,)) for i in range(2)]) is None
-    assert V.SHARE_MIN_EXCESS == 3 and V.ALPHA["share"] == 0.015
+    assert V.SHARE_MIN_EXCESS == 3 and V.ALPHA["share"] == 0.0125
 
 
 def test_the_date_order_gap_is_cand_minus_base_of_the_second_vs_first_log_shift():
@@ -294,7 +294,7 @@ def test_the_timeouts_pooled_one_sided_and_counted_from_rig_meta():
         p["meta"]["sides"] = {"base": {"meta": {"turns": {"why": {"the other side did not answer in 45 s": 2, "the other side has gone": 4}}}}}
     assert V.timeouts_side(meta[0], "base") == 2 and V.timeouts_side(meta[0], "cand") == 0
     assert V.timeouts_why(meta) is not None
-    assert V.TIMEOUT_MIN_EXCESS == 3 and V.ALPHA["timeouts"] == 0.015
+    assert V.TIMEOUT_MIN_EXCESS == 3 and V.ALPHA["timeouts"] == 0.0125
 
 
 def test_the_share_counts_alone_never_the_peers_stopped_turns():
@@ -331,6 +331,59 @@ def test_the_order_check_is_described_as_a_tripwire():
     assert "date ORDER (a TRIPWIRE, not a guarantee" in src, "the table says so too"
 
 
+def test_design_four_drives_one_sequence_from_the_range_plan():
+    """THE RANGE PLAN (design 4): the range board's tickers, clicks, panes, presses and dates are the plan's, keyed by (round, step),
+    never the account's list as shown or the side's own queue"""
+    src = (RIG / "sweep.mjs").read_text(encoding="utf-8")
+    lib = (RIG / "lib.mjs").read_text(encoding="utf-8")
+    assert "export const TURN_DESIGN = 4" in lib
+    i = src.index("THE RANGE PLAN (rig design 4): drawn once")
+    plan = src[i:i + 1200]
+    assert "opt.popular ? queue.map((p) => p.sym) : shuffle(heldL.filter(okSym), rng((SEED ^ tagHash('range-plan')) >>> 0))" in plan, "the plan's source is the same on both sides"
+    assert "queue = queue.filter((p) => !planned.has(p.sym))" in plan, "the /charts stage never times a planned ticker"
+    assert "hash: planHash(RANGE_PLAN)" in plan
+    r = src.index("async range(n) {")
+    body = src[r:r + 6000]
+    assert "const ps = RANGE_PLAN ? planBlock(RANGE_PLAN, roundNow).map(" in body
+    assert "const want = k == null ? null : planAt(RANGE_PLAN, roundNow, k)" in body and "rows.find((r) => r.sym === want)" in body, "the click is the plan's ticker, by name"
+    planned = body.split("if (RANGE_PLAN) {", 1)[1].split("meta.rangePlan.miss++\n          return null", 1)[0]
+    assert "keyedRnd('range-row'" not in planned and "pool" not in planned, "the plan's click never picks a row by its place on screen"
+    assert "const kk = RANGE_PLAN && turnStep != null ? planKey(roundNow, turnStep) : i" in body
+    assert "clickNext(i === 0 ? 'click' : 'click-wide', turnStep)" in body
+    for x in ("if (kk % 2) await tfSwitch(ctx, null)", "const at = kk % 2 ? B : A", "RANGES[kk % RANGES.length], RANGES[(kk + 3) % RANGES.length]", "keyedRnd('range-date', kk)"):
+        assert x in body, x
+    assert "rangePlan: meta.rangePlan ?? null" in src, "rig-meta records the plan"
+    assert '"turns", "rangePlan")' in (RIG / "pair.py").read_text(encoding="utf-8"), "pair.json carries it"
+
+
+def _p4(n, hb="h1", hc="h1", cand_state="fresh", cand_plan=lambda j: j, cand_date=lambda j: f"2020-01-{j % 28 + 1:02d}"):
+    p = _p3(n)
+    p["meta"]["design"] = 4
+    p["meta"]["sides"] = {"base": {"meta": {"rangePlan": {"hash": hb} if hb else None, "isolation": {"accountState": "fresh"}}},
+                          "cand": {"meta": {"rangePlan": {"hash": hc} if hc else None, "isolation": {"accountState": cand_state}}}}
+    for s in V.SIDES:
+        for j, r in enumerate(p[s]):
+            r["plan"] = j if s == "base" else cand_plan(j)
+            r["date"] = f"2020-01-{j % 28 + 1:02d}" if s == "base" else cand_date(j)
+    return p
+
+
+def test_design_four_dates_are_graded_only_on_one_sequence():
+    assert V.plan_why([_p4(1)]) is None and V.plan_match(_p4(1)) == (1.0, 1.0)
+    assert "plans h1 vs h2" in V.plan_why([_p4(1, hc="h2")])
+    assert "none" in V.plan_why([_p4(1, hc=None)])
+    assert "matched" in V.plan_why([_p4(1, cand_date=lambda j: "2019-05-05" if j % 3 == 0 else f"2020-01-{j % 28 + 1:02d}")])   # 7 of 20 off: 65%
+    assert V.plan_why([_p4(1, cand_date=lambda j: "2019-05-05" if j == 0 else f"2020-01-{j % 28 + 1:02d}")]) is None             # 1 of 20 off: 95%
+    assert "account states fresh vs account" in V.plan_why([_p4(1, cand_state="account")])
+    assert "account states fresh vs none" in V.plan_why([_p4(1, cand_state=None)])
+    p3 = _p3(1)
+    assert V.plan_why([p3]) is None, "design 3 is read as it was"
+    good = [_p4(i + 1, hc="h2") for i in range(2)]
+    V.mark_quiet(good)
+    assert "range plan" in (V.gradable(good).get("date") or "")
+    assert V.PLAN_MATCH_MIN == 0.8
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_the_lib_self_check_of_the_turn_passes():
     r = subprocess.run(["node", str(RIG / "lib.mjs"), "--self-check"], capture_output=True, text=True, timeout=120)
@@ -348,3 +401,86 @@ def test_verdict_refuses_a_folder_of_two_designs(tmp_path):
     for extra in ([], ["--aa"]):
         r = subprocess.run([sys.executable, str(RIG / "verdict.py"), str(tmp_path), "--device", "normal", *extra], capture_output=True, text=True, timeout=120)
         assert r.returncode == 2 and "two rig designs" in r.stdout, (extra, r.returncode, r.stdout[-400:])
+
+
+def test_the_event_rule_fires_on_an_excess_in_two_pairs_never_one_session_alone():
+    """(round 5, R4-2) round 4's swap of the pairs' signs could not fire below 7 of 8 pairs: [5,5,5,0,0,0,0,0] passed (p 0.125)"""
+    to = lambda side, js: (lambda s, j: "the other side did not answer in 45 s" if s == side and j in js else None)  # noqa: E731
+    two = [_p3(1, why=to("base", range(5))), _p3(2, why=to("base", range(5)))] + [_p3(i + 3) for i in range(6)]
+    assert V.timeouts_why(two) is not None, "the excess concentrated in 2 pairs must fire (10 vs 0: p 1/1024)"
+    three = [_p3(i + 1, why=to("base", range(5))) for i in range(3)] + [_p3(i + 4) for i in range(5)]
+    assert V.timeouts_why(three) is not None, "the review's [5,5,5,0,0,0,0,0]"
+    one = [_p3(1, why=to("base", range(15)))] + [_p3(i + 2) for i in range(7)]
+    assert V.timeouts_why(one) is None, "one session's run is capped at EVENT_CAP (6 vs 0: p 1/64)"
+    assert V.share_why([_p3(1, cand_notq=range(5)), _p3(2, cand_notq=range(5))] + [_p3(i + 3) for i in range(6)]) is not None
+    assert V.share_why([_p3(1, cand_notq=range(5), notq=range(4)), _p3(2, cand_notq=range(5), notq=range(4))]) is None, "against base's own"
+    # the exact rule
+    assert V.event_excess([(5, 0), (5, 0)], 0.0125, 3)[0] and not V.event_excess([(15, 0)], 0.0125, 3)[0]
+    assert V.event_excess([(15, 0)], 0.0125, 3)[1] == V.EVENT_CAP == 6
+    assert not V.event_excess([(4, 1), (4, 1)], 0.0125, 3)[0], "8 vs 2: P = 0.055"
+    assert V.binom_tail(7, 7) == 1 / 128 and V.binom_tail(0, 5) == 1.0
+    assert V.event_detectable(0.0125, 3) == (7, 2), "fires from 7 events over at least 2 pairs"
+    assert sum(V.ALPHA.values()) == pytest.approx(V.ALPHA_TOTAL) and set(V.ALPHA) == {"settle", "order", "share", "timeouts", "warm"}
+
+
+def _p4w(n, warm_cand=lambda j: False, warm_base=lambda j: False):
+    p = _p3(n)
+    p["meta"]["design"] = 4
+    for s, f in (("base", warm_base), ("cand", warm_cand)):
+        for j, r in enumerate(p[s]):
+            r["turn"]["design"] = 4
+            r["turn"]["windows"] = {"asked": 2, "peerFirst": 1 if f(j) else 0}
+    return p
+
+
+def test_the_cross_warm_share_is_held_equal_between_the_sides_one_sided():
+    even = [_p4w(i + 1, warm_cand=lambda j: not j % 2, warm_base=lambda j: j % 2 == 1) for i in range(8)]   # each side warmed when second
+    V.mark_quiet(even)
+    rd, why = V.warm_reading(even)
+    assert why is None and rd["excess"] == 0 and rd["pairs"] == 8
+    more = [_p4w(i + 1, warm_cand=lambda j: j < 14, warm_base=lambda j: j < 6) for i in range(8)]
+    V.mark_quiet(more)
+    rd, why = V.warm_reading(more)
+    assert why is not None and "base had asked the server for first" in why, why
+    assert rd["excess"] > 0 and rd["p"] < V.ALPHA["warm"]
+    less = [_p4w(i + 1, warm_cand=lambda j: j < 6, warm_base=lambda j: j < 14) for i in range(8)]
+    V.mark_quiet(less)
+    assert V.warm_reading(less)[1] is None, "base warmed by the candidate more often is base's favour: never MORE"
+    assert V.warm_reading([_p3(1)])[0] is None, "design 3 has no cross-warm stamp"
+    g = V.tripwires(more, None, 4, ["date"], ["date"])
+    assert "warm" in g["tripped"] and any("CROSS-WARM" in x for x in g["lines"]) and any("by position" in x for x in g["lines"])
+    assert V.WARM_MIN_EXCESS == 3 and V.ALPHA["warm"] == 0.015
+
+
+def test_every_tripwire_prints_its_detectable_effect():
+    pairs = [_p3(i + 1, settle=lambda s, j, i=i: (1000 + 7 * i, 1200 + 5 * i + (8000 if j % 3 == 0 and s == "cand" and i % 2 else 0))) for i in range(8)]
+    for p in pairs:
+        p["meta"]["design"] = 3
+    V.mark_quiet(pairs)
+    g = V.tripwires(pairs, None, 3, ["date"], ["date"])
+    text = "\n".join(g["lines"])
+    assert "detectable at 80% about" in text and "per-SIDE regime" in text and "passes unseen" in text
+    assert "THE SHARE (events" in text and "THE TIMEOUTS (events" in text
+    assert all("detectable" in x for x in g["settle"].values())
+    src = (RIG / "verdict.py").read_text(encoding="utf-8")
+    assert "MODEL power (the simulation's own spreads" in src, "the self-check's power is labelled the model's"
+
+
+def test_the_cross_warm_stamp_is_written_by_the_sweep():
+    src = (RIG / "sweep.mjs").read_text(encoding="utf-8")
+    assert "asked: RANGE_PLAN ? (start) => windowsAsked(held, start) : null" in src
+    assert "...(t.windows ? { windows: t.windows } : {})" in src
+    assert "(e.source === 'lake' || e.source === 'origin')" in src, "a window the server answered, never the device's own"
+    lib = (RIG / "lib.mjs").read_text(encoding="utf-8")
+    assert "pj && pj.start < start && Array.isArray(pj.asked)" in lib, "only the peer's EARLIER jump warms this one"
+
+
+def test_both_accounts_start_from_one_state_without_a_write():
+    iso = (RIG / "isolate.mjs").read_text(encoding="utf-8")
+    assert "if (fresh) { for (const k of Object.keys(prefs)) { iso.dropped.add(k); delete prefs[k] } }" in iso
+    i = iso.index("if (fresh) {")
+    assert iso.index("for (const [k, v] of Object.entries(iso.store))", i) > i, "this browser's own writes still answer after the drop"
+    assert "accountState: iso.accountState, dropped: { n: iso.dropped.size, keys:" in iso, "names and a count, never a value"
+    src = (RIG / "sweep.mjs").read_text(encoding="utf-8")
+    assert "const FRESH_ACCOUNT = !!(SYNC && SURFACES.includes('range') && BOX && ISOLATE === 'browser')" in src
+    assert "isolate: ISOLATE, fresh: FRESH_ACCOUNT, say })" in src

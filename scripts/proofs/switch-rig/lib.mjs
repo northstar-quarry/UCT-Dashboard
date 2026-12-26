@@ -826,7 +826,45 @@ export function goneFromSync(dir, slot) { try { writeFileSync(join(dir, `gone-${
 // Design 3 locksteps the whole range board, not only its date jumps: both sides start each step together, so the contention of
 // its clicks, timeframe and range presses differs from design 1 too. Its noise is its own A/A's.
 // (Design 2, 2026-12-26 earlier: the same turns with no settle and a stamp predicted before the jump; its rows carry `quiet`.)
-export const TURN_DESIGN = 3
+//
+// THE RANGE PLAN (rig design 4, 2026-12-26). Design 3's A/A (c-d3n / c-d3s) took every date jump quiet, and the date noise did not
+// drop (normal sd_d 49.9 ms, slow 190; slot 2 - slot 1 -24 / -167): the two SLOTS drove DIFFERENT tickers. Round 1 of the range
+// board takes the same tickers on both sides, but its click picked a row of the list AS SHOWN (the visible rows, in the list's
+// display order, which is the bench ACCOUNT's), and round 2 took the next tickers of each side's own queue, which its time-boxed
+// /charts stage had used up by however many switches fitted. So slot 1 and slot 2 drew two different streams (TLT QQQ GLD .. or
+// ORCL APP CSCO .. against IWM QQQ SLV ..), the same in every pair. Design 4 draws ONE plan before anything is timed: every other
+// ticker of the queue as drawn (the popular list's order, or the packs' sorted tickers shuffled by the seed), RANGE_BLOCK of them
+// a box round, taken out of the /charts queue. Round r of the range board lists block r, and the click of turn step k is the plan's
+// ticker k of that block, found in the list by name (scrolled to), never by its place on screen; the date and the pane are keyed by
+// the same (round, step). Both sides of a pair drive the IDENTICAL ticker / date sequence, whatever the account or the clock.
+export const TURN_DESIGN = 4
+export const RANGE_BLOCK = 60
+/** the range plan: every other ticker of `src` (in order, once each), RANGE_BLOCK for each of `rounds` box rounds */
+export function rangePlan(src, rounds) {
+  const out = [], seen = new Set()
+  for (let j = 0; j < src.length && out.length < rounds * RANGE_BLOCK; j += 2) if (!seen.has(src[j])) { seen.add(src[j]); out.push(src[j]) }
+  return out
+}
+/** the plan's tickers of box round `round` (from 1): the range board's list */
+export const planBlock = (plan, round) => plan.slice((round - 1) * RANGE_BLOCK, round * RANGE_BLOCK)
+/** the plan's key of turn step `step` of box round `round`: its click, date and pane are drawn from it */
+export const planKey = (round, step) => (round - 1) * RANGE_BLOCK + step
+/** the ticker turn step `step` of box round `round` clicks, or null past its block */
+export const planAt = (plan, round, step) => (step >= 0 && step < RANGE_BLOCK ? plan[planKey(round, step)] ?? null : null)
+/** a short fingerprint of a plan: the two sides' must be equal (verdict.py reads it) */
+export const planHash = (plan) => { let h = 2166136261; for (const c of plan.join(',')) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h.toString(16) }
+// node lib.mjs --self-check: the range plan
+export function planSelfCheck() {
+  const fails = [], src = Array.from({ length: 400 }, (_, i) => `T${i}`)
+  const p = rangePlan(src, 3)
+  if (p.length !== 3 * RANGE_BLOCK || p[0] !== 'T0' || p[1] !== 'T2' || new Set(p).size !== p.length) fails.push(`rangePlan: ${p.length} tickers, first ${p.slice(0, 3)}`)
+  if (rangePlan([...src].reverse(), 3).join() === p.join()) fails.push('rangePlan does not follow its source order')
+  const b1 = planBlock(p, 1), b2 = planBlock(p, 2)
+  if (b1.length !== RANGE_BLOCK || b1.some((x) => b2.includes(x))) fails.push('planBlock: the rounds\' blocks overlap or are short')
+  if (planAt(p, 2, 0) !== b2[0] || planAt(p, 1, 5) !== b1[5] || planAt(p, 1, RANGE_BLOCK) !== null || planKey(2, 3) !== RANGE_BLOCK + 3) fails.push('planAt / planKey')
+  if (planHash(p) !== planHash([...p]) || planHash(p) === planHash(rangePlan(src.slice(1), 3))) fails.push('planHash')
+  return fails
+}
 /** the slot that takes the first date jump of step `step` of box round `round` */
 export const turnFirst = (round, step) => ((round + step) % 2) + 1
 const turnFile = (dir, what, key, slot) => join(dir, `turn-${what}-${key}-${slot}.json`)
@@ -872,7 +910,11 @@ export function skipTurn({ dir, slot, scope, step, now = Date.now }) {
  * the ARRIVAL stops a turn: a first side never cuts the second's jump short).
  * Returns { key, first, stopped, alone, quiet, overlapMs, settleMs: {arrive, done}, waitedMs, why, jumped }.
  */
-export async function dateTurn({ dir, slot, scope, step, round, jump, settle = async () => 0, state = {}, waitMs = 45000, now = Date.now, sleep, stop = () => false }) {
+// THE CROSS-WARM STAMP (design 4): one sequence means the side that jumps SECOND asks the server for the same date windows seconds
+// after the first did, so it can find the server's caches warm. `asked(start)` names the windows this side's jump fetched (lake or
+// origin, from `start`); they go into its jump file, and the second side's turn counts how many of its own the peer asked for
+// FIRST (`windows.peerFirst`, `peerAsked`). verdict.py holds the share of cross-warmed jumps equal between base and the candidate.
+export async function dateTurn({ dir, slot, scope, step, round, jump, settle = async () => 0, asked = null, state = {}, waitMs = 45000, now = Date.now, sleep, stop = () => false }) {
   const first = turnFirst(round, step) === slot, key = keyOf(scope, step), t0 = now()
   const out = { key, first, stopped: false, alone: false, quiet: false, overlapMs: 0, settleMs: { arrive: 0, done: 0 }, waitedMs: 0, why: null, jumped: null }
   out.settleMs.arrive = await settle()
@@ -888,7 +930,11 @@ export async function dateTurn({ dir, slot, scope, step, round, jump, settle = a
   let end = null
   try { out.jumped = await jump() } finally {
     out.settleMs.done = await settle()
-    end = now(); putTurn(jf, { start, end })
+    end = now()
+    let mine = []
+    try { mine = asked ? [...new Set(asked(start) || [])] : [] } catch { mine = [] }
+    putTurn(jf, asked ? { start, end, asked: mine } : { start, end })
+    out.windows = asked ? { asked: mine.length, peerFirst: 0 } : null
     putTurn(turnFile(dir, 'done', key, slot), { slot, at: end, alone: out.alone })
   }
   if (first && !out.alone) {
@@ -899,6 +945,12 @@ export async function dateTurn({ dir, slot, scope, step, round, jump, settle = a
   // THE STAMP, after the fact: quiet = no jump of the peer overlapped this one (start to the end of this side's settle)
   out.overlapMs = Math.round(overlapMs(peerJumps(dir, slot), start, end))
   out.quiet = out.overlapMs === 0
+  if (out.windows) {
+    const pj = readTurn(turnFile(dir, 'jump', key, 3 - slot)), theirs = new Set(pj && pj.start < start && Array.isArray(pj.asked) ? pj.asked : [])
+    const mine = (readTurn(jf) || {}).asked || []
+    out.peerAsked = mine.filter((k) => theirs.has(k))
+    out.windows.peerFirst = out.peerAsked.length
+  }
   return out
 }
 /** this side's range stage of `scope` is over (a `finally`): a peer still at its turns of that scope goes on alone at once */
@@ -980,6 +1032,20 @@ export async function turnSelfCheck({ turn = dateTurn, first = turnFirst, leave 
   // (i) the steps of a window count on across a second entry of the stage; another window counts from 0
   const S = steps(); const a = [S.take('w1'), S.take('w1'), S.take('w1'), S.take('w2'), S.take('w1')]
   if (a.join() !== '0,1,2,0,3') fails.push(`turnSteps: ${a.join()}, wanted 0,1,2,0,3`)
+  // THE CROSS-WARM STAMP: the second side counts the windows the first asked for before it; the first side counts none
+  {
+    const dw = join(tmpDir, 'turn-warm'); mkdirSync(dw, { recursive: true })
+    let clock = 0
+    const tick = async (ms) => { clock += Math.max(1, ms) }
+    const win = { 1: ['A_5@to=1', 'B_5@to=1'], 2: ['A_5@to=1', 'C_5@to=1'] }
+    const side = (sl) => dateTurn({ dir: dw, slot: sl, scope: 'w', step: 0, round: 1, now: () => clock, sleep: tick, waitMs: 5000, asked: () => win[sl], jump: async () => { await tick(50) } })
+    const [o1, o2] = await Promise.all([side(1), side(2)])   // (round 1, step 0: slot 2 first)
+    const [fst, snd] = o2.first ? [o2, o1] : [o1, o2]
+    if (!fst.windows || fst.windows.peerFirst !== 0 || !snd.windows || snd.windows.peerFirst !== 1 || snd.peerAsked[0] !== 'A_5@to=1' || snd.windows.asked !== 2)
+      fails.push(`cross-warm stamp: first ${JSON.stringify(fst.windows)}, second ${JSON.stringify(snd.windows)} ${JSON.stringify(snd.peerAsked)}`)
+    const none = await dateTurn({ dir: dw, slot: 1, scope: 'v', step: 0, round: 1, now: () => clock, sleep: tick, waitMs: 0, jump: async () => {} })
+    if (none.windows !== null && none.windows !== undefined) fails.push('cross-warm stamp without `asked`: windows should be null (designs before 4)')
+  }
   return fails
 }
 
@@ -1052,8 +1118,8 @@ if (process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('/switch-rig
   const { mkdtempSync } = await import('node:fs'), { tmpdir } = await import('node:os')
   const tmpDir = mkdtempSync(join(tmpdir(), 'rig-box-'))
   let fails
-  try { fails = [...halfDaySelfCheck(), ...await boxSelfCheck({ tmpDir }), ...await turnSelfCheck({ tmpDir })] } finally { rmSync(tmpDir, { recursive: true, force: true }) }
+  try { fails = [...halfDaySelfCheck(), ...await boxSelfCheck({ tmpDir }), ...await turnSelfCheck({ tmpDir }), ...planSelfCheck()] } finally { rmSync(tmpDir, { recursive: true, force: true }) }
   for (const f of fails) console.log('self-check FAILED:', f)
-  console.log(fails.length ? `${fails.length} failure(s)` : 'lib self-check: a half day drawn to 13:00 matches its post-market server, a stalled one is behind by 12, a full day closes at 16:00 both ways; the time box: its windows and refusals, two sides ready 7 minutes apart on one epoch, a gone or absent peer; the quiet date turn: first by turns, each jump after the other side settled, a truthful stamp, lost and back, gone / departed / stopped / skipped peers, steps per window')
+  console.log(fails.length ? `${fails.length} failure(s)` : 'lib self-check: a half day drawn to 13:00 matches its post-market server, a stalled one is behind by 12, a full day closes at 16:00 both ways; the time box: its windows and refusals, two sides ready 7 minutes apart on one epoch, a gone or absent peer; the quiet date turn: first by turns, each jump after the other side settled, a truthful stamp, lost and back, gone / departed / stopped / skipped peers, steps per window; the range plan (design 4): one plan in the order of its source, a block a round, keyed by (round, step)')
   process.exit(fails.length ? 1 : 0)
 }

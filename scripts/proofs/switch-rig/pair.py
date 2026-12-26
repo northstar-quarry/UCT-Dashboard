@@ -72,7 +72,9 @@ MIX_TRIGGERS = {"core": ["tf"], "all": ["tf", "date", "range"]}
 #: turns with no settle and a stamp predicted before the jump (its A/A stays readable). Design 3 locksteps the whole range
 #: board, so every range-board trigger's contention differs from design 1, not only date's. The turns and settles cost each side
 #: a share of its range-board steps; expect ~20-25 date jumps a 20-minute side (verdict.py MIN_EXTRA 8, counted on quiet rows).
-MIX_DESIGN = {"core": 1, "all": 3}
+#: Design 4 (2026-12-26): both sides drive ONE ticker / date sequence, the range plan drawn from the seed before anything is timed
+#: (lib.mjs THE RANGE PLAN); design 3's two slots clicked different tickers (each account's list as shown, each side's own queue).
+MIX_DESIGN = {"core": 1, "all": 4}
 SIDES = ("base", "cand")
 
 
@@ -275,7 +277,7 @@ def main() -> int:
         except (OSError, ValueError):
             meta = {}
         rec.update({"rows": wrote.get("results.jsonl", 0), "exported": sorted(wrote), "refused": len(refused), "ended": ended_as(meta.get("stopWhy")) if meta else "no-record",
-                    "meta": {k: meta.get(k) for k in ("chrome", "runner", "tier", "packsWaitSec", "mainWaitSec", "calib", "rows", "isolation", "served", "load", "seed", "minutes", "box", "turns")}})
+                    "meta": {k: meta.get(k) for k in ("chrome", "runner", "tier", "packsWaitSec", "mainWaitSec", "calib", "rows", "isolation", "served", "load", "seed", "minutes", "box", "turns", "rangePlan")}})
         if not rec["rows"] or rec["ended"] not in ("limit", "tickers"):
             code = code or 1
         print(f"── pair {a.pair} {side}: exit {rec.get('exit')}, ended by {rec['ended']}, {rec['rows']} rows, packs held after {meta.get('packsWaitSec')} s, session signed out {rec.get('signOut') or '-'}")
