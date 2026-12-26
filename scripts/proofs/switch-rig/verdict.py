@@ -78,6 +78,13 @@ clock with >= 60 rows and >= 15 scored switches of each trigger):
          (design 4) THE RANGE PLAN: both sides drive ONE ticker / date sequence (lib.mjs; design 3's two slots clicked different
          tickers, each account's list as shown and each side's own queue). Date is not graded when a pair's two rig-meta plans differ
          (`rangePlan.hash`) or under PLAN_MATCH_MIN of a side's quiet date jumps carry a (plan, ticker, date) the other side drove too.
+         (design 5, review R5) The plan comes from the rig's range-universe.json shuffled by (seed, pair), never a build's packs or a
+         ledger; both sides start from ONE synthetic member snapshot (member-snapshot.json) in every mix, so core is design 2 and its
+         noise is `<device>/core@2`; the gate holds both sides to `accountState` 'snapshot' and one `snapshotHash`. DATE, PAIRED:
+         matched steps (equal plan, ticker, date; both quiet and shown), ln(cand) - ln(base), Hodges-Lehmann within each stratum of
+         who went first (at least PHL_MIN_STRATUM each), e_p their mean, E the mean over the pairs against t(95%) * s / sqrt(k), s
+         the A/A's `date|phl`, floor PHL_FLOOR. It REPLACES the date p50 in the grade (the p50 printed beside it for one release),
+         veto-only until a design-5 A/A wrote `date|phl`; an odd k whose slot term is past the tolerance is never an ARM.
          THE TRIPWIRES' ONE BUDGET (round 4): each tripwire is UNRESOLVED (MORE), never a WORSE or a gain, and together they make a
          same-build A/B MORE at most ALPHA_TOTAL = 10% of the time, split by Bonferroni (ALPHA): the settle 4% (one test of four
          metrics, 1% each, one-sided), the date order 3% (two-sided), the share 1.5% and the timeouts 1.5% (one-sided, the
@@ -146,7 +153,7 @@ FLOOR = {"p50": 3.0, "p90": 3.0, "le60": 2.0}
 #: valid pairs a mix-all A/B needs (plan_ab.py refuses fewer asked)
 MIN_PAIRS_ALL = 8
 #: the rig design of each mix (pair.py MIX_DESIGN, held to this by the self-check): THE RIG DESIGN above
-DESIGN = {"core": 1, "all": 4}
+DESIGN = {"core": 2, "all": 5}
 #: (design >= 2) the share of a side's date jumps that may be ALONE (no turn with the other side) before its dates are not graded
 TURN_ALONE_MAX = 0.25
 #: THE TRIPWIRES' ONE BUDGET (design >= 2, round 4): the chance a same-build A/B comes out MORE from any of them, at most ALPHA_TOTAL,
@@ -593,10 +600,131 @@ def warm_counts(p):
     """(design >= 4) per side (cross-warmed, quiet date rows with a cross-warm stamp), and by position (first, second) both sides"""
     out = {}
     for s in SIDES:
-        rows = [r for r in p[s] if scored(r) and r.get("trigger") == "date" and isinstance((r.get("turn") or {}).get("windows"), dict)]
+        rows = [r for r in p[s] if scored(r) and r.get("trigger") == "date" and isinstance((r.get("turn") or {}).get("windows"), dict)
+                and not ((r.get("turn") or {}).get("windows") or {}).get("askedError")]   # (R5-5: a jump whose asked() threw is not cold: apart)
         out[s] = (sum(1 for r in rows if cross_warm(r)), len(rows))
         out[s + "Pos"] = {pos: (sum(1 for r in rows if bool((r.get("turn") or {}).get("first")) == (pos == "first") and cross_warm(r)),
                                 sum(1 for r in rows if bool((r.get("turn") or {}).get("first")) == (pos == "first"))) for pos in ("first", "second")}
+    return out
+
+
+def asked_errors(p, s):
+    """(design >= 4, R5-5) a side's date rows whose asked() threw: their windows are unknown, counted apart from the warm share"""
+    return sum(1 for r in p[s] if r.get("trigger") == "date" and ((r.get("turn") or {}).get("windows") or {}).get("askedError"))
+
+
+def touch_cells(p, s):
+    """(design >= 4, R5-5) of a side's quiet date jumps by position: (touched the server, of), and the p50 ms of the cold ones (no
+    window the peer asked for first) and the warm ones (peerFirst)"""
+    out = {}
+    for pos in ("first", "second"):
+        rows = [r for r in p[s] if scored(r) and r.get("trigger") == "date" and isinstance((r.get("turn") or {}).get("windows"), dict)
+                and bool((r.get("turn") or {}).get("first")) == (pos == "first")]
+        touched = sum(1 for r in rows if ((r["turn"]["windows"]).get("asked") or 0) > 0)
+        cold = [r["ms"] for r in rows if r.get("ms") is not None and not cross_warm(r)]
+        warm = [r["ms"] for r in rows if r.get("ms") is not None and cross_warm(r)]
+        out[pos] = {"touched": touched, "n": len(rows), "coldP50": pct(cold, 50) if cold else None, "coldN": len(cold), "warmP50": pct(warm, 50) if warm else None, "warmN": len(warm)}
+    return out
+
+
+#: (design >= 5, review R5-4) THE PAIRED DATE ESTIMATOR, `date|phl`: the fewest matched steps a stratum (who went first) needs in a
+#: pair, its smallest tolerance in log(ms), and its one-sided level (the date p50's: 95%)
+PHL_MIN_STRATUM = 4
+PHL_FLOOR = 0.02
+PHL_Q = 0.95
+
+
+def hl1(xs):
+    """the one-sample Hodges-Lehmann estimate: the median of the Walsh averages (x_i + x_j) / 2, i <= j"""
+    w = sorted((xs[i] + xs[j]) / 2.0 for i in range(len(xs)) for j in range(i, len(xs)))
+    n = len(w)
+    return (w[n // 2] if n % 2 else (w[n // 2 - 1] + w[n // 2]) / 2.0) if n else None
+
+
+def phl_steps(p):
+    """(design >= 5) a pair's MATCHED date steps: a base row and a cand row with equal (plan, sym, date), both scored (quiet),
+    shown, with ms; the first row of a key on each side. [(x = ln cand - ln base, who went first: 'cand' | 'base')]; a step both or
+    neither side stamped first is dropped"""
+    def first_rows(s):
+        out = {}
+        for r in p[s]:
+            if r.get("trigger") != "date" or not scored(r) or r.get("status") != "shown" or r.get("ms") is None or r.get("plan") is None:
+                continue
+            out.setdefault((r.get("plan"), r.get("sym"), r.get("date")), r)
+        return out
+    B, C = first_rows("base"), first_rows("cand")
+    steps = []
+    for key, c in C.items():
+        b = B.get(key)
+        if b is None:
+            continue
+        cf, bf = bool((c.get("turn") or {}).get("first")), bool((b.get("turn") or {}).get("first"))
+        if cf == bf:
+            continue
+        steps.append((math.log(max(c["ms"], 1)) - math.log(max(b["ms"], 1)), "cand" if cf else "base"))
+    return steps
+
+
+def phl_pair(p):
+    """(design >= 5) e_p = (HL(cand first) + HL(base first)) / 2, or None under PHL_MIN_STRATUM steps in a stratum. The mean of the
+    two strata cancels any additive position effect (a warm server, a settled CPU, the order)"""
+    st = phl_steps(p)
+    C = [x for x, f in st if f == "cand"]
+    Bf = [x for x, f in st if f == "base"]
+    if len(C) < PHL_MIN_STRATUM or len(Bf) < PHL_MIN_STRATUM:
+        return None
+    return (hl1(C) + hl1(Bf)) / 2.0
+
+
+def phl_reading(pairs, noise, base_median=None):
+    """(design >= 5) THE PAIRED DATE ESTIMATOR across the pairs (review R5-4): E = the mean of e_p over the pairs read; tolerance
+    t(PHL_Q, df) * s / sqrt(k), s the A/A's `date|phl` (df its pairs - 1) else sd(e_p) (df k - 1), at least PHL_FLOOR. WORSE
+    above, GAIN below its negative (veto-only until an A/A of `date|phl` is on file). Prints E in % and ms, the detectable effect,
+    and the slot term (slot 2 - slot 1 of e_p); an odd k whose slot term is past the tolerance is never an ARM"""
+    es, slot_terms = [], []
+    for p in pairs:
+        if design_of_pair(p) < 5:
+            continue
+        e = phl_pair(p)
+        if e is None:
+            continue
+        es.append(e)
+        cs = (p["meta"].get("slots") or {}).get("cand")
+        if cs in (1, 2):
+            slot_terms.append(e if cs == 2 else -e)
+    if len(es) < 2:
+        return None
+    k = len(es)
+    E = sum(es) / k
+    sdn = ((noise or {}).get("sd") or {}).get(("date", "phl"))
+    if sdn is not None:
+        df, spread, src = max(1, (noise.get("pairs") or 2) - 1), sdn, "aa"
+    else:
+        df, spread, src = k - 1, (sd(es) if sd(es) is not None else float("inf")), "pairs"
+    q = t_q(PHL_Q, df)
+    tol = max(PHL_FLOOR, q * spread / math.sqrt(k))
+    det = max(tol, (q + Z80) * spread / math.sqrt(k))
+    pc = lambda x: None if math.isinf(x) else round(100.0 * (math.exp(x) - 1), 1)  # noqa: E731
+    slot = sum(slot_terms) / len(slot_terms) if slot_terms else None
+    return {"E": round(E, 4), "pct": pc(E), "ms": None if base_median is None else round((math.exp(E) - 1) * base_median, 1),
+            "tol": None if math.isinf(tol) else round(tol, 4), "tolPct": pc(tol), "detectablePct": pc(det), "pairs": k, "perPair": [round(x, 4) for x in es],
+            "from": src, "vetoOnly": sdn is None, "slotTerm": None if slot is None else round(slot, 4), "oddSlot": bool(k % 2 and slot is not None and abs(slot) > tol),
+            "reading": "worse" if E > tol else "better" if E < -tol else "within noise"}
+
+
+def paired_decision(phl):
+    """(design >= 5) what the date's paired reading adds to its row: {"worse": [...], "gain": [...], "gainCounts": bool, "marks": [...],
+    "unresolved": [why]}. Not read: unresolved (never an ARM). An odd k whose slot term is past the tolerance: unresolved. A gain
+    counts only with the A/A's `date|phl` on file (veto-only before)"""
+    if phl is None:
+        return {"worse": [], "gain": [], "gainCounts": False, "marks": ["paired not read"],
+                "unresolved": [f"date paired estimator not read: fewer than 2 pairs with {PHL_MIN_STRATUM} matched quiet steps in each stratum (who went first)"]}
+    out = {"worse": ["paired worse"] if phl["reading"] == "worse" else [], "gain": [], "gainCounts": not phl["vetoOnly"], "marks": [], "unresolved": []}
+    if phl["reading"] == "better":
+        out["gain"].append("paired better" + (" (not counted: veto-only until a design-5 A/A of date|phl)" if phl["vetoOnly"] else ""))
+    if phl["oddSlot"]:
+        out["marks"].append("slot term")
+        out["unresolved"].append(f"date paired: an odd {phl['pairs']} pairs with a slot term {phl['slotTerm']:+.3f} past the tolerance {phl['tol']:.3f}")
     return out
 
 
@@ -770,8 +898,9 @@ def turn_lines(pairs):
     done p50 / p90, arrive p90, capped share; and the rig-meta turn facts (taken, stopped, skipped, settleSec, settleCapped, waitSec)"""
     L = ["", "THE TURNS (design 3; per side: date jumps stamped; not quiet of the share rule; alone; turns it waited out the other side's "
          f"({TURN_WAIT_MS // 1000} s, rows or rig-meta); settle done p50 / p90 and arrive p90 ms; settles at the {SETTLE_CAP_MS // 1000} s cap; rig-meta taken / stopped / skipped, settleSec, settleCapped, waitSec):", "",
-         "| pair | side | jumps | not quiet | alone | waited out | settle done p50 / p90 | arrive p90 | capped | taken / stopped / skipped | settleSec | settleCapped | waitSec |",
-         "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+         "| pair | side | jumps | not quiet | alone | waited out | settle done p50 / p90 | arrive p90 | capped | taken / stopped / skipped | settleSec | settleCapped | waitSec | "
+         "server touched first / second (design 4+) | cold p50 / warm p50 ms, first; second | asked() threw |",
+         "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for p in pairs:
         if design_of_pair(p) < 3:
             continue
@@ -783,7 +912,10 @@ def turn_lines(pairs):
             sc = "-" if not st else "%.0f%%" % st["capped"]
             L.append(f"| {p['n']} | {s} | {len(stamps_of(p[s]))} | {nq} | {sum(1 for t in stamps_of(p[s]) if t.get('alone'))} | "
                      f"{timeouts_side(p, s)} | {sp} | {sa} | {sc} | "
-                     f"{m.get('taken', '-')} / {m.get('stopped', '-')} / {m.get('skipped', '-')} | {m.get('settleSec', '-')} | {m.get('settleCapped', '-')} | {m.get('waitSec', '-')} |")
+                     f"{m.get('taken', '-')} / {m.get('stopped', '-')} / {m.get('skipped', '-')} | {m.get('settleSec', '-')} | {m.get('settleCapped', '-')} | {m.get('waitSec', '-')} | "
+                     + (lambda tc: (f"{tc['first']['touched']}/{tc['first']['n']} / {tc['second']['touched']}/{tc['second']['n']} | "
+                                    + "; ".join(f"{f0(tc[q]['coldP50'])} ({tc[q]['coldN']}) / {f0(tc[q]['warmP50'])} ({tc[q]['warmN']})" for q in ("first", "second"))
+                                    + f" | {asked_errors(p, s)} |") if design_of_pair(p) >= 4 else "- | - | - |")(touch_cells(p, s)))
     return L
 
 
@@ -818,9 +950,14 @@ def plan_why(pairs):
         if not hb or hb != hc:
             bad.append(f"{p['n']} plans {hb or 'none'} vs {hc or 'none'}")
             continue
-        st = [((side_meta(p, s).get("isolation") or {}).get("accountState")) for s in SIDES]
-        if st != ["fresh", "fresh"]:
-            bad.append(f"{p['n']} account states {st[0] or 'none'} vs {st[1] or 'none'} (isolate.mjs: both a new member's board)")
+        iso = [side_meta(p, s).get("isolation") or {} for s in SIDES]
+        st = [x.get("accountState") for x in iso]
+        want = "snapshot" if design_of_pair(p) >= 5 else "fresh"   # (design 5: the member snapshot; design 4: a new member's board)
+        if st != [want, want]:
+            bad.append(f"{p['n']} account states {st[0] or 'none'} vs {st[1] or 'none'} (isolate.mjs: both {'the member snapshot' if want == 'snapshot' else 'a new member' + chr(39) + 's board'})")
+            continue
+        if want == "snapshot" and (not iso[0].get("snapshotHash") or iso[0].get("snapshotHash") != iso[1].get("snapshotHash")):
+            bad.append(f"{p['n']} member snapshots {iso[0].get('snapshotHash') or 'none'} vs {iso[1].get('snapshotHash') or 'none'}")
             continue
         mb, mc = plan_match(p)
         if (mb is not None and mb < PLAN_MATCH_MIN) or (mc is not None and mc < PLAN_MATCH_MIN):
@@ -1154,7 +1291,9 @@ def run_aa(pairs, device, minutes):
             iso = {s: side_meta(p, s).get("isolation") or {} for s in SIDES}
             lines.append(f"- pair {p['n']} range plan {(side_meta(p, 'base').get('rangePlan') or {}).get('hash')} / {(side_meta(p, 'cand').get('rangePlan') or {}).get('hash')}: "
                          f"quiet date jumps the other side drove too base {f0(None if mb is None else 100 * mb)}%, cand {f0(None if mc is None else 100 * mc)}%; account state "
-                         + ", ".join(f"{s} {iso[s].get('accountState') or 'none'} ({(iso[s].get('dropped') or {}).get('n', '?')} keys dropped)" for s in SIDES))
+                         + ", ".join(f"{s} {iso[s].get('accountState') or 'none'} ({(iso[s].get('dropped') or {}).get('n', '?')} keys dropped)" for s in SIDES)
+                         + "; plan misses " + ", ".join(f"{s} {(side_meta(p, s).get('rangePlan') or {}).get('miss', '?')} {(side_meta(p, s).get('rangePlan') or {}).get('missWhy') or ''}" for s in SIDES)
+                         + "; boot check " + ", ".join(f"{s} " + (lambda b: '-' if not b else ('error' if b.get('err') else f"{b.get('dialogs')} dialogs, {b.get('covered')}/{b.get('rows')} rows covered"))(side_meta(p, s).get('bootCheck')) for s in SIDES))
         if design_of_pair(p) >= 2:
             lines.append(f"- pair {p['n']} date jumps NOT quiet: base {not_quiet_share(p, 'base')}, cand {not_quiet_share(p, 'cand')} (not graded, not in the noise)")
     mix = mix_of(pairs)
@@ -1163,6 +1302,9 @@ def run_aa(pairs, device, minutes):
     og = order_gaps(good) if "date" in ext else []
     if len(og) >= 2:   # (the date ORDER tripwire's noise: cand - base of the second-vs-first log shift, same build)
         sd_d[("dateorder", "hl")] = rms(og)
+    es = [e for e in (phl_pair(p) for p in good if design_of_pair(p) >= 5) if e is not None] if "date" in ext else []
+    if len(es) >= 2:   # (design 5: THE PAIRED DATE ESTIMATOR's noise, e_p of the same build; its slot term below)
+        sd_d[("date", "phl")] = rms(es)
     SD = settle_diffs(good)   # (design >= 3: THE SETTLE's noise, cand - base of settle-done p50 / p90 and the capped share)
     for m, v in SD.items():
         if len(v) >= 2:
@@ -1203,6 +1345,11 @@ def run_aa(pairs, device, minutes):
     if any(SD.values()):
         lines += ["", "THE SETTLE (cand - base per pair; sd_d = rms): " + "; ".join(
             f"{m} sd_d {sd_d[('settle', m)]:.1f}{' points' if m == 'capped' else ' ms'} ({' '.join('%+.0f' % x for x in SD[m])})" for m in SETTLE_METRICS if ("settle", m) in sd_d)]
+    if len(es) >= 2:
+        ph = phl_reading(good, None)
+        lines += ["", f"DATE, PAIRED (design 5; e_p per pair: {' '.join('%+.4f' % x for x in es)}): sd_d {sd_d[('date', 'phl')]:.4f} log, "
+                  f"slot 2 - slot 1 {'-' if not ph or ph['slotTerm'] is None else '%+.4f' % ph['slotTerm']}; tolerance at k=8 about "
+                  f"{100 * (math.exp(max(PHL_FLOOR, t_q(PHL_Q, len(es) - 1) * sd_d[('date', 'phl')] / math.sqrt(8))) - 1):.1f}%"]
     lines += turn_lines(good)
     out = {"verdict": "NOISE", "valid": len(good), "pairsNeeded": kmax,
            "noise": {"pairs": len(good), "minutes": minutes, "mix": mix, "design": design_of(pairs) or 1, "sd": {f"{t}|{k}": round(v, 3) for (t, k), v in sd_d.items()}, "slot2MinusSlot1": {f"{t}|{k}": round(v, 3) for (t, k), v in bias.items()}},
@@ -1260,10 +1407,20 @@ def run_ab(pairs, device, noise, min_pairs):
     lines += [f"tolerance: one-sided 95%, from {src}; k = {k}", "",
               "| trigger | cand n / p50 / p90 / <=60 | base n / p50 / p90 / <=60 | d p50 / p90 / <=60 | tol p50 / p90 / <=60 | 90% interval of d (p50; <=60) | reading |", "|---|---|---|---|---|---|---|"]
     worse, gain, wide, unresolved, tails, worse_tol = [], [], [], [], {}, []
+    # (design >= 5, review R5-4) THE PAIRED DATE ESTIMATOR replaces the date p50 in the grade; the p50 is printed beside it
+    phl = phl_reading(good, noise, B["date"]["p50"] if "date" in B and B["date"].get("n") else None) if design >= 5 and "date" in ext else None
     for t in (*TRIGGERS, *ext):
         b, c, r, g, u = B[t], C[t], [], [], []
         tp50, tp90, tle = T.get((t, "p50"), float("inf")), T.get((t, "p90"), float("inf")), T.get((t, "le60"), float("inf"))
-        if c["p50"] - b["p50"] > tp50:
+        paired = t == "date" and design >= 5
+        if paired:
+            pd = paired_decision(phl)
+            r += pd["worse"]
+            u += pd["marks"]
+            unresolved += pd["unresolved"]
+            if phl is not None:   # its tolerance in ms of base's quiet-date median stands for the p50's in the coarseness rule
+                tp50 = (math.exp(phl["tol"]) - 1) * b["p50"] if phl["tol"] is not None and b.get("n") else float("inf")
+        elif c["p50"] - b["p50"] > tp50:
             r.append("p50 worse")
         sw = swap_test(good, t) if k >= 2 else None
         tail = {"d": c["p90"] - b["p90"], "tol": None if math.isinf(tp90) else tp90, "swap": sw, "reading": "within noise", "decidedBy": "tolerance"}
@@ -1281,7 +1438,9 @@ def run_ab(pairs, device, noise, min_pairs):
         tails[t] = tail
         if b["le60"] - c["le60"] > tle:
             r.append("<=60 worse")
-        if b["p50"] - c["p50"] > tp50:
+        if paired:
+            g += pd["gain"]
+        elif b["p50"] - c["p50"] > tp50:
             g.append("p50 better")
         if c["le60"] - b["le60"] > tle:
             g.append("<=60 better")
@@ -1294,7 +1453,7 @@ def run_ab(pairs, device, noise, min_pairs):
             worse_tol.append(f"{t} {'+'.join(rt)}")
         if g and t in own_ext:  # veto-only: printed, never counted (no A/A of this trigger for this device and mix)
             g = [f"{x} (not counted: veto-only)" for x in g]
-        elif g:
+        elif g and not (paired and not pd["gainCounts"]):   # (a veto-only paired gain is printed, never counted)
             gain.append(f"{t} {'+'.join(g)}")
         if (tp50 > GOAL_P50 or tle > GOAL_LE60) and t in TRIGGERS:
             wide.append(t)
@@ -1308,6 +1467,14 @@ def run_ab(pairs, device, noise, min_pairs):
     no_meta = [p["n"] for p in pairs if p.get("noMeta")]
     if no_meta:  # (a pair with no pair.json: its mix and the triggers it asked are not known, so the run is never read as core)
         unresolved.append(f"pair.json missing on pair {', '.join(no_meta)}: the mix and the triggers asked are not known")
+    if phl:
+        lines += ["", f"DATE, PAIRED (design 5: it REPLACES the date p50 in the grade; position-stratified Hodges-Lehmann of the matched steps' ln(cand) - ln(base), "
+                  f"the mean over {phl['pairs']} pairs): {phl['E']:+.4f} ({f1(phl['pct'])}%{'' if phl['ms'] is None else ', ' + f1(phl['ms']) + ' ms'}), tolerance "
+                  f"{f0(phl['tolPct'])}% ({phl['from']}, one-sided {PHL_Q:.0%}, floor {PHL_FLOOR} log){' VETO-ONLY until a design-5 A/A of date|phl' if phl['vetoOnly'] else ''}; "
+                  f"detectable at 80% about {f0(phl['detectablePct'])}%; slot 2 - slot 1 {'-' if phl['slotTerm'] is None else '%+.4f' % phl['slotTerm']}; {phl['reading']}",
+                  f"  (the unpaired date p50, printed for one release as a cross-check, not in the grade: cand {f0(C['date']['p50'])} vs base {f0(B['date']['p50'])} ms)"]
+    elif design >= 5 and "date" in ext:
+        lines += ["", "DATE, PAIRED: not read (fewer than 2 pairs with matched quiet steps in each stratum)"]
     tw = tripwires(good, noise, design, ext, asked)   # (the date turns' tripwires, one budget)
     unresolved.extend(tw["unresolved"])
     lines += tw["lines"]
@@ -1413,7 +1580,7 @@ def run_ab(pairs, device, noise, min_pairs):
         lines.append(f"(the tolerance alone, the rule before the swap test: {v_tol} ({why_tol}); "
                      + ("the swap test decided)" if v != v_tol else "the same verdict)"))
     out = {"verdict": v, "why": why, "valid": k, "pairs": len(pairs), "worse": worse, "gain": gain, "unresolved": unresolved,
-           "graded": [*TRIGGERS, *ext], "asked": list(asked), "mix": mix, "design": design, "dateOrder": order, "settle": settle, "crossWarm": tw["warm"], "tripped": tw["tripped"], "vetoOnly": list(own_ext),
+           "graded": [*TRIGGERS, *ext], "asked": list(asked), "mix": mix, "design": design, "datePaired": phl, "dateOrder": order, "settle": settle, "crossWarm": tw["warm"], "tripped": tw["tripped"], "vetoOnly": list(own_ext),
            "otherCounts": {key: {kk: x[kk] for kk in ("cand", "base", "d", "perPair", "reading", "decidedBy")} for key, x in xcounts.items()}, "notGraded": {t: w for t, w in why_not.items() if w and (t in asked or w != "no scored switch")},
            "verdictTolOnly": v_tol, "whyTolOnly": why_tol,
            "counts": {key: {"cand": x["cand"], "base": x["base"], "d": x["d"], "perPair": x["perPair"], "tol": None if x["tol"] is None else round(x["tol"], 2),
@@ -1487,16 +1654,24 @@ def pseudo_ab(pairs, noise, n=200, seed=1):
     """`--pseudo-ab N`: N pseudo-A/Bs of an A/A's pairs (each pair's sides swapped by a coin flip), their tripwires read; every MORE
     from them is a false one. {"runs", "falseMore" (any tripwire), "perRule" {rule: rate}, "budget"}"""
     rnd = random.Random(seed)
-    hit, per = 0, {}
+    hit, per, ph = 0, {}, {"worse": 0, "better": 0, "read": 0}
     for _ in range(n):
-        got = tripwire_run([swap_pair(p) if rnd.random() < 0.5 else p for p in pairs], noise)
+        run = [swap_pair(p) if rnd.random() < 0.5 else p for p in pairs]
+        got = tripwire_run(run, noise)
         hit += bool(got)
         for r in set(got):
             per[r] = per.get(r, 0) + 1
-    return {"runs": n, "falseMore": hit / n if n else None, "perRule": {r: c / n for r, c in sorted(per.items())}, "budget": ALPHA_TOTAL, "split": dict(ALPHA)}
+        rd = phl_reading([q for q in run if q["ok"]], noise) if (design_of(run) or 1) >= 5 else None   # (design 5: the date's grade, read apart)
+        if rd:
+            ph["read"] += 1
+            if rd["reading"] in ("worse", "better"):
+                ph[rd["reading"]] += 1
+    return {"runs": n, "falseMore": hit / n if n else None, "perRule": {r: c / n for r, c in sorted(per.items())}, "budget": ALPHA_TOTAL, "split": dict(ALPHA),
+            "datePaired": {"read": ph["read"], "falseWorse": ph["worse"] / n if n else None, "falseBetter": ph["better"] / n if n else None, "level": 1 - PHL_Q}}
 
 
-def sim_pairs(rnd, k, n, q_rate=0.035, t_rate=0.02, c_rate=0.1, base_second=1.0, cand_done=0.0, cand_slow_turns=0, ms_sd=0.35, design=4, w_rate=0.6, cand_warm=0.0):
+def sim_pairs(rnd, k, n, q_rate=0.035, t_rate=0.02, c_rate=0.1, base_second=1.0, cand_done=0.0, cand_slow_turns=0, ms_sd=0.35, design=5, w_rate=0.6, cand_warm=0.0,
+              second_all=1.0, cand_mult=1.0, side_sd=0.15):
     """(self-check) k synthetic design-3 pairs of one build with realistic event rates: per side a browser factor, heavy-tailed
     date jumps, settles capped at c_rate, overlaps (both sides at one step) and alone jumps (one side) at q_rate, timeouts at t_rate
     (one side waits out the other: both rows overlapped), a coin-flip stopped side at each of 2 window ends (rig-meta). Effects:
@@ -1507,7 +1682,8 @@ def sim_pairs(rnd, k, n, q_rate=0.035, t_rate=0.02, c_rate=0.1, base_second=1.0,
     out = []
     for i in range(k):
         rows = {s: [] for s in SIDES}
-        bf = {s: math.exp(rnd.gauss(0, 0.15)) for s in SIDES}
+        bf = {s: math.exp(rnd.gauss(0, side_sd)) for s in SIDES}
+        step_ms = [150 * math.exp(rnd.gauss(0, 0.6)) for _ in range(n)]   # (design 5: one plan, so a step's ticker and date cost the same on both sides)
         sf = {s: math.exp(rnd.gauss(0, 0.2)) for s in SIDES}
         slow = set(rnd.sample(range(n), min(n, cand_slow_turns)))
         for j in range(n):
@@ -1517,9 +1693,13 @@ def sim_pairs(rnd, k, n, q_rate=0.035, t_rate=0.02, c_rate=0.1, base_second=1.0,
             waiter = rnd.choice(SIDES) if rnd.random() < t_rate else ("base" if j in slow else None)
             for s in SIDES:
                 first = (j % 2 == 0) == (s == "base")
-                ms = 150 * bf[s] * math.exp(rnd.gauss(0, ms_sd)) * (5 if rnd.random() < 0.03 else 1)
+                ms = (step_ms[j] if design >= 5 else 150) * bf[s] * math.exp(rnd.gauss(0, ms_sd)) * (5 if rnd.random() < 0.03 else 1)
                 if s == "base" and not first:
                     ms *= base_second
+                if not first:
+                    ms *= second_all
+                if s == "cand":
+                    ms *= cand_mult
                 st = {"arrive": round(min(SETTLE_CAP_MS, 1000 * sf[s] * math.exp(rnd.gauss(0, 0.4)))), "done": round(min(SETTLE_CAP_MS, 1500 * sf[s] * math.exp(rnd.gauss(0, 0.4)) + (cand_done if s == "cand" else 0)))}
                 for key in ("arrive", "done"):
                     if rnd.random() < c_rate:
@@ -1542,10 +1722,47 @@ def sim_pairs(rnd, k, n, q_rate=0.035, t_rate=0.02, c_rate=0.1, base_second=1.0,
             elif u < 0.9:
                 stopped["base"] += 1
                 stopped["cand"] += 1
-        sm = {s: {"meta": {"turns": {"stopped": stopped[s]}, **({"rangePlan": {"hash": "sim"}, "isolation": {"accountState": "fresh"}} if design >= 4 else {})}} for s in SIDES}
+        state = {"accountState": "snapshot", "snapshotHash": "sim"} if design >= 5 else {"accountState": "fresh"}
+        sm = {s: {"meta": {"turns": {"stopped": stopped[s]}, **({"rangePlan": {"hash": f"sim{i}"}, "isolation": state} if design >= 4 else {})}} for s in SIDES}
         out.append({"n": str(i + 1), "base": rows["base"], "cand": rows["cand"], "ok": True, "why": [], "unreliable": {},
-                    "meta": {"mix": "all", "triggers": ["date"], "design": design, "sides": sm}})
+                    "meta": {"mix": "all", "triggers": ["date"], "design": design, "sides": sm, "slots": {"base": 1 + i % 2, "cand": 2 - i % 2}}})
     return out
+
+
+def phl_self_check(seeds=200) -> int:
+    """(design 5, review R5-4 item 9) THE PAIRED DATE ESTIMATOR on synthetic pairs: a same build reads WORSE / BETTER at about its
+    level (each one-sided 5%); a +10% candidate is caught (a low-noise model: the mechanism, not a power claim); a +30% position
+    effect on both sides' second jumps leaves E at 0; an asymmetric cross-warm is the MH tripwire's, not the estimator's"""
+    fails = []
+    w = b = 0
+    for sd_ in range(seeds):
+        r = random.Random(70000 + sd_)
+        rd = phl_reading(sim_pairs(r, 8, 20, q_rate=0.0, t_rate=0.0), None)
+        if rd:
+            w += rd["reading"] == "worse"
+            b += rd["reading"] == "better"
+    if w / seeds > 0.09 or b / seeds > 0.09:
+        fails.append(f"paired: a same build read worse {w / seeds:.1%} / better {b / seeds:.1%} of {seeds} runs, wanted about {1 - PHL_Q:.0%} each")
+    low = dict(q_rate=0.0, t_rate=0.0, ms_sd=0.08, side_sd=0.02)
+    caught = sum((phl_reading(sim_pairs(random.Random(80000 + i), 10, 20, cand_mult=1.10, **low), None) or {}).get("reading") == "worse" for i in range(40))
+    if caught < 36:
+        fails.append(f"paired: a +10% candidate caught in {caught} of 40 low-noise runs, wanted >= 36")
+    es = [(phl_reading(sim_pairs(random.Random(90000 + i), 10, 20, second_all=1.3, **low), None) or {}).get("E") for i in range(20)]
+    if any(e is None or abs(e) > 0.03 for e in es):
+        fails.append(f"paired: a +30% position effect on both sides moved E: {[None if e is None else round(e, 3) for e in es][:6]}")
+    aa = sim_noise(sim_pairs(random.Random(99), 8, 20))
+    warm_hits = phl_hits = 0
+    for i in range(30):
+        ps = sim_pairs(random.Random(95000 + i), 10, 20, cand_warm=0.3)
+        warm_hits += "warm" in tripwire_run(ps, aa)
+        phl_hits += (phl_reading(ps, None) or {}).get("reading") in ("worse", "better")
+    if warm_hits < 24 or phl_hits > 6:
+        fails.append(f"paired: an asymmetric cross-warm: the MH tripwire {warm_hits} of 30, the estimator {phl_hits} of 30 (wanted the tripwire, not the estimator)")
+    for f in fails:
+        print("self-check FAILED:", f)
+    print(f"verdict self-check (date, paired; design 5): a same build worse {w / seeds:.1%} / better {b / seeds:.1%}; +10% caught {caught}/40 (low-noise model); "
+          f"+30% position effect |E| <= 0.03 in 20/20; asymmetric cross-warm: tripwire {warm_hits}/30, estimator {phl_hits}/30")
+    return 1 if fails else 0
 
 
 def sim_noise(pairs):
@@ -1555,7 +1772,10 @@ def sim_noise(pairs):
     og = order_gaps(pairs)
     if len(og) >= 2:
         sdd[("dateorder", "hl")] = rms(og)
-    return {"pairs": len(pairs), "mix": "all", "design": design_of(pairs) or 4, "sd": sdd}
+    es = [e for e in (phl_pair(p) for p in pairs) if e is not None]
+    if len(es) >= 2:
+        sdd[("date", "phl")] = rms(es)
+    return {"pairs": len(pairs), "mix": "all", "design": design_of(pairs) or 5, "sd": sdd}
 
 
 def budget_self_check(seeds=300) -> int:
@@ -1579,7 +1799,10 @@ def budget_self_check(seeds=300) -> int:
         if hit / seeds > ALPHA_TOTAL:
             fails.append(f"same-build A/Bs ({mode}): {hit / seeds:.1%} MORE from the tripwires, over the budget {ALPHA_TOTAL:.0%} (per rule {rates[mode][1]})")
     power = {}
-    for name, kw, rule, want in (("cross-billing, base's second jumps 40% slower", {"base_second": 1.4}, "order", 0.8),
+    # (design 5: one plan gives each step its own ticker / date cost, the same on both sides, log sd 0.6 as fitted on c-d3; the
+    # order rule compares a side's second jumps with its FIRST ones, other steps, so it pays that spread: +40% is caught 38% of
+    # the time, +70% 88%. On matched steps the asymmetry is not separable from the build's effect, so it stays unpaired)
+    for name, kw, rule, want in (("cross-billing, base's second jumps 70% slower", {"base_second": 1.7}, "order", 0.8),
                                  ("the candidate's settle-done 1500 ms longer", {"cand_done": 1500.0}, "settle", 0.9),
                                  ("base waited out 2 more of the candidate's turns a pair", {"cand_slow_turns": 2}, "timeouts", 0.8),
                                  ("the candidate cross-warmed on 30 points more of its second jumps", {"cand_warm": 0.3}, "warm", 0.8)):
@@ -1949,6 +2172,33 @@ def extra_self_check() -> int:
         _c, L, o = run_ab(pairs, "slow", noise, 4)
         if o["verdict"] not in want or not check(o, L):
             fails.append(f"{name}: {o['verdict']} ({o.get('why')}; not graded {o.get('notGraded')}; unresolved {o.get('unresolved')}), wanted {' or '.join(want)} and its rows")
+    # DESIGN 5: the plan from the rig's universe by (seed, pair), the member snapshot on both sides, THE PAIRED DATE ESTIMATOR
+    def turns5(snap_cand="s1", cand_mult=1.0, **kw):
+        def edit(p):
+            turns4(**kw)(p)
+            p["meta"]["design"] = 5
+            for side in SIDES:
+                for j, r in enumerate(x for x in p[side] if x["trigger"] == "date"):
+                    r["turn"]["design"] = 5
+                    r["turn"]["first"] = (j % 2 == 0) == (side == "base")   # (one first side a step, alternating)
+                    if side == "cand" and cand_mult != 1.0 and r.get("ms") is not None:
+                        r["ms"] = r["ms"] * cand_mult
+                p["meta"]["sides"][side]["meta"]["isolation"] = {"mode": "browser", "accountState": "snapshot", "snapshotHash": "s1" if side == "base" else snap_cand, "dropped": {"n": 40, "keys": []}}
+        return edit
+    aa5 = mk(0.0, k=10, u=U1, edit=turns5(aa_settle=True))
+    _c, _l, aa5o = run_aa(aa5, "slow", 12)
+    n_all5 = noise_of(aa5)
+    if aa5o["noise"].get("design") != 5 or "date|phl" not in aa5o["noise"]["sd"]:
+        fails.append(f"an A/A of design 5 did not keep the paired date noise date|phl: {aa5o['noise'].get('design')} {sorted(aa5o['noise']['sd'])}")
+    for name, pairs, noise, want, check in (
+        ("design 5, its own A/A on file (date graded by the paired estimator)", mk(edit=turns5()), n_all5, ("ARM",), lambda o, L: o["design"] == 5 and o["datePaired"] and o["datePaired"]["from"] == "aa" and not o["datePaired"]["vetoOnly"]),
+        ("design 5 with no A/A: the paired estimator veto-only", mk(edit=turns5()), None, ("ARM", "NO-ARM", "MORE"), lambda o, L: o["datePaired"] and o["datePaired"]["vetoOnly"] and not any(g.startswith("date") for g in o["gain"])),
+        ("design 5, the candidate's date jumps 40% slower: paired WORSE", mk(edit=turns5(cand_mult=1.4)), n_all5, ("NO-ARM",), lambda o, L: any("date" in w and "paired worse" in w for w in o["worse"])),
+        ("design 5, the two sides' member snapshots differ", mk(edit=turns5(snap_cand="s2")), n_all5, ("MORE",), lambda o, L: "member snapshots" in o["notGraded"].get("date", "")),
+        ("design 5 read with the design-4 A/A (never applied)", mk(edit=turns5()), n_all4, ("ARM", "NO-ARM", "MORE"), lambda o, L: o["noiseFrom"] == "pairs")):
+        _c, L, o = run_ab(pairs, "slow", noise, 4)
+        if o["verdict"] not in want or not check(o, L):
+            fails.append(f"{name}: {o['verdict']} ({o.get('why')}; paired {o.get('datePaired')}; not graded {o.get('notGraded')}; unresolved {o.get('unresolved')}), wanted {' or '.join(want)} and its rows")
     # noise.json per rig design: an entry is read by an A/B of its own design alone, its key AND its field; a folder of two designs
     with tempfile.TemporaryDirectory() as d:
         f = os.path.join(d, "noise.json")
@@ -1973,7 +2223,7 @@ def extra_self_check() -> int:
 def main() -> int:
     a = sys.argv[1:]
     if a == ["--self-check"]:
-        return max(self_check(), extra_self_check(), budget_self_check())
+        return max(self_check(), extra_self_check(), budget_self_check(), phl_self_check())
     if not a or a[0].startswith("--"):
         print(__doc__)
         return 2

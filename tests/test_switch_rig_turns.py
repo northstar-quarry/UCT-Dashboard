@@ -45,10 +45,10 @@ def _pair(n, design=None, quiet=None, n_date=20):
 
 
 def test_pair_records_the_design_of_its_mix_and_it_is_the_verdicts():
-    assert P.MIX_DESIGN == V.DESIGN == {"core": 1, "all": 4}
+    assert P.MIX_DESIGN == V.DESIGN == {"core": 2, "all": 5}
     src = (RIG / "pair.py").read_text(encoding="utf-8")
     assert '"design": MIX_DESIGN[a.mix]' in src, "pair.json must record the design"
-    assert '"box", "turns", "rangePlan")' in src, "pair.json must carry the sweep's turn facts (rig-meta turns) and its range plan"
+    assert '"box", "turns", "rangePlan", "bootCheck")' in src, "pair.json must carry the sweep's turn facts (rig-meta turns) and its range plan"
 
 
 def test_noise_is_keyed_per_design_and_core_stays_the_bare_device():
@@ -113,7 +113,7 @@ def test_the_sweep_takes_every_timed_date_jump_in_a_turn():
     assert "if (SYNC) {" in body and "} else await jump()" in body, "a turn only with --sync"
     # the rows held during the turn, written after it with the stamp it RETURNED
     assert "rowHold = held" in body and "rowHold = null" in body
-    assert "writeResult(row.trigger === 'date' ? { ...markPeerFirst(row, t), turn: turnStamp(t), ...(RANGE_PLAN ? { plan: kk } : {}) } : row)" in body
+    assert "writeResult(row.trigger === 'date' ? { ...markPeerFirst(row, t), turn: turnStamp(t), ...(RANGE_PLAN ? { plan: kk, scrolled } : {}) } : row)" in body
     stamp = re.search(r"const turnStamp = \(t\) => t \? \{([^}]*)\}", src)
     assert stamp and "quiet: t.quiet" in stamp.group(1) and "first: t.first" in stamp.group(1) and "overlapMs: t.overlapMs" in stamp.group(1), "the stamp is the turn's own result"
     assert re.search(r"quiet: false, why: 'the turn did not finish'", src), "a turn that threw is never stamped quiet"
@@ -331,29 +331,45 @@ def test_the_order_check_is_described_as_a_tripwire():
     assert "date ORDER (a TRIPWIRE, not a guarantee" in src, "the table says so too"
 
 
-def test_design_four_drives_one_sequence_from_the_range_plan():
-    """THE RANGE PLAN (design 4): the range board's tickers, clicks, panes, presses and dates are the plan's, keyed by (round, step),
-    never the account's list as shown or the side's own queue"""
+def test_design_five_drives_one_sequence_from_the_range_plan():
+    """THE RANGE PLAN (design 5): drawn from the rig's own universe by (seed, pair); the range board's tickers, clicks, panes, presses
+    and dates are the plan's, keyed by (round, step), never the build's packs, the ledger or the account's list as shown"""
     src = (RIG / "sweep.mjs").read_text(encoding="utf-8")
     lib = (RIG / "lib.mjs").read_text(encoding="utf-8")
-    assert "export const TURN_DESIGN = 4" in lib
-    i = src.index("THE RANGE PLAN (rig design 4): drawn once")
-    plan = src[i:i + 1200]
-    assert "opt.popular ? queue.map((p) => p.sym) : shuffle(heldL.filter(okSym), rng((SEED ^ tagHash('range-plan')) >>> 0))" in plan, "the plan's source is the same on both sides"
+    assert "export const TURN_DESIGN = 5" in lib
+    i = src.index("THE RANGE PLAN (rig design 5): drawn once")
+    plan = src[i:src.index("\n  universe = queue.map", i)]
+    assert "const src = shuffle([...RANGE_UNIVERSE], rng(planSeed(SEED, PAIR_N)))" in plan, "the plan's source: the rig's universe, (seed, pair) only"
+    assert "heldL" not in plan and "queue.map" not in plan and "used" not in plan.split("RANGE_PLAN = rangePlan", 1)[0], "never the packs, the queue or the ledger"
     assert "queue = queue.filter((p) => !planned.has(p.sym))" in plan, "the /charts stage never times a planned ticker"
-    assert "hash: planHash(RANGE_PLAN)" in plan
+    assert "hash: planHash(RANGE_PLAN)" in plan and "pair: PAIR_N" in plan
+    assert "JSON.parse(readFileSync(join(RIG_DIR, 'range-universe.json'), 'utf8')).tickers" in src
     r = src.index("async range(n) {")
-    body = src[r:r + 6000]
+    body = src[r:r + 9000]
     assert "const ps = RANGE_PLAN ? planBlock(RANGE_PLAN, roundNow).map(" in body
     assert "const want = k == null ? null : planAt(RANGE_PLAN, roundNow, k)" in body and "rows.find((r) => r.sym === want)" in body, "the click is the plan's ticker, by name"
-    planned = body.split("if (RANGE_PLAN) {", 1)[1].split("meta.rangePlan.miss++\n          return null", 1)[0]
+    planned = body.split("if (RANGE_PLAN) {", 1)[1].split("return miss(seen ? 'covered' : 'not hittable')", 1)[0]
     assert "keyedRnd('range-row'" not in planned and "pool" not in planned, "the plan's click never picks a row by its place on screen"
+    assert "used.has(" not in planned and "planUsed.has(want)" in planned, "plan mode never reads the ledger (review R5-1c)"
+    for why in ("'not in the list'", "'clicked already'", "'no list rows'"):
+        assert why in planned, why
+    assert "return miss(seen ? 'covered' : 'not hittable')" in body, "a row on the page never hit-testable is COVERED (an overlay)"
+    assert "if (got === PLAN_MISS) { i++; continue }" in body and "if (!got) break" in body, "a miss skips its step, never ends the stage"
     assert "const kk = RANGE_PLAN && turnStep != null ? planKey(roundNow, turnStep) : i" in body
-    assert "clickNext(i === 0 ? 'click' : 'click-wide', turnStep)" in body
-    for x in ("if (kk % 2) await tfSwitch(ctx, null)", "const at = kk % 2 ? B : A", "RANGES[kk % RANGES.length], RANGES[(kk + 3) % RANGES.length]", "keyedRnd('range-date', kk)"):
+    for x in ("if (kk % 2) await tfSwitch(ctx, null)", "const at = kk % 2 ? B : A", "RANGES[kk % RANGES.length], RANGES[(kk + 3) % RANGES.length]",
+              "keyedRnd(RANGE_PLAN ? `range-date-p${PAIR_N}` : 'range-date', kk)", "extra: { plan: planKey(roundNow, k), scrolled }", "plan: kk, scrolled"):
         assert x in body, x
     assert "rangePlan: meta.rangePlan ?? null" in src, "rig-meta records the plan"
-    assert '"turns", "rangePlan")' in (RIG / "pair.py").read_text(encoding="utf-8"), "pair.json carries it"
+    assert '"turns", "rangePlan", "bootCheck")' in (RIG / "pair.py").read_text(encoding="utf-8"), "pair.json carries it"
+    assert '"--pair", str(a.pair)' in (RIG / "pair.py").read_text(encoding="utf-8") and "'pair', 'account-state'," in src, "pair.py passes the pair; the sweep knows the flag"
+
+
+def test_the_range_universe_is_fixed_sorted_and_big_enough():
+    u = json.loads((RIG / "range-universe.json").read_text(encoding="utf-8"))["tickers"]
+    assert u == sorted(set(u)), "sorted, once each"
+    assert len(u) >= 3 * 60 + 100, "a 20-minute side's 3 box rounds of 60, with room"
+    assert all(re.fullmatch(r"[A-Z]{1,5}", t) for t in u), "plain tickers the list and the search take"
+    assert "SQ" not in u, "a renamed ticker (SQ -> XYZ, 2025) is never in it"
 
 
 def _p4(n, hb="h1", hc="h1", cand_state="fresh", cand_plan=lambda j: j, cand_date=lambda j: f"2020-01-{j % 28 + 1:02d}"):
@@ -475,12 +491,113 @@ def test_the_cross_warm_stamp_is_written_by_the_sweep():
     assert "pj && pj.start < start && Array.isArray(pj.asked)" in lib, "only the peer's EARLIER jump warms this one"
 
 
-def test_both_accounts_start_from_one_state_without_a_write():
+def test_both_accounts_start_from_one_member_snapshot_without_a_write():
     iso = (RIG / "isolate.mjs").read_text(encoding="utf-8")
-    assert "if (fresh) { for (const k of Object.keys(prefs)) { iso.dropped.add(k); delete prefs[k] } }" in iso
-    i = iso.index("if (fresh) {")
-    assert iso.index("for (const [k, v] of Object.entries(iso.store))", i) > i, "this browser's own writes still answer after the drop"
-    assert "accountState: iso.accountState, dropped: { n: iso.dropped.size, keys:" in iso, "names and a count, never a value"
+    i = iso.index("if (snapshot) {")
+    blk = iso[i:i + 500]
+    assert "for (const k of Object.keys(prefs)) { iso.dropped.add(k); delete prefs[k] }" in blk, "none of the account's keys"
+    assert "for (const [k, v] of Object.entries(snapshot)) if (!want || want.has(k)) prefs[k] = v" in blk
+    assert iso.index("for (const [k, v] of Object.entries(iso.store))", i) > i, "this browser's own writes still answer over the snapshot"
+    assert "version: snapshot ? SNAPSHOT_VERSION :" in iso, "one board revision on both sides, never the account's"
+    assert "accountState: iso.accountState, snapshotHash: iso.snapshotHash, accountVersion: iso.accountVersion, dropped: { n: iso.dropped.size, keys:" in iso, "names and a count, never a value"
     src = (RIG / "sweep.mjs").read_text(encoding="utf-8")
-    assert "const FRESH_ACCOUNT = !!(SYNC && SURFACES.includes('range') && BOX && ISOLATE === 'browser')" in src
-    assert "isolate: ISOLATE, fresh: FRESH_ACCOUNT, say })" in src
+    assert "const SNAPSHOT_ON = ISOLATE === 'browser' && opt['account-state'] !== 'account'" in src, "every mix, not only the range runs"
+    assert "snapshot: SNAPSHOT_ON ? MEMBER_SNAPSHOT : null, snapshotHash: SNAPSHOT_ON ? SNAPSHOT_HASH : null, say })" in src
+
+
+def test_the_member_snapshot_is_synthetic_and_parses_as_the_app_reads_it():
+    snap = json.loads((RIG / "member-snapshot.json").read_text(encoding="utf-8"))
+    prefs = snap["prefs"]
+    assert "SYNTHETIC" in snap["about"]
+    auth = (ROOT / "api/routers/auth.py").read_text(encoding="utf-8")
+    for k, v in prefs.items():
+        assert isinstance(v, str), f"{k}: the server answers preferences as strings"
+        assert re.search(r'^\s+"%s": _PREF_' % re.escape(k), auth, re.M), f"{k} is a key the server allows"
+    text = json.dumps(prefs)
+    for bad in ("@", "bench", "token", "secret", "password", "Bearer"):
+        assert bad.lower() not in text.lower(), f"no {bad!r} in a synthetic snapshot"
+    lay = json.loads(prefs["charts_workspace_layout"])
+    assert lay["cols"] == 24 and {w["type"] for w in lay["widgets"]} <= {"chart", "tradeExchangeNews", "themes", "notebook", "optionsflow"}
+    tr = json.loads(prefs["tracings_doc"])   # (drawingsStore.importTracings: tracings non-empty, byTracing an object of sym -> [drawing])
+    assert tr["tracings"] and isinstance(tr["byTracing"], dict) and tr["activeId"] in {t["id"] for t in tr["tracings"]}
+    drawings = [d for m in tr["byTracing"].values() for lst in m.values() for d in lst]
+    assert 5 <= len(drawings) <= 20 and all(d["id"] and d["type"] in ("trendline", "horizontal") and d["points"] for d in drawings)
+    assert set(json.loads(prefs["charts_workspace_groups"])) == {"A", "B", "C", "D"}
+
+
+def test_the_paired_date_estimator():
+    """(design 5, review R5-4) position-stratified Hodges-Lehmann of matched steps; a stratum under 4 is not read"""
+    assert V.hl1([1.0]) == 1.0 and V.hl1([0.0, 1.0, 2.0]) == pytest.approx(1.0) and V.hl1([0.0, 1.0, 10.0]) == pytest.approx(3.0)
+    def pair(n, k=12, cand=lambda j: 100.0, base=lambda j: 100.0, slot_cand=2, steps=None):
+        p = _p3(n, n_date=k, ms=lambda s, j: cand(j) if s == "cand" else base(j))
+        p["meta"]["design"] = 5
+        p["meta"]["slots"] = {"cand": slot_cand, "base": 3 - slot_cand}
+        for s in V.SIDES:
+            for j, r in enumerate(p[s]):
+                r["turn"]["design"] = 5
+                r["turn"]["first"] = (j % 2 == 0) == (s == "base")
+                r.update(plan=j, date=f"2020-01-{j + 1:02d}")
+        V.mark_quiet([p])
+        return p
+    p = pair(1, cand=lambda j: 110.0)
+    e = V.phl_pair(p)
+    assert e == pytest.approx(math.log(1.1), abs=1e-9)
+    # a position effect on both sides (second 30% slower) cancels exactly
+    q = pair(2, cand=lambda j: 100.0 * (1.3 if j % 2 == 0 else 1.0), base=lambda j: 100.0 * (1.3 if j % 2 == 1 else 1.0))
+    assert V.phl_pair(q) == pytest.approx(0.0, abs=1e-9)
+    assert V.phl_pair(pair(3, k=7)) is None, "3 steps in a stratum: not read"
+    rd = V.phl_reading([pair(i + 1, cand=lambda j, i=i: 100.0 * (1.0 + 0.01 * i)) for i in range(4)], None, 100.0)
+    assert rd["pairs"] == 4 and rd["vetoOnly"] and rd["from"] == "pairs" and rd["tol"] >= V.PHL_FLOOR and rd["slotTerm"] is not None
+    rd = V.phl_reading([pair(i + 1, cand=lambda j: 140.0) for i in range(4)], {"pairs": 8, "sd": {("date", "phl"): 0.05}}, 100.0)
+    assert rd["reading"] == "worse" and not rd["vetoOnly"] and rd["from"] == "aa" and rd["ms"] == pytest.approx(40.0, abs=0.5)
+    # an odd number of pairs whose slot term is past the tolerance: flagged (never an ARM)
+    odd = [pair(i + 1, cand=lambda j, i=i: 100.0 * (1.2 if i % 2 == 0 else 1.0), slot_cand=2 if i % 2 == 0 else 1) for i in range(3)]
+    assert V.phl_reading(odd, {"pairs": 8, "sd": {("date", "phl"): 0.01}}, 100.0)["oddSlot"]
+    # unmatched rows are excluded: the candidate's dates moved
+    m = pair(5)
+    for r in m["cand"]:
+        r["date"] = "1999-01-01"
+    assert V.phl_steps(m) == []
+    assert V.PHL_MIN_STRATUM == 4 and V.PHL_FLOOR == 0.02
+
+
+def test_a_jump_whose_asked_threw_is_counted_apart():
+    p = _p4w(1, warm_cand=lambda j: False)
+    p["cand"][0]["turn"]["windows"] = {"asked": 0, "peerFirst": 0, "askedError": True}
+    V.mark_quiet([p])
+    assert V.asked_errors(p, "cand") == 1 and V.warm_counts(p)["cand"][1] == 19, "never read as a cold jump"
+    tc = V.touch_cells(p, "base")
+    assert tc["first"]["n"] + tc["second"]["n"] == 20 and tc["first"]["touched"] == tc["first"]["n"]
+    lib = (RIG / "lib.mjs").read_text(encoding="utf-8")
+    assert "catch { mine = []; askedError = true }" in lib
+
+def test_the_paired_estimators_self_check_passes():
+    """(design 5, review R5-4 item 9) a same build at its level, +10% caught, a position effect cancelled, an asymmetric warm the MH's"""
+    assert V.phl_self_check(200) == 0
+
+
+def test_the_boot_check_records_overlays_without_a_screenshot_or_text():
+    """(design 5, review R5-2) after the first board: open dialogs and covered list rows, named by tag / test id / class only"""
+    src = (RIG / "sweep.mjs").read_text(encoding="utf-8")
+    i = src.index("THE BOOT CHECK")
+    blk = src[i:i + 2200]
+    for x in ("[role=\"dialog\"],[role=\"alertdialog\"],[aria-modal=\"true\"],dialog[open]", "document.elementFromPoint", "coveredBy:by"):
+        assert x in blk, x
+    assert "innerText" not in blk and "textContent" not in blk, "never a page's text"
+    assert "captureScreenshot" not in src, "the rig still takes no screenshot (sweep.mjs header)"
+    assert "bootCheck: meta.bootCheck ?? null" in src and '"rangePlan", "bootCheck")' in (RIG / "pair.py").read_text(encoding="utf-8")
+
+
+def test_the_paired_decision_veto_only_and_the_odd_slot_term():
+    base = {"reading": "better", "vetoOnly": True, "oddSlot": False, "pairs": 8, "slotTerm": 0.0, "tol": 0.03}
+    d = V.paired_decision(base)
+    assert d["gain"] and not d["gainCounts"] and "not counted" in d["gain"][0], "no A/A of date|phl yet: a gain is printed, never counted"
+    d = V.paired_decision({**base, "vetoOnly": False})
+    assert d["gain"] and d["gainCounts"]
+    d = V.paired_decision({**base, "reading": "worse"})
+    assert d["worse"] == ["paired worse"], "a WORSE counts even veto-only"
+    d = V.paired_decision({**base, "reading": "within noise", "oddSlot": True, "pairs": 7, "slotTerm": 0.08})
+    assert d["unresolved"] and "slot term" in d["unresolved"][0], "an odd k with its slot term past the tolerance: never an ARM"
+    assert V.paired_decision(None)["unresolved"], "not read: never an ARM"
+    src = (RIG / "verdict.py").read_text(encoding="utf-8")
+    assert 'elif g and not (paired and not pd["gainCounts"]):' in src and "unresolved += pd[\"unresolved\"]" in src, "run_ab applies it"

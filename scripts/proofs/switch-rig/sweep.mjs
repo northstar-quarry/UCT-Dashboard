@@ -56,7 +56,7 @@ import os from 'node:os'
 import { BASE, browserVersion, chromeBinary, sleep, startApp } from '../speed-rig/launch.mjs'
 import { chromeFileVersion, chromeUserAgent, chromeVersionOf, headlessArgs, installNet, makeScrub, rigToken } from './isolate.mjs'
 import { paceLine, paceOf, typeAt } from './pace.mjs'
-import { probeLine, probeStretches, bodyLine, bodyTimes, clockError, clockLine, answerFacts, answersOf, markUnreliable, tickersLine, unreliableWhy, packsFile, LONG_WATCH_MS, STAGED_RULES, asksThePast, deepLine, drawPlan, atDate, atPresent, boxPlan, boxWindow, meetPeers, goneFromSync, dateTurn, skipTurn, turnSteps, leaveTurns, rejoinTurns, TURN_DESIGN, RANGE_BLOCK, rangePlan, planBlock, planAt, planKey, planHash, failLines, freshLedger, invisibleLines, judge, loadLedger, netOf, noteLedger, packOf, rng, roundingLines, shuffle, splitLines, summaryText, wantsNet, lostOrShifted } from './lib.mjs'
+import { probeLine, probeStretches, bodyLine, bodyTimes, clockError, clockLine, answerFacts, answersOf, markUnreliable, tickersLine, unreliableWhy, packsFile, LONG_WATCH_MS, STAGED_RULES, asksThePast, deepLine, drawPlan, atDate, atPresent, boxPlan, boxWindow, meetPeers, goneFromSync, dateTurn, skipTurn, turnSteps, leaveTurns, rejoinTurns, TURN_DESIGN, RANGE_BLOCK, rangePlan, planBlock, planAt, planKey, planHash, planSeed, failLines, freshLedger, invisibleLines, judge, loadLedger, netOf, noteLedger, packOf, rng, roundingLines, shuffle, splitLines, summaryText, wantsNet, lostOrShifted } from './lib.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 // ── THE SCRUB: every line printed and every file written passes through it
@@ -70,7 +70,7 @@ for (let i = 2, v = process.argv; i < v.length; i++) {
   const m = /^--([a-z-]+)(?:=(.*))?$/.exec(v[i]); if (!m) { console.log(`unknown argument ${v[i]}`); process.exit(2) }
   opt[m[1]] = m[2] !== undefined ? m[2] : v[i + 1] !== undefined && !v[i + 1].startsWith('--') ? v[++i] : true
 }
-const KNOWN = new Set(['smoke', 'full', 'minutes', 'dist', 'ledger', 'fresh', 'list', 'observe', 'hang', 'strict', 'seed', 'out', 'settle', 'type-gap', 'enter-gap', 'pace', 'wide', 'surfaces', 'popular', 'settle-grace-min',
+const KNOWN = new Set(['smoke', 'pair', 'account-state', 'full', 'minutes', 'dist', 'ledger', 'fresh', 'list', 'observe', 'hang', 'strict', 'seed', 'out', 'settle', 'type-gap', 'enter-gap', 'pace', 'wide', 'surfaces', 'popular', 'settle-grace-min',
   'profile', 'cpu-throttle', 'device-memory', 'cores', 'no-wait-main', 'require-packs', 'main-wait', 'packs-from', 'pack-timeline', 'typed-only', 'ls', 'ls-unset', 'ls-keep', 'info-every', 'slot', 'tag', 'isolate', 'headless', 'chrome-version', 'fps-floor', 'cpu-target-ms', 'chrome-flag', 'share', 'timebox', 'box-share', 'sync', 'sync-wait'])
 for (const k of Object.keys(opt)) if (!KNOWN.has(k)) { console.log(`unknown option --${k}`); process.exit(2) }
 const num = (k, d) => {
@@ -150,6 +150,14 @@ const SEED = num('seed', Math.floor(Math.random() * 4294967296)) >>> 0, rnd = rn
 // same date at the same step on both sides, whatever else either side did before it
 const tagHash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0 }
 const keyedRnd = (tag, i) => rng((SEED ^ tagHash(tag) ^ Math.imul(i + 1, 0x9e3779b1)) >>> 0)
+// (design 5) the pair this side belongs to (pair.py --pair): the range plan and its dates are keyed by (seed, pair), so the two sides
+// of a pair drive one plan and the pairs of a run different ones
+const PAIR_N = num('pair', 0) >>> 0
+const RIG_DIR = dirname(fileURLToPath(import.meta.url))
+/** (design 5) THE RANGE UNIVERSE and THE MEMBER SNAPSHOT: files of the rig, the same for every build (lib.mjs, isolate.mjs) */
+const RANGE_UNIVERSE = JSON.parse(readFileSync(join(RIG_DIR, 'range-universe.json'), 'utf8')).tickers
+const SNAPSHOT_TEXT = readFileSync(join(RIG_DIR, 'member-snapshot.json'), 'utf8')
+const MEMBER_SNAPSHOT = JSON.parse(SNAPSHOT_TEXT).prefs, SNAPSHOT_HASH = tagHash(JSON.stringify(MEMBER_SNAPSHOT)).toString(16)
 const PORT = 9340 + SLOT                         // slot N: its own DevTools port, so two sweeps run on one machine
 const PREF_KEYS = ['multichart_state', 'breadth_drill_board', 'terminal_layout', 'chart_settings']
 const A = 'sw-chart-a', B = 'sw-chart-b', W = 'sw-watch'
@@ -218,7 +226,11 @@ const ethRecs = []   // the failed switches of an --eth run, with their traces
 const clock = {}, readClock = async (when) => { let x = null; try { x = clockError(JSON.parse(await ask('__sweep.clock()', 30000))) } catch { x = null } clock[when] = x }
 const back = { tried: 0, confirmed: 0, stuck: 0, unseen: 0 }, shortOf = []
 let universe = null, stageNow = null, roundNow = 0, windowNow = null   // windowNow: the box window's start (one epoch: the same on both sides)
-const FRESH_ACCOUNT = !!(SYNC && SURFACES.includes('range') && BOX && ISOLATE === 'browser')   // (design 4) isolate.mjs THE ACCOUNT'S STARTING STATE
+// (design 5) isolate.mjs THE ACCOUNT'S STARTING STATE: every browser-isolated run, in every mix, starts from the member snapshot
+// (`--account-state account` keeps the account's own board, for a run on a PC that wants it)
+const SNAPSHOT_ON = ISOLATE === 'browser' && opt['account-state'] !== 'account'
+/** (design 5) clickNext's answer for a planned ticker this side cannot click: the step's turn is skipped, the stage goes on */
+const PLAN_MISS = Symbol('plan miss')
 let RANGE_PLAN = null   // (rig design 4, --sync) THE RANGE PLAN (lib.mjs): the range board's tickers, the same on both sides
 const ranOut = () => !INJECT && /^(the tickers are done|every ticker has been used)/.test(stopWhy || '') && (SMOKE == null || !universe || universe.length < SMOKE)
 const tickersNow = () => (universe ? { left: universe.filter((x) => !used.has(x)).length, start: universe.length, ranOut: ranOut(), minutes: Math.round((Date.now() - T0) / 60000), asked: MINUTES, list: opt.popular ? 'popular' : opt.wide ? 'wide' : 'all', ledger: LEDGER, stages: shortOf } : null)
@@ -685,6 +697,12 @@ async function walkBoard(ctx, ps, widgetsOf, { share = 0.25, pattern, ms = 12000
   } catch (e) { giveBack(ps); throw e }
   if (first) {
     first = false
+    // (design 5, review R5-2) THE BOOT CHECK: after the first board, is anything over the page (a first-run dialog, a tour, a modal)?
+    // Open dialogs, and the list rows a hit test does not reach with what covers them: tag, test id and class only, never text
+    try {
+      meta.bootCheck = { surface: ctx.surface, ...JSON.parse(await ask(`(()=>{const vis=(e)=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(e).visibility!=='hidden'};const dialogs=[...document.querySelectorAll('[role="dialog"],[role="alertdialog"],[aria-modal="true"],dialog[open]')].filter(vis);const name=(e)=>e?(e.tagName.toLowerCase()+(e.getAttribute('data-testid')?'[testid='+e.getAttribute('data-testid')+']':'')+(typeof e.className==='string'&&e.className?'.'+e.className.trim().split(/\\s+/).slice(0,3).join('.'):'')).slice(0,120):null;const w=${J(ctx.list)}?document.querySelector(${J(ctx.list)}):null;let rows=0,covered=0;const by={};if(w){for(const el of w.querySelectorAll(${J(ctx.rows)})){const r=el.getBoundingClientRect();if(r.width<20||r.height<8||r.bottom<0||r.top>innerHeight)continue;rows++;const h=document.elementFromPoint(r.left+Math.min(40,r.width/2),r.top+r.height/2);if(!(h&&(h===el||el.contains(h)))){covered++;const n=name(h)||'nothing';by[n]=(by[n]||0)+1}}}return JSON.stringify({dialogs:dialogs.length,dialogNames:dialogs.slice(0,5).map(name),rows,covered,coveredBy:by})})()`)) }
+      say(`   boot check: ${meta.bootCheck.dialogs} dialog(s) open, ${meta.bootCheck.covered} of ${meta.bootCheck.rows} list rows covered${meta.bootCheck.covered ? ' by ' + J(meta.bootCheck.coveredBy) : ''}`)
+    } catch (e) { meta.bootCheck = { err: String(e.message).slice(0, 120) } }
     say(`   device store: ${await ask(`JSON.stringify({choice:localStorage.getItem('uct.deviceStore'),mouse:matchMedia('(hover: hover) and (pointer: fine)').matches,size:innerWidth+'x'+innerHeight,deviceMemory:navigator.deviceMemory??null,cores:navigator.hardwareConcurrency??null,keys:Object.fromEntries(${J([...Object.keys(LS_SET), ...LS_UNSET, 'uct.deviceStore.ext', 'uct.deviceStore.piece'])}.map(k=>[k,localStorage.getItem(k)]))})`)}`)
   }
   const held = new Map(ps.map((p) => [p.sym, p.held]))
@@ -739,22 +757,36 @@ const STAGE = {
       const mine = new Set(listed.map((p) => p.sym)), scope = `w${windowNow ?? roundNow}`, turnState = {}   // (the turns' scope: the box window)
       let i = 0, step = 0
       if (SYNC) rejoinTurns(SYNC, SLOT, scope)   // (a stage entered again in its window takes its turns again)
+      const planUsed = new Set()   // (design 5) the plan's tickers clicked in THIS run: the ledger is never read in plan mode
+      let scrolled = false          // (design 5) this step's row had to be scrolled to (stamped on its rows)
+      const miss = (why) => { meta.rangePlan.miss++; meta.rangePlan.missWhy[why] = (meta.rangePlan.missWhy[why] || 0) + 1; return PLAN_MISS }
       const clickNext = async (trigger, k) => {
         if (RANGE_PLAN) {
-          // (design 4) the plan's ticker of this turn step, found in the list BY NAME (scrolled to), never by its place on screen
+          // (design 5) the plan's ticker of this turn step, found in the list BY NAME (scrolled to), never by its place on screen. A
+          // ticker this side cannot click is a MISS by reason (PLAN_MISS: the step's turn is skipped, the stage goes on); past the
+          // block the plan is over (null)
           const want = k == null ? null : planAt(RANGE_PLAN, roundNow, k)
-          if (!want || !mine.has(want) || used.has(want)) { meta.rangePlan.miss++; return null }
+          scrolled = false
+          if (!want) return null
+          if (!mine.has(want)) return miss('not in the list')
+          if (planUsed.has(want)) return miss('clicked already')
+          let seen = false   // (the row was on the page but never hit-testable: something covers it)
           for (let w = 0; w < 30; w++) {
             const rows = await rowsNow(ctx), p = rows.find((r) => r.sym === want)
-            if (p && p.in) { used.add(want); return doSwitch({ ctx, sym: want, held: heldSet.size ? heldSet.has(want) : null, trigger, kind: 'click', charts: await chartsNow(ctx), fire: () => clickAt(p.x, p.y), extra: { plan: planKey(roundNow, k) } }) }
+            if (p) seen = true
+            if (p && p.in) {
+              planUsed.add(want); used.add(want)
+              if (scrolled) meta.rangePlan.scrolled++
+              return doSwitch({ ctx, sym: want, held: heldSet.size ? heldSet.has(want) : null, trigger, kind: 'click', charts: await chartsNow(ctx), fire: () => clickAt(p.x, p.y), extra: { plan: planKey(roundNow, k), scrolled } })
+            }
+            scrolled = true
             if (!(await revealRow(ctx, want))) {
-              const vis = rows.filter((r) => r.in); if (!vis.length) break
+              const vis = rows.filter((r) => r.in); if (!vis.length) return miss('no list rows')
               await mouse('mouseWheel', vis[0].x, vis[0].y, { deltaX: 0, deltaY: (w < 15 ? 1 : -1) * (vis[vis.length - 1].y - vis[0].y) * 0.6 })
             }
             await sleep(220)
           }
-          meta.rangePlan.miss++
-          return null
+          return miss(seen ? 'covered' : 'not hittable')
         }
         for (let w = 0; w < 30; w++) {
           const rows = await rowsNow(ctx), pool = rows.filter((r) => r.in && mine.has(r.sym) && !used.has(r.sym))
@@ -773,12 +805,14 @@ const STAGE = {
           try {
             // (design 4) the click, the pane, the presses and the date of this step keyed by the plan's (round, step): one sequence
             const kk = RANGE_PLAN && turnStep != null ? planKey(roundNow, turnStep) : i
-            if (!(await clickNext(i === 0 ? 'click' : 'click-wide', turnStep))) break
+            const got = await clickNext(i === 0 ? 'click' : 'click-wide', turnStep)
+            if (got === PLAN_MISS) { i++; continue }   // (design 5) a miss: this step's turn is skipped (finally), never the stage's end
+            if (!got) break
             if (kk % 2) await tfSwitch(ctx, null)
             const at = kk % 2 ? B : A
             for (const r of [RANGES[kk % RANGES.length], RANGES[(kk + 3) % RANGES.length]]) { if (ending()) return; await rangePress(ctx, at, r); await sleep(300) }
             if (ending()) return
-            const dr = keyedRnd('range-date', kk), ymd = [2016 + Math.floor(dr() * 10), 1 + Math.floor(dr() * 12), 1 + Math.floor(dr() * 28)]
+            const dr = keyedRnd(RANGE_PLAN ? `range-date-p${PAIR_N}` : 'range-date', kk), ymd = [2016 + Math.floor(dr() * 10), 1 + Math.floor(dr() * 12), 1 + Math.floor(dr() * 28)]
             const jump = async () => { if (await dateJump(ctx, at, ymd)) await toPresent(ctx) }   // both panes, before the next scored switch
             if (SYNC) {
               // THE QUIET DATE TURN (lib.mjs): settled, in turns, the row written after the turn with what really happened during it
@@ -788,7 +822,7 @@ const STAGE = {
               rowHold = held
               try { t = await dateTurn({ dir: SYNC, slot: SLOT, scope, step: turnStep, round: roundNow, state: turnState, waitMs: TURN_WAIT_MS, now: Date.now, sleep, stop: ending, settle: settlePage, jump, asked: RANGE_PLAN ? (start) => windowsAsked(held, start) : null }) } finally {
                 rowHold = null
-                for (const row of held) writeResult(row.trigger === 'date' ? { ...markPeerFirst(row, t), turn: turnStamp(t), ...(RANGE_PLAN ? { plan: kk } : {}) } : row)
+                for (const row of held) writeResult(row.trigger === 'date' ? { ...markPeerFirst(row, t), turn: turnStamp(t), ...(RANGE_PLAN ? { plan: kk, scrolled } : {}) } : row)
                 noteTurn(t || { first: false, quiet: false, alone: true, overlapMs: 0, settleMs: { arrive: 0, done: 0 }, waitedMs: 0, why: 'the turn did not finish' })
               }
               if (t.stopped) return
@@ -905,11 +939,11 @@ async function main() {
     writeFileSync(join(OUT, 'calib.json'), J(calib))
   }
   // the build this browser runs, the board it holds for itself, and the count of what it asks of production (isolate.mjs)
-  // (design 4) the range board's runs start both accounts from ONE state, a new member's board (isolate.mjs THE ACCOUNT'S STARTING STATE)
-  net = await installNet({ c: app.c, run, base: BASE, dist: DIST === 'live' ? null : DIST, isolate: ISOLATE, fresh: FRESH_ACCOUNT, say })
+  // (design 5) both accounts start from ONE state, the member snapshot (isolate.mjs THE ACCOUNT'S STARTING STATE)
+  net = await installNet({ c: app.c, run, base: BASE, dist: DIST === 'live' ? null : DIST, isolate: ISOLATE, snapshot: SNAPSHOT_ON ? MEMBER_SNAPSHOT : null, snapshotHash: SNAPSHOT_ON ? SNAPSHOT_HASH : null, say })
   cacheOff = DIST !== 'live'
   if (net.info.dist) say(`   build: ${net.info.dist.files} files held in memory, entry ${net.info.dist.entry}`)
-  if (net.info.iso) say(`   isolation: this browser holds its own board (the account's revision ${net.info.iso.version}, never written; origin round trip ${net.info.iso.rttMs} ms)`)
+  if (net.info.iso) say(`   isolation: this browser holds its own board (${net.info.iso.accountState === 'snapshot' ? `the member snapshot ${net.info.iso.snapshotHash}, revision ${net.info.iso.version}` : `the account's revision ${net.info.iso.version}`}, never written; origin round trip ${net.info.iso.rttMs} ms)`)
   // what an earlier killed run still owes, then lists left behind (the rig's own name prefix)
   let owed = null; try { owed = JSON.parse(readFileSync(PENDING, 'utf8')) } catch { owed = null }
   if (owed) await goBlank()
@@ -974,13 +1008,13 @@ async function main() {
   say(`tickers: the device packs hold ${heldL.length}; ${usedBefore} used already; this run ${queue.length} (${queue.filter((p) => !p.held).length} the packs do not hold)`)
   if (opt['typed-only']) { const was = queue.length; queue = queue.filter((p) => typable(p.sym)); say(`   typed only: ${queue.length} of ${was} tickers can be typed`) }
   if (SYNC && SURFACES.includes('range') && BOX) {
-    // THE RANGE PLAN (rig design 4): drawn once, before anything is timed, from what both sides of a pair hold alike (the popular
-    // list's order, or the packs' sorted tickers shuffled by the seed); never from this account's list as shown or this run's clock
-    const src = opt.popular ? queue.map((p) => p.sym) : shuffle(heldL.filter(okSym), rng((SEED ^ tagHash('range-plan')) >>> 0))
+    // THE RANGE PLAN (rig design 5): drawn once, before anything is timed, from THE RANGE UNIVERSE (a file of the rig) shuffled by
+    // (seed, pair) alone; never from the build's packs, the ledger, this account's list as shown or this run's clock
+    const src = shuffle([...RANGE_UNIVERSE], rng(planSeed(SEED, PAIR_N)))
     RANGE_PLAN = rangePlan(src, Math.ceil(MINUTES * 60 / BOX_SEC) + 1)
     const planned = new Set(RANGE_PLAN)
     queue = queue.filter((p) => !planned.has(p.sym))   // (the /charts stage never times a planned ticker)
-    meta.rangePlan = { design: TURN_DESIGN, n: RANGE_PLAN.length, block: RANGE_BLOCK, hash: planHash(RANGE_PLAN), first: RANGE_PLAN.slice(0, 6), miss: 0 }
+    meta.rangePlan = { design: TURN_DESIGN, pair: PAIR_N, n: RANGE_PLAN.length, block: RANGE_BLOCK, hash: planHash(RANGE_PLAN), first: RANGE_PLAN.slice(0, 6), miss: 0, missWhy: {}, scrolled: 0 }
     say(`   range plan (design ${TURN_DESIGN}): ${RANGE_PLAN.length} tickers, ${RANGE_BLOCK} a box round, hash ${meta.rangePlan.hash} (first ${RANGE_PLAN.slice(0, 6).join(' ')})`)
   }
   universe = queue.map((p) => p.sym)
@@ -1084,7 +1118,7 @@ try { await main() } catch (e) { exitCode = 1; stopWhy = stopWhy || `error: ${St
   }
   if (app && lsWas && !opt['ls-keep']) { try { await ask(`(()=>{const w=${J(lsWas)};for(const k in w){if(w[k]==null)localStorage.removeItem(k);else localStorage.setItem(k,w[k])}return 1})()`, 8000); say('   page keys put back as found') } catch (e) { say(`   page keys not put back: ${e.message}`) } }
   // what this run was and what it asked of production (counts and names only), then the browser: close() SIGNS OUT first
-  try { writeFileSync(join(OUT, 'rig-meta.json'), J({ run: stamp, tag: TAG, slot: SLOT, seed: SEED, minutes: MINUTES, build: DIST === 'live' ? 'live' : 'dist', tier: { cpuThrottle: CPU, deviceMemory: DEVMEM, cores: CORES }, headless: HEADLESS, chrome: meta.chrome ?? null, runner: { github: !!process.env.GITHUB_ACTIONS, cores: os.cpus().length, cpu: os.cpus()[0]?.model ?? null, memGB: Math.round(os.totalmem() / 1e9) }, packsWaitSec: meta.packsWaitSec, mainWaitSec: meta.mainWaitSec, calib, rows: recs.length, box: meta.box ?? null, turns: meta.turns ?? null, rangePlan: meta.rangePlan ?? null, stopWhy, exitCode, served: net?.info.dist ?? null, isolation: net ? net.isoFacts() : null, load: net ? net.load() : null })) } catch (e) { say(`   rig-meta.json not written: ${e.message}`) }
+  try { writeFileSync(join(OUT, 'rig-meta.json'), J({ run: stamp, tag: TAG, slot: SLOT, seed: SEED, minutes: MINUTES, build: DIST === 'live' ? 'live' : 'dist', tier: { cpuThrottle: CPU, deviceMemory: DEVMEM, cores: CORES }, headless: HEADLESS, chrome: meta.chrome ?? null, runner: { github: !!process.env.GITHUB_ACTIONS, cores: os.cpus().length, cpu: os.cpus()[0]?.model ?? null, memGB: Math.round(os.totalmem() / 1e9) }, packsWaitSec: meta.packsWaitSec, mainWaitSec: meta.mainWaitSec, calib, rows: recs.length, box: meta.box ?? null, turns: meta.turns ?? null, rangePlan: meta.rangePlan ?? null, bootCheck: meta.bootCheck ?? null, stopWhy, exitCode, served: net?.info.dist ?? null, isolation: net ? net.isoFacts() : null, load: net ? net.load() : null })) } catch (e) { say(`   rig-meta.json not written: ${e.message}`) }
   if (app) await app.close({ graceful: !!lsWas }).catch(() => {})
   say(writeSummary())
   say(`results ${resFile}\nfails   ${failFile}\ndeep    ${deepFile}`)

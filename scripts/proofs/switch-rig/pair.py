@@ -74,7 +74,11 @@ MIX_TRIGGERS = {"core": ["tf"], "all": ["tf", "date", "range"]}
 #: a share of its range-board steps; expect ~20-25 date jumps a 20-minute side (verdict.py MIN_EXTRA 8, counted on quiet rows).
 #: Design 4 (2026-12-26): both sides drive ONE ticker / date sequence, the range plan drawn from the seed before anything is timed
 #: (lib.mjs THE RANGE PLAN); design 3's two slots clicked different tickers (each account's list as shown, each side's own queue).
-MIX_DESIGN = {"core": 1, "all": 4}
+#: Design 5 (2026-12-26, review R5): the plan is drawn from the rig's own range-universe.json by (seed, pair) alone, a miss skips
+#: its step; and BOTH MIXES start both sides from ONE synthetic member snapshot (member-snapshot.json, answered in the browser as
+#: the account's preferences: a saved layout, groups, a drawings doc), so core is design 2: its sides no longer start from the two
+#: bench accounts' own boards. Each design reads only its own A/A noise (`<device>/core@2`, `<device>/all@5`).
+MIX_DESIGN = {"core": 2, "all": 5}
 SIDES = ("base", "cand")
 
 
@@ -208,7 +212,7 @@ def main() -> int:
             env.update({"BENCH_EMAIL": email, "BENCH_PASSWORD": password, "CLICK_REST_MS": "200", "RIG_SLOT": str(slots[side])})
             profiles[side] = os.path.join(a.raw, f"prof-{side}")
             cmd = ["node", os.path.join(HERE, "sweep.mjs"), "--full", "--popular", *MIXES[a.mix], "--minutes", str(a.minutes), "--seed", str(a.seed),
-                   "--out", os.path.join(a.raw, side), "--dist", dists[side], "--slot", str(slots[side]), "--tag", f"r{run_tag}-p{a.pair}-{side}",
+                   "--out", os.path.join(a.raw, side), "--dist", dists[side], "--slot", str(slots[side]), "--pair", str(a.pair), "--tag", f"r{run_tag}-p{a.pair}-{side}",
                    "--profile", profiles[side], "--require-packs", PACKS, "--main-wait", str(MAIN_WAIT_MIN), *TIERS[a.device]]
             if boxed:
                 cmd += ["--sync", sync]
@@ -277,7 +281,7 @@ def main() -> int:
         except (OSError, ValueError):
             meta = {}
         rec.update({"rows": wrote.get("results.jsonl", 0), "exported": sorted(wrote), "refused": len(refused), "ended": ended_as(meta.get("stopWhy")) if meta else "no-record",
-                    "meta": {k: meta.get(k) for k in ("chrome", "runner", "tier", "packsWaitSec", "mainWaitSec", "calib", "rows", "isolation", "served", "load", "seed", "minutes", "box", "turns", "rangePlan")}})
+                    "meta": {k: meta.get(k) for k in ("chrome", "runner", "tier", "packsWaitSec", "mainWaitSec", "calib", "rows", "isolation", "served", "load", "seed", "minutes", "box", "turns", "rangePlan", "bootCheck")}})
         if not rec["rows"] or rec["ended"] not in ("limit", "tickers"):
             code = code or 1
         print(f"── pair {a.pair} {side}: exit {rec.get('exit')}, ended by {rec['ended']}, {rec['rows']} rows, packs held after {meta.get('packsWaitSec')} s, session signed out {rec.get('signOut') or '-'}")

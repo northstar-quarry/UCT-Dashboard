@@ -837,14 +837,24 @@ export function goneFromSync(dir, slot) { try { writeFileSync(join(dir, `gone-${
 // a box round, taken out of the /charts queue. Round r of the range board lists block r, and the click of turn step k is the plan's
 // ticker k of that block, found in the list by name (scrolled to), never by its place on screen; the date and the pane are keyed by
 // the same (round, step). Both sides of a pair drive the IDENTICAL ticker / date sequence, whatever the account or the clock.
-export const TURN_DESIGN = 4
+//
+// DESIGN 5 (2026-12-26, review R5). Design 4's plan came from the BUILD (the packs' tickers, or the popular queue after the
+// ledger), so a candidate that changed the packs' membership drew another plan and every such A/B read MORE; and every pair of a
+// run drove the same plan, so later pairs met windows earlier pairs had warmed and one ticker's bug sat in every pair. Design 5
+// draws the plan from RANGE_UNIVERSE (range-universe.json: a fixed, sorted list committed in the rig, read by no build and no
+// ledger), shuffled by (seed, pair) alone: the two sides of a pair drive one plan, the pairs of a run different ones. A planned
+// ticker this side cannot click is a MISS (counted by reason) and its turn is skipped, never the end of the stage. Both sides
+// start from ONE member snapshot (isolate.mjs, member-snapshot.json), in every mix.
+export const TURN_DESIGN = 5
 export const RANGE_BLOCK = 60
-/** the range plan: every other ticker of `src` (in order, once each), RANGE_BLOCK for each of `rounds` box rounds */
+/** the range plan: `src` in order, once each, RANGE_BLOCK for each of `rounds` box rounds (src is already the seed's shuffle) */
 export function rangePlan(src, rounds) {
   const out = [], seen = new Set()
-  for (let j = 0; j < src.length && out.length < rounds * RANGE_BLOCK; j += 2) if (!seen.has(src[j])) { seen.add(src[j]); out.push(src[j]) }
+  for (let j = 0; j < src.length && out.length < rounds * RANGE_BLOCK; j++) if (!seen.has(src[j])) { seen.add(src[j]); out.push(src[j]) }
   return out
 }
+/** the seed of pair `pair`'s plan: (seed, pair) only, never the build, the packs, the ledger or the clock */
+export const planSeed = (seed, pair) => (Math.imul((seed >>> 0) ^ 0x9e3779b9, 2654435761) ^ Math.imul((pair >>> 0) + 1, 40503)) >>> 0
 /** the plan's tickers of box round `round` (from 1): the range board's list */
 export const planBlock = (plan, round) => plan.slice((round - 1) * RANGE_BLOCK, round * RANGE_BLOCK)
 /** the plan's key of turn step `step` of box round `round`: its click, date and pane are drawn from it */
@@ -857,7 +867,8 @@ export const planHash = (plan) => { let h = 2166136261; for (const c of plan.joi
 export function planSelfCheck() {
   const fails = [], src = Array.from({ length: 400 }, (_, i) => `T${i}`)
   const p = rangePlan(src, 3)
-  if (p.length !== 3 * RANGE_BLOCK || p[0] !== 'T0' || p[1] !== 'T2' || new Set(p).size !== p.length) fails.push(`rangePlan: ${p.length} tickers, first ${p.slice(0, 3)}`)
+  if (p.length !== 3 * RANGE_BLOCK || p[0] !== 'T0' || p[1] !== 'T1' || new Set(p).size !== p.length) fails.push(`rangePlan: ${p.length} tickers, first ${p.slice(0, 3)}`)
+  if (planSeed(7, 1) !== planSeed(7, 1) || planSeed(7, 1) === planSeed(7, 2) || planSeed(7, 1) === planSeed(8, 1)) fails.push('planSeed: one per (seed, pair)')
   if (rangePlan([...src].reverse(), 3).join() === p.join()) fails.push('rangePlan does not follow its source order')
   const b1 = planBlock(p, 1), b2 = planBlock(p, 2)
   if (b1.length !== RANGE_BLOCK || b1.some((x) => b2.includes(x))) fails.push('planBlock: the rounds\' blocks overlap or are short')
@@ -932,9 +943,10 @@ export async function dateTurn({ dir, slot, scope, step, round, jump, settle = a
     out.settleMs.done = await settle()
     end = now()
     let mine = []
-    try { mine = asked ? [...new Set(asked(start) || [])] : [] } catch { mine = [] }
+    let askedError = false
+    try { mine = asked ? [...new Set(asked(start) || [])] : [] } catch { mine = []; askedError = true }
     putTurn(jf, asked ? { start, end, asked: mine } : { start, end })
-    out.windows = asked ? { asked: mine.length, peerFirst: 0 } : null
+    out.windows = asked ? { asked: mine.length, peerFirst: 0, ...(askedError ? { askedError: true } : {}) } : null
     putTurn(turnFile(dir, 'done', key, slot), { slot, at: end, alone: out.alone })
   }
   if (first && !out.alone) {
@@ -1043,6 +1055,8 @@ export async function turnSelfCheck({ turn = dateTurn, first = turnFirst, leave 
     const [fst, snd] = o2.first ? [o2, o1] : [o1, o2]
     if (!fst.windows || fst.windows.peerFirst !== 0 || !snd.windows || snd.windows.peerFirst !== 1 || snd.peerAsked[0] !== 'A_5@to=1' || snd.windows.asked !== 2)
       fails.push(`cross-warm stamp: first ${JSON.stringify(fst.windows)}, second ${JSON.stringify(snd.windows)} ${JSON.stringify(snd.peerAsked)}`)
+    const bad = await dateTurn({ dir: dw, slot: 1, scope: 'u', step: 0, round: 1, now: () => clock, sleep: tick, waitMs: 0, asked: () => { throw new Error('x') }, jump: async () => {} })
+    if (!bad.windows || bad.windows.askedError !== true || bad.windows.asked !== 0) fails.push(`cross-warm stamp: a throwing asked() is not flagged (${JSON.stringify(bad.windows)})`)
     const none = await dateTurn({ dir: dw, slot: 1, scope: 'v', step: 0, round: 1, now: () => clock, sleep: tick, waitMs: 0, jump: async () => {} })
     if (none.windows !== null && none.windows !== undefined) fails.push('cross-warm stamp without `asked`: windows should be null (designs before 4)')
   }
@@ -1120,6 +1134,6 @@ if (process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('/switch-rig
   let fails
   try { fails = [...halfDaySelfCheck(), ...await boxSelfCheck({ tmpDir }), ...await turnSelfCheck({ tmpDir }), ...planSelfCheck()] } finally { rmSync(tmpDir, { recursive: true, force: true }) }
   for (const f of fails) console.log('self-check FAILED:', f)
-  console.log(fails.length ? `${fails.length} failure(s)` : 'lib self-check: a half day drawn to 13:00 matches its post-market server, a stalled one is behind by 12, a full day closes at 16:00 both ways; the time box: its windows and refusals, two sides ready 7 minutes apart on one epoch, a gone or absent peer; the quiet date turn: first by turns, each jump after the other side settled, a truthful stamp, lost and back, gone / departed / stopped / skipped peers, steps per window; the range plan (design 4): one plan in the order of its source, a block a round, keyed by (round, step)')
+  console.log(fails.length ? `${fails.length} failure(s)` : 'lib self-check: a half day drawn to 13:00 matches its post-market server, a stalled one is behind by 12, a full day closes at 16:00 both ways; the time box: its windows and refusals, two sides ready 7 minutes apart on one epoch, a gone or absent peer; the quiet date turn: first by turns, each jump after the other side settled, a truthful stamp, lost and back, gone / departed / stopped / skipped peers, steps per window; the range plan (design 5): one plan in the order of its source, one per (seed, pair), a block a round, keyed by (round, step)')
   process.exit(fails.length ? 1 : 0)
 }
