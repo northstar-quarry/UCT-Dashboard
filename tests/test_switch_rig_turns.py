@@ -815,37 +815,87 @@ def test_the_rig_doc_says_what_still_follows_the_slot():
     assert "WHAT STILL FOLLOWS THE SLOT" in iso and "accountVersion" in iso and "watchlists" in iso
 
 
-def _wrongp(n, cand_wrong_ms=150.0, wrong=lambda j: j % 4 < 2):
-    """a design-5 pair whose candidate drew wrong bars (checks.c false) on the steps `wrong` picks, `cand_wrong_ms` slow there; a range
-    row beside every date step, the same"""
-    p = _p5(n, k=16, cand=lambda j, first: cand_wrong_ms if wrong(j) else 100.0)
+def _wrongp(n, cand_wrong_ms=150.0, wrong=lambda j: j % 4 < 2, clean=lambda j: 100.0):
+    """a design-5 pair whose candidate drew wrong bars (checks.c false) on the steps `wrong` picks, `cand_wrong_ms` there and `clean(j)`
+    on its other steps (base 100 ms everywhere); a range row beside every date step, the same"""
+    ms = lambda j: cand_wrong_ms if wrong(j) else clean(j)  # noqa: E731
+    p = _p5(n, k=16, cand=lambda j, first: ms(j))
     for j, r in enumerate(p["cand"]):
         r["checks"] = {"c": not wrong(j)}
     for s_ in V.SIDES:
         p[s_] += [{"surface": "charts", "trigger": "range", "board": "range", "plan": j, "sym": f"S{j}", "range": "1Y", "status": "shown",
-                   "ms": (cand_wrong_ms if (s_ == "cand" and wrong(j)) else 100.0), "charts": [], "checks": {"c": not (s_ == "cand" and wrong(j))}} for j in range(16)]
+                   "ms": (ms(j) if s_ == "cand" else 100.0), "charts": [], "checks": {"c": not (s_ == "cand" and wrong(j))}} for j in range(16)]
     return p
 
 
-def test_wrong_bars_never_decide_the_date_or_the_range_tail():
-    """(round 9, review guard a) the paired date estimate and the date / range p90 on matched steps, read again without the steps where
-    either side drew wrong bars: a class that changes is MORE (unresolved); the control, wrong bars that change nothing, is not"""
-    T = {("date", "p90"): 20.0, ("range", "p90"): 20.0}
-    pairs = [_wrongp(i + 1) for i in range(3)]
-    phl = V.phl_reading(pairs, None)
-    assert phl["reading"] == "worse" and V.phl_reading(pairs, None, drop_wrong=True)["reading"] == "within noise"
-    assert V.matched_tail(pairs, "date") == (50.0, 48) and V.matched_tail(pairs, "date", drop_wrong=True) == (0.0, 24)
-    assert V.matched_tail(pairs, "range") == (50.0, 48) and V.matched_tail(pairs, "range", drop_wrong=True) == (0.0, 24)
-    lines, un = V.wrong_bar_guard(pairs, None, phl, T, ("date", "range"))
-    assert len(un) == 3 and "date paired estimate reads worse" in un[0] and un[1].startswith("date p90") and un[2].startswith("range p90"), un
-    assert any("without the wrong-bar steps" in x for x in lines)
-    # the control: the same wrong bars at the same speed carry nothing
+T_GUARD = {("date", "p90"): 20.0, ("range", "p90"): 20.0}
+
+
+def test_wrong_bars_that_hide_a_loss_are_more_and_slow_wrong_bars_keep_their_class():
+    """(round 9, review guard a; round 10, G1 ONE-DIRECTIONAL) the paired date estimate and the date / range p90 on matched steps, read
+    again without the steps where either side drew wrong bars. MORE only where the clean reading is WORSE for the candidate; where it
+    is better (slow wrong-bar switches: what members get) the class with them stands"""
+    slow = [_wrongp(i + 1) for i in range(3)]   # the candidate 50% slower on its wrong-bar steps only
+    phl = V.phl_reading(slow, None)
+    assert phl["reading"] == "worse" and V.phl_reading(slow, None, drop_wrong=True)["reading"] == "within noise"
+    assert V.matched_tail(slow, "date") == (50.0, 48) and V.matched_tail(slow, "date", drop_wrong=True) == (0.0, 24)
+    assert V.matched_tail(slow, "range") == (50.0, 48) and V.matched_tail(slow, "range", drop_wrong=True) == (0.0, 24)
+    lines, un = V.wrong_bar_guard(slow, None, phl, T_GUARD, ("date", "range"))
+    assert un == [], "the clean reading is BETTER: the class with the wrong bars (worse) stands, never MORE"
+    assert any("the class with them stands (worse)" in x for x in lines), lines
+    # hidden by fast wrong bars: the paired estimate with them reads better, clean it reads worse -> MORE
+    fast = [_wrongp(i + 1, cand_wrong_ms=50.0, clean=lambda j: 150.0) for i in range(3)]
+    ph2 = V.phl_reading(fast, None)
+    assert ph2["reading"] != "worse" and V.phl_reading(fast, None, drop_wrong=True)["reading"] == "worse"
+    un2 = V.wrong_bar_guard(fast, None, ph2, T_GUARD, ("date", "range"))[1]
+    assert len(un2) == 1 and un2[0].startswith(f"date paired estimate reads {ph2['reading']} with the wrong-bar steps and worse without them"), un2
+    # a GAIN the wrong bars carry: fast only where they are wrong reads better with them and within noise without -> MORE
+    gain = [_wrongp(i + 1, cand_wrong_ms=50.0) for i in range(3)]
+    assert V.phl_reading(gain, None)["reading"] == "better" and V.phl_reading(gain, None, drop_wrong=True)["reading"] == "within noise"
+    assert V.wrong_bar_guard(gain, None, V.phl_reading(gain, None), T_GUARD, ("date", "range"))[1] == [
+        "date paired estimate reads better with the wrong-bar steps and within noise without them: the wrong bars carry the reading"]
+    # a tail the wrong bars dilute: one slow clean step a pair is under the p90 with them, past it without -> MORE, date and range
+    tail = [_wrongp(i + 1, cand_wrong_ms=100.0, clean=lambda j: 300.0 if j == 2 else 100.0) for i in range(3)]
+    assert V.matched_tail(tail, "date")[0] <= 20.0 < V.matched_tail(tail, "date", drop_wrong=True)[0]
+    un3 = V.wrong_bar_guard(tail, None, V.phl_reading(tail, None), T_GUARD, ("date", "range"))[1]
+    assert [x.split(" p90")[0] for x in un3] == ["date", "range"] and all("reads within with the wrong-bar steps and worse without them" in x for x in un3), un3
+    # the control: the same wrong bars at the same speed carry nothing; a trigger not graded is not read
     ctl = [_wrongp(i + 1, cand_wrong_ms=100.0) for i in range(3)]
-    assert V.wrong_bar_guard(ctl, None, V.phl_reading(ctl, None), T, ("date", "range"))[1] == []
-    # a trigger not graded is not read
-    assert V.wrong_bar_guard(pairs, None, phl, T, ("range",))[1] == [un[2]]
+    assert V.wrong_bar_guard(ctl, None, V.phl_reading(ctl, None), T_GUARD, ("date", "range"))[1] == []
+    assert V.wrong_bar_guard(tail, None, V.phl_reading(tail, None), T_GUARD, ("range",))[1] == [un3[1]]
     src = (RIG / "verdict.py").read_text(encoding="utf-8")
     assert "gl, gu = wrong_bar_guard(good, noise, phl, T, ext," in src and "unresolved.extend(gu)" in src, "the grade reads the guard and counts it"
+
+
+def test_the_guards_same_build_rate_is_read_in_pseudo_ab_and_the_budget(monkeypatch):
+    """(round 10, review G1) guard (a) is outside the tripwires' budget, so its same-build MORE rate is printed beside it: --pseudo-ab
+    (guardA, falseMoreWithGuard) and the budget self-check (GUARD_MAX alone, ALPHA_TOTAL with the tripwires; a hidden loss the clean
+    reading sees is always MORE; slow wrong bars never)"""
+    import random as _r
+    aa = V.sim_pairs(_r.Random(5), 8, 20, wrong_rate=0.3)
+    res = V.pseudo_ab(aa, None, n=20, seed=3)
+    assert 0.0 <= res["guardA"] <= res["falseMoreWithGuard"] <= 1.0 and res["falseMoreWithGuard"] >= res["falseMore"]
+    monkeypatch.setattr(V, "guard_run", lambda pairs, noise: ["guard"])   # (every run's guard fires: each is counted)
+    hot = V.pseudo_ab(aa, None, n=20, seed=3)
+    assert hot["guardA"] == 1.0 and hot["falseMoreWithGuard"] == 1.0 and hot["falseMore"] == res["falseMore"], "the guard is counted apart from the tripwires"
+    monkeypatch.undo()
+    hid = V.sim_pairs(_r.Random(9), 10, 20, wrong_rate=0.4, cand_wrong=0.5, cand_clean=1.5)
+    ratio = lambda keep: sorted(c["ms"] / b["ms"] for p in hid for b, c in zip(p["base"], p["cand"]) if keep(c))  # noqa: E731
+    cl, wr = ratio(lambda c: c["checks"]["c"]), ratio(lambda c: not c["checks"]["c"])
+    assert cl[len(cl) // 2] > 1.25 and wr[len(wr) // 2] < 0.6, "the simulation's hidden loss: the candidate's clean steps slower, its wrong-bar ones faster"
+    assert V.guard_run(hid, None) == [] or V.guard_run(hid, None)[0].startswith("date paired estimate reads")
+    assert all("checks" not in r for p in V.sim_pairs(_r.Random(1), 2, 4) for s_ in V.SIDES for r in p[s_]), "the other simulations draw as before"
+    # guard_run reads the GRADE's tolerances (an A/A's p90 sd of 20 ms here: about 19 ms at k = 3): a diluted tail is MORE through it
+    tail = [_wrongp(i + 1, cand_wrong_ms=100.0, clean=lambda j: 300.0 if j == 2 else 100.0) for i in range(3)]
+    for p in tail:
+        p["meta"]["sides"] = {s_: {"meta": {"bootCheck": {"dialogs": 0, "rows": 7, "covered": 0}, "rangePlan": {"hash": "h" + p["n"], "miss": 0, "missWhy": {}},
+                                             "isolation": {"accountState": "snapshot", "snapshotHash": "x"}}} for s_ in V.SIDES}
+    noise = {"sd": {("date", "p90"): 20.0, ("range", "p90"): 20.0}, "mix": "all", "design": 5}
+    assert [x.split(" p90")[0] for x in V.guard_run(tail, noise)] == ["date", "range"]
+    src = (RIG / "verdict.py").read_text(encoding="utf-8")
+    assert "if gh > GUARD_MAX:" in src and "if either > ALPHA_TOTAL:" in src and "if missed or gp == 0:" in src and "if gr > GUARD_MAX:" in src
+    assert "guard (a) (wrong bars, outside the budget) same-build MORE" in src
+    assert "T, src, own_ext, floored = tolerance_table(good, ext, other, noise, k, mix, design)" in src, "guard_run reads the grade's own tolerances"
 
 
 def test_a_smoke_with_no_matched_step_says_not_read_never_clear():
