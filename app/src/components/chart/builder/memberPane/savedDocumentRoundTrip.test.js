@@ -20,6 +20,7 @@ import { createHash } from 'node:crypto'
 import { memberPaneDefinition } from './memberPaneDefinition.js'
 import { applyParamEdit, reconcileParams } from '../paramEdit.js'
 import { treesHash } from '../../engine/ast/trees.js'
+import { astHash } from '../../engine/ast/parse.js'
 import { validateDefinition } from '../../engine/defSchema.js'
 import { installUserDefinitions, uninstallUserDefinition } from '../../engine/nativeRegistry.js'
 import { PINE_CALL_SHAPES, printFormula, __v6BoolHistoryForTests, __offsetSettingsForTests } from '../../engine/ast/pine.js'
@@ -219,6 +220,11 @@ const MOVED_BY_ENGINE = Object.freeze({
     why: 'Q-BH0: a Pine v6 bool\'s history before history begins reads false (captures vw-v6-bool-history-bar0-{spy,rddt}), so `not isBullish[1]`, `isSqueeze[1]` and the like are `na(close[1]) ? 0 : x[1]` (`pine.js::v6BoolHistory`); the inputs inside sit one `?:` deeper',
     undo: 'qbh0',
   },
+  // ⭐⭐ ENGINE 157 — the one saved document that reads `ta.correlation`
+  'corpus/committed/heat-map-seasons__53acdf3223.pine': {
+    why: 'engine 157: `ta.correlation` of a window where one series does not vary is 0, as TradingView has it (`hist-check-680` p27 to p29), where it was 0/0',
+    undo: 'engine157',
+  },
 })
 const movedKind = (script) => (Object.prototype.hasOwnProperty.call(MOVED_BY_ENGINE, script) ? MOVED_BY_ENGINE[script].undo : null)
 
@@ -345,6 +351,66 @@ const undoEngine56 = (definition, savedIds) => {
   return undone
 }
 
+/** ⭐⭐ ENGINE 157'S CLAIMED MOVE UNDONE ON TODAY'S DOCUMENT, and nothing else: `(cov / (d + (1 - sign(d)))) * sign(d)` back to `cov / d`, every
+ *  input's place re-addressed (the copies of `d` that vanish take theirs along), each changed tree printed again and the hash re-taken. */
+const undoEngine157 = (definition) => {
+  const compute = JSON.parse(JSON.stringify(definition.compute))
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  const isOp = (n, name) => !!n && n.type === 'op' && n.name === name && n.args.length === 2
+  const held = (n) => {
+    if (!isOp(n, '*') || !isOp(n.args[0], '/') || !isOp(n.args[0].args[1], '+')) return null
+    const [cov, plus] = n.args[0].args
+    const [d, less] = plus.args
+    const v = n.args[1]
+    const range = (s) => ({ type: 'op', name: '-', args: [{ type: 'call', name: 'highest', args: s.args }, { type: 'call', name: 'lowest', args: s.args }] })
+    const isSign = v.type === 'call' && v.name === 'sign' && v.args.length === 1 && isOp(d, '*')
+      && same(v.args[0], { type: 'op', name: '*', args: [range(d.args[0]), range(d.args[1])] })
+    return isSign && isOp(less, '-') && less.args[0].value === 1 && same(less.args[1], v) ? { cov, d, whole: n } : null
+  }
+  /** a path through today's tree, on the restored one; null where the node it names is a copy that vanishes */
+  const mapPath = (tree, q) => {
+    const out = []
+    let n = tree
+    for (let i = 0; i < q.length;) {
+      const h = q[i] === 'args' ? held(n) : null
+      if (h) {
+        const at = q.slice(i).join('.')
+        if (at.startsWith('args.0.args.0')) { out.push('args', 0); n = h.cov; i += 4; continue }
+        if (at.startsWith('args.0.args.1.args.0')) { out.push('args', 1); n = h.d; i += 6; continue }
+        return null
+      }
+      if (q[i] === 'args') { out.push('args', q[i + 1]); n = n.args[q[i + 1]]; i += 2 } else { out.push(q[i]); n = n[q[i]]; i += 1 }
+    }
+    return out
+  }
+  for (const m of Object.values(compute.paramManifest || {})) {
+    m.locators = (m.locators || []).map((l) => ({ ...l, astPath: mapPath(compute.trees ? compute.trees[l.treeIndex] : compute.ast, l.astPath) }))
+      .filter((l) => l.astPath !== null)
+  }
+  const rw = (n) => {
+    if (!n || typeof n !== 'object') return n
+    const h = held(n)
+    if (h) return { ...h.whole.args[0], args: [rw(h.cov), rw(h.d)] }
+    return Array.isArray(n.args) ? { ...n, args: n.args.map(rw) } : n
+  }
+  // (a document of one line holds its tree, its formula and its handle by themselves)
+  if (compute.ast) {
+    compute.ast = rw(compute.ast)
+    if (compute.source !== undefined) compute.source = printFormula(compute.ast)
+    if (compute.fn !== undefined) compute.fn = astHash(compute.ast)
+  }
+  for (const key of Object.keys(compute.trees || {})) {
+    const back = rw(compute.trees[key])
+    if (same(back, compute.trees[key])) continue
+    compute.trees[key] = back
+    if (compute.sources && key in compute.sources) compute.sources[key] = printFormula(back)
+  }
+  if (compute.treesHash !== undefined) compute.treesHash = treesHash(compute.trees)
+  const undone = { ...definition, compute }
+  if (MINTED.has(definition)) MINTED.set(undone, MINTED.get(definition))
+  return undone
+}
+
 const scripts = Object.keys(SAVED).filter((k) => k !== '_about' && fs.existsSync(path.join(REPO, k))
   && !Object.prototype.hasOwnProperty.call(NEVER_INSTALLED, k))
 
@@ -375,6 +441,10 @@ describe('ENGINE 55 / 56-v2 / 57 — a computation moved on purpose is named, an
       expect(sha(JSON.stringify(asSaved(undoTfMerge(built.definition))))).toBe(SAVED[script].computeSha)
     } else if (movedKind(script) === 'engine56') {
       const undone = undoEngine56(built.definition, SAVED[script].params)
+      expect(JSON.stringify(undone.compute)).not.toBe(JSON.stringify(built.definition.compute))
+      expect(sha(JSON.stringify(asSaved(undone)))).toBe(SAVED[script].computeSha)
+    } else if (movedKind(script) === 'engine157') {
+      const undone = undoEngine157(built.definition)
       expect(JSON.stringify(undone.compute)).not.toBe(JSON.stringify(built.definition.compute))
       expect(sha(JSON.stringify(asSaved(undone)))).toBe(SAVED[script].computeSha)
     } else if (movedKind(script) === 'qbh0') {
@@ -429,7 +499,8 @@ describe('C46 — documents saved under the walk-order ids', () => {
       // (and Q-BH0's: an input inside a v6 bool's history read sits one `?:` deeper, so its locator moves with the
       // claimed move, and is read off the document rebuilt with that move undone)
       const held = movedKind(script) === 'engine56' ? undoEngine56(built.definition, was.params)
-        : movedKind(script) === 'qbh0' ? withQbh0Undone(() => build(script)).definition : built.definition
+        : movedKind(script) === 'qbh0' ? withQbh0Undone(() => build(script)).definition
+          : movedKind(script) === 'engine157' ? undoEngine157(built.definition) : built.definition
       const manifest = held.compute.paramManifest || {}
       for (const id of new Set([...Object.keys(was.params), ...Object.keys(manifest)])) {
         const a = was.params[id]
@@ -449,7 +520,7 @@ describe('C46 — documents saved under the walk-order ids', () => {
       // ⭐ review M2 — a document an engine moved on purpose is compared with that move undone
       const kind = movedKind(script)
       const compared = kind === 'tf_merge' ? undoTfMerge(built.definition)
-        : kind === 'engine56' || kind === 'qbh0' ? held
+        : kind === 'engine56' || kind === 'qbh0' || kind === 'engine157' ? held
           : kind === 'engine57' ? withEngine57Undone(() => build(script)).definition : built.definition
       if (sha(JSON.stringify(asSaved(compared))) !== was.computeSha) {
         moved.push({ script, problem: 'the saved computation changed' })
@@ -484,6 +555,7 @@ describe('C46 — documents saved under the walk-order ids', () => {
       let [docNow, unedited] = [doc, built.definition]
       if (kind === 'tf_merge') [docNow, unedited] = [undoTfMerge(doc), undoTfMerge(built.definition)]
       if (kind === 'engine56') [docNow, unedited] = [undoEngine56(doc, was.params), undoEngine56(built.definition, was.params)]
+      if (kind === 'engine157') [docNow, unedited] = [undoEngine157(doc), undoEngine157(built.definition)]
       if (kind === 'engine57' || kind === 'qbh0') {
         // rebuild AND replay inside the undo: an edit may re-translate
         [docNow, unedited] = (kind === 'qbh0' ? withQbh0Undone : withEngine57Undone)(() => {
@@ -496,7 +568,7 @@ describe('C46 — documents saved under the walk-order ids', () => {
           return [d, b]
         })
       }
-      if (sha(JSON.stringify(asSaved(docNow, built.definition.compute.fn, unedited))) !== was.editedComputeSha) {
+      if (sha(JSON.stringify(asSaved(docNow, (kind === 'engine157' ? unedited : built.definition).compute.fn, unedited))) !== was.editedComputeSha) {
         wrong.push({ script, problem: 'the edited document differs' })
       }
     }

@@ -1,0 +1,37 @@
+//@version=5
+indicator("Hist Check 687")
+type Rec
+    string htf
+    string ses
+var r = Rec.new("D", "0930-1600")
+if bar_index == 40
+    r.htf := "W"
+if bar_index == 90
+    r.htf := "M"
+if bar_index == 150
+    r.ses := "0200-0500"
+if bar_index == 200
+    r.ses := "0930-1100"
+var string s = "0930-1600"
+if bar_index % 7 == 5
+    s := s == "0930-1600" ? "0200-0500" : "0930-1600"
+f(x) => time(timeframe.period, x)
+g(string tf, string ses) => time(tf, ses, "America/New_York")
+plot(time("D", "America/New_York"), "p1")
+plot(time("W", "America/New_York"), "p2")
+plot(time("60", "america/New_York"), "p3")
+plot(time(timeframe.period, "America/New_York"), "p4")
+plot(time("W", "0930-1600"), "p5")
+plot(time("M", "0930-1600"), "p6")
+plot(time("W", "0200-0500"), "p7")
+plot(time_close("W", "0930-1600"), "p8")
+plot(time("3M", "0930-1600"), "p9")
+plot(time(r.htf, r.ses), "p10")
+plot(time(r.htf, "America/New_York"), "p11")
+plot(f(s), "p12")
+plot(g(r.htf, r.ses), "p13")
+plot(g("D", s)[1], "p14")
+plot(time_close(r.htf, r.ses), "p15")
+plot(time("W", "0930-1600:246"), "p16")
+plot(time(r.htf), "p17")
+plot(bar_index, "p18")
