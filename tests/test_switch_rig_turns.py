@@ -20,6 +20,7 @@ Standard library + pytest (node for the lib self-check, skipped without it).
 from __future__ import annotations
 
 import json
+import math
 import pathlib
 import re
 import shutil
@@ -141,12 +142,22 @@ def test_the_settle_waits_for_a_quiet_page_bounded():
     assert "settleSec" in src and "settleCapped" in src, "the settle is recorded in rig-meta"
 
 
-def _p3(n, notq=(), first=lambda j: j % 2 == 0, ms=lambda s, j: 100, n_date=20, cand_notq=None):
+def _p3(n, notq=(), first=lambda j: j % 2 == 0, ms=lambda s, j: 100, n_date=20, cand_notq=None, settle=lambda s, j: (1000, 1200), why=lambda s, j: None,
+        alone=lambda s, j: False, stopped=None):
     meta = {"mix": "all", "triggers": ["tf", "date", "range"], "design": 3}
+    if stopped:
+        meta["sides"] = {s: {"meta": {"turns": {"stopped": n_}}} for s, n_ in stopped.items()}
     def side(s):
         nq = cand_notq if (s == "cand" and cand_notq is not None) else notq
-        return [{"surface": "charts", "trigger": "date", "board": "range", "ms": ms(s, j), "sym": f"S{j}", "status": "shown", "charts": [],
-                 "turn": {"design": 3, "first": first(j), "quiet": j not in nq}} for j in range(n_date)]
+        out = []
+        for j in range(n_date):
+            t = {"design": 3, "first": first(j), "quiet": j not in nq, "alone": alone(s, j)}
+            if settle(s, j) is not None:
+                t["settleMs"] = dict(zip(("arrive", "done"), settle(s, j)))
+            if why(s, j):
+                t["why"] = why(s, j)
+            out.append({"surface": "charts", "trigger": "date", "board": "range", "ms": ms(s, j), "sym": f"S{j}", "status": "shown", "charts": [], "turn": t})
+        return out
     return {"n": str(n), "base": side("base"), "cand": side("cand"), "meta": meta, "ok": True, "why": []}
 
 
@@ -180,14 +191,95 @@ def test_the_share_rule_flags_past_ten_points():
     assert V.TURN_SHARE_POINTS == 10.0
 
 
-def test_the_date_order_gap_is_cand_minus_base_of_second_minus_first():
-    # base: second-position jumps 40 ms slower than first; the candidate: no gap. d = 0 - 40
-    p = _p3(1, ms=lambda s, j: 100 + (40 if s == "base" and j % 2 == 1 else 0))
+def test_the_date_order_gap_is_cand_minus_base_of_the_second_vs_first_log_shift():
+    # base: second-position jumps 40% slower than first; the candidate: no gap. d = 0 - log(1.4)
+    p = _p3(1, ms=lambda s, j: (100 + 3 * ((j // 2) % 5)) * (1.4 if s == "base" and j % 2 == 1 else 1.0))
     V.mark_quiet([p])
-    assert V.order_gaps([p]) == [-40.0]
+    (d,) = V.order_gaps([p])
+    assert abs(d - (-math.log(1.4))) < 0.02, d
+    # robust: one 30 s jump among the second-position ones moves the shift no more than any jump above the median
+    q = _p3(1, ms=lambda s, j: 30000 if (s == "base" and j == 19) else 100 + j)
+    V.mark_quiet([q])
+    assert abs(V.order_gaps([q])[0]) < 0.05
     p2 = _p3(2, notq=tuple(range(1, 20, 2))[:7])   # only 3 second-position quiet jumps a side: under ORDER_MIN
     V.mark_quiet([p2])
     assert V.order_gaps([p2]) == []
+
+
+def _ab3(pairs, noise=None):
+    _c, lines, out = V.run_ab(pairs, "normal", noise, 4)
+    return out, lines
+
+
+def test_the_rigs_cap_and_wait_are_the_verdicts():
+    src = (RIG / "sweep.mjs").read_text(encoding="utf-8")
+    assert re.search(r"SETTLE_CAP_MS = %d\b" % V.SETTLE_CAP_MS, src), "verdict.py SETTLE_CAP_MS must be sweep.mjs's"
+    assert re.search(r"const TURN_WAIT_MS = %d\b" % V.TURN_WAIT_MS, src), "verdict.py TURN_WAIT_MS must be sweep.mjs's"
+    lib = (RIG / "lib.mjs").read_text(encoding="utf-8")
+    assert "the other side did not answer in ${Math.round(waitMs / 1000)} s" in lib, "timed_out() reads this sentence"
+
+
+def test_the_settle_of_a_side_and_its_cap_share():
+    p = _p3(1, settle=lambda s, j: (8000 if j % 4 == 0 else 900, 1500 + 10 * j))
+    st = V.settle_of(p["base"])
+    assert st["n"] == 20 and st["capped"] == 12.5 and st["p50"] == pytest.approx(1595.0)
+    assert V.settle_of(_p3(1, settle=lambda s, j: None)["base"]) is None
+
+
+@pytest.mark.parametrize("cand_settle, why", [
+    (lambda j: (1000, 2700), "settle done p50"),                         # the candidate's tail 1500 ms longer
+    (lambda j: (8000 if j % 4 == 0 else 1000, 1200), "at the 8 s cap"),  # 12.5 points of capped settles over base's 0
+    (lambda j: None, "no settle recorded on cand"),
+])
+def test_the_settle_is_unresolved_when_the_candidate_is_worse(cand_settle, why):
+    pairs = [_p3(i + 1, settle=lambda s, j, i=i: (1000 + 7 * i, 1200 + 5 * i) if s == "base" else cand_settle(j)) for i in range(8)]
+    _r, w = V.settle_reading(pairs, None, 8)
+    assert any(why in x for x in w), w
+    assert V.settle_reading([_p3(i + 1) for i in range(8)], None, 8)[1] == []
+
+
+def test_the_settle_reads_the_aa_noise_and_never_a_gain():
+    pairs = [_p3(i + 1, settle=lambda s, j: (1000, 1200 + (300 if s == "cand" else 0))) for i in range(8)]
+    r, w = V.settle_reading(pairs, {"sd": {("settle", "p50"): 2000.0}}, 8)   # an A/A this noisy: 300 ms is within it
+    assert r["p50"]["from"] == "aa" and r["p50"]["reading"] == "within noise" and not any("done p50" in x for x in w)
+    r, w = V.settle_reading(pairs, {"sd": {("settle", "p50"): 100.0}}, 8)
+    assert r["p50"]["reading"] == "worse"
+    better = [_p3(i + 1, settle=lambda s, j: (1000, 1200 - (300 if s == "cand" else 0))) for i in range(8)]
+    assert V.settle_reading(better, None, 8)[1] == []
+
+
+def test_the_timeouts_one_side_waiting_out_the_other_more_often():
+    to = lambda side, every: (lambda s, j: "the other side did not answer in 45 s" if s == side and j % every == 0 else None)  # noqa: E731
+    assert V.timeouts_why([_p3(1, why=to("base", 10))]) is not None                # 2 vs 0: past 1
+    assert V.timeouts_why([_p3(1, why=to("base", 20))]) is None                    # 1 vs 0: not past 1
+    assert V.timeouts_why([_p3(1, why=to("base", 7))]) is not None                 # 3 vs 0
+    assert V.timeouts_why([_p3(1, why=to("cand", 7))]) is not None                 # the reverse too
+    lost = lambda s, j: "the other side did not answer in 0 s" if s == "base" else None  # noqa: E731
+    assert V.timeouts_why([_p3(1, why=lost)]) is None, "a lost side's one look is not a timeout"
+    assert V.TIMEOUT_EXCESS == 1
+
+
+def test_the_share_rule_counts_alone_and_the_peers_stopped_turns():
+    assert V.share_why([_p3(1, alone=lambda s, j: s == "cand" and j % 5 == 0)]) is not None   # 4 of 20 alone = 20 points
+    assert V.share_why([_p3(1, stopped={"base": 3})]) is not None                             # 3 of 20 at a turn base was stopped at
+    assert V.share_why([_p3(1, stopped={"base": 3, "cand": 3})]) is None
+    assert V.not_quiet_share(_p3(1, stopped={"base": 30}), "cand") == (20, 20), "capped at the jumps"
+    assert V.not_quiet_share(_p3(1, stopped={"base": 3}), "cand") == (3, 20), "the PEER's stopped turns are this side's stage-end jumps"
+    assert V.not_quiet_share(_p3(1, stopped={"base": 3}), "base") == (0, 20)
+
+
+def test_the_per_pair_cap_rule_alone():
+    # one pair's candidate at the cap on a quarter of its settles, the A/A this noisy that the mean rule cannot see it
+    pairs = [_p3(i + 1, settle=lambda s, j, i=i: (8000 if (i == 0 and s == "cand" and j % 2 == 0) else 1000, 1200)) for i in range(8)]
+    r, w = V.settle_reading(pairs, {"sd": {("settle", m): 1e6 for m in V.SETTLE_METRICS}}, 8)
+    assert r["capped"]["reading"] == "within noise" and any("at the 8 s cap" in x and "1 cand 25% vs base 0%" in x for x in w), w
+
+
+def test_the_order_check_is_described_as_a_tripwire():
+    doc = V.__doc__
+    assert "A TRIPWIRE, NOT A GUARANTEE" in doc and "THE SETTLE, VETO-ONLY" in doc and "THE TIMEOUTS" in doc
+    src = (RIG / "verdict.py").read_text(encoding="utf-8")
+    assert "date ORDER (a TRIPWIRE, not a guarantee" in src, "the table says so too"
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
