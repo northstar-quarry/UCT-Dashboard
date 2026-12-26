@@ -177,9 +177,13 @@ def items(answer: Any, source: str, outputs: Sequence[Mapping[str, Any]], run: A
             fewest = sum(1 for b in recent if back <= b < back + short)
             most = sum(1 for b in recent if back <= b < back + long_)
             exact = sum(1 for b in recent if back <= b < back + n)
+            # (2026-12-26, rig P6469p picture-P015) "inside" is what the check calls a difference, `read_gap` included:
+            # with the older rule alone the fit read the check's own count finding as "agrees here" and never ran
+            seen = sum(1 for b in recent if back <= b < back + dpf.read_stretch(n))
             out[("count", key)] = {"kind": "count", "key": key, "label": row.get("label") or key, "picture": shown,
                                    "build": exact, "miss": abs(exact - shown) / max(1, shown),
-                                   "inside": dpf.count_differs(shown, fewest, most) is None}
+                                   "inside": (dpf.count_differs(shown, fewest, most) is None
+                                              and dpf.read_gap(shown, fewest, seen, most) is None)}
     facts = dpf.facts_of(answer)
     drawn = record.get("drawings") if isinstance(record.get("drawings"), Mapping) else {}
     spots = drawn.get("placed") if isinstance(drawn.get("placed"), Mapping) else None

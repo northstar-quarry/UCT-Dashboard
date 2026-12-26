@@ -235,6 +235,12 @@ def read_gap(picture: int, fewest: int, seen: int, most: int) -> Optional[str]:
     return "fewer" if wide_gap(picture, fewest, most) == "fewer" else None
 
 
+def read_stretch(n: int) -> int:
+    """The bars ``seen`` is counted over for a read of ``n`` candles: the read less `READ_MARGIN` (rounded up), never
+    shorter than the quarter-shorter stretch. One authority: `differences` and `door_picture_fit.items` both read it."""
+    return max(int(n * (1 - pr.BARS_SLACK)), n - int(math.ceil(n * READ_MARGIN)))
+
+
 def count_differs(picture: int, fewest: int, most: int) -> Optional[str]:
     """`picture_reads.count_differs` (a rare draw), or a `wide_gap`."""
     return pr.count_differs(picture, fewest, most) or wide_gap(picture, fewest, most)
@@ -331,7 +337,7 @@ def differences(answer: Any, source: Any, outputs: Sequence[Mapping[str, Any]], 
         if reads and back is not None and reads.get("bars"):
             n = reads["bars"]
             short, long_ = int(n * (1 - pr.BARS_SLACK)), int(math.ceil(n * (1 + pr.BARS_SLACK)))
-            near = max(short, n - int(math.ceil(n * READ_MARGIN)))
+            near = read_stretch(n)
             for key, shown in reads["markers"].items():
                 row = (record.get("outputs") or {}).get(key) or {}
                 recent, fired = row.get("recent"), row.get("fired")

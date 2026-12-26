@@ -10,6 +10,7 @@ from __future__ import annotations
 import pytest
 
 from api.services import door_picture_facts as facts
+from api.services import door_picture_fit as fit
 from api.services import picture_reads as pr
 from tests.test_door_picture_facts import CHART, CLOSES, MARKS, answer, diffs, kinds, verdict
 
@@ -60,3 +61,25 @@ def test_CONTROL_a_count_that_is_near_fewer_or_of_another_chart():
     six = answer(markers={"spike": 6}, bars=155)            # six in the picture, three in the build: not a rare draw,
     assert pr.differences(six, MARKS, verdict(recent=[35, 96, 117]), CHART, CLOSES) == []       # so only the gap finds it
     assert [(d["way"], d["build"]) for d in diffs(six, verdict(recent=[35, 96, 117]))] == [("fewer", 3)]
+
+
+def _inside(ans, v):
+    return fit.items(ans, "indicator({})", MARKS, v, "AAPL", CLOSES)[("count", "spike")]["inside"]
+
+
+def test_THE_MIRROR_the_fit_reads_the_count_the_check_found():
+    """(2026-12-26, rig P6469p picture-P015) The check found the count and the fit, weighing it by the older rule alone,
+    called it "agrees here" and never ran: the turn spent a late model call on what a setting could fix."""
+    ans, v = answer(markers={"spike": 1}, bars=155), verdict(recent=FOUR)
+    assert kinds(diffs(ans, v)) == [("count", "spike")]
+    assert facts.count_differs(1, 2, 5) is None                         # the older rule alone: nothing
+    assert _inside(ans, v) is False
+
+
+@pytest.mark.parametrize("recent, bars, markers", [
+    ([117], 155, 1), ([117, 300, 420], 155, 1), ([35, 96, 117], 155, 1), ([35, 96, 148, 150, 152], 155, 1),
+    (FOUR, 155, 2), (FOUR, 160, 1), ([35, 96, 140, 142, 144], 155, 1), ([35, 96, 117], 155, 6), ([], 155, 1),
+])
+def test_CONTROL_the_fit_and_the_check_agree_on_every_count(recent, bars, markers):
+    ans, v = answer(markers={"spike": markers}, bars=bars), verdict(recent=recent)
+    assert _inside(ans, v) is (diffs(ans, v) == [])
