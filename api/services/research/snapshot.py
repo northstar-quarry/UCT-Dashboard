@@ -23,6 +23,7 @@ from api.services.bounded_refresh import BoundedRefresh
 from api.services.cache import cache
 from api.services.cache_policy import set_by_completeness
 from api.services import fundamentals_snapshot_store as snap_store
+from api.services import report_date
 from api.services.fundamentals import get_fundamentals
 from api.services.research.ratings import get_ratings
 
@@ -81,7 +82,7 @@ def get_snapshot(sym: str) -> dict:
 
     snap = snap_store.get(_SNAP_KIND, sym)
     if snap is not None:
-        payload, age, ttl = snap
+        payload, age, ttl = report_date.dated(sym, snap[0]), *snap[1:]
         # A snapshot cached BEFORE the FMP market-cap backfill existed can be
         # "complete" (name/composite/other metrics present) yet missing
         # market_cap, because yfinance omitted it (MU is the standing example).
@@ -116,7 +117,7 @@ def peek_snapshot(sym: str):
     snap = snap_store.get(_SNAP_KIND, sym)
     if snap is None:
         return None
-    payload, age, ttl = snap
+    payload, age, ttl = report_date.dated(sym, snap[0]), *snap[1:]
     if age > ttl or _stale_missing_mcap(payload):
         return None
     cache.set(ck, payload, max(60, int(ttl - age)))
@@ -134,7 +135,7 @@ def peek_stale_snapshot(sym: str):
     snap = snap_store.get(_SNAP_KIND, sym)
     if snap is None:
         return None
-    payload, age, _ttl = snap
+    payload, age = report_date.dated(sym, snap[0]), snap[1]
     if age > _STALE_SERVE_MAX:
         return None
     cache.set(f"research_snapshot::{sym}", payload, 60)

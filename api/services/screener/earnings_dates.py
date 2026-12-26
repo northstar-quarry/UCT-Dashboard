@@ -303,8 +303,12 @@ def run_pull(now: datetime.datetime | None = None) -> dict:
 
     as_of = today.isoformat()
     wrote = False
+    settled = {}
     if by_sym:
-        _atomic_write({"as_of": as_of, "rows": by_sym})
+        # One date for one report: where Yahoo dates it otherwise, the pick of `report_date` (the header reads this file too).
+        from api.services import report_date
+        settled = report_date.settle(by_sym, as_of)
+        _atomic_write({"as_of": as_of, "picked": True, "rows": by_sym})
         wrote = True
 
     receipt = {
@@ -315,12 +319,13 @@ def run_pull(now: datetime.datetime | None = None) -> dict:
         "rows_seen": rows_seen,
         "rows": by_sym,
         "sessions_resolved": sessions_resolved,
+        "settled": settled,
         "wrote": wrote,
     }
     log.info("[screener] earnings_dates pull: as_of=%s requests=%s chunks_failed=%s chunks_at_cap=%s "
-             "rows_seen=%s symbols=%s sessions_resolved=%s wrote=%s",
+             "rows_seen=%s symbols=%s sessions_resolved=%s settled=%s wrote=%s",
              as_of, requests_made, chunks_failed, chunks_at_cap, rows_seen, len(by_sym),
-             sessions_resolved, wrote)
+             sessions_resolved, settled, wrote)
     return receipt
 
 

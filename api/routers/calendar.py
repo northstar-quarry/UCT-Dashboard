@@ -26,6 +26,7 @@ from zoneinfo import ZoneInfo
 _ET = ZoneInfo("America/New_York")
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from api.services import calendar_date_agree as _dates
+from api.services import report_date as _report_day
 from api.services.cache import cache
 from api.services.cache_policy import set_by_completeness
 from api.services.serve_stale import (
@@ -1742,6 +1743,9 @@ def _build_range_week(monday: date) -> dict:
     fh_call_failed = raw is None
     fmp_rows, fmp_earnings_meta = _fmp_range_week(week_start, week_end)
     fh_rows = _dates.agree((raw or {}).get("earningsCalendar") or [], fmp_rows, today.isoformat())
+    # One date for one report, here and everywhere it is shown: a report picked for another day is on that day alone.
+    span = (week_start, week_end, today.isoformat())
+    fh_rows, fmp_rows = _report_day.place(fh_rows, *span), _report_day.place(fmp_rows, *span, add=True)
     if fh_rows:
         source = "range_finnhub"
         for row in fh_rows:
