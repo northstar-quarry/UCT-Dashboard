@@ -1208,7 +1208,7 @@ def sanitize_daily_bars(ticker: str, bars: list[dict], tf: str) -> list[dict]:
     # price the previous close) is no bar, as on TradingView (api/services/bars_fillers.py, the price-data unit's D4 test)
     try:
         from api.services import bars_fillers as _fill
-        served = _fill.drop(served, tf)
+        served = _fill.drop(served, tf, ticker)      # (the ticker: a mutual fund's days all look like fillers)
     except Exception as e:  # noqa: BLE001 - never blank a chart
         _log.warning("no-trade filler drop failed for %s: %s", ticker, e)
     return served
