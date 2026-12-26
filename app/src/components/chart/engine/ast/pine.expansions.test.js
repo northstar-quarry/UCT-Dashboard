@@ -244,7 +244,7 @@ describe('Pine names answered from vocabulary this table already holds', () => {
     expect(col[CLOSES2.length - 1]).toBeCloseTo(pearson(CLOSES2, wave), 9)
   })
 
-  // (engine 157: and `sign` over `max`, for a side that does not vary, where TradingView answers 0: `hist-check-680`)
+  // (engine 157: and `sign` over `highest` less `lowest`, for a side that does not vary, where TradingView answers 0: `hist-check-680`)
   it('⭐ it costs NO new vocabulary — the tree is `sma`, `stdev` and arithmetic', () => {
     const ast = treeOf(translatePine(src('plot(ta.correlation(close, open, 9))')))
     const called = new Set()
@@ -254,7 +254,7 @@ describe('Pine names answered from vocabulary this table already holds', () => {
       for (const a of n.args || []) walk(a)
     }
     walk(ast)
-    expect([...called].sort()).toEqual(['max', 'sign', 'sma', 'stdev'])
+    expect([...called].sort()).toEqual(['highest', 'lowest', 'sign', 'sma', 'stdev'])
   })
 
   it('⛔ a length under 2 has no stdev to divide by, and declines rather than dividing by zero', () => {
