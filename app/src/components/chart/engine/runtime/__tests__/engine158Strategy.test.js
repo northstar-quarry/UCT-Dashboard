@@ -67,3 +67,18 @@ describe('what stays unanswered, by name', () => {
     expect(() => run(d.source.text, bars)).toThrow(says)
   })
 })
+
+describe('a function may end in an order, which hands nothing back', () => {
+  const HEAD = '//@version=5\nstrategy("t")\nif bar_index % 5 == 0\n    strategy.entry("L", strategy.long)\n'
+  const bars = capture(691).bars.rows.slice(0, 40).map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v }))
+  const held = (src) => Array.from(run(`${src}plot(strategy.position_size)\n`, bars).outputs[0])
+  const plain = held(`${HEAD}if bar_index % 5 == 3\n    strategy.close("L")\n`)
+  it.each([
+    ['alone', 'leave() =>\n    strategy.close("L")\n', 'leave()'],
+    ['in both arms of an if', 'leave() =>\n    if close > open\n        strategy.close("L")\n    else\n        strategy.close("L")\n', 'leave()'],
+    ['in an arm of a switch', 'leave(d) =>\n    switch d\n        3 => strategy.close("L")\n        => strategy.cancel_all()\n', 'leave(bar_index % 5)'],
+  ])('%s', (_, fn, call) => {
+    expect(plain.filter((x) => x > 0).length).toBeGreaterThan(10)
+    expect(held(`${fn}${HEAD}if bar_index % 5 == 3\n    ${call}\n`)).toEqual(plain)
+  })
+})

@@ -121,7 +121,7 @@ describe('[B-QTY-COST] a percent size under both costs', () => {
   it('a short beside an open trade, a cash size, a limit entry, a second entry (engine 158); refused still under a per-order fee', () => {
     expect(tradesOf(decl(PCT, SLIP) + SHORT + 'if bar_index == 3\n    strategy.entry("M", strategy.short)\n' + SIZE, { bars: B() })).toEqual([[500, 99.9, null, 0], [500, 99.9, null, 0]])
     expect(tradesOf(decl('default_qty_type = strategy.cash, default_qty_value = 5000', BOTH) + LONG + SIZE, { bars: B() })).toEqual([[49, 100.1, null, 49.049]])
-    expect(tradesOf(decl(PCT, BOTH) + 'if bar_index == 1\n    strategy.entry("L", strategy.long, limit = 99.5)\n' + SIZE, { bars: B() })).toEqual([[497, 99.5, null, 494.515]])
+    expect(tradesOf(decl(PCT, BOTH) + 'if bar_index == 1\n    strategy.entry("L", strategy.long, limit = 99)\n' + SIZE, { bars: B([100, 100.5, 98.5, 99]) })).toEqual([[500, 99, null, 495]])
     stops(decl(PCT, 'commission_type = strategy.commission.cash_per_order, commission_value = 1, slippage = 10') + LONG + SIZE, { bars: B() }, 'W9-K3')
     expect(tradesOf(decl(PCT, BOTH) + LONG + 'if bar_index == 3\n    strategy.entry("M", strategy.long)\n' + SIZE, { bars: B() })).toEqual([[494, 100.1, null, 494.494], [491, 100.1, null, 491.491]])
   })

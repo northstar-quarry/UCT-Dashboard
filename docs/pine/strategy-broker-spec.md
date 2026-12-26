@@ -335,3 +335,67 @@ unchanged: they stay `null` / refused where R6 states no id. Carrying the witnes
 The Strategy Tester's money figures (`brokerReport.js`: net profit, gross profit, gross loss, net profit %, profit
 factor, commission paid) refuse by name (W9-S1) while an open trade has paid an entry fee: the script's
 `strategy.netprofit` takes the fee off at once, and whether the Tester's own figures do is not witnessed.
+
+## Engine 158 (2026-12-26): the shapes published strategies use
+
+Read off TradingView over 160 scripts of our own on NYSE:RDDT 1D from its listing (`hist-check-691` to `-851`, 694 bars
+each: size, average price, profit, equity, trade counts and the last trade, bar by bar, and TradingView's own trade
+report). Three ideas carry most of the rules below:
+
+- **An order is settled when it is called.** Its size, the pyramiding limit and the funds are asked at the call, at that
+  bar's close. A waiting stop or limit entry past any of them is never placed, and nothing asks again when it fills.
+- **The orders of one open have an order.** Buys (market and stop) fill first, then sells, then limits; the exits of a
+  trade opened on that tick follow, and margin calls and risk closes come last.
+- **An open is two ticks where the script runs again on its fills** (`calc_on_order_fills`): what an execution on the open
+  calls is sized and filled on the second one, and what it reads is of that price.
+
+The last number in each row names readings that show the rule; `brokerPins.json` has the full list.
+
+| rule | capture row | what is served | readings |
+|---|---|---|---|
+| B-LIMIT-TICKS | Q-S1c | backtest_fill_limits_assumption: a limit order waits until the price is that many ticks past it, then fills at its own level | 830 |
+| B-EXIT-PLACED | Q-S1d | one exit over several trades met at one level: the trades in order, one that lost units to a partial close since then last | 826 |
+| B-EXIT-OWN | Q-S1d | several exits, each of its own trade, past at one open or met at one level: the nearest level first, then the order of their trades | 549, 851 |
+| B-TRAIL-CHANGED | W9-X1 | a trailing stop called again with another distance or activation starts anew at that price | 846 |
+| B-CLOSE-ANY | Q-S1h | close_entries_rule = "ANY": a close or an exit closes the trades of its own entry, whatever older trades are open | 691, 837 |
+| B-RISK-DDOWN-HALT | W9-R1 | strategy.risk.max_drawdown reached: the net profit of CLOSED trades has fallen by the limit from its highest (a percent is of the initial capital plus that highest). Asked at each point of the bar after its fills; the position closes at that point, every waiting order is dropped and no order is taken again | 694, 704, 707, 708 |
+| B-RISK-DAY-LOSS | W9-R1i | strategy.risk.max_intraday_loss: the equity, open trades included, has fallen by the limit from what it was at the day's opening price before any fill (a percent is of that equity). Asked at each point of the bar after its fills; the position closes at that point, every waiting order is dropped, and orders are taken again on the next day's bar | 692, 701 |
+| B-RISK-LOSS-DAYS | W9-R1i | strategy.risk.max_cons_loss_days: that many days in a row closed with less equity than the day before (an equal one starts the count again). The market orders placed on the last day's close still fill at the next open, then the position held at that close is sold (or bought back) at its whole size, whatever those orders left of it, and no order is taken again | 699 |
+| B-RISK-MAX-SIZE | W9-R1 | strategy.risk.max_position_size: a strategy.entry is cut to what still fits under the limit, a reversal to the limit itself; one with no room left does not fill; strategy.order is not limited | 702 |
+| B-RISK-DAY-ORDERS | W9-R1i | strategy.risk.max_intraday_filled_orders reached: that many orders have filled on the day (a reversal is one). Asked at each point of the bar after its fills; the position closes at that point, every waiting order is dropped, and orders are taken again on the next day's bar | 695, 703 |
+| B-GAP-EXIT-ENTRY | Q-S1d | an opening tick past an exit's level and past a waiting entry the other way: the level nearest the open first, each with the size it was called with; entry first, a stop exit still fills as an order of its own and a limit exit goes with its trade | 716, 725, 726, 727, 728, 745 |
+| B-FUNDS-CALL | Q-S1i | a stop or a limit entry whose size at the close of the bar that calls it is past the equity (times the margin) is not placed; against an open position it stays and only closes that position | 741, 743, 744, 749, 754 |
+| B-MARGIN-CALL-CLOSE | Q-S1i | a margin call due at the close of a bar, and at no earlier point of its path, is made after the script has run on that bar | 732, 734, 736 |
+| B-EXIT-NA-CANCEL | Q-S1k | a `strategy.exit` called again with every level na cancels the orders it left waiting | 727, 733 |
+| B-STOP-TRAIL | W9-X1 | a `strategy.exit` with a stop-loss and a trailing stop places only the one the price meets first | 746 |
+| B-MARGIN-CALL-MANY | Q-S1i | a margin call on a position of several trades: the size of the manual over the whole position, taken from the oldest | 743, 744 |
+| B-QTY-FEE | W9-K1 | a percent-of-equity size leaves room for a fee per contract (added to the price) and per order (taken off the money); a cash size leaves room for none | 755, 756, 757, 759, 760, 762 |
+| B-COMM-ORDER-SHARE | W9-K3 | a per-order commission is one fee an order, shared by units among the trades it closes and opens | 754, 755 |
+| B-EXIT-REVERSAL | Q-S1f | a `strategy.exit` with no `from_entry` ends with the position it was called on: a reversal is not covered by it until it is called again | 753 |
+| B-PYR-CALL | Q-S1g | the pyramiding limit is asked of a stop or a limit entry when it is called, counting the market orders called before it, and not when it fills: orders called below the limit all fill, and a call at the limit places nothing and cancels the waiting order of that id | 748, 749, 754, 759, 760, 762 |
+| B-CARRIED | Q-S1a | a stop or limit entry carries the size it had when it was called: its own quantity plus the position then open against it, counting the market orders called before it. At its fill it closes the oldest trades with that size first and opens only what is left | 749, 754, 759, 760, 761, 762 |
+| B-GAP-AFTER-MARKET | Q-S1d | a waiting limit entry the open gaps through fills after the market orders and closes of that open, at the open | 719, 720, 721, 722, 744, 761 |
+| B-LEVEL-EXIT-ENTRY | Q-S1d | a stop entry or order and the stop-losses of every trade it turns against, all on one level: all fill, the entry first with the size it was called with, then each exit, which opens a trade of its own name | 781 |
+| B-GAP-EXIT-TURN | Q-S1d | a market entry the other way at an open that is also past an exit's level of the trade it closes: the entry fills, the exit goes with that trade | 782, 798 |
+| B-CLOSE-GAP-EXIT | Q-S1d | a strategy.close_all at an open that is also past an exit's level: the close fills, the exit goes with the position | 777, 786, 812, 825, 826 |
+| B-EXIT-SAME-ID | Q-S1k | one strategy.exit id called for two entries is two exits, each with its own levels | 782, 783 |
+| B-EXIT-PART-TICKS | Q-S1k | a profit or loss that is not a whole number of ticks is kept as it is; the price it gives goes to the tick as any level between two does | 776 |
+| B-TRAIL-PART-TICKS | W9-X1 | a trail_offset that is not a whole number of ticks loses the part | 777 |
+| B-TRAIL-HALF | W9-X1 | a trailing stop with an activation and no offset (or one of 0) leaves at the activation price itself; an offset with no activation places nothing | 786, 787 |
+| B-FILLS-SIZE | W9-P2 | a market entry an extra execution calls is sized at the path's next point, where it fills: the equity and the price are both of that point | 784, 805 |
+| B-FILLS-REENTER | W9-P2 | a position closed at the open and a market entry the script calls on that fill: the entry fills at that same open | 784, 785, 806, 829 |
+| B-QTY-NONE | Q-S1a | a size of 0, or of less than one whole unit, opens nothing: called flat no order is placed, called against a position it only closes it | 790, 791, 813 |
+| B-FEE-ANY-ORDER | W9-K1 | a percent commission is charged on every order alike: strategy.order, a trailing stop, a fill inside the bar under calc_on_order_fills | 793, 795, 825 |
+| B-PART-EACH | W9-X2 | a strategy.exit percent over several trades is a percent of each trade by itself; the parts fill by the nearest level first | 800, 824 |
+| B-TRAIL-AT-ENTRY | W9-X1 | a trailing stop whose activation the entry is already at or past follows the price from the entry on | 807 |
+| B-GAP-AGAIN | Q-S1d | an entry called again on the side already held, at an open past the exits of what is held: the entry first (dropped at the pyramiding limit), then the exits; a short past its stop is bought back first, that stop is used up, and the entry then sells | 816, 817, 818, 823, 824, 826 |
+| B-REVERSE-DROPS-EXITS | Q-S1i | a market reversal the funds refuse puts the exits of the held trade to sleep until the script calls them again or a margin call wakes them, and cancels a strategy.close called after it | 798, 799, 805 |
+| B-FILLS-CALL | W9-P2 | under calc_on_order_fills a margin call is a fill: the script runs again on it | 805 |
+| B-FILLS-LAST | W9-P2 | under calc_on_order_fills an order called at the bar's last extreme fills at the next open, never at the close | 805, 806, 829 |
+| B-MARGIN-CALL-PARTS | Q-S1i | a margin call takes its units out of the share of the exit called last | 799 |
+| B-ENTRIES-EXITS | Q-S1d | two market entries of opposite sides on one open, with exits: each has the size of its call, the buy fills before the sell, then their exits whose level the open is past, stops before limits; a stop sells the whole size its trade opened with and opens a trade of its own name with the rest | 811, 821, 822 |
+
+Still refused by name: exits of trades of different sizes that meet an entry on one level (`hist-check-780`), a margin call
+due on the same tick as another order's fill (`hist-check-804`), the bar magnifier (`hist-check-552`), a strategy currency
+other than the symbol's, a per-order fee on a partial exit, and a cash or percent size on a symbol that trades in parts of a
+unit.

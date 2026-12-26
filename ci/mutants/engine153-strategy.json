@@ -142,7 +142,7 @@
    "mutant": "an entry whose own exit sold its size takes another exit",
    "file": "app/src/components/chart/engine/runtime/broker.js",
    "from": "claims.set(lo.t, exits.some((y) => y !== lo.x && y.res.has(lo.t) && y.res.get(lo.t) > 0) ? Math.max(0, claims.get(lo.t) - units) : 0)",
-   "to": "claims.set(lo.t, Math.max(0, claims.get(lo.t) - units))",
+   "to": "claims.set(lo.t, claims.get(lo.t))",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Strategy.test.js",
    "expectRed": "a further exit on an entry"
   },

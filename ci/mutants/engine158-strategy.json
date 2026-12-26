@@ -57,11 +57,11 @@
   },
   {
    "id": "SO-7",
-   "mutant": "a forbidden waiting entry called flat is placed",
+   "mutant": "a waiting entry of the forbidden side keeps the size it was called with",
    "file": "app/src/components/chart/engine/runtime/broker.js",
-   "from": "      if (!(ahead && ahead.units * dir < 0)) {\n        const waits = entries.find((e) => e.id === id && e.kind === kind)\n        if (waits) dropEntry(waits, 'risk')",
-   "to": "      if (!ahead) {\n        const waits = entries.find((e) => e.id === id && e.kind === kind)\n        if (waits) dropEntry(waits, 'risk')",
-   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine158Strategy.test.js -t \"hist-check-796,\"",
+   "from": "if (kind === 'entry' && type !== 'market' && allow !== null && allow !== 'all'",
+   "to": "if (false && kind === 'entry' && type !== 'market' && allow !== null && allow !== 'all'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine158Strategy.test.js",
    "expectRed": "hist-check-796, every plot on every bar"
   },
   {
@@ -70,8 +70,8 @@
    "file": "app/src/components/chart/engine/runtime/broker.js",
    "from": "          o.qty = carried - facing\n",
    "to": "          o.qty = carried\n",
-   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine158Strategy.test.js -t \"hist-check-712,\"",
-   "expectRed": "hist-check-712, every plot on every bar"
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine158Strategy.test.js",
+   "expectRed": "hist-check-709, every plot on every bar"
   },
   {
    "id": "SR-1",
@@ -111,11 +111,11 @@
   },
   {
    "id": "SR-5",
-   "mutant": "a trail already past its activation starts at the activation price",
+   "mutant": "a trail already past its activation waits for the price to reach it again",
    "file": "app/src/components/chart/engine/runtime/broker.js",
-   "from": "x.trailState.set(t, { best: t.price })",
-   "to": "x.trailState.set(t, { best: act })",
-   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine158Strategy.test.js -t \"hist-check-807,\"",
+   "from": "if (!x.trailState.has(t)) x.trailState.set(t, { best: t.price })",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine158Strategy.test.js",
    "expectRed": "hist-check-807, every plot on every bar"
   },
   {
@@ -149,8 +149,8 @@
    "id": "SR-9",
    "mutant": "a position closed at the open is entered again only later in the bar",
    "file": "app/src/components/chart/engine/runtime/broker.js",
-   "from": "closesNowWait(); if (!opened.filled || waiting()) afterExtra(o) }",
-   "to": "closesNowWait(); if (!opened.filled) afterExtra(o) }",
+   "from": "const again = tickFill(o, bar, 'vertex')",
+   "to": "const again = { filled: false, fresh: null }",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine158Strategy.test.js -t \"hist-check-785,\"",
    "expectRed": "hist-check-785, every plot on every bar"
   },
@@ -171,6 +171,69 @@
    "to": "rule('B-QTY-NONE'); qty = Math.ceil(qty) }",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine158Strategy.test.js -t \"hist-check-813,\"",
    "expectRed": "hist-check-813, every plot on every bar"
+  },
+  {
+   "id": "SX-1",
+   "mutant": "a trailing stop called again with another distance keeps the best price so far",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "rule('B-TRAIL-CHANGED'); x.trailState.clear() }",
+   "to": "rule('B-TRAIL-CHANGED') }",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine158Strategy.test.js -t \"hist-check-846,\"",
+   "expectRed": "hist-check-846, every plot on every bar"
+  },
+  {
+   "id": "SX-2",
+   "mutant": "a stop already past when it is called is sized from its own level",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "(dir > 0 ? level < cl : level > cl) ? 'market' : type, id",
+   "to": "false ? 'market' : type, id",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine158Strategy.test.js -t \"hist-check-840,\"",
+   "expectRed": "hist-check-840, every plot on every bar"
+  },
+  {
+   "id": "SX-3",
+   "mutant": "a stop entry of no size is not placed against an open trade",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "(type === 'market' || type === 'stop' || type === 'limit'))) {",
+   "to": "type === 'market')) {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine158Strategy.test.js -t \"hist-check-844,\"",
+   "expectRed": "hist-check-844, every plot on every bar"
+  },
+  {
+   "id": "SX-4",
+   "mutant": "what a fill of the bar can carry is asked of the bar's close",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "* cl * ratio * pointvalue > equityAt(bar, fn, tickPx) + 1e-6) {",
+   "to": "* cl * ratio * pointvalue > equityAt(bar, fn) + 1e-6) {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine158Strategy.test.js -t \"hist-check-847,\"",
+   "expectRed": "hist-check-847, every plot on every bar"
+  },
+  {
+   "id": "SX-5",
+   "mutant": "exits each of its own trade fill the farthest first",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "rule('B-EXIT-OWN')\n    return list.slice().sort((a, b) => Math.abs(px - a.level) - Math.abs(px - b.level)",
+   "to": "rule('B-EXIT-OWN')\n    return list.slice().sort((a, b) => Math.abs(px - b.level) - Math.abs(px - a.level)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine158Strategy.test.js -t \"hist-check-851,\"",
+   "expectRed": "hist-check-851, every plot on every bar"
+  },
+  {
+   "id": "SX-6",
+   "mutant": "an exit called on a fill, already past there, waits for the path",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "const pastNow = coof && opened.filled && !waiting() ?",
+   "to": "const pastNow = coof && opened.filled && poc && !waiting() ?",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine158Strategy.test.js -t \"hist-check-850,\"",
+   "expectRed": "hist-check-850, every plot on every bar"
+  },
+  {
+   "id": "SX-7",
+   "mutant": "a function that ends in an order is read as one with a value",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    || (brokerMode && !atObjectDoor && STRATEGY_ORDER_CALLS.has(name))\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine158Strategy.test.js -t \"a function may end\"",
+   "expectRed": "a function may end in an order"
   }
  ]
 }
