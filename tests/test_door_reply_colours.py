@@ -55,15 +55,14 @@ def _on(monkeypatch):
 # ── 1 and 2: the colour words ──────────────────────────────────────────────────────────────────────────────────────
 def test_a_word_no_colour_of_the_program_is_becomes_the_one_family_it_draws():
     t = {}
-    out = drc.mended("Each finished base gets three blue boxes over the candles.", BOXES, t)
-    assert out == "Each finished base gets three yellow boxes over the candles."
+    out = drc.mended("The tool outlines each base in blue boxes.", BOXES, t)
+    assert out == "The tool outlines each base in yellow boxes."
     assert t == {drc.WORDS_KEY: 1}
 
 
 def test_the_one_marker_is_read_for_its_own_colour_even_when_the_word_is_drawn_elsewhere():
-    out = drc.mended("The step line is the level, and a yellow triangle under a bar marks the first close above it.",
-                     ONE_MARK)
-    assert out == "The step line is the level, and a teal triangle under a bar marks the first close above it."
+    out = drc.mended("A yellow triangle sits under each breakout bar, above the step line.", ONE_MARK)
+    assert out == "A teal triangle sits under each breakout bar, above the step line."
 
 
 def test_lime_for_a_teal_is_no_fair_word_and_two_families_drop_the_word_with_its_article():
@@ -103,14 +102,14 @@ def test_fair_is_generous_at_family_borders_and_strict_across_them():
 # ── 3: "cannot be changed" ─────────────────────────────────────────────────────────────────────────────────────────
 def test_a_drawn_outputs_colour_said_to_be_fixed_goes():
     t = {}
-    reply = "The multiple and the average can be changed in the settings. The triangle colour cannot. Want an alert?"
-    assert drc.mended(reply, BLUE_MARK, t) == "The multiple and the average can be changed in the settings. Want an alert?"
+    reply = "Both numbers are settings. The marker colour cannot be changed. Want an alert?"
+    assert drc.mended(reply, BLUE_MARK, t) == "Both numbers are settings. Want an alert?"
     assert t == {drc.FIXED_KEY: 1}
 
 
 def test_an_exception_for_a_drawn_line_goes_and_the_rest_of_the_sentence_stays():
-    reply = "The lengths and every colour except the orange signal line can be changed in the settings."
-    assert drc.mended(reply, OSC) == "The lengths and every colour can be changed in the settings."
+    reply = "You can tune both lengths, and every colour except the signal line can be changed too."
+    assert drc.mended(reply, OSC) == "You can tune both lengths, and every colour can be changed too."
 
 
 def test_a_fixed_clause_goes_and_its_sentence_keeps_the_rest():
@@ -132,7 +131,7 @@ def test_CONTROL_what_names_no_drawn_output_or_is_true_is_left_as_written(reply)
 # ── the switch, the inputs, the turn ───────────────────────────────────────────────────────────────────────────────
 def test_the_kill_switch(monkeypatch):
     monkeypatch.setenv(drc.ENV, "off")
-    reply = "Each finished base gets three blue boxes over the candles."
+    reply = "The tool outlines each base in blue boxes."
     assert drc.mended(reply, BOXES) == reply
 
 
@@ -150,15 +149,15 @@ def test_the_tags_are_route_names():
 def test_THE_TURN_the_shipped_reply_says_the_colour_drawn_and_the_offer_stays_last(model, monkeypatch):  # noqa: F811
     from api.services import script_js_conversation as sjs
     monkeypatch.setenv("DOOR_REPLY_CHECK", "off")
-    offer = "Want an alert on the first close above the level?"
+    offer = "Want an alert on each breakout bar?"
     model["answers"] += [{"disposition": "script", "name": "Marks", "source": ONE_MARK,
-                          "reply": f"The step line is the level, and a yellow triangle marks the first close above it. "
-                                   f"The triangle colour cannot be changed. {offer}"}]
+                          "reply": f"A yellow triangle sits under each breakout bar, above the step line. "
+                                   f"The marker colour cannot be changed. {offer}"}]
     trace = {}
     out = sjs.js_turn("Mark the first close above the 20-bar high", user_id="u1", chart={"sym": "AAPL", "tf": "D"},
                       cap_usd=3.0, calls=[], revision=0, contract_id="uct.authoring.patch/1", trace=trace)
     assert out["ok"] and out["script"]["source"] == ONE_MARK
-    assert "a teal triangle marks" in out["reply"] and "yellow triangle" not in out["reply"]
+    assert "A teal triangle sits" in out["reply"] and "yellow triangle" not in out["reply"]
     assert "cannot be changed" not in out["reply"] and out["reply"].endswith(offer)
     assert trace["js"][drc.WORDS_KEY] == 1 and trace["js"][drc.FIXED_KEY] == 1
     assert "js:reply_colour_words" in dconv.routes_of(trace)
@@ -169,8 +168,8 @@ def test_THE_TURN_CONTROL_switched_off_the_reply_ships_as_written(model, monkeyp
     monkeypatch.setenv("DOOR_REPLY_CHECK", "off")
     monkeypatch.setenv(drc.ENV, "off")
     model["answers"] += [{"disposition": "script", "name": "Marks", "source": ONE_MARK,
-                          "reply": "The step line is the level, and a yellow triangle marks the first close above it."}]
+                          "reply": "A yellow triangle sits under each breakout bar, above the step line."}]
     trace = {}
     out = sjs.js_turn("Mark the first close above the 20-bar high", user_id="u1", chart={"sym": "AAPL", "tf": "D"},
                       cap_usd=3.0, calls=[], revision=0, contract_id="uct.authoring.patch/1", trace=trace)
-    assert "a yellow triangle marks" in out["reply"] and drc.WORDS_KEY not in trace["js"]
+    assert "A yellow triangle sits" in out["reply"] and drc.WORDS_KEY not in trace["js"]

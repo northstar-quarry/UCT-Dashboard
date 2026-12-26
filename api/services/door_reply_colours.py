@@ -2,15 +2,14 @@
 
 `reply_claims.corrected` reads colour words only against a program that names its colours in words: it stops at the
 first hex. Every JavaScript build writes hex, so its reply's colour words were never read. Two wrong facts reached
-members that way: a colour word no colour of the program is ("three blue boxes" over boxes drawn only in amber; "a
-lime triangle" over a teal one), and a clause saying an output's colour "cannot" be changed (picture-P015: "The
-triangle colour cannot."; capability-N028: "every colour except the orange signal line can be changed") when the
-indicator's settings list a colour swatch for every colour a member script's plot is drawn in
-(`ChartSettingsIndicators.drawnEntriesOf`, `drawnColours.coloursOfPlot`).
+members that way (rig replay, picture-P015, capability-N028): a colour word no colour of the program is (blue for
+boxes drawn only in amber; lime for a teal marker), and a clause saying an output's colour cannot be changed, or
+"every colour but X" can be, when the indicator's settings list a colour swatch for every colour a member script's
+plot is drawn in (`ChartSettingsIndicators.drawnEntriesOf`, `drawnColours.coloursOfPlot`).
 
 What this does, with no model call, after the writer's reply is checked and before the door's own lines:
 
-  1. A colour word said as an adjective of something drawn ("a lime triangle", "blue boxes") that is FAIR for no colour
+  1. A colour word said as an adjective of something drawn ("a lime marker", "blue boxes") that is FAIR for no colour
      the program writes is replaced by the family of the colour it draws (`chart_key.family`) when that is one family,
      else the word goes and the sentence stays ("a triangle"). FAIR is generous at family borders, as a member names a
      colour on a chart: a word is fair for a colour when it is one of the words `chart_key.FAIR_WORDS` allows for the
@@ -19,7 +18,7 @@ What this does, with no model call, after the writer's reply is checked and befo
      (``rgb()``, a hex put together from parts) is not read at all.
   2. The same for the one marker output a program draws: a colour word of a triangle, arrow or marker the program
      draws in exactly one marker output, in colours read for certain, is that marker's colour.
-  3. A sentence or clause saying a drawn output's colour cannot be changed goes ("The triangle colour cannot."), and
+  3. A sentence or clause saying a drawn output's colour cannot be changed goes ("the marker's colour is fixed"), and
      "every colour except the X can be changed" loses its "except the X".
 
 Never touched: a question (an offer), a colour inside quotes or in capitals (a label's own text), a colour word that
