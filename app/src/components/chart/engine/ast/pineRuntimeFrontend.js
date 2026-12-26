@@ -115,7 +115,7 @@ import { withoutUnread } from './pineUnread.js'
 import { withoutUnseenChanges } from './pineUnseenChange.js'
 import { separateCallPaths, MAX_CALL_PATHS } from '../runtime/callPaths.js'
 import { compileTimeFormat, timeFormatWhy, DEFAULT_TIME_FORMAT } from '../runtime/dateText.js'
-import { canonicalZone, dateStringMs, INSTANT_FIELDS, constantZoneOffsetMin, PICKED_TFS, PERIODS_BACK } from '../runtime/clockFns.js'
+import { canonicalZone, dateStringMs, INSTANT_FIELDS, constantZoneOffsetMin, PICKED_TFS, PERIODS_BACK, longSpanOf, periodCodeOf } from '../runtime/clockFns.js'
 import { ARRAY_FNS, producesArray, producesMap, isVoid, argKind, DOOR_GATED_ARRAY, CALL_SITE_RUNS, ALERT_EMIT } from '../runtime/collections.js'
 import { MAP_TYPE_SEP, MAP_ANSWER_READ } from '../runtime/maps.js'
 import { COLLECTION_RESULT } from '../runtime/collectionResults.js'
@@ -14000,7 +14000,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     : n.type === 'name' || (n.type === 'call' && !/^input\b/.test(String(n.name))) || Object.keys(n).some((k) => k !== 'tok' && movesInClock(n[k])))
   const clockOfTheRun = (node, scope) => {
     if (atObjectDoor || inRequestValue || pineVersion === null) return false
-    if (sessionClockPlanOf(node, scope) || sessionBackOf(node, scope) || barsBackPlanOf(node, scope) || tfBarsBackPlanOf(node, scope)) return true
+    if (sessionClockPlanOf(node, scope) || sessionBackOf(node, scope) || barsBackPlanOf(node, scope) || tfBarsBackPlanOf(node, scope) || countedPeriodOf(node, scope) !== null) return true
     if (!isRuntimeClockCall(node)) return false
     // (a date written out is one number, the same on every bar)
     if (node.name === 'timestamp' && !(node.args || []).some((a) => movesInClock(a && a.value !== undefined ? a.value : a))) return false
@@ -14037,8 +14037,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const own = tf.type === 'name' && OWN_TF_NAMES.has(tf.name) && !legacyPeriodUndeclared(tf.name, pineVersion)
       && scope.lookup(tf.name) === null && !env.has(tf.name)
     const c = own ? { ownTf: tf.name } : constantArgOf(tf, scope)
-    const minutes = typeof c.ownTf === 'string' || c.text === '' ? 0 : typeof c.text === 'string' ? minutesOfTf(c.text) : null
+    // ⭐⭐ ENGINE 157 — a week and longer too (`longSpanOf`), and a timeframe that is itself a text of the run: a record's field, a name an `if`
+    // wrote, a parameter this call hands one that changes (`hist-check-685` p5 to p15). A parameter its call fixes stays fixed.
+    const handedText = (n) => n.type === 'name' && frameSeries !== null && frameSeries.has(scope.lookup(n.name)) && untypedOrText(n, scope)
+    const tfText = !own && typeof c.text !== 'string' && (handedText(tf) || (typeof c.frameName !== 'string' && isTextHere(tf, scope))) ? tf : null
+    const minutes = tfText ? -1 : typeof c.ownTf === 'string' || c.text === '' ? 0
+      : typeof c.text === 'string' ? minutesOfTf(c.text) ?? longSpanOf(periodCodeOf(c.text)) : null
     if (minutes === null) return null
+    const long = tfText !== null || minutes > 1440
+    if (long && /[WM]$/.test(String(lanePeriod))) return null // (a week's or a month's own bar: not read)
     const named = zn === undefined || isExchangeZoneNode(zn, scope) ? null : constantArgOf(zn, scope).text
     // ⭐ ENGINE 149 — and a zone the script holds in a record's field or takes as a parameter (`time(tf, this.sess, this.tz)`): a
     // text, read where the call runs (`text.js` `zone/of`)
@@ -14054,13 +14061,20 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     let written = zn
     for (let k = 0; k < 32 && written && written.type === 'name' && env.get(written.name) && env.get(written.name).kind === 'expr'; k += 1) written = env.get(written.name).node
     const chosen = named === null && !!written && (written.type === 'ternary' || written.type === 'call')
-    if (typeof text === 'string' && !heldZone && !(canonical.startsWith('iana:') && constantZoneOffsetMin(canonical.slice(5)) === null)) {
+    if (typeof text === 'string' && !long && !heldZone && !(canonical.startsWith('iana:') && constantZoneOffsetMin(canonical.slice(5)) === null)) {
       if (!chosen) return null
       const zone = { name: null, value: { type: 'name', name: 'syminfo.timezone', tok: node.tok } }
       return { asColumns: { ...node, args: [tf, session].map((value) => ({ name: null, value })).concat(zone) } }
     }
-    if (typeof text !== 'string' && !isTextHere(session, scope)) return null
-    return { minutes, zn, session, text, heldZone }
+    // ⭐⭐ ENGINE 157 — and a session a function takes by a parameter with no type, where this call hands it a text that changes (`frameSeries`):
+    // the text it holds on that bar
+    if (typeof text !== 'string' && !handedText(session) && !isTextHere(session, scope)) {
+      // (the timeframe is this call's own and changes: the session's parameter is asked of the call in its turn, `simpleSpecialisation`)
+      const waits = tfText === null ? null : constantArgOf(session, scope).frameName
+      if (typeof waits === 'string') throw frameBoundRefusal(waits, locate(node.tok), `is the session \`${node.name}\` reads the clock on`)
+      return null
+    }
+    return { minutes, zn, session, text, heldZone, tfText, long }
   }
   /** ⭐⭐ ENGINE 149 — `time(timeframe.period, n)` AND `time_close(…, n)`, `n` THE BARS BACK: a number standing second, or named
    *  `bars_back`, settled before bar 0. `hist-check-264` (1D, 15 minutes, 60 minutes extended; 3,953 bars): n bars back is the
@@ -14140,16 +14154,48 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const at = locate(node.tok)
     const past = (e) => (back === 0 ? e : { type: 'offset', arg: e, n: back, tok: node.tok })
     if (plan.asColumns) return column(columnOf(past(plan.asColumns), at))
-    const { minutes, zn, session, text, heldZone } = plan
+    const { minutes, zn, session, text, heldZone, tfText, long } = plan
+    if (long) requireNewYorkExchange(at, node.name)
     const zone = heldZone ? textCall('zone/of', [lowerExpr(zn, scope), num(bindConsts['syminfo.timezone'] === 'America/New_York' ? 1 : 0)]) : str(clockZoneOf(zn, scope, at, node.name))
     return textCall('time/session', [
       back === 0 ? lowerExpr({ type: 'name', name: 'time', tok: node.tok }, scope) : column(columnOf(past({ type: 'name', name: 'time', tok: node.tok }), at)),
       column(columnOf({ type: 'call', name: 'timeframe.in_seconds', args: [], tok: node.tok }, at)),
-      num(minutes),
+      tfText ? textCall('timeframe/session', [lowerExpr(tfText, scope), str(node.name)]) : num(minutes),
       // (the day the bar is in: a chart that does not serve `time("D")` withholds this column by name, and the run with it)
-      minutes === 0 ? num(0) : column(columnOf(past({ type: 'call', name: 'time', args: [{ name: null, value: { type: 'string', value: 'D', tok: node.tok } }], tok: node.tok }), at)),
+      minutes === 0 || minutes > 1440 ? num(0) : column(columnOf(past({ type: 'call', name: 'time', args: [{ name: null, value: { type: 'string', value: 'D', tok: node.tok } }], tok: node.tok }), at)),
       typeof text === 'string' ? str(text) : lowerExpr(session, scope), zone,
       num(node.name === 'time_close' ? 1 : 0), num(pineVersion < 5 ? 1 : 0)])
+  }
+  /** ⭐⭐ ENGINE 157 — `time("5M")`, `time_close("6D")` AND `timeframe.change("4W")`: any number of days, weeks or months a column does not hold, on a daily
+   *  chart, counted on the exchange's calendar (`clockFns.js::periodInstantFrom`; `hist-check-686`, eighteen of them on 694 days). → the code, or null. */
+  const countedPeriods = new WeakMap()
+  const countsPeriods = () => !atObjectDoor && !inRequestValue && pineVersion !== null && /^1?D$/.test(String(lanePeriod))
+  const countedPeriodOf = (node, scope) => {
+    if (!node || node.type !== 'call' || !['time', 'time_close', 'timeframe.change'].includes(node.name) || (node.args || []).length !== 1) return null
+    if (!countsPeriods()) return null
+    const a = node.args[0]
+    if (a && a.name && a.name !== 'timeframe') return null
+    const { text } = constantArgOf(a && a.value !== undefined ? a.value : a, scope)
+    const code = typeof text === 'string' ? periodCodeOf(text) : null
+    if (code === null) return null
+    if (!countedPeriods.has(node)) {
+      let held = true
+      try { columnOf({ type: 'call', name: node.name, args: [{ name: null, value: { type: 'string', value: text, tok: node.tok } }], tok: node.tok }, locate(node.tok)) } catch { held = false }
+      if (owner !== null) return held ? null : code
+      countedPeriods.set(node, held)
+    }
+    return countedPeriods.get(node) ? null : code
+  }
+  const runCountedPeriod = (node, scope) => {
+    const code = countedPeriodOf(node, scope)
+    if (code === null) return null
+    const tok = node.tok
+    requireNewYorkExchange(locate(tok), node.name)
+    if (node.name === 'timeframe.change') {
+      const opened = { type: 'call', name: 'time', args: [{ name: null, value: { type: 'string', value: code, tok } }], tok }
+      return lowerExpr({ type: 'binary', op: '!=', left: opened, right: { type: 'offset', arg: opened, n: 1, tok }, tok }, scope)
+    }
+    return textCall('time/periods', [lowerExpr({ type: 'name', name: 'time', tok }, scope), str(code), num(0), num(node.name === 'time_close' ? 1 : 0)])
   }
   /** ⭐⭐ ENGINE 139 — `time(tf)`, `time_close(tf)`, `timeframe.change(tf)` WHERE `tf` IS A TEXT ONLY KNOWN WHILE THE SCRIPT RUNS (a function's
    *  parameter, a `switch` over a setting): `clockFns.js::PICKED_TFS`. → the argument, or null. */
@@ -14211,6 +14257,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (back < 0) throw no('a number of days is counted from this bar or one before it, not from the next')
     return textCall('time/sessions', [from, opened(back + 1), num(-tfBack), num(closing ? 1 : 0)])
   }
+  /** (engine 157) When this bar and the one before opened, for `time/picked` to count periods from; -1 where `countedPeriodOf` counts none. */
+  const openedTwice = (node, scope) => {
+    try {
+      if (!countsPeriods()) throw new RuntimeRefusal('runtime:unsupported', 'not a daily chart', locate(node.tok))
+      requireNewYorkExchange(locate(node.tok), node.name)
+    } catch { return [num(-1), num(-1)] }
+    const opened = { type: 'name', name: 'time', tok: node.tok }
+    return [lowerExpr(opened, scope), node.name === 'timeframe.change' ? lowerExpr({ type: 'offset', arg: opened, n: 1, tok: node.tok }, scope) : num(-1)]
+  }
   const runPickedTf = (node, scope) => {
     const arg = pickedTfOf(node, scope)
     if (arg === null) return null
@@ -14232,7 +14287,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       && (!holdsText(arg, scope) || chosenTexts.has(scope.lookup(arg.name)))
     const isChange = node.name === 'timeframe.change'
     const code = untyped || isChange || constantArgOf(arg, scope).frameName === undefined ? textCall('timeframe/chosen', [lowerExpr(arg, scope), str(node.quiet || node.forChange ? 'timeframe.change' : node.name)]) : lowerExpr(arg, scope)
-    const answer = textCall('time/picked', [code, str(node.quiet ? '' : node.name), str(Object.keys(missing).length ? JSON.stringify(missing) : ''), ...values])
+    const answer = textCall('time/picked', [code, str(node.quiet ? '' : node.name), str(Object.keys(missing).length ? JSON.stringify(missing) : ''), ...openedTwice(node, scope), ...values])
     // ⭐⭐ ENGINE 148 — A TIMEFRAME THAT ITSELF CHANGES FROM BAR TO BAR (`hist-check-300` a5, 693 bars): on the bar the text turns, this bar's
     // opening time on the new timeframe is asked against the bar before's on the old one. (A function's parameter keeps the answer it had.)
     if (!isChange || owner !== null || inPasses() || !stmtHoistSink || (arg.type === 'name' && lookupReadable(arg.name, scope) === null)) return answer
@@ -14253,7 +14308,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const args = node.args || []
     const back = runBarsBack(node, scope)
     if (back) return back
-    const session = runSessionBack(node, scope) || runSessionClock(node, scope)
+    const session = runSessionBack(node, scope) || runSessionClock(node, scope) || runCountedPeriod(node, scope)
     if (session) return session
     const counted = runBarsBackClock(node, scope)
     if (counted) return counted

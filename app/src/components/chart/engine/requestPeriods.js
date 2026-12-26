@@ -56,14 +56,15 @@ export function longPeriodBucket(iso, code) {
   if (code === '12M') return year
   if (code === '6M') return `${year}-H${Math.floor(month / 6) + 1}`
   if (code === '3M') return `${year}-Q${Math.floor(month / 3) + 1}`
-  if (code === '2M') return `${year}-T${Math.floor(month / 2) + 1}`
-  if (code === '2W' || code === '3W') {
+  // ⭐⭐ ENGINE 157 — any number of months, weeks or sessions (`hist-check-686`, RDDT 1D: 4M to 11M, 4W, 5W, 6D, 7D and 20D, and 13M, which is a year)
+  if (/M$/.test(code)) return `${year}-${code}${Math.floor(month / Number(code.slice(0, -1)))}`
+  if (/W$/.test(code)) {
     const day = Date.parse(`${iso}T00:00:00Z`)
     const monday = new Date(day - ((new Date(day).getUTCDay() + 6) % 7) * DAY)
     const y = monday.getUTCFullYear()
     const jan1 = new Date(Date.UTC(y, 0, 1))
     const first = Date.UTC(y, 0, 1) + ((8 - jan1.getUTCDay()) % 7) * DAY
-    return `${y}-F${Math.floor((monday.getTime() - first) / (Number(code[0]) * 7 * DAY))}`
+    return `${y}-F${Math.floor((monday.getTime() - first) / (Number(code.slice(0, -1)) * 7 * DAY))}`
   }
   return `${year}-${code}${Math.floor(sessionsBefore(iso) / Number(code.slice(0, -1)))}`
 }

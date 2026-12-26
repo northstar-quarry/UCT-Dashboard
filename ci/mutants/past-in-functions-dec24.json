@@ -78,8 +78,8 @@
       "id": "PF-9",
       "mutant": "a session clock some bars back is not read",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "    const session = runSessionBack(node, scope) || runSessionClock(node, scope)\n",
-      "to": "    const session = runSessionClock(node, scope)\n",
+      "from": "    const session = runSessionBack(node, scope) || runSessionClock(node, scope) || runCountedPeriod(node, scope)\n",
+      "to": "    const session = runSessionClock(node, scope) || runCountedPeriod(node, scope)\n",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/pastInFunctions.test.js",
       "expectRed": "hist-check-586"
     },

@@ -1024,7 +1024,10 @@
  *  past, so it counted the bars where TradingView adds 1 to yesterday's close, on every day and with no word (`hist-check-682`, `-683`; from version 5,
  *  `pineShadows.js`). Several of them in one script also took seconds to build.
  *  ⚰️ A SCRIPT WITH NO VERSION LINE IS VERSION 1 (`hist-check-684`): `time("D")` was seconds, a thousandth of the number, a pivot was drawn before the
- *  bars that confirm it, and `valuewhen` was refused by argument order. */
+ *  bars that confirm it, and `valuewhen` was refused by argument order.
+ *  ⭐⭐ `time` AND `time_close` OF A WEEK OR LONGER WITH A SESSION (`time("W", "0930-1600")`), on daily and intraday charts, days and midnight-crossing
+ *  sessions included; any number of days, weeks or months (`time("4M")`, `timeframe.change("5W")`) on a daily chart; and the timeframe or the session
+ *  held by a record or handed to a function that changes it from bar to bar. All were refused (`hist-check-685` to `-688`, 78 plots). */
 export const SCRIPT_ENGINE_VERSION = 157
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
