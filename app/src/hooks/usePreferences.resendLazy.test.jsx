@@ -5,14 +5,18 @@
 //   RL2 the session's first save starts its load
 //   RL3 (the rule) a save that FAILS BEFORE THE CHUNK IS IN is recorded, counts as not yet saved, and is resent once the
 //       chunk loads, on its base, and then counts as saved (nothing waits for the load, nothing is sent twice)
-//   RL4 the page coming back (visible) brings a failed save forward through the loaded chunk
+//   RL4 the page coming back (visible) brings a failed save forward through the loaded chunk (opens the gate itself)
+//   RL6 (review-6563 F3) a tab closed while the chunk is still loading still sends its failed save (keepalive): the
+//       pagehide send is not in the chunk
 //   RL5 source rail: usePreferences.js imports prefsResend.js only dynamically, and the import is retried after a failure
 // Mutation checks (by hand, 2026-12-26): `scheduleResend` without its not-loaded branch (`if (_failedWrites.size) loadResender()...`
-// removed) -> RL3 red (the failed save is never resent); `warmResender()` removed from postPref -> RL2 and RL5 red.
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+// removed) -> RL3 red (the failed save is never resent); `warmResender()` removed from postPref -> RL2 and RL5 red;
+// the pagehide listener gated on the loaded chunk again (`if (_resender) ...`) -> RL6 red.
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, waitFor, act } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import process from 'node:process'
 import { mutate as mutateGlobal } from 'swr'
 
 // the chunk's load is held until a test opens the gate (a slow network, a cold cache)
@@ -38,7 +42,7 @@ function install() {
   globalThis.fetch = vi.fn(async (url, init) => {
     if (init && init.method === 'POST') {
       const body = JSON.parse(init.body)
-      posts.push(body)
+      posts.push({ ...body, keepalive: !!init.keepalive })
       const next = answers.shift()
       if (next) return next(body)
       server = { ...server, [body.key]: body.value }
@@ -58,7 +62,8 @@ const sleep = (ms) => act(() => new Promise((res) => { setTimeout(res, ms) }))
 
 beforeEach(async () => {
   __resetRevisionStateForTests()
-  __setResendTimingForTests({ base: BASE, cap: 40, window: 400, resume: 0 })
+  // (the idle load is its own rail, usePreferences.resendWarm.test.jsx: here it never comes within the file)
+  __setResendTimingForTests({ base: BASE, cap: 40, window: 400, resume: 0, warm: 600_000 })
   await mutateGlobal(PREFS_URL, undefined, { revalidate: false })
   posts = []; answers = []; server = { theme: 'oled' }; readVersion = 3
   install()
@@ -69,7 +74,8 @@ afterEach(() => {
   __setResendTimingForTests(null)
 })
 
-// ⛔ ORDER MATTERS: the chunk is one module per page. RL1-RL4 run while it is still held (the gate shut), in this order.
+// The chunk is one module per page. RL1, RL2, RL6 and RL3 need it NOT loaded (each passes alone too); RL3 opens the
+// gate, so it runs after them. RL4 opens the gate itself.
 describe('the resend chunk while it is still loading', () => {
   it('RL1 first open asks nothing of it', async () => {
     await mount()
@@ -83,6 +89,17 @@ describe('the resend chunk while it is still loading', () => {
     expect(posts.map((p) => p.value)).toEqual(['dark'])
     expect(preferenceWritesOpen()).toBe(null)
     await waitFor(() => expect(gate.loads).toBe(1))
+  })
+
+  it('RL6 a tab closed while the chunk is still loading still sends its failed save on pagehide (keepalive)', async () => {
+    const { result } = await mount()
+    answers.push(http503)
+    await act(async () => { await result.current.setPref('theme', 'sepia') })
+    expect(posts.map((p) => [p.value, p.keepalive])).toEqual([['sepia', false]])
+    expect(preferenceWritesOpen()).toBeTruthy()
+    await act(async () => { window.dispatchEvent(new Event('pagehide')) })
+    expect(posts.map((p) => [p.value, p.keepalive])).toEqual([['sepia', false], ['sepia', true]])
+    await waitFor(() => expect(preferenceWritesOpen()).toBe(null))   // the keepalive answer cleared the record
   })
 
   it('RL3 a save that fails before the chunk is in is resent once it loads', async () => {
@@ -104,6 +121,11 @@ describe('the resend chunk while it is still loading', () => {
     await sleep(BASE * 4)
     expect(posts.length, 'sent once more, never twice').toBe(2)
   })
+
+})
+
+describe('the resend chunk once loaded', () => {
+  beforeAll(() => { gate.open() })
 
   it('RL4 once loaded, the page coming back brings a failed save forward', async () => {
     const { result } = await mount()

@@ -2,16 +2,19 @@
 //
 // THE FAILED-SAVE RESEND, OFF THE FIRST OPEN (2026-12-26, bytes.notebook_first_open). The rule is usePreferences.js's
 // ("A FAILED SAVE IS RESENT BY ITSELF, ON THE SAME CLOCK", above its `_failedWrites`); this file is only its clock: the one
-// resend timer, the resend itself, bringing it forward when the member is back, and the pagehide keepalive send. It used
-// to sit in usePreferences.js, which every page loads before it renders, for code that runs only once a save has failed.
+// resend timer, the resend itself, and bringing it forward when the member is back. It used to sit in usePreferences.js,
+// which every page loads before it renders, for code that runs only once a save has failed. ⛔ (review-6563 F1) The
+// pagehide keepalive send stays in usePreferences.js: a closing tab must send its failed saves even if this file never
+// loaded (a stale hash after a deploy).
 //
 // ⛔ ONE STATE, OWNED BY usePreferences.js. Nothing here keeps a record of its own: the failure records, the in-flight
 // set, the held and refused keys, the queue and the POST are handed in (`io`), so a write that failed BEFORE this file
 // loaded is in the same map and is resent by the first `schedule()`. Only the timer lives here.
-// usePreferences.js loads this file at the first save of the session (a failure can only follow a save) and at any
-// failure; until it is in, a failed save is recorded and waits, and the load's `schedule()` sends it.
+// usePreferences.js loads this file at idle after its first mount, at the session's first save and at any failure,
+// and retries a failed load on the resend's backoff; until it is in, a failed save is recorded and waits, and the
+// load's `schedule()` sends it.
 
-/** `io`: usePreferences.js's internals (see its RESEND_IO). Returns `{ schedule, bringForward, pagehide, reset }`. */
+/** `io`: usePreferences.js's internals (see its RESEND_IO). Returns `{ schedule, bringForward, reset }`. */
 export function createResender(io) {
   const { failed, inFlight, conflicted, adopting } = io
   let timer = null
@@ -25,11 +28,12 @@ export function createResender(io) {
     let due = Infinity
     for (const [key, f] of failed) if (resendable(key, f)) due = Math.min(due, f.retryAt)
     if (due === Infinity) return
-    timer = setTimeout(run, Math.max(0, due - Date.now()))
+    timer = setTimeout(runResends, Math.max(0, due - Date.now()))
   }
 
   /** Resend every failed write that is due, each through the key's queue and `postPref` (a normal save). */
-  function run() {
+  // (named `runResends`: usePreferences.resend.test.jsx finds this timer by its name)
+  function runResends() {
     timer = null
     const now = Date.now()
     for (const [key, f] of [...failed]) {
@@ -74,34 +78,5 @@ export function createResender(io) {
     schedule()
   }
 
-  /** The page is going away: one last keepalive send of each failed write (the newest value, its own base). */
-  function pagehide() {
-    if (!failed.size || typeof fetch !== 'function') return
-    let budget = io.keepaliveBudget
-    const now = Date.now()
-    for (const [key, f] of failed) {
-      if (!f.retryable || conflicted.has(key) || adopting.has(key) || (f.waitUntil && now < f.waitUntil)) continue
-      if (io.failureSuperseded(key, f)) continue
-      const { body } = io.prefPostBody(key, f.serialized, f)
-      const text = JSON.stringify(body)
-      const bytes = typeof TextEncoder === 'function' ? new TextEncoder().encode(text).length : text.length * 3
-      if (bytes > budget) continue
-      budget -= bytes
-      let p
-      try {
-        p = fetch(io.prefsUrl, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: text })
-      } catch { p = null }
-      // (a page kept in the back-forward cache reads the answer: a confirmed save clears the record)
-      if (p && typeof p.then === 'function') {
-        p.then((res) => {
-          if (f.op.stale()) return
-          if (res && res.ok && failed.get(key) === f) io.clearFailedWrite(key)
-        }, () => {
-          if (f.op.stale()) return
-        })
-      }
-    }
-  }
-
-  return { schedule, bringForward, pagehide, reset: () => { if (timer) clearTimeout(timer); timer = null } }
+  return { schedule, bringForward, reset: () => { if (timer) clearTimeout(timer); timer = null } }
 }

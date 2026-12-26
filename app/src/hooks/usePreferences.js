@@ -578,7 +578,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
   }
   // (each does nothing at all while no write has failed)
   window.addEventListener('online', () => { bringResendsForward() })
-  window.addEventListener('pagehide', () => { if (_resender) _resender.pagehide() })
+  window.addEventListener('pagehide', () => { sendFailedWritesOnPagehide() })
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') bringResendsForward() })
   }
@@ -649,41 +649,99 @@ const isNewestIntent = (key, serialized) => _lastQueued.get(key) === serialized
 const baseNow = (key) => (_serverVals.has(key) ? _serverVals.get(key) : _baseVals.get(key))
 
 // ⭐ (2026-12-26, bytes.notebook_first_open) THE RESEND'S CLOCK IS ITS OWN CHUNK (hooks/prefsResend.js): the timer, the
-// resend, bringing it forward and the pagehide keepalive send run only once a save has failed, and every page loads this
-// file before it renders. The records stay HERE (`_failedWrites`, `_resendInFlight`): the chunk is handed them, never a
-// copy. It is loaded at the session's first save (`warmResender`, in postPref: a failure can only follow a save, so the
-// pagehide send is in place before any failure can need it) and at any failure; a failure recorded before it is in waits,
-// and the load's `schedule()` sends it on the same clock (rail: usePreferences.resendLazy.test.jsx).
+// resend and bringing it forward run only once a save has failed, and every page loads this file before it renders. The
+// records stay HERE (`_failedWrites`, `_resendInFlight`): the chunk is handed them, never a copy.
+//   * WHEN IT LOADS: at idle after the first mount (`idleWarmResender`, so the tab fetches it while its hashed file still
+//     exists: a deploy deletes the old build's chunks), at the session's first save (`warmResender`, in postPref) and at
+//     any failure. A failure recorded before it is in waits, and the load's `schedule()` sends it on the same clock.
+//   * ⛔ (review-6563 F1) A LOAD CAN FAIL FOR GOOD (a stale hash after a deploy answers 404) or for a moment (the deploy
+//     window that failed the save). So: the pagehide keepalive send is NOT in the chunk (below, inline: a closing tab
+//     sends its failed saves whatever the chunk did), and a failed load is retried on the resend's own backoff
+//     (RETRY_BASE_MS doubling, capped at RETRY_CAP_MS) for as long as a failed save is recorded.
+// Rails: usePreferences.resendLazy.test.jsx (a load that is slow), usePreferences.resendLoadFail.test.jsx (a load that
+// fails), usePreferences.resendWarm.test.jsx (the idle load).
 const RESEND_IO = {
   failed: _failedWrites, inFlight: _resendInFlight, conflicted: _conflicted, adopting: _adopting,
-  queueWrite, postPref, isNewestIntent, failureSuperseded, prefPostBody, clearFailedWrite, mergeIntoPreferenceCache, serOf,
+  queueWrite, postPref, isNewestIntent, mergeIntoPreferenceCache, serOf,
   lastGoodAnswer: () => _lastGoodAnswer,
   timing: () => ({ base: RETRY_BASE_MS, resume: RESUME_RESEND_DELAY_MS }),
-  boardKeys: [BOARD_LAYOUT_KEY, BOARD_POINTER_KEY], prefsUrl: PREFS_URL, keepaliveBudget: KEEPALIVE_BUDGET_BYTES,
+  boardKeys: [BOARD_LAYOUT_KEY, BOARD_POINTER_KEY],
 }
+const importResender = () => import('./prefsResend')
+let _importResenderForTests = null
 let _resender = null
 let _resenderLoad = null
-/** The resend's chunk, loaded once (a failed load is asked again next time: offline, or a build replaced meanwhile). */
+let _loadRetryTimer = null
+let _loadFailures = 0
+let _warmTimer = null
+let RESENDER_WARM_MS = 2000
+/** The resend's chunk, loaded once (a failed load is asked again: offline, a deploy window, a build replaced). */
 function loadResender() {
   if (_resender) return Promise.resolve(_resender)
   if (!_resenderLoad) {
-    _resenderLoad = import('./prefsResend').then((m) => { _resender = m.createResender(RESEND_IO); _resenderLoad = null; return _resender },
-      (e) => { _resenderLoad = null; throw e })
+    _resenderLoad = (_importResenderForTests || importResender)().then((m) => {
+      _resender = m.createResender(RESEND_IO); _resenderLoad = null; _loadFailures = 0; return _resender
+    }, (e) => { _resenderLoad = null; throw e })
   }
   return _resenderLoad
 }
-/** (postPref) the session's first save starts the chunk's load; nothing waits for it. */
+/** (postPref, and at idle) start the chunk's load; nothing waits for it. */
 function warmResender() { if (!_resender && !_resenderLoad) loadResender().catch(() => {}) }
+/** (the hook's first mount) load the chunk once the page is idle, off the first open's critical path. */
+function idleWarmResender() {
+  if (_warmTimer || _resender || typeof window === 'undefined') return
+  _warmTimer = setTimeout(() => {
+    if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(warmResender, { timeout: 5000 })
+    else warmResender()
+  }, RESENDER_WARM_MS)
+}
+/** The load failed: ask again on the resend's backoff (one timer). Only while a failed save is recorded: the one check is
+ *  scheduleResend's, when the timer fires (rail LF2: the retries stop). */
+function retryResenderLoad() {
+  if (_loadRetryTimer || _resender) return
+  _loadFailures += 1
+  _loadRetryTimer = setTimeout(retryResenderLoadNow, Math.min(RETRY_CAP_MS, RETRY_BASE_MS * 2 ** (_loadFailures - 1)))
+}
+function retryResenderLoadNow() { _loadRetryTimer = null; scheduleResend() }
 /** (Re)arm the one resend timer (prefsResend `schedule`); with failures recorded and the chunk not in yet, once it is. */
 function scheduleResend() {
   if (_resender) { _resender.schedule(); return }
-  if (_failedWrites.size) loadResender().then((r) => r.schedule(), () => {})
+  if (_failedWrites.size && !_loadRetryTimer) loadResender().then((r) => r.schedule(), () => { retryResenderLoad() })
 }
 /** The member is back (the page visible again, or the network back): resend soon (prefsResend `bringForward`). */
 function bringResendsForward() {
   if (!_failedWrites.size) return
   if (_resender) _resender.bringForward()
-  else loadResender().then((r) => r.bringForward(), () => {})
+  else loadResender().then((r) => r.bringForward(), () => { retryResenderLoad() })
+}
+
+/** The page is going away: one last keepalive send of each failed write (the newest value, its own base). */
+function sendFailedWritesOnPagehide() {
+  if (!_failedWrites.size || typeof fetch !== 'function') return
+  let budget = KEEPALIVE_BUDGET_BYTES
+  const now = Date.now()
+  for (const [key, f] of _failedWrites) {
+    if (!f.retryable || _conflicted.has(key) || _adopting.has(key) || (f.waitUntil && now < f.waitUntil)) continue
+    if (failureSuperseded(key, f)) continue
+    const { body } = prefPostBody(key, f.serialized, f)
+    const text = JSON.stringify(body)
+    const bytes = typeof TextEncoder === 'function' ? new TextEncoder().encode(text).length : text.length * 3
+    if (bytes > budget) continue
+    budget -= bytes
+    let p
+    try {
+      p = fetch(PREFS_URL, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: text })
+    } catch { p = null }
+    // (a page kept in the back-forward cache reads the answer: a confirmed save clears the record)
+    if (p && typeof p.then === 'function') {
+      p.then((res) => {
+        if (f.op.stale()) return
+        if (res && res.ok && _failedWrites.get(key) === f) clearFailedWrite(key)
+      }, () => {
+        if (f.op.stale()) return
+      })
+    }
+  }
 }
 
 /** Resolves once every write queued so far for these keys has answered (success or not). */
@@ -714,6 +772,8 @@ export function resetPreferencesState() {
   _failedWrites.clear(); _inflightRead = null; _lastGoodAnswer = null
   _lastQueued.clear(); _resendInFlight.clear()
   if (_resender) _resender.reset()
+  if (_loadRetryTimer) clearTimeout(_loadRetryTimer)
+  _loadRetryTimer = null; _loadFailures = 0
   if (_rereadTimer) clearTimeout(_rereadTimer)
   _rereadTimer = null; _rereadAttempts = 0; _rereadTotal = 0; _pendingMerges.length = 0
   _localWrites.clear(); _heldWrites.clear()
@@ -748,7 +808,11 @@ export function __setResendTimingForTests(t) {
   RETRY_CAP_MS = t?.cap ?? 30000
   RESEND_WINDOW_MS = t?.window ?? 5 * 60 * 1000
   RESUME_RESEND_DELAY_MS = t?.resume ?? 400
+  RESENDER_WARM_MS = t?.warm ?? 2000
 }
+
+/** Tests only: how the resend's chunk is imported (`null` restores `import('./prefsResend')`). */
+export function __setResendLoaderForTests(load) { _importResenderForTests = load || null }
 
 /** Tests only. */
 export function __resetRevisionStateForTests() {
@@ -1294,6 +1358,8 @@ export default function usePreferences(enabled = true, { keys = null } = {}) {
     dedupingInterval: 300000, // 5 min
     revalidateOnFocus: false,
   })
+  // (review-6563 F1c) the resend's chunk, fetched once the page is idle while its hashed file still exists
+  useEffect(() => { if (enabled) idleWarmResender() }, [enabled])
   // ⛔ keyed: never read swr.data / swr.isLoading (a read field is a field SWR re-renders this caller for)
   const { mutate } = swr
   const keyedData = useKeyedPrefsData(asked ? keys : null, enabled)
