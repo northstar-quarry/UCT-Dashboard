@@ -84,6 +84,13 @@ describe('a save that will not be resent is told on the board', () => {
     expect(notice()).toMatch(/could not be saved: the server refused them/)
   })
 
+  test('(review-6522 #1) dropped because the board changed under it: says it was not applied over this board', async () => {
+    mockPrefs = { charts_workspace_layout: CHART_BOARD }
+    renderWS()
+    await act(async () => { emitPreferenceSaveFailed({ key: KEY, phase: 'failed', retryable: true, superseded: true }) })
+    expect(notice()).toBe('An earlier workspace change here could not be saved before the board changed, so it was not applied over the board you see now.')
+  })
+
   test('a later save that lands says it is saved now; CONTROL: "saved" with nothing told shows nothing', async () => {
     mockPrefs = { charts_workspace_layout: CHART_BOARD }
     renderWS()

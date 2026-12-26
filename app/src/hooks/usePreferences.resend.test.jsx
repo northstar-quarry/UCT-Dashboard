@@ -12,7 +12,7 @@ import { renderHook, waitFor, act } from '@testing-library/react'
 import { mutate as mutateGlobal } from 'swr'
 import usePreferences, {
   PREFS_URL, onWorkspaceConflict, onWorkspaceAdopt, preferenceWritesOpen,
-  __resetRevisionStateForTests, __setAdoptTimingForTests, __setResendTimingForTests,
+  __resetRevisionStateForTests, __setAdoptTimingForTests, __setResendTimingForTests, noteBoardCommitted, refreshPreferences,
 } from './usePreferences'
 import { onPreferenceSaveFailed } from '../lib/workspaceConflict'
 
@@ -331,5 +331,87 @@ describe('pagehide: one last send', () => {
     await act(async () => { await result.current.setPref('theme', 'light') })
     await act(async () => { window.dispatchEvent(new Event('pagehide')) })
     expect(posts).toHaveLength(1)
+  })
+})
+
+// review-6522 #1 — a resend is current only while it is still this window's newest intent AND the key still has the base
+// the value was built on (`failureSuperseded`, the one authority for the resend and the pagehide send).
+describe('a resend never puts an old board back over a newer one (review-6522)', () => {
+  const ids = (ser) => JSON.parse(ser).widgets.map((w) => w.id)
+
+  it('⭐ Q1 this window applies a template after a failed save: the old board is never resent over it (and no false notice)', async () => {
+    const { result } = await mount()
+    const ev = failedEvents()
+    const old = board(['w-chart', 'w-watchlist'], 'W')
+    answers.push(http500)
+    await act(async () => { await result.current.setPref(LAYOUT, old) })
+    // /apply succeeds (the server is back) and commitBoard notes it: the member's own newer intent
+    const T = board(['t1', 't2'])
+    serverSets({ [LAYOUT]: T, [POINTER]: ptr(2) }, readVersion + 1)
+    noteBoardCommitted({ [LAYOUT]: T, [POINTER]: ptr(2) }, readVersion)
+    await sleep(WINDOW)
+    ev.off()
+    expect(sentValues()).toEqual([old])                          // the failed save only: no resend
+    expect(ids(server[LAYOUT])).toEqual(['t1', 't2'])
+    expect(server[POINTER]).toBe(ptr(2))
+    expect(ev.seen).toEqual([])                                  // superseded by the member's own apply: nothing to tell
+    expect(preferenceWritesOpen()).toBe(null)
+  })
+
+  it('⭐ Q2 a version restore (a re-read of a newer board) after a failed save: never undone; the member is told', async () => {
+    const { result } = await mount()
+    const ev = failedEvents()
+    const old = board(['w-chart', 'w-watchlist'], 'W')
+    answers.push(http500)
+    await act(async () => { await result.current.setPref(LAYOUT, old) })
+    const R = board(['r1'])
+    serverSets({ [LAYOUT]: R }, readVersion + 2)                 // /restore wrote the restored board
+    await act(async () => { await refreshPreferences() })        // handleVersionRestored re-reads, then re-seeds
+    await sleep(WINDOW)
+    ev.off()
+    expect(sentValues()).toEqual([old])
+    expect(ids(server[LAYOUT])).toEqual(['r1'])                  // the restore stands
+    expect(ev.seen).toEqual([{ key: LAYOUT, phase: 'failed', retryable: true, superseded: true }])
+    expect(preferenceWritesOpen()).toBe(null)                    // dropped: the board on screen is the saved one
+  })
+
+  it('⭐ Q2 on the way out: after the base moved, pagehide sends nothing', async () => {
+    __setResendTimingForTests({ base: 60000, cap: 60000, window: WINDOW * 1000, resume: 0 })
+    const { result } = await mount()
+    answers.push(http500)
+    await act(async () => { await result.current.setPref(LAYOUT, board(['w-chart'], 'W')) })
+    serverSets({ [LAYOUT]: board(['r1']) }, readVersion + 2)
+    await act(async () => { await refreshPreferences() })
+    await act(async () => { window.dispatchEvent(new Event('pagehide')) })
+    expect(posts).toHaveLength(1)
+    expect(ids(server[LAYOUT])).toEqual(['r1'])
+  })
+
+  it('⭐ CONTROL, the deploy case: a re-read that found the board unchanged keeps the resend, and it lands', async () => {
+    const { result } = await mount()
+    const ev = failedEvents()
+    const edit = board(['w-chart', 'w-watchlist'], 'W')
+    answers.push(http500)
+    await act(async () => { await result.current.setPref(LAYOUT, edit) })
+    serverSets({ theme: 'oled' }, readVersion + 1)               // another key moved the document; the board did not
+    await act(async () => { await refreshPreferences() })
+    await waitFor(() => expect(server[LAYOUT]).toBe(edit))
+    ev.off()
+    expect(sentValues()).toEqual([edit, edit])
+    expect(posts[1].body.base_version).toBe(8)                   // on the re-read revision
+    expect(ev.seen).toEqual([])
+    expect(preferenceWritesOpen()).toBe(null)
+  })
+})
+
+// review-6522 #2 — a setting whose screen value the throw path reverted shows the resent value once it lands
+describe('a resent setting is put back on screen', () => {
+  it('⭐ a network error reverts the toggle on screen; the resend that lands puts it back', async () => {
+    const { result } = await mount()
+    answers.push(netError)
+    await act(async () => { await result.current.setPref('theme', 'light') })
+    await waitFor(() => expect(result.current.prefs.theme).toBe('oled'))      // the throw path's revert re-read
+    await waitFor(() => expect(server.theme).toBe('light'))
+    await waitFor(() => expect(result.current.prefs.theme).toBe('light'))     // the screen matches the server
   })
 })

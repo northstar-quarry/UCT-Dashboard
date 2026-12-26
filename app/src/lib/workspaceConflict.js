@@ -58,7 +58,8 @@ export function emitWorkspaceAdopt(event) {
 // that lands says so (`phase: 'saved'`).
 const saveFailedListeners = new Set()
 
-/** Subscribe; returns an unsubscribe. The listener gets `{ key, phase: 'failed' | 'saved', retryable }`. */
+/** Subscribe; returns an unsubscribe. The listener gets `{ key, phase: 'failed' | 'saved', retryable, superseded }`
+ *  (`superseded`: the board changed under the failed value, so it was dropped, not resent: review-6522 #1). */
 export function onPreferenceSaveFailed(fn) {
   saveFailedListeners.add(fn)
   return () => { saveFailedListeners.delete(fn) }

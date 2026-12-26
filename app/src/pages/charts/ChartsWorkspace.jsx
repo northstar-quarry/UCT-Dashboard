@@ -3814,7 +3814,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // (review-6508 follow-up) a save usePreferences has stopped resending: what is on screen is KEPT and still counts as not
   // saved; the member is told, and told again when a later save lands.
   const saveFailedShownRef = useRef(false)
-  useEffect(() => onPreferenceSaveFailed(({ phase, retryable }) => {
+  useEffect(() => onPreferenceSaveFailed(({ phase, retryable, superseded }) => {
     if (phase === 'saved') {
       if (!saveFailedShownRef.current) return
       saveFailedShownRef.current = false
@@ -3822,7 +3822,9 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       return
     }
     saveFailedShownRef.current = true
-    const text = retryable
+    const text = superseded
+      ? 'An earlier workspace change here could not be saved before the board changed, so it was not applied over the board you see now.'
+      : retryable
       ? 'Your latest workspace changes here could not be saved: the server did not answer after several tries. They are still on screen and are saved with your next change (reloading discards them).'
       : 'Your latest workspace changes here could not be saved: the server refused them. They are still on screen (reloading discards them).'
     showWorkspaceNotice(text, { persistent: true })
