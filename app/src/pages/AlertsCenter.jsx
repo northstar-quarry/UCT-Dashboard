@@ -31,7 +31,7 @@ import { etDate, etTime } from '../lib/presentation/marketTime'
 import ErrorState from '../components/ErrorState'
 import NewAlertDoor from './NewAlertDoor'
 import IndicatorAlertsSection from './IndicatorAlertsSection'
-import { showAppToast } from '../lib/appToast'
+import { showAppToast, FAILED_TOAST } from '../lib/appToast'
 import styles from './AlertsCenter.module.css'
 
 export const ALERTS_LIST_KEY = ALL_ALERTS_KEY
@@ -141,7 +141,7 @@ export default function AlertsCenter() {
     const ok = await deletePriceAlert(id)
     setBusy(null)
     // a failed action speaks through the app's one toast (top-tier audit round 2, Lane E2)
-    if (!ok) showAppToast('Could not delete it. Check your connection and try again.')
+    if (!ok) showAppToast('Could not delete it. Check your connection and try again.', 'error', FAILED_TOAST)
     mutate()
   }
 
