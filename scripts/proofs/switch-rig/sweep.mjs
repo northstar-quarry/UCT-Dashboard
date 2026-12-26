@@ -56,7 +56,7 @@ import os from 'node:os'
 import { BASE, browserVersion, chromeBinary, sleep, startApp } from '../speed-rig/launch.mjs'
 import { chromeFileVersion, chromeUserAgent, chromeVersionOf, headlessArgs, installNet, makeScrub, rigToken } from './isolate.mjs'
 import { paceLine, paceOf, typeAt } from './pace.mjs'
-import { probeLine, probeStretches, bodyLine, bodyTimes, clockError, clockLine, answerFacts, answersOf, markUnreliable, tickersLine, unreliableWhy, packsFile, LONG_WATCH_MS, STAGED_RULES, asksThePast, deepLine, drawPlan, atDate, atPresent, boxPlan, boxWindow, meetPeers, goneFromSync, beginTurn, endTurn, leaveTurns, turnFirst, TURN_DESIGN, failLines, freshLedger, invisibleLines, judge, loadLedger, netOf, noteLedger, packOf, rng, roundingLines, shuffle, splitLines, summaryText, wantsNet, lostOrShifted } from './lib.mjs'
+import { probeLine, probeStretches, bodyLine, bodyTimes, clockError, clockLine, answerFacts, answersOf, markUnreliable, tickersLine, unreliableWhy, packsFile, LONG_WATCH_MS, STAGED_RULES, asksThePast, deepLine, drawPlan, atDate, atPresent, boxPlan, boxWindow, meetPeers, goneFromSync, dateTurn, skipTurn, turnSteps, leaveTurns, rejoinTurns, TURN_DESIGN, failLines, freshLedger, invisibleLines, judge, loadLedger, netOf, noteLedger, packOf, rng, roundingLines, shuffle, splitLines, summaryText, wantsNet, lostOrShifted } from './lib.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 // ── THE SCRUB: every line printed and every file written passes through it
@@ -217,7 +217,7 @@ const head = () => [`TICKER SWEEP ${stamp} | ${DIST} | seed ${SEED} | ${Math.rou
 const ethRecs = []   // the failed switches of an --eth run, with their traces
 const clock = {}, readClock = async (when) => { let x = null; try { x = clockError(JSON.parse(await ask('__sweep.clock()', 30000))) } catch { x = null } clock[when] = x }
 const back = { tried: 0, confirmed: 0, stuck: 0, unseen: 0 }, shortOf = []
-let universe = null, stageNow = null, roundNow = 0
+let universe = null, stageNow = null, roundNow = 0, windowNow = null   // windowNow: the box window's start (one epoch: the same on both sides)
 const ranOut = () => !INJECT && /^(the tickers are done|every ticker has been used)/.test(stopWhy || '') && (SMOKE == null || !universe || universe.length < SMOKE)
 const tickersNow = () => (universe ? { left: universe.filter((x) => !used.has(x)).length, start: universe.length, ranOut: ranOut(), minutes: Math.round((Date.now() - T0) / 60000), asked: MINUTES, list: opt.popular ? 'popular' : opt.wide ? 'wide' : 'all', ledger: LEDGER, stages: shortOf } : null)
 const probeLines = (f) => { try { return readFileSync(join(OUT, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }
@@ -238,6 +238,9 @@ const touched = new Set()
 const savePending = () => { try { if (boardVersion == null && !listId && !touched.size) rmSync(PENDING, { force: true }); else writeFileSync(PENDING, JSON.stringify({ boardVersion, listId, prefs: origPrefs, touched: [...touched], at: stamp })) } catch { /* best effort */ } }
 const J = JSON.stringify
 const writeResult = (o) => appendFileSync(resFile, J({ ...o, pace: PACE.name, rules: RULES }) + '\n')
+// (a date turn) the rows of a jump are HELD until the turn is over, then written with its stamp (THE QUIET DATE TURN: after the fact)
+let rowHold = null
+const emitRow = (o) => { if (rowHold) rowHold.push(o); else writeResult(o) }
 const ask = (expr, ms = 30000) => {
   let timer
   return Promise.race([run(expr), new Promise((_, no) => { timer = setTimeout(() => no(new Error(`the page did not answer in ${ms} ms: ${String(expr).slice(0, 60)}`)), ms) })]).finally(() => clearTimeout(timer))
@@ -265,6 +268,7 @@ const pageErrors = []
 const barReqs = new Map()    // the page's /api/bars requests since the last switch: request id -> {id, url, sentWall, doneWall, status}
 let pageBytes = 0
 const failedReqs = []        // ...and those that failed since the last switch: {url, wallMs, endWallMs, error}
+let barsActiveAt = 0   // the last moment a bars / hist request of the page began or ended (the settle of a date turn)
 const inFlight = new Map()   // the page's /api/bars and /api/hist requests not answered yet: request id -> {url, wallMs}
 let lastInput = 0, seq = 0
 const pace = async () => { const w = lastInput + 500 - Date.now(); if (w > 0) await sleep(w); lastInput = Date.now() }   // at most 2 switches a second
@@ -334,7 +338,7 @@ async function doSwitch({ ctx, sym, held, trigger, kind, charts, fire, view = nu
   const rec = { run: stamp, i: seq, at: new Date().toISOString(), switchAt: Math.round(switchSec * 1000) / 1000, graceMin: GRACE_MIN, surface: ctx.surface, board: ctx.board || undefined, trigger, watch, sym: raw.sym, asked: raw.asked || undefined, dbx: raw.dbx || undefined, dateWindow: raw.dateWindow || undefined, held, pack: packSlots.size ? packOf(raw.sym, charts.map((c) => c.tf), packSlots) : null, ...v, accRetry: accRetry || undefined, dec: raw.dec, ...(v.checks.a === false ? { long: raw.long, input: raw.input } : {}), load, visible: raw.visible, probeErr: raw.probeErr || undefined, ...(prof ? { prof, long: raw.long, input: raw.input } : {}), ...(trace ? { trace: { ...trace, t0: raw.t0 }, long: raw.long, input: raw.input } : {}), sinceOpen: APP_T0 ? Math.round((Date.now() - APP_T0) / 1000) : undefined, ...extra }
   recs.push({ ...rec, charts: rec.charts.slice(), ...(net?.requests ? { net: { requests: net.requests } } : {}) })
   const full = v.pass ? rec : { ...rec, charts: rec.charts.map((c) => { const rc = raw.charts.find((x) => x.id === c.id); return rc ? { ...c, trace: { first: rc.first, log: rc.log, snaps: rc.snaps, passes: rc.passes } } : c }) }
-  writeResult(net ? { ...full, net } : full)
+  emitRow(net ? { ...full, net } : full)
   if (opt.eth && !v.pass) ethRecs.push(full)
   if (!v.pass) {
     appendFileSync(failFile, failLines(rec) + '\n')
@@ -689,13 +693,30 @@ const pairWidgets = (o) => [chartW(B, 'A', 0, 0, 10, 15, '60'), chartW(A, 'A', 1
   { id: 'sw-notebook', type: 'notebook', color: 'A', x: 12, y: 15, w: 6, h: 5, opts: {} }, { id: 'sw-flow', type: 'optionsflow', color: 'A', x: 18, y: 15, w: 6, h: 5, opts: {} }]
 
 
-// the quiet date turns of this run (rig-meta.json `turns`): taken, quiet, alone, and the time spent waiting for the other side
-const rangeRuns = new Map()   // box round -> range stages begun in it (a turn's scope: both sides begin one per round)
-const TURN_WAIT_MS = 45000    // the longest a side waits for the other's arrival or jump (a date jump and its way back: 2-8 s)
-function noteTurn(turn, e) {
-  const t = meta.turns || (meta.turns = { design: TURN_DESIGN, taken: 0, quiet: 0, alone: 0, first: 0, waitSec: 0, why: {} })
-  t.taken++; t.first += turn.first ? 1 : 0; t.waitSec = Math.round(t.waitSec + (turn.waitedMs + e.waitedMs) / 1000)
-  if (turn.alone || e.alone) { t.alone++; const w = turn.why || e.why || 'alone'; t.why[w] = (t.why[w] || 0) + 1 } else t.quiet++
+// THE QUIET DATE TURN (lib.mjs dateTurn): this run's turns (rig-meta.json `turns`), the steps per box window, the settle
+const STEPS = turnSteps()
+const TURN_WAIT_MS = 45000                       // the longest a side waits for the other's arrival or jump (a date jump and its way back: 2-8 s)
+const SETTLE_QUIET_MS = 1000, SETTLE_CAP_MS = 8000
+/** this side's page quiet before it hands over: no long frame and no bars request begun or ended for SETTLE_QUIET_MS, at most SETTLE_CAP_MS (ms waited) */
+async function settlePage() {
+  const t0 = Date.now()
+  for (;;) {
+    const now = Date.now()
+    let q = 0; try { q = Number(await ask('window.__sweep&&__sweep.quietMs?__sweep.quietMs():1e9', 5000)) } catch { q = 1e9 }
+    if ((!inFlight.size && now - barsActiveAt >= SETTLE_QUIET_MS && q >= SETTLE_QUIET_MS) || now - t0 >= SETTLE_CAP_MS) return now - t0
+    await sleep(100)
+  }
+}
+const turnStamp = (t) => t ? { design: TURN_DESIGN, first: t.first, quiet: t.quiet, alone: t.alone, overlapMs: t.overlapMs, settleMs: t.settleMs, waitedMs: t.waitedMs, ...(t.why ? { why: t.why } : {}) }
+  : { design: TURN_DESIGN, quiet: false, why: 'the turn did not finish' }
+function noteTurn(t) {
+  const m = meta.turns || (meta.turns = { design: TURN_DESIGN, taken: 0, quiet: 0, notQuiet: 0, alone: 0, stopped: 0, skipped: 0, first: 0, waitSec: 0, settleSec: 0, settleCapped: 0, why: {} })
+  if (!t) { m.skipped++; return }
+  if (t.stopped) { m.stopped++; return }
+  m.taken++; m.first += t.first ? 1 : 0; m.quiet += t.quiet ? 1 : 0; m.notQuiet += t.quiet ? 0 : 1; m.alone += t.alone ? 1 : 0
+  m.waitSec = Math.round(m.waitSec + t.waitedMs / 1000); m.settleSec = Math.round(m.settleSec + (t.settleMs.arrive + t.settleMs.done) / 1000)
+  m.settleCapped += [t.settleMs.arrive, t.settleMs.done].filter((x) => x >= SETTLE_CAP_MS).length
+  if (t.why) m.why[t.why] = (m.why[t.why] || 0) + 1
 }
 const STAGE = {
   // /charts: two linked charts, the list, typed, timeframes
@@ -706,8 +727,9 @@ const STAGE = {
   async range(n) {
     const ps = take(n)
     await walkBoard({ ...pairCtx('charts'), board: 'range' }, ps, (o) => [chartW(A, 'A', 0, 0, 13, 14, '5'), chartW(B, 'A', 13, 0, 11, 14, '60'), listW(W, 'A', 0, 14, 9, 6, o)], { share: 0, after: async (ctx, { listed }) => {
-      const mine = new Set(listed.map((p) => p.sym)), scope = `${roundNow}-${rangeRuns.set(roundNow, (rangeRuns.get(roundNow) || 0) + 1).get(roundNow)}`
-      let i = 0, step = 0, lost = false   // lost: the peer did not answer a turn of this stage: one look a turn after it, no wait
+      const mine = new Set(listed.map((p) => p.sym)), scope = `w${windowNow ?? roundNow}`, turnState = {}   // (the turns' scope: the box window)
+      let i = 0, step = 0
+      if (SYNC) rejoinTurns(SYNC, SLOT, scope)   // (a stage entered again in its window takes its turns again)
       const clickNext = async (trigger) => {
         for (let w = 0; w < 30; w++) {
           const rows = await rowsNow(ctx), pool = rows.filter((r) => r.in && mine.has(r.sym) && !used.has(r.sym))
@@ -719,27 +741,36 @@ const STAGE = {
       }
       let errs = 0
       try {
-      while (!ending() && errs < 5) {
-        try {
-          if (!(await clickNext(i === 0 ? 'click' : 'click-wide'))) break
-          if (i % 2) await tfSwitch(ctx, null)
-          const at = i % 2 ? B : A
-          for (const r of [RANGES[i % RANGES.length], RANGES[(i + 3) % RANGES.length]]) { if (ending()) return; await rangePress(ctx, at, r); await sleep(300) }
-          if (ending()) return
-          const dr = keyedRnd('range-date', i), ymd = [2016 + Math.floor(dr() * 10), 1 + Math.floor(dr() * 12), 1 + Math.floor(dr() * 28)]
-          // (--sync: THE QUIET DATE TURN, lib.mjs) the two sides jump in turns, the other one waiting idle: a date jump is never
-          // timed while the other browser on this runner does its own or goes back to the present
-          const turn = SYNC ? await beginTurn({ dir: SYNC, slot: SLOT, scope, step: i, first: turnFirst(roundNow, i), waitMs: lost ? 0 : TURN_WAIT_MS, now: Date.now, sleep, stop: ending }) : null
+        while (!ending() && errs < 5) {
+          // (--sync) every loop takes a turn step, a loop that fails before its jump too (skipTurn): the two sides' steps stay together
+          const turnStep = SYNC ? STEPS.take(scope) : null
+          let took = false
           try {
-            if (turn && turn.why === 'stopped') return
-            const quiet = turn ? { design: TURN_DESIGN, first: turn.first, alone: turn.alone, waitedMs: turn.waitedMs, ...(turn.why ? { why: turn.why } : {}) } : null
-            if (await dateJump(ctx, at, ymd, quiet && { quiet })) await toPresent(ctx)   // both panes, before the next scored switch
-          } finally {
-            if (turn) { const e = await endTurn({ dir: SYNC, slot: SLOT, turn, waitMs: lost ? 0 : TURN_WAIT_MS, now: Date.now, sleep, stop: ending }); noteTurn(turn, e); lost = /did not answer/.test(`${turn.why} ${e.why}`) || (lost && turn.alone) }
+            if (!(await clickNext(i === 0 ? 'click' : 'click-wide'))) break
+            if (i % 2) await tfSwitch(ctx, null)
+            const at = i % 2 ? B : A
+            for (const r of [RANGES[i % RANGES.length], RANGES[(i + 3) % RANGES.length]]) { if (ending()) return; await rangePress(ctx, at, r); await sleep(300) }
+            if (ending()) return
+            const dr = keyedRnd('range-date', i), ymd = [2016 + Math.floor(dr() * 10), 1 + Math.floor(dr() * 12), 1 + Math.floor(dr() * 28)]
+            const jump = async () => { if (await dateJump(ctx, at, ymd)) await toPresent(ctx) }   // both panes, before the next scored switch
+            if (SYNC) {
+              // THE QUIET DATE TURN (lib.mjs): settled, in turns, the row written after the turn with what really happened during it
+              took = true
+              const held = []
+              let t = null
+              rowHold = held
+              try { t = await dateTurn({ dir: SYNC, slot: SLOT, scope, step: turnStep, round: roundNow, state: turnState, waitMs: TURN_WAIT_MS, now: Date.now, sleep, stop: ending, settle: settlePage, jump }) } finally {
+                rowHold = null
+                for (const row of held) writeResult(row.trigger === 'date' ? { ...row, turn: turnStamp(t) } : row)
+                noteTurn(t || { first: false, quiet: false, alone: true, overlapMs: 0, settleMs: { arrive: 0, done: 0 }, waitedMs: 0, why: 'the turn did not finish' })
+              }
+              if (t.stopped) return
+            } else await jump()
+            i++; errs = 0
+          } catch (e) { errs++; i++; rigError(ctx, null, 'range', e); await sleep(1500); if (paneDate.size) await toPresent(ctx) } finally {
+            if (SYNC && !took) { skipTurn({ dir: SYNC, slot: SLOT, scope, step: turnStep }); noteTurn(null) }
           }
-          i++; errs = 0
-        } catch (e) { errs++; i++; rigError(ctx, null, 'range', e); await sleep(1500); if (paneDate.size) await toPresent(ctx) }
-      }
+        }
       } finally { if (SYNC) leaveTurns(SYNC, SLOT, scope) }   // (the peer's turns of this stage go on alone, never wait for this side)
     } })
   },
@@ -813,9 +844,9 @@ async function main() {
     else if (m.method === 'Network.responseReceived') { const q = barReqs.get(m.params.requestId); if (q) q.status = m.params.response.status }
     else if (m.method === 'Network.loadingFinished') { const q = barReqs.get(m.params.requestId); if (q) q.doneWall = q.sentWall + (m.params.timestamp - q.sent) * 1000 }
     else if (m.method === 'Network.loadingFailed') barReqs.delete(m.params.requestId)
-    if (m.method === 'Network.requestWillBeSent') { if (/\/api\/(bars|hist)/.test(m.params.request.url)) inFlight.set(m.params.requestId, { url: m.params.request.url, wallMs: m.params.wallTime * 1000 }) }
+    if (m.method === 'Network.requestWillBeSent') { if (/\/api\/(bars|hist)/.test(m.params.request.url)) { inFlight.set(m.params.requestId, { url: m.params.request.url, wallMs: m.params.wallTime * 1000 }); barsActiveAt = Date.now() } }
     else if (m.method === 'Network.loadingFinished' || m.method === 'Network.loadingFailed') {
-      const q = inFlight.get(m.params.requestId); inFlight.delete(m.params.requestId)
+      const q = inFlight.get(m.params.requestId); inFlight.delete(m.params.requestId); if (q) barsActiveAt = Date.now()
       if (q && m.method === 'Network.loadingFailed' && failedReqs.length < 200) failedReqs.push({ ...q, endWallMs: Date.now(), error: `${m.params.errorText || 'failed'}${m.params.canceled ? ' (cancelled by the page)' : ''}` })
     }
     if (m.method === 'Inspector.targetCrashed') { pageErrors.push('the page crashed'); stopWhy = stopWhy || 'the page crashed' }
@@ -972,7 +1003,7 @@ async function boxedRounds() {
     if (left < BOX_MIN_WINDOW_MS || (failed[w.s] || 0) >= 3) { await waitTill(end); continue }
     const before = recs.length
     STAGE_END = end
-    try { say(`── ${w.s} (box round ${w.k + 1}, ${Math.round(left / 1000)} s of its window left, ${queue.length} tickers left)`); stageNow = w.s; roundNow = w.k + 1; await STAGE[w.s](Math.min(320, Math.ceil(left / 1000 / BOX_TICKER_SEC[w.s]))); failed[w.s] = 0; notRun.delete(w.s) } catch (e) {
+    try { say(`── ${w.s} (box round ${w.k + 1}, ${Math.round(left / 1000)} s of its window left, ${queue.length} tickers left)`); stageNow = w.s; roundNow = w.k + 1; windowNow = w.start; await STAGE[w.s](Math.min(320, Math.ceil(left / 1000 / BOX_TICKER_SEC[w.s]))); failed[w.s] = 0; notRun.delete(w.s) } catch (e) {
       failed[w.s] = (failed[w.s] || 0) + 1; say(`   SURFACE ${w.s} stopped: ${e.message}`); notRun.set(w.s, e.message)
     } finally { STAGE_END = Infinity }
     meta.box.stages.push({ s: w.s, round: w.k + 1, from: Math.round((now - met.epoch) / 1000), to: Math.round((Date.now() - met.epoch) / 1000), rows: recs.length - before, failed: !!failed[w.s] })

@@ -64,12 +64,15 @@ MIXES = {"core": ["--surfaces", "charts"], "all": ["--surfaces", "range,charts",
 #: the triggers each mix asks verdict.py to grade beyond typed / click / arrow (recorded in pair.json)
 MIX_TRIGGERS = {"core": ["tf"], "all": ["tf", "date", "range"]}
 #: THE RIG DESIGN of each mix (recorded in pair.json `design`; verdict.py keeps noise per design and never reads one design's A/A
-#: for another's A/B). all 2 (2026-12-26): the date jumps of the two sides are taken in TURNS through --sync (lib.mjs beginTurn),
-#: each one timed while the other browser on the runner waits idle. Design 1 timed them side by side: the mix=all A/A of 2026-12-25
-#: had slot 2 faster on every pair's date p50 (-40 ms normal, -55 slow; slow p90 -545), the other browser's CPU, not production
-#: warmed by one side for the other (lib.mjs THE QUIET DATE TURN). The turns cost each side ~15-20% of its range-board steps
-#: (a side waits out the other's jump and its way back): ~25 date jumps a 20-minute normal side, ~22 slow (verdict.py MIN_EXTRA 8).
-MIX_DESIGN = {"core": 1, "all": 2}
+#: for another's A/B). all 3 (2026-12-26): the date jumps of the two sides are taken in TURNS through --sync (lib.mjs dateTurn),
+#: each side's page SETTLED (no long frame, no bars request, for 1 s; at most 8 s) before it hands over, and each row stamped
+#: quiet AFTER the jump only when no jump of the other side overlapped it. Design 1 timed them side by side: the mix=all A/A of
+#: 2026-12-25 had slot 2 faster on every pair's date p50 (-40 ms normal, -55 slow; slow p90 -545), the other browser's CPU (the
+#: other side's own date jump), not production warmed by one side for the other (lib.mjs THE QUIET DATE TURN). Design 2 was the
+#: turns with no settle and a stamp predicted before the jump (its A/A stays readable). Design 3 locksteps the whole range
+#: board, so every range-board trigger's contention differs from design 1, not only date's. The turns and settles cost each side
+#: a share of its range-board steps; expect ~20-25 date jumps a 20-minute side (verdict.py MIN_EXTRA 8, counted on quiet rows).
+MIX_DESIGN = {"core": 1, "all": 3}
 SIDES = ("base", "cand")
 
 

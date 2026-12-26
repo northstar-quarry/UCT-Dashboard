@@ -1,6 +1,6 @@
 // THE PURE PARTS OF THE SWEEP (unit-tested in lib.test.mjs): New York time, the candle comparison, the staged-paint rule,
 // the verdict of one switch, the ledger, the PNG reader of the pixel check, and the tables.
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { inflateSync } from 'node:zlib'
 
@@ -807,28 +807,39 @@ export async function meetPeers({ dir, slot, peers = 2, leadMs = 5000, waitMs, n
 /** a side that ends before it was ready says so, so its peer does not wait for it */
 export function goneFromSync(dir, slot) { try { writeFileSync(join(dir, `gone-${slot}`), '') } catch { /* the peer's own limit ends its wait */ } }
 
-// ── THE QUIET DATE TURN (2026-12-26, rig design 2 of the all mix) ──────────────────────────────────────────────────
-// The two sides of a pair are two browsers on ONE runner. The mix=all A/A of 2026-12-25 (c-aaun normal, c-aaus slow) had
-// slot 2 faster on date jumps in 8 of 8 pairs on both devices (p50 -40 / -55 ms, slow p90 -545 ms). It was NOT one side warming
-// production for the other: 97% (normal) and 85% (slow) of the date jumps asked the network nothing, the sides almost never
-// asked for a file the other had asked first (1 of 250 / 35 of 1724 requests), and the side that reached a date SECOND (slot 1, ~5 s behind in 90%
-// of the matched steps) was the SLOWER one. It was the other browser's CPU: a date jump the other side's own date jump or its
-// way back to the present overlapped took 263-426 ms (normal p50) against 76-81 ms with the other side quiet, and slot 2, ahead
-// by ~5 s, landed its jumps in slot 1's quiet phase while slot 1's landed on slot 2's heavy one.
-// So a date jump is now taken in TURNS: at each range-board step both sides arrive, the side named first jumps (and goes back
-// to the present) while the other waits idle, then the other jumps while the first waits; then both go on together. Who goes
-// first alternates by step (turnFirst), so each side is first in half its jumps; the slot order of the pair still alternates.
-// A peer that does not arrive or answer within waitMs, has gone, or has left the stage (leaveTurns: its range stage ended)
-// leaves this side's jump ALONE (stamped on its row: verdict.py does not grade the date jumps of a side with too many of them).
-// A turn's key is its scope (box round and range stage of the round) and its step.
-export const TURN_DESIGN = 2
+// ── THE QUIET DATE TURN (rig design 3 of the all mix, 2026-12-26) ──────────────────────────────────────────────────
+// The two sides of a pair are two browsers on ONE runner. In the mix=all A/A of 2026-12-25 (c-aaun normal, c-aaus slow),
+// slot 2 was faster on date jumps in 8 of 8 pairs on both devices (p50 -40 / -55 ms, slow p90 -545 ms).
+// It was NOT one side warming production for the other:
+//   * 97% (normal) and 85% (slow) of the date jumps made no network request;
+//   * a file the other side had already asked for came up in 1 of 250 / 35 of 1724 requests;
+//   * the side that reached a date SECOND (slot 1, a median 10-13 s behind in ~90% of the matched steps) was the SLOWER one.
+// It was the other browser's CPU. A date jump that overlapped the other side's own date jump took about 3x as long (normal p50
+// 270 against 77-80 ms with the other side on any other switch or idle). Slot 1, behind, landed its jumps on slot 2's.
+// So a date jump is taken in TURNS (dateTurn). At each step of the range board, each side first lets its own page go quiet
+// (settle: no long frame and no bars request in flight for 1 s, at most 8 s), then arrives. The side named first (turnFirst,
+// alternating by step) jumps and goes back to the present, then settles again, so its own tail is untimed and never lands on
+// the other's jump. Then it hands over, and the other jumps while the first waits idle.
+// The quiet stamp is TRUTHFUL. Every turn writes its own jump interval (start to after its settle) into the sync dir. After
+// the jump, the row is quiet only when no jump interval of the peer overlapped it, whatever the hand-over did (a peer that
+// timed out, a lost side's one look, the window's end). verdict.py grades date on quiet rows alone.
+// Design 3 locksteps the whole range board, not only its date jumps: both sides start each step together, so the contention of
+// its clicks, timeframe and range presses differs from design 1 too. Its noise is its own A/A's.
+// (Design 2, 2026-12-26 earlier: the same turns with no settle and a stamp predicted before the jump; its rows carry `quiet`.)
+export const TURN_DESIGN = 3
 /** the slot that takes the first date jump of step `step` of box round `round` */
 export const turnFirst = (round, step) => ((round + step) % 2) + 1
 const turnFile = (dir, what, key, slot) => join(dir, `turn-${what}-${key}-${slot}.json`)
 const keyOf = (scope, step) => `${scope}-${step}`
 const putTurn = (f, o) => { const t = `${f}.tmp`; writeFileSync(t, JSON.stringify(o)); renameSync(t, f) }
 const readTurn = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')) } catch { return null } }
-/** wait for `file` of the peer: {got} or {why} (gone, stopped, late) */
+/** The steps of a stage: keyed by its box WINDOW (the same on both sides, from one epoch), counted on across a stage entered twice
+ *  in one window; every loop of the stage takes a step, a failed one too (skipTurn), so the two sides' counts stay together. */
+export function turnSteps() {
+  const next = new Map()
+  return { take: (scope) => { const n = next.get(scope) || 0; next.set(scope, n + 1); return n }, taken: (scope) => next.get(scope) || 0 }
+}
+/** wait for `file` of the peer: {got} or {why} (gone, left, stopped, late) */
 async function waitTurn({ dir, slot, scope, file, waitMs, now, sleep, stop, t0 }) {
   for (;;) {
     const got = readTurn(file)
@@ -840,87 +851,135 @@ async function waitTurn({ dir, slot, scope, file, waitMs, now, sleep, stop, t0 }
     await sleep(50)
   }
 }
-/** A side at the date jump of step `step` of `scope`: arrives, then (first) waits for the peer to arrive, or (second) for the
- *  peer's turn to be over. {first, alone, why, waitedMs}: alone = this jump is not quiet (no peer, or the peer went alone);
- *  why 'stopped' = no jump. waitMs 0 = one look, no wait (a peer that did not answer before: sweep.mjs waits for it once). */
-export async function beginTurn({ dir, slot, scope, step, first, waitMs = 45000, now = Date.now, sleep, stop = () => false }) {
-  const t0 = now(), me = slot === first, key = keyOf(scope, step)
-  putTurn(turnFile(dir, 'at', key, slot), { slot, at: t0 })
-  const w = await waitTurn({ dir, slot, scope, file: turnFile(dir, me ? 'at' : 'done', key, 3 - slot), waitMs, now, sleep, stop, t0 })
-  const alone = !!w.why || !!(w.got && w.got.alone)
-  return { scope, key, first: me, alone, why: w.why ?? (alone ? 'the other side went alone' : null), waitedMs: now() - t0 }
+/** every jump interval the peer wrote: [{key, start, end|null}] */
+function peerJumps(dir, slot) {
+  const out = [], re = new RegExp(`^turn-jump-(.+)-${3 - slot}\\.json$`)
+  for (const f of readdirSync(dir)) { const m = re.exec(f); if (m) { const j = readTurn(join(dir, f)); if (j && Number.isFinite(j.start)) out.push({ key: m[1], start: j.start, end: Number.isFinite(j.end) ? j.end : null }) } }
+  return out
+}
+/** ms of [a, b] covered by the peer's jumps (a jump still open runs to b) */
+export function overlapMs(jumps, a, b) { let ms = 0; for (const j of jumps) ms += Math.max(0, Math.min(b, j.end ?? b) - Math.max(a, j.start)); return ms }
+/** a step this side could not take (an error before its jump, no ticker left): said at once, so the peer never waits for it */
+export function skipTurn({ dir, slot, scope, step, now = Date.now }) {
+  const key = keyOf(scope, step), t = now()
+  putTurn(turnFile(dir, 'at', key, slot), { slot, at: t, skipped: true }); putTurn(turnFile(dir, 'done', key, slot), { slot, at: t, skipped: true, alone: true })
+}
+/**
+ * ONE date turn: settle, arrive, wait (first: for the peer to arrive; second: for the peer's turn to be over), jump, settle,
+ * hand over, (first) wait for the peer's turn to be over. `jump()` makes the date jump and the way back; `settle()` resolves
+ * the ms it waited for this side's page to go quiet. `state.lost` (per stage): a peer that did not ARRIVE once is looked for
+ * once a turn after that, never waited for; the wait for the peer's done is always the whole waitMs (only the stage's end at
+ * the ARRIVAL stops a turn: a first side never cuts the second's jump short).
+ * Returns { key, first, stopped, alone, quiet, overlapMs, settleMs: {arrive, done}, waitedMs, why, jumped }.
+ */
+export async function dateTurn({ dir, slot, scope, step, round, jump, settle = async () => 0, state = {}, waitMs = 45000, now = Date.now, sleep, stop = () => false }) {
+  const first = turnFirst(round, step) === slot, key = keyOf(scope, step), t0 = now()
+  const out = { key, first, stopped: false, alone: false, quiet: false, overlapMs: 0, settleMs: { arrive: 0, done: 0 }, waitedMs: 0, why: null, jumped: null }
+  out.settleMs.arrive = await settle()
+  putTurn(turnFile(dir, 'at', key, slot), { slot, at: now() })
+  const tw = now()
+  const w = await waitTurn({ dir, slot, scope, file: turnFile(dir, first ? 'at' : 'done', key, 3 - slot), waitMs: first && state.lost ? 0 : waitMs, now, sleep, stop, t0: tw })
+  out.waitedMs = now() - tw
+  if (w.why === 'stopped') { out.stopped = true; out.why = 'stopped'; putTurn(turnFile(dir, 'done', key, slot), { slot, at: now(), stopped: true }); return out }
+  if (w.why) { out.alone = true; out.why = w.why; if (/did not answer/.test(w.why) && first) state.lost = true }
+  else { out.alone = !!w.got.alone; if (out.alone) out.why = 'the other side went alone'; if (first) state.lost = false }
+  const start = now(), jf = turnFile(dir, 'jump', key, slot)
+  putTurn(jf, { start })
+  let end = null
+  try { out.jumped = await jump() } finally {
+    out.settleMs.done = await settle()
+    end = now(); putTurn(jf, { start, end })
+    putTurn(turnFile(dir, 'done', key, slot), { slot, at: end, alone: out.alone })
+  }
+  if (first && !out.alone) {
+    const t1 = now(), e = await waitTurn({ dir, slot, scope, file: turnFile(dir, 'done', key, 3 - slot), waitMs, now, sleep, stop: () => false, t0: t1 })
+    out.waitedMs += now() - t1
+    if (e.why) { out.alone = true; out.why = e.why }
+  }
+  // THE STAMP, after the fact: quiet = no jump of the peer overlapped this one (start to the end of this side's settle)
+  out.overlapMs = Math.round(overlapMs(peerJumps(dir, slot), start, end))
+  out.quiet = out.overlapMs === 0
+  return out
 }
 /** this side's range stage of `scope` is over (a `finally`): a peer still at its turns of that scope goes on alone at once */
 export function leaveTurns(dir, slot, scope) { try { putTurn(turnFile(dir, 'out', scope, slot), { slot }) } catch { /* the peer's own limit ends its wait */ } }
-/** The jump of step `turn.key` is over (always called, a skipped or failed jump too): says so, and the side that went first waits
- *  for the peer's jump to be over before it goes on. {waitedMs, alone} */
-export async function endTurn({ dir, slot, turn, waitMs = 45000, now = Date.now, sleep, stop = () => false }) {
-  const t0 = now()
-  putTurn(turnFile(dir, 'done', turn.key, slot), { slot, at: t0, alone: !!turn.alone })
-  if (!turn.first || turn.alone) return { waitedMs: 0, alone: !!turn.alone }
-  const w = await waitTurn({ dir, slot, scope: turn.scope, file: turnFile(dir, 'done', turn.key, 3 - slot), waitMs, now, sleep, stop, t0 })
-  return { waitedMs: now() - t0, alone: !!w.why, why: w.why ?? null }
-}
+/** a stage of `scope` entered again in its window: this side is back, its earlier leave no longer holds */
+export function rejoinTurns(dir, slot, scope) { try { rmSync(turnFile(dir, 'out', scope, slot), { force: true }) } catch { /* the peer may wait once */ } }
 
-// node lib.mjs --self-check: the quiet date turn
-export async function turnSelfCheck({ begin = beginTurn, end = endTurn, first = turnFirst, leave = leaveTurns, tmpDir }) {
+// node lib.mjs --self-check: the quiet date turn (two simulated sides on one clock)
+export async function turnSelfCheck({ turn = dateTurn, first = turnFirst, leave = leaveTurns, skip = skipTurn, steps = turnSteps, tmpDir }) {
   const fails = []
   let clock = 0
   const tick = async (ms) => { clock += ms; await new Promise((r) => setImmediate(r)) }
   const now = () => clock
   const dirOf = (name) => { const d = join(tmpDir, `turn-${name}`); mkdirSync(d, { recursive: true }); return d }
+  const busy = async (ms) => { const end = clock + ms; while (clock < end) await tick(10) }
   // (a) who goes first alternates by step, and each slot is first in half the steps of a round, in every round
   for (let round = 1; round <= 3; round++) {
     const f = Array.from({ length: 10 }, (_, i) => first(round, i))
     if (f.filter((x) => x === 1).length !== 5 || f.some((x, i) => i && x === f[i - 1]) || f.some((x) => x !== 1 && x !== 2)) fails.push(`turnFirst of round ${round}: ${f.join(' ')}, wanted 1 and 2 by turns`)
   }
-  // (b) two sides at one step: the first jumps only once the other has arrived, the second only once the first's turn is over,
-  // and the first goes on only once the second's is over. Every jump is quiet and neither is alone.
+  // (b) two sides, four steps: each jump while the other side is idle, the first slot by turns, every row quiet; the second side's
+  // jump starts only after the first side's tail has SETTLED (its settle is inside its turn), and each side's own settle is waited
   const d = dirOf('b'), log = []
-  const side = async (slot, arriveAt, jumpMs) => {
-    while (clock < arriveAt) await tick(10)
-    const t = await begin({ dir: d, slot, scope: '1-1', step: 0, first: 1, waitMs: 45000, now, sleep: tick })
-    log.push([clock, `jump ${slot}`])
-    await tick(jumpMs)
-    log.push([clock, `over ${slot}`])
-    const e = await end({ dir: d, slot, turn: t, waitMs: 45000, now, sleep: tick })
-    log.push([clock, `on ${slot}`])
-    return { t, e }
+  const side = async (slot, arriveAt, jumpMs, settleMs) => {
+    const st = {}, res = []
+    for (let s = 0; s < 4; s++) {
+      while (clock < arriveAt + s * 1000) await tick(10)
+      res.push(await turn({ dir: d, slot, scope: 'w0', step: s, round: 1, state: st, now, sleep: tick, waitMs: 45000,
+        settle: async () => { await busy(settleMs); return settleMs },
+        jump: async () => { log.push([clock, 'jump', slot, s]); await busy(jumpMs); log.push([clock, 'over', slot, s]); return 'row' } }))
+    }
+    return res
   }
-  const [s1, s2] = await Promise.all([side(1, 0, 2000), side(2, 3000, 1500)])
-  const at = (w) => (log.find((x) => x[1] === w) || [NaN])[0]
-  if (!(at('jump 1') >= 3000) || !(at('jump 2') >= at('over 1')) || !(at('on 1') >= at('over 2')) || s1.t.alone || s2.t.alone || !s1.t.first || s2.t.first)
-    fails.push(`two sides at one step: ${JSON.stringify(log)} ${JSON.stringify([s1.t, s2.t])}, wanted 1 to jump after 2 arrived (3 s), 2 after 1 was over, 1 on after 2 was over, neither alone`)
-  // (c) the peer has gone: alone at once
-  const d2 = dirOf('c'); goneFromSync(d2, 2); clock = 0
-  const g = await begin({ dir: d2, slot: 1, scope: 's', step: 0, first: 1, now, sleep: tick })
-  if (!g.alone || g.waitedMs > 1000) fails.push(`a gone peer: ${JSON.stringify(g)}, wanted alone at once`)
-  // (d) the peer never arrives: alone after the wait, not before it; the second side never answered: the first goes on after the wait
-  const d3 = dirOf('d'); clock = 0
-  const l = await begin({ dir: d3, slot: 1, scope: 's', step: 0, first: 1, waitMs: 30000, now, sleep: tick })
-  if (!l.alone || l.waitedMs < 30000 || l.waitedMs > 31000) fails.push(`a peer that never arrives: ${JSON.stringify(l)}, wanted alone after 30 s`)
-  const d4 = dirOf('d2'); clock = 0; putTurn(turnFile(d4, 'at', keyOf('s', 0), 2), { slot: 2, at: 0 })
-  const t4 = await begin({ dir: d4, slot: 1, scope: 's', step: 0, first: 1, waitMs: 30000, now, sleep: tick })
-  const e4 = await end({ dir: d4, slot: 1, turn: t4, waitMs: 30000, now, sleep: tick })
-  if (t4.alone || !e4.alone || e4.waitedMs < 30000 || e4.waitedMs > 31000) fails.push(`a second side that never ends its turn: ${JSON.stringify([t4, e4])}, wanted the first on after 30 s`)
-  // (e) the first side went alone (its peer was late): the late side's jump is alone too (the first is no longer waiting)
-  const d5 = dirOf('e'); clock = 0; putTurn(turnFile(d5, 'done', keyOf('s', 0), 1), { slot: 1, at: 0, alone: true })
-  const t5 = await begin({ dir: d5, slot: 2, scope: 's', step: 0, first: 1, now, sleep: tick })
-  if (!t5.alone || t5.first) fails.push(`a late side after the first went alone: ${JSON.stringify(t5)}, wanted alone`)
-  // (f) a stopped run: no jump (why 'stopped'), never a wait
-  const d6 = dirOf('f'); clock = 0
-  const t6 = await begin({ dir: d6, slot: 2, scope: 's', step: 0, first: 1, now, sleep: tick, stop: () => true })
-  if (t6.why !== 'stopped' || t6.waitedMs > 1000) fails.push(`a stopped run: ${JSON.stringify(t6)}, wanted stopped at once`)
-  // (g) the peer left the stage (its range stage of this scope ended): alone at once; a peer that left ANOTHER scope is waited for
-  const d7 = dirOf('g'); clock = 0; leave(d7, 2, 's')
-  const t7 = await begin({ dir: d7, slot: 1, scope: 's', step: 3, first: 1, waitMs: 30000, now, sleep: tick })
-  const t8 = await begin({ dir: d7, slot: 1, scope: 't', step: 3, first: 1, waitMs: 30000, now, sleep: tick })
-  if (!t7.alone || t7.waitedMs > 1000 || !t8.alone || t8.waitedMs < 30000) fails.push(`a peer that left the stage: ${JSON.stringify([t7, t8])}, wanted alone at once in its scope, waited for in another`)
-  // (h) one look (waitMs 0): a peer already there is a turn; one not there is alone without a wait
-  const d8 = dirOf('h'); clock = 0; putTurn(turnFile(d8, 'at', keyOf('s', 1), 2), { slot: 2, at: 0 })
-  const t9 = await begin({ dir: d8, slot: 1, scope: 's', step: 1, first: 1, waitMs: 0, now, sleep: tick })
-  const t10 = await begin({ dir: d8, slot: 1, scope: 's', step: 2, first: 1, waitMs: 0, now, sleep: tick })
-  if (t9.alone || !t10.alone || t10.waitedMs > 100) fails.push(`one look: ${JSON.stringify([t9, t10])}, wanted a turn with the peer there, alone at once without`)
+  const [r1, r2] = await Promise.all([side(1, 0, 2000, 400), side(2, 3000, 1500, 700)])
+  for (let s = 0; s < 4; s++) {
+    const f = first(1, s), a = log.find((x) => x[1] === 'over' && x[2] === f && x[3] === s), b = log.find((x) => x[1] === 'jump' && x[2] === 3 - f && x[3] === s)
+    const settleOfFirst = f === 1 ? 400 : 700
+    if (!a || !b || b[0] < a[0] + settleOfFirst) fails.push(`step ${s}: the second side jumped at ${b && b[0]}, the first's jump was over at ${a && a[0]} and settles ${settleOfFirst} ms: wanted the second after the first's settle`)
+    for (const [r, slot] of [[r1[s], 1], [r2[s], 2]]) if (!r.quiet || r.alone || r.first !== (f === slot) || r.overlapMs !== 0 || r.settleMs.arrive <= 0 || r.settleMs.done <= 0) fails.push(`step ${s} slot ${slot}: ${JSON.stringify(r)}, wanted quiet, not alone, first ${f === slot}, both settles waited`)
+  }
+  // (c) THE STAMP IS TRUTHFUL: a peer whose jump overlaps this one (it went on alone) makes this row NOT quiet, whatever the hand-over said
+  const dc = dirOf('c'); clock = 0
+  // (slot 1 is second at round 1 step 0: the peer's done says all is well, but its jump is still open)
+  putTurn(turnFile(dc, 'done', keyOf('w', 0), 2), { slot: 2, at: 0, alone: false }); putTurn(turnFile(dc, 'jump', keyOf('w', 0), 2), { start: 100 })
+  const c1 = await turn({ dir: dc, slot: 1, scope: 'w', step: 0, round: 1, now, sleep: tick, waitMs: 2000, jump: async () => { await busy(500) } })
+  if (c1.quiet || c1.alone || !(c1.overlapMs >= 300)) fails.push(`a peer's jump overlapping this one: ${JSON.stringify(c1)}, wanted not quiet (overlap >= 300 ms) though the hand-over held`)
+  // (d) a peer that never arrives: alone after the wait; the next turn as first is ONE look (lost), not another wait; a peer that
+  // never jumped leaves the rows quiet (the stamp is what happened, not the hand-over). (Round 0, even steps: slot 1 is first.)
+  const dd = dirOf('d'); clock = 0; const sd = {}
+  const d1 = await turn({ dir: dd, slot: 1, scope: 'w', step: 0, round: 0, state: sd, now, sleep: tick, waitMs: 30000, jump: async () => {} })
+  const d2 = await turn({ dir: dd, slot: 1, scope: 'w', step: 2, round: 0, state: sd, now, sleep: tick, waitMs: 30000, jump: async () => {} })
+  if (!d1.alone || d1.waitedMs < 30000 || !sd.lost || !d2.alone || d2.waitedMs > 200 || !d1.quiet) fails.push(`a peer that never arrives: ${JSON.stringify([d1, d2, sd])}, wanted alone after 30 s, then lost: one look`)
+  // (e) the peer answers again: a lost side that finds it on its one look is back in turns (lost cleared)
+  putTurn(turnFile(dd, 'at', keyOf('w', 4), 2), { slot: 2, at: clock }); putTurn(turnFile(dd, 'done', keyOf('w', 4), 2), { slot: 2, at: clock, alone: false })
+  const d3 = await turn({ dir: dd, slot: 1, scope: 'w', step: 4, round: 0, state: sd, now, sleep: tick, waitMs: 30000, jump: async () => {} })
+  if (d3.alone || sd.lost) fails.push(`a lost side whose peer is back: ${JSON.stringify([d3, sd])}, wanted lost cleared`)
+  // (f) a gone peer, a peer that left the stage: alone at once
+  const df = dirOf('f'); goneFromSync(df, 2); clock = 0
+  const f1 = await turn({ dir: df, slot: 1, scope: 'w', step: 0, round: 1, now, sleep: tick, jump: async () => {} })
+  const dg = dirOf('g'); leave(dg, 2, 'w'); clock = 0
+  const g1 = await turn({ dir: dg, slot: 1, scope: 'w', step: 0, round: 1, now, sleep: tick, waitMs: 30000, jump: async () => {} })
+  const g2 = await turn({ dir: dg, slot: 1, scope: 'x', step: 0, round: 1, now, sleep: tick, waitMs: 30000, jump: async () => {} })
+  if (!f1.alone || f1.waitedMs > 1000 || !g1.alone || g1.waitedMs > 1000 || !g2.alone || g2.waitedMs < 30000) fails.push(`a gone / departed peer: ${JSON.stringify([f1, g1, g2])}, wanted alone at once (another scope waited for)`)
+  // (g) the stage's end at the arrival: STOPPED (no jump, never "alone"); the stage's end during the first's wait for the second's done
+  // does NOT cut it short (the second's jump is still on)
+  const dh = dirOf('h'); clock = 0; let jumped = false
+  const h1 = await turn({ dir: dh, slot: 2, scope: 'w', step: 0, round: 1, now, sleep: tick, stop: () => true, jump: async () => { jumped = true } })
+  if (!h1.stopped || h1.alone || jumped || h1.why !== 'stopped') fails.push(`a stopped turn: ${JSON.stringify(h1)}, wanted stopped, not alone, no jump`)
+  const di = dirOf('i'); clock = 0; putTurn(turnFile(di, 'at', keyOf('w', 0), 2), { slot: 2, at: 0 })
+  const i1p = turn({ dir: di, slot: 1, scope: 'w', step: 0, round: 0, now, sleep: tick, waitMs: 30000, stop: () => clock > 50, jump: async () => {} })
+  const i2 = (async () => { while (clock < 3000) await tick(10); putTurn(turnFile(di, 'done', keyOf('w', 0), 2), { slot: 2, at: clock, alone: false }) })()
+  const [i1] = await Promise.all([i1p, i2])
+  if (i1.alone || i1.waitedMs < 2500) fails.push(`the stage's end during the first's wait for the second's done: ${JSON.stringify(i1)}, wanted the wait kept to the second's done`)
+  // (h) a skipped step answers at once: the peer neither waits as first nor as second
+  const dj = dirOf('j'); clock = 0; skip({ dir: dj, slot: 2, scope: 'w', step: 0, now }); skip({ dir: dj, slot: 2, scope: 'w', step: 1, now })
+  const j0 = await turn({ dir: dj, slot: 1, scope: 'w', step: 0, round: 1, now, sleep: tick, waitMs: 30000, jump: async () => {} })
+  const j1 = await turn({ dir: dj, slot: 1, scope: 'w', step: 1, round: 1, now, sleep: tick, waitMs: 30000, jump: async () => {} })
+  if (j0.waitedMs > 1000 || j1.waitedMs > 1000 || !j0.quiet || !j1.quiet) fails.push(`a skipped step of the peer: ${JSON.stringify([j0, j1])}, wanted no wait either way`)
+  // (i) the steps of a window count on across a second entry of the stage; another window counts from 0
+  const S = steps(); const a = [S.take('w1'), S.take('w1'), S.take('w1'), S.take('w2'), S.take('w1')]
+  if (a.join() !== '0,1,2,0,3') fails.push(`turnSteps: ${a.join()}, wanted 0,1,2,0,3`)
   return fails
 }
 
@@ -990,11 +1049,11 @@ export function halfDaySelfCheck(compare = compareBars) {
   return fails
 }
 if (process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('/switch-rig/lib.mjs') && process.argv.includes('--self-check')) {
-  const { mkdtempSync, rmSync } = await import('node:fs'), { tmpdir } = await import('node:os')
+  const { mkdtempSync } = await import('node:fs'), { tmpdir } = await import('node:os')
   const tmpDir = mkdtempSync(join(tmpdir(), 'rig-box-'))
   let fails
   try { fails = [...halfDaySelfCheck(), ...await boxSelfCheck({ tmpDir }), ...await turnSelfCheck({ tmpDir })] } finally { rmSync(tmpDir, { recursive: true, force: true }) }
   for (const f of fails) console.log('self-check FAILED:', f)
-  console.log(fails.length ? `${fails.length} failure(s)` : 'lib self-check: a half day drawn to 13:00 matches its post-market server, a stalled one is behind by 12, a full day closes at 16:00 both ways; the time box: its windows and refusals, two sides ready 7 minutes apart on one epoch, a gone or absent peer; the quiet date turn: first by turns, one side jumps while the other waits, a gone, absent, late, stopped or departed peer, one look')
+  console.log(fails.length ? `${fails.length} failure(s)` : 'lib self-check: a half day drawn to 13:00 matches its post-market server, a stalled one is behind by 12, a full day closes at 16:00 both ways; the time box: its windows and refusals, two sides ready 7 minutes apart on one epoch, a gone or absent peer; the quiet date turn: first by turns, each jump after the other side settled, a truthful stamp, lost and back, gone / departed / stopped / skipped peers, steps per window')
   process.exit(fails.length ? 1 : 0)
 }

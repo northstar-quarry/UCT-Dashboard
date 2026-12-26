@@ -1,18 +1,19 @@
 """RAIL: THE QUIET DATE TURN and THE RIG DESIGN of the cloud A/B's all mix (scripts/proofs/switch-rig, 2026-12-26).
 
 The mix=all A/A of 2026-12-25 had slot 2 faster on the date p50 of every pair on both devices (-40 ms normal, -55 slow; slow
-p90 -545). The cause was the OTHER BROWSER on the runner, not production warmed by one side for the other (lib.mjs THE QUIET
-DATE TURN has the numbers). So design 2 of the all mix takes the two sides' date jumps in TURNS, and noise is kept per design.
+p90 -545). The cause was the OTHER BROWSER on the runner (its own date jump), not production warmed by one side for the other
+(lib.mjs THE QUIET DATE TURN has the numbers). Design 3 of the all mix takes the two sides' date jumps in TURNS, each side's
+page SETTLED before it hands over, each row stamped quiet AFTER the jump from what the peer really did; noise is kept per design.
 What this rail holds:
 
-  * pair.py records the design of each mix in pair.json, and it is verdict.py's own (DESIGN);
-  * noise.json is read per design, by its key AND its `design` field: the design-1 `<device>/all` entries are never applied to
-    a design-2 A/B, nor a design-2 entry to a design-1 one; the core entry stays the bare device;
-  * a folder of two designs is refused; a pair.json without a design is design 1 (every run before this one reads as it did);
-  * a design-2 side whose date jumps were not taken in turns (more than TURN_ALONE_MAX alone or unstamped) is not graded on date;
-  * sweep.mjs takes every timed date jump of the range board inside a turn (beginTurn before it, endTurn in a finally), only
-    with --sync, and stamps the turn on the row;
-  * lib.mjs's own self-check of the turn (the order of the two sides' jumps, a gone / absent / late / stopped peer) passes.
+  * pair.py records the design of each mix in pair.json, and it is verdict.py's own (DESIGN, all = 3);
+  * noise.json is read per design, by its key AND its `design` field; a folder of two designs is refused; no design = 1;
+  * (design >= 2) date is graded on QUIET jumps alone (MIN_EXTRA counts them); a side with too many not quiet is not graded;
+    base's and the candidate's not-quiet shares 10 points apart, or a moved date ORDER (second - first gap), is UNRESOLVED;
+  * sweep.mjs takes every timed date jump inside lib's dateTurn (only with --sync), its steps per box window, a failed loop's
+    step skipped out loud, the rows held and written with the stamp the turn RETURNED, its page settled through the probe;
+  * lib.mjs's own self-check of the turn (two simulated sides: settle before the hand-over, a truthful stamp, lost and back,
+    gone / departed / stopped / skipped peers, steps per window) passes.
 
 Standard library + pytest (node for the lib self-check, skipped without it).
 """
@@ -43,7 +44,7 @@ def _pair(n, design=None, quiet=None, n_date=20):
 
 
 def test_pair_records_the_design_of_its_mix_and_it_is_the_verdicts():
-    assert P.MIX_DESIGN == V.DESIGN == {"core": 1, "all": 2}
+    assert P.MIX_DESIGN == V.DESIGN == {"core": 1, "all": 3}
     src = (RIG / "pair.py").read_text(encoding="utf-8")
     assert '"design": MIX_DESIGN[a.mix]' in src, "pair.json must record the design"
     assert '"box", "turns")' in src, "pair.json must carry the sweep's turn facts (rig-meta turns)"
@@ -100,14 +101,93 @@ def test_the_sweep_takes_every_timed_date_jump_in_a_turn():
     calls = [m.start() for m in re.finditer(r"await dateJump\(", src)]
     assert len(calls) == 1, "one timed date jump in the sweep (the range board's): a second one would be timed outside the turn"
     i = calls[0]
-    before, after = src[max(0, i - 1200):i], src[i:i + 900]
-    assert "const turn = SYNC ? await beginTurn(" in before, "the turn begins before the date jump, with --sync"
-    assert "first: turnFirst(roundNow, i)" in before, "who goes first alternates by step"
-    assert "finally {" in after and "await endTurn(" in after.split("finally {", 1)[1][:300], "the turn ends in a finally (a failed jump too)"
-    assert "{ quiet }" in after[:200], "the turn is stamped on the row"
+    body = src[i - 2000:i + 2600]
+    assert "const jump = async () => { if (await dateJump(" in body, "the jump is handed to the turn"
+    call = re.search(r"t = await dateTurn\(\{([^}]*)\}\)", body)
+    assert call, "the jump runs inside lib's dateTurn"
+    args = call.group(1)
+    for want in ("step: turnStep", "round: roundNow", "state: turnState", "settle: settlePage", "jump", "waitMs: TURN_WAIT_MS", "stop: ending"):
+        assert want in args, f"dateTurn without {want!r}: {args}"
+    assert "first" not in args, "who goes first is lib's (turnFirst of the round and step), never the sweep's"
+    assert "if (SYNC) {" in body and "} else await jump()" in body, "a turn only with --sync"
+    # the rows held during the turn, written after it with the stamp it RETURNED
+    assert "rowHold = held" in body and "rowHold = null" in body
+    assert "writeResult(row.trigger === 'date' ? { ...row, turn: turnStamp(t) } : row)" in body
+    stamp = re.search(r"const turnStamp = \(t\) => t \? \{([^}]*)\}", src)
+    assert stamp and "quiet: t.quiet" in stamp.group(1) and "first: t.first" in stamp.group(1) and "overlapMs: t.overlapMs" in stamp.group(1), "the stamp is the turn's own result"
+    assert re.search(r"quiet: false, why: 'the turn did not finish'", src), "a turn that threw is never stamped quiet"
+    assert "emitRow(net ? { ...full, net } : full)" in src and "const emitRow = (o) => { if (rowHold) rowHold.push(o); else writeResult(o) }" in src
+    # the steps: per box window, one per loop, a loop that never reached its turn skipped out loud
+    assert "scope = `w${windowNow ?? roundNow}`" in src and "windowNow = w.start" in src
+    assert "const turnStep = SYNC ? STEPS.take(scope) : null" in body
+    assert re.search(r"finally \{\s*if \(SYNC && !took\) \{ skipTurn\(\{ dir: SYNC, slot: SLOT, scope, step: turnStep \}\)", body), "a failed loop's step is skipped out loud"
+    assert "took = true" in body
+    assert re.search(r"\} finally \{ if \(SYNC\) leaveTurns\(SYNC, SLOT, scope\) \}", src) and "if (SYNC) rejoinTurns(SYNC, SLOT, scope)" in src
     assert "turns: meta.turns" in src, "rig-meta.json carries the turn facts"
-    assert re.search(r"\} finally \{ if \(SYNC\) leaveTurns\(SYNC, SLOT, scope\) \}", src), "a range stage that ends says so (the peer never waits for it)"
-    assert src.count("waitMs: lost ? 0 : TURN_WAIT_MS") == 2, "a peer that did not answer is waited for once a stage, then looked at once a turn"
+
+
+def test_the_settle_waits_for_a_quiet_page_bounded():
+    src = (RIG / "sweep.mjs").read_text(encoding="utf-8")
+    m = re.search(r"async function settlePage\(\) \{(.*?)\n\}", src, re.S)
+    assert m, "settlePage"
+    body = m.group(1)
+    assert "SETTLE_QUIET_MS = 1000, SETTLE_CAP_MS = 8000" in src
+    assert "!inFlight.size && now - barsActiveAt >= SETTLE_QUIET_MS && q >= SETTLE_QUIET_MS" in body, "quiet = no bars request and no long frame for 1 s"
+    assert "now - t0 >= SETTLE_CAP_MS" in body, "capped"
+    assert "__sweep.quietMs()" in body
+    assert src.count("barsActiveAt = Date.now()") == 2, "a bars request's start and end both move the settle"
+    probe = (RIG / "page-probe.js").read_text(encoding="utf-8")
+    assert re.search(r"api\.quietMs = \(\) => Math\.round\(performance\.now\(\) - longFrames\.reduce", probe)
+    assert "settleSec" in src and "settleCapped" in src, "the settle is recorded in rig-meta"
+
+
+def _p3(n, notq=(), first=lambda j: j % 2 == 0, ms=lambda s, j: 100, n_date=20, cand_notq=None):
+    meta = {"mix": "all", "triggers": ["tf", "date", "range"], "design": 3}
+    def side(s):
+        nq = cand_notq if (s == "cand" and cand_notq is not None) else notq
+        return [{"surface": "charts", "trigger": "date", "board": "range", "ms": ms(s, j), "sym": f"S{j}", "status": "shown", "charts": [],
+                 "turn": {"design": 3, "first": first(j), "quiet": j not in nq}} for j in range(n_date)]
+    return {"n": str(n), "base": side("base"), "cand": side("cand"), "meta": meta, "ok": True, "why": []}
+
+
+def test_design_three_grades_quiet_jumps_only_and_counts_them_for_min_extra():
+    p = _p3(1, notq=(3, 7), ms=lambda s, j: 5000 if j in (3, 7) else 100)
+    V.mark_quiet([p])
+    assert [r["ms"] for r in p["base"] if V.scored(r)] == [100] * 18, "not-quiet jumps are never graded"
+    assert V.n_of(p["base"], "date") == 18
+    assert sum(1 for r in p["base"] if V.scored_any(r)) == 20, "the counts still see every jump"
+    V.mark_quiet([p])   # idempotent
+    assert V.n_of(p["base"], "date") == 18
+    # design 2: the stamp before the jump (`quiet.alone`)
+    q = {"n": "1", "meta": {"design": 2}, "base": [{"surface": "charts", "trigger": "date", "ms": 1, "quiet": {"alone": a}} for a in (False, True, False)], "cand": []}
+    V.mark_quiet([q])
+    assert V.n_of(q["base"], "date") == 2
+
+
+def test_min_extra_is_counted_on_quiet_jumps():
+    good = [_p3(i + 1, notq=(0, 5), n_date=9) for i in range(2)]   # 2 of 9 not quiet (22%: under the gate), 7 quiet
+    V.mark_quiet(good)
+    assert "fewer than" in (V.gradable(good).get("date") or "")
+    good = [_p3(i + 1, notq=(0, 5), n_date=10) for i in range(2)]  # 8 quiet
+    V.mark_quiet(good)
+    assert V.gradable(good).get("date") is None
+
+
+def test_the_share_rule_flags_past_ten_points():
+    assert V.share_why([_p3(1, notq=(0, 5), cand_notq=(0, 5, 10))]) is None          # 10% vs 15%: 5 points
+    assert V.share_why([_p3(1, notq=(), cand_notq=(0, 5, 10))]) is not None          # 0% vs 15%
+    assert V.share_why([_p3(1, notq=(), cand_notq=(0, 5))]) is None                  # 0% vs 10%: not past 10
+    assert V.TURN_SHARE_POINTS == 10.0
+
+
+def test_the_date_order_gap_is_cand_minus_base_of_second_minus_first():
+    # base: second-position jumps 40 ms slower than first; the candidate: no gap. d = 0 - 40
+    p = _p3(1, ms=lambda s, j: 100 + (40 if s == "base" and j % 2 == 1 else 0))
+    V.mark_quiet([p])
+    assert V.order_gaps([p]) == [-40.0]
+    p2 = _p3(2, notq=tuple(range(1, 20, 2))[:7])   # only 3 second-position quiet jumps a side: under ORDER_MIN
+    V.mark_quiet([p2])
+    assert V.order_gaps([p2]) == []
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")

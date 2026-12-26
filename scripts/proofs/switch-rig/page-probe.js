@@ -458,6 +458,8 @@
     const e = t0 == null ? [] : all.filter((x) => /\/api\/(bars|hist)/.test(x.name) && (x.responseEnd || x.startTime + x.duration) >= t0 && !mine(x))
     return JSON.stringify({ t0, origin: performance.timeOrigin, now: now(), full: rtFull, held: all.length, own, e: e.map((x) => [x.name, x.startTime, x.requestStart, x.responseStart, x.responseEnd, x.transferSize, x.responseStatus ?? null, x.nextHopProtocol || null]) })
   }
+  // (a date turn's settle, sweep.mjs settlePage) ms since the end of the page's last long animation frame (none seen: since load)
+  api.quietMs = () => Math.round(performance.now() - longFrames.reduce((m, f) => Math.max(m, f.t + f.ms), 0))
   api.changeKind = changeKind   // (the unit test's)
   api.settlingAt = settlingAt   // (the unit test's)
   /** what the server holds of `sym` back in time: {oldestMs: its first day, at: {id: {daily, rows}}}: how many days, and how many

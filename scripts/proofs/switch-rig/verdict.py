@@ -60,16 +60,22 @@ clock with >= 60 rows and >= 15 scored switches of each trigger):
          read it against is UNRESOLVED.
          NOISE is kept per device AND mix (noise.json `device.<device>` = core, `device.<device>/<mix>` otherwise): a mix-all
          A/B never reads core noise, and a mix-all A/A never overwrites it. A mix-all A/B needs >= MIN_PAIRS_ALL valid pairs.
-  THE RIG DESIGN (2026-12-26): pair.json `design` (pair.py MIX_DESIGN; a pair.json without it is design 1). all 2 = the date
-         jumps of the two sides taken in TURNS (lib.mjs THE QUIET DATE TURN: one side jumps while the other browser on the runner
-         waits idle). Design 1 timed them side by side, and the other browser's CPU made slot 2 faster on every pair's date p50 of
-         the 2026-12-25 A/A (-40 ms normal, -55 slow), so rms(d) carried that slot term and no mix-all A/B could reach ARM.
+  THE RIG DESIGN (2026-12-26): pair.json `design` (pair.py MIX_DESIGN; a pair.json without it is design 1). The date jumps of
+         the all mix's two sides are taken in TURNS (lib.mjs THE QUIET DATE TURN): design 2 without a settle, its rows stamped
+         `quiet` BEFORE the jump; design 3 (current) with each side's page settled before it hands over and its rows stamped
+         `turn` AFTER the jump (quiet = no jump of the other side overlapped it). Design 1 timed them side by side, and the other
+         browser's CPU made slot 2 faster on every pair's date p50 of the 2026-12-25 A/A (-40 ms normal, -55 slow), so rms(d)
+         carried that slot term and no mix-all A/B could reach ARM.
          NOISE IS KEPT PER DESIGN: noise.json `device.<device>/all` is design 1, `device.<device>/all@<n>` design n, and an entry
-         is read only by an A/B of its own design (its `design` field must match too). So the design-1 `/all` entries are NEVER
-         applied to a design-2 A/B: until a design-2 A/A is on file, such an A/B reads its own pair-to-pair spread (date, range
-         and tf veto-only). A folder whose pairs are of two designs is refused (exit 2).
-         A design-2 side whose date jumps were not taken in turns (more than TURN_ALONE_MAX of them alone or unstamped: a peer
-         that never answered) cannot be graded on date: UNRESOLVED when asked, never an ARM.
+         is read only by an A/B of its own design (its `design` field must match too). So no design's `/all` entry is ever
+         applied to another design's A/B: until an A/A of the design is on file, its A/B reads its own pair-to-pair spread (date,
+         range and tf veto-only). A folder whose pairs are of two designs is refused (exit 2).
+         (design >= 2) DATE IS GRADED ON QUIET JUMPS ONLY, in the A/B and the A/A alike (mark_quiet): MIN_EXTRA counts them; the
+         counts (staged, stub, wrong bars) still hold every jump. UNRESOLVED (never an ARM) when date is asked and: a side has more
+         than TURN_ALONE_MAX of its date jumps not quiet or unstamped; base's and the candidate's not-quiet shares differ by more
+         than TURN_SHARE_POINTS in a pair; or THE DATE ORDER moved: the per-pair cand - base of (p50 jumping second - p50 jumping
+         first) is past its two-sided 95% tolerance (the A/A's `dateorder|gap`, else the pairs' own spread; at least 3 ms), the
+         sign of one build's tail landing on the other's jumps.
   ARM    only with no WORSE, no UNRESOLVED tail, count or asked trigger, and at least one GAIN.
   NO-ARM a WORSE, or no gain while the tolerance is tight enough to have seen one (<= 8 points of <=60, <= 15 ms p50).
   MORE   fewer than --min-pairs valid pairs, an UNRESOLVED tail or count, or no gain and no loss while the tolerance is
@@ -106,9 +112,17 @@ FLOOR = {"p50": 3.0, "p90": 3.0, "le60": 2.0}
 #: valid pairs a mix-all A/B needs (plan_ab.py refuses fewer asked)
 MIN_PAIRS_ALL = 8
 #: the rig design of each mix (pair.py MIX_DESIGN, held to this by the self-check): THE RIG DESIGN above
-DESIGN = {"core": 1, "all": 2}
+DESIGN = {"core": 1, "all": 3}
 #: (design >= 2) the share of a side's date jumps that may be ALONE (no turn with the other side) before its dates are not graded
 TURN_ALONE_MAX = 0.25
+#: (design >= 2) points by which base's and the candidate's shares of date jumps NOT quiet may differ in a pair: past it, UNRESOLVED
+#: (how often a side's jumps are contended is itself something a candidate can cause: a late or slow side makes the other wait)
+TURN_SHARE_POINTS = 10.0
+#: two-sided 95% t quantiles (the date ORDER check: base's and the candidate's second-minus-first gap may differ either way)
+T975 = {1: 12.71, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262, 10: 2.228, 11: 2.201, 12: 2.179, 15: 2.131, 20: 2.086, 30: 2.042}
+Z975 = 1.96
+#: the fewest quiet date jumps of each order (first, second) a side needs for its second-minus-first gap
+ORDER_MIN = 4
 METRICS = ("p50", "p90", "le60")
 MIN_ROWS = 60
 MIN_PER_TRIGGER = 15
@@ -162,8 +176,14 @@ def read_rows(path):
     return rows
 
 
-def scored(r):
+def scored_any(r):
+    """a timed switch, quiet or not"""
     return r.get("surface") == "charts" and not r.get("prof") and not r.get("trace") and r.get("ms") is not None and on_board(r)
+
+
+def scored(r):
+    """a timed switch that is graded: (design >= 2, mark_quiet) never a date jump that was not quiet"""
+    return scored_any(r) and not r.get("_ungraded")
 
 
 def on_board(r):
@@ -261,19 +281,90 @@ def noise_key(device, mix, design=1):
     return device if mix == "core" and design == 1 else f"{device}/{mix}" if design == 1 else f"{device}/{mix}@{design}"
 
 
-def turns_why(pairs):
-    """(design >= 2) why a side's date jumps were not taken in turns, or None: more than TURN_ALONE_MAX of them alone or with no
-    turn stamped on the row (sweep.mjs `quiet`)"""
-    bad = []
+def design_of_pair(p):
+    return int(p["meta"].get("design") or 1)
+
+
+def is_quiet(r, design):
+    """a date jump taken in a turn with nothing of the other side's over it: design 3 the stamp AFTER the jump (`turn.quiet`,
+    the peer's jump intervals read back), design 2 the stamp before it (`quiet.alone` false)"""
+    if design >= 3:
+        t = r.get("turn")
+        return isinstance(t, dict) and t.get("quiet") is True
+    q = r.get("quiet")
+    return isinstance(q, dict) and q.get("alone") is False
+
+
+def first_of(r, design):
+    """(a quiet date jump) did this side jump first in its turn"""
+    x = r.get("turn") if design >= 3 else r.get("quiet")
+    return bool((x or {}).get("first"))
+
+
+def mark_quiet(pairs):
+    """(design >= 2) the date jumps that were not quiet are not GRADED (scored() leaves them out: their times, MIN_EXTRA's count,
+    the swap test, the A/A's noise), while every count (staged, stub, wrong bars) still holds them. Idempotent."""
     for p in pairs:
-        if int(p["meta"].get("design") or 1) < 2:
+        d = design_of_pair(p)
+        if d < 2:
             continue
         for s in SIDES:
-            dates = [r for r in p[s] if scored(r) and r.get("trigger") == "date"]
-            off = sum(1 for r in dates if not isinstance(r.get("quiet"), dict) or r["quiet"].get("alone"))
+            for r in p[s]:
+                if r.get("trigger") == "date" and scored_any(r) and not is_quiet(r, d):
+                    r["_ungraded"] = True
+
+
+def not_quiet_share(p, s):
+    """(design >= 2) the share of a side's date jumps that were not quiet, or None without one"""
+    d = design_of_pair(p)
+    dates = [r for r in p[s] if scored_any(r) and r.get("trigger") == "date"]
+    return (sum(1 for r in dates if not is_quiet(r, d)), len(dates)) if dates else None
+
+
+def share_why(pairs):
+    """(design >= 2) why the two sides' shares of contended date jumps differ too much in a pair, or None"""
+    bad = []
+    for p in pairs:
+        if design_of_pair(p) < 2:
+            continue
+        b, c = not_quiet_share(p, "base"), not_quiet_share(p, "cand")
+        if b and c and abs(100.0 * b[0] / b[1] - 100.0 * c[0] / c[1]) > TURN_SHARE_POINTS:
+            bad.append(f"{p['n']} base {b[0]} of {b[1]}, cand {c[0]} of {c[1]}")
+    return (f"the two sides' shares of date jumps NOT quiet differ by more than {TURN_SHARE_POINTS:.0f} points (pair: {'; '.join(bad)}): "
+            "how often a side is contended is itself something the candidate can cause") if bad else None
+
+
+def order_gaps(pairs):
+    """(design >= 2) per pair, cand - base of each side's quiet date p50 jumping SECOND minus jumping FIRST: a build whose tail
+    lands on the other side's next jump moves this (cross-billing). [d, ...] over the pairs where both sides have ORDER_MIN of each"""
+    out = []
+    for p in pairs:
+        d = design_of_pair(p)
+        if d < 2:
+            continue
+        gap = {}
+        for s in SIDES:
+            q = [r for r in p[s] if scored(r) and r.get("trigger") == "date"]
+            one, two = [r["ms"] for r in q if first_of(r, d)], [r["ms"] for r in q if not first_of(r, d)]
+            gap[s] = pct(two, 50) - pct(one, 50) if len(one) >= ORDER_MIN and len(two) >= ORDER_MIN else None
+        if gap["base"] is not None and gap["cand"] is not None:
+            out.append(gap["cand"] - gap["base"])
+    return out
+
+
+def turns_why(pairs):
+    """(design >= 2) why a side's date jumps were not taken in turns, or None: more than TURN_ALONE_MAX of them not quiet
+    (design 3: another jump of the other side over them; design 2: alone) or with no turn stamped on the row"""
+    bad = []
+    for p in pairs:
+        if design_of_pair(p) < 2:
+            continue
+        for s in SIDES:
+            dates = [r for r in p[s] if scored_any(r) and r.get("trigger") == "date"]
+            off = sum(1 for r in dates if not is_quiet(r, design_of_pair(p)))
             if dates and off > TURN_ALONE_MAX * len(dates):
                 bad.append(f"{p['n']} {s} {off} of {len(dates)}")
-    return f"its date jumps were not taken in turns with the other side (alone or unstamped, pair side: {', '.join(bad)})" if bad else None
+    return f"its date jumps were not taken in turns with the other side (not quiet or unstamped, pair side: {', '.join(bad)})" if bad else None
 
 
 def n_of(rows, t):
@@ -295,14 +386,15 @@ def gradable(good):
     """{trigger: None (graded) or why not} for every other trigger seen in or asked by the valid pairs."""
     out = {}
     for t in EXTRA:
-        if not any(n_of(p[s], t) for p in good for s in SIDES):
+        if not any(scored_any(r) and r.get("trigger") == t for p in good for s in SIDES for r in p[s]):
             out[t] = "no scored switch"
             continue
+        # (design >= 2: n_of counts the QUIET date jumps, scored(); the turns' own failure is named first)
         short = [f"{p['n']} {s} {n_of(p[s], t)}" for p in good for s in SIDES if n_of(p[s], t) < MIN_EXTRA]
         bad = [f"{p['n']} {s}" for p in good for s in SIDES if t in DATED and (p.get("unreliable") or {}).get(s)]
-        out[t] = (f"fewer than {MIN_EXTRA} scored switches a side (pair side n: {', '.join(short)})" if short else None) or \
-                 (f"its rows are unreliable on pair {', '.join(bad)} (run.json: a chart not seen back at the present after a date)" if bad else None) or \
-                 (turns_why(good) if t == "date" else None)
+        out[t] = (turns_why(good) if t == "date" else None) or \
+                 (f"fewer than {MIN_EXTRA} scored{' quiet' if t == 'date' and any(design_of_pair(p) >= 2 for p in good) else ''} switches a side (pair side n: {', '.join(short)})" if short else None) or \
+                 (f"its rows are unreliable on pair {', '.join(bad)} (run.json: a chart not seen back at the present after a date)" if bad else None)
     return out
 
 
@@ -575,10 +667,20 @@ def run_aa(pairs, device, minutes):
     if len(good) < 2:
         lines.append("NOISE NOT MEASURED: fewer than 2 valid pairs")
         return 2, lines, {"verdict": "NOISE-NOT-MEASURED", "valid": len(good)}
-    ext = tuple(t for t, why in gradable(good).items() if why is None)  # (their noise is kept too: a later A/B reads it)
+    mark_quiet(good)   # (design >= 2: the noise of the population an A/B grades, the quiet date jumps)
+    gr = gradable(good)
+    ext = tuple(t for t, why in gr.items() if why is None)  # (their noise is kept too: a later A/B reads it)
+    if "date" in gr and gr["date"] and gr["date"] != "no scored switch":
+        lines.append(f"- DATE NOISE NOT KEPT: {gr['date']} (a later A/B of this design reads date veto-only)")
+    for p in good:
+        if design_of_pair(p) >= 2:
+            lines.append(f"- pair {p['n']} date jumps NOT quiet: base {not_quiet_share(p, 'base')}, cand {not_quiet_share(p, 'cand')} (not graded, not in the noise)")
     mix = mix_of(pairs)
     D = diffs_of(good, ext, mix == "all")
     sd_d = {key: rms(v) for key, v in D.items()}
+    og = order_gaps(good) if "date" in ext else []
+    if len(og) >= 2:   # (the date ORDER check's noise: cand - base of the second-minus-first gap, same build)
+        sd_d[("dateorder", "gap")] = rms(og)
     # the SLOT's own effect: slot 2 (the second bench account, the second browser started) minus slot 1, pair by pair. It is
     # why the sides alternate slots; it is inside sd_d (an rms), so the tolerance already pays for it
     S = diffs_of([{"base": p["cand"] if (p["meta"].get("slots") or {}).get("cand") == 1 else p["base"],
@@ -625,6 +727,7 @@ def run_ab(pairs, device, noise, min_pairs):
     if k < 1:
         lines.append("VERDICT: MORE (no valid pair)")
         return 4, lines, {"verdict": "MORE", "why": "no valid pair", "valid": 0}
+    mark_quiet(good)
     why_not = gradable(good)
     ext = tuple(t for t in EXTRA if why_not.get(t) is None)
     asked = asked_of(pairs)
@@ -712,6 +815,25 @@ def run_ab(pairs, device, noise, min_pairs):
     no_meta = [p["n"] for p in pairs if p.get("noMeta")]
     if no_meta:  # (a pair with no pair.json: its mix and the triggers it asked are not known, so the run is never read as core)
         unresolved.append(f"pair.json missing on pair {', '.join(no_meta)}: the mix and the triggers asked are not known")
+    order = None
+    if design >= 2 and "date" in ext:
+        # THE DATE ORDER (design >= 2): base's and the candidate's (jumping second - jumping first) date p50 gap, per pair. A build
+        # whose own tail lands on the other side's next jump moves it; past its two-sided 95% tolerance, UNRESOLVED (never an ARM)
+        og = order_gaps(good)
+        if len(og) >= 2:
+            m = sum(og) / len(og)
+            sdn = (noise or {}).get("sd", {}).get(("dateorder", "gap")) if noise else None
+            tol = max(FLOOR["p50"], (Z975 * sdn / math.sqrt(len(og))) if sdn is not None else
+                      ((T975.get(len(og) - 1) or next((T975[x] for x in sorted(T975) if x >= len(og) - 1), Z975)) * (sd(og) or float("inf")) / math.sqrt(len(og))))
+            order = {"d": round(m, 1), "tol": None if math.isinf(tol) else round(tol, 1), "pairs": len(og), "from": "aa" if sdn is not None else "pairs"}
+            lines += ["", f"date ORDER (second - first, cand - base): {m:+.1f} ms over {len(og)} pairs, tolerance {tol:.1f} ({order['from']})"]
+            if abs(m) > tol:
+                unresolved.append(f"date order: the candidate's (second - first) gap differs from base's by {m:+.0f} ms (tolerance {tol:.0f}): one build's tail is billed to the other's jumps")
+        else:
+            lines += ["", f"date ORDER: not read (fewer than 2 pairs with {ORDER_MIN} quiet jumps of each order a side)"]
+    sw_why = share_why(good) if design >= 2 and "date" in asked else None
+    if sw_why:
+        unresolved.append(f"date: {sw_why}")
     not_graded = {t: why_not[t] for t in asked if why_not.get(t)}
     for t, why in not_graded.items():  # asked and not graded: never an ARM
         unresolved.append(f"{t} not graded: {why}")
@@ -813,7 +935,7 @@ def run_ab(pairs, device, noise, min_pairs):
         lines.append(f"(the tolerance alone, the rule before the swap test: {v_tol} ({why_tol}); "
                      + ("the swap test decided)" if v != v_tol else "the same verdict)"))
     out = {"verdict": v, "why": why, "valid": k, "pairs": len(pairs), "worse": worse, "gain": gain, "unresolved": unresolved,
-           "graded": [*TRIGGERS, *ext], "asked": list(asked), "mix": mix, "design": design, "vetoOnly": list(own_ext),
+           "graded": [*TRIGGERS, *ext], "asked": list(asked), "mix": mix, "design": design, "dateOrder": order, "vetoOnly": list(own_ext),
            "otherCounts": {key: {kk: x[kk] for kk in ("cand", "base", "d", "perPair", "reading", "decidedBy")} for key, x in xcounts.items()}, "notGraded": {t: w for t, w in why_not.items() if w and (t in asked or w != "no scored switch")},
            "verdictTolOnly": v_tol, "whyTolOnly": why_tol,
            "counts": {key: {"cand": x["cand"], "base": x["base"], "d": x["d"], "perPair": x["perPair"], "tol": None if x["tol"] is None else round(x["tol"], 2),
@@ -1104,6 +1226,44 @@ def extra_self_check() -> int:
         _c, L, o = run_ab(pairs, "slow", noise, 4)
         if o["verdict"] not in want or not check(o, L):
             fails.append(f"{name}: {o['verdict']} ({o.get('why')}; not graded {o.get('notGraded')}), wanted {' or '.join(want)} and its rows")
+    # DESIGN 3 (the stamp after the jump): date graded on quiet jumps only, MIN_EXTRA on them, the share and the order rules
+    def turns3(notq_every=0, sides=SIDES, notq_slow=0.0, base_second=0.0, notq_first=False):
+        def edit(p):
+            p["meta"]["design"] = 3
+            for side in SIDES:
+                for j, r in enumerate(x for x in p[side] if x["trigger"] == "date"):
+                    r.pop("quiet", None)
+                    nq = bool(notq_every and side in sides and j % notq_every == (0 if notq_first else notq_every - 1))
+                    r["turn"] = {"design": 3, "first": j % 2 == 0, "quiet": not nq, "alone": False, "overlapMs": 400 if nq else 0}
+                    if nq and side == "cand":
+                        r["ms"] += notq_slow
+                    if side == "base" and j % 2 == 1:
+                        r["ms"] += base_second
+        return edit
+    aa3 = mk(0.0, k=10, u=U1, edit=turns3())
+    _c, _l, aa3o = run_aa(aa3, "slow", 12)
+    n_all3 = noise_of(aa3)
+    if aa3o["noise"].get("design") != 3 or "date|p50" not in aa3o["noise"]["sd"] or "dateorder|gap" not in aa3o["noise"]["sd"]:
+        fails.append(f"an A/A of design 3 did not keep design-3 date and date-order noise: {aa3o['noise'].get('design')} {sorted(aa3o['noise']['sd'])[:6]}")
+    aa3q = mk(0.0, k=10, u=U1, edit=turns3(notq_every=5, notq_slow=900.0))   # (the not-quiet fifth 900 ms slower on one side: never in the noise)
+    _c, _l, aa3qo = run_aa(aa3q, "slow", 12)
+    if abs(aa3qo["noise"]["sd"].get("date|p90", 1e9) - aa3o["noise"]["sd"].get("date|p90", -1e9)) > 60:
+        fails.append(f"the A/A's date noise holds jumps that were not quiet: p90 sd {aa3qo['noise']['sd'].get('date|p90')} vs {aa3o['noise']['sd'].get('date|p90')} without them")
+    for name, pairs, noise, want, check in (
+        ("design 3, its own A/A on file", mk(edit=turns3()), n_all3, ("ARM",), lambda o, L: o["design"] == 3 and o["noiseFrom"] == "aa" and has_row(L, "date") and o["dateOrder"] and o["dateOrder"]["d"] == 0),
+        ("design 3, 60 ms slower date jumps", mk(date=60.0, edit=turns3()), n_all3, ("NO-ARM",), lambda o, L: any(w.startswith("date ") for w in o["worse"])),
+        ("design 3 read with the design-2 A/A (never applied)", mk(edit=turns3()), n_all2, ("ARM", "NO-ARM", "MORE"), lambda o, L: o["noiseFrom"] == "pairs" and "date" in o["vetoOnly"]),
+        ("design 3, a fifth of each side NOT quiet and those 900 ms slower on the candidate (never graded)", mk(edit=turns3(notq_every=5, notq_slow=900.0)), n_all3, ("ARM",),
+         lambda o, L: not any(w.startswith("date ") for w in o["worse"]) and "date" not in o["notGraded"]),
+        ("design 3, the candidate's not-quiet share 20 points above base's (under the 25% gate)", mk(edit=turns3(notq_every=5, sides=("cand",))), n_all3, ("MORE",),
+         lambda o, L: any("shares of date jumps NOT quiet" in x for x in o["unresolved"])),
+        ("design 3, 8 quiet date jumps a side of 10 (MIN_EXTRA met)", mk(n_date=10, edit=turns3(notq_every=5)), n_all3, ("ARM", "NO-ARM", "MORE"), lambda o, L: "date" not in o["notGraded"]),
+        ("design 3, 7 quiet date jumps a side of 9 (MIN_EXTRA counts quiet ones)", mk(n_date=9, edit=turns3(notq_every=5, notq_first=True)), n_all3, ("MORE",), lambda o, L: "fewer than" in o["notGraded"].get("date", "")),
+        ("design 3, base's jumps in second position 40 ms slower (cross-billing)", mk(edit=turns3(base_second=40.0)), n_all3, ("MORE",), lambda o, L: any(x.startswith("date order") for x in o["unresolved"])),
+        ("design 3, no stamp on the date rows", mk(edit=lambda p: (turns3()(p), [r.pop("turn") for s_ in SIDES for r in p[s_] if r["trigger"] == "date"])), n_all3, ("MORE",), lambda o, L: "turns" in o["notGraded"].get("date", ""))):
+        _c, L, o = run_ab(pairs, "slow", noise, 4)
+        if o["verdict"] not in want or not check(o, L):
+            fails.append(f"{name}: {o['verdict']} ({o.get('why')}; not graded {o.get('notGraded')}; unresolved {o.get('unresolved')}; order {o.get('dateOrder')}), wanted {' or '.join(want)} and its rows")
     # noise.json per rig design: an entry is read by an A/B of its own design alone, its key AND its field; a folder of two designs
     with tempfile.TemporaryDirectory() as d:
         f = os.path.join(d, "noise.json")
@@ -1121,7 +1281,7 @@ def extra_self_check() -> int:
         print("self-check FAILED:", f)
     print("verdict self-check (other triggers): rows appear, veto, gain only with an A/A of the mix, floor, too few / unreliable / too coarse = MORE, "
           "other counts veto, the range board off the core, 8 pairs for all, noise per device and mix, pair.py's mixes, one clock per pair; "
-          "the rig design: its own A/A noise only, dates not taken in turns = MORE, one design per folder" if not fails else f"{len(fails)} failure(s)")
+          "the rig design: its own A/A noise only, dates not taken in turns = MORE, one design per folder; design 3: quiet jumps only (A/B, A/A, MIN_EXTRA), the share and order rules" if not fails else f"{len(fails)} failure(s)")
     return 1 if fails else 0
 
 
