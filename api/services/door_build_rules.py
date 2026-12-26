@@ -112,7 +112,8 @@ STOP_RESTART_RULE = (
     "restart. Say which value a max or a min keeps, as built: max(stop, new) keeps the HIGHER one (for a long stop the "
     "tighter one, nearer price), min keeps the lower one (for a long stop the wider one). Never call a max \"the wider "
     "of\" for a long stop. Between restarts a TRAILING stop never loosens: each bar keeps the tighter of the running "
-    "stop and the new level.")
+    "stop and the new level. A stop UNDER a low (OVER a high, short) sits a buffer beyond it: the member's own number, "
+    "else a setting defaulting to 0.1% of price; `reply` says the buffer.")
 
 #: ⭐⭐ (2026-12-10, owner principle: lift the class) AN ORDERED SEQUENCE IS A STATE MACHINE. The 60-idea slice's weakest
 #: categories were state_machine and drawing_set: state_machine-028 was built four times as independent conditions (a
@@ -710,7 +711,10 @@ CLUTTER_RULE = (
 NUMBER_FORMAT_RULE = (
     "FORMAT EVERY NUMBER A LABEL OR TABLE SHOWS: volume, shares and dollars with K / M / B (1.2M, 3.4B), a percent with "
     "% and at most two decimals, a price to the symbol's tick (two decimals), a count as a whole number. Never print a "
-    "raw value with many decimals or an unformatted share count.")
+    "raw value with many decimals or an unformatted share count. A number of shares to buy or hold is exact with commas "
+    "(1,250; JavaScript format 'shares'), never K. A value that could not be read (a symbol with no data) is n/a, never "
+    "No or 0. A table's header names the columns of every row under it: context (side, entry, stop) goes in a title row "
+    "or a two-column table of its own, one value per cell, never \"a / b\" in one cell.")
 
 RULES += (CLUTTER_RULE, NUMBER_FORMAT_RULE)   # (2026-12-11) 1,200 set A aesthetics
 

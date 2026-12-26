@@ -1,0 +1,51 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "What the JavaScript writer reads about levels that move during a trade (contract rule 28), a stop buffer under a low (STOP_RESTART_RULE), exact share counts, n/a for an unread value and a table header that names every row's columns (NUMBER_FORMAT_RULE), a preload that leaves part out and a side choice that names both (contract rules 1 and 22). Each sentence, taken out, must turn its rail red; the K / M / B clause open PR #6512 cuts from is pinned.",
+ "mutants": [
+  {
+   "id": "MLW-1",
+   "mutant": "the moving-level sentence of contract rule 28 is gone",
+   "file": "api/data/script_lane_contract.md",
+   "from": " A level that MOVES during one trade (a trailing stop, a stop raised to each new swing low) is drawn as its path: a new `bar.line` from the bar it moved until its next move (or a `step` output, empty between trades), never one line at its latest value back to the entry bar.",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_moving_levels_wording.py -q -p no:cacheprovider -k \"moving_level\"",
+   "expectRed": "test_the_writer_reads_that_a_moving_level_is_its_path_and_a_current_level_stays_one_line"
+  },
+  {
+   "id": "MLW-2",
+   "mutant": "the stop buffer sentence is gone",
+   "file": "api/services/door_build_rules.py",
+   "from": "\"stop and the new level. A stop UNDER a low (OVER a high, short) sits a buffer beyond it: the member's own number, \"\n    \"else a setting defaulting to 0.1% of price; `reply` says the buffer.\")",
+   "to": "\"stop and the new level.\")",
+   "rail": "python -m pytest tests/test_door_moving_levels_wording.py -q -p no:cacheprovider -k \"buffer\"",
+   "expectRed": "test_a_trailing_stop_ask_reads_the_buffer_and_an_ask_with_no_stop_does_not"
+  },
+  {
+   "id": "MLW-3",
+   "mutant": "shares exact, n/a and the table layout sentences are gone",
+   "file": "api/services/door_build_rules.py",
+   "from": "\"raw value with many decimals or an unformatted share count. A number of shares to buy or hold is exact with commas \"",
+   "to": "\"raw value with many decimals or an unformatted share count. \"",
+   "rail": "python -m pytest tests/test_door_moving_levels_wording.py -q -p no:cacheprovider -k \"shares_exact\"",
+   "expectRed": "test_every_lane_reads_shares_exact_n_a_and_one_value_per_cell"
+  },
+  {
+   "id": "MLW-4",
+   "mutant": "the K / M / B clause #6512 cuts its money rule from is reworded",
+   "file": "api/services/door_build_rules.py",
+   "from": "volume, shares and dollars with K / M / B (1.2M, 3.4B), a percent with ",
+   "to": "volume and dollars with K / M / B (1.2M, 3.4B), a percent with ",
+   "rail": "python -m pytest tests/test_door_moving_levels_wording.py -q -p no:cacheprovider -k \"6512\"",
+   "expectRed": "test_the_k_m_b_clause_open_pr_6512_cuts_its_money_rule_from_is_unchanged"
+  },
+  {
+   "id": "MLW-5",
+   "mutant": "the preload sentence is gone",
+   "file": "api/data/script_lane_contract.md",
+   "from": "\n   A list you preload is the whole set the member named; a part left out (some years of a set) or a date still to come is said in `reply`.",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_moving_levels_wording.py -q -p no:cacheprovider -k \"preload\"",
+   "expectRed": "test_a_preload_and_a_side_choice_are_said_in_the_contract"
+  }
+ ]
+}
