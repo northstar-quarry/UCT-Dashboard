@@ -17411,10 +17411,12 @@ export class Resolver {
       const bound = this.env && this.env.get(node.name)
       return bound && bound.kind === 'expr' ? this.heikinAshiSymbolOf(bound.node, depth + 1) : null
     }
-    if (node.type !== 'call' || (node.name !== 'ticker.heikinashi' && node.name !== 'heikinashi')) return null
+    if (node.type !== 'call' || !['ticker.heikinashi', 'heikinashi', 'heikenashi'].includes(node.name)) return null
     // ⛔ v4 and older spell it `heikinashi` (v5 renamed it `ticker.heikinashi`); from v5 a bare `heikinashi` is no
     // built-in, so it is never read as one
     if (node.name === 'heikinashi' && !(this.pineVersion === null || this.pineVersion <= 4)) return null
+    // (⭐ ENGINE 159: and v1 and v2 spell it `heikenashi`, `hist-check-868`)
+    if (node.name === 'heikenashi' && !(this.pineVersion === null || this.pineVersion <= 2)) return null
     const args = (node.args || []).filter(Boolean)
     if (args.length !== 1 || (args[0].name && args[0].name !== 'symbol')) return null
     return args[0].value
@@ -17422,7 +17424,7 @@ export class Resolver {
 
   /** ⭐⭐ RENKO-OWN — `ticker.renko(<this chart's symbol>, style, param)` (v4 and older: `renko(sym, "close", style,
    *  param)`), followed through plain bindings, as `{style, box}`: the style text and the box (`param`) fixed before
-   *  bar 0. ⛔ `request_wicks` only as `false`, `source` only as `"close"` (the capture's defaults); anything else,
+   *  bar 0, `wicks` where `request_wicks = true`. ⛔ Another `source` than the four prices (`"hl"` is not one), anything else,
    *  another symbol, a style or a box this cannot fold: null. Read only where `runtimeRenkoOwnDaily` is set. */
   renkoOwnTickerOf(node, depth = 0) {
     if (!node || depth > 4) return null
@@ -17455,12 +17457,13 @@ export class Resolver {
     }
     if (!given.symbol || !given.style || !given.param) return null
     if (this.ownSymbolNameOf(given.symbol) === null) return null
-    if (given.source !== undefined && this.stringValueOf(given.source) !== 'close') return null
-    if (sourceFirst && given.source === undefined) return null
-    if (given.request_wicks !== undefined) {
-      const w = given.request_wicks
-      if (!(w && w.type === 'number' && w.tok && w.tok.value === 'false')) return null
-    }
+    // (⭐ ENGINE 159: the word is read by nothing. `renko(tickerid, "open", "Traditional", 5)` has the bricks of the closes, as `"close"` has:
+    // `hist-check-868`, `-869`, 694 of 694 bars)
+    if (given.source !== undefined && !['open', 'high', 'low', 'close'].includes(this.stringValueOf(given.source))) return null
+    // (⭐ ENGINE 159: `true` too, `hist-check-866`)
+    const w = given.request_wicks
+    const wicks = w === undefined ? false : w && w.type === 'number' && w.tok && ['true', 'false'].includes(w.tok.value) ? w.tok.value === 'true' : null
+    if (wicks === null) return null
     // (a member's own text setting is already its input's default node here: `runtimeInputs.js::runtimeBuildInputs`)
     const style = this.stringValueOf(given.style)
     if (typeof style !== 'string' || !style) return null
@@ -17470,7 +17473,28 @@ export class Resolver {
       box = null
     }
     if (!(Number.isFinite(box) && box > 0)) return null
-    return { style, box }
+    return { style, box, ...(wicks ? { wicks } : {}) }
+  }
+
+  /** ⭐⭐ ENGINE 159 — `ticker.linebreak(<this chart's symbol>, number_of_lines)` (v4 and older: `linebreak(sym, n)`), as `{ lines }`. */
+  lineBreakOwnTickerOf(node, depth = 0) {
+    if (!node || depth > 4) return null
+    const through = this.throughSettledSymbol(node, (n) => this.lineBreakOwnTickerOf(n, depth + 1))
+    if (through) return through
+    if (node.type === 'name') {
+      const bound = this.env && this.env.get(node.name)
+      return bound && bound.kind === 'expr' ? this.lineBreakOwnTickerOf(bound.node, depth + 1) : null
+    }
+    const legacy = node.name === 'linebreak' && (this.pineVersion === null || this.pineVersion <= 4)
+    if (node.type !== 'call' || (node.name !== 'ticker.linebreak' && !legacy)) return null
+    const args = (node.args || []).filter(Boolean)
+    if (args.length !== 2 || args.some((a, i) => a.name && a.name !== ['symbol', 'number_of_lines'][i])) return null
+    if (this.ownSymbolNameOf(args[0].value) === null) return null
+    let lines = null
+    try { const f = this.resolve(args[1].value); lines = f && f.type === 'num' ? Number(f.value) : null } catch (e) {
+      if (isStackOverflow(e)) throw e
+    }
+    return Number.isInteger(lines) && lines > 0 ? { lines } : null
   }
 
   /** ⭐⭐ ENGINE 155 — the trading session a ticker-building call asks for this chart's own symbol in: `'extended'`, `'regular'`, or null for
@@ -17998,6 +18022,9 @@ export class Resolver {
     const renkoOwn = own === null && !extendedOwn && !heikinAshi && this.runtimeRenkoOwnDaily && this.basePeriod === 'D'
       ? this.renkoOwnTickerOf(positional[0]) : null
     if (renkoOwn) own = 'syminfo.tickerid'
+    const lineBreakOwn = own === null && !extendedOwn && !heikinAshi && this.runtimeRenkoOwnDaily && this.basePeriod === 'D'
+      ? this.lineBreakOwnTickerOf(positional[0]) : null
+    if (lineBreakOwn) own = 'syminfo.tickerid'
     const otherSym = own === null ? this.otherSymbolOf(heikinAshiOther || positional[0]) : null
     const other = otherSym ? otherSym.ticker : null
     const venue = otherSym ? otherSym.venue : null
@@ -18044,7 +18071,7 @@ export class Resolver {
       // put together first and the periods transformed, from the first one (`hist-check-447` A-K, U)
       if (heikinAshi && code && code !== this.basePeriod && !TF_RESAMPLABLE.includes(code) && !REQUEST_LONG_PERIODS.includes(code)) return null
       // ⛔ (RENKO-OWN) — and a renko ticker at the chart's own daily timeframe only (R05/R06's weekly reads unserved)
-      if (renkoOwn && code !== this.basePeriod) return null
+      if ((renkoOwn || lineBreakOwn) && code !== this.basePeriod) return null
       // ⭐⭐ C47 — THE QUARTER, `'3M'`, FOR A LOOK-AHEAD REQUEST ON A DAILY CHART.
       // `request.security(syminfo.tickerid, '3M', x, lookahead = barmerge.
       // lookahead_on)` reads the quarter the bar is INSIDE — `tf_live`, as the
@@ -18173,11 +18200,16 @@ export class Resolver {
     // ⛔ AND A LOOK-AHEAD READ OF THE CHART'S OWN TIMEFRAME IS NOTHING TO MODEL:
     // there is no period to be part-way through, so `lookahead_on` at
     // `timeframe.period` is the identity the same way `lookahead_off` is.
+    // (⭐ ENGINE 159: bricks do have one still being built, and look-ahead reads it: `hist-check-866`, `-868`)
+    const ahead = live
     if (live && !code) live = false
 
     // ⭐⭐ HA-OWN — `chartType` says the request reads the chart's own bars TRANSFORMED: no reader may take it for the
     // identity (the host's `securityAsNode` refuses it; the run's supply builds the Heikin-Ashi rows)
-    if (renkoOwn) return { own, other, venue, code, live, positional, folded, chartType: 'renko', chartParam: renkoOwn }
+    if (renkoOwn || lineBreakOwn) {
+      return { own, other, venue, code, live, positional, folded, chartType: renkoOwn ? 'renko' : 'linebreak', chartParam: renkoOwn || lineBreakOwn, ...(ahead ? { ahead: true } : {}),
+        ...(this.requestGapsOf(placed[REQUEST_SECURITY_ARGS.indexOf('gaps')]) === 'on' ? { gapsOn: true } : {}) }
+    }
     // ⭐⭐⭐ ENGINE 138 — `gaps = barmerge.gaps_on` on another period: read by the run's reader alone (`requestArgsDecline`)
     const gapsOn = code !== null && this.requestGapsOf(placed[REQUEST_SECURITY_ARGS.indexOf('gaps')]) === 'on'
     return { own, other, venue, code, live, positional, folded, ...(heikinAshi ? { chartType: 'heikinashi' } : {}), ...(gapsOn ? { gapsOn: true } : {}), ...(gapsOn || long || this.asksPeriodOver(positional[2], code, live) ? { runOnly: true } : {}) }

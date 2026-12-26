@@ -12096,15 +12096,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // ⛔ THE VALUE IS LOWERED IN A SCOPE OF ITS OWN. It runs in another symbol's
     // context, so a mutable value from THIS script has no meaning inside it.
     const valueNode = argOf(positional[2])
-    // ⛔ RENKO-OWN — a renko brick's OPEN and CLOSE are what the capture grades (R01/R02), and (engine 152) its HIGH and LOW, the
-    // brick's two ends (`hist-check-448` H, I); its volume and anything computed over the bricks are not witnessed, so they are refused by name, never read off the brick
-    if (hostTarget && hostTarget.chartType === 'renko'
-      && !(valueNode && valueNode.type === 'name' && ['open', 'high', 'low', 'close'].includes(valueNode.name))) {
-      note('runtime:request')
-      throw new RuntimeRefusal('runtime:request',
-        'a renko request is read here for a brick\'s `open`, `high`, `low` or `close` only (what the captures grade); any other value '
-        + 'over the bricks is not drawn', at)
-    }
     const inner = new Scope(null)
     const outerFacts = [regionCounts, regionNests]
     regionNests = false
@@ -12148,7 +12139,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     regionWho = requestedFacts(hostTarget)
     regionPeriod = !hostTarget ? null : hostTarget.code === null ? lanePeriod : hostTarget.code
     regionInside = list && !list.own ? Number(list.code) : null
-    regionCounts = false; regionOwn = !!hostTarget && hostTarget.own !== null && !hostTarget.chartType; loopDepth = 0; regionTf = !hostTarget || hostTarget.chartType || hostTarget.chartParam ? null : hostTarget.code === null ? lanePeriod : hostTarget.code; condDepth = 0; r4Cond = 0; r4Region = 0; rt5EveryBar = 0; everyBarArmNext = false; inSlice = true; sliceSink = hoistSink
+    regionCounts = false; regionOwn = !!hostTarget && hostTarget.own !== null && (!hostTarget.chartType || hostTarget.chartType === 'renko' || hostTarget.chartType === 'linebreak'); loopDepth = 0; regionTf = !hostTarget || hostTarget.chartType || hostTarget.chartParam ? null : hostTarget.code === null ? lanePeriod : hostTarget.code; condDepth = 0; r4Cond = 0; r4Region = 0; rt5EveryBar = 0; everyBarArmNext = false; inSlice = true; sliceSink = hoistSink
     try {
       // ⭐⭐ THE DESTRUCTURING FLAG REACHES THE VALUE, and without it a request
       // could only return a tuple written INLINE.
@@ -12274,7 +12265,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         code: hostTarget.code,
         live: hostTarget.live === true,
         line: node.tok ? node.tok.line : null,
-        ...(nestedAhead ? { ahead: true } : {}),
+        ...(nestedAhead || hostTarget.ahead === true ? { ahead: true } : {}),
         // ⭐⭐ HA-OWN — the chart's own bars as Heikin-Ashi bars (`requestSupply.js::heikinAshiRows`)
         ...(hostTarget.chartType ? { chartType: hostTarget.chartType } : {}),
         // ⭐⭐ RENKO-OWN — the style and the box (`requestSupply.js` serves "Traditional" and refuses the rest by name)
@@ -18294,7 +18285,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         const undeclared = new RuntimeRefusal(g, `\`${node.name}\``, locate(node.tok))
         // ⭐ ENGINE 154 — a ticker a function makes from what it is handed (`t = ticker.modify(sym, session.regular)` above `request.security(t, …)`,
         // `hist-check-607` A5, A6) is settled at each call, as the symbol itself is
-        if (!atObjectDoor && !inRequestValue && /^(?:ticker\.\w+|tickerid|heikinashi|renko)$/.test(node.name) && !definedNames.has(node.name)) {
+        if (!atObjectDoor && !inRequestValue && /^(?:ticker\.\w+|tickerid|heikinashi|heikenashi|renko|linebreak)$/.test(node.name) && !definedNames.has(node.name)) {
           const handed = ownParamsIn(node, scope)
           if (handed.length) undeclared.requestParams = handed
         }
@@ -24590,7 +24581,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           return quiet(() => reader.ownSymbolNameOf(ha)) !== null ? 'heikinashi:chart' : of ? `heikinashi:${of.venue}:${of.ticker}` : null
         }
         const renko = quiet(() => reader.renkoOwnTickerOf(arg))
-        return renko ? `renko:${renko.style}:${renko.box}` : null
+        if (renko) return `renko:${renko.style}:${renko.box}${renko.wicks ? ':wicks' : ''}`
+        const broken = quiet(() => reader.lineBreakOwnTickerOf(arg))
+        return broken ? `linebreak:${broken.lines}` : null
       }
       // ⭐ ENGINE 154 — one of Pine's own words (`g(session.regular, "M")`, `hist-check-607` A3, A4)
       const word = quiet(() => reader.settledWordOf(arg))
