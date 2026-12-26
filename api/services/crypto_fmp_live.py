@@ -506,9 +506,12 @@ def connecting(pair: str, now: Optional[float] = None) -> bool:
         if not active() or latest(pair) is not None:
             return False
         with _lock:
-            if pair in _latest:
-                return False                      # FMP answered: a price that is not live is not "on its way"
-            first = _first.get(pair)
+            first, held = _first.get(pair), _latest.get(pair)
+            # FMP answered THIS viewing: a price that is not live is not "on its way". ⛔ One left by an earlier viewing
+            # says nothing (2026-12-26, a real restart of web: bars-api had shown Bitcoin half an hour before, so its first
+            # answer carried no live price and no live pace, and a chart then asks again only 30 s later)
+            if held is not None and (first is None or held["received_at"] >= first):
+                return False
             running = _worker["thread"] is not None
         return running and first is not None and t - first <= CONNECT_GRACE_S
     except Exception:                             # noqa: BLE001
