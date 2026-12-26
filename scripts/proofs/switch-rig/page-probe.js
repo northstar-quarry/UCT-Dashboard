@@ -544,6 +544,22 @@
     } catch { /* no store yet */ }
     return JSON.stringify(out)
   }
+  /** (2026-12-26, the pack wait) the downloads in progress: {slot: {have, of}} from each partial's marker (`<slot>.<gen>.prog`, the
+   *  manifest's byte count) and its pack file's size so far (null when the worker holds it open and it cannot be read) */
+  api.packProgress = async () => {
+    const out = {}
+    try {
+      const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('uct-device-store')
+      for await (const [n] of d.entries()) {
+        const m = /^([xey]?[0-9A-Z]+)\.(\d+)\.prog$/.exec(n); if (!m) continue
+        let of = null, have = null
+        try { of = JSON.parse(await (await (await d.getFileHandle(n)).getFile()).text()).bytes ?? null } catch { /* unread */ }
+        try { have = (await (await d.getFileHandle(`${m[1]}.${m[2]}.pack`)).getFile()).size } catch { /* held open by the worker */ }
+        out[m[1]] = { have, of }
+      }
+    } catch { /* no store yet */ }
+    return JSON.stringify(out)
+  }
   /** the server's manifests of tonight's packs: the extended-hours ones and the main ones */
   api.manifests = async () => {
     const get = async (u) => { try { const r = await fetch(u, { credentials: 'include', cache: 'no-store' }); if (r.status !== 200) return { status: r.status }; const j = await r.json(); return { status: 200, session: j.session ?? null, build: j.build ?? null, asof: j.asof ?? null, tfs: Object.fromEntries(Object.entries(j.tfs || {}).map(([k, v]) => [k, { symbols: v.symbols ?? null, bytes: v.bytes ?? null }])) } } catch (e) { return { status: null, error: String(e && e.message).slice(0, 80) } } }

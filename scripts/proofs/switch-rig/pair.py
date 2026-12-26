@@ -283,7 +283,7 @@ def main() -> int:
         except (OSError, ValueError):
             meta = {}
         rec.update({"rows": wrote.get("results.jsonl", 0), "exported": sorted(wrote), "refused": len(refused), "ended": ended_as(meta.get("stopWhy")) if meta else "no-record",
-                    "meta": {k: meta.get(k) for k in ("chrome", "runner", "tier", "packsWaitSec", "mainWaitSec", "calib", "rows", "isolation", "served", "load", "seed", "minutes", "box", "turns", "rangePlan", "bootCheck")}})
+                    "meta": {k: meta.get(k) for k in ("chrome", "runner", "tier", "packsWaitSec", "mainWaitSec", "calib", "rows", "isolation", "served", "load", "seed", "minutes", "box", "turns", "rangePlan", "bootCheck", "packsMissing", "packReopens", "packStall", "stopWhy")}})
         if not rec["rows"] or rec["ended"] not in ("limit", "tickers"):
             code = code or 1
         print(f"── pair {a.pair} {side}: exit {rec.get('exit')}, ended by {rec['ended']}, {rec['rows']} rows, packs held after {meta.get('packsWaitSec')} s, session signed out {rec.get('signOut') or '-'}")
