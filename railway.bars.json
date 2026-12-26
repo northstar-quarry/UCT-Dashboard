@@ -10,6 +10,7 @@
       "api/backfill_from_patches.py",
       "api/bars_api_main.py",
       "api/bars_auth.py",
+      "api/bs_iv.py",
       "api/color_rebuild.py",
       "api/confluence_flow.py",
       "api/cream_card.py",

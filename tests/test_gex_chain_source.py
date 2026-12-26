@@ -54,7 +54,12 @@ def test_the_schwab_read_the_modes_and_the_parity_route_are_gone():
 
 def test_massive_rows_become_schwabs_shape():
     shaped = g.to_schwab_shape(_massive_rows(), 101.0, TODAY)
-    assert shaped == _schwab_equivalent()
+    # `gamma_derived` (2026-12-25) is metadata ABOUT the walk, not part of the
+    # chain shape the arithmetic reads, so the shape comparison excludes it and
+    # checks it on its own. These fixture rows all carry a vendor gamma, so
+    # nothing should be derived from them.
+    assert {k: v for k, v in shaped.items() if k != "gamma_derived"} == _schwab_equivalent()
+    assert shaped["gamma_derived"] == 0
 
 
 def test_the_sessions_contract_volume_rides_under_schwabs_key():
