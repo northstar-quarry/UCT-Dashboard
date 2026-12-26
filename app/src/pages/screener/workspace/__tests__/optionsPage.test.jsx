@@ -282,6 +282,40 @@ describe('the other lists', () => {
     await waitFor(() => expect(within(screen.getByRole('grid', { name: 'Open interest change' })).getAllByRole('row')[1].textContent).toContain('New'))
     expect(screen.queryByRole('button', { name: /^By:/ })).toBeNull()
   })
+  test('a contract that has expired is left out of the changes, and that is said', async () => {
+    const row = (strike, expiration, change) => ({ contract: `AMD-${strike}`, expiration, type: 'call', strike, oi: 9000, prior_oi: 9000 - change, change, change_pct: 10, kind: 'change' })
+    const say = (rows, matched) => { answers['oi-change/AMD'] = () => ({ status: 'ok', session: DAY, prior_session: '2026-12-23', symbol: 'AMD', matched, rows, source: 'log' }) }
+    say([row(100, DAY, 3000), row(105, '2026-12-28', 2000), row(110, '2026-12-23', 1500), row(115, '2027-01-15', 1000)], 812)
+    open(board([W('w-0', VOLUME, 0, 0, 12, 10), W('w-1', INTEREST, 0, 10, 12, 10, 'A', { of: 'stock' }), CHART]))
+    answers['unusual-volume'] = () => ({ status: 'ok', session: DAY, ranked: [{ ...TRADED[0], underlying: 'AMD' }], matched: 1, source: 'log' })
+    const rows = within(await grid('Open interest change')).getAllByRole('row').slice(1).map(r => r.children[1].textContent)
+    expect(rows).toEqual(['+2,000', '+1,000'])
+    expect(screen.getByText('The 4 biggest of 812, without 2 that expired · Dec 23 to Dec 24')).toBeInTheDocument()
+  })
+  test('when every change was in a contract that has expired, it does not say nothing changed', async () => {
+    answers['oi-change'] = () => ({ status: 'ok', session: DAY, prior_session: '2026-12-23', matched: 1, rows: [{ symbol: 'SPY', contract: 'SPY-740', expiration: DAY, type: 'put', strike: 740, oi: 9, prior_oi: 1, change: 8, change_pct: 800 }], source: 'log' })
+    open(board([W('w-1', INTEREST, 0, 0, 12, 20, 'A', { by: 'contracts' }), CHART]))
+    expect(await screen.findByText('The biggest changes were all in contracts that have expired.')).toBeInTheDocument()
+    expect(screen.getByText('Without 1 that expired · Dec 23 to Dec 24')).toBeInTheDocument()
+  })
+  // Measured on the page at the normal size: eight digits and the space beside them take 83px, seven take 75px.
+  test('no count is cut: a stock\'s own has room for eight digits, one contract\'s for seven', async () => {
+    const room = (g, names) => {
+      const wide = [...g.style.getPropertyValue('--tcols').matchAll(/minmax\(calc\((\d+)px/g)].map(m => Number(m[1])), heads = within(g).getAllByRole('columnheader').map(h => h.textContent.replace(/[↑↓]/, ''))
+      expect(wide).toHaveLength(heads.length)
+      return Math.min(...names.map(n => wide[heads.indexOf(n)]))
+    }
+    open(board([W('w-1', VOLUME, 0, 0, 12, 10), W('w-2', IV_RANK, 0, 10, 12, 10), W('w-3', INTEREST, 12, 0, 12, 10, 'B'), W('w-4', CONTRACTS, 12, 10, 12, 10, 'B')]))
+    expect(room(await grid('Unusual options volume'), ['Contracts', 'Average'])).toBeGreaterThanOrEqual(83)
+    expect(room(await grid('IV rank'), ['Open int.'])).toBeGreaterThanOrEqual(83)
+    expect(room(await grid('Open interest change'), ['Change', 'Open int.', 'Calls', 'Puts'])).toBeGreaterThanOrEqual(83)
+    expect(room(await grid('Option contracts'), ['Open int.'])).toBeGreaterThanOrEqual(75)
+  })
+  test('at 1536 across, unusual volume has room for all of its columns', async () => {
+    width = 491
+    open(board([W('w-1', VOLUME, 0, 0, 12, 20), CHART]))
+    expect(within(await grid('Unusual options volume')).getAllByRole('columnheader').map(h => h.textContent.replace(/[↑↓]/, ''))).toEqual(['Stock', 'Times usual', 'Contracts', 'Calls and puts', 'Average'])
+  })
   test('a day still being worked out says so, and asks again by itself', async () => {
     let n = 0
     answers['oi-change'] = () => { n += 1; return n === 1 ? { status: 'computing' } : { status: 'ok', session: DAY, prior_session: '2026-12-23', matched: 1, rows: [{ symbol: 'AMD', oi: 9, prior_oi: 8, change: 1, change_pct: 12, call_change: 1, put_change: 0 }], source: 'log' } }
@@ -315,7 +349,10 @@ describe('one contract', () => {
     const facts = Object.fromEntries([...document.querySelectorAll('dl > div')].map(d => [d.querySelector('dt').textContent, d.querySelector('dd').textContent]))
     await waitFor(() => expect(document.querySelector('dl').textContent).toContain('Rank 91 of 100'))
     expect(facts).toMatchObject({ Costs: '$2002.00 a share, at the ask', 'Breaks even at': '$112.00NVDA up 12.0%', Delta: '0.30$30 per $1 move', Spread: '5.1%1.90 bid, 2.00 ask', 'Open interest': '1,500' })
-    expect(screen.getByText(/^The most held near the price/)).toBeInTheDocument()
+    // The stock's price is the last trade when the log was recorded, which can differ from the close the chart shows.
+    const foot = screen.getByText('The most held near the price · After the close of Dec 24, not live')
+    expect(foot.title).toContain('Recorded around 4:30 p.m. Eastern')
+    expect(screen.getByText(/stock at \$100\.00/).title).toContain('Recorded around 4:30 p.m. Eastern')
     expect(screen.getByRole('img', { name: /^At expiry one contract loses at most \$200, breaks even with NVDA at \$112\.00, and makes more the higher it goes/ })).toBeInTheDocument()
   })
   test('one pressed in an open interest list, which has no quote, is looked up', async () => {

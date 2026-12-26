@@ -10,8 +10,8 @@ import { Say } from '../analysis/Frame'
 import PickOne from '../analysis/PickOne'
 import { CONTRACTS, INTEREST, IV_RANK, VOLUME } from '../widgetTypes'
 import {
-  EVERY, FLOORS, HIGH, INTEREST_SORTS, LOW, RANK_SORTS, SETS, SIDES, STOCK, byOf, callShare, contractSort, contractsUrl, count, dayWords, endOf, floorOf, interestRows, interestUrl,
-  placeIn, rankRows, rankUrl, rulesOf, sideAsked, sortOf, sorted, volumeSort, volumeUrl,
+  EVERY, FLOORS, HIGH, INTEREST_SORTS, LOW, QUOTES_AT, RANK_SORTS, SETS, SIDES, STOCK, byOf, callShare, contractSort, contractsUrl, count, dayWords, endOf, expiredIn, floorOf, interestRows, interestUrl,
+  placeIn, quotesOf, rankRows, rankUrl, rulesOf, sideAsked, sortOf, sorted, volumeSort, volumeUrl,
 } from './asks'
 import OptionFrame from './OptionFrame'
 import OptionTable from './OptionTable'
@@ -27,6 +27,9 @@ const contractWords = r => [expiryLabel(r.expiration), strikeLabel(r.strike)].fi
 const closeOf = data => `Close of ${dayWords(data.session) || 'the last day'}`
 const Choice = ({ label, value, options, onChange }) => <span className={own.choice}><span aria-hidden="true">{label}</span><ChoiceMenu ariaLabel={label} value={value} options={options} onChange={onChange} /></span>
 
+// A column of a stock's own count has room for eight digits ("12,345,678" is 83px with the space beside it), of one contract's for seven (75px).
+const TOTAL = 84, ONE = 78
+
 const CONTRACT_COLUMNS = [
   { key: 'underlying', label: 'Contract', title: 'Sort by symbol', width: 214, after: contractWords },
   { key: 'dte', label: 'Days', title: 'Days left until it expires', width: 52, cell: r => count(r.dte) },
@@ -36,8 +39,8 @@ const CONTRACT_COLUMNS = [
   { key: 'bid', label: 'Bid', width: 60, spare: 1, sort: false, cell: r => num(r.bid) },
   { key: 'ask', label: 'Ask', width: 60, cell: r => num(r.ask) },
   { key: 'spread_pct', label: 'Spread', title: 'Ask minus bid, as a share of the middle', width: 66, spare: 2, cell: r => pctNum(r.spread_pct, 1) },
-  { key: 'open_interest', label: 'Open int.', title: 'Open interest: contracts still open', width: 78, spare: 3, cell: r => count(r.open_interest) },
-  { key: 'volume', label: 'Volume', title: 'Contracts traded that day', width: 74, spare: 2.5, cell: r => count(r.volume) },
+  { key: 'open_interest', label: 'Open int.', title: 'Open interest: contracts still open', width: ONE, spare: 3, cell: r => count(r.open_interest) },
+  { key: 'volume', label: 'Volume', title: 'Contracts traded that day', width: ONE, spare: 2.5, cell: r => count(r.volume) },
 ]
 export function OptionContracts({ color, opts, onOptsChange }) {
   const scope = useScope(CONTRACTS, color, opts), now = rulesOf(opts), sort = contractSort(opts)
@@ -55,7 +58,7 @@ export function OptionContracts({ color, opts, onOptsChange }) {
         </PickOne>)}
       controls={set => <Rules now={now} onRules={rules => set({ set: now.set?.key, rules: rules || undefined })} />}
       none={(data, set) => !data.rows.length && <Say text={`No contract at the close of ${dayWords(data.session)} fits all of these filters.`} button={now.own || Object.keys(now.rules).length ? 'Clear the filters' : null} onClick={() => set({ set: now.set?.key, rules: {} })} />}
-      foot={data => [`${plural(data.matched, 'contract')}${data.matched > data.shown ? `, the first ${count(data.shown)} here` : ''} · ${closeOf(data)}, not live`, [data.note, data.screen_rule, `Source: ${data.source}.`].filter(Boolean).join(' ')]}>
+      foot={data => [`${plural(data.matched, 'contract')}${data.matched > data.shown ? `, the first ${count(data.shown)} here` : ''} · ${quotesOf(data.session)}`, [data.note, QUOTES_AT, data.screen_rule, `Source: ${data.source}.`].filter(Boolean).join(' ')]}>
       {(data, set) => <OptionTable label="Option contracts" columns={columns} rows={data.rows} sort={sort} onSort={s => set({ sort: s })} chosen={contract?.contract} onChoose={choose} onSay={setSaid} />}
     </OptionFrame>
   )
@@ -68,11 +71,11 @@ const Split = ({ row }) => {
   return share == null ? '—' : <><span className={own.split} aria-hidden="true">{share > 0 && <i data-type="call" style={{ flexGrow: share }} />}{share < 1 && <i data-type="put" style={{ flexGrow: 1 - share }} />}</span><span className={own.splitText}>{share >= 0.5 ? `${sharePct(share)} calls` : `${sharePct(1 - share)} puts`}</span></>
 }
 const VOLUME_COLUMNS = [
-  { key: 'underlying', label: 'Stock', title: 'Sort by symbol', width: 104 },
+  { key: 'underlying', label: 'Stock', title: 'Sort by symbol', width: 98 },
   { key: 'ratio', label: 'Times usual', title: 'That day beside its own average', width: 94, cell: r => `${num(r.ratio, r.ratio < 10 ? 1 : 0)}×` },
-  { key: 'volume', label: 'Contracts', width: 74, cell: r => count(r.volume) },
+  { key: 'volume', label: 'Contracts', width: TOTAL, cell: r => count(r.volume) },
   { key: 'call_share', label: 'Calls and puts', title: 'The share that was calls. Green is calls, red is puts', width: 128, wide: true, cell: r => <Split row={r} /> },
-  { key: 'average', label: 'Average', title: 'Its own average day', width: 70, spare: 1, cell: r => count(r.average) },
+  { key: 'average', label: 'Average', title: 'Its own average day', width: TOTAL, spare: 1, cell: r => count(r.average) },
 ]
 export function UnusualVolume({ color, opts, onOptsChange }) {
   const scope = useScope(VOLUME, color, opts), some = scope.of !== EVERY, sort = volumeSort(opts), floor = floorOf(opts)
@@ -99,7 +102,7 @@ const RANK_COLUMNS = [
   { key: 'iv_rank', label: 'IV rank', title: 'Where it stands in its range: 0 is the low, 100 the high', width: 72, cell: r => num(r.iv_rank, 0) },
   { key: 'iv', label: 'IV', title: 'Implied volatility near the price, about a month out', width: 62, cell: r => fracPct(r.iv, 0) },
   { key: 'place', label: 'Low to high', title: 'Its own lowest and highest, and where it is now', width: 138, wide: true, sort: false, cell: r => <Place row={r} /> },
-  { key: 'open_interest', label: 'Open int.', title: 'Open interest: contracts still open', width: 78, spare: 1, cell: r => count(r.open_interest) },
+  { key: 'open_interest', label: 'Open int.', title: 'Open interest: contracts still open', width: TOTAL, spare: 1, cell: r => count(r.open_interest) },
 ]
 const rankSort = (opts, listed) => (opts?.sort?.key ? sortOf(opts, RANK_SORTS, 'iv_rank') : { key: 'iv_rank', dir: !listed && endOf(opts) === LOW ? 'asc' : 'desc' })
 // The server ranks every stock; a few of them are put in order here, and so is anything the member sorts by.
@@ -131,19 +134,24 @@ export function IvRank({ color, opts, onOptsChange }) {
 const signed = v => (v == null ? '—' : `${v > 0 ? '+' : ''}${count(v)}`)
 const wayOf = v => (v > 0 ? 'up' : v < 0 ? 'down' : undefined)
 const CHANGE_COLUMNS = [
-  { key: 'change', label: 'Change', title: 'Contracts opened (above zero) or closed since the day before', width: 80, cell: r => signed(r.change), way: r => wayOf(r.change) },
+  { key: 'change', label: 'Change', title: 'Contracts opened (above zero) or closed since the day before', width: TOTAL, cell: r => signed(r.change), way: r => wayOf(r.change) },
   { key: 'change_pct', label: '%', width: 72, spare: 1, cell: r => (r.isNew ? 'New' : signedPct(r.change_pct, Math.abs(r.change_pct) < 100 ? 1 : 0)) },
-  { key: 'oi', label: 'Open int.', title: 'Open interest: contracts still open', width: 80, spare: 2, cell: r => count(r.oi) },
+  { key: 'oi', label: 'Open int.', title: 'Open interest: contracts still open', width: TOTAL, spare: 2, cell: r => count(r.oi) },
 ]
 const STOCK_CHANGES = [{ key: 'underlying', label: 'Stock', title: 'Sort by symbol', width: 104 }, ...CHANGE_COLUMNS,
-  { key: 'call_change', label: 'Calls', title: 'The change in calls', width: 80, sort: false, cell: r => signed(r.call_change), way: r => wayOf(r.call_change) },
-  { key: 'put_change', label: 'Puts', title: 'The change in puts', width: 80, sort: false, cell: r => signed(r.put_change), way: r => wayOf(r.put_change) }]
+  { key: 'call_change', label: 'Calls', title: 'The change in calls', width: TOTAL, sort: false, cell: r => signed(r.call_change), way: r => wayOf(r.call_change) },
+  { key: 'put_change', label: 'Puts', title: 'The change in puts', width: TOTAL, sort: false, cell: r => signed(r.put_change), way: r => wayOf(r.put_change) }]
 const CONTRACT_CHANGES = [{ key: 'underlying', label: 'Contract', title: 'Sort by symbol', width: 214, after: contractWords }, ...CHANGE_COLUMNS]
 const changeSort = opts => (opts?.sort?.key ? sortOf(opts, INTEREST_SORTS, 'change') : null)
 const changesOf = (data, opts, one) => {
   if (data?.status !== 'ok') return EMPTY
   const all = interestRows(data, one ? data.symbol : null), sort = changeSort(opts)
   return sort ? sorted(all, sort) : all
+}
+// Which of the changes are here, and how many are not.
+const changesHere = data => {
+  const gone = expiredIn(data), some = data.matched > data.rows.length ? `The ${count(data.rows.length)} biggest of ${count(data.matched)}` : ''
+  return gone ? `${some ? `${some}, without` : 'Without'} ${count(gone)} that expired · ` : some && `${some} · `
 }
 export function InterestChange({ color, opts, onOptsChange }) {
   const scope = useScope(INTEREST, color, opts), one = scope.of === STOCK, by = one ? 'contracts' : byOf(opts)
@@ -160,8 +168,8 @@ export function InterestChange({ color, opts, onOptsChange }) {
         {!one && <Choice label="By" value={by} options={[{ value: 'stocks', label: 'Stock' }, { value: 'contracts', label: 'Contract' }]} onChange={v => set({ by: v === 'contracts' ? v : undefined, sort: undefined })} />}
         <Choice label="Show" value={sideAsked(opts)} options={SIDES.map(([value, label]) => ({ value, label }))} onChange={v => set({ side: v === 'any' ? undefined : v })} />
       </>}
-      none={data => !rows.length && <Say text={one ? `Open interest in ${answered || scope.stock} did not change by ${dayWords(data.session)}.` : `No change was recorded by ${dayWords(data.session)}.`} />}
-      foot={data => [`${data.matched > rows.length ? `The ${count(rows.length)} biggest of ${count(data.matched)} · ` : ''}${dayWords(data.prior_session)} to ${dayWords(data.session)}`, [data.coverage, `Source: ${data.source}.`, 'A change says contracts were opened or closed, not who did it or which way they lean.'].filter(Boolean).join(' ')]}>
+      none={data => !rows.length && <Say text={expiredIn(data) ? `The biggest changes${one ? ` in ${answered || scope.stock}` : ''} were all in contracts that have expired.` : one ? `Open interest in ${answered || scope.stock} did not change by ${dayWords(data.session)}.` : `No change was recorded by ${dayWords(data.session)}.`} />}
+      foot={data => [`${changesHere(data)}${dayWords(data.prior_session)} to ${dayWords(data.session)}`, [data.coverage, `Source: ${data.source}.`, 'A change says contracts were opened or closed, not who did it or which way they lean.'].filter(Boolean).join(' ')]}>
       {(_data, set) => <OptionTable label="Open interest change" columns={by === 'contracts' ? CONTRACT_CHANGES : STOCK_CHANGES} rows={rows} sort={changeSort(opts) || { key: 'biggest', dir: 'desc' }} onSort={s => set({ sort: s })} chosen={by === 'contracts' ? contract?.contract : stock} onChoose={choose} onSay={setSaid} />}
     </OptionFrame>
   )

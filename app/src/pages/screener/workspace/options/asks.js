@@ -135,8 +135,12 @@ export function interestUrl(opts, stock = null) {
   const side = sideAsked(opts)
   return stock ? `${API}/oi-change/${encodeURIComponent(stock)}${query({ side: side === 'any' ? null : side })}` : `${API}/oi-change${query({ view: byOf(opts), side: side === 'any' ? null : side })}`
 }
+// The log is recorded after the close, so a contract that expires on its day is over by the time anyone reads it.
+const isOver = (r, day) => !!r.expiration && !!day && r.expiration <= day
+/** How many of an answer's contracts have expired, which its list leaves out. */
+export const expiredIn = data => (data?.rows || []).filter(r => isOver(r, data.session)).length
 /** One kind of row for a stock, a contract, and a contract listed since the day before (all of its interest is the change). */
-export const interestRows = (data, stock = null) => (data?.rows || []).map(r => {
+export const interestRows = (data, stock = null) => (data?.rows || []).filter(r => !isOver(r, data.session)).map(r => {
   const isNew = r.kind === 'new' || (!!r.contract && r.prior_oi == null)
   return { ...r, underlying: stock || r.symbol, session: data.session, isNew, change: isNew ? r.oi : r.change, change_pct: isNew ? null : r.change_pct }
 })
@@ -201,3 +205,6 @@ export function contractUrl({ underlying, type, expiration, session }) {
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 /** "2026-12-24" as "Dec 24", or null. */
 export const dayWords = iso => { const m = /^\d{4}-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${MONTHS[m[1] - 1]} ${Number(m[2])}` : null }
+/** What a list or a card of quotes says it is of. ⛔ The stock's price beside them is the last trade when they were recorded, not the close. */
+export const quotesOf = day => `After ${dayWords(day) ? `the close of ${dayWords(day)}` : 'the last close'}, not live`
+export const QUOTES_AT = 'Recorded around 4:30 p.m. Eastern, so the stock price used here can differ from the close on the chart.'
