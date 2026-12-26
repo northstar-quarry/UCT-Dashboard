@@ -12,11 +12,15 @@
 //   IT3 (red on master) a switch of ANOTHER colour group renders none of it, in the task or after the paint
 //   IT4 the list's OWN publish (a row click) reaches the list's selection in the click's own task (the first paint is
 //       complete), writes the group, and renders the host and the body no second time after the paint
+//   IT6 an outside switch, then a key or pointer press BEFORE the next frame: the list's own handler (bubble phase) already
+//       reads the new symbol from its store and from its rendered selection (pressClock flushes the pending take), the body
+//       does not render, and the after-paint task renders nothing a second time
 //   IT5 a host with no store (a plain groupSyms) is handed the plain symbol, as before, and its pick writes the group
 // Mutation checks (run by hand on 2026-12-26; each turned exactly the named rails red, 25/25 green restored):
 //   M1 ScannerResults reads `groupSyms` in its render again            -> IT1-IT4 red for ScannerResults only (4)
 //   M2 useListSymStore answers the plain branch on a store host too     -> IT1-IT4 red for all five hosts (20)
 //   M3 makeListSymTracker's own-publish branch removed (after-paint)    -> IT4 red for all five hosts (5)
+//   M4 the tracker's press flush removed (`onPress(() => {})`)          -> IT6 red for all five hosts, both presses (10)
 // On master (369293eb00) IT1-IT4 are red for all five hosts (20 failed, IT5 green).
 import { render, act, cleanup } from '@testing-library/react'
 import { Profiler, useLayoutEffect, useState } from 'react'
@@ -94,13 +98,13 @@ function mountOnBoard(el) {
   const renders = { host: 0, chart: [] }
   function Chart() { const { groupSyms } = useWorkspace(); renders.chart.push(groupSyms.A); return null }
   const value = { groupSymsStore: store, get groupSyms() { return store.get() }, setGroupSym, groupTfs: { A: 'D' } }
-  render(
+  const { container } = render(
     <WorkspaceContext.Provider value={value}>
       <Chart />
       <Profiler id="host" onRender={() => { renders.host += 1 }}>{el()}</Profiler>
     </WorkspaceContext.Provider>,
   )
-  return { store, setGroupSym, renders }
+  return { store, setGroupSym, renders, container }
 }
 // (the as-of run answers in a few microtasks; the scan hooks are synchronous mocks)
 const settle = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve() })
@@ -156,6 +160,30 @@ describe.each(HOSTS)('%s on the /charts board', (_name, el) => {
     await paint()
     expect(seen.row.length - rows1, 'a second render of the selection after the paint').toBe(0)
     expect(renders.host - host1, 'anything of the host rendered again after the paint').toBe(0)
+  })
+
+  it.each([
+    ['keydown', () => new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })],
+    ['pointerdown', () => new Event('pointerdown', { bubbles: true })],
+  ])('IT6 a %s that lands before the next frame already sees the new symbol, and nothing renders again after the paint', async (type, mk) => {
+    const { store, renders, container } = mountOnBoard(el)
+    await settle()
+    await paint()
+    const body0 = seen.body
+    act(() => { store.set((p) => ({ ...p, A: 'BBB' })) })   // an outside switch: its row waits for the frame...
+    expect(seen.ctx.symStore.get(), 'precondition: the switch is still pending before the frame').toBe('AAA')
+    const sel = container.querySelector('i[data-sel]')
+    const atHandler = []
+    // the list's own key / pointer handler (bubble phase, after pressClock's capture listener on window)
+    sel.addEventListener(type, () => { atHandler.push([seen.ctx.symStore.get(), sel.getAttribute('data-sel')]) })
+    act(() => { sel.dispatchEvent(mk()) })   // ...but a press lands first
+    expect(atHandler, "the list's handler read a stale selection").toEqual([['BBB', 'BBB']])
+    expect(seen.body - body0, 'the press rendered the Watchlists body').toBe(0)
+    const rows1 = seen.row.length, host1 = renders.host
+    await paint()
+    expect(seen.row.length - rows1, 'the after-paint task took the switch the press already took').toBe(0)
+    expect(renders.host - host1).toBe(0)
+    expect(seen.row.at(-1)).toBe('BBB')
   })
 })
 
