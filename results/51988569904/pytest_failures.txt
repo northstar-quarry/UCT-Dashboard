@@ -1,0 +1,17 @@
+tests.test_both_declined_says_the_script_reason | test_CONTROL_a_script_with_no_answer_leaves_the_formula_answer_standing | AssertionError: assert ('script:shape' != 'script:unsupported' and None == 'A formula cannot hold that.')
+tests.test_breadth_path_grind_launcher | test_command_runs_the_grind_under_the_exchange_engine_and_resumes | AssertionError: assert ['t1', '/tmp/... '2008-01-02'] == ['t1', '/tmp/... '2008-01-02']
+tests.test_breadth_service_history | test_the_service_read_needs_the_push_secret | AssertionError: assert [(90, '', 'le')] == []
+tests.test_ffseed_parallel | test_parallel_packs_are_byte_identical_to_the_serial_build | AssertionError: assert 570.5 <= 512
+tests.test_fixture_bar_rows_guard | test_no_fixture_holds_a_vendor_bar_dump | AssertionError: tests/fixtures/ast/var_held_from_reset_parity.json: 900 bar rows (> 500). Vendor bars are read from a local path, never committed
+tests.test_flat_top_golden | test_every_existing_drawing_is_byte_for_byte_unchanged | AssertionError: 15 scans moved: ['12:262', '12:268', '12:280', '14:274', '15:268', '17:280', '17:286', '18:286', '19:298', '1:286']
+tests.test_flat_top_golden | test_control_the_comparison_sees_the_stamp_when_it_is_kept | AssertionError: assert 17 <= 3
+tests.test_gitattributes_eol | test_every_derived_path_is_declared_text_unset | AssertionError: these blobs are stored with CR and nothing protects them:
+tests.test_gitattributes_eol | test_the_declared_list_is_still_the_derived_list | AssertionError: newly qualifying, undeclared: ['tests/test_contract_writer_shortfalls.py', 'tests/test_door_cluster_count.py', 'tests/test_door_crowded_marks.py', 'tests/test_door_depth_run_clock.py', 'tests/test_reply_brief.py']
+tests.test_no_cr_in_tracked_text_blobs | test_no_tracked_text_file_is_staged_with_cr_line_endings | AssertionError: these tracked files would be committed with CR line endings, which makes `git blame` attribute the whole file to one commit and turns any concurrent edit into a whole-file conflict:
+tests.test_notebook_earnings_prep | test_the_import_graph_never_reaches_alphavantage_or_the_recap_generator | AssertionError: ['api.services.alphavantage_client']
+tests.test_notebook_transcript_capture | test_the_import_graph_never_reaches_alphavantage | AssertionError: ['api.services.alphavantage_client']
+tests.test_scan_chart_parity | test_print_the_scan_parity_report | Failed: Timeout (>120.0s) from pytest-timeout.
+tests.test_support_handoff_door | test_a_database_that_could_not_migrate_is_a_503_and_never_a_500 | AssertionError: /briefs
+tests.test_terminal_cold_start_warm | test_proxied_flow_reads_skip_the_local_flow_warm | AssertionError: the chain never reached enrichment
+tests.test_two_engines_do_not_agree | test_the_shipped_thresholds_have_not_moved | AssertionError: these thresholds changed since the agreement table was measured:
+tests.test_value_cases_blind_ratchet | test_THE_RATCHET_no_blind_spot_is_unaccepted_and_none_accepted_is_stale | AssertionError: a case cannot see a strict comparison flipped: give it an edge, or a reason: ['k01: 3 unseen, 0 accepted', 'k04: 2 unseen, 0 accepted']

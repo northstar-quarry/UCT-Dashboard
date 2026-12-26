@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 1343,
+  "passed": 1334,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 8,
+  "wall_s": 659.74,
+  "failed_files": [
+    "tests/test_notebook_earnings_prep.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 1334 passed, 8 skipped, 16 warnings in 659.74s (0:10:59)",
+  "ok": true
+}

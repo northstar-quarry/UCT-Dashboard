@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 1851,
+  "passed": 1834,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 16,
+  "wall_s": 656.32,
+  "failed_files": [
+    "tests/test_terminal_cold_start_warm.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 1834 passed, 16 skipped, 10 warnings in 656.32s (0:10:56)",
+  "ok": true
+}

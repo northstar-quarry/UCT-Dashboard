@@ -1,0 +1,197 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  3%]
+........................................................................ [  7%]
+.............................s.......................................... [ 11%]
+........................................................................ [ 15%]
+........................................................................ [ 19%]
+........................................................................ [ 23%]
+........................................................................ [ 27%]
+........................................................................ [ 31%]
+........................................................................ [ 35%]
+........................................................................ [ 38%]
+........................................................................ [ 42%]
+........................................................................ [ 46%]
+........................................................................ [ 50%]
+........................................................................ [ 54%]
+........................................................................ [ 58%]
+........................................................................ [ 62%]
+........................................................................ [ 66%]
+........................................................................ [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 77%]
+........................................................................ [ 81%]
+........................................................................ [ 85%]
+........................................................................ [ 89%]
+..........................................sssssssssssssss...F........... [ 93%]
+........................................................................ [ 97%]
+...................................................                      [100%]
+=================================== FAILURES ===================================
+_______________ test_proxied_flow_reads_skip_the_local_flow_warm _______________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f01977c7a10>
+
+    def test_proxied_flow_reads_skip_the_local_flow_warm(monkeypatch):
+>       calls = _run_chain(monkeypatch, proxied=True)
+
+tests/test_terminal_cold_start_warm.py:103: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f01977c7a10>
+
+    def _run_chain(monkeypatch, *, proxied):
+        from api import flow_proxy
+        calls = {"recent": 0, "day_stats": 0, "meta": [], "universes": [], "enrichment": 0}
+        monkeypatch.setattr(flow_proxy, "PROXY_ENABLED", proxied)
+        monkeypatch.setattr(flow_proxy, "WORKER_INTERNAL_URL", "http://flow-worker" if proxied else "")
+    
+        def _recent(**kw):
+            calls["recent"] += 1
+    
+        def _day(**kw):
+            calls["day_stats"] += 1
+    
+        def _enrich(dates=None):
+            calls["enrichment"] += 1
+            return {}
+    
+        monkeypatch.setattr("api.live_massive_router.warm_recent", _recent)
+        monkeypatch.setattr("api.live_massive_router.day_stats", _day)
+        monkeypatch.setattr("api.services.screener.distribution.distributions", lambda: {})
+        monkeypatch.setattr("api.services.screener.filters.meta",
+                            lambda user_id=None: calls["meta"].append(user_id) or {})
+        monkeypatch.setattr("api.services.scatter.list_universes",
+                            lambda user_id: calls["universes"].append(user_id) or [])
+        for target in ("api.services.massive.get_movers", "api.services.engine.get_news",
+                       "api.routers.theme_performance.get_theme_performance",
+                       "api.services.earnings_preview_warm.warm_week_previews",
+                       "api.services.earnings_preview_warm.warm_reported_analyses"):
+            monkeypatch.setattr(target, lambda *a, **k: None)
+        monkeypatch.setattr("api.routers.breadth_monitor.get_breadth_history", lambda days=90: None)
+        monkeypatch.setattr("api.services.breadth_live.warm", lambda: None)
+        monkeypatch.setattr("api.routers.calendar.get_calendar", lambda week=None: None)
+        monkeypatch.setattr("api.routers.calendar.get_enrichment_batch", _enrich)
+    
+        from api.main import _start_dashboard_warm_background
+        _start_dashboard_warm_background(delay_seconds=0)
+        for _ in range(200):
+            if calls["enrichment"]:
+                break
+            time.sleep(0.05)
+        time.sleep(0.2)   # the curated step runs after enrichment
+>       assert calls["enrichment"], "the chain never reached enrichment"
+E       AssertionError: the chain never reached enrichment
+E       assert 0
+
+tests/test_terminal_cold_start_warm.py:98: AssertionError
+----------------------------- Captured stderr call -----------------------------
+2026-12-26 19:47:56,178 INFO api.main: [dashboard-warm] flow-tape skipped: flow reads are proxied to flow-worker
+2026-12-26 19:47:56,179 INFO api.main: [dashboard-warm] flow-tape ok
+2026-12-26 19:47:56,179 INFO api.main: [dashboard-warm] screener-meta ok
+2026-12-26 19:47:56,179 INFO api.main: [dashboard-warm] screener-meta-payload ok
+2026-12-26 19:47:56,179 INFO api.main: [dashboard-warm] scatter-universes ok
+2026-12-26 19:47:56,179 INFO api.main: [dashboard-warm] options-sizzle ok
+2026-12-26 19:47:56,179 INFO api.main: [dashboard-warm] movers ok
+2026-12-26 19:47:56,179 INFO api.main: [dashboard-warm] themes ok
+2026-12-26 19:47:56,179 INFO api.main: [dashboard-warm] news ok
+2026-12-26 19:47:56,179 ERROR api.main: [dashboard-warm] snapshot failed
+Traceback (most recent call last):
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/massive.py", line 972, in _get_client
+    _client = _MassiveRestClient()
+              ^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/massive.py", line 165, in __init__
+    raise RuntimeError("MASSIVE_API_KEY not set in environment")
+RuntimeError: MASSIVE_API_KEY not set in environment
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/main.py", line 1558, in _warm
+    fn()
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/main.py", line 1575, in _snapshot
+    get_snapshot()
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/massive.py", line 2069, in get_snapshot
+    client = _get_client()
+             ^^^^^^^^^^^^^
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/massive.py", line 974, in _get_client
+    raise RuntimeError(f"Failed to initialize Massive client: {e}")
+RuntimeError: Failed to initialize Massive client: MASSIVE_API_KEY not set in environment
+2026-12-26 19:47:56,180 INFO api.main: [dashboard-warm] leadership ok
+2026-12-26 19:47:56,180 INFO api.main: [dashboard-warm] wire-breadth ok
+------------------------------ Captured log call -------------------------------
+INFO     api.main:main.py:1710 [dashboard-warm] flow-tape skipped: flow reads are proxied to flow-worker
+INFO     api.main:main.py:1559 [dashboard-warm] flow-tape ok
+INFO     api.main:main.py:1559 [dashboard-warm] screener-meta ok
+INFO     api.main:main.py:1559 [dashboard-warm] screener-meta-payload ok
+INFO     api.main:main.py:1559 [dashboard-warm] scatter-universes ok
+INFO     api.main:main.py:1559 [dashboard-warm] options-sizzle ok
+INFO     api.main:main.py:1559 [dashboard-warm] movers ok
+INFO     api.main:main.py:1559 [dashboard-warm] themes ok
+INFO     api.main:main.py:1559 [dashboard-warm] news ok
+ERROR    api.main:main.py:1561 [dashboard-warm] snapshot failed
+Traceback (most recent call last):
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/massive.py", line 972, in _get_client
+    _client = _MassiveRestClient()
+              ^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/massive.py", line 165, in __init__
+    raise RuntimeError("MASSIVE_API_KEY not set in environment")
+RuntimeError: MASSIVE_API_KEY not set in environment
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/main.py", line 1558, in _warm
+    fn()
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/main.py", line 1575, in _snapshot
+    get_snapshot()
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/massive.py", line 2069, in get_snapshot
+    client = _get_client()
+             ^^^^^^^^^^^^^
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/massive.py", line 974, in _get_client
+    raise RuntimeError(f"Failed to initialize Massive client: {e}")
+RuntimeError: Failed to initialize Massive client: MASSIVE_API_KEY not set in environment
+INFO     api.main:main.py:1559 [dashboard-warm] leadership ok
+INFO     api.main:main.py:1559 [dashboard-warm] wire-breadth ok
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+<unknown>:964
+tests/test_term048_watchlist_alerts_s7.py::test_nothing_re_arms_a_watchlist_alert_row
+tests/test_terminal_next_flag.py::test_the_gate_is_VISIBLE_to_the_AST_index_and_demands_a_ledger_entry
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_support_status.py::test_the_real_reconciler_state_has_the_keys_the_light_reads
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:137: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    "at": datetime.utcnow().isoformat() + "Z",
+
+tests/test_term048_watchlist_alerts_s7.py::test_nothing_re_arms_a_watchlist_alert_row
+tests/test_terminal_next_flag.py::test_the_gate_is_VISIBLE_to_the_AST_index_and_demands_a_ledger_entry
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_term069_chain_leg_retired.py::test_nothing_under_api_imports_the_retired_chain_module
+tests/test_term069_chain_leg_retired.py::test_nothing_under_api_reads_a_yfinance_option_chain_except_the_named_module
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_survivorship_is_declared.py:91: no local screener.db to measure against
+SKIPPED [6] tests/test_terminal_calendar_panel_layout.py:118: playwright not installed (set UCT_REQUIRE_BROWSER_RAILS=1 to make this a failure)
+SKIPPED [2] tests/test_terminal_calendar_panel_layout.py:126: playwright not installed (set UCT_REQUIRE_BROWSER_RAILS=1 to make this a failure)
+SKIPPED [2] tests/test_terminal_calendar_panel_layout.py:142: playwright not installed (set UCT_REQUIRE_BROWSER_RAILS=1 to make this a failure)
+SKIPPED [1] tests/test_terminal_calendar_panel_layout.py:154: playwright not installed (set UCT_REQUIRE_BROWSER_RAILS=1 to make this a failure)
+SKIPPED [1] tests/test_terminal_calendar_panel_layout.py:161: playwright not installed (set UCT_REQUIRE_BROWSER_RAILS=1 to make this a failure)
+SKIPPED [1] tests/test_terminal_calendar_panel_layout.py:169: playwright not installed (set UCT_REQUIRE_BROWSER_RAILS=1 to make this a failure)
+SKIPPED [2] tests/test_terminal_calendar_panel_layout.py:252: playwright not installed (set UCT_REQUIRE_BROWSER_RAILS=1 to make this a failure)
+FAILED tests/test_terminal_cold_start_warm.py::test_proxied_flow_reads_skip_the_local_flow_warm - AssertionError: the chain never reached enrichment
+assert 0
+1 failed, 1834 passed, 16 skipped, 10 warnings in 656.32s (0:10:56)

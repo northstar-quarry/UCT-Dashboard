@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 3310,
+  "passed": 3309,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 514.77,
+  "failed_files": [
+    "tests/test_value_cases_blind_ratchet.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 3309 passed, 2 xfailed, 7 warnings in 514.77s (0:08:34)",
+  "ok": true
+}

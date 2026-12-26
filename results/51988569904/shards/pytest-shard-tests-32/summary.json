@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 2024,
+  "passed": 2020,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 3,
+  "wall_s": 682.1,
+  "failed_files": [
+    "tests/test_support_handoff_door.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 2020 passed, 3 skipped, 4 warnings in 682.10s (0:11:22)",
+  "ok": true
+}
