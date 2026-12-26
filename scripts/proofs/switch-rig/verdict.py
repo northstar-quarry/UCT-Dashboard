@@ -655,10 +655,15 @@ def hl1(xs):
     return (w[n // 2] if n % 2 else (w[n // 2 - 1] + w[n // 2]) / 2.0) if n else None
 
 
-def phl_steps(p):
+def wrong_bar(r):
+    """a switch whose drawn candles are unlike the server's (lib.mjs compareBars: `checks.c` false)"""
+    return (r.get("checks") or {}).get("c") is False
+
+
+def phl_steps(p, drop_wrong=False):
     """(design >= 5) a pair's MATCHED date steps: a base row and a cand row with equal (plan, sym, date), both scored (quiet),
     shown, with ms; the first row of a key on each side. [(x = ln cand - ln base, who went first: 'cand' | 'base')]; a step both or
-    neither side stamped first is dropped"""
+    neither side stamped first is dropped. `drop_wrong` (round 9, review guard a): also a step where EITHER side drew wrong bars"""
     def first_rows(s):
         out = {}
         for r in p[s]:
@@ -670,7 +675,7 @@ def phl_steps(p):
     steps = []
     for key, c in C.items():
         b = B.get(key)
-        if b is None:
+        if b is None or (drop_wrong and (wrong_bar(b) or wrong_bar(c))):
             continue
         cf, bf = bool((c.get("turn") or {}).get("first")), bool((b.get("turn") or {}).get("first"))
         if cf == bf:
@@ -679,9 +684,9 @@ def phl_steps(p):
     return steps
 
 
-def phl_strata(p):
+def phl_strata(p, drop_wrong=False):
     """(design >= 5) a pair's two strata of matched steps: (HL(cand first), HL(base first)), or None under PHL_MIN_STRATUM in one"""
-    st = phl_steps(p)
+    st = phl_steps(p, drop_wrong)
     C = [x for x, f in st if f == "cand"]
     Bf = [x for x, f in st if f == "base"]
     if len(C) < PHL_MIN_STRATUM or len(Bf) < PHL_MIN_STRATUM:
@@ -689,10 +694,10 @@ def phl_strata(p):
     return hl1(C), hl1(Bf)
 
 
-def phl_pair(p):
+def phl_pair(p, drop_wrong=False):
     """(design >= 5) e_p = (HL(cand first) + HL(base first)) / 2, or None under PHL_MIN_STRATUM steps in a stratum. The mean of the
     two strata cancels any additive position effect (a warm server, a settled CPU, the order)"""
-    h = phl_strata(p)
+    h = phl_strata(p, drop_wrong)
     return None if h is None else (h[0] + h[1]) / 2.0
 
 
@@ -706,7 +711,7 @@ def pos_pair(p):
     return None if h is None else (h[1] - h[0]) / 2.0
 
 
-def phl_reading(pairs, noise, base_median=None):
+def phl_reading(pairs, noise, base_median=None, drop_wrong=False):
     """(design >= 5) THE PAIRED DATE ESTIMATOR across the pairs (review R5-4): E = the mean of e_p over the pairs read; tolerance
     t(PHL_Q, df) * s / sqrt(k), s the A/A's `date|phl` (df n_e - 1: the A/A pairs that YIELDED an e_p, round 7 R6-4a) else sd(e_p)
     (df k - 1), at least PHL_FLOOR. WORSE above, GAIN below its negative (veto-only until an A/A of `date|phl` is on file). Prints E
@@ -718,7 +723,7 @@ def phl_reading(pairs, noise, base_median=None):
     for p in pairs:
         if design_of_pair(p) < 5:
             continue
-        e = phl_pair(p)
+        e = phl_pair(p, drop_wrong)
         if e is None:
             continue
         es.append(e)
@@ -784,6 +789,62 @@ def pos_reading(pairs, noise):
            f"tolerance {f0(rd['tolPct'])}%, two-sided {ALPHA['order']}): one side's second jumps are billed differently, so the paired estimate carries half of it") \
         if abs(m - aa["mean"]) > tol else None
     return rd, why
+
+
+#: (round 9, review guard a) the triggers whose matched-step tail is read with and without the wrong-bar steps
+WRONG_BAR_GUARD = ("date", "range")
+
+
+def matched_tail(pairs, t, drop_wrong=False):
+    """(design >= 5) trigger t's MATCHED steps over the pairs: the first scored, shown row of a key on each side, the key (plan, sym,
+    date) for date and (plan, sym, range) for range. (p90 cand - p90 base in ms, n matched), or (None, 0) with none. `drop_wrong`:
+    without a step where either side drew wrong bars (checks.c false)"""
+    key = (lambda r: (r.get("plan"), r.get("sym"), r.get("date"))) if t == "date" else (lambda r: (r.get("plan"), r.get("sym"), r.get("range")))
+    cs, bs = [], []
+    for p in pairs:
+        firsts = []
+        for s in SIDES:
+            out = {}
+            for r in p[s]:
+                if r.get("trigger") == t and scored(r) and r.get("status") == "shown" and r.get("ms") is not None:
+                    out.setdefault(key(r), r)
+            firsts.append(out)
+        B, C = firsts
+        for k, c in C.items():
+            b = B.get(k)
+            if b is None or (drop_wrong and (wrong_bar(b) or wrong_bar(c))):
+                continue
+            cs.append(c["ms"])
+            bs.append(b["ms"])
+    return (pct(cs, 90) - pct(bs, 90), len(cs)) if cs else (None, 0)
+
+
+def wrong_bar_guard(pairs, noise, phl, T, ext, base_median=None):
+    """(design >= 5, round 9, review guard a) WRONG BARS MUST NOT DECIDE THE TIMING. The paired date estimate and the date / range p90
+    on matched steps are read again without the steps where either side drew wrong bars (checks.c false); where the class
+    (worse / better / within noise; worse / within for a tail) changes, the wrong bars carry the reading: that trigger is
+    unresolved (MORE). (lines, unresolved)"""
+    lines, unresolved = [], []
+    if "date" in ext:
+        clean = phl_reading(pairs, noise, base_median, drop_wrong=True)
+        a, b = (phl or {}).get("reading", "not read"), (clean or {}).get("reading", "not read")
+        if phl is not None or clean is not None:
+            lines.append(f"- date paired, without the wrong-bar steps: {b} (with them: {a})")
+        if phl is not None and a != b:
+            unresolved.append(f"date paired estimate reads {a} with the wrong-bar steps and {b} without them: the wrong bars carry the reading")
+    for t in WRONG_BAR_GUARD:
+        if t not in ext:
+            continue
+        tol = T.get((t, "p90"), float("inf"))
+        d, n = matched_tail(pairs, t)
+        d0, n0 = matched_tail(pairs, t, drop_wrong=True)
+        cls = lambda x: "not read" if x is None else "worse" if x > tol else "within"  # noqa: E731
+        if n:
+            lines.append(f"- {t} p90 on matched steps: {d:+.0f} ms over {n} ({cls(d)}); without the wrong-bar steps "
+                         + (f"{d0:+.0f} ms over {n0} ({cls(d0)})" if n0 else "none left (not read)") + ("" if math.isinf(tol) else f"; tolerance {tol:.0f} ms"))
+        if n and cls(d) != cls(d0):
+            unresolved.append(f"{t} p90 on matched steps reads {cls(d)} with the wrong-bar steps and {cls(d0)} without them ({n - n0} removed): the wrong bars carry the reading")
+    return lines, unresolved
 
 
 def paired_decision(phl, aa_missing=()):
@@ -1430,7 +1491,26 @@ def pair_facts_line(p):
             + ", ".join(f"{s} {iso[s].get('accountState') or 'none'} {iso[s].get('snapshotHash') or ''} ({(iso[s].get('dropped') or {}).get('n', '?')} keys dropped, "
                         f"answered {iso[s].get('answered', '?')}, passed writes {iso[s].get('passedWrites', '?')})" for s in SIDES)
             + "; plan misses " + ", ".join(f"{s} {rp[s].get('miss', '?')} {rp[s].get('missWhy') or ''}" for s in SIDES)
-            + "; boot check " + ", ".join(f"{s} {boot(side_meta(p, s).get('bootCheck'))}" for s in SIDES))
+            + "; boot check " + ", ".join(f"{s} {boot(side_meta(p, s).get('bootCheck'))}" for s in SIDES)
+            + "; packs wait " + ", ".join(f"{s} {packs_fact(side_meta(p, s))}" for s in SIDES))
+
+
+def packs_fact(m):
+    """(round 9) one side's wait for the required packs: its seconds and what was still missing (rig-meta packsWaitSec, packsMissing,
+    packReopens, packStall; a record from before them: the missing list read from its stop reason)"""
+    w, miss = m.get("packsWaitSec"), m.get("packsMissing")
+    if miss is None:
+        x = re.search(r"after (\d+) s the device still lacks the required packs ([^;]+)", str(m.get("stopWhy") or ""))
+        if x:
+            w, miss = int(x.group(1)), x.group(2).split()
+    if w is None and miss is None:
+        return "not read"
+    out = f"{'-' if w is None else w} s, " + (f"still missing {' '.join(miss)}" if miss else "all held")
+    if m.get("packReopens"):
+        out += f", {m['packReopens']} reopen(s)"
+    if miss and m.get("packStall"):
+        out += f" ({str(m['packStall'])[:160]})"
+    return out
 
 
 #: (round 7) THE SMOKE (rig-ab.yml `smoke`, plan_ab.py): pair.py stamps `smoke` into every pair.json. A folder holding ANY smoke pair
@@ -1468,11 +1548,13 @@ def run_smoke(pairs, device):
     d5 = [p for p in pairs if design_of_pair(p) >= 5]
     bw = boot_why(pairs) if d5 else None
     sw = strata_why(pairs) if d5 else None
-    for lab, why in (("the boot and plan gate (R6-1)", bw), ("the strata gate (B1)", sw)):
-        lines.append(f"- {lab}: " + (why or f"clear (evaluated on {len(d5)} pair(s))") if d5 else f"- {lab}: NOT EVALUATED (no design-5 pair)")
+    # (round 9) the strata gate with NO matched step read nothing: "not read", never "clear"
+    stepped = sum(1 for p in d5 if sum(strata_counts(p)))
+    for lab, why, read in (("the boot and plan gate (R6-1)", bw, len(d5)), ("the strata gate (B1)", sw, stepped)):
+        lines.append((f"- {lab}: " + (why or (f"clear (evaluated on {read} pair(s))" if read else "not read: 0 matched steps"))) if d5 else f"- {lab}: NOT EVALUATED (no design-5 pair)")
     lines += turn_lines(pairs)
     return SMOKE_EXIT, lines, {"verdict": "SMOKE", "why": "a diagnostic smoke: never graded, never noise", "smokePairs": smoke_pairs(pairs), "valid": len(good),
-                               "bootGate": bw, "strataGate": sw, "gatesEvaluatedOn": len(d5)}
+                               "bootGate": bw, "strataGate": sw if (sw or stepped) else "not read: 0 matched steps", "gatesEvaluatedOn": len(d5)}
 
 
 def run_aa(pairs, device, minutes):
@@ -1686,6 +1768,11 @@ def run_ab(pairs, device, noise, min_pairs):
                   f"  (the unpaired date p50, printed for one release as a cross-check, not in the grade: cand {f0(C['date']['p50'])} vs base {f0(B['date']['p50'])} ms)"]
     elif design >= 5 and "date" in ext:
         lines += ["", "DATE, PAIRED: not read (fewer than 2 pairs with matched quiet steps in each stratum)"]
+    if design >= 5:   # (round 9, review guard a) the wrong bars must not decide date or range
+        gl, gu = wrong_bar_guard(good, noise, phl, T, ext, B["date"]["p50"] if "date" in B and B["date"].get("n") else None)
+        if gl:
+            lines += ["", "WRONG BARS (guard a): date and range read again without the steps where either side drew wrong bars; a class that changes is MORE", *gl]
+        unresolved.extend(gu)
     tw = tripwires(good, noise, design, ext, asked)   # (the date turns' tripwires, one budget)
     unresolved.extend(tw["unresolved"])
     lines += tw["lines"]
