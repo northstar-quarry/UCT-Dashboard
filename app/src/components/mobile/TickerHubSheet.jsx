@@ -24,13 +24,12 @@ import CompareSymbolSearch from '../CompareSymbolSearchLazy'
 import TickerActionsMenu, { useTickerActions } from '../TickerActions'
 import MoreDoor from './MoreDoor'
 import SendToPhone from '../SendToPhone'
-// quoteCore, not quoteFormat: this sheet is in the entry chunk (Notebook first open); see quoteCore.js.
+// quoteCore, not quoteFormat: see quoteCore.js. (This sheet left the entry chunk 2026-12-26: TickerHubDoor.jsx.)
 import { quoteChange, quotePercent, quotePrice, quoteTone } from '../../lib/presentation/quoteCore'
 
 // The stock page (top-tier audit #13, StockPage.jsx): the session line + the SAME chart the /charts workspace renders
 // (ChartPane) + its range tabs, and below the actions the key stats, About, Earnings and News. ONE lazy chunk, loaded
-// with the chart exactly as the chart alone was, so none of it lands in the eager entry chunk (this sheet is imported
-// by Layout). Both blocks come from the same module, so the second costs no second request.
+// with the chart exactly as the chart alone was, so none of it lands in this sheet's own chunk (TickerHubDoor.jsx). Both blocks come from the same module, so the second costs no second request.
 const loadStockPage = () => import('./StockPage')
 const HUB_TONE = { up: styles.up, down: styles.down, flat: styles.flat, none: styles.flat }
 /** "+$1.23 (+0.45%)", or the percent alone when the row has no dollar change, or a no-break space for neither. */
