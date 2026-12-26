@@ -60,6 +60,16 @@ clock with >= 60 rows and >= 15 scored switches of each trigger):
          read it against is UNRESOLVED.
          NOISE is kept per device AND mix (noise.json `device.<device>` = core, `device.<device>/<mix>` otherwise): a mix-all
          A/B never reads core noise, and a mix-all A/A never overwrites it. A mix-all A/B needs >= MIN_PAIRS_ALL valid pairs.
+  THE RIG DESIGN (2026-12-26): pair.json `design` (pair.py MIX_DESIGN; a pair.json without it is design 1). all 2 = the date
+         jumps of the two sides taken in TURNS (lib.mjs THE QUIET DATE TURN: one side jumps while the other browser on the runner
+         waits idle). Design 1 timed them side by side, and the other browser's CPU made slot 2 faster on every pair's date p50 of
+         the 2026-12-25 A/A (-40 ms normal, -55 slow), so rms(d) carried that slot term and no mix-all A/B could reach ARM.
+         NOISE IS KEPT PER DESIGN: noise.json `device.<device>/all` is design 1, `device.<device>/all@<n>` design n, and an entry
+         is read only by an A/B of its own design (its `design` field must match too). So the design-1 `/all` entries are NEVER
+         applied to a design-2 A/B: until a design-2 A/A is on file, such an A/B reads its own pair-to-pair spread (date, range
+         and tf veto-only). A folder whose pairs are of two designs is refused (exit 2).
+         A design-2 side whose date jumps were not taken in turns (more than TURN_ALONE_MAX of them alone or unstamped: a peer
+         that never answered) cannot be graded on date: UNRESOLVED when asked, never an ARM.
   ARM    only with no WORSE, no UNRESOLVED tail, count or asked trigger, and at least one GAIN.
   NO-ARM a WORSE, or no gain while the tolerance is tight enough to have seen one (<= 8 points of <=60, <= 15 ms p50).
   MORE   fewer than --min-pairs valid pairs, an UNRESOLVED tail or count, or no gain and no loss while the tolerance is
@@ -95,6 +105,10 @@ SIDES = ("base", "cand")
 FLOOR = {"p50": 3.0, "p90": 3.0, "le60": 2.0}
 #: valid pairs a mix-all A/B needs (plan_ab.py refuses fewer asked)
 MIN_PAIRS_ALL = 8
+#: the rig design of each mix (pair.py MIX_DESIGN, held to this by the self-check): THE RIG DESIGN above
+DESIGN = {"core": 1, "all": 2}
+#: (design >= 2) the share of a side's date jumps that may be ALONE (no turn with the other side) before its dates are not graded
+TURN_ALONE_MAX = 0.25
 METRICS = ("p50", "p90", "le60")
 MIN_ROWS = 60
 MIN_PER_TRIGGER = 15
@@ -235,9 +249,31 @@ def mix_of(pairs):
     return "all" if any(p["meta"].get("mix") == "all" for p in pairs) else "core"
 
 
-def noise_key(device, mix):
-    """noise.json's entry of a device and mix: the bare device is core (every entry before the mix), else <device>/<mix>"""
-    return device if mix == "core" else f"{device}/{mix}"
+def design_of(pairs):
+    """the rig design of the run's pairs (pair.json `design`; none: 1), or None when its pairs are of two designs"""
+    ds = {int(p["meta"].get("design") or 1) for p in pairs if not p.get("noMeta")}
+    return None if len(ds) > 1 else (ds.pop() if ds else 1)
+
+
+def noise_key(device, mix, design=1):
+    """noise.json's entry of a device, mix and rig design: the bare device is core (every entry before the mix), <device>/<mix>
+    design 1 of another mix, <device>/<mix>@<design> a later design"""
+    return device if mix == "core" and design == 1 else f"{device}/{mix}" if design == 1 else f"{device}/{mix}@{design}"
+
+
+def turns_why(pairs):
+    """(design >= 2) why a side's date jumps were not taken in turns, or None: more than TURN_ALONE_MAX of them alone or with no
+    turn stamped on the row (sweep.mjs `quiet`)"""
+    bad = []
+    for p in pairs:
+        if int(p["meta"].get("design") or 1) < 2:
+            continue
+        for s in SIDES:
+            dates = [r for r in p[s] if scored(r) and r.get("trigger") == "date"]
+            off = sum(1 for r in dates if not isinstance(r.get("quiet"), dict) or r["quiet"].get("alone"))
+            if dates and off > TURN_ALONE_MAX * len(dates):
+                bad.append(f"{p['n']} {s} {off} of {len(dates)}")
+    return f"its date jumps were not taken in turns with the other side (alone or unstamped, pair side: {', '.join(bad)})" if bad else None
 
 
 def n_of(rows, t):
@@ -265,7 +301,8 @@ def gradable(good):
         short = [f"{p['n']} {s} {n_of(p[s], t)}" for p in good for s in SIDES if n_of(p[s], t) < MIN_EXTRA]
         bad = [f"{p['n']} {s}" for p in good for s in SIDES if t in DATED and (p.get("unreliable") or {}).get(s)]
         out[t] = (f"fewer than {MIN_EXTRA} scored switches a side (pair side n: {', '.join(short)})" if short else None) or \
-                 (f"its rows are unreliable on pair {', '.join(bad)} (run.json: a chart not seen back at the present after a date)" if bad else None)
+                 (f"its rows are unreliable on pair {', '.join(bad)} (run.json: a chart not seen back at the present after a date)" if bad else None) or \
+                 (turns_why(good) if t == "date" else None)
     return out
 
 
@@ -472,16 +509,16 @@ def count_reading(key, excess, tol, sw, k):
     return "within noise", "tolerance"
 
 
-def load_noise(path, device, mix="core"):
+def load_noise(path, device, mix="core", design=1):
     try:
         with open(path, encoding="utf-8") as f:
             j = json.load(f)
     except (OSError, ValueError):
         return None
-    e = (j.get("device") or {}).get(noise_key(device, mix))
-    if not e or not e.get("sd") or e.get("mix", "core") != mix:
+    e = (j.get("device") or {}).get(noise_key(device, mix, design))
+    if not e or not e.get("sd") or e.get("mix", "core") != mix or int(e.get("design") or 1) != design:
         return None
-    return {"pairs": e.get("pairs"), "minutes": e.get("minutes"), "at": e.get("at"), "run": e.get("run"), "mix": mix,
+    return {"pairs": e.get("pairs"), "minutes": e.get("minutes"), "at": e.get("at"), "run": e.get("run"), "mix": mix, "design": design,
             "sd": {tuple(k.split("|")): v for k, v in e["sd"].items()}}
 
 
@@ -573,7 +610,7 @@ def run_aa(pairs, device, minutes):
     lines += ["", "matched switches (the same ticker by the same trigger on both sides): " + "; ".join(
         f"{t} n {mt[t]['n']}, median d {mt[t].get('median', 0):+.0f} ms [{f0(mt[t].get('lo'))}, {f0(mt[t].get('hi'))}]" for t in TRIGGERS if mt[t]["n"])]
     out = {"verdict": "NOISE", "valid": len(good), "pairsNeeded": kmax,
-           "noise": {"pairs": len(good), "minutes": minutes, "mix": mix, "sd": {f"{t}|{k}": round(v, 3) for (t, k), v in sd_d.items()}, "slot2MinusSlot1": {f"{t}|{k}": round(v, 3) for (t, k), v in bias.items()}},
+           "noise": {"pairs": len(good), "minutes": minutes, "mix": mix, "design": design_of(pairs) or 1, "sd": {f"{t}|{k}": round(v, 3) for (t, k), v in sd_d.items()}, "slot2MinusSlot1": {f"{t}|{k}": round(v, 3) for (t, k), v in bias.items()}},
            "load": load_facts(pairs)}
     return 0, lines, out
 
@@ -595,14 +632,15 @@ def run_ab(pairs, device, noise, min_pairs):
     other = mix == "all"
     if mix == "all":
         min_pairs = max(min_pairs, MIN_PAIRS_ALL)
-    if noise and noise.get("mix", "core") != mix:
-        noise = None  # (main reads the entry of this mix; a caller's noise of another mix is never used)
+    design = design_of(pairs) or 1
+    if noise and (noise.get("mix", "core") != mix or int(noise.get("design") or 1) != design):
+        noise = None  # (main reads the entry of this mix and design; a caller's noise of another mix or rig design is never used)
     B, C = pooled_diff(good, ext, other)
     D = diffs_of(good, ext, other)
     own = {key: t95(k - 1) * (sd(v) or float('inf')) / math.sqrt(k) * (k if key[1] in COUNTS else 1) for key, v in D.items()}
     if noise:
         T = tol_of(noise["sd"], k)
-        src = f"the A/A of {noise.get('at') or '?'} ({noise.get('pairs')} same-build pairs, run {noise.get('run') or '?'}, {mix} mix)"
+        src = f"the A/A of {noise.get('at') or '?'} ({noise.get('pairs')} same-build pairs, run {noise.get('run') or '?'}, {mix} mix, rig design {design})"
         own_ext = [t for t in ext if not any((t, m) in T for m in METRICS)]
         T.update({key: v for key, v in own.items() if key[0] in own_ext})  # a trigger the A/A did not time: the pairs' own spread
         T.update({key: v for key, v in own.items() if key[0] == "other" and key not in T})
@@ -611,7 +649,7 @@ def run_ab(pairs, device, noise, min_pairs):
     else:
         T = dict(own)
         own_ext = list(ext)
-        src = f"THIS run's own pair-to-pair spread (no A/A noise on file for this device class and the {mix} mix)"
+        src = f"THIS run's own pair-to-pair spread (no A/A noise on file for this device class, the {mix} mix and rig design {design})"
     # a floor under every tolerance of the other triggers, and of the core three when no A/A gave theirs; the other triggers are
     # veto-only while no A/A of this device and mix measured them
     floored = [*ext, *(TRIGGERS if not noise else ())]
@@ -775,7 +813,7 @@ def run_ab(pairs, device, noise, min_pairs):
         lines.append(f"(the tolerance alone, the rule before the swap test: {v_tol} ({why_tol}); "
                      + ("the swap test decided)" if v != v_tol else "the same verdict)"))
     out = {"verdict": v, "why": why, "valid": k, "pairs": len(pairs), "worse": worse, "gain": gain, "unresolved": unresolved,
-           "graded": [*TRIGGERS, *ext], "asked": list(asked), "mix": mix, "vetoOnly": list(own_ext),
+           "graded": [*TRIGGERS, *ext], "asked": list(asked), "mix": mix, "design": design, "vetoOnly": list(own_ext),
            "otherCounts": {key: {kk: x[kk] for kk in ("cand", "base", "d", "perPair", "reading", "decidedBy")} for key, x in xcounts.items()}, "notGraded": {t: w for t, w in why_not.items() if w and (t in asked or w != "no scored switch")},
            "verdictTolOnly": v_tol, "whyTolOnly": why_tol,
            "counts": {key: {"cand": x["cand"], "base": x["base"], "d": x["d"], "perPair": x["perPair"], "tol": None if x["tol"] is None else round(x["tol"], 2),
@@ -933,7 +971,7 @@ def extra_self_check() -> int:
 
     def noise_of(pairs):
         _c, _l, aa = run_aa(pairs, "slow", 12)
-        return {"sd": {tuple(x.split("|")): v for x, v in aa["noise"]["sd"].items()}, "pairs": 10, "mix": aa["noise"]["mix"]}
+        return {"sd": {tuple(x.split("|")): v for x, v in aa["noise"]["sd"].items()}, "pairs": 10, "mix": aa["noise"]["mix"], "design": aa["noise"]["design"]}
 
     def staged_date(p):  # one staged date jump more on the candidate in every pair
         r = next(r for r in p["cand"] if r["trigger"] == "date")
@@ -959,6 +997,7 @@ def extra_self_check() -> int:
 
     def has_row(L, t):
         return any(x.startswith(f"| {t} |") and "NOT GRADED" not in x for x in L)
+
     cases = (
         ("all mix, A/A on file, a faster build, dates unchanged", mk(), n_all, ("ARM",), lambda o, L: all(has_row(L, t) for t in ("date", "range", "tf"))),
         ("all mix, 60 ms slower date jumps", mk(date=60.0), n_all, ("NO-ARM",), lambda o, L: any(w.startswith("date ") for w in o["worse"])),
@@ -1014,6 +1053,7 @@ def extra_self_check() -> int:
     sys.path.insert(0, HERE)
     import pair
     if set(pair.MIX_TRIGGERS.get("all", [])) != set(EXTRA) or "range" not in " ".join(pair.MIXES.get("all", [])) or pair.MIX_TRIGGERS.get("core") != ["tf"] \
+            or getattr(pair, "MIX_DESIGN", None) != DESIGN \
             or "--timebox" not in pair.MIXES.get("all", []) or "--timebox" in pair.MIXES.get("core", []) or "--share" in pair.MIXES.get("all", []):
         fails.append(f"pair.py's mixes: all asks {pair.MIX_TRIGGERS.get('all')} with {pair.MIXES.get('all')}, core {pair.MIX_TRIGGERS.get('core')} with {pair.MIXES.get('core')}")
     # (the time box) a pair's two sides on one clock, or no pair: the same epoch pairs, another epoch or a side alone does not,
@@ -1037,10 +1077,51 @@ def extra_self_check() -> int:
         got = load(d)
         if [p["ok"] for p in got] != [True, False] or not any("one clock" in w for w in got[1]["why"]):
             fails.append(f"load() and the time box: ok {[p['ok'] for p in got]}, why {got[1]['why'] if len(got) > 1 else '-'}, wanted the pair of two epochs refused")
+    # (THE RIG DESIGN last: its rows draw from the same generator, so every case above keeps the draws it always had)
+    # THE RIG DESIGN: a design-2 pair (the date jumps taken in turns), its date rows stamped as sweep.mjs does
+    def turns(alone_every=0, stamp=True, only=None):
+        def edit(p):
+            p["meta"]["design"] = 2
+            for side in SIDES:
+                for j, r in enumerate(x for x in p[side] if x["trigger"] == "date"):
+                    r.pop("quiet", None)
+                    if stamp:
+                        r["quiet"] = {"design": 2, "first": j % 2 == 0, "alone": bool(alone_every and (only in (None, (p["n"], side))) and j % alone_every == 0), "waitedMs": 900}
+        return edit
+    aa2 = mk(0.0, k=10, u=U1, edit=turns())
+    _c, _l, aa2o = run_aa(aa2, "slow", 12)
+    n_all2 = noise_of(aa2)
+    if aa2o["noise"].get("design") != 2 or "date|p50" not in aa2o["noise"]["sd"] or n_all2["design"] != 2:
+        fails.append(f"an A/A of design 2 did not keep design-2 date noise: {aa2o['noise'].get('design')} {sorted(aa2o['noise']['sd'])[:4]}")
+    for name, pairs, noise, want, check in (
+        ("design 2, its dates taken in turns, its own A/A on file", mk(edit=turns()), n_all2, ("ARM",), lambda o, L: o["design"] == 2 and o["noiseFrom"] == "aa" and has_row(L, "date")),
+        ("design 2, 60 ms slower date jumps taken in turns", mk(date=60.0, edit=turns()), n_all2, ("NO-ARM",), lambda o, L: any(w.startswith("date ") for w in o["worse"])),
+        ("design 2 read with the DESIGN-1 A/A of the all mix (never applied)", mk(edit=turns()), n_all, ("ARM", "NO-ARM", "MORE"), lambda o, L: o["noiseFrom"] == "pairs" and "date" in o["vetoOnly"]),
+        ("design 1 read with the design-2 A/A (never applied)", mk(), n_all2, ("ARM", "NO-ARM", "MORE"), lambda o, L: o["noiseFrom"] == "pairs"),
+        ("design 2, no turn stamped on the date rows", mk(edit=turns(stamp=False)), n_all2, ("MORE",), lambda o, L: "turns" in o["notGraded"].get("date", "")),
+        ("design 2, a third of one side's date jumps alone", mk(edit=turns(alone_every=3, only=("2", "cand"))), n_all2, ("MORE",), lambda o, L: "2 cand" in o["notGraded"].get("date", "")),
+        ("design 2, a fifth of every side's date jumps alone (under TURN_ALONE_MAX)", mk(edit=turns(alone_every=5)), n_all2, ("ARM",), lambda o, L: "date" not in o["notGraded"]),):
+        _c, L, o = run_ab(pairs, "slow", noise, 4)
+        if o["verdict"] not in want or not check(o, L):
+            fails.append(f"{name}: {o['verdict']} ({o.get('why')}; not graded {o.get('notGraded')}), wanted {' or '.join(want)} and its rows")
+    # noise.json per rig design: an entry is read by an A/B of its own design alone, its key AND its field; a folder of two designs
+    with tempfile.TemporaryDirectory() as d:
+        f = os.path.join(d, "noise.json")
+        with open(f, "w", encoding="utf-8") as fh:
+            json.dump({"device": {noise_key("slow", "all"): {"sd": {"date|p50": 47.8}, "pairs": 8, "mix": "all"},
+                                  noise_key("slow", "all", 2): {"sd": {"date|p50": 9.0}, "pairs": 8, "mix": "all", "design": 2},
+                                  noise_key("normal", "all", 2): {"sd": {"date|p50": 9.0}, "pairs": 8, "mix": "all"}}}, fh)
+        one, two, unfielded = load_noise(f, "slow", "all", 1), load_noise(f, "slow", "all", 2), load_noise(f, "normal", "all", 2)
+        if not one or one["sd"][("date", "p50")] != 47.8 or not two or two["sd"][("date", "p50")] != 9.0 or unfielded is not None \
+                or len({noise_key("slow", "all"), noise_key("slow", "all", 2), noise_key("slow", "core")}) != 3 or noise_key("slow", "core") != "slow":
+            fails.append(f"noise.json is not read per rig design: design 1 {one and one['sd']}, design 2 {two and two['sd']}, an @2 entry without its field {unfielded}")
+    if design_of(mk(k=2)) != 1 or design_of(mk(k=2, edit=turns())) != 2 or design_of(mk(k=2) + mk(k=2, edit=turns())) is not None:
+        fails.append("design_of: one design per run, none = 1, two designs refused")
     for f in fails:
         print("self-check FAILED:", f)
     print("verdict self-check (other triggers): rows appear, veto, gain only with an A/A of the mix, floor, too few / unreliable / too coarse = MORE, "
-          "other counts veto, the range board off the core, 8 pairs for all, noise per device and mix, pair.py's mixes, one clock per pair" if not fails else f"{len(fails)} failure(s)")
+          "other counts veto, the range board off the core, 8 pairs for all, noise per device and mix, pair.py's mixes, one clock per pair; "
+          "the rig design: its own A/A noise only, dates not taken in turns = MORE, one design per folder" if not fails else f"{len(fails)} failure(s)")
     return 1 if fails else 0
 
 
@@ -1058,10 +1139,14 @@ def main() -> int:
         print(f"no pair-* folder in {root}")
         return 2
     minutes = next((p["meta"].get("minutes") for p in pairs if p["meta"].get("minutes")), None)
+    design = design_of(pairs)
+    if design is None:
+        print(f"the pairs of {root} are of two rig designs (pair.json design: {sorted({int(p['meta'].get('design') or 1) for p in pairs if not p.get('noMeta')})}): never read together")
+        return 2
     if "--aa" in a:
         code, lines, out = run_aa(pairs, device, minutes)
     else:
-        noise = load_noise(opt("--noise", os.path.join(HERE, "noise.json")), device, mix_of(pairs))
+        noise = load_noise(opt("--noise", os.path.join(HERE, "noise.json")), device, mix_of(pairs), design)
         code, lines, out = run_ab(pairs, device, noise, int(opt("--min-pairs", "4")))
     out["device"] = device
     out["minutes"] = minutes
@@ -1073,7 +1158,7 @@ def main() -> int:
         except (OSError, ValueError):
             book = {}
         import datetime
-        book.setdefault("device", {})[noise_key(device, out["noise"]["mix"])] = {"at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d"), "run": opt("--run"), **out["noise"]}
+        book.setdefault("device", {})[noise_key(device, out["noise"]["mix"], out["noise"]["design"])] = {"at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d"), "run": opt("--run"), **out["noise"]}
         book["what"] = ("sd_d per metric: the rms difference between the two sides of a same-build pair on one runner (verdict.py --aa). "
                         "verdict.py reads it as the A/B tolerance: 1.645 * sd_d / sqrt(valid pairs). Measure again after any change of runner image, Chrome pin or rig.")
         with open(path, "w", encoding="utf-8", newline="\n") as f:

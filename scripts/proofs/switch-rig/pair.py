@@ -63,6 +63,13 @@ TIERS = {"slow": SLOW, "slow-soft": [*SLOW, "--chrome-flag=--disable-gpu"], "nor
 MIXES = {"core": ["--surfaces", "charts"], "all": ["--surfaces", "range,charts", "--timebox", "600", "--box-share", "range=0.6"]}
 #: the triggers each mix asks verdict.py to grade beyond typed / click / arrow (recorded in pair.json)
 MIX_TRIGGERS = {"core": ["tf"], "all": ["tf", "date", "range"]}
+#: THE RIG DESIGN of each mix (recorded in pair.json `design`; verdict.py keeps noise per design and never reads one design's A/A
+#: for another's A/B). all 2 (2026-12-26): the date jumps of the two sides are taken in TURNS through --sync (lib.mjs beginTurn),
+#: each one timed while the other browser on the runner waits idle. Design 1 timed them side by side: the mix=all A/A of 2026-12-25
+#: had slot 2 faster on every pair's date p50 (-40 ms normal, -55 slow; slow p90 -545), the other browser's CPU, not production
+#: warmed by one side for the other (lib.mjs THE QUIET DATE TURN). The turns cost each side ~15-20% of its range-board steps
+#: (a side waits out the other's jump and its way back): ~25 date jumps a 20-minute normal side, ~22 slow (verdict.py MIN_EXTRA 8).
+MIX_DESIGN = {"core": 1, "all": 2}
 SIDES = ("base", "cand")
 
 
@@ -185,7 +192,7 @@ def main() -> int:
     boxed = "--timebox" in MIXES[a.mix]
     t0 = time.time()
     record = {"pair": a.pair, "aa": bool(a.aa), "device": a.device, "minutes": a.minutes, "seed": a.seed, "slots": slots,
-              "mix": a.mix, "triggers": MIX_TRIGGERS[a.mix],
+              "mix": a.mix, "triggers": MIX_TRIGGERS[a.mix], "design": MIX_DESIGN[a.mix],
               "accounts": len(accts), "account": {s: (slots[s] - 1) % len(accts) + 1 for s in SIDES}, "sides": {},
               "runner": {"name": "github" if os.environ.get("GITHUB_ACTIONS") else "local", "cores": os.cpu_count()}}
     code = 0
@@ -265,7 +272,7 @@ def main() -> int:
         except (OSError, ValueError):
             meta = {}
         rec.update({"rows": wrote.get("results.jsonl", 0), "exported": sorted(wrote), "refused": len(refused), "ended": ended_as(meta.get("stopWhy")) if meta else "no-record",
-                    "meta": {k: meta.get(k) for k in ("chrome", "runner", "tier", "packsWaitSec", "mainWaitSec", "calib", "rows", "isolation", "served", "load", "seed", "minutes", "box")}})
+                    "meta": {k: meta.get(k) for k in ("chrome", "runner", "tier", "packsWaitSec", "mainWaitSec", "calib", "rows", "isolation", "served", "load", "seed", "minutes", "box", "turns")}})
         if not rec["rows"] or rec["ended"] not in ("limit", "tickers"):
             code = code or 1
         print(f"── pair {a.pair} {side}: exit {rec.get('exit')}, ended by {rec['ended']}, {rec['rows']} rows, packs held after {meta.get('packsWaitSec')} s, session signed out {rec.get('signOut') or '-'}")

@@ -56,7 +56,7 @@ import os from 'node:os'
 import { BASE, browserVersion, chromeBinary, sleep, startApp } from '../speed-rig/launch.mjs'
 import { chromeFileVersion, chromeUserAgent, chromeVersionOf, headlessArgs, installNet, makeScrub, rigToken } from './isolate.mjs'
 import { paceLine, paceOf, typeAt } from './pace.mjs'
-import { probeLine, probeStretches, bodyLine, bodyTimes, clockError, clockLine, answerFacts, answersOf, markUnreliable, tickersLine, unreliableWhy, packsFile, LONG_WATCH_MS, STAGED_RULES, asksThePast, deepLine, drawPlan, atDate, atPresent, boxPlan, boxWindow, meetPeers, goneFromSync, failLines, freshLedger, invisibleLines, judge, loadLedger, netOf, noteLedger, packOf, rng, roundingLines, shuffle, splitLines, summaryText, wantsNet, lostOrShifted } from './lib.mjs'
+import { probeLine, probeStretches, bodyLine, bodyTimes, clockError, clockLine, answerFacts, answersOf, markUnreliable, tickersLine, unreliableWhy, packsFile, LONG_WATCH_MS, STAGED_RULES, asksThePast, deepLine, drawPlan, atDate, atPresent, boxPlan, boxWindow, meetPeers, goneFromSync, beginTurn, endTurn, leaveTurns, turnFirst, TURN_DESIGN, failLines, freshLedger, invisibleLines, judge, loadLedger, netOf, noteLedger, packOf, rng, roundingLines, shuffle, splitLines, summaryText, wantsNet, lostOrShifted } from './lib.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 // ── THE SCRUB: every line printed and every file written passes through it
@@ -174,7 +174,7 @@ const UA_MARKED = HEADLESS || /^\d+\.\d+\.\d+\.\d+$/.test(WINDOW_VERSION)
 const CHROME_FLAGS = (opt['chrome-flag'] && opt['chrome-flag'] !== true ? String(opt['chrome-flag']).split(',').filter(Boolean) : [])
 for (const f of CHROME_FLAGS) if (!['--disable-gpu', '--disable-gpu-compositing', '--enable-unsafe-swiftshader', '--use-angle=swiftshader'].includes(f)) { console.log(`--chrome-flag: ${f} is not one this rig passes on`); process.exit(2) }
 LAUNCH_ARGS.push(...CHROME_FLAGS)
-const meta = { packsWaitSec: null, mainWaitSec: null }
+const meta = { packsWaitSec: null, mainWaitSec: null, turns: null }
 let net = null                                   // isolate.mjs: the build served, the board held here, the request counts
 
 const logFile = join(OUT, 'log.txt')
@@ -441,13 +441,13 @@ const rangePress = async (ctx, id, label) => {
 }
 // (a date's eight digits have always been typed at 40 ms a key and 150 before Enter under the stress pace)
 const DATE_STRESS = { name: 'stress', keyMs: 40, afterLastMs: 150, clock: false }
-const dateJump = async (ctx, id, [y, m, d]) => {
+const dateJump = async (ctx, id, [y, m, d], more = null) => {
   const [me] = await chartsNow(ctx, [id]); if (!me.sym) return null
   const p = await findButton(`${ctx.sel(id)} [data-guide="chart.goToDate"]`)
   if (!p) { sayOnce(`${ctx.surface}-date`, `   ${ctx.surface}: no date box that can be clicked`); return null }
   await clickAt(p.x, p.y, 150, 60); await sleep(250)
   await app.c.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2, commands: ['selectAll'] }); await app.c.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 })
-  const two = (n) => String(n).padStart(2, '0'), x = { noLedger: true, date: `${y}-${two(m)}-${two(d)}` }
+  const two = (n) => String(n).padStart(2, '0'), x = { noLedger: true, date: `${y}-${two(m)}-${two(d)}`, ...(more || {}) }
   paneDate.set(id, Date.UTC(y, m - 1, d))
   return doSwitch({ ctx, sym: me.sym, held: null, trigger: 'date', kind: 'date', view: { kind: 'date', ms: Date.UTC(y, m - 1, d) }, charts: [me], extra: x, fire: async () => { x.typing = await typeOut(`${two(m)}${two(d)}${y}`, PACE.name === 'stress' ? DATE_STRESS : PACE) } })
 }
@@ -689,6 +689,14 @@ const pairWidgets = (o) => [chartW(B, 'A', 0, 0, 10, 15, '60'), chartW(A, 'A', 1
   { id: 'sw-notebook', type: 'notebook', color: 'A', x: 12, y: 15, w: 6, h: 5, opts: {} }, { id: 'sw-flow', type: 'optionsflow', color: 'A', x: 18, y: 15, w: 6, h: 5, opts: {} }]
 
 
+// the quiet date turns of this run (rig-meta.json `turns`): taken, quiet, alone, and the time spent waiting for the other side
+const rangeRuns = new Map()   // box round -> range stages begun in it (a turn's scope: both sides begin one per round)
+const TURN_WAIT_MS = 45000    // the longest a side waits for the other's arrival or jump (a date jump and its way back: 2-8 s)
+function noteTurn(turn, e) {
+  const t = meta.turns || (meta.turns = { design: TURN_DESIGN, taken: 0, quiet: 0, alone: 0, first: 0, waitSec: 0, why: {} })
+  t.taken++; t.first += turn.first ? 1 : 0; t.waitSec = Math.round(t.waitSec + (turn.waitedMs + e.waitedMs) / 1000)
+  if (turn.alone || e.alone) { t.alone++; const w = turn.why || e.why || 'alone'; t.why[w] = (t.why[w] || 0) + 1 } else t.quiet++
+}
 const STAGE = {
   // /charts: two linked charts, the list, typed, timeframes
   async charts(n) { if (opt['typed-only']) await walkBoard(pairCtx('charts'), take(n, (p) => typable(p.sym)), pairWidgets, { share: 1, pattern: ['typed'] }); else await walkBoard(pairCtx('charts'), take(n), pairWidgets) },
@@ -698,7 +706,8 @@ const STAGE = {
   async range(n) {
     const ps = take(n)
     await walkBoard({ ...pairCtx('charts'), board: 'range' }, ps, (o) => [chartW(A, 'A', 0, 0, 13, 14, '5'), chartW(B, 'A', 13, 0, 11, 14, '60'), listW(W, 'A', 0, 14, 9, 6, o)], { share: 0, after: async (ctx, { listed }) => {
-      const mine = new Set(listed.map((p) => p.sym)); let i = 0, step = 0
+      const mine = new Set(listed.map((p) => p.sym)), scope = `${roundNow}-${rangeRuns.set(roundNow, (rangeRuns.get(roundNow) || 0) + 1).get(roundNow)}`
+      let i = 0, step = 0, lost = false   // lost: the peer did not answer a turn of this stage: one look a turn after it, no wait
       const clickNext = async (trigger) => {
         for (let w = 0; w < 30; w++) {
           const rows = await rowsNow(ctx), pool = rows.filter((r) => r.in && mine.has(r.sym) && !used.has(r.sym))
@@ -709,6 +718,7 @@ const STAGE = {
         return null
       }
       let errs = 0
+      try {
       while (!ending() && errs < 5) {
         try {
           if (!(await clickNext(i === 0 ? 'click' : 'click-wide'))) break
@@ -716,11 +726,21 @@ const STAGE = {
           const at = i % 2 ? B : A
           for (const r of [RANGES[i % RANGES.length], RANGES[(i + 3) % RANGES.length]]) { if (ending()) return; await rangePress(ctx, at, r); await sleep(300) }
           if (ending()) return
-          const dr = keyedRnd('range-date', i)
-          if (await dateJump(ctx, at, [2016 + Math.floor(dr() * 10), 1 + Math.floor(dr() * 12), 1 + Math.floor(dr() * 28)])) await toPresent(ctx)   // both panes, before the next scored switch
+          const dr = keyedRnd('range-date', i), ymd = [2016 + Math.floor(dr() * 10), 1 + Math.floor(dr() * 12), 1 + Math.floor(dr() * 28)]
+          // (--sync: THE QUIET DATE TURN, lib.mjs) the two sides jump in turns, the other one waiting idle: a date jump is never
+          // timed while the other browser on this runner does its own or goes back to the present
+          const turn = SYNC ? await beginTurn({ dir: SYNC, slot: SLOT, scope, step: i, first: turnFirst(roundNow, i), waitMs: lost ? 0 : TURN_WAIT_MS, now: Date.now, sleep, stop: ending }) : null
+          try {
+            if (turn && turn.why === 'stopped') return
+            const quiet = turn ? { design: TURN_DESIGN, first: turn.first, alone: turn.alone, waitedMs: turn.waitedMs, ...(turn.why ? { why: turn.why } : {}) } : null
+            if (await dateJump(ctx, at, ymd, quiet && { quiet })) await toPresent(ctx)   // both panes, before the next scored switch
+          } finally {
+            if (turn) { const e = await endTurn({ dir: SYNC, slot: SLOT, turn, waitMs: lost ? 0 : TURN_WAIT_MS, now: Date.now, sleep, stop: ending }); noteTurn(turn, e); lost = /did not answer/.test(`${turn.why} ${e.why}`) || (lost && turn.alone) }
+          }
           i++; errs = 0
         } catch (e) { errs++; i++; rigError(ctx, null, 'range', e); await sleep(1500); if (paneDate.size) await toPresent(ctx) }
       }
+      } finally { if (SYNC) leaveTurns(SYNC, SLOT, scope) }   // (the peer's turns of this stage go on alone, never wait for this side)
     } })
   },
 }
@@ -995,7 +1015,7 @@ try { await main() } catch (e) { exitCode = 1; stopWhy = stopWhy || `error: ${St
   }
   if (app && lsWas && !opt['ls-keep']) { try { await ask(`(()=>{const w=${J(lsWas)};for(const k in w){if(w[k]==null)localStorage.removeItem(k);else localStorage.setItem(k,w[k])}return 1})()`, 8000); say('   page keys put back as found') } catch (e) { say(`   page keys not put back: ${e.message}`) } }
   // what this run was and what it asked of production (counts and names only), then the browser: close() SIGNS OUT first
-  try { writeFileSync(join(OUT, 'rig-meta.json'), J({ run: stamp, tag: TAG, slot: SLOT, seed: SEED, minutes: MINUTES, build: DIST === 'live' ? 'live' : 'dist', tier: { cpuThrottle: CPU, deviceMemory: DEVMEM, cores: CORES }, headless: HEADLESS, chrome: meta.chrome ?? null, runner: { github: !!process.env.GITHUB_ACTIONS, cores: os.cpus().length, cpu: os.cpus()[0]?.model ?? null, memGB: Math.round(os.totalmem() / 1e9) }, packsWaitSec: meta.packsWaitSec, mainWaitSec: meta.mainWaitSec, calib, rows: recs.length, box: meta.box ?? null, stopWhy, exitCode, served: net?.info.dist ?? null, isolation: net ? net.isoFacts() : null, load: net ? net.load() : null })) } catch (e) { say(`   rig-meta.json not written: ${e.message}`) }
+  try { writeFileSync(join(OUT, 'rig-meta.json'), J({ run: stamp, tag: TAG, slot: SLOT, seed: SEED, minutes: MINUTES, build: DIST === 'live' ? 'live' : 'dist', tier: { cpuThrottle: CPU, deviceMemory: DEVMEM, cores: CORES }, headless: HEADLESS, chrome: meta.chrome ?? null, runner: { github: !!process.env.GITHUB_ACTIONS, cores: os.cpus().length, cpu: os.cpus()[0]?.model ?? null, memGB: Math.round(os.totalmem() / 1e9) }, packsWaitSec: meta.packsWaitSec, mainWaitSec: meta.mainWaitSec, calib, rows: recs.length, box: meta.box ?? null, turns: meta.turns ?? null, stopWhy, exitCode, served: net?.info.dist ?? null, isolation: net ? net.isoFacts() : null, load: net ? net.load() : null })) } catch (e) { say(`   rig-meta.json not written: ${e.message}`) }
   if (app) await app.close({ graceful: !!lsWas }).catch(() => {})
   say(writeSummary())
   say(`results ${resFile}\nfails   ${failFile}\ndeep    ${deepFile}`)
