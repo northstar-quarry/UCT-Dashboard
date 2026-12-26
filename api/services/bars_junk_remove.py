@@ -59,8 +59,16 @@ THE RULE. An intraday row (1m / 5m / 15m / 30m / 60m; never D / W / M) is REMOVE
   correction in the span, stored rows older than the symbol's newest TICKER CHANGE (Massive `/vX/reference/tickers/
   {t}/events`: the day the symbol became this issuer's name, by a rename or a new listing; rows before it are another
   issuer's or another name's; a 404 is "none", any other failure leaves the ticker whole),
-  stored bars on another basis overall, or none of whose 60m
-  rows (or, with no 60m, 5m rows) in the span is under THIN (100) shares: the class lives on thin names only.
+  stored bars on another basis overall.
+  THE GATE (`thin` / `eth_junk`). A ticker some of whose 60m rows (or, with no 60m, 5m rows) in the span are under
+  THIN (100) shares is judged by the whole rule above. A ticker with none (liquid) is judged ONLY IF it holds an
+  extended-hours row of volume 0 / 1 in the span (`eth_junk`: PEP 15m 2026-09-08 05:00 [137.5, 137.5, 137.3012, 137.5]
+  v 0 beside a real 139-share print; HLT 15m 2026-08-12 08:00 high 342.7 v 0 with the stock near 319), and then on
+  the LIQUID PATH (2026-12-26): only rows wholly outside the regular session (`_outside_rth`) with volume 0 / 1 are
+  candidates, only by the row itself (`fill`) or by the BRACKET (3a: a `vol` row); NO tape and NO daily bar is read
+  (a liquid day's tape runs past TAPE_PAGE_CAP pages and would fail the whole ticker), so a row the bracket does not
+  prove is kept (`uncovered`). A bar Massive holds, any regular-hours row, and any row with volume over 1 are never
+  touched on this path. A liquid ticker with no such row is passed over (`not_thin`).
   A failed or unclear read changes NOTHING it would have judged: the ticker's events and Massive bars are read before
   anything of it is removed, and a row is judged only once its day's tape has been read whole.
 
@@ -81,8 +89,11 @@ BARS_JUNK_REMOVE_SLICE_S (300) seconds a loop, so the loop's other passes keep t
 up to at most BARS_JUNK_REMOVE_BUDGET_S (2,400). Worker: its nightly seed build, BEFORE the packs are built
 (`ffseed._nightly`, after the precision heal), one slice of BARS_JUNK_REMOVE_WORKER_BUDGET_S (600). One code path, each
 tier its own store. ORDER: the tickers members use first (`first_order`, frozen when the pass starts: the hot set the
-leader records from member views, `bars_boot_warm.hot_tickers`, then the charted $300M+ universe, `cap_universe`),
-then every other ticker in the store in ticker order. RESUMABLE (DATA_DIR/bars_junk_remove.json: the place in that
+leader records from member views, `bars_boot_warm.hot_tickers`, then the charted $300M+ universe, `cap_universe`; each
+part MOST TRADED FIRST, 20-session dollar volume from the store's daily bars, `bars_sqlite.avg_dollar_volume_bulk`,
+2026-12-26: the hot set is recorded newest-viewed first, which is not how many members watch a name, and the universe
+was alphabetical, so DG / HLT / ORLY / TEAM sat at 1,218-3,311 of 3,763), then every other ticker in the store in
+ticker order. RESUMABLE (DATA_DIR/bars_junk_remove.json: the place in that
 first list and the cursor in ticker order, per mode and cutoff, and a ticker cut mid-way resumes at the first day it did
 not finish); a pass that reached the end is done. A failed ticker is
 asked again after the order is through, at most MAX_ATTEMPTS times. BOUNDED: BARS_JUNK_REMOVE_MAX_CALLS vendor pages a
@@ -138,7 +149,7 @@ LOG_SERIES = 200                              # series named per night
 SKIPPED_SHOWN = 50
 _EPS = 1e-4                                   # the store's grain (4 decimals)
 WHY = ("vol", "unprinted", "off_range", "fill", "shifted")
-_COUNTS = ("tickers", "not_thin", "series", "rows", "removed", "raced", *WHY, "vendor_holds", "printed", "tape_empty",
+_COUNTS = ("tickers", "not_thin", "liquid", "series", "rows", "removed", "raced", *WHY, "vendor_holds", "printed", "tape_empty",
            "uncovered", "tape_uncovered", "day_basis", "complete", "incomplete", "unpriced", "held", "split",
            "split_pending", "renamed",
            "correction", "basis", "no_answer", "partial", "failed", "calls")
@@ -288,6 +299,36 @@ def thin(sym: str, lo: int, hi: int) -> bool:
         if c.execute("SELECT 1 FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND ts<? LIMIT 1",
                      (sym.upper(), tf, int(lo), int(hi))).fetchone():
             return False
+    return False
+
+
+def _outside_rth(tf: str, t: int) -> bool:
+    """Does the bucket [t, t + tf) lie wholly outside its ET day's regular session (09:30 to the day's close)? A day
+    that is not a trading day: False (nothing is judged there). PURE but for the session calendar."""
+    from api.services import session_calendar
+    d = datetime.fromtimestamp(int(t), _ET)
+    close = session_calendar.close_time(d.date())
+    if close is None:
+        return False
+    a = d.hour * 60 + d.minute
+    return a + int(tf) <= 9 * 60 + 30 or a >= close.hour * 60 + close.minute
+
+
+def liquid_ok(tf: str, t: int, row: tuple) -> bool:
+    """A candidate of the LIQUID PATH (module doc): volume 0 / 1, wholly outside the regular session. PURE."""
+    return row[4] is not None and float(row[4]) <= 1 and _outside_rth(tf, t)
+
+
+def eth_junk(sym: str, lo: int, hi: int, scan: int = 200) -> bool:
+    """Does a ticker that is not thin hold an extended-hours row of volume 0 / 1 in [lo, hi) (`liquid_ok`)? Bounded
+    primary-key reads (at most `scan` rows a timeframe)."""
+    from api.services import bars_sqlite
+    c = bars_sqlite._conn()
+    for tf in TFS:
+        for (t,) in c.execute("SELECT ts FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND ts<? AND v<=1 LIMIT ?",
+                              (sym.upper(), tf, int(lo), int(hi), int(scan))).fetchall():
+            if _outside_rth(tf, int(t)):
+                return True
     return False
 
 
@@ -632,9 +673,11 @@ def plan_ticker(sym: str, read: Callable, take: Callable, tape: Callable, pendin
     got["tickers"] = 1
     span_lo, hi = _span(tier)
     lo = max(span_lo, int(from_day))
-    if not thin(sym, lo, hi):
+    liquid = not thin(sym, lo, hi)
+    if liquid and not eth_junk(sym, lo, hi):
         got["not_thin"] = 1
         return got, {}, None, None
+    got["liquid"] = int(liquid)
     if split_auto._norm(sym) in pending:
         got["split_pending"] = 1
         return got, {}, None, None
@@ -665,6 +708,8 @@ def plan_ticker(sym: str, read: Callable, take: Callable, tape: Callable, pendin
             return got, {}, None, None
     priced = any(_shares(rows, vendor.get(tf) or {}) for tf, rows in stored.items())
     cand = candidates(stored, vendor, _skip_keys(sym, stored, lo, hi), got)
+    if liquid:                                 # the LIQUID PATH: extended-hours volume 0 / 1 rows only (module doc)
+        cand = {tf: k for tf, rows in cand.items() if (k := {t: r for t, r in rows.items() if liquid_ok(tf, t, r)})}
     off: set = set()
     basis_days = days_on_basis(stored, vendor, fill.agrees, off)
     five, cover = sorted(vendor.get("5") or {}), cover_s()
@@ -677,10 +722,12 @@ def plan_ticker(sym: str, read: Callable, take: Callable, tape: Callable, pendin
     need = {_day(t) for tf, rows in cand.items() for t, r in rows.items()
             if (tf, t) not in proven or judge(tf, t, r, None) is None}
     daily = None
-    if any((tf, t) not in proven for tf, rows in cand.items() for t in rows if _day(t) not in off):
+    if not liquid and any((tf, t) not in proven for tf, rows in cand.items() for t in rows if _day(t) not in off):
         daily = (daily_reader or read_daily)(sym, lo, hi, take)     # proof 2: Massive's daily bars (raises if unclear)
     tapes: Dict[int, Optional[List[tuple]]] = {}
     stop, why = None, None
+    if liquid:                                 # no tape: the bracket judges a `vol` row alone; the rest are kept
+        tapes, days = {d: None for d in days}, []
     for d in days:                             # in day order: a stop leaves this day and every later one whole
         try:
             tapes[d] = tape(sym, *_cal_day(d), take) if d in need else None
@@ -855,22 +902,41 @@ def before_build(asof: date, now: Optional[datetime] = None, clock: Optional[Cal
         return None
 
 
+def _dollar_volume() -> Dict[str, float]:
+    """{TICKER: 20-session average dollar volume} from the store's daily bars (one bounded read); {} when unreadable."""
+    try:
+        from datetime import timedelta
+
+        from api.services import bars_sqlite
+        today = datetime.now(_ET).date()
+        return bars_sqlite.avg_dollar_volume_bulk(20, int((today + timedelta(days=1)).strftime("%Y%m%d")),
+                                                  int((today - timedelta(days=45)).strftime("%Y%m%d")))
+    except Exception as e:  # noqa: BLE001 - an order only: never a reason for the pass not to run
+        _log.info("[junk-remove] no dollar volume: %s", type(e).__name__)
+        return {}
+
+
 def first_order() -> List[str]:
-    """The tickers members use, most used first: the hot set the leader records from member views (padded with the
-    fixed liquid list), then the charted $300M+ universe in ticker order. Never raises (empty: ticker order alone)."""
-    out: List[str] = []
+    """The tickers members use: the hot set the leader records from member views (padded with the fixed liquid list),
+    then the charted $300M+ universe; each part most traded first (`_dollar_volume`; ties, and no dollar volume at all:
+    the hot set as recorded, the universe in ticker order). Never raises (empty: ticker order alone)."""
+    hot: List[str] = []
     try:
         from api.services import bars_boot_warm
-        out = [str(s).upper() for s in bars_boot_warm.hot_tickers(FIRST_HOT)[0]]
+        hot = list(dict.fromkeys(str(s).upper() for s in bars_boot_warm.hot_tickers(FIRST_HOT)[0]))
     except Exception as e:  # noqa: BLE001
         _log.info("[junk-remove] no hot set: %s", type(e).__name__)
+    rest: List[str] = []
     try:
         from api.services import cap_universe
-        seen = set(out)
-        out += sorted(s for s in (str(x).upper() for x in cap_universe.symbols()) if s not in seen)
+        seen = set(hot)
+        rest = sorted({s for s in (str(x).upper() for x in cap_universe.symbols()) if s not in seen})
     except Exception as e:  # noqa: BLE001
         _log.info("[junk-remove] no charted universe: %s", type(e).__name__)
-    return list(dict.fromkeys(out))
+    dv = _dollar_volume() if hot or rest else {}
+    rank = {s: i for i, s in enumerate(hot + rest)}
+    key = lambda s: (-float(dv.get(s) or 0.0), rank[s])      # noqa: E731
+    return sorted(hot, key=key) + sorted(rest, key=key)
 
 
 def _held(sym: str, symbols: Optional[List[str]]) -> bool:

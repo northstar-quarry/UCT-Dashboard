@@ -725,6 +725,7 @@ def test_first_order_is_the_recorded_hot_set_then_the_charted_universe_and_survi
     from api.services import bars_boot_warm, cap_universe
     monkeypatch.setattr(bars_boot_warm, "hot_tickers", lambda n: (["NVDA", "spy", "NVDA"], "hotset"))
     monkeypatch.setattr(cap_universe, "symbols", lambda: frozenset({"AAPL", "NVDA", "ABNB"}))
+    monkeypatch.setattr(jr, "_dollar_volume", lambda: {})      # no dollar volume: as recorded, then ticker order
     assert jr.first_order() == ["NVDA", "SPY", "AAPL", "ABNB"]
 
     def boom(*a):
@@ -732,3 +733,111 @@ def test_first_order_is_the_recorded_hot_set_then_the_charted_universe_and_survi
     monkeypatch.setattr(bars_boot_warm, "hot_tickers", boom)
     monkeypatch.setattr(cap_universe, "symbols", boom)
     assert jr.first_order() == []
+
+
+def test_first_order_takes_each_part_most_traded_first_the_hot_set_still_ahead_of_the_universe(monkeypatch):
+    """2026-12-26: the hot set is recorded newest-viewed first and the universe was alphabetical, so DG / HLT / ORLY /
+    TEAM sat at 1,218-3,311 of 3,763. Each part now goes most traded first; the hot set stays ahead of the rest."""
+    from api.services import bars_boot_warm, cap_universe
+    monkeypatch.setattr(bars_boot_warm, "hot_tickers", lambda n: (["SLGL", "PEP", "FDXF", "NVDA"], "hotset"))
+    monkeypatch.setattr(cap_universe, "symbols", lambda: frozenset({"AAP", "DG", "HLT", "ORLY", "NVDA", "ZZZQ"}))
+    dv = {"NVDA": 3e10, "PEP": 9e8, "SLGL": 2e5, "HLT": 6e8, "DG": 4e8, "ORLY": 5e8, "AAP": 1e8}
+    monkeypatch.setattr(jr, "_dollar_volume", lambda: dv)
+    assert jr.first_order() == ["NVDA", "PEP", "SLGL", "FDXF", "HLT", "ORLY", "DG", "AAP", "ZZZQ"], \
+        "the hot set most traded first (no dollar volume: last, as recorded), then the universe the same way"
+
+
+def test_dollar_volume_reads_the_stores_daily_bars(env):
+    today = datetime.now(ET).date()
+    from datetime import timedelta
+    d = [(today - timedelta(days=k)).strftime("%Y%m%d") for k in (1, 2)]
+    raw("PEP", "D", {int(d[0]): (137.0, 138.0, 136.0, 137.5, 1000), int(d[1]): (137.0, 138.0, 136.0, 136.5, 3000)})
+    got = jr._dollar_volume()
+    assert got["PEP"] == pytest.approx((137.5 * 1000 + 136.5 * 3000) / 2)
+
+
+# ── 7. the LIQUID PATH: a liquid name with volume-0 extended-hours rows (PEP / HLT, 2026-12-26) ─────────────────────
+
+def liquid(junk, sym="PEP"):
+    """PEP-shaped, on the Scene's day: every 60m row 139 shares or more (not thin), Massive's 5m holding a few
+    pre-market prints (04:30, 05:15, 06:00), the regular session, and 18:00. Stored 15m (keys -> (row, why)):
+      05:00 the 2026-09-08 junk [137.5, 137.5, 137.3012, 137.5] v 0, bracketed by 04:30 / 05:15: REMOVED;
+      05:30 [137.51, 137.55, 137.34, 137.55] v 0, bracketed by 05:15 / 06:00: REMOVED;
+      06:00 stored v 0 but MASSIVE HOLDS the bucket (300 shares): KEPT (a bar the vendor holds);
+      10:00 regular hours, v 0, Massive holds nothing there: KEPT (the liquid path never touches regular hours);
+      07:00 v 50 at a price no print made, Massive holds nothing: KEPT (volume over 1 needs the tape: not read here);
+      19:30 v 0, nothing of Massive's after it that day: KEPT (not bracketed, and no tape is read);
+      08:00 a SHIFTED copy of the 12:00 regular bar (stored, Massive holds it) at its UTC wall time: KEPT (volume over 1).
+    """
+    day = junk["S"].day
+    edt = datetime(*day, 12, tzinfo=ET).utcoffset().total_seconds() == -4 * 3600
+    real = {ts(4, 30, day): (137.40, 137.45, 137.40, 137.45, 200), ts(5, 15, day): (137.49, 137.49, 137.49, 137.49, 139),
+            ts(6, 0, day): (137.60, 137.60, 137.55, 137.55, 300), ts(9, 30, day): (137.0, 138.0, 136.8, 137.9, 90000),
+            ts(9, 35, day): (137.9, 138.1, 137.7, 138.0, 60000), ts(9, 45, day): (138.0, 138.2, 137.9, 138.1, 50000),
+            ts(10, 15, day): (138.1, 138.3, 138.0, 138.2, 40000), ts(12, 0, day): (138.5, 138.6, 138.4, 138.5, 30000),
+            ts(18, 0, day): (138.3, 138.3, 138.3, 138.3, 120)}
+    junk["5"][sym] = [vbar(t, r) for t, r in real.items()]
+    shifted_at = ts(8, 0, day) if edt else ts(7, 0, day)
+    rows = {"pep_0500": (ts(5, 0, day), (137.5, 137.5, 137.3012, 137.5, 0)),
+            "pep_0530": (ts(5, 30, day), (137.51, 137.55, 137.34, 137.55, 0)),
+            "held_0600": (ts(6, 0, day), (137.60, 137.60, 137.55, 137.55, 0)),
+            "rth_1000": (ts(10, 0, day), (138.0, 138.0, 138.0, 138.0, 0)),
+            "v50_0700": (ts(7, 0, day) if edt else ts(8, 0, day), (139.9, 139.9, 139.9, 139.9, 50)),
+            "late_1930": (ts(19, 30, day), (138.4, 138.4, 138.4, 138.4, 0)),
+            "shifted": (shifted_at, (138.5, 138.6, 138.4, 138.5, 30000))}
+    assert jr.shifted_key(shifted_at) == ts(12, 0, day)
+    raw(sym, "15", {ts(4, 30, day): real[ts(4, 30, day)], ts(5, 15, day): real[ts(5, 15, day)],
+                    ts(9, 30, day): (137.0, 138.2, 136.8, 138.1, 200000), ts(12, 0, day): real[ts(12, 0, day)],
+                    ts(18, 0, day): real[ts(18, 0, day)], **dict(rows.values())})
+    raw(sym, "60", {ts(5, 0, day): (137.49, 137.49, 137.49, 137.49, 139), ts(9, 30, day): (137.0, 138.3, 136.8, 138.2, 240000)})
+    return rows
+
+
+def test_a_liquid_name_with_volume_zero_extended_hours_rows_is_judged_the_pep_shape(junk):
+    rows = liquid(junk)
+    assert jr.thin("PEP", *jr._span()) is False and jr.eth_junk("PEP", *jr._span()) is True
+    out = run(junk, symbols=["PEP"])
+    now = held("PEP", "15")
+    assert rows["pep_0500"][0] not in now and rows["pep_0530"][0] not in now, "bracketed volume-0 pre-market rows"
+    for k in ("held_0600", "rth_1000", "v50_0700", "late_1930", "shifted"):
+        assert now.get(rows[k][0]) == rows[k][1], f"{k}: kept as stored"
+    assert out["tonight"]["liquid"] == 1 and out["tonight"]["not_thin"] == 0 and out["tonight"]["removed"] == 2
+    assert [x for x in junk["tapes"] if x[0] == "PEP"] == [] and junk["dailies"] == [], "no tape, no daily"
+
+
+def test_the_hlt_shape_a_volume_zero_bar_with_a_high_never_traded_goes_on_the_liquid_path(junk):
+    day = junk["S"].day
+    real = {ts(7, 30, day): (318.9, 319.0, 318.8, 318.9, 150), ts(8, 30, day): (318.7, 318.9, 318.6, 318.8, 220),
+            ts(9, 30, day): (319.0, 320.0, 318.5, 319.5, 80000)}
+    junk["5"]["HLT"] = [vbar(t, r) for t, r in real.items()]
+    bad = (ts(8, 0, day), (318.9, 342.7, 318.8, 318.8, 0))
+    raw("HLT", "15", {**real, bad[0]: bad[1]})
+    raw("HLT", "60", {ts(9, 30, day): (319.0, 320.5, 318.5, 320.0, 300000)})
+    run(junk, symbols=["HLT"])
+    now = held("HLT", "15")
+    assert bad[0] not in now and all(now[t] == r for t, r in real.items())
+
+
+def test_a_liquid_name_with_only_regular_hours_volume_zero_rows_is_still_passed_over(junk):
+    S = junk["S"]
+    raw("BIG", "60", {ts(9, 30, S.day): (100.0, 101.0, 99.0, 100.5, 50000)})
+    raw("BIG", "15", {ts(10, 0, S.day): (100.1, 100.1, 100.1, 100.1, 0)})
+    assert jr.eth_junk("BIG", *jr._span()) is False
+    out = run(junk, symbols=["BIG"])
+    assert out["tonight"]["not_thin"] == 1 and junk["calls"] == []
+
+
+@pytest.mark.parametrize("hm,tf,out", [((4, 0), "15", True), ((9, 15), "15", True), ((9, 15), "30", False),
+                                       ((9, 0), "60", False), ((15, 45), "15", False), ((16, 0), "15", True),
+                                       ((19, 45), "15", True)])
+def test_outside_rth_is_the_whole_bucket_outside_the_regular_session(junk, hm, tf, out):
+    assert jr._outside_rth(tf, ts(*hm, junk["S"].day)) is out
+
+
+def test_a_thin_names_rows_still_go_the_whole_rules_way_with_its_tape(junk):
+    """The liquid path is for names that are not thin only: THN's rows over volume 1 still go the tape's way."""
+    S = junk["S"]
+    run(junk, symbols=["THN"])
+    five = held("THN", "5")
+    assert S.off[0] not in five and S.odd[0] not in five and S.kept[0] in five
+    assert any(x[0] == "THN" for x in junk["tapes"])
