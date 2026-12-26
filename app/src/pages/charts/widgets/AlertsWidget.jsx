@@ -20,6 +20,7 @@ import { useDockedSettingsState } from '../density/widgetDock'
 import { useEffect, useCallback, useMemo, useRef, useState } from 'react'
 import useSWR from 'swr'
 import { alertRefusal } from '../../../lib/priceAlert'
+import { alertPriceText } from '../../../lib/alertPrice'
 import { createPriceAlert } from '../../../hooks/useWatchlistAlerts'
 import {
   PCT_MOVE, alertState, expiredOn, followsLine, isMoveAlert, levelOk, moveText, newAlertBody, optionTags, renewBody,
@@ -50,12 +51,6 @@ import Input from '../../../components/ui/Input'
 import UctCtrlPortal from '../UctCtrlPortal'  // owner 11-14: the ⚙ goes top-right on the board
 
 const fetcher = url => fetch(url).then(r => (r.ok ? r.json() : []))
-
-function fmtPrice(n) {
-  const v = Number(n)
-  if (!Number.isFinite(v)) return '—'
-  return v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-}
 
 // Short "Aug 6" from an ISO/epoch timestamp; '' if unparseable.
 function fmtDate(ts) {
@@ -239,10 +234,10 @@ export default function AlertsWidget({
               {isMove
                 ? <span className={styles.target}>{moveText(a)}</span>
                 : a.alert_type === 'line'
-                ? <>{dirWord}line <span className={styles.target}>${fmtPrice(a.target_price)}</span></>
+                ? <>{dirWord}line <span className={styles.target}>{alertPriceText(a.sym, a.target_price)}</span></>
                 : a.alert_type === 'trendline'
-                  ? <>{dirWord}trendline <span className={styles.target}>${fmtPrice(level)}</span></>
-                  : <>{dirWord}<span className={styles.target}>${fmtPrice(a.target_price)}</span></>}
+                  ? <>{dirWord}trendline <span className={styles.target}>{alertPriceText(a.sym, level)}</span></>
+                  : <>{dirWord}<span className={styles.target}>{alertPriceText(a.sym, a.target_price)}</span></>}
             </span>
           </div>
           <div className={styles.sub}>
