@@ -10,6 +10,7 @@ import ReactECharts from 'echarts-for-react'
 import { CHART_FONT_FAMILY } from '../../../utils/chartFont'
 import { money, moneySigned, effectiveBrokerCash } from '../../../lib/journal-2-0'
 import useJ2BrokerPerformance from '../hooks/useJ2BrokerPerformance'
+import LoadFailed from './LoadFailed'
 
 const METRICS = [
   { key: 'twr', label: 'Time-Weighted', field: 'timeWeighted', kind: 'pct' },
@@ -44,7 +45,7 @@ export default function PerformancePanel({ accountId, account }) {
   const [metric, setMetric] = useState(() => localStorage.getItem(PREF_KEY) || 'twr')
   const [period, setPeriod] = useState('ALL')
   const [showTx, setShowTx] = useState(() => localStorage.getItem(TX_PREF_KEY) === '1')
-  const { data, isLoading, error } = useJ2BrokerPerformance(accountId, period)
+  const { data, isLoading, error, refresh } = useJ2BrokerPerformance(accountId, period)
 
   const pickMetric = (k) => {
     setMetric(k)
@@ -59,7 +60,7 @@ export default function PerformancePanel({ accountId, account }) {
   }
   const active = METRICS.find((m) => m.key === metric) || METRICS[0]
 
-  if (error) return <div style={{ color: RED, padding: 16 }}>Couldn&apos;t load performance.</div>
+  if (error && !data) return <LoadFailed what="your account performance" error={error} onRetry={refresh} />
   if (isLoading || !data) return <div style={{ opacity: 0.6, padding: 16 }}>Loading performance…</div>
 
   const headVal = data[active.field]

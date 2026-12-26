@@ -5,11 +5,21 @@ import time
 from types import SimpleNamespace
 from unittest import mock
 
+import pytest
 import requests
 from PIL import Image
 
 from api.services import fmp_client
 from api.services import ticker_logos as tl
+
+
+@pytest.fixture(autouse=True)
+def _no_held_logos():
+    """The route holds hits and recent misses in memory (2026-12-25): every test starts and ends with none held."""
+    from api.services import ticker_logos as _tl
+    _tl._reset_serving_for_tests()
+    yield
+    _tl._reset_serving_for_tests()
 
 
 def _png_bytes(w, h):
@@ -803,10 +813,15 @@ def test_a_failed_replacement_keeps_the_held_picture_and_the_route_never_pins_it
     app.include_router(route.router)
     c = TestClient(app)
     first = c.get("/api/ticker-logo/SUIUSD")
-    assert first.content == tl.TRANSPARENT_PNG and first.headers["cache-control"] == "no-store" and sched == ["SUIUSD"]
+    # (2026-12-25) "never pins it" = never the year-long hit header: the short miss header (5 min, route.MISS_MAX_AGE_S)
+    # lets the edge absorb a burst's retries; it was no-store.
+    short = route._MISS_HEADERS["Cache-Control"]
+    assert short == "public, max-age=300"
+    assert first.content == tl.TRANSPARENT_PNG and first.headers["cache-control"] == short and sched == ["SUIUSD"]
     tl.resolve_and_cache("SUIUSD")
     again = c.get("/api/ticker-logo/SUIUSD")
-    assert again.content == held and again.headers["cache-control"] == "no-store"
+    assert again.content == held and again.headers["cache-control"] == short
+    assert "immutable" not in again.headers["cache-control"]
 
 
 def test_a_miss_from_before_the_coin_picture_is_asked_again_once(tmp_path, monkeypatch):

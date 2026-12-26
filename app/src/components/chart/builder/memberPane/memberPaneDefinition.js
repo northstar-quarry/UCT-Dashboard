@@ -23,6 +23,8 @@
 // path rather than a first attempt: the rows, the manifest placements and the
 // `buildDefinition` call are the shapes it already proved land a valid document.
 import { staticPlotRefusalsOf } from '../../engine/otherSymbols.js'
+import { lowerTfSourceOf } from '../../engine/lowerTf.js'
+import { lowerTfServingEnabled } from '../../engine/lowerTfServing.js'
 import { checkDoorDeadline } from '../../engine/ast/doorDeadline'
 import { isNaConstantTree, printFormula, translatePine, lexPine, blockStatements, parseWholeExpression, findTop, isPunct, boundName, PAINT_RUNTIME_COLOUR, strippedForScan, OBJECT_SITE_SOURCES, COLOUR_UNREAD, COLOUR_DEFAULT_UNWITNESSED, FILL_DISPLAYS, isPreV4PineVersion, LEGACY_PLOT_DEFAULT_TRANSP, NO_VERSION_GUARD, modernPineSyntaxIn, noVersionSentence, withDoorDeadline } from '../../engine/ast/pine'
 import { withAlphaByte } from '../../designTokens'
@@ -102,6 +104,7 @@ import { paramInputKey } from '../../engine/paramInputs.js'
 // ⭐ RS RATING L3 — the substituted-value disclosure (`syminfo.industry` / `sector` from UCT data).
 import { substitutionNotesFor, otherSymbolSourceNotesFor } from '../../engine/ast/symbolSubstitution'
 import { randomNotesFor } from '../../engine/ast/pineBuiltinSources'
+import { CALC_BARS_REQUEST_GUARD, calcBarsRequestSentence } from '../../engine/calcBarsWindow.js'
 import { intradayHtfAdmitted } from '../../engine/intradayHtfGate.js'
 import { pointInkFieldsOf } from '../../engine/pointInkPrimitive.js'
 
@@ -793,6 +796,12 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       }
     }
     return no(gate.reason, gate.guard, t)
+  }
+  // ⭐⭐ ENGINE 155 — `calc_bars_count` and a request of other bars: only the run knows how many of them such a script reads
+  // (`calcBarsWindow.js::requestCountOf`). Its decline leaves the host document, whose plots say why they are not drawn.
+  if (t && Number.isInteger(t.calcBarsCount) && t.calcBarsRequest === true && runtimePaneEnabled()) {
+    const run = runtimeLaneDefinition({ source, id, name, t, hostReason: calcBarsRequestSentence(t.calcBarsCount), hostGuard: CALC_BARS_REQUEST_GUARD, routed: false, no })
+    if (run && run.ok) return run
   }
   // ⭐⭐ W9 ARMED ROUTE (coordinator ruling 2026-11-16) — WITH THE DARK BROKER ON, A STRATEGY THAT PLACES ORDERS
   // IS RUN BY THE BROKER, though the host lane can draw its plots: its trades are its output. The runtime lane
@@ -1792,6 +1801,8 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // reads through a function's parameter (`otherSymbolsOfRun`), which the translation cannot name.
   const otherSymbolRows = runHalf && runHalf.runtimeObjects ? runHalf.otherSymbols
     : (Array.isArray(t.otherSymbols) ? t.otherSymbols : [])
+  // ⭐⭐ ENGINE 155 — and the intraday bars either half reads (`lowerTfOfRun`)
+  const lowerTfRows = runHalf && runHalf.runtimeObjects ? { lowerTf: runHalf.lowerTf, lowerTfOther: runHalf.lowerTfOther, lowerTfBySetting: runHalf.lowerTfBySetting } : { lowerTf: t.lowerTf }
   if (runHalf && runHalf.runtimeObjects) {
     definition.compute = { ...definition.compute, runtimeObjects: runHalf.runtimeObjects }
     // the document's own script, by hash: what the bind and the store check the run half against
@@ -2017,7 +2028,9 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     // them and the bind decides which are served (`engine/lowerTf.js`); absent
     // for every script that reads none, so no other document changes and no
     // other chart fetches anything.
-    ...(Array.isArray(t.lowerTf) && t.lowerTf.length ? { lowerTf: t.lowerTf } : {}),
+    ...(Array.isArray(lowerTfRows.lowerTf) && lowerTfRows.lowerTf.length ? { lowerTf: lowerTfRows.lowerTf } : {}),
+    ...(lowerTfRows.lowerTfOther ? { lowerTfOther: lowerTfRows.lowerTfOther } : {}),
+    ...(lowerTfRows.lowerTfBySetting ? { lowerTfBySetting: true } : {}),
     // ⭐⭐ e95 unit 2b — the knob arms the translation refused (`pine.js::Resolver.refusedArmLeaf`), each quoted by the
     // bind when a member's setting picks it (`engine/knobBind.js::armRefusalOfTree`): a `refusedArm(k)` leaf is entry
     // `k - 1`. Absent for every script with none, so no other document changes.
@@ -2524,7 +2537,7 @@ function hostPartialRunHalf({ source, id, t, objectsGate, drawable, definition, 
   // ⛔ The store's cap is asked of the FINISHED document, as the store will count it
   // (`storedBytes.js`), at the end of `memberPaneDefinition` (`runHalfOverCap`).
   return { runtimeObjects: { source, outputs, sites: sites.sites, ...runtimeVersionStamp(probe.outputs) },
-    otherSymbols: otherSymbolsOfRun(t, probe.requestTargets) }
+    otherSymbols: otherSymbolsOfRun(t, probe.requestTargets), ...lowerTfOfRun(t, probe.requestTargets) }
 }
 
 /** ⭐⭐ ENGINE 54 — `{host site id: source call}` for every create op of the host object program
@@ -2585,6 +2598,10 @@ function withoutRunHalf(definition, t) {
   // ⭐ ENGINE 130 — and the symbols only the run half reads
   if (Array.isArray(t.otherSymbols) && t.otherSymbols.length) meta.otherSymbols = t.otherSymbols
   else delete meta.otherSymbols
+  if (Array.isArray(t.lowerTf) && t.lowerTf.length) meta.lowerTf = t.lowerTf
+  else delete meta.lowerTf
+  delete meta.lowerTfBySetting
+  delete meta.lowerTfOther
   return { ...definition, compute, meta }
 }
 /** ⭐ ENGINE 130 — keeps every note but the ones naming a symbol only the run half reads. */
@@ -3205,6 +3222,22 @@ function otherSymbolsOfRun(t, targets) {
   }
   if (!added) return rows
   return [...byTicker.keys()].sort().map((ticker) => ({ ticker, spellings: [...byTicker.get(ticker)].sort() }))
+}
+
+/** ⭐⭐ ENGINE 155 — THE INTRADAY BARS A RUN READS, for the chart to fetch (`engine/lowerTf.js::lowerTfWindowsNeeded`): the host translation's
+ *  own codes, and each list of lower bars or read below the chart the run lowered (`requestTargets`). `lowerTfBySetting`: the run asks
+ *  for a timeframe and the script has settings, so a member's own choice of one may name other bars. `lowerTfOther`: another symbol's,
+ *  `"SPY@60"` each. All absent otherwise. */
+export function lowerTfOfRun(t, targets) {
+  const codes = new Set((Array.isArray(t && t.lowerTf) ? t.lowerTf : []).map(String))
+  const asked = (targets || []).filter(Boolean)
+  const others = new Set()
+  for (const r of asked) {
+    if (r.list !== true || r.code === null || r.code === undefined || !lowerTfSourceOf(String(r.code))) continue
+    if (r.ticker) others.add(`${String(r.ticker).trim().toUpperCase()}@${r.code}`)
+    else codes.add(String(r.code))
+  }
+  return { ...(others.size ? { lowerTfOther: [...others].sort() } : {}), ...(codes.size ? { lowerTf: [...codes].sort((a, b) => Number(a) - Number(b)) } : {}), ...(asked.length && lowerTfServingEnabled() ? { lowerTfBySetting: true } : {}) }
 }
 
 function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null, routed = true, no, drawnBecause = null, ignoreHeld = false }) {
@@ -4084,6 +4117,8 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     // ⭐⭐ (2026-12-10) the spelling table of every other symbol the run reads (the host translation's own), so the chart
     // fetches its bars for the run's supply (`otherSymbols.js::fetchableOtherSymbols`)
     ...(otherSymbols.length ? { otherSymbols } : {}),
+    // ⭐⭐ ENGINE 155 — and the intraday bars inside each chart bar
+    ...lowerTfOfRun(t, probe.requestTargets),
     // ⭐⭐ THE HOST'S OBJECT PROGRAM RIDES HERE WITH THE FACTS ITS TREES ARE EVALUATED UNDER
     // (`pineTreeStamps`): without them its `var` recurrences ran as 250-bar windows and drew
     // trades on the wrong bars. Only when the program rides (`drawsObjects`): a runtime

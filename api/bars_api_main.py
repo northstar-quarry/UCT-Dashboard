@@ -374,6 +374,12 @@ def _start_background_work() -> None:
     bars_cpu_pin.background_thread(_offgrid_sweep_after_install, "bars-api-offgrid-sweep-wait").start()
     _start_periodic_pull()
     try:
+        # Web's coins board and list of pairs, copied while web is up, so coins keep their prices through its restarts.
+        from api.services import crypto_standin
+        crypto_standin.start()
+    except Exception as e:  # noqa: BLE001
+        _log.warning(f"coin stand-in did not start (non-fatal): {e}")
+    try:
         # The market's split list on this pod's disk, so a chart's first answer already knows its ticker's splits.
         from api.services import split_known
         split_known.start()
@@ -1061,7 +1067,66 @@ def _build_app() -> FastAPI:
             return await _bars_router.serve_bars_history_origin(ticker, tf, bars, v, d, accept_encoding)
         return await _history_here_or_by_leader(ticker, tf, bars, v, d, accept_encoding)
 
+    # A coin while web restarts (2026-12-25): the edge Worker alone, by its secret; anyone else is answered 404
+    # (api/routers/crypto.py `standin_answer`). The public routes above keep handing a pair to web.
+    @app.get("/internal/coin/{kind}/{ticker}")
+    async def coin_standin_route(
+        kind: str,
+        ticker: str,
+        request: Request,
+        tf: str = "D",
+        bars: int = Query(default=200, ge=1, le=60000),
+        since: str = "",
+        to: str = "",
+    ):
+        from api.routers import crypto as _crypto
+        return await _coin_here_or_by_leader(
+            request, lambda: _crypto.standin_answer(request.headers, kind, ticker, tf, bars, since, to))
+
+    # The same for its prices: the coins board, a header's quote, a list's rows (api/services/crypto_standin.py).
+    @app.get("/internal/coin-live/{kind}")
+    async def coin_prices_route(kind: str, request: Request, symbol: str = Query(default="", max_length=32),
+                                tickers: str = Query(default="", max_length=6000)):
+        from api.routers import crypto as _crypto
+        return await _coin_here_or_by_leader(request, lambda: _crypto.standin_prices(kind, symbol, tickers))
+
     return app
+
+
+#: What a follower counts as already spent when it hands a coin ask to the leader, so that hand-off gives up after 3.5 s
+#: and the follower can still answer inside the edge's own limit (coins.js COIN_TIER_TIMEOUT_MS, 6 s).
+COIN_HANDOFF_SPENT_S = 4.0
+
+
+async def _coin_here_or_by_leader(request, serve):
+    """A coin ask of the edge's (anyone else: 404, before anything runs). A FOLLOWER hands it to the leader, so one live
+    feed prices every coin and no two answers disagree; it answers itself when the leader gives no answer."""
+    import anyio
+    from fastapi.responses import JSONResponse, Response
+    from api.services import bars_api_roles, tier_origin_gate
+    if tier_origin_gate.classify(request.headers) != "edge":
+        return JSONResponse(status_code=404, content={"detail": "Not found"}, headers={"Cache-Control": "no-store"})
+    if bars_api_roles.is_follower():
+        path_qs = request.url.path + ("?" + request.url.query if request.url.query else "")
+        code, headers, body = await anyio.to_thread.run_sync(
+            bars_api_roles.proxy_to_leader, path_qs, COIN_HANDOFF_SPENT_S)
+        hdrs = {k: v for k, v in headers if k.lower() not in _HOP_HEADERS}
+        if code < 500 or {k.lower(): v for k, v in hdrs.items()}.get("x-bars-shed") == "warming":
+            return Response(content=body, status_code=code, headers=hdrs)
+    return await serve()
+
+
+def _coin_for_follower(parts, q, bars):
+    """The leader's answer to a follower's coin ask (the follower has already proven the edge)."""
+    import asyncio
+    from urllib.parse import unquote
+    from api.routers import crypto as _crypto
+    if parts[2] == "coin-live" and len(parts) == 4:
+        return asyncio.run(_crypto.standin_prices(parts[3], q.get("symbol", ""), q.get("tickers", "")))
+    if parts[2] == "coin" and len(parts) == 5:
+        return asyncio.run(_crypto.standin_bars(parts[3], unquote(parts[4]), q.get("tf") or "D", bars,
+                                                q.get("since", ""), q.get("to", "")))
+    return None
 
 
 #: Headers a hand-off never copies (the serving process sets its own).
@@ -1182,6 +1247,16 @@ def serve_for_follower(path_qs: str, spent_s: float = 0.0, accept_encoding: str 
     u = urlsplit(path_qs)
     q = {k: v[-1] for k, v in parse_qs(u.query, keep_blank_values=True).items()}
     parts = u.path.split("/")
+    if len(parts) > 3 and parts[1] == "internal":
+        try:
+            got = _coin_for_follower(parts, q, min(60000, max(1, int(q.get("bars") or 200))))
+        except Exception as e:  # noqa: BLE001 - the follower then answers itself
+            _log.warning("[bars-api] coin hand-off %s failed: %s", parts[2], type(e).__name__)
+            return _json_answer(500, {"detail": "Internal Server Error"})
+        if got is None:
+            return _json_answer(404, {"detail": "Not Found"})
+        return got.status_code, [(k.decode("latin-1"), v.decode("latin-1")) for k, v in got.raw_headers
+                                 if k.decode("latin-1").lower() not in _HOP_HEADERS], bytes(got.body)
     if len(parts) != 4 or parts[1] != "api" or parts[2] not in ("bars", "bars-history") or not parts[3]:
         return _json_answer(404, {"detail": "Not Found"})
     ticker, history = unquote(parts[3]), parts[2] == "bars-history"

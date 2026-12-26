@@ -759,7 +759,7 @@ function plannedStep(res, image = null) {
     ...(res && res.couldBeNew === true && !image ? { couldBeNew: true } : {}) }
 }
 
-export async function modelTurn(before, current, words, { snippets = [], gateCtx = {}, converse = converseTurn, keepCreateName = null, keepCreateLabel = null, signal = null, browserRefusal = null, checkScript = undefined, chartOf = undefined, answerSavedValue = null, readings = null, script = null, image = null, asNew = false } = {}) {
+export async function modelTurn(before, current, words, { snippets = [], gateCtx = {}, converse = converseTurn, keepCreateName = null, keepCreateLabel = null, signal = null, browserRefusal = null, checkScript = undefined, chartOf = undefined, answerSavedValue = null, readings = null, script = null, image = null, asNew = false, onEvent = null } = {}) {
   // ⭐ (2026-12-01) `readings`: a pressed flip's own readings (`assumptionFlips.flipsOf`), sent with its message as G5 does
   // ⭐⭐ (2026-12-02) `script`: the WORKING SCRIPT (`workingScript.currentScriptOf`), sent with the turn and with every
   // repair of it, so the door's script lane changes that script instead of writing a new one from these words alone
@@ -768,7 +768,9 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
   // ⭐⭐ (2026-12-12) `asNew`: the words are settled as a new indicator (`useIndicatorConversation.makeSeparate`), repairs included
   const carried = { ...(script ? { script } : {}), ...(image ? { image } : {}), ...(asNew ? { asNew: true } : {}) }
   const askedAt = Date.now()
-  const res = await converse({ message: words, state: before, gateCtx, snippets, signal, ...carried, ...(browserRefusal ? { browserRefusal } : {}), ...(readings ? { readings } : {}) })
+  // (2026-12-25) `onEvent`: this turn said as it goes (`converseClient.CONVERSE_STREAM_ENDPOINT`), the first request only:
+  // a repair below is asked the plain way
+  const res = await converse({ message: words, state: before, gateCtx, snippets, signal, ...carried, ...(browserRefusal ? { browserRefusal } : {}), ...(readings ? { readings } : {}), ...(typeof onEvent === 'function' ? { onEvent } : {}) })
   // ⭐ STOP (2026-11-16) — the member stopped waiting. Whatever came back (or did not) is
   // NOT read: no reply, no patch, no refusal. Checked on the signal as well as the gate,
   // so an answer that landed in the same instant as the press is dropped too.

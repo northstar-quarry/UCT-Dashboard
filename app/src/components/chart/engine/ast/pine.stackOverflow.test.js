@@ -92,9 +92,12 @@ describe('a host stack that runs out before the depth bound', () => {
   it('⛔ an overflow is refused AS the bound, named, even when the bound is unreachable', () => {
     // A bound of 1e9 cannot be reached by counting, so a depth refusal here can
     // only have come from the host stack running out and being converted.
-    const t = translatePine(src, { ...OPTS, maxDepth: 1e9 })
+    // (Until engine 156 cc-yata itself nested without end. A chain of names longer than the stack holds does it now: about 300 fit.)
+    const deep = `//@version=5\nindicator("t")\nlen = input.int(7, "Length")\nx0 = close\n${Array.from({ length: 800 }, (_, i) => `x${i + 1} = x${i} + 1`).join('\n')}\nplot(x800)\nplot(ta.sma(close, len))\n`
+    const t = translatePine(deep, { ...OPTS, maxDepth: 1e9 })
     expect(exhausted(t)).toEqual([])
     expect((t.refusals || []).some((r) => /nested past 1000000000 levels/.test(r.message))).toBe(true)
-    expect(paramMap(t)).toEqual(pinned)
+    // …and the output beside it is read, with its input
+    expect(Object.values(paramMap(t))).toEqual(['Length'])
   }, 60000)
 })

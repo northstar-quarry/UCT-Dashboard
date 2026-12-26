@@ -36,8 +36,8 @@ describe('⭐⭐ `str.tostring(x, format.volume)` on the runtime lane', () => {
   it('⭐ thousands: `K` (`hist-check-40`)', () => {
     expect(run(SRC('12.345K'), mk([12345]))[0]).toEqual([1])
   })
-  it('⛔ a tie at the third decimal: the run stops BY NAME', () => {
-    expect(() => run(SRC('x'), mk([3125500]))).toThrow(/format:volume-uncaptured/)
+  it('a tie at the third decimal goes up (`hist-check-648`)', () => {
+    expect(run(SRC('3.126M'), mk([3125500]))[0]).toEqual([1])
   })
   it('⭐ `format.percent`, and a format chosen as the script runs (`hist-check-40` rows 1 and 57)', () => {
     const src = (f, want) => ['//@version=6', 'indicator("t")', 'var acc = 0.0', 'acc := volume', `plot(str.tostring(acc, ${f}) == "${want}" ? 1 : 0)`].join('\n')

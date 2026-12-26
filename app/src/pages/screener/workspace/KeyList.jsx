@@ -7,6 +7,8 @@ import { DAYS, GROUPS, HEAT, PLOT, SPREAD, typeName } from './widgetTypes'
 const GROUPED = [
   ['A list', [
     [[['↑'], ['↓']], 'Move through it. Every widget of its color follows', [['k'], ['j']]],
+    [[['Space']], 'The next stock'],
+    [[['Shift', 'F10']], 'Open the stock’s menu, as a right-click does'],
     [[['Enter']], 'Open the stock on the Charts page'],
     [[['W']], 'Add the stock to your watchlist'],
     [[['Shift', 'F']], 'Flag the stock, or take the flag off'],
@@ -21,6 +23,7 @@ const GROUPED = [
     [[['Enter']], 'Use the one you are on'],
   ]],
   ['The board', [
+    [[['↑'], ['↓'], ['Space']], 'On a chart: step through the list it follows'],
     [[['←'], ['→']], 'On a board’s tab: the board beside it'],
     [[['←'], ['→'], ['↑'], ['↓']], 'On a widget’s move button, which Tab reaches: move the widget'],
     [[['Shift', '→']], 'On the same button: resize it, with any arrow key'],

@@ -230,8 +230,9 @@ reads it from the shell's `PUSH_SECRET` the same way).
 
 * fails **closed**: an unset or blank `PUSH_SECRET` refuses everyone (401);
 * constant-time comparison on UTF-8 bytes, so a non-ASCII header is a 401, never a 500;
-* the client refuses to send the bearer to any non-loopback host unless the URL is
-  `https` (`client.check_url`; loopback = `localhost`, `127.0.0.0/8`, `::1`);
+* the client sends the bearer to one host on the internet, `https://uctintelligence.com`, or to this
+  PC (`client.check_url`; `127.0.0.1`, `localhost`, `[::1]`). Any other address is refused before a
+  request is made, and a redirect is never followed;
 * read-only plus the status PATCH: no create, no delete, no other field (railed by route table);
 * the auth-surface boot audit already recognises `require_push_secret` as a gate.
 

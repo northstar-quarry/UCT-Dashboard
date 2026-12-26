@@ -31,6 +31,11 @@ WHAT THIS SLICE IS: the destination store and its document model, running as a S
     read-modify-write (the head is read inside the write transaction), so concurrent board
     writes can no longer race each other out of the document. ``user_preferences`` keeps being
     written on every path, so disarming is a flag flip with no data migration.
+    ⚠️ That mirror is last-writer-wins only for a write that names NO base (a bundle from before revisions). A
+    revision-aware client names one, and the board keys are compare-and-set per key (REVISION SAFETY,
+    ``write_pref_checked``): a window's stale save of a key another window changed is refused (409).
+    A refused save of a board REPLACED elsewhere is adopted by the client, not merged into, and kept in the history only
+    (``keep_superseded``, review-6504 #10).
   * READ-NEW (the read-new phase): while armed, ``GET /api/auth/preferences`` reads the board's
     keys from the document HEAD through the shim (``read_prefs``) — same keys, same bytes — and
     falls back to ``user_preferences`` when the document is absent, tombstoned or unreadable,
@@ -166,7 +171,11 @@ PLAIN_TEXT_KEYS = frozenset({"charts_theme", "charts_vol_pane_pct"})
 #: a document over it is refused and the refusal is counted, never truncated.
 MAX_DOC_BYTES = 4 * 1024 * 1024
 
-SOURCES = ("migration", "mirror", "write", "restore", "delete")
+#: ``superseded``: a board a window saved over a board REPLACED elsewhere (``keep_superseded``): kept in the
+#: history so the member can restore it, never put on the board. ``adopted``: the byte-identical copy of the head
+#: appended right after it, so the board stays the one the other window chose. Unlike a ``restore`` it carries no
+#: ``restored_from``, so it pins nothing against retention (review-6508 #6).
+SOURCES = ("migration", "mirror", "write", "restore", "delete", "superseded", "adopted")
 
 #: RETENTION — owner decision (delegated). Per (user, board) a version survives if it was created
 #: in the last ``RETAIN_DAYS`` days OR is among the newest ``RETAIN_NEWEST`` versions: EITHER rule
@@ -253,6 +262,11 @@ CREATE TABLE IF NOT EXISTS workspace_doc_versions (
 );
 CREATE INDEX IF NOT EXISTS idx_workspace_doc_head
   ON workspace_doc_versions(user_id, board_id, version DESC);
+-- (review-6508 round 2, R2-4) the kept-board lookups (keep_superseded's rate limit, kept_versions) by source. Without
+-- it both walk every version body of the member (source sits after doc_json, on the overflow pages), the rate-limit
+-- one inside BEGIN IMMEDIATE. Built once, idempotently, on the first connect after a deploy.
+CREATE INDEX IF NOT EXISTS idx_workspace_doc_source
+  ON workspace_doc_versions(user_id, board_id, source, version);
 
 CREATE TABLE IF NOT EXISTS workspace_parse_failures (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -326,8 +340,29 @@ def is_enabled() -> bool:
 
 
 # ── the connection ───────────────────────────────────────────────────────────
+#: (review-6508 R3-1) ``_SCHEMA`` runs ONCE per process per database file, not on every connect. Every
+#: ``CREATE … IF NOT EXISTS`` whose object is missing takes the write lock, so a schema step that builds something
+#: (an index over a 274 MB table, at the first connect after a deploy) made every overlapping connect wait on the 2 s
+#: busy timeout and FAIL ("database is locked"): board saves 500, boot reads lost their revision. Now the lifespan
+#: builds it before the pod serves (``ensure_schema``); a process that never ran that (a follower, a worker, a test)
+#: runs it once on its first connect, waiting up to ``SCHEMA_BUSY_MS`` instead of failing. Keyed on the file's
+#: identity (path, device, inode), so a test that points ``_DB_PATH`` elsewhere, or a file replaced under the same
+#: path, is schema'd again.
+SCHEMA_BUSY_MS = 30000
+_schema_done: set = set()
+_schema_lock = threading.Lock()
+
+
+def _schema_key(path: str):
+    try:
+        st = os.stat(path)
+        return (os.path.abspath(path), st.st_dev, st.st_ino)
+    except OSError:
+        return None
+
+
 def _connect() -> sqlite3.Connection:
-    """WAL, a 2 s busy timeout (the web pod's posture), short transactions, schema ensured.
+    """WAL, a 2 s busy timeout (the web pod's posture), short transactions, schema ensured (once per process).
 
     ⚠️ Connecting CREATES the file. Every caller that can run while dark is behind
     ``is_enabled()``; the store functions themselves do not check it, so tests drive them."""
@@ -338,8 +373,30 @@ def _connect() -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=2000")
-    conn.executescript(_SCHEMA)
+    key = _schema_key(_DB_PATH)
+    if key is None or key not in _schema_done:
+        try:
+            with _schema_lock:
+                if key is None or key not in _schema_done:
+                    # a build (first boot, a new index) may hold the write lock for seconds: wait, never fail
+                    conn.execute(f"PRAGMA busy_timeout={int(SCHEMA_BUSY_MS)}")
+                    conn.executescript(_SCHEMA)
+                    conn.execute("PRAGMA busy_timeout=2000")
+                    if key is not None:
+                        _schema_done.add(key)
+        except BaseException:
+            conn.close()
+            raise
     return conn
+
+
+def ensure_schema() -> float:
+    """Build/verify the schema now (the lifespan, before the pod serves): the seconds it took. Raises on failure;
+    the caller logs it and the lazy path in ``_connect`` still runs on the first request."""
+    t0 = time.monotonic()
+    with contextlib.closing(_connect()):
+        pass
+    return time.monotonic() - t0
 
 
 # ── the document model ───────────────────────────────────────────────────────
@@ -868,6 +925,93 @@ def write_pref_checked(user_id: str, key: str, value: Optional[str], *, base_ver
     if _prune_due(new_v):
         _schedule_prune(user_id, board_id)
     return {"appended": True, "version": new_v, "board": board_id}
+
+
+# ── A REFUSED BOARD, KEPT IN THE HISTORY (review-6504 #10, review-6508) ───────
+#
+# A window whose board was REPLACED in another window or device (a template applied, a layout opened, a version
+# restored there) holds a board the member is no longer on. Its pending save was refused (409, ``write_pref_checked``)
+# and a per-widget merge onto a different board would graft its old widgets onto the new one, so the window ADOPTS
+# the server's board instead (``app/src/lib/boardRebase.js``). What it had on screen — its last few seconds of
+# changes included — is not thrown away: this appends it as a version (``superseded``) and then a copy of the head
+# (``adopted``), so the board stays exactly the board the other window chose and Version History can bring the
+# refused one back.
+#
+# ⭐ ON WHATEVER THE HEAD IS NOW (review-6508 #3). The other window may save again between this window's re-read and
+# this call (the desktop app writes the board on every symbol switch); a strict head check lost the refused board with
+# no history row in exactly the busy case this exists for. The append never changes the board's values, and the head is
+# read inside ``BEGIN IMMEDIATE``, so there is nothing a stale base could overwrite. A base AHEAD of the head is still
+# refused (a client that names a version that never existed).
+# ⛔ RATE-LIMITED per member and board (review-6508 #6): at most one ``superseded`` row per ``SUPERSEDE_MIN_INTERVAL_S``,
+# read from the store itself (every process sees it), else ``SupersedeTooSoon`` (429 + retry_after; the client waits).
+# A value the head already holds is no entry. ``user_preferences`` already holds the head (the copy is byte-identical),
+# so there is nothing to write back.
+SUPERSEDE_MIN_INTERVAL_S = 10
+#: How many of the newest ``superseded`` rows the history list adds beyond its window (``history(..., kept=True)``):
+#: a busy board can push the entry out of the newest 50 within minutes, and the member was told it is in the history.
+KEPT_IN_LIST = 10
+
+
+class SupersedeTooSoon(Exception):
+    """Another refused board was kept for this member less than ``SUPERSEDE_MIN_INTERVAL_S`` ago. Nothing written."""
+
+    def __init__(self, retry_after: int):
+        super().__init__(f"retry after {retry_after}s")
+        self.retry_after = int(retry_after)
+
+
+def keep_superseded(user_id: str, key: str, value: Optional[str], *, base_version: int) -> dict:
+    """Keep ``value`` of board key ``key`` in the history without changing the board → ``{"kept", "version",
+    "kept_version"?}``. ``VersionConflict`` only for a base AHEAD of the head; ``SupersedeTooSoon`` when rate-limited."""
+    board_id = board_for_key(key)
+    if board_id is None:
+        raise ValueError(f"{key!r} is not a board key")
+    validate_doc({"schema_version": SCHEMA_VERSION, "board": board_id, "prefs": {key: value}}, board_id)
+    base = int(base_version)
+    now = int(_clock())
+    with _WRITE_LOCK, contextlib.closing(_connect()) as c:
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            hr = _head_row(c, user_id, board_id)
+            head_v = hr["version"] if hr else 0
+            if hr is None or hr["tombstone"]:
+                c.execute("ROLLBACK")
+                return {"kept": False, "version": head_v}
+            if base < 0 or base > head_v:
+                raise VersionConflict(base, head_v)
+            head_doc = validate_doc(json.loads(hr["doc_json"]), board_id)
+            cur = prefs_from_doc(head_doc)
+            if key in cur and cur[key] == value:
+                c.execute("ROLLBACK")
+                return {"kept": False, "version": head_v}
+            row = c.execute(
+                "SELECT created_at FROM workspace_doc_versions WHERE user_id=? AND board_id=? AND source=?"
+                " ORDER BY version DESC LIMIT 1", (user_id, board_id, "superseded")).fetchone()
+            last = row[0] if row else None     # the newest kept board (versions only grow): idx_workspace_doc_source
+            if last is not None and now - int(last) < SUPERSEDE_MIN_INTERVAL_S:
+                raise SupersedeTooSoon(SUPERSEDE_MIN_INTERVAL_S - (now - int(last)))
+            kept = {"schema_version": SCHEMA_VERSION, "board": board_id, "prefs": {**cur, key: value}}
+            validate_doc(kept, board_id)
+            _append(c, user_id, board_id, head_v + 1, doc=kept, source="superseded")
+            _record_failures(c, user_id, board_id, head_v + 1, {key: value})
+            _append(c, user_id, board_id, head_v + 2, doc=head_doc, source="adopted")
+            c.execute("COMMIT")
+        except BaseException:
+            if c.in_transaction:
+                c.execute("ROLLBACK")
+            raise
+    if _prune_due(head_v + 1) or _prune_due(head_v + 2):
+        _schedule_prune(user_id, board_id)
+    return {"kept": True, "version": head_v + 2, "kept_version": head_v + 1}
+
+
+def kept_versions(user_id: str, board_id: str = BOARD_CHARTS, limit: int = KEPT_IN_LIST) -> list[dict]:
+    """The newest ``superseded`` versions (no document bodies), newest first."""
+    with contextlib.closing(_connect()) as c:
+        rows = c.execute(
+            "SELECT * FROM workspace_doc_versions WHERE user_id=? AND board_id=? AND source=?"
+            " ORDER BY version DESC LIMIT ?", (user_id, board_id, "superseded", int(limit))).fetchall()
+    return [_row(r, with_doc=False) for r in rows]
 
 
 def _write_checked_txn(c, user_id: str, board_id: str, key: str, value, base: int):

@@ -1,0 +1,53 @@
+//@version=5
+indicator("Hist Check 679", overlay=false)
+t2(p) =>
+    [p, p * 2]
+t3(p) =>
+    [p, p * 3]
+t4(p) =>
+    [p, p * 4]
+[a, b] = t2(close)
+b := open
+x1 = 1.0
+if close > open
+    x1 := b
+[m, sg, h] = ta.macd(close, 12, 26, 9)
+h := h * 100
+x2 = close > open ? h : 0.0
+x3 = 0.0
+if close > open
+    x3 := h
+[st, dir] = ta.supertrend(3, 10)
+st := dir < 0 ? st : close
+x4 = 0.0
+if close > open
+    x4 := st
+mode = input.string("a", "mode")
+s = switch mode
+    "a" => close
+    => open
+s := high
+x5 = 0.0
+if close > open
+    x5 := s
+[hi, lo] = request.security(syminfo.tickerid, "D", [high, low])
+hi := lo
+x6 = 0.0
+if close > open
+    x6 := hi
+[c, d] = t3(close)
+x7 = close > open ? d : 0.0
+d := open
+[e, f] = t4(close)
+f += 1
+x8 = close > open ? f : 0.0
+plot(x1, "p1")
+plot(x2, "p2")
+plot(x3, "p3")
+plot(x4, "p4")
+plot(x5, "p5")
+plot(x6, "p6")
+plot(x7, "p7")
+plot(x8, "p8")
+plot(b[1], "p9")
+plot(h[1], "p10")

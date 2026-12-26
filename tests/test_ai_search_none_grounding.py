@@ -160,3 +160,15 @@ def test_the_levels_pack_stays_silent_with_nothing_to_say(monkeypatch):
     from api.routers import signature
     monkeypatch.setattr(signature, "_serve_dpl", lambda sym: {})
     assert ai._ctx_levels("NVDA") == ""
+
+
+def test_breadth_grounding_says_which_day_its_numbers_are(monkeypatch):
+    """Undated, the model called UCT's own reading "not date-specific" and set it against a web figure for the same day
+    (seen live 2026-12-25). An unknown day is never borrowed."""
+    from api.routers import ai_search
+    from api.services import engine
+    row = {"breadth_score": 48.4, "advancing": 409, "declining": 94, "wire_date": "2026-12-24"}
+    monkeypatch.setattr(engine, "get_breadth", lambda *a, **k: dict(row))
+    assert ai_search._ctx_breadth() == "Breadth (UCT, Morning Wire of 2026-12-24): score 48.4, adv/dec 409/94"
+    row["wire_date"] = None
+    assert ai_search._ctx_breadth() == "Breadth (UCT): score 48.4, adv/dec 409/94"

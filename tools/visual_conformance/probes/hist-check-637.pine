@@ -1,0 +1,44 @@
+//@version=6
+indicator("Hist Check 637")
+// changing what a request below the chart handed back, and reading it on the next day; a map and a matrix
+kept() =>
+    var array<int> n = array.new<int>()
+    n.push(hour)
+    n
+a = request.security(syminfo.tickerid, "60", kept())
+plot(na(a) ? -1 : a.size(), "a1")
+if not na(a)
+    a.push(99)
+plot(na(a) ? -1 : a.size(), "a2")
+plot(na(a[1]) ? -1 : (a[1]).size(), "a3")
+m() =>
+    var map<string, float> q = map.new<string, float>()
+    q.put(str.tostring(hour), close)
+    q
+b = request.security(syminfo.tickerid, "60", m())
+plot(na(b) ? -1 : b.size(), "b1")
+plot(na(b) ? -1 : nz(b.get("15"), -2), "b2")
+g() =>
+    var matrix<float> q = matrix.new<float>(1, 2, 0.0)
+    q.set(0, 0, q.get(0, 1))
+    q.set(0, 1, close)
+    q
+c = request.security(syminfo.tickerid, "60", g())
+plot(na(c) ? -1 : c.get(0, 0), "c1")
+plot(na(c) ? -1 : c.get(0, 1), "c2")
+type Box
+    array<float> hold
+f() =>
+    var Box z = Box.new(array.new<float>())
+    z.hold.unshift(close)
+    if z.hold.size() > 3
+        z.hold.pop()
+    z
+d = request.security(syminfo.tickerid, "60", f())
+plot(na(d) ? -1 : d.hold.size(), "d1")
+plot(na(d) ? -1 : d.hold.get(0), "d2")
+plot(na(d) ? -1 : d.hold.sum(), "d3")
+// look-ahead on gives the first hour
+e = request.security(syminfo.tickerid, "60", f(), lookahead = barmerge.lookahead_on)
+plot(na(e) ? -1 : e.hold.get(0), "e1")
+plot(na(e) ? -1 : e.hold.size(), "e2")

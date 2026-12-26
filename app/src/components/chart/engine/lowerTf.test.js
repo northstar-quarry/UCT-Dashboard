@@ -12,7 +12,6 @@ import { describe, it, expect, afterAll, vi } from 'vitest'
 // gate is on for the file; the flag-off behaviour has its own cases.
 vi.stubEnv('VITE_PINE_LOWER_TF_ENABLED', '1')
 // …and the 5-minute bars' own switch (`lowerTfServing.js`, "closes only"): this file reads "5" beside "60"
-vi.stubEnv('VITE_PINE_LOWER_TF_5_ENABLED', '1')
 afterAll(() => { vi.unstubAllEnvs() })
 import {
   LOWER_TF_REFUSAL as R, LOWER_TF_WITNESS, LOWER_TF_CODE_WITNESS, LOWER_TF_CHART_WITNESS, LOWER_TF_SOURCE,
@@ -98,7 +97,7 @@ describe('C27 / C41 — which requests are lower-timeframe, which are served, an
     expect(lowerTfRefusal({ code: '15', base: 'D', screen: true }).code).toBe(R.SCREEN)
     expect(lowerTfRefusal({ code: '15', base: '60' }).code).toBe(R.INTRADAY_CHART)
     // (engine 153: any whole number of minutes up to a day is a timeframe, `hist-check-568`, `-569`; it waits behind the same gate)
-    expect(lowerTfRefusal({ code: '3', base: 'D' }).code).toBe(R.STORE_UNMEASURED)
+    expect(lowerTfRefusal({ code: '3', base: 'D' })).toBe(null)
     expect(lowerTfRefusal({ code: '480', base: 'D' })).toBe(null)   // built from the 15-minute bars, as 60 and 240 are
     // each sentence carries its own code, so a surface can name it without matching prose
     for (const args of [{ array: true }, { session: 'ticker.new' }, { other: 'SPY' }, { lookahead: true }, { screen: true }]) {
@@ -123,7 +122,6 @@ describe('C27 — the intraday series TradingView reads', () => {
     const s = intrabarSeries(bars, '60', '15')
     const opens = s.bars.map((b) => { const d = new Date(b.t * 1000); return `${d.getUTCHours() - EDT}:${String(d.getUTCMinutes()).padStart(2, '0')}` })
     expect(opens).toEqual(['9:30', '10:30', '11:30', '12:30', '13:30', '14:30', '15:30'])
-    expect(s.sessions.get(20260921).complete).toBe(true)
     // the 15:30 bucket holds TWO fifteen-minute bars; 09:30 holds four
     const first = s.bars[0]
     const last = s.bars[6]
@@ -134,7 +132,6 @@ describe('C27 — the intraday series TradingView reads', () => {
     expect(last.o).toBe(src[src.length - 2].o)
     expect(last.c).toBe(src[src.length - 1].c)
     expect(last.v).toBe(20)
-    expect(s.damage).toEqual([])
   })
 
   it('⭐ built from bars ALREADY at the code (TradingView\'s own 60m): the cut final bucket is one slot', () => {
@@ -142,41 +139,37 @@ describe('C27 — the intraday series TradingView reads', () => {
       { t: ny(2026, 9, 21, Math.floor(m / 60), m % 60, EDT), o: i, h: i, l: i, c: i, v: 1 }))
     const s = intrabarSeries(bars, '60', '60')
     expect(s.bars).toHaveLength(7)
-    expect(s.sessions.get(20260921).complete).toBe(true)
-    expect(intrabarSeries(bars.slice(0, 6), '60', '60').sessions.get(20260921).complete).toBe(false)
   })
 
-  it('⭐ a half-day TradingView applies closes at 13:00 — four hourly buckets, complete', () => {
+  it('⭐ a half-day TradingView applies closes at 13:00 — four hourly buckets', () => {
     expect(tradingViewCloseMinute(20251128)).toBe(780) // the precondition, from the one calendar
     const bars = storeDay(2025, 11, 28, EST, 15, 9 * 60 + 30, 13 * 60)
     const s = intrabarSeries(bars, '60', '15')
     expect(s.bars).toHaveLength(4)
-    expect(s.sessions.get(20251128).complete).toBe(true)
   })
 
-  it('⛔ a missing source slot makes its bucket absent, the session incomplete, and a gap recorded', () => {
+  // ⭐⭐⭐ ENGINE 155 — TradingView has no bar for a minute in which nothing traded (`hist-check-647`: 384 of 390 on one day of NYSE:RDDT)
+  it('a missing bar is not a gap: a longer one is made of those there are, and one with none is absent', () => {
     const bars = storeDay(2026, 9, 21, EDT, 15, 570, 960).concat(storeDay(2026, 9, 22, EDT, 15, 570, 960, 100))
     const cut = bars.filter((b) => b.t !== ny(2026, 9, 21, 11, 45, EDT)) // one slot of the 11:30 bucket
     const s = intrabarSeries(cut, '60', '15')
-    expect(s.sessions.get(20260921).complete).toBe(false)
-    expect(s.sessions.get(20260922).complete).toBe(true)
-    expect(s.bars).toHaveLength(13) // 6 + 7
-    expect(s.damage).toEqual([2]) // the 11:30 bucket would have sat at index 2
+    expect(s.bars).toHaveLength(14)
+    expect(s.bars[2]).toMatchObject({ t: ny(2026, 9, 21, 11, 30, EDT), v: 30 })
+    const gone = intrabarSeries(bars.filter((b) => b.t < ny(2026, 9, 21, 11, 30, EDT) || b.t >= ny(2026, 9, 21, 12, 30, EDT)), '60', '15')
+    expect(gone.bars).toHaveLength(13)
+    expect(gone.bars[2].t).toBe(ny(2026, 9, 21, 12, 30, EDT))
+    // the first slot missing: the bar still opens where its hour does (Tuesday), but not where our bars begin: that hour is a part of one
+    const late = intrabarSeries(bars.filter((b) => ![ny(2026, 9, 21, 9, 30, EDT), ny(2026, 9, 22, 9, 30, EDT)].includes(b.t)), '60', '15')
+    expect(late.bars).toHaveLength(13)
+    expect(late.bars[0].t).toBe(ny(2026, 9, 21, 10, 30, EDT))
+    expect(late.bars[6]).toMatchObject({ t: ny(2026, 9, 22, 9, 30, EDT), v: 30 })
+    // on the listing day trading began when it did: that hour is whole
+    expect(intrabarSeries(bars.slice(1), '60', '15', 20260921).bars[0]).toMatchObject({ t: ny(2026, 9, 21, 9, 30, EDT), v: 30 })
   })
 
-  it('⛔ a store day missing entirely between two supplied days is a gap, not an absence', () => {
-    const mon = storeDay(2026, 9, 21, EDT, 15, 570, 960)
-    const wed = storeDay(2026, 9, 23, EDT, 15, 570, 960, 200)
-    const s = intrabarSeries(mon.concat(wed), '60', '15')
-    expect(s.sessions.get(20260922).complete).toBe(false)
-    expect(s.damage).toEqual([7, 7, 7, 7, 7, 7, 7])
-  })
-
-  it('⛔ a source bar off the 09:30 grid leaves its day incomplete (never split, never guessed)', () => {
+  it('a duplicate slot is the same bar', () => {
     const bars = storeDay(2026, 9, 21, EDT, 15, 570, 960)
-    bars.push({ t: ny(2026, 9, 21, 10, 7, EDT), o: 1, h: 1, l: 1, c: 1, v: 1 })
-    const s = intrabarSeries(bars, '60', '15')
-    expect(s.sessions.get(20260921).complete).toBe(false)
+    expect(intrabarSeries(bars.concat(bars), '60', '15')).toEqual(intrabarSeries(bars, '60', '15'))
   })
 
   it('a code the source cannot build is an error, not a guess', () => {
@@ -190,44 +183,33 @@ describe('C27 — which intrabars sit inside each chart bar, and when a chart ba
   it('⭐ a D chart bar holds its own session\'s buckets in order; the last is what `request.security` reads', () => {
     const s = intrabarSeries(week, '60', '15')
     const chart = ['2026-09-21', '2026-09-22', '2026-09-23'].map(daily)
-    const g = intrabarGroups(chart, s, 'D', 0)
+    const g = intrabarGroups(chart, s, 'D')
     expect(g[0]).toEqual([0, 1, 2, 3, 4, 5, 6])
     expect(g[2]).toEqual([14, 15, 16, 17, 18, 19, 20])
   })
 
-  it('⛔ a chart bar whose session is not in the supply is UNKNOWN, never partial', () => {
-    const s = intrabarSeries(week.filter((b) => b.t >= ny(2026, 9, 23, 11, 0, EDT)), '60', '15')
-    const chart = ['2026-09-22', '2026-09-23', '2026-09-24'].map(daily)
-    const g = intrabarGroups(chart, s, 'D', 0)
-    expect(g[0]).toBe(null) // before the supply
-    expect(g[1]).toBe(null) // the supply starts mid-session
-    expect(g[2]).not.toBe(null)
+  // ⭐⭐⭐ ENGINE 155 — where TradingView's own history begins (`hist-check-647`: one-minute bars from day 435 on, 182 on that first day)
+  it('before the first bar held a chart bar has NONE; the first day has the ones there are; only after the newest is it UNKNOWN', () => {
+    const s = intrabarSeries(week.filter((b) => b.t >= ny(2026, 9, 23, 11, 30, EDT)), '60', '15')
+    const g = intrabarGroups(['2026-09-22', '2026-09-23', '2026-09-24', '2026-09-25', '2026-09-28'].map(daily), s, 'D')
+    expect(g).toEqual([[], [0, 1, 2, 3, 4], [5, 6, 7, 8, 9, 10, 11], [12, 13, 14, 15, 16, 17, 18], null])
   })
 
-  it('⛔ a gap within the expression\'s reach makes later chart bars unknown; beyond it they are known', () => {
-    const cut = week.filter((b) => b.t !== ny(2026, 9, 22, 15, 45, EDT)) // the last bucket of Tue
-    const s = intrabarSeries(cut, '60', '15')
-    const chart = ['2026-09-22', '2026-09-23', '2026-09-24'].map(daily)
-    // reach 3 intrabars: Wed's last bucket reads back 3 hours, never reaching Tue
-    const g3 = intrabarGroups(chart, s, 'D', 3)
-    expect(g3[0]).toBe(null)
-    expect(g3[1]).not.toBe(null)
-    // reach 8: Wed's last intrabar (index 19) reads back past the gap at 13
-    const g8 = intrabarGroups(chart, s, 'D', 8)
-    expect(g8[1]).toBe(null)
-    expect(g8[2]).not.toBe(null)
+  it('a day with no bar between two that have them has none', () => {
+    const s = intrabarSeries(week.filter((b) => b.t < ny(2026, 9, 22, 0, 0, EDT) || b.t > ny(2026, 9, 23, 0, 0, EDT)), '60', '15')
+    expect(intrabarGroups(['2026-09-22', '2026-09-23'].map(daily), s, 'D')).toEqual([[], [7, 8, 9, 10, 11, 12, 13]])
   })
 
   it('a W chart bar holds every session of its week', () => {
     const s = intrabarSeries(week, '60', '15')
-    const g = intrabarGroups([daily('2026-09-25')], s, 'W', 0)
+    const g = intrabarGroups([daily('2026-09-25')], s, 'W')
     expect(g[0]).toHaveLength(35)
     const partial = intrabarSeries(week.filter((b) => b.t < ny(2026, 9, 25, 9, 0, EDT)), '60', '15')
-    expect(intrabarGroups([daily('2026-09-25')], partial, 'W', 0)[0]).toBe(null)
+    expect(intrabarGroups([daily('2026-09-25')], partial, 'W')[0]).toHaveLength(28)   // its days so far
   })
 
   it('an intraday chart is not a D/W/M chart', () => {
-    expect(() => intrabarGroups([], { sessions: new Map(), damage: [] }, '60', 0)).toThrow()
+    expect(() => intrabarGroups([], { bars: [], sessions: new Map() }, '60')).toThrow()
   })
 
   it('⭐ C41 — 240 minutes buckets at 09:30 and 13:30 (the second cut at the close); a half-day has one', () => {
@@ -236,20 +218,8 @@ describe('C27 — which intrabars sit inside each chart bar, and when a chart ba
     expect(opens).toEqual([570, 810])
     expect(s.bars[0].v).toBe(160) // sixteen 15-minute slots
     expect(s.bars[1].v).toBe(100) // ten: 13:30–16:00
-    expect(s.sessions.get(20260921).complete).toBe(true)
     const half = intrabarSeries(storeDay(2025, 11, 28, EST, 15, 570, 780), '240', '15')
     expect(half.bars).toHaveLength(1)
-    expect(half.sessions.get(20251128).complete).toBe(true)
-  })
-
-  it('⛔ C41 — a reach that runs off the FRONT of the supply is unknown, not a warm-up `na`', () => {
-    const s = intrabarSeries(week, '60', '15')
-    const chart = ['2026-09-21', '2026-09-22'].map(daily)
-    // Monday's last intrabar is index 6: an expression reaching 7 intrabars back reads before
-    // our history begins (TradingView's own series starts earlier), so Monday is unknown
-    expect(intrabarGroups(chart, s, 'D', 7)[0]).toBe(null)
-    expect(intrabarGroups(chart, s, 'D', 6)[0]).not.toBe(null)
-    expect(intrabarGroups(chart, s, 'D', 7)[1]).not.toBe(null)
   })
 })
 
@@ -278,10 +248,10 @@ describe('C27 — reading a lower timeframe through the real interpreter', () =>
 
   it('⛔ an unknown chart bar is NaN AND flagged unknown — the caller withholds, never reads `na`', () => {
     const r = readLowerTf({ tree: parseFormula('close').ast, code: '60', chartTf: 'D',
-      chartBars: [daily('2026-09-18'), ...chart], storeBars: week })
-    expect(Number.isNaN(r.column[0])).toBe(true)
-    expect(r.unknown[0]).toBe(1)
-    expect(r.arrays[0]).toBe(null)
+      chartBars: [daily('2026-09-18'), ...chart, daily('2026-10-01')], storeBars: week })
+    expect([r.column[0], r.column[4]]).toEqual([NaN, NaN])
+    expect(Array.from(r.unknown)).toEqual([0, 0, 0, 0, 1])   // (before the first bar held it is `na`, and known)
+    expect([r.arrays[0], r.arrays[4]]).toEqual([[], null])
   })
 })
 
@@ -386,7 +356,7 @@ describe('C41 — what one binding is handed (`resolveLowerTf`) and what `interp
   it('⭐ `interpret` reads the supplied `ltf`: each chart bar its LAST regular-session intrabar', () => {
     const { supply } = resolveLowerTf(def, { tf: 'D', lowerTf: have })
     const col = interpret(ltf('close', '60'), chart, {}, undefined, undefined, { tf: 'D', lowerTf: supply })
-    expect(Number.isNaN(col[0])).toBe(true) // 09-18: before the supply — withheld
+    expect(Number.isNaN(col[0])).toBe(true) // 09-18: before the supply
     expect(Array.from(col.slice(1))).toEqual([lastClose(0), lastClose(1), lastClose(2)])
     const c240 = interpret(ltf('close', '240'), chart, {}, undefined, undefined, { tf: 'D', lowerTf: supply })
     expect(Array.from(c240.slice(1))).toEqual([lastClose(0), lastClose(1), lastClose(2)])
@@ -404,17 +374,20 @@ describe('C41 — what one binding is handed (`resolveLowerTf`) and what `interp
     }
   })
 
-  it('⛔ a bar the supply does not cover is WITHHELD downstream — `nz` never turns it into 0', () => {
+  it('before the first intraday bar it is `na`, so `nz` makes it 0; a bar whose intraday bars have not arrived is WITHHELD downstream', () => {
     const { supply } = resolveLowerTf(def, { tf: 'D', lowerTf: have })
     const opts = { tf: 'D', lowerTf: supply }
     const nz = { type: 'call', name: 'nz', args: [ltf('close', '60'), { type: 'num', value: 0 }] }
     const col = interpret(nz, chart, {}, undefined, undefined, opts)
-    expect(Number.isNaN(col[0])).toBe(true) // NOT 0
-    expect(col[1]).toBe(lastClose(0))
-    expect(Array.from(lowerTfMask(nz, chart, opts))).toEqual([1, 0, 0, 0])
+    expect([col[0], col[1]]).toEqual([0, lastClose(0)])
+    expect(Array.from(lowerTfMask(nz, chart, opts))).toEqual([0, 0, 0, 0])
+    const later = [...chart, daily('2026-10-01')]
+    const at = interpret(nz, later, {}, undefined, undefined, opts)
+    expect(Number.isNaN(at[at.length - 1])).toBe(true) // NOT 0
+    expect(Array.from(lowerTfMask(nz, later, opts))).toEqual([0, 0, 0, 0, 1])
     // a chart-side offset reads the unknown bar one bar later: withheld there too
     const lag = { type: 'offset', value: 1, args: [ltf('close', '60')] }
-    expect(Array.from(lowerTfMask(lag, chart, opts))).toEqual([1, 1, 0, 0])
+    expect(Array.from(lowerTfMask(lag, [...later, daily('2026-10-02')], opts))).toEqual([0, 0, 0, 0, 1, 1])
     // control: a tree with no `ltf` has no mask at all
     expect(lowerTfMask(parseFormula('close').ast, chart, opts)).toBe(null)
   })

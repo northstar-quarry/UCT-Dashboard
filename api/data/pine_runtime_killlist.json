@@ -22,7 +22,8 @@
     "Lifted (engine 133, 2026-12-22, on its own liftWhen): momentum-based-zigzag. A call in a v5 arm keeps a history of its own runs (docs/pine/evidence/2026-12-22-history-per-run), its 25 labels are drawn, and momentum-based-zigzag-rddt-1d-2026-11-14 re-grades MATCH runtime-on. vw-fn-global-window-v5 (our probe): a global read inside a function that skips bars is the value at the call, and both its captures re-grade MATCH runtime-on; production stays INCONCLUSIVE, the host lane refusing it by name, so members see the run.",
     "Lifted (engine 135, 2026-12-23, on its own liftWhen): vw-w3-str-repeat-length, whose table the run now draws (a text joined in a loop), re-grades MATCH runtime-on. vw-format-percent: the run prints `format.percent`, and its capture re-grades MATCH runtime-on. Killed (engine 135): vw-w4-arm-runs and vw-request-htf-forming, two UCT probes the run now draws, each differing only on bars still forming when its capture was taken.",
     "Killed (engine 138, 2026-12-23): mtf-key-levels-support-and-resistance, which the run now draws (its look-ahead requests of a day, a week, a month and a year). Both captures agree on every plotted value and on the count, texts and colours of its lines, labels and table; the one difference is the colour of the newest bar, chosen by the calendar day of `timenow`: the captures were taken on a Saturday, and the engine answers `timenow` with the newest bar's time. LIFTED by engine 150 (2026-12-24) on its own condition: `timenow` is the moment of the reading, and both captures grade MATCH on every item, the newest bar's colour included.",
-    "Killed (engine 139, 2026-12-23): hist-check-52, -53, -54, -55, -58 and -59, six check scripts of our own on BITSTAMP:BTCUSD 60: the exchange's own zone is not read yet, so their windows stand at New York's hours."
+    "Killed (engine 139, 2026-12-23): hist-check-52, -53, -54, -55, -58 and -59, six check scripts of our own on BITSTAMP:BTCUSD 60: the exchange's own zone is not read yet, so their windows stand at New York's hours.",
+    "Lifted (engine 155, 2026-12-25, on its own liftWhen): vw-h5-format-volume. `format.volume` is written as TradingView writes it (hist-check-648), and vw-h5-format-volume-spy-1d-2026-11-16 re-grades MATCH runtime-on."
   ],
   "scripts": [
     {
@@ -65,20 +66,6 @@
       },
       "liftWhen": "a runtime-on re-grade to MATCH on sonarlab-order-blocks-aapl-1d-2026-10-02 (the off-listing box history), and vw-draw-count-at-cap settling the box count at the cap",
       "addedBy": "DRAW-1 (2026-11-16, coordinator ruling): a script newly admitted by obj:box / obj:table with a committed capture grading DIVERGE"
-    },
-    {
-      "slug": "vw-h5-format-volume",
-      "sha256": "693f3893b23c4faaac82d6fdd5f0f157ab50d404dc4282cd19bc6905168e213e",
-      "source": "tools/visual_conformance/probes/vw-h5-format-volume.pine",
-      "reason": "a probe script: its table shows fewer cells than TradingView's (18 vs 34 on SPY daily)",
-      "evidence": {
-        "capture": "vw-h5-format-volume-spy-1d-2026-11-16",
-        "verdict": "INCONCLUSIVE",
-        "production": "DIVERGE",
-        "lanes": "host lane DIVERGE; member's runtime lane INCONCLUSIVE / cannot build: runtime:call-text-state"
-      },
-      "liftWhen": "an engine fix to the table's cell count, then a runtime-on re-grade to MATCH on vw-h5-format-volume-spy-1d-2026-11-16",
-      "addedBy": "feat/pine-host-known-divergence (2026-11-17, verdicts regenerated on the engine-68 tree): a newly graded capture of a script admitted by obj:table grades DIVERGE (DRAW-1 rule)"
     },
     {
       "slug": "vw-w3-format-date",
@@ -816,9 +803,9 @@
       "reason": "a check script of our own: whether a bar is the first one, asked of another symbol. On the newest bar TradingView answers 0 and this engine, which does not hold that symbol's newest day, answers nothing; every earlier bar agrees",
       "evidence": {
         "capture": "hist-check-619-rddt-1d-2026-12-25",
-        "verdict": "DIVERGE",
+        "verdict": "INCONCLUSIVE",
         "production": "DIVERGE",
-        "lanes": "both lanes DIVERGE on bar 693 alone (row b1)"
+        "lanes": "host lane DIVERGE on bar 693 alone (row b1); the member's lane does not draw it (a known divergence)"
       },
       "liftWhen": "a runtime-on re-grade to MATCH",
       "addedBy": "engine 154 (2026-12-25): the request-other rule, a newly graded script that reads another symbol"

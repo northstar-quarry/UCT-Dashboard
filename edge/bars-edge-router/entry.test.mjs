@@ -92,6 +92,7 @@ test("wrangler.json: the production routes, bindings and variables, so a deploy 
     "uctintelligence.com/api/barspack/*",
     // 2026-12-01 (e0b376d962, 9ff0e8ce23): the per-symbol reference reads (reference.js), live since that day's deploy
     "uctintelligence.com/api/chart/markers/*",
+    "uctintelligence.com/api/crypto/*",                              // 2026-12-26, a coin's prices (coins.js)
     // 2026-12-08: the two PAID per-symbol reads, gated by the token's signed class (reference.js GATE_PAID)
     "uctintelligence.com/api/delisted/*",
     "uctintelligence.com/api/earningspack/*",                        // 2026-12-11, packs.js

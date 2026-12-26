@@ -410,7 +410,14 @@ def _next_report_date(ticker, now=None):
     future" was answered against the real date while everything around it was
     answered against the as-of date. Harmless in prod (they coincide) but it
     made the seam untestable — a pinned-date test drifted into failure the day
-    its fixture's scheduled report slipped into the real past."""
+    its fixture's scheduled report slipped into the real past.
+
+    The date picked for the whole site comes first (`report_date`); the vendors answer only for a stock it has none for."""
+    from api.services import report_date
+    from datetime import datetime as _dt, timezone as _tz
+    at = report_date.picked(ticker, None if now is None else _dt.fromtimestamp(now, tz=_tz.utc).date().isoformat())
+    if at:
+        return at
     try:
         data = fmp_client.body_or_none(fmp_client.get_earnings, ticker, limit=8, timeout=10)
         if isinstance(data, list):

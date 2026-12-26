@@ -445,7 +445,6 @@ export function formatPlainNumber(n, fmt) {
 export function patternedNumberWhy(n, fmt) {
   if (typeof n !== 'number') return 'format:not-a-number'
   if (formatPatternedNumber(n, fmt) !== null) return null
-  if (fmt === 'volume') return 'format:volume-uncaptured'
   return tostringPatternOf(fmt) ? 'format:magnitude-uncaptured' : 'format:pattern-unread'
 }
 
@@ -508,36 +507,19 @@ export function tickNumberWhy(n, tickText) {
 }
 
 /**
- * ⭐⭐ H5 (step 84) — `str.tostring(n, format.volume)`, ONLY where captures pin it,
- * else `null` (WITHHELD). `na` prints `NaN`, as every other `str.tostring` does.
- *
- * WITNESSED (multicator-table, 2026-10-02, each against OUR computation of the same
- * value on the capture's own bars): RDDT volume 3,125,951 → `"3.126M"`, SPY volume
- * 46,335,295 → `"46.335M"`, RDDT OBV from the listing −29,983,517 → `"-29.984M"`;
- * and SPY's OBV `"10.801B"` (its value is not reproducible off the listing, so it
- * pins only the `B` suffix and the three decimals). So: a magnitude in millions or
- * billions, divided by 10^6 / 10^9, rounded to three decimals, a minus sign before
- * it, the suffix after.
- * ⭐⭐ ENGINE 135 (`hist-check-40` rows 54-55) — and `K` from one thousand, zeros at the end dropped (1000 -> "1K", 12345 ->
- * "12.345K", 15500000 -> "15.5M"), below one thousand a whole number with no letter (999, 0.5 -> "1").
- * ⛔ WITHHELD: a tie at the third decimal, 1,000 billion or more, a value that rounds up to the next unit (`999.9996M`).
+ * ⭐⭐ `str.tostring(n, format.volume)`, as measured (`hist-check-648`, NYSE:RDDT 1D: 73 values from 0.00005 to 1e15 and their negatives; before
+ * it `multicator-table` and `hist-check-40` rows 54-55). The letter goes by the size itself (999,999,999 is `1000M`, never `1B`): `K` from one
+ * thousand, `M`, `B`, `T`; three decimals, halves away from zero (28,400,500 is `28.401M`), zeros at the end dropped; below one thousand a whole
+ * number with no letter (999.5 is `1000`). `na` prints `NaN`.
  */
-export const VOLUME_UNITS = Object.freeze([[1e9, 'B'], [1e6, 'M'], [1e3, 'K']])
+export const VOLUME_UNITS = Object.freeze([[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']])
 export function volumeNumberText(n) {
   if (typeof n !== 'number') return null
   if (!Number.isFinite(n)) return 'NaN'
   const a = Math.abs(n)
-  const unit = VOLUME_UNITS.find(([u]) => a >= u)
-  if (a >= 1e12) return null
-  if (!unit) {
-    const whole = Math.floor(a + 0.5)
-    if (whole >= 1000 || (n < 0 && a % 1 === 0.5)) return null
-    return `${n < 0 && whole > 0 ? '-' : ''}${whole}`
-  }
-  const q = (a / unit[0]) * 1000
-  if (Math.abs(q - Math.floor(q) - 0.5) < 1e-9) return null
-  const k = Math.round(q)
-  return k >= 1e6 ? null : `${n < 0 ? '-' : ''}${k / 1000}${unit[1]}`
+  const [size, letter] = VOLUME_UNITS.find(([u]) => a >= u) || [1, '']
+  const text = size === 1 ? Math.floor(a + 0.5) : Math.floor(a / (size / 1000) + 0.5) / 1000
+  return `${n < 0 && text > 0 ? '-' : ''}${text}${letter}`
 }
 
 /**

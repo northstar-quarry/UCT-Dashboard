@@ -64,6 +64,7 @@
   "lower-tf:no-bars",
   "lower-tf:not-served",
   "lower-tf:other-symbol",
+  "lower-tf:other-symbols",
   "lower-tf:runtime-lane",
   "lower-tf:screen",
   "lower-tf:series-unproven",

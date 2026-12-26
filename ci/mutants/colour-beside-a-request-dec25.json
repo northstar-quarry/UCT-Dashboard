@@ -1,0 +1,24 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A function handed a timeframe and a colour together (colourBesideARequest.test.js).",
+  "mutants": [
+    {
+      "id": "CR-1",
+      "mutant": "the copy a request needs is not told its colours",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "rec.error.guard === 'runtime:colour' && !colourful ?",
+      "to": "rec.error.guard === 'runtime:nothing' && !colourful ?",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourBesideARequest.test.js",
+      "expectRed": "a price"
+    },
+    {
+      "id": "CR-2",
+      "mutant": "a colour is forgotten where the request is handed every argument",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "src, src.params)].filter((p) => !fixed.has(p)) : [])",
+      "to": "src, src.params)].filter((p) => params.includes(p)) : [])",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourBesideARequest.test.js",
+      "expectRed": "a pivot, whose length"
+    }
+  ]
+}

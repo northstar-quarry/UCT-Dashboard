@@ -1,9 +1,9 @@
 /**
  * Day attachments — TradingView-style links + image upload (max 5 total).
- * Persists via the shared day-notes mutation.
+ * Persists via the shared day-notes mutation, and saves ONLY the attachments (the server keeps the rest).
  */
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import UIcon from '../../../../components/ui/UIcon'
 import styles from './DayAttachments.module.css'
 import Input from '../../../../components/ui/Input'
@@ -12,16 +12,12 @@ const MAX_ATTACHMENTS = 5
 
 export default function DayAttachments({
   date,
-  notes = '',
-  prepNotes = '',
-  midDayNotes = '',
-  recapNotes = '',
   attachments = [],
-  rules = [],
   onSave,
   saving,
 }) {
-  const narrativeBundle = { notes, prepNotes, midDayNotes, recapNotes }
+  const latest = useRef(attachments)      // an upload takes a while: a link added meanwhile stays
+  useEffect(() => { latest.current = attachments })
   const fileInputRef = useRef(null)
   const [linkUrl, setLinkUrl] = useState('')
   const [linkLabel, setLinkLabel] = useState('')
@@ -41,7 +37,7 @@ export default function DayAttachments({
       ...attachments,
       { kind: 'link', url, label: linkLabel.trim(), addedAt: new Date().toISOString() },
     ]
-    const ok = await onSave({ ...narrativeBundle, attachments: next, rules })
+    const ok = await onSave({ attachments: next })
     if (ok) {
       setLinkUrl('')
       setLinkLabel('')
@@ -52,7 +48,7 @@ export default function DayAttachments({
 
   const removeAttachment = async (idx) => {
     const next = attachments.filter((_, i) => i !== idx)
-    const ok = await onSave({ ...narrativeBundle, attachments: next, rules })
+    const ok = await onSave({ attachments: next })
     if (!ok) setError("Couldn't remove attachment.")
   }
 
@@ -94,8 +90,8 @@ export default function DayAttachments({
         throw err
       }
       const uploaded = await res.json() // { kind, url, label, addedAt }
-      const next = [...attachments, uploaded]
-      await onSave({ ...narrativeBundle, attachments: next, rules })
+      const ok = await onSave({ attachments: [...latest.current, uploaded] })
+      if (!ok) throw new Error('the day was not saved')
     } catch (e) {
       console.error('Failed to upload attachment:', e)
       const reason = e?.reason

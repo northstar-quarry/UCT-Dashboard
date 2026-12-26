@@ -192,10 +192,49 @@ class TestSecretNeverLogged:
     def test_cli_error_path_prints_no_secret(self, capsys, monkeypatch):
         def fail(*a, **k):
             raise urllib.error.URLError(f"Bearer {SECRET} refused")
-        monkeypatch.setattr(client_mod.urllib.request, "urlopen", fail)
+        monkeypatch.setattr(client_mod, "_open_no_redirect", fail)
         rc = triage.main(["--url", "http://127.0.0.1:9", "digest"])
         out = capsys.readouterr()
         assert rc == 2 and SECRET not in out.out + out.err
+
+    def test_a_redirect_is_never_followed_with_the_bearer(self):
+        # Release 5 fix round: urllib carries the Authorization header on to wherever a redirect points, so a door
+        # that answers 302 would hand the bearer to another host. The real opener, over real sockets.
+        import http.server
+        import threading
+        seen = []
+
+        def serve(name, answer):
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def do_GET(self):  # noqa: N802
+                    seen.append((name, self.path, self.headers.get("Authorization")))
+                    code, headers, body = answer(self.path)
+                    self.send_response(code)
+                    for k, v in headers.items():
+                        self.send_header(k, v)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+
+                def log_message(self, *a):  # quiet
+                    pass
+            srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            return srv
+
+        elsewhere = serve("elsewhere", lambda path: (200, {"Content-Type": "application/json"}, b'{"reports": []}'))
+        door = serve("door", lambda path: (
+            302, {"Location": f"http://127.0.0.1:{elsewhere.server_address[1]}{path}"}, b""))
+        try:
+            c = client_mod.SupportLoopClient(f"http://127.0.0.1:{door.server_address[1]}", secret=SECRET)
+            with pytest.raises(client_mod.ClientError) as e:
+                c.reports()
+        finally:
+            for srv in (door, elsewhere):
+                srv.shutdown()
+                srv.server_close()
+        assert "302" in str(e.value) and SECRET not in str(e.value)
+        assert seen == [("door", "/api/internal/indicator-support/reports", f"Bearer {SECRET}")]
 
     @pytest.mark.parametrize("url", ["http://uctintelligence.com", "http://example.com:8000",
                                      "http://10.0.0.5:8000", "http://127.0.0.1.evil.com", "ftp://127.0.0.1",
@@ -206,10 +245,42 @@ class TestSecretNeverLogged:
             client_mod.SupportLoopClient(url, opener=lambda req, timeout=60: sent.append(req))
         assert sent == []
 
+    # Release 5 fix round, finding 8: https is not enough. The bearer goes to ONE host on the internet.
+    @pytest.mark.parametrize("url", [
+        "https://attacker.example",                                     # any other https host was taken before
+        "https://uctintelligence.com.attacker.example",                 # our name, as the start of another's
+        "https://www.uctintelligence.com", "https://uctintelligence.com.",
+        "https://uctintelligence.com" + "@" + "attacker.example",       # user@host: the host follows the @
+        "https://uctintelligence.com" + ":443" + "@" + "attacker.example",
+        "https://uctintelligence.com:8443",                             # our host, another port
+        "https://uctintelligence.com:443.attacker.example",
+        "https://uctintelligenc" + chr(0x0435) + ".com",                # a Cyrillic letter that looks like "e"
+        "https://xn--uctintelligenc-zwh.com",
+        "https://uctintelligence.com/?next=x", "https://uctintelligence.com#x",
+        "http://127.0.0.2", "http://127.1", "http://0.0.0.0:8000", "http://[::ffff:127.0.0.1]:8000",
+        "HTTPS://uctintelligence.com", " https://uctintelligence.com"])
+    def test_the_bearer_goes_to_one_host_or_to_this_machine(self, url):
+        sent = []
+        with pytest.raises(client_mod.ClientError) as refused:
+            client_mod.SupportLoopClient(url, opener=lambda req, timeout=60: sent.append(req))
+        assert sent == []                                               # refused before a request is made
+        assert str(refused.value) == client_mod.NOT_OUR_HOST
+        assert client_mod.NOT_OUR_HOST == ("The credential goes only to https://uctintelligence.com or to this PC "
+                                           "(127.0.0.1, localhost, [::1]). Check the address.")
+
     @pytest.mark.parametrize("url", ["https://uctintelligence.com", "http://127.0.0.1:8000",
-                                     "http://localhost:8077", "http://[::1]:8000", "http://127.0.0.2"])
+                                     "http://localhost:8077", "http://[::1]:8000", "https://127.0.0.1:8443"])
     def test_https_and_loopback_are_allowed(self, url):
         assert client_mod.SupportLoopClient(url).base == url
+
+    def test_the_address_is_rebuilt_from_what_the_check_read(self):
+        sent = []
+        client = client_mod.SupportLoopClient("https://UCTintelligence.COM:443/", opener=lambda req, timeout=60: sent.append(req))
+        assert client.base == "https://uctintelligence.com"
+        with pytest.raises(client_mod.ClientError):
+            client.digest()                                             # the opener here answers nothing readable
+        assert [req.full_url for req in sent] == ["https://uctintelligence.com/api/internal/indicator-support/digest"]
+        assert client_mod.check_url("http://LOCALHOST:8000/") == "http://localhost:8000"
 
     def test_redact(self):
         assert client_mod.redact(f"x Bearer {SECRET} y", SECRET) == "x Bearer [redacted] y"

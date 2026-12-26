@@ -78,8 +78,8 @@
       "id": "HD-9",
       "mutant": "a pushed arm is not written out",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "withLiteralReceivers(withSplitLines(stmts))",
-      "to": "withLiteralReceivers(stmts)",
+      "from": "withLiteralReceivers(withBlockWrites(withSplitLines(stmts)))",
+      "to": "withLiteralReceivers(withBlockWrites(stmts))",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToDrawings.test.js",
       "expectRed": "makes the drawing it pushes"
     },

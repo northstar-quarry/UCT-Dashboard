@@ -30,6 +30,9 @@ DAY_SHOWS = ("found", "moves")
 MAX_FIGURES = 6
 MAX_COLUMNS = 30
 WIDTHS = (44, 480)
+#: The columns of a list in its own row style, and how wide one can be (lineColumns.js).
+LINE_COLUMNS = ("ticker", "rs_rank", "chg_pct_1d", "price")
+LINE_WIDTHS = (28, 240)
 TEXT_SIZES = (10, 14)
 
 S_UNREADABLE = "That board can't be read."
@@ -88,11 +91,11 @@ def _columns(v: Any) -> Any:
     return kept or _LEFT_OUT
 
 
-def _widths(v: Any) -> Any:
-    if not isinstance(v, dict):
-        return _LEFT_OUT
-    kept = {k: w for k, w in v.items() if _known_column(k) and _is_int(w, *WIDTHS)}
-    return dict(list(kept.items())[:MAX_COLUMNS]) or _LEFT_OUT
+def _widths(known: Callable, bounds: tuple[int, int]) -> Callable:
+    def check(v: Any) -> Any:
+        kept = {k: w for k, w in v.items() if known(k) and _is_int(w, *bounds)} if isinstance(v, dict) else {}
+        return dict(list(kept.items())[:MAX_COLUMNS]) or _LEFT_OUT
+    return check
 
 
 def _measure(v: Any) -> dict | None:
@@ -129,7 +132,10 @@ def _pick(raw: Any, checks: dict[str, Callable]) -> dict[str, Any]:
 #: The settings that travel, by widget type. The look of a widget (`settings`, `ownLook`) goes with every one of the
 #: Screener's own (`screen...`). A type that is not here, every other Charts widget among them, travels without settings.
 _OPTIONS: dict[str, dict[str, Callable]] = {
-    "screenResults": {"rows": _one_of(ROW_STYLES), "cols": _columns, "widths": _widths, "grid": _text(_GRID),
+    "screenResults": {"rows": _one_of(ROW_STYLES), "cols": _columns, "grid": _text(_GRID),
+                      # "setup" is the list's own words, a column of the table and none of the server's
+                      "widths": _widths(lambda k: k == "setup" or _known_column(k), WIDTHS), "setup": _one_of((True,)),
+                      "lineWidths": _widths(lambda k: k in LINE_COLUMNS, LINE_WIDTHS),
                       "nth": _whole(1, MAX_WIDGETS), **{k: _one_of((True,)) for k in SWITCHES}},
     "screenNumber": {"figures": _figures},
     "screenGroups": {"by": _field("enum")},

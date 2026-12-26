@@ -15,7 +15,7 @@ import syncWidthProvider from './grid/syncWidthProvider'
 import 'react-grid-layout/css/styles.css'
 import usePreferences, { parsePref, refreshPreferences, mergeIntoPreferenceCache, settlePreferenceWrites } from '../../hooks/usePreferences'
 import { beginPrefsOp, onPrefsUserChange, prefsUser } from '../../lib/prefsSession'
-import { onWorkspaceConflict, hasWorkspaceConflict } from '../../lib/workspaceConflict'
+import { onWorkspaceConflict, hasWorkspaceConflict, onWorkspaceAdopt, noteBoardCommitted } from '../../lib/workspaceConflict'
 import { registerMainChartWriter } from '../../components/chart/pane/mainChartWriter'
 import { markDeskHidden } from './deskKeyGate'
 import { whenWritesSettle } from '../../hooks/usePreferences'
@@ -3054,7 +3054,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // the previous one landed, so quick switching can never answer 409 against itself.
     const prior = boardCommitChainRef.current
     let r
-    const run = prior.then(() => gate).then(() => commitBoardDocument(boardDocumentPatch(steps))).then((x) => { r = x }, () => { r = { status: 'failed' } })
+    const patch = boardDocumentPatch(steps)
+    const run = prior.then(() => gate).then(() => commitBoardDocument(patch)).then((x) => { r = x }, () => { r = { status: 'failed' } })
     boardCommitChainRef.current = run
     await run
     settlePreferenceWrites(keys)   // answered (any outcome): a read that begins now holds the server's values
@@ -3064,6 +3065,9 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     if (op.stale()) { if (latest) { putColsBack(); boardOriginRef.current = beforeOrigin; switchLayout(beforeLayout, back) } return 'stale' }
     if (r.status === 'dark') { legacy(); return 'legacy' }
     if (r.status === 'applied') {
+      // (review-6508 #1) the applied values are this window's base at once: its next save names the apply's version, and
+      // a refusal re-read never reads this window's own board as replaced elsewhere (whether or not the re-read lands)
+      if (!op.stale()) noteBoardCommitted(patch, r.body?.version)
       onCommitted?.()
       // the board is already on screen; this re-read only adopts the server's revision
       if (latest) refreshPreferences()
@@ -3861,6 +3865,66 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       showWorkspaceNotice(`Restored version ${v}. Your board now matches it.`)
     }
   }, [showWorkspaceNotice, suppressAutoSave, setGroupSymsState, switchLayout, dropPendingGroupsSave])
+  // ⛔ (review-6504 #10, review-6508) THE BOARD WAS REPLACED IN ANOTHER WINDOW OR DEVICE (a template applied, a layout
+  // opened there) while a save of this window's board was pending. That save was refused and NOT merged onto the new
+  // board (usePreferences `adoptReplacedBoard`, lib/boardRebase.js). Three phases, from usePreferences:
+  //   pending — nothing of the board is being saved until the server's copy has loaded: no timer may fire the old board,
+  //             and the member is told (persistently) that changes here are not saved yet;
+  //   loaded  — the server's copy (`fresh`), re-seeded exactly as a version restore re-seeds the board, watchlist columns
+  //             included (review-6508 #5);
+  //   kept    — whether the refused board reached Version History.
+  const adoptRef = useRef({ loaded: false, kept: null })
+  const adoptNotice = useCallback(() => {
+    const { kept } = adoptRef.current
+    const tail = kept === true ? ' Your last change here is kept in Version History.'
+      : kept === false ? ' Your last change here could not be kept in Version History.'
+        : ' Your last change here is being kept in Version History.'
+    showWorkspaceNotice(`Your board was changed in another window or device, so this window now shows that board.${tail}`)
+  }, [showWorkspaceNotice])
+  const adoptServerBoard = useCallback((e) => {
+    if (!e || e.key !== 'charts_workspace_layout') return
+    if (e.phase === 'pending') {
+      adoptRef.current = { loaded: false, kept: null }
+      settleTfPresses()   // (N2) a waiting press belongs to the replaced board: written now (and held), so no late write arms a save
+      if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null }
+      dropPendingGroupsSave()
+      userRemovedRef.current = false
+      suppressAutoSave()
+      showWorkspaceNotice('Your board was changed in another window or device. This window is loading it, and changes made here are not saved until it has loaded.',
+        { persistent: true, action: { label: 'Reload', run: () => window.location.reload() } })
+      return
+    }
+    if (e.phase === 'kept') {
+      // (R2-3) several boards can be queued for history: one that could not be kept stays said until the next adopt
+      adoptRef.current = { ...adoptRef.current, kept: adoptRef.current.kept === false ? false : !!e.kept }
+      if (adoptRef.current.loaded) adoptNotice()
+      return
+    }
+    if (e.phase !== 'loaded' || !e.fresh) return
+    const fresh = e.fresh
+    if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null }
+    suppressAutoSave()
+    const current = parseLayout(fresh.charts_workspace_layout)
+    if (current) {
+      boardOriginRef.current = parsePref(fresh.charts_active_template, null)?.id ?? null
+      switchLayout(current)
+      loadedFromPrefsRef.current = true
+    }
+    const g = parsePref(fresh.charts_workspace_groups, null)
+    if (g && typeof g === 'object') {
+      setGroupSymsState({ A: null, B: null, C: null, D: null, ...g })
+      groupsLoadedFromPrefsRef.current = true
+    }
+    // (review-6508 #5) the board's Watchlist columns come with it, as a restore puts them back: left as they were, the next
+    // autosave's column fold would write this window's OLD columns over the other window's
+    const cols = parsePref(fresh.watchlist_columns, null)
+    if (cols && typeof cols === 'object' && !Array.isArray(cols)) {
+      try { localStorage.setItem('uct.watchlist.cols', JSON.stringify(cols)) } catch { /* ignore */ }
+    }
+    adoptRef.current = { ...adoptRef.current, loaded: true }
+    adoptNotice()
+  }, [showWorkspaceNotice, adoptNotice, suppressAutoSave, setGroupSymsState, switchLayout, dropPendingGroupsSave, settleTfPresses])
+  useEffect(() => onWorkspaceAdopt(adoptServerBoard), [adoptServerBoard])
   const historyAvailableForNotice = useVersionHistoryAvailable(storedLayoutUnreadable && !isMobile)
   // (Flyout grace-timer machinery removed: Multi Chart is now its own header
   // button with a plain click-toggled dropdown — the hover flyout it guarded

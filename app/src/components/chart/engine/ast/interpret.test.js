@@ -1216,10 +1216,10 @@ describe('the interpreter is PURE', () => {
       .toEqual(['../../../../lib/marketClock/sessionCalendar.js', '../../../../lib/marketClock/tradingViewSession.js',
         '../../indicators.js', '../lowerTfProven.js', '../pineCompare.js', '../requestPeriods.js', './barIndexShift.js', './budget.js', './parse.js', './sentence.js'])
     const provenSrc = fs.readFileSync(path.join(path.dirname(SELF), '..', 'lowerTfProven.js'), 'utf8')
-    expect(provenSrc.length).toBeGreaterThan(2000)
+    expect(provenSrc.length).toBeGreaterThan(1200)   // (engine 155: most of it left with "closes only")
     const provenScan = scan(acorn.parse(provenSrc, { ecmaVersion: 2023, sourceType: 'module' }))
     expect(provenScan.findings, 'lowerTfProven.js reached something outside pure arithmetic').toEqual([])
-    expect(provenScan.imports).toEqual(['./ast/parse.js'])
+    expect(provenScan.imports).toEqual([])
     const periodsSrc = fs.readFileSync(path.join(path.dirname(SELF), '..', 'requestPeriods.js'), 'utf8')
     expect(periodsSrc.length).toBeGreaterThan(2000)
     // `Date` only as calendar arithmetic on a day it is given: without the extension it is the one finding

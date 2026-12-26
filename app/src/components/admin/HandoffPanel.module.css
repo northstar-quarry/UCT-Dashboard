@@ -1,0 +1,104 @@
+/* The developers' hand-off in the admin conversation drawer (Release 5), UCT Signature: one hairline block, one column
+   at every width. No gold here: the one gold mark of a hand-off is the "Fixed, tell them" pill on the inbox list. */
+.panel {
+  --handoff-gap: 8px;
+  display: flex; flex-direction: column; gap: var(--handoff-gap); min-width: 0; padding: 10px 12px;
+  border: 1px solid var(--set-edge); border-radius: 9px;
+}
+/* Focus lands here after a tap that worked (the button that was pressed has changed or gone). */
+.panel:focus { outline: none; }
+.panel:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
+
+.heading { display: flex; align-items: center; gap: 6px; margin: 0; font: 600 13.5px var(--font-sans); color: var(--set-bright); }
+.heading svg { color: var(--set-good); flex-shrink: 0; }
+.line { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--set-text); overflow-wrap: anywhere; }
+.detail { margin: 0; font-size: 12px; line-height: 1.5; color: var(--set-dim); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.small { margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--set-faint); overflow-wrap: anywhere; }
+/* Whose words go, said before the tap. The case that asks something of the owner reads a step brighter. */
+.words, .wordsWithheld { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--set-dim); overflow-wrap: anywhere; }
+.wordsWithheld { color: var(--set-bright); }
+/* Above the block: this member has asked to delete their account. One quiet line, the same hairline as the block. */
+.deletion {
+  display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 8px 12px; border: 1px solid var(--set-edge);
+  border-radius: 9px; font-size: 12.5px; line-height: 1.5; color: var(--set-bright); overflow-wrap: anywhere;
+}
+.deletion svg { flex-shrink: 0; margin-top: 3px; color: var(--set-dim); }
+
+/* the steps: five across, each a bar, its label and how long ago. Label and time sit on shared rows, so a label that
+   wraps does not push its own time out of line with the others. */
+.steps {
+  list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto; column-gap: 4px;
+}
+.step {
+  display: grid; grid-row: 1 / span 2; grid-template-rows: subgrid; row-gap: 1px; min-width: 0; padding-top: 6px;
+  border-top: 3px solid var(--set-soft-hi);
+}
+.stepLabel { font: 600 11.5px/1.3 var(--font-sans); color: var(--set-faint); overflow-wrap: anywhere; }
+.stepAt { min-height: 1.3em; font-size: 11px; line-height: 1.3; color: var(--set-faint); font-variant-numeric: tabular-nums; }
+.stepDone { border-top-color: var(--set-dim); }
+.stepDone .stepLabel { color: var(--set-rest); }
+.stepNow { border-top-color: var(--set-bright); }
+.stepNow .stepLabel { color: var(--set-bright); }
+.stepNow .stepAt { color: var(--set-dim); }
+/* An earlier step the server never stamped: it did not happen. Grey, a broken bar, and the word "skipped". */
+.stepSkipped { border-top-style: dashed; }
+.stepSkipped .stepAt { font-style: italic; }
+
+/* the ready line: what "Tell the reporter" sends, as the server wrote it */
+.ready {
+  margin: 0; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--set-line); background: var(--set-well);
+  font: 500 13px/1.5 var(--font-sans); color: var(--set-text); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
+/* the note for the developers */
+.form { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.label { font: 600 12px var(--font-sans); color: var(--set-text); }
+.note {
+  min-height: 64px; width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; resize: vertical;
+  border: 1px solid var(--set-line); background: var(--set-well); color: var(--set-text); font: 500 13px/1.5 var(--font-sans);
+}
+.note::placeholder { color: var(--set-faint); }
+.note:focus-visible { outline: none; border-color: var(--set-ring); }
+.under { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.count { flex-shrink: 0; font-size: 11.5px; color: var(--set-dim); font-variant-numeric: tabular-nums; }
+
+.buttons { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.btn, .btnPrimary, .quiet {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px; border-radius: 8px; border: 0;
+  font: 600 12.5px var(--font-sans); cursor: pointer; transition: background .14s, color .14s; white-space: nowrap;
+}
+.btn { background: var(--set-soft); color: var(--set-text); }
+.btn:hover:not([aria-disabled="true"]) { background: var(--set-soft-hi); color: var(--set-bright); }
+.btnPrimary { background: var(--set-soft-top-hi); color: var(--set-bright); }
+.btnPrimary:hover:not([aria-disabled="true"]) { background: var(--set-soft-hi); }
+.quiet { background: transparent; color: var(--set-dim); padding: 0 8px; }
+/* "Already told them" starts its row: its words line up with the lines above it, its hover box reaches into the gutter */
+.toldRow .quiet { margin-left: -8px; }
+.quiet:hover:not([aria-disabled="true"]) { background: var(--set-soft); color: var(--set-bright); }
+/* aria-disabled, never the disabled attribute: the button keeps focus while a call is out, and a press on it can say why */
+.btn[aria-disabled="true"], .btnPrimary[aria-disabled="true"], .quiet[aria-disabled="true"] { opacity: .45; cursor: default; }
+.btn:focus-visible, .btnPrimary:focus-visible, .quiet:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
+
+/* what the last tap did. It is always in the page (a screen reader hears it change); empty, it takes no room. */
+.said { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--set-good); overflow-wrap: anywhere; }
+.said:empty { margin-top: calc(-1 * var(--handoff-gap)); }
+.saidBad { color: var(--set-bad); }
+
+@media (max-width: 1024px) {
+  .btn, .btnPrimary, .quiet { min-height: var(--tap-min, 44px); }
+  /* 16px in the box you type in: under that, an iPhone zooms the page on focus */
+  .note { font-size: 16px; }
+}
+@media (max-width: 640px) {
+  /* a phone: the steps run down the panel, each on one line with its time at the right */
+  .steps { grid-auto-flow: row; grid-auto-columns: auto; grid-template-rows: none; column-gap: 0; row-gap: 2px; }
+  .step {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 10px; grid-row: auto;
+    padding: 3px 0 3px 10px; border-top: 0; border-left: 3px solid var(--set-soft-hi);
+  }
+  .stepDone { border-left-color: var(--set-dim); }
+  .stepNow { border-left-color: var(--set-bright); }
+  .stepSkipped { border-left-style: dashed; }
+  .stepAt { min-height: 0; flex-shrink: 0; }
+}

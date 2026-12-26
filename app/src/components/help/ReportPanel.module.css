@@ -97,11 +97,37 @@
 /* the card's inner width: its 400 less the 1 px edge and the 20 px padding on each side (two classes, so it wins
    over the text box's own width: 100%, which is for the sheets) */
 .scroll > .text, .scroll > .fold, .scroll > .picture { flex: none; box-sizing: border-box; width: calc(var(--report-w) - 42px); }
+/* the reported bar (Release 4) keeps the same width, for the same reason */
+.scroll > .bar { flex: none; box-sizing: border-box; width: calc(var(--report-w) - 42px); }
 .foot { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 12px 20px 18px; }
 
 /* A sheet's body is the Sheet's own scroller: one column, the same gaps. */
 .stack { display: flex; flex-direction: column; gap: 12px; }
 .stack > .context { margin: 0; }
+
+/* ── The reported bar (Release 4): what a chart menu's report row carried, directly above the text box ────────── */
+.bar {
+  flex: none;
+  box-sizing: border-box;
+  /* the column's gap is 12 px: the bar sits 8 px above the box it is about */
+  margin: 0 0 -4px;
+  padding: 8px 10px;
+  border: 1px solid var(--signature-outline);
+  border-radius: 8px;
+}
+.barLine {
+  margin: 0;
+  font: 500 13px/1.4 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--signature-text);
+  overflow-wrap: anywhere;
+}
+.barNote {
+  margin: 4px 0 0;
+  font: 400 12px/1.4 var(--font-sans);
+  color: var(--signature-dim);
+  overflow-wrap: anywhere;
+}
 
 /* ── The text box ─────────────────────────────────────────────────────────────────────────────────────────────── */
 .text {
@@ -357,6 +383,8 @@
   .foldSummary, .row { font-size: 14px; }
   .foldList { font-size: 13px; }
   .context, .promise, .receiptPromise, .never, .offline, .pictureLine { font-size: 13.5px; }
+  .barLine { font-size: 14px; }
+  .barNote { font-size: 13px; }
   .hint { display: none; }
 }
 @media (max-width: 640px) {

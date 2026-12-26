@@ -303,7 +303,8 @@ function renderRich(text, onTicker, cites) {
     // so the recursion can't re-enter this branch.
     if (/^\*\*[^*]+\*\*$/.test(p)) return <strong key={i}>{renderRich(p.slice(2, -2), onTicker, cites)}</strong>
     // ±pct — chart-matched green/red (widget CSS overrides --gain/--loss to chart colors)
-    if (/^[+-]\d+(?:\.\d+)?%$/.test(p)) {
+    // ("4-5.6%" is a range, not a loss: a sign straight after a number or a % is a dash)
+    if (/^[+-]\d+(?:\.\d+)?%$/.test(p) && !/[\d%]$/.test(parts[i - 1] || '')) {
       return <span key={i} style={{ color: p[0] === '-' ? 'var(--danger-ink)' : 'var(--success-ink)', fontWeight: 600 }}>{p}</span>
     }
     return <span key={i}>{p}</span>
@@ -426,7 +427,7 @@ const ttsAvailable = () => {
 function Exchange({ entry, isLast, onTicker, onCopy, copied, onSave, isSaved, onFollow, readOnly = false, speakingId = null, onSpeak = null }) {
   const chips = groundingChips(entry.grounding)
   return (
-    <div className={styles.exchange}>
+    <div className={styles.exchange} data-exchange="">
       <div className={styles.qLabel}>
         <span className={styles.askedText}>{entry.q}</span>
       </div>
@@ -568,6 +569,8 @@ export default function AiSearchWidget({
   // past conversation) — new turns persist under the same thread id instead of
   // forking a duplicate. Null = mint a fresh anonymous id (default behavior).
   threadId = null,
+  // A host without `chrome` that still keeps its conversations (the Terminal's ASK panel): the name they are filed under.
+  surface = null,
 }) {
   const { aiSearchBus, setGroupSym } = useWorkspace()
   const scopeSym = scope?.sym ? String(scope.sym).toUpperCase() : null
@@ -709,9 +712,14 @@ export default function AiSearchWidget({
   }, [loading, layerBoard])
 
   // Chat-style autoscroll: follow the newest turn while it streams in.
+  // In a panel (`surface`) the newest question stays at the top instead, its answer reading down from there: a short
+  // panel or a phone would otherwise open every answer at its last line.
   useEffect(() => {
-    if (bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight
-  }, [pending, streamText, thread])
+    const el = bodyRef.current
+    if (!el) return
+    const newest = surface ? [...el.querySelectorAll('[data-exchange]')].pop() : null
+    el.scrollTop = newest ? el.scrollTop + newest.getBoundingClientRect().top - el.getBoundingClientRect().top : el.scrollHeight
+  }, [pending, streamText, thread, surface])
 
   // Hand the finished thread back to a caller that wants to restore it later.
   // Deliberately an EFFECT on `thread` rather than a call beside each
@@ -839,7 +847,9 @@ export default function AiSearchWidget({
   // question to the input.
   const run = useCallback(async (q) => {
     const question = (q ?? query).trim()
-    if (!question || loading) return
+    if (!question) return
+    // A question sent in while one is being answered (the Terminal's command line) waits in the ask box; it is never dropped.
+    if (loading) { if (q != null) setQuery(question); return }
     // Conversation memory = the last 3 completed turns (reference resolution,
     // not a full transcript). Sent with both the stream and single-shot calls.
     historyRef.current = threadRef.current.slice(-3).map((e) => ({ q: e.q, a: String(e.answer || '').slice(0, 1200) }))
@@ -1057,7 +1067,7 @@ export default function AiSearchWidget({
     // session (askedRef — restored/handoff content must not mint junk rows);
     // chrome=false persists ONLY for the scoped earnings modal (its surface
     // tag exists so those conversations survive a refresh too).
-    if ((!chrome && !scopeSym) || readOnly || thread.length === 0 || !askedRef.current) return undefined
+    if ((!chrome && !scopeSym && !surface) || readOnly || thread.length === 0 || !askedRef.current) return undefined
     if (persistTimerRef.current) clearTimeout(persistTimerRef.current)
     persistTimerRef.current = setTimeout(() => {
       try {
@@ -1066,7 +1076,7 @@ export default function AiSearchWidget({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             thread_id: persistIdRef.current,   // member lane — NEVER the capture-log id
-            surface: scopeSym ? `modal:${scopeSym}` : 'widget',
+            surface: scopeSym ? `modal:${scopeSym}` : (surface || 'widget'),
             turns: thread.slice(-10).map((e) => ({
               q: e.q, a: e.answer, citations: e.citations || [],
               personal: !!e.personal,
@@ -1076,7 +1086,7 @@ export default function AiSearchWidget({
       } catch { /* noop */ }
     }, 800)
     return () => { if (persistTimerRef.current) clearTimeout(persistTimerRef.current) }
-  }, [thread, chrome, readOnly, scopeSym])
+  }, [thread, chrome, readOnly, scopeSym, surface])
 
   // Register with the workspace AI bus so a chart's "AI search" action runs here,
   // and auto-run an initialQuery (used by the temp popup + /ai-search?q= deep-link).
@@ -1245,7 +1255,7 @@ export default function AiSearchWidget({
         ))}
 
         {loading && (
-          <div className={styles.exchange}>
+          <div className={styles.exchange} data-exchange="">
             {pending && (
               <div className={styles.qLabel}><span className={styles.askedText}>{pending}</span></div>
             )}

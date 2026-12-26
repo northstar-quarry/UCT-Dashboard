@@ -129,12 +129,18 @@ REFERENCE_COOKIE_PATHS = ("/api/ticker-meta", "/api/ticker-ipo", "/api/chart/mar
 #: both). Until the routes exist the origin ignores the extra cookie; a member without it is served by the origin.
 PACK_COOKIE_PATHS = ("/api/barspack", "/api/intradaypack", "/api/earningspack")
 
+#: ⭐ A COIN'S PRICES (2026-12-26). `/api/crypto/*` (the coins board, a header's quote, a list's rows) now runs the Worker
+#: (edge/bars-edge-router/coins.js), which has bars-api answer an ENTITLED read while web restarts. Its origin gate is
+#: `require_bars_access`, the very entitlement this token states. `COIN_API_PREFIX` in coins.js must stay this path + "/"
+#: (`tests/test_chart_edge_token.py` reads both). A member without the cookie is served by the origin alone, as before.
+CRYPTO_COOKIE_PATH = "/api/crypto"
+
 #: The one gate class a member token can state (claim `g`). reference.js `GATE_PAID` must stay this value.
 GATE_PAID = "paid"
 
 #: Every path the entitlement cookie is issued AND revoked on (auth.py `_set_chart_edge_cookie`).
 COOKIE_PATHS = (COOKIE_PATH, HIST_COOKIE_PATH, STREAM_COOKIE_PATH, SEED_COOKIE_PATH, QUOTES_COOKIE_PATH,
-                BARS_HISTORY_COOKIE_PATH) + REFERENCE_COOKIE_PATHS + PACK_COOKIE_PATHS
+                BARS_HISTORY_COOKIE_PATH, CRYPTO_COOKIE_PATH) + REFERENCE_COOKIE_PATHS + PACK_COOKIE_PATHS
 
 #: Entitlement class — WHO the bearer is, not what they may read.
 #:

@@ -183,7 +183,9 @@ describe('C24 — the comparison probe is replayed, not resolved twice', () => {
         // refused `pine:state`; here it is read, so it keeps that reading (outputs unchanged). Pre: [921, 495433, '7e1baffe7253eb79'] / [921, 495441, '8d57525eb9f9798a'].
         // ⭐ (engine 153) +2 Resolvers, 4 steps: the colours of its two setting levels (`thOb`, `thOs`) are read through the
         // theme's own names. Pre-153: [922, 471588, 'b68367a78743550a'] / [922, 471596, '97fb27efd93ad074'].
-        plain: [924, 471592, '6ae5dc5100f09bc8'], manifest: [924, 471600, '6bfd6cea2a7b3181'] },
+        // ⭐ (engine 156) +118 steps, the same 924 Resolvers: a `var` read above its last write also reads what it was declared with (its first bar).
+        // Pre-156: [924, 471592, '6ae5dc5100f09bc8'] / [924, 471600, '6bfd6cea2a7b3181']; pro-trading-art +2 (was [85, 356314, 'dbbd7e6aeccfdddc']).
+        plain: [924, 471710, '1518979940dedfdc'], manifest: [924, 471718, '1347d4b0a583805c'] },
       // ⭐ C22 moved htf-liquidity (7fc4c8cc5 — its window reads now resolve
       // where they stand; drawing identical, no refusal moved). Re-pinned from
       // the C22 tree WITHOUT C24 (783ed6a50), which reads 5704 / 83d96de7…
@@ -217,7 +219,7 @@ describe('C24 — the comparison probe is replayed, not resolved twice', () => {
         // steps per lane; plot outputs byte-identical. Pre: [836, 7154, '8441e633c5739170'].
         plain: [848, 7166, '42633e7b31f8d177'], manifest: [848, 7166, '42633e7b31f8d177'] },
       'pro-trading-art-double-top-bottom-with-alert__5321f25fcb': {
-        plain: [85, 356314, 'dbbd7e6aeccfdddc'], manifest: [85, 356314, 'dbbd7e6aeccfdddc'] },
+        plain: [85, 356316, '5f521744a27fd705'], manifest: [85, 356316, '5f521744a27fd705'] },
       // ⭐ WAVE 16 (H5 B, 2026-10-03) moved adaptive-trend: default parameters now
       // resolve on the plot lane, so its `pine:function-def` wall is gone and the walk
       // goes further before `pine:block` (corpus_metric guards: function-def dropped,

@@ -1,5 +1,5 @@
 {
- "_doc": "Asks written for the tests of three helper triggers (helperTable.json gated[<row>].when, with the row's `unless` words taken out first). 'yes' names the helper in the member's own words; 'no' is near in words and wants something else. 'held' lists asks six rows that are NOT widened must keep refusing. linefill: a cloud or a ribbon between plotted averages is a `fill` output, not bar.linefill (which shades between two bar.line drawings). trade.results: a win rate or a tally is the stats table, not a result per trade. eventStats, divergence, volumeProfile, rank: these phrasings were widened and then put back after a build comparison (the writer did as well or better by hand, or did not use the helper at all on the rank asks, and a first gated row costs an ask its retrieved example programs); they wait for the helpers themselves to improve. Read by tests/test_js_helper_gate_asks.py and jsLaneHelperGateAsks.test.js, so Python's re and the browser's RegExp are held to one answer.",
+ "_doc": "Asks written for the tests of five helper triggers (helperTable.json gated[<row>].when, with the row's `unless` words taken out first). 'yes' names the helper in the member's own words; 'no' is near in words and wants something else. 'held' lists asks six rows that are NOT widened must keep refusing. linefill: a cloud or a ribbon between plotted averages is a `fill` output, not bar.linefill (which shades between two bar.line drawings). trade.results: a win rate or a tally is the stats table, not a result per trade. eventStats, divergence, volumeProfile, rank: these phrasings were widened and then put back after a build comparison (the writer did as well or better by hand, or did not use the helper at all on the rank asks, and a first gated row costs an ask its retrieved example programs); they wait for the helpers themselves to improve. (2026-12-22, later) eventStats and divergence gained an option each and are widened ONLY for the asks it serves: returns after an earnings report (base: 'before' counts the reaction day's own move) and a divergence named on a daily, weekly or monthly timeframe (tf); their other held asks stay held. Read by tests/test_js_helper_gate_asks.py and jsLaneHelperGateAsks.test.js, so Python's re and the browser's RegExp are held to one answer.",
  "rows": {
   "trade.stop": {
    "yes": [
@@ -74,6 +74,55 @@
     "mark inside bars and the mother bar's range",
     "a fractal efficiency ratio like kaufman's, smoothed"
    ]
+  },
+  "eventStats": {
+   "yes": [
+    "table of what the stock did 3, 5 and 10 days after each earnings report",
+    "average move in the 5 days after each earnings report, with the reaction day counted",
+    "how did it perform 10 sessions after every earnings release",
+    "show the return 20 bars after the report, for the last 12 quarters",
+    "what did the stock do in the two weeks after its earnings",
+    "median gain 3 days following each earnings, in a corner table",
+    "percent of times it moved up over the 5 days after an earnings report",
+    "how much does price change in the 10 days after the report on average",
+    "hit rate of buying the close before earnings and holding 5 days"
+   ],
+   "no": [
+    "label how many days after earnings we are on each bar",
+    "mark every earnings report with a dot above the bar",
+    "draw a line at the close 2 days after each earnings report",
+    "count the days until the next earnings report in the corner",
+    "shade the three sessions after each earnings report",
+    "plot eps growth for each quarter under the chart",
+    "show the gap on each earnings day as a label",
+    "anchor a vwap at the last earnings report",
+    "the return since the last earnings report, as one number",
+    "did it gap up at the last report"
+   ]
+  },
+  "divergence": {
+   "yes": [
+    "weekly rsi divergence marked on my daily chart",
+    "show when the daily rsi diverges from price on my 5 minute chart",
+    "flag weekly macd diverging from price",
+    "monthly stochastic diverges at new highs, put an arrow there",
+    "higher timeframe rsi diverging while i trade the 15 minute",
+    "tell me when obv diverges from price using the daily swings",
+    "mark where the cci diverged from price on weekly bars, shown on the daily chart",
+    "htf momentum diverging against price, with a line between the two lows",
+    "rsi diverging from price, measured on the daily closes not the 5 minute ones"
+   ],
+   "no": [
+    "weekly rsi in a pane under the daily chart",
+    "arrow when the macd diverges from price",
+    "daily and weekly 21 ema on one chart",
+    "show when price diverges from its 50 day average on the weekly chart",
+    "monthly highs and lows as lines",
+    "the stochastic diverging from price as boxes on the weekly chart",
+    "colour bars when the daily trend and the weekly trend disagree",
+    "obv diverged from price twice this month, mark both",
+    "macd histogram on the higher timeframe as a stepped line"
+   ]
   }
  },
  "held": {
@@ -105,7 +154,6 @@
   "eventStats": [
    "show what happened 10 days after each signal, with the win rate",
    "after every close over the upper band, what happened over the next 5 and 10 days? average and win rate in a table",
-   "table of what the stock did 3, 5 and 10 days after each earnings report",
    "count the times it closed up four days running and show the average move on the following day",
    "average next-day return after a close in the top tenth of the day's range",
    "compare the average next 5 day return on days above the 20 ema with days below it",

@@ -1,12 +1,12 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "Member-experience audit of 2026-12-21, item 4: the wait says only what the browser knows. The made-up step list is gone; what is usual is the middle of this browser's own answered turns (believed from three), a picture turn is kept apart, and past what is usual the line says it is still working.",
+ "about": "Member-experience audit of 2026-12-21, item 4: the wait says only what the browser knows. The made-up step list is gone; what is usual is the middle of this browser's own answered turns (believed from three), a picture turn is kept apart, and past what is usual the line says it is still working. (2026-12-25) A first build and a follow-up are timed apart, and a first build with nothing measured is called long from 60 s, not 30 s; the earlier single record is still read until a stage has three turns of its own.",
  "mutants": [
   {
    "id": "WAIT-1",
    "mutant": "the wait never says it is still working, however long it runs",
    "file": "app/src/components/chart/builder/studio/waitWords.js",
-   "from": "  const long = ms >= longAfterMs(typical)",
+   "from": "  const long = ms >= longAfterMs(typical, stage)",
    "to": "  const long = false",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/theWait.test.jsx",
    "expectRed": "past what is usual it says it is still working"
@@ -24,8 +24,8 @@
    "id": "WAIT-3",
    "mutant": "a wait the member stopped is timed as if it had been answered",
    "file": "app/src/components/chart/builder/studio/useTurnClock.js",
-   "from": "    if (was && wasAnswered(transcript)) recordTurnTime(was.kind, now() - was.at, storage)",
-   "to": "    if (was) recordTurnTime(was.kind, now() - was.at, storage)",
+   "from": "    if (was && wasAnswered(transcript)) recordTurnTime(was.kind, now() - was.at, storage, was.stage)",
+   "to": "    if (was) recordTurnTime(was.kind, now() - was.at, storage, was.stage)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/theWait.test.jsx",
    "expectRed": "a wait the member stopped is not timed"
   },
@@ -33,8 +33,8 @@
    "id": "WAIT-4",
    "mutant": "a picture turn's time is kept with the turns of words",
    "file": "app/src/components/chart/builder/studio/waitWords.js",
-   "from": "  all[kind] = [...all[kind], Math.round(ms)].slice(-MAX_SAMPLES)",
-   "to": "  all.words = [...all.words, Math.round(ms)].slice(-MAX_SAMPLES)",
+   "from": "  all[stage][kind] = [...all[stage][kind], Math.round(ms)].slice(-MAX_SAMPLES)",
+   "to": "  all[stage].words = [...all[stage].words, Math.round(ms)].slice(-MAX_SAMPLES)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/theWait.test.jsx",
    "expectRed": "keeps a picture turn apart"
   },
@@ -46,6 +46,42 @@
    "to": "  if (ms < 60_000) return `${Math.floor(ms / 1000)}s`",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/theWait.test.jsx",
    "expectRed": "says how long it has gone in round words"
+  },
+  {
+   "id": "WAIT-6",
+   "mutant": "a first build with nothing measured is called long at the follow-up mark again",
+   "file": "app/src/components/chart/builder/studio/waitWords.js",
+   "from": "  return stage === 'first' ? FIRST_LONG_AFTER_MS : LONG_AFTER_MS",
+   "to": "  return LONG_AFTER_MS",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/theWait.test.jsx",
+   "expectRed": "a first build with nothing measured is not called long"
+  },
+  {
+   "id": "WAIT-7",
+   "mutant": "a first build and a follow-up share one record again",
+   "file": "app/src/components/chart/builder/studio/waitWords.js",
+   "from": "  const own = middleOf((readStagedTurnTimes(storage)[stage] || {})[kind])",
+   "to": "  const own = middleOf((readStagedTurnTimes(storage).followup || {})[kind])",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/theWait.test.jsx",
+   "expectRed": "keeps a first build apart from a follow-up"
+  },
+  {
+   "id": "WAIT-8",
+   "mutant": "a browser's earlier record is no longer read",
+   "file": "app/src/components/chart/builder/studio/waitWords.js",
+   "from": "  return own != null ? own : middleOf(readTurnTimes(storage)[kind])",
+   "to": "  return own",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/theWait.test.jsx",
+   "expectRed": "keeps working until a stage has turns of its own"
+  },
+  {
+   "id": "WAIT-9",
+   "mutant": "a turn after a built script is still timed as a first build",
+   "file": "app/src/components/chart/builder/studio/waitWords.js",
+   "from": "  return list.some((e) => e && e.role === 'uct' && BUILT_KINDS.includes(e.kind)) ? 'followup' : 'first'",
+   "to": "  return 'first'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/theWait.test.jsx",
+   "expectRed": "a turn is a follow-up once something is built"
   }
  ]
 }
