@@ -56,7 +56,7 @@ import os from 'node:os'
 import { BASE, browserVersion, chromeBinary, sleep, startApp } from '../speed-rig/launch.mjs'
 import { chromeFileVersion, chromeUserAgent, chromeVersionOf, headlessArgs, installNet, makeScrub, rigToken } from './isolate.mjs'
 import { paceLine, paceOf, typeAt } from './pace.mjs'
-import { probeLine, probeStretches, bodyLine, bodyTimes, clockError, clockLine, answerFacts, answersOf, markUnreliable, tickersLine, unreliableWhy, packsFile, LONG_WATCH_MS, STAGED_RULES, asksThePast, deepLine, drawPlan, atDate, atPresent, boxPlan, boxWindow, meetPeers, goneFromSync, failLines, freshLedger, invisibleLines, judge, loadLedger, netOf, noteLedger, packOf, rng, roundingLines, shuffle, splitLines, summaryText, wantsNet, lostOrShifted } from './lib.mjs'
+import { probeLine, probeStretches, bodyLine, bodyTimes, clockError, clockLine, answerFacts, answersOf, markUnreliable, tickersLine, unreliableWhy, packsFile, LONG_WATCH_MS, STAGED_RULES, asksThePast, deepLine, drawPlan, atDate, atPresent, boxPlan, boxWindow, meetPeers, goneFromSync, failLines, freshLedger, invisibleLines, judge, loadLedger, netOf, noteLedger, packOf, rng, roundingLines, shuffle, splitLines, summaryText, wantsNet, lostOrShifted, serverLacks, serverLacksWhy } from './lib.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 // ── THE SCRUB: every line printed and every file written passes through it
@@ -747,6 +747,9 @@ async function seedBoard() {
 }
 async function waitForPacks() {
   const t0 = Date.now(), want = JSON.parse(await ask('__sweep.manifests()', 60000)).main
+  // (2026-12-25) W / M the server's manifest does not name can never be held: stop now, and say it is the server's
+  const lacks = serverLacks(want, REQUIRE)
+  if (lacks.length) { meta.packsWaitSec = 0; meta.serverLacks = { tfs: lacks, build: want.build ?? null }; say(`   required packs: ${serverLacksWhy(lacks, want)}`); throw new Error(serverLacksWhy(lacks, want)) }
   const MAIN = new Set(['1', '5', '15', '30', '60', 'D', 'x1', 'x5', 'x15', 'x30', 'x60', 'xD'])
   const miss = (b) => REQUIRE.filter((k) => !b[k] || (MAIN.has(k) && want.build && b[k] !== want.build))
   let left = miss(JSON.parse(await ask('__sweep.packBuilds()', 30000))), moved = Date.now()

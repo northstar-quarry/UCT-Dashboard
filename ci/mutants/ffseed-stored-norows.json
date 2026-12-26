@@ -51,8 +51,8 @@
    "id": "FSN-6",
    "mutant": "the provider asks never run after the publish",
    "file": "api/services/ffseed.py",
-   "from": "    _prune_cache(m[\"build\"])\n    _prove_no_rows_after_publish()\n",
-   "to": "    _prune_cache(m[\"build\"])\n",
+   "from": "    _clear_pending()\n    _prune_cache(m[\"build\"])\n    _prove_no_rows_after_publish()\n",
+   "to": "    _clear_pending()\n    _prune_cache(m[\"build\"])\n",
    "rail": "python -m pytest tests/test_ffseed_stored_norows.py -q -p no:cacheprovider -k test_the_proofs_run_only_after_the_manifest_is_published",
    "expectRed": "test_the_proofs_run_only_after_the_manifest_is_published"
   },
