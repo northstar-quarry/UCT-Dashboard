@@ -48,8 +48,19 @@ const ALLOWED = {
     'returns null; touches nothing',
   'scheduleKeep|setTimeout|setTimeout(runKeep, wait)':
     '(review-6508) runKeep serves queued entries of possibly different operations: it checks EACH entry\'s own op.stale() before its request and after every await, and resetPreferencesState clears the queue and this timer on a member change',
-  'scheduleResend|setTimeout|setTimeout(runResends, wait)':
-    '(review-6508 follow-up, the failed-write resend) runResends serves failure records of possibly different operations: it drops a record whose own op is stale before queueing it, each resend is postPref(…, f.op, f), whose first statement is the stale check, and its .then handlers begin with f.op.stale(); resetPreferencesState clears the records and this timer on a member change',
+  // (2026-12-26) the resend's clock is its own chunk (hooks/prefsResend.js, audited below); these three only load it and
+  // hand it the call. They touch no member data: the chunk reads the records when it runs, each record carries its own
+  // op, and resetPreferencesState clears the records (and the chunk's timer) on a member change
+  "loadResender|then|import('./prefsResend').then((m) => { _resender = m.createResender(RESEND_IO); _resenderLoad = null; return _resender },":
+    'module load: keeps the loaded chunk (one per page, not per member); touches no member data',
+  'scheduleResend|then|loadResender().then((r) => r.schedule(), () => {})':
+    'arms the resend timer once its chunk is in; the timer serves each record on its own op (prefsResend run: a record whose op is stale is dropped)',
+  'bringResendsForward|then|loadResender().then((r) => r.bringForward(), () => {})':
+    'moves the records\' retry times forward once the chunk is in; sends nothing itself (the timer does, on each record\'s own op)',
+}
+const RESEND_ALLOWED = {
+  'schedule|setTimeout|setTimeout(run, Math.max(0, due - Date.now()))':
+    '(review-6508 follow-up, the failed-write resend) run serves failure records of possibly different operations: it drops a record whose own op is stale before queueing it, each resend is postPref(…, f.op, f), whose first statement is the stale check, and its .then handlers begin with f.op.stale(); resetPreferencesState clears the records and this timer on a member change',
 }
 
 function parse(src) {
@@ -203,6 +214,19 @@ describe('usePreferences.js — every async boundary checks the member before it
       const f = found.find((x) => x.key === key)
       expect(f, `allow-list entry no longer matches a boundary: ${key}`).toBeTruthy()
       expect(f.ok, `allow-list entry is guarded now — remove it: ${key}`).toBe(false)
+    }
+  })
+
+  // (2026-12-26) the resend's clock moved to its own chunk: the same rail over it, with its own allow-list
+  it('hooks/prefsResend.js: every boundary guarded or allow-listed, and the list cannot rot', () => {
+    const R = auditAsyncBoundaries(readFileSync(join(process.cwd(), 'src', 'hooks', 'prefsResend.js'), 'utf8').replace(/\r\n/g, '\n'))
+    expect(R.filter((f) => f.key.includes('|then|')).length).toBeGreaterThanOrEqual(2)
+    const bad = R.filter((f) => !f.ok && !Object.prototype.hasOwnProperty.call(RESEND_ALLOWED, f.key)).map((f) => `line ${f.line}: ${f.key}`)
+    expect(bad, `UNGUARDED ASYNC BOUNDARY in prefsResend.js:\n${bad.join('\n')}`).toEqual([])
+    for (const key of Object.keys(RESEND_ALLOWED)) {
+      const f = R.find((x) => x.key === key)
+      expect(f, `allow-list entry no longer matches a boundary: ${key}`).toBeTruthy()
+      expect(f.ok).toBe(false)
     }
   })
 
