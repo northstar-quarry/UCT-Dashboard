@@ -3,8 +3,8 @@
   "capture": {
    "scripts": 1765,
    "admitted": 1594,
-   "runtimeLane": 920,
-   "hostLane": 482,
+   "runtimeLane": 918,
+   "hostLane": 484,
    "refused": 192,
    "coreOnly": 98
   },
@@ -10943,9 +10943,9 @@
   },
   {
    "capture": "hist-check-680-rddt-1d-2026-12-25",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
    "caps": [
     "core",
     "ternary"
@@ -10953,9 +10953,9 @@
   },
   {
    "capture": "hist-check-681-rddt-1d-2026-12-25",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
    "caps": [
     "core",
     "ternary"
@@ -36734,28 +36734,7 @@
    ]
   }
  ],
- "stops": [
-  {
-   "capture": "hist-check-680-rddt-1d-2026-12-25",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "core",
-    "ternary"
-   ]
-  },
-  {
-   "capture": "hist-check-681-rddt-1d-2026-12-25",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "core",
-    "ternary"
-   ]
-  }
- ],
+ "stops": [],
  "hostDiverge": [
   {
    "capture": "hist-check-125-rddt-1d-2026-12-23",
