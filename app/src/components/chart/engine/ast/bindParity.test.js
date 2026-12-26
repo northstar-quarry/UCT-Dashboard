@@ -93,6 +93,12 @@ describe('this lane folds to the PINNED literal', () => {
   }
 })
 
+describe('this lane folds the whole PINNED tree', () => {
+  const rows = CASES.filter((x) => x.foldsTree)
+  it('there are such rows', () => expect(rows.length).toBeGreaterThanOrEqual(10))
+  it.each(rows.map((c) => [c.id, c]))('⭐ %s', (_, c) => { expect(foldBound(c.tree, consts(c))).toEqual(c.foldsTree) })
+})
+
 describe('this lane refuses with the PINNED sentence', () => {
   for (const c of CASES.filter((x) => x.refusalContains)) {
     it(`⛔ ${c.id}`, () => {

@@ -419,8 +419,8 @@ const num6 = ['number', 'number', 'number', 'number', 'number', 'number']
 export const CLOCK_TEXT_FNS = Object.freeze({
   'timestamp/zone': { args: ['string', ...num6], returns: 'number', fn: (z, y, mo, d, h, mi, s) => timestampMs(z, y, mo, d, h, mi, s) },
   // (engine 141) a length of 0 stops the script where the call runs, and only there (`Hist Check 68`: in an arm not taken it raises nothing)
-  'length/zero': { args: ['string'], returns: 'number',
-    fn: (name) => { throw new PineRuntimeError(`Invalid value of the 'length' argument (0) in the '${name}' function. It must be > 0. TradingView stops the script here too`) } },
+  'length/zero': { args: ['string', 'number'], returns: 'number',
+    fn: (name, length) => { throw new PineRuntimeError(`Invalid value of the 'length' argument (${length}) in the '${name}' function. It must be > 0. TradingView stops the script here too`) } },
   // (engine 139) the timeframe's text, which clock, what this chart does not answer (`{code: why}` as JSON), then a value per `PICKED_TFS`
   // (engine 148) the daily bar, the one before it, -1 / 1 for the day before or after it, 1 for the close
   'time/sessions': { args: ['number', 'number', 'number', 'number'], returns: 'number',
