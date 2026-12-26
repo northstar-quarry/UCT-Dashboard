@@ -1291,6 +1291,14 @@
     {
       "limit": "1200/minute",
       "method": "GET",
+      "params": "tickers (required)",
+      "path": "/api/crypto/rows",
+      "rate_limit_family": "market-data",
+      "tier": "member"
+    },
+    {
+      "limit": "1200/minute",
+      "method": "GET",
       "params": "days=1, all_data=False",
       "path": "/api/darkpool/aggregated",
       "rate_limit_family": "options-flow",
@@ -6955,7 +6963,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "board=charts, limit=50",
+      "params": "board=charts, limit=50, kept=False",
       "path": "/api/workspace/doc/versions",
       "rate_limit_family": "member-workspace",
       "tier": "member"

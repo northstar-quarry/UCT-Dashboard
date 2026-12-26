@@ -765,7 +765,11 @@ before it is committed and the held one serving throughout; a delta is rebuilt i
 back in full. New for the full-depth pack: the START of every download waits a random 0-10 minutes
 (`workerCore.DOWNLOAD_JITTER_MS`, owner ruling 2026-11-28), so members opening the app together do not start
 together, and the page's synchronous cache is bounded by bytes as well as keys (`client.SYNC_CACHE_MAX_BYTES`,
-32 MiB beside `SYNC_CACHE_MAX` 96 keys).
+32 MiB beside `SYNC_CACHE_MAX` 96 keys). (2026-12-26) The moment is drawn once per manifest build and kept across page
+loads (`deviceStore/jitterKeep.js`, `jitter.json` beside the packs); a download whose response or next chunk does not
+come for 45 s (busy pauses excluded) is aborted and resumed from its bytes within the same ingest
+(`engine.DOWNLOAD_STALL_MS`, `DOWNLOAD_RETRIES`); a first seed that failed is asked once more
+(`workerCore.FIRST_SEED_RETRY_MS`).
 
 ## 12. The extended-hours packs (2026-12-10)
 

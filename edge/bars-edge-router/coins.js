@@ -23,14 +23,38 @@ export const COIN_WEB_TIMEOUT_MS = 8000;
 export const COIN_HISTORY_WEB_TIMEOUT_MS = 25000;
 export const COIN_TIER_TIMEOUT_MS = 6000;
 export const COIN_STANDIN_EDGE = "coin-standin";
+/**
+ * (2026-12-26) A COIN'S PRICES run through here too: the coins board, a header's quote, a list's rows and "is this symbol
+ * a pair". They asked web alone, so every restart stopped them for about 25 s while the candles went on. The same rules
+ * as a chart read: web first, bars-api only for an entitled member. They are asked every second or two and web answers in
+ * well under 200 ms, so they wait less before the second server is asked.
+ */
+export const COIN_API_PREFIX = "/api/crypto/";
+export const COIN_LIVE_HEDGE_MS = 1200;
+export const isCoinApiPath = (pathname) => pathname.startsWith(COIN_API_PREFIX);
 /** Only these travel to bars-api: a private path never carries a query string nobody read. */
 const PARAMS = ["tf", "bars", "since", "to"];
 
 let downUntil = 0;
 export function resetCoinState() { downUntil = 0; }
 
-/** bars-api's private address for this read, or null when it is not one of the two chart reads. */
+/** bars-api's private address for one of the price reads, or null (the whole pair list is web's alone). */
+function liveStandinUrl(url) {
+  const m = /^\/api\/crypto\/(?:(markets|pairs|rows)|quote\/([^\/?#]+))$/.exec(url.pathname);
+  if (!m) return null;
+  const kind = m[1] || "quote";
+  const q = new URLSearchParams();
+  if (kind === "quote") q.set("symbol", decodeURIComponent(m[2]));
+  if (kind === "pairs") q.set("symbol", url.searchParams.get("symbol") || "");
+  if (kind === "rows") q.set("tickers", url.searchParams.get("tickers") || "");
+  if ([...q.values()].includes("")) return null;
+  const s = q.toString();
+  return BARS_TIER_ORIGIN + "/internal/coin-live/" + kind + (s ? "?" + s : "");
+}
+
+/** bars-api's private address for this read, or null when it is not one it answers. */
 export function standinUrl(url) {
+  if (isCoinApiPath(url.pathname)) return liveStandinUrl(url);
   const m = /^\/api\/(bars|bars-history)\/([^\/?#]+)$/.exec(url.pathname);
   if (!m) return null;
   const q = new URLSearchParams();
@@ -46,7 +70,7 @@ export function standinUrl(url) {
  * Returns null when neither had an answer to hand over.
  */
 export async function coinRead(url, { askWeb, fetchImpl, env, entitled, method = "GET", now = () => Date.now(),
-                                      webTimeoutMs = COIN_WEB_TIMEOUT_MS }) {
+                                      webTimeoutMs = COIN_WEB_TIMEOUT_MS, hedgeMs = COIN_HEDGE_MS }) {
   const auth = tierAuthHeaders(env);
   const target = entitled === true && method === "GET" && Object.keys(auth).length ? standinUrl(url) : null;
   const webAc = new AbortController();
@@ -78,7 +102,7 @@ export async function coinRead(url, { askWeb, fetchImpl, env, entitled, method =
   let started = null;
   const standin = new Promise((resolve, reject) => {
     const start = () => { started = started || tier(); started.then(resolve, reject); };
-    after(now() < downUntil ? COIN_DOWN_HEDGE_MS : COIN_HEDGE_MS, start);
+    after(now() < downUntil ? COIN_DOWN_HEDGE_MS : hedgeMs, start);
     web.catch(() => { downUntil = now() + COIN_DOWN_MS; start(); });
   });
   standin.catch(() => {});

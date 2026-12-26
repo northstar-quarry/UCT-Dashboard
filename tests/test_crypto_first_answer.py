@@ -154,9 +154,10 @@ def test_the_first_answer_is_the_one_after_the_refresh(monkeypatch):
 
 
 def test_CONTROL_a_current_pair_is_answered_once(monkeypatch):
-    calls = []
+    from types import SimpleNamespace
+    calls, now = [], SimpleNamespace(status_code=200)
     monkeypatch.setattr(crypto_bars, "catching_up", lambda *a: False)
-    assert _answer(lambda *a: calls.append(a) or "now", PAIR, "1", 300) == ("now", 1.0)
+    assert _answer(lambda *a: calls.append(a) or now, PAIR, "1", 300) == (now, 1.0)
     assert calls == [(PAIR, "1", 300)]
 
 

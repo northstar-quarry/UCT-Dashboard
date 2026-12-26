@@ -101,6 +101,11 @@ beforeEach(() => {
       cardReads.push(u)
       return { ok: true, status: 200, json: async () => ({ this_week: '2026-12-21', discord_ready: false, weeks: [] }) }
     }
+    // "Notice to members" (2026-12-26) reads its own data too
+    if (u === '/api/auth/admin/support/notice') {
+      cardReads.push(u)
+      return { ok: true, status: 200, json: async () => ({ notice: null, hours: 24, max: 160 }) }
+    }
     gets.push(u)
     const asked = /^\/api\/auth\/admin\/tickets\?no=(\d+)$/.exec(u)
     if (asked) return answerNo(Number(asked[1]))
@@ -140,17 +145,25 @@ function renderInbox(stats = {}, entries = ['/admin?section=support']) {
 }
 const where = () => screen.getByTestId('where').textContent
 
-describe('Release 6: the two cards the inbox places', () => {
-  it('From Discord sits between Feedback and Saved replies, and the What\'s new editor after Saved replies', async () => {
+describe('Release 6: the cards the inbox places', () => {
+  it('Notice to members sits under the conversations; From Discord between Feedback and Saved replies; the What\'s new editor last', async () => {
     const { container } = renderInbox()
+    await waitFor(() => expect(container.querySelector('#member-notice')).not.toBeNull())
     await waitFor(() => expect(container.querySelector('#from-discord')).not.toBeNull())
     await waitFor(() => expect(container.querySelector('#whats-new-editor')).not.toBeNull())
     const cards = [...container.querySelector('#from-discord').parentElement.children].filter(el => el.tagName === 'SECTION')
     expect(cards.map(el => el.id || el.getAttribute('aria-labelledby'))).toEqual(
-      ['inbox-title', 'fb-title', 'from-discord', 'saved-title', 'whats-new-editor'])
+      ['inbox-title', 'member-notice', 'fb-title', 'from-discord', 'saved-title', 'whats-new-editor'])
     expect(cardReads.some(u => u.startsWith('/api/auth/admin/discord-reports?status='))).toBe(true)
     expect(cardReads).toContain('/api/auth/admin/whats-new')
-    expect(gets.some(u => u.includes('discord-reports') || u.includes('whats-new'))).toBe(false)
+    expect(cardReads).toContain('/api/auth/admin/support/notice')
+    expect(gets.some(u => u.includes('discord-reports') || u.includes('whats-new') || u.includes('/support/notice'))).toBe(false)
+  })
+
+  it('opening the inbox posts no notice: only his own press of Post does (MemberNotice.test.jsx)', async () => {
+    const { container } = renderInbox()
+    await waitFor(() => expect(container.querySelector('#member-notice')).not.toBeNull())
+    expect(posts.filter(p => p.url.includes('/support/notice'))).toEqual([])
   })
 })
 
@@ -855,6 +868,19 @@ describe('"Close as"', () => {
     const d = await openKind('idea', patch)
     expect(within(d).getByText(new RegExp(`^${line}`))).toBeInTheDocument()
     expect(within(d).queryByLabelText('Close as')).toBeNull()
+  })
+
+  // 2026-12-26: the member's "Yes, it's fixed" reaches the team on the closing it answers.
+  it.each([
+    ['closed as fixed, and the member confirmed', { status: 'resolved', resolved_by: 'admin', outcome: 'fixed', fix_confirmed_at: '2026-12-25 12:00:00' }, true],
+    ['closed as fixed, not confirmed yet', { status: 'resolved', resolved_by: 'admin', outcome: 'fixed', fix_confirmed_at: null }, false],
+    ['closed another way, with an old stamp', { status: 'resolved', resolved_by: 'admin', outcome: 'planned', fix_confirmed_at: '2026-12-25 12:00:00' }, false],
+  ])('%s: "The member confirmed it is fixed." %s', async (_what, patch, said) => {
+    const d = await openKind('problem', patch)
+    await within(d).findByText(/^Closed as /)
+    const line = d.querySelector('[data-fix-confirmed]')
+    if (said) expect(line.textContent.trim()).toBe('The member confirmed it is fixed.')
+    else expect(line).toBeNull()
   })
 })
 

@@ -362,7 +362,9 @@ const undoEngine157 = (definition) => {
     const [cov, plus] = n.args[0].args
     const [d, less] = plus.args
     const v = n.args[1]
-    const isSign = v.type === 'call' && v.name === 'sign' && v.args.length === 1 && same(v.args[0], d)
+    const range = (s) => ({ type: 'op', name: '-', args: [{ type: 'call', name: 'highest', args: s.args }, { type: 'call', name: 'lowest', args: s.args }] })
+    const isSign = v.type === 'call' && v.name === 'sign' && v.args.length === 1 && isOp(d, '*')
+      && same(v.args[0], { type: 'op', name: '*', args: [range(d.args[0]), range(d.args[1])] })
     return isSign && isOp(less, '-') && less.args[0].value === 1 && same(less.args[1], v) ? { cov, d, whole: n } : null
   }
   /** a path through today's tree, on the restored one; null where the node it names is a copy that vanishes */

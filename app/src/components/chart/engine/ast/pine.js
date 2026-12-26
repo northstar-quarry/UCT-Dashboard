@@ -2924,13 +2924,17 @@ export const BUILTIN_CALL_TREE = Object.freeze({
   // the same reasoning `vwma` above states for its own length. `stdev` of a
   // single sample is a divide-by-zero waiting to happen, so 2 is the floor.
   // ⭐⭐ (engine 157) …AND A SERIES THAT DOES NOT VARY IN ITS WINDOW GIVES 0 (`hist-check-680` p27 to p29, and row C5 of the run's own reading), where
-  // `cov / d` is 0/0. `v = sign(d)`: `(cov / (d + (1 - v))) * v` is `cov / d` to the last bit where the two vary, 0 where one does not, missing where
+  // `cov / d` is 0/0. With `v` 1 where both vary and 0 where one does not: `(cov / (d + (1 - v))) * v` is `cov / d` to the last bit where the two vary, 0 where one does not, missing where
   // either is. ⛔ Never `d == 0`: `==` holds two numbers within Pine's epsilon equal, and a product of two small deviations is far below it.
   correlation: (a) => {
     const plain = CALL_EXPANSIONS.correlation.build(a)
     if (!plain || plain.refusal || plain.type !== 'op' || plain.name !== '/') return plain
     const [cov, d] = plain.args
-    const varies = cCall('sign', [d])
+    // ⚰️ `sign(d)` alone: the deviation of a flat window is a rounding trace, not 0, on 5 of the 39 flat bars of `hist-check-680` p22 (125.32 five times
+    // over), and TradingView's correlation is 0 on all 39. So a side varies where the highest of its window is not the lowest. ⛔ Never by its mean: a
+    // regression line is `ta.correlation(bar_index, y, n)`, and a mean of `bar_index` turns on where the chart's bars start (`barIndexShift.js`)
+    const range = (s) => cOp('-', [cCall('highest', s.args), cCall('lowest', s.args)])
+    const varies = cCall('sign', [cOp('*', [range(d.args[0]), range(d.args[1])])])
     return cOp('*', [cOp('/', [cov, cOp('+', [d, cOp('-', [cNum(1), varies])])]), varies])
   },
   // the two legs of `ta.supertrend` (`PINE_TUPLE_BUILTINS.supertrend`) — the native

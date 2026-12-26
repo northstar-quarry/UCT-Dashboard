@@ -2,7 +2,7 @@
 // Right-click (desktop) or long-press (touch) → color tagging, flag toggle,
 // add to watchlist, set price alert. On touch it renders as a bottom-sheet.
 import { light as hapticLight } from './mobile/haptics'
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import useSWR from 'swr'
 import { useFlagged } from '../hooks/useFlagged'
@@ -72,6 +72,9 @@ export function tickerChartCapture(sym, nowMs = Date.now()) {
 /** How long a finger stays on a ticker before it reads as a press and not a scroll (`longPressProps` onRest). */
 export const FINGER_REST_MS = 80
 
+/** The least room between the menu and an edge of the screen, in pixels. */
+const EDGE = 8
+
 export function useTickerActions() {
   const [menu, setMenu] = useState(null) // { sym, x, y }
   const [alertForm, setAlertForm] = useState(null) // { sym }
@@ -93,9 +96,7 @@ export function useTickerActions() {
   function openMenu(e, sym, { section = null } = {}) {
     e.preventDefault?.()
     e.stopPropagation?.()
-    const x = Math.min(e.clientX ?? 0, window.innerWidth - 220)
-    const y = Math.min(e.clientY ?? 0, window.innerHeight - 350)
-    setMenu({ sym: String(sym).toUpperCase(), x, y, ...(section ? { section } : {}) })
+    setMenu({ sym: String(sym).toUpperCase(), x: e.clientX ?? 0, y: e.clientY ?? 0, ...(section ? { section } : {}) })
   }
 
   function closeMenu() { setMenu(null) }
@@ -219,6 +220,39 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists, s
   // only lists a person actually curates. (Members never receive prebuilt rows here.)
   const effLists = (lists || fetchedLists)?.filter(wl => !wl?.is_prebuilt)
   const effMutate = mutateLists || mutateFetched
+
+  // The menu has the keyboard while it is open, so Esc closes it, and gives the keyboard back when it goes. Not with a skin,
+  // whose page does both (the Screener's StockMenu.jsx), nor on touch, where the sheet does.
+  const boxRef = useRef(null)
+  const openOn = menu && !skin && !isTouch ? menu : null
+  useEffect(() => {
+    if (!openOn) return undefined
+    const back = document.activeElement
+    if (!boxRef.current?.contains(back)) boxRef.current?.focus({ preventScroll: true })
+    return () => {
+      const at = document.activeElement
+      if ((!at || at === document.body) && back?.isConnected) back.focus?.({ preventScroll: true })
+    }
+  }, [openOn])
+  // At the pointer and whole on the screen, by its own measured size, whatever it opens to. The page around it can be enlarged
+  // (Options Flow is drawn at 118%), and then a pixel here is not a pixel of the screen: the menu stood 18% off its stock,
+  // its lower half past the bottom edge.
+  useLayoutEffect(() => {
+    const box = boxRef.current
+    if (!openOn || !box) return undefined
+    const View = box.ownerDocument.defaultView
+    const fit = () => {
+      box.style.left = box.style.top = '0px'
+      const r = box.getBoundingClientRect(), scale = (box.offsetWidth && r.width / box.offsetWidth) || 1
+      const put = (at, size, room, from) => `${(Math.max(EDGE, Math.min(at, room - size - EDGE)) - from) / scale}px`
+      box.style.left = put(openOn.x, r.width, View.innerWidth, r.left)
+      box.style.top = put(openOn.y, r.height, View.innerHeight, r.top)
+    }
+    fit()
+    const sized = View.ResizeObserver ? new View.ResizeObserver(fit) : null
+    sized?.observe(box)
+    return () => sized?.disconnect()
+  }, [openOn])
 
   if (!menu) return null
   const { sym, x, y } = menu
@@ -395,9 +429,8 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists, s
           </div>
         )}
 
-        {/* Compare — same bespoke-toggle pattern as Add to list / Set alert. */}
-        {/* A page with a skin: the line opens the search itself, and stays. */}
-        {!compare ? null : !showCompare || skin ? (
+        {/* Compare: the line opens the symbol search itself, over the menu, and stays. In the touch sheet it opens a section. */}
+        {!compare ? null : !showCompare || !isTouch ? (
           <button className={styles.item} onClick={() => setShowCompare(n => Number(n) + 1)}>
             <UIcon name="columns" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compare {sym} with...
           </button>
@@ -406,7 +439,7 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists, s
             <CompareSymbolSearch sym={sym} onSymbolChange={goToCompare} />
           </div>
         )}
-        {skin && showCompare ? <span hidden><CompareSymbolSearch key={showCompare} sym={sym} onSymbolChange={goToCompare} openAtOnce /></span> : null}
+        {!isTouch && showCompare ? <span hidden><CompareSymbolSearch key={showCompare} sym={sym} onSymbolChange={goToCompare} openAtOnce overMenu boundsRef={skin ? null : boxRef} /></span> : null}
 
         {/* Send chart to note (Wave R R-2e) — same bespoke-toggle pattern as
             Add to list / Compare / Set alert. */}
@@ -502,7 +535,8 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists, s
   return (
     // touch-menu: the backdrop only CLOSES the menu; longPressProps above is the touch door
     <div className={styles.backdrop} onClick={onClose} onContextMenu={e => { e.preventDefault(); onClose() }}>
-      <div className={styles.menu} style={{ top: y, left: x }} onClick={e => e.stopPropagation()}>
+      <div ref={boxRef} tabIndex={-1} className={styles.menu} style={{ top: y, left: x }} onClick={e => e.stopPropagation()}
+        onKeyDown={skin ? undefined : e => { if (e.key === 'Escape' && !e.nativeEvent.isComposing) { e.preventDefault(); e.stopPropagation(); onClose() } }}>
         <div className={styles.header}>{sym}</div>
         {body}
       </div>

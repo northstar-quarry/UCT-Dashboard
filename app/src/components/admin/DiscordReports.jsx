@@ -22,6 +22,7 @@ import {
   fromLine, keepLine, kindOf, prefillFor, rowHead, statusOf, titleLine,
 } from './discordReportsCopy'
 import s from './DiscordReports.module.css'
+import { failureDetail } from '../../lib/responseBody'
 
 export const DISCORD_REPORTS_URL = '/api/auth/admin/discord-reports'
 export const CARD_ID = 'from-discord'
@@ -46,8 +47,8 @@ async function mark(id, as) {
   if (r.ok) return r.json().catch(() => ({}))
   const refused = new Error(String(r.status))
   if (SAYS_WHY.includes(r.status)) {
-    const said = await r.json().catch(() => null)
-    if (typeof said?.detail === 'string' && said.detail.trim()) refused.sentence = said.detail.trim()
+    const said = await failureDetail(r)
+    if (said && said.trim()) refused.sentence = said.trim()
   }
   throw refused
 }

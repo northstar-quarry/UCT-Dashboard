@@ -33,6 +33,7 @@ from api.services.fundamentals import get_fundamentals, _fmt_billions
 from api.services.earnings_table import get_earnings_table
 from api.services.financial_statements import get_statements
 from api.services import fundamentals_snapshot_store as snap_store
+from api.services import report_date
 from api.services import fmp_client
 from api.services.cache import cache
 from api.services.cache_policy import set_by_completeness
@@ -518,7 +519,7 @@ def _fundamentals_payload(sym: str):
 
     snap = snap_store.get(_SNAP_KIND, sym)
     if snap is not None:
-        payload, age, ttl = snap
+        payload, age, ttl = report_date.dated(sym, snap[0]), *snap[1:]
         if age <= ttl:
             cache.set(ck, payload, max(60, int(ttl - age)))
             return payload

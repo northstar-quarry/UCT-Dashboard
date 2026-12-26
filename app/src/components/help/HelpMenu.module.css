@@ -42,6 +42,13 @@
 .unread { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--signature-rest); }
 .unread::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ut-gold); }
 
+/* Said first when something is known to be wrong: a row like the others whose words may wrap, with the warning's
+   own dot (not gold: gold here means "not yet read"). */
+.known { align-items: flex-start; margin-bottom: 6px; padding-top: 8px; padding-bottom: 8px; white-space: normal; background: var(--signature-card); }
+.known::before { content: ""; flex: none; width: 7px; height: 7px; margin-top: 5px; border-radius: 50%; background: #e0a84e; }
+.knownText { flex: 1 1 auto; min-width: 0; font-size: 12.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.item.known:hover, .item.known:focus-visible { background: var(--signature-raised); }
+
 /* ── "What's new": the list of weeks in place of the rows (WhatsNewView.jsx draws it) ──
    The popover widens for lines of prose and stops scrolling as a whole: the list's head and foot stay put and the
    weeks scroll between them, inside the same max-height the rows had. */
@@ -84,6 +91,8 @@
 }
 @media (max-width: 1024px) {
   .item { min-height: var(--tap-min); padding: 10px; border-radius: 9px; font-size: 16px; }
+  .knownText { font-size: 14.5px; }
+  .known::before { margin-top: 7px; }
   .item:active { background: var(--signature-card); color: var(--signature-bright); }
   .unread { font-size: 13.5px; }
 }

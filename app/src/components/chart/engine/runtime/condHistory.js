@@ -107,7 +107,9 @@ function runCciStep(st, off, bar, value, n) {
   // ⭐ ENGINE 157 — a window whose values are all the same is 0/0, and TradingView keeps the last answer (`hist-check-680` p2, p13). ⛔ Asked of the
   // values and not of `dev`: where the mean rounds, `dev` is a trace above 0 and the quotient a made-up 66.67.
   const at = off + SUM_CELLS(n)
-  if (sumBarsBack(st, off, cur, bar, n, n, (v) => (v === value ? 0 : 1)) === 0) return st[at]
+  // ⚰️ Asked of the n BARS alone: in a block those can all hold one run's value while the n RUNS the mean is over differ, and 66.67 is then TradingView's
+  // own answer (`vw-cond-builtins-v6` spy, `cci` in a block, two bars). Flat is both: the mean is the value too, to its rounding.
+  if (Math.abs(mean - value) <= 1e-13 * Math.abs(value) && sumBarsBack(st, off, cur, bar, n, n, (v) => (v === value ? 0 : 1)) === 0) return st[at]
   const answer = (value - mean) / (0.015 * dev)
   if (!Number.isNaN(answer)) st[at] = answer
   return answer

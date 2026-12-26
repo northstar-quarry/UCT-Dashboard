@@ -230,6 +230,8 @@
 /* what the panel puts inside the app's Sheet, marked so a picture of the page leaves the panel out (ReportFrame.jsx):
    the wrapper has no box of its own, so the Sheet's body lays the panel out exactly as before */
 .skip { display: contents; }
+/* The content's own node and its wrapper (ReportFrame.jsx): no box, so the frame that holds them lays the content out. */
+.slot { display: contents; }
 
 /* ── Send ─────────────────────────────────────────────────────────────────────────────────────────────────────── */
 .problem { margin: 0; font: 500 13px/1.4 var(--font-sans); color: var(--signature-down); overflow-wrap: anywhere; }
@@ -276,7 +278,7 @@
 
 /* ── The receipt: takes the form's place at the form's height, and stays until closed ───────────────────────── */
 .receipt { box-sizing: border-box; display: flex; flex-direction: column; align-items: stretch; }
-.cardBody > .receipt { padding: 16px 20px 20px; }
+.cardBody .receipt { padding: 16px 20px 20px; }
 .sentMark {
   align-self: flex-start;
   display: grid;
@@ -390,4 +392,154 @@
 @media (max-width: 640px) {
   .sheetTitle { font-size: 18px; }
   .receiptActions { gap: 10px; }
+}
+
+/* ── 2026-12-26: one frame, several pages ──────────────────────────────────────────────────────────────────────── */
+/* Back, before the title (the conversations: one of them, back to the list). The same quiet square as Close. */
+.back {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: -8px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--signature-dim);
+  cursor: pointer;
+}
+.back:hover { background: var(--signature-card); color: var(--signature-bright); }
+.back:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.45); outline-offset: 1px; }
+.sheetHead { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.sheetHead > .back { margin-left: -6px; }
+/* The conversations: a card of a set height (the list and a thread scroll inside it; it does not change size as
+   they load), and a sheet that takes most of the screen. */
+.card[data-tall] { height: min(620px, calc(100vh - 32px)); height: min(620px, calc(100dvh - 32px)); }
+.pageWait { flex: 1 1 auto; min-height: 240px; }
+/* it holds focus while the page's code loads, and is not a control */
+.pageWait:focus { outline: none; }
+/* over another dialog on a wide screen the conversations get the card's set height; 1024 and narrower, most of the
+   screen (below, with the other touch rules) */
+.sheet.sheet.sheetTall { height: min(640px, calc(100dvh - 48px)); }
+
+/* Problem, Idea, Question: three words, the chosen one bright (docs/uct-signature-style.md: text only, no pill,
+   no track, no gold). */
+.kinds { display: flex; align-items: center; gap: 2px; margin: -4px 0 -4px -8px; }
+.kind {
+  box-sizing: border-box;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: 500 13px/1 var(--font-sans);
+  color: var(--signature-dim);
+  cursor: pointer;
+}
+.kind:hover { color: var(--signature-text); }
+.kind[aria-checked="true"] { font-weight: 600; color: var(--signature-bright); cursor: default; }
+.kind[aria-disabled="true"] { cursor: default; }
+.kind[aria-disabled="true"]:not([aria-checked="true"]) { opacity: 0.45; }
+.kind:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.45); outline-offset: -2px; }
+.scroll > .kinds { flex: none; }
+
+/* Said up front when something is known to be wrong: one quiet line with the warning's own dot. */
+.known {
+  position: relative;
+  margin: 0;
+  padding: 9px 12px 9px 28px;
+  border-radius: 9px;
+  background: var(--signature-card);
+  font: 500 13px/1.4 var(--font-sans);
+  color: var(--signature-text);
+  overflow-wrap: anywhere;
+}
+.known::before {
+  content: '';
+  position: absolute;
+  left: 12px;
+  top: 15px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e0a84e;   /* the warning tone of the Signature set, as its dark value: this panel is graphite on every theme */
+}
+.scroll > .known, .scroll > .suggest { flex: none; box-sizing: border-box; width: calc(var(--report-w) - 42px); }
+
+/* Answers that might already help: a soft card of rows, each opening in place. */
+.suggest { display: flex; flex-direction: column; min-width: 0; border-radius: 9px; background: var(--signature-card); }
+.suggestHead { display: flex; align-items: center; gap: 4px; padding: 3px 4px 3px 4px; }
+/* the head folds the answers away and brings them back: the words, how many, and a chevron that turns */
+.suggestToggle {
+  flex: 1 1 auto; min-width: 0; box-sizing: border-box; display: flex; align-items: center; gap: 8px; min-height: 30px;
+  padding: 0 8px; border: 0; border-radius: 7px; background: transparent; text-align: left; cursor: pointer;
+  font: 600 12px/1.3 var(--font-sans); color: var(--signature-dim);
+}
+.suggestToggle:hover { color: var(--signature-bright); }
+.suggestToggle .suggestChevron { margin-top: 0; }
+.suggest[data-open] .suggestToggle .suggestChevron { transform: rotate(90deg); }
+.suggestTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suggestCount {
+  flex: none; min-width: 18px; height: 18px; box-sizing: border-box; padding: 0 5px; border-radius: 9px;
+  background: var(--signature-raised); font: 600 11px/18px var(--font-sans); text-align: center; color: var(--signature-rest);
+}
+.suggestHide {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--signature-dim);
+  cursor: pointer;
+}
+.suggestHide:hover { background: var(--signature-raised); color: var(--signature-bright); }
+.suggestItem { border-top: 1px solid var(--signature-line); }
+.suggestQ {
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 9px 12px;
+  border: 0;
+  background: transparent;
+  font: 500 13px/1.4 var(--font-sans);
+  color: var(--signature-text);
+  text-align: left;
+  cursor: pointer;
+}
+.suggestQ:hover { color: var(--signature-bright); }
+.suggestItem:last-child .suggestQ { border-radius: 0 0 9px 9px; }
+.suggestChevron { flex: none; margin-top: 2px; color: var(--signature-dim); transition: transform 120ms var(--ease-out); }
+.suggestItem[data-open] .suggestChevron { transform: rotate(90deg); }
+.suggestWords { min-width: 0; overflow-wrap: anywhere; }
+.suggestA { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 0 12px 12px 34px; }
+.suggestA[hidden] { display: none; }
+.answerText { font: 500 13px/1.5 var(--font-sans); color: var(--signature-text); overflow-wrap: anywhere; }
+.answerText a { color: var(--signature-bright); text-decoration: underline; text-underline-offset: 2px; }
+.answerText kbd { font: 600 12px/1 var(--font-mono, monospace); padding: 1px 4px; border-radius: 4px; background: var(--signature-raised); }
+.suggestQ:focus-visible, .suggestHide:focus-visible, .suggestToggle:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.45); outline-offset: -2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .suggestChevron { transition: none; }
+}
+@media (pointer: coarse) {
+  .back, .kind, .suggestHide, .suggestQ, .suggestToggle { min-height: var(--tap-min); }
+  .back, .suggestHide { min-width: var(--tap-min); }
+}
+@media (max-width: 1024px) {
+  .back, .kind, .suggestHide, .suggestQ, .suggestToggle { min-height: var(--tap-min); }
+  .suggestToggle { font-size: 13.5px; }
+  .suggestQ, .answerText { font-size: 14.5px; }
+  .back, .suggestHide { min-width: var(--tap-min); }
+  .kinds { margin: -6px 0 -6px -8px; }
+  .kind { font-size: 14px; }
+  .sheet.sheet.sheetTall { height: min(92dvh, var(--vvh, 100dvh)); }
 }
