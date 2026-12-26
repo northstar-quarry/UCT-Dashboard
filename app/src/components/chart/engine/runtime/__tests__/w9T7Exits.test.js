@@ -233,10 +233,11 @@ describe('W9-T7 [B-CLOSE-QTY] partial strategy.close (W9-X2)', () => {
     expect(cols[0].slice(2, 6)).toEqual([2, 4, 3, 3])
     expect(trades.filter((t) => t.exit).map((t) => [t.id, t.qty, t.exit.price])).toEqual([['A', 1, 103.5]])
   })
-  it('refuses by name (Q-S1h): a partial close of a newer trade while an older one is open (the FIFO split)', () => {
-    unsettled('//@version=5\nstrategy("t", pyramiding = 2)\nif bar_index == 1\n    strategy.entry("A", strategy.long, qty = 2)\n'
+  it('a partial close of a newer trade while an older one is open takes its units from the oldest (engine 158, hist-check-827)', () => {
+    const got = served('//@version=5\nstrategy("t", pyramiding = 2)\nif bar_index == 1\n    strategy.entry("A", strategy.long, qty = 2)\n'
       + 'if bar_index == 2\n    strategy.entry("B", strategy.long, qty = 2)\n'
-      + 'if bar_index == 3\n    strategy.close("B", qty = 1)\nplot(strategy.position_size)\n', 'Q-S1h')
+      + 'if bar_index == 3\n    strategy.close("B", qty = 1)\nplot(strategy.position_size)\n')
+    expect(got.trades.map((t) => [t.id, t.qty, t.exit ? t.exit.price : null])).toEqual([['A', 1, 104], ['A', 1, null], ['B', 2, null]])
   })
   it('refuses by name (W9-X2): a percent that is not a whole number of units', () => {
     unsettled(`${V5}if bar_index == 1\n    strategy.entry("L", strategy.long, qty = 3)\n`

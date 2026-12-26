@@ -1,6 +1,6 @@
 // W9-T6 rails: fill timing (process_orders_on_close, calc_on_order_fills, calc_on_every_tick on history) and the
 // VM step order that carries them. r1 rulings: the July-2026 defaults (W9-J1) are a precondition on Q-S1-core's
-// fixtures in the pin resolver, not a rule; backtest_fill_limits_assumption other than 0 refuses at build.
+// fixtures in the pin resolver, not a rule; backtest_fill_limits_assumption is [B-LIMIT-TICKS] since engine 158 (hist-check-830).
 //
 // Every expected number below is HAND-COMPUTED from the bars written here (the trace is in each case's
 // comment), and every case also runs its default-timing CONTROL, so a rail cannot pass by the setting
@@ -74,16 +74,16 @@ describe('W9-T6 the rules are named, captured by their rows, and unpinned in the
       'B-FILLS': 'W9-P2', 'B-TICK-HIST': 'W9-P3',
     })
   })
-  it('r1: W9-J1 and backtest_fill_limits_assumption are not rules', () => {
+  it('r1: W9-J1 is not a rule; backtest_fill_limits_assumption is one since engine 158', () => {
     expect(BROKER_RULES['B-J1']).toBeUndefined()
-    expect(BROKER_RULES['B-FILL-LIMITS']).toBeUndefined()
+    expect(BROKER_RULES['B-LIMIT-TICKS'].capture).toBe('Q-S1c')
   })
-  it('the committed ledger pins B-TICK-HIST, B-POC, B-POC-PYR and B-POC-PRICE, and leaves the other T6 rules unpinned', () => {
-    const PINNED = ['B-TICK-HIST', 'B-POC', 'B-POC-PYR', 'B-POC-PRICE']
+  it('the committed ledger pins B-TICK-HIST, B-POC, B-POC-PYR and B-POC-PRICE, and B-POC-FILLS, and leaves the other T6 rule unpinned', () => {
+    const PINNED = ['B-TICK-HIST', 'B-POC', 'B-POC-PYR', 'B-POC-PRICE', 'B-POC-FILLS']
     for (const r of T6_RULES) expect(Object.keys(RESOLVED.rules).includes(r), r).toBe(PINNED.includes(r))
   })
   it('the declaration reads the timing settings instead of refusing them; history-tick stays refused', () => {
-    for (const decl of ['process_orders_on_close = true', 'calc_on_order_fills = true', 'backtest_fill_limits_assumption = 0',
+    for (const decl of ['process_orders_on_close = true', 'calc_on_order_fills = true', 'backtest_fill_limits_assumption = 0', 'backtest_fill_limits_assumption = 2',
       'process_orders_on_close = false', 'calc_on_every_history_tick = false']) {
       const { refused } = attempt(`//@version=5${NL}strategy("t", ${decl})${NL}plot(strategy.position_size)${NL}`)
       expect(refused, decl).toBeUndefined()
@@ -91,10 +91,10 @@ describe('W9-T6 the rules are named, captured by their rows, and unpinned in the
     const { refused } = attempt(`//@version=5${NL}strategy("t", calc_on_every_history_tick = true)${NL}plot(strategy.position_size)${NL}`)
     expect(refused.guard).toBe('runtime:strategy-option')
     expect(refused.message).toContain('calc_on_every_history_tick')
-    // r1: master's build refusal, named, with its reason
-    const lim = attempt(`//@version=5${NL}strategy("t", backtest_fill_limits_assumption = 2)${NL}plot(strategy.position_size)${NL}`).refused
+    // a number of ticks is a whole number, never below 0
+    const lim = attempt(`//@version=5${NL}strategy("t", backtest_fill_limits_assumption = 2.5)${NL}plot(strategy.position_size)${NL}`).refused
     expect(lim.guard).toBe('runtime:strategy-option')
-    expect(lim.message).toMatch(/backtest_fill_limits_assumption.*other than 0 is not served.*no TradingView capture is queued/)
+    expect(lim.message).toMatch(/backtest_fill_limits_assumption.*whole-number literal/)
   })
 })
 
@@ -218,18 +218,17 @@ describe('W9-T6 [B-FILLS] calc_on_order_fills on history: extra executions, roll
     expect(err.guard).toBe('runtime:strategy-unsettled')
     expect(err.message).toMatch(/closing tick.*W9-P2/)
   })
-  it('[B-POC-FILLS] with process_orders_on_close, a close fill re-runs the bar from its start state', () => {
-    // Entry on bar 3 fills at C[3] = 103.5; the re-run of bar 3 reads position 1 and plots it; the `var` is
-    // rolled back (n = 4 on bar 3). The re-run places L again, and the pyramiding limit (1) rejects it: no third run.
+  it('[B-POC-FILLS] with process_orders_on_close, a close fill does not run the bar again (engine 158, hist-check-829)', () => {
+    // Entry on bar 3 fills at C[3] = 103.5; bar 3 keeps what its one execution plotted, a position of 0: 228 of 228 closes of TradingView's own
     const src = ['//@version=5', 'strategy("t", process_orders_on_close = true, calc_on_order_fills = true)', 'var int n = 0', 'n += 1',
       'if bar_index == 3', '    strategy.entry("L", strategy.long)', 'plot(strategy.position_size)', 'plot(n)', ''].join(NL)
     const res = served(src)
     expect(trades(res)).toEqual([['L', 3, 103.5, 'B-POC', null, null, null]])
-    expect(col(res, 0).slice(2, 6)).toEqual([0, 1, 1, 1])
+    expect(col(res, 0).slice(2, 6)).toEqual([0, 0, 1, 1])
     expect(col(res, 1)).toEqual(BARS.map((_, i) => i + 1))
     expect(eachRuleStops(src)).toContain('B-POC-FILLS')
     expect(attempt(src, { pins: (id) => id !== 'B-POC-FILLS' }).err.message).toMatch(/W9-P1b/)
-    // CONTROL, POC alone: no re-run, so bar 3 still reads 0
+    // CONTROL, POC alone: the same
     expect(col(served(src.replace(', calc_on_order_fills = true', '')), 0).slice(2, 6)).toEqual([0, 0, 1, 1])
   })
 })
@@ -344,7 +343,7 @@ describe('W9-T6 the member door', () => {
     expect(strategyRecordShapeErrors(rec)).toEqual([])
     expect(rec.settings.process_orders_on_close).toBe(true)
     expect(rec.settings.calc_on_order_fills).toBe(false)
-    expect('backtest_fill_limits_assumption' in rec.settings).toBe(false)
+    expect('backtest_fill_limits_assumption' in rec.settings).toBe(false) // (stated only where the script sets it)
     expect(STRATEGY_RECORD_UNSERVED['settings.process_orders_on_close']).toBeUndefined()
     expect(rec.trades.map((t) => [t.entryRule, t.exitRule, t.entryPrice, t.exitPrice])).toEqual([['B-POC', 'B-POC', 103.5, 106.5]])
     expect(Array.from(cols.p).slice(2, 9)).toEqual([0, 0, 1, 1, 1, 0, 0])

@@ -1,0 +1,64 @@
+// ⭐⭐⭐ ENGINE 158 — STRATEGIES AS TRADINGVIEW RUNS THEM (hist-check-692 to -831, NYSE:RDDT 1D from its listing, read 2026-12-25 and -26).
+// Each capture is graded here whole: every plot, every one of its 694 bars, against what TradingView drew. (`strategyGrading.test.js` grades the same
+// captures by TradingView's own report: trades, fills and figures.) What each group measured is said in `docs/pine/strategy-broker-spec.md`, "Engine 158".
+import { describe, it, expect } from 'vitest'
+import { readFileSync, existsSync } from 'node:fs'
+import path from 'node:path'
+import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
+import { lowerIrProgram } from '../lowerIr.js'
+import { execute } from '../vm.js'
+
+const DIR = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/harness')
+const FACTS = { mintick: 0.01, pointvalue: 1, mincontract: 1 }
+const NOW = 1798090000000
+const run = (source, bars, opts = {}) => {
+  const b = buildRuntimeIr(source, { strategyBroker: true, bars, inputs: {}, tf: 'D', basePeriod: 'D', objectsInRun: true, pane: true, historyFromListing: true,
+    newestBarIsForming: false, symbol: { ticker: 'RDDT', exchange: 'NYSE' }, realtimeLedger: true, now: NOW, interpretOpts: { tf: 'D', now: NOW } })
+  if (!b.ok) throw new Error(`${b.refusal.guard}: ${b.refusal.message}`)
+  const p = lowerIrProgram(b.ir, { historyFromListing: true })
+  return execute(p, { bars: bars.length, series: ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(bars, (x) => x[k])), columns: p.columns, confirmed: true,
+    barTimes: bars.map((x) => x.t), historyFromListing: true, historyWindowBars: 5000, brokerHistory: { fromListing: true, start: 0 }, pointvalue: 1, minContract: 1,
+    mintick: 0.01, brokerSymbol: FACTS, brokerFacts: FACTS }, undefined, { now: NOW, ...opts })
+}
+const none = (x) => x === null || x === undefined || Number.isNaN(x)
+const same = (a, b) => (none(a) || none(b) ? none(a) && none(b) : Math.abs(a - b) <= 1e-7 * Math.max(1, Math.abs(b)))
+
+const GROUPS = [
+  ['the limits of strategy.risk', [692, 693, 694, 695, 698, 699, 700, 701, 702, 703, 704, 705, 706, 707, 708, 796, 797, 819, 820]],
+  ['a waiting entry has the size and the funds of its call', [709, 710, 711, 712, 713, 714, 715, 716, 723, 724, 729, 730, 731, 734, 735, 736, 739, 740, 741, 743, 828, 831]],
+  ['the pyramiding limit is asked at the call', [717, 718, 719, 721, 722]],
+  ['several orders at one open', [720, 725, 726, 727, 728, 777, 779, 781, 782, 798, 802, 808, 811, 814, 815, 816, 817, 818, 821, 822, 823, 824, 825]],
+  ['two market entries of one bar, their sizes together', [737, 738, 744, 765]],
+  ['fees, slippage and cash in a size', [747, 748, 749, 750, 751, 752, 754, 755, 756, 757, 758, 759, 760, 761, 762, 774, 775]],
+  ['margin calls, at any margin, over several trades, beside exits', [732, 733, 745, 763, 764, 766, 767, 768, 799, 801]],
+  ['exits: blanks, parts, one id for two entries, a stop beside a trail', [746, 753, 771, 772, 773, 776, 778, 783, 788, 789, 793, 800, 810, 812, 826, 827]],
+  ['trailing stops', [786, 787, 794, 807, 809]],
+  ['a script run again on its own fills', [770, 784, 785, 803, 805, 806, 829]],
+  ['a limit that waits for ticks past its level', [697, 830]],
+  ['sizes of nothing', [790, 791, 795, 813]],
+]
+const capture = (n) => JSON.parse(readFileSync(['25', '26'].map((d) => path.join(DIR, `hist-check-${n}-rddt-1d-2026-12-${d}.json`)).find(existsSync), 'utf8'))
+describe.each(GROUPS)('%s', (_, numbers) => {
+  it.each(numbers)('hist-check-%i, every plot on every bar', (n) => {
+    const d = capture(n)
+    const bars = d.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v }))
+    const { outputs } = run(d.source.text, bars)
+    const rows = new Map(d.plotValues.rows.map((r) => [r[0], r]))
+    expect(outputs).toHaveLength(d.plotValues.fields.length - 1)
+    const wrong = []
+    outputs.forEach((col, k) => bars.forEach((b, i) => { if (!same(col[i], rows.get(b.t)[k + 1])) wrong.push([k, i, col[i], rows.get(b.t)[k + 1]]) }))
+    expect(wrong.slice(0, 3)).toEqual([])
+    expect(rows.size).toBe(694)
+  })
+})
+
+describe('what stays unanswered, by name', () => {
+  it.each([
+    [780, /trades of different sizes meet on one level/],
+    [804, /a margin call is due at 168\.7 on the same tick as an order's fill/],
+  ])('hist-check-%i', (n, says) => {
+    const d = capture(n)
+    const bars = d.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v }))
+    expect(() => run(d.source.text, bars)).toThrow(says)
+  })
+})

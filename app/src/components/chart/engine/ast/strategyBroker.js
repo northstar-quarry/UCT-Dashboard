@@ -122,7 +122,7 @@ export function readStrategyDeclaration(call, version, symbolCurrency = null) {
     processOrdersOnClose: false, calcOnOrderFills: false,
     // ⭐⭐ W9-T5: costs at their documented defaults. R6 `strategy()` `commission_type`: "The default is
     // strategy.commission.percent"; `commission_value`: "The default is 0"; `slippage`: "The default is 0".
-    commission: { type: 'percent', value: 0 }, slippage: 0,
+    commission: { type: 'percent', value: 0 }, slippage: 0, limitTicks: 0,
   }
   let qtyType = d ? d.qtyType : null
   let qtyValue = d ? d.qtyValue : null
@@ -154,10 +154,8 @@ export function readStrategyDeclaration(call, version, symbolCurrency = null) {
       // [T6] the July-2026 "On history bar tick" menu: deferred (W9 design 4, Deferred)
       case 'calc_on_every_history_tick': need(key, n === 0, '= true (an execution on every historical tick) is not served'); break
       case 'use_bar_magnifier': need(key, n === 0, '= true (lower-timeframe fills) is not served'); break
-      // [W9-T6 r1 ruling] R6 states neither the fill price nor the boundary of "exceeds the limit by N ticks",
-      // and no capture is queued for it, so it is not built as a rule: refused by name, with the reason
-      case 'backtest_fill_limits_assumption': need(key, n === 0, 'other than 0 is not served (a limit that fills only '
-        + 'once the price passes its level by that many ticks: no TradingView capture is queued for it)'); break
+      // ⭐⭐ (engine 158) R6: a limit order fills only once the price passes it by that many ticks (`const int`), `hist-check-830`
+      case 'backtest_fill_limits_assumption': need(key, Number.isInteger(n) && n >= 0, 'is not a non-negative whole-number literal (ticks)'); cfg.limitTicks = n; break
       // ⭐⭐ W9-T5 — costs are READ, and the broker asks each one's rule when a run REACHES a fill that pays
       // it (B-COMM-PCT / -CONTRACT / -ORDER, B-SLIPPAGE, B-POC-COST): unpinned, the run stops by name.
       // R6 `slippage`: "Slippage expressed in ticks" (a `const int`); R6 `commission_value`: a `const int/float`.

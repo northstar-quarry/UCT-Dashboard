@@ -260,6 +260,8 @@ export function strategyRecordOf({ summary, decl, barTimes, historyWindowBars, c
       // `{ type, value }`, R6 defaults percent / 0; `slippage` in ticks
       commission: commissionOf(cfg),
       slippage: Number.isInteger(cfg.slippage) && cfg.slippage >= 0 ? cfg.slippage : 0,
+      // (engine 158) ticks past its level before a limit fills; stated only where the script sets it
+      ...(cfg.limitTicks > 0 ? { backtest_fill_limits_assumption: cfg.limitTicks } : {}),
       bar_detalization: null,
       currency: null,
     },
