@@ -1063,6 +1063,21 @@ function _notDeviceAlone(held, rows) {
   }
   return out ?? rows
 }
+/** (extBand.js) `held` with the device mark taken off every row whose bucket `rows` also hold (binary lookups: a 20k-row
+ *  lake join costs ~15 compares a row); the SAME array when no held device row is shared. */
+function _heldNotDeviceAlone(held, rows) {
+  let out = null
+  for (let i = 0; i < rows.length; i++) {
+    const k = _idx(held, rows[i].t)
+    if (k < held.length && held[k].t === rows[i].t && held[k].dv === true) {
+      if (!out) out = held.slice()
+      const r = { ...held[k] }
+      delete r.dv
+      out[k] = Object.freeze(r)
+    }
+  }
+  return out ?? held
+}
 /** (extBand.js) The `extWhole` change local copy `p` from `source` makes, before any answer: none, false, or true. */
 function _extWholeOf(state, p, source) {
   if (_regularCopy(state, p, source)) return { extWhole: false }
@@ -1896,6 +1911,17 @@ function _applyLocal(state, action, ctx, source) {
   if (!rows.length) return state
   // (extBand.js) ...and a bucket another source already holds is not the device's ALONE, whichever row the merge keeps
   if (extra.dv && state.bars.length) rows = _notDeviceAlone(state.bars, rows)
+  // ...and the same the other way (review R2-F1, the COMMON order: the device copy lands first, the lake decodes later): a
+  // held device row whose bucket another copy also holds is no longer the device's alone, whichever row the merge keeps
+  // (`_wins` keeps the device's regular-session row over the lake's). Else a thin name's real no-ETH lake day inside the
+  // device's span read as a band day, and the first extended answer cut it with all the lake's depth below it.
+  else if (state.bars.length && sharedSessionKey(state.key)) {
+    const held = _heldNotDeviceAlone(state.bars, rows)
+    if (held !== state.bars) {
+      state = Object.freeze({ ...state, bars: Object.freeze(held) })
+      working = { ...working, bars: state.bars }
+    }
+  }
   // ⭐ (2026-12-13) THE DEVICE COPY SUPERSEDES THE SAVED ONE (`_deviceOverSaved`): the saved rows from the device copy's first
   // on go, and the device's take their place; the deeper saved rows stay where the rows the two share prove one basis
   // (`basisVerdict`, prices only: a volume the server rewrote since the save is no other basis). 'built' unproven is the

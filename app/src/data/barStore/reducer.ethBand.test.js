@@ -126,6 +126,22 @@ describe('the extended-hours band (1/5/15/30 shared keys)', () => {
     s = reduce(s, lake(LAKE), ctx)
     s = reduce(s, answer(ANS), ctx)
     expect(holdsAll(s, LAKE)).toEqual([])
+    // ⛔ (review R2-F1) ...with a thin lake day inside the device's span (no pre/post-market trade): the device's rows win
+    // its regular buckets (`_wins`), yet the day is not the device's alone. Nothing is cut, every lake row is held.
+    const thinDay = etUnix(DAYS[LAST - 6], 0)
+    const thinLake = LAKE.filter((r) => r.t < thinDay || r.t >= thinDay + 86400 || isRthBar(r.t))
+    for (const dev of [DEV, DEV.map((r) => ({ ...r, v: 2000 }))]) {                // (equal volumes, and the device's larger)
+      let t = reduce(initialState(K, ctx), device(dev), ctx)
+      t = reduce(t, lake(thinLake), ctx)
+      const day = t.bars.filter((b) => b.t >= thinDay && b.t < thinDay + 86400)
+      expect(day.length, 'NON-VACUITY: the thin day is held, inside the device span').toBeGreaterThan(0)
+      expect(dev[0].t).toBeLessThan(thinDay)
+      expect(day.filter((b) => b.dv), 'no row of a shared bucket keeps the device mark').toEqual([])
+      t = reduce(t, answer(ANS), ctx)
+      expect(t.extCut).toBe(0)
+      expect(t.bars[0].t).toBe(thinLake[0].t)
+      expect(holdsAll(t, thinLake.filter((r) => r.t < ANS[0].t))).toEqual([])
+    }
   })
 
   it('EB3 a regular device copy AFTER the extended answer is refused as deeper history', () => {
