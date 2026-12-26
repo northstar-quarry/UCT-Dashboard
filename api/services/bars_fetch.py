@@ -8099,6 +8099,14 @@ def _vendor_has_intraday_before(ticker_up: str, tf: str, to_key: int) -> bool:
     """Is there ANY `tf` bar at or before `to_key` (unix s)? "No" only on the vendor's AFFIRMATIVE empty (review of
     #3378, B2): status OK / DELAYED with the results present and empty (or resultsCount 0), on TWO reads. Anything
     else (an error status, a missing results key, a provider fault) RAISES: never read as "none"."""
+    return _vendor_intraday_before(ticker_up, tf, to_key)[0]
+
+
+def _vendor_intraday_before(ticker_up: str, tf: str, to_key: int) -> tuple:
+    """`(has, last_s)`: `_vendor_has_intraday_before`'s answer (the same one read, the same affirmative-empty rule, the
+    same raise) and, when the vendor holds a bar, the unix second of the NEWEST `tf` bar at or before `to_key` (the read
+    is `sort=desc&limit=1`), or None when its time cannot be read (2026-12-26: `bars_symbol_since` measures how long
+    before a reused symbol's current company its earlier holder stopped trading)."""
     from api.services.massive import _REST_BASE, _get_client, to_polygon_symbol
     client = _get_client()
     url = (f"{_REST_BASE}/v2/aggs/ticker/{to_polygon_symbol(ticker_up)}/range/{int(tf)}/minute/"
@@ -8109,10 +8117,17 @@ def _vendor_has_intraday_before(ticker_up: str, tf: str, to_key: int) -> bool:
             raise RuntimeError(f"vendor probe status {data.get('status') if isinstance(data, dict) else type(data)}")
         res = data.get("results")
         if res:
-            return True
+            last = None
+            try:
+                t = res[0].get("t") if isinstance(res, list) and isinstance(res[0], dict) else None
+                if isinstance(t, (int, float)) and not isinstance(t, bool) and t > 0:
+                    last = int(t) // 1000
+            except Exception:  # noqa: BLE001 - a bar without a readable time is still a bar
+                last = None
+            return True, last
         if not (isinstance(res, list) and res == []) and data.get("resultsCount") != 0:
             raise RuntimeError("vendor probe: no affirmative empty (no results key, no resultsCount 0)")
-    return False
+    return False, None
 
 
 def _run_first_t(ticker_up: str, tf: str, bars: int, to_key: int):
@@ -8258,8 +8273,11 @@ def _note_gap_end(win_key: str, ticker_up: str, tf: str, to_key: int, n: int, fi
     return True
 
 
-def _no_intraday_response(resp_ticker: str, tf: str, ticker_up: str, bars: int, reason: str) -> JSONResponse:
-    """The settled 200: nothing intraday exists before the cutoff (or the warming backstop gave up)."""
+def _no_intraday_response(resp_ticker: str, tf: str, ticker_up: str, bars: int, reason: str,
+                          earliest_from: int = 0) -> JSONResponse:
+    """The settled 200: nothing intraday exists before the cutoff (or the warming backstop gave up). `earliest_from`
+    (unix s, 2026-12-26): the `earliest` rows start there, never before (a reused symbol's current company's first day:
+    the earlier holder's rows are never sent beside the answer, `bars_symbol_since`)."""
     _mark_serve("to-no-data")
     content = {"ticker": resp_ticker, "tf": tf, "bars": [], "no_data": True, "reason": reason}
     content.update(_window_signal(ticker_up, tf, True))   # settled: the vendor holds nothing at or before the cutoff
@@ -8274,7 +8292,7 @@ def _no_intraday_response(resp_ticker: str, tf: str, ticker_up: str, bars: int, 
             content.update(_said)
     except Exception:  # noqa: BLE001 - the answer stands without it
         pass
-    _early = _earliest_held(ticker_up, tf, bars)
+    _early = _earliest_held(ticker_up, tf, bars, floor=earliest_from)
     if _early is not None:
         content["earliest"] = _early
     return JSONResponse(content=content, headers={"Cache-Control": "public, max-age=300"})
@@ -8437,7 +8455,7 @@ def _window_signal(ticker_up: str, tf: str, complete: bool) -> dict:
     return {"window_complete": bool(complete), "series_first_t": _series_first_t(ticker_up, tf)}
 
 
-def _earliest_held(ticker_up: str, tf: str, bars: int):
+def _earliest_held(ticker_up: str, tf: str, bars: int, floor: int = 0):
     """`{bars, proven}` for an INTRADAY window before the series' first bar: the series' first rows HELD (oldest first,
     the window's row shape; at most `min(bars, EARLIEST_MAX_ROWS)`), or None when nothing is held.
 
@@ -8445,8 +8463,10 @@ def _earliest_held(ticker_up: str, tf: str, bars: int):
     and a DAILY listing date is not the intraday series' start (the vendor's intraday history can begin later), so it is
     never borrowed. The client labels these "oldest bars loaded: <date>", never "first bar". An intraday proof, when one
     exists, is what may set it."""
+    n = max(1, min(int(bars), EARLIEST_MAX_ROWS))
     try:
-        rows = _sqlite.get_bars_first(ticker_up, tf, max(1, min(int(bars), EARLIEST_MAX_ROWS)))
+        # (2026-12-26) `floor`: no row before it (a reused symbol's current company, `bars_symbol_since`)
+        rows = _sqlite.get_bars_first(ticker_up, tf, n, floor=int(floor)) if floor else _sqlite.get_bars_first(ticker_up, tf, n)
     except Exception:
         return None
     if not rows:
@@ -8537,6 +8557,20 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                 return _replay_warming_response(resp_ticker, tf)
         except Exception:
             rows = rows or []
+    if date_tf and rows:
+        # ⭐ (2026-12-26) A D / W / M CUTOFF BEFORE A REUSED SYMBOL'S CURRENT COMPANY, WHOSE EARLIER HOLDER STOPPED LONG
+        # BEFORE IT, SETTLES EMPTY AT ONCE (`bars_symbol_since.daily_settles`: RKT D at 2017-04-17 read Rock-Tenn's
+        # 2015 rows, and the listing cut cannot see a break that is not inside the window). Never the earlier holder's
+        # bars as this company's; the same settled empty answer a cutoff before any stored row gets.
+        try:
+            from api.services import bars_symbol_since as _since
+            if _since.daily_settles(ticker_up, tf, str(to_str)):
+                _mark_serve("to-no-data")
+                return JSONResponse(content={"ticker": resp_ticker, "tf": tf, "bars": [], "no_data": True,
+                                             "reason": NO_PROVIDER_DATA_REASON},
+                                    headers={"Cache-Control": "public, max-age=300"})
+        except Exception:  # noqa: BLE001 - the window is served as before
+            pass
     # Cold/PARTIAL INTRADAY replay: fetch the requested window when the store doesn't COVER it —
     # "covered" = the newest stored bar ≤ cutoff is within ~7 days of the cutoff. Otherwise only
     # some OTHER (older) window is stored (e.g. replayed 2012 earlier, now asking for 2015: the
