@@ -187,10 +187,12 @@ describe('"What\'s new": the row\'s name, its dot and its icon', () => {
     expect(icon.querySelector('linearGradient')).toBeNull()
   })
 
-  it('the row says it opens a dialog; no other row does', () => {
+  it('the row says it opens a dialog; so does "Search help", and no other row does', () => {
     openMenu()
-    expect(items().filter((el) => el.hasAttribute('aria-haspopup')).map((el) => el.getAttribute('data-help-item'))).toEqual(['whats-new'])
-    expect(menu().querySelector('[data-help-item="whats-new"]').getAttribute('aria-haspopup')).toBe('dialog')
+    expect(items().filter((el) => el.hasAttribute('aria-haspopup')).map((el) => el.getAttribute('data-help-item'))).toEqual(['search', 'whats-new'])
+    for (const key of ['search', 'whats-new']) {
+      expect(menu().querySelector(`[data-help-item="${key}"]`).getAttribute('aria-haspopup')).toBe('dialog')
+    }
   })
 })
 

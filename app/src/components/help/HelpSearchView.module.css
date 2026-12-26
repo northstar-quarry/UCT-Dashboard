@@ -1,0 +1,65 @@
+/* "Search help" inside the Help menu (HelpSearchView.jsx). The frame (head, the part that scrolls, foot, buttons)
+   is the "What's new" list's own (WhatsNewView.module.css); this adds the box to type in and the answers.
+   The menu's graphite, no gold. Breakpoints: 640 and 1024 only. */
+.box { flex: none; position: relative; padding: 10px 12px 2px; }
+.boxIcon { position: absolute; left: 23px; top: 50%; margin-top: -3px; color: var(--signature-faint); pointer-events: none; }
+.input {
+  display: block; box-sizing: border-box; width: 100%; height: 36px; margin: 0; padding: 0 12px 0 34px;
+  background: var(--signature-well);
+  /* the same edge as the report panel's text box (ReportPanel.module.css .text): 3:1 against the panel and the well */
+  border: 1px solid var(--signature-faint);
+  border: 1px solid color-mix(in srgb, var(--signature-faint) 65%, var(--signature-panel));
+  border-radius: 9px; font: 500 13.5px/1 var(--font-sans); color: var(--signature-bright);
+  -webkit-appearance: none; appearance: none;
+}
+.input::placeholder { color: var(--signature-faint); }
+.input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.input:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.45); outline-offset: 1px; }
+
+.results { display: flex; flex-direction: column; gap: 8px; min-height: 120px; }
+.kicker { margin: 0; font: 600 11px/1.3 var(--font-sans); color: var(--signature-faint); }
+.list { list-style: none; margin: 0 -6px; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.q {
+  display: flex; align-items: flex-start; gap: 8px; box-sizing: border-box; width: 100%; min-height: 32px; padding: 7px 8px;
+  border: 0; border-radius: 7px; background: none; cursor: pointer; text-align: left;
+  font: 500 13.5px/1.4 var(--font-sans); color: var(--signature-text);
+}
+.q:hover { background: var(--signature-card); color: var(--signature-bright); }
+.q:focus-visible { background: var(--signature-card); color: var(--signature-bright); outline: 2px solid var(--signature-dim); outline-offset: -2px; }
+.item[data-open] .q { color: var(--signature-bright); }
+.chevron { flex: none; margin-top: 2px; color: var(--signature-dim); transition: transform .12s; }
+.item[data-open] .chevron { transform: rotate(90deg); }
+.words { min-width: 0; overflow-wrap: anywhere; }
+.a { padding: 2px 8px 10px 30px; font: 400 13px/1.55 var(--font-sans); color: var(--signature-rest); overflow-wrap: anywhere; }
+.a[hidden] { display: none; }
+.a a { color: var(--signature-bright); text-decoration: underline; text-underline-offset: 2px; }
+.a kbd { padding: 1px 4px; border-radius: 4px; background: var(--signature-raised); font: 600 12px/1 var(--font-mono, monospace); }
+.all {
+  align-self: flex-start; margin-top: 2px; font: 500 12.5px/1.4 var(--font-sans); color: var(--signature-dim);
+  text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--signature-outline);
+}
+.all:hover { color: var(--signature-bright); }
+.all:focus-visible { outline: 2px solid var(--signature-dim); outline-offset: 2px; border-radius: 4px; }
+.srOnly {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+@media (pointer: coarse) {
+  .q { min-height: var(--tap-min); }
+  .all { display: inline-flex; align-items: center; min-height: var(--tap-min); }
+}
+@media (max-width: 1024px) {
+  .box { padding: 4px 16px 2px; }
+  .boxIcon { left: 28px; }
+  .input { height: var(--tap-min); padding-left: 36px; border-radius: 10px; font-size: 16px; }
+  .list { margin: 0 -8px; }
+  .q { min-height: var(--tap-min); padding: 10px 8px; border-radius: 9px; font-size: 15.5px; }
+  .q:active { background: var(--signature-card); color: var(--signature-bright); }
+  .a { padding: 2px 8px 12px 30px; font-size: 15px; }
+  .kicker { font-size: 12px; }
+  .all { display: inline-flex; align-items: center; min-height: var(--tap-min); font-size: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chevron { transition: none; }
+}

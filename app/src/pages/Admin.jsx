@@ -50,6 +50,8 @@ const ACTION_COLORS = {
   ticket_replied: 'green',
   ticket_status_changed: 'muted',
   support_digest_sent: 'muted',
+  support_notice_posted: 'gold',
+  support_notice_cleared: 'muted',
   totp_enabled: 'blue',
   totp_disabled: 'amber',
 }
@@ -66,6 +68,8 @@ export const ACTION_LABELS = {
   ticket_note_added: 'Ticket note',
   feedback_replied: 'Feedback replied',
   support_digest_sent: 'Support digest sent',
+  support_notice_posted: 'Notice to members posted',
+  support_notice_cleared: 'Notice to members taken down',
   totp_enabled: 'Two-step on',
   totp_disabled: 'Two-step off',
 }
@@ -668,7 +672,8 @@ function RevenueChart({ data }) {
 export const ADMIN_ACTIONS = new Set([
   'comp_granted', 'comp_revoked', 'force_verified', 'user_deleted', 'password_set_by_admin', 'password_reset_sent',
   'announcement_sent', 'maintenance_toggled', 'tag_added', 'tag_removed', 'ticket_replied', 'ticket_status_changed',
-  'ticket_note_added', 'ticket_closed', 'feedback_replied', 'support_digest_sent',
+  'ticket_note_added', 'ticket_closed', 'feedback_replied', 'support_digest_sent', 'support_notice_posted',
+  'support_notice_cleared',
 ])
 
 function AuditLogSection({ activity }) {

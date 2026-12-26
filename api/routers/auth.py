@@ -41,7 +41,7 @@ from api.services import rollout_gate
 from api.services import workspace_doc_store
 from api.services import board_bound
 from api.services import save_timing
-from api.services import report_context, support_digest, support_handoff, support_notices
+from api.services import report_context, support_digest, support_handoff, support_member_notice, support_notices
 from api.services import bar_report_check
 from api.services.request_ip import client_ip
 from api.services.auth_db import SupportNotReady as _SupportNotReady
@@ -105,6 +105,7 @@ from api.services.auth_service import (
     IDEA_OUTCOMES,
     count_unread_tickets,
     rate_ticket,
+    confirm_fix,
     response_time_summary,
     member_support_context,
     list_saved_replies,
@@ -3015,9 +3016,23 @@ def post_resolve_my_ticket(ticket_id: str, user: dict = Depends(get_current_user
     return {"ok": True, "status": "resolved"}
 
 
+@router.post("/tickets/{ticket_id}/fix-confirmed")
+@limiter.shared_limit("30/hour", scope="support-fix-confirmed")
+def post_confirm_my_fix(request: Request, ticket_id: str, user: dict = Depends(get_current_user)):
+    """"Yes, it's fixed": the member answers a report we closed as fixed. It stays closed, and neither page asks
+    again. ("Still wrong" needs no route of its own: it is a reply, and a reply reopens the report.)"""
+    thread = get_ticket_thread(ticket_id, user_id=user["id"])
+    if not thread:
+        raise HTTPException(404, _REPORT_NOT_FOUND)
+    ticket = thread["ticket"]
+    if ticket.get("status") != "resolved" or ticket.get("outcome") != "fixed":
+        raise HTTPException(400, "Only a report marked fixed can be confirmed")
+    return confirm_fix(ticket_id)
+
+
 class TicketRatingRequest(BaseModel):
     rating: int          # 3 great, 2 okay, 1 not good
-    comment: TypedText = ""
+    comment: TypedText | None = None     # left out by the one tap in the report panel: see rate_ticket
 
 
 SUPPORT_RATING_COMMENT_MAX = 2000     # the rating form's own limit (Support.jsx)
@@ -3027,6 +3042,7 @@ SUPPORT_RATING_COMMENT_MAX = 2000     # the rating form's own limit (Support.jsx
 @limiter.shared_limit("20/hour", scope="support-rating")
 def post_rate_my_ticket(request: Request, ticket_id: str, req: TicketRatingRequest, user: dict = Depends(get_current_user)):
     """How did we do? Only on a resolved conversation, only by its member. A rating can be changed."""
+    offered = req.comment is not None
     comment = (req.comment or "").strip()
     if len(comment) > SUPPORT_RATING_COMMENT_MAX:
         raise HTTPException(400, "Comment must be 2000 characters or fewer")
@@ -3035,13 +3051,16 @@ def post_rate_my_ticket(request: Request, ticket_id: str, req: TicketRatingReque
         raise HTTPException(404, _REPORT_NOT_FOUND)
     if thread["ticket"]["status"] != "resolved":
         raise HTTPException(400, "Rate a conversation once it is closed")
+    said_before = (thread["ticket"].get("rating"), thread["ticket"].get("rating_comment") or "")
     try:
-        result = rate_ticket(ticket_id, req.rating, comment)
+        result = rate_ticket(ticket_id, req.rating, comment if offered else None)
     except ValueError:
         raise HTTPException(400, "Rating must be 1, 2 or 3")
+    if not offered:
+        # no comment was offered: what stands is the one on file, and only while the rating is the same
+        comment = said_before[1] if said_before[0] == req.rating else ""
     # A member unhappy with how we handled it: the team hears at once, not at the next review. Once per thing said:
     # sending the same "not good" again posts nothing, so the button cannot fill the channel.
-    said_before = (thread["ticket"].get("rating"), thread["ticket"].get("rating_comment") or "")
     if req.rating == 1 and said_before != (1, comment):
         try:
             from api.services.discord_notify import _send_webhook
@@ -3933,6 +3952,53 @@ def admin_delete_saved_reply(reply_id: str, user: dict = Depends(get_current_use
     _require_admin(user)
     if not delete_saved_reply(reply_id):
         raise HTTPException(404, "Saved reply not found")
+    return {"ok": True}
+
+
+# ── The one-line notice for members (api/services/support_member_notice.py) ──
+# Read by everyone through GET /api/support/status. Posting and taking down are the owner's: a person, never the
+# synthetic account automation signs in as.
+
+class MemberNoticeRequest(BaseModel):
+    text: TypedText
+
+
+def _notice_changed():
+    from api.routers.support_status import forget_cached_status
+    forget_cached_status()
+
+
+@router.get("/admin/support/notice")
+def admin_get_member_notice(user: dict = Depends(get_current_user)):
+    _require_admin(user)
+    return {"notice": support_member_notice.get_notice(), "hours": support_member_notice.NOTICE_HOURS,
+            "max": support_member_notice.NOTICE_MAX}
+
+
+@router.post("/admin/support/notice")
+def admin_post_member_notice(req: MemberNoticeRequest, user: dict = Depends(get_current_user)):
+    """Admin-only: post the notice members read in the Help menu, the report panel and on the Support page."""
+    _require_admin(user)
+    if not _is_real_admin(user):
+        raise HTTPException(403, "Admin access required")
+    try:
+        notice = support_member_notice.set_notice(req.text)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    _notice_changed()
+    log_activity(user["id"], "support_notice_posted", details=notice["text"])
+    return {"notice": notice}
+
+
+@router.delete("/admin/support/notice")
+def admin_clear_member_notice(user: dict = Depends(get_current_user)):
+    _require_admin(user)
+    if not _is_real_admin(user):
+        raise HTTPException(403, "Admin access required")
+    cleared = support_member_notice.clear_notice()
+    _notice_changed()
+    if cleared:
+        log_activity(user["id"], "support_notice_cleared")
     return {"ok": True}
 
 

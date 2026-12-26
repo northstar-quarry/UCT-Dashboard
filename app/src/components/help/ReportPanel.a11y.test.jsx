@@ -16,7 +16,8 @@ import { resetDrafts } from './reportDraft'
 import { narrow, restoreWindow, wide } from './testing/reportWindow'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const CSS = fs.readFileSync(path.join(HERE, 'ReportPanel.module.css'), 'utf8')
+// A Windows checkout hands this file over with CRLF endings; the rules below are written against LF.
+const CSS = fs.readFileSync(path.join(HERE, 'ReportPanel.module.css'), 'utf8').replace(/\r\n/g, '\n')
 const cssNoComments = CSS.replace(/\/\*[\s\S]*?\*\//g, '')
 const TOKENS = fs.readFileSync(path.join(HERE, '..', '..', 'styles', 'tokens.css'), 'utf8')
 
@@ -495,9 +496,9 @@ describe('the stylesheet', () => {
     // never the box-shadow token as an outline (styles/focusRingOutline.test.js), and never outline: none on a control
     expect(cssNoComments).not.toMatch(/outline:[^;]*var\(--focus-ring\)/)
     const silenced = [...cssNoComments.matchAll(/([^{}]+)\{[^}]*outline:\s*none/g)].map((m) => m[1].trim())
-    // the two things the panel focuses that are not controls: the card itself (a press on its padding) and the
-    // receipt's heading (so it is read out)
-    expect(silenced).toEqual(['.card:focus', '.receiptHeading:focus'])
+    // the three things the panel focuses that are not controls: the card itself (a press on its padding), the
+    // receipt's heading (so it is read out), and the place a page of the panel loads into
+    expect(silenced).toEqual(['.card:focus', '.receiptHeading:focus', '.pageWait:focus'])
   })
 
   it('at 1024 or narrower every control is at least the 44 px tap floor, and the text box is 16 px', () => {
